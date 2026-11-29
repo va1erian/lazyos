@@ -20,6 +20,7 @@ with the reason on stderr; the caller decides whether that is fatal.
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -124,9 +125,13 @@ def extract_tar() -> str:
     `libarchive-tools` installs it as `bsdtar`, Windows' own `tar` is
     libarchive too. GNU tar cannot read the format and gets refused with
     its name, so the failure says what to install."""
-    for name in ("bsdtar", "tar"):
-        found = shutil.which(name)
-        if found is None:
+    candidates = [shutil.which("bsdtar"), shutil.which("tar")]
+    # Git for Windows puts its GNU tar on PATH ahead of System32 in its own
+    # shells, hiding Windows' libarchive `tar.exe`: look there by name too.
+    if os.name == "nt":
+        candidates.append(str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"))
+    for found in candidates:
+        if found is None or not Path(found).is_file():
             continue
         version = subprocess.run([found, "--version"], capture_output=True, text=True)
         if "libarchive" in (version.stdout + version.stderr).lower():
