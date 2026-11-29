@@ -35,7 +35,7 @@ let icon = lazyicons::from_name("save"); // Some(Lucide::Save)
 let drawn = lazyicons::draw(canvas, "volume-2", Rect::new(0, 0, 16, 16), Color::rgb(0, 0, 0), 96);
 ```
 
-## The names (106)
+## The names (115)
 
 | Name | Rust (`xui_core::Lucide`) |
 |---|---|
@@ -48,6 +48,7 @@ let drawn = lazyicons::draw(canvas, "volume-2", Rect::new(0, 0, 16, 16), Color::
 | `bold` | `Lucide::Bold` |
 | `book-open` | `Lucide::BookOpen` |
 | `box` | `Lucide::Box` |
+| `brush` | `Lucide::Brush` |
 | `bug` | `Lucide::Bug` |
 | `check` | `Lucide::Check` |
 | `chevron-down` | `Lucide::ChevronDown` |
@@ -62,6 +63,7 @@ let drawn = lazyicons::draw(canvas, "volume-2", Rect::new(0, 0, 16, 16), Color::
 | `code` | `Lucide::Code` |
 | `copy` | `Lucide::Copy` |
 | `disc` | `Lucide::Disc` |
+| `door-open` | `Lucide::DoorOpen` |
 | `download` | `Lucide::Download` |
 | `ellipsis` | `Lucide::Ellipsis` |
 | `external-link` | `Lucide::ExternalLink` |
@@ -73,6 +75,8 @@ let drawn = lazyicons::draw(canvas, "volume-2", Rect::new(0, 0, 16, 16), Color::
 | `file` | `Lucide::File` |
 | `folder-open` | `Lucide::FolderOpen` |
 | `folder` | `Lucide::Folder` |
+| `ghost` | `Lucide::Ghost` |
+| `grid-3x3` | `Lucide::Grid3x3` |
 | `group` | `Lucide::Group` |
 | `heading-1` | `Lucide::Heading1` |
 | `heading-2` | `Lucide::Heading2` |
@@ -85,6 +89,7 @@ let drawn = lazyicons::draw(canvas, "volume-2", Rect::new(0, 0, 16, 16), Color::
 | `indent-increase` | `Lucide::IndentIncrease` |
 | `info` | `Lucide::Info` |
 | `italic` | `Lucide::Italic` |
+| `layers` | `Lucide::Layers` |
 | `layout-grid` | `Lucide::LayoutGrid` |
 | `link` | `Lucide::Link` |
 | `list-ordered` | `Lucide::ListOrdered` |
@@ -96,8 +101,10 @@ let drawn = lazyicons::draw(canvas, "volume-2", Rect::new(0, 0, 16, 16), Color::
 | `menu` | `Lucide::Menu` |
 | `minus` | `Lucide::Minus` |
 | `monitor` | `Lucide::Monitor` |
+| `mountain` | `Lucide::Mountain` |
 | `mouse-pointer-2` | `Lucide::MousePointer2` |
 | `package` | `Lucide::Package` |
+| `paint-bucket` | `Lucide::PaintBucket` |
 | `pause` | `Lucide::Pause` |
 | `pencil` | `Lucide::Pencil` |
 | `play` | `Lucide::Play` |
@@ -145,3 +152,5 @@ let drawn = lazyicons::draw(canvas, "volume-2", Rect::new(0, 0, 16, 16), Color::
 | `wrap-text` | `Lucide::WrapText` |
 | `x` | `Lucide::X` |
 | `zap` | `Lucide::Zap` |
+| `zoom-in` | `Lucide::ZoomIn` |
+| `zoom-out` | `Lucide::ZoomOut` |

@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 
-use libmessenger::client::{CallError, Deadline, Errno};
+use libmessenger::client::{CallError, Deadline, Errno, Retry};
 use messenger_generated::os_lazy_pkgd_v1 as pkgd;
 use xui_app::fabric::{park, pull, Feed, Watch};
 use xui_app::platform::messenger::{instance_client, Conn};
@@ -93,7 +93,8 @@ impl Transport for MessengerTransport {
         // The handoff names its services by registry name and frames no request itself beyond
         // the generated stubs' bodies, so a family of one raw connection per name is the seam.
         instance_client("", service, std::convert::identity::<Conn>)
-            .call(interface, method, body, Vec::new(), until)
+            // Never resend: an install, a launch or a mimed hand-off must not run twice.
+            .call(interface, method, body, Vec::new(), until, Retry::Never)
             .map(|reply| reply.body)
             .map_err(|error| failure(service, error))
     }

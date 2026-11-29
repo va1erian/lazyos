@@ -32,7 +32,7 @@ atomicfile = { path = "../crates/atomicfile" }
 # A page's notification as a toast, and its limits (shared with webd).
 lazywebnotify = { path = "../crates/webnotify" }
 # One xui revision for every crate, so a single `xui_core` links.
-xui-core = { git = "https://github.com/va1erian/xui", rev = "832c61f29419bf31a0518a47e050b15c97b316e3" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
 # The seam: the engine trait, the mailbox, the page view.
 xui-webkit = { path = "../crates/webkit" }
 xui-work = { path = "../crates/work" }
@@ -55,4 +55,4 @@ lazyos-sys = { path = "../../libs/lazyos-sys", features = ["std"] }
 [dev-dependencies]
 # Seeded fuzz for the bookmark log (`places::fuzz`; FUZZ_CASES / FUZZ_SEED).
 fuzzkit = { path = "../../libs/fuzzkit" }
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "832c61f29419bf31a0518a47e050b15c97b316e3", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", default-features = false }

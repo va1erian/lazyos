@@ -21,11 +21,11 @@ crate-type = ["rlib"]
 
 [dependencies]
 lazydamage = { path = "../damage" }
-xui-core = { git = "https://github.com/va1erian/xui", rev = "832c61f29419bf31a0518a47e050b15c97b316e3" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
 
 # The direct painter of the page view (`xui_app::backend::direct`) is LazyOS's.
 [target.'cfg(all(target_os = "linux", target_env = "musl"))'.dependencies]
 xui-app = { path = "../.." }
 
 [dev-dependencies]
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "832c61f29419bf31a0518a47e050b15c97b316e3", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", default-features = false }

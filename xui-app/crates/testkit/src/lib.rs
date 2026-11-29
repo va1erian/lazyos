@@ -17,7 +17,7 @@ use xui_canvas::OffscreenBackend;
 use xui_core::backend::{
     Backend, Cursor, Event, FileDialogOutcome, FileDialogRequest, FontSpec, NodeSpec, Painter,
     ParentRef, PlatformSpec, Result, TextLayout, TextMetrics, TextShaper, TextStyle, TimerId,
-    Waker, WidgetId, WindowId,
+    Waker, WidgetId, WindowIcon, WindowId,
 };
 use xui_core::geometry::Rect;
 use xui_core::image::Image;
@@ -109,7 +109,7 @@ impl Backend for TestBackend {
         open_window(spec: &PlatformSpec) -> Result<WindowId>;
         close_window(window: WindowId);
         set_window_title(window: WindowId, title: &str);
-        set_window_icon(window: WindowId, icon: &Image);
+        set_window_icon(window: WindowId, icon: &WindowIcon);
         set_window_enabled(window: WindowId, enabled: bool);
         capture(window: WindowId) -> Result<Image>;
         run_modal(window: WindowId) -> Result<()>;
@@ -146,5 +146,7 @@ impl Backend for TestBackend {
         set_theme(window: WindowId, theme: &Theme);
         set_timer(window: WindowId, millis: u32) -> TimerId;
         kill_timer(window: WindowId, id: TimerId);
+        now() -> Option<std::time::Duration>;
+        request_frame(window: WindowId) -> bool;
     }
 }

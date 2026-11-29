@@ -48,7 +48,7 @@ use pkgstore::inspect::assess;
 
 pub use client::{Client, INIT_NAME, MIMED_NAME};
 
-use crate::transport::{Failure, MessengerTransport, Transport};
+use crate::transport::{Failure, MessengerTransport, PkgEvents, Transport};
 
 /// The Installer's `mimed` verb (`xui-app`'s Installer registers it).
 pub const INSTALL_VERB: &str = "install";
