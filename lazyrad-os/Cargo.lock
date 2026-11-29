@@ -1342,7 +1342,7 @@ dependencies = [
 [[package]]
 name = "lazyrad-debug-proto"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "serde",
  "serde_json",
@@ -1351,7 +1351,7 @@ dependencies = [
 [[package]]
 name = "lazyrad-designer"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "lazyrad-project",
  "thiserror",
@@ -1363,7 +1363,7 @@ dependencies = [
 [[package]]
 name = "lazyrad-ide"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "embed-resource",
  "lazyrad-debug-proto",
@@ -1410,7 +1410,7 @@ dependencies = [
 [[package]]
 name = "lazyrad-packager"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "editpe",
  "lazyrad-project",
@@ -1424,7 +1424,7 @@ dependencies = [
 [[package]]
 name = "lazyrad-player"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "embed-resource",
  "lazyrad-debug-proto",
@@ -1438,7 +1438,7 @@ dependencies = [
 [[package]]
 name = "lazyrad-project"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "libc",
  "serde",
@@ -1450,7 +1450,7 @@ dependencies = [
 [[package]]
 name = "lazyrad-runtime"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "lazyrad-debug-proto",
  "lazyrad-project",
@@ -3460,7 +3460,7 @@ dependencies = [
 [[package]]
 name = "xui-form"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "serde",
  "thiserror",
@@ -3548,7 +3548,7 @@ dependencies = [
 [[package]]
 name = "xui-rhai"
 version = "0.1.0"
-source = "git+https://github.com/va1erian/lazyrad?rev=2dc8fe34ce024e4ba7117a681160e910950c92a3#2dc8fe34ce024e4ba7117a681160e910950c92a3"
+source = "git+https://github.com/va1erian/lazyrad?rev=3ab1243af5aaa9b97d49fdfd289d5eba4683955a#3ab1243af5aaa9b97d49fdfd289d5eba4683955a"
 dependencies = [
  "rhai",
  "xui-core",
