@@ -68,21 +68,21 @@ audioclient = { path = "../libs/audioclient" }
 # Bump `rev` on EVERY va1erian/lazyrad line below (runtime, player, ide and
 # the dev-dependency packager) and the `testing` dev-dependency together, then
 # regenerate the lockfile.
-lazyrad-runtime = { git = "https://github.com/va1erian/lazyrad", rev = "a7a33ad07bb690f7d9539b652492c0eaf9ad5ce4", default-features = false }
-lazyrad-ide = { git = "https://github.com/va1erian/lazyrad", rev = "a7a33ad07bb690f7d9539b652492c0eaf9ad5ce4", default-features = false }
-lazyrad-packager = { git = "https://github.com/va1erian/lazyrad", rev = "a7a33ad07bb690f7d9539b652492c0eaf9ad5ce4", default-features = false }
-lazyrad-player = { git = "https://github.com/va1erian/lazyrad", rev = "a7a33ad07bb690f7d9539b652492c0eaf9ad5ce4", default-features = false }
+lazyrad-runtime = { git = "https://github.com/va1erian/lazyrad", rev = "2dc8fe34ce024e4ba7117a681160e910950c92a3", default-features = false }
+lazyrad-ide = { git = "https://github.com/va1erian/lazyrad", rev = "2dc8fe34ce024e4ba7117a681160e910950c92a3", default-features = false }
+lazyrad-packager = { git = "https://github.com/va1erian/lazyrad", rev = "2dc8fe34ce024e4ba7117a681160e910950c92a3", default-features = false }
+lazyrad-player = { git = "https://github.com/va1erian/lazyrad", rev = "2dc8fe34ce024e4ba7117a681160e910950c92a3", default-features = false }
 # The form document: the player's UI probe reads control rectangles from it
 # (`probe`, issue #538), and the sample tests read form values back
 # (`tests/modplayer.rs`). Pinned with the other LazyRAD crates.
-xui-form = { git = "https://github.com/va1erian/lazyrad", rev = "a7a33ad07bb690f7d9539b652492c0eaf9ad5ce4" }
+xui-form = { git = "https://github.com/va1erian/lazyrad", rev = "2dc8fe34ce024e4ba7117a681160e910950c92a3" }
 
 [dev-dependencies]
 # `modplay::synth` builds the songs the `modplay` script tests play.
 modplay = { path = "../libs/modplay", features = ["fuzz"] }
 # LazyRAD's host test kit (`TestApp`), which plays a sample offscreen
 # (`tests/brickbreaker.rs`). Same pin as the dependency above: bump together.
-lazyrad-runtime = { git = "https://github.com/va1erian/lazyrad", rev = "a7a33ad07bb690f7d9539b652492c0eaf9ad5ce4", default-features = false, features = ["testing"] }
+lazyrad-runtime = { git = "https://github.com/va1erian/lazyrad", rev = "2dc8fe34ce024e4ba7117a681160e910950c92a3", default-features = false, features = ["testing"] }
 
 [lib]
 name = "lazyrad_os"
