@@ -16,6 +16,7 @@ use crate::ipc::credentials::{self, Cred};
 use crate::process::linux::shebang;
 use alloc::sync::Arc;
 
+mod program;
 mod soak;
 
 const ENOENT: i64 = 2;
@@ -109,6 +110,12 @@ fn c(text: &str) -> Vec<u8> {
 /// through `spawnv` with `argv` `[path]`; a started child is finished and
 /// reaped at once, so the result is the pid or the negative errno.
 fn spawn(line: &str) -> i64 {
+    spawn_inspect(line, |_| ())
+}
+
+/// [`spawn`], running `inspect` on a started child's slot before it is
+/// finished and reaped.
+fn spawn_inspect(line: &str, inspect: impl FnOnce(usize)) -> i64 {
     use crate::process::spawnv::{personality, REQ_WORDS};
     let (path, linux) = match line.strip_prefix("linux:") {
         Some(path) => (path, true),
@@ -130,6 +137,7 @@ fn spawn(line: &str) -> i64 {
     };
     let code = process::dispatch_for_test(SYS_SPAWNV, words.as_ptr() as u64, 0, 0) as i64;
     if code > 0 {
+        inspect(code as usize);
         task::harness::finish(code as usize, 0);
         let _ = task::reap_child_slot(code as usize);
     }
@@ -263,4 +271,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("exec_perm_soak_denied", soak::denied_spawns_leak_nothing),
     ("exec_perm_soak_allowed", soak::allowed_spawns_leak_nothing),
+    (
+        "exec_perm_program_recorded",
+        program::spawns_record_the_program,
+    ),
+    ("exec_perm_program_alias", program::an_alias_records_busybox),
+    ("exec_perm_program_soak", program::recording_soak),
 ];

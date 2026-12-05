@@ -145,6 +145,13 @@ pub fn open_executable(path: &str) -> Option<crate::process::image::VfsFile> {
     path::open_executable(path).ok()
 }
 
+/// The absolute path of the file [`open_executable`] opens for `path` (the
+/// program itself, the `/system/bin` one an applet name stands for, or
+/// BusyBox): what `/proc/self/exe` names, as `execve` records it.
+pub fn exe_path(path: &str) -> alloc::string::String {
+    path::real_exe_path(path)
+}
+
 /// [`open_executable`]'s whole file, for the suite's resolution tests.
 #[cfg(lazyos_tests)]
 pub fn load_executable(path: &str) -> Option<alloc::vec::Vec<u8>> {
