@@ -146,15 +146,23 @@ impl Compositor {
             return Err(refuse(errno::EACCES));
         }
         check(side, &pixels).map_err(refuse)?;
-        if !surface.is_window() {
+        // Chromeless surfaces have no title bar; an unchanged icon (an app
+        // sending it again) costs no repaint and no shell round trip.
+        let same = match &surface.app_icon {
+            Some(icon) => icon.side == side && icon.rgba == pixels,
+            None => side == 0,
+        };
+        if !surface.is_window() || same {
             return Ok(());
         }
+        let bar = surface.title_bar();
         let icon = (side > 0).then(|| WinIcon::new(side, pixels, px(TITLE_ICON)));
         if let Some(surface) = self.surfaces.iter_mut().find(|s| s.id == id) {
             surface.app_icon = icon;
         }
         self.notify_surface(id, wire::CHANGE_ICON);
-        self.repaint_full();
+        // Only the title bar shows it (Alt+Tab lists titles alone).
+        self.repaint(bar);
         Ok(())
     }
 

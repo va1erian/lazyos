@@ -135,10 +135,7 @@ pub fn seed(launchers: &[Entry]) -> Vec<(String, String)> {
         let Some(name) = shortcut::file_name(&entry.label) else {
             continue;
         };
-        if files
-            .iter()
-            .any(|(taken, _)| taken.eq_ignore_ascii_case(&name))
-        {
+        if files.iter().any(|(taken, _)| taken.eq_ignore_ascii_case(&name)) {
             continue;
         }
         files.push((name, shortcut::encode(&Target::App(entry.app.clone()))));
@@ -195,14 +192,7 @@ mod tests {
         let items = items(&entries, Some(&files.last().unwrap().1));
         assert_eq!(
             labels(&items),
-            [
-                "Files",
-                "Terminal",
-                "Editor",
-                "Settings",
-                "System Monitor",
-                "Paint"
-            ],
+            ["Files", "Terminal", "Editor", "Settings", "System Monitor", "Paint"],
             "the launchers keep their places; the order file is hidden"
         );
         assert_eq!(items[0].app(), Some("os.lazy.files"));
@@ -233,15 +223,7 @@ mod tests {
         let items = items(&entries, Some("Files.lnk\nmissing.lnk\n"));
         assert_eq!(
             labels(&items),
-            [
-                "Files",
-                "archive",
-                "Projects",
-                "alpha.png",
-                "broken.lnk",
-                "Docs",
-                "zeta.txt"
-            ]
+            ["Files", "archive", "Projects", "alpha.png", "broken.lnk", "Docs", "zeta.txt"]
         );
         let kinds: Vec<&Kind> = items.iter().map(|item| &item.kind).collect();
         assert_eq!(kinds[1], &Kind::Folder);

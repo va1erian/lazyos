@@ -73,13 +73,7 @@ fn by_default_the_root_is_the_categories_and_the_power_rows() {
     let menu = Menu::build(&installed, &deskmenu::defaults(), Shipped::Unknown, 720);
     assert_eq!(
         labels(&menu),
-        [
-            "Accessories",
-            "System",
-            "Log out...",
-            "Restart...",
-            "Shut down..."
-        ]
+        ["Accessories", "System", "Log out...", "Restart...", "Shut down..."]
     );
     assert!(menu.rows().iter().all(|row| row.action != Action::Launch));
     assert_eq!(sub_ids(&menu, "system"), ["os.lazy.settings", "terminal"]);
@@ -133,11 +127,7 @@ fn installed_apps_come_first_then_the_configured_entries() {
     assert!(menu.rows()[0].enabled, "a category row opens its submenu");
     assert_eq!(sub_ids(&menu, "accessories"), ["snake"]);
     assert_eq!(ids(&menu)[1], "terminal");
-    assert_eq!(
-        menu.rows().len(),
-        17,
-        "1 category, 13 configured, 3 session"
-    );
+    assert_eq!(menu.rows().len(), 17, "1 category, 13 configured, 3 session");
     assert!(menu.rows()[1].enabled, "terminal is shipped");
     let docs = menu.find("os.lazy.docs").unwrap();
     assert!(!menu.rows()[docs].enabled, "unshipped rows stay, disabled");
@@ -349,10 +339,7 @@ fn a_tall_section_scrolls_and_the_configured_rows_stay_put() {
 fn scrolling_keeps_a_pending_power_confirmation() {
     let mut menu = Menu::build(&one_per_category(), &pinned(), Shipped::Unknown, 472);
     let off = menu.find_action(Action::Ask(Power::PowerOff)).unwrap();
-    assert_eq!(
-        menu.choose(off, false, 0),
-        Choice::Confirming(Power::PowerOff)
-    );
+    assert_eq!(menu.choose(off, false, 0), Choice::Confirming(Power::PowerOff));
     assert!(menu.scroll_by(1));
     assert!(menu.confirming());
 }

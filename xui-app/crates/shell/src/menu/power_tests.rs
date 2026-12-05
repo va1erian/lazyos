@@ -51,10 +51,7 @@ fn a_power_row_asks_for_confirmation_in_place() {
         // down...".
         assert_eq!(menu.choose(count - 1, true, T0 + LATER), Choice::Nothing);
         assert!(menu.confirming());
-        assert_eq!(
-            menu.choose(count - 2, false, T0 + LATER),
-            Choice::Request(power)
-        );
+        assert_eq!(menu.choose(count - 2, false, T0 + LATER), Choice::Request(power));
         // Back to the first step, so a refused logout leaves a usable menu.
         assert!(!menu.confirming());
         assert_eq!(menu, Menu::build(&[], &pinned(), Shipped::Unknown, H));
@@ -66,10 +63,7 @@ fn cancel_restores_the_power_rows_and_closes() {
     let mut menu = Menu::build(&[], &pinned(), Shipped::Unknown, H);
     let fresh = menu.clone();
     let off = menu.find_action(Action::Ask(Power::PowerOff)).unwrap();
-    assert_eq!(
-        menu.choose(off, false, T0),
-        Choice::Confirming(Power::PowerOff)
-    );
+    assert_eq!(menu.choose(off, false, T0), Choice::Confirming(Power::PowerOff));
     let cancel = menu.find_action(Action::Cancel).unwrap();
     assert_eq!(menu.choose(cancel, false, T0 + LATER), Choice::Close);
     assert_eq!(menu, fresh);
@@ -97,10 +91,7 @@ fn a_quick_triple_click_never_requests_the_action() {
         }
         assert!(menu.confirming(), "{power:?}: still asking");
         // The last quiet tick is still quiet; a deliberate click after it acts.
-        assert_eq!(
-            menu.choose(confirm, false, 100 + CONFIRM_QUIET_TICKS - 1),
-            Choice::Nothing
-        );
+        assert_eq!(menu.choose(confirm, false, 100 + CONFIRM_QUIET_TICKS - 1), Choice::Nothing);
         assert_eq!(
             menu.choose(confirm, false, 100 + CONFIRM_QUIET_TICKS),
             Choice::Request(power)
@@ -114,15 +105,9 @@ fn a_late_cancel_closes_and_leaves_no_quiet_period() {
     let mut menu = Menu::build(&[], &pinned(), Shipped::Unknown, H);
     let fresh = menu.clone();
     let off = menu.find_action(Action::Ask(Power::PowerOff)).unwrap();
-    assert_eq!(
-        menu.choose(off, false, 100),
-        Choice::Confirming(Power::PowerOff)
-    );
+    assert_eq!(menu.choose(off, false, 100), Choice::Confirming(Power::PowerOff));
     let cancel = menu.find_action(Action::Cancel).unwrap();
     assert_eq!(menu.choose(cancel, false, 120), Choice::Nothing, "quiet");
-    assert_eq!(
-        menu.choose(cancel, false, 100 + CONFIRM_QUIET_TICKS),
-        Choice::Close
-    );
+    assert_eq!(menu.choose(cancel, false, 100 + CONFIRM_QUIET_TICKS), Choice::Close);
     assert_eq!(menu, fresh);
 }

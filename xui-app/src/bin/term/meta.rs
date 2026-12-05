@@ -2,8 +2,8 @@
 //! working directory its shell reports (OSC 7), and the synchronized updates
 //! (`?2026`) it asks the repaint to wait for.
 
-use xui_app::trace::{self, Channel};
 use xui_core::app::Ui;
+use xui_app::trace::{self, Channel};
 
 use super::appearance::now_ms;
 use super::{Msg, Terminal};
@@ -35,11 +35,7 @@ impl Terminal {
     pub(super) fn meta_changed(&mut self, ui: &mut Ui<Msg>) {
         let (generation, title, cwd) = {
             let term = self.term.borrow();
-            (
-                term.title_generation(),
-                term.title().map(str::to_string),
-                term.cwd().cloned(),
-            )
+            (term.title_generation(), term.title().map(str::to_string), term.cwd().cloned())
         };
         if generation != self.title_generation {
             self.title_generation = generation;
@@ -106,14 +102,8 @@ mod tests {
     fn the_working_directory_resolves_the_tilde() {
         assert_eq!(resolve_cwd("", "/tmp/a", None).as_deref(), Some("/tmp/a"));
         assert_eq!(resolve_cwd("lazyos", "/", None).as_deref(), Some("/"));
-        assert_eq!(
-            resolve_cwd("~", "/src", Some("/home/user")).as_deref(),
-            Some("/home/user/src")
-        );
-        assert_eq!(
-            resolve_cwd("~", "", Some("/home/user/")).as_deref(),
-            Some("/home/user")
-        );
+        assert_eq!(resolve_cwd("~", "/src", Some("/home/user")).as_deref(), Some("/home/user/src"));
+        assert_eq!(resolve_cwd("~", "", Some("/home/user/")).as_deref(), Some("/home/user"));
         assert_eq!(resolve_cwd("~", "/x", None), None, "no home to expand");
         assert_eq!(resolve_cwd("~", "/x", Some("relative")), None);
         assert_eq!(resolve_cwd("", "relative", None), None);

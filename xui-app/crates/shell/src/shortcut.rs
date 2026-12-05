@@ -85,8 +85,9 @@ fn valid_app(value: &str) -> Option<&str> {
 
 /// A path a shortcut may name: absolute, bounded, no control characters.
 fn valid_path(value: &str) -> Option<&str> {
-    let ok =
-        value.starts_with('/') && value.len() <= MAX_PATH && !value.chars().any(char::is_control);
+    let ok = value.starts_with('/')
+        && value.len() <= MAX_PATH
+        && !value.chars().any(char::is_control);
     ok.then_some(value)
 }
 

@@ -88,7 +88,7 @@ pub struct Ctx {
     pub notify: super::notify::NotifyState,
     /// The taskbar tray (docs/tray-plan.md).
     pub tray: super::tray::TrayState,
-    /// Themed and package icons for the menu and taskbar rows (docs/icons.md).
+    /// Themed and package icons for the menu and taskbar rows (docs/icon-themes.md).
     pub themed: super::themed::Themed,
     /// Keys of the one-time log lines already printed.
     noted: RefCell<Vec<&'static str>>,

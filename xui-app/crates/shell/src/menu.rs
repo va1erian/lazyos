@@ -325,6 +325,6 @@ fn installed_entry(id: &str, name: &str) -> Option<Entry> {
 }
 
 #[cfg(test)]
-mod power_tests;
-#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod power_tests;

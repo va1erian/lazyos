@@ -69,7 +69,8 @@ pub fn an_alias_records_busybox() -> Result<(), String> {
 }
 
 /// Thousands of Linux and native spawns, each checked: the record never
-/// goes stale or crosses slots, and the slots and heap come back.
+/// goes stale or crosses slots, and frames, heap, slab and task slots
+/// come back.
 pub fn recording_soak() -> Result<(), String> {
     const CYCLES: usize = 5_000;
     with_tables(|| {
@@ -79,12 +80,11 @@ pub fn recording_soak() -> Result<(), String> {
             ("linux:/bin/ls", fhs::bin::BUSYBOX),
             (RUN, RUN),
         ];
-        let heap = || crate::mem::heap_stats().used as usize;
         // Warm the interned names and path caches first.
         for &(line, _) in &lines {
             let _ = recorded(line);
         }
-        let (slots, before) = (task::free_slots(), heap());
+        let before = super::soak::usage();
         for index in 0..CYCLES {
             let (line, want) = lines[index % lines.len()];
             let got = recorded(line);
@@ -93,11 +93,10 @@ pub fn recording_soak() -> Result<(), String> {
                 "cycle {index}: {line} recorded {got:?}"
             );
         }
-        check!(task::free_slots() == slots, "task slots leaked");
+        let after = super::soak::usage();
         check!(
-            heap() == before,
-            "heap moved from {before} to {} bytes",
-            heap()
+            after == before,
+            "{CYCLES} cycles moved usage from {before:?} to {after:?}"
         );
         Ok(())
     })

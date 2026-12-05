@@ -7,8 +7,8 @@
 
 use xui_app::fabric::{errno_text, FabricStats, Topics};
 use xui_app::format::{bytes, hex_id};
-use xui_app::table::SortedTable;
 use xui_core::app::Ui;
+use xui_app::table::SortedTable;
 use xui_core::prelude::*;
 
 use crate::{Msg, State};
