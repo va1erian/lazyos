@@ -108,13 +108,16 @@ impl Compositor {
         }
     }
 
-    /// Land the zoom in flight if it is window `id`'s.
-    pub(super) fn finish_opening_of(&mut self, id: u64) {
-        if self
-            .opening
+    /// Whether window `id` is the one flying in (hidden as minimized).
+    pub(super) fn is_opening(&self, id: u64) -> bool {
+        self.opening
             .as_ref()
             .is_some_and(|opening| opening.id == id)
-        {
+    }
+
+    /// Land the zoom in flight if it is window `id`'s.
+    pub(super) fn finish_opening_of(&mut self, id: u64) {
+        if self.is_opening(id) {
             self.finish_opening();
         }
     }

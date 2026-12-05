@@ -95,6 +95,10 @@ impl Compositor {
         let Some(surface) = surface_by_id(&self.surfaces, id) else {
             return;
         };
+        // A window flying in is hidden as minimized until it lands, and
+        // landing tells no one: a row sent meanwhile (its icon, its title)
+        // must not show it minimized for good in the taskbar.
+        let flying = self.is_opening(id);
         let args = wire::SurfaceChangedArgs {
             surface: surface.id,
             kind,
@@ -102,7 +106,7 @@ impl Compositor {
             y: surface.y,
             w: surface.w,
             h: surface.h,
-            minimized: surface.minimized,
+            minimized: surface.minimized && !flying,
             focused: self.focused == Some(surface.id),
             title: matches!(kind, wire::CHANGE_CREATED | wire::CHANGE_TITLE)
                 .then(|| surface.title.clone()),

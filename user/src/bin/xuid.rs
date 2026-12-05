@@ -193,10 +193,10 @@ mod themefeed;
 mod title;
 #[path = "xuid/wheel.rs"]
 mod wheel;
-#[path = "xuid/winicon.rs"]
-mod winicon;
 #[path = "xuid/window.rs"]
 mod window;
+#[path = "xuid/winicon.rs"]
+mod winicon;
 #[path = "xuid/wm.rs"]
 mod wm;
 
