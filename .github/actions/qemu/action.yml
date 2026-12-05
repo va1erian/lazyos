@@ -44,6 +44,13 @@ runs:
       run: |
         set -euo pipefail
         cache="$HOME/.cache/lazyos-apt"
+        # The ubuntu-26.04 image selects the amd64v3 package variant, whose
+        # static musl libc.a uses AVX; a guest CPU may have none (QEMU's TCG
+        # model), so take the plain amd64 builds (the last apt.conf.d file
+        # wins). Set before any apt run below, the cache repair included.
+        echo 'APT::Architecture-Variants "amd64";' \
+          | sudo tee /etc/apt/apt.conf.d/zz-lazyos-baseline >/dev/null
+        apt-config dump | grep -i variant || true
         if [ "$CACHE_HIT" = "true" ] && ls "$cache"/*.deb >/dev/null 2>&1; then
           # One dpkg run over the whole set: it unpacks everything first, then
           # configures in dependency order, so no network and no apt lists.
@@ -51,25 +58,30 @@ runs:
             echo "installed $(ls "$cache"/*.deb | wc -l) cached packages"
             exit 0
           fi
+          # Jobs sharing a key race to save it, and the winner may have had
+          # some dependencies already (2026-12-05: libpmem1, librdmacm1t64,
+          # libibverbs1 missing from the QEMU set), so dpkg leaves packages
+          # unconfigured. apt completes them; with package names it refuses
+          # the broken state ("Unmet dependencies"), so name none.
+          echo "::warning::cached packages are incomplete; completing them with apt"
+          sudo apt-get update
+          # The repair may also remove what it cannot complete: accept it
+          # only when every requested package ends up installed.
+          wanted=$(echo $PACKAGES | wc -w)
+          if sudo apt-get install -y --fix-broken --no-install-recommends \
+            && [ "$( (dpkg-query -W -f='${Status}\n' $PACKAGES 2>/dev/null || true) \
+                  | grep -c '^install ok installed$' )" = "$wanted" ]; then
+            echo "completed the cached packages with apt"
+            exit 0
+          fi
           echo "::warning::cached packages did not install; falling back to apt"
         fi
         rm -rf "$cache"
         mkdir -p "$cache"
-        # The ubuntu-26.04 image selects the amd64v3 package variant, whose
-        # static musl libc.a uses AVX; a guest CPU may have none (QEMU's TCG
-        # model), so take the plain amd64 builds (the last apt.conf.d file
-        # wins).
-        echo 'APT::Architecture-Variants "amd64";' \
-          | sudo tee /etc/apt/apt.conf.d/zz-lazyos-baseline >/dev/null
-        apt-config dump | grep -i variant || true
         # Start from an empty archive so the copy below is exactly the set this
         # install needed (apt-get keeps what it downloads).
         sudo apt-get clean
         sudo apt-get update
-        # `--fix-broken`: a cached set that missed a dependency the image it
-        # was built on already had (libpmem1, librdmacm1t64 for QEMU) leaves
-        # packages unpacked but unconfigured after the `dpkg -i` above, and a
-        # plain install then refuses to touch the broken state.
         sudo apt-get install -y --fix-broken --no-install-recommends $PACKAGES
         # (`find`, not a glob: a set that was already installed downloads nothing.)
         find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp {} "$cache"/ \;
