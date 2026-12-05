@@ -66,7 +66,11 @@ runs:
         # install needed (apt-get keeps what it downloads).
         sudo apt-get clean
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends $PACKAGES
+        # `--fix-broken`: a cached set that missed a dependency the image it
+        # was built on already had (libpmem1, librdmacm1t64 for QEMU) leaves
+        # packages unpacked but unconfigured after the `dpkg -i` above, and a
+        # plain install then refuses to touch the broken state.
+        sudo apt-get install -y --fix-broken --no-install-recommends $PACKAGES
         # (`find`, not a glob: a set that was already installed downloads nothing.)
         find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp {} "$cache"/ \;
         echo "cached $(find "$cache" -name '*.deb' | wc -l) packages for the next run"
