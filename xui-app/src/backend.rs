@@ -94,6 +94,14 @@ const CLIENT_IDLE_NS: u64 = 1_000_000_000;
 /// Receive buffer for one compositor event message.
 const CLIENT_INPUT_BYTES: usize = 4096;
 
+/// The icon every window shows: none, one to find when the first window
+/// opens, or found (side and straight RGBA).
+enum WindowIcon {
+    None,
+    Wanted(Box<dyn FnOnce() -> Option<(u32, Vec<u8>)>>),
+    Ready(u32, Vec<u8>),
+}
+
 /// How a backend reaches the screen.
 enum Mode {
     /// The task owns the display grant (syscall 12).
@@ -181,9 +189,9 @@ pub struct LazyOSBackend {
     /// Windows keep themselves when the window manager closes them
     /// ([`LazyOSBackend::ask_before_close`]).
     ask_close: Cell<bool>,
-    /// The icon every window shows (`SetIcon`): side and straight RGBA
-    /// ([`LazyOSBackend::set_window_icon`]).
-    window_icon: RefCell<Option<(u32, Vec<u8>)>>,
+    /// The icon every window shows (`SetIcon`,
+    /// [`LazyOSBackend::set_window_icon`]).
+    window_icon: RefCell<WindowIcon>,
     /// Content-size hints applied to every window this app opens, or `None`
     /// for fixed-size windows. Set before `run_app` with
     /// [`LazyOSBackend::set_size_hints`].
@@ -375,7 +383,7 @@ impl LazyOSBackend {
             on_first_frame: RefCell::new(None),
             on_keyboard_focus: RefCell::new(None),
             ask_close: Cell::new(false),
-            window_icon: RefCell::new(None),
+            window_icon: RefCell::new(WindowIcon::None),
             size_hints: Cell::new(None),
             next_role: Cell::new(SurfaceRole::Window),
             scale: Cell::new(1),

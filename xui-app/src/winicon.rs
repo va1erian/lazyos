@@ -27,16 +27,30 @@ const PNG_HEAD: [u8; 16] = [
     0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R',
 ];
 
-/// The window icon for UI `scale` as `(side, straight RGBA)`: the themed
-/// icon `name` when given, else the running package's own.
-pub fn resolve(name: Option<&str>, scale: u32) -> Option<(u32, Vec<u8>)> {
+/// A resolved window icon: its file, side and straight RGBA.
+pub struct Found {
+    pub path: PathBuf,
+    pub side: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// The window icon for UI `scale`: the themed icon `name` when given, else
+/// the running package's own. `Err` says where it looked (for the trace).
+pub fn resolve(name: Option<&str>, scale: u32) -> Result<Found, String> {
     let px = TITLE_ICON * scale.max(1);
     let path = match name {
-        Some(name) => themed(name, scale.max(1))?,
-        None => package_icon(&std::env::current_exe().ok()?, px)?,
+        Some(name) => themed(name, scale.max(1)).ok_or_else(|| format!("theme name={name}"))?,
+        None => {
+            let exe = std::env::current_exe().map_err(|_| String::from("exe=unknown"))?;
+            package_icon(&exe, px).ok_or_else(|| format!("exe={}", exe.display()))?
+        }
     };
-    let image = load(&path)?;
-    Some((image.width(), image.pixels().to_vec()))
+    let image = load(&path).ok_or_else(|| format!("bad={}", path.display()))?;
+    Ok(Found {
+        path,
+        side: image.width(),
+        rgba: image.pixels().to_vec(),
+    })
 }
 
 /// The themed icon `name` at the title bar size, from the user's themes and

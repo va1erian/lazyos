@@ -327,7 +327,7 @@ fn activate_app(label, session) {
 
 /// `SetIcon(surface: U64, side: U32, pixels: Bytes) -> ()`
 ///
-/// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+/// Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws
 /// it at the left of the title bar, and the shell's taskbar entry shows
 /// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
 /// top first; `side` 0 (with no pixels) removes the icon. A client sends

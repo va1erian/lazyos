@@ -138,14 +138,23 @@ impl Setup {
         if self.ask_before_close {
             backend.ask_before_close();
         }
-        if backend.is_client() {
-            if let Some((side, rgba)) =
-                crate::winicon::resolve(self.icon.as_deref(), backend.scale())
-            {
-                backend.set_window_icon(side, rgba);
-            }
-        }
         let channel = self.channel;
+        if backend.is_client() {
+            let (name, scale) = (self.icon.clone(), backend.scale());
+            backend.want_window_icon(move || {
+                match crate::winicon::resolve(name.as_deref(), scale) {
+                    Ok(icon) => {
+                        let (source, side) = (icon.path.display().to_string(), icon.side);
+                        trace::line!(channel, "ICON side={side} source={source}");
+                        Some((icon.side, icon.rgba))
+                    }
+                    Err(why) => {
+                        trace::line!(channel, "ICON none {why}");
+                        None
+                    }
+                }
+            });
+        }
         backend.on_first_frame(move || trace::pass!(channel, "UP"));
     }
 }

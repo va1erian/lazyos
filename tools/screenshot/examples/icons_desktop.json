@@ -1,0 +1,22 @@
+[
+  {"wait_for": "SHELL:DESKTOP:PASS", "timeout": 240},
+  {"at": 3.0, "shot": "01_desktop_launchers"},
+  {"at": 3.2, "mouse_move": [-300, -300]},
+  {"at": 3.4, "mouse_move": [-300, -300]},
+  {"at": 3.6, "mouse_move": [-300, -300]},
+  {"at": 3.8, "mouse_move": [-300, -300]},
+  {"at": 4.0, "mouse_move": [-300, -300]},
+  {"at": 4.2, "mouse_move": [-300, -300]},
+  {"at": 4.6, "mouse_move": [44, 704]},
+  {"at": 5.2, "mouse_click": "left", "until": "SHELL:MENU:OPEN", "timeout": 20, "retries": 2},
+  {"wait": 0.5},
+  {"mouse_move": [90, -128]},
+  {"wait_for": "SHELL:SUBMENU:OPEN", "timeout": 10},
+  {"wait": 1.0},
+  {"shot": "02_start_menu_and_system_submenu"},
+  {"mouse_move": [204, 46]},
+  {"wait": 0.5},
+  {"mouse_click": "left", "until": "TERM:UP:PASS", "timeout": 60},
+  {"wait": 2.0},
+  {"shot": "03_title_bar_and_taskbar_icons"}
+]

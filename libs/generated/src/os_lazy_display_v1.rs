@@ -2285,7 +2285,7 @@ pub fn decode_activate_app_args(body: &[u8]) -> Result<ActivateAppArgs, Error> {
     Ok(out)
 }
 
-/// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+/// Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws
 /// it at the left of the title bar, and the shell's taskbar entry shows
 /// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
 /// top first; `side` 0 (with no pixels) removes the icon. A client sends
@@ -3052,7 +3052,7 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(())
     }
 
-    /// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+    /// Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws
     /// it at the left of the title bar, and the shell's taskbar entry shows
     /// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
     /// top first; `side` 0 (with no pixels) removes the icon. A client sends
@@ -3330,7 +3330,7 @@ pub trait Server {
     /// panels are never touched.
     fn activate_app(&mut self, cx: &libmessenger::server::Caller, label: u32, session: u64) -> Result<(), libmessenger::server::Fault>;
 
-    /// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+    /// Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws
     /// it at the left of the title bar, and the shell's taskbar entry shows
     /// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
     /// top first; `side` 0 (with no pixels) removes the icon. A client sends
