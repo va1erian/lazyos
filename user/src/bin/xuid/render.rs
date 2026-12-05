@@ -10,7 +10,6 @@ use super::compositor::Compositor;
 use super::cursor::present_cursor_outside;
 use super::drag::draw_drag;
 use super::icons;
-use super::winicon;
 use super::region::Region;
 use super::shell::AltTab;
 use super::spinner;
@@ -21,6 +20,7 @@ use super::theme::{
     title_bg_focus, title_h, title_text, title_text_focus, window_bg,
 };
 use super::window::surface_by_id;
+use super::winicon;
 
 impl Compositor {
     /// Compose `damage` from the background, the desktop surface, every

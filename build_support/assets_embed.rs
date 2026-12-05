@@ -210,8 +210,9 @@ pub fn collect(root: &Path, limits: Limits) -> Result<Vec<Asset>, String> {
             ))
         }
     };
-    let (dirs, entries): (Vec<Entry>, Vec<Entry>) =
-        entries.into_iter().partition(|entry| entry.path.ends_with('/'));
+    let (dirs, entries): (Vec<Entry>, Vec<Entry>) = entries
+        .into_iter()
+        .partition(|entry| entry.path.ends_with('/'));
     let mut assets = Vec::with_capacity(entries.len());
     for entry in entries {
         let Some((file, len)) = files.remove(&entry.path) else {

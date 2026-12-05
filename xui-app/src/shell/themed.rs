@@ -1,5 +1,5 @@
 //! Themed icons for the shell's own rows: the start menu, its submenus and
-//! the taskbar (docs/icons.md, "Themed icons").
+//! the taskbar (docs/icon-themes.md).
 //!
 //! A row names freedesktop icons (`lazyshell::menu::icons`); this resolves
 //! them in the icon theme that matches the desktop (`breeze`, or

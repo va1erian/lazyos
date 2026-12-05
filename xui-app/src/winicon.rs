@@ -1,5 +1,5 @@
 //! The icon a desktop app shows in its title bar and taskbar entry
-//! (`SetIcon`, docs/icons.md).
+//! (`SetIcon`, docs/icon-themes.md).
 //!
 //! An app that names a freedesktop icon (`xui_app::app(..).icon("...")`)
 //! gets that icon from the icon theme; otherwise a packaged app gets its

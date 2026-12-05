@@ -175,7 +175,10 @@ icons/t/x.txt | CC0-1.0 | all | own
         ["icons/t/a/16/x.png", "icons/t/index.theme", "icons/t/x.txt"]
     );
     // The exact line wins over the directory one for its file.
-    let own = tree.iter().find(|a| a.entry.path == "icons/t/x.txt").unwrap();
+    let own = tree
+        .iter()
+        .find(|a| a.entry.path == "icons/t/x.txt")
+        .unwrap();
     assert_eq!(own.entry.licence, "CC0-1.0");
     let png = &tree[0];
     assert_eq!(png.entry.install, Install::Desktop);
@@ -186,8 +189,12 @@ icons/t/x.txt | CC0-1.0 | all | own
 #[test]
 fn an_empty_directory_entry_fails_the_tree() {
     let root = temp_root("emptydir");
-    write(&root, MANIFEST, b"icons/none/ | CC0-1.0 | all | x
-");
+    write(
+        &root,
+        MANIFEST,
+        b"icons/none/ | CC0-1.0 | all | x
+",
+    );
     assert!(collect(&root, LIMITS)
         .unwrap_err()
         .contains("holds no file"));
@@ -296,7 +303,7 @@ fn the_checked_in_tree_installs_what_the_apps_open() {
         .filter(|(dest, _)| dest.starts_with(fhs::share::WALLPAPERS))
         .count();
     assert_eq!(pictures, 4);
-    // The icon themes (docs/icons.md) ship with the desktop only.
+    // The icon themes (docs/icon-themes.md) ship with the desktop only.
     let index = format!("{}/breeze/index.theme", fhs::share::ICONS);
     assert!(desktop.iter().any(|(dest, _)| *dest == index), "{index}");
     assert!(!console

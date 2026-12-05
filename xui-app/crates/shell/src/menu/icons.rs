@@ -1,4 +1,4 @@
-//! Which icon each start-menu row shows (docs/icons.md, "Themed icons").
+//! Which icon each start-menu row shows (docs/icon-themes.md).
 //!
 //! An app row shows its package's own icon when it has one; every other row
 //! names freedesktop icons, looked up in the user's icon theme (Breeze by

@@ -1,5 +1,5 @@
 # The freedesktop icon names LazyOS ships from the Breeze theme
-# (docs/icons.md, "Themed icons"). One name per line; `#` starts a comment.
+# (docs/icon-themes.md). One name per line; `#` starts a comment.
 #
 # `cargo run --manifest-path tools/icons/breeze/Cargo.toml -- vendor --from <breeze-icons checkout>`
 # copies every Breeze size of each name into vendor/breeze-icons/, and

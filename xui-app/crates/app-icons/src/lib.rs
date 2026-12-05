@@ -5,7 +5,7 @@
 //! in, and this crate is how they are made: a package whose job has a
 //! freedesktop icon name takes that icon from the Breeze theme the image
 //! ships (`assets/icons/breeze`, rendered by `tools/icons/breeze`;
-//! docs/icons.md), so its launcher matches the menus and title bars; the rest
+//! docs/icon-themes.md), so its launcher matches the menus and title bars; the rest
 //! name a Global Village picture (`xui-icons`) or a Lucide outline on a tile
 //! in the Global Village colours. `cargo run -p app-icons` rewrites them all.
 
@@ -184,6 +184,15 @@ pub const PACKAGES: &[(&str, Art)] = &[
         "xui-app/packages/webdattack",
         Art::Lucide(Lucide::AppWindow, Tone::Teal),
     ),
+    // Notes on LazyVM (LOS-02): the Global Village document, the Editor's
+    // picture before it took Breeze's text editor.
+    ("xui-app/packages/notesj", Art::Village(Icon::Document)),
+    // LazyWriter on LazyVM (LOS-02): the outline LazyWriter had before it
+    // took Breeze's office document.
+    (
+        "xui-app/packages/writerj",
+        Art::Lucide(Lucide::FileText, Tone::Cobalt),
+    ),
     // Cursor Studio: scaffolded with a placeholder; pick its art.
     (
         "xui-app/packages/cursored",
@@ -299,9 +308,11 @@ mod tests {
                 let alpha = || pixels.as_chunks::<4>().0.iter().map(|px| px[3]);
                 let area = (size * size) as usize;
                 let inked = alpha().filter(|&a| a >= 128).count();
-                assert!(inked * 8 > area, "{dir} at {size}px is mostly empty");
-                // A Breeze icon is drawn to its own grid (some fill it).
+                // A Breeze icon is drawn to its own grid: some small ones are
+                // a thin symbol, some fill the square.
                 let themed = matches!(art, Art::Theme(_));
+                let least = if themed { 32 } else { 8 };
+                assert!(inked * least > area, "{dir} at {size}px is mostly empty");
                 assert!(
                     themed || alpha().any(|a| a == 0),
                     "{dir} at {size}px has no transparent edge"

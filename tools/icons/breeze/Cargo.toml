@@ -3,7 +3,7 @@ name = "breeze-render"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Vendors a subset of the Breeze icon theme and renders it into LazyOS's freedesktop PNG icon trees (host tool, docs/icons.md)"
+description = "Vendors a subset of the Breeze icon theme and renders it into LazyOS's freedesktop PNG icon trees (host tool, docs/icon-themes.md)"
 
 # A standalone host tool: its SVG renderer stays out of the OS and xui-app
 # workspaces, which never rasterise SVG.

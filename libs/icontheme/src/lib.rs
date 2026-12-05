@@ -1,5 +1,5 @@
 //! `icontheme`: find an icon by its freedesktop name, the way the
-//! [Icon Theme Specification] does (docs/icons.md, "Themed icons").
+//! [Icon Theme Specification] does (docs/icon-themes.md).
 //!
 //! An app, the shell or a script asks for `"document-save"` at 16 pixels and
 //! scale 2 and gets back the path of the file that best fits: the theme the

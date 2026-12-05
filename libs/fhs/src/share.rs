@@ -14,7 +14,7 @@ pub const MIME_TYPES: &str = "/system/share/mime.types";
 /// Written by the image build.
 pub const WALLPAPERS: &str = "/system/share/wallpapers";
 
-/// The icon themes (freedesktop Icon Theme Specification; `docs/icons.md`):
+/// The icon themes (freedesktop Icon Theme Specification; `docs/icon-themes.md`):
 /// `breeze`, `breeze-dark` and the `hicolor` fallback, one directory each with
 /// its `index.theme`. The system's entry in the theme search path
 /// (`$XDG_DATA_DIRS/icons` on a freedesktop system). Written by the image

@@ -35,8 +35,12 @@ pub fn run(vendor: &Path, out: &Path) -> Result<(), String> {
     let mut written: BTreeMap<&str, BTreeSet<PathBuf>> = BTreeMap::new();
     let mut dirs: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for job in &jobs {
-        let png = rasterise(&job.svg, job.side).map_err(|e| format!("{}/{}: {e}", job.dir, job.name))?;
-        let path = out.join(job.theme).join(&job.dir).join(format!("{}.png", job.name));
+        let png =
+            rasterise(&job.svg, job.side).map_err(|e| format!("{}/{}: {e}", job.dir, job.name))?;
+        let path = out
+            .join(job.theme)
+            .join(&job.dir)
+            .join(format!("{}.png", job.name));
         write_if_changed(&path, &png)?;
         written.entry(job.theme).or_default().insert(path);
         dirs.entry(job.theme).or_default().insert(job.dir.clone());
@@ -61,10 +65,14 @@ fn collect(icons: &Path) -> Result<BTreeMap<(String, u32, String), String>, Stri
     let mut sources = BTreeMap::new();
     for context in read_names(icons)? {
         for size_dir in read_names(&icons.join(&context))? {
-            let Ok(size) = size_dir.parse::<u32>() else { continue };
+            let Ok(size) = size_dir.parse::<u32>() else {
+                continue;
+            };
             let dir = icons.join(&context).join(&size_dir);
             for file in read_names(&dir)? {
-                let Some(name) = file.strip_suffix(".svg") else { continue };
+                let Some(name) = file.strip_suffix(".svg") else {
+                    continue;
+                };
                 let svg = std::fs::read_to_string(dir.join(&file))
                     .map_err(|e| format!("{}/{file}: {e}", dir.display()))?;
                 sources.insert((context.clone(), size, name.to_owned()), svg);
@@ -120,7 +128,11 @@ fn rasterise(svg: &str, side: u32) -> Result<Vec<u8>, String> {
     let mut pixmap = tiny_skia::Pixmap::new(side, side).ok_or("empty pixmap")?;
     let size = tree.size();
     let scale = side as f32 / size.width().max(size.height());
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
     pixmap.encode_png().map_err(|e| e.to_string())
 }
 
@@ -149,7 +161,9 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// Remove every PNG under `root` this run did not write (a name dropped
 /// from the list), and the directories left empty.
 fn prune(root: &Path, keep: &BTreeSet<PathBuf>) -> Result<(), String> {
-    let Ok(entries) = std::fs::read_dir(root) else { return Ok(()) };
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Ok(());
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {

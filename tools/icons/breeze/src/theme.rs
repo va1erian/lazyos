@@ -60,7 +60,10 @@ pub fn index(theme: &str, dirs: &BTreeSet<String>) -> String {
 }
 
 fn join(dirs: &[&String]) -> String {
-    dirs.iter().map(|d| d.as_str()).collect::<Vec<_>>().join(",")
+    dirs.iter()
+        .map(|d| d.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// `apps/16@2x` -> (16, 2); `48x48/apps` -> (48, 1).
@@ -108,9 +111,7 @@ mod tests {
 
     #[test]
     fn scaled_directories_are_listed_apart() {
-        let dirs: BTreeSet<String> = ["actions/16", "actions/16@2x"]
-            .map(str::to_owned)
-            .into();
+        let dirs: BTreeSet<String> = ["actions/16", "actions/16@2x"].map(str::to_owned).into();
         let text = index("breeze-dark", &dirs);
         assert!(text.contains("Inherits=breeze,hicolor"));
         assert!(text.contains("Directories=actions/16\n"));

@@ -26,7 +26,7 @@ GPL-3.0-or-later:
 |---|---|
 | ISC, BSD-2-Clause, BSD-3-Clause, BSD-3-Clause-Clear, MIT | as is |
 | `GPL-2.0 OR BSD-3-Clause` (dual) | the BSD side |
-| GPL-2.0-or-later, LGPL-2.1-or-later | GPLv3 |
+| GPL-2.0-or-later, LGPL-2.1-or-later, LGPL-3.0-or-later | GPLv3 |
 | `MIT OR Apache-2.0` (Rust crates) | MIT |
 
 Refused: **GPL-2.0-only** code (Linux `mac80211`, `cfg80211`, `mt7601u`,
@@ -61,6 +61,7 @@ image under its own licence text. Every entry below records its origin
 | MediaTek `mt76` (mt7921/mt7925 family) reference | Linux `drivers/net/wireless/mediatek/mt76`, commit not yet pinned | BSD-3-Clause-Clear | not yet taken: planned for `wifid` (driver half of the Wi-Fi plan) |
 | OpenBSD `net80211` reference | OpenBSD `sys/net80211`, commit not yet pinned | ISC / BSD | not yet taken: `libs/ieee80211` and `libs/eapol` (WP3) were written from IEEE Std 802.11-2020 alone, with no OpenBSD or hostap file read; if structure is later derived from `ieee80211_input.c`, `ieee80211_pae_input.c`, `ieee80211_pae_output.c` or `ieee80211_crypto.c`, pin the commit here and name the file in a comment at the point of use |
 | `linux-firmware` MediaTek blobs (`WIFI_RAM_CODE_MT7925_*`, `WIFI_MT7925_PATCH_*`) with `LICENCE.mediatek` | `linux-firmware.git`, commit not yet pinned | MediaTek redistribution licence (not open source) | not yet taken: planned at `/system/share/firmware/mediatek/` (WP6), fetched by a hash-pinned tool, never linked into a binary |
+| Breeze icons (a subset), Copyright (C) 2014 Uri Herrera and others | `https://invent.kde.org/frameworks/breeze-icons` tag `v6.9.0` (commit `3025a67f9fc87a1552e34d4720ab0da583a0689b`); the names in `tools/icons/names.txt` | LGPL-3.0-or-later (`vendor/breeze-icons/COPYING-ICONS`) | SVG sources in `vendor/breeze-icons`; rendered to PNG by `tools/icons/breeze` into `assets/icons/{breeze,breeze-dark}` (installed at `/system/share/icons`, desktop images) and into sixteen packages' `icons/app-*.png` (docs/icon-themes.md) |
 | zlib 1.3.2 | `https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz`, SHA-256 `d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3` | Zlib | linked into `/system/bin/depsproof` (`LAZYOS_WEBKIT_DEPS=1`, `tools/webkit`) |
 | libpng 1.6.59 | `https://downloads.sourceforge.net/project/libpng/libpng16/1.6.59/libpng-1.6.59.tar.xz`, SHA-256 `d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389` | libpng-2.0 | linked into `/system/bin/depsproof` (`LAZYOS_WEBKIT_DEPS=1`, `tools/webkit`) |
 | libjpeg-turbo 3.2.0 | `https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz`, SHA-256 `6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e` | BSD-3-Clause AND IJG AND Zlib | linked into `/system/bin/depsproof` (`LAZYOS_WEBKIT_DEPS=1`, `tools/webkit`) |

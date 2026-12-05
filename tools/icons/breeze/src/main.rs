@@ -1,4 +1,4 @@
-//! `breeze-render`: LazyOS's Breeze icons (docs/icons.md, "Themed icons").
+//! `breeze-render`: LazyOS's Breeze icons (docs/icon-themes.md).
 //!
 //! ```text
 //! cargo run --manifest-path tools/icons/breeze/Cargo.toml -- vendor --from <breeze-icons checkout>

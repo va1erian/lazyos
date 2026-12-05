@@ -102,7 +102,10 @@ mod tests {
     #[test]
     fn stubs_are_told_from_svgs() {
         assert_eq!(stub_target(b"system-run.svg"), Some("system-run.svg"));
-        assert_eq!(stub_target(b"../22/edit-copy.svg\n"), Some("../22/edit-copy.svg"));
+        assert_eq!(
+            stub_target(b"../22/edit-copy.svg\n"),
+            Some("../22/edit-copy.svg")
+        );
         assert_eq!(stub_target(b"<svg xmlns=\"x\"/>"), None);
         assert_eq!(stub_target(b""), None);
         assert_eq!(stub_target(b"not an svg path"), None);

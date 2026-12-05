@@ -1,4 +1,4 @@
-//! Window icons (`SetIcon`/`GetIcon`, methods 50 and 51; docs/icons.md).
+//! Window icons (`SetIcon`/`GetIcon`, methods 50 and 51; docs/icon-themes.md).
 //!
 //! A client hands the compositor a small straight-alpha RGBA square, which
 //! is drawn at the left of its title bar; the shell reads it back for the
@@ -132,7 +132,13 @@ pub(super) fn draw_title_icon(screen: &mut Canvas, surface: &Surface, clip: Rect
 impl Compositor {
     /// `SetIcon`: store (or clear) a window's icon, repaint its chrome and
     /// tell the shell.
-    pub(super) fn set_icon(&mut self, cx: &Caller, id: u64, side: u32, pixels: Vec<u8>) -> Result<(), Fault> {
+    pub(super) fn set_icon(
+        &mut self,
+        cx: &Caller,
+        id: u64,
+        side: u32,
+        pixels: Vec<u8>,
+    ) -> Result<(), Fault> {
         let Some(surface) = surface_by_id(&self.surfaces, id) else {
             return Err(refuse(errno::ENOENT));
         };

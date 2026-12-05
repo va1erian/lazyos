@@ -213,7 +213,7 @@ impl<F> AppBuilder<F> {
 
     /// Show the freedesktop icon `name` (`"utilities-terminal"`) in the
     /// window's title bar and taskbar entry, from the user's icon theme
-    /// (docs/icons.md). Without it a packaged app shows its package icon.
+    /// (docs/icon-themes.md). Without it a packaged app shows its package icon.
     pub fn icon(mut self, name: &str) -> Self {
         self.setup.icon = Some(name.to_owned());
         self
