@@ -16,7 +16,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use lazyos_sys::client::Std;
-use libmessenger::client::{is_peer_gone, CallFailure, Connection, Errno, Handle, Retry, Transport};
+use libmessenger::client::{
+    is_peer_gone, CallFailure, Connection, Errno, Handle, Retry, Transport,
+};
 pub use libmessenger::client::{CallError, Deadline};
 use libmessenger::Parcel;
 

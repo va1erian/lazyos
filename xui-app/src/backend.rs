@@ -31,12 +31,12 @@
 
 mod backdrop;
 mod background;
-mod coalesce;
 #[cfg(target_os = "linux")]
 pub(crate) mod calls;
 #[cfg(not(target_os = "linux"))]
 #[path = "backend/calls_host.rs"]
 pub(crate) mod calls;
+mod coalesce;
 mod compositor;
 mod cursor;
 pub mod direct;
@@ -55,12 +55,12 @@ mod pointer;
 mod popup_focus;
 mod render;
 mod session_input;
-mod wheel;
 #[cfg(target_os = "linux")]
 mod wakeup;
 #[cfg(not(target_os = "linux"))]
 #[path = "backend/wakeup_host.rs"]
 mod wakeup;
+mod wheel;
 mod zorder;
 
 use std::cell::{Cell, RefCell};
@@ -181,6 +181,9 @@ pub struct LazyOSBackend {
     /// Windows keep themselves when the window manager closes them
     /// ([`LazyOSBackend::ask_before_close`]).
     ask_close: Cell<bool>,
+    /// The icon every window shows (`SetIcon`): side and straight RGBA
+    /// ([`LazyOSBackend::set_window_icon`]).
+    window_icon: RefCell<Option<(u32, Vec<u8>)>>,
     /// Content-size hints applied to every window this app opens, or `None`
     /// for fixed-size windows. Set before `run_app` with
     /// [`LazyOSBackend::set_size_hints`].
@@ -372,6 +375,7 @@ impl LazyOSBackend {
             on_first_frame: RefCell::new(None),
             on_keyboard_focus: RefCell::new(None),
             ask_close: Cell::new(false),
+            window_icon: RefCell::new(None),
             size_hints: Cell::new(None),
             next_role: Cell::new(SurfaceRole::Window),
             scale: Cell::new(1),

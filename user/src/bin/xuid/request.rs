@@ -260,6 +260,7 @@ fn new_surface(
         minimized: false,
         role,
         icon: None,
+        app_icon: None,
         input_session: false,
         cursor: Default::default(),
         slots: Default::default(),

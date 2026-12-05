@@ -36,6 +36,27 @@ impl LazyOSBackend {
         }
     }
 
+    /// Show `rgba` (`side` x `side`, straight alpha) as every window's icon:
+    /// its title bar and taskbar entry. Windows already open take it at once;
+    /// an older compositor ignores it.
+    pub fn set_window_icon(&self, side: u32, rgba: Vec<u8>) {
+        *self.window_icon.borrow_mut() = Some((side, rgba));
+        for window in self.windows.borrow().values() {
+            if let (true, Some(client)) = (window.resizable, &window.client) {
+                self.send_icon(client.surface);
+            }
+        }
+    }
+
+    /// Send the app's window icon, if any, for `surface` (client mode).
+    pub(crate) fn send_icon(&self, surface: u64) {
+        let (Some((side, rgba)), Mode::Client(state)) = (&*self.window_icon.borrow(), &self.mode)
+        else {
+            return;
+        };
+        let _ = state.borrow().client.set_icon(surface, *side, rgba);
+    }
+
     pub(crate) fn send_close_mode(&self, surface: u64) {
         if let (true, Mode::Client(state)) = (self.ask_close.get(), &self.mode) {
             let _ = state.borrow().client.set_close_mode(surface, true);

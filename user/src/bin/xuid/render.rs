@@ -10,6 +10,7 @@ use super::compositor::Compositor;
 use super::cursor::present_cursor_outside;
 use super::drag::draw_drag;
 use super::icons;
+use super::winicon;
 use super::region::Region;
 use super::shell::AltTab;
 use super::spinner;
@@ -389,8 +390,9 @@ fn draw_surface(screen: &mut Canvas, surface: &Surface, focused: bool, clip: Rec
         title_h(),
     )
     .intersect(clip);
+    let title_x = winicon::draw_title_icon(screen, surface, title_clip);
     screen.text_face(
-        surface.x + px(8),
+        title_x,
         surface.y + (title_h() - Face::Sans.height()) / 2,
         &surface.title,
         Face::Sans,

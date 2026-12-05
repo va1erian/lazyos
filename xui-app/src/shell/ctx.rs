@@ -88,6 +88,8 @@ pub struct Ctx {
     pub notify: super::notify::NotifyState,
     /// The taskbar tray (docs/tray-plan.md).
     pub tray: super::tray::TrayState,
+    /// Themed and package icons for the menu and taskbar rows (docs/icons.md).
+    pub themed: super::themed::Themed,
     /// Keys of the one-time log lines already printed.
     noted: RefCell<Vec<&'static str>>,
 }
@@ -130,6 +132,7 @@ impl Ctx {
             failures: RefCell::new(FailureFeed::new(session)),
             notify: super::notify::NotifyState::new(session),
             tray: super::tray::TrayState::new(session),
+            themed: super::themed::Themed::new(),
             noted: RefCell::new(Vec::new()),
         }
     }
@@ -275,6 +278,10 @@ impl Ctx {
             listed_hidden(&listed, app)
         });
         let installed = lazyshell::menu::installed_entries(listed.iter().copied());
+        if let Ok(apps) = &apps {
+            let icons = apps.iter().map(|a| (a.id.clone(), a.icon.clone()));
+            self.themed.set_apps(icons.collect());
+        }
         let ids: Option<Vec<String>> = apps
             .as_ref()
             .ok()

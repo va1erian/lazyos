@@ -45,6 +45,7 @@ pub use services::launch;
 mod submenu;
 mod taskbar;
 mod theme;
+mod themed;
 mod tray;
 mod wallpaper;
 

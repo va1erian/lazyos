@@ -56,6 +56,8 @@ pub const CHANGE_RESIZED: u32 = 7;
 pub const CHANGE_MAXIMIZED: u32 = 8;
 /// `Change::Unmaximized` wire value.
 pub const CHANGE_UNMAXIMIZED: u32 = 9;
+/// `Change::Icon` wire value.
+pub const CHANGE_ICON: u32 = 10;
 
 /// `WindowState::Normal` wire value.
 pub const WINDOW_STATE_NORMAL: u32 = 0;
@@ -402,6 +404,20 @@ pub const METHOD_ACTIVATEAPP_DEADLINE: libmessenger::client::Deadline = libmesse
 /// Whether a client resends `ActivateApp` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_ACTIVATEAPP_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `SetIcon` method id.
+pub const METHOD_SETICON: u32 = 50;
+/// How long a client waits for `SetIcon`'s reply: at most 1000 ms (`deadline` in the `.midl`).
+pub const METHOD_SETICON_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(1000);
+/// Whether a client resends `SetIcon` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_SETICON_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `GetIcon` method id.
+pub const METHOD_GETICON: u32 = 51;
+/// How long a client waits for `GetIcon`'s reply: at most 500 ms (`deadline` in the `.midl`).
+pub const METHOD_GETICON_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(500);
+/// Whether a client resends `GetIcon` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_GETICON_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
 
 /// Create a surface of `width` x `height` pixels titled `title`. `role` is
 /// a `Role` value: a decorated window (also the meaning of an absent
@@ -2269,6 +2285,107 @@ pub fn decode_activate_app_args(body: &[u8]) -> Result<ActivateAppArgs, Error> {
     Ok(out)
 }
 
+/// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+/// it at the left of the title bar, and the shell's taskbar entry shows
+/// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
+/// top first; `side` 0 (with no pixels) removes the icon. A client sends
+/// the size nearest its title bar's (16 design pixels times
+/// `GetOutput.scale`); the compositor scales what it gets. Only the
+/// surface's creator may set it (`EACCES`; `ENOENT` for an unknown
+/// surface); `side` over 64 or a `pixels` length other than
+/// `side * side * 4` is `EINVAL`. Desktops and panels have no chrome and
+/// ignore it. A change sends the shell a `SurfaceChanged` event of kind
+/// `Icon`. A window that never calls it has no icon.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetIconArgs {
+    pub surface: u64,
+    pub side: u32,
+    pub pixels: alloc::vec::Vec<u8>,
+}
+
+pub fn encode_set_icon_args(value: &SetIconArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u64(1, value.surface)?;
+    target.u32(2, value.side)?;
+    target.bytes(3, &value.pixels)?;
+    Ok(target.finish())
+}
+
+pub fn decode_set_icon_args(body: &[u8]) -> Result<SetIconArgs, Error> {
+    let mut out = SetIconArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.surface = field.as_u64()?;
+            }
+            2 => {
+                out.side = field.as_u32()?;
+            }
+            3 => {
+                out.pixels = field.as_bytes().to_vec();
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave
+/// it, `side` 0 and no pixels when it has none (`ENOENT` for an unknown
+/// surface).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GetIconArgs {
+    pub surface: u64,
+}
+
+pub fn encode_get_icon_args(value: &GetIconArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u64(1, value.surface)?;
+    Ok(target.finish())
+}
+
+pub fn decode_get_icon_args(body: &[u8]) -> Result<GetIconArgs, Error> {
+    let mut out = GetIconArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.surface = field.as_u64()?;
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GetIconReply {
+    pub side: u32,
+    pub pixels: alloc::vec::Vec<u8>,
+}
+
+pub fn encode_get_icon_reply(value: &GetIconReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.side)?;
+    target.bytes(2, &value.pixels)?;
+    Ok(target.finish())
+}
+
+pub fn decode_get_icon_reply(body: &[u8]) -> Result<GetIconReply, Error> {
+    let mut out = GetIconReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.side = field.as_u32()?;
+            }
+            2 => {
+                out.pixels = field.as_bytes().to_vec();
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 /// Every request of this interface that carries objects: its method id
 /// and the declared kinds, in object-list order.
 pub const DECLARED_OBJECTS: &[(u32, &[objects::Kind])] = &[
@@ -2934,6 +3051,54 @@ impl<T: libmessenger::client::Transport> Client<T> {
             ?;
         Ok(())
     }
+
+    /// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+    /// it at the left of the title bar, and the shell's taskbar entry shows
+    /// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
+    /// top first; `side` 0 (with no pixels) removes the icon. A client sends
+    /// the size nearest its title bar's (16 design pixels times
+    /// `GetOutput.scale`); the compositor scales what it gets. Only the
+    /// surface's creator may set it (`EACCES`; `ENOENT` for an unknown
+    /// surface); `side` over 64 or a `pixels` length other than
+    /// `side * side * 4` is `EINVAL`. Desktops and panels have no chrome and
+    /// ignore it. A change sends the shell a `SurfaceChanged` event of kind
+    /// `Icon`. A window that never calls it has no icon.
+    ///
+    /// Waits for the reply at most 1000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn set_icon(&self, surface: u64, side: u32, pixels: &[u8]) -> Result<(), ClientError> {
+        self.set_icon_within(surface, side, pixels, METHOD_SETICON_DEADLINE)
+    }
+
+    /// [`Self::set_icon`] with the caller's deadline instead of the IDL's.
+    pub fn set_icon_within(&self, surface: u64, side: u32, pixels: &[u8], within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_set_icon_args(&SetIconArgs { surface, side, pixels: pixels.to_vec() }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_SETICON, wire_body, wire_objects, within, METHOD_SETICON_RETRY)
+            ?;
+        Ok(())
+    }
+
+    /// Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave
+    /// it, `side` 0 and no pixels when it has none (`ENOENT` for an unknown
+    /// surface).
+    ///
+    /// Waits for the reply at most 500 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
+    pub fn get_icon(&self, surface: u64) -> Result<GetIconReply, ClientError> {
+        self.get_icon_within(surface, METHOD_GETICON_DEADLINE)
+    }
+
+    /// [`Self::get_icon`] with the caller's deadline instead of the IDL's.
+    pub fn get_icon_within(&self, surface: u64, within: libmessenger::client::Deadline) -> Result<GetIconReply, ClientError> {
+        let wire_body = encode_get_icon_args(&GetIconArgs { surface }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_GETICON, wire_body, wire_objects, within, METHOD_GETICON_RETRY)
+            ?;
+        decode_get_icon_reply(&wire_reply.body).map_err(ClientError::bad_reply)
+    }
 }
 
 #[cfg(feature = "display_v1_server")]
@@ -3164,6 +3329,24 @@ pub trait Server {
     /// name (`EINVAL`); `ENOENT` when the app owns no window. Desktops and
     /// panels are never touched.
     fn activate_app(&mut self, cx: &libmessenger::server::Caller, label: u32, session: u64) -> Result<(), libmessenger::server::Fault>;
+
+    /// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+    /// it at the left of the title bar, and the shell's taskbar entry shows
+    /// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
+    /// top first; `side` 0 (with no pixels) removes the icon. A client sends
+    /// the size nearest its title bar's (16 design pixels times
+    /// `GetOutput.scale`); the compositor scales what it gets. Only the
+    /// surface's creator may set it (`EACCES`; `ENOENT` for an unknown
+    /// surface); `side` over 64 or a `pixels` length other than
+    /// `side * side * 4` is `EINVAL`. Desktops and panels have no chrome and
+    /// ignore it. A change sends the shell a `SurfaceChanged` event of kind
+    /// `Icon`. A window that never calls it has no icon.
+    fn set_icon(&mut self, cx: &libmessenger::server::Caller, surface: u64, side: u32, pixels: alloc::vec::Vec<u8>) -> Result<(), libmessenger::server::Fault>;
+
+    /// Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave
+    /// it, `side` 0 and no pixels when it has none (`ENOENT` for an unknown
+    /// surface).
+    fn get_icon(&mut self, cx: &libmessenger::server::Caller, surface: u64) -> Result<GetIconReply, libmessenger::server::Fault>;
 }
 
 #[cfg(feature = "display_v1_server")]
@@ -3329,6 +3512,18 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.activate_app(&cx, args.label, args.session), |()| Ok(Vec::new()))
+        }
+        METHOD_SETICON if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_set_icon_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.set_icon(&cx, args.surface, args.side, args.pixels), |()| Ok(Vec::new()))
+        }
+        METHOD_GETICON if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_get_icon_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.get_icon(&cx, args.surface), |value| encode_get_icon_reply(&value))
         }
         _ if id == INTERFACE_ID => libmessenger::server::unknown_method(id, method),
         _ => libmessenger::server::wrong_interface(id, method),

@@ -23,6 +23,8 @@ const MAX_SIDE: u32 = 128;
 /// beside it (`crates/app-icons`).
 const SMALL_ICON: &str = "app-32.png";
 const LARGE_ICON: &str = "app-128.png";
+/// The smallest size a package ships, for menu and taskbar rows.
+const TINY_ICON: &str = "app-16.png";
 /// The PNG signature followed by the first chunk's length (13) and type.
 const PNG_HEAD: [u8; 16] = [
     0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R',
@@ -47,6 +49,24 @@ impl IconCache {
             .map(|dir| format!("{dir}{LARGE_ICON}"));
         large
             .and_then(|large| self.get_quiet(&large))
+            .or_else(|| self.get(path))
+    }
+
+    /// The package icon at `path` (its `app-32.png`) for a `px`-pixel
+    /// square: the sibling of the nearest size not smaller than `px`
+    /// (`app-16.png`, `app-32.png` or `app-128.png`), falling back to `path`.
+    pub fn get_sized(&mut self, path: &str, px: u32) -> Option<Rc<Image>> {
+        let sibling = match px {
+            0..=16 => TINY_ICON,
+            17..=32 => SMALL_ICON,
+            _ => LARGE_ICON,
+        };
+        let wanted = path
+            .strip_suffix(SMALL_ICON)
+            .filter(|_| sibling != SMALL_ICON)
+            .map(|dir| format!("{dir}{sibling}"));
+        wanted
+            .and_then(|wanted| self.get_quiet(&wanted))
             .or_else(|| self.get(path))
     }
 

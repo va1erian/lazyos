@@ -7,6 +7,7 @@ service "os.lazy.display.v1" implements os.lazy.display.v1, os.lazy.display.curs
 /// compositor) are ordinary request/reply methods: `CreateSurface`,
 /// `AttachBuffer`, `Commit`, `DestroySurface`, `DragStart`, `DragCancel`,
 /// `ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SetTitle`,
+/// `SetIcon`, `GetIcon`,
 /// `HintOpenOrigin` and `SetSizeHints`. **Events** (compositor to app, or to
 /// the shell subscriber) are `event` methods sent on the event endpoint the
 /// client transferred: `PointerMove`, `PointerDown`, `PointerUp`,
@@ -307,6 +308,22 @@ interface os.lazy.display.v1 {
     /// name (`EINVAL`); `ENOENT` when the app owns no window. Desktops and
     /// panels are never touched.
     method ActivateApp(label: U32 = 1, session: U64 = 2) -> () = 49 deadline=2s;
+    /// Give `surface`'s window an icon (docs/icons.md): the compositor draws
+    /// it at the left of the title bar, and the shell's taskbar entry shows
+    /// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
+    /// top first; `side` 0 (with no pixels) removes the icon. A client sends
+    /// the size nearest its title bar's (16 design pixels times
+    /// `GetOutput.scale`); the compositor scales what it gets. Only the
+    /// surface's creator may set it (`EACCES`; `ENOENT` for an unknown
+    /// surface); `side` over 64 or a `pixels` length other than
+    /// `side * side * 4` is `EINVAL`. Desktops and panels have no chrome and
+    /// ignore it. A change sends the shell a `SurfaceChanged` event of kind
+    /// `Icon`. A window that never calls it has no icon.
+    method SetIcon(surface: U64 = 1, side: U32 = 2, pixels: Bytes = 3) -> () = 50 deadline=1s retry=never;
+    /// Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave
+    /// it, `side` 0 and no pixels when it has none (`ENOENT` for an unknown
+    /// surface).
+    method GetIcon(surface: U64 = 1) -> (side: U32 = 1, pixels: Bytes = 2) = 51 deadline=500ms retry=safe;
 
     /// What a surface is. Numeric values are the wire values. A `Panel`
     /// (issue #157) is a shell-owned, chromeless surface painted above every
@@ -320,9 +337,9 @@ interface os.lazy.display.v1 {
 
     /// The `SurfaceChanged` event kinds. `Unspecified` (0) is what a missing
     /// field decodes to, so a malformed event never reads as `Created`.
-    /// `Resized`/`Maximized`/`Unmaximized` were appended so the earlier values
-    /// stay stable.
-    enum Change { Unspecified, Created, Destroyed, Moved, Minimized, Restored, Title, Resized, Maximized, Unmaximized }
+    /// `Resized`/`Maximized`/`Unmaximized`/`Icon` were appended so the earlier
+    /// values stay stable. `Icon`: the window's `SetIcon` icon changed.
+    enum Change { Unspecified, Created, Destroyed, Moved, Minimized, Restored, Title, Resized, Maximized, Unmaximized, Icon }
 
     /// The window state a `Configure` reports. Numeric values are the wire
     /// values.

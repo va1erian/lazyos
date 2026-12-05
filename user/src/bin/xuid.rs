@@ -193,6 +193,8 @@ mod themefeed;
 mod title;
 #[path = "xuid/wheel.rs"]
 mod wheel;
+#[path = "xuid/winicon.rs"]
+mod winicon;
 #[path = "xuid/window.rs"]
 mod window;
 #[path = "xuid/wm.rs"]
@@ -313,6 +315,7 @@ fn run() -> ! {
     for selftest in [
         keys::selftest_key_encoding,
         title::selftest_titles,
+        winicon::selftest_icons,
         window::selftest_focus_on_create,
         origin::selftest_open_origin,
         geometry::selftest_geometry,

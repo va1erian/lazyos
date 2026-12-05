@@ -135,6 +135,8 @@ inputmap = { path = "../libs/inputmap" }
 libc = "0.2"
 # Well-known paths and boot-volume names (docs/filesystem-plan.md F0).
 fhs = { path = "../libs/fhs" }
+# freedesktop icon-theme lookup (docs/icons.md): the shell's themed row icons.
+icontheme = { path = "../libs/icontheme", features = ["std"] }
 # The evidence-line grammar, channel catalogue, mask and budgets `xui_app::trace`
 # writes every marker with (docs/tracing-plan.md, T3). `no_std` + `alloc`.
 tracefmt = { path = "../libs/tracefmt" }

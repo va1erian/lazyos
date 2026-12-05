@@ -766,6 +766,20 @@
         "id": 49,
         "oneway": false,
         "deadline_ms": 2000
+      },
+      {
+        "name": "SetIcon",
+        "id": 50,
+        "oneway": false,
+        "deadline_ms": 1000,
+        "retry": "never"
+      },
+      {
+        "name": "GetIcon",
+        "id": 51,
+        "oneway": false,
+        "deadline_ms": 500,
+        "retry": "safe"
       }
     ],
     "topics": [],

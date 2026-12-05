@@ -41,6 +41,7 @@ use deskmenu::Entry;
 use crate::taskbar::BAR_H;
 
 pub mod groups;
+pub mod icons;
 mod power;
 pub mod submenu;
 
@@ -324,6 +325,6 @@ fn installed_entry(id: &str, name: &str) -> Option<Entry> {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod power_tests;
+#[cfg(test)]
+mod tests;

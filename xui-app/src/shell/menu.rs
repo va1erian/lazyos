@@ -27,6 +27,7 @@ use xui_core::{Canvas, Control, Dip, MouseButton, Rect};
 use super::ctx::Ctx;
 use super::submenu;
 use super::theme::{chrome_look, color, fill_bar};
+use super::themed::{draw_row_icon, ROW_ICON, ROW_ICON_GAP};
 use crate::client_window::SurfaceRole;
 use crate::sys;
 use xui_core::theme::look;
@@ -426,8 +427,15 @@ pub(super) fn paint_row(
         palette.overlay_text
     };
     let reserve = if arrow { ARROW_W } else { 4 };
+    let icon = ctx.themed.row(
+        row,
+        ctx.menu.borrow().categories(),
+        s,
+        ctx.theme.borrow().is_dark(),
+    );
+    draw_row_icon(canvas, icon.as_deref(), area, area.left + LABEL_PAD * s, s);
     let label = Rect::new(
-        area.left + LABEL_PAD * s,
+        area.left + (LABEL_PAD + ROW_ICON + ROW_ICON_GAP) * s,
         area.top,
         area.right - reserve * s,
         area.bottom,

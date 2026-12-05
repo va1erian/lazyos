@@ -70,6 +70,8 @@ pub(super) struct Surface {
     /// Where the shell's taskbar entry for this window is (`SetIconGeometry`),
     /// so the minimize/restore zoom flies to it.
     pub(super) icon: Option<Rect>,
+    /// The window's own icon (`SetIcon`), drawn in its title bar.
+    pub(super) app_icon: Option<super::winicon::WinIcon>,
     /// Keys reach this surface's client through an `inputd` session, so the
     /// legacy `KeyDown`/`KeyUp` synthesis must skip it (`docs/input-plan.md`).
     pub(super) input_session: bool,

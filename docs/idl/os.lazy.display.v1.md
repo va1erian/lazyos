@@ -9,6 +9,7 @@ One interface carries both directions. **Calls** (app or shell to
 compositor) are ordinary request/reply methods: `CreateSurface`,
 `AttachBuffer`, `Commit`, `DestroySurface`, `DragStart`, `DragCancel`,
 `ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SetTitle`,
+`SetIcon`, `GetIcon`,
 `HintOpenOrigin` and `SetSizeHints`. **Events** (compositor to app, or to
 the shell subscriber) are `event` methods sent on the event endpoint the
 client transferred: `PointerMove`, `PointerDown`, `PointerUp`,
@@ -86,6 +87,8 @@ fields, which never use that id.
 | TrayKeys | 47 | event | `() -> ()` |
 | SetCloseMode | 48 | sync | `(surface: U64, ask: Bool) -> ()` |
 | ActivateApp | 49 | sync | `(label: U32, session: U64) -> ()` |
+| SetIcon | 50 | sync | `(surface: U64, side: U32, pixels: Bytes) -> ()` |
+| GetIcon | 51 | sync | `(surface: U64) -> (side: U32, pixels: Bytes)` |
 
 ## Service
 
@@ -121,6 +124,8 @@ fields, which never use that id.
 | GrabPanelKeys | this interface | - | 2000 ms | never |
 | SetCloseMode | this interface | - | 1000 ms | never |
 | ActivateApp | this interface | - | 2000 ms | never |
+| SetIcon | this interface | - | 1000 ms | never |
+| GetIcon | this interface | - | 500 ms | safe |
 
 ## Objects
 
@@ -160,7 +165,7 @@ object list (the index each field must hold).
 
 ## enum `Change`
 
-- Unspecified, Created, Destroyed, Moved, Minimized, Restored, Title, Resized, Maximized, Unmaximized
+- Unspecified, Created, Destroyed, Moved, Minimized, Restored, Title, Resized, Maximized, Unmaximized, Icon
 
 ## enum `WindowState`
 
