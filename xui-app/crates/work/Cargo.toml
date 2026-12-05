@@ -12,4 +12,4 @@ publish = false
 description = "Worker threads that answer an xui app with messages"
 
 [dependencies]
-xui-core = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }

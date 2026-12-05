@@ -44,7 +44,7 @@ libmessenger = { path = "../../libs/messenger" }
 messenger-generated = { path = "../../libs/generated" }
 # `Rect` for buffer-slot damage; the same revision `xui-app` pins, so one
 # `xui_core` links.
-xui-core ={ git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-core ={ git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
 
 [build-dependencies]
 cc = { version = "1", features = ["parallel"] }

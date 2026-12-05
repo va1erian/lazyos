@@ -39,7 +39,7 @@ xui-app = { path = "../xui-app" }
 # `Backend`, for the host description; the revision `xui-app` pins, so one
 # `xui_core` links (the `[patch]` table below overrides emusic's frontend's own
 # older xui pin with it).
-xui-core = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
 # Every well-known path (the app's per-user folder).
 fhs = { path = "../libs/fhs", features = ["alloc"] }
 # emusic at the revision `tools/emusic/build.py` pins (EMUSIC_REV there).
@@ -57,11 +57,11 @@ emusic-player = { git = "https://github.com/va1erian/emusic", rev = "a13c7cd9800
 # xui dependency (cargo refuses a patch that points to the same source).
 # Drop this table when the emusic pin moves.
 [patch."https://github.com/va1erian/xui"]
-xui = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
-xui-canvas = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
-xui-core = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
-xui-icons = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
-xui-rich-text = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-canvas = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-core = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-icons = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-rich-text = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
 
 [profile.release]
 opt-level = 2

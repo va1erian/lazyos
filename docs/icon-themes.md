@@ -82,12 +82,13 @@ same.
   the same caps as window icons, fills the handle and rings the event loop's
   doorbell, and the windows repaint (`LazyOSBackend::repaint_for_icons`,
   which compares xui's `bitmap_revision`). The UI thread reads no file, each
-  name is resolved once per process, and a disabled menu entry draws its picture
+  name is resolved once per UI thread, and a disabled menu entry or toolbar draws its picture
   at half opacity. Each icon logs `MENUICON name=... theme=... side=...
   source=...` on the app's channel, or `MENUICON none name=...` when the
   theme has no such icon (the entry then shows no icon). The desktop's mode
-  is read when the app first asks for an icon; switching modes later does
-  not recolour icons an app already shows.
+  and scale are read when the app first asks for an icon (an app started
+  with `xui_app::app(..).run`); switching either later does not redo icons
+  an app already shows.
 
 ## Adding an icon
 

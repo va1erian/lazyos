@@ -11,9 +11,12 @@
 //! (`LazyOSBackend::repaint_for_icons`). So the UI thread reads no file and
 //! decodes nothing, and painting the icon again costs a registry lookup.
 //!
-//! Each name is resolved once per process. A name the theme lacks (after the
-//! specification's shortening at dashes) leaves its handle empty, which draws
-//! nothing, and says so in a `MENUICON none` line.
+//! Each name is resolved once per UI thread. A name the theme lacks (after
+//! the specification's shortening at dashes) leaves its handle empty, which
+//! draws nothing, and says so in a `MENUICON none` line. The theme, scale and
+//! doorbell are fixed at the first call: an app started with
+//! `xui_app::app(..).run` has them from the start; a program that asks before
+//! (or without) it gets the light theme at scale 1 and no prompt repaint.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -73,7 +76,7 @@ pub fn bitmap(name: &str) -> BitmapIcon {
         if let Some(icon) = loader.icons.get(name) {
             return *icon;
         }
-        let icon = BitmapIcon::new();
+        let icon = BitmapIcon::empty();
         loader.icons.insert(name.to_owned(), icon);
         // A worker that could not start leaves the icon empty.
         let _ = loader.jobs.send((name.to_owned(), icon));
@@ -119,25 +122,38 @@ fn spec() -> Spec {
     }
 }
 
-/// The worker: resolve, decode and fill each asked-for icon in turn.
+/// The worker: resolve, decode and fill each asked-for icon in turn, and
+/// ring the doorbell once per batch (every ring repaints every window).
 fn work(spec: Spec, queue: Receiver<(String, BitmapIcon)>) {
     let home = std::env::var("HOME").ok();
     let mut lookup = Lookup::system(home.as_deref());
-    for (name, icon) in queue {
-        match resolve(&mut lookup, spec.theme, &name, spec.scale) {
-            Ok((path, image)) => {
-                let side = image.width();
-                icon.set_images([image]);
-                if let Some(wake) = &spec.wake {
-                    wake();
-                }
-                trace::line!(
-                    spec.channel,
-                    "MENUICON name={name} theme={} side={side} source={path}",
-                    spec.theme
-                );
-            }
-            Err(why) => trace::line!(spec.channel, "MENUICON none name={name} {why}"),
+    while let Ok(first) = queue.recv() {
+        let mut filled = false;
+        for (name, icon) in std::iter::once(first).chain(queue.try_iter()) {
+            filled |= fill(&spec, &mut lookup, &name, icon);
+        }
+        if let (true, Some(wake)) = (filled, &spec.wake) {
+            wake();
+        }
+    }
+}
+
+/// Resolve and decode one icon into `icon`; whether it got a picture.
+fn fill<S: Source>(spec: &Spec, lookup: &mut Lookup<S>, name: &str, icon: BitmapIcon) -> bool {
+    match resolve(lookup, spec.theme, name, spec.scale) {
+        Ok((path, image)) => {
+            let side = image.width();
+            icon.set_images([image]);
+            trace::line!(
+                spec.channel,
+                "MENUICON name={name} theme={} side={side} source={path}",
+                spec.theme
+            );
+            true
+        }
+        Err(why) => {
+            trace::line!(spec.channel, "MENUICON none name={name} {why}");
+            false
         }
     }
 }
