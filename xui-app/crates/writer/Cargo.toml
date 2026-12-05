@@ -12,13 +12,13 @@ description = "LazyWriter, a word processor on xui-rich-text"
 publish = false
 
 [dependencies]
-xui-core = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
-xui-rich-text = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", features = ["serde"] }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-rich-text = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed", features = ["serde"] }
 
 # Printing (docs/printing-plan.md): sheets are painted offscreen, encoded
 # as PWG Raster and handed to the print spooler (`printd`), which sends them
 # over IPP.
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed", default-features = false }
 ipp = { path = "../../../libs/ipp", features = ["std"] }
 raster = { path = "../../../libs/raster" }
 printd = { path = "../printd" }

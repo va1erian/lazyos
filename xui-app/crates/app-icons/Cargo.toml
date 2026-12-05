@@ -6,10 +6,10 @@ publish = false
 description = "Renders every packaged app's icons/app-{16,32,128}.png from the Breeze theme and the xui icon sets (host tool)"
 
 [dependencies]
-xui-core = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
 # The same rev and features as the desktop's launchers, so a package icon and
 # the shell's built-in fallback are the same picture.
-xui-icons = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", default-features = false }
+xui-icons = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed", default-features = false }
 # The freedesktop lookup the OS runs, over the checked-in Breeze tree.
 icontheme = { path = "../../../libs/icontheme", features = ["std"] }

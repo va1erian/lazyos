@@ -21,4 +21,4 @@ rhai = { version = "=1.26.1", default-features = false }
 libmessenger = { path = "../../../libs/messenger" }
 messenger-generated = { path = "../../../libs/generated" }
 # The doc pages' Markdown is checked by parsing it as the doc pane's view does.
-xui-markdown = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
+xui-markdown = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }

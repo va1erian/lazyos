@@ -72,9 +72,22 @@ same.
   Docs, System Monitor, Archiver, PDF Viewer, Picture Viewer, Video Player,
   Network Drives, Removable Drives and LazyWriter.
 
-Menus inside xui apps (an app's own File or Edit menu) still take only Lucide
-outlines: showing a themed bitmap there needs image support in xui's
-`IconRef`.
+- **Menus and toolbars inside apps.** An app's own File or Edit menu, or a
+  toolbar, takes a themed icon wherever it takes a Lucide outline:
+  `file.item(SAVE, "&Save").icon(xui_app::menuicon::themed("document-save"))`
+  (Editor's menus do). `themed` returns at once with an empty xui
+  `BitmapIcon` (`IconRef::Bitmap`), which draws nothing; a worker thread
+  looks the name up in the desktop's theme (`breeze`, or `breeze-dark` on a
+  dark desktop) at 16 design pixels and the UI scale, decodes the PNG with
+  the same caps as window icons, fills the handle and rings the event loop's
+  doorbell, and the windows repaint (`LazyOSBackend::repaint_for_icons`,
+  which compares xui's `bitmap_revision`). The UI thread reads no file, each
+  name is resolved once per process, and a disabled menu entry draws its picture
+  at half opacity. Each icon logs `MENUICON name=... theme=... side=...
+  source=...` on the app's channel, or `MENUICON none name=...` when the
+  theme has no such icon (the entry then shows no icon). The desktop's mode
+  is read when the app first asks for an icon; switching modes later does
+  not recolour icons an app already shows.
 
 ## Adding an icon
 

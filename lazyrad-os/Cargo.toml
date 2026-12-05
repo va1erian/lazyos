@@ -19,8 +19,8 @@ resolver = "2"
 # so `xui-app` and LazyRAD resolve to it and one `xui_core` links.
 # `default-features = false` keeps
 # winit/softbuffer/glutin/glow/arboard/xui-gpu out of the image.
-xui-core = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", default-features = false }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed", default-features = false }
 # The LazyOS backend (xuid client), fonts, clipboardd client and the portable
 # file-dialog plumbing.
 xui-app = { path = "../xui-app" }
@@ -95,6 +95,17 @@ path = "src/bin/lrplay.rs"
 [[bin]]
 name = "lazyrad"
 path = "src/bin/lazyrad.rs"
+
+# LazyRAD's own workspace still pins xui de59de7 while `xui-app` is ahead
+# (the bitmap `IconRef`, docs/icon-themes.md), so every xui package LazyRAD
+# pulls is patched to the common revision and one `xui_core` links. The
+# `www.` alias keeps the patch's source distinct from this manifest's own xui
+# dependency (cargo refuses a patch that points to the same source). Drop this
+# table when the LazyRAD pin moves to a commit on this xui revision.
+[patch."https://github.com/va1erian/xui"]
+xui-canvas = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-code-editor = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
+xui-core = { git = "https://www.github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
 
 # Embedded in the disk image and read over slow boot-time ATA: size first
 # (the player is copied into every produced `.lzp`, plan D2).

@@ -7,7 +7,7 @@ description = "The LazyOS Settings app core: sections, config store seam and UI 
 
 [dependencies]
 xui-host = { path = "../host" }
-xui-core = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed" }
 xui-work = { path = "../work" }
 # The theme schema and palette resolution shared with xuid, so the app never
 # hand-copies the `sys/ui/*` keys or the preset colours.
@@ -29,4 +29,4 @@ accountdb = { path = "../../../libs/accountdb" }
 fhs = { path = "../../../libs/fhs" }
 
 [dev-dependencies]
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "0d2402320de716e09b6ac9abddec82828c0965ed", default-features = false }

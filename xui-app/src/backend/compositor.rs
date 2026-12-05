@@ -168,6 +168,20 @@ impl LazyOSBackend {
         Some(xui_settings::theme_ops::xui_theme(mode, reply.accent))
     }
 
+    /// Whether the desktop is in its dark mode (the light one when the
+    /// compositor does not say), for themed icons (`crate::menuicon`).
+    pub fn desktop_is_dark(&self) -> bool {
+        let Mode::Client(state) = &self.mode else {
+            return false;
+        };
+        let client = state.borrow().client;
+        client
+            .get_theme()
+            .ok()
+            .and_then(|reply| uitheme::Mode::parse(&reply.mode))
+            == Some(uitheme::Mode::Dark)
+    }
+
     /// Destroy every client-mode surface and its event channel, if any.
     pub(crate) fn destroy_surface(&self) {
         if let Mode::Client(state) = &self.mode {
