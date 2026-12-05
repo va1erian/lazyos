@@ -100,8 +100,30 @@ fn change_kind(kind: u32) -> ChangeKind {
     }
 }
 
+/// Keep the window icons the taskbar draws in step: read one when a window
+/// opens or changes its icon, drop it when the window goes; `true` when the
+/// bar must repaint.
+fn track_icon(ctx: &Ctx, change: &SurfaceChange) -> bool {
+    if change.role != wire::ROLE_WINDOW {
+        return false;
+    }
+    match change.kind {
+        wire::CHANGE_CREATED | wire::CHANGE_ICON => {
+            ctx.themed.fetch_window(&ctx.client, change.surface)
+        }
+        wire::CHANGE_DESTROYED => {
+            ctx.themed.forget_window(change.surface);
+            false
+        }
+        _ => false,
+    }
+}
+
 /// Apply one `SurfaceChanged` to the taskbar; prints the add/remove markers.
 pub fn apply_change(ctx: &Ctx, change: &SurfaceChange) {
+    if track_icon(ctx, change) {
+        ctx.bar_changed();
+    }
     let surface = Surface {
         id: change.surface,
         role: role(change.role),

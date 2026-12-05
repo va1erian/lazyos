@@ -17,6 +17,7 @@ use xui_core::{Canvas, Control, Dip, MouseButton, Rect, Rgba};
 use super::ctx::{BarHover, Ctx};
 use super::menu;
 use super::theme::{chrome_look, color, fill_bar};
+use super::themed::{draw_row_icon, ROW_ICON, ROW_ICON_GAP};
 use super::tray::{self, input::Input};
 use xui_core::theme::look;
 
@@ -385,8 +386,11 @@ fn paint(canvas: &mut dyn Canvas, ctx: &Ctx) {
                 uitheme::text_on(fill)
             }
         };
+        let icon = ctx.themed.window(window.surface);
+        let icon_w = icon.as_ref().map_or(0, |_| ROW_ICON + ROW_ICON_GAP - 2);
+        draw_row_icon(canvas, icon.as_deref(), area, area.left + ENTRY_PAD * s, s);
         let label = Rect::new(
-            area.left + ENTRY_PAD * s,
+            area.left + (ENTRY_PAD + icon_w) * s,
             area.top,
             area.right - ENTRY_PAD * s,
             area.bottom,

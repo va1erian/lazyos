@@ -20,6 +20,7 @@ use xui_core::image::Image;
 use xui_core::{Canvas, Rect};
 
 use super::icons::IconCache;
+use crate::display::Client;
 
 /// The theme of a light and of a dark desktop.
 pub fn theme_name(dark: bool) -> &'static str {
@@ -46,6 +47,8 @@ pub struct Themed {
     found: RefCell<HashMap<Asked, Option<String>>>,
     /// Each listed app's package icon path (`ListApps.icon`), by app id.
     apps: RefCell<Vec<(String, String)>>,
+    /// Each window's `SetIcon` icon, by surface id (taskbar entries).
+    windows: RefCell<HashMap<u64, Rc<Image>>>,
 }
 
 impl Themed {
@@ -57,7 +60,36 @@ impl Themed {
             images: RefCell::new(IconCache::default()),
             found: RefCell::new(HashMap::new()),
             apps: RefCell::new(Vec::new()),
+            windows: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// Read window `surface`'s icon from the compositor (`GetIcon`), after
+    /// it opened or changed its icon; `false` when nothing changed.
+    pub fn fetch_window(&self, client: &Client, surface: u64) -> bool {
+        let icon = client
+            .get_icon(surface)
+            .ok()
+            .filter(|(side, _)| *side > 0)
+            .and_then(|(side, rgba)| Image::from_rgba(side, side, rgba).ok());
+        let mut windows = self.windows.borrow_mut();
+        match icon {
+            Some(icon) => {
+                windows.insert(surface, Rc::new(icon));
+                true
+            }
+            None => windows.remove(&surface).is_some(),
+        }
+    }
+
+    /// Forget a closed window's icon.
+    pub fn forget_window(&self, surface: u64) {
+        self.windows.borrow_mut().remove(&surface);
+    }
+
+    /// Window `surface`'s icon, when it set one.
+    pub fn window(&self, surface: u64) -> Option<Rc<Image>> {
+        self.windows.borrow().get(&surface).cloned()
     }
 
     /// Remember each app's package icon (`(id, icon path)`), from `ListApps`.
