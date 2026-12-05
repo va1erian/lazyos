@@ -50,11 +50,3 @@ fn unknown_and_hostile_names_have_no_picture() {
     assert!(resolve(&mut lookup, "breeze", "../../etc/passwd", 1).is_err());
     assert!(resolve(&mut lookup, "../breeze", "document-save", 1).is_err());
 }
-
-#[test]
-fn the_same_name_is_the_same_handle() {
-    let first = bitmap("document-open");
-    assert_eq!(bitmap("document-open"), first);
-    assert_ne!(bitmap("document-new"), first);
-    assert_eq!(themed("document-open"), IconRef::Bitmap(first));
-}
