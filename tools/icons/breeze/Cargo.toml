@@ -1,0 +1,14 @@
+[package]
+name = "breeze-render"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Vendors a subset of the Breeze icon theme and renders it into LazyOS's freedesktop PNG icon trees (host tool, docs/icons.md)"
+
+# A standalone host tool: its SVG renderer stays out of the OS and xui-app
+# workspaces, which never rasterise SVG.
+[workspace]
+
+[dependencies]
+# No text or raster-image support: Breeze icons are plain vector shapes.
+resvg = { version = "0.45", default-features = false }

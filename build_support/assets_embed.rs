@@ -16,9 +16,12 @@
 //! or non-free terms cannot land; `install` is `all` (every image), `desktop`
 //! (images with the desktop shell) or `none` (kept in the tree but compiled
 //! into a program instead, like the fonts); `provenance` says where the file
-//! came from. A file without an entry, an entry without a file, an unknown
-//! licence or an oversized file fails the build with the reason: assets are
-//! never dropped silently. `#` starts a comment line.
+//! came from. A `path` ending in `/` names a directory and covers every file
+//! under it that no exact entry lists (a generated tree such as the icon
+//! themes, `icons/breeze/`). A file without an entry, an entry without a
+//! file (or a directory entry without one), an unknown licence or an
+//! oversized file fails the build with the reason: assets are never dropped
+//! silently. `#` starts a comment line.
 //!
 //! **Sizes.** [`MAX_FILE_BYTES`] and [`MAX_TOTAL_BYTES`] ([`LIMITS`]) keep a stray video
 //! from filling the OS volume (512 MiB by default, `LAZYOS_OS_SIZE`).
@@ -71,6 +74,7 @@ pub const LICENCES: &[&str] = &[
     "GPL-3.0-only",
     "GPL-3.0-or-later",
     "LGPL-2.1-or-later",
+    "LGPL-3.0-or-later",
 ];
 
 /// Which images install an asset.
@@ -133,7 +137,7 @@ fn parse_line(line: &str) -> Result<Entry, String> {
             fields.len()
         ));
     };
-    check_path(path)?;
+    check_path(path.strip_suffix('/').unwrap_or(path))?;
     check_licence(licence)?;
     let install = match install {
         "all" => Install::All,
@@ -206,6 +210,8 @@ pub fn collect(root: &Path, limits: Limits) -> Result<Vec<Asset>, String> {
             ))
         }
     };
+    let (dirs, entries): (Vec<Entry>, Vec<Entry>) =
+        entries.into_iter().partition(|entry| entry.path.ends_with('/'));
     let mut assets = Vec::with_capacity(entries.len());
     for entry in entries {
         let Some((file, len)) = files.remove(&entry.path) else {
@@ -223,14 +229,19 @@ pub fn collect(root: &Path, limits: Limits) -> Result<Vec<Asset>, String> {
                 entry.path
             ));
         };
-        if len > limits.file {
+        check_len(&file, len, limits)?;
+        assets.push(Asset { entry, file, len });
+    }
+    for dir in dirs {
+        let claimed = claim_dir(&mut files, &dir, limits)?;
+        if claimed.is_empty() {
             return Err(format!(
-                "{} is {len} bytes, over the {}-byte per-file limit",
-                file.display(),
-                limits.file
+                "{} lists {}, which holds no file",
+                manifest.display(),
+                dir.path
             ));
         }
-        assets.push(Asset { entry, file, len });
+        assets.extend(claimed);
     }
     if let Some(path) = files.keys().next() {
         return Err(format!(
@@ -241,6 +252,43 @@ pub fn collect(root: &Path, limits: Limits) -> Result<Vec<Asset>, String> {
     }
     assets.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
     Ok(assets)
+}
+
+/// The per-file size cap.
+fn check_len(file: &Path, len: u64, limits: Limits) -> Result<(), String> {
+    if len > limits.file {
+        return Err(format!(
+            "{} is {len} bytes, over the {}-byte per-file limit",
+            file.display(),
+            limits.file
+        ));
+    }
+    Ok(())
+}
+
+/// Take every file of `files` under the directory entry `dir` (`icons/x/`),
+/// each as an asset with `dir`'s licence, install and provenance.
+fn claim_dir(
+    files: &mut BTreeMap<String, (PathBuf, u64)>,
+    dir: &Entry,
+    limits: Limits,
+) -> Result<Vec<Asset>, String> {
+    let paths: Vec<String> = files
+        .range(dir.path.clone()..)
+        .take_while(|(path, _)| path.starts_with(&dir.path))
+        .map(|(path, _)| path.clone())
+        .collect();
+    let mut claimed = Vec::with_capacity(paths.len());
+    for path in paths {
+        let (file, len) = files.remove(&path).expect("listed just above");
+        check_len(&file, len, limits)?;
+        let entry = Entry {
+            path,
+            ..dir.clone()
+        };
+        claimed.push(Asset { entry, file, len });
+    }
+    Ok(claimed)
 }
 
 /// Add every regular file under `dir` (as `prefix/name`) except the manifest.

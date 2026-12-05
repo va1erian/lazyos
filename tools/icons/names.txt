@@ -1,0 +1,158 @@
+# The freedesktop icon names LazyOS ships from the Breeze theme
+# (docs/icons.md, "Themed icons"). One name per line; `#` starts a comment.
+#
+# `cargo run --manifest-path tools/icons/breeze/Cargo.toml -- vendor --from <breeze-icons checkout>`
+# copies every Breeze size of each name into vendor/breeze-icons/, and
+# `... -- render` turns them into the PNG theme trees under assets/icons/.
+# Names follow the freedesktop Icon Naming Specification where one exists;
+# a name Breeze lacks is skipped with a warning (the lookup then falls back).
+
+# Applications (package icons, title bars, the start menu).
+accessories-calculator
+accessories-text-editor
+help-browser
+internet-mail
+internet-web-browser
+preferences-system
+system-file-manager
+system-software-install
+utilities-file-archiver
+utilities-system-monitor
+utilities-terminal
+utilities-log-viewer
+
+# Menu categories (lazypkg::Category) and the start menu.
+applications-development
+applications-education
+applications-games
+applications-graphics
+applications-internet
+applications-multimedia
+applications-office
+applications-other
+applications-science
+applications-system
+applications-utilities
+
+# Session actions.
+system-lock-screen
+system-log-out
+system-reboot
+system-shutdown
+system-run
+system-search
+system-users
+
+# Common actions (menus and toolbars).
+application-exit
+configure
+document-close
+document-new
+document-open
+document-print
+document-properties
+document-save
+document-save-as
+edit-copy
+edit-cut
+edit-delete
+edit-find
+edit-paste
+edit-redo
+edit-rename
+edit-select-all
+edit-undo
+folder-new
+format-text-bold
+format-text-italic
+format-text-underline
+go-home
+go-next
+go-previous
+go-up
+help-about
+help-contents
+insert-image
+insert-table
+list-add
+list-remove
+media-playback-pause
+media-playback-start
+media-playback-stop
+process-stop
+view-fullscreen
+view-list-details
+view-list-icons
+view-refresh
+window-close
+zoom-in
+zoom-original
+zoom-out
+
+# Status.
+audio-volume-high
+audio-volume-low
+audio-volume-medium
+audio-volume-muted
+dialog-error
+dialog-information
+dialog-question
+dialog-warning
+network-wired
+network-wireless
+security-high
+
+# Places.
+folder
+folder-documents
+folder-download
+folder-music
+folder-network
+folder-pictures
+folder-videos
+network-server
+network-workgroup
+user-desktop
+user-home
+user-trash
+
+# Devices.
+computer
+drive-harddisk
+drive-removable-media
+input-keyboard
+input-mouse
+media-optical
+multimedia-player
+video-display
+
+# Settings pages.
+preferences-desktop-color
+preferences-desktop-display
+preferences-desktop-font
+preferences-desktop-keyboard
+preferences-desktop-locale
+preferences-desktop-mouse
+preferences-desktop-notification
+preferences-desktop-sound
+preferences-desktop-theme
+preferences-desktop-user-password
+preferences-desktop-wallpaper
+preferences-system-network
+preferences-system-time
+
+# File types (the file manager, the viewers' package icons).
+application-pdf
+application-x-archive
+application-x-executable
+application-zip
+audio-x-generic
+image-png
+image-x-generic
+inode-directory
+text-html
+text-plain
+text-x-generic
+video-x-generic
+x-office-document
+x-office-spreadsheet

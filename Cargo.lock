@@ -803,6 +803,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "icontheme"
+version = "0.1.0"
+dependencies = [
+ "fhs",
+ "icontheme",
+]
+
+[[package]]
 name = "ieee80211"
 version = "0.1.0"
 dependencies = [

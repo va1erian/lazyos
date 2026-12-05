@@ -14,6 +14,17 @@ pub const MIME_TYPES: &str = "/system/share/mime.types";
 /// Written by the image build.
 pub const WALLPAPERS: &str = "/system/share/wallpapers";
 
+/// The icon themes (freedesktop Icon Theme Specification; `docs/icons.md`):
+/// `breeze`, `breeze-dark` and the `hicolor` fallback, one directory each with
+/// its `index.theme`. The system's entry in the theme search path
+/// (`$XDG_DATA_DIRS/icons` on a freedesktop system). Written by the image
+/// build in desktop images (`assets/icons`, rendered by `tools/icons/breeze`).
+pub const ICONS: &str = "/system/share/icons";
+
+/// A user's own icon themes, relative to their home directory
+/// (`~/.local/share/icons`), searched before [`ICONS`].
+pub const USER_ICONS_SUBDIR: &str = ".local/share/icons";
+
 /// Where fonts are installed for every user (`.ttf`/`.otf`, one level of
 /// subdirectories): the Terminal offers the monospace families found here.
 pub const FONTS: &str = "/system/share/fonts";

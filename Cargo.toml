@@ -66,6 +66,8 @@ members = [
     "libs/cursorgfx",
     # Desktop context-menu schema (sys/ui/menu) shared by xuid and Settings.
     "libs/deskmenu",
+    # freedesktop icon-theme lookup (docs/icons.md), used by the xui apps and the shell.
+    "libs/icontheme",
     # Modern virtio-PCI transport + split virtqueues, and the virtio-sound
     # protocol, for userspace drivers (docs/driver-plan.md D5/D6). Pure `no_std`
     # logic with host tests.
