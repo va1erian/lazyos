@@ -132,25 +132,7 @@ pub(crate) fn icon_ref(entry: &Entry, themed: Option<&FileIcons>) -> IconRef {
 
 #[cfg(test)]
 mod tests {
-
-    /// Whether the Breeze tree the image ships has `name` (any context and
-    /// size): a name it lacks would draw no icon.
-    fn shipped(name: &str) -> bool {
-        let root =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icons/breeze");
-        let dirs = |dir: &std::path::Path| {
-            std::fs::read_dir(dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|entry| entry.path())
-                .collect::<Vec<_>>()
-        };
-        dirs(&root)
-            .iter()
-            .flat_map(|context| dirs(context))
-            .any(|size| size.join(format!("{name}.png")).is_file())
-    }
+    use xui_host::testing::breeze_ships as shipped;
 
     #[test]
     fn every_class_icon_ships() {

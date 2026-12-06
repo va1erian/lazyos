@@ -67,7 +67,7 @@ fn menus() -> Build<Menu<Msg>, Msg> {
             m.item(Command::SaveState.id(), "&Save State")
                 .icon(icon("document-save", Lucide::Save));
             m.item(Command::LoadState.id(), "&Load State")
-                .icon(icon("document-revert", Lucide::Download));
+                .icon(icon("document-import", Lucide::Download));
             m.separator();
             m.item(Command::Quit.id(), "&Quit")
                 .icon(icon("application-exit", Lucide::X));

@@ -236,7 +236,7 @@ pub fn window(widgets: &Widgets, engine: Rc<dyn Engine>, loading: Rc<Cell<bool>>
 fn menus(widgets: &Widgets) -> impl LayoutExt<Msg> {
     let item = |menu: &mut xui_core::widget::MenuScope<'_>, command: Command, text, outline| {
         let icon = command_icon(command).map_or(IconRef::Lucide(outline), |name| {
-            crate::themed_icon(name, outline)
+            xui_host::icons::or_outline(name, outline)
         });
         menu.item(command.id(), text).icon(icon);
     };
@@ -334,11 +334,17 @@ pub fn context_menu(ui: &Ui<Msg>) -> Menu<Msg> {
     Menu::context(ui)
         .build(|m| {
             m.item(Command::Back.id(), "&Back")
-                .icon(crate::themed_icon("go-previous", Lucide::ChevronLeft));
+                .icon(xui_host::icons::or_outline(
+                    "go-previous",
+                    Lucide::ChevronLeft,
+                ));
             m.item(Command::Forward.id(), "&Forward")
-                .icon(crate::themed_icon("go-next", Lucide::ChevronRight));
+                .icon(xui_host::icons::or_outline("go-next", Lucide::ChevronRight));
             m.item(Command::Reload.id(), "&Reload")
-                .icon(crate::themed_icon("view-refresh", Lucide::RefreshCw));
+                .icon(xui_host::icons::or_outline(
+                    "view-refresh",
+                    Lucide::RefreshCw,
+                ));
         })
         .on_select(|id| Command::from_id(id).map(Msg::Menu))
 }
@@ -349,11 +355,14 @@ pub fn link_menu(ui: &Ui<Msg>) -> Menu<Msg> {
     Menu::context(ui)
         .build(|m| {
             m.item(Command::OpenLinkInTab.id(), "Open Link in New &Tab")
-                .icon(crate::themed_icon("tab-new", Lucide::Plus));
+                .icon(xui_host::icons::or_outline("tab-new", Lucide::Plus));
             m.item(Command::CopyLink.id(), "Copy Link &Address")
-                .icon(crate::themed_icon("edit-copy", Lucide::Link));
+                .icon(xui_host::icons::or_outline("edit-copy", Lucide::Link));
             m.item(Command::OpenLinkInApp.id(), "Open Link in &Another App")
-                .icon(crate::themed_icon("document-open", Lucide::ExternalLink));
+                .icon(xui_host::icons::or_outline(
+                    "document-open",
+                    Lucide::ExternalLink,
+                ));
         })
         .on_select(|id| Command::from_id(id).map(Msg::Menu))
 }

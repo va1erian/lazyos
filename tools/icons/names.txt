@@ -101,7 +101,7 @@ edit-clear-history
 bookmark-new
 document-edit
 tools-report-bug
-document-revert
+document-import
 edit-table-insert-row-above
 edit-table-insert-row-below
 edit-table-insert-column-left
@@ -136,6 +136,7 @@ user-trash
 
 # Devices.
 computer
+hwinfo
 network-card
 cpu
 drive-harddisk
@@ -165,7 +166,9 @@ preferences-system-network-ethernet
 preferences-devices-tree
 preferences-desktop-default-applications
 preferences-system-windows
-application-menu
+preferences-desktop-menu-edit
+preferences-desktop-filter
+preferences-desktop-user
 view-hidden
 
 # File types (the file manager, the viewers' package icons).

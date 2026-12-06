@@ -60,10 +60,10 @@ impl Section {
             Section::Windows => "preferences-system-windows",
             Section::Time => "preferences-system-time",
             Section::Keyboard => "preferences-desktop-keyboard",
-            Section::Menu => "application-menu",
-            Section::Hidden => "view-hidden",
-            Section::About => "help-about",
-            Section::Accounts => "system-users",
+            Section::Menu => "preferences-desktop-menu-edit",
+            Section::Hidden => "preferences-desktop-filter",
+            Section::About => "hwinfo",
+            Section::Accounts => "preferences-desktop-user",
             Section::Defaults => "preferences-desktop-default-applications",
         }
     }
@@ -119,25 +119,7 @@ impl IconModel for SectionsModel {
 
 #[cfg(test)]
 mod tests {
-
-    /// Whether the Breeze tree the image ships has `name` (any context and
-    /// size): a name it lacks would draw no icon.
-    fn shipped(name: &str) -> bool {
-        let root =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icons/breeze");
-        let dirs = |dir: &std::path::Path| {
-            std::fs::read_dir(dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|entry| entry.path())
-                .collect::<Vec<_>>()
-        };
-        dirs(&root)
-            .iter()
-            .flat_map(|context| dirs(context))
-            .any(|size| size.join(format!("{name}.png")).is_file())
-    }
+    use xui_host::testing::breeze_ships as shipped;
 
     #[test]
     fn every_section_icon_ships() {

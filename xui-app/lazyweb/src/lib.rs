@@ -96,21 +96,6 @@ pub fn marker(line: &str) {
     println!("LAZYWEB:{line}");
 }
 
-/// The desktop's themed icon `name` (docs/icon-themes.md); a host build, where the tests run, has
-/// no icon theme and shows `outline`.
-pub(crate) fn themed_icon(name: &str, outline: xui_core::icon::Lucide) -> xui_core::icon::IconRef {
-    #[cfg(all(target_os = "linux", target_env = "musl"))]
-    {
-        let _ = outline;
-        xui_app::menuicon::themed(name)
-    }
-    #[cfg(not(all(target_os = "linux", target_env = "musl")))]
-    {
-        let _ = name;
-        outline.into()
-    }
-}
-
 /// `text` fit for one serial marker line: control characters (a title can
 /// hold newlines) become spaces.
 pub fn marker_text(text: &str) -> String {

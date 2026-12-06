@@ -92,10 +92,12 @@ same.
   headless test). The Archiver's rows (`folder`, `text-x-generic`,
   `emblem-symbolic-link`, `go-up`) and the Settings pages
   (`preferences-desktop-theme`, `preferences-system-time`, ...) do, and so do
-  the NES Player's menus and LazyWriter's table menu
-  (`xui_host::icons::or_outline`). LazyWeb's menus (`tab-new`,
-  `view-refresh`, `bookmark-new`, ...) and its bookmarks menu (`text-html`,
-  `folder-bookmark`) go through `menuicon`.
+  the NES Player's menus, LazyWriter's table menu and LazyWeb's menus
+  (`tab-new`, `view-refresh`, `bookmark-new`, ...) and bookmarks menu
+  (`text-html`, `folder-bookmark`), through `xui_host::icons::or_outline`.
+  A Settings page is a full-colour Breeze picture that ships at its 32-pixel
+  tile size; a crate's test checks each name it asks for ships
+  (`xui_host::testing::breeze_ships`).
 - **Not themed.** Toolbar buttons and other icon buttons keep their Lucide
   outlines, as do the tray's items, a notification's level glyph, and the
   check marks and chevrons menus draw. xui's own file dialog still draws

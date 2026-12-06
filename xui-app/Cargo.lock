@@ -2392,6 +2392,7 @@ dependencies = [
  "lazymotion",
  "messenger-generated",
  "timezone",
+ "xui-host",
 ]
 
 [[package]]
@@ -5988,6 +5989,7 @@ dependencies = [
  "xui-app-testkit",
  "xui-canvas",
  "xui-core",
+ "xui-host",
  "xui-work",
 ]
 
@@ -6034,6 +6036,7 @@ dependencies = [
  "xui-app",
  "xui-canvas",
  "xui-core",
+ "xui-host",
  "xui-settings",
  "xui-webkit",
  "xui-webkit-remote",

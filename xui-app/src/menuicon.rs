@@ -53,9 +53,11 @@ struct Spec {
 /// One icon to resolve: its name, its sides in design pixels, the handle.
 type Job = (String, &'static [u32], BitmapIcon);
 
-/// The names (and sides) asked for so far and the worker's queue.
+/// The names asked for so far, by the sides asked for (a handful of sets),
+/// and the worker's queue. Keyed sides first so a lookup, made for each
+/// visible row on every paint, borrows the name instead of copying it.
 struct Loader {
-    icons: HashMap<(String, &'static [u32]), BitmapIcon>,
+    icons: HashMap<&'static [u32], HashMap<String, BitmapIcon>>,
     jobs: Sender<Job>,
 }
 
@@ -95,12 +97,12 @@ pub fn bitmap_sizes(name: &str, sides: &'static [u32]) -> BitmapIcon {
     LOADER.with(|cell| {
         let mut cell = cell.borrow_mut();
         let loader = cell.get_or_insert_with(start);
-        let key = (name.to_owned(), sides);
-        if let Some(icon) = loader.icons.get(&key) {
+        let known = loader.icons.entry(sides).or_default();
+        if let Some(icon) = known.get(name) {
             return *icon;
         }
         let icon = BitmapIcon::empty();
-        loader.icons.insert(key, icon);
+        known.insert(name.to_owned(), icon);
         // A worker that could not start leaves the icon empty.
         let _ = loader.jobs.send((name.to_owned(), sides, icon));
         icon

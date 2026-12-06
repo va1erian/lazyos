@@ -164,7 +164,7 @@ fn fill(
                 let at = targets.len();
                 targets.push(*id);
                 m.item(MenuId::new(LINK_BASE + at), &escaped(label))
-                    .icon(crate::themed_icon("text-html", Lucide::Link));
+                    .icon(xui_host::icons::or_outline("text-html", Lucide::Link));
             }
             Row::Folder { label, rows } => {
                 let id = MenuId::new(*next_other);
@@ -172,7 +172,10 @@ fn fill(
                 if rows.is_empty() {
                     // A submenu with nothing in it would not open: show it as an inert row.
                     m.item(id, &escaped(label))
-                        .icon(crate::themed_icon("folder-bookmark", Lucide::Folder));
+                        .icon(xui_host::icons::or_outline(
+                            "folder-bookmark",
+                            Lucide::Folder,
+                        ));
                     inert.push(id);
                 } else {
                     m.submenu(id, &escaped(label), |sub| {
