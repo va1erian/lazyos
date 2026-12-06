@@ -79,6 +79,35 @@ pub struct Pty {
 
 static PTYS: Mutex<Vec<(u32, Weak<Pty>)>> = Mutex::new(Vec::new());
 
+/// Echo bytes dropped for want of room in a master's output, all ptys.
+static ECHO_DROPPED: AtomicU64 = AtomicU64::new(0);
+/// `PROC:PTY:ECHODROP` lines: typing is a loop a flood can make fire often.
+static ECHO_DROP_LINES: tracefmt::Budget = tracefmt::Budget::new(20, 1000);
+
+/// Typed input on pty `index` lost `bytes` of its echo: the user sees keys
+/// that never appear. Counted always, a line each while the budget lasts.
+/// Call with no lock held.
+fn note_echo_drop(index: u32, bytes: usize) {
+    let total = ECHO_DROPPED.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64;
+    match ECHO_DROP_LINES.charge(crate::task::ticks()) {
+        tracefmt::Charge::Deny => return,
+        tracefmt::Charge::AllowAfter(n) => {
+            crate::trace::line!(tracefmt::Channel::Proc, "PTY:ECHODROP:SUPPRESSED n={n}");
+        }
+        tracefmt::Charge::Allow => {}
+    }
+    crate::trace::line!(
+        tracefmt::Channel::Proc,
+        "PTY:ECHODROP pty={index} bytes={bytes} total={total}"
+    );
+}
+
+/// Echo bytes dropped since boot (tests).
+#[cfg(lazyos_tests)]
+pub fn echo_dropped() -> u64 {
+    ECHO_DROPPED.load(Ordering::Relaxed)
+}
+
 impl Pty {
     /// A new pair with the lowest free index, owned by `owner`, or `None`
     /// when all are in use. The caller holds the master reference it is handed.
@@ -232,8 +261,11 @@ impl Pty {
     pub fn master_write(&self, src: &[u8], nonblock: bool) -> Result<usize, Error> {
         let mut taken = 0;
         loop {
-            let (fed, signals) = self.feed(&src[taken..]);
+            let (fed, signals, dropped) = self.feed(&src[taken..]);
             taken += fed;
+            if dropped > 0 {
+                note_echo_drop(self.index, dropped);
+            }
             if fed > 0 {
                 self.wake_all();
             }
@@ -259,9 +291,10 @@ impl Pty {
     }
 
     /// Feed the longest prefix of `src` the discipline admits now. Echo is
-    /// queued while the master's output has room (beyond it, it is dropped,
-    /// as on Linux). Returns the bytes fed and the signals raised.
-    fn feed(&self, src: &[u8]) -> (usize, Vec<(Signal, Foreground)>) {
+    /// queued while the master's output has room (beyond it, it is dropped and
+    /// counted, [`note_echo_drop`]). Returns the bytes fed, the signals raised
+    /// and the echo bytes dropped.
+    fn feed(&self, src: &[u8]) -> (usize, Vec<(Signal, Foreground)>, usize) {
         let mut signals = Vec::new();
         let mut state = self.state.lock();
         let mut echo = Vec::new();
@@ -276,8 +309,9 @@ impl Pty {
             fed += 1;
         }
         let room = OUTPUT_CAPACITY.saturating_sub(state.output.len());
+        let dropped = echo.len().saturating_sub(room);
         state.output.extend(echo.into_iter().take(room));
-        (fed, signals)
+        (fed, signals, dropped)
     }
 
     /// Park `task` as a master writer waiting for room (tests: the wake a
