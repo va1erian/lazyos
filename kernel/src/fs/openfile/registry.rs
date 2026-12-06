@@ -108,33 +108,47 @@ pub(super) fn release(inode: &Arc<Inode>, role: Role) -> bool {
 /// back (a native unlink) may share the number with the file that reused it.
 /// A file without a stable node is matched by name.
 pub(super) fn find(path: &str) -> Option<Arc<Inode>> {
+    try_find(path).ok().flatten()
+}
+
+/// [`find`] for a caller that decides whether a file is open (an unlink, a
+/// rename over it): `Io` when the lookup failed so (a refused names hold,
+/// `vfs/nameslock.rs`), rather than "not open"; a name that is not there is
+/// `Ok(None)`.
+pub(super) fn try_find(path: &str) -> Result<Option<Arc<Inode>>, FsError> {
     let path = canonical(path);
     if OPEN.lock().is_empty() {
-        return None;
+        return Ok(None);
     }
-    let (fs, meta) = crate::fs::nodes::abi_identity(&path).ok()?;
+    let (fs, meta) = match crate::fs::nodes::abi_identity(&path) {
+        Ok(found) => found,
+        Err(FsError::Io) => return Err(FsError::Io),
+        Err(_) => return Ok(None),
+    };
     if meta.kind != FileKind::File {
-        return None;
+        return Ok(None);
     }
     let stable = |inode: &Inode| inode.node.clone().filter(Node::stable);
     let numbered = OPEN.lock().iter().any(|inode| {
         stable(inode).is_some_and(|node| node.fs_key() == fs && node.id().ino == meta.ino)
     });
     if !numbered {
-        return OPEN
+        return Ok(OPEN
             .lock()
             .iter()
             .find(|inode| stable(inode).is_none() && inode.is_named(&path))
-            .cloned();
+            .cloned());
     }
     let now = match crate::fs::nodes::abi_open_node(Id::ROOT, &path, 0) {
         Ok(Some(now)) => now,
-        _ => return None,
+        Err(FsError::Io) => return Err(FsError::Io),
+        _ => return Ok(None),
     };
-    OPEN.lock()
+    Ok(OPEN
+        .lock()
         .iter()
         .find(|inode| stable(inode).is_some_and(|held| held.same_file(&now)))
-        .cloned()
+        .cloned())
 }
 
 /// The contents of the file at `path` changed by name (`truncate(2)`,

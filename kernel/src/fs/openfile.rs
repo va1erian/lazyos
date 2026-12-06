@@ -70,7 +70,9 @@ pub use names::open_files;
 pub use names::paths_under;
 pub(in crate::fs) use names::{forget_name, retarget};
 pub(crate) use registry::content_changed;
-use registry::{find, release, share_inode};
+#[cfg(lazyos_tests)]
+use registry::find;
+use registry::{release, share_inode, try_find};
 pub(super) use unlink::{
     displace, names_lock, names_shared, native_names_lock, unlink_open, Displaced,
 };

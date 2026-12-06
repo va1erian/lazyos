@@ -24,7 +24,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use super::{canonical, find, orphan, share_inode, Displaced, Inode, OpenFile};
+use super::{canonical, orphan, share_inode, try_find, Displaced, Inode, OpenFile};
 use crate::fs::vfs::{FsError, Id, Node};
 
 /// What an open description does to its file's counts.
@@ -105,18 +105,18 @@ impl OpenFile {
     }
 }
 
-/// The running program at `path`, if there is one.
-fn running(path: &str) -> Option<Arc<Inode>> {
+/// The running program at `path`, if there is one (`Io` as [`try_find`]).
+fn running(path: &str) -> Result<Option<Arc<Inode>>, FsError> {
     if TEXT_FILES.load(Ordering::Relaxed) == 0 {
-        return None;
+        return Ok(None);
     }
-    find(path).filter(|inode| inode.text.load(Ordering::Relaxed) > 0)
+    Ok(try_find(path)?.filter(|inode| inode.text.load(Ordering::Relaxed) > 0))
 }
 
 /// A write or truncate of `path` by name: refused while it is a running
 /// program (`ETXTBSY`).
 pub(in crate::fs) fn refuse_text_write(path: &str) -> Result<(), FsError> {
-    match running(path) {
+    match running(path)? {
         Some(_) => Err(FsError::TextBusy),
         None => Ok(()),
     }
@@ -127,7 +127,7 @@ pub(in crate::fs) fn refuse_text_write(path: &str) -> Result<(), FsError> {
 /// nothing). A program file with another name (a hard link) is not parked:
 /// the caller removes this name.
 pub(in crate::fs) fn unlink_text(id: Id, path: &str) -> Result<bool, FsError> {
-    match running(path) {
+    match running(path)? {
         // Already parked: its name is gone, and what remains is not for
         // anyone to delete while the program runs.
         Some(inode) if inode.orphan.load(Ordering::Relaxed) => Ok(true),
@@ -160,7 +160,7 @@ pub(in crate::fs) struct NativeRename(Option<Displaced>);
 /// Before a native `rename(from, to)` replaces `to`: if `to` is a running
 /// program, move it out of the way as [`super::displace`] does.
 pub(in crate::fs) fn displace_text(id: Id, from: &str, to: &str) -> Result<NativeRename, FsError> {
-    match running(to) {
+    match running(to)? {
         Some(_) => super::displace(id, from, to).map(NativeRename),
         None => Ok(NativeRename(None)),
     }

@@ -394,13 +394,17 @@ walk and the call were split into separate takes of the table, nothing could;
 the names lock below closes that gap for every filesystem.
 
 **The names lock** (`vfs/nameslock.rs`, `Filesystem::names`). Each ext2,
-ramfs and FUSE instance has a shared/exclusive lock over its names. `unlink`,
+ramfs and FUSE instance, and the legacy layout's writable copy-up overlay
+(its upper layer's), has a shared/exclusive lock over its names. `unlink`,
 `rename`, `rmdir` and `link` hold it exclusive around their decision and
-their change (`openfile::names_lock`), and each try of the `Vfs` call holds
-it again on the instance it pins (`Vfs::guarded_change`). A task that decided
-about open files under one instance's lock gets `Io` when a remount put a
-filesystem called without the table at the path, rather than removing a name
-whose opens it never looked at. On every filesystem with a names lock,
+their change (`openfile::names_lock`; a native one takes the native table's
+instance, the one its `Vfs` call pins, `native_names_lock`), and each try of
+the `Vfs` call holds it again on the instance it pins
+(`Vfs::guarded_change`). A rename or link whose two names are on two
+instances is refused with `EXDEV` before it takes any. A task that decided
+about open files under one instance's lock gets `Io` when a mount change put
+another instance at the path, rather than removing a name whose opens it
+never looked at. On every filesystem with a names lock,
 whether it is called with the table or without it, every checked operation
 holds the lock shared from its walk through its call and its cache update
 (`Vfs::guarded_hold`): read, write, truncate, readdir, create, mkdir,
@@ -413,8 +417,8 @@ An open holds it shared from its walk through `open_node` and its
 registration in `openfile::registry` (`OpenFile::open_as`, `vfs/open.rs`).
 The walk checks only the way there (search on every ancestor, a confined
 label's gate); the file's own bits are checked on the node the backend
-opened, with that node's metadata, so even a name changed under it hands
-over nothing unchecked. After `O_CREAT` made the file, the open skips that
+opened, with that node's metadata (`Filesystem::open_node_meta`, one FUSE
+lookup), so even a name changed under it hands over nothing unchecked. After `O_CREAT` made the file, the open skips that
 check only for the file the create made (`vfs::Created`: the filesystem
 instance and the node, an inode number with its generation, opened under
 the create's own hold; the number alone on a backend without nodes). A
@@ -424,11 +428,19 @@ new generation), and that file is checked by its own mode. So does a
 nodeless open file's operation by name (`Inode::named`, including the
 deferred write of a mapped page). So no rename puts another file under a
 name between its check and its call or open, and no unlink decides "not
-open" while an open is between its call and its registration. A task's nested holds are granted at once,
-and a waiting writer keeps new readers out. A task takes it exclusive before
-any shared hold, never shared first (two tasks upgrading would wait for each
-other; debug builds assert it). Order: names, then a mount table, then an
-ext2 gate, then the task table. A FUSE
+open" while an open is between its call and its registration. A task's
+nested holds are granted at once, and a waiting writer keeps new readers
+out. A task takes it exclusive before any shared hold, never shared first
+(two tasks upgrading would wait for each other; debug builds assert it).
+A task never waits for one instance's lock while it holds another's: it
+gets the second if it is free at once, else `Io` (another's exclusive
+beside an exclusive is always `Io`, the rule above). Two tasks each
+holding one and waiting for the other's would otherwise hang both volumes,
+and a waiting writer can close such a cycle through shared holds. The
+registry's lookup for an unlink or a rename over an open file reports that
+`Io` instead of "not open". Holds are counted per task in atomics (no
+global list), and a task being killed stops waiting. Order: names, then a
+mount table, then an ext2 gate, then the task table. A FUSE
 daemon that touches its own mount while it serves a request already
 deadlocks on the provider's one request slot, so the names lock adds no new
 deadlock. Such a wait ends at the request's timeout.
@@ -486,7 +498,12 @@ remount of its mount, `layout.rs`; an `O_CREAT` open whose new name was
 renamed over before the open, `created.rs`; on a real ext2 volume as uid
 1000, a read, a write and an open parked between walk and call
 (`vfs::walked`) while another user's secret is renamed over the name, and
-an `O_CREAT` open whose inode number was reused, `on_ext2.rs`),
+an `O_CREAT` open whose inode number was reused, `on_ext2.rs`, and the
+read race on the overlay; two renames crossing two instances in opposite
+directions and the refusal of a second instance's lock with and without
+contention, `across.rs`; a soak on real ext2 by uids 1000 to 1002 and 2000
+renaming, unlinking, reading and opening shared names, with leak checks,
+`ext2_soak.rs`),
 `fuse_daemon_served_with_tables_free`, `fuse_queued_*` (a slow daemon's
 queue, a starved waiter, a killed one) and `fuse_queue_soak` (kernel
 threads queued on one provider: the front waiter and then the last of

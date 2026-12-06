@@ -21,7 +21,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use super::{canonical, find, forget_name, Inode};
+use super::{canonical, forget_name, try_find, Inode};
 use crate::fs::vfs::{FsError, Id, NamesGuard};
 
 /// Source of unique hidden names; never reused within a boot.
@@ -76,7 +76,7 @@ pub(super) fn orphan(id: Id, inode: &Inode, path: &str) -> Result<String, FsErro
 /// is removed outright. `false` when the file is not open: the caller
 /// deletes the name itself.
 pub(in crate::fs) fn unlink_open(id: Id, path: &str) -> Result<bool, FsError> {
-    let Some(inode) = find(path) else {
+    let Some(inode) = try_find(path)? else {
         return Ok(false);
     };
     if inode.links() > 1 {
@@ -133,11 +133,11 @@ impl Displaced {
 /// replacement at all (the rename is a no-op, [`Displaced::same_file`]), and a
 /// file with another name left only loses this one.
 pub(in crate::fs) fn displace(id: Id, from: &str, to: &str) -> Result<Option<Displaced>, FsError> {
-    let Some(inode) = find(to) else {
+    let Some(inode) = try_find(to)? else {
         return Ok(None);
     };
     let original = canonical(to);
-    if find(from).is_some_and(|source| Arc::ptr_eq(&source, &inode)) {
+    if try_find(from)?.is_some_and(|source| Arc::ptr_eq(&source, &inode)) {
         return Ok(Some(Displaced {
             inode,
             parked: None,
