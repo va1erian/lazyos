@@ -103,8 +103,9 @@ impl Pixels<'_> {
 /// `&mut [u8]`: `out` may be a client's shared slot, which that client can touch at any time.
 #[optimize(speed)]
 pub unsafe fn bgra_to_rgba(row: &[u8], out: *mut u8) {
-    for (i, pixel) in row.chunks_exact(4).enumerate() {
-        let v = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
+    let (pixels, _) = row.as_chunks::<4>();
+    for (i, pixel) in pixels.iter().enumerate() {
+        let v = u32::from_le_bytes(*pixel);
         let swapped = 0xff00_0000 | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
         // SAFETY: the caller's contract: `i * 4 + 4 <= row.len()` bytes are writable at `out`.
         unsafe { std::ptr::write_unaligned(out.add(i * 4).cast::<u32>(), swapped.to_le()) };

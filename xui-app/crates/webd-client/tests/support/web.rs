@@ -61,6 +61,15 @@ struct State {
     permissions: Vec<(u64, String, i32)>,
 }
 
+/// What the fake recorded, one accessor per list.
+macro_rules! recorded {
+    ($($name:ident: $ty:ty),* $(,)?) => {
+        $(pub fn $name(&self) -> $ty {
+            self.lock().$name.clone()
+        })*
+    };
+}
+
 /// The fake. Clones share one state.
 #[derive(Clone)]
 pub struct FakeWeb {
@@ -80,48 +89,21 @@ impl FakeWeb {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn requests(&self) -> Vec<String> {
-        self.lock().requests.clone()
-    }
-
-    pub fn answers(&self) -> Vec<(u64, u64, bool)> {
-        self.lock().answers.clone()
-    }
-
-    pub fn replies(&self) -> Vec<(u64, u64, bool)> {
-        self.lock().replies.clone()
+    recorded! {
+        requests: Vec<String>,
+        answers: Vec<(u64, u64, bool)>,
+        replies: Vec<(u64, u64, bool)>,
+        destroyed: Vec<u64>,
+        recovers: Vec<(u64, bool)>,
+        group_recovers: Vec<u64>,
+        agents: Vec<(u64, String)>,
+        intervals: Vec<(u64, u32)>,
+        forgets: Vec<(u64, String)>,
+        permissions: Vec<(u64, String, i32)>,
     }
 
     pub fn config(&self, view: u64) -> Option<EngineConfig> {
         self.lock().views.get(&view).map(|p| p.config.clone())
-    }
-
-    pub fn destroyed(&self) -> Vec<u64> {
-        self.lock().destroyed.clone()
-    }
-
-    pub fn recovers(&self) -> Vec<(u64, bool)> {
-        self.lock().recovers.clone()
-    }
-
-    pub fn group_recovers(&self) -> Vec<u64> {
-        self.lock().group_recovers.clone()
-    }
-
-    pub fn agents(&self) -> Vec<(u64, String)> {
-        self.lock().agents.clone()
-    }
-
-    pub fn intervals(&self) -> Vec<(u64, u32)> {
-        self.lock().intervals.clone()
-    }
-
-    pub fn forgets(&self) -> Vec<(u64, String)> {
-        self.lock().forgets.clone()
-    }
-
-    pub fn permissions(&self) -> Vec<(u64, String, i32)> {
-        self.lock().permissions.clone()
     }
 
     /// The `/long` page's scroll offset in `view`.
