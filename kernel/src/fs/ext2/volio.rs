@@ -66,7 +66,7 @@ impl Drop for Entered<'_> {
 impl Ext2 {
     /// Take the gate (yielding while another task holds it).
     pub(super) fn enter(&self) -> Entered<'_> {
-        let gate = self.gate.lock();
+        let gate = crate::fs::waits::lock(crate::fs::waits::Lock::Gate, &self.gate);
         self.io.may_sleep.store(true, Ordering::Relaxed);
         Entered {
             _gate: gate,

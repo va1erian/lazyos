@@ -58,6 +58,7 @@ pub mod ramfs;
 #[cfg(lazyos_tests)]
 mod test_tables;
 pub mod vfs;
+pub mod waits;
 
 use crate::task::relax::YieldMutex;
 use alloc::string::String;
@@ -178,7 +179,7 @@ pub fn hold_vfs<T>(abi: bool, f: impl FnOnce() -> T) -> T {
 
 /// Run `f` against the global VFS, if it is mounted.
 fn with<T>(f: impl FnOnce(&mut Vfs) -> T) -> Option<T> {
-    FS.lock().as_mut().map(|(vfs, _)| f(vfs))
+    waits::lock(waits::Lock::Table, &FS).as_mut().map(|(vfs, _)| f(vfs))
 }
 
 /// [`with`], unless another task holds the VFS right now (`None` then too):
@@ -341,7 +342,7 @@ pub fn vfs_set_umask(mask: u16) -> u16 {
 
 /// Run `f` against the Linux ABI's VFS, if [`init`] has built it.
 fn abi_with<T>(f: impl FnOnce(&mut Vfs) -> T) -> Option<T> {
-    ABI_FS.lock().as_mut().map(f)
+    waits::lock(waits::Lock::AbiTable, &ABI_FS).as_mut().map(f)
 }
 
 /// [`abi_with`], unless another task holds the table right now.

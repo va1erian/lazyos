@@ -43,6 +43,17 @@ pub fn service() {
         None => RETRY_TICKS,
     };
     NEXT.store(now + next, Ordering::Relaxed);
+    report_waits(now);
+}
+
+/// Every 30 s at most: the filesystem lock waits' totals (`FS:WAITS`), when
+/// they moved.
+fn report_waits(now: u64) {
+    static NEXT_REPORT: AtomicU64 = AtomicU64::new(0);
+    if now >= NEXT_REPORT.load(Ordering::Relaxed) {
+        NEXT_REPORT.store(now + 6 * INTERVAL_TICKS, Ordering::Relaxed);
+        super::waits::report();
+    }
 }
 
 /// At the end of every syscall (both ABIs): commit the volumes on provider
