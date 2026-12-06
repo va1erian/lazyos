@@ -128,7 +128,8 @@ bool startHost(HostEnv* env, const std::string& profileHint)
     WKContextConfigurationSetNetworkProcessPath(configuration, networkPath);
     // One WebProcess for every page of a data store, started with the view: a cross-site navigation
     // does not get a fresh process (108 MB loaded whole into RAM, a JIT region and heaps of its own:
-    // the second one's `exec` failed with ENOMEM under the user's memory quota), and none is kept warm.
+    // the second one's `exec` failed with ENOMEM under the user's memory quota), and WebKit keeps none
+    // warm by itself: webd starts one ahead of its first view, once (webkit/port/webd/warm.cpp).
     WKContextConfigurationSetProcessSwapsOnNavigation(configuration, false);
     WKContextConfigurationSetPrewarmsProcessesAutomatically(configuration, false);
     WKContextConfigurationSetUsesWebProcessCache(configuration, false);

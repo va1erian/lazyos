@@ -1,0 +1,68 @@
+[
+ {
+  "wait_for": "PKGD:PROVISION:DONE",
+  "timeout": 600
+ },
+ {
+  "wait_for": "TERM:UP:PASS",
+  "timeout": 300
+ },
+ {
+  "wait_for": "WEBD:UP:PASS",
+  "timeout": 300
+ },
+ {
+  "wait": 25.0
+ },
+ {
+  "shot": "w01_settled"
+ },
+ {
+  "type": "echo 'msg::connect(\"os.lazy.init.v1\").launch(\"os.lazy.lazyweb\", \"\", 0);' > /tmp/w.rhai",
+  "delay": 0.02
+ },
+ {
+  "key": "enter"
+ },
+ {
+  "wait": 1.0
+ },
+ {
+  "type": "rhai /tmp/w.rhai",
+  "delay": 0.02
+ },
+ {
+  "key": "enter",
+  "until": "INIT:LAUNCH:PASS app=os.lazy.lazyweb",
+  "timeout": 120
+ },
+ {
+  "wait_for": "LAZYWEB:UP:PASS",
+  "timeout": 120
+ },
+ {
+  "wait_for": "WEBD:VIEW:CREATE",
+  "timeout": 120
+ },
+ {
+  "wait_for": "WEBPROCESS:UP:",
+  "timeout": 120
+ },
+ {
+  "wait_for": "INFO:TIME:nav=1",
+  "timeout": 120
+ },
+ {
+  "wait_for": "LAZYWEB:LOAD:about:start",
+  "timeout": 120
+ },
+ {
+  "wait": 2.0
+ },
+ {
+  "shot": "w02_start_page"
+ },
+ {
+  "quit": true
+ }
+]

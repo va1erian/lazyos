@@ -96,6 +96,8 @@ Processes processes();
 bool waitProcesses(const std::function<bool(const Processes&)>& ready, int ms);
 // Whether the engine said a line that starts with `prefix`.
 bool said(const std::string& prefix);
+// Waits until the engine has said such a line (or `ms` pass). Not waitFor with said(): waitFor holds the lock.
+bool waitSaid(const std::string& prefix, int ms);
 
 // The reuse pool's counts from the last INFO:POOL line the engine said (engine.cpp sayPool; it says
 // one at every destroy and every adoption), or all -1 when it has said none: how many views adopted a
@@ -207,5 +209,7 @@ std::string modeBlocking();
 std::string modeNotify();
 std::string modeNonet();
 std::string modeStore();
+std::string modeWarm();
+std::string modeWarmLight();
 
 } // namespace webdtest
