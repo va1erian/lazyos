@@ -164,7 +164,6 @@ dependencies = [
  "icontheme",
  "xui-canvas",
  "xui-core",
- "xui-icons",
 ]
 
 [[package]]
@@ -5868,7 +5867,6 @@ dependencies = [
  "xui-explorer",
  "xui-golf",
  "xui-host",
- "xui-icons",
  "xui-markdown",
  "xui-nes",
  "xui-paint",
@@ -5990,7 +5988,6 @@ dependencies = [
  "xui-app-testkit",
  "xui-canvas",
  "xui-core",
- "xui-icons",
  "xui-work",
 ]
 
@@ -6021,14 +6018,6 @@ dependencies = [
  "serde_json",
  "xui-core",
  "xui-work",
-]
-
-[[package]]
-name = "xui-icons"
-version = "0.1.0"
-source = "git+https://github.com/va1erian/xui?rev=c8961f988b713ecd832e106bce4d6de7a10a0ac8#c8961f988b713ecd832e106bce4d6de7a10a0ac8"
-dependencies = [
- "xui-core",
 ]
 
 [[package]]

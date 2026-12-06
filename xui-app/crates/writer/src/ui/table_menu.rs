@@ -38,21 +38,33 @@ pub fn build(ui: &Ui<Msg>) -> Menu<Msg> {
                     m.item(id(INSERT + i), &format!("{columns} x {rows}"));
                 }
             })
-            .icon(Lucide::Table);
+            .icon(xui_host::icons::or_outline("insert-table", Lucide::Table));
             m.separator();
             m.item(id(ROW_ABOVE), "Insert row above")
-                .icon(Lucide::BetweenHorizontalStart);
+                .icon(xui_host::icons::or_outline(
+                    "edit-table-insert-row-above",
+                    Lucide::BetweenHorizontalStart,
+                ));
             m.item(id(ROW_BELOW), "Insert row below")
-                .icon(Lucide::BetweenHorizontalEnd);
+                .icon(xui_host::icons::or_outline(
+                    "edit-table-insert-row-below",
+                    Lucide::BetweenHorizontalEnd,
+                ));
             m.item(id(COLUMN_LEFT), "Insert column left")
-                .icon(Lucide::BetweenVerticalStart);
+                .icon(xui_host::icons::or_outline(
+                    "edit-table-insert-column-left",
+                    Lucide::BetweenVerticalStart,
+                ));
             m.item(id(COLUMN_RIGHT), "Insert column right")
-                .icon(Lucide::BetweenVerticalEnd);
+                .icon(xui_host::icons::or_outline(
+                    "edit-table-insert-column-right",
+                    Lucide::BetweenVerticalEnd,
+                ));
             m.separator();
             m.item(id(DELETE_ROWS), "Delete rows");
             m.item(id(DELETE_COLUMNS), "Delete columns");
             m.item(id(DELETE_TABLE), "Delete table")
-                .icon(Lucide::Trash2);
+                .icon(xui_host::icons::or_outline("edit-delete", Lucide::Trash2));
             m.separator();
             m.check(id(HEADER), "Header row", false);
             m.check(id(BORDERS), "Borders", false);

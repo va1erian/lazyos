@@ -20,6 +20,7 @@ utilities-file-archiver
 utilities-system-monitor
 utilities-terminal
 utilities-log-viewer
+multimedia-volume-control
 
 # Menu categories (lazypkg::Category) and the start menu.
 applications-development
@@ -89,6 +90,23 @@ zoom-in
 zoom-original
 zoom-out
 
+# Menu entries in LazyWeb, the NES Player and LazyWriter's table menu.
+tab-new
+tab-close
+document-open-recent
+document-open-remote
+view-visible
+view-history
+edit-clear-history
+bookmark-new
+document-edit
+tools-report-bug
+document-revert
+edit-table-insert-row-above
+edit-table-insert-row-below
+edit-table-insert-column-left
+edit-table-insert-column-right
+
 # Status.
 audio-volume-high
 audio-volume-low
@@ -118,6 +136,8 @@ user-trash
 
 # Devices.
 computer
+network-card
+cpu
 drive-harddisk
 drive-removable-media
 input-keyboard
@@ -140,6 +160,13 @@ preferences-desktop-user-password
 preferences-desktop-wallpaper
 preferences-system-network
 preferences-system-time
+preferences-online-accounts
+preferences-system-network-ethernet
+preferences-devices-tree
+preferences-desktop-default-applications
+preferences-system-windows
+application-menu
+view-hidden
 
 # File types (the file manager, the viewers' package icons).
 application-pdf
@@ -156,3 +183,10 @@ text-x-generic
 video-x-generic
 x-office-document
 x-office-spreadsheet
+package-x-generic
+text-x-script
+
+# Bookmarks and links (LazyWeb's bookmarks menu, the Archiver's rows).
+bookmarks
+emblem-symbolic-link
+folder-bookmark

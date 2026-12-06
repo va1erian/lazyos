@@ -14,9 +14,9 @@ use xui_core::icon::IconRef;
 use xui_core::theme::Theme;
 use xui_core::widget::{IconModel, ListModel};
 
+use super::icons::{self, FileIcons};
 use super::sort::{SortOrder, sort_entries};
 use super::thumbs::Thumbs;
-use super::village;
 use super::{format_size, format_time};
 use crate::platform::{Kind, Platform, RawEntry};
 
@@ -169,6 +169,7 @@ impl Listing {
 pub struct SharedListing {
     listing: Rc<Listing>,
     thumbs: Option<Rc<Thumbs>>,
+    icons: Option<FileIcons>,
 }
 
 impl SharedListing {
@@ -177,7 +178,21 @@ impl SharedListing {
         SharedListing {
             listing,
             thumbs: None,
+            icons: None,
         }
+    }
+
+    /// Shows each entry with its themed icon from `icons`, when the host has
+    /// an icon theme.
+    pub fn with_icons(mut self, icons: Option<FileIcons>) -> SharedListing {
+        self.icons = icons;
+        self
+    }
+
+    /// The icon of entry `index`.
+    fn icon_of(&self, index: usize) -> Option<IconRef> {
+        let entry = self.listing.entries.get(index)?;
+        Some(icons::icon_ref(entry, self.icons.as_ref()))
     }
 
     /// Draws picture thumbnails from `thumbs` where they are ready.
@@ -193,7 +208,7 @@ impl IconModel for SharedListing {
     }
 
     fn icon(&self, item: usize) -> Option<IconRef> {
-        Some(village::icon_ref(self.listing.entries.get(item)?))
+        self.icon_of(item)
     }
 
     fn paint_icon(
@@ -201,18 +216,14 @@ impl IconModel for SharedListing {
         item: usize,
         canvas: &mut dyn Canvas,
         rect: Rect,
-        theme: &Theme,
-        dpi: u32,
+        _theme: &Theme,
+        _dpi: u32,
     ) -> bool {
-        let Some(entry) = self.listing.entries.get(item) else {
+        let (Some(entry), Some(thumbs)) = (self.listing.entries.get(item), &self.thumbs) else {
             return false;
         };
-        if let Some(thumbs) = &self.thumbs
-            && thumbs.paint(&self.listing.dir, entry, canvas, rect)
-        {
-            return true;
-        }
-        village::paint(entry, canvas, rect, theme, dpi)
+        // A picture without a thumbnail yet falls back to its icon.
+        thumbs.paint(&self.listing.dir, entry, canvas, rect)
     }
 
     fn line(&self, item: usize, line: usize) -> Option<&str> {
@@ -244,6 +255,6 @@ impl ListModel for SharedListing {
     }
 
     fn icon(&self, row: usize) -> Option<IconRef> {
-        Some(village::icon_ref(self.listing.entries.get(row)?))
+        self.icon_of(row)
     }
 }

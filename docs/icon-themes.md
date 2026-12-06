@@ -4,9 +4,11 @@ LazyOS finds pictures for applications, menus and window chrome the way a
 freedesktop desktop does: by **icon name** (`document-save`,
 `utilities-terminal`, `applications-games`), looked up in an **icon theme**
 under the [Icon Theme Specification][spec]. The image ships KDE's
-[Breeze][breeze] theme, its dark variant and the `hicolor` fallback. The
-outline icons apps draw in their own toolbars are a separate set, the named
-Lucide outlines of [`docs/icons.md`](icons.md).
+[Breeze][breeze] theme, its dark variant and the `hicolor` fallback. Every
+picture of a thing (an app, a file, a folder, a settings page, a menu row)
+comes from the theme. The single-colour outlines on toolbars and icon buttons
+(and the tray's items) are a separate set, the named Lucide outlines of
+[`docs/icons.md`](icons.md); nothing else draws them on LazyOS.
 
 [spec]: https://specifications.freedesktop.org/icon-theme-spec/latest/
 [breeze]: https://invent.kde.org/frameworks/breeze-icons
@@ -66,11 +68,38 @@ same.
   built-in program a themed one), a category row
   `applications-<category>`, the session rows `system-log-out`,
   `system-reboot` and `system-shutdown` (`lazyshell::menu::icons`).
-- **Package icons.** Packages whose job has a freedesktop name take their
-  `icons/app-{16,32,128}.png` from Breeze (`xui-app/crates/app-icons`,
-  `Art::Theme`): Terminal, Files, Settings, Calculator, Editor, LazyWeb, Mail,
-  Docs, System Monitor, Archiver, PDF Viewer, Picture Viewer, Video Player,
-  Network Drives, Removable Drives and LazyWriter.
+- **Package icons.** Every package's `icons/app-{16,32,128}.png` is a Breeze
+  icon (`xui-app/crates/app-icons`, `PACKAGES`): the freedesktop name its job
+  has (`utilities-terminal`, `system-file-manager`, `application-pdf`), else
+  its menu category's (`applications-games`, `applications-other`).
+- **Desktop icons.** A desktop icon shows its package icon; an app without
+  one (a built-in, or a core app `init` has not placed yet) shows
+  `lazyshell::menu::icons::app_names`, a folder `folder`, and a file the icon
+  Files gives its type (`xui-app/src/shell/deskicons.rs`).
+- **Files.** Tiles and details rows name a generic MIME type icon per kind
+  of entry (`folder`, `image-x-generic`, `audio-x-generic`,
+  `video-x-generic`, `application-x-archive`, `application-pdf`, `text-html`,
+  `text-x-script`, `text-x-generic`; `xui-explorer` `model::icons`). The Files
+  bin hands the explorer `menuicon::themed_sizes(name, TILE_ICONS)`, one
+  handle per name holding the 16, 32 and 48 design-pixel pictures at the UI
+  scale (up to 128 pixels, `winicon::load_picture`), so each tile size draws
+  a picture of its own size. A picture's decoded thumbnail still replaces its
+  tile's icon.
+- **Lists in the portable app crates.** A crate under `xui-app/crates/` that
+  `xui-app` depends on cannot call `menuicon` (a cycle); it asks
+  `xui_host::icons::themed(name)`, which `xui_app` points at `menuicon` when
+  the app starts, and draws its Lucide outline when that answers `None` (a
+  headless test). The Archiver's rows (`folder`, `text-x-generic`,
+  `emblem-symbolic-link`, `go-up`) and the Settings pages
+  (`preferences-desktop-theme`, `preferences-system-time`, ...) do, and so do
+  the NES Player's menus and LazyWriter's table menu
+  (`xui_host::icons::or_outline`). LazyWeb's menus (`tab-new`,
+  `view-refresh`, `bookmark-new`, ...) and its bookmarks menu (`text-html`,
+  `folder-bookmark`) go through `menuicon`.
+- **Not themed.** Toolbar buttons and other icon buttons keep their Lucide
+  outlines, as do the tray's items, a notification's level glyph, and the
+  check marks and chevrons menus draw. xui's own file dialog still draws
+  Lucide rows (a hook upstream would be needed).
 
 - **Menus and toolbars inside apps.** An app's own File or Edit menu, or a
   toolbar, takes a themed icon wherever it takes a Lucide outline:
@@ -100,12 +129,16 @@ same.
    checkout without symlink support leaves).
 3. Render: `cargo run --manifest-path tools/icons/breeze/Cargo.toml -- render`.
    Each SVG becomes a PNG at its size, at twice it for sizes up to 32
-   (`@2x`), and the largest full-colour one also at 128; an icon with the
+   (`@2x`), and the largest full-colour one (32 or more, in `apps`,
+   `categories`, `devices`, `mimetypes`, `places` or `preferences`) also at
+   128, so a package icon is never drawn up; an icon with the
    `current-color-scheme` stylesheet gets a `breeze-dark` copy with `Text`
    turned `#fcfcfc` and `Background` `#2a2e32`, as upstream's
    `generate-symbolic-dark` does. Unchanged files are not rewritten.
 4. For a package icon, point its entry in `xui-app/crates/app-icons` at the
-   name and run `cargo run --manifest-path xui-app/Cargo.toml -p app-icons`.
+   name and run `cargo run --manifest-path xui-app/Cargo.toml -p app-icons`
+   (its tests refuse a name the theme lacks or has only below 128 pixels).
+   Each crate that names icons has a test that they ship in the tree.
 
 Do not use a KDE application's own brand icon (`kate`, `okular`,
 `kolourpaint`, ...) for a LazyOS app: use the generic freedesktop name.

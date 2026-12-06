@@ -10,7 +10,7 @@ use xui_core::arrange::{
     build, button, column, edit, label, menu_bar, progress, row, stack, toggle_button, Align,
     Handle, Layout, LayoutExt,
 };
-use xui_core::icon::Lucide;
+use xui_core::icon::{IconRef, Lucide};
 use xui_core::layout::Insets;
 use xui_core::widget::{Button, Edit, GroupBox, Label, Menu, MenuId, ProgressBar};
 use xui_core::Dip;
@@ -234,7 +234,10 @@ pub fn window(widgets: &Widgets, engine: Rc<dyn Engine>, loading: Rc<Cell<bool>>
 }
 
 fn menus(widgets: &Widgets) -> impl LayoutExt<Msg> {
-    let item = |menu: &mut xui_core::widget::MenuScope<'_>, command: Command, text, icon| {
+    let item = |menu: &mut xui_core::widget::MenuScope<'_>, command: Command, text, outline| {
+        let icon = command_icon(command).map_or(IconRef::Lucide(outline), |name| {
+            crate::themed_icon(name, outline)
+        });
         menu.item(command.id(), text).icon(icon);
     };
     menu_bar(move |bar| {
@@ -331,11 +334,11 @@ pub fn context_menu(ui: &Ui<Msg>) -> Menu<Msg> {
     Menu::context(ui)
         .build(|m| {
             m.item(Command::Back.id(), "&Back")
-                .icon(Lucide::ChevronLeft);
+                .icon(crate::themed_icon("go-previous", Lucide::ChevronLeft));
             m.item(Command::Forward.id(), "&Forward")
-                .icon(Lucide::ChevronRight);
+                .icon(crate::themed_icon("go-next", Lucide::ChevronRight));
             m.item(Command::Reload.id(), "&Reload")
-                .icon(Lucide::RefreshCw);
+                .icon(crate::themed_icon("view-refresh", Lucide::RefreshCw));
         })
         .on_select(|id| Command::from_id(id).map(Msg::Menu))
 }
@@ -346,13 +349,42 @@ pub fn link_menu(ui: &Ui<Msg>) -> Menu<Msg> {
     Menu::context(ui)
         .build(|m| {
             m.item(Command::OpenLinkInTab.id(), "Open Link in New &Tab")
-                .icon(Lucide::Plus);
+                .icon(crate::themed_icon("tab-new", Lucide::Plus));
             m.item(Command::CopyLink.id(), "Copy Link &Address")
-                .icon(Lucide::Link);
+                .icon(crate::themed_icon("edit-copy", Lucide::Link));
             m.item(Command::OpenLinkInApp.id(), "Open Link in &Another App")
-                .icon(Lucide::ExternalLink);
+                .icon(crate::themed_icon("document-open", Lucide::ExternalLink));
         })
         .on_select(|id| Command::from_id(id).map(Msg::Menu))
+}
+
+/// The freedesktop icon of a menu bar command (docs/icon-themes.md).
+fn command_icon(command: Command) -> Option<&'static str> {
+    match command {
+        Command::NewTab => Some("tab-new"),
+        Command::CloseTab => Some("tab-close"),
+        Command::ReopenTab => Some("document-open-recent"),
+        Command::OpenLocation => Some("document-open-remote"),
+        Command::SavePage => Some("document-save-as"),
+        Command::PageDataInMemory => Some("security-high"),
+        Command::Close => Some("window-close"),
+        Command::Reload => Some("view-refresh"),
+        Command::Stop => Some("process-stop"),
+        Command::Blocker => Some("view-hidden"),
+        Command::ReloadUnblocked => Some("view-visible"),
+        Command::Back => Some("go-previous"),
+        Command::Forward => Some("go-next"),
+        Command::Home => Some("go-home"),
+        Command::ShowHistory => Some("view-history"),
+        Command::ClearHistory => Some("edit-clear-history"),
+        Command::BookmarkPage => Some("bookmark-new"),
+        Command::EditBookmark => Some("document-edit"),
+        Command::ShowBookmarks => Some("bookmarks"),
+        Command::ShowDownloads => Some("folder-download"),
+        Command::ReportIssue => Some("tools-report-bug"),
+        Command::About => Some("help-about"),
+        _ => None,
+    }
 }
 
 /// An icon button with a tooltip.

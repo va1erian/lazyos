@@ -16,6 +16,7 @@ use lazyshell::Rect as ShellRect;
 use xui_core::app::{App, Ui};
 use xui_core::arrange::{absolute, build, icon_view_with, Handle, LayoutExt, Mounted};
 use xui_core::backend::PlatformSpec;
+use xui_core::image::Image;
 use xui_core::widget::{IconSize, IconView};
 use xui_core::{Dip, Rect};
 
@@ -93,7 +94,6 @@ impl DesktopApp {
         let model = Icons {
             items: ctx.icons.borrow().clone(),
             images: Vec::new(),
-            dark,
             grid,
         };
         let handle = Handle::new();
@@ -136,7 +136,7 @@ impl DesktopApp {
         ctx.reload_desktop(true);
         ui.on_timer(|_| Some(DeskMsg::Tick));
         ui.set_timer(TICK_MILLIS);
-        DesktopApp {
+        let mut app = DesktopApp {
             ctx,
             icons,
             placement,
@@ -148,7 +148,15 @@ impl DesktopApp {
             dark,
             grid,
             drag,
-        }
+        };
+        // The first frame shows the inline first load's pictures.
+        let images = app.icon_images();
+        app.icons.set_model(Icons {
+            items: app.ctx.icons.borrow().clone(),
+            images,
+            grid,
+        });
+        app
     }
 
     /// Activate the icon in slot `index`, zooming a launched window open
@@ -258,13 +266,7 @@ impl DesktopApp {
     /// Rebuild the view from the icons: re-lay the columns when their count
     /// changed, then hand the view the new model.
     fn rebuild_icons(&mut self, ui: &Ui<DeskMsg>) {
-        let images = self
-            .ctx
-            .icon_images
-            .borrow()
-            .iter()
-            .map(|path| self.images.get_scaled(path, self.ctx.scale()))
-            .collect();
+        let images = self.icon_images();
         let grid = Grid::new(self.ctx.icons.borrow().len(), rows_fit(&self.ctx));
         if grid.columns != self.grid.columns {
             let area = icons_area(&self.ctx, grid);
@@ -281,13 +283,38 @@ impl DesktopApp {
         self.icons.set_model(Icons {
             items: self.ctx.icons.borrow().clone(),
             images,
-            dark: self.dark,
             grid,
         });
         self.icons.select(None);
         self.drag.borrow_mut().paths.clear();
     }
 }
+
+impl DesktopApp {
+    /// Each icon's picture: its package's, else the themed icon of what it
+    /// is, from the theme that reads on the desktop (`breeze-dark` on a dark
+    /// picture).
+    fn icon_images(&mut self) -> Vec<Option<Rc<Image>>> {
+        let scale = self.ctx.scale();
+        let packages = self.ctx.icon_images.borrow();
+        let items = self.ctx.icons.borrow();
+        items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let package = packages.get(index).map(String::as_str).unwrap_or("");
+                self.images.get_scaled(package, scale).or_else(|| {
+                    let names = deskicons::themed_names(item);
+                    let scale = scale.max(1) as u32;
+                    self.ctx.themed.named(&names, DESK_ICON, scale, self.dark)
+                })
+            })
+            .collect()
+    }
+}
+
+/// The side of a desktop icon, in design pixels (the view's `Medium` tiles).
+const DESK_ICON: u32 = 32;
 
 /// How many icons one column holds on this screen.
 fn rows_fit(ctx: &Ctx) -> usize {

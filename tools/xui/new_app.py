@@ -80,6 +80,16 @@ class App:
         return f"os.lazy.{self.short}"
 
 
+def category_icon(category: str) -> str:
+    """The Breeze icon of a menu category, as `lazyshell::menu::icons` names
+    it: a new app's package icon until it picks its own."""
+    if category in ("development", "games", "graphics", "internet", "office", "system"):
+        return f"applications-{category}"
+    # Breeze has no applications-accessories; an unknown spelling is shown
+    # under accessories (lazyshell::menu::groups).
+    return "applications-utilities"
+
+
 def insert_before_close(text: str, opener: str, close: str, line: str) -> str:
     """Insert `line` as the last item of the collection that starts at `opener`
     and ends at the first later line reading `close`, indented one level
@@ -360,11 +370,10 @@ def scaffold(root: Path, app: App) -> list[str]:
         "xui-app/crates/app-icons/src/lib.rs",
         lambda t: insert_before_close(
             t,
-            "pub const PACKAGES: &[(&str, Art)] = &[",
+            "pub const PACKAGES: &[(&str, &str)] = &[",
             "];",
-            f"// {app.name}: scaffolded with a placeholder; pick its art.\n"
-            f'(\n    "xui-app/packages/{app.short}",\n'
-            f"    Art::Lucide(Lucide::AppWindow, Tone::Teal),\n),",
+            f"// {app.name}: its category's icon until it names its own.\n"
+            f'("xui-app/packages/{app.short}", "{category_icon(app.category)}"),',
         ),
     )
     for rel, (text, crlf) in writes.items():

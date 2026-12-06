@@ -35,7 +35,7 @@ built last, in its own cargo invocation and target directory, with the zig
 toolchain (``tools/xui/zig.py``), only with ``--mail`` or ``LAZYOS_MAIL=1``;
 without zig it is skipped with a warning and every other app still builds.
 
-``xui-core``, ``xui-canvas`` and ``xui-icons`` are git dependencies on
+``xui-core`` and ``xui-canvas`` are git dependencies on
 ``va1erian/xui`` at a single pinned revision; ``xui-canvas`` is built with
 ``default-features = false`` so its software painter core (in-memory font
 registration, natural-width alignment, borrowed pixels, ``OffscreenBackend``) is

@@ -23,7 +23,7 @@ use xui_core::app::Ui;
 use xui_core::backend::{PlatformSpec, WidgetId, WindowId};
 use xui_core::units::Dip;
 
-use crate::model::{is_within, title};
+use crate::model::{FileIcons, is_within, title};
 use crate::platform::{Launcher, NoSession, Platform, Session};
 use crate::window::{ExplorerWindow, Msg, ViewOptions};
 
@@ -51,6 +51,8 @@ pub struct Explorer {
     /// What each window shows: for drag and drop, refreshes and tests.
     views: Views,
     focus: RefCell<Option<FocusProbe>>,
+    /// The host's icon theme for tiles and rows, when it has one.
+    file_icons: RefCell<Option<FileIcons>>,
 }
 
 impl Explorer {
@@ -73,6 +75,7 @@ impl Explorer {
             titles: RefCell::new(HashMap::new()),
             views: Views::default(),
             focus: RefCell::new(None),
+            file_icons: RefCell::new(None),
         })
     }
 
@@ -82,6 +85,19 @@ impl Explorer {
     /// focus only while it holds an unsubmitted edit.
     pub fn set_focus_probe(&self, probe: impl Fn() -> Option<WidgetId> + 'static) {
         *self.focus.borrow_mut() = Some(Box::new(probe));
+    }
+
+    /// Draws tiles and rows with the host's icon theme: `icons` turns a
+    /// freedesktop icon name (`folder`, `text-x-generic`, ...) into a picture.
+    /// Without it they show single-colour outlines. Set it before opening a
+    /// window.
+    pub fn set_file_icons(&self, icons: FileIcons) {
+        *self.file_icons.borrow_mut() = Some(icons);
+    }
+
+    /// The host's icon theme, when it gave one.
+    pub(crate) fn file_icons(&self) -> Option<FileIcons> {
+        self.file_icons.borrow().clone()
     }
 
     /// Whether `widget` has the focus: `None` when there is no probe.

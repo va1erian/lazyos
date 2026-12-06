@@ -61,17 +61,73 @@ pub fn power_names(power: Power) -> &'static [&'static str] {
     }
 }
 
-/// The themed icon of an app with no package icon (a built-in program).
+/// The themed icon of an app with no package icon: a built-in program, or a
+/// core app (by `system_name` or short id) while `init` has not said where
+/// its package is. A core package's own icon is the same Breeze picture
+/// (`xui-app/crates/app-icons`).
 pub fn app_names(id: &str) -> &'static [&'static str] {
-    match id {
+    match id.strip_prefix("os.lazy.").unwrap_or(id) {
         "installer" => &["system-software-install", "application-x-executable"],
         "xui-shell" | "lazyshell" => &["user-desktop", "application-x-executable"],
+        "files" => &["system-file-manager", "folder"],
+        "terminal" => &["utilities-terminal", "application-x-executable"],
+        "editor" => &["accessories-text-editor", "text-x-generic"],
+        "writer" => &["x-office-document", "text-x-generic"],
+        "docs" => &["help-browser", "application-x-executable"],
+        "settings" => &["preferences-system", "application-x-executable"],
+        "sysmon" => &["utilities-system-monitor", "application-x-executable"],
+        "archiver" => &["utilities-file-archiver", "application-x-archive"],
         _ => &["application-x-executable"],
     }
 }
 
 #[cfg(test)]
 mod tests {
+
+    /// Whether the Breeze tree the image ships has `name` (any context and
+    /// size): a name it lacks would draw no icon.
+    fn shipped(name: &str) -> bool {
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icons/breeze");
+        let dirs = |dir: &std::path::Path| {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .collect::<Vec<_>>()
+        };
+        dirs(&root)
+            .iter()
+            .flat_map(|context| dirs(context))
+            .any(|size| size.join(format!("{name}.png")).is_file())
+    }
+
+    /// Every name the start menu and the desktop ask for first.
+    #[test]
+    fn every_first_choice_ships() {
+        let apps = [
+            "installer",
+            "lazyshell",
+            "files",
+            "terminal",
+            "editor",
+            "writer",
+            "docs",
+        ];
+        let more = ["settings", "sysmon", "archiver", "unknown"];
+        for id in apps.into_iter().chain(more) {
+            assert!(shipped(app_names(id)[0]), "{id}");
+        }
+        for (id, _) in super::super::groups::CATEGORIES {
+            let names = category_names(id);
+            assert!(names.iter().any(|name| shipped(name)), "{id}");
+        }
+        for power in [Power::Logout, Power::Reboot, Power::PowerOff] {
+            assert!(shipped(power_names(power)[0]), "{power:?}");
+        }
+        assert!(shipped("go-previous") && shipped("folder") && shipped("text-x-generic"));
+    }
     use super::*;
 
     fn row(app: &str, action: Action) -> Row {
@@ -108,6 +164,13 @@ mod tests {
             RowIcon::Themed(&["system-shutdown"])
         );
         assert_eq!(row_icon(&row("", Action::Question), &cats), RowIcon::None);
+    }
+
+    #[test]
+    fn core_apps_have_their_own_names() {
+        assert_eq!(app_names("os.lazy.files")[0], "system-file-manager");
+        assert_eq!(app_names("terminal")[0], "utilities-terminal");
+        assert_eq!(app_names("os.lazy.unknown"), ["application-x-executable"]);
     }
 
     #[test]

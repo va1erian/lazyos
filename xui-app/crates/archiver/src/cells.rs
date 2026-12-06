@@ -71,17 +71,55 @@ impl ListModel for Cells {
     }
 
     fn icon(&self, row: usize) -> Option<IconRef> {
-        Some(match self.kinds.get(row)? {
-            RowKind::Parent => Lucide::ChevronUp.into(),
-            RowKind::Folder => Lucide::Folder.into(),
-            RowKind::Link => Lucide::Link.into(),
-            RowKind::File => Lucide::File.into(),
-        })
+        let (name, outline) = row_icon(*self.kinds.get(row)?);
+        Some(xui_host::icons::themed(name).unwrap_or(outline.into()))
+    }
+}
+
+/// A row's freedesktop icon name, and the outline a host without an icon
+/// theme shows instead.
+fn row_icon(kind: RowKind) -> (&'static str, Lucide) {
+    match kind {
+        RowKind::Parent => ("go-up", Lucide::ChevronUp),
+        RowKind::Folder => ("folder", Lucide::Folder),
+        RowKind::Link => ("emblem-symbolic-link", Lucide::Link),
+        RowKind::File => ("text-x-generic", Lucide::File),
     }
 }
 
 #[cfg(test)]
 mod tests {
+
+    /// Whether the Breeze tree the image ships has `name` (any context and
+    /// size): a name it lacks would draw no icon.
+    fn shipped(name: &str) -> bool {
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icons/breeze");
+        let dirs = |dir: &std::path::Path| {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .collect::<Vec<_>>()
+        };
+        dirs(&root)
+            .iter()
+            .flat_map(|context| dirs(context))
+            .any(|size| size.join(format!("{name}.png")).is_file())
+    }
+
+    #[test]
+    fn every_row_icon_ships() {
+        for kind in [
+            RowKind::Parent,
+            RowKind::Folder,
+            RowKind::Link,
+            RowKind::File,
+        ] {
+            assert!(shipped(row_icon(kind).0), "{kind:?}");
+        }
+    }
     use super::*;
 
     #[test]

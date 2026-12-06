@@ -50,3 +50,21 @@ fn unknown_and_hostile_names_have_no_picture() {
     assert!(resolve(&mut lookup, "breeze", "../../etc/passwd", 1).is_err());
     assert!(resolve(&mut lookup, "../breeze", "document-save", 1).is_err());
 }
+
+#[test]
+fn a_tile_icon_has_a_picture_per_size() {
+    let mut lookup = shipped();
+    let found = resolve_sizes(&mut lookup, "breeze", "folder", TILE_ICONS, 2).expect("folder");
+    let sides: Vec<u32> = found.iter().map(|(_, image)| image.width()).collect();
+    // 16 and 32 have their @2x pictures; 48 and 64 at scale 2 the nearest.
+    assert_eq!(sides[..2], [32, 64], "{sides:?}");
+    assert!(sides.len() >= 3 && sides[2] > 64, "{sides:?}");
+    // A file type has no 48 directory: 64 is asked for too, so a large tile
+    // at scale 1 is not a 32 picture drawn up.
+    let found = resolve_sizes(&mut lookup, "breeze", "text-x-generic", TILE_ICONS, 1).unwrap();
+    let sides: Vec<u32> = found.iter().map(|(_, image)| image.width()).collect();
+    assert!(sides.iter().any(|&side| side >= 48), "{sides:?}");
+    // A size that resolves to a file already found is not decoded again.
+    let found = resolve_sizes(&mut lookup, "breeze", "folder", &[16, 16], 1).expect("folder");
+    assert_eq!(found.len(), 1);
+}

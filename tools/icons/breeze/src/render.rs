@@ -17,7 +17,18 @@ const MAX_SCALED: u32 = 32;
 /// launchers and package icons).
 const LARGE: u32 = 128;
 /// The contexts whose icons are full-colour pictures worth a large size.
-const LARGE_CONTEXTS: [&str; 4] = ["apps", "devices", "mimetypes", "places"];
+const LARGE_CONTEXTS: [&str; 6] = [
+    "apps",
+    "categories",
+    "devices",
+    "mimetypes",
+    "places",
+    "preferences",
+];
+/// The smallest source drawn again at [`LARGE`]. Categories and preferences
+/// stop at 32 in Breeze but are full-colour there, and a package icon built
+/// from one needs 128.
+const LARGE_FROM: u32 = 32;
 
 /// One PNG to write: theme, directory (`apps/16@2x`), name and pixel side.
 struct Job {
@@ -98,7 +109,7 @@ fn plan(sources: &BTreeMap<(String, u32, String), String>) -> Vec<Job> {
             targets.push((format!("{context}/{size}@2x"), size * 2));
         }
         let biggest = largest[&(context.as_str(), name.as_str())] == *size;
-        if biggest && *size >= 48 && LARGE_CONTEXTS.contains(&context.as_str()) {
+        if biggest && *size >= LARGE_FROM && LARGE_CONTEXTS.contains(&context.as_str()) {
             targets.push((format!("{context}/{LARGE}"), LARGE));
         }
         let dark = dark::recolour(svg);
