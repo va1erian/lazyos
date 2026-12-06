@@ -3,14 +3,15 @@
 
 use super::coherence::{abi_changed, Change};
 use super::vfs::{FsError, Id};
-use super::{abi_with, hidden, openfile};
+use super::{abi_with, hidden, nodes, openfile};
 
 /// Rename within one mount through the Linux ABI VFS. Open files follow their
 /// name, and one that the rename replaces is unlinked, not destroyed
 /// ([`openfile`]).
 pub fn abi_rename(id: Id, from: &str, to: &str) -> Result<(), FsError> {
     hidden::refuse_reserved(to)?;
-    let _names = openfile::names_lock(to);
+    nodes::same_instance(nodes::abi_fs_arc(from), nodes::abi_fs_arc(to))?;
+    let _names = openfile::names_lock(to)?;
     // Two spellings of one name (`/tmp/a` and `/transient/a`), or two hard
     // links of one file, are no replacement: `displace` tells, by the file,
     // and no open file follows a rename that moved nothing.

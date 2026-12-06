@@ -11,6 +11,10 @@
 //! names on ext2 (as before this change) reads the secret, writes into it,
 //! or (the open checks the node it reached) fails with `Access`.
 //!
+//! The legacy layout's copy-up overlay at the Linux ABI root is writable
+//! too, and holds its upper layer's names lock the same way
+//! (`read_waits_on_overlay`).
+//!
 //! An `O_CREAT` open skips the check only for the file its create made, by
 //! node: ext2 gives a freed inode number to the next file, with a new
 //! generation, so a file that reused the number is checked
@@ -20,8 +24,8 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use super::threads::{finish_thread, nap_ns, run};
 use super::*;
-use crate::fs::ext2::Ext2;
 use crate::fs::openfile::OpenFile;
+use crate::fs::overlay::Overlay;
 use crate::fs::vfs::walked;
 
 const OWNER: Id = Id::new(1000, 1000);
@@ -37,10 +41,20 @@ static CHANGED: AtomicBool = AtomicBool::new(false);
 static CHANGE_OK: AtomicBool = AtomicBool::new(false);
 static GOT: YieldMutex<Option<Result<Vec<u8>, FsError>>> = YieldMutex::named("ext2-got", None);
 
-/// A fresh volume: `d` (0777, not sticky) holding the caller's `x` and the
-/// other user's `secret`.
-fn volume() -> Result<Arc<Ext2>, String> {
+/// A fresh ext2 volume, seeded.
+fn volume() -> Result<Arc<dyn Filesystem>, String> {
     let (fs, _, _) = crate::tests::ext2_suite::mounted_in(2, 1024, 512)?;
+    seed(fs)
+}
+
+/// A fresh copy-up overlay over an empty ramfs, seeded.
+fn overlay() -> Result<Arc<dyn Filesystem>, String> {
+    seed(Arc::new(Overlay::new(Arc::new(RamFs::new()))))
+}
+
+/// `d` (0777, not sticky) holding the caller's `x` and the other user's
+/// `secret`.
+fn seed(fs: Arc<dyn Filesystem>) -> Result<Arc<dyn Filesystem>, String> {
     fs.mkdir("d", 0o777, ROOT).map_err(err)?;
     fs.create("d/x", 0o644, OWNER).map_err(err)?;
     fs.write("d/x", 0, b"mine").map_err(err)?;
@@ -50,8 +64,11 @@ fn volume() -> Result<Arc<Ext2>, String> {
 }
 
 /// Run `body` with `fs` at `/slow` of the Linux ABI table.
-fn with_abi<T>(fs: &Arc<Ext2>, body: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    let shared = table_with(Arc::clone(fs) as Arc<dyn Filesystem>)?;
+fn with_abi<T>(
+    fs: &Arc<dyn Filesystem>,
+    body: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let shared = table_with(Arc::clone(fs))?;
     let Ok(abi) = Arc::try_unwrap(shared) else {
         return Err(String::from("the table is shared"));
     };
@@ -112,13 +129,13 @@ fn park_then_rename() -> Result<bool, String> {
     ran.map(|()| early)
 }
 
-fn race(act: u8) -> Result<(), String> {
+fn race(act: u8, fs: Result<Arc<dyn Filesystem>, String>) -> Result<(), String> {
     ACT.store(act, Ordering::Relaxed);
     for flag in [&GO, &CHANGED, &CHANGE_OK] {
         flag.store(false, Ordering::Relaxed);
     }
     *GOT.lock() = None;
-    let fs = volume()?;
+    let fs = fs?;
     let early = with_abi(&fs, park_then_rename)?;
     let got = GOT.lock().take();
     check!(!early, "the rename did not wait for the parked call");
@@ -140,17 +157,22 @@ fn race(act: u8) -> Result<(), String> {
 
 /// A read parked between its walk and its call.
 pub fn read_waits_on_ext2() -> Result<(), String> {
-    race(READ)
+    race(READ, volume())
+}
+
+/// A read parked between its walk and its call, on the legacy overlay.
+pub fn read_waits_on_overlay() -> Result<(), String> {
+    race(READ, overlay())
 }
 
 /// A write parked between its walk and its call.
 pub fn write_waits_on_ext2() -> Result<(), String> {
-    race(WRITE)
+    race(WRITE, volume())
 }
 
 /// An open (no `O_CREAT`) parked between its walk and its call.
 pub fn open_waits_on_ext2() -> Result<(), String> {
-    race(OPEN)
+    race(OPEN, volume())
 }
 
 /// Create a file, unlink it, let the other user create one that gets the

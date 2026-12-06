@@ -412,9 +412,9 @@ impl Vfs {
     /// `link`): each try holds the names of the filesystem it lands on
     /// exclusive, so the instance held is always the one pinned. A task that
     /// decided about open files under another instance's lock
-    /// (`openfile::names_lock`, before a mount change put a filesystem called
-    /// without the table at this path) fails with [`FsError::Io`], as a call
-    /// pinned on a departed mount does.
+    /// (`openfile::names_lock`, before a mount change put another filesystem
+    /// at this path) fails with [`FsError::Io`], as a call pinned on a
+    /// departed mount does (`nameslock.rs`, one instance at a time).
     pub(super) fn guarded_change<T>(
         &self,
         path: &Path,
@@ -439,8 +439,9 @@ impl Vfs {
                 (fs, table.layout())
             };
             let names = match fs {
-                Some(fs) if exclusive => change_hold(fs)?,
-                fs => fs.and_then(NamesGuard::shared),
+                Some(fs) if exclusive => NamesGuard::exclusive(fs)?,
+                Some(fs) => NamesGuard::shared(fs)?,
+                None => None,
             };
             if let Some(done) = op(layout)? {
                 #[cfg(lazyos_tests)]
@@ -469,26 +470,4 @@ impl Vfs {
         let _held = self.lock();
         f()
     }
-}
-
-/// The exclusive hold of a name change on `fs` ([`Vfs::guarded_change`]).
-///
-/// A filesystem called with the table held is held too (the hidden-name
-/// cleanup of a closed file calls `Vfs::unlink` with no outer lock). When the
-/// task already holds another instance's lock, that one stands for it on
-/// such a filesystem: the two tables may resolve one path to different
-/// instances (a copy-up root in one, a volume in the other), which is no
-/// remount.
-fn change_hold(fs: Arc<dyn Filesystem>) -> Result<Option<NamesGuard>, FsError> {
-    let Some(names) = fs.names() else {
-        return Ok(None);
-    };
-    if names.other_held_exclusive() {
-        return if fs.calls_unlocked() {
-            Err(FsError::Io)
-        } else {
-            Ok(None)
-        };
-    }
-    Ok(NamesGuard::exclusive(fs))
 }

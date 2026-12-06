@@ -17,9 +17,11 @@
 //!   and mounted again over and over, then checks for leaked pins, frames
 //!   and stale cache entries (`threads.rs`).
 
+mod across;
 mod cases;
 mod created;
 mod cross;
+mod ext2_soak;
 mod layout;
 mod names;
 mod names_soak;
@@ -211,7 +213,9 @@ impl StallFs {
 }
 
 /// Inside a call: is the hook's table free, and does its `/tmp` answer?
-/// Only re-entered when free (re-entering a held table would hang).
+/// Only re-entered when free (re-entering a held table would hang). No name
+/// change on `/tmp`: inside a name change on `/slow` that is refused (one
+/// instance's names exclusive at a time, `vfs/nameslock.rs`).
 fn run_hook(stall: &Stall) {
     let Some(vfs) = HOOK_TABLE.lock().clone() else {
         return;
@@ -225,7 +229,7 @@ fn run_hook(stall: &Stall) {
     let ok = vfs.create(ROOT, &name, 0o644).is_ok()
         && vfs.write(ROOT, &name, 0, b"hook") == Ok(4)
         && vfs.read_file(ROOT, &name).as_deref() == Ok(b"hook".as_slice())
-        && vfs.unlink(ROOT, &name).is_ok();
+        && vfs.truncate(ROOT, &name, 0).is_ok();
     if ok {
         stall.other_ok.fetch_add(1, Ordering::Relaxed);
     }

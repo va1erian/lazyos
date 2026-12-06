@@ -24,10 +24,25 @@ fn fs() -> Arc<dyn Filesystem> {
     FS.lock().clone().expect("the soak's filesystem")
 }
 
+/// Hold `fs`'s names; a refused hold fails the soak.
+fn hold(fs: &Arc<dyn Filesystem>, exclusive: bool) -> Option<NamesGuard> {
+    let fs = Arc::clone(fs);
+    let held = if exclusive {
+        NamesGuard::exclusive(fs)
+    } else {
+        NamesGuard::shared(fs)
+    };
+    let held = held.ok().flatten();
+    if held.is_none() {
+        fail(String::from("a names hold was refused"));
+    }
+    held
+}
+
 extern "C" fn reader() -> ! {
     let fs = fs();
     for round in 0..ROUNDS {
-        let names = NamesGuard::shared(Arc::clone(&fs));
+        let names = hold(&fs, false);
         if WRITING.load(Ordering::Acquire) {
             fail(String::from("a reader held the names beside a writer"));
         }
@@ -48,15 +63,15 @@ extern "C" fn reader() -> ! {
 extern "C" fn writer() -> ! {
     let fs = fs();
     for round in 0..ROUNDS / 4 {
-        let outer = NamesGuard::exclusive(Arc::clone(&fs));
+        let outer = hold(&fs, true);
         if READING.load(Ordering::Acquire) != 0 || WRITING.swap(true, Ordering::AcqRel) {
             fail(String::from(
                 "a writer held the names beside another holder",
             ));
         }
         // A name change looks names up (shared) and may nest (exclusive).
-        let inner = NamesGuard::exclusive(Arc::clone(&fs));
-        let looked = NamesGuard::shared(Arc::clone(&fs));
+        let inner = hold(&fs, true);
+        let looked = hold(&fs, false);
         if round % 2 == 0 {
             nap_ns(20_000);
         }

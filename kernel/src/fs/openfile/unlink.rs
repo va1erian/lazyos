@@ -11,11 +11,10 @@
 //! lock of the filesystem holding it (`vfs/nameslock.rs`), held exclusive by
 //! every `unlink`, `rename`, `rmdir` and `link` ([`names_lock`]): two
 //! unlinks of a file's two names racing would otherwise each see the other
-//! name and both remove theirs, freeing a file that is still open. On a
-//! filesystem called without the mount table, every checked operation holds
-//! it shared from its walk through its call, and an open holds it shared
-//! until its file is registered ([`names_shared`]), so neither meets a name
-//! change halfway. Each filesystem instance has its own, so a stalled
+//! name and both remove theirs, freeing a file that is still open. Every
+//! checked operation holds it shared from its walk through its call, and an
+//! open holds it shared until its file is registered ([`names_shared`]), so
+//! neither meets a name change halfway. Each filesystem instance has its own, so a stalled
 //! volume's unlink never holds up another's.
 
 use alloc::string::String;
@@ -35,15 +34,22 @@ static NEXT_ORPHAN: AtomicU64 = AtomicU64::new(1);
 /// native callers' too: like [`canonical`], this assumes both tables mount
 /// the same instances at the same points (the configured layout), or a
 /// native and a Linux unlink of one file could take different locks.
-pub(in crate::fs) fn names_lock(path: &str) -> Option<NamesGuard> {
-    NamesGuard::exclusive(crate::fs::nodes::abi_fs_arc(path)?)
+pub(in crate::fs) fn names_lock(path: &str) -> Result<Option<NamesGuard>, FsError> {
+    crate::fs::nodes::abi_fs_arc(path).map_or(Ok(None), NamesGuard::exclusive)
+}
+
+/// [`names_lock`] for a native name change: the native table's instance,
+/// the one its `Vfs` call pins, so the two never disagree while a mount
+/// change has reached one table and not yet the other.
+pub(in crate::fs) fn native_names_lock(path: &str) -> Result<Option<NamesGuard>, FsError> {
+    crate::fs::nodes::native_fs_arc(path).map_or(Ok(None), NamesGuard::exclusive)
 }
 
 /// Hold the names of the filesystem holding `path` shared: an open holds it until its file is in
 /// the registry, so an unlink deciding whether the file is open never runs
 /// between the two.
-pub(in crate::fs) fn names_shared(path: &str) -> Option<NamesGuard> {
-    NamesGuard::shared(crate::fs::nodes::abi_fs_arc(path)?)
+pub(in crate::fs) fn names_shared(path: &str) -> Result<Option<NamesGuard>, FsError> {
+    crate::fs::nodes::abi_fs_arc(path).map_or(Ok(None), NamesGuard::shared)
 }
 
 /// `dir/.unlinked-<n>` beside `path`, so the caller's rights to unlink `path`

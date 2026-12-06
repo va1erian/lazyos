@@ -71,7 +71,9 @@ pub use names::paths_under;
 pub(in crate::fs) use names::{forget_name, retarget};
 pub(crate) use registry::content_changed;
 use registry::{find, release, share_inode};
-pub(super) use unlink::{displace, names_lock, names_shared, unlink_open, Displaced};
+pub(super) use unlink::{
+    displace, names_lock, names_shared, native_names_lock, unlink_open, Displaced,
+};
 use unlink::{hidden_name, orphan};
 mod rmdir;
 use image::Role;
@@ -175,7 +177,7 @@ impl Inode {
     /// so no rename moves it between reading it and the call, which would
     /// put the operation on whatever took the old name.
     fn named<T>(&self, op: impl FnOnce(&str) -> Result<T, FsError>) -> Result<T, FsError> {
-        let _names = names_shared(&self.name()?);
+        let _names = names_shared(&self.name()?)?;
         op(&self.name()?)
     }
 
@@ -269,7 +271,7 @@ impl OpenFile {
         // no rename can put another file under the checked name, and no
         // unlink decides the file is not open meanwhile. Later operations
         // by name are made as root.
-        let _names = names_shared(&path);
+        let _names = names_shared(&path)?;
         let node = super::nodes::abi_open_node_as(id, &path, mask, created)?;
         let role = if writable { Role::Writer } else { Role::Reader };
         let inode = share_inode(path, shown, node, role)?;
@@ -471,7 +473,8 @@ impl Drop for OpenFile {
     fn drop(&mut self) {
         if release(&self.inode, self.role) && self.inode.orphan.load(Ordering::Relaxed) {
             let path = self.inode.path();
-            if !path.is_empty() {
+            // As any name change: under the names of its filesystem.
+            if let (false, Ok(_names)) = (path.is_empty(), names_lock(&path)) {
                 let _ = super::abi_unlink_raw(Id::ROOT, &path);
             }
         }

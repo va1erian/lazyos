@@ -72,7 +72,7 @@ extern "C" fn renamer() -> ! {
     let vfs = table();
     let fs = FS.lock().clone().expect("the stub");
     let renamed = {
-        let _names = NamesGuard::exclusive(fs);
+        let _names = NamesGuard::exclusive(fs).ok().flatten();
         vfs.rename(OWNER, "/slow/d/secret", "/slow/d/x")
     };
     CHANGE_OK.store(renamed.is_ok(), Ordering::Relaxed);

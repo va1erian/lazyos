@@ -36,6 +36,18 @@ pub trait Filesystem: Send + Sync {
         Ok(None)
     }
 
+    /// [`Filesystem::open_node`] with the metadata of the file it reached
+    /// (of the node, or by path without one); a backend whose open already
+    /// answers with it (FUSE's lookup) returns that, one round trip.
+    fn open_node_meta(&self, path: &str) -> Result<(Option<NodeId>, Meta), FsError> {
+        let node = self.open_node(path)?;
+        let meta = match node {
+            Some(node) => self.stat_node(node)?,
+            None => self.stat(path)?,
+        };
+        Ok((node, meta))
+    }
+
     /// Whether the pages of a program image read from this filesystem may be
     /// shared between the processes running it (`process::loader`): the
     /// kernel is the only writer of the files and sees every change to them,

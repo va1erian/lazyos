@@ -214,6 +214,11 @@ impl Filesystem for FuseFs {
 
     /// The node is the `(ino, generation)` the daemon reports for the file.
     fn open_node(&self, path: &str) -> Result<Option<NodeId>, FsError> {
+        self.open_node_meta(path).map(|(node, _)| node)
+    }
+
+    /// One lookup answers both: its attributes are the file's metadata.
+    fn open_node_meta(&self, path: &str) -> Result<(Option<NodeId>, Meta), FsError> {
         let (reply, _) = self.call(
             Op::Lookup,
             Target::Path(path),
@@ -225,10 +230,11 @@ impl Filesystem for FuseFs {
         if meta.kind != FileKind::File {
             return Err(FsError::IsDir);
         }
-        Ok(Some(NodeId {
+        let node = NodeId {
             ino: meta.ino,
             generation: reply.attr.generation as u32,
-        }))
+        };
+        Ok((Some(node), meta))
     }
 
     fn read_node(&self, node: NodeId, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {

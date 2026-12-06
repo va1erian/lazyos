@@ -17,32 +17,59 @@
 //! a stream of reads cannot starve a rename. Order: before either mount
 //! table, which is before an ext2 gate.
 //!
-//! Rule: take it exclusive before any shared hold, never shared first and
-//! then exclusive. Two tasks upgrading at once would each wait for the
-//! other's shared hold; a debug build asserts it.
-//!
-//! Which task holds which lock exclusive is also recorded ([`WRITERS`]): a
-//! name change that decided about open files under one instance's lock must
-//! not go on to change a name on another instance that a mount change put
-//! at its path ([`NamesLock::other_held_exclusive`]).
+//! Never wait for one instance's lock while holding another's: a task that
+//! holds one gets another only if it is free at once, else [`FsError::Io`].
+//! Two tasks each holding one and waiting for the other's would wait
+//! forever (a rename from `/tmp` to `/home` beside one from `/home` to
+//! `/tmp`), and with every caller of both volumes behind them; a waiting
+//! writer, which keeps new readers out, closes such a cycle through shared
+//! holds too. Callers refuse a rename or link across instances before they
+//! take any (`EXDEV`). Another instance's lock exclusive while holding one
+//! exclusive is refused even when free: a name change decided about open
+//! files under one instance's lock must not reach another through a mount
+//! change. Within one instance: take it exclusive before any shared hold,
+//! never shared first and then exclusive (two tasks upgrading would wait for
+//! each other; a debug build asserts it). A task being killed stops
+//! waiting.
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use super::Filesystem;
+use super::{Filesystem, FsError};
 use crate::task::relax::{Yield, YieldMutex};
+use crate::task::MAX_TASKS;
 
-/// The outermost exclusive holds: (task, lock address).
-static WRITERS: YieldMutex<Vec<(usize, usize)>> = YieldMutex::named("names-writers", Vec::new());
+/// Per task, the names holds it has on every instance (nested ones
+/// counted): exclusive, and shared.
+static EXCLUSIVE: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+static SHARED: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
 
 /// Who holds a [`NamesLock`].
 struct Holders {
     /// The exclusive holder and how deep it holds.
     writer: Option<(usize, u32)>,
-    /// Shared holders, one entry per hold (a task may hold it nested).
+    /// Shared holders, one entry per hold (a task may hold it nested). Its
+    /// capacity stays once grown, so a hold allocates only past the most
+    /// readers seen at once.
     readers: Vec<usize>,
     /// Tasks waiting to hold it exclusive.
     writers_waiting: usize,
+}
+
+impl Holders {
+    /// How deep task `me` holds it exclusive (0: not).
+    fn depth_of(&self, me: usize) -> u32 {
+        match self.writer {
+            Some((writer, depth)) if writer == me => depth,
+            _ => 0,
+        }
+    }
+
+    /// How many shared holds task `me` has on it.
+    fn reads_of(&self, me: usize) -> u32 {
+        self.readers.iter().filter(|&&r| r == me).count() as u32
+    }
 }
 
 pub struct NamesLock {
@@ -63,53 +90,77 @@ impl NamesLock {
         }
     }
 
-    fn shared(&self) {
+    /// Whether task `me` holds another instance's lock (`holders` are this
+    /// one's).
+    fn holds_elsewhere(holders: &Holders, me: usize) -> bool {
+        EXCLUSIVE[me].load(Ordering::Relaxed) > holders.depth_of(me)
+            || SHARED[me].load(Ordering::Relaxed) > holders.reads_of(me)
+    }
+
+    fn shared(&self) -> Result<(), FsError> {
         let me = crate::task::current();
+        let mut elsewhere = None;
         loop {
             {
                 let mut holders = self.holders.lock();
-                let nested = holders.readers.contains(&me)
-                    || holders.writer.is_some_and(|(writer, _)| writer == me);
+                let nested = holders.depth_of(me) > 0 || holders.readers.contains(&me);
                 if nested || (holders.writer.is_none() && holders.writers_waiting == 0) {
                     holders.readers.push(me);
-                    return;
+                    SHARED[me].fetch_add(1, Ordering::Relaxed);
+                    return Ok(());
                 }
+                if *elsewhere.get_or_insert_with(|| Self::holds_elsewhere(&holders, me)) {
+                    return Err(FsError::Io);
+                }
+            }
+            if crate::task::signal::fatal_pending() {
+                return Err(FsError::Io);
             }
             <Yield as spin::RelaxStrategy>::relax();
         }
     }
 
-    fn exclusive(&self) {
+    fn exclusive(&self) -> Result<(), FsError> {
         let me = crate::task::current();
-        let mut waiting = false;
+        {
+            let mut holders = self.holders.lock();
+            if let Some((writer, depth)) = holders.writer.as_mut() {
+                if *writer == me {
+                    *depth += 1;
+                    EXCLUSIVE[me].fetch_add(1, Ordering::Relaxed);
+                    return Ok(());
+                }
+            }
+            // Its own shared holds here are an upgrade (see the module
+            // docs); any other hold is another instance's.
+            let reads = holders.reads_of(me);
+            debug_assert!(reads == 0, "names: shared hold upgraded to exclusive");
+            let free = holders.writer.is_none() && holders.readers.iter().all(|&r| r == me);
+            if EXCLUSIVE[me].load(Ordering::Relaxed) > 0 {
+                return Err(FsError::Io);
+            }
+            if free {
+                holders.writer = Some((me, 1));
+                EXCLUSIVE[me].fetch_add(1, Ordering::Relaxed);
+                return Ok(());
+            }
+            if SHARED[me].load(Ordering::Relaxed) > reads {
+                return Err(FsError::Io);
+            }
+            holders.writers_waiting += 1;
+        }
         loop {
             {
                 let mut holders = self.holders.lock();
-                if let Some((writer, depth)) = holders.writer.as_mut() {
-                    if *writer == me {
-                        *depth += 1;
-                        return;
-                    }
-                }
-                // Readers that are this task alone are its own holds; an
-                // upgrade breaks the rule above (see the module docs).
-                debug_assert!(
-                    !holders.readers.contains(&me),
-                    "names: shared hold upgraded to exclusive"
-                );
                 let free = holders.writer.is_none() && holders.readers.iter().all(|&r| r == me);
-                if free {
-                    holders.writer = Some((me, 1));
-                    if waiting {
-                        holders.writers_waiting -= 1;
+                if free || crate::task::signal::fatal_pending() {
+                    holders.writers_waiting -= 1;
+                    if !free {
+                        return Err(FsError::Io);
                     }
-                    drop(holders);
-                    WRITERS.lock().push((me, self.address()));
-                    return;
-                }
-                if !waiting {
-                    holders.writers_waiting += 1;
-                    waiting = true;
+                    holders.writer = Some((me, 1));
+                    EXCLUSIVE[me].fetch_add(1, Ordering::Relaxed);
+                    return Ok(());
                 }
             }
             <Yield as spin::RelaxStrategy>::relax();
@@ -121,6 +172,7 @@ impl NamesLock {
         let mut holders = self.holders.lock();
         if let Some(at) = holders.readers.iter().rposition(|&r| r == me) {
             holders.readers.swap_remove(at);
+            SHARED[me].fetch_sub(1, Ordering::Relaxed);
         }
     }
 
@@ -129,35 +181,11 @@ impl NamesLock {
         let Some((writer, depth)) = holders.writer.as_mut() else {
             return;
         };
+        EXCLUSIVE[*writer].fetch_sub(1, Ordering::Relaxed);
         *depth -= 1;
-        if *depth > 0 {
-            return;
+        if *depth == 0 {
+            holders.writer = None;
         }
-        let writer = *writer;
-        holders.writer = None;
-        drop(holders);
-        let mut writers = WRITERS.lock();
-        let entry = (writer, self.address());
-        if let Some(at) = writers.iter().position(|held| *held == entry) {
-            writers.swap_remove(at);
-        }
-    }
-
-    fn address(&self) -> usize {
-        self as *const NamesLock as usize
-    }
-
-    /// Whether the current task holds another names lock than this one
-    /// exclusive, and not this one: a name change it decided on under that
-    /// lock has reached this instance through a mount change.
-    pub fn other_held_exclusive(&self) -> bool {
-        let me = crate::task::current();
-        let writers = WRITERS.lock();
-        let mine = |held: &&(usize, usize)| held.0 == me;
-        let mut held = writers.iter().filter(mine);
-        let this = self.address();
-        let any = held.clone().next().is_some();
-        any && !held.any(|&(_, lock)| lock == this)
     }
 
     /// Whether anybody holds it (the suite's leak check).
@@ -181,25 +209,36 @@ pub struct NamesGuard {
 }
 
 impl NamesGuard {
-    /// Hold `fs`'s names shared, if it has a names lock. A filesystem
-    /// called with the table held needs it too: the walk takes the table per
-    /// component and the call takes it again, so another task's rename can
-    /// come in between whenever one of those takes parks.
-    pub fn shared(fs: Arc<dyn Filesystem>) -> Option<NamesGuard> {
-        fs.names()?.shared();
-        Some(NamesGuard {
+    /// Hold `fs`'s names shared; `Ok(None)` when it has no names lock. A
+    /// filesystem called with the table held needs it too: the walk takes
+    /// the table per component and the call takes it again, so another
+    /// task's rename can come in between whenever one of those takes parks.
+    /// `Io` when it would wait while the task holds another instance's, or
+    /// the task is killed while it waits (module docs).
+    pub fn shared(fs: Arc<dyn Filesystem>) -> Result<Option<NamesGuard>, FsError> {
+        let Some(names) = fs.names() else {
+            return Ok(None);
+        };
+        names.shared()?;
+        Ok(Some(NamesGuard {
             fs,
             exclusive: false,
-        })
+        }))
     }
 
-    /// Hold `fs`'s names exclusive, if it has a names lock.
-    pub fn exclusive(fs: Arc<dyn Filesystem>) -> Option<NamesGuard> {
-        fs.names()?.exclusive();
-        Some(NamesGuard {
+    /// Hold `fs`'s names exclusive; `Ok(None)` when it has no names lock.
+    /// `Io` when the task holds another instance's exclusive, or would wait
+    /// while it holds another's shared, or is killed while it waits (module
+    /// docs).
+    pub fn exclusive(fs: Arc<dyn Filesystem>) -> Result<Option<NamesGuard>, FsError> {
+        let Some(names) = fs.names() else {
+            return Ok(None);
+        };
+        names.exclusive()?;
+        Ok(Some(NamesGuard {
             fs,
             exclusive: true,
-        })
+        }))
     }
 }
 

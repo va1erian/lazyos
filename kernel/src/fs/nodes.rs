@@ -40,6 +40,29 @@ pub fn abi_fs_arc(path: &str) -> Option<alloc::sync::Arc<dyn super::vfs::Filesys
     super::abi_with(|vfs| vfs.fs_arc(path)).flatten()
 }
 
+/// The filesystem instance holding `path` in the native table.
+pub fn native_fs_arc(path: &str) -> Option<alloc::sync::Arc<dyn super::vfs::Filesystem>> {
+    super::with(|vfs| vfs.fs_arc(path)).flatten()
+}
+
+/// `EXDEV` when `a` and `b` are on two filesystem instances. A rename or a
+/// link refuses that before it takes any names lock: deciding about open
+/// files would otherwise take the other instance's while it holds one
+/// (`vfs/nameslock.rs`, one instance at a time).
+pub fn same_instance(
+    a: Option<alloc::sync::Arc<dyn super::vfs::Filesystem>>,
+    b: Option<alloc::sync::Arc<dyn super::vfs::Filesystem>>,
+) -> Result<(), FsError> {
+    match (a, b) {
+        (Some(a), Some(b))
+            if !core::ptr::addr_eq(alloc::sync::Arc::as_ptr(&a), alloc::sync::Arc::as_ptr(&b)) =>
+        {
+            Err(FsError::CrossDevice)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// After a write through a node: `meta` is the current metadata of `path`
 /// in the Linux ABI table's caches.
 pub fn abi_refresh(path: &str, meta: Meta) {

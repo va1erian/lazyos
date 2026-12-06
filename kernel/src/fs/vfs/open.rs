@@ -86,14 +86,7 @@ impl Vfs {
             }
             self.pin_in(&path, layout, false)
         })?;
-        let (opened, meta) = self.call(&pin.fs, |fs| {
-            let opened = fs.open_node(&pin.rel)?;
-            let meta = match opened {
-                Some(node) => fs.stat_node(node)?,
-                None => fs.stat(&pin.rel)?,
-            };
-            Ok::<_, FsError>((opened, meta))
-        })?;
+        let (opened, meta) = self.call(&pin.fs, |fs| fs.open_node_meta(&pin.rel))?;
         if meta.kind != FileKind::File {
             return Err(FsError::IsDir);
         }

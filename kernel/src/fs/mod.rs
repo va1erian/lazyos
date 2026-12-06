@@ -232,7 +232,7 @@ pub fn vfs_readdir(id: Id, path: &str) -> Result<Vec<DirEntry>, FsError> {
 
 /// Remove an empty directory through the native VFS.
 pub fn vfs_rmdir(id: Id, path: &str) -> Result<(), FsError> {
-    let _names = openfile::names_lock(path);
+    let _names = openfile::native_names_lock(path)?;
     let removed = with(|vfs| vfs.rmdir(id, path)).unwrap_or(Err(FsError::NotFound));
     let removed = openfile::rmdir_parked(id, path, removed);
     native_changed(path, Change::Name, &removed);
@@ -241,7 +241,7 @@ pub fn vfs_rmdir(id: Id, path: &str) -> Result<(), FsError> {
 
 /// Remove a regular file through the VFS.
 pub fn vfs_unlink(id: Id, path: &str) -> Result<(), FsError> {
-    let _names = openfile::names_lock(path);
+    let _names = openfile::native_names_lock(path)?;
     // A running program keeps its data under a hidden name (`openfile::image`).
     if openfile::unlink_text(id, path)? {
         return Ok(());
@@ -257,7 +257,8 @@ pub fn vfs_unlink(id: Id, path: &str) -> Result<(), FsError> {
 /// Rename within one mount through the VFS.
 pub fn vfs_rename(id: Id, from: &str, to: &str) -> Result<(), FsError> {
     hidden::refuse_reserved(to)?;
-    let _names = openfile::names_lock(to);
+    nodes::same_instance(nodes::native_fs_arc(from), nodes::native_fs_arc(to))?;
+    let _names = openfile::native_names_lock(to)?;
     let displaced = openfile::displace_text(id, from, to)?;
     let renamed = with(|vfs| vfs.rename(id, from, to)).unwrap_or(Err(FsError::NotFound));
     displaced.finish(from, to, &renamed);
