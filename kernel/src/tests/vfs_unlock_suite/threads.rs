@@ -409,8 +409,11 @@ pub fn soak_stalled_mount() -> Result<(), String> {
         let left = vfs.readdir(ROOT, dir).map_err(err)?;
         check!(left.is_empty(), "{dir} kept {} entries", left.len());
     }
+    // Both napping mounts are opted in, so every rename and unlink on one
+    // holds its names exclusive and waits out the calls napping in it (about
+    // half the calls a run made without that hold); still, both progressed.
     check!(
-        STALL.calls() > 300 && WSTALL.calls() > 500,
+        STALL.calls() > 100 && WSTALL.calls() > 500,
         "the napping mounts saw {} and {} calls",
         STALL.calls(),
         WSTALL.calls()
