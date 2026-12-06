@@ -395,24 +395,39 @@ existed before the table was released for any call.
 **The names lock** (`vfs/nameslock.rs`, `Filesystem::names`). Each ext2,
 ramfs and FUSE instance has a shared/exclusive lock over its names. `unlink`,
 `rename`, `rmdir` and `link` hold it exclusive around their decision and
-their change (`openfile::names_lock`). On an opted-in filesystem every
-checked operation holds it shared from its walk through its call and its
-cache update (`Vfs::guarded_hold`), and so does an open across `open_node`
-and its registration in `openfile::registry` (`openfile::names_shared`) and a
-closed file's deferred write by name (`Inode::write_named`). So no rename puts
-another file under a name between its check and its call, and no unlink
-decides "not open" while an open is between its call and its registration.
-A task's nested holds are granted at once, and a waiting writer keeps new
-readers out. Order: names, then a mount table, then an ext2 gate. A FUSE
+their change (`openfile::names_lock`). On an opted-in filesystem, each try
+of the `Vfs` call holds it again on the instance it pins
+(`Vfs::guarded_change`). A task that decided about open files under one
+instance's lock gets `Io` when a remount put another instance at the path,
+rather than removing a name whose opens it never looked at. On an opted-in
+filesystem every checked operation holds the lock shared from its walk
+through its call and its cache update (`Vfs::guarded_hold`). An open holds
+it shared from its permission check through `open_node` and its
+registration in `openfile::registry` (`OpenFile::open_as`: `open(2)` checks
+the caller's access there, not before). So does a nodeless open file's
+operation by name (`Inode::named`, including the deferred write of a mapped
+page). So no rename puts another file under a name between its check and
+its call or open, and no unlink decides "not open" while an open is between
+its call and its registration. A task's nested holds are granted at once,
+and a waiting writer keeps new readers out. A task takes it exclusive before
+any shared hold, never shared first (two tasks upgrading would wait for each
+other; debug builds assert it). Order: names, then a mount table, then an
+ext2 gate, then the task table. A FUSE
 daemon that touches its own mount while it serves a request already
 deadlocks on the provider's one request slot, so the names lock adds no new
 deadlock. Such a wait ends at the request's timeout.
 
 **Queued FUSE requests.** Path operations on one FUSE mount now queue on
-its provider's request slot, not on the table. A request's reply budget
-(10 s) starts when it takes the slot. Its wait for the slot fails only
-when the slot stops changing hands for that long, and such a failure does
-not count toward the provider's death (two reply timeouts in a row).
+its provider's request slot, not on the table. They queue first come
+first: each takes a ticket, and only the front one takes the slot. A
+request's reply budget (10 s, 45 s for a stick's reads, writes and
+flushes) starts when it takes the slot. Its wait for the slot fails when
+the slot stops changing hands for a window (the stick's budget on a
+`/media` mount, a request ahead may have it), or after one window for each
+request ahead of it when it came. A task being killed stops waiting at
+once. A failed wait does not count toward the provider's death (two reply
+timeouts in a row), and it bounds how long a request queued behind another
+user's stream of requests can hold the mount's names lock shared.
 
 Unmount is lazy, like Linux's `MNT_DETACH`: the mount leaves the table at
 once, a call already pinned finishes against its `Arc` (a departed FUSE mount
@@ -449,9 +464,11 @@ Tests: `vfs_unlock_suite` (a stub filesystem that stalls or re-enters the
 VFS; mount churn under walkers; a soak with leak checks; a non-root walk
 across a remount to another user's `0700` root, `layout.rs`; lookups parked
 across or straddling a mutation and two writers on one file, `stale.rs`; a
-rename and an unlink waiting for the names lock, `names.rs`, and its soak,
-`names_soak.rs`), `fuse_daemon_served_with_tables_free` and
-`fuse_queued_requests_outwait_a_slow_daemon`.
+rename, an unlink and a non-root open racing a rename, held off by the
+names lock, `names.rs`, and its soak, `names_soak.rs`; an unlink across a
+remount of its mount, `layout.rs`), `fuse_daemon_served_with_tables_free`
+and `fuse_queued_*` (a slow daemon's queue, a starved waiter, a killed
+one).
 
 **Two mount tables** (`mod.rs`, `mounts.rs`, issue #136)
 

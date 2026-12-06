@@ -21,9 +21,12 @@
 //!
 //! # Waiting
 //!
-//! A requester first waits for the slot. That wait fails only when the slot
-//! stops changing hands for [`REQUEST_TICKS`]; requests queued behind a slow
-//! but live daemon wait on and never count toward its death. Once it holds
+//! A requester first waits for the slot, first come first (a ticket queue).
+//! That wait fails when the slot stops changing hands for a window
+//! ([`REQUEST_TICKS`], a stick's budget on a `/media` mount), after one
+//! window per request ahead of it when it came, or at once for a task being
+//! killed; requests queued behind a slow but live daemon wait on and never
+//! count toward its death. Once it holds
 //! the slot it parks in slices of [`SLICE_TICKS`], checking the daemon is
 //! alive, until the reply comes or [`REQUEST_TICKS`] pass. After
 //! [`DEAD_AFTER_TIMEOUTS`] timeouts in a row, or when the daemon exits,
