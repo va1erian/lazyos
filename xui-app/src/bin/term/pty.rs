@@ -28,6 +28,18 @@ impl Master {
     pub fn file(&mut self) -> &mut File {
         &mut self.file
     }
+
+    /// Output waiting to be read (`FIONREAD`), if the kernel will say.
+    pub fn queued(&self) -> Option<usize> {
+        let mut bytes: libc::c_int = 0;
+        // SAFETY: `FIONREAD` writes one `int` through a valid pointer.
+        let rc = unsafe { libc::ioctl(self.fd(), libc::FIONREAD, &mut bytes as *mut libc::c_int) };
+        if rc == 0 {
+            usize::try_from(bytes).ok()
+        } else {
+            None
+        }
+    }
 }
 
 /// Open a pseudo-terminal of `rows` x `cols` and spawn `command` on it

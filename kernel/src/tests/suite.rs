@@ -37,6 +37,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     preempt_wake_suite::CASES,
     relax_suite::CASES,
     poll_keys_suite::CASES,
+    pty_echo_suite::CASES,
     deadline_suite::CASES,
     signal_suite::CASES,
     child_process_suite::CASES,
