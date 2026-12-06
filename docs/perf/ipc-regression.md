@@ -69,8 +69,13 @@ which is most of the halved throughput.
 run queues (`TakenSlots::iter`: one `trailing_zeros` per set bit). The fix
 moves that walk into `slotmask::set_bits` and uses it in `WaiterSet::iter`.
 The same commit turns the `WAIT_FD` watcher flags (`FD_WATCHERS`, an array of
-1024 booleans that `wake_fd_watchers` scanned on every `notify_poll`, and on
-every endpoint ring while an endpoint descriptor is open) into a `SlotMask`.
+1024 booleans) into a `SlotMask`. That is a cleanup, not part of the
+measured gain. `wake_fd_watchers` scanned the array only while
+`FD_WATCHING > 0`, that is while some task sat in a `wait_any` on a
+descriptor, and only when it was called: from `notify_poll`, or from an
+endpoint ring while an endpoint descriptor was open. The probe on main saw
+one such watcher but no endpoint descriptor open, so the Messenger round
+trip never reached the scan.
 
 Probe, cycles per round trip on main and with the fix (one run each):
 
@@ -155,7 +160,10 @@ left to gain.
 
 `tools/perf/run.py --max-ipc-rt-p50-us 0.6 --max-msg-rt-p50-us 10`
 (`tools/perf/gate.py`) fails a run whose medians are over the limits, under
-KVM or WHPX only. It is not in CI: GitHub's hosted runners give no stable
+KVM or WHPX only. Both limits are advisory. The `ipc_rt` one is tight on
+purpose: fixed runs give 0.3-0.5 us and the regressed value was 0.7 us, so
+one bimodal boot or a busy host can trip it; re-run before believing a
+failure. It is not in CI: GitHub's hosted runners give no stable
 hardware-accelerated timing (shared hosts, no WHPX, KVM only on some runner
 classes, and even on this workstation `msg_rt` moves by 1-2 us when another
 VM runs). `ipc_rt` is the steadier of the two (interrupts off, no context

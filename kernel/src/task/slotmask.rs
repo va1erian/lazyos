@@ -12,7 +12,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use super::MAX_TASKS;
 
 /// Words in a [`SlotMask`].
-pub const WORDS: usize = MAX_TASKS.div_ceil(64);
+pub const WORDS: usize = MAX_TASKS / 64;
+
+// Whole words only: a padding bit would be a slot number past the table,
+// and [`set_bits`] yields every set bit as a slot.
+const _: () = assert!(MAX_TASKS.is_multiple_of(64));
 
 /// Bit per task slot, settable from any context without taking a lock.
 pub struct SlotMask {

@@ -162,6 +162,88 @@ pub fn slot_mask_assign() -> Result<(), String> {
     Ok(())
 }
 
+/// Random descriptor-watcher flags against a plain model: the mask walks
+/// exactly the flagged slots (every word, slots past 63 included) and the
+/// count `wake_fd_watchers` gates on stays equal to them.
+pub fn fd_watcher_soak() -> Result<(), String> {
+    const ROUNDS: usize = 200_000;
+    check!(
+        channels::fd_watchers() == 0,
+        "{} watchers before the soak",
+        channels::fd_watchers()
+    );
+    let mut model = vec![false; task::MAX_TASKS];
+    let mut state = 0x2545_f491_4f6c_dd1d;
+    for round in 0..ROUNDS {
+        let slot = (next(&mut state) % task::MAX_TASKS as u64) as usize;
+        let on = next(&mut state) & 1 == 1;
+        channels::set_fd_watcher(slot, on);
+        model[slot] = on;
+        if round % 1000 == 999 {
+            let expected: Vec<usize> = (0..task::MAX_TASKS).filter(|&s| model[s]).collect();
+            check!(
+                channels::fd_watchers() == expected.len(),
+                "round {round}: count {} for {} flags",
+                channels::fd_watchers(),
+                expected.len()
+            );
+            check!(
+                channels::fd_watcher_slots() == expected,
+                "round {round}: the mask disagrees with the model"
+            );
+        }
+    }
+    for slot in 0..task::MAX_TASKS {
+        channels::forget_fd_watcher(slot);
+    }
+    check!(
+        channels::fd_watchers() == 0 && channels::fd_watcher_slots().is_empty(),
+        "{} watchers left",
+        channels::fd_watchers()
+    );
+    Ok(())
+}
+
+/// `wake_fd_watchers` wakes a descriptor watcher parked past slot 63 and
+/// leaves a task parked on the same queue without a watch alone.
+pub fn fd_watcher_wake_high_slot() -> Result<(), String> {
+    fresh()?;
+    let mut slots = Vec::new();
+    while slots.last().is_none_or(|&slot| slot < 64) {
+        task::harness::switch_current(task::KERNEL_TASK);
+        let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+        slots.push(slot);
+        check!(slots.len() <= 128, "no slot past 63 in {slots:?}");
+    }
+    task::harness::switch_current(task::KERNEL_TASK);
+    let (bystander, watcher) = (slots[0], slots[slots.len() - 1]);
+    chan::park_on_messenger(bystander);
+    chan::park_on_messenger(watcher);
+    channels::set_fd_watcher(watcher, true);
+    channels::wake_fd_watchers();
+    let woken = task::harness::state(watcher) == Some(TaskState::Runnable)
+        && task::harness::take_wake_reason(watcher) == Some(WakeReason::Woken);
+    let left = matches!(
+        task::harness::state(bystander),
+        Some(TaskState::Blocked { .. })
+    );
+    channels::forget_fd_watcher(watcher);
+    channels::wake_parked(bystander);
+    for &slot in &slots {
+        channels::forget_task(slot);
+        task::harness::finish(slot, 0);
+    }
+    while task::reap_child().is_some() {}
+    check!(woken, "watcher {watcher} was not woken");
+    check!(left, "bystander {bystander} was woken too");
+    check!(
+        channels::fd_watchers() == 0,
+        "{} watchers left",
+        channels::fd_watchers()
+    );
+    fresh()
+}
+
 /// One delivery wakes receivers parked on its endpoint in several words of
 /// the waiter set, slots past 64 included.
 pub fn wake_spans_words() -> Result<(), String> {

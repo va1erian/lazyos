@@ -194,6 +194,11 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("ipc_channel_waiter_set_soak", waiter_set_soak),
     ("ipc_channel_slot_mask_assign", slot_mask_assign),
     ("ipc_channel_signal_slot_list_walk", signal_slot_list_walk),
+    ("ipc_channel_fd_watcher_soak", fd_watcher_soak),
+    (
+        "ipc_channel_fd_watcher_wake_high_slot",
+        fd_watcher_wake_high_slot,
+    ),
     ("ipc_channel_wake_spans_words", wake_spans_words),
     (
         "ipc_channel_self_call_stays_runnable",

@@ -27,6 +27,12 @@ pub fn park_receiver(slot: usize, handle: u64, deadline: Option<u64>) -> Result<
     Ok(())
 }
 
+/// Park `slot` on the Messenger queue with no endpoint registration, as a
+/// [`WAIT_FD`](super::WAIT_FD) wait on a descriptor alone does.
+pub fn park_on_messenger(slot: usize) {
+    MESSENGER.park(slot, None);
+}
+
 /// Register (`on`) or unregister `slot` on `handle`'s endpoint without
 /// parking anything: the waiter set alone, so a test can drive its bit
 /// walk over every slot number, live task or not.

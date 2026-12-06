@@ -130,13 +130,13 @@ const UNCATCHABLE: u64 = bit(SIGKILL) | bit(SIGSTOP);
 struct SlotList {
     /// One bit per slot: 128 bytes at 1024 slots, so a list lives on the
     /// kernel stack of a signal path without costing it 8 KiB (issue #774).
-    words: [u64; MAX_TASKS / 64],
+    words: [u64; super::slotmask::WORDS],
 }
 
 impl SlotList {
     fn new() -> Self {
         SlotList {
-            words: [0; MAX_TASKS / 64],
+            words: [0; super::slotmask::WORDS],
         }
     }
 

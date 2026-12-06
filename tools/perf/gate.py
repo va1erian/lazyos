@@ -9,6 +9,7 @@ acceleration (KVM or WHPX): TCG numbers are informative and pass.
 from __future__ import annotations
 
 import argparse
+import sys
 
 #: (metric, option attribute, what it measures)
 GATES = (
@@ -39,7 +40,7 @@ def judge(args: argparse.Namespace, accel: str, metrics: dict) -> int:
         row = metrics.get(metric)
         p50 = row["p50_us"] if row else None
         if p50 is None or p50 > limit:
-            print(f"FAIL: {metric} p50 {p50} us is over the {limit} us gate ({what})")
+            print(f"FAIL: {metric} p50 {p50} us is over the {limit} us gate ({what})", file=sys.stderr)
             failed = 1
         else:
             print(f"gate: {metric} p50 {p50} us is within {limit} us")

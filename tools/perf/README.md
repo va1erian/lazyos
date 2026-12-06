@@ -42,7 +42,9 @@ With `--smp N` (N > 1) the report also gives the kernel entry lock's contention 
 `--max-ipc-rt-p50-us 0.6 --max-msg-rt-p50-us 10` turns the run into the
 Messenger regression gate (`tools/perf/gate.py`, self-test
 `python tools/perf/test_gate.py`): it fails when the in-kernel round trip's or
-msgbench's median is over its limit, under KVM or WHPX only. No CI workflow
+msgbench's median is over its limit, under KVM or WHPX only. The limits are
+advisory, and 0.6 us is tight (fixed runs give 0.3-0.5 us, the regression
+gave 0.7 us and more): re-run a failure before trusting it. No CI workflow
 runs it: GitHub's runners give no stable hardware-accelerated timing, so it is
 a local check after a scheduling, wake-path or Messenger change
 (`docs/perf/ipc-regression.md`).

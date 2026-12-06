@@ -106,6 +106,19 @@ pub fn fd_watchers() -> usize {
     FD_WATCHING.load(Ordering::Relaxed)
 }
 
+/// Flag or unflag `slot` as a descriptor watcher without a wait (the suite's
+/// drive of the mask and its count).
+#[cfg(lazyos_tests)]
+pub fn set_fd_watcher(slot: usize, on: bool) {
+    watch_fd(slot, on);
+}
+
+/// The slots flagged as descriptor watchers, ascending (tests).
+#[cfg(lazyos_tests)]
+pub fn fd_watcher_slots() -> alloc::vec::Vec<usize> {
+    FD_WATCHERS.snapshot().iter().collect()
+}
+
 /// Forget a dead task's descriptor watch (task teardown): its wait loop never
 /// ran to clear the flag, and the slot may be reused.
 pub fn forget_fd_watcher(slot: usize) {
