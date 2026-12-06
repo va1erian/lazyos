@@ -39,6 +39,7 @@ extern "C" {
     fn webd_engine_recover(view: u64, reload: c_int);
     fn webd_engine_recover_group(view: u64);
     fn webd_engine_set_user_agent(view: u64, agent: *const c_char);
+    fn webd_engine_frame_interval(view: u64, interval_us: u32);
     fn webd_engine_notify_forget(view: u64, origin: *const c_char);
 }
 
@@ -145,6 +146,10 @@ pub fn set_user_agent(view: u64, agent: &str) {
     let agent = c_string(agent);
     // SAFETY: the C string lives across the call and the engine copies what it keeps (webd_abi.h: each call only queues work).
     unsafe { webd_engine_set_user_agent(view, agent.as_ptr()) }
+}
+pub fn frame_interval(view: u64, interval_us: u32) {
+    // SAFETY: plain values; the engine only queues work (webd_abi.h).
+    unsafe { webd_engine_frame_interval(view, interval_us) }
 }
 pub fn notify_forget(view: u64, origin: &str) {
     let origin = c_string(origin);

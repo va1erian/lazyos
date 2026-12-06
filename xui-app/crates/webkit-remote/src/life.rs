@@ -97,6 +97,9 @@ impl<T: ScopedTransport> RemoteEngine<T> {
             inner.finished_base = inner.state.finished;
             let inner = &mut *inner;
             let view = &mut inner.view;
+            if inner.frame_interval_us != 0 {
+                let _ = view.set_frame_interval(inner.frame_interval_us);
+            }
             if let Some((enabled, exceptions)) = &inner.blocking {
                 let _ = view.set_blocking(*enabled, exceptions);
             }

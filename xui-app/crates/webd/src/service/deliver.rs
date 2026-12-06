@@ -108,23 +108,29 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         if !fits {
             return false;
         }
-        let Some(slot) = view.slots.acquire() else {
+        let Some(slot) = self.free_slot(id) else {
             self.note(Note::FrameDropped {
                 view: id,
                 why: "no free slot",
             });
             return false;
         };
+        let Some(view) = self.views.any_mut(id) else {
+            return false;
+        };
         let stride = size.0 as usize * 4;
         let needed = frame_bytes(size.0, size.1) as usize;
         match view.slots.memory_mut(slot) {
             Some(memory) if memory.capacity() >= needed => {
+                let start = std::time::Instant::now();
+                let bytes: usize = delta.patches.iter().map(|patch| patch.rgba.len()).sum();
                 for patch in &delta.patches {
                     let [x, y, w, _] = patch.rect;
                     for (row, line) in patch.rgba.chunks_exact(w.max(1) as usize * 4).enumerate() {
                         memory.write_at((y as usize + row) * stride + x as usize * 4, line);
                     }
                 }
+                self.meter.copied(false, bytes, start);
             }
             _ => {
                 view.slots.release(slot);

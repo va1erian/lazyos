@@ -11,6 +11,7 @@ use messenger_generated::os_lazy_webd_light_v1 as light;
 use messenger_generated::os_lazy_webd_view_v1 as wire;
 use xui_webd::engine::EngineEvents;
 use xui_webd::events::PageNow;
+use xui_webd::events::Pixels;
 use xui_webd::fabric::errno::*;
 use xui_webd::ident::Origin;
 use xui_webd::limits::{SLOTS_PER_VIEW, SLOTS_WITH_BANDS};
@@ -102,7 +103,9 @@ pub fn engine_news(fx: &mut Fx, rng: &mut Rng, view: u64, size: (i32, i32), id: 
     let shade = rng.byte();
     let picture = |w: i32| vec![shade; (w * h * 4) as usize];
     match rng.below(26) {
-        0..=3 => fx.queue.frame(view, &picture(w + wrong), w + wrong, h),
+        0..=3 => fx
+            .queue
+            .frame(view, Pixels::Rgba(&picture(w + wrong)), w + wrong, h),
         4 => fx.queue.scroll(
             view,
             rng.below(50) as i32,
@@ -123,8 +126,14 @@ pub fn engine_news(fx: &mut Fx, rng: &mut Rng, view: u64, size: (i32, i32), id: 
                     [x, y, rw, rh]
                 })
                 .collect();
-            fx.queue
-                .frame_delta(view, &picture(w + wrong), w + wrong, h, shift, &rects);
+            fx.queue.frame_delta(
+                view,
+                Pixels::Rgba(&picture(w + wrong)),
+                w + wrong,
+                h,
+                shift,
+                &rects,
+            );
         }
         9 | 10 => {
             let (bw, bh) = (w + wrong, rng.range(1, 4) as i32);

@@ -141,16 +141,17 @@ public:
         *count = 0;
         return kPaintFull;
     }
-    void frame(const uint8_t* rgba, int width, int height) override
+    bool frameBgra(const uint8_t* bgra, size_t stride, int width, int height) override
     {
         if (!dead() && m_slot.visible)
-            webd_ui_frame(m_slot.id, rgba, width, height);
+            webd_ui_frame(m_slot.id, bgra, stride, width, height);
+        return true;
     }
-    int frameDelta(const uint8_t* rgba, int width, int height, const int* scroll, const int* rects, int count) override
+    int frameDeltaBgra(const uint8_t* bgra, size_t stride, int width, int height, const int* scroll, const int* rects, int count) override
     {
         if (dead() || !m_slot.visible || !m_slot.deltas)
             return 1;
-        return webd_ui_frame_delta(m_slot.id, rgba, width, height, scroll, rects, count);
+        return webd_ui_frame_delta(m_slot.id, bgra, stride, width, height, scroll, rects, count) != 0 ? 1 : 0;
     }
     void band(int docX, int docY, int width, int height, const uint8_t* rgba) override
     {

@@ -163,6 +163,19 @@ bool shows(const ViewFacts& f, const char* title, char colour, int finished)
     return f.finished >= finished && f.title == title && f.last == colour;
 }
 
+std::vector<uint8_t> toRgba(const uint8_t* bgra, size_t stride, int width, int height)
+{
+    std::vector<uint8_t> out(static_cast<size_t>(width) * height * 4);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const uint8_t* in = bgra + static_cast<size_t>(y) * stride + static_cast<size_t>(x) * 4;
+            uint8_t* to = out.data() + (static_cast<size_t>(y) * width + x) * 4;
+            to[0] = in[2], to[1] = in[1], to[2] = in[0], to[3] = 0xff;
+        }
+    }
+    return out;
+}
+
 char dominant(const uint8_t* rgba, int width, int height)
 {
     long counts[4] = { 0, 0, 0, 0 };
@@ -223,8 +236,10 @@ void webd_ui_state(uint64_t view, const char* title, int loading, int finished, 
     changed.notify_all();
 }
 
-void webd_ui_frame(uint64_t view, const uint8_t* rgba, int width, int height)
+void webd_ui_frame(uint64_t view, const uint8_t* bgra, size_t stride, int width, int height)
 {
+    const std::vector<uint8_t> converted = toRgba(bgra, stride, width, height);
+    const uint8_t* rgba = converted.data();
     const char colour = dominant(rgba, width, height);
     std::lock_guard<std::mutex> hold(mutex);
     ViewFacts& f = record(view);

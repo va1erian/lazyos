@@ -79,6 +79,9 @@ pub struct Options {
     pub watch: Box<dyn Fn(Option<u64>)>,
     /// Asks the window to call [`RemoteEngine::pump`] soon (a pointer move waits its turn).
     pub wake: Box<dyn Fn()>,
+    /// The screen's refresh interval in microseconds (0: webd's default): webd paints the page at
+    /// that rate while the person uses it.
+    pub frame_interval_us: u32,
 }
 
 /// The configuration of LazyWeb's view: the `browser` profile (on disk, or in memory with
@@ -143,6 +146,8 @@ struct Inner<T: ScopedTransport> {
     /// The page is on show (the front tab): a view made while it is not gives its slots back at once
     /// ([`Engine::set_visible`](xui_webkit::engine::Engine::set_visible)).
     visible: bool,
+    /// [`Options::frame_interval_us`], told to every view made.
+    frame_interval_us: u32,
 }
 
 /// The engine: one view of webd, its picture in the window's mailbox.
@@ -181,6 +186,7 @@ impl<T: ScopedTransport> RemoteEngine<T> {
                 moves: input::Moves::default(),
                 channel: None,
                 visible: true,
+                frame_interval_us: options.frame_interval_us,
             }),
             mailbox,
             navigator: options.navigator,

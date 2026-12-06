@@ -10,6 +10,7 @@ use messenger_generated::os_lazy_webd_view_v1 as wire;
 use support::full::{data_only, FEv, Fx, Via};
 use support::origin;
 use xui_webd::engine::EngineEvents;
+use xui_webd::events::Pixels;
 use xui_webd::fabric::errno::*;
 use xui_webd::recording::Call as EngineCall;
 use xui_webd::Note;
@@ -59,7 +60,7 @@ fn a_whole_frame_then_a_delta_arrive_in_two_slots_with_the_shift_the_rects_and_t
     fx.engine.take();
 
     let old = frame(4, 4, |x, y| (y * 4 + x) as u8);
-    fx.queue.frame(view, &old, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&old), 4, 4);
     fx.pump(0);
     assert_eq!(fx.news(events), vec![FEv::Frame(whole_frame(view, 0, 1))]);
     assert_eq!(*slots[0].borrow(), old);
@@ -74,11 +75,12 @@ fn a_whole_frame_then_a_delta_arrive_in_two_slots_with_the_shift_the_rects_and_t
     let shift = Some([0, 0, 4, 4, 0, -1]);
     assert!(!fx
         .queue
-        .frame_delta(view, &new, 4, 4, shift, &[[0, 3, 4, 1]]));
+        .frame_delta(view, Pixels::Rgba(&new), 4, 4, shift, &[[0, 3, 4, 1]]));
     fx.pump(1);
+    // Slot 1 is lent to WebKit's thread for the next whole frame; the delta takes the next free one.
     let delta = wire::FrameArgs {
         view,
-        slot: 1,
+        slot: 2,
         seq: 2,
         width: 4,
         height: 4,
@@ -104,7 +106,7 @@ fn a_whole_frame_then_a_delta_arrive_in_two_slots_with_the_shift_the_rects_and_t
     assert_eq!(fx.news(events), vec![FEv::Frame(delta)]);
     // Only the rectangle was written, at its place (the fourth row); the rest of the slot is as
     // it was, and the slot the client still holds is untouched.
-    let slot = slots[1].borrow();
+    let slot = slots[2].borrow();
     assert!(slot[..48].iter().all(|b| *b == 0));
     assert_eq!(slot[48..], new[48..]);
     assert_eq!(*slots[0].borrow(), old);
@@ -125,12 +127,12 @@ fn a_delta_that_comes_while_the_whole_frame_waits_is_folded_into_it() {
         |x, y| if y < 3 { ((y + 1) * 4 + x) as u8 } else { 200 },
     );
     fx.queue.scroll(view, 0, 0, false);
-    fx.queue.frame(view, &old, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&old), 4, 4);
     fx.queue.scroll(view, 0, 1, true);
     let shift = Some([0, 0, 4, 4, 0, -1]);
     assert!(!fx
         .queue
-        .frame_delta(view, &new, 4, 4, shift, &[[0, 3, 4, 1]]));
+        .frame_delta(view, Pixels::Rgba(&new), 4, 4, shift, &[[0, 3, 4, 1]]));
     fx.pump(0);
     let one = wire::FrameArgs {
         offset_y: 1,
@@ -161,17 +163,17 @@ fn a_delta_without_a_free_slot_is_dropped_the_chain_ends_and_a_release_asks_for_
         fx.attach_slot(app, view, slot, 64).0.unwrap();
     }
     let picture = frame(4, 4, |x, y| (y * 4 + x) as u8);
-    fx.queue.frame(view, &picture, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&picture), 4, 4);
     fx.pump(0);
     assert_eq!(fx.news(events).len(), 1, "the whole frame took slot 0");
     fx.engine.take();
 
     assert!(!fx
         .queue
-        .frame_delta(view, &picture, 4, 4, None, &[[0, 3, 4, 1]]));
+        .frame_delta(view, Pixels::Rgba(&picture), 4, 4, None, &[[0, 3, 4, 1]]));
     assert!(!fx
         .queue
-        .frame_delta(view, &picture, 4, 4, None, &[[0, 2, 4, 1]]));
+        .frame_delta(view, Pixels::Rgba(&picture), 4, 4, None, &[[0, 2, 4, 1]]));
     fx.pump(1);
     let sent = fx.news(events);
     assert_eq!(sent.len(), 1, "the first delta took slot 1");
@@ -183,7 +185,7 @@ fn a_delta_without_a_free_slot_is_dropped_the_chain_ends_and_a_release_asks_for_
     // The second delta was lost, so none can apply any more: the queue refuses them.
     assert!(fx
         .queue
-        .frame_delta(view, &picture, 4, 4, None, &[[0, 1, 4, 1]]));
+        .frame_delta(view, Pixels::Rgba(&picture), 4, 4, None, &[[0, 1, 4, 1]]));
     assert!(
         fx.engine.take().is_empty(),
         "no slot is free to paint into yet"
@@ -193,14 +195,14 @@ fn a_delta_without_a_free_slot_is_dropped_the_chain_ends_and_a_release_asks_for_
     fx.release_slot(app, view, 0).unwrap();
     fx.release_slot(app, view, 1).unwrap();
     assert_eq!(fx.engine.take(), vec![EngineCall::Refresh(view)]);
-    fx.queue.frame(view, &picture, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&picture), 4, 4);
     fx.pump(2);
     let sent = fx.news(events);
     assert!(matches!(&sent[..], [FEv::Frame(f)] if f.slot == 0 && f.whole && f.seq == 3));
     // And deltas have a base again.
     assert!(!fx
         .queue
-        .frame_delta(view, &picture, 4, 4, None, &[[0, 3, 4, 1]]));
+        .frame_delta(view, Pixels::Rgba(&picture), 4, 4, None, &[[0, 3, 4, 1]]));
 }
 
 #[test]
@@ -267,7 +269,7 @@ fn bands_use_the_two_band_slots_which_need_a_whole_rows_worth_of_bytes() {
     assert_eq!(band3.borrow()[..16], [3; 16]);
     // Bands never use a frame slot, and whole frames never a band slot.
     let picture = frame(4, 4, |_, _| 9);
-    fx.queue.frame(view, &picture, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&picture), 4, 4);
     fx.pump(2);
     assert!(fx.news(events).is_empty(), "no frame slot is attached");
     assert_eq!(fx.fabric.double_closes(), 0);
@@ -292,11 +294,11 @@ fn only_a_view_made_with_deltas_has_band_slots_and_only_it_takes_deltas() {
     let picture = frame(4, 4, |_, _| 1);
     assert!(
         fx.queue
-            .frame_delta(plain, &picture, 4, 4, None, &[[0, 0, 1, 1]]),
+            .frame_delta(plain, Pixels::Rgba(&picture), 4, 4, None, &[[0, 0, 1, 1]]),
         "refused"
     );
     fx.queue.band(plain, 0, 0, 4, 1, &picture[..16]);
-    fx.queue.frame(plain, &picture, 4, 4);
+    fx.queue.frame(plain, Pixels::Rgba(&picture), 4, 4);
     fx.queue.scroll(plain, 3, 4, true);
     fx.pump(0);
     let sent = fx.news(events);
@@ -310,7 +312,9 @@ fn only_a_view_made_with_deltas_has_band_slots_and_only_it_takes_deltas() {
         at_bottom: true
     })));
     // Unknown views take no delta and no band.
-    assert!(fx.queue.frame_delta(9999, &picture, 4, 4, None, &[]));
+    assert!(fx
+        .queue
+        .frame_delta(9999, Pixels::Rgba(&picture), 4, 4, None, &[]));
 }
 
 #[test]
@@ -326,7 +330,8 @@ fn frame_slots_must_fit_the_view_and_a_busy_one_cannot_be_replaced() {
         fx.attach_slot(app, view, 0, 4096).0.is_ok(),
         "bigger is fine and replaces it"
     );
-    fx.queue.frame(view, &frame(4, 4, |_, _| 5), 4, 4);
+    fx.queue
+        .frame(view, Pixels::Rgba(&frame(4, 4, |_, _| 5)), 4, 4);
     fx.pump(0);
     assert_eq!(fx.news(events).len(), 1);
     let handles = fx.fabric.open_handles();
@@ -349,18 +354,16 @@ fn a_resize_detaches_every_slot_and_a_picture_of_the_old_size_is_dropped() {
     fx.attach_slot(app, view, 3, BAND_BYTES).0.unwrap();
     fx.engine.take();
     let old = frame(4, 4, |_, _| 1);
-    fx.queue.frame(view, &old, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&old), 4, 4);
     fx.resize_view(app, view, 8, 8).unwrap();
     assert_eq!(fx.engine.take(), vec![EngineCall::Resize(view, 8, 8)]);
     fx.pump(0);
+    // The old picture was written into the slot lent for it, which the resize took back.
     assert!(fx.news(events).is_empty());
-    assert!(fx.service.take_notes().contains(&Note::FrameDropped {
-        view,
-        why: "wrong size"
-    }));
+    assert_eq!(fx.queue.lent(view), None);
     assert!(
         fx.queue
-            .frame_delta(view, &old, 4, 4, None, &[[0, 0, 1, 1]]),
+            .frame_delta(view, Pixels::Rgba(&old), 4, 4, None, &[[0, 0, 1, 1]]),
         "no base"
     );
     fx.queue.band(view, 0, 0, 4, 1, &old[..16]);
@@ -374,7 +377,8 @@ fn a_resize_detaches_every_slot_and_a_picture_of_the_old_size_is_dropped() {
     fx.engine.take();
     let shared = fx.attach_frames(app, view, 8, 8);
     assert!(fx.engine.take().contains(&EngineCall::Refresh(view)));
-    fx.queue.frame(view, &frame(8, 8, |_, _| 7), 8, 8);
+    fx.queue
+        .frame(view, Pixels::Rgba(&frame(8, 8, |_, _| 7)), 8, 8);
     fx.pump(2);
     let sent = fx.news(events);
     assert!(matches!(&sent[..], [FEv::Frame(f)] if f.whole && (f.width, f.height) == (8, 8)));
@@ -392,12 +396,12 @@ fn a_client_that_stopped_reading_loses_the_picture_and_the_next_one_waits_out_th
     let picture = frame(4, 4, |_, _| 9);
     fx.fabric.set_full(events, true);
     fx.engine.take();
-    fx.queue.frame(view, &picture, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&picture), 4, 4);
     fx.pump(0);
     assert_eq!(*slots[0].borrow(), picture, "the copy was made and lost");
     assert!(
         fx.queue
-            .frame_delta(view, &picture, 4, 4, None, &[[0, 0, 1, 1]]),
+            .frame_delta(view, Pixels::Rgba(&picture), 4, 4, None, &[[0, 0, 1, 1]]),
         "the chain ended"
     );
     fx.fabric.set_full(events, false);
@@ -408,7 +412,7 @@ fn a_client_that_stopped_reading_loses_the_picture_and_the_next_one_waits_out_th
     );
     fx.pump(300);
     assert_eq!(fx.engine.take(), vec![EngineCall::Refresh(view)]);
-    fx.queue.frame(view, &picture, 4, 4);
+    fx.queue.frame(view, Pixels::Rgba(&picture), 4, 4);
     fx.pump(300);
     // The lost frame's number and slot are reused: the client never heard of them.
     assert_eq!(fx.news(events), vec![FEv::Frame(whole_frame(view, 0, 1))]);

@@ -3039,6 +3039,12 @@
         "deadline_ms": 5000
       },
       {
+        "name": "SetFrameInterval",
+        "id": 47,
+        "oneway": false,
+        "deadline_ms": 5000
+      },
+      {
         "name": "Frame",
         "id": 100,
         "oneway": true,

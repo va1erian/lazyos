@@ -365,6 +365,34 @@ until the engine paints a whole frame, which the view asks for when a slot is fr
 (`events/pictures.rs`, `service/deliver.rs`). Band slots 3 and 4 (`width * min(height, 1024) * 4` bytes) carry
 `Band` events. `xui_webd_client::FullWebView` applies all of it to its picture.
 
+**Whole frames go straight into a slot** (`events/canvas.rs`, `service/canvas.rs`; finding 2 of
+[`perf/sweep-2026-12-06/web.md`](perf/sweep-2026-12-06/web.md)). The service lends one free frame slot of each
+visible view to WebKit's thread, and `webd_ui_frame` converts WebKit's BGRA into it as opaque RGBA, under the event
+queue's lock: one read and one write per pixel, where the frame used to be converted into the engine's buffer and
+copied twice more (into the queue, then into the slot). The service takes the slot back (`EventQueue::reclaim`,
+which takes the same lock, so no write is under way once it returns) before anything could unmap it: `Resize`,
+`DetachSlots`, `SetVisible(false)`, a lost or destroyed view, and an `AttachSlot` over it. A client cannot release
+or attach over a lent slot, and the service's own copies never pick it, so nothing else writes it while it is
+lent; when a delta needs a slot and only the lent one is free, the service takes it back for the delta. A frame of
+another size, or one with no lent slot, takes the queued path (converted once into a queued buffer, copied into a
+slot by the service). Deltas convert their rectangles once into the queue. The client still copies each frame out
+of its slot into its picture: a slot kept as the picture would leave a three-slot view one slot short for every
+delta. `WEBD:NOTE:COPY frames= lent= deltas= kb= us=` counts the service's own copies each second and
+`INFO:PAINT ... fullus=` the hand-off of a whole frame on WebKit's thread.
+
+**Paint pacing** (finding 4). The engine paints a view at most every 33 ms, except while the person uses it: an
+app that sends `SetFrameInterval` (method 47, its screen's refresh interval; LazyWeb sends
+`GetOutput.refresh_millihz`'s interval with every view it makes) gets that interval, clamped to 8.3 to 33.3 ms,
+for half a second after each key, button, wheel turn or pointer move (`paint.cpp`, `intervalUs`). A hidden or idle
+view stays at 33 ms. The pacer thread waits on a `CLOCK_MONOTONIC` condition variable rather than `usleep`, so
+input that makes a waiting paint due sooner wakes it, and the kernel's deadline timer ends the wait when it is
+due instead of at the next 10 ms tick. The page's process keeps its own cap on display updates (patch `0031`:
+33 ms), which patch `0038` lowers to 16 ms while the page has input. Two limits remain there: the 16 ms is fixed
+(`LAZYOS_WEBKIT_INPUT_DISPLAY_INTERVAL_MS`), so a 120 Hz screen still gets page updates at about 60 Hz, and the
+half second starts only when a display is asked for during an input event, so input that changes nothing at once
+(a pointer move whose hover effect starts a frame later) leaves the next displays at 33 ms. The window's
+`SetFrameInterval` reaches the UI process only.
+
 **The proof** (`python tools/webd/full_run.py`, 2026-10-22, WHPX, 4 GiB): `os.lazy.webdbrowse` ("Web View Test",
 shipped by `--webd-demo`) runs 17 steps against `tools/webd/full_server.py` (plain HTTP on 18081) and the judge
 reads the client's markers, the server's request log, the OS volume and a screenshot: navigation, back and

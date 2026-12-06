@@ -138,6 +138,12 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         pending: &mut Vec<Object>,
     ) -> Reply {
         let args = wire::decode_attach_slot_args(body, pending).map_err(|_| MALFORMED)?;
+        // A slot lent to WebKit's thread is free as far as the client knows: replacing it takes it
+        // back first, so its old memory can go.
+        let lent = live(&mut self.views, client, full, args.view)?.slots.lent();
+        if lent.is_some() && lent == usize::try_from(args.slot).ok() {
+            self.take_back_canvas(args.view);
+        }
         let used = self.views.slot_bytes_of(client);
         let view = live(&mut self.views, client, full, args.view)?;
         let needed =
@@ -177,6 +183,7 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         if wanted {
             self.engine.refresh(args.view);
         }
+        self.offer_canvas(args.view);
         Ok(Vec::new())
     }
 
@@ -190,12 +197,15 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         if view.should_refresh() {
             self.engine.refresh(args.view);
         }
+        self.offer_canvas(args.view);
         Ok(Vec::new())
     }
 
     pub(super) fn resize(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
         let args = wire::decode_resize_args(body).map_err(|_| MALFORMED)?;
         let (width, height) = config::check_size(args.width, args.height)?;
+        live(&mut self.views, client, full, args.view)?;
+        self.take_back_canvas(args.view);
         let view = live(&mut self.views, client, full, args.view)?;
         view.width = args.width;
         view.height = args.height;
@@ -211,6 +221,11 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         let view = live(&mut self.views, client, full, args.view)?;
         view.visible = args.visible;
         self.engine.set_visible(args.view, args.visible);
+        // A view shown again may need a slot to paint into. A hidden one keeps a slot it was lent: it
+        // paints nothing more, and a frame it painted just before is still delivered from there.
+        if args.visible {
+            self.offer_canvas(args.view);
+        }
         Ok(Vec::new())
     }
 

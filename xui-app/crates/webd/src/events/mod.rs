@@ -13,10 +13,13 @@
 //! responsiveness (latest per view), the questions and news of `full` (in order), and the decisions
 //! the engine's thread makes on the spot from the rules the service registered (`rules`).
 
+mod canvas;
 mod drained;
+mod frames;
 mod full;
 mod once;
 pub mod pictures;
+pub mod pixels;
 pub mod rules;
 mod spares;
 
@@ -27,8 +30,11 @@ use std::time::Instant;
 use crate::config::clip;
 use crate::engine::EngineEvents;
 use crate::limits::{BANDS_KEPT, EVENT_TEXT_BYTES};
+use canvas::Canvas;
+pub use canvas::SlotFrame;
 pub use drained::Drained;
 use pictures::Pictures;
+pub use pixels::Pixels;
 use rules::Table;
 use spares::Spares;
 
@@ -199,6 +205,8 @@ struct Inner {
     responsive: BTreeMap<u64, bool>,
     blocked: BTreeMap<u64, i32>,
     wheels: BTreeMap<u64, (u64, i32, i32)>,
+    /// The slot lent per view for whole frames written in place (`canvas`).
+    canvases: BTreeMap<u64, Canvas>,
     /// Pixel buffers the service gave back, for the next copies (`spares`).
     spares: Spares,
 }
@@ -216,6 +224,8 @@ impl Inner {
         self.responsive.remove(&view);
         self.blocked.remove(&view);
         self.wheels.remove(&view);
+        // Nothing is written into its slot any more; the service takes the slot back itself.
+        self.canvases.remove(&view);
         if let Some(pictures) = self.pictures.get_mut(&view) {
             pictures.take();
         }
@@ -310,7 +320,9 @@ impl EventQueue {
             .filter(|(_, pictures)| !pictures.is_empty())
             .map(|(view, pictures)| (*view, pictures.take()))
             .collect();
+        let slot_frames = inner.take_slot_frames().into_iter().collect();
         Drained {
+            slot_frames,
             states: std::mem::take(&mut inner.states),
             scrolls: std::mem::take(&mut inner.scrolls),
             frames: std::mem::take(&mut inner.frames),
@@ -411,28 +423,8 @@ impl EngineEvents for EventQueue {
         self.ring();
     }
 
-    fn frame(&self, view: u64, rgba: &[u8], width: i32, height: i32) {
-        let now = self.now_ms();
-        {
-            let inner = &mut *self.lock();
-            // A view with deltas keeps its whole frames in order with its deltas.
-            if let Some(pictures) = inner.pictures.get_mut(&view) {
-                pictures.post_whole(inner.spares.at(now), rgba, width, height);
-            } else {
-                // A frame still waiting is overwritten; otherwise a buffer the service gave back.
-                let spares = &mut inner.spares;
-                let slot = inner.frames.entry(view).or_insert_with(|| FrameNow {
-                    width: 0,
-                    height: 0,
-                    rgba: spares.take(rgba.len()),
-                });
-                slot.width = width;
-                slot.height = height;
-                slot.rgba.clear();
-                slot.rgba.extend_from_slice(rgba);
-            }
-        }
-        self.ring();
+    fn frame(&self, view: u64, pixels: Pixels<'_>, width: i32, height: i32) {
+        self.whole_frame(view, pixels, width, height);
     }
 
     fn wheel_done(&self, view: u64, seq: u64, x: i32, y: i32) {

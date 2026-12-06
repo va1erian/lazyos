@@ -169,6 +169,13 @@ interface os.lazy.webd.view.v1 {
     /// a view only). `user_agent` is printable ASCII, at most 256 bytes; ""
     /// restores the agent the view was made with.
     method SetUserAgent(view: U64 = 1, user_agent: String = 2) -> () = 46;
+    /// The screen's refresh interval, in microseconds, for the view's paint
+    /// clock: while the view is on show and the person is using it (a key, a
+    /// button, the wheel or the pointer in the last half second) webd paints
+    /// at most once per interval, else at most every 33 ms as before. 0
+    /// restores that default. webd clamps the interval to 8 to 33 ms (120 to
+    /// 30 Hz). Any scope; the app sends it when the view is made.
+    method SetFrameInterval(view: U64 = 1, interval_us: U32 = 2) -> () = 47;
 
     /// Event: slot `slot` holds frame `seq`. `whole`: every pixel is new.
     /// Otherwise the app moves its picture by `shift` (when present) and then

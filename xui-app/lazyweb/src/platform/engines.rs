@@ -59,6 +59,8 @@ pub(super) struct LazyEngines {
     pub(super) permissions: Permissions,
     /// Wakes the window's loop for an engine that wants to be called soon.
     pub(super) wake: Rc<dyn Fn()>,
+    /// The screen's refresh interval in microseconds, for webd's paint clock.
+    pub(super) frame_interval_us: u32,
 }
 
 /// The engines made so far, and the watcher; shared by the window's `Engines` and the helpers'
@@ -108,6 +110,7 @@ impl Engines for Fleet {
                 permissions: decisions(&self.made.permissions),
                 watch: Box::new(move |channel| watcher.report(tab, channel)),
                 wake: Box::new(move || wake()),
+                frame_interval_us: self.made.frame_interval_us,
             },
         ));
         self.engines.borrow_mut().insert(tab, Rc::clone(&engine));

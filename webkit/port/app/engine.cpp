@@ -534,6 +534,7 @@ void View::key(bool press, uint32_t keysym, const std::string& typed, uint32_t m
     WKKeyboardEvent event = WKKeyboardEventMake(press ? kWKEventKeyDown : kWKEventKeyUp, kWKInputTypeNormal,
         typed.c_str(), static_cast<uint32_t>(typed.size()), nullptr, static_cast<int32_t>(keysym), 0, 0, mods);
     WKPageHandleKeyboardEvent(page, event);
+    noteInput(*this);
 }
 
 void View::focus(bool focused) { WKViewSetFocus(view, focused); }

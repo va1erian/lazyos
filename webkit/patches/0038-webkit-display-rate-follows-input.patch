@@ -1,0 +1,64 @@
+WebKit: while the person interacts, a display waits the input interval (16 ms), not the page's 33 ms.
+
+Patch 0031 caps how often the drawing area displays anything that does not carry a scroll: 33 ms after the
+last display (LAZYOS_WEBKIT_DISPLAY_INTERVAL_MS), chosen for one CPU. Hover and click feedback, the caret,
+typing and an animation a click started therefore came at under 30 Hz whatever the window's pacer did
+(docs/perf/sweep-2026-12-06/web.md, finding 4). A display asked for while an input event is handled
+(WebPage::userIsInteracting: a mouse or key event; a wheel turn scrolls, which 0031 never holds back), or within 500 ms of one, now waits only
+LAZYOS_WEBKIT_INPUT_DISPLAY_INTERVAL_MS (16 ms, 0 to 1000) after the last one, and such input brings a
+held-back display forward. An idle page keeps the 33 ms rate; the window's pacer (paint.cpp) paints at the
+screen's rate only while input is recent too.
+
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/DrawingAreaCoordinatedGraphics.h
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/DrawingAreaCoordinatedGraphics.h
+@@ -180,6 +180,12 @@
+     Seconds m_minDisplayInterval { 33_ms };
+     MonotonicTime m_lastDisplay;
+     bool m_displayHeldBack { false };
++    // While the person interacts with the page (patch 0038): a display asked for during an input event, or
++    // within kInputRecent of one, waits only this long (hover and click feedback, the caret, typing, an
++    // animation a click started), so it can follow the screen's rate; the window's own pacer takes the
++    // rest. LAZYOS_WEBKIT_INPUT_DISPLAY_INTERVAL_MS, 16 by default.
++    Seconds m_inputDisplayInterval { 16_ms };
++    MonotonicTime m_lastInput;
+     bool m_inDirtyBandPass { false };
+     RunLoop::Timer m_bandTimer;
+ #endif
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/DrawingAreaCoordinatedGraphics.cpp
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/DrawingAreaCoordinatedGraphics.cpp
+@@ -92,6 +92,10 @@
+         long milliseconds = strtol(value, nullptr, 10);
+         m_minDisplayInterval = Seconds::fromMilliseconds(std::clamp(milliseconds, 0L, 1000L));
+     }
++    if (const char* value = getenv("LAZYOS_WEBKIT_INPUT_DISPLAY_INTERVAL_MS")) {
++        long milliseconds = strtol(value, nullptr, 10);
++        m_inputDisplayInterval = Seconds::fromMilliseconds(std::clamp(milliseconds, 0L, 1000L));
++    }
+ #endif
+ }
+ 
+@@ -604,13 +608,21 @@
+     // A scroll is shown as soon as it can be; anything else (an animation, a timer's change) waits for the
+     // page's display interval. A display held back for an interval is brought forward by a scroll.
+     const bool scrolling = !m_scrollOffset.isZero();
++    // LazyOS (patch 0038): input makes the interval short for a moment (m_inputDisplayInterval).
++    constexpr Seconds kInputRecent = 500_ms;
++    auto now = MonotonicTime::now();
++    const bool interacting = m_webPage->userIsInteracting();
++    if (interacting)
++        m_lastInput = now;
++    const bool inputRecent = now - m_lastInput < kInputRecent;
++    const Seconds interval = inputRecent ? std::min(m_inputDisplayInterval, m_minDisplayInterval) : m_minDisplayInterval;
+     if (m_displayTimer.isActive()) {
+-        if (!(scrolling && m_displayHeldBack))
++        // A held-back display is brought forward by a scroll, or by input that shortens its wait.
++        if (!m_displayHeldBack || !(scrolling || interacting))
+             return;
+         m_displayTimer.stop();
+     }
+-    auto due = m_lastDisplay + m_minDisplayInterval;
+-    auto now = MonotonicTime::now();
++    auto due = m_lastDisplay + interval;
+     m_displayHeldBack = !scrolling && due > now;
+     m_displayTimer.startOneShot(m_displayHeldBack ? due - now : 0_s);
+ #else

@@ -110,6 +110,16 @@ pub fn lines_of(note: Note, client_name: &mut dyn FnMut(ClientKey) -> String) ->
         Note::Engine(line) => vec![Line::Note(line)],
         // A page can make these in a loop (dialogs, held navigations): rate limited.
         Note::Full { view, what } => vec![Line::Flood(format!("full view={view} {what}"))],
+        Note::Copies {
+            frames,
+            lent,
+            deltas,
+            bytes,
+            us,
+        } => vec![Line::Note(format!(
+            "COPY frames={frames} lent={lent} deltas={deltas} kb={} us={us}",
+            bytes / 1024
+        ))],
     }
 }
 

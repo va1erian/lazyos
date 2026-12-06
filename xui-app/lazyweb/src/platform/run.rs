@@ -153,6 +153,8 @@ pub(super) fn run() -> ! {
                             bell.ring();
                         }
                     }),
+                    frame_interval_us: u32::try_from(backend.refresh_interval_ns() / 1000)
+                        .unwrap_or(0),
                 },
                 watch(backend),
             );

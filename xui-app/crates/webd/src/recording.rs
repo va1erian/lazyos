@@ -85,6 +85,7 @@ pub enum Call {
     NotifyForget(u64, String),
     RecoverGroup(u64),
     SetUserAgent(u64, String),
+    FrameInterval(u64, u32),
 }
 
 #[derive(Default)]
@@ -302,6 +303,10 @@ impl Engine for RecordingEngine {
 
     fn set_user_agent(&self, view: u64, agent: &str) {
         self.push(Call::SetUserAgent(view, agent.to_owned()));
+    }
+
+    fn set_frame_interval(&self, view: u64, interval_us: u32) {
+        self.push(Call::FrameInterval(view, interval_us));
     }
 
     fn notify_forget(&self, view: u64, origin: &str) {

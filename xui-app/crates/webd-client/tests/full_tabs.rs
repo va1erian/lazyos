@@ -86,7 +86,12 @@ fn reattaching_slots_that_are_attached_changes_nothing() {
     view.reattach_slots().unwrap();
     assert_eq!(view.attached(), attached);
     let queue = web.world.borrow().queue.clone();
-    queue.frame(view.view_id().unwrap(), &long_frame(32, 24, 3), 32, 24);
+    queue.frame(
+        view.view_id().unwrap(),
+        xui_webd::events::Pixels::Rgba(&long_frame(32, 24, 3)),
+        32,
+        24,
+    );
     let events = view.poll();
     assert!(events.iter().any(|e| matches!(e, FullEvent::Frame(_))));
     assert_eq!(view.picture().rgba(), &long_frame(32, 24, 3)[..]);
@@ -101,12 +106,22 @@ fn frames_queued_before_a_detach_cannot_paint_the_slots_attached_after_it() {
     view.create(32, 24).expect("create");
     let id = view.view_id().unwrap();
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(32, 24, 0), 32, 24);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(32, 24, 0)),
+        32,
+        24,
+    );
     view.poll();
     let shown = view.picture().rgba().to_vec();
     assert_eq!(shown, long_frame(32, 24, 0));
     // A newer frame and a page state reach the client's channel; nothing reads them yet.
-    queue.frame(id, &long_frame(32, 24, 7), 32, 24);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(32, 24, 7)),
+        32,
+        24,
+    );
     queue.state(id, "Titled", false, 1, "");
     web.world.borrow_mut().pump();
     // A backlog longer than one poll reads (256 events), so no bounded read-ahead could clear it.
@@ -137,7 +152,12 @@ fn frames_queued_before_a_detach_cannot_paint_the_slots_attached_after_it() {
         "{events:?}"
     );
     // A frame painted after the reattach is applied.
-    queue.frame(id, &long_frame(32, 24, 11), 32, 24);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(32, 24, 11)),
+        32,
+        24,
+    );
     view.poll();
     assert_eq!(view.picture().rgba(), &long_frame(32, 24, 11)[..]);
 }
@@ -152,7 +172,12 @@ fn bands_painted_after_a_reattach_are_given_back_even_though_they_are_not_read()
     view.create(32, 24).expect("create");
     let id = view.view_id().unwrap();
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(32, 24, 0), 32, 24);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(32, 24, 0)),
+        32,
+        24,
+    );
     view.poll();
     view.detach_slots().unwrap();
     view.reattach_slots().unwrap();
@@ -169,7 +194,12 @@ fn bands_painted_after_a_reattach_are_given_back_even_though_they_are_not_read()
         assert_eq!(bands(&mut view), 0, "round {round}: a band was read early");
     }
     // The whole frame ends the wait, and both band slots are free again to carry rows.
-    queue.frame(id, &long_frame(32, 24, 5), 32, 24);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(32, 24, 5)),
+        32,
+        24,
+    );
     view.poll();
     queue.band(id, 0, 24, 32, 20, &long_frame(32, 20, 24));
     queue.band(id, 0, 44, 32, 20, &long_frame(32, 20, 44));

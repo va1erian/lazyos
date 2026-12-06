@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use messenger_generated::os_lazy_webd_view_v1 as wire;
 use xui_webd::engine::{Engine, EngineConfig, EngineEvents};
-use xui_webd::events::{EventQueue, PageNow};
+use xui_webd::events::{EventQueue, PageNow, Pixels::Rgba};
 use xui_webd::policy::Verdict;
 
 pub use super::web_pages::long_frame;
@@ -56,8 +56,18 @@ struct State {
     /// `view` of `recover_group`, `(view, agent)` of `set_user_agent`.
     group_recovers: Vec<u64>,
     agents: Vec<(u64, String)>,
+    intervals: Vec<(u64, u32)>,
     forgets: Vec<(u64, String)>,
     permissions: Vec<(u64, String, i32)>,
+}
+
+/// What the fake recorded, one accessor per list.
+macro_rules! recorded {
+    ($($name:ident: $ty:ty),* $(,)?) => {
+        $(pub fn $name(&self) -> $ty {
+            self.lock().$name.clone()
+        })*
+    };
 }
 
 /// The fake. Clones share one state.
@@ -79,44 +89,21 @@ impl FakeWeb {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn requests(&self) -> Vec<String> {
-        self.lock().requests.clone()
-    }
-
-    pub fn answers(&self) -> Vec<(u64, u64, bool)> {
-        self.lock().answers.clone()
-    }
-
-    pub fn replies(&self) -> Vec<(u64, u64, bool)> {
-        self.lock().replies.clone()
+    recorded! {
+        requests: Vec<String>,
+        answers: Vec<(u64, u64, bool)>,
+        replies: Vec<(u64, u64, bool)>,
+        destroyed: Vec<u64>,
+        recovers: Vec<(u64, bool)>,
+        group_recovers: Vec<u64>,
+        agents: Vec<(u64, String)>,
+        intervals: Vec<(u64, u32)>,
+        forgets: Vec<(u64, String)>,
+        permissions: Vec<(u64, String, i32)>,
     }
 
     pub fn config(&self, view: u64) -> Option<EngineConfig> {
         self.lock().views.get(&view).map(|p| p.config.clone())
-    }
-
-    pub fn destroyed(&self) -> Vec<u64> {
-        self.lock().destroyed.clone()
-    }
-
-    pub fn recovers(&self) -> Vec<(u64, bool)> {
-        self.lock().recovers.clone()
-    }
-
-    pub fn group_recovers(&self) -> Vec<u64> {
-        self.lock().group_recovers.clone()
-    }
-
-    pub fn agents(&self) -> Vec<(u64, String)> {
-        self.lock().agents.clone()
-    }
-
-    pub fn forgets(&self) -> Vec<(u64, String)> {
-        self.lock().forgets.clone()
-    }
-
-    pub fn permissions(&self) -> Vec<(u64, String, i32)> {
-        self.lock().permissions.clone()
     }
 
     /// The `/long` page's scroll offset in `view`.
@@ -190,7 +177,7 @@ impl FakeWeb {
         self.queue.page_state(view, page);
         if !loading {
             let (w, h) = self.size(view);
-            self.queue.frame(view, &self.render(view), w, h);
+            self.queue.frame(view, Rgba(&self.render(view)), w, h);
         }
     }
 
@@ -324,8 +311,12 @@ impl FakeWeb {
         };
         let frame = long_frame(w, h, new);
         let shift = Some([0, 0, w, h, 0, dy]);
-        if dy.abs() >= h || self.queue.frame_delta(view, &frame, w, h, shift, &[rect]) {
-            self.queue.frame(view, &frame, w, h);
+        if dy.abs() >= h
+            || self
+                .queue
+                .frame_delta(view, Rgba(&frame), w, h, shift, &[rect])
+        {
+            self.queue.frame(view, Rgba(&frame), w, h);
         }
     }
 }
@@ -384,7 +375,7 @@ impl Engine for FakeWeb {
     fn refresh(&self, view: u64) {
         let (w, h) = self.size(view);
         if w > 0 && h > 0 && self.lock().views.get(&view).is_some_and(|p| p.finished > 0) {
-            self.queue.frame(view, &self.render(view), w, h);
+            self.queue.frame(view, Rgba(&self.render(view)), w, h);
         }
     }
 
@@ -450,6 +441,10 @@ impl Engine for FakeWeb {
 
     fn set_user_agent(&self, view: u64, agent: &str) {
         self.lock().agents.push((view, agent.to_owned()));
+    }
+
+    fn set_frame_interval(&self, view: u64, interval_us: u32) {
+        self.lock().intervals.push((view, interval_us));
     }
 
     fn notify_forget(&self, view: u64, origin: &str) {

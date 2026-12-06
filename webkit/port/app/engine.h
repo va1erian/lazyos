@@ -88,6 +88,12 @@ public:
     virtual void frame(const uint8_t* /*rgba*/, int /*width*/, int /*height*/) { }
     // Returns non-zero when the owner cannot take the delta (the next frame is a whole one).
     virtual int frameDelta(const uint8_t* /*rgba*/, int /*width*/, int /*height*/, const int* /*scroll*/, const int* /*rects*/, int /*count*/) { return 1; }
+    // The same two straight from what WebKit painted (premultiplied BGRA, `stride` bytes per row), for an owner
+    // that converts the pixels where they land (webd: into the client's slot) instead of taking a converted copy.
+    // frameBgra returns false and frameDeltaBgra -1 when the owner does not take that form (the paint converts
+    // into View::pixels and calls frame/frameDelta instead).
+    virtual bool frameBgra(const uint8_t* /*bgra*/, size_t /*stride*/, int /*width*/, int /*height*/) { return false; }
+    virtual int frameDeltaBgra(const uint8_t* /*bgra*/, size_t /*stride*/, int /*width*/, int /*height*/, const int* /*scroll*/, const int* /*rects*/, int /*count*/) { return -1; }
     virtual void band(int /*docX*/, int /*docY*/, int /*width*/, int /*height*/, const uint8_t* /*rgba*/) { }
     virtual void scrollOffset(int /*x*/, int /*y*/, bool /*atBottom*/) { }
     // The page answered every wheel turn up to `seq` (View::wheel's) and its main frame is scrolled to (x, y)
@@ -620,6 +626,11 @@ void installPaintObserver(View& view);
 // Input counted for the once-a-second INFO:PAINT line (a wheel turn also starts the clock the line's
 // `w2d` is measured with).
 void notePointer(View& view, bool wheel);
+// A key, button, wheel turn or pointer move: for the next half second the view paints at the owner's frame
+// interval (setFrameInterval) instead of every 33 ms.
+void noteInput(View& view);
+// The owner's screen refresh interval in microseconds (webd_engine_frame_interval; 0: the default).
+void setFrameInterval(View& view, int intervalUs);
 // The page's process is gone: the next paint starts from white and covers the whole view.
 void invalidatePaint(View& view);
 // The view is going: its pacer thread is ended and its bitmaps freed.

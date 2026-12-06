@@ -10,11 +10,13 @@
 //! * `service/events.rs`: the engine's news, delivery to clients, client death.
 
 mod calls;
+mod canvas;
 mod create;
 mod deliver;
 mod events;
 mod frame_args;
 mod full;
+mod meter;
 mod notify;
 mod notify_client;
 
@@ -102,6 +104,16 @@ pub enum Note {
     /// Something a full view's page did that the service decided about (`what`: `held`,
     /// `held refused`, `hand-off`, `hand-off refused`, `dialog dismissed`, `toast`, ...).
     Full { view: u64, what: &'static str },
+    /// What the service copied into slots in the last second (`service/meter.rs`): whole frames it
+    /// wrote, whole frames sent from a slot WebKit's thread wrote (`lent`), deltas, and the bytes and
+    /// microseconds of its own writes.
+    Copies {
+        frames: u64,
+        lent: u64,
+        deltas: u64,
+        bytes: u64,
+        us: u64,
+    },
 }
 
 /// The service.
@@ -131,6 +143,8 @@ pub struct Service<E: Engine, F: Fabric> {
     client_toasts: BTreeMap<ClientKey, notify::ClientToasts>,
     /// This turn's pixel buffers, given back to the queue once at its end (`events/spares.rs`).
     spent: Vec<Vec<u8>>,
+    /// The service thread's copies into slots (`Note::Copies`).
+    meter: meter::CopyMeter,
 }
 
 impl<E: Engine, F: Fabric> Service<E, F> {
@@ -153,6 +167,7 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             permissions: BTreeMap::new(),
             client_toasts: BTreeMap::new(),
             spent: Vec::new(),
+            meter: meter::CopyMeter::default(),
         }
     }
 

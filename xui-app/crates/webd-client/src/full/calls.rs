@@ -196,6 +196,16 @@ impl<T: ScopedTransport> FullWebView<T> {
         Ok(())
     }
 
+    /// Pace the view's painting to a screen that refreshes every `interval_us` microseconds while
+    /// the person uses it (webd clamps it to 8 to 33 ms; 0: webd's default, 33 ms). Sent once the
+    /// view is made, and again for a view made again.
+    pub fn set_frame_interval(&mut self, interval_us: u32) -> Result<(), Error> {
+        let view = self.live_view()?;
+        let args = wire::SetFrameIntervalArgs { view, interval_us };
+        let body = wire::encode_set_frame_interval_args(&args).map_err(|_| BAD)?;
+        self.call(wire::METHOD_SETFRAMEINTERVAL, body)
+    }
+
     /// The user agent the next [`create`](FullWebView::create) asks for (`""`: the engine's own).
     pub fn set_created_user_agent(&mut self, user_agent: &str) {
         self.config.user_agent = user_agent.to_owned();

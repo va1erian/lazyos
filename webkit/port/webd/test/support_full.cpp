@@ -205,8 +205,10 @@ int webd_paint_plan(uint64_t view, int* scroll, int* rects, int max, int* count)
     return WEBD_PAINT_DELTA;
 }
 
-int webd_ui_frame_delta(uint64_t view, const uint8_t* rgba, int width, int height, const int* scroll, const int* rects, int count)
+int webd_ui_frame_delta(uint64_t view, const uint8_t* bgra, size_t bgraStride, int width, int height, const int* scroll, const int* rects, int count)
 {
+    const std::vector<uint8_t> converted = toRgba(bgra, bgraStride, width, height);
+    const uint8_t* rgba = converted.data();
     std::lock_guard<std::mutex> hold(lock());
     ViewFacts& f = record(view);
     told(f);

@@ -227,6 +227,12 @@ impl Fx {
         self.call(from, wire::METHOD_SETUSERAGENT, body)
     }
 
+    pub fn set_frame_interval(&mut self, from: Origin, view: u64, interval_us: u32) -> Outcome {
+        let args = wire::SetFrameIntervalArgs { view, interval_us };
+        let body = wire::encode_set_frame_interval_args(&args).unwrap();
+        self.call(from, wire::METHOD_SETFRAMEINTERVAL, body)
+    }
+
     pub fn set_blocking(
         &mut self,
         from: Origin,

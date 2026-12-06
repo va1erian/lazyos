@@ -7,6 +7,12 @@
 //! slot is never painted into, replaced or taken back, except by [`Slots::detach_all`] when the view
 //! changes size and every slot is the wrong size at once.
 //!
+//! A free frame slot may also be *lent*: the service gave its memory to WebKit's thread, which writes
+//! the next whole frame straight into it (`events::canvas`). A lent slot counts as busy for the client
+//! (it cannot release it or attach over it) and as free for a frame (`has_free`); the service turns it
+//! busy when it sends the frame ([`Slots::hand_out`]) or free again when it takes it back
+//! ([`Slots::unlend`]).
+//!
 //! Pure: the memory `M` is whatever the caller keeps per slot (a mapping in the service, a number
 //! in the fuzz test), so the rules are tested without a fabric.
 
@@ -27,6 +33,8 @@ struct Slot<M> {
     /// the client declared.
     bytes: u64,
     busy: bool,
+    /// Lent to WebKit's thread (`busy` is set too, so nothing else hands it out).
+    lent: bool,
 }
 
 /// A view's slots.
@@ -55,6 +63,7 @@ impl<M> Slots<M> {
             memory,
             bytes,
             busy: false,
+            lent: false,
         });
         Ok(())
     }
@@ -79,11 +88,50 @@ impl<M> Slots<M> {
         Some(index)
     }
 
-    /// Give a busy slot back (it is free again) and report whether it was busy; a free, empty or
-    /// out-of-range slot is left alone.
+    /// Lend the lowest free frame slot (see the module): its number.
+    pub fn lend(&mut self) -> Option<usize> {
+        let index = self.acquire()?;
+        if let Some(Some(slot)) = self.slots.get_mut(index) {
+            slot.lent = true;
+        }
+        Some(index)
+    }
+
+    /// The frame slot lent now, if any.
+    pub fn lent(&self) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|slot| slot.lent))
+    }
+
+    /// A lent slot is free again (taken back unused).
+    pub fn unlend(&mut self, index: usize) -> bool {
+        match self.slots.get_mut(index) {
+            Some(Some(slot)) if slot.lent => {
+                slot.lent = false;
+                slot.busy = false;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A lent slot holds a frame now sent to the client: it is the client's (busy) until released.
+    pub fn hand_out(&mut self, index: usize) -> bool {
+        match self.slots.get_mut(index) {
+            Some(Some(slot)) if slot.lent => {
+                slot.lent = false;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Give a busy slot back (it is free again) and report whether it was busy; a free, lent, empty or
+    /// out-of-range slot is left alone (a lent slot is not the client's to release).
     pub fn release(&mut self, index: usize) -> bool {
         match self.slots.get_mut(index) {
-            Some(Some(slot)) if slot.busy => {
+            Some(Some(slot)) if slot.busy && !slot.lent => {
                 slot.busy = false;
                 true
             }
@@ -99,8 +147,10 @@ impl<M> Slots<M> {
         }
     }
 
-    /// Drop every slot, busy ones too (the view's size changed or the view ended).
+    /// Drop every slot, busy ones too (the view's size changed or the view ended). A lent slot must
+    /// have been taken back from WebKit's thread first (`EventQueue::reclaim`): its memory goes too.
     pub fn detach_all(&mut self) {
+        debug_assert!(self.lent().is_none(), "a lent slot was not taken back");
         self.slots.iter_mut().for_each(|slot| *slot = None);
     }
 
@@ -120,12 +170,12 @@ impl<M> Slots<M> {
         }
     }
 
-    /// Whether a frame could be placed now (a frame slot is free).
+    /// Whether a frame could be placed now (a frame slot is free or lent).
     pub fn has_free(&self) -> bool {
         self.slots[..SLOTS_PER_VIEW]
             .iter()
             .flatten()
-            .any(|slot| !slot.busy)
+            .any(|slot| !slot.busy || slot.lent)
     }
 
     /// Slots attached, and how many of them are busy.
@@ -186,6 +236,28 @@ mod tests {
             slots.attach(SLOTS_WITH_BANDS, 4, 1),
             Err(AttachError::OutOfRange)
         );
+    }
+
+    #[test]
+    fn a_lent_slot_is_neither_released_nor_replaced_by_the_client_and_counts_as_free() {
+        let mut slots = Slots::default();
+        slots.attach(0, (), 1).unwrap();
+        slots.attach(1, (), 1).unwrap();
+        assert_eq!(slots.acquire(), Some(0));
+        assert_eq!(slots.lend(), Some(1));
+        assert_eq!(slots.lent(), Some(1));
+        assert!(!slots.release(1), "the client cannot release a lent slot");
+        assert_eq!(slots.attach(1, (), 1), Err(AttachError::Busy));
+        assert!(slots.has_free(), "a lent slot takes the next frame");
+        assert_eq!(slots.acquire(), None);
+        assert!(slots.hand_out(1));
+        assert_eq!(slots.lent(), None);
+        assert!(!slots.has_free());
+        assert!(slots.release(1), "the client's now");
+        assert_eq!(slots.lend(), Some(1));
+        assert!(slots.unlend(1) && !slots.unlend(1));
+        assert!(!slots.hand_out(1), "only a lent slot is handed out");
+        assert_eq!(slots.acquire(), Some(1));
     }
 
     #[test]

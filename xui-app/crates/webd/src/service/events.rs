@@ -40,6 +40,7 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         self.now_ms = now_ms;
         let drained = self.queue.drain();
         self.deliver(drained);
+        self.offer_canvases();
         self.queue.give_back(std::mem::take(&mut self.spent));
         // The first turn only starts the clock: a view made a moment ago needs no probe yet.
         let due = self
@@ -55,6 +56,9 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         self.retry_refreshes();
         self.expire_held();
         self.toast_news();
+        if let Some(note) = self.meter.due(now_ms) {
+            self.note(note);
+        }
     }
 
     /// The engine itself is gone (its process exited): every view is lost, reason `Other`.
@@ -73,6 +77,7 @@ impl<E: Engine, F: Fabric> Service<E, F> {
 
     fn deliver(&mut self, drained: Drained) {
         let Drained {
+            slot_frames,
             states,
             scrolls,
             frames,
@@ -109,6 +114,11 @@ impl<E: Engine, F: Fabric> Service<E, F> {
                 y,
             });
             self.event_to_live(id, view_wire::METHOD_WHEELDONE, body);
+        }
+        for (id, frame) in slot_frames {
+            if !self.deliver_slot_frame(id, frame) {
+                self.queue.lose_base(id);
+            }
         }
         for (id, frame) in frames {
             self.deliver_frame(id, frame, None);
@@ -213,25 +223,48 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             });
             return false;
         }
-        let Some(slot) = view.slots.acquire() else {
-            view.want_frame();
+        let Some(slot) = self.free_slot(id) else {
+            if let Some(view) = self.views.any_mut(id) {
+                view.want_frame();
+            }
             self.note(Note::FrameDropped {
                 view: id,
                 why: "no free slot",
             });
             return false;
         };
+        let Some(view) = self.views.any_mut(id) else {
+            return false;
+        };
         match view.slots.memory_mut(slot) {
-            Some(memory) if memory.capacity() >= frame.rgba.len() => memory.write(&frame.rgba),
+            Some(memory) if memory.capacity() >= frame.rgba.len() => {
+                let start = std::time::Instant::now();
+                memory.write(&frame.rgba);
+                self.meter.copied(true, frame.rgba.len(), start);
+            }
             _ => {
                 view.slots.release(slot);
                 view.want_frame();
                 return false;
             }
         }
+        self.announce_frame(id, slot, (frame.width as u32, frame.height as u32), offset)
+    }
+
+    /// Tell the client that `slot` (busy, holding a whole frame of `size`) is its newest picture; on a
+    /// full queue the slot is free again and the picture owed. `true` when the client was told.
+    pub(super) fn announce_frame(
+        &mut self,
+        id: u64,
+        slot: usize,
+        size: (u32, u32),
+        offset: Option<Offset>,
+    ) -> bool {
+        let Some(view) = self.views.any_mut(id) else {
+            return false;
+        };
         view.seq += 1;
         let (channel, seq, full) = (view.channel, view.seq, view.full.is_some());
-        let size = (frame.width as u32, frame.height as u32);
         let body = if full {
             view_wire::encode_frame_args(&frame_args(id, slot, seq, size, None, offset))
         } else {
@@ -244,6 +277,11 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             })
         };
         let Ok(body) = body else {
+            if let Some(view) = self.views.any_mut(id) {
+                view.slots.release(slot);
+                view.seq -= 1;
+                view.want_frame();
+            }
             return false;
         };
         match self.send(id, channel, wire::METHOD_FRAME, body) {
@@ -280,6 +318,10 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         }
         view.lost = Some(reason);
         view.lost_unsent = true;
+        self.take_back_canvas(id);
+        let Some(view) = self.views.any_mut(id) else {
+            return;
+        };
         view.slots.detach_all();
         self.note(Note::ViewLost { view: id, reason });
         self.tell_lost(id);
@@ -383,6 +425,8 @@ impl<E: Engine, F: Fabric> Service<E, F> {
     /// client's endpoint closes. An unlabelled client with no view left loses its group numbers; the last view
     /// of a process key releases the key's group.
     pub(super) fn drop_view(&mut self, id: u64, why: &'static str) {
+        // Nothing may write into its slots once they unmap.
+        self.take_back_canvas(id);
         let Some(view) = self.views.remove(id) else {
             return;
         };

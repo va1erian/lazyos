@@ -347,6 +347,12 @@ impl LazyOSBackend {
         self.scale.get()
     }
 
+    /// The screen's refresh interval in nanoseconds (`GetOutput.refresh_millihz`, 60 Hz when the
+    /// compositor did not say): what a client that paints on its own clock (webd) paces to.
+    pub fn refresh_interval_ns(&self) -> u64 {
+        self.pacer.borrow().interval_ns()
+    }
+
     /// The DPI every window of this app runs at: `96 * scale`.
     pub fn dpi(&self) -> u32 {
         uitheme::dpi_for(self.scale.get())

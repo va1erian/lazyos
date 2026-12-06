@@ -8,6 +8,7 @@
 //! engine paints a whole frame next. A delta that arrives while a whole frame is still waiting is
 //! applied to that frame here, so the service sends one picture, not a frame and a chain.
 
+use super::pixels::Pixels;
 use super::spares::Spares;
 use super::FrameNow;
 use crate::limits::DELTAS_KEPT;
@@ -65,7 +66,8 @@ pub fn fits(rgba: &[u8], width: i32, height: i32, rect: [i32; 4]) -> bool {
 /// Copy the `rect` of a whole `width`-wide RGBA frame out, row by row; `None` if it does not fit
 /// (the queue itself cuts into reused buffers, `Spares::cut`).
 pub fn cut(rgba: &[u8], width: i32, height: i32, rect: [i32; 4]) -> Option<Vec<u8>> {
-    fits(rgba, width, height, rect).then(|| Spares::default().cut(rgba, width as usize * 4, rect))
+    fits(rgba, width, height, rect)
+        .then(|| Spares::default().cut(Pixels::Rgba(rgba), width as usize, rect))
 }
 
 /// Move the part of `frame` inside `shift`'s area by its offset, as a client does: what leaves the
@@ -105,13 +107,16 @@ pub fn apply_patch(frame: &mut FrameNow, patch: &Patch) {
     }
 }
 
-/// Copy `rect` of the whole frame `rgba` (as wide as `frame`) over the same place in `frame`.
-fn copy_rect(frame: &mut FrameNow, rgba: &[u8], rect: [i32; 4]) {
+/// Copy `rect` of the whole frame `pixels` (as wide as `frame`) over the same place in `frame`.
+fn copy_rect(frame: &mut FrameNow, pixels: Pixels<'_>, rect: [i32; 4]) {
     let [x, y, w, h] = rect.map(|v| v.max(0) as usize);
-    let stride = frame.width as usize * 4;
+    let width = frame.width as usize;
+    let mut line = Vec::with_capacity(w * 4);
     for row in y..y + h {
-        let start = row * stride + x * 4;
-        frame.rgba[start..start + w * 4].copy_from_slice(&rgba[start..start + w * 4]);
+        line.clear();
+        pixels.extend_row(width, x, row, w, &mut line);
+        let start = (row * width + x) * 4;
+        frame.rgba[start..start + w * 4].copy_from_slice(&line);
     }
 }
 
@@ -127,17 +132,49 @@ impl Pictures {
         self.staged = Some(offset);
     }
 
-    /// A whole frame: it replaces everything waiting and gives deltas a base again.
-    pub fn post_whole(&mut self, spares: &mut Spares, rgba: &[u8], width: i32, height: i32) {
+    /// The offset named for the next post, taken.
+    pub fn take_staged(&mut self) -> Option<Offset> {
+        self.staged.take()
+    }
+
+    /// The size of the picture deltas apply to.
+    pub fn base(&self) -> Option<(i32, i32)> {
+        self.base
+    }
+
+    /// Refuse deltas until a whole frame.
+    pub fn drop_base(&mut self) {
+        self.base = None;
+    }
+
+    /// A whole frame was written elsewhere (a lent slot, `canvas`): everything waiting here is
+    /// superseded and deltas have a base again. Returns the offset named for it.
+    pub fn supersede(&mut self, spares: &mut Spares, width: i32, height: i32) -> Option<Offset> {
+        give_deltas(spares, std::mem::take(&mut self.update.deltas));
+        if let Some((frame, _)) = self.update.whole.take() {
+            spares.keep(frame.rgba);
+        }
+        self.bytes = 0;
+        self.base = Some((width, height));
+        self.staged.take()
+    }
+
+    /// A whole frame: it replaces everything waiting and gives deltas a base again. The caller
+    /// checked `pixels.holds(width, height)`.
+    pub fn post_whole(&mut self, spares: &mut Spares, pixels: Pixels<'_>, width: i32, height: i32) {
         let offset = self.staged.take();
         // The deltas this frame supersedes go back first: their buffers may hold it.
         give_deltas(spares, std::mem::take(&mut self.update.deltas));
+        let bytes = width as usize * height as usize * 4;
         let mut buffer = match self.update.whole.take() {
             Some((frame, _)) => frame.rgba,
-            None => spares.take(rgba.len()),
+            None => spares.take(bytes),
         };
         buffer.clear();
-        buffer.extend_from_slice(rgba);
+        buffer.reserve(bytes);
+        for row in 0..height as usize {
+            pixels.extend_row(width as usize, 0, row, width as usize, &mut buffer);
+        }
         let frame = FrameNow {
             width,
             height,
@@ -152,7 +189,7 @@ impl Pictures {
     pub fn post_delta(
         &mut self,
         spares: &mut Spares,
-        rgba: &[u8],
+        pixels: Pixels<'_>,
         width: i32,
         height: i32,
         shift: Option<[i32; 6]>,
@@ -160,7 +197,9 @@ impl Pictures {
     ) -> bool {
         let offset = self.staged.take();
         if self.base != Some((width, height))
-            || !rects.iter().all(|rect| fits(rgba, width, height, *rect))
+            || !rects
+                .iter()
+                .all(|rect| pixels.holds_rect(width, height, *rect))
         {
             self.base = None;
             return true;
@@ -171,7 +210,7 @@ impl Pictures {
                 apply_shift(frame, shift);
             }
             for rect in rects {
-                copy_rect(frame, rgba, *rect);
+                copy_rect(frame, pixels, *rect);
             }
             if offset.is_some() {
                 *whole_offset = offset;
@@ -189,12 +228,11 @@ impl Pictures {
             self.base = None;
             return true;
         }
-        let stride = width as usize * 4;
         let patches = rects
             .iter()
             .map(|rect| Patch {
                 rect: *rect,
-                rgba: spares.cut(rgba, stride, *rect),
+                rgba: spares.cut(pixels, width as usize, *rect),
             })
             .collect();
         self.bytes += bytes;
@@ -229,6 +267,7 @@ impl Pictures {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Pixels::Rgba;
 
     fn frame(w: i32, h: i32, fill: impl Fn(i32, i32) -> u8) -> Vec<u8> {
         let mut out = Vec::new();
@@ -245,13 +284,16 @@ mod tests {
         let mut p = Pictures::default();
         let mut s = Spares::default();
         let rgba = frame(4, 4, |_, _| 1);
-        assert!(p.post_delta(&mut s, &rgba, 4, 4, None, &[[0, 0, 1, 1]]));
-        p.post_whole(&mut s, &rgba, 4, 4);
+        assert!(p.post_delta(&mut s, Rgba(&rgba), 4, 4, None, &[[0, 0, 1, 1]]));
+        p.post_whole(&mut s, Rgba(&rgba), 4, 4);
         p.take();
-        assert!(!p.post_delta(&mut s, &rgba, 4, 4, None, &[[0, 0, 1, 1]]));
-        assert!(p.post_delta(&mut s, &rgba, 5, 4, None, &[]), "another size");
+        assert!(!p.post_delta(&mut s, Rgba(&rgba), 4, 4, None, &[[0, 0, 1, 1]]));
         assert!(
-            p.post_delta(&mut s, &rgba, 4, 4, None, &[]),
+            p.post_delta(&mut s, Rgba(&rgba), 5, 4, None, &[]),
+            "another size"
+        );
+        assert!(
+            p.post_delta(&mut s, Rgba(&rgba), 4, 4, None, &[]),
             "refused until a whole frame"
         );
     }
@@ -261,11 +303,11 @@ mod tests {
         let mut p = Pictures::default();
         let mut s = Spares::default();
         let rgba = frame(4, 4, |_, _| 1);
-        p.post_whole(&mut s, &rgba, 4, 4);
+        p.post_whole(&mut s, Rgba(&rgba), 4, 4);
         p.take();
-        assert!(p.post_delta(&mut s, &rgba, 4, 4, None, &[[3, 3, 2, 1]]));
+        assert!(p.post_delta(&mut s, Rgba(&rgba), 4, 4, None, &[[3, 3, 2, 1]]));
         assert!(
-            p.post_delta(&mut s, &rgba, 4, 4, None, &[[0, 0, 1, 1]]),
+            p.post_delta(&mut s, Rgba(&rgba), 4, 4, None, &[[0, 0, 1, 1]]),
             "the base is gone"
         );
     }
@@ -275,12 +317,12 @@ mod tests {
         let mut p = Pictures::default();
         let mut s = Spares::default();
         let rgba = frame(4, 4, |x, y| (x + 4 * y) as u8);
-        p.post_whole(&mut s, &rgba, 4, 4);
+        p.post_whole(&mut s, Rgba(&rgba), 4, 4);
         p.take();
         p.stage_offset((0, 7, false));
         assert!(!p.post_delta(
             &mut s,
-            &rgba,
+            Rgba(&rgba),
             4,
             4,
             Some([0, 0, 4, 4, 0, -1]),
@@ -292,10 +334,10 @@ mod tests {
         assert_eq!(update.deltas[0].offset, Some((0, 7, false)));
         assert_eq!(update.deltas[0].patches[0].rgba, rgba[48..64].to_vec());
         for _ in 0..DELTAS_KEPT {
-            assert!(!p.post_delta(&mut s, &rgba, 4, 4, None, &[[0, 0, 1, 1]]));
+            assert!(!p.post_delta(&mut s, Rgba(&rgba), 4, 4, None, &[[0, 0, 1, 1]]));
         }
         assert!(
-            p.post_delta(&mut s, &rgba, 4, 4, None, &[[0, 0, 1, 1]]),
+            p.post_delta(&mut s, Rgba(&rgba), 4, 4, None, &[[0, 0, 1, 1]]),
             "too far behind"
         );
         assert!(p.take().deltas.is_empty());
@@ -306,12 +348,12 @@ mod tests {
         let mut p = Pictures::default();
         let mut s = Spares::default();
         let old = frame(4, 4, |_, y| y as u8);
-        p.post_whole(&mut s, &old, 4, 4);
+        p.post_whole(&mut s, Rgba(&old), 4, 4);
         // The page scrolled up by one row: rows move up, the last row is repainted.
         let new = frame(4, 4, |_, y| y as u8 + 1);
         assert!(!p.post_delta(
             &mut s,
-            &new,
+            Rgba(&new),
             4,
             4,
             Some([0, 0, 4, 4, 0, -1]),

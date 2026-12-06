@@ -61,7 +61,7 @@ public:
     void linkClicked(const char* url) override;
     // Whole frames only; a view that is not visible gets none (its page still runs).
     int paintPlan(int*, int*, int, int* count) override;
-    void frame(const uint8_t* rgba, int width, int height) override;
+    bool frameBgra(const uint8_t* bgra, size_t stride, int width, int height) override;
     void scrollOffset(int x, int y, bool atBottom) override;
 
 private:
@@ -120,10 +120,11 @@ int Sink::paintPlan(int*, int*, int, int* count)
     return m_slot.visible && !m_slot.dead ? kPaintFull : kPaintNothing;
 }
 
-void Sink::frame(const uint8_t* rgba, int width, int height)
+bool Sink::frameBgra(const uint8_t* bgra, size_t stride, int width, int height)
 {
     if (!m_slot.dead && m_slot.visible)
-        webd_ui_frame(m_slot.id, rgba, width, height);
+        webd_ui_frame(m_slot.id, bgra, stride, width, height);
+    return true;
 }
 
 void Sink::scrollOffset(int x, int y, bool atBottom)

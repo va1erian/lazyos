@@ -6,7 +6,7 @@
 
 use std::ffi::{c_char, c_int};
 
-use super::{sink, text};
+use super::{bgra_pixels, sink, text};
 use crate::events::rules::PaintPlan;
 use crate::events::PageNow;
 
@@ -192,11 +192,12 @@ pub unsafe extern "C" fn webd_paint_plan(
 /// Non-zero: refused (the engine paints a whole frame next).
 ///
 /// # Safety
-/// `rgba` valid for `width * height * 4` bytes, `scroll` NULL or six ints, `rects` `count * 4` ints.
+/// `bgra` valid for `(height - 1) * stride + width * 4` bytes, `scroll` NULL or six ints, `rects` `count * 4` ints.
 #[no_mangle]
 pub unsafe extern "C" fn webd_ui_frame_delta(
     view: u64,
-    rgba: *const u8,
+    bgra: *const u8,
+    stride: usize,
     width: c_int,
     height: c_int,
     scroll: *const c_int,
@@ -207,9 +208,10 @@ pub unsafe extern "C" fn webd_ui_frame_delta(
         return 1;
     };
     // SAFETY: forwarded from the header's contract.
-    let (Some(pixels), list) = (unsafe { pixels(rgba, width, height) }, unsafe {
-        rects_of(rects, count)
-    }) else {
+    let (Some(pixels), list) = (
+        unsafe { bgra_pixels(bgra, stride, width, height) },
+        unsafe { rects_of(rects, count) },
+    ) else {
         return 1;
     };
     let shift = (!scroll.is_null()).then(|| {

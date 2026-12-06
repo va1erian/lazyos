@@ -14,8 +14,8 @@ use crate::fabric::{errno, Fabric};
 use crate::fullconfig::{self, Rules};
 use crate::ident::ClientKey;
 use crate::limits::{
-    EVENT_TEXT_BYTES, EXCEPTIONS_MAX, EXCEPTION_BYTES_MAX, LIST_NAME_BYTES_MAX, RULES_BYTES_MAX,
-    URL_BYTES_MAX,
+    EVENT_TEXT_BYTES, EXCEPTIONS_MAX, EXCEPTION_BYTES_MAX, FRAME_INTERVAL_MAX_US,
+    FRAME_INTERVAL_MIN_US, LIST_NAME_BYTES_MAX, RULES_BYTES_MAX, URL_BYTES_MAX,
 };
 
 const NOT_GIVEN: Refusal = Refusal::new(errno::EACCES, "the view was not made with that");
@@ -35,6 +35,14 @@ fn check_list(list: &str) -> Result<(), Refusal> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
     fine.then_some(())
         .ok_or(Refusal::new(errno::EINVAL, "bad list name"))
+}
+
+/// The paint interval an app asked for, within what webd paints at (0 stays 0: the default).
+fn frame_interval(interval_us: u32) -> u32 {
+    match interval_us {
+        0 => 0,
+        us => us.clamp(FRAME_INTERVAL_MIN_US, FRAME_INTERVAL_MAX_US),
+    }
 }
 
 /// A blocking exception: a host name, lower case.
@@ -132,6 +140,8 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             }
             wire::METHOD_DETACHSLOTS => {
                 let args = wire::decode_detach_slots_args(body).map_err(bad)?;
+                live(&mut self.views, client, true, args.view)?;
+                self.take_back_canvas(args.view);
                 let view = live(&mut self.views, client, true, args.view)?;
                 // As `Resize` does, without a new size: the picture is whole again when the app attaches
                 // slots and asks for it. Frames up to the last one sent were painted into the slots that
@@ -149,6 +159,12 @@ impl<E: Engine, F: Fabric> Service<E, F> {
                     return Err(NOT_GIVEN);
                 }
                 self.engine.set_user_agent(args.view, &args.user_agent);
+            }
+            wire::METHOD_SETFRAMEINTERVAL => {
+                let args = wire::decode_set_frame_interval_args(body).map_err(bad)?;
+                live(&mut self.views, client, true, args.view)?;
+                self.engine
+                    .set_frame_interval(args.view, frame_interval(args.interval_us));
             }
             wire::METHOD_DOWNLOADCANCEL => {
                 let args = wire::decode_download_cancel_args(body).map_err(bad)?;
