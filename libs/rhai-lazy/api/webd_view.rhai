@@ -314,6 +314,18 @@ fn set_user_agent(view, user_agent) {
     msg::connect("os.lazy.webd.view.v1").invoke("SetUserAgent", [view, user_agent])
 }
 
+/// `SetFrameInterval(view: U64, interval_us: U32) -> ()`
+///
+/// The screen's refresh interval, in microseconds, for the view's paint
+/// clock: while the view is on show and the person is using it (a key, a
+/// button, the wheel or the pointer in the last half second) webd paints
+/// at most once per interval, else at most every 33 ms as before. 0
+/// restores that default. webd clamps the interval to 8 to 33 ms (120 to
+/// 30 Hz). Any scope; the app sends it when the view is made.
+fn set_frame_interval(view, interval_us) {
+    msg::connect("os.lazy.webd.view.v1").invoke("SetFrameInterval", [view, interval_us])
+}
+
 // Not callable from a script (the request carries a channel, buffer
 // or ring): CreateView, AttachSlot, LoadHtml, BlockingCompile.
 

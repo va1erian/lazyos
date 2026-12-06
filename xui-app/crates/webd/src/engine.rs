@@ -135,6 +135,9 @@ pub trait Engine {
     /// `webd_engine_set_user_agent`: from the view's next load on, `agent` is its user agent; empty
     /// restores the one the view was made with.
     fn set_user_agent(&self, _view: u64, _agent: &str) {}
+    /// `webd_engine_frame_interval`: paint the view at most every `interval_us` microseconds while
+    /// the person uses it (0: the engine's default). The service clamped it.
+    fn set_frame_interval(&self, _view: u64, _interval_us: u32) {}
     /// `webd_engine_notify_forget`: `origin` is `default` again for the page (WebKit's record is the
     /// context's, host-wide). `view` is the one the request came through.
     fn notify_forget(&self, _view: u64, _origin: &str) {}

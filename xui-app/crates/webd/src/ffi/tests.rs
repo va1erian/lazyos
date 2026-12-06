@@ -291,9 +291,10 @@ fn engine_calls_reach_the_c_functions_and_callbacks_reach_the_sink() {
     unsafe {
         webd_ui_state(5, c"Title".as_ptr(), 1, 2, std::ptr::null());
         webd_ui_scroll(5, 3, 4, 1);
-        webd_ui_frame(5, [9u8; 16].as_ptr(), 2, 2);
-        webd_ui_frame(5, std::ptr::null(), 2, 2);
-        webd_ui_frame(5, [9u8; 16].as_ptr(), 0, 2);
+        webd_ui_frame(5, [9u8; 16].as_ptr(), 8, 2, 2);
+        webd_ui_frame(5, std::ptr::null(), 8, 2, 2);
+        webd_ui_frame(5, [9u8; 16].as_ptr(), 8, 0, 2);
+        webd_ui_frame(5, [9u8; 16].as_ptr(), 4, 2, 2);
         webd_ui_link_clicked(5, c"https://example.com/".as_ptr());
         webd_ui_clipboard_write(5, c"copied".as_ptr());
         webd_ui_view_lost(6, 2);
@@ -311,8 +312,13 @@ fn engine_calls_reach_the_c_functions_and_callbacks_reach_the_sink() {
         ("Title", true, 2, "")
     );
     assert_eq!(drained.scrolls[&5], (3, 4, true));
-    assert_eq!(drained.frames[&5].rgba, vec![9; 16]);
-    assert_eq!(drained.frames.len(), 1, "a NULL or empty frame is ignored");
+    // WebKit's BGRA arrives as opaque RGBA.
+    assert_eq!(drained.frames[&5].rgba, [9, 9, 9, 255].repeat(4));
+    assert_eq!(
+        drained.frames.len(),
+        1,
+        "a NULL or empty frame, or a stride under a row, is ignored"
+    );
     assert_eq!(
         drained.once,
         vec![

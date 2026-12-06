@@ -56,6 +56,7 @@ fn rig_with(permissions: Vec<(String, NotifyAnswer)>) -> Rig {
             Box::new(move |channel| channels.borrow_mut().push(channel))
         },
         wake: Box::new(|| {}),
+        frame_interval_us: 16_667,
     };
     let transport = TestTransport::full(&web.world, 7);
     let engine = RemoteEngine::new(transport, Arc::clone(&mailbox), options);
@@ -226,6 +227,24 @@ fn recover_and_forget_reach_webd() {
     let view = rig.view();
     assert_eq!(rig.web.web.recovers(), vec![(view, true)]);
     assert_eq!(rig.web.web.forgets(), vec![(view, "https://a.test".into())]);
+}
+
+#[test]
+fn every_view_made_is_told_the_screens_refresh_interval() {
+    // Why: webd paints a page in use at the screen's rate only once the app says what it is, and a
+    // view made again (another agent, webd restarted) starts at the default.
+    let rig = rig();
+    rig.engine.resize(64, 48);
+    rig.open("/page2");
+    let first = rig.view();
+    rig.engine.set_user_agent("Mozilla/5.0 (A)");
+    rig.pump();
+    let second = rig.view();
+    assert_ne!(second, first);
+    assert_eq!(
+        rig.web.web.intervals(),
+        vec![(first, 16_667), (second, 16_667)]
+    );
 }
 
 #[test]

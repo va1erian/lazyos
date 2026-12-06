@@ -970,6 +970,7 @@ webd's full views (docs/webd-plan.md sections 3.3 to 3.5 and 4, phase P2
 | `recover_group(view)` | `RecoverGroup(view: U64) -> ()` | Like `Recover` without a reload, for a view that shares its web process |
 | `detach_slots(view)` | `DetachSlots(view: U64) -> (seq: U64)` | Detach every slot of the view, as `Resize` does, without resizing it |
 | `set_user_agent(view, user_agent)` | `SetUserAgent(view: U64, user_agent: String) -> ()` | Change the user agent the page's requests and `navigator.userAgent` |
+| `set_frame_interval(view, interval_us)` | `SetFrameInterval(view: U64, interval_us: U32) -> ()` | The screen's refresh interval, in microseconds, for the view's paint |
 | `new_view_config()` | struct `ViewConfig` | a `ViewConfig` at its zero value |
 | `new_rect()` | struct `Rect` | a `Rect` at its zero value |
 | `new_shift()` | struct `Shift` | a `Shift` at its zero value |

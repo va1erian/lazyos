@@ -249,6 +249,11 @@ void webd_engine_set_user_agent(uint64_t view, const char* agent)
     });
 }
 
+void webd_engine_frame_interval(uint64_t view, uint32_t intervalUs)
+{
+    withFullView(view, [intervalUs](Slot&, View& v) { setFrameInterval(v, static_cast<int>(intervalUs)); });
+}
+
 void webd_engine_notify_forget(uint64_t view, const char* origin)
 {
     // WebKit's record is the context's: the call is host-wide, the view only proves the caller has a full one.

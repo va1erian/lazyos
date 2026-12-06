@@ -543,6 +543,13 @@ pub const METHOD_SETUSERAGENT_DEADLINE: libmessenger::client::Deadline = libmess
 /// Whether a client resends `SetUserAgent` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_SETUSERAGENT_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `SetFrameInterval` method id.
+pub const METHOD_SETFRAMEINTERVAL: u32 = 47;
+/// How long a client waits for `SetFrameInterval`'s reply: at most 5000 ms (`deadline` in the `.midl`).
+pub const METHOD_SETFRAMEINTERVAL_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(5000);
+/// Whether a client resends `SetFrameInterval` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_SETFRAMEINTERVAL_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 /// `Frame` method id.
 pub const METHOD_FRAME: u32 = 100;
 /// `State` method id.
@@ -1798,6 +1805,42 @@ pub fn decode_set_user_agent_args(body: &[u8]) -> Result<SetUserAgentArgs, Error
             }
             2 => {
                 out.user_agent = field.as_str()?.into();
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The screen's refresh interval, in microseconds, for the view's paint
+/// clock: while the view is on show and the person is using it (a key, a
+/// button, the wheel or the pointer in the last half second) webd paints
+/// at most once per interval, else at most every 33 ms as before. 0
+/// restores that default. webd clamps the interval to 8 to 33 ms (120 to
+/// 30 Hz). Any scope; the app sends it when the view is made.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetFrameIntervalArgs {
+    pub view: u64,
+    pub interval_us: u32,
+}
+
+pub fn encode_set_frame_interval_args(value: &SetFrameIntervalArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u64(1, value.view)?;
+    target.u32(2, value.interval_us)?;
+    Ok(target.finish())
+}
+
+pub fn decode_set_frame_interval_args(body: &[u8]) -> Result<SetFrameIntervalArgs, Error> {
+    let mut out = SetFrameIntervalArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.view = field.as_u64()?;
+            }
+            2 => {
+                out.interval_us = field.as_u32()?;
             }
             _ => {}
         }
@@ -3496,6 +3539,29 @@ impl<T: libmessenger::client::Transport> Client<T> {
             ?;
         Ok(())
     }
+
+    /// The screen's refresh interval, in microseconds, for the view's paint
+    /// clock: while the view is on show and the person is using it (a key, a
+    /// button, the wheel or the pointer in the last half second) webd paints
+    /// at most once per interval, else at most every 33 ms as before. 0
+    /// restores that default. webd clamps the interval to 8 to 33 ms (120 to
+    /// 30 Hz). Any scope; the app sends it when the view is made.
+    ///
+    /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn set_frame_interval(&self, view: u64, interval_us: u32) -> Result<(), ClientError> {
+        self.set_frame_interval_within(view, interval_us, METHOD_SETFRAMEINTERVAL_DEADLINE)
+    }
+
+    /// [`Self::set_frame_interval`] with the caller's deadline instead of the IDL's.
+    pub fn set_frame_interval_within(&self, view: u64, interval_us: u32, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_set_frame_interval_args(&SetFrameIntervalArgs { view, interval_us }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_SETFRAMEINTERVAL, wire_body, wire_objects, within, METHOD_SETFRAMEINTERVAL_RETRY)
+            ?;
+        Ok(())
+    }
 }
 
 #[cfg(feature = "webd_view_v1_server")]
@@ -3654,6 +3720,14 @@ pub trait Server {
     /// a view only). `user_agent` is printable ASCII, at most 256 bytes; ""
     /// restores the agent the view was made with.
     fn set_user_agent(&mut self, cx: &libmessenger::server::Caller, view: u64, user_agent: alloc::string::String) -> Result<(), libmessenger::server::Fault>;
+
+    /// The screen's refresh interval, in microseconds, for the view's paint
+    /// clock: while the view is on show and the person is using it (a key, a
+    /// button, the wheel or the pointer in the last half second) webd paints
+    /// at most once per interval, else at most every 33 ms as before. 0
+    /// restores that default. webd clamps the interval to 8 to 33 ms (120 to
+    /// 30 Hz). Any scope; the app sends it when the view is made.
+    fn set_frame_interval(&mut self, cx: &libmessenger::server::Caller, view: u64, interval_us: u32) -> Result<(), libmessenger::server::Fault>;
 }
 
 #[cfg(feature = "webd_view_v1_server")]
@@ -3867,6 +3941,12 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.set_user_agent(&cx, args.view, args.user_agent), |()| Ok(Vec::new()))
+        }
+        METHOD_SETFRAMEINTERVAL if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_set_frame_interval_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.set_frame_interval(&cx, args.view, args.interval_us), |()| Ok(Vec::new()))
         }
         _ if id == INTERFACE_ID => libmessenger::server::unknown_method(id, method),
         _ => libmessenger::server::wrong_interface(id, method),

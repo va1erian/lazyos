@@ -167,3 +167,8 @@ pub const NOTIFY_TEXT_BYTES: usize = 16 << 10;
 pub const TOASTS_PER_CLIENT: usize = 5;
 pub const CLIENT_TOAST_BURST: u64 = 3;
 pub const CLIENT_TOAST_REFILL_MS: u64 = 2000;
+
+/// `SetFrameInterval`: the shortest and longest paint interval an app may ask for (120 and 30 Hz).
+/// A faster screen is painted at 120 Hz at most: each frame costs WebKit's thread a whole paint.
+pub const FRAME_INTERVAL_MIN_US: u32 = 8_333;
+pub const FRAME_INTERVAL_MAX_US: u32 = 33_333;

@@ -49,6 +49,11 @@ impl Pacer {
         }
     }
 
+    /// The screen's refresh interval in nanoseconds.
+    pub fn interval_ns(&self) -> u64 {
+        self.interval_ns
+    }
+
     /// `None` when `window` may present at `now`, else the time it may.
     pub fn wait(&self, window: u64, now: u64) -> Option<u64> {
         let next = self.last.get(&window)?.saturating_add(self.interval_ns);

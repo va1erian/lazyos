@@ -78,7 +78,10 @@ long long nowUs()
 
 struct Mode {
     bool legacy { false };
+    // The gap between two paints when the person is not using the view (webd's default), and whether a
+    // probe image fixed it (paint-mode file): a fixed gap ignores the owner's frame interval.
     long long minIntervalUs { 33000 };
+    bool fixed { false };
     // Probe images keep the picture the owner should have and compare it with a whole paint now
     // and then (see "the check" below).
     bool verify { false };
@@ -101,8 +104,10 @@ const Mode& mode()
         if (fgets(text, sizeof(text), file)) {
             if (!strncmp(text, "legacy", 6)) {
                 m.legacy = true;
+                m.fixed = true;
                 m.minIntervalUs = 0;
             } else if (!strncmp(text, "fast:", 5)) {
+                m.fixed = true;
                 m.minIntervalUs = std::max(0L, std::min(1000L, atol(text + 5))) * 1000LL;
             }
         }
@@ -190,16 +195,35 @@ struct ScrollOffset {
     bool atBottom { false };
 };
 
-// WKRunLoop has no timer, so a thread sleeps the gap and posts the paint; a view has one, started the
-// first time a paint has to wait, and ended when the view is destroyed (releasePaint).
+// WKRunLoop has no timer, so a thread waits for the paint's due time and posts it; a view has one,
+// started the first time a paint has to wait, and ended when the view is destroyed (releasePaint). The
+// wait is a timed condition on CLOCK_MONOTONIC, not a sleep: a paint that becomes due sooner (the person
+// started typing or scrolling) moves the deadline forward and wakes it (the kernel's deadline timer
+// ends the wait when due, not at the next 10 ms tick).
 struct Pacer {
+    Pacer()
+    {
+        pthread_condattr_t attr;
+        pthread_condattr_init(&attr);
+        pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+        pthread_cond_init(&cond, &attr);
+        pthread_condattr_destroy(&attr);
+    }
+    ~Pacer() { pthread_cond_destroy(&cond); }
+    Pacer(const Pacer&) = delete;
+    Pacer& operator=(const Pacer&) = delete;
+
     pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-    pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
-    long long delayUs { -1 };
+    pthread_cond_t cond;
+    // When the waiting paint is due (nowUs's clock); -1: no paint waits here.
+    long long deadlineUs { -1 };
     bool started { false };
     bool stopping { false };
     pthread_t thread { };
 };
+
+// Input in the last half second counts as the person using the view: paints follow the screen then.
+constexpr long long kInputRecentUs = 500000;
 
 } // namespace
 
@@ -223,6 +247,10 @@ struct PaintState {
     Shadow shadow;
     ScrollOffset latestScroll, paintedScroll;
     std::vector<uint8_t> bandPixels;
+    // The owner's screen refresh interval (setFrameInterval; 0: none given) and the last key, button,
+    // wheel turn or pointer move (0: none yet).
+    long long frameIntervalUs { 0 };
+    long long lastInputUs { 0 };
     Pacer pacer;
 };
 
@@ -527,54 +555,82 @@ void* pacerMain(void* argument)
 {
     auto* state = static_cast<PaintState*>(argument);
     Pacer& pacer = state->pacer;
+    pthread_mutex_lock(&pacer.mutex);
     for (;;) {
-        pthread_mutex_lock(&pacer.mutex);
-        while (pacer.delayUs < 0 && !pacer.stopping)
+        while (pacer.deadlineUs < 0 && !pacer.stopping)
             pthread_cond_wait(&pacer.cond, &pacer.mutex);
-        if (pacer.stopping) {
-            pthread_mutex_unlock(&pacer.mutex);
-            return nullptr;
+        if (pacer.stopping)
+            break;
+        const long long due = pacer.deadlineUs;
+        if (nowUs() < due) {
+            // Woken early (a sooner deadline, or a spurious wake) or timed out: look again either way.
+            timespec at { static_cast<time_t>(due / 1000000), static_cast<long>(due % 1000000) * 1000 };
+            pthread_cond_timedwait(&pacer.cond, &pacer.mutex, &at);
+            continue;
         }
-        const long long delay = pacer.delayUs;
-        pacer.delayUs = -1;
+        pacer.deadlineUs = -1;
         pthread_mutex_unlock(&pacer.mutex);
-        if (delay > 0)
-            usleep(static_cast<useconds_t>(delay));
         WKRunLoopCallOnMainThread(paintNow, reinterpret_cast<void*>(static_cast<intptr_t>(state->viewId)));
+        pthread_mutex_lock(&pacer.mutex);
     }
+    pthread_mutex_unlock(&pacer.mutex);
+    return nullptr;
 }
 
-void paintAfter(View& v, long long delayUs)
+// The paint waits in the pacer until `dueUs`; false when no thread could be started (paint now).
+bool paintAt(PaintState& state, long long dueUs)
 {
-    PaintState& state = ps(v);
     Pacer& pacer = state.pacer;
     if (!pacer.started) {
-        if (pthread_create(&pacer.thread, nullptr, pacerMain, &state) != 0) {
-            WKRunLoopCallOnMainThread(paintNow, reinterpret_cast<void*>(static_cast<intptr_t>(v.id)));
-            return;
-        }
+        if (pthread_create(&pacer.thread, nullptr, pacerMain, &state) != 0)
+            return false;
         pacer.started = true;
     }
     pthread_mutex_lock(&pacer.mutex);
-    pacer.delayUs = delayUs;
+    pacer.deadlineUs = dueUs;
     pthread_cond_signal(&pacer.cond);
+    pthread_mutex_unlock(&pacer.mutex);
+    return true;
+}
+
+// A paint waiting in the pacer is due at `dueUs` if that is sooner. A paint already posted to the run
+// loop (no deadline) is left alone: moving it would paint twice.
+void bringForward(PaintState& state, long long dueUs)
+{
+    Pacer& pacer = state.pacer;
+    if (!pacer.started)
+        return;
+    pthread_mutex_lock(&pacer.mutex);
+    if (pacer.deadlineUs >= 0 && dueUs < pacer.deadlineUs) {
+        pacer.deadlineUs = dueUs;
+        pthread_cond_signal(&pacer.cond);
+    }
     pthread_mutex_unlock(&pacer.mutex);
 }
 
-// A paint will run, now or after the gap; one at a time, however many reports arrive meanwhile.
+// The gap between two paints now: the screen's refresh interval while the person uses the view, webd's
+// default (33 ms) otherwise, and whatever a probe image fixed.
+long long intervalUs(const PaintState& state, long long now)
+{
+    if (mode().fixed || !state.frameIntervalUs || !state.lastInputUs)
+        return mode().minIntervalUs;
+    return now - state.lastInputUs < kInputRecentUs ? state.frameIntervalUs : mode().minIntervalUs;
+}
+
+// A paint will run, now or when due; one at a time, however many reports arrive meanwhile.
 void requestPaint(View& v, long long now)
 {
     PaintState& state = ps(v);
     if (!state.paint.pendingSinceUs)
         state.paint.pendingSinceUs = now;
-    if (v.paintScheduled)
+    const long long due = state.paint.lastStartUs + intervalUs(state, now);
+    if (v.paintScheduled) {
+        bringForward(state, due);
         return;
+    }
     v.paintScheduled = true;
-    const long long wait = state.paint.lastStartUs + mode().minIntervalUs - now;
-    if (wait <= 0)
+    if (due <= now || !paintAt(state, due))
         WKRunLoopCallOnMainThread(paintNow, reinterpret_cast<void*>(static_cast<intptr_t>(v.id)));
-    else
-        paintAfter(v, wait);
 }
 
 // A report arrived (a rectangle needs display, or an update): counted, and a paint is on its way.
@@ -771,11 +827,28 @@ void viewNeedsDisplay(WKViewRef, WKRect rect, const void* clientInfo)
     noteReport(v, nowUs());
 }
 
+void noteInput(View& v)
+{
+    PaintState& state = ps(v);
+    const long long now = nowUs();
+    state.lastInputUs = now;
+    // A paint already waiting at the slower rate is due at the screen's now.
+    if (v.paintScheduled)
+        bringForward(state, state.paint.lastStartUs + intervalUs(state, now));
+}
+
+void setFrameInterval(View& v, int intervalUs)
+{
+    // webd clamped it (8.3 to 33.3 ms); anything else here is the default.
+    ps(v).frameIntervalUs = intervalUs >= 1000 && intervalUs <= 1000000 ? intervalUs : 0;
+}
+
 void notePointer(View& v, bool wheel)
 {
     PaintState& state = ps(v);
     const long long now = nowUs();
     report(v, now);
+    noteInput(v);
     if (!wheel) {
         ++state.stats.mice;
         return;

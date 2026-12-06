@@ -4647,6 +4647,16 @@ pub static INTERFACES: &[Interface] = &[
                 objects: &[],
             },
             Method {
+                name: "SetFrameInterval",
+                id: 47,
+                oneway: false,
+                event: false,
+                doc: "The screen's refresh interval, in microseconds, for the view's paint\nclock: while the view is on show and the person is using it (a key, a\nbutton, the wheel or the pointer in the last half second) webd paints\nat most once per interval, else at most every 33 ms as before. 0\nrestores that default. webd clamps the interval to 8 to 33 ms (120 to\n30 Hz). Any scope; the app sends it when the view is made.",
+                params: &[Field { name: "view", id: 1, ty: Ty::U64 }, Field { name: "interval_us", id: 2, ty: Ty::U32 }],
+                returns: &[],
+                objects: &[],
+            },
+            Method {
                 name: "Frame",
                 id: 100,
                 oneway: true,

@@ -270,6 +270,10 @@ void webd_engine_recover_group(uint64_t view);
 // made with neither user_agent nor user_agent_suffix: WebKit's site-specific quirks are on for it and would put their fixed
 // agent on every request whatever is set here (the service allows the call for such views never).
 void webd_engine_set_user_agent(uint64_t view, const char* agent);
+// SetFrameInterval: the owner's screen refresh interval in microseconds (webd clamped it to 8333..33333; 0 is the
+// default). While the person uses the view (input in the last half second) it is painted at most that often,
+// else at most every 33 ms.
+void webd_engine_frame_interval(uint64_t view, uint32_t intervalUs);
 // Forgets the profile's decision about `origin`: the pages of that site get Notification.permission "default"
 // again (WebKit's record is the context's, so host-wide, as for webd_engine_notify_permission). `view` is the
 // full view the request came through; an unknown or light view ignores the call.

@@ -636,6 +636,30 @@ Returns `()`.
 let result = sys::webd_view::set_user_agent(view, user_agent);
 ```
 
+### `set_frame_interval(view, interval_us)`
+
+`SetFrameInterval(view: U64, interval_us: U32) -> ()`
+
+The screen's refresh interval, in microseconds, for the view's paint
+clock: while the view is on show and the person is using it (a key, a
+button, the wheel or the pointer in the last half second) webd paints
+at most once per interval, else at most every 33 ms as before. 0
+restores that default. webd clamps the interval to 8 to 33 ms (120 to
+30 Hz). Any scope; the app sends it when the view is made.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `view` | `U64` | int |
+| `interval_us` | `U32` | int |
+
+Returns `()`.
+
+```rhai
+let result = sys::webd_view::set_frame_interval(view, interval_us);
+```
+
 Not callable from a script (the request carries a kernel object): `CreateView`, `AttachSlot`, `LoadHtml`, `BlockingCompile`.
 
 ## Types

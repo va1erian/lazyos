@@ -101,6 +101,7 @@ reply with the standard error field (id 15).
 | RecoverGroup | 44 | sync | `(view: U64) -> ()` |
 | DetachSlots | 45 | sync | `(view: U64) -> (seq: U64)` |
 | SetUserAgent | 46 | sync | `(view: U64, user_agent: String) -> ()` |
+| SetFrameInterval | 47 | sync | `(view: U64, interval_us: U32) -> ()` |
 | Frame | 100 | event | `(view: U64, slot: U32, seq: U64, width: U32, height: U32, whole: Bool, shift: Option<Shift>, rects: Array<Rect>, offset_x: I32, offset_y: I32, at_bottom: Bool) -> ()` |
 | State | 101 | event | `(view: U64, title: String, loading: Bool, finished: U32, error: String, url: String, committed_url: String, can_back: Bool, can_forward: Bool, progress: U32, secure: Bool, commits: U32) -> ()` |
 | Scroll | 102 | event | `(view: U64, x: I32, y: I32, at_bottom: Bool) -> ()` |
@@ -162,6 +163,7 @@ reply with the standard error field (id 15).
 | RecoverGroup | this interface | - | 5000 ms | never |
 | DetachSlots | this interface | - | 5000 ms | never |
 | SetUserAgent | this interface | - | 5000 ms | never |
+| SetFrameInterval | this interface | - | 5000 ms | never |
 
 ## Objects
 

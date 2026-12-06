@@ -264,6 +264,10 @@ impl Engine for FfiEngine {
     fn set_user_agent(&self, view: u64, agent: &str) {
         calls::set_user_agent(view, agent)
     }
+
+    fn set_frame_interval(&self, view: u64, interval_us: u32) {
+        calls::frame_interval(view, interval_us)
+    }
     fn notify_forget(&self, view: u64, origin: &str) {
         calls::notify_forget(view, origin)
     }
