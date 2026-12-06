@@ -7,41 +7,44 @@
 //! says so (`st_nlink` 1 afterwards, which is what WebKit's blob cache reads
 //! to tell an unreferenced blob).
 //!
-//! Whether a file has another name is decided and acted on under a lock of
-//! the filesystem holding it, [`names_lock`], which every `unlink`, `rename`
-//! and `link` holds: two unlinks of a file's two names racing would otherwise
-//! each see the other name and both remove theirs, freeing a file that is
-//! still open. Only filesystems that can hold links take one (a user-space
-//! filesystem's round trip never holds up another mount), and filesystems
-//! share a few locks by their address.
+//! Whether a file has another name is decided and acted on under the names
+//! lock of the filesystem holding it (`vfs/nameslock.rs`), held exclusive by
+//! every `unlink`, `rename`, `rmdir` and `link` ([`names_lock`]): two
+//! unlinks of a file's two names racing would otherwise each see the other
+//! name and both remove theirs, freeing a file that is still open. On a
+//! filesystem called without the mount table, every checked operation holds
+//! it shared from its walk through its call, and an open holds it shared
+//! until its file is registered ([`names_shared`]), so neither meets a name
+//! change halfway. Each filesystem instance has its own, so a stalled
+//! volume's unlink never holds up another's.
 
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::{canonical, find, forget_name, Inode};
-use crate::fs::vfs::{FsError, Id};
-use crate::task::relax::{YieldGuard, YieldMutex};
+use crate::fs::vfs::{FsError, Id, NamesGuard};
 
 /// Source of unique hidden names; never reused within a boot.
 static NEXT_ORPHAN: AtomicU64 = AtomicU64::new(1);
 
-/// Held while a name is taken from a file that may be open (see the module
-/// docs), one per filesystem modulo their number. Taken before either mount
-/// table's lock, never inside one, and never two at once.
-static NAMES: [YieldMutex<()>; 8] = [const { YieldMutex::named("open-names", ()) }; 8];
+/// Hold the names of the filesystem holding `path` exclusive for the length
+/// of one name change; `None` for a filesystem without a names lock or a
+/// path no mount holds. Taken before either mount table's lock, never inside
+/// one, and never two at once. The path is looked up in the Linux ABI table,
+/// native callers' too: like [`canonical`], this assumes both tables mount
+/// the same instances at the same points (the configured layout), or a
+/// native and a Linux unlink of one file could take different locks.
+pub(in crate::fs) fn names_lock(path: &str) -> Option<NamesGuard> {
+    NamesGuard::exclusive(crate::fs::nodes::abi_fs_arc(path)?)
+}
 
-/// Hold the lock of the filesystem holding `path` for the length of one name
-/// change; `None` for a filesystem whose files have no stable nodes (no links
-/// there, nothing to decide) or a path no mount holds. The path is looked up
-/// in the Linux ABI table, native callers' too: like [`canonical`], this
-/// assumes both tables mount the same instances at the same points (the
-/// configured layout), or a native and a Linux unlink of one file could take
-/// different locks.
-pub(in crate::fs) fn names_lock(path: &str) -> Option<YieldGuard<'static, ()>> {
-    let (fs, stable) = crate::fs::nodes::abi_fs_of(path)?;
-    // The instance's address, past its alignment bits, picks the lock.
-    stable.then(|| NAMES[(fs >> 4) % NAMES.len()].lock())
+/// Hold the names of the filesystem holding `path` shared (only one called
+/// without the mount table has to): an open holds it until its file is in
+/// the registry, so an unlink deciding whether the file is open never runs
+/// between the two.
+pub(in crate::fs) fn names_shared(path: &str) -> Option<NamesGuard> {
+    NamesGuard::shared(crate::fs::nodes::abi_fs_arc(path)?)
 }
 
 /// `dir/.unlinked-<n>` beside `path`, so the caller's rights to unlink `path`

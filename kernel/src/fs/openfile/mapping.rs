@@ -305,7 +305,9 @@ impl Drop for Inode {
 /// without nodes come here (FUSE, the overlay, FAT). On FUSE, which is called
 /// with no table held, a truncate may land between the size and the write
 /// and the write extends the file again, as a daemon's own file could be
-/// changed behind it anyway; the others never park in between.
+/// changed behind it anyway; the others never park in between. A file still
+/// open writes by its current name ([`Inode::write_named`]); the pages of a
+/// closed one go to the name it had at its close.
 fn write_by_name(path: &str, offset: u64, data: &[u8]) -> Result<usize, FsError> {
     crate::fs::abi_with(|vfs| {
         let size = vfs.stat(Id::ROOT, path)?.size;
@@ -409,11 +411,17 @@ impl Inode {
         match &self.node {
             Some(node) => node.flush_page(offset, data, wait),
             None if !wait => None,
-            None => Some(
-                self.name()
-                    .and_then(|path| write_by_name(&path, offset, data)),
-            ),
+            None => Some(self.write_named(offset, data)),
         }
+    }
+
+    /// Write `data` at `offset` by the name the file has when the write
+    /// lands: the names are held shared first, so no rename moves the name
+    /// between reading it and writing (which would put this file's pages
+    /// into whatever took the old name).
+    fn write_named(&self, offset: u64, data: &[u8]) -> Result<usize, FsError> {
+        let _names = super::names_shared(&self.name()?);
+        write_by_name(&self.name()?, offset, data)
     }
 
     fn read_raw(&self, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {

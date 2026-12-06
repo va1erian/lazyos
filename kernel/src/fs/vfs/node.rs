@@ -125,7 +125,7 @@ impl Vfs {
     /// has no nodes.
     pub fn open_node(&self, id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
         let path = Path::parse(path);
-        let pin = self.settled(|layout| {
+        let (pin, _names) = self.guarded_hold(&path, |layout| {
             let meta = self.check_path(id, &path, mask)?;
             if meta.kind != FileKind::File {
                 return Err(FsError::IsDir);
@@ -151,7 +151,7 @@ impl Vfs {
         // The metadata and the instance must come from one layout: a mount
         // between the two would pair one filesystem's inode with another's
         // key.
-        self.settled(|layout| {
+        self.guarded(&path, |layout| {
             let meta = self.stat_path(&path)?;
             let table = self.lock();
             if table.layout() != layout {
@@ -162,13 +162,11 @@ impl Vfs {
         })
     }
 
-    /// The filesystem instance holding `path` ([`Node::fs_key`]) and whether
-    /// its nodes are its files ([`Filesystem::stable_nodes`]).
-    pub fn fs_of(&self, path: &str) -> Option<(usize, bool)> {
+    /// The filesystem instance holding `path` itself (its names lock).
+    pub fn fs_arc(&self, path: &str) -> Option<Arc<dyn Filesystem>> {
         let table = self.lock();
         let (mount, _) = table.resolve_mount(&Path::parse(path)).ok()?;
-        let fs = &table.mounts[mount].fs;
-        Some((fs_key(fs), fs.stable_nodes()))
+        Some(Arc::clone(&table.mounts[mount].fs))
     }
 
     /// Record `meta` as the current metadata of `path` (after a write through

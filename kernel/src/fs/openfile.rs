@@ -71,7 +71,7 @@ pub use names::paths_under;
 pub(in crate::fs) use names::{forget_name, retarget};
 pub(crate) use registry::content_changed;
 use registry::{find, release, share_inode};
-pub(super) use unlink::{displace, names_lock, unlink_open, Displaced};
+pub(super) use unlink::{displace, names_lock, names_shared, unlink_open, Displaced};
 use unlink::{hidden_name, orphan};
 mod rmdir;
 use image::Role;
@@ -240,7 +240,10 @@ impl OpenFile {
     ) -> Result<Arc<OpenFile>, FsError> {
         let shown = String::from(path);
         let path = canonical(path);
-        // Access was checked by the caller; the node is opened as root.
+        // Access was checked by the caller; the node is opened as root. No
+        // unlink or rename of the name comes between the open and the
+        // registration (`names_shared`).
+        let _names = names_shared(&path);
         let node = super::nodes::abi_open_node(Id::ROOT, &path, 0)?;
         let role = if writable { Role::Writer } else { Role::Reader };
         let inode = share_inode(path, shown, node, role)?;

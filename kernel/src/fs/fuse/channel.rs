@@ -41,8 +41,14 @@ pub(super) fn transact(
     } else {
         REQUEST_TICKS
     };
-    let deadline = now() + ticks;
-    // Take the request slot.
+    // Take the request slot. Requests queue here (they no longer queue on a
+    // mount table), so the wait is bounded by the slot's progress, not by
+    // this request's own budget: while the slot keeps changing hands within
+    // `ticks`, the daemon is answering and a queued request waits on. A slot
+    // that stops moving fails the request, and only a request's own wait
+    // for its reply counts toward the provider's death.
+    let mut slot_deadline = now() + ticks;
+    let mut last_tag = None;
     let tag = loop {
         {
             let mut state = slot.state.lock();
@@ -70,12 +76,18 @@ pub(super) fn transact(
                 state.stats.requests += 1;
                 break request.tag;
             }
+            if last_tag != Some(state.next_tag) {
+                last_tag = Some(state.next_tag);
+                slot_deadline = now() + ticks;
+            }
         }
-        if now() >= deadline {
+        if now() >= slot_deadline {
             return Err(FsError::Io);
         }
-        wait(slot, &slot.idle, deadline);
+        wait(slot, &slot.idle, slot_deadline);
     };
+    // The reply's budget starts once the request is the daemon's to answer.
+    let deadline = now() + ticks;
     slot.work.notify_all();
     let result = await_reply(slot, epoch, tag, deadline, out);
     slot.idle.notify_one();

@@ -9,6 +9,7 @@ mod coherence;
 mod eject;
 mod hostile;
 mod io;
+mod queued;
 mod sys;
 mod term;
 mod unlocked;
@@ -354,6 +355,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("fuse_media_mounts_live_under_media", io::media_mounts),
     ("fuse_unregister_and_remount", io::unregister_and_remount),
     ("fuse_stress", io::stress),
+    (
+        "fuse_queued_requests_outwait_a_slow_daemon",
+        queued::queued_requests_outwait_a_slow_daemon,
+    ),
     (
         "fuse_remote_change_expires",
         coherence::remote_change_expires,

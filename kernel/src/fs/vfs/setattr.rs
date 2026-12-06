@@ -22,7 +22,7 @@ impl Vfs {
         // permission bits say: a confined label's read-only grant is not a
         // licence to `chmod` what it can read.
         super::confine_gate(id, &path, crate::ipc::confine::Access::Write)?;
-        self.settled(|layout| {
+        self.guarded(&path, |layout| {
             let meta = self.check_path(id, &path, 0)?;
             self.apply_attr(id, &path, meta, request, layout)
         })
@@ -38,7 +38,7 @@ impl Vfs {
         // Not asked again for the name, but a confined label still needs a
         // write grant on it to change an attribute.
         super::confine_gate(id, &path, crate::ipc::confine::Access::Write)?;
-        self.settled(|layout| {
+        self.guarded(&path, |layout| {
             let meta = self.stat_path(&path)?;
             self.apply_attr(id, &path, meta, request, layout)
         })
@@ -46,7 +46,7 @@ impl Vfs {
 
     /// Authorize `request` against `meta`, hand the change to the backend, and
     /// refresh the caches with what it reports. `Ok(None)`: the mounts moved
-    /// since `layout`, start again ([`Vfs::settled`]).
+    /// since `layout`, start again ([`Vfs::guarded`]).
     fn apply_attr(
         &self,
         id: Id,
@@ -68,7 +68,7 @@ impl Vfs {
         // every cached inode number below `path` is stale then.
         let mut table = self.lock();
         if let Some((mount, rel)) = table.same(path, &pin) {
-            let fresh = table.fresh(mount, &pin);
+            let fresh = table.fresh(mount, &pin, path);
             table.invalidate_mount_path(mount, &rel);
             if let (true, Ok(updated)) = (fresh, &result) {
                 table.insert_cache(mount, &rel, *updated);

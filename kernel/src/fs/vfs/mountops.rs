@@ -56,7 +56,7 @@ impl Vfs {
     #[cfg_attr(not(lazyos_tests), allow(dead_code))] // the suites' fsync; the kernel uses `flush_target`
     pub fn flush(&self, id: Id, path: &str) -> Result<(), FsError> {
         let path = Path::parse(path);
-        let pin = self.settled(|layout| {
+        let (pin, _names) = self.guarded_hold(&path, |layout| {
             self.check_path(id, &path, 0)?;
             self.pin_in(&path, layout, false)
         })?;
@@ -69,7 +69,7 @@ impl Vfs {
     /// file alone, where the backend can ([`Filesystem::flush_node`]).
     pub fn flush_target(&self, id: Id, path: &str, whole: bool) -> Result<FlushTarget, FsError> {
         let path = Path::parse(path);
-        let pin = self.settled(|layout| {
+        let pin = self.guarded(&path, |layout| {
             self.check_path(id, &path, 0)?;
             self.pin_in(&path, layout, false)
         })?;
@@ -110,7 +110,7 @@ impl Vfs {
     /// [`Vfs::flush`], the path only has to resolve.
     pub fn statfs(&self, id: Id, path: &str) -> Result<StatFs, FsError> {
         let path = Path::parse(path);
-        let pin = self.settled(|layout| {
+        let (pin, _names) = self.guarded_hold(&path, |layout| {
             self.check_path(id, &path, 0)?;
             self.pin_in(&path, layout, false)
         })?;

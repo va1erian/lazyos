@@ -67,6 +67,7 @@ mod link;
 mod meta;
 mod mountops;
 mod names;
+mod nameslock;
 mod node;
 mod path;
 mod setattr;
@@ -79,6 +80,7 @@ pub use filesystem::Filesystem;
 pub use flags::MountFlags;
 pub use meta::*;
 pub use mountops::{flush_all, writeback};
+pub use nameslock::{NamesGuard, NamesLock};
 pub use node::{Node, NodeId};
 pub use path::Path;
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the rules, for unit tests
@@ -155,15 +157,22 @@ impl Vfs {
     /// Metadata for `path`, checking search on every ancestor directory. The
     /// final node needs no access bit (`stat(2)` semantics).
     pub fn stat(&self, id: Id, path: &str) -> Result<Meta, FsError> {
-        let path = Path::parse(path);
-        self.check_path(id, &path, 0)
+        self.check(id, path, 0)
     }
 
     /// Check `mask` on `path` itself (ancestors always need search). Used by
     /// `openat` for write access and by `access(2)`.
+    ///
+    /// The answer comes from the walk alone, so it is given only when no
+    /// mount change covering `path` landed during the walk: one that parked
+    /// across an unmount and a mount at the same point would otherwise
+    /// answer from the new filesystem with ancestors checked on the old.
     pub fn check(&self, id: Id, path: &str, mask: u8) -> Result<Meta, FsError> {
         let path = Path::parse(path);
-        self.check_path(id, &path, mask)
+        self.guarded(&path, |layout| {
+            let meta = self.check_path(id, &path, mask)?;
+            Ok(self.still_in(&path, layout).then_some(meta))
+        })
     }
 
     /// Walk ancestors for search and the path itself for `mask`.

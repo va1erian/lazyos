@@ -66,6 +66,12 @@ pub trait Filesystem: Send + Sync {
         false
     }
 
+    /// This instance's names lock (`vfs/nameslock.rs`): needed by a
+    /// filesystem called without the table and by one with stable nodes.
+    fn names(&self) -> Option<&super::NamesLock> {
+        None
+    }
+
     /// [`Filesystem::read`] by node. A node whose file is gone (deleted, or
     /// its inode reused) is [`FsError::NotFound`].
     fn read_node(&self, _node: NodeId, _offset: u64, _buf: &mut [u8]) -> Result<usize, FsError> {

@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use super::threads::{finish_thread, run};
 use super::*;
 
-static CROSS: Stall = Stall::new();
+pub(super) static CROSS: Stall = Stall::new();
 /// The table the parked lookup goes through.
 static B: spin::Mutex<Option<Arc<Vfs>>> = spin::Mutex::new(None);
 /// What the parked lookup answered: 0 nothing yet, 1 the file, 2 not found,

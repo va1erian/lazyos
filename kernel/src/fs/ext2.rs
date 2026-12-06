@@ -21,7 +21,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use super::hidden;
-use super::vfs::FsError;
+use super::vfs::{FsError, NamesLock};
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 
 mod cache;
@@ -55,6 +55,8 @@ pub struct Ext2 {
     /// On a provider disk: the kernel task never writes back, the volume's
     /// users do ([`deferred`]).
     deferred: Option<deferred::Deferred>,
+    /// Taken exclusive by unlink, rename, rmdir and link (`openfile`).
+    names: NamesLock,
 }
 
 impl Ext2 {
@@ -117,6 +119,7 @@ impl Ext2 {
             gate: volio::Gate::named_fair("ext2", ()),
             io: shared,
             deferred: defer.then(|| deferred::Deferred::new(device.is_writable())),
+            names: NamesLock::new(),
         })
     }
 

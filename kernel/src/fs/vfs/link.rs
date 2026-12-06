@@ -37,7 +37,8 @@ impl Vfs {
         if new.is_root() {
             return Err(FsError::Exists);
         }
-        let (pin, to_rel) = self.settled(|layout| self.linkable(id, &old, &new, layout))?;
+        let ((pin, to_rel), _names) =
+            self.guarded_hold(&new, |layout| self.linkable(id, &old, &new, layout))?;
         let linked = self.call(&pin.fs, |fs| fs.link(&pin.rel, &to_rel, id));
         // Even a failure may have raised the count before it gave up (ext2
         // writes the count first), so the cached inode goes either way.

@@ -232,6 +232,7 @@ pub fn vfs_readdir(id: Id, path: &str) -> Result<Vec<DirEntry>, FsError> {
 
 /// Remove an empty directory through the native VFS.
 pub fn vfs_rmdir(id: Id, path: &str) -> Result<(), FsError> {
+    let _names = openfile::names_lock(path);
     let removed = with(|vfs| vfs.rmdir(id, path)).unwrap_or(Err(FsError::NotFound));
     let removed = openfile::rmdir_parked(id, path, removed);
     native_changed(path, Change::Name, &removed);

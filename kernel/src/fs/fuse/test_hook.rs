@@ -66,6 +66,29 @@ mod fake {
         state.reply_cap = 0;
     }
 
+    /// Whether slot `index` is held by a request [`hold_queued`] put there.
+    pub fn held_queued(index: usize) -> bool {
+        let state = SLOTS[index].state.lock();
+        state.busy && state.request.tag == 0
+    }
+
+    /// The request [`hold_queued`] put in slot `index` was answered: the slot
+    /// changes hands, to another such request when `again`, else to nobody.
+    pub fn finish_held(index: usize, again: bool) {
+        let mut state = SLOTS[index].state.lock();
+        state.next_tag += 1;
+        if !again {
+            state.busy = false;
+            state.phase = Phase::Idle;
+        }
+    }
+
+    /// Whether the provider in slot `index` is still alive, and its timeouts.
+    pub fn alive(index: usize) -> (bool, u64) {
+        let state = SLOTS[index].state.lock();
+        (state.alive, state.stats.timeouts)
+    }
+
     /// Whether a request still waits in slot `index` for its daemon.
     pub fn queued(index: usize) -> bool {
         SLOTS[index].state.lock().phase == Phase::Queued

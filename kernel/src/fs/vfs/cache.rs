@@ -112,7 +112,7 @@ impl Vfs {
         let meta = self.call(&pin.fs, |fs| fs.stat(&pin.rel))?;
         let mut table = self.lock();
         if let Some((mount, rel)) = table.same(path, &pin) {
-            if table.fresh(mount, &pin) {
+            if table.fresh(mount, &pin, path) {
                 table.insert_cache(mount, &rel, meta);
             }
         }

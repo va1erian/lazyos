@@ -15,7 +15,7 @@ impl Vfs {
         if path.is_root() {
             return Err(FsError::IsDir);
         }
-        let (pin, mode) = self.settled(|layout| {
+        let ((pin, mode), _names) = self.guarded_hold(&path, |layout| {
             self.check_path(id, &path.parent(), WRITE | EXECUTE)?;
             let mode = mode & !self.umask() & 0o7777;
             Ok(self.pin_in(&path, layout, true)?.map(|pin| (pin, mode)))
@@ -31,7 +31,7 @@ impl Vfs {
         if path.is_root() {
             return Err(FsError::Exists);
         }
-        let (pin, mode) = self.settled(|layout| {
+        let ((pin, mode), _names) = self.guarded_hold(&path, |layout| {
             // A name that is already there is `EEXIST` before it is a question of whether the
             // caller may write the directory above it, as on Linux: programs that make every
             // component of a path (`mkdir -p`, WebKit's `makeAllDirectories`) walk through
@@ -39,7 +39,9 @@ impl Vfs {
             // (no search permission on the way, or a confined label's gate) gets that error
             // instead, so existence is never told to someone who may not see it.
             match self.check_path(id, &path, 0) {
-                Ok(_) => return Err(FsError::Exists),
+                // Only an answer from one layout says the name is there.
+                Ok(_) if self.still_in(&path, layout) => return Err(FsError::Exists),
+                Ok(_) => return Ok(None),
                 Err(FsError::NotFound) => {}
                 Err(error) => return Err(error),
             }
@@ -59,7 +61,9 @@ impl Vfs {
         if path.is_root() {
             return Err(FsError::Access);
         }
-        let pin = self.settled(|layout| self.removable(id, &path, FileKind::File, layout))?;
+        let (pin, _names) = self.guarded_hold(&path, |layout| {
+            self.removable(id, &path, FileKind::File, layout)
+        })?;
         self.call(&pin.fs, |fs| fs.unlink(&pin.rel))?;
         self.lock().settle_drop(&path, &pin);
         Ok(())
@@ -72,7 +76,9 @@ impl Vfs {
         if path.is_root() {
             return Err(FsError::Access);
         }
-        let pin = self.settled(|layout| self.removable(id, &path, FileKind::Dir, layout))?;
+        let (pin, _names) = self.guarded_hold(&path, |layout| {
+            self.removable(id, &path, FileKind::Dir, layout)
+        })?;
         self.call(&pin.fs, |fs| fs.rmdir(&pin.rel))?;
         self.lock().settle_drop(&path, &pin);
         Ok(())
@@ -106,8 +112,9 @@ impl Vfs {
         if from.is_root() || to.is_root() {
             return Err(FsError::Access); // mount roots do not move
         }
-        let Some((pin, to_rel)) = self.settled(|layout| self.renamable(id, &from, &to, layout))?
-        else {
+        let (renamable, _names) =
+            self.guarded_hold(&to, |layout| self.renamable(id, &from, &to, layout))?;
+        let Some((pin, to_rel)) = renamable else {
             return Ok(()); // POSIX: onto itself is a no-op
         };
         self.call(&pin.fs, |fs| fs.rename(&pin.rel, &to_rel))?;

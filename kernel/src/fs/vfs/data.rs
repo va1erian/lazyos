@@ -11,21 +11,27 @@ impl Vfs {
     /// Read a whole file (`offset`-based reads use [`Vfs::read`]).
     pub fn read_file(&self, id: Id, path: &str) -> Result<Vec<u8>, FsError> {
         let path = Path::parse(path);
-        let (meta, pin) = self.settled(|layout| self.open_for(id, &path, READ, layout, false))?;
+        let ((meta, pin), _names) = self.guarded_hold(&path, |layout| {
+            self.open_for(id, &path, READ, layout, false)
+        })?;
         self.call(&pin.fs, |fs| read_whole(fs, &pin.rel, meta.size))
     }
 
     /// Read up to `buf.len()` bytes from `path` at `offset`.
     pub fn read(&self, id: Id, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
         let path = Path::parse(path);
-        let (_, pin) = self.settled(|layout| self.open_for(id, &path, READ, layout, false))?;
+        let ((_, pin), _names) = self.guarded_hold(&path, |layout| {
+            self.open_for(id, &path, READ, layout, false)
+        })?;
         self.call(&pin.fs, |fs| fs.read(&pin.rel, offset, buf))
     }
 
     /// Write `data` to `path` at `offset`, refreshing the cached size.
     pub fn write(&self, id: Id, path: &str, offset: u64, data: &[u8]) -> Result<usize, FsError> {
         let path = Path::parse(path);
-        let (_, pin) = self.settled(|layout| self.open_for(id, &path, WRITE, layout, true))?;
+        let ((_, pin), _names) = self.guarded_hold(&path, |layout| {
+            self.open_for(id, &path, WRITE, layout, true)
+        })?;
         let (written, updated) = self.call(&pin.fs, |fs| {
             let written = fs.write(&pin.rel, offset, data);
             (written, fs.stat(&pin.rel).ok())
@@ -38,7 +44,9 @@ impl Vfs {
     /// Truncate a regular file to `size` bytes, refreshing the cached size.
     pub fn truncate(&self, id: Id, path: &str, size: u64) -> Result<(), FsError> {
         let path = Path::parse(path);
-        let (_, pin) = self.settled(|layout| self.open_for(id, &path, WRITE, layout, true))?;
+        let ((_, pin), _names) = self.guarded_hold(&path, |layout| {
+            self.open_for(id, &path, WRITE, layout, true)
+        })?;
         let (truncated, updated) = self.call(&pin.fs, |fs| {
             let truncated = fs.truncate(&pin.rel, size);
             (truncated, fs.stat(&pin.rel).ok())
@@ -51,7 +59,7 @@ impl Vfs {
     /// List a directory's entries (`.`/`..` are the ABI layer's job).
     pub fn readdir(&self, id: Id, path: &str) -> Result<Vec<DirEntry>, FsError> {
         let path = Path::parse(path);
-        let pin = self.settled(|layout| {
+        let (pin, _names) = self.guarded_hold(&path, |layout| {
             let meta = self.check_path(id, &path, READ)?;
             if meta.kind != FileKind::Dir {
                 return Err(FsError::NotDir);

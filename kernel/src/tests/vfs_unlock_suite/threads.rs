@@ -96,6 +96,9 @@ pub(super) fn run(
         }
         task::idle_ns(monotonic_ns() + 200_000);
     }
+    if timed_out {
+        drain(threads.len());
+    }
     x86_64::instructions::interrupts::disable();
     task::set_priority(task::KERNEL_TASK, PriorityClass::Interactive);
     task::relax::set_test_park(false);
@@ -122,6 +125,20 @@ pub(super) fn run(
         return Err(failure);
     }
     Ok(())
+}
+
+/// After a timeout: free every stall and stop the churn, and give the
+/// threads a moment to leave their filesystem calls, so none is ended inside
+/// one (its call would stay counted in flight for the rest of the boot).
+fn drain(threads: usize) {
+    for stall in super::STALLS {
+        stall.drain();
+    }
+    CHURN.store(0, Ordering::Release);
+    let until = monotonic_ns() + 2_000_000_000;
+    while DONE.load(Ordering::Relaxed) < threads && monotonic_ns() < until {
+        task::idle_ns(monotonic_ns() + 200_000);
+    }
 }
 
 /// Read `/slow/f`: parks inside the stalled filesystem.
@@ -187,8 +204,8 @@ fn parked_case(unlocked: bool) -> Result<(Parked, Arc<dyn Filesystem>), String> 
                 since = monotonic_ns();
                 phase = 1;
             }
-            // Give the other thread 200 ms against the stall.
-            1 if OTHER_DONE.load(Ordering::Acquire) || monotonic_ns() - since > 200_000_000 => {
+            // Give the other thread 1 s against the 3 s stall.
+            1 if OTHER_DONE.load(Ordering::Acquire) || monotonic_ns() - since > 1_000_000_000 => {
                 seen.other_during_stall = OTHER_DONE.load(Ordering::Acquire);
                 seen.busy_unmount = vfs.try_unmount("/slow");
                 STALL.release();
@@ -343,7 +360,7 @@ extern "C" fn soak_worker() -> ! {
 
 /// The soak's `/w`: opted in and napping too, but never unmounted, so every
 /// answer on it must be right (the unlocked path under real concurrency).
-static WSTALL: Stall = Stall::new();
+pub(super) static WSTALL: Stall = Stall::new();
 
 /// Soak: four workers across three mounts while `/slow` naps in every call
 /// and is unmounted (busy) and mounted again 150 times, and `/w` naps in

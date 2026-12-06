@@ -40,13 +40,13 @@
 //! with its last pin. [`calls_in_flight`] counts the pins being called, so a
 //! test can see none leaked.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::cache::{CacheStats, Dentry};
-use super::{Filesystem, FsError, Meta, MountFlags, Path, Vfs};
+use super::{Filesystem, FsError, Meta, MountFlags, NamesGuard, Path, Vfs};
 use crate::fs::waits;
 use crate::task::relax::YieldGuard;
 
@@ -72,7 +72,15 @@ pub(super) struct Table {
     pub(super) umask: u16,
     /// Bumped by every mount and unmount.
     layout: u64,
+    /// The last few mount and unmount points with the layout each made: an
+    /// operation restarts only for a change covering its own path, so churn
+    /// on one mount never costs another's callers `EIO` ([`Table::moved`]).
+    changes: VecDeque<(u64, Path)>,
 }
+
+/// How many mount changes [`Table::changes`] remembers; an operation that
+/// saw more go by restarts.
+const CHANGES_KEPT: usize = 32;
 
 /// The state of a table's cache for one filesystem when a call began.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -131,6 +139,7 @@ impl Table {
             stats: CacheStats::default(),
             umask: 0o022,
             layout: 0,
+            changes: VecDeque::new(),
         }
     }
 
@@ -144,6 +153,7 @@ impl Table {
         if self.mounts.iter().any(|mount| mount.point == point) {
             return Err(FsError::Exists);
         }
+        self.note_change(point.clone());
         self.mounts.push(Mount {
             point,
             fs,
@@ -151,23 +161,46 @@ impl Table {
             gen: 0,
         });
         self.stats.mounts = self.mounts.len();
-        self.layout += 1;
         Ok(())
     }
 
     /// Remove mount `index` and drop the caches (indices shift).
     pub(super) fn remove_mount(&mut self, index: usize) {
-        self.mounts.remove(index);
+        let gone = self.mounts.remove(index);
+        self.note_change(gone.point);
         self.dentry.clear();
         self.inodes.clear();
         self.stats.mounts = self.mounts.len();
         self.stats.invalidations += 1;
-        self.layout += 1;
     }
 
     /// The layout number (see the module docs).
     pub(super) fn layout(&self) -> u64 {
         self.layout
+    }
+
+    fn note_change(&mut self, point: Path) {
+        self.layout += 1;
+        if self.changes.len() == CHANGES_KEPT {
+            self.changes.pop_front();
+        }
+        self.changes.push_back((self.layout, point));
+    }
+
+    /// Whether a mount or unmount since layout `since` covers `path` (its
+    /// point is `path` or an ancestor), or more changed than are remembered.
+    /// A change elsewhere leaves `path`'s walk, mount and caches as they
+    /// were.
+    pub(super) fn moved(&self, path: &Path, since: u64) -> bool {
+        if self.layout == since {
+            return false;
+        }
+        let remembered = self.changes.front().is_some_and(|(at, _)| *at <= since + 1);
+        !remembered
+            || self
+                .changes
+                .iter()
+                .any(|(at, point)| *at > since && path.starts_with(point))
     }
 
     /// The index of the first mount of the filesystem instance mount `mount`
@@ -254,9 +287,11 @@ impl Table {
         Arc::ptr_eq(&self.mounts[mount].fs, &pin.fs).then_some((mount, rel))
     }
 
-    /// Whether nothing moved on mount `mount` since `pin` was taken.
-    pub(super) fn fresh(&self, mount: usize, pin: &Pin) -> bool {
-        self.token(mount) == pin.token
+    /// Whether nothing moved on mount `mount` (holding `path`) since `pin`
+    /// was taken.
+    pub(super) fn fresh(&self, mount: usize, pin: &Pin, path: &Path) -> bool {
+        let now = self.token(mount);
+        now.gen == pin.token.gen && !self.moved(path, pin.token.layout)
     }
 
     /// After a mutation of `path` through `pin` that produced `meta`: record
@@ -273,7 +308,7 @@ impl Table {
             return;
         };
         match meta {
-            Some(meta) if self.fresh(mount, pin) => self.insert_cache(mount, &rel, meta),
+            Some(meta) if self.fresh(mount, pin, path) => self.insert_cache(mount, &rel, meta),
             _ => self.invalidate_mount_path(mount, &rel),
         }
         if parent {
@@ -321,26 +356,10 @@ impl Vfs {
         }
     }
 
-    /// Run `op` until it completes in one layout: it gets the layout it
-    /// started in and answers `Ok(None)` when [`Vfs::pin_in`] found the
-    /// mounts changed under its path walk, which restarts it.
-    pub(super) fn settled<T>(
-        &self,
-        mut op: impl FnMut(u64) -> Result<Option<T>, FsError>,
-    ) -> Result<T, FsError> {
-        for _ in 0..MAX_RESTARTS {
-            let layout = self.lock().layout();
-            if let Some(done) = op(layout)? {
-                return Ok(done);
-            }
-        }
-        Err(FsError::Io)
-    }
-
-    /// Pin `path` if the table is still in `layout` (`None`: restart, see
-    /// [`Vfs::settled`]). A walk that checked permissions in one layout and
-    /// called a filesystem mounted since would act on a node it never
-    /// checked.
+    /// Pin `path` if no mount change covering it came since `layout`
+    /// (`None`: restart, see [`Vfs::guarded`]). A walk that checked
+    /// permissions in one layout and called a filesystem mounted since would
+    /// act on a node it never checked.
     pub(super) fn pin_in(
         &self,
         path: &Path,
@@ -348,10 +367,58 @@ impl Vfs {
         writable: bool,
     ) -> Result<Option<Pin>, FsError> {
         let table = self.lock();
-        if table.layout() != layout {
+        if table.moved(path, layout) {
             return Ok(None);
         }
         table.pin(path, writable).map(Some)
+    }
+
+    /// Whether a walk of `path` begun in `layout` still stands (no mount
+    /// change covering it since): an answer from the walk alone (`stat`,
+    /// `access`) is given only then.
+    pub(super) fn still_in(&self, path: &Path, layout: u64) -> bool {
+        !self.lock().moved(path, layout)
+    }
+
+    /// Run `op` until it completes in one layout: it gets the layout it
+    /// started in and answers `Ok(None)` when [`Vfs::pin_in`] found a mount
+    /// change covering its path, which restarts it. Each try holds the names
+    /// of the filesystem `path` lands on shared (`nameslock.rs`): no rename
+    /// or unlink on it comes between the walk and the call. Taken before the table, never
+    /// under it; a try whose path moved to another filesystem restarts and
+    /// takes that one's.
+    pub(super) fn guarded<T>(
+        &self,
+        path: &Path,
+        op: impl FnMut(u64) -> Result<Option<T>, FsError>,
+    ) -> Result<T, FsError> {
+        self.guarded_hold(path, op).map(|(done, _names)| done)
+    }
+
+    /// [`Vfs::guarded`] for an operation whose call comes after `op` (`op`
+    /// pins, the caller calls): the names stay held, shared, until the
+    /// caller drops the hold returned with `op`'s answer, after its call and
+    /// its settle.
+    pub(super) fn guarded_hold<T>(
+        &self,
+        path: &Path,
+        mut op: impl FnMut(u64) -> Result<Option<T>, FsError>,
+    ) -> Result<(T, Option<NamesGuard>), FsError> {
+        for _ in 0..MAX_RESTARTS {
+            let (fs, layout) = {
+                let table = self.lock();
+                let fs = table
+                    .resolve_mount(path)
+                    .ok()
+                    .map(|(mount, _)| Arc::clone(&table.mounts[mount].fs));
+                (fs, table.layout())
+            };
+            let names = fs.and_then(NamesGuard::shared);
+            if let Some(done) = op(layout)? {
+                return Ok((done, names));
+            }
+        }
+        Err(FsError::Io)
     }
 
     /// Whether a task holds the table right now (the suite's check that a

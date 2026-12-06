@@ -18,6 +18,9 @@
 //!   and stale cache entries (`threads.rs`).
 
 mod cross;
+mod layout;
+mod names;
+mod stale;
 mod threads;
 mod walk;
 
@@ -27,8 +30,9 @@ use super::*;
 use crate::arch::clock::monotonic_ns;
 use crate::fs::ramfs::RamFs;
 use crate::fs::vfs::{
-    self, DirEntry, Filesystem, FsError, Id, Meta, MountFlags, NodeId, SetAttr, Vfs,
+    self, DirEntry, Filesystem, FsError, Id, Meta, MountFlags, NamesLock, NodeId, SetAttr, Vfs,
 };
+use crate::task::relax::YieldMutex;
 use crate::task::wait::WaitQueue;
 use crate::task::WaitKind;
 use alloc::sync::Arc;
@@ -59,6 +63,34 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "vfs_unlock_other_table_change_leaves_no_stale_entry",
         cross::other_table_change_leaves_no_stale_entry,
     ),
+    (
+        "vfs_unlock_remount_during_read_walk",
+        layout::remount_during_read_walk,
+    ),
+    (
+        "vfs_unlock_remount_during_stat_walk",
+        layout::remount_during_stat_walk,
+    ),
+    (
+        "vfs_unlock_lookup_parked_across_mutation",
+        stale::lookup_parked_across_mutation,
+    ),
+    (
+        "vfs_unlock_lookup_straddles_mutation",
+        stale::lookup_straddles_mutation,
+    ),
+    (
+        "vfs_unlock_two_writers_one_file",
+        stale::two_writers_one_file,
+    ),
+    (
+        "vfs_unlock_rename_waits_for_checked_read",
+        names::rename_waits_for_checked_read,
+    ),
+    (
+        "vfs_unlock_unlink_waits_for_open",
+        names::unlink_waits_for_open,
+    ),
     ("vfs_unlock_soak_stalled_mount", threads::soak_stalled_mount),
 ];
 
@@ -79,7 +111,19 @@ pub(super) struct Stall {
     pub(super) saw_free: AtomicUsize,
     pub(super) saw_held: AtomicUsize,
     pub(super) other_ok: AtomicUsize,
+    /// A test's own action, run inside a call (lookups: after reading).
+    action: YieldMutex<Option<fn(Op, &str)>>,
+    /// How many more calls the hold parks (`usize::MAX`: every one).
+    holds_left: AtomicUsize,
     queue: WaitQueue,
+}
+
+/// Which call a [`Stall`] action runs in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Op {
+    Lookup,
+    Truncate,
+    Other,
 }
 
 impl Stall {
@@ -93,6 +137,8 @@ impl Stall {
             saw_free: AtomicUsize::new(0),
             saw_held: AtomicUsize::new(0),
             other_ok: AtomicUsize::new(0),
+            action: YieldMutex::named("stall-action", None),
+            holds_left: AtomicUsize::new(usize::MAX),
             queue: WaitQueue::new(WaitKind::Sleep),
         }
     }
@@ -110,10 +156,29 @@ impl Stall {
         self.hold_ns.store(0, Ordering::Relaxed);
         self.nap_ns.store(0, Ordering::Relaxed);
         self.hook.store(false, Ordering::Relaxed);
+        self.holds_left.store(usize::MAX, Ordering::Relaxed);
+        *self.action.lock() = None;
+    }
+
+    /// Run `action` inside every call from now on.
+    pub(super) fn act(&self, action: fn(Op, &str)) {
+        *self.action.lock() = Some(action);
+    }
+
+    /// Park only the next `calls` calls in the hold.
+    pub(super) fn hold_calls(&self, ns: u64, calls: usize) {
+        self.holds_left.store(calls, Ordering::Relaxed);
+        self.hold(ns);
     }
 
     pub(super) fn hold(&self, ns: u64) {
         self.hold_ns.store(ns, Ordering::Release);
+    }
+
+    /// Stop parking anybody: no hold, no nap.
+    pub(super) fn drain(&self) {
+        self.nap_ns.store(0, Ordering::Relaxed);
+        self.release();
     }
 
     pub(super) fn release(&self) {
@@ -139,9 +204,10 @@ static HOOK_TABLE: spin::Mutex<Option<Arc<Vfs>>> = spin::Mutex::new(None);
 
 /// A ramfs whose every call first goes through [`StallFs::enter`].
 pub(super) struct StallFs {
-    inner: RamFs,
+    pub(super) inner: RamFs,
     stall: &'static Stall,
     unlocked: bool,
+    names: NamesLock,
 }
 
 impl StallFs {
@@ -150,18 +216,36 @@ impl StallFs {
             inner: RamFs::new(),
             stall,
             unlocked,
+            names: NamesLock::new(),
         }
     }
 
     fn enter(&self) {
+        self.enter_as(Op::Other, "");
+    }
+
+    fn enter_as(&self, op: Op, path: &str) {
         let stall = self.stall;
         stall.calls.fetch_add(1, Ordering::Relaxed);
         stall.inside.fetch_add(1, Ordering::AcqRel);
         if stall.hook.load(Ordering::Relaxed) {
             run_hook(stall);
         }
+        let action = *stall.action.lock();
+        if let Some(action) = action {
+            action(op, path);
+        }
         let hold = stall.hold_ns.load(Ordering::Acquire);
-        if hold != 0 {
+        let held = hold != 0
+            && stall
+                .holds_left
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| match left {
+                    0 => None,
+                    usize::MAX => Some(left),
+                    left => Some(left - 1),
+                })
+                .is_ok();
+        if held {
             let deadline = monotonic_ns() + hold;
             while stall.hold_ns.load(Ordering::Acquire) != 0 && monotonic_ns() < deadline {
                 stall.queue.wait_ns(task::current(), Some(deadline));
@@ -205,11 +289,14 @@ impl Filesystem for StallFs {
     fn calls_unlocked(&self) -> bool {
         self.unlocked
     }
+    fn names(&self) -> Option<&NamesLock> {
+        Some(&self.names)
+    }
     /// Reads first, then parks: the answer is already old when it arrives,
     /// as a daemon's reply can be (`cross.rs`).
     fn lookup(&self, path: &str) -> Result<Meta, FsError> {
         let answer = self.inner.lookup(path);
-        self.enter();
+        self.enter_as(Op::Lookup, path);
         answer
     }
     fn read(&self, path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
@@ -221,7 +308,7 @@ impl Filesystem for StallFs {
         self.inner.write(path, offset, data)
     }
     fn truncate(&self, path: &str, size: u64) -> Result<(), FsError> {
-        self.enter();
+        self.enter_as(Op::Truncate, path);
         self.inner.truncate(path, size)
     }
     fn setattr(&self, path: &str, attr: &SetAttr) -> Result<Meta, FsError> {
@@ -284,6 +371,17 @@ pub(super) fn err(error: FsError) -> String {
 }
 
 static HOOKED: Stall = Stall::new();
+
+/// Every stall of the suite, for a timed-out run to free.
+pub(super) static STALLS: [&Stall; 7] = [
+    &HOOKED,
+    &threads::STALL,
+    &threads::WSTALL,
+    &cross::CROSS,
+    &layout::SWAP,
+    &stale::STALE,
+    &names::NAMES,
+];
 
 /// Run `body` with the hook installed over a fresh table whose `/slow` is a
 /// [`StallFs`] on [`HOOKED`] (`unlocked` as given).

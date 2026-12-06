@@ -13,7 +13,7 @@ use fused::wire::{errno, Attr, Op, Reply, Request, FLAG_NODE, MAX_DATA, MAX_PATH
 
 use super::channel::transact;
 use crate::fs::vfs::{
-    DirEntry, FileKind, Filesystem, FsError, Id, Meta, NodeId, SetAttr, StatFs, Times,
+    DirEntry, FileKind, Filesystem, FsError, Id, Meta, NamesLock, NodeId, SetAttr, StatFs, Times,
 };
 
 /// The most entries one directory may list (a daemon that never ends a
@@ -24,6 +24,7 @@ pub const MAX_DIR_ENTRIES: usize = 1 << 16;
 pub struct FuseFs {
     index: usize,
     epoch: u64,
+    names: NamesLock,
 }
 
 /// What a request names.
@@ -35,7 +36,11 @@ enum Target<'a> {
 
 impl FuseFs {
     pub(super) fn new(index: usize, epoch: u64) -> FuseFs {
-        FuseFs { index, epoch }
+        FuseFs {
+            index,
+            epoch,
+            names: NamesLock::new(),
+        }
     }
 
     /// One request: `op` on `target`, with `data` after the path, reply
@@ -189,6 +194,10 @@ impl Filesystem for FuseFs {
     /// table held. The provider slot serializes the requests itself.
     fn calls_unlocked(&self) -> bool {
         true
+    }
+
+    fn names(&self) -> Option<&NamesLock> {
+        Some(&self.names)
     }
 
     fn lookup(&self, path: &str) -> Result<Meta, FsError> {

@@ -18,7 +18,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use spin::Mutex;
 
-use super::vfs::{DirEntry, FileKind, Filesystem, FsError, Id, Meta, NodeId, SetAttr, StatFs};
+use super::vfs::{
+    DirEntry, FileKind, Filesystem, FsError, Id, Meta, NamesLock, NodeId, SetAttr, StatFs,
+};
 
 mod capacity;
 mod links;
@@ -60,6 +62,8 @@ struct Inner {
 /// An in-memory filesystem; see the module docs.
 pub struct RamFs {
     inner: Mutex<Inner>,
+    /// Taken exclusive by unlink, rename, rmdir and link (`openfile`).
+    names: NamesLock,
 }
 
 impl RamFs {
@@ -96,6 +100,7 @@ impl RamFs {
         let mut nodes = BTreeMap::new();
         nodes.insert(ROOT_INO, Node::new(FileKind::Dir, root_mode, Id::ROOT));
         RamFs {
+            names: NamesLock::new(),
             inner: Mutex::new(Inner {
                 next_ino: ROOT_INO + 1,
                 nodes,
@@ -239,6 +244,10 @@ impl Filesystem for RamFs {
     }
 
     /// Inode numbers are never reused (`nodeio.rs`).
+    fn names(&self) -> Option<&NamesLock> {
+        Some(&self.names)
+    }
+
     fn stable_nodes(&self) -> bool {
         true
     }
