@@ -394,7 +394,7 @@ The block-provider guard of issue #704 (`fs::any_vfs_locked`, a provider's
 native fs call answers `EAGAIN` while a requester may be waiting for it) now
 also counts calls in flight, since a requester parked in a provider holds no
 table any more. Waits for a table or an ext2 gate of 1 ms or more print
-`FS:WAIT lock=vfs|abi-vfs|ext2-gate us=.. task=.. holder=..` (budgeted), and
+`FS:WAIT lock=vfs|abi-vfs|ext2 us=.. task=.. holder=..` (budgeted), and
 the flusher prints the running totals as one `FS:WAITS` line every 30 s.
 Tests: `vfs_unlock_suite` (a stub filesystem that stalls or re-enters the
 VFS; mount churn under walkers; a soak with leak checks) and
