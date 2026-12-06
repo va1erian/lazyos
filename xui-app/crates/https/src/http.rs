@@ -187,12 +187,23 @@ pub struct Http {
     _thread: PhantomData<*const ()>,
 }
 
+/// Idle connections kept for one host.
+const IDLE_PER_HOST: usize = 3;
+/// Idle connections kept in all.
+const IDLE_TOTAL: usize = 8;
+
 impl Http {
     pub fn new(roots: Roots, options: HttpOptions) -> Http {
         let tls = Arc::new(LazyConfig::new(roots));
         // Both agents share one lazily made TLS configuration.
         let connector = || ().chain(TcpConnector::default()).chain(TlsConnector::new(tls.clone()));
-        let config = |recv: Option<Duration>| {
+        // Idle connections are kept per host so a feed's many requests to
+        // one server skip the TCP and TLS handshakes. Threads of a process
+        // share one descriptor table (CLONE_FILES, docs/architecture/
+        // processes.md), so a connection a worker opened is usable by
+        // whichever thread sends the next request. The streaming agent keeps
+        // none: a long response leaves nothing worth pooling.
+        let config = |recv: Option<Duration>, idle_per_host: usize| {
             Agent::config_builder()
                 .http_status_as_error(false)
                 .max_redirects(0)
@@ -206,14 +217,14 @@ impl Http {
                 .timeout_send_body(Some(options.read_timeout))
                 .timeout_recv_response(recv)
                 .timeout_recv_body(recv)
-                .max_idle_connections(0)
-                .max_idle_connections_per_host(0)
+                .max_idle_connections(if idle_per_host == 0 { 0 } else { IDLE_TOTAL })
+                .max_idle_connections_per_host(idle_per_host)
                 .build()
         };
-        let stream_agent = Agent::with_parts(config(None), connector(), InlineResolver);
+        let stream_agent = Agent::with_parts(config(None, 0), connector(), InlineResolver);
         Http {
             agent: Agent::with_parts(
-                config(Some(options.read_timeout)),
+                config(Some(options.read_timeout), IDLE_PER_HOST),
                 connector(),
                 InlineResolver,
             ),
