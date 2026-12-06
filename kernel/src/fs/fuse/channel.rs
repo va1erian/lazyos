@@ -31,10 +31,10 @@ pub(super) fn transact(
     if payload_len > MAX_PAYLOAD {
         return Err(FsError::Invalid);
     }
-    // A path operation holds the VFS mount table while it waits, so every
-    // other path call in the system waits with it: only requests by node
-    // (an open file's reads and writes, which do not) and the flush get the
-    // stick's patience.
+    // Only requests by node (an open file's reads and writes) and the flush
+    // get the stick's patience. A path operation no longer holds a mount
+    // table while it waits (`fs/vfs/table.rs`), but it still holds up every
+    // path call on this mount, the one request at a time the slot serves.
     let patient = request.op & FLAG_NODE != 0 || request.op & 0xFFFF == Op::Flush as u64;
     let ticks = if patient && slot.state.lock().media {
         MEDIA_REQUEST_TICKS

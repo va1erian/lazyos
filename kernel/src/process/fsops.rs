@@ -124,9 +124,10 @@ pub fn dispatch(nr: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 }
 
 /// Whether the caller serves a live block device and another task holds
-/// a mount table (a native mutation takes both: `fs::coherence`). That
-/// holder may be waiting for this very caller (a `/home` request parks with
-/// its table held until `usbd` answers), so waiting for it
+/// a mount table or has a filesystem call in flight (`fs::any_vfs_locked`).
+/// That task may be waiting for this very caller (a `/home` request parks
+/// until `usbd` answers, holding its table or its volume's gate), so waiting
+/// for it
 /// would stall the disk until its deadline kills it (issue #704). The
 /// caller gets `EAGAIN` and tries later. Syscalls run with interrupts off on
 /// one core, so nothing can take the VFS between this check and the call.

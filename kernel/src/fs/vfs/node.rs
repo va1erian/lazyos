@@ -148,10 +148,18 @@ impl Vfs {
     /// after the caller's own checks.
     pub fn identity(&self, path: &str) -> Result<(usize, Meta), FsError> {
         let path = Path::parse(path);
-        let meta = self.stat_path(&path)?;
-        let table = self.lock();
-        let (mount, _) = table.resolve_mount(&path)?;
-        Ok((fs_key(&table.mounts[mount].fs), meta))
+        // The metadata and the instance must come from one layout: a mount
+        // between the two would pair one filesystem's inode with another's
+        // key.
+        self.settled(|layout| {
+            let meta = self.stat_path(&path)?;
+            let table = self.lock();
+            if table.layout() != layout {
+                return Ok(None);
+            }
+            let (mount, _) = table.resolve_mount(&path)?;
+            Ok(Some((fs_key(&table.mounts[mount].fs), meta)))
+        })
     }
 
     /// The filesystem instance holding `path` ([`Node::fs_key`]) and whether

@@ -19,6 +19,7 @@
 
 mod cross;
 mod threads;
+mod walk;
 
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
@@ -52,7 +53,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     (
         "vfs_unlock_walk_races_mount_unmount",
-        threads::walk_races_mount_unmount,
+        walk::walk_races_mount_unmount,
     ),
     (
         "vfs_unlock_other_table_change_leaves_no_stale_entry",

@@ -1,0 +1,121 @@
+//! Path walks racing mounts and unmounts of the mount they walk into
+//! (the harness and statics are `threads.rs`'s).
+
+use core::sync::atomic::Ordering;
+
+use super::threads::{
+    churn_m, fail, finish_thread, in_flight_settles, nap_ns, run, table, CHURN, NEXT, SLOW, STALL,
+    TABLE,
+};
+use super::*;
+
+/// Walk `/m/a/...` over and over while `/m` is mounted and unmounted: the
+/// root's `/m/a/b` says `R`, the mounted one's says `SS`. Every answer must be
+/// one of the two (or a name that is not there right now), and once it is
+/// over, the caches agree with the root.
+extern "C" fn walker() -> ! {
+    let me = NEXT.fetch_add(1, Ordering::Relaxed);
+    let vfs = table();
+    let mut round = 0u32;
+    while CHURN.load(Ordering::Acquire) > 0 || round < 50 {
+        round += 1;
+        match vfs.read_file(ROOT, "/m/a/b") {
+            Ok(data) if data == b"R" || data == b"SS" => {}
+            Ok(data) => fail(format!("walker {me}: /m/a/b read {data:?}")),
+            Err(FsError::NotFound) => {}
+            Err(error) => fail(format!("walker {me}: read: {error:?}")),
+        }
+        let name = format!("/m/a/w{me}");
+        match vfs.create(ROOT, &name, 0o644) {
+            Ok(_) | Err(FsError::Exists) | Err(FsError::NotFound) => {}
+            Err(error) => fail(format!("walker {me}: create: {error:?}")),
+        }
+        match vfs.unlink(ROOT, &name) {
+            Ok(()) | Err(FsError::NotFound) => {}
+            Err(error) => fail(format!("walker {me}: unlink: {error:?}")),
+        }
+        if let Ok(meta) = vfs.stat(ROOT, "/m/a/b") {
+            if meta.size != 1 && meta.size != 2 {
+                fail(format!("walker {me}: /m/a/b size {}", meta.size));
+            }
+        }
+        // Threads switch only where they park; with `/m` unmounted nothing
+        // here does, and the churner would never run again.
+        nap_ns(10_000);
+    }
+    drop(vfs);
+    finish_thread()
+}
+
+/// A file `rel` holding `body` on `fs`, its directories made.
+fn plant(fs: &dyn Filesystem, dirs: &[&str], rel: &str, body: &[u8]) -> Result<(), String> {
+    for dir in dirs {
+        fs.mkdir(dir, 0o777, ROOT).map_err(err)?;
+    }
+    fs.create(rel, 0o666, ROOT).map_err(err)?;
+    fs.write(rel, 0, body).map_err(err)?;
+    Ok(())
+}
+
+pub fn walk_races_mount_unmount() -> Result<(), String> {
+    STALL.reset();
+    let before = vfs::calls_in_flight();
+    let root = Arc::new(RamFs::new());
+    plant(&*root, &["m", "m/a"], "m/a/b", b"R")?;
+    let mounted = Arc::new(StallFs::new(&STALL, true));
+    plant(&*mounted, &["a"], "a/b", b"SS")?;
+    let vfs = Vfs::new();
+    vfs.mount("/", root.clone(), MountFlags::default())
+        .map_err(err)?;
+    vfs.mount("/m", mounted.clone(), MountFlags::default())
+        .map_err(err)?;
+    *TABLE.lock() = Some(Arc::new(vfs));
+    *SLOW.lock() = Some(mounted.clone() as Arc<dyn Filesystem>);
+    STALL.nap(20_000);
+    CHURN.store(150, Ordering::Release);
+    let result = run(&[walker, walker, churn_m], 20_000_000_000, || true);
+    let vfs = TABLE.lock().take().expect("the table");
+    *SLOW.lock() = None;
+    result?;
+    STALL.nap(0);
+    // The churner ends mounted: the caches as the race left them must answer
+    // for the mounted tree (an entry of the root's cached under it would show
+    // its 1 byte; `unmount` below clears everything, so check before it).
+    for path in ["/m/a", "/m/a/b"] {
+        let seen = vfs.stat(ROOT, path).map_err(err)?;
+        let direct = mounted.lookup(&path[3..]).map_err(err)?;
+        check!(
+            seen.ino == direct.ino && seen.size == direct.size,
+            "{path}: cached ino {} size {}, mounted has ino {} size {}",
+            seen.ino,
+            seen.size,
+            direct.ino,
+            direct.size
+        );
+    }
+    // Take it away and the root must answer, from a cache that kept nothing
+    // of the mounted tree.
+    vfs.unmount("/m").map_err(err)?;
+    let meta = vfs.stat(ROOT, "/m/a/b").map_err(err)?;
+    let direct = root.lookup("m/a/b").map_err(err)?;
+    check!(
+        meta.ino == direct.ino,
+        "a stale inode {} (root's is {})",
+        meta.ino,
+        direct.ino
+    );
+    let data = vfs.read_file(ROOT, "/m/a/b").map_err(err)?;
+    check!(data == b"R", "after the race /m/a/b reads {data:?}");
+    check!(
+        STALL.calls() > 100,
+        "the mounted tree was walked {} times",
+        STALL.calls()
+    );
+    in_flight_settles(before)?;
+    check!(
+        Arc::strong_count(&mounted) == 1,
+        "pins left on the churned filesystem: {}",
+        Arc::strong_count(&mounted) - 1
+    );
+    Ok(())
+}

@@ -8,14 +8,14 @@ use super::*;
 use crate::task::PriorityClass;
 
 /// The table every thread of a test works on.
-static TABLE: spin::Mutex<Option<Arc<Vfs>>> = spin::Mutex::new(None);
+pub(super) static TABLE: spin::Mutex<Option<Arc<Vfs>>> = spin::Mutex::new(None);
 /// The stalled mount's behaviour, and the filesystem itself (for the
 /// churner, which mounts it again).
-static STALL: Stall = Stall::new();
-static SLOW: spin::Mutex<Option<Arc<dyn Filesystem>>> = spin::Mutex::new(None);
+pub(super) static STALL: Stall = Stall::new();
+pub(super) static SLOW: spin::Mutex<Option<Arc<dyn Filesystem>>> = spin::Mutex::new(None);
 /// Threads that finished, threads started (role numbers), and failures.
 static DONE: AtomicUsize = AtomicUsize::new(0);
-static NEXT: AtomicUsize = AtomicUsize::new(0);
+pub(super) static NEXT: AtomicUsize = AtomicUsize::new(0);
 static FAILED: spin::Mutex<Option<String>> = spin::Mutex::new(None);
 /// The other-mount thread may go, and when it finished whether the stalled
 /// call was still parked.
@@ -24,19 +24,19 @@ static OTHER_DONE: AtomicBool = AtomicBool::new(false);
 static OTHER_DURING_STALL: AtomicBool = AtomicBool::new(false);
 static STALLED_READ_OK: AtomicBool = AtomicBool::new(false);
 /// Churn rounds left; the workers stop once it is 0 and they are done.
-static CHURN: AtomicU64 = AtomicU64::new(0);
+pub(super) static CHURN: AtomicU64 = AtomicU64::new(0);
 static NAPS: WaitQueue = WaitQueue::new(WaitKind::Sleep);
 static PARKED: WaitQueue = WaitQueue::new(WaitKind::Sleep);
 
-fn nap_ns(ns: u64) {
+pub(super) fn nap_ns(ns: u64) {
     NAPS.wait_ns(task::current(), Some(monotonic_ns() + ns));
 }
 
-fn table() -> Arc<Vfs> {
+pub(super) fn table() -> Arc<Vfs> {
     TABLE.lock().clone().expect("the test's table")
 }
 
-fn fail(what: String) {
+pub(super) fn fail(what: String) {
     let mut failed = FAILED.lock();
     if failed.is_none() {
         *failed = Some(what);
@@ -204,7 +204,7 @@ fn parked_case(unlocked: bool) -> Result<(Parked, Arc<dyn Filesystem>), String> 
 }
 
 /// The tests' baseline of calls in flight (the suite itself makes none).
-fn in_flight_settles(before: usize) -> Result<(), String> {
+pub(super) fn in_flight_settles(before: usize) -> Result<(), String> {
     let after = vfs::calls_in_flight();
     check!(
         after == before,
@@ -269,44 +269,6 @@ pub fn parked_call_held_table_when_not_opted_in() -> Result<(), String> {
     in_flight_settles(before)
 }
 
-/// Walk `/m/a/...` over and over while `/m` is mounted and unmounted: the
-/// root's `/m/a/b` says `R`, the mounted one's says `S`. Every answer must be
-/// one of the two (or a name that is not there right now), and once it is
-/// over, the caches agree with the root.
-extern "C" fn walker() -> ! {
-    let me = NEXT.fetch_add(1, Ordering::Relaxed);
-    let vfs = table();
-    let mut round = 0u32;
-    while CHURN.load(Ordering::Acquire) > 0 || round < 50 {
-        round += 1;
-        match vfs.read_file(ROOT, "/m/a/b") {
-            Ok(data) if data == b"R" || data == b"S" => {}
-            Ok(data) => fail(format!("walker {me}: /m/a/b read {data:?}")),
-            Err(FsError::NotFound) => {}
-            Err(error) => fail(format!("walker {me}: read: {error:?}")),
-        }
-        let name = format!("/m/a/w{me}");
-        match vfs.create(ROOT, &name, 0o644) {
-            Ok(_) | Err(FsError::Exists) | Err(FsError::NotFound) => {}
-            Err(error) => fail(format!("walker {me}: create: {error:?}")),
-        }
-        match vfs.unlink(ROOT, &name) {
-            Ok(()) | Err(FsError::NotFound) => {}
-            Err(error) => fail(format!("walker {me}: unlink: {error:?}")),
-        }
-        if let Ok(meta) = vfs.stat(ROOT, "/m/a/b") {
-            if meta.size != 1 {
-                fail(format!("walker {me}: /m/a/b size {}", meta.size));
-            }
-        }
-        // Threads switch only where they park; with `/m` unmounted nothing
-        // here does, and the churner would never run again.
-        nap_ns(10_000);
-    }
-    drop(vfs);
-    finish_thread()
-}
-
 /// Mount and unmount [`SLOW`] at `/m` (`/slow` for the soak) until the
 /// rounds run out.
 fn churn_at(point: &str, between_ns: u64) -> ! {
@@ -327,69 +289,12 @@ fn churn_at(point: &str, between_ns: u64) -> ! {
     finish_thread()
 }
 
-extern "C" fn churn_m() -> ! {
+pub(super) extern "C" fn churn_m() -> ! {
     churn_at("/m", 150_000)
 }
 
 extern "C" fn churn_slow() -> ! {
     churn_at("/slow", 2_000_000)
-}
-
-/// A file `rel` holding `body` on `fs`, its directories made.
-fn plant(fs: &dyn Filesystem, dirs: &[&str], rel: &str, body: &[u8]) -> Result<(), String> {
-    for dir in dirs {
-        fs.mkdir(dir, 0o777, ROOT).map_err(err)?;
-    }
-    fs.create(rel, 0o666, ROOT).map_err(err)?;
-    fs.write(rel, 0, body).map_err(err)?;
-    Ok(())
-}
-
-pub fn walk_races_mount_unmount() -> Result<(), String> {
-    STALL.reset();
-    let before = vfs::calls_in_flight();
-    let root = Arc::new(RamFs::new());
-    plant(&*root, &["m", "m/a"], "m/a/b", b"R")?;
-    let mounted = Arc::new(StallFs::new(&STALL, true));
-    plant(&*mounted, &["a"], "a/b", b"S")?;
-    let vfs = Vfs::new();
-    vfs.mount("/", root.clone(), MountFlags::default())
-        .map_err(err)?;
-    vfs.mount("/m", mounted.clone(), MountFlags::default())
-        .map_err(err)?;
-    *TABLE.lock() = Some(Arc::new(vfs));
-    *SLOW.lock() = Some(mounted.clone() as Arc<dyn Filesystem>);
-    STALL.nap(20_000);
-    CHURN.store(150, Ordering::Release);
-    let result = run(&[walker, walker, churn_m], 20_000_000_000, || true);
-    let vfs = TABLE.lock().take().expect("the table");
-    *SLOW.lock() = None;
-    result?;
-    // The churner ends mounted; take it away and the root must answer, from
-    // a cache that kept nothing of the mounted tree.
-    vfs.unmount("/m").map_err(err)?;
-    let meta = vfs.stat(ROOT, "/m/a/b").map_err(err)?;
-    let direct = root.lookup("m/a/b").map_err(err)?;
-    check!(
-        meta.ino == direct.ino,
-        "a stale inode {} (root's is {})",
-        meta.ino,
-        direct.ino
-    );
-    let data = vfs.read_file(ROOT, "/m/a/b").map_err(err)?;
-    check!(data == b"R", "after the race /m/a/b reads {data:?}");
-    check!(
-        STALL.calls() > 100,
-        "the mounted tree was walked {} times",
-        STALL.calls()
-    );
-    in_flight_settles(before)?;
-    check!(
-        Arc::strong_count(&mounted) == 1,
-        "pins left on the churned filesystem: {}",
-        Arc::strong_count(&mounted) - 1
-    );
-    Ok(())
 }
 
 /// Soak worker: create, write, read back, rename, stat and unlink its own

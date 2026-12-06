@@ -32,8 +32,9 @@
 //! [`FuseFs`] opts in to calls without the table
 //! ([`Filesystem::calls_unlocked`], `fs/vfs/table.rs`): a request waits here
 //! with neither mount table held, so a hung daemon stalls only callers of its
-//! own mount, and a daemon may use the VFS (another mount, or its own) while
-//! serving. An unmount while a request waits takes the mount away at once;
+//! own mount, and a daemon may use other mounts while serving. Never its own:
+//! the slot serves one request at a time, so that call would wait for the
+//! request being served until the deadline. An unmount while a request waits takes the mount away at once;
 //! the waiting request finishes against the provider it pinned.
 //!
 //! # Mounting and unmounting

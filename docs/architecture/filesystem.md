@@ -364,9 +364,11 @@ behind a `YieldMutex`, and the globals `FS`/`ABI_FS` are only pointers to an
 table answers by itself, never across a call into a filesystem that opted in
 (`Filesystem::calls_unlocked`; FUSE so far). Such a call goes in three steps:
 
-1. under the lock, walk the permissions and resolve the path to a `Pin`: an
-   `Arc` of the filesystem, the relative path, the mount flags and a `Token`
-   (the table's layout number and the filesystem's cache generation);
+1. walk the permissions (each component a cache hit under the lock, or a
+   lookup made the same way as the call below), note the table's layout
+   number, then under the lock resolve the path to a `Pin` if the layout has
+   not moved: an `Arc` of the filesystem, the relative path, the mount flags
+   and a `Token` (the layout and the filesystem's cache generation);
 2. release the lock and call the filesystem (`Vfs::call`, which counts the
    call in `vfs::calls_in_flight`);
 3. take the lock again and insert what the call learned only if the token is

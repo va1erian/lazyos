@@ -190,8 +190,9 @@ pub fn unregister(id: usize, owner: usize) -> Result<(), FuseError> {
         }
         state.alive = false;
     }
-    // Wake first: a requester parked on this provider holds a mount table,
-    // and must let go of it before the unmount can take it.
+    // Wake first: a requester parked on this provider fails at once rather
+    // than at its deadline. It holds no mount table (it was called with the
+    // table released), so the unmount does not wait for it either way.
     slot.wake_all();
     unmount_slot(slot, true);
     Ok(())
