@@ -250,6 +250,7 @@ impl Worker {
     fn activate(&mut self, spec: &'static ListSpec) {
         let meta = self.read_meta(spec);
         if !self.list_on(spec) {
+            self.abandon_trial(spec, &meta.parts);
             self.pending.remove(spec.id);
             self.compiles.drop_list(spec.id);
             for part in &meta.parts {
@@ -275,6 +276,9 @@ impl Worker {
             l.fetched = (meta.fetched > 0).then_some(meta.fetched);
         });
         if meta.hash == lists::source_hash(&source) && !meta.parts.is_empty() {
+            if self.compiling(spec, &meta.parts) {
+                return;
+            }
             self.abandon_trial(spec, &meta.parts);
             self.set_state(spec, ListState::Compiling);
             self.pending.insert(
@@ -347,6 +351,7 @@ impl Worker {
             self.write_meta(spec, &meta);
             self.set_state(spec, ListState::Compiling);
         }
+        self.abandon_trial(spec, &ids);
         self.pending.insert(
             spec.id,
             Pending {

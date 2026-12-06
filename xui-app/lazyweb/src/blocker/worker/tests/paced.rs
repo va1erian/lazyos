@@ -142,13 +142,67 @@ fn going_back_to_the_stored_list_gives_up_the_version_being_tried() {
     assert!(calls.contains(&format!("forget {}", part(0))), "{calls:?}");
     assert!(calls.contains(&format!("forget {}", part(1))), "{calls:?}");
     assert!(calls.contains(&format!("load {old}")), "{calls:?}");
+    // webd never answers for a part forgotten while it compiled; the old part loads.
     w.handle(Cmd::ListResult {
-        id: part(0),
+        id: old,
         status: ListStatus::Ready,
     });
     assert!(
         compiled(&f.engine.take()).is_empty(),
         "part 1 of the given-up version is never compiled"
     );
+    assert_eq!(state(&f), ListState::Ready);
+    let _ = fs::remove_dir_all(&f.dir);
+}
+
+/// A version of [`list_text`] longer than one part.
+fn longer(body: &[u8]) -> Vec<u8> {
+    let mut newer = body.to_vec();
+    for n in 0..lists::PART_RULES + 10 {
+        newer.extend_from_slice(
+            format!(
+                "||ads{n}.example^
+"
+            )
+            .as_bytes(),
+        );
+    }
+    newer
+}
+
+#[test]
+fn switching_a_list_off_during_a_trial_forgets_what_the_trial_compiled() {
+    let (mut w, f, body, old) = ready_worker("paced-off", 1_791_000_000);
+    let newer = longer(&body);
+    let part = |n: usize| format!("easylist-{}-{n}", lists::source_hash(&newer));
+    w.runner = Fake::answering(&reply("200 OK", "", &newer));
+    w.handle(Cmd::UpdateNow);
+    assert_eq!(compiled(&f.engine.take()), [part(0)]);
+    f.blocker.set_list_enabled("easylist", false);
+    w.handle(Cmd::ListsChanged);
+    let calls = f.engine.take();
+    for id in [part(0), part(1), old] {
+        assert!(calls.contains(&format!("forget {id}")), "{id}: {calls:?}");
+    }
+    assert!(compiled(&calls).is_empty());
+    let _ = fs::remove_dir_all(&f.dir);
+}
+
+#[test]
+fn a_list_already_compiling_is_not_started_over() {
+    let body = long_list();
+    let fake = Fake::answering(&reply("200 OK", "", &body));
+    let (mut w, f) = worker("paced-again", fake, 1_791_000_000);
+    let part = |n: usize| format!("easylist-{}-{n}", lists::source_hash(&body));
+    w.handle(Cmd::Start);
+    assert_eq!(compiled(&f.engine.take()), [part(0)]);
+    // Another list's switch, or a fetch that brought the same version: nothing starts over.
+    w.handle(Cmd::ListsChanged);
+    assert!(f.engine.take().is_empty());
+    w.handle(Cmd::ListResult {
+        id: part(0),
+        status: ListStatus::Ready,
+    });
+    assert_eq!(compiled(&f.engine.take()), [part(1)]);
     let _ = fs::remove_dir_all(&f.dir);
 }

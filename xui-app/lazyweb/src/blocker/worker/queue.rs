@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use super::{say, Cmd, ListSpec, Worker, LISTS};
+use super::{lists, say, Cmd, ListSpec, Worker, LISTS};
 
 /// How long a held worker waits for the first page before it starts anyway.
 pub(super) const HOLD_MAX: Duration = Duration::from_secs(20);
@@ -24,20 +24,40 @@ pub(super) const HOLD_MAX: Duration = Duration::from_secs(20);
 /// engine to send the part to, and without a deadline every later part would wait for it.
 pub(super) const ANSWER_MAX: Duration = Duration::from_secs(60);
 
+/// How many times a part goes unanswered before its list is given up: an engine that refuses a
+/// part without a word (webd's size limit) must not have it sent again for ever.
+pub(super) const TRIES_MAX: u32 = 3;
+
+/// How long a dropped part may still hold the others back. The engine parses a part as it takes
+/// it, so it is done with it by then; and a part forgotten meanwhile is never answered (webd drops
+/// the answer for a list forgotten while it compiled).
+pub(super) const DROPPED_GRACE: Duration = Duration::from_secs(3);
+
 /// A part to compile: its list, its id in the engine's store and its JSON.
 struct Part {
     list: &'static str,
     id: String,
     json: String,
+    /// How many times it was sent and went unanswered.
+    unanswered: u32,
 }
 
 /// The part the engine has and has not answered for.
 struct InFlight {
     part: Part,
-    sent: Instant,
-    /// False once its list was dropped: the engine is still parsing it, so it still holds the
-    /// others back, but it is not sent again.
+    /// When it counts as unanswered.
+    due: Instant,
+    /// False once its list was dropped: it is not sent again.
     wanted: bool,
+}
+
+/// A part in flight that went unanswered.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Unanswered {
+    pub list: &'static str,
+    pub id: String,
+    /// It went unanswered [`TRIES_MAX`] times: its list is given up.
+    pub given_up: bool,
 }
 
 /// What waits, and what the engine is compiling.
@@ -58,7 +78,12 @@ impl Compiles {
     }
 
     pub(super) fn push(&mut self, list: &'static str, id: String, json: String) {
-        self.waiting.push_back(Part { list, id, json });
+        self.waiting.push_back(Part {
+            list,
+            id,
+            json,
+            unanswered: 0,
+        });
     }
 
     /// Whether nothing may go yet.
@@ -79,11 +104,13 @@ impl Compiles {
     }
 
     /// List `list` is no longer wanted as it was (a new version, switched off, refused): its
-    /// waiting parts go, and its part in flight is not sent again.
+    /// waiting parts go, and its part in flight is not sent again and holds the others back for
+    /// [`DROPPED_GRACE`] at most.
     pub(super) fn drop_list(&mut self, list: &str) {
         self.waiting.retain(|part| part.list != list);
         if let Some(f) = self.in_flight.as_mut().filter(|f| f.part.list == list) {
             f.wanted = false;
+            f.due = f.due.min(Instant::now() + DROPPED_GRACE);
         }
     }
 
@@ -96,7 +123,7 @@ impl Compiles {
         let sent = (part.id.clone(), part.json.clone());
         self.in_flight = Some(InFlight {
             part,
-            sent: now,
+            due: now + ANSWER_MAX,
             wanted: true,
         });
         Some(sent)
@@ -104,17 +131,26 @@ impl Compiles {
 
     /// When the part in flight counts as unanswered.
     pub(super) fn answer_due(&self) -> Option<Instant> {
-        self.in_flight.as_ref().map(|f| f.sent + ANSWER_MAX)
+        self.in_flight.as_ref().map(|f| f.due)
     }
 
-    /// The part in flight went unanswered: one still wanted goes again, first. Its id.
-    pub(super) fn unanswered(&mut self) -> Option<String> {
-        let f = self.in_flight.take()?;
-        let id = f.part.id.clone();
-        if f.wanted {
-            self.waiting.push_front(f.part);
+    /// The part in flight went unanswered: one still wanted goes again, first, unless it went
+    /// unanswered [`TRIES_MAX`] times.
+    pub(super) fn unanswered(&mut self) -> Option<Unanswered> {
+        let InFlight {
+            mut part, wanted, ..
+        } = self.in_flight.take()?;
+        part.unanswered += 1;
+        let given_up = wanted && part.unanswered >= TRIES_MAX;
+        let lost = Unanswered {
+            list: part.list,
+            id: part.id.clone(),
+            given_up,
+        };
+        if wanted && !given_up {
+            self.waiting.push_front(part);
         }
-        Some(id)
+        Some(lost)
     }
 }
 
@@ -152,8 +188,11 @@ impl Worker {
                 say("HELD:TIMEOUT");
                 return Some(Cmd::PageShown);
             }
-            if let Some(id) = self.compiles.unanswered() {
-                say(&format!("COMPILE:UNANSWERED:{id}"));
+            if let Some(lost) = self.compiles.unanswered() {
+                say(&format!("COMPILE:UNANSWERED:{}", lost.id));
+                if lost.given_up {
+                    self.give_up(lost.list);
+                }
             }
             self.pump();
         }
@@ -176,6 +215,14 @@ impl Worker {
         }
     }
 
+    /// Whether the version on disk (its parts `parts`) is already being compiled: activating it
+    /// again would start over from its first part.
+    pub(super) fn compiling(&self, spec: &ListSpec, parts: &[String]) -> bool {
+        self.pending
+            .get(spec.id)
+            .is_some_and(|p| p.candidate.is_none() && !p.loading && p.parts == parts)
+    }
+
     /// `spec` goes back to the version on disk (its parts `keep`): a version still being tried is
     /// given up, its waiting parts dropped and the ones it may have compiled forgotten.
     pub(super) fn abandon_trial(&mut self, spec: &ListSpec, keep: &[String]) {
@@ -192,6 +239,19 @@ impl Worker {
         for part in &tried {
             self.engine.blocking_forget(part);
         }
+    }
+
+    /// The engine never answered for a part of `list`: the list (or the version being tried) fails.
+    fn give_up(&mut self, list: &str) {
+        let Some(spec) = lists::spec(list) else {
+            return;
+        };
+        let (parts, trial) = self
+            .pending
+            .get(spec.id)
+            .map(|p| (p.parts.clone(), p.candidate.is_some()))
+            .unwrap_or_default();
+        self.refuse(spec, &parts, "the engine did not answer", trial);
     }
 
     /// Gives the engine the next part to compile, when it is not busy with one.
@@ -263,14 +323,39 @@ mod tests {
         let sent = Instant::now();
         assert!(c.next(sent).is_some());
         assert_eq!(c.answer_due(), Some(sent + ANSWER_MAX));
-        assert_eq!(c.unanswered().as_deref(), Some("a-0"));
+        let lost = |given_up| {
+            Some(Unanswered {
+                list: "a",
+                id: "a-0".into(),
+                given_up,
+            })
+        };
+        assert_eq!(c.unanswered(), lost(false));
         assert_eq!(next_id(&mut c).as_deref(), Some("a-0"), "sent again, first");
         c.drop_list("a");
-        assert_eq!(c.unanswered().as_deref(), Some("a-0"));
+        assert!(c.answer_due().unwrap() <= Instant::now() + DROPPED_GRACE);
+        assert_eq!(c.unanswered(), lost(false));
         assert!(
             next_id(&mut c).is_none(),
             "a dropped part is not sent again"
         );
         assert!(c.unanswered().is_none());
+    }
+
+    #[test]
+    fn a_part_never_answered_gives_its_list_up() {
+        let mut c = Compiles::default();
+        queued(&mut c, "a", &["a-0", "a-1"]);
+        for _ in 1..TRIES_MAX {
+            assert_eq!(next_id(&mut c).as_deref(), Some("a-0"));
+            assert!(!c.unanswered().unwrap().given_up);
+        }
+        assert_eq!(next_id(&mut c).as_deref(), Some("a-0"));
+        assert!(c.unanswered().unwrap().given_up);
+        assert_eq!(
+            next_id(&mut c).as_deref(),
+            Some("a-1"),
+            "the worker drops the rest"
+        );
     }
 }
