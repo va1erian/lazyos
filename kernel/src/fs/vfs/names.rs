@@ -11,18 +11,8 @@ use super::{check_sticky, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE, WRITE
 impl Vfs {
     /// Create a regular file, stamping `owner` and applying the umask.
     pub fn create(&self, id: Id, path: &str, mode: u16) -> Result<Meta, FsError> {
-        let path = Path::parse(path);
-        if path.is_root() {
-            return Err(FsError::IsDir);
-        }
-        let ((pin, mode), _names) = self.guarded_hold(&path, |layout| {
-            self.check_path(id, &path.parent(), WRITE | EXECUTE)?;
-            let mode = mode & !self.umask() & 0o7777;
-            Ok(self.pin_in(&path, layout, true)?.map(|pin| (pin, mode)))
-        })?;
-        let meta = self.call(&pin.fs, |fs| fs.create(&pin.rel, mode, id))?;
-        self.lock().settle_insert(&path, &pin, Some(meta), true);
-        Ok(meta)
+        self.create_file(id, path, mode, false)
+            .map(|(meta, _)| meta)
     }
 
     /// Create a directory, stamping `owner` and applying the umask.

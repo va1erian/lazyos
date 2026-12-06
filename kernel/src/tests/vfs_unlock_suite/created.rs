@@ -39,22 +39,14 @@ fn case(unlocked: bool) -> Result<(), String> {
 fn race() -> Result<(), String> {
     let both = vfs::READ | vfs::WRITE;
     // Its own new file, mode 0o200, opens for reading and writing.
-    let mine = crate::fs::abi_create(OWNER, "/slow/d/own", 0o200).map_err(err)?;
-    let own = OpenFile::open_as(
-        OWNER,
-        both,
-        Some(mine.ino),
-        "/slow/d/own",
-        true,
-        true,
-        false,
-    );
+    let (_, mine) = crate::fs::abi_create_identified(OWNER, "/slow/d/own", 0o200).map_err(err)?;
+    let own = OpenFile::open_as(OWNER, both, Some(mine), "/slow/d/own", true, true, false);
     check!(own.is_ok(), "the creator's own 0o200 file: {:?}", own.err());
     drop(own);
     // Created, then replaced by the other user's file before the open.
-    let made = crate::fs::abi_create(OWNER, "/slow/d/x", 0o644).map_err(err)?;
+    let (_, made) = crate::fs::abi_create_identified(OWNER, "/slow/d/x", 0o644).map_err(err)?;
     crate::fs::abi_rename(OWNER, "/slow/d/secret", "/slow/d/x").map_err(err)?;
-    let opened = OpenFile::open_as(OWNER, both, Some(made.ino), "/slow/d/x", true, true, false);
+    let opened = OpenFile::open_as(OWNER, both, Some(made), "/slow/d/x", true, true, false);
     let read = opened.as_ref().ok().map(|file| {
         let mut buf = [0u8; 8];
         file.read_at(0, &mut buf).map(|n| buf[..n].to_vec())

@@ -69,9 +69,12 @@ mod mountops;
 mod names;
 mod nameslock;
 mod node;
+mod open;
 mod path;
 mod setattr;
 mod table;
+#[cfg(lazyos_tests)]
+pub mod walked;
 
 pub use attr::{now, AttrRequest, SetAttr, Stamp, Times};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the suites read the counters
@@ -82,6 +85,7 @@ pub use meta::*;
 pub use mountops::{flush_all, writeback};
 pub use nameslock::{NamesGuard, NamesLock};
 pub use node::{Node, NodeId};
+pub use open::Created;
 pub use path::Path;
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the rules, for unit tests
 pub use setattr::authorize;

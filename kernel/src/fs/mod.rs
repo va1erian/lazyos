@@ -345,10 +345,26 @@ pub fn abi_truncate(id: Id, path: &str, size: u64) -> Result<(), FsError> {
 }
 
 /// Create a regular file through the Linux ABI VFS.
+#[cfg_attr(not(lazyos_tests), allow(dead_code))] // `open(2)` asks which file it made
 pub fn abi_create(id: Id, path: &str, mode: u16) -> Result<Meta, FsError> {
     hidden::refuse_reserved(path)?;
     let created = abi_with(|vfs| vfs.create(id, path, mode)).unwrap_or(Err(FsError::NotFound));
     abi_changed(path, Change::Name, &created);
+    created
+}
+
+/// [`abi_create`], also saying which file it made (an `O_CREAT` open; the
+/// node lookup that takes is a round trip on FUSE, so only it asks).
+pub fn abi_create_identified(
+    id: Id,
+    path: &str,
+    mode: u16,
+) -> Result<(Meta, vfs::Created), FsError> {
+    hidden::refuse_reserved(path)?;
+    let created =
+        abi_with(|vfs| vfs.create_identified(id, path, mode)).unwrap_or(Err(FsError::NotFound));
+    let changed = created.as_ref().map(|(meta, _)| *meta).map_err(|e| *e);
+    abi_changed(path, Change::Name, &changed);
     created
 }
 

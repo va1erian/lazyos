@@ -12,7 +12,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{self, FileKind, FsError, Id, Meta};
+use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Meta};
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
@@ -325,7 +325,7 @@ fn open_dir_fd(path: &str, meta: Meta) -> u64 {
 /// written through ([`crate::fs::abi_read_through`], issue #265); otherwise
 /// it is snapshotted, and a writable snapshot records the backing path so
 /// `write(2)` reaches the ABI VFS.
-fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: Option<u64>) -> u64 {
+fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: Option<Created>) -> u64 {
     open_file_as(
         id,
         path,
@@ -342,7 +342,7 @@ fn open_file_as(
     path: &str,
     meta: Meta,
     mode: Access,
-    created: Option<u64>,
+    created: Option<Created>,
     through: bool,
 ) -> u64 {
     if through {
@@ -473,16 +473,16 @@ fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
         return err(ENOENT);
     }
     let created = if directory {
-        crate::fs::abi_mkdir(id, path, mode)
+        crate::fs::abi_mkdir(id, path, mode).map(|_| None)
     } else {
-        crate::fs::abi_create(id, path, mode)
+        crate::fs::abi_create_identified(id, path, mode).map(|(_, made)| Some(made))
     };
     let made = match created {
-        Ok(made) => made.ino,
+        Ok(made) => made,
         Err(error) => return fs_err(error),
     };
     match resolve(path) {
-        Ok(Target::Node(meta)) => open_file_fd(id, path, meta, access, Some(made)),
+        Ok(Target::Node(meta)) => open_file_fd(id, path, meta, access, made),
         _ => err(ENOENT),
     }
 }

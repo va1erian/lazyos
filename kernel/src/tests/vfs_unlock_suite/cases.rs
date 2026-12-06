@@ -72,6 +72,13 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "vfs_unlock_created_then_swapped_locked",
         created::created_then_swapped_locked,
     ),
+    ("vfs_unlock_ext2_read_waits", on_ext2::read_waits_on_ext2),
+    ("vfs_unlock_ext2_write_waits", on_ext2::write_waits_on_ext2),
+    ("vfs_unlock_ext2_open_waits", on_ext2::open_waits_on_ext2),
+    (
+        "vfs_unlock_ext2_created_number_reused",
+        on_ext2::created_number_reused,
+    ),
     ("vfs_unlock_names_lock_soak", names_soak::names_lock_soak),
     ("vfs_unlock_soak_stalled_mount", threads::soak_stalled_mount),
 ];

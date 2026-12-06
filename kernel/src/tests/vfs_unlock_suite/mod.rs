@@ -23,6 +23,7 @@ mod cross;
 mod layout;
 mod names;
 mod names_soak;
+mod on_ext2;
 mod stale;
 pub(in crate::tests) mod threads;
 mod walk;

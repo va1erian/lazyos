@@ -389,29 +389,42 @@ back to the walk does an unrelated change restart it. `stat`, `access` and
 only if no covering change happened during it. A filesystem that did not opt
 in is still called with the table held, but the walk takes the table per
 component and the call takes it again, so another task can act between
-them whenever one of those takes parks on a contended table. That gap
-existed before the table was released for any call.
+them whenever one of those takes parks on a contended table. Before the
+walk and the call were split into separate takes of the table, nothing could;
+the names lock below closes that gap for every filesystem.
 
 **The names lock** (`vfs/nameslock.rs`, `Filesystem::names`). Each ext2,
 ramfs and FUSE instance has a shared/exclusive lock over its names. `unlink`,
 `rename`, `rmdir` and `link` hold it exclusive around their decision and
-their change (`openfile::names_lock`). On an opted-in filesystem, each try
-of the `Vfs` call holds it again on the instance it pins
-(`Vfs::guarded_change`). A task that decided about open files under one
-instance's lock gets `Io` when a remount put another instance at the path,
-rather than removing a name whose opens it never looked at. On an opted-in
-filesystem every checked operation holds the lock shared from its walk
-through its call and its cache update (`Vfs::guarded_hold`). An open holds
-it shared from its permission check through `open_node` and its
-registration in `openfile::registry` (`OpenFile::open_as`: `open(2)` checks
-the caller's access there, not before). After `O_CREAT` made the file, the
-open skips that check only if the node it opens is the inode the create
-made. A rename may have put another user's file at the name in between,
-and that file is checked by its own mode. So does a nodeless open file's
-operation by name (`Inode::named`, including the deferred write of a mapped
-page). So no rename puts another file under a name between its check and
-its call or open, and no unlink decides "not open" while an open is between
-its call and its registration. A task's nested holds are granted at once,
+their change (`openfile::names_lock`), and each try of the `Vfs` call holds
+it again on the instance it pins (`Vfs::guarded_change`). A task that decided
+about open files under one instance's lock gets `Io` when a remount put a
+filesystem called without the table at the path, rather than removing a name
+whose opens it never looked at. On every filesystem with a names lock,
+whether it is called with the table or without it, every checked operation
+holds the lock shared from its walk through its call and its cache update
+(`Vfs::guarded_hold`): read, write, truncate, readdir, create, mkdir,
+`open_node`, the attribute changes (chmod, chown, utimes: walk and call in
+one `Vfs::guarded` try), stat and access. One mechanism covers them all,
+rather than holding the table across a whole operation, which would undo
+the release for FUSE and hold every mount's callers behind one call.
+
+An open holds it shared from its walk through `open_node` and its
+registration in `openfile::registry` (`OpenFile::open_as`, `vfs/open.rs`).
+The walk checks only the way there (search on every ancestor, a confined
+label's gate); the file's own bits are checked on the node the backend
+opened, with that node's metadata, so even a name changed under it hands
+over nothing unchecked. After `O_CREAT` made the file, the open skips that
+check only for the file the create made (`vfs::Created`: the filesystem
+instance and the node, an inode number with its generation, opened under
+the create's own hold; the number alone on a backend without nodes). A
+rename may have put another user's file at the name in between, or a file
+that reused the number (ext2 hands a freed number to the next file, with a
+new generation), and that file is checked by its own mode. So does a
+nodeless open file's operation by name (`Inode::named`, including the
+deferred write of a mapped page). So no rename puts another file under a
+name between its check and its call or open, and no unlink decides "not
+open" while an open is between its call and its registration. A task's nested holds are granted at once,
 and a waiting writer keeps new readers out. A task takes it exclusive before
 any shared hold, never shared first (two tasks upgrading would wait for each
 other; debug builds assert it). Order: names, then a mount table, then an
@@ -451,8 +464,8 @@ calls in flight (`InFlight`).
 within one table (a multithreaded Linux program). A rename could land between
 a walk and its call. An ABI open waiting on the volume could also register
 after an ABI unlink decided nothing was open. The names lock above closes
-both for any opted-in filesystem, and ext2 has one, so returning true from
-its `calls_unlocked` should be sound. The flip still needs its own
+both, and ext2 already holds it, so returning true from its
+`calls_unlocked` should be sound. The flip still needs its own
 measurement. An earlier attempt (reverted) moved the waits from the table to
 the ext2 gate instead of removing them, and a held shared names lock makes
 an unlink on the volume wait for every call in flight on it.
@@ -470,10 +483,15 @@ across or straddling a mutation and two writers on one file, `stale.rs`; a
 rename, an unlink and a non-root open racing a rename, held off by the
 names lock, `names.rs`, and its soak, `names_soak.rs`; an unlink across a
 remount of its mount, `layout.rs`; an `O_CREAT` open whose new name was
-renamed over before the open, `created.rs`), `fuse_daemon_served_with_tables_free`
-`fuse_queued_*` (a slow daemon's queue, a starved waiter, a killed one)
-and `fuse_queue_soak` (kernel threads queued on one provider, doomed
-wherever they stand, across a re-registration).
+renamed over before the open, `created.rs`; on a real ext2 volume as uid
+1000, a read, a write and an open parked between walk and call
+(`vfs::walked`) while another user's secret is renamed over the name, and
+an `O_CREAT` open whose inode number was reused, `on_ext2.rs`),
+`fuse_daemon_served_with_tables_free`, `fuse_queued_*` (a slow daemon's
+queue, a starved waiter, a killed one) and `fuse_queue_soak` (kernel
+threads queued on one provider: the front waiter and then the last of
+three are doomed, then waiters wherever they stand, across a
+re-registration).
 
 **Two mount tables** (`mod.rs`, `mounts.rs`, issue #136)
 

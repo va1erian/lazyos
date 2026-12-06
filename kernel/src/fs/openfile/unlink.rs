@@ -39,8 +39,7 @@ pub(in crate::fs) fn names_lock(path: &str) -> Option<NamesGuard> {
     NamesGuard::exclusive(crate::fs::nodes::abi_fs_arc(path)?)
 }
 
-/// Hold the names of the filesystem holding `path` shared (only one called
-/// without the mount table has to): an open holds it until its file is in
+/// Hold the names of the filesystem holding `path` shared: an open holds it until its file is in
 /// the registry, so an unlink deciding whether the file is open never runs
 /// between the two.
 pub(in crate::fs) fn names_shared(path: &str) -> Option<NamesGuard> {

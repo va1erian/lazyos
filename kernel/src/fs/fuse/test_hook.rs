@@ -23,6 +23,10 @@ mod fake {
     static OUT_OF_ORDER: AtomicU64 = AtomicU64::new(0);
     static LEFT_FRONT: AtomicU64 = AtomicU64::new(0);
     static LEFT_BEHIND: AtomicU64 = AtomicU64::new(0);
+    /// Which task took each recent ticket (task plus one), by ticket modulo
+    /// the ring's length.
+    static TICKET_AT: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
+    static TASK_AT: [AtomicUsize; 64] = [const { AtomicUsize::new(0) }; 64];
 
     /// Make the current task act (or stop acting) as if a fatal signal were
     /// pending.
@@ -73,6 +77,23 @@ mod fake {
         if ticket <= TAKEN[index].swap(ticket, Ordering::Relaxed) {
             OUT_OF_ORDER.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// The current task took ticket `ticket`.
+    pub fn ticket_taken(ticket: u64) {
+        let at = (ticket % TICKET_AT.len() as u64) as usize;
+        TASK_AT[at].store(crate::task::current() + 1, Ordering::Release);
+        TICKET_AT[at].store(ticket, Ordering::Release);
+    }
+
+    /// The task waiting at position `at` of slot `index`'s queue.
+    pub fn waiter_task(index: usize, at: usize) -> Option<usize> {
+        let ticket = *SLOTS[index].state.lock().waiters.get(at)?;
+        let entry = (ticket % TICKET_AT.len() as u64) as usize;
+        if TICKET_AT[entry].load(Ordering::Acquire) != ticket {
+            return None;
+        }
+        TASK_AT[entry].load(Ordering::Acquire).checked_sub(1)
     }
 
     /// A waiter left the queue from position `at`, `others` still waiting.
@@ -240,3 +261,6 @@ pub fn took(_index: usize, _ticket: u64) {}
 
 #[cfg(not(lazyos_tests))]
 pub fn left(_at: usize, _others: usize) {}
+
+#[cfg(not(lazyos_tests))]
+pub fn ticket_taken(_ticket: u64) {}

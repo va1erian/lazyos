@@ -2,7 +2,8 @@
 //! threads read their own files on one provider over and over, so they
 //! queue for its one request slot; the daemon naps before every answer, so
 //! the queue is long. Meanwhile waiters are doomed (as a fatal signal
-//! would) one after another, at whatever place in the queue they stand, and
+//! would): first the one at the front, then the last of three or more, each
+//! with others still queued, then one after another wherever they stand; and
 //! the provider is unregistered and registered again while tickets are
 //! queued. Checked: the slot is taken in ticket order, waiters left from
 //! the front and from behind it while others waited, nothing is left in a
@@ -119,12 +120,35 @@ fn setup() -> Result<(), String> {
     Ok(())
 }
 
+/// Doom the waiter at the front of a queue of two or more, then, once it
+/// left, the last of three or more: each leaves from a known place with
+/// others behind or ahead of it (one taking the slot meanwhile leaves the
+/// last behind one). False once both are doomed.
+fn doom_by_place(placed: &mut u8) -> bool {
+    let index = INDEX.load(Ordering::Relaxed);
+    let waiting = test_hook::waiters(index);
+    let at = match *placed {
+        0 if waiting >= 2 => Some(0),
+        1 if waiting >= 3 && test_hook::queue_counts().1 > 0 => Some(waiting - 1),
+        0 | 1 => None,
+        _ => return false,
+    };
+    if let Some(task) = at.and_then(|at| test_hook::waiter_task(index, at)) {
+        test_hook::doom(task);
+        *placed += 1;
+    }
+    true
+}
+
 /// One step of the controller, run between the threads' turns.
-fn control(stage: &mut Stage, doomed: &mut usize, last: &mut u64) -> bool {
+fn control(stage: &mut Stage, placed: &mut u8, doomed: &mut usize, last: &mut u64) -> bool {
     if ROUNDS_DONE.load(Ordering::Acquire) == THREADS {
         test_hook::undoom_all();
         FINAL.store(true, Ordering::Release);
         return true;
+    }
+    if doom_by_place(placed) {
+        return false;
     }
     let now = crate::arch::clock::monotonic_ns();
     if now - *last > 2_000_000 {
@@ -159,10 +183,10 @@ fn control(stage: &mut Stage, doomed: &mut usize, last: &mut u64) -> bool {
 pub fn queue_soak() -> Result<(), String> {
     setup()?;
     let first = INDEX.load(Ordering::Relaxed);
-    let (mut stage, mut doomed, mut last) = (Stage::Dooming, 0, 0);
+    let (mut stage, mut placed, mut doomed, mut last) = (Stage::Dooming, 0, 0, 0);
     let threads = [waiter as extern "C" fn() -> !; THREADS];
     let result = run_threads(&threads, 60_000_000_000, || {
-        control(&mut stage, &mut doomed, &mut last)
+        control(&mut stage, &mut placed, &mut doomed, &mut last)
     });
     test_hook::set_server(Some(serve));
     let index = INDEX.load(Ordering::Relaxed);
@@ -184,6 +208,7 @@ pub fn queue_soak() -> Result<(), String> {
         out_of_order == 0,
         "{out_of_order} tickets took the slot out of order"
     );
+    check!(placed == 2, "doomed {placed} waiters by place, not 2");
     check!(
         front > 0 && behind > 0,
         "waiters left from the front {front} and behind it {behind} times"

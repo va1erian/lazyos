@@ -3,14 +3,13 @@
 //! operations that take a name away or move one (`unlink`, `rename`, `rmdir`,
 //! `link`, held by their callers in `fs`).
 //!
-//! A filesystem called with the mount table released
-//! ([`Filesystem::calls_unlocked`]) needs it: between an operation's walk
-//! and its call, a rename could put another file under the name it checked,
-//! and an open could register after an unlink decided the file was not open
-//! (`openfile`). Holding it shared from the walk through the call orders
-//! every such operation wholly before or after a name change. A filesystem
-//! with stable nodes takes it exclusive only, as `openfile` always did, to
-//! decide whether a file keeps another name.
+//! Every filesystem with one needs it: between an operation's walk and its
+//! call (the walk takes the mount table per component, the call takes it
+//! again or, for one called with the table released, not at all), a rename
+//! could put another file under the name it checked, and an open could
+//! register after an unlink decided the file was not open (`openfile`).
+//! Holding it shared from the walk through the call orders every such
+//! operation wholly before or after a name change.
 //!
 //! Nested holds by one task are granted at once (an unlink decides whether
 //! the file is open by looking up names, an open looks its path up again),
@@ -184,12 +183,11 @@ pub struct NamesGuard {
 }
 
 impl NamesGuard {
-    /// Hold `fs`'s names shared, if it has a names lock and is called with
-    /// the table released (the others keep the table across their calls).
+    /// Hold `fs`'s names shared, if it has a names lock. A filesystem
+    /// called with the table held needs it too: the walk takes the table per
+    /// component and the call takes it again, so another task's rename can
+    /// come in between whenever one of those takes parks.
     pub fn shared(fs: Arc<dyn Filesystem>) -> Option<NamesGuard> {
-        if !fs.calls_unlocked() {
-            return None;
-        }
         fs.names()?.shared();
         Some(NamesGuard {
             fs,

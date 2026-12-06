@@ -36,12 +36,12 @@ const SEEK_END: u64 = 2;
 /// Nothing reads the file here, so the read permission a snapshot open gets
 /// from loading it is checked by the open itself, as is write, under the
 /// names lock, so no rename swaps the file after the check
-/// ([`OpenFile::open_as`]). The file this very open created (inode
-/// `created`) is the caller's whatever its mode (`O_CREAT` with 0o200 and
+/// ([`OpenFile::open_as`]). The file this very open created (`created`) is
+/// the caller's whatever its mode (`O_CREAT` with 0o200 and
 /// `O_RDWR` must succeed); any other file at the name by then is checked.
 pub(super) fn open_vfs_fd(
     id: Id,
-    created: Option<u64>,
+    created: Option<vfs::Created>,
     path: &str,
     readable: bool,
     writable: bool,

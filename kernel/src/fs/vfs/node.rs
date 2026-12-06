@@ -12,7 +12,7 @@
 
 use alloc::sync::Arc;
 
-use super::{FileKind, Filesystem, FsError, Id, Meta, Path, StatFs, Vfs};
+use super::{Filesystem, FsError, Id, Meta, Path, StatFs, Vfs};
 
 /// A file as its backend names it: an inode number and the generation that
 /// tells this file from a later one reusing the number.
@@ -33,6 +33,10 @@ pub struct Node {
 }
 
 impl Node {
+    pub(super) fn new(fs: Arc<dyn Filesystem>, id: NodeId, writable: bool) -> Node {
+        Node { fs, id, writable }
+    }
+
     pub fn id(&self) -> NodeId {
         self.id
     }
@@ -115,30 +119,16 @@ impl Node {
 
 /// The address of a filesystem instance, without its vtable (two `Arc`s of
 /// one instance may carry different vtable pointers).
-fn fs_key(fs: &Arc<dyn Filesystem>) -> usize {
+pub(super) fn fs_key(fs: &Arc<dyn Filesystem>) -> usize {
     Arc::as_ptr(fs) as *const () as usize
 }
 
 impl Vfs {
-    /// Open the regular file at `path` as a [`Node`] after checking `mask`
-    /// for `id` (and search on every ancestor). `Ok(None)` when its backend
-    /// has no nodes.
+    /// Open the regular file at `path` as a [`Node`] for `id`, who needs
+    /// `mask` to the file opened and search on every ancestor
+    /// ([`Vfs::open_node_as`]). `Ok(None)` when its backend has no nodes.
     pub fn open_node(&self, id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
-        let path = Path::parse(path);
-        let (pin, _names) = self.guarded_hold(&path, |layout| {
-            let meta = self.check_path(id, &path, mask)?;
-            if meta.kind != FileKind::File {
-                return Err(FsError::IsDir);
-            }
-            self.pin_in(&path, layout, false)
-        })?;
-        let opened = self.call(&pin.fs, |fs| fs.open_node(&pin.rel))?;
-        let writable = !pin.flags.ro;
-        Ok(opened.map(|id| Node {
-            fs: pin.fs,
-            id,
-            writable,
-        }))
+        self.open_node_as(id, path, mask, None)
     }
 
     /// What `path` names, cheaply: its filesystem instance (as

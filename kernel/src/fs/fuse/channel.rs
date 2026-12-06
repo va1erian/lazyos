@@ -136,6 +136,7 @@ impl<'a> Ticket<'a> {
         let number = state.next_ticket;
         let ahead = state.waiters.len() as u64 + u64::from(state.busy);
         state.waiters.push_back(number);
+        test_hook::ticket_taken(number);
         Ticket {
             slot,
             number,

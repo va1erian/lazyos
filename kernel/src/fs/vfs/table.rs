@@ -384,7 +384,8 @@ impl Vfs {
     /// started in and answers `Ok(None)` when [`Vfs::pin_in`] found a mount
     /// change covering its path, which restarts it. Each try holds the names
     /// of the filesystem `path` lands on shared (`nameslock.rs`): no rename
-    /// or unlink on it comes between the walk and the call. Taken before the table, never
+    /// or unlink on it comes between the walk and the call, whether the call
+    /// is made with the table released or not. Taken before the table, never
     /// under it; a try whose path moved to another filesystem restarts and
     /// takes that one's.
     pub(super) fn guarded<T>(
@@ -409,10 +410,10 @@ impl Vfs {
 
     /// [`Vfs::guarded_hold`] for a name change (`unlink`, `rmdir`, `rename`,
     /// `link`): each try holds the names of the filesystem it lands on
-    /// exclusive, if that one is called without the table, so the instance
-    /// held is always the one pinned. A task that decided about open files
-    /// under another instance's lock (`openfile::names_lock`, before a mount
-    /// change replaced it at this path) fails with [`FsError::Io`], as a call
+    /// exclusive, so the instance held is always the one pinned. A task that
+    /// decided about open files under another instance's lock
+    /// (`openfile::names_lock`, before a mount change put a filesystem called
+    /// without the table at this path) fails with [`FsError::Io`], as a call
     /// pinned on a departed mount does.
     pub(super) fn guarded_change<T>(
         &self,
@@ -442,6 +443,10 @@ impl Vfs {
                 fs => fs.and_then(NamesGuard::shared),
             };
             if let Some(done) = op(layout)? {
+                #[cfg(lazyos_tests)]
+                if !exclusive {
+                    super::walked::walked();
+                }
                 return Ok((done, names));
             }
         }
@@ -467,12 +472,23 @@ impl Vfs {
 }
 
 /// The exclusive hold of a name change on `fs` ([`Vfs::guarded_change`]).
+///
+/// A filesystem called with the table held is held too (the hidden-name
+/// cleanup of a closed file calls `Vfs::unlink` with no outer lock). When the
+/// task already holds another instance's lock, that one stands for it on
+/// such a filesystem: the two tables may resolve one path to different
+/// instances (a copy-up root in one, a volume in the other), which is no
+/// remount.
 fn change_hold(fs: Arc<dyn Filesystem>) -> Result<Option<NamesGuard>, FsError> {
-    if !fs.calls_unlocked() {
+    let Some(names) = fs.names() else {
         return Ok(None);
-    }
-    if fs.names().is_some_and(|names| names.other_held_exclusive()) {
-        return Err(FsError::Io);
+    };
+    if names.other_held_exclusive() {
+        return if fs.calls_unlocked() {
+            Err(FsError::Io)
+        } else {
+            Ok(None)
+        };
     }
     Ok(NamesGuard::exclusive(fs))
 }
