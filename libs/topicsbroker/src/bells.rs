@@ -6,7 +6,17 @@
 use alloc::vec::Vec;
 
 use crate::broker::{Broker, Refusal};
-use crate::tenant::Client;
+use crate::tenant::{Client, Tenant};
+
+/// Whether two clients may be charged against one kernel queue quota (it is
+/// per uid): the same task slot, the same tenant, or apps of the same uid.
+fn shares_quota(a: Client, b: Client) -> bool {
+    match (a.tenant, b.tenant) {
+        _ if a.slot == b.slot || a.tenant == b.tenant => true,
+        (Tenant::App { uid: x, .. }, Tenant::App { uid: y, .. }) => x == y,
+        _ => false,
+    }
+}
 
 impl<B: Copy> Broker<B> {
     /// Install `bell` as subscription `id`'s doorbell (owner only) and return
@@ -51,8 +61,8 @@ impl<B: Copy> Broker<B> {
     /// its queue quota, which another task of its uid can hold briefly), so
     /// ringing at once could loop ring, poll and refusal as fast as both
     /// tasks run. The bell is re-armed by the next matching publish or after
-    /// the next turn served for another client with no refused reply
-    /// ([`Broker::rearm_deferred`]),
+    /// the next turn served for a client of another uid with no refused
+    /// reply ([`Broker::rearm_deferred`]),
     /// whichever comes first: paced by unrelated traffic, and a rarely
     /// published topic is not stranded. A drained queue re-arms it as usual.
     pub fn unring_later(&mut self, id: u64) {
@@ -61,18 +71,20 @@ impl<B: Copy> Broker<B> {
         }
     }
 
-    /// A broker turn served for task slot `sender` ended: re-arm every bell
-    /// [`Broker::unring_later`] deferred whose owner is someone else, unless
-    /// the turn itself had a reply `refused`. Neither the owner's own pulls
-    /// nor a turn that hit the same refusal may re-arm it: two subscribers
-    /// of one uid over its queue quota (the quota is the uid's, the bell
-    /// notes are the broker's) would otherwise re-ring each other forever.
-    pub fn rearm_deferred(&mut self, sender: u64, refused: bool) {
+    /// A broker turn served for `sender` ended: re-arm every bell
+    /// [`Broker::unring_later`] deferred whose owner shares no quota with
+    /// the sender, unless the turn itself had a reply `refused`. Neither a
+    /// turn that hit the refusal nor any turn of the owner's own uid (an
+    /// empty poll or a parked pull of another of its tasks goes through
+    /// even while the uid is over quota) may re-arm it: subscribers of one
+    /// uid over its queue quota (the quota is the uid's, the bell notes are
+    /// the broker's) would otherwise re-ring each other forever.
+    pub fn rearm_deferred(&mut self, sender: Client, refused: bool) {
         if refused {
             return;
         }
         for sub in self.subscriptions.iter_mut() {
-            if sub.rearm && sub.owner != sender {
+            if sub.rearm && !shares_quota(sub.client(), sender) {
                 sub.rearm = false;
                 sub.rung = false;
             }

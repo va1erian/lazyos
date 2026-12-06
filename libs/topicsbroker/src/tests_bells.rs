@@ -7,6 +7,19 @@ use alloc::vec;
 use crate::tests::{app, publish, sub, B};
 use crate::*;
 
+/// A client of slot `n` under a uid of its own: another queue quota than
+/// [`app`]'s (which all share uid 1000).
+fn stranger(n: u64) -> Client {
+    Client::new(
+        n,
+        Tenant::App {
+            label: n as u32,
+            uid: 2000 + n as u32,
+            session: 1,
+        },
+    )
+}
+
 #[test]
 fn bells_ring_once_until_drained() {
     let mut broker = B::new();
@@ -116,41 +129,80 @@ fn a_refused_reply_rearms_the_bell_on_another_clients_turn() {
         Ok(Pulled::Head(_))
     ));
     broker.unring_later(id);
-    broker.rearm_deferred(1, false);
+    broker.rearm_deferred(app(1), false);
     assert!(broker.bells_due().is_empty(), "not on its owner's own turn");
-    broker.rearm_deferred(2, false);
+    broker.rearm_deferred(stranger(2), false);
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
     // Once only.
-    broker.rearm_deferred(2, false);
+    broker.rearm_deferred(stranger(2), false);
     assert!(broker.bells_due().is_empty());
 }
 
-/// Two subscribers of one uid over its queue quota: each one's refused turn
-/// must not re-ring the other, or they would ping-pong for as long as the
-/// quota stays full. A turn that went through re-arms both.
+/// Two subscribers over their queue quotas (of two uids here, so only the
+/// refused-turn guard keeps them apart): each one's refused turn must not
+/// re-ring the other, or they would ping-pong for as long as the quotas
+/// stay full. A turn that went through re-arms both.
 #[test]
 fn refused_turns_do_not_rearm_each_other() {
     let mut broker = B::new();
-    let first = sub(&mut broker, 1, "a", Qos::Buffered(8));
-    let second = sub(&mut broker, 2, "a", Qos::Buffered(8));
-    broker.set_bell(first, app(1), 3).unwrap();
-    broker.set_bell(second, app(2), 4).unwrap();
+    let filter = crate::tests::filter;
+    let first = broker
+        .subscribe(stranger(1), filter("a"), Qos::Buffered(8))
+        .unwrap();
+    let second = broker
+        .subscribe(stranger(2), filter("a"), Qos::Buffered(8))
+        .unwrap();
+    broker.set_bell(first, stranger(1), 3).unwrap();
+    broker.set_bell(second, stranger(2), 4).unwrap();
     publish(&mut broker, "a", 9, 1, false);
     assert_eq!(broker.bells_due(), vec![(first, 3), (second, 4)]);
     // Both owners pull and both replies are refused.
     for (id, owner) in [(first, 1), (second, 2)] {
         assert!(matches!(
-            broker.pull(id, app(owner), true, Some(5)),
+            broker.pull(id, stranger(owner), true, Some(5)),
             Ok(Pulled::Head(_))
         ));
         broker.unring_later(id);
     }
-    broker.rearm_deferred(2, true);
+    broker.rearm_deferred(stranger(2), true);
     assert!(broker.bells_due().is_empty(), "owner 2's refused turn");
-    broker.rearm_deferred(1, true);
+    broker.rearm_deferred(stranger(1), true);
     assert!(broker.bells_due().is_empty(), "owner 1's refused turn");
-    broker.rearm_deferred(3, false);
+    broker.rearm_deferred(stranger(3), false);
     assert_eq!(broker.bells_due(), vec![(first, 3), (second, 4)]);
+}
+
+/// Another task of the owner's uid (an empty poll, a parked pull: a turn
+/// that goes through while the uid is over quota) does not re-arm its
+/// deferred bell, whatever its slot or tenant; a client of another uid
+/// does.
+#[test]
+fn a_turn_of_the_owners_uid_does_not_rearm() {
+    let task = |slot: u64, label: u32| {
+        Client::new(
+            slot,
+            Tenant::App {
+                label,
+                uid: 1000,
+                session: 1,
+            },
+        )
+    };
+    let mut broker = B::new();
+    let id = broker
+        .subscribe(task(1, 7), crate::tests::filter("a"), Qos::Buffered(8))
+        .unwrap();
+    broker.set_bell(id, task(1, 7), 3).unwrap();
+    publish(&mut broker, "a", 9, 1, false);
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    broker.unring_later(id);
+    // The same app on another thread, and another app of the same uid.
+    broker.rearm_deferred(task(2, 7), false);
+    broker.rearm_deferred(task(3, 8), false);
+    assert!(broker.bells_due().is_empty());
+    // A platform task is another quota.
+    broker.rearm_deferred(Client::new(4, Tenant::Platform(4)), false);
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
 }
 
 /// A pull that finds the queue empty re-arms the bell and drops a deferred
