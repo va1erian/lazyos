@@ -4,7 +4,7 @@
 
 use super::coherence::{abi_changed, Change};
 use super::vfs::{FsError, Id};
-use super::{abi_with, hidden, nodes, openfile};
+use super::{abi_with, hidden, openfile};
 
 /// `link(existing, new)` as `id` ([`Vfs::link`](super::vfs::Vfs::link) has
 /// the rules). The reserved namespace stays the kernel's: no new name may be
@@ -18,8 +18,9 @@ pub fn abi_link(id: Id, existing: &str, new: &str) -> Result<(), FsError> {
     }
     // A name is added while no open file's names are being decided on. The
     // lock is the new name's filesystem's, the one `Vfs::link` holds (a link
-    // across mounts is refused there).
-    nodes::same_instance(nodes::abi_fs_arc(existing), nodes::abi_fs_arc(new))?;
+    // across mounts is refused there, after its own checks: a name that
+    // exists is `EEXIST` first, as on Linux; it takes no other instance's
+    // names, so it needs no `EXDEV` up front as a rename does).
     let _names = openfile::names_lock(new)?;
     let linked = abi_with(|vfs| vfs.link(id, existing, new)).unwrap_or(Err(FsError::NotFound));
     // The new name now names the file; the old one's inode changed (its link

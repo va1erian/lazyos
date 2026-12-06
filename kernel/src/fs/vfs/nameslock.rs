@@ -23,8 +23,8 @@
 //! forever (a rename from `/tmp` to `/home` beside one from `/home` to
 //! `/tmp`), and with every caller of both volumes behind them; a waiting
 //! writer, which keeps new readers out, closes such a cycle through shared
-//! holds too. Callers refuse a rename or link across instances before they
-//! take any (`EXDEV`). Another instance's lock exclusive while holding one
+//! holds too. A rename across instances is refused before it
+//! takes any (`EXDEV`). Another instance's lock exclusive while holding one
 //! exclusive is refused even when free: a name change decided about open
 //! files under one instance's lock must not reach another through a mount
 //! change. Within one instance: take it exclusive before any shared hold,

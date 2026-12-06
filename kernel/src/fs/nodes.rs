@@ -45,8 +45,8 @@ pub fn native_fs_arc(path: &str) -> Option<alloc::sync::Arc<dyn super::vfs::File
     super::with(|vfs| vfs.fs_arc(path)).flatten()
 }
 
-/// `EXDEV` when `a` and `b` are on two filesystem instances. A rename or a
-/// link refuses that before it takes any names lock: deciding about open
+/// `EXDEV` when `a` and `b` are on two filesystem instances. A rename
+/// refuses that before it takes any names lock: deciding about open
 /// files would otherwise take the other instance's while it holds one
 /// (`vfs/nameslock.rs`, one instance at a time).
 pub fn same_instance(

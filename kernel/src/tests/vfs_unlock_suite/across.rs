@@ -5,8 +5,9 @@
 //! under both names, which takes the source's names shared. Renames
 //! `/tmp/a -> /slow/b` and `/slow/c -> /tmp/d` in two threads, each parked
 //! after taking its own, would wait for each other forever, and every caller
-//! of either volume behind them. A rename or link across instances is
-//! refused with `EXDEV` before any names lock is taken
+//! of either volume behind them. A rename across instances is refused
+//! with `EXDEV` before any names lock is taken (a link, which takes no
+//! second instance's, after its own checks)
 //! (`rename_across_instances`), and a task holding one instance's names is
 //! never made to wait for another instance's: it gets it free or `Io`
 //! (`other_instance_refused`).

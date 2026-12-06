@@ -400,8 +400,9 @@ ramfs and FUSE instance, and the legacy layout's writable copy-up overlay
 their change (`openfile::names_lock`; a native one takes the native table's
 instance, the one its `Vfs` call pins, `native_names_lock`), and each try of
 the `Vfs` call holds it again on the instance it pins
-(`Vfs::guarded_change`). A rename or link whose two names are on two
-instances is refused with `EXDEV` before it takes any. A task that decided
+(`Vfs::guarded_change`). A rename whose two names are on two
+instances is refused with `EXDEV` before it takes any (a link takes no
+second instance's, so it is refused after its own checks, `EEXIST` first). A task that decided
 about open files under one instance's lock gets `Io` when a mount change put
 another instance at the path, rather than removing a name whose opens it
 never looked at. On every filesystem with a names lock,
