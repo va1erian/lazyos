@@ -126,8 +126,62 @@ fn a_method_an_interface_does_not_have_is_enotsup_on_each() {
         refused(&reply),
         (ENOTSUP, "not an interface of webd".to_owned())
     );
-    // Mouse is oneway: its refusal is not noted.
-    assert_eq!(noted(&mut fx).len(), cases.len());
+    // Each case is noted except `Mouse` through the browser scope (oneway); the unknown interface
+    // adds one.
+    let oneway_cases = 1;
+    assert_eq!(noted(&mut fx).len(), cases.len() - oneway_cases + 1);
+}
+
+/// The ids of the methods (not events) an `.midl` file declares, and whether each is `oneway`.
+fn declared_methods(midl: &str) -> Vec<(u32, bool)> {
+    midl.lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("method ") && !line.ends_with("event;"))
+        .map(|line| {
+            let tail = line
+                .rsplit('=')
+                .next()
+                .unwrap()
+                .trim_end_matches(';')
+                .trim();
+            let mut words = tail.split_whitespace();
+            let id = words.next().unwrap().parse().unwrap();
+            (id, words.next() == Some("oneway"))
+        })
+        .collect()
+}
+
+#[test]
+fn exactly_the_idl_oneway_methods_are_refused_without_a_note() {
+    let mut fx = Fx::new("dispatch-oneway-idl");
+    let app = origin(7);
+    let files = [
+        (
+            light::INTERFACE_ID,
+            include_str!("../../../../idl/webd_light.midl"),
+        ),
+        (
+            wire::INTERFACE_ID,
+            include_str!("../../../../idl/webd.midl"),
+        ),
+    ];
+    for (interface, midl) in files {
+        let methods = declared_methods(midl);
+        assert!(
+            methods.iter().any(|(_, oneway)| *oneway),
+            "no oneway method parsed"
+        );
+        for (method, oneway) in methods {
+            let reply = send(&mut fx, app, interface, method, vec![0xff, 0xff], vec![]);
+            assert_eq!(refused(&reply).0, EINVAL, "{interface:x} {method}");
+            let notes = noted(&mut fx).len();
+            assert_eq!(
+                notes,
+                usize::from(!oneway),
+                "{interface:x} {method} oneway={oneway}"
+            );
+        }
+    }
 }
 
 #[test]
