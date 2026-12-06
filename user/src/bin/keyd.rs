@@ -125,13 +125,12 @@ fn run() -> messenger::Result<()> {
         // restart a service that exits, hiding the failure in a crash loop.
         Err(detail) => trace::line!(trace::Channel::Keyd, "SELFTEST:FAIL:{detail}"),
     }
-    // Scrub the self-test's own keys and account before this instance starts
-    // taking real requests: they must not consume the serving instance's
-    // MAX_ACCOUNTS/MAX_KEYS_PER_OWNER capacity or be visible to a real client.
-    // Whatever the self-test reached (pass or fail), root has generated no
-    // keys but its own at this point, so this cannot remove anything else's.
+    // Scrub the self-test's own keys before this instance starts taking real
+    // requests: they must not consume the serving instance's
+    // MAX_KEYS_PER_OWNER capacity or be visible to a real client. Whatever
+    // the self-test reached (pass or fail), root has generated no keys but
+    // its own at this point, so this cannot remove anything else's.
     keyd.forget_keys_owned_by(SELF_TEST_OWNER);
-    keyd.forget_account("selftest-user");
 
     let (published, server) = messenger::create_pair()?;
     let interfaces = [wire::INTERFACE, appsecret::INTERFACE];

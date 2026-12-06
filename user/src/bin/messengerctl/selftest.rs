@@ -109,8 +109,8 @@ fn marker(name: &str, outcome: Result<(), String>) {
 /// short retry covers the registration race; a boot with no `keyd` is silent,
 /// exactly like [`topic_selftest`].
 pub(crate) fn keyd_selftest() {
-    // keyd's Argon2id self-test can take seconds under TCG, so the retry
-    // window is generous (~0.6 s of parked ticks); `KEYD:SELFTEST:PASS` from
+    // keyd registers only after its boot self-test, which a TCG boot slows
+    // down, so the retry window is generous (~0.6 s of parked ticks); `KEYD:SELFTEST:PASS` from
     // the service itself is the authoritative marker, this one is a bonus.
     const ATTEMPTS: usize = 64;
     for _ in 0..ATTEMPTS {

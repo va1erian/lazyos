@@ -3,11 +3,11 @@
 use super::state::Keyd;
 use alloc::format;
 use alloc::string::String;
-use lazyos_crypto::{hex, hmac, sha256};
+use lazyos_crypto::{hex, hmac, kdf, sha256};
 use user::messenger::keyd as wire;
 
-/// The boot self-test: known-answer vectors, a wrap round-trip with tamper
-/// rejection, password verification, and the RNG. Returns a printable detail
+/// The boot self-test: known-answer vectors (SHA-256, HMAC, Argon2id), a
+/// wrap round-trip with tamper rejection, key ownership, and the RNG. Returns a printable detail
 /// on failure so the serial marker says exactly what broke.
 pub(crate) fn self_test(keyd: &mut Keyd) -> Result<(), String> {
     // FIPS 180-4: SHA-256("abc").
@@ -53,42 +53,13 @@ pub(crate) fn self_test(keyd: &mut Keyd) -> Result<(), String> {
         return Err(String::from("a non-owner used or listed a key"));
     }
 
-    // Argon2id password verification, both directions: a provisioned
-    // account verifies, a wrong password and an unknown name do not, and
-    // re-provisioning replaces the secret.
-    let stored = keyd
-        .provision("selftest-user", "first")
-        .map_err(|error| error.message())?;
-    // What `accountsd` would persist reads back as a verifier.
-    if accountdb::Verifier::parse(&stored).is_none() {
-        return Err(String::from("provisioned verifier does not parse"));
-    }
-    if !keyd.verify("selftest-user", "first") {
-        return Err(String::from("provisioned account rejected"));
-    }
-    if keyd.verify("selftest-user", "not-first") || keyd.verify("selftest-nobody", "first") {
-        return Err(String::from("wrong password accepted"));
-    }
-    keyd.provision("selftest-user", "first")
-        .map_err(|error| error.message())?;
-    keyd.provision("selftest-user", "second")
-        .map_err(|error| error.message())?;
-    if keyd.verify("selftest-user", "first") || !keyd.verify("selftest-user", "second") {
-        return Err(String::from(
-            "provisioned secret did not replace the old one",
-        ));
-    }
-    // `Restore` puts back what the database holds (an undone `Provision`).
-    keyd.restore("selftest-user", &stored)
-        .map_err(|error| error.message())?;
-    if !keyd.verify("selftest-user", "first") || keyd.verify("selftest-user", "second") {
-        return Err(String::from("restored verifier not in force"));
-    }
-    if keyd
-        .restore("selftest-user", "argon2id:1:1:1:00:00")
-        .is_ok()
-    {
-        return Err(String::from("a malformed verifier was restored"));
+    // Argon2id: one known answer at RFC 9106's small test cost (32 KiB,
+    // three passes), not a round of logins at the interactive cost: ten of
+    // those held this service, and everything `init` starts after it, for
+    // 0.1-0.2 s per boot (seconds under TCG). The provision/verify paths run
+    // on every login.
+    if !kdf::pin_holds() {
+        return Err(String::from("argon2id known answer mismatch"));
     }
 
     // A signing key produces a tag and counts its use.

@@ -151,6 +151,26 @@ impl Arena {
     }
 }
 
+/// The implementation-stability pin: the verifier this crate's pinned
+/// `argon2` produces for `password`, a salt of sixteen `0x02` bytes and
+/// [`Params::RFC9106_TEST`]. RFC 9106 section 5.3's vector uses associated
+/// data, which the high-level `hash_password_into` API does not expose, so
+/// this is a regression pin (generated once from `argon2` 0.5.3, not copied
+/// from another library) rather than the RFC vector. The host tests check it
+/// and so does `keyd`'s boot self-test ([`pin_holds`]), cheaply: 32 KiB and
+/// three passes.
+pub const PIN_VERIFIER: [u8; VERIFIER_LEN] = [
+    0x46, 0x26, 0xbb, 0xbb, 0x6f, 0x6a, 0x79, 0x4d, 0x2e, 0x2e, 0xea, 0xe6, 0xdd, 0x7c, 0xcd, 0xd2,
+    0x5c, 0x76, 0xf2, 0x73, 0xcf, 0xfc, 0x5b, 0xa5, 0x73, 0x2b, 0x18, 0x73, 0x39, 0xe4, 0xc1, 0xb6,
+];
+
+/// Whether this build's Argon2id reproduces [`PIN_VERIFIER`].
+pub fn pin_holds() -> bool {
+    let mut out = [0u8; VERIFIER_LEN];
+    argon2id(b"password", &[0x02u8; 16], Params::RFC9106_TEST, &mut out).is_ok()
+        && out == PIN_VERIFIER
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,12 +277,9 @@ mod tests {
         );
     }
 
-    /// Implementation-stability pin: the exact verifier this crate's pinned
-    /// `argon2` produces for fixed inputs. RFC 9106 section 5.3's vector uses
-    /// associated data, which the high-level `hash_password_into` API does not
-    /// expose, so this is a regression pin (generated once from `argon2`
-    /// 0.5.3, not copied from another library) rather than the RFC vector: it
-    /// fails loudly on a dependency or parameter change.
+    /// The implementation-stability pin ([`PIN_VERIFIER`]): fails loudly on
+    /// a dependency or parameter change. The hex is the pin as first
+    /// recorded, so the byte array cannot drift from it.
     #[test]
     fn implementation_stability_vector() {
         let mut out = [0u8; VERIFIER_LEN];
@@ -271,5 +288,7 @@ mod tests {
             crate::hex::encode(&out),
             "4626bbbb6f6a794d2e2eeae6dd7ccdd25c76f273cffc5ba5732b187339e4c1b6"
         );
+        assert_eq!(out, PIN_VERIFIER);
+        assert!(pin_holds());
     }
 }
