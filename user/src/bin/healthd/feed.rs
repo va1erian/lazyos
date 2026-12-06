@@ -41,6 +41,12 @@ impl ServiceFeed {
         self.0.bell()
     }
 
+    /// The tick to read again a feed the broker was too busy to answer (its
+    /// bell will not ring for it), or to make a missing one.
+    pub(crate) fn next_retry(&self) -> Option<u64> {
+        self.0.next_retry()
+    }
+
     /// Whether there is something to read without a ring: the feed is new.
     pub(crate) fn fresh(&self) -> bool {
         self.0.fresh()
