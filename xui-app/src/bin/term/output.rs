@@ -4,6 +4,7 @@
 //! on screen).
 
 use std::io::{Read, Write};
+use std::time::{Duration, Instant};
 use xui_app::trace::{self, Channel};
 
 use xui_core::app::Ui;
@@ -11,8 +12,16 @@ use xui_core::app::Ui;
 use super::blink::PERIOD_MS;
 use super::evidence::is_prompt;
 use super::scroll::{anchored, apply, Move};
+use super::timers::Timers;
 use super::view::max_offset;
 use super::{Msg, Terminal, FLUSH_MILLIS, INPUT_CHUNK};
+
+/// The most bytes one drain of the pty takes.
+const DRAIN_BYTES: usize = 256 * 1024;
+/// The longest one drain of the pty runs.
+const DRAIN_BUDGET: Duration = Duration::from_millis(8);
+/// The wait before a capped drain continues, so input and paint run first.
+const DRAIN_AGAIN_MILLIS: u32 = 1;
 
 impl Terminal {
     /// Write to the pty without touching the view (answers to queries). What
@@ -119,11 +128,18 @@ impl Terminal {
             .map_or(self.term.borrow().rows(), |layout| layout.visible)
     }
 
-    /// Drain the master without blocking; return the bytes read.
-    pub(super) fn drain(&mut self) -> Vec<u8> {
+    /// Drain the master without blocking, for at most [`DRAIN_BYTES`] or
+    /// [`DRAIN_BUDGET`]: a program flooding the pty must not starve input and
+    /// painting or grow the buffer without bound. Returns the bytes read and
+    /// whether the cap stopped the drain with data possibly left.
+    pub(super) fn drain(&mut self) -> (Vec<u8>, bool) {
         let mut out = Vec::new();
         let mut chunk = [0u8; 4096];
+        let start = Instant::now();
         while !self.hung_up {
+            if out.len() >= DRAIN_BYTES || start.elapsed() >= DRAIN_BUDGET {
+                return (out, true);
+            }
             match self.master.file().read(&mut chunk) {
                 Ok(0) => self.hung_up = true,
                 Ok(n) => out.extend_from_slice(&chunk[..n]),
@@ -132,7 +148,18 @@ impl Terminal {
                 Err(_) => self.hung_up = true,
             }
         }
-        out
+        (out, false)
+    }
+
+    /// Run the drain again soon while the last one stopped at its cap: the
+    /// descriptor's readiness already fired, so nothing else would wake the
+    /// loop for what is left. The timer exists only while data waits.
+    pub(super) fn keep_draining(&mut self, ui: &mut Ui<Msg>, capped: bool) {
+        if capped {
+            Timers::start(&self.timers.more, ui, DRAIN_AGAIN_MILLIS);
+        } else {
+            Timers::stop(&self.timers.more, ui);
+        }
     }
 
     /// Output arrived: feed the engine, answer its queries, report the
