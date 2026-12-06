@@ -121,6 +121,14 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("fs_ramfs_shrink_soak", ramfs_shrink_soak),
     (
+        "fs_ramfs_appends_grow_geometrically",
+        ramfs_appends_grow_geometrically,
+    ),
+    (
+        "fs_ramfs_appends_reach_the_cap",
+        ramfs_appends_reach_the_cap,
+    ),
+    (
         "fs_ramfs_shrink_charges_what_is_held",
         ramfs_shrink_charges_what_is_held,
     ),

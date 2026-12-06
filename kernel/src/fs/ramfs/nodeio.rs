@@ -61,7 +61,7 @@ impl RamFs {
             .and_then(|end| usize::try_from(end).ok())
             .ok_or(FsError::NoSpace)?;
         if end > inner.nodes[&ino].data.len() {
-            Self::resize_file(inner, ino, end)?;
+            Self::grow_for_write(inner, ino, end)?;
         }
         let node = Self::node_mut(inner, ino);
         node.data[offset as usize..end].copy_from_slice(data);

@@ -145,12 +145,100 @@ impl RamFs {
     /// caps no longer see, and growing one file to the cap, truncating it and
     /// growing the next would exhaust the kernel heap. A shrink gives the
     /// heap back once the file falls under half of it ([`held_after`]).
+    ///
+    /// Appends leave slack ([`RamFs::grow_for_write`]); a growth the caps
+    /// refuse gives every file's slack back and tries once more, so slack
+    /// never makes a write fail that the files' lengths would allow.
     pub(super) fn resize_file(inner: &mut Inner, ino: u64, new_len: usize) -> Result<(), FsError> {
+        let held = inner.nodes[&ino].data.capacity();
+        match Self::resize_holding(inner, ino, new_len, held_after(held, new_len)) {
+            Err(FsError::NoSpace) if Self::trim_slack(inner) => {
+                let held = inner.nodes[&ino].data.capacity();
+                Self::resize_holding(inner, ino, new_len, held_after(held, new_len))
+            }
+            other => other,
+        }
+    }
+
+    /// Cut every file's allocation to its length, returning whether any
+    /// bytes went back (the rare path of a write at a cap). Each shrink
+    /// copies in chunks with interrupt windows ([`shrink_data`]).
+    fn trim_slack(inner: &mut Inner) -> bool {
+        let Inner {
+            nodes,
+            bytes,
+            owners,
+            ..
+        } = inner;
+        let mut freed = false;
+        for node in nodes.values_mut() {
+            let before = node.data.capacity();
+            if before > node.data.len() {
+                let len = node.data.len();
+                shrink_data(&mut node.data, len);
+                let given = before - node.data.capacity();
+                *bytes -= given;
+                owners.sub(node.owner(), given, 0);
+                freed |= given > 0;
+            }
+            crate::arch::irq_window::poll_point();
+        }
+        freed
+    }
+
+    /// [`RamFs::resize_file`] for a write past the end: the allocation grows
+    /// geometrically (to twice what it held, at least `new_len`, at most what
+    /// the caps leave), so a file appended to in small writes is copied
+    /// O(log n) times, not once per write. The slack is held, so it is
+    /// charged like any other byte. Without the heap for it, the growth is
+    /// exact ([`RamFs::resize_file`], which gives slack back at a cap).
+    pub(super) fn grow_for_write(
+        inner: &mut Inner,
+        ino: u64,
+        new_len: usize,
+    ) -> Result<(), FsError> {
+        let (held, owner) = {
+            let node = &inner.nodes[&ino];
+            (node.data.capacity(), node.owner())
+        };
+        let exact = held_after(held, new_len);
+        let ample = new_len
+            .max(held.saturating_mul(2))
+            .min(Self::room(inner, owner, held));
+        if new_len > held
+            && ample > exact
+            && Self::resize_holding(inner, ino, new_len, ample).is_ok()
+        {
+            return Ok(());
+        }
+        Self::resize_file(inner, ino, new_len)
+    }
+
+    /// The largest allocation a file of `owner` holding `held` bytes may
+    /// grow to under the filesystem's cap and the owner's (root has none).
+    fn room(inner: &Inner, owner: u32, held: usize) -> usize {
+        let others = inner.bytes.saturating_sub(held);
+        let fs_room = inner.max_bytes.saturating_sub(others);
+        if owner == 0 {
+            return fs_room;
+        }
+        let owned = inner.owners.of(owner).bytes.saturating_sub(held);
+        fs_room.min(inner.owners.max_bytes.saturating_sub(owned))
+    }
+
+    /// Resize file `ino` to `new_len` bytes in an allocation of `new_held`
+    /// (at least `new_len` when it grows), charged as [`RamFs::resize_file`]
+    /// describes. Nothing changes on failure.
+    fn resize_holding(
+        inner: &mut Inner,
+        ino: u64,
+        new_len: usize,
+        new_held: usize,
+    ) -> Result<(), FsError> {
         let (old_len, old_held, owner) = {
             let node = &inner.nodes[&ino];
             (node.data.len(), node.data.capacity(), node.owner())
         };
-        let new_held = held_after(old_held, new_len);
         let total = inner.bytes - old_held;
         match total.checked_add(new_held) {
             Some(next) if next <= inner.max_bytes => {}
@@ -161,8 +249,9 @@ impl RamFs {
         }
         let node = Self::node_mut(inner, ino);
         if new_len > old_len {
+            // Relative to the length: room for `new_held` bytes in all.
             node.data
-                .try_reserve_exact(new_len - old_len)
+                .try_reserve_exact(new_held.max(new_len) - old_len)
                 .map_err(|_| FsError::NoSpace)?;
             node.data.resize(new_len, 0); // zero-fills a sparse gap
         } else if new_held < old_held {
