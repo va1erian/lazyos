@@ -146,7 +146,8 @@ struct Stats {
     long long wkMaxUs { 0 };
     long long pixels { 0 };
     long long clearUs { 0 }, paintUs { 0 }, swizzleUs { 0 }, postUs { 0 }, maxUs { 0 }, totalUs { 0 };
-    // Whole frames only: from the start of the paint until the owner has the frame (the `fullus=` average).
+    // Whole frames only: from the end of WebKit's paint until the owner has the frame, the conversion and the copies on
+    // WebKit's thread (the `fullus=` average; the service's own copy into the slot is `WEBD:NOTE:COPY`).
     long long fullUs { 0 };
     // The check's own work (probe images only, "the check" below): its shadow copies and whole paints.
     // Counted apart from `postUs` and the total, so the stages say what a production image pays.
@@ -458,7 +459,7 @@ void paintNow(void* context)
             t3 = nowUs();
             v.sink->frame(pixels.data(), v.width, v.height);
         }
-        stats.fullUs += nowUs() - t0;
+        stats.fullUs += nowUs() - t2;
         painted = static_cast<long long>(v.width) * v.height;
         ++stats.fulls;
         if (mode().verify) {
