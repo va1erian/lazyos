@@ -21,7 +21,10 @@
 //!
 //! # Waiting
 //!
-//! The requester parks in slices of [`SLICE_TICKS`], checking the daemon is
+//! A requester first waits for the slot. That wait fails only when the slot
+//! stops changing hands for [`REQUEST_TICKS`]; requests queued behind a slow
+//! but live daemon wait on and never count toward its death. Once it holds
+//! the slot it parks in slices of [`SLICE_TICKS`], checking the daemon is
 //! alive, until the reply comes or [`REQUEST_TICKS`] pass. After
 //! [`DEAD_AFTER_TIMEOUTS`] timeouts in a row, or when the daemon exits,
 //! unregisters or dies, the provider is dead: every request, pending and
@@ -34,7 +37,9 @@
 //! with neither mount table held, so a hung daemon stalls only callers of its
 //! own mount, and a daemon may use other mounts while serving. Never its own:
 //! the slot serves one request at a time, so that call would wait for the
-//! request being served until the deadline. An unmount while a request waits takes the mount away at once;
+//! request being served until the deadline (the mount's names lock,
+//! `fs/vfs/nameslock.rs`, adds no wait such a call would not already have).
+//! An unmount while a request waits takes the mount away at once;
 //! the waiting request finishes against the provider it pinned.
 //!
 //! # Mounting and unmounting
