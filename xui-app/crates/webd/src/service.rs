@@ -6,7 +6,8 @@
 //! turns it into events on the clients' endpoints and sends the liveness `Ping`s. Nothing here
 //! blocks: a slow client loses frames, never holds the engine or another client up.
 //!
-//! * `service/calls.rs`: one function per client call.
+//! * `service/serve.rs`, `service/serve_full.rs`: the generated dispatch of the four interfaces.
+//! * `service/calls.rs`, `service/full.rs`: one function per client call.
 //! * `service/events.rs`: the engine's news, delivery to clients, client death.
 
 mod calls;
@@ -19,11 +20,14 @@ mod full;
 mod meter;
 mod notify;
 mod notify_client;
+mod serve;
+mod serve_full;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use lazydownloads::Saver;
+use libmessenger::server::{fault_reply, Fault};
 use libmessenger::{Object, Parcel};
 use messenger_generated::os_lazy_webd_browser_v1 as browser_wire;
 use messenger_generated::os_lazy_webd_light_v1 as wire;
@@ -38,7 +42,6 @@ use crate::fullconfig::{Places, Profile, Scope};
 use crate::ident::{ClientKey, Groups, Origin};
 use crate::limits::QUEUE_KEPT;
 use crate::outside::{Nowhere, Outside};
-use crate::reply;
 use crate::view::{ClientUsage, Views};
 
 /// Which interface a request came through: the light one, or the full one (`CreateView` also
@@ -200,66 +203,23 @@ impl<E: Engine, F: Fabric> Service<E, F> {
                 errno::EACCES,
                 "caller is in another login session",
             )),
-            Some(api) => self.dispatch(origin.client(), api, method, &parcel.body, &mut pending),
+            Some(api) => self.serve(api, origin, &parcel, &mut pending),
         };
         // Whatever the handler did not keep, map or read is closed here: a refused request must
         // leave nothing in the service's handle table.
         for object in pending {
             self.discard(object);
         }
-        match result {
-            Ok(body) => reply::ok(interface, method, body),
-            Err(refusal) => {
-                if !is_oneway(method) {
-                    self.note(Note::Refused {
-                        method,
-                        code: refusal.code,
-                        text: refusal.text,
-                    });
-                }
-                reply::error(interface, method, refusal)
+        result.unwrap_or_else(|refusal| {
+            if !is_oneway(method) {
+                self.note(Note::Refused {
+                    method,
+                    code: refusal.code,
+                    text: refusal.text,
+                });
             }
-        }
-    }
-
-    /// The shared methods have one id and wire shape on both interfaces (`tools/webd/test_idl.py`), so
-    /// they are decoded with the light codec whichever one they came through; `api` says which kind
-    /// of view they may touch. A scope interface has `CreateView` only.
-    fn dispatch(
-        &mut self,
-        client: ClientKey,
-        api: Api,
-        method: u32,
-        body: &[u8],
-        pending: &mut Vec<Object>,
-    ) -> Result<Vec<u8>, Refusal> {
-        let scope_only = matches!(api, Api::Full(Scope::Net | Scope::Browser));
-        if scope_only && method != wire::METHOD_CREATEVIEW {
-            return Err(Refusal::new(
-                errno::ENOTSUP,
-                "a scope interface only makes views",
-            ));
-        }
-        let full = api.full();
-        match (api, method) {
-            (Api::Light, wire::METHOD_CREATEVIEW) => self.create_view(client, body, pending),
-            (Api::Full(scope), wire::METHOD_CREATEVIEW) => {
-                self.create_full_view(client, scope, body, pending)
-            }
-            (_, wire::METHOD_DESTROYVIEW) => self.destroy_view(client, full, body),
-            (_, wire::METHOD_ATTACHSLOT) => self.attach_slot(client, full, body, pending),
-            (_, wire::METHOD_RELEASESLOT) => self.release_slot(client, full, body),
-            (_, wire::METHOD_RESIZE) => self.resize(client, full, body),
-            (_, wire::METHOD_SETVISIBLE) => self.set_visible(client, full, body),
-            (_, wire::METHOD_REFRESH) => self.refresh(client, full, body),
-            (_, wire::METHOD_LOADHTML) => self.load_html(client, full, body, pending),
-            (_, wire::METHOD_MOUSE) => self.mouse(client, full, body),
-            (_, wire::METHOD_WHEEL) => self.wheel(client, full, body),
-            (_, wire::METHOD_KEY) => self.key(client, full, body),
-            (_, wire::METHOD_FOCUS) => self.focus(client, full, body),
-            (Api::Full(_), _) => self.full_call(client, method, body, pending),
-            _ => Err(Refusal::new(errno::ENOTSUP, "unknown method")),
-        }
+            fault_reply(interface, method, &Fault::from(refusal))
+        })
     }
 
     /// Close an object nobody claimed.
