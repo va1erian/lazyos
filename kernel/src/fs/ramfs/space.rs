@@ -80,7 +80,7 @@ impl Owners {
         }
     }
 
-    fn sub(&mut self, uid: u32, bytes: usize, nodes: usize) {
+    pub(super) fn sub(&mut self, uid: u32, bytes: usize, nodes: usize) {
         if let Some((_, usage)) = self.usage.iter_mut().find(|(owner, _)| *owner == uid) {
             usage.bytes = usage.bytes.saturating_sub(bytes);
             usage.nodes = usage.nodes.saturating_sub(nodes);
@@ -110,7 +110,7 @@ fn held_after(held: usize, new_len: usize) -> usize {
 /// keeps its allocation (and its charge). The copy runs in chunks with
 /// interrupt windows between them: the caller holds the ramfs lock, which a
 /// window does not need.
-fn shrink_data(data: &mut Vec<u8>, len: usize) {
+pub(super) fn shrink_data(data: &mut Vec<u8>, len: usize) {
     if len == 0 {
         *data = Vec::new();
         return;
@@ -146,44 +146,19 @@ impl RamFs {
     /// growing the next would exhaust the kernel heap. A shrink gives the
     /// heap back once the file falls under half of it ([`held_after`]).
     ///
-    /// Appends leave slack ([`RamFs::grow_for_write`]); a growth the caps
-    /// refuse gives every file's slack back and tries once more, so slack
-    /// never makes a write fail that the files' lengths would allow.
+    /// Appends leave slack ([`RamFs::grow_for_write`]); a growth a cap
+    /// refuses gives back the slack that cap counts and tries once more
+    /// (`slack.rs`), so slack never makes a write fail that the files'
+    /// lengths would allow.
     pub(super) fn resize_file(inner: &mut Inner, ino: u64, new_len: usize) -> Result<(), FsError> {
         let held = inner.nodes[&ino].data.capacity();
-        match Self::resize_holding(inner, ino, new_len, held_after(held, new_len)) {
-            Err(FsError::NoSpace) if Self::trim_slack(inner) => {
-                let held = inner.nodes[&ino].data.capacity();
-                Self::resize_holding(inner, ino, new_len, held_after(held, new_len))
+        let new_held = held_after(held, new_len);
+        match Self::resize_holding(inner, ino, new_len, new_held) {
+            Err(FsError::NoSpace) if new_held > held && Self::make_room(inner, ino, new_held) => {
+                Self::resize_holding(inner, ino, new_len, new_held)
             }
             other => other,
         }
-    }
-
-    /// Cut every file's allocation to its length, returning whether any
-    /// bytes went back (the rare path of a write at a cap). Each shrink
-    /// copies in chunks with interrupt windows ([`shrink_data`]).
-    fn trim_slack(inner: &mut Inner) -> bool {
-        let Inner {
-            nodes,
-            bytes,
-            owners,
-            ..
-        } = inner;
-        let mut freed = false;
-        for node in nodes.values_mut() {
-            let before = node.data.capacity();
-            if before > node.data.len() {
-                let len = node.data.len();
-                shrink_data(&mut node.data, len);
-                let given = before - node.data.capacity();
-                *bytes -= given;
-                owners.sub(node.owner(), given, 0);
-                freed |= given > 0;
-            }
-            crate::arch::irq_window::poll_point();
-        }
-        freed
     }
 
     /// [`RamFs::resize_file`] for a write past the end: the allocation grows
