@@ -86,7 +86,7 @@ impl init_wire::Server for Handler<'_, '_> {
                 // it; one tick at most.
                 feeds.catch_up_end(services)
             } else if request.session != 0 && super::sessions::owner(request.session).is_none() {
-                feeds.catch_up(services)
+                feeds.catch_up(services, request.session)
             } else {
                 Vec::new()
             };

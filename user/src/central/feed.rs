@@ -112,6 +112,14 @@ impl<T> Feed<T> {
         }
     }
 
+    /// [`Feed::ensure`] without the pause after a failed attempt: for a
+    /// request that needs the stream now. Returns whether the stream exists.
+    pub fn ensure_now(&mut self) -> bool {
+        self.next_try = 0;
+        self.ensure();
+        !self.missing()
+    }
+
     /// The doorbell to park on, once the stream exists.
     pub fn bell(&mut self) -> Option<Endpoint> {
         self.stream.as_mut()?.handle_mut().bell().ok()
@@ -150,6 +158,68 @@ impl<T> Feed<T> {
         self.read(true, apply);
         if let Some(stream) = &mut self.stream {
             stream.handle_mut().set_wait_ticks(0);
+        }
+    }
+
+    /// Read events, each pull waiting for the next one, until `done` says
+    /// what the caller needs has arrived or `ticks` have passed. For a
+    /// request that cannot be answered before a record it knows was
+    /// published: the wait ends on the record, so it costs nothing when the
+    /// record is already queued. Returns `done`'s last answer.
+    pub fn read_until(
+        &mut self,
+        ticks: u64,
+        mut apply: impl FnMut(Event<T>),
+        done: impl Fn() -> bool,
+    ) -> bool {
+        let until = sys::clock() + ticks;
+        while !done() {
+            let left = until.saturating_sub(sys::clock());
+            let Some(stream) = &mut self.stream else {
+                return false;
+            };
+            if left == 0 {
+                break;
+            }
+            stream.handle_mut().set_wait_ticks(left);
+            // A pull that brought nothing waited out its time (or the broker
+            // is busy or gone): either way, waiting more would only spin.
+            if !self.read_one(&mut apply) {
+                break;
+            }
+        }
+        if let Some(stream) = &mut self.stream {
+            stream.handle_mut().set_wait_ticks(0);
+            // What came after the record (or a replay this stopped inside)
+            // has no ring of its own: the next drain reads it.
+            self.fresh = true;
+        }
+        done()
+    }
+
+    /// One pull: hand the event (if one came) to `apply`. Returns whether a
+    /// payload arrived. A transport failure drops the stream, as
+    /// [`Feed::read`] does.
+    fn read_one(&mut self, apply: &mut impl FnMut(Event<T>)) -> bool {
+        let Some(stream) = &mut self.stream else {
+            return false;
+        };
+        self.fresh = false;
+        match stream.next() {
+            Ok(Some(event)) => {
+                apply(event);
+                true
+            }
+            Err(NextError::Decode(_)) => true,
+            Ok(None) => false,
+            Err(NextError::Transport(error)) if is_busy(&error) => {
+                self.fresh = true;
+                false
+            }
+            Err(NextError::Transport(_)) => {
+                self.stream = None;
+                false
+            }
         }
     }
 
