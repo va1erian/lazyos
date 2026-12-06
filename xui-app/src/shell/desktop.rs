@@ -260,26 +260,19 @@ impl DesktopApp {
             self.ctx.backend.set_backdrop(ui.window(), None);
         }
         if let Some(request) = request {
-            // Reading and decoding a picture is far too long for this thread;
-            // the old picture (or the plain colour) stays until the answer.
-            xui_work::spawn(
-                &ui.proxy(),
-                "wallpaper",
-                move || request.run(),
-                move |answer| {
-                    let loaded = answer.unwrap_or_else(|failed| {
-                        super::wallpaper::Loaded::failed(path, failed.to_string())
-                    });
-                    DeskMsg::Wallpaper(Box::new(loaded))
-                },
-            );
+            start_wallpaper(request, ui);
         }
         self.apply_theme(ui);
     }
 
-    /// A worker's picture: paint it and re-ink the labels for it.
+    /// A worker's picture: paint it and re-ink the labels for it, then start
+    /// the newer one that waited for this worker.
     fn wallpaper_loaded(&mut self, loaded: super::wallpaper::Loaded, ui: &Ui<DeskMsg>) {
-        if self.wallpaper.finish(loaded) {
+        let (changed, next) = self.wallpaper.finish(loaded);
+        if let Some(request) = next {
+            start_wallpaper(request, ui);
+        }
+        if changed {
             self.ctx
                 .backend
                 .set_backdrop(ui.window(), self.wallpaper.image());
@@ -399,6 +392,24 @@ impl App for DesktopApp {
             }
         }
     }
+}
+
+/// Decode a wallpaper on a worker: reading and decoding a picture is far too
+/// long for the UI thread, and the old picture (or the plain colour) stays
+/// until the answer. A worker that cannot run answers with the failure.
+fn start_wallpaper(request: super::wallpaper::Request, ui: &Ui<DeskMsg>) {
+    let stamp = request.stamp();
+    xui_work::spawn(
+        &ui.proxy(),
+        "wallpaper",
+        move || request.run(),
+        move |answer| {
+            let loaded = answer.unwrap_or_else(|failed| {
+                super::wallpaper::Loaded::failed(stamp, failed.to_string())
+            });
+            DeskMsg::Wallpaper(Box::new(loaded))
+        },
+    );
 }
 
 /// Create the taskbar panel at the bottom of the screen. A failure (an older

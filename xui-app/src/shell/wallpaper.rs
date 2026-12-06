@@ -31,21 +31,36 @@ const SAMPLE_STEP: usize = 8;
 pub struct Wallpaper {
     /// The path last asked for (empty: none), so each is loaded once.
     path: String,
+    /// Counts the changes of `path`: an answer from an older ask is stale
+    /// even when it names the same path (A, then none, then A again).
+    generation: u64,
+    /// A worker is decoding. At most one runs, so a burst of changes never
+    /// holds several decoded 4K pictures at once.
+    in_flight: bool,
+    /// The newest ask that came while a worker ran; it starts on the answer.
+    pending: Option<Request>,
     image: Option<Rc<Image>>,
     /// Whether the picture is dark under the launchers (`None`: no picture).
     dark: Option<bool>,
 }
 
+/// Which ask a request or an answer belongs to.
+#[derive(Clone)]
+pub struct Stamp {
+    generation: u64,
+    path: String,
+}
+
 /// One picture to load off the UI thread.
 pub struct Request {
-    path: String,
+    stamp: Stamp,
     screen: (i32, i32),
     labels: Rect,
 }
 
 /// A worker's answer: the fitted picture and its brightness, or why not.
 pub struct Loaded {
-    path: String,
+    stamp: Stamp,
     result: Result<Picture, String>,
 }
 
@@ -60,7 +75,7 @@ pub struct Picture {
 impl Request {
     /// Reads, decodes, fits and judges the picture. Blocking: a worker runs it.
     pub fn run(self) -> Loaded {
-        let result = load(&self.path, self.screen).map(|(image, size)| {
+        let result = load(&self.stamp.path, self.screen).map(|(image, size)| {
             let dark = mean_rgb(
                 image.pixels(),
                 image.width() as usize,
@@ -71,17 +86,22 @@ impl Request {
             Picture { image, size, dark }
         });
         Loaded {
-            path: self.path,
+            stamp: self.stamp,
             result,
         }
+    }
+
+    /// Which ask this is, for the answer of a worker that cannot run.
+    pub fn stamp(&self) -> Stamp {
+        self.stamp.clone()
     }
 }
 
 impl Loaded {
     /// The answer for a worker that could not run (no thread, or a panic).
-    pub fn failed(path: String, why: String) -> Loaded {
+    pub fn failed(stamp: Stamp, why: String) -> Loaded {
         Loaded {
-            path,
+            stamp,
             result: Err(why),
         }
     }
@@ -92,8 +112,10 @@ impl Wallpaper {
     /// fitted to a `screen` of physical pixels, judging its brightness over
     /// `labels`. The caller runs it on a worker and hands the answer to
     /// [`finish`](Wallpaper::finish); until then the previous picture (or the
-    /// plain colour) stays. An empty `path` clears the picture at once, which
-    /// is the second value (`true` when that changed what is painted).
+    /// plain colour) stays. While a worker runs, a new path waits (only the
+    /// newest is kept) and `None` comes back. An empty `path` clears the
+    /// picture at once, which is the second value (`true` when that changed
+    /// what is painted).
     pub fn sync(
         &mut self,
         path: &str,
@@ -104,13 +126,18 @@ impl Wallpaper {
             return (None, false);
         }
         self.path = path.to_owned();
+        self.generation += 1;
+        self.pending = None;
         if !path.is_empty() {
             let request = Request {
-                path: path.to_owned(),
+                stamp: Stamp {
+                    generation: self.generation,
+                    path: path.to_owned(),
+                },
                 screen,
                 labels,
             };
-            return (Some(request), false);
+            return (self.start_or_wait(request), false);
         }
         let had = self.image.take().is_some();
         self.dark = None;
@@ -118,14 +145,28 @@ impl Wallpaper {
         (None, had)
     }
 
-    /// Take a worker's answer. An answer for a path no longer asked for is
-    /// dropped. `true` when the picture changed.
-    pub fn finish(&mut self, loaded: Loaded) -> bool {
-        let Loaded { path, result } = loaded;
-        if path != self.path {
-            return false;
+    /// `request` to run now, or kept for when the running one answers.
+    fn start_or_wait(&mut self, request: Request) -> Option<Request> {
+        if self.in_flight {
+            self.pending = Some(request);
+            return None;
         }
-        match result {
+        self.in_flight = true;
+        Some(request)
+    }
+
+    /// Take a worker's answer: whether the picture changed, and the waiting
+    /// [`Request`] to start now, if one came while that worker ran. An
+    /// answer for an older ask is dropped.
+    pub fn finish(&mut self, loaded: Loaded) -> (bool, Option<Request>) {
+        self.in_flight = false;
+        let next = self.pending.take().and_then(|r| self.start_or_wait(r));
+        let Loaded { stamp, result } = loaded;
+        if stamp.generation != self.generation {
+            return (false, next);
+        }
+        let path = stamp.path;
+        let changed = match result {
             Ok(picture) => {
                 trace::line!(
                     Channel::Shell,
@@ -142,7 +183,8 @@ impl Wallpaper {
                 self.dark = None;
                 self.image.take().is_some()
             }
-        }
+        };
+        (changed, next)
     }
 
     /// The fitted picture, or `None` for the plain background.
@@ -238,7 +280,11 @@ mod tests {
         let labels = Rect::new(0, 0, 4, 4);
         let (request, cleared) = wallpaper.sync(path, screen, labels);
         match request {
-            Some(request) => wallpaper.finish(request.run()),
+            Some(request) => {
+                let (changed, next) = wallpaper.finish(request.run());
+                assert!(next.is_none(), "nothing waited");
+                changed
+            }
             None => cleared,
         }
     }
@@ -284,8 +330,51 @@ mod tests {
         let stale = wallpaper.sync(name, (4, 4), labels).0.expect("request");
         // The setting changes while the worker is busy.
         let _ = wallpaper.sync("", (4, 4), labels);
-        assert!(!wallpaper.finish(stale.run()));
+        assert!(!wallpaper.finish(stale.run()).0);
         assert!(wallpaper.image().is_none());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn one_decode_runs_and_only_the_newest_waiting_path_follows() {
+        let dir = std::env::temp_dir();
+        let names: Vec<_> = (0..3)
+            .map(|n| dir.join(format!("lazyshell-wp3-{}-{n}.png", std::process::id())))
+            .collect();
+        for name in &names {
+            ramp(8, 4).save_png(name).expect("save");
+        }
+        let path = |n: usize| names[n].to_str().expect("utf-8 path").to_owned();
+        let labels = Rect::new(0, 0, 4, 4);
+        let mut wallpaper = Wallpaper::default();
+        let first = wallpaper.sync(&path(0), (4, 4), labels).0.expect("first");
+        // Two more asks while the first decodes: neither starts, one waits.
+        assert!(wallpaper.sync(&path(1), (4, 4), labels).0.is_none());
+        assert!(wallpaper.sync(&path(2), (4, 4), labels).0.is_none());
+        let (changed, next) = wallpaper.finish(first.run());
+        assert!(!changed, "the first answer is stale");
+        let (changed, next) = wallpaper.finish(next.expect("the newest starts").run());
+        assert!(changed && next.is_none());
+        assert!(wallpaper.image().is_some());
+        for name in &names {
+            let _ = std::fs::remove_file(name);
+        }
+    }
+
+    #[test]
+    fn a_path_then_none_then_the_same_path_applies_one_answer() {
+        let file = std::env::temp_dir().join(format!("lazyshell-wp4-{}.png", std::process::id()));
+        ramp(8, 4).save_png(&file).expect("save");
+        let name = file.to_str().expect("utf-8 path");
+        let labels = Rect::new(0, 0, 4, 4);
+        let mut wallpaper = Wallpaper::default();
+        let first = wallpaper.sync(name, (4, 4), labels).0.expect("first");
+        let _ = wallpaper.sync("", (4, 4), labels);
+        assert!(wallpaper.sync(name, (4, 4), labels).0.is_none(), "waits");
+        let (changed, next) = wallpaper.finish(first.run());
+        assert!(!changed, "answer of the first ask is stale");
+        let (changed, _) = wallpaper.finish(next.expect("second ask").run());
+        assert!(changed);
+        let _ = std::fs::remove_file(&file);
     }
 }
