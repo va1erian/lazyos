@@ -15,7 +15,7 @@ Lucide outlines of [`docs/icons.md`](icons.md).
 
 | Path | What |
 |---|---|
-| `/system/share/icons/breeze` | Breeze, light (`fhs::share::ICONS`) |
+| `/system/share/icons/breeze` | Breeze, light (under `fhs::share::ICONS`, `/system/share/icons`) |
 | `/system/share/icons/breeze-dark` | Breeze Dark: the icons whose colours follow the colour scheme, recoloured; `Inherits=breeze,hicolor` |
 | `/system/share/icons/hicolor` | The specification's fallback theme (an `index.theme` only) |
 | `~/.local/share/icons` | A user's own themes and overrides, searched first (`fhs::share::USER_ICONS_SUBDIR`) |
