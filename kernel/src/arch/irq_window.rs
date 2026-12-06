@@ -19,19 +19,21 @@
 //!   `schedule`, so no task switch, signal sweep or deadline expiry runs),
 //!   and the APIC deadline timer (`arch::event_timer`) only acknowledges
 //!   (and, when it is the tick too, re-arms the next boundary: register
-//!   writes, no lock): its expiry waits for the next ordinary tick;
+//!   writes, no lock): its expiry waits for the syscall's return;
 //! * IRQ1/IRQ12 only collect the i8042's bytes (`input::ps2::service`, whose
 //!   FIFO lock is never held with interrupts on), leaving the decoding for the
-//!   next tick outside a window;
+//!   syscall's return;
 //! * the other PIC lines only latch and mask (`dev::irq::dispatch`, lock-free
 //!   by design), and never run the device bottom half: a window is not a
 //!   quiet context (`task::interrupted_quiet_context`);
 //! * no handler yields: `task::preempt_point` does nothing while a window is
 //!   open.
 //!
-//! The work these defer (charging the tick, expiry, selection, decoding) runs
-//! at the next ordinary tick, at the latest just after the syscall returns.
-//! Scheduling latency is still the syscall's length; interrupt latency is not.
+//! The work these defer runs on the syscall's way back to user mode: a window
+//! marks its CPU ([`note_deferred`]) and the return runs the device bottom
+//! half, the i8042 decoding and the deadline expiry (`task::irqwork`); the
+//! tick's charge waits for the next scheduler entry. Scheduling latency is
+//! still the syscall's length; interrupt latency is not.
 
 use super::percpu;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -125,9 +127,30 @@ pub fn open() {
     cpu.window.open.store(0, Ordering::SeqCst);
     cpu.window.opened.fetch_add(1, Ordering::Relaxed);
     cpu.window.last.store(rdtsc(), Ordering::Relaxed);
+    // Whatever the window latched is served at the syscall's return.
+    cpu.window.deferred.store(true, Ordering::Relaxed);
     crate::perf::irqoff_resume();
     // Restarts the span, and `LAST` again if a syscall is being charged.
     super::irqoff::resume();
+}
+
+/// Interrupt work was latched on this CPU with interrupts off (a window, or
+/// i8042 bytes collected at a poll point) for the syscall's return to run
+/// (`task::irqwork`).
+#[inline]
+pub fn note_deferred() {
+    percpu::current()
+        .window
+        .deferred
+        .store(true, Ordering::Relaxed);
+}
+
+/// Whether work was latched since the last call, clearing the mark: one
+/// per-CPU load when nothing was.
+#[inline]
+pub fn take_deferred() -> bool {
+    let window = &percpu::current().window;
+    window.deferred.load(Ordering::Relaxed) && window.deferred.swap(false, Ordering::Relaxed)
 }
 
 /// Whether a window is open right now (an interrupt handler asking whether it
@@ -138,8 +161,9 @@ pub fn is_open() -> bool {
 }
 
 /// IRQ0 inside a window, called by `timer_isr` instead of `schedule`. Keeps
-/// the clock exact and the i8042 drained; everything that needs a lock waits
-/// for the next ordinary tick ([`take_uncharged`]).
+/// the clock exact and the i8042 drained; expiry waits for the syscall's
+/// return (`task::irqwork`), the tick's charge for the next scheduler entry
+/// ([`take_uncharged`]).
 #[no_mangle]
 extern "C" fn window_tick() {
     if super::timer::stale_tick() {

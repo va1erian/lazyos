@@ -195,6 +195,10 @@ extern "C" fn syscall_dispatch(regs: *mut Regs) {
     // No mount table is held here: a provider volume's due commit (#940),
     // before signals, so one that arrived meanwhile is acted on now.
     crate::fs::flusher::deferred_service();
+    // Interrupt work latched in this call's windows (device lines, i8042
+    // bytes, deadlines that came due) runs now, not at the next tick; before
+    // signals, so a timer signal it posts is delivered on this return.
+    task::irqwork::at_syscall_exit();
     task::signal::deliver_native();
     crate::arch::irqoff::exit();
     crate::perf::syscall_exit();

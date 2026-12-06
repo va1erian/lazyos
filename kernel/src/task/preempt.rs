@@ -369,11 +369,13 @@ pub fn exit_cpu() -> ! {
 
 /// The Linux `syscall` stub's return hook, called after `linux_dispatch` with
 /// the result saved on the task's kernel stack: deliver device interrupts
-/// raised meanwhile (as the native gate does on entry), then let a task
-/// either woke run.
+/// raised meanwhile (as the native gate does on entry) and what the call's
+/// interrupt windows deferred (`task::irqwork`), then let a task either woke
+/// run.
 #[no_mangle]
 extern "C" fn linux_syscall_return() {
     crate::dev::intx::service();
+    super::irqwork::at_syscall_exit();
     syscall_return_point();
     // Back to ring 3: drop the entry lock `linux_dispatch_gate` took.
     crate::sync::entry::leave_user();

@@ -57,6 +57,18 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "irqwin_deadline_timer_defers_in_window",
         super::irq_window_deadline::deadline_timer_defers_in_window,
     ),
+    (
+        "irqwin_exit_runs_deferred_work",
+        super::irq_window_deadline::exit_runs_deferred_work,
+    ),
+    (
+        "irqwin_exit_decodes_collected_bytes",
+        super::irq_window_deadline::exit_decodes_collected_bytes,
+    ),
+    (
+        "irqwin_soak_exit_runs_deferred_work",
+        super::irq_window_deadline::soak_exit_runs_deferred_work,
+    ),
 ];
 
 /// One long serial line (`IRQWIN:SERIAL:` and padding), written as a syscall

@@ -109,6 +109,7 @@ pub mod harness;
 pub mod harness_frames;
 pub mod holders;
 pub mod idle;
+pub mod irqwork;
 pub mod itimer;
 mod kernel_task;
 pub(crate) mod kick;
