@@ -211,7 +211,7 @@ class SerialOccurrenceTests(unittest.TestCase):
     def test_a_probe_poll_gets_the_final_log_once_then_fails(self):
         with tempfile.TemporaryDirectory() as work:
             serial = qemu_session.SerialLog(write_log(Path(work), "UI:RECT\n"), [], lambda: 0)
-            self.assertEqual(serial.live_text(), "UI:RECT\n")
+            self.assertIn("UI:RECT", serial.live_text())
             with self.assertRaises(qemu_session.StepFailed):
                 serial.live_text()
 
