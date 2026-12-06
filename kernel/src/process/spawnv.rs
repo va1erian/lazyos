@@ -361,11 +361,17 @@ fn start(request: &Request, elf: &VfsFile, stamp: Stamp) -> Result<usize, u64> {
         task::spawn_child(name, elf)
     };
     let slot = started.map_err(|_| syscall_error(ENOMEM))?;
-    // Who the child is by program, for the few operations that are gated on
-    // it (a raw claim on a disk: `block::provider::rawsys`).
-    if !request.linux {
-        task::linuxstate::record_program(slot, &request.path);
-    }
+    // Who the child is by program (`/proc/self/exe`, and the few operations
+    // gated on it: a raw claim on a disk, `block::provider::rawsys`). A Linux
+    // child records the file that was loaded, as `execve` does, never the
+    // name asked for: an applet alias runs BusyBox and must not pass for the
+    // program it is named after.
+    let program = if request.linux {
+        super::linux::exe_path(&request.path)
+    } else {
+        request.path.clone()
+    };
+    task::linuxstate::record_program(slot, &program);
     if let Some((cred, rule)) = stamp {
         stamp_child(slot, cred, rule)?;
     }

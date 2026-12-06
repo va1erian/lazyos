@@ -289,9 +289,9 @@ def main(argv: list[str]) -> int:
             print("--reset-os: the OS volume will be recreated "
                   "(apps, settings, logs and /data are erased)", flush=True)
         webd_env(args, env, webd_built, build_webd)  # before the volume is planned; passed in: tests patch them
-        if not args.reset_os and not osvolume.configured():
-            # The build cannot resize an OS volume: fit it to the selection, or
-            # say now (not after the build) that it has to be recreated.
+        if env.get("LAZYOS_RESET_OS") != "1" and not osvolume.configured():
+            # The build cannot resize an OS volume: fit it, or say now it must be recreated.
+            # A reset (--reset-os, or a harness's LAZYOS_RESET_OS=1) recreates it anyway.
             size, recreate = osvolume.plan(osvolume.DEFAULT_IMAGE, *osvolume.args_wants(args))
             if recreate:
                 have = (osvolume.existing_bytes(osvolume.DEFAULT_IMAGE) or 0) >> 20

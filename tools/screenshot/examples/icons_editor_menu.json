@@ -1,0 +1,17 @@
+[
+  {"wait_for": "EDITOR:UP:PASS", "timeout": 300, "note": "LAZYOS_DESKTOP=1 LAZYOS_UI_PROBE=1 LAZYOS_XUI_AUTOSTART=editor, --autologin user: Editor's menus name Breeze icons (docs/icon-themes.md)"},
+  {"wait_for": "EDITOR:MENUICON name=edit-find-replace", "timeout": 60, "note": "the worker has decoded the last menu icon"},
+  {"wait": 3.0, "note": "the window has flown in to its place"},
+  {"shot": "01_editor"},
+  {"click_at": {"window": "Untitled - Editor", "offset": [-429, -306]}, "note": "LAZYOS_UI_PROBE=1: the File menu, 21,14 into the 900x640 content"},
+  {"wait": 1.0},
+  {"shot": "02_file_menu"},
+  {"key": "esc"},
+  {"wait": 0.5},
+  {"click_at": {"window": "Untitled - Editor", "offset": [-376, -306]}, "note": "the Edit menu"},
+  {"wait": 1.0},
+  {"shot": "03_edit_menu"},
+  {"key": "esc"},
+  {"wait": 0.5},
+  {"quit": true}
+]

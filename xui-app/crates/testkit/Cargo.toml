@@ -11,5 +11,5 @@ publish = false
 description = "A resizable offscreen backend for the xui-app test suites"
 
 [dependencies]
-xui-core = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a" }
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "de59de75542083e993d712232e101f162076d79a", default-features = false }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", default-features = false }

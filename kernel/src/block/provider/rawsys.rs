@@ -76,9 +76,10 @@ fn errno(error: RawError) -> u64 {
 /// (`CAP_FS_PROVIDER` and a provider uid) **started from the volume daemon's
 /// program**. `ftpfuse` and `smbfuse` hold the same capability and uid (they
 /// are `mountd`'s children too) and parse hostile network input; the program
-/// path is what keeps them from the disks. It is the path `spawnv` was given
-/// (`task::linuxstate::record_program`), and `/system/bin` is no one's to
-/// write, so no other program can pass for it.
+/// path is what keeps them from the disks. It is the program `spawnv` loaded
+/// (`task::linuxstate::record_program`; for a Linux child the resolved file,
+/// never an applet alias), and `/system/bin` is no one's to write, so no
+/// other program can pass for it.
 pub fn may_claim(me: usize) -> bool {
     may_list(me) && task::linuxstate::program_of(me).is_some_and(|path| &*path == fhs::bin::FATFUSE)
 }

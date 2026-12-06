@@ -118,6 +118,29 @@ impl LazyOSBackend {
         }
     }
 
+    /// Repaint every window when a bitmap icon got its pixels since the last
+    /// pass: a themed menu or toolbar icon is decoded on a worker
+    /// (`crate::menuicon`), and whatever drew it while it was empty must
+    /// draw it again. The worker rings the doorbell, so this runs at once.
+    pub(super) fn repaint_for_icons(&self) {
+        let revision = xui_core::icon::bitmap_revision();
+        if self.icon_revision.replace(revision) == revision {
+            return;
+        }
+        let windows: Vec<(u64, Rect)> = self
+            .windows
+            .borrow()
+            .iter()
+            .map(|(raw, entry)| (*raw, Rect::new(0, 0, entry.width, entry.height)))
+            .collect();
+        if self.is_client() {
+            for (raw, full) in windows {
+                self.add_damage(WindowId::from_raw(raw), full);
+            }
+        }
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
     /// Client mode: park until a window's compositor or input-session
     /// endpoint has a message, or the next timer is due (P3.8), instead of a
     /// one-tick receive per window per pass. A window with damage still
@@ -382,5 +405,39 @@ mod tests {
         backend.dirty.store(true, Ordering::Relaxed);
         assert!(backend.needs_present(window(1)));
         assert!(!backend.needs_present(window(1)), "the flag is consumed");
+    }
+
+    #[test]
+    fn a_filled_icon_repaints_every_window_once() {
+        struct Sink;
+        impl xui_core::router::WidgetHost for Sink {
+            fn deliver(&self, _target: WidgetId, _event: &Event) -> bool {
+                true
+            }
+        }
+        let backend = client_backend();
+        for raw in [1, 2] {
+            let window = super::super::Window::for_tests(std::rc::Rc::new(Sink));
+            backend.windows.borrow_mut().insert(raw, window);
+        }
+        let full = Rect::new(0, 0, 64, 64);
+        backend.repaint_for_icons();
+        for raw in [1, 2] {
+            backend.take_damage(window(raw), full);
+        }
+        backend.repaint_for_icons();
+        assert!(!backend.needs_present(window(1)), "no new icon, no repaint");
+
+        let icon = xui_core::icon::BitmapIcon::empty();
+        let pixels = xui_core::image::Image::from_rgba(1, 1, vec![0xFF; 4]).expect("image");
+        icon.set_images([pixels]);
+        backend.repaint_for_icons();
+        for raw in [1, 2] {
+            assert!(backend.needs_present(window(raw)), "window {raw} repaints");
+            assert_eq!(backend.take_damage(window(raw), full), full, "all of it");
+        }
+        backend.repaint_for_icons();
+        assert!(!backend.needs_present(window(1)), "and only once");
+        icon.release();
     }
 }

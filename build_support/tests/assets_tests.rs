@@ -152,6 +152,56 @@ fn an_entry_without_a_file_fails_the_tree() {
 }
 
 #[test]
+fn a_directory_entry_covers_the_files_under_it() {
+    let root = temp_root("dirs");
+    write(
+        &root,
+        MANIFEST,
+        b"icons/t/ | LGPL-3.0-or-later | desktop | gen
+icons/t/x.txt | CC0-1.0 | all | own
+",
+    );
+    write(&root, "icons/t/index.theme", b"[Icon Theme]");
+    write(&root, "icons/t/a/16/x.png", b"png");
+    write(&root, "icons/t/x.txt", b"text");
+    write(&root, "icons/tt.png", b"not under icons/t/");
+    let err = collect(&root, LIMITS).unwrap_err();
+    assert!(err.contains("icons/tt.png"), "{err}");
+    std::fs::remove_file(root.join("icons/tt.png")).unwrap();
+    let tree = collect(&root, LIMITS).unwrap();
+    let paths: Vec<_> = tree.iter().map(|a| a.entry.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["icons/t/a/16/x.png", "icons/t/index.theme", "icons/t/x.txt"]
+    );
+    // The exact line wins over the directory one for its file.
+    let own = tree
+        .iter()
+        .find(|a| a.entry.path == "icons/t/x.txt")
+        .unwrap();
+    assert_eq!(own.entry.licence, "CC0-1.0");
+    let png = &tree[0];
+    assert_eq!(png.entry.install, Install::Desktop);
+    assert_eq!(png.entry.source, "gen");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_empty_directory_entry_fails_the_tree() {
+    let root = temp_root("emptydir");
+    write(
+        &root,
+        MANIFEST,
+        b"icons/none/ | CC0-1.0 | all | x
+",
+    );
+    assert!(collect(&root, LIMITS)
+        .unwrap_err()
+        .contains("holds no file"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_missing_or_empty_tree_is_empty() {
     let root = temp_root("empty");
     assert!(collect(&root.join("absent"), LIMITS).unwrap().is_empty());
@@ -253,4 +303,10 @@ fn the_checked_in_tree_installs_what_the_apps_open() {
         .filter(|(dest, _)| dest.starts_with(fhs::share::WALLPAPERS))
         .count();
     assert_eq!(pictures, 4);
+    // The icon themes (docs/icon-themes.md) ship with the desktop only.
+    let index = format!("{}/breeze/index.theme", fhs::share::ICONS);
+    assert!(desktop.iter().any(|(dest, _)| *dest == index), "{index}");
+    assert!(!console
+        .iter()
+        .any(|dest| dest.starts_with(fhs::share::ICONS)));
 }

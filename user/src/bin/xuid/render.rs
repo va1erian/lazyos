@@ -20,6 +20,7 @@ use super::theme::{
     title_bg_focus, title_h, title_text, title_text_focus, window_bg,
 };
 use super::window::surface_by_id;
+use super::winicon;
 
 impl Compositor {
     /// Compose `damage` from the background, the desktop surface, every
@@ -389,8 +390,9 @@ fn draw_surface(screen: &mut Canvas, surface: &Surface, focused: bool, clip: Rec
         title_h(),
     )
     .intersect(clip);
+    let title_x = winicon::draw_title_icon(screen, surface, title_clip);
     screen.text_face(
-        surface.x + px(8),
+        title_x,
         surface.y + (title_h() - Face::Sans.height()) / 2,
         &surface.title,
         Face::Sans,

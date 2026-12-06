@@ -245,13 +245,15 @@ The userspace compositor protocol (`xuid`; issues #113, #143, #145, #167,
 | `grab_panel_keys(grab)` | `GrabPanelKeys(grab: Bool) -> ()` | Shell-only: take the keyboard for the shell's panel menus (issue |
 | `set_close_mode(surface, ask)` | `SetCloseMode(surface: U64, ask: Bool) -> ()` | Ask the compositor to keep `surface` when the window manager closes it |
 | `activate_app(label, session)` | `ActivateApp(label: U32, session: U64) -> ()` | Shell-only: restore, raise and focus every window created by a program |
+| `set_icon(surface, side, pixels)` | `SetIcon(surface: U64, side: U32, pixels: Bytes) -> ()` | Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws |
+| `get_icon(surface)` | `GetIcon(surface: U64) -> (side: U32, pixels: Bytes)` | Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave |
 | `new_rect()` | struct `Rect` | a `Rect` at its zero value |
 | `new_surface_row()` | struct `SurfaceRow` | a `SurfaceRow` at its zero value |
 
 Not callable from a script (the request carries a kernel object): `CreateSurface`, `AttachBuffer`, `Subscribe`, `AttachBufferSlot`.
 
 - `ROLE` = the `Role` variants; `ROLE_WINDOW`, `ROLE_DESKTOP`, `ROLE_PANEL`, `ROLE_POPUP`
-- `CHANGE` = the `Change` variants; `CHANGE_UNSPECIFIED`, `CHANGE_CREATED`, `CHANGE_DESTROYED`, `CHANGE_MOVED`, `CHANGE_MINIMIZED`, `CHANGE_RESTORED`, `CHANGE_TITLE`, `CHANGE_RESIZED`, `CHANGE_MAXIMIZED`, `CHANGE_UNMAXIMIZED`
+- `CHANGE` = the `Change` variants; `CHANGE_UNSPECIFIED`, `CHANGE_CREATED`, `CHANGE_DESTROYED`, `CHANGE_MOVED`, `CHANGE_MINIMIZED`, `CHANGE_RESTORED`, `CHANGE_TITLE`, `CHANGE_RESIZED`, `CHANGE_MAXIMIZED`, `CHANGE_UNMAXIMIZED`, `CHANGE_ICON`
 - `WINDOW_STATE` = the `WindowState` variants; `WINDOW_STATE_NORMAL`, `WINDOW_STATE_MAXIMIZED`
 
 ## `sys::display_cursor`

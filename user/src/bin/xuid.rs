@@ -195,6 +195,8 @@ mod title;
 mod wheel;
 #[path = "xuid/window.rs"]
 mod window;
+#[path = "xuid/winicon.rs"]
+mod winicon;
 #[path = "xuid/wm.rs"]
 mod wm;
 
@@ -313,6 +315,7 @@ fn run() -> ! {
     for selftest in [
         keys::selftest_key_encoding,
         title::selftest_titles,
+        winicon::selftest_icons,
         window::selftest_focus_on_create,
         origin::selftest_open_origin,
         geometry::selftest_geometry,

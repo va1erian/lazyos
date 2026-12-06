@@ -45,6 +45,7 @@ pub use services::launch;
 mod submenu;
 mod taskbar;
 mod theme;
+pub(crate) mod themed;
 mod tray;
 mod wallpaper;
 
@@ -117,6 +118,7 @@ fn serve(backend: &Rc<LazyOSBackend>) -> Result<(), String> {
         .borrow_mut()
         .seed(rows.iter().map(link::row_surface));
     for window in ctx.taskbar.borrow().windows() {
+        ctx.themed.fetch_window(&ctx.client, window.surface);
         trace::line!(
             Channel::Shell,
             "TASKBAR:ADD id={} title={}",

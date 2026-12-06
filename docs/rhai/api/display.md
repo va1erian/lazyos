@@ -9,6 +9,7 @@ One interface carries both directions. **Calls** (app or shell to
 compositor) are ordinary request/reply methods: `CreateSurface`,
 `AttachBuffer`, `Commit`, `DestroySurface`, `DragStart`, `DragCancel`,
 `ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SetTitle`,
+`SetIcon`, `GetIcon`,
 `HintOpenOrigin` and `SetSizeHints`. **Events** (compositor to app, or to
 the shell subscriber) are `event` methods sent on the event endpoint the
 client transferred: `PointerMove`, `PointerDown`, `PointerUp`,
@@ -602,6 +603,61 @@ Returns `()`.
 let result = sys::display::activate_app(label, session);
 ```
 
+### `set_icon(surface, side, pixels)`
+
+`SetIcon(surface: U64, side: U32, pixels: Bytes) -> ()`
+
+Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws
+it at the left of the title bar, and the shell's taskbar entry shows
+it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
+top first; `side` 0 (with no pixels) removes the icon. A client sends
+the size nearest its title bar's (16 design pixels times
+`GetOutput.scale`); the compositor scales what it gets. Only the
+surface's creator may set it (`EACCES`; `ENOENT` for an unknown
+surface); `side` over 64 or a `pixels` length other than
+`side * side * 4` is `EINVAL`. Desktops and panels have no chrome and
+ignore it. A change sends the shell a `SurfaceChanged` event of kind
+`Icon`. A window that never calls it has no icon.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `surface` | `U64` | int |
+| `side` | `U32` | int |
+| `pixels` | `Bytes` | blob |
+
+Returns `()`.
+
+```rhai
+let result = sys::display::set_icon(surface, side, pixels);
+```
+
+### `get_icon(surface)`
+
+`GetIcon(surface: U64) -> (side: U32, pixels: Bytes)`
+
+Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave
+it, `side` 0 and no pixels when it has none (`ENOENT` for an unknown
+surface).
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `surface` | `U64` | int |
+
+Returns a map:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `side` | `U32` | int |
+| `pixels` | `Bytes` | blob |
+
+```rhai
+let result = sys::display::get_icon(surface);
+```
+
 Not callable from a script (the request carries a kernel object): `CreateSurface`, `AttachBuffer`, `Subscribe`, `AttachBufferSlot`.
 
 ## Types
@@ -667,6 +723,7 @@ A string; the constants of this module are:
 - `CHANGE_RESIZED` = `"Resized"`
 - `CHANGE_MAXIMIZED` = `"Maximized"`
 - `CHANGE_UNMAXIMIZED` = `"Unmaximized"`
+- `CHANGE_ICON` = `"Icon"`
 
 `CHANGE` is the array of all of them.
 

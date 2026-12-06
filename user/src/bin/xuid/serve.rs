@@ -194,6 +194,14 @@ impl wire::Server for Compositor {
         Compositor::set_title(self, cx, id, &title)
     }
 
+    fn set_icon(&mut self, cx: &Caller, id: u64, side: u32, pixels: Vec<u8>) -> Result<(), Fault> {
+        Compositor::set_icon(self, cx, id, side, pixels)
+    }
+
+    fn get_icon(&mut self, cx: &Caller, id: u64) -> Result<wire::GetIconReply, Fault> {
+        Compositor::get_icon(self, cx, id)
+    }
+
     fn hint_open_origin(
         &mut self,
         cx: &Caller,

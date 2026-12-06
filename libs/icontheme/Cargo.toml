@@ -1,0 +1,21 @@
+[package]
+name = "icontheme"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "freedesktop Icon Theme Specification lookup (index.theme, inheritance, size matching) over LazyOS's icon trees (docs/icon-themes.md)"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "icontheme"
+path = "src/lib.rs"
+
+[features]
+# `FsSource` (reads the real filesystem) and `Lookup::system`.
+std = []
+
+[dependencies]
+fhs = { path = "../fhs" }
+
+[dev-dependencies]
+icontheme = { path = ".", features = ["std"] }

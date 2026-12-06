@@ -321,6 +321,7 @@ pub(super) fn test_surface(id: u64, minimized: bool, desktop: bool) -> Surface {
         minimized,
         role,
         icon: None,
+        app_icon: None,
         input_session: false,
         cursor: Default::default(),
     }

@@ -41,6 +41,7 @@ use deskmenu::Entry;
 use crate::taskbar::BAR_H;
 
 pub mod groups;
+pub mod icons;
 mod power;
 pub mod submenu;
 

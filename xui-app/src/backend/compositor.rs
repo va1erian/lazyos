@@ -2,7 +2,7 @@
 //! mode): size hints and size requests, surface roles and ids, the desktop
 //! theme, and tearing the surfaces down. In owner mode they do nothing.
 
-use super::{LazyOSBackend, Mode};
+use super::{LazyOSBackend, Mode, WindowIcon};
 use crate::client_window::SurfaceRole;
 use crate::display;
 
@@ -33,6 +33,43 @@ impl LazyOSBackend {
             if let (true, Some(client)) = (window.resizable, &window.client) {
                 self.send_close_mode(client.surface);
             }
+        }
+    }
+
+    /// Show `rgba` (`side` x `side`, straight alpha) as every window's icon:
+    /// its title bar and taskbar entry. Windows already open take it at once;
+    /// an older compositor ignores it.
+    pub fn set_window_icon(&self, side: u32, rgba: Vec<u8>) {
+        *self.window_icon.borrow_mut() = WindowIcon::Ready(side, rgba);
+        for window in self.windows.borrow().values() {
+            if let (true, Some(client)) = (window.resizable, &window.client) {
+                self.send_icon(client.surface);
+            }
+        }
+    }
+
+    /// Find the window icon with `find` when the first window opens, so an
+    /// app with only chromeless surfaces (the shell) never reads one.
+    pub(crate) fn want_window_icon(&self, find: impl FnOnce() -> Option<(u32, Vec<u8>)> + 'static) {
+        *self.window_icon.borrow_mut() = WindowIcon::Wanted(Box::new(find));
+    }
+
+    /// Send the app's window icon, if any, for `surface` (client mode).
+    pub(crate) fn send_icon(&self, surface: u64) {
+        let Mode::Client(state) = &self.mode else {
+            return;
+        };
+        let mut icon = self.window_icon.borrow_mut();
+        if let WindowIcon::Wanted(_) = &*icon {
+            let WindowIcon::Wanted(find) = std::mem::replace(&mut *icon, WindowIcon::None) else {
+                return;
+            };
+            if let Some((side, rgba)) = find() {
+                *icon = WindowIcon::Ready(side, rgba);
+            }
+        }
+        if let WindowIcon::Ready(side, rgba) = &*icon {
+            let _ = state.borrow().client.set_icon(surface, *side, rgba);
         }
     }
 
@@ -129,6 +166,20 @@ impl LazyOSBackend {
         // A compositor that predates the fields sends neither: keep the default.
         let mode = uitheme::Mode::parse(&reply.mode)?;
         Some(xui_settings::theme_ops::xui_theme(mode, reply.accent))
+    }
+
+    /// Whether the desktop is in its dark mode (the light one when the
+    /// compositor does not say), for themed icons (`crate::menuicon`).
+    pub fn desktop_is_dark(&self) -> bool {
+        let Mode::Client(state) = &self.mode else {
+            return false;
+        };
+        let client = state.borrow().client;
+        client
+            .get_theme()
+            .ok()
+            .and_then(|reply| uitheme::Mode::parse(&reply.mode))
+            == Some(uitheme::Mode::Dark)
     }
 
     /// Destroy every client-mode surface and its event channel, if any.

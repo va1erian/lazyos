@@ -31,6 +31,7 @@ impl Backend for LazyOSBackend {
         };
         self.present(primary);
         while !self.quit.load(Ordering::Relaxed) {
+            self.repaint_for_icons();
             // Snapshot the open windows: an app may open or close one (the
             // Files explorer opens a window per folder) while a tick runs.
             let windows: Vec<u64> = self.windows.borrow().keys().copied().collect();
@@ -118,6 +119,7 @@ impl Backend for LazyOSBackend {
         if let (true, Some(surface)) = (resizable, client.as_ref()) {
             self.send_size_hints(surface.surface);
             self.send_close_mode(surface.surface);
+            self.send_icon(surface.surface);
         }
         self.windows.borrow_mut().insert(
             id.raw(),

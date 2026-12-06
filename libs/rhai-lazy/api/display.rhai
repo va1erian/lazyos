@@ -11,6 +11,7 @@
 // compositor) are ordinary request/reply methods: `CreateSurface`,
 // `AttachBuffer`, `Commit`, `DestroySurface`, `DragStart`, `DragCancel`,
 // `ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SetTitle`,
+// `SetIcon`, `GetIcon`,
 // `HintOpenOrigin` and `SetSizeHints`. **Events** (compositor to app, or to
 // the shell subscriber) are `event` methods sent on the event endpoint the
 // client transferred: `PointerMove`, `PointerDown`, `PointerUp`,
@@ -324,6 +325,32 @@ fn activate_app(label, session) {
     msg::connect("os.lazy.display.v1").invoke("ActivateApp", [label, session])
 }
 
+/// `SetIcon(surface: U64, side: U32, pixels: Bytes) -> ()`
+///
+/// Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws
+/// it at the left of the title bar, and the shell's taskbar entry shows
+/// it (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows
+/// top first; `side` 0 (with no pixels) removes the icon. A client sends
+/// the size nearest its title bar's (16 design pixels times
+/// `GetOutput.scale`); the compositor scales what it gets. Only the
+/// surface's creator may set it (`EACCES`; `ENOENT` for an unknown
+/// surface); `side` over 64 or a `pixels` length other than
+/// `side * side * 4` is `EINVAL`. Desktops and panels have no chrome and
+/// ignore it. A change sends the shell a `SurfaceChanged` event of kind
+/// `Icon`. A window that never calls it has no icon.
+fn set_icon(surface, side, pixels) {
+    msg::connect("os.lazy.display.v1").invoke("SetIcon", [surface, side, pixels])
+}
+
+/// `GetIcon(surface: U64) -> (side: U32, pixels: Bytes)`
+///
+/// Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave
+/// it, `side` 0 and no pixels when it has none (`ENOENT` for an unknown
+/// surface).
+fn get_icon(surface) {
+    msg::connect("os.lazy.display.v1").invoke("GetIcon", [surface])
+}
+
 // Not callable from a script (the request carries a channel, buffer
 // or ring): CreateSurface, AttachBuffer, Subscribe, AttachBufferSlot.
 
@@ -353,7 +380,7 @@ export const ROLE_PANEL = "Panel";
 export const ROLE_POPUP = "Popup";
 
 // The variants of `Change`, in wire order.
-export const CHANGE = ["Unspecified", "Created", "Destroyed", "Moved", "Minimized", "Restored", "Title", "Resized", "Maximized", "Unmaximized"];
+export const CHANGE = ["Unspecified", "Created", "Destroyed", "Moved", "Minimized", "Restored", "Title", "Resized", "Maximized", "Unmaximized", "Icon"];
 
 export const CHANGE_UNSPECIFIED = "Unspecified";
 
@@ -374,6 +401,8 @@ export const CHANGE_RESIZED = "Resized";
 export const CHANGE_MAXIMIZED = "Maximized";
 
 export const CHANGE_UNMAXIMIZED = "Unmaximized";
+
+export const CHANGE_ICON = "Icon";
 
 // The variants of `WindowState`, in wire order.
 export const WINDOW_STATE = ["Normal", "Maximized"];

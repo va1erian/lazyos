@@ -9,13 +9,13 @@ const CYCLES: usize = 10_000;
 /// What a soak must give back: live frames, heap bytes (general heap plus
 /// slab), free task slots.
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
-struct Usage {
+pub(super) struct Usage {
     frames: usize,
     heap: usize,
     slots: usize,
 }
 
-fn usage() -> Usage {
+pub(super) fn usage() -> Usage {
     Usage {
         frames: mem::frame_stats().live() as usize,
         heap: crate::mem::slab::stats().live_bytes as usize

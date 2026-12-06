@@ -586,7 +586,7 @@ pub static INTERFACES: &[Interface] = &[
         name: "os.lazy.display.v1",
         id: 0x5ef41f254d43c2b4,
         service: "os.lazy.display.v1",
-        doc: "The userspace compositor protocol (`xuid`; issues #113, #143, #145, #167,\n#287).\n\nOne interface carries both directions. **Calls** (app or shell to\ncompositor) are ordinary request/reply methods: `CreateSurface`,\n`AttachBuffer`, `Commit`, `DestroySurface`, `DragStart`, `DragCancel`,\n`ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SetTitle`,\n`HintOpenOrigin` and `SetSizeHints`. **Events** (compositor to app, or to\nthe shell subscriber) are `event` methods sent on the event endpoint the\nclient transferred: `PointerMove`, `PointerDown`, `PointerUp`,\n`PointerWheel`, `KeyDown`, `KeyUp`, `WindowClose`, `Configure`, the\ndrag-and-drop set\n`DragEnter`/`DragOver`/`DragLeave`/`Drop`/`DragEnded`, and the shell set\n`SurfaceChanged`/`FocusChanged`/`StartMenu`. Method ids are pinned to the\nvalues the hand-written protocol used (1-24), so the numbering stays\nappend-only from here on.\n\nEndpoints and buffers are object fields of the request (the parcel's\nobject list, which the kernel resolves and installs in the receiver's\ntable): `CreateSurface` and `Subscribe` move one event endpoint\n(`events`), `AttachBuffer` shares one pixel buffer (`pixels`, at least\n`width * height * 4` bytes of RGBA8 for the surface's current content\nsize, rows tightly packed at that width).\n\nPointer coordinates in every event are relative to the surface content\norigin; a move outside the surface (a press-and-drag) reports negative or\noversized values. Pointer events carry a button id (`1` left, `2` right,\n`3` middle). Failures of calls are returned as a structured error field\n(id 15, errno-style code plus friendly text) instead of the declared reply\nfields, which never use that id.",
+        doc: "The userspace compositor protocol (`xuid`; issues #113, #143, #145, #167,\n#287).\n\nOne interface carries both directions. **Calls** (app or shell to\ncompositor) are ordinary request/reply methods: `CreateSurface`,\n`AttachBuffer`, `Commit`, `DestroySurface`, `DragStart`, `DragCancel`,\n`ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SetTitle`,\n`SetIcon`, `GetIcon`,\n`HintOpenOrigin` and `SetSizeHints`. **Events** (compositor to app, or to\nthe shell subscriber) are `event` methods sent on the event endpoint the\nclient transferred: `PointerMove`, `PointerDown`, `PointerUp`,\n`PointerWheel`, `KeyDown`, `KeyUp`, `WindowClose`, `Configure`, the\ndrag-and-drop set\n`DragEnter`/`DragOver`/`DragLeave`/`Drop`/`DragEnded`, and the shell set\n`SurfaceChanged`/`FocusChanged`/`StartMenu`. Method ids are pinned to the\nvalues the hand-written protocol used (1-24), so the numbering stays\nappend-only from here on.\n\nEndpoints and buffers are object fields of the request (the parcel's\nobject list, which the kernel resolves and installs in the receiver's\ntable): `CreateSurface` and `Subscribe` move one event endpoint\n(`events`), `AttachBuffer` shares one pixel buffer (`pixels`, at least\n`width * height * 4` bytes of RGBA8 for the surface's current content\nsize, rows tightly packed at that width).\n\nPointer coordinates in every event are relative to the surface content\norigin; a move outside the surface (a press-and-drag) reports negative or\noversized values. Pointer events carry a button id (`1` left, `2` right,\n`3` middle). Failures of calls are returned as a structured error field\n(id 15, errno-style code plus friendly text) instead of the declared reply\nfields, which never use that id.",
         methods: &[
             Method {
                 name: "CreateSurface",
@@ -1078,6 +1078,26 @@ pub static INTERFACES: &[Interface] = &[
                 returns: &[],
                 objects: &[],
             },
+            Method {
+                name: "SetIcon",
+                id: 50,
+                oneway: false,
+                event: false,
+                doc: "Give `surface`'s window an icon (docs/icon-themes.md): the compositor draws\nit at the left of the title bar, and the shell's taskbar entry shows\nit (`GetIcon`). `pixels` is `side` x `side` straight-alpha RGBA, rows\ntop first; `side` 0 (with no pixels) removes the icon. A client sends\nthe size nearest its title bar's (16 design pixels times\n`GetOutput.scale`); the compositor scales what it gets. Only the\nsurface's creator may set it (`EACCES`; `ENOENT` for an unknown\nsurface); `side` over 64 or a `pixels` length other than\n`side * side * 4` is `EINVAL`. Desktops and panels have no chrome and\nignore it. A change sends the shell a `SurfaceChanged` event of kind\n`Icon`. A window that never calls it has no icon.",
+                params: &[Field { name: "surface", id: 1, ty: Ty::U64 }, Field { name: "side", id: 2, ty: Ty::U32 }, Field { name: "pixels", id: 3, ty: Ty::Bytes }],
+                returns: &[],
+                objects: &[],
+            },
+            Method {
+                name: "GetIcon",
+                id: 51,
+                oneway: false,
+                event: false,
+                doc: "Shell-only (like `ListSurfaces`): `surface`'s icon as `SetIcon` gave\nit, `side` 0 and no pixels when it has none (`ENOENT` for an unknown\nsurface).",
+                params: &[Field { name: "surface", id: 1, ty: Ty::U64 }],
+                returns: &[Field { name: "side", id: 1, ty: Ty::U32 }, Field { name: "pixels", id: 2, ty: Ty::Bytes }],
+                objects: &[],
+            },
         ],
         structs: &[
             Struct {
@@ -1093,7 +1113,7 @@ pub static INTERFACES: &[Interface] = &[
         ],
         enums: &[
             Enum { name: "Role", variants: &["Window", "Desktop", "Panel", "Popup"] },
-            Enum { name: "Change", variants: &["Unspecified", "Created", "Destroyed", "Moved", "Minimized", "Restored", "Title", "Resized", "Maximized", "Unmaximized"] },
+            Enum { name: "Change", variants: &["Unspecified", "Created", "Destroyed", "Moved", "Minimized", "Restored", "Title", "Resized", "Maximized", "Unmaximized", "Icon"] },
             Enum { name: "WindowState", variants: &["Normal", "Maximized"] },
         ],
         topics: &[],

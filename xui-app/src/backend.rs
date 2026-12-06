@@ -31,12 +31,12 @@
 
 mod backdrop;
 mod background;
-mod coalesce;
 #[cfg(target_os = "linux")]
 pub(crate) mod calls;
 #[cfg(not(target_os = "linux"))]
 #[path = "backend/calls_host.rs"]
 pub(crate) mod calls;
+mod coalesce;
 mod compositor;
 mod cursor;
 pub mod direct;
@@ -55,12 +55,12 @@ mod pointer;
 mod popup_focus;
 mod render;
 mod session_input;
-mod wheel;
 #[cfg(target_os = "linux")]
 mod wakeup;
 #[cfg(not(target_os = "linux"))]
 #[path = "backend/wakeup_host.rs"]
 mod wakeup;
+mod wheel;
 mod zorder;
 
 use std::cell::{Cell, RefCell};
@@ -93,6 +93,14 @@ const INPUT_BATCH: usize = 64;
 const CLIENT_IDLE_NS: u64 = 1_000_000_000;
 /// Receive buffer for one compositor event message.
 const CLIENT_INPUT_BYTES: usize = 4096;
+
+/// The icon every window shows: none, one to find when the first window
+/// opens, or found (side and straight RGBA).
+enum WindowIcon {
+    None,
+    Wanted(Box<dyn FnOnce() -> Option<(u32, Vec<u8>)>>),
+    Ready(u32, Vec<u8>),
+}
 
 /// How a backend reaches the screen.
 enum Mode {
@@ -165,6 +173,9 @@ pub struct LazyOSBackend {
     /// The window rectangle being repainted while painters run
     /// ([`LazyOSBackend::paint_damage`]).
     paint_damage: Cell<Option<Rect>>,
+    /// The `xui_core::icon::bitmap_revision` the windows were last painted
+    /// with: a themed icon decoded since repaints them (`crate::menuicon`).
+    icon_revision: Cell<u64>,
     /// The window whose buffer slot a direct painter is writing (`direct.rs`), and a client window
     /// closed meanwhile: its buffers stay mapped until the painter returns.
     composing: Cell<Option<u64>>,
@@ -181,6 +192,9 @@ pub struct LazyOSBackend {
     /// Windows keep themselves when the window manager closes them
     /// ([`LazyOSBackend::ask_before_close`]).
     ask_close: Cell<bool>,
+    /// The icon every window shows (`SetIcon`,
+    /// [`LazyOSBackend::set_window_icon`]).
+    window_icon: RefCell<WindowIcon>,
     /// Content-size hints applied to every window this app opens, or `None`
     /// for fixed-size windows. Set before `run_app` with
     /// [`LazyOSBackend::set_size_hints`].
@@ -365,6 +379,7 @@ impl LazyOSBackend {
             wakeup: std::cell::OnceCell::new(),
             cursors: RefCell::default(),
             paint_damage: Cell::new(None),
+            icon_revision: Cell::new(0),
             composing: Cell::new(None),
             closing: RefCell::new(None),
             frames: Cell::new(0),
@@ -372,6 +387,7 @@ impl LazyOSBackend {
             on_first_frame: RefCell::new(None),
             on_keyboard_focus: RefCell::new(None),
             ask_close: Cell::new(false),
+            window_icon: RefCell::new(WindowIcon::None),
             size_hints: Cell::new(None),
             next_role: Cell::new(SurfaceRole::Window),
             scale: Cell::new(1),

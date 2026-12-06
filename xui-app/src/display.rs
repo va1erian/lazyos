@@ -193,6 +193,20 @@ impl Client {
         Ok(self.wire()?.set_title(surface, title)?)
     }
 
+    /// `SetIcon`: show `pixels` (`side` x `side` straight-alpha RGBA) as
+    /// `surface`'s window icon. An older compositor answers `EINVAL`, which
+    /// callers ignore: the icon only decorates.
+    pub fn set_icon(&self, surface: u64, side: u32, pixels: &[u8]) -> Result<(), i64> {
+        Ok(self.wire()?.set_icon(surface, side, pixels)?)
+    }
+
+    /// `GetIcon` (shell-only): `surface`'s window icon as `(side, RGBA)`,
+    /// side 0 when it has none.
+    pub fn get_icon(&self, surface: u64) -> Result<(u32, Vec<u8>), i64> {
+        let reply = self.wire()?.get_icon(surface)?;
+        Ok((reply.side, reply.pixels))
+    }
+
     /// `SetCloseMode`: keep `surface`'s window when the window manager closes
     /// it, until the app destroys the surface (so it can ask first). An older
     /// compositor answers `EINVAL`, which callers ignore: the window then

@@ -7,6 +7,7 @@ Run: python tools/test_run_demo_webkit.py
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -74,6 +75,14 @@ class WebkitTests(test_run_demo.RunDemoCase):
             code, _ = self.run_main("--desktop", "--yes")
         self.assertEqual(code, 0)
         self.assertEqual(self.builds[-1]["LAZYOS_OS_SIZE"], str(1024 << 20))
+
+    def test_a_reset_in_the_environment_needs_no_question(self) -> None:
+        from lazygui.test_osvolume import make_image
+        with mock.patch.object(run_demo.osvolume, "DEFAULT_IMAGE", make_image(self.dir, 512)),                 mock.patch.object(run_demo, "build_xui_shell", return_value=True),                 mock.patch.dict(os.environ, {"LAZYOS_RESET_OS": "1"}):
+            # A harness asks the way CI does: no --reset-os and nobody to confirm.
+            code, _ = self.run_main("--desktop")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.builds[-1]["LAZYOS_RESET_OS"], "1")
 
     def test_a_desktop_builds_webd_when_it_is_missing(self) -> None:
         self.webd_present = False

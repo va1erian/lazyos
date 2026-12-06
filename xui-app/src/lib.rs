@@ -35,6 +35,7 @@ pub use launch::app;
 #[cfg(unix)]
 pub mod lightview;
 pub mod markdown;
+pub mod menuicon;
 pub mod net;
 pub mod platform;
 pub mod probe;
@@ -53,3 +54,4 @@ pub use xui_work as work;
 pub use lazyos_sys::sysinfo;
 
 pub mod tray;
+pub mod winicon;

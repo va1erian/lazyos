@@ -86,6 +86,8 @@ pub(crate) struct Setup {
     pub(crate) windowed: (i32, i32),
     pub(crate) min: Option<(u32, u32)>,
     pub(crate) ask_before_close: bool,
+    /// The freedesktop icon the windows show, else the package's own.
+    pub(crate) icon: Option<String>,
     pub(crate) client_only: bool,
     pub(crate) display_wait: Duration,
 }
@@ -137,6 +139,22 @@ impl Setup {
             backend.ask_before_close();
         }
         let channel = self.channel;
+        if backend.is_client() {
+            let (name, scale) = (self.icon.clone(), backend.scale());
+            backend.want_window_icon(move || {
+                match crate::winicon::resolve(name.as_deref(), scale) {
+                    Ok(icon) => {
+                        let (source, side) = (icon.path.display().to_string(), icon.side);
+                        trace::line!(channel, "ICON side={side} source={source}");
+                        Some((icon.side, icon.rgba))
+                    }
+                    Err(why) => {
+                        trace::line!(channel, "ICON none {why}");
+                        None
+                    }
+                }
+            });
+        }
         backend.on_first_frame(move || trace::pass!(channel, "UP"));
     }
 }
@@ -158,6 +176,7 @@ pub fn app(channel: Channel, title: &str) -> AppBuilder {
             windowed: DEFAULT_SIZE,
             min: None,
             ask_before_close: false,
+            icon: None,
             client_only: false,
             display_wait: Duration::ZERO,
         },
@@ -198,6 +217,14 @@ impl<F> AppBuilder<F> {
     /// layout clips. An app with no minimum has a fixed-size window.
     pub fn min_size(mut self, width: u32, height: u32) -> Self {
         self.setup.min = Some((width, height));
+        self
+    }
+
+    /// Show the freedesktop icon `name` (`"utilities-terminal"`) in the
+    /// window's title bar and taskbar entry, from the user's icon theme
+    /// (docs/icon-themes.md). Without it a packaged app shows its package icon.
+    pub fn icon(mut self, name: &str) -> Self {
+        self.setup.icon = Some(name.to_owned());
         self
     }
 
@@ -267,6 +294,7 @@ impl<F> AppBuilder<F> {
             at_exit,
         } = self;
         let backend = setup.start();
+        crate::menuicon::attach(&backend, setup.channel);
         let (width, height) = backend.window_size(setup.windowed);
         let window = Rc::clone(&backend);
         let cx = AppContext::new(Rc::clone(&backend), &setup);

@@ -88,29 +88,34 @@ impl<M: 'static> Placeable<M> for EditorPane<M> {
     }
 }
 
-/// The menu bar.
+/// The menu bar. Every command shows its freedesktop icon from the desktop's
+/// icon theme (docs/icon-themes.md), decoded off the UI thread.
 fn menus() -> Build<Menu<Msg>, Msg> {
+    use xui_app::menuicon::themed;
     menu_bar(|bar| {
         bar.submenu(MenuId::new(100), "&File", |file| {
-            file.item(NEW, "&New");
-            file.item(OPEN, "&Open...");
+            file.item(NEW, "&New").icon(themed("document-new"));
+            file.item(OPEN, "&Open...").icon(themed("document-open"));
             file.separator();
-            file.item(SAVE, "&Save");
-            file.item(SAVE_AS, "Save &As...");
+            file.item(SAVE, "&Save").icon(themed("document-save"));
+            file.item(SAVE_AS, "Save &As...")
+                .icon(themed("document-save-as"));
             file.separator();
-            file.item(QUIT, "&Quit");
+            file.item(QUIT, "&Quit").icon(themed("application-exit"));
         });
         bar.submenu(MenuId::new(200), "&Edit", |edit| {
-            edit.item(UNDO, "&Undo");
-            edit.item(REDO, "&Redo");
+            edit.item(UNDO, "&Undo").icon(themed("edit-undo"));
+            edit.item(REDO, "&Redo").icon(themed("edit-redo"));
             edit.separator();
-            edit.item(CUT, "Cu&t");
-            edit.item(COPY, "&Copy");
-            edit.item(PASTE, "&Paste");
-            edit.item(SELECT_ALL, "Select &All");
+            edit.item(CUT, "Cu&t").icon(themed("edit-cut"));
+            edit.item(COPY, "&Copy").icon(themed("edit-copy"));
+            edit.item(PASTE, "&Paste").icon(themed("edit-paste"));
+            edit.item(SELECT_ALL, "Select &All")
+                .icon(themed("edit-select-all"));
             edit.separator();
-            edit.item(FIND, "&Find...");
-            edit.item(REPLACE, "&Replace...");
+            edit.item(FIND, "&Find...").icon(themed("edit-find"));
+            edit.item(REPLACE, "&Replace...")
+                .icon(themed("edit-find-replace"));
         });
     })
     .on_select_with(menu_msg)
