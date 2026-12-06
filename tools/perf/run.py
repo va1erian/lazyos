@@ -376,6 +376,8 @@ def main() -> int:
     parser.add_argument("--pause", type=float, default=0.06, help="seconds between packets")
     parser.add_argument("--boot-timeout", type=float, default=180.0)
     parser.add_argument("--label", help="append this run to docs/perf/history.md under this label")
+    parser.add_argument("--cpu", metavar="MODEL", help="QEMU -cpu model (default: QEMU's own; "
+                        "WHPX's has the TSC-deadline APIC timer, TCG's max does not)")
     parser.add_argument("--smp", type=int, default=1, metavar="N",
                         help="guest vCPUs; above 1 builds the SMP kernel (LAZYOS_SMP=1), whose APs "
                              "run tasks, and adds the entry lock's contention to the report")
@@ -401,6 +403,7 @@ def main() -> int:
         "-netdev", f"user,id=n0,hostfwd=tcp:127.0.0.1:{knock_port}-:{KNOCK_GUEST_PORT}",
         "-device", "virtio-net-pci,netdev=n0",
     ]
+    extra += ["-cpu", args.cpu] if args.cpu else []
     if args.smp > 1:
         extra += ["-smp", str(args.smp)]
     if args.usb:

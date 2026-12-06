@@ -245,14 +245,20 @@ pub fn deadline_fired() {
     arm();
 }
 
-/// The tick was unmasked: periods count from now (`clock::resync`), and
-/// whatever expired while the LVT was masked was consumed, so re-arm.
+/// The tick was unmasked: whatever expired while the LVT was masked was
+/// consumed, so re-arm. The schedule keeps its grid, as the periodic tick
+/// kept counting under the mask: the next tick comes within one period
+/// (moving the boundary to `now + period` on every unmask would starve the
+/// tick of anything that masks and unmasks faster than 100 Hz).
 pub fn unmasked() {
     if !active() {
         return;
     }
     let period = PERIOD.load(Ordering::Relaxed);
-    NEXT_TICK.store(rdtsc().wrapping_add(period), Ordering::Relaxed);
+    let (next, now) = (NEXT_TICK.load(Ordering::Relaxed), rdtsc());
+    if next <= now {
+        NEXT_TICK.store(following_boundary(next, now, period), Ordering::Relaxed);
+    }
     ARMED_AT.store(u64::MAX, Ordering::Relaxed);
     arm();
 }

@@ -201,13 +201,15 @@ struct Books {
     tsc: u64,
 }
 
+/// Read with interrupts off: `cpu_ticks` takes the task table, and a tick
+/// that found it held would be counted but not charged (#382).
 fn books() -> Books {
-    Books {
+    x86_64::instructions::interrupts::without_interrupts(|| Books {
         ticks: task::ticks(),
         missed: clock::missed_ticks(),
         charged: task::cpu_ticks(task::KERNEL_TASK) + task::idle_ticks(),
         tsc: unsafe_rdtsc(),
-    }
+    })
 }
 
 /// Deadline interrupts are not ticks: `TICKS` follows the TSC to within a
