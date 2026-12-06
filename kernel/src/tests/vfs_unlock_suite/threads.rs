@@ -341,21 +341,30 @@ extern "C" fn soak_worker() -> ! {
     finish_thread()
 }
 
+/// The soak's `/w`: opted in and napping too, but never unmounted, so every
+/// answer on it must be right (the unlocked path under real concurrency).
+static WSTALL: Stall = Stall::new();
+
 /// Soak: four workers across three mounts while `/slow` naps in every call
-/// and is unmounted (busy) and mounted again 60 times. Nothing leaks: no pin,
-/// no call in flight, no frame, and the strict mounts' caches agree with
-/// their filesystems.
+/// and is unmounted (busy) and mounted again 150 times, and `/w` naps in
+/// every call. Nothing leaks: no pin, no call in flight, no frame, and the
+/// strict mounts (`/tmp`, `/w`) answer right throughout.
 pub fn soak_stalled_mount() -> Result<(), String> {
     STALL.reset();
     let before = vfs::calls_in_flight();
     let frames = crate::mem::frame_stats().live();
     let slow: Arc<dyn Filesystem> = Arc::new(StallFs::new(&STALL, true));
     let vfs = table_with(Arc::clone(&slow))?;
+    WSTALL.reset();
+    let w: Arc<dyn Filesystem> = Arc::new(StallFs::new(&WSTALL, true));
     vfs.mkdir(ROOT, "/w", 0o777).map_err(err)?;
+    vfs.mount("/w", Arc::clone(&w), MountFlags::default())
+        .map_err(err)?;
     *TABLE.lock() = Some(Arc::clone(&vfs));
     *SLOW.lock() = Some(Arc::clone(&slow));
     STALL.nap(500_000);
-    CHURN.store(60, Ordering::Release);
+    WSTALL.nap(100_000);
+    CHURN.store(150, Ordering::Release);
     let started = monotonic_ns();
     let result = run(
         &[
@@ -370,24 +379,30 @@ pub fn soak_stalled_mount() -> Result<(), String> {
     );
     *TABLE.lock() = None;
     *SLOW.lock() = None;
+    STALL.nap(0);
+    WSTALL.nap(0);
     result?;
     let ms = (monotonic_ns() - started) / 1_000_000;
     crate::trace::test!(
-        "vfs_unlock_soak_stalled_mount:INFO:ms={ms} slow_calls={}",
-        STALL.calls()
+        "vfs_unlock_soak_stalled_mount:INFO:ms={ms} slow_calls={} w_calls={}",
+        STALL.calls(),
+        WSTALL.calls()
     );
     for dir in ["/tmp", "/w"] {
         let left = vfs.readdir(ROOT, dir).map_err(err)?;
         check!(left.is_empty(), "{dir} kept {} entries", left.len());
     }
     check!(
-        STALL.calls() > 200,
-        "the stalled mount saw {} calls",
-        STALL.calls()
+        STALL.calls() > 300 && WSTALL.calls() > 500,
+        "the napping mounts saw {} and {} calls",
+        STALL.calls(),
+        WSTALL.calls()
     );
     in_flight_settles(before)?;
     vfs.unmount("/slow").map_err(err)?;
+    vfs.unmount("/w").map_err(err)?;
     drop(vfs);
+    check!(Arc::strong_count(&w) == 1, "pins left on /w");
     check!(
         Arc::strong_count(&slow) == 1,
         "pins left on the stalled filesystem: {}",
