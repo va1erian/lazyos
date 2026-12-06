@@ -104,3 +104,51 @@ fn a_held_worker_starts_anyway_when_the_first_page_never_finishes() {
     assert_eq!(w.next_command(&inbox, long_ago), None);
     let _ = fs::remove_dir_all(&f.dir);
 }
+
+#[test]
+fn a_list_switched_while_held_is_fetched_once_the_page_is_shown() {
+    let body = long_list();
+    let fake = Fake::answering(&reply("200 OK", "", &body));
+    let (w, f) = worker("paced-switched", fake.clone(), 1_791_000_000);
+    let mut w = w.until_page_shown();
+    w.handle(Cmd::Start);
+    w.handle(Cmd::ListsChanged);
+    assert!(
+        fake.seen.lock().unwrap().is_empty(),
+        "no fetch before the page"
+    );
+    w.handle(Cmd::PageShown);
+    assert_eq!(fake.seen.lock().unwrap().len(), 1);
+    assert_eq!(compiled(&f.engine.take()).len(), 1);
+    let _ = fs::remove_dir_all(&f.dir);
+}
+
+#[test]
+fn going_back_to_the_stored_list_gives_up_the_version_being_tried() {
+    let (mut w, f, body, old) = ready_worker("paced-abandon", 1_791_000_000);
+    let mut newer = body.clone();
+    for n in 0..lists::PART_RULES + 10 {
+        newer.extend_from_slice(format!("||ads{n}.example^\n").as_bytes());
+    }
+    let hash = lists::source_hash(&newer);
+    let part = |n: usize| format!("easylist-{hash}-{n}");
+    w.runner = Fake::answering(&reply("200 OK", "", &newer));
+    w.handle(Cmd::UpdateNow);
+    assert_eq!(compiled(&f.engine.take()), [part(0)]);
+
+    // The switch turned on again (`ListsChanged`): the version on disk is loaded again.
+    w.handle(Cmd::ListsChanged);
+    let calls = f.engine.take();
+    assert!(calls.contains(&format!("forget {}", part(0))), "{calls:?}");
+    assert!(calls.contains(&format!("forget {}", part(1))), "{calls:?}");
+    assert!(calls.contains(&format!("load {old}")), "{calls:?}");
+    w.handle(Cmd::ListResult {
+        id: part(0),
+        status: ListStatus::Ready,
+    });
+    assert!(
+        compiled(&f.engine.take()).is_empty(),
+        "part 1 of the given-up version is never compiled"
+    );
+    let _ = fs::remove_dir_all(&f.dir);
+}

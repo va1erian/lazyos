@@ -446,7 +446,8 @@ automaton, stored on disk, shared with the web processes and enforced before a r
    (`blocker/lists.rs` `PART_RULES`; a hiding rule weighs as many rules as it has selectors, so EasyList is nine
    parts; a list whose exceptions would not fit a part keeps the 150,000-rule parts), the worker hands webd one
    part at a time, the next when webd answered the last (`blocker/worker/queue.rs`,
-   `LAZYWEB:BLOCK:COMPILE:<part>`), and at start it fetches and compiles nothing until the first page has
+   `LAZYWEB:BLOCK:COMPILE:<part>`; a part left unanswered for a minute, its answer lost with a tab that
+   closed, goes again: `LAZYWEB:BLOCK:COMPILE:UNANSWERED:<part>`), and at start it fetches and compiles nothing until the first page has
    finished loading (`LAZYWEB:BLOCK:HELD:RELEASED`), or for 20 seconds at most when that page never finishes
    (`queue.rs` `HOLD_MAX`, `LAZYWEB:BLOCK:HELD:TIMEOUT`). A stored list is still attached at once.
 

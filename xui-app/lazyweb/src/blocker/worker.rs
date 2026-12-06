@@ -163,18 +163,13 @@ impl Worker {
                 for spec in &LISTS {
                     self.activate(spec);
                 }
-                // The fetch and its conversion take the CPU too: held with the compiles.
-                if self.compiles.is_held() {
-                    self.fetch_on_show = true;
-                } else {
-                    self.fetch_due();
-                }
+                self.fetch_when_free();
             }
             Cmd::ListsChanged => {
                 for spec in &LISTS {
                     self.activate(spec);
-                    self.fetch(spec, false);
                 }
+                self.fetch_when_free();
             }
             Cmd::UpdateNow => {
                 for spec in &LISTS {
@@ -280,6 +275,7 @@ impl Worker {
             l.fetched = (meta.fetched > 0).then_some(meta.fetched);
         });
         if meta.hash == lists::source_hash(&source) && !meta.parts.is_empty() {
+            self.abandon_trial(spec, &meta.parts);
             self.set_state(spec, ListState::Compiling);
             self.pending.insert(
                 spec.id,

@@ -125,7 +125,8 @@ pub fn prepare(list: &str, source: &[u8]) -> Prepared {
 
 /// Converts `text` in parts of [`PART_RULES`]. Every part repeats the exceptions, and a part that
 /// could not hold them all would drop some (a list that blocks more than it meant): such a list
-/// is converted in parts as large as WebKit takes instead.
+/// is converted in parts as large as WebKit takes instead. Only such a list is converted twice (the
+/// converter tells how many exceptions there are by converting); EasyList's fit a short part.
 fn convert_in_parts(text: &str) -> Converted {
     let small = Options {
         max_rules_per_list: PART_RULES,
