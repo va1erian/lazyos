@@ -31,6 +31,7 @@
 
 #include "engine.h"
 #include "slots.h"
+#include "warm.h"
 #include "webd_abi.h"
 
 namespace webkitapp {
@@ -430,6 +431,8 @@ void webd_engine_run_on_main(void (*task)(void* context), void* context)
 
 void webd_engine_quit(void)
 {
+    // A warm-up still to come would start two processes only for the shutdown to end them.
+    cancelWarm();
     WKRunLoopCallOnMainThread([](void*) { WKRunLoopStopMain(); }, nullptr);
 }
 

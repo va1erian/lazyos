@@ -88,10 +88,25 @@ bool waitProcesses(const std::function<bool(const Processes&)>& ready, int ms)
     return waitFor([&] { return ready(counted); }, ms);
 }
 
+namespace {
+
+// The lines said so far start with `prefix`; the caller holds `mutex`.
+bool saidLocked(const std::string& prefix)
+{
+    return std::any_of(lines.begin(), lines.end(), [&](const std::string& l) { return l.compare(0, prefix.size(), prefix) == 0; });
+}
+
+} // namespace
+
 bool said(const std::string& prefix)
 {
     std::lock_guard<std::mutex> hold(mutex);
-    return std::any_of(lines.begin(), lines.end(), [&](const std::string& l) { return l.compare(0, prefix.size(), prefix) == 0; });
+    return saidLocked(prefix);
+}
+
+bool waitSaid(const std::string& prefix, int ms)
+{
+    return waitFor([&] { return saidLocked(prefix); }, ms);
 }
 
 PoolCounts poolCounts()

@@ -34,6 +34,7 @@
 
 #include "engine.h"
 #include "host.h"
+#include "warm.h"
 #include "webd_abi.h"
 
 extern "C" const char __ehdr_start;
@@ -134,6 +135,10 @@ void installCrashHandler(char* stack, size_t size)
         sigaction(number, &action, nullptr);
 }
 
+// How long after the run loop turns the engine's processes are started ahead of the first view (warm.cpp): webd
+// opens with the session, and the desktop's own programs come first.
+constexpr long kWarmDelayMs = 4000;
+
 // How the WebKit thread's start went: 0 not yet, 1 the host runs, -1 it could not start.
 std::atomic<int> engineState { 0 };
 // The engine processes left after the loop ended and they were ended (-1: the loop has not ended).
@@ -152,6 +157,9 @@ void* webkitThread(void*)
     }
     // The first thing the loop runs: from here on it is turning.
     WKRunLoopCallOnMainThread([](void*) { webkitapp::H.running = true; }, nullptr);
+    // The engine's processes for the first view, once the session's own programs have started (warm.cpp).
+    if (host.children_directory)
+        webkitapp::webd::warmAfter(kWarmDelayMs);
     engineState = 1;
     WKRunLoopRunMain();
     // End the WebProcess and the NetworkProcess ourselves and wait for them: the sockets closing is not

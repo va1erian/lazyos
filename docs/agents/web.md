@@ -176,7 +176,9 @@ portable service `xui-app/crates/webd` (`xui-webd`, host-tested against an in-me
 `webkit/port/webd/main.cpp` (WebKit's run loop on a thread of its own; **the first thread runs the service**,
 because `init` and the shell know an app by its first thread) with the Rust static library `xui-app/webd`
 (the real Messenger binding, an `eventfd` doorbell, the lifecycle line, a watchdog on WebKit's main thread, the
-`WEBD:*` markers). The package `xui-app/packages/webd` is resident and opens with every session of a
+`WEBD:*` markers). Four seconds after its start webd launches its NetworkProcess and one prewarmed WebProcess
+for the first view (`webkit/port/webd/warm.cpp`, [`docs/webd.md`](../webd.md) "Warm start"; `webd-abi-test warm`,
+`warmlight`): a harness that counts `PROCESS:LAUNCH` lines sees those two before any view. The package `xui-app/packages/webd` is resident and opens with every session of a
 desktop image that has built it (`LAZYOS_WEBD` is `1`: required, `0`: left out, unset: shipped when
 `target/xui/xui-webd.elf` exists; no network stack; a 1 GiB OS volume; `run_demo.py --desktop` builds it, `--no-webd`
 leaves it out, `--webd-demo` adds the demo client): Docs and Mail need it, so every desktop ships it. `python tools/xui/new_app.py` does not apply: it has no window. Same Docker rules as

@@ -45,6 +45,36 @@ Web View Test on full views ("Full views", below). The interfaces are
   lock too (`webd-abi-test nonet`). The image needs no network stack for light views (`LAZYOS_WEBD=1` does not
   ask for `LAZYOS_NETD`); a full view that loads from the network needs one (`run_demo.py --net`).
 
+## Warm start
+
+WebKit starts the NetworkProcess and a WebProcess only for a view, so the first window of LazyWeb (or Mail, or
+Docs) used to wait for both programs to load and come up. On a 1-CPU WHPX guest with the desktop settled, that
+was about 1.25 s of the 2.05 s from LazyWeb's launch to its start page; the start page itself loads in about
+0.2 s. Four seconds after its run loop turns (`kWarmDelayMs`, `webkit/port/webd/main.cpp`: by then the session's
+own programs have started), webd starts both ahead of any view (`webkit/port/webd/warm.cpp`):
+
+* the **NetworkProcess**, by asking an in-memory data store for it (one NetworkProcess serves every store on this
+  port);
+* one **prewarmed WebProcess** (`WKContextWarmInitialProcess`). WebKit gives it to the first page that needs a
+  process (`WebProcessPool::tryTakePrewarmedProcess`) and binds it to that page's data store then. It has no
+  page and no store until a view takes it, and only that view's client ever gets it.
+
+The warm-up is skipped when a view was made first (`WARM:SKIP:view`: that view launched its processes itself) and
+on a host without a children's folder (`WARM:SKIP:environment`: the processes would inherit an environment
+decided later). A taken WebProcess is not replaced: WebKit's automatic prewarming stays off, so an idle session
+holds one spare WebProcess at most, and only until the first view. A second client, or a view after the first
+one's process ended, starts cold as before. The processes are the same programs under the same labels as
+without the warm-up, ended at quit like any other (`CHILD:...:GONE`). Their cost is the memory of the two idle
+processes for a session that never opens a web view (their program text is the page cache's). A warm-up not yet
+run when the host is stopping is dropped (`WARM:SKIP:quit`). WebKit refuses the prewarmed process to a page whose
+JavaScript feature flags are not the defaults (no view of webd sets any): such a page launches its own.
+
+Measured with `tools/screenshot/examples/lazyweb_warm_start.json` (the desktop settles 25 s, then the Terminal
+launches LazyWeb; WHPX, 1 CPU, 4 GiB), from `INIT:LAUNCH:PASS app=os.lazy.lazyweb` to `INFO:TIME:nav=1`: 2.05 s
+before, 1.03 s after (three settled boots each; webd's own clock, view to page loaded: 1.6 s before, 0.85 s
+after); the first boot after provisioning, 4.1 s before, 2.05 s after. `TERM:UP` and `WEBD:UP` come no later.
+`webd-abi-test warm` and `warmlight` check that a full and a light view take the warmed processes.
+
 ## The real Messenger binding (`xui-app/webd`)
 
 The portable service takes a `Fabric` (events out, buffers in) and a `Call` per request; this crate is its host:
@@ -105,6 +135,7 @@ a label only to its holder or to `CAP_SETUID`), `none` for an unlabelled caller)
 | `WEBD:LOST view=<id> reason=<refused\|crashed\|memory\|other\|unknown>` | the engine gave the view up |
 | `WEBD:NOTE:<text>` | a refusal, a dropped frame (rate limited), or an engine marker |
 | `WEBD:NOTE:full view=<id> <what>` | a full view's page did something the service decided about: `held`, `held refused`, `held expired`, `hand-off`, `hand-off refused`, `dialog dismissed`, `toast`, `toast refused` (rate limited) |
+| `WEBD:NOTE:WARM:NETWORK`, `WEBD:NOTE:WARM:WEB` / `WEBD:NOTE:WARM:SKIP:<view\|environment\|quit\|thread>` | the engine's processes were started ahead of the first view / were not, and why ("Warm start") |
 | `WEBD:HANG:FAIL:...` | the watchdog fired |
 | `WEBD:QUIT:REQUESTED grace_ms=<n>` / `WEBD:QUIT:PASS` | `init` asked / the program ended cleanly with no engine process left (`QUIT:FAIL:status=.. engine processes left=..` otherwise) |
 | `WEBD:SELFTEST:*` | the built-in client (below) |
@@ -190,10 +221,10 @@ cost, `webd_selftest.json` for the times). Memory is the kernel's `frames_live` 
 | | |
 |---|---|
 | **Idle CPU**, no view | the service thread (`webd.elf`) 0 ticks in 95 s; WebKit's four threads together 2 ticks (20 ms) since the start, all of it the rule-list compile at start; **about 0 %**. The one-second park deadline and the doorbell's descriptor wait cost less than a tick per minute |
-| **Idle memory**, no view | 46,895 frames live running, 45,518 with webd stopped, 46,958 after starting it again: **1,377 to 1,440 frames, about 5.4 MiB** of anonymous memory (the program's own text is mapped from the page cache since #942 and is not in `frames_live`: the file's 75 MB are not counted here), and +6 frames (24 KiB) over 60 idle seconds |
+| **Idle memory**, no view (before the "Warm start" above: it adds the two engine processes 4 s after the start) | 46,895 frames live running, 45,518 with webd stopped, 46,958 after starting it again: **1,377 to 1,440 frames, about 5.4 MiB** of anonymous memory (the program's own text is mapped from the page cache since #942 and is not in `frames_live`: the file's 75 MB are not counted here), and +6 frames (24 KiB) over 60 idle seconds |
 | **One view held** (web process, network process, the view) | 54,237 frames: **+7,342 frames, about 28.7 MiB** over idle, and no CPU while it sits (every task 0 ticks) |
 | **After `DestroyView`** | 49,315 frames: +2,414 (about 9.4 MiB) over idle stays: the network process and what the engine never frees of a view (docs/webd-plan.md, "What P1 found"); the web process is gone |
-| **Cold first view** | `LoadHtml` to the first matching frame 1,031 ms (starts the web process; the network process and the rule list were ready) |
+| **Cold first view** (before the warm-up) | `LoadHtml` to the first matching frame 1,031 ms (starts the web process; the network process and the rule list were ready) |
 | **A view that is up** | `LoadHtml` to frame 32 ms; `Refresh` to frame 31, 33, 34 ms (min, median, max of 20): the Messenger hop out, the engine's paint (a 33 ms pacer) and the hop back. The hops are inside that pacer's noise; a hop alone needs a probe method that does no painting |
 | **Whole lives** | `PROC:EXIT` of the web process after two pages and a kill: 30 to 40 ms of CPU |
 
