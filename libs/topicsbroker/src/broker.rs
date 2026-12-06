@@ -354,7 +354,9 @@ impl<B: Copy> Broker<B> {
         if self.subscriptions[index].peek().is_some() {
             return Ok(Pulled::Head(index));
         }
+        // Drained: the bell is armed again, and a deferred re-arm is moot.
         self.subscriptions[index].rung = false;
+        self.subscriptions[index].rearm = false;
         if poll {
             return Ok(Pulled::Empty);
         }

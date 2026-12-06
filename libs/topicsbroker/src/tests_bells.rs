@@ -56,6 +56,23 @@ fn a_missed_poll_whose_reply_failed_rings_the_bell_again() {
     broker.unring(99);
 }
 
+/// A parked pull leaves its bell unrung, so a wake that fails delivery is
+/// rung for at the end of the turn (what `messengerd` relies on instead of
+/// re-arming a failed wake).
+#[test]
+fn a_parked_pull_leaves_the_bell_unrung() {
+    let mut broker = B::new();
+    let id = sub(&mut broker, 1, "a", Qos::Latest);
+    broker.set_bell(id, app(1), 3).unwrap();
+    broker.subscriptions[0].rung = true;
+    assert_eq!(broker.pull(id, app(1), false, Some(7)), Ok(Pulled::Parked));
+    assert!(!broker.subscriptions[0].rung);
+    publish(&mut broker, "a", 9, 1, false);
+    assert_eq!(broker.satisfy(|event| Some(event.sequence)).len(), 1);
+    // The wake failed: nothing committed, and the bell rings for the event.
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+}
+
 /// A head reply refused for a reason that may repeat (the owner over its
 /// queue quota): the bell is not rung again in that turn, which could loop,
 /// but at the next matching publish.
@@ -71,7 +88,7 @@ fn a_refused_reply_rearms_the_bell_at_the_next_publish() {
         broker.pull(id, app(1), true, Some(4)),
         Ok(Pulled::Head(_))
     ));
-    broker.unring_on_publish(id);
+    broker.unring_later(id);
     assert!(broker.bells_due().is_empty(), "not in the same turn");
     // A publish this subscription does not match leaves it alone.
     publish(&mut broker, "b", 9, 1, false);
@@ -82,5 +99,39 @@ fn a_refused_reply_rearms_the_bell_at_the_next_publish() {
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
     publish(&mut broker, "a", 9, 1, false);
     assert!(broker.bells_due().is_empty());
-    broker.unring_on_publish(99);
+    broker.unring_later(99);
+}
+
+/// ... or at the next request from another client, so a rarely published
+/// topic is not stranded; the owner's own requests never re-arm it.
+#[test]
+fn a_refused_reply_rearms_the_bell_on_another_clients_turn() {
+    let mut broker = B::new();
+    let id = sub(&mut broker, 1, "a", Qos::Buffered(8));
+    broker.set_bell(id, app(1), 3).unwrap();
+    publish(&mut broker, "a", 9, 1, false);
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    assert!(matches!(
+        broker.pull(id, app(1), true, Some(4)),
+        Ok(Pulled::Head(_))
+    ));
+    broker.unring_later(id);
+    broker.rearm_deferred(1);
+    assert!(broker.bells_due().is_empty(), "not on its owner's own turn");
+    broker.rearm_deferred(2);
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    // Once only.
+    broker.rearm_deferred(2);
+    assert!(broker.bells_due().is_empty());
+}
+
+/// A pull that finds the queue empty re-arms the bell and drops a deferred
+/// re-arm, which a later turn must not act on.
+#[test]
+fn an_empty_pull_clears_a_deferred_rearm() {
+    let mut broker = B::new();
+    let id = sub(&mut broker, 1, "a", Qos::Latest);
+    broker.unring_later(id);
+    assert_eq!(broker.pull(id, app(1), true, None), Ok(Pulled::Empty));
+    assert!(!broker.subscriptions[0].rearm);
 }

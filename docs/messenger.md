@@ -355,8 +355,11 @@ but not to the broker, so when the reply to it (the head event, or the refusal
 of an unencodable one) finds the caller gone, the broker re-arms the bell
 (`Broker::unring`) and it rings again at the end of that turn. A reply the
 kernel refuses for a reason that can repeat (the subscriber over its queue
-quota) re-arms it at the next matching publish instead
-(`Broker::unring_on_publish`), so ring, pull and refusal cannot spin. A drain
+quota, which another task of its uid can hold briefly) re-arms it later
+instead, at the next matching publish or the next request from another
+client, whichever comes first (`Broker::unring_later`): paced by unrelated
+traffic, so ring, pull and refusal cannot spin and a rarely published topic
+is not stranded. A drain
 call the broker never received (`EAGAIN` from a full broker channel) leaves
 the bell rung too: `central::Feed` keeps the stream unread and asks for one
 wake shortly after (`Feed::next_retry`); xui's `Follow` drops such a

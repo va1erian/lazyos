@@ -289,6 +289,8 @@ pub(super) fn serve_topic(
     broker: &mut Broker,
     message: &messenger::Message,
 ) {
+    // Bells a refused reply deferred re-arm on another client's turn.
+    broker.rearm_deferred(sender_of(message).slot);
     if message.method() == generated::METHOD_BELL {
         serve_bell(endpoint, broker, message);
     } else {
@@ -403,12 +405,12 @@ fn ring_bells(broker: &mut Broker) {
 /// stays rung over the queued event. A caller that is gone (its poll timed
 /// out before this turn) is re-armed now, so `ring_bells` rings at the end of
 /// the turn; a refusal that may repeat (the owner over its queue quota) is
-/// re-armed at the next matching publish instead, so ring, poll and refusal
-/// cannot loop as fast as both tasks run.
+/// re-armed later, at the next matching publish or another client's request,
+/// so ring, poll and refusal cannot loop as fast as both tasks run.
 fn rearm(broker: &mut Broker, id: u64, sent: Reply) {
     match sent {
         Reply::Gone => broker.unring(id),
-        Reply::Refused => broker.unring_on_publish(id),
+        Reply::Refused => broker.unring_later(id),
         Reply::Delivered => {}
     }
 }

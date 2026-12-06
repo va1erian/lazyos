@@ -46,14 +46,29 @@ impl<B: Copy> Broker<B> {
         }
     }
 
-    /// Re-arm subscription `id`'s bell at its next matching publish, not now:
-    /// a reply carrying its head event was refused for a reason that may
-    /// repeat (the owner over its queue quota), so ringing at once could
-    /// loop ring, poll and refusal as fast as both tasks run. A publish paces
-    /// it, and a drained queue re-arms it as usual.
-    pub fn unring_on_publish(&mut self, id: u64) {
+    /// Re-arm subscription `id`'s bell later, not now: a reply carrying its
+    /// head event was refused for a reason that may repeat (the owner over
+    /// its queue quota, which another task of its uid can hold briefly), so
+    /// ringing at once could loop ring, poll and refusal as fast as both
+    /// tasks run. The bell is re-armed by the next matching publish or by
+    /// the next request from another client ([`Broker::rearm_deferred`]),
+    /// whichever comes first: paced by unrelated traffic, and a rarely
+    /// published topic is not stranded. A drained queue re-arms it as usual.
+    pub fn unring_later(&mut self, id: u64) {
         if let Some(sub) = self.subscriptions.iter_mut().find(|sub| sub.id == id) {
             sub.rearm = true;
+        }
+    }
+
+    /// A request from task slot `sender` starts a broker turn: re-arm every
+    /// bell [`Broker::unring_later`] deferred whose owner is someone else
+    /// (its own pulls must not re-arm it, or the refusal loop is back).
+    pub fn rearm_deferred(&mut self, sender: u64) {
+        for sub in self.subscriptions.iter_mut() {
+            if sub.rearm && sub.owner != sender {
+                sub.rearm = false;
+                sub.rung = false;
+            }
         }
     }
 
