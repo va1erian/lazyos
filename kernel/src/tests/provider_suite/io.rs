@@ -144,7 +144,7 @@ pub fn ext2_on_a_stick() -> Result<(), String> {
         };
         ext2fs::format(&disk, geometry, "stick", [0x5A; 16], STAMP).map_err(lib_error)?;
         let volume = crate::fs::ext2::Ext2::open(disk).map_err(fs_error)?;
-        let mut vfs = Vfs::new();
+        let vfs = Vfs::new();
         vfs.mount("/", Arc::new(volume), MountFlags::default())
             .map_err(fs_error)?;
         let id = Id::ROOT;
@@ -216,7 +216,7 @@ const PART_LBA: u64 = 64;
 
 /// A mount table with a ramfs at `/`, as a booted system always has.
 fn rooted() -> Result<Vfs, String> {
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount(
         "/",
         Arc::new(crate::fs::ramfs::RamFs::new()),
@@ -457,7 +457,7 @@ pub fn watchdog_sync_reaches_a_deferred_volume() -> Result<(), String> {
         };
         ext2fs::format(&disk, geometry, "stick", [0x5A; 16], STAMP).map_err(lib_error)?;
         let volume = Arc::new(crate::fs::ext2::Ext2::open_deferred(disk).map_err(fs_error)?);
-        let mut vfs = Vfs::new();
+        let vfs = Vfs::new();
         vfs.mount("/", volume.clone(), MountFlags::default())
             .map_err(fs_error)?;
         vfs.create(Id::ROOT, "/note", 0o644).map_err(fs_error)?;

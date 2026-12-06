@@ -6,6 +6,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+use super::table::{InFlight, Table};
 use super::{Filesystem, FsError, Id, MountFlags, Path, StatFs, Vfs};
 
 /// A flush resolved under the mount table's lock and run after it is
@@ -22,6 +23,7 @@ impl FlushTarget {
     /// Run the flush. A regular file is flushed on its own where its backend
     /// can; a directory, or a backend with no nodes, flushes the filesystem.
     pub fn run(self) -> Result<(), FsError> {
+        let _in_flight = InFlight::enter();
         if self.whole {
             return self.fs.flush();
         }
@@ -35,6 +37,7 @@ impl FlushTarget {
 /// Flush `filesystems` one after the other; one failing does not stop the
 /// rest, and the first error is reported ([`Vfs::sync_all`] without the lock).
 pub fn flush_all(filesystems: Vec<Arc<dyn Filesystem>>) -> Result<(), FsError> {
+    let _in_flight = InFlight::enter();
     let mut first = Ok(());
     for fs in filesystems {
         if let Err(error) = fs.flush() {
@@ -51,83 +54,76 @@ impl Vfs {
     /// other VFS call) but needs no read or write bit: flushing is not reading
     /// or writing the file's data.
     #[cfg_attr(not(lazyos_tests), allow(dead_code))] // the suites' fsync; the kernel uses `flush_target`
-    pub fn flush(&mut self, id: Id, path: &str) -> Result<(), FsError> {
+    pub fn flush(&self, id: Id, path: &str) -> Result<(), FsError> {
         let path = Path::parse(path);
-        self.check_path(id, &path, 0)?;
-        let (mount, _) = self.resolve_mount(&path)?;
-        self.mounts[mount].fs.flush()
+        let pin = self.settled(|layout| {
+            self.check_path(id, &path, 0)?;
+            self.pin_in(&path, layout, false)
+        })?;
+        self.call(&pin.fs, |fs| fs.flush())
     }
 
     /// Resolve the flush of `path` ([`Vfs::flush`]'s checks) without running
-    /// it, so the caller can release the table's lock first: a flush writes
-    /// to the device, and every other task's file call waits behind this lock
-    /// meanwhile. `whole` flushes the filesystem (`syncfs`); otherwise the
+    /// it: a flush writes to the device, and the caller runs it when it holds
+    /// nothing else. `whole` flushes the filesystem (`syncfs`); otherwise the
     /// file alone, where the backend can ([`Filesystem::flush_node`]).
-    pub fn flush_target(
-        &mut self,
-        id: Id,
-        path: &str,
-        whole: bool,
-    ) -> Result<FlushTarget, FsError> {
+    pub fn flush_target(&self, id: Id, path: &str, whole: bool) -> Result<FlushTarget, FsError> {
         let path = Path::parse(path);
-        self.check_path(id, &path, 0)?;
-        let (mount, rel) = self.resolve_mount(&path)?;
+        let pin = self.settled(|layout| {
+            self.check_path(id, &path, 0)?;
+            self.pin_in(&path, layout, false)
+        })?;
         Ok(FlushTarget {
-            fs: Arc::clone(&self.mounts[mount].fs),
-            rel,
+            fs: pin.fs,
+            rel: pin.rel,
             whole,
         })
     }
 
     /// The mounted filesystems, for a flush after the lock is released.
     pub fn filesystems(&self) -> Vec<Arc<dyn Filesystem>> {
-        self.mounts
-            .iter()
-            .map(|mount| Arc::clone(&mount.fs))
-            .collect()
+        filesystems_of(&self.lock())
+    }
+
+    /// [`Vfs::filesystems`], unless another task holds the table right now
+    /// (the flusher, which never waits).
+    pub fn try_filesystems(&self) -> Option<Vec<Arc<dyn Filesystem>>> {
+        self.try_lock().map(|table| filesystems_of(&table))
     }
 
     /// Flush every mounted filesystem (`sync(2)`, and the shutdown path).
     /// One filesystem failing does not stop the rest from being flushed; the
     /// first error is reported.
     pub fn sync_all(&self) -> Result<(), FsError> {
-        let mut first = Ok(());
-        for mount in &self.mounts {
-            if let Err(error) = mount.fs.flush() {
-                first = first.and(Err(error));
-            }
-        }
-        first
+        flush_all(self.filesystems())
     }
 
     /// Write back every mount's cached dirty data without marking anything
     /// clean (the periodic flusher). Like [`Vfs::sync_all`], one failure does
     /// not stop the rest; the first is reported.
+    #[cfg_attr(not(lazyos_tests), allow(dead_code))] // the suites; the flusher uses `writeback`
     pub fn writeback_all(&self, pressure: bool) -> Result<(), FsError> {
-        let mut first = Ok(());
-        for mount in &self.mounts {
-            if let Err(error) = mount.fs.writeback(pressure) {
-                first = first.and(Err(error));
-            }
-        }
-        first
+        writeback(self.filesystems(), pressure)
     }
 
     /// Capacity of the filesystem holding `path` (`statfs(2)`). Like
     /// [`Vfs::flush`], the path only has to resolve.
-    pub fn statfs(&mut self, id: Id, path: &str) -> Result<StatFs, FsError> {
+    pub fn statfs(&self, id: Id, path: &str) -> Result<StatFs, FsError> {
         let path = Path::parse(path);
-        self.check_path(id, &path, 0)?;
-        let (mount, _) = self.resolve_mount(&path)?;
-        self.mounts[mount].fs.statfs()
+        let pin = self.settled(|layout| {
+            self.check_path(id, &path, 0)?;
+            self.pin_in(&path, layout, false)
+        })?;
+        self.call(&pin.fs, |fs| fs.statfs())
     }
 
     /// The flags of the mount holding `path`, judged lexically like
     /// [`Vfs::mount_point`]. A path no mount covers has no restrictions.
     pub fn mount_flags(&self, path: &str) -> MountFlags {
-        self.resolve_mount(&Path::parse(path)).map_or_else(
+        let table = self.lock();
+        table.resolve_mount(&Path::parse(path)).map_or_else(
             |_| MountFlags::default(),
-            |(mount, _)| self.mounts[mount].flags,
+            |(mount, _)| table.mounts[mount].flags,
         )
     }
 
@@ -138,47 +134,25 @@ impl Vfs {
     ///
     /// The caches key on mount indices, which shift, so they are dropped
     /// whole: unmounting is rare, and a cold cache only costs lookups.
-    /// Open nodes keep the filesystem alive and keep failing or working as
-    /// it decides; the table only forgets the path.
-    pub fn unmount(&mut self, point: &str) -> Result<(), FsError> {
-        let point = Path::parse(point);
-        let index = self
-            .mounts
-            .iter()
-            .position(|mount| mount.point == point)
-            .ok_or(FsError::NotFound)?;
-        let nested = self
-            .mounts
-            .iter()
-            .any(|mount| mount.point.len() > point.len() && mount.point.starts_with(&point));
-        if nested || point.is_root() {
-            return Err(FsError::Invalid);
-        }
-        // A filesystem also mounted elsewhere stays: the open-file registry
-        // names its files by the first mount point (`canonical_path`), and
-        // taking that name away would orphan every registered file.
-        let fs = &self.mounts[index].fs;
-        if self
-            .mounts
-            .iter()
-            .enumerate()
-            .any(|(other, mount)| other != index && alloc::sync::Arc::ptr_eq(&mount.fs, fs))
-        {
-            return Err(FsError::Invalid);
-        }
-        self.mounts.remove(index);
-        self.dentry.clear();
-        self.inodes.clear();
-        self.stats.mounts = self.mounts.len();
-        self.stats.invalidations += 1;
-        Ok(())
+    /// A call already made into the filesystem, and every open node, keeps it
+    /// alive and keeps failing or working as it decides; the table only
+    /// forgets the path (`table.rs`, "Unmounting a busy mount").
+    pub fn unmount(&self, point: &str) -> Result<(), FsError> {
+        unmount_in(&mut self.lock(), point)
+    }
+
+    /// [`Vfs::unmount`], unless another task holds the table right now.
+    pub fn try_unmount(&self, point: &str) -> Option<Result<(), FsError>> {
+        self.try_lock()
+            .map(|mut table| unmount_in(&mut table, point))
     }
 
     /// The mount point of the mount holding `path`, judged lexically (the
     /// longest mount point that is a prefix of it).
-    pub fn mount_point(&self, path: &str) -> Option<alloc::string::String> {
-        let (mount, _) = self.resolve_mount(&Path::parse(path)).ok()?;
-        Some(self.mounts[mount].point.to_path_string())
+    pub fn mount_point(&self, path: &str) -> Option<String> {
+        let table = self.lock();
+        let (mount, _) = table.resolve_mount(&Path::parse(path)).ok()?;
+        Some(table.mounts[mount].point.to_path_string())
     }
 
     /// `path` as it is named at the first mount of the filesystem holding it:
@@ -187,12 +161,13 @@ impl Vfs {
     /// two names of one file are one key. It assumes the two mount points have
     /// the same mounts below them (true for the one alias in use, `/tmp` and
     /// `/transient`; a mount under one name only would be misnamed).
-    pub fn canonical_path(&self, path: &str) -> alloc::string::String {
+    pub fn canonical_path(&self, path: &str) -> String {
         let path = Path::parse(path);
-        let Ok((mount, rel)) = self.resolve_mount(&path) else {
+        let table = self.lock();
+        let Ok((mount, rel)) = table.resolve_mount(&path) else {
             return path.to_path_string();
         };
-        let base = self.mounts[self.cache_key(mount)].point.to_path_string();
+        let base = table.mounts[table.cache_key(mount)].point.to_path_string();
         match (base.as_str(), rel.is_empty()) {
             (_, true) => base,
             ("/", false) => alloc::format!("/{rel}"),
@@ -202,7 +177,59 @@ impl Vfs {
 
     /// The short name of the filesystem holding `path` (`"ext2 (rw)"`, ...).
     pub fn mount_fs_name(&self, path: &str) -> Option<&'static str> {
-        let (mount, _) = self.resolve_mount(&Path::parse(path)).ok()?;
-        Some(self.mounts[mount].fs.name())
+        let table = self.lock();
+        let (mount, _) = table.resolve_mount(&Path::parse(path)).ok()?;
+        Some(table.mounts[mount].fs.name())
     }
+}
+
+/// Write back `filesystems` ([`Vfs::writeback_all`] without the lock).
+pub fn writeback(filesystems: Vec<Arc<dyn Filesystem>>, pressure: bool) -> Result<(), FsError> {
+    let _in_flight = InFlight::enter();
+    let mut first = Ok(());
+    for fs in filesystems {
+        if let Err(error) = fs.writeback(pressure) {
+            first = first.and(Err(error));
+        }
+    }
+    first
+}
+
+fn filesystems_of(table: &Table) -> Vec<Arc<dyn Filesystem>> {
+    table
+        .mounts
+        .iter()
+        .map(|mount| Arc::clone(&mount.fs))
+        .collect()
+}
+
+/// [`Vfs::unmount`] on a held table.
+fn unmount_in(table: &mut Table, point: &str) -> Result<(), FsError> {
+    let point = Path::parse(point);
+    let index = table
+        .mounts
+        .iter()
+        .position(|mount| mount.point == point)
+        .ok_or(FsError::NotFound)?;
+    let nested = table
+        .mounts
+        .iter()
+        .any(|mount| mount.point.len() > point.len() && mount.point.starts_with(&point));
+    if nested || point.is_root() {
+        return Err(FsError::Invalid);
+    }
+    // A filesystem also mounted elsewhere stays: the open-file registry
+    // names its files by the first mount point (`canonical_path`), and
+    // taking that name away would orphan every registered file.
+    let fs = &table.mounts[index].fs;
+    if table
+        .mounts
+        .iter()
+        .enumerate()
+        .any(|(other, mount)| other != index && Arc::ptr_eq(&mount.fs, fs))
+    {
+        return Err(FsError::Invalid);
+    }
+    table.remove_mount(index);
+    Ok(())
 }

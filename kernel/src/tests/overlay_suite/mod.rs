@@ -36,7 +36,7 @@ fn lower_fixture() -> Result<Arc<RamFs>, String> {
 /// An overlay-mounted VFS plus the handle to inspect its usage.
 fn mounted_overlay(lower: Arc<RamFs>) -> Result<(Vfs, Arc<Overlay>), String> {
     let overlay = Arc::new(Overlay::new(lower));
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", overlay.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     Ok((vfs, overlay))

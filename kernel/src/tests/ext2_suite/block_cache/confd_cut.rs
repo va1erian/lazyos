@@ -22,7 +22,7 @@ pub fn confd_power_cut_sweep() -> Result<(), String> {
     task::register_kernel();
     let disk = formatted(0)?;
     {
-        let (fs, mut vfs) = cached(disk, 64)?;
+        let (fs, vfs) = cached(disk, 64)?;
         vfs.mkdir(Id::ROOT, DIR, 0o700).map_err(fs_error)?;
         fs.flush().map_err(fs_error)?;
     }

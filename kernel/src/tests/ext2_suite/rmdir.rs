@@ -18,7 +18,7 @@ fn free_counts(fs: &Ext2) -> Result<(u32, u32), String> {
 /// Empty vs non-empty, file vs directory, missing, and the root.
 pub fn rmdir_rules() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, BLOCKS)?;
+    let (fs, vfs, disk) = mounted(1024, BLOCKS)?;
     let root = Id::ROOT;
     let baseline = free_counts(&fs)?;
     vfs.mkdir(root, "/d", 0o755).map_err(fs_error)?;
@@ -71,7 +71,7 @@ pub fn rmdir_rules() -> Result<(), String> {
 /// A removal is on disk after a flush and a remount from the raw sectors.
 pub fn rmdir_survives_remount() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, BLOCKS)?;
+    let (fs, vfs, disk) = mounted(1024, BLOCKS)?;
     let root = Id::ROOT;
     vfs.mkdir(root, "/gone", 0o755).map_err(fs_error)?;
     vfs.mkdir(root, "/keep", 0o755).map_err(fs_error)?;
@@ -80,7 +80,7 @@ pub fn rmdir_survives_remount() -> Result<(), String> {
     drop(vfs);
     drop(fs);
 
-    let (_fs, mut vfs) = remount_disk(disk)?;
+    let (_fs, vfs) = remount_disk(disk)?;
     check!(
         vfs.stat(root, "/gone").is_err(),
         "a removed directory came back"
@@ -94,7 +94,7 @@ pub fn rmdir_survives_remount() -> Result<(), String> {
 /// consistent after every generation.
 pub fn rmdir_soak_generations() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, BLOCKS)?;
+    let (fs, vfs, disk) = mounted(1024, BLOCKS)?;
     let root = Id::ROOT;
     let baseline = free_counts(&fs)?;
     for generation in 0..200u32 {
@@ -149,7 +149,7 @@ pub fn rmdir_failure_keeps_parent_links() -> Result<(), String> {
     let mut freeing_failures = 0;
     let mut trace = String::new();
     for nth in 1..=12u32 {
-        let (fs, mut vfs, disk) = mounted(1024, BLOCKS)?;
+        let (fs, vfs, disk) = mounted(1024, BLOCKS)?;
         let root = Id::ROOT;
         vfs.mkdir(root, "/d", 0o755).map_err(fs_error)?;
         vfs.mkdir(root, "/d/e", 0o755).map_err(fs_error)?;
@@ -165,7 +165,7 @@ pub fn rmdir_failure_keeps_parent_links() -> Result<(), String> {
         // Judge by the raw sectors, as a reboot would see them.
         drop(vfs);
         drop(fs);
-        let (_fs, mut vfs) = remount_disk(disk)?;
+        let (_fs, vfs) = remount_disk(disk)?;
         let gone = vfs.stat(root, "/d/e").is_err();
         let links = raw_links(disk, 11);
         trace.push_str(&format!(

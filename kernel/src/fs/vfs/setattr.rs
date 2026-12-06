@@ -8,8 +8,6 @@
 //!
 //! [`Filesystem::setattr`]: super::Filesystem::setattr
 
-use alloc::sync::Arc;
-
 use super::attr::{now, AttrRequest, SetAttr, Stamp};
 use super::{check_access, FileKind, FsError, Id, Meta, Path, Vfs, S_ISGID, S_ISUID, WRITE};
 
@@ -18,14 +16,16 @@ impl Vfs {
     /// ancestor needs search permission, as for any lookup; the node itself
     /// needs whatever the request's rule demands (see [`authorize`]). Returns
     /// the node's metadata after the change.
-    pub fn setattr(&mut self, id: Id, path: &str, request: AttrRequest) -> Result<Meta, FsError> {
+    pub fn setattr(&self, id: Id, path: &str, request: AttrRequest) -> Result<Meta, FsError> {
         let path = Path::parse(path);
         // Changing a mode, an owner or a time is a write, whatever the node's
         // permission bits say: a confined label's read-only grant is not a
         // licence to `chmod` what it can read.
         super::confine_gate(id, &path, crate::ipc::confine::Access::Write)?;
-        let meta = self.check_path(id, &path, 0)?;
-        self.apply_attr(id, &path, meta, request)
+        self.settled(|layout| {
+            let meta = self.check_path(id, &path, 0)?;
+            self.apply_attr(id, &path, meta, request, layout)
+        })
     }
 
     /// [`Vfs::setattr`] on a node the caller holds open (`fchmod`, `fchown`,
@@ -33,43 +33,49 @@ impl Vfs {
     /// POSIX does not ask again: a process keeps the files it opened even when
     /// it can no longer reach their directory. Only the request's own rule is
     /// checked.
-    pub fn setattr_open(
-        &mut self,
-        id: Id,
-        path: &str,
-        request: AttrRequest,
-    ) -> Result<Meta, FsError> {
+    pub fn setattr_open(&self, id: Id, path: &str, request: AttrRequest) -> Result<Meta, FsError> {
         let path = Path::parse(path);
         // Not asked again for the name, but a confined label still needs a
         // write grant on it to change an attribute.
         super::confine_gate(id, &path, crate::ipc::confine::Access::Write)?;
-        let meta = self.stat_path(&path)?;
-        self.apply_attr(id, &path, meta, request)
+        self.settled(|layout| {
+            let meta = self.stat_path(&path)?;
+            self.apply_attr(id, &path, meta, request, layout)
+        })
     }
 
     /// Authorize `request` against `meta`, hand the change to the backend, and
-    /// refresh the caches with what it reports.
+    /// refresh the caches with what it reports. `Ok(None)`: the mounts moved
+    /// since `layout`, start again ([`Vfs::settled`]).
     fn apply_attr(
-        &mut self,
+        &self,
         id: Id,
         path: &Path,
         meta: Meta,
         request: AttrRequest,
-    ) -> Result<Meta, FsError> {
+        layout: u64,
+    ) -> Result<Option<Meta>, FsError> {
         let change = authorize(&meta, id, request, now())?;
         if change.is_empty() {
-            return Ok(meta); // e.g. `chown(-1, -1)`: nothing to write
+            return Ok(Some(meta)); // e.g. `chown(-1, -1)`: nothing to write
         }
-        let (mount, rel) = self.resolve_writable(path)?;
-        let fs = Arc::clone(&self.mounts[mount].fs);
-        let result = fs.setattr(&rel, &change);
+        let Some(pin) = self.pin_in(path, layout, true)? else {
+            return Ok(None);
+        };
+        let result = self.call(&pin.fs, |fs| fs.setattr(&pin.rel, &change));
         // Invalidate even on failure: the overlay may have copied the node
         // (and, for a directory, its subtree) up before the change failed, and
         // every cached inode number below `path` is stale then.
-        self.invalidate_mount_path(mount, &rel);
-        let updated = result?;
-        self.insert_cache(mount, &rel, updated);
-        Ok(updated)
+        let mut table = self.lock();
+        if let Some((mount, rel)) = table.same(path, &pin) {
+            let fresh = table.fresh(mount, &pin);
+            table.invalidate_mount_path(mount, &rel);
+            if let (true, Ok(updated)) = (fresh, &result) {
+                table.insert_cache(mount, &rel, *updated);
+            }
+            table.bump(mount);
+        }
+        result.map(Some)
     }
 }
 

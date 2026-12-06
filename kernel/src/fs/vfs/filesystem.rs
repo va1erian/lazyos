@@ -56,6 +56,16 @@ pub trait Filesystem: Send + Sync {
         false
     }
 
+    /// Whether the mount table may be released while this filesystem is
+    /// called (`vfs/table.rs`): it serializes its own calls and is already
+    /// called from both mount tables and by node at once. A filesystem that
+    /// keeps the default is called with its table held, as before, so a
+    /// multi-step operation of its own (the overlay's copy-up) never meets
+    /// another through the same table.
+    fn calls_unlocked(&self) -> bool {
+        false
+    }
+
     /// [`Filesystem::read`] by node. A node whose file is gone (deleted, or
     /// its inode reused) is [`FsError::NotFound`].
     fn read_node(&self, _node: NodeId, _offset: u64, _buf: &mut [u8]) -> Result<usize, FsError> {

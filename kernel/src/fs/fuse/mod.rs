@@ -29,13 +29,12 @@
 //!
 //! # The mount table lock
 //!
-//! The VFS holds its mount table (a `YieldMutex`) across a filesystem call,
-//! so while a path operation (lookup, create, readdir, ...) waits here, every
-//! other VFS caller waits too, and a daemon that touched the VFS while
-//! serving would wait for itself until the deadline. Open files are read and
-//! written by node ([`Filesystem::open_node`]) without that lock, so the bulk
-//! of the traffic does not hold it. A daemon must not use the filesystem on
-//! its request path.
+//! [`FuseFs`] opts in to calls without the table
+//! ([`Filesystem::calls_unlocked`], `fs/vfs/table.rs`): a request waits here
+//! with neither mount table held, so a hung daemon stalls only callers of its
+//! own mount, and a daemon may use the VFS (another mount, or its own) while
+//! serving. An unmount while a request waits takes the mount away at once;
+//! the waiting request finishes against the provider it pinned.
 //!
 //! # Mounting and unmounting
 //!

@@ -103,7 +103,7 @@ pub(super) fn block_allocated(disk: &FakeDisk, block: u32) -> bool {
 /// Mount a fresh view of `disk` in its own VFS, as a reboot would.
 pub(super) fn remount_disk(disk: &'static FakeDisk) -> Result<(Arc<Ext2>, Vfs), String> {
     let fs = Arc::new(Ext2::open(disk).map_err(fs_error)?);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     Ok((fs, vfs))

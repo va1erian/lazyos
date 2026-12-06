@@ -184,6 +184,13 @@ impl Filesystem for FuseFs {
         super::now()
     }
 
+    /// A request waits for the daemon, up to [`super::REQUEST_TICKS`] (and
+    /// twice that before the daemon is declared dead): never with a mount
+    /// table held. The provider slot serializes the requests itself.
+    fn calls_unlocked(&self) -> bool {
+        true
+    }
+
     fn lookup(&self, path: &str) -> Result<Meta, FsError> {
         self.lookup_target(Target::Path(path))
     }

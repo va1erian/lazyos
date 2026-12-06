@@ -36,7 +36,8 @@ pub fn service() {
     // commit below covers them.
     super::openfile::writeback_all(false);
     let pressure = under_pressure();
-    let next = match super::try_with(|vfs| vfs.writeback_all(pressure)) {
+    let filesystems = super::try_with(|vfs| vfs.try_filesystems()).flatten();
+    let next = match filesystems.map(|list| super::vfs::writeback(list, pressure)) {
         // A failure is logged by the volume and kept for the next `sync`,
         // which is where a caller learns of it.
         Some(_) => INTERVAL_TICKS,
@@ -69,7 +70,7 @@ pub fn deferred_service() {
     // Stores through shared mappings first, as the kernel task's round does
     // for other volumes: it skips these, and parks a dead task's pages.
     super::openfile::writeback_all(true);
-    match super::try_with(|vfs| vfs.filesystems()) {
+    match super::try_with(|vfs| vfs.try_filesystems()).flatten() {
         Some(filesystems) => {
             for fs in filesystems {
                 fs.writeback_deferred();

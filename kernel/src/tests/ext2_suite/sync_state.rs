@@ -9,7 +9,7 @@ use crate::fs::vfs::Filesystem;
 /// data flushed before the marker and the marker flushed after).
 pub fn state_dirty_then_clean() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     check!(
         raw_state(disk) & 1 == 1 && fs.was_clean_at_mount(),
@@ -73,7 +73,7 @@ pub fn state_unclean_mount_is_not_laundered() -> Result<(), String> {
 
     // A previous session that never synced: valid bit clear.
     disk.data.lock()[SUPER + 0x3A] = 0;
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     check!(
         !fs.was_clean_at_mount(),
         "an unclean volume was reported clean"
@@ -88,7 +88,7 @@ pub fn state_unclean_mount_is_not_laundered() -> Result<(), String> {
 
     // Errors recorded by another OS are preserved across dirty and clean.
     disk.data.lock()[SUPER + 0x3A] = 3; // valid + error
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     check!(
         fs.was_clean_at_mount(),
         "valid+error should count as flagged valid"
@@ -108,7 +108,7 @@ pub fn state_unclean_mount_is_not_laundered() -> Result<(), String> {
     // Cut power mid-session: the remount sees an unclean volume; after a
     // proper sync the next mount sees a clean one.
     disk.data.lock()[SUPER + 0x3A] = 1;
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     vfs.create(root, "/g", 0o644).map_err(fs_error)?;
     drop((fs, vfs)); // no sync: the power went out
     let (fs, _vfs) = remount_disk(disk)?;
@@ -124,7 +124,7 @@ pub fn state_unclean_mount_is_not_laundered() -> Result<(), String> {
 /// marker leaves the volume flagged dirty.
 pub fn state_marker_write_failures() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let image = disk.data.lock().clone();
 
@@ -167,7 +167,7 @@ pub fn sync_all_flushes_every_mount() -> Result<(), String> {
     let (fs_a, _unused, disk_a) = mounted_in(0, 1024, 512)?;
     let (fs_b, _unused, disk_b) = mounted_in(1, 1024, 512)?;
     let root = Id::ROOT;
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs_a.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     vfs.mount("/data", fs_b.clone(), crate::fs::vfs::MountFlags::default())
@@ -295,7 +295,7 @@ pub fn soak_state_generations() -> Result<(), String> {
     let mut rng = Rng(0xC0FF_EE11);
     let mut expected = Vec::new();
     for generation in 0..200u32 {
-        let (fs, mut vfs) = remount_disk(disk)?;
+        let (fs, vfs) = remount_disk(disk)?;
         check!(
             fs.was_clean_at_mount(),
             "generation {generation}: mounted unclean"

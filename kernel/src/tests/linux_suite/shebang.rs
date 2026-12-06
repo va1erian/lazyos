@@ -241,7 +241,7 @@ pub fn shebang_execve_errors() -> Result<(), String> {
 /// The execute bit and `noexec` hold for the script *and* the interpreter.
 pub fn shebang_permissions_every_hop() -> Result<(), String> {
     setup()?;
-    let mut table = Vfs::new();
+    let table = Vfs::new();
     let locked = MountFlags {
         noexec: true,
         ..MountFlags::default()

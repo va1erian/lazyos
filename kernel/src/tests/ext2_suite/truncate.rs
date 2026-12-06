@@ -14,7 +14,7 @@ fn used_since(fs: &Ext2, baseline: u32) -> Result<u32, String> {
 /// the shrink cut (the old bytes must never come back).
 pub fn truncate_shrink_grow_zero() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let baseline = fs.free_blocks().map_err(fs_error)?;
     let body = pattern_bytes(1, 5000);
@@ -64,7 +64,7 @@ pub fn truncate_shrink_grow_zero() -> Result<(), String> {
 /// exactly the right blocks, and the indirect table goes with its last block.
 pub fn truncate_across_indirect() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let baseline = fs.free_blocks().map_err(fs_error)?;
     let body = pattern_bytes(2, 40 * 1024);
@@ -100,7 +100,7 @@ pub fn truncate_across_indirect() -> Result<(), String> {
 /// blocks past it, and holes read as zeros throughout.
 pub fn truncate_sparse_files() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let baseline = fs.free_blocks().map_err(fs_error)?;
     vfs.create(root, "/s", 0o644).map_err(fs_error)?;
@@ -133,7 +133,7 @@ pub fn truncate_sparse_files() -> Result<(), String> {
 /// sizes past the cap, and a caller without write permission.
 pub fn truncate_bad_inputs() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     vfs.mkdir(root, "/d", 0o755).map_err(fs_error)?;
     vfs.create(root, "/f", 0o644).map_err(fs_error)?;
@@ -177,7 +177,7 @@ pub fn truncate_bad_inputs() -> Result<(), String> {
 /// A truncate survives a remount, and the cut bytes stay gone after a grow.
 pub fn truncate_survives_remount() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let body = pattern_bytes(3, 30 * 1024);
     vfs.create(root, "/f", 0o644).map_err(fs_error)?;
@@ -186,7 +186,7 @@ pub fn truncate_survives_remount() -> Result<(), String> {
     fs.flush().map_err(fs_error)?;
     drop((fs, vfs));
 
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     check!(
         vfs.read_file(root, "/f").map_err(fs_error)? == body[..7000],
         "the shrunk file changed across the remount"
@@ -227,7 +227,7 @@ fn crash_point(
         finished || raw_state(disk) & 1 == 0 || *disk.data.lock() == pristine,
         "crash point {k}: the volume is flagged clean but changed"
     );
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     let root = Id::ROOT;
     if vanish_ok && vfs.stat(root, "/f").err() == Some(FsError::NotFound) {
         return Ok(finished); // an unlink that got as far as the directory entry
@@ -258,7 +258,7 @@ fn crash_point(
 /// clean is identical to how it started.
 pub fn truncate_crash_sweep() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     vfs.create(root, "/f", 0o644).map_err(fs_error)?;
     for index in CRASH_BLOCKS {

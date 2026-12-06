@@ -7,7 +7,7 @@ use alloc::sync::Arc;
 
 /// A fresh VFS with ramfs mounted at `/`.
 fn ram_vfs() -> Vfs {
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount(
         "/",
         Arc::new(RamFs::new()),

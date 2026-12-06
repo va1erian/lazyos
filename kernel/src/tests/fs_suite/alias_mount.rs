@@ -13,7 +13,7 @@ const BOB: Id = Id::new(2000, 200);
 /// Ramfs at `/`, and one more ramfs instance mounted at both `/tmp` and
 /// `/transient` (the layout `fs::mounts` builds).
 pub(super) fn aliased_vfs() -> Result<Vfs, String> {
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
     let scratch: Arc<dyn Filesystem> = Arc::new(RamFs::new());
     for point in ["/transient", "/tmp"] {
         vfs.mount(point, Arc::clone(&scratch), MountFlags::default())
@@ -27,7 +27,7 @@ pub(super) fn aliased_vfs() -> Result<Vfs, String> {
 /// renames and removals.
 pub fn alias_mount_caches_agree() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = aliased_vfs()?;
+    let vfs = aliased_vfs()?;
     vfs.create(root, "/tmp/x", 0o644).map_err(fs_error)?;
 
     // Warm the second name's cache while the file is world-readable.
@@ -79,7 +79,7 @@ pub fn alias_mount_caches_agree() -> Result<(), String> {
 /// Soak: 2000 chmod flips through one name are never stale through the other.
 pub fn alias_mount_cache_soak() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = aliased_vfs()?;
+    let vfs = aliased_vfs()?;
     vfs.create(root, "/tmp/f", 0o644).map_err(fs_error)?;
     for round in 0..2000u32 {
         let (through, asked) = if round % 2 == 0 {
@@ -103,7 +103,7 @@ pub fn alias_mount_cache_soak() -> Result<(), String> {
 /// names is one open file, an unlink under either name parks it for every
 /// descriptor, and a name recreated afterwards is not the old descriptors'.
 pub fn alias_mount_open_files_are_one_file() -> Result<(), String> {
-    let mut vfs = aliased_vfs()?;
+    let vfs = aliased_vfs()?;
     vfs.create(Id::ROOT, "/tmp/h6", 0o644).map_err(fs_error)?;
     vfs.write(Id::ROOT, "/tmp/h6", 0, b"first")
         .map_err(fs_error)?;
@@ -182,7 +182,7 @@ fn open_files_case() -> Result<(), String> {
 /// past the table and let one mount's cache answer for another).
 pub fn alias_mount_survives_unmount() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
     let fresh = || -> Arc<dyn Filesystem> { Arc::new(RamFs::new()) };
     vfs.mkdir(root, "/mnt", 0o755).map_err(fs_error)?;
     for point in ["/mnt/a", "/mnt/b"] {
@@ -219,7 +219,7 @@ pub fn alias_mount_survives_unmount() -> Result<(), String> {
     // A filesystem also mounted elsewhere is not unmounted: the open-file
     // registry names its files by the first mount point, and taking that name
     // away would strand every registered file.
-    let mut vfs = aliased_vfs()?;
+    let vfs = aliased_vfs()?;
     vfs.create(root, "/tmp/x", 0o644).map_err(fs_error)?;
     for point in ["/transient", "/tmp"] {
         check!(

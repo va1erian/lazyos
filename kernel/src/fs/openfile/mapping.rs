@@ -301,9 +301,11 @@ impl Drop for Inode {
     }
 }
 
-/// `data` at `offset` of the file `path`, cut at its size, in one call into
-/// the VFS (one lock hold: a truncate cannot land between the size and the
-/// write).
+/// `data` at `offset` of the file `path`, cut at its size. Only files
+/// without nodes come here (FUSE, the overlay, FAT). On FUSE, which is called
+/// with no table held, a truncate may land between the size and the write
+/// and the write extends the file again, as a daemon's own file could be
+/// changed behind it anyway; the others never park in between.
 fn write_by_name(path: &str, offset: u64, data: &[u8]) -> Result<usize, FsError> {
     crate::fs::abi_with(|vfs| {
         let size = vfs.stat(Id::ROOT, path)?.size;

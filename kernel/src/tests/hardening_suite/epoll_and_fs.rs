@@ -252,7 +252,7 @@ pub fn intern_service_names_are_bounded() -> Result<(), String> {
 pub fn vfs_parent_directory_needs_search_bit() -> Result<(), String> {
     let root = Id::ROOT;
     let user = Id::new(1000, 1000);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount(
         "/",
         Arc::new(RamFs::new()),
@@ -298,7 +298,7 @@ pub fn vfs_parent_directory_needs_search_bit() -> Result<(), String> {
 /// than truncated (uid 65536 would become root).
 pub fn ext2_short_write_persists_and_owner_is_checked() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, _disk) = ext2_suite::mounted(1024, 512)?;
+    let (fs, vfs, _disk) = ext2_suite::mounted(1024, 512)?;
     let root = Id::ROOT;
     vfs.create(root, "/big", 0o644).map_err(|e| e.message())?;
     let free_before = fs.free_blocks().map_err(|e| e.message())?;
@@ -371,7 +371,7 @@ pub fn ext2_short_write_persists_and_owner_is_checked() -> Result<(), String> {
 /// linked, so it reads as a zero-filled hole like any other gap.
 pub fn ext2_failed_write_does_not_expose_a_stale_block() -> Result<(), String> {
     task::register_kernel();
-    let (_fs, mut vfs, disk) = ext2_suite::mounted(1024, 512)?;
+    let (_fs, vfs, disk) = ext2_suite::mounted(1024, 512)?;
     let root = Id::ROOT;
 
     // Poison one block, then free it. ext2's allocator always grabs the
@@ -424,7 +424,7 @@ pub fn ext2_failed_write_does_not_expose_a_stale_block() -> Result<(), String> {
 /// started.
 pub fn soak_ext2_short_writes_do_not_leak() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, _disk) = ext2_suite::mounted(1024, 512)?;
+    let (fs, vfs, _disk) = ext2_suite::mounted(1024, 512)?;
     let root = Id::ROOT;
     let free_before = fs.free_blocks().map_err(|e| e.message())?;
     let data = vec![0xC3u8; 300 * 1024];

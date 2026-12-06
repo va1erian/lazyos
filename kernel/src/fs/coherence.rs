@@ -74,7 +74,7 @@ fn may_have_changed<T>(result: &Result<T, FsError>) -> bool {
     )
 }
 
-fn apply(vfs: &mut Vfs, path: &str, change: Change) {
+fn apply(vfs: &Vfs, path: &str, change: Change) {
     match change {
         Change::Content => vfs.forget(path),
         Change::Name => {

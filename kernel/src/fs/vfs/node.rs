@@ -123,16 +123,22 @@ impl Vfs {
     /// Open the regular file at `path` as a [`Node`] after checking `mask`
     /// for `id` (and search on every ancestor). `Ok(None)` when its backend
     /// has no nodes.
-    pub fn open_node(&mut self, id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
+    pub fn open_node(&self, id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
         let path = Path::parse(path);
-        let meta = self.check_path(id, &path, mask)?;
-        if meta.kind != FileKind::File {
-            return Err(FsError::IsDir);
-        }
-        let (mount, rel) = self.resolve_mount(&path)?;
-        let fs = Arc::clone(&self.mounts[mount].fs);
-        let writable = !self.mounts[mount].flags.ro;
-        Ok(fs.open_node(&rel)?.map(|id| Node { fs, id, writable }))
+        let pin = self.settled(|layout| {
+            let meta = self.check_path(id, &path, mask)?;
+            if meta.kind != FileKind::File {
+                return Err(FsError::IsDir);
+            }
+            self.pin_in(&path, layout, false)
+        })?;
+        let opened = self.call(&pin.fs, |fs| fs.open_node(&pin.rel))?;
+        let writable = !pin.flags.ro;
+        Ok(opened.map(|id| Node {
+            fs: pin.fs,
+            id,
+            writable,
+        }))
     }
 
     /// What `path` names, cheaply: its filesystem instance (as
@@ -140,26 +146,30 @@ impl Vfs {
     /// they hold it. No permission is checked: the open-file registry asks
     /// which open file a name is (`openfile`), on the caller's behalf only
     /// after the caller's own checks.
-    pub fn identity(&mut self, path: &str) -> Result<(usize, Meta), FsError> {
+    pub fn identity(&self, path: &str) -> Result<(usize, Meta), FsError> {
         let path = Path::parse(path);
         let meta = self.stat_path(&path)?;
-        let (mount, _) = self.resolve_mount(&path)?;
-        Ok((fs_key(&self.mounts[mount].fs), meta))
+        let table = self.lock();
+        let (mount, _) = table.resolve_mount(&path)?;
+        Ok((fs_key(&table.mounts[mount].fs), meta))
     }
 
     /// The filesystem instance holding `path` ([`Node::fs_key`]) and whether
     /// its nodes are its files ([`Filesystem::stable_nodes`]).
     pub fn fs_of(&self, path: &str) -> Option<(usize, bool)> {
-        let (mount, _) = self.resolve_mount(&Path::parse(path)).ok()?;
-        let fs = &self.mounts[mount].fs;
+        let table = self.lock();
+        let (mount, _) = table.resolve_mount(&Path::parse(path)).ok()?;
+        let fs = &table.mounts[mount].fs;
         Some((fs_key(fs), fs.stable_nodes()))
     }
 
     /// Record `meta` as the current metadata of `path` (after a write through
     /// a node), so a later `stat` by path does not answer the old size.
-    pub fn refresh(&mut self, path: &str, meta: Meta) {
-        if let Ok((mount, rel)) = self.resolve_mount(&Path::parse(path)) {
-            self.insert_cache(mount, &rel, meta);
+    pub fn refresh(&self, path: &str, meta: Meta) {
+        let mut table = self.lock();
+        if let Ok((mount, rel)) = table.resolve_mount(&Path::parse(path)) {
+            table.insert_cache(mount, &rel, meta);
+            table.bump(mount);
         }
     }
 }

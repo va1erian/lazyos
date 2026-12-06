@@ -45,7 +45,7 @@ fn table(root: &Arc<RamFs>, transient: &Arc<RamFs>, locked: &Arc<RamFs>) -> Resu
         noexec: true,
         ..MountFlags::default()
     };
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount(fhs::mount::ROOT, root.clone(), MountFlags::default())
         .map_err(fs_error)?;
     vfs.mount(

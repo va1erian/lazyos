@@ -8,7 +8,7 @@ use super::*;
 pub fn enospc_limits() -> Result<(), String> {
     let lower = lower_fixture()?;
     let overlay = Arc::new(Overlay::with_limits(lower, 8, 4));
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", overlay.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     let root = Id::ROOT;
@@ -61,7 +61,7 @@ pub fn enospc_limits() -> Result<(), String> {
 pub fn soak_generations() -> Result<(), String> {
     const GENERATIONS: usize = 128;
     let lower = lower_fixture()?;
-    let (mut vfs, overlay) = mounted_overlay(lower.clone())?;
+    let (vfs, overlay) = mounted_overlay(lower.clone())?;
     let root = Id::ROOT;
     let baseline = overlay.usage();
 

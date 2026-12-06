@@ -13,7 +13,7 @@ pub fn double_indirect_boundaries() -> Result<(), String> {
     task::register_kernel();
     for block_size in [1024u32, 2048, 4096] {
         let total = (DISK_SECTORS * SECTOR_SIZE) as u32 / block_size;
-        let (fs, mut vfs, disk) = mounted(block_size, total)?;
+        let (fs, vfs, disk) = mounted(block_size, total)?;
         let root = Id::ROOT;
         let baseline = fs.free_blocks().map_err(fs_error)?;
         let ptrs = block_size / 4;
@@ -81,7 +81,7 @@ pub fn double_indirect_boundaries() -> Result<(), String> {
 /// range, and an exact block accounting at each step.
 pub fn double_indirect_contiguous_file() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let baseline = fs.free_blocks().map_err(fs_error)?;
     let mut body = pattern_bytes(4, 300 * 1024);
@@ -135,7 +135,7 @@ pub fn double_indirect_contiguous_file() -> Result<(), String> {
 /// the file or the volume. Triple-indirect blocks are exercised on the way.
 pub fn size_cap_is_enforced() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let baseline = fs.free_blocks().map_err(fs_error)?;
     vfs.create(root, "/f", 0o644).map_err(fs_error)?;
@@ -193,7 +193,7 @@ pub fn size_cap_is_enforced() -> Result<(), String> {
 /// bitmaps. Any leaked or cross-linked block shows up as a mismatch.
 pub fn soak_write_truncate_unlink() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let (base_blocks, base_inodes) = (
         fs.free_blocks().map_err(fs_error)?,
@@ -258,7 +258,7 @@ pub fn soak_write_truncate_unlink() -> Result<(), String> {
 /// baseline every round, including when allocation failed mid-table.
 pub fn soak_fill_and_free_large() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     let baseline = fs.free_blocks().map_err(fs_error)?;
     let body = pattern_bytes(9, 700 * 1024);

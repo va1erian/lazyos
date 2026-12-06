@@ -6,7 +6,7 @@ use super::*;
 /// Mount a fresh view of the same disk, as a reboot would.
 fn remount(disk: &'static FakeDisk) -> Result<(Arc<Ext2>, Vfs), String> {
     let fs = Arc::new(Ext2::open(disk).map_err(fs_error)?);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     Ok((fs, vfs))
@@ -15,7 +15,7 @@ fn remount(disk: &'static FakeDisk) -> Result<(Arc<Ext2>, Vfs), String> {
 /// Create a tree, flush, remount from the raw sectors, and find it intact.
 pub fn files_survive_remount() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     vfs.mkdir(root, "/keep", 0o755).map_err(fs_error)?;
     vfs.create(root, "/keep/a.txt", 0o644).map_err(fs_error)?;
@@ -29,7 +29,7 @@ pub fn files_survive_remount() -> Result<(), String> {
     drop(vfs);
     drop(fs);
 
-    let (_fs, mut vfs) = remount(disk)?;
+    let (_fs, vfs) = remount(disk)?;
     check!(
         vfs.read_file(root, "/keep/a.txt").map_err(fs_error)? == b"persisted".to_vec(),
         "the small file changed across the remount"
@@ -58,7 +58,7 @@ pub fn soak_remount_generations() -> Result<(), String> {
     let root = Id::ROOT;
     let mut previous: Option<(String, Vec<u8>)> = None;
     for generation in 0..150u32 {
-        let (fs, mut vfs) = remount(disk)?;
+        let (fs, vfs) = remount(disk)?;
         if let Some((name, body)) = previous.take() {
             check!(
                 vfs.read_file(root, &name).map_err(fs_error)? == body,

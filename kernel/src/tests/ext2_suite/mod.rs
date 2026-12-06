@@ -160,7 +160,7 @@ pub(super) fn mounted_in(
     let disk = pooled_disk(slot);
     disk.data.lock().copy_from_slice(&image);
     let fs = Arc::new(Ext2::open(disk).map_err(fs_error)?);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     Ok((fs, vfs, disk))

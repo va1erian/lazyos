@@ -179,7 +179,7 @@ fn volume() -> Result<&'static FakeDisk, String> {
     let device: &'static dyn BlockDevice = disk;
     ext2fs::format(&device, geometry, "lazyos-root", [0x6B; 16], 1_700_000_000)
         .map_err(|error| format!("ext2fs: {error:?}"))?;
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     for dir in ["/apps", "/docs", "/docs/apps", "/logs"] {
         vfs.mkdir(Id::ROOT, dir, 0o755).map_err(fs_error)?;
     }

@@ -21,6 +21,9 @@
 //! change time of the inode moved, and every cached name of it shares that
 //! inode's entry.
 
+use alloc::string::String;
+
+use super::table::Pin;
 use super::{
     check_access, confine_gate, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE, READ, S_ISGID,
     S_ISUID, WRITE,
@@ -28,35 +31,51 @@ use super::{
 
 impl Vfs {
     /// Give the regular file at `existing` the name `new`, as `id`.
-    pub fn link(&mut self, id: Id, existing: &str, new: &str) -> Result<(), FsError> {
+    pub fn link(&self, id: Id, existing: &str, new: &str) -> Result<(), FsError> {
         let old = Path::parse(existing);
         let new = Path::parse(new);
         if new.is_root() {
             return Err(FsError::Exists);
         }
-        let source = self.check_path(id, &old, 0)?;
+        let (pin, to_rel) = self.settled(|layout| self.linkable(id, &old, &new, layout))?;
+        let linked = self.call(&pin.fs, |fs| fs.link(&pin.rel, &to_rel, id));
+        // Even a failure may have raised the count before it gave up (ext2
+        // writes the count first), so the cached inode goes either way.
+        let mut table = self.lock();
+        table.settle_drop(&old, &pin);
+        table.settle_drop(&new, &pin);
+        linked
+    }
+
+    /// The checks of `link`, and once they pass in `layout`, the pin of the
+    /// existing name with the new name's path on the same filesystem.
+    fn linkable(
+        &self,
+        id: Id,
+        old: &Path,
+        new: &Path,
+        layout: u64,
+    ) -> Result<Option<(Pin, String)>, FsError> {
+        let source = self.check_path(id, old, 0)?;
         if source.kind == FileKind::Dir {
             return Err(FsError::NotPermitted);
         }
-        confine_gate(id, &old, crate::ipc::confine::Access::Write)?;
+        confine_gate(id, old, crate::ipc::confine::Access::Write)?;
         self.check_path(id, &new.parent(), WRITE | EXECUTE)?;
-        if self.stat_path(&new).is_ok() {
+        if self.stat_path(new).is_ok() {
             return Err(FsError::Exists);
         }
         may_link(id, &source)?;
-        let (from_mount, from_rel) = self.resolve_writable(&old)?;
-        let (to_mount, to_rel) = self.resolve_writable(&new)?;
+        let table = self.lock();
+        if table.layout() != layout {
+            return Ok(None);
+        }
+        let (from_mount, from_rel) = table.resolve_writable(old)?;
+        let (to_mount, to_rel) = table.resolve_writable(new)?;
         if from_mount != to_mount {
             return Err(FsError::CrossDevice);
         }
-        let fs = alloc::sync::Arc::clone(&self.mounts[from_mount].fs);
-        let linked = fs.link(&from_rel, &to_rel, id);
-        // Even a failure may have raised the count before it gave up (ext2
-        // writes the count first), so the cached inode goes either way.
-        self.invalidate_mount_path(from_mount, &from_rel);
-        self.invalidate_mount_path(to_mount, &to_rel);
-        self.forget_parent(&new);
-        linked
+        Ok(Some((table.pin_at(from_mount, from_rel), to_rel)))
     }
 }
 

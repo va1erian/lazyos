@@ -356,6 +356,49 @@ user string (`EFAULT`/`ENAMETOOLONG`).
 - Lexical folding means `a/..` never checks that `a` exists or is a directory
   (there are no symlinks, so this differs from POSIX only for that case).
 
+**The mount table lock** (`vfs/table.rs`, `fs/tables.rs`, `fs/waits.rs`)
+
+A `Vfs` keeps its mounts, dentry and inode caches and umask in one `Table`
+behind a `YieldMutex`, and the globals `FS`/`ABI_FS` are only pointers to an
+`Arc<Vfs>` (held long enough to clone it). The table lock is held for what the
+table answers by itself, never across a call into a filesystem that opted in
+(`Filesystem::calls_unlocked`; FUSE so far). Such a call goes in three steps:
+
+1. under the lock, walk the permissions and resolve the path to a `Pin`: an
+   `Arc` of the filesystem, the relative path, the mount flags and a `Token`
+   (the table's layout number and the filesystem's cache generation);
+2. release the lock and call the filesystem (`Vfs::call`, which counts the
+   call in `vfs::calls_in_flight`);
+3. take the lock again and insert what the call learned only if the token is
+   still fresh; a mutation that finds it moved drops its paths instead.
+
+Every mount and unmount bumps the layout; every cache change a mutation makes
+bumps its filesystem's generation, after its fs call has finished, so a
+lookup that read before the change never inserts it. Mount indices are never
+carried across an unlock: a caller re-resolves and checks it reached the same
+instance (`Arc::ptr_eq`). If the layout moves between the permission walk and
+the pin, the operation starts over (`Vfs::settled`, at most 64 times, then
+`Io`). A filesystem that did not opt in is still called with the table held:
+the overlay's copy-up and ext2 keep their old atomicity until they are
+reviewed for it.
+
+Unmount is lazy, like Linux's `MNT_DETACH`: the mount leaves the table at
+once, a call already pinned finishes against its `Arc` (a departed FUSE mount
+fails it through `fuse::provider_gone`), and the filesystem is dropped with
+its last pin. What is no longer atomic: a check-then-act sequence on an
+opted-in mount (stat, then write) can see another task's change in between,
+as it always could across the two tables.
+
+The block-provider guard of issue #704 (`fs::any_vfs_locked`, a provider's
+native fs call answers `EAGAIN` while a requester may be waiting for it) now
+also counts calls in flight, since a requester parked in a provider holds no
+table any more. Waits for a table or an ext2 gate of 1 ms or more print
+`FS:WAIT lock=vfs|abi-vfs|ext2-gate us=.. task=.. holder=..` (budgeted), and
+the flusher prints the running totals as one `FS:WAITS` line every 30 s.
+Tests: `vfs_unlock_suite` (a stub filesystem that stalls or re-enters the
+VFS; mount churn under walkers; a soak with leak checks) and
+`fuse_daemon_served_with_tables_free`.
+
 **Two mount tables** (`mod.rs`, `mounts.rs`, issue #136)
 
 Native tasks use the raw table (`FS`); the Linux ABI gets its own table

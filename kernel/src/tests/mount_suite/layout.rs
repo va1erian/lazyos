@@ -198,7 +198,7 @@ pub fn missing_home() -> Result<(), String> {
 pub fn readonly_device_root() -> Result<(), String> {
     let rig = rig(Some(&config("")));
     rig.root.set_read_only(true);
-    let mut tables = build(&devices(rig));
+    let tables = build(&devices(rig));
     let flagged = tables.native.mount_flags("/x").ro;
     let created = tables.native.create(Id::ROOT, "/x", 0o644).map(|_| ());
     rig.root.set_read_only(false);
@@ -215,7 +215,7 @@ pub fn readonly_device_root() -> Result<(), String> {
 pub fn mount_cycles_soak() -> Result<(), String> {
     let id = Id::ROOT;
     let cycle = || -> Result<(), String> {
-        let mut vfs = Vfs::new();
+        let vfs = Vfs::new();
         let ro = MountFlags {
             ro: true,
             noexec: true,
