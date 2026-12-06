@@ -331,6 +331,7 @@ impl Worker {
             .filter(|old| !ids.contains(old))
             .cloned()
             .collect();
+        self.abandon_trial(spec, &ids);
         if ids.is_empty() {
             let why = prepared
                 .refused
@@ -351,7 +352,6 @@ impl Worker {
             self.write_meta(spec, &meta);
             self.set_state(spec, ListState::Compiling);
         }
-        self.abandon_trial(spec, &ids);
         self.pending.insert(
             spec.id,
             Pending {

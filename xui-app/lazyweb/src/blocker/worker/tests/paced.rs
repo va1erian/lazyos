@@ -190,13 +190,30 @@ fn switching_a_list_off_during_a_trial_forgets_what_the_trial_compiled() {
 
 #[test]
 fn a_list_already_compiling_is_not_started_over() {
+    // A first run compiles a two-part list and stores it.
     let body = long_list();
     let fake = Fake::answering(&reply("200 OK", "", &body));
     let (mut w, f) = worker("paced-again", fake, 1_791_000_000);
     let part = |n: usize| format!("easylist-{}-{n}", lists::source_hash(&body));
     w.handle(Cmd::Start);
+    for n in 0..2 {
+        w.handle(Cmd::ListResult {
+            id: part(n),
+            status: ListStatus::Ready,
+        });
+    }
+    assert_eq!(state(&f), ListState::Ready);
+
+    // A later run: the store lost the parts, so the list on disk compiles again (no trial).
+    let (mut w, f) = worker_in(f.dir, Fake::failing(6, "offline"), 1_791_000_100);
+    w.handle(Cmd::Start);
+    f.engine.take();
+    w.handle(Cmd::ListResult {
+        id: part(0),
+        status: ListStatus::NotStored,
+    });
     assert_eq!(compiled(&f.engine.take()), [part(0)]);
-    // Another list's switch, or a fetch that brought the same version: nothing starts over.
+    // Another list's switch: the same version is not loaded and started over.
     w.handle(Cmd::ListsChanged);
     assert!(f.engine.take().is_empty());
     w.handle(Cmd::ListResult {

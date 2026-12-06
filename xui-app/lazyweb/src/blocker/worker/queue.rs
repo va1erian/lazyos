@@ -251,6 +251,13 @@ impl Worker {
             .get(spec.id)
             .map(|p| (p.parts.clone(), p.candidate.is_some()))
             .unwrap_or_default();
+        if !trial {
+            // A compile held for a view that was not live runs when it comes back: what it attaches
+            // must not block for a list that says it failed.
+            for part in &parts {
+                self.engine.blocking_forget(part);
+            }
+        }
         self.refuse(spec, &parts, "the engine did not answer", trial);
     }
 
