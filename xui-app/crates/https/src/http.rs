@@ -198,10 +198,10 @@ impl Http {
         // Both agents share one lazily made TLS configuration.
         let connector = || ().chain(TcpConnector::default()).chain(TlsConnector::new(tls.clone()));
         // Idle connections are kept per host so a feed's many requests to
-        // one server skip the TCP and TLS handshakes. Threads of a process
-        // share one descriptor table (CLONE_FILES, docs/architecture/
-        // processes.md), so a connection a worker opened is usable by
-        // whichever thread sends the next request. The streaming agent keeps
+        // one server skip the TCP and TLS handshakes. An `Http` is not
+        // `Send`, so its pool is only ever used by the thread that owns it:
+        // that thread opened every pooled socket itself, whatever the
+        // platform does with descriptor tables. The streaming agent keeps
         // none: a long response leaves nothing worth pooling.
         let config = |recv: Option<Duration>, idle_per_host: usize| {
             Agent::config_builder()

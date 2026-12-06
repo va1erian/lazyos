@@ -88,7 +88,9 @@ impl Resolver for InlineResolver {
         let bad = || Error::BadUri(uri.to_string());
         let (scheme, authority) = uri.scheme().zip(uri.authority()).ok_or_else(bad)?;
         let target = DefaultResolver::host_and_port(scheme, authority).ok_or_else(bad)?;
-        let key = target.to_string();
+        // Host names are case-insensitive: `Example.com` and `example.com`
+        // share one answer.
+        let key = target.to_ascii_lowercase();
         let addrs = match cached(&key) {
             Some(addrs) => addrs,
             None => {
