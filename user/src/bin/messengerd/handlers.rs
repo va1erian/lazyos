@@ -289,21 +289,26 @@ pub(super) fn serve_topic(
     broker: &mut Broker,
     message: &messenger::Message,
 ) {
-    // Bells a refused reply deferred re-arm on another client's turn.
-    broker.rearm_deferred(sender_of(message).slot);
-    if message.method() == generated::METHOD_BELL {
+    let refused = if message.method() == generated::METHOD_BELL {
         serve_bell(endpoint, broker, message);
+        false
     } else {
-        serve_request(endpoint, broker, message);
-    }
+        serve_request(endpoint, broker, message)
+    };
+    // Bells a refused reply deferred re-arm after another client's turn,
+    // unless this turn was refused too (no refusal ping-pong).
+    broker.rearm_deferred(sender_of(message).slot, refused);
     ring_bells(broker);
 }
 
+/// Serve one request; `true` when the kernel refused one of its replies (a
+/// refusal other than a vanished caller, see `reply.rs`).
 fn serve_request(
     endpoint: &messenger::Endpoint,
     broker: &mut Broker,
     message: &messenger::Message,
-) {
+) -> bool {
+    let mut refused = false;
     let served = if message.method() == generated::METHOD_NEXTEVENT {
         pull(broker, message)
     } else {
@@ -328,12 +333,15 @@ fn serve_request(
             // takes the same event. (A parked pull left its bell unrung, so
             // a failed wake is rung for at the end of this turn.)
             for wake in outcome.wakes {
-                if reply::send(endpoint, wake.txn, &wake.parcel, "wake") == Reply::Delivered {
-                    broker.commit(wake.subscription, wake.sequence);
+                match reply::send(endpoint, wake.txn, &wake.parcel, "wake") {
+                    Reply::Delivered => broker.commit(wake.subscription, wake.sequence),
+                    Reply::Refused => refused = true,
+                    Reply::Gone => {}
                 }
             }
             if let (Some(txn), Some(parcel)) = (message.txn, outcome.reply) {
                 let sent = reply::send(endpoint, txn, &parcel, "reply");
+                refused |= sent == Reply::Refused;
                 if sent == Reply::Delivered {
                     if let Some(delivery) = outcome.delivery {
                         broker.commit(delivery.subscription, delivery.sequence);
@@ -352,11 +360,13 @@ fn serve_request(
         }
         Err(fault) => {
             if let Some(txn) = message.txn {
-                let reply = server::fault_reply(topics_client::INTERFACE, message.method(), &fault);
-                let _ = endpoint.reply(txn, &reply);
+                let parcel =
+                    server::fault_reply(topics_client::INTERFACE, message.method(), &fault);
+                refused |= reply::send(endpoint, txn, &parcel, "fault") == Reply::Refused;
             }
         }
     }
+    refused
 }
 
 /// `Bell`: take the channel end the request carried as the subscription's

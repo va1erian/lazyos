@@ -116,13 +116,41 @@ fn a_refused_reply_rearms_the_bell_on_another_clients_turn() {
         Ok(Pulled::Head(_))
     ));
     broker.unring_later(id);
-    broker.rearm_deferred(1);
+    broker.rearm_deferred(1, false);
     assert!(broker.bells_due().is_empty(), "not on its owner's own turn");
-    broker.rearm_deferred(2);
+    broker.rearm_deferred(2, false);
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
     // Once only.
-    broker.rearm_deferred(2);
+    broker.rearm_deferred(2, false);
     assert!(broker.bells_due().is_empty());
+}
+
+/// Two subscribers of one uid over its queue quota: each one's refused turn
+/// must not re-ring the other, or they would ping-pong for as long as the
+/// quota stays full. A turn that went through re-arms both.
+#[test]
+fn refused_turns_do_not_rearm_each_other() {
+    let mut broker = B::new();
+    let first = sub(&mut broker, 1, "a", Qos::Buffered(8));
+    let second = sub(&mut broker, 2, "a", Qos::Buffered(8));
+    broker.set_bell(first, app(1), 3).unwrap();
+    broker.set_bell(second, app(2), 4).unwrap();
+    publish(&mut broker, "a", 9, 1, false);
+    assert_eq!(broker.bells_due(), vec![(first, 3), (second, 4)]);
+    // Both owners pull and both replies are refused.
+    for (id, owner) in [(first, 1), (second, 2)] {
+        assert!(matches!(
+            broker.pull(id, app(owner), true, Some(5)),
+            Ok(Pulled::Head(_))
+        ));
+        broker.unring_later(id);
+    }
+    broker.rearm_deferred(2, true);
+    assert!(broker.bells_due().is_empty(), "owner 2's refused turn");
+    broker.rearm_deferred(1, true);
+    assert!(broker.bells_due().is_empty(), "owner 1's refused turn");
+    broker.rearm_deferred(3, false);
+    assert_eq!(broker.bells_due(), vec![(first, 3), (second, 4)]);
 }
 
 /// A pull that finds the queue empty re-arms the bell and drops a deferred
