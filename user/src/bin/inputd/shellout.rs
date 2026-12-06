@@ -51,10 +51,7 @@ impl Hub {
     /// fit waits for the next pass.
     pub(super) fn shell_send(&mut self, kind: Kind, method: u32, body: Encoded) {
         let Ok(body) = body else { return };
-        // Flushed here first so an episode that ends now is reported.
-        if self.flush_shell() == Sent::Gone {
-            return;
-        }
+        // One flush point: `offer` hands the backlog over first.
         let Some(shell) = self.shell.as_mut() else {
             return;
         };
@@ -64,11 +61,13 @@ impl Hub {
             .offer(kind, method, (method, body), |(method, body)| {
                 transmit(events, *method, body)
             });
+        // An episode the offer's own flush ended is reported first.
+        report_drained(&mut shell.outbox);
         match offered {
             Offered::Gone => self.shell_lost(),
             // The first loss of an episode only: the rest are counted and
-            // reported once the backlog drains (`flush_shell`) or the
-            // compositor goes (`report_lost_shell`).
+            // reported once the backlog drains or the compositor goes
+            // (`report_lost_shell`).
             Offered::Queued(ShellPushed::Dropped { lost: 1 }) => trace::line!(
                 trace::Channel::Inputd,
                 "DROP target=shell lost=1 capacity={SHELL_CAPACITY}"
@@ -121,7 +120,7 @@ pub(super) fn report_lost_shell(outbox: &ShellBacklog) {
 
 /// Report a backlog episode that just ended, if it lost events or grew long.
 fn report_drained(outbox: &mut ShellBacklog) {
-    match outbox.take_drained() {
+    match outbox.take_ended() {
         Some((lost, peak)) if lost > 0 => trace::line!(
             trace::Channel::Inputd,
             "DROP target=shell lost={lost} peak={peak} drained"

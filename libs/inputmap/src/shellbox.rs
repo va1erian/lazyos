@@ -21,7 +21,7 @@
 //! Everything else ([`Kind::Ordered`]) queues in order. The backlog is bounded
 //! ([`SHELL_CAPACITY`]); past that the compositor is not draining at all, and
 //! new events are refused. The caller traces the first loss of an episode
-//! and, once the backlog drains, its total ([`ShellOutbox::take_drained`]),
+//! and, once the backlog drains, its total ([`ShellOutbox::take_ended`]),
 //! so a long stall costs two lines, not one per refused move.
 //!
 //! Generic over the queued item so the policy is host-tested without
@@ -80,6 +80,8 @@ pub struct ShellOutbox<T> {
     lost: usize,
     /// Most items waiting at once since the backlog last drained.
     peak: usize,
+    /// An episode a flush ended, `(lost, peak)`, not yet reported.
+    ended: Option<(usize, usize)>,
 }
 
 impl<T> Default for ShellOutbox<T> {
@@ -94,6 +96,7 @@ impl<T> ShellOutbox<T> {
             pending: VecDeque::new(),
             lost: 0,
             peak: 0,
+            ended: None,
         }
     }
 
@@ -140,17 +143,23 @@ impl<T> ShellOutbox<T> {
         Offered::Queued(self.push(kind, tag, item))
     }
 
-    /// Once the backlog is empty: the episode that just ended, as `(lost,
-    /// peak)`, and a fresh start for the next. `None` while items still wait
-    /// or when nothing waited since the last call.
-    pub fn take_drained(&mut self) -> Option<(usize, usize)> {
-        if !self.pending.is_empty() || (self.peak == 0 && self.lost == 0) {
-            return None;
+    /// The episode a flush ended (the backlog drained), as `(lost, peak)`,
+    /// once: whichever flush drained it ([`ShellOutbox::flush`] or the one
+    /// inside [`ShellOutbox::offer`]).
+    pub fn take_ended(&mut self) -> Option<(usize, usize)> {
+        self.ended.take()
+    }
+
+    /// The backlog is empty: close the episode (if anything waited or was
+    /// lost) so the next one counts from zero.
+    fn close_episode(&mut self) {
+        if self.peak == 0 && self.lost == 0 {
+            return;
         }
-        let episode = (self.lost, self.peak);
+        let (lost, peak) = self.ended.unwrap_or((0, 0));
+        self.ended = Some((lost + self.lost, peak.max(self.peak)));
         self.lost = 0;
         self.peak = 0;
-        Some(episode)
     }
 
     /// Queue `item` (of `kind`, tagged `tag`) behind the backlog, merging it
@@ -186,7 +195,7 @@ impl<T> ShellOutbox<T> {
     /// Hand waiting items to `send` in order until it reports `Full` or
     /// `Gone`, or the backlog is empty. Returns the first non-`Ok` result
     /// (`Ok` when everything went out). The item that did not fit stays
-    /// first.
+    /// first. Draining ends the episode ([`ShellOutbox::take_ended`]).
     pub fn flush(&mut self, mut send: impl FnMut(&T) -> Sent) -> Sent {
         while let Some(item) = self.pending.front() {
             match send(&item.2) {
@@ -196,6 +205,7 @@ impl<T> ShellOutbox<T> {
                 other => return other,
             }
         }
+        self.close_episode();
         Sent::Ok
     }
 }
@@ -330,6 +340,39 @@ mod tests {
         assert!(outbox.is_empty());
     }
 
+    /// An episode that drains inside `offer` (no separate flush) is ended
+    /// there: reported once, and the next one counts its losses from one.
+    #[test]
+    fn an_episode_drained_inside_offer_is_reported_and_starts_over() {
+        let mut outbox = ShellOutbox::new();
+        let mut channel = Channel {
+            room: 0,
+            gone: false,
+            took: Vec::new(),
+        };
+        for n in 0..=SHELL_CAPACITY as u32 {
+            outbox.offer(Kind::Ordered, SESSION, n, |item| channel.send(item));
+        }
+        assert_eq!(outbox.lost(), 1);
+        channel.room = usize::MAX;
+        assert_eq!(
+            outbox.offer(Kind::Ordered, SESSION, 999, |item| channel.send(item)),
+            Offered::Sent
+        );
+        assert_eq!(outbox.take_ended(), Some((1, SHELL_CAPACITY)));
+        assert_eq!(outbox.take_ended(), None);
+        assert_eq!((outbox.lost(), outbox.peak()), (0, 0));
+        channel.room = 0;
+        for n in 0..SHELL_CAPACITY as u32 {
+            outbox.offer(Kind::Ordered, SESSION, n, |item| channel.send(item));
+        }
+        assert_eq!(
+            outbox.offer(Kind::Ordered, SESSION, 1, |item| channel.send(item)),
+            Offered::Queued(ShellPushed::Dropped { lost: 1 }),
+            "the next episode's first loss is reported again"
+        );
+    }
+
     #[test]
     fn a_closed_channel_queues_nothing() {
         let mut outbox = ShellOutbox::new();
@@ -368,12 +411,12 @@ mod tests {
             outbox.push(Kind::Note, ACTIVITY, 999),
             ShellPushed::Dropped { lost: 2 }
         );
-        assert_eq!(outbox.take_drained(), None, "still waiting");
+        assert_eq!(outbox.take_ended(), None, "still waiting");
         let drained = drain(&mut outbox);
         assert_eq!(drained.len(), SHELL_CAPACITY);
         assert_eq!(drained[0], 0);
-        assert_eq!(outbox.take_drained(), Some((2, SHELL_CAPACITY)));
-        assert_eq!(outbox.take_drained(), None, "reported once");
+        assert_eq!(outbox.take_ended(), Some((2, SHELL_CAPACITY)));
+        assert_eq!(outbox.take_ended(), None, "reported once");
         // A drained backlog starts over: the next loss counts from one.
         for n in 0..SHELL_CAPACITY as u32 {
             outbox.push(Kind::Ordered, SESSION, n);
