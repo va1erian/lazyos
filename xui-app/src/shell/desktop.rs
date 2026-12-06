@@ -55,6 +55,8 @@ pub enum DeskMsg {
     Scanned(Box<super::deskscan::Outcome>),
     /// The wallpaper worker finished loading a picture.
     Wallpaper(Box<super::wallpaper::Loaded>),
+    /// The worker that copied or moved dropped files finished.
+    Dropped(Box<xui_explorer::std_platform::DropReport>),
 }
 
 /// The desktop window's app.
@@ -387,6 +389,7 @@ impl App for DesktopApp {
                 self.launch(index);
             }
             DeskMsg::Selection => self.selection_changed(),
+            DeskMsg::Dropped(report) => self.ctx.drop_done(*report),
             DeskMsg::Wallpaper(loaded) => self.wallpaper_loaded(*loaded, ui),
             DeskMsg::Scanned(outcome) => {
                 self.ctx.scan_done(*outcome);

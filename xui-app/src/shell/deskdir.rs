@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use lazyshell::desktop::folder::{Item, Kind};
 use lazyshell::menu::{listed_hidden, Listed};
 use xui_core::app::Proxy;
-use xui_explorer::std_platform::{drop_into, Intent};
+use xui_explorer::std_platform::{drop_into, DropReport, Intent};
 
 use super::ctx::Ctx;
 use super::deskscan::{scan, DirStamp, Job, Outcome, Scanner, Stamp};
@@ -45,6 +45,9 @@ pub struct Watch {
     /// The worker that scans the folder off the UI thread, once the desktop
     /// window exists (before it, [`Ctx::reload_desktop`] scans inline).
     scanner: Option<Scanner>,
+    /// The desktop window's proxy, for the workers that answer as messages
+    /// (a drop's copy; the scan worker has its own).
+    proxy: Option<Proxy<DeskMsg>>,
     /// A scan is out; its answer arrives as [`DeskMsg::Scanned`].
     busy: bool,
     /// A registry re-read was asked for while a scan ran: run it when the
@@ -187,7 +190,8 @@ impl Ctx {
     /// Start the scan worker on the desktop window's proxy.
     pub fn start_scanner(&self, proxy: Proxy<DeskMsg>) {
         let mut desk = self.desk.borrow_mut();
-        desk.scanner = Scanner::start(proxy);
+        desk.scanner = Scanner::start(proxy.clone());
+        desk.proxy = Some(proxy);
         // A scan the previous worker never answered (the window was rebuilt).
         desk.busy = false;
         desk.again = None;
@@ -248,7 +252,29 @@ impl Ctx {
             ctrl: held.ctrl,
             shift: held.shift,
         };
-        let report = drop_into(paths, &dir, intent);
+        // Copying or moving files is I/O of any size: a worker does it and
+        // `drop_done` hears the answer. Without a window to answer (the
+        // desktop is not up yet) it runs here, as it did before.
+        let Some(proxy) = self.desk.borrow().proxy.clone() else {
+            return self.drop_done(drop_into(paths, &dir, intent));
+        };
+        let paths = paths.to_vec();
+        xui_work::spawn(
+            &proxy,
+            "desk-drop",
+            move || drop_into(&paths, &dir, intent),
+            |answer| {
+                let report = answer.unwrap_or_else(|failed| DropReport {
+                    failed: vec![(PathBuf::new(), failed.to_string())],
+                    ..DropReport::default()
+                });
+                DeskMsg::Dropped(Box::new(report))
+            },
+        );
+    }
+
+    /// A drop finished: say what it did and show the folder as it is now.
+    pub fn drop_done(&self, report: DropReport) {
         for (path, error) in &report.failed {
             trace::line!(
                 Channel::Shell,
