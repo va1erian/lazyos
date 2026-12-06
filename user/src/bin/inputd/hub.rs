@@ -15,13 +15,14 @@ use inputmap::{Barrier, Engine, Grabs, KeyOut, KeyState, Layout, LayoutChoice, O
 use libmessenger::client::Errno;
 use libmessenger::server::{Caller, Fault};
 use user::messenger::input::{self as api, shell_wire, wire};
-use user::messenger::{errno, Endpoint, Error, Message, Parcel};
+use user::messenger::{errno, Endpoint, Message, Parcel};
 use user::sys;
 
 use super::delivery::{Delivery, Reach};
 use super::gamepad::{Gamepads, Resyncer};
 use super::keypages::KeyPages;
 use super::pointer::Cursor;
+use super::shellout::ShellBacklog;
 
 /// Most hotkey chords the compositor may register.
 pub(super) const MAX_HOTKEYS: usize = 64;
@@ -37,6 +38,8 @@ pub(super) struct Shell {
     pub(super) events: Endpoint,
     /// Chords it registered, removed again when it is replaced or gone.
     pub(super) hotkeys: Vec<u64>,
+    /// Events waiting for room in its channel (`shellout.rs`).
+    pub(super) outbox: ShellBacklog,
 }
 
 pub(super) struct Hub {
@@ -111,6 +114,7 @@ impl Hub {
             sender,
             events: Endpoint::from_raw(events),
             hotkeys: Vec::new(),
+            outbox: ShellBacklog::new(),
         });
         // A re-attaching compositor has forgotten which surfaces take keys
         // through a session; tell it, or it would forward legacy keys too.
@@ -214,8 +218,8 @@ impl Hub {
                 Output::Key(key) => {
                     let admitted = self.admit_key(key);
                     // After the hold decided, so the compositor never wakes
-                    // the keys before this one was dropped. One-way: a full
-                    // queue only loses an activity note.
+                    // the keys before this one was dropped. One note waits
+                    // at most while the compositor's channel is full.
                     if key.state == KeyState::Down {
                         self.shell_event(shell_wire::METHOD_KEYACTIVITY, Ok(Vec::new()));
                     }
@@ -250,14 +254,16 @@ impl Hub {
         }
     }
 
-    /// Whether a client's backlog waits for room (the loop then retries soon).
+    /// Whether a client's or the compositor's backlog waits for room (the
+    /// loop then retries soon).
     pub(super) fn backlogged(&self) -> bool {
-        self.delivery.backlogged()
+        self.delivery.backlogged() || self.shell_backlogged()
     }
 
     /// Hand every backlog what its client has room for now (once per pass of
     /// the service loop).
     pub(super) fn flush(&mut self) {
+        self.flush_shell();
         let resync = Resyncer::new(&self.engine, &self.gamepads, self.router.focused_session());
         for session in self.delivery.flush_all(&resync) {
             self.drop_session(session);
@@ -267,18 +273,6 @@ impl Hub {
     /// Whether a compositor is attached (it answers grant requests).
     pub(super) fn shell_attached(&self) -> bool {
         self.shell.is_some()
-    }
-
-    pub(super) fn shell_event(&mut self, method: u32, body: Encoded) {
-        let (Some(shell), Ok(body)) = (&self.shell, body) else {
-            return;
-        };
-        let parcel = api::event(api::SHELL_INTERFACE, method, body);
-        if let Err(Error::Errno(code)) = shell.events.send(&parcel) {
-            if code == -errno::EPIPE {
-                self.shell_lost();
-            }
-        }
     }
 
     /// The compositor is gone: no window is focused until it returns, and

@@ -54,6 +54,8 @@ mod pointer;
 mod settle;
 #[path = "inputd/shellchan.rs"]
 mod shellchan;
+#[path = "inputd/shellout.rs"]
+mod shellout;
 #[path = "inputd/shellserve.rs"]
 mod shellserve;
 #[path = "inputd/source.rs"]
