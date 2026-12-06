@@ -40,6 +40,7 @@ status is non-zero on any failure.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import shutil
@@ -115,11 +116,16 @@ def run(command: list, log: Path | None = None, check: bool = True, env: dict | 
     return output
 
 
-def build() -> None:
+def build(out: Path) -> None:
+    """The stick. `--no-webd`: a desktop otherwise builds the WebKit port in
+    Docker when its programs are missing (most of an hour on a runner), and
+    nothing here opens a web view. The output goes to `build.log`."""
     env = dict(os.environ, LAZYOS_XUI_AUTOSTART="term")
-    say("building the desktop stick image (run_demo.py --desktop --usb-image)")
-    run([sys.executable, ROOT / "tools/run_demo.py", "--desktop", "--usb-image",
-         "--autologin", "user", "--build-only"], env=env)
+    say("building the desktop stick image (run_demo.py --desktop --usb-image --no-webd)")
+    started = time.time()
+    run([sys.executable, ROOT / "tools/run_demo.py", "--desktop", "--usb-image", "--no-webd",
+         "--autologin", "user", "--build-only"], log=out / "build.log", env=env)
+    say(f"stick built in {time.time() - started:.0f} s")
 
 
 def ovmf(explicit_code: str | None, explicit_vars: str | None, qemu: str) -> tuple[Path, Path]:
@@ -184,6 +190,17 @@ def qemu_disk_args(disk: Path, firmware: tuple[Path, Path], out: Path, name: str
             "-device", "ide-hd,drive=disk,bus=ahcib.0,bootindex=0"]
 
 
+@functools.cache
+def irqchip_args(accel: str, qemu: str | None) -> tuple[str, ...]:
+    """Under KVM, the PIT and PIC emulated by QEMU, not the kernel. OVMF ticks
+    on the 8254 through the 8259 (LVT0 ExtINT); on ubuntu-latest's nested AMD
+    hosts KVM's in-kernel pair loses those ticks, OVMF's timer events stop and
+    a boot hangs (GRUB's countdown frozen at 1s) in a third of boots. Split
+    keeps the local APIC in KVM; 30 of 30 boots passed with it."""
+    kvm = qemu_qmp.resolve_accel(accel, qemu_qmp.find_qemu(qemu)) == "kvm"
+    return ("-machine", "pc,kernel-irqchip=split") if kvm else ()
+
+
 def session(args, name: str, steps: list[dict], extra: list[str], out: Path,
             fail_on: str = r"LazyOS PANIC|panicked at") -> str:
     run_dir = out / name
@@ -195,7 +212,8 @@ def session(args, name: str, steps: list[dict], extra: list[str], out: Path,
                "--accel", args.accel, "--memory", args.memory,
                "--timeout", str(args.timeout), "--wait-timeout", str(args.timeout),
                "--out", run_dir, "--script", script, "--fail-on", fail_on,
-               ] + [f"--extra-arg={arg}" for arg in extra]
+               ] + (["--qemu", args.qemu] if args.qemu else []) + [
+               f"--extra-arg={arg}" for arg in irqchip_args(args.accel, args.qemu) + tuple(extra)]
     started = time.time()
     output = run(command, log=out / f"{name}.session.log", check=False)
     say(f"{name}: session finished in {time.time() - started:.0f} s")
@@ -251,7 +269,7 @@ def main() -> int:
     out = args.out or ROOT / "shots" / "install" / args.via
     out.mkdir(parents=True, exist_ok=True)
     if not args.no_build:
-        build()
+        build(out)
     run(["cargo", "build", "-q", "-p", "lazyos-install", "--bins", "--examples"])
     if not STICK.is_file():
         raise SystemExit(f"{STICK} missing; build it (drop --no-build)")

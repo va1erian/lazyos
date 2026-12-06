@@ -6,11 +6,18 @@ name: install-beside-linux
 # grub-reboot writes it), boot that disk alone on AHCI under OVMF, power off,
 # check both volumes from the host, check the next boot is the "Linux"
 # default, and boot LazyOS again (tools/install/run.py).
+#
+# Under KVM the harness boots with `-machine pc,kernel-irqchip=split`: on
+# ubuntu-latest's nested AMD hosts KVM's in-kernel PIT/PIC loses OVMF's timer
+# ticks and about a third of boots hang (run.py `irqchip_args`).
 
 on:
   pull_request:
     paths:
       - "tools/install/**"
+      # The session driver every boot here goes through.
+      - "tools/screenshot/qemu_session.py"
+      - "tools/screenshot/session_*.py"
       - "libs/gpt/**"
       - "libs/fhs/src/boot.rs"
       - "kernel/src/block/**"

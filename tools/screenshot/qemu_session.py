@@ -116,6 +116,7 @@ from qemu_qmp import (DEFAULT_MEMORY, Qmp, accel_args, add_data_disk_option, add
 from session_hang import capture_hang_state
 from session_pointer import (POINTER, TABLET_MAX, StepFailed, load_targets,  # noqa: F401
                              parse_screen, point, resolve_click_at)
+from session_serial import SerialLog
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "net"))
 import qemu_net  # noqa: E402
@@ -133,69 +134,6 @@ _INPUT_ACTIONS = {
     "type", "type_secret", "key", "keys", "key_down", "key_up", "mouse_move", "mouse_click",
     "mouse_down", "mouse_up", "mouse_scroll", "mouse_abs", "click_at", "move_to",
 }
-_POLL_SECONDS = 0.25
-
-
-class SerialLog:
-    """Incremental reader over QEMU's ``-serial file:`` output."""
-
-    def __init__(self, path: Path, fail_on: list[str]):
-        self.path = path
-        self.fail_on = [re.compile(pattern) for pattern in fail_on]
-
-    def text(self) -> str:
-        try:
-            return self.path.read_bytes().decode("utf-8", errors="replace")
-        except OSError:
-            return ""
-
-    def size(self) -> int:
-        return len(self.text())
-
-    def check_failures(self, text: str) -> None:
-        for pattern in self.fail_on:
-            match = pattern.search(text)
-            if match:
-                line = text[text.rfind("\n", 0, match.start()) + 1:].split("\n", 1)[0]
-                raise StepFailed(f"--fail-on {pattern.pattern!r} matched: {line.strip()}")
-
-    def wait_for(self, marker: str, timeout: float, regex: bool = False,
-                 since: int = 0, occurrence: int = 1) -> float:
-        """Block until the ``occurrence``-th ``marker`` appears at/after ``since``.
-
-        Returns the seconds waited; raises :class:`StepFailed` on timeout or
-        when a ``--fail-on`` pattern shows up first. ``occurrence`` defaults to
-        the first match, so an ``until`` gate (which passes ``since``) is
-        unchanged; a caller waits for a later launch by asking for the N-th
-        match. Matches are counted non-overlapping from ``since``.
-        """
-        pattern = re.compile(marker if regex else re.escape(marker))
-        begun = time.time()
-        deadline = begun + timeout
-        while True:
-            text = self.text()
-            if sum(1 for _ in pattern.finditer(text, since)) >= occurrence:
-                return time.time() - begun
-            self.check_failures(text)
-            if time.time() >= deadline:
-                waited = repr(marker) if occurrence == 1 else f"{marker!r} occurrence {occurrence}"
-                raise StepFailed(
-                    f"timed out after {timeout:g}s waiting for {waited} on serial"
-                )
-            time.sleep(_POLL_SECONDS)
-
-    def nth_match(self, marker: str, regex: bool = False, since: int = 0,
-                  occurrence: int = 1) -> re.Match | None:
-        """The ``occurrence``-th match of ``marker`` at/after ``since``, if any."""
-        pattern = re.compile(marker if regex else re.escape(marker))
-        for count, match in enumerate(pattern.finditer(self.text(), since), 1):
-            if count == occurrence:
-                return match
-        return None
-
-    def tail(self, lines: int = 40) -> str:
-        return "\n".join(self.text().splitlines()[-lines:])
-
 
 def perform(qmp: Qmp, action: str, step: dict, serial: SerialLog | None = None,
             timeout: float = 30.0) -> None:
@@ -431,12 +369,13 @@ def main() -> int:
     command = build_qemu_command(qemu, image, port, serial_log, args.memory, extra,
                                  data_disk, home_disk=home_disk, smp=args.smp)
     print(f"launching: {' '.join(command)}", flush=True)
-    proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    # QEMU's own output (a crash, a refused option) beside the serial log.
+    proc = subprocess.Popen(command, stdout=(out_dir / "qemu.log").open("wb"), stderr=subprocess.STDOUT)
 
     screenshots: list[str] = []
     timeline: list[dict] = []
     failure: str | None = None
-    serial = SerialLog(serial_log, args.fail_on)
+    serial = SerialLog(serial_log, args.fail_on, proc.poll)
     qmp: Qmp | None = None
     try:
         qmp = Qmp("127.0.0.1", port, args.timeout)

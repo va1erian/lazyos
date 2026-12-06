@@ -194,6 +194,20 @@ class SerialOccurrenceTests(unittest.TestCase):
             with self.assertRaises(qemu_session.StepFailed):
                 serial.wait_for("UP:PASS", timeout=0.3)
 
+    def test_a_dead_qemu_fails_the_gate_at_once(self):
+        with tempfile.TemporaryDirectory() as work:
+            serial = qemu_session.SerialLog(write_log(Path(work), ""), [], lambda: -11)
+            begun = time.time()
+            with self.assertRaises(qemu_session.StepFailed) as caught:
+                serial.wait_for("UP:PASS", timeout=30)
+            self.assertLess(time.time() - begun, 5)
+            self.assertIn("QEMU exited (status -11)", str(caught.exception))
+
+    def test_a_marker_printed_before_qemu_exited_still_counts(self):
+        with tempfile.TemporaryDirectory() as work:
+            serial = qemu_session.SerialLog(write_log(Path(work), "UP:PASS\n"), [], lambda: 0)
+            self.assertGreaterEqual(serial.wait_for("UP:PASS", timeout=1), 0)
+
 
 class OccurrenceValidationTests(unittest.TestCase):
     def run_step(self, occurrence):
