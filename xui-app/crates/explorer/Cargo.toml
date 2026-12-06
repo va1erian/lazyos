@@ -16,12 +16,12 @@ readme = "README.md"
 publish = false
 
 [dependencies]
-xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
 xui-work = { path = "../work" }
 # The optional Global Village multi-colour icon set. A target that prefers the
 # single-colour Lucide fallback (or cannot afford the crate) leaves the feature
 # off; the LazyOS Files app turns it on.
-xui-icons = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", optional = true }
+xui-icons = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8", optional = true }
 
 # GIF, BMP, WebP and ICO thumbnails. PNG and JPEG go through xui-core's
 # decoders; these are pure-Rust codecs, the same set LazySky uses.
@@ -38,6 +38,6 @@ village-icons = ["dep:xui-icons"]
 
 [dev-dependencies]
 # Offscreen rendering for the crate's headless tests.
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8", default-features = false }
 # The resizable offscreen backend the window-resize tests drive.
 xui-app-testkit = { path = "../testkit" }

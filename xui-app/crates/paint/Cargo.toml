@@ -28,7 +28,7 @@ text = ["dep:cosmic-text"]
 # lockfile) already carries, with only `std` (no PNG codec, no SIMD).
 tiny-skia = { version = "0.11", default-features = false, features = ["std"] }
 cosmic-text = { version = "0.19", optional = true, default-features = false, features = ["std", "swash"] }
-xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
 # Raw DEFLATE and CRC-32 for the OpenRaster zip reader: the same crates `lazyarc`
 # uses, so the app links one copy of each.
 flate2 = "1"
@@ -36,6 +36,6 @@ crc32fast = "1"
 
 [dev-dependencies]
 # Offscreen rendering for the crate's snapshot tests.
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8", default-features = false }
 # The resizable offscreen backend the window-resize tests drive.
 xui-app-testkit = { path = "../testkit" }
