@@ -46,6 +46,17 @@ impl<B: Copy> Broker<B> {
         }
     }
 
+    /// Re-arm subscription `id`'s bell at its next matching publish, not now:
+    /// a reply carrying its head event was refused for a reason that may
+    /// repeat (the owner over its queue quota), so ringing at once could
+    /// loop ring, poll and refusal as fast as both tasks run. A publish paces
+    /// it, and a drained queue re-arms it as usual.
+    pub fn unring_on_publish(&mut self, id: u64) {
+        if let Some(sub) = self.subscriptions.iter_mut().find(|sub| sub.id == id) {
+            sub.rearm = true;
+        }
+    }
+
     /// Forget subscription `id`'s bell (its owner's end closed); the handle
     /// for the caller to close.
     pub fn drop_bell(&mut self, id: u64) -> Option<B> {

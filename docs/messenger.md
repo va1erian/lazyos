@@ -351,9 +351,16 @@ the other end beside its own endpoints (`wait_any`), and on a ring drains
 with expired-deadline `next_event`s until one comes back empty, which re-arms
 the bell (`central::Subscription::bell`/`take_ring`). A drain call that timed
 out in the kernel before the broker served it looks "empty" to the subscriber
-but not to the broker, so a reply carrying an event that fails delivery also
-re-arms the bell (`Broker::unring`) and it rings again at the end of that
-turn; otherwise the feed would go silent for good. `logd`'s central feed
+but not to the broker, so when the reply to it (the head event, or the refusal
+of an unencodable one) finds the caller gone, the broker re-arms the bell
+(`Broker::unring`) and it rings again at the end of that turn. A reply the
+kernel refuses for a reason that can repeat (the subscriber over its queue
+quota) re-arms it at the next matching publish instead
+(`Broker::unring_on_publish`), so ring, pull and refusal cannot spin. A drain
+call the broker never received (`EAGAIN` from a full broker channel) leaves
+the bell rung too: `central::Feed` keeps the stream unread and asks for one
+wake shortly after (`Feed::next_retry`); xui's `Follow` drops such a
+subscription and makes it again after its retry pause, replay included. `logd`'s central feed
 and `timed`'s `confd` watch use it instead of polling every few ticks.
 
 Headless verification: boot with `LAZYOS_MESSENGERD=1 LAZYOS_MESSENGERCTL=1`;

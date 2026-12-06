@@ -56,17 +56,31 @@ fn a_missed_poll_whose_reply_failed_rings_the_bell_again() {
     broker.unring(99);
 }
 
-/// A parked pull whose wake failed delivery (its deadline passed while it
-/// was parked): the event stays queued and the bell rings for it.
+/// A head reply refused for a reason that may repeat (the owner over its
+/// queue quota): the bell is not rung again in that turn, which could loop,
+/// but at the next matching publish.
 #[test]
-fn a_failed_wake_leaves_the_bell_armed() {
+fn a_refused_reply_rearms_the_bell_at_the_next_publish() {
     let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Latest);
+    let id = sub(&mut broker, 1, "a", Qos::Buffered(8));
+    let other = sub(&mut broker, 2, "b", Qos::Latest);
     broker.set_bell(id, app(1), 3).unwrap();
-    assert_eq!(broker.pull(id, app(1), false, Some(7)), Ok(Pulled::Parked));
     publish(&mut broker, "a", 9, 1, false);
-    let wakes = broker.satisfy(|event| Some(event.sequence));
-    assert_eq!(wakes.len(), 1);
-    broker.unring(wakes[0].subscription);
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    assert!(matches!(
+        broker.pull(id, app(1), true, Some(4)),
+        Ok(Pulled::Head(_))
+    ));
+    broker.unring_on_publish(id);
+    assert!(broker.bells_due().is_empty(), "not in the same turn");
+    // A publish this subscription does not match leaves it alone.
+    publish(&mut broker, "b", 9, 1, false);
+    assert!(broker.bells_due().is_empty());
+    assert_eq!(broker.subscriptions[1].id, other);
+    // One it matches re-arms it, once.
+    publish(&mut broker, "a", 9, 1, false);
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    publish(&mut broker, "a", 9, 1, false);
+    assert!(broker.bells_due().is_empty());
+    broker.unring_on_publish(99);
 }

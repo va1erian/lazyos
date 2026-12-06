@@ -36,6 +36,8 @@ extern crate alloc;
 mod filter;
 #[path = "messengerd/handlers.rs"]
 mod handlers;
+#[path = "messengerd/reply.rs"]
+mod reply;
 #[path = "messengerd/soak.rs"]
 mod soak;
 #[path = "messengerd/wire.rs"]

@@ -265,7 +265,11 @@ impl<B: Copy> Broker<B> {
         for index in 0..self.subscriptions.len() {
             if self.subscriptions[index].filter.matches(topic) {
                 matched += 1;
-                self.subscriptions[index].matched += 1;
+                let sub = &mut self.subscriptions[index];
+                sub.matched += 1;
+                if core::mem::take(&mut sub.rearm) {
+                    sub.rung = false;
+                }
                 self.deliver(index, event.clone());
             }
         }
