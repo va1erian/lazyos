@@ -55,8 +55,8 @@ const QEMU: u16 = 0x1234;
 const INTEL: u16 = 0x8086;
 const HD620: u16 = 0x5916;
 
-/// Intel UHD Graphics, Alder Lake-UP3 GT1 (`8086:46b3`, display version 13:
-/// the CHUWI LarkBox X of `docs/compat/alderlake/`), BAR0 (GTTMMADR, 16 MiB):
+/// Intel UHD Graphics, Alder Lake-UP3 GT1 (`8086:46b3`, display version 13),
+/// BAR0 (GTTMMADR, 16 MiB):
 /// the display registers only, and the global GTT at 8 MiB.
 ///
 /// Offsets are the display 13 map as `i915` names it (its HDMI output is

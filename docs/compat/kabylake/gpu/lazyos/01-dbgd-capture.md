@@ -27,8 +27,8 @@ Host bridge `8086:5904`: `MCHBAR` `0xfed10001`, `TOLUD` (`0xBC`) `0xc0000001`,
 ## The firmware's display path
 
 pipe A -> transcoder A -> DDI B -> **HDMI**, from **DPLL1**, at 2560x1440
-**59.95 Hz** (CVT reduced blanking): the same mode the Alder Lake box's GOP
-sets (`../../../alderlake/gpu/lazyos/`).
+**59.95 Hz** (CVT reduced blanking): the same mode the (retired) Alder Lake box's GOP
+sets (`libs/intelgfx/testdata/alderlake/`).
 
 | What | Register | Value | Meaning |
 |---|---|---|---|

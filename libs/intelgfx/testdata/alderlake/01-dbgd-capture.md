@@ -1,6 +1,6 @@
 # Alder Lake box under LazyOS: what `dbgd` read (2026-10-19)
 
-The first LazyOS boots of the LarkBox X (`../../README.md`), read over `dbgd`
+The first LazyOS boots of an Alder Lake mini PC (i3-1220P, since retired), read over `dbgd`
 (`tools/dbg/dbgctl.py --host <box>`). The first stick
 (`--desktop --dbgd-control --usb-image`) gave the 64-byte PCI header and the
 logs; the second (the same plus `--dbgd-mmio`, with the `8086:46b3` ranges of
@@ -73,7 +73,7 @@ seen through the aperture at `GMADR` + 0 (`0x40_0000_0000`).
 |---|---|---|
 | Refresh, pixel clock | 59.95 Hz, 241.5 MHz (CVT-RB) | 70 Hz, 277.82 MHz |
 | PLL | DPLL1 | DPLL0 |
-| CDCLK | 652.8 MHz | (see `../03-dri*-i915_*`) |
+| CDCLK | 652.8 MHz | (from the Linux i915 debugfs dump, not kept) |
 | Plane format | XRGB8888, linear | `AB30` (10 bpc), Y-tiled through a DPT |
 | Infoframes | AVI | GCP, AVI, SPD |
 | DMC | not loaded | `adlp_dmc.bin` 2.20 |

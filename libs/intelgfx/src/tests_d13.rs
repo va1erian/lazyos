@@ -1,5 +1,5 @@
 //! `d13` against the Alder Lake box's own registers as its UEFI GOP left
-//! them, read over `dbgd` (`docs/compat/alderlake/gpu/lazyos/`, decoded by
+//! them, read over `dbgd` (`testdata/alderlake/`, decoded by
 //! hand in `01-dbgd-capture.md`): 2560x1440 CVT-RB at 59.95 Hz on pipe A,
 //! transcoder A, DDI B (HDMI), clocked by DPLL1.
 
@@ -9,8 +9,8 @@ use crate::mmio::FakeMmio;
 use crate::regs::{self, plane_ctl, DdiMode};
 use alloc::vec::Vec;
 
-const REGS: &str = include_str!("../../../docs/compat/alderlake/gpu/lazyos/02-mmio-gop.txt");
-const GGTT: &str = include_str!("../../../docs/compat/alderlake/gpu/lazyos/03-ggtt-scanout.txt");
+const REGS: &str = include_str!("../testdata/alderlake/02-mmio-gop.txt");
+const GGTT: &str = include_str!("../testdata/alderlake/03-ggtt-scanout.txt");
 
 /// A register file holding every `0xOFFSET 0xVALUE` line of a `dbgd`
 /// capture (the dumps leave zero dwords out: an absent offset reads 0, as it
