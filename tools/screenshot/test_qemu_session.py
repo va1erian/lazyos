@@ -208,6 +208,13 @@ class SerialOccurrenceTests(unittest.TestCase):
             serial = qemu_session.SerialLog(write_log(Path(work), "UP:PASS\n"), [], lambda: 0)
             self.assertGreaterEqual(serial.wait_for("UP:PASS", timeout=1), 0)
 
+    def test_a_probe_poll_gets_the_final_log_once_then_fails(self):
+        with tempfile.TemporaryDirectory() as work:
+            serial = qemu_session.SerialLog(write_log(Path(work), "UI:RECT\n"), [], lambda: 0)
+            self.assertEqual(serial.live_text(), "UI:RECT\n")
+            with self.assertRaises(qemu_session.StepFailed):
+                serial.live_text()
+
 
 class OccurrenceValidationTests(unittest.TestCase):
     def run_step(self, occurrence):

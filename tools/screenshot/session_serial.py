@@ -21,12 +21,22 @@ class SerialLog:
         # QEMU's exit status (``Popen.poll``), None while it runs: a dead
         # QEMU prints nothing more, so a gate fails now, not at its timeout.
         self.exited = exited
+        self.final_read = False
 
     def text(self) -> str:
         try:
             return self.path.read_bytes().decode("utf-8", errors="replace")
         except OSError:
             return ""
+
+    def live_text(self) -> str:
+        """[`text`] for a caller that polls it (a probe name's ``UI:`` line):
+        once QEMU has exited and the final log was returned, raise instead."""
+        status = self.exited()
+        if status is not None and self.final_read:
+            raise StepFailed(f"QEMU exited (status {status}) while waiting on serial")
+        self.final_read = status is not None
+        return self.text()
 
     def size(self) -> int:
         return len(self.text())

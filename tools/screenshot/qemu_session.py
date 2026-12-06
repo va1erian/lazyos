@@ -171,7 +171,7 @@ def perform(qmp: Qmp, action: str, step: dict, serial: SerialLog | None = None,
         x, y = step["mouse_abs"]
         qmp.mouse_abs(x, y)
     elif action in ("click_at", "move_to"):
-        point(qmp, step, action, serial.text if serial else (lambda: ""), timeout)
+        point(qmp, step, action, serial.live_text if serial else (lambda: ""), timeout)
 
 
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -370,7 +370,8 @@ def main() -> int:
                                  data_disk, home_disk=home_disk, smp=args.smp)
     print(f"launching: {' '.join(command)}", flush=True)
     # QEMU's own output (a crash, a refused option) beside the serial log.
-    proc = subprocess.Popen(command, stdout=(out_dir / "qemu.log").open("wb"), stderr=subprocess.STDOUT)
+    with (out_dir / "qemu.log").open("wb") as qemu_log:
+        proc = subprocess.Popen(command, stdout=qemu_log, stderr=subprocess.STDOUT)
 
     screenshots: list[str] = []
     timeline: list[dict] = []

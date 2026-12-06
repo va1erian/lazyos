@@ -3,7 +3,7 @@
 (docs/grub-install-plan.md I3).
 
 1. **Build** the desktop stick image (``run_demo.py --desktop --usb-image
-   --autologin user --build-only`` with the Terminal autostarted) and the
+   --no-webd --autologin user --build-only`` with the Terminal autostarted) and the
    host ``lazyos-install`` with its ``testdisk`` helper.
 2. **Disk**: a Linux-shaped GPT disk (``testdisk disk``: a FAT32 ESP, a
    Linux root stand-in, ``lazyos-system``, ``lazyos-home``) and a loader on
@@ -191,14 +191,18 @@ def qemu_disk_args(disk: Path, firmware: tuple[Path, Path], out: Path, name: str
 
 
 @functools.cache
-def irqchip_args(accel: str, qemu: str | None) -> tuple[str, ...]:
+def session_accel(accel: str, qemu: str | None) -> str:
+    """`--accel` resolved once, so every session and `irqchip_args` agree."""
+    return qemu_qmp.resolve_accel(accel, qemu_qmp.find_qemu(qemu))
+
+
+def irqchip_args(accel: str) -> tuple[str, ...]:
     """Under KVM, the PIT and PIC emulated by QEMU, not the kernel. OVMF ticks
     on the 8254 through the 8259 (LVT0 ExtINT); on ubuntu-latest's nested AMD
     hosts KVM's in-kernel pair loses those ticks, OVMF's timer events stop and
     a boot hangs (GRUB's countdown frozen at 1s) in a third of boots. Split
     keeps the local APIC in KVM; 30 of 30 boots passed with it."""
-    kvm = qemu_qmp.resolve_accel(accel, qemu_qmp.find_qemu(qemu)) == "kvm"
-    return ("-machine", "pc,kernel-irqchip=split") if kvm else ()
+    return ("-machine", "pc,kernel-irqchip=split") if accel == "kvm" else ()
 
 
 def session(args, name: str, steps: list[dict], extra: list[str], out: Path,
@@ -208,12 +212,13 @@ def session(args, name: str, steps: list[dict], extra: list[str], out: Path,
     run_dir.mkdir(parents=True)
     script = out / f"{name}.json"
     script.write_text(json.dumps(steps, indent=1), encoding="utf-8")
+    accel = session_accel(args.accel, args.qemu)
     command = [sys.executable, ROOT / "tools/screenshot/qemu_session.py",
-               "--accel", args.accel, "--memory", args.memory,
+               "--accel", accel, "--memory", args.memory,
                "--timeout", str(args.timeout), "--wait-timeout", str(args.timeout),
                "--out", run_dir, "--script", script, "--fail-on", fail_on,
                ] + (["--qemu", args.qemu] if args.qemu else []) + [
-               f"--extra-arg={arg}" for arg in irqchip_args(args.accel, args.qemu) + tuple(extra)]
+               f"--extra-arg={arg}" for arg in irqchip_args(accel) + tuple(extra)]
     started = time.time()
     output = run(command, log=out / f"{name}.session.log", check=False)
     say(f"{name}: session finished in {time.time() - started:.0f} s")
