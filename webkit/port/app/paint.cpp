@@ -15,10 +15,12 @@
 // process that came back and anything the rules cannot tell as a scroll and rectangles is a whole
 // frame (ViewSink::frame), as every paint used to be.
 //
-// Two bitmaps per view: WebKit paints into `paint.target`, BGRA as Skia makes it, and what the owner
-// gets (`View::pixels`) is opaque RGBA converted from it, rectangle by rectangle. Only the rectangles of
-// a delta are read from `View::pixels`, so it need not scroll with the picture. Everything a view
-// paints with lives in its PaintState, so any number of views paint independently.
+// WebKit paints into `paint.target`, BGRA as Skia makes it. An owner that converts where the pixels land
+// (webd: straight into the client's slot, ViewSink::frameBgra and frameDeltaBgra) is handed that bitmap
+// itself, so a whole frame is read once on its way to the client (docs/perf/sweep-2026-12-06/web.md,
+// finding 2). Any other owner gets opaque RGBA converted into `View::pixels`, made only for such an owner;
+// only the rectangles of a delta are read from it, so it need not scroll with the picture. Everything a
+// view paints with lives in its PaintState, so any number of views paint independently.
 //
 // In an image built with the UI probe, `<profile>/paint-mode` (a file; absent means "fast:33") picks
 // the path, for comparing them in one image: "legacy" paints and converts the whole view on every
@@ -139,6 +141,8 @@ struct Stats {
     long long wkMaxUs { 0 };
     long long pixels { 0 };
     long long clearUs { 0 }, paintUs { 0 }, swizzleUs { 0 }, postUs { 0 }, maxUs { 0 }, totalUs { 0 };
+    // Whole frames only: from the start of the paint until the owner has the frame (the `fullus=` average).
+    long long fullUs { 0 };
     // The check's own work (probe images only, "the check" below): its shadow copies and whole paints.
     // Counted apart from `postUs` and the total, so the stages say what a production image pays.
     long long verifyUs { 0 };
@@ -242,12 +246,12 @@ void report(View& v, long long now)
     if (stats.paints || stats.needs || stats.wheels || stats.mice || stats.bands) {
         say("INFO:PAINT:mode=%s:n=%ld:needs=%ld:px=%lld:clear=%lld:wk=%lld:swz=%lld:post=%lld:avg=%lld:max=%lld:lat=%lld:"
             "wheel=%ld:mouse=%ld:w2d=%lld/%lld:full=%ld:delta=%ld:scroll=%ld:checks=%ld:bad=%ld:wkcalls=%ld:wkmax=%lld:bands=%ld:"
-            "ver=%lld",
+            "ver=%lld:fullus=%lld",
             mode().legacy ? "legacy" : "fast", stats.paints, stats.needs, stats.pixels, stats.clearUs, stats.paintUs,
             stats.swizzleUs, stats.postUs, stats.paints ? stats.totalUs / stats.paints : 0LL, stats.maxUs,
             stats.maxLatencyUs, stats.wheels, stats.mice, stats.w2dCount ? stats.w2dSumUs / stats.w2dCount : 0LL,
             stats.w2dMaxUs, stats.fulls, stats.deltas, stats.scrolls, stats.checks, stats.bad, stats.wkCalls, stats.wkMaxUs, stats.bands,
-            stats.verifyUs);
+            stats.verifyUs, stats.fulls ? stats.fullUs / stats.fulls : 0LL);
         unsigned long long wk[8] = { 0 };
         WKPageGetPaintStats(wk, 8);
         say("INFO:WKPAINT:calls=%llu:total=%llu:wrap=%llu:endprint=%llu:area=%llu:snapshot=%llu:draw=%llu:whole=%llu", wk[0] - lastWk[0],
@@ -310,13 +314,20 @@ void shadowScroll(View& v, int sx, int sy, int sw, int sh, int dx, int dy)
     }
 }
 
+// The rectangle as the owner got it, converted again from what WebKit painted (the owner may never have
+// had an RGBA copy of it here).
 void shadowRect(View& v, const Damage& r)
 {
-    Shadow& shadow = ps(v).shadow;
-    const size_t stride = static_cast<size_t>(v.width) * 4;
-    for (int y = r.y0; y < r.y1; ++y)
-        memcpy(shadow.picture.data() + y * stride + static_cast<size_t>(r.x0) * 4, v.pixels.data() + y * stride + static_cast<size_t>(r.x0) * 4,
-            static_cast<size_t>(r.x1 - r.x0) * 4);
+    convertRect(ps(v).paint.target.data(), ps(v).shadow.picture.data(), v.width * 4, r);
+}
+
+// The bitmap an owner without ViewSink::frameBgra gets, made the first time one needs it (white, as the
+// page's uncovered parts are).
+std::vector<uint8_t>& ownerPixels(View& v, size_t bytes)
+{
+    if (v.pixels.size() != bytes)
+        v.pixels.assign(bytes, 0xff);
+    return v.pixels;
 }
 
 // A whole paint against the shadow; true when they agree.
@@ -374,10 +385,10 @@ void paintNow(void* context)
     if (legacy && plan != ViewSink::kPaintNothing)
         plan = ViewSink::kPaintFull;
     if (paint.width != v.width || paint.height != v.height || paint.target.size() != bytes) {
-        // A new size: both bitmaps start white (what the page does not cover is white, never
+        // A new size: the bitmap starts white (what the page does not cover is white, never
         // see-through), once and not on every paint, and the owner gets the whole of it.
         paint.target.assign(bytes, 0xff);
-        v.pixels.assign(bytes, 0xff);
+        std::vector<uint8_t>().swap(v.pixels);
         paint.width = v.width;
         paint.height = v.height;
         plan = ViewSink::kPaintFull;
@@ -405,23 +416,34 @@ void paintNow(void* context)
         t2 = nowUs();
         ++stats.wkCalls;
         stats.wkMaxUs = std::max(stats.wkMaxUs, t2 - t1);
-        if (legacy)
-            convertBytes(paint.target.data(), v.pixels.data(), bytes);
-        else
-            convertRect(paint.target.data(), v.pixels.data(), v.width * 4, whole);
-        t3 = nowUs();
-        v.sink->frame(v.pixels.data(), v.width, v.height);
+        // An owner that converts where the pixels land takes the bitmap as it is (the stage `swz` is then
+        // that conversion into the client's slot, and `post` nearly nothing).
+        const bool direct = v.sink->frameBgra(paint.target.data(), static_cast<size_t>(v.width) * 4, v.width, v.height);
+        if (direct) {
+            t3 = nowUs();
+        } else {
+            std::vector<uint8_t>& pixels = ownerPixels(v, bytes);
+            if (legacy)
+                convertBytes(paint.target.data(), pixels.data(), bytes);
+            else
+                convertRect(paint.target.data(), pixels.data(), v.width * 4, whole);
+            t3 = nowUs();
+            v.sink->frame(pixels.data(), v.width, v.height);
+        }
+        stats.fullUs += nowUs() - t0;
         painted = static_cast<long long>(v.width) * v.height;
         ++stats.fulls;
         if (mode().verify) {
             const long long a = nowUs();
-            state.shadow.picture = v.pixels;
+            state.shadow.picture.resize(bytes);
+            convertRect(paint.target.data(), state.shadow.picture.data(), v.width * 4, whole);
             state.shadow.deltasSinceCheck = 0;
             verifyUs += nowUs() - a;
         }
     } else {
         // The rectangles of the plan, painted from WebKit's backing store (which has already moved
-        // what scrolled) and converted where they are.
+        // what scrolled). An owner that converts where the pixels land reads them from that bitmap;
+        // any other gets them converted into View::pixels, where they are.
         long long paintUs = 0, convertUs = 0;
         for (int i = 0; i < count; ++i) {
             const Damage r { rects[4 * i], rects[4 * i + 1], rects[4 * i] + rects[4 * i + 2], rects[4 * i + 1] + rects[4 * i + 3] };
@@ -429,17 +451,26 @@ void paintNow(void* context)
             WKPagePaint(v.page, paint.target.data(), WKSizeMake(v.width, v.height),
                 WKRectMake(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0));
             const long long b = nowUs();
-            convertRect(paint.target.data(), v.pixels.data(), v.width * 4, r);
-            const long long c = nowUs();
-            paintUs += b - a, convertUs += c - b;
+            paintUs += b - a;
             ++stats.wkCalls;
             stats.wkMaxUs = std::max(stats.wkMaxUs, b - a);
             painted += static_cast<long long>(r.x1 - r.x0) * (r.y1 - r.y0);
         }
         const bool moved = scroll[2] > 0 && scroll[3] > 0 && (scroll[4] || scroll[5]);
+        const int* shift = moved ? scroll : nullptr;
+        int answer = v.sink->frameDeltaBgra(paint.target.data(), static_cast<size_t>(v.width) * 4, v.width, v.height, shift, rects, count);
+        if (answer < 0) {
+            const long long a = nowUs();
+            std::vector<uint8_t>& pixels = ownerPixels(v, bytes);
+            for (int i = 0; i < count; ++i)
+                convertRect(paint.target.data(), pixels.data(), v.width * 4,
+                    Damage { rects[4 * i], rects[4 * i + 1], rects[4 * i] + rects[4 * i + 2], rects[4 * i + 1] + rects[4 * i + 3] });
+            convertUs = nowUs() - a;
+            answer = v.sink->frameDelta(pixels.data(), v.width, v.height, shift, rects, count);
+        }
         t2 = t1 + paintUs;
         t3 = t2 + convertUs;
-        refused = v.sink->frameDelta(v.pixels.data(), v.width, v.height, moved ? scroll : nullptr, rects, count) != 0;
+        refused = answer != 0;
         ++stats.deltas;
         if (moved)
             ++stats.scrolls;
