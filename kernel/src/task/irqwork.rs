@@ -31,6 +31,10 @@ pub fn at_syscall_exit() {
         crate::input::ps2::dispatch();
     }
     // Deadlines and timers that came due while the window's tick could not
-    // expire them; this also re-arms the deadline timer.
-    super::expire_due();
+    // expire them; this also re-arms the deadline timer. Not while the tick
+    // line is masked: whoever masked it holds expiry off, which the deadline
+    // timer's handler (`arch::event_timer::handler`) respects too.
+    if !crate::arch::irqchip::is_masked(0) {
+        super::expire_due();
+    }
 }

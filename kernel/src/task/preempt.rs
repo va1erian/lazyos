@@ -374,6 +374,10 @@ pub fn exit_cpu() -> ! {
 /// run.
 #[no_mangle]
 extern "C" fn linux_syscall_return() {
+    // Unconditional, unlike the pass `at_syscall_exit` makes: a line can be
+    // latched with no window on this CPU (another CPU's interrupt), and the
+    // Linux path has no service on entry as the native gate does. When a
+    // window did latch, that second pass finds nothing pending.
     crate::dev::intx::service();
     super::irqwork::at_syscall_exit();
     syscall_return_point();
