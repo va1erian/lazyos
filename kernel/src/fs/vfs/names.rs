@@ -57,6 +57,7 @@ impl Vfs {
     /// Remove a regular file. The parent needs write permission and the sticky
     /// bit protects entries in shared directories.
     pub fn unlink(&self, id: Id, path: &str) -> Result<(), FsError> {
+        let _names = self.names_exclusive(path);
         let path = Path::parse(path);
         if path.is_root() {
             return Err(FsError::Access);
@@ -72,6 +73,7 @@ impl Vfs {
     /// Remove an empty directory. The parent needs write permission and the
     /// sticky bit protects entries in shared directories.
     pub fn rmdir(&self, id: Id, path: &str) -> Result<(), FsError> {
+        let _names = self.names_exclusive(path);
         let path = Path::parse(path);
         if path.is_root() {
             return Err(FsError::Access);
@@ -107,6 +109,7 @@ impl Vfs {
     /// Rename `from` to `to` within one mount. Both parent directories need
     /// write permission and the sticky bit applies to both sides.
     pub fn rename(&self, id: Id, from: &str, to: &str) -> Result<(), FsError> {
+        let _names = self.names_exclusive(to);
         let from = Path::parse(from);
         let to = Path::parse(to);
         if from.is_root() || to.is_root() {

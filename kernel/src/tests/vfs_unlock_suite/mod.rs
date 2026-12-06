@@ -20,6 +20,7 @@
 mod cross;
 mod layout;
 mod names;
+mod names_soak;
 mod stale;
 mod threads;
 mod walk;
@@ -91,6 +92,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "vfs_unlock_unlink_waits_for_open",
         names::unlink_waits_for_open,
     ),
+    ("vfs_unlock_names_lock_soak", names_soak::names_lock_soak),
     ("vfs_unlock_soak_stalled_mount", threads::soak_stalled_mount),
 ];
 

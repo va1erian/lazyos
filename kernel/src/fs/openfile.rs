@@ -170,6 +170,15 @@ impl Inode {
         }
     }
 
+    /// Run `op` on the file's current name with the names of its filesystem
+    /// held shared (`names_shared`): the name is read again under the hold,
+    /// so no rename moves it between reading it and the call, which would
+    /// put the operation on whatever took the old name.
+    fn named<T>(&self, op: impl FnOnce(&str) -> Result<T, FsError>) -> Result<T, FsError> {
+        let _names = names_shared(&self.name()?);
+        op(&self.name()?)
+    }
+
     /// Whether `path` is the file's current name.
     fn is_named(&self, path: &str) -> bool {
         let names = self.names.lock();
@@ -341,7 +350,7 @@ impl OpenFile {
     pub fn stat(&self) -> Result<Meta, FsError> {
         let mut meta = match &self.inode.node {
             Some(node) => node.stat(),
-            None => super::abi_stat(Id::ROOT, &self.inode.name()?),
+            None => self.inode.named(|path| super::abi_stat(Id::ROOT, path)),
         }?;
         if self.inode.orphan.load(Ordering::Relaxed) {
             meta.nlink = meta.nlink.saturating_sub(1);
@@ -361,7 +370,9 @@ impl OpenFile {
     fn read_raw(&self, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
         match &self.inode.node {
             Some(node) => node.read(offset, buf),
-            None => super::abi_read_at(Id::ROOT, &self.inode.name()?, offset, buf),
+            None => self
+                .inode
+                .named(|path| super::abi_read_at(Id::ROOT, path, offset, buf)),
         }
     }
 
@@ -369,7 +380,9 @@ impl OpenFile {
     /// of the path is refreshed afterwards, as a write by path does.
     pub fn write_at(&self, offset: u64, data: &[u8]) -> Result<usize, FsError> {
         let Some(node) = &self.inode.node else {
-            let written = super::abi_write(Id::ROOT, &self.inode.name()?, offset, data)?;
+            let written = self
+                .inode
+                .named(|path| super::abi_write(Id::ROOT, path, offset, data))?;
             self.inode.cache.update(offset, &data[..written]);
             return Ok(written);
         };
@@ -390,7 +403,8 @@ impl OpenFile {
     /// metadata of the path is refreshed afterwards, as a write by path does.
     pub fn truncate(&self, size: u64) -> Result<(), FsError> {
         let Some(node) = &self.inode.node else {
-            super::abi_truncate(Id::ROOT, &self.inode.name()?, size)?;
+            self.inode
+                .named(|path| super::abi_truncate(Id::ROOT, path, size))?;
             self.inode.truncated(size);
             return Ok(());
         };
@@ -412,7 +426,9 @@ impl OpenFile {
         self.writeback(0, u64::MAX / pagecache::PAGE)?;
         match &self.inode.node {
             Some(node) => node.flush(),
-            None => super::abi_flush(Id::ROOT, &self.inode.name()?, false),
+            None => self
+                .inode
+                .named(|path| super::abi_flush(Id::ROOT, path, false)),
         }
     }
 

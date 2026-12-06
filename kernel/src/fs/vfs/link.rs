@@ -32,6 +32,7 @@ use super::{
 impl Vfs {
     /// Give the regular file at `existing` the name `new`, as `id`.
     pub fn link(&self, id: Id, existing: &str, new: &str) -> Result<(), FsError> {
+        let _names = self.names_exclusive(new);
         let old = Path::parse(existing);
         let new = Path::parse(new);
         if new.is_root() {

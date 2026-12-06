@@ -301,9 +301,9 @@ while open reports `0`.
   such a name drops that link the same way, and a `rename` between two names
   of one file is a no-op that keeps both (POSIX) and moves no open file's
   name. Each decision and its change run under a lock of the filesystem
-  holding the name (`openfile::names_lock`; filesystems without links take
-  none, so a user-space filesystem's round trip holds up no other mount), so
-  two unlinks of a file's two names cannot both see the other and free an
+  holding the name (`openfile::names_lock`, the filesystem instance's names
+  lock described under "The mount table lock"; one mount's round trip holds
+  up no other mount), so two unlinks of a file's two names cannot both see the other and free an
   open file. An entry left by a file deleted behind the registry (a native
   unlink) never hides the file that reused its inode number: every open file
   is compared by generation.
@@ -312,9 +312,9 @@ Not done: `fchmod`/`fchown`/`futimens` on a descriptor whose name went while
 another remains answer `ENOENT` (attribute changes are made by name; the
 registry knows no current name of it); the native mount table's cached count
 of a file's *other* names can lag after an unlink through the Linux table;
-the kernel suite runs its cases on one task with the scheduler stopped, so
-the race the lock closes (two tasks unlinking two names at once) has no
-test of its own. Tests: `linux_link_*` and `fs_ramfs_link_*`/`fs_ramfs_dir_link_counts`
+two tasks unlinking two names at once has no test of its own (the names
+lock's own soak, `vfs_unlock_names_lock_soak`, races exclusive holders
+against shared ones). Tests: `linux_link_*` and `fs_ramfs_link_*`/`fs_ramfs_dir_link_counts`
 (`tests/ext2_suite/data_fds/links/`), `linux_filemap_cache_body_blob_links` (WebKit's blob
 sequence), `confine_every_vfs_entry_point`, the
 `hardlink` ABI fixture, and `cargo test -p ext2fs link`.
@@ -418,10 +418,11 @@ Unmount is lazy, like Linux's `MNT_DETACH`: the mount leaves the table at
 once, a call already pinned finishes against its `Arc` (a departed FUSE mount
 fails it through `fuse::provider_gone`), and the filesystem is dropped with
 its last pin. What is no longer atomic on an opted-in mount: a
-check-then-act sequence (stat, then write), and, since the call is made by
-path, the permission walk and the call: a rename queued between them can put
-another file under the checked name. Both were already possible across the
-two tables, which mount the same volumes.
+check-then-act sequence of two calls (stat, then write), as across the two
+tables, which mount the same volumes. Within one operation the names lock
+keeps the permission walk and the call together, and an open file without a
+node (FUSE) runs each operation by its name under that lock
+(`Inode::named`), so it never acts on whatever took its old name.
 
 Whole-mount work runs outside the table as well: `Vfs::sync_all`, the
 flusher's writeback and `flush` take the table only to copy the list of
@@ -445,8 +446,12 @@ table any more. Waits for a table or an ext2 gate of 1 ms or more print
 `FS:WAIT lock=vfs|abi-vfs|ext2 us=.. task=.. holder=..` (budgeted), and
 the flusher prints the running totals as one `FS:WAITS` line every 30 s.
 Tests: `vfs_unlock_suite` (a stub filesystem that stalls or re-enters the
-VFS; mount churn under walkers; a soak with leak checks) and
-`fuse_daemon_served_with_tables_free`.
+VFS; mount churn under walkers; a soak with leak checks; a non-root walk
+across a remount to another user's `0700` root, `layout.rs`; lookups parked
+across or straddling a mutation and two writers on one file, `stale.rs`; a
+rename and an unlink waiting for the names lock, `names.rs`, and its soak,
+`names_soak.rs`), `fuse_daemon_served_with_tables_free` and
+`fuse_queued_requests_outwait_a_slow_daemon`.
 
 **Two mount tables** (`mod.rs`, `mounts.rs`, issue #136)
 

@@ -416,25 +416,24 @@ impl Inode {
     }
 
     /// Write `data` at `offset` by the name the file has when the write
-    /// lands: the names are held shared first, so no rename moves the name
-    /// between reading it and writing (which would put this file's pages
-    /// into whatever took the old name).
+    /// lands ([`Inode::named`]).
     fn write_named(&self, offset: u64, data: &[u8]) -> Result<usize, FsError> {
-        let _names = super::names_shared(&self.name()?);
-        write_by_name(&self.name()?, offset, data)
+        self.named(|path| write_by_name(path, offset, data))
     }
 
     fn read_raw(&self, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
         match &self.node {
             Some(node) => node.read(offset, buf),
-            None => crate::fs::abi_read_at(Id::ROOT, &self.name()?, offset, buf),
+            None => self.named(|path| crate::fs::abi_read_at(Id::ROOT, path, offset, buf)),
         }
     }
 
     pub(super) fn size(&self) -> Result<u64, FsError> {
         match &self.node {
             Some(node) => node.stat().map(|meta| meta.size),
-            None => crate::fs::abi_stat(Id::ROOT, &self.name()?).map(|meta| meta.size),
+            None => self
+                .named(|path| crate::fs::abi_stat(Id::ROOT, path))
+                .map(|meta| meta.size),
         }
     }
 }
