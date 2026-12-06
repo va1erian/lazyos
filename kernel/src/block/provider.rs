@@ -49,6 +49,7 @@ pub(crate) mod readcache;
 mod request;
 pub mod sys;
 pub mod test_clock;
+mod vectored;
 
 use alloc::vec::Vec;
 use spin::Mutex;
