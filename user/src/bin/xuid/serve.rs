@@ -281,8 +281,7 @@ impl wire::Server for Compositor {
     fn activate_surface(&mut self, cx: &Caller, id: u64) -> Result<(), Fault> {
         self.require_shell(cx)?;
         self.window_arg(id)?;
-        self.restore_and_focus(id);
-        self.repaint_full();
+        self.focus_and_repaint(id);
         Ok(())
     }
 

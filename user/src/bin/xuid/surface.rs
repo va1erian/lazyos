@@ -9,7 +9,7 @@ use user::messenger::display::{wire, Rect};
 use super::geometry::SizeHints;
 use super::present::Mapping;
 
-use super::theme::{border, button, button_gap, button_margin, title_h};
+use super::theme::{border, button, button_gap, button_margin, px, title_h};
 
 /// One composited window.
 pub(super) struct Surface {
@@ -113,6 +113,22 @@ impl Surface {
     /// The title-bar rectangle.
     pub(super) fn title_bar(&self) -> Rect {
         Rect::new(self.x, self.y, self.w + border() * 2, title_h())
+    }
+
+    /// The pixels of the window frame whose colour follows the focus: the
+    /// title bar with its separator line, and the border lines down both sides
+    /// and along the bottom, as `draw_surface` paints them. Disjoint.
+    pub(super) fn chrome_rects(&self) -> [Rect; 4] {
+        let window = self.window();
+        let line = px(1);
+        let top = title_h() + line;
+        let side_h = window.h - top - line;
+        [
+            Rect::new(window.x, window.y, window.w, top),
+            Rect::new(window.x, window.y + top, line, side_h),
+            Rect::new(window.x + window.w - line, window.y + top, line, side_h),
+            Rect::new(window.x, window.y + window.h - line, window.w, line),
+        ]
     }
 
     /// The content (app pixel) rectangle; client coordinates are relative to

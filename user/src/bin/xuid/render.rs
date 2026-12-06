@@ -214,7 +214,7 @@ fn draw_chromeless(screen: &mut Canvas, surface: &Surface, clip: Rect) {
 
 /// The Alt+Tab panel rectangle centered on a screen of `dims`, or `None` when
 /// the cycle is empty (nothing is drawn).
-fn alt_tab_panel(dims: (i32, i32), surfaces: &[Surface], tab: &AltTab) -> Option<Rect> {
+pub(super) fn alt_tab_panel(dims: (i32, i32), surfaces: &[Surface], tab: &AltTab) -> Option<Rect> {
     let (screen_w, screen_h) = dims;
     let rows = tab.order.len().min(12);
     if rows == 0 {

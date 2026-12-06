@@ -45,12 +45,20 @@ impl Compositor {
         if !surface.is_window() || title.is_empty() || title == surface.title {
             return Ok(());
         }
+        // The Alt+Tab panel is as wide as its longest title.
+        let panel_before = self.open_alt_tab_rect();
         if let Some(surface) = self.surfaces.iter_mut().find(|s| s.id == id) {
             surface.title = title;
         }
         self.notify_surface(id, wire::CHANGE_TITLE);
-        // The title bar and the Alt+Tab list show it.
-        self.repaint_full();
+        // The title bar and the Alt+Tab list show it: repaint just those.
+        if let Some(bar) = surface_by_id(&self.surfaces, id)
+            .filter(|surface| !surface.minimized)
+            .map(|surface| surface.title_bar())
+        {
+            self.repaint(bar);
+        }
+        self.repaint_alt_tab(panel_before);
         Ok(())
     }
 }

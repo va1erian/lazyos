@@ -55,7 +55,11 @@ impl Compositor {
                 if self.focused != before {
                     self.notify_focus();
                 }
-                self.repaint_full();
+                // The target may have been covered or hidden, so its whole
+                // window repaints; the window that lost focus, its frame only.
+                if let Some(id) = self.focused {
+                    self.repaint_focus_change(id, before, true);
+                }
             }
             return;
         }
@@ -98,8 +102,9 @@ impl Compositor {
     /// drop. Returns whether the compositor consumed the key.
     fn escape_pressed(&mut self) -> bool {
         // Escape closes the Alt+Tab overlay first...
-        if self.alt_tab.take().is_some() {
-            self.repaint_full();
+        if let Some(tab) = self.alt_tab.take() {
+            let panel = self.alt_tab_rect(&tab);
+            self.repaint_closed_alt_tab(panel);
             return true;
         }
         // ...then it is the Ctrl+Esc start-menu chord...

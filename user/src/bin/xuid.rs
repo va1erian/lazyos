@@ -142,6 +142,8 @@ mod opening;
 mod origin;
 #[path = "xuid/panelkeys.rs"]
 mod panelkeys;
+#[path = "xuid/partial.rs"]
+mod partial;
 #[path = "xuid/pointer_feed.rs"]
 mod pointer_feed;
 #[path = "xuid/powerfeed.rs"]
