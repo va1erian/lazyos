@@ -335,13 +335,13 @@ pub fn state() -> (u64, u64, u64, u8) {
 }
 
 /// Test hook: switch a running merged timer to `to` (`TscDeadline` only
-/// where CPUID reports it, never `Periodic`); returns whether it switched.
-/// Boot CPU, interrupts off.
+/// where boot could pick it: CPUID and no erratum; never `Periodic`);
+/// returns whether it switched. Boot CPU, interrupts off.
 #[cfg(lazyos_tests)]
 pub fn switch_mode_for_test(to: Mode) -> bool {
     let supported = match to {
         Mode::Periodic => false,
-        Mode::TscDeadline => tsc_deadline_supported(),
+        Mode::TscDeadline => tsc_deadline_usable(),
         Mode::OneShot => true,
     };
     if !active() || !supported {

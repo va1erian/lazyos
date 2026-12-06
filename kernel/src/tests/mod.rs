@@ -329,11 +329,14 @@ pub fn run() -> ! {
     // `LAZYOS_TEST_FILTER=inet cargo build` (or `tools/test/run.py` with the
     // variable set) runs only the tests whose name contains the text, for a
     // quick turn while working on one subsystem. Commas separate
-    // alternatives (`deadline,timer`). Unset, everything runs.
+    // alternatives (`deadline,timer`); empty ones are ignored, so unset,
+    // empty or only commas runs everything.
     let filter = option_env!("LAZYOS_TEST_FILTER").unwrap_or("");
+    let parts = || filter.split(',').filter(|part| !part.is_empty());
+    let all = parts().next().is_none();
     for suite in SUITE {
         for (name, test) in *suite {
-            if !filter.split(',').any(|part| name.contains(part)) {
+            if !all && !parts().any(|part| name.contains(part)) {
                 continue;
             }
             crate::trace::test!("{name}:START");

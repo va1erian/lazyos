@@ -95,6 +95,12 @@ fn boot_choice() -> Result<(), String> {
         let mode = lapic::current_mode().ok_or("APIC tick without an APIC")?;
         let expected = timer_cal::lapic_count(info.clock_hz, lapic::DIVISOR).ok_or("bad count")?;
         use crate::arch::tick_timer::{self, Mode};
+        // The calibrated period (an AP's periodic tick) in every mode.
+        check!(
+            timer::ap_tick_count() == Some(expected),
+            "APIC tick count {:?} != {expected} ({mode:?})",
+            timer::ap_tick_count()
+        );
         if tick_timer::active() {
             // A merged tick (`tick_timer`) is re-armed each period: its LVT
             // carries the tick or the deadline vector, in the chosen mode.

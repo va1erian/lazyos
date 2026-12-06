@@ -92,7 +92,7 @@ fn modes() -> alloc::vec::Vec<Mode> {
         return alloc::vec::Vec::new();
     }
     let mut modes = alloc::vec![Mode::OneShot];
-    if tick_timer::tsc_deadline_supported() {
+    if tick_timer::tsc_deadline_usable() {
         modes.insert(0, Mode::TscDeadline);
     }
     modes

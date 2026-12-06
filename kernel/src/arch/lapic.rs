@@ -399,9 +399,10 @@ pub fn set_timer_lvt(vector: u8, tsc_deadline: bool) {
     if lvt & LVT_MODE_MASK == LVT_TSC_DEADLINE {
         disarm_tsc_deadline();
         // The disarm (a non-serializing WRMSR) must land before the LVT
-        // write below (an MMIO store in xAPIC mode) changes the vector.
-        // SAFETY: `mfence` only orders memory operations.
-        unsafe { core::arch::asm!("mfence", options(nostack, preserves_flags)) };
+        // write below changes the vector; MFENCE alone does not order a
+        // WRMSR, MFENCE then LFENCE does (Linux's `weak_wrmsr_fence`).
+        // SAFETY: `mfence; lfence` only orders memory operations.
+        unsafe { core::arch::asm!("mfence", "lfence", options(nostack, preserves_flags)) };
     } else {
         write(TIMER_INITIAL, 0);
     }
