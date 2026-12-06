@@ -27,9 +27,36 @@ use xui_core::app::Proxy;
 use xui_explorer::std_platform::{drop_into, DropReport, Intent};
 
 use super::ctx::Ctx;
+use xui_work::Queue;
+
 use super::deskscan::{scan, DirStamp, Job, Outcome, Scanner, Stamp};
 use super::desktop::DeskMsg;
 use super::services;
+
+/// One drop to carry out.
+#[derive(Clone)]
+pub struct DropJob {
+    paths: Vec<PathBuf>,
+    dir: PathBuf,
+    intent: Intent,
+}
+
+impl DropJob {
+    fn run(&self) -> DropReport {
+        drop_into(&self.paths, &self.dir, self.intent)
+    }
+}
+
+/// The drop worker's handler. A panic answers as a failure, so the worker
+/// lives on for the next drop.
+fn run_drop(job: DropJob) -> DeskMsg {
+    let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
+        .unwrap_or_else(|_| DropReport {
+            failed: vec![(job.dir.clone(), String::from("the copy panicked"))],
+            ..DropReport::default()
+        });
+    DeskMsg::Dropped(Box::new(report))
+}
 
 /// What the shell last saw of the folder.
 #[derive(Default)]
@@ -45,9 +72,9 @@ pub struct Watch {
     /// The worker that scans the folder off the UI thread, once the desktop
     /// window exists (before it, [`Ctx::reload_desktop`] scans inline).
     scanner: Option<Scanner>,
-    /// The desktop window's proxy, for the workers that answer as messages
-    /// (a drop's copy; the scan worker has its own).
-    proxy: Option<Proxy<DeskMsg>>,
+    /// The one worker that copies dropped files, in order: two drops of the
+    /// same file at once would race for the same free name in the folder.
+    drops: Option<Queue<DropJob>>,
     /// A scan is out; its answer arrives as [`DeskMsg::Scanned`].
     busy: bool,
     /// A registry re-read was asked for while a scan ran: run it when the
@@ -190,8 +217,8 @@ impl Ctx {
     /// Start the scan worker on the desktop window's proxy.
     pub fn start_scanner(&self, proxy: Proxy<DeskMsg>) {
         let mut desk = self.desk.borrow_mut();
-        desk.scanner = Scanner::start(proxy.clone());
-        desk.proxy = Some(proxy);
+        desk.drops = Queue::start(&proxy, "desk-drop", run_drop).ok();
+        desk.scanner = Scanner::start(proxy);
         // A scan the previous worker never answered (the window was rebuilt).
         desk.busy = false;
         desk.again = None;
@@ -252,25 +279,23 @@ impl Ctx {
             ctrl: held.ctrl,
             shift: held.shift,
         };
-        // Copying or moving files is I/O of any size: a worker does it and
-        // `drop_done` hears the answer. Without a window to answer (the
-        // desktop is not up yet) it runs here, as it did before.
-        let Some(proxy) = self.desk.borrow().proxy.clone() else {
-            return self.drop_done(drop_into(paths, &dir, intent));
+        // Copying or moving files is I/O of any size: the drop worker does
+        // it, one drop at a time, and `drop_done` hears the answer. Without
+        // a worker (the desktop is not up yet) it runs here.
+        let job = DropJob {
+            paths: paths.to_vec(),
+            dir,
+            intent,
         };
-        let paths = paths.to_vec();
-        xui_work::spawn(
-            &proxy,
-            "desk-drop",
-            move || drop_into(&paths, &dir, intent),
-            |answer| {
-                let report = answer.unwrap_or_else(|failed| DropReport {
-                    failed: vec![(PathBuf::new(), failed.to_string())],
-                    ..DropReport::default()
-                });
-                DeskMsg::Dropped(Box::new(report))
-            },
-        );
+        let queued = self
+            .desk
+            .borrow()
+            .drops
+            .as_ref()
+            .map(|queue| queue.send(job.clone()));
+        if queued != Some(true) {
+            self.drop_done(job.run());
+        }
     }
 
     /// A drop finished: say what it did and show the folder as it is now.
