@@ -118,6 +118,7 @@ pub fn pty_echo_under_flood() -> Result<(), String> {
     let n = pty
         .slave_read(&mut line, true)
         .map_err(|e| format!("{e:?}"))?;
+    check!(n > 0, "the shell read nothing");
     check!(line[..n - 1] == typed[..] && line[n - 1] == b'\n', "line");
     check!(drain(&pty, usize::MAX).ends_with(b"\r\n"), "Enter's echo");
     close(pty)
@@ -153,7 +154,17 @@ pub fn pty_echo_reserve_bound() -> Result<(), String> {
         pty.slave_write(b"y", true) == Err(pty::Error::WouldBlock),
         "a slave wrote past the capacity"
     );
-    let out = drain(&pty, usize::MAX);
+    // Reading the reserve alone gives the program no room yet...
+    let out = drain(&pty, ECHO_RESERVE);
+    check!(!slave_writable(&pty), "POLLOUT while over the capacity");
+    check!(
+        pty.slave_write(b"y", true) == Err(pty::Error::WouldBlock),
+        "a slave wrote while over the capacity"
+    );
+    // ...reading one byte more does.
+    let mut out = [out, drain(&pty, 1)].concat();
+    check!(slave_writable(&pty), "no POLLOUT once under the capacity");
+    out.extend(drain(&pty, usize::MAX));
     check!(
         echo_of(&out) == expected[..ECHO_RESERVE],
         "the kept echo is not the oldest, in order"

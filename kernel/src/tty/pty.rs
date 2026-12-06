@@ -41,9 +41,9 @@ use super::ldisc::{Foreground, Ldisc, Signal, MAX_INPUT};
 pub const MAX_PTYS: usize = 64;
 /// Output a slave may queue before its writes block.
 pub const OUTPUT_CAPACITY: usize = 16 * 1024;
-/// Room past [`OUTPUT_CAPACITY`] only echo may use: a full input line's
-/// worth erased with `^U` (`\x08 \x08` a character) fits.
-pub const ECHO_RESERVE: usize = 3 * MAX_INPUT;
+/// Room past [`OUTPUT_CAPACITY`] only echo may use: the echo of a full input
+/// line and of its erasure with `^U` (`\x08 \x08` a character) fit.
+pub const ECHO_RESERVE: usize = 4 * MAX_INPUT;
 
 /// Why a pty transfer did not move bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

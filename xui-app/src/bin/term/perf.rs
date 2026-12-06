@@ -133,14 +133,16 @@ impl Perf {
 
     /// Report the key to glyph delays of the command typed, once each of its
     /// keys is painted or lost; `force` (the next command starts) counts what
-    /// is still waiting as lost.
+    /// still waits for its echo as lost, and leaves untimed what was echoed
+    /// but not yet painted. Keys past [`MAX_TRACKED_KEYS`] are in `keys=`
+    /// only, so `n + lost` may be less.
     fn report_glyphs(&mut self, paint: &PaintClock, force: bool) {
         let echoed = self.keys.is_empty() || self.budget == Some(0);
         let resolved = echoed && paint.armed.borrow().is_empty();
         if !self.closing || !(resolved || force) {
             return;
         }
-        self.lost += self.keys.len() + paint.armed.borrow().len();
+        self.lost += self.keys.len();
         self.keys.clear();
         paint.armed.borrow_mut().clear();
         let mut glyphs = paint.glyphs.borrow_mut();
