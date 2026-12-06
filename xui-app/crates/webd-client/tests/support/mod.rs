@@ -96,7 +96,8 @@ impl<E: Engine> World<E> {
             .cycle()
             .take((w * h * 4) as usize)
             .collect();
-        self.queue.frame(view, &pixels, w, h);
+        self.queue
+            .frame(view, xui_webd::events::Pixels::Rgba(&pixels), w, h);
     }
 
     /// Deliver the engine's news to the clients now.

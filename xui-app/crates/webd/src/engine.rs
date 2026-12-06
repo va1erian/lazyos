@@ -8,6 +8,8 @@
 //! is the implementation that copies and queues. The ids are the service's, never reused; a call
 //! about an id the engine does not know is ignored.
 
+use crate::events::Pixels;
+
 /// `WEBD_LOST_*`: why the engine gave a view up.
 pub const LOST_REFUSED: i32 = 1;
 pub const LOST_CRASHED: i32 = 2;
@@ -144,8 +146,9 @@ pub trait EngineEvents: Send + Sync {
     /// `webd_ui_state`: the page's title, whether a load is in progress, how many loads have finished,
     /// and `""` or a short reason a load failed.
     fn state(&self, view: u64, title: &str, loading: bool, finished: i32, error: &str);
-    /// `webd_ui_frame`: a whole opaque RGBA frame, `width * 4` bytes per row, top row first.
-    fn frame(&self, view: u64, rgba: &[u8], width: i32, height: i32);
+    /// `webd_ui_frame`: a whole frame, top row first (the engine's BGRA, or RGBA in the tests),
+    /// converted to the client's opaque RGBA where it is stored.
+    fn frame(&self, view: u64, pixels: Pixels<'_>, width: i32, height: i32);
     /// `webd_ui_scroll`.
     fn scroll(&self, view: u64, x: i32, y: i32, at_bottom: bool);
     /// `webd_ui_wheel_done`: the page answered every wheel turn up to `seq` and is scrolled to `(x, y)`.

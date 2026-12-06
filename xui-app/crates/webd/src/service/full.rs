@@ -132,6 +132,8 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             }
             wire::METHOD_DETACHSLOTS => {
                 let args = wire::decode_detach_slots_args(body).map_err(bad)?;
+                live(&mut self.views, client, true, args.view)?;
+                self.take_back_canvas(args.view);
                 let view = live(&mut self.views, client, true, args.view)?;
                 // As `Resize` does, without a new size: the picture is whole again when the app attaches
                 // slots and asks for it. Frames up to the last one sent were painted into the slots that

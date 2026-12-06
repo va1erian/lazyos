@@ -15,7 +15,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::{Arc, RwLock};
 
 use crate::engine::{Engine, EngineConfig, EngineEvents};
-use crate::events::EventQueue;
+use crate::events::{EventQueue, Pixels};
 
 mod calls;
 mod full;
@@ -316,24 +316,47 @@ pub unsafe extern "C" fn webd_ui_state(
     }
 }
 
+/// The engine's BGRA picture at `bgra`: `height` rows of `stride` bytes (the last only `width * 4`), or
+/// `None` when the arguments do not describe one.
+///
+/// # Safety
+/// `bgra` is NULL or valid for that many bytes for the lifetime `'a`.
+pub(crate) unsafe fn bgra_pixels<'a>(
+    bgra: *const u8,
+    stride: usize,
+    width: c_int,
+    height: c_int,
+) -> Option<Pixels<'a>> {
+    let (width, height) = (usize::try_from(width).ok()?, usize::try_from(height).ok()?);
+    let row = width.checked_mul(4)?;
+    if bgra.is_null() || width == 0 || height == 0 || stride < row {
+        return None;
+    }
+    let len = (height - 1).checked_mul(stride)?.checked_add(row)?;
+    // SAFETY: by the contract above.
+    let bytes = unsafe { std::slice::from_raw_parts(bgra, len) };
+    Some(Pixels::Bgra { bytes, stride })
+}
+
 /// `webd_ui_frame`.
 ///
 /// # Safety
-/// `rgba` is NULL or valid for `width * height * 4` bytes for the call.
+/// `bgra` is NULL or valid for `(height - 1) * stride + width * 4` bytes for the call.
 #[no_mangle]
-pub unsafe extern "C" fn webd_ui_frame(view: u64, rgba: *const u8, width: c_int, height: c_int) {
-    let (Some(sink), false) = (sink(), rgba.is_null()) else {
+pub unsafe extern "C" fn webd_ui_frame(
+    view: u64,
+    bgra: *const u8,
+    stride: usize,
+    width: c_int,
+    height: c_int,
+) {
+    let Some(sink) = sink() else {
         return;
     };
-    let len = (width.max(0) as usize)
-        .checked_mul(height.max(0) as usize)
-        .and_then(|pixels| pixels.checked_mul(4));
-    let Some(len) = len.filter(|len| *len > 0) else {
-        return;
-    };
-    // SAFETY: the header promises `width * height * 4` bytes at `rgba` until the call returns.
-    let pixels = unsafe { std::slice::from_raw_parts(rgba, len) };
-    sink.frame(view, pixels, width, height);
+    // SAFETY: forwarded from the header's contract.
+    if let Some(pixels) = unsafe { bgra_pixels(bgra, stride, width, height) } {
+        sink.frame(view, pixels, width, height);
+    }
 }
 
 /// `webd_ui_scroll`.

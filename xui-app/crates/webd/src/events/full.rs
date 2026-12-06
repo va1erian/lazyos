@@ -1,4 +1,4 @@
-//! The full views' callbacks (`webd_ui_page_state`, `webd_ui_frame_delta`, `webd_ui_navigate`, ...):
+//! The full views' callbacks (`webd_ui_page_state`, `webd_ui_band`, `webd_ui_navigate`, ...; deltas are in `frames`):
 //! on WebKit's main thread, each copies what it is told and queues it, or answers from the rules the
 //! service registered. None waits for the service thread.
 
@@ -18,33 +18,6 @@ impl EventQueue {
         };
         self.lock().pages.insert(view, state);
         self.ring();
-    }
-
-    /// `webd_ui_frame_delta`: `true` when it is refused (the engine paints a whole frame next).
-    pub fn frame_delta(
-        &self,
-        view: u64,
-        rgba: &[u8],
-        width: i32,
-        height: i32,
-        shift: Option<[i32; 6]>,
-        rects: &[[i32; 4]],
-    ) -> bool {
-        let now = self.now_ms();
-        let refused = {
-            let inner = &mut *self.lock();
-            match inner.pictures.get_mut(&view) {
-                Some(pictures) => {
-                    pictures.post_delta(inner.spares.at(now), rgba, width, height, shift, rects)
-                }
-                // Not a view with deltas (or gone): nothing to apply it to.
-                None => true,
-            }
-        };
-        if !refused {
-            self.ring();
-        }
-        refused
     }
 
     /// `webd_ui_band`: kept only for a view with deltas, and only as wide as the frame it goes with.

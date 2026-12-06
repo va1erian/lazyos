@@ -14,7 +14,7 @@ use std::sync::Arc;
 use libmessenger::{Buffer, Decoder, Header, Kind, Parcel, VERSION};
 use messenger_generated::errors::ERROR_FIELD;
 use messenger_generated::os_lazy_webd_light_v1 as wire;
-use xui_webd::events::EventQueue;
+use xui_webd::events::{EventQueue, Pixels};
 use xui_webd::ident::Origin;
 use xui_webd::mem::{MemFabric, Shared};
 use xui_webd::recording::RecordingEngine;
@@ -237,6 +237,6 @@ impl Rig {
     pub fn paint(&mut self, view: u64, w: i32, h: i32, shade: u8) {
         use xui_webd::engine::EngineEvents;
         self.queue
-            .frame(view, &vec![shade; (w * h * 4) as usize], w, h);
+            .frame(view, Pixels::Rgba(&vec![shade; (w * h * 4) as usize]), w, h);
     }
 }

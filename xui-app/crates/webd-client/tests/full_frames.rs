@@ -60,7 +60,7 @@ fn scroll(web: &support::full::Web, id: u64, from: i32, to: i32) {
     queue.scroll(id, 0, to, false);
     let refused = queue.frame_delta(
         id,
-        &long_frame(W, H, to),
+        xui_webd::events::Pixels::Rgba(&long_frame(W, H, to)),
         W,
         H,
         Some([0, 0, W, H, 0, dy]),
@@ -73,7 +73,12 @@ fn scroll(web: &support::full::Web, id: u64, from: i32, to: i32) {
 fn a_whole_frame_then_deltas_rebuild_the_page_exactly() {
     let (web, mut view, id) = made(true);
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(W, H, 0), W, H);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(W, H, 0)),
+        W,
+        H,
+    );
     let first = frames(&drain(&mut view));
     assert_eq!(first.len(), 1);
     assert!(first[0].whole && first[0].applied);
@@ -114,12 +119,19 @@ fn a_partial_shift_sideways_matches_the_service_own_reconstruction() {
             .collect()
     };
     let old = noise(1);
-    queue.frame(id, &old, W, H);
+    queue.frame(id, xui_webd::events::Pixels::Rgba(&old), W, H);
     drain(&mut view);
     let new = noise(2);
     let shift = [5, 3, 40, 30, 2, -4];
     let rects = [[0, 0, 7, 9], [40, 20, 24, 28], [6, 33, 30, 1]];
-    assert!(!queue.frame_delta(id, &new, W, H, Some(shift), &rects));
+    assert!(!queue.frame_delta(
+        id,
+        xui_webd::events::Pixels::Rgba(&new),
+        W,
+        H,
+        Some(shift),
+        &rects
+    ));
     let got = frames(&drain(&mut view));
     assert!(got.len() == 1 && got[0].applied && !got[0].whole);
     // What the service's own rules say the client must now show.
@@ -143,7 +155,12 @@ fn a_partial_shift_sideways_matches_the_service_own_reconstruction() {
 fn deltas_of_one_turn_apply_in_order() {
     let (web, mut view, id) = made(true);
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(W, H, 0), W, H);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(W, H, 0)),
+        W,
+        H,
+    );
     drain(&mut view);
     // Three scrolls before the client looks: three deltas, one per free slot, in order.
     scroll(&web, id, 0, 8);
@@ -166,7 +183,12 @@ fn deltas_of_one_turn_apply_in_order() {
 fn a_delta_with_nothing_under_it_is_refused_and_a_whole_frame_asked_for() {
     let (web, mut view, id) = made(true);
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(W, H, 0), W, H);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(W, H, 0)),
+        W,
+        H,
+    );
     drain(&mut view);
     // A delta that skips a frame (as if one were lost on the way): the client cannot apply it.
     let channel = view.events_handle().unwrap();
@@ -203,7 +225,12 @@ fn a_delta_with_nothing_under_it_is_refused_and_a_whole_frame_asked_for() {
 fn bands_carry_rows_below_the_view_and_their_slots_come_back() {
     let (web, mut view, id) = made(true);
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(W, H, 0), W, H);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(W, H, 0)),
+        W,
+        H,
+    );
     drain(&mut view);
     for round in 0..3 {
         let doc_y = H + 20 * round;
@@ -228,7 +255,12 @@ fn bands_carry_rows_below_the_view_and_their_slots_come_back() {
 fn a_view_without_deltas_has_no_band_slots_and_gets_whole_frames() {
     let (web, mut view, id) = made(false);
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(W, H, 3), W, H);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(W, H, 3)),
+        W,
+        H,
+    );
     queue.band(id, 0, H, W, 20, &long_frame(W, 20, H));
     let events = drain(&mut view);
     let got = frames(&events);
@@ -241,11 +273,21 @@ fn a_view_without_deltas_has_no_band_slots_and_gets_whole_frames() {
 fn a_resize_waits_for_a_whole_frame_of_the_new_size() {
     let (web, mut view, id) = made(true);
     let queue = web.world.borrow().queue.clone();
-    queue.frame(id, &long_frame(W, H, 0), W, H);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(W, H, 0)),
+        W,
+        H,
+    );
     drain(&mut view);
     view.resize(32, 24).expect("resize");
     // A delta of the old size is refused by the queue; the whole frame of the new size shows.
-    queue.frame(id, &long_frame(32, 24, 9), 32, 24);
+    queue.frame(
+        id,
+        xui_webd::events::Pixels::Rgba(&long_frame(32, 24, 9)),
+        32,
+        24,
+    );
     let got = frames(&drain(&mut view));
     assert!(got.len() == 1 && got[0].whole && got[0].applied);
     assert_eq!(view.picture().width(), 32);

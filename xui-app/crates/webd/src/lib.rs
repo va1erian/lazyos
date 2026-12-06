@@ -26,6 +26,9 @@
 //! network, a profile or a scheme; a client that stops reading loses frames and nothing else; a
 //! client that dies loses its views.
 
+// `#[optimize(speed)]` on the pixel conversion (`events::pixels`): the crate builds for size.
+#![feature(optimize_attribute)]
+
 pub mod config;
 pub mod engine;
 pub mod events;

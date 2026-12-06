@@ -15,6 +15,7 @@
 //! to make again) and in bytes (the oldest go first), and dropped after [`SPARE_IDLE_MS`] unused. A buffer that goes is never freed on the
 //! engine's thread or under the queue's lock: it waits in `retired` for the service to drop.
 
+use super::pixels::Pixels;
 use super::EventQueue;
 use crate::limits::{SPARES_KEPT, SPARE_BYTES_MAX, SPARE_IDLE_MS, SPARE_MIN_BYTES};
 
@@ -59,14 +60,13 @@ impl Spares {
         }
     }
 
-    /// `rect` (`[x, y, width, height]`, already checked to lie inside the `stride`-byte rows of
-    /// `rgba`) copied into a buffer from [`Spares::take`].
-    pub fn cut(&mut self, rgba: &[u8], stride: usize, rect: [i32; 4]) -> Vec<u8> {
+    /// `rect` (`[x, y, width, height]`, already checked to lie inside the `width`-pixel frame
+    /// `pixels` holds) converted into a buffer from [`Spares::take`].
+    pub fn cut(&mut self, pixels: Pixels<'_>, width: usize, rect: [i32; 4]) -> Vec<u8> {
         let [x, y, w, h] = rect.map(|v| v.max(0) as usize);
         let mut out = self.take(w * h * 4);
         for row in y..y + h {
-            let start = row * stride + x * 4;
-            out.extend_from_slice(&rgba[start..start + w * 4]);
+            pixels.extend_row(width, x, row, w, &mut out);
         }
         out
     }
@@ -251,7 +251,7 @@ mod tests {
         let mut spares = Spares::default();
         // 3x2 pixels, each byte its index.
         let rgba: Vec<u8> = (0..24).collect();
-        let out = spares.cut(&rgba, 12, [1, 0, 2, 2]);
+        let out = spares.cut(Pixels::Rgba(&rgba), 3, [1, 0, 2, 2]);
         assert_eq!(
             out,
             [4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 22, 23]

@@ -182,8 +182,10 @@ void webd_engine_children(int* web, int* network);
 // a short reason a load failed.
 void webd_ui_state(uint64_t view, const char* title, int loading, int finished, const char* error);
 
-// A whole frame (see "Pixels" above); copied by the callee before it returns.
-void webd_ui_frame(uint64_t view, const uint8_t* rgba, int width, int height);
+// A whole frame as Skia painted it: premultiplied BGRA, `stride` bytes per row (at least width * 4), top row
+// first. The callee converts it to the opaque RGBA of "Pixels" above, straight into the client's slot when it
+// can, before it returns.
+void webd_ui_frame(uint64_t view, const uint8_t* bgra, size_t stride, int width, int height);
 
 // The page is scrolled to (x, y) in document pixels; at_bottom 1 when it cannot scroll further.
 void webd_ui_scroll(uint64_t view, int x, int y, int at_bottom);
@@ -305,10 +307,11 @@ void webd_paint_full(uint64_t view);
 void webd_paint_rect(uint64_t view, int x, int y, int width, int height);
 void webd_paint_update(uint64_t view, int sx, int sy, int sw, int sh, int dx, int dy, const int* rects, int count);
 int webd_paint_plan(uint64_t view, int* scroll, int* rects, int max, int* count);
-// Part of the picture changed: `rgba` is laid out as a whole frame of which only the rectangles are read (and
-// copied). `scroll`, if not NULL, is six ints (x, y, width, height of the area that moved, dx, dy), applied
-// first. Returns non-zero when the service cannot take it: the next paint must be a whole frame.
-int webd_ui_frame_delta(uint64_t view, const uint8_t* rgba, int width, int height, const int* scroll, const int* rects, int count);
+// Part of the picture changed: `bgra` is laid out as a whole frame as webd_ui_frame's is, of which only the
+// rectangles are read (and converted). `scroll`, if not NULL, is six ints (x, y, width, height of the area that
+// moved, dx, dy), applied first. Returns non-zero when the service cannot take it: the next paint must be a
+// whole frame.
+int webd_ui_frame_delta(uint64_t view, const uint8_t* bgra, size_t stride, int width, int height, const int* scroll, const int* rects, int count);
 // Rows of the page outside the view, painted ahead of a scroll (patch 0030): doc_y .. doc_y + height at the
 // horizontal offset doc_x, width * height opaque RGBA pixels (width is the view's), copied.
 void webd_ui_band(uint64_t view, int doc_x, int doc_y, int width, int height, const uint8_t* rgba);

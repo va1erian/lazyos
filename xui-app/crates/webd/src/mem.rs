@@ -181,6 +181,13 @@ impl Mapping for MemMapping {
         let start = self.offset + offset;
         data[start..start + bytes.len()].copy_from_slice(bytes);
     }
+
+    fn lend(&mut self) -> Option<std::ptr::NonNull<u8>> {
+        // The tests' "shared memory" is a vector nobody resizes while the mapping lives, written
+        // through this address only under the queue's lock, on the test's own thread.
+        let mut data = self.data.borrow_mut();
+        std::ptr::NonNull::new(data[self.offset..].as_mut_ptr())
+    }
 }
 
 impl Drop for MemMapping {

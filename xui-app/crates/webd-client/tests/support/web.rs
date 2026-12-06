@@ -190,7 +190,12 @@ impl FakeWeb {
         self.queue.page_state(view, page);
         if !loading {
             let (w, h) = self.size(view);
-            self.queue.frame(view, &self.render(view), w, h);
+            self.queue.frame(
+                view,
+                xui_webd::events::Pixels::Rgba(&self.render(view)),
+                w,
+                h,
+            );
         }
     }
 
@@ -324,8 +329,18 @@ impl FakeWeb {
         };
         let frame = long_frame(w, h, new);
         let shift = Some([0, 0, w, h, 0, dy]);
-        if dy.abs() >= h || self.queue.frame_delta(view, &frame, w, h, shift, &[rect]) {
-            self.queue.frame(view, &frame, w, h);
+        if dy.abs() >= h
+            || self.queue.frame_delta(
+                view,
+                xui_webd::events::Pixels::Rgba(&frame),
+                w,
+                h,
+                shift,
+                &[rect],
+            )
+        {
+            self.queue
+                .frame(view, xui_webd::events::Pixels::Rgba(&frame), w, h);
         }
     }
 }
@@ -384,7 +399,12 @@ impl Engine for FakeWeb {
     fn refresh(&self, view: u64) {
         let (w, h) = self.size(view);
         if w > 0 && h > 0 && self.lock().views.get(&view).is_some_and(|p| p.finished > 0) {
-            self.queue.frame(view, &self.render(view), w, h);
+            self.queue.frame(
+                view,
+                xui_webd::events::Pixels::Rgba(&self.render(view)),
+                w,
+                h,
+            );
         }
     }
 

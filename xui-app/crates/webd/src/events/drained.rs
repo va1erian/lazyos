@@ -2,12 +2,16 @@
 
 use std::collections::BTreeMap;
 
+use super::canvas::SlotFrame;
 use super::pictures::Update;
 use super::{BandNow, FrameNow, Once, PageNow, StateNow};
 
 /// Everything queued since the last drain.
 #[derive(Debug, Default)]
 pub struct Drained {
+    /// Whole frames written straight into a lent slot (`canvas`), sent before anything else of
+    /// their view: a view has either one of these or a queued whole frame, never both.
+    pub slot_frames: BTreeMap<u64, SlotFrame>,
     pub states: BTreeMap<u64, StateNow>,
     pub scrolls: BTreeMap<u64, (i32, i32, bool)>,
     pub frames: BTreeMap<u64, FrameNow>,
@@ -26,7 +30,8 @@ pub struct Drained {
 
 impl Drained {
     pub fn is_empty(&self) -> bool {
-        self.states.is_empty()
+        self.slot_frames.is_empty()
+            && self.states.is_empty()
             && self.scrolls.is_empty()
             && self.frames.is_empty()
             && self.once.is_empty()

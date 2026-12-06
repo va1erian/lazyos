@@ -129,6 +129,12 @@ impl Mapping for SlotMapping {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), (self.base + offset) as *mut u8, count)
         }
     }
+
+    fn lend(&mut self) -> Option<std::ptr::NonNull<u8>> {
+        // The mapping is the process's, so WebKit's thread may write it; it stays mapped until this
+        // value drops on the service thread, which takes the slot back from the queue first.
+        std::ptr::NonNull::new(self.base as *mut u8)
+    }
 }
 
 impl Drop for SlotMapping {

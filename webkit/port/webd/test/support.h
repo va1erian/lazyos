@@ -130,6 +130,8 @@ bool shows(const ViewFacts& f, const char* title, char colour, int finished);
 
 // The dominant colour of an RGBA frame: 'r', 'g', 'b', 'w' (white), '?'.
 char dominant(const uint8_t* rgba, int width, int height);
+// The engine's BGRA rows (webd_ui_frame, webd_ui_frame_delta) as the opaque RGBA the service would store.
+std::vector<uint8_t> toRgba(const uint8_t* bgra, size_t stride, int width, int height);
 
 long monotonicMs();
 // One line of the run, after "WEBD:".

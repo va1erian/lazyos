@@ -34,6 +34,12 @@ pub trait Mapping {
     /// Copy `bytes` to `offset` bytes into the range (a rectangle's rows of a delta). The service
     /// checks `offset + bytes.len() <= capacity()` first.
     fn write_at(&mut self, offset: usize, bytes: &[u8]);
+    /// The address of the range's first byte, for a writer on WebKit's thread (`events::canvas`):
+    /// valid for [`Mapping::capacity`] bytes for as long as the mapping lives. `None` when the
+    /// mapping cannot be written from elsewhere (the frame then takes the copied path).
+    fn lend(&mut self) -> Option<std::ptr::NonNull<u8>> {
+        None
+    }
 }
 
 /// The service's side of the Messenger fabric. Errors are negative errno values, as the kernel
