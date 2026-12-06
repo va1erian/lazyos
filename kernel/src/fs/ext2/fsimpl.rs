@@ -32,6 +32,15 @@ impl Filesystem for Ext2 {
         }
     }
 
+    /// Called with the mount table released (`fs/vfs/table.rs`): every call
+    /// holds the volume's gate for its whole length and never re-enters the
+    /// VFS, so the gate alone serializes it. A call waiting for the disk (a
+    /// stick mid-commit, the first boot's secrets) then holds up only this
+    /// volume's callers, not every mount and cache hit in the system.
+    fn calls_unlocked(&self) -> bool {
+        true
+    }
+
     fn lookup(&self, path: &str) -> Result<Meta, FsError> {
         let _gate = self.enter();
         Ok(meta(self.volume.lookup(path)?))

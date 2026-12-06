@@ -99,10 +99,11 @@ trait, a fixed registry with a selected boot device, and four drivers.
   that never answers costs its timeout, not minutes with the timer shut out
   (issue #449, `block_sleep_spin_ends_by_deadline`).
 - Who may sleep: the ext2 adapter, while it holds its volume gate
-  (`fs/ext2/volio.rs`). A gate holder holds the mount table (FS or ABI_FS) and
-  the gate, all `task::relax::YieldMutex`es, and the library's lock and block
-  cache lock, plain spin locks only ever reached through the gate (the
-  flusher try-locks it): a contender meets a yielding lock first, exactly as
+  (`fs/ext2/volio.rs`). A gate holder holds the gate (ext2 is called with the
+  mount table released, [filesystem.md](filesystem.md)), a
+  `task::relax::YieldMutex`, and the library's lock and block cache lock,
+  plain spin locks only ever reached through the gate (the flusher
+  try-locks it): a contender meets a yielding lock first, exactly as
   under the USB block provider, which already parks there. FAT does not hold
   its FAT-sector cache lock across a device read for the same reason.
   `iowait::breathe` lets interrupts in during long CPU stretches under the
