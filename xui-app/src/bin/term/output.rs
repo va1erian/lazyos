@@ -164,6 +164,6 @@ impl Terminal {
             let row = term.row_text(term.cursor().0);
             !row.is_empty() && is_prompt(&row)
         };
-        self.perf.read(bytes.len(), at_prompt, &self.paint_clock);
+        self.perf.read(bytes, at_prompt, &self.paint_clock);
     }
 }

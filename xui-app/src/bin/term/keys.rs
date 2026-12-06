@@ -101,7 +101,7 @@ impl Terminal {
             c if c.is_control() => self.input(ui, &[c as u8]),
             c => {
                 self.typed.push(c);
-                self.perf.sent_key();
+                self.perf.sent_key(c);
                 self.input(ui, c.to_string().as_bytes());
             }
         }
