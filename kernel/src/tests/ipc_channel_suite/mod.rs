@@ -102,6 +102,7 @@ mod release;
 mod reply_auth;
 mod resilience;
 mod targeted_wake;
+mod waiters;
 
 pub(super) use dropped::*;
 pub(super) use echo_and_calls::*;
@@ -113,6 +114,7 @@ pub(super) use release::*;
 pub(super) use reply_auth::*;
 pub(super) use resilience::*;
 pub(super) use targeted_wake::*;
+pub(super) use waiters::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("ipc_channel_echo_roundtrip", echo_roundtrip),
@@ -184,6 +186,15 @@ pub(super) const CASES: &[(&str, Test)] = &[
         peer_close_wakes_peer_waiter,
     ),
     ("ipc_channel_targeted_wake_soak", targeted_wake_soak),
+    ("ipc_channel_waiter_bits_exact", waiter_bits_exact),
+    (
+        "ipc_channel_waiter_set_registrations",
+        waiter_set_registrations,
+    ),
+    ("ipc_channel_waiter_set_soak", waiter_set_soak),
+    ("ipc_channel_slot_mask_assign", slot_mask_assign),
+    ("ipc_channel_signal_slot_list_walk", signal_slot_list_walk),
+    ("ipc_channel_wake_spans_words", wake_spans_words),
     (
         "ipc_channel_self_call_stays_runnable",
         self_call_stays_runnable,

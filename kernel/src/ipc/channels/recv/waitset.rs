@@ -33,7 +33,9 @@
 //! also wakes the flagged tasks parked here ([`wake_fd_watchers`]); the woken
 //! wait rescans, exactly as `poll` does.
 
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::task::slotmask::SlotMask;
 
 use super::*;
 
@@ -79,22 +81,20 @@ pub const FD_READY: u64 = 1 << 59;
 /// finished call".
 pub const CALLS_READY: u64 = 1 << 58;
 
-/// Tasks parked in [`wait_any`] on a descriptor ([`WAIT_FD`]).
-static FD_WATCHERS: [AtomicBool; task::MAX_TASKS] =
-    [const { AtomicBool::new(false) }; task::MAX_TASKS];
+/// Tasks parked in [`wait_any`] on a descriptor ([`WAIT_FD`]): a bitmap, so
+/// a wake walks the watchers, not every task slot.
+static FD_WATCHERS: SlotMask = SlotMask::new();
 /// How many [`FD_WATCHERS`] are set, so a `notify_poll` with nobody watching
 /// (the common case) costs one load.
 static FD_WATCHING: AtomicUsize = AtomicUsize::new(0);
 
 /// Flag or unflag `slot` as watching a descriptor, keeping the count.
 fn watch_fd(slot: usize, on: bool) {
-    if let Some(flag) = FD_WATCHERS.get(slot) {
-        if flag.swap(on, Ordering::Relaxed) != on {
-            if on {
-                FD_WATCHING.fetch_add(1, Ordering::Relaxed);
-            } else {
-                FD_WATCHING.fetch_sub(1, Ordering::Relaxed);
-            }
+    if FD_WATCHERS.assign(slot, on) {
+        if on {
+            FD_WATCHING.fetch_add(1, Ordering::Relaxed);
+        } else {
+            FD_WATCHING.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
@@ -341,10 +341,8 @@ pub fn wake_fd_watchers() {
     if FD_WATCHING.load(Ordering::Relaxed) == 0 {
         return;
     }
-    for (slot, flag) in FD_WATCHERS.iter().enumerate() {
-        if flag.load(Ordering::Relaxed) {
-            MESSENGER.notify_task(slot);
-        }
+    for slot in FD_WATCHERS.snapshot().iter() {
+        MESSENGER.notify_task(slot);
     }
 }
 

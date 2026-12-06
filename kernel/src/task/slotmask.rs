@@ -41,6 +41,21 @@ impl SlotMask {
         }
     }
 
+    /// Mark (`on`) or unmark `slot`; whether its bit changed. Out-of-range
+    /// slots are ignored (no change).
+    pub fn assign(&self, slot: usize, on: bool) -> bool {
+        let Some(word) = self.words.get(slot / 64) else {
+            return false;
+        };
+        let bit = 1 << (slot % 64);
+        let before = if on {
+            word.fetch_or(bit, Ordering::AcqRel)
+        } else {
+            word.fetch_and(!bit, Ordering::AcqRel)
+        };
+        (before & bit != 0) != on
+    }
+
     /// Whether any slot is marked.
     pub fn any(&self) -> bool {
         self.words
@@ -98,16 +113,23 @@ impl TakenSlots {
     /// `trailing_zeros` per slot), so a sparse mask costs its population,
     /// not [`MAX_TASKS`]: the scheduler walks its run queues this way.
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.0.iter().enumerate().flat_map(|(index, &word)| {
-            let mut rest = word;
-            core::iter::from_fn(move || {
-                if rest == 0 {
-                    return None;
-                }
-                let bit = rest.trailing_zeros() as usize;
-                rest &= rest - 1;
-                Some(index * 64 + bit)
-            })
-        })
+        set_bits(&self.0)
     }
+}
+
+/// The set bits of a slot bitmap (`words[i]` bit `b` is slot `64 * i + b`),
+/// ascending, one `trailing_zeros` per set bit: the cost is the population
+/// plus one test per word, never one per slot.
+pub fn set_bits(words: &[u64]) -> impl Iterator<Item = usize> + '_ {
+    words.iter().enumerate().flat_map(|(index, &word)| {
+        let mut rest = word;
+        core::iter::from_fn(move || {
+            if rest == 0 {
+                return None;
+            }
+            let bit = rest.trailing_zeros() as usize;
+            rest &= rest - 1;
+            Some(index * 64 + bit)
+        })
+    })
 }

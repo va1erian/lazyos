@@ -304,9 +304,12 @@ impl WaiterSet {
         self.0.iter().map(|word| word.count_ones() as usize).sum()
     }
 
-    /// The registered slots, ascending.
+    /// The registered slots, ascending. Visits set bits only: every send and
+    /// call wakes through this, usually with an empty set, and a walk of
+    /// all [`MAX_TASKS`](crate::task::MAX_TASKS) slots cost each of them
+    /// about 1200 cycles once the table grew to 1024 slots.
     pub(super) fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..crate::task::MAX_TASKS).filter(|slot| self.0[slot / 64] & (1 << (slot % 64)) != 0)
+        crate::task::slotmask::set_bits(&self.0)
     }
 }
 

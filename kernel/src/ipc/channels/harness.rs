@@ -27,6 +27,21 @@ pub fn park_receiver(slot: usize, handle: u64, deadline: Option<u64>) -> Result<
     Ok(())
 }
 
+/// Register (`on`) or unregister `slot` on `handle`'s endpoint without
+/// parking anything: the waiter set alone, so a test can drive its bit
+/// walk over every slot number, live task or not.
+pub fn set_waiter(handle: u64, slot: usize, on: bool) -> Result<(), Error> {
+    let (channel_id, side) = endpoint_of(handle, rights::CALL)?;
+    let mut channels = CHANNELS.lock();
+    let endpoint = &mut find_channel(&mut channels, channel_id)?.endpoints[side];
+    if on {
+        add_waiter(endpoint, slot);
+    } else {
+        endpoint.waiters.remove(slot);
+    }
+    Ok(())
+}
+
 /// The task slots registered as parked on `handle`'s endpoint.
 pub fn endpoint_waiters(handle: u64) -> Result<Vec<usize>, Error> {
     let (channel_id, side) = endpoint_of(handle, rights::CALL)?;
