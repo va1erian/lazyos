@@ -13,7 +13,8 @@
 //! it (the bell rings inside the publish, before its publisher can send
 //! anything else). `messengerd` is a child of this supervisor, so the feeds
 //! are made when it serves (the `Ready` that wakes the loop);
-//! [`Feeds::next_retry`] is the one timed wake until then.
+//! [`Feeds::next_retry`] is the one timed wake until then, and again for a
+//! feed the broker was too busy to answer.
 //!
 //! The publisher of every record is checked against the running manifest row
 //! it must be (the event carries the kernel-stamped task slot), as the
@@ -54,7 +55,9 @@ impl Feeds {
         }
     }
 
-    /// The tick the loop must wake at to make the feeds still missing.
+    /// The tick the loop must wake at: to make the feeds still missing, or to
+    /// read again one the broker was too busy to answer (its bell will not
+    /// ring for it; [`Feed::next_retry`]).
     pub(super) fn next_retry(&self) -> Option<u64> {
         [
             self.session.next_retry(),
