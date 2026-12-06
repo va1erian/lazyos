@@ -22,9 +22,6 @@ pub struct Timers {
     pub sync: Rc<Cell<Option<TimerId>>>,
     pub flash: Rc<Cell<Option<TimerId>>>,
     pub scan: Rc<Cell<Option<TimerId>>>,
-    /// Runs the drain again while a capped drain left data in the pty; its
-    /// firing is the poll tick (`message` falls through to `Tick`).
-    pub more: Rc<Cell<Option<TimerId>>>,
 }
 
 impl Timers {

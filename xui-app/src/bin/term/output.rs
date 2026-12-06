@@ -12,16 +12,43 @@ use xui_core::app::Ui;
 use super::blink::PERIOD_MS;
 use super::evidence::is_prompt;
 use super::scroll::{anchored, apply, Move};
-use super::timers::Timers;
 use super::view::max_offset;
 use super::{Msg, Terminal, FLUSH_MILLIS, INPUT_CHUNK};
 
-/// The most bytes one drain of the pty takes.
-const DRAIN_BYTES: usize = 256 * 1024;
-/// The longest one drain of the pty runs.
+/// The most bytes one drain of the pty takes. The engine parses what a
+/// drain returns after the read, outside [`DRAIN_BUDGET`], so the byte cap is
+/// what bounds that parse: 64 KiB is a few milliseconds, where 256 KiB was
+/// not.
+const DRAIN_BYTES: usize = 64 * 1024;
+/// The longest one drain of the pty reads.
 const DRAIN_BUDGET: Duration = Duration::from_millis(8);
-/// The wait before a capped drain continues, so input and paint run first.
-const DRAIN_AGAIN_MILLIS: u32 = 1;
+
+#[cfg(test)]
+#[path = "drain_tests.rs"]
+mod drain_tests;
+
+/// Read `reader` until it would block, it ends, `max_bytes` are in or
+/// `budget` has run. EOF or a hard error sets `hung_up`.
+fn drain_from(
+    reader: &mut impl Read,
+    hung_up: &mut bool,
+    max_bytes: usize,
+    budget: Duration,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let start = Instant::now();
+    while !*hung_up && out.len() < max_bytes && start.elapsed() < budget {
+        match reader.read(&mut chunk) {
+            Ok(0) => *hung_up = true,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+            // `EIO`: every slave descriptor closed, the shell is gone.
+            Err(_) => *hung_up = true,
+        }
+    }
+    out
+}
 
 impl Terminal {
     /// Write to the pty without touching the view (answers to queries). What
@@ -130,36 +157,16 @@ impl Terminal {
 
     /// Drain the master without blocking, for at most [`DRAIN_BYTES`] or
     /// [`DRAIN_BUDGET`]: a program flooding the pty must not starve input and
-    /// painting or grow the buffer without bound. Returns the bytes read and
-    /// whether the cap stopped the drain with data possibly left.
-    pub(super) fn drain(&mut self) -> (Vec<u8>, bool) {
-        let mut out = Vec::new();
-        let mut chunk = [0u8; 4096];
-        let start = Instant::now();
-        while !self.hung_up {
-            if out.len() >= DRAIN_BYTES || start.elapsed() >= DRAIN_BUDGET {
-                return (out, true);
-            }
-            match self.master.file().read(&mut chunk) {
-                Ok(0) => self.hung_up = true,
-                Ok(n) => out.extend_from_slice(&chunk[..n]),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                // `EIO`: every slave descriptor closed, the shell is gone.
-                Err(_) => self.hung_up = true,
-            }
-        }
-        (out, false)
-    }
-
-    /// Run the drain again soon while the last one stopped at its cap: the
-    /// descriptor's readiness already fired, so nothing else would wake the
-    /// loop for what is left. The timer exists only while data waits.
-    pub(super) fn keep_draining(&mut self, ui: &mut Ui<Msg>, capped: bool) {
-        if capped {
-            Timers::start(&self.timers.more, ui, DRAIN_AGAIN_MILLIS);
-        } else {
-            Timers::stop(&self.timers.more, ui);
-        }
+    /// painting or grow the buffer without bound. Data left behind needs no
+    /// timer: the pty is registered level-triggered, so the next park
+    /// returns at once and the loop runs input and present first.
+    pub(super) fn drain(&mut self) -> Vec<u8> {
+        drain_from(
+            &mut self.master.file(),
+            &mut self.hung_up,
+            DRAIN_BYTES,
+            DRAIN_BUDGET,
+        )
     }
 
     /// Output arrived: feed the engine, answer its queries, report the

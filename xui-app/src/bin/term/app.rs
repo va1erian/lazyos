@@ -122,11 +122,10 @@ impl App for Terminal {
     fn update(&mut self, msg: Msg, ui: &mut Ui<Msg>) {
         match msg {
             Msg::Tick => {
-                let (bytes, capped) = self.drain();
+                let bytes = self.drain();
                 if !bytes.is_empty() {
                     self.output(ui, &bytes);
                 }
-                self.keep_draining(ui, capped);
                 if let Some(conf) = self.follower.poll() {
                     self.apply_conf(ui, conf);
                 }
