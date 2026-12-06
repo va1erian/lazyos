@@ -25,8 +25,6 @@
 //! name change that decided about open files under one instance's lock must
 //! not go on to change a name on another instance that a mount change put
 //! at its path ([`NamesLock::other_held_exclusive`]).
-//!
-//! [`Filesystem::calls_unlocked`]: super::Filesystem::calls_unlocked
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
