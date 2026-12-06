@@ -2,8 +2,9 @@
 //! next whole frame is converted straight into the memory the client reads.
 //!
 //! The one rule that keeps this sound: **a lent slot is taken back from the queue before its memory
-//! can go** ([`Service::take_back_canvas`]: before `Resize`, `DetachSlots`, a lost or destroyed view,
-//! and when the view is hidden). The queue writes only under its lock and `reclaim` takes that lock,
+//! can go** ([`Service::take_back_canvas`]: before `Resize`, `DetachSlots`, an `AttachSlot` over it,
+//! and a lost or destroyed view). A hidden view keeps its lent slot (it paints nothing, and a frame
+//! painted just before it was hidden is still delivered), but is not lent a new one. The queue writes only under its lock and `reclaim` takes that lock,
 //! so after it no write is under way. A client cannot release or attach over a lent slot
 //! (`Slots::release`, `Slots::attach`), and the service's own copies never pick one (`acquire` skips
 //! it), so nothing else writes it while it is lent.
@@ -62,13 +63,14 @@ impl<E: Engine, F: Fabric> Service<E, F> {
     }
 
     /// Take the slot lent to `id` back from WebKit's thread: free again, nothing writes it any more.
-    /// A frame that was waiting in it is owed to the client.
+    /// A frame that was waiting in it is owed to the client; an unused slot owes nothing (asking for
+    /// a whole frame then would repaint the page for every delta that needs the slot).
     pub(super) fn take_back_canvas(&mut self, id: u64) {
-        let had = self.queue.reclaim(id);
+        let was_ready = self.queue.reclaim(id) == Some(true);
         if let Some(view) = self.views.any_mut(id) {
             if let Some(slot) = view.slots.lent() {
                 view.slots.unlend(slot);
-                if had.is_some() {
+                if was_ready {
                     view.want_frame();
                 }
             }

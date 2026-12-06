@@ -387,7 +387,11 @@ for half a second after each key, button, wheel turn or pointer move (`paint.cpp
 view stays at 33 ms. The pacer thread waits on a `CLOCK_MONOTONIC` condition variable rather than `usleep`, so
 input that makes a waiting paint due sooner wakes it, and the kernel's deadline timer ends the wait when it is
 due instead of at the next 10 ms tick. The page's process keeps its own cap on display updates (patch `0031`:
-33 ms), which patch `0038` lowers to 16 ms while the page has input.
+33 ms), which patch `0038` lowers to 16 ms while the page has input. Two limits remain there: the 16 ms is fixed
+(`LAZYOS_WEBKIT_INPUT_DISPLAY_INTERVAL_MS`), so a 120 Hz screen still gets page updates at about 60 Hz, and the
+half second starts only when a display is asked for during an input event, so input that changes nothing at once
+(a pointer move whose hover effect starts a frame later) leaves the next displays at 33 ms. The window's
+`SetFrameInterval` reaches the UI process only.
 
 **The proof** (`python tools/webd/full_run.py`, 2026-10-22, WHPX, 4 GiB): `os.lazy.webdbrowse` ("Web View Test",
 shipped by `--webd-demo`) runs 17 steps against `tools/webd/full_server.py` (plain HTTP on 18081) and the judge

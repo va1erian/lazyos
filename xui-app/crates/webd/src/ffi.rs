@@ -337,6 +337,10 @@ pub(crate) unsafe fn bgra_pixels<'a>(
         return None;
     }
     let len = (height - 1).checked_mul(stride)?.checked_add(row)?;
+    // A slice may not span more than isize::MAX bytes.
+    if len > isize::MAX as usize {
+        return None;
+    }
     // SAFETY: by the contract above.
     let bytes = unsafe { std::slice::from_raw_parts(bgra, len) };
     Some(Pixels::Bgra { bytes, stride })

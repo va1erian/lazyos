@@ -9,8 +9,9 @@ use super::{BandNow, FrameNow, Once, PageNow, StateNow};
 /// Everything queued since the last drain.
 #[derive(Debug, Default)]
 pub struct Drained {
-    /// Whole frames written straight into a lent slot (`canvas`), sent before anything else of
-    /// their view: a view has either one of these or a queued whole frame, never both.
+    /// Whole frames written straight into a lent slot (`canvas`), sent after the view's state,
+    /// scroll and wheel answers and before its queued pictures: a view has either one of these or a
+    /// queued whole frame, never both.
     pub slot_frames: BTreeMap<u64, SlotFrame>,
     pub states: BTreeMap<u64, StateNow>,
     pub scrolls: BTreeMap<u64, (i32, i32, bool)>,

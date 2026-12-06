@@ -156,18 +156,20 @@ impl EventQueue {
         self.lock().canvases.insert(view, canvas);
     }
 
-    /// Take the slot lent to `view` back: `Some(slot)` when one was lent. Once this returns, nothing
-    /// writes into it. A whole frame waiting in it is dropped, and with it the base of the view's
-    /// deltas (they would apply to a picture the client never gets): the engine paints whole next.
-    pub fn reclaim(&self, view: u64) -> Option<usize> {
+    /// Take the slot lent to `view` back: `Some(ready)` when one was lent, `ready` when a whole frame
+    /// was waiting in it. Once this returns, nothing writes into the slot. A waiting frame is dropped,
+    /// and with it the base of the view's deltas (they would apply to a picture the client never
+    /// gets): the engine paints whole next.
+    pub fn reclaim(&self, view: u64) -> Option<bool> {
         let inner = &mut *self.lock();
         let canvas = inner.canvases.remove(&view)?;
-        if canvas.is_ready() {
+        let ready = canvas.is_ready();
+        if ready {
             if let Some(pictures) = inner.pictures.get_mut(&view) {
                 pictures.lose_base(&mut inner.spares);
             }
         }
-        Some(canvas.slot)
+        Some(ready)
     }
 
     /// The slot lent to `view`, if any (tests and the service's own checks).

@@ -221,11 +221,10 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         let view = live(&mut self.views, client, full, args.view)?;
         view.visible = args.visible;
         self.engine.set_visible(args.view, args.visible);
-        // A hidden view paints nothing: its slot is not held for it.
+        // A view shown again may need a slot to paint into. A hidden one keeps a slot it was lent: it
+        // paints nothing more, and a frame it painted just before is still delivered from there.
         if args.visible {
             self.offer_canvas(args.view);
-        } else {
-            self.take_back_canvas(args.view);
         }
         Ok(Vec::new())
     }
