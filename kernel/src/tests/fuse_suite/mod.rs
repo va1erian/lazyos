@@ -9,6 +9,7 @@ mod coherence;
 mod eject;
 mod hostile;
 mod io;
+mod queue_soak;
 mod queued;
 mod sys;
 mod term;
@@ -367,6 +368,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "fuse_queued_killed_waiter_returns",
         queued::killed_waiter_returns,
     ),
+    ("fuse_queue_soak", queue_soak::queue_soak),
     (
         "fuse_remote_change_expires",
         coherence::remote_change_expires,

@@ -5,26 +5,93 @@
 
 #[cfg(lazyos_tests)]
 mod fake {
-    use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
     use fused::wire::Request;
     use spin::Mutex;
 
-    use super::super::{Phase, Stats, SLICE_TICKS, SLOTS};
+    use super::super::{Phase, Stats, MAX_PROVIDERS, SLICE_TICKS, SLOTS};
 
     static OFFSET: AtomicU64 = AtomicU64::new(0);
     static PARKLESS: AtomicBool = AtomicBool::new(false);
     static PARKS: AtomicU64 = AtomicU64::new(0);
     static SERVER: Mutex<Option<fn(usize)>> = Mutex::new(None);
-    static DOOMED: AtomicBool = AtomicBool::new(false);
+    /// Tasks (plus one; 0 is a free entry) that act as if a fatal signal
+    /// were pending. Atomics, not a lock: asked under a slot's lock.
+    static DOOMED: [AtomicUsize; 16] = [const { AtomicUsize::new(0) }; 16];
+    /// Per slot, the last ticket that took it, and the queue's counters.
+    static TAKEN: [AtomicU64; MAX_PROVIDERS] = [const { AtomicU64::new(0) }; MAX_PROVIDERS];
+    static OUT_OF_ORDER: AtomicU64 = AtomicU64::new(0);
+    static LEFT_FRONT: AtomicU64 = AtomicU64::new(0);
+    static LEFT_BEHIND: AtomicU64 = AtomicU64::new(0);
 
-    /// Make the requester act as if a fatal signal were pending.
+    /// Make the current task act (or stop acting) as if a fatal signal were
+    /// pending.
     pub fn set_doomed(on: bool) {
-        DOOMED.store(on, Ordering::Relaxed);
+        let me = crate::task::current();
+        if on {
+            doom(me);
+            return;
+        }
+        for entry in &DOOMED {
+            let _ = entry.compare_exchange(me + 1, 0, Ordering::AcqRel, Ordering::Relaxed);
+        }
     }
 
-    /// Whether [`set_doomed`] is on.
+    /// Make `task` act as if a fatal signal were pending.
+    pub fn doom(task: usize) {
+        if DOOMED
+            .iter()
+            .any(|entry| entry.load(Ordering::Acquire) == task + 1)
+        {
+            return;
+        }
+        for entry in &DOOMED {
+            let free = entry.compare_exchange(0, task + 1, Ordering::AcqRel, Ordering::Relaxed);
+            if free.is_ok() {
+                return;
+            }
+        }
+    }
+
+    /// Doom nobody.
+    pub fn undoom_all() {
+        for entry in &DOOMED {
+            entry.store(0, Ordering::Release);
+        }
+    }
+
+    /// Whether the current task was doomed.
     pub fn doomed() -> bool {
-        DOOMED.load(Ordering::Relaxed)
+        let me = crate::task::current() + 1;
+        DOOMED
+            .iter()
+            .any(|entry| entry.load(Ordering::Acquire) == me)
+    }
+
+    /// Ticket `ticket` took slot `index`: tickets take it in order.
+    pub fn took(index: usize, ticket: u64) {
+        if ticket <= TAKEN[index].swap(ticket, Ordering::Relaxed) {
+            OUT_OF_ORDER.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// A waiter left the queue from position `at`, `others` still waiting.
+    pub fn left(at: usize, others: usize) {
+        if others == 0 {
+            return;
+        }
+        let counter = if at == 0 { &LEFT_FRONT } else { &LEFT_BEHIND };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Tickets that took a slot out of order, and waiters that left the
+    /// queue from its front and from behind it while others waited.
+    pub fn queue_counts() -> (u64, u64, u64) {
+        (
+            OUT_OF_ORDER.load(Ordering::Relaxed),
+            LEFT_FRONT.load(Ordering::Relaxed),
+            LEFT_BEHIND.load(Ordering::Relaxed),
+        )
     }
 
     /// Requesters waiting for slot `index`.
@@ -131,7 +198,10 @@ mod fake {
             state.stats = Stats::default();
         }
         OFFSET.store(0, Ordering::Relaxed);
-        set_doomed(false);
+        undoom_all();
+        for counter in [&OUT_OF_ORDER, &LEFT_FRONT, &LEFT_BEHIND] {
+            counter.store(0, Ordering::Relaxed);
+        }
         set_parkless(false);
         set_server(None);
     }
@@ -164,3 +234,9 @@ pub fn parked() -> bool {
 pub fn doomed() -> bool {
     false
 }
+
+#[cfg(not(lazyos_tests))]
+pub fn took(_index: usize, _ticket: u64) {}
+
+#[cfg(not(lazyos_tests))]
+pub fn left(_at: usize, _others: usize) {}

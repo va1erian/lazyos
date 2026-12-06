@@ -178,7 +178,7 @@ pub fn unlink_waits_for_open() -> Result<(), String> {
 
 /// Open the caller's own `/slow/d/x` for reading, as `open(2)` does.
 extern "C" fn checked_opener() -> ! {
-    let opened = OpenFile::open_as(OWNER, vfs::READ, "/slow/d/x", true, false, false);
+    let opened = OpenFile::open_as(OWNER, vfs::READ, None, "/slow/d/x", true, false, false);
     *OPENED.lock() = Some(opened);
     finish_thread()
 }

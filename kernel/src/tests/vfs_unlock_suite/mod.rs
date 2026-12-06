@@ -18,12 +18,13 @@
 //!   and stale cache entries (`threads.rs`).
 
 mod cases;
+mod created;
 mod cross;
 mod layout;
 mod names;
 mod names_soak;
 mod stale;
-mod threads;
+pub(in crate::tests) mod threads;
 mod walk;
 
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};

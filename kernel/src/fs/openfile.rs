@@ -73,7 +73,9 @@ pub(crate) use registry::content_changed;
 use registry::{find, release, share_inode};
 pub(super) use unlink::{displace, names_lock, names_shared, unlink_open, Displaced};
 use unlink::{hidden_name, orphan};
+mod created;
 mod rmdir;
+use created::check_unless_created;
 use image::Role;
 pub(in crate::fs) use image::{displace_text, refuse_text_write, rmdir_parked, unlink_text};
 pub(super) use rmdir::rmdir;
@@ -247,14 +249,16 @@ impl OpenFile {
         writable: bool,
         append: bool,
     ) -> Result<Arc<OpenFile>, FsError> {
-        Self::open_as(Id::ROOT, 0, path, readable, writable, append)
+        Self::open_as(Id::ROOT, 0, None, path, readable, writable, append)
     }
 
     /// Open the regular file at `path` for `id`, who must have the access
-    /// bits `mask` to it. Fails only when the registry cannot grow.
+    /// bits `mask` to it unless it is the file `id` just created (inode
+    /// `created`). Fails only when the registry cannot grow.
     pub fn open_as(
         id: Id,
         mask: u8,
+        created: Option<u64>,
         path: &str,
         readable: bool,
         writable: bool,
@@ -268,7 +272,11 @@ impl OpenFile {
         // unlink decides the file is not open meanwhile. Later operations
         // by name are made as root.
         let _names = names_shared(&path);
-        let node = super::nodes::abi_open_node(id, &path, mask)?;
+        let walk = if created.is_some() { 0 } else { mask };
+        let node = super::nodes::abi_open_node(id, &path, walk)?;
+        if let Some(created) = created {
+            check_unless_created(node.as_ref(), &path, id, mask, created)?;
+        }
         let role = if writable { Role::Writer } else { Role::Reader };
         let inode = share_inode(path, shown, node, role)?;
         Ok(Arc::new(OpenFile {

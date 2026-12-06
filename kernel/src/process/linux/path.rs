@@ -325,7 +325,7 @@ fn open_dir_fd(path: &str, meta: Meta) -> u64 {
 /// written through ([`crate::fs::abi_read_through`], issue #265); otherwise
 /// it is snapshotted, and a writable snapshot records the backing path so
 /// `write(2)` reaches the ABI VFS.
-fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: bool) -> u64 {
+fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: Option<u64>) -> u64 {
     open_file_as(
         id,
         path,
@@ -337,17 +337,18 @@ fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: bool) -> 
 }
 
 /// [`open_file_fd`] with the read-through decision made by the caller.
-fn open_file_as(id: Id, path: &str, meta: Meta, mode: Access, created: bool, through: bool) -> u64 {
+fn open_file_as(
+    id: Id,
+    path: &str,
+    meta: Meta,
+    mode: Access,
+    created: Option<u64>,
+    through: bool,
+) -> u64 {
     if through {
-        // Read and written in place, never copied whole, so the open checks
-        // the access itself, under the names lock, so no rename can swap the
-        // file after the check (`OpenFile::open_as`). A file this very open
-        // created is the caller's whatever its mode (`O_CREAT` with 0o200 and
-        // `O_RDWR` must succeed), so nothing is checked for it.
-        let wanted = [(mode.read, vfs::READ), (mode.write, vfs::WRITE)];
-        let mask = wanted.iter().filter(|(on, _)| *on && !created);
-        let mask = mask.fold(0, |mask, (_, bit)| mask | bit);
-        return open_vfs_fd(id, mask, path, mode.read, mode.write, mode.append);
+        // Read and written in place; the open checks the access itself.
+        let (read, write, append) = (mode.read, mode.write, mode.append);
+        return open_vfs_fd(id, created, path, read, write, append);
     }
     let (writable, append) = (mode.write, mode.append);
     match load_file_as(id, path) {
@@ -435,7 +436,7 @@ fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
                 // A fabricated name (an applet alias) has no node of its own
                 // on the copy-up root or a ramfs: snapshot what it stands for.
                 let through = crate::fs::abi_persistent(path);
-                open_file_as(id, path, meta, Access::READ_ONLY, false, through)
+                open_file_as(id, path, meta, Access::READ_ONLY, None, through)
             };
         }
         Err(FsError::NotFound) => None,
@@ -465,7 +466,7 @@ fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
                 }
             }
         }
-        return open_file_fd(id, path, meta, access, false);
+        return open_file_fd(id, path, meta, access, None);
     }
 
     if !create {
@@ -476,11 +477,12 @@ fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
     } else {
         crate::fs::abi_create(id, path, mode)
     };
-    if let Err(error) = created {
-        return fs_err(error);
-    }
+    let made = match created {
+        Ok(made) => made.ino,
+        Err(error) => return fs_err(error),
+    };
     match resolve(path) {
-        Ok(Target::Node(meta)) => open_file_fd(id, path, meta, access, true),
+        Ok(Target::Node(meta)) => open_file_fd(id, path, meta, access, Some(made)),
         _ => err(ENOENT),
     }
 }

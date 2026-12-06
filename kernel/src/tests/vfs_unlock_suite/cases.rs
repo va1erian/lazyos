@@ -64,6 +64,14 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "vfs_unlock_open_checks_under_names",
         names::open_checks_under_names,
     ),
+    (
+        "vfs_unlock_created_then_swapped_unlocked",
+        created::created_then_swapped_unlocked,
+    ),
+    (
+        "vfs_unlock_created_then_swapped_locked",
+        created::created_then_swapped_locked,
+    ),
     ("vfs_unlock_names_lock_soak", names_soak::names_lock_soak),
     ("vfs_unlock_soak_stalled_mount", threads::soak_stalled_mount),
 ];

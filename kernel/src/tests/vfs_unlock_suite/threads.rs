@@ -28,7 +28,7 @@ pub(super) static CHURN: AtomicU64 = AtomicU64::new(0);
 static NAPS: WaitQueue = WaitQueue::new(WaitKind::Sleep);
 static PARKED: WaitQueue = WaitQueue::new(WaitKind::Sleep);
 
-pub(super) fn nap_ns(ns: u64) {
+pub(in crate::tests) fn nap_ns(ns: u64) {
     NAPS.wait_ns(task::current(), Some(monotonic_ns() + ns));
 }
 
@@ -36,7 +36,7 @@ pub(super) fn table() -> Arc<Vfs> {
     TABLE.lock().clone().expect("the test's table")
 }
 
-pub(super) fn fail(what: String) {
+pub(in crate::tests) fn fail(what: String) {
     let mut failed = FAILED.lock();
     if failed.is_none() {
         *failed = Some(what);
@@ -46,7 +46,7 @@ pub(super) fn fail(what: String) {
 /// A thread's last act: count itself done, then park forever. It never
 /// returns, so the caller drops what it holds first (a leaked `Arc` would
 /// read as a leaked pin).
-pub(super) fn finish_thread() -> ! {
+pub(in crate::tests) fn finish_thread() -> ! {
     DONE.fetch_add(1, Ordering::Relaxed);
     let me = task::current();
     loop {
@@ -58,7 +58,7 @@ pub(super) fn finish_thread() -> ! {
 /// Spawn `threads`, then run `watch` from the kernel task (interrupts on,
 /// only the tick unmasked) until it answers true and all threads finished,
 /// or `limit_ns`; then end and reap them.
-pub(super) fn run(
+pub(in crate::tests) fn run(
     threads: &[extern "C" fn() -> !],
     limit_ns: u64,
     mut watch: impl FnMut() -> bool,

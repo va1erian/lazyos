@@ -75,6 +75,7 @@ pub(super) fn transact(
             }
             if !state.busy && state.waiters.front() == Some(&ticket.number) {
                 state.waiters.pop_front();
+                test_hook::took(slot.index, ticket.number);
                 state.busy = true;
                 state.next_tag += 1;
                 request.tag = state.next_tag;
@@ -149,6 +150,7 @@ impl Drop for Ticket<'_> {
         let waiting = state.waiters.iter().position(|&n| n == self.number);
         if let Some(at) = waiting {
             state.waiters.remove(at);
+            test_hook::left(at, state.waiters.len());
             drop(state);
             self.slot.idle.notify_all();
         }
