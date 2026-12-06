@@ -221,9 +221,8 @@ I/O: the hold may sit inside a mount table that every other volume's callers
 need). Once it is due, the next user task to return from a syscall writes the
 mapped pages, then commits it: at that point it holds no mount table and has a
 shallow stack, and it takes the volume's gate only if it is free. While it
-commits, a path syscall that meets the gate waits for it (holding no mount
-table since ext2 is called with the table released, so only this volume's
-callers wait), so the commit's length matters: `FS:DEFERRED device=.. blocks=..
+commits, a path syscall that meets the gate still waits for it holding its
+mount table, so the commit's length matters: `FS:DEFERRED device=.. blocks=..
 us=..` reports each one. Syscalls are made all the time, so the 5 s
 bound holds whether or not anyone reads `/home`. Never the kernel task, never
 a task that serves a provider disk (`usbd` waiting on its own disk), never one

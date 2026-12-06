@@ -362,7 +362,7 @@ A `Vfs` keeps its mounts, dentry and inode caches and umask in one `Table`
 behind a `YieldMutex`, and the globals `FS`/`ABI_FS` are only pointers to an
 `Arc<Vfs>` (held long enough to clone it). The table lock is held for what the
 table answers by itself, never across a call into a filesystem that opted in
-(`Filesystem::calls_unlocked`: FUSE and ext2; each ext2 call holds its volume's gate instead). Such a call goes in three steps:
+(`Filesystem::calls_unlocked`; FUSE so far). Such a call goes in three steps:
 
 1. walk the permissions (each component a cache hit under the lock, or a
    lookup made the same way as the call below), note the table's layout
@@ -380,8 +380,9 @@ lookup that read before the change never inserts it. Mount indices are never
 carried across an unlock: a caller re-resolves and checks it reached the same
 instance (`Arc::ptr_eq`). If the layout moves between the permission walk and
 the pin, the operation starts over (`Vfs::settled`, at most 64 times, then
-`Io`). A filesystem that did not opt in (ramfs, FAT, the overlay, whose
-copy-up spans several calls) is still called with the table held.
+`Io`). A filesystem that did not opt in is still called with the table held:
+the overlay's copy-up and ext2 keep their old atomicity until they are
+reviewed for it.
 
 Unmount is lazy, like Linux's `MNT_DETACH`: the mount leaves the table at
 once, a call already pinned finishes against its `Arc` (a departed FUSE mount
