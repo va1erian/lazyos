@@ -272,6 +272,7 @@ mod power_suite;
 mod preempt_lock_suite;
 mod preempt_wake_suite;
 mod provider_suite;
+mod pty_echo_suite;
 mod quota_enforce_suite;
 mod quota_suite;
 mod ramdisk_suite;
