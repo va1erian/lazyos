@@ -380,16 +380,30 @@ lookup that read before the change never inserts it. Mount indices are never
 carried across an unlock: a caller re-resolves and checks it reached the same
 instance (`Arc::ptr_eq`). If the layout moves between the permission walk and
 the pin, the operation starts over (`Vfs::settled`, at most 64 times, then
-`Io`). A filesystem that did not opt in is still called with the table held:
-the overlay's copy-up and ext2 keep their old atomicity until they are
-reviewed for it.
+`Io`). A filesystem that did not opt in is still called with the table held,
+but the walk takes the table per component and the call takes it again, so
+walk and call are one step only while no table holder parks in between
+(true of ext2, which holds the table while it waits for the disk; not of
+the legacy overlay over a sleeping lower layer).
 
 Unmount is lazy, like Linux's `MNT_DETACH`: the mount leaves the table at
 once, a call already pinned finishes against its `Arc` (a departed FUSE mount
 fails it through `fuse::provider_gone`), and the filesystem is dropped with
-its last pin. What is no longer atomic: a check-then-act sequence on an
-opted-in mount (stat, then write) can see another task's change in between,
-as it always could across the two tables.
+its last pin. What is no longer atomic on an opted-in mount: a
+check-then-act sequence (stat, then write), and, since the call is made by
+path, the permission walk and the call: a rename queued between them can put
+another file under the checked name. Both were already possible across the
+two tables, which mount the same volumes.
+
+**Not opted in yet: ext2.** Called without the table, the race above becomes
+reachable within one table (a multithreaded Linux program), and an ABI open
+waiting on the volume can register after an ABI unlink decided nothing was
+open (`openfile::registry`). The fix is to turn `openfile::names_lock` into a
+shared/exclusive lock per filesystem instance (today eight locks picked by
+address): shared from the walk through the call for every checked operation,
+exclusive for unlink, rename, rmdir and link, and the opener holding it
+across `open_node` and its registration. Then ext2 can return true from
+`calls_unlocked`.
 
 The block-provider guard of issue #704 (`fs::any_vfs_locked`, a provider's
 native fs call answers `EAGAIN` while a requester may be waiting for it) now

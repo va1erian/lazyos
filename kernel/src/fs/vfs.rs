@@ -45,11 +45,14 @@
 //! call into a filesystem that opted in ([`Filesystem::calls_unlocked`]): a
 //! slow or hung filesystem stalls its own callers only. `table.rs` has the
 //! rules (pins, generations, restarts) that keep the caches true without it.
-//! An operation's permission walk and its filesystem call are therefore not
-//! one atomic step against another task's change to the same names: a
-//! `chmod` landing between the check and the write is ordered before or
-//! after it, as Linux orders a permission check against an open. They never
-//! were one step across the two mount tables.
+//! On such a filesystem an operation's permission walk and its call (made by
+//! path) are therefore not one step against another task's change to the
+//! same names: a `chmod` lands before or after, but a rename between the two
+//! can put another file under the checked name, which Linux (opening the
+//! inode it checked) never does. They never were one step across the two
+//! mount tables. That is why only FUSE opts in (its daemon answers for its
+//! own files); ext2 needs a per-filesystem names lock held from the walk
+//! through the call first (docs/architecture/filesystem.md).
 
 use alloc::string::String;
 use alloc::sync::Arc;
