@@ -404,7 +404,10 @@ filesystem every checked operation holds the lock shared from its walk
 through its call and its cache update (`Vfs::guarded_hold`). An open holds
 it shared from its permission check through `open_node` and its
 registration in `openfile::registry` (`OpenFile::open_as`: `open(2)` checks
-the caller's access there, not before). So does a nodeless open file's
+the caller's access there, not before). After `O_CREAT` made the file, the
+open skips that check only if the node it opens is the inode the create
+made. A rename may have put another user's file at the name in between,
+and that file is checked by its own mode. So does a nodeless open file's
 operation by name (`Inode::named`, including the deferred write of a mapped
 page). So no rename puts another file under a name between its check and
 its call or open, and no unlink decides "not open" while an open is between
@@ -466,9 +469,11 @@ across a remount to another user's `0700` root, `layout.rs`; lookups parked
 across or straddling a mutation and two writers on one file, `stale.rs`; a
 rename, an unlink and a non-root open racing a rename, held off by the
 names lock, `names.rs`, and its soak, `names_soak.rs`; an unlink across a
-remount of its mount, `layout.rs`), `fuse_daemon_served_with_tables_free`
-and `fuse_queued_*` (a slow daemon's queue, a starved waiter, a killed
-one).
+remount of its mount, `layout.rs`; an `O_CREAT` open whose new name was
+renamed over before the open, `created.rs`), `fuse_daemon_served_with_tables_free`
+`fuse_queued_*` (a slow daemon's queue, a starved waiter, a killed one)
+and `fuse_queue_soak` (kernel threads queued on one provider, doomed
+wherever they stand, across a re-registration).
 
 **Two mount tables** (`mod.rs`, `mounts.rs`, issue #136)
 
