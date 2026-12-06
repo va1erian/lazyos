@@ -2,8 +2,8 @@
 //! memory the client will read, instead of into a queued buffer that the service copies on.
 //!
 //! The service lends one free frame slot per view ([`EventQueue::lend`]) and takes it back
-//! ([`EventQueue::reclaim`]) before anything could unmap it (a resize, `DetachSlots`, a lost or
-//! destroyed view, the view hidden). Every write into a lent slot happens **under the queue's lock**,
+//! ([`EventQueue::reclaim`]) before anything could unmap it (a resize, `DetachSlots`, an `AttachSlot`
+//! over it, a lost or destroyed view). Every write into a lent slot happens **under the queue's lock**,
 //! and `reclaim` takes that lock, so once it returns no write is under way and none can start: the
 //! memory may go. A written slot waits as `ready` until [`EventQueue::drain`] hands it to the
 //! service ([`SlotFrame`]), which gives it to the client in a `Frame` event; a newer whole frame
@@ -170,6 +170,17 @@ impl EventQueue {
             }
         }
         Some(ready)
+    }
+
+    /// Take the slot lent to `view` back only if no whole frame waits in it, in one step under the
+    /// lock: `true` when it was taken. A frame WebKit's thread wrote there since the last drain is newer
+    /// than anything the service drained, so it must not be overwritten by an older copy.
+    pub fn reclaim_unused(&self, view: u64) -> bool {
+        let inner = &mut *self.lock();
+        match inner.canvases.get(&view) {
+            Some(canvas) if !canvas.is_ready() => inner.canvases.remove(&view).is_some(),
+            _ => false,
+        }
     }
 
     /// The slot lent to `view`, if any (tests and the service's own checks).

@@ -153,3 +153,33 @@ fn a_view_with_deltas_reuses_frames_bands_and_patches_of_their_own_size() {
     queue.drop_spares();
     assert_eq!(queue.spare_bytes(), 0);
 }
+
+#[test]
+fn a_lent_slot_holding_a_newer_frame_is_not_taken_back_for_an_older_copy() {
+    // Why: a whole frame WebKit's thread wrote into the lent slot after the service drained is
+    // newer than what the service drained; taking the slot back to copy the older frame over it
+    // would show the older picture and lose the newer one.
+    let queue = EventQueue::new();
+    let mut slot = vec![0u8; 16];
+    let base = std::ptr::NonNull::new(slot.as_mut_ptr()).unwrap();
+    // SAFETY: `slot` outlives every write and is not touched until the canvas is taken back.
+    unsafe { queue.lend(1, 0, base, 16, 2, 2) };
+    assert!(queue.reclaim_unused(1), "an unused slot is taken back");
+    assert_eq!(queue.lent(1), None);
+    // SAFETY: as above.
+    unsafe { queue.lend(1, 0, base, 16, 2, 2) };
+    queue.frame(
+        1,
+        Pixels::Bgra {
+            bytes: &[1, 2, 3, 0].repeat(4),
+            stride: 8,
+        },
+        2,
+        2,
+    );
+    assert!(!queue.reclaim_unused(1), "a written frame keeps its slot");
+    assert_eq!(queue.lent(1), Some(0));
+    let drained = queue.drain();
+    assert_eq!(drained.slot_frames[&1].slot, 0);
+    assert_eq!(slot, [3, 2, 1, 0xff].repeat(4), "converted in place");
+}

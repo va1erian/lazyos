@@ -78,16 +78,22 @@ impl<E: Engine, F: Fabric> Service<E, F> {
     }
 
     /// A free frame slot for a copy the service makes itself (a queued frame or a delta), busy now.
-    /// When only the lent slot is free it is taken back for this: a delta must not wait for a whole
-    /// frame that may never come.
+    /// When only the lent slot is free it is taken back for this (a delta must not wait for a whole
+    /// frame that may never come), unless WebKit's thread has written a whole frame into it since the
+    /// drain: that frame is newer than the copy, which is dropped instead (the frame goes out at the
+    /// next drain).
     pub(super) fn free_slot(&mut self, id: u64) -> Option<usize> {
         let view = self.views.any_mut(id)?;
         if let Some(slot) = view.slots.acquire() {
             return Some(slot);
         }
-        view.slots.lent()?;
-        self.take_back_canvas(id);
-        self.views.any_mut(id)?.slots.acquire()
+        let lent = view.slots.lent()?;
+        if !self.queue.reclaim_unused(id) {
+            return None;
+        }
+        let view = self.views.any_mut(id)?;
+        view.slots.unlend(lent);
+        view.slots.acquire()
     }
 
     /// A whole frame written into the slot lent to `id`: the client's now, if it still fits. `true`
