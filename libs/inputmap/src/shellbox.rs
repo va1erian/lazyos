@@ -354,16 +354,20 @@ mod tests {
             outbox.offer(Kind::Ordered, SESSION, n, |item| channel.send(item));
         }
         assert_eq!(outbox.lost(), 1);
-        channel.room = usize::MAX;
+        // Room for exactly the backlog: the offer's flush drains it, and its
+        // own item finds the channel full again and waits.
+        channel.room = SHELL_CAPACITY;
         assert_eq!(
             outbox.offer(Kind::Ordered, SESSION, 999, |item| channel.send(item)),
-            Offered::Sent
+            Offered::Queued(ShellPushed::Queued)
         );
+        assert_eq!(outbox.len(), 1);
         assert_eq!(outbox.take_ended(), Some((1, SHELL_CAPACITY)));
         assert_eq!(outbox.take_ended(), None);
-        assert_eq!((outbox.lost(), outbox.peak()), (0, 0));
-        channel.room = 0;
-        for n in 0..SHELL_CAPACITY as u32 {
+        assert_eq!(outbox.lost(), 0, "the next episode starts with no loss");
+        assert_eq!(outbox.peak(), 1);
+        // Fill the rest of the backlog; the next loss is that episode's first.
+        for n in 1..SHELL_CAPACITY as u32 {
             outbox.offer(Kind::Ordered, SESSION, n, |item| channel.send(item));
         }
         assert_eq!(
