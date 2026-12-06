@@ -379,6 +379,66 @@ pub fn set_timer_masked(masked: bool) {
     write(LVT_TIMER, lvt);
 }
 
+/// LVT timer mode bits 17..19: `00` one-shot, `01` periodic, `10` TSC-deadline.
+const LVT_MODE_MASK: u32 = 0b11 << 17;
+const LVT_TSC_DEADLINE: u32 = 0b10 << 17;
+/// `IA32_TSC_DEADLINE`: in TSC-deadline mode the timer fires once the TSC
+/// reaches the value written; 0 disarms it.
+const IA32_TSC_DEADLINE: u32 = 0x6E0;
+
+/// Put the timer in one-shot (`tsc_deadline == false`) or TSC-deadline mode
+/// on `vector`, keeping its mask bit, and stop it: a mode change disarms the
+/// timer anyway (SDM 10.5.4.1), and stopping first means no countdown can
+/// expire on the new vector before it is armed again. A countdown that
+/// already expired is in the IRR with the vector it fired on.
+///
+/// `tsc_deadline` only when CPUID.01H:ECX[24] reports the mode
+/// (`tick_timer::tsc_deadline_supported`).
+pub fn set_timer_lvt(vector: u8, tsc_deadline: bool) {
+    let lvt = read(LVT_TIMER);
+    if lvt & LVT_MODE_MASK == LVT_TSC_DEADLINE {
+        disarm_tsc_deadline();
+    } else {
+        write(TIMER_INITIAL, 0);
+    }
+    write(TIMER_DIVIDE, DIVIDE_BY_16);
+    let mode = if tsc_deadline { LVT_TSC_DEADLINE } else { 0 };
+    write(LVT_TIMER, (lvt & LVT_MASKED) | mode | u32::from(vector));
+}
+
+/// Fire the timer (in TSC-deadline mode) when the TSC reaches `tsc`; a value
+/// already passed fires at once. `tsc` 0 would disarm, so it is raised to 1.
+///
+/// Call only in TSC-deadline mode ([`set_timer_lvt`] with `true`), i.e. only
+/// where CPUID reports it: elsewhere the MSR does not exist and the write
+/// raises #GP.
+pub fn set_tsc_deadline(tsc: u64) {
+    // The WRMSR is not ordered against the earlier LVT write (an MMIO store
+    // in xAPIC mode, a non-serializing WRMSR in x2APIC mode): without the
+    // fence the deadline can be written before the mode switch lands and be
+    // dropped (SDM 10.5.4.1; Linux's `weak_wrmsr_fence`).
+    // SAFETY: `mfence; lfence` only orders memory operations.
+    unsafe { core::arch::asm!("mfence", "lfence", options(nostack, preserves_flags)) };
+    msr::write(IA32_TSC_DEADLINE, tsc.max(1));
+}
+
+/// Disarm the TSC-deadline timer (only in that mode, as [`set_tsc_deadline`]).
+fn disarm_tsc_deadline() {
+    msr::write(IA32_TSC_DEADLINE, 0);
+}
+
+/// Whether the timer is in TSC-deadline mode.
+#[cfg_attr(not(lazyos_tests), allow(dead_code))]
+pub fn timer_in_tsc_deadline_mode() -> bool {
+    read(LVT_TIMER) & LVT_MODE_MASK == LVT_TSC_DEADLINE
+}
+
+/// The vector the timer's LVT delivers on.
+#[cfg_attr(not(lazyos_tests), allow(dead_code))]
+pub fn timer_vector() -> u8 {
+    (read(LVT_TIMER) & 0xFF) as u8
+}
+
 /// Whether the timer's interrupt is masked.
 pub fn timer_masked() -> bool {
     read(LVT_TIMER) & LVT_MASKED != 0

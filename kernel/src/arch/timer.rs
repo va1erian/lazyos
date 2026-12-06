@@ -11,7 +11,7 @@
 //! The APIC timer is calibrated from, in order: CPUID leaf 0x15 (the core
 //! crystal, which the APIC timer runs at when that leaf enumerates it),
 //! cross-checked against the PM timer or HPET when one exists; the PM timer;
-//! the HPET; the PIT, only when it is alive. TSC-deadline mode is not used.
+//! the HPET; the PIT, only when it is alive.
 //!
 //! Everything above the tick is unchanged: `TICKS` still advances once per
 //! period plus the interrupts-off catch-up of issue #344 (`clock`), whose
@@ -22,6 +22,10 @@
 //!
 //! With the PIT as the tick, the otherwise idle APIC timer becomes the
 //! one-shot deadline timer (`event_timer`, docs/performance-plan.md P2.2).
+//! With the APIC as the tick, its timer serves the tick and the deadlines
+//! both (`tick_timer`): TSC-deadline mode where the CPU has it and the TSC
+//! is invariant, else one-shot, armed for the earlier of the two; the plain
+//! periodic tick remains only with `LAZYOS_EVENT_TIMER=0` (or no TSC rate).
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -30,7 +34,7 @@ use spin::Once;
 use super::io::{inb, outb};
 use super::refclock::{self, RefClock, Stopwatch};
 use super::timer_cal::{self, Crystal, PitVerdict, HZ, PIT_HZ};
-use super::{acpi_tables, clock, lapic, pic};
+use super::{acpi_tables, clock, lapic, pic, tick_timer};
 
 /// Whether the APIC timer is the tick (set once at boot).
 static LAPIC_TICK: AtomicBool = AtomicBool::new(false);
@@ -89,23 +93,28 @@ pub fn info() -> Option<&'static Info> {
 /// # Safety
 /// Call once from the tick handler, after the tick was counted.
 pub unsafe fn end_of_tick() {
-    if lapic_tick() || super::percpu::current().index() != 0 {
+    let ap = super::percpu::current().index() != 0;
+    if lapic_tick() || ap {
         lapic::eoi();
     } else {
         super::irqchip::eoi(0);
     }
+    if !ap && tick_timer::active() {
+        // The boot CPU's timer is one-shot: arm the next boundary.
+        tick_timer::on_tick();
+    }
 }
 
 /// The divided APIC timer count of one 10 ms tick, for an AP's periodic
-/// tick (S8.3c): the deadline timer's calibration, or the APIC tick's own
-/// period. `None` without either (no APIC timer to tick an AP with).
+/// tick (S8.3c): the APIC tick's own period, or the deadline timer's
+/// calibration. `None` without either (no APIC timer to tick an AP with).
 pub fn ap_tick_count() -> Option<u32> {
-    let rate = super::event_timer::rate();
-    if rate != 0 {
-        return u32::try_from(rate / HZ).ok().filter(|&count| count > 0);
-    }
     let period = LAPIC_PERIOD.load(Ordering::Relaxed);
-    (lapic_tick() && period != 0).then_some(period)
+    if lapic_tick() && period != 0 {
+        return Some(period);
+    }
+    let rate = super::event_timer::rate();
+    u32::try_from(rate / HZ).ok().filter(|&count| count > 0)
 }
 
 /// Start (or stop, with `false`) this AP's periodic tick on the tick vector
@@ -156,6 +165,10 @@ pub fn set_tick_masked(masked: bool) {
     }
     TICK_MASKED.store(masked, Ordering::Relaxed);
     lapic::set_timer_masked(masked);
+    if !masked && super::percpu::current().index() == 0 {
+        // A one-shot expiry while masked was consumed: arm again.
+        tick_timer::unmasked();
+    }
 }
 
 /// Whether the APIC tick is masked.
@@ -245,7 +258,7 @@ pub fn init() {
         reference.map_or("none", |r| r.name()),
         if forced { ", LAZYOS_TIMER=lapic" } else { "" }
     );
-    log_cpu_features();
+    tick_timer::log_cpu_features();
     let pit_ok = matches!(probe.verdict, PitVerdict::Alive | PitVerdict::Unknown);
     let mut info = Info {
         lapic: false,
@@ -306,14 +319,33 @@ fn start_lapic(
     clock::set_rate(calibration.tsc_hz / HZ);
     LAPIC_TICK.store(true, Ordering::Relaxed);
     LAPIC_PERIOD.store(count, Ordering::Relaxed);
-    lapic::start_periodic(count);
     crate::serial_println!(
         "timer: APIC timer {} Hz / {} -> {count} per tick, TSC {} Hz",
         calibration.lapic_hz,
         lapic::DIVISOR,
         calibration.tsc_hz
     );
+    start_lapic_tick(count, calibration.lapic_hz / lapic::DIVISOR);
     Ok((calibration.source, calibration.lapic_hz))
+}
+
+/// Start the APIC tick: merged with the deadline timer (`tick_timer`) when
+/// the TSC rate is known, else periodic every `count` divided clocks.
+fn start_lapic_tick(count: u32, rate: u64) {
+    let per_tick = clock::cycles_per_tick();
+    let mode = tick_timer::choose(
+        tick_timer::tsc_deadline_supported(),
+        tick_timer::invariant_tsc(),
+        per_tick != 0,
+        option_env!("LAZYOS_EVENT_TIMER").unwrap_or(""),
+    );
+    if mode == tick_timer::Mode::Periodic {
+        lapic::start_periodic(count);
+        crate::serial_println!("timer: deadline timer off: the APIC tick is periodic");
+        return;
+    }
+    tick_timer::start(mode, per_tick, rate);
+    super::event_timer::init_with_apic_tick(rate);
 }
 
 /// A calibration of the APIC timer clock (undivided) and the TSC.
@@ -453,21 +485,4 @@ fn calibration(
         lapic_hz,
         tsc_hz: timer_cal::rate(tsc, ns),
     })
-}
-
-/// Record the timer-related CPU features on the boot log.
-fn log_cpu_features() {
-    use core::arch::x86_64::__cpuid;
-    let max = __cpuid(0).eax;
-    let ecx1 = __cpuid(1).ecx;
-    let arat = max >= 6 && __cpuid(6).eax & (1 << 2) != 0;
-    let invariant =
-        __cpuid(0x8000_0000).eax >= 0x8000_0007 && __cpuid(0x8000_0007).edx & (1 << 8) != 0;
-    crate::serial_println!(
-        "timer: cpu x2apic={} tsc-deadline={} (unused) arat={} invariant-tsc={}",
-        ecx1 & (1 << 21) != 0,
-        ecx1 & (1 << 24) != 0,
-        arat,
-        invariant
-    );
 }

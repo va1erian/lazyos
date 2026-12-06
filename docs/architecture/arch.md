@@ -14,7 +14,8 @@
 | `kernel/src/arch/irqchip.rs`, `arch/ioapic.rs` | The legacy lines on the 8259 or, by default, the I/O APIC (issue #616): mask, EOI, spurious check ([interrupts.md](interrupts.md)) |
 | `kernel/src/arch/msi_stubs.rs` | IDT stubs for the MSI vectors `0x40..0x60` (`dev::msi`) |
 | `kernel/src/arch/timer.rs` | tick source choice: PIT unless it is frozen or its IRQ0 never arrives (or `LAZYOS_TIMER=lapic`), then the local APIC timer; prints `HW:TIMER:<pit\|lapic> <source> <hz>` |
-| `kernel/src/arch/event_timer.rs` | deadline timer (P2): with the PIT as the tick, the APIC timer one-shot on vector `0x31` at the next sub-tick task deadline (`task::timerq`); none when the APIC is the tick or `LAZYOS_EVENT_TIMER=0` |
+| `kernel/src/arch/event_timer.rs` | deadline timer (P2): the next sub-tick task deadline (`task::timerq`) on vector `0x31`; with the PIT as the tick, the APIC timer one-shot; with the APIC as the tick, through `tick_timer`; none with `LAZYOS_EVENT_TIMER=0` |
+| `kernel/src/arch/tick_timer.rs` | the boot CPU's APIC timer as tick and deadline timer at once: armed for `min(next tick boundary, next deadline)` in TSC-deadline mode (CPUID.01H:ECX[24] and an invariant TSC) or one-shot; the boundary on the tick vector `0x30`, the deadline on `0x31` |
 | `kernel/src/arch/timer_cal.rs` | pure decisions: PIT verdict, CPUID 0x15 crystal, APIC count |
 | `kernel/src/arch/lapic.rs` | local APIC (x2APIC MSRs or uncached xAPIC MMIO), virtual wire (LINT0 ExtINT, LINT1 NMI), periodic timer |
 | `kernel/src/arch/refclock.rs` | ACPI PM timer and HPET as reference clocks; PIT channel-0 reads |
@@ -82,7 +83,7 @@ raise `#GP` in ring 0.
 | other PIC lines | device-core stubs (`irq_stubs.rs`) | delivered to claimed device lines (issue #240); the same vectors on the I/O APIC |
 | `0x40..0x60` | MSI stubs (`msi_stubs.rs`) | one per MSI vector (issue #616); local APIC EOI |
 | `0x81` | `yield_isr` (naked, DPL 0, `task/switch.rs`) | voluntary reschedule from `WaitQueue::wait`: no tick, no EOI (issue #338) |
-| `0x30` | `timer_isr` again | the local APIC timer when it is the tick; `timer::end_of_tick` sends the APIC EOI instead of the 8259 one |
+| `0x30` | `timer_isr` again | the local APIC timer when it is the tick; `timer::end_of_tick` sends the APIC EOI instead of the 8259 one and re-arms the boot CPU's one-shot/TSC-deadline tick (`tick_timer`) |
 | `0x80` | `syscall_isr` (DPL 3) | native syscalls; saves `rdi/rsi/rdx/r8/r9/r10/rax` |
 | `0xFF` | APIC spurious | no EOI |
 

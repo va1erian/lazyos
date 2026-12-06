@@ -93,10 +93,17 @@ fn boot_choice() -> Result<(), String> {
     if info.lapic {
         let mode = lapic::current_mode().ok_or("APIC tick without an APIC")?;
         let expected = timer_cal::lapic_count(info.clock_hz, lapic::DIVISOR).ok_or("bad count")?;
-        check!(
-            lapic::period() == expected,
-            "APIC period {} != {expected} ({mode:?})",
+        // A merged tick (`tick_timer`) is re-armed one-shot each period; a
+        // periodic one carries the period in its initial count.
+        let period = if crate::arch::tick_timer::active() {
+            timer::ap_tick_count().unwrap_or(0)
+        } else {
             lapic::period()
+        };
+        check!(
+            period == expected,
+            "APIC period {period} != {expected} ({mode:?}, {})",
+            crate::arch::tick_timer::mode().name()
         );
     } else {
         check!(

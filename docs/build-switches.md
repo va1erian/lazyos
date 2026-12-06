@@ -155,7 +155,7 @@ or an option must be in the suite file's `test_only` list
 | `LAZYOS_FORCE_PANIC` | Panic after boot to prove the on-screen panic report. | - |
 | `LAZYOS_TIMER` | `lapic` forces the local APIC timer where the PIT ticks. | `--timer` |
 | `LAZYOS_TIMER_REF` | `hpet` or `none` narrows the reference clocks for calibration tests. | - |
-| `LAZYOS_EVENT_TIMER` | `0` leaves out the one-shot deadline timer (100 Hz ticks only). | - |
+| `LAZYOS_EVENT_TIMER` | `0` leaves out the one-shot deadline timer (100 Hz ticks only); `oneshot` keeps an APIC tick out of TSC-deadline mode. | - |
 | `LAZYOS_X2APIC` | Switch the APIC to x2APIC mode itself. | - |
 | `LAZYOS_TLS_TEST_CA` | Extra CA appended to the bundle. Harness only, never a normal image. | - |
 | `LAZYOS_TLS_TEST_HOSTS` | Host-name mappings appended to `/etc/hosts`. Harness only. | - |

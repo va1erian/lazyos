@@ -1,31 +1,37 @@
-//! The deadline timer (docs/performance-plan.md, P2.2): a one-shot local
-//! APIC timer interrupt at the next task deadline, so a sleep or timeout
-//! ends when it is due instead of at the next 100 Hz tick.
+//! The deadline timer (docs/performance-plan.md, P2.2): an APIC timer
+//! interrupt at the next task deadline, so a sleep or timeout ends when it
+//! is due instead of at the next 100 Hz tick.
 //!
-//! The periodic tick is unchanged: the PIT still drives `TICKS`, the
-//! scheduler quantum and the issue #344 catch-up. The APIC timer, unused
-//! while the PIT is the tick, only adds interrupts at deadlines between two
-//! ticks. Its handler runs the same expiry as a scheduler entry
+//! Two backends, one interface ([`program`], the [`VECTOR`] handler):
+//!
+//! * **The PIT is the tick.** The APIC timer, otherwise unused, runs one-shot
+//!   on [`VECTOR`] at deadlines between two ticks; the PIT still drives
+//!   `TICKS`, the scheduler quantum and the issue #344 catch-up.
+//! * **The APIC timer is the tick** (a PC whose PIT is gated, or
+//!   `LAZYOS_TIMER=lapic`). The same timer serves both (`tick_timer`): it is
+//!   armed for the earlier of the next tick boundary and the deadline, in
+//!   TSC-deadline mode where the CPU has it, else one-shot. A deadline
+//!   expiry arrives on [`VECTOR`], a tick boundary on the tick vector, so
+//!   the tick's accounting is unchanged.
+//!
+//! The handler runs the same expiry as a scheduler entry
 //! (`task::expire_due`) and then the P1 preemption point, so a woken task
-//! that should run now does.
+//! that should run now does. `LAZYOS_EVENT_TIMER=0` builds a kernel without
+//! a deadline timer (deadlines at ticks, 10 ms resolution), for comparison;
+//! `LAZYOS_EVENT_TIMER=oneshot` keeps an APIC tick out of TSC-deadline mode.
 //!
-//! It exists only when the PIT is the tick and the TSC is calibrated. When
-//! the APIC timer is the tick itself (a PC whose PIT is gated, or
-//! `LAZYOS_TIMER=lapic`), or when the APIC cannot be brought up, deadlines
-//! are honoured at ticks as before: 10 ms resolution, nothing else changes.
-//! `LAZYOS_EVENT_TIMER=0` builds a kernel without it, for comparison.
-//!
-//! Calibration: the APIC timer is counted over a few milliseconds of TSC,
-//! whose rate the PIT calibration already measured, so no second reference
-//! clock is needed. Deadlines are programmed relative to `monotonic_ns`; a
-//! timer that fires a little early (the two calibrations disagree slightly)
-//! finds nothing due and is re-armed for the remainder.
+//! Calibration: with the PIT as the tick, the APIC timer is counted over a
+//! few milliseconds of TSC, whose rate the PIT calibration already measured;
+//! with the APIC as the tick, `arch::timer`'s calibration gives both rates.
+//! Deadlines are programmed relative to `monotonic_ns`; a timer that fires a
+//! little early (the two calibrations disagree slightly) finds nothing due
+//! and is re-armed for the remainder.
 //!
 //! Only a deadline inside the current tick period is ever armed
 //! (`task::expire_deadlines` decides; a later one waits for the tick that
 //! begins its period). `monotonic_ns` cannot pass the end of the period the
 //! last counted tick began, so a deadline beyond it could not be found due
-//! until the PIT's interrupt arrives; re-arming for it meanwhile would be
+//! until the tick's interrupt arrives; re-arming for it meanwhile would be
 //! an interrupt every `MIN_NS` for as long as that interrupt is late.
 //! Arming within one period also bounds the drift between the APIC rate and
 //! the clock to the calibration error over 10 ms.
@@ -34,7 +40,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use x86_64::structures::idt::InterruptStackFrameValue;
 
-use super::{clock, lapic};
+use super::{clock, lapic, tick_timer};
 
 crate::arch::gsgate::irq_gate!(event_timer_gate => handler);
 
@@ -44,6 +50,8 @@ pub const VECTOR: u8 = lapic::TIMER_VECTOR + 1;
 /// Divided APIC timer counts per second; 0 when there is no deadline timer.
 static RATE: AtomicU64 = AtomicU64::new(0);
 /// The deadline (monotonic ns) the timer is armed for; `u64::MAX` when idle.
+/// With the APIC as the tick, the deadline only (the tick boundary is
+/// `tick_timer`'s).
 static ARMED: AtomicU64 = AtomicU64::new(u64::MAX);
 /// The APIC id of the CPU whose timer this is (the boot CPU's, which ran
 /// [`init`]): an AP's earlier deadline is forwarded to it (S8.3c).
@@ -104,6 +112,17 @@ pub fn init(madt_address: Option<u64>) {
     );
 }
 
+/// Bring up the deadline timer on an APIC tick that serves deadlines too
+/// (`tick_timer` already started): `rate` divided APIC counts per second.
+pub fn init_with_apic_tick(rate: u64) {
+    OWNER_APIC.store(u64::from(lapic::id()), Ordering::Relaxed);
+    RATE.store(rate, Ordering::Relaxed);
+    crate::serial_println!(
+        "timer: deadline timer: the APIC tick, {} mode ({rate} counts/s)",
+        tick_timer::mode().name()
+    );
+}
+
 /// Count the APIC timer (divided) over a quarter tick of TSC; counts per
 /// second, or `None` when it did not move.
 fn measure(per_tick: u64) -> Option<u64> {
@@ -128,10 +147,27 @@ pub fn counts_for(ns: u64, rate: u64) -> u32 {
     counts.clamp(1, u128::from(u32::MAX)) as u32
 }
 
+/// TSC cycles for `ns` at `per_tick` cycles per 10 ms tick, rounded up so an
+/// interrupt armed with it never comes before the clock reaches the deadline.
+pub fn cycles_for(ns: u64, per_tick: u64) -> u64 {
+    let cycles = (u128::from(ns) * u128::from(per_tick)).div_ceil(10_000_000);
+    cycles.min(u128::from(u64::MAX)) as u64
+}
+
+/// The TSC at which monotonic `deadline` falls, read now (`now` is the
+/// current `monotonic_ns`), at least [`MIN_NS`] ahead.
+fn tsc_for(deadline: u64, now: u64) -> u64 {
+    let ns = deadline.saturating_sub(now).max(MIN_NS);
+    rdtsc().saturating_add(cycles_for(ns, clock::cycles_per_tick()))
+}
+
 /// Arm the timer for `next` (monotonic ns), or stop it for `None`; `now`
 /// is the current `monotonic_ns`. Re-arming for the deadline already
 /// programmed does nothing, so calling this on every scheduler entry costs
 /// a comparison. Call with interrupts off (the task table is held).
+///
+/// With the APIC as the tick, `None` leaves the timer armed for the next
+/// tick boundary (`tick_timer`), never stopped.
 pub fn program(next: Option<u64>, now: u64) {
     let rate = RATE.load(Ordering::Relaxed);
     if rate == 0 {
@@ -143,6 +179,10 @@ pub fn program(next: Option<u64>, now: u64) {
         return;
     }
     if ARMED.swap(target, Ordering::Relaxed) == target {
+        return;
+    }
+    if tick_timer::active() {
+        tick_timer::set_deadline(next.map(|deadline| tsc_for(deadline, now)));
         return;
     }
     match next {
@@ -176,11 +216,18 @@ fn forward(target: u64) {
 /// lock, so it would spin forever with interrupts off. The deadline is then
 /// honoured by the next ordinary tick, whose scheduler entry expires it and
 /// re-arms the timer (now idle), as the window's PIT tick already defers.
+/// With the APIC as the tick, the timer is re-armed for the next tick
+/// boundary first, on every path ([`tick_timer::deadline_fired`]).
 /// Its IDT entry is `event_timer_gate` (`arch::gsgate`).
 extern "C" fn handler(_stack: &InterruptStackFrameValue) {
     // The timer is idle now; whatever expiry decides re-arms it.
     ARMED.store(u64::MAX, Ordering::Relaxed);
     lapic::eoi();
+    if tick_timer::active() && super::percpu::current().index() == 0 {
+        // The one timer is the tick too: re-arm it now (no lock, so safe
+        // inside a window too).
+        tick_timer::deadline_fired();
+    }
     if super::irqchip::is_masked(0) || super::irq_window::is_open() {
         return;
     }

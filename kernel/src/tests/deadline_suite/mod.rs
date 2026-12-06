@@ -9,6 +9,7 @@
 
 use super::*;
 
+mod apic_tick;
 mod live;
 mod queue;
 mod soak;
@@ -30,6 +31,11 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("deadline_sleep_judge_rules", live::sleep_judge_rules),
     ("deadline_sleep_accuracy", live::sleep_accuracy),
     ("deadline_thread_soak", soak::thread_soak),
+    ("deadline_apic_tick_rules", apic_tick::rules),
+    ("deadline_apic_tick_rearm_races", apic_tick::rearm_races),
+    ("deadline_apic_tick_accuracy", apic_tick::accuracy),
+    ("deadline_apic_tick_many_timers", apic_tick::many_timers),
+    ("deadline_apic_tick_soak", apic_tick::soak),
 ];
 
 /// A lone runnable kernel task.
