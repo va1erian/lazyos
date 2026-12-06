@@ -16,7 +16,10 @@
 //!   painted or lost (or when the next command starts), so a key whose echo is
 //!   still behind a flood at Enter is still timed. `lost` counts keys whose
 //!   echo never came: echo comes back in the order keys were typed, so a key
-//!   skipped by a later key's echo had none.
+//!   skipped by a later key's echo had none, and the echo of a key typed
+//!   before Enter is queued by the time Enter is, so a key still waiting once
+//!   the bytes queued at Enter are read had none either (past them, the same
+//!   letters are the command's output, not echo).
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -73,6 +76,9 @@ pub struct Perf {
     lost: usize,
     /// Enter was sent: the glyph line is due once its keys are all resolved.
     closing: bool,
+    /// After Enter, the bytes still to read that were queued when it was sent
+    /// (`None`: not known), the last that can hold the keys' echo.
+    budget: Option<usize>,
     /// Echo delays of this command's keys, in microseconds.
     echoes: Vec<u64>,
     /// When the running command was submitted, and its output so far.
@@ -129,7 +135,8 @@ impl Perf {
     /// keys is painted or lost; `force` (the next command starts) counts what
     /// is still waiting as lost.
     fn report_glyphs(&mut self, paint: &PaintClock, force: bool) {
-        let resolved = self.keys.is_empty() && paint.armed.borrow().is_empty();
+        let echoed = self.keys.is_empty() || self.budget == Some(0);
+        let resolved = echoed && paint.armed.borrow().is_empty();
         if !self.closing || !(resolved || force) {
             return;
         }
@@ -156,7 +163,7 @@ impl Perf {
             glyphs.last().copied().unwrap_or(0)
         );
         glyphs.clear();
-        (self.typed, self.lost, self.closing) = (0, 0, false);
+        (self.typed, self.lost, self.closing, self.budget) = (0, 0, false, None);
     }
 
     /// A typed character went to the pty.
@@ -170,11 +177,13 @@ impl Perf {
         }
     }
 
-    /// Enter went to the pty: report the echoes and start timing the command.
+    /// Enter went to the pty, with `queued` bytes then waiting to be read
+    /// (`None`: not known): report the echoes and start timing the command.
     /// The keys still waiting for their echo or paint stay timed.
-    pub fn submitted(&mut self, paint: &PaintClock) {
+    pub fn submitted(&mut self, paint: &PaintClock, queued: Option<usize>) {
         self.report_glyphs(paint, true);
         self.closing = self.typed > 0;
+        self.budget = queued;
         self.report_glyphs(paint, false);
         if !self.echoes.is_empty() {
             self.echoes.sort_unstable();
@@ -198,7 +207,14 @@ impl Perf {
     pub fn read(&mut self, data: &[u8], at_prompt: bool, paint: &PaintClock) {
         let bytes = data.len();
         let now = monotonic_ns();
-        self.arm_echoed(data, paint);
+        let echo_part = match self.budget {
+            Some(left) if self.closing => &data[..data.len().min(left)],
+            _ => data,
+        };
+        self.arm_echoed(echo_part, paint);
+        if self.closing {
+            self.budget = self.budget.map(|left| left.saturating_sub(data.len()));
+        }
         self.report_glyphs(paint, false);
         if let Some(sent) = self.echo_pending.take() {
             self.echoes.push(now.saturating_sub(sent) / 1000);
@@ -261,7 +277,7 @@ mod tests {
         typed(&mut perf, &paint, "ab");
         perf.read(b"a", false, &paint);
         paint.time(|| ());
-        perf.submitted(&paint);
+        perf.submitted(&paint, None);
         assert!(perf.closing, "b is behind the flood: no line yet");
         perf.read(b"yyyb", false, &paint);
         assert!(perf.closing, "b is read, not yet painted");
@@ -273,11 +289,41 @@ mod tests {
     }
 
     #[test]
+    fn output_after_the_bytes_queued_at_enter_is_not_echo() {
+        let (mut perf, paint) = (Perf::default(), PaintClock::default());
+        typed(&mut perf, &paint, "abc");
+        // a and b are echoed; c's echo was dropped. At Enter, 4 bytes wait:
+        // flood, then Enter's echo.
+        perf.read(b"ab", false, &paint);
+        paint.time(|| ());
+        perf.submitted(&paint, Some(4));
+        perf.read(b"yy\r\n", false, &paint);
+        assert!(!perf.closing, "c had no echo in what was queued: reported");
+        assert!(paint.armed.borrow().is_empty());
+        // The command's output, `abc`, is not c's echo.
+        perf.read(b"abc\r\n", false, &paint);
+        assert!(paint.armed.borrow().is_empty());
+    }
+
+    #[test]
+    fn an_echo_inside_the_bytes_queued_at_enter_is_timed() {
+        let (mut perf, paint) = (Perf::default(), PaintClock::default());
+        typed(&mut perf, &paint, "ab");
+        perf.submitted(&paint, Some(6));
+        perf.read(b"yyab\r\nab", false, &paint);
+        assert_eq!(paint.armed.borrow().len(), 2, "the echoes, not the output");
+        paint.time(|| ());
+        perf.read(b"$ ", false, &paint);
+        assert!(!perf.closing);
+        assert_eq!(perf.lost, 0);
+    }
+
+    #[test]
     fn the_next_command_counts_what_never_came_as_lost() {
         let (mut perf, paint) = (Perf::default(), PaintClock::default());
         typed(&mut perf, &paint, "ab");
         perf.read(b"a", false, &paint);
-        perf.submitted(&paint);
+        perf.submitted(&paint, None);
         assert!(perf.closing);
         perf.sent_key('c', &paint);
         assert!(!perf.closing, "forced out by the next command");

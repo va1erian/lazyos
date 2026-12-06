@@ -42,7 +42,7 @@ pub const MAX_PTYS: usize = 64;
 /// Output a slave may queue before its writes block.
 pub const OUTPUT_CAPACITY: usize = 16 * 1024;
 /// Room past [`OUTPUT_CAPACITY`] only echo may use: a full input line's
-/// worth erased with `^U` (` ` a character) fits.
+/// worth erased with `^U` (`\x08 \x08` a character) fits.
 pub const ECHO_RESERVE: usize = 3 * MAX_INPUT;
 
 /// Why a pty transfer did not move bytes.
@@ -95,8 +95,8 @@ static ECHO_DROPPED: AtomicU64 = AtomicU64::new(0);
 static ECHO_DROP_LINES: tracefmt::Budget = tracefmt::Budget::new(20, 1000);
 
 /// Typed input on pty `index` lost `bytes` of its echo past the reserve (its
-/// master stopped reading): the user sees keys that never appear. Counted always, a line each while the budget lasts.
-/// Call with no lock held.
+/// master stopped reading): the user sees keys that never appear. Counted
+/// always, a line each while the budget lasts. Call with no lock held.
 fn note_echo_drop(index: u32, bytes: usize) {
     let total = ECHO_DROPPED.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64;
     match ECHO_DROP_LINES.charge(crate::task::ticks()) {
