@@ -29,45 +29,118 @@ const SAMPLE_STEP: usize = 8;
 /// The picture in effect.
 #[derive(Default)]
 pub struct Wallpaper {
-    /// The path last tried (empty: none), so each is loaded once.
+    /// The path last asked for (empty: none), so each is loaded once.
     path: String,
     image: Option<Rc<Image>>,
     /// Whether the picture is dark under the launchers (`None`: no picture).
     dark: Option<bool>,
 }
 
+/// One picture to load off the UI thread.
+pub struct Request {
+    path: String,
+    screen: (i32, i32),
+    labels: Rect,
+}
+
+/// A worker's answer: the fitted picture and its brightness, or why not.
+pub struct Loaded {
+    path: String,
+    result: Result<Picture, String>,
+}
+
+/// A picture ready to paint.
+pub struct Picture {
+    image: Image,
+    /// The size the picture has as stored.
+    size: (u32, u32),
+    dark: Option<bool>,
+}
+
+impl Request {
+    /// Reads, decodes, fits and judges the picture. Blocking: a worker runs it.
+    pub fn run(self) -> Loaded {
+        let result = load(&self.path, self.screen).map(|(image, size)| {
+            let dark = mean_rgb(
+                image.pixels(),
+                image.width() as usize,
+                self.labels,
+                SAMPLE_STEP,
+            )
+            .map(|mean| uitheme::text_on(mean) == uitheme::LIGHT_TEXT);
+            Picture { image, size, dark }
+        });
+        Loaded {
+            path: self.path,
+            result,
+        }
+    }
+}
+
+impl Loaded {
+    /// The answer for a worker that could not run (no thread, or a panic).
+    pub fn failed(path: String, why: String) -> Loaded {
+        Loaded {
+            path,
+            result: Err(why),
+        }
+    }
+}
+
 impl Wallpaper {
-    /// Follow the setting: load `path` (empty: no picture) fitted to a
-    /// `screen` of physical pixels, judging its brightness over `labels`.
-    /// `true` when the picture changed.
-    pub fn sync(&mut self, path: &str, screen: (i32, i32), labels: Rect) -> bool {
+    /// Follow the setting: when `path` is new, the [`Request`] to load it
+    /// fitted to a `screen` of physical pixels, judging its brightness over
+    /// `labels`. The caller runs it on a worker and hands the answer to
+    /// [`finish`](Wallpaper::finish); until then the previous picture (or the
+    /// plain colour) stays. An empty `path` clears the picture at once, which
+    /// is the second value (`true` when that changed what is painted).
+    pub fn sync(
+        &mut self,
+        path: &str,
+        screen: (i32, i32),
+        labels: Rect,
+    ) -> (Option<Request>, bool) {
         if path == self.path {
+            return (None, false);
+        }
+        self.path = path.to_owned();
+        if !path.is_empty() {
+            let request = Request {
+                path: path.to_owned(),
+                screen,
+                labels,
+            };
+            return (Some(request), false);
+        }
+        let had = self.image.take().is_some();
+        self.dark = None;
+        trace::line!(Channel::Shell, "WALLPAPER:NONE");
+        (None, had)
+    }
+
+    /// Take a worker's answer. An answer for a path no longer asked for is
+    /// dropped. `true` when the picture changed.
+    pub fn finish(&mut self, loaded: Loaded) -> bool {
+        let Loaded { path, result } = loaded;
+        if path != self.path {
             return false;
         }
-        let had = self.image.is_some();
-        self.path = path.to_owned();
-        self.image = None;
-        self.dark = None;
-        if path.is_empty() {
-            trace::line!(Channel::Shell, "WALLPAPER:NONE");
-            return had;
-        }
-        match load(path, screen) {
-            Ok((image, size)) => {
+        match result {
+            Ok(picture) => {
                 trace::line!(
                     Channel::Shell,
                     "WALLPAPER:PASS path={path} size={}x{}",
-                    size.0,
-                    size.1
+                    picture.size.0,
+                    picture.size.1
                 );
-                self.dark = mean_rgb(image.pixels(), image.width() as usize, labels, SAMPLE_STEP)
-                    .map(|mean| uitheme::text_on(mean) == uitheme::LIGHT_TEXT);
-                self.image = Some(Rc::new(image));
+                self.dark = picture.dark;
+                self.image = Some(Rc::new(picture.image));
                 true
             }
             Err(why) => {
                 trace::line!(Channel::Shell, "WALLPAPER:FAIL path={path} {why}");
-                had
+                self.dark = None;
+                self.image.take().is_some()
             }
         }
     }
@@ -160,17 +233,30 @@ mod tests {
         assert_eq!(fit(&ramp(8, 4), (16, 8)).expect("fit").size(), (16, 8));
     }
 
+    /// Run `path`'s request inline, as the worker would.
+    fn load_now(wallpaper: &mut Wallpaper, path: &str, screen: (i32, i32)) -> bool {
+        let labels = Rect::new(0, 0, 4, 4);
+        let (request, cleared) = wallpaper.sync(path, screen, labels);
+        match request {
+            Some(request) => wallpaper.finish(request.run()),
+            None => cleared,
+        }
+    }
+
     #[test]
     fn a_missing_or_bad_picture_leaves_none_and_is_tried_once() {
         let mut wallpaper = Wallpaper::default();
-        let labels = Rect::new(0, 0, 4, 4);
         assert!(
-            !wallpaper.sync("", (8, 8), labels),
+            !load_now(&mut wallpaper, "", (8, 8)),
             "nothing before, nothing now"
         );
-        assert!(!wallpaper.sync("/no/such/picture.jpg", (8, 8), labels));
+        assert!(!load_now(&mut wallpaper, "/no/such/picture.jpg", (8, 8)));
         assert!(wallpaper.image().is_none() && wallpaper.dark().is_none());
-        assert!(!wallpaper.sync("/no/such/picture.jpg", (8, 8), labels));
+        let labels = Rect::new(0, 0, 4, 4);
+        assert!(wallpaper
+            .sync("/no/such/picture.jpg", (8, 8), labels)
+            .0
+            .is_none());
     }
 
     #[test]
@@ -179,14 +265,26 @@ mod tests {
         ramp(8, 4).save_png(&path).expect("save");
         let name = path.to_str().expect("utf-8 path");
         let mut wallpaper = Wallpaper::default();
-        assert!(wallpaper.sync(name, (4, 4), Rect::new(0, 0, 4, 4)));
+        assert!(load_now(&mut wallpaper, name, (4, 4)));
         assert_eq!(wallpaper.image().expect("image").size(), (4, 4));
         assert_eq!(wallpaper.dark(), Some(true), "a near-black ramp");
-        assert!(
-            !wallpaper.sync(name, (4, 4), Rect::new(0, 0, 4, 4)),
-            "same path"
-        );
-        assert!(wallpaper.sync("", (4, 4), Rect::new(0, 0, 4, 4)), "cleared");
+        assert!(!load_now(&mut wallpaper, name, (4, 4)), "same path");
+        assert!(load_now(&mut wallpaper, "", (4, 4)), "cleared");
+        assert!(wallpaper.image().is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn an_answer_for_an_old_path_is_dropped() {
+        let path = std::env::temp_dir().join(format!("lazyshell-wp2-{}.png", std::process::id()));
+        ramp(8, 4).save_png(&path).expect("save");
+        let name = path.to_str().expect("utf-8 path");
+        let labels = Rect::new(0, 0, 4, 4);
+        let mut wallpaper = Wallpaper::default();
+        let stale = wallpaper.sync(name, (4, 4), labels).0.expect("request");
+        // The setting changes while the worker is busy.
+        let _ = wallpaper.sync("", (4, 4), labels);
+        assert!(!wallpaper.finish(stale.run()));
         assert!(wallpaper.image().is_none());
         let _ = std::fs::remove_file(&path);
     }
