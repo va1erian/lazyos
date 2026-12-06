@@ -29,20 +29,20 @@ operating system with its own filesystem and shell — in particular **LazyOS**.
 - Copy, paste and the selection go through an optional third seam,
   `Session` (below); `Explorer::reveal_root` opens a folder with one item
   selected.
-- Tile icons: the multi-colour Global Village set when the opt-in
-  `village-icons` feature is on (the LazyOS Files app enables it), else the
-  single-colour Lucide fallback, which the details rows always use. The
-  `xui-icons` crate stays in the xui repository and is a git dependency.
+- Tile and row icons: the host's freedesktop icon theme
+  (`Explorer::set_file_icons`; the LazyOS Files app gives it the desktop's
+  Breeze theme), else single-colour Lucide outlines.
 
 ## Icons
 
-With the `village-icons` feature enabled (as the LazyOS Files app does), tiles
-are drawn with the `xui-icons` Global Village set, classified by kind and
-extension (folder, image, music, archive, document). On a light theme the set's
-own `Palette::GLOBAL_VILLAGE` is used; on a dark theme only its near-black ink
-is retinted to a pale periwinkle, so the outlines stay visible, and both
-palettes are built once. Leave the feature off for the single-colour Lucide
-fallback (the crate default); the classification is shared by both paths.
+Entries are classified by kind and extension (folder, image, audio, video,
+archive, PDF, web page, script, document) and each class names its
+freedesktop icon (`folder`, `image-x-generic`, `audio-x-generic`, ...,
+`text-x-generic`). A host with an icon theme passes
+`Explorer::set_file_icons(Rc::new(|name| ...))`, which turns a name into an
+`IconRef` at once (a `BitmapIcon` it fills later, say); tiles and details
+rows then show the themed pictures, and picture thumbnails still replace a
+tile's icon once decoded. Without it they show single-colour Lucide outlines.
 
 ## Many windows
 
@@ -104,9 +104,7 @@ Implement three things and nothing else:
 Then build windows with `Explorer::new(platform, launcher).open_root(ui, path)`
 and the portable crate is unchanged. The `std-platform` feature (on by default)
 is the only part that uses `std::fs` and `#[cfg(...)]`; turn it off for a
-no-std-ish target. `village-icons` is off by default; the LazyOS Files app
-enables it so the boot image ships the coloured set (and `xui-icons` in its
-dependency graph).
+no-std-ish target.
 
 ## Opening animation hint
 

@@ -50,7 +50,7 @@ Each is a work item below; the list is the reason this is a plan and not a copy.
 | G5 | **Launching with a file argument** (Files → Editor/Paint, mimed open-with). `AppSpec.args` is a fixed prefix; `Launch(app, args, session)` has an `args` string but the registry must append the path safely (no shell splitting). Apps must accept `argv` paths. | `user/src/bin/init/apps.rs`, `idl/init.midl`, `mimed` |
 | G6 | **Filesystem semantics under the Linux shim:** `read_dir` `d_type`, `symlink_metadata`, `created` time (`statx`, #348), `rename`/`unlink`/`rmdir` on FAT+overlay and `/data` (ext2), atomic save (write temp + rename). `home()` must resolve the session user's home. | `kernel/src/process/linux/*`, `tools/abi` |
 | G7 | **Modal/dialog UX:** xui's portable `FileDialog`, `Dialog` and `TaskDialog` must work as in-window overlays when the backend has no native picker. | verify on `LazyOSBackend` |
-| G8 | **Fonts/icons:** monospace face for the editor (JetBrains Mono is already bundled for `xui-term`), Droid Sans for the rest; Files icons (`xui-icons` Global Village, or the Lucide fallback). | `xui-app/src/font.rs`, `assets/fonts` |
+| G8 | **Fonts/icons:** monospace face for the editor (JetBrains Mono is already bundled for `xui-term`), Droid Sans for the rest; Files icons (the freedesktop theme, [`icon-themes.md`](icon-themes.md)). | `xui-app/src/font.rs`, `assets/fonts` |
 | G9 | **Registry, image, CI:** register `paint`; point `editor`/`files` at the new ELFs; MIME rows for `image/png`; 8.3 names in `build.rs`; default desktop set; manifest `XAPPS.LST`; FAT image size; CI. | `build.rs`, `init/apps.rs`, `mimed/apps.rs`, `tools/xui/build.py`, `.github/workflows/xui.yml` |
 | G10 | Cursor shapes (Paint wants a crosshair) — **non-goal**: Paint paints its own brush ring; no protocol change. | — |
 
@@ -67,10 +67,10 @@ xui-app/src/bin/editor.rs  files.rs  paint.rs   (+ editor/ files/ paint/ submodu
 xui-app/src/platform/         LazyOS impls: fs.rs, launcher.rs, clipboard.rs, storage.rs
 ```
 
-`xui-core`, `xui-canvas` and `xui-icons` are **not** copied: they are git
-dependencies on `va1erian/xui` at one pinned rev (`xui-canvas` with
-`default-features = false`, `xui-icons` optional behind explorer's
-`village-icons`). This file keeps the historical plan; the switch to upstream
+`xui-core` and `xui-canvas` are **not** copied: they are git dependencies on
+`va1erian/xui` at one pinned rev (`xui-canvas` with `default-features =
+false`). `xui-icons` is no longer used: icons come from the freedesktop theme
+([`icon-themes.md`](icon-themes.md)). This file keeps the historical plan; the switch to upstream
 canvas is recorded in
 [`xui-apps-integration.md`](xui-apps-integration.md#upstream-canvas-switch).
 
@@ -134,9 +134,9 @@ Copied files keep their upstream licence headers (MIT).
    `$HOME` (fall back to `/`). `LazyLauncher::open` resolves the MIME type and
    calls `init.Launch(app, path)` through the existing `mimed` open-with
    registry; unsupported/unknown types return `io::ErrorKind::Unsupported`
-   (shown in the status bar). Icons: the `xui-icons` crate is a git dependency
-   (not vendored), and `xui-app/Cargo.toml` enables `village-icons` for the
-   Files app; a target that leaves it off falls back to Lucide.
+   (shown in the status bar). Icons: the desktop's freedesktop theme
+   (`Explorer::set_file_icons`, [`icon-themes.md`](icon-themes.md)); a host
+   without one falls back to Lucide.
 4. Registry (G9): `init/apps.rs` `editor`→`XEDITOR.ELF`, `files`→`XFILES.ELF`,
    new `paint`→`XPAINT.ELF` as `xui_app(...)` rows; make `Launch` pass a file
    path argument as a single argv item (validated: absolute, no NUL, bounded);
@@ -196,8 +196,8 @@ windows on a real `xuid` desktop. The plan was followed except for the
 deviations recorded in
 [`xui-apps-integration.md`](xui-apps-integration.md#upstream-canvas-switch):
 `xui-canvas` is built with `default-features = false` so its windowed/GL backend
-never enters the musl graph, the Files app enables explorer's `village-icons`
-(the multi-colour Global Village tiles), Paint uses a fixed save path, the Files
+never enters the musl graph, the Files app shows the desktop's freedesktop
+icon theme (`Explorer::set_file_icons`), Paint uses a fixed save path, the Files
 launcher calls `mimed.Open`, the editor refuses symlink writes, and the three
 apps ship without boot-autostart.
 Deferred, with reasons, are Ctrl+letter chords and F1–F3/F5–F12 (kernel PS/2

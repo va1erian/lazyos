@@ -177,10 +177,9 @@ xui-writer = { path = "crates/writer" }
 # The print spooler (docs/printing-plan.md P6): the `xui-printd` binary serves
 # it as `os.lazy.print.v1`; the platform layer's client prints through it.
 printd = { path = "crates/printd" }
-# The LazyOS Files app ships the multi-colour Global Village tiles: the
-# `village-icons` feature pulls in `xui-icons` and makes `village::paint` draw
-# the coloured set instead of the Lucide fallback.
-xui-explorer = { path = "crates/explorer", features = ["village-icons"] }
+# The Files app's core; the bin gives it the desktop's icon theme
+# (`Explorer::set_file_icons`).
+xui-explorer = { path = "crates/explorer" }
 # The Archiver (docs/archiver-plan.md): its app core and format library.
 xui-archiver = { path = "crates/archiver" }
 xui-work = { path = "crates/work" }
@@ -235,8 +234,6 @@ deskmenu = { path = "../libs/deskmenu" }
 # it with (`netstack::config`), so the form refuses exactly what the stack
 # would silently replace with DHCP.
 netstack = { path = "../libs/netstack" }
-# The desktop's launcher icons (the Global Village set the Files app ships).
-xui-icons = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
 
 # The cursor sprites, to check the shapes the backend asks for can be drawn.
 [dev-dependencies]

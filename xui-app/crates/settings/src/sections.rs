@@ -18,6 +18,9 @@ pub enum Section {
     Defaults,
 }
 
+/// The sections view's tiles are `IconSize::Medium`: 32 design pixels.
+const SECTION_ICON: &[u32] = &[32];
+
 impl Section {
     /// Sidebar order. Session scripts (`xui_settings*.json`) click rows by
     /// position: a new section moves the rows below it, so re-record their
@@ -50,7 +53,23 @@ impl Section {
         }
     }
 
-    pub const fn icon(self) -> Lucide {
+    /// The section's freedesktop icon name (docs/icon-themes.md).
+    pub const fn icon_name(self) -> &'static str {
+        match self {
+            Section::Appearance => "preferences-desktop-theme",
+            Section::Windows => "preferences-system-windows",
+            Section::Time => "preferences-system-time",
+            Section::Keyboard => "preferences-desktop-keyboard",
+            Section::Menu => "preferences-desktop-menu-edit",
+            Section::Hidden => "preferences-desktop-filter",
+            Section::About => "hwinfo",
+            Section::Accounts => "preferences-desktop-user",
+            Section::Defaults => "preferences-desktop-default-applications",
+        }
+    }
+
+    /// The outline a host without an icon theme shows instead.
+    pub const fn outline(self) -> Lucide {
         match self {
             Section::Appearance => Lucide::Monitor,
             Section::Windows => Lucide::AppWindow,
@@ -83,7 +102,11 @@ impl IconModel for SectionsModel {
     }
 
     fn icon(&self, item: usize) -> Option<IconRef> {
-        Some(IconRef::Lucide(Section::from_index(item)?.icon()))
+        let section = Section::from_index(item)?;
+        Some(
+            xui_host::icons::themed_sizes(section.icon_name(), SECTION_ICON)
+                .unwrap_or(section.outline().into()),
+        )
     }
 
     fn line(&self, item: usize, line: usize) -> Option<&str> {
@@ -96,6 +119,14 @@ impl IconModel for SectionsModel {
 
 #[cfg(test)]
 mod tests {
+    use xui_host::testing::breeze_ships as shipped;
+
+    #[test]
+    fn every_section_icon_ships() {
+        for section in Section::ALL {
+            assert!(shipped(section.icon_name()), "{section:?}");
+        }
+    }
     use super::*;
 
     #[test]

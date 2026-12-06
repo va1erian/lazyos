@@ -11,19 +11,21 @@
 
 use crate::trace::{self, Channel};
 use std::cell::RefCell;
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use lazyshell::desktop::folder::{Item, Kind};
 use lazyshell::desktop::grid::Grid;
+use lazyshell::menu::icons::app_names;
 use lazyshell::Rect as ShellRect;
 use xui_core::backend::{Canvas, WidgetId, WindowId};
 use xui_core::icon::IconRef;
 use xui_core::image::Image;
 use xui_core::widget::IconModel;
 use xui_core::{Rect, Theme};
-use xui_explorer::platform::Launcher;
-use xui_icons::{Icon, Palette, Tone};
+use xui_explorer::model::icon_name;
+use xui_explorer::platform::{Kind as FileKind, Launcher};
 
 use super::ctx::Ctx;
 use super::deskdir::{open_action, Open};
@@ -37,9 +39,9 @@ const FILES_APP: &str = "os.lazy.files";
 /// The icons as an icon model.
 pub struct Icons {
     pub items: Vec<Item>,
-    /// Each item's package icon, when it has one.
+    /// Each item's picture: its package icon, else its themed icon
+    /// ([`themed_names`]).
     pub images: Vec<Option<Rc<Image>>>,
-    pub dark: bool,
     pub grid: Grid,
 }
 
@@ -67,22 +69,13 @@ impl IconModel for Icons {
         _: &Theme,
         _: u32,
     ) -> bool {
-        let Some((index, item)) = self.at(slot) else {
-            return true;
-        };
-        if let Some(image) = self.images.get(index).and_then(Option::as_ref) {
+        if let Some(image) = self
+            .at(slot)
+            .and_then(|(index, _)| self.images.get(index))
+            .and_then(Option::as_ref)
+        {
             canvas.draw_image(image, rect);
-            return true;
         }
-        /// The set's near-black ink is invisible on a dark wallpaper.
-        const DARK: Palette =
-            Palette::GLOBAL_VILLAGE.with(Tone::Ink, xui_core::backend::Rgba::rgb(0xEC, 0xE6, 0xFF));
-        let palette = if self.dark {
-            &DARK
-        } else {
-            &Palette::GLOBAL_VILLAGE
-        };
-        xui_icons::draw(canvas, picture(item), rect, palette);
         true
     }
 
@@ -92,47 +85,24 @@ impl IconModel for Icons {
     }
 }
 
-/// The picture an icon shows when it has no package icon.
-fn picture(item: &Item) -> Icon {
+/// The freedesktop icons an item shows when it has no package icon, best
+/// first: an app's (a built-in, or a core app `init` has not placed yet), a
+/// folder's, or a file's by its extension, as Files shows it.
+pub fn themed_names(item: &Item) -> Vec<&'static str> {
+    let file = |name: &str| {
+        vec![
+            icon_name(OsStr::new(name), FileKind::File),
+            "text-x-generic",
+        ]
+    };
     match &item.kind {
-        Kind::App(app) => app_picture(app),
-        Kind::Folder => Icon::Folder,
-        Kind::Link(path) if !path.rsplit('/').next().unwrap_or("").contains('.') => Icon::Folder,
-        Kind::Link(path) => file_picture(path),
-        Kind::File => file_picture(&item.name),
-    }
-}
-
-/// The picture of an app with no package icon (the built-ins, or an `init`
-/// that did not answer): the core apps (by `system_name`, or a pre-F5 short
-/// id) get a matching picture, any other app the generic window. The core
-/// packages' own icons are drawn from the same pictures (`crates/app-icons`).
-pub fn app_picture(app: &str) -> Icon {
-    match app.strip_prefix("os.lazy.").unwrap_or(app) {
-        "files" => Icon::Folder,
-        "terminal" => Icon::Terminal,
-        "editor" | "writer" => Icon::Document,
-        "docs" => Icon::Help,
-        "settings" => Icon::Settings,
-        "confd" => Icon::Server,
-        "sysmon" => Icon::Monitor,
-        "paint" => Icon::Image,
-        "fabricmon" => Icon::PubSub,
-        "widget" | "counter" => Icon::Widget,
-        "installer" | "archiver" => Icon::Archive,
-        _ => Icon::Window,
-    }
-}
-
-/// A file's picture by its extension.
-fn file_picture(name: &str) -> Icon {
-    let ext = name
-        .rsplit_once('.')
-        .map(|(_, ext)| ext.to_ascii_lowercase());
-    match ext.as_deref() {
-        Some("png" | "jpg" | "jpeg" | "gif" | "bmp") => Icon::Image,
-        Some("zip" | "tar" | "gz" | "tgz" | "zst" | "xz" | "7z" | "lzp") => Icon::Archive,
-        _ => Icon::Document,
+        Kind::App(app) => app_names(app).to_vec(),
+        Kind::Folder => vec!["folder"],
+        Kind::Link(path) if !path.rsplit('/').next().unwrap_or("").contains('.') => {
+            vec!["folder"]
+        }
+        Kind::Link(path) => file(path),
+        Kind::File => file(&item.name),
     }
 }
 

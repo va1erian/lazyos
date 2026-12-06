@@ -21,5 +21,7 @@ messenger-generated = { path = "../../../libs/generated" }
 lazymotion = { path = "../motion" }
 
 [dev-dependencies]
+# `testing::breeze_ships`: every icon name asked for ships in the image.
+xui-host = { path = "../host" }
 # Seeded fuzz over set/update/clear/resident sequences (`tray::fuzz`).
 fuzzkit = { path = "../../../libs/fuzzkit" }

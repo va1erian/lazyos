@@ -19,6 +19,11 @@ const TITLE_ICON: u32 = 16;
 const MAX_SIDE: u32 = 64;
 /// Most bytes read from one icon file.
 const MAX_BYTES: u64 = 64 * 1024;
+/// The largest side of a themed picture an app draws itself (an icon view's
+/// tile at a 2x scale takes Breeze's 128 px pictures).
+pub(crate) const MAX_PICTURE_SIDE: u32 = 128;
+/// Most bytes read from one such picture.
+const MAX_PICTURE_BYTES: u64 = 256 * 1024;
 /// The theme an app icon is looked up in: application icons are full-colour
 /// pictures, the same in the light and the dark theme.
 const APP_THEME: &str = "breeze";
@@ -78,24 +83,42 @@ fn package_icon(exe: &Path, px: u32) -> Option<PathBuf> {
 /// Read and decode the PNG at `path`, refusing big files and sides over
 /// [`MAX_SIDE`] before decoding.
 pub(crate) fn load(path: &Path) -> Option<Image> {
+    load_capped(path, MAX_SIDE, MAX_BYTES)
+}
+
+/// [`load`] for a picture up to [`MAX_PICTURE_SIDE`], which an app draws
+/// itself and never sends to the compositor.
+pub(crate) fn load_picture(path: &Path) -> Option<Image> {
+    load_capped(path, MAX_PICTURE_SIDE, MAX_PICTURE_BYTES)
+}
+
+/// Read and decode the square PNG at `path`, refusing files over `max_bytes`
+/// and sides over `max_side` before decoding.
+fn load_capped(path: &Path, max_side: u32, max_bytes: u64) -> Option<Image> {
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > MAX_BYTES || !square_png(&bytes) {
+    file.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > max_bytes || !square_png_within(&bytes, max_side) {
         return None;
     }
     Image::decode_png(&bytes).ok()
 }
 
 /// Whether `bytes` start like a square PNG of side `1..=MAX_SIDE`.
+#[cfg(test)]
 fn square_png(bytes: &[u8]) -> bool {
+    square_png_within(bytes, MAX_SIDE)
+}
+
+/// Whether `bytes` start like a square PNG of side `1..=max_side`.
+fn square_png_within(bytes: &[u8], max_side: u32) -> bool {
     if bytes.len() < 24 || bytes[..16] != PNG_HEAD {
         return false;
     }
     let side =
         |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
     let (width, height) = (side(16), side(20));
-    width == height && (1..=MAX_SIDE).contains(&width)
+    width == height && (1..=max_side).contains(&width)
 }
 
 #[cfg(test)]

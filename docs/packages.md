@@ -467,12 +467,14 @@ See [`../tools/pkg/README.md`](../tools/pkg/README.md).
 
 ### Icons
 
-The checked-in packages' `icons/app-{16,32,128}.png` are drawn, not painted:
-`xui-app/crates/app-icons` lists each package directory with a Global Village
-picture (`xui-icons`, the set LazyShell's built-in launchers use) or, where that
-set has nothing fitting, a Lucide outline on a tile in the same colours, and
-renders all three sizes with `xui-canvas`. A new package adds its line to
-`PACKAGES` (a test fails for a core package without one) and reruns:
+The checked-in packages' `icons/app-{16,32,128}.png` come from the Breeze icon
+theme the image ships ([`icon-themes.md`](icon-themes.md)):
+`xui-app/crates/app-icons` lists each package directory with the freedesktop
+icon name its job has (`utilities-terminal`, `x-office-document`; an app with
+none of its own takes its menu category's, `applications-games`), and renders
+all three sizes from the theme tree. A new package adds its line to `PACKAGES`
+(`tools/xui/new_app.py` writes its category's icon; a test fails for a core
+package without one) and reruns:
 
 ```bash
 cargo run --manifest-path xui-app/Cargo.toml -p app-icons
@@ -931,7 +933,7 @@ run (`LAZYOS_LABEL_TRACE=1`) shows one `LABEL:DENY` for it.
 * **Sources.** `xui-app/packages/<short>/`: `manifest.toml`
   (`system_name = "os.lazy.<short>"`, `bin/<short>.elf`, `abi = "linux"`,
   `args = ["--client"]`, a `category`, `[[mime]]` mirroring `mimed`'s defaults,
-  and the complete `[permissions]`), `icons/` (drawn from the xui icon sets by `xui-app/crates/app-icons`) and
+  and the complete `[permissions]`), `icons/` (rendered from the Breeze theme by `xui-app/crates/app-icons`) and
   `docs/*.md`.
 * **Permissions come from evidence.** An image built with
   `LAZYOS_LABEL_TRACE=1` prints one `LABEL:DENY label=<label> iface=<id>

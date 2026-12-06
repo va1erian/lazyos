@@ -71,17 +71,37 @@ impl ListModel for Cells {
     }
 
     fn icon(&self, row: usize) -> Option<IconRef> {
-        Some(match self.kinds.get(row)? {
-            RowKind::Parent => Lucide::ChevronUp.into(),
-            RowKind::Folder => Lucide::Folder.into(),
-            RowKind::Link => Lucide::Link.into(),
-            RowKind::File => Lucide::File.into(),
-        })
+        let (name, outline) = row_icon(*self.kinds.get(row)?);
+        Some(xui_host::icons::themed(name).unwrap_or(outline.into()))
+    }
+}
+
+/// A row's freedesktop icon name, and the outline a host without an icon
+/// theme shows instead.
+fn row_icon(kind: RowKind) -> (&'static str, Lucide) {
+    match kind {
+        RowKind::Parent => ("go-up", Lucide::ChevronUp),
+        RowKind::Folder => ("folder", Lucide::Folder),
+        RowKind::Link => ("emblem-symbolic-link", Lucide::Link),
+        RowKind::File => ("text-x-generic", Lucide::File),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use xui_host::testing::breeze_ships as shipped;
+
+    #[test]
+    fn every_row_icon_ships() {
+        for kind in [
+            RowKind::Parent,
+            RowKind::Folder,
+            RowKind::Link,
+            RowKind::File,
+        ] {
+            assert!(shipped(row_icon(kind).0), "{kind:?}");
+        }
+    }
     use super::*;
 
     #[test]

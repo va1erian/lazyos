@@ -181,16 +181,14 @@ core, including the in-memory font API (`set_default_font`/`add_font`/
 `set_default_family`, which build the shaper database from registered bytes
 without scanning the system font directories or memory-mapping files — LazyOS's
 Linux ABI has anonymous `mmap` only), per-line horizontal alignment for
-natural-width runs, and `Surface::pixels` for a clone-free present. `xui-icons`
-(explorer's optional `village-icons`) is the git dependency at the same rev.
-There is no vendored copy and no `[patch]` in `xui-app/`; `emusic/` carries
+natural-width runs, and `Surface::pixels` for a clone-free present. There is no vendored copy and no `[patch]` in `xui-app/`; `emusic/` carries
 one, see below.
 
 **Bumping the pinned rev:** `python tools/xui/bump_pin.py <rev|branch>` does all of
 this (add `--lazyrad <ref>` for `lazyrad-os`'s LazyRAD pin, `--skip emusic
 --skip lazyrad-os` while those are held in `LAGGING`, `--dry-run` to preview);
 by hand: both `xui-core` and `xui-canvas` (and the dev-only
-`xui-canvas` plus optional `xui-icons` in the `crates/*` manifests) MUST move to
+`xui-canvas` in the `crates/*` manifests) MUST move to
 the same new commit together, or two different `xui_core` versions end up in the
 graph. Bump every `rev = "..."` under `xui-app/`, then run `cargo fetch` in
 `xui-app/` (or just build) to refresh `Cargo.lock`; confirm the diff touches

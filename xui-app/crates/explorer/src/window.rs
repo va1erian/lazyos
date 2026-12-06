@@ -197,7 +197,9 @@ impl ExplorerWindow {
             Rc::new(Thumbs::new(reader, move || bell.ring()))
         });
         let handles = Handles::default();
-        let model = SharedListing::new(Rc::clone(&listing)).with_thumbs(thumbs.clone());
+        let model = SharedListing::new(Rc::clone(&listing))
+            .with_thumbs(thumbs.clone())
+            .with_icons(explorer.file_icons());
         ui.root(handles.layout(model))?;
         let chrome = handles.get();
         ui.register_events(chrome.status.id(), backdrop::dismiss);

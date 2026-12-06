@@ -210,6 +210,11 @@ fn main() {
                 let backend = Rc::clone(backend);
                 explorer.set_focus_probe(move || backend.focused());
             }
+            // Tiles and rows show the desktop's icon theme (Breeze), each
+            // name loaded once at every tile size on a worker thread.
+            explorer.set_file_icons(Rc::new(|name| {
+                xui_app::menuicon::themed_sizes(name, xui_app::menuicon::TILE_ICONS)
+            }));
             {
                 let explorer = Rc::clone(&explorer);
                 backend

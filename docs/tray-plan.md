@@ -306,7 +306,7 @@ topic bells; windows open and close on demand. Whether
 In order of preference for a tray icon:
 
 1. **`lucide`**: a name from the Lucide outlines xui already carries
-   (`xui_core::Lucide`, the set `app-icons` draws package tiles with; about a
+   (`xui_core::Lucide`, the outline set of toolbars and icon buttons; about a
    hundred today). The shell draws it at 16 dp in the bar's ink, so it suits
    light and dark bars and HiDPI with no art from the app. The names come
    from the OS-wide named-icon library (§6.3); the tray is one of its

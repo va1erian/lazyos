@@ -112,3 +112,23 @@ impl AppHost for StdHost {
         }
     }
 }
+
+/// Whether the Breeze tree the image ships (`assets/icons/breeze`) has the
+/// icon `name` in any context and size: a crate's test that every
+/// freedesktop name it asks [`crate::icons`] for draws a picture on LazyOS.
+pub fn breeze_ships(name: &str) -> bool {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icons/breeze");
+    let entries = |dir: &Path| {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>()
+    };
+    let file = format!("{name}.png");
+    entries(&root)
+        .iter()
+        .flat_map(|context| entries(context))
+        .any(|size| size.join(&file).is_file())
+}

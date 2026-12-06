@@ -46,7 +46,7 @@ pub mod window;
 #[cfg(feature = "std-platform")]
 pub mod std_platform;
 
-pub use model::{Entry, Listing};
+pub use model::{Entry, FileIcons, Listing};
 pub use platform::{Kind, Launcher, Meta, Platform, RawEntry};
 pub use shell::Explorer;
 pub use testing::MemPlatform;

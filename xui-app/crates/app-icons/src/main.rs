@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(3)
         .ok_or("the crate sits three levels below the repository root")?;
     let only: Vec<String> = std::env::args().skip(1).collect();
-    for &(dir, art) in PACKAGES {
+    for &(dir, name) in PACKAGES {
         if !only.is_empty() && !only.iter().any(|name| name == dir) {
             continue;
         }
@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&icons)?;
         for size in SIZES {
             let path = icons.join(format!("app-{size}.png"));
-            render(art, size).save_png(&path)?;
+            render(name, size).save_png(&path)?;
             println!("{dir}/icons/app-{size}.png");
         }
     }

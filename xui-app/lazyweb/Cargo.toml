@@ -36,6 +36,8 @@ xui-core = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832
 # The seam: the engine trait, the mailbox, the page view.
 xui-webkit = { path = "../crates/webkit" }
 xui-work = { path = "../crates/work" }
+# The platform's icon theme for menu entries (`xui_host::icons`).
+xui-host = { path = "../crates/host" }
 # The ad blocker's converter (Adblock Plus lists to WebKit rule lists; MIT, no dependencies).
 lazyadblock = { path = "../crates/adblock" }
 

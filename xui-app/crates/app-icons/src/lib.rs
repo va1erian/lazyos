@@ -1,235 +1,89 @@
-//! Every packaged app's icon, from the Breeze icon theme or the xui icon sets.
+//! Every packaged app's icon, from the Breeze icon theme.
 //!
 //! A package must carry `icons/app-16.png`, `-32` and `-128`
 //! (`docs/packages.md`); the desktop shows the 32-pixel one. They are checked
-//! in, and this crate is how they are made: a package whose job has a
-//! freedesktop icon name takes that icon from the Breeze theme the image
-//! ships (`assets/icons/breeze`, rendered by `tools/icons/breeze`;
-//! docs/icon-themes.md), so its launcher matches the menus and title bars; the rest
-//! name a Global Village picture (`xui-icons`) or a Lucide outline on a tile
-//! in the Global Village colours. `cargo run -p app-icons` rewrites them all.
+//! in, and this crate is how they are made: each package names the
+//! freedesktop icon its job has, taken from the Breeze theme the image ships
+//! (`assets/icons/breeze`, rendered by `tools/icons/breeze`;
+//! docs/icon-themes.md), so its launcher matches the menus and title bars.
+//! An app with no icon name of its own takes its menu category's
+//! (`applications-games`, ...). `cargo run -p app-icons` rewrites them all.
 
 use std::path::Path;
 
 use icontheme::{FsSource, Lookup};
 use xui_canvas::Surface;
-use xui_core::backend::{Canvas, Rgba};
+use xui_core::backend::Canvas;
 use xui_core::image::Image;
-use xui_core::{draw_icon, Color, Lucide, Rect};
-use xui_icons::{Icon, Palette, Tone};
+use xui_core::Rect;
 
 /// The side lengths every package ships, in pixels.
 pub const SIZES: [u32; 3] = [16, 32, 128];
 
-/// What one package's icon shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Art {
-    /// The freedesktop icon of this name from the Breeze theme.
-    Theme(&'static str),
-    /// A Global Village picture, in its own colours.
-    Village(Icon),
-    /// A Lucide outline in cream on an ink-edged tile of `Tone`.
-    Lucide(Lucide, Tone),
-}
-
-/// Each package's directory (relative to the repository root) and its art.
-pub const PACKAGES: &[(&str, Art)] = &[
-    // The Archiver: Lucide `package` (a box) on a rose tile; the Global
-    // Village archive picture is the Installer's.
+/// Each package's directory (relative to the repository root) and the
+/// freedesktop name of its icon in the Breeze theme.
+pub const PACKAGES: &[(&str, &str)] = &[
+    ("xui-app/packages/archiver", "utilities-file-archiver"),
+    // Config edits the registry tree.
+    ("xui-app/packages/confd", "preferences-devices-tree"),
+    ("xui-app/packages/counter", "applications-other"),
+    ("xui-app/packages/docs", "help-browser"),
+    ("xui-app/packages/editor", "accessories-text-editor"),
+    // Fabric Monitor: a live view of the Messenger services and topics.
+    ("xui-app/packages/fabricmon", "utilities-log-viewer"),
+    ("xui-app/packages/files", "system-file-manager"),
+    ("xui-app/packages/lazyrad", "applications-development"),
+    ("xui-app/packages/lazyweb", "internet-web-browser"),
+    // webd has no window: this is its tray and menu icon, a web page.
+    ("xui-app/packages/webd", "text-html"),
+    ("xui-app/packages/lazysky", "preferences-online-accounts"),
+    ("xui-app/packages/mail", "internet-mail"),
     (
-        "xui-app/packages/archiver",
-        Art::Theme("utilities-file-archiver"),
+        "xui-app/packages/network",
+        "preferences-system-network-ethernet",
     ),
-    ("xui-app/packages/confd", Art::Village(Icon::Server)),
-    (
-        "xui-app/packages/counter",
-        Art::Lucide(Lucide::Plus, Tone::Teal),
-    ),
-    ("xui-app/packages/docs", Art::Theme("help-browser")),
-    ("xui-app/packages/editor", Art::Theme("accessories-text-editor")),
-    ("xui-app/packages/fabricmon", Art::Village(Icon::PubSub)),
-    ("xui-app/packages/files", Art::Theme("system-file-manager")),
-    // LazyRAD (#532): a window on a teal tile, the form designer's look. The
-    // checked-in PNGs are the package's own teal placeholders, drawn before
-    // this entry; `cargo run -p app-icons` redraws them from it.
-    (
-        "xui-app/packages/lazyrad",
-        Art::Lucide(Lucide::AppWindow, Tone::Teal),
-    ),
-    // LazyWeb: neither set has a globe; a link on a rose tile.
-    (
-        "xui-app/packages/lazyweb",
-        Art::Theme("internet-web-browser"),
-    ),
-    // webd (docs/webd.md): Lucide `external-link` (a page with an arrow out of it) on a cobalt tile,
-    // the colour of the web apps' engine family; it has no window, so this is its tray and menu icon.
-    (
-        "xui-app/packages/webd",
-        Art::Lucide(Lucide::ExternalLink, Tone::Cobalt),
-    ),
-    // LazySky: a paper plane, Lucide `send`, on a cobalt tile.
-    (
-        "xui-app/packages/lazysky",
-        Art::Lucide(Lucide::Send, Tone::Cobalt),
-    ),
-    // Mail: Lucide `mail`, the envelope, on a rose tile.
-    (
-        "xui-app/packages/mail",
-        Art::Theme("internet-mail"),
-    ),
-    ("xui-app/packages/network", Art::Village(Icon::Network)),
-    ("xui-app/packages/nettools", Art::Village(Icon::Modem)),
-    ("xui-app/packages/paint", Art::Village(Icon::Image)),
-    ("xui-app/packages/settings", Art::Theme("preferences-system")),
-    ("xui-app/packages/sysmon", Art::Theme("utilities-system-monitor")),
-    ("xui-app/packages/widget", Art::Village(Icon::Widget)),
-    // LazyWriter: Lucide `file-text`, the outline its own toolbar uses for a
-    // document (needs the xui pin with the formatting icons, issue #533).
-    (
-        "xui-app/packages/writer",
-        Art::Theme("x-office-document"),
-    ),
+    ("xui-app/packages/nettools", "network-server"),
+    ("xui-app/packages/paint", "applications-graphics"),
+    ("xui-app/packages/settings", "preferences-system"),
+    ("xui-app/packages/sysmon", "utilities-system-monitor"),
+    // CPU & Memory, the small gauge.
+    ("xui-app/packages/widget", "cpu"),
+    ("xui-app/packages/writer", "x-office-document"),
     // The user-package copy of the Counter (`org.lazy.counter`).
-    (
-        "tools/pkg/samples/counter",
-        Art::Lucide(Lucide::Plus, Tone::Teal),
-    ),
-    ("games/doom/package", Art::Lucide(Lucide::Zap, Tone::Clay)),
-    // The Calculator: neither set has one; a keypad grid on an amber tile.
-    (
-        "xui-app/packages/calc",
-        Art::Theme("accessories-calculator"),
-    ),
-    // The PDF Viewer (docs/pdf-reader-plan.md): a page of text.
-    (
-        "xui-app/packages/pdf",
-        Art::Theme("application-pdf"),
-    ),
-    // The Picture Viewer (docs/lazyrad-pictures.md): Lucide `image` on a teal
-    // tile; the Global Village picture is Paint's.
-    (
-        "xui-app/packages/pictures",
-        Art::Theme("image-x-generic"),
-    ),
-    // Tray Demo: Lucide `star` on an amber tile, unlike the `zap` outline it
-    // puts in the tray, so a fallback to the package icon is visible.
-    (
-        "xui-app/packages/traydemo",
-        Art::Lucide(Lucide::Star, Tone::Amber),
-    ),
-    // Volume: Lucide `volume-2` on a teal tile, the outline it shows in the tray.
-    (
-        "xui-app/packages/volume",
-        Art::Lucide(Lucide::Volume2, Tone::Teal),
-    ),
-    // Network Status: Lucide `link` on a cobalt tile, as in the tray.
-    (
-        "xui-app/packages/netstatus",
-        Art::Lucide(Lucide::Link, Tone::Cobalt),
-    ),
-    // Network Drives: a server's files, opened as a folder.
-    (
-        "xui-app/packages/netdrives",
-        Art::Theme("folder-network"),
-    ),
-    // LazyGolf: a ball (Lucide `disc`) on a teal tile, the nearest to golf
-    // either icon set has.
-    (
-        "xui-app/packages/golf",
-        Art::Lucide(Lucide::Disc, Tone::Teal),
-    ),
-    // Video Player: scaffolded with a placeholder; pick its art.
-    (
-        "xui-app/packages/video",
-        Art::Theme("video-x-generic"),
-    ),
-    // About LazyOS: Lucide `box` (a cube: the app is a 3D renderer) on a
-    // teal tile.
-    (
-        "xui-app/packages/about",
-        Art::Lucide(Lucide::Box, Tone::Teal),
-    ),
-    // Removable Drives: a stick has no outline in xui's set; the floppy is the
-    // closest "storage" glyph (the tray item draws its own stick mask).
-    (
-        "xui-app/packages/removable",
-        Art::Theme("drive-removable-media"),
-    ),
-    // NES: a play triangle on a clay tile, the games family's colour (Doom's
-    // zap is the other one).
-    (
-        "xui-app/packages/nes",
-        Art::Lucide(Lucide::Play, Tone::Clay),
-    ),
-    // The Terminal: the Global Village terminal picture, as LazyShell's
-    // launcher drew it before the Terminal was a package.
-    ("xui-app/packages/terminal", Art::Theme("utilities-terminal")),
-    // Messenger Playground: Lucide `code`, a script, on a teal tile.
-    (
-        "xui-app/packages/playground",
-        Art::Lucide(Lucide::Code, Tone::Teal),
-    ),
-    // Web View Demo: scaffolded with a placeholder; pick its art.
-    (
-        "xui-app/packages/webddemo",
-        Art::Lucide(Lucide::AppWindow, Tone::Teal),
-    ),
-    // Web View Test: scaffolded with a placeholder; pick its art.
-    (
-        "xui-app/packages/webdbrowse",
-        Art::Lucide(Lucide::AppWindow, Tone::Teal),
-    ),
-    // Web Attack Probe: the malicious client of webd's attack harness (a test fixture).
-    (
-        "xui-app/packages/webdattack",
-        Art::Lucide(Lucide::AppWindow, Tone::Teal),
-    ),
-    // Notes on LazyVM (LOS-02): the Global Village document, the Editor's
-    // picture before it took Breeze's text editor.
-    ("xui-app/packages/notesj", Art::Village(Icon::Document)),
-    // LazyWriter on LazyVM (LOS-02): the outline LazyWriter had before it
-    // took Breeze's office document.
-    (
-        "xui-app/packages/writerj",
-        Art::Lucide(Lucide::FileText, Tone::Cobalt),
-    ),
-    // Cursor Studio: scaffolded with a placeholder; pick its art.
-    (
-        "xui-app/packages/cursored",
-        Art::Lucide(Lucide::AppWindow, Tone::Teal),
-    ),
+    ("tools/pkg/samples/counter", "applications-other"),
+    ("games/doom/package", "applications-games"),
+    ("xui-app/packages/calc", "accessories-calculator"),
+    ("xui-app/packages/pdf", "application-pdf"),
+    ("xui-app/packages/pictures", "image-x-generic"),
+    ("xui-app/packages/traydemo", "applications-other"),
+    ("xui-app/packages/volume", "multimedia-volume-control"),
+    ("xui-app/packages/netstatus", "network-card"),
+    ("xui-app/packages/netdrives", "folder-network"),
+    ("xui-app/packages/golf", "applications-games"),
+    ("xui-app/packages/video", "video-x-generic"),
+    ("xui-app/packages/about", "computer"),
+    ("xui-app/packages/removable", "drive-removable-media"),
+    ("xui-app/packages/nes", "applications-games"),
+    ("xui-app/packages/terminal", "utilities-terminal"),
+    // Messenger Playground: Rhai scripts over Messenger.
+    ("xui-app/packages/playground", "text-x-script"),
+    // The webd demos and the attack harness's client (test fixtures).
+    ("xui-app/packages/webddemo", "text-html"),
+    ("xui-app/packages/webdbrowse", "text-html"),
+    ("xui-app/packages/webdattack", "text-html"),
+    // Notes and LazyWriter on LazyVM (LOS-02).
+    ("xui-app/packages/notesj", "accessories-text-editor"),
+    ("xui-app/packages/writerj", "x-office-document"),
+    ("xui-app/packages/cursored", "input-mouse"),
 ];
 
-/// `art` drawn on a transparent `size` x `size` square.
-pub fn render(art: Art, size: u32) -> Image {
+/// The Breeze icon `name` drawn on a transparent `size` x `size` square.
+pub fn render(name: &str, size: u32) -> Image {
     let side = size as i32;
     let rect = Rect::new(0, 0, side, side);
+    let image = themed(name, size);
     let mut surface = Surface::new(size, size);
-    let themed = match art {
-        Art::Theme(name) => Some(themed(name, size)),
-        _ => None,
-    };
-    surface.with_canvas(rect, |canvas| match art {
-        Art::Theme(_) => {
-            if let Some(image) = &themed {
-                canvas.draw_image(image, rect);
-            }
-        }
-        Art::Village(icon) => xui_icons::draw(canvas, icon, rect, &Palette::GLOBAL_VILLAGE),
-        Art::Lucide(outline, tone) => {
-            let palette = Palette::GLOBAL_VILLAGE;
-            // Inset by half the edge so the stroke stays inside the square.
-            let edge = (side as f32 / 16.0).max(1.0);
-            let half = (edge / 2.0).ceil() as i32;
-            let tile = Rect::new(half, half, side - half, side - half);
-            let radius = side as f32 / 5.0;
-            canvas.fill_rounded_rect(tile, radius, color(palette.get(tone)));
-            canvas.stroke_rounded_rect(tile, radius, color(palette.get(Tone::Ink)), edge);
-            let pad = side / 5;
-            let glyph = Rect::new(pad, pad, side - pad, side - pad);
-            draw_icon(canvas, outline, glyph, color(palette.get(Tone::Chalk)), 96);
-        }
-    });
+    surface.with_canvas(rect, |canvas| canvas.draw_image(&image, rect));
     let pixels = unpremultiply(surface.pixels());
     Image::from_rgba(size, size, pixels).expect("a surface's pixels match its size")
 }
@@ -240,17 +94,35 @@ pub fn render(art: Art, size: u32) -> Image {
 fn themed(name: &str, size: u32) -> Image {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icons");
     let mut lookup = Lookup::new(FsSource, vec![root.to_string_lossy().into_owned()]);
-    let path = lookup
-        .find("breeze", name, size, 1)
-        .filter(|path| path.ends_with(&format!("/{name}.png")))
-        .unwrap_or_else(|| panic!("the breeze theme has no {name} (tools/icons/names.txt)"));
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    Image::decode_png(&bytes).unwrap_or_else(|e| panic!("{path}: {e:?}"))
+    let mut load = |size| {
+        let path = lookup
+            .find("breeze", name, size, 1)
+            .filter(|path| path.ends_with(&format!("/{name}.png")))
+            .unwrap_or_else(|| panic!("the breeze theme has no {name} (tools/icons/names.txt)"));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        Image::decode_png(&bytes).unwrap_or_else(|e| panic!("{path}: {e:?}"))
+    };
+    // Some Breeze icons are a monochrome symbol at small sizes and a
+    // full-colour picture above (devices' `computer` at 16 and 22): a
+    // launcher is drawn from the smallest full-colour one instead.
+    [size, 32, 48, 64, 128]
+        .into_iter()
+        .filter(|&side| side >= size)
+        .map(&mut load)
+        .find(|image| !symbol(image))
+        .unwrap_or_else(|| load(size))
 }
 
-/// The opaque colour of a palette entry (every tone used here is opaque).
-fn color(rgba: Rgba) -> Color {
-    Color::rgb(rgba.r, rgba.g, rgba.b)
+/// Whether `image` is a dark grey symbol (drawn in a light colour scheme's
+/// text colour), which would vanish on a dark menu or taskbar.
+fn symbol(image: &Image) -> bool {
+    image
+        .pixels()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[3] > 128)
+        .all(|px| px[0].abs_diff(px[1]) < 8 && px[1].abs_diff(px[2]) < 8 && px[0] < 96)
 }
 
 /// The canvas keeps premultiplied RGBA; PNG stores straight alpha, so the
@@ -301,23 +173,37 @@ mod tests {
 
     #[test]
     fn every_icon_is_drawn_at_every_size() {
-        for &(dir, art) in PACKAGES {
+        for &(dir, name) in PACKAGES {
             for size in SIZES {
-                let image = render(art, size);
+                let image = render(name, size);
                 let pixels = image.pixels();
                 let alpha = || pixels.as_chunks::<4>().0.iter().map(|px| px[3]);
                 let area = (size * size) as usize;
                 let inked = alpha().filter(|&a| a >= 128).count();
                 // A Breeze icon is drawn to its own grid: some small ones are
                 // a thin symbol, some fill the square.
-                let themed = matches!(art, Art::Theme(_));
-                let least = if themed { 32 } else { 8 };
-                assert!(inked * least > area, "{dir} at {size}px is mostly empty");
-                assert!(
-                    themed || alpha().any(|a| a == 0),
-                    "{dir} at {size}px has no transparent edge"
-                );
+                assert!(inked * 32 > area, "{dir} at {size}px is mostly empty");
             }
+        }
+    }
+
+    /// A small launcher drawn from a monochrome symbol would vanish on a dark
+    /// menu or taskbar.
+    #[test]
+    fn small_icons_are_full_colour() {
+        for &(dir, name) in PACKAGES {
+            for size in SIZES {
+                assert!(!symbol(&themed(name, size)), "{dir}: {name} at {size}px");
+            }
+        }
+    }
+
+    /// A 128-pixel launcher drawn from a smaller picture would be blurred.
+    #[test]
+    fn the_largest_icon_is_drawn_from_a_picture_as_large() {
+        for &(dir, name) in PACKAGES {
+            let side = themed(name, 128).width();
+            assert!(side >= 128, "{dir}: {name} is only {side}px in the theme");
         }
     }
 

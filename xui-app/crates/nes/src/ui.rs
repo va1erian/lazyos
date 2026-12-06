@@ -7,7 +7,7 @@ use xui_core::arrange::{
     button, column, label, menu_bar, panel, separator, status_bar, Build, Entry, Handle, IntoEntry,
     Layout, LayoutExt,
 };
-use xui_core::icon::Lucide;
+use xui_core::icon::{IconRef, Lucide};
 use xui_core::widget::{Menu, MenuId, Panel, StatusBar};
 use xui_core::Dip;
 
@@ -51,20 +51,26 @@ pub fn window(widgets: &Widgets, screen: Build<Screen, Msg>) -> Layout<Msg> {
     ))
 }
 
+/// A menu entry's themed icon (docs/icon-themes.md), else its outline.
+fn icon(name: &str, outline: Lucide) -> IconRef {
+    xui_host::icons::or_outline(name, outline)
+}
+
 /// The menu bar.
 fn menus() -> Build<Menu<Msg>, Msg> {
     menu_bar(|bar| {
         bar.submenu(FILE_MENU, "&File", |m| {
             m.item(Command::OpenRom.id(), "&Open ROM...")
-                .icon(Lucide::FolderOpen);
+                .icon(icon("document-open", Lucide::FolderOpen));
             m.item(Command::CloseRom.id(), "&Close ROM");
             m.separator();
             m.item(Command::SaveState.id(), "&Save State")
-                .icon(Lucide::Save);
+                .icon(icon("document-save", Lucide::Save));
             m.item(Command::LoadState.id(), "&Load State")
-                .icon(Lucide::Download);
+                .icon(icon("document-import", Lucide::Download));
             m.separator();
-            m.item(Command::Quit.id(), "&Quit").icon(Lucide::X);
+            m.item(Command::Quit.id(), "&Quit")
+                .icon(icon("application-exit", Lucide::X));
         });
         bar.submenu(EMULATION_MENU, "&Emulation", |m| {
             m.check(Command::Pause.id(), "&Paused", false);
@@ -96,12 +102,13 @@ fn menus() -> Build<Menu<Msg>, Msg> {
         });
         bar.submenu(AUDIO_MENU, "&Audio", |m| {
             m.check(Command::Mute.id(), "&Mute", false)
-                .icon(Lucide::Volume2);
+                .icon(icon("audio-volume-high", Lucide::Volume2));
         });
         bar.submenu(HELP_MENU, "&Help", |m| {
             m.item(Command::Controls.id(), "&Controls...")
-                .icon(Lucide::Info);
-            m.item(Command::About.id(), "&About NES").icon(Lucide::Info);
+                .icon(icon("help-contents", Lucide::Info));
+            m.item(Command::About.id(), "&About NES")
+                .icon(icon("help-about", Lucide::Info));
         });
     })
     .on_select_with(|id| Command::from_id(id).map(Msg::Command))

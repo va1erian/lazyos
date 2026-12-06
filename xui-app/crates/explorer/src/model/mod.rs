@@ -15,12 +15,12 @@ mod details;
 mod entry;
 mod format;
 mod history;
+mod icons;
 mod path;
 mod sort;
 mod summary;
 mod thumb_decode;
 mod thumbs;
-mod village;
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +30,7 @@ pub use details::describe;
 pub use entry::{Entry, Listing, SharedListing, type_name};
 pub use format::{format_size, format_time};
 pub use history::History;
+pub use icons::{FileIcons, icon_name};
 pub use path::{deletion_refused, is_root, is_within, title};
 pub use sort::{SortKey, SortOrder, sort_entries};
 pub use summary::summarize;
