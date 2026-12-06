@@ -12,6 +12,13 @@
 //! dropped for want of room, except past an overlong canonical line (whose
 //! end still fits), as on Linux.
 //!
+//! Echo: the slave's writes stop at [`OUTPUT_CAPACITY`], and echo may queue
+//! [`ECHO_RESERVE`] past it, so a program that keeps the output full (`yes`
+//! in a terminal) cannot crowd out the echo of what is typed meanwhile: the
+//! keys still appear, after the output queued before them. Only a master that
+//! stops reading while the user types on can fill the reserve; echo past it
+//! is dropped and counted (`PROC:PTY:ECHODROP`).
+//!
 //! Lifetime: each side counts its open descriptors (`dup`/`fork` copies
 //! included). When the last master closes, the slave sees a hang-up (reads
 //! return end-of-file, writes `EIO`) and the foreground group gets `SIGHUP`;
@@ -28,12 +35,15 @@ use spin::Mutex;
 use crate::task::wait::WaitQueue;
 use crate::task::{WaitKind, WakeReason};
 
-use super::ldisc::{Foreground, Ldisc, Signal};
+use super::ldisc::{Foreground, Ldisc, Signal, MAX_INPUT};
 
 /// Most pseudo-terminals open at once (`/dev/pts/0..63`).
 pub const MAX_PTYS: usize = 64;
 /// Output a slave may queue before its writes block.
 pub const OUTPUT_CAPACITY: usize = 16 * 1024;
+/// Room past [`OUTPUT_CAPACITY`] only echo may use: a full input line's
+/// worth erased with `^U` (` ` a character) fits.
+pub const ECHO_RESERVE: usize = 3 * MAX_INPUT;
 
 /// Why a pty transfer did not move bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,8 +94,8 @@ static ECHO_DROPPED: AtomicU64 = AtomicU64::new(0);
 /// `PROC:PTY:ECHODROP` lines: typing is a loop a flood can make fire often.
 static ECHO_DROP_LINES: tracefmt::Budget = tracefmt::Budget::new(20, 1000);
 
-/// Typed input on pty `index` lost `bytes` of its echo: the user sees keys
-/// that never appear. Counted always, a line each while the budget lasts.
+/// Typed input on pty `index` lost `bytes` of its echo past the reserve (its
+/// master stopped reading): the user sees keys that never appear. Counted always, a line each while the budget lasts.
 /// Call with no lock held.
 fn note_echo_drop(index: u32, bytes: usize) {
     let total = ECHO_DROPPED.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64;
@@ -291,9 +301,9 @@ impl Pty {
     }
 
     /// Feed the longest prefix of `src` the discipline admits now. Echo is
-    /// queued while the master's output has room (beyond it, it is dropped and
-    /// counted, [`note_echo_drop`]). Returns the bytes fed, the signals raised
-    /// and the echo bytes dropped.
+    /// queued while the master's output has room, its reserve included
+    /// (beyond it, it is dropped and counted, [`note_echo_drop`]). Returns the
+    /// bytes fed, the signals raised and the echo bytes dropped.
     fn feed(&self, src: &[u8]) -> (usize, Vec<(Signal, Foreground)>, usize) {
         let mut signals = Vec::new();
         let mut state = self.state.lock();
@@ -308,7 +318,7 @@ impl Pty {
             }
             fed += 1;
         }
-        let room = OUTPUT_CAPACITY.saturating_sub(state.output.len());
+        let room = (OUTPUT_CAPACITY + ECHO_RESERVE).saturating_sub(state.output.len());
         let dropped = echo.len().saturating_sub(room);
         state.output.extend(echo.into_iter().take(room));
         (fed, signals, dropped)

@@ -268,6 +268,7 @@ mod partition_suite;
 mod percpu_suite;
 mod pipe_suite;
 mod poll_keys_suite;
+mod pty_echo_suite;
 mod power_suite;
 mod preempt_lock_suite;
 mod preempt_wake_suite;
