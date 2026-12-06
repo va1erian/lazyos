@@ -247,3 +247,9 @@ python tools/install/run.py               # disk image, install, boot it alone o
 python tools/install/test_judge.py        # the judge fails when it should
 LAZYOS_TEST_FILTER=partition python tools/test/run.py --accel none   # MBR + GPT kernel cases
 ```
+
+The harness builds the stick with `--no-webd` (a desktop otherwise builds
+WebKit in Docker) and, under KVM, boots with `-machine
+pc,kernel-irqchip=split`: on CI's nested AMD hosts the in-kernel PIT/PIC
+lose OVMF's timer ticks and a third of boots hang in firmware or at GRUB's
+countdown. A hang there is the host, not GRUB; TCG boots never hang.

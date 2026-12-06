@@ -117,7 +117,7 @@ def main() -> int:
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     if not args.no_build:
-        harness.build()
+        harness.build(out)
     harness.run(["cargo", "build", "-q", "-p", "lazyos-install", "--bins", "--examples"])
     qemu = harness.qemu_qmp.find_qemu(args.qemu)
     firmware = harness.ovmf(args.ovmf_code, args.ovmf_vars, qemu)
