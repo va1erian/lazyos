@@ -1,5 +1,5 @@
 //! Display version 13's half of [`crate::adopt`] (Alder Lake-P, the UHD
-//! Graphics `8086:46b3` of the CHUWI LarkBox X): which registers are read and
+//! Graphics `8086:46b3`): which registers are read and
 //! how its clocks, power wells and DDI routing decode.
 //!
 //! The pipe, transcoder timing and plane blocks have Gen9's offsets and
@@ -18,7 +18,7 @@
 //!   reference that is halved when it is 38.4 MHz).
 //!
 //! Every value the tests assert is in the box's GOP capture
-//! (`docs/compat/alderlake/gpu/lazyos/`, decoded in `01-dbgd-capture.md`).
+//! (`libs/intelgfx/testdata/alderlake/`, decoded in `01-dbgd-capture.md`).
 
 use alloc::format;
 

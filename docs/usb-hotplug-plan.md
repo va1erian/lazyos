@@ -12,7 +12,8 @@
 > must work); `/home` moves into `storaged` and `fs/late.rs` is deleted;
 > volumes **automount** with a notice from a **tray applet**; the
 > real-hardware target is the **Alder Lake mini PC**
-> ([compat/alderlake](compat/alderlake/README.md)).
+> (sold 2026-12; see "Retired machines" in [compat/hardware.md](compat/hardware.md)).
+> P9 below needs a replacement box.
 
 ## As built (2026-10-13): FAT sticks mount themselves
 
@@ -323,7 +324,7 @@ phases ship correctness **and** stress tests (AGENTS.md) and must pass
 | **P6** `fatfuse` and raw block access (F) | The raw-block syscall and capability, `fatfuse`, the `mountd` block-volume request and `mounttable` kinds, `storaged` choosing the path by filesystem. | Kernel suite for the syscall gate (uid, capability, generation, bounds) and a stress run; a `tools/fuse/ui_run.py`-style judge: mount a FAT32 and an exFAT stick, copy a 1 GiB file both ways with a checksum, unplug mid-copy (daemon exits, mount goes, nothing hangs), re-plug; throughput recorded against the FUSE round-trip cost (the trigger for a kernel adapter, risk 8). |
 | **P7** Eject and integrity (D) | `Eject`, forced eject, unclean-volume policy, journal replay for removable ext2, dirty-flag handling for FAT/exFAT. | Harness: eject then pull (volume clean, on all three filesystems), pull without eject (notice, recovers on next mount), eject refused with a file open, unclean FAT mounts read-only. |
 | **P8** Tray applet and desktop (G, E) | The `removable` applet and its package, Files "Devices" section with an eject button, Settings -> Devices pane; `run_demo.py --usb-stick PATH` (a hot-pluggable stick plus a QMP socket) and the matching GUI launcher control in `tools/lazygui/catalog.py` with `test_catalog.py` cases. | `core_apps.json` shows no `LABEL:DENY`; `removable.json` session: plug, `Attention` and tooltip, Open in Files, eject, unsafe pull; screenshots read, not only judged. |
-| **P9** The Alder Lake box | See below. | The six scenarios below, each with its `dbgctl` log under `docs/compat/alderlake/usb/` and the `hardware.md` row filled in; failures filed against the phase that owns them. |
+| **P9** The Alder Lake box | See below. | The six scenarios below, each with its `dbgctl` log under `docs/compat/<box>/usb/` and the `hardware.md` row filled in; failures filed against the phase that owns them. |
 
 Order: P0 first. P1, P2, P3 and P5 are independent of each other. P4 needs
 P2; P6 needs P2, P4 and P5; P7 needs P4 and P6; P8 needs P3 and P4 (its Eject
@@ -333,10 +334,9 @@ waits on).
 
 ### P9: the Alder Lake box
 
-The machine is documented in [compat/alderlake](compat/alderlake/README.md): a
-CHUWI LarkBox X (i3-1220P), surveyed from Linux but **not yet booted** with the
-stick ([compat/hardware.md](compat/hardware.md) has the row). Its survey
-(`05-*`) tells us what to expect:
+The machine (a CHUWI LarkBox X, i3-1220P) was sold in 2026-12 and its Linux
+survey removed ([compat/hardware.md](compat/hardware.md), "Retired machines");
+the table records what that survey showed, as a checklist for the next box:
 
 | Fact (from the survey) | Why it matters here |
 |---|---|
@@ -357,7 +357,7 @@ stick ([compat/hardware.md](compat/hardware.md) has the row). Its survey
   a `/home` on the boot stick dies with the old one; use a session that
   does not need `/home`, or accept a reboot per reload.
 - **Scenarios** (each a documented `dbgctl` command sequence and its log,
-  written to `docs/compat/alderlake/usb/`):
+  written to `docs/compat/<box>/usb/`):
   1. Boot with the keyboard/mouse in: `USBD:XHCI hc=0|1`, `csz64=false`,
      the descriptors, which interfaces bind, every key and button arrives.
   2. Hot-plug the keyboard/mouse on every external port, and move it

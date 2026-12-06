@@ -10,7 +10,7 @@ GPU driver, on the two machines in [`compat/`](compat/hardware.md)?
 
 ## The two machines
 
-| | A: Kaby Lake mini PC (`compat/kabylake/`) | B: Alder Lake mini PC (`compat/alderlake/`) |
+| | A: Kaby Lake mini PC (`compat/kabylake/`) | B: Alder Lake mini PC (retired; `libs/intelgfx/testdata/alderlake/`) |
 |---|---|---|
 | CPU / GPU | i3-7100U, HD 620 `8086:5916` (Gen9.5 display) | i3-1220P, UHD `8086:46b3` (Alder Lake-UP3 GT1, display version 13) |
 | Output | HDMI-A-1, monitor lists 2560x1440 first, 1920x1200, 1920x1080... | HDMI-A-1 at 2560x1440 (the same monitor model); DP-1, DP-2, HDMI-A-2 and HDMI-A-3 disconnected |
