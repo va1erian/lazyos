@@ -46,7 +46,7 @@
  "xui-app/crates/webd-client/src/event.rs": 7,
  "xui-app/crates/webd-client/src/full/event.rs": 27,
  "xui-app/crates/webd/src/reply.rs": 1,
- "xui-app/crates/webd/src/service/full.rs": 20,
+ "xui-app/crates/webd/src/service/full.rs": 21,
  "xui-app/lazyweb/src/lib.rs": 1,
  "xui-app/src/bin/lazysky.rs": 1,
  "xui-app/src/bin/nes.rs": 1,
