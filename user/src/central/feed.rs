@@ -33,6 +33,21 @@ use crate::sys;
 pub const RETRY_TICKS: u64 = 50;
 /// Ticks one call to the broker may take.
 const BOUND_TICKS: u64 = 50;
+/// How long [`Feed::read_until`] lets a busy broker work before asking again
+/// (one tick).
+const BUSY_PAUSE_NS: u64 = 10_000_000;
+
+/// What one pull of [`Feed::read_until`] got.
+enum Pull {
+    /// An event (or a payload that did not decode): pull again.
+    Event,
+    /// Nothing before the pull's deadline.
+    Empty,
+    /// The broker is busy (`EAGAIN`) but the stream stands.
+    Busy,
+    /// No stream (any more).
+    Gone,
+}
 
 /// Whether the broker refused a pull as busy, a transient state.
 fn is_busy(error: &Error) -> bool {
@@ -112,6 +127,14 @@ impl<T> Feed<T> {
         }
     }
 
+    /// [`Feed::ensure`] without the pause after a failed attempt: for a
+    /// request that needs the stream now. Returns whether the stream exists.
+    pub fn ensure_now(&mut self) -> bool {
+        self.next_try = 0;
+        self.ensure();
+        !self.missing()
+    }
+
     /// The doorbell to park on, once the stream exists.
     pub fn bell(&mut self) -> Option<Endpoint> {
         self.stream.as_mut()?.handle_mut().bell().ok()
@@ -150,6 +173,72 @@ impl<T> Feed<T> {
         self.read(true, apply);
         if let Some(stream) = &mut self.stream {
             stream.handle_mut().set_wait_ticks(0);
+        }
+    }
+
+    /// Read events, each pull waiting for the next one, until `done` says
+    /// what the caller needs has arrived or `ticks` have passed. For a
+    /// request that cannot be answered before a record it knows was
+    /// published: the wait ends on the record, so it costs nothing when the
+    /// record is already queued. Returns `done`'s last answer.
+    pub fn read_until(
+        &mut self,
+        ticks: u64,
+        mut apply: impl FnMut(Event<T>),
+        done: impl Fn() -> bool,
+    ) -> bool {
+        let until = sys::clock() + ticks;
+        while !done() {
+            let left = until.saturating_sub(sys::clock());
+            let Some(stream) = &mut self.stream else {
+                return false;
+            };
+            if left == 0 {
+                break;
+            }
+            stream.handle_mut().set_wait_ticks(left);
+            match self.read_one(&mut apply) {
+                Pull::Event => {}
+                // A busy broker (a loaded machine, the case this waits for)
+                // still holds the record: let it work a tick, then ask again.
+                Pull::Busy => {
+                    sys::sleep_ns(BUSY_PAUSE_NS);
+                }
+                // The pull waited out its time, or the stream is gone.
+                Pull::Empty | Pull::Gone => break,
+            }
+        }
+        if let Some(stream) = &mut self.stream {
+            stream.handle_mut().set_wait_ticks(0);
+            // What came after the record (or a replay this stopped inside)
+            // has no ring of its own: the next drain reads it.
+            self.fresh = true;
+        }
+        done()
+    }
+
+    /// One pull: hand the event (if one came) to `apply`. A transport failure
+    /// drops the stream, as [`Feed::read`] does.
+    fn read_one(&mut self, apply: &mut impl FnMut(Event<T>)) -> Pull {
+        let Some(stream) = &mut self.stream else {
+            return Pull::Gone;
+        };
+        self.fresh = false;
+        match stream.next() {
+            Ok(Some(event)) => {
+                apply(event);
+                Pull::Event
+            }
+            Err(NextError::Decode(_)) => Pull::Event,
+            Ok(None) => Pull::Empty,
+            Err(NextError::Transport(error)) if is_busy(&error) => {
+                self.fresh = true;
+                Pull::Busy
+            }
+            Err(NextError::Transport(_)) => {
+                self.stream = None;
+                Pull::Gone
+            }
         }
     }
 

@@ -40,6 +40,8 @@ extern crate alloc;
 mod console;
 #[path = "logind/graphical.rs"]
 mod graphical;
+#[path = "logind/records.rs"]
+mod records;
 
 use alloc::format;
 use alloc::string::String;
@@ -240,7 +242,7 @@ fn prompt_login(
         };
         let _ = logind::wire::publish_system_events_login_start(bus, &start);
     }
-    graphical::publish_session(bus, &user, id, pid, "active");
+    records::publish_session(bus, &user, id, pid, "active");
     Some(ActiveSession { index, pid })
 }
 

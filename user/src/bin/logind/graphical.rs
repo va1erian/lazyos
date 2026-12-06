@@ -27,7 +27,10 @@
 //! `LAZYOS_SHELL=0`) falls back to the console too (`LOGIN:GRAPHICAL:FAIL`).
 //!
 //! Serial: `LOGIN:GREETER:PASS pid=<p>`, `LOGIN:AUTOLOGIN:PASS user=<u>` or
-//! `LOGIN:AUTOLOGIN:FAIL user=<u> reason=<r>`, then the console path's
+//! `LOGIN:AUTOLOGIN:FAIL user=<u> reason=<r>` (`unknown-user`,
+//! `accounts<errno>` for a lookup `accountsd` did not answer, `unannounced`
+//! for a session record the broker did not take, `init<errno>` for a refused
+//! launch), then the console path's
 //! `LOGIN:OK:PASS` / `LOGIN:DENIED:PASS` and `LOGIN:GRAPHICAL:PASS`, and
 //! `LOGIN:LOGOUT:PASS session=<id>`.
 
@@ -43,6 +46,8 @@ use user::messenger::confd::ValueClient;
 use user::messenger::services::init::{Client as InitClient, ClientError as InitError};
 use user::trace;
 
+use super::records::{publish_end, publish_session};
+
 use user::messenger::{self, accounts, confd, errno, logind, Endpoint};
 use user::sys;
 
@@ -56,6 +61,13 @@ const SHELL_APP: &str = "lazyshell";
 const GREETER_APP: &str = "greeter";
 /// How long a call to `confd`, `accountsd` or `init` may wait (PIT ticks).
 const CALL_TICKS: u64 = 300;
+/// How long the shell's `Launch` may take: the IDL's 10 s, since `init`
+/// first waits for this session's record (`init/feeds.rs`, `catch_up`).
+const LAUNCH_TICKS: u64 = 1000;
+/// How long the autologin account lookup may wait: at first boot `accountsd`
+/// answers only once it has made the accounts' homes, which on a slow machine
+/// takes longer than the IDL's 5 s; a refusal, not a slow answer, is final.
+const LOOKUP_TICKS: u64 = 6000;
 /// How long to wait before trying again what could not be done (a service
 /// not registered yet, a launch refused for a full task table).
 const RETRY_TICKS: u64 = 100;
@@ -213,7 +225,7 @@ impl Desktop {
             self.accounts = accounts::Client::try_connect(Native).ok();
         }
         if self.bus.is_none() {
-            self.bus = Some(central::Publisher::new());
+            self.bus = Some(central::Publisher::waiting(CALL_TICKS));
         }
         if self.init.is_none() {
             self.init = InitClient::try_connect(Native).ok();
@@ -226,10 +238,22 @@ impl Desktop {
         if AUTOLOGIN.is_empty() {
             return;
         }
-        let account = self
-            .accounts
-            .as_ref()
-            .and_then(|client| client.lookup_name(AUTOLOGIN).ok().flatten());
+        let Some(client) = self.accounts.as_ref() else {
+            return;
+        };
+        let account =
+            match client.lookup_within(Some(AUTOLOGIN), None, Deadline::ticks(LOOKUP_TICKS)) {
+                Ok(reply) if reply.found => reply.user,
+                Ok(_) => None,
+                Err(error) => {
+                    let code = -error.code();
+                    trace::line!(
+                        trace::Channel::Login,
+                        "AUTOLOGIN:FAIL user={AUTOLOGIN} reason=accounts{code}"
+                    );
+                    return;
+                }
+            };
         let Some(account) = account else {
             trace::line!(
                 trace::Channel::Login,
@@ -329,11 +353,13 @@ impl Desktop {
         self.next_session += 1;
         let id = self.next_session;
         // The owner `init` stamps the shell with (and the environment it gives
-        // the session's apps), announced before the launch.
-        publish_session(&mut self.bus, account, id, 0, "starting");
+        // the session's apps), announced before the launch: `init` cannot
+        // launch into a session it was not told about.
+        let announced = publish_session(&mut self.bus, account, id, 0, "starting");
         let launched = match self.init.as_ref() {
+            _ if !announced => Err(String::from("unannounced")),
             Some(init) => init
-                .launch_within(SHELL_APP, "", id, Deadline::ticks(CALL_TICKS))
+                .launch_within(SHELL_APP, "", id, Deadline::ticks(LAUNCH_TICKS))
                 .map_err(|error| error_text(&error)),
             None => Err(String::from("init-unreachable")),
         };
@@ -430,49 +456,6 @@ impl Desktop {
         );
         publish_session(&mut self.bus, &account, id, 0, "exited");
     }
-}
-
-/// Publish the retained `system/events/login/session/<id>` record. It carries
-/// the account's home, so `init` can give the session's apps their
-/// environment without looking the account up again (issue #508).
-pub fn publish_session(
-    bus: &mut Option<central::Publisher>,
-    account: &accounts::UserRecord,
-    session: u64,
-    pid: u64,
-    state: &str,
-) {
-    if let Some(bus) = bus.as_mut() {
-        let record = logind::wire::LoginSession {
-            user: account.name.clone(),
-            uid: account.uid,
-            pid,
-            state: String::from(state),
-            home: account.home.clone(),
-        };
-        let id = format!("{session}");
-        let _ = logind::wire::publish_system_events_login_session(bus, &id, &record);
-    }
-}
-
-/// Publish `system/events/login/end` for `session`; whether the broker took
-/// it (`init` stops the session's tasks on it).
-fn publish_end(
-    bus: &mut Option<central::Publisher>,
-    account: &accounts::UserRecord,
-    session: u64,
-    status: u64,
-) -> bool {
-    let Some(bus) = bus.as_mut() else {
-        return false;
-    };
-    let event = logind::wire::LoginEnd {
-        user: account.name.clone(),
-        uid: account.uid,
-        session,
-        status,
-    };
-    logind::wire::publish_system_events_login_end(bus, &event).is_ok()
 }
 
 /// A short reason for a failed `Launch`.

@@ -164,7 +164,7 @@ pub(super) fn observe_end(
 }
 
 /// Whether `sender` is the task of the running `logind` manifest row.
-fn from_logind(services: &[Service], sender: u64) -> bool {
+pub(super) fn from_logind(services: &[Service], sender: u64) -> bool {
     services.iter().any(|service| {
         !service.launched
             && service.name == "logind"

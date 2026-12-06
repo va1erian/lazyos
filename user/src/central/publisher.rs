@@ -32,6 +32,8 @@ pub struct Publisher {
     backlog: Vec<(String, Vec<u8>)>,
     /// No attempt before this tick (set by a timeout).
     quiet_until: u64,
+    /// Ticks one publish may take ([`PUBLISH_TICKS`] unless [`Publisher::waiting`]).
+    publish_ticks: u64,
 }
 
 impl Publisher {
@@ -41,7 +43,18 @@ impl Publisher {
             bus: None,
             backlog: Vec::new(),
             quiet_until: 0,
+            publish_ticks: PUBLISH_TICKS,
         }
+    }
+
+    /// A publisher whose publishes may wait up to `ticks` for a busy broker,
+    /// for a service whose next step needs the record delivered (`logind`
+    /// announces a session before `init` launches into it) and that can
+    /// afford the wait, unlike a supervisor.
+    pub const fn waiting(ticks: u64) -> Publisher {
+        let mut publisher = Publisher::new();
+        publisher.publish_ticks = ticks;
+        publisher
     }
 
     /// Send what an absent broker held back; cheap when nothing is waiting.
@@ -86,7 +99,12 @@ impl Publisher {
         let Some(bus) = self.bus.as_mut() else {
             return Err(Error::Errno(-errno::ENOENT));
         };
-        bus.publish_within(topic, payload, retained, Deadline::ticks(PUBLISH_TICKS))
+        bus.publish_within(
+            topic,
+            payload,
+            retained,
+            Deadline::ticks(self.publish_ticks),
+        )
     }
 
     /// Keep a retained value for later, replacing the topic's older one.

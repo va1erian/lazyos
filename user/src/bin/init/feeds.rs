@@ -24,11 +24,17 @@ use alloc::vec::Vec;
 use user::central::Feed;
 use user::messenger::pkgd::PkgEvent;
 use user::messenger::{logind, pkgd, Endpoint};
+use user::{sys, trace};
 
 use super::service::Service;
 
 /// Ticks (100 Hz) the last pull of [`Feeds::catch_up`] waits for a record.
 const CATCH_UP_TICKS: u64 = 3;
+/// Ticks (100 Hz) [`Feeds::catch_up`] waits for the record of the session a
+/// `Launch` names: the wait ends when it arrives, so this only bounds a
+/// broker that lost it. Below `logind`'s shell launch deadline (10 s), so a
+/// refusal still reaches it.
+const OWNER_WAIT_TICKS: u64 = 300;
 
 /// The three feeds and the bits their doorbells have in the loop's wait mask.
 pub(super) struct Feeds {
@@ -84,16 +90,70 @@ impl Feeds {
         parked
     }
 
-    /// Read the login feeds to their end now, the last pull waiting a few
-    /// ticks: for a `Launch` into a session whose owner is not known yet.
-    /// `logind` publishes the session record and then sends the `Launch`, but
-    /// the broker rings its bell only after it answered the publisher, so the
-    /// request can be here before the ring. Returns the sessions that ended.
-    pub(super) fn catch_up(&mut self, services: &[Service]) -> Vec<u64> {
+    /// Read the login feeds for a `Launch` into `session`, whose owner is not
+    /// known yet: the session feed until its record arrives (at most
+    /// [`OWNER_WAIT_TICKS`]), then the end feed to its end. `logind` publishes
+    /// the session record and then sends the `Launch`, but the broker rings
+    /// its bell only after it answered the publisher, so the request can be
+    /// here before the record, and on a slow or loaded machine well before
+    /// it; a feed not made yet (its last attempt failed) is made now, and
+    /// its retained replay holds the record. Returns the sessions that ended.
+    ///
+    /// Only `logind`'s own request (`from_logind`) earns the long wait: it
+    /// just published the record. Any other caller gets the old short pull,
+    /// so a launch into an ended or unknown session cannot stall the
+    /// supervisor.
+    pub(super) fn catch_up(
+        &mut self,
+        services: &[Service],
+        session: u64,
+        from_logind: bool,
+    ) -> Vec<u64> {
         let mut ended = Vec::new();
-        self.session.drain_waiting(CATCH_UP_TICKS, |event| {
-            super::sessions::observe_session(services, event.publisher, &event.topic, &event.value);
-        });
+        if !from_logind {
+            self.session.drain_waiting(CATCH_UP_TICKS, |event| {
+                super::sessions::observe_session(
+                    services,
+                    event.publisher,
+                    &event.topic,
+                    &event.value,
+                );
+            });
+            self.drain_end(services, &mut ended);
+            return ended;
+        }
+        let start = sys::clock();
+        let made = self.session.ensure_now();
+        let known = self.session.read_until(
+            OWNER_WAIT_TICKS,
+            |event| {
+                super::sessions::observe_session(
+                    services,
+                    event.publisher,
+                    &event.topic,
+                    &event.value,
+                );
+            },
+            || super::sessions::owner(session).is_some(),
+        );
+        let waited = sys::clock().saturating_sub(start);
+        if !known {
+            trace::line!(
+                trace::Channel::Init,
+                "LAUNCH:OWNER:UNKNOWN session={session} feed={made} ticks={waited}"
+            );
+        } else if waited > CATCH_UP_TICKS {
+            trace::line!(
+                trace::Channel::Init,
+                "LAUNCH:OWNER:LATE session={session} ticks={waited}"
+            );
+        }
+        self.drain_end(services, &mut ended);
+        ended
+    }
+
+    /// The end feed read to its end, the last pull waiting a few ticks.
+    fn drain_end(&mut self, services: &[Service], ended: &mut Vec<u64>) {
         self.end.drain_waiting(CATCH_UP_TICKS, |event| {
             if let Some(session) =
                 super::sessions::observe_end(services, event.publisher, &event.value)
@@ -101,7 +161,6 @@ impl Feeds {
                 ended.push(session);
             }
         });
-        ended
     }
 
     /// [`Feeds::catch_up`] for the end feed alone, the last pull waiting one
