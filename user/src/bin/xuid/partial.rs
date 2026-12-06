@@ -37,9 +37,8 @@ impl Compositor {
         let Some(surface) = surface_by_id(&self.surfaces, id).filter(|s| !s.minimized) else {
             return;
         };
-        for strip in surface.chrome_rects() {
-            self.repaint(strip);
-        }
+        let strips = surface.chrome_rects();
+        self.repaint_rects(&strips);
     }
 
     /// Repaint what a focus change to `id` altered (docs/performance-plan.md
@@ -59,16 +58,22 @@ impl Compositor {
         }
     }
 
+    /// Whether a visible window above `surfaces[index]` overlaps it, so that
+    /// raising it changes pixels beyond its frame.
+    pub(super) fn covered_at(&self, index: usize) -> bool {
+        let window = self.surfaces[index].window();
+        self.surfaces[index + 1..].iter().any(|above| {
+            above.is_window() && !above.minimized && !above.window().intersect(window).is_empty()
+        })
+    }
+
     /// Whether raising window `id` changes pixels beyond its frame: it is
-    /// hidden, or a visible window is painted above it.
+    /// hidden, or a visible window is painted over part of it.
     pub(super) fn raise_changes_content(&self, id: u64) -> bool {
         let Some(index) = self.surfaces.iter().position(|s| s.id == id) else {
             return false;
         };
-        self.surfaces[index].minimized
-            || self.surfaces[index + 1..]
-                .iter()
-                .any(|surface| surface.is_window() && !surface.minimized)
+        self.surfaces[index].minimized || self.covered_at(index)
     }
 
     /// Focus `id` like [`Compositor::restore_and_focus`] and repaint only what

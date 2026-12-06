@@ -177,11 +177,9 @@ impl Compositor {
             )
         };
         let before = self.focused;
-        // Whether a window paints above this one: only then does raising it
-        // change any pixel of it.
-        let covered = self.surfaces[index + 1..]
-            .iter()
-            .any(|surface| surface.is_window() && !surface.minimized);
+        // Whether a window paints over this one: only then does raising it
+        // change any pixel of it beyond its frame.
+        let covered = self.covered_at(index);
         raise(&mut self.surfaces, id);
         self.focused = Some(id);
         if self.focused != before {

@@ -191,16 +191,19 @@ impl Compositor {
         // content is all of it).
         let content = surface.content();
         let origin = (content.x, content.y);
-        for area in &rects[..count] {
+        let mut damage = [Rect::default(); surfbuf::MAX_DAMAGE];
+        for (slot, area) in damage.iter_mut().zip(&rects[..count]) {
             // Clipped to the surface, which is bounded by the screen, so
             // these fit `i32`.
-            self.repaint(Rect::new(
+            *slot = Rect::new(
                 origin.0 + area.x as i32,
                 origin.1 + area.y as i32,
                 area.w as i32,
                 area.h as i32,
-            ));
+            );
         }
+        // One pass: the cursor is lifted and stamped once, not per rectangle.
+        self.repaint_rects(&damage[..count.min(damage.len())]);
         // The slot to hand back: the one this present replaced, or, for a
         // refused present, the slot the client just submitted.
         let released = match outcome {
