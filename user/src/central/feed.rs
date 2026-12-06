@@ -33,6 +33,21 @@ use crate::sys;
 pub const RETRY_TICKS: u64 = 50;
 /// Ticks one call to the broker may take.
 const BOUND_TICKS: u64 = 50;
+/// How long [`Feed::read_until`] lets a busy broker work before asking again
+/// (one tick).
+const BUSY_PAUSE_NS: u64 = 10_000_000;
+
+/// What one pull of [`Feed::read_until`] got.
+enum Pull {
+    /// An event (or a payload that did not decode): pull again.
+    Event,
+    /// Nothing before the pull's deadline.
+    Empty,
+    /// The broker is busy (`EAGAIN`) but the stream stands.
+    Busy,
+    /// No stream (any more).
+    Gone,
+}
 
 /// Whether the broker refused a pull as busy, a transient state.
 fn is_busy(error: &Error) -> bool {
@@ -182,10 +197,15 @@ impl<T> Feed<T> {
                 break;
             }
             stream.handle_mut().set_wait_ticks(left);
-            // A pull that brought nothing waited out its time (or the broker
-            // is busy or gone): either way, waiting more would only spin.
-            if !self.read_one(&mut apply) {
-                break;
+            match self.read_one(&mut apply) {
+                Pull::Event => {}
+                // A busy broker (a loaded machine, the case this waits for)
+                // still holds the record: let it work a tick, then ask again.
+                Pull::Busy => {
+                    sys::sleep_ns(BUSY_PAUSE_NS);
+                }
+                // The pull waited out its time, or the stream is gone.
+                Pull::Empty | Pull::Gone => break,
             }
         }
         if let Some(stream) = &mut self.stream {
@@ -197,28 +217,27 @@ impl<T> Feed<T> {
         done()
     }
 
-    /// One pull: hand the event (if one came) to `apply`. Returns whether a
-    /// payload arrived. A transport failure drops the stream, as
-    /// [`Feed::read`] does.
-    fn read_one(&mut self, apply: &mut impl FnMut(Event<T>)) -> bool {
+    /// One pull: hand the event (if one came) to `apply`. A transport failure
+    /// drops the stream, as [`Feed::read`] does.
+    fn read_one(&mut self, apply: &mut impl FnMut(Event<T>)) -> Pull {
         let Some(stream) = &mut self.stream else {
-            return false;
+            return Pull::Gone;
         };
         self.fresh = false;
         match stream.next() {
             Ok(Some(event)) => {
                 apply(event);
-                true
+                Pull::Event
             }
-            Err(NextError::Decode(_)) => true,
-            Ok(None) => false,
+            Err(NextError::Decode(_)) => Pull::Event,
+            Ok(None) => Pull::Empty,
             Err(NextError::Transport(error)) if is_busy(&error) => {
                 self.fresh = true;
-                false
+                Pull::Busy
             }
             Err(NextError::Transport(_)) => {
                 self.stream = None;
-                false
+                Pull::Gone
             }
         }
     }

@@ -80,18 +80,29 @@ impl init_wire::Server for Handler<'_, '_> {
         // caller that could own the session (`CAP_SETUID`, `logind`) earns
         // that wait, so a bogus session id from anyone else cannot stall
         // `init` (`launch` refuses it).
+        let from_logind =
+            cx.caps & CAP_SETUID != 0 && super::sessions::from_logind(services, cx.sender);
         if cx.caps & CAP_SETUID != 0 {
             let ended = if request.app == GREETER_APP_ID {
                 // The old session's `login/end` first, so the hold below sees
                 // it; one tick at most.
                 feeds.catch_up_end(services)
             } else if request.session != 0 && super::sessions::owner(request.session).is_none() {
-                feeds.catch_up(services, request.session)
+                feeds.catch_up(services, request.session, from_logind)
             } else {
                 Vec::new()
             };
             for session in ended {
                 logouts.begin(services, broker, session);
+            }
+            // `logind` is blocked in this call, so asking it back for the
+            // session's owner (`launch.rs`, `lookup_session_uid`) could only
+            // time out: refuse now.
+            if from_logind
+                && request.session != 0
+                && super::sessions::owner(request.session).is_none()
+            {
+                return Err(Fault::from_syscall(errno::ENOENT));
             }
         }
         // The login screen comes back once the ended session's apps are gone

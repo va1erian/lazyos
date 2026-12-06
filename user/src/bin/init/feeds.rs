@@ -98,8 +98,30 @@ impl Feeds {
     /// here before the record, and on a slow or loaded machine well before
     /// it; a feed not made yet (its last attempt failed) is made now, and
     /// its retained replay holds the record. Returns the sessions that ended.
-    pub(super) fn catch_up(&mut self, services: &[Service], session: u64) -> Vec<u64> {
+    ///
+    /// Only `logind`'s own request (`from_logind`) earns the long wait: it
+    /// just published the record. Any other caller gets the old short pull,
+    /// so a launch into an ended or unknown session cannot stall the
+    /// supervisor.
+    pub(super) fn catch_up(
+        &mut self,
+        services: &[Service],
+        session: u64,
+        from_logind: bool,
+    ) -> Vec<u64> {
         let mut ended = Vec::new();
+        if !from_logind {
+            self.session.drain_waiting(CATCH_UP_TICKS, |event| {
+                super::sessions::observe_session(
+                    services,
+                    event.publisher,
+                    &event.topic,
+                    &event.value,
+                );
+            });
+            self.drain_end(services, &mut ended);
+            return ended;
+        }
         let start = sys::clock();
         let made = self.session.ensure_now();
         let known = self.session.read_until(
@@ -126,7 +148,12 @@ impl Feeds {
                 "LAUNCH:OWNER:LATE session={session} ticks={waited}"
             );
         }
-        self.end.ensure_now();
+        self.drain_end(services, &mut ended);
+        ended
+    }
+
+    /// The end feed read to its end, the last pull waiting a few ticks.
+    fn drain_end(&mut self, services: &[Service], ended: &mut Vec<u64>) {
         self.end.drain_waiting(CATCH_UP_TICKS, |event| {
             if let Some(session) =
                 super::sessions::observe_end(services, event.publisher, &event.value)
@@ -134,7 +161,6 @@ impl Feeds {
                 ended.push(session);
             }
         });
-        ended
     }
 
     /// [`Feeds::catch_up`] for the end feed alone, the last pull waiting one

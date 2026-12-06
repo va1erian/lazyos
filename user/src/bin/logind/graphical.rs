@@ -246,7 +246,7 @@ impl Desktop {
                 Ok(reply) if reply.found => reply.user,
                 Ok(_) => None,
                 Err(error) => {
-                    let code = error.code();
+                    let code = -error.code();
                     trace::line!(
                         trace::Channel::Login,
                         "AUTOLOGIN:FAIL user={AUTOLOGIN} reason=accounts{code}"
