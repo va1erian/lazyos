@@ -300,6 +300,7 @@ impl Hub {
         // So is the user's layout: back to the machine default.
         self.end_session_layout();
         if let Some(old) = self.shell.take() {
+            super::shellout::report_lost_shell(&old.outbox);
             let _ = old.events.close();
             for id in old.hotkeys {
                 self.engine.remove_hotkey(id);

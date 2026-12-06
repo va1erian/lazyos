@@ -60,6 +60,18 @@ pub enum ShellPushed {
     Dropped { lost: usize },
 }
 
+/// What [`ShellOutbox::offer`] did with an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offered {
+    /// Nothing was waiting and the channel took it.
+    Sent,
+    /// It waits behind the backlog (or merged, or was refused when full).
+    Queued(ShellPushed),
+    /// The channel is closed: nothing was queued, the caller drops the
+    /// compositor (and with it the backlog).
+    Gone,
+}
+
 /// The compositor's pending events.
 #[derive(Debug)]
 pub struct ShellOutbox<T> {
@@ -98,6 +110,34 @@ impl<T> ShellOutbox<T> {
     /// Most items waiting at once since the backlog last drained.
     pub fn peak(&self) -> usize {
         self.peak
+    }
+
+    /// Items refused since the backlog last drained.
+    pub fn lost(&self) -> usize {
+        self.lost
+    }
+
+    /// Send `item` behind whatever waits: hand the backlog to `send` first,
+    /// then `item` straight out if nothing is left waiting, else queue it.
+    /// Order is kept: an item never overtakes one that waits.
+    pub fn offer(
+        &mut self,
+        kind: Kind,
+        tag: u32,
+        item: T,
+        mut send: impl FnMut(&T) -> Sent,
+    ) -> Offered {
+        if self.flush(&mut send) == Sent::Gone {
+            return Offered::Gone;
+        }
+        if self.pending.is_empty() {
+            match send(&item) {
+                Sent::Ok => return Offered::Sent,
+                Sent::Gone => return Offered::Gone,
+                Sent::Full => {}
+            }
+        }
+        Offered::Queued(self.push(kind, tag, item))
     }
 
     /// Once the backlog is empty: the episode that just ended, as `(lost,
@@ -229,6 +269,88 @@ mod tests {
         outbox.push(Kind::Ordered, SESSION, 9);
         assert_eq!(outbox.flush(|_| Sent::Gone), Sent::Gone);
         assert_eq!(outbox.len(), 1);
+    }
+
+    /// A channel with `room` free slots that records what it took.
+    struct Channel {
+        room: usize,
+        gone: bool,
+        took: Vec<u32>,
+    }
+
+    impl Channel {
+        fn send(&mut self, item: &u32) -> Sent {
+            if self.gone {
+                return Sent::Gone;
+            }
+            if self.room == 0 {
+                return Sent::Full;
+            }
+            self.room -= 1;
+            self.took.push(*item);
+            Sent::Ok
+        }
+    }
+
+    #[test]
+    fn a_full_channel_queues_and_the_backlog_goes_out_first_in_order() {
+        let mut outbox = ShellOutbox::new();
+        let mut channel = Channel {
+            room: 1,
+            gone: false,
+            took: Vec::new(),
+        };
+        let offer = |outbox: &mut ShellOutbox<u32>, channel: &mut Channel, kind, n| {
+            outbox.offer(kind, SESSION, n, |item| channel.send(item))
+        };
+        assert_eq!(
+            offer(&mut outbox, &mut channel, Kind::Ordered, 1),
+            Offered::Sent
+        );
+        assert_eq!(
+            offer(&mut outbox, &mut channel, Kind::Ordered, 2),
+            Offered::Queued(ShellPushed::Queued)
+        );
+        assert_eq!(
+            offer(&mut outbox, &mut channel, Kind::Ordered, 3),
+            Offered::Queued(ShellPushed::Queued)
+        );
+        // Room for one: the oldest waiting goes, the new one queues behind.
+        channel.room = 1;
+        assert_eq!(
+            offer(&mut outbox, &mut channel, Kind::Ordered, 4),
+            Offered::Queued(ShellPushed::Queued)
+        );
+        channel.room = 10;
+        assert_eq!(
+            offer(&mut outbox, &mut channel, Kind::Ordered, 5),
+            Offered::Sent
+        );
+        assert_eq!(channel.took, [1, 2, 3, 4, 5]);
+        assert!(outbox.is_empty());
+    }
+
+    #[test]
+    fn a_closed_channel_queues_nothing() {
+        let mut outbox = ShellOutbox::new();
+        let mut channel = Channel {
+            room: 0,
+            gone: false,
+            took: Vec::new(),
+        };
+        outbox.offer(Kind::Ordered, SESSION, 1, |item| channel.send(item));
+        channel.gone = true;
+        assert_eq!(
+            outbox.offer(Kind::Ordered, SESSION, 2, |item| channel.send(item)),
+            Offered::Gone
+        );
+        assert_eq!(outbox.len(), 1, "only what waited before");
+        let mut empty = ShellOutbox::new();
+        assert_eq!(
+            empty.offer(Kind::Ordered, SESSION, 3, |item| channel.send(item)),
+            Offered::Gone
+        );
+        assert!(empty.is_empty());
     }
 
     #[test]

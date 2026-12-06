@@ -80,6 +80,10 @@ impl Hub {
             let motion =
                 out.buttons == self.pointer.sent_buttons && out.wheel_v == 0 && out.wheel_h == 0;
             let kind = if motion { Kind::Motion } else { Kind::Ordered };
+            // Noted when handed over, not when the channel takes it: a press
+            // that waits in the shell outbox arms the key barrier from now,
+            // so a long stall can let the barrier's hold time out (keys go
+            // out after `HOLD_TICKS`) before the compositor sees the press.
             self.note_pointer_sent(out, now);
             let body = shell_wire::encode_pointer_event_args(&shell_wire::PointerEventArgs {
                 x: out.x,

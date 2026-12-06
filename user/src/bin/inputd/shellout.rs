@@ -4,7 +4,11 @@
 //! moment fills it with pointer moves. What does not fit waits in the shell's
 //! [`ShellOutbox`] (`inputmap::shellbox`: moves merge, edges and notices keep
 //! their order) and goes out on the next pass of the service loop, which
-//! wakes every `BACKLOG_TICKS` while anything waits. Only a compositor that
+//! wakes every `BACKLOG_TICKS` while anything waits. (The kernel does ring
+//! when the compositor's inbox gains room, but only for Linux endpoint
+//! descriptors' `POLLOUT`; a native `wait_any` wakes on arrivals alone, so
+//! the backlog rides the same short timer as the client backlogs, and only
+//! while it is not empty.) Only a compositor that
 //! stays stalled past `SHELL_CAPACITY` waiting events loses any, and then
 //! explicitly: `INPUTD:DROP target=shell lost=1 ...` at the first loss and
 //! `INPUTD:DROP target=shell lost=<n> peak=<n> drained` once it drains. A
@@ -15,7 +19,7 @@ use alloc::vec::Vec;
 use user::trace;
 
 use inputmap::outbox::Sent;
-use inputmap::shellbox::{Kind, ShellOutbox, ShellPushed, SHELL_CAPACITY};
+use inputmap::shellbox::{Kind, Offered, ShellOutbox, ShellPushed, SHELL_CAPACITY};
 use user::messenger::input::{self as api, shell_wire};
 use user::messenger::{errno, Endpoint, Error};
 
@@ -23,6 +27,10 @@ use super::hub::{Encoded, Hub};
 
 /// Backlog peaks at or above this are worth a line once they drain.
 const REPORT_PEAK: usize = 64;
+
+/// Shell events the kernel refused for good: at most this many lines per
+/// window (10 ms ticks).
+static REFUSED: tracefmt::Budget = tracefmt::Budget::new(8, 100);
 
 /// One waiting shell event: its method and encoded body.
 pub(super) type ShellBacklog = ShellOutbox<(u32, Vec<u8>)>;
@@ -43,29 +51,29 @@ impl Hub {
     /// fit waits for the next pass.
     pub(super) fn shell_send(&mut self, kind: Kind, method: u32, body: Encoded) {
         let Ok(body) = body else { return };
+        // Flushed here first so an episode that ends now is reported.
         if self.flush_shell() == Sent::Gone {
             return;
         }
         let Some(shell) = self.shell.as_mut() else {
             return;
         };
-        if shell.outbox.is_empty() {
-            match transmit(shell.events, method, &body) {
-                Sent::Ok => return,
-                Sent::Gone => {
-                    self.shell_lost();
-                    return;
-                }
-                Sent::Full => {}
-            }
-        }
-        // The first loss of an episode only: the rest are counted and
-        // reported once the backlog drains (`flush_shell`).
-        if let ShellPushed::Dropped { lost: 1 } = shell.outbox.push(kind, method, (method, body)) {
-            trace::line!(
+        let events = shell.events;
+        let offered = shell
+            .outbox
+            .offer(kind, method, (method, body), |(method, body)| {
+                transmit(events, *method, body)
+            });
+        match offered {
+            Offered::Gone => self.shell_lost(),
+            // The first loss of an episode only: the rest are counted and
+            // reported once the backlog drains (`flush_shell`) or the
+            // compositor goes (`report_lost_shell`).
+            Offered::Queued(ShellPushed::Dropped { lost: 1 }) => trace::line!(
                 trace::Channel::Inputd,
                 "DROP target=shell lost=1 capacity={SHELL_CAPACITY}"
-            );
+            ),
+            _ => {}
         }
     }
 
@@ -97,6 +105,20 @@ impl Hub {
     }
 }
 
+/// The compositor went away mid-episode: what it lost, and what still waited
+/// for it (discarded with its channel).
+pub(super) fn report_lost_shell(outbox: &ShellBacklog) {
+    if outbox.lost() > 0 || !outbox.is_empty() {
+        trace::line!(
+            trace::Channel::Inputd,
+            "DROP target=shell lost={} discarded={} peak={} gone",
+            outbox.lost(),
+            outbox.len(),
+            outbox.peak()
+        );
+    }
+}
+
 /// Report a backlog episode that just ended, if it lost events or grew long.
 fn report_drained(outbox: &mut ShellBacklog) {
     match outbox.take_drained() {
@@ -119,7 +141,16 @@ fn transmit(events: Endpoint, method: u32, body: &[u8]) -> Sent {
         // A full inbox or the sender's queue quota: try again later.
         Err(Error::Errno(code)) if code == -errno::EAGAIN => Sent::Full,
         // Anything else would fail again: drop this event, as before, rather
-        // than wedge everything behind it.
-        Err(_) => Sent::Ok,
+        // than wedge everything behind it, and say so.
+        Err(error) => {
+            if trace::within(&REFUSED, trace::Channel::Inputd) {
+                trace::line!(
+                    trace::Channel::Inputd,
+                    "DROP target=shell method={method} errno={}",
+                    error.errno().unwrap_or(0)
+                );
+            }
+            Sent::Ok
+        }
     }
 }
