@@ -431,39 +431,6 @@ impl<B: Copy> Broker<B> {
         self.remove(id, client).ok().flatten()
     }
 
-    /// Install `bell` as subscription `id`'s doorbell (owner only) and return
-    /// the one it replaces, for the caller to close. The bell is unrung, so
-    /// queued events ring it.
-    pub fn set_bell(&mut self, id: u64, client: Client, bell: B) -> Result<Option<B>, Refusal> {
-        let index = self.index_of(id, client)?;
-        let sub = &mut self.subscriptions[index];
-        sub.rung = false;
-        Ok(sub.bell.replace(bell))
-    }
-
-    /// The bells to ring now: every unrung bell whose subscription has an
-    /// event queued (parked pulls were answered first, so nobody is pulling
-    /// it). Each is marked rung until its owner drains the queue.
-    pub fn bells_due(&mut self) -> Vec<(u64, B)> {
-        let mut due = Vec::new();
-        for sub in self.subscriptions.iter_mut() {
-            if let Some(bell) = sub.bell.filter(|_| !sub.rung && sub.queued() > 0) {
-                sub.rung = true;
-                due.push((sub.id, bell));
-            }
-        }
-        due
-    }
-
-    /// Forget subscription `id`'s bell (its owner's end closed); the handle
-    /// for the caller to close.
-    pub fn drop_bell(&mut self, id: u64) -> Option<B> {
-        self.subscriptions
-            .iter_mut()
-            .find(|sub| sub.id == id)
-            .and_then(|sub| sub.bell.take())
-    }
-
     /// Track a topic for [`Broker::list`]; an app's new topic may not take
     /// the rows kept for platform tasks.
     fn touch_topic(&mut self, topic: &str, retained: bool, platform: bool) {

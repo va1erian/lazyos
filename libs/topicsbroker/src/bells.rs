@@ -1,0 +1,57 @@
+//! Subscription doorbells: a bell rings once when events are queued and
+//! nobody is pulling them, and is re-armed when its owner drains the queue
+//! (an empty `NextEvent`) or when a reply that would have carried the head
+//! event never reached the owner ([`Broker::unring`]).
+
+use alloc::vec::Vec;
+
+use crate::broker::{Broker, Refusal};
+use crate::tenant::Client;
+
+impl<B: Copy> Broker<B> {
+    /// Install `bell` as subscription `id`'s doorbell (owner only) and return
+    /// the one it replaces, for the caller to close. The bell is unrung, so
+    /// queued events ring it.
+    pub fn set_bell(&mut self, id: u64, client: Client, bell: B) -> Result<Option<B>, Refusal> {
+        let index = self.index_of(id, client)?;
+        let sub = &mut self.subscriptions[index];
+        sub.rung = false;
+        Ok(sub.bell.replace(bell))
+    }
+
+    /// The bells to ring now: every unrung bell whose subscription has an
+    /// event queued (parked pulls were answered first, so nobody is pulling
+    /// it). Each is marked rung until its owner drains the queue.
+    pub fn bells_due(&mut self) -> Vec<(u64, B)> {
+        let mut due = Vec::new();
+        for sub in self.subscriptions.iter_mut() {
+            if let Some(bell) = sub.bell.filter(|_| !sub.rung && sub.queued() > 0) {
+                sub.rung = true;
+                due.push((sub.id, bell));
+            }
+        }
+        due
+    }
+
+    /// Re-arm subscription `id`'s bell because a reply carrying its head
+    /// event failed delivery. The usual case is a poll that timed out in the
+    /// kernel before the broker served it: the owner took the timeout for an
+    /// empty queue and went back to waiting on its bell, but the broker never
+    /// saw an empty pull, so without this the bell would stay rung over a
+    /// non-empty queue and never ring again. The next [`Broker::bells_due`]
+    /// rings it.
+    pub fn unring(&mut self, id: u64) {
+        if let Some(sub) = self.subscriptions.iter_mut().find(|sub| sub.id == id) {
+            sub.rung = false;
+        }
+    }
+
+    /// Forget subscription `id`'s bell (its owner's end closed); the handle
+    /// for the caller to close.
+    pub fn drop_bell(&mut self, id: u64) -> Option<B> {
+        self.subscriptions
+            .iter_mut()
+            .find(|sub| sub.id == id)
+            .and_then(|sub| sub.bell.take())
+    }
+}

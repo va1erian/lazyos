@@ -8,6 +8,7 @@
 
 extern crate alloc;
 
+mod bells;
 mod broker;
 mod filter;
 mod ledger;
@@ -20,6 +21,8 @@ mod stress;
 mod tenant;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bells;
 #[cfg(test)]
 mod tests_tenant;
 

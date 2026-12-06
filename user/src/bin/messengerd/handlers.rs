@@ -311,9 +311,16 @@ fn serve_request(
             // reply lands, so an abandoned pull (the subscriber's poll
             // deadline expired while it waited) loses nothing: its next poll
             // takes the same event.
+            //
+            // A reply that carried an event and failed leaves it queued while
+            // its owner (whose call timed out) takes the timeout for an empty
+            // queue and waits on its bell: re-arm the bell so `ring_bells`
+            // rings it at the end of this turn.
             for wake in outcome.wakes {
                 if delivered(endpoint, wake.txn, &wake.parcel, "topic wake") {
                     broker.commit(wake.subscription, wake.sequence);
+                } else {
+                    broker.unring(wake.subscription);
                 }
             }
             if let (Some(txn), Some(reply)) = (message.txn, outcome.reply) {
@@ -322,6 +329,9 @@ fn serve_request(
                         broker.commit(delivery.subscription, delivery.sequence);
                     }
                 } else {
+                    if let Some(delivery) = outcome.delivery {
+                        broker.unring(delivery.subscription);
+                    }
                     // The caller never got the id: nobody can unsubscribe.
                     close_bell(broker.settle_created(outcome.created, sender_of(message), false));
                 }

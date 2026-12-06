@@ -349,7 +349,11 @@ subscription has an event nobody is pulling, then no more until a
 `next_event` from its owner finds the queue empty. The subscriber parks on
 the other end beside its own endpoints (`wait_any`), and on a ring drains
 with expired-deadline `next_event`s until one comes back empty, which re-arms
-the bell (`central::Subscription::bell`/`take_ring`). `logd`'s central feed
+the bell (`central::Subscription::bell`/`take_ring`). A drain call that timed
+out in the kernel before the broker served it looks "empty" to the subscriber
+but not to the broker, so a reply carrying an event that fails delivery also
+re-arms the bell (`Broker::unring`) and it rings again at the end of that
+turn; otherwise the feed would go silent for good. `logd`'s central feed
 and `timed`'s `confd` watch use it instead of polling every few ticks.
 
 Headless verification: boot with `LAZYOS_MESSENGERD=1 LAZYOS_MESSENGERCTL=1`;
