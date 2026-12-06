@@ -238,7 +238,8 @@ ISR that performs context switches.
   both (`arch::tick_timer`): it is armed for the earlier of the next tick
   boundary (on the tick vector, so tick accounting is unchanged) and the
   deadline (on `0x31`), in TSC-deadline mode when CPUID reports it and the
-  TSC is invariant, else one-shot (`LAZYOS_EVENT_TIMER=oneshot` forces
+  TSC is invariant (and the microcode is past the Haswell-to-Kaby-Lake
+  erratum), else one-shot (`LAZYOS_EVENT_TIMER=oneshot` forces
   that). When the APIC cannot be brought up there is no deadline timer and
   deadlines are served at ticks (10 ms); `LAZYOS_EVENT_TIMER=0` builds that
   kernel on purpose (and keeps an APIC tick periodic).

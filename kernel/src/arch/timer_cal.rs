@@ -137,3 +137,49 @@ pub fn pit_verdict(
         PitVerdict::Alive
     }
 }
+
+/// Intel family-6 parts whose TSC-deadline timer misbehaves below a
+/// microcode revision: (model, first stepping, last stepping, minimum
+/// revision), as Linux's `deadline_match` (arch/x86/kernel/apic/apic.c).
+/// A minimum of 0 marks steppings that are fixed.
+const DEADLINE_ERRATA: &[(u32, u32, u32, u32)] = &[
+    (0x3F, 0x2, 0x2, 0x3a),        // Haswell-EP
+    (0x3F, 0x4, 0x4, 0x0f),        // Haswell-EX
+    (0x4F, 0x0, 0xf, 0x0b00_0020), // Broadwell-X
+    (0x56, 0x2, 0x2, 0x0000_0011), // Broadwell-DE
+    (0x56, 0x3, 0x3, 0x0700_000e),
+    (0x56, 0x4, 0x4, 0x0f00_000c),
+    (0x56, 0x5, 0x5, 0x0e00_0003),
+    (0x55, 0x3, 0x3, 0x0100_0136), // Skylake-X
+    (0x55, 0x4, 0x4, 0x0200_0014),
+    (0x55, 0x5, 0xf, 0),
+    (0x3C, 0x0, 0xf, 0x22), // Haswell
+    (0x45, 0x0, 0xf, 0x20), // Haswell-L
+    (0x46, 0x0, 0xf, 0x17), // Haswell-G
+    (0x3D, 0x0, 0xf, 0x25), // Broadwell
+    (0x47, 0x0, 0xf, 0x17), // Broadwell-G
+    (0x4E, 0x0, 0xf, 0xb2), // Skylake-L
+    (0x5E, 0x0, 0xf, 0xb2), // Skylake
+    (0x8E, 0x0, 0xf, 0x52), // Kaby Lake-L
+    (0x9E, 0x0, 0xf, 0x52), // Kaby Lake
+];
+
+/// The microcode revision this CPU needs before its TSC-deadline timer can
+/// be trusted, when the running revision `microcode` is older; `None` when
+/// the part is unaffected or up to date. `model` is the display model
+/// (extended bits included).
+pub fn deadline_erratum(
+    intel: bool,
+    family: u32,
+    model: u32,
+    stepping: u32,
+    microcode: u32,
+) -> Option<u32> {
+    if !intel || family != 6 {
+        return None;
+    }
+    let &(_, _, _, minimum) = DEADLINE_ERRATA
+        .iter()
+        .find(|&&(m, lo, hi, _)| m == model && (lo..=hi).contains(&stepping))?;
+    (microcode < minimum).then_some(minimum)
+}

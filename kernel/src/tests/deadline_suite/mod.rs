@@ -35,6 +35,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("deadline_apic_tick_rearm_races", apic_tick::rearm_races),
     ("deadline_apic_tick_accuracy", apic_tick::accuracy),
     ("deadline_apic_tick_many_timers", apic_tick::many_timers),
+    (
+        "deadline_apic_tick_mask_toggle_races",
+        apic_tick::mask_toggle_races,
+    ),
     ("deadline_apic_tick_soak", apic_tick::soak),
 ];
 

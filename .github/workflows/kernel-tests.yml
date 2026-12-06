@@ -75,6 +75,14 @@ jobs:
           - name: smp2
             args: "--smp 2"
             smp: "1"
+          # The local APIC timer as the tick (a PC with a gated PIT): the
+          # merged tick and deadline timer (`arch::tick_timer`), one-shot
+          # under TCG (TCG has no TSC-deadline mode). Only the timer-facing
+          # tests: every other leg runs them on the PIT tick.
+          - name: lapic-tick
+            args: ""
+            timer: lapic
+            filter: "deadline,timer,irqwin,itimer,block_sleep"
     steps:
       - uses: actions/checkout@v4
 
@@ -98,6 +106,8 @@ jobs:
           # `dbgd` listens through the socket service.
           LAZYOS_NETD: ${{ matrix.dbgd }}
           LAZYOS_SMP: ${{ matrix.smp }}
+          LAZYOS_TIMER: ${{ matrix.timer }}
+          LAZYOS_TEST_FILTER: ${{ matrix.filter }}
 
       - name: Append report to the job summary
         if: always()

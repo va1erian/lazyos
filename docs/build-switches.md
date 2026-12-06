@@ -147,7 +147,7 @@ or an option must be in the suite file's `test_only` list
 | Switch | Meaning | Front end |
 | --- | --- | --- |
 | `LAZYOS_TESTS` | Boot the in-kernel test suite instead of the system (`tools/test/run.py` sets it). | - |
-| `LAZYOS_TEST_FILTER` | Run only tests whose name contains the text. Touch `kernel/src/main.rs` after changing it; the build does not notice an environment variable alone. | - |
+| `LAZYOS_TEST_FILTER` | Run only tests whose name contains the text (commas separate alternatives: `deadline,timer`). Touch `kernel/src/main.rs` after changing it; the build does not notice an environment variable alone. | - |
 | `LAZYOS_DEV_FUZZ_SEED` | Seed for the dev-suite fuzz test. | - |
 | `LAZYOS_BUSYBOX_TEST` | Boot BusyBox with `sh -c "echo ABI:busybox:PASS"` instead of an interactive shell (the ABI bench). | - |
 | `LAZYOS_PERF` | Latency hooks and `PERF:` lines (`tools/perf/run.py`). | - |

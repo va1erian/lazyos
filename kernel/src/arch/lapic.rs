@@ -398,6 +398,10 @@ pub fn set_timer_lvt(vector: u8, tsc_deadline: bool) {
     let lvt = read(LVT_TIMER);
     if lvt & LVT_MODE_MASK == LVT_TSC_DEADLINE {
         disarm_tsc_deadline();
+        // The disarm (a non-serializing WRMSR) must land before the LVT
+        // write below (an MMIO store in xAPIC mode) changes the vector.
+        // SAFETY: `mfence` only orders memory operations.
+        unsafe { core::arch::asm!("mfence", options(nostack, preserves_flags)) };
     } else {
         write(TIMER_INITIAL, 0);
     }

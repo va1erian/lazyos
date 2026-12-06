@@ -199,10 +199,14 @@ timer queue"): steps 1 and 4 as planned. For 2 and 3, the PIT stays the
 one-shot for the earliest deadline inside the current tick period
 (`arch::event_timer`): sub-millisecond expiry with `TICKS`, the quantum and
 the #344 catch-up untouched, and the APIC already brought up by the H2 path.
-Not done: the 1000 Hz PIT step (unneeded), TSC-deadline mode, tickless idle,
-the IOAPIC, and a deadline timer when the APIC timer is itself the tick (a
-PC with a gated PIT, `LAZYOS_TIMER=lapic`), where deadlines still expire at
-ticks. Measured (WHPX, dev profile): `PERF:sleep_1ms` p50 10.0 ms -> 1.04 ms,
+When the APIC timer is itself the tick (a PC with a gated PIT,
+`LAZYOS_TIMER=lapic`), the same timer serves both (`arch::tick_timer`,
+2026-12): armed for the earlier of the next tick boundary and the next
+deadline, in TSC-deadline mode when the CPU has it (invariant TSC, no
+microcode erratum) and one-shot otherwise; `PERF:sleep_1ms` p50 there went
+from 10.0 ms to 1.03 ms under WHPX. Not done: the 1000 Hz PIT step
+(unneeded), tickless idle, the IOAPIC, and per-CPU deadline timers on the
+APs (they forward earlier deadlines to the boot CPU). Measured (WHPX, dev profile): `PERF:sleep_1ms` p50 10.0 ms -> 1.04 ms,
 p99 11.5 ms -> 1.9 ms; in `deadline_sleep_accuracy`, idle-CPU sleeps from
 100 µs to 1 s land 20-80 µs late (median). `ping` to the gateway reports
 `time=0 ms` (its RTT is under a millisecond; the reply carries whole ms).

@@ -15,9 +15,9 @@
 | `kernel/src/arch/msi_stubs.rs` | IDT stubs for the MSI vectors `0x40..0x60` (`dev::msi`) |
 | `kernel/src/arch/timer.rs` | tick source choice: PIT unless it is frozen or its IRQ0 never arrives (or `LAZYOS_TIMER=lapic`), then the local APIC timer; prints `HW:TIMER:<pit\|lapic> <source> <hz>` |
 | `kernel/src/arch/event_timer.rs` | deadline timer (P2): the next sub-tick task deadline (`task::timerq`) on vector `0x31`; with the PIT as the tick, the APIC timer one-shot; with the APIC as the tick, through `tick_timer`; none with `LAZYOS_EVENT_TIMER=0` |
-| `kernel/src/arch/tick_timer.rs` | the boot CPU's APIC timer as tick and deadline timer at once: armed for `min(next tick boundary, next deadline)` in TSC-deadline mode (CPUID.01H:ECX[24] and an invariant TSC) or one-shot; the boundary on the tick vector `0x30`, the deadline on `0x31` |
+| `kernel/src/arch/tick_timer.rs` | the boot CPU's APIC timer as tick and deadline timer at once: armed for `min(next tick boundary, next deadline)` in TSC-deadline mode (CPUID.01H:ECX[24], an invariant TSC, no microcode erratum as Linux lists them) or one-shot; the boundary on the tick vector `0x30`, the deadline on `0x31` |
 | `kernel/src/arch/timer_cal.rs` | pure decisions: PIT verdict, CPUID 0x15 crystal, APIC count |
-| `kernel/src/arch/lapic.rs` | local APIC (x2APIC MSRs or uncached xAPIC MMIO), virtual wire (LINT0 ExtINT, LINT1 NMI), periodic timer |
+| `kernel/src/arch/lapic.rs` | local APIC (x2APIC MSRs or uncached xAPIC MMIO), virtual wire (LINT0 ExtINT, LINT1 NMI), timer modes (periodic, one-shot, TSC-deadline) |
 | `kernel/src/arch/refclock.rs` | ACPI PM timer and HPET as reference clocks; PIT channel-0 reads |
 | `kernel/src/arch/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, DSDT (`HW:ACPI:` line) |
 | `kernel/src/arch/cpu.rs` | FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |

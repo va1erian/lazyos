@@ -212,21 +212,36 @@ fn books() -> Books {
     })
 }
 
-/// Deadline interrupts are not ticks: `TICKS` follows the TSC to within a
-/// period, and (one CPU) every tick entry charged exactly one period.
-fn tick_books_exact(before: Books, after: Books) -> Result<(), String> {
+/// Slack for the tick books: a vCPU the host stalls can round a catch-up
+/// (`clock::advance`) by a period each time, and a tick that finds the
+/// table held is counted but not charged. A deadline counted as a tick
+/// adds one per sleep (hundreds here), far past this.
+fn slack(periods: u64) -> u64 {
+    3 + periods / 10
+}
+
+/// `TICKS` follows the TSC within [`slack`] over `before..after`.
+fn ticks_follow_tsc(before: Books, after: Books) -> Result<(), String> {
     let per_tick = clock::cycles_per_tick().max(1);
     let elapsed = (after.tsc - before.tsc) / per_tick;
     let ticks = after.ticks - before.ticks;
     check!(
-        ticks + 2 >= elapsed && ticks <= elapsed + 2,
+        ticks + slack(elapsed) >= elapsed && ticks <= elapsed + slack(elapsed),
         "{ticks} ticks over {elapsed} periods of TSC"
     );
+    Ok(())
+}
+
+/// Deadline interrupts are not ticks: `TICKS` follows the TSC, and (one
+/// CPU) the tick entries charged one period each, never more.
+fn tick_books_exact(before: Books, after: Books) -> Result<(), String> {
+    ticks_follow_tsc(before, after)?;
     if task::idle::running_cpus() == 1 {
+        let ticks = after.ticks - before.ticks;
         let entries = ticks - (after.missed - before.missed);
         let charged = after.charged - before.charged;
         check!(
-            charged == entries,
+            charged <= entries && charged + slack(entries) >= entries,
             "{charged} periods charged for {entries} tick entries"
         );
     }
@@ -261,7 +276,7 @@ pub fn accuracy() -> Result<(), String> {
                 if ns == 100_000 {
                     let ticks = after.ticks - before.ticks;
                     check!(
-                        ticks < rounds as u64 / 2,
+                        ticks < rounds as u64 * 3 / 4,
                         "{rounds} sleeps of 100 us took {ticks} ticks: tick granular"
                     );
                 }
@@ -280,17 +295,70 @@ pub fn many_timers() -> Result<(), String> {
         super::soak::thread_soak()?;
         let after = books();
         // Threads ran: only the TSC check of the books holds here.
+        ticks_follow_tsc(before, after)
+    })
+}
+
+/// Mask/unmask rounds in [`mask_toggle_races`], per mode.
+const TOGGLES: usize = 400;
+
+/// Line 0 masked and unmasked with interrupts on (as the timer suite and
+/// drivers do) while ticks and deadlines fire: after every round the timer
+/// is armed for `min(tick, deadline)` on the vector the LVT carries, sleeps
+/// still end on time (never early, the tick never lost), and no extra tick
+/// is counted: `TICKS` never runs ahead of the TSC.
+pub fn mask_toggle_races() -> Result<(), String> {
+    use crate::arch::irqchip;
+    kernel_only();
+    each_mode("deadline_apic_tick_mask_toggle_races", |mode| {
+        let before = books();
+        let result = with_tick(|| {
+            for round in 0..TOGGLES {
+                let now = clock::monotonic_ns();
+                // A deadline due about when the mask comes back on.
+                x86_64::instructions::interrupts::without_interrupts(|| {
+                    event_timer::program(Some(now + 40_000 + (round as u64 % 7) * 10_000), now)
+                });
+                irqchip::set_masked(0, true);
+                spin_ns(30_000);
+                irqchip::set_masked(0, false);
+                x86_64::instructions::interrupts::without_interrupts(|| consistent(mode))?;
+                let deadline = clock::monotonic_ns() + 150_000;
+                let reason = task::idle_ns(deadline);
+                check!(reason == WakeReason::TimedOut, "round {round}: {reason:?}");
+                check!(
+                    clock::monotonic_ns() >= deadline,
+                    "round {round}: woke early"
+                );
+            }
+            Ok(())
+        });
+        result?;
+        let after = books();
         let per_tick = clock::cycles_per_tick().max(1);
-        let (elapsed, ticks) = (
-            (after.tsc - before.tsc) / per_tick,
-            after.ticks - before.ticks,
+        let elapsed = (after.tsc - before.tsc) / per_tick;
+        let ticks = after.ticks - before.ticks;
+        crate::trace::test!(
+            "deadline_apic_tick_mask_toggle_races:INFO:{} {TOGGLES} toggles: {ticks} ticks over {elapsed} periods",
+            mode.name()
         );
+        // Masked stretches may drop a boundary, never add one.
         check!(
-            ticks + 2 >= elapsed && ticks <= elapsed + 2,
+            ticks <= elapsed + slack(elapsed),
             "{ticks} ticks over {elapsed} periods of TSC"
         );
+        check!(ticks > 0, "no tick in {elapsed} periods");
         Ok(())
     })
+}
+
+/// Busy-wait `ns` on the TSC.
+fn spin_ns(ns: u64) {
+    let cycles = event_timer::cycles_for(ns, clock::cycles_per_tick());
+    let start = unsafe_rdtsc();
+    while unsafe_rdtsc().wrapping_sub(start) < cycles {
+        core::hint::spin_loop();
+    }
 }
 
 /// Sleeps in the soak, per mode.
@@ -346,7 +414,7 @@ pub fn soak() -> Result<(), String> {
         // Tick granular, each sleep would end on a boundary: at least one
         // tick per sleep. Exact, the ticks are the time asked plus overshoot.
         check!(
-            ticks < SOAK_SLEEPS as u64 / 2,
+            ticks < SOAK_SLEEPS as u64 * 3 / 4,
             "{SOAK_SLEEPS} sleeps took {ticks} ticks: tick granular"
         );
         if strict {

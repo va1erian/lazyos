@@ -159,16 +159,24 @@ pub fn stale_tick() -> bool {
 
 /// Mask or unmask the APIC tick (the `pic::set_masked(0, _)` path when the
 /// APIC is the source). Unmasking starts counting periods from now.
+///
+/// Callers may have interrupts on (the suite masks line 0 that way), so the
+/// body runs with them off: a tick or deadline handler between the LVT
+/// read-modify-write and `tick_timer::unmasked` would re-arm the timer
+/// underneath it, leaving a stale boundary or a vector the hardware does
+/// not carry.
 pub fn set_tick_masked(masked: bool) {
-    if !masked {
-        clock::resync();
-    }
-    TICK_MASKED.store(masked, Ordering::Relaxed);
-    lapic::set_timer_masked(masked);
-    if !masked && super::percpu::current().index() == 0 {
-        // A one-shot expiry while masked was consumed: arm again.
-        tick_timer::unmasked();
-    }
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        if !masked {
+            clock::resync();
+        }
+        TICK_MASKED.store(masked, Ordering::Relaxed);
+        lapic::set_timer_masked(masked);
+        if !masked && super::percpu::current().index() == 0 {
+            // A one-shot expiry while masked was consumed: arm again.
+            tick_timer::unmasked();
+        }
+    });
 }
 
 /// Whether the APIC tick is masked.
@@ -334,7 +342,7 @@ fn start_lapic(
 fn start_lapic_tick(count: u32, rate: u64) {
     let per_tick = clock::cycles_per_tick();
     let mode = tick_timer::choose(
-        tick_timer::tsc_deadline_supported(),
+        tick_timer::tsc_deadline_usable(),
         tick_timer::invariant_tsc(),
         per_tick != 0,
         option_env!("LAZYOS_EVENT_TIMER").unwrap_or(""),

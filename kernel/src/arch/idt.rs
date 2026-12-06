@@ -68,7 +68,8 @@ pub fn init() {
     // same scheduler gate; `timer::end_of_tick` acknowledges the right chip.
     idt[super::lapic::TIMER_VECTOR]
         .set_handler_fn(naked_gate(crate::task::switch::timer_isr as *const ()));
-    // The one-shot deadline timer (P2.2), when the PIT is the tick, and the
+    // The deadline timer (P2.2: the APIC one-shot when the PIT is the tick,
+    // the merged APIC tick's deadline vector otherwise), and the
     // kernel's IPIs (S8.2, docs/architecture/smp.md): reschedule,
     // shootdown and stop — the SMP generalization of the window-safe
     // handlers (no locks, no allocation, no task switch).

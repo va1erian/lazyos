@@ -11,7 +11,8 @@
 //!
 //! * **TSC-deadline mode** (`IA32_TSC_DEADLINE`) when CPUID.01H:ECX[24]
 //!   reports it and the TSC is invariant (CPUID.80000007H:EDX[8]), so the
-//!   TSC is the clock the deadline counts in;
+//!   TSC is the clock the deadline counts in, unless the part is on Linux's
+//!   list of TSC-deadline errata with older microcode ([`tsc_deadline_usable`]);
 //! * **one-shot mode** otherwise, the TSC distance converted to divided APIC
 //!   counts with the boot calibration.
 //!
@@ -110,6 +111,50 @@ pub fn active() -> bool {
 /// CPUID.01H:ECX[24]: the APIC timer has TSC-deadline mode.
 pub fn tsc_deadline_supported() -> bool {
     core::arch::x86_64::__cpuid(1).ecx & (1 << 24) != 0
+}
+
+/// Whether the merged tick may use TSC-deadline mode: CPUID reports it and
+/// the CPU is not on Linux's list of parts whose deadline timer is broken
+/// below a microcode revision (`timer_cal::deadline_erratum`; Haswell to
+/// Kaby Lake). Under a hypervisor the timer is emulated and the microcode
+/// is the host's, so the list is not consulted (as Linux does).
+pub fn tsc_deadline_usable() -> bool {
+    use core::arch::x86_64::__cpuid;
+    if !tsc_deadline_supported() {
+        return false;
+    }
+    let leaf1 = __cpuid(1);
+    if leaf1.ecx & (1 << 31) != 0 {
+        return true;
+    }
+    let leaf0 = __cpuid(0);
+    let intel = (leaf0.ebx, leaf0.edx, leaf0.ecx) == (0x756E_6547, 0x4965_6E69, 0x6C65_746E);
+    let sig = leaf1.eax;
+    let family = (sig >> 8) & 0xF;
+    if !intel || family != 6 {
+        return true;
+    }
+    let model = ((sig >> 4) & 0xF) | (((sig >> 16) & 0xF) << 4);
+    let stepping = sig & 0xF;
+    let microcode = microcode_revision();
+    match super::timer_cal::deadline_erratum(intel, family, model, stepping, microcode) {
+        None => true,
+        Some(minimum) => {
+            crate::serial_println!(
+                "timer: TSC-deadline off: model {model:#x} stepping {stepping} microcode {microcode:#x} < {minimum:#x} (erratum); one-shot instead"
+            );
+            false
+        }
+    }
+}
+
+/// The running microcode revision (Intel family 6): `IA32_BIOS_SIGN_ID`
+/// (MSR 0x8B) after writing 0 to it and executing CPUID leaf 1 (SDM 9.11.7).
+fn microcode_revision() -> u32 {
+    const IA32_BIOS_SIGN_ID: u32 = 0x8B;
+    super::msr::write(IA32_BIOS_SIGN_ID, 0);
+    let _ = core::arch::x86_64::__cpuid(1);
+    (super::msr::read(IA32_BIOS_SIGN_ID) >> 32) as u32
 }
 
 /// CPUID.80000007H:EDX[8]: the TSC runs at a constant rate in every
