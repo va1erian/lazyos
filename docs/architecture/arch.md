@@ -141,8 +141,9 @@ per-task thread pointer, restored on every context switch.
   memory a syscall validated stays valid. While a window is open, decoding,
   the device bottom half and deadline expiry are deferred to the syscall's
   return (`task::irqwork::at_syscall_exit`, run when a window opened or
-  i8042 bytes were collected on that CPU; decoding on the boot CPU only),
-  or to an earlier scheduler entry if the syscall parks first. CPU charging
+  i8042 bytes were collected on that CPU; decoding on the boot CPU only;
+  no expiry while tick line 0 is masked, as in the deadline timer's
+  handler), or to an earlier scheduler entry if the syscall parks first. CPU charging
   (`take_uncharged`) and task selection wait for the next scheduler entry
   outside a window: the next ordinary tick, or a voluntary yield.
 - Windows open only while an `irqoff` span of the current task is open,

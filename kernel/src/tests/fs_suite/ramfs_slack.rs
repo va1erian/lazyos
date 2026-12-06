@@ -92,12 +92,22 @@ pub fn ramfs_slack_owner_cap_spares_others() -> Result<(), String> {
     consistent(&ram, &[0, 1002])
 }
 
+/// The soak's filesystem cap: under the two owners' shares together, so
+/// the filesystem's cap binds (and trims every owner's files) as well as
+/// each owner's.
+const SOAK_CAP: usize = 3 * SHARE / 2;
+
 /// Soak: two owners append to, truncate and remove a few files each. A
 /// refused growth is one the lengths alone would refuse; the charges add up
-/// to the tree and stay within the caps every round; removal empties it.
+/// to the tree and stay within the caps every round; the filesystem cap's
+/// trim of the other owner's files happens; removal empties it.
 pub fn ramfs_slack_soak() -> Result<(), String> {
-    let ram = RamFs::with_limits(2 * SHARE, 64);
+    let ram = RamFs::with_limits(SOAK_CAP, 64);
+    ram.set_user_limits(SHARE, 64);
     let uids = [1001u32, 1002];
+    // Writes during which the other owner's charge fell: only the
+    // filesystem cap's trim takes another owner's slack.
+    let mut cross_trims = 0u32;
     let mut lens: BTreeMap<String, (u32, usize)> = BTreeMap::new();
     let mut rng = 0x5DEE_CE66_Du64;
     let mut next = move |bound: u64| {
@@ -128,19 +138,29 @@ pub fn ramfs_slack_soak() -> Result<(), String> {
                 let more = 1 + next(9_000) as usize;
                 let mine: usize = lens.values().filter(|e| e.0 == uid).map(|e| e.1).sum();
                 let all: usize = lens.values().map(|e| e.1).sum();
+                let other = uids[usize::from(uid == uids[0])];
+                let theirs = ram.usage_of(other).bytes;
                 match ram.write(&name, len as u64, &alloc::vec![round as u8; more]) {
                     Ok(_) => {
                         lens.insert(name, (uid, len + more));
                     }
                     Err(FsError::NoSpace) => check!(
-                        mine + more > SHARE || all + more > 2 * SHARE,
+                        mine + more > SHARE || all + more > SOAK_CAP,
                         "round {round}: {more} more refused at lengths {mine}/{all}"
                     ),
                     Err(error) => return Err(fs_error(error)),
                 }
+                if ram.usage_of(other).bytes < theirs {
+                    cross_trims += 1;
+                }
             }
         }
         consistent(&ram, &uids).map_err(|e| format!("round {round}: {e}"))?;
+        check!(
+            ram.usage().0 <= SOAK_CAP,
+            "round {round}: the tree holds {:?}",
+            ram.usage()
+        );
         for uid in uids {
             check!(
                 ram.usage_of(uid).bytes <= SHARE,
@@ -149,6 +169,7 @@ pub fn ramfs_slack_soak() -> Result<(), String> {
             );
         }
     }
+    check!(cross_trims > 0, "the filesystem cap never trimmed");
     for name in lens.keys() {
         ram.unlink(name).map_err(fs_error)?;
     }
