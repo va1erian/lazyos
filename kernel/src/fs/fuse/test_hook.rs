@@ -15,6 +15,22 @@ mod fake {
     static PARKLESS: AtomicBool = AtomicBool::new(false);
     static PARKS: AtomicU64 = AtomicU64::new(0);
     static SERVER: Mutex<Option<fn(usize)>> = Mutex::new(None);
+    static DOOMED: AtomicBool = AtomicBool::new(false);
+
+    /// Make the requester act as if a fatal signal were pending.
+    pub fn set_doomed(on: bool) {
+        DOOMED.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether [`set_doomed`] is on.
+    pub fn doomed() -> bool {
+        DOOMED.load(Ordering::Relaxed)
+    }
+
+    /// Requesters waiting for slot `index`.
+    pub fn waiters(index: usize) -> usize {
+        SLOTS[index].state.lock().waiters.len()
+    }
 
     pub fn offset() -> u64 {
         OFFSET.load(Ordering::Relaxed)
@@ -115,6 +131,7 @@ mod fake {
             state.stats = Stats::default();
         }
         OFFSET.store(0, Ordering::Relaxed);
+        set_doomed(false);
         set_parkless(false);
         set_server(None);
     }
@@ -140,5 +157,10 @@ pub fn serve(_index: usize) -> bool {
 
 #[cfg(not(lazyos_tests))]
 pub fn parked() -> bool {
+    false
+}
+
+#[cfg(not(lazyos_tests))]
+pub fn doomed() -> bool {
     false
 }

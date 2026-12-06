@@ -32,14 +32,13 @@ use super::{
 impl Vfs {
     /// Give the regular file at `existing` the name `new`, as `id`.
     pub fn link(&self, id: Id, existing: &str, new: &str) -> Result<(), FsError> {
-        let _names = self.names_exclusive(new);
         let old = Path::parse(existing);
         let new = Path::parse(new);
         if new.is_root() {
             return Err(FsError::Exists);
         }
         let ((pin, to_rel), _names) =
-            self.guarded_hold(&new, |layout| self.linkable(id, &old, &new, layout))?;
+            self.guarded_change(&new, |layout| self.linkable(id, &old, &new, layout))?;
         let linked = self.call(&pin.fs, |fs| fs.link(&pin.rel, &to_rel, id));
         // Even a failure may have raised the count before it gave up (ext2
         // writes the count first), so the cached inode goes either way.

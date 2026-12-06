@@ -169,19 +169,6 @@ impl Vfs {
         Some(Arc::clone(&table.mounts[mount].fs))
     }
 
-    /// Hold the names of the filesystem `path` lands on in this table
-    /// exclusive, if it is called without the table: a name change on it
-    /// then waits for every checked operation in flight, whichever table its
-    /// caller's `openfile::names_lock` resolved through (nested, that hold
-    /// is granted at once). Others rely on their callers' hold.
-    pub(super) fn names_exclusive(&self, path: &str) -> Option<super::NamesGuard> {
-        let fs = self.fs_arc(path)?;
-        if !fs.calls_unlocked() {
-            return None;
-        }
-        super::NamesGuard::exclusive(fs)
-    }
-
     /// Record `meta` as the current metadata of `path` (after a write through
     /// a node), so a later `stat` by path does not answer the old size.
     pub fn refresh(&self, path: &str, meta: Meta) {

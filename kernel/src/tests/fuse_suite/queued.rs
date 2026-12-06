@@ -9,7 +9,7 @@
 //! 600 ticks (6 s) of the fake clock to answer, and so does the request
 //! under test: well inside its own 10 s, past what the queue left of it.
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::*;
 use crate::fs as vfsapi;
@@ -66,6 +66,83 @@ pub fn queued_requests_outwait_a_slow_daemon() -> Result<(), String> {
         let (alive, timeouts) = test_hook::alive(index);
         check!(alive, "the slow daemon was declared dead");
         check!(timeouts == 0, "{timeouts} requests timed out");
+        Ok(())
+    })
+}
+
+/// Requests ahead answered by the daemon that never runs dry.
+static SERVED: AtomicU32 = AtomicU32::new(0);
+/// The waiter was still queued after far more requests than its cap allows.
+static OVERRAN: AtomicBool = AtomicBool::new(false);
+
+/// A daemon kept busy by others for ever: each request it answers hands the
+/// slot to another one ahead of the waiter.
+fn endless(index: usize) {
+    if !test_hook::held_queued(index) {
+        serve(index);
+        return;
+    }
+    test_hook::advance(2 * STEP);
+    let served = SERVED.fetch_add(1, Ordering::Relaxed) + 1;
+    if served > 50 {
+        OVERRAN.store(true, Ordering::Relaxed);
+    }
+    test_hook::finish_held(index, served <= 50);
+}
+
+/// A waiter behind a slot that keeps changing hands gives up within its cap
+/// (its window for each request ahead of it when it came), not never.
+pub fn starved_waiter_is_bounded() -> Result<(), String> {
+    run(Mode::Normal, |index| {
+        vfsapi::vfs_create(Id::ROOT, "/mnt/t/a", 0o644).map_err(|e| format!("create: {e:?}"))?;
+        SERVED.store(0, Ordering::Relaxed);
+        OVERRAN.store(false, Ordering::Relaxed);
+        test_hook::set_server(Some(endless));
+        test_hook::hold_queued(index);
+        let started = test_hook::offset();
+        let got = vfsapi::vfs_stat(Id::ROOT, "/mnt/t/a");
+        let waited = test_hook::offset() - started;
+        test_hook::set_server(Some(serve));
+        if test_hook::held_queued(index) {
+            test_hook::finish_held(index, false);
+        }
+        check!(
+            !OVERRAN.load(Ordering::Relaxed),
+            "the waiter outlived 50 requests ahead"
+        );
+        check!(got == Err(FsError::Io), "starved stat: {got:?}");
+        let cap = 2 * fuse::REQUEST_TICKS + 2 * STEP;
+        check!(waited <= cap, "waited {waited} ticks, cap {cap}");
+        check!(test_hook::waiters(index) == 0, "the waiter kept its ticket");
+        let (alive, timeouts) = test_hook::alive(index);
+        check!(alive && timeouts == 0, "alive {alive}, {timeouts} timeouts");
+        let again = vfsapi::vfs_stat(Id::ROOT, "/mnt/t/a");
+        check!(again.is_ok(), "stat once the slot is free: {again:?}");
+        Ok(())
+    })
+}
+
+/// A waiter whose task is being killed stops waiting at once, leaves the
+/// queue, and the provider is not blamed.
+pub fn killed_waiter_returns() -> Result<(), String> {
+    run(Mode::Normal, |index| {
+        vfsapi::vfs_create(Id::ROOT, "/mnt/t/a", 0o644).map_err(|e| format!("create: {e:?}"))?;
+        test_hook::set_server(Some(slow));
+        queue_ahead(index, 1);
+        test_hook::set_doomed(true);
+        let started = test_hook::offset();
+        let got = vfsapi::vfs_stat(Id::ROOT, "/mnt/t/a");
+        let waited = test_hook::offset() - started;
+        test_hook::set_doomed(false);
+        test_hook::finish_held(index, false);
+        test_hook::set_server(Some(serve));
+        check!(got == Err(FsError::Io), "killed stat: {got:?}");
+        check!(waited == 0, "the killed waiter waited {waited} ticks");
+        check!(test_hook::waiters(index) == 0, "the waiter kept its ticket");
+        let (alive, timeouts) = test_hook::alive(index);
+        check!(alive && timeouts == 0, "alive {alive}, {timeouts} timeouts");
+        let again = vfsapi::vfs_stat(Id::ROOT, "/mnt/t/a");
+        check!(again.is_ok(), "stat after the kill: {again:?}");
         Ok(())
     })
 }

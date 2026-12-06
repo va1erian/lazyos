@@ -98,6 +98,74 @@ pub fn remount_during_read_walk() -> Result<(), String> {
     Ok(())
 }
 
+pub(super) static AFTER: Stall = Stall::new();
+/// The filesystem the Linux ABI table's `/m` becomes.
+static ABI_SWAP_TO: YieldMutex<Option<Arc<dyn Filesystem>>> =
+    YieldMutex::named("abi-swap-to", None);
+
+/// On the first lookup in the old `/m`, mount the other filesystem there in
+/// the Linux ABI table.
+fn swap_abi(op: Op, _rel: &str) {
+    if op != Op::Lookup || SWAPPED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let Some(other) = ABI_SWAP_TO.lock().clone() else {
+        return;
+    };
+    let swapped = crate::fs::abi_table_for_test().is_some_and(|vfs| {
+        vfs.unmount("/m").is_ok() && vfs.mount("/m", other, MountFlags::default()).is_ok()
+    });
+    if !swapped {
+        SWAPPED.store(false, Ordering::Relaxed);
+    }
+}
+
+/// An unlink through the Linux ABI table whose path is remounted (a FUSE
+/// daemon registering again) while it decides whether the file is open:
+/// it decided under the old instance's names lock, so it must not remove
+/// the new instance's file, whose opens it never looked at. Without the
+/// instance check in `Vfs::guarded_change` it does.
+pub fn unlink_across_remount() -> Result<(), String> {
+    SWAP.reset();
+    AFTER.reset();
+    SWAPPED.store(false, Ordering::Relaxed);
+    let root = RamFs::new();
+    root.mkdir("m", 0o755, ROOT).map_err(err)?;
+    let old = StallFs::new(&SWAP, true);
+    old.inner.create("f", 0o644, ROOT).map_err(err)?;
+    let new = Arc::new(StallFs::new(&AFTER, true));
+    new.inner.create("f", 0o644, ROOT).map_err(err)?;
+    let vfs = Vfs::new();
+    vfs.mount("/", Arc::new(root), MountFlags::default())
+        .map_err(err)?;
+    vfs.mount("/m", Arc::new(old), MountFlags::default())
+        .map_err(err)?;
+    *ABI_SWAP_TO.lock() = Some(Arc::clone(&new) as Arc<dyn Filesystem>);
+    let previous = crate::fs::install_abi_for_test(vfs);
+    SWAP.act(swap_abi);
+    let unlinked = crate::fs::abi_unlink(ROOT, "/m/f");
+    SWAP.reset();
+    crate::fs::restore_abi_for_test(previous);
+    *ABI_SWAP_TO.lock() = None;
+    let kept = new.inner.lookup("f");
+    let idle = new.names().is_some_and(|names| names.idle_for_test());
+    AFTER.reset();
+    check!(
+        SWAPPED.load(Ordering::Relaxed),
+        "the mount was never swapped"
+    );
+    check!(
+        kept.is_ok(),
+        "the unlink removed the new instance's file ({unlinked:?})"
+    );
+    check!(
+        unlinked == Err(FsError::Io),
+        "unlink across the remount: {unlinked:?}"
+    );
+    check!(idle, "the new instance's names lock is still held");
+    Ok(())
+}
+
 /// `stat` walks `/m` on the stub; its lookup of the mount's root swaps the
 /// mount, so the last component would be answered by the private ramfs.
 pub fn remount_during_stat_walk() -> Result<(), String> {

@@ -18,6 +18,15 @@
 //! a stream of reads cannot starve a rename. Order: before either mount
 //! table, which is before an ext2 gate.
 //!
+//! Rule: take it exclusive before any shared hold, never shared first and
+//! then exclusive. Two tasks upgrading at once would each wait for the
+//! other's shared hold; a debug build asserts it.
+//!
+//! Which task holds which lock exclusive is also recorded ([`WRITERS`]): a
+//! name change that decided about open files under one instance's lock must
+//! not go on to change a name on another instance that a mount change put
+//! at its path ([`NamesLock::other_held_exclusive`]).
+//!
 //! [`Filesystem::calls_unlocked`]: super::Filesystem::calls_unlocked
 
 use alloc::sync::Arc;
@@ -25,6 +34,9 @@ use alloc::vec::Vec;
 
 use super::Filesystem;
 use crate::task::relax::{Yield, YieldMutex};
+
+/// The outermost exclusive holds: (task, lock address).
+static WRITERS: YieldMutex<Vec<(usize, usize)>> = YieldMutex::named("names-writers", Vec::new());
 
 /// Who holds a [`NamesLock`].
 struct Holders {
@@ -82,14 +94,20 @@ impl NamesLock {
                         return;
                     }
                 }
-                // Readers that are this task alone are its own nested
-                // holds: it may take the names over them.
+                // Readers that are this task alone are its own holds; an
+                // upgrade breaks the rule above (see the module docs).
+                debug_assert!(
+                    !holders.readers.contains(&me),
+                    "names: shared hold upgraded to exclusive"
+                );
                 let free = holders.writer.is_none() && holders.readers.iter().all(|&r| r == me);
                 if free {
                     holders.writer = Some((me, 1));
                     if waiting {
                         holders.writers_waiting -= 1;
                     }
+                    drop(holders);
+                    WRITERS.lock().push((me, self.address()));
                     return;
                 }
                 if !waiting {
@@ -111,12 +129,38 @@ impl NamesLock {
 
     fn release_exclusive(&self) {
         let mut holders = self.holders.lock();
-        if let Some((_, depth)) = holders.writer.as_mut() {
-            *depth -= 1;
-            if *depth == 0 {
-                holders.writer = None;
-            }
+        let Some((writer, depth)) = holders.writer.as_mut() else {
+            return;
+        };
+        *depth -= 1;
+        if *depth > 0 {
+            return;
         }
+        let writer = *writer;
+        holders.writer = None;
+        drop(holders);
+        let mut writers = WRITERS.lock();
+        let entry = (writer, self.address());
+        if let Some(at) = writers.iter().position(|held| *held == entry) {
+            writers.swap_remove(at);
+        }
+    }
+
+    fn address(&self) -> usize {
+        self as *const NamesLock as usize
+    }
+
+    /// Whether the current task holds another names lock than this one
+    /// exclusive, and not this one: a name change it decided on under that
+    /// lock has reached this instance through a mount change.
+    pub fn other_held_exclusive(&self) -> bool {
+        let me = crate::task::current();
+        let writers = WRITERS.lock();
+        let mine = |held: &&(usize, usize)| held.0 == me;
+        let mut held = writers.iter().filter(mine);
+        let this = self.address();
+        let any = held.clone().next().is_some();
+        any && !held.any(|&(_, lock)| lock == this)
     }
 
     /// Whether anybody holds it (the suite's leak check).

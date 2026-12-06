@@ -16,8 +16,10 @@ pub fn abi_link(id: Id, existing: &str, new: &str) -> Result<(), FsError> {
     if hidden::refuse_reserved(existing).is_err() {
         return Err(FsError::NotFound);
     }
-    // A name is added while no open file's names are being decided on.
-    let _names = openfile::names_lock(existing);
+    // A name is added while no open file's names are being decided on. The
+    // lock is the new name's filesystem's, the one `Vfs::link` holds (a link
+    // across mounts is refused there).
+    let _names = openfile::names_lock(new);
     let linked = abi_with(|vfs| vfs.link(id, existing, new)).unwrap_or(Err(FsError::NotFound));
     // The new name now names the file; the old one's inode changed (its link
     // count and change time), which the native table must not answer stale.

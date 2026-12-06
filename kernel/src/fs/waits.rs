@@ -62,9 +62,11 @@ pub fn lock<T>(which: Lock, mutex: &YieldMutex<T>) -> YieldGuard<'_, T> {
     if let Some(guard) = mutex.try_lock() {
         return guard;
     }
-    // The names are read before the wait, while nothing is held (the task
-    // table is never taken under a mount table), and only when the line
-    // can be printed at all.
+    // The names are read before the wait (only then is the holder known),
+    // and only when the line can be printed at all. A caller may hold a
+    // mount table here (a filesystem not opted in is called under it and
+    // takes its ext2 gate): the task table comes after both in the lock
+    // order, so reading it is in order.
     let names = crate::trace::enabled(tracefmt::Channel::Fs).then(|| {
         let holder = mutex
             .holder()

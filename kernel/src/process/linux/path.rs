@@ -339,18 +339,15 @@ fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: bool) -> 
 /// [`open_file_fd`] with the read-through decision made by the caller.
 fn open_file_as(id: Id, path: &str, meta: Meta, mode: Access, created: bool, through: bool) -> u64 {
     if through {
-        // The file is read and written in place, never copied whole.
-        // Nothing reads the file here, so the read permission a snapshot open
-        // gets for free from loading it has to be checked explicitly (write
-        // permission already was, by the caller). A file this very open just
-        // created is the caller's whatever mode it was given (`O_CREAT` with
-        // 0o200 and `O_RDWR` must succeed), so the check is skipped for it.
-        if mode.read && !created {
-            if let Err(error) = crate::fs::abi_check(id, path, vfs::READ) {
-                return fs_err(error);
-            }
-        }
-        return open_vfs_fd(path, mode.read, mode.write, mode.append);
+        // Read and written in place, never copied whole, so the open checks
+        // the access itself, under the names lock, so no rename can swap the
+        // file after the check (`OpenFile::open_as`). A file this very open
+        // created is the caller's whatever its mode (`O_CREAT` with 0o200 and
+        // `O_RDWR` must succeed), so nothing is checked for it.
+        let wanted = [(mode.read, vfs::READ), (mode.write, vfs::WRITE)];
+        let mask = wanted.iter().filter(|(on, _)| *on && !created);
+        let mask = mask.fold(0, |mask, (_, bit)| mask | bit);
+        return open_vfs_fd(id, mask, path, mode.read, mode.write, mode.append);
     }
     let (writable, append) = (mode.write, mode.append);
     match load_file_as(id, path) {

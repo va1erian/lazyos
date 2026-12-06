@@ -239,9 +239,22 @@ pub struct OpenFile {
 }
 
 impl OpenFile {
-    /// Open the regular file at `path` (already checked for access by the
-    /// caller). Fails only when the registry cannot grow.
+    /// [`OpenFile::open_as`] by root, checking nothing (the suites).
+    #[cfg(lazyos_tests)]
     pub fn open(
+        path: &str,
+        readable: bool,
+        writable: bool,
+        append: bool,
+    ) -> Result<Arc<OpenFile>, FsError> {
+        Self::open_as(Id::ROOT, 0, path, readable, writable, append)
+    }
+
+    /// Open the regular file at `path` for `id`, who must have the access
+    /// bits `mask` to it. Fails only when the registry cannot grow.
+    pub fn open_as(
+        id: Id,
+        mask: u8,
         path: &str,
         readable: bool,
         writable: bool,
@@ -249,11 +262,13 @@ impl OpenFile {
     ) -> Result<Arc<OpenFile>, FsError> {
         let shown = String::from(path);
         let path = canonical(path);
-        // Access was checked by the caller; the node is opened as root. No
-        // unlink or rename of the name comes between the open and the
-        // registration (`names_shared`).
+        // The access is checked in the open itself, with the names held
+        // (`names_shared`) from before that check through the registration:
+        // no rename can put another file under the checked name, and no
+        // unlink decides the file is not open meanwhile. Later operations
+        // by name are made as root.
         let _names = names_shared(&path);
-        let node = super::nodes::abi_open_node(Id::ROOT, &path, 0)?;
+        let node = super::nodes::abi_open_node(id, &path, mask)?;
         let role = if writable { Role::Writer } else { Role::Reader };
         let inode = share_inode(path, shown, node, role)?;
         Ok(Arc::new(OpenFile {

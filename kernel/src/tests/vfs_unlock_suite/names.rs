@@ -175,3 +175,67 @@ pub fn unlink_waits_for_open() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// Open the caller's own `/slow/d/x` for reading, as `open(2)` does.
+extern "C" fn checked_opener() -> ! {
+    let opened = OpenFile::open_as(OWNER, vfs::READ, "/slow/d/x", true, false, false);
+    *OPENED.lock() = Some(opened);
+    finish_thread()
+}
+
+/// Rename another user's `0600` secret over the opener's name, through the
+/// Linux ABI table as a program's rename goes.
+extern "C" fn abi_renamer() -> ! {
+    while !GO.load(Ordering::Acquire) {
+        super::threads::nap_ns(100_000);
+    }
+    let renamed = crate::fs::abi_rename(OWNER, "/slow/d/secret", "/slow/d/x");
+    CHANGE_OK.store(renamed.is_ok(), Ordering::Relaxed);
+    CHANGED.store(true, Ordering::Release);
+    finish_thread()
+}
+
+/// A non-root open parked in its permission walk of its own file, and a
+/// rename of another user's secret over that name: the open's check and
+/// the open itself are one step under the names lock, so the descriptor is
+/// of the checked file, never the secret. Checking before the hold (as
+/// `open(2)` once did) hands over the secret.
+pub fn open_checks_under_names() -> Result<(), String> {
+    reset();
+    let fs = Arc::new(StallFs::new(&NAMES, true));
+    fs.inner.mkdir("d", 0o777, ROOT).map_err(err)?;
+    fs.inner.create("d/x", 0o644, OWNER).map_err(err)?;
+    fs.inner.write("d/x", 0, b"mine").map_err(err)?;
+    let secret = Id::new(2000, 2000);
+    fs.inner.create("d/secret", 0o600, secret).map_err(err)?;
+    fs.inner.write("d/secret", 0, b"secret").map_err(err)?;
+    let shared = table_with(Arc::clone(&fs) as Arc<dyn Filesystem>)?;
+    let Ok(abi) = Arc::try_unwrap(shared) else {
+        return Err(String::from("the table is shared"));
+    };
+    let previous = crate::fs::install_abi_for_test(abi);
+    // Nothing is cached: the open's first call is a lookup in its walk.
+    let early = stall_then_change(&[checked_opener, abi_renamer]);
+    let opened = OPENED.lock().take();
+    let back = opened
+        .as_ref()
+        .and_then(|file| file.as_ref().ok())
+        .map(|file| {
+            let mut buf = [0u8; 8];
+            file.read_at(0, &mut buf).map(|n| buf[..n].to_vec())
+        });
+    let failed = opened
+        .as_ref()
+        .and_then(|file| file.as_ref().err().copied());
+    drop(opened);
+    NAMES.reset();
+    crate::fs::restore_abi_for_test(previous);
+    let early = early?;
+    check!(!early, "the rename did not wait for the parked open");
+    check!(CHANGE_OK.load(Ordering::Relaxed), "the rename failed");
+    check!(
+        back == Some(Ok(b"mine".to_vec())),
+        "the open got {back:?} (error {failed:?}), not the checked file"
+    );
+    Ok(())
+}

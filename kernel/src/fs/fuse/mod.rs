@@ -58,6 +58,7 @@ mod supervise;
 pub mod sys;
 pub mod test_hook;
 
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::AtomicBool;
@@ -177,6 +178,10 @@ struct State {
     reply: Reply,
     bounce: Vec<u8>,
     next_tag: u64,
+    /// Requesters waiting for the slot, by ticket, first come first: only
+    /// the front one takes it (`channel.rs`).
+    waiters: VecDeque<u64>,
+    next_ticket: u64,
     timeouts: u32,
     stats: Stats,
 }
@@ -214,6 +219,8 @@ impl Slot {
                 reply: Reply::EMPTY,
                 bounce: Vec::new(),
                 next_tag: 0,
+                waiters: VecDeque::new(),
+                next_ticket: 0,
                 timeouts: 0,
                 stats: Stats {
                     requests: 0,

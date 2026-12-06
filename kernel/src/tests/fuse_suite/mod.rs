@@ -360,6 +360,14 @@ pub(super) const CASES: &[(&str, Test)] = &[
         queued::queued_requests_outwait_a_slow_daemon,
     ),
     (
+        "fuse_queued_starved_waiter_is_bounded",
+        queued::starved_waiter_is_bounded,
+    ),
+    (
+        "fuse_queued_killed_waiter_returns",
+        queued::killed_waiter_returns,
+    ),
+    (
         "fuse_remote_change_expires",
         coherence::remote_change_expires,
     ),

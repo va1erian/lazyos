@@ -68,6 +68,11 @@ pub fn restore_abi_for_test(previous: Option<Arc<Vfs>>) {
     *ABI_FS.lock() = previous;
 }
 
+/// The Linux ABI table in place (a test that changes its mounts mid-call).
+pub fn abi_table_for_test() -> Option<Arc<Vfs>> {
+    ABI_FS.lock().clone()
+}
+
 /// The Linux ABI table's cache counters (the FUSE coherence tests).
 pub fn abi_cache_stats_for_test() -> Option<super::vfs::CacheStats> {
     ABI_FS.lock().as_ref().map(|vfs| vfs.cache_stats())

@@ -402,6 +402,30 @@ impl Vfs {
     pub(super) fn guarded_hold<T>(
         &self,
         path: &Path,
+        op: impl FnMut(u64) -> Result<Option<T>, FsError>,
+    ) -> Result<(T, Option<NamesGuard>), FsError> {
+        self.guarded_names(path, false, op)
+    }
+
+    /// [`Vfs::guarded_hold`] for a name change (`unlink`, `rmdir`, `rename`,
+    /// `link`): each try holds the names of the filesystem it lands on
+    /// exclusive, if that one is called without the table, so the instance
+    /// held is always the one pinned. A task that decided about open files
+    /// under another instance's lock (`openfile::names_lock`, before a mount
+    /// change replaced it at this path) fails with [`FsError::Io`], as a call
+    /// pinned on a departed mount does.
+    pub(super) fn guarded_change<T>(
+        &self,
+        path: &Path,
+        op: impl FnMut(u64) -> Result<Option<T>, FsError>,
+    ) -> Result<(T, Option<NamesGuard>), FsError> {
+        self.guarded_names(path, true, op)
+    }
+
+    fn guarded_names<T>(
+        &self,
+        path: &Path,
+        exclusive: bool,
         mut op: impl FnMut(u64) -> Result<Option<T>, FsError>,
     ) -> Result<(T, Option<NamesGuard>), FsError> {
         for _ in 0..MAX_RESTARTS {
@@ -413,7 +437,10 @@ impl Vfs {
                     .map(|(mount, _)| Arc::clone(&table.mounts[mount].fs));
                 (fs, table.layout())
             };
-            let names = fs.and_then(NamesGuard::shared);
+            let names = match fs {
+                Some(fs) if exclusive => change_hold(fs)?,
+                fs => fs.and_then(NamesGuard::shared),
+            };
             if let Some(done) = op(layout)? {
                 return Ok((done, names));
             }
@@ -437,4 +464,15 @@ impl Vfs {
         let _held = self.lock();
         f()
     }
+}
+
+/// The exclusive hold of a name change on `fs` ([`Vfs::guarded_change`]).
+fn change_hold(fs: Arc<dyn Filesystem>) -> Result<Option<NamesGuard>, FsError> {
+    if !fs.calls_unlocked() {
+        return Ok(None);
+    }
+    if fs.names().is_some_and(|names| names.other_held_exclusive()) {
+        return Err(FsError::Io);
+    }
+    Ok(NamesGuard::exclusive(fs))
 }

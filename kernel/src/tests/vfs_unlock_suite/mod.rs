@@ -17,6 +17,7 @@
 //!   and mounted again over and over, then checks for leaked pins, frames
 //!   and stale cache entries (`threads.rs`).
 
+mod cases;
 mod cross;
 mod layout;
 mod names;
@@ -38,63 +39,7 @@ use crate::task::wait::WaitQueue;
 use crate::task::WaitKind;
 use alloc::sync::Arc;
 
-pub(super) const CASES: &[(&str, Test)] = &[
-    (
-        "vfs_unlock_call_runs_without_the_table",
-        call_runs_without_the_table,
-    ),
-    (
-        "vfs_unlock_unopted_fs_keeps_the_table",
-        unopted_fs_keeps_the_table,
-    ),
-    ("vfs_unlock_unmount_while_pinned", unmount_while_pinned),
-    (
-        "vfs_unlock_parked_call_spares_other_mounts",
-        threads::parked_call_spares_other_mounts,
-    ),
-    (
-        "vfs_unlock_parked_call_held_table_before",
-        threads::parked_call_held_table_when_not_opted_in,
-    ),
-    (
-        "vfs_unlock_walk_races_mount_unmount",
-        walk::walk_races_mount_unmount,
-    ),
-    (
-        "vfs_unlock_other_table_change_leaves_no_stale_entry",
-        cross::other_table_change_leaves_no_stale_entry,
-    ),
-    (
-        "vfs_unlock_remount_during_read_walk",
-        layout::remount_during_read_walk,
-    ),
-    (
-        "vfs_unlock_remount_during_stat_walk",
-        layout::remount_during_stat_walk,
-    ),
-    (
-        "vfs_unlock_lookup_parked_across_mutation",
-        stale::lookup_parked_across_mutation,
-    ),
-    (
-        "vfs_unlock_lookup_straddles_mutation",
-        stale::lookup_straddles_mutation,
-    ),
-    (
-        "vfs_unlock_two_writers_one_file",
-        stale::two_writers_one_file,
-    ),
-    (
-        "vfs_unlock_rename_waits_for_checked_read",
-        names::rename_waits_for_checked_read,
-    ),
-    (
-        "vfs_unlock_unlink_waits_for_open",
-        names::unlink_waits_for_open,
-    ),
-    ("vfs_unlock_names_lock_soak", names_soak::names_lock_soak),
-    ("vfs_unlock_soak_stalled_mount", threads::soak_stalled_mount),
-];
+pub(super) use cases::CASES;
 
 const ROOT: Id = Id::ROOT;
 

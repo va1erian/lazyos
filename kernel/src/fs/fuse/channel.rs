@@ -42,14 +42,27 @@ pub(super) fn transact(
         REQUEST_TICKS
     };
     // Take the request slot. Requests queue here (they no longer queue on a
-    // mount table), so the wait is bounded by the slot's progress, not by
-    // this request's own budget: while the slot keeps changing hands within
-    // `ticks`, the daemon is answering and a queued request waits on. A slot
-    // that stops moving fails the request, and only a request's own wait
-    // for its reply counts toward the provider's death.
-    let mut slot_deadline = now() + ticks;
+    // mount table), first come first (`Ticket`), so the wait is bounded by
+    // the slot's progress, not by this request's own budget: while the slot
+    // keeps changing hands within `window` (a request ahead may have a
+    // stick's patience), the daemon is answering and a queued request waits
+    // on, at most `window` for each request ahead of it when it came. A slot
+    // that stops moving fails the request, and only a request's own wait for
+    // its reply counts toward the provider's death. A task being killed
+    // stops waiting at once.
+    let window = if slot.state.lock().media {
+        ticks.max(MEDIA_REQUEST_TICKS)
+    } else {
+        ticks
+    };
+    let ticket = Ticket::take(slot);
+    let mut slot_deadline = now() + window;
+    let cap = now() + window.saturating_mul(ticket.ahead + 1);
     let mut last_tag = None;
     let tag = loop {
+        if task::signal::fatal_pending() || test_hook::doomed() {
+            return Err(FsError::Io);
+        }
         {
             let mut state = slot.state.lock();
             if !current(&state, epoch) {
@@ -60,7 +73,8 @@ pub(super) fn transact(
             if state.stopping {
                 return Err(FsError::Io);
             }
-            if !state.busy {
+            if !state.busy && state.waiters.front() == Some(&ticket.number) {
+                state.waiters.pop_front();
                 state.busy = true;
                 state.next_tag += 1;
                 request.tag = state.next_tag;
@@ -78,19 +92,21 @@ pub(super) fn transact(
             }
             if last_tag != Some(state.next_tag) {
                 last_tag = Some(state.next_tag);
-                slot_deadline = now() + ticks;
+                slot_deadline = now() + window;
             }
         }
-        if now() >= slot_deadline {
+        if now() >= slot_deadline.min(cap) {
             return Err(FsError::Io);
         }
-        wait(slot, &slot.idle, slot_deadline);
+        wait(slot, &slot.idle, slot_deadline.min(cap));
     };
+    drop(ticket);
     // The reply's budget starts once the request is the daemon's to answer.
     let deadline = now() + ticks;
     slot.work.notify_all();
     let result = await_reply(slot, epoch, tag, deadline, out);
-    slot.idle.notify_one();
+    // Every waiter looks: only the front one may take the slot.
+    slot.idle.notify_all();
     // A daemon asked to stop is waiting for the slot to go idle.
     if slot.state.lock().stopping {
         slot.work.notify_all();
@@ -99,6 +115,44 @@ pub(super) fn transact(
         slot.state.lock().stats.errors += 1;
     }
     result
+}
+
+/// A requester's place in the queue for the slot. Dropped, it leaves the
+/// queue (if it did not take the slot) and wakes the others, one of which
+/// may now be in front.
+struct Ticket<'a> {
+    slot: &'a Slot,
+    number: u64,
+    /// Requests ahead of this one when it came: the one holding the slot
+    /// and those waiting.
+    ahead: u64,
+}
+
+impl<'a> Ticket<'a> {
+    fn take(slot: &'a Slot) -> Ticket<'a> {
+        let mut state = slot.state.lock();
+        state.next_ticket += 1;
+        let number = state.next_ticket;
+        let ahead = state.waiters.len() as u64 + u64::from(state.busy);
+        state.waiters.push_back(number);
+        Ticket {
+            slot,
+            number,
+            ahead,
+        }
+    }
+}
+
+impl Drop for Ticket<'_> {
+    fn drop(&mut self) {
+        let mut state = self.slot.state.lock();
+        let waiting = state.waiters.iter().position(|&n| n == self.number);
+        if let Some(at) = waiting {
+            state.waiters.remove(at);
+            drop(state);
+            self.slot.idle.notify_all();
+        }
+    }
 }
 
 /// Whether `state` is still the live provider of registration `epoch`.

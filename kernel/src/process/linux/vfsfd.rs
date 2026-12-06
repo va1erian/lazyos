@@ -11,7 +11,7 @@
 use alloc::vec::Vec;
 
 use crate::fs::openfile::OpenFile;
-use crate::fs::vfs::Meta;
+use crate::fs::vfs::{Id, Meta};
 use crate::task::{self, Fd};
 use crate::user_ptr;
 
@@ -31,9 +31,17 @@ const SEEK_SET: u64 = 0;
 const SEEK_CUR: u64 = 1;
 const SEEK_END: u64 = 2;
 
-/// Open the regular file at `path` as a VFS-backed descriptor.
-pub(super) fn open_vfs_fd(path: &str, readable: bool, writable: bool, append: bool) -> u64 {
-    match OpenFile::open(path, readable, writable, append) {
+/// Open the regular file at `path` as a VFS-backed descriptor, for `id`
+/// with the access bits `mask` ([`OpenFile::open_as`]).
+pub(super) fn open_vfs_fd(
+    id: Id,
+    mask: u8,
+    path: &str,
+    readable: bool,
+    writable: bool,
+    append: bool,
+) -> u64 {
+    match OpenFile::open_as(id, mask, path, readable, writable, append) {
         Ok(file) => super::fd::fd_result(task::fd_open(Fd::Vfs { file })),
         Err(error) => fs_err(error),
     }
