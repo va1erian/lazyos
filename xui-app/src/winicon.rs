@@ -77,7 +77,7 @@ fn package_icon(exe: &Path, px: u32) -> Option<PathBuf> {
 
 /// Read and decode the PNG at `path`, refusing big files and sides over
 /// [`MAX_SIDE`] before decoding.
-fn load(path: &Path) -> Option<Image> {
+pub(crate) fn load(path: &Path) -> Option<Image> {
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;

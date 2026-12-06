@@ -35,6 +35,7 @@ pub use launch::app;
 #[cfg(unix)]
 pub mod lightview;
 pub mod markdown;
+pub mod menuicon;
 pub mod net;
 pub mod platform;
 pub mod probe;

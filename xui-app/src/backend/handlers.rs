@@ -31,6 +31,7 @@ impl Backend for LazyOSBackend {
         };
         self.present(primary);
         while !self.quit.load(Ordering::Relaxed) {
+            self.repaint_for_icons();
             // Snapshot the open windows: an app may open or close one (the
             // Files explorer opens a window per folder) while a tick runs.
             let windows: Vec<u64> = self.windows.borrow().keys().copied().collect();

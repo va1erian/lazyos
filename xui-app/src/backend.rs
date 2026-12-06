@@ -173,6 +173,9 @@ pub struct LazyOSBackend {
     /// The window rectangle being repainted while painters run
     /// ([`LazyOSBackend::paint_damage`]).
     paint_damage: Cell<Option<Rect>>,
+    /// The `xui_core::icon::bitmap_revision` the windows were last painted
+    /// with: a themed icon decoded since repaints them (`crate::menuicon`).
+    icon_revision: Cell<u64>,
     /// The window whose buffer slot a direct painter is writing (`direct.rs`), and a client window
     /// closed meanwhile: its buffers stay mapped until the painter returns.
     composing: Cell<Option<u64>>,
@@ -376,6 +379,7 @@ impl LazyOSBackend {
             wakeup: std::cell::OnceCell::new(),
             cursors: RefCell::default(),
             paint_damage: Cell::new(None),
+            icon_revision: Cell::new(0),
             composing: Cell::new(None),
             closing: RefCell::new(None),
             frames: Cell::new(0),

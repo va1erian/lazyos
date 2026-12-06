@@ -22,7 +22,7 @@
   {"wait_for": "TERM:UP:PASS", "timeout": 240},
   {"wait_for": "UI:RECT .*name=window:Terminal", "regex": true, "timeout": 60},
   {"wait": 3.0},
-  {"click_at": {"window": "Settings", "offset": [-307, 132]}, "note": "raise Settings by its sidebar's Accounts row"},
+  {"click_at": {"target": "title:Settings"}, "note": "raise Settings by its title bar: a click on a row may already select it, and the next step waits for the selection"},
   {"wait": 1.0},
   {"click_at": {"window": "Settings", "offset": [-307, 132]}, "until": "SETTINGS:MSG:Section\\(7\\)", "regex": true, "timeout": 30, "retries": 1},
   {"wait": 2.0},

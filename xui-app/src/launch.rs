@@ -294,6 +294,7 @@ impl<F> AppBuilder<F> {
             at_exit,
         } = self;
         let backend = setup.start();
+        crate::menuicon::attach(&backend, setup.channel);
         let (width, height) = backend.window_size(setup.windowed);
         let window = Rc::clone(&backend);
         let cx = AppContext::new(Rc::clone(&backend), &setup);
