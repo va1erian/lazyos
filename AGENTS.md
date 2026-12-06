@@ -94,6 +94,23 @@ boots to a login screen (`user`/`lazy`, `admin`/`nimda`); session scripts log
 `user` in. Image layout, suites, login and elevation details:
 [`docs/agents/build-and-run.md`](docs/agents/build-and-run.md).
 
+### Sharing the host with other agents
+
+Several agents often build and boot LazyOS on one machine at once; full OS
+builds plus QEMU guests have exhausted a 32 GB host and forced a reboot.
+Every agent follows these limits:
+
+- Build with `CARGO_BUILD_JOBS=6` (cargo otherwise uses every core).
+- Before a build or a QEMU boot, check free RAM and wait (re-check every
+  30 s) while it is under 8 GB. On Windows:
+  `powershell -NoProfile -Command "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB"` (GB).
+- Run one QEMU of your own at a time, at `-m 1G` unless a test needs more.
+- Build bisect or A/B commits one at a time, and delete a scratch worktree's
+  `target/` once its image is copied out.
+- Before each timing run, wait until no other `qemu-system-x86_64` is running;
+  a concurrent guest skews latency numbers.
+- Delete image copies and scratch worktrees as soon as a run ends.
+
 ## Visual verification workflow
 
 LazyOS renders to a framebuffer, so correctness is often visual. Do not claim a
