@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use lazyos_crypto::kdf;
 
-use crate::verifier::{account_of, constant_time_eq, AccountError, Accounts, SALT_LEN};
+use crate::verifier::{account_of, constant_time_eq, Account, AccountError, Accounts, SALT_LEN};
 
 fn arena() -> kdf::Arena {
     kdf::Arena::new(kdf::Params::INTERACTIVE).expect("arena")
@@ -152,6 +152,18 @@ fn the_database_loads_all_or_nothing() {
         "a refused file leaves the table as it was"
     );
     assert!(accounts.load_db(b"not a database\0").is_err());
+}
+
+#[test]
+fn an_account_scrubs_its_salt_and_verifier() {
+    let mut account = Account {
+        user: String::from("alice"),
+        salt: [0xAA; SALT_LEN],
+        verifier: [0xBB; kdf::VERIFIER_LEN],
+    };
+    account.scrub();
+    assert_eq!(account.salt, [0u8; SALT_LEN]);
+    assert_eq!(account.verifier, [0u8; kdf::VERIFIER_LEN]);
 }
 
 #[test]

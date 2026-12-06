@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 use lazyos_crypto::kdf;
 
 /// Password accounts the table holds: every account the database may.
-pub const MAX_ACCOUNTS: usize = accountdb::MAX_USERS;
+pub(crate) const MAX_ACCOUNTS: usize = accountdb::MAX_USERS;
 /// Salt bytes for a password verifier.
 pub const SALT_LEN: usize = 16;
 
@@ -33,14 +33,14 @@ pub enum AccountError {
 
 /// One password account: username, salt and Argon2id verifier, scrubbed when
 /// dropped.
-pub struct Account {
-    pub user: String,
-    salt: [u8; SALT_LEN],
-    verifier: [u8; kdf::VERIFIER_LEN],
+pub(crate) struct Account {
+    pub(crate) user: String,
+    pub(crate) salt: [u8; SALT_LEN],
+    pub(crate) verifier: [u8; kdf::VERIFIER_LEN],
 }
 
 impl Account {
-    fn scrub(&mut self) {
+    pub(crate) fn scrub(&mut self) {
         for byte in self.salt.iter_mut().chain(self.verifier.iter_mut()) {
             // SAFETY: `byte` is a valid, aligned, exclusive reference.
             unsafe { core::ptr::write_volatile(byte, 0) };
@@ -185,7 +185,7 @@ impl Accounts {
 /// `user`'s account from a database verifier, or the `reason=` text when
 /// the table could not check against it (another cost than the arena's,
 /// another salt length).
-pub fn account_of(user: &str, secret: &accountdb::Verifier) -> Result<Account, String> {
+pub(crate) fn account_of(user: &str, secret: &accountdb::Verifier) -> Result<Account, String> {
     let params = kdf::Params::INTERACTIVE;
     let cost = (secret.cost.m_kib, secret.cost.t, secret.cost.p);
     if cost != (params.m_cost_kib, params.t_cost, params.p_cost) {
