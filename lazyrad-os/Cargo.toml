@@ -19,8 +19,8 @@ resolver = "2"
 # so `xui-app` and LazyRAD resolve to it and one `xui_core` links.
 # `default-features = false` keeps
 # winit/softbuffer/glutin/glow/arboard/xui-gpu out of the image.
-xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", default-features = false }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8", default-features = false }
 # The LazyOS backend (xuid client), fonts, clipboardd client and the portable
 # file-dialog plumbing.
 xui-app = { path = "../xui-app" }
@@ -103,9 +103,9 @@ path = "src/bin/lazyrad.rs"
 # dependency (cargo refuses a patch that points to the same source). Drop this
 # table when the LazyRAD pin moves to a commit on this xui revision.
 [patch."https://github.com/va1erian/xui"]
-xui-canvas = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
-xui-code-editor = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
-xui-core = { git = "https://www.github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-canvas = { git = "https://www.github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
+xui-code-editor = { git = "https://www.github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
+xui-core = { git = "https://www.github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
 
 # Embedded in the disk image and read over slow boot-time ATA: size first
 # (the player is copied into every produced `.lzp`, plan D2).

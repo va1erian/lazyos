@@ -6,18 +6,18 @@ publish = false
 description = "LazyGolf: a procedural golf course generator, a mid-90s software renderer and its xui window (portable, host-testable)"
 
 [dependencies]
-xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
 xui-work = { path = "../work" }
 # Only for the `desktop` runner: xui's winit backend, so the same app runs
 # as a window on Windows, Linux and macOS. LazyOS builds never turn it on.
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", default-features = false, optional = true }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8", default-features = false, optional = true }
 
 [features]
 # `cargo run --release -p xui-golf --example golf --features desktop`
 desktop = ["dep:xui-canvas", "xui-canvas/winit-backend"]
 
 [dev-dependencies]
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8", default-features = false }
 
 [[example]]
 name = "golf"

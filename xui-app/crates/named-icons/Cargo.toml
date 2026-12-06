@@ -9,8 +9,8 @@ description = "OS-wide stable names for xui's Lucide outline icons, with drawing
 # `draw_icon`. Usable by every xui app, LazyShell, `lrplay` and scripting.
 [dependencies]
 # The same revision as every other xui crate here, so one `xui_core` links.
-xui-core = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b" }
+xui-core = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8" }
 
 [dev-dependencies]
 # The tiny-skia software surface, only to check `draw` paints real pixels.
-xui-canvas = { git = "https://github.com/va1erian/xui", rev = "b91a27358f7f5b21bad03b6fabc38fcb0e07b98b", default-features = false }
+xui-canvas = { git = "https://github.com/va1erian/xui", rev = "c8961f988b713ecd832e106bce4d6de7a10a0ac8", default-features = false }
