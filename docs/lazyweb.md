@@ -404,9 +404,9 @@ automaton, stored on disk, shared with the web processes and enforced before a r
   (`webkit/port/app/blocking.cpp`).
 * **The converter**, `xui-app/crates/adblock` (`lazyadblock`, MIT, no dependencies): Adblock Plus syntax to
   rule lists. It emits only what WebKit's own parsers accept (one refused pattern fails a whole list, so it is
-  strict and its tests parse every output with an independent parser of WebKit's URL-filter subset), splits at
-  the 150,000-rule limit repeating the exceptions in each part (an exception only reaches back inside its own
-  list), and drops what WebKit cannot say exactly, counting it, never widening it. `README.md` of the crate has
+  strict and its tests parse every output with an independent parser of WebKit's URL-filter subset), splits a
+  list into parts repeating the exceptions in each one (an exception only reaches back inside its own list),
+  and drops what WebKit cannot say exactly, counting it, never widening it. `README.md` of the crate has
   the table of what becomes what and what is dropped.
 * **The window's half**, `xui-app/lazyweb/src/blocker/`: the user's settings, the lists and the worker that
   fetches and converts them, the calls to webd (`BlockingCompile`, `BlockingLoad`, `BlockingForget`,
@@ -439,6 +439,17 @@ automaton, stored on disk, shared with the web processes and enforced before a r
    500,000 rules, is refused whole.
 6. With the blocker switched off **nothing is fetched, loaded or compiled**; switching it on again does the work.
 7. A page loads **unblocked until its list is ready**; nothing waits for it.
+8. **Compiling never holds up a page.** WebKit parses a list on webd's main run loop before it compiles it on a
+   work queue, and checks each hiding selector with its CSS parser there: EasyList in one part stopped the run
+   loop for two to three seconds on a single-CPU guest, so the start page stayed blank and was reported
+   unresponsive for up to ten seconds after a fetch. So the window converts a list into parts of 10,000 rules
+   (`blocker/lists.rs` `PART_RULES`; a hiding rule weighs as many rules as it has selectors, so EasyList is nine
+   parts; a list whose exceptions would not fit a part keeps the 150,000-rule parts), the worker hands webd one
+   part at a time, the next when webd answered the last (`blocker/worker/queue.rs`,
+   `LAZYWEB:BLOCK:COMPILE:<part>`; a part left unanswered for a minute, its answer lost with a tab that
+   closed, goes again: `LAZYWEB:BLOCK:COMPILE:UNANSWERED:<part>`; after three tries the list fails), and at start it fetches and compiles nothing until the first page has
+   finished loading (`LAZYWEB:BLOCK:HELD:RELEASED`), or for 20 seconds at most when that page never finishes
+   (`queue.rs` `HOLD_MAX`, `LAZYWEB:BLOCK:HELD:TIMEOUT`). A stored list is still attached at once.
 
 ### Switching it off when a page breaks
 

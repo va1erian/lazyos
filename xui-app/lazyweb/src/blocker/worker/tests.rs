@@ -482,3 +482,6 @@ fn an_unknown_part_is_ignored_and_stop_ends_the_worker() {
     assert!(!w.handle(Cmd::Stop));
     let _ = fs::remove_dir_all(&f.dir);
 }
+
+/// A held start and parts compiled one at a time.
+mod paced;

@@ -30,7 +30,8 @@ fn start_blocker(blocker: &Blocker, profile: Option<&PathBuf>, memory_only: bool
         Arc::new(CurlRunner),
         blocker.clone(),
         now,
-    );
+    )
+    .until_page_shown();
     let commands = worker.spawn();
     // The settings' store first (a service that may take a while to come up), then the lists that
     // settings leave on; on a thread of its own, since a Messenger call waits.
