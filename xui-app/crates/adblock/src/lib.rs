@@ -17,6 +17,8 @@
 //!   every output with an independent parser of that subset.
 //! * A list holds 150,000 rules; a longer one is split, and each part repeats the
 //!   exceptions because `ignore-previous-rules` only reaches back inside its own list.
+//!   A hiding rule weighs as many rules as it has selectors when a list is split (WebKit
+//!   checks each selector on its main thread before compiling), so parts parse alike.
 //! * A trailing `^` matches a separator character, not the end of the URL: such a
 //!   filter can only block less than Adblock Plus would.
 //!
@@ -43,7 +45,8 @@ pub const WEBKIT_MAX_RULES: usize = 150_000;
 /// Conversion settings.
 #[derive(Clone, Debug)]
 pub struct Options {
-    /// Rules per list; at most [`WEBKIT_MAX_RULES`] is accepted by WebKit.
+    /// Rules per list, a hiding rule counting once per selector; at most
+    /// [`WEBKIT_MAX_RULES`] is accepted by WebKit.
     pub max_rules_per_list: usize,
 }
 
@@ -144,16 +147,16 @@ pub fn convert(source: &str, options: &Options) -> Converted {
             } else if b.important {
                 important.push(json);
             } else {
-                blocks.push(json);
+                blocks.push((json, rule.weight()));
             }
         }
     }
 
     stats.blocks = blocks.len();
     // Hiding first: a page-wide exception (`$document`) comes later in every part and cancels it.
-    let blocks: Vec<String> = cosmetic::rules(hidings, &site_offs, &mut stats)
+    let blocks: Vec<(String, usize)> = cosmetic::rules(hidings, &site_offs, &mut stats)
         .iter()
-        .map(Rule::to_json)
+        .map(|rule| (rule.to_json(), rule.weight()))
         .chain(blocks)
         .collect();
     let out = assemble(blocks, exceptions, important, options.max_rules_per_list);

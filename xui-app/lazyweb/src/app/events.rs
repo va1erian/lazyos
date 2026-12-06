@@ -155,6 +155,12 @@ impl Browser {
         } else if self.state.title != old.title {
             self.title_changed();
         }
+        if !self.state.loading && (loaded || failed) {
+            // The ad blocker compiles a new list only once a page is on show (`worker/queue.rs`).
+            // A load that merely stopped does not count: the engine reports one before the
+            // first page has even started.
+            self.blocker.send(blocker::worker::Cmd::PageShown);
+        }
     }
 
     fn load_finished(&mut self) {

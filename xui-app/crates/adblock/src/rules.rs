@@ -27,6 +27,11 @@ pub(crate) struct Rule {
 }
 
 impl Rule {
+    /// What the rule weighs in a list ([`assemble`]): its selectors for a hiding rule, else one.
+    pub fn weight(&self) -> usize {
+        self.selector.as_deref().map_or(1, selectors_in)
+    }
+
     /// `{"trigger":{...},"action":{...}}`.
     pub fn to_json(&self) -> String {
         let mut s = String::with_capacity(96 + self.url_filter.len());
@@ -111,6 +116,13 @@ fn string(s: &mut String, value: &str) {
 /// earlier rules of its own list only, so every list carries all the exceptions after
 /// its share of the blocks, and `$important` blocks come last so none is cancelled.
 ///
+/// Each block comes with its weight ([`Rule::weight`]) and a list's share of the blocks is
+/// bounded by weight, so a hiding rule counts once per selector it carries: WebKit checks
+/// every hiding selector with its CSS parser, on its main thread, before it compiles a
+/// list, which makes a selector dearer than a URL rule, and weighing them keeps a list of
+/// the hiding section as quick to parse as the others. A weight is at least one, so no
+/// list holds more than `max` rules.
+///
 /// Exceptions and important blocks are capped at half and a quarter of a list, so a
 /// list always holds blocks; what did not fit is counted in `over`.
 pub(crate) struct Assembled {
@@ -121,7 +133,7 @@ pub(crate) struct Assembled {
 }
 
 pub(crate) fn assemble(
-    blocks: Vec<String>,
+    blocks: Vec<(String, usize)>,
     mut exceptions: Vec<String>,
     mut important: Vec<String>,
     max: usize,
@@ -146,8 +158,8 @@ pub(crate) fn assemble(
         };
     }
     let share = max - exceptions.len() - important.len();
-    let lists = blocks
-        .chunks(share)
+    let lists = runs(blocks, share)
+        .iter()
         .map(|chunk| {
             let rules = chunk.len() + exceptions.len() + important.len();
             let mut json = String::new();
@@ -170,6 +182,50 @@ pub(crate) fn assemble(
         important: kept_important,
         over,
     }
+}
+
+/// `blocks` cut, in order, into runs whose weights add up to at most `share` (a block
+/// heavier than that makes a run alone).
+fn runs(blocks: Vec<(String, usize)>, share: usize) -> Vec<Vec<String>> {
+    let mut runs = Vec::new();
+    let (mut run, mut weight) = (Vec::new(), 0);
+    for (rule, w) in blocks {
+        let w = w.max(1);
+        if !run.is_empty() && weight + w > share {
+            runs.push(std::mem::take(&mut run));
+            weight = 0;
+        }
+        run.push(rule);
+        weight += w;
+    }
+    if !run.is_empty() {
+        runs.push(run);
+    }
+    runs
+}
+
+/// The selectors of a selector list: one more than its top-level commas (a comma inside
+/// `:not(a, b)`, `[a="b,c"]` or a quoted string belongs to one selector).
+fn selectors_in(list: &str) -> usize {
+    let (mut depth, mut quote, mut escaped) = (0usize, None, false);
+    let mut count = 1;
+    for c in list.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match (c, quote) {
+            ('\\', _) => escaped = true,
+            (q, Some(open)) if q == open => quote = None,
+            (_, Some(_)) => {}
+            ('"' | '\'', None) => quote = Some(c),
+            ('(' | '[', None) => depth += 1,
+            (')' | ']', None) => depth = depth.saturating_sub(1),
+            (',', None) if depth == 0 => count += 1,
+            _ => {}
+        }
+    }
+    count
 }
 
 #[cfg(test)]
@@ -217,7 +273,7 @@ mod tests {
 
     #[test]
     fn lists_split_and_repeat_the_exceptions() {
-        let blocks: Vec<String> = (0..10).map(|i| format!("{{\"b\":{i}}}")).collect();
+        let blocks: Vec<(String, usize)> = (0..10).map(|i| (format!("{{\"b\":{i}}}"), 1)).collect();
         let exceptions = vec!["{\"e\":0}".to_owned(), "{\"e\":1}".to_owned()];
         let important = vec!["{\"i\":0}".to_owned()];
         let Assembled { lists, over, .. } = assemble(blocks, exceptions, important, 8);
@@ -247,9 +303,35 @@ mod tests {
     fn exceptions_are_capped_so_blocks_still_fit() {
         let exceptions: Vec<String> = (0..100).map(|i| format!("{{\"e\":{i}}}")).collect();
         let Assembled { lists, over, .. } =
-            assemble(vec!["{\"b\":0}".into()], exceptions, Vec::new(), 20);
+            assemble(vec![("{\"b\":0}".into(), 1)], exceptions, Vec::new(), 20);
         assert_eq!(over, 90);
         assert_eq!(lists.len(), 1);
         assert_eq!(lists[0].rules, 11);
+    }
+
+    #[test]
+    fn a_list_is_bounded_by_the_weight_of_its_blocks() {
+        // Share 10: a 6 and a 5 do not go together, 5 + 4 + 1 do, a 30 goes alone.
+        let weights = [6, 5, 4, 1, 30, 1];
+        let blocks = weights
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (format!("{{\"b\":{i}}}"), *w))
+            .collect();
+        let Assembled { lists, .. } = assemble(blocks, Vec::new(), Vec::new(), 10);
+        let rules: Vec<usize> = lists.iter().map(|l| l.rules).collect();
+        assert_eq!(rules, [1, 3, 1, 1]);
+        assert!(lists[1].json.contains("\"b\":1") && lists[1].json.contains("\"b\":3"));
+    }
+
+    #[test]
+    fn a_hiding_rule_weighs_its_selectors() {
+        let mut r = rule();
+        assert_eq!(r.weight(), 1);
+        r.action = Action::HideElements;
+        r.selector = Some(".ad, #x[a=\"b,c\"], div:not(.a, .b), a[title='x, y'], .\\,z".into());
+        assert_eq!(r.weight(), 5);
+        r.selector = Some(".ad".into());
+        assert_eq!(r.weight(), 1);
     }
 }

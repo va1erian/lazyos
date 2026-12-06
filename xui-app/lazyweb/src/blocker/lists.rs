@@ -4,7 +4,7 @@
 //! converted by `lazyadblock` and the result is named by a hash of the source, so the engine's
 //! store (which keeps compiled lists across runs) is looked up before anything is compiled.
 
-use lazyadblock::{convert, Options, Stats};
+use lazyadblock::{convert, Converted, DropReason, Options, Stats};
 
 /// A list the blocker can use.
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +55,14 @@ pub const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 /// The most rules a list may become.
 pub const MAX_RULES: usize = 500_000;
 
+/// Rules per part. WebKit parses a list on the UI process's main thread before it compiles it on a
+/// work queue (it checks each hiding selector with its CSS parser, which is main-thread only), so
+/// a part's size is how long webd's run loop stops: EasyList whole is about 60,000 rules and two to
+/// three seconds there on a slow single-CPU machine, long enough that the page on show stops
+/// painting and its process is reported unresponsive. Parts of this size stop it for a fraction of
+/// a second each, and the worker sends them one at a time.
+pub const PART_RULES: usize = 10_000;
+
 /// A converted list: its parts as `(id, json)` and what the conversion kept and dropped.
 #[derive(Debug)]
 pub struct Prepared {
@@ -90,7 +98,7 @@ pub fn prepare(list: &str, source: &[u8]) -> Prepared {
         };
     }
     let text = String::from_utf8_lossy(source);
-    let converted = convert(&text, &Options::default());
+    let converted = convert_in_parts(&text);
     let stats = converted.stats;
     let rules = stats.blocks + stats.exceptions + stats.important + stats.hides;
     let (parts, refused) = if rules > MAX_RULES {
@@ -113,6 +121,20 @@ pub fn prepare(list: &str, source: &[u8]) -> Prepared {
         stats,
         refused,
     }
+}
+
+/// Converts `text` in parts of [`PART_RULES`]. Every part repeats the exceptions, and a part that
+/// could not hold them all would drop some (a list that blocks more than it meant): such a list
+/// is converted in parts as large as WebKit takes instead.
+fn convert_in_parts(text: &str) -> Converted {
+    let small = Options {
+        max_rules_per_list: PART_RULES,
+    };
+    let converted = convert(text, &small);
+    if converted.stats.dropped(DropReason::OverLimit) == 0 {
+        return converted;
+    }
+    convert(text, &Options::default())
 }
 
 #[cfg(test)]
@@ -164,6 +186,33 @@ mod tests {
         assert!(prepared.parts.is_empty(), "{} parts", prepared.parts.len());
         assert!(prepared.refused.is_some());
         assert!(prepare("easylist", b"||ads.example^\n").refused.is_none());
+    }
+
+    #[test]
+    fn a_long_list_is_split_into_short_parts_that_each_keep_the_exceptions() {
+        let mut text = String::from("@@||ads0.example/ok\n");
+        for n in 0..PART_RULES * 2 {
+            text.push_str(&format!("||ads{n}.example^\n"));
+        }
+        let prepared = prepare("easylist", text.as_bytes());
+        assert_eq!(prepared.parts.len(), 3);
+        for (n, (id, json)) in prepared.parts.iter().enumerate() {
+            assert!(id.ends_with(&format!("-{n}")));
+            assert!(json.contains("ignore-previous-rules"), "part {n}");
+        }
+        assert_eq!(prepared.dropped(), 0);
+    }
+
+    #[test]
+    fn exceptions_a_short_part_cannot_hold_keep_the_long_parts() {
+        let mut text = String::new();
+        for n in 0..=PART_RULES / 2 {
+            text.push_str(&format!("@@||ok{n}.example^\n"));
+        }
+        text.push_str("||ads.example^\n");
+        let prepared = prepare("easylist", text.as_bytes());
+        assert_eq!(prepared.parts.len(), 1);
+        assert_eq!(prepared.dropped(), 0, "no exception is lost");
     }
 
     #[test]

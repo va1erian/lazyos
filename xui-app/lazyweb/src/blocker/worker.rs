@@ -4,8 +4,8 @@
 //! Nothing here waits for a page: a list that is not ready blocks nothing and the browser works.
 //! One list at a time moves through *fetch* (a `curl` child under its own label) and *activate*
 //! (use what is on disk: ask the engine's store for the parts compiled last time, and only when
-//! that fails convert and compile). The engine answers each part with
-//! [`Cmd::ListResult`], which the window forwards. All steps are synchronous methods of
+//! that fails convert and compile). Parts are compiled one at a time (`queue.rs`). The engine
+//! answers each part with [`Cmd::ListResult`], which the window forwards. All steps are synchronous methods of
 //! [`Worker`] so the host tests drive them with a fake runner and a recording engine.
 
 use std::collections::{HashMap, HashSet};
@@ -44,6 +44,9 @@ pub enum Cmd {
         was_ready: bool,
         now: u64,
     },
+    /// A page of the window finished loading (or failed): a worker made with
+    /// [`Worker::until_page_shown`] starts compiling.
+    PageShown,
     Stop,
 }
 
@@ -73,6 +76,10 @@ pub struct Worker {
     background: bool,
     /// Lists with a fetch under way.
     fetching: HashSet<&'static str>,
+    /// The parts to compile, one at a time.
+    compiles: Compiles,
+    /// The start's fetch waits for the page, as the compiles do.
+    fetch_on_show: bool,
 }
 
 /// The parts of one list the engine has been asked for.
@@ -120,6 +127,8 @@ impl Worker {
             pending: HashMap::new(),
             background: false,
             fetching: HashSet::new(),
+            compiles: Compiles::default(),
+            fetch_on_show: false,
         }
     }
 
@@ -133,7 +142,8 @@ impl Worker {
             .name(String::from("blocker"))
             .spawn(move || {
                 let mut worker = self;
-                for command in inbox {
+                let held_since = worker.compiles.is_held().then(std::time::Instant::now);
+                while let Some(command) = worker.next_command(&inbox, held_since) {
                     if !worker.handle(command) {
                         break;
                     }
@@ -152,7 +162,12 @@ impl Worker {
                 let _ = fs::create_dir_all(&self.dir);
                 for spec in &LISTS {
                     self.activate(spec);
-                    self.fetch(spec, false);
+                }
+                // The fetch and its conversion take the CPU too: held with the compiles.
+                if self.compiles.is_held() {
+                    self.fetch_on_show = true;
+                } else {
+                    self.fetch_due();
                 }
             }
             Cmd::ListsChanged => {
@@ -168,7 +183,18 @@ impl Worker {
                     }
                 }
             }
-            Cmd::ListResult { id, status } => self.result(&id, status),
+            Cmd::ListResult { id, status } => {
+                self.compiles.answered(&id);
+                self.result(&id, status);
+            }
+            Cmd::PageShown => {
+                if self.compiles.release() {
+                    say("HELD:RELEASED");
+                }
+                if std::mem::take(&mut self.fetch_on_show) {
+                    self.fetch_due();
+                }
+            }
             Cmd::Fetched {
                 id,
                 outcome,
@@ -182,6 +208,7 @@ impl Worker {
             }
             Cmd::Stop => return false,
         }
+        self.pump();
         true
     }
 
@@ -229,6 +256,7 @@ impl Worker {
         let meta = self.read_meta(spec);
         if !self.list_on(spec) {
             self.pending.remove(spec.id);
+            self.compiles.drop_list(spec.id);
             for part in &meta.parts {
                 self.engine.blocking_forget(part);
             }
@@ -338,8 +366,10 @@ impl Worker {
                 superseded: if candidate { stale } else { Vec::new() },
             },
         );
-        for (id, json) in &prepared.parts {
-            self.engine.blocking_compile(id, json);
+        // A version still waiting (or compiling) is replaced by this one.
+        self.compiles.drop_list(spec.id);
+        for (id, json) in prepared.parts {
+            self.compiles.push(spec.id, id, json);
         }
     }
 
@@ -377,6 +407,7 @@ impl Worker {
     /// leaves the list that works in place; otherwise the list fails.
     fn refuse(&mut self, spec: &'static ListSpec, parts: &[String], why: &str, was_trial: bool) {
         self.pending.remove(spec.id);
+        self.compiles.drop_list(spec.id);
         if was_trial && self.state_of(spec) == Some(ListState::Ready) {
             // The parts that did compile are no use to anyone.
             for part in parts {
@@ -429,6 +460,7 @@ impl Worker {
             ListStatus::NotStored | ListStatus::Stale => {}
             ListStatus::Unavailable => {
                 self.pending.remove(spec.id);
+                self.compiles.drop_list(spec.id);
                 self.set_state(spec, ListState::Unavailable);
                 say(&format!("UNAVAILABLE:{}", spec.id));
             }
@@ -446,6 +478,8 @@ impl Worker {
 }
 
 mod fetch;
+mod queue;
+use queue::Compiles;
 
 #[cfg(test)]
 mod tests;
