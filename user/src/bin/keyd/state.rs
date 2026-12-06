@@ -3,20 +3,20 @@
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use lazyos_crypto::{hmac, kdf, rng::Entropy, wrap};
+use secretstore::verifier::{AccountError, Accounts, SALT_LEN};
 use user::messenger::{errno, keyd as wire, Error};
 use user::sys;
+
+/// Constant-time comparison, shared with the app secrets.
+pub(crate) use secretstore::constant_time_eq;
 
 /// Live keys the service holds.
 pub(crate) const MAX_KEYS: usize = 32;
 /// Live keys one uid may hold, so a single client cannot fill the table and
 /// lock everyone else out of `GenerateKey`.
 pub(crate) const MAX_KEYS_PER_OWNER: usize = 8;
-/// Password accounts the service holds: every account the database may.
-pub(crate) const MAX_ACCOUNTS: usize = accountdb::MAX_USERS;
 /// Bytes in a generated symmetric key (256-bit).
 pub(crate) const KEY_LEN: usize = 32;
-/// Salt bytes for a password verifier.
-pub(crate) const SALT_LEN: usize = 16;
 /// Longest accepted username or password.
 pub(crate) const MAX_TEXT: usize = 64;
 /// Longest accepted `Sign` digest, blob or plaintext (mirrors the wire cap).
@@ -53,38 +53,12 @@ impl Drop for KeyEntry {
     }
 }
 
-/// One password account: username, salt and Argon2id verifier.
-pub(crate) struct Account {
-    pub(crate) user: String,
-    pub(crate) salt: [u8; SALT_LEN],
-    pub(crate) verifier: [u8; kdf::VERIFIER_LEN],
-}
-
-impl Account {
-    fn scrub(&mut self) {
-        for byte in self.salt.iter_mut() {
-            // SAFETY: `byte` is a valid, aligned, exclusive reference.
-            unsafe { core::ptr::write_volatile(byte, 0) };
-        }
-        for byte in self.verifier.iter_mut() {
-            // SAFETY: `byte` is a valid, aligned, exclusive reference.
-            unsafe { core::ptr::write_volatile(byte, 0) };
-        }
-    }
-}
-
-impl Drop for Account {
-    /// Scrub salt and verifier on drop to prevent credentials from lingering in memory.
-    fn drop(&mut self) {
-        self.scrub();
-    }
-}
-
 /// The service state: the key table, accounts, entropy pool and the reusable
 /// Argon2id arena.
 pub(crate) struct Keyd {
     pub(crate) keys: Vec<KeyEntry>,
-    pub(crate) accounts: Vec<Account>,
+    /// The password accounts (`secretstore::verifier`, host-tested).
+    pub(crate) accounts: Accounts,
     pub(crate) entropy: Entropy,
     /// One allocation, reused for every verification (the bump allocator never
     /// frees a per-call block; see `libs/crypto::kdf`).
@@ -99,7 +73,7 @@ impl Keyd {
     pub(crate) fn new() -> Option<Keyd> {
         Some(Keyd {
             keys: Vec::new(),
-            accounts: Vec::new(),
+            accounts: Accounts::new(),
             entropy: Entropy::new(),
             kdf: kdf::Arena::new(kdf::Params::INTERACTIVE).ok()?,
             next_id: 1,
@@ -167,106 +141,29 @@ impl Keyd {
     }
 
     /// Load the account verifiers from the account database's text
-    /// (`libs/accountdb`, docs/accounts-plan.md U1). All or nothing, like the
-    /// database's parser: a verifier `keyd` cannot check against (another
-    /// cost than its arena's, another salt length) refuses the whole file, so
-    /// a damaged database never leaves some accounts verifiable and others
-    /// silently not. Accounts without a password (`!`) are skipped: nobody
-    /// logs in as them. Returns how many verifiers loaded, or the `reason=`
-    /// text.
+    /// (`libs/accountdb`, docs/accounts-plan.md U1), all or nothing
+    /// ([`Accounts::load_db`]). Returns how many verifiers loaded, or the
+    /// `reason=` text.
     pub(crate) fn load_db(&mut self, bytes: &[u8]) -> Result<usize, String> {
-        let db = accountdb::parse(bytes).map_err(|error| error.to_string())?;
-        let mut loaded = Vec::new();
-        for user in db.users {
-            let Some(secret) = user.secret else {
-                continue;
-            };
-            loaded.push(account_of(&user.name, &secret)?);
-        }
-        if loaded.len() > MAX_ACCOUNTS {
-            return Err(alloc::format!("rows={} max={MAX_ACCOUNTS}", loaded.len()));
-        }
-        let count = loaded.len();
-        self.accounts = loaded;
-        Ok(count)
+        self.accounts.load_db(bytes)
     }
 
     /// Install (or replace) `user`'s verifier: Argon2id over a fresh salt.
     /// The plaintext is only borrowed for the derivation. Returns the
     /// verifier in the account database's form, for `accountsd` to persist.
     pub(crate) fn provision(&mut self, user: &str, secret: &str) -> Result<String, Error> {
-        if user.is_empty() {
-            return Err(Error::Errno(-errno::EINVAL));
-        }
-        let known = self
-            .accounts
-            .iter()
-            .position(|account| account.user == user);
-        if known.is_none() && self.accounts.len() >= MAX_ACCOUNTS {
-            return Err(Error::Errno(-errno::ENOMEM));
-        }
         let mut salt = [0u8; SALT_LEN];
         self.entropy.try_rdrand();
         self.entropy.fill(&mut salt);
-        let mut verifier = [0u8; kdf::VERIFIER_LEN];
-        self.kdf
-            .derive(secret.as_bytes(), &salt, &mut verifier)
-            .map_err(|_| Error::Errno(-errno::ENOMEM))?;
-        match known {
-            Some(index) => {
-                self.accounts[index].salt = salt;
-                self.accounts[index].verifier = verifier;
-            }
-            None => self.accounts.push(Account {
-                user: String::from(user),
-                salt,
-                verifier,
-            }),
-        }
-        let params = kdf::Params::INTERACTIVE;
-        let stored = accountdb::Verifier {
-            cost: accountdb::Cost {
-                m_kib: params.m_cost_kib,
-                t: params.t_cost,
-                p: params.p_cost,
-            },
-            salt: salt.to_vec(),
-            hash: verifier,
-        };
-        Ok(stored.to_text())
+        self.accounts
+            .provision(&mut self.kdf, user, secret, salt)
+            .map_err(account_error)
     }
 
-    /// Check a password against the stored verifier for `user`.
-    ///
-    /// The comparison is over freshly derived verifiers. If `user` is not in
-    /// `self.accounts`, a dummy Argon2id derivation is performed over a dummy
-    /// salt and verifier to prevent account enumeration via timing attacks.
+    /// Check a password against the stored verifier for `user` (an unknown
+    /// user costs the same derivation: [`Accounts::verify`]).
     pub(crate) fn verify(&mut self, user: &str, secret: &str) -> bool {
-        let dummy_salt = [0u8; SALT_LEN];
-        let dummy_verifier = [0u8; kdf::VERIFIER_LEN];
-        // Copy the account's salt and verifier out before borrowing the arena
-        // mutably: the derivation writes into the reusable block memory.
-        let (salt, verifier, found) = self
-            .accounts
-            .iter()
-            .find(|account| account.user == user)
-            .map(|account| (account.salt, account.verifier, true))
-            .unwrap_or((dummy_salt, dummy_verifier, false));
-        let mut candidate = [0u8; kdf::VERIFIER_LEN];
-        let res = if self
-            .kdf
-            .derive(secret.as_bytes(), &salt, &mut candidate)
-            .is_ok()
-        {
-            constant_time_eq(&candidate, &verifier) && found
-        } else {
-            false
-        };
-        for byte in candidate.iter_mut() {
-            // SAFETY: `byte` is a valid, aligned, exclusive reference.
-            unsafe { core::ptr::write_volatile(byte, 0) };
-        }
-        res
+        self.accounts.verify(&mut self.kdf, user, secret)
     }
 
     /// Wrap `plaintext` under `owner`'s key `id`.
@@ -349,46 +246,21 @@ impl Keyd {
     /// `accountsd` undoing a `Provision` it could not persist. A verifier
     /// this service could not check against is refused (`EINVAL`).
     pub(crate) fn restore(&mut self, user: &str, text: &str) -> Result<(), Error> {
-        let invalid = || Error::Errno(-errno::EINVAL);
-        let verifier = accountdb::Verifier::parse(text).ok_or_else(invalid)?;
-        let account = account_of(user, &verifier).map_err(|_| invalid())?;
-        match self.accounts.iter().position(|known| known.user == user) {
-            Some(index) => self.accounts[index] = account,
-            None if self.accounts.len() < MAX_ACCOUNTS => self.accounts.push(account),
-            None => return Err(Error::Errno(-errno::ENOMEM)),
-        }
-        Ok(())
+        self.accounts.restore(user, text).map_err(account_error)
     }
 
-    /// Drop `user`'s account, if any. Used once, right after the boot
-    /// self-test, to scrub the throwaway account it provisions to exercise
-    /// re-provisioning: left in place it would count against
-    /// [`MAX_ACCOUNTS`] and be a login-able account no session ever meant to
-    /// create.
+    /// Drop `user`'s account, if any (`Forget`: `accountsd` deleted it).
     pub(crate) fn forget_account(&mut self, user: &str) {
-        self.accounts.retain(|account| account.user != user);
+        self.accounts.forget(user);
     }
 }
 
-/// `user`'s account from a database verifier, or the `reason=` text when
-/// this service could not check against it (another cost than its arena's,
-/// another salt length).
-fn account_of(user: &str, secret: &accountdb::Verifier) -> Result<Account, String> {
-    let params = kdf::Params::INTERACTIVE;
-    let cost = (secret.cost.m_kib, secret.cost.t, secret.cost.p);
-    if cost != (params.m_cost_kib, params.t_cost, params.p_cost) {
-        return Err(alloc::format!("cost user={user}"));
+/// Map an account refusal onto the errno the client sees.
+fn account_error(error: AccountError) -> Error {
+    match error {
+        AccountError::Invalid => Error::Errno(-errno::EINVAL),
+        AccountError::Full | AccountError::Kdf => Error::Errno(-errno::ENOMEM),
     }
-    let salt: [u8; SALT_LEN] = secret
-        .salt
-        .as_slice()
-        .try_into()
-        .map_err(|_| alloc::format!("salt user={user}"))?;
-    Ok(Account {
-        user: String::from(user),
-        salt,
-        verifier: secret.hash,
-    })
 }
 
 /// Map a crypto failure onto the friendly errno the client sees.
@@ -402,29 +274,9 @@ pub(crate) fn crypto_error(error: lazyos_crypto::Error) -> Error {
     }
 }
 
-/// Constant-time byte comparison for verifiers (no early exit).
-pub(crate) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (a, b) in left.iter().zip(right) {
-        diff |= a ^ b;
-    }
-    core::hint::black_box(diff) == 0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_constant_time_eq() {
-        assert!(constant_time_eq(b"hello", b"hello"));
-        assert!(!constant_time_eq(b"hello", b"world"));
-        assert!(!constant_time_eq(b"hello", b"hell"));
-        assert!(constant_time_eq(b"", b""));
-    }
 
     #[test]
     fn test_key_entry_drop_scrubs_material() {
@@ -438,23 +290,5 @@ mod tests {
         };
         entry.scrub();
         assert_eq!(entry.material, [0u8; KEY_LEN]);
-    }
-
-    #[test]
-    fn test_account_drop_scrubs_credentials() {
-        let mut account = Account {
-            user: String::from("test"),
-            salt: [0xAA; SALT_LEN],
-            verifier: [0xBB; kdf::VERIFIER_LEN],
-        };
-        account.scrub();
-        assert_eq!(account.salt, [0u8; SALT_LEN]);
-        assert_eq!(account.verifier, [0u8; kdf::VERIFIER_LEN]);
-    }
-
-    #[test]
-    fn test_verify_unknown_user_runs_kdf_and_returns_false() {
-        let mut keyd = Keyd::new().unwrap();
-        assert!(!keyd.verify("nonexistent_user", "secret"));
     }
 }

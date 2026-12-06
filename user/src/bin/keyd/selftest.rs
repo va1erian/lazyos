@@ -53,12 +53,12 @@ pub(crate) fn self_test(keyd: &mut Keyd) -> Result<(), String> {
         return Err(String::from("a non-owner used or listed a key"));
     }
 
-    // Argon2id: one known answer at RFC 9106's small test cost (32 KiB,
-    // three passes), not a round of logins at the interactive cost: ten of
-    // those held this service, and everything `init` starts after it, for
-    // 0.1-0.2 s per boot (seconds under TCG). The provision/verify paths run
-    // on every login.
-    if !kdf::pin_holds() {
+    // Argon2id: one known answer through the arena that verifies logins (its
+    // 1 MiB, one lane) at one pass, not a round of logins at the interactive
+    // cost: ten of those held this service, and everything `init` starts
+    // after it, for 0.1-0.2 s per boot (seconds under TCG). What a verifier
+    // must be and who it matches is host-tested (`secretstore::verifier`).
+    if !kdf::arena_pin_holds(&mut keyd.kdf) {
         return Err(String::from("argon2id known answer mismatch"));
     }
 

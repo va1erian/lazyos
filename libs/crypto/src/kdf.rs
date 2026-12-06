@@ -149,6 +149,49 @@ impl Arena {
             .hash_password_into_with_memory(password, salt, out, self.blocks.as_mut_slice())
             .map_err(|_| Error::Kdf)
     }
+
+    /// [`Arena::derive`] at another time cost (`passes`) over the same work
+    /// memory and lanes: the boot self-test's known answer runs the
+    /// production memory layout at one pass instead of three.
+    pub fn derive_passes(
+        &mut self,
+        passes: u32,
+        password: &[u8],
+        salt: &[u8],
+        out: &mut [u8],
+    ) -> Result<(), Error> {
+        if salt.len() < MIN_SALT_LEN || out.is_empty() {
+            return Err(Error::Kdf);
+        }
+        let own = self.hasher.params();
+        let params = Argon2Params::new(own.m_cost(), passes, own.p_cost(), Some(out.len()))
+            .map_err(|_| Error::Kdf)?;
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into_with_memory(password, salt, out, self.blocks.as_mut_slice())
+            .map_err(|_| Error::Kdf)
+    }
+}
+
+/// The production-path pin: the verifier for `password` and a salt of
+/// sixteen `0x02` bytes at [`Params::INTERACTIVE`]'s memory and lanes (1 MiB,
+/// one lane: 256-block segments, the address block refilled mid-segment) and
+/// one pass, generated once with the one-shot [`argon2id`] of `argon2` 0.5.3.
+/// `keyd`'s boot self-test derives it through its own [`Arena`]
+/// ([`arena_pin_holds`]), so the code that verifies logins is the code
+/// tested, at a third of one login's cost.
+pub const ARENA_PIN_VERIFIER: [u8; VERIFIER_LEN] = [
+    0x6e, 0xf4, 0x6d, 0xd0, 0x2c, 0xe5, 0xa8, 0xa1, 0x78, 0x68, 0x32, 0x69, 0x2a, 0x82, 0x4f, 0xc2,
+    0x97, 0xaf, 0x54, 0x08, 0xd2, 0xd5, 0x2a, 0x28, 0x2a, 0x59, 0xd4, 0xa9, 0x39, 0x3a, 0x35, 0x4c,
+];
+
+/// Whether `arena` (built for [`Params::INTERACTIVE`]) reproduces
+/// [`ARENA_PIN_VERIFIER`] at one pass.
+pub fn arena_pin_holds(arena: &mut Arena) -> bool {
+    let mut out = [0u8; VERIFIER_LEN];
+    arena
+        .derive_passes(1, b"password", &[0x02u8; 16], &mut out)
+        .is_ok()
+        && out == ARENA_PIN_VERIFIER
 }
 
 /// The implementation-stability pin: the verifier this crate's pinned
@@ -157,8 +200,7 @@ impl Arena {
 /// data, which the high-level `hash_password_into` API does not expose, so
 /// this is a regression pin (generated once from `argon2` 0.5.3, not copied
 /// from another library) rather than the RFC vector. The host tests check it
-/// and so does `keyd`'s boot self-test ([`pin_holds`]), cheaply: 32 KiB and
-/// three passes.
+/// ([`pin_holds`]); `keyd` checks [`ARENA_PIN_VERIFIER`], its own path.
 pub const PIN_VERIFIER: [u8; VERIFIER_LEN] = [
     0x46, 0x26, 0xbb, 0xbb, 0x6f, 0x6a, 0x79, 0x4d, 0x2e, 0x2e, 0xea, 0xe6, 0xdd, 0x7c, 0xcd, 0xd2,
     0x5c, 0x76, 0xf2, 0x73, 0xcf, 0xfc, 0x5b, 0xa5, 0x73, 0x2b, 0x18, 0x73, 0x39, 0xe4, 0xc1, 0xb6,
@@ -290,5 +332,35 @@ mod tests {
         );
         assert_eq!(out, PIN_VERIFIER);
         assert!(pin_holds());
+    }
+
+    /// The production-path pin ([`ARENA_PIN_VERIFIER`]): the one-shot
+    /// derivation at 1 MiB, one pass, one lane matches it, and so does the
+    /// interactive arena run at one pass, reused after a full derivation.
+    #[test]
+    fn arena_pin_matches_the_oneshot_derivation() {
+        let one_pass = Params {
+            t_cost: 1,
+            ..Params::INTERACTIVE
+        };
+        let mut out = [0u8; VERIFIER_LEN];
+        argon2id(b"password", &[0x02u8; 16], one_pass, &mut out).unwrap();
+        assert_eq!(
+            crate::hex::encode(&out),
+            "6ef46dd02ce5a8a1786832692a824fc297af5408d2d52a282a59d4a9393a354c"
+        );
+        assert_eq!(out, ARENA_PIN_VERIFIER);
+        let mut arena = Arena::new(Params::INTERACTIVE).unwrap();
+        let mut full = [0u8; VERIFIER_LEN];
+        arena.derive(b"other", &[0x07u8; 16], &mut full).unwrap();
+        assert!(arena_pin_holds(&mut arena));
+        // The arena's own cost is untouched by a one-pass run.
+        let mut again = [0u8; VERIFIER_LEN];
+        arena.derive(b"other", &[0x07u8; 16], &mut again).unwrap();
+        assert_eq!(full, again);
+        assert_ne!(full, out);
+        assert!(arena
+            .derive_passes(1, b"password", b"short", &mut out)
+            .is_err());
     }
 }
