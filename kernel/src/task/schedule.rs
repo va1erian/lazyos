@@ -248,7 +248,8 @@ fn tick_prologue(boot_cpu: bool, quiet: bool) -> u64 {
         // Decode i8042 bytes a long syscall collected (`input::ps2`) even
         // if the controller has no IRQ1 pending for them any more. Before
         // the task table lock: the keyboard path takes it.
-        crate::input::ps2::service();
+        // Collected unmarked: decoded right here, not at a syscall return.
+        crate::input::ps2::collect();
         crate::input::ps2::dispatch();
         // Device interrupts raised while this tick's target held a lock
         // wait no longer than one tick that lands in user code or a nap

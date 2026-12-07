@@ -251,13 +251,17 @@ fn make_dir(path: &str) -> Result<(), String> {
 }
 
 /// Write `bytes` to `tmp` (0600, in a 0700 directory), flush it, rename it
-/// over `target` and flush again. Removes `tmp` on failure.
+/// over `target` and flush the directory holding it, so the new name is on
+/// the disk too (a file's fsync writes only the file). Removes `tmp` on
+/// failure.
 pub(crate) fn write_atomic(tmp: &str, target: &str, bytes: &[u8]) -> Result<(), i64> {
+    let dir = target.rsplit_once('/').map_or("/", |(dir, _)| dir);
+    let dir = if dir.is_empty() { "/" } else { dir };
     let result = files::write_large(tmp, bytes)
         .and_then(|()| files::chmod(tmp, 0o600))
         .and_then(|()| files::fsync(tmp))
         .and_then(|()| files::rename(tmp, target))
-        .and_then(|()| files::fsync(target));
+        .and_then(|()| files::fsync(dir));
     if result.is_err() {
         let _ = files::remove(tmp);
     }

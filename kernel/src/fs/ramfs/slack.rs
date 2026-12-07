@@ -59,7 +59,7 @@ impl RamFs {
     }
 
     /// The bytes every file's length adds up to, and `owner`'s files'.
-    fn lengths(inner: &Inner, owner: u32) -> (usize, usize) {
+    pub(super) fn lengths(inner: &Inner, owner: u32) -> (usize, usize) {
         inner.nodes.values().fold((0, 0), |(all, owned), node| {
             let len = node.data.len();
             let mine = if node.owner() == owner { len } else { 0 };

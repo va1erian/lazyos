@@ -87,11 +87,16 @@ impl Overlay {
         }
     }
 
-    /// `(file data bytes, upper nodes + whiteouts)`; the cap inputs.
+    /// `(file data bytes, upper nodes + whiteouts)`; the cap inputs. The
+    /// bytes are the files' lengths: the slack appends hold is given back
+    /// when a growth needs it (`ramfs::slack`).
     #[cfg_attr(not(lazyos_tests), allow(dead_code))] // used by tests/diagnostics
     pub fn usage(&self) -> (usize, usize) {
-        let (bytes, nodes) = self.upper.usage();
-        (bytes, nodes + self.whiteouts.lock().len())
+        let nodes = self.upper.usage().1;
+        (
+            self.upper.stored_bytes(),
+            nodes + self.whiteouts.lock().len(),
+        )
     }
 
     /// Whether a lower entry at `path` is hidden by a whiteout.
@@ -163,7 +168,11 @@ impl Overlay {
         match meta.kind {
             FileKind::File => {
                 let data = self.read_lower_all(path, meta.size)?;
-                if self.upper.usage().0 + data.len() > self.max_bytes
+                // The lengths, not what the upper layer holds: its append
+                // slack is given back when this copy needs the room, and the
+                // copy must not start (an empty upper file would hide the
+                // lower one) unless it fits.
+                if self.upper.stored_bytes() + data.len() > self.max_bytes
                     || self.upper.usage().1 + 1 > self.max_nodes
                 {
                     return Err(FsError::NoSpace);
@@ -275,27 +284,16 @@ impl Filesystem for Overlay {
     fn write(&self, path: &str, offset: u64, data: &[u8]) -> Result<usize, FsError> {
         let path = canonical(path);
         self.copy_up(&path)?;
-        let current = self.upper.lookup(&path)?.size;
-        let end = offset
-            .checked_add(data.len() as u64)
-            .ok_or(FsError::NoSpace)?;
-        let extra = end.saturating_sub(current);
-        if extra > self.max_bytes.saturating_sub(self.upper.usage().0) as u64 {
-            return Err(FsError::NoSpace);
-        }
+        // The upper layer enforces the byte cap itself, atomically, after
+        // giving back append slack (`ramfs::slack`); a check here on what it
+        // holds would refuse writes the files' lengths allow.
         self.upper.write(&path, offset, data)
     }
 
     fn truncate(&self, path: &str, size: u64) -> Result<(), FsError> {
         let path = canonical(path);
         self.copy_up(&path)?;
-        let current = self.upper.lookup(&path)?.size;
-        if size > current {
-            let extra = size - current;
-            if extra > self.max_bytes.saturating_sub(self.upper.usage().0) as u64 {
-                return Err(FsError::NoSpace);
-            }
-        }
+        // The upper layer enforces the byte cap (see `write`).
         self.upper.truncate(&path, size)
     }
 

@@ -31,7 +31,8 @@ impl UserDisk {
         };
         let mut drain = |bounce: &[u8]| {
             if let Some(buf) = read.as_deref_mut() {
-                buf.copy_from_slice(bounce);
+                // The caller's length: the bounce is never shorter.
+                buf.copy_from_slice(&bounce[..buf.len()]);
             }
         };
         self.transact_with(generation, op, lba, bytes, &fill, &mut drain)

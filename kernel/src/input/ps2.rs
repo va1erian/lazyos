@@ -181,8 +181,9 @@ pub fn service() {
     }
 }
 
-/// [`service`]'s intake; whether it queued anything.
-fn collect() -> bool {
+/// [`service`]'s intake, for a caller that decodes right after (the tick):
+/// whether it queued anything.
+pub fn collect() -> bool {
     if !READY.load(Ordering::Acquire) {
         return false;
     }

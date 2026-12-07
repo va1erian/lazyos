@@ -18,11 +18,20 @@ impl RamFs {
             magic: RAMFS_MAGIC,
             block_size: BLOCK_SIZE as u32,
             blocks: (inner.max_bytes / BLOCK_SIZE) as u64,
-            // Partly used blocks count as used, as `df` expects.
-            blocks_free: (inner.max_bytes.saturating_sub(inner.bytes) / BLOCK_SIZE) as u64,
+            // Partly used blocks count as used, as `df` expects. Used is the
+            // files' lengths: append slack is given back when a write needs
+            // it (`slack.rs`), so it is free to whoever asks.
+            blocks_free: (inner.max_bytes.saturating_sub(Self::lengths(&inner, 0).0) / BLOCK_SIZE)
+                as u64,
             files: inner.max_nodes as u64,
             files_free: inner.max_nodes.saturating_sub(inner.live) as u64,
             name_max: 255,
         }
+    }
+
+    /// The bytes every file's length adds up to: what is stored, without the
+    /// slack appends hold.
+    pub fn stored_bytes(&self) -> usize {
+        Self::lengths(&self.inner.lock(), 0).0
     }
 }
