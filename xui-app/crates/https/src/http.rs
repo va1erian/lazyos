@@ -132,12 +132,13 @@ pub struct Http {
     _thread: PhantomData<*const ()>,
 }
 
-/// Idle connections kept for one host, and in all. Few: a client may hold
-/// several `Http`s (LazySky has one per image thread), each pooled socket is
+/// Idle connections kept: one. An `Http` sends one request at a time, so
+/// one kept connection carries a thread's run of requests to a host; and a
+/// client may hold several `Http`s (LazySky has eight), each pooled socket is
 /// one of the kernel's 64 and holds netd buffers, and ureq closes an expired
 /// one only when that `Http` is next used.
-const IDLE_PER_HOST: usize = 2;
-const IDLE_TOTAL: usize = 2;
+const IDLE_PER_HOST: usize = 1;
+const IDLE_TOTAL: usize = 1;
 /// The oldest idle connection reused: under the shortest keep-alive common
 /// servers grant (Apache's 5 s), so a reuse seldom meets a server's close.
 const MAX_IDLE_AGE: Duration = Duration::from_secs(4);
@@ -331,7 +332,9 @@ impl Http {
             if !matches!(&result, Err(Error::Io(e)) if closed_under_us(e.kind())) {
                 break;
             }
-            result = self.send_once(&self.fresh_agent, &method, url, headers, body)?;
+            // The pool held only the connection that failed, which ureq
+            // dropped: this one is new, and is kept for the next request.
+            result = self.send_once(agent, &method, url, headers, body)?;
         }
         result.map_err(|e| {
             // The kept DNS answer may be what failed: look it up again. A

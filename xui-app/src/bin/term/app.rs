@@ -137,12 +137,8 @@ impl App for Terminal {
                     self.finish(ui);
                 }
             }
-            Msg::DrainMore => {
-                self.pump_pty(ui);
-                if self.hung_up {
-                    self.finish(ui);
-                }
-            }
+            // A hang-up is finished by the next Tick, the one place that does.
+            Msg::DrainMore => self.pump_pty(ui),
             Msg::Autoscroll => self.autoscroll(ui),
             Msg::Flush => self.flush_out(),
             Msg::Blink => self.blink_tick(ui),
