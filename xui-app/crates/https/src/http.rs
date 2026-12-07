@@ -132,10 +132,12 @@ pub struct Http {
     _thread: PhantomData<*const ()>,
 }
 
-/// Idle connections kept for one host.
-const IDLE_PER_HOST: usize = 3;
-/// Idle connections kept in all.
-const IDLE_TOTAL: usize = 8;
+/// Idle connections kept for one host, and in all. Few: a client may hold
+/// several `Http`s (LazySky has one per image thread), each pooled socket is
+/// one of the kernel's 64 and holds netd buffers, and ureq closes an expired
+/// one only when that `Http` is next used.
+const IDLE_PER_HOST: usize = 2;
+const IDLE_TOTAL: usize = 2;
 /// The oldest idle connection reused: under the shortest keep-alive common
 /// servers grant (Apache's 5 s), so a reuse seldom meets a server's close.
 const MAX_IDLE_AGE: Duration = Duration::from_secs(4);
@@ -327,14 +329,12 @@ impl Http {
             if !matches!(&result, Err(Error::Io(e)) if closed_under_us(e.kind())) {
                 break;
             }
-            result = self.send_once(agent, &method, url, headers, body)?;
+            result = self.send_once(&self.fresh_agent, &method, url, headers, body)?;
         }
         result.map_err(|e| {
-            // The kept DNS answer may be what failed: look it up again.
-            if matches!(
-                e,
-                Error::ConnectionFailed | Error::Timeout(_) | Error::Io(_)
-            ) {
+            // The kept DNS answer may be what failed to connect: look it up
+            // again. A slow or failing server it reached keeps its answer.
+            if connect_failed(&e) {
                 if let Some(name) = url
                     .parse::<http::Uri>()
                     .ok()
@@ -418,6 +418,21 @@ fn host_of(url: &str) -> String {
         .next()
         .unwrap_or(rest)
         .to_string()
+}
+
+/// Whether `error` is a failure to reach the address at all.
+fn connect_failed(error: &Error) -> bool {
+    match error {
+        Error::ConnectionFailed | Error::Timeout(ureq::Timeout::Connect) => true,
+        Error::Io(e) => matches!(
+            e.kind(),
+            io::ErrorKind::ConnectionRefused
+                | io::ErrorKind::HostUnreachable
+                | io::ErrorKind::NetworkUnreachable
+                | io::ErrorKind::AddrNotAvailable
+        ),
+        _ => false,
+    }
 }
 
 /// Whether an I/O error is how a connection the server had closed fails.

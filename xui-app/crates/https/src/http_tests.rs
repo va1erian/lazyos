@@ -33,3 +33,21 @@ fn other_schemes_are_refused_before_the_network() {
     let err = http.get("ftp://example.org/x", &[]).unwrap_err();
     assert!(err.contains("only http and https"), "{err}");
 }
+
+#[test]
+fn only_a_failure_to_connect_forgets_the_dns_answer() {
+    let io = |kind| Error::Io(io::Error::from(kind));
+    assert!(connect_failed(&Error::ConnectionFailed));
+    assert!(connect_failed(&Error::Timeout(ureq::Timeout::Connect)));
+    assert!(connect_failed(&io(io::ErrorKind::ConnectionRefused)));
+    assert!(!connect_failed(&Error::Timeout(ureq::Timeout::RecvBody)));
+    assert!(!connect_failed(&io(io::ErrorKind::ConnectionReset)));
+}
+
+#[test]
+fn only_a_closed_connection_is_tried_again() {
+    assert!(closed_under_us(io::ErrorKind::ConnectionReset));
+    assert!(closed_under_us(io::ErrorKind::UnexpectedEof));
+    assert!(!closed_under_us(io::ErrorKind::ConnectionRefused));
+    assert!(!closed_under_us(io::ErrorKind::TimedOut));
+}
