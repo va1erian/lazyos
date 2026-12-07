@@ -77,12 +77,13 @@ pub use registry::BEFORE_REGISTER;
 use registry::{release, share_inode, try_find};
 #[cfg(lazyos_tests)]
 pub use rmdir::{MOVED, MOVING, RMDIR_STEP};
+pub use unlink::reap_pending;
 pub(super) use unlink::{
     displace, names_lock, names_shared, native_names_lock, unlink_open, Displaced,
 };
 use unlink::{hidden_name, orphan_or_remove, reap};
 #[cfg(lazyos_tests)]
-pub use unlink::{pending_reaps, BEFORE_ORPHAN};
+pub use unlink::{pending_reaps, AFTER_DISPLACE, BEFORE_ORPHAN};
 mod rmdir;
 use image::Role;
 pub(in crate::fs) use image::{displace_text, refuse_text_write, rmdir_parked, unlink_text};

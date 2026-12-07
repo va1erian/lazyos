@@ -108,7 +108,9 @@ impl Provider for Napping<'_> {
 
     fn reply(&mut self, reply: &Reply, data: &[u8]) -> Result<(), i64> {
         // One more tick covers a partly elapsed current one.
-        let until = sys::clock() + self.ticks + u64::from(self.ticks > 0);
+        let until = sys::clock()
+            .saturating_add(self.ticks)
+            .saturating_add(u64::from(self.ticks > 0));
         while sys::clock() < until {
             let _ = sys::wait(sys::clock() + 1);
         }

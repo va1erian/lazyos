@@ -128,7 +128,7 @@ pub(in crate::fs) fn refuse_text_write(path: &str) -> Result<(), FsError> {
 /// the caller removes this name.
 pub(in crate::fs) fn unlink_text(id: Id, path: &str) -> Result<bool, FsError> {
     if !native_tracked(path) {
-        return refuse_text_write(path).map(|()| false);
+        return refuse_named_text(path).map(|()| false);
     }
     match running(path)? {
         // Already parked: its name is gone, and what remains is not for
@@ -173,6 +173,27 @@ fn native_tracked(path: &str) -> bool {
     crate::fs::nodes::tables_agree(path)
 }
 
+/// [`refuse_text_write`] for a native name the registry does not track: by
+/// the name alone, with no filesystem lookup, as the caller holds the native
+/// instance's names exclusive and must not wait for another's. A running
+/// program registered under this ABI name refuses (`ETXTBSY`), even when the
+/// native name is now another file (an overlay copied the file up): a
+/// refusal too many, never a mapped file freed.
+fn refuse_named_text(path: &str) -> Result<(), FsError> {
+    if TEXT_FILES.load(Ordering::Relaxed) == 0 {
+        return Ok(());
+    }
+    let path = canonical(path);
+    let busy = super::OPEN
+        .lock()
+        .iter()
+        .any(|inode| inode.text.load(Ordering::Relaxed) > 0 && inode.is_named(&path));
+    if busy {
+        return Err(FsError::TextBusy);
+    }
+    Ok(())
+}
+
 /// A native `rename` in progress: the running program it replaces, if any.
 pub(in crate::fs) struct NativeRename(Option<Displaced>);
 
@@ -180,7 +201,7 @@ pub(in crate::fs) struct NativeRename(Option<Displaced>);
 /// program, move it out of the way as [`super::displace`] does.
 pub(in crate::fs) fn displace_text(id: Id, from: &str, to: &str) -> Result<NativeRename, FsError> {
     if !native_tracked(to) {
-        return refuse_text_write(to).map(|()| NativeRename(None));
+        return refuse_named_text(to).map(|()| NativeRename(None));
     }
     match running(to)? {
         Some(_) => super::displace(id, from, to).map(NativeRename),

@@ -397,8 +397,10 @@ pub fn abi_flush(id: Id, path: &str, whole: bool) -> Result<(), FsError> {
 /// Flush every mount of the Linux ABI table (`sync`). The `/tmp` ramfs is the
 /// same instance in both tables and the overlay has nothing to flush, so this
 /// is the durability of the data volume; one failing mount does not stop the
-/// others.
+/// others. Hidden names of closed unlinked files a removal had to leave are
+/// tried again first.
 pub fn abi_sync_all() -> Result<(), FsError> {
+    openfile::reap_pending();
     // The mounts are flushed after the table's lock is released, as in
     // [`abi_flush`].
     match abi_with(|vfs| vfs.filesystems()) {

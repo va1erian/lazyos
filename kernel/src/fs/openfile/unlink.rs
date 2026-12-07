@@ -135,11 +135,25 @@ pub(super) fn reap(inode: Arc<Inode>) {
     }
 }
 
+/// Try the removals [`reap`] left again (`sync`, which holds no names): a
+/// queued name otherwise waits for the next unlinked file's last close.
+pub fn reap_pending() {
+    let mut files = core::mem::take(&mut *PENDING.lock());
+    if files.is_empty() {
+        return;
+    }
+    files.retain(|inode| !remove_hidden(inode));
+    if !files.is_empty() {
+        PENDING.lock().append(&mut files);
+    }
+}
+
 /// [`reap`] of one file: true when its hidden name is settled. The name is
 /// read again under the lock: an `rmdir` holding these names may have moved
 /// the file to its mount's root (or back) while this waited, and a mount
 /// change may have put the new name on another instance, whose lock this
-/// then takes instead.
+/// then takes instead. A file no longer parked is settled: a failed rename
+/// gave it its name back.
 fn remove_hidden(inode: &Inode) -> bool {
     loop {
         let path = inode.path();
@@ -150,6 +164,12 @@ fn remove_hidden(inode: &Inode) -> bool {
         let Ok(_names) = fs.clone().map_or(Ok(None), NamesGuard::exclusive_to_end) else {
             return false;
         };
+        // A rename that parked the file and then failed put it back under
+        // its name while this waited (`Displaced::settle`, under these
+        // names): it is a named file again, not this removal's.
+        if !inode.orphan.load(Ordering::SeqCst) {
+            return true;
+        }
         let now = inode.path();
         if now != path && !one_instance(fs, crate::fs::nodes::abi_fs_arc(&now)) {
             continue;
@@ -182,6 +202,19 @@ pub fn pending_reaps() -> usize {
 /// parking, where a last close may land (the suite).
 #[cfg(lazyos_tests)]
 pub static BEFORE_ORPHAN: YieldMutex<Option<fn()>> = YieldMutex::named("before-orphan", None);
+
+/// Run after a rename parked the open file it replaces, before the rename
+/// itself, with its names held (the suite).
+#[cfg(lazyos_tests)]
+pub static AFTER_DISPLACE: YieldMutex<Option<fn()>> = YieldMutex::named("after-displace", None);
+
+#[cfg(lazyos_tests)]
+fn after_displace() {
+    let hook = *AFTER_DISPLACE.lock();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
 
 #[cfg(lazyos_tests)]
 fn before_orphan() {
@@ -236,7 +269,9 @@ impl Displaced {
             (Some(hidden), false) => {
                 if crate::fs::abi_rename_raw(Id::ROOT, &hidden, &self.original).is_ok() {
                     self.inode.set_key(self.original);
-                    self.inode.orphan.store(false, Ordering::Relaxed);
+                    // Under the names lock a removal waits for, which reads
+                    // the flag again once it holds it (`remove_hidden`).
+                    self.inode.orphan.store(false, Ordering::SeqCst);
                 }
             }
             (None, true) if self.inode.is_named(&self.original) => {
@@ -274,7 +309,11 @@ pub(in crate::fs) fn displace(id: Id, from: &str, to: &str) -> Result<Option<Dis
         }));
     }
     let hidden = match orphan(id, &inode, to)? {
-        Parked::Open(hidden) => hidden,
+        Parked::Open(hidden) => {
+            #[cfg(lazyos_tests)]
+            after_displace();
+            hidden
+        }
         // Closed meanwhile: back under its name, which the rename replaces
         // as it would any closed file's (and a failed rename keeps). If it
         // cannot go back, the rename takes the free name all the same and

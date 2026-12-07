@@ -117,8 +117,11 @@ fn unpark(moved: Vec<(Arc<Inode>, String)>) {
             Ok(()) => inode.set_key(original),
             // The file stays valid and reclaimable at its mount-root name; the
             // refused rmdir just cannot put it back.
-            Err(error) => crate::serial_println!(
-                "openfile: could not restore {original} after a refused rmdir: {error:?}"
+            Err(error) => crate::trace::event!(
+                tracefmt::Channel::Fs,
+                "UNPARK",
+                error = alloc::format!("{error:?}").as_str(),
+                hidden = original.as_str(),
             ),
         }
     }

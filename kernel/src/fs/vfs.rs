@@ -75,6 +75,8 @@ mod setattr;
 mod table;
 mod walkcache;
 #[cfg(lazyos_tests)]
+pub use walkcache::CACHED_WALKS;
+#[cfg(lazyos_tests)]
 pub mod walked;
 
 pub use attr::{now, AttrRequest, SetAttr, Stamp, Times};

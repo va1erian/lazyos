@@ -134,6 +134,7 @@ pub fn cached_walk_judges() -> Result<(), String> {
     vfs.mount("/", Arc::new(root), MountFlags::default())
         .map_err(err)?;
     for pass in 0..3 {
+        let before = vfs::CACHED_WALKS.load(Ordering::Relaxed);
         let own = vfs.stat(ROOT, "/locked/f");
         check!(own.is_ok(), "pass {pass}: root's stat: {own:?}");
         let other = vfs.stat(OTHER, "/locked/f");
@@ -144,9 +145,13 @@ pub fn cached_walk_judges() -> Result<(), String> {
         check!(write == Err(FsError::Access), "pass {pass}: {write:?}");
         let read = vfs.check(OTHER, "/plain", vfs::READ);
         check!(read.is_ok(), "pass {pass}: read: {read:?}");
+        // Pass 0 filled the caches: every walk after it is answered there.
+        let answered = vfs::CACHED_WALKS.load(Ordering::Relaxed) - before;
+        check!(
+            pass == 0 || answered >= 5,
+            "pass {pass}: {answered} of 5 walks answered from the caches"
+        );
     }
-    let hits = vfs.cache_stats().dentry_hits;
-    check!(hits > 0, "no walk was answered from the caches");
     Ok(())
 }
 

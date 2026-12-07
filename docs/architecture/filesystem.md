@@ -410,7 +410,10 @@ it is refused after its own checks, `EEXIST` first). Where the two tables
 put different instances at a native name (the legacy layout's ABI root is
 an overlay over the native root volume), a native name change leaves the
 open-file registry, which is kept by ABI names, alone, and is refused with
-`ETXTBSY` over a running program it could not park. A task that decided
+`ETXTBSY` over a running program it could not park. That check goes by the
+name alone (it holds the native instance's names and takes no other's), so
+it also refuses a native name the overlay has since copied up while a
+program runs under the ABI name. A task that decided
 about open files under one instance's lock gets `Io` when a mount change put
 another instance at the path, rather than removing a name whose opens it
 never looked at. On every filesystem with a names lock,
@@ -422,8 +425,10 @@ one `Vfs::guarded` try), stat and access. A Linux open keeps the hold its
 own walk took (`Vfs::open_node_as` returns it) until the file is in the
 open-file registry. The last close of an unlinked file reads its hidden name
 under the exclusive hold before removing it: an `rmdir` may have moved it to
-the mount's root meanwhile; a removal refused (`Io`) is queued, by file, for
-the next one. One mechanism covers them all,
+the mount's root meanwhile, and a rename that parked it and then failed may
+have put it back under its name (then there is nothing to remove); a
+removal refused (`Io`) is queued, by file, for the next one or the next
+`sync`. One mechanism covers them all,
 rather than holding the table across a whole operation, which would undo
 the release for FUSE and hold every mount's callers behind one call.
 

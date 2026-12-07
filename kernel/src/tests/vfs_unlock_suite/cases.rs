@@ -115,6 +115,10 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         orphans::unlink_waits_for_registration,
     ),
     (
+        "vfs_unlock_failed_rename_keeps_closed_file",
+        orphans::failed_rename_keeps_closed_file,
+    ),
+    (
         "vfs_unlock_ext2_created_number_reused",
         on_ext2::created_number_reused,
     ),

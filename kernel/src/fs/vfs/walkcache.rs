@@ -11,9 +11,15 @@
 //! filesystems with the table released.
 
 use alloc::string::String;
+#[cfg(lazyos_tests)]
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::table::Table;
 use super::{check_access, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE};
+
+/// Walks answered from the caches alone (the suite proves the path is taken).
+#[cfg(lazyos_tests)]
+pub static CACHED_WALKS: AtomicU64 = AtomicU64::new(0);
 
 impl Vfs {
     /// [`Vfs::check_path`]'s walk (after the confined label's gate) from the
@@ -37,10 +43,14 @@ impl Vfs {
             };
             if let Err(error) = judged {
                 table.count_hits(end as u64 + 1);
+                #[cfg(lazyos_tests)]
+                CACHED_WALKS.fetch_add(1, Ordering::Relaxed);
                 return Some(Err(error));
             }
             if end == depth {
                 table.count_hits(end as u64 + 1);
+                #[cfg(lazyos_tests)]
+                CACHED_WALKS.fetch_add(1, Ordering::Relaxed);
                 return Some(Ok(meta));
             }
         }

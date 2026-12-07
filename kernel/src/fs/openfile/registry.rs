@@ -19,6 +19,13 @@ use super::pagecache::PageCache;
 use super::{canonical, mapping, Inode, Names, OPEN};
 use crate::fs::vfs::{FileKind, FsError, Id, Node};
 
+/// Run between an open's checks and its registration, with the names it
+/// opened under still held, where an unlink must wait (the suite; given the
+/// path, so a test acts on its own file only).
+#[cfg(lazyos_tests)]
+pub static BEFORE_REGISTER: crate::task::relax::YieldMutex<Option<fn(&str)>> =
+    crate::task::relax::YieldMutex::named("before-register", None);
+
 /// The shared [`Inode`] of the file `node` (or, without a node, the file at
 /// `path`), registering a new one if it is not open.
 ///
@@ -27,12 +34,6 @@ use crate::fs::vfs::{FileKind, FsError, Id, Node};
 /// `path` as its name that is not this file loses it, so lookups by path
 /// (`unlink`, `rename`) find the file that has it now; its descriptors keep
 /// their node. A file found open under no current name takes `path`.
-/// Run between an open's checks and its registration, with the names it
-/// opened under still held, where an unlink must wait (the suite).
-#[cfg(lazyos_tests)]
-pub static BEFORE_REGISTER: crate::task::relax::YieldMutex<Option<fn()>> =
-    crate::task::relax::YieldMutex::named("before-register", None);
-
 pub(super) fn share_inode(
     path: String,
     shown: String,
@@ -43,7 +44,7 @@ pub(super) fn share_inode(
     {
         let hook = *BEFORE_REGISTER.lock();
         if let Some(hook) = hook {
-            hook();
+            hook(&path);
         }
     }
     let mut open = OPEN.lock();

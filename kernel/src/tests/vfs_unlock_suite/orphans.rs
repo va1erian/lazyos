@@ -46,6 +46,7 @@ fn with_slow(body: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let result = body();
     *openfile::BEFORE_ORPHAN.lock() = None;
     *openfile::BEFORE_REGISTER.lock() = None;
+    *openfile::AFTER_DISPLACE.lock() = None;
     *HELD.lock() = None;
     *SLOW_FS.lock() = None;
     crate::fs::restore_abi_for_test(previous);
@@ -271,7 +272,11 @@ static UNLINKED_EARLY: AtomicBool = AtomicBool::new(false);
 
 /// Inside the open, checked but not registered: give an unlink time to run
 /// (it ends early only if it did not wait for the names).
-fn open_parked() {
+/// Other opens during the suite pass straight through.
+fn open_parked(path: &str) {
+    if path != "/slow/f" {
+        return;
+    }
     IN_OPEN.store(true, Ordering::Release);
     let deadline = monotonic_ns() + 200_000_000;
     while !UNLINKED.load(Ordering::Acquire) && monotonic_ns() < deadline {
@@ -324,6 +329,82 @@ pub fn unlink_waits_for_registration() -> Result<(), String> {
         close_held();
         let left = hidden_left()?;
         check!(left.is_empty(), "hidden names left: {left:?}");
+        Ok(())
+    })
+}
+
+static IN_DISPLACE: AtomicBool = AtomicBool::new(false);
+static RENAME_DONE: AtomicBool = AtomicBool::new(false);
+static RENAME_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Inside the rename, `/slow/f` parked and the names held: let the closer
+/// close, and give its removal time to read the hidden name and wait.
+fn displaced_step() {
+    IN_DISPLACE.store(true, Ordering::Release);
+    let deadline = monotonic_ns() + 2_000_000_000;
+    while !CLOSING.load(Ordering::Acquire) && monotonic_ns() < deadline {
+        nap_ns(100_000);
+    }
+    nap_ns(50_000_000);
+}
+
+extern "C" fn failing_renamer() -> ! {
+    let renamed = crate::fs::abi_rename(ROOT, "/slow/missing", "/slow/f");
+    RENAME_FAILED.store(renamed == Err(FsError::NotFound), Ordering::Relaxed);
+    RENAME_DONE.store(true, Ordering::Release);
+    finish_thread()
+}
+
+extern "C" fn displace_closer() -> ! {
+    let deadline = monotonic_ns() + 2_000_000_000;
+    while !IN_DISPLACE.load(Ordering::Acquire) && monotonic_ns() < deadline {
+        nap_ns(100_000);
+    }
+    CLOSING.store(true, Ordering::Release);
+    close_held();
+    CLOSED.store(true, Ordering::Release);
+    finish_thread()
+}
+
+/// A rename of a missing source over an open file parks the file, fails,
+/// and puts it back; its last close lands in between, so its removal waits
+/// for the rename's names: it must find the file named again and leave it.
+pub fn failed_rename_keeps_closed_file() -> Result<(), String> {
+    for flag in [
+        &IN_DISPLACE,
+        &CLOSING,
+        &CLOSED,
+        &RENAME_DONE,
+        &RENAME_FAILED,
+    ] {
+        flag.store(false, Ordering::Relaxed);
+    }
+    with_slow(|| {
+        put("/slow/f", b"data")?;
+        hold_open("/slow/f")?;
+        *openfile::AFTER_DISPLACE.lock() = Some(displaced_step);
+        let ran = run(&[failing_renamer, displace_closer], 5_000_000_000, || {
+            RENAME_DONE.load(Ordering::Acquire) && CLOSED.load(Ordering::Acquire)
+        });
+        *openfile::AFTER_DISPLACE.lock() = None;
+        ran?;
+        check!(
+            IN_DISPLACE.load(Ordering::Relaxed),
+            "the rename never parked the file"
+        );
+        check!(
+            RENAME_FAILED.load(Ordering::Relaxed),
+            "the rename did not fail with NotFound"
+        );
+        let read = crate::fs::abi_read(ROOT, "/slow/f");
+        check!(
+            read.as_deref() == Ok(b"data".as_slice()),
+            "/slow/f after the failed rename: {read:?}"
+        );
+        let left = hidden_left()?;
+        check!(left.is_empty(), "hidden names left: {left:?}");
+        let pending = openfile::pending_reaps();
+        check!(pending == 0, "{pending} removals pending");
         Ok(())
     })
 }
