@@ -26,10 +26,12 @@ use super::{canonical, forget_name, try_find, Inode};
 use crate::fs::vfs::{FsError, Id, NamesGuard};
 use crate::task::relax::YieldMutex;
 
-/// Hidden names of closed unlinked files whose removal could not take the
-/// names lock (the closing task held another instance's); the next removal
-/// tries them again.
-static PENDING: YieldMutex<Vec<String>> = YieldMutex::named("orphan-reaps", Vec::new());
+/// Closed unlinked files whose hidden name could not be removed yet (the
+/// closing task held another instance's names, or a user-space filesystem
+/// refused a task being killed); the next removal tries them again. Held as
+/// the file, not its name: an `rmdir` may move a parked file before its
+/// removal takes the lock (`rmdir.rs`), and the file knows its name now.
+static PENDING: YieldMutex<Vec<Arc<Inode>>> = YieldMutex::named("orphan-reaps", Vec::new());
 
 /// Source of unique hidden names; never reused within a boot.
 static NEXT_ORPHAN: AtomicU64 = AtomicU64::new(1);
@@ -98,32 +100,75 @@ pub(super) fn orphan(id: Id, inode: &Inode, path: &str) -> Result<Parked, FsErro
 }
 
 /// [`orphan`] for an unlink: a file that closed meanwhile is removed now.
-pub(super) fn orphan_or_remove(id: Id, inode: &Inode, path: &str) -> Result<(), FsError> {
+pub(super) fn orphan_or_remove(id: Id, inode: &Arc<Inode>, path: &str) -> Result<(), FsError> {
     if let Parked::Closed(hidden) = orphan(id, inode, path)? {
-        let _ = crate::fs::abi_unlink_raw(Id::ROOT, &hidden);
+        if !removed(crate::fs::abi_unlink_raw(Id::ROOT, &hidden)) {
+            queue(Arc::clone(inode));
+        }
     }
     Ok(())
 }
 
-/// Remove the hidden name `path` of an unlinked file whose last description
+/// Whether an unlink of a hidden name settled it: gone, or already gone. An
+/// `Io` (a user-space filesystem refusing a task being killed, a failing
+/// disk) leaves the name for a later removal.
+fn removed(result: Result<(), FsError>) -> bool {
+    !matches!(result, Err(FsError::Io))
+}
+
+/// Leave the closed `inode`'s hidden name to the next removal.
+fn queue(inode: Arc<Inode>) {
+    PENDING.lock().push(inode);
+}
+
+/// Remove the hidden name of `inode`, an unlinked file whose last description
 /// closed, under the names of its filesystem, as any name change. A task
 /// being killed still waits for the lock: the name must go. One whose hold
-/// is refused leaves it to the next removal (and tries those left before).
-pub(super) fn reap(path: String) {
-    let mut paths = core::mem::take(&mut *PENDING.lock());
-    paths.push(path);
-    paths.retain(|path| {
-        let fs = crate::fs::nodes::abi_fs_arc(path);
-        match fs.map_or(Ok(None), NamesGuard::exclusive_to_end) {
-            Ok(_names) => {
-                let _ = crate::fs::abi_unlink_raw(Id::ROOT, path);
-                false
-            }
-            Err(_) => true,
+/// is refused, or whose removal fails with `Io`, leaves it to the next
+/// removal (and tries those left before).
+pub(super) fn reap(inode: Arc<Inode>) {
+    let mut files = core::mem::take(&mut *PENDING.lock());
+    files.push(inode);
+    files.retain(|inode| !remove_hidden(inode));
+    if !files.is_empty() {
+        PENDING.lock().append(&mut files);
+    }
+}
+
+/// [`reap`] of one file: true when its hidden name is settled. The name is
+/// read again under the lock: an `rmdir` holding these names may have moved
+/// the file to its mount's root (or back) while this waited, and a mount
+/// change may have put the new name on another instance, whose lock this
+/// then takes instead.
+fn remove_hidden(inode: &Inode) -> bool {
+    loop {
+        let path = inode.path();
+        if path.is_empty() {
+            return true;
         }
-    });
-    if !paths.is_empty() {
-        PENDING.lock().append(&mut paths);
+        let fs = crate::fs::nodes::abi_fs_arc(&path);
+        let Ok(_names) = fs.clone().map_or(Ok(None), NamesGuard::exclusive_to_end) else {
+            return false;
+        };
+        let now = inode.path();
+        if now != path && !one_instance(fs, crate::fs::nodes::abi_fs_arc(&now)) {
+            continue;
+        }
+        if now.is_empty() {
+            return true;
+        }
+        return removed(crate::fs::abi_unlink_raw(Id::ROOT, &now));
+    }
+}
+
+/// Whether `a` and `b` are one filesystem instance (both none counts).
+fn one_instance(
+    a: Option<Arc<dyn crate::fs::vfs::Filesystem>>,
+    b: Option<Arc<dyn crate::fs::vfs::Filesystem>>,
+) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => core::ptr::addr_eq(Arc::as_ptr(&a), Arc::as_ptr(&b)),
+        (a, b) => a.is_none() && b.is_none(),
     }
 }
 
@@ -231,9 +276,19 @@ pub(in crate::fs) fn displace(id: Id, from: &str, to: &str) -> Result<Option<Dis
     let hidden = match orphan(id, &inode, to)? {
         Parked::Open(hidden) => hidden,
         // Closed meanwhile: back under its name, which the rename replaces
-        // as it would any closed file's (and a failed rename keeps).
+        // as it would any closed file's (and a failed rename keeps). If it
+        // cannot go back, the rename takes the free name all the same and
+        // the hidden one is left for removal, as the file is replaced.
         Parked::Closed(hidden) => {
-            crate::fs::abi_rename_raw(Id::ROOT, &hidden, &original)?;
+            if let Err(error) = crate::fs::abi_rename_raw(Id::ROOT, &hidden, &original) {
+                crate::trace::event!(
+                    tracefmt::Channel::Fs,
+                    "UNPARK",
+                    error = alloc::format!("{error:?}").as_str(),
+                    hidden = hidden.as_str(),
+                );
+                queue(inode);
+            }
             return Ok(None);
         }
     };

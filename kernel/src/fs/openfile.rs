@@ -73,6 +73,8 @@ pub(crate) use registry::content_changed;
 #[cfg(lazyos_tests)]
 use registry::find;
 use registry::{release, share_inode, try_find};
+#[cfg(lazyos_tests)]
+pub use rmdir::{MOVED, MOVING, RMDIR_STEP};
 pub(super) use unlink::{
     displace, names_lock, names_shared, native_names_lock, unlink_open, Displaced,
 };
@@ -476,11 +478,10 @@ impl Drop for OpenFile {
     /// The last description of an unlinked file frees it.
     fn drop(&mut self) {
         // `release` decrements before the flag is read: see `unlink::orphan`.
+        // Its name is read under the names lock (`unlink::reap`): an `rmdir`
+        // may move it meanwhile.
         if release(&self.inode, self.role) && self.inode.orphan.load(Ordering::SeqCst) {
-            let path = self.inode.path();
-            if !path.is_empty() {
-                reap(path);
-            }
+            reap(Arc::clone(&self.inode));
         }
     }
 }

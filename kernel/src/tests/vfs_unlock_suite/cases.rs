@@ -98,6 +98,14 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ),
     ("vfs_unlock_killed_close_reaps", orphans::killed_close_reaps),
     (
+        "vfs_unlock_close_before_rmdir_moves",
+        orphans::close_before_rmdir_moves,
+    ),
+    (
+        "vfs_unlock_close_in_refused_rmdir",
+        orphans::close_in_refused_rmdir,
+    ),
+    (
         "vfs_unlock_ext2_created_number_reused",
         on_ext2::created_number_reused,
     ),

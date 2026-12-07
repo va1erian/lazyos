@@ -128,7 +128,7 @@ pub(in crate::fs) fn refuse_text_write(path: &str) -> Result<(), FsError> {
 /// the caller removes this name.
 pub(in crate::fs) fn unlink_text(id: Id, path: &str) -> Result<bool, FsError> {
     if !native_tracked(path) {
-        return Ok(false);
+        return refuse_text_write(path).map(|()| false);
     }
     match running(path)? {
         // Already parked: its name is gone, and what remains is not for
@@ -166,7 +166,9 @@ pub(in crate::fs) fn rmdir_parked(
 /// The legacy layout's ABI root is a copy-up overlay over the native root
 /// volume, whose files the registry never holds; there a native name change
 /// leaves the registry alone rather than parking a file by an ABI name on
-/// another instance, which its names lock would refuse every time.
+/// another instance, which its names lock would refuse every time. It
+/// cannot park a running program there either, so it refuses to take that
+/// name away (`ETXTBSY`) rather than free a file still mapped.
 fn native_tracked(path: &str) -> bool {
     crate::fs::nodes::tables_agree(path)
 }
@@ -178,7 +180,7 @@ pub(in crate::fs) struct NativeRename(Option<Displaced>);
 /// program, move it out of the way as [`super::displace`] does.
 pub(in crate::fs) fn displace_text(id: Id, from: &str, to: &str) -> Result<NativeRename, FsError> {
     if !native_tracked(to) {
-        return Ok(NativeRename(None));
+        return refuse_text_write(to).map(|()| NativeRename(None));
     }
     match running(to)? {
         Some(_) => super::displace(id, from, to).map(NativeRename),

@@ -32,6 +32,8 @@ pub(in crate::fs) fn rmdir(id: Id, path: &str) -> Result<(), FsError> {
     let Some(root) = root.filter(|root| *root != dir && only(&dir, &parked)) else {
         return rmdir_raw(id, &dir);
     };
+    #[cfg(lazyos_tests)]
+    step(MOVING);
     let mut moved: Vec<(Arc<Inode>, String)> = Vec::new();
     for inode in parked {
         let from = inode.path();
@@ -43,11 +45,33 @@ pub(in crate::fs) fn rmdir(id: Id, path: &str) -> Result<(), FsError> {
         inode.set_key(to);
         moved.push((inode, from));
     }
+    #[cfg(lazyos_tests)]
+    step(MOVED);
     let result = rmdir_raw(id, &dir);
     if result.is_err() {
         unpark(moved);
     }
     result
+}
+
+/// [`RMDIR_STEP`]'s stages: the parked files are about to move to the
+/// mount's root, or have moved and the directory is about to go.
+#[cfg(lazyos_tests)]
+pub const MOVING: u8 = 0;
+#[cfg(lazyos_tests)]
+pub const MOVED: u8 = 1;
+
+/// Run at each of [`rmdir`]'s stages, its names held (the suite).
+#[cfg(lazyos_tests)]
+pub static RMDIR_STEP: crate::task::relax::YieldMutex<Option<fn(u8)>> =
+    crate::task::relax::YieldMutex::named("rmdir-step", None);
+
+#[cfg(lazyos_tests)]
+fn step(stage: u8) {
+    let hook = *RMDIR_STEP.lock();
+    if let Some(hook) = hook {
+        hook(stage);
+    }
 }
 
 fn rmdir_raw(id: Id, dir: &str) -> Result<(), FsError> {

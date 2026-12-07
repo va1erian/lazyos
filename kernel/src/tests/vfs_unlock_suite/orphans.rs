@@ -9,7 +9,7 @@
 //!   the volume's names (`killed_close_reaps`): its removal must wait for
 //!   the lock, not give up.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use super::threads::{finish_thread, nap_ns, run};
 use super::*;
@@ -165,4 +165,100 @@ pub fn killed_close_reaps() -> Result<(), String> {
         check!(pending == 0, "{pending} removals pending");
         Ok(())
     })
+}
+
+const OTHER: Id = Id::new(2000, 2000);
+
+/// Which [`openfile::RMDIR_STEP`] stage the closer runs in, and who removes.
+static STAGE: AtomicU8 = AtomicU8::new(openfile::MOVING);
+static AS_OTHER: AtomicBool = AtomicBool::new(false);
+static IN_STEP: AtomicBool = AtomicBool::new(false);
+static RMDIR_DONE: AtomicBool = AtomicBool::new(false);
+static RMDIR_OK: AtomicBool = AtomicBool::new(false);
+
+/// Inside the `rmdir`, its names held: let the closer close, and give it
+/// time to read the file's name and wait for the names.
+fn rmdir_step(stage: u8) {
+    if stage != STAGE.load(Ordering::Relaxed) {
+        return;
+    }
+    IN_STEP.store(true, Ordering::Release);
+    let deadline = monotonic_ns() + 2_000_000_000;
+    while !CLOSING.load(Ordering::Acquire) && monotonic_ns() < deadline {
+        nap_ns(100_000);
+    }
+    nap_ns(50_000_000);
+}
+
+extern "C" fn remover() -> ! {
+    let id = if AS_OTHER.load(Ordering::Relaxed) {
+        OTHER
+    } else {
+        ROOT
+    };
+    let removed = crate::fs::abi_rmdir(id, "/slow/p/d");
+    RMDIR_OK.store(removed.is_ok(), Ordering::Relaxed);
+    RMDIR_DONE.store(true, Ordering::Release);
+    finish_thread()
+}
+
+extern "C" fn step_closer() -> ! {
+    let deadline = monotonic_ns() + 2_000_000_000;
+    while !IN_STEP.load(Ordering::Acquire) && monotonic_ns() < deadline {
+        nap_ns(100_000);
+    }
+    CLOSING.store(true, Ordering::Release);
+    close_held();
+    CLOSED.store(true, Ordering::Release);
+    finish_thread()
+}
+
+/// `p/d` holding only a parked open file, whose last close runs inside an
+/// `rmdir` of it at `stage`: no hidden name is left anywhere.
+fn close_in_rmdir(stage: u8, as_other: bool) -> Result<(), String> {
+    for flag in [&IN_STEP, &CLOSING, &CLOSED, &RMDIR_DONE, &RMDIR_OK] {
+        flag.store(false, Ordering::Relaxed);
+    }
+    STAGE.store(stage, Ordering::Relaxed);
+    AS_OTHER.store(as_other, Ordering::Relaxed);
+    with_slow(|| {
+        // `p` is the root's 0755: another user may not remove `p/d`.
+        crate::fs::abi_mkdir(ROOT, "/slow/p", 0o755).map_err(err)?;
+        crate::fs::abi_mkdir(ROOT, "/slow/p/d", 0o777).map_err(err)?;
+        put("/slow/p/d/f", b"data")?;
+        hold_open("/slow/p/d/f")?;
+        crate::fs::abi_unlink(ROOT, "/slow/p/d/f").map_err(err)?;
+        *openfile::RMDIR_STEP.lock() = Some(rmdir_step);
+        let ran = run(&[remover, step_closer], 5_000_000_000, || {
+            RMDIR_DONE.load(Ordering::Acquire) && CLOSED.load(Ordering::Acquire)
+        });
+        *openfile::RMDIR_STEP.lock() = None;
+        ran?;
+        check!(
+            IN_STEP.load(Ordering::Relaxed),
+            "the rmdir never reached its step"
+        );
+        let ok = RMDIR_OK.load(Ordering::Relaxed);
+        check!(ok != as_other, "the rmdir answered ok={ok}");
+        let mut left = hidden_left()?;
+        if let Ok(entries) = crate::fs::abi_readdir(ROOT, "/slow/p/d") {
+            left.extend(entries.into_iter().map(|entry| entry.name));
+        }
+        check!(left.is_empty(), "hidden names left: {left:?}");
+        let pending = openfile::pending_reaps();
+        check!(pending == 0, "{pending} removals pending");
+        Ok(())
+    })
+}
+
+/// The last close lands after the `rmdir` collected the parked file and
+/// before it moved it to the mount's root.
+pub fn close_before_rmdir_moves() -> Result<(), String> {
+    close_in_rmdir(openfile::MOVING, false)
+}
+
+/// The last close lands while a refused `rmdir` has the parked file at the
+/// mount's root, before it moves it back.
+pub fn close_in_refused_rmdir() -> Result<(), String> {
+    close_in_rmdir(openfile::MOVED, true)
 }
