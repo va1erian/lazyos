@@ -4,6 +4,7 @@
 //! on screen).
 
 use std::io::{Read, Write};
+use std::time::{Duration, Instant};
 use xui_app::trace::{self, Channel};
 
 use xui_core::app::Ui;
@@ -11,8 +12,52 @@ use xui_core::app::Ui;
 use super::blink::PERIOD_MS;
 use super::evidence::is_prompt;
 use super::scroll::{anchored, apply, Move};
+use super::timers::Timers;
 use super::view::max_offset;
 use super::{Msg, Terminal, FLUSH_MILLIS, INPUT_CHUNK};
+
+/// The most bytes one drain of the pty takes (a read may pass it by less than
+/// one 4 KiB chunk). The engine parses what a drain returns after the read,
+/// outside [`DRAIN_BUDGET`], so the byte cap is what bounds that parse:
+/// 64 KiB is a few milliseconds, where 256 KiB was not.
+const DRAIN_BYTES: usize = 64 * 1024;
+/// The longest one drain of the pty reads.
+const DRAIN_BUDGET: Duration = Duration::from_millis(8);
+/// How soon a drain a cap cut short continues.
+const DRAIN_MORE_MILLIS: u32 = 1;
+
+#[cfg(test)]
+#[path = "drain_tests.rs"]
+mod drain_tests;
+
+/// Read `reader` until it would block, it ends, `max_bytes` are in or
+/// `budget` has run. EOF or a hard error sets `hung_up`. The flag is `true`
+/// when a cap ended the read, so more output may be waiting.
+fn drain_from(
+    reader: &mut impl Read,
+    hung_up: &mut bool,
+    max_bytes: usize,
+    budget: Duration,
+) -> (Vec<u8>, bool) {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let start = Instant::now();
+    loop {
+        if *hung_up {
+            return (out, false);
+        }
+        if out.len() >= max_bytes || start.elapsed() >= budget {
+            return (out, true);
+        }
+        match reader.read(&mut chunk) {
+            Ok(0) => *hung_up = true,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return (out, false),
+            // `EIO`: every slave descriptor closed, the shell is gone.
+            Err(_) => *hung_up = true,
+        }
+    }
+}
 
 impl Terminal {
     /// Write to the pty without touching the view (answers to queries). What
@@ -119,20 +164,34 @@ impl Terminal {
             .map_or(self.term.borrow().rows(), |layout| layout.visible)
     }
 
-    /// Drain the master without blocking; return the bytes read.
-    pub(super) fn drain(&mut self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut chunk = [0u8; 4096];
-        while !self.hung_up {
-            match self.master.file().read(&mut chunk) {
-                Ok(0) => self.hung_up = true,
-                Ok(n) => out.extend_from_slice(&chunk[..n]),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                // `EIO`: every slave descriptor closed, the shell is gone.
-                Err(_) => self.hung_up = true,
-            }
+    /// Drain the master and feed what it read to the engine. A drain a cap
+    /// cut short continues on [`DRAIN_MORE_MILLIS`] ([`Msg::DrainMore`],
+    /// which only drains): a compositor client's level-triggered pty watch
+    /// would usually wake the loop first, but the display owner has no
+    /// watch and a client's can fail at its next park.
+    pub(super) fn pump_pty(&mut self, ui: &mut Ui<Msg>) {
+        let (bytes, more) = self.drain();
+        if more {
+            Timers::start(&self.timers.more, ui, DRAIN_MORE_MILLIS);
+        } else {
+            Timers::stop(&self.timers.more, ui);
         }
-        out
+        if !bytes.is_empty() {
+            self.output(ui, &bytes);
+        }
+    }
+
+    /// Drain the master without blocking, for at most [`DRAIN_BYTES`] or
+    /// [`DRAIN_BUDGET`]: a program flooding the pty must not starve input and
+    /// painting or grow the buffer without bound. The flag says a cap cut
+    /// the read short.
+    pub(super) fn drain(&mut self) -> (Vec<u8>, bool) {
+        drain_from(
+            &mut self.master.file(),
+            &mut self.hung_up,
+            DRAIN_BYTES,
+            DRAIN_BUDGET,
+        )
     }
 
     /// Output arrived: feed the engine, answer its queries, report the

@@ -53,6 +53,10 @@ pub enum DeskMsg {
     /// The scan worker finished a look at the desktop folder
     /// ([`super::deskdir::Scanner`]).
     Scanned(Box<super::deskscan::Outcome>),
+    /// The wallpaper worker finished loading a picture.
+    Wallpaper(Box<super::wallpaper::Loaded>),
+    /// The worker that copied or moved dropped files finished.
+    Dropped(Box<xui_explorer::std_platform::DropReport>),
 }
 
 /// The desktop window's app.
@@ -248,14 +252,43 @@ impl DesktopApp {
     /// Apply the settings just read: the picture (loaded when its path
     /// changed), then the colours, with label ink that reads on the picture.
     fn retheme(&mut self, ui: &Ui<DeskMsg>) {
-        let feed = self.ctx.theme.borrow();
         let s = self.ctx.scale();
         let screen = (self.ctx.screen.0 * s, self.ctx.screen.1 * s);
-        if self.wallpaper.sync(feed.wallpaper(), screen, self.labels) {
+        let path = self.ctx.theme.borrow().wallpaper().to_owned();
+        let (request, cleared) = self.wallpaper.sync(&path, screen, self.labels);
+        if cleared {
+            self.ctx.backend.set_backdrop(ui.window(), None);
+        }
+        if let Some(request) = request {
+            start_wallpaper(request, ui);
+        }
+        self.apply_theme(ui);
+    }
+
+    /// A worker's picture: paint it and re-ink the labels for it, then start
+    /// the newer one that waited for this worker.
+    fn wallpaper_loaded(&mut self, loaded: super::wallpaper::Loaded, ui: &Ui<DeskMsg>) {
+        let (changed, next) = self.wallpaper.finish(loaded);
+        if let Some(request) = next {
+            start_wallpaper(request, ui);
+        }
+        if changed {
             self.ctx
                 .backend
                 .set_backdrop(ui.window(), self.wallpaper.image());
+            let was_dark = self.dark;
+            self.apply_theme(ui);
+            // The icons were built for the old ink (`retheme` ran before
+            // this answer): pick their light or dark set again.
+            if self.dark != was_dark {
+                self.rebuild_icons(ui);
+            }
         }
+    }
+
+    /// The colours, with label ink that reads on the picture.
+    fn apply_theme(&mut self, ui: &Ui<DeskMsg>) {
+        let feed = self.ctx.theme.borrow();
         self.dark = self
             .wallpaper
             .dark()
@@ -355,6 +388,8 @@ impl App for DesktopApp {
                 self.launch(index);
             }
             DeskMsg::Selection => self.selection_changed(),
+            DeskMsg::Dropped(report) => self.ctx.drop_done(*report),
+            DeskMsg::Wallpaper(loaded) => self.wallpaper_loaded(*loaded, ui),
             DeskMsg::Scanned(outcome) => {
                 self.ctx.scan_done(*outcome);
                 if self.ctx.icons_changed.replace(false) {
@@ -363,6 +398,24 @@ impl App for DesktopApp {
             }
         }
     }
+}
+
+/// Decode a wallpaper on a worker: reading and decoding a picture is far too
+/// long for the UI thread, and the old picture (or the plain colour) stays
+/// until the answer. A worker that cannot run answers with the failure.
+fn start_wallpaper(request: super::wallpaper::Request, ui: &Ui<DeskMsg>) {
+    let stamp = request.stamp();
+    xui_work::spawn(
+        &ui.proxy(),
+        "wallpaper",
+        move || request.run(),
+        move |answer| {
+            let loaded = answer.unwrap_or_else(|failed| {
+                super::wallpaper::Loaded::failed(stamp, failed.to_string())
+            });
+            DeskMsg::Wallpaper(Box::new(loaded))
+        },
+    );
 }
 
 /// Create the taskbar panel at the bottom of the screen. A failure (an older

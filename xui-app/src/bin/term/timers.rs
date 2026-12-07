@@ -2,8 +2,8 @@
 //! 1 s safety net aside), so an idle Terminal costs no frames: the autoscroll
 //! while a drag is past the edge, the input retry while the pty is full, the
 //! cursor blink while someone is there, the size badge for a second after a
-//! resize, the synchronized-update hold, the bell's flash and the find scan
-//! while it has rows left.
+//! resize, the synchronized-update hold, the bell's flash, the find scan
+//! while it has rows left and the rest of a drain a cap cut short.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -22,6 +22,8 @@ pub struct Timers {
     pub sync: Rc<Cell<Option<TimerId>>>,
     pub flash: Rc<Cell<Option<TimerId>>>,
     pub scan: Rc<Cell<Option<TimerId>>>,
+    /// The rest of a pty drain a cap cut short.
+    pub more: Rc<Cell<Option<TimerId>>>,
 }
 
 impl Timers {
@@ -42,6 +44,8 @@ impl Timers {
             Msg::FlashOff
         } else if is(&self.scan) {
             Msg::FindScan
+        } else if is(&self.more) {
+            Msg::DrainMore
         } else {
             Msg::Tick
         }

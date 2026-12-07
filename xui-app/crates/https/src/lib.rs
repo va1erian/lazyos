@@ -8,6 +8,7 @@
 //! it; it names no xui type and no LazyOS crate but `fhs` (paths only).
 
 mod http;
+mod policy;
 mod resolve;
 pub mod roots;
 mod tls;

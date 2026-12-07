@@ -4,8 +4,10 @@
 //! (docs/ai-agent-plan.md §5.2).
 //!
 //! One [`Http`] belongs to one thread: on LazyOS a thread's sockets are its
-//! own (`docs/tls-plan.md` §4.2), so an `Http` is not `Sync` on purpose and a
-//! connection is never pooled or moved.
+//! own (`docs/tls-plan.md` §4.2), so an `Http` is neither `Send` nor `Sync` on
+//! purpose and a connection never moves to another thread. Its request agent
+//! keeps a few idle connections per host for that thread's next requests;
+//! the streaming agent keeps none.
 
 use std::io::{self, Read};
 use std::marker::PhantomData;
@@ -17,6 +19,7 @@ use ureq::http;
 use ureq::unversioned::transport::{Connector, TcpConnector};
 use ureq::{Agent, Error};
 
+pub use crate::policy::{Policy, REFUSED};
 use crate::resolve::InlineResolver;
 pub use crate::tls::Watch;
 use crate::tls::{self, LazyConfig, TlsConnector};
@@ -40,69 +43,6 @@ const OWN_HEADERS: &[&str] = &[
     "transfer-encoding",
     "upgrade",
 ];
-
-/// Starts the message of a request the [`Policy`] refused, so a caller can
-/// tell a refusal from a network failure.
-pub const REFUSED: &str = "refused: ";
-
-/// Which URLs a client may request. The default is LazySky's: any host,
-/// `http` or `https`. LazyAgent's is [`Policy::https_hosts`].
-#[derive(Clone, Debug, Default)]
-pub struct Policy {
-    /// `None` allows every host. An entry is a bare host (port 443 only) or
-    /// `host:port` (that port only).
-    hosts: Option<Vec<String>>,
-}
-
-impl Policy {
-    /// `https` only, to the listed hosts only.
-    pub fn https_hosts(hosts: &[&str]) -> Policy {
-        Policy {
-            hosts: Some(hosts.iter().map(|h| h.to_ascii_lowercase()).collect()),
-        }
-    }
-
-    /// Whether `url` may be requested. A refusal says why, in words.
-    pub fn check(&self, url: &str) -> Result<(), String> {
-        let uri: http::Uri = url
-            .parse()
-            .map_err(|_| format!("not a usable URL: {url}"))?;
-        let scheme = uri.scheme_str().unwrap_or("").to_ascii_lowercase();
-        let Some(allowed) = &self.hosts else {
-            return match scheme.as_str() {
-                "http" | "https" => Ok(()),
-                _ => Err(format!("cannot fetch {url} (only http and https)")),
-            };
-        };
-        let authority = uri
-            .authority()
-            .ok_or_else(|| format!("not a usable URL: {url}"))?;
-        let shown = authority.as_str().rsplit('@').next().unwrap_or("");
-        if scheme != "https" {
-            return Err(format!("{REFUSED}{shown}: only https is allowed"));
-        }
-        if authority.as_str().contains('@') {
-            return Err(format!(
-                "{REFUSED}{shown}: a URL with a user name is refused"
-            ));
-        }
-        let host = authority.host().to_ascii_lowercase();
-        let port = authority.port_u16().unwrap_or(443);
-        let ok = allowed.iter().any(|entry| match entry.rsplit_once(':') {
-            Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
-                h == host && p.parse() == Ok(port)
-            }
-            _ => *entry == host && port == 443,
-        });
-        if ok {
-            Ok(())
-        } else {
-            Err(format!(
-                "{REFUSED}{shown}: this host is not on the allowed list"
-            ))
-        }
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct HttpOptions {
@@ -178,7 +118,12 @@ impl Read for StreamResponse {
 }
 
 pub struct Http {
+    /// `GET`s, over idle connections kept per host.
     agent: Agent,
+    /// Requests with a body, always on a fresh connection: one that met a
+    /// pooled connection the server had just closed could not safely be
+    /// sent again.
+    fresh_agent: Agent,
     /// The same connector with no body or response timeout: the [`Watch`]
     /// bounds a stream instead.
     stream_agent: Agent,
@@ -187,12 +132,31 @@ pub struct Http {
     _thread: PhantomData<*const ()>,
 }
 
+/// Idle connections kept: one. An `Http` sends one request at a time, so
+/// one kept connection carries a thread's run of requests to a host; and a
+/// client may hold several `Http`s (LazySky has eight), each pooled socket is
+/// one of the kernel's 64 and holds netd buffers, and ureq closes an expired
+/// one only when that `Http` is next used.
+const IDLE_PER_HOST: usize = 1;
+const IDLE_TOTAL: usize = 1;
+/// The oldest idle connection reused: under the shortest keep-alive common
+/// servers grant (Apache's 5 s), so a reuse seldom meets a server's close.
+const MAX_IDLE_AGE: Duration = Duration::from_secs(4);
+
 impl Http {
     pub fn new(roots: Roots, options: HttpOptions) -> Http {
         let tls = Arc::new(LazyConfig::new(roots));
         // Both agents share one lazily made TLS configuration.
         let connector = || ().chain(TcpConnector::default()).chain(TlsConnector::new(tls.clone()));
-        let config = |recv: Option<Duration>| {
+        // Idle connections are kept per host so a feed's many requests to
+        // one server skip the TCP and TLS handshakes. ureq closes the expired
+        // ones only when the agent is next used, so a quiet thread holds at
+        // most `IDLE_TOTAL` until then. An `Http` is not
+        // `Send`, so its pool is only ever used by the thread that owns it:
+        // that thread opened every pooled socket itself, whatever the
+        // platform does with descriptor tables. The streaming agent keeps
+        // none: a long response leaves nothing worth pooling.
+        let config = |recv: Option<Duration>, idle_per_host: usize| {
             Agent::config_builder()
                 .http_status_as_error(false)
                 .max_redirects(0)
@@ -206,14 +170,20 @@ impl Http {
                 .timeout_send_body(Some(options.read_timeout))
                 .timeout_recv_response(recv)
                 .timeout_recv_body(recv)
-                .max_idle_connections(0)
-                .max_idle_connections_per_host(0)
+                .max_idle_connections(if idle_per_host == 0 { 0 } else { IDLE_TOTAL })
+                .max_idle_connections_per_host(idle_per_host)
+                .max_idle_age(MAX_IDLE_AGE)
                 .build()
         };
-        let stream_agent = Agent::with_parts(config(None), connector(), InlineResolver);
+        let stream_agent = Agent::with_parts(config(None, 0), connector(), InlineResolver);
         Http {
             agent: Agent::with_parts(
-                config(Some(options.read_timeout)),
+                config(Some(options.read_timeout), IDLE_PER_HOST),
+                connector(),
+                InlineResolver,
+            ),
+            fresh_agent: Agent::with_parts(
+                config(Some(options.read_timeout), 0),
                 connector(),
                 InlineResolver,
             ),
@@ -311,7 +281,12 @@ impl Http {
         body: Option<&[u8]>,
     ) -> Result<Response, String> {
         let host = host_of(url);
-        let response = self.run(&self.agent, method, url, headers, body)?;
+        let agent = if body.is_none() {
+            &self.agent
+        } else {
+            &self.fresh_agent
+        };
+        let response = self.run(agent, method, url, headers, body)?;
         let (parts, mut body) = response.into_parts();
         let mut bytes = Vec::new();
         // One byte past the cap tells "exactly at the cap" from "over it".
@@ -345,7 +320,50 @@ impl Http {
     ) -> Result<http::Response<ureq::Body>, String> {
         let host = host_of(url);
         self.options.policy.check(url)?;
-        let mut builder = http::Request::builder().method(method).uri(url);
+        // A pooled connection the server closed just as it was reused fails
+        // with a reset or an early end: a `GET` is safe to send again, on a
+        // fresh one (the failed connection is not returned to the pool). A
+        // refusal or a timeout is the server's answer and is not repeated.
+        // ureq does not say whether the connection was pooled, so a new one
+        // the server reset is also tried once more.
+        let retries = usize::from(method == http::Method::GET && body.is_none());
+        let mut result = self.send_once(agent, &method, url, headers, body)?;
+        for _ in 0..retries {
+            if !matches!(&result, Err(Error::Io(e)) if closed_under_us(e.kind())) {
+                break;
+            }
+            // The pool held only the connection that failed, which ureq
+            // dropped: this one is new, and is kept for the next request.
+            result = self.send_once(agent, &method, url, headers, body)?;
+        }
+        result.map_err(|e| {
+            // The kept DNS answer may be what failed: look it up again. A
+            // server that was reached and only slow keeps its answer.
+            if address_suspect(&e) {
+                if let Some(name) = url
+                    .parse::<http::Uri>()
+                    .ok()
+                    .as_ref()
+                    .and_then(http::Uri::host)
+                {
+                    crate::resolve::forget(name);
+                }
+            }
+            describe(e, &host)
+        })
+    }
+
+    /// Builds the request and sends it once; `Err` only for a request that
+    /// cannot be built.
+    fn send_once(
+        &self,
+        agent: &Agent,
+        method: &http::Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+    ) -> Result<Result<http::Response<ureq::Body>, Error>, String> {
+        let mut builder = http::Request::builder().method(method.clone()).uri(url);
         let mut has_agent = false;
         for (name, value) in headers {
             let lower = name.to_ascii_lowercase();
@@ -359,11 +377,10 @@ impl Http {
             builder = builder.header("user-agent", self.options.user_agent.as_str());
         }
         let bad = |e: http::Error| format!("not a usable request for {url}: {e}");
-        let result = match body {
+        Ok(match body {
             Some(bytes) => agent.run(builder.body(bytes).map_err(bad)?),
             None => agent.run(builder.body(()).map_err(bad)?),
-        };
-        result.map_err(|e| describe(e, &host))
+        })
     }
 }
 
@@ -408,6 +425,30 @@ fn host_of(url: &str) -> String {
         .to_string()
 }
 
+/// Whether `error` may come from a stale address: anything but a server that
+/// was reached and was slow (a TLS failure or a reset can be a different
+/// machine now holding the old address).
+fn address_suspect(error: &Error) -> bool {
+    use ureq::Timeout;
+    !matches!(
+        error,
+        Error::Timeout(
+            Timeout::SendRequest | Timeout::SendBody | Timeout::RecvResponse | Timeout::RecvBody
+        )
+    )
+}
+
+/// Whether an I/O error is how a connection the server had closed fails.
+fn closed_under_us(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::UnexpectedEof
+    )
+}
+
 /// Why a request got no response, in words a status line can show.
 fn describe(error: Error, host: &str) -> String {
     match error {
@@ -426,38 +467,5 @@ fn describe(error: Error, host: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hosts_are_named_for_messages() {
-        assert_eq!(host_of("https://bsky.social/xrpc/x?a=b"), "bsky.social");
-        assert_eq!(host_of("http://127.0.0.1:8080"), "127.0.0.1:8080");
-    }
-
-    #[test]
-    fn redirects_are_followed_only_to_https_or_a_path_on_the_same_server() {
-        let from = "https://video.bsky.app/watch/x/thumbnail.jpg?a=1";
-        let go = |status, location| redirect_target(from, status, location);
-        assert_eq!(
-            go(302, "https://cdn.example/t.jpg").as_deref(),
-            Some("https://cdn.example/t.jpg")
-        );
-        assert_eq!(
-            go(301, "/other/t.jpg").as_deref(),
-            Some("https://video.bsky.app/other/t.jpg")
-        );
-        assert_eq!(go(200, "https://cdn.example/t.jpg"), None, "not a redirect");
-        assert_eq!(go(302, "http://cdn.example/t.jpg"), None, "no downgrade");
-        assert_eq!(go(302, "//evil.example/t.jpg"), None, "scheme-relative");
-        assert_eq!(go(302, "ftp://evil.example/t"), None);
-        assert_eq!(go(304, "/x"), None);
-    }
-
-    #[test]
-    fn other_schemes_are_refused_before_the_network() {
-        let http = Http::new(Roots::Pem(Arc::default()), HttpOptions::default());
-        let err = http.get("ftp://example.org/x", &[]).unwrap_err();
-        assert!(err.contains("only http and https"), "{err}");
-    }
-}
+#[path = "http_tests.rs"]
+mod tests;

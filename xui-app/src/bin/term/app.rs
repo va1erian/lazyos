@@ -122,10 +122,7 @@ impl App for Terminal {
     fn update(&mut self, msg: Msg, ui: &mut Ui<Msg>) {
         match msg {
             Msg::Tick => {
-                let bytes = self.drain();
-                if !bytes.is_empty() {
-                    self.output(ui, &bytes);
-                }
+                self.pump_pty(ui);
                 if let Some(conf) = self.follower.poll() {
                     self.apply_conf(ui, conf);
                 }
@@ -140,6 +137,8 @@ impl App for Terminal {
                     self.finish(ui);
                 }
             }
+            // A hang-up is finished by the next Tick, the one place that does.
+            Msg::DrainMore => self.pump_pty(ui),
             Msg::Autoscroll => self.autoscroll(ui),
             Msg::Flush => self.flush_out(),
             Msg::Blink => self.blink_tick(ui),

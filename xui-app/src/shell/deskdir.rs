@@ -20,16 +20,58 @@
 
 use crate::trace::{self, Channel};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lazyshell::desktop::folder::{Item, Kind};
 use lazyshell::menu::{listed_hidden, Listed};
 use xui_core::app::Proxy;
-use xui_explorer::std_platform::{drop_into, Intent};
+use xui_explorer::std_platform::{drop_into, DropReport, Intent};
 
 use super::ctx::Ctx;
+use xui_work::{Queue, Sink};
+
 use super::deskscan::{scan, DirStamp, Job, Outcome, Scanner, Stamp};
 use super::desktop::DeskMsg;
 use super::services;
+
+/// One drop to carry out.
+#[derive(Clone)]
+pub struct DropJob {
+    paths: Vec<PathBuf>,
+    dir: PathBuf,
+    intent: Intent,
+}
+
+impl DropJob {
+    fn run(&self) -> DropReport {
+        drop_into(&self.paths, &self.dir, self.intent)
+    }
+}
+
+/// The drop worker's handler. A panic answers as a failure where it unwinds
+/// (host tests); a release build aborts on panic, so there it ends the shell.
+fn run_drop(job: DropJob) -> DeskMsg {
+    let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
+        .unwrap_or_else(|_| DropReport {
+            failed: vec![(job.dir.clone(), String::from("the copy panicked"))],
+            ..DropReport::default()
+        });
+    DeskMsg::Dropped(Box::new(report))
+}
+
+/// Start the drop worker. Its answers go to whichever desktop window
+/// `to` names when one finishes; one for a window being rebuilt is lost (the
+/// next scan shows the folder anyway), and the worker lives on.
+fn start_drops(to: &Arc<Mutex<Option<Proxy<DeskMsg>>>>) -> Option<Queue<DropJob>> {
+    let to = Arc::clone(to);
+    let sink = Sink::from_fn(move |msg: DeskMsg| {
+        if let Some(proxy) = to.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+            let _ = proxy.send(msg);
+        }
+        true
+    });
+    Queue::start(&sink, "desk-drop", run_drop).ok()
+}
 
 /// What the shell last saw of the folder.
 #[derive(Default)]
@@ -45,6 +87,14 @@ pub struct Watch {
     /// The worker that scans the folder off the UI thread, once the desktop
     /// window exists (before it, [`Ctx::reload_desktop`] scans inline).
     scanner: Option<Scanner>,
+    /// The one worker that copies dropped files, in order: two drops of the
+    /// same file at once would race for the same free name in the folder.
+    /// It lives as long as the shell, so a rebuilt desktop window never runs
+    /// a second one beside a drop still copying.
+    drops: Option<Queue<DropJob>>,
+    /// The desktop window the drop worker answers to, re-pointed when the
+    /// window is rebuilt (`None` before the first one).
+    drop_to: Arc<Mutex<Option<Proxy<DeskMsg>>>>,
     /// A scan is out; its answer arrives as [`DeskMsg::Scanned`].
     busy: bool,
     /// A registry re-read was asked for while a scan ran: run it when the
@@ -187,6 +237,10 @@ impl Ctx {
     /// Start the scan worker on the desktop window's proxy.
     pub fn start_scanner(&self, proxy: Proxy<DeskMsg>) {
         let mut desk = self.desk.borrow_mut();
+        *desk.drop_to.lock().unwrap_or_else(PoisonError::into_inner) = Some(proxy.clone());
+        if desk.drops.is_none() {
+            desk.drops = start_drops(&desk.drop_to);
+        }
         desk.scanner = Scanner::start(proxy);
         // A scan the previous worker never answered (the window was rebuilt).
         desk.busy = false;
@@ -248,7 +302,27 @@ impl Ctx {
             ctrl: held.ctrl,
             shift: held.shift,
         };
-        let report = drop_into(paths, &dir, intent);
+        // Copying or moving files is I/O of any size: the drop worker does
+        // it, one drop at a time, and `drop_done` hears the answer. Without
+        // a worker (the desktop is not up yet) it runs here.
+        let job = DropJob {
+            paths: paths.to_vec(),
+            dir,
+            intent,
+        };
+        let queued = self
+            .desk
+            .borrow()
+            .drops
+            .as_ref()
+            .map(|queue| queue.send(job.clone()));
+        if queued != Some(true) {
+            self.drop_done(job.run());
+        }
+    }
+
+    /// A drop finished: say what it did and show the folder as it is now.
+    pub fn drop_done(&self, report: DropReport) {
         for (path, error) in &report.failed {
             trace::line!(
                 Channel::Shell,
