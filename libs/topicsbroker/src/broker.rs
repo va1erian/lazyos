@@ -267,9 +267,6 @@ impl<B: Copy> Broker<B> {
                 matched += 1;
                 let sub = &mut self.subscriptions[index];
                 sub.matched += 1;
-                if core::mem::take(&mut sub.rearm) {
-                    sub.rung = false;
-                }
                 self.deliver(index, event.clone());
             }
         }
@@ -323,15 +320,13 @@ impl<B: Copy> Broker<B> {
     /// Where `client`'s subscription `id` is, or why it is not theirs: the
     /// slot and the tenant must both be the creator's, so a task that reuses
     /// an exited one's slot as another tenant cannot touch its subscriptions.
-    /// The uid is not compared: it groups quotas, it does not own anything.
     pub fn index_of(&self, id: u64, client: Client) -> Result<usize, Refusal> {
         let index = self
             .subscriptions
             .iter()
             .position(|sub| sub.id == id)
             .ok_or(Refusal::NotFound)?;
-        let sub = &self.subscriptions[index];
-        if sub.owner != client.slot || sub.tenant != client.tenant {
+        if self.subscriptions[index].client() != client {
             return Err(Refusal::NotOwner);
         }
         Ok(index)

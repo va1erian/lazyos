@@ -173,7 +173,6 @@ fn serve() -> messenger::Result<()> {
         };
         if message.interface_id() == topics_client::INTERFACE {
             serve_topic(&endpoint, &mut broker, &message);
-            rearm.settle(&mut broker);
         } else {
             let reply = match registry::serve_request(&message.parcel, message.sender) {
                 Ok(reply) => reply,
@@ -190,6 +189,8 @@ fn serve() -> messenger::Result<()> {
                 }
             }
         }
+        // A steady stream of messages must not starve the backoff's timeout.
+        rearm.settle(&mut broker);
         // Consume a self-soak reply with a reused buffer: `await_reply` would
         // allocate a fresh 16 KiB one per cycle, which is exactly what this
         // soak exists to keep off the serve path. The reply is already queued.

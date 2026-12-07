@@ -289,25 +289,19 @@ pub(super) fn serve_topic(
     broker: &mut Broker,
     message: &messenger::Message,
 ) {
-    let refused = if message.method() == generated::METHOD_BELL {
-        serve_bell(endpoint, broker, message)
+    if message.method() == generated::METHOD_BELL {
+        serve_bell(endpoint, broker, message);
     } else {
-        serve_request(endpoint, broker, message)
-    };
-    // Bells a refused reply deferred re-arm after another client's turn,
-    // unless this turn was refused too (no refusal ping-pong).
-    broker.rearm_deferred(sender_of(message), refused);
+        serve_request(endpoint, broker, message);
+    }
     ring_bells(broker);
 }
 
-/// Serve one request; `true` when the kernel refused one of its replies (a
-/// refusal other than a vanished caller, see `reply.rs`).
 fn serve_request(
     endpoint: &messenger::Endpoint,
     broker: &mut Broker,
     message: &messenger::Message,
-) -> bool {
-    let mut refused = false;
+) {
     let served = if message.method() == generated::METHOD_NEXTEVENT {
         pull(broker, message)
     } else {
@@ -332,15 +326,12 @@ fn serve_request(
             // takes the same event. (A parked pull left its bell unrung, so
             // a failed wake is rung for at the end of this turn.)
             for wake in outcome.wakes {
-                match reply::send(endpoint, wake.txn, &wake.parcel, "wake") {
-                    Reply::Delivered => broker.commit(wake.subscription, wake.sequence),
-                    Reply::Refused => refused = true,
-                    Reply::Gone => {}
+                if reply::send(endpoint, wake.txn, &wake.parcel, "wake") == Reply::Delivered {
+                    broker.commit(wake.subscription, wake.sequence);
                 }
             }
             if let (Some(txn), Some(parcel)) = (message.txn, outcome.reply) {
                 let sent = reply::send(endpoint, txn, &parcel, "reply");
-                refused |= sent == Reply::Refused;
                 if sent == Reply::Delivered {
                     if let Some(delivery) = outcome.delivery {
                         broker.commit(delivery.subscription, delivery.sequence);
@@ -361,22 +352,16 @@ fn serve_request(
             if let Some(txn) = message.txn {
                 let parcel =
                     server::fault_reply(topics_client::INTERFACE, message.method(), &fault);
-                refused |= reply::send(endpoint, txn, &parcel, "fault") == Reply::Refused;
+                reply::send(endpoint, txn, &parcel, "fault");
             }
         }
     }
-    refused
 }
 
 /// `Bell`: take the channel end the request carried as the subscription's
 /// doorbell. A malformed request leaves the end with the message, which
-/// closes it, so nothing can leak handles here. `true` when the kernel
-/// refused the reply (see `serve_request`).
-fn serve_bell(
-    endpoint: &messenger::Endpoint,
-    broker: &mut Broker,
-    message: &messenger::Message,
-) -> bool {
+/// closes it, so nothing can leak handles here.
+fn serve_bell(endpoint: &messenger::Endpoint, broker: &mut Broker, message: &messenger::Message) {
     let result = match wire::decode_bell_args(message) {
         Ok((id, bell)) => match broker.set_bell(id, sender_of(message), bell) {
             Ok(old) => {
@@ -391,11 +376,11 @@ fn serve_bell(
         Err(_) => Err(refuse(errno::EINVAL)),
     };
     let Some(txn) = message.txn else {
-        return false;
+        return;
     };
     let interface = topics_client::INTERFACE;
     let parcel = server::finish(interface, message.method(), result, |()| Ok(Vec::new()));
-    reply::send(endpoint, txn, &parcel, "bell") == Reply::Refused
+    reply::send(endpoint, txn, &parcel, "bell");
 }
 
 /// Ring every bell that is due. A bell whose owner end is gone is dropped; a
@@ -420,11 +405,8 @@ pub(super) fn ring_bells(broker: &mut Broker) {
 /// stays rung over the queued event. A caller that is gone (its poll timed
 /// out before this turn) is re-armed now, so `ring_bells` rings at the end of
 /// the turn; a refusal that may repeat (the owner over its queue quota) is
-/// re-armed later, at the next matching publish or after a topics turn of a
-/// client of another uid in which no reply was refused
-/// (`Broker::rearm_deferred`), or after a short backoff (`backoff.rs`), so
-/// ring, poll and refusal cannot loop as fast
-/// as the tasks run.
+/// re-armed after a short backoff whatever the traffic (`backoff.rs`), so
+/// ring, poll and refusal cannot loop as fast as the tasks run.
 fn rearm(broker: &mut Broker, id: u64, sent: Reply) {
     match sent {
         Reply::Gone => broker.unring(id),
