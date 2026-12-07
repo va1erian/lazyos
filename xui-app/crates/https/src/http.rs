@@ -19,6 +19,7 @@ use ureq::http;
 use ureq::unversioned::transport::{Connector, TcpConnector};
 use ureq::{Agent, Error};
 
+pub use crate::policy::{Policy, REFUSED};
 use crate::resolve::InlineResolver;
 pub use crate::tls::Watch;
 use crate::tls::{self, LazyConfig, TlsConnector};
@@ -42,69 +43,6 @@ const OWN_HEADERS: &[&str] = &[
     "transfer-encoding",
     "upgrade",
 ];
-
-/// Starts the message of a request the [`Policy`] refused, so a caller can
-/// tell a refusal from a network failure.
-pub const REFUSED: &str = "refused: ";
-
-/// Which URLs a client may request. The default is LazySky's: any host,
-/// `http` or `https`. LazyAgent's is [`Policy::https_hosts`].
-#[derive(Clone, Debug, Default)]
-pub struct Policy {
-    /// `None` allows every host. An entry is a bare host (port 443 only) or
-    /// `host:port` (that port only).
-    hosts: Option<Vec<String>>,
-}
-
-impl Policy {
-    /// `https` only, to the listed hosts only.
-    pub fn https_hosts(hosts: &[&str]) -> Policy {
-        Policy {
-            hosts: Some(hosts.iter().map(|h| h.to_ascii_lowercase()).collect()),
-        }
-    }
-
-    /// Whether `url` may be requested. A refusal says why, in words.
-    pub fn check(&self, url: &str) -> Result<(), String> {
-        let uri: http::Uri = url
-            .parse()
-            .map_err(|_| format!("not a usable URL: {url}"))?;
-        let scheme = uri.scheme_str().unwrap_or("").to_ascii_lowercase();
-        let Some(allowed) = &self.hosts else {
-            return match scheme.as_str() {
-                "http" | "https" => Ok(()),
-                _ => Err(format!("cannot fetch {url} (only http and https)")),
-            };
-        };
-        let authority = uri
-            .authority()
-            .ok_or_else(|| format!("not a usable URL: {url}"))?;
-        let shown = authority.as_str().rsplit('@').next().unwrap_or("");
-        if scheme != "https" {
-            return Err(format!("{REFUSED}{shown}: only https is allowed"));
-        }
-        if authority.as_str().contains('@') {
-            return Err(format!(
-                "{REFUSED}{shown}: a URL with a user name is refused"
-            ));
-        }
-        let host = authority.host().to_ascii_lowercase();
-        let port = authority.port_u16().unwrap_or(443);
-        let ok = allowed.iter().any(|entry| match entry.rsplit_once(':') {
-            Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
-                h == host && p.parse() == Ok(port)
-            }
-            _ => *entry == host && port == 443,
-        });
-        if ok {
-            Ok(())
-        } else {
-            Err(format!(
-                "{REFUSED}{shown}: this host is not on the allowed list"
-            ))
-        }
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct HttpOptions {
@@ -180,7 +118,12 @@ impl Read for StreamResponse {
 }
 
 pub struct Http {
+    /// `GET`s, over idle connections kept per host.
     agent: Agent,
+    /// Requests with a body, always on a fresh connection: one that met a
+    /// pooled connection the server had just closed could not safely be
+    /// sent again.
+    fresh_agent: Agent,
     /// The same connector with no body or response timeout: the [`Watch`]
     /// bounds a stream instead.
     stream_agent: Agent,
@@ -203,7 +146,9 @@ impl Http {
         // Both agents share one lazily made TLS configuration.
         let connector = || ().chain(TcpConnector::default()).chain(TlsConnector::new(tls.clone()));
         // Idle connections are kept per host so a feed's many requests to
-        // one server skip the TCP and TLS handshakes. An `Http` is not
+        // one server skip the TCP and TLS handshakes. ureq closes the expired
+        // ones only when the agent is next used, so a quiet thread holds at
+        // most `IDLE_TOTAL` until then. An `Http` is not
         // `Send`, so its pool is only ever used by the thread that owns it:
         // that thread opened every pooled socket itself, whatever the
         // platform does with descriptor tables. The streaming agent keeps
@@ -231,6 +176,11 @@ impl Http {
         Http {
             agent: Agent::with_parts(
                 config(Some(options.read_timeout), IDLE_PER_HOST),
+                connector(),
+                InlineResolver,
+            ),
+            fresh_agent: Agent::with_parts(
+                config(Some(options.read_timeout), 0),
                 connector(),
                 InlineResolver,
             ),
@@ -328,7 +278,12 @@ impl Http {
         body: Option<&[u8]>,
     ) -> Result<Response, String> {
         let host = host_of(url);
-        let response = self.run(&self.agent, method, url, headers, body)?;
+        let agent = if body.is_none() {
+            &self.agent
+        } else {
+            &self.fresh_agent
+        };
+        let response = self.run(agent, method, url, headers, body)?;
         let (parts, mut body) = response.into_parts();
         let mut bytes = Vec::new();
         // One byte past the cap tells "exactly at the cap" from "over it".
@@ -363,12 +318,13 @@ impl Http {
         let host = host_of(url);
         self.options.policy.check(url)?;
         // A pooled connection the server closed just as it was reused fails
-        // with an I/O error: a `GET` is safe to send again, on a fresh one
-        // (the failed connection is not returned to the pool).
+        // with a reset or an early end: a `GET` is safe to send again, on a
+        // fresh one (the failed connection is not returned to the pool). A
+        // refusal or a timeout is the server's answer and is not repeated.
         let retries = usize::from(method == http::Method::GET && body.is_none());
         let mut result = self.send_once(agent, &method, url, headers, body)?;
         for _ in 0..retries {
-            if !matches!(result, Err(Error::Io(_))) {
+            if !matches!(&result, Err(Error::Io(e)) if closed_under_us(e.kind())) {
                 break;
             }
             result = self.send_once(agent, &method, url, headers, body)?;
@@ -462,6 +418,17 @@ fn host_of(url: &str) -> String {
         .next()
         .unwrap_or(rest)
         .to_string()
+}
+
+/// Whether an I/O error is how a connection the server had closed fails.
+fn closed_under_us(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::UnexpectedEof
+    )
 }
 
 /// Why a request got no response, in words a status line can show.
