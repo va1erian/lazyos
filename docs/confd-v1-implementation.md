@@ -101,7 +101,9 @@ Broken deliberately, observed the expected failure, then reverted:
    several logical callers (`sys`, `user/1000`, `user/1001`) and periodic
    reloads, not concurrent tasks.
 5. **`fsync` flushes the whole mount**, not one file (the trait carries no
-   handle). No kernel test calls the `fsync` syscall directly; the ext2 test
+   handle). Since the 2026-12-06 performance sweep a native `fsync` of a
+   regular file flushes that file alone (`flush_node`); a directory still
+   flushes the mount. No kernel test calls the `fsync` syscall directly; the ext2 test
    covers `Vfs::flush` and rename-over-existing. Linux ABI `fsync` (74) is
    unchanged (`ENOSYS`); the ABI bench was not run.
 6. **ext2 rename atomicity.** The normal replacement (new contents, temp gone)
