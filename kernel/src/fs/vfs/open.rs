@@ -15,7 +15,9 @@
 //! a later file that reused the number.
 
 use super::node::{fs_key, Node, NodeId};
-use super::{check_access, confine_gate, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE, WRITE};
+use super::{
+    check_access, confine_gate, FileKind, FsError, Id, Meta, NamesGuard, Path, Vfs, EXECUTE, WRITE,
+};
 
 /// The file a create made: its filesystem instance and its node (for a
 /// backend without nodes, its inode number alone).
@@ -68,17 +70,19 @@ impl Vfs {
     }
 
     /// Open the regular file at `path` for `id`, who needs the access bits
-    /// `mask` to the file opened, unless it is `created`. `Ok(None)` when
-    /// its backend has no nodes.
+    /// `mask` to the file opened, unless it is `created`. The node is `None`
+    /// when its backend has no nodes. The names of the filesystem opened
+    /// stay held, shared, for the caller to register the file under
+    /// (`openfile`): no unlink decides it is not open meanwhile.
     pub fn open_node_as(
         &self,
         id: Id,
         path: &str,
         mask: u8,
         created: Option<Created>,
-    ) -> Result<Option<Node>, FsError> {
+    ) -> Result<(Option<Node>, Option<NamesGuard>), FsError> {
         let path = Path::parse(path);
-        let (pin, _names) = self.guarded_hold(&path, |layout| {
+        let (pin, names) = self.guarded_hold(&path, |layout| {
             confine_gate(id, &path, crate::ipc::confine::access_of_mask(mask))?;
             let meta = self.check_path(id, &path, 0)?;
             if meta.kind != FileKind::File {
@@ -103,6 +107,6 @@ impl Vfs {
             check_access(&meta, id, mask)?;
         }
         let writable = !pin.flags.ro;
-        Ok(opened.map(|id| Node::new(pin.fs, id, writable)))
+        Ok((opened.map(|id| Node::new(pin.fs, id, writable)), names))
     }
 }

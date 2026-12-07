@@ -272,13 +272,12 @@ impl OpenFile {
     ) -> Result<Arc<OpenFile>, FsError> {
         let shown = String::from(path);
         let path = canonical(path);
-        // The access is checked in the open itself, with the names held
-        // (`names_shared`) from before that check through the registration:
-        // no rename can put another file under the checked name, and no
-        // unlink decides the file is not open meanwhile. Later operations
-        // by name are made as root.
-        let _names = names_shared(&path)?;
-        let node = super::nodes::abi_open_node_as(id, &path, mask, created)?;
+        // The access is checked in the open itself, with the names of the
+        // filesystem it opened held from before that check through the
+        // registration: no rename can put another file under the checked
+        // name, and no unlink decides the file is not open meanwhile. Later
+        // operations by name are made as root.
+        let (node, _names) = super::nodes::abi_open_node_as(id, &path, mask, created)?;
         let role = if writable { Role::Writer } else { Role::Reader };
         let inode = share_inode(path, shown, node, role)?;
         Ok(Arc::new(OpenFile {

@@ -119,3 +119,33 @@ pub fn walk_races_mount_unmount() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// A walk answered from the caches alone (`vfs/walkcache.rs`) judges as the
+/// uncached one: an ancestor the caller may not search refuses, a file as an
+/// ancestor is no directory, and the final mask is checked, on the first
+/// walk (filled by root) and on every cached one after it.
+pub fn cached_walk_judges() -> Result<(), String> {
+    const OTHER: Id = Id::new(2000, 2000);
+    let root = RamFs::new();
+    root.mkdir("locked", 0o700, ROOT).map_err(err)?;
+    root.create("locked/f", 0o644, ROOT).map_err(err)?;
+    root.create("plain", 0o644, ROOT).map_err(err)?;
+    let vfs = Vfs::new();
+    vfs.mount("/", Arc::new(root), MountFlags::default())
+        .map_err(err)?;
+    for pass in 0..3 {
+        let own = vfs.stat(ROOT, "/locked/f");
+        check!(own.is_ok(), "pass {pass}: root's stat: {own:?}");
+        let other = vfs.stat(OTHER, "/locked/f");
+        check!(other == Err(FsError::Access), "pass {pass}: {other:?}");
+        let through = vfs.stat(ROOT, "/plain/x");
+        check!(through == Err(FsError::NotDir), "pass {pass}: {through:?}");
+        let write = vfs.check(OTHER, "/plain", vfs::WRITE);
+        check!(write == Err(FsError::Access), "pass {pass}: {write:?}");
+        let read = vfs.check(OTHER, "/plain", vfs::READ);
+        check!(read.is_ok(), "pass {pass}: read: {read:?}");
+    }
+    let hits = vfs.cache_stats().dentry_hits;
+    check!(hits > 0, "no walk was answered from the caches");
+    Ok(())
+}

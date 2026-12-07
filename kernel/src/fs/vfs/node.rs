@@ -129,6 +129,7 @@ impl Vfs {
     /// ([`Vfs::open_node_as`]). `Ok(None)` when its backend has no nodes.
     pub fn open_node(&self, id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
         self.open_node_as(id, path, mask, None)
+            .map(|(node, _names)| node)
     }
 
     /// What `path` names, cheaply: its filesystem instance (as
@@ -154,8 +155,9 @@ impl Vfs {
 
     /// The filesystem instance holding `path` itself (its names lock).
     pub fn fs_arc(&self, path: &str) -> Option<Arc<dyn Filesystem>> {
+        let path = Path::parse(path);
         let table = self.lock();
-        let (mount, _) = table.resolve_mount(&Path::parse(path)).ok()?;
+        let mount = table.resolve_index(&path).ok()?;
         Some(Arc::clone(&table.mounts[mount].fs))
     }
 

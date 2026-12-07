@@ -73,6 +73,7 @@ mod open;
 mod path;
 mod setattr;
 mod table;
+mod walkcache;
 #[cfg(lazyos_tests)]
 pub mod walked;
 
@@ -188,6 +189,9 @@ impl Vfs {
     /// looked at: a refusal never says whether a file exists.
     fn check_path(&self, id: Id, path: &Path, mask: u8) -> Result<Meta, FsError> {
         confine_gate(id, path, crate::ipc::confine::access_of_mask(mask))?;
+        if let Some(walked) = self.walk_cached(id, path, mask) {
+            return walked;
+        }
         for ancestor in path.ancestors() {
             let meta = self.stat_path(&ancestor)?;
             if meta.kind != FileKind::Dir {

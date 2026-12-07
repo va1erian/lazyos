@@ -103,7 +103,6 @@ impl Vfs {
         let pin = {
             let mut table = self.lock();
             let (mount, rel) = table.resolve_mount(path)?;
-            table.expire(mount, &rel);
             if let Some(meta) = table.cached(mount, &rel) {
                 return Ok(meta);
             }
@@ -121,10 +120,14 @@ impl Vfs {
 }
 
 impl Table {
-    /// The cached metadata of `rel` on `mount`, counting the hit or miss.
+    /// The cached metadata of `rel` on `mount`, counting the hit or miss; an
+    /// entry whose lifetime is over goes first ([`Table::expire_key`]). One
+    /// key for both: this runs for every component of every walk.
     pub(super) fn cached(&mut self, mount: usize, rel: &str) -> Option<Meta> {
         let key = self.cache_key(mount);
-        if let Some(dentry) = self.dentry.get(&(key, String::from(rel))) {
+        let name = (key, String::from(rel));
+        self.expire_key(mount, &name);
+        if let Some(dentry) = self.dentry.get(&name) {
             self.stats.dentry_hits += 1;
             if let Some(meta) = self.inodes.get(&(key, dentry.ino)) {
                 self.stats.inode_hits += 1;
@@ -175,22 +178,21 @@ impl Table {
         );
     }
 
-    /// Drop `rel`'s cached entry once its lifetime is over, so the next
-    /// lookup asks the filesystem again (a share another client changed).
+    /// Drop the cached entry `key` (on `mount`) once its lifetime is over,
+    /// so the next lookup asks the filesystem again (a share another client
+    /// changed).
     /// Only that name and its inode go: a cached descendant expires on its
     /// own clock, so it is believed no longer than any other entry, and a
     /// path through an ancestor that is no longer a directory still fails.
-    pub(super) fn expire(&mut self, mount: usize, rel: &str) {
-        let cache = self.cache_key(mount);
-        let key = (cache, String::from(rel));
-        let Some(deadline) = self.dentry.get(&key).and_then(|d| d.expires) else {
+    pub(super) fn expire_key(&mut self, mount: usize, key: &(usize, String)) {
+        let Some(deadline) = self.dentry.get(key).and_then(|d| d.expires) else {
             return;
         };
         if self.mounts[mount].fs.cache_now() < deadline {
             return;
         }
-        if let Some(dentry) = self.dentry.remove(&key) {
-            self.inodes.remove(&(cache, dentry.ino));
+        if let Some(dentry) = self.dentry.remove(key) {
+            self.inodes.remove(&(key.0, dentry.ino));
             self.stats.expired += 1;
         }
     }

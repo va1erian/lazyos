@@ -13,7 +13,7 @@
 //! unlinks of a file's two names racing would otherwise each see the other
 //! name and both remove theirs, freeing a file that is still open. Every
 //! checked operation holds it shared from its walk through its call, and an
-//! open holds it shared until its file is registered ([`names_shared`]), so
+//! open holds it shared until its file is registered (`Vfs::open_node_as`), so
 //! neither meets a name change halfway. Each filesystem instance has its own, so a stalled
 //! volume's unlink never holds up another's.
 

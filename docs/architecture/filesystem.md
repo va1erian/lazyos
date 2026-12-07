@@ -364,8 +364,10 @@ behind a `YieldMutex`, and the globals `FS`/`ABI_FS` are only pointers to an
 table answers by itself, never across a call into a filesystem that opted in
 (`Filesystem::calls_unlocked`; FUSE so far). Such a call goes in three steps:
 
-1. walk the permissions (each component a cache hit under the lock, or a
-   lookup made the same way as the call below), note the table's layout
+1. walk the permissions (every component a cache hit: one hold of the
+   lock for the whole walk, `vfs/walkcache.rs`; else each component a cache
+   hit under the lock or a lookup made the same way as the call below), note
+   the table's layout
    number, then under the lock resolve the path to a `Pin` if the layout has
    not moved: an `Arc` of the filesystem, the relative path, the mount flags
    and a `Token` (the layout and the filesystem's cache generation);
@@ -407,7 +409,8 @@ that makes the look fail with `Io`; a link takes no second instance's, so
 it is refused after its own checks, `EEXIST` first). Where the two tables
 put different instances at a native name (the legacy layout's ABI root is
 an overlay over the native root volume), a native name change leaves the
-open-file registry, which is kept by ABI names, alone. A task that decided
+open-file registry, which is kept by ABI names, alone, and is refused with
+`ETXTBSY` over a running program it could not park. A task that decided
 about open files under one instance's lock gets `Io` when a mount change put
 another instance at the path, rather than removing a name whose opens it
 never looked at. On every filesystem with a names lock,
@@ -415,7 +418,12 @@ whether it is called with the table or without it, every checked operation
 holds the lock shared from its walk through its call and its cache update
 (`Vfs::guarded_hold`): read, write, truncate, readdir, create, mkdir,
 `open_node`, the attribute changes (chmod, chown, utimes: walk and call in
-one `Vfs::guarded` try), stat and access. One mechanism covers them all,
+one `Vfs::guarded` try), stat and access. A Linux open keeps the hold its
+own walk took (`Vfs::open_node_as` returns it) until the file is in the
+open-file registry. The last close of an unlinked file reads its hidden name
+under the exclusive hold before removing it: an `rmdir` may have moved it to
+the mount's root meanwhile; a removal refused (`Io`) is queued, by file, for
+the next one. One mechanism covers them all,
 rather than holding the table across a whole operation, which would undo
 the release for FUSE and hold every mount's callers behind one call.
 

@@ -10,7 +10,8 @@ pub fn abi_open_node(id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsErr
     super::abi_with(|vfs| vfs.open_node(id, path, mask)).unwrap_or(Err(FsError::NotFound))
 }
 
-/// [`abi_open_node`], unchecked for the file `created` ([`Vfs::open_node_as`]).
+/// [`abi_open_node`], unchecked for the file `created`, with the names of
+/// its filesystem still held ([`Vfs::open_node_as`]).
 ///
 /// [`Vfs::open_node_as`]: super::vfs::Vfs::open_node_as
 pub fn abi_open_node_as(
@@ -18,7 +19,7 @@ pub fn abi_open_node_as(
     path: &str,
     mask: u8,
     created: Option<super::vfs::Created>,
-) -> Result<Option<Node>, FsError> {
+) -> Result<(Option<Node>, Option<super::vfs::NamesGuard>), FsError> {
     super::abi_with(|vfs| vfs.open_node_as(id, path, mask, created))
         .unwrap_or(Err(FsError::NotFound))
 }

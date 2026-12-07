@@ -24,6 +24,7 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "vfs_unlock_walk_races_mount_unmount",
         walk::walk_races_mount_unmount,
     ),
+    ("vfs_unlock_cached_walk_judges", walk::cached_walk_judges),
     (
         "vfs_unlock_other_table_change_leaves_no_stale_entry",
         cross::other_table_change_leaves_no_stale_entry,

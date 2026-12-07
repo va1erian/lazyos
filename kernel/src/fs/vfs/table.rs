@@ -40,6 +40,7 @@
 //! with its last pin. [`calls_in_flight`] counts the pins being called, so a
 //! test can see none leaked.
 
+use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -221,18 +222,14 @@ impl Table {
     /// Resolve a path to `(mount index, path within that filesystem)`, picking
     /// the longest matching mount point.
     pub(super) fn resolve_mount(&self, path: &Path) -> Result<(usize, String), FsError> {
-        let mut best: Option<usize> = None;
-        for (index, mount) in self.mounts.iter().enumerate() {
-            if path.starts_with(&mount.point)
-                && best.is_none_or(|b| self.mounts[b].point.len() < mount.point.len())
-            {
-                best = Some(index);
-            }
-        }
-        let index = best.ok_or(FsError::NotFound)?;
-        let mount = &self.mounts[index];
-        let rel = path.parts[mount.point.len()..].join("/");
+        let index = self.resolve_index(path)?;
+        let rel = path.parts[self.mounts[index].point.len()..].join("/");
         Ok((index, rel))
+    }
+
+    /// The mount holding `path`, without building its relative path.
+    pub(super) fn resolve_index(&self, path: &Path) -> Result<usize, FsError> {
+        self.resolve_parts(&path.parts).ok_or(FsError::NotFound)
     }
 
     /// [`Table::resolve_mount`] for an operation that mutates: a read-only
@@ -282,9 +279,25 @@ impl Table {
     /// Where `path` lands now, if that is still `pin`'s filesystem: `(mount
     /// index, relative path)`. `None` when another mount covers it now, whose
     /// caches nothing the pin learned can touch.
-    pub(super) fn same(&self, path: &Path, pin: &Pin) -> Option<(usize, String)> {
-        let (mount, rel) = self.resolve_mount(path).ok()?;
-        Arc::ptr_eq(&self.mounts[mount].fs, &pin.fs).then_some((mount, rel))
+    /// The relative path is the pin's when the mount is at the same depth
+    /// (the common case, no allocation), else built afresh (a second mount
+    /// of the same filesystem deeper on the path).
+    pub(super) fn same<'p>(&self, path: &Path, pin: &'p Pin) -> Option<(usize, Cow<'p, str>)> {
+        let mount = self.resolve_index(path).ok()?;
+        if !Arc::ptr_eq(&self.mounts[mount].fs, &pin.fs) {
+            return None;
+        }
+        let depth = path.parts.len() - self.mounts[mount].point.len();
+        let pinned = if pin.rel.is_empty() {
+            0
+        } else {
+            pin.rel.split('/').count()
+        };
+        if depth == pinned {
+            return Some((mount, Cow::Borrowed(pin.rel.as_str())));
+        }
+        let rel = path.parts[self.mounts[mount].point.len()..].join("/");
+        Some((mount, Cow::Owned(rel)))
     }
 
     /// Whether nothing moved on mount `mount` (holding `path`) since `pin`
@@ -433,9 +446,9 @@ impl Vfs {
             let (fs, layout) = {
                 let table = self.lock();
                 let fs = table
-                    .resolve_mount(path)
+                    .resolve_index(path)
                     .ok()
-                    .map(|(mount, _)| Arc::clone(&table.mounts[mount].fs));
+                    .map(|mount| Arc::clone(&table.mounts[mount].fs));
                 (fs, table.layout())
             };
             let names = match fs {
