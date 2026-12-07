@@ -4,8 +4,10 @@
 //! (docs/ai-agent-plan.md §5.2).
 //!
 //! One [`Http`] belongs to one thread: on LazyOS a thread's sockets are its
-//! own (`docs/tls-plan.md` §4.2), so an `Http` is not `Sync` on purpose and a
-//! connection is never pooled or moved.
+//! own (`docs/tls-plan.md` §4.2), so an `Http` is neither `Send` nor `Sync` on
+//! purpose and a connection never moves to another thread. Its request agent
+//! keeps a few idle connections per host for that thread's next requests;
+//! the streaming agent keeps none.
 
 use std::io::{self, Read};
 use std::marker::PhantomData;
@@ -374,7 +376,16 @@ impl Http {
             Some(bytes) => agent.run(builder.body(bytes).map_err(bad)?),
             None => agent.run(builder.body(()).map_err(bad)?),
         };
-        result.map_err(|e| describe(e, &host))
+        result.map_err(|e| {
+            // The kept DNS answer may be what failed: look it up again.
+            if matches!(
+                e,
+                Error::ConnectionFailed | Error::Timeout(_) | Error::Io(_)
+            ) {
+                crate::resolve::forget(&host);
+            }
+            describe(e, &host)
+        })
     }
 }
 

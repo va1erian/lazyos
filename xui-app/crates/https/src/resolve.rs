@@ -6,7 +6,9 @@
 //! asks `getaddrinfo` (through std) directly. Adapted from the fetcher of
 //! LazyWeb (the Blitz browser, removed). Answers are kept for a minute (a
 //! feed asks for the same few hosts over and over, and each lookup is a
-//! round trip to the resolver); failures are not kept.
+//! round trip to the resolver); failures are not kept, and a connection
+//! that fails drops the host's answer ([`forget`]) so a host that moved, or
+//! a network that changed, is looked up again at once.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -55,6 +57,29 @@ impl Answers {
             }
         }
         self.map.insert(target.to_owned(), (now, addrs));
+    }
+
+    /// Drop the answers for `host`, whatever their port.
+    fn forget(&mut self, host: &str) {
+        self.map.retain(|target, _| name_of(target) != host);
+    }
+}
+
+/// The host name of a `host:port` lookup target (a bare host stays as it is).
+fn name_of(target: &str) -> &str {
+    match target.rsplit_once(':') {
+        Some((name, port)) if port.parse::<u16>().is_ok() => name,
+        _ => target,
+    }
+}
+
+/// Forget the kept answer for `host` (`host[:port]`, any port): connecting
+/// to its addresses failed, so the next request asks the resolver again.
+pub(crate) fn forget(host: &str) {
+    let host = host.to_ascii_lowercase();
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(answers) = guard.as_mut() {
+        answers.forget(name_of(&host));
     }
 }
 
@@ -152,6 +177,20 @@ mod tests {
         assert!(answers
             .get(&format!("h{}:443", MAX_ENTRIES + 9), now)
             .is_some());
+    }
+
+    #[test]
+    fn a_failed_host_is_forgotten_on_every_port() {
+        let mut answers = Answers::default();
+        let t0 = Instant::now();
+        answers.put("a.example:443", addr(1), t0);
+        answers.put("a.example:80", addr(1), t0);
+        answers.put("b.example:443", addr(2), t0);
+        answers.forget(name_of("a.example:443"));
+        assert_eq!(answers.get("a.example:443", t0), None);
+        assert_eq!(answers.get("a.example:80", t0), None);
+        assert_eq!(answers.get("b.example:443", t0), Some(addr(2)));
+        assert_eq!(name_of("a.example"), "a.example");
     }
 
     #[test]

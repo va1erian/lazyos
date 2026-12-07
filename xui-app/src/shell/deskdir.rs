@@ -20,6 +20,7 @@
 
 use crate::trace::{self, Channel};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lazyshell::desktop::folder::{Item, Kind};
 use lazyshell::menu::{listed_hidden, Listed};
@@ -27,7 +28,7 @@ use xui_core::app::Proxy;
 use xui_explorer::std_platform::{drop_into, DropReport, Intent};
 
 use super::ctx::Ctx;
-use xui_work::Queue;
+use xui_work::{Queue, Sink};
 
 use super::deskscan::{scan, DirStamp, Job, Outcome, Scanner, Stamp};
 use super::desktop::DeskMsg;
@@ -47,8 +48,8 @@ impl DropJob {
     }
 }
 
-/// The drop worker's handler. A panic answers as a failure, so the worker
-/// lives on for the next drop.
+/// The drop worker's handler. A panic answers as a failure where it unwinds
+/// (host tests); a release build aborts on panic, so there it ends the shell.
 fn run_drop(job: DropJob) -> DeskMsg {
     let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
         .unwrap_or_else(|_| DropReport {
@@ -56,6 +57,20 @@ fn run_drop(job: DropJob) -> DeskMsg {
             ..DropReport::default()
         });
     DeskMsg::Dropped(Box::new(report))
+}
+
+/// Start the drop worker. Its answers go to whichever desktop window
+/// `to` names when one finishes; one for a window being rebuilt is lost (the
+/// next scan shows the folder anyway), and the worker lives on.
+fn start_drops(to: &Arc<Mutex<Option<Proxy<DeskMsg>>>>) -> Option<Queue<DropJob>> {
+    let to = Arc::clone(to);
+    let sink = Sink::from_fn(move |msg: DeskMsg| {
+        if let Some(proxy) = to.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+            let _ = proxy.send(msg);
+        }
+        true
+    });
+    Queue::start(&sink, "desk-drop", run_drop).ok()
 }
 
 /// What the shell last saw of the folder.
@@ -74,7 +89,12 @@ pub struct Watch {
     scanner: Option<Scanner>,
     /// The one worker that copies dropped files, in order: two drops of the
     /// same file at once would race for the same free name in the folder.
+    /// It lives as long as the shell, so a rebuilt desktop window never runs
+    /// a second one beside a drop still copying.
     drops: Option<Queue<DropJob>>,
+    /// The desktop window the drop worker answers to, re-pointed when the
+    /// window is rebuilt (`None` before the first one).
+    drop_to: Arc<Mutex<Option<Proxy<DeskMsg>>>>,
     /// A scan is out; its answer arrives as [`DeskMsg::Scanned`].
     busy: bool,
     /// A registry re-read was asked for while a scan ran: run it when the
@@ -217,7 +237,10 @@ impl Ctx {
     /// Start the scan worker on the desktop window's proxy.
     pub fn start_scanner(&self, proxy: Proxy<DeskMsg>) {
         let mut desk = self.desk.borrow_mut();
-        desk.drops = Queue::start(&proxy, "desk-drop", run_drop).ok();
+        *desk.drop_to.lock().unwrap_or_else(PoisonError::into_inner) = Some(proxy.clone());
+        if desk.drops.is_none() {
+            desk.drops = start_drops(&desk.drop_to);
+        }
         desk.scanner = Scanner::start(proxy);
         // A scan the previous worker never answered (the window was rebuilt).
         desk.busy = false;

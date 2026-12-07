@@ -20,6 +20,7 @@ use super::conf::{Conf, Follower};
 use super::evidence::Evidence;
 use super::look::Look;
 use super::msg::Msg;
+use super::output::DRAIN_MORE_MILLIS;
 use super::perf::{PaintClock, Perf};
 use super::timers::Timers;
 use super::view::{Layout, Shown};
@@ -122,7 +123,12 @@ impl App for Terminal {
     fn update(&mut self, msg: Msg, ui: &mut Ui<Msg>) {
         match msg {
             Msg::Tick => {
-                let bytes = self.drain();
+                let (bytes, more) = self.drain();
+                if more {
+                    Timers::start(&self.timers.more, ui, DRAIN_MORE_MILLIS);
+                } else {
+                    Timers::stop(&self.timers.more, ui);
+                }
                 if !bytes.is_empty() {
                     self.output(ui, &bytes);
                 }

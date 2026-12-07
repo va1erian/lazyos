@@ -22,32 +22,40 @@ use super::{Msg, Terminal, FLUSH_MILLIS, INPUT_CHUNK};
 const DRAIN_BYTES: usize = 64 * 1024;
 /// The longest one drain of the pty reads.
 const DRAIN_BUDGET: Duration = Duration::from_millis(8);
+/// How soon a drain a cap cut short continues.
+pub(super) const DRAIN_MORE_MILLIS: u32 = 1;
 
 #[cfg(test)]
 #[path = "drain_tests.rs"]
 mod drain_tests;
 
 /// Read `reader` until it would block, it ends, `max_bytes` are in or
-/// `budget` has run. EOF or a hard error sets `hung_up`.
+/// `budget` has run. EOF or a hard error sets `hung_up`. The flag is `true`
+/// when a cap ended the read, so more output may be waiting.
 fn drain_from(
     reader: &mut impl Read,
     hung_up: &mut bool,
     max_bytes: usize,
     budget: Duration,
-) -> Vec<u8> {
+) -> (Vec<u8>, bool) {
     let mut out = Vec::new();
     let mut chunk = [0u8; 4096];
     let start = Instant::now();
-    while !*hung_up && out.len() < max_bytes && start.elapsed() < budget {
+    loop {
+        if *hung_up {
+            return (out, false);
+        }
+        if out.len() >= max_bytes || start.elapsed() >= budget {
+            return (out, true);
+        }
         match reader.read(&mut chunk) {
             Ok(0) => *hung_up = true,
             Ok(n) => out.extend_from_slice(&chunk[..n]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return (out, false),
             // `EIO`: every slave descriptor closed, the shell is gone.
             Err(_) => *hung_up = true,
         }
     }
-    out
 }
 
 impl Terminal {
@@ -157,10 +165,12 @@ impl Terminal {
 
     /// Drain the master without blocking, for at most [`DRAIN_BYTES`] or
     /// [`DRAIN_BUDGET`]: a program flooding the pty must not starve input and
-    /// painting or grow the buffer without bound. Data left behind needs no
-    /// timer: the pty is registered level-triggered, so the next park
-    /// returns at once and the loop runs input and present first.
-    pub(super) fn drain(&mut self) -> Vec<u8> {
+    /// painting or grow the buffer without bound. The flag says a cap cut
+    /// the read short: in a compositor client the level-triggered pty watch
+    /// wakes the loop again at once, but the display owner (and a client
+    /// whose watch failed) only drains on a timer, so the caller arms
+    /// [`DRAIN_MORE_MILLIS`] for the rest.
+    pub(super) fn drain(&mut self) -> (Vec<u8>, bool) {
         drain_from(
             &mut self.master.file(),
             &mut self.hung_up,
