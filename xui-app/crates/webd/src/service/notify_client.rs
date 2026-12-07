@@ -108,9 +108,8 @@ impl<E: Engine, F: Fabric> Service<E, F> {
     pub(super) fn notify_state_call(
         &mut self,
         client: ClientKey,
-        body: &[u8],
+        args: wire::NotifyStateArgs,
     ) -> Result<(), Refusal> {
-        let args = wire::decode_notify_state_args(body).map_err(|_| MALFORMED)?;
         if !matches!(
             args.state,
             wire::NOTIFY_STATE_KIND_SHOWN

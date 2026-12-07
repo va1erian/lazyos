@@ -235,9 +235,8 @@ impl<E: Engine, F: Fabric> Service<E, F> {
     pub(super) fn notify_permission_call(
         &mut self,
         client: ClientKey,
-        body: &[u8],
+        args: wire::NotifyPermissionArgs,
     ) -> Result<(), Refusal> {
-        let args = wire::decode_notify_permission_args(body).map_err(|_| MALFORMED)?;
         check_origin(&args.origin)?;
         let answer = match args.answer {
             wire::PERMISSION_ANSWER_ALLOW => 1,
@@ -271,9 +270,8 @@ impl<E: Engine, F: Fabric> Service<E, F> {
     pub(super) fn notify_forget_call(
         &mut self,
         client: ClientKey,
-        body: &[u8],
+        args: wire::NotifyForgetArgs,
     ) -> Result<(), Refusal> {
-        let args = wire::decode_notify_forget_args(body).map_err(|_| MALFORMED)?;
         check_origin(&args.origin)?;
         let view = live(&mut self.views, client, true, args.view)?;
         let rules = &view.full.as_ref().ok_or(MALFORMED)?.rules;

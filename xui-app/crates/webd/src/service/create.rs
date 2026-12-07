@@ -15,7 +15,6 @@ use lazydownloads::Saver;
 use libmessenger::Object;
 use messenger_generated::os_lazy_webd_view_v1 as view_wire;
 
-use super::calls::{Reply, MALFORMED};
 use super::{claim, Note, Service};
 use crate::config::Refusal;
 use crate::engine::Engine;
@@ -85,11 +84,9 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         &mut self,
         client: ClientKey,
         scope: Scope,
-        body: &[u8],
+        args: view_wire::CreateViewArgs,
         pending: &mut Vec<Object>,
-    ) -> Reply {
-        // A scope's `CreateView` has the full interface's shape (tools/webd/test_idl.py).
-        let args = view_wire::decode_create_view_args(body, pending).map_err(|_| MALFORMED)?;
+    ) -> Result<u64, Refusal> {
         // A browser holds a view per tab; the other scopes keep the small cap.
         let cap = if scope == Scope::Browser {
             VIEWS_PER_BROWSER_CLIENT
@@ -174,7 +171,6 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             height: args.height,
             group,
         });
-        view_wire::encode_create_view_reply(&view_wire::CreateViewReply { view: id })
-            .map_err(|_| MALFORMED)
+        Ok(id)
     }
 }

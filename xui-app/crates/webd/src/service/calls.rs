@@ -1,5 +1,6 @@
-//! One function per call the two interfaces share. Each decodes, checks that the view is the caller's
-//! and of the interface the call came through, validates, then acts on the table and the engine. A
+//! One function per call the two interfaces share. Each takes the arguments the generated dispatch
+//! decoded (`service/serve.rs`), checks that the view is the caller's and of the interface the call
+//! came through, validates, then acts on the table and the engine. A
 //! view of another client, or a light view named through the full interface (and the other way), is
 //! `ENOENT`, exactly like a view that never existed.
 
@@ -24,7 +25,8 @@ const LOST: Refusal = Refusal::new(errno::ENODEV, "the view was lost");
 
 const TOO_MUCH: Refusal = Refusal::new(errno::EDQUOT, "too much slot memory");
 
-pub(super) type Reply = Result<Vec<u8>, Refusal>;
+/// What a call that answers nothing but success returns.
+pub(super) type Done = Result<(), Refusal>;
 
 /// Whether `held` bytes of slot memory plus `charge` more pass the client's quota (a sum that does
 /// not fit in a `u64` does).
@@ -74,10 +76,9 @@ impl<E: Engine, F: Fabric> Service<E, F> {
     pub(super) fn create_view(
         &mut self,
         client: ClientKey,
-        body: &[u8],
+        args: wire::CreateViewArgs,
         pending: &mut Vec<Object>,
-    ) -> Reply {
-        let args = wire::decode_create_view_args(body, pending).map_err(|_| MALFORMED)?;
+    ) -> Result<u64, Refusal> {
         let mut config = config::engine_config(&args.config, args.width, args.height, 0)?;
         if self.views.count_of(client) >= VIEWS_PER_CLIENT {
             return Err(Refusal::new(errno::ENOSPC, "too many views"));
@@ -114,30 +115,28 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             height: args.height,
             group: config.group,
         });
-        wire::encode_create_view_reply(&wire::CreateViewReply { view: id }).map_err(|_| MALFORMED)
+        Ok(id)
     }
 
-    pub(super) fn destroy_view(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_destroy_view_args(body).map_err(|_| MALFORMED)?;
+    pub(super) fn destroy_view(&mut self, client: ClientKey, full: bool, view: u64) -> Done {
         // Gone, never made and someone else's all succeed: the answer must not tell them apart.
         let mine = self
             .views
-            .get(client, args.view)
-            .is_some_and(|view| view.full.is_some() == full);
+            .get(client, view)
+            .is_some_and(|found| found.full.is_some() == full);
         if mine {
-            self.drop_view(args.view, "destroyed");
+            self.drop_view(view, "destroyed");
         }
-        Ok(Vec::new())
+        Ok(())
     }
 
     pub(super) fn attach_slot(
         &mut self,
         client: ClientKey,
         full: bool,
-        body: &[u8],
+        args: wire::AttachSlotArgs,
         pending: &mut Vec<Object>,
-    ) -> Reply {
-        let args = wire::decode_attach_slot_args(body, pending).map_err(|_| MALFORMED)?;
+    ) -> Done {
         // A slot lent to WebKit's thread is free as far as the client knows: replacing it takes it
         // back first, so its old memory can go.
         let lent = live(&mut self.views, client, full, args.view)?.slots.lent();
@@ -184,25 +183,29 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             self.engine.refresh(args.view);
         }
         self.offer_canvas(args.view);
-        Ok(Vec::new())
+        Ok(())
     }
 
-    pub(super) fn release_slot(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_release_slot_args(body).map_err(|_| MALFORMED)?;
-        let view = live(&mut self.views, client, full, args.view)?;
-        if let Ok(slot) = usize::try_from(args.slot) {
+    pub(super) fn release_slot(
+        &mut self,
+        client: ClientKey,
+        full: bool,
+        id: u64,
+        slot: u32,
+    ) -> Done {
+        let view = live(&mut self.views, client, full, id)?;
+        if let Ok(slot) = usize::try_from(slot) {
             view.slots.release(slot);
         }
         // A frame dropped while every slot was busy is asked for again now that one is free.
         if view.should_refresh() {
-            self.engine.refresh(args.view);
+            self.engine.refresh(id);
         }
-        self.offer_canvas(args.view);
-        Ok(Vec::new())
+        self.offer_canvas(id);
+        Ok(())
     }
 
-    pub(super) fn resize(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_resize_args(body).map_err(|_| MALFORMED)?;
+    pub(super) fn resize(&mut self, client: ClientKey, full: bool, args: wire::ResizeArgs) -> Done {
         let (width, height) = config::check_size(args.width, args.height)?;
         live(&mut self.views, client, full, args.view)?;
         self.take_back_canvas(args.view);
@@ -213,11 +216,15 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         view.slots.detach_all();
         view.want_frame();
         self.engine.resize(args.view, width, height);
-        Ok(Vec::new())
+        Ok(())
     }
 
-    pub(super) fn set_visible(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_set_visible_args(body).map_err(|_| MALFORMED)?;
+    pub(super) fn set_visible(
+        &mut self,
+        client: ClientKey,
+        full: bool,
+        args: wire::SetVisibleArgs,
+    ) -> Done {
         let view = live(&mut self.views, client, full, args.view)?;
         view.visible = args.visible;
         self.engine.set_visible(args.view, args.visible);
@@ -226,28 +233,26 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         if args.visible {
             self.offer_canvas(args.view);
         }
-        Ok(Vec::new())
+        Ok(())
     }
 
-    pub(super) fn refresh(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_refresh_args(body).map_err(|_| MALFORMED)?;
-        let view = live(&mut self.views, client, full, args.view)?;
+    pub(super) fn refresh(&mut self, client: ClientKey, full: bool, id: u64) -> Done {
+        let view = live(&mut self.views, client, full, id)?;
         // The client wants a picture it can show: if it is waiting for one already, this is it.
         view.want_frame();
         if view.should_refresh() {
-            self.engine.refresh(args.view);
+            self.engine.refresh(id);
         }
-        Ok(Vec::new())
+        Ok(())
     }
 
     pub(super) fn load_html(
         &mut self,
         client: ClientKey,
         full: bool,
-        body: &[u8],
+        args: wire::LoadHtmlArgs,
         pending: &mut Vec<Object>,
-    ) -> Reply {
-        let args = wire::decode_load_html_args(body, pending).map_err(|_| MALFORMED)?;
+    ) -> Done {
         let view = live(&mut self.views, client, full, args.view)?;
         if args.html.len > HTML_BYTES_MAX {
             return Err(Refusal::new(errno::E2BIG, "page is too large"));
@@ -289,11 +294,10 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         // The engine takes UTF-8; bytes that are not become U+FFFD instead of a refused page.
         let html = String::from_utf8_lossy(&bytes);
         self.engine.load_html(args.view, html.as_bytes(), &base_url);
-        Ok(Vec::new())
+        Ok(())
     }
 
-    pub(super) fn mouse(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_mouse_args(body).map_err(|_| MALFORMED)?;
+    pub(super) fn mouse(&mut self, client: ClientKey, full: bool, args: wire::MouseArgs) -> Done {
         let kind = i32::try_from(args.kind)
             .ok()
             .filter(|kind| (0..=2).contains(kind))
@@ -314,11 +318,10 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             args.y,
             args.mods & MODS,
         );
-        Ok(Vec::new())
+        Ok(())
     }
 
-    pub(super) fn wheel(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_wheel_args(body).map_err(|_| MALFORMED)?;
+    pub(super) fn wheel(&mut self, client: ClientKey, full: bool, args: wire::WheelArgs) -> Done {
         live(&mut self.views, client, full, args.view)?;
         // Only a full view's app shows its picture ahead of the page and waits for the answers.
         let seq = if full { args.seq } else { 0 };
@@ -331,11 +334,10 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             args.mods & MODS,
             seq,
         );
-        Ok(Vec::new())
+        Ok(())
     }
 
-    pub(super) fn key(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_key_args(body).map_err(|_| MALFORMED)?;
+    pub(super) fn key(&mut self, client: ClientKey, full: bool, args: wire::KeyArgs) -> Done {
         // The text travels as a C string.
         if !config::c_string_safe(&args.text) {
             return Err(MALFORMED);
@@ -351,14 +353,19 @@ impl<E: Engine, F: Fabric> Service<E, F> {
             &args.text,
             args.mods & MODS,
         );
-        Ok(Vec::new())
+        Ok(())
     }
 
-    pub(super) fn focus(&mut self, client: ClientKey, full: bool, body: &[u8]) -> Reply {
-        let args = wire::decode_focus_args(body).map_err(|_| MALFORMED)?;
-        live(&mut self.views, client, full, args.view)?;
-        self.engine.focus(args.view, args.focused);
-        Ok(Vec::new())
+    pub(super) fn focus(
+        &mut self,
+        client: ClientKey,
+        full: bool,
+        view: u64,
+        focused: bool,
+    ) -> Done {
+        live(&mut self.views, client, full, view)?;
+        self.engine.focus(view, focused);
+        Ok(())
     }
 
     /// Real input reached a full view now (the queue's clock, the one its decisions read).
