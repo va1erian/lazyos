@@ -276,7 +276,13 @@ impl DesktopApp {
             self.ctx
                 .backend
                 .set_backdrop(ui.window(), self.wallpaper.image());
+            let was_dark = self.dark;
             self.apply_theme(ui);
+            // The icons were built for the old ink (`retheme` ran before
+            // this answer): pick their light or dark set again.
+            if self.dark != was_dark {
+                self.rebuild_icons(ui);
+            }
         }
     }
 

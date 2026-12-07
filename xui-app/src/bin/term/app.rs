@@ -124,7 +124,8 @@ impl App for Terminal {
         match msg {
             Msg::Tick => {
                 let (bytes, more) = self.drain();
-                if more {
+                // A watched pty wakes the loop again by itself.
+                if more && !self.backend.wakes_on_fd() {
                     Timers::start(&self.timers.more, ui, DRAIN_MORE_MILLIS);
                 } else {
                     Timers::stop(&self.timers.more, ui);

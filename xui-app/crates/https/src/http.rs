@@ -193,6 +193,9 @@ pub struct Http {
 const IDLE_PER_HOST: usize = 3;
 /// Idle connections kept in all.
 const IDLE_TOTAL: usize = 8;
+/// The oldest idle connection reused: under the shortest keep-alive common
+/// servers grant (Apache's 5 s), so a reuse seldom meets a server's close.
+const MAX_IDLE_AGE: Duration = Duration::from_secs(4);
 
 impl Http {
     pub fn new(roots: Roots, options: HttpOptions) -> Http {
@@ -221,6 +224,7 @@ impl Http {
                 .timeout_recv_body(recv)
                 .max_idle_connections(if idle_per_host == 0 { 0 } else { IDLE_TOTAL })
                 .max_idle_connections_per_host(idle_per_host)
+                .max_idle_age(MAX_IDLE_AGE)
                 .build()
         };
         let stream_agent = Agent::with_parts(config(None, 0), connector(), InlineResolver);
@@ -358,7 +362,47 @@ impl Http {
     ) -> Result<http::Response<ureq::Body>, String> {
         let host = host_of(url);
         self.options.policy.check(url)?;
-        let mut builder = http::Request::builder().method(method).uri(url);
+        // A pooled connection the server closed just as it was reused fails
+        // with an I/O error: a `GET` is safe to send again, on a fresh one
+        // (the failed connection is not returned to the pool).
+        let retries = usize::from(method == http::Method::GET && body.is_none());
+        let mut result = self.send_once(agent, &method, url, headers, body)?;
+        for _ in 0..retries {
+            if !matches!(result, Err(Error::Io(_))) {
+                break;
+            }
+            result = self.send_once(agent, &method, url, headers, body)?;
+        }
+        result.map_err(|e| {
+            // The kept DNS answer may be what failed: look it up again.
+            if matches!(
+                e,
+                Error::ConnectionFailed | Error::Timeout(_) | Error::Io(_)
+            ) {
+                if let Some(name) = url
+                    .parse::<http::Uri>()
+                    .ok()
+                    .as_ref()
+                    .and_then(http::Uri::host)
+                {
+                    crate::resolve::forget(name);
+                }
+            }
+            describe(e, &host)
+        })
+    }
+
+    /// Builds the request and sends it once; `Err` only for a request that
+    /// cannot be built.
+    fn send_once(
+        &self,
+        agent: &Agent,
+        method: &http::Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+    ) -> Result<Result<http::Response<ureq::Body>, Error>, String> {
+        let mut builder = http::Request::builder().method(method.clone()).uri(url);
         let mut has_agent = false;
         for (name, value) in headers {
             let lower = name.to_ascii_lowercase();
@@ -372,19 +416,9 @@ impl Http {
             builder = builder.header("user-agent", self.options.user_agent.as_str());
         }
         let bad = |e: http::Error| format!("not a usable request for {url}: {e}");
-        let result = match body {
+        Ok(match body {
             Some(bytes) => agent.run(builder.body(bytes).map_err(bad)?),
             None => agent.run(builder.body(()).map_err(bad)?),
-        };
-        result.map_err(|e| {
-            // The kept DNS answer may be what failed: look it up again.
-            if matches!(
-                e,
-                Error::ConnectionFailed | Error::Timeout(_) | Error::Io(_)
-            ) {
-                crate::resolve::forget(&host);
-            }
-            describe(e, &host)
         })
     }
 }
@@ -448,38 +482,5 @@ fn describe(error: Error, host: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hosts_are_named_for_messages() {
-        assert_eq!(host_of("https://bsky.social/xrpc/x?a=b"), "bsky.social");
-        assert_eq!(host_of("http://127.0.0.1:8080"), "127.0.0.1:8080");
-    }
-
-    #[test]
-    fn redirects_are_followed_only_to_https_or_a_path_on_the_same_server() {
-        let from = "https://video.bsky.app/watch/x/thumbnail.jpg?a=1";
-        let go = |status, location| redirect_target(from, status, location);
-        assert_eq!(
-            go(302, "https://cdn.example/t.jpg").as_deref(),
-            Some("https://cdn.example/t.jpg")
-        );
-        assert_eq!(
-            go(301, "/other/t.jpg").as_deref(),
-            Some("https://video.bsky.app/other/t.jpg")
-        );
-        assert_eq!(go(200, "https://cdn.example/t.jpg"), None, "not a redirect");
-        assert_eq!(go(302, "http://cdn.example/t.jpg"), None, "no downgrade");
-        assert_eq!(go(302, "//evil.example/t.jpg"), None, "scheme-relative");
-        assert_eq!(go(302, "ftp://evil.example/t"), None);
-        assert_eq!(go(304, "/x"), None);
-    }
-
-    #[test]
-    fn other_schemes_are_refused_before_the_network() {
-        let http = Http::new(Roots::Pem(Arc::default()), HttpOptions::default());
-        let err = http.get("ftp://example.org/x", &[]).unwrap_err();
-        assert!(err.contains("only http and https"), "{err}");
-    }
-}
+#[path = "http_tests.rs"]
+mod tests;
