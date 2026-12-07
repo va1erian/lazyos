@@ -154,7 +154,10 @@ fn serve() -> messenger::Result<()> {
             (a, b) => a.or(b),
         };
         let message = match endpoint.recv_with(&mut recv_buffer, deadline) {
-            Ok(message) => message,
+            Ok(message) => {
+                rearm.fire(&mut broker);
+                message
+            }
             // The idle wait after the soak's cycles or for a deferred bell
             // re-arm: no message arrived, so re-check whether the soak can
             // report and whether the re-arm is due. Every other timeout is a
@@ -166,7 +169,7 @@ fn serve() -> messenger::Result<()> {
                     let soak = soak.take().expect("checked above");
                     finish_soak(&broker, &soak);
                 }
-                rearm.settle(&mut broker);
+                rearm.fire(&mut broker);
                 continue;
             }
             Err(error) => return Err(error),
@@ -189,8 +192,10 @@ fn serve() -> messenger::Result<()> {
                 }
             }
         }
-        // A steady stream of messages must not starve the backoff's timeout.
-        rearm.settle(&mut broker);
+        // Start the backoff for a re-arm this message deferred; `fire` before
+        // the next one runs it even when messages never let the receive time
+        // out.
+        rearm.arm(&broker);
         // Consume a self-soak reply with a reused buffer: `await_reply` would
         // allocate a fresh 16 KiB one per cycle, which is exactly what this
         // soak exists to keep off the serve path. The reply is already queued.

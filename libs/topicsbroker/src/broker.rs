@@ -113,6 +113,10 @@ pub struct Broker<B> {
     pub(crate) accounts: BTreeMap<Tenant, Account>,
     /// Bytes held across every account.
     pub(crate) used: usize,
+    /// A bell re-arm was deferred since the last [`Broker::rearm_all_deferred`]
+    /// (it may since have been settled another way): one flag, so the
+    /// broker's owner need not scan every subscription after each message.
+    pub(crate) deferred: bool,
 }
 
 impl<B> Default for Broker<B> {
@@ -127,6 +131,7 @@ impl<B> Default for Broker<B> {
             next_sequence: 1,
             accounts: BTreeMap::new(),
             used: 0,
+            deferred: false,
         }
     }
 }

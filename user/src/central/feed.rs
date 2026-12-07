@@ -98,7 +98,9 @@ impl<T> Feed<T> {
     /// read again a stream the broker was too busy to answer. `None` while
     /// the stream exists and its bell will ring for what is queued.
     pub fn next_retry(&self) -> Option<u64> {
-        (self.missing() || self.fresh).then_some(self.next_try)
+        // Never tick 0: a wait reads a deadline of 0 as none at all, which
+        // would cancel every other timed wake its caller merges with this.
+        (self.missing() || self.fresh).then_some(self.next_try.max(1))
     }
 
     /// Make the stream if it is missing and its time has come. Returns whether
@@ -242,6 +244,7 @@ impl<T> Feed<T> {
             Ok(None) => Pull::Empty,
             Err(NextError::Transport(error)) if is_busy(&error) => {
                 self.fresh = true;
+                self.next_try = sys::clock() + BUSY_RETRY_TICKS;
                 Pull::Busy
             }
             Err(NextError::Transport(_)) => {

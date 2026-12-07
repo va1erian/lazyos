@@ -4,17 +4,17 @@
 //! queue quota) defers its bell's re-arm (`Broker::unring_later`). Traffic
 //! must not re-arm it: a busy publisher or poller, or this daemon's own
 //! self-soak, would then drive ring, poll and refusal at its own rate. Time
-//! does: every deferred bell is re-armed [`REARM_BACKOFF_TICKS`] after the
-//! first deferral, so a refusal that persists costs one ring and one poll
-//! per backoff, and a rarely published topic is not stranded. This is a
-//! one-shot deadline while a deferral is pending, not a periodic poll: an
-//! idle broker sleeps with no deadline.
+//! does: deferred bells are re-armed once [`REARM_BACKOFF_TICKS`] have passed
+//! since the first deferral, so a refusal that persists costs one ring and
+//! one poll per backoff, and a rarely published topic is not stranded. This
+//! is a one-shot deadline while a deferral is pending, not a periodic poll:
+//! an idle broker sleeps with no deadline.
 
 use user::sys;
 
 use super::handlers::{ring_bells, Broker};
 
-/// How long a deferred re-arm waits (PIT ticks).
+/// How long a deferred re-arm waits at least (PIT ticks).
 pub(super) const REARM_BACKOFF_TICKS: u64 = 5;
 
 /// When the pending deferred re-arms are due.
@@ -24,23 +24,22 @@ pub(super) struct Rearm {
 }
 
 impl Rearm {
-    /// After every message and on a timed-out receive: start the backoff for
-    /// a newly deferred re-arm, or re-arm and ring every deferred bell once
-    /// it is due.
-    pub(super) fn settle(&mut self, broker: &mut Broker) {
-        if !broker.has_deferred() {
+    /// Before serving a message and on a timed-out receive: re-arm and ring
+    /// the deferred bells once the backoff passed. Never after a turn, so a
+    /// re-arm deferred in that turn always waits a backoff of its own.
+    pub(super) fn fire(&mut self, broker: &mut Broker) {
+        if self.due.is_some_and(|due| sys::clock() >= due) {
             self.due = None;
-            return;
+            broker.rearm_all_deferred();
+            ring_bells(broker);
         }
-        let now = sys::clock();
-        match self.due {
-            Some(due) if now >= due => {
-                broker.rearm_all_deferred();
-                ring_bells(broker);
-                self.due = None;
-            }
-            Some(_) => {}
-            None => self.due = Some(now + REARM_BACKOFF_TICKS),
+    }
+
+    /// After serving a message: start the backoff for a newly deferred
+    /// re-arm.
+    pub(super) fn arm(&mut self, broker: &Broker) {
+        if self.due.is_none() && broker.has_deferred() {
+            self.due = Some(sys::clock() + REARM_BACKOFF_TICKS);
         }
     }
 

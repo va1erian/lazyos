@@ -152,8 +152,10 @@ impl Arena {
 
     /// [`Arena::derive`] at another time cost (`passes`) over the same work
     /// memory and lanes: the boot self-test's known answer runs the
-    /// production memory layout at one pass instead of three.
-    pub fn derive_passes(
+    /// production memory layout at one pass instead of three. Private, and
+    /// never above the arena's own cost: a weaker derivation must not be
+    /// reachable for provisioning or verifying a password.
+    fn derive_passes(
         &mut self,
         passes: u32,
         password: &[u8],
@@ -164,6 +166,7 @@ impl Arena {
             return Err(Error::Kdf);
         }
         let own = self.hasher.params();
+        debug_assert!(passes <= own.t_cost());
         let params = Argon2Params::new(own.m_cost(), passes, own.p_cost(), Some(out.len()))
             .map_err(|_| Error::Kdf)?;
         Argon2::new(Algorithm::Argon2id, Version::V0x13, params)

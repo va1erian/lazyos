@@ -7,6 +7,12 @@ use alloc::vec;
 use crate::tests::{app, publish, sub, B};
 use crate::*;
 
+/// Whether any subscription still holds a deferred re-arm
+/// ([`Broker::has_deferred`] is a cheap hint that may be stale).
+fn any_deferred(broker: &B) -> bool {
+    broker.subscriptions.iter().any(|sub| sub.rearm)
+}
+
 #[test]
 fn bells_ring_once_until_drained() {
     let mut broker = B::new();
@@ -111,7 +117,7 @@ fn an_empty_pull_clears_a_deferred_rearm() {
     broker.unring_later(id);
     assert!(broker.has_deferred());
     assert_eq!(broker.pull(id, app(1), true, None), Ok(Pulled::Empty));
-    assert!(!broker.has_deferred());
+    assert!(!any_deferred(&broker));
 }
 
 /// A bell that rang meanwhile (a vanished caller re-armed it at once) is not
@@ -127,14 +133,14 @@ fn a_bell_rings_once_whatever_was_deferred() {
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
     broker.unring_later(id);
     broker.unring(id);
-    assert!(!broker.has_deferred());
+    assert!(!any_deferred(&broker));
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
     broker.rearm_all_deferred();
     assert!(broker.bells_due().is_empty());
     broker.unring_later(bare);
-    assert!(!broker.has_deferred());
+    assert!(!any_deferred(&broker));
     // Dropping a bell drops its deferral.
     broker.unring_later(id);
     assert_eq!(broker.drop_bell(id), Some(3));
-    assert!(!broker.has_deferred());
+    assert!(!any_deferred(&broker));
 }

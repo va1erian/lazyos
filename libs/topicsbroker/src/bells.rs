@@ -65,17 +65,22 @@ impl<B: Copy> Broker<B> {
     pub fn unring_later(&mut self, id: u64) {
         if let Some(sub) = self.subscriptions.iter_mut().find(|sub| sub.id == id) {
             sub.rearm = sub.bell.is_some();
+            self.deferred |= sub.rearm;
         }
     }
 
-    /// Whether any bell's re-arm is deferred ([`Broker::unring_later`]).
+    /// Whether a bell's re-arm was deferred ([`Broker::unring_later`]) since
+    /// the last [`Broker::rearm_all_deferred`]. Cheap, and may be stale
+    /// (the deferral since settled by a drain or a ring): the worst a stale
+    /// answer costs is one [`Broker::rearm_all_deferred`] with nothing to do.
     pub fn has_deferred(&self) -> bool {
-        self.subscriptions.iter().any(|sub| sub.rearm)
+        self.deferred
     }
 
     /// Re-arm every deferred bell: what the broker's owner runs once the
     /// backoff after a deferral has passed.
     pub fn rearm_all_deferred(&mut self) {
+        self.deferred = false;
         for sub in self.subscriptions.iter_mut() {
             if core::mem::take(&mut sub.rearm) {
                 sub.rung = false;
