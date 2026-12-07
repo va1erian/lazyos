@@ -176,23 +176,34 @@ pub fn realtime_conversion() -> Result<(), String> {
     Ok(())
 }
 
-/// With the PIT as the tick, boot armed the deadline timer (unless the
-/// image was built without it); with the APIC as the tick there is none.
+/// Boot armed the deadline timer (unless the image was built without it):
+/// with the PIT as the tick, the APIC one-shot; with the APIC as the tick,
+/// the merged tick (`tick_timer`), which serves deadlines exactly when it
+/// is not periodic.
 pub fn event_timer_boot() -> Result<(), String> {
+    use crate::arch::tick_timer;
     let info = timer::info().ok_or("timer::init never ran")?;
     crate::trace::test!(
-        "deadline_event_timer_boot:INFO:tick={} event_timer={} rate={} hypervisor={:?}",
+        "deadline_event_timer_boot:INFO:tick={} event_timer={} rate={} apic_mode={} hypervisor={:?}",
         if info.lapic { "lapic" } else { "pit" },
         event_timer::available(),
         event_timer::rate(),
+        tick_timer::mode().name(),
         hypervisor().map(|s| alloc::string::String::from_utf8_lossy(&s).into_owned())
     );
+    let off = option_env!("LAZYOS_EVENT_TIMER") == Some("0");
     if info.lapic {
         check!(
-            !event_timer::available(),
-            "the APIC is the tick and the deadline timer"
+            event_timer::available() == tick_timer::active(),
+            "the deadline timer and the merged APIC tick disagree"
         );
-    } else if option_env!("LAZYOS_EVENT_TIMER") != Some("0") && info.source != "none" {
+        check!(
+            off != tick_timer::active() || clock::cycles_per_tick() == 0,
+            "APIC tick mode {} with LAZYOS_EVENT_TIMER={:?}",
+            tick_timer::mode().name(),
+            option_env!("LAZYOS_EVENT_TIMER")
+        );
+    } else if !off && info.source != "none" {
         check!(
             event_timer::available(),
             "the PIT is the tick but no deadline timer"
@@ -225,13 +236,13 @@ pub fn tick_abi_10ms() -> Result<(), String> {
 
 /// Lateness summary of one sleep length.
 #[derive(Clone, Copy)]
-struct Lateness {
-    worst: u64,
-    median: u64,
+pub(super) struct Lateness {
+    pub(super) worst: u64,
+    pub(super) median: u64,
 }
 
 /// Sleep `ns` from now, `rounds` times; never early, else how late.
-fn measure(ns: u64, rounds: usize) -> Result<Lateness, String> {
+pub(super) fn measure(ns: u64, rounds: usize) -> Result<Lateness, String> {
     let mut late = alloc::vec::Vec::with_capacity(rounds);
     for _ in 0..rounds {
         let deadline = clock::monotonic_ns() + ns;
@@ -324,7 +335,7 @@ pub fn sleep_accuracy() -> Result<(), String> {
 /// and, when `strict`, require one of them to meet the bounds. A measurement
 /// error (a sleep that returned early) is final: the retry is for noise in
 /// the lateness, never for the "never early" rule.
-fn judge_row(
+pub(super) fn judge_row(
     ns: u64,
     rounds: usize,
     strict: bool,

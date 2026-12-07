@@ -93,6 +93,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=LAZYOS_TIMER_REF");
     // `LAZYOS_EVENT_TIMER=0` leaves out the one-shot deadline timer
     // (`arch::event_timer`, P2.2): deadlines expire at 100 Hz ticks only.
+    // `oneshot` keeps an APIC tick (`arch::tick_timer`) out of TSC-deadline
+    // mode, to test the one-shot fallback on a CPU that has it.
     println!("cargo:rerun-if-env-changed=LAZYOS_EVENT_TIMER");
     println!("cargo:rerun-if-env-changed=LAZYOS_X2APIC");
     // Interrupt routing (issue #616): `LAZYOS_IRQCHIP=pic` keeps the 8259 for

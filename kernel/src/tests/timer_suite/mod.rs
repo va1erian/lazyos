@@ -19,6 +19,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("timer_pit_verdicts", pit_verdicts),
     ("timer_cpuid_crystal", cpuid_crystal),
     ("timer_lapic_count_bounds", lapic_count_bounds),
+    ("timer_deadline_errata", deadline_errata),
     ("timer_tick_matches_rtc", rtc::tick_matches_rtc),
     ("timer_wallclock_follows_rtc", rtc::wallclock_follows_rtc),
     (
@@ -93,11 +94,33 @@ fn boot_choice() -> Result<(), String> {
     if info.lapic {
         let mode = lapic::current_mode().ok_or("APIC tick without an APIC")?;
         let expected = timer_cal::lapic_count(info.clock_hz, lapic::DIVISOR).ok_or("bad count")?;
+        use crate::arch::tick_timer::{self, Mode};
+        // The calibrated period (an AP's periodic tick) in every mode.
         check!(
-            lapic::period() == expected,
-            "APIC period {} != {expected} ({mode:?})",
-            lapic::period()
+            timer::ap_tick_count() == Some(expected),
+            "APIC tick count {:?} != {expected} ({mode:?})",
+            timer::ap_tick_count()
         );
+        if tick_timer::active() {
+            // A merged tick (`tick_timer`) is re-armed each period: its LVT
+            // carries the tick or the deadline vector, in the chosen mode.
+            let vector = lapic::timer_vector();
+            check!(
+                vector == lapic::TIMER_VECTOR || vector == crate::arch::event_timer::VECTOR,
+                "merged APIC tick on vector {vector:#x} ({mode:?})"
+            );
+            check!(
+                lapic::timer_in_tsc_deadline_mode() == (tick_timer::mode() == Mode::TscDeadline),
+                "LVT mode disagrees with {} ({mode:?})",
+                tick_timer::mode().name()
+            );
+        } else {
+            check!(
+                lapic::period() == expected,
+                "APIC period {} != {expected} ({mode:?})",
+                lapic::period()
+            );
+        }
     } else {
         check!(
             info.clock_hz == timer_cal::PIT_HZ,
@@ -194,5 +217,35 @@ fn lapic_count_bounds() -> Result<(), String> {
     check!(lapic_count(u64::MAX, 1).is_none(), "overflow");
     check!(timer_cal::rate(625_000, 10_000_000) == 62_500_000, "rate");
     check!(timer_cal::rate(5, 0) == 0, "empty window");
+    Ok(())
+}
+
+/// The TSC-deadline erratum list (as Linux's `deadline_match`): an affected
+/// part below its microcode revision needs it, at or above it does not;
+/// stepping-limited entries match their steppings only; other vendors,
+/// families and models are never listed.
+fn deadline_errata() -> Result<(), String> {
+    use timer_cal::deadline_erratum as e;
+    // Kaby Lake: 0x52 is the fixed revision.
+    check!(e(true, 6, 0x9E, 9, 0x48) == Some(0x52), "old Kaby Lake");
+    check!(e(true, 6, 0x9E, 9, 0x52).is_none(), "fixed Kaby Lake");
+    check!(e(true, 6, 0x8E, 10, 0xf0).is_none(), "new Kaby Lake-L");
+    check!(e(true, 6, 0x5E, 3, 0xb1) == Some(0xb2), "old Skylake");
+    check!(e(true, 6, 0x3C, 3, 0x21) == Some(0x22), "old Haswell");
+    // Stepping-limited: Haswell-EP only at stepping 2, Skylake-X 5+ fixed.
+    check!(e(true, 6, 0x3F, 2, 0x39) == Some(0x3a), "Haswell-EP s2");
+    check!(
+        e(true, 6, 0x3F, 3, 0).is_none(),
+        "Haswell-X s3 is not listed"
+    );
+    check!(
+        e(true, 6, 0x55, 4, 0x0200_0013) == Some(0x0200_0014),
+        "Skylake-X s4"
+    );
+    check!(e(true, 6, 0x55, 7, 0).is_none(), "Skylake-X s7 is fixed");
+    // Unlisted model, other family, other vendor.
+    check!(e(true, 6, 0x97, 2, 0).is_none(), "Alder Lake");
+    check!(e(true, 0xF, 0x9E, 9, 0).is_none(), "family 15");
+    check!(e(false, 6, 0x9E, 9, 0).is_none(), "not Intel");
     Ok(())
 }

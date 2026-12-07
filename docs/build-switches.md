@@ -147,7 +147,7 @@ or an option must be in the suite file's `test_only` list
 | Switch | Meaning | Front end |
 | --- | --- | --- |
 | `LAZYOS_TESTS` | Boot the in-kernel test suite instead of the system (`tools/test/run.py` sets it). | - |
-| `LAZYOS_TEST_FILTER` | Run only tests whose name contains the text. Touch `kernel/src/main.rs` after changing it; the build does not notice an environment variable alone. | - |
+| `LAZYOS_TEST_FILTER` | Run only tests whose name contains the text (commas separate alternatives: `deadline,timer`). Touch `kernel/src/main.rs` after changing it; the build does not notice an environment variable alone. | - |
 | `LAZYOS_DEV_FUZZ_SEED` | Seed for the dev-suite fuzz test. | - |
 | `LAZYOS_BUSYBOX_TEST` | Boot BusyBox with `sh -c "echo ABI:busybox:PASS"` instead of an interactive shell (the ABI bench). | - |
 | `LAZYOS_PERF` | Latency hooks and `PERF:` lines (`tools/perf/run.py`). | - |
@@ -155,7 +155,7 @@ or an option must be in the suite file's `test_only` list
 | `LAZYOS_FORCE_PANIC` | Panic after boot to prove the on-screen panic report. | - |
 | `LAZYOS_TIMER` | `lapic` forces the local APIC timer where the PIT ticks. | `--timer` |
 | `LAZYOS_TIMER_REF` | `hpet` or `none` narrows the reference clocks for calibration tests. | - |
-| `LAZYOS_EVENT_TIMER` | `0` leaves out the one-shot deadline timer (100 Hz ticks only). | - |
+| `LAZYOS_EVENT_TIMER` | `0` leaves out the one-shot deadline timer (100 Hz ticks only); `oneshot` keeps an APIC tick out of TSC-deadline mode. | - |
 | `LAZYOS_X2APIC` | Switch the APIC to x2APIC mode itself. | - |
 | `LAZYOS_TLS_TEST_CA` | Extra CA appended to the bundle. Harness only, never a normal image. | - |
 | `LAZYOS_TLS_TEST_HOSTS` | Host-name mappings appended to `/etc/hosts`. Harness only. | - |

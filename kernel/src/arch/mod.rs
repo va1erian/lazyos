@@ -35,6 +35,7 @@ pub mod rtc;
 pub mod smp;
 pub mod spurious_fault;
 pub mod string_io;
+pub mod tick_timer;
 pub mod timer;
 pub mod timer_cal;
 
