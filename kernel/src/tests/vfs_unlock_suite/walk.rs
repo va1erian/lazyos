@@ -149,3 +149,26 @@ pub fn cached_walk_judges() -> Result<(), String> {
     check!(hits > 0, "no walk was answered from the caches");
     Ok(())
 }
+
+/// A rename over a cached destination drops the destination's entry: it is
+/// settled through the source's pin (`Table::same`), whose relative path is
+/// the source's, so a same-depth destination must not borrow it.
+pub fn rename_drops_cached_destination() -> Result<(), String> {
+    let root = RamFs::new();
+    root.mkdir("d", 0o755, ROOT).map_err(err)?;
+    let vfs = Vfs::new();
+    vfs.mount("/", Arc::new(root), MountFlags::default())
+        .map_err(err)?;
+    for (name, data) in [("/d/old", &b"old"[..]), ("/d/new", &b"replacement"[..])] {
+        vfs.create(ROOT, name, 0o644).map_err(err)?;
+        vfs.write(ROOT, name, 0, data).map_err(err)?;
+    }
+    let before = vfs.stat(ROOT, "/d/old").map_err(err)?.size;
+    check!(before == 3, "/d/old is {before} bytes");
+    vfs.rename(ROOT, "/d/new", "/d/old").map_err(err)?;
+    let after = vfs.stat(ROOT, "/d/old").map_err(err)?.size;
+    check!(after == 11, "renamed-over /d/old still stats {after} bytes");
+    let bytes = vfs.read_file(ROOT, "/d/old").map_err(err)?;
+    check!(bytes == b"replacement", "/d/old reads {bytes:?}");
+    Ok(())
+}

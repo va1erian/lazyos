@@ -82,3 +82,13 @@ impl Table {
         self.stats.inode_hits += found;
     }
 }
+
+/// Whether the relative path `rel` names exactly the components `parts`
+/// (`""` is the mount root), compared without building a string.
+pub(super) fn same_rel(rel: &str, parts: &[String]) -> bool {
+    if rel.is_empty() {
+        return parts.is_empty();
+    }
+    let mut names = rel.split('/');
+    parts.iter().all(|part| names.next() == Some(part.as_str())) && names.next().is_none()
+}

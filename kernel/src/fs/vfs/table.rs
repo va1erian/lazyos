@@ -47,6 +47,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::cache::{CacheStats, Dentry};
+use super::walkcache::same_rel;
 use super::{Filesystem, FsError, Meta, MountFlags, NamesGuard, Path, Vfs};
 use crate::fs::waits;
 use crate::task::relax::YieldGuard;
@@ -279,25 +280,20 @@ impl Table {
     /// Where `path` lands now, if that is still `pin`'s filesystem: `(mount
     /// index, relative path)`. `None` when another mount covers it now, whose
     /// caches nothing the pin learned can touch.
-    /// The relative path is the pin's when the mount is at the same depth
-    /// (the common case, no allocation), else built afresh (a second mount
-    /// of the same filesystem deeper on the path).
+    /// The relative path is the pin's when it names the same components (the
+    /// common case, no allocation), else built afresh: a rename or link
+    /// settles its destination through the source's pin, and a second mount
+    /// of the same filesystem deeper on the path has another relative path.
     pub(super) fn same<'p>(&self, path: &Path, pin: &'p Pin) -> Option<(usize, Cow<'p, str>)> {
         let mount = self.resolve_index(path).ok()?;
         if !Arc::ptr_eq(&self.mounts[mount].fs, &pin.fs) {
             return None;
         }
-        let depth = path.parts.len() - self.mounts[mount].point.len();
-        let pinned = if pin.rel.is_empty() {
-            0
-        } else {
-            pin.rel.split('/').count()
-        };
-        if depth == pinned {
+        let parts = &path.parts[self.mounts[mount].point.len()..];
+        if same_rel(&pin.rel, parts) {
             return Some((mount, Cow::Borrowed(pin.rel.as_str())));
         }
-        let rel = path.parts[self.mounts[mount].point.len()..].join("/");
-        Some((mount, Cow::Owned(rel)))
+        Some((mount, Cow::Owned(parts.join("/"))))
     }
 
     /// Whether nothing moved on mount `mount` (holding `path`) since `pin`
