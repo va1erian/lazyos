@@ -51,6 +51,9 @@ impl Compositor {
                 // Alt+Tab: the compositor's own overlay, not a client key.
                 self.alt_tab_open();
             } else {
+                // A window still flying in lands first, so it counts as
+                // shown (as for a click or Alt+Tab).
+                self.finish_opening();
                 let before = self.focused;
                 // Which windows something overlapped before the raise: the
                 // target repaints whole only if it was one of them.

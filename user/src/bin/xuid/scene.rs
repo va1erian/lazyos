@@ -102,10 +102,12 @@ pub(super) fn compose_scene(
     }
 }
 
-// 400 x 320 x 4 bytes stays under 512 KiB, the heap's size class below 1 MiB
-// (the canvases are freed onto a free list, never returned).
-const W: i32 = 400;
-const H: i32 = 320;
+// 520 x 240 x 4 bytes stays under 512 KiB, the heap's size class below 1 MiB
+// (the canvases are freed onto a free list, never returned), and is wide
+// enough that the Alt+Tab panel still changes width at scale 2 (its width is
+// clamped to the screen less a margin).
+const W: i32 = 520;
+const H: i32 = 240;
 
 /// Compose `rect` of the scene (and the Alt+Tab overlay when `tab` is open)
 /// into `buf`, a `W` x `H` canvas.
@@ -223,6 +225,10 @@ fn partial_cases() -> u32 {
     let base = full(&surfaces, Some(1), Some(&first));
     surfaces[1].title = "s".into();
     let after = panel(&first, &surfaces).unwrap_or_default();
+    if after == area {
+        // The case tests a panel that changed size.
+        return 7;
+    }
     let rects = [area.union(after), surfaces[1].title_bar()];
     if patched(base, &surfaces, Some(1), Some(&first), &rects)
         != full(&surfaces, Some(1), Some(&first))

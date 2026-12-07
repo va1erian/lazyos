@@ -37,7 +37,7 @@ TITLE = "Calculator"
 BASELINE = 1
 
 #: Lines that fail the soak wherever they appear.
-FORBIDDEN = ["XUID:SNAP:FAIL", "XUID:FOCUS:FAIL", "SHELL:MENU:FAIL", "SHELL:LINK:LOST",
+FORBIDDEN = ["XUID:SNAP:FAIL", "XUID:FOCUS:FAIL", "XUID:PARTIAL:FAIL", "SHELL:MENU:FAIL", "SHELL:LINK:LOST",
              "INIT:RESTART:PASS name=xuid", "panicked"]
 
 
