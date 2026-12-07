@@ -323,6 +323,8 @@ impl Http {
         // with a reset or an early end: a `GET` is safe to send again, on a
         // fresh one (the failed connection is not returned to the pool). A
         // refusal or a timeout is the server's answer and is not repeated.
+        // ureq does not say whether the connection was pooled, so a new one
+        // the server reset is also tried once more.
         let retries = usize::from(method == http::Method::GET && body.is_none());
         let mut result = self.send_once(agent, &method, url, headers, body)?;
         for _ in 0..retries {
