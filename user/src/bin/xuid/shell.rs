@@ -278,8 +278,8 @@ impl Compositor {
 
     /// Commit the Alt+Tab selection: restore, raise, and focus it, and tell
     /// the shell about the resulting state changes. `tab` is already closed
-    /// (taken from `self.alt_tab`), so its panel is erased along with the
-    /// focus change.
+    /// (taken from `self.alt_tab`), so its panel is erased before the focus
+    /// change.
     pub(super) fn alt_tab_commit(&mut self, tab: &AltTab) {
         let panel = self.alt_tab_rect(tab);
         let Some(id) = tab.order.get(tab.selected).copied() else {
@@ -290,9 +290,11 @@ impl Compositor {
             self.repaint_closed_alt_tab(panel);
             return;
         }
+        // The panel goes first: restoring a minimized window zooms, and the
+        // closed panel must not stay up under the zoom's outlines.
+        self.repaint_closed_alt_tab(panel);
         self.focus_and_repaint(id);
         self.wm_mark("ALTTAB:COMMIT", id);
-        self.repaint_closed_alt_tab(panel);
     }
 
     /// Erase the Alt+Tab panel that was at `panel` after the overlay closed.
