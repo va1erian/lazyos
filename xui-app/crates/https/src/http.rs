@@ -334,9 +334,9 @@ impl Http {
             result = self.send_once(&self.fresh_agent, &method, url, headers, body)?;
         }
         result.map_err(|e| {
-            // The kept DNS answer may be what failed to connect: look it up
-            // again. A slow or failing server it reached keeps its answer.
-            if connect_failed(&e) {
+            // The kept DNS answer may be what failed: look it up again. A
+            // server that was reached and only slow keeps its answer.
+            if address_suspect(&e) {
                 if let Some(name) = url
                     .parse::<http::Uri>()
                     .ok()
@@ -422,19 +422,17 @@ fn host_of(url: &str) -> String {
         .to_string()
 }
 
-/// Whether `error` is a failure to reach the address at all.
-fn connect_failed(error: &Error) -> bool {
-    match error {
-        Error::ConnectionFailed | Error::Timeout(ureq::Timeout::Connect) => true,
-        Error::Io(e) => matches!(
-            e.kind(),
-            io::ErrorKind::ConnectionRefused
-                | io::ErrorKind::HostUnreachable
-                | io::ErrorKind::NetworkUnreachable
-                | io::ErrorKind::AddrNotAvailable
-        ),
-        _ => false,
-    }
+/// Whether `error` may come from a stale address: anything but a server that
+/// was reached and was slow (a TLS failure or a reset can be a different
+/// machine now holding the old address).
+fn address_suspect(error: &Error) -> bool {
+    use ureq::Timeout;
+    !matches!(
+        error,
+        Error::Timeout(
+            Timeout::SendRequest | Timeout::SendBody | Timeout::RecvResponse | Timeout::RecvBody
+        )
+    )
 }
 
 /// Whether an I/O error is how a connection the server had closed fails.
