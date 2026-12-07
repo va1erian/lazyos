@@ -47,7 +47,6 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::cache::{CacheStats, Dentry};
-use super::walkcache::same_rel;
 use super::{Filesystem, FsError, Meta, MountFlags, NamesGuard, Path, Vfs};
 use crate::fs::waits;
 use crate::task::relax::YieldGuard;
@@ -290,7 +289,12 @@ impl Table {
             return None;
         }
         let parts = &path.parts[self.mounts[mount].point.len()..];
-        if same_rel(&pin.rel, parts) {
+        let same = if pin.rel.is_empty() {
+            parts.is_empty()
+        } else {
+            pin.rel.split('/').eq(parts.iter().map(String::as_str))
+        };
+        if same {
             return Some((mount, Cow::Borrowed(pin.rel.as_str())));
         }
         Some((mount, Cow::Owned(parts.join("/"))))
