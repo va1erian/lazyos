@@ -129,6 +129,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     ext2_suite::block_cache::CASES,
     provider_suite::CASES,
     fuse_suite::CASES,
+    vfs_unlock_suite::CASES,
     topics_suite::CASES,
     topics_gate_suite::CASES,
     service_suite::CASES,

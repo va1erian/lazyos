@@ -6,7 +6,7 @@ use crate::fs::vfs::Filesystem;
 
 /// A ramfs mounted at `/tmp` under a root ramfs, like the real layout.
 fn tmp_vfs() -> Vfs {
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
     vfs.mount(
         "/tmp",
         Arc::new(RamFs::new()),
@@ -20,7 +20,7 @@ fn tmp_vfs() -> Vfs {
 /// directory cannot move beneath itself (it used to orphan the subtree).
 pub fn ramfs_rename_same_path_and_cycles() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = tmp_vfs();
+    let vfs = tmp_vfs();
     vfs.mkdir(root, "/tmp/a", 0o755).map_err(fs_error)?;
     vfs.mkdir(root, "/tmp/a/b", 0o755).map_err(fs_error)?;
     vfs.create(root, "/tmp/f", 0o644).map_err(fs_error)?;

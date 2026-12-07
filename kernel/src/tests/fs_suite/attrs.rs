@@ -153,7 +153,7 @@ pub fn setattr_rule_table() -> Result<(), String> {
 /// search bit still gates the path form but not the open-descriptor form.
 pub fn setattr_through_vfs_and_cache() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
     vfs.mkdir(root, "/home", 0o755).map_err(fs_error)?;
     vfs.create(root, "/home/f", 0o644).map_err(fs_error)?;
     vfs.setattr(root, "/home/f", owner(Some(1000), Some(100)))

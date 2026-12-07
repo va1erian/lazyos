@@ -13,7 +13,7 @@ const LEGACY: &str = confd::dir::LEGACY_SEED;
 /// Writes an F3-era store with `entries` in `/data/confd`, as an updated image
 /// has it.
 fn plant_legacy(vfs: Vfs, entries: &[(&str, Value)]) -> Result<Vfs, String> {
-    let mut vfs = vfs;
+    let vfs = vfs;
     vfs.mkdir(Id::ROOT, fhs::mount::DATA, 0o755)
         .map_err(fs_error)?;
     vfs.mkdir(Id::ROOT, LEGACY, 0o700).map_err(fs_error)?;
@@ -56,7 +56,7 @@ fn seed(
 pub fn confd_seed_from_data_once() -> Result<(), String> {
     task::register_kernel();
     let (fs, vfs, disk) = volume()?;
-    let mut vfs = plant_legacy(
+    let vfs = plant_legacy(
         vfs,
         &[
             ("sys/time/zone", Value::Str(String::from("Europe/Paris"))),
@@ -94,7 +94,7 @@ pub fn confd_seed_from_data_once() -> Result<(), String> {
             "reboot {reboot}: a seeded setting was lost"
         );
     }
-    let (_fs, mut vfs) = remount_disk(disk)?;
+    let (_fs, vfs) = remount_disk(disk)?;
     let after = vfs
         .read_file(Id::ROOT, &format!("{LEGACY}/{STORE_FILE}"))
         .map_err(fs_error)?;
@@ -121,7 +121,7 @@ pub fn confd_seed_absent_legacy() -> Result<(), String> {
     service.set("sys/a", Value::U64(1), ROOT).map_err(fail)?;
     fs.flush().map_err(fs_error)?;
     drop((fs, service));
-    let (_fs, mut vfs) = remount_disk(disk)?;
+    let (_fs, vfs) = remount_disk(disk)?;
     check!(
         vfs.stat(Id::ROOT, &format!("{}/{STORE_FILE}", fhs::state::CONF_ROOT))
             .is_ok(),

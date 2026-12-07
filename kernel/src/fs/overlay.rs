@@ -42,7 +42,7 @@ use alloc::vec::Vec;
 use spin::Mutex;
 
 use super::ramfs::RamFs;
-use super::vfs::{DirEntry, FileKind, Filesystem, FsError, Id, Meta, SetAttr, StatFs};
+use super::vfs::{DirEntry, FileKind, Filesystem, FsError, Id, Meta, NamesLock, SetAttr, StatFs};
 
 /// Upper-layer file-data cap (2 MiB of the 16 MiB kernel heap).
 pub const MAX_UPPER_BYTES: usize = 2 * 1024 * 1024;
@@ -229,6 +229,13 @@ fn join(parent: &str, name: &str) -> String {
 impl Filesystem for Overlay {
     fn name(&self) -> &'static str {
         "overlay (abi rw)"
+    }
+
+    /// Writable, so its names need the lock every operation holds between
+    /// its walk and its call (`vfs/nameslock.rs`): the upper layer's, which
+    /// nothing else mounts.
+    fn names(&self) -> Option<&NamesLock> {
+        self.upper.names()
     }
 
     /// New data lands in the upper layer, so its caps are what can still be

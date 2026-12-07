@@ -85,7 +85,7 @@ pub(super) fn fail(error: confd::ServiceError) -> String {
 /// A fresh volume with the store directory made 0700, as the image build
 /// does (`build_support/os_layout.rs`), at a test mount of the OS volume.
 pub(super) fn volume() -> Result<(Arc<Ext2>, Vfs, &'static FakeDisk), String> {
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     vfs.mkdir(Id::ROOT, DIR, 0o700).map_err(fs_error)?;
     fs.flush().map_err(fs_error)?;
     Ok((fs, vfs, disk))
@@ -151,7 +151,7 @@ pub fn confd_store_survives_remount() -> Result<(), String> {
         value(&service, "user/1000/theme", ALICE)? == Some(Value::Str(String::from("dark"))),
         "a user key did not survive the remount"
     );
-    let (_fs2, mut vfs) = remount_disk(disk)?;
+    let (_fs2, vfs) = remount_disk(disk)?;
     check!(
         vfs.stat(Id::ROOT, &path(TMP_FILE)).err() == Some(FsError::NotFound),
         "a committed write left its temporary file"

@@ -13,7 +13,7 @@ use fused::wire::{errno, Attr, Op, Reply, Request, FLAG_NODE, MAX_DATA, MAX_PATH
 
 use super::channel::transact;
 use crate::fs::vfs::{
-    DirEntry, FileKind, Filesystem, FsError, Id, Meta, NodeId, SetAttr, StatFs, Times,
+    DirEntry, FileKind, Filesystem, FsError, Id, Meta, NamesLock, NodeId, SetAttr, StatFs, Times,
 };
 
 /// The most entries one directory may list (a daemon that never ends a
@@ -24,6 +24,7 @@ pub const MAX_DIR_ENTRIES: usize = 1 << 16;
 pub struct FuseFs {
     index: usize,
     epoch: u64,
+    names: NamesLock,
 }
 
 /// What a request names.
@@ -35,7 +36,11 @@ enum Target<'a> {
 
 impl FuseFs {
     pub(super) fn new(index: usize, epoch: u64) -> FuseFs {
-        FuseFs { index, epoch }
+        FuseFs {
+            index,
+            epoch,
+            names: NamesLock::new(),
+        }
     }
 
     /// One request: `op` on `target`, with `data` after the path, reply
@@ -184,6 +189,17 @@ impl Filesystem for FuseFs {
         super::now()
     }
 
+    /// A request waits for the daemon, up to [`super::REQUEST_TICKS`] (and
+    /// twice that before the daemon is declared dead): never with a mount
+    /// table held. The provider slot serializes the requests itself.
+    fn calls_unlocked(&self) -> bool {
+        true
+    }
+
+    fn names(&self) -> Option<&NamesLock> {
+        Some(&self.names)
+    }
+
     fn lookup(&self, path: &str) -> Result<Meta, FsError> {
         self.lookup_target(Target::Path(path))
     }
@@ -198,6 +214,11 @@ impl Filesystem for FuseFs {
 
     /// The node is the `(ino, generation)` the daemon reports for the file.
     fn open_node(&self, path: &str) -> Result<Option<NodeId>, FsError> {
+        self.open_node_meta(path).map(|(node, _)| node)
+    }
+
+    /// One lookup answers both: its attributes are the file's metadata.
+    fn open_node_meta(&self, path: &str) -> Result<(Option<NodeId>, Meta), FsError> {
         let (reply, _) = self.call(
             Op::Lookup,
             Target::Path(path),
@@ -209,10 +230,11 @@ impl Filesystem for FuseFs {
         if meta.kind != FileKind::File {
             return Err(FsError::IsDir);
         }
-        Ok(Some(NodeId {
+        let node = NodeId {
             ino: meta.ino,
             generation: reply.attr.generation as u32,
-        }))
+        };
+        Ok((Some(node), meta))
     }
 
     fn read_node(&self, node: NodeId, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {

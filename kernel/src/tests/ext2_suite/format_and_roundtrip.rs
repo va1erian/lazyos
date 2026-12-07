@@ -9,7 +9,7 @@ use super::*;
 /// reuse after unlink.
 pub fn create_write_read_rename_unlink() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
 
     let meta = vfs.stat(root, "/").map_err(fs_error)?;
@@ -234,7 +234,7 @@ pub fn create_write_read_rename_unlink() -> Result<(), String> {
 /// atomic within the boot.
 pub fn rename_over_existing_replaces() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, disk) = mounted(1024, 256)?;
+    let (fs, vfs, disk) = mounted(1024, 256)?;
     let root = Id::ROOT;
 
     vfs.create(root, "/store", 0o644).map_err(fs_error)?;
@@ -271,7 +271,7 @@ pub fn rename_over_existing_replaces() -> Result<(), String> {
 /// "free only at one link" rule kept it allocated and leaked both.
 pub fn rename_dir_over_empty_dir_frees_victim() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, _disk) = mounted(1024, 256)?;
+    let (fs, vfs, _disk) = mounted(1024, 256)?;
     let root = Id::ROOT;
 
     // Same parent: /a replaces the empty /b.
@@ -343,7 +343,7 @@ pub fn rename_dir_over_empty_dir_frees_victim() -> Result<(), String> {
 /// loop ends if any round leaks an inode or a block.
 pub fn soak_rename_dir_over_empty_dir() -> Result<(), String> {
     task::register_kernel();
-    let (fs, mut vfs, _disk) = mounted(1024, 256)?;
+    let (fs, vfs, _disk) = mounted(1024, 256)?;
     let root = Id::ROOT;
 
     vfs.mkdir(root, "/dst", 0o755).map_err(fs_error)?;

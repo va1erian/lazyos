@@ -116,7 +116,7 @@ fn mount_both(
     fs: Arc<dyn Filesystem>,
     flags: MountFlags,
 ) -> Result<(), FuseError> {
-    let mount = |vfs: &mut Vfs, fs: Arc<dyn Filesystem>| -> Result<(), FuseError> {
+    let mount = |vfs: &Vfs, fs: Arc<dyn Filesystem>| -> Result<(), FuseError> {
         match vfs.stat(Id::ROOT, base) {
             Ok(meta) if meta.kind == FileKind::Dir => {}
             _ => return Err(FuseError::NoMountRoot),
@@ -141,16 +141,18 @@ fn unmount_slot(slot: &Slot, wait: bool) -> bool {
     };
     if mounted {
         let point = point_of(&name, media);
-        let unmount = |vfs: &mut Vfs| match vfs.unmount(&point) {
+        let gone = |result: Result<(), FsError>| match result {
             Ok(()) | Err(FsError::NotFound) => Ok(()),
             Err(error) => Err(error),
         };
+        let unmount = |vfs: &Vfs| gone(vfs.unmount(&point));
+        let try_unmount = |vfs: &Vfs| vfs.try_unmount(&point).map(gone);
         let (native, abi) = if wait {
             (crate::fs::with(unmount), crate::fs::abi_with(unmount))
         } else {
             (
-                crate::fs::try_with(unmount),
-                crate::fs::try_abi_with(unmount),
+                crate::fs::try_with(try_unmount).flatten(),
+                crate::fs::try_abi_with(try_unmount).flatten(),
             )
         };
         // A busy table is retried; one that does not exist has nothing to
@@ -188,8 +190,9 @@ pub fn unregister(id: usize, owner: usize) -> Result<(), FuseError> {
         }
         state.alive = false;
     }
-    // Wake first: a requester parked on this provider holds a mount table,
-    // and must let go of it before the unmount can take it.
+    // Wake first: a requester parked on this provider fails at once rather
+    // than at its deadline. It holds no mount table (it was called with the
+    // table released), so the unmount does not wait for it either way.
     slot.wake_all();
     unmount_slot(slot, true);
     Ok(())

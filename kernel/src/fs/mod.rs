@@ -55,11 +55,12 @@ pub mod nodes;
 pub mod openfile;
 pub mod overlay;
 pub mod ramfs;
+mod tables;
 #[cfg(lazyos_tests)]
 mod test_tables;
 pub mod vfs;
+pub mod waits;
 
-use crate::task::relax::YieldMutex;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -73,24 +74,15 @@ pub(crate) use abi_rename::abi_rename_raw;
 use coherence::{abi_changed, native_changed, Change};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // probed by the suite
 pub(crate) use mounts::{mount_data_volume, select_root};
+use tables::{abi_with, try_abi_with, try_with, with, ABI_FS, FS};
+pub use tables::{any_vfs_locked, vfs_locked};
+#[cfg(lazyos_tests)]
+pub use tables::{hold_vfs, tables_free_for_test};
 #[cfg(lazyos_tests)]
 pub use test_tables::*;
 #[cfg(lazyos_tests)]
 use vfs::Filesystem;
-use vfs::{DirEntry, FsError, Id, Meta, MountFlags, Vfs};
-
-/// The native kernel VFS: mount table, caches, and whether the boot volume
-/// mounted. `None` until [`init`] runs.
-///
-/// A [`YieldMutex`]: a task holds it while it waits for a user-space block
-/// provider (a USB stick under `/home`), and another task wanting the table
-/// meanwhile must give the CPU away rather than spin (`task::relax`).
-static FS: YieldMutex<Option<(Vfs, bool)>> = YieldMutex::named("vfs", None);
-
-/// The Linux ABI's mount table: a copy-up overlay over the boot volume at `/`
-/// (or a plain ramfs when no volume mounted) plus a ramfs at `/tmp`. Built by
-/// [`init`]; `None` until the boot volumes are mounted.
-static ABI_FS: YieldMutex<Option<Vfs>> = YieldMutex::named("abi-vfs", None);
+use vfs::{DirEntry, FsError, Id, Meta, MountFlags};
 
 /// Probe the block layer and build the mount tables ([`mounts`] explains the
 /// two layouts). Returns whether a root volume was found (the scratch ramfs
@@ -112,8 +104,8 @@ pub fn init() -> bool {
         mounted,
         ..
     } = mounts::build(&block::devices());
-    *ABI_FS.lock() = Some(abi);
-    *global = Some((native, mounted));
+    *ABI_FS.lock() = Some(Arc::new(abi));
+    *global = Some((Arc::new(native), mounted));
     mounted
 }
 
@@ -149,42 +141,6 @@ pub fn mount_device(point: &str, device: &str) -> Result<(), FsError> {
 /// The flags of the native mount holding `path`.
 pub fn mount_flags(path: &str) -> MountFlags {
     with(|vfs| vfs.mount_flags(path)).unwrap_or_default()
-}
-
-/// Whether a task holds the native VFS right now (the NMI hang report).
-pub fn vfs_locked() -> bool {
-    FS.is_locked()
-}
-
-/// Whether a task holds either mount table right now. A native mutation
-/// also takes the Linux ABI table (`coherence`), so a block provider's native
-/// fs call waits if either is held (`process::fsops`).
-pub fn any_vfs_locked() -> bool {
-    FS.is_locked() || ABI_FS.is_locked()
-}
-
-/// Run `f` with the native VFS (or, `abi`, the Linux ABI table) held, as a
-/// task waiting for a block provider holds it (the provider tests).
-#[cfg(lazyos_tests)]
-pub fn hold_vfs<T>(abi: bool, f: impl FnOnce() -> T) -> T {
-    if abi {
-        let _held = ABI_FS.lock();
-        f()
-    } else {
-        let _held = FS.lock();
-        f()
-    }
-}
-
-/// Run `f` against the global VFS, if it is mounted.
-fn with<T>(f: impl FnOnce(&mut Vfs) -> T) -> Option<T> {
-    FS.lock().as_mut().map(|(vfs, _)| f(vfs))
-}
-
-/// [`with`], unless another task holds the VFS right now (`None` then too):
-/// for background work that must never wait on a foreground operation.
-fn try_with<T>(f: impl FnOnce(&mut Vfs) -> T) -> Option<T> {
-    FS.try_lock()?.as_mut().map(|(vfs, _)| f(vfs))
 }
 
 /// Read a whole file as the current task (permission-checked).
@@ -276,6 +232,7 @@ pub fn vfs_readdir(id: Id, path: &str) -> Result<Vec<DirEntry>, FsError> {
 
 /// Remove an empty directory through the native VFS.
 pub fn vfs_rmdir(id: Id, path: &str) -> Result<(), FsError> {
+    let _names = openfile::native_names_lock(path)?;
     let removed = with(|vfs| vfs.rmdir(id, path)).unwrap_or(Err(FsError::NotFound));
     let removed = openfile::rmdir_parked(id, path, removed);
     native_changed(path, Change::Name, &removed);
@@ -284,7 +241,7 @@ pub fn vfs_rmdir(id: Id, path: &str) -> Result<(), FsError> {
 
 /// Remove a regular file through the VFS.
 pub fn vfs_unlink(id: Id, path: &str) -> Result<(), FsError> {
-    let _names = openfile::names_lock(path);
+    let _names = openfile::native_names_lock(path)?;
     // A running program keeps its data under a hidden name (`openfile::image`).
     if openfile::unlink_text(id, path)? {
         return Ok(());
@@ -300,7 +257,8 @@ pub fn vfs_unlink(id: Id, path: &str) -> Result<(), FsError> {
 /// Rename within one mount through the VFS.
 pub fn vfs_rename(id: Id, from: &str, to: &str) -> Result<(), FsError> {
     hidden::refuse_reserved(to)?;
-    let _names = openfile::names_lock(to);
+    let _names = openfile::native_names_lock(to)?;
+    nodes::same_instance(nodes::native_fs_arc(from), nodes::native_fs_arc(to))?;
     let displaced = openfile::displace_text(id, from, to)?;
     let renamed = with(|vfs| vfs.rename(id, from, to)).unwrap_or(Err(FsError::NotFound));
     displaced.finish(from, to, &renamed);
@@ -338,16 +296,6 @@ pub fn vfs_set_umask(mask: u16) -> u16 {
 // root is a copy-up overlay (see the module docs). The Linux syscall layer is
 // the only caller.
 // ---------------------------------------------------------------------------
-
-/// Run `f` against the Linux ABI's VFS, if [`init`] has built it.
-fn abi_with<T>(f: impl FnOnce(&mut Vfs) -> T) -> Option<T> {
-    ABI_FS.lock().as_mut().map(f)
-}
-
-/// [`abi_with`], unless another task holds the table right now.
-fn try_abi_with<T>(f: impl FnOnce(&mut Vfs) -> T) -> Option<T> {
-    ABI_FS.try_lock()?.as_mut().map(f)
-}
 
 /// Mount points of the Linux ABI table, in mount order, with each
 /// filesystem's short name (which ends in `(ro)` for a read-only mount).
@@ -398,10 +346,26 @@ pub fn abi_truncate(id: Id, path: &str, size: u64) -> Result<(), FsError> {
 }
 
 /// Create a regular file through the Linux ABI VFS.
+#[cfg_attr(not(lazyos_tests), allow(dead_code))] // `open(2)` asks which file it made
 pub fn abi_create(id: Id, path: &str, mode: u16) -> Result<Meta, FsError> {
     hidden::refuse_reserved(path)?;
     let created = abi_with(|vfs| vfs.create(id, path, mode)).unwrap_or(Err(FsError::NotFound));
     abi_changed(path, Change::Name, &created);
+    created
+}
+
+/// [`abi_create`], also saying which file it made (an `O_CREAT` open; the
+/// node lookup that takes is a round trip on FUSE, so only it asks).
+pub fn abi_create_identified(
+    id: Id,
+    path: &str,
+    mode: u16,
+) -> Result<(Meta, vfs::Created), FsError> {
+    hidden::refuse_reserved(path)?;
+    let created =
+        abi_with(|vfs| vfs.create_identified(id, path, mode)).unwrap_or(Err(FsError::NotFound));
+    let changed = created.as_ref().map(|(meta, _)| *meta).map_err(|e| *e);
+    abi_changed(path, Change::Name, &changed);
     created
 }
 
@@ -433,8 +397,10 @@ pub fn abi_flush(id: Id, path: &str, whole: bool) -> Result<(), FsError> {
 /// Flush every mount of the Linux ABI table (`sync`). The `/tmp` ramfs is the
 /// same instance in both tables and the overlay has nothing to flush, so this
 /// is the durability of the data volume; one failing mount does not stop the
-/// others.
+/// others. Hidden names of closed unlinked files a removal had to leave are
+/// tried again first.
 pub fn abi_sync_all() -> Result<(), FsError> {
+    openfile::reap_pending();
     // The mounts are flushed after the table's lock is released, as in
     // [`abi_flush`].
     match abi_with(|vfs| vfs.filesystems()) {

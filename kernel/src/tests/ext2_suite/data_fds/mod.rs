@@ -440,7 +440,7 @@ struct Data {
     disk: &'static FakeDisk,
     /// The mounted volume, for changes made behind the ABI table's back.
     fs: Arc<Ext2>,
-    previous: Option<Vfs>,
+    previous: Option<alloc::sync::Arc<Vfs>>,
     /// Files registered as open before the test began.
     open_files: usize,
 }

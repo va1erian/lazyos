@@ -9,7 +9,7 @@ pub fn block_sizes() -> Result<(), String> {
     task::register_kernel();
     for block_size in [1024u32, 2048, 4096] {
         let total_blocks = (DISK_SECTORS * SECTOR_SIZE) as u32 / block_size;
-        let (fs, mut vfs, _disk) = mounted(block_size, total_blocks)?;
+        let (fs, vfs, _disk) = mounted(block_size, total_blocks)?;
         check!(
             fs.block_size() == block_size,
             "open reported {} for a {block_size}-byte block",
@@ -122,7 +122,7 @@ pub fn rejects_corruption() -> Result<(), String> {
     put32(&mut bad, 2 * 1024, 0xFFFF_FFFF); // group 0 block bitmap pointer
     disk.data.lock().copy_from_slice(&bad);
     let fs = Arc::new(Ext2::open(disk).map_err(fs_error)?);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs, crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     check!(
@@ -138,7 +138,7 @@ pub fn rejects_corruption() -> Result<(), String> {
     put16(&mut bad, 13 * 1024 + 4, 3); // record length not a multiple of 4
     disk.data.lock().copy_from_slice(&bad);
     let fs = Arc::new(Ext2::open(disk).map_err(fs_error)?);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs, crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     check!(

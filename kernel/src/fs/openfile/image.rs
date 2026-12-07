@@ -24,7 +24,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use super::{canonical, find, orphan, share_inode, Displaced, Inode, OpenFile};
+use super::{canonical, orphan_or_remove, share_inode, try_find, Displaced, Inode, OpenFile};
 use crate::fs::vfs::{FsError, Id, Node};
 
 /// What an open description does to its file's counts.
@@ -105,18 +105,18 @@ impl OpenFile {
     }
 }
 
-/// The running program at `path`, if there is one.
-fn running(path: &str) -> Option<Arc<Inode>> {
+/// The running program at `path`, if there is one (`Io` as [`try_find`]).
+fn running(path: &str) -> Result<Option<Arc<Inode>>, FsError> {
     if TEXT_FILES.load(Ordering::Relaxed) == 0 {
-        return None;
+        return Ok(None);
     }
-    find(path).filter(|inode| inode.text.load(Ordering::Relaxed) > 0)
+    Ok(try_find(path)?.filter(|inode| inode.text.load(Ordering::Relaxed) > 0))
 }
 
 /// A write or truncate of `path` by name: refused while it is a running
 /// program (`ETXTBSY`).
 pub(in crate::fs) fn refuse_text_write(path: &str) -> Result<(), FsError> {
-    match running(path) {
+    match running(path)? {
         Some(_) => Err(FsError::TextBusy),
         None => Ok(()),
     }
@@ -127,14 +127,17 @@ pub(in crate::fs) fn refuse_text_write(path: &str) -> Result<(), FsError> {
 /// nothing). A program file with another name (a hard link) is not parked:
 /// the caller removes this name.
 pub(in crate::fs) fn unlink_text(id: Id, path: &str) -> Result<bool, FsError> {
-    match running(path) {
+    if !native_tracked(path) {
+        return refuse_named_text(path).map(|()| false);
+    }
+    match running(path)? {
         // Already parked: its name is gone, and what remains is not for
         // anyone to delete while the program runs.
         Some(inode) if inode.orphan.load(Ordering::Relaxed) => Ok(true),
         // Another name keeps it: the caller removes this one (and the
         // registry forgets it once that succeeded).
         Some(inode) if inode.links() > 1 => Ok(false),
-        Some(inode) => orphan(id, &inode, path).map(|_| true),
+        Some(inode) => orphan_or_remove(id, &inode, path).map(|()| true),
         None => Ok(false),
     }
 }
@@ -149,9 +152,46 @@ pub(in crate::fs) fn rmdir_parked(
     removed: Result<(), FsError>,
 ) -> Result<(), FsError> {
     match removed {
-        Err(FsError::NotEmpty) if TEXT_FILES.load(Ordering::Relaxed) > 0 => super::rmdir(id, path),
+        Err(FsError::NotEmpty)
+            if TEXT_FILES.load(Ordering::Relaxed) > 0 && native_tracked(path) =>
+        {
+            super::rmdir(id, path)
+        }
         other => other,
     }
+}
+
+/// Whether the open-file registry (kept by Linux ABI paths) speaks for the
+/// native name `path`: both tables put the same filesystem instance there.
+/// The legacy layout's ABI root is a copy-up overlay over the native root
+/// volume, whose files the registry never holds; there a native name change
+/// leaves the registry alone rather than parking a file by an ABI name on
+/// another instance, which its names lock would refuse every time. It
+/// cannot park a running program there either, so it refuses to take that
+/// name away (`ETXTBSY`) rather than free a file still mapped.
+fn native_tracked(path: &str) -> bool {
+    crate::fs::nodes::tables_agree(path)
+}
+
+/// [`refuse_text_write`] for a native name the registry does not track: by
+/// the name alone, with no filesystem lookup, as the caller holds the native
+/// instance's names exclusive and must not wait for another's. A running
+/// program registered under this ABI name refuses (`ETXTBSY`), even when the
+/// native name is now another file (an overlay copied the file up): a
+/// refusal too many, never a mapped file freed.
+fn refuse_named_text(path: &str) -> Result<(), FsError> {
+    if TEXT_FILES.load(Ordering::Relaxed) == 0 {
+        return Ok(());
+    }
+    let path = canonical(path);
+    let busy = super::OPEN
+        .lock()
+        .iter()
+        .any(|inode| inode.text.load(Ordering::Relaxed) > 0 && inode.is_named(&path));
+    if busy {
+        return Err(FsError::TextBusy);
+    }
+    Ok(())
 }
 
 /// A native `rename` in progress: the running program it replaces, if any.
@@ -160,7 +200,10 @@ pub(in crate::fs) struct NativeRename(Option<Displaced>);
 /// Before a native `rename(from, to)` replaces `to`: if `to` is a running
 /// program, move it out of the way as [`super::displace`] does.
 pub(in crate::fs) fn displace_text(id: Id, from: &str, to: &str) -> Result<NativeRename, FsError> {
-    match running(to) {
+    if !native_tracked(to) {
+        return refuse_named_text(to).map(|()| NativeRename(None));
+    }
+    match running(to)? {
         Some(_) => super::displace(id, from, to).map(NativeRename),
         None => Ok(NativeRename(None)),
     }

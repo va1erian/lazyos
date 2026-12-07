@@ -24,7 +24,7 @@ struct Fixture {
 }
 
 fn fixture() -> Result<Fixture, String> {
-    let (fs, mut vfs, disk) = mounted(1024, 512)?;
+    let (fs, vfs, disk) = mounted(1024, 512)?;
     let root = Id::ROOT;
     // A live neighbour, so a wrong free would show up as damage to it.
     vfs.create(root, "/keep", 0o644).map_err(fs_error)?;
@@ -62,7 +62,7 @@ fn cut_at(fixture: &Fixture, k: u32, op: impl Fn(&Ext2, &mut Vfs) -> bool) -> Re
 /// Judge the image a stop at cut `k` left behind, as the next boot finds it.
 fn check_recovery(fixture: &Fixture, k: u32) -> Result<(), String> {
     let disk = fixture.disk;
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     let still_named = fs.lookup(ORPHAN).is_ok();
     check!(!fs.was_clean_at_mount(), "cut {k}: the volume looks clean");
     let reclaimed = fs.reclaim_orphans();
@@ -131,7 +131,7 @@ pub fn soak_orphan_generations() -> Result<(), String> {
     let root = Id::ROOT;
     let mut rng = Rng(0x0ddc_0ffe);
     for generation in 0..150u32 {
-        let (fs, mut vfs, disk) = mounted(1024, 512)?;
+        let (fs, vfs, disk) = mounted(1024, 512)?;
         vfs.mkdir(root, "/d", 0o755).map_err(fs_error)?;
         vfs.create(root, "/keep", 0o644).map_err(fs_error)?;
         vfs.write(root, "/keep", 0, &pattern_bytes(generation, 2500))
@@ -150,7 +150,7 @@ pub fn soak_orphan_generations() -> Result<(), String> {
         }
         drop((fs, vfs));
 
-        let (fs, mut vfs) = remount_disk(disk)?;
+        let (fs, vfs) = remount_disk(disk)?;
         disk.cut_power_at(1 + rng.below(120));
         if rng.below(2) == 0 {
             fs.reclaim_orphans();
@@ -163,7 +163,7 @@ pub fn soak_orphan_generations() -> Result<(), String> {
         disk.fail_nth_write(u32::MAX);
         drop((fs, vfs));
 
-        let (fs, mut vfs) = remount_disk(disk)?;
+        let (fs, vfs) = remount_disk(disk)?;
         fs.reclaim_orphans();
         for dir in ["/", "/d"] {
             let names = vfs.readdir(root, dir).map_err(fs_error)?;

@@ -142,7 +142,7 @@ fn volume(blocks: u32) -> Result<&'static FakeDisk, String> {
     let device: &'static dyn BlockDevice = disk;
     ext2fs::format(&device, geometry, "lazyos-root", [0x5A; 16], 1_700_000_000)
         .map_err(lib_error)?;
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     vfs.mkdir(Id::ROOT, DIR, 0o755).map_err(fs_error)?;
     fs.flush().map_err(fs_error)?;
     Ok(disk)
@@ -168,7 +168,7 @@ fn shut_down(fs: Arc<Ext2>, mut store: Store<VfsDir>) -> Result<(), String> {
 
 /// Every file in `/logs` on a fresh mount: `(name, bytes)`.
 fn journals(disk: &'static FakeDisk) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let (_fs, mut vfs) = remount_disk(disk)?;
+    let (_fs, vfs) = remount_disk(disk)?;
     let mut files = Vec::new();
     for entry in vfs.readdir(Id::ROOT, DIR).map_err(fs_error)? {
         if entry.kind != FileKind::File {
@@ -287,7 +287,7 @@ pub fn logd_store_budget_never_exceeded() -> Result<(), String> {
     };
     let disk = volume(1024)?;
     {
-        let (_fs, mut vfs) = remount_disk(disk)?;
+        let (_fs, vfs) = remount_disk(disk)?;
         let pkg = path("pkg.log");
         vfs.create(Id::ROOT, &pkg, 0o644).map_err(fs_error)?;
         vfs.write(Id::ROOT, &pkg, 0, &[b'p'; 20 * 1024])

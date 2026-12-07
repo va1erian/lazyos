@@ -32,7 +32,7 @@ pub fn path_resolution_and_mounts() -> Result<(), String> {
     );
 
     let root = Id::ROOT;
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount(
         "/",
         Arc::new(RamFs::new()),
@@ -105,7 +105,7 @@ pub fn path_resolution_and_mounts() -> Result<(), String> {
 /// error cases, and the umask applied at creation.
 pub fn ramfs_create_write_read_rename_unlink() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
 
     vfs.mkdir(root, "/docs", 0o755).map_err(fs_error)?;
     vfs.create(root, "/docs/note.txt", 0o644)
@@ -274,7 +274,7 @@ pub fn permission_matrix_owner_group_other() -> Result<(), String> {
 
     // Through a VFS: a 0700 directory hides its contents from everyone but
     // its owner (and root), even when the file inside is world-readable.
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
     vfs.mkdir(Id::ROOT, "/home", 0o700).map_err(fs_error)?;
     vfs.create(Id::ROOT, "/home/secret", 0o644)
         .map_err(fs_error)?;

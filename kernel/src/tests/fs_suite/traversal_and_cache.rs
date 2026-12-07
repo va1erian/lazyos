@@ -52,7 +52,7 @@ pub fn traversal_and_sticky_bits() -> Result<(), String> {
     );
 
     // End to end: alice and bob share a sticky directory.
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
     // The default umask would clear the shared directory's world-write bit.
     vfs.set_umask(0);
     let alice = Id::new(1000, 100);
@@ -97,7 +97,7 @@ pub fn traversal_and_sticky_bits() -> Result<(), String> {
 /// rename invalidates the entry (and a directory's cached descendants).
 pub fn cache_invalidation() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = ram_vfs();
+    let vfs = ram_vfs();
     vfs.create(root, "/cache.txt", 0o644).map_err(fs_error)?;
 
     let first = vfs.stat(root, "/cache.txt").map_err(fs_error)?;

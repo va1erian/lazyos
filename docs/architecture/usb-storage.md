@@ -197,9 +197,12 @@ Nothing the provider does can hang or crash the kernel:
   busy) blocked until the request's 10 s untaken deadline, twice, and the
   disk died. That was the real cause of issue #704: the box ran a `dbgd`
   build. Now a task that serves a live disk gets `EAGAIN` from the native
-  fs syscalls while either table is held (`process::fsops`, checked with
+  fs syscalls while either table is held or a filesystem call made through
+  one is in flight (`process::fsops`, `fs::any_vfs_locked`, checked with
   interrupts off on one core, so nothing takes a table between the check
-  and the call), and `usbd` writes its dump on a later pass.
+  and the call), and `usbd` writes its dump on a later pass. The in-flight
+  count matters since a filesystem may opt in to calls without the table
+  ([filesystem.md](filesystem.md), "The mount table lock").
   `tools/boot/persist.py` reproduced it every time before the fix.
 - **Slots are reused** (`provider/lifecycle.rs`): a dead disk's slot goes to
   the next registration once nothing refers to it: no request in flight, no

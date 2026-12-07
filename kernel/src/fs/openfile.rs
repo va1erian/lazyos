@@ -56,7 +56,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
-use super::vfs::{FsError, Id, Meta, Node, StatFs};
+use super::vfs::{Created, FsError, Id, Meta, Node, StatFs};
 
 mod image;
 mod mapping;
@@ -70,9 +70,20 @@ pub use names::open_files;
 pub use names::paths_under;
 pub(in crate::fs) use names::{forget_name, retarget};
 pub(crate) use registry::content_changed;
-use registry::{find, release, share_inode};
-pub(super) use unlink::{displace, names_lock, unlink_open, Displaced};
-use unlink::{hidden_name, orphan};
+#[cfg(lazyos_tests)]
+use registry::find;
+#[cfg(lazyos_tests)]
+pub use registry::BEFORE_REGISTER;
+use registry::{release, share_inode, try_find};
+#[cfg(lazyos_tests)]
+pub use rmdir::{MOVED, MOVING, RMDIR_STEP};
+pub use unlink::reap_pending;
+pub(super) use unlink::{
+    displace, names_lock, names_shared, native_names_lock, unlink_open, Displaced,
+};
+use unlink::{hidden_name, orphan_or_remove, reap};
+#[cfg(lazyos_tests)]
+pub use unlink::{pending_reaps, AFTER_DISPLACE, BEFORE_ORPHAN};
 mod rmdir;
 use image::Role;
 pub(in crate::fs) use image::{displace_text, refuse_text_write, rmdir_parked, unlink_text};
@@ -170,6 +181,15 @@ impl Inode {
         }
     }
 
+    /// Run `op` on the file's current name with the names of its filesystem
+    /// held shared (`names_shared`): the name is read again under the hold,
+    /// so no rename moves it between reading it and the call, which would
+    /// put the operation on whatever took the old name.
+    fn named<T>(&self, op: impl FnOnce(&str) -> Result<T, FsError>) -> Result<T, FsError> {
+        let _names = names_shared(&self.name()?)?;
+        op(&self.name()?)
+    }
+
     /// Whether `path` is the file's current name.
     fn is_named(&self, path: &str) -> bool {
         let names = self.names.lock();
@@ -230,9 +250,24 @@ pub struct OpenFile {
 }
 
 impl OpenFile {
-    /// Open the regular file at `path` (already checked for access by the
-    /// caller). Fails only when the registry cannot grow.
+    /// [`OpenFile::open_as`] by root, checking nothing (the suites).
+    #[cfg(lazyos_tests)]
     pub fn open(
+        path: &str,
+        readable: bool,
+        writable: bool,
+        append: bool,
+    ) -> Result<Arc<OpenFile>, FsError> {
+        Self::open_as(Id::ROOT, 0, None, path, readable, writable, append)
+    }
+
+    /// Open the regular file at `path` for `id`, who must have the access
+    /// bits `mask` to the file opened unless it is the one `id` just made
+    /// (`created`). Fails only when the registry cannot grow.
+    pub fn open_as(
+        id: Id,
+        mask: u8,
+        created: Option<Created>,
         path: &str,
         readable: bool,
         writable: bool,
@@ -240,8 +275,12 @@ impl OpenFile {
     ) -> Result<Arc<OpenFile>, FsError> {
         let shown = String::from(path);
         let path = canonical(path);
-        // Access was checked by the caller; the node is opened as root.
-        let node = super::nodes::abi_open_node(Id::ROOT, &path, 0)?;
+        // The access is checked in the open itself, with the names of the
+        // filesystem it opened held from before that check through the
+        // registration: no rename can put another file under the checked
+        // name, and no unlink decides the file is not open meanwhile. Later
+        // operations by name are made as root.
+        let (node, _names) = super::nodes::abi_open_node_as(id, &path, mask, created)?;
         let role = if writable { Role::Writer } else { Role::Reader };
         let inode = share_inode(path, shown, node, role)?;
         Ok(Arc::new(OpenFile {
@@ -338,7 +377,7 @@ impl OpenFile {
     pub fn stat(&self) -> Result<Meta, FsError> {
         let mut meta = match &self.inode.node {
             Some(node) => node.stat(),
-            None => super::abi_stat(Id::ROOT, &self.inode.name()?),
+            None => self.inode.named(|path| super::abi_stat(Id::ROOT, path)),
         }?;
         if self.inode.orphan.load(Ordering::Relaxed) {
             meta.nlink = meta.nlink.saturating_sub(1);
@@ -358,7 +397,9 @@ impl OpenFile {
     fn read_raw(&self, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
         match &self.inode.node {
             Some(node) => node.read(offset, buf),
-            None => super::abi_read_at(Id::ROOT, &self.inode.name()?, offset, buf),
+            None => self
+                .inode
+                .named(|path| super::abi_read_at(Id::ROOT, path, offset, buf)),
         }
     }
 
@@ -366,7 +407,9 @@ impl OpenFile {
     /// of the path is refreshed afterwards, as a write by path does.
     pub fn write_at(&self, offset: u64, data: &[u8]) -> Result<usize, FsError> {
         let Some(node) = &self.inode.node else {
-            let written = super::abi_write(Id::ROOT, &self.inode.name()?, offset, data)?;
+            let written = self
+                .inode
+                .named(|path| super::abi_write(Id::ROOT, path, offset, data))?;
             self.inode.cache.update(offset, &data[..written]);
             return Ok(written);
         };
@@ -387,7 +430,8 @@ impl OpenFile {
     /// metadata of the path is refreshed afterwards, as a write by path does.
     pub fn truncate(&self, size: u64) -> Result<(), FsError> {
         let Some(node) = &self.inode.node else {
-            super::abi_truncate(Id::ROOT, &self.inode.name()?, size)?;
+            self.inode
+                .named(|path| super::abi_truncate(Id::ROOT, path, size))?;
             self.inode.truncated(size);
             return Ok(());
         };
@@ -409,7 +453,9 @@ impl OpenFile {
         self.writeback(0, u64::MAX / pagecache::PAGE)?;
         match &self.inode.node {
             Some(node) => node.flush(),
-            None => super::abi_flush(Id::ROOT, &self.inode.name()?, false),
+            None => self
+                .inode
+                .named(|path| super::abi_flush(Id::ROOT, path, false)),
         }
     }
 
@@ -433,11 +479,11 @@ impl OpenFile {
 impl Drop for OpenFile {
     /// The last description of an unlinked file frees it.
     fn drop(&mut self) {
-        if release(&self.inode, self.role) && self.inode.orphan.load(Ordering::Relaxed) {
-            let path = self.inode.path();
-            if !path.is_empty() {
-                let _ = super::abi_unlink_raw(Id::ROOT, &path);
-            }
+        // `release` decrements before the flag is read: see `unlink::orphan`.
+        // Its name is read under the names lock (`unlink::reap`): an `rmdir`
+        // may move it meanwhile.
+        if release(&self.inode, self.role) && self.inode.orphan.load(Ordering::SeqCst) {
+            reap(Arc::clone(&self.inode));
         }
     }
 }

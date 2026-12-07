@@ -94,7 +94,7 @@ pub(super) fn back_to_kernel() {
 /// `disk` mounted as a provider disk would be, as a private VFS root.
 pub(super) fn deferred(disk: &'static FakeDisk) -> Result<(Arc<Ext2>, Vfs), String> {
     let fs = Arc::new(Ext2::open_deferred_with_pages(disk, 256).map_err(fs_error)?);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     Ok((fs, vfs))

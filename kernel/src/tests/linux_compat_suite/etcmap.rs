@@ -68,7 +68,7 @@ fn chmod(path: &str, mode: u16) -> Result<(), String> {
 /// a real boot has; the previous table is put back afterwards.
 fn with_native(body: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     fresh()?;
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     // Room for the oversized-bundle case (past the 4 MiB cap).
     let root = RamFs::with_limits(8 << 20, 256);
     vfs.mount(fhs::mount::ROOT, Arc::new(root), MountFlags::default())

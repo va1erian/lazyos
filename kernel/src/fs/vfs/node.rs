@@ -12,7 +12,7 @@
 
 use alloc::sync::Arc;
 
-use super::{FileKind, Filesystem, FsError, Id, Meta, Path, StatFs, Vfs};
+use super::{Filesystem, FsError, Id, Meta, Path, StatFs, Vfs};
 
 /// A file as its backend names it: an inode number and the generation that
 /// tells this file from a later one reusing the number.
@@ -33,6 +33,10 @@ pub struct Node {
 }
 
 impl Node {
+    pub(super) fn new(fs: Arc<dyn Filesystem>, id: NodeId, writable: bool) -> Node {
+        Node { fs, id, writable }
+    }
+
     pub fn id(&self) -> NodeId {
         self.id
     }
@@ -115,24 +119,17 @@ impl Node {
 
 /// The address of a filesystem instance, without its vtable (two `Arc`s of
 /// one instance may carry different vtable pointers).
-fn fs_key(fs: &Arc<dyn Filesystem>) -> usize {
+pub(super) fn fs_key(fs: &Arc<dyn Filesystem>) -> usize {
     Arc::as_ptr(fs) as *const () as usize
 }
 
 impl Vfs {
-    /// Open the regular file at `path` as a [`Node`] after checking `mask`
-    /// for `id` (and search on every ancestor). `Ok(None)` when its backend
-    /// has no nodes.
-    pub fn open_node(&mut self, id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
-        let path = Path::parse(path);
-        let meta = self.check_path(id, &path, mask)?;
-        if meta.kind != FileKind::File {
-            return Err(FsError::IsDir);
-        }
-        let (mount, rel) = self.resolve_mount(&path)?;
-        let fs = Arc::clone(&self.mounts[mount].fs);
-        let writable = !self.mounts[mount].flags.ro;
-        Ok(fs.open_node(&rel)?.map(|id| Node { fs, id, writable }))
+    /// Open the regular file at `path` as a [`Node`] for `id`, who needs
+    /// `mask` to the file opened and search on every ancestor
+    /// ([`Vfs::open_node_as`]). `Ok(None)` when its backend has no nodes.
+    pub fn open_node(&self, id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
+        self.open_node_as(id, path, mask, None)
+            .map(|(node, _names)| node)
     }
 
     /// What `path` names, cheaply: its filesystem instance (as
@@ -140,26 +137,37 @@ impl Vfs {
     /// they hold it. No permission is checked: the open-file registry asks
     /// which open file a name is (`openfile`), on the caller's behalf only
     /// after the caller's own checks.
-    pub fn identity(&mut self, path: &str) -> Result<(usize, Meta), FsError> {
+    pub fn identity(&self, path: &str) -> Result<(usize, Meta), FsError> {
         let path = Path::parse(path);
-        let meta = self.stat_path(&path)?;
-        let (mount, _) = self.resolve_mount(&path)?;
-        Ok((fs_key(&self.mounts[mount].fs), meta))
+        // The metadata and the instance must come from one layout: a mount
+        // between the two would pair one filesystem's inode with another's
+        // key.
+        self.guarded(&path, |layout| {
+            let meta = self.stat_path(&path)?;
+            let table = self.lock();
+            if table.layout() != layout {
+                return Ok(None);
+            }
+            let (mount, _) = table.resolve_mount(&path)?;
+            Ok(Some((fs_key(&table.mounts[mount].fs), meta)))
+        })
     }
 
-    /// The filesystem instance holding `path` ([`Node::fs_key`]) and whether
-    /// its nodes are its files ([`Filesystem::stable_nodes`]).
-    pub fn fs_of(&self, path: &str) -> Option<(usize, bool)> {
-        let (mount, _) = self.resolve_mount(&Path::parse(path)).ok()?;
-        let fs = &self.mounts[mount].fs;
-        Some((fs_key(fs), fs.stable_nodes()))
+    /// The filesystem instance holding `path` itself (its names lock).
+    pub fn fs_arc(&self, path: &str) -> Option<Arc<dyn Filesystem>> {
+        let path = Path::parse(path);
+        let table = self.lock();
+        let mount = table.resolve_index(&path).ok()?;
+        Some(Arc::clone(&table.mounts[mount].fs))
     }
 
     /// Record `meta` as the current metadata of `path` (after a write through
     /// a node), so a later `stat` by path does not answer the old size.
-    pub fn refresh(&mut self, path: &str, meta: Meta) {
-        if let Ok((mount, rel)) = self.resolve_mount(&Path::parse(path)) {
-            self.insert_cache(mount, &rel, meta);
+    pub fn refresh(&self, path: &str, meta: Meta) {
+        let mut table = self.lock();
+        if let Ok((mount, rel)) = table.resolve_mount(&Path::parse(path)) {
+            table.insert_cache(mount, &rel, meta);
+            table.bump(mount);
         }
     }
 }

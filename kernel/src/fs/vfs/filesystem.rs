@@ -36,6 +36,18 @@ pub trait Filesystem: Send + Sync {
         Ok(None)
     }
 
+    /// [`Filesystem::open_node`] with the metadata of the file it reached
+    /// (of the node, or by path without one); a backend whose open already
+    /// answers with it (FUSE's lookup) returns that, one round trip.
+    fn open_node_meta(&self, path: &str) -> Result<(Option<NodeId>, Meta), FsError> {
+        let node = self.open_node(path)?;
+        let meta = match node {
+            Some(node) => self.stat_node(node)?,
+            None => self.stat(path)?,
+        };
+        Ok((node, meta))
+    }
+
     /// Whether the pages of a program image read from this filesystem may be
     /// shared between the processes running it (`process::loader`): the
     /// kernel is the only writer of the files and sees every change to them,
@@ -54,6 +66,22 @@ pub trait Filesystem: Send + Sync {
     /// keeps the default: its open files are told apart by path.
     fn stable_nodes(&self) -> bool {
         false
+    }
+
+    /// Whether the mount table may be released while this filesystem is
+    /// called (`vfs/table.rs`): it serializes its own calls and is already
+    /// called from both mount tables and by node at once. A filesystem that
+    /// keeps the default is called with its table held, as before, so a
+    /// multi-step operation of its own (the overlay's copy-up) never meets
+    /// another through the same table.
+    fn calls_unlocked(&self) -> bool {
+        false
+    }
+
+    /// This instance's names lock (`vfs/nameslock.rs`): needed by a
+    /// filesystem called without the table and by one with stable nodes.
+    fn names(&self) -> Option<&super::NamesLock> {
+        None
     }
 
     /// [`Filesystem::read`] by node. A node whose file is gone (deleted, or

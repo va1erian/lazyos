@@ -180,8 +180,10 @@ next lookup. `fuse_suite` shows a remote write, unlink, create and a
 directory replaced by a file, and a native `chmod` reaching the ABI table,
 all within the lifetime and not before (`coherence.rs`).
 
-**The mount table lock** (found in review). The VFS holds its mount table (a
-`YieldMutex`) across every filesystem call, so a path operation (lookup,
+**The mount table lock** (found in review; since resolved for FUSE: a FUSE
+call now waits with no table held, see
+[filesystem.md](architecture/filesystem.md), "The mount table lock"). The VFS
+held its mount table (a `YieldMutex`) across every filesystem call, so a path operation (lookup,
 create, readdir) waiting on a daemon stalls *every* VFS caller, and a daemon
 that touches the VFS on its request path, directly or through a service it
 waits on (`logd` writing a journal, say), deadlocks until the deadline. Two

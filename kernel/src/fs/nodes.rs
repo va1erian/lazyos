@@ -10,6 +10,20 @@ pub fn abi_open_node(id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsErr
     super::abi_with(|vfs| vfs.open_node(id, path, mask)).unwrap_or(Err(FsError::NotFound))
 }
 
+/// [`abi_open_node`], unchecked for the file `created`, with the names of
+/// its filesystem still held ([`Vfs::open_node_as`]).
+///
+/// [`Vfs::open_node_as`]: super::vfs::Vfs::open_node_as
+pub fn abi_open_node_as(
+    id: Id,
+    path: &str,
+    mask: u8,
+    created: Option<super::vfs::Created>,
+) -> Result<(Option<Node>, Option<super::vfs::NamesGuard>), FsError> {
+    super::abi_with(|vfs| vfs.open_node_as(id, path, mask, created))
+        .unwrap_or(Err(FsError::NotFound))
+}
+
 /// [`abi_open_node`] in the native table.
 pub fn vfs_open_node(id: Id, path: &str, mask: u8) -> Result<Option<Node>, FsError> {
     super::with(|vfs| vfs.open_node(id, path, mask)).unwrap_or(Err(FsError::NotFound))
@@ -22,11 +36,44 @@ pub fn abi_identity(path: &str) -> Result<(usize, Meta), FsError> {
     super::abi_with(|vfs| vfs.identity(path)).unwrap_or(Err(FsError::NotFound))
 }
 
-/// The filesystem instance holding `path` in the Linux ABI table (as
-/// [`Node::fs_key`](super::vfs::Node::fs_key) numbers it) and whether its
-/// nodes are its files; `None` when no mount holds it.
-pub fn abi_fs_of(path: &str) -> Option<(usize, bool)> {
-    super::abi_with(|vfs| vfs.fs_of(path)).flatten()
+/// The filesystem instance holding `path` in the Linux ABI table.
+pub fn abi_fs_arc(path: &str) -> Option<alloc::sync::Arc<dyn super::vfs::Filesystem>> {
+    super::abi_with(|vfs| vfs.fs_arc(path)).flatten()
+}
+
+/// The filesystem instance holding `path` in the native table.
+pub fn native_fs_arc(path: &str) -> Option<alloc::sync::Arc<dyn super::vfs::Filesystem>> {
+    super::with(|vfs| vfs.fs_arc(path)).flatten()
+}
+
+/// Whether the native and Linux ABI tables put one filesystem instance at
+/// `path` (both none counts).
+pub fn tables_agree(path: &str) -> bool {
+    match (native_fs_arc(path), abi_fs_arc(path)) {
+        (Some(native), Some(abi)) => core::ptr::addr_eq(
+            alloc::sync::Arc::as_ptr(&native),
+            alloc::sync::Arc::as_ptr(&abi),
+        ),
+        (native, abi) => native.is_none() && abi.is_none(),
+    }
+}
+
+/// `EXDEV` when `a` and `b` are on two filesystem instances. A rename
+/// refuses that before it takes any names lock: deciding about open
+/// files would otherwise take the other instance's while it holds one
+/// (`vfs/nameslock.rs`, one instance at a time).
+pub fn same_instance(
+    a: Option<alloc::sync::Arc<dyn super::vfs::Filesystem>>,
+    b: Option<alloc::sync::Arc<dyn super::vfs::Filesystem>>,
+) -> Result<(), FsError> {
+    match (a, b) {
+        (Some(a), Some(b))
+            if !core::ptr::addr_eq(alloc::sync::Arc::as_ptr(&a), alloc::sync::Arc::as_ptr(&b)) =>
+        {
+            Err(FsError::CrossDevice)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// After a write through a node: `meta` is the current metadata of `path`

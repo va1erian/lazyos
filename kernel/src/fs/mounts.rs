@@ -110,7 +110,7 @@ pub(super) fn reclaim_orphans(volume: &ext2::Ext2, point: &str) {
 /// that fails to open as ext2 is skipped, never guessed at. Returns the
 /// mounted volume so the caller can share it with the Linux ABI table.
 pub(crate) fn mount_data_volume(
-    vfs: &mut Vfs,
+    vfs: &Vfs,
     root_device: Option<&str>,
     devices: Devices,
 ) -> Option<Arc<dyn Filesystem>> {
@@ -274,8 +274,8 @@ fn configured(
     }
     // One set of volume instances serves both tables: the ABI sees the same
     // files with no overlay, and every mount keeps the same flags.
-    let mut native = Vfs::new();
-    let mut abi = Vfs::new();
+    let native = Vfs::new();
+    let abi = Vfs::new_abi();
     for (point, volume, flags) in mounts {
         let _ = native.mount(point, Arc::clone(&volume), flags);
         let _ = abi.mount(point, volume, flags);
@@ -302,7 +302,7 @@ fn find_home(id: &VolumeId, root_device: &str, devices: Devices) -> Option<ext2:
 /// FAT (or ext2) at `/`, ramfs at `/tmp`, an ext2 data disk at `/data`; the
 /// Linux ABI sees `/` as a copy-up overlay.
 fn legacy(devices: Devices) -> Tables {
-    let mut native = Vfs::new();
+    let native = Vfs::new();
     let (root, root_device) = match select_root(devices) {
         Some((volume, name)) => (Some(volume), Some(name)),
         None => (None, None),
@@ -321,7 +321,7 @@ fn legacy(devices: Devices) -> Tables {
     for (point, name) in native.mounts() {
         serial_println!("fs: mounted {name} at {point}");
     }
-    let data = mount_data_volume(&mut native, root_device, devices);
+    let data = mount_data_volume(&native, root_device, devices);
 
     // The Linux ABI sees a writable root: a copy-up overlay over the read-only
     // boot volume. Upper-layer contents live in memory and are discarded on
@@ -331,7 +331,7 @@ fn legacy(devices: Devices) -> Tables {
         Some(volume) => Arc::new(overlay::Overlay::new(volume)),
         None => Arc::new(ramfs::RamFs::new()),
     };
-    let mut abi = Vfs::new();
+    let abi = Vfs::new_abi();
     let _ = abi.mount(fhs::mount::ROOT, abi_root, plain);
     let _ = abi.mount(fhs::mount::TMP, tmp, plain);
     if let Some(volume) = data {

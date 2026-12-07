@@ -71,7 +71,7 @@ fn with_table(body: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         Arc::new(RamFs::new()),
     );
     // The read-only volume's file is made through a writable table first.
-    let mut setup = Vfs::new();
+    let setup = Vfs::new();
     setup
         .mount(fhs::mount::ROOT, root.clone(), MountFlags::default())
         .map_err(fs_error)?;
@@ -81,7 +81,7 @@ fn with_table(body: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     setup.set_umask(0);
     setup.create(Id::ROOT, LOCKED, 0o644).map_err(fs_error)?;
 
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount(fhs::mount::ROOT, root, MountFlags::default())
         .map_err(fs_error)?;
     vfs.mount(fhs::mount::TRANSIENT, transient, MountFlags::default())
@@ -202,7 +202,7 @@ pub fn chmod_soak_no_leak() -> Result<(), String> {
             (Cred::ROOT, LOCKED, 0o755, -EROFS),
             (USER, MISSING, 0o755, -ENOENT),
         ];
-        let mut cycle = |index: usize| -> Result<(), String> {
+        let cycle = |index: usize| -> Result<(), String> {
             let (cred, path, mode, want) = calls[index % calls.len()];
             credentials::set(task::KERNEL_TASK, cred);
             let got = chmod(path, mode);

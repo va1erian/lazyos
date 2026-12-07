@@ -199,6 +199,11 @@ impl<T> YieldMutex<T> {
         self.inner.is_locked()
     }
 
+    /// The task holding the lock right now, if any (`FS:WAIT` names it).
+    pub fn holder(&self) -> Option<usize> {
+        self.info.holder()
+    }
+
     fn held<'a>(&'a self, inner: spin::mutex::MutexGuard<'a, T>) -> YieldGuard<'a, T> {
         self.info
             .holder

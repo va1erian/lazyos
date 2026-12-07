@@ -86,7 +86,7 @@ pub fn root_power_cycle_marks_clean() -> Result<(), String> {
     );
     drop(tables);
 
-    let mut tables = boot(rig)?;
+    let tables = boot(rig)?;
     check!(root_state(rig) == 1, "the next boot found the root dirty");
     let id = Id::ROOT;
     let native = tables.abi.read_file(id, "/native.txt").map_err(fs_error)?;

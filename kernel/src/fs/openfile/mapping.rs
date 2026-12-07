@@ -301,9 +301,13 @@ impl Drop for Inode {
     }
 }
 
-/// `data` at `offset` of the file `path`, cut at its size, in one call into
-/// the VFS (one lock hold: a truncate cannot land between the size and the
-/// write).
+/// `data` at `offset` of the file `path`, cut at its size. Only files
+/// without nodes come here (FUSE, the overlay, FAT). On FUSE, which is called
+/// with no table held, a truncate may land between the size and the write
+/// and the write extends the file again, as a daemon's own file could be
+/// changed behind it anyway; the others never park in between. A file still
+/// open writes by its current name ([`Inode::write_named`]); the pages of a
+/// closed one go to the name it had at its close.
 fn write_by_name(path: &str, offset: u64, data: &[u8]) -> Result<usize, FsError> {
     crate::fs::abi_with(|vfs| {
         let size = vfs.stat(Id::ROOT, path)?.size;
@@ -407,24 +411,29 @@ impl Inode {
         match &self.node {
             Some(node) => node.flush_page(offset, data, wait),
             None if !wait => None,
-            None => Some(
-                self.name()
-                    .and_then(|path| write_by_name(&path, offset, data)),
-            ),
+            None => Some(self.write_named(offset, data)),
         }
+    }
+
+    /// Write `data` at `offset` by the name the file has when the write
+    /// lands ([`Inode::named`]).
+    fn write_named(&self, offset: u64, data: &[u8]) -> Result<usize, FsError> {
+        self.named(|path| write_by_name(path, offset, data))
     }
 
     fn read_raw(&self, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
         match &self.node {
             Some(node) => node.read(offset, buf),
-            None => crate::fs::abi_read_at(Id::ROOT, &self.name()?, offset, buf),
+            None => self.named(|path| crate::fs::abi_read_at(Id::ROOT, path, offset, buf)),
         }
     }
 
     pub(super) fn size(&self) -> Result<u64, FsError> {
         match &self.node {
             Some(node) => node.stat().map(|meta| meta.size),
-            None => crate::fs::abi_stat(Id::ROOT, &self.name()?).map(|meta| meta.size),
+            None => self
+                .named(|path| crate::fs::abi_stat(Id::ROOT, path))
+                .map(|meta| meta.size),
         }
     }
 }

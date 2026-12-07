@@ -301,9 +301,9 @@ while open reports `0`.
   such a name drops that link the same way, and a `rename` between two names
   of one file is a no-op that keeps both (POSIX) and moves no open file's
   name. Each decision and its change run under a lock of the filesystem
-  holding the name (`openfile::names_lock`; filesystems without links take
-  none, so a user-space filesystem's round trip holds up no other mount), so
-  two unlinks of a file's two names cannot both see the other and free an
+  holding the name (`openfile::names_lock`, the filesystem instance's names
+  lock described under "The mount table lock"; one mount's round trip holds
+  up no other mount), so two unlinks of a file's two names cannot both see the other and free an
   open file. An entry left by a file deleted behind the registry (a native
   unlink) never hides the file that reused its inode number: every open file
   is compared by generation.
@@ -312,9 +312,9 @@ Not done: `fchmod`/`fchown`/`futimens` on a descriptor whose name went while
 another remains answer `ENOENT` (attribute changes are made by name; the
 registry knows no current name of it); the native mount table's cached count
 of a file's *other* names can lag after an unlink through the Linux table;
-the kernel suite runs its cases on one task with the scheduler stopped, so
-the race the lock closes (two tasks unlinking two names at once) has no
-test of its own. Tests: `linux_link_*` and `fs_ramfs_link_*`/`fs_ramfs_dir_link_counts`
+two tasks unlinking two names at once has no test of its own (the names
+lock's own soak, `vfs_unlock_names_lock_soak`, races exclusive holders
+against shared ones). Tests: `linux_link_*` and `fs_ramfs_link_*`/`fs_ramfs_dir_link_counts`
 (`tests/ext2_suite/data_fds/links/`), `linux_filemap_cache_body_blob_links` (WebKit's blob
 sequence), `confine_every_vfs_entry_point`, the
 `hardlink` ABI fixture, and `cargo test -p ext2fs link`.
@@ -355,6 +355,181 @@ user string (`EFAULT`/`ENAMETOOLONG`).
   the ext2 `rmdir` (`libs/ext2fs/src/rmdir.rs`), `/data` can lose a directory.
 - Lexical folding means `a/..` never checks that `a` exists or is a directory
   (there are no symlinks, so this differs from POSIX only for that case).
+
+**The mount table lock** (`vfs/table.rs`, `fs/tables.rs`, `fs/waits.rs`)
+
+A `Vfs` keeps its mounts, dentry and inode caches and umask in one `Table`
+behind a `YieldMutex`, and the globals `FS`/`ABI_FS` are only pointers to an
+`Arc<Vfs>` (held long enough to clone it). The table lock is held for what the
+table answers by itself, never across a call into a filesystem that opted in
+(`Filesystem::calls_unlocked`; FUSE so far). Such a call goes in three steps:
+
+1. walk the permissions (every component a cache hit: one hold of the
+   lock for the whole walk, `vfs/walkcache.rs`; else each component a cache
+   hit under the lock or a lookup made the same way as the call below), note
+   the table's layout
+   number, then under the lock resolve the path to a `Pin` if the layout has
+   not moved: an `Arc` of the filesystem, the relative path, the mount flags
+   and a `Token` (the layout and the filesystem's cache generation);
+2. release the lock and call the filesystem (`Vfs::call`, which counts the
+   call in `vfs::calls_in_flight`);
+3. take the lock again and insert what the call learned only if the token is
+   still fresh; a mutation that finds it moved drops its paths instead.
+
+Every mount and unmount bumps the layout; every cache change a mutation makes
+bumps its filesystem's generation, after its fs call has finished, so a
+lookup that read before the change never inserts it. Mount indices are never
+carried across an unlock: a caller re-resolves and checks it reached the same
+instance (`Arc::ptr_eq`). Every mount and unmount is also logged with its
+mount point (the last 32). If one covering the operation's path (at the
+path or above it) happened between the permission walk and the pin, the
+operation starts over (`Vfs::guarded`, at most 64 times, then `Io`); a
+change elsewhere in the table restarts nothing, so churn on one mount cannot
+push operations on another into `Io`. Only when the log no longer reaches
+back to the walk does an unrelated change restart it. `stat`, `access` and
+`mkdir`'s "exists" answer come from the walk alone, and they too are given
+only if no covering change happened during it. A filesystem that did not opt
+in is still called with the table held, but the walk takes the table per
+component and the call takes it again, so another task can act between
+them whenever one of those takes parks on a contended table. Before the
+walk and the call were split into separate takes of the table, nothing could;
+the names lock below closes that gap for every filesystem.
+
+**The names lock** (`vfs/nameslock.rs`, `Filesystem::names`). Each ext2,
+ramfs and FUSE instance, and the legacy layout's writable copy-up overlay
+(its upper layer's), has a shared/exclusive lock over its names. `unlink`,
+`rename`, `rmdir` and `link` hold it exclusive around their decision and
+their change (`openfile::names_lock`; a native one takes the native table's
+instance, the one its `Vfs` call pins, `native_names_lock`), and each try of
+the `Vfs` call holds it again on the instance it pins
+(`Vfs::guarded_change`). A rename whose two names are on two
+instances is refused with `EXDEV` once it holds its target's lock, before
+it looks for open files under the source (a mount change landing after
+that makes the look fail with `Io`; a link takes no second instance's, so
+it is refused after its own checks, `EEXIST` first). Where the two tables
+put different instances at a native name (the legacy layout's ABI root is
+an overlay over the native root volume), a native name change leaves the
+open-file registry, which is kept by ABI names, alone, and is refused with
+`ETXTBSY` over a running program it could not park. That check goes by the
+name alone (it holds the native instance's names and takes no other's), so
+it also refuses a native name the overlay has since copied up while a
+program runs under the ABI name. A task that decided
+about open files under one instance's lock gets `Io` when a mount change put
+another instance at the path, rather than removing a name whose opens it
+never looked at. On every filesystem with a names lock,
+whether it is called with the table or without it, every checked operation
+holds the lock shared from its walk through its call and its cache update
+(`Vfs::guarded_hold`): read, write, truncate, readdir, create, mkdir,
+`open_node`, the attribute changes (chmod, chown, utimes: walk and call in
+one `Vfs::guarded` try), stat and access. A Linux open keeps the hold its
+own walk took (`Vfs::open_node_as` returns it) until the file is in the
+open-file registry. The last close of an unlinked file reads its hidden name
+under the exclusive hold before removing it: an `rmdir` may have moved it to
+the mount's root meanwhile, and a rename that parked it and then failed may
+have put it back under its name (then there is nothing to remove); a
+removal refused (`Io`) is queued, by file, for the next one or the next
+`sync`. One mechanism covers them all,
+rather than holding the table across a whole operation, which would undo
+the release for FUSE and hold every mount's callers behind one call.
+
+An open holds it shared from its walk through `open_node` and its
+registration in `openfile::registry` (`OpenFile::open_as`, `vfs/open.rs`).
+The walk checks only the way there (search on every ancestor, a confined
+label's gate); the file's own bits are checked on the node the backend
+opened, with that node's metadata (`Filesystem::open_node_meta`, one FUSE
+lookup), so even a name changed under it hands over nothing unchecked. After `O_CREAT` made the file, the open skips that
+check only for the file the create made (`vfs::Created`: the filesystem
+instance and the node, an inode number with its generation, opened under
+the create's own hold; the number alone on a backend without nodes). A
+rename may have put another user's file at the name in between, or a file
+that reused the number (ext2 hands a freed number to the next file, with a
+new generation), and that file is checked by its own mode. So does a
+nodeless open file's operation by name (`Inode::named`, including the
+deferred write of a mapped page). So no rename puts another file under a
+name between its check and its call or open, and no unlink decides "not
+open" while an open is between its call and its registration. A task's
+nested holds are granted at once, and a waiting writer keeps new readers
+out. A task takes it exclusive before any shared hold, never shared first
+(two tasks upgrading would wait for each other; debug builds assert it).
+A task never waits for one instance's lock while it holds another's: it
+gets the second if it is free at once, else `Io` (another's exclusive
+beside an exclusive is always `Io`, the rule above). Two tasks each
+holding one and waiting for the other's would otherwise hang both volumes,
+and a waiting writer can close such a cycle through shared holds. The
+registry's lookup for an unlink or a rename over an open file reports that
+`Io` instead of "not open". Holds are counted per task in atomics (no
+global list), and a task being killed stops waiting. Order: names, then a
+mount table, then an ext2 gate, then the task table. A FUSE
+daemon that touches its own mount while it serves a request already
+deadlocks on the provider's one request slot, so the names lock adds no new
+deadlock. Such a wait ends at the request's timeout.
+
+**Queued FUSE requests.** Path operations on one FUSE mount now queue on
+its provider's request slot, not on the table. They queue first come
+first: each takes a ticket, and only the front one takes the slot. A
+request's reply budget (10 s, 45 s for a stick's reads, writes and
+flushes) starts when it takes the slot. Its wait for the slot fails when
+the slot stops changing hands for a window (the stick's budget on a
+`/media` mount, a request ahead may have it), or after one window for each
+request ahead of it when it came. A task being killed stops waiting at
+once. A failed wait does not count toward the provider's death (two reply
+timeouts in a row), and it bounds how long a request queued behind another
+user's stream of requests can hold the mount's names lock shared.
+
+Unmount is lazy, like Linux's `MNT_DETACH`: the mount leaves the table at
+once, a call already pinned finishes against its `Arc` (a departed FUSE mount
+fails it through `fuse::provider_gone`), and the filesystem is dropped with
+its last pin. What is no longer atomic on an opted-in mount: a
+check-then-act sequence of two calls (stat, then write), as across the two
+tables, which mount the same volumes. Within one operation the names lock
+keeps the permission walk and the call together, and an open file without a
+node (FUSE) runs each operation by its name under that lock
+(`Inode::named`), so it never acts on whatever took its old name.
+
+Whole-mount work runs outside the table as well: `Vfs::sync_all`, the
+flusher's writeback and `flush` take the table only to copy the list of
+mounts, then call each filesystem with no table held and are counted only as
+calls in flight (`InFlight`).
+
+**Not opted in yet: ext2.** Without the table, two races became reachable
+within one table (a multithreaded Linux program). A rename could land between
+a walk and its call. An ABI open waiting on the volume could also register
+after an ABI unlink decided nothing was open. The names lock above closes
+both, and ext2 already holds it, so returning true from its
+`calls_unlocked` should be sound. The flip still needs its own
+measurement. An earlier attempt (reverted) moved the waits from the table to
+the ext2 gate instead of removing them, and a held shared names lock makes
+an unlink on the volume wait for every call in flight on it.
+
+The block-provider guard of issue #704 (`fs::any_vfs_locked`, a provider's
+native fs call answers `EAGAIN` while a requester may be waiting for it) now
+also counts calls in flight, since a requester parked in a provider holds no
+table any more. Waits for a table or an ext2 gate of 1 ms or more print
+`FS:WAIT lock=vfs|abi-vfs|ext2 us=.. task=.. holder=..` (budgeted), and
+the flusher prints the running totals as one `FS:WAITS` line every 30 s.
+Tests: `vfs_unlock_suite` (a stub filesystem that stalls or re-enters the
+VFS; mount churn under walkers; a soak with leak checks; a non-root walk
+across a remount to another user's `0700` root, `layout.rs`; lookups parked
+across or straddling a mutation and two writers on one file, `stale.rs`; a
+rename, an unlink and a non-root open racing a rename, held off by the
+names lock, `names.rs`, and its soak, `names_soak.rs`; an unlink across a
+remount of its mount, `layout.rs`; an `O_CREAT` open whose new name was
+renamed over before the open, `created.rs`; on a real ext2 volume as uid
+1000, a read, a write and an open parked between walk and call
+(`vfs::walked`) while another user's secret is renamed over the name, and
+an `O_CREAT` open whose inode number was reused, `on_ext2.rs`, and the
+read race on the overlay; two renames crossing two instances in opposite
+directions and the refusal of a second instance's lock with and without
+contention, `across.rs`; a soak on real ext2 by uids 1000 to 1002 and 2000
+renaming, unlinking, reading and opening shared names, with leak checks,
+`ext2_soak.rs`; a last close landing inside an unlink or a rename over the
+file, and a killed task's last close while another holds the names,
+`orphans.rs`),
+`fuse_daemon_served_with_tables_free`, `fuse_queued_*` (a slow daemon's
+queue, a starved waiter, a killed one) and `fuse_queue_soak` (kernel
+threads queued on one provider: the front waiter and then the last of
+three are doomed, then waiters wherever they stand, across a
+re-registration).
 
 **Two mount tables** (`mod.rs`, `mounts.rs`, issue #136)
 
@@ -425,6 +600,14 @@ file):
   entry (all opens of one file share one registry entry, so the last one out is
   known). A stop in between leaves the hidden entry behind, the equivalent of an
   orphan inode. A name of a file that keeps another is removed outright.
+  A last close that lands after the unlink found the file open but before it
+  was parked removed nothing: the parking sets its flag and then looks at the
+  open count, the close counts down and then looks at the flag, so one of the
+  two always removes the name (a rename puts the closed file back under its
+  name and replaces it as any closed file). The close removes it under the
+  names lock and waits for it even when its task is being killed; a close
+  whose hold is refused (its task holds another instance's) leaves it to the
+  next removal.
   The prefix is **reserved**: `open(O_CREAT)`, `mkdir` and `rename` onto a
   `.unlinked-` name answer `EINVAL` (`fs/hidden.rs`), so only the kernel makes
   one and reclaiming by name can never touch a user's file.

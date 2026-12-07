@@ -21,7 +21,13 @@
 //!
 //! # Waiting
 //!
-//! The requester parks in slices of [`SLICE_TICKS`], checking the daemon is
+//! A requester first waits for the slot, first come first (a ticket queue).
+//! That wait fails when the slot stops changing hands for a window
+//! ([`REQUEST_TICKS`], a stick's budget on a `/media` mount), after one
+//! window per request ahead of it when it came, or at once for a task being
+//! killed; requests queued behind a slow but live daemon wait on and never
+//! count toward its death. Once it holds
+//! the slot it parks in slices of [`SLICE_TICKS`], checking the daemon is
 //! alive, until the reply comes or [`REQUEST_TICKS`] pass. After
 //! [`DEAD_AFTER_TIMEOUTS`] timeouts in a row, or when the daemon exits,
 //! unregisters or dies, the provider is dead: every request, pending and
@@ -29,13 +35,15 @@
 //!
 //! # The mount table lock
 //!
-//! The VFS holds its mount table (a `YieldMutex`) across a filesystem call,
-//! so while a path operation (lookup, create, readdir, ...) waits here, every
-//! other VFS caller waits too, and a daemon that touched the VFS while
-//! serving would wait for itself until the deadline. Open files are read and
-//! written by node ([`Filesystem::open_node`]) without that lock, so the bulk
-//! of the traffic does not hold it. A daemon must not use the filesystem on
-//! its request path.
+//! [`FuseFs`] opts in to calls without the table
+//! ([`Filesystem::calls_unlocked`], `fs/vfs/table.rs`): a request waits here
+//! with neither mount table held, so a hung daemon stalls only callers of its
+//! own mount, and a daemon may use other mounts while serving. Never its own:
+//! the slot serves one request at a time, so that call would wait for the
+//! request being served until the deadline (the mount's names lock,
+//! `fs/vfs/nameslock.rs`, adds no wait such a call would not already have).
+//! An unmount while a request waits takes the mount away at once;
+//! the waiting request finishes against the provider it pinned.
 //!
 //! # Mounting and unmounting
 //!
@@ -53,6 +61,7 @@ mod supervise;
 pub mod sys;
 pub mod test_hook;
 
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::AtomicBool;
@@ -172,6 +181,10 @@ struct State {
     reply: Reply,
     bounce: Vec<u8>,
     next_tag: u64,
+    /// Requesters waiting for the slot, by ticket, first come first: only
+    /// the front one takes it (`channel.rs`).
+    waiters: VecDeque<u64>,
+    next_ticket: u64,
     timeouts: u32,
     stats: Stats,
 }
@@ -209,6 +222,8 @@ impl Slot {
                 reply: Reply::EMPTY,
                 bounce: Vec::new(),
                 next_tag: 0,
+                waiters: VecDeque::new(),
+                next_ticket: 0,
                 timeouts: 0,
                 stats: Stats {
                     requests: 0,

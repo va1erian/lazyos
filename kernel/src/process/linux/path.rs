@@ -12,7 +12,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{self, FileKind, FsError, Id, Meta};
+use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Meta};
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
@@ -325,7 +325,7 @@ fn open_dir_fd(path: &str, meta: Meta) -> u64 {
 /// written through ([`crate::fs::abi_read_through`], issue #265); otherwise
 /// it is snapshotted, and a writable snapshot records the backing path so
 /// `write(2)` reaches the ABI VFS.
-fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: bool) -> u64 {
+fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: Option<Created>) -> u64 {
     open_file_as(
         id,
         path,
@@ -337,20 +337,18 @@ fn open_file_fd(id: Id, path: &str, meta: Meta, mode: Access, created: bool) -> 
 }
 
 /// [`open_file_fd`] with the read-through decision made by the caller.
-fn open_file_as(id: Id, path: &str, meta: Meta, mode: Access, created: bool, through: bool) -> u64 {
+fn open_file_as(
+    id: Id,
+    path: &str,
+    meta: Meta,
+    mode: Access,
+    created: Option<Created>,
+    through: bool,
+) -> u64 {
     if through {
-        // The file is read and written in place, never copied whole.
-        // Nothing reads the file here, so the read permission a snapshot open
-        // gets for free from loading it has to be checked explicitly (write
-        // permission already was, by the caller). A file this very open just
-        // created is the caller's whatever mode it was given (`O_CREAT` with
-        // 0o200 and `O_RDWR` must succeed), so the check is skipped for it.
-        if mode.read && !created {
-            if let Err(error) = crate::fs::abi_check(id, path, vfs::READ) {
-                return fs_err(error);
-            }
-        }
-        return open_vfs_fd(path, mode.read, mode.write, mode.append);
+        // Read and written in place; the open checks the access itself.
+        let (read, write, append) = (mode.read, mode.write, mode.append);
+        return open_vfs_fd(id, created, path, read, write, append);
     }
     let (writable, append) = (mode.write, mode.append);
     match load_file_as(id, path) {
@@ -438,7 +436,7 @@ fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
                 // A fabricated name (an applet alias) has no node of its own
                 // on the copy-up root or a ramfs: snapshot what it stands for.
                 let through = crate::fs::abi_persistent(path);
-                open_file_as(id, path, meta, Access::READ_ONLY, false, through)
+                open_file_as(id, path, meta, Access::READ_ONLY, None, through)
             };
         }
         Err(FsError::NotFound) => None,
@@ -468,22 +466,23 @@ fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
                 }
             }
         }
-        return open_file_fd(id, path, meta, access, false);
+        return open_file_fd(id, path, meta, access, None);
     }
 
     if !create {
         return err(ENOENT);
     }
     let created = if directory {
-        crate::fs::abi_mkdir(id, path, mode)
+        crate::fs::abi_mkdir(id, path, mode).map(|_| None)
     } else {
-        crate::fs::abi_create(id, path, mode)
+        crate::fs::abi_create_identified(id, path, mode).map(|(_, made)| Some(made))
     };
-    if let Err(error) = created {
-        return fs_err(error);
-    }
+    let made = match created {
+        Ok(made) => made,
+        Err(error) => return fs_err(error),
+    };
     match resolve(path) {
-        Ok(Target::Node(meta)) => open_file_fd(id, path, meta, access, true),
+        Ok(Target::Node(meta)) => open_file_fd(id, path, meta, access, made),
         _ => err(ENOENT),
     }
 }

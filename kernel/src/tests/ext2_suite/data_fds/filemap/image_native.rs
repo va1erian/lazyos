@@ -18,7 +18,7 @@ pub fn native_table_protects_a_running_program() -> Result<(), String> {
 fn with_native(case: fn() -> Result<(), String>) -> Result<(), String> {
     use crate::fs::vfs::{MountFlags, Vfs};
     let data = Data::new(0)?;
-    let mut table = Vfs::new();
+    let table = Vfs::new();
     let _ = table.mount(
         fhs::mount::ROOT,
         Arc::new(crate::fs::ramfs::RamFs::new()),

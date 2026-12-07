@@ -19,6 +19,13 @@ use super::pagecache::PageCache;
 use super::{canonical, mapping, Inode, Names, OPEN};
 use crate::fs::vfs::{FileKind, FsError, Id, Node};
 
+/// Run between an open's checks and its registration, with the names it
+/// opened under still held, where an unlink must wait (the suite; given the
+/// path, so a test acts on its own file only).
+#[cfg(lazyos_tests)]
+pub static BEFORE_REGISTER: crate::task::relax::YieldMutex<Option<fn(&str)>> =
+    crate::task::relax::YieldMutex::named("before-register", None);
+
 /// The shared [`Inode`] of the file `node` (or, without a node, the file at
 /// `path`), registering a new one if it is not open.
 ///
@@ -33,6 +40,13 @@ pub(super) fn share_inode(
     node: Option<Node>,
     role: Role,
 ) -> Result<Arc<Inode>, FsError> {
+    #[cfg(lazyos_tests)]
+    {
+        let hook = *BEFORE_REGISTER.lock();
+        if let Some(hook) = hook {
+            hook(&path);
+        }
+    }
     let mut open = OPEN.lock();
     let stable = node.as_ref().filter(|node| node.stable());
     let found = open
@@ -91,7 +105,7 @@ pub(super) fn release(inode: &Arc<Inode>, role: Role) -> bool {
     // Descriptions are counted, not inferred from the `Arc`: a transient
     // holder (`rmdir`'s parked list, a `Displaced`) must not hide the last
     // close from this check.
-    if inode.descriptions.fetch_sub(1, Ordering::Relaxed) > 1 {
+    if inode.descriptions.fetch_sub(1, Ordering::SeqCst) > 1 {
         return false;
     }
     open.retain(|entry| !Arc::ptr_eq(entry, inode));
@@ -108,33 +122,47 @@ pub(super) fn release(inode: &Arc<Inode>, role: Role) -> bool {
 /// back (a native unlink) may share the number with the file that reused it.
 /// A file without a stable node is matched by name.
 pub(super) fn find(path: &str) -> Option<Arc<Inode>> {
+    try_find(path).ok().flatten()
+}
+
+/// [`find`] for a caller that decides whether a file is open (an unlink, a
+/// rename over it): `Io` when the lookup failed so (a refused names hold,
+/// `vfs/nameslock.rs`), rather than "not open"; a name that is not there is
+/// `Ok(None)`.
+pub(super) fn try_find(path: &str) -> Result<Option<Arc<Inode>>, FsError> {
     let path = canonical(path);
     if OPEN.lock().is_empty() {
-        return None;
+        return Ok(None);
     }
-    let (fs, meta) = crate::fs::nodes::abi_identity(&path).ok()?;
+    let (fs, meta) = match crate::fs::nodes::abi_identity(&path) {
+        Ok(found) => found,
+        Err(FsError::Io) => return Err(FsError::Io),
+        Err(_) => return Ok(None),
+    };
     if meta.kind != FileKind::File {
-        return None;
+        return Ok(None);
     }
     let stable = |inode: &Inode| inode.node.clone().filter(Node::stable);
     let numbered = OPEN.lock().iter().any(|inode| {
         stable(inode).is_some_and(|node| node.fs_key() == fs && node.id().ino == meta.ino)
     });
     if !numbered {
-        return OPEN
+        return Ok(OPEN
             .lock()
             .iter()
             .find(|inode| stable(inode).is_none() && inode.is_named(&path))
-            .cloned();
+            .cloned());
     }
     let now = match crate::fs::nodes::abi_open_node(Id::ROOT, &path, 0) {
         Ok(Some(now)) => now,
-        _ => return None,
+        Err(FsError::Io) => return Err(FsError::Io),
+        _ => return Ok(None),
     };
-    OPEN.lock()
+    Ok(OPEN
+        .lock()
         .iter()
         .find(|inode| stable(inode).is_some_and(|held| held.same_file(&now)))
-        .cloned()
+        .cloned())
 }
 
 /// The contents of the file at `path` changed by name (`truncate(2)`,

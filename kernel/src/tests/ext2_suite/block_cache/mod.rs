@@ -126,7 +126,7 @@ fn formatted(slot: usize) -> Result<&'static FakeDisk, String> {
 /// `disk` mounted through a cache of `pages` frames, as a private VFS root.
 fn cached(disk: &'static FakeDisk, pages: usize) -> Result<(Arc<Ext2>, Vfs), String> {
     let fs = Arc::new(Ext2::open_with_pages(disk, pages).map_err(fs_error)?);
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", fs.clone(), crate::fs::vfs::MountFlags::default())
         .map_err(fs_error)?;
     Ok((fs, vfs))
@@ -275,7 +275,7 @@ pub fn dead_disk_fails_the_writer() -> Result<(), String> {
 pub fn tiny_cache_evicts() -> Result<(), String> {
     task::register_kernel();
     let disk = formatted(0)?;
-    let (fs, mut vfs) = cached(disk, 4)?;
+    let (fs, vfs) = cached(disk, 4)?;
     let mut rng = Rng(0x2545_F491);
     let data = pattern_bytes(11, 300_000);
     vfs.create(Id::ROOT, "/big", 0o644).map_err(fs_error)?;

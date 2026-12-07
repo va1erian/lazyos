@@ -119,7 +119,7 @@ pub fn lookalikes_are_left_alone() -> Result<(), String> {
     }
     drop((fs, vfs));
 
-    let (fs, mut vfs) = remount_disk(disk)?;
+    let (fs, vfs) = remount_disk(disk)?;
     check!(
         fs.reclaim_orphans() == 1,
         "the reclaim count is not exactly the one real orphan"
@@ -147,7 +147,7 @@ pub fn lookalikes_are_left_alone() -> Result<(), String> {
 
 /// A table with a ramfs root, so `/data` has somewhere to mount.
 fn table_with_root() -> Result<Vfs, String> {
-    let mut table = Vfs::new();
+    let table = Vfs::new();
     table
         .mount(
             "/",

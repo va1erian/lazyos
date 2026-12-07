@@ -20,7 +20,7 @@ pub fn setattr_copies_up() -> Result<(), String> {
             .setattr(path, &SetAttr::times(LOWER_TIMES))
             .map_err(fs_error)?;
     }
-    let (mut vfs, overlay) = mounted_overlay(lower.clone())?;
+    let (vfs, overlay) = mounted_overlay(lower.clone())?;
     let root = Id::ROOT;
 
     // chmod copies the file up; the lower copy keeps its mode.

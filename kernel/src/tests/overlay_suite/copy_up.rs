@@ -9,7 +9,7 @@ use super::*;
 /// the unlink/whiteout cycle for lower and upper entries.
 pub fn copy_up_read_write() -> Result<(), String> {
     let lower = lower_fixture()?;
-    let (mut vfs, overlay) = mounted_overlay(lower.clone())?;
+    let (vfs, overlay) = mounted_overlay(lower.clone())?;
     let root = Id::ROOT;
 
     // Lower reads fall through unchanged.
@@ -155,7 +155,7 @@ pub fn copy_up_read_write() -> Result<(), String> {
 /// for lower-only directories, and the errors the VFS classifies.
 pub fn dir_create_remove() -> Result<(), String> {
     let lower = lower_fixture()?;
-    let (mut vfs, _) = mounted_overlay(lower.clone())?;
+    let (vfs, _) = mounted_overlay(lower.clone())?;
     let root = Id::ROOT;
 
     // The fixture's `create_dir_all("ABIDIR/SUB")` shape.
@@ -216,7 +216,7 @@ pub fn dir_create_remove() -> Result<(), String> {
 /// with an upper one, and the file/dir type and emptiness errors.
 pub fn rename_replace() -> Result<(), String> {
     let lower = lower_fixture()?;
-    let (mut vfs, _) = mounted_overlay(lower.clone())?;
+    let (vfs, _) = mounted_overlay(lower.clone())?;
     let root = Id::ROOT;
 
     // The fixture's rename-out-and-back pattern.

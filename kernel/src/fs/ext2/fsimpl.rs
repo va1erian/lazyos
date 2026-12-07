@@ -8,7 +8,7 @@ use ext2fs::{AttrChange, FileHandle, FsStats, InodeMeta, Owner};
 
 use super::{hidden, Ext2};
 use crate::fs::vfs::{
-    DirEntry, FileKind, Filesystem, FsError, Id, Meta, NodeId, SetAttr, StatFs, Times,
+    DirEntry, FileKind, Filesystem, FsError, Id, Meta, NamesLock, NodeId, SetAttr, StatFs, Times,
 };
 
 /// Bytes one library read or write moves before the next piece. Between
@@ -78,6 +78,10 @@ impl Filesystem for Ext2 {
 
     /// An inode number with its generation (`i_generation`, advanced at
     /// every allocation) is one file for the life of the volume.
+    fn names(&self) -> Option<&NamesLock> {
+        Some(&self.names)
+    }
+
     fn stable_nodes(&self) -> bool {
         true
     }

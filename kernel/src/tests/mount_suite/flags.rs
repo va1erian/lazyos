@@ -128,7 +128,7 @@ pub fn ro_refuses_every_mutation() -> Result<(), String> {
     backend.inner.mkdir("d", 0o755, root).map_err(fs_error)?;
     let writable = Counting::new();
 
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", backend.clone(), RO).map_err(fs_error)?;
     vfs.mount("/rw", writable.clone(), MountFlags::default())
         .map_err(fs_error)?;
@@ -171,7 +171,7 @@ pub fn ro_refuses_every_mutation() -> Result<(), String> {
 
 /// `mount_flags` follows the longest mount-point prefix, by whole components.
 pub fn flags_are_reported() -> Result<(), String> {
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     vfs.mount("/", Arc::new(RamFs::new()), MountFlags::default())
         .map_err(fs_error)?;
     vfs.mount("/boot", Arc::new(RamFs::new()), LOCKED)
@@ -203,7 +203,7 @@ pub fn flags_are_reported() -> Result<(), String> {
 /// backend lists the directory itself, and `stat` of one is the mounted root.
 pub fn readdir_lists_mount_points() -> Result<(), String> {
     let root = Id::ROOT;
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     let base = Arc::new(RamFs::new());
     base.mkdir("listed", 0o755, root).map_err(fs_error)?;
     base.create("file", 0o644, root).map_err(fs_error)?;
@@ -265,7 +265,7 @@ pub fn readdir_lists_mount_points() -> Result<(), String> {
 
 /// `/proc/mounts` and `mountinfo` carry the flags.
 pub fn proc_mounts_shows_flags() -> Result<(), String> {
-    let mut table = Vfs::new();
+    let table = Vfs::new();
     table
         .mount("/", Arc::new(RamFs::new()), MountFlags::default())
         .map_err(fs_error)?;

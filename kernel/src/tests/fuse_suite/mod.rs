@@ -9,8 +9,11 @@ mod coherence;
 mod eject;
 mod hostile;
 mod io;
+mod queue_soak;
+mod queued;
 mod sys;
 mod term;
+mod unlocked;
 
 use super::*;
 use crate::fs::fuse::{self, test_hook, FuseError};
@@ -250,15 +253,15 @@ fn table(with_mnt: bool) -> Vfs {
         let _ = root.mkdir("mnt", 0o755, Id::ROOT);
         let _ = root.mkdir("media", 0o755, Id::ROOT);
     }
-    let mut vfs = Vfs::new();
+    let vfs = Vfs::new();
     let _ = vfs.mount(fhs::mount::ROOT, Arc::new(root), MountFlags::default());
     vfs
 }
 
 /// The tables a test replaced, put back by [`teardown`].
 struct Saved {
-    native: Option<(Vfs, bool)>,
-    abi: Option<Vfs>,
+    native: Option<(Arc<Vfs>, bool)>,
+    abi: Option<Arc<Vfs>>,
 }
 
 static SAVED: Mutex<Option<Saved>> = Mutex::new(None);
@@ -354,6 +357,19 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("fuse_unregister_and_remount", io::unregister_and_remount),
     ("fuse_stress", io::stress),
     (
+        "fuse_queued_requests_outwait_a_slow_daemon",
+        queued::queued_requests_outwait_a_slow_daemon,
+    ),
+    (
+        "fuse_queued_starved_waiter_is_bounded",
+        queued::starved_waiter_is_bounded,
+    ),
+    (
+        "fuse_queued_killed_waiter_returns",
+        queued::killed_waiter_returns,
+    ),
+    ("fuse_queue_soak", queue_soak::queue_soak),
+    (
         "fuse_remote_change_expires",
         coherence::remote_change_expires,
     ),
@@ -397,4 +413,8 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("fuse_eject_syscalls", eject::supervise_syscalls),
     ("fuse_eject_soak", eject::stop_soak),
+    (
+        "fuse_daemon_served_with_tables_free",
+        unlocked::daemon_served_with_tables_free,
+    ),
 ];
