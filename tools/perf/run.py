@@ -56,6 +56,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "screenshot"))
+import gate  # noqa: E402  (tools/perf, beside this script)
 from qemu_qmp import (  # noqa: E402
     DEFAULT_MEMORY, Qmp, accel_args, build_qemu_command, find_qemu, free_port, resolve_accel,
 )
@@ -384,9 +385,7 @@ def main() -> int:
                              "i8042: the moves go through usbd (usb_input_present)")
     parser.add_argument("--no-knock", action="store_true",
                         help="no host traffic (no device interrupts; isolates the input path)")
-    parser.add_argument("--max-msg-rt-p50-us", type=float, default=None,
-                        help="fail when msgbench's median round trip exceeds this (docs/messenger.md "
-                             "sets 10); only enforced under kvm or whpx, TCG numbers are informative")
+    gate.add_arguments(parser)
     args = parser.parse_args()
 
     image = Path(args.image) if args.no_build else build_image(args.usb, args.smp)
@@ -474,23 +473,7 @@ def main() -> int:
     if missing:
         print(f"FAIL: no samples for {', '.join(missing)}", file=sys.stderr)
         return 1
-    return gate(args.max_msg_rt_p50_us, accel, parsed["metrics"].get("msg_rt"))
-
-
-def gate(limit: float | None, accel: str, msg_rt: dict | None) -> int:
-    """The P6 regression gate: msgbench's median round trip under `limit`
-    microseconds, judged only with hardware acceleration."""
-    if limit is None:
-        return 0
-    if accel not in ("kvm", "whpx"):
-        print(f"gate: msg_rt not judged under {accel} (informative only)")
-        return 0
-    p50 = msg_rt["p50_us"] if msg_rt else None
-    if p50 is None or p50 > limit:
-        print(f"FAIL: msg_rt p50 {p50} us is over the {limit} us gate", file=sys.stderr)
-        return 1
-    print(f"gate: msg_rt p50 {p50} us is within {limit} us")
-    return 0
+    return gate.judge(args, accel, parsed["metrics"])
 
 
 if __name__ == "__main__":

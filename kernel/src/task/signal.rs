@@ -130,13 +130,13 @@ const UNCATCHABLE: u64 = bit(SIGKILL) | bit(SIGSTOP);
 struct SlotList {
     /// One bit per slot: 128 bytes at 1024 slots, so a list lives on the
     /// kernel stack of a signal path without costing it 8 KiB (issue #774).
-    words: [u64; MAX_TASKS / 64],
+    words: [u64; super::slotmask::WORDS],
 }
 
 impl SlotList {
     fn new() -> Self {
         SlotList {
-            words: [0; MAX_TASKS / 64],
+            words: [0; super::slotmask::WORDS],
         }
     }
 
@@ -148,14 +148,23 @@ impl SlotList {
         self.words.iter().all(|word| *word == 0)
     }
 
-    /// The slots in ascending order.
+    /// The slots in ascending order. Visits set bits only: the scheduler's
+    /// signal sweep walks one of these on every entry, nearly always empty,
+    /// and testing all [`MAX_TASKS`] bits cost each entry about 600 cycles.
     fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.words.iter().enumerate().flat_map(|(index, &word)| {
-            (0..64)
-                .filter(move |bit| word & (1 << bit) != 0)
-                .map(move |bit| index * 64 + bit)
-        })
+        super::slotmask::set_bits(&self.words)
     }
+}
+
+/// The slots a [`SlotList`] holding `slots` walks (the suite's check of
+/// the bit walk the sweep uses).
+#[cfg(lazyos_tests)]
+pub fn slot_list_walk(slots: &[usize]) -> Vec<usize> {
+    let mut list = SlotList::new();
+    for &slot in slots {
+        list.push(slot);
+    }
+    list.iter().collect()
 }
 
 /// The pending set with the uncatchable bits removed (defensive).

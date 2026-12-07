@@ -39,9 +39,15 @@ syscall number of the longest interrupts-off stretch.
 
 With `--smp N` (N > 1) the report also gives the kernel entry lock's contention (`PERF:entry`: how many entries waited for another CPU, the longest wait, the CPUs running tasks, and the wake placement's counts: kicks sent to another CPU, syscall returns that kept a Messenger partner's wake for the grace, and graces missed; `docs/architecture/smp.md`, "The partner grace"), the number each SMP stage after S8.3 is measured against (`docs/smp-plan.md`). The history row's accelerator column says `smpN`.
 
-`--max-msg-rt-p50-us 10` turns the run into the P6 regression gate: it fails
-when msgbench's median round trip is over 10 µs, under KVM or WHPX only (no
-CI workflow runs it yet).
+`--max-ipc-rt-p50-us 0.6 --max-msg-rt-p50-us 10` turns the run into the
+Messenger regression gate (`tools/perf/gate.py`, self-test
+`python tools/perf/test_gate.py`): it fails when the in-kernel round trip's or
+msgbench's median is over its limit, under KVM or WHPX only. The limits are
+advisory, and 0.6 us is tight (fixed runs give 0.3-0.5 us, the regression
+gave 0.7 us and more): re-run a failure before trusting it. No CI workflow
+runs it: GitHub's runners give no stable hardware-accelerated timing, so it is
+a local check after a scheduling, wake-path or Messenger change
+(`docs/perf/ipc-regression.md`).
 
 `msgbench` (`user/src/bin/msgbench.rs`) also prints `msg_tput`: one-way
 messages per second (bursts of 32 sends closed by a call) and synchronous
