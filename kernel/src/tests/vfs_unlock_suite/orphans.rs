@@ -45,6 +45,7 @@ fn with_slow(body: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let previous = crate::fs::install_abi_for_test(abi);
     let result = body();
     *openfile::BEFORE_ORPHAN.lock() = None;
+    *openfile::BEFORE_REGISTER.lock() = None;
     *HELD.lock() = None;
     *SLOW_FS.lock() = None;
     crate::fs::restore_abi_for_test(previous);
@@ -261,4 +262,64 @@ pub fn close_before_rmdir_moves() -> Result<(), String> {
 /// mount's root, before it moves it back.
 pub fn close_in_refused_rmdir() -> Result<(), String> {
     close_in_rmdir(openfile::MOVED, true)
+}
+
+static IN_OPEN: AtomicBool = AtomicBool::new(false);
+static OPENED: AtomicBool = AtomicBool::new(false);
+static UNLINKED: AtomicBool = AtomicBool::new(false);
+static UNLINKED_EARLY: AtomicBool = AtomicBool::new(false);
+
+/// Inside the open, checked but not registered: give an unlink time to run.
+fn open_parked() {
+    IN_OPEN.store(true, Ordering::Release);
+    nap_ns(50_000_000);
+    UNLINKED_EARLY.store(UNLINKED.load(Ordering::Acquire), Ordering::Relaxed);
+}
+
+extern "C" fn opener() -> ! {
+    if hold_open("/slow/f").is_err() {
+        super::threads::fail(String::from("the open failed"));
+    }
+    OPENED.store(true, Ordering::Release);
+    finish_thread()
+}
+
+extern "C" fn unlinker() -> ! {
+    let deadline = monotonic_ns() + 2_000_000_000;
+    while !IN_OPEN.load(Ordering::Acquire) && monotonic_ns() < deadline {
+        nap_ns(100_000);
+    }
+    if crate::fs::abi_unlink(ROOT, "/slow/f").is_err() {
+        super::threads::fail(String::from("the unlink failed"));
+    }
+    UNLINKED.store(true, Ordering::Release);
+    finish_thread()
+}
+
+/// An unlink racing an open between its checks and its registration waits
+/// for the open's names: it then finds the file open and parks it, so the
+/// name the open checked never names a file freed under it.
+pub fn unlink_waits_for_open() -> Result<(), String> {
+    for flag in [&IN_OPEN, &OPENED, &UNLINKED, &UNLINKED_EARLY] {
+        flag.store(false, Ordering::Relaxed);
+    }
+    with_slow(|| {
+        put("/slow/f", b"data")?;
+        *openfile::BEFORE_REGISTER.lock() = Some(open_parked);
+        let ran = run(&[opener, unlinker], 5_000_000_000, || {
+            OPENED.load(Ordering::Acquire) && UNLINKED.load(Ordering::Acquire)
+        });
+        *openfile::BEFORE_REGISTER.lock() = None;
+        ran?;
+        check!(IN_OPEN.load(Ordering::Relaxed), "the open never parked");
+        check!(
+            !UNLINKED_EARLY.load(Ordering::Relaxed),
+            "the unlink did not wait for the open's names"
+        );
+        check!(hidden_left()?.len() == 1, "the open file was not parked");
+        close_held();
+        let left = hidden_left()?;
+        check!(left.is_empty(), "hidden names left: {left:?}");
+        Ok(())
+    })
 }

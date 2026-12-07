@@ -27,12 +27,25 @@ use crate::fs::vfs::{FileKind, FsError, Id, Node};
 /// `path` as its name that is not this file loses it, so lookups by path
 /// (`unlink`, `rename`) find the file that has it now; its descriptors keep
 /// their node. A file found open under no current name takes `path`.
+/// Run between an open's checks and its registration, with the names it
+/// opened under still held, where an unlink must wait (the suite).
+#[cfg(lazyos_tests)]
+pub static BEFORE_REGISTER: crate::task::relax::YieldMutex<Option<fn()>> =
+    crate::task::relax::YieldMutex::named("before-register", None);
+
 pub(super) fn share_inode(
     path: String,
     shown: String,
     node: Option<Node>,
     role: Role,
 ) -> Result<Arc<Inode>, FsError> {
+    #[cfg(lazyos_tests)]
+    {
+        let hook = *BEFORE_REGISTER.lock();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
     let mut open = OPEN.lock();
     let stable = node.as_ref().filter(|node| node.stable());
     let found = open

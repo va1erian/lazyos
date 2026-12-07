@@ -72,6 +72,8 @@ pub(in crate::fs) use names::{forget_name, retarget};
 pub(crate) use registry::content_changed;
 #[cfg(lazyos_tests)]
 use registry::find;
+#[cfg(lazyos_tests)]
+pub use registry::BEFORE_REGISTER;
 use registry::{release, share_inode, try_find};
 #[cfg(lazyos_tests)]
 pub use rmdir::{MOVED, MOVING, RMDIR_STEP};

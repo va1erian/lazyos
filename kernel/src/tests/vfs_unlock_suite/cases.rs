@@ -111,6 +111,10 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         orphans::close_in_refused_rmdir,
     ),
     (
+        "vfs_unlock_unlink_waits_for_open",
+        orphans::unlink_waits_for_open,
+    ),
+    (
         "vfs_unlock_ext2_created_number_reused",
         on_ext2::created_number_reused,
     ),
