@@ -178,16 +178,7 @@ fn refused_turns_do_not_rearm_each_other() {
 /// does.
 #[test]
 fn a_turn_of_the_owners_uid_does_not_rearm() {
-    let task = |slot: u64, label: u32| {
-        Client::new(
-            slot,
-            Tenant::App {
-                label,
-                uid: 1000,
-                session: 1,
-            },
-        )
-    };
+    let task = |slot: u64, label: u32| Client::from_stamp(label, 1000, 1, slot);
     let mut broker = B::new();
     let id = broker
         .subscribe(task(1, 7), crate::tests::filter("a"), Qos::Buffered(8))
@@ -199,9 +190,11 @@ fn a_turn_of_the_owners_uid_does_not_rearm() {
     // The same app on another thread, and another app of the same uid.
     broker.rearm_deferred(task(2, 7), false);
     broker.rearm_deferred(task(3, 8), false);
+    // A platform task (no label, no session) of the same uid.
+    broker.rearm_deferred(Client::from_stamp(0, 1000, 0, 4), false);
     assert!(broker.bells_due().is_empty());
-    // A platform task is another quota.
-    broker.rearm_deferred(Client::new(4, Tenant::Platform(4)), false);
+    // A platform task of another uid is another quota.
+    broker.rearm_deferred(Client::from_stamp(0, 5, 0, 6), false);
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
 }
 

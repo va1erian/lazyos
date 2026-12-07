@@ -6,16 +6,13 @@
 use alloc::vec::Vec;
 
 use crate::broker::{Broker, Refusal};
-use crate::tenant::{Client, Tenant};
+use crate::tenant::Client;
 
 /// Whether two clients may be charged against one kernel queue quota (it is
-/// per uid): the same task slot, the same tenant, or apps of the same uid.
+/// per uid): the same task slot, the same tenant, or the same stamped uid,
+/// whether each is an app or a platform task.
 fn shares_quota(a: Client, b: Client) -> bool {
-    match (a.tenant, b.tenant) {
-        _ if a.slot == b.slot || a.tenant == b.tenant => true,
-        (Tenant::App { uid: x, .. }, Tenant::App { uid: y, .. }) => x == y,
-        _ => false,
-    }
+    a.slot == b.slot || a.tenant == b.tenant || (a.uid.is_some() && a.uid == b.uid)
 }
 
 impl<B: Copy> Broker<B> {

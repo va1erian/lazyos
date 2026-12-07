@@ -47,6 +47,8 @@ pub struct Subscription<B> {
     /// Whom its queue is charged to; a platform tenant draws on the larger
     /// system budget with the reserve behind it.
     pub tenant: Tenant,
+    /// The owner's stamped uid, when known ([`Client::uid`]).
+    pub uid: Option<u32>,
     pub filter: Filter,
     pub qos: Qos,
     /// Events ready for delivery (latest / buffered / reliable).
@@ -69,7 +71,11 @@ pub struct Subscription<B> {
 impl<B> Subscription<B> {
     /// The client this subscription answers to.
     pub fn client(&self) -> Client {
-        Client::new(self.owner, self.tenant)
+        Client {
+            slot: self.owner,
+            tenant: self.tenant,
+            uid: self.uid,
+        }
     }
 
     pub(crate) fn new(id: u64, client: Client, filter: Filter, qos: Qos) -> Self {
@@ -77,6 +83,7 @@ impl<B> Subscription<B> {
             id,
             owner: client.slot,
             tenant: client.tenant,
+            uid: client.uid,
             filter,
             qos,
             queue: VecDeque::new(),

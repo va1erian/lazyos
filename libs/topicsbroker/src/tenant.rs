@@ -56,15 +56,29 @@ impl Tenant {
 pub struct Client {
     pub slot: u64,
     pub tenant: Tenant,
+    /// The stamped uid, when known: the kernel's queue quota is per uid, so
+    /// it decides which clients share one quota whatever their tenants
+    /// ([`crate::Broker::rearm_deferred`]). `None` (a client built without a
+    /// stamp) shares a quota only with its own slot or tenant.
+    pub uid: Option<u32>,
 }
 
 impl Client {
+    /// A client whose uid is the one its app tenant names (unknown for a
+    /// platform tenant).
     pub fn new(slot: u64, tenant: Tenant) -> Client {
-        Client { slot, tenant }
+        let uid = match tenant {
+            Tenant::App { uid, .. } => Some(uid),
+            Tenant::Platform(_) => None,
+        };
+        Client { slot, tenant, uid }
     }
 
     /// The client a kernel stamp names.
     pub fn from_stamp(label_id: u32, uid: u32, session: u64, slot: u64) -> Client {
-        Client::new(slot, Tenant::from_stamp(label_id, uid, session, slot))
+        Client {
+            uid: Some(uid),
+            ..Client::new(slot, Tenant::from_stamp(label_id, uid, session, slot))
+        }
     }
 }
