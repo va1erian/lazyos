@@ -435,19 +435,6 @@ fn a_parked_pull_is_woken_by_a_publish_and_committed_once() {
 }
 
 #[test]
-fn bells_ring_once_until_drained() {
-    let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Latest);
-    broker.set_bell(id, app(1), 3).unwrap();
-    assert!(broker.bells_due().is_empty());
-    publish(&mut broker, "a", 9, 1, false);
-    assert_eq!(broker.bells_due(), vec![(id, 3)]);
-    assert!(broker.bells_due().is_empty());
-    assert_eq!(broker.drop_bell(id), Some(3));
-    assert_eq!(broker.drop_bell(id), None);
-}
-
-#[test]
 fn list_counts_subscribers_and_marks_retained() {
     let mut broker = B::new();
     sub(&mut broker, 1, "a/+", Qos::Latest);

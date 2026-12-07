@@ -18,6 +18,10 @@
 //!   queue, never a call to the broker, so looking is cheap at any rate.
 //!
 //! A busy broker (`EAGAIN`) keeps the stream, read again at the next drain.
+//! The broker never saw that pull, so it will not ring the bell for what is
+//! queued: [`Feed::next_retry`] asks for a wake [`BUSY_RETRY_TICKS`] later,
+//! and a loop parked on the bell must fold it into its deadline (a reader
+//! that looks with [`Feed::drain_rung`] reads again at its next look).
 //! A transport failure (the broker went away) drops the stream, and it is
 //! made again, replay included.
 
@@ -31,6 +35,9 @@ use crate::sys;
 
 /// Ticks (100 Hz) between attempts to make a missing stream.
 pub const RETRY_TICKS: u64 = 50;
+/// Ticks (100 Hz) before reading again a stream the broker was too busy to
+/// answer.
+pub const BUSY_RETRY_TICKS: u64 = 2;
 /// Ticks one call to the broker may take.
 const BOUND_TICKS: u64 = 50;
 /// How long [`Feed::read_until`] lets a busy broker work before asking again
@@ -65,7 +72,7 @@ pub struct Feed<T> {
     /// The broker, once found; dropped (and so released) when a subscribe
     /// fails, so the next attempt looks it up again.
     bus: Option<Bus>,
-    /// Made since the last drain.
+    /// Made, or left unread by a busy broker, since the last drain.
     fresh: bool,
     next_try: u64,
 }
@@ -87,9 +94,13 @@ impl<T> Feed<T> {
         self.stream.is_none()
     }
 
-    /// The tick to wake at to try again; `None` once the stream exists.
+    /// The tick to wake at to try again: to make the missing stream, or to
+    /// read again a stream the broker was too busy to answer. `None` while
+    /// the stream exists and its bell will ring for what is queued.
     pub fn next_retry(&self) -> Option<u64> {
-        self.missing().then_some(self.next_try)
+        // Never tick 0: a wait reads a deadline of 0 as none at all, which
+        // would cancel every other timed wake its caller merges with this.
+        (self.missing() || self.fresh).then_some(self.next_try.max(1))
     }
 
     /// Make the stream if it is missing and its time has come. Returns whether
@@ -233,6 +244,7 @@ impl<T> Feed<T> {
             Ok(None) => Pull::Empty,
             Err(NextError::Transport(error)) if is_busy(&error) => {
                 self.fresh = true;
+                self.next_try = sys::clock() + BUSY_RETRY_TICKS;
                 Pull::Busy
             }
             Err(NextError::Transport(_)) => {
@@ -261,6 +273,7 @@ impl<T> Feed<T> {
                 // read again at the next drain.
                 Err(NextError::Transport(error)) if is_busy(&error) => {
                     self.fresh = true;
+                    self.next_try = sys::clock() + BUSY_RETRY_TICKS;
                     return;
                 }
                 Err(NextError::Transport(_)) => {

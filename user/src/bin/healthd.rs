@@ -157,7 +157,9 @@ fn run() -> messenger::Result<()> {
         let deadline = if events.missing() || init.is_none() {
             sys::clock() + CONNECT_RETRY_TICKS
         } else {
-            next_poll
+            events
+                .next_retry()
+                .map_or(next_poll, |retry| retry.min(next_poll))
         };
         let ready = match events.bell() {
             Some(bell) => wait::wait_any(&[server, bell], 0, Some(deadline)),

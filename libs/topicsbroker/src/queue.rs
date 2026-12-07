@@ -62,6 +62,8 @@ pub struct Subscription<B> {
     pub bell: Option<B>,
     /// Whether the bell rang since the owner last found the queue empty.
     pub rung: bool,
+    /// Re-arm the bell later ([`crate::Broker::unring_later`]).
+    pub rearm: bool,
 }
 
 impl<B> Subscription<B> {
@@ -85,6 +87,7 @@ impl<B> Subscription<B> {
             matched: 0,
             bell: None,
             rung: false,
+            rearm: false,
         }
     }
 

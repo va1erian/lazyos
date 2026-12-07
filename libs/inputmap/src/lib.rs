@@ -34,6 +34,7 @@ pub mod pointer;
 mod repeat;
 pub mod router;
 pub mod session_layout;
+pub mod shellbox;
 #[cfg(test)]
 mod tests;
 

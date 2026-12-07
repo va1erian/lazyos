@@ -349,7 +349,25 @@ subscription has an event nobody is pulling, then no more until a
 `next_event` from its owner finds the queue empty. The subscriber parks on
 the other end beside its own endpoints (`wait_any`), and on a ring drains
 with expired-deadline `next_event`s until one comes back empty, which re-arms
-the bell (`central::Subscription::bell`/`take_ring`). `logd`'s central feed
+the bell (`central::Subscription::bell`/`take_ring`). A drain call that timed
+out in the kernel before the broker served it looks "empty" to the subscriber
+but not to the broker, so when the reply to it (the head event, or the refusal
+of an unencodable one) finds the caller gone, the broker re-arms the bell
+(`Broker::unring`) and it rings again at the end of that turn. A reply (or
+the wake of a parked pull) the kernel refuses for a reason that can repeat
+(the subscriber over its queue quota, which another task of its uid can hold
+briefly) re-arms it later instead, whatever the traffic: before the first
+message served once 5 ticks have passed since the first pending deferral, or
+on the timeout that deadline sets (`Broker::unring_later`,
+`Broker::rearm_all_deferred`, `messengerd/backoff.rs`); no publish or other
+client's turn re-arms it. So time alone paces it: a refusal that persists
+costs about one ring and one poll per backoff, ring, pull and refusal cannot spin at the rate of any traffic (not
+even between tasks of one uid over its quota, or under the broker's own
+self-soak), and a rarely published topic is not stranded. A drain
+call the broker never received (`EAGAIN` from a full broker channel) leaves
+the bell rung too: `central::Feed` keeps the stream unread and asks for one
+wake shortly after (`Feed::next_retry`); xui's `Follow` drops such a
+subscription and makes it again after its retry pause, replay included. `logd`'s central feed
 and `timed`'s `confd` watch use it instead of polling every few ticks.
 
 Headless verification: boot with `LAZYOS_MESSENGERD=1 LAZYOS_MESSENGERCTL=1`;

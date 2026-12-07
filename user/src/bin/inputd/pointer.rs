@@ -10,6 +10,7 @@
 use alloc::vec::Vec;
 
 use inputmap::pointer::MAX_SIDE;
+use inputmap::shellbox::Kind;
 use inputmap::{Pointer, PointerOut};
 use libmessenger::client::Errno;
 use libmessenger::server::Fault;
@@ -74,6 +75,15 @@ impl Hub {
         }
         let now = sys::clock();
         for out in outputs {
+            // Only the newest of a run of plain moves matters if the
+            // compositor's channel is full; edges and wheel steps keep order.
+            let motion =
+                out.buttons == self.pointer.sent_buttons && out.wheel_v == 0 && out.wheel_h == 0;
+            let kind = if motion { Kind::Motion } else { Kind::Ordered };
+            // Noted when handed over, not when the channel takes it: a press
+            // that waits in the shell outbox arms the key barrier from now,
+            // so a long stall can let the barrier's hold time out (keys go
+            // out after `HOLD_TICKS`) before the compositor sees the press.
             self.note_pointer_sent(out, now);
             let body = shell_wire::encode_pointer_event_args(&shell_wire::PointerEventArgs {
                 x: out.x,
@@ -84,7 +94,7 @@ impl Hub {
                 ts_ns: out.ts_ns,
                 seq: out.seq,
             });
-            self.shell_event(shell_wire::METHOD_POINTEREVENT, body);
+            self.shell_send(kind, shell_wire::METHOD_POINTEREVENT, body);
         }
     }
 }

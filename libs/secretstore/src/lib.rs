@@ -51,6 +51,9 @@ mod tests_app;
 mod tests_file;
 #[cfg(test)]
 mod tests_rules;
+#[cfg(test)]
+mod tests_verifier;
+pub mod verifier;
 
 pub use app::{
     app_of_label, confirmed_gone, valid_app_name, valid_app_secret, AppError, AppStore, APP_MAX_ID,
@@ -59,6 +62,7 @@ pub use app::{
 pub use app_file::{APP_FILE_MAX, APP_FILE_VERSION};
 pub use file::{FileError, FILE_MAX, MACHINE_KEY_LEN};
 pub use rules::{authorize, is_wifi_profile_name, Caller, Denied, Op};
+pub use verifier::{constant_time_eq, AccountError, Accounts};
 
 /// The `_wlan` system uid `wlanmd` runs as (reserved in `libs/devmatch`'s
 /// uid list, docs/wifi-prerequisites-plan.md section 3.1): the one identity

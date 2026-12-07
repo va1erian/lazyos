@@ -113,6 +113,10 @@ pub struct Broker<B> {
     pub(crate) accounts: BTreeMap<Tenant, Account>,
     /// Bytes held across every account.
     pub(crate) used: usize,
+    /// A bell re-arm was deferred since the last [`Broker::rearm_all_deferred`]
+    /// (it may since have been settled another way): one flag, so the
+    /// broker's owner need not scan every subscription after each message.
+    pub(crate) deferred: bool,
 }
 
 impl<B> Default for Broker<B> {
@@ -127,6 +131,7 @@ impl<B> Default for Broker<B> {
             next_sequence: 1,
             accounts: BTreeMap::new(),
             used: 0,
+            deferred: false,
         }
     }
 }
@@ -265,7 +270,8 @@ impl<B: Copy> Broker<B> {
         for index in 0..self.subscriptions.len() {
             if self.subscriptions[index].filter.matches(topic) {
                 matched += 1;
-                self.subscriptions[index].matched += 1;
+                let sub = &mut self.subscriptions[index];
+                sub.matched += 1;
                 self.deliver(index, event.clone());
             }
         }
@@ -350,7 +356,9 @@ impl<B: Copy> Broker<B> {
         if self.subscriptions[index].peek().is_some() {
             return Ok(Pulled::Head(index));
         }
+        // Drained: the bell is armed again, and a deferred re-arm is moot.
         self.subscriptions[index].rung = false;
+        self.subscriptions[index].rearm = false;
         if poll {
             return Ok(Pulled::Empty);
         }
@@ -429,39 +437,6 @@ impl<B: Copy> Broker<B> {
     pub fn reap(&mut self, id: u64) -> Option<B> {
         let client = self.subscriptions.iter().find(|sub| sub.id == id)?.client();
         self.remove(id, client).ok().flatten()
-    }
-
-    /// Install `bell` as subscription `id`'s doorbell (owner only) and return
-    /// the one it replaces, for the caller to close. The bell is unrung, so
-    /// queued events ring it.
-    pub fn set_bell(&mut self, id: u64, client: Client, bell: B) -> Result<Option<B>, Refusal> {
-        let index = self.index_of(id, client)?;
-        let sub = &mut self.subscriptions[index];
-        sub.rung = false;
-        Ok(sub.bell.replace(bell))
-    }
-
-    /// The bells to ring now: every unrung bell whose subscription has an
-    /// event queued (parked pulls were answered first, so nobody is pulling
-    /// it). Each is marked rung until its owner drains the queue.
-    pub fn bells_due(&mut self) -> Vec<(u64, B)> {
-        let mut due = Vec::new();
-        for sub in self.subscriptions.iter_mut() {
-            if let Some(bell) = sub.bell.filter(|_| !sub.rung && sub.queued() > 0) {
-                sub.rung = true;
-                due.push((sub.id, bell));
-            }
-        }
-        due
-    }
-
-    /// Forget subscription `id`'s bell (its owner's end closed); the handle
-    /// for the caller to close.
-    pub fn drop_bell(&mut self, id: u64) -> Option<B> {
-        self.subscriptions
-            .iter_mut()
-            .find(|sub| sub.id == id)
-            .and_then(|sub| sub.bell.take())
     }
 
     /// Track a topic for [`Broker::list`]; an app's new topic may not take

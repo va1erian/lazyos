@@ -7,13 +7,13 @@ use alloc::vec::Vec;
 use libmessenger::server::{self, Caller, Fault};
 use messenger_generated::os_lazy_messenger_topics_v1 as generated;
 use user::messenger::{self, errno, topics_client};
-use user::sys;
 
 use topicsbroker::{Client, Filter, Pulled, Refusal};
 
 use super::filter::{
     holds_nic_name, is_system_topic, may_publish_system, nic_link_ifname, valid_topic,
 };
+use super::reply::{self, Reply};
 use super::wire;
 
 /// The broker's tables, ringing doorbells through Messenger endpoints.
@@ -28,6 +28,10 @@ pub(super) struct Outcome {
     /// An event handed out in the request's own `NextEvent` reply; it is
     /// committed only when that reply reaches the caller.
     delivery: Option<Delivery>,
+    /// The subscription whose `NextEvent` this request answered with its
+    /// head event (or a refusal for an unencodable head): its bell is
+    /// re-armed when the reply finds the caller gone.
+    pulled: Option<u64>,
     /// A subscription this request created: rolled back when its reply
     /// cannot be delivered (the caller timed out or is gone), or the
     /// caller never learns the id and the entry leaks.
@@ -243,6 +247,7 @@ fn pull(broker: &mut Broker, message: &messenger::Message) -> Result<Outcome, Fa
                 return Ok(outcome);
             };
             let sequence = event.sequence;
+            outcome.pulled = Some(id);
             match wire::reply_event(event) {
                 Ok(parcel) => {
                     outcome.reply = Some(parcel);
@@ -255,8 +260,16 @@ fn pull(broker: &mut Broker, message: &messenger::Message) -> Result<Outcome, Fa
                     // The event can't be encoded into a reply (e.g. too large
                     // for the buffer): drop it so a retry sees the next one
                     // instead of hitting the same unencodable head forever.
+                    // The refusal is the reply, so a stale poll that misses
+                    // it re-arms the bell like a lost event would.
                     broker.drop_undeliverable(id, sequence);
-                    return Err(refuse(errno::E2BIG));
+                    let fault = refuse(errno::E2BIG);
+                    let method = generated::METHOD_NEXTEVENT;
+                    outcome.reply = Some(server::fault_reply(
+                        topics_client::INTERFACE,
+                        method,
+                        &fault,
+                    ));
                 }
             }
         }
@@ -310,18 +323,26 @@ fn serve_request(
             // later fails. The event is popped from its queue only once the
             // reply lands, so an abandoned pull (the subscriber's poll
             // deadline expired while it waited) loses nothing: its next poll
-            // takes the same event.
+            // takes the same event. (A parked pull left its bell unrung, so
+            // a wake whose caller is gone is rung for at the end of this
+            // turn; one refused over quota waits for the backoff.)
             for wake in outcome.wakes {
-                if delivered(endpoint, wake.txn, &wake.parcel, "topic wake") {
-                    broker.commit(wake.subscription, wake.sequence);
+                match reply::send(endpoint, wake.txn, &wake.parcel, "wake") {
+                    Reply::Delivered => broker.commit(wake.subscription, wake.sequence),
+                    Reply::Refused => broker.unring_later(wake.subscription),
+                    Reply::Gone => {}
                 }
             }
-            if let (Some(txn), Some(reply)) = (message.txn, outcome.reply) {
-                if delivered(endpoint, txn, &reply, "topic reply") {
+            if let (Some(txn), Some(parcel)) = (message.txn, outcome.reply) {
+                let sent = reply::send(endpoint, txn, &parcel, "reply");
+                if sent == Reply::Delivered {
                     if let Some(delivery) = outcome.delivery {
                         broker.commit(delivery.subscription, delivery.sequence);
                     }
                 } else {
+                    if let Some(id) = outcome.pulled {
+                        rearm(broker, id, sent);
+                    }
                     // The caller never got the id: nobody can unsubscribe.
                     close_bell(broker.settle_created(outcome.created, sender_of(message), false));
                 }
@@ -332,8 +353,9 @@ fn serve_request(
         }
         Err(fault) => {
             if let Some(txn) = message.txn {
-                let reply = server::fault_reply(topics_client::INTERFACE, message.method(), &fault);
-                let _ = endpoint.reply(txn, &reply);
+                let parcel =
+                    server::fault_reply(topics_client::INTERFACE, message.method(), &fault);
+                reply::send(endpoint, txn, &parcel, "fault");
             }
         }
     }
@@ -356,16 +378,17 @@ fn serve_bell(endpoint: &messenger::Endpoint, broker: &mut Broker, message: &mes
         },
         Err(_) => Err(refuse(errno::EINVAL)),
     };
-    if let Some(txn) = message.txn {
-        let interface = topics_client::INTERFACE;
-        let reply = server::finish(interface, message.method(), result, |()| Ok(Vec::new()));
-        let _ = endpoint.reply(txn, &reply);
-    }
+    let Some(txn) = message.txn else {
+        return;
+    };
+    let interface = topics_client::INTERFACE;
+    let parcel = server::finish(interface, message.method(), result, |()| Ok(Vec::new()));
+    reply::send(endpoint, txn, &parcel, "bell");
 }
 
 /// Ring every bell that is due. A bell whose owner end is gone is dropped; a
 /// full one stays rung (its owner has a `Ready` to read already).
-fn ring_bells(broker: &mut Broker) {
+pub(super) fn ring_bells(broker: &mut Broker) {
     for (id, bell) in broker.bells_due() {
         let Ok(note) = wire::ready_note(id) else {
             continue;
@@ -380,32 +403,17 @@ fn ring_bells(broker: &mut Broker) {
     }
 }
 
-/// Send `parcel` as the reply to `txn`; `true` only if the caller received it.
-///
-/// A vanished caller (`-ENOENT`: deadline passed, canceled, exited) is an
-/// ordinary race, not a fault: a non-blocking poll (`EXPIRED_DEADLINE`) times
-/// out in the kernel before the reply is sent, and the desktop's pollers do
-/// that every tick. It is reported as `false` without logging, so the caller
-/// skips the broker commit and the next poll takes the same event. Any other
-/// error is unexpected and logged under `what`.
-fn delivered(
-    endpoint: &messenger::Endpoint,
-    txn: u64,
-    parcel: &libmessenger::Parcel,
-    what: &str,
-) -> bool {
-    match endpoint.reply(txn, parcel) {
-        Ok(()) => true,
-        Err(error) => {
-            if error.errno() != Some(-errno::ENOENT) {
-                sys::write_str("messengerd: ");
-                sys::write_str(what);
-                sys::write_str(
-                    " dropped (reply failed)
-",
-                );
-            }
-            false
-        }
+/// A reply that answered `NextEvent` for subscription `id` failed: its owner
+/// took the failed call for an empty queue and waits on its bell, which
+/// stays rung over the queued event. A caller that is gone (its poll timed
+/// out before this turn) is re-armed now, so `ring_bells` rings at the end of
+/// the turn; a refusal that may repeat (the owner over its queue quota) is
+/// re-armed after a short backoff whatever the traffic (`backoff.rs`), so
+/// ring, poll and refusal cannot loop as fast as the tasks run.
+fn rearm(broker: &mut Broker, id: u64, sent: Reply) {
+    match sent {
+        Reply::Gone => broker.unring(id),
+        Reply::Refused => broker.unring_later(id),
+        Reply::Delivered => {}
     }
 }
