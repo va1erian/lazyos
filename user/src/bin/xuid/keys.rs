@@ -2,6 +2,7 @@
 //! (Alt+Tab, Tab focus cycling, Alt+F4, Ctrl+Esc, Escape) and forwarding of
 //! everything else to the focused surface.
 
+use alloc::vec::Vec;
 use user::messenger::display::{self, wire};
 
 use super::compositor::Compositor;
@@ -51,14 +52,19 @@ impl Compositor {
                 self.alt_tab_open();
             } else {
                 let before = self.focused;
+                // Which windows something overlapped before the raise: the
+                // target repaints whole only if it was one of them.
+                let covered: Vec<u64> = (0..self.surfaces.len())
+                    .filter(|&index| self.covered_at(index))
+                    .map(|index| self.surfaces[index].id)
+                    .collect();
                 cycle_focus(&mut self.surfaces, &mut self.focused);
                 if self.focused != before {
                     self.notify_focus();
                 }
-                // The target may have been covered or hidden, so its whole
-                // window repaints; the window that lost focus, its frame only.
+                // The window that lost focus repaints its frame only.
                 if let Some(id) = self.focused {
-                    self.repaint_focus_change(id, before, true);
+                    self.repaint_focus_change(id, before, covered.contains(&id));
                 }
             }
             return;

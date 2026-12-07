@@ -40,8 +40,9 @@ impl Compositor {
 
     /// [`Compositor::repaint`] for several rectangles in one pass: the
     /// cursor is lifted and stamped once, each rectangle is composed and
-    /// presented, and the meter gets one entry. At most
-    /// [`surfbuf::MAX_DAMAGE`] rectangles are taken.
+    /// presented, and the meter gets one entry. Past
+    /// [`surfbuf::MAX_DAMAGE`] rectangles the rest join the last one (its
+    /// bounding box), so no damage is dropped.
     pub(super) fn repaint_rects(&mut self, damage: &[Rect]) {
         // A window may hang off the screen, so damage rectangles derived from
         // its geometry can too; never compose or present off screen.
@@ -49,9 +50,14 @@ impl Compositor {
         let mut clipped = [Rect::default(); surfbuf::MAX_DAMAGE];
         let mut count = 0;
         for rect in damage.iter().map(|rect| rect.intersect(full)) {
-            if !rect.is_empty() && count < clipped.len() {
+            if rect.is_empty() {
+                continue;
+            }
+            if count < clipped.len() {
                 clipped[count] = rect;
                 count += 1;
+            } else {
+                clipped[count - 1] = clipped[count - 1].union(rect);
             }
         }
         let clipped = &clipped[..count];

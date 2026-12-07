@@ -102,7 +102,9 @@ pub(super) fn compose_scene(
     }
 }
 
-const W: i32 = 480;
+// 400 x 320 x 4 bytes stays under 512 KiB, the heap's size class below 1 MiB
+// (the canvases are freed onto a free list, never returned).
+const W: i32 = 400;
 const H: i32 = 320;
 
 /// Compose `rect` of the scene (and the Alt+Tab overlay when `tab` is open)
