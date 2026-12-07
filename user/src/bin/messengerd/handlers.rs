@@ -324,10 +324,13 @@ fn serve_request(
             // reply lands, so an abandoned pull (the subscriber's poll
             // deadline expired while it waited) loses nothing: its next poll
             // takes the same event. (A parked pull left its bell unrung, so
-            // a failed wake is rung for at the end of this turn.)
+            // a wake whose caller is gone is rung for at the end of this
+            // turn; one refused over quota waits for the backoff.)
             for wake in outcome.wakes {
-                if reply::send(endpoint, wake.txn, &wake.parcel, "wake") == Reply::Delivered {
-                    broker.commit(wake.subscription, wake.sequence);
+                match reply::send(endpoint, wake.txn, &wake.parcel, "wake") {
+                    Reply::Delivered => broker.commit(wake.subscription, wake.sequence),
+                    Reply::Refused => broker.unring_later(wake.subscription),
+                    Reply::Gone => {}
                 }
             }
             if let (Some(txn), Some(parcel)) = (message.txn, outcome.reply) {

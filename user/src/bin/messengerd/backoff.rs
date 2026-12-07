@@ -25,8 +25,10 @@ pub(super) struct Rearm {
 
 impl Rearm {
     /// Before serving a message and on a timed-out receive: re-arm and ring
-    /// the deferred bells once the backoff passed. Never after a turn, so a
-    /// re-arm deferred in that turn always waits a backoff of its own.
+    /// every deferred bell once the backoff since the first pending deferral
+    /// passed. Never after a turn, so a re-arm deferred in that turn waits at
+    /// least until the next message or timeout (one deferred later than the
+    /// first shares its deadline, at worst one extra ring per backoff).
     pub(super) fn fire(&mut self, broker: &mut Broker) {
         if self.due.is_some_and(|due| sys::clock() >= due) {
             self.due = None;

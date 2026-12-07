@@ -53,17 +53,19 @@ impl<B: Copy> Broker<B> {
     }
 
     /// Re-arm subscription `id`'s bell later, not now: a reply carrying its
-    /// head event was refused for a reason that may repeat (the owner over
-    /// its queue quota, which another task of its uid can hold briefly), so
-    /// ringing at once could loop ring, poll and refusal as fast as both
-    /// tasks run. The broker's owner re-arms it after a backoff
+    /// head event (or the wake of a parked pull) was refused for a reason
+    /// that may repeat (the owner over its queue quota, which another task
+    /// of its uid can hold briefly), so ringing at once could loop ring,
+    /// poll and refusal as fast as both tasks run. The bell counts as rung
+    /// until the broker's owner re-arms it after a backoff
     /// ([`Broker::rearm_all_deferred`]): time alone paces it, whatever the
-    /// traffic, so a refusal that persists costs one ring and one poll per
-    /// backoff and a rarely published topic is not stranded. A drained queue
-    /// re-arms it as usual. A subscription without a bell has nothing to
-    /// re-arm.
+    /// traffic, so a refusal that persists costs about one ring and one poll
+    /// per backoff and a rarely published topic is not stranded. A drained
+    /// queue re-arms it as usual. A subscription without a bell has nothing
+    /// to re-arm.
     pub fn unring_later(&mut self, id: u64) {
         if let Some(sub) = self.subscriptions.iter_mut().find(|sub| sub.id == id) {
+            sub.rung = true;
             sub.rearm = sub.bell.is_some();
             self.deferred |= sub.rearm;
         }

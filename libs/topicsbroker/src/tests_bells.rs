@@ -79,6 +79,22 @@ fn a_parked_pull_leaves_the_bell_unrung() {
     assert_eq!(broker.bells_due(), vec![(id, 3)]);
 }
 
+/// A wake refused over quota does not ring in the publisher's turn, but
+/// after the backoff.
+#[test]
+fn a_refused_wake_rings_only_after_the_backoff() {
+    let mut broker = B::new();
+    let id = sub(&mut broker, 1, "a", Qos::Latest);
+    broker.set_bell(id, app(1), 3).unwrap();
+    assert_eq!(broker.pull(id, app(1), false, Some(7)), Ok(Pulled::Parked));
+    publish(&mut broker, "a", 9, 1, false);
+    assert_eq!(broker.satisfy(|event| Some(event.sequence)).len(), 1);
+    broker.unring_later(id);
+    assert!(broker.bells_due().is_empty(), "not in the publisher's turn");
+    broker.rearm_all_deferred();
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+}
+
 /// A head reply refused for a reason that may repeat (the owner over its
 /// queue quota): the bell is not rung again in that turn, nor by any traffic
 /// (a matching publish, another client's turn), which could loop at that

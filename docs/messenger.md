@@ -353,14 +353,15 @@ the bell (`central::Subscription::bell`/`take_ring`). A drain call that timed
 out in the kernel before the broker served it looks "empty" to the subscriber
 but not to the broker, so when the reply to it (the head event, or the refusal
 of an unencodable one) finds the caller gone, the broker re-arms the bell
-(`Broker::unring`) and it rings again at the end of that turn. A reply the
-kernel refuses for a reason that can repeat (the subscriber over its queue
-quota, which another task of its uid can hold briefly) re-arms it later
-instead, 5 ticks after the deferral whatever the traffic
-(`Broker::unring_later`, `Broker::rearm_all_deferred`,
-`messengerd/backoff.rs`); no publish or other client's turn re-arms it. So
-time alone paces it: a refusal that persists costs one ring and one poll per
-backoff, ring, pull and refusal cannot spin at the rate of any traffic (not
+(`Broker::unring`) and it rings again at the end of that turn. A reply (or
+the wake of a parked pull) the kernel refuses for a reason that can repeat
+(the subscriber over its queue quota, which another task of its uid can hold
+briefly) re-arms it later instead, whatever the traffic: before the first
+message served once 5 ticks have passed since the first pending deferral, or
+on the timeout that deadline sets (`Broker::unring_later`,
+`Broker::rearm_all_deferred`, `messengerd/backoff.rs`); no publish or other
+client's turn re-arms it. So time alone paces it: a refusal that persists
+costs about one ring and one poll per backoff, ring, pull and refusal cannot spin at the rate of any traffic (not
 even between tasks of one uid over its quota, or under the broker's own
 self-soak), and a rarely published topic is not stranded. A drain
 call the broker never received (`EAGAIN` from a full broker channel) leaves
