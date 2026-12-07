@@ -400,7 +400,7 @@ fn serve_bell(
 
 /// Ring every bell that is due. A bell whose owner end is gone is dropped; a
 /// full one stays rung (its owner has a `Ready` to read already).
-fn ring_bells(broker: &mut Broker) {
+pub(super) fn ring_bells(broker: &mut Broker) {
     for (id, bell) in broker.bells_due() {
         let Ok(note) = wire::ready_note(id) else {
             continue;
@@ -422,7 +422,8 @@ fn ring_bells(broker: &mut Broker) {
 /// the turn; a refusal that may repeat (the owner over its queue quota) is
 /// re-armed later, at the next matching publish or after a topics turn of a
 /// client of another uid in which no reply was refused
-/// (`Broker::rearm_deferred`), so ring, poll and refusal cannot loop as fast
+/// (`Broker::rearm_deferred`), or after a short backoff (`backoff.rs`), so
+/// ring, poll and refusal cannot loop as fast
 /// as the tasks run.
 fn rearm(broker: &mut Broker, id: u64, sent: Reply) {
     match sent {

@@ -357,12 +357,14 @@ of an unencodable one) finds the caller gone, the broker re-arms the bell
 kernel refuses for a reason that can repeat (the subscriber over its queue
 quota, which another task of its uid can hold briefly) re-arms it later
 instead, at the next matching publish or after a topics turn from another
-client (another tenant, and not of the subscriber's uid) in which no reply
-was refused, whichever comes first (`Broker::unring_later`,
-`Broker::rearm_deferred`); registry (non-topics) turns do not re-arm. So
-unrelated traffic paces it, ring, pull and refusal cannot spin (not even
-between tasks of one uid over its quota), and a rarely published topic is
-not stranded. A drain
+client (another tenant, and not of the subscriber's stamped uid, app or
+platform task) in which no reply was refused, or after a backoff of 5 ticks
+whatever the traffic, whichever comes first (`Broker::unring_later`,
+`Broker::rearm_deferred`, `messengerd/backoff.rs`); registry (non-topics)
+turns do not re-arm. So unrelated traffic or time paces it, ring, pull and
+refusal cannot spin (not even between tasks of one uid over its quota), and
+a rarely published topic is not stranded, even when only one uid talks to
+the broker. A drain
 call the broker never received (`EAGAIN` from a full broker channel) leaves
 the bell rung too: `central::Feed` keeps the stream unread and asks for one
 wake shortly after (`Feed::next_retry`); xui's `Follow` drops such a

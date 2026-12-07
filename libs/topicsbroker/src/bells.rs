@@ -33,7 +33,10 @@ impl<B: Copy> Broker<B> {
         let mut due = Vec::new();
         for sub in self.subscriptions.iter_mut() {
             if let Some(bell) = sub.bell.filter(|_| !sub.rung && sub.queued() > 0) {
+                // Ringing settles a deferred re-arm too: the bell rings once
+                // until the owner drains the queue.
                 sub.rung = true;
+                sub.rearm = false;
                 due.push((sub.id, bell));
             }
         }
@@ -50,6 +53,7 @@ impl<B: Copy> Broker<B> {
     pub fn unring(&mut self, id: u64) {
         if let Some(sub) = self.subscriptions.iter_mut().find(|sub| sub.id == id) {
             sub.rung = false;
+            sub.rearm = false;
         }
     }
 
@@ -60,8 +64,10 @@ impl<B: Copy> Broker<B> {
     /// tasks run. The bell is re-armed by the next matching publish or after
     /// the next turn served for a client of another uid with no refused
     /// reply ([`Broker::rearm_deferred`]),
-    /// whichever comes first: paced by unrelated traffic, and a rarely
-    /// published topic is not stranded. A drained queue re-arms it as usual.
+    /// or by the owner of the broker after a short backoff
+    /// ([`Broker::rearm_all_deferred`]), whichever comes first: paced by
+    /// unrelated traffic or time, and a rarely published topic is not
+    /// stranded. A drained queue re-arms it as usual.
     pub fn unring_later(&mut self, id: u64) {
         if let Some(sub) = self.subscriptions.iter_mut().find(|sub| sub.id == id) {
             sub.rearm = true;
@@ -83,6 +89,23 @@ impl<B: Copy> Broker<B> {
         for sub in self.subscriptions.iter_mut() {
             if sub.rearm && !shares_quota(sub.client(), sender) {
                 sub.rearm = false;
+                sub.rung = false;
+            }
+        }
+    }
+
+    /// Whether any bell's re-arm is deferred ([`Broker::unring_later`]).
+    pub fn has_deferred(&self) -> bool {
+        self.subscriptions.iter().any(|sub| sub.rearm)
+    }
+
+    /// Re-arm every deferred bell, whoever's turn it is: the time fallback
+    /// the broker's owner runs after a backoff, so a deferred bell whose
+    /// uid alone talks to the broker and whose topic is rarely published is
+    /// not stranded over a queued event.
+    pub fn rearm_all_deferred(&mut self) {
+        for sub in self.subscriptions.iter_mut() {
+            if core::mem::take(&mut sub.rearm) {
                 sub.rung = false;
             }
         }

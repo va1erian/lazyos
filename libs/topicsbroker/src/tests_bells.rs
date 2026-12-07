@@ -208,3 +208,41 @@ fn an_empty_pull_clears_a_deferred_rearm() {
     assert_eq!(broker.pull(id, app(1), true, None), Ok(Pulled::Empty));
     assert!(!broker.subscriptions[0].rearm);
 }
+
+/// The time fallback re-arms a deferred bell whatever the traffic, and a bell
+/// that rang meanwhile is not re-armed again by its stale note.
+#[test]
+fn a_deferred_rearm_has_a_time_fallback_and_rings_once() {
+    let mut broker = B::new();
+    let owner = Client::from_stamp(7, 1000, 1, 1);
+    let id = broker
+        .subscribe(owner, crate::tests::filter("a"), Qos::Buffered(8))
+        .unwrap();
+    broker.set_bell(id, owner, 3).unwrap();
+    publish(&mut broker, "a", 9, 1, false);
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    broker.unring_later(id);
+    assert!(broker.has_deferred());
+    broker.rearm_all_deferred();
+    assert!(!broker.has_deferred());
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    // Deferred again, then a vanished caller re-arms it at once: once it
+    // rang, a stranger's turn must not ring it a second time.
+    broker.unring_later(id);
+    broker.unring(id);
+    assert_eq!(broker.bells_due(), vec![(id, 3)]);
+    broker.rearm_deferred(Client::from_stamp(0, 5, 0, 6), false);
+    assert!(broker.bells_due().is_empty());
+}
+
+/// Ownership is the slot and the tenant; the stamped uid only groups quotas.
+#[test]
+fn ownership_ignores_the_uid() {
+    let mut broker = B::new();
+    let id = sub(&mut broker, 1, "a", Qos::Latest);
+    let stamped = Client {
+        uid: None,
+        ..app(1)
+    };
+    assert!(broker.set_bell(id, stamped, 3).is_ok());
+}

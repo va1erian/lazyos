@@ -32,6 +32,8 @@
 
 extern crate alloc;
 
+#[path = "messengerd/backoff.rs"]
+mod backoff;
 #[path = "messengerd/filter.rs"]
 mod filter;
 #[path = "messengerd/handlers.rs"]
@@ -49,6 +51,7 @@ use user::messenger::{self, errno, registry, topics_client};
 use user::sys;
 use user::trace;
 
+use backoff::Rearm;
 use handlers::serve_topic;
 use handlers::Broker;
 use soak::{await_reply_with, finish_soak, soak_cycles, Soak, SOAK_IDLE_TICKS};
@@ -129,6 +132,7 @@ fn serve() -> messenger::Result<()> {
     // Serving: what waits for this service may start (init.Ready, P7.3).
     user::messenger::services::init::notify_ready();
 
+    let mut rearm = Rearm::default();
     loop {
         // Queue the next self-soak call. It is an ordinary call on the
         // bootstrap channel, answered by the dispatch below, so the soak
@@ -141,26 +145,35 @@ fn serve() -> messenger::Result<()> {
                 }
             }
         }
-        let deadline = match soak.as_ref() {
+        let soak_deadline = match soak.as_ref() {
             Some(soak) if soak.cycles_left == 0 => Some(sys::clock() + SOAK_IDLE_TICKS),
             _ => None,
         };
+        let deadline = match (soak_deadline, rearm.deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         let message = match endpoint.recv_with(&mut recv_buffer, deadline) {
             Ok(message) => message,
-            // The idle wait after the soak's cycles: no message arrived, so
-            // re-check whether the soak can report. Every other timeout is a
+            // The idle wait after the soak's cycles or for a deferred bell
+            // re-arm: no message arrived, so re-check whether the soak can
+            // report and whether the re-arm is due. Every other timeout is a
             // failure.
-            Err(messenger::Error::Errno(code)) if code == -errno::ETIMEDOUT && soak.is_some() => {
+            Err(messenger::Error::Errno(code))
+                if code == -errno::ETIMEDOUT && deadline.is_some() =>
+            {
                 if soak.as_ref().is_some_and(|soak| soak.done(&broker)) {
                     let soak = soak.take().expect("checked above");
                     finish_soak(&broker, &soak);
                 }
+                rearm.settle(&mut broker);
                 continue;
             }
             Err(error) => return Err(error),
         };
         if message.interface_id() == topics_client::INTERFACE {
             serve_topic(&endpoint, &mut broker, &message);
+            rearm.settle(&mut broker);
         } else {
             let reply = match registry::serve_request(&message.parcel, message.sender) {
                 Ok(reply) => reply,
