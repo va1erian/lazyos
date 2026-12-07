@@ -20,7 +20,6 @@ use super::conf::{Conf, Follower};
 use super::evidence::Evidence;
 use super::look::Look;
 use super::msg::Msg;
-use super::output::DRAIN_MORE_MILLIS;
 use super::perf::{PaintClock, Perf};
 use super::timers::Timers;
 use super::view::{Layout, Shown};
@@ -123,16 +122,7 @@ impl App for Terminal {
     fn update(&mut self, msg: Msg, ui: &mut Ui<Msg>) {
         match msg {
             Msg::Tick => {
-                let (bytes, more) = self.drain();
-                // A watched pty wakes the loop again by itself.
-                if more && !self.backend.wakes_on_fd() {
-                    Timers::start(&self.timers.more, ui, DRAIN_MORE_MILLIS);
-                } else {
-                    Timers::stop(&self.timers.more, ui);
-                }
-                if !bytes.is_empty() {
-                    self.output(ui, &bytes);
-                }
+                self.pump_pty(ui);
                 if let Some(conf) = self.follower.poll() {
                     self.apply_conf(ui, conf);
                 }
@@ -143,6 +133,12 @@ impl App for Terminal {
                 }
                 self.save_size(false);
                 self.follow_theme(ui);
+                if self.hung_up {
+                    self.finish(ui);
+                }
+            }
+            Msg::DrainMore => {
+                self.pump_pty(ui);
                 if self.hung_up {
                     self.finish(ui);
                 }

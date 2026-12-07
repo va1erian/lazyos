@@ -10,6 +10,8 @@ use super::pointer::MouseMsg;
 pub(super) enum Msg {
     /// The poll timer fired: drain output, maybe finish.
     Tick,
+    /// A drain a cap cut short continues (only the drain).
+    DrainMore,
     /// A drag past the edge of the grid scrolls on this timer.
     Autoscroll,
     /// Input the pty had no room for is waiting: try again.

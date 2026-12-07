@@ -12,18 +12,19 @@ use xui_core::app::Ui;
 use super::blink::PERIOD_MS;
 use super::evidence::is_prompt;
 use super::scroll::{anchored, apply, Move};
+use super::timers::Timers;
 use super::view::max_offset;
 use super::{Msg, Terminal, FLUSH_MILLIS, INPUT_CHUNK};
 
-/// The most bytes one drain of the pty takes. The engine parses what a
-/// drain returns after the read, outside [`DRAIN_BUDGET`], so the byte cap is
-/// what bounds that parse: 64 KiB is a few milliseconds, where 256 KiB was
-/// not.
+/// The most bytes one drain of the pty takes (a read may pass it by less than
+/// one 4 KiB chunk). The engine parses what a drain returns after the read,
+/// outside [`DRAIN_BUDGET`], so the byte cap is what bounds that parse:
+/// 64 KiB is a few milliseconds, where 256 KiB was not.
 const DRAIN_BYTES: usize = 64 * 1024;
 /// The longest one drain of the pty reads.
 const DRAIN_BUDGET: Duration = Duration::from_millis(8);
 /// How soon a drain a cap cut short continues.
-pub(super) const DRAIN_MORE_MILLIS: u32 = 1;
+const DRAIN_MORE_MILLIS: u32 = 1;
 
 #[cfg(test)]
 #[path = "drain_tests.rs"]
@@ -163,13 +164,27 @@ impl Terminal {
             .map_or(self.term.borrow().rows(), |layout| layout.visible)
     }
 
+    /// Drain the master and feed what it read to the engine. A drain a cap
+    /// cut short continues on [`DRAIN_MORE_MILLIS`] ([`Msg::DrainMore`],
+    /// which only drains): a compositor client's level-triggered pty watch
+    /// would usually wake the loop first, but the display owner has no
+    /// watch and a client's can fail at its next park.
+    pub(super) fn pump_pty(&mut self, ui: &mut Ui<Msg>) {
+        let (bytes, more) = self.drain();
+        if more {
+            Timers::start(&self.timers.more, ui, DRAIN_MORE_MILLIS);
+        } else {
+            Timers::stop(&self.timers.more, ui);
+        }
+        if !bytes.is_empty() {
+            self.output(ui, &bytes);
+        }
+    }
+
     /// Drain the master without blocking, for at most [`DRAIN_BYTES`] or
     /// [`DRAIN_BUDGET`]: a program flooding the pty must not starve input and
     /// painting or grow the buffer without bound. The flag says a cap cut
-    /// the read short: in a compositor client the level-triggered pty watch
-    /// wakes the loop again at once, but the display owner (and a client
-    /// whose watch failed) only drains on a timer, so the caller arms
-    /// [`DRAIN_MORE_MILLIS`] for the rest.
+    /// the read short.
     pub(super) fn drain(&mut self) -> (Vec<u8>, bool) {
         drain_from(
             &mut self.master.file(),

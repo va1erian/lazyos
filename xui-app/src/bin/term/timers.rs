@@ -22,7 +22,7 @@ pub struct Timers {
     pub sync: Rc<Cell<Option<TimerId>>>,
     pub flash: Rc<Cell<Option<TimerId>>>,
     pub scan: Rc<Cell<Option<TimerId>>>,
-    /// The rest of a pty drain a cap cut short; it fires as [`Msg::Tick`].
+    /// The rest of a pty drain a cap cut short.
     pub more: Rc<Cell<Option<TimerId>>>,
 }
 
@@ -44,6 +44,8 @@ impl Timers {
             Msg::FlashOff
         } else if is(&self.scan) {
             Msg::FindScan
+        } else if is(&self.more) {
+            Msg::DrainMore
         } else {
             Msg::Tick
         }

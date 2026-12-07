@@ -62,13 +62,6 @@ impl LazyOSBackend {
         self.watched_fd.set((fd >= 0).then_some(fd));
     }
 
-    /// Whether the descriptor given to [`watch_fd`](Self::watch_fd) wakes the
-    /// loop: client mode, and the registration has not failed. Otherwise the
-    /// app has to come back for data it left unread on a timer of its own.
-    pub fn wakes_on_fd(&self) -> bool {
-        self.is_client() && self.watched_fd.get().is_some()
-    }
-
     /// One event-loop iteration: drain input, flush widget messages, run due
     /// timers, and repaint when something is dirty.
     pub(super) fn tick(&self, window: WindowId) {
