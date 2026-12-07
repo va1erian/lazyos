@@ -83,6 +83,8 @@ pub use filesystem::Filesystem;
 pub use flags::MountFlags;
 pub use meta::*;
 pub use mountops::{flush_all, writeback};
+#[cfg(lazyos_tests)]
+pub use nameslock::doom_for_test;
 pub use nameslock::{NamesGuard, NamesLock};
 pub use node::{Node, NodeId};
 pub use open::Created;

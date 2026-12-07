@@ -257,8 +257,8 @@ pub fn vfs_unlink(id: Id, path: &str) -> Result<(), FsError> {
 /// Rename within one mount through the VFS.
 pub fn vfs_rename(id: Id, from: &str, to: &str) -> Result<(), FsError> {
     hidden::refuse_reserved(to)?;
-    nodes::same_instance(nodes::native_fs_arc(from), nodes::native_fs_arc(to))?;
     let _names = openfile::native_names_lock(to)?;
+    nodes::same_instance(nodes::native_fs_arc(from), nodes::native_fs_arc(to))?;
     let displaced = openfile::displace_text(id, from, to)?;
     let renamed = with(|vfs| vfs.rename(id, from, to)).unwrap_or(Err(FsError::NotFound));
     displaced.finish(from, to, &renamed);

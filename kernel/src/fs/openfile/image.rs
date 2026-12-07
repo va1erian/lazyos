@@ -24,7 +24,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use super::{canonical, orphan, share_inode, try_find, Displaced, Inode, OpenFile};
+use super::{canonical, orphan_or_remove, share_inode, try_find, Displaced, Inode, OpenFile};
 use crate::fs::vfs::{FsError, Id, Node};
 
 /// What an open description does to its file's counts.
@@ -127,6 +127,9 @@ pub(in crate::fs) fn refuse_text_write(path: &str) -> Result<(), FsError> {
 /// nothing). A program file with another name (a hard link) is not parked:
 /// the caller removes this name.
 pub(in crate::fs) fn unlink_text(id: Id, path: &str) -> Result<bool, FsError> {
+    if !native_tracked(path) {
+        return Ok(false);
+    }
     match running(path)? {
         // Already parked: its name is gone, and what remains is not for
         // anyone to delete while the program runs.
@@ -134,7 +137,7 @@ pub(in crate::fs) fn unlink_text(id: Id, path: &str) -> Result<bool, FsError> {
         // Another name keeps it: the caller removes this one (and the
         // registry forgets it once that succeeded).
         Some(inode) if inode.links() > 1 => Ok(false),
-        Some(inode) => orphan(id, &inode, path).map(|_| true),
+        Some(inode) => orphan_or_remove(id, &inode, path).map(|()| true),
         None => Ok(false),
     }
 }
@@ -149,9 +152,23 @@ pub(in crate::fs) fn rmdir_parked(
     removed: Result<(), FsError>,
 ) -> Result<(), FsError> {
     match removed {
-        Err(FsError::NotEmpty) if TEXT_FILES.load(Ordering::Relaxed) > 0 => super::rmdir(id, path),
+        Err(FsError::NotEmpty)
+            if TEXT_FILES.load(Ordering::Relaxed) > 0 && native_tracked(path) =>
+        {
+            super::rmdir(id, path)
+        }
         other => other,
     }
+}
+
+/// Whether the open-file registry (kept by Linux ABI paths) speaks for the
+/// native name `path`: both tables put the same filesystem instance there.
+/// The legacy layout's ABI root is a copy-up overlay over the native root
+/// volume, whose files the registry never holds; there a native name change
+/// leaves the registry alone rather than parking a file by an ABI name on
+/// another instance, which its names lock would refuse every time.
+fn native_tracked(path: &str) -> bool {
+    crate::fs::nodes::tables_agree(path)
 }
 
 /// A native `rename` in progress: the running program it replaces, if any.
@@ -160,6 +177,9 @@ pub(in crate::fs) struct NativeRename(Option<Displaced>);
 /// Before a native `rename(from, to)` replaces `to`: if `to` is a running
 /// program, move it out of the way as [`super::displace`] does.
 pub(in crate::fs) fn displace_text(id: Id, from: &str, to: &str) -> Result<NativeRename, FsError> {
+    if !native_tracked(to) {
+        return Ok(NativeRename(None));
+    }
     match running(to)? {
         Some(_) => super::displace(id, from, to).map(NativeRename),
         None => Ok(NativeRename(None)),

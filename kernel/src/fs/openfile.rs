@@ -76,7 +76,9 @@ use registry::{release, share_inode, try_find};
 pub(super) use unlink::{
     displace, names_lock, names_shared, native_names_lock, unlink_open, Displaced,
 };
-use unlink::{hidden_name, orphan};
+use unlink::{hidden_name, orphan_or_remove, reap};
+#[cfg(lazyos_tests)]
+pub use unlink::{pending_reaps, BEFORE_ORPHAN};
 mod rmdir;
 use image::Role;
 pub(in crate::fs) use image::{displace_text, refuse_text_write, rmdir_parked, unlink_text};
@@ -473,11 +475,11 @@ impl OpenFile {
 impl Drop for OpenFile {
     /// The last description of an unlinked file frees it.
     fn drop(&mut self) {
-        if release(&self.inode, self.role) && self.inode.orphan.load(Ordering::Relaxed) {
+        // `release` decrements before the flag is read: see `unlink::orphan`.
+        if release(&self.inode, self.role) && self.inode.orphan.load(Ordering::SeqCst) {
             let path = self.inode.path();
-            // As any name change: under the names of its filesystem.
-            if let (false, Ok(_names)) = (path.is_empty(), names_lock(&path)) {
-                let _ = super::abi_unlink_raw(Id::ROOT, &path);
+            if !path.is_empty() {
+                reap(path);
             }
         }
     }

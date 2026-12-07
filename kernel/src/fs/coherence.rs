@@ -70,7 +70,8 @@ fn may_have_changed<T>(result: &Result<T, FsError>) -> bool {
             | FsError::Access
             | FsError::NotPermitted
             | FsError::ReadOnly
-            | FsError::NameTooLong)
+            | FsError::NameTooLong
+            | FsError::CrossDevice)
     )
 }
 

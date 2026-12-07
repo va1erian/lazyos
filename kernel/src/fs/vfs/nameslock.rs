@@ -45,6 +45,25 @@ use crate::task::MAX_TASKS;
 static EXCLUSIVE: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
 static SHARED: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
 
+/// Whether the current task is being killed (a waiting hold gives up).
+fn dying() -> bool {
+    #[cfg(lazyos_tests)]
+    if DOOMED.load(Ordering::Relaxed) == crate::task::current() + 1 {
+        return true;
+    }
+    crate::task::signal::fatal_pending()
+}
+
+/// The task (plus one; 0: none) the suite marks as being killed.
+#[cfg(lazyos_tests)]
+static DOOMED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Mark `task` as being killed for its names waits, or nobody (the suite).
+#[cfg(lazyos_tests)]
+pub fn doom_for_test(task: Option<usize>) {
+    DOOMED.store(task.map_or(0, |task| task + 1), Ordering::Relaxed);
+}
+
 /// Who holds a [`NamesLock`].
 struct Holders {
     /// The exclusive holder and how deep it holds.
@@ -113,14 +132,16 @@ impl NamesLock {
                     return Err(FsError::Io);
                 }
             }
-            if crate::task::signal::fatal_pending() {
+            if dying() {
                 return Err(FsError::Io);
             }
             <Yield as spin::RelaxStrategy>::relax();
         }
     }
 
-    fn exclusive(&self) -> Result<(), FsError> {
+    /// Take it exclusive; a `killable` wait ends with `Io` when the task is
+    /// being killed.
+    fn exclusive(&self, killable: bool) -> Result<(), FsError> {
         let me = crate::task::current();
         {
             let mut holders = self.holders.lock();
@@ -153,7 +174,7 @@ impl NamesLock {
             {
                 let mut holders = self.holders.lock();
                 let free = holders.writer.is_none() && holders.readers.iter().all(|&r| r == me);
-                if free || crate::task::signal::fatal_pending() {
+                if free || (killable && dying()) {
                     holders.writers_waiting -= 1;
                     if !free {
                         return Err(FsError::Io);
@@ -231,10 +252,25 @@ impl NamesGuard {
     /// while it holds another's shared, or is killed while it waits (module
     /// docs).
     pub fn exclusive(fs: Arc<dyn Filesystem>) -> Result<Option<NamesGuard>, FsError> {
+        Self::exclusive_as(fs, true)
+    }
+
+    /// [`NamesGuard::exclusive`] for cleanup that must not be given up
+    /// (removing a closed unlinked file's hidden name): a task being killed
+    /// waits on, as its holders end their calls. `Io` only when the task
+    /// holds another instance's names.
+    pub fn exclusive_to_end(fs: Arc<dyn Filesystem>) -> Result<Option<NamesGuard>, FsError> {
+        Self::exclusive_as(fs, false)
+    }
+
+    fn exclusive_as(
+        fs: Arc<dyn Filesystem>,
+        killable: bool,
+    ) -> Result<Option<NamesGuard>, FsError> {
         let Some(names) = fs.names() else {
             return Ok(None);
         };
-        names.exclusive()?;
+        names.exclusive(killable)?;
         Ok(Some(NamesGuard {
             fs,
             exclusive: true,

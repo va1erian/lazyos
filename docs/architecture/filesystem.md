@@ -401,8 +401,13 @@ their change (`openfile::names_lock`; a native one takes the native table's
 instance, the one its `Vfs` call pins, `native_names_lock`), and each try of
 the `Vfs` call holds it again on the instance it pins
 (`Vfs::guarded_change`). A rename whose two names are on two
-instances is refused with `EXDEV` before it takes any (a link takes no
-second instance's, so it is refused after its own checks, `EEXIST` first). A task that decided
+instances is refused with `EXDEV` once it holds its target's lock, before
+it looks for open files under the source (a mount change landing after
+that makes the look fail with `Io`; a link takes no second instance's, so
+it is refused after its own checks, `EEXIST` first). Where the two tables
+put different instances at a native name (the legacy layout's ABI root is
+an overlay over the native root volume), a native name change leaves the
+open-file registry, which is kept by ABI names, alone. A task that decided
 about open files under one instance's lock gets `Io` when a mount change put
 another instance at the path, rather than removing a name whose opens it
 never looked at. On every filesystem with a names lock,
@@ -504,7 +509,9 @@ read race on the overlay; two renames crossing two instances in opposite
 directions and the refusal of a second instance's lock with and without
 contention, `across.rs`; a soak on real ext2 by uids 1000 to 1002 and 2000
 renaming, unlinking, reading and opening shared names, with leak checks,
-`ext2_soak.rs`),
+`ext2_soak.rs`; a last close landing inside an unlink or a rename over the
+file, and a killed task's last close while another holds the names,
+`orphans.rs`),
 `fuse_daemon_served_with_tables_free`, `fuse_queued_*` (a slow daemon's
 queue, a starved waiter, a killed one) and `fuse_queue_soak` (kernel
 threads queued on one provider: the front waiter and then the last of
@@ -580,6 +587,14 @@ file):
   entry (all opens of one file share one registry entry, so the last one out is
   known). A stop in between leaves the hidden entry behind, the equivalent of an
   orphan inode. A name of a file that keeps another is removed outright.
+  A last close that lands after the unlink found the file open but before it
+  was parked removed nothing: the parking sets its flag and then looks at the
+  open count, the close counts down and then looks at the flag, so one of the
+  two always removes the name (a rename puts the closed file back under its
+  name and replaces it as any closed file). The close removes it under the
+  names lock and waits for it even when its task is being killed; a close
+  whose hold is refused (its task holds another instance's) leaves it to the
+  next removal.
   The prefix is **reserved**: `open(O_CREAT)`, `mkdir` and `rename` onto a
   `.unlinked-` name answer `EINVAL` (`fs/hidden.rs`), so only the kernel makes
   one and reclaiming by name can never touch a user's file.

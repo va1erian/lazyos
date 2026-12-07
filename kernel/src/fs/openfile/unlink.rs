@@ -19,10 +19,17 @@
 
 use alloc::string::String;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::{canonical, forget_name, try_find, Inode};
 use crate::fs::vfs::{FsError, Id, NamesGuard};
+use crate::task::relax::YieldMutex;
+
+/// Hidden names of closed unlinked files whose removal could not take the
+/// names lock (the closing task held another instance's); the next removal
+/// tries them again.
+static PENDING: YieldMutex<Vec<String>> = YieldMutex::named("orphan-reaps", Vec::new());
 
 /// Source of unique hidden names; never reused within a boot.
 static NEXT_ORPHAN: AtomicU64 = AtomicU64::new(1);
@@ -60,15 +67,83 @@ pub(super) fn hidden_name(path: &str) -> String {
     alloc::format!("{dir}/{}{n}", crate::fs::hidden::PREFIX)
 }
 
+/// Where [`orphan`] left a file.
+pub(super) enum Parked {
+    /// Under this hidden name, still open: its last close removes it.
+    Open(String),
+    /// Under this hidden name, but its last description closed while the
+    /// caller decided (`try_find` found it open), before the flag said it
+    /// was parked: that close removed nothing, so the caller settles it.
+    Closed(String),
+}
+
 /// Take the name `path`, the last one of the open `inode`, away without
-/// freeing the file: move it to a hidden entry. Returns the hidden path.
-pub(super) fn orphan(id: Id, inode: &Inode, path: &str) -> Result<String, FsError> {
+/// freeing the file: move it to a hidden entry.
+pub(super) fn orphan(id: Id, inode: &Inode, path: &str) -> Result<Parked, FsError> {
     let from = canonical(path);
     let hidden = hidden_name(&from);
+    #[cfg(lazyos_tests)]
+    before_orphan();
     crate::fs::abi_rename_raw(id, &from, &hidden)?;
     inode.set_key(hidden.clone());
-    inode.orphan.store(true, Ordering::Relaxed);
-    Ok(hidden)
+    // A last close decrements, then looks at the flag (`OpenFile::drop`);
+    // this sets the flag, then looks at the count. One of the two sees the
+    // other (both sequentially consistent), so the name is never forgotten;
+    // when both do, the second removal finds it gone.
+    inode.orphan.store(true, Ordering::SeqCst);
+    if inode.descriptions.load(Ordering::SeqCst) == 0 {
+        return Ok(Parked::Closed(hidden));
+    }
+    Ok(Parked::Open(hidden))
+}
+
+/// [`orphan`] for an unlink: a file that closed meanwhile is removed now.
+pub(super) fn orphan_or_remove(id: Id, inode: &Inode, path: &str) -> Result<(), FsError> {
+    if let Parked::Closed(hidden) = orphan(id, inode, path)? {
+        let _ = crate::fs::abi_unlink_raw(Id::ROOT, &hidden);
+    }
+    Ok(())
+}
+
+/// Remove the hidden name `path` of an unlinked file whose last description
+/// closed, under the names of its filesystem, as any name change. A task
+/// being killed still waits for the lock: the name must go. One whose hold
+/// is refused leaves it to the next removal (and tries those left before).
+pub(super) fn reap(path: String) {
+    let mut paths = core::mem::take(&mut *PENDING.lock());
+    paths.push(path);
+    paths.retain(|path| {
+        let fs = crate::fs::nodes::abi_fs_arc(path);
+        match fs.map_or(Ok(None), NamesGuard::exclusive_to_end) {
+            Ok(_names) => {
+                let _ = crate::fs::abi_unlink_raw(Id::ROOT, path);
+                false
+            }
+            Err(_) => true,
+        }
+    });
+    if !paths.is_empty() {
+        PENDING.lock().append(&mut paths);
+    }
+}
+
+/// Hidden names waiting for a removal (the suite).
+#[cfg(lazyos_tests)]
+pub fn pending_reaps() -> usize {
+    PENDING.lock().len()
+}
+
+/// Run between an unlink's or rename's decision that a file is open and its
+/// parking, where a last close may land (the suite).
+#[cfg(lazyos_tests)]
+pub static BEFORE_ORPHAN: YieldMutex<Option<fn()>> = YieldMutex::named("before-orphan", None);
+
+#[cfg(lazyos_tests)]
+fn before_orphan() {
+    let hook = *BEFORE_ORPHAN.lock();
+    if let Some(hook) = hook {
+        hook();
+    }
 }
 
 /// `unlink` of `path` (the caller holds [`names_lock`]). An open file is
@@ -84,7 +159,7 @@ pub(in crate::fs) fn unlink_open(id: Id, path: &str) -> Result<bool, FsError> {
         forget_name(path);
         return Ok(true);
     }
-    orphan(id, &inode, path).map(|_| true)
+    orphan_or_remove(id, &inode, path).map(|()| true)
 }
 
 /// A file a `rename` replaced or is about to replace.
@@ -153,7 +228,15 @@ pub(in crate::fs) fn displace(id: Id, from: &str, to: &str) -> Result<Option<Dis
             same_file: false,
         }));
     }
-    let hidden = orphan(id, &inode, to)?;
+    let hidden = match orphan(id, &inode, to)? {
+        Parked::Open(hidden) => hidden,
+        // Closed meanwhile: back under its name, which the rename replaces
+        // as it would any closed file's (and a failed rename keeps).
+        Parked::Closed(hidden) => {
+            crate::fs::abi_rename_raw(Id::ROOT, &hidden, &original)?;
+            return Ok(None);
+        }
+    };
     Ok(Some(Displaced {
         inode,
         parked: Some(hidden),

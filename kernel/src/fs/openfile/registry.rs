@@ -91,7 +91,7 @@ pub(super) fn release(inode: &Arc<Inode>, role: Role) -> bool {
     // Descriptions are counted, not inferred from the `Arc`: a transient
     // holder (`rmdir`'s parked list, a `Displaced`) must not hide the last
     // close from this check.
-    if inode.descriptions.fetch_sub(1, Ordering::Relaxed) > 1 {
+    if inode.descriptions.fetch_sub(1, Ordering::SeqCst) > 1 {
         return false;
     }
     open.retain(|entry| !Arc::ptr_eq(entry, inode));

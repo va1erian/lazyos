@@ -89,6 +89,15 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ),
     ("vfs_unlock_ext2_soak", ext2_soak::ext2_names_soak),
     (
+        "vfs_unlock_close_during_unlink",
+        orphans::close_during_unlink,
+    ),
+    (
+        "vfs_unlock_close_during_rename",
+        orphans::close_during_rename,
+    ),
+    ("vfs_unlock_killed_close_reaps", orphans::killed_close_reaps),
+    (
         "vfs_unlock_ext2_created_number_reused",
         on_ext2::created_number_reused,
     ),

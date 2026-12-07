@@ -45,6 +45,18 @@ pub fn native_fs_arc(path: &str) -> Option<alloc::sync::Arc<dyn super::vfs::File
     super::with(|vfs| vfs.fs_arc(path)).flatten()
 }
 
+/// Whether the native and Linux ABI tables put one filesystem instance at
+/// `path` (both none counts).
+pub fn tables_agree(path: &str) -> bool {
+    match (native_fs_arc(path), abi_fs_arc(path)) {
+        (Some(native), Some(abi)) => core::ptr::addr_eq(
+            alloc::sync::Arc::as_ptr(&native),
+            alloc::sync::Arc::as_ptr(&abi),
+        ),
+        (native, abi) => native.is_none() && abi.is_none(),
+    }
+}
+
 /// `EXDEV` when `a` and `b` are on two filesystem instances. A rename
 /// refuses that before it takes any names lock: deciding about open
 /// files would otherwise take the other instance's while it holds one
