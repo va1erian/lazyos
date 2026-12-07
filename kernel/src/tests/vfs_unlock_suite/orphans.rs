@@ -269,10 +269,14 @@ static OPENED: AtomicBool = AtomicBool::new(false);
 static UNLINKED: AtomicBool = AtomicBool::new(false);
 static UNLINKED_EARLY: AtomicBool = AtomicBool::new(false);
 
-/// Inside the open, checked but not registered: give an unlink time to run.
+/// Inside the open, checked but not registered: give an unlink time to run
+/// (it ends early only if it did not wait for the names).
 fn open_parked() {
     IN_OPEN.store(true, Ordering::Release);
-    nap_ns(50_000_000);
+    let deadline = monotonic_ns() + 200_000_000;
+    while !UNLINKED.load(Ordering::Acquire) && monotonic_ns() < deadline {
+        nap_ns(1_000_000);
+    }
     UNLINKED_EARLY.store(UNLINKED.load(Ordering::Acquire), Ordering::Relaxed);
 }
 
@@ -299,7 +303,7 @@ extern "C" fn unlinker() -> ! {
 /// An unlink racing an open between its checks and its registration waits
 /// for the open's names: it then finds the file open and parks it, so the
 /// name the open checked never names a file freed under it.
-pub fn unlink_waits_for_open() -> Result<(), String> {
+pub fn unlink_waits_for_registration() -> Result<(), String> {
     for flag in [&IN_OPEN, &OPENED, &UNLINKED, &UNLINKED_EARLY] {
         flag.store(false, Ordering::Relaxed);
     }
