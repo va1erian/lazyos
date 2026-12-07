@@ -379,7 +379,8 @@ extern "C" fn linux_syscall_return() {
     // Linux path has no service on entry as the native gate does. When a
     // window did latch, that second pass finds nothing pending.
     crate::dev::intx::service();
-    // One per-CPU load unless signal delivery latched something.
+    // One per-CPU load unless signal delivery latched something; a signal
+    // this pass posts is delivered at the next return or tick.
     super::irqwork::at_syscall_exit();
     syscall_return_point();
     // Back to ring 3: drop the entry lock `linux_dispatch_gate` took.

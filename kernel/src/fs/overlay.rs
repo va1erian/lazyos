@@ -87,16 +87,12 @@ impl Overlay {
         }
     }
 
-    /// `(file data bytes, upper nodes + whiteouts)`; the cap inputs. The
-    /// bytes are the files' lengths: the slack appends hold is given back
-    /// when a growth needs it (`ramfs::slack`).
+    /// `(bytes the upper layer holds, upper nodes + whiteouts)`: what the
+    /// overlay costs the heap, append slack included, so a leak shows.
     #[cfg_attr(not(lazyos_tests), allow(dead_code))] // used by tests/diagnostics
     pub fn usage(&self) -> (usize, usize) {
-        let nodes = self.upper.usage().1;
-        (
-            self.upper.stored_bytes(),
-            nodes + self.whiteouts.lock().len(),
-        )
+        let (bytes, nodes) = self.upper.usage();
+        (bytes, nodes + self.whiteouts.lock().len())
     }
 
     /// Whether a lower entry at `path` is hidden by a whiteout.
@@ -177,9 +173,13 @@ impl Overlay {
                 {
                     return Err(FsError::NoSpace);
                 }
-                self.upper
-                    .create(path, meta.mode & 0o7777, id_of(meta))
-                    .and_then(|_| self.upper.write(path, 0, &data))?;
+                self.upper.create(path, meta.mode & 0o7777, id_of(meta))?;
+                if let Err(error) = self.upper.write(path, 0, &data) {
+                    // Another cap refused it (the owner's share): an empty
+                    // copy must not stay to hide the lower file.
+                    let _ = self.upper.unlink(path);
+                    return Err(error);
+                }
                 self.keep_times(path, meta)
             }
             FileKind::Dir => {

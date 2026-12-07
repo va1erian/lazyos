@@ -8,9 +8,12 @@
 //! the next ordinary tick, up to a whole period after the syscall returned.
 //!
 //! A window that opened, or a collection that queued bytes, marks its CPU
-//! ([`irq_window::note_deferred`]); the syscall's return runs the work here,
-//! in the context a tick's prologue has: interrupts off and no lock held.
-//! A syscall that latched nothing pays one per-CPU load.
+//! ([`irq_window::note_deferred`]); the next syscall return on that CPU runs
+//! the work here, in the context a tick's prologue has: interrupts off and
+//! no lock held. That is normally the latching syscall's own return; one
+//! that parked and resumed elsewhere leaves it to that CPU's next return or
+//! tick, as do windows of the kernel task's sections. A syscall that latched
+//! nothing pays one per-CPU load.
 
 use crate::arch::irq_window;
 

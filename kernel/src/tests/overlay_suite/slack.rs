@@ -1,5 +1,6 @@
 //! The upper layer's append slack (`ramfs::slack`) never counts against the
-//! overlay's byte cap: only the files' lengths do.
+//! overlay's byte cap: only the files' lengths do. (`Overlay::usage` reports
+//! what is held, slack included, for the leak checks.)
 
 use super::*;
 
@@ -24,11 +25,6 @@ pub fn append_slack_not_counted() -> Result<(), String> {
         vfs.write(root, "/LOG.TXT", offset as u64, &piece)
             .map_err(fs_error)?;
     }
-    check!(
-        overlay.usage().0 == log,
-        "usage is not the lengths: {:?}",
-        overlay.usage()
-    );
     // 40 KiB stored, 24 KiB left: a 20 KiB file fits, whatever slack the
     // log's growth reserved.
     vfs.create(root, "/B.TXT", 0o644).map_err(fs_error)?;
@@ -41,11 +37,6 @@ pub fn append_slack_not_counted() -> Result<(), String> {
     check!(
         vfs.write(root, "/LOG.TXT", (log + left) as u64, b"x").err() == Some(FsError::NoSpace),
         "the cap on the lengths was not enforced"
-    );
-    check!(
-        overlay.usage().0 == CAP,
-        "usage after filling: {:?}",
-        overlay.usage()
     );
     vfs.unlink(root, "/LOG.TXT").map_err(fs_error)?;
     vfs.unlink(root, "/B.TXT").map_err(fs_error)?;

@@ -91,11 +91,17 @@ fn deadline_expires_at_exit() -> Result<(), String> {
     let waiter = parked_waiter(&queue, clock::monotonic_ns() + 1_000_000)?;
     let ((), latency) = in_syscall(NR_A, || spin_us(15_000, irq_window::poll_point));
     let early = blocked(waiter);
+    // `in_syscall` consumed the mark the windows left: put it back for the
+    // return to find, as the gate would.
+    if latency.deferred {
+        irq_window::note_deferred();
+    }
     crate::task::irqwork::at_syscall_exit();
     let reason = task::harness::take_wake_reason(waiter);
     queue.notify_all();
     task::harness::reset();
     check!(latency.opened >= 1, "no window opened ({latency:?})");
+    check!(latency.deferred, "the windows did not mark the CPU");
     check!(early, "the deadline expired inside the window");
     check!(
         reason == Some(crate::task::WakeReason::TimedOut),
