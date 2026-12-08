@@ -334,9 +334,10 @@ SubtleCrypto are written against the OpenSSL API (`CurlSSLVerifier`,
 `OpenSSLHelper`, `crypto/openssl`), so Mbed TLS or rustls would mean
 rewriting those files. Apache-2.0 may be linked into LGPL-2.1 WebKit (the GPLv2-only crate rule does not apply to it), but it is GPLv2-incompatible, so it
 **must never be linked into the `nettls` stack**:
-`tools/webkit/licenses.py` enforces it (`wkpins.NEVER_IN_GPL2`). It is built `no-asm`: the portable code
-cannot execute an instruction LazyOS leaves disabled (AVX state), at the cost of
-slower handshakes.
+`tools/webkit/licenses.py` enforces it (`wkpins.NEVER_IN_GPL2`). It is built with its assembly (it was
+`no-asm` while LazyOS kept AVX state off): OpenSSL picks AES-NI, PCLMULQDQ, SHA
+and AVX kernels at run time from CPUID and XGETBV, and XSAVE with AVX has been
+on since #822.
 
 **W3 results** (`tools/webkit/`, [README](../tools/webkit/README.md)):
 

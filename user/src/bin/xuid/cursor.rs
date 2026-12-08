@@ -187,6 +187,11 @@ impl CursorOverlay {
         saved
     }
 
+    /// The look of the sprite on screen now; `None` while it is not shown.
+    pub(super) fn drawn_look(&self) -> Option<Look> {
+        self.shown.as_ref().map(|shown| shown.look)
+    }
+
     /// The look the next stamp draws.
     pub(super) fn look(&self) -> Look {
         self.look
@@ -246,15 +251,18 @@ pub(super) fn present(rect: Rect) {
 }
 
 /// Present what a sprite move changed outside `damage`, which the caller
-/// presents itself: nothing when the sprite stayed put (lifting and
-/// stamping at the same place leaves the pixels outside `damage` as they
-/// were), else each sprite rectangle not already inside `damage`.
-pub(super) fn present_cursor_outside(old: Rect, new: Rect, damage: Rect) {
-    if old == new {
+/// presents itself: nothing when the sprite stayed put with the same look
+/// (lifting and stamping it at the same place leaves the pixels outside
+/// `damage` as they were), else each sprite rectangle not already inside one
+/// of the `damage` rectangles. A new look is a change even when the
+/// rectangles are equal (Alt+Tab switches the resize cursors off), so
+/// `look_changed` keeps it from being skipped.
+pub(super) fn present_cursor_outside(old: Rect, new: Rect, damage: &[Rect], look_changed: bool) {
+    if old == new && !look_changed {
         return;
     }
     for rect in [old, new] {
-        if rect.intersect(damage) != rect {
+        if !damage.iter().any(|area| rect.intersect(*area) == rect) {
             present(rect);
         }
     }

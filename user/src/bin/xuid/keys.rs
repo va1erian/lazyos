@@ -2,6 +2,7 @@
 //! (Alt+Tab, Tab focus cycling, Alt+F4, Ctrl+Esc, Escape) and forwarding of
 //! everything else to the focused surface.
 
+use alloc::vec::Vec;
 use user::messenger::display::{self, wire};
 
 use super::compositor::Compositor;
@@ -50,12 +51,24 @@ impl Compositor {
                 // Alt+Tab: the compositor's own overlay, not a client key.
                 self.alt_tab_open();
             } else {
+                // A window still flying in lands first, so it counts as
+                // shown (as for a click or Alt+Tab).
+                self.finish_opening();
                 let before = self.focused;
+                // Which windows something overlapped before the raise: the
+                // target repaints whole only if it was one of them.
+                let covered: Vec<u64> = (0..self.surfaces.len())
+                    .filter(|&index| self.covered_at(index))
+                    .map(|index| self.surfaces[index].id)
+                    .collect();
                 cycle_focus(&mut self.surfaces, &mut self.focused);
                 if self.focused != before {
                     self.notify_focus();
                 }
-                self.repaint_full();
+                // The window that lost focus repaints its frame only.
+                if let Some(id) = self.focused {
+                    self.repaint_focus_change(id, before, covered.contains(&id));
+                }
             }
             return;
         }
@@ -98,8 +111,9 @@ impl Compositor {
     /// drop. Returns whether the compositor consumed the key.
     fn escape_pressed(&mut self) -> bool {
         // Escape closes the Alt+Tab overlay first...
-        if self.alt_tab.take().is_some() {
-            self.repaint_full();
+        if let Some(tab) = self.alt_tab.take() {
+            let panel = self.alt_tab_rect(&tab);
+            self.repaint_closed_alt_tab(panel);
             return true;
         }
         // ...then it is the Ctrl+Esc start-menu chord...

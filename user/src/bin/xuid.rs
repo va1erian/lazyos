@@ -142,6 +142,8 @@ mod opening;
 mod origin;
 #[path = "xuid/panelkeys.rs"]
 mod panelkeys;
+#[path = "xuid/partial.rs"]
+mod partial;
 #[path = "xuid/pointer_feed.rs"]
 mod pointer_feed;
 #[path = "xuid/powerfeed.rs"]
@@ -175,6 +177,8 @@ mod request;
 mod request_shell;
 #[path = "xuid/resize.rs"]
 mod resize;
+#[path = "xuid/scene.rs"]
+mod scene;
 #[path = "xuid/serve.rs"]
 mod serve;
 #[path = "xuid/shell.rs"]
@@ -320,6 +324,7 @@ fn run() -> ! {
         origin::selftest_open_origin,
         geometry::selftest_geometry,
         anim::selftest_anim,
+        scene::selftest_partial_repaint,
         wheel::selftest_wheel_routing,
         drag::selftest_drag_target,
         reap::selftest_reap,

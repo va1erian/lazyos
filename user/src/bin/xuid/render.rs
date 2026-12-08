@@ -11,13 +11,14 @@ use super::cursor::present_cursor_outside;
 use super::drag::draw_drag;
 use super::icons;
 use super::region::Region;
+use super::scene::compose_scene;
 use super::shell::AltTab;
 use super::spinner;
 use super::surface::Surface;
 use super::theme::{
-    background, border_color, border_color_focus, button, button_gap, button_margin, empty_bg,
-    empty_text, overlay_bg, overlay_border, overlay_selected, overlay_text, px, title_bg,
-    title_bg_focus, title_h, title_text, title_text_focus, window_bg,
+    border_color, border_color_focus, button, button_gap, button_margin, empty_bg, empty_text,
+    overlay_bg, overlay_border, overlay_selected, overlay_text, px, title_bg, title_bg_focus,
+    title_h, title_text, title_text_focus, window_bg,
 };
 use super::window::surface_by_id;
 use super::winicon;
@@ -34,22 +35,52 @@ impl Compositor {
     /// draws only where nothing opaque lies above it inside the damage. The
     /// result is pixel-identical to painting every layer in full.
     pub(super) fn repaint(&mut self, damage: Rect) {
+        self.repaint_rects(&[damage]);
+    }
+
+    /// [`Compositor::repaint`] for several rectangles in one pass: the
+    /// cursor is lifted and stamped once, each rectangle is composed and
+    /// presented, and the meter gets one entry. Past
+    /// [`surfbuf::MAX_DAMAGE`] rectangles the rest join the last one (its
+    /// bounding box), so no damage is dropped.
+    pub(super) fn repaint_rects(&mut self, damage: &[Rect]) {
         // A window may hang off the screen, so damage rectangles derived from
         // its geometry can too; never compose or present off screen.
-        let damage = damage.intersect(self.full());
-        if damage.is_empty() {
+        let full = self.full();
+        let mut clipped = [Rect::default(); surfbuf::MAX_DAMAGE];
+        let mut count = 0;
+        for rect in damage.iter().map(|rect| rect.intersect(full)) {
+            if rect.is_empty() {
+                continue;
+            }
+            if count < clipped.len() {
+                clipped[count] = rect;
+                count += 1;
+            } else {
+                clipped[count - 1] = clipped[count - 1].union(rect);
+            }
+        }
+        let clipped = &clipped[..count];
+        if clipped.is_empty() {
             return;
         }
         let started = sys::monotonic_ns();
+        let was = self.cursor.drawn_look();
         let lifted = self.cursor.lift(&mut self.screen);
-        self.compose(damage);
+        for rect in clipped {
+            self.compose(*rect);
+        }
         let stamped = self.stamp_cursor();
         let composed = sys::monotonic_ns();
-        let _ = sys::display_present(damage.x, damage.y, damage.w, damage.h);
+        for rect in clipped {
+            let _ = sys::display_present(rect.x, rect.y, rect.w, rect.h);
+        }
         let presented = sys::monotonic_ns();
-        present_cursor_outside(lifted, stamped, damage);
+        let look_changed = was != self.cursor.drawn_look();
+        present_cursor_outside(lifted, stamped, clipped, look_changed);
+        let pixels = clipped.iter().map(|r| r.w as u64 * r.h as u64).sum();
         self.meter.record(
-            damage.w as u64 * damage.h as u64,
+            pixels,
             composed.saturating_sub(started),
             presented.saturating_sub(composed),
         );
@@ -79,84 +110,7 @@ impl Compositor {
         let screen = &mut self.screen;
         let surfaces = &self.surfaces;
         let focused = self.focused;
-        let dims = (screen.width(), screen.height());
-
-        let alt_tab = self
-            .alt_tab
-            .as_ref()
-            .and_then(|tab| alt_tab_panel(dims, surfaces, tab))
-            .unwrap_or(Rect::new(0, 0, 0, 0));
-        let windows = || {
-            surfaces
-                .iter()
-                .filter(|surface| surface.is_window() && !surface.minimized)
-        };
-        // Panels with pixels, in creation (paint) order; one without pixels
-        // shows nothing and hides nothing.
-        let panels = || {
-            surfaces
-                .iter()
-                .filter(|surface| surface.is_panel() && has_pixels(surface))
-        };
-        // Everything opaque above the windows.
-        let overlays = |region: &mut Region| {
-            region.subtract(alt_tab);
-            for panel in panels() {
-                region.subtract(panel.window());
-            }
-        };
-        let desktop = surfaces.iter().find(|surface| surface.is_desktop());
-        // The desktop hides the background only where it really has pixels.
-        let desktop_area = desktop
-            .filter(|surface| has_pixels(surface))
-            .map(Surface::window);
-
-        // Background: only where no desktop, window or overlay lies on top.
-        let mut visible = Region::new(damage);
-        overlays(&mut visible);
-        for window in windows() {
-            visible.subtract(window.window());
-        }
-        if let Some(area) = desktop_area {
-            visible.subtract(area);
-        }
-        for piece in visible.rects() {
-            screen.fill(*piece, *piece, background());
-        }
-        // The desktop paints above the background and below every window.
-        if let Some(desktop) = desktop {
-            let mut visible = Region::new(desktop.window().intersect(damage));
-            overlays(&mut visible);
-            for window in windows() {
-                visible.subtract(window.window());
-            }
-            for piece in visible.rects() {
-                draw_chromeless(screen, desktop, *piece);
-            }
-        }
-        // Windows bottom-up, each clipped to what the windows and overlays
-        // above it leave visible.
-        for (index, surface) in windows().enumerate() {
-            let mut visible = Region::new(surface.window().intersect(damage));
-            overlays(&mut visible);
-            for above in windows().skip(index + 1) {
-                visible.subtract(above.window());
-            }
-            for piece in visible.rects() {
-                draw_surface(screen, surface, focused == Some(surface.id), *piece);
-            }
-        }
-        // Panels above every window, in creation order, below Alt+Tab.
-        for (index, panel) in panels().enumerate() {
-            let mut visible = Region::new(panel.window().intersect(damage));
-            visible.subtract(alt_tab);
-            for above in panels().skip(index + 1) {
-                visible.subtract(above.window());
-            }
-            for piece in visible.rects() {
-                draw_chromeless(screen, panel, *piece);
-            }
-        }
+        compose_scene(screen, surfaces, focused, self.alt_tab.as_ref(), damage);
         if let Some(session) = self.drag_session.as_ref() {
             draw_drag(screen, surfaces, session, cursor, damage);
         }
@@ -199,7 +153,7 @@ pub(super) fn has_pixels(surface: &Surface) -> bool {
 
 /// Blit a desktop or panel's pixels across its rectangle; no chrome, no
 /// fallback placeholder (one without pixels just shows what is below).
-fn draw_chromeless(screen: &mut Canvas, surface: &Surface, clip: Rect) {
+pub(super) fn draw_chromeless(screen: &mut Canvas, surface: &Surface, clip: Rect) {
     let area = surface.window();
     if area.intersect(clip).is_empty() || !has_pixels(surface) {
         return;
@@ -214,7 +168,7 @@ fn draw_chromeless(screen: &mut Canvas, surface: &Surface, clip: Rect) {
 
 /// The Alt+Tab panel rectangle centered on a screen of `dims`, or `None` when
 /// the cycle is empty (nothing is drawn).
-fn alt_tab_panel(dims: (i32, i32), surfaces: &[Surface], tab: &AltTab) -> Option<Rect> {
+pub(super) fn alt_tab_panel(dims: (i32, i32), surfaces: &[Surface], tab: &AltTab) -> Option<Rect> {
     let (screen_w, screen_h) = dims;
     let rows = tab.order.len().min(12);
     if rows == 0 {
@@ -242,7 +196,7 @@ const ALT_TAB_ROW_H: i32 = 18;
 
 /// Draw the Alt+Tab overlay centered on the screen: one row per window in the
 /// cycle, the selected row highlighted.
-fn draw_alt_tab(screen: &mut Canvas, surfaces: &[Surface], tab: &AltTab, clip: Rect) {
+pub(super) fn draw_alt_tab(screen: &mut Canvas, surfaces: &[Surface], tab: &AltTab, clip: Rect) {
     let dims = (screen.width(), screen.height());
     let Some(panel) = alt_tab_panel(dims, surfaces, tab) else {
         return;
@@ -341,7 +295,7 @@ fn draw_title_bar(
 }
 
 /// Draw one decorated window, clipped to `clip`.
-fn draw_surface(screen: &mut Canvas, surface: &Surface, focused: bool, clip: Rect) {
+pub(super) fn draw_surface(screen: &mut Canvas, surface: &Surface, focused: bool, clip: Rect) {
     let window = surface.window();
     if window.intersect(clip).is_empty() {
         return;

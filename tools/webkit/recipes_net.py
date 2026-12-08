@@ -5,8 +5,12 @@ OpenSSL is the TLS library because WebKit's curl port is written against it:
 ``crypto/openssl`` (SubtleCrypto) call its API directly, so an alternative
 (Mbed TLS, rustls) would need those files rewritten. The 3.5 series is the
 long-term-support one; it is Apache-2.0, which LGPL-2.1 WebKit may link.
-Built ``no-asm``: portable C is slower but cannot execute an instruction
-LazyOS does not enable (it keeps AVX state off, docs/tls-plan.md).
+Built with its assembly (AES-NI, PCLMULQDQ, SHA, AVX/AVX2 kernels): LazyOS
+enables XSAVE with x87, SSE and AVX state (issue #822, docs/tls-plan.md), and
+OpenSSL picks a kernel at run time from CPUID and XGETBV, so a CPU or guest
+without AVX falls back to the SSE or portable code by itself. Perl generates
+the assembly and the zig ``cc`` wrapper assembles it; no NASM is needed on
+Linux.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from toolenv import run
 
 # Where the guest looks, from libs/fhs (fhspaths.py); both are compiled into the archives.
 CA_BUNDLE = fhspaths.CA_BUNDLE
-OPENSSL = ["linux-x86_64", "no-shared", "no-asm", "no-tests", "no-docs", "no-apps", "no-dso",
+OPENSSL = ["linux-x86_64", "no-shared", "no-tests", "no-docs", "no-apps", "no-dso",
            "no-engine", "no-afalgeng", "no-ui-console", "no-comp", "enable-ec_nistp_64_gcc_128",
            "-fPIC", f"--openssldir={fhspaths.OPENSSL_DIR}", "--libdir=lib"]
 NGHTTP2 = {"ENABLE_LIB_ONLY": "ON", "BUILD_STATIC_LIBS": "ON",

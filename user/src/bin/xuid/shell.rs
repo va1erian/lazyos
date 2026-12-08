@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 use libmessenger::server::{Caller, Fault};
-use user::messenger::display::{self, wire};
+use user::messenger::display::{self, wire, Rect};
 use user::messenger::{self, Endpoint};
 
 use super::compositor::Compositor;
@@ -243,6 +243,7 @@ impl Compositor {
     /// windows (minimized ones too) and selects the one after the current
     /// focus; repeated Tabs cycle.
     pub(super) fn alt_tab_open(&mut self) {
+        let panel_before = self.open_alt_tab_rect();
         match &mut self.alt_tab {
             Some(tab) if !tab.order.is_empty() => {
                 tab.selected = (tab.selected + 1) % tab.order.len();
@@ -271,21 +272,36 @@ impl Compositor {
             let id = tab.order.get(tab.selected).copied().unwrap_or(0);
             self.wm_mark(&alloc::format!("ALTTAB n={}", tab.order.len()), id);
         }
-        self.repaint_full();
+        // Only the panel changes between Tab presses.
+        self.repaint_alt_tab(panel_before);
     }
 
     /// Commit the Alt+Tab selection: restore, raise, and focus it, and tell
-    /// the shell about the resulting state changes.
+    /// the shell about the resulting state changes. `tab` is already closed
+    /// (taken from `self.alt_tab`), so its panel is erased before the focus
+    /// change.
     pub(super) fn alt_tab_commit(&mut self, tab: &AltTab) {
+        let panel = self.alt_tab_rect(tab);
         let Some(id) = tab.order.get(tab.selected).copied() else {
+            self.repaint_closed_alt_tab(panel);
             return;
         };
         if surface_by_id(&self.surfaces, id).is_none() {
+            self.repaint_closed_alt_tab(panel);
             return;
         }
-        self.restore_and_focus(id);
+        // The panel goes first: restoring a minimized window zooms, and the
+        // closed panel must not stay up under the zoom's outlines.
+        self.repaint_closed_alt_tab(panel);
+        self.focus_and_repaint(id);
         self.wm_mark("ALTTAB:COMMIT", id);
-        self.repaint_full();
+    }
+
+    /// Erase the Alt+Tab panel that was at `panel` after the overlay closed.
+    pub(super) fn repaint_closed_alt_tab(&mut self, panel: Option<Rect>) {
+        if let Some(rect) = panel {
+            self.repaint(rect);
+        }
     }
 }
 

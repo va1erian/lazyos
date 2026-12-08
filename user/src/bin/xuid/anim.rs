@@ -44,8 +44,11 @@ fn line() -> i32 {
 impl Compositor {
     /// Fly a wireframe from `from` to `to` over the screen as composed from
     /// the surfaces. The caller keeps the animated window out of the visible
-    /// set (minimized) for the duration and repaints the full screen
-    /// afterwards, which erases the last outline. Each frame recomposes its
+    /// set (minimized) for the duration and afterwards repaints at least
+    /// the rectangle `to`, which erases the last outline: callers rely on
+    /// that outline lying inside the window's `window()` rectangle (a
+    /// whole-window repaint is enough, the full screen is not needed).
+    /// Each frame recomposes its
     /// damage and then XORs the outlines onto the clean pixels, so nothing
     /// depends on erasing an earlier outline by redrawing it.
     ///

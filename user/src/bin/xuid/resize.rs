@@ -76,12 +76,14 @@ impl Compositor {
         // The old outline must be erased and the new one drawn; one pixel of
         // slack covers the wireframe's thickness.
         let damage = geometry::inflate(active.outline.union(rect), 1).intersect(self.full());
+        let was = self.cursor.drawn_look();
         let lifted = self.cursor.lift(&mut self.screen);
         // `compose` draws the new outline (`drag.outline`, set above).
         self.compose(damage);
         let stamped = self.stamp_cursor();
         let _ = sys::display_present(damage.x, damage.y, damage.w, damage.h);
-        present_cursor_outside(lifted, stamped, damage);
+        let look_changed = was != self.cursor.drawn_look();
+        present_cursor_outside(lifted, stamped, &[damage], look_changed);
     }
 
     /// Apply the active resize: adopt the outline rectangle, tell the client

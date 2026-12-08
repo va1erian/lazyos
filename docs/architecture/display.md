@@ -298,10 +298,16 @@ compositor demo. Target toolkit design: [xui-plan.md](../xui-plan.md).
   lists them too, so they stay reachable with no shell; `Tab` cycles focus
   skipping minimized ones. The close button sends the client a one-way
   `WindowClose` (method 10) event, which `xdemo` treats as "exit". Only
-  `Commit` uses per-surface damage; most WM layout changes repaint the full
-  screen (a drag repaints the union of the old/new window rectangles; a
-  click that raises or focuses a window repaints that window and the one
-  that lost focus, and a click on the focused top window nothing, P3.5). Within the
+  `Commit` uses per-surface damage; WM changes repaint what they touch (a
+  drag repaints the union of the old/new window rectangles; a focus change by
+  click, Ctrl+Tab, Alt+Tab or the taskbar repaints the raised window whole
+  only when another window overlapped it or it was minimized, else its frame
+  (title bar and border lines), plus the frame of the window that lost
+  focus, and a click on the focused top window nothing, P3.5; each Alt+Tab
+  press, commit and Escape repaints the old and new panel rectangles; a
+  retitle repaints the title bar, and the panel while it is open). The boot
+  self-test `XUID:PARTIAL:PASS` (`scene::selftest_partial_repaint`) checks
+  these partial repaints against a full composition at scale 1 and 2. Within the
   damage, repaint paints each layer only where no opaque layer above it (window,
   panel, Alt+Tab panel) lies, so hidden windows cost nothing (#360).
 - **Input during animations.** The minimize/restore/maximize/open zooms
@@ -689,7 +695,8 @@ while modified). Only the surface's creator may call it (`EACCES` otherwise,
 `ENOENT` for an unknown surface). `xuid` (`user/src/bin/xuid/title.rs`) keeps at
 most 128 bytes cut at a character boundary, drops control characters, trims the
 result and keeps the old title if nothing printable is left; an unchanged title
-is a no-op. A change repaints the chrome, and sends the shell a
+is a no-op. A change repaints the title bar (and the Alt+Tab panel while it is
+open, whose width follows the longest title), and sends the shell a
 `SurfaceChanged` event of kind `Title` whose `title` field carries the new
 name. The boot self-test prints `XUID:TITLE:PASS` (`title::selftest_titles`).
 Clients that never call it keep their `CreateSurface` title; a client talking
