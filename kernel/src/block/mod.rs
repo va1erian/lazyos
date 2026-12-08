@@ -125,7 +125,6 @@ pub trait BlockDevice: Send + Sync {
 
     /// Write whole sectors starting at `lba` from `buf`. Read-only devices
     /// (the default) answer [`BlockError::ReadOnly`].
-    #[cfg_attr(not(lazyos_tests), allow(dead_code))] // no kernel writer yet
     fn write_sectors(&self, lba: u64, buf: &[u8]) -> Result<(), BlockError> {
         let _ = (lba, buf);
         Err(BlockError::ReadOnly)
@@ -146,7 +145,6 @@ pub trait BlockDevice: Send + Sync {
     /// Write `bufs` back to back as consecutive sectors from `lba`, as one
     /// request where the driver can. The ext2 block cache coalesces
     /// contiguous dirty blocks this way.
-    #[cfg_attr(not(lazyos_tests), allow(dead_code))] // no kernel writer yet
     fn write_sectors_vectored(&self, lba: u64, bufs: &[&[u8]]) -> Result<(), BlockError> {
         let mut at = lba;
         for buf in bufs {
@@ -170,7 +168,6 @@ pub trait BlockDevice: Send + Sync {
     }
 
     /// [`BlockDevice::write_sectors_vectored`], saying how the caller may wait.
-    #[cfg_attr(not(lazyos_tests), allow(dead_code))] // no kernel writer yet
     fn write_sectors_vectored_with(
         &self,
         lba: u64,
@@ -183,7 +180,6 @@ pub trait BlockDevice: Send + Sync {
 
     /// Flush any write cache so earlier writes are durable. Devices without a
     /// cache complete immediately.
-    #[cfg_attr(not(lazyos_tests), allow(dead_code))] // no kernel writer yet
     fn flush(&self) -> Result<(), BlockError> {
         Ok(())
     }
@@ -201,7 +197,6 @@ pub trait BlockDevice: Send + Sync {
     }
 
     /// Whether [`BlockDevice::write_sectors`] can succeed.
-    #[cfg_attr(not(lazyos_tests), allow(dead_code))] // no kernel writer yet
     fn is_writable(&self) -> bool {
         false
     }

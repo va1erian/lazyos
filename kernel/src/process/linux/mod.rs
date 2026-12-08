@@ -427,6 +427,10 @@ extern "C" fn linux_dispatch(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u6
     // No mount table is held here: a provider volume's due commit (#940),
     // before signals, so one that arrived meanwhile is acted on now.
     crate::fs::flusher::deferred_service();
+    // Interrupt work latched in this call's windows runs now, inside the
+    // call's interrupts-off span and before signals, so a timer signal it
+    // posts is delivered on this return (as the native gate does).
+    task::irqwork::at_syscall_exit();
     extra::raise_sigpipe(nr, [a1, a2, a3, a4, a5, a6], result);
     let restart = restartable(nr).then_some(nr);
     let result = task::signal::deliver_linux_restartable(result, restart);

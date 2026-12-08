@@ -214,10 +214,11 @@ fn forward(target: u64) {
 /// interrupted syscall may hold the task table (the exit path prints, and
 /// the serial drain opens windows, while holding it), and expiry takes that
 /// lock, so it would spin forever with interrupts off. The deadline is then
-/// honoured by the next ordinary tick, whose scheduler entry expires it and
-/// re-arms the timer (now idle), as the window's PIT tick already defers.
-/// With the APIC as the tick, the timer is re-armed for the next tick
-/// boundary first, on every path ([`tick_timer::deadline_fired`]).
+/// honoured when the syscall returns (the window marked it,
+/// `task::irqwork`), or else by the next ordinary tick, either of which
+/// expires it and re-arms the timer (now idle). With the APIC as the tick,
+/// the timer is re-armed for the next tick boundary first, on every path
+/// ([`tick_timer::deadline_fired`]).
 /// Its IDT entry is `event_timer_gate` (`arch::gsgate`).
 extern "C" fn handler(_stack: &InterruptStackFrameValue) {
     // The timer is idle now; whatever expiry decides re-arms it.

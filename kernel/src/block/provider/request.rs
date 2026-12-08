@@ -13,21 +13,53 @@ use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::task::{self, wait::WaitQueue};
 
 impl UserDisk {
-    /// One request through the slot, start to finish.
+    /// One request through the slot, start to finish: a read into `read`, a
+    /// write of `write`, or neither (a flush).
     pub(super) fn transact(
         &self,
         generation: u64,
         op: Op,
         lba: u64,
-        read: Option<&mut [u8]>,
+        mut read: Option<&mut [u8]>,
         write: Option<&[u8]>,
     ) -> Result<(), BlockError> {
+        let bytes = read.as_ref().map_or(0, |b| b.len()) + write.map_or(0, |b| b.len());
+        let fill = |bounce: &mut [u8]| {
+            if let Some(data) = write {
+                bounce.copy_from_slice(data);
+            }
+        };
+        let mut drain = |bounce: &[u8]| {
+            if let Some(buf) = read.as_deref_mut() {
+                // The caller's length: the bounce is never shorter.
+                buf.copy_from_slice(&bounce[..buf.len()]);
+            }
+        };
+        self.transact_with(generation, op, lba, bytes, &fill, &mut drain)
+    }
+
+    /// [`UserDisk::transact`] of `bytes` (at most the bounce buffer) whose
+    /// data moves through callbacks, so a vectored request gathers its
+    /// segments into the bounce buffer and scatters them out of it with no
+    /// copy in between: `fill` writes a write's bytes in (under the disk's
+    /// lock, as the request is queued), `drain` reads a completed read's out.
+    pub(super) fn transact_with(
+        &self,
+        generation: u64,
+        op: Op,
+        lba: u64,
+        bytes: usize,
+        fill: &dyn Fn(&mut [u8]),
+        drain: &mut dyn FnMut(&[u8]),
+    ) -> Result<(), BlockError> {
+        if bytes > MAX_REQUEST_BYTES {
+            return Err(BlockError::Unsupported);
+        }
         if !task::relax::can_block() {
             report_unparkable();
             return Err(BlockError::Io);
         }
         let slot_deadline = now() + SLOT_TICKS;
-        let bytes = read.as_ref().map_or(0, |b| b.len()) + write.map_or(0, |b| b.len());
         // Take the request slot.
         let tag = loop {
             {
@@ -47,8 +79,8 @@ impl UserDisk {
                         lba,
                         bytes,
                     };
-                    if let Some(data) = write {
-                        state.bounce[..data.len()].copy_from_slice(data);
+                    if op == Op::Write {
+                        fill(&mut state.bounce[..bytes]);
                     }
                     state.phase = Phase::Queued;
                     state.stats.requests += 1;
@@ -62,7 +94,7 @@ impl UserDisk {
         };
         let queued_at = now();
         self.work.notify_all();
-        let result = self.await_completion(tag, queued_at, read);
+        let result = self.await_completion(tag, queued_at, op, drain);
         self.idle.notify_one();
         if result.is_err() {
             self.state.lock().stats.errors += 1;
@@ -70,12 +102,14 @@ impl UserDisk {
         result
     }
 
-    /// Wait for request `tag` (queued at `queued_at`), then release the slot.
+    /// Wait for request `tag` (queued at `queued_at`), hand a completed
+    /// read's bytes to `drain`, then release the slot.
     fn await_completion(
         &self,
         tag: u64,
         mut queued_at: u64,
-        read: Option<&mut [u8]>,
+        op: Op,
+        drain: &mut dyn FnMut(&[u8]),
     ) -> Result<(), BlockError> {
         // Whether an untaken request's deadline may still be pushed back
         // because its provider is busy with another of its disks, and until
@@ -99,8 +133,8 @@ impl UserDisk {
                 owner = state.owner;
                 debug_assert_eq!(state.request.tag, tag);
                 if let Phase::Done(result) = state.phase {
-                    if let (Ok(()), Some(buf)) = (result, read) {
-                        buf.copy_from_slice(&state.bounce[..buf.len()]);
+                    if result.is_ok() && op == Op::Read {
+                        drain(&state.bounce[..state.request.bytes]);
                     }
                     state.timeouts = 0;
                     release(&mut state);
@@ -191,14 +225,14 @@ impl UserDisk {
     }
 
     /// The generation an operation that starts now belongs to.
-    fn generation(&self) -> u64 {
+    pub(super) fn generation(&self) -> u64 {
         self.state.lock().generation
     }
 
     /// Whether the slot still holds the disk generation `generation`, which
     /// is alive: what a cache fill or a cache update must check before it
     /// stores anything, so a reclaim in between cannot be polluted.
-    fn current(&self, generation: u64) -> bool {
+    pub(super) fn current(&self, generation: u64) -> bool {
         let state = self.state.lock();
         state.alive && state.generation == generation
     }
@@ -280,6 +314,14 @@ impl BlockDevice for UserDisk {
             }
         }
         result
+    }
+
+    fn read_sectors_vectored(&self, lba: u64, bufs: &mut [&mut [u8]]) -> Result<(), BlockError> {
+        self.read_vectored(lba, bufs)
+    }
+
+    fn write_sectors_vectored(&self, lba: u64, bufs: &[&[u8]]) -> Result<(), BlockError> {
+        self.write_vectored(lba, bufs)
     }
 
     fn flush(&self) -> Result<(), BlockError> {

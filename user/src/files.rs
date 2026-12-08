@@ -267,11 +267,13 @@ pub fn rename(from: &str, to: &str) -> Result<(), i64> {
     .map(|_| ())
 }
 
-/// Flush the filesystem holding `path` to stable storage (`fsync(2)`).
+/// Make `path` durable (`fsync(2)`).
 ///
-/// The native VFS is per-mount, so this flushes every pending write on the
-/// volume, not just `path`'s. `confd` calls it on its `store.tmp` before the
-/// atomic rename, so the new bytes are durable before they become visible.
+/// A regular file is written on its own (its data, its inode and what they
+/// depend on), not every pending write on the volume; a directory flushes the
+/// whole filesystem holding it (a service's stop). `confd` calls it on its
+/// `store.tmp` before the atomic rename, so the new bytes are durable before
+/// they become visible.
 pub fn fsync(path: &str) -> Result<(), i64> {
     let path = nul_terminated(path);
     check(syscall(SYS_FSYNC, path.as_ptr() as u64, 0, 0)).map(|_| ())

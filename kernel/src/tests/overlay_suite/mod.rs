@@ -62,16 +62,22 @@ fn has(entries: &[vfs::DirEntry], name: &str) -> bool {
 mod attrs;
 mod copy_up;
 mod lifecycle;
+mod slack;
 
 pub(super) use attrs::*;
 pub(super) use copy_up::*;
 pub(super) use lifecycle::*;
+pub(super) use slack::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("fs_overlay_copy_up_read_write", copy_up_read_write),
     ("fs_overlay_dir_create_remove", dir_create_remove),
     ("fs_overlay_rename_replace", rename_replace),
     ("fs_overlay_enospc_limits", enospc_limits),
+    (
+        "fs_overlay_append_slack_not_counted",
+        append_slack_not_counted,
+    ),
     ("fs_overlay_soak_generations", soak_generations),
     ("fs_abi_mkdir_rename_rmdir", abi_syscalls),
     ("fs_abi_unlink_while_open", unlink_while_open),

@@ -267,12 +267,13 @@ pub fn vfs_rename(id: Id, from: &str, to: &str) -> Result<(), FsError> {
     renamed
 }
 
-/// Flush the filesystem holding `path` to stable storage (`fsync(2)`).
-///
-/// The whole filesystem, written after the table's lock is released (see
-/// [`abi_flush`]).
+/// Make `path` durable (`fsync(2)`) after the table's lock is released (see
+/// [`abi_flush`]): a regular file on its own where its backend can, as the
+/// Linux `fsync`; a directory flushes its whole filesystem. A later ext2
+/// rename puts its new name on the disk at its own barrier, after the blocks
+/// this wrote, so write-temp, fsync, rename stays ordered.
 pub fn vfs_flush(id: Id, path: &str) -> Result<(), FsError> {
-    with(|vfs| vfs.flush_target(id, path, true))
+    with(|vfs| vfs.flush_target(id, path, false))
         .unwrap_or(Err(FsError::NotFound))?
         .run()
 }

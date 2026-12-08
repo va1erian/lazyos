@@ -172,10 +172,20 @@ pub fn enable() {
 }
 
 /// Move every byte the controller holds into the FIFO. Cheap (one status
-/// read) when it holds none; safe from any context.
+/// read) when it holds none; safe from any context. Bytes queued here are
+/// decoded at the latest when the running syscall returns (`task::irqwork`)
+/// or by the next tick.
 pub fn service() {
+    if collect() {
+        crate::arch::irq_window::note_deferred();
+    }
+}
+
+/// [`service`]'s intake, for a caller that decodes right after (the tick):
+/// whether it queued anything.
+pub fn collect() -> bool {
     if !READY.load(Ordering::Acquire) {
-        return;
+        return false;
     }
     x86_64::instructions::interrupts::without_interrupts(|| {
         note_gap();
@@ -202,12 +212,16 @@ pub fn service() {
         if queued {
             PENDING.store(true, Ordering::Release);
         }
-    });
+        queued
+    })
 }
 
 /// Decode everything collected. Interrupt context outside an interrupt
-/// window only (IRQ0, IRQ1, IRQ12): the keyboard and mouse drivers take locks
-/// that code running with interrupts off may hold.
+/// window (IRQ0, IRQ1, IRQ12) or a syscall's return, which holds no lock
+/// (`task::irqwork`), and only on the boot CPU: the keyboard and mouse
+/// drivers take locks that code running with interrupts off may hold, and
+/// bytes are decoded one at a time with the FIFO's lock dropped, so two
+/// CPUs decoding at once could interleave a mouse packet.
 pub fn dispatch() {
     if !PENDING.swap(false, Ordering::AcqRel) && UNREPORTED.load(Ordering::Relaxed) == 0 {
         return;
@@ -224,7 +238,7 @@ pub fn dispatch() {
 
 /// The IRQ1/IRQ12 handlers: drain the controller, then decode.
 pub fn on_irq() {
-    service();
+    collect();
     dispatch();
 }
 

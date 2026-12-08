@@ -150,12 +150,22 @@ impl ReadCache {
     /// in between the pages are dropped instead, and the next read takes
     /// what the device holds.
     pub fn wrote(&mut self, ticket: u64, lba: u64, data: &[u8]) {
+        self.wrote_segments(ticket, lba, &[data]);
+    }
+
+    /// [`wrote`](ReadCache::wrote) for one write of `segments`, back to back
+    /// from `lba` (a vectored write): one ticket, one epoch step.
+    pub fn wrote_segments(&mut self, ticket: u64, lba: u64, segments: &[&[u8]]) {
         if ticket != self.epoch {
-            self.forget(lba, (data.len() / SECTOR_SIZE) as u64);
+            let bytes: usize = segments.iter().map(|data| data.len()).sum();
+            self.forget(lba, (bytes / SECTOR_SIZE) as u64);
             return;
         }
         self.epoch += 1;
-        for (index, sector) in data.as_chunks::<SECTOR_SIZE>().0.iter().enumerate() {
+        let sectors = segments
+            .iter()
+            .flat_map(|data| data.as_chunks::<SECTOR_SIZE>().0.iter());
+        for (index, sector) in sectors.enumerate() {
             let at = lba + index as u64;
             if let Some(page) = self.pages.get_mut(&(at / PAGE_SECTORS)) {
                 let offset = (at % PAGE_SECTORS) as usize * SECTOR_SIZE;

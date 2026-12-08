@@ -32,6 +32,7 @@ mod ramfs_and_permissions;
 mod ramfs_limits;
 mod ramfs_quota;
 mod ramfs_shrink;
+mod ramfs_slack;
 mod traversal_and_cache;
 
 pub(super) use alias_mount::*;
@@ -43,6 +44,7 @@ pub(super) use ramfs_and_permissions::*;
 pub(super) use ramfs_limits::*;
 pub(super) use ramfs_quota::*;
 pub(super) use ramfs_shrink::*;
+pub(super) use ramfs_slack::*;
 pub(super) use traversal_and_cache::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
@@ -120,6 +122,23 @@ pub(super) const CASES: &[(&str, Test)] = &[
         ramfs_shrink_returns_the_heap,
     ),
     ("fs_ramfs_shrink_soak", ramfs_shrink_soak),
+    (
+        "fs_ramfs_appends_grow_geometrically",
+        ramfs_appends_grow_geometrically,
+    ),
+    (
+        "fs_ramfs_appends_reach_the_cap",
+        ramfs_appends_reach_the_cap,
+    ),
+    (
+        "fs_ramfs_slack_trimmed_for_owner_cap",
+        ramfs_slack_trimmed_for_owner_cap,
+    ),
+    (
+        "fs_ramfs_slack_owner_cap_spares_others",
+        ramfs_slack_owner_cap_spares_others,
+    ),
+    ("fs_ramfs_slack_soak", ramfs_slack_soak),
     (
         "fs_ramfs_shrink_charges_what_is_held",
         ramfs_shrink_charges_what_is_held,

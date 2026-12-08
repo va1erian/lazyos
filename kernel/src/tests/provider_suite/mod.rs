@@ -12,6 +12,7 @@ mod lifecycle;
 mod slow;
 mod sys;
 mod term;
+mod vectored;
 mod vfs;
 
 use super::*;
@@ -414,6 +415,19 @@ pub(super) const CASES: &[(&str, Test)] = &[
         cache::epoch_and_eviction,
     ),
     ("provider_cache_soak_random_io", cache::soak_random_io),
+    (
+        "provider_vectored_one_request_per_bounce",
+        vectored::one_request_per_bounce,
+    ),
+    (
+        "provider_vectored_segments_cross_request_boundaries",
+        vectored::segments_cross_request_boundaries,
+    ),
+    (
+        "provider_vectored_error_mid_request",
+        vectored::error_mid_request,
+    ),
+    ("provider_vectored_soak", vectored::soak_vectored_io),
     (
         "provider_signal_term_ends_the_providers_wait",
         term::term_ends_the_providers_wait,

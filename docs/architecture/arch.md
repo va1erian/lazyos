@@ -139,9 +139,13 @@ per-task thread pointer, restored on every context switch.
   lines only latch (`dev::irq`, lock-free). Code holding the FIFO lock must
   never reach a poll point. Nothing switches tasks, so user
   memory a syscall validated stays valid. While a window is open, decoding,
-  deadline expiry, CPU charging (`take_uncharged`) and task selection are
-  deferred to the next scheduler entry outside a window: the next ordinary
-  tick, or a voluntary yield if the syscall parks first.
+  the device bottom half and deadline expiry are deferred to the syscall's
+  return (`task::irqwork::at_syscall_exit`, run when a window opened or
+  i8042 bytes were collected on that CPU; decoding on the boot CPU only;
+  no expiry while tick line 0 is masked, as in the deadline timer's
+  handler), or to an earlier scheduler entry if the syscall parks first. CPU charging
+  (`take_uncharged`) and task selection wait for the next scheduler entry
+  outside a window: the next ordinary tick, or a voluntary yield.
 - Windows open only while an `irqoff` span of the current task is open,
   with interrupts off: inside a syscall, or inside a kernel section
   (`irqoff::kernel_section`: the kernel task's periodic writeback and disk

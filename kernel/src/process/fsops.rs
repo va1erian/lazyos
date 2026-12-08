@@ -305,9 +305,9 @@ fn rename(from: &str, to: &str) -> Result<u64, u64> {
         .map_err(|e| failed(errno_of(e)))
 }
 
-/// Flush the filesystem holding `path` to stable storage. The path must
-/// resolve; the flush is per-mount, so `confd` fsyncs its temporary file before
-/// renaming it over the committed store.
+/// Make `path` durable: a regular file on its own, a directory its whole
+/// filesystem (`fs::vfs_flush`). The path must resolve; `confd` fsyncs its
+/// temporary file before renaming it over the committed store.
 fn fsync(path: &str) -> Result<u64, u64> {
     fs::vfs_flush(Id::current(), path)
         .map(|_| 0)

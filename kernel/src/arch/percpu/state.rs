@@ -57,6 +57,10 @@ pub struct WindowState {
     pub window_ticks: AtomicU64,
     /// Ticks taken in windows that the scheduler has not charged yet.
     pub uncharged: AtomicU64,
+    /// Interrupt work was latched during this CPU's syscall (a window
+    /// opened, i8042 bytes collected) and waits for its return
+    /// (`task::irqwork`).
+    pub deferred: AtomicBool,
 }
 
 /// The wake/preemption bookkeeping (was `task/preempt.rs` globals). All of
@@ -168,6 +172,7 @@ impl WindowState {
         opened: AtomicU64::new(0),
         window_ticks: AtomicU64::new(0),
         uncharged: AtomicU64::new(0),
+        deferred: AtomicBool::new(false),
     };
 }
 

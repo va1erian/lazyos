@@ -47,6 +47,10 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         narrow::rename_leaves_other_files_dirty,
     ),
     (
+        "bcache_native_fsync_commit_is_narrow",
+        narrow::native_fsync_commit_is_narrow,
+    ),
+    (
         "bcache_soak_fsync_beside_writers",
         narrow::soak_fsync_beside_writers,
     ),

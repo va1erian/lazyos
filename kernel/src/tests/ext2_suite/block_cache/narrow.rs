@@ -98,6 +98,71 @@ pub fn rename_leaves_other_files_dirty() -> Result<(), String> {
     Ok(())
 }
 
+/// The native `fsync` (`fs::vfs_flush`, the syscall's path, on the global
+/// table) over `confd`'s commit: write a temporary file, fsync it, rename it
+/// over the store, write and fsync a marker. Each fsync writes its file, not
+/// the other file's dirty blocks, and leaves the volume flagged dirty; a
+/// power cut right after finds the new store and the marker (the rename's
+/// own barrier made the name durable). An fsync of the directory flushes the
+/// whole volume and marks it clean.
+pub fn native_fsync_commit_is_narrow() -> Result<(), String> {
+    task::register_kernel();
+    let disk = formatted(0)?;
+    let (fs, mut vfs) = cached(disk, 512)?;
+    vfs.mkdir(Id::ROOT, "/conf", 0o755).map_err(fs_error)?;
+    write_file(&mut vfs, "/conf/store", &pattern_bytes(7, 4_000))?;
+    vfs.flush(Id::ROOT, "/").map_err(fs_error)?;
+    write_file(&mut vfs, "/bulk", &pattern_bytes(8, BULK_KB * 1024))?;
+    let fresh = pattern_bytes(9, 6_000);
+    write_file(&mut vfs, "/conf/store.tmp", &fresh)?;
+    let previous = crate::fs::install_native_for_test(vfs);
+    let result = native_commit(&fs, disk, &fresh);
+    crate::fs::restore_native_for_test(previous);
+    result?;
+    check_volume(disk, BLOCKS)?;
+    drop(fs);
+    release(disk);
+    release(pooled(1));
+    Ok(())
+}
+
+/// [`native_fsync_commit_is_narrow`]'s steps through the global table.
+fn native_commit(fs: &Arc<Ext2>, disk: &'static FakeDisk, fresh: &[u8]) -> Result<(), String> {
+    use crate::fs::{vfs_create, vfs_flush, vfs_rename, vfs_write};
+    let fsync = |path: &str| vfs_flush(Id::ROOT, path).map_err(fs_error);
+    fsync("/conf/store.tmp")?;
+    vfs_rename(Id::ROOT, "/conf/store.tmp", "/conf/store").map_err(fs_error)?;
+    vfs_create(Id::ROOT, "/conf/seeded", 0o644).map_err(fs_error)?;
+    vfs_write(Id::ROOT, "/conf/seeded", 0, b"seeded\n").map_err(fs_error)?;
+    fsync("/conf/seeded")?;
+    check!(
+        fs.dirty_blocks() >= BULK_KB * 9 / 10,
+        "a file fsync wrote the other file's blocks ({} still dirty)",
+        fs.dirty_blocks()
+    );
+    check!(
+        raw_state(disk) & 1 == 0,
+        "a file fsync marked the volume clean"
+    );
+    let (_, _, mut after) = reboot_copy(disk)?;
+    check!(
+        read_file(&mut after, "/conf/store")? == fresh,
+        "the renamed store is not on the disk"
+    );
+    check!(
+        read_file(&mut after, "/conf/seeded")? == b"seeded\n",
+        "the fsynced marker is not on the disk"
+    );
+    drop(after);
+    fsync("/conf")?;
+    check!(
+        fs.dirty_blocks() == 0,
+        "a directory fsync left blocks dirty"
+    );
+    check!(raw_state(disk) & 1 == 1, "a directory fsync marks it clean");
+    Ok(())
+}
+
 /// Soak: file fsyncs interleaved with appends, overwrites and large
 /// rewrites. Every few rounds the disk is copied as a power cut would leave
 /// it, and each file synced since its last change reads back exactly.

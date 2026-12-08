@@ -57,6 +57,18 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "irqwin_deadline_timer_defers_in_window",
         super::irq_window_deadline::deadline_timer_defers_in_window,
     ),
+    (
+        "irqwin_exit_runs_deferred_work",
+        super::irq_window_deadline::exit_runs_deferred_work,
+    ),
+    (
+        "irqwin_exit_decodes_collected_bytes",
+        super::irq_window_deadline::exit_decodes_collected_bytes,
+    ),
+    (
+        "irqwin_soak_exit_runs_deferred_work",
+        super::irq_window_deadline::soak_exit_runs_deferred_work,
+    ),
 ];
 
 /// One long serial line (`IRQWIN:SERIAL:` and padding), written as a syscall
@@ -133,6 +145,10 @@ pub(in crate::tests) struct Latency {
     pub ticks: u64,
     /// Windows opened.
     pub opened: u64,
+    /// Whether the call left its CPU marked for work at its return
+    /// (`irq_window::take_deferred`, consumed here so no later test's
+    /// syscall runs it).
+    pub deferred: bool,
 }
 
 /// A lone runnable kernel task, so a real tick's `schedule` (after a `nap`)
@@ -168,12 +184,14 @@ pub(in crate::tests) fn in_syscall<R>(nr: u64, f: impl FnOnce() -> R) -> (R, Lat
     // No scheduler runs in the suite to charge the window ticks: drop them,
     // or the next test's scheduler entry would book them to its task.
     let _ = irq_window::take_uncharged();
+    let deferred = irq_window::take_deferred();
     let latency = Latency {
         worst_us: irqoff::max_native_us(nr),
         missed: clock::missed_ticks() - missed,
         window_ticks: irq_window::window_ticks() - window_ticks,
         ticks: task::ticks() - ticks,
         opened: irq_window::opened() - opened,
+        deferred,
     };
     (result, latency)
 }

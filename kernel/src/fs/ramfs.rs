@@ -26,6 +26,7 @@ mod capacity;
 mod links;
 mod node;
 mod nodeio;
+mod slack;
 mod space;
 
 use node::Node;
