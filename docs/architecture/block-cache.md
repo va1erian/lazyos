@@ -14,6 +14,7 @@ with read-ahead on sequential misses.
 | `libs/ext2fs/src/cache/range.rs` | run reads: cached blocks copied, uncached stretches in one request, large files past the cache |
 | `libs/ext2fs/src/read_run.rs` | `read_data`: the block map with a pointer-table memo, runs of contiguous blocks |
 | `libs/ext2fs/src/cache/flush.rs` | writeback: dirty blocks sorted by (phase, block), runs coalesced into vectored requests |
+| `libs/ext2fs/src/cache/trickle.rs` | early writeback at the end of a file write: fresh blocks on a plain volume, file data on a journaled one, a bounded batch at a time |
 | `libs/ext2fs/src/cache/targeted.rs` | writeback of a subset: one file for `fsync`, the blocks one operation changed for a barrier, widened by what they depend on |
 | `libs/ext2fs/src/cache/roles.rs` | the five writeback phases and the metadata map read at mount |
 | `libs/ext2fs/src/cache/memory.rs` | `CacheMemory`/`CachePage` (where pages come from), `CacheConfig`, `HeapMemory` |
@@ -76,8 +77,44 @@ small; an ext2 volume on ATA mounts read-only and uses the cache for reads).
 - **Writeback** writes *every* dirty block, phase by phase, each phase sorted
   by block number and cut into runs of consecutive blocks of at most 256 KiB
   (1 MiB on the host), each run one vectored request. It runs on a commit, when `dirty_limit` (half the cache) blocks are
-  dirty, and when a page is needed and every page is dirty. Nothing else ever
-  writes, which is what makes the phase order hold for every byte on disk.
+  dirty, and when a page is needed and every page is dirty. Apart from the
+  subsets below (a trickle, `fsync`, a barrier), nothing else ever writes,
+  which is what makes the phase order hold for every byte on disk.
+- **Trickle** (`cache/trickle.rs`): once a quarter of the dirty limit is
+  dirty, each file write ends by writing back up to 1 MiB (at most four
+  requests) of early-safe blocks for every 512 KiB newly dirtied since the
+  last trickle, at most four such batches per write, lowest block first: on
+  a plain volume the *Fresh* phase (blocks allocated since their last
+  writeback: data, and new indirect and directory blocks), on a journaled
+  one file data, new or overwritten (which its writeback sends home ahead of
+  every transaction anyway). It runs at the end of the write
+  (`Ext2::write_data`), not inside the cache's `write`: in the middle of an
+  operation a new block may still hold the zeros it was allocated with. A
+  fresh pointer block written early may name a fresh block not on the disk
+  yet, but nothing can make it reachable first: the cache never drops a
+  dirty block, a full writeback writes every fresh block before any other
+  phase, and a subset writeback adds the fresh blocks of every inode it
+  writes (below). A streaming writer therefore does not meet the dirty limit
+  (one write larger than about three quarters of it still does), and the 5 s
+  commit finds about a quarter of it in new blocks. Before, `pkgd` unpacking
+  a package met it once per half a cache and wrote 4096 blocks (16 MiB, 70
+  to 90 requests on a 1 GiB guest) inside one append: about 0.11 s of the
+  volume's gate held on an NVMe host (0.6 s with the image on a SATA disk),
+  with logd, the greeter and busybox waiting behind it. Nothing is trickled
+  while a piecewise snapshot is pending (its pieces write the versions it
+  saw), nor ever on a provider disk, whose writers leave the writeback to
+  the deferred commit (below); a failed request keeps its blocks dirty and
+  is reported by the next commit, without failing the write that started
+  it, and no trickle runs again until a writeback of all it may take
+  succeeds. On a plain
+  volume, data overwritten in place and the volume's own metadata (bitmaps,
+  inode tables, superblock) are not trickled: a writer of those still meets
+  the dirty limit. A block still filling when it is trickled (a file's last
+  data block, an indirect table) is no longer fresh, so its later changes
+  land after the inode's new size, as after any writeback of a streaming
+  writer (the 5 s commit); see "What an interrupted writeback can leave".
+  The image build and the installer (`build_support/os_image.rs`) turn
+  trickling off: nothing waits on them, and they write each block once.
 - **Commit** (`commit.rs`): writeback, then the deferred frees go back to their
   bitmaps, a second writeback, and a device flush.
 
@@ -198,6 +235,7 @@ journaled or uncached volume commits as a whole.
 | every 5 s | `fs::flusher::service` (kernel task loop): commit every mount, volume stays flagged dirty; skipped (retried in 0.1 s) while the VFS is busy. A volume on a provider disk (a USB stick) is skipped: see below |
 | 5 s after a provider volume first needed a writeback | the next user task to return from a syscall commits it (`fs::flusher::deferred_service`, `fs/ext2/deferred.rs`, issue #940): no mount table held; never the kernel task or a provider; an interactive task only 5 s later still |
 | memory pressure | the flusher, with fewer than 1/16 of frames free: commit, then every clean page is given back (a provider volume only gives its clean pages back) |
+| a quarter of the dirty limit dirty | a bounded trickle at the end of a file write: fresh blocks on a plain volume, file data on a journaled one (see "Trickle" above) |
 | dirty limit / cache full | a writeback inside the operation that needed room |
 | unmount (`Ext2` dropped) | commit, `s_state` untouched (as before the cache) |
 
@@ -271,9 +309,10 @@ by a sync after everything is on disk ("clean last"); so any image a crash
 leaves between two syncs mounts as *not cleanly unmounted*, and is logged.
 
 - **Loss window.** Changes since the last commit are lost: at most about 5 s
-  of work (the flusher), less under write pressure (the dirty limit). Before
-  the cache every write was synchronous, so a crash lost at most the operation
-  in flight. A completed `fsync`/`sync` loses nothing.
+  of work (the flusher), less for an overwriting writer (the dirty limit;
+  a streaming writer trickles its new blocks instead, and its metadata waits
+  for the 5 s commit). Before the cache every write was synchronous, so a
+  crash lost at most the operation in flight. A completed `fsync`/`sync` loses nothing.
 - **What an interrupted writeback can leave** (the phases bound it): leaked
   blocks and inodes (marked used, unreachable); free counters in the group
   descriptors and superblock that disagree with the bitmaps; link counts and
@@ -282,7 +321,10 @@ leaves between two syncs mounts as *not cleanly unmounted*, and is logged.
   as an unsupported type), or whose deletion landed ahead of the entry's
   removal (no links, a deletion time); a renamed file under both names (link
   count two, exactly as without the cache); a moved directory under both
-  names, or under its new name with `..` still naming the old parent.
+  names, or under its new name with `..` still naming the old parent; a
+  file whose size covers unsynced data that did not land (zeros, or a hole
+  whose blocks leaked), when a block of it was written back while it was
+  still filling.
 - **What it cannot leave**: a block or inode that is reachable and marked free,
   a block claimed by two inodes, a garbled directory block, or a file showing
   bytes that belonged to another file (or to a deleted one), a renamed file or

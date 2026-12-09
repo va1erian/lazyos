@@ -66,11 +66,14 @@ impl BlockCache {
     /// Write every dirty file-data block home.
     pub(super) fn flush_data(&mut self, io: &dyn BlockIo) -> Result<(), IoError> {
         let order = self.dirty_where(true);
-        self.write_all(io, &order)
+        self.write_all(io, &order)?;
+        // Every data block, the trickle's whole share, landed.
+        self.trickle.written_back();
+        Ok(())
     }
 
     /// Write `order` home, one request per run of consecutive blocks.
-    fn write_all(&mut self, io: &dyn BlockIo, order: &[Entry]) -> Result<(), IoError> {
+    pub(super) fn write_all(&mut self, io: &dyn BlockIo, order: &[Entry]) -> Result<(), IoError> {
         let mut start = 0;
         while start < order.len() {
             io.pace();

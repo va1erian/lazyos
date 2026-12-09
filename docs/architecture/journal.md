@@ -69,6 +69,11 @@ which is what an unjournaled volume always risks. A cache of a few dozen pages
 or more never meets it (`a_tiny_cache_still_commits_consistently` runs four
 and still ends clean).
 
+Before that, a writer trickles: from a quarter of the dirty limit each file
+write ends by writing a bounded batch of dirty data home for every half batch
+it newly dirtied (`cache/trickle.rs`), the same data-first step taken sooner
+and in pieces, so a streaming writer does not meet the limit.
+
 ## Mount and recovery
 
 `Ext2::open` (`journal/replay.rs`, before any cache exists):

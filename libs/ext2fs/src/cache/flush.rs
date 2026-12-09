@@ -20,6 +20,14 @@ impl BlockCache {
     /// Write every dirty block back in phase order. On error the cache keeps
     /// what did not land dirty and reports the device's error.
     pub fn flush(&mut self, io: &dyn BlockIo) -> Result<(), IoError> {
+        let result = self.flush_all(io);
+        if result.is_ok() {
+            self.trickle.written_back();
+        }
+        result
+    }
+
+    fn flush_all(&mut self, io: &dyn BlockIo) -> Result<(), IoError> {
         if self.dirty == 0 {
             return Ok(());
         }

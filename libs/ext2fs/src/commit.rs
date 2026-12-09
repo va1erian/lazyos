@@ -205,6 +205,19 @@ impl Ext2 {
             .is_some_and(|cache| cache.lock().inode_is_fresh(ino))
     }
 
+    /// A file write ended: let the cache write a streaming writer's new
+    /// blocks back early (`cache/trickle.rs`). Only here, between operations,
+    /// does every block hold what its operation left in it.
+    pub(super) fn trickle(&self) {
+        if let Some(cache) = &self.cache {
+            // A failed request is recorded for the next commit to report.
+            let _ = self.with_cache(cache, |cache, io| {
+                cache.trickle(io);
+                Ok(())
+            });
+        }
+    }
+
     /// Begin an operation whose [`Ext2::barrier`]s are narrow: the cache
     /// records the blocks written until the scope ends.
     pub(super) fn op_scope(&self) -> OpScope<'_> {

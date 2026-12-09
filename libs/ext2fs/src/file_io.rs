@@ -97,6 +97,7 @@ impl Ext2 {
         }
         touch(&mut inode, self.now());
         let persisted = self.write_inode(ino, &inode);
+        self.trickle();
         match failure {
             // A short write reports the bytes that landed; the caller's next
             // write sees the failure again with nothing written.

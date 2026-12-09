@@ -13,7 +13,11 @@
 //! a block is needed and every page is dirty. Two things write less than
 //! everything: `fsync` of one file and an operation's barriers ([`targeted`]),
 //! which add what the blocks they write depend on, so the phase order holds
-//! for every byte that reaches the disk.
+//! for every byte that reaches the disk. And once many blocks are dirty, each
+//! file write ends by writing those that may go early (new blocks, which
+//! nothing on the disk can reach yet; on a journaled volume, file data) back
+//! a bounded batch at a time ([`trickle`]), so a streaming writer does not
+//! meet the dirty limit.
 //!
 //! Eviction is CLOCK over clean blocks only: a dirty block is never dropped,
 //! it is written back first. Memory is bounded by `blocks` pages, and a host
@@ -37,6 +41,7 @@ mod piecewise;
 mod range;
 pub mod roles;
 mod targeted;
+mod trickle;
 
 use memory::{CacheConfig, CacheMemory, CachePage};
 use roles::Roles;
@@ -51,12 +56,15 @@ pub struct CacheStats {
     pub readahead: u64,
     /// Blocks read straight into a caller's buffer, past the cache.
     pub bypassed: u64,
-    /// Writebacks (full or targeted), and the requests and blocks they wrote.
+    /// Writebacks (full or targeted), and the requests and blocks they and
+    /// trickles (`trickled`) wrote.
     pub writebacks: u64,
     pub write_requests: u64,
     pub written: u64,
     /// Clean blocks dropped to make room.
     pub evictions: u64,
+    /// Blocks a streaming writer wrote back early ([`trickle`]).
+    pub trickled: u64,
     /// Blocks held now, how many of them are dirty, and pages of memory owned.
     pub cached: usize,
     pub dirty: usize,
@@ -95,6 +103,8 @@ pub(crate) struct BlockCache {
     /// Most pages held at once.
     limit: usize,
     dirty_limit: usize,
+    /// When and how much a writer writes back early ([`trickle`]).
+    trickle: trickle::Trickle,
     /// Blocks per coalesced request.
     max_run: usize,
     readahead: usize,
@@ -135,6 +145,8 @@ pub(crate) struct BlockCache {
 impl BlockCache {
     pub fn new(config: CacheConfig, block_size: u32, blocks_count: u32, roles: Roles) -> Self {
         let block_size = block_size as usize;
+        let dirty_limit = config.dirty_limit.clamp(1, config.blocks.max(1));
+        let max_run = (config.max_request / block_size).max(1);
         BlockCache {
             block_size,
             sectors_per_block: (block_size / SECTOR_SIZE) as u64,
@@ -142,8 +154,9 @@ impl BlockCache {
             roles,
             memory: config.memory,
             limit: config.blocks.max(1),
-            dirty_limit: config.dirty_limit.clamp(1, config.blocks.max(1)),
-            max_run: (config.max_request / block_size).max(1),
+            dirty_limit,
+            trickle: trickle::Trickle::new(config.trickle, dirty_limit, max_run),
+            max_run,
             readahead: config.readahead,
             slots: Vec::new(),
             map: BTreeMap::new(),
@@ -211,9 +224,18 @@ impl BlockCache {
         fresh: bool,
         data: bool,
     ) -> Result<(), IoError> {
-        let index = match self.map.get(&block) {
-            Some(&index) => index,
+        let cached = self.map.get(&block).copied();
+        // A block about to turn dirty, whether it was cached clean (a freed
+        // block reused, read-ahead past a file's end) or not cached at all,
+        // counts toward the next trickle.
+        if cached.is_none_or(|index| !self.slots[index].dirty) {
+            self.trickle.newly_dirtied();
+        }
+        let index = match cached {
+            Some(index) => index,
             None => {
+                // Only a miss relieves: a hit never fails on a writeback (a
+                // file write's closing inode store relies on it).
                 if self.dirty >= self.dirty_limit {
                     self.relieve(io)?; // bound the dirty set before it grows
                 }
@@ -230,6 +252,8 @@ impl BlockCache {
         slot.fresh |= fresh;
         slot.data = data;
         slot.owner = self.owner;
+        self.trickle
+            .eligible_written(self.journal.is_some(), slot.fresh, data);
         if self.tracking > 0 {
             self.touched.insert(block);
         }
