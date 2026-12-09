@@ -155,8 +155,13 @@ class JavaBackendTest(unittest.TestCase):
             if name.endswith("Codec.java"):
                 continue
             lines = text.splitlines()
+            # In an interface a member needs no modifier to be public: every declaration at
+            # the body's indent (the generated code is laid out regularly).
+            interface = any(line.startswith("public interface ") for line in lines)
             for i, line in enumerate(lines):
-                member = line.lstrip().startswith(("public ", "protected ")) or line.startswith("    default ")
+                body = interface and line.startswith("    ") and not line.startswith(("     ", "    }"))
+                member = line.lstrip().startswith(("public ", "protected ")) or (
+                    body and not line.lstrip().startswith(("/", "*", "@")))
                 override = i > 0 and lines[i - 1].strip() == "@Override"
                 signature = re.split(r"[{=]", line, maxsplit=1)[0]
                 if member and not override:
