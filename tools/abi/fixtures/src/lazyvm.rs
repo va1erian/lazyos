@@ -4,7 +4,10 @@
 //! The image (`LAZYOS_LAZYVM=1`, `LAZYOS_LAZYVM_COMMANDS`) holds LazyVM's stage
 //! under `fhs::LAZYVM` and the list at `fhs::LAZYVM_COMMANDS`: one command per
 //! line, `<timeout seconds> <argv[0] hex> <argv[1] hex> ...` (hex, so no
-//! argument needs quoting). Each command runs in order with stdin closed, its
+//! argument needs quoting). A timeout written `<seconds>&` starts the command
+//! in the background, as a shell's `&` does: the next line starts at once, and
+//! `DONE` waits for it (a service and its client, two processes at once; the
+//! lines of each are told apart by their number). Each command runs in order with stdin closed, its
 //! stdout and stderr on separate pipes, in a process group of its own; the
 //! group is killed when the program outlives its timeout, and when its pipes
 //! stay open [`GRACE`] after it exited (a grandchild holding them). Output is
@@ -85,16 +88,24 @@ fn main() {
     let lines: Vec<&str> = list.lines().filter(|line| !line.is_empty()).collect();
     start_broker();
     println!("LAZYVM:INIT:{}", lines.len());
+    let mut background = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         let n = index + 1;
         println!("LAZYVM:CMD:{n}:{}", hex(line.as_bytes()));
         match parse(line) {
-            Ok((timeout, argv)) => run(n, timeout, &argv),
+            Ok((timeout, argv, true)) => {
+                background.push(thread::spawn(move || run(n, timeout, &argv)));
+            }
+            Ok((timeout, argv, false)) => run(n, timeout, &argv),
             Err(reason) => {
                 println!("LAZYVM:FAIL:command {n}: {reason}");
                 std::process::exit(1);
             }
         }
+    }
+    // Each `run` ends by its own timeout, so the joins end too.
+    for command in background {
+        let _ = command.join();
     }
     println!("LAZYVM:DONE");
 }
@@ -122,18 +133,20 @@ fn start_broker() {
     }
 }
 
-/// A list line: the timeout and the decoded arguments.
-fn parse(line: &str) -> Result<(Duration, Vec<Vec<u8>>), String> {
+/// A list line: the timeout, the decoded arguments, and whether it runs in the background.
+fn parse(line: &str) -> Result<(Duration, Vec<Vec<u8>>, bool), String> {
     let mut words = line.split(' ');
-    let seconds: u64 = words
-        .next()
-        .and_then(|word| word.parse().ok())
-        .ok_or("no timeout")?;
+    let first = words.next().ok_or("no timeout")?;
+    let (first, background) = match first.strip_suffix('&') {
+        Some(seconds) => (seconds, true),
+        None => (first, false),
+    };
+    let seconds: u64 = first.parse().map_err(|_| "no timeout")?;
     let argv = words.map(unhex).collect::<Result<Vec<_>, _>>()?;
     if argv.is_empty() {
         return Err("no program".into());
     }
-    Ok((Duration::from_secs(seconds), argv))
+    Ok((Duration::from_secs(seconds), argv, background))
 }
 
 /// Run one command and print its markers.

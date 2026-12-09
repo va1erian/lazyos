@@ -52,7 +52,10 @@ the guest's port 47773 until it has been served.
 `cmds.txt` has one command per line, with LazyOS paths (`/system/lazyvm/bin/lazyvm
 -Xbootclasspath:/system/lazyvm/lib/lazyrt -cp /system/lazyvm/tests s1.Hello`),
 split like a POSIX shell (`shlex`; blank lines and `#` comments skipped; an
-unbalanced quote is an error naming its line). The tool builds the `lazyvm`
+unbalanced quote is an error naming its line). A last word `&` starts the
+command in the background, as a shell does: the next line starts at once, the
+two run together (LazyVM's two-process Messenger test: a service and its
+client), and the boot ends only after every command did. The tool builds the `lazyvm`
 ABI fixture (`tools/abi/fixtures/src/lazyvm.rs`) and an image whose boot is
 that fixture, with the stage and the command list (`LAZYOS_LAZYVM_COMMANDS`,
 at `fhs::LAZYVM_COMMANDS`) on a fresh 256 MiB OS volume, and copies it to

@@ -9,7 +9,9 @@ LazyVM's test tool stages its VM, class library and tests (``LAZYOS_LAZYVM_STAGE
 
 ``FILE`` holds one command per line, with LazyOS paths (``/system/lazyvm/bin/lazyvm -cp
 /system/lazyvm/tests s1.Hello``); words split as a POSIX shell would (``shlex``), blank lines
-and ``#`` comments are skipped. The tool
+and ``#`` comments are skipped. A last word ``&`` starts the command in the background, as a
+shell does: the next line starts at once, both run together (a service and its client in two
+processes), and the boot waits for every command before it ends. The tool
 
 1. removes the ``N.stdout``, ``N.stderr`` and ``N.exit`` files a previous run left in ``DIR``
    and writes the hex command list the ``lazyvm`` ABI fixture reads (``DIR/commands.list``);
@@ -71,9 +73,12 @@ def read_commands(path: Path) -> list[list[str]]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         try:
-            commands.append(shlex.split(line))
+            argv = shlex.split(line)
         except ValueError as error:
             raise ValueError(f"{path}:{number}: {error}: {line}") from None
+        if argv == ["&"]:
+            raise ValueError(f"{path}:{number}: no program before &: {line}")
+        commands.append(argv)
     return commands
 
 
