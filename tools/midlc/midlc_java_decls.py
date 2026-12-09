@@ -111,7 +111,7 @@ def emit_topics(names: Names) -> str:
         body += [""] + javadoc(t.doc or f"`{t.source}`.", "    ")
         body += [
             f"    public static lazy.msg.Topic<{payload}> {name}({signature}) {{",
-            f"        return new lazy.msg.Topic<>(TopicNames.name({java_string(t.name)}{values}), {qos}, {retained}, {codec});",
+            f"        return TopicAccess.topic(TopicNames.name({java_string(t.name)}{values}), {qos}, {retained}, {codec});",
             "    }",
         ]
         if params:
@@ -119,7 +119,7 @@ def emit_topics(names: Names) -> str:
                 "",
                 f"    /** `{t.source}` with a null value for any segment: a wildcard. */",
                 f"    public static lazy.msg.TopicFilter<{payload}> {name}Filter({signature}) {{",
-                f"        return new lazy.msg.TopicFilter<>(TopicNames.filter({java_string(t.name)}{values}), {qos}, {codec});",
+                f"        return TopicAccess.filter(TopicNames.filter({java_string(t.name)}{values}), {qos}, {codec});",
                 "    }",
             ]
     body.append("}")

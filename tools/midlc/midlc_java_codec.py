@@ -44,7 +44,7 @@ def write_lines(names: Names, ty: Type, fid: str, value: str, label: str, pad: s
     kind = object_kind(ty)
     need = f'Wire.need({value}, "{label}")'
     if kind == "channel":
-        return [f"{pad}w.handle({fid}, Listeners.local({need}, {names.codec_of(ty.args[0].name)}::deliver));"]
+        return [f"{pad}w.handle({fid}, Channels.local({need}, {names.codec_of(ty.args[0].name)}::deliver));"]
     if kind == "buffer":
         return [f"{pad}w.buffer({fid}, {value});"]
     if ty.enum or ty.name in names.enums:
