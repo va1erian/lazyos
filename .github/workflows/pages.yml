@@ -105,6 +105,24 @@ jobs:
           SITE_REF: ${{ github.event.repository.default_branch }}
         run: python tools/site/build.py --strict
 
+      # LazyOS in the browser (QEMU on WebAssembly), served at <site>/try/. The
+      # ~100 MiB bundle is built outside CI (tools/web/build.py: a QEMU-wasm
+      # compile and a provisioning boot) and published as the `web-try` release
+      # asset. Pages sends no custom headers, so the bundle carries coi-sw.js,
+      # a service worker that adds COOP/COEP and gunzips the *.gz files.
+      # Best effort: without the asset the site simply has no /try/.
+      - name: Fetch the in-browser demo (best effort)
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/site/try
+          gh release download web-try -R "${GITHUB_REPOSITORY}" -p lazyos-web-try.tar.gz -O - \
+            | tar -xz -C target/site/try
+          ls -la target/site/try
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: target/site
