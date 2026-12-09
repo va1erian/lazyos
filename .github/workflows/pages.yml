@@ -112,21 +112,24 @@ jobs:
       # custom headers, so the bundle carries its own service worker
       # (coi-sw.js) that adds COOP/COEP and gunzips the *.gz files.
       # Only the bundle with this digest is published: a new upload needs a
-      # new digest here, reviewed like any other change. Best effort: without
-      # a matching asset the site simply has no /try/.
+      # new digest here, reviewed like any other change. Each upload is named
+      # after its digest (lazyos-web-try-<first 12 hex>.tar.gz), so the bundle
+      # main serves stays in the release until the change that replaces it is
+      # merged. Best effort: without a matching asset the site has no /try/.
       - name: Fetch the in-browser demo (best effort)
         continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          WEB_TRY_SHA256: 16af3d9fcd70bbbbe9db609f5da630c1e6baf1c787320f21e978a4112d979704
+          WEB_TRY_SHA256: dd7d547b866d07e461aae0d861b6075e86f5e0aa5b725842f1db0a195837c26e
         run: |
           set -euo pipefail
           scratch=$(mktemp -d)
-          gh release download web-try -R "${GITHUB_REPOSITORY}" -p lazyos-web-try.tar.gz -D "${scratch}"
-          echo "${WEB_TRY_SHA256}  ${scratch}/lazyos-web-try.tar.gz" | sha256sum -c -
+          asset="lazyos-web-try-${WEB_TRY_SHA256:0:12}.tar.gz"
+          gh release download web-try -R "${GITHUB_REPOSITORY}" -p "${asset}" -D "${scratch}"
+          echo "${WEB_TRY_SHA256}  ${scratch}/${asset}" | sha256sum -c -
           mkdir "${scratch}/try"
-          tar -xzf "${scratch}/lazyos-web-try.tar.gz" -C "${scratch}/try"
+          tar -xzf "${scratch}/${asset}" -C "${scratch}/try"
           # Moved in only once whole: a failure above leaves no partial /try/.
           mv "${scratch}/try" target/site/try
           ls -la target/site/try
