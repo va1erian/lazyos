@@ -53,7 +53,8 @@ pub struct CacheConfig {
     /// Most blocks held at once; each takes one page of `memory`.
     pub blocks: usize,
     /// Dirty blocks that trigger a full ordered writeback. Bounds both the
-    /// work lost to a crash and the stall a writer can meet.
+    /// work lost to a crash and the stall a writer can meet; a writer
+    /// trickles its new blocks back from a quarter of it (`cache/trickle.rs`).
     pub dirty_limit: usize,
     /// Largest single device request the writeback and read-ahead build, in
     /// bytes. The driver may split it further.
@@ -63,6 +64,10 @@ pub struct CacheConfig {
     pub readahead: usize,
     /// Log metadata commits in the volume's journal when it has one.
     pub journal: bool,
+    /// Let a writer write its new blocks back early (`cache/trickle.rs`).
+    /// Off for a volume whose writers must not wait for its disk unless the
+    /// dirty limit leaves no choice (the kernel's provider disks).
+    pub trickle: bool,
     pub memory: Box<dyn CacheMemory>,
 }
 
@@ -82,6 +87,7 @@ impl CacheConfig {
             max_request: 256 * 1024,
             readahead: 64,
             journal: true,
+            trickle: true,
             memory,
         }
     }

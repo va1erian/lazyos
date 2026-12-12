@@ -250,6 +250,7 @@ fn bench_volume_breakdown() {
     println!("BENCH format: {:.2}s", started.elapsed().as_secs_f64());
     let mut config = ext2fs::CacheConfig::heap(16 * 1024);
     config.max_request = 1 << 20;
+    config.trickle = false; // as `os_image::open_cached`
     let volume = ext2fs::Ext2::open_cached(Box::new(io), crate::os_image::now, config).unwrap();
     let started = Instant::now();
     crate::os_image::write_volume(&volume, None, &layout, &files, 1_700_000_000).unwrap();

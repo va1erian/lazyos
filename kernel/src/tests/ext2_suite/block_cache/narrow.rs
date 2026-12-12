@@ -10,6 +10,11 @@ use crate::fs::vfs::{Node, READ};
 
 /// Dirty bytes of a file nobody syncs, in 1 KiB blocks.
 const BULK_KB: usize = 150;
+/// Cache pages for the tests that keep the bulk dirty: a writer trickles
+/// new blocks back from an eighth of the pages (`cache/trickle.rs`), so this
+/// keeps the bulk under that mark and every one of its blocks still dirty
+/// for the fsync or rename to (not) write.
+const NARROW_PAGES: usize = 2048;
 
 fn node_of(vfs: &mut Vfs, path: &str) -> Result<Node, String> {
     vfs.open_node(Id::ROOT, path, READ)
@@ -22,7 +27,7 @@ fn node_of(vfs: &mut Vfs, path: &str) -> Result<Node, String> {
 pub fn fsync_file_leaves_other_files_dirty() -> Result<(), String> {
     task::register_kernel();
     let disk = formatted(0)?;
-    let (fs, mut vfs) = cached(disk, 512)?;
+    let (fs, mut vfs) = cached(disk, NARROW_PAGES)?;
     write_file(&mut vfs, "/small", &pattern_bytes(1, 3_000))?;
     vfs.flush(Id::ROOT, "/small").map_err(fs_error)?;
     check!(
@@ -70,7 +75,7 @@ pub fn fsync_file_leaves_other_files_dirty() -> Result<(), String> {
 pub fn rename_leaves_other_files_dirty() -> Result<(), String> {
     task::register_kernel();
     let disk = formatted(0)?;
-    let (fs, mut vfs) = cached(disk, 512)?;
+    let (fs, mut vfs) = cached(disk, NARROW_PAGES)?;
     let data = pattern_bytes(5, 9_000);
     vfs.mkdir(Id::ROOT, "/d", 0o755).map_err(fs_error)?;
     write_file(&mut vfs, "/d/tmp", &data)?;
@@ -108,7 +113,7 @@ pub fn rename_leaves_other_files_dirty() -> Result<(), String> {
 pub fn native_fsync_commit_is_narrow() -> Result<(), String> {
     task::register_kernel();
     let disk = formatted(0)?;
-    let (fs, mut vfs) = cached(disk, 512)?;
+    let (fs, mut vfs) = cached(disk, NARROW_PAGES)?;
     vfs.mkdir(Id::ROOT, "/conf", 0o755).map_err(fs_error)?;
     write_file(&mut vfs, "/conf/store", &pattern_bytes(7, 4_000))?;
     vfs.flush(Id::ROOT, "/").map_err(fs_error)?;

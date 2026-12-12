@@ -18,6 +18,7 @@ mod fsync;
 mod latency;
 mod narrow;
 mod soak;
+mod trickle;
 mod virtio;
 
 pub(in crate::tests) const CASES: &[(&str, Test)] = &[
@@ -85,6 +86,16 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "bcache_soak_fsync_outside_the_gate",
         fsync::soak_fsync_outside_the_gate,
     ),
+    ("bcache_stream_trickles", trickle::stream_trickles),
+    (
+        "bcache_read_your_writes_through_a_trickle",
+        trickle::read_your_writes_through_a_trickle,
+    ),
+    (
+        "bcache_provider_volume_does_not_trickle",
+        trickle::provider_volume_does_not_trickle,
+    ),
+    ("bcache_soak_trickle_streams", trickle::soak_trickle_streams),
     ("bcache_soak_block_ops", soak::block_ops),
     ("bcache_soak_remount_cycles", soak::remount_cycles),
     (
@@ -170,7 +181,11 @@ fn read_file(vfs: &mut Vfs, path: &str) -> Result<Vec<u8>, String> {
 pub fn read_your_writes_and_fsync() -> Result<(), String> {
     task::register_kernel();
     let disk = formatted(0)?;
-    let (fs, mut vfs) = cached(disk, 256)?;
+    // A limit, not an allocation: the volume's 1024 blocks are all it can
+    // hold, and with 8192 the writes stay under the mark from which a writer
+    // trickles (a quarter of the dirty limit, `cache/trickle.rs`), so all of
+    // them are still in the cache below.
+    let (fs, mut vfs) = cached(disk, 8192)?;
     let files: Vec<(String, Vec<u8>)> = (0..12u32)
         .map(|n| (format!("/f{n}"), pattern_bytes(n, 1 + n as usize * 9_000)))
         .collect();

@@ -326,10 +326,12 @@ pub(crate) fn volume_error(what: &str, error: Ext2Error) -> String {
 
 /// Mount the OS volume for writing through a 64 MiB block cache: the build
 /// then writes each block once, in large requests, instead of rewriting the
-/// bitmaps and counters for every block it allocates.
+/// bitmaps and counters for every block it allocates. No trickle: nothing
+/// waits on the volume, and a new block written early may be written again.
 pub fn open_cached(io: FileIo) -> Result<Ext2, String> {
     let mut config = ext2fs::CacheConfig::heap(16 * 1024);
     config.max_request = 1 << 20;
+    config.trickle = false;
     Ext2::open_cached(Box::new(io), now, config).map_err(|e| volume_error("open", e))
 }
 

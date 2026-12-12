@@ -94,7 +94,12 @@ impl Ext2 {
         let shared = volio::VolumeIo::new(device);
         let io = Box::new(volio::SharedIo(shared.clone()));
         let mut volume = match config {
-            Some(config) => ext2fs::Ext2::open_cached(io, super::vfs::now, config)?,
+            Some(mut config) => {
+                // A provider disk's writers leave its writeback to the
+                // deferred commit (`ext2/deferred.rs`): no early writes.
+                config.trickle = !defer;
+                ext2fs::Ext2::open_cached(io, super::vfs::now, config)?
+            }
             None => ext2fs::Ext2::open(io, super::vfs::now)?,
         };
         volume.set_pause(volio::pause_hook(&shared));
