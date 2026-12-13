@@ -27,9 +27,10 @@
 //!   missing);
 //! - `LAZYVM:DONE` after the last, or `LAZYVM:FAIL:<reason>`.
 //!
-//! This fixture is the boot program, so nothing else starts `messengerd`; it
-//! starts it first, as `init` does, so a program's topics reach the broker
-//! (`lazy.msg` on LazyOS). An image without it runs the commands without one.
+//! This fixture is the boot program, so nothing else starts the services; it
+//! starts `messengerd`, `clipboardd` and `mimed` first, as `init` does, so a
+//! program's topics reach the broker and `lazy.os` reaches the clipboard and
+//! the file-type registry. An image without one runs the commands without it.
 
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -86,7 +87,7 @@ fn main() {
         }
     };
     let lines: Vec<&str> = list.lines().filter(|line| !line.is_empty()).collect();
-    start_broker();
+    start_services();
     println!("LAZYVM:INIT:{}", lines.len());
     let mut background = Vec::new();
     for (index, line) in lines.iter().enumerate() {
@@ -110,26 +111,32 @@ fn main() {
     println!("LAZYVM:DONE");
 }
 
-/// Starts `messengerd`, which runs for the rest of the boot: a native
-/// program, so through LazyOS's own spawn, as `init` starts it (a Linux
-/// `execve` leaves it without its heap). Its streams go to `/dev/null`: a
-/// line of its own in the middle of a marker on the console would corrupt
-/// it. A program that needs it waits in the kernel for its names to register
-/// (`lazy.msg` resolves with a bound), so nothing waits here.
-fn start_broker() {
+/// The services a boot without `init` still gives LazyVM's programs, which
+/// need no session: the topics broker, the clipboard and the file-type
+/// registry (`lazy.msg` and `lazy.os` on LazyOS).
+const SERVICES: [&str; 3] = [fhs::bin::MESSENGERD, fhs::bin::CLIPBOARDD, fhs::bin::MIMED];
+
+/// Starts [`SERVICES`], which run for the rest of the boot: native programs,
+/// so through LazyOS's own spawn, as `init` starts them (a Linux `execve`
+/// leaves them without their heap). Their streams go to `/dev/null`: a line of
+/// their own in the middle of a marker on the console would corrupt it. Each
+/// registers its name within milliseconds, long before a VM has started.
+fn start_services() {
     let null = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open("/dev/null");
     let Ok(null) = null else {
-        println!("lazyvm: no /dev/null: topics have no broker");
+        println!("lazyvm: no /dev/null: no services started");
         return;
     };
     let stdio = [Some(null.as_raw_fd()); 3];
-    let path = fhs::bin::MESSENGERD;
-    let cred = SpawnCred::Inherit;
-    if let Err(code) = spawnv_stdio(path, &[path], &[], Personality::Native, cred, Some(stdio)) {
-        println!("lazyvm: no messengerd ({code}): topics have no broker");
+    for path in SERVICES {
+        let cred = SpawnCred::Inherit;
+        if let Err(code) = spawnv_stdio(path, &[path], &[], Personality::Native, cred, Some(stdio))
+        {
+            println!("lazyvm: no {path} ({code})");
+        }
     }
 }
 
