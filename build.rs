@@ -219,8 +219,7 @@ fn main() {
     files.add_file(fhs::bin::CLIPBOARDD, PathBuf::from(clipboardd));
     // The MIME database and open-with registry (issue #116), started by `init`
     // or by LazyVM's test boot (the `lazyvm` fixture, for `lazy.os.Open`).
-    let lazyvm = std::env::var_os("LAZYOS_LAZYVM").as_deref() == Some(std::ffi::OsStr::new("1"));
-    if services || lazyvm {
+    if services || linuxapps_embed::lazyvm::enabled() {
         let mimed =
             std::env::var_os("CARGO_BIN_FILE_USER_mimed").expect("user mimed artifact not found");
         files.add_file(fhs::bin::MIMED, PathBuf::from(mimed));
