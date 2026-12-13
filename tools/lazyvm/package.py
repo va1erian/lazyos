@@ -46,24 +46,33 @@ def toml_list(values: set[str]) -> str:
     """A sorted TOML array of strings, one per line."""
     if not values:
         return "[]"
-    return "[\n" + "".join(f'    "{v}",\n' for v in sorted(values)) + "]"
+    return "[\n" + "".join(f"    {toml_string(v)},\n" for v in sorted(values)) + "]"
+
+
+def toml_string(value: str) -> str:
+    """`value` as a TOML basic string: quotes, backslashes and control characters escaped."""
+    out = []
+    for c in value:
+        if c in '"\\':
+            out.append("\\" + c)
+        elif ord(c) < 0x20 or ord(c) == 0x7F:
+            out.append(f"\\u{ord(c):04X}")
+        else:
+            out.append(c)
+    return '"' + "".join(out) + '"'
 
 
 def manifest(args: argparse.Namespace, found: grants_of.Grants) -> str:
     """`manifest.toml` for the app: the CLI's names, the jar's grants."""
-    quoted = {k: v.replace("\\", "\\\\").replace('"', '\\"') for k, v in (
-        ("name", args.name), ("description", args.description), ("author", args.author))}
+    app = (("name", args.name), ("system_name", args.system_name), ("author", args.author),
+           ("version", args.version), ("description", args.description),
+           ("category", args.category))
     return (
         "# Written by tools/lazyvm/package.py: grants from the jar's calls.\n\n"
         "[app]\n"
-        f'name = "{quoted["name"]}"\n'
-        f'system_name = "{args.system_name}"\n'
-        f'author = "{quoted["author"]}"\n'
-        f'version = "{args.version}"\n'
-        f'description = "{quoted["description"]}"\n'
-        f'category = "{args.category}"\n\n'
+        + "".join(f"{key} = {toml_string(value)}\n" for key, value in app) + "\n"
         "[entry]\n"
-        f'binary = "resources/{args.jar.name}"\n'
+        f"binary = {toml_string('resources/' + args.jar.name)}\n"
         'abi = "lazyvm"\n\n'
         "[permissions]\n"
         f"interfaces = {toml_list(found.interfaces)}\n"

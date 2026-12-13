@@ -165,6 +165,20 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(manifest["permissions"]["interfaces"], ["os.lazy.healthd.v1"])
             self.assertEqual(manifest["permissions"]["topics"], ["subscribe:system/health/+"])
 
+    def test_every_manifest_string_is_quoted(self):
+        args = package.parse(["--jar", 'my"app.jar', "--out", "o.lzp", "--system-name",
+                              'os.lazy.x"\nevil = 1', "--version", "1\\0",
+                              "--category", 'a"b', "--description", "two\nlines"])
+        found = package.grants_of.Grants(interfaces={'x"y'})
+        manifest = tomllib.loads(package.manifest(args, found))
+        self.assertEqual(manifest["app"]["system_name"], 'os.lazy.x"\nevil = 1')
+        self.assertEqual(manifest["app"]["version"], "1\\0")
+        self.assertEqual(manifest["app"]["category"], 'a"b')
+        self.assertEqual(manifest["app"]["description"], "two\nlines")
+        self.assertNotIn("evil", manifest["app"])
+        self.assertEqual(manifest["entry"]["binary"], 'resources/my"app.jar')
+        self.assertEqual(manifest["permissions"]["interfaces"], ['x"y'])
+
     def test_a_bad_jar_fails_cleanly(self):
         with tempfile.TemporaryDirectory() as d:
             bad = Path(d) / "bad.jar"
