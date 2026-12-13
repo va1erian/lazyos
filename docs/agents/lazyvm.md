@@ -139,6 +139,34 @@ python tools/screenshot/qemu_session.py --image target/lazyos.img --out shots/wr
 
 LazyVM's `docs/ui-writer.md` compares it with LazyWriter: size and start-up.
 
+## Packaging a LazyVM app (LOS-04)
+
+`tools/lazyvm/package.py` makes an `.lzp` from a jar, Java or Siesta, for
+`abi = "lazyvm"`. Its grants come from the jar: `grants.py` reads which
+generated Messenger classes the app calls, directly or through LazyVM's
+`lazy.os` in `lazy-api.jar` (`classrefs.py` follows the app's references
+into that library, never into generated code), and names them with midlc's
+own Java naming:
+
+- `connect` on an interface's class grants the interface;
+- `publish` on it grants nothing (an app serves under its own
+  `app.<system_name>.` names), but the interface's topics are then the app's
+  to publish;
+- a topic factory is `subscribe:<pattern>`, or `publish:<pattern>` for an
+  interface the app serves; its own `app/<system_name>/` needs no rule;
+- any `lazy.ui` class adds the display, cursor, input and clipboard
+  interfaces a window uses.
+
+```bash
+python tools/lazyvm/package.py --jar notes.jar --system-name os.lazy.notesj \
+    --name "Notes (LazyVM)" --out target/pkg/notes.lzp     # --idl app.midl for its own services
+python tools/lazyvm/package.py --jar notes.jar --system-name os.lazy.notesj --grants
+python tools/lazyvm/test_package.py                        # hand-made class files, no JDK
+```
+
+`lazy-api.jar` is read from the LazyVM stage (`--api`). LazyVM's
+`tools/package_test.py` checks the grants of a real Java and Siesta jar.
+
 <!-- lazyvm-rules:begin -->
 ## Shared rules for LazyVM work
 
