@@ -150,8 +150,10 @@ own Java naming:
 
 - `connect` on an interface's class grants the interface;
 - `publish` on it grants nothing (an app serves under its own
-  `app.<system_name>.` names), but the interface's topics are then the app's
-  to publish;
+  `app.<system_name>.<name>` names), but the interface must be one of the
+  app's own, `<system_name>.<name>.vN`, as the kernel requires
+  (`kernel/src/ipc/policy.rs`; anything else is refused when packaging), and
+  its topics are then the app's to publish;
 - a topic factory is `subscribe:<pattern>`, or `publish:<pattern>` for an
   interface the app serves; its own `app/<system_name>/` needs no rule;
 - any `lazy.ui` class adds the display, cursor, input and clipboard

@@ -5,8 +5,11 @@ same class's `publish` serving it, and a `<Base>Topics` class with one factory p
 topic. So the calls an app makes say what its manifest needs:
 
 * `connect` on an interface's class: the interface, in `permissions.interfaces`;
-* `publish` on it: nothing (an app serves only under its own `app.<system_name>.` names,
-  which need no rule), but the interface's topics are then the app's to publish;
+* `publish` on it: nothing, since an app serves under its own `app.<system_name>.<name>`
+  names, which need no rule; but the kernel lets it advertise only interfaces of its own
+  domain, `<system_name>.<name>.vN` (`kernel/src/ipc/policy.rs`), so serving any other is a
+  `GrantError` here rather than a refusal at run time. The interface's topics are then the
+  app's to publish;
 * a topic factory: `subscribe:<pattern>`, or `publish:<pattern>` when the app serves the
   interface that declares the topic; a topic in the app's own `app/<system_name>/` needs none;
 * any `lazy.ui` class: the display, cursor, input and clipboard interfaces every window uses.
@@ -16,6 +19,7 @@ The class names come from midlc's own Java naming, so the two cannot disagree.
 
 from __future__ import annotations
 
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,6 +44,10 @@ class Use:
     kind: str  # "connect", "publish" or "topic"
     interface: str
     topic: str = ""
+
+
+class GrantError(Exception):
+    """An app that could not run as packaged."""
 
 
 @dataclass
@@ -78,6 +86,10 @@ def grants(methods: set[tuple[str, str]], table: dict[tuple[str, str], Use],
     found = [table[m] for m in methods if m in table]
     out = Grants()
     out.serves = {u.interface for u in found if u.kind == "publish"}
+    foreign = sorted(i for i in out.serves if not own_interface(i, system_name))
+    if foreign:
+        raise GrantError(f"{system_name} serves {', '.join(foreign)}; an app may serve only "
+                         f"its own interfaces, {system_name}.<name>.v<N>")
     out.interfaces = {u.interface for u in found if u.kind == "connect"}
     own = f"app/{system_name}/"
     for use in found:
@@ -87,3 +99,11 @@ def grants(methods: set[tuple[str, str]], table: dict[tuple[str, str], Use],
     if any(cls.startswith(UI_PACKAGE) for cls, _ in methods):
         out.interfaces |= set(UI)
     return out
+
+
+def own_interface(interface: str, system_name: str) -> bool:
+    """Whether `interface` is `<system_name>.<name>.vN`, one the app may advertise."""
+    rest = interface.removeprefix(f"{system_name}.")
+    parts = rest.split(".")
+    return (rest != interface and len(parts) == 2 and parts[0] != ""
+            and re.fullmatch(r"v[0-9]+", parts[1]) is not None)

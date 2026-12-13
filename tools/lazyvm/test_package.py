@@ -23,6 +23,17 @@ import package  # noqa: E402
 
 HEALTH = "os/lazy/healthd/v1/Healthd"
 NOTIFY = "os/lazy/notify/v1/Notify"
+STORE = "os/lazy/demo/store/v1/Store"
+# An app's own interface: served under its own name, one topic of its own, one shared.
+STORE_IDL = """
+service "app.os.lazy.demo.store" implements os.lazy.demo.store.v1;
+interface os.lazy.demo.store.v1 {
+    method Get(key: String = 1) -> (value: String = 1);
+    struct Change { key: String = 1 }
+    topic "app/os.lazy.demo/changed" : Change qos=latest;
+    topic "session/{session}/shared" : Change qos=latest;
+}
+"""
 
 
 def utf8(text: str) -> bytes:
@@ -89,7 +100,9 @@ class GrantTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             app_jar = jar(Path(d) / "app.jar", app)
             api_jar = jar(Path(d) / "lazy-api.jar", api or {})
-            return package.app_grants(app_jar, api_jar, [], system_name)
+            idl = Path(d) / "store.midl"
+            idl.write_text(STORE_IDL, encoding="utf-8")
+            return package.app_grants(app_jar, api_jar, [idl], system_name)
 
     def test_connect_is_an_interface(self):
         g = self.grants({"a/Main": class_file("a/Main", [(HEALTH, "connect")])})
@@ -99,11 +112,23 @@ class GrantTests(unittest.TestCase):
     def test_a_topic_is_subscribed_unless_served(self):
         sub = self.grants({"a/Main": class_file("a/Main", [(f"{HEALTH}Topics", "systemHealthFilter")])})
         self.assertEqual(sub.topics, {"subscribe:system/health/+"})
-        pub = self.grants({"a/Main": class_file("a/Main", [(HEALTH, "publish"),
-                                                           (f"{HEALTH}Topics", "systemHealth")])})
-        self.assertEqual(pub.topics, {"publish:system/health/+"})
-        self.assertEqual(pub.serves, {"os.lazy.healthd.v1"})
+        pub = self.grants({"a/Main": class_file("a/Main", [
+            (STORE, "publish"), (f"{STORE}Topics", "sessionShared"),
+            (f"{STORE}Topics", "appOsLazyDemoChanged")])})
+        self.assertEqual(pub.topics, {"publish:session/+/shared"})
+        self.assertEqual(pub.serves, {"os.lazy.demo.store.v1"})
         self.assertEqual(pub.interfaces, set())
+
+    def test_only_an_own_interface_is_served(self):
+        with self.assertRaises(package.grants_of.GrantError):
+            self.grants({"a/Main": class_file("a/Main", [(HEALTH, "publish")])})
+        with self.assertRaises(package.grants_of.GrantError):
+            self.grants({"a/Main": class_file("a/Main", [(STORE, "publish")])}, None, "os.lazy.other")
+        own = package.grants_of.own_interface
+        self.assertTrue(own("os.lazy.demo.store.v1", "os.lazy.demo"))
+        for name in ("os.lazy.demo.v1", "os.lazy.demo.a.b.v1", "os.lazy.demox.store.v1",
+                     "os.lazy.demo.store.x1", "os.lazy.demo..v1"):
+            self.assertFalse(own(name, "os.lazy.demo"), name)
 
     def test_through_lazy_os(self):
         api = {"lazy/os/Notification": class_file("lazy/os/Notification", [(NOTIFY, "connect")]),
