@@ -17,9 +17,10 @@ use std::path::{Path, PathBuf};
 use crate::os_image::{Sink, Source};
 
 /// The core packages of LazyVM's desktop apps (LOS-02): LazyWriter in Java
-/// (`xui-app/packages/writerj`) and Notes (`notesj`), which an image ships when it embeds
-/// LazyVM on the desktop ([`ui_apps`]).
-pub const APP_SHORTS: [&str; 2] = ["writerj", "notesj"];
+/// (`xui-app/packages/writerj`), Notes (`notesj`) and the runner that opens `.jar` files
+/// (`jarrun`, LOS-04), which an image ships when it embeds LazyVM on the desktop
+/// ([`ui_apps`]).
+pub const APP_SHORTS: [&str; 3] = ["writerj", "notesj", "jarrun"];
 
 /// Whether the image ships LazyVM's desktop apps: `LAZYOS_LAZYVM=1` on a desktop image.
 pub fn ui_apps(desktop: bool) -> bool {

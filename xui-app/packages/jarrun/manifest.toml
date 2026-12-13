@@ -1,0 +1,34 @@
+# Run with LazyVM: opens a `.jar` file. LazyVM's `samples/jarrun`, whose jar's
+# manifest says `LazyVM-Run: argument`, so `lazyvm-ui` runs the jar it is opened
+# with in its place (LazyVM docs/os.md); started from the menu with no jar, it
+# shows a window saying so. Packaged by `tools/xui/core_packages.py` from the
+# LazyVM stage (`apps/jarrun.jar`; docs/agents/lazyvm.md).
+#
+# The opened jar runs under this package's label with these grants and no more:
+# a window, the pointer and the keyboard. A jar that needs more is packaged as
+# an app of its own (`tools/lazyvm/package.py`).
+
+[app]
+name = "Run with LazyVM"
+system_name = "os.lazy.jarrun"
+author = "LazyOS"
+version = "0.1.0"
+description = "Run a .jar file on LazyVM, with a window and nothing more"
+category = "utilities"
+
+[entry]
+binary = "resources/jarrun.jar"
+abi = "lazyvm"
+autostart = false
+
+# `mimed` maps the `.jar` extension (a manifest cannot name it).
+[[mime]]
+type = "application/java-archive"
+verbs = ["open"]
+
+[permissions]
+interfaces = [
+    "os.lazy.display.v1",
+    "os.lazy.display.cursor.v1",
+    "os.lazy.input.v1",
+]

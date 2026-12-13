@@ -169,6 +169,22 @@ python tools/lazyvm/test_package.py                        # hand-made class fil
 `lazy-api.jar` is read from the LazyVM stage (`--api`). LazyVM's
 `tools/package_test.py` checks the grants of a real Java and Siesta jar.
 
+### Opening a `.jar` file
+
+`mimed` types `*.jar` as `application/java-archive`, which the core package
+`os.lazy.jarrun` (`xui-app/packages/jarrun`, "Run with LazyVM") opens. Its
+jar is LazyVM's `samples/jarrun`, whose manifest says `LazyVM-Run: argument`:
+`lazyvm-ui` then runs the `.jar` file named by its first argument instead of
+itself (LazyVM `crates/launcher/src/jarfile.rs`). `init` needs nothing new:
+it starts the runner like any LazyVM app, under the runner's own label, and
+appends the opened file. So an opened jar gets the runner's grants (a window,
+the pointer and the keyboard) and nothing more; a program that needs a service
+is packaged with `package.py`. A runner never runs another runner, and started
+from the menu (no jar) the runner shows a window that says how it is used.
+
+The S10 desktop session is `tools/screenshot/examples/lazyvm_s10.json`; its
+first step's note gives the build and the `--fail-on` patterns.
+
 <!-- lazyvm-rules:begin -->
 ## Shared rules for LazyVM work
 
