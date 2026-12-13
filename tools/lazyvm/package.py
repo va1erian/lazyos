@@ -119,7 +119,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(f"package: {build(args, found)}")
         return 0
-    except (classrefs.ClassError, grants_of.MidlError, pkg_build.BuildError, OSError) as error:
+    except (classrefs.ClassError, grants_of.GrantError, grants_of.MidlError, pkg_build.BuildError,
+            OSError) as error:
         print(f"package: {error}", file=sys.stderr)
         return 1
 
