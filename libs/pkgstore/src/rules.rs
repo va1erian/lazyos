@@ -11,8 +11,9 @@
 //! * **Interfaces.** `interfaces = ["os.lazy.display.v1"]` allows every method
 //!   of the interface and the *resolution* of the names it is served under (the
 //!   kernel checks a labelled task's `Resolve` per exact name): the interface
-//!   name itself, the name without its `.vN`, and the service name where it
-//!   differs ([`SERVICE_NAMES`]). Unknown interfaces compile the same way: the
+//!   name itself, the name without its `.vN`, the service name where it
+//!   differs ([`SERVICE_NAMES`]), and for an app's own interface (one no part
+//!   of LazyOS declares) the `app.` name the app serving it registers. Unknown interfaces compile the same way: the
 //!   consent screen already told the person it was unknown.
 //! * **Topics.** The kernel authorizes a topic one *segment* at a time, so
 //!   `subscribe:system/events/open/+` allows the segments `system`, `events`,
@@ -171,6 +172,14 @@ pub fn service_names(interface: &str) -> Vec<String> {
     if let Some((stem, version)) = interface.rsplit_once('.') {
         if version.starts_with('v') {
             names.push(String::from(stem));
+            // An app serves only interfaces of its own domain, `<id>.<name>.vN`, and only
+            // under its own names, `app.<id>.<name>` (`kernel/src/ipc/policy.rs`), so an app
+            // that lists an interface no part of LazyOS declares may resolve the app serving
+            // it (docs/packages.md, "An app serving other apps"); the server still judges
+            // each caller's label. The platform's interfaces have their names above.
+            if app_domain(stem) && !is_platform_interface(interface) {
+                names.push(format!("app.{stem}"));
+            }
         }
     }
     for (known, extra) in SERVICE_NAMES {
@@ -179,6 +188,20 @@ pub fn service_names(interface: &str) -> Vec<String> {
         }
     }
     names
+}
+
+/// Whether `stem` is `<id>.<name>` with an `<id>` an app could have: a system name has three
+/// labels or more (`lazypkg`), so `x.y` names no app's domain.
+fn app_domain(stem: &str) -> bool {
+    stem.rsplit_once('.')
+        .is_some_and(|(id, name)| !name.is_empty() && id.split('.').count() >= 3)
+}
+
+/// Whether `interface` is declared in LazyOS's `idl/` (the consent table lists each).
+fn is_platform_interface(interface: &str) -> bool {
+    crate::explain::INTERFACES
+        .iter()
+        .any(|(known, _, _)| *known == interface)
 }
 
 /// Policy scopes a service checks besides its own interface, by the interface
