@@ -13,6 +13,11 @@
 //! joins `init`'s supervision table with `healthd`'s rows for `sysmon`'s
 //! Services view. [`net`] backs the network apps (Network, Net Tools).
 
+/// LazyOS's well-known paths, for a program built on `xui-app` outside this
+/// repository's workspaces, which cannot take `libs/fhs` as a path dependency
+/// of its own (LazyVM's `lazyvm-ui` reports them to `lazy.os`).
+pub use fhs;
+
 pub mod backend;
 pub mod client_window;
 pub mod compact;
