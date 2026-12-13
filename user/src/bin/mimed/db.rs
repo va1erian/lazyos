@@ -56,6 +56,8 @@ const BUILTIN_TYPES: &[(&str, &str)] = &[
     ("nes", "application/x-nes-rom"),
     // MP3 audio, opened by emusic when it is installed (docs/media-plan.md).
     ("mp3", "audio/mpeg"),
+    // Programs for LazyVM, opened by its runner (`os.lazy.jarrun`, LOS-04).
+    ("jar", "application/java-archive"),
     ("c", "text/x-c"),
     ("h", "text/x-c"),
 ];
