@@ -1,0 +1,142 @@
+{
+  "multi_memory": false,
+  "correctness": {
+    "identity_is_per_instance": true,
+    "out_of_range_copy_refused": true,
+    "presented_bytes_arrive": true
+  },
+  "gate": {
+    "direct_ns": {
+      "median": 24.9,
+      "p99": 25.4,
+      "min": 24.9,
+      "batches": 180
+    },
+    "through_javascript_ns": {
+      "median": 69.1,
+      "p99": 149.2,
+      "min": 46.5,
+      "batches": 180
+    },
+    "without_entry_lock_ns": {
+      "median": 14.1,
+      "p99": 31.7,
+      "min": 14.1,
+      "batches": 180
+    },
+    "four_tasks_contending_ns": [
+      983.5,
+      1013.1,
+      975.5,
+      1004.7
+    ]
+  },
+  "wake": {
+    "round_trip_ns": {
+      "median": 1181.6,
+      "p99": 1876.2,
+      "min": 1073,
+      "batches": 270
+    },
+    "server_killed": {
+      "caught": 2,
+      "ms": 0.178955078125
+    }
+  },
+  "copies": {
+    "64": {
+      "in_wasm_ns": 83.5,
+      "in_javascript_ns": 72.2,
+      "out_wasm_ns": 67.1,
+      "out_javascript_ns": 66.9
+    },
+    "4096": {
+      "in_wasm_ns": 83.3,
+      "in_javascript_ns": 82.6,
+      "out_wasm_ns": 79.9,
+      "out_javascript_ns": 79
+    },
+    "65536": {
+      "in_wasm_ns": 816.5,
+      "in_javascript_ns": 820.5,
+      "out_wasm_ns": 820.5,
+      "out_javascript_ns": 818.5
+    },
+    "1048576": {
+      "in_wasm_ns": 12902.8,
+      "in_javascript_ns": 12878.4,
+      "out_wasm_ns": 12878.4,
+      "out_javascript_ns": 12915
+    }
+  },
+  "surfaces": {
+    "1920x1080": {
+      "present_full": {
+        "median_ms": 0.39,
+        "p99_ms": 0.865
+      },
+      "present_400x300_rect": {
+        "median_ms": 0.021,
+        "p99_ms": 0.054
+      },
+      "compose_in_kernel": {
+        "median_ms": 0.176,
+        "p99_ms": 0.285
+      }
+    },
+    "2560x1440": {
+      "present_full": {
+        "median_ms": 0.793,
+        "p99_ms": 1.016
+      },
+      "present_400x300_rect": {
+        "median_ms": 0.021,
+        "p99_ms": 0.055
+      },
+      "compose_in_kernel": {
+        "median_ms": 0.357,
+        "p99_ms": 0.496
+      }
+    }
+  },
+  "kills": {
+    "spinning_in_program": {
+      "caught_in_program": 3,
+      "caught_in_kernel": 0,
+      "worker_not_ended_within_2s": 3,
+      "median_ms": null,
+      "max_ms": null
+    },
+    "blocked_in_receive": {
+      "caught_in_program": 0,
+      "caught_in_kernel": 3,
+      "worker_not_ended_within_2s": 0,
+      "median_ms": 0.14,
+      "max_ms": 0.2
+    },
+    "looping_on_syscalls": {
+      "caught_in_program": 0,
+      "caught_in_kernel": 3,
+      "worker_not_ended_within_2s": 0,
+      "median_ms": 0.11,
+      "max_ms": 0.15
+    },
+    "killed_task_stays_out": true,
+    "kernel_alive_after": true,
+    "reaped": 56
+  },
+  "scale": {
+    "asked": 128,
+    "spawn_ms_at": {
+      "64": 1262,
+      "128": 2549
+    },
+    "running": 128,
+    "ms_per_task": 19.92,
+    "mb_per_task": 42.67,
+    "killed": 128,
+    "kernel_alive_after": true
+  },
+  "tasks_used": 187,
+  "runtime": "bun 1.3.3 (JavaScriptCore)"
+}

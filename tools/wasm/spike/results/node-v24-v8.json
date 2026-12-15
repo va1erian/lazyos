@@ -1,0 +1,144 @@
+{
+  "multi_memory": true,
+  "correctness": {
+    "identity_is_per_instance": true,
+    "out_of_range_copy_refused": true,
+    "presented_bytes_arrive": true
+  },
+  "gate": {
+    "direct_ns": {
+      "median": 29.6,
+      "p99": 37.1,
+      "min": 24.8,
+      "batches": 180
+    },
+    "through_javascript_ns": {
+      "median": 53.6,
+      "p99": 67.2,
+      "min": 39.3,
+      "batches": 180
+    },
+    "without_entry_lock_ns": {
+      "median": 17.2,
+      "p99": 21.1,
+      "min": 13,
+      "batches": 180
+    },
+    "four_tasks_contending_ns": [
+      559.8,
+      589,
+      546.9,
+      579.3
+    ]
+  },
+  "wake": {
+    "round_trip_ns": {
+      "median": 876.5,
+      "p99": 1661.4,
+      "min": 708,
+      "batches": 270
+    },
+    "server_killed": {
+      "caught": 2,
+      "ms": 0.2236328125
+    }
+  },
+  "copies": {
+    "64": {
+      "in_wasm_ns": 30.3,
+      "in_javascript_ns": 48.9,
+      "out_wasm_ns": 27.6,
+      "out_javascript_ns": 39.7
+    },
+    "4096": {
+      "in_wasm_ns": 59.5,
+      "in_javascript_ns": 121.4,
+      "out_wasm_ns": 39.8,
+      "out_javascript_ns": 89.1
+    },
+    "65536": {
+      "in_wasm_ns": 1530.9,
+      "in_javascript_ns": 1653,
+      "out_wasm_ns": 1210.7,
+      "out_javascript_ns": 1542.9
+    },
+    "1048576": {
+      "in_wasm_ns": 13073.7,
+      "in_javascript_ns": 20874,
+      "out_wasm_ns": 16613.8,
+      "out_javascript_ns": 28418
+    }
+  },
+  "surfaces": {
+    "1920x1080": {
+      "present_full": {
+        "median_ms": 0.35,
+        "p99_ms": 0.423
+      },
+      "present_400x300_rect": {
+        "median_ms": 0.013,
+        "p99_ms": 0.018
+      },
+      "compose_in_kernel": {
+        "median_ms": 0.162,
+        "p99_ms": 0.333
+      }
+    },
+    "2560x1440": {
+      "present_full": {
+        "median_ms": 1.313,
+        "p99_ms": 1.799
+      },
+      "present_400x300_rect": {
+        "median_ms": 0.015,
+        "p99_ms": 0.02
+      },
+      "compose_in_kernel": {
+        "median_ms": 0.619,
+        "p99_ms": 0.778
+      }
+    }
+  },
+  "kills": {
+    "spinning_in_program": {
+      "caught_in_program": 10,
+      "caught_in_kernel": 0,
+      "worker_not_ended_within_2s": 0,
+      "median_ms": 2.15,
+      "max_ms": 2.58
+    },
+    "blocked_in_receive": {
+      "caught_in_program": 0,
+      "caught_in_kernel": 10,
+      "worker_not_ended_within_2s": 0,
+      "median_ms": 0.14,
+      "max_ms": 0.19
+    },
+    "looping_on_syscalls": {
+      "caught_in_program": 1,
+      "caught_in_kernel": 9,
+      "worker_not_ended_within_2s": 0,
+      "median_ms": 0.12,
+      "max_ms": 1.92
+    },
+    "killed_task_stays_out": true,
+    "kernel_alive_after": true,
+    "reaped": 98
+  },
+  "scale": {
+    "asked": 512,
+    "spawn_ms_at": {
+      "64": 1598,
+      "128": 3236,
+      "256": 6568,
+      "512": 14215
+    },
+    "running": 512,
+    "ms_per_task": 27.76,
+    "mb_per_task": 25.13,
+    "killed": 512,
+    "kernel_alive_after": true
+  },
+  "tasks_used": 613,
+  "runtime": "node v24.15.0 (V8)"
+}

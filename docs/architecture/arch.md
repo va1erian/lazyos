@@ -49,7 +49,8 @@ header's reserved words stay zero in every area and a signal frame can carry
 the image as is). A new program (`reset`, `execve`) starts from the power-on
 image whose `XSTATE_BV` marks x87 and SSE in use, so the upper YMM halves are
 initial (zero); `fork` and threads `XSAVE` the creator's live registers into
-the child's area. Everything runs with interrupts off on the one CPU. Images
+the child's area. Everything runs with interrupts off, and on an SMP kernel
+under the entry lock ([smp.md](smp.md)). Images
 that come from user memory (a signal frame at `rt_sigreturn`) go through
 `FpuImage::sanitize` before they reach `XRSTOR`: MXCSR is masked with the CPU's
 own `MXCSR_MASK` (not the image's), `XSTATE_BV` is cut to `XCR0`, and the
@@ -176,9 +177,13 @@ per-task thread pointer, restored on every context switch.
   cache half that size: no stretch over 2 ms, no missed tick).
 
 **Status.** Working: preemptive demo boot, Linux `syscall` shim, native gate,
-page-fault COW/demand-zero/`SIGSEGV`. No SMP (planned:
-[`../smp-plan.md`](../smp-plan.md); the `irq_window` contract generalizes to
-IPI handlers there). The legacy lines go through the
+page-fault COW/demand-zero/`SIGSEGV`. SMP is built behind `LAZYOS_SMP=1`
+(per-CPU areas, AP bring-up, IPIs and TLB shootdown under `arch/smp/` and
+`arch/percpu.rs`; as built: [smp.md](smp.md), plan:
+[`../smp-plan.md`](../smp-plan.md)); the `irq_window` contract covers the
+window-safe IPI handlers too. Nothing here is architecture-neutral yet: the
+seams that will make it so are in
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md). The legacy lines go through the
 I/O APIC when the MADT names one (the 8259 and the local APIC's LINT0 are then
 masked; `LAZYOS_IRQCHIP=pic` keeps the 8259 in virtual wire), and userspace
 drivers take MSI/MSI-X vectors ([interrupts.md](interrupts.md), issue #616).

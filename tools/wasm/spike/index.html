@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LazyOS WebAssembly spike</title>
+<pre id="log">starting</pre>
+<pre id="out"></pre>
+<script type="module">
+  import { runAll } from "./host/bench.mjs";
+  import { blit, memoryMb } from "./host/page.mjs";
+  const log = document.getElementById("log");
+  try {
+    const report = await runAll((line) => { log.textContent = line; }, 512, 10, { memoryMb });
+    report.canvas = blit(report.kernel.memory, report.kernel.framebuffer);
+    delete report.kernel;
+    report.runtime = navigator.userAgent;
+    report.hardware_concurrency = navigator.hardwareConcurrency;
+    document.getElementById("out").textContent = JSON.stringify(report, null, 2);
+    log.textContent = "done";
+  } catch (e) {
+    log.textContent = "failed: " + (e.stack || e);
+  }
+</script>

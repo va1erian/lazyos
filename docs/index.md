@@ -39,6 +39,7 @@ installable app. You rarely need to write Rust.
 | [Security model](security-model.md) | Accounts, labels, capabilities and the trusted prompt |
 | [Platform plan](platform-plan.md) | The architecture and the staged roadmap |
 | [Self-hosting plan](self-hosting-plan.md) | Compiling Rust on LazyOS, up to LazyOS building itself |
+| [Architecture abstraction plan](arch-abstraction-plan.md) | Uncoupling the kernel and apps from x86-64, and a WebAssembly port as the proof |
 
 ## Using LazyOS
 
