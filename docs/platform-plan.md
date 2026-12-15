@@ -387,7 +387,10 @@ tooling is reused for desktop sessions.
 - GPU acceleration (software rendering first; a GPU service can come later).
 - Distributed consensus; network federation is best-effort initially.
 - Real-time guarantees (priority classes only).
-- Portability beyond x86_64.
+- Ports to other CPU architectures as such. The kernel and apps are being
+  uncoupled from x86_64, with WebAssembly as the proving backend
+  ([`arch-abstraction-plan.md`](arch-abstraction-plan.md)); an aarch64 or
+  riscv64 port stays out of scope.
 - Binary compatibility with Windows/macOS apps.
 
 ---
