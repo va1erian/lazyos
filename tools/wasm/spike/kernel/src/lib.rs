@@ -133,9 +133,19 @@ pub extern "C" fn syscall(nr: u32, a1: u64, a2: u64, a3: u64) -> i64 {
 #[no_mangle]
 pub extern "C" fn k_exit() {
     let me = current();
+    // Through the gate like a syscall: a task that was killed in its program
+    // has been reaped already and parks here instead.
+    task::enter(me);
     lock();
     task::reap(me);
     unlock();
+}
+
+/// Whether this instance's task is inside a syscall. The host asks before
+/// `k_exit` after a trap: a trap raised in the kernel left its locks held.
+#[no_mangle]
+pub extern "C" fn k_in_kernel() -> i32 {
+    task::in_kernel(current()) as i32
 }
 
 /// Host-side observers (they read kernel memory through these addresses).

@@ -55,16 +55,20 @@ function start(m) {
     const value = prog.exports.run(mode, batches, per, a, b);
     const endedAt = clock();
     // Modes up to 9 are measurements: their value is a count of batches.
-    const count = mode <= 9 ? value : 0;
+    const count = mode <= 9 && value > 0 && value <= 4096 ? Math.floor(value) : 0;
     const samples = Array.from(new Float64Array(umem.buffer, prog.exports.samples(), count));
     kernel.exports.k_exit();
     port.post({ op: "done", task: m.task, value, samples, startedAt, endedAt });
   } catch (e) {
     if (e instanceof Exit) {
       port.post({ op: "exited", task: m.task, at: clock() });
+    } else if (kernel.exports.k_in_kernel()) {
+      // The trap was inside a syscall: the kernel's locks are still held, so
+      // this is a kernel panic and there is nothing to clean up with.
+      port.post({ op: "trap", task: m.task, error: "kernel trap: " + String(e) });
     } else {
-      kernel.exports.k_exit();
       port.post({ op: "trap", task: m.task, error: String(e) });
+      kernel.exports.k_exit();
     }
   }
 }

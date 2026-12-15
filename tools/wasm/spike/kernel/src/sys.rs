@@ -20,7 +20,10 @@ pub const SUM: u32 = 10;
 const CHANNELS: usize = 64;
 const NOBODY: u32 = u32::MAX;
 
-/// A one-slot channel: enough for a blocking receive and a wake.
+/// A one-slot channel with one waiter: enough for a blocking receive and a
+/// wake. A second receiver replaces the first as the one a send wakes; the
+/// first then sleeps until it is killed, which wakes by task, not by channel
+/// (the scale case parks hundreds of tasks on one channel this way).
 struct Channel {
     full: AtomicU32,
     value: AtomicU64,
@@ -131,11 +134,14 @@ fn present(addr: u64, stride: u64, geometry: u64) -> i64 {
     let field = |shift: u32| (geometry >> shift) & 0xffff;
     let (x, y, w, h) = (field(0), field(16), field(32), field(48));
     let row = w * 4;
-    if w == 0 || h == 0 || x * 4 + row > stride {
+    // `stride` is the caller's: bound it before it is multiplied, or the
+    // products below wrap and the checks pass for an offset far outside.
+    let limit = crate::REGION_LEN.load(Relaxed) as u64;
+    if w == 0 || h == 0 || stride > limit || x * 4 + row > stride {
         return EINVAL;
     }
     let total = (y + h) * stride;
-    if total > crate::REGION_LEN.load(Relaxed) as u64 {
+    if total > limit {
         return EINVAL;
     }
     let Some((base, _)) = user_range(addr, total) else {

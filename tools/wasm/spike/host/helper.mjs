@@ -6,6 +6,9 @@
 //   (func (export "copy_in")  (param kdst usrc len) memory.copy 0 1)
 //   (func (export "copy_out") (param udst ksrc len) memory.copy 1 0)
 //   (func (export "user_len") (result i32) memory.size 1 << 16)
+//
+// `user_len` is in bytes and so wraps at a full 4 GiB memory; the spike's
+// programs stop at 64 MiB.
 
 const str = (s) => [s.length, ...[...s].map((c) => c.charCodeAt(0))];
 const section = (id, body) => [id, body.length, ...body];

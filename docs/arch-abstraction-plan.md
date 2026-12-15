@@ -541,7 +541,7 @@ The A-stage that builds a seam re-reads its row before merging.
 
 | Seam | x86-64 | aarch64 | riscv64 | WebAssembly |
 |---|---|---|---|---|
-| S1 mask | `cli`/`sti`, RFLAGS.IF | DAIF bits | `sstatus.SIE` | entry lock |
+| S1 mask | `cli`/`sti`, RFLAGS.IF | DAIF bits | `sstatus.SIE` | nothing to mask |
 | S2 cycles | TSC, calibrated | `CNTVCT_EL0`, frequency given | `time` CSR, frequency from the device tree | page clock |
 | S3 CPU-local | `%gs` base | `TPIDR_EL1` | `tp` | instance global |
 | S6 tables | 4 or 5 levels, one root, software bits 9 to 11 and 52+ | 3 or 4 levels, **two roots** (user and kernel), different software bits | Sv39 or Sv48, one root | memory handle |

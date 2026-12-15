@@ -83,10 +83,15 @@ pub fn leave(me: usize) {
 /// Release what the task owned. Caller holds the entry lock.
 pub fn reap(task: usize) {
     let was = STATE[task].swap(DEAD, AcqRel);
-    if was != DEAD && was != FREE {
+    // KILLED was reaped by its killer.
+    if was != DEAD && was != FREE && was != KILLED {
         crate::sys::forget_waiter(task);
         REAPED.fetch_add(1, Relaxed);
     }
+}
+
+pub fn in_kernel(me: usize) -> bool {
+    matches!(STATE[me].load(Acquire), KERNEL | DYING)
 }
 
 pub fn dying(me: usize) -> bool {
