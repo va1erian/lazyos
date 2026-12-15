@@ -14,7 +14,9 @@ One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
 change and must finish before stage A3, because the address-space and
 execution seams are shaped by what it finds.
 
-Status: plan only. Nothing here is built. The numbers in section 2 come from a
+Status: the plan is not started, except for the spike. WA0a is done: the
+prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
+settled two of the three decisions of section 5.3. The numbers in section 2 come from a
 survey of `main` at `68ad7e147`; they count files that mention a pattern, so
 read them as sizes of the job, not exact lists.
 
@@ -251,7 +253,7 @@ granted:
 
 ### 5.2 Execution model
 
-The recommended model, to be confirmed by the WA0a spike:
+The model, as the WA0a spike confirmed it (section 5.6):
 
 - **One Worker per task.** Each Worker holds two instances: the **kernel
   module**, instantiated on the one shared kernel memory with its own stack,
@@ -286,18 +288,31 @@ The recommended model, to be confirmed by the WA0a spike:
   Worker kept the others out of the kernel.
 - **Killing a task never interrupts kernel code.** Terminating a Worker that
   is inside a syscall would leave kernel locks held for ever. Each task has a
-  state word (`user`, `kernel`, `killed`) in kernel memory. Syscall entry
-  moves `user` to `kernel` with a compare-and-swap and return moves it back;
-  the killer moves `user` to `killed` and only then asks the page to terminate
-  the Worker, and reaps the task from its own thread. A task found in `kernel`
-  gets a pending kill it honours at syscall return, and a syscall entry that
-  finds `killed` parks until the Worker is gone.
+  state word in kernel memory, and every transition is a compare-and-swap, so
+  a kill that races a syscall entry or return is decided by whichever lands
+  first. Entry moves `user` to `kernel` and return moves it back. A kill moves
+  `user` to `killed`, reaps the task from the killer's thread, and only then
+  asks the page to terminate the Worker; a later syscall entry finds `killed`
+  and parks at the gate. A kill that finds `kernel` moves it to `dying` and
+  wakes the task if it is blocked; the task sees `dying` when its syscall
+  returns, reaps itself and leaves. The spike runs all four cases (5.6).
+- **The kernel touches a task's memory only on that task's own threads.** The
+  copy helper in a Worker is bound to the kernel memory and that Worker's
+  program memory, so a syscall copies its own arguments and results and
+  nothing else. Data for another task goes through a kernel buffer and is
+  copied out by the receiver in its own syscall, which is how Messenger
+  already delivers. The x86 paths that walk a foreign task's table
+  (`ipc/syscalls/usermem.rs`) need this rework before WA2.
+- **Every user range is checked before it is copied.** A copy that ran off
+  the end of a program's memory would trap inside the kernel with its locks
+  held, which is a kernel panic here, not an `-EFAULT`. The neutral validator
+  of section 3.2 (rule 3) is therefore not optional on this backend.
 - **User memory access goes through the seam.** The kernel cannot address a
   program's memory with a pointer. `user_ptr` and `usermem` call
   `AddressSpace::copy_in` and `copy_out`, which the backend implements with a
   small helper module that imports both memories and copies between them (the
   multi-memory feature; Rust does not emit it, so the helper is hand-written
-  WebAssembly). On x86 the same calls are the
+  WebAssembly), or with a JavaScript copy on an engine without multi-memory. On x86 the same calls are the
   existing walk and `memcpy` (rule 3 of section 3.2).
 - **The machine is the page.** `platform/web/`: console to the developer
   console and an on-page log, the framebuffer as a shared pixel buffer the
@@ -306,73 +321,72 @@ The recommended model, to be confirmed by the WA0a spike:
   file system), the clock from the page, entropy from the browser's generator.
   `devd` sees an empty bus; no hardware driver is built.
 
-### 5.3 Decisions the spike must make
+### 5.3 Decisions
 
-WA0 is a feasibility spike with exit criteria, because three choices decide
-the rest and cannot be settled by reading. It has two halves. **WA0a** is a
-standalone prototype outside the kernel plus the first and third decisions; it
-can start today and gates A3. **WA0b** is the second decision, which needs the
-neutral kernel of A9 to measure.
+Three choices decide the rest and could not be settled by reading, so stage
+WA0 is a feasibility spike. **WA0a**, a standalone prototype outside the
+kernel, is done and settled the first and third; it gated A3. **WA0b** is the
+second, which needs the neutral kernel of A9 to measure.
 
-1. **Shared buffers.** Messenger `Buffer` fields, surfaces and event rings are
-   one frame mapped into two address spaces. WebAssembly cannot do that.
-   Options:
+1. **Shared buffers: decided, per-task memories with copies, under a
+   ceiling.** Messenger `Buffer` fields, surfaces and event rings are one
+   frame mapped into two address spaces, which WebAssembly cannot do. The
+   options were:
    (a) per-task memories, and a shared object becomes a private copy in each
    mapper with explicit transfer at the existing sync points (`present`, ring
    doorbells);
    (b) the kernel and the trusted native services share one memory and only
    apps are isolated;
    (c) one memory for everything, with isolation left to the browser.
-   Recommendation: (a), because it keeps "no ambient authority" inside the
-   guest; fall back to (b) if the copy cost on the compositor path is
-   unacceptable. Never (c) outside a throwaway demo. Whatever is chosen, the
-   capability `mem::ALIASED_MAPPINGS` is the seam the rest of the kernel sees.
-2. **Pointer width.** The kernel is 64-bit in habit: `u64` addresses in
-   structs and syscall arguments, `as usize` on file offsets. The 32-bit
-   target is supported by every browser; 64-bit memories shipped in Chrome 133
-   and Firefox 134, were still missing from Safari in the sources found, and
-   are slower by design according to the SpiderMonkey team. Recommendation:
-   32-bit programs, and measure the kernel both ways in WA0b (count the errors
-   of a 32-bit `cargo check` after A9). A 32-bit kernel is work that no real
-   64-bit port needs, so it must not leak back into the neutral code as
-   anything but honest `usize` handling.
-3. **The `std` target for apps.** xui apps use `std` on musl through the Linux
-   personality, and musl has no WebAssembly port upstream. Recommendation: a
-   third personality beside NATIVE and LINUX that implements the WASI
-   preview 1 imports and its thread spawn, so apps build for
+   The spike measured (a): copying a whole 1920x1080 surface across the
+   memory boundary takes about 0.3 ms and a 2560x1440 one 0.8 to 1.5 ms; a
+   400x300 damage rectangle takes about 0.01 ms. Cost does not rule (a) out.
+   What the spike found instead is a count limit: Chromium refuses a new
+   WebAssembly memory after about 124 in one page, whatever their size and
+   whether shared or not. Threads do not count against it (400 Workers
+   started without trouble), so the ceiling is on processes: about 120.
+   The decision is (a), with `task_max` for processes capped near 100 on this
+   backend, and (b) as the planned way to get under the cap if a desktop boot
+   needs more: moving the trusted services into the kernel's memory removes
+   one memory each. Option (c) stays ruled out. The capability
+   `mem::ALIASED_MAPPINGS` is the seam the rest of the kernel sees. One
+   consequence is not yet designed: a ring that both sides poll without a
+   syscall cannot exist under (a), so event rings become syscall-driven on
+   this backend (open question 2).
+2. **Pointer width: open until WA0b.** The kernel is 64-bit in habit: `u64`
+   addresses in structs and syscall arguments, `as usize` on file offsets.
+   The 32-bit target is supported by every browser; 64-bit memories shipped
+   in Chrome 133 and Firefox 134, were still missing from Safari in the
+   sources found, and are slower by design according to the SpiderMonkey
+   team. The spike adds one fact: Chromium allows only 61 64-bit memories in
+   a page, half the 32-bit count, so programs stay 32-bit. For the kernel,
+   which is one memory, WA0b counts the errors of a 32-bit `cargo check`
+   after A9 and chooses. A 32-bit kernel is work that no real 64-bit port
+   needs, so it must not leak back into the neutral code as anything but
+   honest `usize` handling.
+3. **The `std` target for apps: decided, a WASI personality.** xui apps use
+   `std` on musl through the Linux personality, and musl has no WebAssembly
+   port upstream. A third personality beside NATIVE and LINUX implements the
+   WASI preview 1 imports and its thread spawn, so apps build for
    `wasm32-wasip1-threads` (tier 2 with `std`). Its handlers reuse the neutral
-   halves that A5 splits out of `process/linux/`. This is the least certain
-   recommendation in the plan, because the apps use more than that interface
-   offers. A count of files in `xui-app/` today: `std::process` 85,
-   `std::os::unix` 18, `lazyos_sys` 17, `std::net` 16, `libc::` 10, and
-   `epoll`, `eventfd` and `mmap` 4 each (the doorbell and shared-surface code
-   of the runtime, plus `webd`). Sockets, child processes, `epoll` and
-   `eventfd` do not exist in WASI preview 1. So the runtime's wait and wake
-   path needs a native LazyOS replacement that both architectures use (the
-   native wait-set syscalls, reached through `lazyos-sys`, which a WASI
-   program can import beside the WASI functions), and each use of
-   `std::process` and `std::net` has to be sorted into "goes through a
-   Messenger service", "is only `exit`", or "this app is out". If the list of
-   "out" is most of the desktop, the alternative is a custom `std` target for
-   LazyOS, which is a larger project and would get its own plan.
+   halves that A5 splits out of `process/linux/`. The spike ran
+   `cargo check --workspace` on `xui-app` for that target, unchanged: 44 of
+   45 packages type-check. What fails:
+   - **Mail** (`xui-mail`): `tokio` with its network features, `socket2`,
+     `rustls-native-certs`, and the C build of `libsqlite3-sys`. Out for WA4.
+   - **Terminal** (`xui-term`): 22 errors, all in the pty and job code
+     (`from_raw_fd`, `pre_exec`, `arg0`). It needs fork and a pty; out.
+   - **The three webd demo programs**: out with webd.
 
-The spike also confirms the toolchain facts this plan does not take on trust:
-shared memory and atomics for a `no_std` kernel (whether `-Zbuild-std` is
-required), multi-memory in the browsers and in Node, the state of stack switching in browsers (JavaScript Promise
-Integration is stable in Chrome since 137 and was reported as landing in
-Firefox and Safari during 2026; the model above does not need it), and prior
-art such as the published ports of the Linux kernel to WebAssembly.
-
-WA0a exits when:
-
-- a two-Worker prototype shows a syscall round trip from a program module
-  into a shared kernel module, a blocking receive woken from another Worker, a
-  copy between two memories, a kill in each of the three task states, and a
-  measured cost for each;
-- a surface is presented through option (a) at desktop size, with the copy
-  cost per frame measured, and the shared-buffer decision is written here;
-- `cargo check` of `xui-app` for the candidate `std` target has been run and
-  its failing crates are listed here with the sorting described in item 3.
+   Type-checking is not working. 26 files gate their LazyOS code on `unix` or
+   `target_os = "linux"` (mainly `xui-app/src/backend.rs`,
+   `src/platform/system.rs` and `src/platform/notify.rs`), so on this target
+   they compiled their fallback, not the code that talks to the compositor
+   and Messenger. Porting those files is the real work of WA4: the wait and
+   wake path (`epoll`, `eventfd`) moves to the native wait-set syscalls,
+   which a WASI program can import beside the WASI functions and which both
+   architectures then share, and the `mmap` of surfaces becomes the present
+   call of decision 1.
 
 WA0b exits when the 32-bit and 64-bit error counts of the neutral kernel are
 recorded and the pointer width is chosen.
@@ -395,7 +409,7 @@ recorded and the pointer width is chosen.
 
 | Stage | Result | Gate |
 |---|---|---|
-| **WA0a** Spike, before A3 | The prototype, the shared-buffer decision and the app target decision of 5.3, written into this document. | The WA0a exit list in 5.3. |
+| **WA0a** Spike, before A3 | **Done.** The prototype (`tools/wasm/spike/`), the shared-buffer decision and the app target decision of 5.3. | Section 5.6. |
 | **WA0b** Width, after A9 | The pointer-width decision. | The WA0b exit line in 5.3. |
 | **WA1** Kernel in Node | `arch/wasm/` and `platform/web/`; the kernel boots to its suite under Node Workers. The suite is split into neutral cases and `tests/x86_64/`. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow. |
 | **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
@@ -406,6 +420,103 @@ recorded and the pointer width is chosen.
 New front-end wiring follows the existing rule: `LAZYOS_ARCH=wasm32`, a
 `run_demo.py --arch wasm32` that builds and serves the page locally, and a
 control on the GUI launcher's Advanced tab with catalog tests.
+
+### 5.6 WA0a results
+
+The prototype is `tools/wasm/spike/`: a kernel module and a program module in
+Rust (`no_std`, `wasm32-unknown-unknown`, shared memories), a hand-assembled
+two-memory copy module, and a JavaScript host. It ran on Node 24.15 (V8), in
+a cross-origin isolated page in Chromium 156, and on Bun 1.3.3, whose engine
+is JavaScriptCore and so a rough stand-in for Safari. Firefox and Safari
+themselves were not tested. The machine is a 24-thread Windows desktop that
+was not idle, so read the timings as sizes, not as benchmarks; the raw
+reports are in `tools/wasm/spike/results/`.
+
+**The model works.** In all three engines: one kernel instance per Worker on
+one shared memory, each with its own stack and thread-local block set by the
+host before its first call; the task's identity in kernel thread-local
+storage, which the program module cannot reach; the program's syscall import
+wired straight to the kernel instance's export; a blocking receive in
+`memory.atomic.wait`; out-of-range user addresses refused before the copy.
+
+| Cost (median) | Node (V8) | Chromium page | Bun (JavaScriptCore) |
+|---|---|---|---|
+| Syscall, direct import, with the entry lock | 30 ns | 26 ns | 25 ns |
+| The same without the entry lock | 17 ns | 15 ns | 14 ns |
+| The same call routed through a JavaScript function | 54 ns | 51 ns | 69 ns |
+| Syscall with four tasks contending for the entry lock | 550 to 590 ns | 480 to 510 ns | about 1,000 ns |
+| Round trip: send, then block until a task in another Worker answers | 0.9 µs (p99 1.7) | 1.2 µs (p99 1.8) | 1.2 µs (p99 1.9) |
+| Copy in 64 bytes, helper module / JavaScript | 30 / 49 ns | 28 / 45 ns | no helper / 72 ns |
+| Copy in 4 KiB, helper module / JavaScript | 60 / 121 ns | 41 / 136 ns | no helper / 83 ns |
+| Copy in 1 MiB, helper module / JavaScript | 13 / 21 µs | 13 / 27 µs | no helper / 13 µs |
+| Present a full 1920x1080 surface (one copy) | 0.35 ms | 0.32 ms | 0.39 ms |
+| Present a full 2560x1440 surface (one copy) | 1.3 ms | 1.5 ms | 0.8 ms |
+| Present a 400x300 damage rectangle | 0.013 ms | 0.009 ms | 0.021 ms |
+| Compositor copy inside kernel memory, 2560x1440 | 0.6 ms | 0.6 ms | 0.4 ms |
+
+For scale: the x86 kernel's own syscall and IPC round-trip figures are in
+`docs/perf/report.md`; the numbers above are the floor this backend adds, not
+a comparison, since the spike's syscalls do almost nothing.
+
+**Kill.** All four cases behave as designed, ten rounds each on V8, and the
+kernel keeps working afterwards with every task reaped.
+
+| Victim | How it is caught | Time until it is gone |
+|---|---|---|
+| Spinning in its program | `user` to `killed`, Worker terminated by the page | 2.2 ms on Node; in the page the terminate call returned within 0.1 ms, and a page cannot observe the thread's end |
+| Blocked in a receive | `kernel` to `dying`, woken, leaves at syscall return | 0.11 to 0.14 ms |
+| Looping on syscalls | usually `dying`, since it is queued on the entry lock the killer holds | 0.10 to 0.12 ms |
+| Marked `killed`, Worker left alive | parks at the gate; its entry count stops | not applicable |
+
+On Bun, terminating a Worker that spins in WebAssembly had not finished after
+two seconds in three tries out of three. That is Bun's Worker implementation
+and says nothing certain about Safari, but it means the first row must be
+tested in Safari before WA3.
+
+**Scale.**
+
+| Measure | Node | Chromium page | Bun |
+|---|---|---|---|
+| Tasks started one after another before a refusal | 512 asked, 512 running | **118, then "could not allocate memory"** | 128 asked, 128 running |
+| WebAssembly memories a page may hold (probe) | not probed | **124** shared or private, any size; **61** if 64-bit | not probed |
+| Empty Workers started (probe) | 128 | 400 in 0.5 s | 128 |
+| Resident memory per empty Worker | 12 MB | not measurable from the page | 28 MB |
+| Resident memory per task | 12 MB plus the program's own data | not measurable | not separated |
+
+The per-task memory is the Worker itself: a task added about 0.4 MB to an
+empty Node Worker once the program's 15 MB test buffer was taken out. Twelve
+megabytes a thread is the real price of this model on V8, and a desktop boot
+with a few hundred threads would use gigabytes. How many processes and
+threads a desktop boot has was not measured (open question 5).
+
+**Canvas.** `ImageData` refuses a view of shared memory in Chromium, so the
+framebuffer reaches the canvas through one more copy than the plan counted:
+out of shared memory (0.6 ms at 1920x1080, 1.9 ms at 2560x1440), then
+`putImageData` (2.7 ms and 4.9 ms). A 400x300 damage rectangle costs 0.2 to
+0.4 ms for both steps. A full-screen repaint at 2560x1440 is therefore about
+9 ms from the app's present to the canvas, inside a 16.7 ms frame but more
+than half of it; damage-driven repaints are well under a millisecond. Drawing
+from a Worker through an offscreen canvas or a texture upload was not tried.
+
+**Toolchain facts, as found on the pinned nightly (2026-09-25).**
+
+- Shared memory for a `no_std` crate needs the linker options spelled out
+  (`--import-memory`, `--shared-memory`, and the exports of
+  `__stack_pointer`, `__wasm_init_tls`, `__tls_size`, `__tls_align`,
+  `__tls_base`); rustc adds none of them for `wasm32-unknown-unknown`.
+- The shipped `core` links against shared memory, but it is compiled without
+  atomics, so the spike rebuilds it with `-Zbuild-std`. The kernel should do
+  the same.
+- `-C target-feature=+atomics` prints a warning that it will become a hard
+  error (rust-lang/rust issue 162235). The port will need a target
+  specification of its own, or a target that has atomics built in, before
+  that lands.
+- `wasm32-wasip1-threads` installs with `rustup target add` and its `std`
+  has threads.
+- Multi-memory works in V8 and is rejected by Bun's JavaScriptCore ("at most
+  one Memory section"). The JavaScript copy path is required as a fallback;
+  on V8 it costs up to twice the helper for large copies.
+- Stack switching (JavaScript Promise Integration) was not needed.
 
 ## 6. What WebAssembly cannot validate
 
@@ -448,11 +559,14 @@ tightening x86 keeps.
 | A hot path gets slower through a seam (S1, S3, S6, S7). | Static dispatch only; disassembly checks in A1; the perf harness on fresh volumes for every **perf** stage; a stage that regresses does not merge. |
 | A3 breaks memory accounting or COW in a way a boot does not show. | Split per caller; the contract soak checks frame counts; the monkey and package-install sessions run before merge. |
 | The abstraction is shaped by WebAssembly's gaps and gets in the way of a real port. | Section 6; rule 2 keeps the odd cases as named capabilities, not as the default interface; the `null` backend is also checked for aarch64. |
-| The shared buffer decision (5.3, item 1) forces changes in Messenger or xui semantics. | Decided in WA0a, before A3 and before any port code; the capability is visible to `ipc/shared` only, and the Messenger wire format does not change. |
+| The shared buffer decision (5.3, item 1) forces changes in Messenger or xui semantics. | Decided in WA0a; the capability is visible to `ipc/shared` only, and the Messenger wire format does not change. Event rings still need their design (open question 2). |
+| A desktop boot needs more processes than one page may hold memories for (about 124 in Chromium, 5.6). | Count the processes of a real boot before WA2 (open question 5); cap `task_max`; move trusted services into the kernel's memory (option (b) of 5.3) if the count is close. |
+| A Worker per thread costs about 12 MB on V8 (5.6). | Count the threads of a real boot; cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
+| Safari and Firefox behave differently from what was tested: multi-memory, terminating a spinning Worker, memory limits. | The JavaScript copy fallback exists; run the spike page in both before WA3 and record the results in 5.6. |
 | A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b; the 64-bit memory kernel is the fallback at the cost of Safari. |
 | Long-lived branches rot against a fast `main`. | Stages are small PRs behind the ratchet; A5 to A8 run in parallel on disjoint files; the lint stops new leaks landing during the work. |
 | The entry-lock kernel is not on `main` in the form WA1 needs, or later SMP stages add a path that assumes a real interrupt mask. | WA1 starts after S8.3 is complete; step 1 does not depend on it. From WA1 on, the WebAssembly suite runs in CI, so an SMP change that breaks the Worker model fails there. |
-| The apps need more of the Linux interface than a WASI personality gives (5.3, item 3). | Sized in WA0a with a real `cargo check`; the wait and wake path moves to native syscalls on both architectures; a custom `std` target is the named fallback. |
+| The apps need more of the Linux interface than a WASI personality gives (5.3, item 3). | Sized in WA0a: 44 of 45 packages type-check; the 26 files with LazyOS-only code are the known work of WA4. |
 
 ## 8. Open questions
 
@@ -461,16 +575,22 @@ tightening x86 keeps.
    a thread sanitizer, which the SMP plan's G4 also wants, for little extra
    code.
 2. Do `xuid` and the surfaces keep one code path under option (a) of 5.3, or
-   does the compositor need a "copied surface" mode of its own?
+   does the compositor need a "copied surface" mode of its own? And what
+   replaces an event ring that both sides read without a syscall: a
+   syscall per batch, or a ring in kernel memory drained by copy?
 3. Which third-party C programs are worth a WASI build in WA4 (Doom is the
    obvious candidate), given the zig toolchain already in use can target it?
 4. Is ECAM in A6 justified on its own, or
    should the bus interface ship with one implementation until a port needs
    the second?
+5. How many processes and threads does a desktop boot run? The spike could
+   not say, and two of its limits depend on the answer: about 124 memories a
+   page (processes) and about 12 MB a Worker (threads). A `dbgctl` task list
+   from a booted desktop image answers it.
 
 ## 9. Sources for the WebAssembly facts
 
-Checked in December 2026; WA0 re-checks them.
+Checked in December 2026. What the spike measured itself is in section 5.6.
 
 - [Memory64 support table](https://caniuse.com/wf-wasm-memory64) and
   [Is Memory64 actually worth using?](https://spidermonkey.dev/blog/2025/01/15/is-memory64-actually-worth-using.html)

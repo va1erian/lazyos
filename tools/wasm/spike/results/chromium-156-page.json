@@ -1,0 +1,44 @@
+{
+  "multi_memory": true,
+  "correctness": {"identity_is_per_instance": true, "out_of_range_copy_refused": true, "presented_bytes_arrive": true},
+  "gate": {
+    "direct_ns": {"median": 25.6, "p99": 35.3, "min": 24.8, "batches": 180},
+    "through_javascript_ns": {"median": 51.3, "p99": 60.3, "min": 35.5, "batches": 180},
+    "without_entry_lock_ns": {"median": 14.5, "p99": 30, "min": 13.3, "batches": 180},
+    "four_tasks_contending_ns": [479.5, 513.6, 480.1, 501.5]
+  },
+  "wake": {"round_trip_ns": {"median": 1175.5, "p99": 1774.9, "min": 874, "batches": 270}, "server_killed": {"caught": 2, "ms": 0.1650390625}},
+  "copies": {
+    "64": {"in_wasm_ns": 27.5, "in_javascript_ns": 45, "out_wasm_ns": 27.5, "out_javascript_ns": 42.5},
+    "4096": {"in_wasm_ns": 41, "in_javascript_ns": 135.8, "out_wasm_ns": 40.9, "out_javascript_ns": 120.4},
+    "65536": {"in_wasm_ns": 778.4, "in_javascript_ns": 1967.1, "out_wasm_ns": 778.4, "out_javascript_ns": 2253.3},
+    "1048576": {"in_wasm_ns": 13000.5, "in_javascript_ns": 26501.5, "out_wasm_ns": 12756.3, "out_javascript_ns": 25000}
+  },
+  "surfaces": {
+    "1920x1080": {"present_full": {"median_ms": 0.316, "p99_ms": 0.5}, "present_400x300_rect": {"median_ms": 0.009, "p99_ms": 0.014}, "compose_in_kernel": {"median_ms": 0.291, "p99_ms": 0.552}},
+    "2560x1440": {"present_full": {"median_ms": 1.482, "p99_ms": 2.929}, "present_400x300_rect": {"median_ms": 0.011, "p99_ms": 0.016}, "compose_in_kernel": {"median_ms": 0.628, "p99_ms": 0.892}}
+  },
+  "kills": {
+    "spinning_in_program": {"caught_in_program": 10, "caught_in_kernel": 0, "worker_not_ended_within_2s": 0, "median_ms": 0.1, "max_ms": 0.11},
+    "blocked_in_receive": {"caught_in_program": 0, "caught_in_kernel": 10, "worker_not_ended_within_2s": 0, "median_ms": 0.11, "max_ms": 0.18},
+    "looping_on_syscalls": {"caught_in_program": 1, "caught_in_kernel": 9, "worker_not_ended_within_2s": 0, "median_ms": 0.1, "max_ms": 0.13},
+    "killed_task_stays_out": true, "kernel_alive_after": true, "reaped": 98
+  },
+  "scale": {
+    "asked": 512, "spawn_ms_at": {"64": 763}, "refused_after": 118,
+    "refusal": "Uncaught RangeError: WebAssembly.Memory(): could not allocate memory",
+    "running": 118, "ms_per_task": 11.84, "mb_per_task": null, "killed": 118, "kernel_alive_after": true
+  },
+  "tasks_used": 220,
+  "canvas": {
+    "cross_origin_isolated": true,
+    "1920x1080": {"image_data_accepts_shared_memory": false, "copy_out_of_shared_ms": 0.6, "put_image_data_ms": 2.655, "copy_and_put_400x300_ms": 0.37},
+    "2560x1440": {"image_data_accepts_shared_memory": false, "copy_out_of_shared_ms": 1.865, "put_image_data_ms": 4.895, "copy_and_put_400x300_ms": 0.17}
+  },
+  "probes": {
+    "memories_before_refusal": {"shared_max_1024_pages": 124, "shared_max_16_pages": 124, "private_max_1024_pages": 124, "private_no_max": 124, "shared_64bit": 61, "private_64bit": 61},
+    "empty_workers_started": {"asked": 400, "up": 400, "ms": 545}
+  },
+  "runtime": "Chromium 156.0.8078.129 (the Claude desktop app's browser pane), Windows x64",
+  "hardware_concurrency": 24
+}

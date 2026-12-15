@@ -1,0 +1,11 @@
+# WA0a feasibility spike (docs/arch-abstraction-plan.md, section 5.3).
+# Its own workspace: the OS build never sees these crates.
+[workspace]
+resolver = "2"
+members = ["kernel", "prog"]
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+lto = true
+codegen-units = 1
