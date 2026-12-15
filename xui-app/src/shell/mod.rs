@@ -47,6 +47,7 @@ mod taskbar;
 mod theme;
 pub(crate) mod themed;
 mod tray;
+mod wake;
 mod wallpaper;
 
 use std::rc::Rc;

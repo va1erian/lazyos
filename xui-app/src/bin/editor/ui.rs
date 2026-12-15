@@ -149,6 +149,17 @@ pub fn build(ui: &Ui<Msg>, cx: &AppContext) -> Result<Notepad> {
         status_bar(&["Ln 1, Col 1", "Sel 0", "LF", "Saved"]).bind(&status),
     )))?;
     let editor = Rc::clone(&editor.get().0);
+    // The editor draws only the lines a paint keeps, and its caret rests
+    // while another window has the keyboard: an idle editor costs nothing.
+    let backend = cx.backend();
+    {
+        let backend = Rc::clone(&backend);
+        editor.set_paint_damage(move || backend.paint_damage());
+    }
+    {
+        let editor = Rc::clone(&editor);
+        backend.on_keyboard_focus(move |focused| editor.set_window_active(focused));
+    }
     let find_bar = find.get();
     find_bar.set_visible(ui, false);
 

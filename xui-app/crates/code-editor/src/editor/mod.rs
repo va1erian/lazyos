@@ -121,10 +121,16 @@ impl<M: 'static> Editor<M> {
             let id = control.id();
             let _ = control.set_timer(BLINK_MS, move || {
                 let mut state = state.borrow_mut();
-                if state.focused {
+                // No blink without the keyboard: an editor behind another
+                // window would repaint twice a second for a caret nobody sees.
+                if state.focused && state.window_active {
                     state.toggle_blink();
+                    // Only the caret's line changed.
+                    let line = events::caret_rect(&ui, id, &state);
                     drop(state);
-                    ui.invalidate(id);
+                    if let Some(line) = line {
+                        ui.invalidate_rect(id, line);
+                    }
                 }
                 None
             });
@@ -188,6 +194,27 @@ impl<M: 'static> Editor<M> {
     /// Gives the editor the keyboard focus.
     pub fn focus(&self) {
         self.control.focus();
+    }
+
+    /// Tells the editor whether its window has the keyboard. The caret of an
+    /// inactive window is hidden and its blink stops; a host that never calls
+    /// this gets a caret that blinks whenever the widget has the focus.
+    pub fn set_window_active(&self, active: bool) {
+        let mut state = self.state.borrow_mut();
+        if state.window_active != active {
+            state.window_active = active;
+            state.reset_blink();
+            drop(state);
+            self.control.ui().invalidate(self.control.id());
+        }
+    }
+
+    /// Lets the painter skip the lines a paint will not keep: `source`
+    /// answers, during a paint, with the rectangle being repainted in the
+    /// canvas's coordinates (`None` for all of it). Without one every paint
+    /// draws every visible line.
+    pub fn set_paint_damage(&self, source: impl Fn() -> Option<Rect> + 'static) {
+        self.state.borrow_mut().paint_damage = Some(Box::new(source));
     }
 
     /// Marks the widget selected, so its painter draws a form-editor outline.

@@ -48,6 +48,31 @@ fn viewport<M: 'static>(ui: &Ui<M>, id: WidgetId, state: &EditorState) -> Viewpo
     )
 }
 
+/// The caret's row across the node, a pixel taller each way: what a blink
+/// changes. The caret is a line centred on its x, so at column 0 it reaches a
+/// pixel left of the text area; the row is cheap and cannot miss it. `None`
+/// when the caret is scrolled out of view.
+pub(crate) fn caret_rect<M: 'static>(
+    ui: &Ui<M>,
+    id: WidgetId,
+    state: &EditorState,
+) -> Option<Rect> {
+    let layout = viewport(ui, id, state);
+    let line_count = state.buffer.line_count();
+    let first_line = state.view.first_line.min(line_count.saturating_sub(1));
+    let line = state.buffer.line_of_char(state.view.caret);
+    if line < first_line || line >= first_line + layout.visible_lines {
+        return None;
+    }
+    let y = layout.metrics.y_of_line(layout.text, line, first_line);
+    Some(Rect::new(
+        layout.bounds.left,
+        y - 1,
+        layout.bounds.right,
+        y + layout.metrics.line_height + 1,
+    ))
+}
+
 /// Handles one event, returning `None` when it is not the editor's.
 ///
 /// After an event that changed the text, the highlight cache is brought up to
@@ -72,6 +97,15 @@ fn dispatch<M: 'static>(
     id: WidgetId,
     event: &Event,
 ) -> Option<Outcome> {
+    // Keys and presses only reach a window that has the keyboard: whatever
+    // the host last said (its word can arrive out of order when a menu of
+    // the same app closes), the caret shows again.
+    if matches!(
+        event,
+        Event::KeyDown { .. } | Event::Char(_) | Event::MouseDown { .. }
+    ) {
+        state.window_active = true;
+    }
     match event {
         Event::SetFocus => {
             state.focused = true;

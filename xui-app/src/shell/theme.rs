@@ -7,21 +7,41 @@
 //! followed while it painted the taskbar, and the desktop picture
 //! (`sys/ui/wallpaper`, [`super::wallpaper`]).
 //!
-//! The settings are re-read every [`POLL_TICKS`] (a few bounded `Get`s); a
+//! The settings are re-read when `confd` announces a change (its
+//! `system/confd/changed/#` topic and this user's `user/<uid>/confd/changed/#`),
+//! not on a timer: a read is some twenty `Get`s on the thread that draws the
+//! taskbar. Until both topics are followed they are re-read every
+//! [`POLL_TICKS`], and every [`SAFETY_TICKS`] after that in case an
+//! announcement was lost; a
 //! missing `confd` keeps the defaults (or the last values read). A shell
 //! running as a user other than the administrator reads that user's own
 //! `user/<uid>/ui/*` keys over the machine ones (issue #407), the same overlay
 //! `xuid` paints the window chrome with.
 
 use lazyshell::clock::{self, ClockFormat};
+use messenger_generated::os_lazy_confd_v1 as confd_wire;
 use uitheme::{Mode, Palette, Settings};
 use xui_core::{Canvas, Color, Rect, Theme};
 
 use super::services;
+use crate::fabric::{pull, Feed, Watch};
 use crate::sys;
 
-/// How often the settings are re-read (100 Hz ticks): three seconds.
+/// How often the settings are re-read (100 Hz ticks) while `confd`'s changes
+/// are not followed: three seconds.
 const POLL_TICKS: u64 = 300;
+/// How often they are re-read anyway once the changes are followed: a minute.
+const SAFETY_TICKS: u64 = 6000;
+/// Two reads are at least this far apart (half a second), however fast the
+/// announcements come: a slider dragged in Settings writes its key many
+/// times a second.
+const GAP_TICKS: u64 = 50;
+
+/// Whether a change topic is about a key this feed reads (`sys/ui/*`,
+/// `sys/time/*`, the user's `ui/*`); every other key is someone else's.
+fn concerns(topic: &str) -> bool {
+    topic.contains("/ui/") || topic.contains("/time/")
+}
 
 /// Follows `sys/ui/*` and the clock format.
 pub struct ThemeFeed {
@@ -32,6 +52,17 @@ pub struct ThemeFeed {
     /// The uid this shell runs as, read once (`None` until it is known).
     uid: Option<u32>,
     next_poll: u64,
+    /// The machine's and this user's change topics, once followed.
+    machine_changes: Option<Feed<confd_wire::Change>>,
+    user_changes: Option<Feed<confd_wire::Change>>,
+    /// When the settings are read next whatever the topics said.
+    next_read: u64,
+    /// A change was announced and not read yet, and the earliest tick to
+    /// read it at ([`GAP_TICKS`]).
+    dirty: bool,
+    not_before: u64,
+    /// Whether the topics were reported as followed.
+    reported: bool,
 }
 
 impl ThemeFeed {
@@ -43,6 +74,12 @@ impl ThemeFeed {
             wallpaper: String::new(),
             uid: None,
             next_poll: 0,
+            machine_changes: None,
+            user_changes: None,
+            next_read: 0,
+            dirty: false,
+            not_before: 0,
+            reported: false,
         }
     }
 
@@ -73,16 +110,61 @@ impl ThemeFeed {
         uitheme::text_on(self.palette().background) == uitheme::LIGHT_TEXT
     }
 
-    /// Re-read the settings when due; `true` when they changed.
+    /// Follow the change topics not followed yet; `true` once both are.
+    fn follow(&mut self) -> bool {
+        if self.machine_changes.is_none() {
+            self.machine_changes = confd_wire::subscribe_system_confd_changed(&mut Watch, "#").ok();
+        }
+        if self.user_changes.is_none() {
+            self.user_changes = self.uid.and_then(|uid| {
+                confd_wire::subscribe_user_confd_changed(&mut Watch, &uid.to_string(), "#").ok()
+            });
+        }
+        // The administrator has no keys of its own over the machine's.
+        let personal = self.uid.is_some_and(uitheme::personal);
+        let followed = self.machine_changes.is_some() && (self.user_changes.is_some() || !personal);
+        if followed && !self.reported {
+            self.reported = true;
+            crate::trace::line!(crate::trace::Channel::Shell, "THEME:FOLLOWED");
+        }
+        followed
+    }
+
+    /// Whether `confd` announced a change since the last look (the queues are
+    /// in memory: the thread's hub fills them off the broker's doorbell).
+    fn announced(&mut self) -> bool {
+        let mut changed = false;
+        for feed in [&mut self.machine_changes, &mut self.user_changes] {
+            if let Some(stream) = feed.as_mut() {
+                pull(stream, |event| changed |= concerns(&event.topic));
+            }
+        }
+        changed
+    }
+
+    /// Re-read the settings when a change was announced (or when due, see
+    /// the module text); `true` when they changed.
     pub fn poll(&mut self) -> bool {
         let now = sys::clock_ticks();
-        if now < self.next_poll {
+        self.dirty |= self.announced();
+        let due = now >= self.next_read || (self.dirty && now >= self.not_before);
+        if !due {
+            // Still to follow the topics: try again at the polling cadence.
+            if now >= self.next_poll {
+                self.next_poll = now.saturating_add(POLL_TICKS);
+                self.follow();
+            }
             return false;
         }
-        self.next_poll = now.saturating_add(POLL_TICKS);
         if self.uid.is_none() {
             self.uid = sys::cred_get(None).ok().map(|cred| cred.uid);
         }
+        self.dirty = false;
+        self.not_before = now.saturating_add(GAP_TICKS);
+        // Followed before the read, so a change during it is announced.
+        let followed = self.follow();
+        // Until this read succeeds it is tried again soon (confd may be starting).
+        self.next_read = now.saturating_add(POLL_TICKS);
         let mut next = Settings::default();
         for key in uitheme::ALL_KEYS {
             match self.theme_value(key) {
@@ -104,6 +186,9 @@ impl ThemeFeed {
                 .to_owned(),
             Err(_) => self.wallpaper.clone(),
         };
+        if followed {
+            self.next_read = now.saturating_add(SAFETY_TICKS);
+        }
         let changed = next != self.settings || format != self.clock || wallpaper != self.wallpaper;
         self.settings = next;
         self.clock = format;

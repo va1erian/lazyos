@@ -204,3 +204,30 @@ fn markers_paint_a_squiggle() {
         "the squiggle changes the rendered pixels"
     );
 }
+
+/// One row of an image.
+fn row(image: &RgbaImage, y: u32) -> Vec<Option<[u8; 4]>> {
+    (0..image.width).map(|x| image.pixel(x, y)).collect()
+}
+
+#[test]
+fn a_paint_that_keeps_a_strip_draws_that_strip_as_a_whole_paint_does() {
+    let mut state = editor_state("alpha\nbeta\ngamma\ndelta");
+    let whole = render(&state);
+    let mut skipped_elsewhere = false;
+    for y in 0..whole.height {
+        // The host keeps one pixel row: what lands in it must be what a
+        // whole paint puts there, whichever lines were left out.
+        let top = y as i32;
+        state.paint_damage = Some(Box::new(move || Some(Rect::new(0, top, 240, top + 1))));
+        let strip = render(&state);
+        assert_eq!(row(&strip, y), row(&whole, y), "row {y}");
+        skipped_elsewhere |=
+            (0..whole.height).any(|other| row(&strip, other) != row(&whole, other));
+    }
+    assert!(skipped_elsewhere, "no line was ever left out");
+    // A source with nothing to say paints everything.
+    state.paint_damage = Some(Box::new(|| None));
+    let all = render(&state);
+    assert!((0..whole.height).all(|y| row(&all, y) == row(&whole, y)));
+}

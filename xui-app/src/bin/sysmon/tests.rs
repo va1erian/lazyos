@@ -146,7 +146,7 @@ fn the_dashboard_lays_out_and_renders_light_and_dark() {
             let (cpu, programs) = load.update(&first, Some(&memory));
             assert_eq!(cpu, None, "one snapshot has no interval yet");
             widgets.show_snapshot(&first, cpu, &programs, Some(&memory));
-            widgets.show_status(360_000, 3, None);
+            widgets.show_status(360_000, 3, None, 1);
             widgets.set_compact(ui, false);
             ui.relayout();
             assert_eq!(

@@ -33,7 +33,7 @@ use xui_app::platform::launcher;
 use xui_app::services::{self, Services};
 use xui_app::sysinfo::{self, procmem, ProcessTable, Snapshot};
 use xui_app::trace::{self, Channel};
-use xui_app::{compact, hidpi};
+use xui_app::{compact, hidpi, sys};
 use xui_core::app::{App, Ui};
 use xui_core::backend::{Event, WidgetId};
 use xui_core::Key;
@@ -62,6 +62,11 @@ use view::Widgets;
 const WINDOW: (i32, i32) = (860, 600);
 /// How often the snapshot refreshes.
 const REFRESH_MILLIS: u32 = 1000;
+/// A refresh may take this share of the time at most: on a slow machine (an
+/// emulated one lays the window out in most of a second) the next refresh
+/// waits, so the monitor is never the load it reports. One in six, because
+/// the repaint that follows a refresh costs about as much again.
+const REFRESH_SHARE: u64 = 6;
 /// Refreshes between reads of the per-process memory on the tabs that only show a column of it.
 const MEMORY_EVERY: u32 = 5;
 
@@ -140,6 +145,10 @@ struct Sysmon {
     memory_age: u32,
     /// The last full-size window, restored when leaving compact mode.
     full_size: (i32, i32),
+    /// The monotonic time (ns) before which a timer tick does not refresh.
+    rest_until: u64,
+    /// The seconds between refreshes, for the status bar.
+    cadence: u64,
 }
 
 impl Sysmon {
@@ -159,12 +168,13 @@ impl Sysmon {
                 self.widgets
                     .show_snapshot(&snapshot, cpu, &programs, memory.as_ref());
                 self.widgets
-                    .show_status(snapshot.ticks, self.refreshes, None);
+                    .show_status(snapshot.ticks, self.refreshes, None, self.cadence);
                 None
             }
             Err(code) => {
                 self.widgets.show_unavailable(code);
-                self.widgets.show_status(0, self.refreshes, Some(code));
+                self.widgets
+                    .show_status(0, self.refreshes, Some(code), self.cadence);
                 Some(code)
             }
         }
@@ -223,6 +233,10 @@ impl App for Sysmon {
     fn update(&mut self, msg: Msg, ui: &mut Ui<Msg>) {
         match msg {
             Msg::Tick | Msg::Refresh => {
+                let began = sys::monotonic_ns();
+                if matches!(msg, Msg::Tick) && began < self.rest_until {
+                    return;
+                }
                 self.refreshes += 1;
                 if matches!(msg, Msg::Refresh) {
                     self.memory = None;
@@ -234,6 +248,13 @@ impl App for Sysmon {
                 if let Some(code) = error {
                     trace::fail!(Channel::Sysmon, "SNAPSHOT", "{code}");
                 }
+                ui.relayout();
+                let took = sys::monotonic_ns().saturating_sub(began);
+                let rest = took.saturating_mul(REFRESH_SHARE);
+                self.rest_until = began.saturating_add(rest);
+                // Stated by the next refresh's status bar.
+                self.cadence = rest.div_ceil(1_000_000_000).max(1);
+                return;
             }
             Msg::Show(view) => {
                 if self.view != view {
@@ -346,6 +367,8 @@ fn main() {
                 memory: None,
                 memory_age: 0,
                 full_size: WINDOW,
+                rest_until: 0,
+                cadence: 1,
             };
             app.reload(ui);
             app.widgets.set_compact(ui, small);

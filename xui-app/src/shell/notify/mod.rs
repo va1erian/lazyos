@@ -114,6 +114,17 @@ pub fn pump<M: 'static>(ctx: &Rc<Ctx>, ui: &Ui<M>) {
     handle_events(ctx, ui);
 }
 
+/// Whether a toast is queued, on screen or leaving: its timers and tweens
+/// need the heartbeat's fast beat.
+pub fn lively(ctx: &Ctx) -> bool {
+    !ctx.notify.center.borrow().is_idle() || !ctx.notify.windows.borrow().is_empty()
+}
+
+/// The endpoint notification requests arrive on, once registered.
+pub fn endpoint(ctx: &Ctx) -> Option<u64> {
+    ctx.notify.service.borrow().endpoint()
+}
+
 /// What happened to toasts since the last look: tell the senders, run the
 /// shell's own notice actions, pulse the tray item a toast lands in.
 fn handle_events<M: 'static>(ctx: &Rc<Ctx>, _ui: &Ui<M>) {

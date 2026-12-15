@@ -53,6 +53,11 @@ pub struct NotifyService {
 }
 
 impl NotifyService {
+    /// The endpoint requests arrive on, once registered.
+    pub fn endpoint(&self) -> Option<u64> {
+        self.server.as_ref().map(Server::endpoint)
+    }
+
     /// Register when due, then answer what is queued.
     pub fn pump(&mut self, ctx: &Rc<Ctx>) {
         if self.server.is_none() && !self.register(ctx) {
