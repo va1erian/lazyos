@@ -1170,10 +1170,10 @@ let b = msg::subscribe("demo/q/#", #{ qos: "buffered", depth: 32 });
 print([a.filter, b.id]);
 ```
 
-`depth` (1 to 64) only matters for `buffered`. Delivery is at most once: an
-event the broker handed you is not handed out again, and nothing survives a
-restart of the broker. Without options a subscription
+`depth` (1 to 64) only matters for `buffered`. Without options a subscription
 takes the declared topic's QoS, or `buffered` for a topic of your own.
+Delivery is at most once: an event the broker handed you is not handed out
+again, and nothing survives a restart of the broker.
 
 Needs: topics `demo/q/#`.
 
@@ -1202,8 +1202,8 @@ rhai -e 'msg::publish("demo/jobs/1", "resize"); msg::publish("demo/jobs/2", "upl
 
 A job published while the worker is not subscribed is lost, and a 65th
 waiting job pushes out the oldest; the broker counts those drops
-(`sys::messenger_topics::stats(jobs.id).drops`). A job that must not be lost belongs in a
-service the worker calls, not on a topic.
+(`sys::messenger_topics::stats(jobs.id).drops`). A job that must not be lost
+belongs in a service the worker calls, not on a topic.
 
 Needs: topics `demo/jobs/#`.
 

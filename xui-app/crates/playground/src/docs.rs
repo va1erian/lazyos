@@ -434,7 +434,7 @@ fn enum_blocks(interface: &Interface, def: &Enum) -> Vec<Block> {
 }
 
 fn topic_blocks(interface: &Interface, topic: &Topic) -> Vec<Block> {
-    let qos = rhai_lazy::msg::topics::QOS[topic.qos as usize % 4];
+    let qos = rhai_lazy::msg::topics::QOS[topic.qos as usize % rhai_lazy::msg::topics::QOS.len()];
     let mut out = vec![Block::Title(format!("topic {}", topic.pattern))];
     out.push(Block::List(vec![
         format!("Payload: {}", topic.payload),

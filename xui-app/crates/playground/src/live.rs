@@ -186,8 +186,9 @@ impl TopicEntry {
 
     /// The QoS name the declaration asks for, if any.
     pub fn qos(&self) -> Option<&'static str> {
-        self.declared
-            .map(|d| rhai_lazy::msg::topics::QOS[d.topic.qos as usize % 4])
+        self.declared.map(|d| {
+            rhai_lazy::msg::topics::QOS[d.topic.qos as usize % rhai_lazy::msg::topics::QOS.len()]
+        })
     }
 }
 

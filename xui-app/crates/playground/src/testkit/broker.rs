@@ -171,9 +171,14 @@ pub fn install(bus: &Rc<FakeBus>) {
                     out.insert("matched".into(), Dynamic::from_int(n as i64));
                 }
                 "Subscribe" => {
+                    // The real broker refuses a QoS code it does not know.
+                    let qos = int(&req.args, "qos");
+                    if !(0..rhai_lazy::msg::topics::QOS.len() as i64).contains(&qos) {
+                        return Err((22, "unknown qos".into()));
+                    }
                     let id = broker.subscribe(
                         &text(&req.args, "filter"),
-                        int(&req.args, "qos") as u32,
+                        qos as u32,
                         int(&req.args, "depth") as u32,
                     );
                     out.insert("subscription".into(), Dynamic::from_int(id as i64));
