@@ -485,8 +485,9 @@ tested in Safari before WA3.
 
 The per-task memory is the Worker itself: a task added about 0.4 MB to an
 empty Node Worker once the program's 15 MB test buffer was taken out. Twelve
-megabytes a thread is the real price of this model on V8, and a desktop boot
-with a few hundred threads would use gigabytes. How many processes and
+megabytes a thread is the price of this model on Node; if a page's Workers
+cost about the same, a desktop boot with a few hundred threads would use
+gigabytes. How many processes and
 threads a desktop boot has was not measured (open question 5).
 
 **Canvas.** `ImageData` refuses a view of shared memory in Chromium, so the
@@ -561,7 +562,7 @@ tightening x86 keeps.
 | The abstraction is shaped by WebAssembly's gaps and gets in the way of a real port. | Section 6; rule 2 keeps the odd cases as named capabilities, not as the default interface; the `null` backend is also checked for aarch64. |
 | The shared buffer decision (5.3, item 1) forces changes in Messenger or xui semantics. | Decided in WA0a; the capability is visible to `ipc/shared` only, and the Messenger wire format does not change. Event rings still need their design (open question 2). |
 | A desktop boot needs more processes than one page may hold memories for (about 124 in Chromium, 5.6). | Count the processes of a real boot before WA2 (open question 5); cap `task_max`; move trusted services into the kernel's memory (option (b) of 5.3) if the count is close. |
-| A Worker per thread costs about 12 MB on V8 (5.6). | Count the threads of a real boot; cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
+| A Worker per thread costs about 12 MB on Node, and the page's figure is unknown (5.6). | Count the threads of a real boot; cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
 | Safari and Firefox behave differently from what was tested: multi-memory, terminating a spinning Worker, memory limits. | The JavaScript copy fallback exists; run the spike page in both before WA3 and record the results in 5.6. |
 | A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b; the 64-bit memory kernel is the fallback at the cost of Safari. |
 | Long-lived branches rot against a fast `main`. | Stages are small PRs behind the ratchet; A5 to A8 run in parallel on disjoint files; the lint stops new leaks landing during the work. |
