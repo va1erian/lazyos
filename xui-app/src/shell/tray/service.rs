@@ -41,6 +41,8 @@ pub struct TrayService {
     /// After `init` did not answer, requests wait (queued) until then, so a
     /// stalled `init` costs the desktop one short call, not one per request.
     init_backoff_until: u64,
+    /// The receive buffer, allocated on the first beat and reused.
+    buf: Vec<u8>,
 }
 
 /// `init`'s table as read once for one heartbeat's requests.
@@ -53,6 +55,11 @@ const INIT_BACKOFF_TICKS: u64 = 100;
 type Failure = (i64, &'static str);
 
 impl TrayService {
+    /// The endpoint requests arrive on, once registered.
+    pub fn endpoint(&self) -> Option<u64> {
+        self.server.as_ref().map(Server::endpoint)
+    }
+
     /// Register when due, then answer what is queued. `true` when the tray
     /// changed.
     pub fn pump(&mut self, ctx: &Rc<Ctx>) -> bool {
@@ -65,7 +72,11 @@ impl TrayService {
         if sys::clock_ticks() < self.init_backoff_until {
             return false;
         }
-        let mut buf = vec![0u8; REQUEST_BYTES];
+        // Reused: zeroing 128 KiB on every beat was most of an idle beat's cost.
+        let mut buf = std::mem::take(&mut self.buf);
+        if buf.is_empty() {
+            buf = vec![0u8; REQUEST_BYTES];
+        }
         let mut changed = false;
         // One `init.Services` read serves every request of this heartbeat:
         // a consistent snapshot, and at most one short call on the UI thread.
@@ -96,6 +107,7 @@ impl TrayService {
                 break;
             }
         }
+        self.buf = buf;
         changed
     }
 

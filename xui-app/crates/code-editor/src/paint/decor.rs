@@ -213,7 +213,7 @@ pub(super) fn paint_gutter(
     theme: &EditorTheme,
     viewport: &Viewport,
     first_line: usize,
-    last_line: usize,
+    drawn: std::ops::Range<usize>,
 ) {
     if !state.options.show_gutter {
         return;
@@ -224,7 +224,7 @@ pub(super) fn paint_gutter(
     let mut number_style = state.options.font.style(theme.gutter_text);
     number_style.align = TextAlign::End;
     number_style.valign = TextVAlign::Middle;
-    for line in first_line..last_line {
+    for line in drawn.clone() {
         let y = metrics.y_of_line(viewport.text, line, first_line);
         let row = Rect::new(
             gutter.left + pad,
@@ -235,10 +235,7 @@ pub(super) fn paint_gutter(
         canvas.draw_text(&(line + 1).to_string(), row, &number_style);
     }
     for marker in &state.markers {
-        if marker.kind != MarkerKind::Breakpoint
-            || marker.line < first_line
-            || marker.line >= last_line
-        {
+        if marker.kind != MarkerKind::Breakpoint || !drawn.contains(&marker.line) {
             continue;
         }
         let center = Point::new(
@@ -258,7 +255,7 @@ pub(super) fn paint_caret(
     first_line: usize,
     last_line: usize,
 ) {
-    if !state.focused || !state.blink_on {
+    if !state.focused || !state.window_active || !state.blink_on {
         return;
     }
     let line = state.buffer.line_of_char(state.view.caret);

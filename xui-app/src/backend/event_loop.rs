@@ -62,6 +62,13 @@ impl LazyOSBackend {
         self.watched_fd.set((fd >= 0).then_some(fd));
     }
 
+    /// The descriptor the loop parks on beside its endpoints, if any: `None`
+    /// after [`LazyOSBackend::watch_fd`] with a negative number, and after a
+    /// park found the descriptor refused.
+    pub fn watched_fd(&self) -> Option<i32> {
+        self.watched_fd.get()
+    }
+
     /// One event-loop iteration: drain input, flush widget messages, run due
     /// timers, and repaint when something is dirty.
     pub(super) fn tick(&self, window: WindowId) {

@@ -44,10 +44,16 @@ pub(crate) fn paint(
 ) {
     let origin = canvas.bounds();
     let area = Rect::from_size(origin.size());
+    // What the host keeps of this paint, node-local like everything below.
+    let kept = state
+        .paint_damage
+        .as_ref()
+        .and_then(|source| source())
+        .map(|damage| damage.offset(-origin.left, -origin.top));
     canvas.save();
     canvas.set_translation(origin.left as f32, origin.top as f32);
     canvas.push_clip(area);
-    paint_local(canvas, state, theme, xui_theme, area);
+    paint_local(canvas, state, theme, xui_theme, area, kept);
     canvas.pop_clip();
     canvas.restore();
 }
@@ -59,6 +65,7 @@ fn paint_local(
     theme: &EditorTheme,
     xui_theme: &Theme,
     bounds: Rect,
+    kept: Option<Rect>,
 ) {
     let dpi = canvas.dpi();
     let style = state.options.font.style(theme.text);
@@ -75,6 +82,13 @@ fn paint_local(
     let first_line = state.view.first_line.min(line_count.saturating_sub(1));
     let last_line = (first_line + viewport.visible_lines).min(line_count);
     let first_col = state.view.first_col;
+    // The lines whose text is drawn: all the visible ones, or only those the
+    // kept rectangle touches (a caret blink keeps one line, and shaping every
+    // visible line for it is most of a frame).
+    let drawn = match kept {
+        Some(kept) => kept_lines(&viewport, kept, first_line, last_line),
+        None => first_line..last_line,
+    };
 
     canvas.fill_rect(bounds, theme.background);
     if state.options.show_gutter {
@@ -96,9 +110,9 @@ fn paint_local(
     }
 
     paint_brackets(canvas, state, theme, &viewport, first_line, last_line);
-    paint_lines(canvas, state, theme, &viewport, first_line, last_line);
+    paint_lines(canvas, state, theme, &viewport, first_line, drawn.clone());
     paint_squiggles(canvas, state, theme, &viewport, first_line, last_line);
-    paint_gutter(canvas, state, theme, &viewport, first_line, last_line);
+    paint_gutter(canvas, state, theme, &viewport, first_line, drawn);
     paint_caret(canvas, state, theme, &viewport, first_line, last_line);
 
     paint_scrollbars(canvas, state, &viewport, first_line, first_col, xui_theme);
@@ -112,4 +126,22 @@ fn paint_local(
     if state.selected {
         canvas.stroke_rect(bounds, xui_theme.accent, 2.0);
     }
+}
+
+/// The lines of `first_line..last_line` with a pixel row inside `kept`, and
+/// one more each way: a neighbour's tall glyph or mark may reach into the
+/// kept rows, which the background fill has just cleared.
+fn kept_lines(
+    viewport: &Viewport,
+    kept: Rect,
+    first_line: usize,
+    last_line: usize,
+) -> std::ops::Range<usize> {
+    let height = viewport.metrics.line_height.max(1);
+    let top = (kept.top - viewport.text.top).max(0);
+    let bottom = (kept.bottom - viewport.text.top).max(0);
+    let from = first_line + (top / height) as usize;
+    let to = first_line + (bottom as usize).div_ceil(height as usize);
+    let from = from.saturating_sub(1).max(first_line);
+    from.min(last_line)..to.saturating_add(1).min(last_line)
 }

@@ -35,6 +35,11 @@ pub struct ShellService {
 }
 
 impl ShellService {
+    /// The endpoint requests arrive on, once registered.
+    pub fn endpoint(&self) -> Option<u64> {
+        self.server.as_ref().map(Server::endpoint)
+    }
+
     /// Register when due (retrying while a previous shell's name is still
     /// held), then answer what is queued.
     pub fn pump<M: 'static>(&mut self, ctx: &Rc<Ctx>, ui: &Ui<M>, beat: &mut Heartbeat) {

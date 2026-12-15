@@ -9,6 +9,8 @@
 
 use std::time::{Duration, Instant};
 
+use xui_core::geometry::Rect;
+
 use crate::buffer::Buffer;
 use crate::lexer::{HighlightCache, Highlighter, PlainText};
 use crate::markers::Marker;
@@ -86,6 +88,9 @@ pub(crate) enum Effect {
     ReleaseCapture,
 }
 
+/// Asks the host which rectangle the paint in progress keeps.
+pub(crate) type DamageSource = Box<dyn Fn() -> Option<Rect>>;
+
 /// Everything the editor reads on paint and writes on input.
 pub(crate) struct EditorState {
     /// The text buffer.
@@ -105,6 +110,14 @@ pub(crate) struct EditorState {
     pub(crate) selected: bool,
     /// Whether the caret is in the "on" phase of its blink.
     pub(crate) blink_on: bool,
+    /// Whether the widget's window has the keyboard. A host that knows says
+    /// so ([`crate::Editor::set_window_active`]); the caret of an inactive
+    /// window is hidden and does not blink.
+    pub(crate) window_active: bool,
+    /// The host's word on which part of the window a paint will keep, in the
+    /// canvas's coordinates ([`crate::Editor::set_paint_damage`]): lines
+    /// outside it are not drawn.
+    pub(crate) paint_damage: Option<DamageSource>,
     /// The clipboard the editor copies through.
     pub(crate) clipboard: Box<dyn Clipboard>,
     /// Click timing for double- and triple-click.
@@ -149,6 +162,8 @@ impl EditorState {
             focused: false,
             selected: false,
             blink_on: true,
+            window_active: true,
+            paint_damage: None,
             clipboard,
             click: Click::default(),
             v_drag: None,

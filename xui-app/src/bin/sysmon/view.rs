@@ -10,15 +10,15 @@ use xui_app::services::Services;
 use xui_app::sys::errno;
 use xui_app::sysinfo::{ProcessTable, Snapshot};
 use xui_app::table::SortedTable;
-use xui_core::Lucide;
 use xui_core::app::Ui;
 use xui_core::backend::WidgetId;
 use xui_core::prelude::*;
+use xui_core::Lucide;
 
-use crate::advanced::{Advanced, GAUGE, share};
+use crate::advanced::{share, Advanced, GAUGE};
 use crate::load::ProgramLoad;
 use crate::memory::Memory;
-use crate::overview::{Overview, friendly_uptime};
+use crate::overview::{friendly_uptime, Overview};
 use crate::{Msg, View};
 
 /// The keys the header reminds of.
@@ -190,14 +190,20 @@ impl Widgets {
 
     /// The status bar: uptime, the refresh rate, refreshes and the snapshot
     /// source (or the last refresh's error).
-    pub(crate) fn show_status(&self, ticks: u64, refreshes: u64, error: Option<i64>) {
+    pub(crate) fn show_status(&self, ticks: u64, refreshes: u64, error: Option<i64>, every: u64) {
         let source = match error {
             Some(code) => format!("Last update failed (errno {code})"),
             None => "Kernel statistics (syscall 14)".to_string(),
         };
         let status = self.status.get();
         status.set_text(0, &format!("Up {}", friendly_uptime(ticks)));
-        status.set_text(1, "Updates every second");
+        // A slow machine refreshes less often (`Sysmon::rest_until`).
+        let cadence = if every <= 1 {
+            String::from("Updates every second")
+        } else {
+            format!("Updates every {every} seconds")
+        };
+        status.set_text(1, &cadence);
         status.set_text(2, &format!("{refreshes} updates"));
         status.set_text(3, &source);
     }

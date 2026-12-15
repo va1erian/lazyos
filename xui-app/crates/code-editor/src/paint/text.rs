@@ -22,7 +22,7 @@ pub(super) fn paint_lines(
     theme: &EditorTheme,
     viewport: &Viewport,
     first_line: usize,
-    last_line: usize,
+    drawn: std::ops::Range<usize>,
 ) {
     let text = viewport.text;
     let metrics = viewport.metrics;
@@ -30,7 +30,7 @@ pub(super) fn paint_lines(
     let first_col = state.view.first_col;
     let last_col = first_col + viewport.visible_cols;
     canvas.push_clip(text);
-    for line in first_line..last_line {
+    for line in drawn {
         let raw = state.buffer.line_string(line);
         let line_chars: Vec<char> = expand_tabs(&raw, tab).chars().collect();
         let y = metrics.y_of_line(text, line, first_line);

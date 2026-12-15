@@ -232,6 +232,22 @@ pub fn pump<M: 'static>(ctx: &std::rc::Rc<Ctx>, ui: &xui_core::app::Ui<M>) {
     }
 }
 
+/// Whether the tray moves by the clock just now (a tooltip waiting for its
+/// delay or showing, a landing or attention pulse), so the heartbeat must
+/// keep its fast beat.
+pub fn lively(ctx: &Ctx) -> bool {
+    let tray = &ctx.tray;
+    tray.hover.borrow().is_some()
+        || tray.tooltip.borrow().is_some()
+        || tray.landing.borrow().is_some()
+        || paint::any_attention(&tray.model.borrow())
+}
+
+/// The endpoint tray requests arrive on, once registered.
+pub fn endpoint(ctx: &Ctx) -> Option<u64> {
+    ctx.tray.service.borrow().endpoint()
+}
+
 /// A toast of `app` appeared: its tray item (if it has one) pulses once, so
 /// the toast visibly lands in its source (docs/notify-plan.md).
 pub fn landed(ctx: &Ctx, app: &str) {

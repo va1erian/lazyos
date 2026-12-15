@@ -26,12 +26,9 @@ use super::icons::IconCache;
 use super::taskbar::{self, BarApp};
 use super::theme::desktop_theme;
 use super::wallpaper::Wallpaper;
-use super::{heartbeat, link, menu, notify, service};
+use super::{heartbeat, link, menu, notify, service, wake};
 use crate::client_window::SurfaceRole;
 
-/// The heartbeat period. The backend's loop parks about a tick per window, so
-/// this is roughly every pass.
-const TICK_MILLIS: u32 = 30;
 /// Inset of the icon columns from the screen's top-left corner.
 const ICONS_INSET: i32 = 12;
 /// A medium icon tile's size and the gap between tiles (xui's metrics), and
@@ -66,6 +63,8 @@ pub struct DesktopApp {
     /// The layout that places the icon view at its columns.
     placement: Mounted<DeskMsg>,
     beat: heartbeat::Heartbeat,
+    /// How often the heartbeat runs, and what wakes it in between.
+    pace: wake::Pace,
     service: service::ShellService,
     /// The package icons decoded so far.
     images: IconCache,
@@ -139,12 +138,12 @@ impl DesktopApp {
         ctx.start_scanner(ui.proxy());
         ctx.reload_desktop(true);
         ui.on_timer(|_| Some(DeskMsg::Tick));
-        ui.set_timer(TICK_MILLIS);
         let mut app = DesktopApp {
             ctx,
             icons,
             placement,
             beat: heartbeat::Heartbeat::new(),
+            pace: wake::Pace::start(ui),
             service: service::ShellService::default(),
             images: IconCache::default(),
             wallpaper: Wallpaper::default(),
@@ -247,6 +246,24 @@ impl DesktopApp {
             chore("rebuild_icons", || self.rebuild_icons(ui));
         }
         self.beat.report_first_frame(&self.ctx, self.icons.len());
+        self.settle_pace(ui);
+    }
+
+    /// Choose the next beat: the endpoints this one read wake the loop
+    /// themselves, so the timer is fast only while something moves by the
+    /// clock.
+    fn settle_pace(&mut self, ui: &Ui<DeskMsg>) {
+        let ctx = &self.ctx;
+        let handles = [
+            Some(ctx.events),
+            self.service.endpoint(),
+            notify::endpoint(ctx),
+            super::tray::endpoint(ctx),
+        ];
+        // A clock that shows seconds must not be a quarter second late.
+        let seconds = ctx.theme.borrow().clock_format().seconds;
+        let lively = seconds || notify::lively(ctx) || super::tray::lively(ctx);
+        self.pace.settle(ui, &ctx.backend, &handles, lively);
     }
 
     /// Apply the settings just read: the picture (loaded when its path
