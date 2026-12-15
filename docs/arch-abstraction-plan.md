@@ -345,10 +345,10 @@ second, which needs the neutral kernel of A9 to measure.
    WebAssembly memory after about 124 in one page, whatever their size and
    whether shared or not. Threads do not count against it (400 Workers
    started without trouble), so the ceiling is on processes: about 120.
-   The decision is (a), with `task_max` for processes capped near 100 on this
-   backend, and (b) as the planned way to get under the cap if a desktop boot
-   needs more: moving the trusted services into the kernel's memory removes
-   one memory each. Option (c) stays ruled out. The capability
+   A desktop with twelve apps open runs 40 processes (5.6), so the ceiling
+   leaves room. The decision is (a), with `task_max` for processes capped
+   near 100 on this backend, and (b) held in reserve: moving the trusted
+   services into the kernel's memory removes one memory each. Option (c) stays ruled out. The capability
    `mem::ALIASED_MAPPINGS` is the seam the rest of the kernel sees. One
    consequence is not yet designed: a ring that both sides poll without a
    syscall cannot exist under (a), so event rings become syscall-driven on
@@ -485,10 +485,23 @@ tested in Safari before WA3.
 
 The per-task memory is the Worker itself: a task added about 0.4 MB to an
 empty Node Worker once the program's 15 MB test buffer was taken out. Twelve
-megabytes a thread is the price of this model on Node; if a page's Workers
-cost about the same, a desktop boot with a few hundred threads would use
-gigabytes. How many processes and
-threads a desktop boot has was not measured (open question 5).
+megabytes a thread is the price of this model on Node.
+
+**What a desktop needs.** Counted on a booted x86 desktop image (QEMU,
+`--desktop --dbgd --no-webd`, logged in, task list read over `dbgd`; threads
+are the tasks the kernel names `thread`):
+
+| Desktop | Tasks | Processes | Threads |
+|---|---|---|---|
+| Idle after login (LazyShell, the tray apps) | 30 | 27 | 3 |
+| Twelve apps open (Terminal, Files, Settings, Writer, Paint, Docs, Calculator, System Monitor, Editor, PDF, Archiver, About) | 49 | 40 | 9 |
+
+So a busy desktop is about a third of Chromium's 124 memories, and at 12 MB a
+Worker it would cost about 0.6 GB of Workers on Node's figure. Both limits
+leave room; neither needs option (b) of 5.3 to get under. The count leaves
+out what the port leaves out (webd and WebKit, USB, sound and Wi-Fi drivers)
+and includes `dbgd` and the network driver, which it would not run. Apps
+start threads on demand, so a desktop doing work will have more than nine.
 
 **Canvas.** `ImageData` refuses a view of shared memory in Chromium, so the
 framebuffer reaches the canvas through one more copy than the plan counted:
@@ -561,8 +574,8 @@ tightening x86 keeps.
 | A3 breaks memory accounting or COW in a way a boot does not show. | Split per caller; the contract soak checks frame counts; the monkey and package-install sessions run before merge. |
 | The abstraction is shaped by WebAssembly's gaps and gets in the way of a real port. | Section 6; rule 2 keeps the odd cases as named capabilities, not as the default interface; the `null` backend is also checked for aarch64. |
 | The shared buffer decision (5.3, item 1) forces changes in Messenger or xui semantics. | Decided in WA0a; the capability is visible to `ipc/shared` only, and the Messenger wire format does not change. Event rings still need their design (open question 2). |
-| A desktop boot needs more processes than one page may hold memories for (about 124 in Chromium, 5.6). | Count the processes of a real boot before WA2 (open question 5); cap `task_max`; move trusted services into the kernel's memory (option (b) of 5.3) if the count is close. |
-| A Worker per thread costs about 12 MB on Node, and the page's figure is unknown (5.6). | Count the threads of a real boot; cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
+| A desktop needs more processes than one page may hold memories for (about 124 in Chromium, 5.6). | A desktop with twelve apps open runs 40 processes (5.6), a third of the limit. Cap `task_max` near 100 so the kernel refuses a spawn cleanly before the engine does; option (b) of 5.3 stays in reserve. |
+| A Worker per thread costs about 12 MB on Node, and the page's figure is unknown (5.6). | The same desktop runs 49 tasks, about 0.6 GB on Node's figure. Cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
 | Safari and Firefox behave differently from what was tested: multi-memory, terminating a spinning Worker, memory limits. | The JavaScript copy fallback exists; run the spike page in both before WA3 and record the results in 5.6. |
 | A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b; the 64-bit memory kernel is the fallback at the cost of Safari. |
 | Long-lived branches rot against a fast `main`. | Stages are small PRs behind the ratchet; A5 to A8 run in parallel on disjoint files; the lint stops new leaks landing during the work. |
@@ -584,10 +597,6 @@ tightening x86 keeps.
 4. Is ECAM in A6 justified on its own, or
    should the bus interface ship with one implementation until a port needs
    the second?
-5. How many processes and threads does a desktop boot run? The spike could
-   not say, and two of its limits depend on the answer: about 124 memories a
-   page (processes) and about 12 MB a Worker (threads). A `dbgctl` task list
-   from a booted desktop image answers it.
 
 ## 9. Sources for the WebAssembly facts
 
