@@ -10,7 +10,7 @@ script author can read:
     sys::confd::get("sys/ui/theme")            // one function per method
     sys::confd::new_value()                    // a struct with every field
     sys::confd::on_changed("sys/#", |event| { ... })   // typed topic helpers
-    sys::messenger_topics::QOS_RELIABLE        // enum variants as constants
+    sys::messenger_topics::QOS_BUFFERED        // enum variants as constants
 
 Every generated body is one call into `msg`, so values, errors and timeouts
 behave exactly as `docs/rhai/msg.md` describes; nothing here touches the wire.

@@ -69,16 +69,6 @@ pub(super) fn poll_request(method: u32, id: SubId) -> Result<Parcel, Errno> {
     Ok(request)
 }
 
-/// `Ack`: retire every event up to `sequence`.
-pub(super) fn ack_request(id: SubId, sequence: u64) -> Result<Parcel, Errno> {
-    let args = wire::AckArgs {
-        subscription: id.0,
-        sequence,
-    };
-    let body = wire::encode_ack_args(&args).map_err(|_| -EINVAL)?;
-    Ok(request(wire::METHOD_ACK, body, Vec::new()))
-}
-
 /// `Bell`: carries `handle`, the channel end the broker will ring on (the
 /// kernel moves it out of this task's table when the call is sent).
 pub(super) fn bell_request(id: SubId, handle: u64) -> Result<Parcel, Errno> {

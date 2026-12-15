@@ -200,59 +200,42 @@ pub(crate) fn selftest_drop(bus: &mut Bus) -> Result<(), String> {
     Ok(())
 }
 
-/// `reliable` redelivers the unacked head and retires it on `ack`; `conflate`
-/// coalesces a publisher's pending events and counts the replacement.
+/// `latest` keeps only the newest event and counts the one it replaced;
+/// `buffered` keeps every event up to its depth, in order.
 pub(crate) fn selftest_qos(bus: &mut Bus) -> Result<(), String> {
-    let reliable = bus
-        .subscribe_with_qos("topics/reliable", topics_client::Qos::Reliable)
+    let latest = bus
+        .subscribe_with_qos("topics/qos", topics_client::Qos::Latest)
         .map_err(err_text)?;
-    for text in ["rel-1", "rel-2"] {
+    let buffered = bus
+        .subscribe_with_qos("topics/qos", topics_client::Qos::Buffered(2))
+        .map_err(err_text)?;
+    for text in ["qos-1", "qos-2"] {
         let payload = test_payload(text)?;
-        bus.publish("topics/reliable", &payload, false)
+        bus.publish("topics/qos", &payload, false)
             .map_err(err_text)?;
     }
-    let first = reliable
-        .recv(Deadline::Never)
-        .map_err(err_text)?
-        .ok_or("reliable queue empty")?;
-    let retry = reliable
-        .recv(Deadline::Never)
-        .map_err(err_text)?
-        .ok_or("reliable retry empty")?;
-    if retry.seq != first.seq || payload_text(&retry)? != "rel-1" {
-        return Err(String::from("reliable did not redeliver the head"));
-    }
-    reliable.ack(first.seq).map_err(err_text)?;
-    let second = reliable
-        .recv(Deadline::Never)
-        .map_err(err_text)?
-        .ok_or("reliable second event missing")?;
-    if payload_text(&second)? != "rel-2" {
-        return Err(String::from("reliable did not advance after ack"));
-    }
-    reliable.ack(second.seq).map_err(err_text)?;
-    reliable.unsubscribe().map_err(err_text)?;
-
-    let conflate = bus
-        .subscribe_with_qos("topics/conflate", topics_client::Qos::Conflate)
-        .map_err(err_text)?;
-    for text in ["conf-1", "conf-2"] {
-        let payload = test_payload(text)?;
-        bus.publish("topics/conflate", &payload, false)
-            .map_err(err_text)?;
-    }
-    let stats = conflate.stats().map_err(err_text)?;
+    let stats = latest.stats().map_err(err_text)?;
     if stats.drops != 1 {
-        return Err(format!("conflate drops {} expected 1", stats.drops));
+        return Err(format!("latest drops {} expected 1", stats.drops));
     }
-    let event = conflate
+    let event = latest
         .recv(Deadline::Never)
         .map_err(err_text)?
-        .ok_or("conflate queue empty")?;
-    if payload_text(&event)? != "conf-2" {
-        return Err(String::from("conflate kept the older event"));
+        .ok_or("latest queue empty")?;
+    if payload_text(&event)? != "qos-2" {
+        return Err(String::from("latest kept the older event"));
     }
-    conflate.unsubscribe().map_err(err_text)?;
+    for want in ["qos-1", "qos-2"] {
+        let event = buffered
+            .recv(Deadline::Never)
+            .map_err(err_text)?
+            .ok_or("buffered queue empty")?;
+        if payload_text(&event)? != want {
+            return Err(format!("buffered delivered out of order, wanted {want}"));
+        }
+    }
+    latest.unsubscribe().map_err(err_text)?;
+    buffered.unsubscribe().map_err(err_text)?;
     Ok(())
 }
 

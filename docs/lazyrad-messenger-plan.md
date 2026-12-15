@@ -55,7 +55,7 @@ command and checked by CI like the existing `--out` and `--schema` outputs.
 - **Structs.** `sys::confd::new_value()` returns a map with every field at its
   zero value, so a script fills a struct without guessing field names.
 - **Enums.** `export const` values with the variant names
-  (`sys::messenger_topics::QOS_RELIABLE == "Reliable"`).
+  (`sys::messenger_topics::QOS_BUFFERED == "Buffered"`).
 - **Topics.** For `topic "system/confd/changed/{path...}" : Change`, the
   helper name drops `system`, `events` and the alias from the literal segments
   (`changed`), and `midlc` falls back to the full suffix on a clash:
@@ -101,8 +101,8 @@ drives Messenger from its own timer:
   `Fabric::pump(owner, budget, call)` runs ready work without blocking. Topic
   pulls use the kernel's poll deadline (`EXPIRED_DEADLINE`: answer now or time
   out). Served endpoints are polled the same way. The same work items back
-  `msg::run()` for the `rhai` command, so both paths answer services, ack
-  reliable topics and turn thrown values into structured errors identically.
+  `msg::run()` for the `rhai` command, so both paths answer services and
+  turn thrown values into structured errors identically.
   In a hosted engine `msg::run()` is an error that says events arrive on their
   own.
 - **lazyrad-os.** `messenger::install()` registers `msg` through `add_scoped`
@@ -171,7 +171,7 @@ pins that merge.
 |---|---|---|
 | M0 | `libs/rhai-lazy/src/msg/{topics,runloop}.rs`, `lazyrad-os/src/messenger.rs` | `cargo test --manifest-path libs/rhai-lazy/Cargo.toml` |
 | M1 | `tools/midlc/midlc_rhai.py`, `midlc_rhai_docs.py`, `libs/rhai-lazy/api/`, `src/msg/api.rs` | `tools/midlc/test_midlc_rhai.py`; `src/tests/msg_api_tests.rs` (every module compiles; calls, structs, enums, topic helpers against the in-memory fabric; compiled once per fabric; about 3 ms in a release host build) |
-| M2 | `src/msg/{events,bindings}.rs`; LazyRAD `extensions.rs`, `events.rs` (`Poller`), `Msg::Poll` | `src/tests/msg_events_tests.rs` (ownership, poll-only waits, bounded batches, error suppression, reliable acks, serving, release, a 200-round soak); LazyRAD `crates/lazyrad-runtime/tests/events.rs` on the offscreen backend |
+| M2 | `src/msg/{events,bindings}.rs`; LazyRAD `extensions.rs`, `events.rs` (`Poller`), `Msg::Poll` | `src/tests/msg_events_tests.rs` (ownership, poll-only waits, bounded batches, error suppression, serving, release, a 200-round soak); LazyRAD `crates/lazyrad-runtime/tests/events.rs` on the offscreen backend |
 | M3 | `src/msg/permissions.rs`, `LazyOsPlatform::script_permissions`; LazyRAD `HostPermissions`, `Platform::script_permissions` | `src/tests/msg_permissions_tests.rs`; LazyRAD packager tests; `lazyrad-os/tests/lzp_conformance.rs` (`derived_messenger_permissions_pass_the_lazyos_reader`) |
 | M4 | `lazyrad-os/samples/messenger`, `tools/screenshot/examples/lazyrad_msg.json`, `tools/rhai/run.py --lazyrad` | `python tools/rhai/run.py --lazyrad` passes under WHPX: `LRPLAY:MSG:PASS`, `LRPLAY:UP:PASS`, `LRPLAY:MSGEVENT:PASS`, `TERM:OUT:RHAI:lrpoke:poked:hihi`; the window shows the confd info, the change event and the served call |
 

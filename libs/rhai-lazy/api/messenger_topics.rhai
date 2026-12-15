@@ -47,8 +47,8 @@ fn publish(topic, payload, retained) {
 /// `Subscribe(filter: String, qos: U32, depth: U32) -> (subscription: U64)`
 ///
 /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-/// the queue depth for `Buffered` (clamped to 1..=64) and ignored by the
-/// other policies, which use fixed depths. Retained values are replayed.
+/// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
+/// `Latest`, which keeps one. Retained values are replayed.
 /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
 /// whose reply cannot be delivered is rolled back, so a timeout leaks
 /// nothing.
@@ -66,18 +66,11 @@ fn unsubscribe(subscription) {
 /// `NextEvent(subscription: U64) -> (event: Event)`
 ///
 /// Wait for (or, with an expired deadline, poll) the next event of a
-/// subscription. A `Reliable` subscription redelivers its head until acked.
-/// Safe to resend: the broker pops an event only once its reply reached the
-/// caller, so a resent poll is served the same head again.
+/// subscription. Safe to resend: the broker pops an event only once its
+/// reply reached the caller, so a resent poll is served the same head
+/// again.
 fn next_event(subscription) {
     msg::connect("os.lazy.messenger.topics.v1").invoke("NextEvent", [subscription])
-}
-
-/// `Ack(subscription: U64, sequence: U64) -> ()`
-///
-/// Retire every event up to `sequence` on a `Reliable` subscription.
-fn ack(subscription, sequence) {
-    msg::connect("os.lazy.messenger.topics.v1").invoke("Ack", [subscription, sequence])
 }
 
 /// `ListTopics() -> (topics: Array<TopicInfo>)`
@@ -135,15 +128,11 @@ fn new_probe() {
 }
 
 // The variants of `Qos`, in wire order.
-export const QOS = ["Latest", "Buffered", "Conflate", "Reliable"];
+export const QOS = ["Latest", "Buffered"];
 
 export const QOS_LATEST = "Latest";
 
 export const QOS_BUFFERED = "Buffered";
-
-export const QOS_CONFLATE = "Conflate";
-
-export const QOS_RELIABLE = "Reliable";
 
 // Filter for every event of the topic `demo/waitany` (payload `Probe`, qos latest).
 // `async_echo`'s wait-any check publishes here to ring a doorbell.

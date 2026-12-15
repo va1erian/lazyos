@@ -215,12 +215,7 @@ fn example_07_shows_what_each_qos_keeps() {
     judged(&ran, &ex);
     assert_eq!(
         ran.lines,
-        [
-            "buffered: 8 events, last n99",
-            "conflate: 1 events, last n99",
-            "latest: 1 events, last n99",
-            "reliable: 8 events, last n99",
-        ]
+        ["buffered: 8 events, last n99", "latest: 1 events, last n99"]
     );
 }
 

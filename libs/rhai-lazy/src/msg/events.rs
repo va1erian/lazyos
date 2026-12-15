@@ -9,8 +9,7 @@
 //! unregisters what the form left behind.
 //!
 //! The work itself (`runloop::poll`, `runloop::handle`) is the same as
-//! `msg::run`'s, so a service answers and a reliable topic is acked the same
-//! way in both.
+//! `msg::run`'s, so a service answers the same way in both.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;

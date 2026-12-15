@@ -1006,7 +1006,7 @@ A fresh-context review of the runtime, the generator and `messengerd` found:
   subscription rows, the last 256 of the 1024 topic rows (retained values and
   the `ListTopics` table) or the last 2 MiB of the 8 MiB. Authorization is a
   separate identity: only the creating client (slot **and** tenant) may pull,
-  ack, set the bell of or unsubscribe a subscription, so a task that reuses an
+  set the bell of or unsubscribe a subscription, so a task that reuses an
   exited task's slot as another app cannot touch its subscriptions, and starts
   with a clean budget. A queue with no room sheds its own oldest events as
   counted drops (replacing an event or overflowing the depth counts by the net

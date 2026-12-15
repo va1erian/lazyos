@@ -111,10 +111,10 @@ fn service_errors_keep_their_text() {
 fn enums_are_constants_with_their_variant_names() {
     let bus = fabric();
     let src = r#"
-        [sys::messenger_topics::QOS_RELIABLE, sys::messenger_topics::QOS.len(),
+        [sys::messenger_topics::QOS_BUFFERED, sys::messenger_topics::QOS.len(),
          sys::messenger_topics::QOS[0]]
     "#;
-    assert_eq!(value(&run_msg(&bus, src)), r#"["Reliable", 4, "Latest"]"#);
+    assert_eq!(value(&run_msg(&bus, src)), r#"["Buffered", 2, "Latest"]"#);
 }
 
 #[test]

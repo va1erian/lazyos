@@ -197,12 +197,6 @@ impl generated::Server for Request<'_> {
         Err(Fault::unserved())
     }
 
-    fn ack(&mut self, cx: &Caller, subscription: u64, sequence: u64) -> Result<(), Fault> {
-        self.broker
-            .ack(subscription, client_of(cx), sequence)
-            .map_err(refusal)
-    }
-
     fn list_topics(&mut self, _: &Caller) -> Result<Vec<generated::TopicInfo>, Fault> {
         Ok(self.broker.list())
     }

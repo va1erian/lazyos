@@ -106,7 +106,7 @@ fn exercise(bytes: &[u8]) {
     // The whole client, answered with these bytes by every call and queued on
     // the doorbell.
     let mut client = Subscriber::with_transport(Fake::new());
-    let id = client.subscribe("a/#", Qos::Reliable, 4).unwrap();
+    let id = client.subscribe("a/#", Qos::Buffered, 4).unwrap();
     let bell = client.attach_bell(id).unwrap();
     client
         .transport
@@ -118,7 +118,6 @@ fn exercise(bytes: &[u8]) {
     let drained = client.drain(id, 8);
     assert!(drained.events.len() <= 8);
     let _ = client.stats(id);
-    let _ = client.ack(id, 1);
     let _ = client.consume_ready();
     let _ = client.subscribe("x", Qos::Latest, 1);
     // After garbage the client still works against an honest broker.

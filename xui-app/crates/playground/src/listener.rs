@@ -3,7 +3,7 @@
 //! (`docs/messenger-playground-plan.md` D5, section 3).
 //!
 //! No I/O happens here. The window implements [`EventSource`] over the broker
-//! (`Subscribe`, `NextEvent`, `Stats`, `Ack`) and its doorbell, and calls
+//! (`Subscribe`, `NextEvent`, `Stats`) and its doorbell, and calls
 //! [`Listener::drain`] when the bell rings: the drain pulls at most
 //! `drain_batch` events a call, so a firehose cannot starve the UI thread,
 //! and every pulled event is counted as stored, capped by the viewer, or
@@ -54,8 +54,6 @@ pub trait EventSource {
     /// `NextEvent` with an expired deadline: an event if one is ready.
     fn next_event(&mut self, subscription: u64) -> Result<Option<RawEvent>, Self::Error>;
     fn stats(&mut self, subscription: u64) -> Result<BrokerStats, Self::Error>;
-    /// `Ack`, for a reliable subscription.
-    fn ack(&mut self, subscription: u64, sequence: u64) -> Result<(), Self::Error>;
     fn unsubscribe(&mut self, subscription: u64) -> Result<(), Self::Error>;
 }
 
@@ -187,8 +185,7 @@ impl Listener {
         }
     }
 
-    /// Pull ready events from the broker, up to the batch size. Reliable
-    /// subscriptions are acked up to the last event pulled, kept or not.
+    /// Pull ready events from the broker, up to the batch size.
     pub fn drain<S: EventSource>(
         &mut self,
         source: &mut S,
@@ -202,12 +199,10 @@ impl Listener {
             });
         };
         let mut pulled = 0;
-        let mut last = None;
         let mut failure = None;
         while pulled < self.config.drain_batch {
             match source.next_event(id) {
                 Ok(Some(raw)) => {
-                    last = Some(raw.sequence);
                     pulled += 1;
                     self.push(now_ms, raw, registry);
                 }
@@ -217,9 +212,6 @@ impl Listener {
                     break;
                 }
             }
-        }
-        if let (3, Some(sequence)) = (self.config.qos, last) {
-            source.ack(id, sequence)?;
         }
         if let Some(error) = failure {
             return Err(error);
@@ -342,7 +334,7 @@ impl Listener {
             ..BrokerStats::default()
         });
         StatsStrip {
-            qos: rhai_lazy::msg::topics::QOS[b.qos as usize % 4],
+            qos: rhai_lazy::msg::topics::QOS[b.qos as usize % rhai_lazy::msg::topics::QOS.len()],
             depth: b.depth,
             queued: b.queued,
             delivered: b.delivered,

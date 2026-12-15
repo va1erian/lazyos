@@ -1,6 +1,6 @@
 //! Soak tests: many task slots, some of them changing tenant under the
 //! broker's feet (an exited task's slot is reused by another app), driving
-//! random publish / subscribe / unsubscribe / pull / ack / reap cycles, with
+//! random publish / subscribe / unsubscribe / pull / commit / reap cycles, with
 //! the ledger audited against the tables after every step and required to
 //! return exactly to zero when everything is released.
 
@@ -31,11 +31,9 @@ const FILTERS: [&str; 6] = ["t/#", "t/+", "t/a", "t/b/#", "u/+/x", "#"];
 const TOPICS: [&str; 6] = ["t/a", "t/b", "t/b/c", "u/q/x", "u/r/x", "v"];
 
 fn qos(rng: &mut Rng) -> Qos {
-    match rng.below(4) {
+    match rng.below(2) {
         0 => Qos::Latest,
-        1 => Qos::Buffered(1 + rng.below(80) as u32),
-        2 => Qos::Conflate,
-        _ => Qos::Reliable,
+        _ => Qos::Buffered(1 + rng.below(80) as u32),
     }
 }
 
@@ -190,12 +188,8 @@ fn step(broker: &mut B, world: &mut World, rng: &mut Rng, bells: &mut u32) {
             let ids = mine(broker, client);
             if let Some(id) = ids.get(rng.below(ids.len().max(1) as u64) as usize) {
                 let found = broker.subscriptions.iter().find(|s| s.id == *id);
-                let reliable = found.is_some_and(|s| s.qos == Qos::Reliable);
                 if let Some(sequence) = found.and_then(|s| s.peek().map(|e| e.sequence)) {
                     broker.commit(*id, sequence);
-                    if reliable {
-                        broker.ack(*id, client, sequence).expect("own subscription");
-                    }
                 }
             }
         }

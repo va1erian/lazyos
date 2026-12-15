@@ -220,8 +220,6 @@ impl topics::Subscribe for Watch {
     fn subscribe_topic(&mut self, filter: &str, qos: u32) -> Result<Follow, FollowError> {
         let (qos, depth) = match qos {
             topics::QOS_BUFFERED => (Qos::Buffered, Qos::MAX_DEPTH),
-            topics::QOS_CONFLATE => (Qos::Conflate, 1),
-            topics::QOS_RELIABLE => (Qos::Reliable, 1),
             _ => (Qos::Latest, 1),
         };
         Ok(Follow::new(filter, qos, depth))

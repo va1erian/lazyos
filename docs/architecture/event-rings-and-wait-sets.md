@@ -62,7 +62,7 @@ structural, and each piece shows up as a user-visible poll or stall:
 - One wait primitive for native and Linux waiters, with no item cap beyond a
   metered quota, and wakes that reach only the waiters of the source that
   changed.
-- Event QoS (`latest`, `buffered(N)`, `reliable`, `conflate`), filters,
+- Event QoS (`latest`, `buffered(N)`), filters,
   retained values, tenant budgets and topic ACLs stay in `messengerd` exactly
   as they are. The kernel learns no topic semantics.
 - Not a goal: a kernel-side broker, cross-machine delivery, or changing the
@@ -184,7 +184,7 @@ poisons the ring on a nonsense value.
 filters and budgets there, unchanged. After each turn it moves what fits from
 the queue into the ring, then, if `armed` was set (exchange to 0), signals
 the notification. If the ring is full it sets `stalled` and leaves the rest
-queued, where `latest`, `conflate` and `buffered(N)` keep doing their job.
+queued, where `latest` and `buffered(N)` keep doing their job.
 
 **Consuming.** The subscriber's wait set holds the notification. On a wake it
 reads slots until `tail == head`, arms, and checks once more before parking
@@ -198,10 +198,9 @@ flag and the sequence number only; the subscriber fetches the body with
 capped by `MAX_PARCEL_BYTES` (1 MiB) as today; most topics are well under a
 slot.
 
-**Reliable QoS.** The ack is the consumer's `tail`: the broker commits every
-sequence below it when it next reads the header (on a `Kick` or its next
-delivery turn), so `Ack` calls go away. Delivery stays best-effort after
-peer death, as section 7.2 allows.
+**Commit.** An event leaves the broker's queue when it is written into the
+ring; the consumer's `tail` only frees ring slots. Delivery stays at most
+once, as section 7.2 says.
 
 **Death and reaping.** A `notify_signal` that returns `EPIPE` tells the
 broker the subscriber is gone; it unsubscribes and returns the tenant's
@@ -214,8 +213,8 @@ the header page) is 20 KiB per subscription; a tenant's 32 subscriptions cost
 640 KiB at most.
 
 **What it replaces.** The `Bell` method and its channel, `rung`, the
-drain-by-poll loop in `user::central::Feed` and `xui_app::fabric::Follow`,
-and `Ack`. `NextEvent` stays only as the oversize fetch. Clients reach the
+drain-by-poll loop in `user::central::Feed` and `xui_app::fabric::Follow`.
+`NextEvent` stays only as the oversize fetch. Clients reach the
 broker for control calls only (subscribe, unsubscribe, publish, `Kick`), so
 the shared 64-deep channel stops being on the delivery path (problem 2).
 
@@ -281,7 +280,7 @@ Userspace:
 - `libs/framering` (or the generalised ring crate): the `events` layout under
   the existing fuzz harness, hostile header values, oversize slots.
 - `topicsbroker` host tests: ring delivery under each QoS, full ring and
-  `stalled`/`Kick`, reliable commit by `tail`, reaping on `EPIPE`.
+  `stalled`/`Kick`, reaping on `EPIPE`.
 - Boot: the `messengerctl` topic conformance self-test passes on rings.
 
 ## Stages
@@ -291,7 +290,7 @@ Userspace:
 | E0 | notification object, MIDL `Notify` field type, kernel tests | |
 | E1 | wait set, kernel sources as notifications, `wait_any` as a library shim | the doorbell bitmask in new code |
 | E2 | `epoll` on the wait set | the system-wide `POLL` wake for `epoll` |
-| E3 | `events` ring layout, broker delivery, `Feed`/`Follow` on rings | `Bell`, `rung`, `Ack`, drain polls |
+| E3 | `events` ring layout, broker delivery, `Feed`/`Follow` on rings | `Bell`, `rung`, drain polls |
 | E4 | xui backend, LazyRAD, shell, `xuid` feeds, `inputd`, terminal on the set; poll lint | the timer polls of problem 5 |
 | E5 | delete `wait_any` and the bell interface | the old paths (op numbers stay reserved) |
 

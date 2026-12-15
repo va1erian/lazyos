@@ -29,7 +29,7 @@ use super::service::{script_error, Fabric, Fallible, Service};
 /// The broker's interface.
 pub const BROKER: &str = "os.lazy.messenger.topics.v1";
 /// The broker's `Qos` names, in wire order.
-pub const QOS: [&str; 4] = ["latest", "buffered", "conflate", "reliable"];
+pub const QOS: [&str; 2] = ["latest", "buffered"];
 /// Queue depth for `buffered` when the script does not choose one.
 pub const DEFAULT_DEPTH: u32 = 16;
 
@@ -70,12 +70,12 @@ impl core::fmt::Debug for Subscription {
             "Subscription({} #{} {})",
             self.filter,
             self.id,
-            QOS[self.qos as usize % 4]
+            QOS[self.qos as usize % QOS.len()]
         )
     }
 }
 
-/// `#{ qos: "reliable", depth: 32 }` -> (qos index, depth); missing keys take
+/// `#{ qos: "buffered", depth: 32 }` -> (qos index, depth); missing keys take
 /// the declared topic's QoS (else `buffered`) and [`DEFAULT_DEPTH`].
 fn options(filter: &str, opts: &Map) -> Fallible<(u32, u32)> {
     if let Some(key) = opts.keys().find(|k| *k != "qos" && *k != "depth") {
@@ -205,15 +205,6 @@ impl Subscription {
         }
     }
 
-    /// Retire every event up to `sequence` (needed for `reliable`).
-    pub fn ack(&self, sequence: INT) -> Fallible<()> {
-        let args = Dynamic::from_array(alloc::vec![
-            Dynamic::from_int(self.id),
-            Dynamic::from_int(sequence)
-        ]);
-        self.broker.invoke("Ack", args).map(|_| ())
-    }
-
     /// Drop the subscription; later publishes stop matching it, and a handler
     /// registered with `msg::on` stops running.
     pub fn close(&self) -> Fallible<()> {
@@ -223,9 +214,5 @@ impl Subscription {
         self.broker
             .invoke("Unsubscribe", Dynamic::from_int(self.id))
             .map(|_| ())
-    }
-
-    pub fn is_reliable(&self) -> bool {
-        self.qos == 3
     }
 }

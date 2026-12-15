@@ -262,7 +262,7 @@ the outcomes — [`docs/architecture/call-completion.md`](architecture/call-comp
 ### 7.2 Topics
 
 The broker's wire contract (`publish`, `subscribe`, `unsubscribe`,
-`next_event`, `ack`, `list_topics`, `stats`, `ping`, plus the kernel ACL scope
+`next_event`, `list_topics`, `stats`, `ping`, `bell`, plus the kernel ACL scope
 interfaces) is [`idl/topics.midl`](../idl/topics.midl), generated as
 `os_lazy_messenger_topics_v1` and documented in
 [`docs/idl/os.lazy.messenger.topics.v1.md`](idl/os.lazy.messenger.topics.v1.md).
@@ -279,13 +279,14 @@ unsubscribe(subscription_handle)
 | QoS | Delivery |
 |---|---|
 | `latest` | only the most recent message is kept; a new subscriber gets the retained value if present |
-| `buffered(N)` | up to N messages queued per subscriber; overflow drops oldest |
-| `reliable` | per-subscriber ack + bounded retry; still at-most-once after peer death |
-| `conflate` | coalesce: only the latest message per publisher within a window |
+| `buffered(N)` | up to N messages queued per subscriber (1 to 64); overflow drops oldest |
 
-**Ordering:** per publisher→topic→subscriber. **Filters:** a small predicate
-language over TLV fields (`level == ERROR && unit == "netd"`), compiled by
-`messengerd` — subscribers can also filter in-process for volatile data.
+Delivery is at-most-once: an event is retired once the reply carrying it
+reached the subscriber, and lost with the broker or the subscriber.
+
+**Ordering:** per publisher→topic→subscriber. **Filters:** a subscription
+filter is a topic name in which `+` matches one segment and a trailing `#`
+the rest; anything finer (by payload field) the subscriber filters itself.
 
 **Retained values:** publishers may mark a message retained; new subscribers get
 it immediately (state-like topics such as `system/health/netd`).
@@ -301,7 +302,7 @@ platform 2 MiB), and apps together never take the last 128 subscription rows,
 allowance drops its oldest events like any overflow; only a retained publish
 over its tenant's budget is refused (`ENOMEM`). Retained values cannot be
 removed and outlive the task that published them, and so does their charge.
-Who may pull, ack or unsubscribe a subscription is a separate rule: only the
+Who may pull or unsubscribe a subscription is a separate rule: only the
 task (slot and tenant) that created it. The kernel does not tell `messengerd`
 when a task exits, so a bell-less subscription of a dead task lives on, and
 because a tenant outlives its processes, enough such leaks (32) lock that app
@@ -313,9 +314,8 @@ kill can leak until the kernel tells `messengerd` a task died (follow-up). Apps 
 tenants and can still fill the apps' shared part between them, which platform
 rows in use shrink further.
 
-**Backpressure and scope:** a full bounded queue drops (counted in stats);
-system topics default to `conflate` so a slow subscriber cannot stall
-publishers. Topics have owners (session, system, user); policy decides who
+**Backpressure and scope:** a full bounded queue drops (counted in stats),
+so a slow subscriber cannot stall publishers. Topics have owners (session, system, user); policy decides who
 may publish/subscribe per segment, wildcards included (section 8).
 
 #### 7.2.1 Implementation note (issue #92)
@@ -335,10 +335,8 @@ Delivery is **pull-based with deferred replies**: `next_event` is a
 synchronous call to the broker; when a subscription's queue is empty the
 broker parks the transaction and answers it later, when a matching publish
 arrives. The caller sleeps in the kernel wait queue with a real deadline, so
-timeouts work and a slow subscriber cannot stall a publisher. `reliable` is
-ack-gated with pull-driven retry and bounded queues (no userspace timers yet)
-— best-effort after peer death, as section 7.2 allows. The `latest` /
-`conflate` replacement and `buffered(N)` overflow paths count drops, which
+timeouts work and a slow subscriber cannot stall a publisher. The `latest`
+replacement and `buffered(N)` overflow paths count drops, which
 `messengerctl topics` / `Subscription::stats` expose.
 
 A service with other work cannot sit in `next_event`, so a subscription can
@@ -538,7 +536,7 @@ interface os.lazy.notify.v1 {
     method Delivered(event: Event) -> () oneway;
     enum Level { Info, Warn, Error, Critical }
     struct Event { topic: String, payload: Bytes, at: U64 }
-    enum Qos { Latest, Buffered(u32), Reliable, Conflate }
+    enum Qos { Latest, Buffered }
 }
 ```
 
@@ -574,7 +572,7 @@ All introspection is *itself* Messenger interfaces, subject to policy:
 | Interface | Purpose |
 |---|---|
 | `os.lazy.messenger.registry.v1` | Register, Resolve, WaitFor, Connect, Connected, Unregister, List |
-| `os.lazy.messenger.topics.v1` | Publish, Subscribe, Unsubscribe, NextEvent, Ack, ListTopics, Stats, Ping, Bell |
+| `os.lazy.messenger.topics.v1` | Publish, Subscribe, Unsubscribe, NextEvent, ListTopics, Stats, Ping, Bell |
 
 Both are in `idl/`. The kernel-side slice is live: the `messenger` syscall's
 `STATS` op serves a versioned `FabricStats` snapshot (services, endpoints,
@@ -713,7 +711,7 @@ are announced on `system/events/clipboard/paste`.
 opens the files through `os.lazy.mimed.v1`. Bulk reads go through the VFS.
 
 **System events.** `system/events/{boot,service,network,security}` topics
-(`latest`/`conflate`); the desktop tray subscribes, `logd` files denials.
+(`latest`/`buffered`); the desktop tray subscribes, `logd` files denials.
 
 ---
 
@@ -726,4 +724,5 @@ opens the files through `os.lazy.mimed.v1`. Bulk reads go through the VFS.
 2. Parcel schema evolution beyond append-only (renames) — do we need adapters?
 3. Handle revocation semantics for long-lived handles (generation counters?).
 4. Whether `ALLOW_NESTED` should ever be on by default for session services.
-5. Filter language scope: full expressions or a fixed field/operator set?
+5. Payload filters in the broker: only if a subscriber's in-process filter
+   proves too costly (topic wildcards are all it matches today).

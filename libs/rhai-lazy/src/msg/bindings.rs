@@ -114,7 +114,7 @@ fn run(ctx: &NativeCallContext, binding: &Binding, budget_ms: Option<u64>) -> Fa
     runloop::run(ctx, &binding.fabric, &binding.owner, budget_ms)
 }
 
-/// `sub.next([ms])`, `sub.ack(seq)`, `sub.close()` and the getters.
+/// `sub.next([ms])`, `sub.close()` and the getters.
 pub(crate) fn register_subscription_type(engine: &mut Engine, fabric: &Rc<Fabric>) {
     engine
         .register_type_with_name::<Subscription>("Subscription")
@@ -122,7 +122,6 @@ pub(crate) fn register_subscription_type(engine: &mut Engine, fabric: &Rc<Fabric
         .register_get("id", |s: &mut Subscription| s.id)
         .register_fn("to_string", |s: &mut Subscription| format!("{s:?}"))
         .register_fn("to_debug", |s: &mut Subscription| format!("{s:?}"))
-        .register_fn("ack", |s: &mut Subscription, seq: INT| s.ack(seq))
         .register_fn("close", |s: &mut Subscription| s.close())
         .register_fn("next", |s: &mut Subscription, ms: INT| {
             let ms = u64::try_from(ms).map_err(|_| script_error("next: negative timeout"))?;

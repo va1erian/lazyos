@@ -127,18 +127,17 @@ fn on_and_run_dispatch_events_to_closures() {
 }
 
 #[test]
-fn stop_ends_an_unbounded_run_and_reliable_events_are_acked() {
+fn stop_ends_an_unbounded_run() {
     let bus = MockBus::new();
-    let acks = topics_service(&bus);
+    topics_service(&bus);
     let src = r#"
-        msg::on("demo/#", #{ qos: "reliable" }, |e| { if e.payload.len() == 4 { msg::stop() } });
+        msg::on("demo/#", #{ qos: "buffered" }, |e| { if e.payload.len() == 4 { msg::stop() } });
         msg::publish("demo/a", "one");
         msg::publish("demo/a", "stop");
         msg::publish("demo/a", "never");
         msg::run()
     "#;
     assert_eq!(value(&run_msg(&bus, src)), "2");
-    assert_eq!(*acks.borrow(), [1, 2]);
 }
 
 #[test]

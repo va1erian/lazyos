@@ -10,7 +10,7 @@
 //! inherit a dead one's charges. A tenant is the kernel-stamped
 //! `(label, uid, session)` of an app (all its threads and processes share
 //! one budget), or one platform task slot (no label, no login session, the
-//! rule the kernel uses for the `WaitFor` reserve). Who may pull, ack or
+//! rule the kernel uses for the `WaitFor` reserve). Who may pull or
 //! remove a subscription is a different question and stays with the creating
 //! [`Client`] (slot and tenant).
 //!
@@ -376,11 +376,9 @@ impl<B: Copy> Broker<B> {
         Ok(Pulled::Parked)
     }
 
-    /// Drop the head event of `id`'s queue unconditionally, including for
-    /// `Reliable` (which [`Broker::commit`] otherwise never pops without an
-    /// explicit `ack`), because it could not be encoded into a reply and
-    /// would otherwise stall the subscription on the same event forever.
-    /// Counts as a QoS drop.
+    /// Drop the head event of `id`'s queue because it could not be encoded
+    /// into a reply and would otherwise stall the subscription on the same
+    /// event forever. Counts as a QoS drop.
     pub fn drop_undeliverable(&mut self, id: u64, sequence: u64) {
         let Some(index) = self.subscriptions.iter().position(|sub| sub.id == id) else {
             return;
@@ -392,8 +390,7 @@ impl<B: Copy> Broker<B> {
     }
 
     /// Retire the event a successful reply carried. The head is checked by
-    /// sequence, so a late commit cannot pop a newer event (`reliable`
-    /// subscriptions do not pop at all; their events retire on [`Broker::ack`]).
+    /// sequence, so a late commit cannot pop a newer event.
     /// `delivered` is counted here rather than where the reply is built,
     /// since only a reply that actually reached the subscriber (a `commit`)
     /// is a real delivery; counting earlier risked a double count when the
@@ -404,17 +401,8 @@ impl<B: Copy> Broker<B> {
         };
         self.change(index, |sub| {
             sub.delivered += 1;
-            if sub.qos != Qos::Reliable {
-                sub.retire(sequence);
-            }
+            sub.retire(sequence);
         });
-    }
-
-    /// A `reliable` subscriber acknowledged everything up to `sequence`.
-    pub fn ack(&mut self, id: u64, client: Client, sequence: u64) -> Result<(), Refusal> {
-        let index = self.index_of(id, client)?;
-        self.change(index, |sub| sub.ack(sequence));
-        Ok(())
     }
 
     /// Drop a subscription, scoped to its owner. Returns its doorbell, which

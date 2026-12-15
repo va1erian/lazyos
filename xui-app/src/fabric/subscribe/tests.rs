@@ -30,7 +30,6 @@ fn requests_match_the_generated_wire_functions() {
     let id = c.subscribe("system/+/up", Qos::Buffered, 12).unwrap();
     let handle = c.attach_bell(id).unwrap();
     c.stats(id).unwrap();
-    c.ack(id, 77).unwrap();
     c.drain(id, 1);
     c.unsubscribe(id).unwrap();
     let requests: Vec<Parcel> = c.transport.requests.iter().map(|r| decoded(r)).collect();
@@ -42,7 +41,6 @@ fn requests_match_the_generated_wire_functions() {
             topics::METHOD_SUBSCRIBE,
             topics::METHOD_BELL,
             topics::METHOD_STATS,
-            topics::METHOD_ACK,
             topics::METHOD_NEXTEVENT,
             topics::METHOD_UNSUBSCRIBE,
         ]
@@ -80,13 +78,8 @@ fn requests_match_the_generated_wire_functions() {
     let by_id =
         topics::encode_unsubscribe_args(&topics::UnsubscribeArgs { subscription: id.0 }).unwrap();
     assert_eq!(requests[2].body, by_id);
+    assert_eq!(requests[3].body, by_id);
     assert_eq!(requests[4].body, by_id);
-    assert_eq!(requests[5].body, by_id);
-    let ack = topics::AckArgs {
-        subscription: id.0,
-        sequence: 77,
-    };
-    assert_eq!(requests[3].body, topics::encode_ack_args(&ack).unwrap());
 }
 
 #[test]
@@ -98,12 +91,7 @@ fn subscribe_depth_is_clamped_to_the_brokers_range() {
         let args = topics::decode_subscribe_args(&last.body).unwrap();
         assert_eq!(args.depth, sent, "asked {asked}");
     }
-    for (qos, code) in [
-        (Qos::Latest, 0),
-        (Qos::Buffered, 1),
-        (Qos::Conflate, 2),
-        (Qos::Reliable, 3),
-    ] {
+    for (qos, code) in [(Qos::Latest, 0), (Qos::Buffered, 1)] {
         assert_eq!(qos.code(), code);
     }
 }
@@ -150,11 +138,9 @@ fn broker_error_fields_become_negative_errno() {
     assert_eq!(c.subscribe("a", Qos::Latest, 1), Err(-71));
 
     // Errors on every other call.
-    let id = subscribed(&mut c, Qos::Reliable);
+    let id = subscribed(&mut c, Qos::Buffered);
     c.transport.fail.push_back((topics::METHOD_STATS, 13));
     assert_eq!(c.stats(id), Err(-13));
-    c.transport.fail.push_back((topics::METHOD_ACK, 1));
-    assert_eq!(c.ack(id, 1), Err(-1));
     c.transport.fail.push_back((topics::METHOD_NEXTEVENT, 1));
     let drained = c.drain(id, 4);
     assert_eq!((drained.events.len(), drained.error), (0, Some(-1)));
@@ -202,7 +188,6 @@ fn bad_arguments_never_reach_the_broker() {
     assert_eq!(c.subscribe("", Qos::Latest, 1), Err(-22));
     assert_eq!(c.subscribe(&"x".repeat(513), Qos::Latest, 1), Err(-22));
     let ghost = SubId(99);
-    assert_eq!(c.ack(ghost, 1), Err(-2));
     assert_eq!(c.stats(ghost).map(drop), Err(-2));
     assert_eq!(c.attach_bell(ghost), Err(-2));
     assert_eq!(c.unsubscribe(ghost), Err(-2));
@@ -311,68 +296,6 @@ fn an_oversized_reply_is_refused_not_truncated() {
     c.transport.publish(id.0, "a/big", &vec![1u8; 20 * 1024]);
     let drained = c.drain(id, 5);
     assert_eq!((drained.events.len(), drained.error), (0, Some(-71)));
-}
-
-#[test]
-fn a_reliable_drain_acks_each_event_and_reaches_the_end() {
-    let mut c = client();
-    let id = subscribed(&mut c, Qos::Reliable);
-    for n in 0..5u8 {
-        c.transport.publish(id.0, "a/r", &[n]);
-    }
-    let drained = c.drain(id, 100);
-    assert_eq!((drained.events.len(), drained.error), (5, None));
-    assert!(c.transport.subs[&id.0].queue.is_empty());
-    let acks = c
-        .transport
-        .log
-        .iter()
-        .filter(|(m, _)| *m == topics::METHOD_ACK)
-        .count();
-    assert_eq!(acks, 5);
-    // Without the acks the broker would hand out the head forever.
-    assert_eq!(c.drain(id, 100).events.len(), 0);
-}
-
-#[test]
-fn a_failed_ack_stops_the_drain_and_the_event_comes_again() {
-    let mut c = client();
-    let id = subscribed(&mut c, Qos::Reliable);
-    c.transport.publish(id.0, "a/r", b"one");
-    c.transport.publish(id.0, "a/r", b"two");
-    c.transport
-        .transport_fail
-        .push_back((topics::METHOD_ACK, -110));
-    let drained = c.drain(id, 100);
-    assert_eq!(drained.events.len(), 1);
-    assert_eq!(drained.error, Some(-110));
-    let again = c.drain(id, 100);
-    assert_eq!(again.events.len(), 2, "unacked head is redelivered");
-    assert_eq!(again.events[0].sequence, drained.events[0].sequence);
-}
-
-#[test]
-fn reliable_delivery_is_at_least_once_a_failed_ack_delivers_the_event_twice() {
-    let mut c = client();
-    let id = subscribed(&mut c, Qos::Reliable);
-    c.transport.publish(id.0, "a/r", b"one");
-    c.transport
-        .transport_fail
-        .push_back((topics::METHOD_ACK, -110));
-    // The event is in the first drain's result AND still at the broker.
-    let first = c.drain(id, 100);
-    assert_eq!((first.events.len(), first.error), (1, Some(-110)));
-    assert_eq!(
-        c.transport.subs[&id.0].queue.len(),
-        1,
-        "not acked: still queued"
-    );
-    let second = c.drain(id, 100);
-    assert_eq!((second.events.len(), second.error), (1, None));
-    assert_eq!(second.events[0], first.events[0], "the same event, again");
-    assert!(c.transport.subs[&id.0].queue.is_empty(), "acked this time");
-    // From then on it is not delivered a third time.
-    assert!(c.drain(id, 100).events.is_empty());
 }
 
 #[test]

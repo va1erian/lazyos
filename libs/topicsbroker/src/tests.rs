@@ -70,7 +70,7 @@ fn drops(broker: &B, id: u64) -> u64 {
 }
 
 /// Pop everything a subscription holds the way a poll does.
-fn drain(broker: &mut B, id: u64, owner: u64) {
+fn drain(broker: &mut B, id: u64) {
     while let Some(sequence) = broker
         .subscriptions
         .iter()
@@ -78,11 +78,7 @@ fn drain(broker: &mut B, id: u64, owner: u64) {
         .and_then(|s| s.peek().map(|e| e.sequence))
     {
         broker.commit(id, sequence);
-        if broker.ack(id, app(owner), sequence).is_err() {
-            break;
-        }
-        // A reliable queue pops on ack, the rest on commit: either way the
-        // head must have moved.
+        // A commit pops: the head must have moved.
         assert!(
             broker
                 .subscriptions
@@ -105,7 +101,7 @@ fn push_commit_retires_exactly_what_was_charged() {
     let head = broker.subscriptions[0].peek().unwrap().sequence;
     broker.commit(id, head);
     assert_eq!(broker.bytes_of(&t(1)), cost("a/b", 200));
-    drain(&mut broker, id, 1);
+    drain(&mut broker, id);
     assert_eq!(broker.bytes_used(), 0);
     broker.audit().unwrap();
 }
@@ -140,38 +136,9 @@ fn overflow_and_latest_replace_by_net_change() {
 }
 
 #[test]
-fn conflate_replaces_per_publisher_and_charges_the_difference() {
-    let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Conflate);
-    publish(&mut broker, "a", 5, 100, false);
-    publish(&mut broker, "a", 6, 10, false);
-    publish(&mut broker, "a", 5, 300, false);
-    assert_eq!(queued(&broker, id), 2);
-    assert_eq!(drops(&broker, id), 1);
-    assert_eq!(broker.bytes_of(&t(1)), cost("a", 300) + cost("a", 10));
-    broker.audit().unwrap();
-}
-
-#[test]
-fn reliable_pops_only_on_ack() {
-    let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Reliable);
-    publish(&mut broker, "a", 9, 10, false);
-    publish(&mut broker, "a", 9, 10, false);
-    let first = broker.subscriptions[0].peek().unwrap().sequence;
-    broker.commit(id, first);
-    assert_eq!(queued(&broker, id), 2, "delivery does not pop");
-    assert_eq!(broker.ack(id, app(2), first), Err(Refusal::NotOwner));
-    broker.ack(id, app(1), first).unwrap();
-    assert_eq!(queued(&broker, id), 1);
-    assert_eq!(broker.bytes_of(&t(1)), cost("a", 10));
-    broker.audit().unwrap();
-}
-
-#[test]
 fn an_undeliverable_head_is_dropped_with_its_bytes() {
     let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Reliable);
+    let id = sub(&mut broker, 1, "a", Qos::Buffered(8));
     broker.pull(id, app(1), false, Some(5)).unwrap();
     publish(&mut broker, "a", 9, 10, false);
     let wakes = broker.satisfy(|_| None::<u8>);

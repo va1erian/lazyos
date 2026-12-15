@@ -7,7 +7,7 @@
 //! `msg::run()` in the `rhai` command, which blocks until `msg::stop()` or its
 //! time budget, or a LazyRAD form's window timer (`super::events`), which
 //! takes only what is ready so the window keeps painting. Both go through
-//! [`poll`] and [`handle`], so they answer services, ack reliable topics and
+//! [`poll`] and [`handle`], so they answer services and
 //! turn thrown values into structured errors the same way.
 //!
 //! Every source has an *owner*: the form whose script registered it (empty
@@ -141,7 +141,7 @@ pub fn serve(
 /// What one pass over a source produced, taken out of the source list so no
 /// borrow is held while a handler runs (a handler may call `msg::on` too).
 pub(crate) enum Work {
-    Event(Subscription, FnPtr, Dynamic),
+    Event(FnPtr, Dynamic),
     Request(
         &'static Interface,
         Option<(&'static Method, FnPtr)>,
@@ -163,7 +163,7 @@ pub(crate) fn poll(fabric: &Fabric, index: usize, wait: Wait) -> Fallible<Option
             let (subscription, handler) = (subscription.clone(), handler.clone());
             drop(sources);
             let event = subscription.next(wait)?;
-            Ok((!event.is_unit()).then(|| Work::Event(subscription, handler, event)))
+            Ok((!event.is_unit()).then(|| Work::Event(handler, event)))
         }
         SourceKind::Service {
             name,
@@ -257,23 +257,13 @@ fn answer(
     })
 }
 
-/// Run one piece of work. A topic handler's error comes back to the caller
-/// *after* a reliable event is acked: the event reached the script, and
-/// redelivering it would only fail again. A service handler's error is the
-/// reply the caller gets, so it is not an error here.
+/// Run one piece of work. A topic handler's error comes back to the caller.
+/// A service handler's error is the reply the caller gets, so it is not an
+/// error here.
 pub(crate) fn handle(fabric: &Fabric, work: Work, call: &mut Call) -> Fallible<()> {
     match work {
-        Work::Event(subscription, handler, event) => {
-            let sequence = event
-                .read_lock::<Map>()
-                .and_then(|m| m.get("sequence").and_then(|s| s.as_int().ok()));
-            // A topic handler's value has no reader.
-            let outcome = call(&handler, alloc::vec![event]).map(|_| ());
-            if let (true, Some(sequence)) = (subscription.is_reliable(), sequence) {
-                subscription.ack(sequence)?;
-            }
-            outcome
-        }
+        // A topic handler's value has no reader.
+        Work::Event(handler, event) => call(&handler, alloc::vec![event]).map(|_| ()),
         Work::Request(iface, handler, request) => {
             let body = answer(call, iface, handler, &request);
             if let Some(txn) = request.txn {

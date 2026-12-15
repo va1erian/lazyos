@@ -180,9 +180,7 @@ struct Sub {
 
 /// `os.lazy.messenger.topics`: subscriptions, publish fan-out and pulls, with
 /// the compiled topics codec. `NextEvent` on an empty queue times out.
-pub fn topics_service(bus: &MockBus) -> Rc<RefCell<Vec<u64>>> {
-    let acks = Rc::new(RefCell::new(Vec::new()));
-    let seen = acks.clone();
+pub fn topics_service(bus: &MockBus) {
     let subs: RefCell<Vec<Sub>> = RefCell::new(Vec::new());
     let sequence = Cell::new(0u64);
     bus.serve("os.lazy.messenger.topics", move |iface, method, body| {
@@ -233,11 +231,6 @@ pub fn topics_service(bus: &MockBus) -> Rc<RefCell<Vec<u64>>> {
                     None => Err(BusError::errno(-110)),
                 }
             }
-            topics::METHOD_ACK => {
-                let args = topics::decode_ack_args(body).map_err(bad)?;
-                seen.borrow_mut().push(args.sequence);
-                Ok(Vec::new())
-            }
             topics::METHOD_UNSUBSCRIBE => {
                 let args = topics::decode_unsubscribe_args(body).map_err(bad)?;
                 subs.borrow_mut().retain(|s| s.id != args.subscription);
@@ -246,7 +239,6 @@ pub fn topics_service(bus: &MockBus) -> Rc<RefCell<Vec<u64>>> {
             _ => Ok(error_reply(38, "no such method")),
         }
     });
-    acks
 }
 
 fn parcel_error(_: libmessenger::Error) -> BusError {

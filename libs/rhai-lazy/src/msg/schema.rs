@@ -81,7 +81,7 @@ pub struct Enum {
 pub struct Topic {
     pub pattern: &'static str,
     pub payload: &'static str,
-    /// The broker's `Qos` index: latest, buffered, conflate, reliable.
+    /// The broker's `Qos` index: latest, buffered.
     pub qos: u32,
     pub retained: bool,
     pub doc: &'static str,
