@@ -110,3 +110,13 @@ Nothing is meant to. Two things are not pure moves and were checked:
   so the measured window is the same.
 - `refclock::pit_count` is `pit::count`, and `timer::probe_pit` is
   `pit::probe`.
+
+## Perf baseline
+
+The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the
+reference the **perf** stages (A1, A3, A4, A7) compare against. It was taken
+under WHPX on a fresh OS volume while other builds were running on the host,
+so its interrupt and input latencies are higher than a quiet machine gives;
+take a fresh row on both sides, on a quiet host, before judging a stage
+against it. A0 itself was not A/B-measured against its parent: it changes
+where code lives, not what runs.
