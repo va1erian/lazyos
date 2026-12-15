@@ -225,7 +225,7 @@ fn decide() {
 
 /// The MADT's processor APIC ids (empty when there is no usable MADT).
 fn platform_apic_ids() -> Option<Vec<u32>> {
-    let platform = super::acpi_tables::platform()?;
+    let platform = crate::platform::acpi_tables::platform()?;
     let madt = platform.madt.as_ref().ok()?;
     let ids: Vec<u32> = madt.startable.as_slice().to_vec();
     (!ids.is_empty()).then_some(ids)

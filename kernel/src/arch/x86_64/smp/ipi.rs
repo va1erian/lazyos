@@ -44,7 +44,7 @@ fn halt_stopped() -> ! {
     // `RawSerial`: no lock (the window-safe contract; the panicking CPU may
     // hold the serial lock).
     let _ = writeln!(
-        crate::arch::raw_serial::RawSerial,
+        crate::platform::raw_serial::RawSerial,
         "HW:SMP:STOP cpu={}",
         percpu::current().index()
     );

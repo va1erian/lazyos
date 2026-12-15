@@ -11,7 +11,7 @@ present, plus the Linux `mmap`/`brk`/`mprotect`/`munmap` paths built on it.
 | `kernel/src/mem/pagefault.rs` | `demand_fault`, `cow_fault` (`Resolve`: handled, refused, out of frames) |
 | `kernel/src/mem/uspace.rs` | `unmap_range`, `protect_range`, user table construction |
 | `kernel/src/mem/oom.rs` | `kill_current`: a fault with no frame to give ends the process with `SIGKILL` |
-| `kernel/src/arch/idt.rs:196` | `page_fault_dispatch`: COW -> demand-zero -> `SIGSEGV`, or `SIGKILL` (OOM) when no frame is left |
+| `kernel/src/arch/x86_64/idt.rs:196` | `page_fault_dispatch`: COW -> demand-zero -> `SIGSEGV`, or `SIGKILL` (OOM) when no frame is left |
 | `kernel/src/process/linux/mem.rs` | `sys_mmap`, `sys_munmap`, `sys_mprotect`, `sys_brk`, `sys_mremap` |
 | `kernel/src/process/mod.rs:263` | Native `sbrk` (syscall 4) and VMA recording |
 | `kernel/src/task/mod.rs` | `Bump` state (`task/mod.rs`): per-PML4 `brk` and `mmap_next` |

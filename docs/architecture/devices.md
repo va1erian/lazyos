@@ -32,8 +32,8 @@ interface (see [`docs/driver-plan.md`](../driver-plan.md)). The device manager
 | `kernel/src/dev/teardown.rs`, `report.rs`, `selfcheck.rs` | Release on exit; audit records; the `DEV:IRQ`/`DEV:SYSCALL`/`DEV:DMA` boot lines and routing log |
 | `kernel/src/mem/dma.rs` | Boot-time contiguous DMA pool: bitmap, first-fit with alignment, stats |
 | `kernel/src/ipc/shared/dma.rs` | `create_from_frames`: a Buffer over an existing contiguous run, `DmaOwner` |
-| `kernel/src/arch/irq_stubs.rs`, `arch/irqchip.rs` | IDT stubs for the legacy lines; mask/EOI/spurious/request helpers on the 8259 or the I/O APIC |
-| `kernel/src/dev/msi.rs`, `dev/msi_hw.rs`, `arch/msi_stubs.rs` | MSI and MSI-X: vectors, the lock-free vector handler, capability programming ([interrupts.md](interrupts.md)) |
+| `kernel/src/arch/x86_64/irq_stubs.rs`, `arch/x86_64/irqchip.rs` | IDT stubs for the legacy lines; mask/EOI/spurious/request helpers on the 8259 or the I/O APIC |
+| `kernel/src/dev/msi.rs`, `dev/msi_hw.rs`, `arch/x86_64/msi_stubs.rs` | MSI and MSI-X: vectors, the lock-free vector handler, capability programming ([interrupts.md](interrupts.md)) |
 | `kernel/src/mem/mmio.rs`, `mem/cow.rs` | Uncached MMIO mappings tagged with a software PTE bit; fork split out of `mem/mod.rs` |
 | `kernel/src/ipc/channels_kernel.rs` | The interrupt channel kind (`create_irq_channel`, `close_kernel_side`) and `post_from_kernel`: one-way messages from the kernel identity |
 | `libs/lazyos-sys/src/dev.rs`, `user/src/dev.rs` | The syscall's op codes and `claim` arguments (checked against the kernel by `lazyos-sys`'s `tests/kernel_tables.rs`); the native runtime's driver wrappers for syscall 23 |
@@ -74,7 +74,7 @@ block registry, boot-device selection and logs are identical.
 default and a function with MSI or MSI-X gets a vector of its own; the
 contract is unchanged and [interrupts.md](interrupts.md) has the details.
 PIC lines 3-11 and 13-15 (and the cascade) have IDT stubs
-(`arch/irq_stubs.rs`); the timer, keyboard and mouse keep their own handlers and
+(`arch/x86_64/irq_stubs.rs`); the timer, keyboard and mouse keep their own handlers and
 can never be claimed. `irq::dispatch(line)` runs in interrupt context on one CPU,
 so it takes no lock and allocates nothing: it recognises a spurious IRQ 7/15
 (in-service register), runs a kernel driver's `fn(line)` if one is registered,

@@ -6,7 +6,7 @@
 //! make up for it.
 
 use super::*;
-use crate::arch::rtc;
+use crate::platform::rtc;
 
 /// Ticks per RTC second.
 const HZ: u64 = 100;

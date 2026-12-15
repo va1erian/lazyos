@@ -13,7 +13,7 @@
  "games/srb2kart/src/hooks.rs": 4,
  "games/srb2kart/src/window_backend.rs": 4,
  "games/srb2kart/src/window_input.rs": 6,
- "kernel/src/arch/fault_storm.rs": 1,
+ "kernel/src/arch/x86_64/fault_storm.rs": 1,
  "kernel/src/dev/msi.rs": 1,
  "kernel/src/process/linux/slow.rs": 1,
  "kernel/src/task/guard/report.rs": 1,

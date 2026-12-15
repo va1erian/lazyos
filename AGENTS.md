@@ -333,6 +333,7 @@ python tools/midlc/check_handrolled.py --ratchet # no new hand-rolled Messenger 
 python tools/trace/catalog.py --check            # channel catalogue current after touching libs/tracefmt
 python tools/fhs/check_literals.py               # well-known paths come from libs/fhs, never literals
 python tools/sync/check_locks.py --ratchet       # no new raw `spin` lock in the kernel trees
+python tools/arch/check_leaks.py --ratchet --summary # no new x86-64 leak outside arch/x86_64 and platform/pc
 python tools/devtool/check_interfaces.py         # every idl/ interface is denied or reviewed for developer tools
 ```
 

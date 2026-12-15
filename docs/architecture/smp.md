@@ -50,7 +50,7 @@ online changed its tables before that flush.
 
 ### The trampoline page (physical `0x8000`)
 
-`arch/smp/trampoline.rs` is a position-independent real → protected → long mode
+`arch/x86_64/smp/trampoline.rs` is a position-independent real → protected → long mode
 blob assembled with `global_asm!`; the BSP copies it to `0x8000` and patches
 the few absolute values (GDT base, the two `retf` targets). The frame
 allocator never hands out anything below 1 MiB, so nothing competes for the
@@ -82,10 +82,10 @@ table (the early NMI table lives in its identity-mapped page).
 
 ### Per-CPU areas
 
-`arch/percpu.rs`: one `Cpu` per slot, addressed through `%gs` (`gs:[0]` is the
+`arch/x86_64/percpu.rs`: one `Cpu` per slot, addressed through `%gs` (`gs:[0]` is the
 area's own address). In ring 0 `IA32_GS_BASE` is the area; in ring 3
 `IA32_KERNEL_GS_BASE` holds it and every ring-3 boundary executes one `swapgs`
-(`arch/gsgate.rs`; user `%gs` is attacker-controlled, so nothing may trust it).
+(`arch/x86_64/gsgate.rs`; user `%gs` is attacker-controlled, so nothing may trust it).
 A new ring-3-reachable vector must use `irq_gate!`/`paranoid_gate!`, and
 `CR4.FSGSBASE` must stay off. Each area holds its own GDT/TSS, kernel,
 double-fault and NMI stacks, the preemption/irq-window state, the IPI mailboxes
@@ -108,7 +108,7 @@ TCG-based test):
 
 1. **Invariance** (`CPUID.8000_0007H:EDX[8]`), reported and required for
    wall-clock sanity.
-2. **Coherence** (`arch/smp/tscsync.rs`), required always. Before an AP may go
+2. **Coherence** (`arch/x86_64/smp/tscsync.rs`), required always. Before an AP may go
    online, AP and BSP exchange 32 rounds of `t1 (AP) → tb (BSP) → t2 (AP)`.
    For coherent clocks `t1 <= tb <= t2`; each round's violation is a lower
    bound on the offset (short by that round's hand-off latency), so the
@@ -155,7 +155,7 @@ path that runs once per AP per boot.
 further NMIs only until the next `iretq` — any exception inside the handler
 (a `#PF` on a stack word it dumps) ends with one. A second NMI would then
 land on the same IST top, overwriting the first one's frame. The gate
-(`arch/nmi.rs`) first copies the hardware frame off the IST top onto the rest
+(`arch/x86_64/nmi.rs`) first copies the hardware frame off the IST top onto the rest
 of the NMI stack and runs there; an NMI whose interrupted `rsp` lies inside
 this CPU's NMI stack has interrupted the handler and is **dropped** (counted,
 `nmi::nested_dropped`) with an `iretq` straight from the IST top, which the
@@ -179,7 +179,7 @@ software gates (`0x80`, `0x81`); `0x60..0x7F` is reserved for kernel IPIs.
 
 The handlers obey the `irq_window` contract: no lock but the per-CPU area, no
 allocation, no task switch. They sit behind the same naked gates as every other
-interrupt (`arch/gsgate.rs`).
+interrupt (`arch/x86_64/gsgate.rs`).
 
 The ICR is each CPU's own register, so two CPUs' sends never interfere; the
 xAPIC send's two writes (`ICR_HI`, then `ICR_LO`) run with interrupts off so
@@ -230,7 +230,7 @@ unfaulted, after its other owner writes or frees it — so it shoots down before
 it releases the frame. (The first draft of the plan exempted all fault paths;
 `smp_tlb_cow_copy_reaches_remote_tlbs` is the case that found the difference.)
 
-Sender rules (`arch/smp/shootdown.rs`). Any CPU may send, from any context
+Sender rules (`arch/x86_64/smp/shootdown.rs`). Any CPU may send, from any context
 but an NMI. A sender takes the machine's **sender lock** (a ticket lock, so
 turns are first come, first served) with interrupts off, posts the range to
 every other online CPU, rings each doorbell, and waits for every ack (one
@@ -595,7 +595,7 @@ the bring-up's deadline forced right after its accept (both outcomes of the
 claim/withdraw race seen, each consistent with the count), a
 sparse 201-page span (one round trip, a full flush on the target), a
 `protect_range` that must make an AP's next store fault (a fault-recovering
-probe, `arch/probe.rs`, test kernels only), and the dying-table check over
+probe, `arch/x86_64/probe.rs`, test kernels only), and the dying-table check over
 100 fresh tables (5000 with `--soak`) with a frame-leak count. Each of the
 storm, nested-NMI and concurrent-sender cases was checked to fail without
 its fix (the machine resets, the outer NMI never returns, a sender panics

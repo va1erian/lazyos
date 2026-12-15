@@ -31,10 +31,10 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use spin::Once;
 
-use super::io::{inb, outb};
-use super::refclock::{self, RefClock, Stopwatch};
 use super::timer_cal::{self, Crystal, PitVerdict, HZ, PIT_HZ};
-use super::{acpi_tables, clock, lapic, pic, tick_timer};
+use super::{clock, lapic, tick_timer};
+use crate::platform::refclock::{self, RefClock, Stopwatch};
+use crate::platform::{acpi_tables, pic, pit};
 
 /// Whether the APIC timer is the tick (set once at boot).
 static LAPIC_TICK: AtomicBool = AtomicBool::new(false);
@@ -61,15 +61,10 @@ pub struct Info {
     pub clock_hz: u64,
 }
 
-/// Calibration window against a reference clock or the PIT.
+/// Calibration window against a reference clock.
 const WINDOW_NS: u64 = 50_000_000;
-/// PIT channel-2 count for [`WINDOW_NS`].
-const PIT_WINDOW_COUNT: u16 = (PIT_HZ * WINDOW_NS / 1_000_000_000) as u16;
-/// Spin bound for any calibration wait.
+/// Spin bound for a calibration wait.
 const SPINS: u64 = 50_000_000;
-/// The IRQ0 check waits this long for the PIT's request to show in the IRR.
-const IRQ_WINDOW_NS: u64 = 50_000_000;
-
 #[inline]
 fn rdtsc() -> u64 {
     // SAFETY: `rdtsc` reads a CPU counter; no memory or privilege effects.
@@ -184,77 +179,13 @@ pub fn tick_masked() -> bool {
     lapic::timer_masked()
 }
 
-/// Result of [`probe_pit`].
-#[derive(Clone, Copy, Debug)]
-pub struct PitProbe {
-    pub verdict: PitVerdict,
-    pub changes: u64,
-    pub reads: u64,
-    pub window_ns: Option<u64>,
-    pub irq0: Option<bool>,
-}
-
-/// Probe PIT channel 0: does its count move, over a window timed by
-/// `reference` (or a read count without one)? With `check_irq`, a moving PIT
-/// must also raise IRQ0 in the PIC's request register within 50 ms. Run with
-/// interrupts off (a serviced IRQ0 clears the request bit).
-pub fn probe_pit(reference: Option<RefClock>, check_irq: bool) -> PitProbe {
-    let mut watch = reference.map(Stopwatch::start);
-    let mut last = refclock::pit_count();
-    let (mut changes, mut reads, mut window_ns) = (0, 0, None);
-    while reads < timer_cal::FROZEN_READS {
-        reads += 1;
-        let now = refclock::pit_count();
-        if now != last {
-            changes += 1;
-            last = now;
-        }
-        if let Some(watch) = watch.as_mut() {
-            let ns = watch.elapsed_ns();
-            window_ns = Some(ns);
-            if ns >= timer_cal::FROZEN_WINDOW_NS {
-                break;
-            }
-        }
-        if changes >= 8 {
-            break;
-        }
-    }
-    let irq0 = match reference {
-        Some(clock) if check_irq && changes > 0 => Some(irq0_requested(clock)),
-        _ => None,
-    };
-    PitProbe {
-        verdict: timer_cal::pit_verdict(changes, reads, window_ns, irq0),
-        changes,
-        reads,
-        window_ns,
-        irq0,
-    }
-}
-
-/// Whether IRQ0 shows in the master PIC's request register within
-/// [`IRQ_WINDOW_NS`] (five PIT periods).
-fn irq0_requested(clock: RefClock) -> bool {
-    let mut watch = Stopwatch::start(clock);
-    for _ in 0..SPINS {
-        if pic::requested(0) {
-            return true;
-        }
-        if watch.elapsed_ns() >= IRQ_WINDOW_NS {
-            return false;
-        }
-    }
-    false
-}
-
 /// Choose and start the tick source. Runs once from `idt::init_hardware`,
 /// after the PIC is remapped and the PIT programmed, before interrupts are
 /// enabled.
 pub fn init() {
     let platform = acpi_tables::platform();
     let reference = refclock::find(platform);
-    let probe = probe_pit(reference, true);
+    let probe = pit::probe(reference, true);
     let forced = option_env!("LAZYOS_TIMER") == Some("lapic");
     crate::serial_println!(
         "timer: PIT {:?} ({} changes in {} reads over {} us, IRQ0 {:?}), reference {}{}",
@@ -370,8 +301,7 @@ fn calibrate(reference: Option<RefClock>, pit_ok: bool) -> Option<Calibration> {
     let crystal = cpuid_crystal();
     let measured = match reference {
         Some(clock) => measure(clock),
-        // SAFETY: interrupts are off and the kernel owns PIT channel 2.
-        None if pit_ok => unsafe { measure_pit() },
+        None if pit_ok => measure_pit(),
         None => None,
     };
     match (crystal, measured) {
@@ -455,28 +385,13 @@ fn measure(clock: RefClock) -> Option<Calibration> {
     calibration(clock.name(), apic0, apic1, tsc1.wrapping_sub(tsc0), ns)
 }
 
-/// Time the APIC timer and the TSC over a [`WINDOW_NS`] channel-2 count.
-///
-/// # Safety
-/// Interrupts off; takes PIT channel 2 and port 0x61 for the duration and
-/// leaves the speaker off.
-unsafe fn measure_pit() -> Option<Calibration> {
-    let gate = inb(0x61);
-    outb(0x61, gate & !0x03);
-    outb(0x43, 0xB0); // channel 2, lobyte/hibyte, mode 0
-    outb(0x42, (PIT_WINDOW_COUNT & 0xFF) as u8);
-    outb(0x42, (PIT_WINDOW_COUNT >> 8) as u8);
+/// Time the APIC timer and the TSC over one PIT channel-2 window.
+fn measure_pit() -> Option<Calibration> {
     lapic::start_free_run();
-    let (apic0, tsc0) = (lapic::remaining(), rdtsc());
-    outb(0x61, (gate & !0x02) | 0x01);
-    let done = (0..SPINS).any(|_| inb(0x61) & 0x20 != 0);
-    let (apic1, tsc1) = (lapic::remaining(), rdtsc());
-    outb(0x61, gate);
-    if !done {
-        return None;
-    }
-    let ns = u64::from(PIT_WINDOW_COUNT) * 1_000_000_000 / PIT_HZ;
-    calibration("pit", apic0, apic1, tsc1.wrapping_sub(tsc0), ns)
+    // SAFETY: `init` runs with interrupts off and the kernel owns PIT
+    // channel 2 during the boot calibration.
+    let (before, after, ns) = unsafe { pit::count_window(|| (lapic::remaining(), rdtsc())) }?;
+    calibration("pit", before.0, after.0, after.1.wrapping_sub(before.1), ns)
 }
 
 fn calibration(

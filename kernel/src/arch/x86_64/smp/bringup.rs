@@ -173,7 +173,7 @@ extern "C" fn ap_entry() -> ! {
     {
         use core::fmt::Write;
         let _ = writeln!(
-            crate::arch::raw_serial::RawSerial,
+            crate::platform::raw_serial::RawSerial,
             "HW:SMP:CPU{} entered long mode",
             area.index()
         );

@@ -260,7 +260,7 @@ pub(crate) use {gate_call, gate_restore, gate_save, irq_gate, paranoid_gate};
 extern "C" fn gs_window_fault() -> ! {
     use core::fmt::Write;
     let _ = writeln!(
-        super::raw_serial::RawSerial,
+        crate::platform::raw_serial::RawSerial,
         "EXCEPTION: fault inside a swapgs window (a kernel exit faulted)"
     );
     crate::halt();

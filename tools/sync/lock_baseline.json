@@ -1,6 +1,5 @@
 {
- "kernel/src/arch/irqoff.rs": 2,
- "kernel/src/arch/rtc.rs": 2,
+ "kernel/src/arch/x86_64/irqoff.rs": 2,
  "kernel/src/block/mem.rs": 2,
  "kernel/src/block/mod.rs": 3,
  "kernel/src/block/partition.rs": 2,
@@ -68,6 +67,7 @@
  "kernel/src/mem/slab.rs": 2,
  "kernel/src/mem/vma/mod.rs": 2,
  "kernel/src/panic_screen.rs": 2,
+ "kernel/src/platform/pc/rtc.rs": 2,
  "kernel/src/process/argstore.rs": 2,
  "kernel/src/process/linux/enosys.rs": 2,
  "kernel/src/process/linux/futex_queue.rs": 3,

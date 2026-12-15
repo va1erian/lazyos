@@ -34,7 +34,7 @@ pub fn ioapic_routes_every_line() -> Result<(), String> {
         );
         return Ok(());
     }
-    let madt = crate::arch::acpi_tables::platform()
+    let madt = crate::platform::acpi_tables::platform()
         .and_then(|p| p.madt.as_ref().ok())
         .ok_or("I/O APIC without a MADT")?;
     let pci = crate::dev::pci_intx_lines();
@@ -72,7 +72,7 @@ pub fn ioapic_routes_every_line() -> Result<(), String> {
     check!(irqchip::gsi(2).is_none(), "the cascade was routed");
     for line in 1..16u8 {
         check!(
-            crate::arch::pic::is_masked(line),
+            crate::platform::pic::is_masked(line),
             "8259 line {line} is still unmasked"
         );
     }

@@ -22,7 +22,8 @@ used only where the line is a stable anchor.
 | Element | Page | Key paths | Issue / stage |
 |---|---|---|---|
 | Boot & image build | [boot.md](architecture/boot.md) | `build.rs`, `src/main.rs`, `.cargo/config.toml` | #62, S0 |
-| Arch, CPU tables & syscall gates | [arch.md](architecture/arch.md) | `kernel/src/arch/{gdt,idt,msr,pic,cpu,linux}.rs` | #69, S0 |
+| Arch, CPU tables & syscall gates | [arch.md](architecture/arch.md) | `kernel/src/arch/x86_64/{gdt,idt,msr,cpu,linux}.rs`, `kernel/src/platform/pc/pic.rs` | #69, S0 |
+| Portability (the CPU and board backends, the leak lint) | [portability.md](architecture/portability.md) | `kernel/src/arch/mod.rs`, `kernel/src/platform/mod.rs`, `tools/arch/check_leaks.py` | arch plan, A0 |
 | Physical memory & paging | [physical-memory.md](architecture/physical-memory.md) | `kernel/src/mem/mod.rs` | #54, #55, S0 |
 | Virtual memory (VMA/COW/mmap) | [virtual-memory.md](architecture/virtual-memory.md) | `kernel/src/mem/vma/`, `kernel/src/process/linux/mem.rs` | #55, S0 |
 | Resource limits (derived defaults, `lazyos.cfg` keys) | [limits.md](architecture/limits.md) | `kernel/src/limits.rs`, `build_support/limits_cfg.rs` | real-PC limits |
@@ -37,7 +38,7 @@ used only where the line is a stable anchor.
 | Block devices (ATA/virtio) | [block-devices.md](architecture/block-devices.md) | `kernel/src/block/{mod,ata,virtio,stats}.rs` | #100, S3 |
 | Block cache (ext2 write-back, crash ordering, periodic flusher) | [block-cache.md](architecture/block-cache.md) | `libs/ext2fs/src/{cache/,commit.rs}`, `kernel/src/fs/{ext2/cache,flusher}.rs` | filesystem plan section 5 |
 | Device core (enumeration/resources/drivers) | [devices.md](architecture/devices.md) | `kernel/src/dev/{mod,pci,bus,table,driver,resources}.rs` | #239, D1 |
-| Interrupt routing (I/O APIC, MSI/MSI-X) | [interrupts.md](architecture/interrupts.md) | `kernel/src/arch/{irqchip,ioapic,msi_stubs}.rs`, `kernel/src/dev/{msi,msi_hw}.rs` | #616, K1 |
+| Interrupt routing (I/O APIC, MSI/MSI-X) | [interrupts.md](architecture/interrupts.md) | `kernel/src/arch/x86_64/{irqchip,ioapic,msi_stubs}.rs`, `kernel/src/dev/{msi,msi_hw}.rs` | #616, K1 |
 | Audio (virtio-sound driver, `audiod` mixer, `os.lazy.audio.v1`) | [audio.md](architecture/audio.md) | `libs/{virtio,virtio-snd,pcm,audiomix,audioclient}`, `user/src/bin/{sndd,audiod,beep,mixer}*`, `idl/audio*.midl`, `tools/sound/` | D5/D6, [audio-plan](audio-plan.md) |
 | Networking (NIC interface, `netdrv`, `netd` on smoltcp, sockets/DNS, `nc`/`nslookup`/`ftp`, Linux `AF_INET`) | [networking.md](architecture/networking.md) | `libs/{framering,virtio-net,nicdrv,netstack,ftpwire,netpolicy}`, `user/src/bin/{netdrv,netd}*`, `kernel/src/ipc/inet/`, `idl/net.midl`, `tools/net/` | N0-N5, S6, [networking plan](networking-plan.md) |
 | USB HID (`usbd`, xHCI keyboard/mouse/tablet) | [usb.md](architecture/usb.md) | `libs/{xhci,usbhid,usbpolicy}`, `user/src/bin/usbd*`, `kernel/src/input/sources.rs`, `tools/usb/` | [usb-hid plan](usb-hid-plan.md) U0-U5 |

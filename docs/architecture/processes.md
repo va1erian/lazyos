@@ -13,7 +13,7 @@ syscall shim.
 | `kernel/src/process/gate.rs` | The `int 0x80` gate: register-save stub and the syscall routing table (native dispatch) |
 | `kernel/src/process/linux/` | Linux ELF loader + syscall dispatch, futex, clone (split by syscall family; see its `mod.rs` doc comment) |
 | `kernel/src/ipc/pipe.rs` | Pipes (`pipe`/`pipe2`) and `AF_UNIX` socket pairs |
-| `kernel/src/arch/linux.rs` | `syscall`/`sysret` entry (see [arch.md](arch.md)) |
+| `kernel/src/arch/x86_64/linux.rs` | `syscall`/`sysret` entry (see [arch.md](arch.md)) |
 | `kernel/src/task/signal.rs` | `SIGCHLD`, group termination (see [wait-signals.md](wait-signals.md)) |
 
 **Identity model** (`task/process.rs`, issue #59)
@@ -201,13 +201,13 @@ spawn and the caller's `argv[0]` for `execve`, and no argument is ever split or
 joined. Services that still parse one string read `sys::service_args()`
 (`argv[1..]` joined by spaces).
 
-**User faults** (`arch/fault.rs`, `arch/idt.rs`, #7). Every CPU exception is
+**User faults** (`arch/x86_64/fault.rs`, `arch/x86_64/idt.rs`, #7). Every CPU exception is
 classified by the saved CS: a ring-0 fault still halts with a diagnostic, but a
 ring-3 fault (bad pointer, privileged instruction, #DE, #UD, ...) terminates the
 faulting process (all threads of its address space) with status `128 + signal`
 (#PF/#GP -> SIGSEGV 11, #DE -> SIGFPE 8, #UD -> SIGILL 4), posts `SIGCHLD`, and
 the scheduler moves on. A `SIGSEGV` handler still gets the first chance for #PF.
-The report printed before the process is ended (`arch/fault_report.rs`:
+The report printed before the process is ended (`arch/x86_64/fault_report.rs`:
 registers, the 16 code bytes at `rip`, the top of the stack, signal state and
 the task's last syscalls) reads user memory only where a page is already
 present (`user_ptr::try_resident_bytes`): a kernel or non-canonical `rip`

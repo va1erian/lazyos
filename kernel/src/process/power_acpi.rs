@@ -16,9 +16,9 @@ use ::acpi::s5::{pm1_enter_sequence, sleep_control_value, PM1_STATUS_CLEAR};
 use ::acpi::{AddressSpace, Gas, SleepType};
 use x86_64::PhysAddr;
 
-use crate::arch::acpi_tables;
 use crate::arch::io::{inw, outb, outw};
 use crate::mem;
+use crate::platform::acpi_tables;
 
 /// Where a power-management register lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

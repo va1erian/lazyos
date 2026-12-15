@@ -42,6 +42,7 @@ mod mem;
 mod mux;
 mod panic_screen;
 mod perf;
+mod platform;
 mod process;
 mod quota;
 mod serial;
@@ -131,7 +132,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     // and the firmware type (`BOOT:MEDIA:<uefi|bios>`) first.
     let (ramdisk_addr, ramdisk_len) = (boot_info.ramdisk_addr, boot_info.ramdisk_len);
     // The ACPI tables (read by `arch::init`'s tick selection) start at the RSDP.
-    arch::acpi_tables::set_rsdp(boot_info.rsdp_addr.into_option());
+    platform::acpi_tables::set_rsdp(boot_info.rsdp_addr.into_option());
     boot_media::record(&boot_info.memory_regions);
     mem::init(boot_info);
     // Machine-derived limits, before anything sizes itself from one;

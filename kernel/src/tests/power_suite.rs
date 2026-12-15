@@ -218,7 +218,7 @@ pub fn soak_refused_calls() -> Result<(), String> {
 /// Resolving writes nothing (the suite never enters S5: it would end the VM).
 pub fn acpi_soft_off_plan_matches_the_fadt() -> Result<(), String> {
     use crate::process::power::acpi::{self, Plan, Reg};
-    let platform = crate::arch::acpi_tables::platform().ok_or("no ACPI tables")?;
+    let platform = crate::platform::acpi_tables::platform().ok_or("no ACPI tables")?;
     let fadt = platform.fadt.as_ref().map_err(|e| format!("FADT {e:?}"))?;
     let plan = acpi::plan()?;
     check!(!plan.describe().is_empty(), "the plan has no log line");

@@ -95,7 +95,7 @@ partitions (`build_support/os_*.rs`, `/boot` FAT with the kernel and
 `lazyos.cfg`, the ext2 OS volume at LBA 131072); the bootloader handing over;
 the higher-half kernel at `0xffff_8000_0000_0000` (`kernel/src/mem/layout.rs`);
 GDT/IDT, the PIC in front of the bootstrap APIC in virtual-wire mode
-(`kernel/src/arch/lapic.rs`), the timer, `limits.rs` deriving ceilings from
+(`kernel/src/arch/x86_64/lapic.rs`), the timer, `limits.rs` deriving ceilings from
 RAM, and the hand-off to `init`. Sidebar: how `build.rs` builds the image
 and updates it in place.
 

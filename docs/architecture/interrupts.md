@@ -11,10 +11,10 @@ own for userspace drivers. The driver contract did not change: the same
 
 | Path | Role |
 |---|---|
-| `kernel/src/arch/irqchip.rs` | The legacy lines 0-15 on whichever controller delivers them: mask, EOI, spurious check, request register; the switch to the I/O APIC (`HW:IRQCHIP:` line) |
-| `kernel/src/arch/ioapic.rs` | The I/O APIC at GSI 0: registers, redirection entries, mask |
-| `kernel/src/arch/lapic.rs` | The local APIC: now always up when present (`init` is idempotent), LINT0 masked once the I/O APIC delivers, the IRR read the suite uses |
-| `kernel/src/arch/msi_stubs.rs` | IDT stubs for the 32 MSI vectors (`0x40..0x60`) |
+| `kernel/src/arch/x86_64/irqchip.rs` | The legacy lines 0-15 on whichever controller delivers them: mask, EOI, spurious check, request register; the switch to the I/O APIC (`HW:IRQCHIP:` line) |
+| `kernel/src/arch/x86_64/ioapic.rs` | The I/O APIC at GSI 0: registers, redirection entries, mask |
+| `kernel/src/arch/x86_64/lapic.rs` | The local APIC: now always up when present (`init` is idempotent), LINT0 masked once the I/O APIC delivers, the IRR read the suite uses |
+| `kernel/src/arch/x86_64/msi_stubs.rs` | IDT stubs for the 32 MSI vectors (`0x40..0x60`) |
 | `kernel/src/dev/msi.rs` | Vector pool, the lock-free vector handler, per-vector masking and latching, `route`/`unroute`, `DEV:MSI:PASS` |
 | `kernel/src/dev/msi_hw.rs` | Programming the MSI and MSI-X capabilities; the kernel's MSI-X table mapping |
 | `kernel/src/dev/bus.rs` | Capability discovery: `Resource::Msi`, `Resource::MsiX` (a table outside the function's BARs is dropped) |

@@ -7,7 +7,7 @@
 
 use core::fmt;
 
-use super::io::{inb, outb};
+use crate::arch::io::{inb, outb};
 
 /// COM1 transmit holding register.
 const COM1: u16 = 0x3F8;
