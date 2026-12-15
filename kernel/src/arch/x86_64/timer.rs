@@ -301,7 +301,9 @@ fn calibrate(reference: Option<RefClock>, pit_ok: bool) -> Option<Calibration> {
     let crystal = cpuid_crystal();
     let measured = match reference {
         Some(clock) => measure(clock),
-        None if pit_ok => measure_pit(),
+        // SAFETY: `init` runs with interrupts off, and the kernel owns PIT
+        // channel 2 during the boot calibration.
+        None if pit_ok => unsafe { measure_pit() },
         None => None,
     };
     match (crystal, measured) {
@@ -386,10 +388,13 @@ fn measure(clock: RefClock) -> Option<Calibration> {
 }
 
 /// Time the APIC timer and the TSC over one PIT channel-2 window.
-fn measure_pit() -> Option<Calibration> {
+///
+/// # Safety
+/// As [`pit::count_window`]: interrupts off, and PIT channel 2 and port 0x61
+/// are the caller's for the duration.
+unsafe fn measure_pit() -> Option<Calibration> {
     lapic::start_free_run();
-    // SAFETY: `init` runs with interrupts off and the kernel owns PIT
-    // channel 2 during the boot calibration.
+    // SAFETY: the caller's contract is `count_window`'s.
     let (before, after, ns) = unsafe { pit::count_window(|| (lapic::remaining(), rdtsc())) }?;
     calibration("pit", before.0, after.0, after.1.wrapping_sub(before.1), ns)
 }

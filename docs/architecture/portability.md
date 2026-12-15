@@ -29,7 +29,10 @@ CPU, `platform/` with the board. It is not finished. Still under
 and `ioapic` (it reads the MADT), the channel-2 TSC calibration in `clock`,
 and port I/O itself (`io`, `string_io`), which drivers all over the kernel
 call. They move with the seams that define their interfaces (S2 and S3 in
-A1, S10 in A6).
+A1, S10 in A6). The dependency also runs the other way: `platform/pc/pic.rs`
+calls `arch::timer` and `arch::clock`, because masking line 0 masks the APIC
+timer when that is the tick, and `pit.rs` uses `arch::timer_cal` and port
+I/O. S2 (the interrupt controller) is what untangles the first.
 
 ## The lint
 
@@ -44,31 +47,34 @@ named `x86_64` and outside `platform/pc/`, and the build's own files
 (`tools/`, `build_support/`, `build.rs`). Per-file counts are in
 `tools/arch/leak_baseline.json` and may only go down. A line that looks like
 a leak and is not one (a 4096-byte buffer on a line that mentions an offset)
-ends with `// arch-ok: <why>`.
+ends with `// arch-ok: <why>`. The `page` rule is a heuristic: apart from
+`!0xfff`, it counts a literal only on a line that names a page, an address, a
+pointer or an offset, so that a driver's `1 << 12` flag or `0xfff` field mask
+is not a hit.
 
 The baseline at A0, by rule:
 
 | Rule | What it matches | Hits |
 |---|---|---|
-| `page` | A literal page size in address arithmetic (`0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 352 |
 | `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 |
 | `crate` | The `x86_64` crate | 286 |
+| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 |
 | `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 |
-| `triple` | A target or tool name in the build (`x86_64-unknown-none`, `qemu-system-x86_64`) | 97 |
+| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 |
 | `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 |
-| | **Total, in 412 files** | **1198** |
+| | **Total, in 364 files** | **1122** |
 
 And by where they are:
 
 | Tree | Hits | Files | Removed by |
 |---|---|---|---|
-| `kernel/src/tests/` | 400 | 121 of 509 | Each stage, with the code it tests |
+| `kernel/src/tests/` | 390 | 108 of 510 | Each stage, with the code it tests |
 | `kernel/src/task/` | 220 | 33 | A4 (traps, context switch, FPU), A5 (signal frames) |
-| `kernel/src/process/` | 128 | 18 | A4 (the native gate), A5 (the Linux ABI) |
-| `tools/`, `build_support/` | 97 | 65 | A8 (the target table) |
+| `kernel/src/process/` | 128 | 19 | A4 (the native gate), A5 (the Linux ABI) |
+| The rest of `kernel/src/` | 139 | 59 | A1 (interrupt mask, time, CPU features), A6 (drivers) |
+| `tools/`, `build_support/` | 91 | 65 | A8 (the target table) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | A2 (page sizes), A6 (DMA), A8 (`lazyos-sys` raw calls) |
 | `kernel/src/mem/` | 52 | 20 | A2 (addresses), A3 (address space) |
-| `libs/` (drivers, `lazyos-sys`) | about 140 | about 60 | A2 (page sizes), A6 (port I/O and DMA), A8 (`lazyos-sys` raw calls) |
-| The rest of `kernel/src/` | about 150 | about 85 | A1 (interrupt mask, time, CPU features) |
 | `user/src/` | 12 | 9 | A8 (`user::entry!`) |
 
 The lint cannot see a page size spelled another way, a `u64` that is really
@@ -78,26 +84,29 @@ finds those.
 
 ## The test tree
 
-Of the 113 suites under `kernel/src/tests/`, 57 have no leak in any file and
-are neutral as they stand. The other 56 sort two ways.
+Of the 108 suites under `kernel/src/tests/`, 56 have no leak in any file and
+are neutral as they stand. The other 52 sort two ways. The sort below is
+from each suite's own header and is provisional: a stage confirms it when it
+moves the suite.
 
 **x86-only**: they test the x86 mechanism itself, and move under
 `kernel/src/tests/x86_64/` in the stage named:
 
 | Suite | Tests | Stage |
 |---|---|---|
-| `arch_suite`, `gs_suite`, `string_io_suite` | GDT and IST, `swapgs`, `rep ins`/`outs` restart | A4, A6 |
+| `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | A4 |
+| `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | A3, A6 |
 | `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite`, `smp_space_suite` | Per-CPU areas, AP bring-up, IPIs, shootdown | A7 |
-| `timer_suite`, `deadline_suite` (the APIC files) | PIT probe, APIC tick and TSC-deadline | A1 |
+| `timer_suite`, `deadline_suite` (the APIC files) | PIT probe and window, APIC tick and TSC-deadline | A1 |
 | `task_suite/{fpu_state,avx_state}`, `signal_suite/{fpstate,xstate}` | `FXSAVE` and `XSAVE` images | A4, A5 |
-| `spurious_fault_suite`, `fault_suite`, `fault_resident_suite` | Page-fault error codes | A3 |
 
 **Neutral once rewritten on a seam**: they assert behaviour every backend
 must have and name x86 only to set it up (a `VirtAddr`, a 4096, a saved
-`rip`). The largest: `signal_suite` (74 hits in 5 of 15 files), `task_suite`
-(41), `dev_suite` (36), `mem_suite` (20), `linux_compat_suite` (18). Each is
-rewritten in the stage that introduces the seam it needs, and the lint's
-per-file count is the record of what is left.
+`rip`). The largest: `signal_suite` (72 hits), `task_suite` (41),
+`dev_suite` (38), `mem_suite` (20), `linux_compat_suite` (16). `fault_suite`
+(a ring-3 fault ends only its process) and `fault_resident_suite` are in
+this group too. Each is rewritten in the stage that introduces the seam it
+needs, and the lint's per-file count is the record of what is left.
 
 ## What A0 changed in behaviour
 
@@ -107,7 +116,9 @@ Nothing is meant to. Two things are not pure moves and were checked:
   check and the channel-2 calibration window) is now `platform/pc/pit.rs`.
   The calibration starts the APIC timer's free run before it programs
   channel 2 instead of after; the gate is closed at that point either way,
-  so the measured window is the same.
+  so the measured window is the same. Two new timer-suite cases
+  (`timer_pit_window_times_the_tsc`, `timer_pit_window_soak`) cover the
+  window, which had no test before.
 - `refclock::pit_count` is `pit::count`, and `timer::probe_pit` is
   `pit::probe`.
 

@@ -18,15 +18,18 @@ directories, is one of:
     asm       asm!(..), global_asm!(..), naked_asm!(..)  inline assembly
     backend   arch::x86_64::.., platform::pc::..         a backend's own path
     register  frame.rax, regs.rip, ctx.rflags, .cr3      x86 register fields
-    page      0xfff, << 12, and 4096 or 0x1000 on a      a literal page size
-              line about pages or addresses              in address arithmetic
+    page      !0xfff anywhere; 0xfff, << 12, 4096 or     a literal page size
+              0x1000 on a line that names a page, an     in address arithmetic
+              address, a pointer or an offset
 
-and, in a Python or Rust file of the build (`tools/`, `build_support/`,
+and, in those files and in the build's own (`tools/`, `build_support/`,
 `build.rs`):
 
     triple    x86_64-unknown-none, qemu-system-x86_64    a target or tool name
 
-Not hits: comments, a line that ends with `// arch-ok: <why>` (a 4096-byte
+Not hits: a `1 << 12` flag or a `0xfff` field mask on a line that names no
+address, the build machine's own triple (`x86_64-pc-windows-msvc`),
+comments, a line that ends with `// arch-ok: <why>` (a 4096-byte
 buffer that is not a page), `vendor/` and `target/`, the lint itself, and the
 two target tables stage A8 introduces (`build_support/target.rs`,
 `tools/lazyos_target.py`). The `page` rule is a heuristic: it will not see a
@@ -48,7 +51,7 @@ BASELINE = Path(__file__).with_name("leak_baseline.json")
 REGISTERS = (
     "rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|rflags|eflags|r8|r9|r1[0-5]|cr2|cr3|cr4|fs_base|gs_base"
 )
-ADDRESS_WORDS = re.compile(r"(?i)page|addr|virt|phys|frame|align|offset")
+ADDRESS_WORDS = re.compile(r"(?i)page|addr|virt|phys|frame|align|offset|ptr|\b[vp]a\b")
 
 # Rust rules: (name, pattern, extra condition on the line or None).
 RUST_RULES = (
@@ -57,10 +60,12 @@ RUST_RULES = (
     ("asm", re.compile(r"(?<![\w:])(?:global_asm|naked_asm|asm)!\s*[({\[]"), None),
     ("backend", re.compile(r"(?<!core::)\barch::x86_64::|\bplatform::pc::"), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
-    ("page", re.compile(r"(?i)\b0xfff\b|(?:<<|>>)\s*12\b"), None),
+    ("page", re.compile(r"(?i)!\s*0xfff\b"), None),
+    ("page", re.compile(r"(?i)(?<![!\w])(?<!! )0xfff\b|(?<!\b1 )(?:<<|>>)\s*12\b"), ADDRESS_WORDS),
     ("page", re.compile(r"\b(?:4096|0x1000)\b(?!_)"), ADDRESS_WORDS),
 )
-TRIPLE = re.compile(r"\bx86_64-[a-z0-9_]+-[a-z0-9_-]+|\bqemu-system-x86_64\b")
+# A target or emulator name. The build machine's own triple is not one.
+TRIPLE = re.compile(r"\bx86_64-(?!pc-windows|apple)[a-z0-9_]+-[a-z0-9_-]+|\bqemu-system-x86_64\b")
 
 RUST_TREES = ("kernel/", "user/", "libs/")
 BUILD_TREES = ("tools/", "build_support/")
@@ -129,8 +134,8 @@ def scan_text(text: str, file_kind: str, python: bool = False) -> list[tuple[int
         code = code_of(line, comment)
         if not code.strip():
             continue
+        hits.extend((number, "triple") for _ in TRIPLE.finditer(code))
         if file_kind == "build":
-            hits.extend((number, "triple") for _ in TRIPLE.finditer(code))
             continue
         for name, pattern, condition in RUST_RULES:
             if condition is not None and not condition.search(code):

@@ -12,6 +12,7 @@ use crate::arch::timer_cal::{self, PitVerdict};
 use crate::arch::{irqchip, lapic, timer};
 
 mod delivery;
+mod pit_window;
 mod rtc;
 
 pub(super) const CASES: &[(&str, Test)] = &[
@@ -26,6 +27,11 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "timer_pit_probe_no_false_trigger",
         delivery::pit_probe_no_false_trigger,
     ),
+    (
+        "timer_pit_window_times_the_tsc",
+        pit_window::window_times_the_tsc,
+    ),
+    ("timer_pit_window_soak", pit_window::window_soak),
     ("timer_mask_stops_the_tick", delivery::mask_stops_the_tick),
     ("timer_mask_unmask_soak", delivery::mask_unmask_soak),
     (

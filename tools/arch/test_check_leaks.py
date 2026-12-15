@@ -34,6 +34,10 @@ class Scan(unittest.TestCase):
             "let nr = frame.rax;": ["register"],
             "regs.rip = entry; regs.rsp = stack;": ["register", "register"],
             "let frame = addr >> 12;": ["page"],
+            "let first = ptr & !0xfff;": ["page"],
+            "let mut va = start & !0xFFF;": ["page"],
+            "ok = va & 0xFFF == 0;": ["page"],
+            'let target = "x86_64-unknown-none";': ["triple"],
             "let base = addr & !0xFFF;": ["page"],
             "let pages = len.div_ceil(4096); // of the page table": ["page"],
             "map(virt, 0x1000);": ["page"],
@@ -52,6 +56,10 @@ class Scan(unittest.TestCase):
             "let n = self.rax();",
             "let shift = value << 120;",
             "let block = vec![0u8; 4096]; // arch-ok: a page-sized frame buffer",
+            "pub const W2_AGG_EN: (usize, u32) = (2, 1 << 12);",
+            "let verb = ((command >> 8) & 0xFFF) as u16;",
+            "self.0 ^= self.0 >> 12;",
+            "pub const PAGE_PRESENT_FLAG: u32 = 1 << 12;",
             "#[cfg(target_arch = \"x86_64\")]",
         ]:
             self.assertEqual(rules(source), [], source)
@@ -62,6 +70,7 @@ class Scan(unittest.TestCase):
             ["triple", "triple"],
         )
         self.assertEqual(rules("# builds for x86_64-unknown-none", "build", True), [])
+        self.assertEqual(rules('host = "x86_64-pc-windows-msvc"', "build", True), [])
         self.assertEqual(rules("frame.rax = 4096 >> 12", "build", True), [])
 
 
