@@ -10,7 +10,7 @@ use super::signal_fpstate::{build, fpstate_slot, read_u64, write_u64};
 use crate::arch::cpu;
 use crate::arch::fpu;
 use crate::process::linux::abi;
-use crate::task::signal::{self, harden};
+use crate::task::signal::harden;
 use crate::tests::signal_suite::fresh;
 use crate::tests::*;
 
