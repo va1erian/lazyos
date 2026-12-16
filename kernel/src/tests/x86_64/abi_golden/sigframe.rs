@@ -11,6 +11,7 @@ use super::{fill_sentinel, Expected};
 use crate::arch::cpu;
 use crate::arch::fpu::{self, FpState};
 use crate::task::signal::{self, SigInfo, UserContext};
+use crate::tests::signal_suite::fresh;
 use crate::tests::*;
 
 /// The x86-64 System V red zone below the interrupted `rsp`.
@@ -172,6 +173,7 @@ fn expected(
 /// Build the frame for `sig` and `info` on a sentinel-filled stack and
 /// compare every byte from the frame to the stack top.
 fn build_and_compare(sig: u8, info: SigInfo, what: &str) -> Result<(), String> {
+    fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
     fill_sentinel(top - 8192, 8192)?;
@@ -233,6 +235,7 @@ pub fn timer_info() -> Result<(), String> {
 /// `rt_sigreturn`'s reader decodes a frame written from the layout alone,
 /// and refuses one that is not user memory.
 pub fn parse() -> Result<(), String> {
+    fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
     fill_sentinel(top - 8192, 8192)?;

@@ -10,6 +10,7 @@
 //! Each buffer is filled with a sentinel byte first: a case checks the bytes
 //! the encoder writes and that it writes nothing else.
 
+use crate::tests::signal_suite::fresh;
 use crate::tests::*;
 
 mod sigframe;
@@ -74,6 +75,7 @@ fn fill_sentinel(base: u64, len: usize) -> Result<(), String> {
 /// bytes, `st_nlink` before `st_mode`, every field the kernel does not keep
 /// zero, nothing past the struct written.
 pub fn stat_layout() -> Result<(), String> {
+    fresh()?;
     let stack = UserStack::new()?;
     let buf = stack.top() - 256;
     fill_sentinel(buf, 160)?;
@@ -101,6 +103,7 @@ pub fn stat_layout() -> Result<(), String> {
 
 /// `uname`: six 65-byte fields, `machine` (the fifth) is `x86_64`.
 pub fn uname_machine() -> Result<(), String> {
+    fresh()?;
     let stack = UserStack::new()?;
     let buf = stack.top() - 512;
     fill_sentinel(buf, 400)?;
@@ -190,6 +193,7 @@ pub fn restart_set() -> Result<(), String> {
 /// `arch_prctl` (158): `ARCH_GET_FS` and `ARCH_GET_GS` write 0, `ARCH_SET_GS`
 /// succeeds without effect, an unknown code is `EINVAL`.
 pub fn arch_prctl_codes() -> Result<(), String> {
+    fresh()?;
     const EINVAL: u64 = (-22i64) as u64;
     let stack = UserStack::new()?;
     let buf = stack.top() - 64;
