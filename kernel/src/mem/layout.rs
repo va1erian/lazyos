@@ -1,60 +1,73 @@
-//! The virtual address-space layout every address space shares.
+//! S5: the virtual address-space layout every address space shares, as the
+//! neutral kernel sees it. The backend picks the values
+//! (`arch/x86_64/layout.rs` draws the x86-64 map); every user-address limit
+//! in the kernel is one of these, never a literal.
 //!
-//! ```text
-//! 0x0000_0000_0000_0000 ┐
-//!                       │ private user window: PML4 entries 0..=254 (~127.5 TiB),
-//!                       │ owned by each address space (fork copies it, teardown
-//!                       │ frees it); the per-ABI layout inside it is in
-//!                       │ `process::linux::layout` and `process` (native)
-//! 0x0000_7f80_0000_0000 ┤ shared-buffer window: PML4 entry 255 (512 GiB),
-//!                       │ each table's own, built on demand (`ipc::shared_va`)
-//! 0x0000_8000_0000_0000 ┘ end of the canonical lower half
-//! 0xffff_8000_0000_0000 ┐ bootloader mappings: kernel image, boot stack, boot
-//!                       │ info, framebuffer, physical-memory map (entries 256..=383)
-//! 0xffff_c000_0000_0000 ┤ kernel heap (entry 384, `mem::heap`), grown on demand
-//! 0xffff_c080_0000_0000 ┘ unused kernel half
-//! ```
-//!
-//! The two lower windows differ between address spaces. `new_user_table`
-//! copies the kernel half (entries above [`SHARED_WINDOW_INDEX`]) from the boot
-//! table, so the kernel half must have its top-level entries before the first
-//! address space is created, and the kernel must keep nothing it needs below
-//! it: [`check_kernel_table`] verifies that at boot.
+//! - `0 .. USER_TOP`: the private user window, each address space's own.
+//! - [`SHARED_WINDOW`] (`USER_TOP .. USER_END`): shared buffers, mapped per
+//!   address space on demand (`ipc::shared_va`). A user pointer may point
+//!   here, so pointer validation stops at [`USER_END`], not `USER_TOP`.
+//! - `KERNEL_BASE ..`: the kernel.
 
-use x86_64::PhysAddr;
+pub use crate::arch::layout::{
+    KERNEL_BASE, PAGE_SHIFT, PAGE_SIZE, SHARED_WINDOW, USER_END, USER_TOP,
+};
+// The page-table walkers (`cow`, `uspace`, `accounting`) still index the
+// top-level table directly; the address-space seam (S6, stage A3) hides them.
+pub use crate::arch::layout::{SHARED_WINDOW_INDEX, USER_PML4_ENTRIES};
 
-use crate::error::{kstop, KError};
-
-use super::pte;
-
-/// PML4 entries `0..USER_PML4_ENTRIES` are each address space's own.
-pub const USER_PML4_ENTRIES: usize = 255;
-/// One past the highest private user address.
-pub const USER_TOP: u64 = (USER_PML4_ENTRIES as u64) << 39;
-/// Base of the shared-buffer window (PML4 entry 255, up to the end of the
-/// canonical lower half at `1 << 47`).
-pub const SHARED_WINDOW_BASE: u64 = USER_TOP;
-/// The shared-buffer window's PML4 entry. Every address space builds its own
-/// subtree there on demand: a buffer is visible only where it was mapped.
-pub const SHARED_WINDOW_INDEX: usize = USER_PML4_ENTRIES;
 /// Lowest address the bootloader may place its dynamic mappings at.
-pub const BOOT_DYNAMIC_START: u64 = 0xffff_8000_0000_0000;
+pub const BOOT_DYNAMIC_START: u64 = KERNEL_BASE;
 /// Highest address the bootloader may place its dynamic mappings at (below
-/// the heap's PML4 entry).
-pub const BOOT_DYNAMIC_END: u64 = super::HEAP_START - 0x1000;
+/// the heap's top-level entry).
+pub const BOOT_DYNAMIC_END: u64 = super::HEAP_START - PAGE_SIZE;
 
-/// Stop the boot if the kernel's own table maps anything in PML4 entries
-/// `1..=255`: an address space would not inherit it (entry 0 holds the
-/// bootloader's identity-mapped hand-off code, which the kernel never uses
-/// again). A mapping there means the bootloader ignored the dynamic range.
-pub(super) fn check_kernel_table(kernel: PhysAddr) {
-    for index in 1..=USER_PML4_ENTRIES {
-        // SAFETY: `kernel` is the live boot PML4, reachable through the
-        // physical-memory map, and `index` is below 512.
-        let entry = unsafe { pte::read(kernel, index) };
-        if entry & pte::PRESENT != 0 {
-            crate::serial_println!("mem: kernel PML4 entry {index} is in use: {entry:#x}");
-            kstop(KError::Io, "kernel mapping inside the user half");
-        }
+/// Whether `addr` is one a program may name: below [`USER_END`], the
+/// shared-buffer window included.
+#[inline]
+pub const fn is_user(addr: u64) -> bool {
+    addr < USER_END
+}
+
+/// Whether `[addr, addr + len)` lies wholly in the user range, without
+/// overflowing.
+#[inline]
+pub const fn is_user_range(addr: u64, len: u64) -> bool {
+    match addr.checked_add(len) {
+        Some(end) => end <= USER_END,
+        None => false,
     }
 }
+
+/// `addr` rounded down to its page.
+#[inline]
+pub const fn page_down(addr: u64) -> u64 {
+    addr & !(PAGE_SIZE - 1)
+}
+
+/// `addr`'s offset inside its page.
+#[inline]
+pub const fn page_offset(addr: u64) -> u64 {
+    addr & (PAGE_SIZE - 1)
+}
+
+/// `addr` rounded up to a page boundary, or `None` past the top of the
+/// address space.
+#[inline]
+pub const fn page_up(addr: u64) -> Option<u64> {
+    match addr.checked_add(PAGE_SIZE - 1) {
+        Some(end) => Some(page_down(end)),
+        None => None,
+    }
+}
+
+/// Whether `addr` is page aligned.
+#[inline]
+pub const fn is_page_aligned(addr: u64) -> bool {
+    page_offset(addr) == 0
+}
+
+const _: () = assert!(PAGE_SIZE == 1 << PAGE_SHIFT);
+const _: () = assert!(PAGE_SIZE == membook::frames::FRAME_SIZE);
+const _: () = assert!(USER_TOP == SHARED_WINDOW.start && SHARED_WINDOW.end == USER_END);
+const _: () = assert!(USER_END <= KERNEL_BASE);

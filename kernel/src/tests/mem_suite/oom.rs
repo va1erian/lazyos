@@ -11,10 +11,10 @@
 //! frames that come back, the tasks that live.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 use crate::task::signal;
 use crate::task::TaskState;
 
-const PAGE: u64 = 4096;
 /// Frames left for the victim to take before the allocator is empty.
 const KEEP: usize = 96;
 /// A range far larger than `KEEP` frames: touching it can only end one way.
@@ -73,7 +73,7 @@ fn victim() -> Result<(usize, PhysAddr, u64), String> {
     mem::vma::insert(
         table,
         base,
-        base + RANGE_PAGES * PAGE,
+        base + RANGE_PAGES * PAGE_SIZE,
         Prot::READ | Prot::WRITE,
         Kind::Anon,
     );
@@ -86,7 +86,7 @@ fn touch_until_refused(table: PhysAddr, base: u64) -> (u64, mem::Resolve) {
     for page in 0..RANGE_PAGES {
         let answer = mem::demand_resolve(
             table,
-            base + page * PAGE,
+            base + page * PAGE_SIZE,
             PageFaultErrorCode::CAUSED_BY_WRITE,
         );
         if answer != mem::Resolve::Handled {
@@ -185,12 +185,12 @@ pub fn oom_kill_is_sigkill_and_returns_frames() -> Result<(), String> {
 pub fn oom_refusals_stay_segv() -> Result<(), String> {
     fresh()?;
     let (slot, table, base) = victim()?;
-    let none_at = base + RANGE_PAGES * PAGE + 16 * PAGE;
-    mem::vma::insert(table, none_at, none_at + 4 * PAGE, Prot(0), Kind::Anon);
+    let none_at = base + RANGE_PAGES * PAGE_SIZE + 16 * PAGE_SIZE;
+    mem::vma::insert(table, none_at, none_at + 4 * PAGE_SIZE, Prot(0), Kind::Anon);
     let write = PageFaultErrorCode::CAUSED_BY_WRITE;
     let hoard = Hoard::leave(0)?;
     // Nothing below allocates: the answers are kept and judged after.
-    let unmapped = mem::demand_resolve(table, base - 64 * PAGE, write);
+    let unmapped = mem::demand_resolve(table, base - 64 * PAGE_SIZE, write);
     let none = mem::demand_resolve(table, none_at, PageFaultErrorCode::empty());
     let protection = mem::demand_resolve(table, base, PageFaultErrorCode::PROTECTION_VIOLATION);
     let starved = mem::demand_resolve(table, base, write);
@@ -217,7 +217,7 @@ pub fn oom_refusals_stay_segv() -> Result<(), String> {
 pub fn oom_cow_copy_without_a_frame() -> Result<(), String> {
     fresh()?;
     let parent = mem::new_user_table().ok_or("new_user_table failed")?;
-    process::map_range(parent, TEST_VA, TEST_VA + PAGE).map_err(to_string)?;
+    process::map_range(parent, TEST_VA, TEST_VA + PAGE_SIZE).map_err(to_string)?;
     let child = mem::clone_user_table(parent).ok_or("clone_user_table failed")?;
     let shared = frame_of(child, TEST_VA)?;
     let hoard = Hoard::leave(0)?;
@@ -258,7 +258,7 @@ pub fn oom_page_table_frame_shortage() -> Result<(), String> {
     mem::vma::insert(
         table,
         base,
-        base + PAGE,
+        base + PAGE_SIZE,
         Prot::READ | Prot::WRITE,
         Kind::Anon,
     );

@@ -176,14 +176,11 @@ fn drive(
     expect_ok(io(QUEUE_NOTIFY, 2, true, TX_QUEUE as u32), "kick")?;
 
     // Interrupts are off, but the controller latches the request: the route
-    // is right if and only if it lights up.
-    let mut seen = false;
-    for _ in 0..400_000 {
-        if route.requested() {
-            seen = true;
-            break;
-        }
-    }
+    // is right if and only if it lights up. The device answers the kick from
+    // the hypervisor's own loop, so the wait is a time, not a spin count: a
+    // count is gone in well under a millisecond where reading the request
+    // register does not leave the guest (KVM's APIC virtualization).
+    let seen = spin_for(WAIT_TICKS, || route.requested());
     info(&format!(
         "line {line}: the controller {} the function's interrupt",
         if seen { "SAW" } else { "did NOT see" }
@@ -201,12 +198,7 @@ fn drive(
     }
     let before = route.raised();
     crate::arch::irq::enable();
-    for _ in 0..1_000_000 {
-        if route.raised() != before {
-            break;
-        }
-        core::hint::spin_loop();
-    }
+    spin_for(WAIT_TICKS, || route.raised() != before);
     crate::arch::irq::disable();
     for (line, was) in quiet.into_iter().zip(saved) {
         irqchip::set_masked(line, was);
@@ -292,3 +284,25 @@ pub fn irq_real_device_end_to_end() -> Result<(), String> {
 
 pub(super) const CASES: &[(&str, Test)] =
     &[("dev_irq_real_device_end_to_end", irq_real_device_end_to_end)];
+
+/// How long [`spin_for`] waits for the device, in timer ticks (half a second).
+const WAIT_TICKS: u64 = 50;
+
+/// Spin until `done` holds or `ticks` ticks of cycle-counter time have passed;
+/// whether it held. Reads the cycle counter, so it works with interrupts off.
+fn spin_for(ticks: u64, mut done: impl FnMut() -> bool) -> bool {
+    let time = crate::arch::time::cycles;
+    let budget = crate::arch::time::cycles_per_tick()
+        .max(1)
+        .saturating_mul(ticks);
+    let start = time();
+    loop {
+        if done() {
+            return true;
+        }
+        if time().wrapping_sub(start) >= budget {
+            return false;
+        }
+        core::hint::spin_loop();
+    }
+}

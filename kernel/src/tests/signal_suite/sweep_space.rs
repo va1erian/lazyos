@@ -17,9 +17,9 @@
 //! holds a frame that is not its owner's.
 
 use super::*;
+use crate::mem::PhysAddr;
 use crate::task::signal::lf;
 use crate::user_ptr;
-use x86_64::PhysAddr;
 
 const HANDLER: u64 = 0x0040_1000;
 const RESTORER: u64 = 0x0040_2000;
@@ -76,7 +76,7 @@ fn victim(rsp: u64) -> Result<Victim, String> {
 /// A word of a physical page, read through the physical-memory map so the
 /// check is independent of whichever table is active.
 fn page_word(page: u64, offset: u64) -> u64 {
-    let ptr = mem::phys_to_virt(PhysAddr::new(page + offset)).as_ptr::<u64>();
+    let ptr = mem::phys_view(PhysAddr::new(page + offset), 8).cast::<u64>();
     // SAFETY: `page` is a frame `map_range` allocated for the test and
     // `offset` stays inside it; the physical map covers every frame.
     unsafe { ptr.read_volatile() }

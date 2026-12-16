@@ -7,6 +7,7 @@
 
 use super::filemap::cache_body::cache_sequence;
 use super::*;
+use crate::mem::PAGE_SIZE;
 
 /// One run on ext2 and one on the ramfs; the ext2 one also goes through a remount.
 pub fn blob_storage_cycle() -> Result<(), String> {
@@ -17,7 +18,7 @@ pub fn blob_storage_cycle() -> Result<(), String> {
 }
 
 fn cycle(dir: &str, remount: Option<&Data>) -> Result<(), String> {
-    let body = filemap::pattern(3 * PAGE as usize + 123, 9);
+    let body = filemap::pattern(3 * PAGE_SIZE as usize + 123, 9);
     let blob = format!("{dir}/blob-hash");
     let first = format!("{dir}/record-1-blob");
     let second = format!("{dir}/record-2-blob");

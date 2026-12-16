@@ -15,8 +15,8 @@ pub use crate::dev::syscall::NO_ENDPOINT;
 pub use crate::dev::{intx, irq, pci, Bar, BarKind, BusId, DeviceId, DeviceInfo, Resources};
 pub use crate::ipc::credentials::{Cred, CAP_DEV_CLAIM};
 pub use crate::ipc::{acl, audit, channels, handles};
+pub use crate::mem::PhysAddr;
 pub use alloc::string::ToString;
-pub use x86_64::PhysAddr;
 
 use crate::dev::syscall as devsys;
 use crate::quota;

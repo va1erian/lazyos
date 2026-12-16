@@ -15,7 +15,8 @@ surface used by every address space.
 | `kernel/src/mem/oom.rs` | The OOM kill: `SIGKILL` when a fault finds no frame (issue #823, `limits.md`) |
 | `kernel/src/mem/mod.rs` | Kernel tables, `init`, `map_kernel_range`, re-exports |
 | `kernel/src/mem/regions.rs` | The usable regions: firmware map merged, sorted, page aligned |
-| `kernel/src/mem/layout.rs` | The shared virtual layout (user window, shared-buffer window, kernel half) |
+| `kernel/src/mem/layout.rs` | The shared virtual layout as the neutral kernel sees it (`PAGE_SIZE`, `USER_TOP`, `SHARED_WINDOW`, `USER_END`, `KERNEL_BASE`, the page helpers); the x86-64 values are `arch/x86_64/layout.rs` |
+| `kernel/src/mem/addr.rs` | The kernel's `PhysAddr` and `UserAddr` (S5, [portability.md](portability.md)) |
 | `kernel/src/mem/vma/` | Per-address-space VMA list (see [virtual-memory.md](virtual-memory.md)) |
 | `kernel/src/mem/heap.rs`, `slab.rs` | Kernel allocators (see [allocators.md](allocators.md)) |
 
@@ -61,7 +62,7 @@ surface used by every address space.
 | `free_frame` | -1; returns to the pool at 0; false on double/invalid free |
 | `frame_refcount` / `frame_stats` | diagnostics; `FrameStats::live()` = alloc - free |
 | `dma_alloc` / `dma_stats` | contiguous zeroed DMA pool run; pool free-space snapshot |
-| `phys_to_virt` / `physical_offset` | via the bootloader's physical-memory mapping |
+| `phys_view(addr, len)` / `physical_offset` | via the bootloader's physical-memory mapping |
 | `new_user_table` | fresh PML4 sharing entries `USER_PML4_ENTRIES..512` with the kernel, empty private window |
 | `clone_user_table` | COW-share the private window; registers `vma::clone_space` |
 | `map_page_in` / `switch_to` | map in a specific PML4 / load CR3 |
@@ -100,12 +101,12 @@ surface used by every address space.
 - Frame allocator counters (`double_frees`, `invalid_frees`) are the leak/bug
   report; the boot log prints `live/allocated/freed/free`.
 
-**Virtual layout** (`mem/layout.rs`)
+**Virtual layout** (`mem/layout.rs`, values in `arch/x86_64/layout.rs`)
 
 | PML4 entries | Range | What |
 |---|---|---|
 | 0..=254 | `0 .. 0x7f80_0000_0000` | Private user window (~127.5 TiB), per address space; the process layout inside it is in [processes.md](processes.md) |
-| 255 | `0x7f80_0000_0000 ..` | Shared-buffer window (`ipc::shared_va`), each address space's own subtree, built on demand |
+| 255 | `0x7f80_0000_0000 .. 0x8000_0000_0000` (`USER_TOP .. USER_END`) | Shared-buffer window (`ipc::shared_va`), each address space's own subtree, built on demand |
 | 256..=383 | `0xffff_8000_0000_0000 ..` | Bootloader mappings: kernel image, boot stack, boot info, framebuffer, physical map (`BootloaderConfig.mappings.dynamic_range_*`) |
 | 384 | `0xffff_c000_0000_0000 ..` | Kernel heap (512 GiB span) |
 

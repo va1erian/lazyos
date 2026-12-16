@@ -19,8 +19,8 @@
 //! many processes run it. Like the snapshot, the block carries sizes only,
 //! never an address, so every task may read it.
 
+use crate::mem::PhysAddr;
 use alloc::vec::Vec;
-use x86_64::PhysAddr;
 
 use super::{errno, negative};
 use crate::mem::accounting::{self, Use, CLASSES};

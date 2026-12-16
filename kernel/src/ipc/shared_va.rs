@@ -9,14 +9,13 @@ use alloc::vec::Vec;
 
 use spin::Mutex;
 
-/// Mapping granule.
-const FRAME_SIZE: u64 = 4096;
+use crate::mem::PAGE_SIZE;
 
 /// Base of the virtual range buffer mappings are handed out from: the
 /// shared-buffer window, the last PML4 entry of the lower (user) canonical
 /// half (`mem::layout`), above every program segment, stack and `mmap` area
 /// a process lays out, so a fresh mapping never collides with an existing one.
-pub const BUFFER_VA_BASE: u64 = crate::mem::SHARED_WINDOW_BASE;
+pub const BUFFER_VA_BASE: u64 = crate::mem::SHARED_WINDOW.start;
 
 /// A free `[start, start + len)` range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,13 +84,13 @@ static ALLOCATOR: Mutex<Allocator> = Mutex::new(Allocator::new(BUFFER_VA_BASE));
 /// Hand out a virtual range for `pages` pages. Never overlaps a range that
 /// has not been released.
 pub fn alloc(pages: u64) -> u64 {
-    ALLOCATOR.lock().alloc(pages * FRAME_SIZE)
+    ALLOCATOR.lock().alloc(pages * PAGE_SIZE)
 }
 
 /// Return the range `alloc` handed out for `pages` pages at `va`. Call only
 /// once every mapping in the range is gone.
 pub fn release(va: u64, pages: u64) {
-    ALLOCATOR.lock().release(va, pages * FRAME_SIZE);
+    ALLOCATOR.lock().release(va, pages * PAGE_SIZE);
 }
 
 /// `(cursor, free ranges)` for tests: proves reuse and coalescing.

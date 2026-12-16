@@ -38,12 +38,12 @@
 //! outside this module, and should map nice values onto these classes when it
 //! lands.
 
+use crate::mem::PhysAddr;
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
-use x86_64::PhysAddr;
 
 use crate::arch::gdt;
 use crate::input::keyboard::Key;

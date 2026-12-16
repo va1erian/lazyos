@@ -6,7 +6,7 @@
 //! quota charge for it), then make the page tables agree, deferring frames to
 //! first touch wherever demand-zero is safe.
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use crate::mem::vma::{Kind, Prot};
 use crate::quota::{self, Resource};
@@ -15,7 +15,8 @@ use crate::task;
 use super::errno::{err, EINVAL, ENOMEM};
 use super::mmapvfs::unmap_vmas;
 use super::overcommit::{hopeless, MAP_NORESERVE};
-use super::{BRK_LIMIT, MMAP_BASE, MMAP_LIMIT, PAGE};
+use super::{BRK_LIMIT, MMAP_BASE, MMAP_LIMIT};
+use crate::mem::PAGE_SIZE;
 
 const MAP_SHARED: u64 = 0x1;
 const MAP_SHARED_VALIDATE: u64 = 0x3;
@@ -63,12 +64,12 @@ pub(super) fn sys_mmap(addr: u64, len: u64, prot: u64, flags: u64, fd: u64, offs
     if len == 0 {
         return err(EINVAL);
     }
-    let Some(len) = align_up(len, PAGE) else {
+    let Some(len) = align_up(len, PAGE_SIZE) else {
         return err(ENOMEM);
     };
     let table = crate::mem::kernel_table();
     let base = if flags & MAP_FIXED != 0 {
-        addr & !0xFFF
+        crate::mem::layout::page_down(addr)
     } else {
         match first_free_range(table, len) {
             Some(base) => base,
@@ -137,8 +138,11 @@ pub(super) fn sys_munmap(addr: u64, len: u64) -> u64 {
     if len == 0 {
         return err(EINVAL);
     }
-    let start = addr & !0xFFF;
-    let Some(end) = addr.checked_add(len).and_then(|end| align_up(end, PAGE)) else {
+    let start = crate::mem::layout::page_down(addr);
+    let Some(end) = addr
+        .checked_add(len)
+        .and_then(|end| align_up(end, PAGE_SIZE))
+    else {
         return err(EINVAL);
     };
     // Beyond the user window there is nothing to unmap (Linux: `len >
@@ -163,7 +167,10 @@ pub(super) fn sys_munmap(addr: u64, len: u64) -> u64 {
 /// file segment, whose contract is "reload from the file", is refused with
 /// `EINVAL`.
 pub(super) fn dontneed(addr: u64, len: u64) -> u64 {
-    let Some(end) = addr.checked_add(len).and_then(|end| align_up(end, PAGE)) else {
+    let Some(end) = addr
+        .checked_add(len)
+        .and_then(|end| align_up(end, PAGE_SIZE))
+    else {
         return err(EINVAL);
     };
     // Unmapped memory is `ENOMEM` for `madvise`, and the user window ends at
@@ -184,8 +191,8 @@ pub(super) fn dontneed(addr: u64, len: u64) -> u64 {
             // file's, and the next touch maps it again.
             Kind::Stack => {
                 if vma.prot.has_write() {
-                    let zeros = [0u8; PAGE as usize];
-                    for page in (start..stop).step_by(PAGE as usize) {
+                    let zeros = [0u8; PAGE_SIZE as usize];
+                    for page in (start..stop).step_by(PAGE_SIZE as usize) {
                         let _ = crate::user_ptr::try_copy_to(page, &zeros);
                     }
                 }
@@ -195,7 +202,11 @@ pub(super) fn dontneed(addr: u64, len: u64) -> u64 {
                 // A reservation is charged by its resident pages: the ones
                 // just dropped are no longer held.
                 if vma.reserve {
-                    quota::release_for_slot(task::current(), Resource::UserMemory, dropped * PAGE);
+                    quota::release_for_slot(
+                        task::current(),
+                        Resource::UserMemory,
+                        dropped * PAGE_SIZE,
+                    );
                 }
             }
         }
@@ -232,14 +243,17 @@ pub(super) fn sys_mprotect(addr: u64, len: u64, prot: u64) -> u64 {
     // A zero length is a successful no-op on an aligned address, as on Linux
     // (JavaScriptCore's growable ArrayBuffer protects 0 bytes while it is empty).
     if len == 0 {
-        return if addr.is_multiple_of(PAGE) {
+        return if addr.is_multiple_of(PAGE_SIZE) {
             0
         } else {
             err(EINVAL)
         };
     }
-    let start = addr & !0xFFF;
-    let Some(end) = addr.checked_add(len).and_then(|end| align_up(end, PAGE)) else {
+    let start = crate::mem::layout::page_down(addr);
+    let Some(end) = addr
+        .checked_add(len)
+        .and_then(|end| align_up(end, PAGE_SIZE))
+    else {
         return err(EINVAL);
     };
     // A range running past the user window includes unmapped addresses:
@@ -275,7 +289,7 @@ pub(super) fn sys_brk(addr: u64) -> u64 {
     if addr == 0 || addr < task::brk_start() {
         return current;
     }
-    let Some(new) = align_up(addr, PAGE) else {
+    let Some(new) = align_up(addr, PAGE_SIZE) else {
         return current;
     };
     if new > BRK_LIMIT {
@@ -334,7 +348,7 @@ pub(super) fn first_free_range(table: PhysAddr, len: u64) -> Option<u64> {
         if vma.start >= candidate.checked_add(len)? {
             break;
         }
-        candidate = align_up(vma.end, PAGE)?;
+        candidate = align_up(vma.end, PAGE_SIZE)?;
     }
     (candidate.checked_add(len)? <= MMAP_LIMIT).then_some(candidate)
 }

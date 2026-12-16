@@ -39,7 +39,7 @@ pub fn kill(slot: usize) -> usize {
         "oom: killed {} ({}): {} MiB mapped, {} frames",
         core::str::from_utf8(&comm[..len]).unwrap_or("?"),
         crate::ipc::credentials::of(slot).uid,
-        super::vma::mapped_bytes(x86_64::PhysAddr::new(pml4)) >> 20,
+        super::vma::mapped_bytes(crate::mem::PhysAddr::new(pml4)) >> 20,
         super::frame_stats().free
     );
     // A reservation's page the uid's quota would not cover ends the same way
@@ -47,7 +47,7 @@ pub fn kill(slot: usize) -> usize {
     let uid = crate::ipc::credentials::of(slot).uid;
     let held = crate::quota::stats(uid);
     let index = crate::quota::Resource::UserMemory.index();
-    if held.usage[index].saturating_add(super::FRAME_SIZE) > held.limits[index] {
+    if held.usage[index].saturating_add(super::PAGE_SIZE) > held.limits[index] {
         crate::serial_println!(
             "oom: uid {uid} is at its user-memory quota ({} of {} MiB)",
             held.usage[index] >> 20,

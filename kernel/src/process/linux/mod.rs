@@ -176,9 +176,6 @@ pub const BRK_BASE: u64 = 0x0100_0000;
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))]
 pub use elf::stack_size;
 
-/// Page size shared by every syscall that rounds an address or length to it.
-const PAGE: u64 = 4096;
-
 /// Syscall numbers we have dispatched at least once (for the coverage report).
 static SYSCALL_SEEN: [AtomicBool; 512] = [const { AtomicBool::new(false) }; 512];
 

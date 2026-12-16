@@ -179,7 +179,7 @@ fn spawn_peer() -> Result<Peer, String> {
 pub(super) fn spawn_peer_running(code: &[u8]) -> Result<Peer, String> {
     use crate::mem::vma::{Kind, Prot};
     let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-    let pml4 = x86_64::PhysAddr::new(task::harness::pml4(slot).ok_or("peer has no table")?);
+    let pml4 = crate::mem::PhysAddr::new(task::harness::pml4(slot).ok_or("peer has no table")?);
     let pages = process::map_range_kind(
         pml4,
         PEER_CODE,
@@ -189,7 +189,10 @@ pub(super) fn spawn_peer_running(code: &[u8]) -> Result<Peer, String> {
     )
     .map_err(|error| format!("map peer code: {error}"))?;
     let (_, phys) = *pages.first().ok_or("no peer code page")?;
-    let page = mem::phys_to_virt(x86_64::PhysAddr::new(phys)).as_mut_ptr::<u8>();
+    let page = mem::phys_view(
+        crate::mem::PhysAddr::new(phys),
+        crate::mem::PAGE_SIZE as usize,
+    );
     // SAFETY: `phys` is the frame `map_range_kind` just allocated for the
     // peer, reached through the physical-memory map; `code` fits in it (at most a page).
     unsafe { core::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len()) };

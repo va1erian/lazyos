@@ -11,16 +11,15 @@
 //! caller force-terminates the task with `SIGSEGV`, as Linux does when it
 //! cannot build or restore a frame.
 
+use crate::mem::USER_END;
+
 use super::{
     current, halt_forever, lf, linux_sigset_to_kernel, terminate_current, UserRegs,
     LINUX_FRAME_SIZE, SIGSEGV,
 };
 
-/// First address above user space: the canonical lower half ends here.
-pub const USER_MAX: u64 = 0x0000_8000_0000_0000;
-
 /// Page 0 is never user memory, so a frame cannot legitimately start below it.
-pub(super) const MIN_FRAME_ADDR: u64 = 0x1000;
+pub(super) const MIN_FRAME_ADDR: u64 = crate::mem::PAGE_SIZE;
 
 const RFLAGS_IF: u64 = 1 << 9;
 /// Bit 1 of RFLAGS always reads as one.
@@ -47,14 +46,14 @@ pub const fn sanitize_rflags(flags: u64) -> u64 {
 
 /// Whether `addr` lies in user space (and therefore is canonical).
 pub const fn is_user_addr(addr: u64) -> bool {
-    addr < USER_MAX
+    crate::mem::layout::is_user(addr)
 }
 
 /// The 16-byte-aligned base of a frame of `reserve` bytes (frame plus red zone)
 /// laid out below `stack_top`, or `None` when the stack is not in user space or
 /// too small: the arithmetic must not underflow on a tiny `rsp` (#223).
 pub fn frame_below(stack_top: u64, reserve: u64) -> Option<u64> {
-    if stack_top > USER_MAX {
+    if stack_top > USER_END {
         return None;
     }
     let base = stack_top.checked_sub(reserve)? & !0xF;
@@ -74,7 +73,7 @@ pub fn handler_frame_below(stack_top: u64, reserve: u64) -> Option<u64> {
 /// The top of an enabled alternate stack, or `None` if `sp + size` wraps or
 /// leaves user space.
 pub fn altstack_top(sp: u64, size: u64) -> Option<u64> {
-    sp.checked_add(size).filter(|top| *top <= USER_MAX)
+    sp.checked_add(size).filter(|top| *top <= USER_END)
 }
 
 /// Make `regs` safe to return to user mode: sanitise the flags and require the
@@ -97,7 +96,7 @@ pub(super) fn read_word(addr: u64) -> Option<u64> {
 /// [`sanitize_regs`].
 pub fn parse_frame(user_rsp: u64) -> Option<(UserRegs, u64)> {
     let frame = user_rsp.checked_sub(8)?;
-    if frame < MIN_FRAME_ADDR || frame.checked_add(LINUX_FRAME_SIZE)? > USER_MAX {
+    if frame < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(frame, LINUX_FRAME_SIZE) {
         return None;
     }
     let mc = frame + lf::MCONTEXT;

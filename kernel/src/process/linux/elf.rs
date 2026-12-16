@@ -12,7 +12,7 @@
 
 use alloc::vec::Vec;
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use crate::fs::vfs::FsError;
 use crate::mem::vma::{Kind, Prot};
@@ -23,7 +23,7 @@ use crate::process::{load_planned, loader, map_range_kind, page_phys, Loaded};
 
 use super::errno::{EACCES, EIO, ENOENT, ENOEXEC, ENOMEM};
 use super::uaccess::fill_random;
-use super::PAGE;
+use crate::mem::PAGE_SIZE;
 
 /// Where a freshly loaded image starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +88,7 @@ pub fn classify(reason: &'static str) -> LoadError {
 /// The main-thread stack size this load uses: the configured limit, page
 /// aligned and inside the layout's room for it.
 pub fn stack_size() -> u64 {
-    crate::limits::stack_size().min(STACK_MAX) & !(PAGE - 1)
+    crate::limits::stack_size().min(STACK_MAX) & !(PAGE_SIZE - 1)
 }
 
 /// Where a position-independent program that names an interpreter is loaded
@@ -219,8 +219,8 @@ fn start_frame_bytes(argv: &[Vec<u8>], envp: &[Vec<u8>]) -> u64 {
     let strings: u64 = argv.iter().chain(envp).map(|s| s.len() as u64).sum::<u64>()
         + argv.first().map_or(0, |a| a.len() as u64);
     let words = 1 + argv.len() as u64 + 1 + envp.len() as u64 + 1 + 2 * AUXV_PAIRS;
-    let bytes = 16 + strings + words * 8 + 16 + PAGE;
-    (bytes + PAGE - 1) & !(PAGE - 1)
+    let bytes = 16 + strings + words * 8 + 16 + PAGE_SIZE;
+    (bytes + PAGE_SIZE - 1) & !(PAGE_SIZE - 1)
 }
 
 /// Build the Linux process start stack: `argc/argv/envp/auxv` plus strings.
@@ -265,7 +265,7 @@ pub(super) fn build_start_stack(
         (AT_PHDR, loaded.phdr),
         (AT_PHENT, u64::from(loaded.phent)),
         (AT_PHNUM, u64::from(loaded.phnum)),
-        (AT_PAGESZ, PAGE),
+        (AT_PAGESZ, PAGE_SIZE),
         (AT_BASE, interp_base),
         (AT_ENTRY, loaded.entry),
         (AT_UID, uid as u64),
@@ -314,13 +314,14 @@ fn write_user(pages: &[(u64, u64)], mut va: u64, mut bytes: &[u8]) {
         let Some(phys) = page_phys(pages, va) else {
             return;
         };
-        let room = (PAGE - (va & 0xFFF)) as usize;
+        let room = (PAGE_SIZE - crate::mem::layout::page_offset(va)) as usize;
         let (chunk, rest) = bytes.split_at(room.min(bytes.len()));
-        let dst = crate::mem::phys_to_virt(PhysAddr::new(phys)) + (va & 0xFFF);
+        let dst = crate::mem::phys_view(PhysAddr::new(phys), PAGE_SIZE as usize)
+            .wrapping_add(crate::mem::layout::page_offset(va) as usize);
         // SAFETY: `dst..dst + chunk.len()` stays inside the one freshly
         // mapped frame backing `va`'s page (`chunk` ends at the page end).
         unsafe {
-            core::ptr::copy_nonoverlapping(chunk.as_ptr(), dst.as_mut_ptr::<u8>(), chunk.len());
+            core::ptr::copy_nonoverlapping(chunk.as_ptr(), dst, chunk.len());
         }
         va += chunk.len() as u64;
         bytes = rest;

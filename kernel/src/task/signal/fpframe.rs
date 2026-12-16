@@ -27,8 +27,9 @@
 //! [`crate::task::fpu::load`] sanitises MXCSR and the header either way.
 
 use super::frames::{write_u32, write_u64};
-use super::harden::{read_word, MIN_FRAME_ADDR, USER_MAX};
+use super::harden::{read_word, MIN_FRAME_ADDR};
 use crate::arch::cpu;
+use crate::mem::layout::is_user_range;
 use crate::task::fpu::{self, FpuImage};
 
 /// `FP_XSTATE_MAGIC1`: starts the software bytes of an `XSAVE` frame.
@@ -99,9 +100,7 @@ fn claimed_size(ptr: u64, legacy: &FpuImage) -> Option<usize> {
 /// [`fpu::load`].
 pub(super) fn read(ptr: u64) -> Option<FpuImage> {
     let legacy = fpu::LEGACY_SIZE as u64;
-    if !ptr.is_multiple_of(16)
-        || ptr < MIN_FRAME_ADDR
-        || ptr.checked_add(legacy + MAGIC2_SIZE)? > USER_MAX
+    if !ptr.is_multiple_of(16) || ptr < MIN_FRAME_ADDR || !is_user_range(ptr, legacy + MAGIC2_SIZE)
     {
         return None;
     }
@@ -118,7 +117,7 @@ pub(super) fn read(ptr: u64) -> Option<FpuImage> {
     let Some(size) = claimed_size(ptr, &image) else {
         return Some(image);
     };
-    if ptr.checked_add(size as u64 + MAGIC2_SIZE)? > USER_MAX {
+    if !is_user_range(ptr, size as u64 + MAGIC2_SIZE) {
         return None;
     }
     for index in fpu::LEGACY_SIZE / 8..size / 8 {

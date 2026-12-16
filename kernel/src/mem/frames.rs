@@ -14,7 +14,7 @@ use super::*;
 /// metadata in the first megabyte.
 pub(super) const LOWEST_FRAME: u64 = 0x10_0000;
 /// Physical frame size; the unit of allocation and refcounting.
-pub(super) use membook::frames::FRAME_SIZE;
+pub(super) use super::layout::PAGE_SIZE;
 /// Refcount value for frames the allocator owns itself and must never hand out
 /// or free: the refcount side table.
 pub(super) use membook::frames::RESERVED;
@@ -29,11 +29,11 @@ pub(super) static PHYS_OFFSET: AtomicU64 = AtomicU64::new(0);
 /// out of the first usable region and marks those frames [`RESERVED`]. Other
 /// frames are handed out lazily in address order (`untouched`), and only
 /// returned frames are linked into the free list. Both are reached through the
-/// bootloader's physical-memory mapping ([`phys_to_virt`]).
+/// bootloader's physical-memory mapping ([`phys_view`]).
 ///
 /// Refcount values: `0` = free, `1..` = live, [`RESERVED`] = allocator
 /// metadata. The table has one entry per 4 KiB frame up to the highest usable
-/// address, so a frame's refcount is `table[phys / FRAME_SIZE]`.
+/// address, so a frame's refcount is `table[phys / PAGE_SIZE]`.
 pub(super) struct Frames {
     /// `(start, end)` of each usable region, clamped to [`LOWEST_FRAME`].
     pub(super) starts: [u64; MAX_REGIONS],
@@ -70,9 +70,12 @@ impl PhysTable {
         // Safety: `init` sized the table to cover every usable frame, and
         // the ledger only passes frames the caller found usable.
         unsafe {
-            phys_to_virt(PhysAddr::new(self.refcounts))
-                .as_mut_ptr::<u32>()
-                .add(Frames::index(phys))
+            phys_view(
+                PhysAddr::new(self.refcounts),
+                (Frames::index(phys) + 1) * core::mem::size_of::<u32>(),
+            )
+            .cast::<u32>()
+            .add(Frames::index(phys))
         }
     }
 }
@@ -92,8 +95,8 @@ impl FrameMemory for PhysTable {
         // Safety: the chain only links free usable frames, whose first word
         // holds the link `set_link` wrote.
         unsafe {
-            phys_to_virt(PhysAddr::new(phys))
-                .as_ptr::<u64>()
+            phys_view(PhysAddr::new(phys), 8)
+                .cast::<u64>()
                 .read_unaligned()
         }
     }
@@ -101,8 +104,8 @@ impl FrameMemory for PhysTable {
     fn set_link(&mut self, phys: u64, next: u64) {
         // Safety: `phys` is a free usable frame, so its first bytes are ours.
         unsafe {
-            phys_to_virt(PhysAddr::new(phys))
-                .as_mut_ptr::<u64>()
+            phys_view(PhysAddr::new(phys), 8)
+                .cast::<u64>()
                 .write_unaligned(next);
         }
     }
@@ -156,7 +159,7 @@ pub(super) enum Release {
 impl Frames {
     /// Frame index used by the refcount table.
     pub(super) fn index(phys: u64) -> usize {
-        (phys / FRAME_SIZE) as usize
+        (phys / PAGE_SIZE) as usize
     }
 
     /// Whether `phys` lies in one of the usable regions.
@@ -173,12 +176,12 @@ impl Frames {
 
     /// The refcount of the usable frame at table index `index`.
     pub(super) fn refcount(&self, index: usize) -> u32 {
-        self.table().refcount(index as u64 * FRAME_SIZE)
+        self.table().refcount(index as u64 * PAGE_SIZE)
     }
 
     /// Set the refcount of the usable frame at table index `index`.
     pub(super) fn set_refcount(&self, index: usize, value: u32) {
-        self.table().set_refcount(index as u64 * FRAME_SIZE, value);
+        self.table().set_refcount(index as u64 * PAGE_SIZE, value);
     }
 
     /// Unlink and return the head of the free list, else the next frame that
@@ -251,16 +254,16 @@ impl Frames {
     pub(super) fn dma_alloc(&mut self, pages: u64, align_pages: u64) -> Option<u64> {
         let base = self.pool.alloc(pages, align_pages)?;
         for page in 0..pages {
-            let phys = base + page * FRAME_SIZE;
+            let phys = base + page * PAGE_SIZE;
             self.set_refcount(Self::index(phys), 1);
             // SAFETY: a freshly reserved pool frame is usable RAM, mapped
             // writable through the bootloader's physical-memory mapping, and
             // exclusively ours until handed to userspace.
             unsafe {
                 core::ptr::write_bytes(
-                    phys_to_virt(PhysAddr::new(phys)).as_mut_ptr::<u8>(),
+                    phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize),
                     0,
-                    FRAME_SIZE as usize,
+                    PAGE_SIZE as usize,
                 );
             }
         }
@@ -288,7 +291,7 @@ pub(super) struct GlobalFrames;
 // use elsewhere — the contract `FrameAllocator` requires.
 unsafe impl FrameAllocator<Size4KiB> for GlobalFrames {
     fn allocate_frame(&mut self) -> Option<PhysFrame<Size4KiB>> {
-        alloc_frame().map(PhysFrame::containing_address)
+        alloc_frame().map(|phys| PhysFrame::containing_address(phys.into()))
     }
 }
 
@@ -307,9 +310,32 @@ pub fn physical_offset() -> VirtAddr {
     VirtAddr::new(PHYS_OFFSET.load(Ordering::Relaxed))
 }
 
-/// Convert a physical address to a kernel virtual address.
-pub fn phys_to_virt(phys: PhysAddr) -> VirtAddr {
-    physical_offset() + phys.as_u64()
+/// S5: the kernel's view of the `len` bytes of physical memory at `phys`.
+///
+/// On x86-64 every physical address is reachable through the bootloader's
+/// physical-memory map, so the view is that map's address and never fails.
+/// The contract the neutral kernel may rely on is narrower: `phys` is a frame
+/// from the allocator (a page, a page table, a DMA run, a cache page) and
+/// `[phys, phys + len)` stays inside memory it owns. Reading firmware tables
+/// or device memory through it is a backend or platform habit that a machine
+/// without a physical map would refuse (`docs/architecture/portability.md`).
+///
+/// The pointer is raw: the caller's `unsafe` block states why the bytes are
+/// its to touch, as with any physical memory, and frames may also be mapped
+/// into a program that changes them.
+#[inline]
+pub fn phys_view(phys: PhysAddr, len: usize) -> *mut u8 {
+    debug_assert!(phys.as_u64().checked_add(len as u64).is_some());
+    // The map lies in the kernel half; a sum that overflows or lands below
+    // it is a caller's bug, and stops the kernel as `VirtAddr + u64` did
+    // rather than handing out a pointer into the current program's memory.
+    match PHYS_OFFSET
+        .load(Ordering::Relaxed)
+        .checked_add(phys.as_u64())
+    {
+        Some(virt) if virt >= super::layout::KERNEL_BASE => virt as *mut u8,
+        _ => panic!("physical address {phys:?} outside the physical map"),
+    }
 }
 
 /// Allocate a zeroed 4 KiB frame and return its physical address.
@@ -319,10 +345,10 @@ pub fn phys_to_virt(phys: PhysAddr) -> VirtAddr {
 pub fn alloc_zeroed_frame() -> Option<PhysAddr> {
     crate::latency::window::poll_point();
     let phys = alloc_frame()?;
-    let virt = phys_to_virt(phys);
+    let page = phys_view(phys, PAGE_SIZE as usize);
     // Safety: the frame is exclusively ours and mapped as writable.
     unsafe {
-        core::ptr::write_bytes(virt.as_mut_ptr::<u8>(), 0, 4096);
+        core::ptr::write_bytes(page, 0, PAGE_SIZE as usize);
     }
     Some(phys)
 }

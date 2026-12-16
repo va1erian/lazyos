@@ -4,6 +4,7 @@
 use super::schedattr::*;
 use super::*;
 use crate::mem::vma::{self, Kind, Prot};
+use crate::mem::PAGE_SIZE;
 use crate::task::PriorityClass;
 
 /// `KEEP_POLICY` and `KEEP_PARAMS` change only the other half.
@@ -78,35 +79,34 @@ pub fn schedattr_idle_ignores_nice() -> Result<(), String> {
 /// buffer in the last bytes of a mapping with nothing mapped after it is
 /// valid for `size = 4096`, and a buffer one byte too far in is `EFAULT`.
 pub fn schedattr_getattr_end_of_mapping() -> Result<(), String> {
-    const PAGE: u64 = 4096;
     let base = crate::process::linux::MMAP_BASE + 0x4200_0000;
     let table = mem::kernel_table();
     scoped(USER, || {
         vma::insert(
             table,
             base,
-            base + PAGE,
+            base + PAGE_SIZE,
             Prot::READ | Prot::WRITE,
             Kind::Anon,
         );
         let outcome = (|| {
-            let at = base + PAGE - u64::from(SIZE);
-            for size in [u64::from(SIZE), 128, PAGE] {
+            let at = base + PAGE_SIZE - u64::from(SIZE);
+            for size in [u64::from(SIZE), 128, PAGE_SIZE] {
                 let got = sys_checked(GETATTR, &[0, at, size, 0]);
                 check!(got == 0, "size {size} at the end of a mapping: {got:#x}");
                 let written = crate::user_ptr::try_read::<u32>(at).map_err(|_| "read back")?;
                 check!(written == SIZE, "size field {written} for size {size}");
             }
             // The first version's 48 bytes fit in the last 48.
-            let got = sys_checked(GETATTR, &[0, base + PAGE - 48, 48, 0]);
+            let got = sys_checked(GETATTR, &[0, base + PAGE_SIZE - 48, 48, 0]);
             check!(got == 0, "size 48 in the last 48 bytes: {got:#x}");
             // One byte further and the 56 bytes the call writes leave the mapping.
-            let got = sys_checked(GETATTR, &[0, at + 1, PAGE, 0]);
+            let got = sys_checked(GETATTR, &[0, at + 1, PAGE_SIZE, 0]);
             check!(got == EFAULT, "56 bytes over the end: {got:#x}");
             Ok(())
         })();
-        mem::unmap_range(table, base, base + PAGE);
-        vma::remove(table, base, base + PAGE);
+        mem::unmap_range(table, base, base + PAGE_SIZE);
+        vma::remove(table, base, base + PAGE_SIZE);
         outcome
     })
 }

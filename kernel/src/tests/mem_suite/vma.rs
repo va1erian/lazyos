@@ -116,7 +116,7 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
         "anonymous memory is executable: {entry:#x}"
     );
     let phys = entry & PTE_ADDR;
-    let ptr = mem::phys_to_virt(PhysAddr::new(phys)).as_ptr::<u8>();
+    let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize);
     for i in (0..4096).step_by(64) {
         // Safety: the frame is mapped readable through the physical map.
         let byte = unsafe { ptr.add(i).read_volatile() };

@@ -116,8 +116,7 @@ pub(super) fn bring_up_one(index: usize, apic_id: u32, ms_cycles: u64) -> bool {
 /// publishes).
 fn write_mailbox(area_addr: u64, cpu: &percpu::Cpu) {
     let mb = |off: u32| -> *mut u64 {
-        (mem::phys_to_virt(x86_64::PhysAddr::new(TRAMPOLINE_PHYS + off as u64)).as_u64())
-            as *mut u64
+        mem::phys_view(crate::mem::PhysAddr::new(TRAMPOLINE_PHYS + off as u64), 8).cast::<u64>()
     };
     // SAFETY: the reserved trampoline page's mapped copy; the BSP is the
     // only writer until the AP is online.

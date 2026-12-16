@@ -1,6 +1,7 @@
 //! x86-64: descriptor tables, interrupts and exceptions, the local APIC and
 //! I/O APIC, the tick, per-CPU state and SMP bring-up.
 
+mod addr;
 pub mod cpu;
 pub mod cpufreq;
 pub mod event_timer;
@@ -18,6 +19,7 @@ pub mod irq_stubs;
 pub mod irqchip;
 pub mod kernel_fault_report;
 pub mod lapic;
+pub mod layout;
 pub mod linux;
 pub mod msi_stubs;
 pub mod msr;

@@ -114,7 +114,7 @@ impl Limits {
         for (value, key) in values.iter_mut().zip(KEYS.iter()) {
             *value = (*value).clamp(key.min, key.max);
             if key.bytes {
-                *value &= !0xfff;
+                *value = crate::mem::layout::page_down(*value);
             }
         }
         let [heap_max, fd_max, stack_size, quota_user_memory, quota_kernel_memory, shared_buffer_max, scratch_max, task_max, cpu_max] =
@@ -147,7 +147,7 @@ pub fn user_memory_ceiling(ram: u64) -> u64 {
 /// rest, so this only saves the first few growth steps.
 /// Page aligned.
 pub fn heap_initial_bytes(ram: u64) -> u64 {
-    (ram / 32).clamp(16 * MIB, 64 * MIB) & !0xfff
+    crate::mem::layout::page_down((ram / 32).clamp(16 * MIB, 64 * MIB))
 }
 
 /// The DMA pool reserved at boot: 1/32 of RAM, at least 16 MiB but never more
@@ -155,5 +155,5 @@ pub fn heap_initial_bytes(ram: u64) -> u64 {
 /// 64 MiB (the pool bitmap's size). Page aligned.
 pub fn dma_pool_bytes(ram: u64) -> u64 {
     let wanted = (ram / 32).clamp(16 * MIB, 64 * MIB);
-    wanted.min(ram / 8) & !0xfff
+    crate::mem::layout::page_down(wanted.min(ram / 8))
 }

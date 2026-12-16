@@ -41,9 +41,9 @@
 //! stub), and the first userspace task claims the client end with
 //! `OP_BOOTSTRAP`.
 
+use crate::mem::PhysAddr;
 use alloc::vec::Vec;
 use x86_64::structures::idt::PageFaultErrorCode;
-use x86_64::PhysAddr;
 
 use libmessenger::{Header, Parcel, ParcelView, MAX_PARCEL_BYTES, VERSION};
 

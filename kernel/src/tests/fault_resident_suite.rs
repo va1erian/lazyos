@@ -5,8 +5,7 @@
 
 use super::*;
 use crate::mem::vma::{Kind, Prot};
-
-const PAGE: u64 = 4096;
+use crate::mem::PAGE_SIZE;
 
 /// One xorshift step.
 fn next(state: &mut u64) -> u64 {
@@ -23,7 +22,7 @@ fn soak_reads() -> Result<(), String> {
     mem::vma::insert(
         table,
         base,
-        base + 2 * PAGE,
+        base + 2 * PAGE_SIZE,
         Prot::READ | Prot::WRITE,
         Kind::Anon,
     );
@@ -36,11 +35,11 @@ fn soak_reads() -> Result<(), String> {
         let mut rng = 0x7e51_d3a7_0000_0001u64;
         let (mut hits, mut misses) = (0u32, 0u32);
         for round in 0..10_000u32 {
-            let offset = next(&mut rng) % (2 * PAGE);
+            let offset = next(&mut rng) % (2 * PAGE_SIZE);
             let len = 1 + (next(&mut rng) % 64) as usize;
             let at = base + offset;
             // The range is readable exactly when it ends inside the first page.
-            let readable = offset + len as u64 <= PAGE;
+            let readable = offset + len as u64 <= PAGE_SIZE;
             let got = match round % 3 {
                 0 => crate::user_ptr::try_resident_bytes(at, len).map(|bytes| bytes.len()),
                 1 => crate::user_ptr::try_read_resident::<u64>(at).map(|_| 8),
@@ -49,7 +48,7 @@ fn soak_reads() -> Result<(), String> {
             };
             let want = match round % 3 {
                 0 => readable,
-                1 => offset + 8 <= PAGE,
+                1 => offset + 8 <= PAGE_SIZE,
                 _ => false,
             };
             check!(
@@ -73,13 +72,13 @@ fn soak_reads() -> Result<(), String> {
             mem::frame_stats().free
         );
         check!(
-            raw_entry(table, base + PAGE).is_none(),
+            raw_entry(table, base + PAGE_SIZE).is_none(),
             "a read materialized the second page"
         );
         Ok(())
     })();
-    mem::unmap_range(table, base, base + 2 * PAGE);
-    mem::vma::remove(table, base, base + 2 * PAGE);
+    mem::unmap_range(table, base, base + 2 * PAGE_SIZE);
+    mem::vma::remove(table, base, base + 2 * PAGE_SIZE);
     outcome
 }
 

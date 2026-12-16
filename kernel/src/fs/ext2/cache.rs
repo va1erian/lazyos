@@ -13,8 +13,8 @@
 use alloc::boxed::Box;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use crate::mem::PhysAddr;
 use ext2fs::{CacheConfig, CacheMemory, CachePage, CACHE_PAGE_SIZE};
-use x86_64::PhysAddr;
 
 use super::Ext2;
 use crate::fs::vfs::FsError;
@@ -81,13 +81,18 @@ impl CachePage for FramePage {
         // SAFETY: the frame was allocated for this page alone (refcount one,
         // never mapped into any address space) and stays allocated until
         // `drop`; the physical-memory window maps it for the kernel's life.
-        unsafe { core::slice::from_raw_parts(mem::phys_to_virt(self.0).as_ptr(), CACHE_PAGE_SIZE) }
+        unsafe {
+            core::slice::from_raw_parts(mem::phys_view(self.0, CACHE_PAGE_SIZE), CACHE_PAGE_SIZE)
+        }
     }
 
     fn bytes_mut(&mut self) -> &mut [u8] {
         // SAFETY: as in `bytes`; `&mut self` makes this the only view.
         unsafe {
-            core::slice::from_raw_parts_mut(mem::phys_to_virt(self.0).as_mut_ptr(), CACHE_PAGE_SIZE)
+            core::slice::from_raw_parts_mut(
+                mem::phys_view(self.0, CACHE_PAGE_SIZE),
+                CACHE_PAGE_SIZE,
+            )
         }
     }
 }

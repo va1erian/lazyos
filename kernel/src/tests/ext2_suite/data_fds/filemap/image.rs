@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::fs::vfs::{FsError, Id};
+use crate::mem::PAGE_SIZE;
 use crate::process::image::VfsFile;
 use crate::tests::loader_suite::{build_elf_with, payload_byte, Ph, PF_R, PF_W, PF_X, RESERVED};
 
@@ -21,7 +22,7 @@ pub(super) const PATH: &str = "/data/prog";
 /// writable data (0x2000 in memory). Every payload byte is XORed with
 /// `version`, so two versions never share a byte of text.
 pub(super) fn program(version: u8) -> Vec<u8> {
-    let text = TEXT_PAGES * PAGE;
+    let text = TEXT_PAGES * PAGE_SIZE;
     let phdrs = [
         Ph {
             vaddr: TEXT,
@@ -85,7 +86,7 @@ fn warm_up() -> Result<(), String> {
 
 /// Touch every text page of `space`.
 fn touch_text(space: &Space) -> Result<(), String> {
-    (0..TEXT_PAGES).try_for_each(|page| space.touch(TEXT + page * PAGE, false))
+    (0..TEXT_PAGES).try_for_each(|page| space.touch(TEXT + page * PAGE_SIZE, false))
 }
 
 /// Two instances of a program map one set of text frames, read from the file
@@ -117,7 +118,7 @@ pub fn instances_share_text() -> Result<(), String> {
         first.load(TEXT + 100, 64)? == text_bytes(100, 64, 0),
         "text differs from the file"
     );
-    let data_start = (TEXT_PAGES * PAGE) as usize;
+    let data_start = (TEXT_PAGES * PAGE_SIZE) as usize;
     let data_want: Vec<u8> = (0..16).map(|i| payload_byte(data_start + i)).collect();
     check!(
         first.load(DATA, 16)? == data_want,
@@ -131,7 +132,7 @@ pub fn instances_share_text() -> Result<(), String> {
     touch_text(&second)?;
     let extra = frames_used() - before;
     for page in 0..TEXT_PAGES {
-        let va = TEXT + page * PAGE;
+        let va = TEXT + page * PAGE_SIZE;
         let frame = frame_of(first.table, va)?;
         check!(
             frame == frame_of(second.table, va)?,
@@ -160,7 +161,7 @@ pub fn instances_share_text() -> Result<(), String> {
     // Text is read-only: a store is a fault nobody resolves, and the file
     // keeps its bytes.
     check!(
-        !first.can_touch(TEXT + PAGE, true),
+        !first.can_touch(TEXT + PAGE_SIZE, true),
         "a store to text succeeded"
     );
     check!(bytes_of(PATH)? == program(0), "the program file changed");
@@ -234,16 +235,16 @@ pub fn running_program_is_protected() -> Result<(), String> {
         "renaming over a running program"
     );
     check!(
-        old.load(TEXT + 5 * PAGE, 32)? == text_bytes(5 * PAGE, 32, 1),
+        old.load(TEXT + 5 * PAGE_SIZE, 32)? == text_bytes(5 * PAGE_SIZE, 32, 1),
         "an untouched page of the replaced program changed"
     );
     let new = start(PATH)?;
     check!(
-        new.load(TEXT + 5 * PAGE, 32)? == text_bytes(5 * PAGE, 32, 2),
+        new.load(TEXT + 5 * PAGE_SIZE, 32)? == text_bytes(5 * PAGE_SIZE, 32, 2),
         "the new instance did not get the new program"
     );
     check!(
-        frame_of(old.table, TEXT + 5 * PAGE)? != frame_of(new.table, TEXT + 5 * PAGE)?,
+        frame_of(old.table, TEXT + 5 * PAGE_SIZE)? != frame_of(new.table, TEXT + 5 * PAGE_SIZE)?,
         "two versions share a frame"
     );
 
@@ -253,7 +254,7 @@ pub fn running_program_is_protected() -> Result<(), String> {
         "unlinking a running program"
     );
     check!(
-        new.load(TEXT + 9 * PAGE, 32)? == text_bytes(9 * PAGE, 32, 2),
+        new.load(TEXT + 9 * PAGE_SIZE, 32)? == text_bytes(9 * PAGE_SIZE, 32, 2),
         "an untouched page of an unlinked program changed"
     );
     drop((old, new));
@@ -290,7 +291,7 @@ pub fn file_open_for_writing_is_copied() -> Result<(), String> {
         "a file open for writing was shared"
     );
     check!(
-        copy.load(TEXT + 3 * PAGE, 16)? == text_bytes(3 * PAGE, 16, 0),
+        copy.load(TEXT + 3 * PAGE_SIZE, 16)? == text_bytes(3 * PAGE_SIZE, 16, 0),
         "the copy differs from the file"
     );
     check!(close(writer) == 0, "close");
@@ -383,7 +384,7 @@ pub fn image_soak() -> Result<(), String> {
     drop(alive.swap_remove(LIVE / 2));
     for space in &alive {
         check!(
-            space.load(TEXT + 7 * PAGE, 8)? == text_bytes(7 * PAGE, 8, 0),
+            space.load(TEXT + 7 * PAGE_SIZE, 8)? == text_bytes(7 * PAGE_SIZE, 8, 0),
             "an instance lost its text when another exited"
         );
     }
@@ -398,7 +399,7 @@ pub fn image_soak() -> Result<(), String> {
         let space = start(PATH)?;
         let page = (round as u64 * 5) % TEXT_PAGES;
         check!(
-            space.load(TEXT + page * PAGE + 3, 8)? == text_bytes(page * PAGE + 3, 8, 0),
+            space.load(TEXT + page * PAGE_SIZE + 3, 8)? == text_bytes(page * PAGE_SIZE + 3, 8, 0),
             "round {round}: page {page} differs"
         );
         drop(space);
@@ -427,9 +428,9 @@ pub fn text_quota_follows_write_access() -> Result<(), String> {
         sys6(
             SYS_MREMAP,
             [
-                TEXT + 8 * PAGE,
-                8 * PAGE,
-                PAGE,
+                TEXT + 8 * PAGE_SIZE,
+                8 * PAGE_SIZE,
+                PAGE_SIZE,
                 MREMAP_MAYMOVE | MREMAP_FIXED,
                 dest,
                 0
@@ -441,15 +442,15 @@ pub fn text_quota_follows_write_access() -> Result<(), String> {
         quota::usage(0, Resource::UserMemory) == held,
         "mremap of shared text moved the quota"
     );
-    check!(munmap(dest, PAGE) == 0, "munmap");
+    check!(munmap(dest, PAGE_SIZE) == 0, "munmap");
 
     // Writable text is private memory and is charged for it.
     check!(
-        mprotect(TEXT, 4 * PAGE, RW) == 0,
+        mprotect(TEXT, 4 * PAGE_SIZE, RW) == 0,
         "mprotect(PROT_WRITE) of text"
     );
     check!(
-        quota::usage(0, Resource::UserMemory) == held + 4 * PAGE,
+        quota::usage(0, Resource::UserMemory) == held + 4 * PAGE_SIZE,
         "writable text was not charged"
     );
     check!(
@@ -466,7 +467,7 @@ pub fn text_quota_follows_write_access() -> Result<(), String> {
         bytes_of(PATH)? == program(0),
         "a store reached the program file"
     );
-    check!(munmap(TEXT, 4 * PAGE) == 0, "munmap of writable text");
+    check!(munmap(TEXT, 4 * PAGE_SIZE) == 0, "munmap of writable text");
     check!(
         quota::usage(0, Resource::UserMemory) == held,
         "unmapping writable text kept its charge"

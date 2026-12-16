@@ -8,7 +8,7 @@ use x86_64::VirtAddr;
 
 /// One 4 KiB page of DMA memory in the kernel image.
 #[repr(C, align(4096))]
-pub(super) struct Page(pub(super) UnsafeCell<[u8; 4096]>);
+pub(super) struct Page(pub(super) UnsafeCell<[u8; crate::mem::PAGE_SIZE as usize]>);
 
 // SAFETY: a page is only touched by its controller's owner, under the
 // device lock (or before the device is published, at attach).
@@ -16,7 +16,7 @@ unsafe impl Sync for Page {}
 
 impl Page {
     pub(super) const fn new() -> Page {
-        Page(UnsafeCell::new([0; 4096]))
+        Page(UnsafeCell::new([0; crate::mem::PAGE_SIZE as usize]))
     }
 
     pub(super) fn virt(&self) -> u64 {

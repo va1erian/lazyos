@@ -2,6 +2,7 @@
 //! refused.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 
 /// Creation, flags, the file operations, sparse growth and shrink, and the
 /// `/proc/self/fd` link text.
@@ -62,18 +63,18 @@ pub fn memfd_file_operations() -> Result<(), String> {
 
     // Sparse growth: a hole reads as zeros and costs no page.
     let mem = memfd_of(fd)?;
-    check!(sys(77, &[fd, 3 * PAGE]) == 0, "ftruncate up");
+    check!(sys(77, &[fd, 3 * PAGE_SIZE]) == 0, "ftruncate up");
     check!(
-        mem.size() == 3 * PAGE && mem.resident_pages() == 1,
+        mem.size() == 3 * PAGE_SIZE && mem.resident_pages() == 1,
         "sparse growth"
     );
     check!(
-        pread_fd(fd, 8, PAGE + 100) == [0u8; 8],
+        pread_fd(fd, 8, PAGE_SIZE + 100) == [0u8; 8],
         "a hole did not read as zeros"
     );
     check!(mem.resident_pages() == 1, "reading a hole made a page");
     check!(
-        sys(18, &[fd, b"tail".as_ptr() as u64, 4, 2 * PAGE + 4094]) == 4,
+        sys(18, &[fd, b"tail".as_ptr() as u64, 4, 2 * PAGE_SIZE + 4094]) == 4,
         "pwrite across the end of the file's last pages"
     );
     check!(
@@ -82,11 +83,11 @@ pub fn memfd_file_operations() -> Result<(), String> {
         mem.resident_pages()
     );
     check!(
-        pread_fd(fd, 4, 2 * PAGE + 4094) == b"tail",
+        pread_fd(fd, 4, 2 * PAGE_SIZE + 4094) == b"tail",
         "pwrite did not read back across the page boundary"
     );
     check!(
-        mem.size() == 3 * PAGE + 2,
+        mem.size() == 3 * PAGE_SIZE + 2,
         "a write past the end grows the file"
     );
 
@@ -131,14 +132,14 @@ pub fn memfd_mmap_refusals() -> Result<(), String> {
     let a = Space::new()?;
     a.enter();
     let fd = memfd_create("refuse", 0);
-    check!(sys(77, &[fd, 4 * PAGE]) == 0, "ftruncate");
+    check!(sys(77, &[fd, 4 * PAGE_SIZE]) == 0, "ftruncate");
     let rw = PROT_READ | PROT_WRITE;
     check!(
-        mmap(BASE, PAGE, rw, MAP_FIXED, fd, 0) == EINVAL,
+        mmap(BASE, PAGE_SIZE, rw, MAP_FIXED, fd, 0) == EINVAL,
         "neither SHARED nor PRIVATE"
     );
     check!(
-        mmap(BASE, PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 100) == EINVAL,
+        mmap(BASE, PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 100) == EINVAL,
         "unaligned offset"
     );
     check!(
@@ -146,13 +147,13 @@ pub fn memfd_mmap_refusals() -> Result<(), String> {
         "zero length"
     );
     check!(
-        mmap(BASE, PAGE, PROT_NONE, MAP_SHARED | MAP_FIXED, fd, 0) == EINVAL,
+        mmap(BASE, PAGE_SIZE, PROT_NONE, MAP_SHARED | MAP_FIXED, fd, 0) == EINVAL,
         "a PROT_NONE shared mapping"
     );
     check!(
         mmap(
             BASE,
-            PAGE,
+            PAGE_SIZE,
             PROT_NONE,
             MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED,
             !0,
@@ -161,12 +162,12 @@ pub fn memfd_mmap_refusals() -> Result<(), String> {
         "a PROT_NONE shared anonymous mapping"
     );
     check!(
-        mmap(BASE, PAGE, rw, MAP_SHARED | MAP_FIXED, 99, 0) == EBADF,
+        mmap(BASE, PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, 99, 0) == EBADF,
         "a closed descriptor"
     );
     let (r, _w) = pipe()?;
     check!(
-        mmap(BASE, PAGE, rw, MAP_SHARED | MAP_FIXED, r, 0) == ENODEV,
+        mmap(BASE, PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, r, 0) == ENODEV,
         "a pipe"
     );
     // A snapshot descriptor (a device) has no pages to share; a regular
@@ -175,7 +176,7 @@ pub fn memfd_mmap_refusals() -> Result<(), String> {
     let opened = sys(2, &[file.as_ptr() as u64, 2, 0]);
     check!((opened as i64) > 2, "open");
     check!(
-        mmap(BASE, PAGE, rw, MAP_SHARED | MAP_FIXED, opened, 0) == ENODEV,
+        mmap(BASE, PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, opened, 0) == ENODEV,
         "MAP_SHARED of a snapshot descriptor was not refused"
     );
     check!(
@@ -199,16 +200,16 @@ pub fn memfd_mmap_refusals() -> Result<(), String> {
     // Mapping past the end of the file works (pages appear on demand) and
     // survives a later growth.
     check!(
-        mmap(BASE, 8 * PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, 8 * PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mapping past the end"
     );
-    check!(sys(77, &[fd, 8 * PAGE]) == 0, "grow after mapping");
-    a.store(BASE + 7 * PAGE, b"far")?;
+    check!(sys(77, &[fd, 8 * PAGE_SIZE]) == 0, "grow after mapping");
+    a.store(BASE + 7 * PAGE_SIZE, b"far")?;
     check!(
-        pread_fd(fd, 3, 7 * PAGE) == b"far",
+        pread_fd(fd, 3, 7 * PAGE_SIZE) == b"far",
         "a store beyond the old end"
     );
-    check!(munmap(BASE, 8 * PAGE) == 0, "munmap");
+    check!(munmap(BASE, 8 * PAGE_SIZE) == 0, "munmap");
     for fd in [fd, opened, r] {
         close_fd(fd);
     }

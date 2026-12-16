@@ -327,7 +327,7 @@ fn note_overcommit() {
 /// Cross-limit rules a lone value cannot know: byte sizes are page aligned.
 fn sanitize(id: Id, value: u64) -> u64 {
     if KEYS[id as usize].bytes {
-        value & !0xfff
+        crate::mem::layout::page_down(value)
     } else {
         value
     }

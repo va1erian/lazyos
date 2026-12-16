@@ -7,6 +7,7 @@
 //! a bounded time.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 use crate::task::signal::{self, Disposition, SigInfo};
 use crate::task::TaskState;
 use core::mem::ManuallyDrop;
@@ -26,7 +27,7 @@ struct Process {
 
 impl Process {
     fn new(path: &str) -> Result<Process, String> {
-        put(path, &pattern(2 * PAGE as usize, 7))?;
+        put(path, &pattern(2 * PAGE_SIZE as usize, 7))?;
         let task = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
         let table = PhysAddr::new(task::harness::pml4(task).ok_or("no address space")?);
         let space = ManuallyDrop::new(Space {
@@ -36,17 +37,17 @@ impl Process {
         space.enter();
         let fd = open_rw(path)?;
         check!(
-            mmap(BASE, 2 * PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+            mmap(BASE, 2 * PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
             "mmap"
         );
         for page in 0..2 {
             check!(
-                space.entry(BASE + page * PAGE).is_none(),
+                space.entry(BASE + page * PAGE_SIZE).is_none(),
                 "page {page} was mapped eagerly"
             );
         }
         check!(
-            task::harness::set_user_frame(task, PREEMPTED_RIP, BASE + 2 * PAGE - 0x100),
+            task::harness::set_user_frame(task, PREEMPTED_RIP, BASE + 2 * PAGE_SIZE - 0x100),
             "no frame"
         );
         let handler = Disposition::Handler {
@@ -125,7 +126,7 @@ fn frame_case(dir: &str) -> Result<(), String> {
     );
     for page in 0..2 {
         check!(
-            first.space.entry(BASE + page * PAGE).is_none(),
+            first.space.entry(BASE + page * PAGE_SIZE).is_none(),
             "the sweep mapped page {page}"
         );
     }
@@ -133,7 +134,7 @@ fn frame_case(dir: &str) -> Result<(), String> {
     // Task context (a syscall return) reads the pages in; the next sweep
     // then delivers.
     for page in 0..2 {
-        first.space.touch(BASE + page * PAGE, true)?;
+        first.space.touch(BASE + page * PAGE_SIZE, true)?;
     }
     first.sweep();
     check!(

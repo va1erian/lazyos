@@ -2,12 +2,13 @@
 //! the heap.
 
 pub mod accounting;
+mod addr;
 mod cow;
 pub mod dma;
 pub mod filemap;
 pub mod frames;
 mod heap;
-mod layout;
+pub mod layout;
 pub mod memfd;
 pub mod mmio;
 pub mod oom;
@@ -30,6 +31,7 @@ pub mod untouched;
 mod uspace;
 pub mod vma;
 pub mod wc;
+pub use addr::{PhysAddr, UserAddr};
 pub use cow::clone_user_table;
 pub use dma::{dma_alloc, dma_stats};
 pub use frames::*;
@@ -52,7 +54,7 @@ use x86_64::structures::paging::mapper::MapToError;
 use x86_64::structures::paging::{
     FrameAllocator, Mapper, OffsetPageTable, Page, PageTable, PageTableFlags, PhysFrame, Size4KiB,
 };
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::error::{kstop, KError};
 
@@ -89,7 +91,7 @@ pub const LOW_PAGE_OTHER: u64 = 2;
 fn low_page_kind(regions: impl Iterator<Item = (u64, u64, MemoryRegionKind)>) -> u64 {
     let (start, end) = (
         crate::arch::smp::TRAMPOLINE_PHYS,
-        crate::arch::smp::TRAMPOLINE_PHYS + FRAME_SIZE,
+        crate::arch::smp::TRAMPOLINE_PHYS + PAGE_SIZE,
     );
     let mut kind = LOW_PAGE_UNLISTED;
     for (from, to, region) in regions {
@@ -139,7 +141,7 @@ pub fn map_page(virt: VirtAddr, phys: PhysAddr, flags: PageTableFlags) -> bool {
 /// Physical frame of the currently active (kernel) page table.
 pub fn kernel_table() -> PhysAddr {
     let (frame, _) = Cr3::read();
-    frame.start_address()
+    frame.start_address().into()
 }
 
 /// Initialise frame allocation and the kernel heap.
@@ -183,9 +185,9 @@ pub fn init(boot_info: &'static mut BootInfo) {
     // the highest region (what makes it big) is given up and placement is
     // retried, so a map with one absurd range still boots with the rest.
     let (table_phys, table_frames) = loop {
-        let table_entries = (regions.highest().max(LOWEST_FRAME) / FRAME_SIZE) as usize;
+        let table_entries = (regions.highest().max(LOWEST_FRAME) / PAGE_SIZE) as usize;
         let table_bytes = table_entries * core::mem::size_of::<u32>();
-        let table_frames = table_bytes.div_ceil(FRAME_SIZE as usize);
+        let table_frames = table_bytes.div_ceil(PAGE_SIZE as usize);
         if let Some(phys) = place_table(&regions.starts, &regions.ends, regions.count, table_frames)
         {
             break (phys, table_frames);
@@ -207,7 +209,7 @@ pub fn init(boot_info: &'static mut BootInfo) {
     let highest = regions.highest().max(LOWEST_FRAME);
     let ram = regions.bytes();
     USABLE_RAM.store(ram, Ordering::Relaxed);
-    let table_bytes = table_frames * FRAME_SIZE as usize;
+    let table_bytes = table_frames * PAGE_SIZE as usize;
 
     let mut frames = Frames {
         starts,
@@ -224,13 +226,13 @@ pub fn init(boot_info: &'static mut BootInfo) {
     // of circulation. Safety: the table is a reserved contiguous run.
     unsafe {
         core::ptr::write_bytes(
-            phys_to_virt(PhysAddr::new(table_phys)).as_mut_ptr::<u8>(),
+            phys_view(PhysAddr::new(table_phys), table_bytes),
             0,
             table_bytes,
         );
     }
     for i in 0..table_frames as u64 {
-        frames.set_refcount(Frames::index(table_phys + i * FRAME_SIZE), RESERVED);
+        frames.set_refcount(Frames::index(table_phys + i * PAGE_SIZE), RESERVED);
     }
     // Frames are not linked yet: `untouched` hands them out on demand.
     let in_regions: usize = (0..count)
@@ -245,7 +247,7 @@ pub fn init(boot_info: &'static mut BootInfo) {
     if let Some((base, pages)) = dma::choose_pool(&regions, pool_bytes, table_phys, table_frames) {
         frames.pool.reserve(base, pages);
         for page in 0..u64::from(pages) {
-            frames.set_refcount(Frames::index(base + page * FRAME_SIZE), RESERVED);
+            frames.set_refcount(Frames::index(base + page * PAGE_SIZE), RESERVED);
         }
         pool_pages = pages as usize;
     }
@@ -258,7 +260,7 @@ pub fn init(boot_info: &'static mut BootInfo) {
     serial_println!(
         "mem: {} frames usable ({} MiB), {} reserved, {} free",
         boot.total,
-        boot.total as u64 * FRAME_SIZE / (1024 * 1024),
+        boot.total as u64 * PAGE_SIZE / (1024 * 1024),
         boot.reserved,
         boot.free
     );
@@ -268,16 +270,16 @@ pub fn init(boot_info: &'static mut BootInfo) {
         ram >> 20,
         count,
         highest,
-        pool_pages * FRAME_SIZE as usize / 1024
+        pool_pages * PAGE_SIZE as usize / 1024
     );
 
     let (pml4, _) = Cr3::read();
     KERNEL_PML4.store(pml4.start_address().as_u64(), Ordering::Relaxed);
-    layout::check_kernel_table(pml4.start_address());
+    crate::arch::layout::check_kernel_table(pml4.start_address().into());
 
     // Map the initial kernel heap; it grows on demand from here.
     let initial = crate::limits::heap_initial_bytes(ram);
-    if map_kernel_range(HEAP_START, initial / FRAME_SIZE) * FRAME_SIZE != initial {
+    if map_kernel_range(HEAP_START, initial / PAGE_SIZE) * PAGE_SIZE != initial {
         kstop(KError::OutOfMemory, "out of frames mapping the heap");
     }
     // Safety: the range was just mapped writable and is otherwise unused.
@@ -295,7 +297,7 @@ pub(crate) fn map_kernel_range(start: u64, pages: u64) -> u64 {
         let Some(frame) = alloc_frame() else {
             return index;
         };
-        let va = VirtAddr::new(start + index * FRAME_SIZE);
+        let va = VirtAddr::new(start + index * PAGE_SIZE);
         if !map_page_in(table, va, frame, flags) {
             free_frame(frame);
             return index;
@@ -312,9 +314,9 @@ fn place_table(
     count: usize,
     frame_count: usize,
 ) -> Option<u64> {
-    let bytes = frame_count as u64 * FRAME_SIZE;
+    let bytes = frame_count as u64 * PAGE_SIZE;
     for i in 0..count {
-        let start = (starts[i] + FRAME_SIZE - 1) & !(FRAME_SIZE - 1);
+        let start = (starts[i] + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
         if start + bytes <= ends[i] {
             return Some(start);
         }

@@ -235,7 +235,7 @@ fn open_port(
     }
     // The bounce page is where the HBA is pointed when a caller's page cannot
     // be: without 64-bit addressing it must itself lie below 4 GiB.
-    if !hba.cap.s64a && phys[BOUNCE] + 4096 > 1 << 32 {
+    if !hba.cap.s64a && phys[BOUNCE] + crate::mem::PAGE_SIZE > 1 << 32 {
         serial_println!("{name}: bounce page above 4 GiB on a 32-bit HBA; port {index} refused");
         return None;
     }

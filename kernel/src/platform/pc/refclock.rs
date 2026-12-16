@@ -6,9 +6,9 @@
 //! time and by a spin count, so a counter that stops (or never ran) ends the
 //! wait instead of hanging boot.
 
+use crate::mem::PhysAddr;
 use ::acpi::fadt::PM_TIMER_HZ;
 use ::acpi::{hpet, AddressSpace, Platform};
-use x86_64::PhysAddr;
 
 use crate::arch::io::inl;
 use crate::mem;
@@ -125,7 +125,7 @@ pub fn find(platform: Option<&Platform>) -> Option<RefClock> {
                 .port(4)
                 .map(|port| RefClock::PmTimerIo { port, mask }),
             AddressSpace::Memory if mem::mmio::phys_mapped(timer.block.address, 4) => {
-                let va = mem::phys_to_virt(PhysAddr::new(timer.block.address)).as_u64();
+                let va = mem::phys_view(PhysAddr::new(timer.block.address), 4) as u64;
                 Some(RefClock::PmTimerMmio { va, mask })
             }
             _ => None,
@@ -151,7 +151,7 @@ fn hpet_clock(phys: u64, counter64: bool) -> Option<RefClock> {
     if !mem::mmio::phys_mapped(phys, hpet::BLOCK_LEN) || !mem::mmio::uncache_phys_map(phys) {
         return None;
     }
-    let va = mem::phys_to_virt(PhysAddr::new(phys)).as_u64();
+    let va = mem::phys_view(PhysAddr::new(phys), hpet::BLOCK_LEN as usize) as u64;
     let reg = |offset: u64| (va + offset) as *mut u64;
     // SAFETY: the block is mapped uncached (above); these are the HPET's
     // 64-bit capability and configuration registers.

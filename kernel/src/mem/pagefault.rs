@@ -32,7 +32,7 @@ pub fn cow_fault(table: PhysAddr, va: u64) -> bool {
 /// [`cow_fault`] that tells "not mine" from "no frame to copy into".
 pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
     // Safety: we walk the given PML4, whose entries we own.
-    let entry = unsafe { leaf_entry(table, va & !(FRAME_SIZE - 1)) };
+    let entry = unsafe { leaf_entry(table, va & !(PAGE_SIZE - 1)) };
     let Some(entry) = entry else {
         return Resolve::Refused;
     };
@@ -144,7 +144,7 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
     // the page stays unmapped. The frame comes first so that the out-of-frames
     // path has nothing to undo (nothing there may allocate).
     let charged = if vma.reserve {
-        let bytes = FRAME_SIZE * (1 + missing_tables(table, va));
+        let bytes = PAGE_SIZE * (1 + missing_tables(table, va));
         match charge_reserved(table, bytes) {
             Some(uid) => Some((uid, bytes)),
             None => {
@@ -155,7 +155,7 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
     } else {
         None
     };
-    let page = VirtAddr::new(va & !(FRAME_SIZE - 1));
+    let page = VirtAddr::new(va & !(PAGE_SIZE - 1));
     match try_map_page_in(table, page, frame, prot_flags(vma.prot)) {
         Ok(()) => Resolve::Handled,
         Err(error) => {

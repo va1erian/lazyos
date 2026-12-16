@@ -142,7 +142,12 @@ pub fn fpstate_forged_images() -> Result<(), String> {
     let frame = build(stack.top())?;
     let slot = fpstate_slot(&frame);
     let genuine = read_u64(slot);
-    for bad in [genuine + 8, 0x10, harden::USER_MAX - 8, harden::USER_MAX] {
+    for bad in [
+        genuine + 8,
+        0x10,
+        crate::mem::USER_END - 8,
+        crate::mem::USER_END,
+    ] {
         write_u64(slot, bad);
         check!(
             harden::restore_fpstate(frame.rsp + 8).is_none(),

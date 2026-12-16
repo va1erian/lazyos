@@ -26,14 +26,14 @@
 //! (and their charge); a process that still maps one keeps the frame alive
 //! until it unmaps it, where Linux would raise `SIGBUS` on the next touch.
 
+use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
-use x86_64::PhysAddr;
 
-use super::{alloc_zeroed_frame, free_frame, phys_to_virt, share_frame, FRAME_SIZE};
+use super::{alloc_zeroed_frame, free_frame, phys_view, share_frame, PAGE_SIZE};
 use crate::quota::{self, Resource};
 
 /// Longest name `memfd_create` accepts (Linux's `NAME_MAX - 6`).
@@ -76,7 +76,7 @@ pub struct Memfd {
 
 /// The most pages all memfds together may hold (`limit.scratch_max`).
 fn page_budget() -> usize {
-    usize::try_from(crate::limits::scratch_max() / FRAME_SIZE).unwrap_or(usize::MAX)
+    usize::try_from(crate::limits::scratch_max() / PAGE_SIZE).unwrap_or(usize::MAX)
 }
 
 /// Frames held by every memfd right now.
@@ -154,12 +154,12 @@ impl Memfd {
                 (live < page_budget()).then_some(live + 1)
             })
             .map_err(|_| MemfdError::NoSpace)?;
-        if quota::charge(self.uid, Resource::UserMemory, FRAME_SIZE).is_err() {
+        if quota::charge(self.uid, Resource::UserMemory, PAGE_SIZE).is_err() {
             LIVE_PAGES.fetch_sub(1, Ordering::AcqRel);
             return Err(MemfdError::NoMemory);
         }
         let Some(frame) = alloc_zeroed_frame() else {
-            quota::release(self.uid, Resource::UserMemory, FRAME_SIZE);
+            quota::release(self.uid, Resource::UserMemory, PAGE_SIZE);
             LIVE_PAGES.fetch_sub(1, Ordering::AcqRel);
             return Err(MemfdError::NoMemory);
         };
@@ -183,7 +183,7 @@ impl Memfd {
     /// pages wholly past the new end and zeroes the rest of the last page, so
     /// a later growth reads zeros.
     pub fn set_size(&self, size: u64) -> Result<(), MemfdError> {
-        let pages = size.div_ceil(FRAME_SIZE);
+        let pages = size.div_ceil(PAGE_SIZE);
         if pages > page_budget() as u64 {
             return Err(MemfdError::TooBig);
         }
@@ -207,7 +207,7 @@ impl Memfd {
     /// Return one page to the pool and give its charge back.
     fn release_page(&self, frame: u64) {
         free_frame(PhysAddr::new(frame));
-        quota::release(self.uid, Resource::UserMemory, FRAME_SIZE);
+        quota::release(self.uid, Resource::UserMemory, PAGE_SIZE);
         LIVE_PAGES.fetch_sub(1, Ordering::AcqRel);
     }
 
@@ -222,8 +222,8 @@ impl Memfd {
         let mut done = 0;
         while done < count {
             let at = offset + done as u64;
-            let (index, within) = ((at / FRAME_SIZE) as usize, (at % FRAME_SIZE) as usize);
-            let piece = (count - done).min(FRAME_SIZE as usize - within);
+            let (index, within) = ((at / PAGE_SIZE) as usize, (at % PAGE_SIZE) as usize);
+            let piece = (count - done).min(PAGE_SIZE as usize - within);
             match state.pages.get(&index).copied() {
                 Some(frame) => copy_from_frame(frame, within, &mut dst[done..done + piece]),
                 None => dst[done..done + piece].fill(0),
@@ -245,16 +245,16 @@ impl Memfd {
             .filter(|end| *end <= i64::MAX as u64)
             .ok_or(MemfdError::TooBig)?;
         let mut state = self.state.lock();
-        let first = (offset / FRAME_SIZE) as usize;
-        let last = ((end - 1) / FRAME_SIZE) as usize;
+        let first = (offset / PAGE_SIZE) as usize;
+        let last = ((end - 1) / PAGE_SIZE) as usize;
         for index in first..=last {
             self.page_locked(&mut state, index)?;
         }
         let mut done = 0;
         while done < src.len() {
             let at = offset + done as u64;
-            let (index, within) = ((at / FRAME_SIZE) as usize, (at % FRAME_SIZE) as usize);
-            let piece = (src.len() - done).min(FRAME_SIZE as usize - within);
+            let (index, within) = ((at / PAGE_SIZE) as usize, (at % PAGE_SIZE) as usize);
+            let piece = (src.len() - done).min(PAGE_SIZE as usize - within);
             if let Some(&frame) = state.pages.get(&index) {
                 copy_to_frame(frame, within, &src[done..done + piece]);
             }
@@ -267,12 +267,12 @@ impl Memfd {
 
 /// Zero the bytes of the last kept page past `size` (shrinking).
 fn zero_tail(state: &State, size: u64) {
-    let within = (size % FRAME_SIZE) as usize;
+    let within = (size % PAGE_SIZE) as usize;
     if within == 0 {
         return;
     }
-    if let Some(&frame) = state.pages.get(&((size / FRAME_SIZE) as usize)) {
-        let zeros = [0u8; FRAME_SIZE as usize];
+    if let Some(&frame) = state.pages.get(&((size / PAGE_SIZE) as usize)) {
+        let zeros = [0u8; PAGE_SIZE as usize];
         copy_to_frame(frame, within, &zeros[within..]);
     }
 }
@@ -284,9 +284,7 @@ fn copy_from_frame(frame: u64, within: usize, dst: &mut [u8]) {
     // distinct from it.
     unsafe {
         core::ptr::copy_nonoverlapping(
-            phys_to_virt(PhysAddr::new(frame))
-                .as_ptr::<u8>()
-                .add(within),
+            phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize).add(within),
             dst.as_mut_ptr(),
             dst.len(),
         );
@@ -299,9 +297,7 @@ fn copy_to_frame(frame: u64, within: usize, src: &[u8]) {
     unsafe {
         core::ptr::copy_nonoverlapping(
             src.as_ptr(),
-            phys_to_virt(PhysAddr::new(frame))
-                .as_mut_ptr::<u8>()
-                .add(within),
+            phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize).add(within),
             src.len(),
         );
     }

@@ -16,12 +16,12 @@ pub fn unmap_range(table: PhysAddr, start: u64, end: u64) -> usize {
     let mut held = 0;
     let mut flush = tlb::Batch::new();
     let mut cleared = 0;
-    let mut va = start & !(FRAME_SIZE - 1);
-    let end = end.min(LOWER_HALF_END);
+    let mut va = start & !(PAGE_SIZE - 1);
+    let end = end.min(USER_END);
     while va < end {
         crate::latency::window::poll_point();
         // Safety: `table` is a live address space and we own its entries;
-        // `va < end <= LOWER_HALF_END`.
+        // `va < end <= USER_END`.
         let next = unsafe { skip_absent(table, va) };
         if next != va {
             va = next;
@@ -51,7 +51,7 @@ pub fn unmap_range(table: PhysAddr, start: u64, end: u64) -> usize {
                 }
             }
         }
-        va += FRAME_SIZE;
+        va += PAGE_SIZE;
     }
     flush.finish();
     for &frame in &frames[..held] {
@@ -66,8 +66,8 @@ pub fn unmap_range(table: PhysAddr, start: u64, end: u64) -> usize {
 /// source page was not resident; `Err(())` means the destination page tables
 /// could not be allocated (the source was restored).
 pub fn remap_page(table: PhysAddr, old_va: u64, new_va: u64) -> Result<bool, ()> {
-    let old_page = old_va & !(FRAME_SIZE - 1);
-    let new_page = new_va & !(FRAME_SIZE - 1);
+    let old_page = old_va & !(PAGE_SIZE - 1);
+    let new_page = new_va & !(PAGE_SIZE - 1);
     // Safety: `table` is a live address space and we own its entries.
     let Some(old_entry) = (unsafe { leaf_entry(table, old_page) }) else {
         return Ok(false);

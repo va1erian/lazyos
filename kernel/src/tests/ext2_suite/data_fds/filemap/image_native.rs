@@ -4,6 +4,7 @@
 use super::image::{program, start, text_bytes, DATA, PATH, TEXT};
 use super::*;
 use crate::fs::vfs::{FsError, Id};
+use crate::mem::PAGE_SIZE;
 
 /// The native table (what `pkgd` and the services use) keeps the same
 /// promises: no write or truncate of a running program, an unlink or a
@@ -58,12 +59,12 @@ fn native_cases() -> Result<(), String> {
     crate::fs::vfs_rename(Id::ROOT, "/data/app/prog.new", program_path)
         .map_err(|e| format!("native rename over a running program: {e:?}"))?;
     check!(
-        running.load(TEXT + 4 * PAGE, 16)? == text_bytes(4 * PAGE, 16, 1),
+        running.load(TEXT + 4 * PAGE_SIZE, 16)? == text_bytes(4 * PAGE_SIZE, 16, 1),
         "an untouched page changed after a native rename over the program"
     );
     let updated = start(program_path)?;
     check!(
-        updated.load(TEXT + 4 * PAGE, 16)? == text_bytes(4 * PAGE, 16, 2),
+        updated.load(TEXT + 4 * PAGE_SIZE, 16)? == text_bytes(4 * PAGE_SIZE, 16, 2),
         "the replacement did not run"
     );
 
@@ -89,11 +90,11 @@ fn native_cases() -> Result<(), String> {
     crate::fs::vfs_rmdir(Id::ROOT, dir)
         .map_err(|e| format!("rmdir of a directory a running program was unlinked from: {e:?}"))?;
     check!(
-        updated.load(TEXT + 9 * PAGE, 16)? == text_bytes(9 * PAGE, 16, 2),
+        updated.load(TEXT + 9 * PAGE_SIZE, 16)? == text_bytes(9 * PAGE_SIZE, 16, 2),
         "an untouched page changed after the native unlink"
     );
     check!(
-        running.load(TEXT + 9 * PAGE, 16)? == text_bytes(9 * PAGE, 16, 1),
+        running.load(TEXT + 9 * PAGE_SIZE, 16)? == text_bytes(9 * PAGE_SIZE, 16, 1),
         "the displaced program lost a page"
     );
     drop((running, updated));
@@ -129,7 +130,7 @@ pub fn native_rename_keeps_protection() -> Result<(), String> {
         crate::fs::vfs_unlink(Id::ROOT, "/data/moved-to")
             .map_err(|e| format!("unlink of the renamed program: {e:?}"))?;
         check!(
-            running.load(TEXT + 6 * PAGE, 16)? == text_bytes(6 * PAGE, 16, 1),
+            running.load(TEXT + 6 * PAGE_SIZE, 16)? == text_bytes(6 * PAGE_SIZE, 16, 1),
             "the renamed and unlinked program lost an untouched page"
         );
         Ok(())

@@ -13,10 +13,11 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
-use super::{kernel_table, map_page_in, phys_to_virt, FRAME_SIZE};
+use super::{kernel_table, map_page_in, phys_view, PAGE_SIZE};
 
 /// Base of the window once chosen (0: none yet). Every switch reuses it.
 static WINDOW: AtomicU64 = AtomicU64::new(0);
@@ -30,7 +31,7 @@ const ADDR: u64 = 0x000F_FFFF_FFFF_F000;
 /// window already maps are pointed at `phys` again, with plain write-back
 /// flags; the caller applies the write-combining policy afterwards.
 pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
-    if !phys.is_multiple_of(FRAME_SIZE) || len == 0 {
+    if !phys.is_multiple_of(PAGE_SIZE) || len == 0 {
         return Err("unaligned framebuffer");
     }
     if len > SPAN {
@@ -38,9 +39,9 @@ pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
     }
     let base = window(anchor)?;
     let flags = PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::NO_EXECUTE;
-    for page in 0..len.div_ceil(FRAME_SIZE) {
-        let va = base + page * FRAME_SIZE;
-        let pa = phys + page * FRAME_SIZE;
+    for page in 0..len.div_ceil(PAGE_SIZE) {
+        let va = base + page * PAGE_SIZE;
+        let pa = phys + page * PAGE_SIZE;
         match super::wc::leaf(va) {
             Ok(entry) => {
                 // SAFETY: a present 4 KiB leaf of the window (only this module
@@ -69,14 +70,14 @@ fn window(anchor: u64) -> Result<u64, &'static str> {
     if index < 256 {
         return Err("anchor outside the kernel half");
     }
-    let pml4 = phys_to_virt(kernel_table()).as_ptr::<u64>();
+    let pml4 = phys_view(kernel_table(), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: the live kernel PML4, reached through the physical-memory map;
     // `index` is below 512.
     let entry = unsafe { pml4.add(index as usize).read_volatile() };
     if entry & PRESENT == 0 {
         return Err("anchor not mapped");
     }
-    let pdpt = phys_to_virt(PhysAddr::new(entry & ADDR)).as_ptr::<u64>();
+    let pdpt = phys_view(PhysAddr::new(entry & ADDR), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: a present PML4 entry of a 4-level table names a PDPT frame.
     let free = (0..512u64)
         .rev()

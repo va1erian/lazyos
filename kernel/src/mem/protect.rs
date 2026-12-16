@@ -24,13 +24,13 @@ pub fn protect_range(table: PhysAddr, start: u64, end: u64, prot: vma::Prot) -> 
         .into_iter()
         .filter(|piece| piece.kind == vma::Kind::FileShared)
         .collect();
-    let mut va = start & !(FRAME_SIZE - 1);
-    let end = end.min(LOWER_HALF_END);
+    let mut va = start & !(PAGE_SIZE - 1);
+    let end = end.min(USER_END);
     let mut flush = tlb::Batch::new();
     while va < end {
         crate::latency::window::poll_point();
         // Safety: `table` is a live address space and we own its entries;
-        // `va < end <= LOWER_HALF_END`.
+        // `va < end <= USER_END`.
         let next = unsafe { skip_absent(table, va) };
         if next != va {
             va = next;
@@ -65,7 +65,7 @@ pub fn protect_range(table: PhysAddr, start: u64, end: u64, prot: vma::Prot) -> 
                 flush.note(va);
             }
         }
-        va += FRAME_SIZE;
+        va += PAGE_SIZE;
     }
     flush.finish();
     true

@@ -12,7 +12,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 /// Identical faults in a row before reporting. A real access resolves in
 /// one or two faults (demand-zero, then maybe COW), so this is far above any

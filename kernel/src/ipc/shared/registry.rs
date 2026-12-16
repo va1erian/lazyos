@@ -1,6 +1,7 @@
 //! The buffer registry and the helpers that account, map and free buffers.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 
 /// One buffer's frame run mapped into one task's address space.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,7 +112,8 @@ pub(super) fn charge_dma_accounting(registry: &mut Registry, slot: usize) -> boo
 
 /// Page rounded-up length, or `None` on overflow.
 pub(super) fn round_up(size: u64) -> Option<u64> {
-    size.checked_add(PAGE - 1).map(|value| value & !(PAGE - 1))
+    size.checked_add(PAGE_SIZE - 1)
+        .map(|value| value & !(PAGE_SIZE - 1))
 }
 
 /// Page-table flags of every buffer mapping: read/write, never executable.
@@ -124,7 +126,7 @@ pub(super) fn map_flags() -> PageTableFlags {
 /// virtual range. `mapped_end` is the end of what was actually mapped.
 pub(super) fn discard_range(table: PhysAddr, va: u64, mapped_end: u64, pages: u64) {
     mem::unmap_range(table, va, mapped_end);
-    mem::reclaim_empty_tables(table, va, va + pages * PAGE);
+    mem::reclaim_empty_tables(table, va, va + pages * PAGE_SIZE);
     crate::ipc::shared_va::release(va, pages);
 }
 
@@ -134,7 +136,7 @@ pub(super) fn unmap_mapping(mapping: &Mapping, size: u64) {
         PhysAddr::new(mapping.table),
         mapping.va,
         mapping.va + size,
-        size / PAGE,
+        size / PAGE_SIZE,
     );
 }
 

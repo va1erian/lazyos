@@ -86,7 +86,7 @@ fn elf_of(code: &[u8]) -> Vec<u8> {
 fn spawn_peer(cred: Cred) -> Result<usize, String> {
     let slot = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
     credentials::set(slot, cred);
-    let pml4 = x86_64::PhysAddr::new(task::harness::pml4(slot).ok_or("the peer has no table")?);
+    let pml4 = crate::mem::PhysAddr::new(task::harness::pml4(slot).ok_or("the peer has no table")?);
     let pages = process::map_range_kind(
         pml4,
         PEER_CODE,
@@ -97,7 +97,10 @@ fn spawn_peer(cred: Cred) -> Result<usize, String> {
     .map_err(|error| format!("map the program: {error}"))?;
     let (_, phys) = *pages.first().ok_or("no code page")?;
     let code = exec_program(HELPER_PATH, &STUB_EPILOGUE);
-    let page = mem::phys_to_virt(x86_64::PhysAddr::new(phys)).as_mut_ptr::<u8>();
+    let page = mem::phys_view(
+        crate::mem::PhysAddr::new(phys),
+        crate::mem::PAGE_SIZE as usize,
+    );
     // SAFETY: `phys` is the frame `map_range_kind` just allocated for the
     // peer, reached through the physical-memory map; the stub is under 64
     // bytes and the frame is a page.

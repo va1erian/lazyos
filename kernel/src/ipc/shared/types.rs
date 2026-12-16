@@ -2,8 +2,6 @@
 
 use super::*;
 
-/// Bytes per mapped page.
-pub(super) const PAGE: u64 = 4096;
 /// Largest number of live buffers in the kernel registry.
 pub const MAX_BUFFERS: usize = 256;
 

@@ -27,13 +27,13 @@
 //! (`filemap::write_protect`), this reads tables nobody can free while the
 //! caller runs with interrupts off and no task switch.
 
+use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
-use x86_64::PhysAddr;
 
 use super::pte::{self, ADDR, DMA, HUGE, MMIO, PRESENT, USER};
 use super::vma::{self, Kind};
-use super::{frame_refcount, FRAME_SIZE, SHARED_WINDOW_INDEX, USER_TOP};
+use super::{frame_refcount, PAGE_SIZE, SHARED_WINDOW_INDEX, USER_TOP};
 
 /// What a resident page is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -91,7 +91,7 @@ pub struct Use {
 
 impl Use {
     fn add(&mut self, class: Class, mappers: u64) {
-        let share = FRAME_SIZE / mappers.max(1);
+        let share = PAGE_SIZE / mappers.max(1);
         self.rss += 1;
         self.pss += share;
         if mappers <= 1 {

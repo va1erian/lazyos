@@ -2,7 +2,7 @@
 //! that file does not keep growing (issue #194). MMIO leaves (issue #240) are
 //! never inherited: a forked child does not own the parent's device claim.
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use super::pte;
 use super::{

@@ -6,6 +6,7 @@ use super::*;
 use crate::arch::fault::{self, Fault};
 use crate::arch::fault_report;
 use crate::mem::vma::{Kind, Prot};
+use crate::mem::PAGE_SIZE;
 use crate::task::signal;
 use crate::task::TaskState;
 
@@ -356,7 +357,6 @@ fn code_unreadable(rip: u64) -> Result<(), String> {
 }
 
 fn report_code_cases() -> Result<(), String> {
-    const PAGE: u64 = 4096;
     let table = mem::kernel_table();
     // Kernel addresses (text, heap, the physical-memory window): mapped and
     // readable in this very table, but not user memory.
@@ -364,7 +364,7 @@ fn report_code_cases() -> Result<(), String> {
     let kernel = [
         report_code_cases as *const () as u64,
         &*boxed as *const [u8; 32] as u64,
-        mem::phys_to_virt(PhysAddr::new(0x1000)).as_u64(),
+        mem::phys_view(PhysAddr::new(0x1000), crate::mem::PAGE_SIZE as usize) as u64,
         0xffff_8000_0000_0000,
         0xffff_ffff_ffff_f000,
     ];
@@ -397,15 +397,15 @@ fn report_code_cases() -> Result<(), String> {
     mem::vma::insert(
         table,
         base,
-        base + 2 * PAGE,
+        base + 2 * PAGE_SIZE,
         Prot::READ | Prot::WRITE,
         Kind::Anon,
     );
     let outcome = (|| {
         code_unreadable(base)?;
-        code_unreadable(base + PAGE + 7)?;
+        code_unreadable(base + PAGE_SIZE + 7)?;
         check!(
-            raw_entry(table, base).is_none() && raw_entry(table, base + PAGE).is_none(),
+            raw_entry(table, base).is_none() && raw_entry(table, base + PAGE_SIZE).is_none(),
             "reporting materialized a page"
         );
         check!(
@@ -414,7 +414,7 @@ fn report_code_cases() -> Result<(), String> {
         );
         let frame = frame_of(table, base)?;
         let bytes: [u8; 16] = core::array::from_fn(|i| 0x0f + i as u8);
-        let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_mut_ptr::<u8>();
+        let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
         for (offset, byte) in bytes.iter().enumerate() {
             // SAFETY: the frame is mapped through the physical-memory window.
             unsafe {
@@ -442,13 +442,13 @@ fn report_code_cases() -> Result<(), String> {
             "page edge: {line:?}"
         );
         check!(
-            raw_entry(table, base + PAGE).is_none(),
+            raw_entry(table, base + PAGE_SIZE).is_none(),
             "the next page was materialized"
         );
         Ok(())
     })();
-    mem::unmap_range(table, base, base + 2 * PAGE);
-    mem::vma::remove(table, base, base + 2 * PAGE);
+    mem::unmap_range(table, base, base + 2 * PAGE_SIZE);
+    mem::vma::remove(table, base, base + 2 * PAGE_SIZE);
     outcome
 }
 

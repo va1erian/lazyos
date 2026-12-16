@@ -278,10 +278,12 @@ pub fn early_nmis() -> u32 {
 
 /// A `u32` of the trampoline page.
 fn page_word(offset: u32) -> u32 {
-    let at = crate::mem::phys_to_virt(x86_64::PhysAddr::new(
-        super::TRAMPOLINE_PHYS + u64::from(offset),
-    ));
+    let at = crate::mem::phys_view(
+        crate::mem::PhysAddr::new(super::TRAMPOLINE_PHYS + u64::from(offset)),
+        4,
+    )
+    .cast::<u32>();
     // SAFETY: the reserved trampoline page's mapped copy; an aligned `u32`
     // the AP's blob writes (atomically, where it counts).
-    unsafe { at.as_ptr::<u32>().read_volatile() }
+    unsafe { at.read_volatile() }
 }

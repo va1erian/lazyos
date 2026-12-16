@@ -6,6 +6,7 @@
 
 mod cpu;
 mod irq;
+mod layout;
 mod time;
 
 use super::*;
@@ -24,6 +25,21 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("arch_time_monotonic_soak", time::monotonic_soak),
     ("arch_cpu_local_is_area_of_id", cpu::local_is_area_of_id),
     ("arch_cpu_hw_random", cpu::hw_random),
+    (
+        "arch_layout_windows_are_ordered",
+        layout::windows_are_ordered,
+    ),
+    ("arch_layout_page_helpers", layout::page_helpers),
+    ("arch_layout_user_range_edges", layout::user_range_edges),
+    (
+        "arch_layout_validator_refuses_outside",
+        layout::validator_refuses_outside,
+    ),
+    (
+        "arch_layout_phys_view_round_trip",
+        layout::phys_view_round_trip,
+    ),
+    ("arch_layout_phys_view_soak", layout::phys_view_soak),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the

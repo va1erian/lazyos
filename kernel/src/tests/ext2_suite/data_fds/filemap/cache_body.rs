@@ -18,6 +18,7 @@
 //! descriptor closed first so the mapping outlives it.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 
 const O_CREAT_EXCL_RW: u64 = O_CREAT | O_EXCL | O_RDWR;
 const MS_ASYNC: u64 = 1;
@@ -32,7 +33,7 @@ pub fn body_write_path() -> Result<(), String> {
     // On ext2 the body also survives the VFS's own flush and a remount (descriptor closed first, as WTF's
     // mapping outlives its handle).
     let data = Data::new(0)?;
-    let expected = body(3 * PAGE as usize + 123);
+    let expected = body(3 * PAGE_SIZE as usize + 123);
     cache_sequence("/data/blob-remount", &expected, true)?;
     check!(syscall(SYS_SYNC, 0, 0, 0, 0) == 0, "sync");
     data.remount()?;
@@ -49,8 +50,8 @@ pub fn body_write_path() -> Result<(), String> {
 
 fn body_write_path_on(dir: &str) -> Result<(), String> {
     for (name, len) in [
-        ("a", PAGE as usize + 1),
-        ("b", 3 * PAGE as usize + 123),
+        ("a", PAGE_SIZE as usize + 1),
+        ("b", 3 * PAGE_SIZE as usize + 123),
         ("c", 5),
     ] {
         let expected = body(len);
@@ -100,9 +101,9 @@ pub(in crate::tests) fn cache_sequence(
     // finalizeMappedFileData: drop the write permission, flush asynchronously.
     check!(mprotect(BASE, size, PROT_READ) == 0, "mprotect(PROT_READ)");
     // Every page is read-only now, not only the first.
-    for page in 0..size.div_ceil(PAGE) {
+    for page in 0..size.div_ceil(PAGE_SIZE) {
         check!(
-            !space.can_touch(BASE + page * PAGE, true),
+            !space.can_touch(BASE + page * PAGE_SIZE, true),
             "a store to page {page} of the finalized body was allowed"
         );
     }
@@ -151,7 +152,7 @@ pub fn body_soak() -> Result<(), String> {
     let data = Data::new(0)?;
     let baseline = crate::fs::openfile::open_files();
     // Warm up once: the first mapping carves page-cache and heap slabs.
-    cache_sequence("/data/soak-warm", &body(PAGE as usize + 1), true)?;
+    cache_sequence("/data/soak-warm", &body(PAGE_SIZE as usize + 1), true)?;
     check!(path_call(SYS_UNLINK, "/data/soak-warm", 0) == 0, "unlink");
     let free_before = free_space()?;
     let held = quota::usage(0, Resource::UserMemory);
@@ -159,10 +160,10 @@ pub fn body_soak() -> Result<(), String> {
         // Sizes cycle through 1 byte, a page less one, a page, a page and a byte, and a few pages.
         let len = [
             1,
-            PAGE as usize - 1,
-            PAGE as usize,
-            PAGE as usize + 1,
-            3 * PAGE as usize + 7,
+            PAGE_SIZE as usize - 1,
+            PAGE_SIZE as usize,
+            PAGE_SIZE as usize + 1,
+            3 * PAGE_SIZE as usize + 7,
         ][round % 5];
         let dir = if round % 4 == 3 { "/tmp" } else { "/data" };
         let path = format!("{dir}/soak-{round}");
@@ -220,7 +221,7 @@ fn fallocate_answers_on(dir: &str) -> Result<(), String> {
         0x4000_0000,
     ] {
         check!(
-            fallocate(fd, mode, 0, 4 * PAGE) == errno(EOPNOTSUPP),
+            fallocate(fd, mode, 0, 4 * PAGE_SIZE) == errno(EOPNOTSUPP),
             "fallocate(mode {mode:#x}) on {path}"
         );
     }

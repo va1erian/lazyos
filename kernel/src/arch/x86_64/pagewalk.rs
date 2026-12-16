@@ -3,8 +3,8 @@
 //! say, which is what a fault diagnosis has to compare the CPU (or a
 //! hypervisor's emulator) against.
 
+use crate::mem::PhysAddr;
 use x86_64::registers::control::Cr3;
-use x86_64::PhysAddr;
 
 /// Paging levels from PML4 down, with the linear-address shift of each index.
 pub const LEVELS: [(&str, u64); 4] = [("pml4", 39), ("pdpt", 30), ("pd", 21), ("pt", 12)];
@@ -21,11 +21,11 @@ pub fn walk(addr: u64) -> ([u64; 4], usize) {
     let mut table = Cr3::read().0.start_address().as_u64();
     for (depth, (level, shift)) in LEVELS.iter().enumerate() {
         let index = (addr >> shift) & 0x1FF;
-        let entry_virt = crate::mem::phys_to_virt(PhysAddr::new(table + index * 8));
+        let entry_virt = crate::mem::phys_view(PhysAddr::new(table + index * 8), 8).cast::<u64>();
         // SAFETY: `table` is a paging structure reached from CR3 through
         // present entries, and every physical frame is mapped at the physical
         // offset; this is one aligned 8-byte load of an entry.
-        let entry = unsafe { core::ptr::read_volatile(entry_virt.as_ptr::<u64>()) };
+        let entry = unsafe { core::ptr::read_volatile(entry_virt) };
         entries[depth] = entry;
         if entry & PRESENT == 0 || is_leaf(level, entry) {
             return (entries, depth + 1);

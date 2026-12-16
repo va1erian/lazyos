@@ -34,10 +34,11 @@ pub mod stats;
 pub mod virtio;
 mod virtio_diag;
 
+use crate::mem::PhysAddr;
 use alloc::vec::Vec;
 use spin::Mutex;
 use x86_64::registers::control::Cr3;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 /// Sector size every device in this tree speaks.
 pub const SECTOR_SIZE: usize = 512;
@@ -379,7 +380,8 @@ pub(crate) fn virt_to_phys(virt: VirtAddr) -> Option<PhysAddr> {
 
     let mut table = Cr3::read().0.start_address().as_u64();
     for shift in [39u64, 30, 21, 12] {
-        let pointer = crate::mem::phys_to_virt(PhysAddr::new(table)).as_ptr::<u64>();
+        let pointer = crate::mem::phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize)
+            .cast::<u64>();
         // Safety: `table` is a live page-table frame reachable through the
         // physical-memory mapping.
         let entry = unsafe {
@@ -397,5 +399,7 @@ pub(crate) fn virt_to_phys(virt: VirtAddr) -> Option<PhysAddr> {
         }
         table = entry & ADDR;
     }
-    Some(PhysAddr::new(table | (virt.as_u64() & 0xFFF)))
+    Some(PhysAddr::new(
+        table | crate::mem::layout::page_offset(virt.as_u64()),
+    ))
 }

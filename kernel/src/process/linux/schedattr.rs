@@ -57,7 +57,8 @@ const FLAG_ALL: u64 = 0x7f;
 /// `sizeof(struct sched_attr)` in the first version, and now.
 const SIZE_VER0: usize = 48;
 const SIZE_NOW: usize = 56;
-const PAGE: usize = 4096;
+/// Largest `sched_attr` size accepted: a page, as Linux does.
+const MAX_ATTR_SIZE: usize = crate::mem::PAGE_SIZE as usize;
 /// Highest real-time priority Linux accepts.
 const MAX_RT_PRIO: u32 = 99;
 
@@ -92,7 +93,7 @@ fn read_attr(uattr: u64) -> Result<Attr, u64> {
     } else {
         declared as usize
     };
-    if !(SIZE_VER0..=PAGE).contains(&size) {
+    if !(SIZE_VER0..=MAX_ATTR_SIZE).contains(&size) {
         let _ = user_ptr::try_write::<u32>(uattr, SIZE_NOW as u32);
         return Err(err(E2BIG));
     }
@@ -287,7 +288,11 @@ fn decide(attr: &Attr, caller: &Caller, target: &SchedTarget) -> Result<SchedSta
 /// `sched_getattr(pid, attr, size, flags)`.
 pub(super) fn sys_sched_getattr(pid: u64, uattr: u64, size: u64, flags: u64) -> u64 {
     let size = size as usize;
-    if uattr == 0 || pid > PID_MAX || !(SIZE_VER0..=PAGE).contains(&size) || flags as u32 != 0 {
+    if uattr == 0
+        || pid > PID_MAX
+        || !(SIZE_VER0..=MAX_ATTR_SIZE).contains(&size)
+        || flags as u32 != 0
+    {
         return err(EINVAL);
     }
     let slot = match target(pid) {

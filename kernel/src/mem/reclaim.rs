@@ -5,7 +5,7 @@
 //! leaks a page-table frame per range for a long-lived address space whose
 //! mappings come and go (shared buffers, issue #237).
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use super::free_frame;
 use super::pte::{self, ADDR, HUGE, PRESENT};

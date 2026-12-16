@@ -61,7 +61,8 @@ static WAITERS: [Mutex<Vec<Waiter>>; BUCKETS] = [const { Mutex::new(Vec::new()) 
 fn bucket(key: Key) -> &'static Mutex<Vec<Waiter>> {
     // Futex words are 4-byte aligned and address spaces 4 KiB aligned: mix
     // the meaningful bits so neighbouring words spread over the buckets.
-    let mixed = (key.addr >> 2) ^ (key.space >> 12).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mixed =
+        (key.addr >> 2) ^ (key.space >> crate::mem::PAGE_SHIFT).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     &WAITERS[(mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize % BUCKETS]
 }
 

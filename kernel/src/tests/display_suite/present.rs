@@ -5,9 +5,9 @@
 
 use super::*;
 use crate::display::{damage_pixels, damage_rows, op, INFO_WORDS};
+use crate::mem::PAGE_SIZE;
 
 pub(super) const EFAULT: i64 = 14;
-pub(super) const PAGE: u64 = 4096;
 
 /// Turns user-pointer validation on for the guard's lifetime; the suite's
 /// other tests pass kernel buffers as "user" pointers, so it is off by
@@ -41,12 +41,12 @@ impl Screen {
 
     /// Page-aligned address of a page in the middle of the buffer.
     fn middle_page(&self) -> u64 {
-        self.va + ((self.row_bytes() * self.height as u64 / 2) & !(PAGE - 1))
+        self.va + ((self.row_bytes() * self.height as u64 / 2) & !(PAGE_SIZE - 1))
     }
 
     /// Unmap one page of the buffer, as the owner's `munmap` would.
     pub(super) fn unmap_page(&self, page: u64) -> Result<(), String> {
-        let cleared = crate::mem::unmap_range(crate::mem::kernel_table(), page, page + PAGE);
+        let cleared = crate::mem::unmap_range(crate::mem::kernel_table(), page, page + PAGE_SIZE);
         check!(cleared == 1, "unmap_range cleared {cleared} pages");
         Ok(())
     }
@@ -206,7 +206,7 @@ pub fn present_partial_unmap() -> Result<(), String> {
     let hole = screen.middle_page();
     screen.unmap_page(hole)?;
     let first = ((hole - screen.va) / screen.row_bytes()) as usize;
-    let last = ((hole + PAGE - 1 - screen.va) / screen.row_bytes()) as usize;
+    let last = ((hole + PAGE_SIZE - 1 - screen.va) / screen.row_bytes()) as usize;
 
     let fault = failed(EFAULT);
     check!(present(0, first, 1, 1) == fault, "row {first} not -EFAULT");
@@ -256,7 +256,7 @@ pub fn present_small_soak() -> Result<(), String> {
         let rows = SIDE.min(screen.height - y) as u64;
         let start = screen.va + y as u64 * screen.row_bytes();
         let end = start + rows * screen.row_bytes();
-        let touches = round >= ROUNDS / 2 && start < hole + PAGE && end > hole;
+        let touches = round >= ROUNDS / 2 && start < hole + PAGE_SIZE && end > hole;
         let code = present(x, y, SIDE, SIDE);
         if touches {
             check!(code == failed(EFAULT), "round {round}: hole not -EFAULT");

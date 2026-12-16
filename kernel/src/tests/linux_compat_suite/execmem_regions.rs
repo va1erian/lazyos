@@ -4,6 +4,7 @@
 use super::execmem::*;
 use super::*;
 use crate::mem::vma::{Kind, Prot};
+use crate::mem::PAGE_SIZE;
 
 /// `mremap` of an executable region keeps `EXEC` (and the absence of write)
 /// when it grows in place, moves, and is placed with `MREMAP_FIXED`; the code
@@ -12,36 +13,44 @@ pub fn execmem_mremap_keeps_exec() -> Result<(), String> {
     fresh()?;
     let table = crate::mem::kernel_table();
     let before = footprint();
-    let base = mmap_prot(PAGE, RW)?;
+    let base = mmap_prot(PAGE_SIZE, RW)?;
     emit(base, 0xAA);
-    check!(mprotect(base, PAGE, RX) == 0, "mprotect(RX) failed");
+    check!(mprotect(base, PAGE_SIZE, RX) == 0, "mprotect(RX) failed");
 
-    let grown = sys(SYS_MREMAP, &[base, PAGE, 3 * PAGE, 0, 0]);
+    let grown = sys(SYS_MREMAP, &[base, PAGE_SIZE, 3 * PAGE_SIZE, 0, 0]);
     check!(grown == base, "in-place grow returned {grown:#x}");
-    let vmas = crate::mem::vma::find_range(table, base, base + 3 * PAGE);
+    let vmas = crate::mem::vma::find_range(table, base, base + 3 * PAGE_SIZE);
     check!(
         vmas.len() == 1 && vmas[0].prot == Prot(RX as u8),
         "the grown region is not one RX VMA: {vmas:?}"
     );
     check!(
-        crate::mem::demand_fault(table, base + PAGE, PageFaultErrorCode::INSTRUCTION_FETCH),
+        crate::mem::demand_fault(
+            table,
+            base + PAGE_SIZE,
+            PageFaultErrorCode::INSTRUCTION_FETCH
+        ),
         "the grown page did not fault in"
     );
     check!(
-        rights(base + PAGE)? == (true, false),
+        rights(base + PAGE_SIZE)? == (true, false),
         "the grown tail is not RX"
     );
     check!(call(base) == 0xAA, "the code died in the grow");
 
     // A blocker right above forces a move.
-    mmap_fixed_prot(base + 3 * PAGE, PAGE, RW)?;
-    let moved = sys(SYS_MREMAP, &[base, 3 * PAGE, 4 * PAGE, MREMAP_MAYMOVE, 0]);
+    mmap_fixed_prot(base + 3 * PAGE_SIZE, PAGE_SIZE, RW)?;
+    let moved = sys(
+        SYS_MREMAP,
+        &[base, 3 * PAGE_SIZE, 4 * PAGE_SIZE, MREMAP_MAYMOVE, 0],
+    );
     check!(
         moved != base && (moved as i64) > 0,
         "move returned {moved:#x}"
     );
     check!(
-        prot_of(moved) == Some(Prot(RX as u8)) && prot_of(moved + 3 * PAGE) == Some(Prot(RX as u8)),
+        prot_of(moved) == Some(Prot(RX as u8))
+            && prot_of(moved + 3 * PAGE_SIZE) == Some(Prot(RX as u8)),
         "the moved VMA lost EXEC or gained write"
     );
     check!(prot_of(base).is_none(), "the old range kept its VMA");
@@ -53,8 +62,8 @@ pub fn execmem_mremap_keeps_exec() -> Result<(), String> {
         SYS_MREMAP,
         &[
             moved,
-            4 * PAGE,
-            4 * PAGE,
+            4 * PAGE_SIZE,
+            4 * PAGE_SIZE,
             MREMAP_MAYMOVE | MREMAP_FIXED,
             dest,
         ],
@@ -70,7 +79,7 @@ pub fn execmem_mremap_keeps_exec() -> Result<(), String> {
     );
 
     check!(
-        unmap(dest, 4 * PAGE) == 0 && unmap(base + 3 * PAGE, PAGE) == 0,
+        unmap(dest, 4 * PAGE_SIZE) == 0 && unmap(base + 3 * PAGE_SIZE, PAGE_SIZE) == 0,
         "munmap"
     );
     check!(footprint() == before, "mremap leaked frames or VMAs");
@@ -86,7 +95,7 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
     let base = process::linux::BRK_BASE;
     check!(sys(SYS_BRK, &[0]) == base, "unexpected initial break");
     check!(
-        sys(SYS_BRK, &[base + 2 * PAGE]) == base + 2 * PAGE,
+        sys(SYS_BRK, &[base + 2 * PAGE_SIZE]) == base + 2 * PAGE_SIZE,
         "brk grow"
     );
     let heap = crate::mem::vma::find(table, base).ok_or("no heap VMA")?;
@@ -99,9 +108,9 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
         rights(base)? == (false, true),
         "the heap page is executable"
     );
-    check!(mprotect(base, PAGE, RX) == 0, "heap mprotect(RX)");
+    check!(mprotect(base, PAGE_SIZE, RX) == 0, "heap mprotect(RX)");
     check!(call(base) == 21, "heap code did not run after mprotect(RX)");
-    check!(mprotect(base, PAGE, RW) == 0, "heap mprotect(RW)");
+    check!(mprotect(base, PAGE_SIZE, RW) == 0, "heap mprotect(RW)");
     check!(rights(base)? == (false, true), "heap stayed executable");
     check!(sys(SYS_BRK, &[base]) == base, "brk shrink");
     check!(footprint() == before, "the heap leaked");
@@ -124,7 +133,7 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
         );
         let entry = raw_entry(user, started.rsp & !0xfff).ok_or("no start frame")?;
         check!(entry & NX != 0, "the eager stack page is executable");
-        let deep = top - size + PAGE;
+        let deep = top - size + PAGE_SIZE;
         check!(
             crate::mem::demand_fault(user, deep, PageFaultErrorCode::INSTRUCTION_FETCH),
             "a deep stack page did not fault in"
@@ -136,10 +145,10 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
         // mprotect(PROT_EXEC) on the stack: honoured, as on Linux.
         let page = started.rsp & !0xfff;
         check!(
-            crate::mem::protect_range(user, page, page + PAGE, Prot(RWX as u8)),
+            crate::mem::protect_range(user, page, page + PAGE_SIZE, Prot(RWX as u8)),
             "protect_range"
         );
-        crate::mem::vma::protect(user, page, page + PAGE, Prot(RWX as u8));
+        crate::mem::vma::protect(user, page, page + PAGE_SIZE, Prot(RWX as u8));
         check!(
             raw_entry(user, page).ok_or("page")? & NX == 0,
             "mprotect(EXEC) on the stack was ignored"
@@ -162,9 +171,12 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
 pub fn execmem_mprotect_zero_length() -> Result<(), String> {
     fresh()?;
     let before = footprint();
-    let base = mmap_prot(8 * PAGE, 0)?;
+    let base = mmap_prot(8 * PAGE_SIZE, 0)?;
     check!(mprotect(base, 0, RW) == 0, "mprotect(len 0) on a reserve");
-    check!(mprotect(base + PAGE, 0, RW) == 0, "mprotect(len 0) inside");
+    check!(
+        mprotect(base + PAGE_SIZE, 0, RW) == 0,
+        "mprotect(len 0) inside"
+    );
     check!(
         mprotect(base + 1, 0, RW) == EINVAL,
         "mprotect(len 0) on an unaligned address"
@@ -172,9 +184,9 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
     // Nothing changed: the reserve is still PROT_NONE, and growing it works.
     let vma = crate::mem::vma::find(crate::mem::kernel_table(), base).ok_or("no VMA")?;
     check!(vma.prot == Prot(0), "len 0 changed the protection: {vma:?}");
-    check!(mprotect(base, 3 * PAGE, RW) == 0, "protect the prefix");
+    check!(mprotect(base, 3 * PAGE_SIZE, RW) == 0, "protect the prefix");
     check!(
-        mprotect(base + 3 * PAGE, 0, RW) == 0,
+        mprotect(base + 3 * PAGE_SIZE, 0, RW) == 0,
         "len 0 at the prefix end"
     );
     // The same call on addresses nothing maps is still a no-op.
@@ -184,7 +196,7 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
     );
     // Unknown prot bits are EINVAL first, with a zero length too, over a
     // reserve, over nothing, and without changing the protection.
-    let kept = crate::mem::vma::find_range(crate::mem::kernel_table(), base, base + 8 * PAGE);
+    let kept = crate::mem::vma::find_range(crate::mem::kernel_table(), base, base + 8 * PAGE_SIZE);
     // Linux tolerates `PROT_SEM` (8) and one `GROWS` flag, and refuses both
     // `GROWS` flags together.
     check!(mprotect(base, 0, RW | 8) == 0, "PROT_SEM was refused");
@@ -199,10 +211,10 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
     for bad in [0x10, 0x80, 1 << 31, 1 << 32, 1 << 63, u64::MAX] {
         for (addr, len) in [
             (base, 0),
-            (base + PAGE, 0),
+            (base + PAGE_SIZE, 0),
             (0x7000_0000_0000, 0),
-            (base, PAGE),
-            (0x7000_0000_0000, PAGE),
+            (base, PAGE_SIZE),
+            (0x7000_0000_0000, PAGE_SIZE),
         ] {
             check!(
                 mprotect(addr, len, bad | RW) == EINVAL,
@@ -212,12 +224,12 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
         }
     }
     check!(
-        crate::mem::vma::find_range(crate::mem::kernel_table(), base, base + 8 * PAGE) == kept,
+        crate::mem::vma::find_range(crate::mem::kernel_table(), base, base + 8 * PAGE_SIZE) == kept,
         "a refused mprotect changed the VMAs"
     );
     for round in 0..2000u64 {
         check!(
-            mprotect(base + (round % 8) * PAGE, 0, round % 8) == 0,
+            mprotect(base + (round % 8) * PAGE_SIZE, 0, round % 8) == 0,
             "round {round}: len 0"
         );
         // Any single unknown bit (4..=62, skipping the two `GROWS` bits Linux
@@ -231,15 +243,15 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
             })
             | (round % 8);
         check!(
-            mprotect(base + (round % 8) * PAGE, 0, bad) == EINVAL,
+            mprotect(base + (round % 8) * PAGE_SIZE, 0, bad) == EINVAL,
             "round {round}: len 0, prot {bad:#x}"
         );
         check!(
-            mprotect(base + (round % 8) * PAGE, PAGE, bad) == EINVAL,
-            "round {round}: len PAGE, prot {bad:#x}"
+            mprotect(base + (round % 8) * PAGE_SIZE, PAGE_SIZE, bad) == EINVAL,
+            "round {round}: len PAGE_SIZE, prot {bad:#x}"
         );
     }
-    check!(unmap(base, 8 * PAGE) == 0, "munmap");
+    check!(unmap(base, 8 * PAGE_SIZE) == 0, "munmap");
     check!(footprint() == before, "the reserve leaked");
     Ok(())
 }

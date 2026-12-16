@@ -31,6 +31,7 @@
 //! with an `iretq` straight from the IST top, which the outer one no longer
 //! uses. A dropped NMI loses only a second hang report.
 
+use super::layout::PAGE_SIZE;
 use core::arch::global_asm;
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -47,9 +48,6 @@ use crate::platform::raw_serial::RawSerial;
 
 /// Stack words printed above the interrupted context.
 const CPU_STACK_WORDS: usize = 48;
-/// Bytes per page: stack dumps stop at the end of the page holding `rsp`,
-/// the only memory above it known to be mapped.
-const PAGE: u64 = 4096;
 /// `RFLAGS.IF`.
 const IF: u64 = 1 << 9;
 
@@ -203,10 +201,10 @@ fn write_locks(out: &mut impl Write) -> fmt::Result {
 /// that stack's newest words, so it is mapped. A page-aligned `rsp` may sit
 /// at the very top of its stack, with nothing mapped above, so it is skipped.
 pub fn write_stack(out: &mut impl Write, slot: usize, rsp: u64, max: usize) -> fmt::Result {
-    if rsp.is_multiple_of(PAGE) || !rsp.is_multiple_of(8) {
+    if rsp.is_multiple_of(PAGE_SIZE) || !rsp.is_multiple_of(8) {
         return writeln!(out, "HANG:STACK slot={slot} rsp={rsp:#x} (not dumped)");
     }
-    let words = (((PAGE - rsp % PAGE) / 8) as usize).min(max);
+    let words = (((PAGE_SIZE - rsp % PAGE_SIZE) / 8) as usize).min(max);
     for line in (0..words).step_by(4) {
         let base = rsp + line as u64 * 8;
         write!(out, "HANG:STACK slot={slot} {base:#x}:")?;

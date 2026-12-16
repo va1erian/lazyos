@@ -81,7 +81,7 @@ pub fn segv_code(error: u64, in_vma: bool) -> i32 {
 /// task at the handler instead of ending it.
 pub fn deliver_fault(frame_rsp: u64, rip_index: usize, fault_addr: u64, error: u64) -> bool {
     let in_vma = current_info().is_some_and(|(_, pml4)| {
-        crate::mem::vma::find(x86_64::PhysAddr::new(pml4), fault_addr).is_some()
+        crate::mem::vma::find(crate::mem::PhysAddr::new(pml4), fault_addr).is_some()
     });
     deliver(
         frame_rsp,

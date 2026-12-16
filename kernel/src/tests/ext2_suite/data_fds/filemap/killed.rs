@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::fs::openfile::{OpenFile, BEFORE_FLUSH};
+use crate::mem::PAGE_SIZE;
 use crate::task::signal::{self, SigInfo};
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -36,12 +37,12 @@ fn wait_for_the_flush_in_flight() {
 pub fn killed_writeback_stops_waiting() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/killedwb";
-    put(path, &pattern(PAGE as usize, 5))?;
+    put(path, &pattern(PAGE_SIZE as usize, 5))?;
     let space = Space::new()?;
     space.enter();
     let fd = open_rw(path)?;
     check!(
-        mmap(BASE, PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     space.store(BASE + 8, b"dirty")?;
@@ -75,7 +76,7 @@ pub fn killed_writeback_stops_waiting() -> Result<(), String> {
 
     task::harness::finish(victim, 0);
     while task::reap_child().is_some() {}
-    check!(munmap(BASE, PAGE) == 0, "munmap");
+    check!(munmap(BASE, PAGE_SIZE) == 0, "munmap");
     close(fd);
     drop(space);
     data.check_clean()

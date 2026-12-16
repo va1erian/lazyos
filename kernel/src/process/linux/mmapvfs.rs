@@ -20,8 +20,9 @@
 
 use alloc::sync::Arc;
 
+use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::fs::openfile::OpenFile;
 use crate::mem::vma::{self, Kind, Prot};
@@ -30,7 +31,7 @@ use crate::task::{self, Fd};
 
 use super::errno::{err, EACCES, EBADF, EINVAL, ENODEV, ENOMEM, EOVERFLOW};
 use super::mem::Mapping;
-use super::PAGE;
+use crate::mem::PAGE_SIZE;
 
 /// What [`unmap_vmas`] took out of an address space.
 pub(super) struct Gone {
@@ -48,7 +49,7 @@ pub(super) fn held(table: PhysAddr, vma: &vma::Vma) -> u64 {
     if matches!(vma.kind, Kind::Shared | Kind::FileImage | Kind::Stack) {
         0
     } else if vma.reserve {
-        crate::mem::resident_pages(table, vma.start, vma.end) * PAGE
+        crate::mem::resident_pages(table, vma.start, vma.end) * PAGE_SIZE
     } else {
         vma.len()
     }
@@ -85,7 +86,7 @@ pub(super) fn map_fd(spec: &Mapping, fd: u64, offset: u64, shared: bool) -> u64 
 
 /// Check what every file mapping needs of `offset` and `len`.
 fn check_range(spec: &Mapping, offset: u64) -> Result<(), u64> {
-    if offset & (PAGE - 1) != 0 || (offset as i64) < 0 {
+    if offset & (PAGE_SIZE - 1) != 0 || (offset as i64) < 0 {
         return Err(err(EINVAL));
     }
     let len = spec.end - spec.base;
@@ -139,7 +140,7 @@ fn map_snapshot(spec: &Mapping, fd: u64, offset: u64) -> u64 {
         return code;
     }
     let len = spec.end - spec.base;
-    if len / PAGE > crate::mem::frame_stats().free as u64 {
+    if len / PAGE_SIZE > crate::mem::frame_stats().free as u64 {
         return err(ENOMEM);
     }
     if quota::charge_for_slot(task::current(), Resource::UserMemory, len).is_err() {
@@ -158,7 +159,7 @@ fn map_snapshot(spec: &Mapping, fd: u64, offset: u64) -> u64 {
             quota::release_for_slot(task::current(), Resource::UserMemory, len + replaced);
             return err(ENOMEM);
         }
-        va += PAGE;
+        va += PAGE_SIZE;
     }
     vma::insert(table, spec.base, spec.end, spec.prot, Kind::Anon);
     if !spec.fixed {
@@ -181,7 +182,7 @@ fn fill_snapshot_page(
     let Some(frame) = crate::mem::alloc_zeroed_frame() else {
         return false;
     };
-    if let Some(bytes) = task::fd_peek_at(fd as usize, offset as usize, PAGE as usize) {
+    if let Some(bytes) = task::fd_peek_at(fd as usize, offset as usize, PAGE_SIZE as usize) {
         crate::fs::openfile::pagecache::copy_to_frame(frame.as_u64(), 0, &bytes);
     }
     if crate::mem::map_page_in(table, VirtAddr::new(va), frame, flags) {
@@ -268,7 +269,7 @@ pub(super) fn convert_image(table: PhysAddr, pieces: &[vma::Vma], prot: Prot) {
 /// in the range to their files (and, for `MS_SYNC`, the files to the disk).
 pub(super) fn sys_msync(addr: u64, len: u64, flags: u64) -> u64 {
     let valid = MS_ASYNC | MS_INVALIDATE | MS_SYNC;
-    if addr & (PAGE - 1) != 0 || flags & !valid != 0 {
+    if addr & (PAGE_SIZE - 1) != 0 || flags & !valid != 0 {
         return err(EINVAL);
     }
     if flags & MS_ASYNC != 0 && flags & MS_SYNC != 0 {
@@ -276,11 +277,11 @@ pub(super) fn sys_msync(addr: u64, len: u64, flags: u64) -> u64 {
     }
     let Some(end) = addr
         .checked_add(len)
-        .and_then(|end| end.checked_add(PAGE - 1))
+        .and_then(|end| end.checked_add(PAGE_SIZE - 1))
     else {
         return err(ENOMEM);
     };
-    let end = end & !(PAGE - 1);
+    let end = end & !(PAGE_SIZE - 1);
     let table = crate::mem::kernel_table();
     let pieces = vma::find_range(table, addr, end);
     // The whole range must be mapped.
@@ -301,8 +302,8 @@ pub(super) fn sys_msync(addr: u64, len: u64, flags: u64) -> u64 {
         let Some(file) = vma::file_of(table, piece) else {
             continue;
         };
-        let first = piece.file_off / PAGE;
-        let last = first + (piece.end - piece.start) / PAGE - 1;
+        let first = piece.file_off / PAGE_SIZE;
+        let last = first + (piece.end - piece.start) / PAGE_SIZE - 1;
         let done =
             file.writeback(first, last).is_ok() && (flags & MS_SYNC == 0 || file.flush().is_ok());
         failed |= !done;

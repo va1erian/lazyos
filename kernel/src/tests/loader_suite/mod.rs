@@ -231,10 +231,11 @@ pub fn loader_rejects_malformed_headers() -> Result<(), String> {
 fn read_back(table: PhysAddr, va: u64, len: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(len);
     for i in 0..len as u64 {
-        let phys = frame_of(table, (va + i) & !0xfff)?;
-        let src = mem::phys_to_virt(PhysAddr::new(phys)) + ((va + i) & 0xfff);
+        let phys = frame_of(table, mem::layout::page_down(va + i))?;
+        let src = mem::phys_view(PhysAddr::new(phys), mem::PAGE_SIZE as usize)
+            .wrapping_add(mem::layout::page_offset(va + i) as usize);
         // Safety: the frame is mapped through the physical memory map.
-        out.push(unsafe { core::ptr::read_volatile(src.as_ptr::<u8>()) });
+        out.push(unsafe { core::ptr::read_volatile(src) });
     }
     Ok(out)
 }

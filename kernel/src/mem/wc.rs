@@ -16,10 +16,10 @@
 //! physical-memory map's alias of the same range stays as it was; nothing
 //! ever touches the framebuffer through it.
 
+use crate::mem::PhysAddr;
 use x86_64::registers::control::Cr3;
-use x86_64::PhysAddr;
 
-use super::{phys_to_virt, FRAME_SIZE};
+use super::{phys_view, PAGE_SIZE};
 
 /// `IA32_PAT`.
 const IA32_PAT: u32 = 0x277;
@@ -57,7 +57,7 @@ pub fn under_hypervisor() -> bool {
 pub(super) fn leaf(va: u64) -> Result<*mut u64, &'static str> {
     let mut table = Cr3::read().0.start_address().as_u64();
     for shift in [39u64, 30, 21] {
-        let entries = phys_to_virt(PhysAddr::new(table)).as_mut_ptr::<u64>();
+        let entries = phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize).cast::<u64>();
         // SAFETY: `table` is a present page-table frame (the root, or named
         // by a present non-huge entry above), reachable through the
         // physical-memory map; the index is below 512.
@@ -74,7 +74,7 @@ pub(super) fn leaf(va: u64) -> Result<*mut u64, &'static str> {
         }
         table = entry & PTE_ADDR;
     }
-    let entries = phys_to_virt(PhysAddr::new(table)).as_mut_ptr::<u64>();
+    let entries = phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: as above, for the last level.
     let entry = unsafe { entries.add(((va >> 12) & 0x1FF) as usize) };
     // SAFETY: `entry` points into a live page-table frame.
@@ -91,15 +91,15 @@ pub fn map_write_combining(va: u64, len: u64) -> Result<u64, &'static str> {
     if !has_pat() {
         return Err("no PAT");
     }
-    if !va.is_multiple_of(FRAME_SIZE) || len == 0 {
+    if !va.is_multiple_of(PAGE_SIZE) || len == 0 {
         return Err("unaligned framebuffer");
     }
-    let pages = len.div_ceil(FRAME_SIZE);
+    let pages = len.div_ceil(PAGE_SIZE);
     if pages > MAX_PAGES {
         return Err("framebuffer too large");
     }
     for page in 0..pages {
-        leaf(va + page * FRAME_SIZE)?;
+        leaf(va + page * PAGE_SIZE)?;
     }
     crate::arch::irq::without(|| {
         let pat = crate::arch::msr::read(IA32_PAT);
@@ -110,7 +110,7 @@ pub fn map_write_combining(va: u64, len: u64) -> Result<u64, &'static str> {
         unsafe { core::arch::asm!("wbinvd", options(nostack, preserves_flags)) };
         crate::arch::msr::write(IA32_PAT, wanted);
         for page in 0..pages {
-            if let Ok(entry) = leaf(va + page * FRAME_SIZE) {
+            if let Ok(entry) = leaf(va + page * PAGE_SIZE) {
                 // SAFETY: a present 4 KiB leaf of the active table (checked
                 // above); only its memory-type bits change.
                 unsafe {

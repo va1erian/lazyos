@@ -5,8 +5,7 @@
 use super::*;
 use crate::block::virtio::plan::{plan, Cursor, PlanError, MAX_PIECES};
 use crate::block::SECTOR_SIZE;
-
-const PAGE: u64 = 4096;
+use crate::mem::PAGE_SIZE;
 
 /// A translation that offsets every address, so a mix-up of virtual and
 /// physical addresses shows.
@@ -42,7 +41,7 @@ fn plan_all(segments: &[(u64, usize)], max_bytes: usize) -> Result<usize, String
             let virt = phys - PHYS_OFFSET;
             check!(len > 0, "an empty piece");
             check!(
-                virt / PAGE == (virt + u64::from(len) - 1) / PAGE,
+                virt / PAGE_SIZE == (virt + u64::from(len) - 1) / PAGE_SIZE,
                 "piece {virt:#x}+{len} crosses a page"
             );
             // Spot-check the stream at both ends of the piece.
@@ -77,7 +76,7 @@ fn plan_all(segments: &[(u64, usize)], max_bytes: usize) -> Result<usize, String
 /// list whose pieces outnumber one request's descriptors.
 pub fn pieces_follow_the_rules() -> Result<(), String> {
     let aligned: Vec<(u64, usize)> = (0..128u64)
-        .map(|i| (0x10_0000 + i * PAGE * 3, 4096))
+        .map(|i| (0x10_0000 + i * PAGE_SIZE * 3, 4096))
         .collect();
     check!(
         plan_all(&aligned, 256 * 1024)? == 2,
@@ -88,10 +87,12 @@ pub fn pieces_follow_the_rules() -> Result<(), String> {
         (4..=5).contains(&unaligned),
         "an unaligned MiB took {unaligned}"
     );
-    let straddling: Vec<(u64, usize)> = (0..200u64).map(|i| (0x30_0F00 + i * PAGE, 512)).collect();
+    let straddling: Vec<(u64, usize)> = (0..200u64)
+        .map(|i| (0x30_0F00 + i * PAGE_SIZE, 512))
+        .collect();
     plan_all(&straddling, 256 * 1024)?;
     let tiny_pieces: Vec<(u64, usize)> = (0..300u64)
-        .map(|i| (0x40_0000 + i * PAGE * 2 + 3584, 1024))
+        .map(|i| (0x40_0000 + i * PAGE_SIZE * 2 + 3584, 1024))
         .collect();
     let requests = plan_all(&tiny_pieces, 256 * 1024)?;
     check!(
@@ -112,7 +113,7 @@ pub fn unmapped_and_tiny() -> Result<(), String> {
         "an unmapped page was planned"
     );
     let crumbs: Vec<(u64, usize)> = (0..MAX_PIECES as u64 + 1)
-        .map(|i| (0x60_0000 + i * PAGE, 4))
+        .map(|i| (0x60_0000 + i * PAGE_SIZE, 4))
         .collect();
     check!(
         plan(&crumbs, Cursor::default(), 256 * 1024, identity).err() == Some(PlanError::Tiny),
@@ -136,14 +137,14 @@ pub fn soak_random_segments() -> Result<(), String> {
                 2 => 512 * (1 + rng.below(300) as usize),
                 _ => 1 + rng.below(3000) as usize,
             };
-            let base = 0x100_0000 + index as u64 * 0x10_0000 + rng.below(PAGE);
+            let base = 0x100_0000 + index as u64 * 0x10_0000 + rng.below(PAGE_SIZE);
             segments.push((base, len));
             sectors += len;
         }
         // Make the total a whole number of sectors.
         let short = (SECTOR_SIZE - sectors % SECTOR_SIZE) % SECTOR_SIZE;
         if short > 0 {
-            segments.push((0x900_0000 + rng.below(PAGE), short));
+            segments.push((0x900_0000 + rng.below(PAGE_SIZE), short));
         }
         let max = SECTOR_SIZE * (1 + rng.below(512) as usize);
         match plan_all(&segments, max) {

@@ -30,12 +30,14 @@
 //! allocator) and while a handle is opened (`REGISTRY` -> handle table); those
 //! orders are never inverted.
 
+use crate::mem::PAGE_SIZE;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use crate::mem::PhysAddr;
 use spin::Mutex;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::ipc::credentials;
 use crate::ipc::handles::{self, rights, HandleKind};
@@ -68,7 +70,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
     };
     let slot = task::current();
     let uid = credentials::of(slot).uid;
-    let pages = size / PAGE;
+    let pages = size / PAGE_SIZE;
 
     let mut registry = REGISTRY.lock();
     if registry.buffers.len() >= MAX_BUFFERS {
@@ -105,7 +107,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
     let mut mappings = Vec::new();
     let va = super::shared_va::alloc(pages);
     for (index, frame) in frames.iter().enumerate() {
-        let at = va + index as u64 * PAGE;
+        let at = va + index as u64 * PAGE_SIZE;
         if !mem::share_frame(*frame) {
             // Undo the mapped prefix's mapping references, then return every
             // frame's allocation reference.
@@ -183,23 +185,23 @@ pub fn map(handle: u64) -> Result<u64, Error> {
         return Err(Error::ShareOnly);
     }
     let table = mem::kernel_table();
-    let va = super::shared_va::alloc(buffer.size / PAGE);
+    let va = super::shared_va::alloc(buffer.size / PAGE_SIZE);
     let mut mapped = 0u64;
     for (index, frame) in buffer.frames.iter().enumerate() {
-        let at = va + index as u64 * PAGE;
+        let at = va + index as u64 * PAGE_SIZE;
         if !mem::share_frame(*frame) {
-            discard_range(table, va, at, buffer.size / PAGE);
+            discard_range(table, va, at, buffer.size / PAGE_SIZE);
             return Err(Error::MapFailed);
         }
         if !mem::map_page_in(table, VirtAddr::new(at), *frame, map_flags()) {
             // Undo this frame's share and the pages mapped before it.
             mem::free_frame(*frame);
-            discard_range(table, va, at, buffer.size / PAGE);
+            discard_range(table, va, at, buffer.size / PAGE_SIZE);
             return Err(Error::MapFailed);
         }
         mapped += 1;
     }
-    debug_assert_eq!(mapped, buffer.size / PAGE);
+    debug_assert_eq!(mapped, buffer.size / PAGE_SIZE);
     buffer.mappings.push(Mapping {
         slot,
         table: table.as_u64(),

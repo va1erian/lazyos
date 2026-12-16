@@ -15,7 +15,7 @@
 //! lock itself ([`super::FRAMES`]), so there is no second lock to order: the
 //! documented order `REGISTRY -> FRAMES` covers every DMA path.
 
-use super::{Regions, FRAME_SIZE};
+use super::{Regions, PAGE_SIZE};
 
 /// Hard cap on pool pages (64 MiB); the bitmap is sized for it. The pool's
 /// size is [`crate::limits::dma_pool_bytes`], derived from RAM.
@@ -72,7 +72,7 @@ impl DmaPool {
 
     /// Whether `phys` is one of the pool's frames.
     pub(super) fn contains(&self, phys: u64) -> bool {
-        self.pages != 0 && phys >= self.base && phys < self.base + self.pages as u64 * FRAME_SIZE
+        self.pages != 0 && phys >= self.base && phys < self.base + self.pages as u64 * PAGE_SIZE
     }
 
     fn is_free(&self, index: usize) -> bool {
@@ -99,20 +99,20 @@ impl DmaPool {
             return None;
         }
         let align = align_pages as usize;
-        let align_bytes = align_pages.checked_mul(FRAME_SIZE)?;
+        let align_bytes = align_pages.checked_mul(PAGE_SIZE)?;
         // First pool page whose physical address meets the alignment.
         let first = self.base.checked_add(align_bytes - 1)? & !(align_bytes - 1);
         if first < self.base {
             return None;
         }
-        let mut index = ((first - self.base) / FRAME_SIZE) as usize;
+        let mut index = ((first - self.base) / PAGE_SIZE) as usize;
         let need = pages as usize;
         while index + need <= self.pages as usize {
             if (0..need).all(|offset| self.is_free(index + offset)) {
                 for offset in 0..need {
                     self.set_free(index + offset, false);
                 }
-                return Some(self.base + index as u64 * FRAME_SIZE);
+                return Some(self.base + index as u64 * PAGE_SIZE);
             }
             index = index.checked_add(align)?;
         }
@@ -122,7 +122,7 @@ impl DmaPool {
     /// Return one pool page to the free bitmap.
     pub(super) fn free(&mut self, phys: u64) {
         if self.contains(phys) {
-            let index = ((phys - self.base) / FRAME_SIZE) as usize;
+            let index = ((phys - self.base) / PAGE_SIZE) as usize;
             self.set_free(index, true);
         }
     }
@@ -158,27 +158,27 @@ pub(super) fn choose_pool(
     table_phys: u64,
     table_frames: usize,
 ) -> Option<(u64, u32)> {
-    let bytes = bytes & !(FRAME_SIZE - 1);
-    let frames = (bytes / FRAME_SIZE) as usize;
+    let bytes = bytes & !(PAGE_SIZE - 1);
+    let frames = (bytes / PAGE_SIZE) as usize;
     if frames == 0 || frames > MAX_POOL_PAGES {
         return None;
     }
     let (starts, ends, count) = (&regions.starts, &regions.ends, regions.count);
-    let table_end = table_phys + table_frames as u64 * FRAME_SIZE;
+    let table_end = table_phys + table_frames as u64 * PAGE_SIZE;
     for index in 0..count {
         let start = starts[index];
         let end = ends[index].min(FOUR_GIB);
         if end < start + bytes {
             continue;
         }
-        let mut base = (end - bytes) & !(FRAME_SIZE - 1);
+        let mut base = (end - bytes) & !(PAGE_SIZE - 1);
         // Prefer a large-aligned base so device alignment requests are cheap;
         // fall back to a page-aligned base if that would leave the region.
         if base >= start {
             base &= !(POOL_ALIGN - 1);
         }
         if base < start {
-            base = (end - bytes) & !(FRAME_SIZE - 1);
+            base = (end - bytes) & !(PAGE_SIZE - 1);
         }
         if base < start || base + bytes > end {
             continue;
@@ -194,12 +194,12 @@ pub(super) fn choose_pool(
 /// Allocate a contiguous, zeroed `pages`-page run from the pool. The run's
 /// start is `align_pages`-page aligned. `None` on fragmentation or exhaustion;
 /// nothing is leaked.
-pub fn dma_alloc(pages: u64, align_pages: u64) -> Option<x86_64::PhysAddr> {
+pub fn dma_alloc(pages: u64, align_pages: u64) -> Option<crate::mem::PhysAddr> {
     let mut guard = super::FRAMES.lock();
     let frames = guard.as_mut()?;
     frames
         .dma_alloc(pages, align_pages)
-        .map(x86_64::PhysAddr::new)
+        .map(crate::mem::PhysAddr::new)
 }
 
 /// Snapshot of the pool's free space; see [`DmaStats`].
