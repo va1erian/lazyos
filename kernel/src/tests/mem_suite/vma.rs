@@ -94,7 +94,7 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     let base = TEST_VA;
     let rw = Prot::READ | Prot::WRITE;
-    let write_fault = PageFaultErrorCode::CAUSED_BY_WRITE;
+    let write_fault = Fault::WRITE;
 
     mem::vma::insert(table, base, base + 2 * 4096, rw, Kind::Anon);
     check!(
@@ -145,7 +145,7 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
 
     // The remaining page still faults in, on a plain read this time.
     check!(
-        mem::demand_fault(table, base + 4096, PageFaultErrorCode::empty()),
+        mem::demand_fault(table, base + 4096, Fault::NONE),
         "demand read fault was not resolved"
     );
     check!(
@@ -156,7 +156,7 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
     // Only Anon/Heap is demand-zero, and PROT_NONE permits no access.
     mem::vma::insert(table, base + 8192, base + 12288, rw, Kind::File);
     check!(
-        !mem::demand_fault(table, base + 8192, PageFaultErrorCode::empty()),
+        !mem::demand_fault(table, base + 8192, Fault::NONE),
         "a File VMA was demand-mapped"
     );
     mem::vma::insert(table, base + 12288, base + 16384, Prot(0), Kind::Anon);
@@ -180,7 +180,7 @@ pub fn vma_cow_mprotect() -> Result<(), String> {
     let rw = Prot::READ | Prot::WRITE;
     mem::vma::insert(parent, base, base + 4096, rw, Kind::Heap);
     check!(
-        mem::demand_fault(parent, base, PageFaultErrorCode::CAUSED_BY_WRITE),
+        mem::demand_fault(parent, base, Fault::WRITE),
         "demand fault failed"
     );
     let shared = frame_of(parent, base)?;

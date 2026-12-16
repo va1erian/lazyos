@@ -28,8 +28,6 @@ use core::ops::Range;
 use crate::error::{kstop, KError};
 use crate::mem::PhysAddr;
 
-use crate::mem::pte;
-
 /// The size of a page and of a physical frame.
 pub const PAGE_SIZE: u64 = 4096;
 /// `log2(PAGE_SIZE)`: an address shifted right by it is a page number.
@@ -59,8 +57,8 @@ pub fn check_kernel_table(kernel: PhysAddr) {
     for index in 1..=USER_PML4_ENTRIES {
         // SAFETY: `kernel` is the live boot PML4, reachable through the
         // physical-memory map, and `index` is below 512.
-        let entry = unsafe { pte::read(kernel, index) };
-        if entry & pte::PRESENT != 0 {
+        let entry = unsafe { super::aspace::read(kernel, index) };
+        if entry & super::aspace::entry::PRESENT != 0 {
             crate::serial_println!("mem: kernel PML4 entry {index} is in use: {entry:#x}");
             kstop(KError::Io, "kernel mapping inside the user half");
         }

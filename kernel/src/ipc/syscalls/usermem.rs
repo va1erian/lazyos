@@ -4,19 +4,7 @@ use super::*;
 use crate::mem::layout::{self, PAGE_SHIFT, PAGE_SIZE};
 use crate::mem::UserAddr;
 
-// Page-table entry bits and the raw entry reader live in `mem::pte`.
 use crate::mem::AddressSpace;
-use pte::{
-    ADDR as PTE_ADDR, HUGE as PTE_HUGE, PRESENT as PTE_PRESENT, USER as PTE_USER,
-    WRITABLE as PTE_WRITABLE,
-};
-
-/// Read one 64-bit page-table entry at `phys`.
-pub(super) fn entry_at(phys: u64, index: usize) -> u64 {
-    // Safety: `phys` names a live page table reachable through the physical
-    // memory map, and `index` is masked to 9 bits by every caller.
-    unsafe { pte::read(PhysAddr::new(phys), index) }
-}
 
 /// Validate that `[ptr, ptr + len)` is a user range the caller may access.
 ///
@@ -108,52 +96,21 @@ fn missing(space: AddressSpace, va: u64, write: bool, demand: bool) -> Result<u6
 
 /// The page-table walk behind [`translate`] and [`access_resident`].
 fn walk(space: AddressSpace, va: u64, write: bool, demand: bool) -> Result<u64, i64> {
-    let table = space.root();
     if UserAddr::new(va).is_none() {
         return Err(errno::EFAULT);
     }
-    let l4 = entry_at(table.as_u64(), ((va >> 39) & 0x1ff) as usize);
-    if l4 & PTE_PRESENT == 0 {
+    let Some(mapped) = crate::arch::aspace::query(space.root(), va) else {
         return missing(space, va, write, demand);
-    }
-    if l4 & PTE_USER == 0 {
-        return Err(errno::EFAULT);
-    }
-    let l3 = entry_at(l4 & PTE_ADDR, ((va >> 30) & 0x1ff) as usize);
-    if l3 & PTE_PRESENT == 0 {
-        return missing(space, va, write, demand);
-    }
-    if l3 & PTE_USER == 0 {
-        return Err(errno::EFAULT);
-    }
-    if l3 & PTE_HUGE != 0 {
-        if write && l3 & PTE_WRITABLE == 0 {
-            return Err(errno::EFAULT);
-        }
-        return Ok((l3 & PTE_ADDR) + (va & ((1 << 30) - 1)));
-    }
-    let l2 = entry_at(l3 & PTE_ADDR, ((va >> 21) & 0x1ff) as usize);
-    if l2 & PTE_PRESENT == 0 {
-        return missing(space, va, write, demand);
-    }
-    if l2 & PTE_USER == 0 {
-        return Err(errno::EFAULT);
-    }
-    if l2 & PTE_HUGE != 0 {
-        if write && l2 & PTE_WRITABLE == 0 {
-            return Err(errno::EFAULT);
-        }
-        return Ok((l2 & PTE_ADDR) + (va & ((1 << 21) - 1)));
-    }
-    let l1 = entry_at(l2 & PTE_ADDR, ((va >> 12) & 0x1ff) as usize);
-    if l1 & PTE_PRESENT == 0 {
-        return missing(space, va, write, demand);
-    }
+    };
+    let leaf = mapped.leaf;
     // Device MMIO is never a syscall buffer: it is not RAM (issue #240).
-    if l1 & PTE_USER == 0 || l1 & pte::MMIO != 0 {
+    if !leaf.prot.user || leaf.kind == mem::aspace::Kind::Mmio {
         return Err(errno::EFAULT);
     }
-    if write && l1 & PTE_WRITABLE == 0 {
+    if write && !leaf.prot.write {
+        if mapped.span != PAGE_SIZE {
+            return Err(errno::EFAULT);
+        }
         // A shared COW page: privatize it, then re-walk for the new frame.
         match mem::cow_resolve(space, layout::page_down(va)) {
             mem::Resolve::Handled => {}
@@ -163,7 +120,7 @@ fn walk(space: AddressSpace, va: u64, write: bool, demand: bool) -> Result<u64, 
         }
         return walk(space, va, write, demand);
     }
-    Ok((l1 & PTE_ADDR) + layout::page_offset(va))
+    Ok(mapped.phys_of(va))
 }
 
 /// Resolve a not-present page through the demand-zero path, then translate.
@@ -172,11 +129,15 @@ fn walk(space: AddressSpace, va: u64, write: bool, demand: bool) -> Result<u64, 
 /// is `-EFAULT`. The kernel already resolved faults through this path for user
 /// tasks, so the copy helper uses the same rule instead of relying on a fault.
 pub(super) fn materialize(space: AddressSpace, va: u64, write: bool) -> Result<u64, i64> {
-    let mut error = PageFaultErrorCode::empty();
-    if write {
-        error.insert(PageFaultErrorCode::CAUSED_BY_WRITE);
-    }
-    match mem::demand_resolve(space, va, error) {
+    let fault = mem::aspace::Fault {
+        addr: va,
+        ..if write {
+            mem::aspace::Fault::WRITE
+        } else {
+            mem::aspace::Fault::NONE
+        }
+    };
+    match mem::demand_resolve(space, va, fault) {
         mem::Resolve::Handled => {}
         mem::Resolve::OutOfFrames => return Err(errno::ENOMEM),
         mem::Resolve::Refused => return Err(errno::EFAULT),

@@ -36,8 +36,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::mem::PhysAddr;
 use spin::Mutex;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
 use crate::ipc::credentials;
 use crate::ipc::handles::{self, rights, HandleKind};
@@ -117,7 +115,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
             release_quota(&mut registry, slot, uid, size);
             return Err(Error::MapFailed);
         }
-        if !mem::map_page_in(table, VirtAddr::new(at), *frame, map_flags()) {
+        if !mem::map_page_in(table, at, map_leaf(*frame, mem::aspace::Kind::Anon)) {
             // Undo this share and the mapped prefix, then return every
             // frame's allocation reference.
             mem::free_frame(*frame);
@@ -194,7 +192,7 @@ pub fn map(handle: u64) -> Result<u64, Error> {
             discard_range(table, va, at, buffer.size / PAGE_SIZE);
             return Err(Error::MapFailed);
         }
-        if !mem::map_page_in(table, VirtAddr::new(at), *frame, map_flags()) {
+        if !mem::map_page_in(table, at, map_leaf(*frame, mem::aspace::Kind::Anon)) {
             // Undo this frame's share and the pages mapped before it.
             mem::free_frame(*frame);
             discard_range(table, va, at, buffer.size / PAGE_SIZE);

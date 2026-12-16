@@ -294,7 +294,7 @@ pub fn loader_maps_valid_image_exactly() -> Result<(), String> {
         );
         for page in [0x40_2000u64, 0x40_3000, 0x40_4000] {
             check!(
-                mem::demand_fault(table, page, PageFaultErrorCode::CAUSED_BY_WRITE),
+                mem::demand_fault(table, page, Fault::WRITE),
                 "bss page {page:#x} did not fault in"
             );
         }

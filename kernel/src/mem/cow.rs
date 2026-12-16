@@ -2,13 +2,10 @@
 //! that file does not keep growing (issue #194). MMIO leaves (issue #240) are
 //! never inherited: a forked child does not own the parent's device claim.
 
-use crate::mem::PhysAddr;
-
-use super::pte;
+use super::aspace::{Kind, Leaf};
 use super::{
-    active_space, alloc_zeroed_frame, entry_table, free_table, free_user_table, new_user_table,
-    share_frame, switch_to, vma, AddressSpace, COW_BIT, PTE_ADDR, PTE_PRESENT, PTE_WRITABLE,
-    USER_PML4_ENTRIES,
+    active_space, backend, free_user_table, new_user_table, share_frame, switch_to, vma,
+    AddressSpace,
 };
 
 /// Share the private user window (PML4 entries `0..USER_PML4_ENTRIES`) of
@@ -17,32 +14,16 @@ use super::{
 /// private copy (see [`cow_fault`]). Flushes the parent's TLB. The entries
 /// above the window are shared with the kernel by `new_user_table`.
 pub fn clone_user_table(parent_space: AddressSpace) -> Option<AddressSpace> {
-    let parent = parent_space.root();
     let child_space = new_user_table()?;
-    let child = child_space.root();
-    let mut failed = false;
-    // Safety: we own both tables and every frame we touch.
-    unsafe {
-        let src = entry_table(parent);
-        let dst = entry_table(child);
-        for index in 0..USER_PML4_ENTRIES {
-            let entry = *src.add(index);
-            if entry & PTE_PRESENT == 0 {
-                continue;
-            }
-            match cow_clone_level(entry & PTE_ADDR, 3) {
-                Some(sub) => *dst.add(index) = sub | (entry & !PTE_ADDR),
-                None => {
-                    failed = true;
-                    break;
-                }
-            }
-        }
-    }
+    // SAFETY: the parent is the caller's live space and the child is fresh
+    // and not yet visible to anyone else.
+    let cloned =
+        unsafe { backend::clone_private(parent_space.root(), child_space.root(), inherit) };
+    let failed = cloned.is_err();
     if failed {
-        // `cow_clone_level` already released the failing subtree; the
-        // entries cloned before it are released with the child's table. The
-        // child has no VMA list yet, so `free_user_table` only drops frames.
+        // What was copied before the failure is linked into the child, so
+        // its teardown gives back every reference taken. The child has no
+        // VMA list yet, so `free_user_table` only drops frames.
         free_user_table(child_space);
     } else {
         // Fork inherits the parent's layout: the child can demand-fault and
@@ -61,56 +42,34 @@ pub fn clone_user_table(parent_space: AddressSpace) -> Option<AddressSpace> {
     }
 }
 
-/// Share `level` (3=PDPT .. 1=PT) into new tables, marking leaves COW in both
-/// the source and the copy. On failure the partial copy is released, so a
-/// failed fork leaks nothing.
-///
-/// # Safety
-/// `src_phys` must be a page table of `level`.
-unsafe fn cow_clone_level(src_phys: u64, level: u8) -> Option<u64> {
-    crate::latency::window::poll_point();
-    let new_phys = alloc_zeroed_frame()?;
-    let src = entry_table(PhysAddr::new(src_phys));
-    let dst = entry_table(new_phys);
-    for i in 0..512 {
-        let entry = *src.add(i);
-        if entry & PTE_PRESENT == 0 {
-            continue;
+/// What the child of a `fork` maps for the parent's leaf `leaf`, and what the
+/// parent's becomes: `Err` when the frame cannot take another reference.
+#[allow(clippy::result_unit_err)]
+fn inherit(leaf: Leaf) -> Result<Option<(Leaf, Leaf)>, ()> {
+    match leaf.kind {
+        // Device MMIO is not RAM and belongs to the parent's claim, and a DMA
+        // buffer is shared with a device, not copy-on-write memory: the
+        // child simply does not get the mapping.
+        Kind::Mmio | Kind::Dma => Ok(None),
+        // A shared mapping stays shared: the child maps the same frame with
+        // the same protection, one more reference, no COW.
+        Kind::Shared => {
+            if !share_frame(leaf.frame) {
+                return Err(());
+            }
+            Ok(Some((leaf, leaf)))
         }
-        if level == 1 {
-            // Device MMIO is not RAM and belongs to the parent's claim: the
-            // child simply does not get the mapping.
-            // A DMA buffer is shared with a device, not copy-on-write memory:
-            // the child does not get it either.
-            if entry & (pte::MMIO | pte::DMA) != 0 {
-                continue;
+        // Share the frame read-only and mark it copy-on-write in both.
+        Kind::Anon | Kind::Cow => {
+            if !share_frame(leaf.frame) {
+                return Err(());
             }
-            // A shared mapping stays shared: the child maps the same frame
-            // with the same protection, one more reference, no COW.
-            if entry & pte::SHARED != 0 {
-                if !share_frame(PhysAddr::new(entry & PTE_ADDR)) {
-                    free_table(new_phys.as_u64(), level);
-                    return None;
-                }
-                *dst.add(i) = entry;
-                continue;
-            }
-            // Share the frame read-only and mark it copy-on-write in both.
-            if !share_frame(PhysAddr::new(entry & PTE_ADDR)) {
-                free_table(new_phys.as_u64(), level);
-                return None;
-            }
-            *dst.add(i) = (entry & PTE_ADDR) | ((entry & !PTE_ADDR) & !PTE_WRITABLE) | COW_BIT;
-            *src.add(i) = (entry & !PTE_WRITABLE) | COW_BIT;
-        } else {
-            match cow_clone_level(entry & PTE_ADDR, level - 1) {
-                Some(sub) => *dst.add(i) = sub | (entry & !PTE_ADDR),
-                None => {
-                    free_table(new_phys.as_u64(), level);
-                    return None;
-                }
-            }
+            let cow = Leaf {
+                prot: leaf.prot.read_only(),
+                kind: Kind::Cow,
+                ..leaf
+            };
+            Ok(Some((cow, cow)))
         }
     }
-    Some(new_phys.as_u64())
 }

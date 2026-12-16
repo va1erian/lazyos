@@ -64,7 +64,7 @@ pub fn execmem_fork_inherits_rx_and_cows_on_write() -> Result<(), String> {
     let base = TEST_VA;
     mem::vma::insert(parent, base, base + PAGE_SIZE, rw, Kind::Anon);
     check!(
-        mem::demand_fault(parent, base, PageFaultErrorCode::CAUSED_BY_WRITE),
+        mem::demand_fault(parent, base, Fault::WRITE),
         "demand fault failed"
     );
     let shared = frame_of(parent, base)?;

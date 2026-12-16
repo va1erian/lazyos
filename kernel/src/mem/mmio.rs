@@ -3,30 +3,32 @@
 //! A device BAR is not RAM: its frames are not in the frame allocator, so the
 //! ordinary teardown paths ([`super::unmap_range`], [`super::free_user_table`],
 //! [`super::clone_user_table`]) must never treat a leaf that names one as a
-//! frame to free or share. Every MMIO leaf therefore carries [`pte::MMIO`], a
+//! frame to free or share. Every MMIO leaf therefore carries [`Kind::Mmio`], a
 //! software-defined page-table bit, and those paths skip it. Mappings are
 //! created uncached (`PCD|PWT`) so a register write is never reordered or
 //! combined in the cache.
 
+use super::aspace::{Cache, Kind, Leaf, Prot};
 use crate::mem::AddressSpace;
 use crate::mem::PhysAddr;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
-use super::pte;
-use super::{leaf_entry, map_page_in, FRAMES, PAGE_SIZE};
+use super::{backend, map_page_in, FRAMES, PAGE_SIZE};
 
-/// Page-table flags for a user MMIO page: present, user, writable, no-execute,
-/// uncached, and tagged so teardown never frees the frame.
-fn mmio_flags() -> PageTableFlags {
-    PageTableFlags::PRESENT
-        | PageTableFlags::USER_ACCESSIBLE
-        | PageTableFlags::WRITABLE
-        | PageTableFlags::NO_EXECUTE
-        | PageTableFlags::NO_CACHE
-        | PageTableFlags::WRITE_THROUGH
-        | PageTableFlags::BIT_10
+/// The page of device memory at `frame`: no-execute, uncached, and of kind
+/// [`Kind::Mmio`] so teardown never frees the frame.
+fn mmio_leaf(frame: u64, prot: Prot) -> Leaf {
+    Leaf {
+        cache: Cache::Uncached,
+        ..Leaf::new(PhysAddr::new(frame), prot, Kind::Mmio)
+    }
 }
+
+/// A user MMIO page: user, writable.
+const USER_MMIO: Prot = Prot {
+    write: true,
+    exec: false,
+    user: true,
+};
 
 /// Whether any byte of `[start, end)` lies in usable RAM. A BAR that overlaps
 /// RAM (a misprogrammed device) must never be handed to userspace: mapping it
@@ -44,12 +46,7 @@ pub fn overlaps_ram(start: u64, end: u64) -> bool {
 pub fn map_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> bool {
     for page in 0..pages {
         let offset = page * PAGE_SIZE;
-        if !map_page_in(
-            space,
-            VirtAddr::new(va + offset),
-            PhysAddr::new(phys + offset),
-            mmio_flags(),
-        ) {
+        if !map_page_in(space, va + offset, mmio_leaf(phys + offset, USER_MMIO)) {
             unmap_mmio(space, va, phys, page);
             return false;
         }
@@ -59,29 +56,25 @@ pub fn map_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> bool {
 
 /// Remove the MMIO mapping of `pages` pages at `va`, without freeing any frame.
 ///
-/// Only a leaf that carries [`pte::MMIO`] *and* still names the expected device
+/// Only a leaf that is [`Kind::Mmio`] *and* still names the expected device
 /// frame is cleared: if `table` was recycled for another address space since the
 /// mapping was made, a stray leaf at the same address is left alone. Returns
 /// how many leaves were cleared.
 pub fn unmap_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> u64 {
-    let table = space.root();
+    let root = space.root();
     let mut flush = super::tlb::Batch::new();
     let mut cleared = 0;
     for page in 0..pages {
         let at = va + page * PAGE_SIZE;
-        let expected = phys + page * PAGE_SIZE;
-        // SAFETY: `leaf_entry` only walks present, non-huge levels of `table`
-        // and never allocates; a stale `table` is the caller's contract (the
-        // frame identity check below keeps a recycled one harmless).
-        if let Some(entry) = unsafe { leaf_entry(table, at) } {
-            // SAFETY: `entry` was just returned as a present leaf of `table`.
-            let value = unsafe { entry.read_volatile() };
-            if value & pte::MMIO != 0 && value & pte::ADDR == expected {
-                // SAFETY: same entry; the single CPU cannot race this store.
-                unsafe { entry.write_volatile(0) };
-                flush.note(at);
-                cleared += 1;
-            }
+        let expected = PhysAddr::new(phys + page * PAGE_SIZE);
+        // A stale `space` is the caller's contract: the frame identity check
+        // keeps a recycled one harmless.
+        let ours = backend::leaf(root, at)
+            .is_some_and(|leaf| leaf.kind == Kind::Mmio && leaf.frame == expected);
+        if ours {
+            backend::clear(root, at);
+            flush.note(at);
+            cleared += 1;
         }
     }
     flush.finish();
@@ -101,30 +94,6 @@ pub fn phys_limit() -> u64 {
     1u64 << bits.clamp(32, 52)
 }
 
-/// The leaf entry that maps kernel virtual address `va` in the active
-/// (kernel) table, and the size of the page it maps. Walks through 1 GiB and
-/// 2 MiB leaves, which is how the bootloader maps physical memory.
-fn kernel_leaf(va: u64) -> Option<(*mut u64, u64)> {
-    let mut table = super::kernel_table();
-    for (level, shift) in [39u64, 30, 21, 12].into_iter().enumerate() {
-        let index = ((va >> shift) & 0x1ff) as usize;
-        // SAFETY: `table` is the active PML4 or the target of a present,
-        // non-leaf entry from the previous level, so it is a live page table
-        // reached through the physical map, and `index` < 512.
-        let entry = unsafe { pte::table(table).add(index) };
-        // SAFETY: as above; a volatile read of one entry.
-        let value = unsafe { entry.read_volatile() };
-        if value & pte::PRESENT == 0 {
-            return None;
-        }
-        if shift == 12 || (level > 0 && value & pte::HUGE != 0) {
-            return Some((entry, 1 << shift));
-        }
-        table = PhysAddr::new(value & pte::ADDR);
-    }
-    None
-}
-
 /// Whether every byte of physical `[phys, phys + len)` is reachable through
 /// the kernel's physical-memory mapping. Firmware tables can name any
 /// address; this is the check before reading one (the bootloader maps the
@@ -140,7 +109,7 @@ pub fn phys_mapped(phys: u64, len: u64) -> bool {
     // Each step moves to the next page of whatever size maps `va`; callers
     // check table-sized ranges, so the bound is never reached in practice.
     for _ in 0..4096u32 {
-        let Some((_, size)) = kernel_leaf(va) else {
+        let Some(size) = backend::kernel_span(va) else {
             return false;
         };
         let next = (va & !(size - 1)).saturating_add(size);
@@ -160,17 +129,17 @@ pub fn phys_mapped(phys: u64, len: u64) -> bool {
 /// not mapped or its page (up to 2 MiB) also covers usable RAM.
 pub fn uncache_phys_map(phys: u64) -> bool {
     let va = super::physical_offset().as_u64().wrapping_add(phys);
-    let Some((entry, size)) = kernel_leaf(va) else {
+    let Some(size) = backend::kernel_span(va) else {
         return false;
     };
     let start = phys & !(size - 1);
     if size > 2 * 1024 * 1024 || overlaps_ram(start, start + size) {
         return false;
     }
-    // SAFETY: `entry` is a present leaf of the kernel table (just walked);
-    // setting the cache-disable bits changes only the memory type of the page,
-    // never its address or permissions.
-    unsafe { entry.write_volatile(entry.read_volatile() | pte::PCD | pte::PWT) };
+    // Only the memory type changes, never the address or the permissions.
+    if backend::uncache_kernel(va).is_none() {
+        return false;
+    }
     super::tlb::shootdown(va, 1);
     // Lines cached under the old write-back type must not be written back
     // over device registers later.
@@ -228,22 +197,15 @@ fn map_kernel_with(phys: u64, len: u64, writable: bool) -> Result<u64, &'static 
     }
     let base = kernel_window()?;
     let va = base + *used;
-    let mut flags = PageTableFlags::PRESENT
-        | PageTableFlags::NO_EXECUTE
-        | PageTableFlags::NO_CACHE
-        | PageTableFlags::WRITE_THROUGH
-        | PageTableFlags::BIT_10;
-    if writable {
-        flags |= PageTableFlags::WRITABLE;
-    }
+    let prot = Prot {
+        write: writable,
+        exec: false,
+        user: false,
+    };
     for page in 0..pages {
         let offset = page * PAGE_SIZE;
-        if !map_page_in(
-            super::active_space(),
-            VirtAddr::new(va + offset),
-            PhysAddr::new(phys + offset),
-            flags,
-        ) {
+        let leaf = mmio_leaf(phys + offset, prot);
+        if !map_page_in(super::active_space(), va + offset, leaf) {
             // The pages mapped so far stay reserved (never reused), which
             // costs address space only.
             *used += offset;

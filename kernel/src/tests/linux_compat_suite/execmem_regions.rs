@@ -25,11 +25,7 @@ pub fn execmem_mremap_keeps_exec() -> Result<(), String> {
         "the grown region is not one RX VMA: {vmas:?}"
     );
     check!(
-        crate::mem::demand_fault(
-            table,
-            base + PAGE_SIZE,
-            PageFaultErrorCode::INSTRUCTION_FETCH
-        ),
+        crate::mem::demand_fault(table, base + PAGE_SIZE, Fault::FETCH),
         "the grown page did not fault in"
     );
     check!(
@@ -135,7 +131,7 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
         check!(entry & NX != 0, "the eager stack page is executable");
         let deep = top - size + PAGE_SIZE;
         check!(
-            crate::mem::demand_fault(user, deep, PageFaultErrorCode::INSTRUCTION_FETCH),
+            crate::mem::demand_fault(user, deep, Fault::FETCH),
             "a deep stack page did not fault in"
         );
         check!(

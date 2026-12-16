@@ -24,8 +24,8 @@
 //! that frame, with no fault, after its other owner writes or frees it. That
 //! path shoots down before it releases the frame.
 
+use crate::arch::aspace as backend;
 use crate::mem::PAGE_SIZE;
-use x86_64::VirtAddr;
 
 /// Above this many pages a flush is one `flush_all` instead (a page-by-page
 /// `invlpg` walk loses to it, and never truncating is the rule: a stale
@@ -35,11 +35,11 @@ pub const FLUSH_ALL_ABOVE: u64 = 64;
 /// Invalidate `[va, va + pages * 4096)` on this CPU alone.
 fn flush_local(va: u64, pages: u64) {
     if pages > FLUSH_ALL_ABOVE {
-        x86_64::instructions::tlb::flush_all();
+        backend::flush_all();
         return;
     }
     for page in 0..pages {
-        x86_64::instructions::tlb::flush(VirtAddr::new(va + page * PAGE_SIZE));
+        backend::flush(va + page * PAGE_SIZE);
     }
 }
 
@@ -66,7 +66,7 @@ pub fn shootdown(va: u64, pages: u64) {
 /// downgraded the parent's leaves in place). The local `flush_all`, then
 /// the others' — each target runs its own `flush_all` in the handler.
 pub fn shootdown_all() {
-    x86_64::instructions::tlb::flush_all();
+    backend::flush_all();
     // The shootdown handler's "no pages" case is a full flush: address 0.
     flush_others(0, 0);
 }
@@ -98,7 +98,15 @@ impl Batch {
     /// remember it for the others.
     pub fn note(&mut self, va: u64) {
         let page = super::layout::page_down(va);
-        x86_64::instructions::tlb::flush(VirtAddr::new(page));
+        backend::flush(page);
+        self.lo = self.lo.min(page);
+        self.hi = self.hi.max(page + PAGE_SIZE);
+    }
+
+    /// `va`'s translation changed and this CPU's TLB already dropped it
+    /// (`arch::aspace::for_each_leaf` does): remember it for the others.
+    pub fn cover(&mut self, va: u64) {
+        let page = super::layout::page_down(va);
         self.lo = self.lo.min(page);
         self.hi = self.hi.max(page + PAGE_SIZE);
     }

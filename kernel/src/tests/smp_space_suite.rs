@@ -6,15 +6,13 @@
 //! spaces"). Vacuous with one CPU online.
 
 use super::smp_tlb_suite::{
-    acks, advanced_by, enter_and_read, leave_all, online_aps, read_all, release, tag, user_flags,
-    VA,
+    acks, advanced_by, enter_and_read, leave_all, online_aps, read_all, release, tag, user_leaf, VA,
 };
 use super::*;
 use crate::arch::{cpu, smp};
 use crate::mem::vma::Prot;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
-use x86_64::VirtAddr;
 
 /// Pages between the two ends of the sparse span: past `FLUSH_ALL_ABOVE`.
 const SPAN: u64 = 200;
@@ -55,7 +53,7 @@ fn long_sparse_span_reaches_remote_tlbs() -> Result<(), String> {
             let frame = crate::mem::alloc_zeroed_frame().ok_or("no frame")?;
             tag(frame.as_u64(), 0xAB00 + i as u64);
             check!(
-                crate::mem::map_page_in(table, VirtAddr::new(va), frame, user_flags()),
+                crate::mem::map_page_in(table, va, user_leaf(frame)),
                 "map_page_in failed"
             );
         }
@@ -86,7 +84,7 @@ fn long_sparse_span_reaches_remote_tlbs() -> Result<(), String> {
         }
         for (i, (&va, &frame)) in ends.iter().zip(&fresh).enumerate() {
             check!(
-                crate::mem::map_page_in(table, VirtAddr::new(va), frame, user_flags()),
+                crate::mem::map_page_in(table, va, user_leaf(frame)),
                 "remap failed"
             );
             let seen = read_all(&aps, va)?;
@@ -114,7 +112,7 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
     let result = (|| {
         let frame = crate::mem::alloc_zeroed_frame().ok_or("no frame")?;
         check!(
-            crate::mem::map_page_in(table, VirtAddr::new(VA), frame, user_flags()),
+            crate::mem::map_page_in(table, VA, user_leaf(frame)),
             "map_page_in failed"
         );
         enter_and_read(&aps, table, VA)?;
@@ -134,14 +132,18 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
         // The control: the PTE loses its writable bit behind the TLB's back.
         let entry = crate::mem::leaf_pte_for_test(table, VA).ok_or("no leaf")?;
         // SAFETY: a leaf of the scratch table, which only this test uses.
-        unsafe { entry.write_volatile(entry.read_volatile() & !crate::mem::pte::WRITABLE) };
+        unsafe {
+            entry.write_volatile(entry.read_volatile() & !crate::arch::aspace::entry::WRITABLE)
+        };
         let stale = stores("control")?.iter().filter(|&&s| s).count();
         serial_println!(
             "TEST:smp_tlb control: {stale}/{} APs stored through a stale writable entry",
             aps.len()
         );
         // SAFETY: as above; writable again, flushed everywhere, re-cached.
-        unsafe { entry.write_volatile(entry.read_volatile() | crate::mem::pte::WRITABLE) };
+        unsafe {
+            entry.write_volatile(entry.read_volatile() | crate::arch::aspace::entry::WRITABLE)
+        };
         crate::mem::tlb::shootdown(VA, 1);
         check!(
             stores("re-armed")?.iter().all(|&s| s),

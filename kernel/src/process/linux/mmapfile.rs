@@ -22,9 +22,8 @@
 //! fill them in when `mprotect` opens them later. A regular file is mapped
 //! lazily from its page cache instead ([`super::mmapvfs`]).
 
+use crate::mem::aspace;
 use crate::mem::PhysAddr;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
 use crate::mem::vma::Kind;
 use crate::quota::{self, Resource};
@@ -34,10 +33,14 @@ use super::errno::{err, EBADF, EINVAL, ENOMEM, EOVERFLOW};
 use super::mem::Mapping;
 use crate::mem::PAGE_SIZE;
 
-/// Software page-table bits as the `x86_64` crate names them: 52 is
-/// `pte::SHARED`, 9 the copy-on-write bit.
-const SHARED_BIT: PageTableFlags = PageTableFlags::BIT_52;
-const COW_BIT: PageTableFlags = PageTableFlags::BIT_9;
+/// What each page of a mapping is: its protection and its kind.
+type Page = (aspace::Prot, aspace::Kind);
+
+/// The page of a shared mapping with `prot`: every mapper's stores land in
+/// the same frame.
+fn shared_page(prot: crate::mem::vma::Prot) -> Page {
+    (aspace::Prot::of_vma(prot), aspace::Kind::Shared)
+}
 
 /// Whether the frame allocator could back `len` more bytes at all: an
 /// eagerly mapped range larger than free memory is refused up front instead of
@@ -59,8 +62,7 @@ pub(super) fn map_shared_anon(spec: &Mapping) -> u64 {
     if quota::charge_for_slot(task::current(), Resource::UserMemory, len).is_err() {
         return err(ENOMEM);
     }
-    let flags = crate::mem::prot_flags(spec.prot) | SHARED_BIT;
-    let result = install(spec, Kind::SharedAnon, flags, |_| {
+    let result = install(spec, Kind::SharedAnon, shared_page(spec.prot), |_| {
         crate::mem::alloc_zeroed_frame().ok_or(err(ENOMEM))
     });
     if let Err(code) = result {
@@ -99,8 +101,7 @@ pub(super) fn map_memfd(spec: &Mapping, fd: u64, offset: u64, shared: bool) -> u
             .map_err(super::memfd::mem_err)
     };
     if shared {
-        let flags = crate::mem::prot_flags(spec.prot) | SHARED_BIT;
-        return match install(spec, Kind::Shared, flags, frame_for) {
+        return match install(spec, Kind::Shared, shared_page(spec.prot), frame_for) {
             Ok(()) => spec.base,
             Err(code) => code,
         };
@@ -110,8 +111,11 @@ pub(super) fn map_memfd(spec: &Mapping, fd: u64, offset: u64, shared: bool) -> u
     if quota::charge_for_slot(task::current(), Resource::UserMemory, len).is_err() {
         return err(ENOMEM);
     }
-    let flags = (crate::mem::prot_flags(spec.prot) - PageTableFlags::WRITABLE) | COW_BIT;
-    match install(spec, Kind::Anon, flags, frame_for) {
+    let page = (
+        aspace::Prot::of_vma(spec.prot).read_only(),
+        aspace::Kind::Cow,
+    );
+    match install(spec, Kind::Anon, page, frame_for) {
         Ok(()) => spec.base,
         Err(code) => {
             quota::release_for_slot(task::current(), Resource::UserMemory, len);
@@ -127,7 +131,7 @@ pub(super) fn map_memfd(spec: &Mapping, fd: u64, offset: u64, shared: bool) -> u
 fn install(
     spec: &Mapping,
     kind: Kind,
-    flags: PageTableFlags,
+    page: Page,
     mut frame_for: impl FnMut(u64) -> Result<PhysAddr, u64>,
 ) -> Result<(), u64> {
     let table = spec.table;
@@ -138,7 +142,7 @@ fn install(
     let mut va = spec.base;
     while va < spec.end {
         let step = frame_for((va - spec.base) / PAGE_SIZE).and_then(|frame| {
-            if crate::mem::map_page_in(table, VirtAddr::new(va), frame, flags) {
+            if crate::mem::map_page_in(table, va, aspace::Leaf::new(frame, page.0, page.1)) {
                 Ok(())
             } else {
                 crate::mem::free_frame(frame);

@@ -169,11 +169,11 @@ pub fn lost_fault_race_keeps_no_extra_reference() -> Result<(), String> {
     fn winner_maps_the_page() {
         *mem::filemap::AFTER_FILE_READ.lock() = None;
         let table = mem::active_space();
-        let _ = mem::demand_fault(table, BASE, PageFaultErrorCode::empty());
+        let _ = mem::demand_fault(table, BASE, Fault::NONE);
     }
     *mem::filemap::AFTER_FILE_READ.lock() = Some(winner_maps_the_page);
     check!(
-        mem::demand_fault(space.table, BASE, PageFaultErrorCode::empty()),
+        mem::demand_fault(space.table, BASE, Fault::NONE),
         "the losing fault was refused"
     );
     let frame = PhysAddr::new(frame_of(space.table, BASE)?);

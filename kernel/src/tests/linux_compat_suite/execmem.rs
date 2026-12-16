@@ -189,7 +189,7 @@ pub fn execmem_prot_bits_map_to_pte() -> Result<(), String> {
     let before = footprint();
     for prot in 0..8u64 {
         let page = mmap_prot(PAGE_SIZE, prot)?;
-        let faulted = crate::mem::demand_fault(table, page, PageFaultErrorCode::empty());
+        let faulted = crate::mem::demand_fault(table, page, Fault::NONE);
         // Only PROT_NONE has nothing to materialize.
         check!(
             faulted == (prot != 0),
@@ -221,30 +221,30 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
     // First touch of an untouched RW page by a *fetch* only materializes a
     // non-executable page; the retried fetch then faults on NX.
     check!(
-        crate::mem::demand_fault(table, page, PageFaultErrorCode::INSTRUCTION_FETCH),
+        crate::mem::demand_fault(table, page, Fault::FETCH),
         "the first fetch did not materialize the page"
     );
     check!(pte(page)? & NX != 0, "demand-zero RW memory is executable");
-    let present = PageFaultErrorCode::PROTECTION_VIOLATION;
-    let fetch = present | PageFaultErrorCode::USER_MODE | PageFaultErrorCode::INSTRUCTION_FETCH;
+    let present = Fault::PRESENT;
+    let fetch = present | Fault::USER | Fault::FETCH;
     check!(
         !crate::mem::demand_fault(table, page, fetch) && !crate::mem::cow_fault(table, page),
         "a fetch from an NX page was 'resolved'"
     );
     check!(
-        signal::segv_code(fetch.bits(), true) == signal::SEGV_ACCERR,
+        signal::segv_code(crate::arch::aspace::entry::code(fetch), true) == signal::SEGV_ACCERR,
         "fetch from NX is not SEGV_ACCERR"
     );
 
     emit(page, 3);
     check!(mprotect(page, PAGE_SIZE, RX) == 0, "mprotect(RX) failed");
-    let store = present | PageFaultErrorCode::USER_MODE | PageFaultErrorCode::CAUSED_BY_WRITE;
+    let store = present | Fault::USER | Fault::WRITE;
     check!(
         !crate::mem::demand_fault(table, page, store) && !crate::mem::cow_fault(table, page),
         "a store to an RX page was 'resolved'"
     );
     check!(
-        signal::segv_code(store.bits(), true) == signal::SEGV_ACCERR,
+        signal::segv_code(crate::arch::aspace::entry::code(store), true) == signal::SEGV_ACCERR,
         "store to RX is not SEGV_ACCERR"
     );
     check!(call(page) == 3, "the refused store disturbed the page");
@@ -252,14 +252,10 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
     // Not-present faults: a write to nothing is a map error (the write bit
     // does not make it an access error), inside a PROT_NONE VMA an access error.
     let none = mmap_prot(PAGE_SIZE, 0)?;
-    let user = PageFaultErrorCode::USER_MODE;
-    for bits in [
-        user,
-        user | PageFaultErrorCode::CAUSED_BY_WRITE,
-        user | PageFaultErrorCode::INSTRUCTION_FETCH,
-    ] {
+    let user = Fault::USER;
+    for bits in [user, user | Fault::WRITE, user | Fault::FETCH] {
         check!(
-            signal::segv_code(bits.bits(), false) == signal::SEGV_MAPERR,
+            signal::segv_code(crate::arch::aspace::entry::code(bits), false) == signal::SEGV_MAPERR,
             "unmapped {bits:?} is not SEGV_MAPERR"
         );
         check!(
@@ -267,7 +263,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
             "a PROT_NONE page was demand-mapped"
         );
         check!(
-            signal::segv_code(bits.bits(), true) == signal::SEGV_ACCERR,
+            signal::segv_code(crate::arch::aspace::entry::code(bits), true) == signal::SEGV_ACCERR,
             "PROT_NONE {bits:?} is not SEGV_ACCERR"
         );
     }
@@ -420,11 +416,7 @@ pub fn execmem_mprotect_splits_vmas() -> Result<(), String> {
         "untouched RX failed"
     );
     check!(
-        crate::mem::demand_fault(
-            table,
-            lazy + PAGE_SIZE,
-            PageFaultErrorCode::INSTRUCTION_FETCH
-        ),
+        crate::mem::demand_fault(table, lazy + PAGE_SIZE, Fault::FETCH),
         "the untouched RX page did not fault in"
     );
     check!(

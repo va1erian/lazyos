@@ -20,6 +20,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::PhysAddr;
 
+mod leaf;
+pub use leaf::{Cache, Fault, Kind, Leaf, MapError, Mapped, Prot, Visit};
+
 /// The handle bits below the root's page: the generation.
 const GENERATION: u64 = super::PAGE_SIZE - 1;
 

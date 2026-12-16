@@ -29,7 +29,6 @@ use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use x86_64::VirtAddr;
 
 use super::elfhdr::{self, Headers, PF_W, PF_X, PT_LOAD};
 use super::image::Image;
@@ -389,7 +388,11 @@ fn map_eager_page(
         return Ok(());
     }
     let phys = mem::alloc_zeroed_frame().ok_or(OUT_OF_MEMORY)?;
-    if !mem::map_page_in(table, VirtAddr::new(va), phys, mem::prot_flags(prot)) {
+    if !mem::map_page_in(
+        table,
+        va,
+        mem::user_leaf(phys, prot, mem::aspace::Kind::Anon),
+    ) {
         mem::free_frame(phys);
         return Err(MAP_SEGMENT_FAILED);
     }

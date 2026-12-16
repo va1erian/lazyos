@@ -387,11 +387,11 @@ fn resolve_page_fault(rsp: u64) -> u64 {
             crate::arch::spurious_fault::note(error, fault.as_u64(), rip);
             return handled(Path::Spurious);
         }
-        // A write to a present copy-on-write user page takes a private copy.
-        // This must come first: such a page is present, so the demand-zero
-        // path below would never apply to it.
+        // A write to a present copy-on-write user page takes a private copy,
+        // first: such a page is present, so demand-zero would never apply.
         let mut starved = false;
-        if error.contains(PageFaultErrorCode::CAUSED_BY_WRITE) {
+        let what = super::aspace::entry::fault(fault.as_u64(), raw_error);
+        if what.write {
             match crate::mem::cow_resolve(table, fault.as_u64()) {
                 Resolve::Handled => return handled(Path::Cow),
                 Resolve::OutOfFrames => starved = true,
@@ -401,7 +401,7 @@ fn resolve_page_fault(rsp: u64) -> u64 {
         // A not-present page inside an Anon/Heap VMA is demand-zero memory:
         // materialize it (if the VMA permits this access) and resume.
         if !starved {
-            match crate::mem::demand_resolve(table, fault.as_u64(), error) {
+            match crate::mem::demand_resolve(table, fault.as_u64(), what) {
                 Resolve::Handled => return handled(Path::Demand),
                 Resolve::OutOfFrames => starved = true,
                 Resolve::Refused => {}

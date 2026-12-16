@@ -9,10 +9,10 @@
 //! touch, not the reservation.
 
 use super::*;
+use crate::mem::aspace::Fault;
 use crate::mem::PAGE_SIZE;
 use crate::quota;
 use core::sync::atomic::{AtomicU64, Ordering};
-use x86_64::structures::idt::PageFaultErrorCode;
 
 const PROT_NONE: u64 = 0;
 const MAP_NORESERVE: u64 = 0x4000;
@@ -45,7 +45,7 @@ fn madvise(addr: u64, len: u64, advice: u64) -> u64 {
 fn touch(va: u64) -> bool {
     let table = mem::active_space();
     let missing = mem::missing_tables(table, va);
-    let came = mem::demand_fault(table, va, PageFaultErrorCode::CAUSED_BY_WRITE);
+    let came = mem::demand_fault(table, va, Fault::WRITE);
     if came {
         TABLES.fetch_add(missing, Ordering::Relaxed);
     }

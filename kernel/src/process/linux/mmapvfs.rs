@@ -20,9 +20,6 @@
 
 use alloc::sync::Arc;
 
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
-
 use crate::fs::openfile::OpenFile;
 use crate::mem::vma::{self, Kind, Prot};
 use crate::quota::{self, Resource};
@@ -151,10 +148,9 @@ fn map_snapshot(spec: &Mapping, fd: u64, offset: u64) -> u64 {
     if spec.fixed {
         replaced = unmap_vmas(table, spec.base, spec.end, true).charged;
     }
-    let flags = crate::mem::prot_flags(spec.prot);
     let mut va = spec.base;
     while va < spec.end {
-        if !fill_snapshot_page(table, fd, va, offset + (va - spec.base), flags) {
+        if !fill_snapshot_page(table, fd, va, offset + (va - spec.base), spec.prot) {
             crate::mem::unmap_range(table, spec.base, va);
             quota::release_for_slot(task::current(), Resource::UserMemory, len + replaced);
             return err(ENOMEM);
@@ -172,20 +168,18 @@ fn map_snapshot(spec: &Mapping, fd: u64, offset: u64) -> u64 {
 }
 
 /// Map one zeroed page at `va` holding the snapshot's bytes at `offset`.
-fn fill_snapshot_page(
-    table: AddressSpace,
-    fd: u64,
-    va: u64,
-    offset: u64,
-    flags: PageTableFlags,
-) -> bool {
+fn fill_snapshot_page(table: AddressSpace, fd: u64, va: u64, offset: u64, prot: vma::Prot) -> bool {
     let Some(frame) = crate::mem::alloc_zeroed_frame() else {
         return false;
     };
     if let Some(bytes) = task::fd_peek_at(fd as usize, offset as usize, PAGE_SIZE as usize) {
         crate::fs::openfile::pagecache::copy_to_frame(frame.as_u64(), 0, &bytes);
     }
-    if crate::mem::map_page_in(table, VirtAddr::new(va), frame, flags) {
+    if crate::mem::map_page_in(
+        table,
+        va,
+        crate::mem::user_leaf(frame, prot, crate::mem::aspace::Kind::Anon),
+    ) {
         true
     } else {
         crate::mem::free_frame(frame);

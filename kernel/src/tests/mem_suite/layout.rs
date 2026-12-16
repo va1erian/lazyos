@@ -283,7 +283,7 @@ pub fn linux_stack_is_lazy() -> Result<(), String> {
             "deep stack mapped eagerly"
         );
         check!(
-            mem::demand_fault(table, deep, PageFaultErrorCode::CAUSED_BY_WRITE),
+            mem::demand_fault(table, deep, Fault::WRITE),
             "deep stack page did not fault in"
         );
         check!(

@@ -13,9 +13,8 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use super::aspace::{Kind, Leaf, Prot};
 use crate::mem::PhysAddr;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
 use super::{active_space, kernel_table, map_page_in, phys_view, PAGE_SIZE};
 
@@ -38,19 +37,22 @@ pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
         return Err("framebuffer larger than the window");
     }
     let base = window(anchor)?;
-    let flags = PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::NO_EXECUTE;
     for page in 0..len.div_ceil(PAGE_SIZE) {
         let va = base + page * PAGE_SIZE;
-        let pa = phys + page * PAGE_SIZE;
+        let leaf = Leaf::new(
+            PhysAddr::new(phys + page * PAGE_SIZE),
+            Prot::KERNEL_DATA,
+            Kind::Anon,
+        );
         match super::wc::leaf(va) {
             Ok(entry) => {
                 // SAFETY: a present 4 KiB leaf of the window (only this module
                 // maps it); it is pointed at a page of the same framebuffer.
-                unsafe { entry.write_volatile(pa | flags.bits()) };
+                unsafe { entry.write_volatile(crate::arch::aspace::entry::encode(&leaf)) };
                 super::tlb::shootdown(va, 1);
             }
             Err(_) => {
-                if !map_page_in(active_space(), VirtAddr::new(va), PhysAddr::new(pa), flags) {
+                if !map_page_in(active_space(), va, leaf) {
                     return Err("no frame for a page table");
                 }
             }

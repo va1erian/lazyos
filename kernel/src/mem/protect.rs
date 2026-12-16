@@ -18,68 +18,36 @@ use super::*;
 /// docs/architecture/virtual-memory.md, "Executable memory"). Always returns true; the `bool` is kept for
 /// callers that treat a refusal as `ENOMEM`.
 pub fn protect_range(space: AddressSpace, start: u64, end: u64, prot: vma::Prot) -> bool {
-    let table = space.root();
     // Pages of a `MAP_SHARED` file mapping gain write access through the
     // write-protection fault (which dirties them), never here.
     let shared_files: alloc::vec::Vec<_> = vma::find_range(space, start, end)
         .into_iter()
         .filter(|piece| piece.kind == vma::Kind::FileShared)
         .collect();
-    let mut va = start & !(PAGE_SIZE - 1);
-    let end = end.min(USER_END);
+    let wanted = aspace::Prot::of_vma(prot);
     let mut flush = tlb::Batch::new();
-    while va < end {
-        crate::latency::window::poll_point();
-        // Safety: `table` is a live address space and we own its entries;
-        // `va < end <= USER_END`.
-        let next = unsafe { skip_absent(table, va) };
-        if next != va {
-            va = next;
-            continue;
+    backend::for_each_leaf(space.root(), start, end, |va, old| {
+        if !old.prot.user {
+            return aspace::Visit::Keep;
         }
-        // Safety: as above.
-        if let Some(entry) = unsafe { leaf_entry(table, va) } {
-            // Safety: `entry` was just returned as a present leaf in this table.
-            let old = unsafe { *entry };
-            if old & PTE_USER != 0 {
-                let mut new = old;
-                if old & COW_BIT != 0 && super::frame_refcount(PhysAddr::new(old & PTE_ADDR)) == 1 {
-                    new &= !COW_BIT;
-                }
-                let mut applied = apply_prot(new, prot);
-                if old & PTE_WRITABLE == 0 && shared_files.iter().any(|piece| piece.contains(va)) {
-                    applied &= !PTE_WRITABLE;
-                }
-                if applied & COW_BIT != 0 {
-                    // Still shared: stays read-only until the first store.
-                    applied &= !PTE_WRITABLE;
-                }
-                // Safety: same `entry`, still valid; nothing else can have
-                // unmapped it in between (single-threaded `mprotect`).
-                unsafe {
-                    *entry = applied;
-                    if applied & PTE_WRITABLE != 0 {
-                        // A read-only parent over a leaf that may now be written (issue #853).
-                        make_walk_writable(table, va);
-                    }
-                }
-                flush.note(va);
-            }
+        let mut new = aspace::Leaf {
+            prot: wanted,
+            ..old
+        };
+        if old.kind == aspace::Kind::Cow && super::frame_refcount(old.frame) == 1 {
+            new.kind = aspace::Kind::Anon;
         }
-        va += PAGE_SIZE;
-    }
+        let shared_file = || shared_files.iter().any(|piece| piece.contains(va));
+        if new.kind == aspace::Kind::Cow || (!old.prot.write && shared_file()) {
+            // Still shared, or a file page not yet dirtied: read-only until
+            // the first store.
+            new.prot = new.prot.read_only();
+        }
+        flush.cover(va);
+        // A writable leaf gets a writable walk (issue #853): the backend's
+        // in-place replace sees to it.
+        aspace::Visit::Set(new)
+    });
     flush.finish();
     true
-}
-
-/// Add the flags `prot` implies to an already present PTE value.
-fn apply_prot(mut entry: u64, prot: vma::Prot) -> u64 {
-    entry &= !(PTE_WRITABLE | PTE_NX);
-    if prot.has_write() {
-        entry |= PTE_WRITABLE;
-    }
-    if !prot.has_exec() {
-        entry |= PTE_NX;
-    }
-    entry
 }

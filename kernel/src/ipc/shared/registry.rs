@@ -117,9 +117,10 @@ pub(super) fn round_up(size: u64) -> Option<u64> {
         .map(|value| value & !(PAGE_SIZE - 1))
 }
 
-/// Page-table flags of every buffer mapping: read/write, never executable.
-pub(super) fn map_flags() -> PageTableFlags {
-    mem::prot_flags(Prot::READ | Prot::WRITE)
+/// The page of `frame` in a buffer mapping: read/write, never executable.
+/// A DMA buffer's is [`mem::aspace::Kind::Dma`].
+pub(super) fn map_leaf(frame: PhysAddr, kind: mem::aspace::Kind) -> mem::aspace::Leaf {
+    mem::user_leaf(frame, Prot::READ | Prot::WRITE, kind)
 }
 
 /// Undo a (possibly partial) mapping of `[va, va + pages)` in `table`: drop

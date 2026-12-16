@@ -115,9 +115,9 @@ impl Space {
         for _ in 0..3 {
             match raw_entry(self.table, page) {
                 None => {
-                    let mut error = PageFaultErrorCode::empty();
+                    let mut error = Fault::NONE;
                     if write {
-                        error |= PageFaultErrorCode::CAUSED_BY_WRITE;
+                        error |= Fault::WRITE;
                     }
                     check!(
                         mem::demand_fault(self.table, va, error),

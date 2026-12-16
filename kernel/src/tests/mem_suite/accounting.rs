@@ -2,8 +2,6 @@
 //! and proportional sizes, with shared pages divided between their mappers.
 
 use crate::mem::PAGE_SIZE;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
 use super::*;
 use crate::mem::accounting::{self, Class};
@@ -12,8 +10,8 @@ fn measure_one(table: crate::mem::AddressSpace) -> accounting::Use {
     accounting::measure(&[table])[0]
 }
 
-fn user_flags() -> PageTableFlags {
-    PageTableFlags::PRESENT | PageTableFlags::USER_ACCESSIBLE | PageTableFlags::WRITABLE
+fn user_leaf(frame: PhysAddr) -> mem::aspace::Leaf {
+    mem::user_leaf(frame, Prot::READ | Prot::WRITE, mem::aspace::Kind::Anon)
 }
 
 /// Private pages count in full in every column, and a space's tables are
@@ -123,9 +121,12 @@ pub fn accounting_skips_device_leaves() -> Result<(), String> {
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     let frame = mem::alloc_zeroed_frame().ok_or("no frame")?;
     // A BAR is no allocator frame, so the mark is what keeps it out.
-    let flags = user_flags() | PageTableFlags::BIT_10;
+    let flags = mem::aspace::Leaf {
+        kind: mem::aspace::Kind::Mmio,
+        ..user_leaf(frame)
+    };
     check!(
-        mem::map_page_in(table, VirtAddr::new(TEST_VA), frame, flags),
+        mem::map_page_in(table, TEST_VA, flags),
         "map_page_in failed"
     );
     check!(measure_one(table).rss == 0, "an MMIO leaf was counted");
@@ -145,8 +146,7 @@ pub fn accounting_window_buffers_are_divided() -> Result<(), String> {
     let frame = mem::alloc_zeroed_frame().ok_or("no frame")?;
     let at = mem::SHARED_WINDOW.start;
     check!(
-        mem::map_page_in(a, VirtAddr::new(at), frame, user_flags())
-            && mem::map_page_in(b, VirtAddr::new(at), frame, user_flags()),
+        mem::map_page_in(a, at, user_leaf(frame)) && mem::map_page_in(b, at, user_leaf(frame)),
         "map_page_in failed"
     );
     let both = accounting::measure(&[a, b]);

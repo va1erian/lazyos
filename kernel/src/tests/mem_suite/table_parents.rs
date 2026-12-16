@@ -11,12 +11,17 @@
 //! a bad walk: the CPU would fault in the kernel): they ask the walk itself.
 
 use crate::mem::PAGE_SIZE;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
 use super::*;
 
 const TWO_MIB: u64 = 2 << 20;
+
+/// A user page the program may only read.
+const READ_ONLY: mem::aspace::Prot = mem::aspace::Prot {
+    write: false,
+    exec: false,
+    user: true,
+};
 
 /// A fork's child, its COW pages moved (`mremap`) to a `dest` in a region no mapping has touched.
 fn forked_and_moved(
@@ -82,12 +87,8 @@ pub fn mprotect_over_a_fresh_region_keeps_writable_parents() -> Result<(), Strin
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     let va = 0x6000_0000 + TWO_MIB; // its own PD, in a PDPT slot nothing else uses
     let frame = mem::alloc_zeroed_frame().ok_or("no frame")?;
-    let read_only =
-        PageTableFlags::PRESENT | PageTableFlags::USER_ACCESSIBLE | PageTableFlags::NO_EXECUTE;
-    check!(
-        mem::map_page_in(table, VirtAddr::new(va), frame, read_only),
-        "map_page_in failed"
-    );
+    let read_only = mem::aspace::Leaf::new(frame, READ_ONLY, mem::aspace::Kind::Anon);
+    check!(mem::map_page_in(table, va, read_only), "map_page_in failed");
     parents_writable(table, va)?;
     check!(
         raw_entry(table, va).ok_or("unmapped")? & PTE_WRITABLE == 0,
@@ -115,12 +116,8 @@ pub fn writable_leaves_repair_read_only_parents() -> Result<(), String> {
         let table = mem::new_user_table().ok_or("new_user_table failed")?;
         let va = 0x7000_0000;
         let frame = mem::alloc_zeroed_frame().ok_or("no frame")?;
-        let read_only =
-            PageTableFlags::PRESENT | PageTableFlags::USER_ACCESSIBLE | PageTableFlags::NO_EXECUTE;
-        check!(
-            mem::map_page_in(table, VirtAddr::new(va), frame, read_only),
-            "map_page_in failed"
-        );
+        let read_only = mem::aspace::Leaf::new(frame, READ_ONLY, mem::aspace::Kind::Anon);
+        check!(mem::map_page_in(table, va, read_only), "map_page_in failed");
         make_parent_read_only(table, va, level)?;
         check!(
             parents_writable(table, va).is_err(),

@@ -102,7 +102,6 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use spin::Mutex;
-use x86_64::VirtAddr;
 
 use crate::ipc::credentials::{self, Cred, TransitionError};
 use crate::mem::vma::{Kind, Prot};
@@ -417,7 +416,11 @@ pub fn map_range_kind(
     let mut va = crate::mem::layout::page_down(start);
     while va < end {
         let phys = mem::alloc_zeroed_frame().ok_or(loader::OUT_OF_MEMORY)?;
-        if !mem::map_page_in(table, VirtAddr::new(va), phys, mem::prot_flags(prot)) {
+        if !mem::map_page_in(
+            table,
+            va,
+            mem::user_leaf(phys, prot, mem::aspace::Kind::Anon),
+        ) {
             return Err(loader::MAP_PAGE_FAILED);
         }
         pages.push((va, phys.as_u64()));

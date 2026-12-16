@@ -24,12 +24,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use crate::mem::aspace::Fault;
 use crate::mem::PhysAddr;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use x86_64::structures::idt::PageFaultErrorCode;
 
 use crate::mem::vma::{Kind, Prot};
 use crate::{mem, process, task};

@@ -115,7 +115,7 @@ pub fn huge_bss_is_lazy() -> Result<(), String> {
         let vma = mem::vma::find(table, deep).ok_or("no VMA deep in the bss")?;
         check!(vma.kind == Kind::Anon, "deep bss VMA is {vma:?}");
         check!(
-            mem::demand_fault(table, deep, PageFaultErrorCode::CAUSED_BY_WRITE),
+            mem::demand_fault(table, deep, Fault::WRITE),
             "deep bss page did not fault in"
         );
         let bytes = read_back(table, deep, 64)?;

@@ -32,7 +32,8 @@ use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use super::pte::{self, ADDR, DMA, HUGE, MMIO, PRESENT, USER};
+use super::aspace;
+use super::backend;
 use super::vma::{self, Kind};
 use super::{frame_refcount, PAGE_SIZE, SHARED_WINDOW_INDEX, USER_TOP};
 
@@ -139,9 +140,8 @@ pub fn measure(tables: &[AddressSpace]) -> Vec<Use> {
 
 impl Tally {
     /// Tally one present user leaf of `space`.
-    fn leaf(&mut self, space: usize, class: Class, window: bool, entry: u64) {
-        let frame = entry & ADDR;
-        let refs = frame_refcount(PhysAddr::new(frame));
+    fn leaf(&mut self, space: usize, class: Class, window: bool, frame: PhysAddr) {
+        let refs = frame_refcount(frame);
         if refs == 0 || refs == super::RESERVED {
             // Not an allocator frame (device memory, a driver's buffer).
             return;
@@ -154,11 +154,11 @@ impl Tally {
             self.uses[space].add(class, u64::from(refs));
             return;
         }
-        *self.mappings.entry(frame).or_insert(0) += 1;
+        *self.mappings.entry(frame.as_u64()).or_insert(0) += 1;
         self.waiting.push(Shared {
             space,
             class,
-            frame,
+            frame: frame.as_u64(),
         });
     }
 
@@ -176,21 +176,23 @@ impl Tally {
 
 /// Walk the user half of `table`, tallying its leaves and table frames.
 fn walk_space(tally: &mut Tally, space: usize, aspace: AddressSpace) {
-    let table = aspace.root();
     let vmas = vma::list(aspace);
     let mut cursor = Cursor { vmas, next: 0 };
-    tally.uses[space].tables += 1;
-    for index in 0..=SHARED_WINDOW_INDEX {
-        // SAFETY: `table` is the PML4 of a live user address space, so it is
-        // reachable through the physical map and `index` is below 512.
-        let entry = unsafe { pte::read(table, index) };
-        if entry & PRESENT != 0 {
-            let base = (index as u64) << 39;
-            let window = index == SHARED_WINDOW_INDEX;
-            // SAFETY: a present PML4 entry names a PDPT.
-            unsafe { walk_level(tally, space, &mut cursor, window, entry & ADDR, 3, base) };
-        }
-    }
+    let mut tables = 1; // the root
+    let end = ((SHARED_WINDOW_INDEX + 1) as u64) << 39;
+    backend::walk_all(
+        aspace.root(),
+        end,
+        || tables += 1,
+        |va, leaf| {
+            if leaf.prot.user && !matches!(leaf.kind, aspace::Kind::Mmio | aspace::Kind::Dma) {
+                let class = cursor.class_of(va);
+                let window = va >> 39 == SHARED_WINDOW_INDEX as u64;
+                tally.leaf(space, class, window, leaf.frame);
+            }
+        },
+    );
+    tally.uses[space].tables += tables;
 }
 
 /// The VMAs of a space and a cursor over them: leaves arrive in address
@@ -212,40 +214,5 @@ impl Cursor {
             .get(self.next)
             .filter(|vma| vma.start <= va)
             .map_or(Class::Private, |vma| Class::of_kind(vma.kind))
-    }
-}
-
-/// Walk the table `phys` of `level` (3 = PDPT .. 1 = PT) whose first entry
-/// covers `base`.
-///
-/// # Safety
-/// `phys` must be a page table of `level` of a live address space.
-unsafe fn walk_level(
-    tally: &mut Tally,
-    space: usize,
-    cursor: &mut Cursor,
-    window: bool,
-    phys: u64,
-    level: u8,
-    base: u64,
-) {
-    crate::latency::window::poll_point();
-    tally.uses[space].tables += 1;
-    // What one entry of this level maps: 1 GiB, 2 MiB, 4 KiB.
-    let shift = 12 + 9 * (u32::from(level) - 1);
-    for index in 0..512usize {
-        let entry = pte::read(PhysAddr::new(phys), index);
-        if entry & PRESENT == 0 {
-            continue;
-        }
-        let va = base + ((index as u64) << shift);
-        if level == 1 {
-            if entry & USER != 0 && entry & (MMIO | DMA) == 0 {
-                let class = cursor.class_of(va);
-                tally.leaf(space, class, window, entry);
-            }
-        } else if entry & HUGE == 0 {
-            walk_level(tally, space, cursor, window, entry & ADDR, level - 1, va);
-        }
     }
 }
