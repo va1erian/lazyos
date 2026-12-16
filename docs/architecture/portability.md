@@ -33,7 +33,7 @@ costs. Neutral code names only these, never the instruction or the
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers |
 | S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes` | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks); `idt.rs` turns the `#PF` error code into a `Fault` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
 | S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the Linux gate `arch::linux::{syscall_context, set_syscall_context, syscall_user_sp, set_user_entry}` | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `linux_frame.rs` (the `syscall` frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp` |
-| S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `ELF_MACHINE`, `cpuinfo()`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `RED_ZONE`, `SIGRETURN_SP_OFFSET`, `MINSIGSTKSZ`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi` | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `EM_X86_64`, `CPUID` for `/proc/cpuinfo`, `arch_prctl`; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers and `sys_dup`'s `nr == 32`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
+| S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `ELF_MACHINE`, `cpuinfo()`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `RED_ZONE`, `SIGRETURN_SP_OFFSET`, `MINSIGSTKSZ`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi` | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `EM_X86_64`, `CPUID` for `/proc/cpuinfo`, `arch_prctl`; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
 | S9 program image | `process::image::{validate(&impl Image) -> Headers, load(aspace, &impl Image, &Headers, reserved, uid, bias) -> Loaded}` | ELF64 through `elfhdr::read` and `loader::load_planned` (no x86 in either but `ELF_MACHINE`) | the loaders' direct `elfhdr::read`/`load_planned` calls (`load_segments`, the Linux loader and its interpreter) |
 
 What is not neutral yet, and why:
@@ -94,19 +94,25 @@ What is not neutral yet, and why:
   native loader's check goes through the same `elfhdr::read`). The refusal
   message, `not an x86-64 ELF`, is still a literal in `elfhdr.rs`.
 - The signal frame's split is by trust: the backend only turns a register
-  set into bytes and back. Placing the frame and its FP image (red zone,
-  64-byte alignment, `rsp + 8` 16-aligned), the user-range check before a
-  frame is read, `sanitize_regs`, `fpu::load`'s sanitising and the
-  `siginfo_t` (the generic layout) are in `task::signal`, the same for
-  every backend. The FP image's own reader (`read_fpstate`) checks its
-  pointer as it did; every read goes through `user_ptr::try_read`.
+  set into bytes and back. Placing the frame and its FP image, the
+  user-range check before a frame is read, `sanitize_regs`, `fpu::load`'s
+  sanitising and the `siginfo_t` (the generic layout) are in
+  `task::signal`. The placement is not neutral yet, though: the 64-byte
+  alignment of the FP image (`& !63` in `frames.rs`, what `XSAVE` needs)
+  and the 16-byte stack alignment with `rsp + 8` at entry
+  (`harden::frame_below`, `handler_frame_below`, the SysV `call` rule) are
+  x86-64's, written as literals; another CPU passes its own through the
+  backend. The FP image's reader (`read_fpstate`) moved with
+  `fpframe.rs` and keeps its own gates (16-byte alignment, `MIN_FRAME_ADDR`,
+  `is_user_range`); every read still goes through `user_ptr::try_read` and
+  the image through `fpu::load`.
 - The native signal frame (`build_native_frame`, `parse_native_frame`) is
   LazyOS's own ABI and was left: it is 33 of the lint's hits, register
   names in a frame layout that is the native ABI's per-CPU part, with the
   native programs' build (A8).
 - What stays neutral because x86-64 uses the generic values: the `O_*` and
-  `fcntl` flags (`asm-generic/fcntl.h`; AArch64 differs in
-  `O_DIRECTORY`, `O_NOFOLLOW`, `O_DIRECT`, `O_LARGEFILE`), the terminal
+  `fcntl` flags (`asm-generic/fcntl.h`; some CPUs override a few of them,
+  to be checked against that CPU's headers when its backend comes), the terminal
   `ioctl` numbers, `statx`, `statfs`, `timespec`, `rusage`, `sigaction`
   (with `sa_restorer`) and `stack_t`, the `siginfo_t` and `sigset_t`, the
   signal numbers, and the auxiliary vector (no `AT_HWCAP`, `AT_PLATFORM`
@@ -175,8 +181,11 @@ and its refusals; the 144 bytes of `struct stat` and the bytes after it;
 `uname`, `/proc/version` and `/proc/cpuinfo`; the ELF machine check; the
 `SA_RESTART` set over syscalls 0 to 1023; `arch_prctl`'s codes. The
 numbering itself is checked textually: the arms of the new table are those
-of the two old ones, whitespace aside, but for `dup` and `dup2`, which got
-a handler each. `libs/lazyos-sys/tests/abi_convention.rs` holds the `cpu`
+of the two old ones, whitespace aside, but for six lines: `dup` and `dup2`
+got a handler each, `arch_prctl`'s arm names its new module, `futex`'s
+number is the backend's `FUTEX` (202, which `futex.rs`'s `ENOSYS` note
+names too), the fall-through calls the table's second half by its new
+name, and `pause` and `getcpu` name `extra::`. `libs/lazyos-sys/tests/abi_convention.rs` holds the `cpu`
 lines to the kernel's stub and to `raw.rs`.
 
 ## The two directories
@@ -420,7 +429,8 @@ from run to run. The `arch A4` rows of
 Nothing is meant to; the golden tests were written first to hold the
 bytes. What differs in the code:
 
-- The syscall arms are the old ones (checked textually). `dup` and `dup2`
+- The syscall arms are the old ones (checked textually, the six
+  differences above being paths and names). `dup` and `dup2`
   have a handler each instead of one testing `nr == 32`, with the same
   answers (`EMFILE` only for `dup` of an open descriptor). The first table
   is `#[inline(always)]` into `linux_dispatch`, which it was part of; its
