@@ -29,10 +29,11 @@
 //! acknowledge their close), [`MAX_REQUESTS`] queued requests, [`ACCEPT_QUEUE`]
 //! connections waiting in a listener, and two [`SMALL_CAPACITY`] rings each.
 //!
-//! **Not done.** If `netd` dies, sockets with a connection see EOF only when
-//! the stack's side closes; they are not torn down. A restarted `netd` calls
-//! [`pump::attach`], which discards everything left from the old one (and
-//! hangs up the old one's doorbell, should it still be running).
+//! If `netd` dies, its teardown detaches it ([`forget_task`]): every socket's
+//! pair is closed (applications see the end of their streams) and its slot
+//! keeps no authority. A restarted `netd` calls [`pump::attach`], which
+//! discards everything left from the old one (and hangs up the old one's
+//! doorbell, should it still be running).
 
 use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};

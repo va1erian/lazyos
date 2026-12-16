@@ -42,11 +42,12 @@ pub(super) fn run() -> messenger::Result<()> {
             demo_pending = false;
         }
         let ready = waits.wait_mask(None)?;
-        if ready & bell(Doorbell::Child) != 0
-            && demo_children > 0
-            && sys::wait(sys::clock().max(1)).is_some()
-        {
-            demo_children -= 1;
+        // One ring may stand for several exits (the word was taken): reap
+        // until none is left.
+        if ready & bell(Doorbell::Child) != 0 {
+            while demo_children > 0 && sys::wait(sys::clock().max(1)).is_some() {
+                demo_children -= 1;
+            }
         }
         if ready & 1 == 0 {
             continue;

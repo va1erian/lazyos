@@ -135,11 +135,14 @@ fn run() -> messenger::Result<()> {
             // Park until a query or the session shell's exit (the child
             // bell, P7): queries are answered at once, with no poll.
             let ready = waits.wait_mask(None)?;
+            // One ring may stand for several exits (the word was taken):
+            // reap until none is left, so the shell's is never missed.
             if ready & bell(Doorbell::Child) != 0 {
-                if let Some((pid, status)) = sys::wait(sys::clock().max(1)) {
+                while let Some((pid, status)) = sys::wait(sys::clock().max(1)) {
                     if pid == current.pid {
                         end_session(&mut sessions, current, status, &mut bus);
                         active = None;
+                        break;
                     }
                 }
             }

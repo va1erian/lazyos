@@ -94,7 +94,7 @@ fn deadline_check() -> Check {
     close_all(&[client, server, sender, inbox]);
     require(
         "WAIT:DEADLINE",
-        ready & 1 == 0 && timed_out && slept + 1 >= TICKS,
+        ready & 0b11 == 0b10 && timed_out && slept + 1 >= TICKS,
     )
 }
 

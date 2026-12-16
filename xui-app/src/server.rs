@@ -194,7 +194,14 @@ impl Server {
             let ahead = deadline.saturating_sub(sys::clock_ticks());
             sys::monotonic_ns().saturating_add(ahead.saturating_mul(lazyos_sys::time::TICK_NS))
         });
-        crate::park::park(&[crate::park::Item::Endpoint(self.endpoint)], deadline_ns).map(|_| ())
+        let item = crate::park::Item::Endpoint(self.endpoint);
+        let parked = crate::park::park(&[item], deadline_ns)?;
+        // A refused endpoint can never wake the park: say so rather than
+        // sleep through every request.
+        if parked.refused.contains(&item) {
+            return Err(-errno::EBADF);
+        }
+        Ok(())
     }
 
     /// Answer `txn`. A caller that gave up (deadline, cancel, exit) leaves no

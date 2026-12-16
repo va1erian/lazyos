@@ -37,7 +37,8 @@ const MAX_KEYS: usize = 16;
 /// What one task's last scan looked at.
 #[derive(Clone, Copy)]
 struct Interest {
-    /// Recording: set by [`scan_begin`], cleared by every unkeyed wait.
+    /// Recording: set by [`scan_begin`] (every waiter on the poll queue
+    /// scans first, so a stale interest is reset before it is used).
     active: bool,
     /// The scan met something without a key, or more than [`MAX_KEYS`].
     all: bool,

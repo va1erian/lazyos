@@ -191,6 +191,10 @@ impl Drop for WaitSet {
 /// report the hang-up at every wait).
 #[derive(Default)]
 pub struct EndpointSlot {
+    /// What the owner last asked for: a change forgets the hang-up history,
+    /// which belongs to the endpoint the owner held before, not to a new
+    /// one that happens to get its number.
+    wanted: Option<u64>,
     held: Option<u64>,
     /// Reported hung up once, and added afresh since.
     suspect: Option<u64>,
@@ -202,6 +206,11 @@ impl EndpointSlot {
     /// every pass before the wait. Cheap when nothing changed.
     pub fn sync(&mut self, set: &mut WaitSet, token: u64, endpoint: Option<Endpoint>) {
         let want = endpoint.map(Endpoint::handle);
+        if self.wanted != want {
+            self.wanted = want;
+            self.suspect = None;
+            self.hung = None;
+        }
         if self.held == want {
             return;
         }

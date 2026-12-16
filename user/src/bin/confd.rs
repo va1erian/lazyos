@@ -223,12 +223,12 @@ fn run() -> messenger::Result<()> {
         let deadline = upgrade_due.then_some(next_upgrade);
         // A live demo child's exit rings the child doorbell (P7): no poll.
         let ready = waits.wait_mask(deadline)?;
-        if ready & bell(Doorbell::Child) != 0
-            && demo_children > 0
-            && sys::wait(sys::clock().max(1)).is_some()
-        {
-            demo_children -= 1;
-            trace::line!(trace::Channel::Confd, "CTL:EXIT");
+        // One ring may stand for several exits: reap until none is left.
+        if ready & bell(Doorbell::Child) != 0 {
+            while demo_children > 0 && sys::wait(sys::clock().max(1)).is_some() {
+                demo_children -= 1;
+                trace::line!(trace::Channel::Confd, "CTL:EXIT");
+            }
         }
         let received = if ready & 1 != 0 {
             server.recv_with(&mut buffer, Some(messenger::EXPIRED_DEADLINE))
