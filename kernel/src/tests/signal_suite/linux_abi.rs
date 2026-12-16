@@ -11,7 +11,7 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserRegs {
+    let regs = signal::UserContext {
         r15: 0x1515,
         r14: 0x1414,
         r13: 0x1313,
@@ -47,25 +47,21 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
         &info,
     )
     .ok_or("frame does not fit the stack")?;
-    check!(
-        result.rip == 0x0040_2000,
-        "handler rip is {:#x}",
-        result.rip
-    );
+    check!(result.pc == 0x0040_2000, "handler rip is {:#x}", result.pc);
     // The handler is entered as if by `call`: `rsp + 8` is 16-byte aligned.
     check!(
-        result.rsp % 16 == 8,
+        result.sp % 16 == 8,
         "handler entry rsp {:#x} is not call-aligned",
-        result.rsp
+        result.sp
     );
-    let pretcode = unsafe { core::ptr::read_volatile(result.rsp as *const u64) };
+    let pretcode = unsafe { core::ptr::read_volatile(result.sp as *const u64) };
     check!(pretcode == 0x0040_3000, "pretcode is {pretcode:#x}");
     let signo = unsafe { core::ptr::read_volatile(result.info as *const i32) };
     check!(signo == signal::SIGSEGV as i32, "siginfo signo is {signo}");
     // The frame itself carries the masks in Linux `sigset_t` bit order.
     // Safety: `build_linux_frame` just wrote `uc_sigmask` on this stack.
     let raw =
-        unsafe { core::ptr::read_volatile((result.rsp + signal::lf::UC_SIGMASK) as *const u64) };
+        unsafe { core::ptr::read_volatile((result.sp + signal::lf::UC_SIGMASK) as *const u64) };
     check!(
         raw == signal::kernel_to_linux_sigset(saved_mask),
         "uc_sigmask is {raw:#x}, expected {:#x}",
@@ -74,7 +70,7 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     // Safety: same frame, just written, at a fixed `sigcontext` offset.
     let raw_old = unsafe {
         core::ptr::read_volatile(
-            (result.rsp + signal::lf::MCONTEXT + signal::lf::OLDMASK) as *const u64,
+            (result.sp + signal::lf::MCONTEXT + signal::lf::OLDMASK) as *const u64,
         )
     };
     check!(
@@ -82,7 +78,7 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
         "sigcontext.oldmask is {raw_old:#x}, expected {:#x}",
         signal::kernel_to_linux_sigset(sa_mask)
     );
-    let (restored, mask) = signal::harden::parse_frame(result.rsp + 8).ok_or("frame unreadable")?;
+    let (restored, mask) = signal::harden::parse_frame(result.sp + 8).ok_or("frame unreadable")?;
     check!(mask == saved_mask, "saved mask is {mask:#x}");
     check!(restored == regs, "restored registers differ: {restored:?}");
 
@@ -106,15 +102,15 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
         let native = signal::build_native_frame(skewed, &regs, signal::SIGTERM)
             .ok_or("skewed native frame does not fit")?;
         check!(
-            linux.rsp % 16 == 8 && native.rsp % 16 == 8,
+            linux.sp % 16 == 8 && native.sp % 16 == 8,
             "top {skewed:#x}: handler rsp {:#x} / native {:#x} not call-aligned",
-            linux.rsp,
-            native.rsp
+            linux.sp,
+            native.sp
         );
     }
     let native = signal::build_native_frame(top, &regs, signal::SIGTERM)
         .ok_or("native frame does not fit")?;
-    let (native_regs, native_sig) = signal::parse_native_frame(native.rsp);
+    let (native_regs, native_sig) = signal::parse_native_frame(native.sp);
     check!(
         native_sig == signal::SIGTERM,
         "native frame signal is {native_sig}"
@@ -359,7 +355,7 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
     // The frame boundary round-trips the same masks without drift.
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserRegs::default();
+    let regs = signal::UserContext::default();
     let info = SigInfo::user(0, signal::SI_USER);
     for round in 0..4096u32 {
         seed = seed
@@ -378,11 +374,10 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
             &info,
         )
         .ok_or("frame does not fit the stack")?;
-        let (_, parsed) = signal::harden::parse_frame(result.rsp + 8).ok_or("frame unreadable")?;
+        let (_, parsed) = signal::harden::parse_frame(result.sp + 8).ok_or("frame unreadable")?;
         // Safety: `build_linux_frame` just wrote `uc_sigmask` on this stack.
-        let raw = unsafe {
-            core::ptr::read_volatile((result.rsp + signal::lf::UC_SIGMASK) as *const u64)
-        };
+        let raw =
+            unsafe { core::ptr::read_volatile((result.sp + signal::lf::UC_SIGMASK) as *const u64) };
         if parsed != saved || raw != signal::kernel_to_linux_sigset(saved) {
             return Err(format!(
                 "frame round {round}: saved {saved:#018x}, parsed {parsed:#018x}, uc_sigmask {raw:#018x}"

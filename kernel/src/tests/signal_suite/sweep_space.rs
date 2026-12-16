@@ -265,7 +265,7 @@ fn live_xmm0() -> u64 {
 /// are another task's), its handler starts clean, and neither the task on the
 /// CPU nor the other victim is disturbed.
 pub fn sweep_fpstate_follows_task() -> Result<(), String> {
-    use crate::task::fpu;
+    use crate::arch::fpu;
     fresh()?;
     let a = victim(STACK_TOP - 0x100)?;
     let b = victim(STACK_TOP - 0x500)?;

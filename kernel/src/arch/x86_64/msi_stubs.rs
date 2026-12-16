@@ -16,7 +16,7 @@ macro_rules! msi_stub {
             irq_gate!($gate => $name);
 
             extern "C" fn $name(stack: &InterruptStackFrameValue) {
-                let quiet = crate::task::interrupted_quiet_context(stack.code_segment.0 as u64);
+                let quiet = crate::task::interrupted_quiet_context(crate::arch::fault::from_user(stack.code_segment.0 as u64));
                 crate::dev::msi::dispatch($index);
                 if quiet {
                     crate::dev::intx::service_in_interrupt();

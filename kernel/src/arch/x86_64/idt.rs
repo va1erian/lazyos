@@ -3,6 +3,7 @@
 use crate::arch::fault::Fault;
 use crate::arch::fault_storm::Path;
 use crate::arch::gsgate::irq_gate;
+use crate::arch::trap::TrapFrame;
 use crate::mem::Resolve;
 use crate::platform::pic;
 use crate::task::signal::Exception;
@@ -58,16 +59,16 @@ pub fn init() {
             .set_handler_addr(x86_64::VirtAddr::new(page_fault_isr as *const () as u64));
     }
     // PIC IRQ0 (timer) drives preemption via the naked ISR in `task::switch`.
-    idt[32].set_handler_fn(naked_gate(crate::task::switch::timer_isr as *const ()));
+    idt[32].set_handler_fn(naked_gate(crate::arch::exec::timer_isr as *const ()));
     // Voluntary reschedules (a task parking) use their own vector so they
     // never count as a PIT tick or send a spurious EOI (issue #338). DPL 0:
     // ring 3 cannot raise it.
-    idt[crate::task::switch::YIELD_VECTOR]
-        .set_handler_fn(naked_gate(crate::task::switch::yield_isr as *const ()));
+    idt[crate::arch::exec::YIELD_VECTOR]
+        .set_handler_fn(naked_gate(crate::arch::exec::yield_isr as *const ()));
     // The local APIC timer, when it is the tick (`arch::timer`), enters the
     // same scheduler gate; `timer::end_of_tick` acknowledges the right chip.
     idt[super::lapic::TIMER_VECTOR]
-        .set_handler_fn(naked_gate(crate::task::switch::timer_isr as *const ()));
+        .set_handler_fn(naked_gate(crate::arch::exec::timer_isr as *const ()));
     // The deadline timer (P2.2; under an APIC tick, `tick_timer`'s deadline
     // vector), and the kernel's IPIs (S8.2, docs/architecture/smp.md):
     // reschedule, shootdown and stop — the SMP generalization of the
@@ -91,7 +92,7 @@ pub fn init() {
     super::msi_stubs::install(&mut idt);
     // int 0x80: user-mode syscall gate (DPL 3).
     idt[0x80]
-        .set_handler_fn(crate::process::syscall_gate())
+        .set_handler_fn(crate::arch::trap::syscall_gate())
         .set_privilege_level(x86_64::PrivilegeLevel::Ring3);
 
     table::publish_and_load(Box::new(idt));
@@ -264,23 +265,38 @@ extern "C" {
 /// rewritten), in the same layout, so its `CS` sits where the entry's did.
 #[no_mangle]
 extern "C" fn exception_dispatch(rsp: u64, vector: u64) -> u64 {
-    // `#GP` pushes an error code: RIP is word 16, CS word 17; else 15 and 16.
-    let cs_index = if vector == 13 { 17 } else { 16 };
     // SAFETY: `rsp` is the frame `exception_isr` saved (15 registers, the
-    // optional error code, then the CPU's frame), and so is the resumed one.
-    let word = |frame: u64, index| unsafe { crate::task::sys::frame_word(frame, index) };
+    // error code `#GP` pushes, then the CPU's frame), and so is the resumed one.
+    let at = |base| unsafe { exception_frame(base, vector) };
+    let frame = at(rsp);
     crate::sync::entry::fault_gate(
-        word(rsp, cs_index),
-        word(rsp, cs_index - 1),
-        || after_user_fault(word(rsp, cs_index), resolve_exception(rsp, vector)),
-        |&resumed| word(resumed, cs_index),
+        frame.segment(),
+        frame.pc(),
+        || after_user_fault(frame.segment(), resolve_exception(frame, vector)),
+        |&resumed| at(resumed).segment(),
     )
+}
+
+/// The frame `exception_isr` saved at `base` for `vector`: `#GP` pushes an
+/// error code, `#DE` and `#UD` do not.
+///
+/// # Safety
+/// `base` must be such a frame.
+unsafe fn exception_frame(base: u64, vector: u64) -> TrapFrame {
+    // SAFETY: the caller's contract.
+    unsafe {
+        if vector == 13 {
+            TrapFrame::with_error(base)
+        } else {
+            TrapFrame::saved(base)
+        }
+    }
 }
 
 /// Resolve `#DE`/`#UD`/`#GP`: a ring-3 fault enters the process's signal
 /// handler when it has one and otherwise ends the process; a ring-0 fault
 /// halts with a diagnostic. Returns the frame pointer to resume.
-fn resolve_exception(rsp: u64, vector: u64) -> u64 {
+fn resolve_exception(frame: TrapFrame, vector: u64) -> u64 {
     let (exception, fault, name) = match vector {
         0 => (Exception::DivideError, Fault::DivideError, "divide error"),
         6 => (
@@ -294,23 +310,11 @@ fn resolve_exception(rsp: u64, vector: u64) -> u64 {
             "general protection fault",
         ),
     };
-    let rip_index = exception.rip_index();
-    // SAFETY: `rsp` is the frame `exception_isr` saved: 15 registers, an
-    // optional error code, then RIP and CS at `rip_index` and `rip_index + 1`.
-    let (rip, cs) = unsafe {
-        (
-            core::ptr::read_volatile((rsp + rip_index as u64 * 8) as *const u64),
-            core::ptr::read_volatile((rsp + (rip_index as u64 + 1) * 8) as *const u64),
-        )
-    };
-    if crate::arch::fault::from_user(cs) && crate::task::signal::deliver_exception(rsp, exception) {
-        return rsp;
+    let rip = frame.pc();
+    if frame.user_mode() && crate::task::signal::deliver_exception(frame, exception) {
+        return frame.base();
     }
-    // SAFETY: `rsp` is the frame `exception_isr` saved, in the layout
-    // `rip_index` describes.
-    unsafe {
-        crate::arch::fault::contain_frame(rsp, rip_index, fault, format_args!("rip {rip:#x}"))
-    };
+    crate::arch::fault::contain_frame(frame, fault, format_args!("rip {rip:#x}"));
     serial_println!("EXCEPTION: {name} at {rip:#x}");
     crate::halt();
 }
@@ -328,13 +332,14 @@ extern "C" fn page_fault_dispatch(rsp: u64) -> u64 {
         return rsp;
     }
     // SAFETY: `rsp` is the frame `page_fault_isr` saved (15 registers, the
-    // error code, then RIP and CS), and so is the resumed one.
-    let word = |frame: u64, index| unsafe { crate::task::sys::frame_word(frame, index) };
+    // error code, then the CPU's frame), and so is the resumed one.
+    let at = |base| unsafe { TrapFrame::with_error(base) };
+    let frame = at(rsp);
     crate::sync::entry::fault_gate(
-        word(rsp, 17),
-        word(rsp, 16),
-        || after_user_fault(word(rsp, 17), resolve_page_fault(rsp)),
-        |&resumed| word(resumed, 17),
+        frame.segment(),
+        frame.pc(),
+        || after_user_fault(frame.segment(), resolve_page_fault(rsp)),
+        |&resumed| at(resumed).segment(),
     )
 }
 
@@ -353,15 +358,12 @@ fn after_user_fault(cs: u64, resumed: u64) -> u64 {
 /// handler. Returns the (possibly rewritten) frame pointer to resume; without
 /// a handler the diagnostic halt stays, exactly as before signals.
 fn resolve_page_fault(rsp: u64) -> u64 {
-    // Frame: 15 general registers, then the error code, RIP, CS, RFLAGS, RSP, SS.
-    // Safety: `rsp` points at the page-fault frame `page_fault_isr` saved,
-    // whose fixed layout puts the CPU-pushed error code at word 15.
-    let raw_error = unsafe { core::ptr::read_volatile((rsp + 15 * 8) as *const u64) };
+    // SAFETY: `rsp` is the page-fault frame `page_fault_isr` saved.
+    let frame = unsafe { TrapFrame::with_error(rsp) };
+    let raw_error = frame.error_code();
     let error = PageFaultErrorCode::from_bits_truncate(raw_error);
     let addr = Cr2::read();
-    // SAFETY: `rsp` is the frame `page_fault_isr` saved; CS is word 17 (after
-    // the 15 registers, the error code and RIP).
-    let saved_cs = unsafe { core::ptr::read_volatile((rsp + 17 * 8) as *const u64) };
+    let saved_cs = frame.segment();
 
     // A hypervisor-fabricated fault on the emulated `rep insw` (its CR2 and
     // error code are garbage) aborts that transfer; it must be caught before
@@ -369,8 +371,7 @@ fn resolve_page_fault(rsp: u64) -> u64 {
     if crate::arch::string_io::recover(rsp) {
         return rsp;
     }
-    // SAFETY: as above; RIP is word 16, just before CS.
-    let rip = unsafe { core::ptr::read_volatile((rsp + 16 * 8) as *const u64) };
+    let rip = frame.pc();
     if let Ok(fault) = addr {
         let table = crate::mem::active_space();
         // Every "handled" exit resumes the same instruction; a path that is
@@ -418,28 +419,17 @@ fn resolve_page_fault(rsp: u64) -> u64 {
         // there (a kernel-mode fault must never have its frame rewritten to
         // jump into user code); everything else is contained below.
         if crate::arch::fault::from_user(saved_cs)
-            && crate::task::signal::deliver_fault(
-                rsp,
-                crate::task::signal::FAULT_RIP_INDEX,
-                fault.as_u64(),
-                raw_error,
-            )
+            && crate::task::signal::deliver_fault(frame, fault.as_u64(), raw_error)
         {
             return handled(Path::Signal);
         }
     }
-    // SAFETY: `rsp` is the page-fault frame `page_fault_isr` saved, with RIP at
-    // `FAULT_RIP_INDEX` (16) after the registers and the error code.
-    unsafe {
-        crate::arch::fault::contain_frame(
-            rsp,
-            crate::task::signal::FAULT_RIP_INDEX,
-            Fault::BadAccess,
-            format_args!("address {addr:?} ({error:?}), rip {rip:#x}"),
-        )
-    };
-    // SAFETY: as above; RFLAGS is word 18, after CS.
-    let rflags = unsafe { core::ptr::read_volatile((rsp + 18 * 8) as *const u64) };
+    crate::arch::fault::contain_frame(
+        frame,
+        Fault::BadAccess,
+        format_args!("address {addr:?} ({error:?}), rip {rip:#x}"),
+    );
+    let rflags = frame.flags();
     serial_println!(
         "EXCEPTION: page fault at {:?} ({:?}, raw {:#x}), rip {:#x}, cs {:#x}, rflags {:#x}, frame {:#x}",
         addr,
@@ -456,7 +446,7 @@ fn resolve_page_fault(rsp: u64) -> u64 {
     crate::halt();
 }
 
-/// Handler for one of the naked scheduler ISRs in `task::switch` (they save
+/// Handler for one of the naked scheduler ISRs in `arch::exec` (they save
 /// the frame and switch tasks themselves).
 fn naked_gate(isr: *const ()) -> x86_64::structures::idt::HandlerFunc {
     // SAFETY: callers pass only `timer_isr`/`yield_isr`, naked ISRs with a

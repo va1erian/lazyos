@@ -97,11 +97,11 @@ pub(super) fn sys_clone(flags: u64, stack: u64, parent_tid: u64, child_tid: u64,
         return pid;
     }
     let spawned = if flags & CLONE_THREAD != 0 {
-        let fs_base = if flags & CLONE_SETTLS != 0 { tls } else { 0 };
+        let tls_base = if flags & CLONE_SETTLS != 0 { tls } else { 0 };
         // `spawn_thread` also enforces this, but it reports `ENOMEM`; a bad
         // TLS pointer is the caller's error, so return `EINVAL` here (issue
         // #222). Reject before touching the task table.
-        if !task::valid_fs_base(fs_base) {
+        if !task::valid_tls(tls_base) {
             return err(EINVAL);
         }
         let clear = if flags & CLONE_CHILD_CLEARTID != 0 {
@@ -113,7 +113,7 @@ pub(super) fn sys_clone(flags: u64, stack: u64, parent_tid: u64, child_tid: u64,
             files: flags & CLONE_FILES != 0,
             fs: flags & CLONE_FS != 0,
         };
-        task::spawn_thread_sharing("thread", stack, fs_base, clear, share)
+        task::spawn_thread_sharing("thread", stack, tls_base, clear, share)
     } else {
         // Not a thread: a program start, which a child label never makes.
         // A vfork-style child is a new process (`posix_spawn`'s): not for a
@@ -289,11 +289,11 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     // disarm the guard after installing it.
     crate::mem::switch_to(table);
     task::set_aspace(table);
-    task::set_fs_base(0);
+    task::set_tls(0);
     // The new image starts with default x87/SSE registers, not the old one's.
-    task::fpu::reset_live(task::current());
+    crate::arch::fpu::reset_live(task::current());
     task::register_bumps(table, started.brk, MMAP_BASE);
-    crate::arch::linux::set_user_return(started.entry, started.rsp, 0x202);
+    crate::arch::linux::set_user_entry(started.entry, started.rsp);
     guard.commit();
     0
 }

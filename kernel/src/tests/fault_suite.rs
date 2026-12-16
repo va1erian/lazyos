@@ -9,6 +9,7 @@ use crate::mem::vma::{Kind, Prot};
 use crate::mem::PAGE_SIZE;
 use crate::task::signal;
 use crate::task::TaskState;
+use crate::tests::x86::exception_frame::{exception_frame, rip_index, trap_frame};
 
 const ALL_FAULTS: [Fault; 10] = [
     Fault::DivideError,
@@ -180,23 +181,6 @@ pub fn soak_fault_generations() -> Result<(), String> {
 const HANDLER: u64 = 0x0040_2000;
 const RESTORER: u64 = 0x0040_3000;
 
-/// A synthetic saved-register frame for `exception` on a fresh user stack:
-/// 15 registers, an error code when the class has one, then RIP, CS, RFLAGS,
-/// RSP and SS. Returns the frame and the stack that must outlive it.
-fn exception_frame(exception: signal::Exception) -> Result<(Vec<u64>, UserStack), String> {
-    let stack = UserStack::new()?;
-    let top = stack.top();
-    let rip = exception.rip_index();
-    let mut frame = alloc::vec![0u64; rip + 5];
-    frame[9] = 0xd1d1; // rdi
-    frame[rip] = 0x0040_1234;
-    frame[rip + 1] = 0x23;
-    frame[rip + 2] = 0x202;
-    frame[rip + 3] = top - 0x100;
-    frame[rip + 4] = 0x1b;
-    Ok((frame, stack))
-}
-
 fn install_handler(sig: u8) -> Result<(), String> {
     signal::set_action(
         task::current(),
@@ -225,10 +209,10 @@ pub fn exception_enters_handler() -> Result<(), String> {
         let sig = exception.signal();
         install_handler(sig)?;
         let (mut frame, stack) = exception_frame(exception)?;
-        let rip = exception.rip_index();
+        let rip = rip_index(exception);
         let old_rsp = frame[rip + 3];
         check!(
-            signal::deliver_exception(frame.as_mut_ptr() as u64, exception),
+            signal::deliver_exception(trap_frame(exception, &mut frame), exception),
             "{exception:?} with a handler was not delivered"
         );
         check!(frame[rip] == HANDLER, "rip is {:#x}", frame[rip]);
@@ -260,7 +244,7 @@ pub fn exception_without_handler_falls_through() -> Result<(), String> {
         let sig = exception.signal();
         let (mut frame, _stack) = exception_frame(exception)?;
         let before = frame.clone();
-        let at = frame.as_mut_ptr() as u64;
+        let at = trap_frame(exception, &mut frame);
         check!(
             !signal::deliver_exception(at, exception),
             "{exception:?} delivered with the default action"
@@ -290,7 +274,7 @@ pub fn fault_siginfo_carries_address() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserRegs {
+    let regs = signal::UserContext {
         rsp: top - 0x100,
         rip: 0x0040_1000,
         rflags: 0x202,
@@ -330,13 +314,10 @@ pub fn soak_exception_delivery() -> Result<(), String> {
         install_handler(sig)?;
         let (mut frame, _stack) = exception_frame(exception)?;
         check!(
-            signal::deliver_exception(frame.as_mut_ptr() as u64, exception),
+            signal::deliver_exception(trap_frame(exception, &mut frame), exception),
             "round {round}: {exception:?} was not delivered"
         );
-        check!(
-            frame[exception.rip_index()] == HANDLER,
-            "round {round}: rip"
-        );
+        check!(frame[rip_index(exception)] == HANDLER, "round {round}: rip");
         signal::set_blocked(task::current(), 0);
     }
     signal::harness::reset();

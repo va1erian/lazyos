@@ -22,7 +22,7 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use super::MAX_TASKS;
+use crate::task::MAX_TASKS;
 
 /// Per slot: DS | ES << 16 | FS << 32 | GS << 48, as saved.
 static SAVED: [AtomicU64; MAX_TASKS] = [const { AtomicU64::new(0) }; MAX_TASKS];

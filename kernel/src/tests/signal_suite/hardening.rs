@@ -25,7 +25,7 @@ fn reset_creds() {
 
 /// A frame built on a scratch user stack, with `regs` inside it, plus the
 /// `rsp` a `rt_sigreturn` would be entered with.
-fn frame_with(regs: &signal::UserRegs, stack: &UserStack) -> Result<u64, String> {
+fn frame_with(regs: &signal::UserContext, stack: &UserStack) -> Result<u64, String> {
     let top = stack.top();
     let info = SigInfo::user(0, signal::SI_USER);
     let result = signal::build_linux_frame(
@@ -40,16 +40,16 @@ fn frame_with(regs: &signal::UserRegs, stack: &UserStack) -> Result<u64, String>
         &info,
     )
     .ok_or("frame does not fit the test stack")?;
-    Ok(result.rsp + 8)
+    Ok(result.sp + 8)
 }
 
-fn sane_regs() -> signal::UserRegs {
-    signal::UserRegs {
+fn sane_regs() -> signal::UserContext {
+    signal::UserContext {
         rip: 0x0040_1000,
         rsp: 0x0070_0000,
         rflags: 0x202,
         rax: 0xa0a0,
-        ..signal::UserRegs::default()
+        ..signal::UserContext::default()
     }
 }
 
@@ -71,7 +71,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         0xffff_8000_0000_0000,
         u64::MAX,
     ] {
-        let forged = signal::UserRegs {
+        let forged = signal::UserContext {
             rip: bad_rip,
             ..good
         };
@@ -82,7 +82,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         );
     }
     for bad_rsp in [USER_END, 0xffff_8000_dead_0000, u64::MAX] {
-        let forged = signal::UserRegs {
+        let forged = signal::UserContext {
             rsp: bad_rsp,
             ..good
         };
@@ -95,7 +95,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
 
     // IOPL=3, IF clear, NT/VM/ID junk: the flags come back safe, and a
     // legitimate user flag (TF) survives.
-    let forged = signal::UserRegs {
+    let forged = signal::UserContext {
         rflags: RFLAGS_IOPL | RFLAGS_TF | 0x0020_0000 | 0x4000 | 0x2_0000,
         ..good
     };

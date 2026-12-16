@@ -19,7 +19,7 @@ macro_rules! irq_stub {
             irq_gate!($gate => $name);
 
             extern "C" fn $name(stack: &InterruptStackFrameValue) {
-                let quiet = crate::task::interrupted_quiet_context(stack.code_segment.0 as u64);
+                let quiet = crate::task::interrupted_quiet_context(crate::arch::fault::from_user(stack.code_segment.0 as u64));
                 crate::dev::irq::dispatch($line);
                 // Tell a userspace claimant now rather than at the next
                 // syscall or mux pass (P1.2), when what this interrupt

@@ -1,0 +1,150 @@
+//! [`UserContext`]: every register a user thread owns at a boundary back to
+//! ring 3 (a syscall return, a tick, a fault), held by value in kernel memory.
+//!
+//! Neutral code reaches it through the accessors (`pc`, `sp`, `arg`,
+//! `set_ret`, `enter_handler`); the fields are public for the backend and
+//! the x86-64 signal frame encoder (`task::signal::frames`, the Linux
+//! `sigcontext` layout), which moves to the user ABI in A5.
+
+/// RFLAGS.IF.
+const FLAGS_IF: u64 = 1 << 9;
+/// Bit 1 of RFLAGS always reads as one.
+const FLAGS_FIXED: u64 = 1 << 1;
+/// The flags user code may change (Linux's `FIX_EFLAGS`): CF PF AF ZF SF TF DF
+/// OF AC RF. IOPL, IF, VM, VIF/VIP, ID and NT are never taken from user memory.
+const USER_FLAGS_MASK: u64 = 0x0001 // CF
+    | 0x0004 // PF
+    | 0x0010 // AF
+    | 0x0040 // ZF
+    | 0x0080 // SF
+    | 0x0100 // TF
+    | 0x0400 // DF
+    | 0x0800 // OF
+    | 0x1_0000 // RF
+    | 0x4_0000; // AC
+
+/// Flags as a return to ring 3 may safely load them: only user-modifiable
+/// bits from `flags`, interrupts always enabled (a task can never run with
+/// `IF` clear and starve its CPU), IOPL zero. The one sink every context
+/// built from user memory passes through before it is resumed.
+pub const fn sanitize_flags(flags: u64) -> u64 {
+    (flags & USER_FLAGS_MASK) | FLAGS_IF | FLAGS_FIXED
+}
+
+/// The user registers at a delivery boundary. The field order matches the
+/// general registers of a saved [`TrapFrame`](super::TrapFrame) (`r15` at
+/// word 0), so a frame copies in and out without shuffling.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UserContext {
+    pub r15: u64,
+    pub r14: u64,
+    pub r13: u64,
+    pub r12: u64,
+    pub r11: u64,
+    pub r10: u64,
+    pub r9: u64,
+    pub r8: u64,
+    pub rbp: u64,
+    pub rdi: u64,
+    pub rsi: u64,
+    pub rdx: u64,
+    pub rcx: u64,
+    pub rbx: u64,
+    pub rax: u64,
+    pub rip: u64,
+    pub rsp: u64,
+    pub rflags: u64,
+}
+
+// Part of the S7 seam: the contract suite and the user ABI (A5) read the
+// accessors the kernel does not call yet.
+#[allow(dead_code)]
+impl UserContext {
+    /// The instruction the thread resumes at.
+    #[inline]
+    pub fn pc(&self) -> u64 {
+        self.rip
+    }
+
+    /// The user stack pointer.
+    #[inline]
+    pub fn sp(&self) -> u64 {
+        self.rsp
+    }
+
+    /// Resume at `pc`.
+    #[inline]
+    pub fn set_pc(&mut self, pc: u64) {
+        self.rip = pc;
+    }
+
+    /// Resume with the stack pointer at `sp`.
+    #[inline]
+    pub fn set_sp(&mut self, sp: u64) {
+        self.rsp = sp;
+    }
+
+    /// The processor flags word (diagnostics; resumes sanitise it).
+    #[inline]
+    pub fn flags(&self) -> u64 {
+        self.rflags
+    }
+
+    /// The syscall number register.
+    #[inline]
+    pub fn syscall_nr(&self) -> u64 {
+        self.rax
+    }
+
+    /// Syscall argument `n` (0-based, up to 5) as the Linux convention
+    /// passes it: `rdi rsi rdx r10 r8 r9`. Out of range reads as zero.
+    #[inline]
+    pub fn arg(&self, n: usize) -> u64 {
+        match n {
+            0 => self.rdi,
+            1 => self.rsi,
+            2 => self.rdx,
+            3 => self.r10,
+            4 => self.r8,
+            5 => self.r9,
+            _ => 0,
+        }
+    }
+
+    /// The return-value register (what a restored context returns with).
+    #[inline]
+    pub fn ret(&self) -> u64 {
+        self.rax
+    }
+
+    /// Store a syscall's (or a `clone` child's) return value.
+    #[inline]
+    pub fn set_ret(&mut self, value: u64) {
+        self.rax = value;
+    }
+
+    /// Issue the interrupted syscall `nr` again on resume: back over the
+    /// `syscall` instruction (two bytes, `0f 05`) with the number restored.
+    #[inline]
+    pub fn restart_syscall(&mut self, nr: u64) {
+        /// `syscall` is two bytes (`0f 05`).
+        const SYSCALL_LEN: u64 = 2;
+        self.rip -= SYSCALL_LEN;
+        self.rax = nr;
+    }
+
+    /// Enter a signal handler: resume at `pc` on the stack `sp` with the
+    /// handler's three arguments (`sig`, `siginfo *`, `ucontext *`; a
+    /// native handler takes only the first). `rest` is `None` to leave the
+    /// second and third argument registers as they were.
+    #[inline]
+    pub fn enter_handler(&mut self, pc: u64, sp: u64, sig: u64, rest: Option<(u64, u64)>) {
+        self.rip = pc;
+        self.rsp = sp;
+        self.rdi = sig;
+        if let Some((info, ucontext)) = rest {
+            self.rsi = info;
+            self.rdx = ucontext;
+        }
+    }
+}

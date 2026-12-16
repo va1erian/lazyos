@@ -3,8 +3,8 @@
 //! leak into another's. The kernel is soft-float, so these tests write the
 //! XMM registers and MXCSR directly and put the kernel task's state back.
 
-use super::*;
-use crate::task::fpu;
+use crate::arch::fpu;
+use crate::tests::*;
 
 /// MXCSR with every exception masked and the given rounding mode bits.
 const MXCSR_DEFAULT: u32 = 0x1f80;

@@ -3,7 +3,7 @@
 
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use super::super::gs_suite::{spawn_hostile, Hostile, PASSED};
+use super::super::x86::gs_suite::{spawn_hostile, Hostile, PASSED};
 use super::rig::*;
 use super::*;
 use crate::task::wait::WaitQueue;

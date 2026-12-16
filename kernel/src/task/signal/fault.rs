@@ -7,16 +7,11 @@
 //! ends the process, as Linux does for a fault it cannot deliver.
 
 use super::{
-    apply_regs_to_frame, arm_handler, bit, current_info, prepare_handler, regs_from_frame,
-    with_both, Disposition, Kind, SigInfo, FPE_INTDIV, ILL_ILLOPC, SA_SIGINFO, SEGV_ACCERR,
-    SEGV_MAPERR, SIGFPE, SIGILL, SIGSEGV, SI_KERNEL, TASKS,
+    arm_handler, bit, current_info, prepare_handler, with_both, Disposition, Kind, SigInfo,
+    FPE_INTDIV, ILL_ILLOPC, SA_SIGINFO, SEGV_ACCERR, SEGV_MAPERR, SIGFPE, SIGILL, SIGSEGV,
+    SI_KERNEL, TASKS,
 };
-
-/// A page fault frame carries the CPU error code before RIP; the exception
-/// classes below with an error code (`#GP`) share that layout.
-const WITH_ERROR_CODE: usize = super::FAULT_RIP_INDEX;
-/// Frame layout of `#DE`/`#UD`: no error code, so RIP follows the registers.
-const NO_ERROR_CODE: usize = super::FRAME_RIP_INDEX;
+use crate::arch::trap::TrapFrame;
 
 /// The exceptions [`deliver_exception`] can turn into a signal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,14 +31,6 @@ impl Exception {
             Exception::DivideError => SIGFPE,
             Exception::InvalidOpcode => SIGILL,
             Exception::GeneralProtection => SIGSEGV,
-        }
-    }
-
-    /// Frame word index of the saved RIP for this exception.
-    pub const fn rip_index(self) -> usize {
-        match self {
-            Exception::GeneralProtection => WITH_ERROR_CODE,
-            Exception::DivideError | Exception::InvalidOpcode => NO_ERROR_CODE,
         }
     }
 
@@ -79,32 +66,25 @@ pub fn segv_code(error: u64, in_vma: bool) -> i32 {
 /// Deliver `SIGSEGV` for a page fault that COW/demand-zero could not resolve.
 /// Returns true when a handler was entered: the caller resumes the faulting
 /// task at the handler instead of ending it.
-pub fn deliver_fault(frame_rsp: u64, rip_index: usize, fault_addr: u64, error: u64) -> bool {
+pub fn deliver_fault(frame: TrapFrame, fault_addr: u64, error: u64) -> bool {
     let in_vma = current_info()
         .is_some_and(|(_, aspace)| crate::mem::vma::find(aspace, fault_addr).is_some());
     deliver(
-        frame_rsp,
-        rip_index,
+        frame,
         SIGSEGV,
         SigInfo::fault(segv_code(error, in_vma), fault_addr),
     )
 }
 
 /// Deliver the signal for `exception` raised by ring-3 code whose saved frame
-/// starts at `frame_rsp`. Returns true when a handler was entered.
-pub fn deliver_exception(frame_rsp: u64, exception: Exception) -> bool {
-    let rip_index = exception.rip_index();
-    // Safety: the caller passes the base of the exception frame it saved.
-    let rip = unsafe { regs_from_frame(frame_rsp, rip_index) }.rip;
-    deliver(
-        frame_rsp,
-        rip_index,
-        exception.signal(),
-        exception.info(rip),
-    )
+/// is `frame`. Returns true when a handler was entered.
+pub fn deliver_exception(frame: TrapFrame, exception: Exception) -> bool {
+    deliver(frame, exception.signal(), exception.info(frame.pc()))
 }
 
-fn deliver(frame_rsp: u64, rip_index: usize, sig: u8, info: SigInfo) -> bool {
+/// Enter the handler for `sig` from the fault `frame` (the gate's, rewritten
+/// in place to resume in the handler).
+fn deliver(frame: TrapFrame, sig: u8, info: SigInfo) -> bool {
     let Some((slot, aspace)) = current_info() else {
         return false;
     };
@@ -133,8 +113,7 @@ fn deliver(frame_rsp: u64, rip_index: usize, sig: u8, info: SigInfo) -> bool {
             .as_ref()
             .is_some_and(|task| task.kind == Kind::Native || task.kstack_top == 0)
     };
-    // Safety: the caller passes the base of the exception frame it received.
-    let mut regs = unsafe { regs_from_frame(frame_rsp, rip_index) };
+    let mut regs = frame.user_context();
     // No frame means no handler entry: the caller ends the process.
     let Some(result) = prepare_handler(&regs, sig, &armed, native, slot) else {
         return false;
@@ -143,17 +122,11 @@ fn deliver(frame_rsp: u64, rip_index: usize, sig: u8, info: SigInfo) -> bool {
         slot,
         sig,
         crate::task::trace::Via::Fault { addr: info.addr },
-        regs.rip,
-        regs.rsp,
+        regs.pc(),
+        regs.sp(),
     );
-    regs.rip = result.rip;
-    regs.rsp = result.rsp;
-    regs.rdi = sig as u64;
-    if !native && armed.flags & SA_SIGINFO != 0 {
-        regs.rsi = result.info;
-        regs.rdx = result.ucontext;
-    }
-    // Safety: same frame, now rewritten in place.
-    unsafe { apply_regs_to_frame(frame_rsp, &regs, rip_index) };
+    let rest = (!native && armed.flags & SA_SIGINFO != 0).then_some((result.info, result.ucontext));
+    regs.enter_handler(result.pc, result.sp, sig as u64, rest);
+    frame.set_user_context(&regs);
     true
 }

@@ -5,11 +5,13 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A3 (the address space).** The x86-64 and PC code has a
+**Stage reached: A4 (traps and execution).** The x86-64 and PC code has a
 home, a lint counts what is still outside it, and the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source, the
-interrupt windows, the address-space layout, the kernel's address types and
-the address space itself are neutral interfaces (below).
+interrupt windows, the address-space layout, the kernel's address types,
+the address space itself, the saved frame of every gate, a user register
+set, the first frame of a task and the context switch are neutral
+interfaces (below).
 
 ## The seams so far
 
@@ -27,17 +29,16 @@ costs. Neutral code names only these, never the instruction or the
 | S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()` | the PC drains the i8042 (`input::ps2::service`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff` |
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers |
 | S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes` | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks); `idt.rs` turns the `#PF` error code into a `Fault` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
+| S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the Linux gate `arch::linux::{syscall_context, set_syscall_context, syscall_user_sp, set_user_entry}` | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `linux_frame.rs` (the `syscall` frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp` |
 
 What is not neutral yet, and why:
 
 - `Cpu` itself is still the x86 per-CPU area. Neutral code reads its
   neutral fields (`current`, `preempt`, `window`, `irqoff`, `entry_halt`,
   `ipi`, and since A3 `space`, the published address space); the x86 ones
-  stay where they are until the stage that owns them: `syscall` and the
-  `OFF_*` offsets the entry asm uses (A4), the TSS, GDT and stacks (private
-  to the backend already).
-  `task/switch.rs` still names `percpu::OFF_WINDOW_OPEN` from its asm; it
-  moves under `arch/x86_64/` with the rest of the entry code in A4.
+  stay where they are, private to the backend: `syscall`, the `OFF_*`
+  offsets the entry asm uses (all its users are under `arch/x86_64/` since
+  A4), the TSS, GDT and stacks.
 - `cycles_per_tick` is the counter's frequency as the kernel uses it (one
   100 Hz tick), not a separate `frequency()`: about 35 callers turn it into
   a spin bound, and every backend has a counter with a known rate.
@@ -106,6 +107,19 @@ pointer cases (`hardening_suite/pointer_validation.rs`) cover the copying
 readers and `with_user_bytes`, including a refused range never running its
 closure.
 
+A4 added the trap cases (`arch_contract/trap.rs`): a first frame from
+`new_context` read back through `TrapFrame` and `UserContext`, a handler
+entry written through the frame and read back, a thread's first frame
+(its creator's context, returning 0) and a kernel one, and a restarted
+syscall. The round trip runs a real task: the backend's ring-3 program
+(`tests/x86_64/trap_program.rs`, machine code, so not neutral) holds a known
+value in every register across Linux syscalls, native syscalls and a spin
+the tick preempts, while the kernel sends it `SIGUSR1` every tick; the
+handler checks its three arguments and clobbers every register before
+`rt_sigreturn`. Signals land both at a syscall's return and on a timer
+frame. One task takes 4 entries, the soak six tasks 40 each. A kernel that
+dropped `r12` when it rewrote a syscall's frame fails both cases.
+
 ## The two directories
 
 | Tree | Holds | Named by the rest of the kernel as |
@@ -152,29 +166,29 @@ is not a hit.
 
 The baseline by rule, at each stage:
 
-| Rule | What it matches | A0 | A1 | A2 | A3 |
-|---|---|---|---|---|---|
-| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 | 338 |
-| `crate` | The `x86_64` crate | 286 | 118 | 69 | 30 |
-| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 |
-| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 |
-| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 |
-| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 |
-| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 |
-| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files |
+| Rule | What it matches | A0 | A1 | A2 | A3 | A4 |
+|---|---|---|---|---|---|---|
+| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 | 338 | 101 |
+| `crate` | The `x86_64` crate | 286 | 118 | 69 | 30 | 17 |
+| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 | 199 |
+| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 | 40 |
+| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 | 91 |
+| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 | 11 |
+| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 | 6 |
+| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **465** in 207 files |
 
 And by where they are:
 
-| Tree | A0 hits | A0 files | A1 hits | A1 files | A2 hits | A2 files | A3 hits | A3 files | Removed by |
-|---|---|---|---|---|---|---|---|---|---|
-| `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | Each stage, with the code it tests |
-| `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | A4 (traps, context switch, FPU), A5 (signal frames) |
-| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | A4 (the native gate), A5 (the Linux ABI) |
-| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
-| `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
-| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
-| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
-| `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
+| Tree | A0 hits | A0 files | A1 hits | A1 files | A2 hits | A2 files | A3 hits | A3 files | A4 hits | A4 files | Removed by |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | 180 | 60 | Each stage, with the code it tests |
+| `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | 54 | 3 | A5 (signal frames: `frames.rs`, `harden.rs`; `linux_spawn.rs`'s `Started.rsp`) |
+| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | A5 (the Linux ABI: `procinfo`, `procctl`, `links`, `stat`), A6 (`power.rs`'s port I/O) |
+| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
+| `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
+| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
+| `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
 
 The lint cannot see a page size spelled another way, a `u64` that is really
 a virtual address, or a struct laid out for the x86-64 Linux ABI. The `null`
@@ -193,11 +207,11 @@ moves the suite.
 
 | Suite | Tests | Stage |
 |---|---|---|
-| `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | A4 |
+| `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | moved in A4 |
 | `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | A3, A6 |
 | `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite`, `smp_space_suite` | Per-CPU areas, AP bring-up, IPIs, shootdown | A7 |
 | `timer_suite`, `deadline_suite` (the APIC files) | PIT probe and window, APIC tick and TSC-deadline | A6 (A1 removed their lint hits; they still drive `arch::lapic` and `arch::timer`, which get their interface with the interrupt controller) |
-| `task_suite/{fpu_state,avx_state}`, `signal_suite/{fpstate,xstate}` | `FXSAVE` and `XSAVE` images | A4, A5 |
+| `task_suite/{fpu_state,avx_state}` (moved in A4), `signal_suite/{fpstate,xstate}` | `FXSAVE` and `XSAVE` images | A4, A5 |
 
 **Neutral once rewritten on a seam**: they assert behaviour every backend
 must have and name x86 only to set it up (a `VirtAddr`, a 4096, a saved
@@ -306,6 +320,30 @@ A/B under WHPX on fresh OS volumes, six runs each side alternated, after
 to present, the IPC round trip and throughput, the present and idle context
 switches all within run-to-run noise of A2. The `arch A3` row of
 [`../perf/history.md`](../perf/history.md) is the final tree.
+
+## What A4 changed in behaviour
+
+The stubs are byte-identical (the timer and yield stubs call
+`schedule_gate` instead of `schedule`; it takes the entry lock that
+`schedule` took itself). What differs:
+
+- A saved frame is read through its layout, not a word index the caller
+  passes, so the three that existed (scheduler gates, error-code stubs, the
+  native syscall's 7 words) cannot be confused. The word tables are those
+  of the old code.
+- Signal delivery inside a Linux syscall reads and writes the task's own
+  kernel-stack frame (`syscall_context`, `set_syscall_context`), not the
+  per-CPU snapshot the old `saved_regs_from_stack` mixed in; the snapshot
+  follows the rewrite as it did. A context restored by `rt_sigreturn` with
+  another signal pending carries the restored `rcx`/`r11` into the next
+  frame, as before.
+- `set_syscall_context` sanitises the flags, the one sink the handler entry
+  and `rt_sigreturn` share; the native path does it in
+  `TrapFrame::set_user_context`. `tls::set` asserts a user address in debug
+  builds; `task::set_tls` validates it first, as `fs_base` did.
+- `HANG:LASTTICK` prints `user=0|1` where it printed `cs=`; no
+  tool parses it.
+- `Task.rsp` is `Task.frame`, `Task.fs_base` is `Task.tls`.
 
 ## Perf baseline
 

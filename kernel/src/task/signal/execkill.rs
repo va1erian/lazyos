@@ -73,7 +73,7 @@ pub fn begin_exec(aspace: AddressSpace, me: usize) -> Result<usize, ExecRace> {
                 } else {
                     crate::task::kick::nudge(slot);
                 }
-            } else if frame_is_user(task.rsp, FRAME_RIP_INDEX) {
+            } else if saved_frame(task.frame).user_mode() {
                 if let Some(parent) = process::finish_locked(&mut tasks, slot, EXEC_KILL_STATUS) {
                     parents.push(parent);
                     ended += 1;

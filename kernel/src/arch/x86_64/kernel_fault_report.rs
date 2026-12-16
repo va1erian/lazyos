@@ -14,23 +14,20 @@ use super::pagewalk::{self, LEVELS};
 /// Print the saved general registers and the page walks of `cr2` and `rdi`.
 /// `frame` is the page-fault frame `page_fault_isr` saved (15 registers).
 pub fn print(frame: u64, cr2: u64) {
-    let word = |index: usize| {
-        // SAFETY: `frame` is the saved page-fault frame; the 15 general
-        // registers sit at words 0..15 (r15 first, rax last).
-        unsafe { crate::task::sys::frame_word(frame, index) }
-    };
+    // SAFETY: `frame` is the saved page-fault frame (this function's contract).
+    let regs = unsafe { super::trap::TrapFrame::with_error(frame) }.user_context();
     crate::serial_println!(
         "kernel: regs rax={:#x} rbx={:#x} rcx={:#x} rdx={:#x} rsi={:#x} rdi={:#x} rbp={:#x}",
-        word(14),
-        word(13),
-        word(12),
-        word(11),
-        word(10),
-        word(9),
-        word(8)
+        regs.rax,
+        regs.rbx,
+        regs.rcx,
+        regs.rdx,
+        regs.rsi,
+        regs.rdi,
+        regs.rbp
     );
     print_walk("cr2", cr2);
-    print_walk("rdi", word(9));
+    print_walk("rdi", regs.rdi);
     crate::task::diag::print_kstack_report(frame);
 }
 

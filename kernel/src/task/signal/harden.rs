@@ -14,35 +14,15 @@
 use crate::mem::USER_END;
 
 use super::{
-    current, halt_forever, lf, linux_sigset_to_kernel, terminate_current, UserRegs,
+    current, halt_forever, lf, linux_sigset_to_kernel, terminate_current, UserContext,
     LINUX_FRAME_SIZE, SIGSEGV,
 };
 
 /// Page 0 is never user memory, so a frame cannot legitimately start below it.
 pub(super) const MIN_FRAME_ADDR: u64 = crate::mem::PAGE_SIZE;
 
-const RFLAGS_IF: u64 = 1 << 9;
-/// Bit 1 of RFLAGS always reads as one.
-const RFLAGS_FIXED: u64 = 1 << 1;
-/// The flags user code may change (Linux's `FIX_EFLAGS`): CF PF AF ZF SF TF DF
-/// OF AC RF. IOPL, IF, VM, VIF/VIP, ID and NT are never taken from user memory.
-const USER_FLAGS_MASK: u64 = 0x0001 // CF
-    | 0x0004 // PF
-    | 0x0010 // AF
-    | 0x0040 // ZF
-    | 0x0080 // SF
-    | 0x0100 // TF
-    | 0x0400 // DF
-    | 0x0800 // OF
-    | 0x1_0000 // RF
-    | 0x4_0000; // AC
-
-/// RFLAGS as `sysretq` may safely load them: only user-modifiable bits from
-/// `flags`, interrupts always enabled (so a task can never run with `IF` clear
-/// and starve the single CPU), IOPL zero.
-pub const fn sanitize_rflags(flags: u64) -> u64 {
-    (flags & USER_FLAGS_MASK) | RFLAGS_IF | RFLAGS_FIXED
-}
+/// RFLAGS as a return to user mode may safely load them (`arch::trap`).
+pub use crate::arch::trap::sanitize_flags as sanitize_rflags;
 
 /// Whether `addr` lies in user space (and therefore is canonical).
 pub const fn is_user_addr(addr: u64) -> bool {
@@ -79,9 +59,9 @@ pub fn altstack_top(sp: u64, size: u64) -> Option<u64> {
 /// Make `regs` safe to return to user mode: sanitise the flags and require the
 /// resume address and stack pointer to be user addresses. `false` means the
 /// context must not be resumed.
-pub fn sanitize_regs(regs: &mut UserRegs) -> bool {
+pub fn sanitize_regs(regs: &mut UserContext) -> bool {
     regs.rflags = sanitize_rflags(regs.rflags);
-    is_user_addr(regs.rip) && is_user_addr(regs.rsp)
+    is_user_addr(regs.pc()) && is_user_addr(regs.sp())
 }
 
 /// One word of the frame, or `None` if that user memory is unreadable: an
@@ -94,13 +74,13 @@ pub(super) fn read_word(addr: u64) -> Option<u64> {
 /// entered with (`user_rsp` sits just past `pretcode`). `None` when the frame
 /// address is not a user range or any word of it is unreadable; the values are *not* yet trusted, see
 /// [`sanitize_regs`].
-pub fn parse_frame(user_rsp: u64) -> Option<(UserRegs, u64)> {
+pub fn parse_frame(user_rsp: u64) -> Option<(UserContext, u64)> {
     let frame = user_rsp.checked_sub(8)?;
     if frame < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(frame, LINUX_FRAME_SIZE) {
         return None;
     }
     let mc = frame + lf::MCONTEXT;
-    let regs = UserRegs {
+    let regs = UserContext {
         r8: read_word(mc + lf::R8)?,
         r9: read_word(mc + lf::R9)?,
         r10: read_word(mc + lf::R10)?,
@@ -128,7 +108,7 @@ pub fn parse_frame(user_rsp: u64) -> Option<(UserRegs, u64)> {
 
 /// The registers and mask `rt_sigreturn` may resume with, or `None` for a
 /// forged or unreadable frame.
-pub fn restore_frame(user_rsp: u64) -> Option<(UserRegs, u64)> {
+pub fn restore_frame(user_rsp: u64) -> Option<(UserContext, u64)> {
     let (mut regs, mask) = parse_frame(user_rsp)?;
     sanitize_regs(&mut regs).then_some((regs, mask))
 }
@@ -138,9 +118,9 @@ pub fn restore_frame(user_rsp: u64) -> Option<(UserRegs, u64)> {
 /// resets to the power-on state (as Linux does); a misaligned or unreadable
 /// image is a forged frame (`None`). The image's extended part is used only
 /// when its markers are consistent ([`super::fpframe`]); MXCSR's reserved
-/// bits and the `XSAVE` header are cleaned by [`crate::task::fpu::load`].
+/// bits and the `XSAVE` header are cleaned by [`crate::arch::fpu::load`].
 pub fn restore_fpstate(user_rsp: u64) -> Option<()> {
-    use crate::task::fpu;
+    use crate::arch::fpu;
     let frame = user_rsp.checked_sub(8)?;
     let ptr = read_word(frame + lf::MCONTEXT + lf::FPSTATE)?;
     let me = current();

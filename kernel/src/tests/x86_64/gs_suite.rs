@@ -13,8 +13,8 @@
 //! exception entry must find the kernel's GS to end it. Any entry that
 //! trusted the user's base would fault in ring 0.
 
-use super::*;
 use crate::mem::vma::{Kind as VmaKind, Prot};
+use crate::tests::*;
 
 /// Where the task's code is mapped in its own address space.
 const CODE: u64 = 0x0060_0000;
@@ -313,7 +313,7 @@ pub fn paranoid_gate_restores_a_window_state() -> Result<(), String> {
     Ok(())
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "gs_hostile_user_gs_survives_every_gate",
         hostile_user_gs_survives_every_gate,

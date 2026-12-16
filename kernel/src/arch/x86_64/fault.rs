@@ -9,6 +9,7 @@
 //! the conventional `128 + signal` status. The parent sees `SIGCHLD` and can
 //! `wait` for the status, so the shell or supervisor carries on.
 
+use super::trap::TrapFrame;
 use crate::task::{current, signal};
 
 /// The exception classes a user program can raise.
@@ -97,29 +98,22 @@ pub fn contain(code_segment: u64, fault: Fault, detail: core::fmt::Arguments) {
     end_process(fault, detail, None);
 }
 
-/// [`contain`] for an exception whose stub saved the general registers at
-/// `frame_rsp` (RIP at word `rip_index`): the report then includes the
-/// registers and the user stack (issue #375).
-///
-/// # Safety
-/// `frame_rsp` must point at an exception frame the kernel's own stub saved,
-/// with the layout `regs_from_frame` expects for `rip_index`.
-pub unsafe fn contain_frame(
-    frame_rsp: u64,
-    rip_index: usize,
-    fault: Fault,
-    detail: core::fmt::Arguments,
-) {
-    let regs = signal::regs_from_frame(frame_rsp, rip_index);
-    let code_segment = crate::task::sys::frame_word(frame_rsp, rip_index + 1);
-    if !from_user(code_segment) {
+/// [`contain`] for an exception whose stub saved the general registers in
+/// `frame`: the report then includes the registers and the user stack
+/// (issue #375).
+pub fn contain_frame(frame: TrapFrame, fault: Fault, detail: core::fmt::Arguments) {
+    if !frame.user_mode() {
         return;
     }
-    end_process(fault, detail, Some(&regs));
+    end_process(fault, detail, Some(&frame.user_context()));
 }
 
 /// Print the fatal-fault report, end the process and wait for the scheduler.
-fn end_process(fault: Fault, detail: core::fmt::Arguments, regs: Option<&signal::UserRegs>) -> ! {
+fn end_process(
+    fault: Fault,
+    detail: core::fmt::Arguments,
+    regs: Option<&signal::UserContext>,
+) -> ! {
     let slot = current();
     crate::serial_println!(
         "user: task {} killed by {} ({}), status {}",

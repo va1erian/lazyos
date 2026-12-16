@@ -12,7 +12,7 @@ pub fn register_kernel() {
         aspace: mem::boot_space(),
         kstack_top: 0,
         kstack: None,
-        rsp: 0,
+        frame: 0,
         state: TaskState::Runnable,
         // The multiplexer serves input and painting: an interactive workload.
         // `mux::run` parks it between frames, which bounds its CPU share.
@@ -27,7 +27,7 @@ pub fn register_kernel() {
         sid: KERNEL_TASK,
         exit_status: 0,
         heap_break: 0,
-        fs_base: 0,
+        tls: 0,
         fds: FdTable::standard(),
         cwd: None,
         linux: LinuxExtras::default(),

@@ -24,13 +24,13 @@
 //! `rt_sigreturn` reads the image back from user memory, which a handler (or
 //! an attacker) may have rewritten: a missing or inconsistent marker falls
 //! back to the legacy region with the AVX state reset, and
-//! [`crate::task::fpu::load`] sanitises MXCSR and the header either way.
+//! [`crate::arch::fpu::load`] sanitises MXCSR and the header either way.
 
 use super::frames::{write_u32, write_u64};
 use super::harden::{read_word, MIN_FRAME_ADDR};
 use crate::arch::cpu;
+use crate::arch::fpu::{self, FpState};
 use crate::mem::layout::is_user_range;
-use crate::task::fpu::{self, FpuImage};
 
 /// `FP_XSTATE_MAGIC1`: starts the software bytes of an `XSAVE` frame.
 pub const FP_XSTATE_MAGIC1: u32 = 0x4650_5853;
@@ -54,7 +54,7 @@ pub(super) fn frame_size() -> u64 {
 
 /// Write `fp` and its markers at `addr` (64-byte aligned, `frame_size()`
 /// bytes of the user stack).
-pub(super) fn write(addr: u64, fp: &FpuImage) {
+pub(super) fn write(addr: u64, fp: &FpState) {
     let size = fpu::state_size() as u64;
     for index in 0..size / 8 {
         write_u64(addr + 8 * index, fp.word(index as usize));
@@ -75,7 +75,7 @@ pub(super) fn write(addr: u64, fp: &FpuImage) {
 /// The `XSAVE` area size the frame at `ptr` claims, when its markers are all
 /// consistent with what this kernel can restore; `None` means "treat it as a
 /// plain `FXSAVE` image". `legacy` is the image's first 512 bytes.
-fn claimed_size(ptr: u64, legacy: &FpuImage) -> Option<usize> {
+fn claimed_size(ptr: u64, legacy: &FpState) -> Option<usize> {
     let word = |offset: u64| legacy.word(((SW_BYTES_OFFSET + offset) / 8) as usize);
     let magic1 = word(0) as u32;
     let extended = (word(0) >> 32) as u32;
@@ -98,13 +98,13 @@ fn claimed_size(ptr: u64, legacy: &FpuImage) -> Option<usize> {
 /// for a pointer that cannot be one (misaligned, outside user space) or
 /// memory that cannot be read. The image is not yet trusted: pass it to
 /// [`fpu::load`].
-pub(super) fn read(ptr: u64) -> Option<FpuImage> {
+pub(super) fn read(ptr: u64) -> Option<FpState> {
     let legacy = fpu::LEGACY_SIZE as u64;
     if !ptr.is_multiple_of(16) || ptr < MIN_FRAME_ADDR || !is_user_range(ptr, legacy + MAGIC2_SIZE)
     {
         return None;
     }
-    let mut image = FpuImage::ZERO;
+    let mut image = FpState::ZERO;
     for index in 0..fpu::LEGACY_SIZE / 8 {
         image.set_word(index, read_word(ptr + 8 * index as u64)?);
     }

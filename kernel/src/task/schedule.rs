@@ -3,35 +3,20 @@
 
 use super::*;
 
-/// Context switch: called from the scheduler ISRs with the interrupted `rsp`.
+/// Context switch: called from the scheduler gate (`arch::exec`, which holds
+/// the entry lock around it) with the interrupted frame's base.
 ///
-/// `tick` is 1 from the PIT gate and 0 from the voluntary-reschedule gate
-/// ([`switch::yield_now`]). Only a real tick advances the clock, acknowledges
-/// IRQ0 and charges CPU time (issue #338); deadline expiry and selection run
-/// on both paths.
+/// `tick` is true from the timer gate and false from the voluntary
+/// reschedule ([`switch::yield_now`]). Only a real tick advances the clock,
+/// acknowledges IRQ0 and charges CPU time (issue #338); deadline expiry and
+/// selection run on both paths.
 ///
-/// Returns the `rsp` to resume (the next task's saved context).
-///
-/// The entry lock (`sync::entry`) is taken here on a tick from ring 3 and
-/// inherited from ring 0; it is released iff the frame resumed is ring 3's,
-/// so a switch between two kernel contexts carries it across.
-#[no_mangle]
-pub extern "C" fn schedule(current_rsp: u64, tick: u32) -> u64 {
-    // SAFETY: both are frames the gate saved (or `decide` returns): 15
-    // registers, then RIP and CS.
-    let (rip, cs) = unsafe {
-        (
-            sys::frame_word(current_rsp, 15),
-            sys::frame_word(current_rsp, 16),
-        )
-    };
-    crate::sync::entry::enter(cs, rip);
+/// Returns the frame to resume (the next task's saved context).
+pub fn schedule(current_rsp: u64, tick: bool) -> u64 {
     let started = crate::perf::sched_enter();
     ENTRIES.fetch_add(1, Ordering::Relaxed);
-    let rsp = decide(current_rsp, tick != 0);
+    let rsp = decide(current_rsp, tick);
     crate::perf::sched_exit(started);
-    // SAFETY: as above.
-    crate::sync::entry::leave(unsafe { sys::frame_word(rsp, 16) });
     rsp
 }
 
@@ -89,10 +74,8 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
         // for the kernel, exactly as a masked 8259 line delivers nothing.
         return current_rsp;
     }
-    // SAFETY: `current_rsp` is the frame the gate just saved: 15 registers,
-    // then RIP and CS.
-    let code_segment = unsafe { sys::frame_word(current_rsp, 16) };
-    let quiet = preempt::interrupted_quiet_context(code_segment);
+    let from_user = signal::saved_frame(current_rsp).user_mode();
+    let quiet = preempt::interrupted_quiet_context(from_user);
     let boot_cpu = crate::arch::cpu::id() == 0;
     // Timer periods this entry stands for, for the interval timers' CPU
     // accounting.
@@ -113,19 +96,19 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
         #[cfg(lazyos_tests)]
         harness::note_tick_locks();
     }
-    if tick && diag::tick_finds_table_held(code_segment, current_rsp) {
+    if tick && diag::tick_finds_table_held(from_user, current_rsp) {
         return current_rsp;
     }
     if tick {
         // Interval timers (setitimer/POSIX timers) fire before the table is
         // locked: queueing their signals takes it.
-        itimer_tick(cur, tick_periods, code_segment);
+        itimer_tick(cur, tick_periods, from_user);
     }
     itimer::fire_due_now();
     let mut tasks = TASKS.lock();
     if let Some(task) = tasks[cur].as_mut() {
-        task.rsp = current_rsp;
-        if tick && code_segment & 3 == 3 {
+        task.frame = current_rsp;
+        if tick && from_user {
             task.guard.note_user_tick();
         }
     } else if idle::is_idle(cur) {
@@ -198,8 +181,7 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
     // soft-float): park them before `install` loads the next task's. The
     // idle context has none (it never touches them, nor restores any).
     if !idle::is_idle(cur) {
-        fpu::save(cur);
-        segs::save(cur);
+        crate::arch::exec::save_user_state(cur);
     }
     let rsp = resume(next, cur);
     // Once per entry: `resume` may install more than one pick.
@@ -330,7 +312,7 @@ fn resume(mut next: usize, cur: usize) -> u64 {
 /// context (`task::idle`) runs on the boot table and never enters ring 3.
 fn install(slot: usize) -> u64 {
     let prev = current();
-    let (aspace, kstack_top, rsp, fs_base, prev_runnable) = {
+    let (aspace, kstack_top, rsp, tls, prev_runnable) = {
         let tasks = TASKS.lock();
         let prev_runnable = runnable(&tasks, prev);
         if idle::is_idle(slot) {
@@ -346,8 +328,8 @@ fn install(slot: usize) -> u64 {
             (
                 task.aspace,
                 task.kstack_top,
-                task.rsp,
-                task.fs_base,
+                task.frame,
+                task.tls,
                 prev_runnable,
             )
         }
@@ -364,16 +346,11 @@ fn install(slot: usize) -> u64 {
     // Switch address space and the ring0 stack used for the next user trap.
     mem::switch_to(aspace);
     if kstack_top != 0 {
-        gdt::set_kernel_stack(kstack_top);
-        crate::arch::linux::set_kernel_stack(kstack_top);
+        crate::arch::exec::set_kernel_stack(kstack_top);
     }
-    // Its data segment selectors (before the FS base: loading FS resets it),
-    // then its user thread pointer and floating-point registers.
-    segs::restore(slot);
-    crate::arch::msr::write(crate::arch::msr::IA32_FS_BASE, fs_base);
-    if !idle::is_idle(slot) {
-        fpu::restore(slot);
-    }
+    // Its user CPU state: thread pointer and floating point (an idle
+    // context has no floating-point state of its own).
+    crate::arch::exec::load_user_state(slot, tls, !idle::is_idle(slot));
     rsp
 }
 
@@ -455,12 +432,12 @@ fn charge_window_ticks(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize) {
     super::guard::on_window_ticks(tasks, cur, ticks);
 }
 
-/// A tick landed in the code segment `code_segment` while `cur` was the
+/// A tick landed in user code (`from_user`) or the kernel while `cur` was the
 /// current task: book the period to its process's CPU-time interval timers
 /// (`ITIMER_VIRTUAL` counts ring 3 only; `ITIMER_PROF` both), exactly the
 /// way [`charge_tick`] books the task's own CPU time: a task that is
 /// blocked (the CPU idling in its wait loop) is charged nothing.
-fn itimer_tick(cur: usize, periods: u64, code_segment: u64) {
+fn itimer_tick(cur: usize, periods: u64, from_user: bool) {
     if itimer::cpu_timers_armed() == 0 {
         return;
     }
@@ -474,7 +451,7 @@ fn itimer_tick(cur: usize, periods: u64, code_segment: u64) {
         }
     };
     if let Some(aspace) = aspace {
-        itimer::charge_cpu(aspace, ticks_to_ns(periods.max(1)), code_segment & 3 == 3);
+        itimer::charge_cpu(aspace, ticks_to_ns(periods.max(1)), from_user);
     }
 }
 
@@ -489,5 +466,5 @@ pub fn itimer_changed() {
 /// if `periods` ticks landed in ring 3 (`user`) or ring 0.
 #[cfg(lazyos_tests)]
 pub fn itimer_tick_for_test(periods: u64, user: bool) {
-    itimer_tick(current(), periods, if user { 3 } else { 0 });
+    itimer_tick(current(), periods, user);
 }

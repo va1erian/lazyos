@@ -44,7 +44,6 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
-use crate::arch::gdt;
 use crate::input::keyboard::Key;
 use crate::ipc::credentials;
 use crate::ipc::epoll::Epoll;
@@ -80,7 +79,7 @@ pub use snapshot::{
     fd_read, fd_seek, fd_set_len, fd_size, prepare_fd_write, FileMeta, SnapFile,
 };
 pub mod switch;
-pub mod sys;
+use crate::arch::fpu;
 pub mod trace;
 pub mod wait;
 #[cfg(lazyos_tests)]
@@ -100,8 +99,6 @@ mod fdshare;
 mod fdtable;
 mod fdtypes;
 pub mod forensics;
-pub mod fpu;
-mod fs_base;
 pub mod guard;
 #[cfg(lazyos_tests)]
 pub mod harness;
@@ -123,7 +120,7 @@ mod memstate;
 pub mod nice;
 pub mod oncpu;
 pub mod pollwait;
-mod segs;
+mod tls;
 // `pub(crate)`: the kernel test suite's `percpu_suite` reads the test hooks.
 #[cfg(lazyos_tests)]
 pub(crate) mod preempt;
@@ -164,7 +161,7 @@ pub use schedule::expire_due;
 #[cfg(lazyos_tests)]
 pub use schedule::itimer_tick_for_test;
 #[allow(unused_imports)] // read by the `PERF:ctxsw` report (LAZYOS_PERF=1)
-pub use schedule::{context_switches, departures, scheduler_entries};
+pub use schedule::{context_switches, departures, schedule, scheduler_entries};
 #[cfg(lazyos_tests)]
 pub use schedupdate::sched_snapshot;
 pub use schedupdate::{sched_read, sched_update, SchedTarget, UpdateError};
@@ -172,7 +169,7 @@ pub use spawn::*;
 pub use stats::*;
 pub use waiting::*;
 
-pub use fs_base::{set_fs_base, valid_fs_base};
+pub use tls::{set_tls, valid_tls};
 
 /// Slots: 0 is the kernel (multiplexer), 1.. are user programs/threads.
 ///
@@ -197,8 +194,6 @@ pub const KERNEL_TASK: usize = 0;
 /// scheduler's own frames (`schedule`, `signal::sweep`, 4 KiB each) then sit
 /// on top of ext2's; 32 KiB overflowed there.
 pub(crate) const KSTACK_SIZE: usize = 48 * 1024;
-/// Number of qwords in a bootstrapped user frame (15 regs + RIP/CS/RFLAGS/RSP/SS).
-const FRAME_WORDS: u64 = 20;
 
 /// Which task currently owns the CPU lives in the per-CPU area
 /// (`arch::percpu::Cpu::current`), readable through [`current`] and writable
@@ -308,7 +303,9 @@ pub struct Task {
     /// the kernel task, which runs on the boot stack.
     #[allow(dead_code)] // owned for its `Drop`; the address travels as `kstack_top`
     pub kstack: Option<kstack::KernelStack>,
-    pub rsp: u64,
+    /// The saved context: the base of the frame the scheduler resumes
+    /// (`arch::exec`, an `arch::trap::TrapFrame` in the saved layout).
+    pub frame: u64,
     /// Scheduler-visible state; see [`TaskState`].
     pub state: TaskState,
     /// Scheduling class (issue #58); see [`set_priority`].
@@ -335,8 +332,8 @@ pub struct Task {
     pub exit_status: u64,
     /// Native `sbrk` heap break.
     pub heap_break: u64,
-    /// Linux thread pointer (`%fs` base).
-    pub fs_base: u64,
+    /// The user thread pointer (`arch::tls`).
+    pub tls: u64,
     /// Linux file descriptors and their flags ([`FD_CLOEXEC`]).
     pub fds: FdTable,
     /// Absolute, normalized working directory of the Linux ABI (see [`cwd`]);
@@ -419,11 +416,9 @@ pub(crate) fn kstack_headroom() -> Option<u64> {
     if top == 0 {
         return None;
     }
-    let rsp: u64;
-    // SAFETY: reads the stack pointer into a register; no memory is touched.
-    unsafe { core::arch::asm!("mov {}, rsp", out(reg) rsp, options(nomem, nostack)) };
+    let sp = crate::arch::exec::stack_pointer();
     let bottom = top - KSTACK_SIZE as u64;
-    (bottom..=top).contains(&rsp).then(|| rsp - bottom)
+    (bottom..=top).contains(&sp).then(|| sp - bottom)
 }
 
 /// Enable scheduling; call once the kernel task and user tasks are registered.

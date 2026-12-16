@@ -6,7 +6,7 @@
 //! AVX needs more (issue #822). `CPUID` reports the AVX bit whatever the OS
 //! did, but a VEX-encoded instruction raises `#UD` until `CR4.OSXSAVE` is set
 //! and `XCR0` enables the SSE and AVX state components, and the OS must then
-//! save and restore that state with `XSAVE`/`XRSTOR` ([`crate::task::fpu`]).
+//! save and restore that state with `XSAVE`/`XRSTOR` ([`crate::arch::fpu`]).
 //! [`init`] turns it on when the CPU has `XSAVE` and `AVX` and the area has
 //! the standard layout the per-task buffers are sized for; otherwise the
 //! kernel stays on `FXSAVE` and programs see no `OSXSAVE`, as before.

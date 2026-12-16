@@ -414,7 +414,7 @@ pub(super) fn nap_end() {
 }
 
 /// Whether the interrupt being handled stopped code that holds no kernel
-/// lock: user code (`code_segment` is ring 3) or the current task inside
+/// lock: user code (`from_user`) or the current task inside
 /// `nap`. Call with interrupts off, at the start of an interrupt handler or
 /// a scheduler entry (before anything switches tasks).
 ///
@@ -424,9 +424,9 @@ pub(super) fn nap_end() {
 /// with interrupts on — the kernel task's loop above all — might hold one of
 /// those locks, and the bottom half would then spin on it forever; such an
 /// interrupt leaves the work to the next syscall, tick or mux pass.
-pub fn interrupted_quiet_context(code_segment: u64) -> bool {
+pub fn interrupted_quiet_context(from_user: bool) -> bool {
     let napping = NAPPING
         .get(super::current())
         .is_some_and(|flag| flag.load(Ordering::Relaxed));
-    napping || crate::arch::fault::from_user(code_segment)
+    napping || from_user
 }

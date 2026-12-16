@@ -23,6 +23,7 @@
 use spin::Mutex;
 
 use super::{linuxstate, signal, TaskState, MAX_TASKS, TASKS};
+use crate::arch::exec;
 
 /// Ticks (100 Hz) a task must stay in one kernel invocation, runnable.
 const STUCK_TICKS: u64 = 200;
@@ -98,14 +99,15 @@ fn sample_at(now: u64) {
                 continue;
             }
             let call = crate::latency::irqoff::task_syscall(slot);
-            // SAFETY: `task` is a live task current on no CPU, so
-            // its `rsp` is the frame the scheduler saved and nothing writes
-            // its kernel stack while the table is held with interrupts off.
-            let (krip, saved_user) = unsafe { signal::saved_rip(task.rsp) };
+            // `task` is a live task current on no CPU, so its `frame` is
+            // the one the scheduler saved and nothing writes its kernel
+            // stack while the table is held with interrupts off.
+            let saved = signal::saved_frame(task.frame);
+            let (krip, saved_user) = (saved.pc(), saved.user_mode());
             let (urip, key) = match call {
                 Some((native, nr, entered)) => {
                     // SAFETY: as above; `kstack_top` is this task's.
-                    let (urip, _) = unsafe { signal::outer_user_frame(task.kstack_top, !native) };
+                    let (urip, _) = unsafe { exec::outer_user_pc(task.kstack_top, !native) };
                     (
                         urip,
                         (u64::from(native) << 63) ^ (nr << 40) ^ entered.wrapping_add(2),
@@ -114,7 +116,7 @@ fn sample_at(now: u64) {
                 None if saved_user => (0, 0),
                 None => {
                     // SAFETY: as above.
-                    let (urip, user) = unsafe { signal::outer_user_frame(task.kstack_top, false) };
+                    let (urip, user) = unsafe { exec::outer_user_pc(task.kstack_top, false) };
                     // Interrupted in user mode and switched out by a stub's
                     // `preempt_point` (it is inside `yield_now`): on its way
                     // back, not stuck. Preempted by the timer while it ran

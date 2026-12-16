@@ -68,9 +68,7 @@ fn finish_and_reap_all(slots: &[usize]) -> Result<(), String> {
     Ok(())
 }
 
-mod avx_state;
 mod direction_flag;
-mod fpu_state;
 mod lifecycle;
 mod process_tree;
 mod reclaim;
@@ -80,9 +78,9 @@ mod tick_catchup;
 mod wait_queue;
 mod yield_clock;
 
-pub(super) use avx_state::*;
+pub(super) use super::x86::avx_state::*;
+pub(super) use super::x86::fpu_state::*;
 pub(super) use direction_flag::*;
-pub(super) use fpu_state::*;
 pub(super) use lifecycle::*;
 pub(super) use process_tree::*;
 pub(super) use reclaim::*;

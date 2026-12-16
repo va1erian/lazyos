@@ -134,19 +134,13 @@ fn report(aspace: AddressSpace) -> usize {
                 continue;
             }
             // The kernel stack pointer of a thread inside the kernel.
-            let in_kernel = !frame_is_user(task.rsp, FRAME_RIP_INDEX);
+            let in_kernel = !saved_frame(task.frame).user_mode();
             let stack = if in_kernel && slot != current() {
-                frame_word(task.rsp, FRAME_RIP_INDEX + 3)
+                saved_frame(task.frame).sp()
             } else {
                 0
             };
-            rows.push((
-                slot,
-                tgid,
-                task.state,
-                frame_word(task.rsp, FRAME_RIP_INDEX),
-                stack,
-            ));
+            rows.push((slot, tgid, task.state, saved_frame(task.frame).pc(), stack));
         }
     }
     // Reported, or finished with nothing left alive (a zombie not yet

@@ -8,7 +8,7 @@
 use super::fpstate::{build, fpstate_slot, read_u64, write_u64};
 use super::*;
 use crate::arch::cpu;
-use crate::task::fpu;
+use crate::arch::fpu;
 use crate::task::signal::harden;
 
 const MXCSR_DEFAULT: u32 = 0x1f80;
@@ -80,9 +80,9 @@ pub fn xstate_frame_layout() -> Result<(), String> {
     let fp = read_u64(fpstate_slot(&frame));
     check!(fp % 64 == 0, "fpstate {fp:#x} is not 64-byte aligned");
     check!(
-        fp + fpu::AREA_SIZE as u64 + 4 <= top - 128 && fp >= frame.rsp + 512 - 8,
+        fp + fpu::AREA_SIZE as u64 + 4 <= top - 128 && fp >= frame.sp + 512 - 8,
         "fpstate {fp:#x} overlaps the frame {:#x} or the red zone below {top:#x}",
-        frame.rsp
+        frame.sp
     );
     check!(
         read_u32(fp + SW_BYTES) == signal::FP_XSTATE_MAGIC1,
@@ -137,7 +137,7 @@ pub fn xstate_roundtrip_and_edit() -> Result<(), String> {
     let frame = build(stack.top());
     set_ymm0(&pattern(13));
     let frame = frame?;
-    let ok = harden::restore_fpstate(frame.rsp + 8).is_some();
+    let ok = harden::restore_fpstate(frame.sp + 8).is_some();
     let got = ymm0();
     check!(ok, "a genuine frame was refused");
     check!(got == p, "restored {got:x?}, expected {p:x?}");
@@ -148,7 +148,7 @@ pub fn xstate_roundtrip_and_edit() -> Result<(), String> {
     write_u64(fp + YMM_HI, edited[2]);
     write_u64(fp + YMM_HI + 8, edited[3]);
     set_ymm0(&pattern(15));
-    let ok = harden::restore_fpstate(frame.rsp + 8).is_some();
+    let ok = harden::restore_fpstate(frame.sp + 8).is_some();
     let got = ymm0();
     settle();
     check!(ok, "an edited frame was refused");
@@ -179,7 +179,7 @@ pub fn xstate_forged_areas() -> Result<(), String> {
     let frame = frame?;
     let fp = read_u64(fpstate_slot(&frame));
     let area = fpu::AREA_SIZE as u64;
-    let rsp = frame.rsp + 8;
+    let rsp = frame.sp + 8;
 
     // Restore the frame and report the registers it left, or why not.
     let restore = |what: &str| -> Result<[u64; 4], String> {
@@ -293,7 +293,7 @@ pub fn xstate_fxsave_frame() -> Result<(), String> {
             // SAFETY: loads XMM0 from 16 readable bytes.
             unsafe { core::arch::asm!("xorps xmm0, xmm0", options(nostack, nomem)) };
             check!(
-                harden::restore_fpstate(frame.rsp + 8).is_some(),
+                harden::restore_fpstate(frame.sp + 8).is_some(),
                 "a genuine FXSAVE frame was refused"
             );
             let mut got = [0u64; 2];
@@ -341,7 +341,7 @@ pub fn xstate_soak() -> Result<(), String> {
                 return Err(format!("round {round}: {error}"));
             }
         };
-        let ok = harden::restore_fpstate(frame.rsp + 8).is_some();
+        let ok = harden::restore_fpstate(frame.sp + 8).is_some();
         let got = ymm0();
         if !ok || got != p {
             settle();

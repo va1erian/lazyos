@@ -106,7 +106,7 @@ impl Group {
     pub(super) fn fault(&self, slot: usize, addr: u64) -> Result<bool, String> {
         task::harness::switch_current(slot);
         let frame = task::harness::frame_base(slot).ok_or("no frame")?;
-        Ok(self.in_space(|| signal::deliver_fault(frame, signal::FRAME_RIP_INDEX, addr, 0)))
+        Ok(self.in_space(|| signal::deliver_fault(signal::saved_frame(frame), addr, 0)))
     }
 
     /// The thread-directed signals pending on any member.

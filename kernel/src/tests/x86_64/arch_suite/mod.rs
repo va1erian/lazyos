@@ -2,7 +2,7 @@
 //! `sysretq` return path's selector arithmetic, and locks an IRQ handler also
 //! takes. `cpufreq`: the CPU clock report.
 
-use super::*;
+use crate::tests::*;
 
 mod cpufreq;
 
@@ -188,7 +188,7 @@ pub fn soak_irq_shared_locks() -> Result<(), String> {
     Ok(())
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "arch_syscall_entry_call_alignment",
         syscall_entry_call_alignment,
