@@ -15,6 +15,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// The Linux-only per-task fields (see the module docs).
 #[derive(Clone, Default)]
@@ -209,12 +210,12 @@ pub(crate) fn note_term_signal(tasks: &mut [Option<Task>; MAX_TASKS], slot: usiz
 
 /// Whether `slot` holds a task that has not finished, in address space
 /// `space` (a recycled slot or a reused table is a different process).
-pub fn running_in(slot: usize, space: u64) -> bool {
+pub fn running_in(slot: usize, space: AddressSpace) -> bool {
     TASKS
         .lock()
         .get(slot)
         .and_then(|task| task.as_ref())
-        .is_some_and(|task| task.pml4 == space && task.state != TaskState::Done)
+        .is_some_and(|task| task.aspace == space && task.state != TaskState::Done)
 }
 
 /// The calling task's controlling pseudo-terminal, if any.
@@ -362,11 +363,11 @@ pub fn set_pdeathsig_of(me: usize, sig: u8) {
 
 /// `slot`'s parent-death signal if it still runs in address space `space`
 /// (a recycled slot is another process and has no claim to the signal).
-pub(super) fn pdeathsig_in(slot: usize, space: u64) -> u8 {
+pub(super) fn pdeathsig_in(slot: usize, space: AddressSpace) -> u8 {
     TASKS
         .lock()
         .get(slot)
         .and_then(|task| task.as_ref())
-        .filter(|task| task.pml4 == space && task.state != TaskState::Done)
+        .filter(|task| task.aspace == space && task.state != TaskState::Done)
         .map_or(0, |task| task.linux.pdeathsig)
 }

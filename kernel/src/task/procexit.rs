@@ -25,6 +25,7 @@ use core::fmt;
 use spin::Mutex;
 
 use super::{cpustat, linuxstate, Task, TaskState, KERNEL_TASK, MAX_TASKS};
+use crate::mem::AddressSpace;
 
 /// Exits kept between two reports; a burst past it is counted, not lost silently.
 const EXITS: usize = 64;
@@ -50,13 +51,13 @@ struct Exit {
     sig: u8,
     parent: usize,
     cpu_ticks: u64,
-    pml4: u64,
+    aspace: AddressSpace,
 }
 
-/// Who last sent a signal that can end process `pml4`.
+/// Who last sent a signal that can end process `aspace`.
 #[derive(Clone, Copy)]
 struct Sender {
-    pml4: u64,
+    aspace: AddressSpace,
     sig: u8,
     by: usize,
 }
@@ -80,18 +81,18 @@ static TABLES: Mutex<Tables> = Mutex::new(Tables {
 });
 
 /// Remember that process `by` (a thread-group id; 0: the kernel) sent `sig`,
-/// whose default action ends the process, to address space `pml4`. Call only
+/// whose default action ends the process, to address space `aspace`. Call only
 /// where the signal will in fact end it (not ignored, not caught).
-pub fn note_signal(pml4: u64, sig: u8, by: usize) {
+pub fn note_signal(aspace: AddressSpace, sig: u8, by: usize) {
     crate::arch::irq::without(|| {
         let mut tables = TABLES.lock();
-        let entry = Sender { pml4, sig, by };
+        let entry = Sender { aspace, sig, by };
         // The same (process, signal) again: refresh it in place.
         if let Some(existing) = tables
             .senders
             .iter_mut()
             .flatten()
-            .find(|s| s.pml4 == pml4 && s.sig == sig)
+            .find(|s| s.aspace == aspace && s.sig == sig)
         {
             *existing = entry;
             return;
@@ -143,7 +144,7 @@ pub(super) fn note_exit(tasks: &[Option<Task>; MAX_TASKS], slot: usize, status: 
     let leader = tasks
         .get(tgid)
         .and_then(|l| l.as_ref())
-        .filter(|l| tgid_of(l, tgid) == tgid && l.pml4 == task.pml4);
+        .filter(|l| tgid_of(l, tgid) == tgid && l.aspace == task.aspace);
     let parent_slot = leader.map_or(task.parent, |l| l.parent);
     let parent = tasks
         .get(parent_slot)
@@ -159,15 +160,15 @@ pub(super) fn note_exit(tasks: &[Option<Task>; MAX_TASKS], slot: usize, status: 
         sig,
         parent,
         cpu_ticks,
-        pml4: task.pml4,
+        aspace: task.aspace,
     };
     crate::arch::irq::without(|| {
         let mut tables = TABLES.lock();
         // Whoever signalled this address space is history now: a recycled
         // page table must not inherit the sender.
-        let pml4 = task.pml4;
+        let aspace = task.aspace;
         for sender in tables.senders.iter_mut() {
-            if sender.is_some_and(|s| s.pml4 == pml4 && s.sig != sig) {
+            if sender.is_some_and(|s| s.aspace == aspace && s.sig != sig) {
                 *sender = None;
             }
         }
@@ -244,10 +245,10 @@ pub fn report() {
             // other entry of the address space (`note_exit` kept the one
             // that matters).
             let mut by = None;
-            let pml4 = exit.pml4;
+            let aspace = exit.aspace;
             for sender in tables.senders.iter_mut() {
                 if let Some(s) = *sender {
-                    if s.pml4 == pml4 {
+                    if s.aspace == aspace {
                         if exit.sig != 0 && s.sig == exit.sig {
                             by = Some(s.by);
                         }

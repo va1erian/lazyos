@@ -260,8 +260,8 @@ pub fn kill_group_terminates() -> Result<(), String> {
 
     let mut killed = 0;
     for slot in [root, child, leaf] {
-        let pml4 = task::harness::pml4(slot).ok_or("member without an address space")?;
-        killed += task::signal::terminate_process(pml4, 137);
+        let aspace = task::harness::aspace(slot).ok_or("member without an address space")?;
+        killed += task::signal::terminate_process(aspace, 137);
     }
     check!(killed == 3, "the group kill ended {killed}, expected 3");
     for slot in [root, child, leaf] {

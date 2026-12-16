@@ -68,7 +68,9 @@ fn victim() -> Result<(usize, PhysAddr, u64), String> {
     let elf = service_suite::minimal_elf();
     let slot = task::spawn_linux_child("oomvictim", &elf, &["oomvictim"])
         .map_err(|error| format!("spawn: {error}"))?;
-    let table = PhysAddr::new(task::harness::pml4(slot).ok_or("the child has no address space")?);
+    let table = task::harness::aspace(slot)
+        .ok_or("the child has no address space")?
+        .root();
     let base = process::linux::MMAP_BASE + 0x2000_0000;
     mem::vma::insert(
         table,

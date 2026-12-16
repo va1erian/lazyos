@@ -52,9 +52,7 @@ pub fn dma_lifetime_transfer() -> Result<(), String> {
 
     // The client maps and reads the very frames, then closes them.
     task::harness::switch_current(client);
-    mem::switch_to(PhysAddr::new(
-        task::harness::pml4(client).ok_or("no table")?,
-    ));
+    mem::switch_to(task::harness::aspace(client).ok_or("no table")?.root());
     let message = channels::try_recv(server)
         .map_err(|error| error.message().to_string())?
         .ok_or("the transferred buffer never arrived")?;
@@ -76,9 +74,7 @@ pub fn dma_lifetime_transfer() -> Result<(), String> {
     );
 
     task::harness::switch_current(driver);
-    mem::switch_to(PhysAddr::new(
-        task::harness::pml4(driver).ok_or("no table")?,
-    ));
+    mem::switch_to(task::harness::aspace(driver).ok_or("no table")?.root());
     leave(&fx);
     Ok(())
 }
@@ -101,9 +97,7 @@ pub fn dma_share_only() -> Result<(), String> {
     send_buffer(endpoint, buffer)?;
 
     task::harness::switch_current(client);
-    mem::switch_to(PhysAddr::new(
-        task::harness::pml4(client).ok_or("no table")?,
-    ));
+    mem::switch_to(task::harness::aspace(client).ok_or("no table")?.root());
     let message = channels::try_recv(server)
         .map_err(|error| error.message().to_string())?
         .ok_or("the transferred buffer never arrived")?;
@@ -279,9 +273,7 @@ pub fn dma_client_last_close_quarantines() -> Result<(), String> {
 
     order::reset();
     task::harness::switch_current(client);
-    mem::switch_to(PhysAddr::new(
-        task::harness::pml4(client).ok_or("no table")?,
-    ));
+    mem::switch_to(task::harness::aspace(client).ok_or("no table")?.root());
     close(held)?;
     let events = order::events();
     check!(

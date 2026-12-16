@@ -25,6 +25,7 @@ use alloc::vec::Vec;
 
 use spin::Mutex;
 
+use crate::mem::AddressSpace;
 use crate::task::{self, WaitKind, WakeReason};
 
 /// What a waiter waits on: an address space and a word in it.
@@ -38,7 +39,7 @@ impl Key {
     /// The key of `addr` in the calling task's address space.
     pub(super) fn current(addr: u64) -> Key {
         Key {
-            space: task::pml4_of(task::current()).unwrap_or(0),
+            space: task::aspace_of(task::current()).map_or(0, AddressSpace::raw),
             addr,
         }
     }

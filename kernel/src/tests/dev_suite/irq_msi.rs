@@ -203,7 +203,7 @@ pub fn msi_teardown_vector_in_flight() -> Result<(), String> {
                 "a dead driver's vector stayed allocated"
             );
             leave(&fx);
-            crate::dev::teardown_task(r.slot, 0);
+            crate::dev::teardown_task(r.slot, crate::mem::AddressSpace::NONE);
         } else {
             expect_ok(sys(OP_RELEASE, r.handle, 0, 0, 0), "release")?;
         }

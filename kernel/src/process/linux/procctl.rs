@@ -15,6 +15,7 @@ use super::fd::close_cloexec_fds;
 use super::futex::futex_wake;
 use super::uaccess::write_u32;
 use super::MMAP_BASE;
+use crate::mem::AddressSpace;
 
 /// Free task slots at which a successful `clone` gives the scheduler a tick
 /// before returning, so a burst of thread creation cannot fill the table with
@@ -288,11 +289,11 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     // resume at the new entry. Only now does the table outlive this call, so
     // disarm the guard after installing it.
     crate::mem::switch_to(table);
-    task::set_pml4(table.as_u64());
+    task::set_aspace(AddressSpace::from_root(table));
     task::set_fs_base(0);
     // The new image starts with default x87/SSE registers, not the old one's.
     task::fpu::reset_live(task::current());
-    task::register_bumps(table.as_u64(), started.brk, MMAP_BASE);
+    task::register_bumps(AddressSpace::from_root(table), started.brk, MMAP_BASE);
     crate::arch::linux::set_user_return(started.entry, started.rsp, 0x202);
     guard.commit();
     0
@@ -369,7 +370,7 @@ pub(super) fn sys_exit_group(code: u64) -> u64 {
 pub(super) fn sys_exit(code: u64) -> u64 {
     // Only the last thread of an address space flushes it at exit; the
     // others leave the pages to the thread that does.
-    if task::address_space_users(crate::mem::kernel_table().as_u64()) <= 1 {
+    if task::address_space_users(crate::mem::kernel_space()) <= 1 {
         crate::mem::filemap::flush_table(crate::mem::kernel_table());
     }
     // Robust mutexes the thread still holds become owner-dead.

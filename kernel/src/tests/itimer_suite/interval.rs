@@ -200,7 +200,10 @@ pub fn not_inherited() -> Result<(), String> {
 /// POSIX timers.
 pub fn exec_semantics() -> Result<(), String> {
     fresh()?;
-    let (old, new) = (0x1000_u64, 0x2000_u64);
+    let (old, new) = (
+        crate::mem::AddressSpace::from_raw(0x1000),
+        crate::mem::AddressSpace::from_raw(0x2000),
+    );
     itimer::set_interval(old, 1, Caller::KERNEL, Kind::Real, now(), 5 * NS, 0)
         .map_err(|e| format!("{e:?}"))?;
     itimer::set_interval(old, 1, Caller::KERNEL, Kind::Prof, now(), NS, NS)

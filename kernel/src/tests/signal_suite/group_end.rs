@@ -50,9 +50,9 @@ fn group_end_round(queue: &WaitQueue, end: End, kill_after: bool) -> Result<(), 
             code
         }
         End::Fault => {
-            let pml4 = task::harness::pml4(leader).ok_or("no address space")?;
+            let aspace = task::harness::aspace(leader).ok_or("no address space")?;
             let status = 128 + u64::from(signal::SIGSEGV);
-            signal::terminate_process(pml4, status);
+            signal::terminate_process(aspace, status);
             status
         }
     };
@@ -397,9 +397,9 @@ pub fn stray_wakes_and_init() -> Result<(), String> {
     task::harness::finish(slot, 0);
     while task::reap_child().is_some() {}
 
-    let kernel_pml4 = task::harness::pml4(task::KERNEL_TASK).ok_or("no kernel table")?;
+    let kernel_aspace = task::harness::aspace(task::KERNEL_TASK).ok_or("no kernel table")?;
     check!(
-        signal::terminate_process(kernel_pml4, 137) == 0
+        signal::terminate_process(kernel_aspace, 137) == 0
             && task::harness::state(task::KERNEL_TASK) == Some(TaskState::Runnable),
         "a group kill reached init"
     );

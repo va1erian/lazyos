@@ -124,7 +124,9 @@ pub(super) fn group(n: usize) -> Result<Group, String> {
     fresh()?;
     signal::harness::reset();
     let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
-    let table = PhysAddr::new(task::harness::pml4(leader).ok_or("the leader has no table")?);
+    let table = task::harness::aspace(leader)
+        .ok_or("the leader has no table")?
+        .root();
     process::map_range(table, STACKS, STACKS + (n as u64 + 2) * SPAN).map_err(to_string)?;
     task::harness::switch_current(leader);
     let mut threads = Vec::new();
@@ -138,7 +140,7 @@ pub(super) fn group(n: usize) -> Result<Group, String> {
     };
     for (index, slot) in group.members().into_iter().enumerate() {
         check!(
-            task::harness::pml4(slot) == Some(table.as_u64()),
+            task::harness::aspace(slot) == Some(crate::mem::AddressSpace::from_root(table)),
             "member {slot} does not share the leader's table"
         );
         check!(

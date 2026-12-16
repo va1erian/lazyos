@@ -62,6 +62,7 @@ use spin::Mutex;
 use super::signal;
 use super::timerq::TimerQueue;
 use super::MAX_TASKS;
+use crate::mem::AddressSpace;
 
 /// Slots for the three interval timers of every process that can exist (a
 /// process holds at least one task): `alarm` and `setitimer` never fail for
@@ -162,7 +163,7 @@ struct Timer {
     used: bool,
     armed: bool,
     kind: Kind,
-    pml4: u64,
+    aspace: AddressSpace,
     /// POSIX timer id, unique inside the process.
     id: i32,
     notify: Notify,
@@ -195,7 +196,7 @@ impl Timer {
         used: false,
         armed: false,
         kind: Kind::Real,
-        pml4: 0,
+        aspace: AddressSpace::NONE,
         id: 0,
         notify: Notify::Process,
         signo: 0,
@@ -304,14 +305,14 @@ impl Table {
         }
     }
 
-    fn find(&self, pml4: u64, kind: Kind, id: i32) -> Option<usize> {
+    fn find(&self, aspace: AddressSpace, kind: Kind, id: i32) -> Option<usize> {
         let pool = Self::pool(kind);
         let start = pool.start;
         self.timers[pool]
             .iter()
             .position(|timer| {
                 timer.used
-                    && timer.pml4 == pml4
+                    && timer.aspace == aspace
                     && timer.kind == kind
                     && (kind != Kind::Posix || timer.id == id)
             })
@@ -385,11 +386,11 @@ fn changed() {
     super::schedule::itimer_changed();
 }
 
-/// `setitimer`/`alarm`: set process `pml4`'s interval timer `kind` to expire
+/// `setitimer`/`alarm`: set process `aspace`'s interval timer `kind` to expire
 /// in `value_ns` (zero disarms) and then every `interval_ns`, as thread
 /// `owner`. Returns what the timer held before.
 pub fn set_interval(
-    pml4: u64,
+    aspace: AddressSpace,
     owner: usize,
     caller: Caller,
     kind: Kind,
@@ -398,7 +399,7 @@ pub fn set_interval(
     interval_ns: u64,
 ) -> Result<Reading, Error> {
     let old = with_table(|table| -> Result<Reading, Error> {
-        let existing = table.find(pml4, kind, 0);
+        let existing = table.find(aspace, kind, 0);
         let old = existing.map_or(Reading::default(), |i| table.timers[i].reading(now_ns));
         if value_ns == 0 {
             if let Some(index) = existing {
@@ -410,7 +411,7 @@ pub fn set_interval(
             Some(index) => index,
             None => table.alloc(Timer {
                 kind,
-                pml4,
+                aspace,
                 owner,
                 signo: match kind {
                     Kind::Real => signal::SIGALRM,
@@ -439,23 +440,23 @@ pub fn set_interval(
 }
 
 /// `getitimer`: the remaining time and interval of `kind` (zeros when unset).
-pub fn get_interval(pml4: u64, kind: Kind, now_ns: u64) -> Reading {
+pub fn get_interval(aspace: AddressSpace, kind: Kind, now_ns: u64) -> Reading {
     with_table(|table| {
         table
-            .find(pml4, kind, 0)
+            .find(aspace, kind, 0)
             .map_or(Reading::default(), |i| table.timers[i].reading(now_ns))
     })
 }
 
-/// Delete every timer of process `pml4` (the last thread left, or its
+/// Delete every timer of process `aspace` (the last thread left, or its
 /// address space is freed).
-pub fn forget(pml4: u64) {
+pub fn forget(aspace: AddressSpace) {
     if IN_USE.load(Ordering::Relaxed) == 0 {
         return;
     }
     with_table(|table| {
         for index in 0..MAX_TIMERS {
-            if table.timers[index].used && table.timers[index].pml4 == pml4 {
+            if table.timers[index].used && table.timers[index].aspace == aspace {
                 table.free(index);
             }
         }
@@ -465,20 +466,20 @@ pub fn forget(pml4: u64) {
 /// `execve` moved a process from address space `old` to `new`: the interval
 /// timers carry over, POSIX timers are deleted (POSIX.1: `exec` removes
 /// them).
-pub fn exec(old: u64, new: u64) {
+pub fn exec(old: AddressSpace, new: AddressSpace) {
     if IN_USE.load(Ordering::Relaxed) == 0 {
         return;
     }
     with_table(|table| {
         for index in 0..MAX_TIMERS {
             let timer = table.timers[index];
-            if !timer.used || timer.pml4 != old {
+            if !timer.used || timer.aspace != old {
                 continue;
             }
             if timer.kind == Kind::Posix {
                 table.free(index);
             } else {
-                table.timers[index].pml4 = new;
+                table.timers[index].aspace = new;
             }
         }
     });

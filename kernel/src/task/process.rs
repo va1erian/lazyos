@@ -254,17 +254,17 @@ fn drop_timers_if_last(tasks: &[Option<Task>; MAX_TASKS], slot: usize) {
     if super::itimer::in_use() == 0 {
         return;
     }
-    let Some(pml4) = tasks[slot].as_ref().map(|task| task.pml4) else {
+    let Some(aspace) = tasks[slot].as_ref().map(|task| task.aspace) else {
         return;
     };
     let others = tasks.iter().enumerate().any(|(other, task)| {
         other != slot
             && task
                 .as_ref()
-                .is_some_and(|task| task.pml4 == pml4 && task.state != TaskState::Done)
+                .is_some_and(|task| task.aspace == aspace && task.state != TaskState::Done)
     });
     if !others {
-        super::itimer::forget(pml4);
+        super::itimer::forget(aspace);
     }
 }
 

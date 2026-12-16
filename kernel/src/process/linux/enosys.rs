@@ -11,6 +11,7 @@
 
 use spin::Mutex;
 
+use crate::mem::AddressSpace;
 use crate::task;
 
 /// Ticks (100 Hz) between two count lines.
@@ -22,7 +23,7 @@ const ENTRIES: usize = 64;
 #[derive(Clone, Copy)]
 struct Entry {
     /// The address space (a recycled one is told apart by `comm`).
-    pml4: u64,
+    aspace: AddressSpace,
     comm: [u8; 16],
     nr: u64,
     /// `futex` operation and the like; `u64::MAX` for none.
@@ -51,7 +52,7 @@ static TABLE: Mutex<Table> = Mutex::new(Table {
 pub(super) fn note(nr: u64, sub: u64) {
     let me = task::current();
     let (comm, _) = task::linuxstate::comm(me);
-    let Some(pml4) = task::pml4_of(me) else {
+    let Some(aspace) = task::aspace_of(me) else {
         return;
     };
     let first = {
@@ -60,7 +61,7 @@ pub(super) fn note(nr: u64, sub: u64) {
             .entries
             .iter_mut()
             .flatten()
-            .find(|e| e.pml4 == pml4 && e.nr == nr && e.sub == sub && e.comm == comm)
+            .find(|e| e.aspace == aspace && e.nr == nr && e.sub == sub && e.comm == comm)
         {
             Some(entry) => {
                 entry.count += 1;
@@ -77,7 +78,7 @@ pub(super) fn note(nr: u64, sub: u64) {
                         victim
                     });
                 table.entries[slot] = Some(Entry {
-                    pml4,
+                    aspace,
                     comm,
                     nr,
                     sub,
@@ -161,13 +162,13 @@ pub fn reset_for_test() {
 #[cfg(lazyos_tests)]
 pub fn counts_for_test(nr: u64, sub: u64) -> Option<(u64, u64)> {
     let me = task::current();
-    let pml4 = task::pml4_of(me)?;
+    let aspace = task::aspace_of(me)?;
     let table = TABLE.lock();
     table
         .entries
         .iter()
         .flatten()
-        .find(|e| e.pml4 == pml4 && e.nr == nr && e.sub == sub)
+        .find(|e| e.aspace == aspace && e.nr == nr && e.sub == sub)
         .map(|e| (e.count, e.printed))
 }
 

@@ -34,11 +34,12 @@ use super::ops::release_va;
 use super::report::{self, reason};
 use super::syscall::quiesce;
 use super::{table, DeviceId};
+use crate::mem::AddressSpace;
 
 /// Release `id`'s claim on behalf of `actor`. `live_table` is the page table the
 /// caller currently runs in (or the dying task's): mappings recorded against
 /// another table are not walked, since that table may already be gone.
-pub fn release_claim(id: DeviceId, actor: usize, why: u32, live_table: u64) {
+pub fn release_claim(id: DeviceId, actor: usize, why: u32, live_table: AddressSpace) {
     // Out of interrupt delivery first, so no message is posted for a claim
     // that is being torn down.
     let detached = CLAIMS.lock().detach(id);
@@ -86,10 +87,10 @@ pub fn release_claim(id: DeviceId, actor: usize, why: u32, live_table: u64) {
 }
 
 /// Remove every BAR mapping of `claim`; returns the bytes to uncharge.
-fn unmap_all(claim: &Claim, live_table: u64) -> u64 {
+fn unmap_all(claim: &Claim, live_table: AddressSpace) -> u64 {
     let mut bytes = 0;
     for mapping in claim.maps.iter().flatten() {
-        if mapping.table == live_table {
+        if mapping.table == live_table.raw() {
             mmio::unmap_mmio(
                 PhysAddr::new(mapping.table),
                 mapping.va,
@@ -106,7 +107,7 @@ fn unmap_all(claim: &Claim, live_table: u64) -> u64 {
 /// Release every claim task `slot` holds. Called first by
 /// [`crate::ipc::teardown_task`], before the task's handle table and address
 /// space go away; `table` is the task's PML4.
-pub fn teardown_task(slot: usize, table: u64) {
+pub fn teardown_task(slot: usize, table: AddressSpace) {
     // The slot is about to be reused: a stale exit mark must not silence or
     // release its next owner's claims.
     EXITED.clear(slot);
@@ -182,7 +183,7 @@ pub fn release_exited() {
     }
     for slot in RELEASE.take().iter() {
         // An empty slot was already reaped, and its teardown released all.
-        let Some(table) = crate::task::pml4_of(slot) else {
+        let Some(table) = crate::task::aspace_of(slot) else {
             continue;
         };
         let (ids, count) = CLAIMS.lock().owned_by(slot);

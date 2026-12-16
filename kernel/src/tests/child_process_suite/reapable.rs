@@ -140,10 +140,10 @@ pub fn group_exit_status_reaches_a_zombie_leader() -> Result<(), String> {
         let thread = task::spawn_thread("group-thread", process::USER_STACK_TOP, 0, 0)
             .map_err(String::from)?;
         here(KERNEL_TASK);
-        let pml4 = task::harness::pml4(child).ok_or("pml4")?;
+        let aspace = task::harness::aspace(child).ok_or("aspace")?;
         task::harness::finish(child, 0);
         if group_status == 3 {
-            signal::terminate_process(pml4, group_status);
+            signal::terminate_process(aspace, group_status);
         } else {
             send_as_kernel(thread, signal::SIGKILL)?;
         }
@@ -181,7 +181,7 @@ pub fn exec_from_the_last_thread() -> Result<(), String> {
         "the thread's pid is not the leader's"
     );
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    task::set_pml4(table.as_u64());
+    task::set_aspace(crate::mem::AddressSpace::from_root(table));
     check!(
         task::linuxstate::tgid() == child,
         "the exec changed the pid to {}",
@@ -232,9 +232,9 @@ pub fn kill_group_with_a_zombie_leader() -> Result<(), String> {
         task::process::pgid_of(thread) == task::process::pgid_of(child),
         "the thread left its group"
     );
-    let pml4 = task::harness::pml4(child).ok_or("no address space")?;
+    let aspace = task::harness::aspace(child).ok_or("no address space")?;
     check!(
-        signal::terminate_process(pml4, 137) == 1,
+        signal::terminate_process(aspace, 137) == 1,
         "the group kill should have ended the one live thread"
     );
     check!(

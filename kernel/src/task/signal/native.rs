@@ -25,15 +25,15 @@ use super::*;
 /// calls: a handler stops the scan (it runs through [`deliver_linux`] on a
 /// Linux syscall's return), a default-fatal signal ends the task here.
 pub fn native_fatal_pending(slot: usize) -> Option<u8> {
-    let (pml4, _) = slot_info(slot)?;
-    while let Some((sig, disposition)) = next_deliverable(pml4, slot) {
+    let (aspace, _) = slot_info(slot)?;
+    while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
         match (disposition, default_action(sig)) {
             (Disposition::Default, DefaultAction::Term | DefaultAction::Core) => {
                 return Some(sig);
             }
             (Disposition::Ignore, _)
             | (Disposition::Default, DefaultAction::Ignore | DefaultAction::Cont) => {
-                clear_pending(pml4, slot, sig);
+                clear_pending(aspace, slot, sig);
             }
             // A stop, or a handler a native task cannot have installed: the
             // scheduler's sweep owns those.
@@ -74,12 +74,12 @@ pub fn deliver_native() {
     if slot == KERNEL_TASK {
         return;
     }
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return;
     };
     loop {
         if let Some(sig) = native_fatal_pending(slot) {
-            exit_group(pml4, 128 + sig as u64);
+            exit_group(aspace, 128 + sig as u64);
         }
         // A default stop is acted on here too, as `deliver_linux` does: a
         // native service (or an xui app idle in `recv`) whose boundary is this
@@ -87,9 +87,9 @@ pub fn deliver_native() {
         // only stops it if it catches it in user mode). `stop_process` leaves
         // the stop pending for the process and parks this thread; a `SIGKILL`
         // while stopped ends it on the next turn of the loop.
-        match next_deliverable(pml4, slot) {
+        match next_deliverable(aspace, slot) {
             Some((sig, Disposition::Default)) if default_action(sig) == DefaultAction::Stop => {
-                stop_process(pml4);
+                stop_process(aspace);
                 wait_continued();
             }
             _ => return,

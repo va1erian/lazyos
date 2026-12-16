@@ -80,9 +80,8 @@ pub fn segv_code(error: u64, in_vma: bool) -> i32 {
 /// Returns true when a handler was entered: the caller resumes the faulting
 /// task at the handler instead of ending it.
 pub fn deliver_fault(frame_rsp: u64, rip_index: usize, fault_addr: u64, error: u64) -> bool {
-    let in_vma = current_info().is_some_and(|(_, pml4)| {
-        crate::mem::vma::find(crate::mem::PhysAddr::new(pml4), fault_addr).is_some()
-    });
+    let in_vma = current_info()
+        .is_some_and(|(_, aspace)| crate::mem::vma::find(aspace.root(), fault_addr).is_some());
     deliver(
         frame_rsp,
         rip_index,
@@ -106,14 +105,14 @@ pub fn deliver_exception(frame_rsp: u64, exception: Exception) -> bool {
 }
 
 fn deliver(frame_rsp: u64, rip_index: usize, sig: u8, info: SigInfo) -> bool {
-    let Some((slot, pml4)) = current_info() else {
+    let Some((slot, aspace)) = current_info() else {
         return false;
     };
     // A synchronous fault cannot wait for an unblock: the instruction would
     // just fault again. Linux force-kills instead, and so do we.
     // The fault belongs to this thread: its mask decides, and the signal
     // waits in (and is taken from) its own pending set.
-    let deliverable = with_both(pml4, slot, |state, thread| {
+    let deliverable = with_both(aspace, slot, |state, thread| {
         let deliverable = matches!(state.actions[sig as usize], Disposition::Handler { .. })
             && thread.blocked & bit(sig) == 0;
         if deliverable {
@@ -125,7 +124,7 @@ fn deliver(frame_rsp: u64, rip_index: usize, sig: u8, info: SigInfo) -> bool {
     if !deliverable {
         return false;
     }
-    let Some(armed) = arm_handler(pml4, slot, sig) else {
+    let Some(armed) = arm_handler(aspace, slot, sig) else {
         return false;
     };
     let native = {

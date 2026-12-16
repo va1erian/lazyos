@@ -161,7 +161,7 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
         Err(error) => {
             free_frame(frame);
             if let Some((uid, bytes)) = charged {
-                crate::quota::release_space(uid, table.as_u64(), bytes);
+                crate::quota::release_space(uid, AddressSpace::from_root(table), bytes);
             }
             // A page-table frame the allocator could not give is the same
             // shortage as a data frame; anything else is a bad request.
@@ -181,7 +181,7 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
 /// report of `mem::oom`). Allocates nothing that can fail the fault.
 fn charge_reserved(table: PhysAddr, bytes: u64) -> Option<u32> {
     let uid = crate::ipc::credentials::of(crate::task::current()).uid;
-    crate::quota::charge_space(uid, table.as_u64(), bytes)
+    crate::quota::charge_space(uid, AddressSpace::from_root(table), bytes)
         .ok()
         .map(|()| uid)
 }

@@ -1,6 +1,7 @@
 //! Per-address-space user-memory charges, so teardown refunds the right uid.
 
 use super::{charge, release, QuotaError, Resource};
+use crate::mem::AddressSpace;
 use alloc::vec::Vec;
 use spin::Mutex;
 
@@ -13,7 +14,7 @@ use spin::Mutex;
 /// the uid that was actually charged even if the task's identity changed since.
 /// `SPACES` is a leaf lock taken after `QUOTAS` is released, never nested in it.
 struct SpaceCharge {
-    table: u64,
+    table: AddressSpace,
     uid: u32,
     bytes: u64,
 }
@@ -31,8 +32,8 @@ static SPACES: Mutex<Vec<SpaceCharge>> = Mutex::new(Vec::new());
 /// it when that space is freed, and a release could wrongly drain whatever
 /// space happened to be active. A slot with no task yet (a narrow window
 /// during spawn) falls back to the active table, matching the old behaviour.
-fn space_of(slot: usize) -> u64 {
-    crate::task::pml4_of(slot).unwrap_or_else(|| crate::mem::kernel_table().as_u64())
+fn space_of(slot: usize) -> AddressSpace {
+    crate::task::aspace_of(slot).unwrap_or_else(crate::mem::kernel_space)
 }
 
 /// Charge `delta` bytes of user memory to `slot`'s uid and record it against
@@ -47,7 +48,7 @@ fn charge_user_memory(slot: usize, delta: u64) -> Result<(), QuotaError> {
 /// the loader charges a program's segments to the uid that will run it while
 /// the new space is still being built (issue #265). Freeing the table
 /// ([`forget_address_space`], called by `mem::free_user_table`) refunds it.
-pub fn charge_space(uid: u32, table: u64, delta: u64) -> Result<(), QuotaError> {
+pub fn charge_space(uid: u32, table: AddressSpace, delta: u64) -> Result<(), QuotaError> {
     charge(uid, Resource::UserMemory, delta)?;
     let mut spaces = SPACES.lock();
     match spaces
@@ -84,7 +85,7 @@ pub fn charge_space(uid: u32, table: u64, delta: u64) -> Result<(), QuotaError> 
 /// runs it. Unlike [`release_for_slot`] it takes no task lock and allocates
 /// nothing: the page-fault path undoes a charge with it when no frame was
 /// left to give.
-pub fn release_space(uid: u32, table: u64, delta: u64) {
+pub fn release_space(uid: u32, table: AddressSpace, delta: u64) {
     let mut taken = 0;
     {
         let mut spaces = SPACES.lock();
@@ -137,7 +138,7 @@ fn release_user_memory(slot: usize, delta: u64) {
 /// Give back every user-memory byte the address space `table` still holds a
 /// charge for. Called when the space is freed (last user reaped), so a task
 /// that exits without unmapping cannot strand its uid's quota.
-pub fn forget_address_space(table: u64) {
+pub fn forget_address_space(table: AddressSpace) {
     let mut freed: Vec<(u32, u64)> = Vec::new();
     {
         let mut spaces = SPACES.lock();

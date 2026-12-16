@@ -5,7 +5,7 @@
 //!
 //! * state is split the way POSIX threads split it (issue #772, [`registry`]):
 //!   dispositions and the shared pending set of process-directed signals are
-//!   **per process**, keyed by the address space (`pml4`; tasks that share one
+//!   **per process**, keyed by the address space (`aspace`; tasks that share one
 //!   are threads of one process); the blocked mask, the pending set of
 //!   thread-directed signals (`tkill`/`tgkill`, faults) and the alternate
 //!   stack are **per thread**, keyed by the task slot. A process-directed
@@ -46,6 +46,7 @@ use super::{
     current, process, wake_task_with, Kind, Task, TaskState, WaitKind, WakeReason, KERNEL_TASK,
     MAX_TASKS, NEEDS_REDRAW, TASKS,
 };
+use crate::mem::AddressSpace;
 use crate::user_ptr;
 
 mod access;
@@ -183,30 +184,34 @@ fn lowest_signal(mask: u64) -> Option<u8> {
     }
 }
 
-/// The `(pml4, kind)` of a live slot.
-fn slot_info(slot: usize) -> Option<(u64, Kind)> {
+/// The `(aspace, kind)` of a live slot.
+fn slot_info(slot: usize) -> Option<(AddressSpace, Kind)> {
     let tasks = TASKS.lock();
     tasks
         .get(slot)
         .and_then(|task| task.as_ref())
-        .map(|task| (task.pml4, task.kind))
+        .map(|task| (task.aspace, task.kind))
 }
 
-/// The `(slot, pml4)` of the current task.
-fn current_info() -> Option<(usize, u64)> {
+/// The `(slot, aspace)` of the current task.
+fn current_info() -> Option<(usize, AddressSpace)> {
     let slot = current();
-    slot_info(slot).map(|(pml4, _)| (slot, pml4))
+    slot_info(slot).map(|(aspace, _)| (slot, aspace))
 }
 
 /// The thread group id of a slot: Linux reports the leader's pid, and LazyOS
 /// pids are slots, so the group is identified by the lowest occupied slot that
 /// shares the address space (the leader spawned before any thread).
 pub fn tgid_of(slot: usize) -> usize {
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return slot;
     };
     let tasks = TASKS.lock();
     (0..MAX_TASKS)
-        .find(|&index| tasks[index].as_ref().is_some_and(|task| task.pml4 == pml4))
+        .find(|&index| {
+            tasks[index]
+                .as_ref()
+                .is_some_and(|task| task.aspace == aspace)
+        })
         .unwrap_or(slot)
 }

@@ -174,10 +174,10 @@ fn child_block(slot: usize, which: u64) -> Vec<u8> {
 /// `slot`, read through its own page table.
 fn linux_start_stack(slot: usize) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>), String> {
     let rsp = task::harness::frame_regs(slot).ok_or("no frame")?.rsp;
-    let pml4 = task::harness::pml4(slot).ok_or("no address space")?;
+    let aspace = task::harness::aspace(slot).ok_or("no address space")?;
     // `kernel_table` reads CR3, so take it before switching away.
     let kernel = mem::kernel_table();
-    mem::switch_to(PhysAddr::new(pml4));
+    mem::switch_to(aspace.root());
     // SAFETY: the child's table is installed; its start stack (argc, the
     // argv and envp pointer arrays and their strings) was mapped and written
     // by the loader, and `read_strings` stops at each array's NULL.

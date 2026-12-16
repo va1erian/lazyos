@@ -185,7 +185,7 @@ impl Drop for Fixture {
         mem::switch_to(self.kernel_table);
         task::harness::switch_current(task::KERNEL_TASK);
         for slot in 1..task::MAX_TASKS {
-            crate::dev::teardown_task(slot, 0);
+            crate::dev::teardown_task(slot, crate::mem::AddressSpace::NONE);
         }
         for line in [LINE_A, LINE_B, LINE_C] {
             irq::unregister_kernel(line);
@@ -214,9 +214,9 @@ pub fn spawn_driver(cred: Cred) -> Result<usize, String> {
 
 /// Make `slot` the current task, running in its own address space.
 pub fn enter(slot: usize) -> Result<(), String> {
-    let table = task::harness::pml4(slot).ok_or("the task has no address space")?;
+    let table = task::harness::aspace(slot).ok_or("the task has no address space")?;
     task::harness::switch_current(slot);
-    mem::switch_to(PhysAddr::new(table));
+    mem::switch_to(table.root());
     Ok(())
 }
 

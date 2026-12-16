@@ -8,10 +8,10 @@ use super::*;
 
 /// Run as `slot`, on its own page tables.
 fn enter(slot: usize) -> Result<PhysAddr, String> {
-    let table = task::harness::pml4(slot).ok_or("the task has no address space")?;
+    let table = task::harness::aspace(slot).ok_or("the task has no address space")?;
     task::harness::switch_current(slot);
-    mem::switch_to(PhysAddr::new(table));
-    Ok(PhysAddr::new(table))
+    mem::switch_to(table.root());
+    Ok(table.root())
 }
 
 /// Back on the kernel task and its table.
@@ -45,7 +45,9 @@ pub fn buffer_window_private_per_address_space() -> Result<(), String> {
         "the creator's own table has no leaf for its buffer"
     );
     let child = task::spawn_fork().map_err(String::from)?;
-    let child_table = PhysAddr::new(task::harness::pml4(child).ok_or("the child has no table")?);
+    let child_table = task::harness::aspace(child)
+        .ok_or("the child has no table")?
+        .root();
     check!(
         mem::pte_chain(child_table, va)[0] == 0,
         "a spawned child inherited its parent's shared-buffer window: {:x?}",

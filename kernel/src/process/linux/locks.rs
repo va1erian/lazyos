@@ -33,6 +33,7 @@ use crate::task::{self, Fd, SnapFile, WaitKind, WakeReason};
 use crate::user_ptr;
 
 use super::errno::{err, EAGAIN, EBADF, EFAULT, EINTR, EINVAL, EOVERFLOW};
+use crate::mem::AddressSpace;
 
 /// Lock waiters; every unlock (and the periodic re-check) wakes them all.
 static WAITERS: WaitQueue = WaitQueue::new(WaitKind::Poll);
@@ -53,7 +54,7 @@ enum Owner {
     /// A thread group: its leader's slot and address space.
     Process {
         slot: usize,
-        space: u64,
+        space: AddressSpace,
     },
     /// An open file description.
     Snap(Weak<SnapFile>),
@@ -217,7 +218,7 @@ fn this_process() -> Owner {
     let slot = task::linuxstate::tgid();
     Owner::Process {
         slot,
-        space: task::pml4_of(slot).unwrap_or(0),
+        space: task::aspace_of(slot).unwrap_or(AddressSpace::NONE),
     }
 }
 

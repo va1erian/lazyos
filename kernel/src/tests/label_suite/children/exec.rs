@@ -86,9 +86,11 @@ fn elf_of(code: &[u8]) -> Vec<u8> {
 fn spawn_peer(cred: Cred) -> Result<usize, String> {
     let slot = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
     credentials::set(slot, cred);
-    let pml4 = crate::mem::PhysAddr::new(task::harness::pml4(slot).ok_or("the peer has no table")?);
+    let aspace = task::harness::aspace(slot)
+        .ok_or("the peer has no table")?
+        .root();
     let pages = process::map_range_kind(
-        pml4,
+        aspace,
         PEER_CODE,
         PEER_CODE + 4096,
         Prot::READ | Prot::WRITE | Prot::EXEC,

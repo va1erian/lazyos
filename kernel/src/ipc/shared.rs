@@ -43,6 +43,7 @@ use crate::ipc::credentials;
 use crate::ipc::handles::{self, rights, HandleKind};
 use crate::mem;
 use crate::mem::vma::Prot;
+use crate::mem::AddressSpace;
 use crate::quota::{self, Resource};
 use crate::task;
 
@@ -291,7 +292,7 @@ pub fn close_owned_for_task(slot: usize, object_id: u64, unmap: bool) -> bool {
 /// left in the registry would otherwise be unmapped later through a freed (and
 /// possibly reused) page-table frame, and the frames it references would be
 /// released twice.
-pub fn teardown_task(slot: usize, table: u64, table_shared: bool) {
+pub fn teardown_task(slot: usize, table: AddressSpace, table_shared: bool) {
     for (handle, entry) in handles::entries_for_task(slot) {
         if entry.kind == HandleKind::Buffer {
             let _ = close_for(slot, handle, !table_shared);
@@ -317,14 +318,14 @@ pub fn teardown_task(slot: usize, table: u64, table_shared: bool) {
 /// replaced. Their handles keep their frame references and close later
 /// without a mapping to undo, instead of unmapping through a freed (and
 /// possibly reused) page-table frame.
-pub fn forget_table(table: u64) {
+pub fn forget_table(table: AddressSpace) {
     unmap_table(&mut REGISTRY.lock(), table);
 }
 
-fn unmap_table(registry: &mut Registry, table: u64) {
+fn unmap_table(registry: &mut Registry, table: AddressSpace) {
     for index in 0..registry.buffers.len() {
         let buffer = &mut registry.buffers[index];
-        while let Some(at) = buffer.mappings.iter().position(|m| m.table == table) {
+        while let Some(at) = buffer.mappings.iter().position(|m| m.table == table.raw()) {
             let mapping = buffer.mappings.remove(at);
             unmap_mapping(&mapping, buffer.size);
         }

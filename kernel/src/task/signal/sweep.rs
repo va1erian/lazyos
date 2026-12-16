@@ -14,6 +14,7 @@
 //! exactly where Linux delivers.
 
 use super::*;
+use crate::mem::AddressSpace;
 use crate::mem::PAGE_SIZE;
 use crate::task::trace;
 
@@ -48,7 +49,7 @@ const NO_FINISH: SweepFinish = SweepFinish {
 };
 
 /// Apply default actions to every runnable task whose saved frame is a user
-/// frame, and handler frames to those whose table is `active_pml4` (the one
+/// frame, and handler frames to those whose table is `active_aspace` (the one
 /// installed right now). Runs on the scheduler's lock, so it mutates the task
 /// table in place and returns the terminations (with their length) for
 /// post-processing after the lock is dropped.
@@ -63,7 +64,7 @@ const NO_FINISH: SweepFinish = SweepFinish {
 /// interrupt frame (the scheduler stores exactly that).
 pub unsafe fn sweep(
     tasks: &mut [Option<Task>; MAX_TASKS],
-    active_pml4: u64,
+    active_aspace: AddressSpace,
 ) -> ([SweepFinish; SWEEP_BATCH], usize) {
     let mut finished = [NO_FINISH; SWEEP_BATCH];
     let mut finished_len = 0;
@@ -72,7 +73,7 @@ pub unsafe fn sweep(
         if finished_len == SWEEP_BATCH {
             break;
         }
-        if let Some(finish) = sweep_slot(tasks, slot, active_pml4) {
+        if let Some(finish) = sweep_slot(tasks, slot, active_aspace) {
             finished[finished_len] = finish;
             finished_len += 1;
         }
@@ -95,7 +96,7 @@ fn deliverable_slots(tasks: &[Option<Task>; MAX_TASKS]) -> SlotList {
             };
             let mut pending = threads[slot].pending;
             if any_shared {
-                if let Some(state) = procs.iter().find(|state| state.pml4 == task.pml4) {
+                if let Some(state) = procs.iter().find(|state| state.aspace == task.aspace) {
                     pending |= state.pending;
                 }
             }
@@ -107,14 +108,14 @@ fn deliverable_slots(tasks: &[Option<Task>; MAX_TASKS]) -> SlotList {
     ready
 }
 
-/// Whether thread `slot` of process `pml4` has a signal its mask lets through
+/// Whether thread `slot` of process `aspace` has a signal its mask lets through
 /// (a lookup: it never creates the registry entry `with_signals` would).
-pub(super) fn has_deliverable(pml4: u64, slot: usize) -> bool {
+pub(super) fn has_deliverable(aspace: AddressSpace, slot: usize) -> bool {
     peek(|procs, threads| {
         let thread = &threads[slot];
         let shared = procs
             .iter()
-            .find(|state| state.pml4 == pml4)
+            .find(|state| state.aspace == aspace)
             .map_or(0, |state| state.pending);
         (thread.pending | shared) & !clean_mask(thread.blocked) != 0
     })
@@ -131,10 +132,10 @@ pub fn wait_interrupted(slot: usize) -> bool {
     if super::killed(slot) || super::native_fatal_pending(slot).is_some() {
         return true;
     }
-    let Some((pml4, kind)) = super::slot_info(slot) else {
+    let Some((aspace, kind)) = super::slot_info(slot) else {
         return false;
     };
-    kind == super::Kind::Linux && has_deliverable(pml4, slot)
+    kind == super::Kind::Linux && has_deliverable(aspace, slot)
 }
 
 /// Deliver to the task the scheduler is about to resume, whose address space
@@ -145,11 +146,11 @@ pub fn deliver_on_resume(slot: usize) -> Option<SweepFinish> {
     if slot == KERNEL_TASK {
         return None;
     }
-    let active = crate::mem::kernel_table().as_u64();
+    let active = crate::mem::kernel_space();
     let mut tasks = TASKS.lock();
     // Nearly every switch: nothing pending, so skip the frame inspection.
-    let pml4 = tasks[slot].as_ref()?.pml4;
-    if !has_deliverable(pml4, slot) {
+    let aspace = tasks[slot].as_ref()?.aspace;
+    if !has_deliverable(aspace, slot) {
         with_thread(slot, |thread| thread.frame_deferred_at = 0);
         return None;
     }
@@ -160,7 +161,7 @@ pub fn deliver_on_resume(slot: usize) -> Option<SweepFinish> {
 
 /// Apply the next actionable signal of one runnable task with a user frame,
 /// consuming ignored ones on the way. Handler frames are written only when
-/// the task's table is `active_pml4`; otherwise the signal stays pending for
+/// the task's table is `active_aspace`; otherwise the signal stays pending for
 /// [`deliver_on_resume`]. Returns the termination if the task was ended.
 ///
 /// # Safety
@@ -168,7 +169,7 @@ pub fn deliver_on_resume(slot: usize) -> Option<SweepFinish> {
 unsafe fn sweep_slot(
     tasks: &mut [Option<Task>; MAX_TASKS],
     slot: usize,
-    active_pml4: u64,
+    active_aspace: AddressSpace,
 ) -> Option<SweepFinish> {
     // Running on another CPU (S8.3c): its saved frame is stale and its
     // state is that CPU's to change. Its own CPU's next scheduler entry (a
@@ -176,23 +177,23 @@ unsafe fn sweep_slot(
     if crate::task::oncpu::elsewhere(slot) {
         return None;
     }
-    let (pml4, kind, rsp) = {
+    let (aspace, kind, rsp) = {
         let task = tasks[slot].as_ref()?;
         if task.state != TaskState::Runnable {
             return None;
         }
-        (task.pml4, task.kind, task.rsp)
+        (task.aspace, task.kind, task.rsp)
     };
     // Only a frame saved from ring 3 can take a user handler; a task parked
     // inside the kernel (woken wait) is delivered by its syscall return.
     if !frame_is_user(rsp, FRAME_RIP_INDEX) {
         return None;
     }
-    while let Some((sig, disposition)) = next_deliverable(pml4, slot) {
+    while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
         match disposition {
-            Disposition::Ignore => clear_pending(pml4, slot, sig),
+            Disposition::Ignore => clear_pending(aspace, slot, sig),
             Disposition::Default => match default_action(sig) {
-                DefaultAction::Ignore | DefaultAction::Cont => clear_pending(pml4, slot, sig),
+                DefaultAction::Ignore | DefaultAction::Cont => clear_pending(aspace, slot, sig),
                 DefaultAction::Stop => {
                     // INVARIANT: `tasks[slot]` was `Some` above and `tasks`
                     // is held exclusively for the whole call, so the slot is
@@ -209,15 +210,15 @@ unsafe fn sweep_slot(
                     return None;
                 }
                 DefaultAction::Term | DefaultAction::Core => {
-                    return finish(tasks, slot, fatal_status(pml4, sig));
+                    return finish(tasks, slot, fatal_status(aspace, sig));
                 }
             },
             Disposition::Handler { flags, .. } => {
-                if pml4 != active_pml4 {
+                if aspace != active_aspace {
                     return None;
                 }
                 // SAFETY: `rsp` is the saved frame `sweep_slot` was given.
-                if unsafe { frame_waits_for_file(pml4, slot, kind, rsp, flags) } {
+                if unsafe { frame_waits_for_file(aspace, slot, kind, rsp, flags) } {
                     // This runs in the timer interrupt: reading the file page
                     // would take the filesystem's lock, whose holder cannot run
                     // while we spin, and park inside an interrupt (audit H13).
@@ -239,7 +240,7 @@ unsafe fn sweep_slot(
                     return finish(tasks, slot, 128 + SIGSEGV as u64);
                 }
                 with_thread(slot, |thread| thread.frame_deferred_at = 0);
-                return enter_handler(tasks, slot, pml4, kind, rsp, sig);
+                return enter_handler(tasks, slot, aspace, kind, rsp, sig);
             }
         }
     }
@@ -265,7 +266,13 @@ pub const FRAME_DEFER_LIMIT: u64 = 300;
 ///
 /// # Safety
 /// As [`sweep`]: `rsp` is an interrupt frame saved by the scheduler.
-unsafe fn frame_waits_for_file(pml4: u64, slot: usize, kind: Kind, rsp: u64, flags: u64) -> bool {
+unsafe fn frame_waits_for_file(
+    aspace: AddressSpace,
+    slot: usize,
+    kind: Kind,
+    rsp: u64,
+    flags: u64,
+) -> bool {
     // SAFETY: `rsp` is a saved interrupt frame (this function's contract).
     let regs = unsafe { regs_from_frame(rsp, FRAME_RIP_INDEX) };
     let (altstack, on_altstack) = with_thread(slot, |thread| (thread.altstack, thread.on_altstack));
@@ -285,7 +292,7 @@ unsafe fn frame_waits_for_file(pml4: u64, slot: usize, kind: Kind, rsp: u64, fla
     let Some(low) = low else {
         return false;
     };
-    let table = crate::mem::PhysAddr::new(pml4);
+    let table = aspace.root();
     let mut page = crate::mem::layout::page_down(low);
     while page < top {
         if crate::mem::resident_pages(table, page, page + PAGE_SIZE) == 0
@@ -307,12 +314,12 @@ unsafe fn frame_waits_for_file(pml4: u64, slot: usize, kind: Kind, rsp: u64, fla
 unsafe fn enter_handler(
     tasks: &mut [Option<Task>; MAX_TASKS],
     slot: usize,
-    pml4: u64,
+    aspace: AddressSpace,
     kind: Kind,
     rsp: u64,
     sig: u8,
 ) -> Option<SweepFinish> {
-    let armed = arm_handler(pml4, slot, sig)?;
+    let armed = arm_handler(aspace, slot, sig)?;
     let mut regs = regs_from_frame(rsp, FRAME_RIP_INDEX);
     let Some(result) = prepare_handler(&regs, sig, &armed, kind != Kind::Linux, slot) else {
         // No frame can be built: end the task like an unhandled `SIGSEGV`.
@@ -332,8 +339,8 @@ unsafe fn enter_handler(
 
 /// End `slot` under the table lock, recording the finish for the caller.
 fn finish(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize, status: u64) -> Option<SweepFinish> {
-    let pml4 = tasks[slot].as_ref().map(|task| task.pml4);
-    if let Some(sig) = pml4.and_then(|pml4| term_signal_of(pml4, status)) {
+    let aspace = tasks[slot].as_ref().map(|task| task.aspace);
+    if let Some(sig) = aspace.and_then(|aspace| term_signal_of(aspace, status)) {
         crate::task::linuxstate::note_term_signal(tasks, slot, sig);
     }
     process::finish_locked(tasks, slot, status).map(|parent| SweepFinish {
@@ -356,11 +363,11 @@ pub fn finish_sweep(finished: &[SweepFinish]) {
         // sweep happened to catch (Linux's group exit): the rest follow it.
         // Not a thread that another thread's `execve` ended: that one goes
         // alone.
-        if let Some((pml4, _)) = slot_info(done.slot as usize) {
-            if term_signal_of(pml4, u64::from(done.status)).is_some()
-                && !exec_victim(pml4, done.slot as usize)
+        if let Some((aspace, _)) = slot_info(done.slot as usize) {
+            if term_signal_of(aspace, u64::from(done.status)).is_some()
+                && !exec_victim(aspace, done.slot as usize)
             {
-                kill_process(pml4, u64::from(done.status));
+                kill_process(aspace, u64::from(done.status));
             }
         }
         let parent = done.parent as usize;

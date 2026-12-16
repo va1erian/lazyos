@@ -7,6 +7,7 @@
 //! growing that file.
 
 use super::*;
+use crate::mem::AddressSpace;
 use crate::process::image::Image;
 
 /// Create a Linux task from a static ELF image. Returns its slot index.
@@ -73,8 +74,8 @@ fn spawn_linux_in<I: Image + ?Sized>(
     envp: &[&[u8]],
     parent: Option<usize>,
 ) -> Result<usize, &'static str> {
-    let pml4 = mem::new_user_table().ok_or("out of memory")?;
-    let guard = mem::UserTableGuard::new(pml4);
+    let aspace = mem::new_user_table().ok_or("out of memory")?;
+    let guard = mem::UserTableGuard::new(aspace);
     let argv = user_process::linux::nul_terminated(argv);
     let envp = user_process::linux::nul_terminated(envp);
     // A kernel-started program is root; a supervised child's auxiliary
@@ -116,7 +117,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
     tasks[index] = Some(Task {
         name,
         kind: Kind::Linux,
-        pml4: pml4.as_u64(),
+        aspace: AddressSpace::from_root(aspace),
         kstack_top: top,
         kstack: Some(stack),
         rsp,
@@ -143,6 +144,10 @@ fn spawn_linux_in<I: Image + ?Sized>(
     super::runq::sync(&tasks, index);
     // A CPU with nothing to do may start it now (S8.3c).
     super::kick::place(&tasks, index);
-    register_bumps(pml4.as_u64(), started.brk, user_process::linux::MMAP_BASE);
+    register_bumps(
+        AddressSpace::from_root(aspace),
+        started.brk,
+        user_process::linux::MMAP_BASE,
+    );
     Ok(index)
 }

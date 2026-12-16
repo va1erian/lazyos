@@ -87,8 +87,8 @@ pub fn wait4_signal_status() -> Result<(), String> {
     fresh()?;
     leader()?;
     let killed = child()?;
-    let pml4 = task::harness::pml4(killed).ok_or("child has no table")?;
-    task::signal::terminate_process(pml4, 128 + 9);
+    let aspace = task::harness::aspace(killed).ok_or("child has no table")?;
+    task::signal::terminate_process(aspace, 128 + 9);
     let mut status = 0u32;
     check!(
         wait4(killed as i64, &mut status, 0) == killed as u64,
@@ -96,8 +96,8 @@ pub fn wait4_signal_status() -> Result<(), String> {
     );
     check!(status == 9, "SIGKILL status {status:#x}, want 9");
     let faulted = child()?;
-    let pml4 = task::harness::pml4(faulted).ok_or("child has no table")?;
-    task::signal::terminate_process(pml4, 128 + 11);
+    let aspace = task::harness::aspace(faulted).ok_or("child has no table")?;
+    task::signal::terminate_process(aspace, 128 + 11);
     check!(
         wait4(faulted as i64, &mut status, 0) == faulted as u64,
         "reap faulted"
@@ -296,8 +296,8 @@ pub fn waitid_nowait_keeps_child() -> Result<(), String> {
 
     // A child killed by a signal: CLD_KILLED, the signal as status, still there.
     let killed = child()?;
-    let pml4 = task::harness::pml4(killed).ok_or("child has no table")?;
-    task::signal::terminate_process(pml4, 128 + 9);
+    let aspace = task::harness::aspace(killed).ok_or("child has no table")?;
+    task::signal::terminate_process(aspace, 128 + 9);
     let mut info = Info::new();
     check!(
         waitid(P_PID, killed, WEXITED | WNOWAIT, &mut info) == 0,

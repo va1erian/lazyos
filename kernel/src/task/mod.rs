@@ -38,7 +38,6 @@
 //! outside this module, and should map nice values onto these classes when it
 //! lands.
 
-use crate::mem::PhysAddr;
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -57,6 +56,7 @@ use crate::mem;
 // `process` in this module is the process tree (`task::process`); the ELF
 // loader and syscall shim live in `crate::process`, aliased here to keep the
 // two apart.
+use crate::mem::AddressSpace;
 use crate::process as user_process;
 
 #[cfg(lazyos_perf)]
@@ -302,7 +302,7 @@ pub struct Task {
     pub name: &'static str,
     #[allow(dead_code)] // Kept for per-kind behaviour as the shim grows.
     pub kind: Kind,
-    pub pml4: u64,
+    pub aspace: AddressSpace,
     pub kstack_top: u64,
     /// The stack `kstack_top` is the top of; freed with the task. `None` for
     /// the kernel task, which runs on the boot stack.
@@ -357,7 +357,7 @@ static TASKS: Mutex<[Option<Task>; MAX_TASKS]> = Mutex::new([const { None }; MAX
 /// Linux `brk`/`mmap` bump state, keyed by PML4 so threads share it.
 #[derive(Clone, Copy)]
 struct Bump {
-    pml4: u64,
+    aspace: AddressSpace,
     /// Where the break started (the end of the image): `brk` never goes below.
     brk_start: u64,
     brk: u64,
@@ -369,9 +369,9 @@ static BUMPS: Mutex<Vec<Bump>> = Mutex::new(Vec::new());
 /// Register the shared bump state for a new address space whose break starts
 /// (and currently is) at `brk`. Updates an existing entry as well: freed PML4
 /// frames are recycled, so a stale entry must not leak into the new space.
-pub fn register_bumps(pml4: u64, brk: u64, mmap_next: u64) {
+pub fn register_bumps(aspace: AddressSpace, brk: u64, mmap_next: u64) {
     set_bumps(Bump {
-        pml4,
+        aspace,
         brk_start: brk,
         brk,
         mmap_next,
@@ -381,27 +381,31 @@ pub fn register_bumps(pml4: u64, brk: u64, mmap_next: u64) {
 /// Install `bump` as its address space's state (see [`register_bumps`]).
 fn set_bumps(bump: Bump) {
     let mut bumps = BUMPS.lock();
-    match bumps.iter_mut().find(|old| old.pml4 == bump.pml4) {
+    match bumps.iter_mut().find(|old| old.aspace == bump.aspace) {
         Some(old) => *old = bump,
         None => bumps.push(bump),
     }
 }
 
 /// Drop the bump state of a torn-down address space.
-fn forget_bumps(pml4: u64) {
-    BUMPS.lock().retain(|bump| bump.pml4 != pml4);
+fn forget_bumps(aspace: AddressSpace) {
+    BUMPS.lock().retain(|bump| bump.aspace != aspace);
 }
 
 /// Run `f` on the current address space's bump state.
 fn with_bump<R>(f: impl FnOnce(&mut Bump) -> R) -> Option<R> {
-    let pml4 = TASKS.lock()[current()].as_ref()?.pml4;
+    let aspace = TASKS.lock()[current()].as_ref()?.aspace;
     let mut bumps = BUMPS.lock();
-    bumps.iter_mut().find(|bump| bump.pml4 == pml4).map(f)
+    bumps.iter_mut().find(|bump| bump.aspace == aspace).map(f)
 }
 
 /// The bump state of a given address space, if it has one.
-fn bump_for_pml4(pml4: u64) -> Option<Bump> {
-    BUMPS.lock().iter().find(|bump| bump.pml4 == pml4).copied()
+fn bump_for_aspace(aspace: AddressSpace) -> Option<Bump> {
+    BUMPS
+        .lock()
+        .iter()
+        .find(|bump| bump.aspace == aspace)
+        .copied()
 }
 
 pub(crate) fn kstack_top(index: usize) -> u64 {
@@ -447,15 +451,15 @@ pub(crate) fn set_current(slot: usize) {
         .store(slot as u64, Ordering::Relaxed);
 }
 
-/// The PML4 physical address of task `slot`'s address space, or `None` for an
+/// Task `slot`'s address space, or `None` for an
 /// empty slot.
 ///
 /// This is the *slot's own* table, independent of whichever table is active on
 /// the CPU right now: a syscall handler runs on its caller's table (so
 /// `slot == current()` and the active CR3 agree), but a caller that charges or
 /// releases another slot's resources must not assume that coincidence.
-pub fn pml4_of(slot: usize) -> Option<u64> {
-    TASKS.lock().get(slot)?.as_ref().map(|task| task.pml4)
+pub fn aspace_of(slot: usize) -> Option<AddressSpace> {
+    TASKS.lock().get(slot)?.as_ref().map(|task| task.aspace)
 }
 
 /// The number of free task slots (the kernel task's slot is never free).

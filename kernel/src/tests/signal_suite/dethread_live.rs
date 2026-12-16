@@ -75,7 +75,7 @@ extern "C" fn execer() -> ! {
                 // As `sys_execve`: the new table is live before the old one
                 // can be let go.
                 crate::mem::switch_to(table);
-                task::set_pml4(table.as_u64());
+                task::set_aspace(crate::mem::AddressSpace::from_root(table));
                 NEW_TABLE.store(table.as_u64(), Ordering::Release);
                 1
             }
@@ -126,7 +126,7 @@ fn exec_round(
 ) -> Result<(), String> {
     let round = DONE.load(Ordering::Acquire) + 1;
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    let pml4 = table.as_u64();
+    let aspace = crate::mem::AddressSpace::from_root(table);
     let exec = thread(execer)?;
     // The threads that sleep in the kernel when the exec begins.
     let mut sleepers = Vec::new();
@@ -137,11 +137,11 @@ fn exec_round(
         sleepers.push(leader);
         leader
     };
-    task::harness::adopt(leader, pml4, leader, parent);
-    task::harness::adopt(exec, pml4, leader, parent);
+    task::harness::adopt(leader, aspace, leader, parent);
+    task::harness::adopt(exec, aspace, leader, parent);
     for _ in 0..parked {
         let slot = thread(sibling)?;
-        task::harness::adopt(slot, pml4, leader, 0);
+        task::harness::adopt(slot, aspace, leader, 0);
         sleepers.push(slot);
     }
     // Threads stopped at a user frame. They have no code to run (the suite
@@ -184,11 +184,11 @@ fn exec_round(
         UNWOUND.load(Ordering::Acquire),
         sleepers.len()
     );
-    let new = NEW_TABLE.load(Ordering::Acquire);
+    let new = crate::mem::AddressSpace::from_raw(NEW_TABLE.load(Ordering::Acquire));
     for &slot in members.iter().filter(|&&slot| slot != exec) {
         let ok = match task::harness::state(slot) {
             None => true,
-            Some(TaskState::Done) => slot != leader || task::harness::pml4(slot) == Some(new),
+            Some(TaskState::Done) => slot != leader || task::harness::aspace(slot) == Some(new),
             Some(_) => false,
         };
         check!(
@@ -198,7 +198,7 @@ fn exec_round(
         );
     }
     check!(
-        task::harness::pml4(exec) == Some(new) && task::harness::state(exec).is_some(),
+        task::harness::aspace(exec) == Some(new) && task::harness::state(exec).is_some(),
         "round {round}: the exec'ing thread is not in the new image"
     );
     check!(
@@ -291,23 +291,23 @@ pub fn exec_loses_to_a_kill_while_waiting() -> Result<(), String> {
     let parent = setup()?;
     let round = DONE.load(Ordering::Acquire) + 1;
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    let pml4 = table.as_u64();
+    let aspace = crate::mem::AddressSpace::from_root(table);
     HOLD.store(true, Ordering::Release);
     let exec = thread(execer)?;
     let slow = task::kthread::spawn_kernel_thread("exec-slow", stubborn, PriorityClass::Background)
         .map_err(|error| format!("spawn: {error}"))?;
-    task::harness::adopt(exec, pml4, exec, parent);
-    task::harness::adopt(slow, pml4, exec, 0);
+    task::harness::adopt(exec, aspace, exec, parent);
+    task::harness::adopt(slow, aspace, exec, 0);
     reset_notifications();
     GO.store(round, Ordering::Release);
     check!(
-        run_until(|| signal::kill_pending(pml4, slow)),
+        run_until(|| signal::kill_pending(aspace, slow)),
         "the exec never began"
     );
     // The sibling holds out: the exec waits.
     let waiting = run_until(|| DONE.load(Ordering::Acquire) == round);
     check!(!waiting, "the exec finished with a sibling alive");
-    signal::terminate_process(pml4, 7);
+    signal::terminate_process(aspace, 7);
     check!(
         run_until(|| DONE.load(Ordering::Acquire) == round),
         "the exec did not give up on the kill"

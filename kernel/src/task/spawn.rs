@@ -105,9 +105,9 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
     parent: Option<usize>,
     stdio: Stdio,
 ) -> Result<usize, SpawnError> {
-    let pml4 = mem::new_user_table().ok_or(SpawnError::NoMemory)?;
+    let aspace = mem::new_user_table().ok_or(SpawnError::NoMemory)?;
     // A failure below returns with the guard live, freeing the partial space.
-    let guard = mem::UserTableGuard::new(pml4);
+    let guard = mem::UserTableGuard::new(aspace);
     // The segments are charged to the uid the child will run as (#265).
     let uid = parent.map_or(0, |slot| credentials::of(slot).uid);
     let start = user_process::load_image(guard.table(), elf, uid).map_err(load_error)?;
@@ -158,7 +158,7 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
     tasks[index] = Some(Task {
         name,
         kind: Kind::Native,
-        pml4: pml4.as_u64(),
+        aspace: AddressSpace::from_root(aspace),
         kstack_top: top,
         kstack: Some(stack),
         rsp,
@@ -246,7 +246,7 @@ pub fn spawn_thread_sharing(
     };
     let fds = fds.ok_or("out of memory or descriptor quota (thread)")?;
     let linux = linuxstate::for_thread(parent, leader, share);
-    let pml4 = parent.pml4;
+    let aspace = parent.aspace;
     // A thread stays in its process's group and session (#59: threads do not
     // get a new one), so only a process can create a group or session.
     let (pgid, sid) = (parent.pgid, parent.sid);
@@ -274,7 +274,7 @@ pub fn spawn_thread_sharing(
     tasks[index] = Some(Task {
         name,
         kind: Kind::Linux,
-        pml4,
+        aspace,
         kstack_top: top,
         kstack: Some(stack),
         rsp,
@@ -341,7 +341,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     }
     let (index, stack) = kstack::claim_slot(&tasks).map_err(kstack::ClaimError::message)?;
     let parent = tasks[parent_index].as_ref().ok_or("no parent task")?;
-    let pml4 = parent.pml4;
+    let aspace = parent.aspace;
     let fs_base = parent.fs_base;
     // `fork` inherits the parent's process group and session. Forking *from
     // the kernel task* (only the test harness does) starts a fresh leader:
@@ -354,7 +354,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     // `fork` inherits the parent's assigned class and weight (not a guard demotion).
     let (class, weight) = parent.guard.inherited(parent.class, parent.weight);
     let weight = parent.linux.sched.child_weight(class, weight);
-    let bump = bump_for_pml4(pml4);
+    let bump = bump_for_aspace(aspace);
     let context = crate::arch::linux::user_context();
     // `fork` inherits the parent's `FD_CLOEXEC` flags (they are per-descriptor,
     // and `execve` in the child closes whatever they mark).
@@ -382,7 +382,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     let child_table = if parent_index == KERNEL_TASK {
         mem::new_user_table()
     } else {
-        mem::clone_user_table(PhysAddr::new(pml4))
+        mem::clone_user_table(aspace.root())
     }
     .ok_or("out of memory (fork)")?;
     let top = stack.top();
@@ -397,7 +397,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     tasks[index] = Some(Task {
         name: "fork",
         kind: Kind::Linux,
-        pml4: child_table.as_u64(),
+        aspace: AddressSpace::from_root(child_table),
         kstack_top: top,
         kstack: Some(stack),
         rsp,
@@ -431,13 +431,18 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     super::kick::place(&tasks, index);
     // POSIX `fork` inherits dispositions, the calling thread's blocked mask
     // and alternate stack; pending signals do not cross the fork.
-    signal::fork_inherit(parent_index, pml4, index, child_table.as_u64());
+    signal::fork_inherit(
+        parent_index,
+        aspace,
+        index,
+        AddressSpace::from_root(child_table),
+    );
     drop(tasks);
 
     // The child's break and mmap cursor continue where the parent's are.
     if let Some(bump) = bump {
         set_bumps(Bump {
-            pml4: child_table.as_u64(),
+            aspace: AddressSpace::from_root(child_table),
             ..bump
         });
     }

@@ -18,22 +18,22 @@ const RECHECK_NS: u64 = 10_000_000;
 /// its syscall return. Call with interrupts off (syscall context).
 pub fn dethread() -> Result<(), ExecRace> {
     let me = current();
-    let Some(pml4) = TASKS.lock()[me].as_ref().map(|task| task.pml4) else {
+    let Some(aspace) = TASKS.lock()[me].as_ref().map(|task| task.aspace) else {
         return Ok(());
     };
     // The common exec: a single-threaded process has nothing to end.
-    if signal::exec_siblings_left(pml4, me) == 0 {
+    if signal::exec_siblings_left(aspace, me) == 0 {
         return Ok(());
     }
-    signal::begin_exec(pml4, me)?;
+    signal::begin_exec(aspace, me)?;
     loop {
-        if signal::exec_siblings_left(pml4, me) == 0 {
+        if signal::exec_siblings_left(aspace, me) == 0 {
             return Ok(());
         }
         // A kill of the process (a group exit sets one too), or of this
         // thread (which `begin_exec` would have refused): its syscall return
         // ends it.
-        if signal::kill_pending(pml4, me) {
+        if signal::kill_pending(aspace, me) {
             return Err(ExecRace::Dying);
         }
         let deadline = crate::arch::time::monotonic_ns().saturating_add(RECHECK_NS);

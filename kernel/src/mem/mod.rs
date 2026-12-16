@@ -3,6 +3,7 @@
 
 pub mod accounting;
 mod addr;
+mod aspace;
 mod cow;
 pub mod dma;
 pub mod filemap;
@@ -32,6 +33,7 @@ mod uspace;
 pub mod vma;
 pub mod wc;
 pub use addr::{PhysAddr, UserAddr};
+pub use aspace::AddressSpace;
 pub use cow::clone_user_table;
 pub use dma::{dma_alloc, dma_stats};
 pub use frames::*;
@@ -142,6 +144,12 @@ pub fn map_page(virt: VirtAddr, phys: PhysAddr, flags: PageTableFlags) -> bool {
 pub fn kernel_table() -> PhysAddr {
     let (frame, _) = Cr3::read();
     frame.start_address().into()
+}
+
+/// The address space a kernel task runs in: the active table's, as
+/// [`kernel_table`] reads it.
+pub fn kernel_space() -> AddressSpace {
+    AddressSpace::from_root(kernel_table())
 }
 
 /// Initialise frame allocation and the kernel heap.

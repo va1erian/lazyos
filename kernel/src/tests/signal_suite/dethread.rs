@@ -67,14 +67,14 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
     let parent = task::spawn_fork().map_err(|error| format!("parent: {error}"))?;
     let (leader, threads) = process_of(parent, 3)?;
     let (user, parked, running) = (threads[0], threads[1], threads[2]);
-    let pml4 = task::harness::pml4(leader).ok_or("no address space")?;
+    let aspace = task::harness::aspace(leader).ok_or("no address space")?;
     let parked_cs = task::harness::set_kernel_frame(parked).ok_or("no frame")?;
     QUEUE.park(parked, None);
     task::harness::set_kernel_frame(running).ok_or("no frame")?;
     reset_notifications();
 
     here(leader);
-    let ended = signal::begin_exec(pml4, leader).map_err(|race| format!("{race:?}"))?;
+    let ended = signal::begin_exec(aspace, leader).map_err(|race| format!("{race:?}"))?;
     check!(ended == 1, "{ended} threads ended on the spot, want 1");
     check!(
         state(user) == Some(TaskState::Done),
@@ -104,7 +104,7 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
         "the exec'ing thread has a kill pending"
     );
     check!(
-        signal::exec_victim(pml4, parked) && !signal::exec_victim(pml4, leader),
+        signal::exec_victim(aspace, parked) && !signal::exec_victim(aspace, leader),
         "victims misjudged"
     );
     check!(
@@ -112,7 +112,7 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
         "a victim parked again"
     );
     check!(
-        signal::begin_exec(pml4, running) == Err(ExecRace::OtherExec),
+        signal::begin_exec(aspace, running) == Err(ExecRace::OtherExec),
         "a second execve in the process was let through"
     );
     // A victim makes no new thread the exec would then wait on.
@@ -152,7 +152,7 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
     here(leader);
     check!(task::dethread().is_ok(), "dethread with no thread left");
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    task::set_pml4(table.as_u64());
+    task::set_aspace(crate::mem::AddressSpace::from_root(table));
     check!(
         task::linuxstate::tgid() == leader,
         "pid after exec: {}",
@@ -198,7 +198,7 @@ pub fn exec_from_a_thread_keeps_the_pid() -> Result<(), String> {
         state(other)
     );
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    task::set_pml4(table.as_u64());
+    task::set_aspace(crate::mem::AddressSpace::from_root(table));
     check!(
         task::linuxstate::tgid() == leader
             && task::ppid() == parent
@@ -208,7 +208,7 @@ pub fn exec_from_a_thread_keeps_the_pid() -> Result<(), String> {
         task::ppid()
     );
     check!(
-        task::harness::pml4(leader) == Some(table.as_u64()),
+        task::harness::aspace(leader) == Some(crate::mem::AddressSpace::from_root(table)),
         "the leader did not follow the exec"
     );
     check!(
@@ -242,14 +242,14 @@ pub fn exec_wakes_siblings_parked_elsewhere() -> Result<(), String> {
     let parent = task::spawn_fork().map_err(|error| format!("parent: {error}"))?;
     let (leader, threads) = process_of(parent, 2)?;
     let (parked, done) = (threads[0], threads[1]);
-    let pml4 = task::harness::pml4(leader).ok_or("no address space")?;
+    let aspace = task::harness::aspace(leader).ok_or("no address space")?;
     let other = crate::arch::cpu::id() as usize + 1;
     QUEUE.park(parked, None);
     oncpu::set_for_test(parked, Some(other));
     task::harness::finish(done, 0);
     oncpu::set_for_test(done, Some(other));
     here(leader);
-    let ended = signal::begin_exec(pml4, leader).map_err(|race| format!("{race:?}"))?;
+    let ended = signal::begin_exec(aspace, leader).map_err(|race| format!("{race:?}"))?;
     check!(ended == 0, "{ended} ended on the spot");
     check!(
         state(parked) == Some(TaskState::Runnable)
@@ -260,12 +260,12 @@ pub fn exec_wakes_siblings_parked_elsewhere() -> Result<(), String> {
     oncpu::set_for_test(parked, None);
     task::harness::finish(parked, 0);
     check!(
-        signal::exec_siblings_left(pml4, leader) == 1,
+        signal::exec_siblings_left(aspace, leader) == 1,
         "a finished sibling still current elsewhere was not waited for"
     );
     oncpu::set_for_test(done, None);
     check!(
-        signal::exec_siblings_left(pml4, leader) == 0,
+        signal::exec_siblings_left(aspace, leader) == 0,
         "siblings left after the CPU let go"
     );
     here(task::KERNEL_TASK);
@@ -283,13 +283,13 @@ pub fn exec_refused_while_dying() -> Result<(), String> {
     here(single);
     check!(task::dethread().is_ok(), "a lone thread's dethread");
     let (leader, threads) = process_of(parent, 1)?;
-    let pml4 = task::harness::pml4(leader).ok_or("no address space")?;
+    let aspace = task::harness::aspace(leader).ok_or("no address space")?;
     task::harness::set_kernel_frame(threads[0]).ok_or("no frame")?;
     QUEUE.park(threads[0], None);
     here(leader);
     send(threads[0], signal::SIGKILL)?;
     check!(
-        signal::begin_exec(pml4, leader) == Err(ExecRace::Dying),
+        signal::begin_exec(aspace, leader) == Err(ExecRace::Dying),
         "an exec during a kill"
     );
     check!(task::dethread().is_err(), "dethread during a kill");

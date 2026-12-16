@@ -70,12 +70,12 @@ pub fn procmem_row_layout() -> Result<(), String> {
     let owners = [
         SpaceOwner {
             pid: 7,
-            pml4: 0x1000,
+            aspace: crate::mem::AddressSpace::from_raw(0x1000),
             threads: 3,
         },
         SpaceOwner {
             pid: 9,
-            pml4: 0x2000,
+            aspace: crate::mem::AddressSpace::from_raw(0x2000),
             threads: 1,
         },
     ];

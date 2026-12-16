@@ -31,7 +31,7 @@ pub fn kill(slot: usize) -> usize {
     if slot == task::KERNEL_TASK {
         return 0;
     }
-    let Some(pml4) = task::pml4_of(slot) else {
+    let Some(aspace) = task::aspace_of(slot) else {
         return 0;
     };
     let (comm, len) = task::linuxstate::comm(slot);
@@ -39,7 +39,7 @@ pub fn kill(slot: usize) -> usize {
         "oom: killed {} ({}): {} MiB mapped, {} frames",
         core::str::from_utf8(&comm[..len]).unwrap_or("?"),
         crate::ipc::credentials::of(slot).uid,
-        super::vma::mapped_bytes(crate::mem::PhysAddr::new(pml4)) >> 20,
+        super::vma::mapped_bytes(aspace.root()) >> 20,
         super::frame_stats().free
     );
     // A reservation's page the uid's quota would not cover ends the same way
@@ -54,7 +54,7 @@ pub fn kill(slot: usize) -> usize {
             held.limits[index] >> 20
         );
     }
-    signal::terminate_process(pml4, EXIT_STATUS)
+    signal::terminate_process(aspace, EXIT_STATUS)
 }
 
 /// End the process that owns the current task as an OOM victim and hand the

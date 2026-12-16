@@ -21,7 +21,7 @@ impl UserTableGuard {
         Self(Some(table))
     }
 
-    /// The guarded table, for installing it (e.g. `switch_to`, `set_pml4`).
+    /// The guarded table, for installing it (e.g. `switch_to`, `set_aspace`).
     #[allow(clippy::expect_used)] // INVARIANT: see below
     pub fn table(&self) -> PhysAddr {
         // INVARIANT: the inner option is only cleared in `commit`/`drop`, both

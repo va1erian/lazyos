@@ -35,27 +35,34 @@ pub fn arm_disarm() -> Result<(), String> {
     let mut ids: [alloc::vec::Vec<i32>; 6] = Default::default();
     for round in 0..4000u32 {
         let which = (rng.next() % 6) as usize;
-        let pml4 = spaces[which];
+        let aspace = crate::mem::AddressSpace::from_raw(spaces[which]);
         let t = now();
         match rng.next() % 6 {
             0 => {
                 let kind = [Kind::Real, Kind::Virtual, Kind::Prof][(rng.next() % 3) as usize];
                 let value = rng.next() % 3 * NS / 2;
-                itimer::set_interval(pml4, 1, Caller::KERNEL, kind, t, value, value / 2)
+                itimer::set_interval(aspace, 1, Caller::KERNEL, kind, t, value, value / 2)
                     .map_err(|e| format!("round {round}: set_interval {e:?}"))?;
             }
             1 => {
                 if ids[which].len() < 20 {
-                    let id =
-                        itimer::create(pml4, 1, Caller::KERNEL, Notify::Process, SIGALRM, None, 1)
-                            .map_err(|e| format!("round {round}: create {e:?}"))?;
+                    let id = itimer::create(
+                        aspace,
+                        1,
+                        Caller::KERNEL,
+                        Notify::Process,
+                        SIGALRM,
+                        None,
+                        1,
+                    )
+                    .map_err(|e| format!("round {round}: create {e:?}"))?;
                     ids[which].push(id);
                 }
             }
             2 | 3 => {
                 if let Some(&id) = ids[which].get((rng.next() % 20) as usize) {
                     let start = (rng.next() % 4 != 0).then(|| t + rng.next() % NS);
-                    itimer::settime(pml4, id, t, start, rng.next() % 1000 * 1_000_000)
+                    itimer::settime(aspace, id, t, start, rng.next() % 1000 * 1_000_000)
                         .map_err(|e| format!("round {round}: settime {e:?}"))?;
                 }
             }
@@ -64,7 +71,8 @@ pub fn arm_disarm() -> Result<(), String> {
                     (!ids[which].is_empty()).then(|| (rng.next() as usize) % ids[which].len())
                 {
                     let id = ids[which].swap_remove(index);
-                    itimer::delete(pml4, id).map_err(|e| format!("round {round}: delete {e:?}"))?;
+                    itimer::delete(aspace, id)
+                        .map_err(|e| format!("round {round}: delete {e:?}"))?;
                 }
             }
             _ => itimer::fire_due(t + rng.next() % (2 * NS)),
@@ -73,8 +81,8 @@ pub fn arm_disarm() -> Result<(), String> {
             itimer::check_for_test().map_err(|e| format!("round {round}: {e}"))?;
         }
     }
-    for pml4 in spaces {
-        itimer::forget(pml4);
+    for aspace in spaces {
+        itimer::forget(crate::mem::AddressSpace::from_raw(aspace));
     }
     itimer::check_for_test()?;
     check!(itimer::in_use() == 0, "{} timers leaked", itimer::in_use());

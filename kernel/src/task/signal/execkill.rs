@@ -14,6 +14,7 @@
 //! syscall return or in the sweep.
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// Why [`begin_exec`] refused: the process is already ending (a group exit
 /// or a kill is in progress), or another thread's `execve` got there first.
@@ -24,12 +25,12 @@ pub enum ExecRace {
     OtherExec,
 }
 
-/// Start ending every other thread of process `pml4` for an `execve` by
+/// Start ending every other thread of process `aspace` for an `execve` by
 /// thread `me`. Returns how many threads were finished on the spot; the
 /// others have `SIGKILL` pending and are woken or nudged. The caller waits
 /// for them with [`exec_siblings_left`].
-pub fn begin_exec(pml4: u64, me: usize) -> Result<usize, ExecRace> {
-    with_signals(pml4, |state| {
+pub fn begin_exec(aspace: AddressSpace, me: usize) -> Result<usize, ExecRace> {
+    with_signals(aspace, |state| {
         if state.group_exit.is_some() || state.pending & bit(SIGKILL) != 0 {
             return Err(ExecRace::Dying);
         }
@@ -57,7 +58,7 @@ pub fn begin_exec(pml4: u64, me: usize) -> Result<usize, ExecRace> {
             let Some(task) = tasks[slot].as_ref() else {
                 continue;
             };
-            if slot == me || task.pml4 != pml4 || task.state == TaskState::Done {
+            if slot == me || task.aspace != aspace || task.state == TaskState::Done {
                 continue;
             }
             // Task table, then the thread table: the registry's lock order.
@@ -92,35 +93,35 @@ pub fn begin_exec(pml4: u64, me: usize) -> Result<usize, ExecRace> {
 }
 
 /// The status an exec victim records. Nobody reads a thread's status; a
-/// leader's is overwritten when the process exits (`set_pml4` moves it).
+/// leader's is overwritten when the process exits (`set_aspace` moves it).
 const EXEC_KILL_STATUS: u64 = 128 + SIGKILL as u64;
 
-/// How many threads of process `pml4` other than `me` have not finished, or
+/// How many threads of process `aspace` other than `me` have not finished, or
 /// have but are still current on another CPU (S8.3c): that CPU still runs on
 /// the old table, which must not be let go (or the leader moved off it) until
 /// it has switched away.
-pub fn exec_siblings_left(pml4: u64, me: usize) -> usize {
+pub fn exec_siblings_left(aspace: AddressSpace, me: usize) -> usize {
     let tasks = TASKS.lock();
     (1..MAX_TASKS)
         .filter(|&slot| slot != me)
         .filter(|&slot| {
             tasks[slot].as_ref().is_some_and(|task| {
-                task.pml4 == pml4
+                task.aspace == aspace
                     && (task.state != TaskState::Done || crate::task::oncpu::elsewhere(slot))
             })
         })
         .count()
 }
 
-/// Whether thread `slot` of process `pml4` has a kill pending, its own (an
+/// Whether thread `slot` of process `aspace` has a kill pending, its own (an
 /// exec ending it) or its process's. Takes no task-table lock (see
 /// [`creator_killed`]).
-pub fn kill_pending(pml4: u64, slot: usize) -> bool {
+pub fn kill_pending(aspace: AddressSpace, slot: usize) -> bool {
     peek(|procs, threads| {
         threads[slot].pending & bit(SIGKILL) != 0
             || procs
                 .iter()
-                .find(|state| state.pml4 == pml4)
+                .find(|state| state.aspace == aspace)
                 .is_some_and(|state| state.pending & bit(SIGKILL) != 0)
     })
 }
@@ -134,16 +135,16 @@ pub fn creator_killed(tasks: &[Option<Task>; MAX_TASKS], slot: usize) -> bool {
     slot != KERNEL_TASK
         && tasks[slot]
             .as_ref()
-            .is_some_and(|task| kill_pending(task.pml4, slot))
+            .is_some_and(|task| kill_pending(task.aspace, slot))
 }
 
-/// Whether thread `slot` of process `pml4` is being ended by another
+/// Whether thread `slot` of process `aspace` is being ended by another
 /// thread's `execve` (and not by a group exit, which outranks it).
-pub fn exec_victim(pml4: u64, slot: usize) -> bool {
+pub fn exec_victim(aspace: AddressSpace, slot: usize) -> bool {
     peek(|procs, _| {
         procs
             .iter()
-            .find(|state| state.pml4 == pml4)
+            .find(|state| state.aspace == aspace)
             .is_some_and(|state| {
                 state.exec_by != 0 && state.exec_by != slot && state.group_exit.is_none()
             })
@@ -153,10 +154,10 @@ pub fn exec_victim(pml4: u64, slot: usize) -> bool {
 /// End thread `slot`, an exec victim at a fatal boundary, by itself: no group
 /// exit. False (nothing done) when `slot` is not one.
 pub fn finish_exec_victim(slot: usize, status: u64) -> bool {
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return false;
     };
-    if !exec_victim(pml4, slot) {
+    if !exec_victim(aspace, slot) {
         return false;
     }
     process::finish(slot, status);

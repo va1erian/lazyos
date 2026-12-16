@@ -119,7 +119,7 @@ pub fn teardown_then_slot_reuse() -> Result<(), String> {
     let old = Ticket::take(child, NAMES[0]).map_err(reason)?;
     wait::park_for_test(child, None);
     check!(wait::queue_len() == 1, "the child is not on the queue");
-    let table = task::pml4_of(child).ok_or("no table")?;
+    let table = task::aspace_of(child).ok_or("no table")?;
     crate::ipc::teardown_task(child, table, false);
     check!(
         wait::queue_len() == 0 && registry::stats().waiters == 0,

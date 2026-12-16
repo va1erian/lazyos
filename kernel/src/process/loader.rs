@@ -260,8 +260,12 @@ pub fn load_planned<I: Image + ?Sized>(
             .for_each(|segment| segment.shareable = false);
     }
     // The shared segments hold no private page: they are not charged.
-    crate::quota::charge_space(uid, table.as_u64(), span_bytes(&segments))
-        .map_err(|_| QUOTA_EXCEEDED)?;
+    crate::quota::charge_space(
+        uid,
+        crate::mem::AddressSpace::from_root(table),
+        span_bytes(&segments),
+    )
+    .map_err(|_| QUOTA_EXCEEDED)?;
     map_plan(table, image, &segments, backing)?;
     let phdr = elfhdr::phdr_address(headers);
     Ok(Loaded {

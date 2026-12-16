@@ -187,8 +187,9 @@ pub fn teardown_releases_fabric_state() -> Result<(), String> {
     let kernel_table = mem::kernel_table();
 
     let child = task::spawn_fork().map_err(to_string)?;
-    let child_table =
-        PhysAddr::new(task::harness::pml4(child).ok_or("the child has no address space")?);
+    let child_table = task::harness::aspace(child)
+        .ok_or("the child has no address space")?
+        .root();
 
     // As the child: a channel pair and a mapped shared buffer, created
     // inside the child's own address space.
@@ -297,7 +298,7 @@ pub fn soak_teardown_generations() -> Result<(), String> {
     let kernel_table = mem::kernel_table();
     for round in 0..48u64 {
         let child = task::spawn_fork().map_err(to_string)?;
-        let table = PhysAddr::new(task::harness::pml4(child).ok_or("no child table")?);
+        let table = task::harness::aspace(child).ok_or("no child table")?.root();
         task::harness::switch_current(child);
         mem::switch_to(table);
         for _ in 0..3 {

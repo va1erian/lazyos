@@ -52,6 +52,7 @@ use super::pci::{self, COMMAND_BUS_MASTER, COMMAND_INTX_DISABLE, COMMAND_IO, COM
 use super::report::{self, reason};
 use super::resources::MAX_BARS;
 use super::{dma, inspect, intx, ops, table, teardown, BusId, DeviceId, DeviceInfo, TaskSlot};
+use crate::mem::AddressSpace;
 
 pub const OP_LIST: u64 = 0;
 pub const OP_CLAIM: u64 = 1;
@@ -412,7 +413,7 @@ fn release(slot: usize, handle: u64) -> Result<u64, Errno> {
         resolved.id,
         slot,
         reason::RELEASED,
-        ops::current_table().as_u64(),
+        AddressSpace::from_root(ops::current_table()),
     );
     let _ = handles::close(handle);
     Ok(0)

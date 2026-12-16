@@ -3,6 +3,7 @@
 //! boundary (the timer sweep and delivery on resume) is `sweep.rs`.
 
 use super::*;
+use crate::mem::AddressSpace;
 use crate::task::trace;
 
 // ---------------------------------------------------------------------------
@@ -26,8 +27,8 @@ pub(super) struct Armed {
 /// the thread's own set or the process's shared one, whatever the thread's
 /// mask lets through. `SIGKILL` cannot be blocked and goes first: nothing (a
 /// handler, a stop) may run ahead of a kill.
-pub(super) fn next_deliverable(pml4: u64, slot: usize) -> Option<(u8, Disposition)> {
-    with_both(pml4, slot, |state, thread| {
+pub(super) fn next_deliverable(aspace: AddressSpace, slot: usize) -> Option<(u8, Disposition)> {
+    with_both(aspace, slot, |state, thread| {
         let ready = (state.pending | thread.pending) & !clean_mask(thread.blocked);
         let sig = if ready & bit(SIGKILL) != 0 {
             Some(SIGKILL)
@@ -41,16 +42,16 @@ pub(super) fn next_deliverable(pml4: u64, slot: usize) -> Option<(u8, Dispositio
 /// The status a task ending on fatal signal `sig` records: the group exit's
 /// when one is in progress (every thread of a killed process reports the
 /// same status), otherwise `128 + sig`.
-pub(super) fn fatal_status(pml4: u64, sig: u8) -> u64 {
-    with_signals(pml4, |state| state.group_exit.unwrap_or(128 + sig as u64))
+pub(super) fn fatal_status(aspace: AddressSpace, sig: u8) -> u64 {
+    with_signals(aspace, |state| state.group_exit.unwrap_or(128 + sig as u64))
 }
 
-/// The signal `status` stands for when a thread of process `pml4` ends with
+/// The signal `status` stands for when a thread of process `aspace` ends with
 /// it: `Some` for a death by signal, `None` for an exit status. Once a group
 /// exit is in progress the group says which it is (`exit_group(130)` is not
 /// `SIGINT`); before one, a status in `129..=192` is `128 + signal`.
-pub(super) fn term_signal_of(pml4: u64, status: u64) -> Option<u8> {
-    let signaled = with_signals(pml4, |state| match state.group_exit {
+pub(super) fn term_signal_of(aspace: AddressSpace, status: u64) -> Option<u8> {
+    let signaled = with_signals(aspace, |state| match state.group_exit {
         Some(_) => state.group_signaled,
         None => true,
     });
@@ -58,8 +59,8 @@ pub(super) fn term_signal_of(pml4: u64, status: u64) -> Option<u8> {
 }
 
 /// Drop `sig` from both of thread `slot`'s pending sets (it is being ignored).
-pub(super) fn clear_pending(pml4: u64, slot: usize, sig: u8) {
-    with_both(pml4, slot, |state, thread| {
+pub(super) fn clear_pending(aspace: AddressSpace, slot: usize, sig: u8) {
+    with_both(aspace, slot, |state, thread| {
         state.pending &= !bit(sig);
         thread.pending &= !bit(sig);
     });
@@ -69,8 +70,8 @@ pub(super) fn clear_pending(pml4: u64, slot: usize, sig: u8) {
 /// thread's own set first, as Linux dequeues private signals before shared
 /// ones), apply the action mask (plus the signal itself unless `SA_NODEFER`),
 /// arm the alternate stack, and honour `SA_RESETHAND`.
-pub(super) fn arm_handler(pml4: u64, slot: usize, sig: u8) -> Option<Armed> {
-    with_both(pml4, slot, |state, thread| {
+pub(super) fn arm_handler(aspace: AddressSpace, slot: usize, sig: u8) -> Option<Armed> {
+    with_both(aspace, slot, |state, thread| {
         let Disposition::Handler {
             handler,
             flags,
@@ -306,7 +307,7 @@ pub(super) fn wait_continued() {
 /// register context for any further pending signal. Stops park here until
 /// `SIGCONT`; fatal defaults never return.
 pub(super) fn apply_action(
-    pml4: u64,
+    aspace: AddressSpace,
     slot: usize,
     sig: u8,
     disposition: Disposition,
@@ -314,12 +315,12 @@ pub(super) fn apply_action(
 ) -> bool {
     let action = match disposition {
         Disposition::Ignore => {
-            clear_pending(pml4, slot, sig);
+            clear_pending(aspace, slot, sig);
             return true;
         }
         Disposition::Default => default_action(sig),
         Disposition::Handler { .. } => {
-            let Some(armed) = arm_handler(pml4, slot, sig) else {
+            let Some(armed) = arm_handler(aspace, slot, sig) else {
                 return false;
             };
             let Some(result) = prepare_handler(regs, sig, &armed, false, slot) else {
@@ -337,16 +338,16 @@ pub(super) fn apply_action(
         }
     };
     match action {
-        DefaultAction::Ignore => clear_pending(pml4, slot, sig),
-        DefaultAction::Cont => clear_pending(pml4, slot, sig),
+        DefaultAction::Ignore => clear_pending(aspace, slot, sig),
+        DefaultAction::Cont => clear_pending(aspace, slot, sig),
         DefaultAction::Term | DefaultAction::Core => {
             if default_action(sig) == DefaultAction::Core {
                 serial_println!("signal: task {} core-dumped on signal {sig}", current());
             }
-            exit_group(pml4, 128 + sig as u64);
+            exit_group(aspace, 128 + sig as u64);
         }
         DefaultAction::Stop => {
-            stop_process(pml4);
+            stop_process(aspace);
             wait_continued();
         }
     }
@@ -371,7 +372,7 @@ pub fn deliver_linux(result: u64) {
 /// the caller sees `EINTR`. When the call was interrupted but no handler ran,
 /// it is re-issued whatever the flags. Returns the value `rax` should hold now.
 pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
-    let Some((slot, pml4)) = current_info() else {
+    let Some((slot, aspace)) = current_info() else {
         return result;
     };
     let is_linux = {
@@ -387,19 +388,19 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     // pending signal whose action is to ignore it needs none.
     let mut regs: Option<UserRegs> = None;
     let mut restart = restart_plan(result, restart);
-    while let Some((sig, disposition)) = next_deliverable(pml4, slot) {
+    while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
         if default_action(sig) == DefaultAction::Stop && disposition == Disposition::Default {
-            stop_process(pml4);
+            stop_process(aspace);
             wait_continued();
             continue;
         }
         let Disposition::Handler { flags, .. } = disposition else {
-            apply_action(pml4, slot, sig, disposition, &mut UserRegs::default());
+            apply_action(aspace, slot, sig, disposition, &mut UserRegs::default());
             continue;
         };
         let frame = regs.get_or_insert_with(|| saved_regs_from_stack(result));
         rewind_for_restart(frame, flags, &mut restart);
-        apply_action(pml4, slot, sig, disposition, frame);
+        apply_action(aspace, slot, sig, disposition, frame);
     }
     // An interrupted call on whose thread no handler ran (the signal was
     // ignored, a stop and continue, or a sibling thread took it) is issued

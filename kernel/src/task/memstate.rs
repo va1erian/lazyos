@@ -1,6 +1,7 @@
 //! Per-address-space heap break, `brk` and `mmap` cursors.
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// The current task's heap break (for `sbrk`).
 pub fn heap_break() -> u64 {
@@ -30,11 +31,11 @@ pub fn set_heap_break(value: u64) {
 /// session, the thread keeps naming it as its leader (`getpid`), and the
 /// parent hears of the process only when the new image ends. Unlike Linux
 /// the thread's own tid stays what it was (a tid is a scheduler slot).
-pub fn set_pml4(value: u64) {
+pub fn set_aspace(value: AddressSpace) {
     let me = current();
     let (old, shared_live) = {
         let tasks = TASKS.lock();
-        let old = tasks[me].as_ref().map(|task| task.pml4);
+        let old = tasks[me].as_ref().map(|task| task.aspace);
         // Another *live* thread still in the old address space: only when
         // the caller skipped the de-thread (the suite does). The process's
         // timers stay where they are for it.
@@ -43,7 +44,7 @@ pub fn set_pml4(value: u64) {
                 other != me
                     && task
                         .as_ref()
-                        .is_some_and(|task| task.pml4 == old && task.state != TaskState::Done)
+                        .is_some_and(|task| task.aspace == old && task.state != TaskState::Done)
             })
         });
         (old.filter(|old| *old != value), shared_live)
@@ -68,16 +69,15 @@ pub fn set_pml4(value: u64) {
     // Asked before the switch: the leader must share the thread's table.
     let leader = super::family::leader_of(&tasks, me);
     if let Some(task) = tasks[me].as_mut() {
-        task.pml4 = value;
+        task.aspace = value;
     }
     let carried = old
         .filter(|_| leader != me)
         .is_some_and(|old| carry_leader(&mut tasks, me, leader, old, value, shared_live));
     let orphaned = old.filter(|old| {
-        !tasks
-            .iter()
-            .enumerate()
-            .any(|(other, task)| other != me && task.as_ref().is_some_and(|task| task.pml4 == *old))
+        !tasks.iter().enumerate().any(|(other, task)| {
+            other != me && task.as_ref().is_some_and(|task| task.aspace == *old)
+        })
     });
     drop(tasks);
     // A kill that came after the carry above (a lookup: harmless when the old
@@ -104,7 +104,7 @@ pub fn set_pml4(value: u64) {
     if let Some(old) = orphaned {
         // Guard against freeing whatever `CR3` currently points at (only
         // possible if `execve` were preempted between its switch and here).
-        if mem::kernel_table().as_u64() == old {
+        if mem::kernel_space() == old {
             serial_println!("mem: not freeing active page table {old:#x}");
             return;
         }
@@ -114,8 +114,8 @@ pub fn set_pml4(value: u64) {
         signal::forget(old);
         // The old image's shared file pages go to their files now, in the
         // exec'ing task's own context.
-        mem::filemap::flush_table(PhysAddr::new(old));
-        let released = mem::free_user_table(PhysAddr::new(old));
+        mem::filemap::flush_table(old.root());
+        let released = mem::free_user_table(old.root());
         let stats = mem::frame_stats();
         serial_println!(
             "mem: execve released {released} frames, {} free of {}",
@@ -127,7 +127,7 @@ pub fn set_pml4(value: u64) {
 
 /// The leader of the exec'ing thread `me` follows it from `old` to `new`
 /// when it is a zombie and nothing else lives in `old`: it holds the
-/// process's pid, which the exec keeps (see [`set_pml4`]). Its old status is
+/// process's pid, which the exec keeps (see [`set_aspace`]). Its old status is
 /// not the process's (the de-thread killed it), so it reports the new
 /// image's exit. A live leader (no de-thread) stays, and `me` becomes the
 /// leader of a process of its own. Returns whether the leader moved.
@@ -135,17 +135,17 @@ fn carry_leader(
     tasks: &mut [Option<Task>; MAX_TASKS],
     me: usize,
     leader: usize,
-    old: u64,
-    new: u64,
+    old: AddressSpace,
+    new: AddressSpace,
     shared_live: bool,
 ) -> bool {
     let zombie = !shared_live
         && tasks[leader]
             .as_ref()
-            .is_some_and(|task| task.state == TaskState::Done && task.pml4 == old);
+            .is_some_and(|task| task.state == TaskState::Done && task.aspace == old);
     if zombie {
         if let Some(task) = tasks[leader].as_mut() {
-            task.pml4 = new;
+            task.aspace = new;
             task.exit_status = 0;
             task.linux.term_signal = 0;
         }
@@ -155,13 +155,13 @@ fn carry_leader(
     zombie
 }
 
-/// How many tasks run in the address space `pml4`.
-pub fn address_space_users(pml4: u64) -> usize {
+/// How many tasks run in the address space `aspace`.
+pub fn address_space_users(aspace: AddressSpace) -> usize {
     TASKS
         .lock()
         .iter()
         .flatten()
-        .filter(|task| task.pml4 == pml4 && task.state != TaskState::Done)
+        .filter(|task| task.aspace == aspace && task.state != TaskState::Done)
         .count()
 }
 

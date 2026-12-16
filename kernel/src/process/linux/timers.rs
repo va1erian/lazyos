@@ -17,6 +17,7 @@ use crate::user_ptr;
 
 use super::errno::{err, EAGAIN, EFAULT, EINVAL};
 use super::time::{clock_deadline_ns, now_ns, CLOCK_MONOTONIC, CLOCK_REALTIME};
+use crate::mem::AddressSpace;
 
 const NS_PER_SEC: u64 = 1_000_000_000;
 const NS_PER_USEC: u64 = 1_000;
@@ -35,16 +36,16 @@ const CLOCK_BOOTTIME: u64 = 7;
 const TIMER_ABSTIME: u64 = 1;
 
 /// The calling process's address space (the key timers are kept under).
-fn process() -> u64 {
-    task::pml4_of(task::current()).unwrap_or(0)
+fn process() -> AddressSpace {
+    task::aspace_of(task::current()).unwrap_or(AddressSpace::NONE)
 }
 
 /// The process's address space, with its signal state created: a timer
 /// signals from an interrupt, where the registry must not grow.
-fn arming_process() -> u64 {
-    let pml4 = process();
-    signal::ensure_process(pml4);
-    pml4
+fn arming_process() -> AddressSpace {
+    let aspace = process();
+    signal::ensure_process(aspace);
+    aspace
 }
 
 /// The caller's quota identity: its uid, and whether it may arm timers
@@ -209,7 +210,7 @@ pub(super) fn sys_timer_create(clock: u64, sevp: u64, timerid: u64) -> u64 {
         return err(EINVAL);
     }
     let me = task::current();
-    let pml4 = arming_process();
+    let aspace = arming_process();
     let (notify, signo, value) = if sevp == 0 {
         // Without a sigevent the value is the timer id (Linux).
         (Notify::Process, signal::SIGALRM, None)
@@ -228,7 +229,7 @@ pub(super) fn sys_timer_create(clock: u64, sevp: u64, timerid: u64) -> u64 {
             SIGEV_THREAD_ID => {
                 let tid = tid as usize;
                 // The target must be a live thread of this process.
-                if tid == 0 || task::pml4_of(tid) != Some(pml4) {
+                if tid == 0 || task::aspace_of(tid) != Some(aspace) {
                     return err(EINVAL);
                 }
                 Notify::Thread {
@@ -245,7 +246,7 @@ pub(super) fn sys_timer_create(clock: u64, sevp: u64, timerid: u64) -> u64 {
         (notify, signo as u8, Some(value))
     };
     let id = match itimer::create(
-        pml4,
+        aspace,
         me,
         caller(),
         notify,
@@ -258,7 +259,7 @@ pub(super) fn sys_timer_create(clock: u64, sevp: u64, timerid: u64) -> u64 {
         Err(error) => return timer_error(error),
     };
     if user_ptr::try_write::<i32>(timerid, id).is_err() {
-        let _ = itimer::delete(pml4, id);
+        let _ = itimer::delete(aspace, id);
         return err(EFAULT);
     }
     0
@@ -276,9 +277,9 @@ pub(super) fn sys_timer_settime(id: u64, flags: u64, new: u64, old: u64) -> u64 
         Ok(spec) => spec,
         Err(errno) => return errno,
     };
-    let pml4 = process();
+    let aspace = process();
     let id = id as i32;
-    let Ok(clock) = itimer::clock_of(pml4, id) else {
+    let Ok(clock) = itimer::clock_of(aspace, id) else {
         return err(EINVAL);
     };
     let now = now_ns();
@@ -293,7 +294,7 @@ pub(super) fn sys_timer_settime(id: u64, flags: u64, new: u64, old: u64) -> u64 
     } else {
         Some(now.saturating_add(value))
     };
-    match itimer::settime(pml4, id, now, start, interval) {
+    match itimer::settime(aspace, id, now, start, interval) {
         Ok(previous) => {
             if old != 0 {
                 if let Err(errno) = write_spec(old, previous, 1) {

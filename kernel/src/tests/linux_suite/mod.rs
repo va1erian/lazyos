@@ -77,7 +77,7 @@ fn fresh() -> Result<(), String> {
     unix::clear_for_test();
     let table = crate::mem::kernel_table();
     task::register_bumps(
-        table.as_u64(),
+        crate::mem::AddressSpace::from_root(table),
         process::linux::BRK_BASE,
         process::linux::MMAP_BASE,
     );

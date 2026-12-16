@@ -29,7 +29,9 @@ impl Process {
     fn new(path: &str) -> Result<Process, String> {
         put(path, &pattern(2 * PAGE_SIZE as usize, 7))?;
         let task = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-        let table = PhysAddr::new(task::harness::pml4(task).ok_or("no address space")?);
+        let table = task::harness::aspace(task)
+            .ok_or("no address space")?
+            .root();
         let space = ManuallyDrop::new(Space {
             table,
             boot: mem::kernel_table(),
