@@ -41,6 +41,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     pty_echo_suite::CASES,
     deadline_suite::CASES,
     signal_suite::CASES,
+    x86::abi_golden::CASES,
     child_process_suite::CASES,
     x86::gs_suite::CASES,
     itimer_suite::CASES,

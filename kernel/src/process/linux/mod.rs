@@ -105,6 +105,35 @@ pub fn load_errno_for_test(reason: &'static str) -> u64 {
     elf::classify(reason).errno()
 }
 
+/// `struct stat` as `fstat` writes it for these attributes, at `buf` (the
+/// x86-64 ABI golden test, `tests/x86_64/abi_golden`).
+#[cfg(lazyos_tests)]
+pub fn fill_stat_for_test(
+    buf: u64,
+    ids: (u64, u32, u32, u32),
+    size: u64,
+    nlink: u32,
+    times: [i64; 3],
+) {
+    let (ino, mode, uid, gid) = ids;
+    let [atime, mtime, ctime] = times;
+    let times = crate::fs::vfs::Times {
+        atime,
+        mtime,
+        ctime,
+    };
+    let attrs = stat::Attrs {
+        mode,
+        size,
+        ino,
+        uid,
+        gid,
+        times,
+        nlink,
+    };
+    stat::fill_stat(buf, &attrs);
+}
+
 /// A fabricated `/proc` file's bytes, for the mount suite.
 #[cfg(lazyos_tests)]
 pub fn proc_file_for_test(path: &str) -> Option<alloc::vec::Vec<u8>> {

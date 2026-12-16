@@ -57,7 +57,7 @@ impl Attrs {
 }
 
 /// Fill a `struct stat` (x86_64 layout) at `buf`.
-fn fill_stat(buf: u64, attrs: &Attrs) {
+pub(super) fn fill_stat(buf: u64, attrs: &Attrs) {
     if buf == 0 {
         return;
     }
