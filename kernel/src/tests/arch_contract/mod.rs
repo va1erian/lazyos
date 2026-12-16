@@ -5,6 +5,7 @@
 //! which moves to the interrupt-controller seam (S10, A6).
 
 mod aspace;
+mod aspace_map;
 mod cpu;
 mod irq;
 mod layout;
@@ -52,6 +53,16 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("arch_aspace_registry_soak", aspace::registry_soak),
     ("arch_aspace_fork_soak", aspace::fork_soak),
+    (
+        "arch_aspace_map_query_protect_unmap",
+        aspace_map::map_query_protect_unmap,
+    ),
+    ("arch_aspace_fork_shares_cow", aspace_map::fork_shares_cow),
+    (
+        "arch_aspace_fork_failure_leaks_nothing",
+        aspace_map::fork_failure_leaks_nothing,
+    ),
+    ("arch_aspace_map_soak", aspace_map::map_soak),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the
