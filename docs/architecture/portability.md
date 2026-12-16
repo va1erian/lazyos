@@ -295,7 +295,49 @@ of A0 to A5):
 | `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 | 91 | 91 | 91 |
 | `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 | 11 | 11 | 7 |
 | `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 | 6 | 6 | 6 |
+| `facade` | A backend module reached through the facade (`arch::msr`, `platform::pit`, `use crate::arch::{lapic, ..}`); kernel only | not counted | not counted | not counted | not counted | not counted | not counted | not counted |
 | | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **462** in 206 files | **409** in 197 files | **387** in 195 files |
+
+**The `facade` rule, added after the review, raises the total to 538 in
+262 files.** The A0 to A5 totals above did not count this reach-through:
+the facades re-export their backend whole (`pub use x86_64::*`,
+`pub use pc::*`), so `crate::arch::lapic` compiles from anywhere, and the
+`backend` rule only saw the backend's own path. The rule
+(`tools/arch/facade.py`) counts each path `arch::<module>` or
+`platform::<module>` and each item of a `use crate::arch::{..}` group that
+names a module of the backend which is not a seam built so far: `irq`,
+`time`, `cpu`, `layout`, `aspace`, `trap`, `exec`, `fpu`, `tls` and `psabi`
+in `arch` (plan section 3.2, S1 to S8 and S14); none in `platform`, whose
+seams are free functions (`window_poll`, `tick_poll`, `wall_clock`). It
+counts an import once, not every call through it, and applies to
+`kernel/` only (`user/` and `libs/` cannot name the kernel's `arch`). The
+facade itself is unchanged.
+
+| Tree | `facade` hits | Files |
+|---|---|---|
+| `kernel/src/tests/` | 88 | 44 |
+| The rest of `kernel/src/` (drivers, `dev`, `input`, `sync`, `main.rs`, ...) | 31 | 19 |
+| `kernel/src/task/` | 16 | 9 |
+| `kernel/src/mem/` | 10 | 4 |
+| `kernel/src/process/` | 6 | 4 |
+| **Total** | **151** | **80** |
+
+By backend module, with the stage that gives it a seam (counts include
+the suite's):
+
+| Module | Hits | Neutral users outside the suite | Stage |
+|---|---|---|---|
+| `irqchip`, `ioapic`, `pic` | 25, 1, 2 | `dev/{intx,irq,throttle}.rs`, `input/i8042.rs`, `task/irqwork.rs` | A6 (S10 interrupt controller) |
+| `io`, `string_io` | 19, 1 | `block/ata.rs`, `block/virtio/io.rs`, `dev/{ops,pci}.rs`, `display/bochs.rs`, `input/{i8042,mouse,ps2}.rs` | A6 (S11 `platform::pio`) |
+| `event_timer`, `timer`, `tick_timer`, `timer_cal`, `pit`, `refclock`, `cpufreq` | 11, 6, 3, 1, 3, 1, 1 | `task/{sched,idle,schedule}.rs`, `perf/imp.rs` | A6 (the timer seam) |
+| `acpi_tables`, `rtc` | 5, 2 | `main.rs`, `process/power_acpi.rs` | A6 (S12 hand-off, `platform::power`) |
+| `msr` | 5 | `mem/wc.rs` (PAT) | A6 (S11 `map_device` caching) |
+| `lapic` | 10 | `dev/msi.rs`, `sync/entry/imp.rs` | A6 (MSI address), A7 (IPIs) |
+| `smp`, `percpu`, `nmi`, `gdt` | 21, 3, 7, 3 | `main.rs`, `mem/{mod,tlb,uspace}.rs`, `fs/bootcfg.rs`, `sync/{ticket,entry/imp}.rs`, `task/{idle,kick,diag}.rs` | A7 (S13 CPUs, per-CPU state) |
+| `linux` | 10 | `process/linux/{procctl,sig}.rs`, `task/signal/deliver.rs`, `task/{spawn,harness_frames}.rs` | A7 (`arch::trap::syscall`) |
+| `pagewalk` | 4 | none | A7 (on the `aspace` walk) |
+| `fault`, `fault_report`, `fault_storm`, `spurious_fault`, `probe` | 2, 1, 1, 1, 2 | none | the stage that moves their suites to `tests/x86_64/` (A6 for `spurious_fault_suite`), or A8 with the exception classes |
+
 
 And by where they are:
 

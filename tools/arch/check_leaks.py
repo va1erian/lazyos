@@ -17,6 +17,9 @@ directories, is one of:
     corearch  core::arch::x86_64, core::arch::asm        CPU intrinsics
     asm       asm!(..), global_asm!(..), naked_asm!(..)  inline assembly
     backend   arch::x86_64::.., platform::pc::..         a backend's own path
+    facade    arch::msr, platform::pit, arch::{gdt, ..}  a backend module
+              reached through the facade (kernel only; facade.py lists the
+              seams it leaves alone)
     register  frame.rax, regs.rip, ctx.rflags, .cr3      x86 register fields
     page      !0xfff anywhere; 0xfff, << 12, 4096 or     a literal page size
               0x1000 on a line that names a page, an     in address arithmetic
@@ -50,6 +53,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+import facade
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("leak_baseline.json")
@@ -139,16 +144,22 @@ def code_of(line: str, comment: str) -> str:
     return line if at < 0 else line[:at]
 
 
-def scan_text(text: str, file_kind: str, python: bool = False) -> list[tuple[int, str]]:
-    """`(line number, rule)` for every leak in one file's text."""
+def scan_text(
+    text: str, file_kind: str, python: bool = False, through_facade: bool = False
+) -> list[tuple[int, str]]:
+    """`(line number, rule)` for every leak in one file's text;
+    `through_facade` adds the `facade` rule (kernel sources)."""
     hits = []
     comment = "#" if python else "//"
+    scanner = facade.Scanner() if through_facade and file_kind == "rust" else None
     for number, line in enumerate(text.splitlines(), 1):
         if OPT_OUT in line:
             continue
         code = code_of(line, comment)
         if not code.strip():
             continue
+        if scanner is not None:
+            hits.extend((number, "facade") for _ in range(scanner.line(code)))
         if file_kind != "abi":
             hits.extend((number, "triple") for _ in TRIPLE.finditer(code))
         if file_kind == "build":
@@ -170,7 +181,12 @@ def scan(root: Path) -> dict[str, list[tuple[int, str]]]:
         if file_kind is None or not file.is_file():
             continue
         text = file.read_text(encoding="utf-8", errors="replace")
-        hits = scan_text(text, file_kind, python=path.endswith(".py"))
+        hits = scan_text(
+            text,
+            file_kind,
+            python=path.endswith(".py"),
+            through_facade=path.startswith("kernel/"),
+        )
         if hits:
             result[path] = hits
     return result

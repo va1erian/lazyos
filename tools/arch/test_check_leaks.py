@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import check_leaks  # noqa: E402
+import facade  # noqa: E402
 
 
 def rules(source: str, file_kind: str = "rust", python: bool = False) -> list[str]:
@@ -114,6 +115,61 @@ class Scope(unittest.TestCase):
         self.assertEqual(check_leaks.kind("build.rs"), "build")
 
 
+def facade_hits(source: str) -> int:
+    return sum(
+        1 for _, rule in check_leaks.scan_text(source, "rust", through_facade=True)
+        if rule == "facade"
+    )
+
+
+class Facade(unittest.TestCase):
+    def test_a_backend_module_through_the_facade_is_a_hit(self):
+        for source in [
+            "crate::arch::msr::write(msr::IA32_FS_BASE, 0);",
+            "use crate::arch::io::{inb, outb};",
+            "arch::lapic::eoi();",
+            "let t = crate::platform::pit::count();",
+            "use crate::{arch::gdt, mem};",
+        ]:
+            self.assertEqual(facade_hits(source), 1, source)
+
+    def test_a_use_group_counts_each_backend_item_across_lines(self):
+        self.assertEqual(facade_hits("use crate::arch::{event_timer, lapic, time};"), 2)
+        self.assertEqual(
+            facade_hits("use crate::arch::{\n    cpu,\n    idt::{self, X},\n    smp,\n};"), 2
+        )
+        self.assertEqual(facade_hits("use crate::platform::{pic, rtc};"), 2)
+        # Nested items are paths inside the module, not modules.
+        self.assertEqual(facade_hits("use crate::arch::{trap::{lapic, smp}};"), 0)
+
+    def test_seams_and_other_paths_are_not_hits(self):
+        for source in [
+            "use crate::arch::{cpu, irq, time};",
+            "crate::arch::trap::TrapFrame::saved(base);",
+            "crate::platform::window_poll();",
+            "use core::arch::x86_64::__cpuid;",
+            "crate::arch::init();",
+            "// crate::arch::msr::write(0, 0);",
+        ]:
+            self.assertEqual(facade_hits(source), 0, source)
+        # The backend path is the `backend` rule's, not counted twice.
+        self.assertEqual(rules("crate::arch::x86_64::msr::write(0, 0);"), ["backend"])
+
+    def test_only_kernel_sources_through_the_scan_are_checked(self):
+        self.assertEqual(rules("crate::arch::msr::write(0, 0);"), [])
+        self.assertEqual(
+            [r for _, r in check_leaks.scan_text("arch::lapic::eoi();", "abi", through_facade=True)],
+            [],
+        )
+
+    def test_the_module_lists_match_the_backends(self):
+        arch = facade.backend_modules(check_leaks.ROOT / "kernel/src/arch/x86_64/mod.rs")
+        pc = facade.backend_modules(check_leaks.ROOT / "kernel/src/platform/pc/mod.rs")
+        self.assertEqual(arch, set(facade.ARCH_MODULES))
+        self.assertEqual(pc, set(facade.PLATFORM_MODULES))
+        self.assertLessEqual(facade.ARCH_SEAMS, facade.ARCH_MODULES)
+
+
 class Ratchet(unittest.TestCase):
     def test_a_rise_and_a_new_file_fail(self):
         found = {"a.rs": [(1, "asm"), (2, "asm")], "new.rs": [(1, "crate")]}
@@ -144,6 +200,11 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(self.run_in({"kernel/src/mem/a.rs": leak}, {}), 1)
         self.assertEqual(self.run_in({"kernel/src/mem/a.rs": leak}, {"kernel/src/mem/a.rs": 1}), 0)
         self.assertEqual(self.run_in({"kernel/src/arch/x86_64/a.rs": leak}, {}), 0)
+
+    def test_a_facade_reach_through_fails_in_the_kernel_only(self):
+        reach = "crate::arch::lapic::eoi();\n"
+        self.assertEqual(self.run_in({"kernel/src/task/a.rs": reach}, {}), 1)
+        self.assertEqual(self.run_in({"user/src/a.rs": reach}, {}), 0)
 
     def test_the_committed_baseline_matches_the_tree(self):
         self.assertEqual(check_leaks.main(["--ratchet", "--summary"]), 0)
