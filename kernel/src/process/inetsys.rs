@@ -62,8 +62,8 @@ fn addr_at(block: &[u8], at: usize) -> Addr {
 }
 
 fn read_block(ptr: u64) -> Result<(Addr, Addr), u64> {
-    let block = user_ptr::try_bytes(ptr, ADDR_BLOCK).map_err(|_| fail(EFAULT))?;
-    Ok((addr_at(block, 0), addr_at(block, 6)))
+    let block = user_ptr::try_read_array::<ADDR_BLOCK>(ptr).map_err(|_| fail(EFAULT))?;
+    Ok((addr_at(&block, 0), addr_at(&block, 6)))
 }
 
 /// Route one syscall-27 call.
@@ -113,11 +113,11 @@ fn read(id: u32, buf: u64, len: u64) -> u64 {
         return fail(EINVAL);
     }
     // Straight into the caller's buffer: `net_read` never blocks, so the
-    // borrowed range cannot change under it.
-    let Ok(data) = user_ptr::try_bytes_mut(buf, want) else {
+    // range cannot change under it.
+    let Ok(read) = user_ptr::with_user_bytes_mut(buf, want, |data| inet::net_read(id, data)) else {
         return fail(EFAULT);
     };
-    match inet::net_read(id, data) {
+    match read {
         Ok(Io::Data(n)) => n as u64,
         Ok(Io::Empty) => 0,
         Ok(Io::Eof | Io::Gone) => fail(EPIPE),
@@ -127,10 +127,11 @@ fn read(id: u32, buf: u64, len: u64) -> u64 {
 
 fn write(id: u32, buf: u64, len: u64) -> u64 {
     let want = (len as usize).min(MAX_IO);
-    let Ok(bytes) = user_ptr::try_bytes(buf, want) else {
+    // `net_write` never blocks either: it reads the caller's bytes in place.
+    let Ok(wrote) = user_ptr::with_user_bytes(buf, want, |bytes| inet::net_write(id, bytes)) else {
         return fail(EFAULT);
     };
-    match inet::net_write(id, bytes) {
+    match wrote {
         Ok(Io::Data(n)) => n as u64,
         Ok(Io::Empty) => 0,
         Ok(Io::Eof | Io::Gone) => fail(EPIPE),

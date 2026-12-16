@@ -58,18 +58,18 @@ pub fn zeroed_frame_clear() -> Result<(), String> {
 /// user half.
 pub fn user_table_shares_kernel_half() -> Result<(), String> {
     let table = mem::new_user_table().ok_or("new_user_table returned None")?;
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     // Safety: both are live PML4 frames mapped through the physical map.
     let kernel_entries = unsafe {
         core::slice::from_raw_parts(
-            mem::phys_view(kernel, crate::mem::PAGE_SIZE as usize).cast::<u64>(),
+            mem::phys_view(kernel.root(), crate::mem::PAGE_SIZE as usize).cast::<u64>(),
             512,
         )
     };
     // Safety: as above.
     let user_entries = unsafe {
         core::slice::from_raw_parts(
-            mem::phys_view(table, crate::mem::PAGE_SIZE as usize).cast::<u64>(),
+            mem::phys_view(table.root(), crate::mem::PAGE_SIZE as usize).cast::<u64>(),
             512,
         )
     };

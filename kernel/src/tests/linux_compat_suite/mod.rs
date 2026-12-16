@@ -90,12 +90,8 @@ fn fresh() -> Result<(), String> {
     for fd in 3..task::harness::fd_table_len() {
         let _ = task::fd_close(fd);
     }
-    let table = crate::mem::kernel_table();
-    task::register_bumps(
-        table.as_u64(),
-        process::linux::BRK_BASE,
-        process::linux::MMAP_BASE,
-    );
+    let table = crate::mem::active_space();
+    task::register_bumps(table, process::linux::BRK_BASE, process::linux::MMAP_BASE);
     // A ramfs root and `/tmp`, with the account file `/etc/passwd` is built
     // from.
     crate::fs::install_abi_ramfs_for_test();

@@ -60,7 +60,7 @@ pub fn create_from_frames(
         free_frames(&frames);
         return Err(Error::Quota);
     }
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let mut mappings = Vec::new();
     let va = crate::ipc::shared_va::alloc(size / PAGE_SIZE);
     for (index, frame) in frames.iter().enumerate() {
@@ -74,12 +74,7 @@ pub fn create_from_frames(
             release_dma_accounting(&mut registry, slot);
             return Err(Error::MapFailed);
         }
-        if !mem::map_page_in(
-            table,
-            VirtAddr::new(at),
-            *frame,
-            map_flags() | PageTableFlags::BIT_11,
-        ) {
+        if !mem::map_page_in(table, at, map_leaf(*frame, mem::aspace::Kind::Dma)) {
             // Drop the mapping reference just taken on this frame.
             mem::free_frame(*frame);
             discard_range(table, va, at, size / PAGE_SIZE);
@@ -90,7 +85,7 @@ pub fn create_from_frames(
     }
     mappings.push(Mapping {
         slot,
-        table: table.as_u64(),
+        table: table.raw(),
         va,
     });
 

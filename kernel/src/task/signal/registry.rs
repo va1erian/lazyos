@@ -2,7 +2,7 @@
 //!
 //! POSIX splits a process's signal state, and so does this module:
 //!
-//! * [`Signals`] is **per process**, keyed by the address space (`pml4`; tasks
+//! * [`Signals`] is **per process**, keyed by the address space (`aspace`; tasks
 //!   that share one are threads of a process): the dispositions
 //!   (`rt_sigaction`), the *shared* pending set that process-directed signals
 //!   (`kill`, `SIGCHLD`, the terminal's `^C`) wait in until some thread that
@@ -21,12 +21,13 @@
 //! dead thread's mask or pending signals.
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// Process signal state, keyed by address space. A process's PML4 is created at
 /// `spawn`/`fork`, freed at reap/exec, and never changes while live, so the key
 /// is stable exactly as long as the process is.
 pub(super) struct Signals {
-    pub(super) pml4: u64,
+    pub(super) aspace: AddressSpace,
     /// Process-directed signals waiting for a thread that does not block them.
     pub(super) pending: u64,
     pub(super) actions: [Disposition; NSIG],
@@ -54,9 +55,9 @@ pub(super) struct Signals {
 }
 
 impl Signals {
-    fn new(pml4: u64) -> Self {
+    fn new(aspace: AddressSpace) -> Self {
         Signals {
-            pml4,
+            aspace,
             pending: 0,
             actions: [Disposition::Default; NSIG],
             infos: [SigInfo::user(0, SI_USER); NSIG],
@@ -129,10 +130,10 @@ static PROCS: Mutex<Vec<Signals>> = Mutex::new(Vec::new());
 /// The thread table, indexed by task slot.
 static THREADS: Mutex<[ThreadSig; MAX_TASKS]> = Mutex::new([ThreadSig::NEW; MAX_TASKS]);
 
-/// Run `f` with the signal state of process `pml4`, creating it on first use.
-pub(super) fn with_signals<R>(pml4: u64, f: impl FnOnce(&mut Signals) -> R) -> R {
+/// Run `f` with the signal state of process `aspace`, creating it on first use.
+pub(super) fn with_signals<R>(aspace: AddressSpace, f: impl FnOnce(&mut Signals) -> R) -> R {
     let mut all = PROCS.lock();
-    let index = proc_index(&mut all, pml4);
+    let index = proc_index(&mut all, aspace);
     f(&mut all[index])
 }
 
@@ -141,15 +142,15 @@ pub(super) fn with_thread<R>(slot: usize, f: impl FnOnce(&mut ThreadSig) -> R) -
     f(&mut THREADS.lock()[slot])
 }
 
-/// Run `f` with the state of process `pml4` and of its thread `slot` together,
+/// Run `f` with the state of process `aspace` and of its thread `slot` together,
 /// the view delivery needs: one atomic look at the shared and the private set.
 pub(super) fn with_both<R>(
-    pml4: u64,
+    aspace: AddressSpace,
     slot: usize,
     f: impl FnOnce(&mut Signals, &mut ThreadSig) -> R,
 ) -> R {
     let mut all = PROCS.lock();
-    let index = proc_index(&mut all, pml4);
+    let index = proc_index(&mut all, aspace);
     let mut threads = THREADS.lock();
     f(&mut all[index], &mut threads[slot])
 }
@@ -162,22 +163,22 @@ pub(super) fn peek<R>(f: impl FnOnce(&[Signals], &[ThreadSig; MAX_TASKS]) -> R) 
     f(&procs, &threads)
 }
 
-fn proc_index(all: &mut Vec<Signals>, pml4: u64) -> usize {
-    match all.iter().position(|state| state.pml4 == pml4) {
+fn proc_index(all: &mut Vec<Signals>, aspace: AddressSpace) -> usize {
+    match all.iter().position(|state| state.aspace == aspace) {
         Some(index) => index,
         None => {
-            all.push(Signals::new(pml4));
+            all.push(Signals::new(aspace));
             all.len() - 1
         }
     }
 }
 
-/// Make sure process `pml4` has its signal state. A timer fires from the
+/// Make sure process `aspace` has its signal state. A timer fires from the
 /// scheduler's interrupt, where nothing may allocate, and the registry grows
 /// its process list on first use: the syscall that arms a timer calls this
 /// first so the interrupt only ever finds an entry.
-pub fn ensure_process(pml4: u64) {
-    with_signals(pml4, |_| {});
+pub fn ensure_process(aspace: AddressSpace) {
+    with_signals(aspace, |_| {});
 }
 
 /// Whether a signal table lock is held right now (the NMI hang report, issue #382).
@@ -186,8 +187,8 @@ pub fn registry_locked() -> bool {
 }
 
 /// Drop a torn-down address space's signal state.
-pub fn forget(pml4: u64) {
-    PROCS.lock().retain(|state| state.pml4 != pml4);
+pub fn forget(aspace: AddressSpace) {
+    PROCS.lock().retain(|state| state.aspace != aspace);
 }
 
 /// A task came to life in `slot`. A thread (or a program started by one)
@@ -209,13 +210,18 @@ pub fn thread_born(slot: usize, creator: Option<usize>) {
 /// `fork` copies the calling thread's). A fresh process starts with nothing
 /// pending. Ignored signals stay ignored, exactly like Linux; installed
 /// handlers are inherited too.
-pub fn fork_inherit(parent_slot: usize, parent: u64, child_slot: usize, child: u64) {
+pub fn fork_inherit(
+    parent_slot: usize,
+    parent: AddressSpace,
+    child_slot: usize,
+    child: AddressSpace,
+) {
     let mut all = PROCS.lock();
     let mut inherited = Signals::new(child);
-    if let Some(state) = all.iter().find(|state| state.pml4 == parent) {
+    if let Some(state) = all.iter().find(|state| state.aspace == parent) {
         inherited.actions = state.actions;
     }
-    all.retain(|state| state.pml4 != child);
+    all.retain(|state| state.aspace != child);
     all.push(inherited);
     let mut threads = THREADS.lock();
     let (blocked, altstack) = {
@@ -291,8 +297,8 @@ pub mod harness {
     /// Drop every pending signal of `slot` and of its process (the mask is
     /// kept): a test that counts a timer's signals one at a time.
     pub fn clear_pending(slot: usize) {
-        if let Some((pml4, _)) = super::super::slot_info(slot) {
-            with_signals(pml4, |state| state.pending = 0);
+        if let Some((aspace, _)) = super::super::slot_info(slot) {
+            with_signals(aspace, |state| state.pending = 0);
         }
         with_thread(slot, |thread| thread.pending = 0);
     }
@@ -300,7 +306,7 @@ pub mod harness {
     /// The `siginfo` recorded for a process-directed `sig` (`kill`, an
     /// interval timer) of `slot`'s process.
     pub fn recorded_process_info(slot: usize, sig: u8) -> Option<SigInfo> {
-        let (pml4, _) = super::super::slot_info(slot)?;
-        Some(with_signals(pml4, |state| state.infos[sig as usize]))
+        let (aspace, _) = super::super::slot_info(slot)?;
+        Some(with_signals(aspace, |state| state.infos[sig as usize]))
     }
 }

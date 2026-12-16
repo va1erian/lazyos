@@ -102,7 +102,7 @@ pub(super) fn sys_prlimit64(pid: u64, resource: u64, new: u64, old: u64) -> u64 
     }
     let me = task::linuxstate::tgid();
     let own = pid == 0 || pid as usize == me;
-    if !own && task::pml4_of(pid as usize).is_none() {
+    if !own && task::aspace_of(pid as usize).is_none() {
         return err(ESRCH);
     }
     let wanted = if new != 0 {
@@ -133,7 +133,7 @@ pub(super) fn sys_prlimit64(pid: u64, resource: u64, new: u64, old: u64) -> u64 
 pub(super) fn sys_sysinfo(info: u64) -> u64 {
     let stats = crate::mem::frame_stats();
     let procs = (1..crate::limits::task_max().min(task::idle::TASK_SLOTS))
-        .filter(|&slot| task::pml4_of(slot).is_some())
+        .filter(|&slot| task::aspace_of(slot).is_some())
         .count() as u16;
     // struct sysinfo (x86_64): uptime, loads[3], totalram, freeram, sharedram,
     // bufferram, totalswap, freeswap (all 8 bytes), procs (u16), pad,

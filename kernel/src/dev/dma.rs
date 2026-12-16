@@ -87,7 +87,7 @@ pub fn dma_alloc(r: &Resolved, len: u64, flags: u64, out: u64) -> Result<u64, Er
     let pages = bytes / PAGE_SIZE;
     // Validate the destination now, so a hostile pointer costs no pool/quota
     // churn; the actual write happens only once everything else succeeded.
-    if user_ptr::try_bytes(out, 8).is_err() {
+    if user_ptr::try_access(out, 8, true).is_err() {
         return Err(refuse(r, reason::DMA_FAULT, EFAULT));
     }
 

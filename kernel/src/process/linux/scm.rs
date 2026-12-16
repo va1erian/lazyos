@@ -57,7 +57,8 @@ pub(super) fn parse_send(control: u64, controllen: u64) -> Result<Option<Rights>
     if controllen > CONTROL_MAX {
         return Err(err(ENOBUFS));
     }
-    let bytes = user_ptr::try_bytes(control, controllen as usize).map_err(|_| err(EFAULT))?;
+    // At most `CONTROL_MAX` bytes (checked above).
+    let bytes = user_ptr::try_read_vec(control, controllen as usize).map_err(|_| err(EFAULT))?;
     let mut numbers: Vec<i32> = Vec::new();
     let mut at = 0usize;
     while at + HEADER <= bytes.len() {

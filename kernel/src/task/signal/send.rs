@@ -11,6 +11,7 @@ use super::{
     SlotList, NSIG, SIGCONT,
 };
 use crate::ipc::credentials::{self, CAP_KILL};
+use crate::mem::AddressSpace;
 use crate::task::{process, TaskState, KERNEL_TASK, MAX_TASKS, TASKS};
 
 /// The first user task the kernel starts is `init`; `kill(-1)` never reaches
@@ -179,10 +180,10 @@ pub fn kill_all_but(
     info: SigInfo,
     spared: &[usize],
 ) -> Result<(), SignalError> {
-    let caller_pml4 = slot_info(caller).map(|(pml4, _)| pml4);
-    let spared_pml4: alloc::vec::Vec<u64> = spared
+    let caller_aspace = slot_info(caller).map(|(aspace, _)| aspace);
+    let spared_aspace: alloc::vec::Vec<AddressSpace> = spared
         .iter()
-        .filter_map(|&slot| slot_info(slot).map(|(pml4, _)| pml4))
+        .filter_map(|&slot| slot_info(slot).map(|(aspace, _)| aspace))
         .collect();
     let mut targets = SlotList::new();
     {
@@ -192,8 +193,8 @@ pub fn kill_all_but(
                 continue;
             };
             if task.state != TaskState::Done
-                && Some(task.pml4) != caller_pml4
-                && !spared_pml4.contains(&task.pml4)
+                && Some(task.aspace) != caller_aspace
+                && !spared_aspace.contains(&task.aspace)
             {
                 targets.push(slot);
             }

@@ -3,6 +3,7 @@
 
 pub mod accounting;
 mod addr;
+pub mod aspace;
 mod cow;
 pub mod dma;
 pub mod filemap;
@@ -14,14 +15,12 @@ pub mod mmio;
 pub mod oom;
 mod pagefault;
 mod protect;
-pub mod pte;
 mod reclaim;
 mod regions;
 mod resident;
 /// TLB shootdown (S8.2): the one place a mapping is invalidated everywhere
 /// it may be cached.
 pub mod tlb;
-use reclaim::free_window_tables;
 pub use reclaim::reclaim_empty_tables;
 pub mod fbwindow;
 pub mod slab;
@@ -32,6 +31,7 @@ mod uspace;
 pub mod vma;
 pub mod wc;
 pub use addr::{PhysAddr, UserAddr};
+pub use aspace::AddressSpace;
 pub use cow::clone_user_table;
 pub use dma::{dma_alloc, dma_stats};
 pub use frames::*;
@@ -48,14 +48,9 @@ use bootloader_api::info::{MemoryRegionKind, Optional};
 use bootloader_api::BootInfo;
 use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
-use x86_64::registers::control::Cr3;
-use x86_64::structures::idt::PageFaultErrorCode;
-use x86_64::structures::paging::mapper::MapToError;
-use x86_64::structures::paging::{
-    FrameAllocator, Mapper, OffsetPageTable, Page, PageTable, PageTableFlags, PhysFrame, Size4KiB,
-};
 use x86_64::VirtAddr;
 
+use crate::arch::aspace as backend;
 use crate::error::{kstop, KError};
 
 pub use heap::HEAP_START;
@@ -71,6 +66,12 @@ static KERNEL_PML4: AtomicU64 = AtomicU64::new(0);
 /// copies.
 pub(crate) fn boot_table() -> PhysAddr {
     PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed))
+}
+
+/// The boot address space: the machine-wide kernel half alone, which an idle
+/// CPU and a CPU coming up run on.
+pub fn boot_space() -> AddressSpace {
+    AddressSpace::from_root(boot_table())
 }
 
 /// Usable RAM in bytes, as the memory map reported it.
@@ -134,14 +135,37 @@ pub fn heap_stats() -> HeapStats {
 /// [`map_page_in`] plus the VMA layer); kept for callers that own the active
 /// table, and used by tests.
 #[allow(dead_code)]
-pub fn map_page(virt: VirtAddr, phys: PhysAddr, flags: PageTableFlags) -> bool {
-    map_page_in(kernel_table(), virt, phys, flags)
+pub fn map_page(va: u64, leaf: aspace::Leaf) -> bool {
+    map_page_in(active_space(), va, leaf)
 }
 
 /// Physical frame of the currently active (kernel) page table.
 pub fn kernel_table() -> PhysAddr {
-    let (frame, _) = Cr3::read();
-    frame.start_address().into()
+    backend::active_root()
+}
+
+/// The address space active on this CPU: the handle [`switch_to`] (or, on
+/// the boot CPU, [`init`]) published, never one rebuilt from the table
+/// register, so it carries the space's identity and not only its root.
+pub fn active_space() -> AddressSpace {
+    let raw = crate::arch::cpu::local()
+        .space
+        .load(core::sync::atomic::Ordering::Acquire);
+    // Nothing published yet (an AP before its first `switch_to`, the boot
+    // CPU before `init`): the loaded table, as a kernel space.
+    if raw == 0 {
+        return AddressSpace::from_root(kernel_table());
+    }
+    let space = AddressSpace::from_raw(raw);
+    // The published space and the loaded table must agree: a table loaded
+    // by anything but `switch_to` would leave them apart.
+    #[cfg(lazyos_tests)]
+    assert_eq!(
+        space.root(),
+        kernel_table(),
+        "mem: published space is stale"
+    );
+    space
 }
 
 /// Initialise frame allocation and the kernel heap.
@@ -273,9 +297,13 @@ pub fn init(boot_info: &'static mut BootInfo) {
         pool_pages * PAGE_SIZE as usize / 1024
     );
 
-    let (pml4, _) = Cr3::read();
-    KERNEL_PML4.store(pml4.start_address().as_u64(), Ordering::Relaxed);
-    crate::arch::layout::check_kernel_table(pml4.start_address().into());
+    let pml4 = backend::active_root();
+    KERNEL_PML4.store(pml4.as_u64(), Ordering::Relaxed);
+    crate::arch::layout::check_kernel_table(pml4);
+    // The boot CPU runs on the boot table without a `switch_to`: publish it.
+    crate::arch::cpu::local()
+        .space
+        .store(boot_space().raw(), Ordering::Release);
 
     // Map the initial kernel heap; it grows on demand from here.
     let initial = crate::limits::heap_initial_bytes(ram);
@@ -291,14 +319,13 @@ pub fn init(boot_info: &'static mut BootInfo) {
 /// heap). Stops at the first failure and returns how many pages it mapped.
 /// The caller owns `[start, start + pages * 4 KiB)` and nothing else maps it.
 pub(crate) fn map_kernel_range(start: u64, pages: u64) -> u64 {
-    let table = PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed));
-    let flags = PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::NO_EXECUTE;
+    let table = AddressSpace::from_root(PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed)));
     for index in 0..pages {
         let Some(frame) = alloc_frame() else {
             return index;
         };
-        let va = VirtAddr::new(start + index * PAGE_SIZE);
-        if !map_page_in(table, va, frame, flags) {
+        let leaf = aspace::Leaf::new(frame, aspace::Prot::KERNEL_DATA, aspace::Kind::Anon);
+        if !map_page_in(table, start + index * PAGE_SIZE, leaf) {
             free_frame(frame);
             return index;
         }

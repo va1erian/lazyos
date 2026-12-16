@@ -70,6 +70,8 @@ pub mod cpu;
 mod space;
 mod types;
 
+#[cfg(lazyos_tests)]
+pub use space::space_records;
 pub use space::{
     charge_for_slot, charge_space, forget_address_space, release_for_slot, release_space,
 };

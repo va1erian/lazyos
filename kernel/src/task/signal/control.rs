@@ -1,6 +1,7 @@
 //! Sending, terminating, stopping and continuing processes.
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// Who a signal is aimed at, and so which pending set it waits in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,15 +65,20 @@ pub enum TimerGate {
 }
 
 /// Decide, cheaply and without allocating, whether a timer's `sig` for
-/// `target` (a thread of process `pml4`) needs the full send path. A flood
+/// `target` (a thread of process `aspace`) needs the full send path. A flood
 /// of expiries of a blocked or ignored signal must not walk the task table
 /// each time.
-pub fn timer_gate(pml4: u64, target: usize, sig: u8, thread_directed: bool) -> TimerGate {
+pub fn timer_gate(
+    aspace: AddressSpace,
+    target: usize,
+    sig: u8,
+    thread_directed: bool,
+) -> TimerGate {
     if sig as usize >= NSIG {
         return TimerGate::Ignored;
     }
     peek(|procs, threads| {
-        let Some(state) = procs.iter().find(|state| state.pml4 == pml4) else {
+        let Some(state) = procs.iter().find(|state| state.aspace == aspace) else {
             return TimerGate::Ignored;
         };
         let ignored = match state.actions[sig as usize] {
@@ -121,7 +127,7 @@ pub(super) fn send_checked(
     if sig as usize >= NSIG {
         return Err(SignalError::Invalid);
     }
-    let Some((pml4, _)) = slot_info(target) else {
+    let Some((aspace, _)) = slot_info(target) else {
         return Err(SignalError::NoSuchProcess);
     };
     // Every sender funnels through here, so this is the one permission gate
@@ -140,7 +146,7 @@ pub(super) fn send_checked(
         let task = tasks[target].as_ref();
         if let Some(expect) = expect {
             let same = task.is_some_and(|task| {
-                task.pgid == expect.pgid && task.sid == expect.sid && task.pml4 == pml4
+                task.pgid == expect.pgid && task.sid == expect.sid && task.aspace == aspace
             });
             if !same {
                 return Err(SignalError::NoSuchProcess);
@@ -148,7 +154,7 @@ pub(super) fn send_checked(
         }
         if task.is_some_and(|task| task.state == TaskState::Done) {
             let sibling = (scope == Scope::Process)
-                .then(|| live_thread_of(&tasks, pml4))
+                .then(|| live_thread_of(&tasks, aspace))
                 .flatten();
             match sibling {
                 Some(sibling) => target = sibling,
@@ -168,22 +174,22 @@ pub(super) fn send_checked(
         ..info
     };
 
-    let disposition = with_signals(pml4, |state| state.actions[sig as usize]);
+    let disposition = with_signals(aspace, |state| state.actions[sig as usize]);
     match sig {
         SIGKILL => {
-            crate::task::procexit::note_signal(pml4, sig, tgid_of(info.pid));
-            kill_process(pml4, 128 + sig as u64);
+            crate::task::procexit::note_signal(aspace, sig, tgid_of(info.pid));
+            kill_process(aspace, 128 + sig as u64);
             return Ok(());
         }
         SIGSTOP => {
             // Pending for the process until `SIGCONT`: threads inside the
             // kernel stop at their next delivery boundary (`stop_process`).
-            with_signals(pml4, |state| state.pending |= bit(SIGSTOP));
-            stop_process(pml4);
+            with_signals(aspace, |state| state.pending |= bit(SIGSTOP));
+            stop_process(aspace);
             return Ok(());
         }
         SIGCONT => {
-            continue_process(pml4);
+            continue_process(aspace);
             // The resume always happens; a *caught* `SIGCONT` then also runs
             // its handler, which is why the default case stops here.
             if !matches!(disposition, Disposition::Handler { .. }) {
@@ -211,16 +217,16 @@ pub(super) fn send_checked(
             DefaultAction::Term | DefaultAction::Core
         )
     {
-        crate::task::procexit::note_signal(pml4, sig, tgid_of(info.pid));
+        crate::task::procexit::note_signal(aspace, sig, tgid_of(info.pid));
     }
-    let Some(taker) = queue(pml4, target, sig, info, scope) else {
+    let Some(taker) = queue(aspace, target, sig, info, scope) else {
         // Queued, but every thread that could take it blocks it for now.
         return Ok(());
     };
     let stop_default =
         disposition == Disposition::Default && default_action(sig) == DefaultAction::Stop;
     if stop_default {
-        stop_process(pml4);
+        stop_process(aspace);
         return Ok(());
     }
     // Only a handler (or a term/core default) can run user code, so only those
@@ -231,12 +237,12 @@ pub(super) fn send_checked(
     Ok(())
 }
 
-/// A live task of address space `pml4`, if any thread of it still runs.
-fn live_thread_of(tasks: &[Option<Task>; MAX_TASKS], pml4: u64) -> Option<usize> {
+/// A live task of address space `aspace`, if any thread of it still runs.
+fn live_thread_of(tasks: &[Option<Task>; MAX_TASKS], aspace: AddressSpace) -> Option<usize> {
     (1..MAX_TASKS).find(|&slot| {
         tasks[slot]
             .as_ref()
-            .is_some_and(|task| task.pml4 == pml4 && task.state != TaskState::Done)
+            .is_some_and(|task| task.aspace == aspace && task.state != TaskState::Done)
     })
 }
 
@@ -246,7 +252,13 @@ fn live_thread_of(tasks: &[Option<Task>; MAX_TASKS], pml4: u64) -> Option<usize>
 /// target thread if it may take the signal, else the first thread of the
 /// process that may (`None` when all block it: it waits in the shared set
 /// until one unblocks).
-fn queue(pml4: u64, target: usize, sig: u8, info: SigInfo, scope: Scope) -> Option<usize> {
+fn queue(
+    aspace: AddressSpace,
+    target: usize,
+    sig: u8,
+    info: SigInfo,
+    scope: Scope,
+) -> Option<usize> {
     match scope {
         Scope::Thread => with_thread(target, |thread| {
             thread.pending |= bit(sig);
@@ -254,11 +266,11 @@ fn queue(pml4: u64, target: usize, sig: u8, info: SigInfo, scope: Scope) -> Opti
             (thread.blocked & bit(sig) == 0).then_some(target)
         }),
         Scope::Process => {
-            with_signals(pml4, |state| {
+            with_signals(aspace, |state| {
                 state.pending |= bit(sig);
                 state.infos[sig as usize] = info;
             });
-            eligible_thread(pml4, target, sig)
+            eligible_thread(aspace, target, sig)
         }
     }
 }
@@ -266,7 +278,7 @@ fn queue(pml4: u64, target: usize, sig: u8, info: SigInfo, scope: Scope) -> Opti
 /// The thread a process-directed `sig` should go to: `preferred` if it is live
 /// and does not block `sig`, else the lowest live slot of the process that does
 /// not (Linux's `complete_signal`, which also tries the target thread first).
-fn eligible_thread(pml4: u64, preferred: usize, sig: u8) -> Option<usize> {
+fn eligible_thread(aspace: AddressSpace, preferred: usize, sig: u8) -> Option<usize> {
     let mut slots = SlotList::new();
     let preferred_live;
     {
@@ -274,7 +286,7 @@ fn eligible_thread(pml4: u64, preferred: usize, sig: u8) -> Option<usize> {
         let live = |slot: usize| {
             tasks[slot]
                 .as_ref()
-                .is_some_and(|task| task.pml4 == pml4 && task.state != TaskState::Done)
+                .is_some_and(|task| task.aspace == aspace && task.state != TaskState::Done)
         };
         preferred_live = live(preferred);
         for slot in 1..MAX_TASKS {
@@ -306,7 +318,7 @@ pub(super) fn wake_blocked_thread(slot: usize) {
     }
 }
 
-/// Stop the process `pml4`: park its threads that stand at a user frame as
+/// Stop the process `aspace`: park its threads that stand at a user frame as
 /// stopped (`WaitKind::Signal`), and the calling thread, which is at a
 /// delivery boundary or in the `kill` that stops its own process.
 ///
@@ -321,8 +333,8 @@ pub(super) fn wake_blocked_thread(slot: usize) {
 ///
 /// A process being killed is not stopped: that would park the tasks the kill
 /// woke to unwind (Linux ignores stops once a group exit began).
-pub(super) fn stop_process(pml4: u64) {
-    if with_signals(pml4, |state| state.pending & bit(SIGKILL) != 0) {
+pub(super) fn stop_process(aspace: AddressSpace) {
+    if with_signals(aspace, |state| state.pending & bit(SIGKILL) != 0) {
         return;
     }
     let me = current();
@@ -336,7 +348,7 @@ pub(super) fn stop_process(pml4: u64) {
             let Some(task) = tasks[slot].as_mut() else {
                 continue;
             };
-            if task.pml4 != pml4 || task.state == TaskState::Done {
+            if task.aspace != aspace || task.state == TaskState::Done {
                 continue;
             }
             // Running on another CPU (S8.3c): its saved frame says nothing,
@@ -367,18 +379,18 @@ pub(super) fn stop_process(pml4: u64) {
     }
 }
 
-/// Resume every task sharing `pml4` that a stop signal parked. Pending stop
+/// Resume every task sharing `aspace` that a stop signal parked. Pending stop
 /// signals are discarded: a `SIGCONT` cancels them, like Linux.
-pub(super) fn continue_process(pml4: u64) {
+pub(super) fn continue_process(aspace: AddressSpace) {
     const STOPS: u64 =
         (1 << SIGSTOP) | (1 << SIGTSTP) | (1 << SIGTTIN) | (1 << SIGTTOU) | (1 << SIGCONT);
-    with_signals(pml4, |state| state.pending &= !STOPS);
+    with_signals(aspace, |state| state.pending &= !STOPS);
     let mut stopped = SlotList::new();
     let mut threads = SlotList::new();
     {
         let tasks = TASKS.lock();
         for slot in 1..MAX_TASKS {
-            let Some(task) = tasks[slot].as_ref().filter(|task| task.pml4 == pml4) else {
+            let Some(task) = tasks[slot].as_ref().filter(|task| task.aspace == aspace) else {
                 continue;
             };
             threads.push(slot);

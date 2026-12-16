@@ -5,11 +5,11 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A2 (addresses and layout).** The x86-64 and PC code has a
+**Stage reached: A3 (the address space).** The x86-64 and PC code has a
 home, a lint counts what is still outside it, and the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source, the
-interrupt windows, the address-space layout and the kernel's address types
-are neutral interfaces (below).
+interrupt windows, the address-space layout, the kernel's address types and
+the address space itself are neutral interfaces (below).
 
 ## The seams so far
 
@@ -26,14 +26,16 @@ costs. Neutral code names only these, never the instruction or the
 | S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
 | S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()` | the PC drains the i8042 (`input::ps2::service`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff` |
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers |
+| S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes` | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks); `idt.rs` turns the `#PF` error code into a `Fault` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
 
 What is not neutral yet, and why:
 
 - `Cpu` itself is still the x86 per-CPU area. Neutral code reads its
   neutral fields (`current`, `preempt`, `window`, `irqoff`, `entry_halt`,
-  `ipi`); the x86 ones stay where they are until the stage that owns them:
-  `cr3` (the address space, A3), `syscall` and the `OFF_*` offsets the entry
-  asm uses (A4), the TSS, GDT and stacks (private to the backend already).
+  `ipi`, and since A3 `space`, the published address space); the x86 ones
+  stay where they are until the stage that owns them: `syscall` and the
+  `OFF_*` offsets the entry asm uses (A4), the TSS, GDT and stacks (private
+  to the backend already).
   `task/switch.rs` still names `percpu::OFF_WINDOW_OPEN` from its asm; it
   moves under `arch/x86_64/` with the rest of the entry code in A4.
 - `cycles_per_tick` is the counter's frequency as the kernel uses it (one
@@ -55,11 +57,21 @@ What is not neutral yet, and why:
   `refclock`, `arch/x86_64/lapic`, the AP trampoline), and so does one
   neutral file, `process/power_acpi.rs` (the ACPI sleep registers): those go
   to `mem::map_device` with the machine seams (A6).
-- The page-table walkers still index entries by hand (`va >> 12 & 0x1ff` in
-  `ipc/syscalls/usermem.rs`, `mem/wc.rs`, `block/mod.rs`, the test helpers),
-  re-export `USER_PML4_ENTRIES` and `SHARED_WINDOW_INDEX` for `mem/cow.rs`,
-  `uspace.rs` and `accounting.rs`, and map through the `x86_64` crate's
-  `VirtAddr`: all of that is the address-space seam (S6, A3).
+- Three walkers of the *kernel* half still read `CR3` and index entries by
+  hand: `block::virt_to_phys` (a driver's buffer address for DMA),
+  `mem/wc.rs` (the PAT retyping of the framebuffer) and `mem/fbwindow.rs`
+  (choosing its window and rewriting a leaf with `aspace::entry::encode`,
+  counted by the lint's `backend` rule). They are the machine's mappings,
+  not a program's, and go behind `mem::map_device` and the DMA interface
+  with the machine seams (A6).
+- `USER_PML4_ENTRIES` and `SHARED_WINDOW_INDEX` are still re-exported for
+  `uspace.rs` and `accounting.rs`, which turn them into the private window's
+  end (`<< 39`). A backend with another tree shape names those ends itself;
+  the neutral code needs only `USER_TOP` and the shared window's span.
+- An address space has no read bit: `Prot` is `write`, `exec`, `user`, and a
+  resident page under `mprotect(PROT_NONE)` stays readable, as it always
+  has on this kernel. The neutral type makes the gap visible rather than
+  closing it.
 - The `page` hits left in `libs/` are device granules, not the CPU's page:
   NVMe and AHCI PRP and buffer pages, virtio's 4 KiB queue unit, NIC and
   Wi-Fi ring sizes, `membook`'s frame (asserted equal to `PAGE_SIZE`). They
@@ -82,6 +94,17 @@ range's edges (`USER_TOP - 1`, `USER_TOP`, the last shared byte,
 `USER_END`, a `phys_view` round trip and a soak of 100,000 frames written
 and read through it with the allocator's live count unchanged. Run it with
 `LAZYOS_TEST_FILTER=arch_ python tools/test/run.py --accel none`.
+
+A3 added the address space's cases (`arch_contract/aspace*.rs`): the
+handle's parts and generations on a reused root, `active_space` after
+`switch_to`, map, query, protect and unmap of one leaf of every kind, fork
+sharing a page copy-on-write, a fork that runs out of frames at each point
+of the copy giving every frame back, and soaks of 5000 spaces built and
+freed, 200 processes forked and reaped and a map soak, each checking that
+frames, VMA lists and quota records return to their baseline. The user
+pointer cases (`hardening_suite/pointer_validation.rs`) cover the copying
+readers and `with_user_bytes`, including a refused range never running its
+closure.
 
 ## The two directories
 
@@ -129,28 +152,29 @@ is not a hit.
 
 The baseline by rule, at each stage:
 
-| Rule | What it matches | A0 | A1 | A2 |
-|---|---|---|---|---|
-| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 |
-| `crate` | The `x86_64` crate | 286 | 118 | 69 |
-| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 |
-| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 |
-| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 |
-| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 |
-| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files |
+| Rule | What it matches | A0 | A1 | A2 | A3 |
+|---|---|---|---|---|---|
+| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 | 338 |
+| `crate` | The `x86_64` crate | 286 | 118 | 69 | 30 |
+| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 |
+| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 |
+| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 |
+| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 |
+| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 |
+| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files |
 
 And by where they are:
 
-| Tree | A0 hits | A0 files | A1 hits | A1 files | A2 hits | A2 files | Removed by |
-|---|---|---|---|---|---|---|---|
-| `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | Each stage, with the code it tests |
-| `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | A4 (traps, context switch, FPU), A5 (signal frames) |
-| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | A4 (the native gate), A5 (the Linux ABI) |
-| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | A6 (drivers, power, PAT), A3 (address space) |
-| `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
-| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
-| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | A3 (address space) |
-| `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
+| Tree | A0 hits | A0 files | A1 hits | A1 files | A2 hits | A2 files | A3 hits | A3 files | Removed by |
+|---|---|---|---|---|---|---|---|---|---|
+| `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | Each stage, with the code it tests |
+| `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | A4 (traps, context switch, FPU), A5 (signal frames) |
+| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | A4 (the native gate), A5 (the Linux ABI) |
+| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
+| `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
+| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
+| `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
 
 The lint cannot see a page size spelled another way, a `u64` that is really
 a virtual address, or a struct laid out for the x86-64 Linux ABI. The `null`
@@ -240,6 +264,48 @@ Nothing is meant to. Checked:
   the same, and a range of length zero is still accepted unchecked.
 - `process::layout::heap_start` rounds with `page_up`, saturating at the
   last page as the old `saturating_add(0xfff) & !0xfff` did.
+
+## What A3 changed in behaviour
+
+Paging works as before: the same entries, flags and flushes. What differs:
+
+- An `AddressSpace` carries a generation (1 to 4095 for a program's space,
+  0 for the kernel's) in the bits below its root, so a space built on a
+  recycled root frame is not equal to the dead one's handle. Keys a dead
+  space left behind (a quota record, a device mapping) no longer name its
+  successor. Logs print a space with its generation.
+- `active_space()` returns the handle `switch_to` published on this CPU
+  instead of rebuilding one from `CR3`; before a CPU's first publish it is
+  the loaded table as a kernel space. Test builds assert the two agree.
+- Mapping no longer goes through the `x86_64` crate's mapper. Parents are
+  still created writable and user-accessible (issue #853), and new tables
+  are zeroed frames from the same allocator; a mapping that cannot get a
+  table frame fails as before.
+- `for_each_leaf` (unmap, protect) flushes each leaf it
+  changes on this CPU right after the write, as the per-page loops did; the
+  shootdown of the span for other CPUs is recorded with `tlb::Batch::cover`
+  and sent once after the walk, as before. The file write-protect changes
+  leaves one at a time (`leaf`, `set`) and notes each in a `tlb::Batch`.
+- Plan rule 3: the kernel no longer borrows user memory as a slice. Copies
+  replace every reader but two, each bounded by the caller's own limit (a
+  `CHUNK`, `CONTROL_MAX`, `MAX_DGRAM`) or made in 64 KiB pieces with a poll
+  point between. The display present and the `AF_INET` pump, which never
+  park, read and fill user pages in place through `with_user_bytes`. A
+  terminal write (`write` to the terminal, native syscall 1) checks the
+  whole range first, then copies it in 1 KiB pieces through a stack
+  buffer, since the serial
+  mirror can let other threads run; one that a sibling thread unmaps half
+  way returns the bytes written so far instead of `-EFAULT`, and busybox's
+  cursor-position request is answered even when it is split between two
+  pieces.
+- `sun_path` of an unreadable `sockaddr_un` reads as empty (`-EINVAL`), as
+  the infallible accessor it replaces did.
+
+A/B under WHPX on fresh OS volumes, six runs each side alternated, after
+`query` and the entry decoder were made `#[inline]`: IRQ-to-task wake, input
+to present, the IPC round trip and throughput, the present and idle context
+switches all within run-to-run noise of A2. The `arch A3` row of
+[`../perf/history.md`](../perf/history.md) is the final tree.
 
 ## Perf baseline
 

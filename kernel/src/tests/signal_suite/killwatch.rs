@@ -190,11 +190,11 @@ pub fn kill_slow_zombie_budget_and_exec() -> Result<(), String> {
     let (old, _) = kernel_child()?;
     let (new, _) = kernel_child()?;
     send(old, signal::SIGKILL)?;
-    let (old_pml4, new_pml4) = (
-        task::harness::pml4(old).ok_or("pml4")?,
-        task::harness::pml4(new).ok_or("pml4")?,
+    let (old_aspace, new_aspace) = (
+        task::harness::aspace(old).ok_or("aspace")?,
+        task::harness::aspace(new).ok_or("aspace")?,
     );
-    signal::carry_kill(old_pml4, new_pml4);
+    signal::carry_kill(old_aspace, new_aspace);
     check!(
         killwatch::check(later) == 2,
         "the exec'd image's carried kill was not timed"

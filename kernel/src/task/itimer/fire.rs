@@ -10,6 +10,7 @@
 use core::sync::atomic::Ordering;
 
 use super::{next_deadline, with_table, Kind, Notify, Table, CPU_ARMED, FIRED, INTERVAL_POOL};
+use crate::mem::AddressSpace;
 use crate::task::signal::{self, TimerGate};
 use crate::task::{TaskState, MAX_TASKS, TASKS};
 
@@ -19,7 +20,7 @@ struct Fire {
     /// The timer's slot, and what identifies it there (a slot may be freed
     /// and reused while the signal is decided).
     index: usize,
-    pml4: u64,
+    aspace: AddressSpace,
     kind: Kind,
     id: i32,
     owner: usize,
@@ -63,7 +64,7 @@ impl Table {
         let timer = &self.timers[index];
         Fire {
             index,
-            pml4: timer.pml4,
+            aspace: timer.aspace,
             kind: timer.kind,
             id: timer.id,
             owner: timer.owner,
@@ -81,7 +82,7 @@ impl Table {
             return;
         };
         if !(timer.used
-            && timer.pml4 == fire.pml4
+            && timer.aspace == fire.aspace
             && timer.kind == fire.kind
             && timer.id == fire.id)
         {
@@ -136,9 +137,9 @@ pub fn fire_due_now() {
     }
 }
 
-/// Book `ns` of CPU time to process `pml4`'s CPU-time timers: `user` says
+/// Book `ns` of CPU time to process `aspace`'s CPU-time timers: `user` says
 /// the time was spent in ring 3 (`ITIMER_VIRTUAL` only counts that).
-pub fn charge_cpu(pml4: u64, ns: u64, user: bool) {
+pub fn charge_cpu(aspace: AddressSpace, ns: u64, user: bool) {
     if CPU_ARMED.load(Ordering::Relaxed) == 0 {
         return;
     }
@@ -150,7 +151,7 @@ pub fn charge_cpu(pml4: u64, ns: u64, user: bool) {
                 break;
             }
             let timer = &mut table.timers[index];
-            if !(timer.used && timer.armed && timer.pml4 == pml4 && timer.kind.is_cpu()) {
+            if !(timer.used && timer.armed && timer.aspace == aspace && timer.kind.is_cpu()) {
                 continue;
             }
             if timer.kind == Kind::Virtual && !user {
@@ -176,15 +177,15 @@ pub fn charge_cpu(pml4: u64, ns: u64, user: bool) {
     deliver(&batch);
 }
 
-/// The live thread of process `pml4` a process-directed timer signal is
+/// The live thread of process `aspace` a process-directed timer signal is
 /// aimed at: the timer's owner if it still runs, else any other thread.
-fn live_thread(pml4: u64, owner: usize) -> Option<usize> {
+fn live_thread(aspace: AddressSpace, owner: usize) -> Option<usize> {
     let tasks = TASKS.lock();
     let live = |slot: usize| {
         slot != 0
             && tasks[slot]
                 .as_ref()
-                .is_some_and(|task| task.pml4 == pml4 && task.state != TaskState::Done)
+                .is_some_and(|task| task.aspace == aspace && task.state != TaskState::Done)
     };
     if owner < MAX_TASKS && live(owner) {
         return Some(owner);
@@ -197,8 +198,8 @@ fn live_thread(pml4: u64, owner: usize) -> Option<usize> {
 fn target_of(fire: &Fire) -> Option<(usize, bool)> {
     match fire.notify {
         Notify::None => None,
-        Notify::Process => live_thread(fire.pml4, fire.owner).map(|slot| (slot, false)),
-        Notify::Thread { slot, generation } => live_thread(fire.pml4, slot)
+        Notify::Process => live_thread(fire.aspace, fire.owner).map(|slot| (slot, false)),
+        Notify::Thread { slot, generation } => live_thread(fire.aspace, slot)
             .filter(|&live| live == slot && signal::thread_generation(slot) == generation)
             .map(|slot| (slot, true)),
     }
@@ -215,7 +216,7 @@ fn deliver(batch: &[Option<Fire>; BATCH]) {
         let Some((target, thread_directed)) = target_of(fire) else {
             continue;
         };
-        match signal::timer_gate(fire.pml4, target, fire.signo, thread_directed) {
+        match signal::timer_gate(fire.aspace, target, fire.signo, thread_directed) {
             TimerGate::Send => {
                 let info = match fire.kind {
                     Kind::Posix => {

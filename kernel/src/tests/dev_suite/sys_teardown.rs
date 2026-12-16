@@ -172,7 +172,7 @@ pub fn zombie_holds_no_claim() -> Result<(), String> {
     let va = expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map_bar")?;
     fire(LINE_A, 10);
     let generation = table_state(dev).1;
-    let table = task::pml4_of(slot).ok_or("no address space")?;
+    let table = task::aspace_of(slot).ok_or("no address space")?;
     leave(&fx);
 
     task::harness::finish(slot, 0);
@@ -190,7 +190,7 @@ pub fn zombie_holds_no_claim() -> Result<(), String> {
         usage(Resource::UserMemory)
     );
     check!(
-        raw_entry(PhysAddr::new(table), va).is_none(),
+        raw_entry(table, va).is_none(),
         "the BAR is still mapped in the zombie's address space"
     );
     let releases = |dev| {
@@ -238,14 +238,14 @@ pub fn teardown_unmaps_live_space() -> Result<(), String> {
     enter(slot)?;
     let handle = expect_ok(claim_plain(dev), "claim")?;
     let va = expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map")?;
-    let table = task::harness::pml4(slot).ok_or("no table")?;
-    check!(raw_entry(PhysAddr::new(table), va).is_some(), "not mapped");
+    let table = task::harness::aspace(slot).ok_or("no table")?;
+    check!(raw_entry(table, va).is_some(), "not mapped");
     leave(&fx);
 
     crate::dev::teardown_task(slot, table);
     for page in 0..3u64 {
         check!(
-            raw_entry(PhysAddr::new(table), va + page * 4096).is_none(),
+            raw_entry(table, va + page * 4096).is_none(),
             "page {page} still mapped after teardown"
         );
     }

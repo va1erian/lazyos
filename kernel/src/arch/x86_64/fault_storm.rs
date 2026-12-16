@@ -12,8 +12,6 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crate::mem::PhysAddr;
-
 /// Identical faults in a row before reporting. A real access resolves in
 /// one or two faults (demand-zero, then maybe COW), so this is far above any
 /// legitimate sequence and far below a visible hang.
@@ -47,8 +45,8 @@ static REPEATS: AtomicU64 = AtomicU64::new(0);
 /// Record a fault that `path` reported handled. Returns true exactly once
 /// per storm, on the fault that crosses [`THRESHOLD`], after printing the
 /// `FAULT:STORM` report.
-pub fn note(table: PhysAddr, rip: u64, addr: u64, error: u64, path: Path) -> bool {
-    let cr3 = table.as_u64();
+pub fn note(table: crate::mem::AddressSpace, rip: u64, addr: u64, error: u64, path: Path) -> bool {
+    let cr3 = table.root().as_u64();
     let same = LAST_CR3.load(Ordering::Relaxed) == cr3
         && LAST_RIP.load(Ordering::Relaxed) == rip
         && LAST_ADDR.load(Ordering::Relaxed) == addr;

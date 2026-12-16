@@ -53,7 +53,7 @@ ISR that performs context switches.
   sweep killed, at the next `reclaim_pending`. A shell reading a `$(...)`
   substitution reaps the writer only after the pipe's end-of-file, so a
   zombie that kept its write end hung it.
-- Per task: `pml4`, `kstack_top`/`rsp`, `class`/`weight`/`pass`, `cpu_ticks`,
+- Per task: `aspace` (the `AddressSpace` handle), `kstack_top`/`rsp`, `class`/`weight`/`pass`, `cpu_ticks`,
   `parent`/`pgid`/`sid`, `heap_break`, `fs_base`, `fds` (an `FdTable`), `output`, `input`.
 
 **Scheduling** (issue #58)
@@ -131,7 +131,7 @@ ISR that performs context switches.
 2. `schedule` acknowledges the PIC, bumps `TICKS`, saves `rsp`, charges
    `cpu_ticks`, expires due deadlines from the timer queue, sweeps signals (`signal::sweep`, handler
    frames only through the installed table), then picks the next task.
-3. On a real switch: `mem::switch_to(pml4)`, sets TSS `RSP0` and
+3. On a real switch: `mem::switch_to(aspace)`, sets TSS `RSP0` and
    `arch::linux::KERNEL_STACK`, restores `IA32_FS_BASE`, then delivers the
    resumed task's pending handler signals through its now-installed table
    (`signal::deliver_on_resume`, #375; if that ends the task, another is
@@ -399,7 +399,7 @@ resumes with IF off again; long work calls `latency::window::poll_point()`.
 picked a slot and before the stub pops its frame), in this order:
 
 1. `CURRENT` is updated.
-2. `mem::switch_to(pml4)` writes CR3. It runs first among the hardware
+2. `mem::switch_to(aspace)` writes CR3 and publishes the handle for `active_space`. It runs first among the hardware
    switches, and everything after it (and the caller's later stack pops)
    must only touch memory mapped in every address space: the kernel half
    (kernel image, heap, kernel stacks, the frame `rsp` points into) is shared

@@ -50,16 +50,16 @@ present, plus the Linux `mmap`/`brk`/`mprotect`/`munmap` paths built on it.
   read-only segments of a program on a filesystem the kernel owns (ext2) are
   `FileImage` ranges instead: demand-faulted from the program file's page cache
   and shared by every process running it (below).
-- A write fault on a present `COW_BIT` page takes `cow_fault` first; a protection
+- A write fault on a present `Kind::Cow` leaf takes `cow_fault` first; a protection
   violation is never a missing page, so it falls through to `SIGSEGV`.
 - **The leaf decides, the parents never restrict** (issue #853). A CPU takes the lowest R/W bit of
   the whole walk, so every PML4, PDPT and PD entry above a user leaf is writable and user-accessible
-  (`try_map_page_in` maps with `map_to_with_table_flags`, because `map_to` would derive the parents from the
-  leaf: the first read-only leaf in an untouched 2 MiB region, such as a moved COW page from `mremap` or a
+  (the x86 backend's `aspace::map` builds every parent so, never from the leaf's own flags: parents derived
+  from the leaf, as the `x86_64` crate's `map_to` did, meant the first read-only leaf in an untouched 2 MiB region, such as a moved COW page from `mremap` or a
   read-faulted `PROT_READ` or shared file page, made read-only parents, and the later in-place change of the
   leaf by `cow_resolve`, `mprotect` or a shared page's first store faulted again with nothing to resolve).
   An existing parent that lacks a flag has it added by the next mapping, and the in-place paths call
-  `make_walk_writable` as defence in depth (no table this kernel builds has a read-only parent, and page
+  `make_walk_writable` (`arch/x86_64/aspace/walk.rs`) as defence in depth (no table this kernel builds has a read-only parent, and page
   tables do not survive a reboot: it is not a migration). Tests: `mem_suite/table_parents.rs` and
   `ext2_suite/data_fds/filemap/parents.rs` assert it with `parents_writable`.
 
@@ -84,8 +84,8 @@ Both ABIs share one layout (`process/layout.rs`) inside the private window
 - `mmap` supports `MAP_ANONYMOUS` and `MAP_FIXED`; it records an
   `Anon` VMA and charges per-uid `UserMemory` quota. `MAP_SHARED` is real
   for a memfd and for anonymous memory (`process/linux/mmapfile.rs`): the
-  range is mapped eagerly with the frames' `pte::SHARED` bit set (software bit
-  52), so `fork` shares the frame writable instead of copy-on-write
+  range is mapped eagerly with `Kind::Shared` leaves (software PTE bit
+  52 on x86), so `fork` shares the frame writable instead of copy-on-write
   (`mem/cow.rs`), and a `Shared` VMA (a memfd's pages, charged to the memfd,
   see `mem/memfd.rs`) gives no quota back at `munmap`. A `MAP_PRIVATE` memfd
   mapping is a read-only COW view of the memfd's frames; `cow_fault` refuses
@@ -99,8 +99,9 @@ Both ABIs share one layout (`process/layout.rs`) inside the private window
 **Invariants / decisions**
 
 - VMA granularity is one page (4 KiB); there are no huge user mappings.
-- The registry keeps `Task` unchanged; moving it into an `AddressSpace` field is
-  a pure refactor noted in `vma/`.
+- The registry is keyed by the task's `AddressSpace` handle (`Task.aspace`),
+  so the threads of one space share one list; a new space on a recycled root
+  drops any list the dead one left (`vma::register`).
 - `munmap`/`mprotect`/fault resolution all agree because they share this list.
 
 **Status.** Working: COW fork, demand-zero, split/merge/protect, `mmap`/`brk`,
@@ -111,7 +112,7 @@ File-backed `mmap` of regular files works (issue #535): the VMA names its open
 file and offset (`Kind::FilePrivate`/`FileShared`, `Vma::file`/`file_off`; the
 per-space file table lives in `mem/vma`) and pages fault in from a per-inode
 page cache (`fs/openfile/pagecache.rs`, `mem/filemap.rs`). Private pages map
-read-only copy-on-write, shared ones with `pte::SHARED`; the cache is
+read-only copy-on-write, shared ones as `Kind::Shared`; the cache is
 write-through for `write`/`ftruncate`, `read` sees stores of writable shared
 mappings, and dirty pages are written back at `msync`, `munmap`, address-space
 exit, `fsync` and by the periodic flusher (which never waits for a busy

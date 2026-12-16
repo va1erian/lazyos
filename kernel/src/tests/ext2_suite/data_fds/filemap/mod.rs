@@ -84,8 +84,8 @@ pub(super) fn pattern(len: usize, seed: u8) -> Vec<u8> {
 
 /// An address space the cases map into.
 pub(super) struct Space {
-    pub(super) table: PhysAddr,
-    boot: PhysAddr,
+    pub(super) table: crate::mem::AddressSpace,
+    boot: crate::mem::AddressSpace,
 }
 
 impl Space {
@@ -93,11 +93,11 @@ impl Space {
         let table = mem::new_user_table().ok_or("new_user_table failed")?;
         Ok(Space {
             table,
-            boot: mem::kernel_table(),
+            boot: mem::active_space(),
         })
     }
 
-    pub(super) fn child(&self, table: PhysAddr) -> Space {
+    pub(super) fn child(&self, table: crate::mem::AddressSpace) -> Space {
         Space {
             table,
             boot: self.boot,
@@ -115,9 +115,9 @@ impl Space {
         for _ in 0..3 {
             match raw_entry(self.table, page) {
                 None => {
-                    let mut error = PageFaultErrorCode::empty();
+                    let mut error = Fault::NONE;
                     if write {
-                        error |= PageFaultErrorCode::CAUSED_BY_WRITE;
+                        error |= Fault::WRITE;
                     }
                     check!(
                         mem::demand_fault(self.table, va, error),

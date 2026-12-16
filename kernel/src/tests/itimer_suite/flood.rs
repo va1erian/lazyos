@@ -129,7 +129,7 @@ pub fn ignored_and_floors() -> Result<(), String> {
     check!(itimer::in_use() == 2, "{} timers", itimer::in_use());
 
     // Exact overrun accounting with one timer and a blocked signal.
-    itimer::forget(task::pml4_of(p).ok_or("no pml4")?);
+    itimer::forget(task::aspace_of(p).ok_or("no aspace")?);
     signal::set_action(p, SIGUSR1, Disposition::Default).map_err(|e| format!("{e:?}"))?;
     let one = create(&event).map_err(|e| format!("create {e:#x}"))?;
     settime(one, 0, [0, 1_000_000, 0, 1_000_000]);
@@ -158,7 +158,7 @@ pub fn pools() -> Result<(), String> {
     for space in 0..spaces {
         for _ in 0..per {
             itimer::create(
-                0x100_0000 + space as u64 * 0x1000,
+                crate::mem::AddressSpace::from_raw(1 + space as u64),
                 1,
                 Caller::KERNEL,
                 Notify::Process,
@@ -171,7 +171,7 @@ pub fn pools() -> Result<(), String> {
     }
     check!(
         itimer::create(
-            0x200_0000,
+            crate::mem::AddressSpace::from_raw(u64::MAX),
             1,
             Caller::KERNEL,
             Notify::Process,
@@ -204,7 +204,7 @@ pub fn pools() -> Result<(), String> {
     for space in 0..2u64 {
         for _ in 0..per {
             itimer::create(
-                0x300_0000 + space * 0x1000,
+                crate::mem::AddressSpace::from_raw(u64::MAX - 10 + space),
                 1,
                 user,
                 Notify::Process,
@@ -215,7 +215,15 @@ pub fn pools() -> Result<(), String> {
             .map_err(|e| format!("uid space {space}: {e:?}"))?;
         }
     }
-    let third = itimer::create(0x300_2000, 1, user, Notify::Process, SIGUSR1, None, 1);
+    let third = itimer::create(
+        crate::mem::AddressSpace::from_raw(u64::MAX - 8),
+        1,
+        user,
+        Notify::Process,
+        SIGUSR1,
+        None,
+        1,
+    );
     check!(
         third == Err(itimer::Error::NoSpace),
         "the per-user cap was not enforced: {third:?}"
@@ -225,7 +233,16 @@ pub fn pools() -> Result<(), String> {
         privileged: false,
     };
     check!(
-        itimer::create(0x300_3000, 1, other, Notify::Process, SIGUSR1, None, 1).is_ok(),
+        itimer::create(
+            crate::mem::AddressSpace::from_raw(u64::MAX - 7),
+            1,
+            other,
+            Notify::Process,
+            SIGUSR1,
+            None,
+            1
+        )
+        .is_ok(),
         "another user was refused"
     );
     itimer::reset_for_test();
@@ -262,7 +279,7 @@ pub fn signo_validated() -> Result<(), String> {
 pub fn generation() -> Result<(), String> {
     fresh()?;
     let p = process()?;
-    let pml4 = task::pml4_of(p).ok_or("no pml4")?;
+    let aspace = task::aspace_of(p).ok_or("no aspace")?;
     let thread = task::spawn_thread("itimer-gen", process::USER_STACK_TOP, 0, 0)
         .map_err(|e| format!("thread: {e}"))?;
     let generation = signal::thread_generation(thread);
@@ -276,12 +293,12 @@ pub fn generation() -> Result<(), String> {
         generation,
     };
     let id = |notify| {
-        itimer::create(pml4, p, Caller::KERNEL, notify, SIGUSR1, None, 1)
+        itimer::create(aspace, p, Caller::KERNEL, notify, SIGUSR1, None, 1)
             .map_err(|e| format!("{e:?}"))
     };
     let start = now();
     let stale_id = id(stale)?;
-    itimer::settime(pml4, stale_id, start, Some(start + 1), 0).map_err(|e| format!("{e:?}"))?;
+    itimer::settime(aspace, stale_id, start, Some(start + 1), 0).map_err(|e| format!("{e:?}"))?;
     let before = itimer::fired_total();
     itimer::fire_due(start + NS);
     check!(
@@ -289,7 +306,7 @@ pub fn generation() -> Result<(), String> {
         "a timer for an earlier task in the slot signalled the thread"
     );
     let live_id = id(live)?;
-    itimer::settime(pml4, live_id, start, Some(start + 1), 0).map_err(|e| format!("{e:?}"))?;
+    itimer::settime(aspace, live_id, start, Some(start + 1), 0).map_err(|e| format!("{e:?}"))?;
     itimer::fire_due(start + NS);
     check!(
         signal::pending_thread(thread) & bit(SIGUSR1) != 0,
@@ -330,7 +347,7 @@ pub fn null_new_and_si_pid() -> Result<(), String> {
 pub fn exec_threaded() -> Result<(), String> {
     fresh()?;
     let p = process()?;
-    let pml4 = task::pml4_of(p).ok_or("no pml4")?;
+    let aspace = task::aspace_of(p).ok_or("no aspace")?;
     process::linux::dispatch_for_test(SYS_ALARM, 30, 0, 0);
     let id = create(&sigevent(u32::from(SIGUSR1), SIGEV_SIGNAL, 0))
         .map_err(|e| format!("create {e:#x}"))?;
@@ -339,18 +356,18 @@ pub fn exec_threaded() -> Result<(), String> {
         .map_err(|e| format!("thread: {e}"))?;
     // The thread "execs" (the kernel table stands in for the new image).
     task::harness::switch_current(thread);
-    let kernel = crate::mem::kernel_table().as_u64();
-    task::set_pml4(kernel);
-    let real = itimer::get_interval(pml4, Kind::Real, now());
+    let kernel = crate::mem::active_space();
+    task::set_aspace(kernel);
+    let real = itimer::get_interval(aspace, Kind::Real, now());
     check!(
         real.remaining_ns > 25 * NS,
         "the sibling's alarm moved with the exec: {real:?}"
     );
     check!(
-        itimer::gettime(pml4, id, now()).is_ok(),
+        itimer::gettime(aspace, id, now()).is_ok(),
         "the sibling's POSIX timer was deleted by the exec"
     );
-    task::set_pml4(pml4);
+    task::set_aspace(aspace);
     task::harness::switch_current(p);
     finish(&[p, thread])
 }

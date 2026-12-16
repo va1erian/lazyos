@@ -277,23 +277,23 @@ fn kernel_task_replay_is_charged_to_nobody() -> Result<(), String> {
 fn release_clears_the_booking() -> Result<(), String> {
     fresh()?;
     let doomed = child(PriorityClass::Normal)?;
-    let pml4 = task::harness::pml4(doomed).ok_or("no address space")?;
+    let aspace = task::harness::aspace(doomed).ok_or("no address space")?;
     task::harness::switch_current(doomed);
     for _ in 0..4 {
         task::harness::on_entry(true);
     }
     task::harness::switch_current(task::KERNEL_TASK);
     check!(
-        guard::booked_for_test(pml4) == Some(4),
+        guard::booked_for_test(aspace) == Some(4),
         "the process was booked {:?}, wanted 4",
-        guard::booked_for_test(pml4)
+        guard::booked_for_test(aspace)
     );
     task::harness::finish(doomed, 0);
     check!(task::reap_child().is_some(), "could not reap the process");
     check!(
-        guard::booked_for_test(pml4).is_none(),
+        guard::booked_for_test(aspace).is_none(),
         "the booking outlived the address space: {:?}",
-        guard::booked_for_test(pml4)
+        guard::booked_for_test(aspace)
     );
     cleanup();
     Ok(())

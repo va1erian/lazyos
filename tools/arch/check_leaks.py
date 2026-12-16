@@ -59,6 +59,9 @@ RUST_RULES = (
     ("corearch", re.compile(r"\bcore::arch::(?:x86_64|x86|asm|global_asm|naked_asm)\b"), None),
     ("asm", re.compile(r"(?<![\w:])(?:global_asm|naked_asm|asm)!\s*[({\[]"), None),
     ("backend", re.compile(r"(?<!core::)\barch::x86_64::|\bplatform::pc::"), None),
+    # The raw page-table entry layout (bits, encode/decode) behind the
+    # address-space seam: outside the backend, a leaf is `mem::aspace::Leaf`.
+    ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b)"), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
     ("page", re.compile(r"(?i)!\s*0xfff\b"), None),
     ("page", re.compile(r"(?i)(?<![!\w])(?<!! )0xfff\b|(?<!\b1 )(?:<<|>>)\s*12\b"), ADDRESS_WORDS),

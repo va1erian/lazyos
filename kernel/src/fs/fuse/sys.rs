@@ -104,7 +104,9 @@ fn register(me: usize, name: u64, len: u64, flags: u64) -> Result<u64, u64> {
     if flags & !FLAGS_ALL != 0 {
         return Err(negative(EINVAL));
     }
-    let bytes = user_ptr::try_bytes(name, len).map_err(|_| negative(EFAULT))?;
+    let mut bytes = [0u8; MAX_MOUNT_NAME];
+    let bytes = &mut bytes[..len];
+    user_ptr::try_copy_from(name, bytes).map_err(|_| negative(EFAULT))?;
     let name = core::str::from_utf8(bytes).map_err(|_| negative(EINVAL))?;
     let name = alloc::string::String::from(name);
     let media = flags & FLAG_MEDIA != 0;
@@ -222,11 +224,8 @@ fn reply(me: usize, id: usize, record: u64, data: u64) -> u64 {
         }
     }
     let answer = Reply::from_words(&words);
-    let mut copy_in = |bounce: &mut [u8]| {
-        let user = user_ptr::try_bytes(data, bounce.len()).map_err(|_| FuseError::Fault)?;
-        bounce.copy_from_slice(user);
-        Ok(())
-    };
+    let mut copy_in =
+        |bounce: &mut [u8]| user_ptr::try_copy_from(data, bounce).map_err(|_| FuseError::Fault);
     match super::reply(id, me, &answer, &mut copy_in) {
         Ok(()) => 0,
         Err(error) => errno(error),

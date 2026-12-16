@@ -29,7 +29,7 @@ pub fn buffer_create_write_read() -> Result<(), String> {
     );
     let mut frames = Vec::new();
     for page in 0..3u64 {
-        let pte = raw_entry(mem::kernel_table(), va + page * 4096)
+        let pte = raw_entry(mem::active_space(), va + page * 4096)
             .ok_or_else(|| format!("buffer page {page} is not mapped"))?;
         check!(
             pte & PTE_WRITABLE != 0,
@@ -67,7 +67,7 @@ pub fn buffer_create_write_read() -> Result<(), String> {
 
     shared::close(handle).map_err(buffer_reason)?;
     check!(
-        raw_entry(mem::kernel_table(), va).is_none(),
+        raw_entry(mem::active_space(), va).is_none(),
         "close left the mapping in place"
     );
     for (page, frame) in frames.iter().enumerate() {

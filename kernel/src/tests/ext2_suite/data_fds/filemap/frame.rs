@@ -29,10 +29,10 @@ impl Process {
     fn new(path: &str) -> Result<Process, String> {
         put(path, &pattern(2 * PAGE_SIZE as usize, 7))?;
         let task = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-        let table = PhysAddr::new(task::harness::pml4(task).ok_or("no address space")?);
+        let table = task::harness::aspace(task).ok_or("no address space")?;
         let space = ManuallyDrop::new(Space {
             table,
-            boot: mem::kernel_table(),
+            boot: mem::active_space(),
         });
         space.enter();
         let fd = open_rw(path)?;
@@ -91,7 +91,7 @@ pub fn handler_frame_never_reads_a_file_in_the_sweep() -> Result<(), String> {
 /// becomes writable after [`signal::FRAME_DEFER_LIMIT`] sweeps.
 fn frame_case(dir: &str) -> Result<(), String> {
     signal::harness::reset();
-    let boot = mem::kernel_table();
+    let boot = mem::active_space();
     let first = Process::new(&format!("{dir}/h13"))?;
 
     // The interrupt must not read the file.

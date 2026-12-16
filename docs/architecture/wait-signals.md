@@ -31,7 +31,7 @@ delivery.
 **Signal state** (`signal.rs`, issue #60)
 
 - Split as POSIX threads split it (`signal/registry.rs`, issue #772). Per
-  **process** (`Signals`, keyed by `pml4`, a `Vec`): the dispositions
+  **process** (`Signals`, keyed by the `AddressSpace`, a `Vec`): the dispositions
   `actions[NSIG]`, the shared `pending` set of process-directed signals (and
   its `infos[NSIG]`), `group_exit`. Per **thread** (`ThreadSig`, a fixed
   `[ThreadSig; MAX_TASKS]` in `.bss` indexed by task slot): `blocked`, the

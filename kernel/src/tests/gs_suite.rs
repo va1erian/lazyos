@@ -110,9 +110,9 @@ pub(super) fn spawn_hostile(rounds: u32, fault: bool) -> Result<Hostile, String>
 /// independent, mapped at `CODE`) from ring 3 when next scheduled.
 pub(super) fn spawn_user(code: &[u8]) -> Result<Hostile, String> {
     let slot = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
-    let pml4 = crate::mem::PhysAddr::new(task::harness::pml4(slot).ok_or("the task has no table")?);
+    let aspace = task::harness::aspace(slot).ok_or("the task has no table")?;
     let pages = process::map_range_kind(
-        pml4,
+        aspace,
         CODE,
         CODE + 4096,
         Prot::READ | Prot::WRITE | Prot::EXEC,
@@ -160,8 +160,8 @@ fn run_parked(tasks: &[Hostile]) -> Result<(), String> {
     let trusted = crate::user_ptr::set_trust_kernel_pointers(false);
     let outcome = wait_results(tasks);
     for hostile in tasks {
-        if let Some(pml4) = task::harness::pml4(hostile.slot) {
-            crate::task::signal::terminate_process(pml4, 0);
+        if let Some(aspace) = task::harness::aspace(hostile.slot) {
+            crate::task::signal::terminate_process(aspace, 0);
         }
     }
     task::reclaim_pending();

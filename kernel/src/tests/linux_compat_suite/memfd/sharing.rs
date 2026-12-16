@@ -165,7 +165,7 @@ pub fn memfd_shared_survives_fork() -> Result<(), String> {
     );
     // The private page is demand-zero: touch it, as the program would.
     check!(
-        mem::demand_fault(a.table, private, PageFaultErrorCode::CAUSED_BY_WRITE),
+        mem::demand_fault(a.table, private, Fault::WRITE),
         "demand fault"
     );
     a.store(shared, b"S0")?;

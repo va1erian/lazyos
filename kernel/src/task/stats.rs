@@ -1,6 +1,7 @@
 //! Liveness, snapshots and task statistics.
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// Whether `index` holds a task that is alive (occupied and not finished).
 ///
@@ -118,7 +119,7 @@ pub struct SpaceOwner {
     /// every thread of it.
     pub pid: usize,
     /// The space's PML4.
-    pub pml4: u64,
+    pub aspace: AddressSpace,
     /// How many live tasks (threads) run in it.
     pub threads: usize,
 }
@@ -129,19 +130,19 @@ pub struct SpaceOwner {
 pub fn space_owners() -> Vec<SpaceOwner> {
     // The boot table, not `kernel_table()`: that one is whatever table is active, which
     // during a syscall is the caller's own.
-    let kernel = mem::boot_table().as_u64();
+    let kernel = mem::boot_space();
     let tasks = TASKS.lock();
     let mut owners: Vec<SpaceOwner> = Vec::new();
     for (slot, task) in tasks.iter().enumerate() {
         let Some(task) = task else { continue };
-        if task.state == TaskState::Done || task.pml4 == kernel || task.pml4 == 0 {
+        if task.state == TaskState::Done || task.aspace == kernel || task.aspace.is_none() {
             continue;
         }
-        match owners.iter_mut().find(|owner| owner.pml4 == task.pml4) {
+        match owners.iter_mut().find(|owner| owner.aspace == task.aspace) {
             Some(owner) => owner.threads += 1,
             None => owners.push(SpaceOwner {
                 pid: super::family::leader_of(&tasks, slot),
-                pml4: task.pml4,
+                aspace: task.aspace,
                 threads: 1,
             }),
         }

@@ -234,8 +234,8 @@ pub fn native_sigterm_fatal_at_syscall_return() -> Result<(), String> {
         .map_err(|error| format!("set_action: {error:?}"))?;
     task::harness::set_kind(child, task::Kind::Native);
     // What `deliver_native` does with the answer (without halting the suite).
-    let pml4 = task::harness::pml4(child).ok_or("no pml4")?;
-    signal::terminate_process(pml4, 128 + signal::SIGTERM as u64);
+    let aspace = task::harness::aspace(child).ok_or("no aspace")?;
+    signal::terminate_process(aspace, 128 + signal::SIGTERM as u64);
     check!(
         task::harness::state(child) == Some(TaskState::Done),
         "the terminated task is still live"
@@ -265,8 +265,8 @@ pub fn soak_native_sigterm() -> Result<(), String> {
             sig == Some(signal::SIGTERM),
             "round {round}: SIGTERM not fatal ({sig:?})"
         );
-        let pml4 = task::harness::pml4(child).ok_or("no pml4")?;
-        signal::terminate_process(pml4, 128 + signal::SIGTERM as u64);
+        let aspace = task::harness::aspace(child).ok_or("no aspace")?;
+        signal::terminate_process(aspace, 128 + signal::SIGTERM as u64);
         while task::reap_child().is_some() {}
         check!(
             killsys::dispatch(child as u64, 0) == 3u64.wrapping_neg(),

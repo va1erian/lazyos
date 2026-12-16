@@ -147,7 +147,7 @@ impl FrameStats {
 
 /// Outcome of dropping one reference to a frame.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Release {
+pub(crate) enum Release {
     /// The frame's reference count reached zero: it is back on the free list.
     Pooled,
     /// The frame is still referenced by someone else.
@@ -283,18 +283,6 @@ impl Frames {
     }
 }
 
-/// Adapter so `map_to` can pull frames from the global allocator.
-pub(super) struct GlobalFrames;
-
-// Safety: `allocate_frame` only ever returns frames from `alloc_frame`, which
-// hands out frames with a fresh refcount of one and never a frame still in
-// use elsewhere — the contract `FrameAllocator` requires.
-unsafe impl FrameAllocator<Size4KiB> for GlobalFrames {
-    fn allocate_frame(&mut self) -> Option<PhysFrame<Size4KiB>> {
-        alloc_frame().map(|phys| PhysFrame::containing_address(phys.into()))
-    }
-}
-
 /// Allocate one 4 KiB frame with a reference count of one.
 pub fn alloc_frame() -> Option<PhysAddr> {
     let mut guard = FRAMES.lock();
@@ -384,7 +372,7 @@ pub fn free_frame(phys: PhysAddr) -> bool {
 }
 
 /// [`free_frame`] reporting whether the frame actually reached the free pool.
-pub(super) fn release_frame(phys: PhysAddr) -> Release {
+pub(crate) fn release_frame(phys: PhysAddr) -> Release {
     match FRAMES.lock().as_mut() {
         Some(frames) => frames.release(phys.as_u64()),
         None => Release::Invalid,

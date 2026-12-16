@@ -29,13 +29,13 @@ use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use x86_64::VirtAddr;
 
 use super::elfhdr::{self, Headers, PF_W, PF_X, PT_LOAD};
 use super::image::Image;
 use crate::fs::openfile::OpenFile;
 use crate::mem;
 use crate::mem::vma::{Kind, Prot};
+use crate::mem::AddressSpace;
 use crate::mem::PAGE_SIZE;
 
 /// Bytes read from the image per copy step: bounds the loader's heap use and
@@ -231,7 +231,7 @@ fn shareable(segment: &Segment) -> bool {
 /// On error `table` may hold a partial image; the caller owns it and frees it
 /// with [`mem::free_user_table`].
 pub fn load_segments<I: Image + ?Sized>(
-    table: PhysAddr,
+    table: AddressSpace,
     image: &I,
     reserved: &[(u64, u64)],
     uid: u32,
@@ -244,7 +244,7 @@ pub fn load_segments<I: Image + ?Sized>(
 /// `bias` (a page multiple; `0` loads at the link addresses). The entry point
 /// and `AT_PHDR` of the result carry the bias.
 pub fn load_planned<I: Image + ?Sized>(
-    table: PhysAddr,
+    table: AddressSpace,
     image: &I,
     headers: &Headers,
     reserved: &[(u64, u64)],
@@ -260,8 +260,7 @@ pub fn load_planned<I: Image + ?Sized>(
             .for_each(|segment| segment.shareable = false);
     }
     // The shared segments hold no private page: they are not charged.
-    crate::quota::charge_space(uid, table.as_u64(), span_bytes(&segments))
-        .map_err(|_| QUOTA_EXCEEDED)?;
+    crate::quota::charge_space(uid, table, span_bytes(&segments)).map_err(|_| QUOTA_EXCEEDED)?;
     map_plan(table, image, &segments, backing)?;
     let phdr = elfhdr::phdr_address(headers);
     Ok(Loaded {
@@ -301,7 +300,7 @@ fn span_bytes(segments: &[Segment]) -> u64 {
 
 /// Map and fill every planned segment.
 fn map_plan<I: Image + ?Sized>(
-    table: PhysAddr,
+    table: AddressSpace,
     image: &I,
     segments: &[Segment],
     backing: Option<Arc<OpenFile>>,
@@ -354,7 +353,7 @@ fn map_plan<I: Image + ?Sized>(
 /// is read or allocated now, a fault maps (and on first use reads) the page.
 /// Its first byte's file offset is its page's, which [`mark_shareable`]
 /// showed to be at the same place in the page as the address.
-fn map_shared(table: PhysAddr, segment: &Segment, file: &Arc<OpenFile>) {
+fn map_shared(table: AddressSpace, segment: &Segment, file: &Arc<OpenFile>) {
     let in_page = segment.vaddr - segment.start;
     mem::vma::insert_file(
         table,
@@ -370,7 +369,7 @@ fn map_shared(table: PhysAddr, segment: &Segment, file: &Arc<OpenFile>) {
 /// Back `va` with a zeroed frame, or widen the protection of a page an
 /// earlier segment already mapped.
 fn map_eager_page(
-    table: PhysAddr,
+    table: AddressSpace,
     va: u64,
     prot: Prot,
     pages: &mut BTreeMap<u64, u64>,
@@ -389,7 +388,11 @@ fn map_eager_page(
         return Ok(());
     }
     let phys = mem::alloc_zeroed_frame().ok_or(OUT_OF_MEMORY)?;
-    if !mem::map_page_in(table, VirtAddr::new(va), phys, mem::prot_flags(prot)) {
+    if !mem::map_page_in(
+        table,
+        va,
+        mem::user_leaf(phys, prot, mem::aspace::Kind::Anon),
+    ) {
         mem::free_frame(phys);
         return Err(MAP_SEGMENT_FAILED);
     }

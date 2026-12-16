@@ -152,9 +152,8 @@ fn read_words(req_ptr: u64) -> Result<[u64; REQ_WORDS_STDIO], u64> {
 
 /// Fill `words` from the user block at `ptr`.
 fn read_into(ptr: u64, words: &mut [u64]) -> Result<(), u64> {
-    let bytes = user_ptr::try_bytes(ptr, words.len() * 8).map_err(|_| syscall_error(EFAULT))?;
-    for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
-        *word = u64::from_le_bytes(*chunk);
+    for (index, word) in words.iter_mut().enumerate() {
+        *word = user_ptr::try_read_at::<u64>(ptr, index).map_err(|_| syscall_error(EFAULT))?;
     }
     Ok(())
 }
@@ -247,9 +246,7 @@ fn read_request(words: &[u64; REQ_WORDS_STDIO]) -> Result<Request, u64> {
 
 /// Copy `len` (already bounded) bytes of user memory.
 fn copy_in(ptr: u64, len: u64) -> Result<Vec<u8>, u64> {
-    user_ptr::try_bytes(ptr, len as usize)
-        .map(<[u8]>::to_vec)
-        .map_err(|_| syscall_error(EFAULT))
+    user_ptr::try_read_vec(ptr, len as usize).map_err(|_| syscall_error(EFAULT))
 }
 
 /// Whether `block` is exactly `count` NUL-terminated strings.

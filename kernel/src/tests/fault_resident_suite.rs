@@ -1,5 +1,5 @@
 //! Soak for the resident-only user reads the fault report uses
-//! (`user_ptr::try_read_resident`, `try_resident_bytes`; the correctness
+//! (`user_ptr::try_read_resident`, `try_copy_resident`; the correctness
 //! test is `fault_report_code_never_faults`): thousands of mixed reads, none
 //! of which may allocate a frame or materialize a page.
 
@@ -16,7 +16,7 @@ fn next(state: &mut u64) -> u64 {
 }
 
 fn soak_reads() -> Result<(), String> {
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     // Two pages of a mapping; only the first is ever made present.
     let base = crate::process::linux::MMAP_BASE + 0x4300_0000;
     mem::vma::insert(
@@ -40,11 +40,14 @@ fn soak_reads() -> Result<(), String> {
             let at = base + offset;
             // The range is readable exactly when it ends inside the first page.
             let readable = offset + len as u64 <= PAGE_SIZE;
+            let mut copy = [0u8; 64];
             let got = match round % 3 {
-                0 => crate::user_ptr::try_resident_bytes(at, len).map(|bytes| bytes.len()),
+                0 => crate::user_ptr::try_copy_resident(at, &mut copy[..len]).map(|()| len),
                 1 => crate::user_ptr::try_read_resident::<u64>(at).map(|_| 8),
-                _ => crate::user_ptr::try_resident_bytes(0x7000_dead_0000 + offset, len)
-                    .map(|bytes| bytes.len()),
+                _ => {
+                    crate::user_ptr::try_copy_resident(0x7000_dead_0000 + offset, &mut copy[..len])
+                        .map(|()| len)
+                }
             };
             let want = match round % 3 {
                 0 => readable,

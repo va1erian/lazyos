@@ -97,16 +97,15 @@
 //! `r8`; the op table and every check live in [`crate::dev::syscall`]. The
 //! routing table for all syscalls is in [`gate`].
 
-use crate::mem::PhysAddr;
 use crate::mem::PAGE_SIZE;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use spin::Mutex;
-use x86_64::VirtAddr;
 
 use crate::ipc::credentials::{self, Cred, TransitionError};
 use crate::mem::vma::{Kind, Prot};
+use crate::mem::AddressSpace;
 use crate::quota::{self, Resource};
 use crate::task::{self, wait::CHILD_EXIT, WakeReason};
 use crate::user_ptr;
@@ -195,12 +194,16 @@ fn sys_write(ptr: u64, len: u64) -> u64 {
     if let Some(written) = linux::write_redirected(ptr, len) {
         return written;
     }
-    let Ok(bytes) = user_ptr::try_bytes(ptr, len as usize) else {
+    // Nothing is written from a range that is not all readable; then a
+    // piece at a time, copied, as the mirror may let other threads run.
+    if user_ptr::try_access(ptr, len as usize, false).is_err() {
         return u64::MAX;
-    };
-    task::write_output(bytes);
-    crate::serial::mirror(bytes);
-    len
+    }
+    let written = user_ptr::try_read_pieces(ptr, len as usize, |bytes| {
+        task::write_output(bytes);
+        crate::serial::mirror(bytes);
+    });
+    written.map_or(u64::MAX, |written| written as u64)
 }
 
 /// syscall 2: block until a key is routed to this task, then return its code.
@@ -284,7 +287,7 @@ fn sys_sbrk(increment: u64) -> u64 {
     if new_break > NATIVE_HEAP_LIMIT {
         return u64::MAX;
     }
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     // Never grow over another mapping (`vma::insert` would turn it into heap).
     if new_break > current && !mem::vma::find_range(table, current, new_break).is_empty() {
         return u64::MAX;
@@ -374,7 +377,7 @@ pub struct NativeStart {
 /// Load a static ELF64 image (streamed from `image`) and map the native user
 /// stack. The segments are charged to `uid`, who will run it.
 pub fn load_image<I: image::Image + ?Sized>(
-    table: PhysAddr,
+    table: AddressSpace,
     image: &I,
     uid: u32,
 ) -> Result<NativeStart, &'static str> {
@@ -397,13 +400,17 @@ pub fn load_image<I: image::Image + ?Sized>(
 /// prefer the lazy VMA path; the kernel test suite uses this to build scratch
 /// address spaces.
 #[allow(dead_code)]
-pub fn map_range(table: PhysAddr, start: u64, end: u64) -> Result<Vec<(u64, u64)>, &'static str> {
+pub fn map_range(
+    table: AddressSpace,
+    start: u64,
+    end: u64,
+) -> Result<Vec<(u64, u64)>, &'static str> {
     map_range_kind(table, start, end, Prot::READ | Prot::WRITE, Kind::Anon)
 }
 
 /// [`map_range`] with an explicit protection and VMA kind.
 pub fn map_range_kind(
-    table: PhysAddr,
+    table: AddressSpace,
     start: u64,
     end: u64,
     prot: Prot,
@@ -413,7 +420,11 @@ pub fn map_range_kind(
     let mut va = crate::mem::layout::page_down(start);
     while va < end {
         let phys = mem::alloc_zeroed_frame().ok_or(loader::OUT_OF_MEMORY)?;
-        if !mem::map_page_in(table, VirtAddr::new(va), phys, mem::prot_flags(prot)) {
+        if !mem::map_page_in(
+            table,
+            va,
+            mem::user_leaf(phys, prot, mem::aspace::Kind::Anon),
+        ) {
             return Err(loader::MAP_PAGE_FAILED);
         }
         pages.push((va, phys.as_u64()));

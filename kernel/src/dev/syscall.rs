@@ -52,6 +52,7 @@ use super::pci::{self, COMMAND_BUS_MASTER, COMMAND_INTX_DISABLE, COMMAND_IO, COM
 use super::report::{self, reason};
 use super::resources::MAX_BARS;
 use super::{dma, inspect, intx, ops, table, teardown, BusId, DeviceId, DeviceInfo, TaskSlot};
+use crate::mem::AddressSpace;
 
 pub const OP_LIST: u64 = 0;
 pub const OP_CLAIM: u64 = 1;
@@ -408,12 +409,7 @@ fn irq_ack(r: &Resolved, index: u64) -> Result<u64, Errno> {
 /// claim to the pool. The handle is closed.
 fn release(slot: usize, handle: u64) -> Result<u64, Errno> {
     let resolved = resolve(slot, handle, 0)?;
-    teardown::release_claim(
-        resolved.id,
-        slot,
-        reason::RELEASED,
-        ops::current_table().as_u64(),
-    );
+    teardown::release_claim(resolved.id, slot, reason::RELEASED, ops::current_table());
     let _ = handles::close(handle);
     Ok(0)
 }

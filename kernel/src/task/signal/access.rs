@@ -6,12 +6,13 @@
 //! table -> signal tables, never the reverse.
 
 use super::*;
+use crate::mem::AddressSpace;
 
 pub fn action(slot: usize, sig: u8) -> Disposition {
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return Disposition::Default;
     };
-    with_signals(pml4, |state| state.actions[sig as usize])
+    with_signals(aspace, |state| state.actions[sig as usize])
 }
 
 pub fn set_action(slot: usize, sig: u8, disposition: Disposition) -> Result<(), SignalError> {
@@ -31,10 +32,10 @@ pub fn set_action(slot: usize, sig: u8, disposition: Disposition) -> Result<(), 
             return Err(SignalError::Invalid);
         }
     }
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return Err(SignalError::NoSuchProcess);
     };
-    with_signals(pml4, |state| state.actions[sig as usize] = disposition);
+    with_signals(aspace, |state| state.actions[sig as usize] = disposition);
     Ok(())
 }
 
@@ -97,10 +98,10 @@ pub(super) fn suspend_end_for(slot: usize) {
 /// terminates). Pending signals that would be ignored are discarded here so
 /// they cannot end the wait.
 pub fn suspend_wake_ready(slot: usize) -> bool {
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return false;
     };
-    with_both(pml4, slot, |state, thread| loop {
+    with_both(aspace, slot, |state, thread| loop {
         let ready = (state.pending | thread.pending) & !thread.blocked;
         let Some(sig) = lowest_signal(ready) else {
             return false;
@@ -162,10 +163,10 @@ pub fn returned_to(slot: usize, rsp: u64) {
 /// Signals pending for thread `slot`: its own set and its process's shared one.
 #[allow(dead_code)] // introspection used by the in-kernel tests
 pub fn pending(slot: usize) -> u64 {
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return 0;
     };
-    with_both(pml4, slot, |state, thread| state.pending | thread.pending)
+    with_both(aspace, slot, |state, thread| state.pending | thread.pending)
 }
 
 /// Only the thread-directed signals pending for `slot` (tests, `sigpending`).
@@ -190,14 +191,14 @@ pub fn killed(slot: usize) -> bool {
     if slot == KERNEL_TASK {
         return false;
     }
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return false;
     };
     // A lookup, not `with_signals`: every wait asks, and must not create
     // registry entries for processes that never used signals. The thread's
     // own set holds a kill only when another thread's `execve` ends it
     // (`execkill`).
-    kill_pending(pml4, slot)
+    kill_pending(aspace, slot)
 }
 
 /// Whether the timer sweep left a handler for thread `slot` undelivered
@@ -217,10 +218,10 @@ pub fn frame_deferred(slot: usize) -> bool {
     if slot == KERNEL_TASK || !with_thread(slot, |thread| thread.frame_deferred_at != 0) {
         return false;
     }
-    let Some((pml4, _)) = slot_info(slot) else {
+    let Some((aspace, _)) = slot_info(slot) else {
         return false;
     };
-    if super::sweep::has_deliverable(pml4, slot) {
+    if super::sweep::has_deliverable(aspace, slot) {
         return true;
     }
     with_thread(slot, |thread| thread.frame_deferred_at = 0);
@@ -231,11 +232,11 @@ pub fn frame_deferred(slot: usize) -> bool {
 /// for the old image (the task was parked loading the new one) carries over,
 /// so the new image dies on its first return to user mode instead of
 /// escaping the kill.
-pub fn carry_kill(old: u64, new: u64) {
+pub fn carry_kill(old: AddressSpace, new: AddressSpace) {
     let exit = peek(|procs, _| {
         procs
             .iter()
-            .find(|state| state.pml4 == old && state.pending & bit(SIGKILL) != 0)
+            .find(|state| state.aspace == old && state.pending & bit(SIGKILL) != 0)
             .map(|state| (state.group_exit, state.group_signaled, state.kill_at_ns))
     });
     let Some((exit, signaled, began)) = exit else {

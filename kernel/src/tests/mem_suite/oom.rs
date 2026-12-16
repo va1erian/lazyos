@@ -64,11 +64,11 @@ fn fresh() -> Result<(), String> {
 
 /// A child process with its own address space and an anonymous VMA of
 /// [`RANGE_PAGES`] at the returned base.
-fn victim() -> Result<(usize, PhysAddr, u64), String> {
+fn victim() -> Result<(usize, crate::mem::AddressSpace, u64), String> {
     let elf = service_suite::minimal_elf();
     let slot = task::spawn_linux_child("oomvictim", &elf, &["oomvictim"])
         .map_err(|error| format!("spawn: {error}"))?;
-    let table = PhysAddr::new(task::harness::pml4(slot).ok_or("the child has no address space")?);
+    let table = task::harness::aspace(slot).ok_or("the child has no address space")?;
     let base = process::linux::MMAP_BASE + 0x2000_0000;
     mem::vma::insert(
         table,
@@ -82,13 +82,9 @@ fn victim() -> Result<(usize, PhysAddr, u64), String> {
 
 /// Touch pages of the range, as the program would, until the handler's
 /// resolver gives up. Returns how many pages were backed and the answer.
-fn touch_until_refused(table: PhysAddr, base: u64) -> (u64, mem::Resolve) {
+fn touch_until_refused(table: crate::mem::AddressSpace, base: u64) -> (u64, mem::Resolve) {
     for page in 0..RANGE_PAGES {
-        let answer = mem::demand_resolve(
-            table,
-            base + page * PAGE_SIZE,
-            PageFaultErrorCode::CAUSED_BY_WRITE,
-        );
+        let answer = mem::demand_resolve(table, base + page * PAGE_SIZE, Fault::WRITE);
         if answer != mem::Resolve::Handled {
             return (page, answer);
         }
@@ -187,12 +183,12 @@ pub fn oom_refusals_stay_segv() -> Result<(), String> {
     let (slot, table, base) = victim()?;
     let none_at = base + RANGE_PAGES * PAGE_SIZE + 16 * PAGE_SIZE;
     mem::vma::insert(table, none_at, none_at + 4 * PAGE_SIZE, Prot(0), Kind::Anon);
-    let write = PageFaultErrorCode::CAUSED_BY_WRITE;
+    let write = Fault::WRITE;
     let hoard = Hoard::leave(0)?;
     // Nothing below allocates: the answers are kept and judged after.
     let unmapped = mem::demand_resolve(table, base - 64 * PAGE_SIZE, write);
-    let none = mem::demand_resolve(table, none_at, PageFaultErrorCode::empty());
-    let protection = mem::demand_resolve(table, base, PageFaultErrorCode::PROTECTION_VIOLATION);
+    let none = mem::demand_resolve(table, none_at, Fault::NONE);
+    let protection = mem::demand_resolve(table, base, Fault::PRESENT);
     let starved = mem::demand_resolve(table, base, write);
     drop(hoard);
     task::harness::finish(slot, 0);
@@ -264,7 +260,7 @@ pub fn oom_page_table_frame_shortage() -> Result<(), String> {
     );
     let hoard = Hoard::leave(1)?;
     let live = mem::frame_stats().live();
-    let answer = mem::demand_resolve(table, base, PageFaultErrorCode::CAUSED_BY_WRITE);
+    let answer = mem::demand_resolve(table, base, Fault::WRITE);
     let live_after = mem::frame_stats().live();
     let free = mem::frame_stats().free;
     drop(hoard);

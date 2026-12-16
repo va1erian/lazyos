@@ -7,7 +7,7 @@ use crate::mem::PAGE_SIZE;
 /// `MREMAP_FIXED`, keeping the pages' contents throughout.
 pub fn mremap_grow_shrink_move() -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let (vsz, frames) = crate::mem::vma_stats(table);
     let base = process::linux::MMAP_BASE;
     check!(
@@ -99,7 +99,7 @@ pub fn mremap_grow_shrink_move() -> Result<(), String> {
 /// VMAs, frames or quota.
 pub fn mremap_soak_churn() -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let (vsz, frames) = crate::mem::vma_stats(table);
     for round in 0..1000u32 {
         let base = process::linux::MMAP_BASE + 0x100_0000 + (round as u64 % 8) * 0x1_0000;

@@ -52,7 +52,7 @@ pub fn transfer_and_consume(from: usize, to: usize, buffer: u64) -> Result<(), S
     let (endpoint, server) = channel_to(to)?;
     send_buffer(endpoint, buffer)?;
     task::harness::switch_current(to);
-    mem::switch_to(PhysAddr::new(task::harness::pml4(to).ok_or("no table")?));
+    mem::switch_to(task::harness::aspace(to).ok_or("no table")?);
     let message = channels::try_recv(server)
         .map_err(|error| error.message().to_string())?
         .ok_or("the transferred buffer never arrived")?;
@@ -64,7 +64,7 @@ pub fn transfer_and_consume(from: usize, to: usize, buffer: u64) -> Result<(), S
     crate::ipc::shared::close(message.objects[0]).map_err(|error| error.message().to_string())?;
     channels::close_endpoint(server).map_err(|error| error.message().to_string())?;
     task::harness::switch_current(from);
-    mem::switch_to(PhysAddr::new(task::harness::pml4(from).ok_or("no table")?));
+    mem::switch_to(task::harness::aspace(from).ok_or("no table")?);
     Ok(())
 }
 
@@ -74,7 +74,7 @@ pub fn transfer_and_hold(from: usize, to: usize, buffer: u64) -> Result<u64, Str
     let (endpoint, server) = channel_to(to)?;
     send_buffer(endpoint, buffer)?;
     task::harness::switch_current(to);
-    mem::switch_to(PhysAddr::new(task::harness::pml4(to).ok_or("no table")?));
+    mem::switch_to(task::harness::aspace(to).ok_or("no table")?);
     let message = channels::try_recv(server)
         .map_err(|error| error.message().to_string())?
         .ok_or("the transferred buffer never arrived")?;
@@ -85,6 +85,6 @@ pub fn transfer_and_hold(from: usize, to: usize, buffer: u64) -> Result<u64, Str
     let held = message.objects[0];
     channels::close_endpoint(server).map_err(|error| error.message().to_string())?;
     task::harness::switch_current(from);
-    mem::switch_to(PhysAddr::new(task::harness::pml4(from).ok_or("no table")?));
+    mem::switch_to(task::harness::aspace(from).ok_or("no table")?);
     Ok(held)
 }

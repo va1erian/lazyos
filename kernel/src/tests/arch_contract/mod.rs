@@ -4,6 +4,8 @@
 //! suite lets the tick in ([`with_tick`] masks it through `arch::irqchip`),
 //! which moves to the interrupt-controller seam (S10, A6).
 
+mod aspace;
+mod aspace_map;
 mod cpu;
 mod irq;
 mod layout;
@@ -40,6 +42,31 @@ pub(super) const CASES: &[(&str, Test)] = &[
         layout::phys_view_round_trip,
     ),
     ("arch_layout_phys_view_soak", layout::phys_view_soak),
+    ("arch_aspace_handle_parts", aspace::handle_parts),
+    (
+        "arch_aspace_generations_differ_on_reuse",
+        aspace::generations_differ_on_reuse,
+    ),
+    (
+        "arch_aspace_switch_publishes_the_handle",
+        aspace::switch_publishes_the_handle,
+    ),
+    ("arch_aspace_registry_soak", aspace::registry_soak),
+    ("arch_aspace_fork_soak", aspace::fork_soak),
+    (
+        "arch_aspace_map_query_protect_unmap",
+        aspace_map::map_query_protect_unmap,
+    ),
+    (
+        "arch_aspace_every_leaf_round_trips",
+        aspace_map::every_leaf_round_trips,
+    ),
+    ("arch_aspace_fork_shares_cow", aspace_map::fork_shares_cow),
+    (
+        "arch_aspace_fork_failure_leaks_nothing",
+        aspace_map::fork_failure_leaks_nothing,
+    ),
+    ("arch_aspace_map_soak", aspace_map::map_soak),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the

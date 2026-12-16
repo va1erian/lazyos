@@ -16,7 +16,6 @@ use crate::arch::smp;
 use crate::mem::vma::Prot;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
-use x86_64::VirtAddr;
 
 /// Where the scratch pages live in the scratch tables.
 pub(super) const VA: u64 = 0x0000_0010_0000_0000;
@@ -30,12 +29,12 @@ pub(super) fn online_aps() -> Vec<usize> {
 /// The AP's jobs. They run inside the IPI handler: no lock, no allocation,
 /// and every address they touch is mapped when they run.
 pub(super) fn job_enter(table: u64) -> u64 {
-    crate::mem::switch_to(crate::mem::PhysAddr::new(table));
+    crate::mem::switch_to(crate::mem::AddressSpace::from_raw(table));
     0
 }
 
 pub(super) fn job_leave(_: u64) -> u64 {
-    crate::mem::switch_to(crate::mem::boot_table());
+    crate::mem::switch_to(crate::mem::AddressSpace::from_root(crate::mem::boot_table()));
     0
 }
 
@@ -51,11 +50,15 @@ pub(super) fn tag(frame: u64, value: u64) {
     unsafe { ptr.write_volatile(value) };
 }
 
-pub(super) fn user_flags() -> x86_64::structures::paging::PageTableFlags {
-    crate::mem::prot_flags(Prot::READ | Prot::WRITE)
+pub(super) fn user_leaf(frame: PhysAddr) -> crate::mem::aspace::Leaf {
+    crate::mem::user_leaf(
+        frame,
+        Prot::READ | Prot::WRITE,
+        crate::mem::aspace::Kind::Anon,
+    )
 }
 
-pub(super) fn pte(table: crate::mem::PhysAddr, va: u64) -> Result<u64, String> {
+pub(super) fn pte(table: crate::mem::AddressSpace, va: u64) -> Result<u64, String> {
     raw_entry(table, va).ok_or_else(|| format!("{va:#x} is not mapped"))
 }
 
@@ -63,12 +66,12 @@ pub(super) fn pte(table: crate::mem::PhysAddr, va: u64) -> Result<u64, String> {
 /// translation); returns what they read.
 pub(super) fn enter_and_read(
     aps: &[usize],
-    table: crate::mem::PhysAddr,
+    table: crate::mem::AddressSpace,
     va: u64,
 ) -> Result<Vec<u64>, String> {
     let mut seen = Vec::new();
     for &ap in aps {
-        smp::run_on(ap, job_enter, table.as_u64()).ok_or("an AP never ran the enter job")?;
+        smp::run_on(ap, job_enter, table.raw()).ok_or("an AP never ran the enter job")?;
         seen.push(smp::run_on(ap, job_read, va).ok_or("an AP never ran the read job")?);
     }
     Ok(seen)
@@ -90,7 +93,7 @@ pub(super) fn leave_all(aps: &[usize]) -> bool {
 
 /// [`leave_all`] and then free `table`, or keep it (and say so) when an AP
 /// could not be taken off it.
-pub(super) fn release(aps: &[usize], table: crate::mem::PhysAddr) -> Result<(), String> {
+pub(super) fn release(aps: &[usize], table: crate::mem::AddressSpace) -> Result<(), String> {
     if leave_all(aps) {
         crate::mem::free_user_table(table);
         Ok(())
@@ -139,7 +142,7 @@ fn unmap_range_reaches_remote_tlbs() -> Result<(), String> {
         tag(old.as_u64(), 0xA1A1_A1A1_A1A1_A1A1);
         tag(new.as_u64(), 0xC3C3_C3C3_C3C3_C3C3);
         check!(
-            crate::mem::map_page_in(table, VirtAddr::new(VA), old, user_flags()),
+            crate::mem::map_page_in(table, VA, user_leaf(old)),
             "map_page_in failed"
         );
         let first = enter_and_read(&aps, table, VA)?;
@@ -152,7 +155,7 @@ fn unmap_range_reaches_remote_tlbs() -> Result<(), String> {
             "unmap_range did not clear the page"
         );
         check!(
-            crate::mem::map_page_in(table, VirtAddr::new(VA), new, user_flags()),
+            crate::mem::map_page_in(table, VA, user_leaf(new)),
             "remap failed"
         );
         let second = read_all(&aps, VA)?;
@@ -183,14 +186,14 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
         tag(old.as_u64(), 0x0101_0101_0101_0101);
         tag(new.as_u64(), 0x0202_0202_0202_0202);
         check!(
-            crate::mem::map_page_in(table, VirtAddr::new(VA), old, user_flags()),
+            crate::mem::map_page_in(table, VA, user_leaf(old)),
             "map_page_in failed"
         );
         enter_and_read(&aps, table, VA)?;
         let entry = crate::mem::leaf_pte_for_test(table, VA).ok_or("no leaf")?;
         // SAFETY: a leaf of the scratch table, which only this test uses.
         unsafe {
-            let flags = entry.read_volatile() & !crate::mem::pte::ADDR;
+            let flags = entry.read_volatile() & !crate::arch::aspace::entry::ADDR;
             entry.write_volatile(new.as_u64() | flags);
         }
         let stale = read_all(&aps, VA)?
@@ -220,7 +223,7 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
                 let entry = crate::mem::leaf_pte_for_test(table, VA).ok_or("no leaf")?;
                 // SAFETY: as above.
                 unsafe {
-                    let flags = entry.read_volatile() & !crate::mem::pte::ADDR;
+                    let flags = entry.read_volatile() & !crate::arch::aspace::entry::ADDR;
                     entry.write_volatile(fresh_frame.as_u64() | flags);
                 }
             }
@@ -275,7 +278,7 @@ fn cow_copy_reaches_remote_tlbs() -> Result<(), String> {
         let before = acks(&aps);
         check!(crate::mem::cow_fault(parent, VA), "cow_fault failed");
         advanced_by(&aps, &before, 1, "the COW copy")?;
-        let copy = pte(parent, VA)? & crate::mem::pte::ADDR;
+        let copy = pte(parent, VA)? & crate::arch::aspace::entry::ADDR;
         check!(copy != pages[0].1, "the page was not copied");
         tag(copy, 0x5A5A_5A5A_5A5A_5A5A);
         let after = read_all(&aps, VA)?;

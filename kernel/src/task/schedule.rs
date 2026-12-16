@@ -144,8 +144,7 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
     // syscall stub is outside the signal layer. Terminations are
     // post-processed once the table lock is dropped.
     // SAFETY: every `Task::rsp` is an interrupt frame saved by this ISR.
-    let (sweep_finished, sweep_count) =
-        unsafe { signal::sweep(&mut tasks, mem::kernel_table().as_u64()) };
+    let (sweep_finished, sweep_count) = unsafe { signal::sweep(&mut tasks, mem::active_space()) };
 
     // Flag finished parentless tasks for reclamation: a thread or a
     // kernel-started program has no parent to `wait4` it, so its slot and
@@ -331,17 +330,11 @@ fn resume(mut next: usize, cur: usize) -> u64 {
 /// context (`task::idle`) runs on the boot table and never enters ring 3.
 fn install(slot: usize) -> u64 {
     let prev = current();
-    let (pml4, kstack_top, rsp, fs_base, prev_runnable) = {
+    let (aspace, kstack_top, rsp, fs_base, prev_runnable) = {
         let tasks = TASKS.lock();
         let prev_runnable = runnable(&tasks, prev);
         if idle::is_idle(slot) {
-            (
-                mem::boot_table().as_u64(),
-                0,
-                idle::rsp(slot),
-                0,
-                prev_runnable,
-            )
+            (mem::boot_space(), 0, idle::rsp(slot), 0, prev_runnable)
         } else {
             // INVARIANT: `slot` came from `select_next` (or is the
             // interrupted task), so it is occupied; `tasks` was locked
@@ -351,7 +344,7 @@ fn install(slot: usize) -> u64 {
             #[allow(clippy::unwrap_used)]
             let task = tasks[slot].as_ref().unwrap();
             (
-                task.pml4,
+                task.aspace,
                 task.kstack_top,
                 task.rsp,
                 task.fs_base,
@@ -369,7 +362,7 @@ fn install(slot: usize) -> u64 {
         crate::perf::on_run(slot, prev, prev_runnable);
     }
     // Switch address space and the ring0 stack used for the next user trap.
-    mem::switch_to(PhysAddr::new(pml4));
+    mem::switch_to(aspace);
     if kstack_top != 0 {
         gdt::set_kernel_stack(kstack_top);
         crate::arch::linux::set_kernel_stack(kstack_top);
@@ -471,17 +464,17 @@ fn itimer_tick(cur: usize, periods: u64, code_segment: u64) {
     if itimer::cpu_timers_armed() == 0 {
         return;
     }
-    let pml4 = {
+    let aspace = {
         let tasks = TASKS.lock();
         match tasks[cur].as_ref() {
             Some(task) if !matches!(task.state, TaskState::Blocked { .. } | TaskState::Done) => {
-                Some(task.pml4)
+                Some(task.aspace)
             }
             _ => None,
         }
     };
-    if let Some(pml4) = pml4 {
-        itimer::charge_cpu(pml4, ticks_to_ns(periods.max(1)), code_segment & 3 == 3);
+    if let Some(aspace) = aspace {
+        itimer::charge_cpu(aspace, ticks_to_ns(periods.max(1)), code_segment & 3 == 3);
     }
 }
 

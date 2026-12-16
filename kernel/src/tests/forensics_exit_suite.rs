@@ -276,9 +276,9 @@ fn clean_exit_storm_keeps_the_crash() -> Result<(), String> {
 fn kernel_kills_say_by_kernel() -> Result<(), String> {
     fresh()?;
     let victim = fork()?;
-    let pml4 = task::harness::pml4(victim).ok_or("no address space")?;
+    let aspace = task::harness::aspace(victim).ok_or("no address space")?;
     let text = captured(|| {
-        signal::terminate_process(pml4, 128 + u64::from(signal::SIGSEGV));
+        signal::terminate_process(aspace, 128 + u64::from(signal::SIGSEGV));
         procexit::report();
     });
     check!(

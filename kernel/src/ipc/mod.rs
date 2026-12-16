@@ -12,6 +12,7 @@
 //! receiving task. The native syscall surface lives in [`syscalls`], and
 //! [`stats`] aggregates every subsystem into the versioned observability
 //! snapshot (issue #70).
+use crate::mem::AddressSpace;
 
 pub mod acl;
 pub mod audit;
@@ -51,7 +52,7 @@ pub mod unix;
 /// peers never saw `PeerDied` and blocked forever, its per-uid handle and buffer
 /// charges were never released, and a shared-buffer mapping recorded against the
 /// dead PML4 was later unmapped through freed page-table memory.
-pub fn teardown_task(slot: usize, table: u64, table_shared: bool) {
+pub fn teardown_task(slot: usize, table: AddressSpace, table_shared: bool) {
     // Quiesce and release every device the task claimed first (issue #240):
     // mask its IRQs, stop DMA, unmap MMIO from the dying address space, and free
     // the device for the next driver, before anything else can observe it.

@@ -166,7 +166,7 @@ fn read(me: usize, id: usize, lba: u64, buf: u64, bytes: u64) -> u64 {
         return negative(EINVAL);
     };
     // The destination must be writable before the device is asked.
-    if user_ptr::try_bytes_mut(buf, len).is_err() {
+    if user_ptr::try_access(buf, len, true).is_err() {
         return negative(EFAULT);
     }
     let mut staging = Vec::new();

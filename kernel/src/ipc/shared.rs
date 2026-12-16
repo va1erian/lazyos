@@ -36,13 +36,12 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::mem::PhysAddr;
 use spin::Mutex;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
 use crate::ipc::credentials;
 use crate::ipc::handles::{self, rights, HandleKind};
 use crate::mem;
 use crate::mem::vma::Prot;
+use crate::mem::AddressSpace;
 use crate::quota::{self, Resource};
 use crate::task;
 
@@ -103,7 +102,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
 
     // Map the creator's view. Each mapping holds one allocator reference per
     // frame, so the allocator refcount stays `refs + mappings`.
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let mut mappings = Vec::new();
     let va = super::shared_va::alloc(pages);
     for (index, frame) in frames.iter().enumerate() {
@@ -116,7 +115,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
             release_quota(&mut registry, slot, uid, size);
             return Err(Error::MapFailed);
         }
-        if !mem::map_page_in(table, VirtAddr::new(at), *frame, map_flags()) {
+        if !mem::map_page_in(table, at, map_leaf(*frame, mem::aspace::Kind::Anon)) {
             // Undo this share and the mapped prefix, then return every
             // frame's allocation reference.
             mem::free_frame(*frame);
@@ -128,7 +127,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
     }
     mappings.push(Mapping {
         slot,
-        table: table.as_u64(),
+        table: table.raw(),
         va,
     });
 
@@ -184,7 +183,7 @@ pub fn map(handle: u64) -> Result<u64, Error> {
     if buffer.share_only {
         return Err(Error::ShareOnly);
     }
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let va = super::shared_va::alloc(buffer.size / PAGE_SIZE);
     let mut mapped = 0u64;
     for (index, frame) in buffer.frames.iter().enumerate() {
@@ -193,7 +192,7 @@ pub fn map(handle: u64) -> Result<u64, Error> {
             discard_range(table, va, at, buffer.size / PAGE_SIZE);
             return Err(Error::MapFailed);
         }
-        if !mem::map_page_in(table, VirtAddr::new(at), *frame, map_flags()) {
+        if !mem::map_page_in(table, at, map_leaf(*frame, mem::aspace::Kind::Anon)) {
             // Undo this frame's share and the pages mapped before it.
             mem::free_frame(*frame);
             discard_range(table, va, at, buffer.size / PAGE_SIZE);
@@ -204,7 +203,7 @@ pub fn map(handle: u64) -> Result<u64, Error> {
     debug_assert_eq!(mapped, buffer.size / PAGE_SIZE);
     buffer.mappings.push(Mapping {
         slot,
-        table: table.as_u64(),
+        table: table.raw(),
         va,
     });
     Ok(va)
@@ -291,7 +290,7 @@ pub fn close_owned_for_task(slot: usize, object_id: u64, unmap: bool) -> bool {
 /// left in the registry would otherwise be unmapped later through a freed (and
 /// possibly reused) page-table frame, and the frames it references would be
 /// released twice.
-pub fn teardown_task(slot: usize, table: u64, table_shared: bool) {
+pub fn teardown_task(slot: usize, table: AddressSpace, table_shared: bool) {
     for (handle, entry) in handles::entries_for_task(slot) {
         if entry.kind == HandleKind::Buffer {
             let _ = close_for(slot, handle, !table_shared);
@@ -317,14 +316,14 @@ pub fn teardown_task(slot: usize, table: u64, table_shared: bool) {
 /// replaced. Their handles keep their frame references and close later
 /// without a mapping to undo, instead of unmapping through a freed (and
 /// possibly reused) page-table frame.
-pub fn forget_table(table: u64) {
+pub fn forget_table(table: AddressSpace) {
     unmap_table(&mut REGISTRY.lock(), table);
 }
 
-fn unmap_table(registry: &mut Registry, table: u64) {
+fn unmap_table(registry: &mut Registry, table: AddressSpace) {
     for index in 0..registry.buffers.len() {
         let buffer = &mut registry.buffers[index];
-        while let Some(at) = buffer.mappings.iter().position(|m| m.table == table) {
+        while let Some(at) = buffer.mappings.iter().position(|m| m.table == table.raw()) {
             let mapping = buffer.mappings.remove(at);
             unmap_mapping(&mapping, buffer.size);
         }

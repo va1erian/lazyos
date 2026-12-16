@@ -41,6 +41,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::{lookup, open_entry, validate_name, Error, Registry, REGISTRY};
+use crate::mem::AddressSpace;
 use crate::task::wait::WaitQueue;
 use crate::task::{self, WaitKind, WakeReason};
 
@@ -108,7 +109,7 @@ pub struct Ticket {
 impl Ticket {
     /// Enter the table for `slot` waiting on `name`.
     pub fn take(slot: usize, name: &str) -> Result<Ticket, Error> {
-        let process = task::pml4_of(slot).unwrap_or(slot as u64);
+        let process = task::aspace_of(slot).map_or(slot as u64, AddressSpace::raw);
         let cred = crate::ipc::credentials::of(slot);
         // Platform: no label and no login session (`0` before login is how
         // the kernel marks a system service). A user's own programs run in a

@@ -198,8 +198,8 @@ fn ring3_rounds(tasks: &mut alloc::vec::Vec<Hostile>) -> Result<(), String> {
         .filter(|hostile| crate::task::oncpu::cpu_of(hostile.slot).is_some_and(|cpu| cpu != 0))
         .count();
     for hostile in tasks.iter() {
-        if let Some(pml4) = task::harness::pml4(hostile.slot) {
-            crate::task::signal::terminate_process(pml4, 0);
+        if let Some(aspace) = task::harness::aspace(hostile.slot) {
+            crate::task::signal::terminate_process(aspace, 0);
         }
     }
     let gone = nap_until(5_000_000_000, || {

@@ -112,7 +112,7 @@ pub const INTERP_BASE: u64 = MMAP_LIMIT - (1 << 30);
 /// relocates; `AT_BASE` is where the interpreter itself sits. A PIE program
 /// is moved to [`PIE_BASE`]; a static one (or a static PIE) loads as before.
 pub fn load_image<I: Image + ?Sized>(
-    table: PhysAddr,
+    table: crate::mem::AddressSpace,
     image: &I,
     argv: &[Vec<u8>],
     envp: &[Vec<u8>],
@@ -166,7 +166,7 @@ pub fn load_image<I: Image + ?Sized>(
 /// (`main`) and of the ranges the kernel places itself. Returns what it
 /// mapped and its load bias.
 fn load_interpreter(
-    table: PhysAddr,
+    table: crate::mem::AddressSpace,
     path: &str,
     main: &Loaded,
     charge_uid: u32,

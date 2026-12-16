@@ -19,7 +19,6 @@
 //! many processes run it. Like the snapshot, the block carries sizes only,
 //! never an address, so every task may read it.
 
-use crate::mem::PhysAddr;
 use alloc::vec::Vec;
 
 use super::{errno, negative};
@@ -37,7 +36,7 @@ pub const ROW_WORDS: usize = 7 + 2 * CLASSES;
 /// The block for the current address spaces, as words, with room for `capacity_rows` rows.
 pub fn words(capacity_rows: usize) -> Vec<u64> {
     let owners = task::space_owners();
-    let tables: Vec<PhysAddr> = owners.iter().map(|o| PhysAddr::new(o.pml4)).collect();
+    let tables: Vec<crate::mem::AddressSpace> = owners.iter().map(|o| o.aspace).collect();
     // A buffer with no room for a row only learns how many processes there are.
     let (uses, mapped) = if capacity_rows == 0 {
         (Vec::new(), Vec::new())

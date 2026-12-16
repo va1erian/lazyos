@@ -29,7 +29,7 @@ fn brk(addr: u64) -> u64 {
 /// is accepted.
 pub fn overcommit_refuses_what_could_never_fit() -> Result<(), String> {
     fresh()?;
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let frames = mem::frame_stats().live();
     let vmas = mem::vma::list(table).len();
     let too_big = total_bytes() + PAGE_SIZE;
@@ -97,7 +97,7 @@ pub fn overcommit_refuses_what_could_never_fit() -> Result<(), String> {
 /// reservations leave no VMA, charge or frame behind.
 pub fn overcommit_refusals_soak() -> Result<(), String> {
     fresh()?;
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let frames = mem::frame_stats().live();
     let vmas = mem::vma::list(table).len();
     let too_big = total_bytes() + PAGE_SIZE;

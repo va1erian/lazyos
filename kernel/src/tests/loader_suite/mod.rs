@@ -88,7 +88,9 @@ fn build_elf(entry: u64, phdrs: &[Ph]) -> Vec<u8> {
 
 /// Run `f` against a fresh user table and free it, asserting the free-frame
 /// count returns to where it started (no leaked frame on any path).
-fn with_table<R>(f: impl FnOnce(PhysAddr) -> Result<R, String>) -> Result<R, String> {
+fn with_table<R>(
+    f: impl FnOnce(crate::mem::AddressSpace) -> Result<R, String>,
+) -> Result<R, String> {
     let before = mem::frame_stats().free;
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     let outcome = f(table);
@@ -228,7 +230,7 @@ pub fn loader_rejects_malformed_headers() -> Result<(), String> {
 }
 
 /// Read `len` bytes at `va` out of `table`'s mapped frames.
-fn read_back(table: PhysAddr, va: u64, len: usize) -> Result<Vec<u8>, String> {
+fn read_back(table: crate::mem::AddressSpace, va: u64, len: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(len);
     for i in 0..len as u64 {
         let phys = frame_of(table, mem::layout::page_down(va + i))?;
@@ -292,7 +294,7 @@ pub fn loader_maps_valid_image_exactly() -> Result<(), String> {
         );
         for page in [0x40_2000u64, 0x40_3000, 0x40_4000] {
             check!(
-                mem::demand_fault(table, page, PageFaultErrorCode::CAUSED_BY_WRITE),
+                mem::demand_fault(table, page, Fault::WRITE),
                 "bss page {page:#x} did not fault in"
             );
         }

@@ -125,12 +125,12 @@ pub fn thread_exit_reclaim() -> Result<(), String> {
     // A process to own the thread: forking from init gives it a table of
     // its own, which the thread then shares.
     let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
-    let leader_pml4 = task::harness::pml4(leader).ok_or("the leader has no address space")?;
+    let leader_aspace = task::harness::aspace(leader).ok_or("the leader has no address space")?;
     task::harness::switch_current(leader);
     let thread = task::spawn_thread("thread", process::USER_STACK_TOP, 0, 0)
         .map_err(|error| format!("thread: {error}"))?;
     check!(
-        task::harness::pml4(thread) == Some(leader_pml4),
+        task::harness::aspace(thread) == Some(leader_aspace),
         "the thread does not share the leader's address space"
     );
 
@@ -155,7 +155,7 @@ pub fn thread_exit_reclaim() -> Result<(), String> {
         "a reclaimed thread is still findable by pid"
     );
     check!(
-        task::harness::pml4(leader) == Some(leader_pml4),
+        task::harness::aspace(leader) == Some(leader_aspace),
         "reclaiming the thread tore down the shared address space"
     );
     check!(
@@ -257,9 +257,8 @@ pub fn soak_thread_exit_generations() -> Result<(), String> {
     // One long-lived process whose threads churn: every exit must recycle
     // the slot and drop the task's own buffers.
     let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
-    let leader_pml4 =
-        PhysAddr::new(task::harness::pml4(leader).ok_or("the leader has no address space")?);
-    process::map_range(leader_pml4, TEST_VA, TEST_VA + 4 * 4096)
+    let leader_aspace = task::harness::aspace(leader).ok_or("the leader has no address space")?;
+    process::map_range(leader_aspace, TEST_VA, TEST_VA + 4 * 4096)
         .map_err(|error| format!("leader map: {error}"))?;
     let steady_frames = mem::frame_stats().live();
     let mut thread_slots = Vec::new();
@@ -313,9 +312,8 @@ pub fn soak_thread_exit_generations() -> Result<(), String> {
     for round in 0..GROUPS {
         task::harness::switch_current(task::KERNEL_TASK);
         let group = task::spawn_fork().map_err(|error| format!("group {round}: {error}"))?;
-        let group_pml4 =
-            PhysAddr::new(task::harness::pml4(group).ok_or("the group has no address space")?);
-        process::map_range(group_pml4, TEST_VA, TEST_VA + 4096)
+        let group_aspace = task::harness::aspace(group).ok_or("the group has no address space")?;
+        process::map_range(group_aspace, TEST_VA, TEST_VA + 4096)
             .map_err(|error| format!("group {round} map: {error}"))?;
         task::harness::switch_current(group);
         let thread = task::spawn_thread("thread", process::USER_STACK_TOP, 0, 0)

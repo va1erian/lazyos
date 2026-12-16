@@ -268,7 +268,7 @@ static HOLE: AtomicU64 = AtomicU64::new(0);
 fn unmap_hole_at_first_breath(number: usize) {
     let page = HOLE.load(Ordering::Relaxed);
     if number == 1 && page != 0 {
-        crate::mem::unmap_range(crate::mem::kernel_table(), page, page + PAGE_SIZE);
+        crate::mem::unmap_range(crate::mem::active_space(), page, page + PAGE_SIZE);
     }
 }
 

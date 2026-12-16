@@ -174,9 +174,8 @@ fn publish(me: usize, ptr: u64, packed: u64) -> u64 {
         return negative(EFAULT);
     }
     // Copy out of user memory once and decode the copy.
-    match user_ptr::try_bytes(ptr, len) {
-        Ok(user) => bytes.copy_from_slice(user),
-        Err(_) => return negative(EFAULT),
+    if user_ptr::try_copy_from(ptr, bytes).is_err() {
+        return negative(EFAULT);
     }
     let mut records = [Record {
         kind: 0,

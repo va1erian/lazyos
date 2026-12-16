@@ -31,23 +31,14 @@
 //! validation when it moved, so a range they checked is still there when the
 //! kernel writes to it.
 
-use crate::mem::PhysAddr;
+use crate::mem::AddressSpace;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
-use x86_64::structures::idt::PageFaultErrorCode;
-use x86_64::structures::paging::PageTableFlags;
-use x86_64::VirtAddr;
 
-use super::{
-    alloc_frame, free_frame, leaf_entry, make_walk_writable, map_page_in, prot_flags, pte, vma,
-    Resolve, PAGE_SIZE,
-};
+use super::aspace::{Fault, Kind, Leaf, Prot};
+use super::{alloc_frame, free_frame, map_page_in, vma, Resolve, PAGE_SIZE};
+use crate::arch::aspace as backend;
 use crate::fs::openfile::MapError;
-
-/// `pte::SHARED` as the `x86_64` crate names the bit (52).
-const SHARED_BIT: PageTableFlags = PageTableFlags::BIT_52;
-/// The copy-on-write software bit (9).
-const COW_FLAG: PageTableFlags = PageTableFlags::BIT_9;
 
 /// Faults that read a file (and so may have parked), counted.
 static FAULT_EPOCH: AtomicU64 = AtomicU64::new(0);
@@ -88,34 +79,34 @@ fn unavailable(error: MapError) -> Resolve {
 /// [`Resolve::Handled`] when the access should be retried (the page is
 /// mapped, or the mapping changed while the file was read and the fault
 /// re-evaluates).
-pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vma::Vma) -> Resolve {
+pub(super) fn fault(space: AddressSpace, va: u64, fault: Fault, vma: vma::Vma) -> Resolve {
     // As for anonymous memory, only `PROT_NONE` has nothing to materialise.
     if vma.prot.0 & 7 == 0 {
         return Resolve::Refused;
     }
     let page = va & !(PAGE_SIZE - 1);
-    let Some(file) = vma::file_of(table, &vma) else {
+    let Some(file) = vma::file_of(space, &vma) else {
         return Resolve::Refused;
     };
     let index = vma.offset_at(page) / PAGE_SIZE;
-    let store = error.contains(PageFaultErrorCode::CAUSED_BY_WRITE);
+    let store = fault.write;
+    let prot = Prot::of_vma(vma.prot);
     FAULT_EPOCH.fetch_add(1, Ordering::AcqRel);
-    let (frame, flags) = match vma.kind {
+    let (frame, prot, kind) = match vma.kind {
         vma::Kind::FileShared => {
             let frame = match file.page_frame(index) {
                 Ok(frame) => frame,
                 Err(error) => return unavailable(error),
             };
-            let mut flags = prot_flags(vma.prot) | SHARED_BIT;
             if store && vma.prot.has_write() {
                 // Dirty before the page is writable, so a store cannot
                 // precede the mark that makes `read` look at the frame.
                 file.mark_dirty(index, index);
+                (frame, prot, Kind::Shared)
             } else {
                 // Read-only until the first store (`shared_write_fault`).
-                flags -= PageTableFlags::WRITABLE;
+                (frame, prot.read_only(), Kind::Shared)
             }
-            (frame, flags)
         }
         vma::Kind::FilePrivate | vma::Kind::FileImage if store && vma.prot.has_write() => {
             let Some(frame) = alloc_frame() else {
@@ -125,15 +116,14 @@ pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vm
                 free_frame(frame);
                 return unavailable(error);
             }
-            (frame, prot_flags(vma.prot))
+            (frame, prot, Kind::Anon)
         }
         vma::Kind::FilePrivate | vma::Kind::FileImage => {
             let frame = match file.page_frame(index) {
                 Ok(frame) => frame,
                 Err(error) => return unavailable(error),
             };
-            let flags = (prot_flags(vma.prot) - PageTableFlags::WRITABLE) | COW_FLAG;
-            (frame, flags)
+            (frame, prot.read_only(), Kind::Cow)
         }
         _ => return Resolve::Refused,
     };
@@ -141,21 +131,20 @@ pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vm
     // Reading the file may have parked: another thread can have mapped the
     // page, or changed or removed the mapping. Whatever the answer, the
     // faulting access is simply tried again.
-    let unchanged = vma::find(table, va).is_some_and(|now| {
+    let unchanged = vma::find(space, va).is_some_and(|now| {
         now.kind == vma.kind
             && now.file == vma.file
             && now.prot == vma.prot
             && now.offset_at(page) == vma.offset_at(page)
     });
-    // SAFETY: `table` is the live address space this fault happened in.
-    let present = unsafe { leaf_entry(table, page) }.is_some();
+    let present = backend::leaf(space.root(), page).is_some();
     if !unchanged || present {
         free_frame(frame);
         // The page may have stayed in the cache with nothing mapping it.
         file.trim_page(index);
         return Resolve::Handled;
     }
-    if !map_page_in(table, VirtAddr::new(page), frame, flags) {
+    if !map_page_in(space, page, Leaf::new(frame, prot, kind)) {
         free_frame(frame);
         file.trim_page(index);
         // The page is not mapped yet (checked above): what failed is a
@@ -167,28 +156,32 @@ pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vm
 
 /// A store to a present, read-only page of a shared mapping: if the VMA
 /// allows writing and maps a file, mark the page dirty and make this entry
-/// writable. `entry` is the page's leaf in `table`.
-pub(super) fn shared_write_fault(table: PhysAddr, va: u64, entry: *mut u64) -> bool {
-    let Some(vma) = vma::find(table, va) else {
+/// writable. `leaf` is the page's leaf in `space`.
+pub(super) fn shared_write_fault(space: AddressSpace, va: u64, leaf: Leaf) -> bool {
+    let Some(vma) = vma::find(space, va) else {
         return false;
     };
     if vma.kind != vma::Kind::FileShared || !vma.prot.has_write() {
         return false;
     }
-    let Some(file) = vma::file_of(table, &vma) else {
+    let Some(file) = vma::file_of(space, &vma) else {
         return false;
     };
     let index = vma.offset_at(va & !(PAGE_SIZE - 1)) / PAGE_SIZE;
     file.mark_dirty(index, index);
-    // SAFETY: `entry` is the present leaf `cow_fault` just read in `table`;
-    // nothing can have unmapped it since (no parking between).
-    unsafe {
-        *entry |= pte::WRITABLE;
-        make_walk_writable(table, va);
-    }
+    let writable = Leaf {
+        prot: Prot {
+            write: true,
+            ..leaf.prot
+        },
+        ..leaf
+    };
+    // `leaf` is the present leaf `cow_resolve` just read in `space`; nothing
+    // can have unmapped it since (no parking between).
+    backend::set(space.root(), va, &writable);
     // Local on purpose: this loosens the entry, and another CPU's stale
     // read-only copy only costs it a retried fault (mem/tlb.rs).
-    x86_64::instructions::tlb::flush(VirtAddr::new(va));
+    backend::flush(va);
     true
 }
 
@@ -197,7 +190,7 @@ pub(super) fn shared_write_fault(table: PhysAddr, va: u64, entry: *mut u64) -> b
 /// the next store faults and dirties the page again.
 pub fn write_protect(file: usize, indices: &[u64]) {
     let mut flush = super::tlb::Batch::new();
-    for (table, vma, mapped) in vma::all_file_mappings() {
+    for (space, vma, mapped) in vma::all_file_mappings() {
         if vma.kind != vma::Kind::FileShared || mapped.inode_id() != file {
             continue;
         }
@@ -205,19 +198,18 @@ pub fn write_protect(file: usize, indices: &[u64]) {
         let pages = (vma.end - vma.start) / PAGE_SIZE;
         for &index in indices.iter().filter(|&&i| i >= first && i < first + pages) {
             let va = vma.start + (index - first) * PAGE_SIZE;
-            // SAFETY: `table` is a live address space (the registry lists
-            // only those); its entries are ours to change.
-            if let Some(entry) = unsafe { leaf_entry(table, va) } {
-                // SAFETY: just returned as a present leaf of `table`.
-                let value = unsafe { *entry };
-                if value & pte::WRITABLE != 0 && value & pte::SHARED != 0 {
-                    // SAFETY: as above.
-                    unsafe { *entry = value & !pte::WRITABLE };
-                    // Any CPU may be running `table`: the write-back that
-                    // follows must not race a store through a stale
-                    // writable entry (it would be lost, never re-dirtied).
-                    flush.note(va);
-                }
+            // The registry lists only live address spaces.
+            let leaf = backend::leaf(space.root(), va);
+            if let Some(leaf) = leaf.filter(|l| l.prot.write && l.kind == Kind::Shared) {
+                let read_only = Leaf {
+                    prot: leaf.prot.read_only(),
+                    ..leaf
+                };
+                backend::set(space.root(), va, &read_only);
+                // Any CPU may be running the space: the write-back that
+                // follows must not race a store through a stale writable
+                // entry (it would be lost, never re-dirtied).
+                flush.note(va);
             }
         }
     }
@@ -229,7 +221,7 @@ pub fn write_protect(file: usize, indices: &[u64]) {
 /// included), so a store cannot go on to a frame the file no longer owns and
 /// the next touch finds the page past the end.
 pub fn unmap_from(file: usize, keep: u64) {
-    for (table, vma, mapped) in vma::all_file_mappings() {
+    for (space, vma, mapped) in vma::all_file_mappings() {
         if mapped.inode_id() != file {
             continue;
         }
@@ -241,7 +233,7 @@ pub fn unmap_from(file: usize, keep: u64) {
         }
         let start = vma.start + (from - first) * PAGE_SIZE;
         // `unmap_range` flushes the TLB entry of each page it clears.
-        super::unmap_range(table, start, vma.end);
+        super::unmap_range(space, start, vma.end);
     }
 }
 
@@ -266,8 +258,8 @@ pub fn released(pieces: Vec<vma::Unmapped>, wait: bool) {
 /// for the volume: an exiting task does this in its own context, so the
 /// teardown that follows (possibly on another task) has nothing left to wait
 /// for.
-pub fn flush_table(table: PhysAddr) {
-    for piece in vma::file_mappings(table) {
+pub fn flush_table(space: AddressSpace) {
+    for piece in vma::file_mappings(space) {
         let (Some(file), true) = (piece.file, piece.vma.kind == vma::Kind::FileShared) else {
             continue;
         };

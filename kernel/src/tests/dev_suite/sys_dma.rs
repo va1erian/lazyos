@@ -207,7 +207,7 @@ pub fn dma_copy_out_failure_undoes_everything() -> Result<(), String> {
     let ro = crate::ipc::shared::create(4096).map_err(|error| error.message().to_string())?;
     let va = crate::ipc::shared::map(ro).map_err(|error| error.message().to_string())?;
     check!(
-        crate::mem::protect_range(crate::mem::kernel_table(), va, va + 4096, Prot::READ),
+        crate::mem::protect_range(crate::mem::active_space(), va, va + 4096, Prot::READ),
         "the buffer page could not be made read-only"
     );
     let handles_mid = handles::count_for_task(slot);

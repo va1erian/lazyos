@@ -72,8 +72,13 @@ fn parse_unix_name(addr: u64, len: u64) -> Result<Vec<u8>, u64> {
         return Err(EAFNOSUPPORT);
     }
     let available = ((len - 2) as usize).min(108);
-    // Safety: same struct, `sun_path` follows `sun_family`.
-    let path = unsafe { user_ptr::bytes(user_ptr::at(addr, 2), available) };
+    // `sun_path` follows `sun_family`; an unreadable one reads as empty, as
+    // the infallible accessor this replaces gave.
+    let mut raw = [0u8; 108];
+    let path = match user_ptr::try_copy_from(user_ptr::at(addr, 2), &mut raw[..available]) {
+        Ok(()) => &raw[..available],
+        Err(_) => &[][..],
+    };
     if path.first() == Some(&0) {
         Ok(path.to_vec())
     } else {

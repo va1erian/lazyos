@@ -2,6 +2,7 @@
 //! the in-kernel suite drive task bookkeeping without a running scheduler.
 
 use super::{select_next, PriorityClass, TaskState, WakeReason, KERNEL_TASK, TASKS};
+use crate::mem::AddressSpace;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Critical sections (of locks an IRQ handler also takes) that were
@@ -345,8 +346,8 @@ pub fn on_entry(tick: bool) {
 }
 
 /// The PML4 physical address of task `index`.
-pub fn pml4(index: usize) -> Option<u64> {
-    TASKS.lock()[index].as_ref().map(|task| task.pml4)
+pub fn aspace(index: usize) -> Option<AddressSpace> {
+    TASKS.lock()[index].as_ref().map(|task| task.aspace)
 }
 
 /// Run the deadline sweep with an explicit `now` in ticks, as the tick that
@@ -437,7 +438,7 @@ pub fn run_sweep() {
         let mut tasks = TASKS.lock();
         // SAFETY: `tasks` is the live table and every `Task::rsp` in it is a
         // frame the kernel built (`spawn_*`) or saved (the scheduler ISRs).
-        unsafe { super::signal::sweep(&mut tasks, crate::mem::kernel_table().as_u64()) }
+        unsafe { super::signal::sweep(&mut tasks, crate::mem::active_space()) }
     };
     super::signal::finish_sweep(&finished[..count]);
 }
@@ -446,11 +447,11 @@ pub fn run_sweep() {
 /// task's own table installed (restored afterwards). Returns whether the
 /// delivery ended the task.
 pub fn resume_delivery(slot: usize) -> bool {
-    let Some(pml4) = pml4(slot) else {
+    let Some(aspace) = aspace(slot) else {
         return false;
     };
-    let previous = crate::mem::kernel_table();
-    crate::mem::switch_to(crate::mem::PhysAddr::new(pml4));
+    let previous = crate::mem::active_space();
+    crate::mem::switch_to(aspace);
     let ended = super::signal::deliver_on_resume(slot);
     crate::mem::switch_to(previous);
     if let Some(ended) = ended {

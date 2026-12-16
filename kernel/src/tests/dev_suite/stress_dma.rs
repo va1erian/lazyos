@@ -127,9 +127,7 @@ pub fn dma_spawn_kill_soak() -> Result<(), String> {
         usage(Resource::DmaMemory)
     );
     task::harness::switch_current(client);
-    mem::switch_to(PhysAddr::new(
-        task::harness::pml4(client).ok_or("no table")?,
-    ));
+    mem::switch_to(task::harness::aspace(client).ok_or("no table")?);
     for handle in held {
         crate::ipc::shared::close(handle).map_err(|error| error.message().to_string())?;
     }

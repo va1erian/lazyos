@@ -43,7 +43,7 @@ pub fn quota_release_matches_charge() -> Result<(), String> {
         );
 
         // A stack as the loader maps it: a `Stack` VMA nobody charged.
-        let table = mem::kernel_table();
+        let table = mem::active_space();
         let stack = mmap_any(MIB);
         check!(stack as i64 > 0, "mmap for the stack range: {stack:#x}");
         check!(munmap(stack, MIB) == 0, "munmap of the stack range");

@@ -6,15 +6,13 @@
 //! spaces"). Vacuous with one CPU online.
 
 use super::smp_tlb_suite::{
-    acks, advanced_by, enter_and_read, leave_all, online_aps, read_all, release, tag, user_flags,
-    VA,
+    acks, advanced_by, enter_and_read, leave_all, online_aps, read_all, release, tag, user_leaf, VA,
 };
 use super::*;
 use crate::arch::{cpu, smp};
 use crate::mem::vma::Prot;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
-use x86_64::VirtAddr;
 
 /// Pages between the two ends of the sparse span: past `FLUSH_ALL_ABOVE`.
 const SPAN: u64 = 200;
@@ -55,7 +53,7 @@ fn long_sparse_span_reaches_remote_tlbs() -> Result<(), String> {
             let frame = crate::mem::alloc_zeroed_frame().ok_or("no frame")?;
             tag(frame.as_u64(), 0xAB00 + i as u64);
             check!(
-                crate::mem::map_page_in(table, VirtAddr::new(va), frame, user_flags()),
+                crate::mem::map_page_in(table, va, user_leaf(frame)),
                 "map_page_in failed"
             );
         }
@@ -86,7 +84,7 @@ fn long_sparse_span_reaches_remote_tlbs() -> Result<(), String> {
         }
         for (i, (&va, &frame)) in ends.iter().zip(&fresh).enumerate() {
             check!(
-                crate::mem::map_page_in(table, VirtAddr::new(va), frame, user_flags()),
+                crate::mem::map_page_in(table, va, user_leaf(frame)),
                 "remap failed"
             );
             let seen = read_all(&aps, va)?;
@@ -114,7 +112,7 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
     let result = (|| {
         let frame = crate::mem::alloc_zeroed_frame().ok_or("no frame")?;
         check!(
-            crate::mem::map_page_in(table, VirtAddr::new(VA), frame, user_flags()),
+            crate::mem::map_page_in(table, VA, user_leaf(frame)),
             "map_page_in failed"
         );
         enter_and_read(&aps, table, VA)?;
@@ -134,14 +132,18 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
         // The control: the PTE loses its writable bit behind the TLB's back.
         let entry = crate::mem::leaf_pte_for_test(table, VA).ok_or("no leaf")?;
         // SAFETY: a leaf of the scratch table, which only this test uses.
-        unsafe { entry.write_volatile(entry.read_volatile() & !crate::mem::pte::WRITABLE) };
+        unsafe {
+            entry.write_volatile(entry.read_volatile() & !crate::arch::aspace::entry::WRITABLE)
+        };
         let stale = stores("control")?.iter().filter(|&&s| s).count();
         serial_println!(
             "TEST:smp_tlb control: {stale}/{} APs stored through a stale writable entry",
             aps.len()
         );
         // SAFETY: as above; writable again, flushed everywhere, re-cached.
-        unsafe { entry.write_volatile(entry.read_volatile() | crate::mem::pte::WRITABLE) };
+        unsafe {
+            entry.write_volatile(entry.read_volatile() | crate::arch::aspace::entry::WRITABLE)
+        };
         crate::mem::tlb::shootdown(VA, 1);
         check!(
             stores("re-armed")?.iter().all(|&s| s),
@@ -171,12 +173,12 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
     if aps.is_empty() {
         return Ok(());
     }
-    let boot = crate::mem::boot_table().as_u64();
+    let boot = crate::mem::boot_space().raw();
     for &ap in &aps {
-        let cr3 = cpu::area(ap).map_or(0, |c| c.cr3.load(Ordering::Acquire));
+        let space = cpu::area(ap).map_or(0, |c| c.space.load(Ordering::Acquire));
         check!(
-            cr3 == boot,
-            "idle AP {ap} sits on {cr3:#x}, not the boot table"
+            space == boot,
+            "idle AP {ap} sits on {space:#x}, not the boot space"
         );
     }
     let mask = aps.iter().fold(0u64, |m, &ap| m | 1 << ap);
@@ -190,9 +192,9 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
         let table = crate::mem::new_user_table().ok_or("new_user_table failed")?;
         crate::process::map_range(table, VA, VA + 4096)?;
         enter_and_read(&aps, table, VA)?;
-        let on = smp::others_on_table(table.as_u64());
+        let on = smp::others_on(table);
         let left = leave_all(&aps);
-        let after = smp::others_on_table(table.as_u64());
+        let after = smp::others_on(table);
         check!(
             left,
             "round {round}: an AP did not leave the table (kept, not freed)"

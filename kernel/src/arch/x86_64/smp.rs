@@ -126,10 +126,10 @@ pub fn online_cpus() -> usize {
     1 + APS_ONLINE.load(Ordering::Relaxed)
 }
 
-/// The online CPUs other than this one whose `CR3` holds `table` (one bit
-/// per area index): what `mem::free_user_table` refuses to free under. 0
-/// whenever no AP is online, without reading per-CPU state.
-pub fn others_on_table(table: u64) -> u64 {
+/// The online CPUs other than this one that run `space` (one bit per area
+/// index): what `mem::free_user_table` refuses to free under. 0 whenever no
+/// AP is online, without reading per-CPU state.
+pub fn others_on(space: crate::mem::AddressSpace) -> u64 {
     if !ipi::any_ap_online() {
         return 0;
     }
@@ -138,7 +138,8 @@ pub fn others_on_table(table: u64) -> u64 {
         .filter(|&index| index != me)
         .filter(|&index| {
             percpu::area(index).is_some_and(|cpu| {
-                cpu.online.load(Ordering::Acquire) && cpu.cr3.load(Ordering::Acquire) == table
+                cpu.online.load(Ordering::Acquire)
+                    && cpu.space.load(Ordering::Acquire) == space.raw()
             })
         })
         .fold(0, |mask, index| mask | 1 << index)

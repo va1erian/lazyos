@@ -11,7 +11,7 @@ use crate::mem::PAGE_SIZE;
 /// still runs at the new address.
 pub fn execmem_mremap_keeps_exec() -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let before = footprint();
     let base = mmap_prot(PAGE_SIZE, RW)?;
     emit(base, 0xAA);
@@ -25,11 +25,7 @@ pub fn execmem_mremap_keeps_exec() -> Result<(), String> {
         "the grown region is not one RX VMA: {vmas:?}"
     );
     check!(
-        crate::mem::demand_fault(
-            table,
-            base + PAGE_SIZE,
-            PageFaultErrorCode::INSTRUCTION_FETCH
-        ),
+        crate::mem::demand_fault(table, base + PAGE_SIZE, Fault::FETCH),
         "the grown page did not fault in"
     );
     check!(
@@ -90,7 +86,7 @@ pub fn execmem_mremap_keeps_exec() -> Result<(), String> {
 /// on either is honoured (Linux allows it) and takes effect on the PTE.
 pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let before = footprint();
     let base = process::linux::BRK_BASE;
     check!(sys(SYS_BRK, &[0]) == base, "unexpected initial break");
@@ -135,7 +131,7 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
         check!(entry & NX != 0, "the eager stack page is executable");
         let deep = top - size + PAGE_SIZE;
         check!(
-            crate::mem::demand_fault(user, deep, PageFaultErrorCode::INSTRUCTION_FETCH),
+            crate::mem::demand_fault(user, deep, Fault::FETCH),
             "a deep stack page did not fault in"
         );
         check!(
@@ -182,7 +178,7 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
         "mprotect(len 0) on an unaligned address"
     );
     // Nothing changed: the reserve is still PROT_NONE, and growing it works.
-    let vma = crate::mem::vma::find(crate::mem::kernel_table(), base).ok_or("no VMA")?;
+    let vma = crate::mem::vma::find(crate::mem::active_space(), base).ok_or("no VMA")?;
     check!(vma.prot == Prot(0), "len 0 changed the protection: {vma:?}");
     check!(mprotect(base, 3 * PAGE_SIZE, RW) == 0, "protect the prefix");
     check!(
@@ -196,7 +192,7 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
     );
     // Unknown prot bits are EINVAL first, with a zero length too, over a
     // reserve, over nothing, and without changing the protection.
-    let kept = crate::mem::vma::find_range(crate::mem::kernel_table(), base, base + 8 * PAGE_SIZE);
+    let kept = crate::mem::vma::find_range(crate::mem::active_space(), base, base + 8 * PAGE_SIZE);
     // Linux tolerates `PROT_SEM` (8) and one `GROWS` flag, and refuses both
     // `GROWS` flags together.
     check!(mprotect(base, 0, RW | 8) == 0, "PROT_SEM was refused");
@@ -224,7 +220,7 @@ pub fn execmem_mprotect_zero_length() -> Result<(), String> {
         }
     }
     check!(
-        crate::mem::vma::find_range(crate::mem::kernel_table(), base, base + 8 * PAGE_SIZE) == kept,
+        crate::mem::vma::find_range(crate::mem::active_space(), base, base + 8 * PAGE_SIZE) == kept,
         "a refused mprotect changed the VMAs"
     );
     for round in 0..2000u64 {

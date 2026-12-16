@@ -42,6 +42,7 @@
 //! budget and are never touched. `Realtime` is left to its callers.
 
 use super::*;
+use crate::mem::AddressSpace;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Ticks (100 Hz) in one accounting window.
@@ -182,7 +183,7 @@ const _: () = assert!(LEDGER >= WINDOW_TICKS as usize, "the ledger could fill up
 /// instead of a walk over the task table with interrupts off (issue #860).
 struct Booking {
     /// The address space (0: free). Set once per window per process.
-    pml4: AtomicU64,
+    aspace: AtomicU64,
     used: AtomicU64,
     /// The process went over its budget and was demoted this window.
     over: AtomicBool,
@@ -190,19 +191,19 @@ struct Booking {
 
 static BOOKINGS: [Booking; LEDGER] = [const {
     Booking {
-        pml4: AtomicU64::new(0),
+        aspace: AtomicU64::new(0),
         used: AtomicU64::new(0),
         over: AtomicBool::new(false),
     }
 }; LEDGER];
 
-/// Book one tick to process `pml4`; its ticks this window and whether it has
+/// Book one tick to process `aspace`; its ticks this window and whether it has
 /// already been demoted this window.
-fn book(pml4: u64) -> (u64, bool) {
+fn book(aspace: AddressSpace) -> (u64, bool) {
     let mut free = None;
     for entry in &BOOKINGS {
-        match entry.pml4.load(Ordering::Relaxed) {
-            key if key == pml4 => {
+        match entry.aspace.load(Ordering::Relaxed) {
+            key if key == aspace.raw() => {
                 let used = entry.used.fetch_add(1, Ordering::Relaxed) + 1;
                 return (used, entry.over.load(Ordering::Relaxed));
             }
@@ -213,30 +214,30 @@ fn book(pml4: u64) -> (u64, bool) {
     // Room is guaranteed by the assertion above; should it ever not be, the
     // first entry is shared rather than a process left unbooked.
     let entry = free.unwrap_or(&BOOKINGS[0]);
-    entry.pml4.store(pml4, Ordering::Relaxed);
+    entry.aspace.store(aspace.raw(), Ordering::Relaxed);
     entry.used.store(1, Ordering::Relaxed);
     entry.over.store(false, Ordering::Relaxed);
     (1, false)
 }
 
-/// The address space `pml4` is gone (its page table frame is freed and may be
+/// The address space `aspace` is gone (its page table frame is freed and may be
 /// handed out again within this window): forget what it was booked.
-pub(super) fn forget(pml4: u64) {
+pub(super) fn forget(aspace: AddressSpace) {
     for entry in &BOOKINGS {
-        if entry.pml4.load(Ordering::Relaxed) == pml4 {
-            entry.pml4.store(0, Ordering::Relaxed);
+        if entry.aspace.load(Ordering::Relaxed) == aspace.raw() {
+            entry.aspace.store(0, Ordering::Relaxed);
             entry.used.store(0, Ordering::Relaxed);
             entry.over.store(false, Ordering::Relaxed);
         }
     }
 }
 
-/// Ticks process `pml4` has been booked this window (the suite).
+/// Ticks process `aspace` has been booked this window (the suite).
 #[cfg(lazyos_tests)]
-pub fn booked_for_test(pml4: u64) -> Option<u64> {
+pub fn booked_for_test(aspace: AddressSpace) -> Option<u64> {
     BOOKINGS
         .iter()
-        .find(|e| e.pml4.load(Ordering::Relaxed) == pml4)
+        .find(|e| e.aspace.load(Ordering::Relaxed) == aspace.raw())
         .map(|e| e.used.load(Ordering::Relaxed))
 }
 
@@ -248,11 +249,11 @@ pub fn is_input_for_test(slot: usize) -> bool {
         .is_some_and(|task| task.guard.input)
 }
 
-/// Mark process `pml4` demoted for this window.
-fn mark_over(pml4: u64) {
+/// Mark process `aspace` demoted for this window.
+fn mark_over(aspace: AddressSpace) {
     if let Some(entry) = BOOKINGS
         .iter()
-        .find(|e| e.pml4.load(Ordering::Relaxed) == pml4)
+        .find(|e| e.aspace.load(Ordering::Relaxed) == aspace.raw())
     {
         entry.over.store(true, Ordering::Relaxed);
     }
@@ -261,7 +262,7 @@ fn mark_over(pml4: u64) {
 /// Forget every booking (a window ended).
 fn clear_bookings() {
     for entry in &BOOKINGS {
-        entry.pml4.store(0, Ordering::Relaxed);
+        entry.aspace.store(0, Ordering::Relaxed);
         entry.used.store(0, Ordering::Relaxed);
         entry.over.store(false, Ordering::Relaxed);
     }
@@ -398,34 +399,34 @@ fn charge(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize) {
         }
         PriorityClass::Normal => {
             task.guard.used = task.guard.used.saturating_add(1);
-            let pml4 = task.pml4;
+            let aspace = task.aspace;
             let budget = u64::from(NORMAL_BUDGET_TICKS) * cpus;
-            let (used, already) = book(pml4);
+            let (used, already) = book(aspace);
             let over = used > budget;
             if already {
                 // The process was demoted this window and this thread was
                 // asleep for it: it runs, so it joins the demotion.
                 demote(tasks, cur, PriorityClass::Background, false);
             } else if over {
-                demote_process(tasks, cur, pml4);
+                demote_process(tasks, cur, aspace);
             }
         }
         _ => {}
     }
 }
 
-/// Demote the **runnable** `Normal` threads of `pml4` to `Background` for the
+/// Demote the **runnable** `Normal` threads of `aspace` to `Background` for the
 /// window: `cur` (which ran the tick that went over) and the threads that
 /// compete for the CPU. A thread asleep or finished is left alone: it holds no
 /// CPU, and one that wakes is demoted by its first tick (`charge`). The
 /// process counts as one demotion.
-fn demote_process(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize, pml4: u64) {
-    mark_over(pml4);
+fn demote_process(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize, aspace: AddressSpace) {
+    mark_over(aspace);
     DEMOTIONS.fetch_add(1, Ordering::Relaxed);
     let normal = |tasks: &[Option<Task>; MAX_TASKS], slot: usize| {
         tasks[slot]
             .as_ref()
-            .is_some_and(|task| task.pml4 == pml4 && task.class == PriorityClass::Normal)
+            .is_some_and(|task| task.aspace == aspace && task.class == PriorityClass::Normal)
     };
     // `cur` ran the tick (it may have just blocked, so it is not necessarily
     // in the run queue)...

@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// How long a killed process may take to finish before it is named.
 pub const SLOW_NS: u64 = 1_000_000_000;
@@ -56,7 +57,7 @@ pub fn service() {
 /// [`SLOW_NS`] ago and whose threads are still alive. Returns how many lines
 /// were written. A process is reported once, however long it takes.
 pub fn check(now: u64) -> usize {
-    let due: Vec<u64> = peek(|procs, _| {
+    let due: Vec<AddressSpace> = peek(|procs, _| {
         procs
             .iter()
             .filter(|state| {
@@ -64,15 +65,15 @@ pub fn check(now: u64) -> usize {
                     && !state.slow_reported
                     && now.saturating_sub(state.kill_at_ns) >= SLOW_NS
             })
-            .map(|state| state.pml4)
+            .map(|state| state.aspace)
             .collect()
     });
     let mut printed = 0;
-    for pml4 in due {
+    for aspace in due {
         if printed >= MAX_PER_CHECK {
             break;
         }
-        printed += report(pml4);
+        printed += report(aspace);
     }
     printed
 }
@@ -102,15 +103,15 @@ fn calls(rsp: u64) -> ([u64; CALLS], usize) {
     (found, count)
 }
 
-/// Name the live threads of process `pml4` and mark the process reported
+/// Name the live threads of process `aspace` and mark the process reported
 /// (a process with no live thread has finished: nothing to say).
-fn report(pml4: u64) -> usize {
+fn report(aspace: AddressSpace) -> usize {
     let mut rows: Vec<(usize, usize, TaskState, u64, u64)> = Vec::new();
     // An `execve` waiting for its other threads to end is not stuck: they are.
     let execing = peek(|procs, _| {
         procs
             .iter()
-            .find(|state| state.pml4 == pml4 && state.group_exit.is_none())
+            .find(|state| state.aspace == aspace && state.group_exit.is_none())
             .map_or(0, |state| state.exec_by)
     });
     {
@@ -119,7 +120,7 @@ fn report(pml4: u64) -> usize {
             let Some(task) = tasks[slot].as_ref() else {
                 continue;
             };
-            if task.pml4 != pml4 || task.state == TaskState::Done || slot == execing {
+            if task.aspace != aspace || task.state == TaskState::Done || slot == execing {
                 continue;
             }
             let tgid = match task.linux.tgid {
@@ -150,7 +151,7 @@ fn report(pml4: u64) -> usize {
     }
     // Reported, or finished with nothing left alive (a zombie not yet
     // reaped must not be looked at again and again).
-    with_signals(pml4, |state| state.slow_reported = true);
+    with_signals(aspace, |state| state.slow_reported = true);
     let mut printed = 0;
     for (slot, tgid, state, krip, stack) in rows.into_iter().take(MAX_LINES) {
         let (name, len) = crate::task::linuxstate::comm(slot);

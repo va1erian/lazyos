@@ -9,7 +9,7 @@ use crate::arch::fault_storm::{self, Path};
 /// fault in between restarts the count.
 pub fn fault_storm_reports_once_per_storm() -> Result<(), String> {
     fault_storm::reset();
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let (rip, addr) = (0x40_1000u64, 0x4000_018cu64);
     // A different fault after 9999 repeats restarts the run.
     for _ in 0..9_999 {

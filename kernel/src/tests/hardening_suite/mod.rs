@@ -75,7 +75,7 @@ fn fresh() -> Result<(), String> {
 /// Run `f` with [`SPACE`] mapped into a fresh address space installed as
 /// CR3, exactly as a syscall from a user task would find it.
 pub(in crate::tests) fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     process::map_range(table, SPACE, SPACE + SPACE_PAGES * 4096).map_err(to_string)?;
     mem::switch_to(table);
@@ -130,6 +130,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
         linux_abi_kernel_pointers_are_refused,
     ),
     ("hardening_user_ptr_edge_cases", user_ptr_edge_cases),
+    (
+        "hardening_terminal_position_request_across_pieces",
+        terminal_position_request_across_pieces,
+    ),
     (
         "hardening_unterminated_path_is_refused",
         unterminated_path_is_refused,

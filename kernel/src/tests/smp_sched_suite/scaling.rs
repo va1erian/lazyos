@@ -43,15 +43,15 @@ pub fn parallel_counting_scales() -> Result<(), String> {
         sleep_ns(20_000_000);
         let together = phase(&tasks);
         for hostile in &tasks {
-            if let Some(pml4) = task::harness::pml4(hostile.slot) {
-                crate::task::signal::terminate_process(pml4, 0);
+            if let Some(aspace) = task::harness::aspace(hostile.slot) {
+                crate::task::signal::terminate_process(aspace, 0);
             }
         }
         let reclaimed = nap_until(5_000_000_000, || {
             task::reclaim_pending();
             tasks
                 .iter()
-                .all(|hostile| task::harness::pml4(hostile.slot).is_none())
+                .all(|hostile| task::harness::aspace(hostile.slot).is_none())
         });
         let ratio_x100 = together * 100 / alone.max(1);
         crate::trace::test!(

@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use super::process::reparent_children_locked;
 use super::signal;
 use super::{Task, TaskState, KERNEL_TASK, MAX_TASKS};
+use crate::mem::AddressSpace;
 
 /// The thread-group leader of `slot`: its own slot for a process, the slot
 /// `clone(CLONE_THREAD)` recorded for a thread. A leader stays a zombie until
@@ -26,7 +27,7 @@ pub(super) fn leader_of(tasks: &[Option<Task>; MAX_TASKS], slot: usize) -> usize
                 && tasks
                     .get(task.linux.tgid)
                     .and_then(|leader| leader.as_ref())
-                    .is_some_and(|leader| leader.pml4 == task.pml4) =>
+                    .is_some_and(|leader| leader.aspace == task.aspace) =>
         {
             task.linux.tgid
         }
@@ -113,17 +114,17 @@ pub fn reset_notifications() {
     }
 }
 
-/// A group exit began in process `pml4` with `status`: a leader that left
+/// A group exit began in process `aspace` with `status`: a leader that left
 /// earlier reports the group's status (and terminating signal) when it is
 /// reaped, as Linux's `wait_task_zombie` does.
 pub(super) fn note_group_exit(
     tasks: &mut [Option<Task>; MAX_TASKS],
-    pml4: u64,
+    aspace: AddressSpace,
     status: u64,
     signaled: bool,
 ) {
     for task in tasks.iter_mut().flatten() {
-        if task.pml4 == pml4 && task.state == TaskState::Done && task.linux.tgid == 0 {
+        if task.aspace == aspace && task.state == TaskState::Done && task.linux.tgid == 0 {
             task.exit_status = status;
             task.linux.term_signal = if signaled && (129..=128 + 64).contains(&status) {
                 (status - 128) as u8
@@ -152,10 +153,10 @@ pub(super) fn same_process(tasks: &[Option<Task>; MAX_TASKS], a: usize, b: usize
     ) else {
         return false;
     };
-    x.pml4 == y.pml4
+    x.aspace == y.aspace
         && tasks[KERNEL_TASK]
             .as_ref()
-            .is_none_or(|kernel| kernel.pml4 != x.pml4)
+            .is_none_or(|kernel| kernel.aspace != x.aspace)
 }
 
 /// Whether `child` was forked by the process that `me` is a thread of. A
@@ -190,7 +191,7 @@ pub(crate) fn deliver_parent_death() {
     }
     loop {
         for slot in PENDING_PDEATH.take().iter() {
-            let space = PENDING_SPACE[slot].load(Ordering::Acquire);
+            let space = AddressSpace::from_raw(PENDING_SPACE[slot].load(Ordering::Acquire));
             let sig = super::linuxstate::pdeathsig_in(slot, space);
             if sig != 0 {
                 let _ = signal::send_to_slot(KERNEL_TASK, slot, sig, signal::SigInfo::kernel());
@@ -223,12 +224,12 @@ pub(super) fn release_children_locked(tasks: &mut [Option<Task>; MAX_TASKS], slo
         let carrier = tasks.iter().enumerate().find(|(_, other)| {
             other.as_ref().is_some_and(|other| {
                 other.state != TaskState::Done
-                    && other.pml4 == child.pml4
+                    && other.aspace == child.aspace
                     && other.linux.pdeathsig != 0
             })
         });
         if let Some((carrier, Some(other))) = carrier {
-            PENDING_SPACE[carrier].store(other.pml4, Ordering::Release);
+            PENDING_SPACE[carrier].store(other.aspace.raw(), Ordering::Release);
             PENDING_PDEATH.set(carrier);
         }
     }

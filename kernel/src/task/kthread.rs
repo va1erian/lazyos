@@ -50,7 +50,9 @@ pub fn spawn_kernel_thread(
     tasks[index] = Some(Task {
         name,
         kind: Kind::Native,
-        pml4: mem::kernel_table().as_u64(),
+        // The spawner's space: a thread a test starts inside a user table
+        // runs in that table, as the test's own code does.
+        aspace: mem::active_space(),
         kstack_top: top,
         kstack: Some(stack),
         rsp: base,

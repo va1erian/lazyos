@@ -20,13 +20,18 @@
 //!   native syscall uses these and turns a [`Fault`] into `-EFAULT`. The
 //!   exception is [`try_cstr`], which returns [`CStrError`] so a path that is
 //!   merely unterminated/too long can be reported as `ENAMETOOLONG`.
-//! * the **legacy infallible** primitives ([`read`], [`write`], [`bytes`],
+//! * the **legacy infallible** primitives ([`read`], [`write`],
 //!   [`copy_to`], ...) keep their old signatures for the Linux ABI shim, whose
 //!   call sites have no error path. They validate too, and degrade to a safe
-//!   value on a bad range: a read yields zero, a write is dropped and a byte
-//!   view is empty. That closes the memory-safety hole for those sites; turning
+//!   value on a bad range: a read yields zero and a write is dropped. That closes the memory-safety hole for those sites; turning
 //!   each one into a proper `-EFAULT` is the follow-up tracked in the issue that
 //!   introduced the validation.
+//!
+//! User memory is copied, never lent out as a slice (plan rule 3): a borrowed
+//! view cannot exist where the program's memory is not the kernel's, and on
+//! x86 it is a view of memory another thread of the task can change. A
+//! measured hot path that must not copy runs a closure on the bytes with
+//! [`with_user_bytes`] or [`with_user_bytes_mut`]; the closure must not park.
 //!
 //! The in-kernel test suite passes kernel-stack and heap buffers to the
 //! syscall surface, which a real user pointer never is. Under
@@ -127,20 +132,14 @@ pub fn try_read_resident<T: Pod>(addr: u64) -> Result<T, Fault> {
     Ok(unsafe { (addr as *const T).read_unaligned() })
 }
 
-/// Borrow `len` bytes at `addr` as [`try_read_resident`] reads them: all of
-/// the range's pages must already be present, none is materialized.
-///
-/// The slice aliases user memory for `'a`; the caller must not hold it across
-/// a point where the task's own threads could unmap the range, and must use
-/// it at once (as [`try_bytes`]: within one handler or one report).
-pub fn try_resident_bytes<'a>(addr: u64, len: usize) -> Result<&'a [u8], Fault> {
-    check_resident(addr, len)?;
-    if len == 0 {
-        return Ok(&[]);
-    }
+/// Copy `dst.len()` bytes from `addr` as [`try_read_resident`] reads them:
+/// all of the range's pages must already be present, none is materialized.
+pub fn try_copy_resident(addr: u64, dst: &mut [u8]) -> Result<(), Fault> {
+    check_resident(addr, dst.len())?;
     // SAFETY: `check_resident` proved the whole range is present and readable
-    // in the active address space; the caller uses the slice at once.
-    Ok(unsafe { core::slice::from_raw_parts(addr as *const u8, len) })
+    // in the active address space; `dst` is kernel memory.
+    unsafe { copy_pieces(addr as *const u8, dst.as_mut_ptr(), dst.len()) };
+    Ok(())
 }
 
 /// Write `value` to `addr`.
@@ -185,40 +184,107 @@ pub fn try_write_field<T: Pod>(base: u64, off: u64, value: T) -> Result<(), Faul
     try_write(field(base, off)?, value)
 }
 
-/// Borrow `len` bytes at `addr` as a slice.
-///
-/// The slice aliases user memory for `'a`; the caller must not hold it across
-/// a point where the task's own threads could unmap the range (syscalls run to
-/// completion with interrupts off, so within one handler that cannot happen).
-pub fn try_bytes<'a>(addr: u64, len: usize) -> Result<&'a [u8], Fault> {
-    check(addr, len, false)?;
-    if len == 0 {
-        return Ok(&[]);
-    }
-    // Safety: `check` proved the whole range is present and readable in the
-    // active address space for the duration of the syscall.
-    Ok(unsafe { core::slice::from_raw_parts(addr as *const u8, len) })
-}
-
 /// Bytes one copy moves between two poll points (`latency::window`): a
 /// megabyte copy is a few hundred microseconds on hardware, far more under
 /// emulation, all with interrupts off.
-const COPY_PIECE: usize = 64 * 1024;
+pub const COPY_PIECE: usize = 64 * 1024;
 
-/// Borrow `len` writable bytes at `addr` as a slice, so a producer can fill
-/// user memory in place (the `AF_INET` pump reads a ring straight into it).
+/// Copy `len` bytes from `from` to `to` in [`COPY_PIECE`]s, a poll point
+/// before each.
 ///
-/// The same rule as [`try_bytes`]: never hold it across a point where the
-/// task could block or its threads unmap the range.
-pub fn try_bytes_mut<'a>(addr: u64, len: usize) -> Result<&'a mut [u8], Fault> {
+/// # Safety
+/// Both ranges are valid for `len` bytes and do not overlap; a poll point
+/// never switches tasks, so a user range checked before the call stays so.
+unsafe fn copy_pieces(from: *const u8, to: *mut u8, len: usize) {
+    let mut done = 0;
+    while done < len {
+        crate::latency::window::poll_point();
+        let take = (len - done).min(COPY_PIECE);
+        core::ptr::copy_nonoverlapping(from.add(done), to.add(done), take);
+        done += take;
+    }
+}
+
+/// Validate `[addr, addr + len)` for a read (or a write) without moving a
+/// byte: a destination checked before a side effect the call cannot undo.
+pub fn try_access(addr: u64, len: usize, write: bool) -> Result<(), Fault> {
+    check(addr, len, write)
+}
+
+/// Copy `dst.len()` bytes from `addr`.
+pub fn try_copy_from(addr: u64, dst: &mut [u8]) -> Result<(), Fault> {
+    check(addr, dst.len(), false)?;
+    // SAFETY: `check` proved the whole range is present and readable user
+    // memory in the active address space; `dst` is kernel memory.
+    unsafe { copy_pieces(addr as *const u8, dst.as_mut_ptr(), dst.len()) };
+    Ok(())
+}
+
+/// The `N` bytes at `addr`, copied.
+pub fn try_read_array<const N: usize>(addr: u64) -> Result<[u8; N], Fault> {
+    let mut out = [0u8; N];
+    try_copy_from(addr, &mut out)?;
+    Ok(out)
+}
+
+/// Run `f` on the `len` bytes at `addr` without copying them, for a measured
+/// hot path (the display present, the `AF_INET` pump). `f` must not park,
+/// switch tasks or let interrupts in: on x86 it sees the program's own
+/// pages, which another thread could unmap once the task stops running.
+pub fn with_user_bytes<R>(addr: u64, len: usize, f: impl FnOnce(&[u8]) -> R) -> Result<R, Fault> {
+    check(addr, len, false)?;
+    if len == 0 {
+        return Ok(f(&[]));
+    }
+    // SAFETY: `check` proved the whole range is present and readable in the
+    // active address space, and `f` (the contract above) keeps it so.
+    Ok(f(unsafe {
+        core::slice::from_raw_parts(addr as *const u8, len)
+    }))
+}
+
+/// [`with_user_bytes`] for a producer that fills user memory in place; the
+/// same contract for `f`.
+pub fn with_user_bytes_mut<R>(
+    addr: u64,
+    len: usize,
+    f: impl FnOnce(&mut [u8]) -> R,
+) -> Result<R, Fault> {
     check(addr, len, true)?;
     if len == 0 {
-        return Ok(&mut []);
+        return Ok(f(&mut []));
     }
     // SAFETY: `check` proved the whole range is present and writable user
-    // memory in the active address space for the duration of the syscall,
-    // and nothing in the kernel aliases user pages.
-    Ok(unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, len) })
+    // memory in the active address space, nothing in the kernel aliases user
+    // pages, and `f` (the contract above) keeps the range mapped.
+    Ok(f(unsafe {
+        core::slice::from_raw_parts_mut(addr as *mut u8, len)
+    }))
+}
+
+/// Bytes [`try_read_pieces`] hands over at a time: a stack buffer, so a
+/// terminal write allocates nothing.
+pub const READ_PIECE: usize = 1024;
+
+/// Hand the `len` bytes at `addr` to `f` [`READ_PIECE`] bytes at a time,
+/// each piece copied (and checked) just before its call, so `f` may park:
+/// the terminal writes, whose serial mirror waits for the port. Returns the
+/// bytes handed over: fewer than `len` when a later piece stopped being
+/// readable, [`Fault`] when the first one is not.
+pub fn try_read_pieces(addr: u64, len: usize, mut f: impl FnMut(&[u8])) -> Result<usize, Fault> {
+    let mut piece = [0u8; READ_PIECE];
+    let mut done = 0;
+    while done < len {
+        crate::latency::window::poll_point();
+        let take = (len - done).min(READ_PIECE);
+        let at = field(addr, done as u64)?;
+        if try_copy_from(at, &mut piece[..take]).is_err() {
+            return if done == 0 { Err(Fault) } else { Ok(done) };
+        }
+        f(&piece[..take]);
+        done += take;
+    }
+    Ok(done)
 }
 
 /// Copy `src` to `addr`.
@@ -248,13 +314,15 @@ pub enum ReadVecError {
 /// Copy `len` bytes from `addr` into a new kernel buffer. `len` is the
 /// caller's, so the allocation is fallible rather than an abort.
 pub fn try_read_vec(addr: u64, len: usize) -> Result<Vec<u8>, ReadVecError> {
-    let source = try_bytes(addr, len).map_err(|_| ReadVecError::Fault)?;
+    check(addr, len, false).map_err(|_| ReadVecError::Fault)?;
     let mut copy = Vec::new();
     copy.try_reserve_exact(len)
         .map_err(|_| ReadVecError::NoMemory)?;
-    for piece in source.chunks(COPY_PIECE) {
-        crate::latency::window::poll_point();
-        copy.extend_from_slice(piece);
+    // SAFETY: `check` proved the range readable user memory; the copy fills
+    // the `len` bytes just reserved, which then hold initialized bytes.
+    unsafe {
+        copy_pieces(addr as *const u8, copy.as_mut_ptr(), len);
+        copy.set_len(len);
     }
     Ok(copy)
 }
@@ -275,17 +343,21 @@ pub fn try_copy_words(addr: u64, words: &[u64]) -> Result<(), Fault> {
 /// Unreadable memory is [`CStrError::Fault`]. The scan validates one page at a
 /// time, so a string that ends before an unmapped page is still readable.
 pub fn try_cstr(addr: u64, max: usize) -> Result<Vec<u8>, CStrError> {
+    /// Bytes copied per step, never across a page.
+    const CSTR_PIECE: usize = 256;
     let mut out = Vec::new();
     let mut at = addr;
     while out.len() < max {
         let room = 4096 - (at & 0xfff) as usize;
-        let take = room.min(max - out.len());
-        let chunk = try_bytes(at, take).map_err(|_| CStrError::Fault)?;
-        if let Some(end) = chunk.iter().position(|byte| *byte == 0) {
-            out.extend_from_slice(&chunk[..end]);
+        let take = room.min(max - out.len()).min(CSTR_PIECE);
+        let mut chunk = [0u8; CSTR_PIECE];
+        let chunk = &mut chunk[..take];
+        try_copy_from(at, chunk).map_err(|_| CStrError::Fault)?;
+        let end = chunk.iter().position(|byte| *byte == 0);
+        out.extend_from_slice(&chunk[..end.unwrap_or(take)]);
+        if end.is_some() {
             return Ok(out);
         }
-        out.extend_from_slice(chunk);
         at = at.checked_add(take as u64).ok_or(CStrError::Fault)?;
     }
     Err(CStrError::Unterminated)
@@ -309,15 +381,6 @@ pub unsafe fn read<T: Pod>(addr: u64) -> T {
 #[inline]
 pub unsafe fn write<T: Pod>(addr: u64, value: T) {
     let _ = try_write(addr, value);
-}
-
-/// Borrow `len` bytes starting at `addr`; empty when the range is invalid.
-///
-/// # Safety
-/// See [`read`]. The slice must not be held past the syscall that produced it.
-#[inline]
-pub unsafe fn bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
-    try_bytes(addr, len).unwrap_or(&[])
 }
 
 /// Copy `src` to `addr`; dropped when the range is invalid.

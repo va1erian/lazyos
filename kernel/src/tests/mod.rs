@@ -24,12 +24,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use crate::mem::aspace::Fault;
 use crate::mem::PhysAddr;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use x86_64::structures::idt::PageFaultErrorCode;
 
 use crate::mem::vma::{Kind, Prot};
 use crate::{mem, process, task};
@@ -66,8 +66,8 @@ macro_rules! check {
 
 /// Walk `table` to the 4 KiB PTE for `va`, if mapped. Scratch mappings are 4 KiB;
 /// huge-page entries are not expected.
-fn raw_entry(table: PhysAddr, va: u64) -> Option<u64> {
-    let mut phys = table.as_u64();
+fn raw_entry(table: crate::mem::AddressSpace, va: u64) -> Option<u64> {
+    let mut phys = table.root().as_u64();
     let mut entry = 0u64;
     for shift in [39u64, 30, 21, 12] {
         let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
@@ -84,7 +84,7 @@ fn raw_entry(table: PhysAddr, va: u64) -> Option<u64> {
 /// Every table entry above the leaf of `va` in `table` (PML4, PDPT and PD) is present, writable and
 /// user-accessible. A CPU takes the *lowest* R/W bit of the walk, so a writable leaf under a read-only
 /// parent is a write fault no handler can resolve: the leaf is not COW, the VMA allows the store (issue #853).
-fn parents_writable(table: PhysAddr, va: u64) -> Result<(), String> {
+fn parents_writable(table: crate::mem::AddressSpace, va: u64) -> Result<(), String> {
     let chain = mem::pte_chain(table, va);
     for (level, name) in ["pml4", "pdpt", "pd"].into_iter().enumerate() {
         let entry = chain[level];
@@ -102,8 +102,12 @@ fn parents_writable(table: PhysAddr, va: u64) -> Result<(), String> {
 
 /// Clears the R/W bit of the `level` entry (0 PML4, 1 PDPT, 2 PD) on `table`'s walk for `va`: a table
 /// as an older kernel built it, for the paths that must repair one.
-fn make_parent_read_only(table: PhysAddr, va: u64, level: usize) -> Result<(), String> {
-    let mut phys = table.as_u64();
+fn make_parent_read_only(
+    table: crate::mem::AddressSpace,
+    va: u64,
+    level: usize,
+) -> Result<(), String> {
+    let mut phys = table.root().as_u64();
     for (depth, shift) in [39u64, 30, 21].into_iter().enumerate() {
         let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
         // Safety: `phys` is a live page table reachable through the physical map.
@@ -124,7 +128,7 @@ fn make_parent_read_only(table: PhysAddr, va: u64, level: usize) -> Result<(), S
 }
 
 /// Physical frame backing `va` in `table`.
-fn frame_of(table: PhysAddr, va: u64) -> Result<u64, String> {
+fn frame_of(table: crate::mem::AddressSpace, va: u64) -> Result<u64, String> {
     let entry = raw_entry(table, va).ok_or_else(|| format!("no mapping for {va:#x}"))?;
     Ok(entry & PTE_ADDR)
 }
@@ -170,7 +174,7 @@ fn to_string(error: &'static str) -> String {
 /// kernel half. Each stack gets its own address; dropping it unmaps the range
 /// and frees its frames.
 struct UserStack {
-    table: PhysAddr,
+    table: crate::mem::AddressSpace,
     base: u64,
 }
 
@@ -182,7 +186,7 @@ impl UserStack {
         static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
         let slot = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed) % 4096;
         let base = Self::AREA + slot * 0x1_0000;
-        let table = mem::kernel_table();
+        let table = mem::active_space();
         process::map_range(table, base, base + Self::SIZE).map_err(to_string)?;
         Ok(UserStack { table, base })
     }

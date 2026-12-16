@@ -14,13 +14,15 @@ One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
 change and must finish before stage A3, because the address-space and
 execution seams are shaped by what it finds.
 
-Status: stages A0 to A2 are done, and so is the spike. A0 moved the x86-64
+Status: stages A0 to A3 are done, and so is the spike. A0 moved the x86-64
 code to `kernel/src/arch/x86_64/` and the PC's to `kernel/src/platform/pc/`
 behind two facades and added the leak lint; A1 put the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source and the
 interrupt windows behind neutral seams (S1 to S4, S14) with their contract
 suite; A2 gave the kernel one layout, its own physical and user address
-types and `phys_view` (S5). The as-built notes, the lint's baseline and the sort of the test
+types and `phys_view` (S5); A3 made the address space an opaque handle
+with one x86 page-table backend under it, and the kernel copies user memory
+rather than borrowing it (S6, rule 3). The as-built notes, the lint's baseline and the sort of the test
 suites are in [`architecture/portability.md`](architecture/portability.md). WA0a's
 prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
 settled two of the three decisions of section 5.3. The numbers in section 2 come from a

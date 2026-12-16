@@ -117,7 +117,7 @@ fn uptime() -> String {
 
 fn loadavg() -> String {
     let tasks = (1..task::MAX_TASKS)
-        .filter(|&slot| task::pml4_of(slot).is_some())
+        .filter(|&slot| task::aspace_of(slot).is_some())
         .count();
     format!("0.00 0.00 0.00 1/{tasks} {}\n", task::current())
 }

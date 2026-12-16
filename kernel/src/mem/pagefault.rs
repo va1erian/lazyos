@@ -8,7 +8,9 @@
 //! Linux). The `bool` forms ([`cow_fault`], [`demand_fault`]) exist for the kernel
 //! suite, which asks only whether a page got mapped.
 
+use super::aspace::{Fault, Kind, Leaf, MapError, Prot};
 use super::*;
+use crate::arch::aspace as backend;
 
 /// What a fault resolver did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,29 +27,25 @@ pub enum Resolve {
 /// Resolve a write fault on a COW page: copy the frame and map it writable.
 /// Returns true if the fault was handled (caller should resume).
 #[cfg(lazyos_tests)]
-pub fn cow_fault(table: PhysAddr, va: u64) -> bool {
-    cow_resolve(table, va) == Resolve::Handled
+pub fn cow_fault(space: AddressSpace, va: u64) -> bool {
+    cow_resolve(space, va) == Resolve::Handled
 }
 
 /// [`cow_fault`] that tells "not mine" from "no frame to copy into".
-pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
-    // Safety: we walk the given PML4, whose entries we own.
-    let entry = unsafe { leaf_entry(table, va & !(PAGE_SIZE - 1)) };
-    let Some(entry) = entry else {
+pub fn cow_resolve(space: AddressSpace, va: u64) -> Resolve {
+    let page = va & !(PAGE_SIZE - 1);
+    let Some(old) = backend::leaf(space.root(), page) else {
         return Resolve::Refused;
     };
-    // Safety: `entry` was just returned by `leaf_entry` as a present leaf in
-    // this same table.
-    let old = unsafe { *entry };
-    if old & pte::SHARED != 0 && old & PTE_USER != 0 && old & PTE_WRITABLE == 0 {
+    if old.kind == Kind::Shared && old.prot.user && !old.prot.write {
         // A shared file page maps read-only until its first store.
-        return if super::filemap::shared_write_fault(table, va, entry) {
+        return if super::filemap::shared_write_fault(space, va, old) {
             Resolve::Handled
         } else {
             Resolve::Refused
         };
     }
-    if old & PTE_USER == 0 || old & COW_BIT == 0 {
+    if !old.prot.user || old.kind != Kind::Cow {
         return Resolve::Refused;
     }
     // COW only defers the copy of a page the address space may write. A fork
@@ -56,42 +54,49 @@ pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
     // whatever its protection; a store to one of those is an access error
     // (`SIGSEGV`, `SEGV_ACCERR`), not a request for a private copy. A page
     // with no VMA (a loader's or test's own mapping) keeps the old rule.
-    if vma::forbids_write(table, va) {
+    if vma::forbids_write(space, va) {
         return Resolve::Refused;
     }
-    let shared = PhysAddr::new(old & PTE_ADDR);
+    let writable = Prot {
+        write: true,
+        ..old.prot
+    };
     // The other sharers already took their copies (or exited): this mapping
     // is the frame's only reference, so it becomes writable in place, with
     // no frame allocated and nothing copied (P6.6).
-    if super::frame_refcount(shared) == 1 {
-        // Safety: `entry` is the same present leaf read above; nothing else
-        // can have unmapped it in between (single-threaded fault handling).
-        unsafe {
-            *entry = (old & !COW_BIT) | PTE_WRITABLE;
-            make_walk_writable(table, va);
-        }
+    if super::frame_refcount(old.frame) == 1 {
+        // `old` is the present leaf read above; nothing else can have
+        // unmapped it in between (single-threaded fault handling).
+        let private = Leaf {
+            prot: writable,
+            kind: Kind::Anon,
+            ..old
+        };
+        backend::set(space.root(), page, &private);
         // Local on purpose: the entry only loosens (mem/tlb.rs).
-        x86_64::instructions::tlb::flush(VirtAddr::new(va));
+        backend::flush(va);
         return Resolve::Handled;
     }
     // Every byte of the new frame is overwritten by the copy: no zeroing.
     let Some(frame) = super::alloc_frame() else {
         return Resolve::OutOfFrames;
     };
-    copy_frame(shared, frame);
-    // Safety: `entry` is the same present leaf read above; nothing else can
-    // have unmapped it in between (single-threaded fault handling).
-    unsafe {
-        *entry = frame.as_u64() | ((old & !PTE_ADDR) & !COW_BIT) | PTE_WRITABLE;
-        make_walk_writable(table, va);
-    }
+    copy_frame(old.frame, frame);
+    // As above: the same present leaf.
+    let copy = Leaf {
+        frame,
+        prot: writable,
+        kind: Kind::Anon,
+        ..old
+    };
+    backend::set(space.root(), page, &copy);
     // Every CPU stops reading the shared frame through this mapping (a
     // sibling thread's stale read-only entry would keep doing so, unfaulted,
     // after its other owners write or free it) before our reference goes.
     tlb::shootdown(va, 1);
     // The page now lives privately here: release our reference to the shared
     // frame (which frees it if this was the last user).
-    free_frame(PhysAddr::new(old & PTE_ADDR));
+    free_frame(old.frame);
     Resolve::Handled
 }
 
@@ -105,23 +110,23 @@ pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
 /// only where the loader wrote its start frame, the rest of its reservation
 /// fills on first touch.
 #[cfg(lazyos_tests)]
-pub fn demand_fault(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> bool {
-    demand_resolve(table, va, error) == Resolve::Handled
+pub fn demand_fault(space: AddressSpace, va: u64, fault: Fault) -> bool {
+    demand_resolve(space, va, fault) == Resolve::Handled
 }
 
 /// [`demand_fault`] that tells "not mine" from "no frame to back it".
-pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Resolve {
-    if error.contains(PageFaultErrorCode::PROTECTION_VIOLATION) {
+pub fn demand_resolve(space: AddressSpace, va: u64, fault: Fault) -> Resolve {
+    if fault.present {
         return Resolve::Refused; // present but forbidden: not a missing page
     }
-    let Some(vma) = vma::find(table, va) else {
+    let Some(vma) = vma::find(space, va) else {
         return Resolve::Refused;
     };
     if vma.kind.is_file_mapping() {
         // A file page is read from the page cache (it may park the task); a
         // file that cannot be read is the program's `SIGSEGV`, a machine with
         // no frame for the page is not.
-        return super::filemap::fault(table, va, error, vma);
+        return super::filemap::fault(space, va, fault, vma);
     }
     if !matches!(
         vma.kind,
@@ -144,8 +149,8 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
     // the page stays unmapped. The frame comes first so that the out-of-frames
     // path has nothing to undo (nothing there may allocate).
     let charged = if vma.reserve {
-        let bytes = PAGE_SIZE * (1 + missing_tables(table, va));
-        match charge_reserved(table, bytes) {
+        let bytes = PAGE_SIZE * (1 + missing_tables(space, va));
+        match charge_reserved(space, bytes) {
             Some(uid) => Some((uid, bytes)),
             None => {
                 free_frame(frame);
@@ -155,17 +160,17 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
     } else {
         None
     };
-    let page = VirtAddr::new(va & !(PAGE_SIZE - 1));
-    match try_map_page_in(table, page, frame, prot_flags(vma.prot)) {
+    let page = va & !(PAGE_SIZE - 1);
+    match try_map_page_in(space, page, user_leaf(frame, vma.prot, Kind::Anon)) {
         Ok(()) => Resolve::Handled,
         Err(error) => {
             free_frame(frame);
             if let Some((uid, bytes)) = charged {
-                crate::quota::release_space(uid, table.as_u64(), bytes);
+                crate::quota::release_space(uid, space, bytes);
             }
             // A page-table frame the allocator could not give is the same
             // shortage as a data frame; anything else is a bad request.
-            if matches!(error, MapToError::FrameAllocationFailed) {
+            if error == MapError::NoFrames {
                 return Resolve::OutOfFrames;
             }
             crate::serial_println!("demand fault at {va:#x} failed: {error:?}");
@@ -175,13 +180,13 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
 }
 
 /// Charge `bytes` (a page and the table frames it needs) to the user-memory
-/// quota of the uid running the fault, recorded against `table` so that the
+/// quota of the uid running the fault, recorded against `space` so that the
 /// space's teardown gives them back. The uid, or `None` when it is at its
 /// quota (the denial is counted in its ledger; the process dies with the
 /// report of `mem::oom`). Allocates nothing that can fail the fault.
-fn charge_reserved(table: PhysAddr, bytes: u64) -> Option<u32> {
+fn charge_reserved(space: AddressSpace, bytes: u64) -> Option<u32> {
     let uid = crate::ipc::credentials::of(crate::task::current()).uid;
-    crate::quota::charge_space(uid, table.as_u64(), bytes)
+    crate::quota::charge_space(uid, space, bytes)
         .ok()
         .map(|()| uid)
 }

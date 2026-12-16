@@ -1,6 +1,7 @@
 //! Task exit, reaping and address-space reclamation.
 
 use super::*;
+use crate::mem::AddressSpace;
 
 /// Mark the current task finished with an exit status and re-parent its
 /// children to the kernel/init task (see [`process::finish`]).
@@ -38,8 +39,8 @@ const ABORTED_SPAWN_STATUS: u64 = 128 + 9;
 /// caller can zero them and futex-wake any joiner (the Linux shim does that
 /// part).
 pub fn exit_thread_group(status: u64) -> Vec<u64> {
-    let pml4 = TASKS.lock()[current()].as_ref().map(|task| task.pml4);
-    let Some(pml4) = pml4 else {
+    let aspace = TASKS.lock()[current()].as_ref().map(|task| task.aspace);
+    let Some(aspace) = aspace else {
         return Vec::new();
     };
     // A thread another thread's `execve` is ending goes alone: the exec
@@ -53,11 +54,12 @@ pub fn exit_thread_group(status: u64) -> Vec<u64> {
         .enumerate()
         .filter_map(|(slot, task)| {
             let task = task.as_ref()?;
-            let live = slot != KERNEL_TASK && task.pml4 == pml4 && task.state != TaskState::Done;
+            let live =
+                slot != KERNEL_TASK && task.aspace == aspace && task.state != TaskState::Done;
             (live && task.clear_child_tid != 0).then_some(task.clear_child_tid)
         })
         .collect();
-    signal::end_process(pml4, status, false);
+    signal::end_process(aspace, status, false);
     tids
 }
 
@@ -85,15 +87,15 @@ pub fn has_children() -> bool {
 
 /// Drop an address space's non-task state and release its user pages, page
 /// tables and PML4 frame. The caller guarantees no live task references
-/// `pml4`.
-pub(super) fn release_address_space(pml4: u64) -> usize {
+/// `aspace`.
+pub(super) fn release_address_space(aspace: AddressSpace) -> usize {
     // Give the per-uid user-memory charge this address space still holds back.
-    crate::quota::forget_address_space(pml4);
-    forget_bumps(pml4);
-    signal::forget(pml4);
-    super::itimer::forget(pml4);
-    super::guard::forget(pml4);
-    mem::free_user_table(PhysAddr::new(pml4))
+    crate::quota::forget_address_space(aspace);
+    forget_bumps(aspace);
+    signal::forget(aspace);
+    super::itimer::forget(aspace);
+    super::guard::forget(aspace);
+    mem::free_user_table(aspace)
 }
 
 /// Remove `slot` if it holds a finished task that no `wait4` can ever collect:
@@ -124,11 +126,10 @@ pub(super) fn take_finished(
     let dead = tasks[slot].take()?;
     super::cpustat::retire(tasks, slot, &dead);
     runq::sync(tasks, slot);
-    let pml4 = dead.pml4;
-    let shared = tasks
-        .iter()
-        .enumerate()
-        .any(|(other, task)| other != slot && task.as_ref().is_some_and(|task| task.pml4 == pml4));
+    let aspace = dead.aspace;
+    let shared = tasks.iter().enumerate().any(|(other, task)| {
+        other != slot && task.as_ref().is_some_and(|task| task.aspace == aspace)
+    });
     Some((dead, shared))
 }
 
@@ -172,7 +173,7 @@ pub fn reclaim_pending() {
         let Some((dead, shared)) = take_finished(&mut TASKS.lock(), slot) else {
             continue;
         };
-        let pml4 = dead.pml4;
+        let aspace = dead.aspace;
         // The table lock is released (the guard was a temporary): closing
         // the dead task's descriptors may now wake a peer safely.
         drop(dead);
@@ -180,13 +181,13 @@ pub fn reclaim_pending() {
         // Release what the dead task still holds in the Messenger fabric
         // before its address space goes away (`ipc::teardown_task` explains
         // why the order matters).
-        crate::ipc::teardown_task(slot, pml4, shared);
+        crate::ipc::teardown_task(slot, aspace, shared);
         if !shared {
-            let pages = mem::user_table_frame_count(PhysAddr::new(pml4));
-            let released = release_address_space(pml4);
+            let pages = mem::user_table_frame_count(aspace);
+            let released = release_address_space(aspace);
             let stats = mem::frame_stats();
             serial_println!(
-                "mem: reclaimed address space {pml4:#x}: {pages} pages, released {released} frames, {} free of {}",
+                "mem: reclaimed address space {aspace:?}: {pages} pages, released {released} frames, {} free of {}",
                 stats.free,
                 stats.total
             );
@@ -385,7 +386,7 @@ pub fn is_child(slot: usize) -> bool {
 /// The reaping body: take the first finished child whose slot `wanted` accepts.
 fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u8)> {
     let me = current();
-    let (index, status, pml4, shared, dead) = {
+    let (index, status, aspace, shared, dead) = {
         let mut tasks = TASKS.lock();
         let mut found = None;
         // Only finished tasks can be reaped: the run queues index them, in
@@ -411,16 +412,16 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
                 #[allow(clippy::unwrap_used)]
                 let task = tasks[index].as_ref().unwrap();
                 let status = task.exit_status;
-                let pml4 = task.pml4;
+                let aspace = task.aspace;
                 let shared = tasks.iter().enumerate().any(|(other, task)| {
-                    other != index && task.as_ref().is_some_and(|task| task.pml4 == pml4)
+                    other != index && task.as_ref().is_some_and(|task| task.aspace == aspace)
                 });
                 let dead = tasks[index].take();
                 if let Some(dead) = &dead {
                     super::cpustat::retire(&tasks, index, dead);
                 }
                 runq::sync(&tasks, index);
-                found = Some((index, status, pml4, shared, dead));
+                found = Some((index, status, aspace, shared, dead));
                 break;
             }
         }
@@ -435,10 +436,10 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
     crate::process::forget_task_args(index);
     // The dead task's Messenger handles, buffers and mappings go before its
     // address space does.
-    crate::ipc::teardown_task(index, pml4, shared);
+    crate::ipc::teardown_task(index, aspace, shared);
     if !shared {
-        let pages = mem::user_table_frame_count(PhysAddr::new(pml4));
-        let released = release_address_space(pml4);
+        let pages = mem::user_table_frame_count(aspace);
+        let released = release_address_space(aspace);
         let stats = mem::frame_stats();
         serial_println!(
             "mem: reaped task {index}: {pages} pages, released {released} frames, {} free of {}",

@@ -6,8 +6,9 @@
 //! unwind and dies at its syscall return.
 
 use super::*;
+use crate::mem::AddressSpace;
 
-/// Kill the process `pml4` (Linux's group exit), the way `SIGKILL` does.
+/// Kill the process `aspace` (Linux's group exit), the way `SIGKILL` does.
 ///
 /// A task can only be ended where it stands when its saved frame is a user
 /// frame: it holds nothing of the kernel's. A task parked *inside* the kernel
@@ -23,19 +24,19 @@ use super::*;
 ///
 /// Every thread records `status` (or the status of a group exit already in
 /// progress). Returns that status.
-pub(super) fn kill_process(pml4: u64, status: u64) -> u64 {
-    kill_threads(pml4, status, (129..=128 + 64).contains(&status)).0
+pub(super) fn kill_process(aspace: AddressSpace, status: u64) -> u64 {
+    kill_threads(aspace, status, (129..=128 + 64).contains(&status)).0
 }
 
 /// [`kill_process`] with the caller saying whether `status` is a signal death
 /// (`128 + signal`, reported by `wait4` as the signal) or an ordinary exit
 /// status that merely looks like one (`exit_group(130)`). Also returns how
 /// many threads it finished on the spot.
-fn kill_threads(pml4: u64, status: u64, signaled: bool) -> (u64, usize) {
+fn kill_threads(aspace: AddressSpace, status: u64, signaled: bool) -> (u64, usize) {
     // The first group exit decides the status and what it means; a later kill
     // (a `SIGKILL` arriving while the threads unwind from `exit_group(0)`)
     // joins it, and must not read the first one's status as a signal.
-    let (status, signaled) = with_signals(pml4, |state| {
+    let (status, signaled) = with_signals(aspace, |state| {
         state.pending |= bit(SIGKILL);
         // The first kill starts the watchdog's clock; one that follows an
         // exec's de-thread (which started it too) starts it afresh.
@@ -58,12 +59,12 @@ fn kill_threads(pml4: u64, status: u64, signaled: bool) -> (u64, usize) {
     // task judged to be in user mode cannot enter the kernel before it ends.
     crate::arch::irq::without(|| {
         let mut tasks = TASKS.lock();
-        crate::task::family::note_group_exit(&mut tasks, pml4, status, signaled);
+        crate::task::family::note_group_exit(&mut tasks, aspace, status, signaled);
         for slot in 1..MAX_TASKS {
             let Some(task) = tasks[slot].as_ref() else {
                 continue;
             };
-            if task.pml4 != pml4 || task.state == TaskState::Done {
+            if task.aspace != aspace || task.state == TaskState::Done {
                 continue;
             }
             // `128 + signal` is the status; `wait4` reports the signal itself,
@@ -110,7 +111,7 @@ fn kill_threads(pml4: u64, status: u64, signaled: bool) -> (u64, usize) {
     (status, ended)
 }
 
-/// End the whole process `pml4` from inside one of its threads, or from
+/// End the whole process `aspace` from inside one of its threads, or from
 /// outside: every other thread by [`kill_process`]'s rule (finished where it
 /// stands only at a user frame, woken to unwind otherwise), and the current
 /// thread, if it belongs to the process, at once. This is the one way a
@@ -119,13 +120,13 @@ fn kill_threads(pml4: u64, status: u64, signaled: bool) -> (u64, usize) {
 /// *inside* the kernel may hold a lock (an ext2 volume's gate) that marking it
 /// `Done` would leak forever (audit H5). `signaled` says whether `status` is
 /// `128 + signal`. Returns how many threads were finished immediately.
-pub fn end_process(pml4: u64, status: u64, signaled: bool) -> usize {
-    let (status, mut ended) = kill_threads(pml4, status, signaled);
+pub fn end_process(aspace: AddressSpace, status: u64, signaled: bool) -> usize {
+    let (status, mut ended) = kill_threads(aspace, status, signaled);
     let me = current();
     let mine = me != KERNEL_TASK
         && TASKS.lock()[me]
             .as_ref()
-            .is_some_and(|task| task.pml4 == pml4 && task.state != TaskState::Done);
+            .is_some_and(|task| task.aspace == aspace && task.state != TaskState::Done);
     if mine && process::finish(me, status) {
         ended += 1;
     }
@@ -135,13 +136,13 @@ pub fn end_process(pml4: u64, status: u64, signaled: bool) -> usize {
 /// End the current task on a fatal signal and start the group exit for the
 /// rest of its process (see [`kill_process`]). Called at a delivery boundary
 /// on the way back to user mode, where the current task holds nothing.
-pub(super) fn exit_group(pml4: u64, status: u64) -> ! {
+pub(super) fn exit_group(aspace: AddressSpace, status: u64) -> ! {
     // A thread another thread's `execve` is ending goes alone: the process
     // lives on in the new image.
     if finish_exec_victim(current(), status) {
         halt_forever()
     }
-    let status = kill_process(pml4, status);
+    let status = kill_process(aspace, status);
     process::finish(current(), status);
     halt_forever()
 }
@@ -159,19 +160,19 @@ pub fn terminate_current(status: u64) -> usize {
         return 1;
     }
     match slot_info(me) {
-        Some((pml4, _)) => terminate_process(pml4, status),
+        Some((aspace, _)) => terminate_process(aspace, status),
         None => 0,
     }
 }
 
-/// Terminate the process `pml4`, recording `status` for every thread: the
+/// Terminate the process `aspace`, recording `status` for every thread: the
 /// fault paths' and the OOM killer's exit ([`end_process`]). `128 + signal`
 /// is reported by `wait4` as that signal, and `PROC:EXIT` says the kernel
 /// ended it.
-pub fn terminate_process(pml4: u64, status: u64) -> usize {
+pub fn terminate_process(aspace: AddressSpace, status: u64) -> usize {
     let signaled = (129..=128 + 64).contains(&status);
     if signaled {
-        crate::task::procexit::note_signal(pml4, (status - 128) as u8, 0);
+        crate::task::procexit::note_signal(aspace, (status - 128) as u8, 0);
     }
-    end_process(pml4, status, signaled)
+    end_process(aspace, status, signaled)
 }

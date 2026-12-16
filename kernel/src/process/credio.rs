@@ -9,7 +9,7 @@ pub(super) fn read_cred(ptr: u64) -> Option<Cred> {
     if ptr == 0 {
         return None;
     }
-    let bytes = user_ptr::try_bytes(ptr, 5 * 8).ok()?;
+    let bytes = user_ptr::try_read_array::<{ 5 * 8 }>(ptr).ok()?;
     let mut words = [0u64; 5];
     for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
         *word = u64::from_le_bytes(*chunk);

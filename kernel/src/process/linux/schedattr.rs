@@ -99,19 +99,22 @@ fn read_attr(uattr: u64) -> Result<Attr, u64> {
     }
     let known = size.min(SIZE_NOW);
     let mut raw = [0u8; SIZE_NOW];
-    match user_ptr::try_bytes(uattr, known) {
-        Ok(bytes) => raw[..known].copy_from_slice(bytes),
-        Err(_) => return Err(err(EFAULT)),
+    if user_ptr::try_copy_from(uattr, &mut raw[..known]).is_err() {
+        return Err(err(EFAULT));
     }
     // A newer struct is fine only when what this kernel does not know is zero.
     if size > SIZE_NOW {
-        match user_ptr::try_bytes(uattr + SIZE_NOW as u64, size - SIZE_NOW) {
-            Ok(tail) if tail.iter().all(|&b| b == 0) => {}
-            Ok(_) => {
+        // At most `MAX_ATTR_SIZE` bytes (checked above).
+        let tail = user_ptr::field(uattr, SIZE_NOW as u64)
+            .map_err(|_| err(EFAULT))
+            .and_then(|at| user_ptr::try_read_vec(at, size - SIZE_NOW).map_err(|_| err(EFAULT)));
+        match tail.map(|tail| tail.iter().all(|&b| b == 0)) {
+            Ok(true) => {}
+            Ok(false) => {
                 let _ = user_ptr::try_write::<u32>(uattr, SIZE_NOW as u32);
                 return Err(err(E2BIG));
             }
-            Err(_) => return Err(err(EFAULT)),
+            Err(e) => return Err(e),
         }
     }
     Ok(Attr {
