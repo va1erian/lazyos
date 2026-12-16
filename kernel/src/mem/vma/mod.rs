@@ -20,7 +20,11 @@ use spin::Mutex;
 use crate::fs::openfile::OpenFile;
 use crate::mem::PAGE_SIZE;
 
+mod lifecycle;
 mod types;
+#[cfg(lazyos_tests)]
+pub use lifecycle::space_count;
+pub use lifecycle::{clone_space, forget, register};
 pub use types::{Kind, Prot, Unmapped, Vma};
 
 /// The VMAs of one address space, keyed by PML4 frame.
@@ -94,67 +98,6 @@ fn ensure_space(spaces: &mut Vec<Space>, aspace: AddressSpace) -> &mut Space {
     // `aspace`, and nothing between the push and this lookup can remove it
     // (single-threaded, no reentrancy here), so the find always succeeds.
     find_space(spaces, aspace).expect("space was just inserted")
-}
-
-/// Start tracking a fresh address space. Reusing a recycled PML4 frame must not
-/// inherit the previous address space's VMAs, so an existing entry is reset.
-pub fn register(aspace: AddressSpace) {
-    let old = {
-        let mut spaces = SPACES.lock();
-        match find_space(&mut spaces, aspace) {
-            Some(space) => Some(core::mem::replace(space, Space::new(aspace))),
-            None => {
-                spaces.push(Space::new(aspace));
-                None
-            }
-        }
-    };
-    drop(old);
-}
-
-/// Drop an address space's list (called when its PML4 is torn down). The
-/// files its mappings held go with it, after the registry lock is released.
-pub fn forget(aspace: AddressSpace) {
-    let gone: Vec<Space> = {
-        let mut spaces = SPACES.lock();
-        let (gone, kept): (Vec<Space>, Vec<Space>) = core::mem::take(&mut *spaces)
-            .into_iter()
-            .partition(|space| space.aspace == aspace);
-        *spaces = kept;
-        gone
-    };
-    drop(gone);
-}
-
-/// Give `child` a copy of `parent`'s list (fork keeps both sides' layout, and
-/// the child's file mappings name the same open files).
-pub fn clone_space(parent: AddressSpace, child: AddressSpace) {
-    let mut spaces = SPACES.lock();
-    let (vmas, files, next_file) = find_space(&mut spaces, parent)
-        .map(|space| (space.vmas.clone(), space.files.clone(), space.next_file))
-        .unwrap_or_else(|| (Vec::new(), Vec::new(), 1));
-    let replaced = match find_space(&mut spaces, child) {
-        Some(space) => Some(core::mem::replace(
-            space,
-            Space {
-                aspace: child,
-                vmas,
-                files,
-                next_file,
-            },
-        )),
-        None => {
-            spaces.push(Space {
-                aspace: child,
-                vmas,
-                files,
-                next_file,
-            });
-            None
-        }
-    };
-    drop(spaces);
-    drop(replaced);
 }
 
 /// Record `[start, end)` with `prot`/`kind`, coalescing with adjacent VMAs that

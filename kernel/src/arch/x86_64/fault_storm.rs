@@ -46,7 +46,7 @@ static REPEATS: AtomicU64 = AtomicU64::new(0);
 /// per storm, on the fault that crosses [`THRESHOLD`], after printing the
 /// `FAULT:STORM` report.
 pub fn note(table: crate::mem::AddressSpace, rip: u64, addr: u64, error: u64, path: Path) -> bool {
-    let cr3 = table.raw();
+    let cr3 = table.root().as_u64();
     let same = LAST_CR3.load(Ordering::Relaxed) == cr3
         && LAST_RIP.load(Ordering::Relaxed) == rip
         && LAST_ADDR.load(Ordering::Relaxed) == addr;

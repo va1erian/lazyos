@@ -25,7 +25,7 @@ pub fn new_user_table() -> Option<AddressSpace> {
     }
     // The frame allocator may hand back a PML4 of a torn-down address space;
     // `register` resets any stale VMA list keyed by that physical address.
-    let space = AddressSpace::from_root(phys);
+    let space = AddressSpace::fresh(phys);
     vma::register(space);
     Some(space)
 }

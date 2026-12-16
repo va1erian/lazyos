@@ -156,6 +156,12 @@ pub fn forget_address_space(table: AddressSpace) {
     }
 }
 
+/// Address spaces holding a charge record: the registry's size, for leak soaks.
+#[cfg(lazyos_tests)]
+pub fn space_records() -> usize {
+    SPACES.lock().len()
+}
+
 /// Charge `resource` to the uid stamped on task `slot`.
 ///
 /// The uid is read from [`crate::ipc::credentials`] under `CREDS`, then the
