@@ -433,7 +433,7 @@ pub fn scheduling() -> bool {
 }
 
 /// The task currently on the CPU: this CPU's per-CPU area holds it
-/// (`arch::percpu`; each CPU's `current` starts at the kernel task).
+/// (`arch::cpu::local`; each CPU's `current` starts at the kernel task).
 pub fn current() -> usize {
     crate::arch::cpu::local().current.load(Ordering::Relaxed) as usize
 }

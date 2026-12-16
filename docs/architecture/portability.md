@@ -20,7 +20,7 @@ costs. Neutral code names only these, never the instruction or the
 | Seam | Interface | x86-64 | Replaced |
 |---|---|---|---|
 | S1 interrupt mask | `arch::irq::{disable, enable, enabled, without, save -> Saved, restore, wait, halt}`; `unsafe take_pending` for the window | `cli`, `sti`, `RFLAGS.IF`, `sti; hlt`, `hlt`, `sti; nop; cli` | about 180 calls of `x86_64::instructions::interrupts` and `hlt` in 74 files; four hand-written save/restore pairs became `save`/`restore` |
-| S2 time | `arch::time::{cycles, cycles_per_tick, cycles_to_ns, tsc_ns, monotonic_ns, resolution_ns, missed_ticks, resync}` | `rdtsc`, the calibration and catch-up of the old `arch::clock` | `arch::clock` (renamed), the private `rdtsc` helpers outside the backend and `perf::rdtsc`, about 45 `_rdtsc` calls |
+| S2 time | `arch::time::{cycles, cycles_per_tick, cycles_to_ns, tsc_ns, monotonic_ns, resolution_ns, missed_ticks, resync}`; `platform::{wall_clock, set_wall_clock}` | `rdtsc`, the calibration and catch-up of the old `arch::clock`; the CMOS clock | `arch::clock` (renamed), the private `rdtsc` helpers outside the backend and `perf::rdtsc`, about 45 `_rdtsc` calls; `wallclock.rs`'s direct `platform::rtc` calls |
 | S3 CPU-local | `arch::cpu::{local() -> &Cpu, id(), area(i), MAX_CPUS}` | one `gs:[0]` load | `arch::percpu::current()` and friends outside the backend |
 | S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
 | S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()` | the PC drains the i8042 (`input::ps2::service`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff` |

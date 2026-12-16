@@ -12,8 +12,6 @@ use core::sync::atomic::{AtomicI64, Ordering};
 
 use spin::Once;
 
-use crate::platform::rtc;
-
 /// Wall time used when the RTC is absent or reports garbage
 /// (2026-01-01T00:00:00Z), so timestamps are still sane and monotonic.
 pub const FALLBACK_BASE: i64 = 1_767_225_600;
@@ -38,7 +36,7 @@ fn ticks() -> i64 {
 /// natural place for it. Returns whether the RTC supplied the time.
 pub fn init() -> bool {
     *INIT.call_once(|| {
-        let (base, from_rtc) = match rtc::read_unix() {
+        let (base, from_rtc) = match crate::platform::wall_clock() {
             Some(unix) => (unix, true),
             None => (FALLBACK_BASE, false),
         };
@@ -99,7 +97,7 @@ pub fn wall_to_monotonic_ns(secs: u64, nanos: u64) -> u64 {
 pub fn set(secs: i64, centis: u32) {
     init();
     OFFSET_CS.store(secs * HZ + i64::from(centis) - ticks(), Ordering::Relaxed);
-    rtc::write_unix(secs);
+    crate::platform::set_wall_clock(secs);
 }
 
 /// Days from 1970-01-01 to the proleptic-Gregorian civil date (Hinnant's
