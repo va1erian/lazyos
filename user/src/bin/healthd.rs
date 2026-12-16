@@ -43,7 +43,8 @@ use core::panic::PanicInfo;
 use user::central;
 use user::messenger::client::Native;
 use user::messenger::services::init::Client as InitClient;
-use user::messenger::{self, registry, services, wait, Error};
+use user::messenger::waitset::WaitSet;
+use user::messenger::{self, registry, services, Error};
 use user::sys;
 
 use aggregate::refresh;
@@ -53,6 +54,9 @@ use aggregate::refresh;
 /// and it is slow because the user runtime's bump allocator (`user/src/heap.rs`)
 /// never reclaims the reply buffers each call allocates.
 const POLL_TICKS: u64 = 20_000;
+/// The loop's wait-set tokens: requests, the service-event feed.
+const SERVER_TOKEN: u64 = 0;
+const FEED_TOKEN: u64 = 1;
 /// How soon to look again while `init` cannot be reached or subscribed to
 /// (it registers before it starts any service, so this is a fallback).
 const CONNECT_RETRY_TICKS: u64 = 50;
@@ -118,6 +122,9 @@ fn run() -> messenger::Result<()> {
     let mut rows: Vec<HealthRow> = Vec::new();
     let mut init: Option<InitClient> = None;
     let mut events = feed::ServiceFeed::new();
+    // Requests and, once made, the feed's notification.
+    let mut waits = WaitSet::new()?;
+    waits.add_endpoint(server, SERVER_TOKEN)?;
     let mut next_poll = 0u64;
     let mut summary_state: Option<(String, String)> = None;
     // Reused receive buffers: the user bump allocator never reclaims per-call
@@ -130,10 +137,9 @@ fn run() -> messenger::Result<()> {
         // What `messengerd` could not take yet goes out once it serves.
         broker.flush();
         events.ensure();
+        events.watch(&mut waits, FEED_TOKEN);
         // A stream just made holds the retained rows: read them before parking.
-        if events.fresh() {
-            events.drain(false, &mut rows, &mut broker, &mut summary_state);
-        }
+        events.drain(false, &mut rows, &mut broker, &mut summary_state);
 
         // Resolve the supervisor when it becomes available (logd/healthd can
         // start before it has finished registering itself).
@@ -161,22 +167,14 @@ fn run() -> messenger::Result<()> {
                 .next_retry()
                 .map_or(next_poll, |retry| retry.min(next_poll))
         };
-        let ready = match events.bell() {
-            Some(bell) => wait::wait_any(&[server, bell], 0, Some(deadline)),
-            None => wait::wait_any(&[server], 0, Some(deadline)),
-        };
-        let ready = match ready {
-            Ok(ready) => ready,
-            Err(Error::Errno(code)) if code == -messenger::errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
+        let ready = waits.wait_mask(Some(deadline))?;
         events.drain(
-            ready & 0b10 != 0,
+            ready & 1 << FEED_TOKEN != 0,
             &mut rows,
             &mut broker,
             &mut summary_state,
         );
-        if ready & 1 == 0 {
+        if ready & 1 << SERVER_TOKEN == 0 {
             continue;
         }
         // Serve the queued message (the wait says one is there).

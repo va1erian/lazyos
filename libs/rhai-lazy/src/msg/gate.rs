@@ -16,7 +16,7 @@ use lazyos_sys::msg::{self, parcel, EXPIRED_DEADLINE};
 use lazyos_sys::time;
 use libmessenger::{flags, Parcel};
 
-use super::bus::{Bus, BusError, Incoming, Wait};
+use super::bus::{Bus, BusError, Incoming, TopicStream, Wait};
 
 const ETIMEDOUT: i64 = lazyos_sys::errno::ETIMEDOUT;
 const ENOENT: i64 = lazyos_sys::errno::ENOENT;
@@ -160,6 +160,16 @@ impl Bus for Gate {
             Err(code) if code == -ENOENT => Ok(()),
             other => other.map_err(BusError::errno),
         }
+    }
+
+    fn subscribe(
+        &self,
+        endpoint: u64,
+        filter: &str,
+        qos: u32,
+        depth: u32,
+    ) -> Result<(u64, alloc::boxed::Box<dyn TopicStream>), BusError> {
+        super::ringstream::subscribe(endpoint, filter, qos, depth)
     }
 
     fn clock_ms(&self) -> u64 {

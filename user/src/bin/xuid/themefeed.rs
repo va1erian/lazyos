@@ -295,13 +295,9 @@ pub(super) fn drain(watch: &mut Option<Subscription>) -> bool {
     };
     let mut any = false;
     loop {
-        // A poll (`EXPIRED_DEADLINE`), never a wait: the broker parks a
-        // `NextEvent` with no event until the caller's deadline, and a
-        // two-tick deadline here froze the compositor (and the cursor)
-        // for 10 to 20 ms every `POLL_TICKS`. The kernel keeps a poll open
-        // for the broker's whole service turn (`channels::POLL_DEADLINE`),
-        // so a queued event is still delivered.
-        match subscription.recv(Deadline::Poll) {
+        // A read of the event ring, never a wait: the compositor (and the
+        // cursor) must not stall on the broker.
+        match subscription.try_next() {
             Ok(Some(_)) => any = true,
             Ok(None) => break,
             Err(_) => {

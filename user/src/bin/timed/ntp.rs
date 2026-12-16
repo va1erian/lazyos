@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 use sntp::policy::{decide, Decision, Persistence, Refusal};
 use sntp::schedule::Schedule;
 use user::messenger::timed::wire;
-use user::messenger::Endpoint;
+use user::messenger::waitset::WaitSet;
 use user::sys;
 use user::trace;
 
@@ -108,9 +108,15 @@ impl Ntp {
         self.forced.as_deref().unwrap_or(&self.configured_servers)
     }
 
-    /// The network doorbell to park on beside the other endpoints.
-    pub(super) fn bell(&self) -> Option<Endpoint> {
-        self.net.bell()
+    /// The tick to read the address topic again for a refused kick.
+    pub(super) fn retry_at(&self) -> Option<u64> {
+        self.net.retry_at()
+    }
+
+    /// Keep the service's wait set watching the network address topic
+    /// under `token`; whether it is watched.
+    pub(super) fn watch(&mut self, set: &mut WaitSet, token: u64) -> bool {
+        self.net.watch(set, token)
     }
 
     /// The tick the service must wake at for the client: the next
@@ -168,8 +174,8 @@ impl Ntp {
     pub(super) fn step(&mut self, state: &mut State, net_rung: bool) {
         if !self.enabled() {
             self.exchange = None;
-            // Not just ignored: an unread doorbell in the wait set makes every
-            // wait return at once.
+            // Not just ignored: an unread subscription in the wait set makes
+            // every wait return at once.
             self.net.release();
             return;
         }

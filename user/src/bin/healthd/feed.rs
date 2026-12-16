@@ -1,8 +1,8 @@
 //! `init`'s retained `system/events/service/<name>` events, followed through
 //! a [`central::Feed`] (the generated typed subscription).
 //!
-//! The feed's doorbell is what `healthd` parks on beside its requests: an
-//! idle service does not wake. The feed is made once `messengerd` serves
+//! The feed's notification sits in `healthd`'s wait set beside its
+//! requests: an idle service does not wake. The feed is made once `messengerd` serves
 //! (`healthd` can start first, so the loop wakes at [`Feed::next_retry`]
 //! until then), and the broker's replay of the retained rows seeds the table.
 
@@ -10,7 +10,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use user::central::{self, Feed};
-use user::messenger::{services, Endpoint};
+use user::messenger::services;
+use user::messenger::waitset::WaitSet;
 
 use super::aggregate::apply_state;
 use super::HealthRow;
@@ -36,32 +37,26 @@ impl ServiceFeed {
         self.0.missing()
     }
 
-    /// The doorbell to park on, once the feed exists.
-    pub(crate) fn bell(&mut self) -> Option<Endpoint> {
-        self.0.bell()
+    /// Keep `set` watching the feed under `token` ([`Feed::watch`]).
+    pub(crate) fn watch(&mut self, set: &mut WaitSet, token: u64) {
+        self.0.watch(set, token);
     }
 
-    /// The tick to read again a feed the broker was too busy to answer (its
-    /// bell will not ring for it), or to make a missing one.
+    /// The tick to try making a missing feed again.
     pub(crate) fn next_retry(&self) -> Option<u64> {
         self.0.next_retry()
     }
 
-    /// Whether there is something to read without a ring: the feed is new.
-    pub(crate) fn fresh(&self) -> bool {
-        self.0.fresh()
-    }
-
-    /// Apply every queued `system/events/service/<name>` event when `rang`
-    /// (or the feed is new).
+    /// Apply every `system/events/service/<name>` event in the ring; `woke`:
+    /// the wait reported the feed's notification.
     pub(crate) fn drain(
         &mut self,
-        rang: bool,
+        woke: bool,
         rows: &mut Vec<HealthRow>,
         broker: &mut central::Publisher,
         summary_state: &mut Option<(String, String)>,
     ) {
-        self.0.drain(rang, |event| {
+        self.0.drain(woke, |event| {
             // The broker owns the topic, so its service name is trusted over
             // any payload field.
             if let Some(name) = services::service_event_name(&event.topic) {

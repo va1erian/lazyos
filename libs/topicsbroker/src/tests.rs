@@ -1,12 +1,13 @@
 //! Unit tests: queue byte accounting, per-tenant limits, the budget and its
-//! system reserve, rollback and the poll early return.
+//! system reserve and rollback. Delivery into rings is `tests_delivery`.
 
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::fake_sink::Fake;
 use crate::*;
 
-pub(crate) type B = Broker<u32>;
+pub(crate) type B = Broker<Fake>;
 
 pub(crate) fn filter(text: &str) -> Filter {
     Filter::parse(text).expect("valid filter")
@@ -36,7 +37,7 @@ pub(crate) fn t(n: u64) -> Tenant {
 
 pub(crate) fn sub(broker: &mut B, owner: u64, text: &str, qos: Qos) -> u64 {
     broker
-        .subscribe(app(owner), filter(text), qos)
+        .try_sub(app(owner), filter(text), qos)
         .expect("subscribe")
 }
 
@@ -69,51 +70,34 @@ fn drops(broker: &B, id: u64) -> u64 {
         .drops
 }
 
-/// Pop everything a subscription holds the way a poll does.
-fn drain(broker: &mut B, id: u64) {
-    while let Some(sequence) = broker
+/// Give subscription `id`'s ring room for `events` more and fill it.
+fn make_room(broker: &mut B, id: u64, events: usize) {
+    let ring = broker.ring(id);
+    let held = ring.0.borrow().events.len();
+    ring.0.borrow_mut().capacity = held + events;
+    let owner = broker
         .subscriptions
         .iter()
         .find(|s| s.id == id)
-        .and_then(|s| s.peek().map(|e| e.sequence))
-    {
-        broker.commit(id, sequence);
-        // A commit pops: the head must have moved.
-        assert!(
-            broker
-                .subscriptions
-                .iter()
-                .find(|s| s.id == id)
-                .and_then(|s| s.peek().map(|e| e.sequence))
-                != Some(sequence)
-        );
-    }
+        .unwrap()
+        .client();
+    broker.kick(id, owner).unwrap();
+    broker.fill();
 }
 
 #[test]
-fn push_commit_retires_exactly_what_was_charged() {
+fn placing_in_the_ring_returns_exactly_what_was_charged() {
     let mut broker = B::new();
     let id = sub(&mut broker, 1, "a/b", Qos::Buffered(4));
     publish(&mut broker, "a/b", 9, 100, false);
     publish(&mut broker, "a/b", 9, 200, false);
     assert_eq!(broker.bytes_of(&t(1)), cost("a/b", 100) + cost("a/b", 200));
     assert_eq!(broker.bytes_used(), broker.bytes_of(&t(1)));
-    let head = broker.subscriptions[0].peek().unwrap().sequence;
-    broker.commit(id, head);
+    make_room(&mut broker, id, 1);
     assert_eq!(broker.bytes_of(&t(1)), cost("a/b", 200));
-    drain(&mut broker, id);
+    make_room(&mut broker, id, 8);
     assert_eq!(broker.bytes_used(), 0);
-    broker.audit().unwrap();
-}
-
-#[test]
-fn a_late_commit_does_not_pop_a_newer_event() {
-    let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Buffered(4));
-    publish(&mut broker, "a", 9, 10, false);
-    publish(&mut broker, "a", 9, 10, false);
-    broker.commit(id, 9999);
-    assert_eq!(queued(&broker, id), 2);
+    assert_eq!(broker.subscriptions[0].delivered, 2);
     broker.audit().unwrap();
 }
 
@@ -136,13 +120,12 @@ fn overflow_and_latest_replace_by_net_change() {
 }
 
 #[test]
-fn an_undeliverable_head_is_dropped_with_its_bytes() {
+fn an_event_too_long_for_the_ring_is_dropped_with_its_bytes() {
     let mut broker = B::new();
     let id = sub(&mut broker, 1, "a", Qos::Buffered(8));
-    broker.pull(id, app(1), false, Some(5)).unwrap();
+    broker.ring(id).0.borrow_mut().max_payload = 5;
     publish(&mut broker, "a", 9, 10, false);
-    let wakes = broker.satisfy(|_| None::<u8>);
-    assert!(wakes.is_empty());
+    make_room(&mut broker, id, 8);
     assert_eq!(queued(&broker, id), 0);
     assert_eq!(drops(&broker, id), 1);
     assert_eq!(broker.bytes_used(), 0);
@@ -150,15 +133,14 @@ fn an_undeliverable_head_is_dropped_with_its_bytes() {
 }
 
 #[test]
-fn unsubscribe_returns_every_queued_byte_and_the_bell() {
+fn unsubscribe_returns_every_queued_byte() {
     let mut broker = B::new();
     let id = sub(&mut broker, 1, "a/#", Qos::Buffered(8));
-    broker.set_bell(id, app(1), 77).unwrap();
     publish(&mut broker, "a/x", 9, 500, false);
     publish(&mut broker, "a/y", 9, 500, false);
     assert!(broker.bytes_used() > 1000);
     assert_eq!(broker.remove(id, app(2)), Err(Refusal::NotOwner));
-    assert_eq!(broker.remove(id, app(1)), Ok(Some(77)));
+    assert_eq!(broker.remove(id, app(1)), Ok(()));
     assert_eq!(broker.bytes_used(), 0);
     assert_eq!(broker.bytes_of(&t(1)), 0);
     assert_eq!(broker.remove(id, app(1)), Err(Refusal::NotFound));
@@ -171,7 +153,7 @@ fn subscription_count_is_limited_per_owner_and_in_total() {
     for _ in 0..TENANT_SUBSCRIPTIONS {
         sub(&mut broker, 1, "a", Qos::Latest);
     }
-    let over = broker.subscribe(app(1), filter("a"), Qos::Latest);
+    let over = broker.try_sub(app(1), filter("a"), Qos::Latest);
     assert_eq!(over, Err(Refusal::Busy));
     // Other tenants fill the apps' part of the table; the next app is refused
     // for room, but a platform task still has the reserve.
@@ -182,14 +164,14 @@ fn subscription_count_is_limited_per_owner_and_in_total() {
             owner += 1;
         }
     }
-    let full = broker.subscribe(app(1000), filter("a"), Qos::Latest);
+    let full = broker.try_sub(app(1000), filter("a"), Qos::Latest);
     assert_eq!(full, Err(Refusal::NoRoom));
     for slot in 0..SYSTEM_SUBSCRIPTION_RESERVE as u64 {
         broker
-            .subscribe(sys(slot), filter("a"), Qos::Latest)
+            .try_sub(sys(slot), filter("a"), Qos::Latest)
             .expect("the reserve is for platform tasks");
     }
-    let table = broker.subscribe(sys(9999), filter("a"), Qos::Latest);
+    let table = broker.try_sub(sys(9999), filter("a"), Qos::Latest);
     assert_eq!(table, Err(Refusal::NoRoom));
 }
 
@@ -312,7 +294,7 @@ fn apps_together_cannot_take_the_system_reserve() {
         .is_ok());
     // Subscribing is never refused for bytes.
     assert!(broker
-        .subscribe(app(999), filter("app0/#"), Qos::Latest)
+        .try_sub(app(999), filter("app0/#"), Qos::Latest)
         .is_ok());
     broker.audit().unwrap();
 }
@@ -325,7 +307,7 @@ fn platform_queues_use_the_larger_allowance() {
     for _ in 0..4 {
         sub(&mut broker, 1, "q", Qos::Buffered(64));
         broker
-            .subscribe(sys(2), filter("q"), Qos::Buffered(64))
+            .try_sub(sys(2), filter("q"), Qos::Buffered(64))
             .unwrap();
     }
     for _ in 0..100 {
@@ -343,18 +325,12 @@ fn subscribe_rolls_back_when_its_reply_is_lost() {
     let mut broker = B::new();
     publish(&mut broker, "s/a", 3, 600, true);
     let id = sub(&mut broker, 8, "s/#", Qos::Latest);
-    broker.set_bell(id, app(8), 5).unwrap();
     assert!(broker.bytes_of(&t(8)) > 0);
-    // The reply reached the caller: kept.
-    assert_eq!(broker.settle_created(Some(id), app(8), true), None);
-    assert_eq!(broker.subscriptions.len(), 1);
-    // It did not (timeout, or a one-way subscribe): rolled back, bell handed
-    // back to close, replay bytes returned.
-    assert_eq!(broker.settle_created(Some(id), app(8), false), Some(5));
+    // The reply did not reach the caller (timeout, or a one-way subscribe):
+    // rolled back, replay bytes returned.
+    broker.rollback(id, app(8));
     assert!(broker.subscriptions.is_empty());
     assert_eq!(broker.bytes_of(&t(8)), 0);
-    // Nothing was created: nothing to undo.
-    assert_eq!(broker.settle_created(None, app(8), false), None);
     broker.audit().unwrap();
 }
 
@@ -362,43 +338,8 @@ fn subscribe_rolls_back_when_its_reply_is_lost() {
 fn rollback_cannot_remove_someone_elses_subscription() {
     let mut broker = B::new();
     let id = sub(&mut broker, 8, "a", Qos::Latest);
-    assert_eq!(broker.settle_created(Some(id), app(9), false), None);
+    broker.rollback(id, app(9));
     assert_eq!(broker.subscriptions.len(), 1);
-}
-
-#[test]
-fn an_empty_poll_returns_without_parking() {
-    let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Latest);
-    broker.subscriptions[0].rung = true;
-    assert_eq!(broker.pull(id, app(1), true, Some(4)), Ok(Pulled::Empty));
-    assert!(broker.pending.is_empty(), "a poll never parks");
-    assert!(!broker.subscriptions[0].rung, "the owner drained the queue");
-    // A real wait parks, once per subscription.
-    assert_eq!(broker.pull(id, app(1), false, Some(5)), Ok(Pulled::Parked));
-    assert_eq!(broker.pull(id, app(1), false, Some(6)), Ok(Pulled::Parked));
-    assert_eq!(broker.pending.len(), 1);
-    assert_eq!(broker.pending[0].txn, 6);
-    assert_eq!(broker.pull(id, app(1), false, None), Err(Refusal::Invalid));
-    assert_eq!(broker.pull(id, app(2), true, None), Err(Refusal::NotOwner));
-    assert_eq!(broker.pull(99, app(1), true, None), Err(Refusal::NotFound));
-}
-
-#[test]
-fn a_parked_pull_is_woken_by_a_publish_and_committed_once() {
-    let mut broker = B::new();
-    let id = sub(&mut broker, 1, "a", Qos::Latest);
-    assert_eq!(broker.pull(id, app(1), false, Some(7)), Ok(Pulled::Parked));
-    publish(&mut broker, "a", 9, 10, false);
-    let wakes = broker.satisfy(|event| Some(event.sequence));
-    assert_eq!(wakes.len(), 1);
-    assert_eq!(wakes[0].txn, 7);
-    assert!(broker.pending.is_empty());
-    // Not popped until the reply lands.
-    assert_eq!(queued(&broker, id), 1);
-    broker.commit(id, wakes[0].sequence);
-    assert_eq!(broker.bytes_used(), 0);
-    assert_eq!(broker.subscriptions[0].delivered, 1);
 }
 
 #[test]
@@ -422,17 +363,4 @@ fn filters_match_like_the_kernel_gate() {
     assert!(filter("a/#").matches("a"));
     assert!(Filter::parse("a/#/b").is_none());
     assert!(valid_topic("a/b") && !valid_topic("a/+"));
-}
-
-#[test]
-fn a_subscription_whose_bell_end_is_gone_is_reaped_with_its_bytes() {
-    let mut broker = B::new();
-    publish(&mut broker, "s/a", 3, 300, true);
-    let id = sub(&mut broker, 8, "s/#", Qos::Latest);
-    broker.set_bell(id, app(8), 6).unwrap();
-    assert_eq!(broker.reap(id), Some(6));
-    assert!(broker.subscriptions.is_empty());
-    assert_eq!(broker.bytes_of(&t(8)), 0);
-    assert_eq!(broker.reap(id), None);
-    broker.audit().unwrap();
 }

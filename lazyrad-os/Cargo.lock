@@ -762,6 +762,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "eventring"
+version = "0.1.0"
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2210,6 +2214,7 @@ dependencies = [
 name = "rhai-lazy"
 version = "0.1.0"
 dependencies = [
+ "eventring",
  "lazyos-sys",
  "libmessenger",
  "messenger-generated",
@@ -3329,6 +3334,7 @@ dependencies = [
  "deskmenu",
  "devinspect",
  "devtool",
+ "eventring",
  "fhs",
  "icontheme",
  "inputmap",
@@ -3364,7 +3370,6 @@ dependencies = [
  "xui-explorer",
  "xui-golf",
  "xui-host",
- "xui-icons",
  "xui-markdown",
  "xui-nes",
  "xui-paint",
@@ -3461,7 +3466,6 @@ version = "0.1.0"
 dependencies = [
  "image",
  "xui-core",
- "xui-icons",
  "xui-work",
 ]
 
@@ -3493,14 +3497,6 @@ dependencies = [
  "serde_json",
  "xui-core",
  "xui-work",
-]
-
-[[package]]
-name = "xui-icons"
-version = "0.1.0"
-source = "git+https://github.com/va1erian/xui?rev=c8961f988b713ecd832e106bce4d6de7a10a0ac8#c8961f988b713ecd832e106bce4d6de7a10a0ac8"
-dependencies = [
- "xui-core",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ use crate::limits::{MAX_BYTES, SYSTEM_RESERVE, SYSTEM_TENANT_BYTES, TENANT_BYTES
 #[cfg(test)]
 use crate::queue::event_cost;
 use crate::queue::{take_bytes, Subscription};
+use crate::sink::Sink;
 use crate::tenant::Tenant;
 
 /// What one tenant has held for it.
@@ -24,7 +25,7 @@ pub(crate) struct Account {
     pub(crate) retained: usize,
 }
 
-impl<B: Copy> Broker<B> {
+impl<S: Sink> Broker<S> {
     /// How many more bytes `tenant` may have held: what is left of its own
     /// allowance or of the pool it draws on, whichever is less. An app's pool
     /// stops short of the system reserve.
@@ -77,7 +78,7 @@ impl<B: Copy> Broker<B> {
     pub(crate) fn change<R>(
         &mut self,
         index: usize,
-        change: impl FnOnce(&mut Subscription<B>) -> R,
+        change: impl FnOnce(&mut Subscription<S>) -> R,
     ) -> R {
         let sub = &mut self.subscriptions[index];
         let (tenant, before) = (sub.tenant, sub.bytes);
@@ -92,6 +93,7 @@ impl<B: Copy> Broker<B> {
         let sub = &self.subscriptions[index];
         let room = self.headroom(sub.tenant);
         self.change(index, |sub| sub.push(event, room));
+        self.mark_dirty(index);
     }
 
     /// Recompute the ledger from the tables and compare it with the running

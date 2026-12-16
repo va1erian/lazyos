@@ -112,7 +112,7 @@ impl Fabric {
     }
 
     /// Run `op` on `name`'s endpoint; a dead peer is re-resolved once.
-    fn with_endpoint<T>(
+    pub(crate) fn with_endpoint<T>(
         &self,
         name: &str,
         op: impl Fn(u64) -> Result<T, BusError>,

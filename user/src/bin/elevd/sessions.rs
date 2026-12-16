@@ -6,12 +6,9 @@
 //! prompt holds go.
 //!
 //! The feed is read before each request is decided, so an approval is never
-//! looked at with a record still unread: it reads what the doorbell says is
-//! queued, without waiting. That can miss a record the broker has answered to
-//! `logind` but not yet rung the bell for, so a request that a standing
-//! approval would decide reads once more, waiting a tick
-//! ([`SessionFeed::ended_waiting`]); a request that prompts anyway pays
-//! nothing. The records are retained: a (re)subscription replays every
+//! looked at with a record still unread: reading the event ring is no call,
+//! and the broker writes a record into it before it answers `logind`'s
+//! publish. The records are retained: a (re)subscription replays every
 //! session's last state.
 //!
 //! Serial: `ELEVD:SESSION:END session=<id>`.
@@ -40,18 +37,10 @@ impl SessionFeed {
     /// The session ids whose grants must end, from the records published
     /// since the last look.
     pub(crate) fn ended(&mut self) -> Vec<u64> {
-        self.read(None)
+        self.read()
     }
 
-    /// [`SessionFeed::ended`], but the last pull waits up to `ticks` for a
-    /// record the broker is still delivering: for a decision a standing
-    /// approval would make, which must not use the approval of a session
-    /// whose end is in flight.
-    pub(crate) fn ended_waiting(&mut self, ticks: u64) -> Vec<u64> {
-        self.read(Some(ticks))
-    }
-
-    fn read(&mut self, wait: Option<u64>) -> Vec<u64> {
+    fn read(&mut self) -> Vec<u64> {
         let mut ended = Vec::new();
         self.feed.ensure();
         let sessions = &mut self.sessions;
@@ -70,10 +59,7 @@ impl SessionFeed {
                 ended.push(id);
             }
         };
-        match wait {
-            Some(ticks) => self.feed.drain_waiting(ticks, apply),
-            None => self.feed.drain_rung(apply),
-        }
+        self.feed.drain(false, apply);
         ended
     }
 }

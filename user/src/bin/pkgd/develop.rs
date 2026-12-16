@@ -70,7 +70,7 @@ impl Logouts {
         let mut gap = self.feed.ensure();
         let mut ended = Vec::new();
         self.feed
-            .drain_rung(|event| ended.push(event.value.session));
+            .drain(false, |event| ended.push(event.value.session));
         gap |= self.feed.missing();
         (ended, gap)
     }

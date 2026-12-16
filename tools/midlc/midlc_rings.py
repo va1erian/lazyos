@@ -18,6 +18,11 @@ declaration states the whole contract, which used to live in prose:
   the consumer armed the ring, so a burst costs one message.
 * `stream`: a byte ring whose position travels in calls: the producer reports
   how far it wrote with the `advance` method (audio's `Commit`).
+* `events`: variable-length records in a byte ring with the positions, an
+  `armed` and a `stalled` flag in a header page (`libs/eventring`). Its
+  `doorbell` names a `Notify` field of the request that carries the ring, the
+  notification the producer signals when the consumer armed the ring (a
+  topic subscription's `Subscribe`).
 
 `producer` is `client` (the side that sends the buffer) or `server`. A
 `Ring<A, B>` parameter is one shared buffer (a `Buffer` object with a layout)
@@ -28,9 +33,13 @@ from __future__ import annotations
 
 from midlc_model import Interface, Method, MidlError, Ring, snake_case
 
-LAYOUTS = ("frames", "stream")
+LAYOUTS = ("frames", "stream", "events")
 SIDES = ("client", "server")
-LAYOUT_RUST = {"frames": "rings::Layout::Frames", "stream": "rings::Layout::Stream"}
+LAYOUT_RUST = {
+    "frames": "rings::Layout::Frames",
+    "stream": "rings::Layout::Stream",
+    "events": "rings::Layout::Events",
+}
 SIDE_RUST = {"client": "rings::Side::Client", "server": "rings::Side::Server"}
 
 
@@ -48,6 +57,8 @@ def make_ring(name: str, layout: str, options: dict[str, str], doc: str, line: i
     doorbell, advance = options.get("doorbell"), options.get("advance")
     if layout == "frames" and (doorbell is None or advance is not None):
         raise MidlError(f"ring {name!r}: a frames ring names a doorbell= method and no advance=", line)
+    if layout == "events" and (doorbell is None or advance is not None):
+        raise MidlError(f"ring {name!r}: an events ring names a doorbell= Notify field and no advance=", line)
     if layout == "stream" and (advance is None or doorbell is not None):
         raise MidlError(f"ring {name!r}: a stream ring names an advance= method and no doorbell=", line)
     return Ring(name, layout, producer, doorbell, advance, doc, line)
@@ -65,7 +76,8 @@ def validate_rings(interface: Interface, claim) -> None:
             raise MidlError("a ring may not be named 'Total' (the layout's size field)", ring.line)
         rings[ring.name] = ring
         claim(f"RING_{snake_case(ring.name).upper()}", f"ring {ring.name}")
-        if ring.doorbell is not None:
+        # An events ring's doorbell is a field, checked per carrying request.
+        if ring.doorbell is not None and ring.layout != "events":
             target = methods.get(ring.doorbell)
             if target is None or not target.oneway:
                 raise MidlError(f"ring {ring.name!r}: doorbell {ring.doorbell!r} is not a oneway method", ring.line)
@@ -104,6 +116,13 @@ def check_ring_object(interface: Interface, method: Method, names: list[str], ri
                     f"{origin}: ring {name!r} is produced by the server, so the request "
                     f"must also carry a Channel<{interface.name}> for its doorbell"
                 )
+        # The notification that wakes the consumer travels in the same request.
+        if ring.layout == "events":
+            if not any(o.kind == "notify" and o.path == [ring.doorbell] for o in method.objects):
+                raise MidlError(
+                    f"{origin}: ring {name!r} wakes its consumer through {ring.doorbell!r}, "
+                    "so the request must carry a Notify parameter of that name"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +141,10 @@ pub mod rings {
         Frames,
         /// A byte ring whose position travels in calls (an `advance` method).
         Stream,
+        /// Variable-length records with the positions and `armed`/`stalled`
+        /// flags in a header page (`libs/eventring`); the producer signals a
+        /// `Notify` the request carried.
+        Events,
     }
 
     /// Which side of the request writes the ring.
@@ -141,6 +164,8 @@ pub mod rings {
         pub producer: Side,
         /// Method id of the `oneway` wake-up (`Frames`).
         pub doorbell: Option<u32>,
+        /// The `Notify` field the producer signals (`Events`).
+        pub notify: Option<&'static str>,
         /// Method id that moves the position (`Stream`).
         pub advance: Option<u32>,
     }
@@ -157,7 +182,9 @@ pub mod rings {
 def emit_ring_decls(interface: Interface) -> list[str]:
     lines: list[str] = []
     for ring in interface.rings:
-        doorbell = f"Some(METHOD_{ring.doorbell.upper()})" if ring.doorbell else "None"
+        events = ring.layout == "events"
+        doorbell = f"Some(METHOD_{ring.doorbell.upper()})" if ring.doorbell and not events else "None"
+        notify = f'Some("{ring.doorbell}")' if events else "None"
         advance = f"Some(METHOD_{ring.advance.upper()})" if ring.advance else "None"
         lines += [f"    /// {line}" for line in ring.doc.splitlines()] if ring.doc else []
         lines.append(f"    pub const RING_{snake_case(ring.name).upper()}: rings::RingDecl = rings::RingDecl {{")
@@ -165,6 +192,7 @@ def emit_ring_decls(interface: Interface) -> list[str]:
         lines.append(f"        layout: {LAYOUT_RUST[ring.layout]},")
         lines.append(f"        producer: {SIDE_RUST[ring.producer]},")
         lines.append(f"        doorbell: {doorbell},")
+        lines.append(f"        notify: {notify},")
         lines.append(f"        advance: {advance},")
         lines.append("    };")
         lines.append("")

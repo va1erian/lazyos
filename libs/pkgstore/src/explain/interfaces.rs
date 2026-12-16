@@ -180,11 +180,6 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "Send and receive messages on topics",
     ),
     (
-        "os.lazy.messenger.topics.bell.v1",
-        LOW,
-        "Be told when messages arrive on topics it listens to",
-    ),
-    (
         "os.lazy.messenger.topics.publish.v1",
         HIGH,
         "Pass the system's internal check for sending messages on any topic",

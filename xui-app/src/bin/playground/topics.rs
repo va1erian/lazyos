@@ -2,11 +2,12 @@
 //! subscriptions, the decoded event list, the selected event's details and
 //! the Publish form (`docs/messenger-playground-plan.md` D5 and section 3).
 //!
-//! Events arrive by doorbell: [`TopicsTool::bell`] only reads the local bell
-//! channels (never the broker) and drains the subscriptions they name. A
-//! drain that stops at its batch is continued by a one-shot timer, not by
-//! waiting for a ring that will not come. The broker is called only by an
-//! explicit user action (Stats on Pause or tab change, Listen, Stop).
+//! Events arrive in event rings: [`TopicsTool::bell`] only takes the
+//! subscriptions' notification words (never a broker call) and drains the
+//! rings the broker signalled. A drain that stops at its batch is continued
+//! by a one-shot timer, not by waiting for a signal that will not come. The
+//! broker is called only by an explicit user action (Stats on Pause or tab
+//! change, Listen, Stop).
 
 use xui_app::trace::{self, Budget, Channel};
 use xui_core::app::Ui;
@@ -20,7 +21,7 @@ use crate::topicsui::{WELCOME_TAB, WELCOME_TEXT};
 use crate::topicsview::{details_rows, event_page, row_of, short_filter, stats_text};
 use crate::topicswin::TopicsTool;
 
-/// How often the doorbells are looked at while something is listened to.
+/// How often the notifications are looked at while something is listened to.
 const BELL_MS: u32 = 100;
 /// How long before a drain that stopped at its batch continues.
 const DRAIN_MS: u32 = 20;
@@ -103,7 +104,8 @@ impl TopicsTool {
         }
     }
 
-    /// A bell timer tick: read the local doorbells and drain what rang.
+    /// A bell timer tick: take the notification words and drain what the
+    /// broker signalled.
     pub fn bell(&mut self, ui: &mut Ui<TMsg>) {
         for index in self.subs.ready() {
             self.drain_sub(index);

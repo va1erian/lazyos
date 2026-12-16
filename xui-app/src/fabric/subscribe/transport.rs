@@ -1,5 +1,5 @@
-//! The byte-level seam under [`super::Subscriber`]: the real syscall-5
-//! transport and the trait a test double implements.
+//! The kernel seam under [`super::Subscriber`]: the real transport (calls,
+//! ring memory, notifications) and the trait a test double implements.
 
 use libmessenger::client::Deadline;
 
@@ -7,7 +7,7 @@ use crate::sys;
 
 use super::super::error::{EINVAL, ENOENT, EPIPE};
 use super::super::registry::{release, resolve};
-use super::{Errno, ETIMEDOUT};
+use super::Errno;
 
 /// What the subscriber needs from the kernel. Errors are negative errno.
 pub trait Transport {
@@ -18,21 +18,32 @@ pub trait Transport {
     /// ends at once with `-ETIMEDOUT` ("nothing ready").
     fn call(&mut self, request: &[u8], reply: &mut [u8], until: Deadline) -> Result<usize, Errno>;
 
-    /// A fresh channel pair, both ends open in this task.
-    fn create_pair(&mut self) -> Result<(u64, u64), Errno>;
+    /// Send the encoded one-way `request` (`Kick`) to the broker; `-EAGAIN`
+    /// while its queue is full.
+    fn send(&mut self, request: &[u8]) -> Result<(), Errno>;
 
-    /// Close a channel end this task owns (never the shared broker handle).
+    /// Memory for one event ring of `bytes`: the buffer handle the broker is
+    /// given, the address it is mapped at here and the length mapped. It
+    /// stays mapped until [`Transport::unmap`] and nothing in this task
+    /// touches it but the ring's reader.
+    fn map(&mut self, bytes: usize) -> Result<(u64, *mut u8, usize), Errno>;
+
+    /// Release a ring's memory (after its reader is gone).
+    fn unmap(&mut self, buffer: u64);
+
+    /// A fresh notification: its wait end (ours) and its signal end (the
+    /// broker's).
+    fn notify_pair(&mut self) -> Result<(u64, u64), Errno>;
+
+    /// Take the word of a notification's wait end (zero: not signalled).
+    fn take(&mut self, notify: u64) -> Result<u64, Errno>;
+
+    /// Close a notification end this task owns (never the broker handle).
     fn close(&mut self, handle: u64);
-
-    /// Take one queued message from `handle` without blocking: its length,
-    /// or `None` when nothing is queued. A closed peer is `-EPIPE`.
-    fn recv(&mut self, handle: u64, buf: &mut [u8]) -> Result<Option<usize>, Errno>;
 }
 
 /// The topics-broker well-known name (same as [`super::super::TOPICS_NAME`]).
 const BROKER_NAME: &str = super::super::TOPICS_NAME;
-/// The poll deadline: never blocks, see `docs/architecture/ipc-core.md`.
-const POLL_DEADLINE: u64 = sys::EXPIRED_DEADLINE;
 
 /// The syscall-5 transport. The broker endpoint is resolved on first use and
 /// cached: it is a handle every client of the service shares, so it is
@@ -85,27 +96,29 @@ impl Transport for SysTransport {
         result
     }
 
-    fn create_pair(&mut self) -> Result<(u64, u64), Errno> {
-        lazyos_sys::msg::create_pair()
+    fn send(&mut self, request: &[u8]) -> Result<(), Errno> {
+        lazyos_sys::msg::send(self.endpoint()?, request)
+    }
+
+    fn map(&mut self, bytes: usize) -> Result<(u64, *mut u8, usize), Errno> {
+        let (buffer, address, mapped) = lazyos_sys::msg::buffer_create(bytes as u64)?;
+        Ok((buffer, address as *mut u8, mapped as usize))
+    }
+
+    fn unmap(&mut self, buffer: u64) {
+        let _ = lazyos_sys::msg::buffer_close(buffer);
+    }
+
+    fn notify_pair(&mut self) -> Result<(u64, u64), Errno> {
+        lazyos_sys::msg::notify_create()
+    }
+
+    fn take(&mut self, notify: u64) -> Result<u64, Errno> {
+        lazyos_sys::msg::notify_take(notify)
     }
 
     fn close(&mut self, handle: u64) {
-        let _ = lazyos_sys::msg::close(handle);
-    }
-
-    fn recv(&mut self, handle: u64, buf: &mut [u8]) -> Result<Option<usize>, Errno> {
-        // The counters first: an expired-deadline `recv` on an empty queue
-        // parks until the next tick, which a UI thread must not pay on every
-        // look at a bell. (An error from the counters falls through to the
-        // `recv`, which reports a closed peer.)
-        if lazyos_sys::msg::queued(handle) == Ok(0) {
-            return Ok(None);
-        }
-        match lazyos_sys::msg::recv(handle, buf, POLL_DEADLINE) {
-            Ok(result) => Ok(Some(result.bytes as usize)),
-            Err(code) if code == -ETIMEDOUT => Ok(None),
-            Err(code) => Err(code),
-        }
+        let _ = lazyos_sys::msg::close_handle(handle);
     }
 }
 

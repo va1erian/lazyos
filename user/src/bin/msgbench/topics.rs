@@ -193,17 +193,19 @@ fn report(burst: usize, subscribers: usize, cell: &mut Cell, per_us: u128) {
     );
 }
 
-/// The payloads queued on `subscription` now, parking until `until` (an
-/// absolute tick) for the first: what an application loop does.
+/// The payloads in `subscription`'s ring now, parking until `until` (an
+/// absolute tick) when it is empty: what an application loop does. Reading
+/// the ring to its end arms it, so the park wakes on the next write.
 fn next_messages(subscription: &mut Subscription, until: u64) -> Vec<Vec<u8>> {
     let mut messages = Vec::new();
-    if !matches!(subscription.park(Some(until)), Ok(true)) {
-        return messages;
+    loop {
+        while let Ok(Some(event)) = subscription.try_next() {
+            messages.push(event.payload);
+        }
+        if !messages.is_empty() || !matches!(subscription.park(Some(until)), Ok(true)) {
+            return messages;
+        }
     }
-    while let Ok(Some(event)) = subscription.recv(libmessenger::client::Deadline::Poll) {
-        messages.push(event.payload);
-    }
-    messages
 }
 
 /// An event payload: the burst, the publish TSC, the flags.
@@ -251,8 +253,6 @@ fn follow() -> Result<(), String> {
     let mut events = bus
         .subscribe_with_qos(EVENTS, Qos::Buffered(DEPTH))
         .map_err(|_| "subscriber: subscribe")?;
-    // The doorbell exists before the client is told to publish.
-    events.bell().map_err(|_| "subscriber: bell")?;
     bus.publish(CONTROL, &[READY], false)
         .map_err(|_| "subscriber: ready")?;
     let mut latencies: Vec<u32> = Vec::new();

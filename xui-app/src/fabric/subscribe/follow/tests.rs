@@ -1,5 +1,5 @@
-//! The hub's core against the scripted broker: subscriptions, doorbells,
-//! queues, reconnects.
+//! The hub's core against the scripted broker: subscriptions, rings,
+//! notifications, queues, reconnects.
 
 use std::rc::Rc;
 
@@ -30,27 +30,17 @@ fn id_of(core: &Core<Fake>) -> u64 {
         .expect("one subscription")
 }
 
-fn event(topic: &str, sequence: u64, retained: bool) -> topics::Event {
-    topics::Event {
-        topic: topic.into(),
-        publisher: 3,
-        sequence,
-        retained,
-        payload: b"r".to_vec(),
-    }
-}
-
 #[test]
-fn a_feed_subscribes_with_a_doorbell_and_gets_what_is_published() {
+fn a_feed_subscribes_with_a_ring_and_gets_what_is_published() {
     let mut core = core();
     let queue = add(&mut core, 1, "a/#");
     assert_eq!(
-        core.bell_of(1),
+        core.notify_of(1),
         None,
         "nothing is subscribed before connect"
     );
     core.connect(0);
-    assert!(core.bell_of(1).is_some(), "a doorbell to park on");
+    assert!(core.notify_of(1).is_some(), "a notification to park on");
     assert!(queue.subscribed.get());
     assert_eq!(core.retry_at(), None);
 
@@ -63,25 +53,12 @@ fn a_feed_subscribes_with_a_doorbell_and_gets_what_is_published() {
     assert_eq!(events[0].publisher, 7);
     assert!(!events[0].retained);
 
-    // Read once, and nothing more until the broker rings again.
+    // Read once, and nothing more until the broker writes again; a look
+    // at an empty ring calls nobody.
+    let calls = core.subscriber.transport.log.len();
     core.service(1);
     assert!(queue.take().is_empty());
-}
-
-#[test]
-fn a_new_subscription_is_read_without_a_ring() {
-    let mut core = core();
-    let queue = add(&mut core, 1, "a/#");
-    core.connect(0);
-    // The broker queued a replay before the doorbell existed: no bell message
-    // is waiting, yet the first service reads it.
-    let id = id_of(&core);
-    let sub = core.subscriber.transport.subs.get_mut(&id).unwrap();
-    sub.queue.push_back(event("a/old", 1, true));
-    core.service(0);
-    let events = queue.take();
-    assert_eq!(events.len(), 1);
-    assert!(events[0].retained);
+    assert_eq!(core.subscriber.transport.log.len(), calls);
 }
 
 #[test]
@@ -93,27 +70,28 @@ fn a_refused_subscription_is_tried_again_after_the_retry_time() {
         .transport_fail
         .push_back((topics::METHOD_SUBSCRIBE, -2));
     core.connect(10);
-    assert_eq!(core.bell_of(1), None);
+    assert_eq!(core.notify_of(1), None);
     assert!(!queue.subscribed.get());
     let retry = core.retry_at().expect("a retry is due");
     assert!(retry > 10);
 
     core.connect(retry - 1);
-    assert_eq!(core.bell_of(1), None, "too early");
+    assert_eq!(core.notify_of(1), None, "too early");
     core.connect(retry);
-    assert!(core.bell_of(1).is_some());
+    assert!(core.notify_of(1).is_some());
     core.subscriber.transport.publish(id_of(&core), "a/1", b"y");
     core.service(retry);
     assert_eq!(queue.take().len(), 1);
 }
 
 #[test]
-fn a_lost_doorbell_resubscribes_and_the_feed_goes_on() {
+fn a_lost_broker_resubscribes_and_the_feed_goes_on() {
     let mut core = core();
     let queue = add(&mut core, 1, "a/#");
     core.connect(0);
-    let bell = core.bell_of(1).expect("a bell");
-    core.subscriber.transport.bell_dead.push(bell);
+    let notify = core.notify_of(1).expect("a notification");
+    core.subscriber.transport.exit();
+    core.woke(&[notify]);
     core.service(5);
     assert_eq!(
         core.retry_at(),
@@ -123,7 +101,7 @@ fn a_lost_doorbell_resubscribes_and_the_feed_goes_on() {
     assert!(!queue.subscribed.get());
 
     core.connect(205);
-    assert!(core.bell_of(1).is_some());
+    assert!(core.notify_of(1).is_some());
     core.subscriber.transport.publish(id_of(&core), "a/2", b"z");
     core.service(205);
     assert_eq!(queue.take()[0].topic, "a/2");
@@ -140,7 +118,7 @@ fn removing_a_feed_drops_its_subscription() {
     assert_eq!(core.subscriber.transport.subs.len(), 1);
     core.remove(2);
     assert!(core.subscriber.transport.subs.is_empty());
-    assert_eq!(core.bell_of(2), None);
+    assert_eq!(core.notify_of(2), None);
 }
 
 #[test]
@@ -153,37 +131,11 @@ fn a_flood_stops_at_the_batch_and_the_next_service_goes_on() {
         .transport
         .flood(id, super::super::MAX_DRAIN + 10);
     core.service(0);
-    assert!(core.busy(), "the bell is not re-armed: read again");
+    assert!(core.busy(), "the ring is not re-armed: read again");
     assert_eq!(queue.take().len(), super::super::MAX_DRAIN);
     core.service(0);
     assert!(!core.busy());
     assert_eq!(queue.take().len(), 10);
-}
-
-#[test]
-fn a_ring_that_finds_nothing_is_read_again() {
-    let mut core = core();
-    let queue = add(&mut core, 1, "a/#");
-    core.connect(0);
-    core.service(0);
-    let id = id_of(&core);
-    // The broker rang, but the poll missed the event (it answered nothing).
-    core.subscriber.transport.publish(id, "a/1", b"x");
-    core.subscriber
-        .transport
-        .subs
-        .get_mut(&id)
-        .unwrap()
-        .queue
-        .clear();
-    core.service(1);
-    assert!(queue.take().is_empty());
-    // The event is there on the next look: the empty ring left the feed
-    // pending, so it is read without another ring.
-    let sub = core.subscriber.transport.subs.get_mut(&id).unwrap();
-    sub.queue.push_back(event("a/2", 9, false));
-    core.service(2);
-    assert_eq!(queue.take()[0].topic, "a/2");
 }
 
 #[test]
@@ -219,7 +171,7 @@ fn a_permanent_refusal_is_not_asked_again() {
     assert_eq!(core.retry_at(), None, "nothing is waiting for a retry");
     core.connect(1_000_000);
     assert_eq!(core.subscriber.transport.log.len(), asked, "no second ask");
-    assert_eq!(core.bell_of(1), None);
+    assert_eq!(core.notify_of(1), None);
 }
 
 #[test]
@@ -235,7 +187,7 @@ fn a_refusal_is_permanent_but_a_reply_that_did_not_parse_is_not() {
     );
     core.subscriber.transport.garbage = None;
     core.connect(1_000_000);
-    assert!(core.bell_of(1).is_some() && core.bell_of(2).is_some());
+    assert!(core.notify_of(1).is_some() && core.notify_of(2).is_some());
 
     let mut core = self::core();
     add(&mut core, 1, "a/#");
@@ -257,15 +209,39 @@ fn a_lost_feed_is_dropped_from_the_subscriber_whatever_the_broker_says() {
     add(&mut core, 1, "a/#");
     core.connect(0);
     let id = crate::fabric::SubId(id_of(&core));
-    let bell = core.bell_of(1).expect("a bell");
-    core.subscriber.transport.bell_dead.push(bell);
+    core.subscriber.transport.exit();
     core.subscriber
         .transport
         .transport_fail
         .push_back((topics::METHOD_UNSUBSCRIBE, -110));
-    core.service(5);
+    // No wait woke for it: the periodic look at the word finds it.
+    core.service(1);
+    assert!(core.subscriber.holds(id), "not looked at yet");
+    core.service(100);
     assert!(!core.subscriber.holds(id), "no stale record left to read");
-    assert!(core.bells().is_empty(), "and no stale bell to park on");
+    assert!(
+        core.notifies().is_empty(),
+        "and no stale notification to park on"
+    );
+}
+
+#[test]
+fn a_wake_is_taken_at_the_next_look_and_only_then() {
+    let mut core = core();
+    add(&mut core, 1, "a/#");
+    core.connect(0);
+    let notify = core.notify_of(1).unwrap();
+    let id = id_of(&core);
+    core.subscriber.transport.publish(id, "a/1", b"x");
+    assert_eq!(core.subscriber.transport.words[&notify], 1);
+    core.service(1);
+    assert_eq!(
+        core.subscriber.transport.words[&notify], 1,
+        "not woken: left"
+    );
+    core.woke(&[notify]);
+    core.service(2);
+    assert_eq!(core.subscriber.transport.words[&notify], 0, "taken");
 }
 
 #[test]
@@ -274,10 +250,13 @@ fn the_hub_says_when_it_owes_a_read() {
     add(&mut core, 1, "a/#");
     assert!(!core.owes());
     core.connect(0);
-    assert!(core.owes(), "a new subscription's replay is owed");
+    assert!(!core.owes(), "an armed ring signals for its replay");
+    core.subscriber
+        .transport
+        .flood(id_of(&core), super::super::MAX_DRAIN + 1);
     core.service(0);
+    assert!(core.owes(), "a drain stopped at its batch");
     core.service(1);
-    core.service(2);
-    assert!(!core.owes(), "settled once the looks are used up");
-    assert_eq!(core.bells().len(), 1);
+    assert!(!core.owes());
+    assert_eq!(core.notifies().len(), 1);
 }

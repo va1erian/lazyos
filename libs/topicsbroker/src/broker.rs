@@ -42,12 +42,13 @@ use messenger_generated::os_lazy_messenger_topics_v1::{Event, TopicInfo};
 use crate::filter::{is_system_topic, Filter};
 use crate::ledger::Account;
 use crate::limits::{
-    MAX_PENDING, MAX_SUBSCRIPTIONS, MAX_TOPICS, SYSTEM_SUBSCRIPTION_RESERVE,
-    SYSTEM_TENANT_SUBSCRIPTIONS, SYSTEM_TOPIC_RESERVE, TENANT_SUBSCRIPTIONS,
+    MAX_SUBSCRIPTIONS, MAX_TOPICS, SYSTEM_SUBSCRIPTION_RESERVE, SYSTEM_TENANT_SUBSCRIPTIONS,
+    SYSTEM_TOPIC_RESERVE, TENANT_SUBSCRIPTIONS,
 };
 use crate::qos::Qos;
-use crate::queue::Subscription;
+use crate::queue::{Filled, Subscription};
 use crate::retained::Retained;
+use crate::sink::Sink;
 use crate::tenant::{Client, Tenant};
 
 /// Why the broker refused a request; `messengerd` maps each to an errno-style
@@ -66,77 +67,51 @@ pub enum Refusal {
     Invalid,
 }
 
-/// A parked pull the broker can answer.
-pub struct Wake<T> {
-    pub txn: u64,
-    pub parcel: T,
-    pub subscription: u64,
-    pub sequence: u64,
-}
-
-/// One parked `NextEvent` transaction waiting for a matching publish.
-#[derive(Clone, Copy)]
-pub struct Pending {
-    pub subscription: u64,
-    pub owner: u64,
-    pub txn: u64,
-}
-
-/// What [`Broker::pull`] found.
-#[derive(PartialEq, Eq, Debug)]
-pub enum Pulled {
-    /// The subscription (at this index) has a head event to answer with.
-    Head(usize),
-    /// Nothing queued and the caller did not wait (a poll): answer nothing.
-    Empty,
-    /// Nothing queued; the transaction is parked for a matching publish.
-    Parked,
-}
-
 /// A topic the broker has seen at least one publish for.
 struct TopicRow {
     topic: String,
     retained: bool,
 }
 
-/// The tables. `B` is the doorbell handle a subscription may carry.
-pub struct Broker<B> {
-    pub subscriptions: Vec<Subscription<B>>,
+/// The tables. `S` is the ring and notification each subscription writes
+/// to and wakes ([`Sink`]).
+pub struct Broker<S> {
+    pub subscriptions: Vec<Subscription<S>>,
     /// Retained value per topic, most recent last, with the tenant it is
     /// charged to.
     pub(crate) retained: Vec<Retained>,
     topics: Vec<TopicRow>,
-    pub pending: Vec<Pending>,
     next_subscription: u64,
     next_sequence: u64,
     /// Per-tenant ledger of what [`Broker::used`] is made of.
     pub(crate) accounts: BTreeMap<Tenant, Account>,
     /// Bytes held across every account.
     pub(crate) used: usize,
-    /// A bell re-arm was deferred since the last [`Broker::rearm_all_deferred`]
-    /// (it may since have been settled another way): one flag, so the
-    /// broker's owner need not scan every subscription after each message.
-    pub(crate) deferred: bool,
+    /// Subscriptions with queued events to move into their rings at the end
+    /// of the turn ([`Broker::fill`]), so a turn touches only what changed.
+    pub(crate) dirty: Vec<u64>,
+    /// Where [`Broker::probe`] looks next.
+    probe: usize,
 }
 
-impl<B> Default for Broker<B> {
+impl<S> Default for Broker<S> {
     /// An empty broker; ids start at 1 so 0 is never a valid handle.
     fn default() -> Self {
         Broker {
             subscriptions: Vec::new(),
             retained: Vec::new(),
             topics: Vec::new(),
-            pending: Vec::new(),
             next_subscription: 1,
             next_sequence: 1,
             accounts: BTreeMap::new(),
             used: 0,
-            deferred: false,
+            dirty: Vec::new(),
+            probe: 0,
         }
     }
 }
 
-impl<B: Copy> Broker<B> {
+impl<S: Sink> Broker<S> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -186,33 +161,29 @@ impl<B: Copy> Broker<B> {
             .count()
     }
 
-    /// Create a subscription for `client` and hand it any retained value its
-    /// filter matches (`docs/messenger.md` 7.2: "new subscribers get it
-    /// immediately"). Returns its id. Refused when the table is full (an
-    /// app's part stops short of [`SYSTEM_SUBSCRIPTION_RESERVE`]) or its
-    /// tenant already holds its share ([`TENANT_SUBSCRIPTIONS`]); the byte
-    /// budget never refuses a subscribe (queues shed instead).
-    pub fn subscribe(&mut self, client: Client, filter: Filter, qos: Qos) -> Result<u64, Refusal> {
-        let platform = client.tenant.is_platform();
-        let (rows, share) = if platform {
-            (MAX_SUBSCRIPTIONS, SYSTEM_TENANT_SUBSCRIPTIONS)
-        } else {
-            (
-                MAX_SUBSCRIPTIONS - SYSTEM_SUBSCRIPTION_RESERVE,
-                TENANT_SUBSCRIPTIONS,
-            )
-        };
-        if self.subscriptions.len() >= rows {
-            return Err(Refusal::NoRoom);
-        }
-        // One tenant cannot take the table.
-        if self.owned_by(&client.tenant) >= share {
-            return Err(Refusal::Busy);
+    /// Create a subscription for `client` writing to `sink`, and queue any
+    /// retained value its filter matches (`docs/messenger.md` 7.2: "new
+    /// subscribers get it immediately"; the turn's [`Broker::fill`] writes
+    /// it). Returns its id, or the sink back with the refusal. Refused when
+    /// the table is full (an app's part stops short of
+    /// [`SYSTEM_SUBSCRIPTION_RESERVE`]) or its tenant already holds its share
+    /// ([`TENANT_SUBSCRIPTIONS`]), after reaping the subscriptions whose
+    /// subscriber is gone; the byte budget never refuses a subscribe (queues
+    /// shed instead).
+    pub fn subscribe(
+        &mut self,
+        client: Client,
+        filter: Filter,
+        qos: Qos,
+        sink: S,
+    ) -> Result<u64, (Refusal, S)> {
+        if let Err(why) = self.room_for(client) {
+            return Err((why, sink));
         }
         let id = self.next_subscription;
         self.next_subscription += 1;
         self.subscriptions
-            .push(Subscription::new(id, client, filter, qos));
+            .push(Subscription::new(id, client, filter, qos, sink));
         let index = self.subscriptions.len() - 1;
         let replay: Vec<Event> = self
             .retained
@@ -227,17 +198,54 @@ impl<B: Copy> Broker<B> {
         Ok(id)
     }
 
-    /// Undo [`Broker::subscribe`] when its reply never reached `owner` (the
-    /// caller timed out or is gone, or the request was one way): nobody holds
-    /// the id, so the entry would leak. Returns the doorbell to close.
-    pub fn settle_created(
-        &mut self,
-        created: Option<u64>,
-        client: Client,
-        learned: bool,
-    ) -> Option<B> {
-        let id = created.filter(|_| !learned)?;
-        self.remove(id, client).ok().flatten()
+    /// Whether `client` may make one more subscription, reaping dead ones
+    /// (a subscriber that died on a quiet topic was never signalled, so
+    /// nothing else would find it) before saying no.
+    fn room_for(&mut self, client: Client) -> Result<(), Refusal> {
+        let platform = client.tenant.is_platform();
+        let (rows, share) = if platform {
+            (MAX_SUBSCRIPTIONS, SYSTEM_TENANT_SUBSCRIPTIONS)
+        } else {
+            (
+                MAX_SUBSCRIPTIONS - SYSTEM_SUBSCRIPTION_RESERVE,
+                TENANT_SUBSCRIPTIONS,
+            )
+        };
+        if self.subscriptions.len() >= rows {
+            self.reap_dead(None);
+            if self.subscriptions.len() >= rows {
+                return Err(Refusal::NoRoom);
+            }
+        }
+        // One tenant cannot take the table.
+        if self.owned_by(&client.tenant) >= share {
+            self.reap_dead(Some(client.tenant));
+            if self.owned_by(&client.tenant) >= share {
+                return Err(Refusal::Busy);
+            }
+        }
+        Ok(())
+    }
+
+    /// Remove every subscription (of `tenant`, or of anyone) whose
+    /// subscriber no longer holds its notification.
+    fn reap_dead(&mut self, tenant: Option<Tenant>) {
+        let mut index = 0;
+        while index < self.subscriptions.len() {
+            let sub = &mut self.subscriptions[index];
+            if tenant.is_none_or(|tenant| sub.tenant == tenant) && !sub.sink.alive() {
+                self.remove_at(index);
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    /// Undo [`Broker::subscribe`] when its reply never reached `client` (the
+    /// caller timed out or is gone, or the request was one way): nobody
+    /// holds the id, so the entry would leak.
+    pub fn rollback(&mut self, id: u64, client: Client) {
+        let _ = self.remove(id, client);
     }
 
     /// Fan one publish out to every matching subscription, applying each
@@ -279,49 +287,6 @@ impl<B: Copy> Broker<B> {
         Ok(matched)
     }
 
-    /// Answer every parked pull that now has a deliverable event. Events are
-    /// peeked, not popped: the caller commits them once a reply reaches the
-    /// subscriber (see [`Broker::commit`]). `encode` turns the head event
-    /// into the reply; `None` means it cannot be encoded.
-    pub fn satisfy<T>(&mut self, encode: impl Fn(&Event) -> Option<T>) -> Vec<Wake<T>> {
-        let mut wakes = Vec::new();
-        let mut index = 0;
-        while index < self.pending.len() {
-            let pending = self.pending[index];
-            let Some(sub_index) = self
-                .subscriptions
-                .iter()
-                .position(|sub| sub.id == pending.subscription && sub.owner == pending.owner)
-            else {
-                // The subscription is gone; drop the parked pull.
-                self.pending.remove(index);
-                continue;
-            };
-            let Some(event) = self.subscriptions[sub_index].peek() else {
-                index += 1;
-                continue;
-            };
-            let sequence = event.sequence;
-            let encoded = encode(event);
-            self.pending.remove(index);
-            match encoded {
-                Some(parcel) => wakes.push(Wake {
-                    txn: pending.txn,
-                    parcel,
-                    subscription: pending.subscription,
-                    sequence,
-                }),
-                // The event can't be encoded into a reply (e.g. too large for
-                // the buffer): drop it so this subscription doesn't stall on
-                // the same unencodable head forever. This parked pull gets no
-                // reply from this round; the caller's own deadline (or its
-                // next poll) covers it.
-                None => self.drop_undeliverable(pending.subscription, sequence),
-            }
-        }
-        wakes
-    }
-
     /// Where `client`'s subscription `id` is, or why it is not theirs: the
     /// slot and the tenant must both be the creator's, so a task that reuses
     /// an exited one's slot as another tenant cannot touch its subscriptions.
@@ -337,94 +302,68 @@ impl<B: Copy> Broker<B> {
         Ok(index)
     }
 
-    /// `NextEvent` bookkeeping: report the head event of `client`'s
-    /// subscription `id`, or (nothing queued) note the owner drained it so the
-    /// next event rings its bell, and park transaction `txn` unless the call
-    /// is a `poll` (its deadline already passed: the kernel ends it when the
-    /// turn returns, so parking would leave a dead transaction in the table).
-    /// One parked pull per (subscription, owner slot): a retry replaces its
-    /// own stale entry.
-    pub fn pull(
-        &mut self,
-        id: u64,
-        client: Client,
-        poll: bool,
-        txn: Option<u64>,
-    ) -> Result<Pulled, Refusal> {
-        let owner = client.slot;
+    /// Drop a subscription, scoped to its owner. Its sink is dropped with
+    /// it, which closes the ring and the notification.
+    pub fn remove(&mut self, id: u64, client: Client) -> Result<(), Refusal> {
         let index = self.index_of(id, client)?;
-        if self.subscriptions[index].peek().is_some() {
-            return Ok(Pulled::Head(index));
-        }
-        // Drained: the bell is armed again, and a deferred re-arm is moot.
-        self.subscriptions[index].rung = false;
-        self.subscriptions[index].rearm = false;
-        if poll {
-            return Ok(Pulled::Empty);
-        }
-        let txn = txn.ok_or(Refusal::Invalid)?;
-        self.pending
-            .retain(|p| !(p.subscription == id && p.owner == owner));
-        if self.pending.len() >= MAX_PENDING {
-            return Err(Refusal::Busy);
-        }
-        self.pending.push(Pending {
-            subscription: id,
-            owner,
-            txn,
-        });
-        Ok(Pulled::Parked)
+        self.remove_at(index);
+        Ok(())
     }
 
-    /// Drop the head event of `id`'s queue because it could not be encoded
-    /// into a reply and would otherwise stall the subscription on the same
-    /// event forever. Counts as a QoS drop.
-    pub fn drop_undeliverable(&mut self, id: u64, sequence: u64) {
-        let Some(index) = self.subscriptions.iter().position(|sub| sub.id == id) else {
-            return;
-        };
-        self.change(index, |sub| {
-            sub.drops += 1;
-            sub.retire(sequence);
-        });
-    }
-
-    /// Retire the event a successful reply carried. The head is checked by
-    /// sequence, so a late commit cannot pop a newer event.
-    /// `delivered` is counted here rather than where the reply is built,
-    /// since only a reply that actually reached the subscriber (a `commit`)
-    /// is a real delivery; counting earlier risked a double count when the
-    /// reply failed and the same still-queued event was delivered again.
-    pub fn commit(&mut self, id: u64, sequence: u64) {
-        let Some(index) = self.subscriptions.iter().position(|sub| sub.id == id) else {
-            return;
-        };
-        self.change(index, |sub| {
-            sub.delivered += 1;
-            sub.retire(sequence);
-        });
-    }
-
-    /// Drop a subscription, scoped to its owner. Returns its doorbell, which
-    /// the caller closes.
-    pub fn remove(&mut self, id: u64, client: Client) -> Result<Option<B>, Refusal> {
-        let index = self.index_of(id, client)?;
+    /// Remove the subscription at `index` and return its bytes.
+    pub(crate) fn remove_at(&mut self, index: usize) {
         let sub = self.subscriptions.remove(index);
         self.rebook(sub.tenant, sub.bytes, 0);
-        // Parked pulls for it can never be satisfied; the clients discover
-        // that on their own deadline, so just drop the bookkeeping.
-        self.pending
-            .retain(|pending| !(pending.subscription == id && pending.owner == client.slot));
-        Ok(sub.bell)
     }
 
-    /// Remove subscription `id` whose owner's doorbell end is gone: the
-    /// owner dropped it (or died), nobody can pull or unsubscribe it again,
-    /// and a leaked entry would count against its owner's limits. Returns the
-    /// broker's doorbell end to close.
-    pub fn reap(&mut self, id: u64) -> Option<B> {
-        let client = self.subscriptions.iter().find(|sub| sub.id == id)?.client();
-        self.remove(id, client).ok().flatten()
+    /// `Kick`: the subscriber drained a stalled ring; write what the queue
+    /// holds at the end of the turn.
+    pub fn kick(&mut self, id: u64, client: Client) -> Result<(), Refusal> {
+        let index = self.index_of(id, client)?;
+        self.mark_dirty(index);
+        Ok(())
+    }
+
+    /// Put subscription `index` on the list [`Broker::fill`] works through.
+    pub(crate) fn mark_dirty(&mut self, index: usize) {
+        let sub = &mut self.subscriptions[index];
+        if !sub.dirty {
+            sub.dirty = true;
+            self.dirty.push(sub.id);
+        }
+    }
+
+    /// The end of a turn: move queued events into the rings of the
+    /// subscriptions this turn touched and wake the subscribers that asked.
+    /// A subscription whose subscriber is gone (its notification has no
+    /// waiter) or whose ring is corrupt is removed, returning its tenant's
+    /// budget at once.
+    pub fn fill(&mut self) {
+        for id in core::mem::take(&mut self.dirty) {
+            let Some(index) = self.subscriptions.iter().position(|sub| sub.id == id) else {
+                continue;
+            };
+            self.subscriptions[index].dirty = false;
+            if self.change(index, |sub| sub.fill()) == Filled::Dead {
+                self.remove_at(index);
+            }
+        }
+    }
+
+    /// Look at one subscription, the next in turn, and remove it when its
+    /// subscriber is gone. A subscriber that crashed on a quiet topic is
+    /// never signalled, so without this its ring (a buffer and two handles
+    /// here) would wait for a full table or share to be noticed. One cheap
+    /// check per call: call it after a turn's reply, off the caller's path.
+    pub fn probe(&mut self) {
+        if self.subscriptions.is_empty() {
+            return;
+        }
+        let index = self.probe % self.subscriptions.len();
+        self.probe = index + 1;
+        if !self.subscriptions[index].sink.alive() {
+            self.remove_at(index);
+        }
     }
 
     /// Track a topic for [`Broker::list`]; an app's new topic may not take

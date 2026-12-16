@@ -6,7 +6,7 @@
 //! beside `confd` and must keep typing working while it is not reachable.
 
 use inputmap::{Layout, LAYOUT_KEY};
-use libmessenger::client::{CallError, Deadline, Errno};
+use libmessenger::client::{CallError, Errno};
 use user::central::Subscription;
 use user::messenger::confd::{
     connect, name_system_confd_changed, watch, Client as Confd, StoreError, ValueClient,
@@ -52,9 +52,9 @@ impl Config {
         }
         let mut changed = false;
         let mut lost = false;
-        if let Some(watch) = &self.watch {
+        if let Some(watch) = &mut self.watch {
             loop {
-                match watch.recv(Deadline::Poll) {
+                match watch.try_next() {
                     Ok(Some(_)) => changed = true,
                     Ok(None) => break,
                     Err(_) => {

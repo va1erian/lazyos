@@ -549,6 +549,7 @@ pub const RING_RX: rings::RingDecl = rings::RingDecl {
     layout: rings::Layout::Frames,
     producer: rings::Side::Server,
     doorbell: Some(METHOD_NOTIFY),
+    notify: None,
     advance: None,
 };
 
@@ -558,6 +559,7 @@ pub const RING_TX: rings::RingDecl = rings::RingDecl {
     layout: rings::Layout::Frames,
     producer: rings::Side::Client,
     doorbell: Some(METHOD_KICK),
+    notify: None,
     advance: None,
 };
 

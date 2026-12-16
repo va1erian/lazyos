@@ -302,9 +302,8 @@ pub fn compile(manifest: &Manifest) -> Result<Vec<LabelRule>, CompileError> {
             methods.extend([
                 topics::METHOD_SUBSCRIBE,
                 topics::METHOD_UNSUBSCRIBE,
-                topics::METHOD_NEXTEVENT,
-                // The doorbell a subscriber is woken by (`fabric::Follow`).
-                topics::METHOD_BELL,
+                // Asks for what a stalled event ring had no room for.
+                topics::METHOD_KICK,
                 topics::METHOD_STATS,
             ]);
         }

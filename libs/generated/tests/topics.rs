@@ -34,7 +34,6 @@ fn ids_match_the_documented_names_and_legacy_constants() {
     assert_eq!(METHOD_PUBLISH, 1_818_372_520);
     assert_eq!(METHOD_SUBSCRIBE, 6_992_035);
     assert_eq!(METHOD_UNSUBSCRIBE, 2_099_666_486);
-    assert_eq!(METHOD_NEXTEVENT, 1_278_354_512);
     assert_eq!(METHOD_LISTTOPICS, 225_427_937);
     assert_eq!(METHOD_PING, 2_142_761_129);
 }
@@ -77,11 +76,13 @@ fn subscribe_roundtrips_every_qos_variant() {
             filter: "system/+/up".into(),
             qos,
             depth,
+            events: libmessenger::Buffer::whole(11, 20 * 1024),
+            notify: 12,
         };
-        assert_eq!(
-            decode_subscribe_args(&encode_subscribe_args(&args).unwrap()).unwrap(),
-            args
-        );
+        let (body, objects) = encode_subscribe_args(&args).unwrap();
+        // The ring and the notification travel as objects 4 and 5.
+        assert_eq!(objects.len(), 2);
+        assert_eq!(decode_subscribe_args(&body, &objects).unwrap(), args);
     }
     let reply = SubscribeReply { subscription: 7 };
     assert_eq!(
@@ -92,33 +93,14 @@ fn subscribe_roundtrips_every_qos_variant() {
 
 #[test]
 fn subscription_addressed_requests_share_one_layout() {
-    // The broker decodes NextEvent/Stats requests with the Unsubscribe
+    // The broker decodes Stats and Kick requests with the Unsubscribe
     // decoder; pin that the three are byte-identical.
     let unsub = encode_unsubscribe_args(&UnsubscribeArgs { subscription: 42 }).unwrap();
-    let next = encode_next_event_args(&NextEventArgs { subscription: 42 }).unwrap();
     let stats = encode_stats_args(&StatsArgs { subscription: 42 }).unwrap();
-    assert_eq!(unsub, next);
+    let kick = encode_kick_args(&KickArgs { subscription: 42 }).unwrap();
     assert_eq!(unsub, stats);
-    assert_eq!(decode_unsubscribe_args(&next).unwrap().subscription, 42);
-}
-
-#[test]
-fn event_reply_roundtrips_including_empty_and_large_payload() {
-    for payload in [vec![], vec![1u8, 2, 3], vec![0x5au8; 8 * 1024]] {
-        let reply = NextEventReply {
-            event: Event {
-                topic: "session/1/clipboard/changed".into(),
-                publisher: 3,
-                sequence: 99,
-                retained: true,
-                payload,
-            },
-        };
-        assert_eq!(
-            decode_next_event_reply(&encode_next_event_reply(&reply).unwrap()).unwrap(),
-            reply
-        );
-    }
+    assert_eq!(unsub, kick);
+    assert_eq!(decode_unsubscribe_args(&kick).unwrap().subscription, 42);
 }
 
 #[test]
@@ -197,15 +179,6 @@ fn truncated_bodies_are_rejected() {
     })
     .unwrap();
     assert!(decode_publish_args(&body[..body.len() - 5]).is_err());
-    let body = encode_next_event_reply(&NextEventReply {
-        event: Event {
-            topic: "a/b".into(),
-            payload: vec![1, 2, 3],
-            ..Event::default()
-        },
-    })
-    .unwrap();
-    assert!(decode_next_event_reply(&body[..body.len() - 3]).is_err());
     let body = publish_scope::encode_authorize_topic_args(&publish_scope::AuthorizeTopicArgs {
         name: "system/events".into(),
         mode: 0,
@@ -217,16 +190,18 @@ fn truncated_bodies_are_rejected() {
 
 #[test]
 fn unknown_fields_are_ignored() {
-    let mut body = encode_subscribe_args(&SubscribeArgs {
+    let (mut body, objects) = encode_subscribe_args(&SubscribeArgs {
         filter: "a/#".into(),
         qos: QOS_BUFFERED,
         depth: 4,
+        events: libmessenger::Buffer::whole(11, 20 * 1024),
+        notify: 12,
     })
     .unwrap();
     let mut extra = Encoder::new();
     extra.u64(30, 0xdead).unwrap();
     body.extend_from_slice(&extra.finish());
-    let decoded = decode_subscribe_args(&body).unwrap();
+    let decoded = decode_subscribe_args(&body, &objects).unwrap();
     assert_eq!(decoded.filter, "a/#");
     assert_eq!(decoded.qos, QOS_BUFFERED);
     assert_eq!(decoded.depth, 4);
@@ -235,8 +210,10 @@ fn unknown_fields_are_ignored() {
 #[test]
 fn missing_fields_decode_to_defaults() {
     assert_eq!(
-        decode_subscribe_args(&[]).unwrap(),
-        SubscribeArgs::default()
+        decode_unsubscribe_args(&[]).unwrap(),
+        UnsubscribeArgs::default()
     );
+    // A request without the objects it declares is refused, not defaulted.
+    assert!(decode_subscribe_args(&[], &[]).is_err());
     assert_eq!(decode_publish_reply(&[]).unwrap().matched, 0);
 }

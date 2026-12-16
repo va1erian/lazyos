@@ -1,12 +1,13 @@
 //! Soak tests: many task slots, some of them changing tenant under the
 //! broker's feet (an exited task's slot is reused by another app), driving
-//! random publish / subscribe / unsubscribe / pull / commit / reap cycles, with
+//! random publish / subscribe / unsubscribe / drain / kick / death cycles, with
 //! the ledger audited against the tables after every step and required to
 //! return exactly to zero when everything is released.
 
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::fake_sink::Fake;
 use crate::tenant::Tenant;
 use crate::tests::{filter, sys, B};
 use crate::*;
@@ -135,32 +136,41 @@ fn mine(broker: &B, client: Client) -> Vec<u64> {
         .collect()
 }
 
-/// Encode like `messengerd` does, except that a full-size event "does not
-/// fit a reply" (the case that drops an undeliverable head).
-fn encode(event: &Event) -> Option<u64> {
-    (event.payload.len() < 8192).then_some(event.sequence)
+/// A random subscription of `client`'s, if it has one.
+fn pick(broker: &B, client: Client, rng: &mut Rng) -> Option<u64> {
+    let ids = mine(broker, client);
+    ids.get(rng.below(ids.len().max(1) as u64) as usize)
+        .copied()
 }
 
-fn step(broker: &mut B, world: &mut World, rng: &mut Rng, bells: &mut u32) {
+/// The subscriber of `id` reads its ring, and kicks the broker if the ring
+/// stalled, as `central::Subscription` does.
+fn drain(broker: &mut B, id: u64, client: Client) {
+    let ring = broker.ring(id);
+    ring.drain();
+    let stalled = core::mem::take(&mut ring.0.borrow_mut().stalled);
+    if stalled {
+        broker.kick(id, client).expect("own subscription");
+    }
+}
+
+fn step(broker: &mut B, world: &mut World, rng: &mut Rng) {
     let slot = 1 + rng.below(SLOTS);
     let client = world.clients[slot as usize];
     match rng.below(12) {
         0 | 1 => {
             let f = filter(FILTERS[rng.below(FILTERS.len() as u64) as usize]);
-            if let Ok(id) = broker.subscribe(client, f, qos(rng)) {
-                if rng.below(2) == 0 {
-                    *bells += 1;
-                    let _ = broker.set_bell(id, client, *bells);
-                }
+            let sink = Fake::with_capacity(rng.below(6) as usize);
+            if let Ok(id) = broker.subscribe(client, f, qos(rng), sink) {
                 // A lost reply rolls the subscription back.
-                let learned = rng.below(5) != 0;
-                broker.settle_created(Some(id), client, learned);
+                if rng.below(5) == 0 {
+                    broker.rollback(id, client);
+                }
             }
         }
         2 => {
-            let ids = mine(broker, client);
-            if let Some(id) = ids.get(rng.below(ids.len().max(1) as u64) as usize) {
-                broker.remove(*id, client).expect("own subscription");
+            if let Some(id) = pick(broker, client, rng) {
+                broker.remove(id, client).expect("own subscription");
             }
         }
         3..=6 => {
@@ -182,40 +192,45 @@ fn step(broker: &mut B, world: &mut World, rng: &mut Rng, bells: &mut u32) {
                 return;
             }
             let _ = broker.publish(&topic, client, vec![3u8; len], retained);
-            let _ = broker.satisfy(encode);
         }
-        7 => {
-            let ids = mine(broker, client);
-            if let Some(id) = ids.get(rng.below(ids.len().max(1) as u64) as usize) {
-                let found = broker.subscriptions.iter().find(|s| s.id == *id);
-                if let Some(sequence) = found.and_then(|s| s.peek().map(|e| e.sequence)) {
-                    broker.commit(*id, sequence);
-                }
-            }
-        }
-        8 => {
-            let ids = mine(broker, client);
-            if let Some(id) = ids.get(rng.below(ids.len().max(1) as u64) as usize) {
-                let poll = rng.below(2) == 0;
-                if let Ok(Pulled::Head(index)) = broker.pull(*id, client, poll, Some(rng.next())) {
-                    // The reply could not be encoded: the head is dropped.
-                    let head = broker.subscriptions[index].peek().map(|e| e.sequence);
-                    if let Some(sequence) = head.filter(|_| rng.below(3) == 0) {
-                        broker.drop_undeliverable(*id, sequence);
-                    }
-                }
+        7 | 8 => {
+            if let Some(id) = pick(broker, client, rng) {
+                drain(broker, id, client);
             }
         }
         9 => {
-            // The doorbell's far end closed: `ring_bells` reaps it.
+            // A subscriber dies (its notification closes) or scribbles on
+            // its ring: the broker finds out at its next write or wake.
             let ids: Vec<u64> = broker.subscriptions.iter().map(|s| s.id).collect();
             if let Some(id) = ids.get(rng.below(ids.len().max(1) as u64) as usize) {
-                broker.reap(*id);
+                let ring = broker.ring(*id);
+                let mut ring = ring.0.borrow_mut();
+                if rng.below(2) == 0 {
+                    ring.alive = false;
+                } else {
+                    ring.corrupt = true;
+                }
             }
         }
         10 => world.reuse(slot, rng),
         _ => {
-            let _ = broker.bells_due();
+            if let Some(id) = pick(broker, client, rng) {
+                broker.kick(id, client).expect("own subscription");
+            }
+        }
+    }
+    // The end of a messengerd turn.
+    broker.fill();
+}
+
+/// What the rings must show: never past their capacity, and a `latest`
+/// subscription never more than one event behind.
+fn ring_invariants(broker: &B) {
+    for sub in &broker.subscriptions {
+        let ring = sub.sink.0.borrow();
+        assert!(ring.events.len() <= ring.capacity);
+        if sub.qos == Qos::Latest {
+            assert!(ring.events.len() <= 1, "latest keeps one event in the ring");
         }
     }
 }
@@ -226,16 +241,20 @@ fn random_traffic_keeps_the_ledger_exact_and_within_budget() {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed);
         let mut broker = B::new();
         let mut world = World::new();
-        let mut bells = 0;
         for _ in 0..30_000 {
-            step(&mut broker, &mut world, &mut rng, &mut bells);
+            step(&mut broker, &mut world, &mut rng);
             // The audit walks every queue, and it runs after every step.
             invariants(&broker);
+            ring_invariants(&broker);
         }
         // Release every subscription: only the retained values remain.
-        let all: Vec<u64> = broker.subscriptions.iter().map(|s| s.id).collect();
-        for id in all {
-            broker.reap(id);
+        let all: Vec<(u64, Client)> = broker
+            .subscriptions
+            .iter()
+            .map(|s| (s.id, s.client()))
+            .collect();
+        for (id, client) in all {
+            broker.remove(id, client).expect("own subscription");
         }
         invariants(&broker);
         assert!(broker.subscriptions.is_empty());
@@ -252,7 +271,7 @@ fn subscribe_publish_unsubscribe_cycles_return_to_exactly_zero() {
         let owner = 1 + round % SLOTS;
         let client = World::new().clients[owner as usize];
         let id = broker
-            .subscribe(client, filter("t/#"), qos(&mut rng))
+            .try_sub(client, filter("t/#"), qos(&mut rng))
             .expect("subscribe");
         for topic in TOPICS.iter().take(3) {
             let len = 1 + rng.below(8192) as usize;
@@ -277,7 +296,7 @@ fn many_slow_subscribers_cannot_push_the_broker_past_its_budget() {
         let client = crate::tests::app(10 + slot / TENANT_SUBSCRIPTIONS as u64);
         tenants = tenants.max(slot / TENANT_SUBSCRIPTIONS as u64 + 1);
         broker
-            .subscribe(client, filter("#"), Qos::Buffered(64))
+            .try_sub(client, filter("#"), Qos::Buffered(64))
             .expect("subscribe");
     }
     for round in 0..300 {

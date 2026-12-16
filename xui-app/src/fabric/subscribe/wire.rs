@@ -4,11 +4,10 @@
 
 use libmessenger::{flags, Header, Parcel, VERSION};
 use messenger_generated::errors::ERROR_FIELD;
-use messenger_generated::os_lazy_messenger_topics_bell_v1 as bell;
 use messenger_generated::os_lazy_messenger_topics_v1 as wire;
 
 use super::super::error::EPROTO;
-use super::{Errno, Qos, RawEvent, SubId, SubStats, EINVAL};
+use super::{Errno, Qos, SubId, SubStats, EINVAL};
 
 /// Encode a request parcel; a parcel the codec refuses is `-EINVAL`.
 pub(super) fn encode(parcel: &Parcel) -> Result<Vec<u8>, Errno> {
@@ -40,44 +39,43 @@ fn request(method: u32, body: Vec<u8>, objects: Vec<libmessenger::Object>) -> Pa
     }
 }
 
-/// `Subscribe`: `depth` is clamped to the broker's `1..=64`.
-pub(super) fn subscribe_request(filter: &str, qos: Qos, depth: u32) -> Result<Parcel, Errno> {
+/// `Subscribe`: `depth` is clamped to the broker's `1..=64`. It carries the
+/// ring the broker writes into (`events`, shared) and the signal end of the
+/// notification it wakes us with (`notify`, which the kernel moves out of
+/// this task's table when the call is sent).
+pub(super) fn subscribe_request(
+    filter: &str,
+    qos: Qos,
+    depth: u32,
+    events: libmessenger::Buffer,
+    notify: u64,
+) -> Result<Parcel, Errno> {
     let args = wire::SubscribeArgs {
         filter: filter.into(),
         qos: qos.code(),
         depth: depth.clamp(1, Qos::MAX_DEPTH),
+        events,
+        notify,
     };
-    let body = wire::encode_subscribe_args(&args).map_err(|_| -EINVAL)?;
-    Ok(request(wire::METHOD_SUBSCRIBE, body, Vec::new()))
+    let (body, objects) = wire::encode_subscribe_args(&args).map_err(|_| -EINVAL)?;
+    Ok(request(wire::METHOD_SUBSCRIBE, body, objects))
 }
 
-/// `Unsubscribe`, `NextEvent` or `Stats` (`method`): all three take only the
-/// subscription id, with one layout.
+/// `Kick`, one way: the ring has room again for what the broker holds.
+pub(super) fn kick_request(id: SubId) -> Result<Parcel, Errno> {
+    let body =
+        wire::encode_kick_args(&wire::KickArgs { subscription: id.0 }).map_err(|_| -EINVAL)?;
+    let mut parcel = request(wire::METHOD_KICK, body, Vec::new());
+    parcel.header.flags = flags::ONE_WAY;
+    Ok(parcel)
+}
+
+/// `Unsubscribe` or `Stats` (`method`): both take only the subscription id,
+/// with one layout.
 pub(super) fn by_id_request(method: u32, id: SubId) -> Result<Parcel, Errno> {
     let args = wire::UnsubscribeArgs { subscription: id.0 };
     let body = wire::encode_unsubscribe_args(&args).map_err(|_| -EINVAL)?;
     Ok(request(method, body, Vec::new()))
-}
-
-/// A `NextEvent` that will be sent with `Deadline::Poll`: stamped with
-/// `POLL_HINT_NS` so the broker answers an empty queue at once instead of
-/// parking a transaction the kernel is about to end (the generated client
-/// stamps the same hint for its polls).
-pub(super) fn poll_request(method: u32, id: SubId) -> Result<Parcel, Errno> {
-    let mut request = by_id_request(method, id)?;
-    request.header.deadline_ns = libmessenger::client::POLL_HINT_NS;
-    Ok(request)
-}
-
-/// `Bell`: carries `handle`, the channel end the broker will ring on (the
-/// kernel moves it out of this task's table when the call is sent).
-pub(super) fn bell_request(id: SubId, handle: u64) -> Result<Parcel, Errno> {
-    let args = wire::BellArgs {
-        subscription: id.0,
-        bell: handle,
-    };
-    let (body, objects) = wire::encode_bell_args(&args).map_err(|_| -EINVAL)?;
-    Ok(request(wire::METHOD_BELL, body, objects))
 }
 
 /// The negative errno of a structured error field in a reply, if it has one.
@@ -115,27 +113,6 @@ pub(super) fn decode_subscription(parcel: &Parcel) -> Result<SubId, Errno> {
     }
 }
 
-/// The event of a `NextEvent` reply; `None` for the empty reply. An event
-/// without a topic is no event a broker sends, so it is refused.
-pub(super) fn decode_event(parcel: &Parcel) -> Result<Option<RawEvent>, Errno> {
-    if parcel.body.is_empty() {
-        return Ok(None);
-    }
-    let event = wire::decode_next_event_reply(&parcel.body)
-        .map_err(|_| -EPROTO)?
-        .event;
-    if event.topic.is_empty() {
-        return Err(-EPROTO);
-    }
-    Ok(Some(RawEvent {
-        topic: event.topic,
-        publisher: event.publisher,
-        sequence: event.sequence,
-        retained: event.retained,
-        payload: event.payload,
-    }))
-}
-
 /// A `Stats` reply.
 pub(super) fn decode_stats(parcel: &Parcel) -> Result<SubStats, Errno> {
     let stats = wire::decode_stats_reply(&parcel.body)
@@ -149,19 +126,4 @@ pub(super) fn decode_stats(parcel: &Parcel) -> Result<SubStats, Errno> {
         matched: stats.matched,
         drops: stats.drops,
     })
-}
-
-/// The subscription a received bell message names; `None` unless it is a
-/// well-formed `Ready` on the bell interface.
-pub(super) fn ready_subscription(bytes: &[u8]) -> Option<SubId> {
-    let parcel = Parcel::decode(bytes).ok()?;
-    if parcel.header.interface_id != bell::INTERFACE_ID
-        || parcel.header.method != bell::METHOD_READY
-    {
-        return None;
-    }
-    match bell::decode_ready_args(&parcel.body).ok()?.subscription {
-        0 => None,
-        id => Some(SubId(id)),
-    }
 }

@@ -22,7 +22,7 @@ no_std = ["rhai/no_std"]
 # static-musl or native LazyOS program reaches the fabric through, issued by
 # `lazyos-sys`. Off for host tests, which run the `msg` module against an
 # in-memory fabric.
-lazyos = ["dep:lazyos-sys"]
+lazyos = ["dep:lazyos-sys", "dep:eventring"]
 
 [dependencies]
 # Pinned exactly (supply chain): a Rhai bump is a reviewed change to this line
@@ -43,6 +43,9 @@ libmessenger = { path = "../messenger" }
 # The tests also cross-check the schema-driven codec against the compiled
 # codecs: what one encodes, the other must decode.
 messenger-generated = { path = "../generated" }
+# The event ring a topic subscription is delivered through (shared with the
+# broker and every other subscriber runtime).
+eventring = { path = "../eventring", optional = true }
 # Every native syscall, shared with the native runtime and the xui apps
 # (issue #666): the gate's Messenger ops and the registry helpers.
 lazyos-sys = { path = "../lazyos-sys", features = ["parcel"], optional = true }

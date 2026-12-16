@@ -25,7 +25,8 @@ use core::panic::PanicInfo;
 use user::trace;
 
 use user::messenger::timed as api;
-use user::messenger::{self, errno, registry, wait, Error};
+use user::messenger::waitset::WaitSet;
+use user::messenger::{self, errno, registry, Error};
 use user::sys;
 
 #[path = "timed/demo.rs"]
@@ -84,6 +85,9 @@ fn run() -> messenger::Result<()> {
     let mut announced = false;
     let mut rung = false;
     let mut net_rung = false;
+    // The service endpoint, then the two subscriptions once they exist.
+    let mut waits = WaitSet::new()?;
+    waits.add_endpoint(server, SERVER_TOKEN)?;
     loop {
         housekeeping(
             &mut state,
@@ -98,35 +102,19 @@ fn run() -> messenger::Result<()> {
         let deadline = [
             state.next_wake(),
             ntp.next_wake(),
+            state.retry_at(),
+            ntp.retry_at(),
             demo.running().then(|| sys::clock() + DEMO_TICKS),
         ]
         .into_iter()
         .flatten()
         .min();
-        // The service endpoint is bit 0; each doorbell that exists follows.
-        let mut endpoints = [server; 3];
-        let mut count = 1;
-        let mut confd_bit = None;
-        let mut net_bit = None;
-        if let Some(bell) = state.bell() {
-            endpoints[count] = bell;
-            confd_bit = Some(count);
-            count += 1;
-        }
-        if let Some(bell) = ntp.bell() {
-            endpoints[count] = bell;
-            net_bit = Some(count);
-            count += 1;
-        }
-        let ready = match wait::wait_any(&endpoints[..count], 0, deadline) {
-            Ok(ready) => ready,
-            Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
-        let rang = |bit: Option<usize>| bit.is_some_and(|bit| ready & (1 << bit) != 0);
-        rung = rang(confd_bit);
-        net_rung = rang(net_bit);
-        if ready & 1 == 0 {
+        state.watch(&mut waits, CONFD_TOKEN);
+        ntp.watch(&mut waits, NET_TOKEN);
+        let ready = waits.wait_mask(deadline)?;
+        rung = ready & 1 << CONFD_TOKEN != 0;
+        net_rung = ready & 1 << NET_TOKEN != 0;
+        if ready & 1 << SERVER_TOKEN == 0 {
             continue;
         }
         match server.recv_with(&mut buffer, Some(messenger::EXPIRED_DEADLINE)) {
@@ -142,7 +130,13 @@ fn run() -> messenger::Result<()> {
     }
 }
 
-/// Which doorbells rang for this wakeup.
+/// The loop's wait-set tokens: requests, the `confd` change subscription,
+/// the network address subscription.
+const SERVER_TOKEN: u64 = 0;
+const CONFD_TOKEN: u64 = 1;
+const NET_TOKEN: u64 = 2;
+
+/// Which subscriptions the wait reported for this wakeup.
 struct Rung {
     /// A `confd` change notification is waiting.
     confd: bool,

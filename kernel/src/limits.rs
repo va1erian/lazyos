@@ -252,7 +252,7 @@ pub fn scratch_max() -> u64 {
 pub const WAITSET_ITEMS: usize = 1024;
 /// Wait sets one task may hold (issue #1047): a UI thread needs one, an
 /// `epoll` program one per instance.
-pub const WAITSETS_PER_TASK: usize = 16;
+pub const WAITSETS_PER_TASK: usize = 64;
 
 /// Items one wait set may hold ([`WAITSET_ITEMS`]).
 pub fn waitset_items() -> usize {

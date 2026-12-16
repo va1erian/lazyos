@@ -1,9 +1,13 @@
 # Event rings and wait sets: delivery without polling
 
-Design note for issue #1047. Status: **E0 and E1 built** (notification
+Design note for issue #1047. Status: **E0, E1 and E3 built** (notification
 objects, the MIDL `Notify` field, wait sets, the kernel's doorbells as
 notifications: `kernel/src/ipc/notify.rs`, `kernel/src/ipc/waitset/`,
-`libs/lazyos-sys/src/msg/waitset.rs`); E2 to E5 are still to come.
+`libs/lazyos-sys/src/msg/waitset.rs`; event rings: `libs/eventring`, the
+broker's `libs/topicsbroker` and `messengerd/sink.rs`, and every subscriber
+runtime: `user::central`, xui's `fabric`, Rhai's `msg::subscribe`). The
+topic doorbell, `NextEvent` and the drain polls are gone; E2, the rest of E4
+and E5 are still to come.
 It replaces the topic doorbell (`Bell`, [`../messenger.md`](../messenger.md)
 section 7.2.1), the one-shot `wait_any` op ([wait-any.md](wait-any.md)) and
 the system-wide `epoll` wake ([wait-signals.md](wait-signals.md)) with three
@@ -160,7 +164,7 @@ no edge-triggered or one-shot mode; `EPOLLET` and `EPOLLONESHOT` (piece 4)
 are emulated in the `epoll` layer on top.
 
 **Limits and metering.** Items per set and sets per process come from
-`kernel/src/limits.rs` (start with 1024 items and 16 sets, charged to the
+`kernel/src/limits.rs` (1024 items and 64 sets, charged to the
 process like handles). A watcher entry is allocated at `add`, never on the
 wake path. Closing a source removes its watchers; closing the set removes
 its items from every source. A wait never allocates.
@@ -189,20 +193,23 @@ single-consumer ring in a `Buffer` it creates, with `messengerd` as the
 producer:
 
 ```text
-Subscribe(filter, qos, ring: Ring<Events>, notify: Notify) -> (subscription: U64)
+Subscribe(filter, qos, depth, events: Ring<Events>, notify: Notify) -> (subscription: U64)
 Kick(subscription: U64) -> () oneway
 ring Events : events producer=server doorbell=notify
 ```
 
-**Layout `events`.** The `frames` layout of `libs/framering` generalised:
-the header already records `slot_bytes`; the subscriber picks it (256 B to
-4 KiB) and the slot count (16 to 256) at subscribe time. A slot holds the
-event's sequence number, flags, topic length, topic and payload. The header
-keeps `head` (producer), `tail` (consumer), `armed` (consumer wants a wake)
-and a new `stalled` flag (producer has events it could not place). All of
-`framering`'s hostile-peer rules carry over: each side keeps its own index in
-private memory, reads the peer's index and every length exactly once, and
-poisons the ring on a nonsense value.
+**Layout `events`** (`libs/eventring`, as built). A 4 KiB header page, then a
+byte ring whose capacity is a power of two from 16 KiB to 1 MiB (16 KiB by
+default) recorded in the header. A record is a 24-byte header (sequence,
+publisher, flags, topic and payload lengths), the topic and the payload,
+8-aligned, and may wrap. The header keeps `head` (producer), `tail`
+(consumer), `armed` (consumer wants a wake) and `stalled` (producer has
+events it could not place), each on its own cache line. The hostile-peer
+rules of `libs/framering` carry over: each side keeps its own index in
+private memory, reads the peer's index and every length exactly once, copies
+a record out before it is used, and poisons the ring on a nonsense value.
+Variable-length records instead of fixed slots let one 16 KiB ring hold
+hundreds of small events or one large one without an oversize path.
 
 **Delivery.** The broker keeps its per-subscription queue and applies QoS,
 filters and budgets there, unchanged. After each turn it moves what fits from
@@ -216,11 +223,9 @@ reads slots until `tail == head`, arms, and checks once more before parking
 draining, it clears it and sends one `Kick`; the broker refills on that turn.
 A drain is zero syscalls; a burst is one wake and at most one `Kick`.
 
-**Events larger than a slot.** The broker writes a slot with the `OVERSIZE`
-flag and the sequence number only; the subscriber fetches the body with
-`NextEvent(subscription, sequence)`, the one place a pull remains. Events are
-capped by `MAX_PARCEL_BYTES` (1 MiB) as today; most topics are well under a
-slot.
+**Large events.** A published payload is capped at half the smallest ring
+(`MAX_PAYLOAD`, 8 KiB with its topic), so every event fits once the ring is
+drained and there is no pull path left: `NextEvent` is deleted.
 
 **Commit.** An event leaves the broker's queue when it is written into the
 ring; the consumer's `tail` only frees ring slots. Delivery stays at most
@@ -228,17 +233,21 @@ once, as section 7.2 says.
 
 **Death and reaping.** A `notify_signal` that returns `EPIPE` tells the
 broker the subscriber is gone; it unsubscribes and returns the tenant's
-budget at once (problem 6). A subscriber that never arms is never signalled
-and costs the broker one ring write per event.
+budget at once (problem 6). A subscriber that never arms is never signalled,
+so after each turn the broker probes one subscription in turn with a
+zero-bit signal (`Broker::probe`), which wakes nobody but fails once the
+waiter is gone: a dead subscriber of a quiet topic is reaped within one round
+of the table.
 
 **Memory.** The ring is the subscriber's memory, charged to it like any
-buffer, not to the broker's tenant budget. The default (16 slots of 1 KiB plus
-the header page) is 20 KiB per subscription; a tenant's 32 subscriptions cost
-640 KiB at most.
+buffer, not to the broker's tenant budget. The default (16 KiB plus the
+header page) is 20 KiB per subscription; a tenant's 32 subscriptions cost
+640 KiB at most. The broker maps every ring it writes, which is why the
+kernel's per-process buffer and handle tables grew (`limits.md`).
 
-**What it replaces.** The `Bell` method and its channel, `rung`, the
-drain-by-poll loop in `user::central::Feed` and `xui_app::fabric::Follow`.
-`NextEvent` stays only as the oversize fetch. Clients reach the
+**What it replaced.** The `Bell` method and its channel, `rung`, the
+drain-by-poll loop in `user::central::Feed` and `xui_app::fabric::Follow`,
+and `NextEvent`. Clients reach the
 broker for control calls only (subscribe, unsubscribe, publish, `Kick`), so
 the shared 64-deep channel stops being on the delivery path (problem 2).
 
@@ -321,10 +330,6 @@ Userspace:
 E0 to E2 are kernel work and get the stronger review AGENTS.md asks for (lock
 order, interrupts-off stretches, user pointer validation, resource
 exhaustion). E3 and E4 can proceed in parallel once E1 exists.
-
-Until E3 lands, two stopgaps close problem 1: clear `rung` when a pulled
-event's reply fails delivery, and have the broker answer a poll that finds
-nothing with an explicit empty event.
 
 ## Open questions
 

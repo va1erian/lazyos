@@ -90,8 +90,9 @@ pub fn notify_create() -> Result<(u64, u64), i64> {
 }
 
 /// OR `bits` into the word of the object whose signal end is `handle`.
-/// `-EPIPE` once nobody holds its wait end; `-EINVAL` for no bits or
-/// [`NOTIFY_PEER_GONE`].
+/// `-EPIPE` once nobody holds its wait end; `-EINVAL` for
+/// [`NOTIFY_PEER_GONE`]. No bits is a probe: it wakes nobody and still
+/// reports `-EPIPE` for a gone waiter.
 pub fn notify_signal(handle: u64, bits: u64) -> Result<(), i64> {
     let args = MsgArgs {
         handle,

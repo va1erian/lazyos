@@ -246,18 +246,18 @@ fn a_method_page_shows_signature_spellings_and_flags() {
         .iter()
         .any(|(l, t)| *l == "invoke" && t.contains("invoke(\"Get\", [path])")));
 
-    let ready = catalog
-        .get(&NodeId::method("os.lazy.messenger.topics.bell.v1", "Ready"))
+    let kick = catalog
+        .get(&NodeId::method("os.lazy.messenger.topics.v1", "Kick"))
         .unwrap();
-    let blocks = docs::blocks(&catalog, ready);
+    let blocks = docs::blocks(&catalog, kick);
     assert!(blocks
         .iter()
         .any(|b| matches!(b, Block::Chips(c) if c.iter().any(|c| c.text.starts_with("one-way")))));
-    let bell = schema::interface("os.lazy.messenger.topics.bell.v1").unwrap();
-    let spellings = docs::spellings(bell, bell.method("Ready").unwrap());
+    let topics = schema::interface("os.lazy.messenger.topics.v1").unwrap();
+    let spellings = docs::spellings(topics, topics.method("Kick").unwrap());
     assert!(spellings
         .iter()
-        .any(|s| s.code.contains("invoke_oneway(\"Ready\"")));
+        .any(|s| s.code.contains("invoke_oneway(\"Kick\"")));
 }
 
 #[test]

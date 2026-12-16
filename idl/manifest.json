@@ -2545,7 +2545,22 @@
         "name": "Subscribe",
         "id": 6992035,
         "oneway": false,
-        "deadline_ms": 500
+        "deadline_ms": 500,
+        "objects": [
+          {
+            "name": "events",
+            "kind": "rings",
+            "index": 0,
+            "rings": [
+              "Events"
+            ]
+          },
+          {
+            "name": "notify",
+            "kind": "notify",
+            "index": 1
+          }
+        ]
       },
       {
         "name": "Unsubscribe",
@@ -2554,11 +2569,9 @@
         "deadline_ms": 5000
       },
       {
-        "name": "NextEvent",
-        "id": 1278354512,
-        "oneway": false,
-        "deadline_ms": 5000,
-        "retry": "safe"
+        "name": "Kick",
+        "id": 754690623,
+        "oneway": true
       },
       {
         "name": "ListTopics",
@@ -2580,20 +2593,6 @@
         "oneway": false,
         "deadline_ms": 5000,
         "retry": "safe"
-      },
-      {
-        "name": "Bell",
-        "id": 1766698328,
-        "oneway": false,
-        "deadline_ms": 5000,
-        "objects": [
-          {
-            "name": "bell",
-            "kind": "channel",
-            "index": 0,
-            "interface": "os.lazy.messenger.topics.bell.v1"
-          }
-        ]
       }
     ],
     "topics": [
@@ -2625,21 +2624,17 @@
         "subscribe_permission": "subscribe:system/events/selftest/forbidden"
       }
     ],
+    "rings": [
+      {
+        "name": "Events",
+        "layout": "events",
+        "producer": "server",
+        "doorbell": "notify"
+      }
+    ],
     "services": [
       "os.lazy.messenger.topics"
     ]
-  },
-  {
-    "interface": "os.lazy.messenger.topics.bell.v1",
-    "interface_id": "0xd4c79d9b36918ea0",
-    "methods": [
-      {
-        "name": "Ready",
-        "id": 197800596,
-        "oneway": true
-      }
-    ],
-    "topics": []
   },
   {
     "interface": "os.lazy.messenger.topics.publish.v1",

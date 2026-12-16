@@ -26,7 +26,7 @@ fn threads_of_one_app_share_one_subscription_budget() {
     let mut broker = B::new();
     let mut taken = 0;
     for slot in 0..4 * TENANT_SUBSCRIPTIONS as u64 {
-        match broker.subscribe(thread(slot), filter("a"), Qos::Latest) {
+        match broker.try_sub(thread(slot), filter("a"), Qos::Latest) {
             Ok(_) => taken += 1,
             Err(why) => assert_eq!(why, Refusal::Busy),
         }
@@ -34,8 +34,8 @@ fn threads_of_one_app_share_one_subscription_budget() {
     assert_eq!(taken, TENANT_SUBSCRIPTIONS);
     assert_eq!(broker.owned_by(&thread(0).tenant), TENANT_SUBSCRIPTIONS);
     // Another app and a platform task are untouched.
-    assert!(broker.subscribe(app(1), filter("a"), Qos::Latest).is_ok());
-    assert!(broker.subscribe(sys(1), filter("a"), Qos::Latest).is_ok());
+    assert!(broker.try_sub(app(1), filter("a"), Qos::Latest).is_ok());
+    assert!(broker.try_sub(sys(1), filter("a"), Qos::Latest).is_ok());
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn threads_of_one_app_share_one_byte_budget() {
     let mut broker = B::new();
     for slot in 0..16u64 {
         let id = broker
-            .subscribe(thread(slot), filter("#"), Qos::Buffered(64))
+            .try_sub(thread(slot), filter("#"), Qos::Buffered(64))
             .expect("subscribe");
         assert!(id > 0);
     }
@@ -70,7 +70,7 @@ fn threads_of_one_app_share_one_byte_budget() {
     // Its neighbours' queues still have room: the app did not drain the pool.
     let neighbour = app(2);
     let id = broker
-        .subscribe(neighbour, filter("t/#"), Qos::Latest)
+        .try_sub(neighbour, filter("t/#"), Qos::Latest)
         .unwrap();
     broker
         .publish("t/after", sys(1), vec![1u8; 8192], false)
@@ -92,7 +92,7 @@ fn platform_keeps_its_rows_when_apps_have_filled_theirs() {
     for label in 0..64u64 {
         for n in 0..TENANT_SUBSCRIPTIONS.max(TENANT_RETAINED) {
             let client = app(label);
-            let _ = broker.subscribe(client, filter("a"), Qos::Latest);
+            let _ = broker.try_sub(client, filter("a"), Qos::Latest);
             let _ = broker.publish(&format!("a{label}/{n}"), client, vec![1], true);
         }
     }
@@ -102,7 +102,7 @@ fn platform_keeps_its_rows_when_apps_have_filled_theirs() {
     );
     assert_eq!(broker.retained.len(), MAX_TOPICS - SYSTEM_TOPIC_RESERVE);
     assert_eq!(
-        broker.subscribe(app(999), filter("a"), Qos::Latest),
+        broker.try_sub(app(999), filter("a"), Qos::Latest),
         Err(Refusal::NoRoom)
     );
     assert_eq!(
@@ -112,13 +112,13 @@ fn platform_keeps_its_rows_when_apps_have_filled_theirs() {
     // A platform task can still subscribe, and publish a new retained topic
     // that a late subscriber is replayed.
     broker
-        .subscribe(sys(1), filter("a"), Qos::Latest)
+        .try_sub(sys(1), filter("a"), Qos::Latest)
         .expect("platform subscribe");
     broker
         .publish("system/new", sys(1), vec![1], true)
         .expect("platform retained");
     let late = broker
-        .subscribe(sys(2), filter("system/new"), Qos::Latest)
+        .try_sub(sys(2), filter("system/new"), Qos::Latest)
         .unwrap();
     assert!(broker
         .subscriptions
@@ -150,7 +150,7 @@ fn a_task_that_reuses_a_slot_inherits_no_charges_and_no_subscriptions() {
     for n in 0..TENANT_SUBSCRIPTIONS {
         ids.push(
             broker
-                .subscribe(old, filter("a/#"), Qos::Buffered(64))
+                .try_sub(old, filter("a/#"), Qos::Buffered(64))
                 .unwrap(),
         );
         let _ = broker.publish(&format!("o/{n}"), old, vec![1u8; 8192], true);
@@ -160,19 +160,20 @@ fn a_task_that_reuses_a_slot_inherits_no_charges_and_no_subscriptions() {
     assert_eq!(broker.bytes_of(&new.tenant), 0);
     assert_eq!(broker.owned_by(&new.tenant), 0);
     assert_eq!(broker.headroom(new.tenant), TENANT_BYTES);
-    assert!(broker.subscribe(new, filter("n"), Qos::Latest).is_ok());
+    assert!(broker.try_sub(new, filter("n"), Qos::Latest).is_ok());
     assert!(broker.publish("n/x", new, vec![1], true).is_ok());
-    // ...and cannot pull, ring or remove what the old one left.
-    assert_eq!(broker.pull(ids[0], new, true, None), Err(Refusal::NotOwner));
-    assert_eq!(broker.set_bell(ids[0], new, 1), Err(Refusal::NotOwner));
+    // ...and cannot kick or remove what the old one left.
+    assert_eq!(broker.kick(ids[0], new), Err(Refusal::NotOwner));
     assert_eq!(broker.remove(ids[0], new), Err(Refusal::NotOwner));
     // A platform task in that slot is a third identity as well.
     assert_eq!(broker.remove(ids[0], sys(5)), Err(Refusal::NotOwner));
-    // The old tenant's own leftovers are cleaned the way messengerd does it
-    // (the bell's EPIPE), and its budget comes back.
-    for id in ids {
-        broker.reap(id);
+    // The old task exited, closing its notifications: the next event finds
+    // each one gone, and its budget comes back.
+    for id in &ids {
+        broker.ring(*id).0.borrow_mut().alive = false;
     }
+    broker.publish("a/x", sys(1), vec![1], false).unwrap();
+    broker.fill();
     assert_eq!(broker.owned_by(&old.tenant), 0);
     broker.audit().unwrap();
 }

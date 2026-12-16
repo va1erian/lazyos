@@ -19,10 +19,6 @@ pub const SYSTEM_TOPIC_RESERVE: usize = 256;
 pub const TENANT_SUBSCRIPTIONS: usize = 32;
 /// The same for one platform task.
 pub const SYSTEM_TENANT_SUBSCRIPTIONS: usize = 64;
-/// Largest number of parked `NextEvent` transactions: one per subscription
-/// at most (a new pull replaces its own stale entry), so a parked pull is
-/// never refused for want of a slot.
-pub const MAX_PENDING: usize = MAX_SUBSCRIPTIONS;
 /// Bytes the broker holds for retained values and queued events together.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Of [`MAX_BYTES`], what only platform tasks may use.

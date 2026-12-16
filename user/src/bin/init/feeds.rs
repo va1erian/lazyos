@@ -7,14 +7,13 @@
 //!   autostart (`provisioning.rs`).
 //!
 //! Each is a [`central::Feed`]: the generated typed subscription, so nothing
-//! here decodes a payload. Their doorbells are what the supervisor's loop
-//! parks on beside its requests ([`Feeds::endpoints`]): an idle `init` does
-//! not wake for them, and a record is read before the requests queued behind
-//! it (the bell rings inside the publish, before its publisher can send
-//! anything else). `messengerd` is a child of this supervisor, so the feeds
-//! are made when it serves (the `Ready` that wakes the loop);
-//! [`Feeds::next_retry`] is the one timed wake until then, and again for a
-//! feed the broker was too busy to answer.
+//! here decodes a payload. Their notifications sit in the supervisor's wait
+//! set beside its requests ([`Feeds::watch`]): an idle `init` does not wake
+//! for them, and a record is read before the requests queued behind it (the
+//! broker writes it into the ring before it answers its publisher, who can
+//! send nothing else first). `messengerd` is a child of this supervisor, so
+//! the feeds are made when it serves (the `Ready` that wakes the loop);
+//! [`Feeds::next_retry`] is the one timed wake until then.
 //!
 //! The publisher of every record is checked against the running manifest row
 //! it must be (the event carries the kernel-stamped task slot), as the
@@ -24,24 +23,25 @@ use alloc::vec::Vec;
 
 use user::central::Feed;
 use user::messenger::pkgd::PkgEvent;
-use user::messenger::{logind, pkgd, Endpoint};
+use user::messenger::waitset::WaitSet;
+use user::messenger::{logind, pkgd};
 use user::{sys, trace};
 
 use super::service::Service;
 
-/// Ticks (100 Hz) the last pull of [`Feeds::catch_up`] waits for a record.
-const CATCH_UP_TICKS: u64 = 3;
 /// Ticks (100 Hz) [`Feeds::catch_up`] waits for the record of the session a
 /// `Launch` names: the wait ends when it arrives, so this only bounds a
 /// broker that lost it. Below `logind`'s shell launch deadline (10 s), so a
 /// refusal still reaches it.
 const OWNER_WAIT_TICKS: u64 = 300;
 
-/// The three feeds and the bits their doorbells have in the loop's wait mask.
+/// The three feeds and the bits their notifications have in the loop's wait
+/// mask.
 pub(super) struct Feeds {
     session: Feed<logind::wire::LoginSession>,
     end: Feed<logind::wire::LoginEnd>,
     provision: Feed<PkgEvent>,
+    /// Each feed's bit in the wait mask (its token's), 0 while unwatched.
     bits: [u64; 3],
 }
 
@@ -55,9 +55,7 @@ impl Feeds {
         }
     }
 
-    /// The tick the loop must wake at: to make the feeds still missing, or to
-    /// read again one the broker was too busy to answer (its bell will not
-    /// ring for it; [`Feed::next_retry`]).
+    /// The tick the loop must wake at to make the feeds still missing.
     pub(super) fn next_retry(&self) -> Option<u64> {
         [
             self.session.next_retry(),
@@ -76,35 +74,35 @@ impl Feeds {
         self.provision.ensure();
     }
 
-    /// The doorbells to park on beside the loop's own endpoints, which take
-    /// the first `first_bit` bits of the wait mask.
-    pub(super) fn endpoints(&mut self, first_bit: u32) -> Vec<Endpoint> {
-        let bells = [self.session.bell(), self.end.bell(), self.provision.bell()];
-        let mut parked = Vec::new();
-        let mut bit = first_bit;
-        for (slot, bell) in self.bits.iter_mut().zip(bells) {
-            *slot = 0;
-            if let Some(bell) = bell {
-                *slot = 1 << bit;
-                bit += 1;
-                parked.push(bell);
-            }
+    /// Keep the loop's wait set watching each feed's notification, under
+    /// tokens `first_token..first_token + 3` ([`Feed::watch`]).
+    pub(super) fn watch(&mut self, set: &mut WaitSet, first_token: u64) {
+        let watched = [
+            self.session.watch(set, first_token),
+            self.end.watch(set, first_token + 1),
+            self.provision.watch(set, first_token + 2),
+        ];
+        for (index, on) in watched.into_iter().enumerate() {
+            self.bits[index] = if on {
+                1 << (first_token + index as u64)
+            } else {
+                0
+            };
         }
-        parked
     }
 
     /// Read the login feeds for a `Launch` into `session`, whose owner is not
     /// known yet: the session feed until its record arrives (at most
     /// [`OWNER_WAIT_TICKS`]), then the end feed to its end. `logind` publishes
-    /// the session record and then sends the `Launch`, but the broker rings
-    /// its bell only after it answered the publisher, so the request can be
-    /// here before the record, and on a slow or loaded machine well before
-    /// it; a feed not made yet (its last attempt failed) is made now, and
-    /// its retained replay holds the record. Returns the sessions that ended.
+    /// the session record and then sends the `Launch`; the broker wrote the
+    /// record into the ring before it answered that publish, so it is
+    /// normally there to read. A feed not made yet (its last attempt failed)
+    /// is made now, and its retained replay holds the record. Returns the
+    /// sessions that ended.
     ///
-    /// Only `logind`'s own request (`from_logind`) earns the long wait: it
-    /// just published the record. Any other caller gets the old short pull,
-    /// so a launch into an ended or unknown session cannot stall the
+    /// Only `logind`'s own request (`from_logind`) earns the wait: it just
+    /// published the record. Any other caller only reads what is there, so
+    /// a launch into an ended or unknown session cannot stall the
     /// supervisor.
     pub(super) fn catch_up(
         &mut self,
@@ -114,7 +112,7 @@ impl Feeds {
     ) -> Vec<u64> {
         let mut ended = Vec::new();
         if !from_logind {
-            self.session.drain_waiting(CATCH_UP_TICKS, |event| {
+            self.session.drain(false, |event| {
                 super::sessions::observe_session(
                     services,
                     event.publisher,
@@ -145,7 +143,7 @@ impl Feeds {
                 trace::Channel::Init,
                 "LAUNCH:OWNER:UNKNOWN session={session} feed={made} ticks={waited}"
             );
-        } else if waited > CATCH_UP_TICKS {
+        } else if waited > 0 {
             trace::line!(
                 trace::Channel::Init,
                 "LAUNCH:OWNER:LATE session={session} ticks={waited}"
@@ -155,9 +153,9 @@ impl Feeds {
         ended
     }
 
-    /// The end feed read to its end, the last pull waiting a few ticks.
+    /// The end feed read to its end.
     fn drain_end(&mut self, services: &[Service], ended: &mut Vec<u64>) {
-        self.end.drain_waiting(CATCH_UP_TICKS, |event| {
+        self.end.drain(false, |event| {
             if let Some(session) =
                 super::sessions::observe_end(services, event.publisher, &event.value)
             {
@@ -166,12 +164,11 @@ impl Feeds {
         });
     }
 
-    /// [`Feeds::catch_up`] for the end feed alone, the last pull waiting one
-    /// tick: for the login screen's `Launch`, which follows a logout's
-    /// `login/end`.
+    /// [`Feeds::catch_up`] for the end feed alone: for the login screen's
+    /// `Launch`, which follows a logout's `login/end`.
     pub(super) fn catch_up_end(&mut self, services: &[Service]) -> Vec<u64> {
         let mut ended = Vec::new();
-        self.end.drain_waiting(1, |event| {
+        self.end.drain(false, |event| {
             if let Some(session) =
                 super::sessions::observe_end(services, event.publisher, &event.value)
             {
@@ -181,10 +178,10 @@ impl Feeds {
         ended
     }
 
-    /// Read what rang (`ready` is the wait's mask; `0` reads only the feeds
-    /// just made; `now` reads the login feeds whatever rang, for a pass that
-    /// is about to serve a request, see [`Feed::drain_now`]) and let each record's reader act on it. Returns the
-    /// sessions that ended (a logout), whose tasks the caller must end.
+    /// Read every feed's ring (`ready` is the wait's mask: a feed whose
+    /// token is in it has its notification taken first) and let each
+    /// record's reader act on it. Returns the sessions that ended (a
+    /// logout), whose tasks the caller must end.
     pub(super) fn drain(&mut self, services: &[Service], ready: u64) -> Vec<u64> {
         let mut ended = Vec::new();
         self.session.drain(ready & self.bits[0] != 0, |event| {

@@ -66,9 +66,10 @@ pub fn notify_word() -> Result<(), String> {
     check!(take(false) == Ok(0b101), "take lost bits");
     check!(take(false) == Ok(0), "take did not clear the word");
     check!(
-        objects::notify_signal(signal, 0) == Err(errno::EINVAL),
-        "no bits was accepted"
+        objects::notify_signal(signal, 0) == Ok(()),
+        "a probe with no bits was refused"
     );
+    check!(take(true) == Ok(0), "a probe set bits");
     check!(
         objects::notify_signal(signal, PEER_GONE) == Err(errno::EINVAL),
         "the reserved bit was accepted"
@@ -135,6 +136,10 @@ pub fn notify_peer_gone() -> Result<(), String> {
     check!(
         objects::notify_signal(signal, 1) == Err(errno::EPIPE),
         "a signal with no waiter did not fail with EPIPE"
+    );
+    check!(
+        objects::notify_signal(signal, 0) == Err(errno::EPIPE),
+        "a probe did not find the waiter gone"
     );
     objects::close_handle(signal).map_err(|e| format!("close: {e}"))?;
     check!(notify::live() == before, "the object outlived its ends");

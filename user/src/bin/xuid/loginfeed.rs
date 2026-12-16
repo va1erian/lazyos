@@ -55,7 +55,7 @@ impl LoginFeed {
         }
         self.next_poll = now + POLL_TICKS;
         self.feed.ensure();
-        self.feed.drain_rung(|event| {
+        self.feed.drain(false, |event| {
             if event.value.state == EXITED {
                 ended.extend(
                     event

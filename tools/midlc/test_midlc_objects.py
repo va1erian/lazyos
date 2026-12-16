@@ -291,8 +291,9 @@ class RepositoryTests(unittest.TestCase):
                     ("events", "channel", "os.lazy.net.wifi.hw.v1")
                 ],
                 ("os.lazy.audio.v1", "AttachRing"): [("ring", "rings", None)],
-                ("os.lazy.messenger.topics.v1", "Bell"): [
-                    ("bell", "channel", "os.lazy.messenger.topics.bell.v1")
+                ("os.lazy.messenger.topics.v1", "Subscribe"): [
+                    ("events", "rings", None),
+                    ("notify", "notify", None),
                 ],
                 ("os.lazy.messenger.registry.v1", "Connected"): [
                     ("connection", "channel", "os.lazy.messenger.registry.v1")

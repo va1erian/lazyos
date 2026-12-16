@@ -782,6 +782,7 @@ pub const RING_SAMPLES: rings::RingDecl = rings::RingDecl {
     layout: rings::Layout::Stream,
     producer: rings::Side::Client,
     doorbell: None,
+    notify: None,
     advance: Some(METHOD_COMMIT),
 };
 

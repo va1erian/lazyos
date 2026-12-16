@@ -7,9 +7,8 @@
 //! deadline and polling the other. Nothing is received: take what is ready
 //! with [`Endpoint::poll_recv_with`] (or drain the raw bus), or finish a
 //! ready call with [`Endpoint::await_reply`], which then returns at once.
-//! A topic subscription takes part through its doorbell endpoint
-//! (`central::Subscription::bell`), or as the pending call of its
-//! outstanding `NextEvent` ([`WaitItem::Call`]).
+//! A topic subscription takes part through its notification in a wait set
+//! (`central::Subscription::watch`), not here.
 
 use super::endpoint::syscall;
 use super::types::{MsgArgs, MsgResult, Result};

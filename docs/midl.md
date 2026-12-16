@@ -205,6 +205,13 @@ or `... advance=<Method>`:
 * **Layout `stream`**: a byte ring whose position travels in calls. The
   producer reports how far it wrote with the **advance** method, whose reply
   says how far the consumer read (audio's `Commit`).
+* **Layout `events`**: variable-length records in a byte ring, with the
+  positions and the `armed` and `stalled` flags in a header page
+  (`libs/eventring`). Its `doorbell=` names a `Notify` **field**, not a
+  method: the producer signals that notification when it writes into an armed
+  ring, and the consumer sends a `oneway` method of its own (topics' `Kick`)
+  when it drained a stalled one. Topic subscriptions use it
+  (`ring Events : events producer=server doorbell=notify`).
 * **`producer`**: `client` (the side that sends the buffer) or `server`.
 
 `Ring<A, B>` is one shared buffer (a `Buffer` object with a layout) that
@@ -216,7 +223,9 @@ at most one. The compiler checks that:
 * every declared ring is carried by some method;
 * a `frames` ring the **server** produces comes with a `Channel` of the same
   interface in the same request, the path its doorbell travels back to the
-  client.
+  client;
+* an `events` ring comes with the `Notify` field its `doorbell=` names in
+  every request that carries it.
 
 ### Generated code
 

@@ -7,14 +7,15 @@
 
 use alloc::string::String;
 
-use libmessenger::client::{CallError, Deadline, Errno};
+use libmessenger::client::{CallError, Errno};
 use messenger_generated::os_lazy_confd_v1 as confd_wire;
 use timezone::{Local, Zone, DEFAULT_ZONE, ZONE_KEY};
 use user::central::{Bus, Subscription};
 use user::messenger::confd::{
     connect, watch as watch_confd, Client as Confd, ClientError, StoreError, ValueClient,
 };
-use user::messenger::{errno, timed as api, Endpoint, Error};
+use user::messenger::waitset::WaitSet;
+use user::messenger::{errno, timed as api, Error};
 use user::sys;
 
 /// Ticks (100 Hz) between attempts to reach `confd` while it is unreachable.
@@ -32,8 +33,6 @@ pub(super) struct State {
     next_sync_try: u64,
     confd: Option<Confd>,
     watch: Option<Subscription>,
-    /// The watch's doorbell: rung when a change notification is waiting.
-    bell: Option<Endpoint>,
     bus: Option<Bus>,
     /// UTC second the next `time/tick` is due at.
     pub(super) next_tick: i64,
@@ -60,7 +59,6 @@ impl State {
             next_sync_try: 0,
             confd: None,
             watch: None,
-            bell: None,
             bus: None,
             next_tick: 0,
             announced: false,
@@ -83,20 +81,12 @@ impl State {
         match self.read_zone() {
             Ok(zone) => {
                 self.drop_watch();
-                let watched = self.confd.as_ref().and_then(|_| {
-                    let mut watch = watch_confd(&watch_filter()?).ok()?;
-                    // The doorbell is what wakes this service for a change.
-                    match watch.bell() {
-                        Ok(bell) => Some((watch, bell)),
-                        Err(_) => {
-                            let _ = watch.unsubscribe();
-                            None
-                        }
-                    }
-                });
-                if let Some((watch, bell)) = watched {
+                let watched = self
+                    .confd
+                    .as_ref()
+                    .and_then(|_| watch_confd(&watch_filter()?).ok());
+                if let Some(watch) = watched {
                     self.watch = Some(watch);
-                    self.bell = Some(bell);
                     self.synced = true;
                     sys::write_str(
                         "TIMED:CONFD:SYNC watching
@@ -124,9 +114,17 @@ impl State {
         }
     }
 
-    /// The watch's doorbell, to park on beside the service endpoint.
-    pub(super) fn bell(&self) -> Option<Endpoint> {
-        self.bell
+    /// The tick to read the change subscription again for a refused kick.
+    pub(super) fn retry_at(&self) -> Option<u64> {
+        self.watch.as_ref()?.retry_at()
+    }
+
+    /// Keep the service's wait set watching the `confd` change subscription
+    /// under `token`; whether it is watched.
+    pub(super) fn watch(&mut self, set: &mut WaitSet, token: u64) -> bool {
+        self.watch
+            .as_mut()
+            .is_some_and(|sub| sub.watched() || sub.watch(set, token).is_ok())
     }
 
     /// The tick the service must wake at with nothing else to wake it: the
@@ -140,21 +138,22 @@ impl State {
         Some(sync.map_or(tick, |sync| sync.min(tick)))
     }
 
-    /// Drain the `confd` change subscription when its bell `rung`; re-read
-    /// the zone on any event. The drain ends with an empty pull, which
-    /// re-arms the bell.
-    pub(super) fn poll_changes(&mut self, rung: bool) -> bool {
-        let Some(watch) = &self.watch else {
+    /// Read the `confd` change subscription's ring when the wait reported it
+    /// (`woke`); re-read the zone on any event. Reading it out arms the ring
+    /// for the next wake.
+    pub(super) fn poll_changes(&mut self, woke: bool) -> bool {
+        let Some(watch) = &mut self.watch else {
             return false;
         };
-        if !rung {
+        if woke {
+            watch.ready();
+        } else if watch.retry_at().is_none() {
             return false;
         }
-        watch.take_ring();
         let mut changed = false;
         let mut lost = false;
         loop {
-            match watch.recv(Deadline::Poll) {
+            match watch.try_next() {
                 Ok(Some(_)) => changed = true,
                 Ok(None) => break,
                 Err(_) => {
@@ -185,7 +184,6 @@ impl State {
 
     /// Release the change subscription at the broker, if any.
     fn drop_watch(&mut self) {
-        self.bell = None;
         if let Some(watch) = self.watch.take() {
             let _ = watch.unsubscribe();
         }

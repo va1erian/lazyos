@@ -32,6 +32,15 @@ def parse(text: str) -> midlc.Interface:
     return interfaces[0]
 
 
+EVENTS = """
+interface os.lazy.feed.v1 {
+    method Sub(filter: String, events: Ring<Events>, notify: Notify) -> (id: U64);
+    /// Events, broker to subscriber.
+    ring Events : events producer=server doorbell=notify;
+}
+"""
+
+
 class ParseTests(unittest.TestCase):
     def test_rings_and_their_object(self) -> None:
         nic = parse(NIC)
@@ -92,6 +101,24 @@ class ParseTests(unittest.TestCase):
         }
         """
         self.assertEqual(parse(text).rings[0].advance, "Commit")
+
+    def test_an_events_ring_is_woken_through_a_notify_field(self) -> None:
+        ring = parse(EVENTS).rings[0]
+        self.assertEqual((ring.layout, ring.producer, ring.doorbell), ("events", "server", "notify"))
+        rust = midlc.emit_rust(parse(EVENTS))
+        self.assertIn("layout: rings::Layout::Events,", rust)
+        self.assertIn("doorbell: None,", rust)
+        self.assertIn('notify: Some("notify"),', rust)
+
+    def test_an_events_ring_needs_its_notify_in_the_request(self) -> None:
+        for text, message in [
+            (EVENTS.replace(", notify: Notify", ""), "must carry a Notify parameter"),
+            (EVENTS.replace("notify: Notify", "bell: Notify"), "must carry a Notify parameter"),
+            (EVENTS.replace("doorbell=notify", "advance=Sub"), "names a doorbell= Notify field"),
+        ]:
+            with self.assertRaises(midlc.MidlError) as caught:
+                parse(text)
+            self.assertIn(message, str(caught.exception))
 
 
 class EmitTests(unittest.TestCase):

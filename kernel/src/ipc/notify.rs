@@ -171,9 +171,11 @@ pub fn add_wait_end(id: u64) -> Result<(), Error> {
 
 /// OR `bits` into `id`'s word. The watchers to mark when the word went from
 /// clear to set (empty otherwise): mark them with no lock held
-/// ([`crate::ipc::waitset::mark_all`]).
+/// ([`crate::ipc::waitset::mark_all`]). No bits is a probe: it changes and
+/// wakes nothing, and still fails with [`Error::NoWaiter`] once the waiter
+/// is gone, which is how a producer finds a dead consumer that never armed.
 pub fn signal(id: u64, bits: u64) -> Result<Marks, Error> {
-    if bits == 0 || bits & PEER_GONE != 0 {
+    if bits & PEER_GONE != 0 {
         return Err(Error::BadBits);
     }
     raise(id, bits, true)
@@ -193,7 +195,7 @@ fn raise(id: u64, bits: u64, need_waiter: bool) -> Result<Marks, Error> {
     }
     let was = object.pending;
     object.pending |= bits;
-    Ok(if was == 0 {
+    Ok(if was == 0 && bits != 0 {
         Marks::copy(&object.watchers)
     } else {
         Marks::none()

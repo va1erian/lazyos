@@ -6,10 +6,10 @@
 use alloc::vec::Vec;
 use user::trace;
 
-use libmessenger::client::Deadline;
 use messenger_generated::os_lazy_messenger_topics_v1 as topics_wire;
 use user::central::Bus;
 use user::messenger::wait::{wait_items, WaitItem, MAX_ENDPOINTS};
+use user::messenger::waitset::{Ready, WaitSet};
 use user::messenger::{self, errno, Endpoint, Error};
 use user::messenger_async::{Event, Selector};
 use user::sys;
@@ -124,9 +124,9 @@ fn many_check() -> Check {
     require("WAIT:MANY", last && drained == CALLS - 1)
 }
 
-/// Two endpoints and a topic subscription's doorbell in one wait: a publish
-/// wakes it on the subscription's bit only. Skipped when the image runs no
-/// topics broker (no `messengerd`).
+/// Two endpoints and a topic subscription's notification in one wait set:
+/// a publish wakes it on the subscription's token only. Skipped when the
+/// image runs no topics broker (no `messengerd`).
 fn topic_check() -> Check {
     let Ok(mut bus) = Bus::connect_waiting() else {
         trace::line!(trace::Channel::Async, "WAIT:TOPIC:SKIP");
@@ -135,23 +135,25 @@ fn topic_check() -> Check {
     let mut subscription = bus
         .subscribe(topics_wire::TOPIC_DEMO_WAITANY)
         .map_err(report)?;
-    let bell = subscription.bell().map_err(report)?;
     let (sender_a, inbox_a) = messenger::create_pair().map_err(report)?;
     let (sender_b, inbox_b) = messenger::create_pair().map_err(report)?;
+    let mut set = WaitSet::new().map_err(report)?;
+    set.add_endpoint(inbox_a, 0).map_err(report)?;
+    set.add_endpoint(inbox_b, 1).map_err(report)?;
+    set.add_notify(subscription.notify(), 2).map_err(report)?;
     bus.publish(topics_wire::TOPIC_DEMO_WAITANY, b"ping", false)
         .map_err(report)?;
-    let items = [
-        WaitItem::Endpoint(inbox_a),
-        WaitItem::Endpoint(inbox_b),
-        WaitItem::Endpoint(bell),
-    ];
-    let deadline = sys::clock() + 500;
-    let ready = wait_items(&items, 0, Some(deadline)).map_err(report)?;
-    subscription.take_ring();
-    let event = subscription.recv(Deadline::Poll).map_err(report)?;
+    let mut ready = [Ready::default(); 4];
+    let count = set
+        .wait(&mut ready, Some(sys::clock() + 500))
+        .map_err(report)?;
+    subscription.ready();
+    let event = subscription.try_next().map_err(report)?;
+    drop(set);
     close_all(&[sender_a, inbox_a, sender_b, inbox_b]);
     let _ = subscription.unsubscribe();
-    require("WAIT:TOPIC", ready == 0b100 && event.is_some())
+    let woke = count == 1 && ready[0].token == 2;
+    require("WAIT:TOPIC", woke && event.is_some())
 }
 
 /// Close every endpoint (best effort: the checks are done with them).

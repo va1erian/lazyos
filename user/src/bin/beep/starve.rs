@@ -44,7 +44,7 @@ pub(super) fn run() -> Result<String, String> {
     let mut bus = Bus::connect_waiting().map_err(|error| format!("no broker: {error:?}"))?;
     let topic = wire::name_system_audio_event(user::audio_events::MIXER_CARD)
         .map_err(|_| String::from("topic name"))?;
-    let sub = bus
+    let mut sub = bus
         .subscribe_with_qos(&topic, topics_client::Qos::Buffered(DEPTH))
         .map_err(|error| format!("subscribe: {error:?}"))?;
     let audio = connect()?;
@@ -58,12 +58,12 @@ pub(super) fn run() -> Result<String, String> {
     out.start().map_err(fail("start"))?;
     // Run dry: the mixer plays the tone out and finds nothing more.
     sys::sleep_ns(GAP_NS);
-    collect(&sub, stream, &mut seen)?;
+    collect(&mut sub, stream, &mut seen)?;
     write_tone(&mut out, 660, rate)?;
     out.finish().map_err(fail("drain"))?;
     let until = sys::clock() + SETTLE_TICKS;
     while sys::clock() < until {
-        collect(&sub, stream, &mut seen)?;
+        collect(&mut sub, stream, &mut seen)?;
         sys::nap();
     }
     let _ = sub.unsubscribe();
@@ -91,7 +91,11 @@ fn write_tone(out: &mut PlaybackStream, freq: u32, rate: u32) -> Result<(), Stri
 }
 
 /// Count every queued event of `stream`.
-fn collect(sub: &user::central::Subscription, stream: u32, seen: &mut Seen) -> Result<(), String> {
+fn collect(
+    sub: &mut user::central::Subscription,
+    stream: u32,
+    seen: &mut Seen,
+) -> Result<(), String> {
     while let Some(event) = sub
         .recv(Deadline::Poll)
         .map_err(|error| format!("next event: {error:?}"))?

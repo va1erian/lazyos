@@ -224,13 +224,6 @@ fn follow_sessions(state: &mut State) {
     end_sessions(state, ended);
 }
 
-/// [`follow_sessions`] for a decision a standing approval is about to make:
-/// the last pull waits a tick for a record the broker has not rung yet.
-fn follow_sessions_waiting(state: &mut State) {
-    let ended = state.sessions.ended_waiting(1);
-    end_sessions(state, ended);
-}
-
 fn end_sessions(state: &mut State, ended: Vec<u64>) {
     for session in ended {
         state.approvals.end_session(session);
@@ -342,9 +335,9 @@ fn request(
     let standing = op.class() == Class::View
         && state.approvals.holds(caller, now)
         && {
-            // The approval decides without a prompt, so no ended session's record
-            // may still be in flight (a request that prompts pays nothing).
-            follow_sessions_waiting(state);
+            // The approval decides without a prompt: read the records the
+            // broker wrote since the request was taken.
+            follow_sessions(state);
             state.approvals.holds(caller, now)
         }
         && {

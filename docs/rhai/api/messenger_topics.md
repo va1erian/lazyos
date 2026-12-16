@@ -7,8 +7,10 @@ section 7.2), served by `messengerd` as `os.lazy.messenger.topics`.
 
 Topics are hierarchical (`a/b/c`); a subscription filter may use `+` for one
 segment and a trailing `#` for the tail. `Publish` carries an opaque payload
-parcel (at most 8 KiB); `NextEvent` parks the caller until an event is
-queued or its deadline passes. Every call is checked against the
+parcel (at most 8 KiB). Events reach a subscriber through its own event
+ring (`Subscribe`), never through a call: the broker writes them into the
+ring and signals the subscriber's notification when it asked for a wake
+(`docs/architecture/event-rings-and-wait-sets.md`). Every call is checked against the
 kernel-stamped sender and, for `Publish`/`Subscribe`, against the kernel
 topic ACL (see `os.lazy.messenger.topics.publish.v1` and `.subscribe.v1`).
 Failures reply with a structured error field (id 15, errno-style code plus
@@ -45,31 +47,6 @@ Returns `matched`: `U64` (int).
 let result = sys::messenger_topics::publish(topic, payload, retained);
 ```
 
-### `subscribe(filter, qos, depth)`
-
-`Subscribe(filter: String, qos: U32, depth: U32) -> (subscription: U64)`
-
-Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-the queue depth for `Buffered` (clamped to 1..=64) and ignored by
-`Latest`, which keeps one. Retained values are replayed.
-One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
-whose reply cannot be delivered is rolled back, so a timeout leaks
-nothing.
-
-Arguments:
-
-| Name | IDL type | Script value |
-|---|---|---|
-| `filter` | `String` | string |
-| `qos` | `U32` | int |
-| `depth` | `U32` | int |
-
-Returns `subscription`: `U64` (int).
-
-```rhai
-let result = sys::messenger_topics::subscribe(filter, qos, depth);
-```
-
 ### `unsubscribe(subscription)`
 
 `Unsubscribe(subscription: U64) -> ()`
@@ -88,14 +65,12 @@ Returns `()`.
 let result = sys::messenger_topics::unsubscribe(subscription);
 ```
 
-### `next_event(subscription)`
+### `kick(subscription)`
 
-`NextEvent(subscription: U64) -> (event: Event)`
+`Kick(subscription: U64) -> () oneway`
 
-Wait for (or, with an expired deadline, poll) the next event of a
-subscription. Safe to resend: the broker pops an event only once its
-reply reached the caller, so a resent poll is served the same head
-again.
+The subscriber drained a ring the broker had marked stalled: write the
+events still queued behind it. Owner only; one per stall.
 
 Arguments:
 
@@ -103,10 +78,10 @@ Arguments:
 |---|---|---|
 | `subscription` | `U64` | int |
 
-Returns `event`: `Event` (map (`Event`)).
+One-way: the call returns `()` once the message is queued.
 
 ```rhai
-let result = sys::messenger_topics::next_event(subscription);
+let result = sys::messenger_topics::kick(subscription);
 ```
 
 ### `list_topics()`
@@ -151,14 +126,15 @@ Returns `()`.
 let result = sys::messenger_topics::ping();
 ```
 
-Not callable from a script (the request carries a kernel object): `Bell`.
+Not callable from a script (the request carries a kernel object): `Subscribe`.
 
 ## Types
 
 ### `Event`
 
-One delivered event: broker metadata plus the publisher's opaque payload
-parcel (still encoded).
+One event: broker metadata plus the publisher's opaque payload parcel
+(still encoded). The ring carries the same fields as a record
+(`libs/eventring`), not as this struct's encoding.
 
 | Name | IDL type | Script value |
 |---|---|---|
@@ -229,7 +205,7 @@ A string; the constants of this module are:
 
 ### `demo/waitany`
 
-`async_echo`'s wait-any check publishes here to ring a doorbell.
+`async_echo`'s wait-set check publishes here to wake a subscriber.
 
 Payload `Probe`, QoS `latest`.
 

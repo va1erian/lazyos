@@ -31,6 +31,7 @@ mod endpoint;
 mod message;
 mod types;
 pub mod wait;
+pub mod waitset;
 
 pub use endpoint::{
     bootstrap, create_pair, dropped_messages, fabric_stats, fabric_stats_with, Endpoint, Server,

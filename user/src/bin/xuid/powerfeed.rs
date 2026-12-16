@@ -73,7 +73,7 @@ impl PowerFeed {
         self.feed.ensure();
         let mut raised = false;
         self.feed
-            .drain_rung(|event| raised |= show(event.value.mode));
+            .drain(false, |event| raised |= show(event.value.mode));
         raised
     }
 }

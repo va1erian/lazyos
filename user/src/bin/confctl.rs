@@ -271,10 +271,8 @@ fn hex_digit(byte: u8) -> Option<u8> {
 fn watch(filter: &str) -> Result<(), String> {
     let mut subscription =
         wire::watch(filter).map_err(|error| format!("watch {filter}: {}", error.message()))?;
-    // A doorbell, though `recv` does not need one: `watch` ends only when it
-    // is killed, and the broker can reap a subscription only through its
-    // bell's closed far end (docs/messenger.md, budgets).
-    let _ = subscription.bell();
+    // `watch` ends only when it is killed: its notification closes with it,
+    // and the broker reaps the subscription at its next event.
     say(&format!("watching {filter}"));
     loop {
         match subscription.recv(Deadline::Never) {

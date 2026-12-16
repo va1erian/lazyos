@@ -190,7 +190,7 @@ fn wait_scan(
         Err(error) => return Err(text(error)),
     }
     match subscription {
-        Some(sub) => {
+        Some(mut sub) => {
             let _ = sub.recv(Deadline::ticks(SCAN_WAIT_TICKS));
             let _ = sub.unsubscribe();
         }
