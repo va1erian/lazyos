@@ -100,30 +100,30 @@ ends with `// arch-ok: <why>`. The `page` rule is a heuristic: apart from
 pointer or an offset, so that a driver's `1 << 12` flag or `0xfff` field mask
 is not a hit.
 
-The baseline at A0, by rule:
+The baseline by rule, at A0 and now:
 
-| Rule | What it matches | Hits |
-|---|---|---|
-| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 |
-| `crate` | The `x86_64` crate | 286 |
-| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 |
-| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 |
-| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 |
-| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 |
-| | **Total, in 364 files** | **1122** |
+| Rule | What it matches | A0 | A1 |
+|---|---|---|---|
+| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 |
+| `crate` | The `x86_64` crate | 286 | 118 |
+| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 |
+| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 |
+| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 |
+| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 |
+| | **Total** | **1122** in 364 files | **913** in 293 files |
 
 And by where they are:
 
-| Tree | Hits | Files | Removed by |
-|---|---|---|---|
-| `kernel/src/tests/` | 390 | 108 of 510 | Each stage, with the code it tests |
-| `kernel/src/task/` | 220 | 33 | A4 (traps, context switch, FPU), A5 (signal frames) |
-| `kernel/src/process/` | 128 | 19 | A4 (the native gate), A5 (the Linux ABI) |
-| The rest of `kernel/src/` | 139 | 59 | A1 (interrupt mask, time, CPU features), A6 (drivers) |
-| `tools/`, `build_support/` | 91 | 65 | A8 (the target table) |
-| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | A2 (page sizes), A6 (DMA), A8 (`lazyos-sys` raw calls) |
-| `kernel/src/mem/` | 52 | 20 | A2 (addresses), A3 (address space) |
-| `user/src/` | 12 | 9 | A8 (`user::entry!`) |
+| Tree | A0 hits | A0 files | A1 hits | A1 files | Removed by |
+|---|---|---|---|---|---|
+| `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | Each stage, with the code it tests |
+| `kernel/src/task/` | 220 | 33 | 204 | 23 | A4 (traps, context switch, FPU), A5 (signal frames) |
+| `kernel/src/process/` | 128 | 19 | 124 | 19 | A4 (the native gate), A5 (the Linux ABI) |
+| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | A6 (drivers, power, PAT), A3 (address space) |
+| `tools/`, `build_support/` | 91 | 65 | 91 | 65 | A8 (the target table) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | A2 (page sizes), A6 (DMA), A8 (`lazyos-sys` raw calls) |
+| `kernel/src/mem/` | 52 | 20 | 49 | 20 | A2 (addresses), A3 (address space) |
+| `user/src/` | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
 
 The lint cannot see a page size spelled another way, a `u64` that is really
 a virtual address, or a struct laid out for the x86-64 Linux ABI. The `null`
@@ -169,6 +169,26 @@ Nothing is meant to. Two things are not pure moves and were checked:
   window, which had no test before.
 - `refclock::pit_count` is `pit::count`, and `timer::probe_pit` is
   `pit::probe`.
+
+## What A1 changed in behaviour
+
+Nothing is meant to. Checked:
+
+- The seams inline. A test kernel built from the branch has no symbol from
+  `arch::irq` or `arch::time` at all, and `latency::window::open`
+  disassembles to `pushfq` (the `enabled` read), `sti; nop; cli` and
+  `rdtsc` in line. `irq::without` is written out (`save`, the body,
+  `restore`) instead of calling the `x86_64` crate's `without_interrupts`,
+  which is only `#[inline]`: a test build of the first A1 commit, which still
+  called it, kept two of its instances out of line.
+- `irq::save` skips the `cli` when interrupts are already off, where the
+  four hand-written pairs it replaced always issued it; the mask ends the
+  same either way.
+- `cpu::hw_random` asks `CPUID` once per boot for `RDSEED` and `RDRAND`,
+  where `entropy.rs` asked three times per reseed; under a hypervisor each
+  `CPUID` is an exit.
+- The AHCI and NVMe drivers' bring-up clock is `time::tsc_ns`, falling back
+  to `monotonic_ns`, the same arithmetic they spelled out.
 
 ## Perf baseline
 
