@@ -174,13 +174,18 @@ Nothing is meant to. Two things are not pure moves and were checked:
 
 Nothing is meant to. Checked:
 
-- The seams inline. A test kernel built from the branch has no symbol from
-  `arch::irq` or `arch::time` at all, and `latency::window::open`
+- The seams inline. The perf kernel built from the branch has no function
+  from `arch::irq`, `cpu::local` or `cpu::id`, and of `arch::time` only
+  `monotonic_ns`, called out of line from one site; `latency::window::open`
   disassembles to `pushfq` (the `enabled` read), `sti; nop; cli` and
   `rdtsc` in line. `irq::without` is written out (`save`, the body,
   `restore`) instead of calling the `x86_64` crate's `without_interrupts`,
   which is only `#[inline]`: a test build of the first A1 commit, which still
   called it, kept two of its instances out of line.
+- Moving the window code to `latency/` put `count_tick` (the timer ISR),
+  `restart` and `take_uncharged` (`schedule`) in another module from their
+  callers, and LLVM stopped inlining them; they are `#[inline]` now, and
+  `schedule` makes as many calls as on `main` (74 in the perf kernel).
 - `irq::save` skips the `cli` when interrupts are already off, where the
   four hand-written pairs it replaced always issued it; the mask ends the
   same either way.
