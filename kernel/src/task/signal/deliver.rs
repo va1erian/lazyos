@@ -310,7 +310,9 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     if let Some(nr) = restart {
         let frame = regs.get_or_insert_with(|| crate::arch::linux::syscall_context(result));
         rewind_unhandled(frame, nr);
-        result = nr;
+        // What the rewound frame returns with: the restored call's first
+        // register (the number on x86-64).
+        result = frame.ret();
     }
     if let Some(regs) = regs {
         crate::arch::linux::set_syscall_context(&regs);
@@ -321,9 +323,9 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     result
 }
 
-/// Point the frame back at the `syscall` instruction (two bytes before the
-/// resume address) with the call's number in `rax`, so the call runs again
-/// with its original arguments.
+/// Point the frame back at the syscall instruction with the call's number
+/// and arguments restored (`UserContext::restart_syscall`), so the call runs
+/// again as it was issued.
 pub fn rewind_unhandled(frame: &mut UserContext, nr: u64) {
     frame.restart_syscall(nr);
 }

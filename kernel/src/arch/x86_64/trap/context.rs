@@ -166,6 +166,16 @@ impl UserContext {
 
     /// Issue the interrupted syscall `nr` again on resume: back over the
     /// `syscall` instruction (two bytes, `0f 05`) with the number restored.
+    /// On x86-64 the result register is the number's (`rax`), so [`ret`]
+    /// reads `nr` afterwards, which the return path then loads.
+    ///
+    /// A backend whose return register is also the first argument (aarch64's
+    /// `x0`, riscv64's `a0`) must instead put back the argument registers
+    /// as the call entered with them, as Linux keeps `orig_x0`: the result
+    /// has overwritten that register by now. Its gate captures them at entry
+    /// where `arch::linux::syscall_context` reads the context.
+    ///
+    /// [`ret`]: Self::ret
     #[inline]
     pub fn restart_syscall(&mut self, nr: u64) {
         /// `syscall` is two bytes (`0f 05`).
