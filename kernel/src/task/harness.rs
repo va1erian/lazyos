@@ -38,6 +38,7 @@ static TABLE_HOLDERS: AtomicU64 = AtomicU64::new(0);
 
 /// Called by the scheduler on every timer tick (test builds only).
 pub fn note_tick_locks() {
+    crate::tests::arch_contract::on_tick();
     if !super::diag::last_tick_in_kernel() {
         return;
     }

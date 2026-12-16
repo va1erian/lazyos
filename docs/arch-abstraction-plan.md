@@ -69,7 +69,7 @@ directly.
 | Leak | Non-test files | Where it sits |
 |---|---|---|
 | Interrupt mask (`interrupts::disable`, `enable`, `without_interrupts`, `are_enabled`) | 45 | everywhere; the widest leak |
-| TSC clock (`arch::clock`, `_rdtsc`) | 39 and 16 | `task`, `block`, `perf`, `serial`, `sync`, `entropy` |
+| TSC clock (`arch::time`, `_rdtsc`) | 39 and 16 | `task`, `block`, `perf`, `serial`, `sync`, `entropy` |
 | Interrupt windows and accounting (`irq_window`, `irqoff`) | 35 and 13 | 36 `poll_point` call sites; the window drains the i8042 |
 | Physical addresses and the physical map (`PhysAddr`, `phys_to_virt`) | 60 and 26 | `mem`, `block`, `fs`, `ipc`, `process` |
 | Address space named by its PML4 (`Task.pml4`) | 40 (429 uses) | `task`, `mem`, `ipc`, `quota`, `block` |
@@ -139,7 +139,7 @@ function or a concrete type, so calls inline as they do now.
 | Seam | Interface (sketch) | Replaces |
 |---|---|---|
 | S1 Interrupt mask | `irq::disable() -> Saved`, `irq::restore(Saved)`, `irq::without(f)`, `irq::enabled()`, `irq::wait()` | the `x86_64::instructions::interrupts` calls, `hlt` |
-| S2 Time | `time::cycles()`, `time::cycles_to_ns()`, `time::monotonic_ns()`, `platform::wall_clock()` | `_rdtsc`, `arch::clock`, `arch::rtc` |
+| S2 Time | `time::cycles()`, `time::cycles_to_ns()`, `time::monotonic_ns()`, `platform::wall_clock()` | `_rdtsc`, `arch::time`, `arch::rtc` |
 | S3 CPU-local | `cpu::id()`, `cpu::local() -> &Cpu` with neutral fields; backend state in `Cpu::arch` | `%gs` access, `percpu::OFF_*` |
 | S4 Windows | `window::poll_point()` and `irqoff` move to neutral `kernel/src/latency/`, built on S1, S2 and `platform::window_poll()` | `arch::irq_window`, `arch::irqoff` |
 | S5 Addresses and layout | `PhysAddr`, `UserAddr` newtypes; `layout::{PAGE_SIZE, USER_TOP, SHARED_WINDOW, KERNEL_BASE}`; `mem::phys_view(addr, len)` | the `x86_64` address types, literal `4096`, the five user-limit constants, `phys_to_virt` |

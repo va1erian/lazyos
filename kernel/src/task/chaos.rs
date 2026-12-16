@@ -4,7 +4,7 @@
 //! --chaos-seed N`) asks for a reschedule at a seeded fraction of its
 //! preemption points (every syscall and interrupt return, `task::preempt`)
 //! and opens an interrupt window at a seeded fraction of its poll points
-//! inside syscalls (`arch::irq_window`), so tasks lose and regain CPUs, and
+//! inside syscalls (`latency::window`), so tasks lose and regain CPUs, and
 //! interrupts land inside long kernel work, at moments a quiet run never
 //! picks: an ordering assumption the entry lock does not cover shows as a
 //! failure. (The plan's third site, every lock acquire, is not hooked: a
@@ -16,7 +16,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crate::arch::percpu::{self, MAX_CPUS};
+use crate::arch::cpu::{self, MAX_CPUS};
 
 /// One preemption point in this many forces a reschedule.
 const ONE_IN: u64 = 4;
@@ -76,11 +76,11 @@ pub(crate) fn strike() -> bool {
     let Some(seed) = seed() else {
         return false;
     };
-    let state = &STATE[percpu::current().index() as usize];
+    let state = &STATE[cpu::id() as usize];
     let mut x = state.load(Ordering::Relaxed);
     if x == 0 {
         // Never zero (xorshift's fixed point), distinct per CPU.
-        x = (seed ^ 0x9E37_79B9_7F4A_7C15).wrapping_add(percpu::current().index() as u64) | 1;
+        x = (seed ^ 0x9E37_79B9_7F4A_7C15).wrapping_add(cpu::id() as u64) | 1;
     }
     x ^= x << 13;
     x ^= x >> 7;

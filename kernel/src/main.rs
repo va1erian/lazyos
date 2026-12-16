@@ -37,6 +37,7 @@ mod input;
 #[allow(dead_code)] // Kernel-side fabric; the native syscall surface landed in #69.
 mod ipc;
 mod klog;
+mod latency;
 mod limits;
 mod mem;
 mod mux;
@@ -371,7 +372,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial_println!("LazyOS: scheduler started (Tab switches focus)");
     // The APs take tasks too from here (S8.3c; a `LAZYOS_SMP=1` kernel).
     arch::smp::start_aps();
-    crate::arch::irq_window::arm();
+    crate::latency::window::arm();
     crate::arch::irq::enable();
 
     // The kernel task becomes the terminal multiplexer.

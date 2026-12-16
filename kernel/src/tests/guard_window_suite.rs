@@ -20,7 +20,7 @@ fn asleep() -> TaskState {
 fn replay(slot: usize, start: u64, ticks: u64) {
     guard::set_position_for_test(start);
     task::harness::switch_current(slot);
-    crate::arch::irq_window::add_uncharged_for_test(ticks);
+    crate::latency::window::add_uncharged_for_test(ticks);
     task::harness::on_entry(false);
     task::harness::switch_current(task::KERNEL_TASK);
 }

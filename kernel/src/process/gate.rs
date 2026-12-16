@@ -77,7 +77,7 @@ pub fn syscall_gate() -> HandlerFunc {
 pub const NATIVE_SYSCALL: u64 = 1 << 63;
 
 /// The syscall most recently entered (native ones tagged [`NATIVE_SYSCALL`]),
-/// for latency reports such as `PS2:GAP` (`arch::irqoff` charges each
+/// for latency reports such as `PS2:GAP` (`latency::irqoff` charges each
 /// interrupts-off stretch to its syscall precisely).
 pub static LAST_SYSCALL: AtomicU64 = AtomicU64::new(0);
 
@@ -102,7 +102,7 @@ extern "C" fn syscall_dispatch(regs: *mut Regs) {
     // work (the reclaim below included) may open interrupt windows.
     let probe = super::linux::slow::begin();
     let nr = regs.rax;
-    crate::arch::irqoff::enter_native(regs.rax);
+    crate::latency::irqoff::enter_native(regs.rax);
     // Reclaim slots the scheduler flagged (issue #133): on a syscall entry the
     // current task holds no heap lock, so dropping dead tasks is safe.
     task::reclaim_pending();
@@ -110,7 +110,7 @@ extern "C" fn syscall_dispatch(regs: *mut Regs) {
     // deadlines (issue #240): the ISR only records the interrupt, so this is
     // the task-context half. Free when nothing is pending.
     crate::dev::intx::service();
-    crate::arch::irq_window::poll_point();
+    crate::latency::window::poll_point();
     LAST_SYSCALL.store(NATIVE_SYSCALL | regs.rax, Ordering::Relaxed);
     crate::perf::syscall_entry(NATIVE_SYSCALL | regs.rax);
     if regs.rax == 0 {
@@ -200,7 +200,7 @@ extern "C" fn syscall_dispatch(regs: *mut Regs) {
     // signals, so a timer signal it posts is delivered on this return.
     task::irqwork::at_syscall_exit();
     task::signal::deliver_native();
-    crate::arch::irqoff::exit();
+    crate::latency::irqoff::exit();
     crate::perf::syscall_exit();
     super::linux::slow::end(probe, "native", nr, [regs.rdi, regs.rsi, regs.rdx]);
     // A task this call woke may outrank the caller (P1.1): run it now.

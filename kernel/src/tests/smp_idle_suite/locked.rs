@@ -3,7 +3,7 @@
 
 use super::super::smp_tlb_suite::online_aps;
 use super::*;
-use crate::arch::{percpu, smp};
+use crate::arch::{cpu, smp};
 use crate::sync::entry;
 use alloc::vec::Vec;
 use core::sync::atomic::AtomicU32;
@@ -24,7 +24,7 @@ static OVERLAPS: AtomicU64 = AtomicU64::new(0);
 static STOP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 fn aps() -> Vec<usize> {
-    smp::bring_up_for_test(percpu::MAX_CPUS);
+    smp::bring_up_for_test(cpu::MAX_CPUS);
     online_aps()
 }
 
@@ -67,7 +67,7 @@ pub(super) fn halt_drops_the_hold() -> Result<(), String> {
     entry::halt();
     let after = crate::arch::time::cycles();
     let held = entry::held_here();
-    let marked = percpu::current().entry_halt.load(Ordering::Relaxed);
+    let marked = cpu::local().entry_halt.load(Ordering::Relaxed);
     if queued.is_err() {
         // Let the AP finish before failing, holding nothing it waits on.
         entry::release_for_test();
@@ -91,7 +91,7 @@ pub(super) fn halt_drops_the_hold() -> Result<(), String> {
 /// mark (what an interrupt landing on `hlt` does).
 pub(super) fn entry_into_halt() -> Result<(), String> {
     check!(entry::held_here(), "the suite runs without the boot's hold");
-    let cpu = percpu::current();
+    let cpu = cpu::local();
     cpu.entry_halt.store(true, Ordering::Relaxed);
     entry::release_for_test();
     entry::enter(0, 0);
@@ -111,7 +111,7 @@ pub(super) fn entry_into_halt() -> Result<(), String> {
 /// lock like any other gate, runs its handler held, and clears the mark.
 pub(super) fn fault_in_halt() -> Result<(), String> {
     check!(entry::held_here(), "the suite runs without the boot's hold");
-    let cpu = percpu::current();
+    let cpu = cpu::local();
     cpu.entry_halt.store(true, Ordering::Relaxed);
     entry::release_for_test();
     let held_inside = entry::fault_gate(0, 0, entry::held_here, |_| 0);

@@ -190,7 +190,7 @@ fn check(rights: &Rights, dest: &SocketPair, held: &mut Vec<Node>) -> Result<(),
                 listener.pending_each(|pair| push_node(held, epoch, Node::Pair(Arc::clone(pair))))
             }
         };
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
     }
     if ok {
         Ok(())

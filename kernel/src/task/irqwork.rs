@@ -1,6 +1,6 @@
 //! Interrupt work a syscall deferred, run on its way back to user mode.
 //!
-//! An interrupt window (`arch::irq_window`) only latches: the tick counts,
+//! An interrupt window (`latency::window`) only latches: the tick counts,
 //! the deadline timer acknowledges, a device line is masked and recorded,
 //! the i8042's bytes are collected. Bytes are also collected with no window
 //! at all, by the poll points' direct `input::ps2::service` calls. The
@@ -15,14 +15,14 @@
 //! tick, as do windows of the kernel task's sections. A syscall that latched
 //! nothing pays one per-CPU load.
 
-use crate::arch::irq_window;
+use crate::latency::window;
 
 /// Run what interrupts deferred during this syscall, if anything was. Call
 /// at a syscall's return with interrupts off and no lock held, before
 /// signals are delivered and before `syscall_return_point`: a timer signal
 /// posted or a task woken here is acted on in this same return.
 pub fn at_syscall_exit() {
-    if !irq_window::take_deferred() {
+    if !window::take_deferred() {
         return;
     }
     // Device interrupts latched in a window: post them to their drivers.
@@ -30,7 +30,7 @@ pub fn at_syscall_exit() {
     // The i8042's bytes: decoded on the boot CPU only, as by its interrupts
     // and its tick (`input::ps2::dispatch`). Bytes an AP collected wait for
     // the boot CPU's next tick or syscall return.
-    if crate::arch::percpu::current().index() == 0 {
+    if crate::arch::cpu::id() == 0 {
         crate::input::ps2::dispatch();
     }
     // Deadlines and timers that came due while the window's tick could not

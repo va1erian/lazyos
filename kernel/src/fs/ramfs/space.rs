@@ -122,7 +122,7 @@ pub(super) fn shrink_data(data: &mut Vec<u8>, len: usize) {
     }
     for chunk in data[..len].chunks(COPY_CHUNK) {
         kept.extend_from_slice(chunk);
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
     }
     *data = kept;
 }

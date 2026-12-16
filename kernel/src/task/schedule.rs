@@ -42,8 +42,8 @@ static ENTRIES: AtomicU64 = AtomicU64::new(0);
 /// the count means what it meant before the idle context (S8.3b).
 static SWITCHES: AtomicU64 = AtomicU64::new(0);
 /// Per CPU: the last task (never an idle context) it installed.
-static LAST_TASK: [AtomicU64; crate::arch::percpu::MAX_CPUS] =
-    [const { AtomicU64::new(u64::MAX) }; crate::arch::percpu::MAX_CPUS];
+static LAST_TASK: [AtomicU64; crate::arch::cpu::MAX_CPUS] =
+    [const { AtomicU64::new(u64::MAX) }; crate::arch::cpu::MAX_CPUS];
 
 /// Per slot: how many times the task left a CPU (`SYS:SLOW` tells a call
 /// that let others run from one that monopolised its CPU by it).
@@ -62,7 +62,7 @@ fn note_switch(slot: usize) {
     if idle::is_idle(slot) {
         return;
     }
-    let cpu = crate::arch::percpu::current().index() as usize;
+    let cpu = crate::arch::cpu::id() as usize;
     if LAST_TASK[cpu].swap(slot as u64, Ordering::Relaxed) != slot as u64 {
         SWITCHES.fetch_add(1, Ordering::Relaxed);
     }
@@ -93,7 +93,7 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
     // then RIP and CS.
     let code_segment = unsafe { sys::frame_word(current_rsp, 16) };
     let quiet = preempt::interrupted_quiet_context(code_segment);
-    let boot_cpu = crate::arch::percpu::current().index() == 0;
+    let boot_cpu = crate::arch::cpu::id() == 0;
     // Timer periods this entry stands for, for the interval timers' CPU
     // accounting.
     let tick_periods = if tick {
@@ -436,13 +436,13 @@ pub(crate) fn charge_tick(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize) {
     }
 }
 
-/// Charge the ticks taken inside interrupt windows (`arch::irq_window`),
+/// Charge the ticks taken inside interrupt windows (`latency::window`),
 /// which could not lock the table, to `cur`: windows open only in the running
 /// task's syscall and never switch, so every one since the last scheduler
 /// entry was `cur`'s, even if it has just blocked (a park is a voluntary
 /// entry right after the syscall's work).
 fn charge_window_ticks(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize) {
-    let ticks = crate::arch::irq_window::take_uncharged();
+    let ticks = crate::latency::window::take_uncharged();
     if ticks == 0 {
         return;
     }

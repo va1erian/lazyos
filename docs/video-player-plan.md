@@ -94,7 +94,7 @@ pipeline and is not the end goal (`cargo run --release -p lazyvideo
   the media clock says it is due, and leaves the newest in a one-slot
   mailbox. A window that is late takes a newer frame and the older one is
   counted as dropped. The window never blocks on I/O or decode.
-* **Pacing** is `clock::schedule(pts, position, frame_duration)`: *show*,
+* **Pacing** is `time::schedule(pts, position, frame_duration)`: *show*,
   *wait* or *drop* (more than two frame durations late). When every frame
   is a key frame the player jumps to the frame the clock is at instead of
   decoding the ones it would drop. When audio plays its position replaces

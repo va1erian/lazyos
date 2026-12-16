@@ -28,7 +28,7 @@
 //! `LAZYOS_SMP=1` kernel.
 //!
 //! **Who never takes it.** The IPIs, the NMI, the spurious vector, `#DF`
-//! and the interrupt-window tick (`arch::irq_window`): they are
+//! and the interrupt-window tick (`latency::window`): they are
 //! window-safe — no lock but the per-CPU area — so they run whether or not
 //! their CPU holds anything. An AP that only idles never holds it.
 //!

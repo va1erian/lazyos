@@ -5,8 +5,8 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::forensics_suite::{captured, cleanup, fork, fresh};
 use super::*;
-use crate::arch::irqoff::set_task_syscall_for_test;
 use crate::arch::time::monotonic_ns;
+use crate::latency::irqoff::set_task_syscall_for_test;
 use crate::task::relax::YieldMutex;
 use crate::task::wait::WaitQueue;
 use crate::task::yieldlock::{simulate_holder_for_test, simulate_wait_for_test};

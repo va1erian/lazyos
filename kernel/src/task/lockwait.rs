@@ -83,7 +83,8 @@ fn sample_at(now: u64) {
                 },
                 name: task.name,
                 comm: linuxstate::comm_of(task).0,
-                call: crate::arch::irqoff::task_syscall(slot).map(|(native, nr, _)| (native, nr)),
+                call: crate::latency::irqoff::task_syscall(slot)
+                    .map(|(native, nr, _)| (native, nr)),
                 lock,
                 holder: holder.and_then(|h| {
                     tasks
@@ -92,7 +93,7 @@ fn sample_at(now: u64) {
                         .map(|t| (h, t.name, linuxstate::comm_of(t).0))
                 }),
                 holder_call: holder.and_then(|h| {
-                    crate::arch::irqoff::task_syscall(h).map(|(native, nr, _)| (native, nr))
+                    crate::latency::irqoff::task_syscall(h).map(|(native, nr, _)| (native, nr))
                 }),
                 waited_ns: waited,
             });

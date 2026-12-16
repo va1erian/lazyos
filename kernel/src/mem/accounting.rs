@@ -165,7 +165,7 @@ impl Tally {
     fn settle(&mut self) {
         for (index, leaf) in self.waiting.iter().enumerate() {
             if index % 256 == 0 {
-                crate::arch::irq_window::poll_point();
+                crate::latency::window::poll_point();
             }
             let mappers = self.mappings.get(&leaf.frame).copied().unwrap_or(1);
             self.uses[leaf.space].add(leaf.class, u64::from(mappers));
@@ -227,7 +227,7 @@ unsafe fn walk_level(
     level: u8,
     base: u64,
 ) {
-    crate::arch::irq_window::poll_point();
+    crate::latency::window::poll_point();
     tally.uses[space].tables += 1;
     // What one entry of this level maps: 1 GiB, 2 MiB, 4 KiB.
     let shift = 12 + 9 * (u32::from(level) - 1);

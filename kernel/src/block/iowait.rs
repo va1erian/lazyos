@@ -188,7 +188,7 @@ pub mod test_hooks {
 /// while they are (`arch::time::interpolate`), so a device that never
 /// answered used to hold the CPU until [`SPIN_BACKSTOP`] spins, minutes with
 /// the timer and the i8042 shut out (issue #449). Every
-/// [`SPINS_PER_SERVICE`] spins is also a poll point (`arch::irq_window`), so
+/// [`SPINS_PER_SERVICE`] spins is also a poll point (`latency::window`), so
 /// inside a syscall pending interrupts are taken while the device works.
 fn spin_until(timeout_ns: u64, done: &mut impl FnMut() -> bool) -> bool {
     let began = crate::arch::time::cycles();
@@ -202,7 +202,7 @@ fn spin_until(timeout_ns: u64, done: &mut impl FnMut() -> bool) -> bool {
         // pending interrupts in.
         if spins.is_multiple_of(SPINS_PER_SERVICE) {
             crate::input::ps2::service();
-            crate::arch::irq_window::poll_point();
+            crate::latency::window::poll_point();
             if spun_out(began, timeout_ns) || spins >= SPIN_BACKSTOP {
                 return done();
             }

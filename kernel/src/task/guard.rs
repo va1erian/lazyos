@@ -30,7 +30,7 @@
 //!   machine loses nothing. Counting per thread let a process with N busy
 //!   threads take N times the CPU of a single-threaded peer.
 //!
-//! Ticks taken inside interrupt windows (`arch::irq_window`) and ticks that
+//! Ticks taken inside interrupt windows (`latency::window`) and ticks that
 //! land on a finished or parked task are handled by `schedule::charge_tick`
 //! and `schedule::charge_window_ticks`: the first reach the guard like any
 //! other, the second never do.
@@ -324,7 +324,7 @@ pub(super) fn on_tick(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize, ran: bo
         charge(tasks, cur);
     }
     // Only the boot CPU's tick moves the window; an AP's charges (S8.3c).
-    if crate::arch::percpu::current().index() != 0 {
+    if crate::arch::cpu::id() != 0 {
         return;
     }
     let position = POSITION.fetch_add(1, Ordering::Relaxed) + 1;

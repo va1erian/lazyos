@@ -7,7 +7,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
 use super::super::ticket::TicketLock;
-use crate::arch::percpu;
+use crate::arch::cpu;
 
 /// A waiter that has spun this long (calibrated seconds) panics with the
 /// holder's CPU and where it took the lock.
@@ -26,7 +26,7 @@ static LONGEST: AtomicU64 = AtomicU64::new(0);
 
 /// This CPU's mark as a holder.
 fn me() -> u32 {
-    percpu::current().index() + 1
+    cpu::id() + 1
 }
 
 /// The CPU holding the lock, if any (the NMI's `HANG:` report; lock-free).
@@ -109,7 +109,7 @@ fn report_holder(holder: u32) {
         )
         .is_ok()
     {
-        if let Some(cpu) = percpu::area(holder as usize - 1) {
+        if let Some(cpu) = cpu::area(holder as usize - 1) {
             crate::arch::lapic::send_nmi(cpu.apic_id());
         }
     }
@@ -197,13 +197,13 @@ pub fn unheld_fault_resolved(rip: u64) -> ! {
 
 /// Whether this CPU is halted in [`halt`] without the hold.
 fn halting_here() -> bool {
-    percpu::current().entry_halt.load(Ordering::Relaxed)
+    cpu::local().entry_halt.load(Ordering::Relaxed)
 }
 
 /// Consume this CPU's halt mark: true if it was halted in [`halt`], in
 /// which case the caller takes the lock on the halt's behalf.
 fn take_halt_mark() -> bool {
-    percpu::current().entry_halt.swap(false, Ordering::Relaxed)
+    cpu::local().entry_halt.swap(false, Ordering::Relaxed)
 }
 
 /// See the parent module: halt until an interrupt with the hold dropped,
@@ -241,7 +241,7 @@ pub fn halt_while(keep_halting: impl Fn() -> bool) {
             me() - 1
         );
     }
-    let cpu = percpu::current();
+    let cpu = cpu::local();
     cpu.entry_halt.store(true, Ordering::Relaxed);
     release();
     loop {

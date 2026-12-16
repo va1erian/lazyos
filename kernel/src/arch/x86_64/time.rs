@@ -2,7 +2,7 @@
 //!
 //! Syscalls run with interrupts off and the 8259 holds a single pending IRQ0,
 //! so a PIT period that elapses in a stretch without an interrupt window
-//! (`arch::irq_window`) is lost and `TICKS` would fall behind wall time. The
+//! (`latency::window`) is lost and `TICKS` would fall behind wall time. The
 //! TSC keeps counting, so each real timer entry (window ticks included) asks
 //! [`periods_since_last`] how many periods passed since the previous one and
 //! advances `TICKS` by that many instead of by one; [`missed_ticks`] counts

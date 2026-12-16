@@ -64,7 +64,7 @@
 //! rule holds no spin lock, so yielding there is exactly as safe as the
 //! timer preempting it there; a syscall return holds nothing by
 //! construction. The one exception is an interrupt taken inside an interrupt
-//! window (`arch::irq_window`), which stops a syscall that may hold locks:
+//! window (`latency::window`), which stops a syscall that may hold locks:
 //! [`preempt_point`] does nothing while a window is open. The yield is the ordinary voluntary gate, so the task
 //! resumes right after it (inside its interrupt handler or at its syscall
 //! return) the next time it is picked.
@@ -82,7 +82,7 @@ use super::*;
 /// so the bodies below read as before.
 macro_rules! state {
     () => {
-        &crate::arch::percpu::current().preempt
+        &crate::arch::cpu::local().preempt
     };
 }
 
@@ -225,11 +225,11 @@ pub fn syscall_return_point() {
 
 /// [`preempt_point`]'s body, placing what this CPU woke with `place`.
 fn point(place: fn()) {
-    // An interrupt taken inside an interrupt window (`arch::irq_window`)
+    // An interrupt taken inside an interrupt window (`latency::window`)
     // stopped a syscall that may hold any lock: switching there could hand
     // the CPU to a task that spins on one forever. The syscall's own return
     // is the next preemption point.
-    if crate::arch::irq_window::is_open() {
+    if crate::latency::window::is_open() {
         return;
     }
     // What this CPU woke and did not take goes elsewhere (`task::kick`).
@@ -355,8 +355,8 @@ pub(super) fn take_handoff(tasks: &[Option<Task>; MAX_TASKS], cur: usize) -> Opt
 /// held (a syscall body).
 pub fn exit_cpu() -> ! {
     // The finished syscall's interrupts-off stretch ends here, for good
-    // (`arch::irqoff`): no later switch back may reopen one.
-    crate::arch::irqoff::exit();
+    // (`latency::irqoff`): no later switch back may reopen one.
+    crate::latency::irqoff::exit();
     loop {
         switch::yield_now();
         // The halt below runs with interrupts on: it ends the syscall's

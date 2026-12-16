@@ -176,7 +176,7 @@ pub fn wait_sleep_ns(deadline: u64) -> WakeReason {
 pub fn nap() {
     // What this task woke goes to another CPU before this one halts in it.
     super::kick::flush_unlocked();
-    crate::arch::irqoff::close();
+    crate::latency::irqoff::close();
     crate::perf::irqoff_pause();
     // An interrupt that stops this halt may run the device bottom half: a
     // napping task holds no lock (P1.2, `preempt::interrupted_quiet_context`).
@@ -186,7 +186,7 @@ pub fn nap() {
     crate::sync::entry::halt();
     super::preempt::nap_end();
     crate::perf::irqoff_resume();
-    crate::arch::irqoff::resume();
+    crate::latency::irqoff::resume();
 }
 
 /// Call `ready` until it yields a value, [`nap`]ping between attempts, so

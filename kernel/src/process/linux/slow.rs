@@ -3,7 +3,7 @@
 //! The kernel does not preempt a task inside a syscall: interrupts are taken
 //! in `irq_window`s, but no other task runs until the call returns. One long
 //! call therefore freezes every service and the desktop for its whole length,
-//! and `arch::irqoff` cannot see it when the windows keep each interrupts-off
+//! and `latency::irqoff` cannot see it when the windows keep each interrupts-off
 //! span short. This probe times each Linux syscall and logs any that ran 50 ms
 //! or more while no other task got the CPU (a call that parked, a `futex` wait
 //! or a `poll`, lets others run and is not reported):

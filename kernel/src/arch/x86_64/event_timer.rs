@@ -229,7 +229,7 @@ extern "C" fn handler(_stack: &InterruptStackFrameValue) {
         // inside a window too).
         tick_timer::deadline_fired();
     }
-    if super::irqchip::is_masked(0) || super::irq_window::is_open() {
+    if super::irqchip::is_masked(0) || crate::latency::window::is_open() {
         return;
     }
     crate::task::expire_due();

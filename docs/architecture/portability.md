@@ -30,7 +30,7 @@ and `ioapic` (it reads the MADT), the channel-2 TSC calibration in `clock`,
 and port I/O itself (`io`, `string_io`), which drivers all over the kernel
 call. They move with the seams that define their interfaces (S2 and S3 in
 A1, S10 in A6). The dependency also runs the other way: `platform/pc/pic.rs`
-calls `arch::timer` and `arch::clock`, because masking line 0 masks the APIC
+calls `arch::timer` and `arch::time`, because masking line 0 masks the APIC
 timer when that is the tick, and `pit.rs` uses `arch::timer_cal` and port
 I/O. S2 (the interrupt controller) is what untangles the first.
 

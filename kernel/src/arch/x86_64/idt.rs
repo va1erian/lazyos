@@ -470,8 +470,8 @@ extern "C" fn keyboard_handler(_stack: &InterruptStackFrameValue) {
     // were off (`input::ps2`).
     crate::perf::irq_entry();
     // Inside an interrupt window only collect: decoding takes locks the
-    // interrupted code may hold (`arch::irq_window`).
-    if super::irq_window::is_open() {
+    // interrupted code may hold (`latency::window`).
+    if crate::latency::window::is_open() {
         crate::input::ps2::service();
     } else {
         crate::input::ps2::on_irq();
@@ -487,8 +487,8 @@ extern "C" fn mouse_handler(_stack: &InterruptStackFrameValue) {
     // The same intake as IRQ1: one FIFO keeps both ports' bytes in order.
     crate::perf::irq_entry();
     // Inside an interrupt window only collect: decoding takes locks the
-    // interrupted code may hold (`arch::irq_window`).
-    if super::irq_window::is_open() {
+    // interrupted code may hold (`latency::window`).
+    if crate::latency::window::is_open() {
         crate::input::ps2::service();
     } else {
         crate::input::ps2::on_irq();

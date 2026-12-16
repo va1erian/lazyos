@@ -28,7 +28,7 @@ pub fn protect_range(table: PhysAddr, start: u64, end: u64, prot: vma::Prot) -> 
     let end = end.min(LOWER_HALF_END);
     let mut flush = tlb::Batch::new();
     while va < end {
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
         // Safety: `table` is a live address space and we own its entries;
         // `va < end <= LOWER_HALF_END`.
         let next = unsafe { skip_absent(table, va) };

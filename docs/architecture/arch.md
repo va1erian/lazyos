@@ -38,8 +38,8 @@ those two directories is counted by `tools/arch/check_leaks.py`
 | `kernel/src/arch/x86_64/msr.rs` | `IA32_EFER/STAR/LSTAR/FMASK/FS_BASE` read/write wrappers |
 | `kernel/src/arch/x86_64/linux.rs` | `linux_syscall_entry`, `linux_dispatch` plumbing |
 | `kernel/src/process/gate.rs` | Native `int 0x80` stub (`syscall_isr`) and dispatcher |
-| `kernel/src/arch/x86_64/irq_window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
-| `kernel/src/arch/x86_64/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
+| `kernel/src/latency/window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
+| `kernel/src/latency/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
 | `kernel/src/arch/x86_64/clock.rs` | TSC calibration, tick catch-up, `missed_ticks` |
 
 **FPU, SSE and AVX state** (`cpu.rs`, `task/fpu.rs`, issues #373, #822).

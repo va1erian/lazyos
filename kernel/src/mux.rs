@@ -57,7 +57,7 @@ pub fn run() -> ! {
         // window work: interrupts off, so the drop of a dead task's buffers
         // cannot be preempted by the timer while it holds the task table.
         // A task's last file pages may be written back there: a kernel section.
-        without_interrupts(|| crate::arch::irqoff::kernel_section(task::reclaim_pending));
+        without_interrupts(|| crate::latency::irqoff::kernel_section(task::reclaim_pending));
         // Post interrupt messages for claimed device lines and expire ack
         // deadlines (issue #240); the ISR only records that a line fired.
         crate::dev::intx::service();
@@ -66,7 +66,7 @@ pub fn run() -> ! {
         crate::process::power::watchdog::service();
         // Name the tasks the CPU guard demoted (`task::guard`). A kernel
         // section: its serial lines open interrupt windows like a syscall's.
-        without_interrupts(|| crate::arch::irqoff::kernel_section(crate::task::guard::report));
+        without_interrupts(|| crate::latency::irqoff::kernel_section(crate::task::guard::report));
         // Name the tasks the Interactive CPU guard demoted (`task::guard`).
         without_interrupts(crate::task::guard::report);
         // Name a process that was sent SIGKILL and has not finished (#858).
@@ -78,23 +78,25 @@ pub fn run() -> ! {
         // timer, or a wake (P1.1), switch to a task that then spins on it
         // forever with the timer masked (the #382 rule).
         // Each runs as a kernel section, so a long writeback still takes
-        // interrupts at its poll points (`arch::irqoff`, `arch::irq_window`).
-        without_interrupts(|| crate::arch::irqoff::kernel_section(crate::block::stats::service));
-        without_interrupts(|| crate::arch::irqoff::kernel_section(crate::fs::flusher::service));
+        // interrupts at its poll points (`latency::irqoff`, `latency::window`).
+        without_interrupts(|| crate::latency::irqoff::kernel_section(crate::block::stats::service));
+        without_interrupts(|| crate::latency::irqoff::kernel_section(crate::fs::flusher::service));
         // `PERF:` latency lines (LAZYOS_PERF=1 images only).
         crate::perf::service();
         // Freeze forensics (issue #861): exits, stuck tasks, busy processes.
-        without_interrupts(|| crate::arch::irqoff::kernel_section(crate::task::forensics::service));
+        without_interrupts(|| {
+            crate::latency::irqoff::kernel_section(crate::task::forensics::service)
+        });
         // Repeats of an unimplemented syscall, counted (`process::linux::enosys`).
         without_interrupts(|| {
-            crate::arch::irqoff::kernel_section(crate::process::linux::enosys::report)
+            crate::latency::irqoff::kernel_section(crate::process::linux::enosys::report)
         });
         // Serial output the writers left queued, and the count of bytes that
         // did not fit (P5, issue #857). Interrupts are on here.
         crate::serial::service();
         // ...and what it dropped, said with interrupts off like every other
         // line a task prints (the drain above takes the port with them on).
-        without_interrupts(|| crate::arch::irqoff::kernel_section(crate::serial::report));
+        without_interrupts(|| crate::latency::irqoff::kernel_section(crate::serial::report));
         let serial_backlog = crate::serial::backlog();
         // A bound compositor owns the screen and input: stop painting entirely
         // and park like any idle task. The check also notices a compositor that

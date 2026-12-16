@@ -11,6 +11,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     heap_slab_suite::CASES,
     limits_suite::CASES,
     arch_suite::CASES,
+    arch_contract::CASES,
     percpu_suite::CASES,
     smp_suite::CASES,
     smp_tlb_suite::CASES,

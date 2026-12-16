@@ -195,7 +195,7 @@ fn window_ticks_reach_the_guard() -> Result<(), String> {
     let _peer = child(PriorityClass::Normal)?;
     task::harness::switch_current(busy);
     let before = task::guard::demotions();
-    crate::arch::irq_window::add_uncharged_for_test(WINDOW_TICKS - 2);
+    crate::latency::window::add_uncharged_for_test(WINDOW_TICKS - 2);
     task::harness::on_entry(false);
     check!(
         task::guard::demotions() > before,

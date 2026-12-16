@@ -112,7 +112,7 @@ fn fresh() {
 fn slots_are_reserved() -> Result<(), String> {
     fresh();
     let slot = idle::here().ok_or("no idle context after register_kernel")?;
-    let cpu = crate::arch::percpu::current().index() as usize;
+    let cpu = crate::arch::cpu::id() as usize;
     check!(
         slot == idle::FIRST_IDLE_SLOT + cpu,
         "CPU{cpu}'s idle slot is {slot}"
@@ -166,7 +166,7 @@ fn runs_while_asleep() -> Result<(), String> {
         "woke as slot {}",
         task::current()
     );
-    let cpu = crate::arch::percpu::current().index() as usize;
+    let cpu = crate::arch::cpu::id() as usize;
     check!(
         oncpu::cpu_of(task::KERNEL_TASK) == Some(cpu),
         "the running kernel task is marked {:?}",
@@ -192,7 +192,7 @@ fn oncpu_mark_guards() -> Result<(), String> {
 }
 
 fn oncpu_mark_steps(a: usize) -> Result<(), String> {
-    let cpu = crate::arch::percpu::current().index() as usize;
+    let cpu = crate::arch::cpu::id() as usize;
     let other = cpu + 1;
     task::harness::switch_current(a);
     check!(

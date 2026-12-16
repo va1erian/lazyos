@@ -39,7 +39,7 @@ ISR that performs context switches.
 - `Kind`: `Native` (`int 0x80`) or `Linux` (`syscall`/`sysret`). `TaskState`:
   `Runnable`, `Blocked { wait: WaitKind, deadline: Option<u64> }`, `Done` (kept
   until reaped). `WakeReason`: `Woken`, `TimedOut`, `Interrupted`. The
-  deadline is monotonic nanoseconds (`arch::clock::monotonic_ns`); see
+  deadline is monotonic nanoseconds (`arch::time::monotonic_ns`); see
   "Deadlines and the timer queue" below.
 - Parentless tasks (`parent == 0`: kernel-started programs and
   `clone(CLONE_VM)` threads) have no `wait4` observer. The scheduler flags a
@@ -393,7 +393,7 @@ handlers get a `cld` from LLVM. A new stub must do the same; the
 
 **Interrupts are off** for the whole stub: interrupt gates clear IF, and
 `FMASK` clears it for `syscall`. A voluntary switch from inside a syscall
-resumes with IF off again; long work calls `arch::irq_window::poll_point()`.
+resumes with IF off again; long work calls `latency::window::poll_point()`.
 
 **What changes at a task switch** (`task/schedule.rs`, after `select_next`
 picked a slot and before the stub pops its frame), in this order:

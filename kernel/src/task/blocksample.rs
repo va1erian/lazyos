@@ -115,7 +115,7 @@ pub(super) fn sample(
             TaskState::Runnable => 255,
             TaskState::Done => continue,
         };
-        let (native, nr) = crate::arch::irqoff::task_syscall(slot)
+        let (native, nr) = crate::latency::irqoff::task_syscall(slot)
             .map_or((false, u16::MAX), |(native, nr, _)| (native, nr as u16));
         let comm = linuxstate::comm_of(task).0;
         let found = state.entries.iter_mut().flatten().find(|entry| {

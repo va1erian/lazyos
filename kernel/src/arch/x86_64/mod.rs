@@ -15,9 +15,7 @@ pub mod io;
 pub mod ioapic;
 pub mod irq;
 pub mod irq_stubs;
-pub mod irq_window;
 pub mod irqchip;
-pub mod irqoff;
 pub mod kernel_fault_report;
 pub mod lapic;
 pub mod linux;
@@ -36,6 +34,7 @@ pub mod tick_timer;
 pub mod time;
 pub mod timer;
 pub mod timer_cal;
+mod window_tick;
 
 /// Initialise interrupt hardware and load the IDT.
 pub fn init() {

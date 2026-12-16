@@ -142,10 +142,10 @@ impl ext2fs::BlockIo for SharedIo {
     }
 
     /// Every unit of work the library paces itself by is a poll point for an
-    /// interrupt window (`arch::irq_window`): a file syscall may do thousands
+    /// interrupt window (`latency::window`): a file syscall may do thousands
     /// of block operations with interrupts off (issue #567).
     fn pace(&self) {
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
     }
 }
 
@@ -193,6 +193,6 @@ impl ext2fs::BlockIo for &'static dyn BlockDevice {
 
     /// See [`SharedIo`]'s `pace`: the bare device opens the same window.
     fn pace(&self) {
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
     }
 }

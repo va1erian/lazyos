@@ -38,7 +38,7 @@
 //!
 //! **Single CPU.** The claim check and the read are one critical section
 //! only because LazyOS runs on CPU 0 and the interrupt windows of
-//! `arch::irq_window::poll_point` never switch tasks, so no other task can
+//! `latency::window::poll_point` never switch tasks, so no other task can
 //! claim, release or reprogram the device in between. The device table lock
 //! is held across the loop on top of that (the window's handlers take no
 //! lock but the i8042's, so a poll point is safe under it). A port to SMP
@@ -310,7 +310,7 @@ pub fn mmio_read(slot: usize, bdf: u64, offset: u64, packed: u64, buf: u64) -> R
             if since_poll == POLL_EVERY {
                 since_poll = 0;
                 checked_gone = false;
-                crate::arch::irq_window::poll_point();
+                crate::latency::window::poll_point();
             }
         }
     }

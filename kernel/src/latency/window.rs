@@ -35,7 +35,7 @@
 //! tick's charge waits for the next scheduler entry. Scheduling latency is
 //! still the syscall's length; interrupt latency is not.
 
-use super::percpu;
+use crate::arch::{cpu, irq, time};
 use core::sync::atomic::{AtomicBool, Ordering};
 
 /// A window opens once `1/WINDOW_DIV` of a timer period (1 ms at 100 Hz) has
@@ -50,8 +50,8 @@ static ARMED: AtomicBool = AtomicBool::new(false);
 
 /// Allow windows: called right before the kernel first enables interrupts.
 pub fn arm() {
-    let now = rdtsc();
-    let cpu = percpu::current();
+    let now = time::cycles();
+    let cpu = cpu::local();
     cpu.window.last.store(now, Ordering::Relaxed);
     ARMED.store(true, Ordering::Release);
 }
@@ -65,7 +65,7 @@ pub fn disarm() {
 /// A span with interrupts off began at `now` (`irqoff`): the next window is
 /// due one window period later.
 pub fn restart(now: u64) {
-    percpu::current().window.last.store(now, Ordering::Relaxed);
+    cpu::local().window.last.store(now, Ordering::Relaxed);
 }
 
 /// Open a window if interrupts are off and the last one is a while ago.
@@ -74,7 +74,7 @@ pub fn restart(now: u64) {
 #[inline]
 #[track_caller]
 pub fn poll_point() {
-    if !ARMED.load(Ordering::Relaxed) || x86_64::instructions::interrupts::are_enabled() {
+    if !ARMED.load(Ordering::Relaxed) || irq::enabled() {
         return;
     }
     // A chaos image opens a window early at random (`task::chaos`).
@@ -83,9 +83,9 @@ pub fn poll_point() {
         open();
         return;
     }
-    let due = super::time::cycles_per_tick() / WINDOW_DIV;
-    let now = rdtsc();
-    let cpu = percpu::current();
+    let due = time::cycles_per_tick() / WINDOW_DIV;
+    let now = time::cycles();
+    let cpu = cpu::local();
     if now.wrapping_sub(cpu.window.last.load(Ordering::Relaxed)) < due {
         return;
     }
@@ -96,7 +96,7 @@ pub fn poll_point() {
         // accounts for. No window may open here, but the i8042 is still
         // drained so its queue cannot overflow (`input::ps2`).
         cpu.window.last.store(now, Ordering::Relaxed);
-        crate::input::ps2::service();
+        crate::platform::window_poll();
     }
 }
 
@@ -109,24 +109,22 @@ pub fn open() {
     }
     super::irqoff::close();
     crate::perf::irqoff_pause();
-    percpu::current().window.open.store(1, Ordering::SeqCst);
-    // SAFETY: interrupts are enabled for exactly one instruction (`sti`
-    // takes effect after the next one), so every pending interrupt is
-    // delivered between the `nop` and the `cli`. While the flag above is
-    // set, the only lock a handler that can run here takes is the i8042
-    // FIFO's, never held at a poll point (module docs), so it cannot deadlock
-    // against whatever the interrupted code holds, and
-    // none of them switches tasks, so this stack resumes right after. No
-    // `nomem`: the flag stores above and below must stay on their side.
-    unsafe { core::arch::asm!("sti", "nop", "cli", options(nostack)) };
+    cpu::local().window.open.store(1, Ordering::SeqCst);
+    // SAFETY: a window is open only here, inside a syscall or kernel
+    // section with interrupts off (`may_open`), with the per-CPU flag above
+    // set: the handlers that can run while it is set take only the i8042
+    // FIFO's lock, never held at a poll point (module docs), so none can
+    // deadlock against whatever the interrupted code holds, and none of
+    // them switches tasks, so this stack resumes right after.
+    unsafe { irq::take_pending() };
     // Re-fetch, don't reuse a `&mut` held across the window: a handler that
     // ran inside it (`window_tick`) took its own `&mut` to this area, and
     // two live ones are aliasing UB (the per-CPU rule: a reference from
     // `current()` must not be held across anything that can re-enter).
-    let cpu = percpu::current();
+    let cpu = cpu::local();
     cpu.window.open.store(0, Ordering::SeqCst);
     cpu.window.opened.fetch_add(1, Ordering::Relaxed);
-    cpu.window.last.store(rdtsc(), Ordering::Relaxed);
+    cpu.window.last.store(time::cycles(), Ordering::Relaxed);
     // Whatever the window latched is served at the syscall's return.
     cpu.window.deferred.store(true, Ordering::Relaxed);
     crate::perf::irqoff_resume();
@@ -139,17 +137,14 @@ pub fn open() {
 /// (`task::irqwork`).
 #[inline]
 pub fn note_deferred() {
-    percpu::current()
-        .window
-        .deferred
-        .store(true, Ordering::Relaxed);
+    cpu::local().window.deferred.store(true, Ordering::Relaxed);
 }
 
 /// Whether work was latched since the last call, clearing the mark: one
 /// per-CPU load when nothing was.
 #[inline]
 pub fn take_deferred() -> bool {
-    let window = &percpu::current().window;
+    let window = &cpu::local().window;
     window.deferred.load(Ordering::Relaxed) && window.deferred.swap(false, Ordering::Relaxed)
 }
 
@@ -157,47 +152,24 @@ pub fn take_deferred() -> bool {
 /// may take locks).
 #[inline]
 pub fn is_open() -> bool {
-    percpu::current().window.open.load(Ordering::Relaxed) != 0
+    cpu::local().window.open.load(Ordering::Relaxed) != 0
 }
 
-/// IRQ0 inside a window, called by `timer_isr` instead of `schedule`. Keeps
-/// the clock exact and the i8042 drained; expiry waits for the syscall's
-/// return (`task::irqwork`), the tick's charge for the next scheduler entry
-/// ([`take_uncharged`]).
-#[no_mangle]
-extern "C" fn window_tick() {
-    if super::timer::stale_tick() {
-        // An APIC tick latched before the tick was masked: acknowledged
-        // there, and no tick for the kernel (as in `schedule`).
-        return;
-    }
-    let cpu = percpu::current();
-    // Only the boot CPU's tick is the clock (S8.3c, `task::schedule`); an
-    // AP's is one period of its own accounting.
-    let periods = if cpu.index() == 0 {
-        let periods = super::time::periods_since_last();
-        super::idt::TICKS.fetch_add(periods, Ordering::Relaxed);
-        periods
-    } else {
-        1
-    };
-    cpu.window
-        .window_ticks
-        .fetch_add(periods, Ordering::Relaxed);
-    cpu.window.uncharged.fetch_add(periods, Ordering::Relaxed);
-    // SAFETY: called only from `timer_isr`, i.e. in the tick handler (PIT
-    // IRQ0 or the local APIC timer) with the tick in service, once.
-    unsafe { super::timer::end_of_tick() };
-    if cpu.index() == 0 {
-        crate::input::ps2::service();
-    }
+/// A timer tick landed inside a window and was counted by the backend's
+/// tick handler (on x86-64 `window_tick`, which `timer_isr` calls instead of
+/// `schedule`): `periods` timer periods for this CPU's accounting, charged
+/// to the running task at the next scheduler entry ([`take_uncharged`]).
+pub fn count_tick(periods: u64) {
+    let window = &cpu::local().window;
+    window.window_ticks.fetch_add(periods, Ordering::Relaxed);
+    window.uncharged.fetch_add(periods, Ordering::Relaxed);
 }
 
 /// Test hook: `ticks` more ticks were taken inside windows and are not yet
 /// charged (the scheduler charges them at its next entry).
 #[cfg(lazyos_tests)]
 pub fn add_uncharged_for_test(ticks: u64) {
-    percpu::current()
+    cpu::local()
         .window
         .uncharged
         .fetch_add(ticks, Ordering::Relaxed);
@@ -206,7 +178,7 @@ pub fn add_uncharged_for_test(ticks: u64) {
 /// Ticks taken inside windows since the previous call, for the scheduler to
 /// charge to the task that was running them.
 pub fn take_uncharged() -> u64 {
-    let cpu = percpu::current();
+    let cpu = cpu::local();
     if cpu.window.uncharged.load(Ordering::Relaxed) == 0 {
         return 0;
     }
@@ -216,16 +188,13 @@ pub fn take_uncharged() -> u64 {
 /// Windows opened since boot.
 #[cfg_attr(not(lazyos_tests), allow(dead_code))]
 pub fn opened() -> u64 {
-    percpu::current().window.opened.load(Ordering::Relaxed)
+    cpu::local().window.opened.load(Ordering::Relaxed)
 }
 
 /// Timer ticks taken inside windows since boot.
 #[cfg_attr(not(lazyos_tests), allow(dead_code))]
 pub fn window_ticks() -> u64 {
-    percpu::current()
-        .window
-        .window_ticks
-        .load(Ordering::Relaxed)
+    cpu::local().window.window_ticks.load(Ordering::Relaxed)
 }
 
 /// Windows open only inside a syscall or a kernel section (an `irqoff` span
@@ -233,12 +202,5 @@ pub fn window_ticks() -> u64 {
 /// acknowledges IRQ0 early, so a window there could nest ticks. A handler
 /// entered from user mode, a `nap` or the kernel task finds no open span.
 fn may_open() -> bool {
-    ARMED.load(Ordering::Relaxed)
-        && super::irqoff::span_open()
-        && !x86_64::instructions::interrupts::are_enabled()
-}
-
-fn rdtsc() -> u64 {
-    // SAFETY: `rdtsc` reads a CPU counter; no memory or privilege effects.
-    unsafe { core::arch::x86_64::_rdtsc() }
+    ARMED.load(Ordering::Relaxed) && super::irqoff::span_open() && !irq::enabled()
 }

@@ -29,7 +29,7 @@ pub fn resident_pages(table: PhysAddr, start: u64, end: u64) -> u64 {
 /// # Safety
 /// `phys` must be a page table of `level`.
 unsafe fn count_below(phys: u64, level: u8, base: u64, start: u64, end: u64) -> u64 {
-    crate::arch::irq_window::poll_point();
+    crate::latency::window::poll_point();
     // What one entry of this level maps: 512 GiB, 1 GiB, 2 MiB, 4 KiB.
     let shift = 12 + 9 * (u32::from(level) - 1);
     let entries = entry_table(PhysAddr::new(phys));

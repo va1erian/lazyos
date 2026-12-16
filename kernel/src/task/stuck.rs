@@ -97,7 +97,7 @@ fn sample_at(now: u64) {
                 watch[slot] = IDLE;
                 continue;
             }
-            let call = crate::arch::irqoff::task_syscall(slot);
+            let call = crate::latency::irqoff::task_syscall(slot);
             // SAFETY: `task` is a live task current on no CPU, so
             // its `rsp` is the frame the scheduler saved and nothing writes
             // its kernel stack while the table is held with interrupts off.

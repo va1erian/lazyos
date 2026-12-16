@@ -1,0 +1,61 @@
+//! The contract every `arch` backend must meet (`docs/arch-abstraction-plan.md`,
+//! section 4): one file per seam, each with its correctness cases and a soak.
+//! Only neutral calls appear here, so the suite runs unchanged on any backend.
+
+mod cpu;
+mod irq;
+mod time;
+
+use super::*;
+
+pub(super) const CASES: &[(&str, Test)] = &[
+    ("arch_irq_save_restore_nests", irq::save_restore_nests),
+    ("arch_irq_without_restores", irq::without_restores),
+    ("arch_irq_wait_returns_enabled", irq::wait_returns_enabled),
+    ("arch_irq_in_interrupt_context", irq::in_interrupt_context),
+    ("arch_irq_soak", irq::soak),
+    ("arch_time_cycles_never_go_back", time::cycles_never_go_back),
+    (
+        "arch_time_cycles_agree_with_ticks",
+        time::cycles_agree_with_ticks,
+    ),
+    ("arch_time_monotonic_soak", time::monotonic_soak),
+    ("arch_cpu_local_is_area_of_id", cpu::local_is_area_of_id),
+    ("arch_cpu_hw_random", cpu::hw_random),
+];
+
+/// The tick's hook into the suite (`task::harness::note_tick_locks`, the
+/// boot CPU's timer interrupt): runs the interrupt-context probe when armed.
+pub fn on_tick() {
+    irq::probe();
+}
+
+/// Run `body` with interrupts on and the tick unmasked, then put the tick's
+/// mask and `IF=0` back. The suite otherwise runs with interrupts off.
+/// Only the kernel task exists, so a tick has nothing to switch to.
+fn with_tick<T>(body: impl FnOnce() -> T) -> T {
+    crate::task::register_kernel();
+    crate::task::harness::reset();
+    crate::task::harness::switch_current(crate::task::KERNEL_TASK);
+    crate::task::set_blocked(false);
+    let masked = crate::arch::irqchip::is_masked(0);
+    crate::arch::irqchip::set_masked(0, false);
+    crate::arch::irq::enable();
+    let result = body();
+    crate::arch::irq::disable();
+    crate::arch::irqchip::set_masked(0, masked);
+    result
+}
+
+/// Spin with interrupts on until `ticks` more timer ticks have passed, or a
+/// generous bound of loop turns; whether the ticks came.
+fn wait_ticks(ticks: u64) -> bool {
+    let start = crate::task::ticks();
+    for _ in 0..2_000_000_000u64 {
+        if crate::task::ticks().wrapping_sub(start) >= ticks {
+            return true;
+        }
+        core::hint::spin_loop();
+    }
+    false
+}

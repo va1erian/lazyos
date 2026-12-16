@@ -86,7 +86,7 @@ pub(super) fn report_backlog_at(now: u64) {
         "BACKLOG",
         bytes = bytes,
         dropped = dropped_total(),
-        max_io_us = crate::arch::irqoff::to_us(cycles)
+        max_io_us = crate::latency::irqoff::to_us(cycles)
     );
 }
 

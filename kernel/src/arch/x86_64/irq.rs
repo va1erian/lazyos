@@ -66,3 +66,21 @@ pub fn restore(saved: Saved) {
         enable();
     }
 }
+
+/// Take whatever interrupts are pending, then stop taking them again: the
+/// interrupt window of `latency::window`. Called with interrupts off.
+///
+/// # Safety
+///
+/// Every handler that can run in the window must be safe against whatever
+/// the caller holds; `latency::window::open` is the one caller and states
+/// why that holds there.
+#[inline(always)]
+pub unsafe fn take_pending() {
+    // SAFETY: interrupts are on for exactly one instruction (`sti` takes
+    // effect after the next one), so every pending interrupt is delivered
+    // between the `nop` and the `cli`; the caller vouches for the handlers.
+    // No `nomem`: the caller's flag stores before and after must stay on
+    // their side.
+    unsafe { core::arch::asm!("sti", "nop", "cli", options(nostack)) };
+}

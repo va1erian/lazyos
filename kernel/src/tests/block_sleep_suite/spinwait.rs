@@ -6,7 +6,7 @@
 //! the last tick it saw while interrupts are off, so a device that never
 //! answered held the CPU until a four-billion-spin backstop, with every
 //! interrupt (the timer, the i8042) shut out. The deadline is now read from
-//! the TSC and the spin is a poll point (`arch::irq_window`).
+//! the TSC and the spin is a poll point (`latency::window`).
 
 use super::*;
 use crate::arch::time;

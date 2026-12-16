@@ -65,7 +65,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 
 use super::{idle, oncpu, Task, KERNEL_TASK, MAX_TASKS, TASKS};
-use crate::arch::percpu::{self, MAX_CPUS};
+use crate::arch::cpu::{self, MAX_CPUS};
 
 /// Per CPU: up to four slots to place at its next preemption point, 16 bits
 /// each, [`EMPTY`] where free.
@@ -119,7 +119,7 @@ pub fn counts() -> (u64, u64, u64) {
 
 /// This CPU's area index.
 fn me() -> usize {
-    percpu::current().index() as usize
+    cpu::id() as usize
 }
 
 /// Whether CPU `cpu` may run `slot` at all.
@@ -168,7 +168,7 @@ fn choose(tasks: &[Option<Task>; MAX_TASKS], woken: usize) -> Option<usize> {
         if cpu == me || !idle::scheduling(cpu) || !may_run(woken, cpu) {
             continue;
         }
-        let Some(area) = percpu::area(cpu) else {
+        let Some(area) = cpu::area(cpu) else {
             continue;
         };
         if area.preempt.need_resched.load(Ordering::Relaxed) {
@@ -396,7 +396,7 @@ fn kick(cpu: usize) {
     if !idle::scheduling(cpu) {
         return;
     }
-    if let Some(area) = percpu::area(cpu) {
+    if let Some(area) = cpu::area(cpu) {
         #[cfg(lazyos_perf)]
         KICKS.fetch_add(1, Ordering::Relaxed);
         area.preempt.need_resched.store(true, Ordering::Relaxed);

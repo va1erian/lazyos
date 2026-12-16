@@ -349,7 +349,7 @@ pub(super) fn pick_next_best(tasks: &[Option<Task>; MAX_TASKS], cur: usize) -> O
     if super::idle::held_back() {
         return None;
     }
-    let boot_cpu = crate::arch::percpu::current().index() == 0;
+    let boot_cpu = crate::arch::cpu::id() == 0;
     for rank in (0..PriorityClass::ALL.len()).rev() {
         let mut best: Option<(u64, usize, usize)> = None;
         for slot in runq::runnable(rank).iter() {

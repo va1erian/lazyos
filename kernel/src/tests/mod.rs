@@ -205,6 +205,7 @@ impl Drop for UserStack {
 
 mod acl_suite;
 mod ahci_suite;
+pub mod arch_contract;
 mod arch_suite;
 mod block_sleep_suite;
 mod block_suite;

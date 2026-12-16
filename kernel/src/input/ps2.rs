@@ -8,7 +8,7 @@
 //! `append_file` and `fsync` calls that kept them off for 50 to 120 ms, so
 //! IRQ1 came too late and keys typed meanwhile were lost before the kernel
 //! ever saw them, with no trace anywhere. Long syscalls now take interrupts
-//! at poll points (`arch::irq_window`), at most about 2 ms apart.
+//! at poll points (`latency::window`), at most about 2 ms apart.
 //!
 //! The bytes are *collected* ([`service`]) from IRQ1/IRQ12 and the timer tick,
 //! those taken inside an interrupt window included, and *decoded* only in
@@ -177,7 +177,7 @@ pub fn enable() {
 /// or by the next tick.
 pub fn service() {
     if collect() {
-        crate::arch::irq_window::note_deferred();
+        crate::latency::window::note_deferred();
     }
 }
 

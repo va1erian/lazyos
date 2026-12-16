@@ -47,7 +47,7 @@ says which file to open. Read the matching file before you touch that area.
 Latency and throughput are checked, not assumed.
 
 - **Interrupts-off stretches.** Syscalls run with interrupts off. A loop that
-  can run long inside a syscall needs `arch::irq_window::poll_point()` (never
+  can run long inside a syscall needs `latency::window::poll_point()` (never
   while holding a lock other than the i8042 FIFO's). Every boot logs
   `IRQOFF:MAX ... from=<file:line> to=<file:line>` for a new worst stretch of
   2 ms or more; the missing poll point lies between those lines.
@@ -181,7 +181,7 @@ limits: [`docs/agents/tracing.md`](docs/agents/tracing.md).
 ## Interrupt latency
 
 Syscalls run with interrupts off. Long kernel work calls
-`arch::irq_window::poll_point()` (the ext2 library through `BlockIo::pace`),
+`latency::window::poll_point()` (the ext2 library through `BlockIo::pace`),
 which takes pending interrupts in a window whose handlers take no lock but
 the i8042 FIFO's, so a window is safe under any other lock (never reach a
 poll point while holding that one) and never switches tasks

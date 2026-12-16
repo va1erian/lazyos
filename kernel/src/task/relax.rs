@@ -106,7 +106,7 @@ fn yield_and_halt() {
     // and another CPU entering meanwhile could spin on one of them while
     // this CPU waits for the entry lock to finish its turn.
     crate::arch::irq::disable();
-    crate::arch::irqoff::paused(crate::sync::entry::halt_holding);
+    crate::latency::irqoff::paused(crate::sync::entry::halt_holding);
     if enabled {
         crate::arch::irq::enable();
     }

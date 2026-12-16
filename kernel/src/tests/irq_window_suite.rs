@@ -1,5 +1,5 @@
-//! Interrupt windows (`arch::irq_window`) and the per-syscall interrupts-off
-//! accounting (`arch::irqoff`).
+//! Interrupt windows (`latency::window`) and the per-syscall interrupts-off
+//! accounting (`latency::irqoff`).
 //!
 //! Syscalls run with interrupts off; long ones now take pending interrupts at
 //! poll points, with handlers that take no lock the interrupted code may hold
@@ -17,7 +17,8 @@
 //! shows up in every attempt.
 
 use super::*;
-use crate::arch::{irq_window, irqchip, irqoff, time};
+use crate::arch::{irqchip, time};
+use crate::latency::{irqoff, window};
 
 /// The latency bound the windows keep (`irqoff::REPORT_US`).
 pub(in crate::tests) const BOUND_US: u64 = irqoff::REPORT_US;
@@ -146,7 +147,7 @@ pub(in crate::tests) struct Latency {
     /// Windows opened.
     pub opened: u64,
     /// Whether the call left its CPU marked for work at its return
-    /// (`irq_window::take_deferred`, consumed here so no later test's
+    /// (`window::take_deferred`, consumed here so no later test's
     /// syscall runs it).
     pub deferred: bool,
 }
@@ -166,31 +167,27 @@ pub(in crate::tests) fn kernel_task_only() {
 pub(in crate::tests) fn in_syscall<R>(nr: u64, f: impl FnOnce() -> R) -> (R, Latency) {
     let saved_mask = irqchip::is_masked(0);
     irqoff::reset();
-    irq_window::arm();
+    window::arm();
     irqchip::set_masked(0, false);
     // A tick left pending by earlier tests belongs to them, not to `f`.
     time::resync();
     let missed = time::missed_ticks();
-    let (window_ticks, ticks, opened) = (
-        irq_window::window_ticks(),
-        task::ticks(),
-        irq_window::opened(),
-    );
+    let (window_ticks, ticks, opened) = (window::window_ticks(), task::ticks(), window::opened());
     irqoff::enter_native(nr);
     let result = f();
     irqoff::exit();
     irqchip::set_masked(0, saved_mask);
-    irq_window::disarm();
+    window::disarm();
     // No scheduler runs in the suite to charge the window ticks: drop them,
     // or the next test's scheduler entry would book them to its task.
-    let _ = irq_window::take_uncharged();
-    let deferred = irq_window::take_deferred();
+    let _ = window::take_uncharged();
+    let deferred = window::take_deferred();
     let latency = Latency {
         worst_us: irqoff::max_native_us(nr),
         missed: time::missed_ticks() - missed,
-        window_ticks: irq_window::window_ticks() - window_ticks,
+        window_ticks: window::window_ticks() - window_ticks,
         ticks: task::ticks() - ticks,
-        opened: irq_window::opened() - opened,
+        opened: window::opened() - opened,
         deferred,
     };
     (result, latency)
@@ -249,14 +246,14 @@ pub fn closed_outside_syscall() -> Result<(), String> {
     kernel_task_only();
     irqoff::close();
     let saved_mask = irqchip::is_masked(0);
-    irq_window::arm();
+    window::arm();
     irqchip::set_masked(0, false);
-    let (opened, ticks) = (irq_window::opened(), task::ticks());
-    spin_us(25_000, irq_window::poll_point);
-    irq_window::open();
-    let outside = (irq_window::opened() - opened, task::ticks() - ticks);
+    let (opened, ticks) = (window::opened(), task::ticks());
+    spin_us(25_000, window::poll_point);
+    window::open();
+    let outside = (window::opened() - opened, task::ticks() - ticks);
     let if_on = crate::arch::irq::enabled();
-    irq_window::disarm();
+    window::disarm();
     irqchip::set_masked(0, saved_mask);
     check!(!if_on, "a poll point left interrupts on");
     check!(
@@ -267,7 +264,7 @@ pub fn closed_outside_syscall() -> Result<(), String> {
     );
     let ((), latency) = in_syscall(NR_A, || {
         spin_us(1_500, || {});
-        irq_window::poll_point();
+        window::poll_point();
     });
     check!(
         latency.opened >= 1 && latency.window_ticks >= 1,
@@ -287,7 +284,7 @@ pub fn ticks_arrive_in_syscall() -> Result<(), String> {
             let (if_on, latency) = in_syscall(NR_A, || {
                 let mut if_on = 0u32;
                 spin_us(200_000, || {
-                    irq_window::poll_point();
+                    window::poll_point();
                     if crate::arch::irq::enabled() {
                         if_on += 1;
                     }
@@ -336,7 +333,7 @@ pub fn handlers_take_no_lock() -> Result<(), String> {
                 crate::serial::with_port_locked(|| {
                     let before = task::ticks();
                     // Long enough for at least one period to come due.
-                    spin_us(25_000, irq_window::poll_point);
+                    spin_us(25_000, window::poll_point);
                     task::ticks() - before
                 })
             })
@@ -374,7 +371,7 @@ pub fn charges_spans_per_syscall() -> Result<(), String> {
     );
     best_of(
         "30 ms of polling",
-        || Ok(in_syscall(NR_B, || spin_us(30_000, irq_window::poll_point)).1),
+        || Ok(in_syscall(NR_B, || spin_us(30_000, window::poll_point)).1),
         |l| l.worst_us < BOUND_US,
     )?;
     Ok(())
@@ -438,7 +435,7 @@ pub fn soak_ticks_through_windows() -> Result<(), String> {
     let per_tick = time::cycles_per_tick();
     let (elapsed, latency) = in_syscall(NR_A, || {
         let start = tsc();
-        spin_us(1_000_000, irq_window::poll_point);
+        spin_us(1_000_000, window::poll_point);
         tsc().wrapping_sub(start) / per_tick
     });
     check!(

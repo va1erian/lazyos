@@ -113,7 +113,7 @@ pub(super) use imp::CASES;
 mod imp {
     use super::super::smp_tlb_suite::online_aps;
     use super::*;
-    use crate::arch::{percpu, smp};
+    use crate::arch::{cpu, smp};
     use crate::sync::entry;
     use alloc::vec::Vec;
     use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -157,7 +157,7 @@ mod imp {
     /// bring-up is idempotent): a filtered run (`LAZYOS_TEST_FILTER=smp_entry`)
     /// would otherwise find none and pass vacuously.
     fn aps() -> Vec<usize> {
-        smp::bring_up_for_test(percpu::MAX_CPUS);
+        smp::bring_up_for_test(cpu::MAX_CPUS);
         online_aps()
     }
 
@@ -351,7 +351,7 @@ mod imp {
         let Some(&ap) = aps().first() else {
             return Ok(());
         };
-        let cpu = percpu::area(ap).ok_or("no area")?;
+        let cpu = cpu::area(ap).ok_or("no area")?;
         let acks = cpu.ipi.sd_ack.load(Ordering::Acquire);
         let (done, started) = run_queued(
             &[ap],

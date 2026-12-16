@@ -66,7 +66,7 @@ impl<'a> Stamped<'a> {
         let mut taken = 0;
         for segment in bytes.split_inclusive(|&b| b == b'\n') {
             // A long buffer is a long scan with interrupts off: let them in.
-            crate::arch::irq_window::poll_point();
+            crate::latency::window::poll_point();
             let need = segment.len() + STAMP_MAX;
             if need > self.limit {
                 self.tx.note_dropped(segment.len());
@@ -97,7 +97,7 @@ impl<'a> Stamped<'a> {
         self.tx.note_dropped(bytes.len());
     }
 
-    /// One byte to the ring, a poll point first (`arch::irq_window`): at the
+    /// One byte to the ring, a poll point first (`latency::window`): at the
     /// port's 38400 baud a byte takes about 260 µs on hardware (and a VM exit
     /// per port access under a hypervisor), all with interrupts off, so a
     /// line or even a timestamp prefix must not go out in one stretch.
@@ -112,7 +112,7 @@ impl<'a> Stamped<'a> {
             CUT.store(true, Ordering::Relaxed);
             return;
         }
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
         self.tx.push(byte);
     }
 

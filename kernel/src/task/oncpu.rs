@@ -16,7 +16,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use super::MAX_TASKS;
-use crate::arch::percpu;
+use crate::arch::cpu;
 
 /// Per slot: the CPU it is current on, as area index + 1 (0: none).
 static ON_CPU: [AtomicU8; MAX_TASKS] = [const { AtomicU8::new(0) }; MAX_TASKS];
@@ -24,7 +24,7 @@ static ON_CPU: [AtomicU8; MAX_TASKS] = [const { AtomicU8::new(0) }; MAX_TASKS];
 /// This CPU's mark.
 fn me() -> u8 {
     // At most `MAX_CPUS` (64) areas, so the index fits.
-    percpu::current().index() as u8 + 1
+    cpu::id() as u8 + 1
 }
 
 /// This CPU switches from `prev` to `next`: `prev` is current nowhere now,

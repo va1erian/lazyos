@@ -1,5 +1,5 @@
 {
- "kernel/src/arch/x86_64/irqoff.rs": 2,
+ "kernel/src/latency/irqoff.rs": 2,
  "kernel/src/block/mem.rs": 2,
  "kernel/src/block/mod.rs": 3,
  "kernel/src/block/partition.rs": 2,
