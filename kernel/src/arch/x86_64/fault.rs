@@ -46,6 +46,19 @@ impl Fault {
         }
     }
 
+    /// The signal, `si_code` and `si_addr` a handler gets for this
+    /// exception at `pc`, for the ones a ring-3 handler may catch (`#DE`,
+    /// `#UD`, `#GP`; a page fault goes through `signal::deliver_fault`).
+    /// `#GP` has no meaningful address.
+    pub const fn delivery(self, pc: u64) -> Option<(u8, i32, u64)> {
+        match self {
+            Fault::DivideError => Some((signal::SIGFPE, signal::FPE_INTDIV, pc)),
+            Fault::InvalidOpcode => Some((signal::SIGILL, signal::ILL_ILLOPC, pc)),
+            Fault::GeneralProtection => Some((signal::SIGSEGV, signal::SI_KERNEL, 0)),
+            _ => None,
+        }
+    }
+
     /// Short name for the serial diagnostic.
     pub const fn name(self) -> &'static str {
         match self {

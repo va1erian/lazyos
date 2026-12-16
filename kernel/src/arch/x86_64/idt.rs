@@ -6,7 +6,6 @@ use crate::arch::gsgate::irq_gate;
 use crate::arch::trap::TrapFrame;
 use crate::mem::Resolve;
 use crate::platform::pic;
-use crate::task::signal::Exception;
 use alloc::boxed::Box;
 use core::arch::global_asm;
 use core::sync::atomic::AtomicU64;
@@ -297,21 +296,18 @@ unsafe fn exception_frame(base: u64, vector: u64) -> TrapFrame {
 /// handler when it has one and otherwise ends the process; a ring-0 fault
 /// halts with a diagnostic. Returns the frame pointer to resume.
 fn resolve_exception(frame: TrapFrame, vector: u64) -> u64 {
-    let (exception, fault, name) = match vector {
-        0 => (Exception::DivideError, Fault::DivideError, "divide error"),
-        6 => (
-            Exception::InvalidOpcode,
-            Fault::InvalidOpcode,
-            "invalid opcode",
-        ),
-        _ => (
-            Exception::GeneralProtection,
-            Fault::GeneralProtection,
-            "general protection fault",
-        ),
+    let fault = match vector {
+        0 => Fault::DivideError,
+        6 => Fault::InvalidOpcode,
+        _ => Fault::GeneralProtection,
     };
+    let name = fault.name();
     let rip = frame.pc();
-    if frame.user_mode() && crate::task::signal::deliver_exception(frame, exception) {
+    if frame.user_mode()
+        && fault.delivery(rip).is_some_and(|(sig, code, addr)| {
+            crate::task::signal::deliver_exception(frame, sig, code, addr)
+        })
+    {
         return frame.base();
     }
     crate::arch::fault::contain_frame(frame, fault, format_args!("rip {rip:#x}"));

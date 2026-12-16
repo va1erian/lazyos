@@ -1,6 +1,6 @@
-//! Delivering synchronous CPU faults (`#PF`, `#GP`, `#UD`, `#DE`) to a
-//! userspace handler through the same frame path as any other signal
-//! (issues #7, #246).
+//! Delivering synchronous CPU faults (a page fault, and the exceptions the
+//! backend maps to a signal: on x86-64 `#GP`, `#UD`, `#DE`) to a userspace
+//! handler through the same frame path as any other signal (issues #7, #246).
 //!
 //! Only a handler is delivered here. Everything else (default, ignore, a
 //! blocked signal, a frame that does not fit) returns false and the caller
@@ -8,42 +8,10 @@
 
 use super::{
     arm_handler, bit, current_info, prepare_handler, with_both, Disposition, Kind, SigInfo,
-    FPE_INTDIV, ILL_ILLOPC, SA_SIGINFO, SEGV_ACCERR, SEGV_MAPERR, SIGFPE, SIGILL, SIGSEGV,
-    SI_KERNEL, TASKS,
+    SA_SIGINFO, SEGV_ACCERR, SEGV_MAPERR, SIGSEGV, TASKS,
 };
 use crate::arch::trap::TrapFrame;
 use crate::mem::aspace::Fault;
-
-/// The exceptions [`deliver_exception`] can turn into a signal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Exception {
-    /// `#DE`: `SIGFPE`, `FPE_INTDIV`.
-    DivideError,
-    /// `#UD`: `SIGILL`, `ILL_ILLOPC`.
-    InvalidOpcode,
-    /// `#GP`: `SIGSEGV`, `SI_KERNEL`.
-    GeneralProtection,
-}
-
-impl Exception {
-    /// The signal Linux raises for this exception.
-    pub const fn signal(self) -> u8 {
-        match self {
-            Exception::DivideError => SIGFPE,
-            Exception::InvalidOpcode => SIGILL,
-            Exception::GeneralProtection => SIGSEGV,
-        }
-    }
-
-    /// `siginfo_t` for a fault at `rip`. `#GP` has no meaningful address.
-    fn info(self, rip: u64) -> SigInfo {
-        match self {
-            Exception::DivideError => SigInfo::fault(FPE_INTDIV, rip),
-            Exception::InvalidOpcode => SigInfo::fault(ILL_ILLOPC, rip),
-            Exception::GeneralProtection => SigInfo::fault(SI_KERNEL, 0),
-        }
-    }
-}
 
 /// The `si_code` Linux gives a `SIGSEGV` page fault: `SEGV_ACCERR` when the
 /// address is mapped but the access is not allowed, `SEGV_MAPERR` when
@@ -77,10 +45,12 @@ pub fn deliver_fault(frame: TrapFrame, fault: Fault) -> bool {
     )
 }
 
-/// Deliver the signal for `exception` raised by ring-3 code whose saved frame
-/// is `frame`. Returns true when a handler was entered.
-pub fn deliver_exception(frame: TrapFrame, exception: Exception) -> bool {
-    deliver(frame, exception.signal(), exception.info(frame.pc()))
+/// Deliver signal `sig` with `si_code` `code` and `si_addr` `addr` for an
+/// exception raised by ring-3 code whose saved frame is `frame`: the backend
+/// says which signal its exception is (`arch::fault::Fault::delivery`).
+/// Returns true when a handler was entered.
+pub fn deliver_exception(frame: TrapFrame, sig: u8, code: i32, addr: u64) -> bool {
+    deliver(frame, sig, SigInfo::fault(code, addr))
 }
 
 /// Enter the handler for `sig` from the fault `frame` (the gate's, rewritten
