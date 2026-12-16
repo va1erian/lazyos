@@ -8,6 +8,24 @@
 # `removed <abi>` (not a deleted line), raises KERNEL_ABI_COMPAT_FROM to that
 # ABI, and waits two snapshots after the deprecation. The test is
 # tests/abi_freeze.rs.
+#
+# How a program on each CPU enters the native gate, one `cpu` line per
+# fact (docs/arch-abstraction-plan.md, stage A5):
+#
+#   cpu <arch> trap <instruction...>    the instruction that enters the kernel
+#   cpu <arch> number <register>        holds the syscall number
+#   cpu <arch> args <registers...>      arguments 1 to 6, in order
+#   cpu <arch> result <register>        holds the result (a value or -errno)
+#   cpu <arch> clobbers <registers...>  not preserved; every other register is
+#
+# A CPU's lines are frozen like the numbers: never edited or deleted, a new
+# CPU adds its own. tests/abi_convention.rs holds them to the kernel's stub
+# and to `raw.rs`.
+cpu x86_64 trap int 0x80
+cpu x86_64 number rax
+cpu x86_64 args rdi rsi rdx r10 r8 r9
+cpu x86_64 result rax
+cpu x86_64 clobbers rcx r11
 device 0 LIST since 1
 device 1 CLAIM since 1
 device 2 MAP_BAR since 1

@@ -236,8 +236,8 @@ pub fn load_segments<I: Image + ?Sized>(
     reserved: &[(u64, u64)],
     uid: u32,
 ) -> Result<Loaded, &'static str> {
-    let headers = elfhdr::read(image)?;
-    load_planned(table, image, &headers, reserved, uid, 0)
+    let headers = super::image::validate(image)?;
+    super::image::load(table, image, &headers, reserved, uid, 0)
 }
 
 /// [`load_segments`] for headers already read, with every address moved up by

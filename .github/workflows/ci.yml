@@ -142,7 +142,8 @@ jobs:
           cargo clippy -p accountdb -p elevpolicy --all-targets --features accountdb/fuzz,elevpolicy/fuzz -- -D warnings
       # The frozen table (libs/lazyos-sys/abi/syscalls.abi) may only grow:
       # against the base branch's copy, a renumbered line, a `since` edit or a
-      # new line without an ABI bump fails (docs/update-plan.md decision 18).
+      # new line without an ABI bump fails (docs/update-plan.md decision 18);
+      # a CPU's calling-convention (`cpu`) line may not change either.
       - name: Syscall ABI table only grows (pull requests)
         if: github.event_name == 'pull_request'
         env:
@@ -151,7 +152,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           if git cat-file -e FETCH_HEAD:libs/lazyos-sys/abi/syscalls.abi 2>/dev/null; then
             git show FETCH_HEAD:libs/lazyos-sys/abi/syscalls.abi > "$RUNNER_TEMP/base.abi"
-            LAZYOS_ABI_BASE="$RUNNER_TEMP/base.abi" cargo test -p lazyos-sys --test abi_freeze
+            LAZYOS_ABI_BASE="$RUNNER_TEMP/base.abi" cargo test -p lazyos-sys --test abi_freeze --test abi_convention
           fi
       - name: Native syscalls (lazyos-sys; numbers checked against the kernel's dispatch tables)
         run: |
