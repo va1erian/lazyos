@@ -165,7 +165,7 @@ fn write_terminal(ptr: u64, len: u64) -> u64 {
 
 /// Whether the cursor-position request `ESC [ 6 n` is in `bytes`, or starts
 /// in `tail` (the last bytes of the piece before) and ends in `bytes`.
-fn asks_for_position(tail: &[u8; 3], bytes: &[u8]) -> bool {
+pub(crate) fn asks_for_position(tail: &[u8; 3], bytes: &[u8]) -> bool {
     const ASK: &[u8; 4] = b"\x1b[6n";
     bytes.windows(4).any(|w| w == ASK)
         || (1..4).any(|before| {

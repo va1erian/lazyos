@@ -103,8 +103,9 @@ pub fn registry_soak() -> Result<(), String> {
     Ok(())
 }
 
-/// Processes forked and reaped: every per-space registry returns to its
-/// size before, and no frame is left.
+/// Processes forked and reaped from the kernel task (so each child is a fresh
+/// space; `fork_failure_leaks_nothing` and the mem suite cover the copy): the
+/// frames, VMA lists and quota records return to their size before.
 pub fn fork_soak() -> Result<(), String> {
     crate::task::register_kernel();
     crate::task::harness::reset();

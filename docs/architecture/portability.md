@@ -26,7 +26,7 @@ costs. Neutral code names only these, never the instruction or the
 | S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
 | S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()` | the PC drains the i8042 (`input::ps2::service`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff` |
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers |
-| S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `as_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes` | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks); `idt.rs` turns the `#PF` error code into a `Fault` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
+| S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes` | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks); `idt.rs` turns the `#PF` error code into a `Fault` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
 
 What is not neutral yet, and why:
 
@@ -281,17 +281,19 @@ Paging works as before: the same entries, flags and flushes. What differs:
   still created writable and user-accessible (issue #853), and new tables
   are zeroed frames from the same allocator; a mapping that cannot get a
   table frame fails as before.
-- `for_each_leaf` (unmap, protect, file write-protect) flushes each leaf it
+- `for_each_leaf` (unmap, protect) flushes each leaf it
   changes on this CPU right after the write, as the per-page loops did; the
   shootdown of the span for other CPUs is recorded with `tlb::Batch::cover`
-  and sent once after the walk, as before.
+  and sent once after the walk, as before. The file write-protect changes
+  leaves one at a time (`leaf`, `set`) and notes each in a `tlb::Batch`.
 - Plan rule 3: the kernel no longer borrows user memory as a slice. Copies
   replace every reader but two, each bounded by the caller's own limit (a
   `CHUNK`, `CONTROL_MAX`, `MAX_DGRAM`) or made in 64 KiB pieces with a poll
   point between. The display present and the `AF_INET` pump, which never
   park, read and fill user pages in place through `with_user_bytes`. A
   terminal write (`write` to the terminal, native syscall 1) checks the
-  whole range first, then copies it in 64 KiB pieces, since the serial
+  whole range first, then copies it in 1 KiB pieces through a stack
+  buffer, since the serial
   mirror can let other threads run; one that a sibling thread unmaps half
   way returns the bytes written so far instead of `-EFAULT`, and busybox's
   cursor-position request is answered even when it is split between two

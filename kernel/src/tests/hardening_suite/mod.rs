@@ -131,6 +131,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("hardening_user_ptr_edge_cases", user_ptr_edge_cases),
     (
+        "hardening_terminal_position_request_across_pieces",
+        terminal_position_request_across_pieces,
+    ),
+    (
         "hardening_unterminated_path_is_refused",
         unterminated_path_is_refused,
     ),

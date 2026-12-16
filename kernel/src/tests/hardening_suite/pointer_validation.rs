@@ -299,7 +299,7 @@ fn copies_and_closures(end: u64) -> Result<(), String> {
         try_copy_to, try_read_pieces, try_read_vec, with_user_bytes, with_user_bytes_mut, Fault,
         ReadVecError,
     };
-    let pattern: Vec<u8> = (0..300u32).map(|i| (i * 7) as u8).collect();
+    let pattern: Vec<u8> = (0..3000u32).map(|i| (i * 7) as u8).collect();
     let at = SPACE + 4096 - 100;
     check!(
         try_copy_to(at, &pattern).is_ok(),
@@ -323,15 +323,54 @@ fn copies_and_closures(end: u64) -> Result<(), String> {
             && with_user_bytes(at, 4, |bytes| bytes == b"LAZY") == Ok(true),
         "a write in place did not read back"
     );
-    let mut seen = Vec::new();
+    let (mut seen, mut calls) = (Vec::new(), 0);
+    let read = try_read_pieces(at, 3000, |piece| {
+        seen.extend_from_slice(piece);
+        calls += 1;
+    });
     check!(
-        try_read_pieces(at, 300, |piece| seen.extend_from_slice(piece)) == Ok(300)
-            && seen[4..] == pattern[4..],
-        "the piecewise reader lost bytes"
+        read == Ok(3000) && seen[4..] == pattern[4..] && calls == 3,
+        "the piecewise reader lost bytes ({read:?}, {calls} pieces)"
+    );
+    // A range whose second piece runs off the mapping: the first piece is
+    // handed over, and the count says so.
+    let mut handed = 0;
+    check!(
+        try_read_pieces(end - 1500, 3000, |piece| handed += piece.len()) == Ok(1024)
+            && handed == 1024,
+        "a range ending past the mapping was not cut at its last good piece"
     );
     check!(
         try_read_pieces(0xffff_8000_0000_0000, 8, |_| ran = true) == Err(Fault) && !ran,
         "the piecewise reader read kernel memory"
+    );
+    Ok(())
+}
+
+/// The terminal answers busybox's cursor-position request (`ESC [ 6 n`) even
+/// when a write's pieces split it, at every split point, and not otherwise.
+pub fn terminal_position_request_across_pieces() -> Result<(), String> {
+    use crate::process::linux::asks_for_position;
+    const ASK: &[u8] = b"\x1b[6n";
+    check!(
+        asks_for_position(&[0; 3], b"ab\x1b[6ncd"),
+        "a whole request was missed"
+    );
+    for cut in 1..4 {
+        let mut tail = [b'x'; 3];
+        tail[3 - cut..].copy_from_slice(&ASK[..cut]);
+        check!(
+            asks_for_position(&tail, &ASK[cut..]),
+            "a request split after {cut} bytes was missed"
+        );
+        check!(
+            !asks_for_position(&tail, b"zz"),
+            "half a request after {cut} bytes was answered"
+        );
+    }
+    check!(
+        !asks_for_position(&[0; 3], b"\x1b[6"),
+        "an unfinished request was answered"
     );
     Ok(())
 }

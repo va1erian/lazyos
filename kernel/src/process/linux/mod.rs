@@ -45,6 +45,8 @@ pub(crate) mod futex;
 mod futex_queue;
 mod inet;
 mod io;
+#[cfg(lazyos_tests)]
+pub(crate) use io::asks_for_position;
 mod iov;
 mod jobctl;
 mod libpath;

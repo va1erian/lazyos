@@ -262,25 +262,26 @@ pub fn with_user_bytes_mut<R>(
     }))
 }
 
-/// Hand the `len` bytes at `addr` to `f` a [`COPY_PIECE`] at a time, each
-/// piece copied (and checked) just before its call, so `f` may park: the
-/// terminal writes, whose serial mirror waits for the port. Returns the
+/// Bytes [`try_read_pieces`] hands over at a time: a stack buffer, so a
+/// terminal write allocates nothing.
+pub const READ_PIECE: usize = 1024;
+
+/// Hand the `len` bytes at `addr` to `f` [`READ_PIECE`] bytes at a time,
+/// each piece copied (and checked) just before its call, so `f` may park:
+/// the terminal writes, whose serial mirror waits for the port. Returns the
 /// bytes handed over: fewer than `len` when a later piece stopped being
 /// readable, [`Fault`] when the first one is not.
 pub fn try_read_pieces(addr: u64, len: usize, mut f: impl FnMut(&[u8])) -> Result<usize, Fault> {
-    let mut piece = Vec::new();
-    piece
-        .try_reserve_exact(len.min(COPY_PIECE))
-        .map_err(|_| Fault)?;
+    let mut piece = [0u8; READ_PIECE];
     let mut done = 0;
     while done < len {
-        let take = (len - done).min(COPY_PIECE);
-        piece.resize(take, 0);
+        crate::latency::window::poll_point();
+        let take = (len - done).min(READ_PIECE);
         let at = field(addr, done as u64)?;
-        if try_copy_from(at, &mut piece).is_err() {
+        if try_copy_from(at, &mut piece[..take]).is_err() {
             return if done == 0 { Err(Fault) } else { Ok(done) };
         }
-        f(&piece);
+        f(&piece[..take]);
         done += take;
     }
     Ok(done)
@@ -342,17 +343,18 @@ pub fn try_copy_words(addr: u64, words: &[u64]) -> Result<(), Fault> {
 /// Unreadable memory is [`CStrError::Fault`]. The scan validates one page at a
 /// time, so a string that ends before an unmapped page is still readable.
 pub fn try_cstr(addr: u64, max: usize) -> Result<Vec<u8>, CStrError> {
+    /// Bytes copied per step, never across a page.
+    const CSTR_PIECE: usize = 256;
     let mut out = Vec::new();
     let mut at = addr;
     while out.len() < max {
         let room = 4096 - (at & 0xfff) as usize;
-        let take = room.min(max - out.len());
-        let end = with_user_bytes(at, take, |chunk| {
-            let end = chunk.iter().position(|byte| *byte == 0);
-            out.extend_from_slice(&chunk[..end.unwrap_or(chunk.len())]);
-            end
-        })
-        .map_err(|_| CStrError::Fault)?;
+        let take = room.min(max - out.len()).min(CSTR_PIECE);
+        let mut chunk = [0u8; CSTR_PIECE];
+        let chunk = &mut chunk[..take];
+        try_copy_from(at, chunk).map_err(|_| CStrError::Fault)?;
+        let end = chunk.iter().position(|byte| *byte == 0);
+        out.extend_from_slice(&chunk[..end.unwrap_or(take)]);
         if end.is_some() {
             return Ok(out);
         }
