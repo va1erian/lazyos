@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::ipc::credentials::{self, Cred, CAP_KILL};
-use crate::task::signal::harden::{self, USER_MAX};
+use crate::mem::USER_END;
+use crate::task::signal::harden;
 use crate::task::signal::SignalError;
 
 const RFLAGS_IF: u64 = 1 << 9;
@@ -80,7 +81,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
             "forged rip {bad_rip:#x} was accepted"
         );
     }
-    for bad_rsp in [USER_MAX, 0xffff_8000_dead_0000, u64::MAX] {
+    for bad_rsp in [USER_END, 0xffff_8000_dead_0000, u64::MAX] {
         let forged = signal::UserRegs {
             rsp: bad_rsp,
             ..good
@@ -126,8 +127,8 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         0u64,
         4,
         7,
-        USER_MAX - 100,
-        USER_MAX + 8,
+        USER_END - 100,
+        USER_END + 8,
         u64::MAX - 3,
         u64::MAX,
     ] {
@@ -160,7 +161,7 @@ pub fn frame_arithmetic_is_checked() -> Result<(), String> {
         640,
         4096,
         4096 + 287,
-        USER_MAX + 1,
+        USER_END + 1,
         u64::MAX,
     ] {
         check!(
@@ -185,7 +186,7 @@ pub fn frame_arithmetic_is_checked() -> Result<(), String> {
         "wrapping altstack was accepted"
     );
     let kernel_half = signal::AltStack {
-        sp: USER_MAX - 0x1000,
+        sp: USER_END - 0x1000,
         size: 0x10_0000,
         enabled: true,
     };
@@ -228,7 +229,7 @@ pub fn soak_frame_validation() -> Result<(), String> {
         };
         if let Some(base) = harden::frame_below(top, 640) {
             check!(
-                base % 16 == 0 && base >= 0x1000 && base + 640 <= USER_MAX,
+                base % 16 == 0 && base >= 0x1000 && base + 640 <= USER_END,
                 "frame_below({top:#x}) -> {base:#x}"
             );
         }

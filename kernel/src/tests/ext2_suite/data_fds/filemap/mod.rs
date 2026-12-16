@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::mem::vma::Kind;
+use crate::mem::PAGE_SIZE;
 use crate::quota::{self, Resource};
 
 mod basic;
@@ -20,7 +21,6 @@ mod lifecycle;
 mod parents;
 mod refresh;
 
-pub(super) const PAGE: u64 = 4096;
 pub(super) const PROT_NONE: u64 = 0;
 pub(super) const PROT_READ: u64 = 1;
 pub(super) const PROT_WRITE: u64 = 2;
@@ -111,7 +111,7 @@ impl Space {
     /// Touch the page at `va` the way the CPU would: a missing page takes the
     /// demand fault, a store to a read-only one the copy-on-write fault.
     pub(super) fn touch(&self, va: u64, write: bool) -> Result<(), String> {
-        let page = va & !(PAGE - 1);
+        let page = va & !(PAGE_SIZE - 1);
         for _ in 0..3 {
             match raw_entry(self.table, page) {
                 None => {
@@ -145,11 +145,11 @@ impl Space {
         for index in 0..len {
             let at = va + index as u64;
             self.touch(at, false)?;
-            let frame = frame_of(self.table, at & !(PAGE - 1))?;
+            let frame = frame_of(self.table, at & !(PAGE_SIZE - 1))?;
             let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_ptr::<u8>();
             // SAFETY: the frame is mapped by the physical-memory window and
             // the offset stays inside it.
-            out.push(unsafe { ptr.add((at & (PAGE - 1)) as usize).read_volatile() });
+            out.push(unsafe { ptr.add((at & (PAGE_SIZE - 1)) as usize).read_volatile() });
         }
         Ok(out)
     }
@@ -158,10 +158,13 @@ impl Space {
         for (index, byte) in bytes.iter().enumerate() {
             let at = va + index as u64;
             self.touch(at, true)?;
-            let frame = frame_of(self.table, at & !(PAGE - 1))?;
+            let frame = frame_of(self.table, at & !(PAGE_SIZE - 1))?;
             let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_mut_ptr::<u8>();
             // SAFETY: as in `load`.
-            unsafe { ptr.add((at & (PAGE - 1)) as usize).write_volatile(*byte) };
+            unsafe {
+                ptr.add((at & (PAGE_SIZE - 1)) as usize)
+                    .write_volatile(*byte)
+            };
         }
         Ok(())
     }

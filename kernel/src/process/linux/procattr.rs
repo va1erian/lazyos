@@ -258,7 +258,7 @@ const MADV_FREE: u64 = 8;
 /// back as zeros), and it is implemented by [`super::mem::dontneed`]. Any
 /// other advice (`MADV_REMOVE`, `MADV_HWPOISON`, ...) is `EINVAL`.
 pub(super) fn sys_madvise(addr: u64, len: u64, advice: u64) -> u64 {
-    if !addr.is_multiple_of(4096) {
+    if !crate::mem::layout::is_page_aligned(addr) {
         return err(EINVAL);
     }
     if addr.checked_add(len).is_none() {

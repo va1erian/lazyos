@@ -10,25 +10,27 @@
 //! The tests work on user tables the way the fault handlers do (no store is made from ring 0 through
 //! a bad walk: the CPU would fault in the kernel): they ask the walk itself.
 
+use crate::mem::PAGE_SIZE;
 use x86_64::structures::paging::PageTableFlags;
 use x86_64::VirtAddr;
 
 use super::*;
 
-const PAGE: u64 = 4096;
 const TWO_MIB: u64 = 2 << 20;
 
 /// A fork's child, its COW pages moved (`mremap`) to a `dest` in a region no mapping has touched.
 fn forked_and_moved(pages: u64, dest: u64) -> Result<(PhysAddr, PhysAddr), String> {
     let parent = mem::new_user_table().ok_or("new_user_table failed")?;
-    let mapped = process::map_range(parent, TEST_VA, TEST_VA + pages * PAGE).map_err(to_string)?;
+    let mapped =
+        process::map_range(parent, TEST_VA, TEST_VA + pages * PAGE_SIZE).map_err(to_string)?;
     for (index, (_, phys)) in mapped.iter().enumerate() {
         fill_frame(*phys, page_seed(7, index));
     }
     let child = mem::clone_user_table(parent).ok_or("clone_user_table failed")?;
     for index in 0..pages {
         check!(
-            mem::remap_page(child, TEST_VA + index * PAGE, dest + index * PAGE) == Ok(true),
+            mem::remap_page(child, TEST_VA + index * PAGE_SIZE, dest + index * PAGE_SIZE)
+                == Ok(true),
             "remap_page of page {index} failed"
         );
     }
@@ -41,10 +43,10 @@ fn forked_and_moved(pages: u64, dest: u64) -> Result<(PhysAddr, PhysAddr), Strin
 pub fn remapped_cow_pages_keep_writable_parents() -> Result<(), String> {
     const PAGES: u64 = 3;
     // Two pages below the boundary and one above, in a PDPT slot nothing else uses.
-    let dest = 0x4020_0000 - 2 * PAGE;
+    let dest = 0x4020_0000 - 2 * PAGE_SIZE;
     let (parent, child) = forked_and_moved(PAGES, dest)?;
     for index in 0..PAGES {
-        let va = dest + index * PAGE;
+        let va = dest + index * PAGE_SIZE;
         let leaf = raw_entry(child, va).ok_or("a moved page is not mapped")?;
         check!(
             leaf & PTE_WRITABLE == 0 && leaf & COW_BIT != 0,
@@ -89,7 +91,7 @@ pub fn mprotect_over_a_fresh_region_keeps_writable_parents() -> Result<(), Strin
         "the leaf must be read-only"
     );
     check!(
-        mem::protect_range(table, va, va + PAGE, Prot::READ | Prot::WRITE),
+        mem::protect_range(table, va, va + PAGE_SIZE, Prot::READ | Prot::WRITE),
         "protect_range refused"
     );
     check!(
@@ -122,7 +124,7 @@ pub fn writable_leaves_repair_read_only_parents() -> Result<(), String> {
             "the setup left the parent writable"
         );
         check!(
-            mem::protect_range(table, va, va + PAGE, Prot::READ | Prot::WRITE),
+            mem::protect_range(table, va, va + PAGE_SIZE, Prot::READ | Prot::WRITE),
             "protect_range refused"
         );
         parents_writable(table, va).map_err(|e| format!("mprotect, level {level}: {e}"))?;
@@ -131,7 +133,7 @@ pub fn writable_leaves_repair_read_only_parents() -> Result<(), String> {
         // The COW fault: a copy (the frame is shared with a second table) ...
         let (parent, child) = {
             let parent = mem::new_user_table().ok_or("new_user_table failed")?;
-            process::map_range(parent, TEST_VA, TEST_VA + PAGE).map_err(to_string)?;
+            process::map_range(parent, TEST_VA, TEST_VA + PAGE_SIZE).map_err(to_string)?;
             let child = mem::clone_user_table(parent).ok_or("clone_user_table failed")?;
             (parent, child)
         };
@@ -168,7 +170,7 @@ pub fn soak_remap_after_fork_keeps_writable_parents() -> Result<(), String> {
         // A different 2 MiB slot, and a start shifted by a few pages so the block straddles one or
         // two boundaries; a different PDPT slot every 64 rounds (130 rounds reach the third).
         let dest = 0x4000_0000 + (round % 64) * TWO_MIB + (round / 64) * 0x4000_0000
-            - (round % 5) * 7 * PAGE;
+            - (round % 5) * 7 * PAGE_SIZE;
         let (parent, child) = forked_and_moved(pages, dest)?;
         // A second child of the same parent, its pages moved elsewhere: several processes at once.
         let sibling = mem::clone_user_table(parent).ok_or("clone_user_table failed")?;
@@ -176,8 +178,8 @@ pub fn soak_remap_after_fork_keeps_writable_parents() -> Result<(), String> {
             check!(
                 mem::remap_page(
                     sibling,
-                    TEST_VA + index * PAGE,
-                    dest + 0x800_0000 + index * PAGE
+                    TEST_VA + index * PAGE_SIZE,
+                    dest + 0x800_0000 + index * PAGE_SIZE
                 ) == Ok(true),
                 "the sibling's remap_page failed"
             );
@@ -189,7 +191,7 @@ pub fn soak_remap_after_fork_keeps_writable_parents() -> Result<(), String> {
                 dest + 0x800_0000
             };
             for index in 0..pages {
-                let va = base + index * PAGE;
+                let va = base + index * PAGE_SIZE;
                 parents_writable(table, va)
                     .map_err(|e| format!("round {round}, page {index}: {e}"))?;
                 check!(

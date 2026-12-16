@@ -14,7 +14,7 @@ use super::*;
 /// metadata in the first megabyte.
 pub(super) const LOWEST_FRAME: u64 = 0x10_0000;
 /// Physical frame size; the unit of allocation and refcounting.
-pub(super) use membook::frames::FRAME_SIZE;
+pub(super) use super::layout::PAGE_SIZE;
 /// Refcount value for frames the allocator owns itself and must never hand out
 /// or free: the refcount side table.
 pub(super) use membook::frames::RESERVED;
@@ -33,7 +33,7 @@ pub(super) static PHYS_OFFSET: AtomicU64 = AtomicU64::new(0);
 ///
 /// Refcount values: `0` = free, `1..` = live, [`RESERVED`] = allocator
 /// metadata. The table has one entry per 4 KiB frame up to the highest usable
-/// address, so a frame's refcount is `table[phys / FRAME_SIZE]`.
+/// address, so a frame's refcount is `table[phys / PAGE_SIZE]`.
 pub(super) struct Frames {
     /// `(start, end)` of each usable region, clamped to [`LOWEST_FRAME`].
     pub(super) starts: [u64; MAX_REGIONS],
@@ -156,7 +156,7 @@ pub(super) enum Release {
 impl Frames {
     /// Frame index used by the refcount table.
     pub(super) fn index(phys: u64) -> usize {
-        (phys / FRAME_SIZE) as usize
+        (phys / PAGE_SIZE) as usize
     }
 
     /// Whether `phys` lies in one of the usable regions.
@@ -173,12 +173,12 @@ impl Frames {
 
     /// The refcount of the usable frame at table index `index`.
     pub(super) fn refcount(&self, index: usize) -> u32 {
-        self.table().refcount(index as u64 * FRAME_SIZE)
+        self.table().refcount(index as u64 * PAGE_SIZE)
     }
 
     /// Set the refcount of the usable frame at table index `index`.
     pub(super) fn set_refcount(&self, index: usize, value: u32) {
-        self.table().set_refcount(index as u64 * FRAME_SIZE, value);
+        self.table().set_refcount(index as u64 * PAGE_SIZE, value);
     }
 
     /// Unlink and return the head of the free list, else the next frame that
@@ -251,7 +251,7 @@ impl Frames {
     pub(super) fn dma_alloc(&mut self, pages: u64, align_pages: u64) -> Option<u64> {
         let base = self.pool.alloc(pages, align_pages)?;
         for page in 0..pages {
-            let phys = base + page * FRAME_SIZE;
+            let phys = base + page * PAGE_SIZE;
             self.set_refcount(Self::index(phys), 1);
             // SAFETY: a freshly reserved pool frame is usable RAM, mapped
             // writable through the bootloader's physical-memory mapping, and
@@ -260,7 +260,7 @@ impl Frames {
                 core::ptr::write_bytes(
                     phys_to_virt(PhysAddr::new(phys)).as_mut_ptr::<u8>(),
                     0,
-                    FRAME_SIZE as usize,
+                    PAGE_SIZE as usize,
                 );
             }
         }
@@ -322,7 +322,7 @@ pub fn alloc_zeroed_frame() -> Option<PhysAddr> {
     let virt = phys_to_virt(phys);
     // Safety: the frame is exclusively ours and mapped as writable.
     unsafe {
-        core::ptr::write_bytes(virt.as_mut_ptr::<u8>(), 0, 4096);
+        core::ptr::write_bytes(virt.as_mut_ptr::<u8>(), 0, PAGE_SIZE as usize);
     }
     Some(phys)
 }

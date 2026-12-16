@@ -89,6 +89,7 @@ use image::Role;
 pub(in crate::fs) use image::{displace_text, refuse_text_write, rmdir_parked, unlink_text};
 pub(super) use rmdir::rmdir;
 pub mod pagecache;
+use crate::mem::PAGE_SIZE;
 #[cfg(lazyos_tests)]
 pub use mapping::{deferred_pages, BEFORE_FLUSH};
 pub use mapping::{writeback_all, MapError};
@@ -450,7 +451,7 @@ impl OpenFile {
     /// does not depend on the path still naming the file.
     pub fn flush(&self) -> Result<(), FsError> {
         // Stores through a shared mapping are the file's data too.
-        self.writeback(0, u64::MAX / pagecache::PAGE)?;
+        self.writeback(0, u64::MAX / PAGE_SIZE)?;
         match &self.inode.node {
             Some(node) => node.flush(),
             None => self
@@ -461,7 +462,7 @@ impl OpenFile {
 
     /// Flush the whole filesystem this file lives on (`syncfs`).
     pub fn flush_fs(&self) -> Result<(), FsError> {
-        self.writeback(0, u64::MAX / pagecache::PAGE)?;
+        self.writeback(0, u64::MAX / PAGE_SIZE)?;
         match &self.inode.node {
             Some(node) => node.flush_fs(),
             None => super::abi_flush(Id::ROOT, &self.inode.name()?, true),

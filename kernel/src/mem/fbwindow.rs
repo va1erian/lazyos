@@ -16,7 +16,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use x86_64::structures::paging::PageTableFlags;
 use x86_64::{PhysAddr, VirtAddr};
 
-use super::{kernel_table, map_page_in, phys_to_virt, FRAME_SIZE};
+use super::{kernel_table, map_page_in, phys_to_virt, PAGE_SIZE};
 
 /// Base of the window once chosen (0: none yet). Every switch reuses it.
 static WINDOW: AtomicU64 = AtomicU64::new(0);
@@ -30,7 +30,7 @@ const ADDR: u64 = 0x000F_FFFF_FFFF_F000;
 /// window already maps are pointed at `phys` again, with plain write-back
 /// flags; the caller applies the write-combining policy afterwards.
 pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
-    if !phys.is_multiple_of(FRAME_SIZE) || len == 0 {
+    if !phys.is_multiple_of(PAGE_SIZE) || len == 0 {
         return Err("unaligned framebuffer");
     }
     if len > SPAN {
@@ -38,9 +38,9 @@ pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
     }
     let base = window(anchor)?;
     let flags = PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::NO_EXECUTE;
-    for page in 0..len.div_ceil(FRAME_SIZE) {
-        let va = base + page * FRAME_SIZE;
-        let pa = phys + page * FRAME_SIZE;
+    for page in 0..len.div_ceil(PAGE_SIZE) {
+        let va = base + page * PAGE_SIZE;
+        let pa = phys + page * PAGE_SIZE;
         match super::wc::leaf(va) {
             Ok(entry) => {
                 // SAFETY: a present 4 KiB leaf of the window (only this module

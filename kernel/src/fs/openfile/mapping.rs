@@ -10,9 +10,10 @@
 use alloc::vec::Vec;
 use x86_64::PhysAddr;
 
-use super::pagecache::{DirtyPage, PAGE};
+use super::pagecache::DirtyPage;
 use super::{Inode, OpenFile, OPEN};
 use crate::fs::vfs::{FsError, Id};
+use crate::mem::PAGE_SIZE;
 use crate::mem::{alloc_zeroed_frame, free_frame, phys_to_virt};
 
 /// Why a page of a file cannot be mapped.
@@ -56,13 +57,13 @@ impl OpenFile {
     /// A new frame holding page `index` of the file as it is now (not
     /// cached), zero-filled past the end.
     fn read_page(&self, index: u64) -> Result<PhysAddr, MapError> {
-        let start = index.checked_mul(PAGE).ok_or(MapError::Beyond)?;
+        let start = index.checked_mul(PAGE_SIZE).ok_or(MapError::Beyond)?;
         let size = self.stat().map_err(|_| MapError::Io)?.size;
         if start >= size {
             return Err(MapError::Beyond);
         }
         let frame = alloc_zeroed_frame().ok_or(MapError::NoMemory)?;
-        let want = (size - start).min(PAGE) as usize;
+        let want = (size - start).min(PAGE_SIZE) as usize;
         let mut buf = alloc::vec![0u8; want];
         let mut done = 0;
         while done < want {
@@ -91,7 +92,7 @@ impl OpenFile {
                 core::ptr::copy_nonoverlapping(
                     phys_to_virt(frame).as_ptr::<u8>(),
                     phys_to_virt(dst).as_mut_ptr::<u8>(),
-                    PAGE as usize,
+                    PAGE_SIZE as usize,
                 );
             }
             free_frame(frame);
@@ -103,7 +104,7 @@ impl OpenFile {
             core::ptr::copy_nonoverlapping(
                 phys_to_virt(frame).as_ptr::<u8>(),
                 phys_to_virt(dst).as_mut_ptr::<u8>(),
-                PAGE as usize,
+                PAGE_SIZE as usize,
             );
         }
         free_frame(frame);
@@ -212,10 +213,13 @@ fn drain_deferred(wait: bool) {
     for mut entry in taken {
         let mut left = Vec::new();
         for page in entry.pages.drain(..) {
-            let offset = page.index * PAGE;
+            let offset = page.index * PAGE_SIZE;
             // SAFETY: `page.frame` is a frame we hold a reference to.
             let data = unsafe {
-                core::slice::from_raw_parts(phys_to_virt(page.frame).as_ptr::<u8>(), PAGE as usize)
+                core::slice::from_raw_parts(
+                    phys_to_virt(page.frame).as_ptr::<u8>(),
+                    PAGE_SIZE as usize,
+                )
             };
             let done = match &entry.node {
                 Some(node) => node.flush_page(offset, data, wait),
@@ -260,9 +264,9 @@ pub(super) fn refresh(inode: &Inode) {
     inode.truncated(size);
     for (index, frame) in inode.cache.clean_pages() {
         let generation = inode.cache.generation();
-        let start = index * PAGE;
-        let want = size.saturating_sub(start).min(PAGE) as usize;
-        let mut buf = alloc::vec![0u8; PAGE as usize];
+        let start = index * PAGE_SIZE;
+        let want = size.saturating_sub(start).min(PAGE_SIZE) as usize;
+        let mut buf = alloc::vec![0u8; PAGE_SIZE as usize];
         let mut done = 0;
         while done < want {
             match inode.read_raw(start + done as u64, &mut buf[done..want]) {
@@ -276,7 +280,7 @@ pub(super) fn refresh(inode: &Inode) {
 }
 
 /// The highest page index a range can name.
-const LAST_PAGE: u64 = u64::MAX / PAGE;
+const LAST_PAGE: u64 = u64::MAX / PAGE_SIZE;
 
 impl Drop for Inode {
     /// The last description and mapping are gone: what a store through a
@@ -340,7 +344,7 @@ impl Inode {
     /// than going on with a frame the file no longer owns.
     pub(super) fn truncated(&self, size: u64) {
         self.cache.truncate(size);
-        crate::mem::filemap::unmap_from(self as *const Inode as usize, size.div_ceil(PAGE));
+        crate::mem::filemap::unmap_from(self as *const Inode as usize, size.div_ceil(PAGE_SIZE));
     }
 
     /// Write the dirty pages of `first..=last` to the file, up to its size
@@ -405,9 +409,9 @@ impl Inode {
         // reachable through the physical window; it is read in place so the
         // bytes written are the frame's at write time, not at take time.
         let data = unsafe {
-            core::slice::from_raw_parts(phys_to_virt(page.frame).as_ptr::<u8>(), PAGE as usize)
+            core::slice::from_raw_parts(phys_to_virt(page.frame).as_ptr::<u8>(), PAGE_SIZE as usize)
         };
-        let offset = page.index * PAGE;
+        let offset = page.index * PAGE_SIZE;
         match &self.node {
             Some(node) => node.flush_page(offset, data, wait),
             None if !wait => None,

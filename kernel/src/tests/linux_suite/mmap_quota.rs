@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::ipc::credentials::{self, Cred};
+use crate::mem::PAGE_SIZE;
 use crate::quota::{self, Resource};
 
 /// A regular uid with a quota of its own.
@@ -63,7 +64,7 @@ pub fn mmap_quota_exhaustion_is_enomem() -> Result<(), String> {
         let taken = mem::frame_stats().live() - frames;
         check!(taken <= 8, "{taken} frames spent on untouched mappings");
 
-        for len in [PAGE, 1 << 40, u64::MAX / 2, u64::MAX - PAGE] {
+        for len in [PAGE_SIZE, 1 << 40, u64::MAX / 2, u64::MAX - PAGE_SIZE] {
             let again = mmap_any(len);
             check!(
                 again == ENOMEM,
@@ -79,7 +80,10 @@ pub fn mmap_quota_exhaustion_is_enomem() -> Result<(), String> {
         check!(munmap(maps[3], 4 * MIB) == 0, "munmap failed");
         let reused = mmap_any(4 * MIB);
         check!(reused as i64 > 0, "no room after munmap: {reused:#x}");
-        check!(mmap_any(PAGE) == ENOMEM, "the quota was exceeded again");
+        check!(
+            mmap_any(PAGE_SIZE) == ENOMEM,
+            "the quota was exceeded again"
+        );
         check!(munmap(reused, 4 * MIB) == 0, "munmap of the reused range");
 
         for (index, &addr) in maps.iter().enumerate() {
@@ -144,7 +148,7 @@ pub fn mmap_quota_returns_when_the_process_exits() -> Result<(), String> {
         check!(charged == 4, "{charged} chunks fit a 64 MiB quota");
         check!(used() == 64 * MIB, "{} bytes charged", used());
         check!(
-            quota::charge_for_slot(child, Resource::UserMemory, PAGE).is_err(),
+            quota::charge_for_slot(child, Resource::UserMemory, PAGE_SIZE).is_err(),
             "a page fitted past the quota"
         );
 

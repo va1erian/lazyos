@@ -35,10 +35,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
 use x86_64::PhysAddr;
 
+use crate::mem::PAGE_SIZE;
 use crate::mem::{frame_refcount, free_frame, phys_to_virt, share_frame};
-
-/// Bytes in a page.
-pub const PAGE: u64 = 4096;
 
 /// One cached page.
 struct Page {
@@ -147,10 +145,10 @@ impl PageCache {
         let mut pages = self.pages.lock();
         if !pages.is_empty() && !data.is_empty() {
             let end = offset + data.len() as u64;
-            for (&index, page) in pages.range_mut(offset / PAGE..=(end - 1) / PAGE) {
-                let page_start = index * PAGE;
+            for (&index, page) in pages.range_mut(offset / PAGE_SIZE..=(end - 1) / PAGE_SIZE) {
+                let page_start = index * PAGE_SIZE;
                 let from = offset.max(page_start);
-                let to = end.min(page_start + PAGE);
+                let to = end.min(page_start + PAGE_SIZE);
                 let src = &data[(from - offset) as usize..(to - offset) as usize];
                 copy_to_frame(page.frame, (from - page_start) as usize, src);
                 // A writeback may have read the frame before these bytes:
@@ -175,13 +173,13 @@ impl PageCache {
             return;
         }
         let end = offset + buf.len() as u64;
-        for (&index, page) in pages.range(offset / PAGE..=(end - 1) / PAGE) {
+        for (&index, page) in pages.range(offset / PAGE_SIZE..=(end - 1) / PAGE_SIZE) {
             if !page.dirty && page.flushing == 0 {
                 continue;
             }
-            let page_start = index * PAGE;
+            let page_start = index * PAGE_SIZE;
             let from = offset.max(page_start);
-            let to = end.min(page_start + PAGE);
+            let to = end.min(page_start + PAGE_SIZE);
             let dst = &mut buf[(from - offset) as usize..(to - offset) as usize];
             copy_from_frame(page.frame, (from - page_start) as usize, dst);
         }
@@ -324,16 +322,16 @@ impl PageCache {
     /// mapping that still holds a dropped frame keeps it until it unmaps
     /// (where Linux would raise `SIGBUS` on the next touch).
     pub fn truncate(&self, size: u64) {
-        let keep = size.div_ceil(PAGE);
+        let keep = size.div_ceil(PAGE_SIZE);
         let mut freed = Vec::new();
         {
             let mut pages = self.pages.lock();
             let tail = pages.split_off(&keep);
             freed.extend(tail.into_values().map(|page| page.frame));
-            let within = (size % PAGE) as usize;
+            let within = (size % PAGE_SIZE) as usize;
             if within != 0 {
-                if let Some(page) = pages.get(&(size / PAGE)) {
-                    let zeros = [0u8; PAGE as usize];
+                if let Some(page) = pages.get(&(size / PAGE_SIZE)) {
+                    let zeros = [0u8; PAGE_SIZE as usize];
                     copy_to_frame(page.frame, within, &zeros[within..]);
                 }
             }
@@ -357,7 +355,7 @@ impl Drop for PageCache {
 
 /// Copy `src` into `frame` at `within`.
 pub fn copy_to_frame(frame: u64, within: usize, src: &[u8]) {
-    debug_assert!(within + src.len() <= PAGE as usize);
+    debug_assert!(within + src.len() <= PAGE_SIZE as usize);
     // SAFETY: `frame` is a live frame the cache owns, reachable through the
     // physical-memory window; callers split at page boundaries so the range
     // stays inside the 4 KiB frame, and `src` is a kernel buffer that does
@@ -375,7 +373,7 @@ pub fn copy_to_frame(frame: u64, within: usize, src: &[u8]) {
 
 /// Copy bytes of `frame` at `within` into `dst`.
 pub fn copy_from_frame(frame: u64, within: usize, dst: &mut [u8]) {
-    debug_assert!(within + dst.len() <= PAGE as usize);
+    debug_assert!(within + dst.len() <= PAGE_SIZE as usize);
     // SAFETY: as `copy_to_frame`: a live frame, a range inside it, and a
     // kernel buffer that does not overlap it.
     unsafe {

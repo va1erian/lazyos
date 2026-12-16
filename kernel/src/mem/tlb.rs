@@ -24,6 +24,7 @@
 //! that frame, with no fault, after its other owner writes or frees it. That
 //! path shoots down before it releases the frame.
 
+use crate::mem::PAGE_SIZE;
 use x86_64::VirtAddr;
 
 /// Above this many pages a flush is one `flush_all` instead (a page-by-page
@@ -38,7 +39,7 @@ fn flush_local(va: u64, pages: u64) {
         return;
     }
     for page in 0..pages {
-        x86_64::instructions::tlb::flush(VirtAddr::new(va + page * 4096));
+        x86_64::instructions::tlb::flush(VirtAddr::new(va + page * PAGE_SIZE));
     }
 }
 
@@ -96,10 +97,10 @@ impl Batch {
     /// `va`'s translation changed: drop it from this CPU's TLB now, and
     /// remember it for the others.
     pub fn note(&mut self, va: u64) {
-        let page = va & !4095;
+        let page = super::layout::page_down(va);
         x86_64::instructions::tlb::flush(VirtAddr::new(page));
         self.lo = self.lo.min(page);
-        self.hi = self.hi.max(page + 4096);
+        self.hi = self.hi.max(page + PAGE_SIZE);
     }
 
     /// Whether no page is pending for the other CPUs.

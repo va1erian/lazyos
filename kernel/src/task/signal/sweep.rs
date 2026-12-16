@@ -14,6 +14,7 @@
 //! exactly where Linux delivers.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 use crate::task::trace;
 
 /// One task the timer sweep ended, to be finished with its side effects after
@@ -285,14 +286,14 @@ unsafe fn frame_waits_for_file(pml4: u64, slot: usize, kind: Kind, rsp: u64, fla
         return false;
     };
     let table = x86_64::PhysAddr::new(pml4);
-    let mut page = low & !0xfff;
+    let mut page = crate::mem::layout::page_down(low);
     while page < top {
-        if crate::mem::resident_pages(table, page, page + 0x1000) == 0
+        if crate::mem::resident_pages(table, page, page + PAGE_SIZE) == 0
             && crate::mem::vma::find(table, page).is_some_and(|vma| vma.kind.is_file_mapping())
         {
             return true;
         }
-        page += 0x1000;
+        page += PAGE_SIZE;
     }
     false
 }

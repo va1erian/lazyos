@@ -16,6 +16,7 @@
 //! `DmaMemory` quota, not the 8 MiB shared-buffer byte cap).
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 
 /// DMA provenance of a buffer: the device claim that allocated its frames and
 /// the uid its `DmaMemory` charge belongs to.
@@ -49,7 +50,7 @@ pub fn create_from_frames(
     if frames.is_empty() {
         return Err(Error::BadSize);
     }
-    let size = frames.len() as u64 * PAGE;
+    let size = frames.len() as u64 * PAGE_SIZE;
     let slot = task::current();
 
     let mut registry = REGISTRY.lock();
@@ -61,14 +62,14 @@ pub fn create_from_frames(
     }
     let table = mem::kernel_table();
     let mut mappings = Vec::new();
-    let va = crate::ipc::shared_va::alloc(size / PAGE);
+    let va = crate::ipc::shared_va::alloc(size / PAGE_SIZE);
     for (index, frame) in frames.iter().enumerate() {
-        let at = va + index as u64 * PAGE;
+        let at = va + index as u64 * PAGE_SIZE;
         // Each frame holds its allocation reference plus one per mapping. On
         // failure `discard_range` drops the prefix's mapping references; every
         // frame's allocation reference is then returned to the pool.
         if !mem::share_frame(*frame) {
-            discard_range(table, va, at, size / PAGE);
+            discard_range(table, va, at, size / PAGE_SIZE);
             free_frames(&frames);
             release_dma_accounting(&mut registry, slot);
             return Err(Error::MapFailed);
@@ -81,7 +82,7 @@ pub fn create_from_frames(
         ) {
             // Drop the mapping reference just taken on this frame.
             mem::free_frame(*frame);
-            discard_range(table, va, at, size / PAGE);
+            discard_range(table, va, at, size / PAGE_SIZE);
             free_frames(&frames);
             release_dma_accounting(&mut registry, slot);
             return Err(Error::MapFailed);

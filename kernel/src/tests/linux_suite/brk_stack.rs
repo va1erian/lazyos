@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::mem::vma::{self, Kind, Prot};
+use crate::mem::PAGE_SIZE;
 
 /// Where the obstacle starts: a little above the scratch break.
 const OBSTACLE: u64 = process::linux::BRK_BASE + 0x40_0000;
@@ -56,7 +57,7 @@ pub fn brk_stops_below_the_stack() -> Result<(), String> {
         let base = process::linux::BRK_BASE;
         check!(brk(0) == base, "initial break {:#x}", brk(0));
         // Straight over the obstacle: refused, the break is unchanged.
-        let code = brk(OBSTACLE_END + PAGE);
+        let code = brk(OBSTACLE_END + PAGE_SIZE);
         check!(
             code == base,
             "brk(past obstacle) -> {code:#x}, expected {base:#x}"
@@ -66,7 +67,7 @@ pub fn brk_stops_below_the_stack() -> Result<(), String> {
         let code = brk(OBSTACLE);
         check!(code == OBSTACLE, "brk(obstacle) -> {code:#x}");
         // One page into it: refused.
-        let code = brk(OBSTACLE + PAGE);
+        let code = brk(OBSTACLE + PAGE_SIZE);
         check!(
             code == OBSTACLE,
             "brk(obstacle + page) -> {code:#x}, expected {OBSTACLE:#x}"
@@ -83,12 +84,12 @@ pub fn brk_stops_at_the_layout_ceiling() -> Result<(), String> {
     fresh()?;
     let base = process::linux::BRK_BASE;
     let ceiling = process::linux::BRK_LIMIT;
-    let code = brk(ceiling + PAGE);
+    let code = brk(ceiling + PAGE_SIZE);
     check!(code == base, "brk(past the ceiling) -> {code:#x}");
     let code = brk(process::linux::STACK_TOP);
     check!(code == base, "brk(stack top) -> {code:#x}");
     // A break below the start is ignored, like Linux.
-    let code = brk(base - PAGE);
+    let code = brk(base - PAGE_SIZE);
     check!(code == base, "brk(below the start) -> {code:#x}");
     Ok(())
 }
@@ -101,11 +102,11 @@ pub fn brk_stack_boundary_soak() -> Result<(), String> {
     const WINDOW: u64 = 256;
     with_obstacle(|| {
         let base = process::linux::BRK_BASE;
-        let low = OBSTACLE - WINDOW * PAGE;
+        let low = OBSTACLE - WINDOW * PAGE_SIZE;
         check!(brk(low) == low, "could not grow to the window");
         for round in 0..2000u64 {
             // Targets below, at, into and past the obstacle.
-            let target = low + ((round * 7919) % (2 * WINDOW)) * PAGE;
+            let target = low + ((round * 7919) % (2 * WINDOW)) * PAGE_SIZE;
             let code = brk(target);
             if target <= OBSTACLE {
                 check!(

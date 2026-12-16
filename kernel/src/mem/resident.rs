@@ -12,7 +12,7 @@ use super::*;
 /// [`unmap_range`] would clear there (shared copy-on-write pages count once
 /// per address space, like [`user_table_frame_count`]).
 pub fn resident_pages(table: PhysAddr, start: u64, end: u64) -> u64 {
-    let start = start & !(FRAME_SIZE - 1);
+    let start = start & !(PAGE_SIZE - 1);
     let end = end.min(USER_TOP);
     if end <= start {
         return 0;

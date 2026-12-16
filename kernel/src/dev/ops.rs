@@ -22,8 +22,7 @@ use super::report::{self, reason};
 use super::resources::MAX_BARS;
 use super::syscall::Resolved;
 use super::{BarKind, BusId};
-
-const PAGE: u64 = 4096;
+use crate::mem::PAGE_SIZE;
 
 /// Userspace virtual range MMIO mappings come from. It lies in the private
 /// user window (`process::layout`), between the `mmap` area and the stack, so
@@ -46,7 +45,7 @@ pub(super) fn current_table() -> PhysAddr {
 
 /// Give a VA range back (teardown and rollback).
 pub(super) fn release_va(va: u64, pages: u64) {
-    MMIO_VA.lock().release(va, pages * PAGE);
+    MMIO_VA.lock().release(va, pages * PAGE_SIZE);
 }
 
 /// `map_bar(handle, bar)`: map a memory BAR uncached into the caller, returning
@@ -73,10 +72,10 @@ pub fn map_bar(r: &Resolved, index: u64) -> Result<u64, Errno> {
     let bar = r.info.resources.bar(index).ok_or(EINVAL)?;
     if bar.kind != BarKind::Mem
         || bar.base == 0
-        || bar.base & (PAGE - 1) != 0
-        || bar.len < PAGE
+        || bar.base & (PAGE_SIZE - 1) != 0
+        || bar.len < PAGE_SIZE
         || bar.len > MAX_MAP_BYTES
-        || bar.len & (PAGE - 1) != 0
+        || bar.len & (PAGE_SIZE - 1) != 0
     {
         return Err(EINVAL);
     }
@@ -99,7 +98,7 @@ pub fn map_bar(r: &Resolved, index: u64) -> Result<u64, Errno> {
     if r.claim.maps[usize::from(index)].is_some() {
         return Err(EBUSY);
     }
-    let pages = bar.len / PAGE;
+    let pages = bar.len / PAGE_SIZE;
     let hole = msix_hole(r, index);
     if hole.1 >= pages {
         return Err(EPERM);
@@ -150,8 +149,8 @@ pub fn map_bar(r: &Resolved, index: u64) -> Result<u64, Errno> {
 fn msix_hole(r: &Resolved, index: u8) -> (u64, u64) {
     match r.info.resources.msix() {
         Some(msix) if msix.table_bar == index => {
-            let start = u64::from(msix.table_offset) / PAGE;
-            let end = (u64::from(msix.table_offset) + msix.table_len()).div_ceil(PAGE);
+            let start = u64::from(msix.table_offset) / PAGE_SIZE;
+            let end = (u64::from(msix.table_offset) + msix.table_len()).div_ceil(PAGE_SIZE);
             (start, end - start)
         }
         _ => (0, 0),
@@ -167,7 +166,12 @@ fn map_around(table: PhysAddr, va: u64, phys: u64, pages: u64, hole: (u64, u64))
         return false;
     }
     if after < pages
-        && !mmio::map_mmio(table, va + after * PAGE, phys + after * PAGE, pages - after)
+        && !mmio::map_mmio(
+            table,
+            va + after * PAGE_SIZE,
+            phys + after * PAGE_SIZE,
+            pages - after,
+        )
     {
         mmio::unmap_mmio(table, va, phys, first);
         return false;

@@ -48,6 +48,7 @@ use linked_list_allocator::LockedHeap;
 use spin::Mutex;
 
 use super::slab::{Class, CLASSES};
+use crate::mem::PAGE_SIZE;
 
 /// Virtual base of the kernel heap: PML4 entry 384, in the kernel half and
 /// outside the range the bootloader places its own mappings in
@@ -58,7 +59,6 @@ pub const HEAP_SPAN: u64 = 1 << 39;
 /// Smallest growth step: big enough that a burst of small allocations does
 /// not map one page at a time.
 const GROW_STEP: u64 = 4 << 20;
-const PAGE: u64 = 4096;
 
 /// [`LockedHeap`] whose lock is taken with interrupts disabled and which
 /// grows on demand.
@@ -126,14 +126,14 @@ fn small_class(layout: Layout) -> Option<usize> {
 }
 
 /// The list allocation one slab page is.
-const SLAB_PAGE: Layout = match Layout::from_size_align(PAGE as usize, PAGE as usize) {
+const SLAB_PAGE: Layout = match Layout::from_size_align(PAGE_SIZE as usize, PAGE_SIZE as usize) {
     Ok(layout) => layout,
     Err(_) => panic!("a page is a valid layout"),
 };
 
 /// Bytes of the pages carved into the heap's slabs.
 fn small_pages_bytes(classes: &[Class; SMALL_CLASSES]) -> usize {
-    classes.iter().map(|class| class.slabs).sum::<usize>() * PAGE as usize
+    classes.iter().map(|class| class.slabs).sum::<usize>() * PAGE_SIZE as usize
 }
 
 /// Pop a slot of `class`, carving a page from the list when the class is
@@ -248,13 +248,13 @@ fn grow(layout: Layout) -> bool {
     let need = (layout.size() as u64)
         .saturating_add(layout.align() as u64)
         .saturating_add(64);
-    let need = need.saturating_add(PAGE - 1) & !(PAGE - 1);
+    let need = need.saturating_add(PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
     let step = need.max(GROW_STEP).min(ceiling.saturating_sub(mapped));
     if step < need {
         GROW_FAILURES.fetch_add(1, Ordering::Relaxed);
         return false;
     }
-    let added = super::map_kernel_range(HEAP_START + mapped, step / PAGE) * PAGE;
+    let added = super::map_kernel_range(HEAP_START + mapped, step / PAGE_SIZE) * PAGE_SIZE;
     if added == 0 {
         GROW_FAILURES.fetch_add(1, Ordering::Relaxed);
         return false;

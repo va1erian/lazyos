@@ -39,7 +39,7 @@ use x86_64::{PhysAddr, VirtAddr};
 
 use super::{
     alloc_frame, free_frame, leaf_entry, make_walk_writable, map_page_in, prot_flags, pte, vma,
-    Resolve, FRAME_SIZE,
+    Resolve, PAGE_SIZE,
 };
 use crate::fs::openfile::MapError;
 
@@ -92,11 +92,11 @@ pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vm
     if vma.prot.0 & 7 == 0 {
         return Resolve::Refused;
     }
-    let page = va & !(FRAME_SIZE - 1);
+    let page = va & !(PAGE_SIZE - 1);
     let Some(file) = vma::file_of(table, &vma) else {
         return Resolve::Refused;
     };
-    let index = vma.offset_at(page) / FRAME_SIZE;
+    let index = vma.offset_at(page) / PAGE_SIZE;
     let store = error.contains(PageFaultErrorCode::CAUSED_BY_WRITE);
     FAULT_EPOCH.fetch_add(1, Ordering::AcqRel);
     let (frame, flags) = match vma.kind {
@@ -177,7 +177,7 @@ pub(super) fn shared_write_fault(table: PhysAddr, va: u64, entry: *mut u64) -> b
     let Some(file) = vma::file_of(table, &vma) else {
         return false;
     };
-    let index = vma.offset_at(va & !(FRAME_SIZE - 1)) / FRAME_SIZE;
+    let index = vma.offset_at(va & !(PAGE_SIZE - 1)) / PAGE_SIZE;
     file.mark_dirty(index, index);
     // SAFETY: `entry` is the present leaf `cow_fault` just read in `table`;
     // nothing can have unmapped it since (no parking between).
@@ -200,10 +200,10 @@ pub fn write_protect(file: usize, indices: &[u64]) {
         if vma.kind != vma::Kind::FileShared || mapped.inode_id() != file {
             continue;
         }
-        let first = vma.file_off / FRAME_SIZE;
-        let pages = (vma.end - vma.start) / FRAME_SIZE;
+        let first = vma.file_off / PAGE_SIZE;
+        let pages = (vma.end - vma.start) / PAGE_SIZE;
         for &index in indices.iter().filter(|&&i| i >= first && i < first + pages) {
-            let va = vma.start + (index - first) * FRAME_SIZE;
+            let va = vma.start + (index - first) * PAGE_SIZE;
             // SAFETY: `table` is a live address space (the registry lists
             // only those); its entries are ours to change.
             if let Some(entry) = unsafe { leaf_entry(table, va) } {
@@ -232,13 +232,13 @@ pub fn unmap_from(file: usize, keep: u64) {
         if mapped.inode_id() != file {
             continue;
         }
-        let first = vma.file_off / FRAME_SIZE;
-        let pages = (vma.end - vma.start) / FRAME_SIZE;
+        let first = vma.file_off / PAGE_SIZE;
+        let pages = (vma.end - vma.start) / PAGE_SIZE;
         let from = keep.max(first);
         if from >= first + pages {
             continue;
         }
-        let start = vma.start + (from - first) * FRAME_SIZE;
+        let start = vma.start + (from - first) * PAGE_SIZE;
         // `unmap_range` flushes the TLB entry of each page it clears.
         super::unmap_range(table, start, vma.end);
     }
@@ -253,8 +253,8 @@ pub fn released(pieces: Vec<vma::Unmapped>, wait: bool) {
         let Some(file) = piece.file else {
             continue;
         };
-        let first = piece.vma.file_off / FRAME_SIZE;
-        let pages = (piece.vma.end - piece.vma.start) / FRAME_SIZE;
+        let first = piece.vma.file_off / PAGE_SIZE;
+        let pages = (piece.vma.end - piece.vma.start) / PAGE_SIZE;
         if pages > 0 {
             file.release_pages(first, first + pages - 1, wait);
         }
@@ -270,8 +270,8 @@ pub fn flush_table(table: PhysAddr) {
         let (Some(file), true) = (piece.file, piece.vma.kind == vma::Kind::FileShared) else {
             continue;
         };
-        let first = piece.vma.file_off / FRAME_SIZE;
-        let pages = (piece.vma.end - piece.vma.start) / FRAME_SIZE;
+        let first = piece.vma.file_off / PAGE_SIZE;
+        let pages = (piece.vma.end - piece.vma.start) / PAGE_SIZE;
         if pages > 0 {
             if let Err(error) = file.writeback(first, first + pages - 1) {
                 crate::serial_println!(

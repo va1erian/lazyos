@@ -2,6 +2,7 @@
 //! accounting, and a soak.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 
 /// `mprotect` on a shared mapping changes the protection of the very pages
 /// the other mapping sees, keeping them shared; `mremap` can shrink it and
@@ -12,14 +13,17 @@ pub fn memfd_mprotect_mremap_madvise() -> Result<(), String> {
     let a = Space::new()?;
     a.enter();
     let fd = memfd_create("prot", 0);
-    check!(sys(77, &[fd, 4 * PAGE]) == 0, "ftruncate");
+    check!(sys(77, &[fd, 4 * PAGE_SIZE]) == 0, "ftruncate");
     let rw = PROT_READ | PROT_WRITE;
     check!(
-        mmap(BASE, 4 * PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, 4 * PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     a.store(BASE, b"keep")?;
-    check!(mprotect(BASE, PAGE, PROT_READ) == 0, "mprotect read-only");
+    check!(
+        mprotect(BASE, PAGE_SIZE, PROT_READ) == 0,
+        "mprotect read-only"
+    );
     let entry = a.entry(BASE)?;
     check!(
         entry & PTE_WRITABLE == 0 && entry & PTE_SHARED != 0 && entry & COW_BIT == 0,
@@ -29,7 +33,7 @@ pub fn memfd_mprotect_mremap_madvise() -> Result<(), String> {
         !mem::cow_fault(a.table, BASE),
         "a store to a read-only shared page was allowed"
     );
-    check!(mprotect(BASE, PAGE, rw) == 0, "mprotect back");
+    check!(mprotect(BASE, PAGE_SIZE, rw) == 0, "mprotect back");
     check!(a.entry(BASE)? & PTE_WRITABLE != 0, "not writable again");
     a.store(BASE, b"kept")?;
     check!(
@@ -38,7 +42,7 @@ pub fn memfd_mprotect_mremap_madvise() -> Result<(), String> {
     );
 
     // madvise(MADV_DONTNEED) keeps shared contents.
-    check!(sys(28, &[BASE, 4 * PAGE, 4]) == 0, "madvise");
+    check!(sys(28, &[BASE, 4 * PAGE_SIZE, 4]) == 0, "madvise");
     check!(
         a.load(BASE, 4)? == b"kept",
         "DONTNEED dropped shared contents"
@@ -46,23 +50,23 @@ pub fn memfd_mprotect_mremap_madvise() -> Result<(), String> {
 
     // mremap: shrinking works and gives no quota back; growing is refused.
     check!(
-        sys(25, &[BASE, 4 * PAGE, 2 * PAGE, 0, 0]) == BASE,
+        sys(25, &[BASE, 4 * PAGE_SIZE, 2 * PAGE_SIZE, 0, 0]) == BASE,
         "mremap shrink"
     );
     check!(
-        mem::vma::find(a.table, BASE + 2 * PAGE).is_none(),
+        mem::vma::find(a.table, BASE + 2 * PAGE_SIZE).is_none(),
         "the tail kept a VMA"
     );
     check!(
-        quota::usage(0, Resource::UserMemory) == held + 4 * PAGE,
+        quota::usage(0, Resource::UserMemory) == held + 4 * PAGE_SIZE,
         "mremap released the memfd's charge: {}",
         quota::usage(0, Resource::UserMemory) - held
     );
     check!(
-        sys(25, &[BASE, 2 * PAGE, 4 * PAGE, 0, 0]) == ENOMEM,
+        sys(25, &[BASE, 2 * PAGE_SIZE, 4 * PAGE_SIZE, 0, 0]) == ENOMEM,
         "mremap grow"
     );
-    check!(munmap(BASE, 2 * PAGE) == 0, "munmap");
+    check!(munmap(BASE, 2 * PAGE_SIZE) == 0, "munmap");
     check!(sys(3, &[fd]) == 0, "close");
     check!(
         quota::usage(0, Resource::UserMemory) == held,
@@ -81,36 +85,40 @@ pub fn memfd_accounting() -> Result<(), String> {
     let a = Space::new()?;
     a.enter();
     let fd = memfd_create("count", 0);
-    check!(sys(77, &[fd, 16 * PAGE]) == 0, "ftruncate costs nothing");
+    check!(
+        sys(77, &[fd, 16 * PAGE_SIZE]) == 0,
+        "ftruncate costs nothing"
+    );
     check!(
         quota::usage(0, Resource::UserMemory) == held && live_pages() == pages,
         "a hole was charged"
     );
     let rw = PROT_READ | PROT_WRITE;
     check!(
-        mmap(BASE, 16 * PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, 16 * PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     check!(
-        quota::usage(0, Resource::UserMemory) == held + 16 * PAGE && live_pages() == pages + 16,
+        quota::usage(0, Resource::UserMemory) == held + 16 * PAGE_SIZE
+            && live_pages() == pages + 16,
         "mapping 16 pages: {} bytes, {} pages",
         quota::usage(0, Resource::UserMemory) - held,
         live_pages() - pages
     );
     let again = BASE + 0x10_0000;
     check!(
-        mmap(again, 16 * PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == again,
+        mmap(again, 16 * PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == again,
         "second mapping"
     );
     check!(
-        quota::usage(0, Resource::UserMemory) == held + 16 * PAGE,
+        quota::usage(0, Resource::UserMemory) == held + 16 * PAGE_SIZE,
         "a second mapping of the same pages was charged again"
     );
     // MAP_FIXED over a shared mapping releases the frames but not the memfd.
     check!(
         mmap(
             BASE,
-            16 * PAGE,
+            16 * PAGE_SIZE,
             rw,
             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
             !0,
@@ -119,11 +127,11 @@ pub fn memfd_accounting() -> Result<(), String> {
         "replace a shared mapping with anonymous memory"
     );
     check!(
-        quota::usage(0, Resource::UserMemory) == held + 32 * PAGE,
+        quota::usage(0, Resource::UserMemory) == held + 32 * PAGE_SIZE,
         "MAP_FIXED accounting: {}",
         quota::usage(0, Resource::UserMemory) - held
     );
-    check!(munmap(BASE, 16 * PAGE) == 0, "munmap anonymous");
+    check!(munmap(BASE, 16 * PAGE_SIZE) == 0, "munmap anonymous");
     // The address space dies with the mappings in place: frames return when
     // the descriptor also goes.
     drop(a);
@@ -137,9 +145,9 @@ pub fn memfd_accounting() -> Result<(), String> {
     check!(mem::frame_stats().live() == frames, "frames leaked");
     // The budget: one more page than all memfds may hold is `ENOSPC`.
     let big = memfd_create("big", 0);
-    let budget = (crate::limits::scratch_max() / PAGE) as usize;
+    let budget = (crate::limits::scratch_max() / PAGE_SIZE) as usize;
     check!(
-        sys(77, &[big, (budget as u64 + 1) * PAGE]) == EFBIG,
+        sys(77, &[big, (budget as u64 + 1) * PAGE_SIZE]) == EFBIG,
         "a size past the budget"
     );
     check!(sys(3, &[big]) == 0, "close");
@@ -160,7 +168,7 @@ pub fn memfd_soak() -> Result<(), String> {
         check!((fd as i64) > 2, "round {round}: memfd_create {fd:#x}");
         let pages = (round % 5 + 1) as u64;
         check!(
-            sys(77, &[fd, pages * PAGE]) == 0,
+            sys(77, &[fd, pages * PAGE_SIZE]) == 0,
             "round {round}: ftruncate"
         );
         let byte = [round as u8];
@@ -170,14 +178,14 @@ pub fn memfd_soak() -> Result<(), String> {
         );
         a.enter();
         check!(
-            mmap(BASE, pages * PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+            mmap(BASE, pages * PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
             "round {round}: mmap in A"
         );
-        a.store(BASE + PAGE * (pages - 1) + 1, &[round as u8 ^ 0x5a])?;
+        a.store(BASE + PAGE_SIZE * (pages - 1) + 1, &[round as u8 ^ 0x5a])?;
         if round % 2 == 0 {
             b.enter();
             check!(
-                mmap(BASE, pages * PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+                mmap(BASE, pages * PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
                 "round {round}: mmap in B"
             );
             check!(
@@ -185,11 +193,11 @@ pub fn memfd_soak() -> Result<(), String> {
                 "round {round}: B misses the file's byte"
             );
             check!(
-                b.load(BASE + PAGE * (pages - 1) + 1, 1)? == [round as u8 ^ 0x5a],
+                b.load(BASE + PAGE_SIZE * (pages - 1) + 1, 1)? == [round as u8 ^ 0x5a],
                 "round {round}: B misses A's store"
             );
             check!(
-                munmap(BASE, pages * PAGE) == 0,
+                munmap(BASE, pages * PAGE_SIZE) == 0,
                 "round {round}: munmap in B"
             );
         }
@@ -202,12 +210,12 @@ pub fn memfd_soak() -> Result<(), String> {
                 "round {round}: the mapping lost its data when the descriptor closed"
             );
             check!(
-                munmap(BASE, pages * PAGE) == 0,
+                munmap(BASE, pages * PAGE_SIZE) == 0,
                 "round {round}: munmap in A"
             );
         } else {
             check!(
-                munmap(BASE, pages * PAGE) == 0,
+                munmap(BASE, pages * PAGE_SIZE) == 0,
                 "round {round}: munmap in A"
             );
             check!(sys(3, &[fd]) == 0, "round {round}: close");
@@ -244,11 +252,11 @@ pub fn memfd_soak() -> Result<(), String> {
 /// bytes a page). The last page still reads as zeros and takes a write.
 pub fn memfd_sparse_costs_no_heap() -> Result<(), String> {
     fresh()?;
-    let budget = crate::limits::scratch_max() / PAGE;
+    let budget = crate::limits::scratch_max() / PAGE_SIZE;
     let heap_before = mem::heap_stats().used;
     let fd = memfd_create("sparse", 0);
     check!(
-        sys(77, &[fd, budget * PAGE]) == 0,
+        sys(77, &[fd, budget * PAGE_SIZE]) == 0,
         "ftruncate to the budget"
     );
     let grew = mem::heap_stats().used.saturating_sub(heap_before);
@@ -258,7 +266,7 @@ pub fn memfd_sparse_costs_no_heap() -> Result<(), String> {
     );
     let file = memfd_of(fd)?;
     check!(file.resident_pages() == 0, "a hole materialised pages");
-    let last = (budget - 1) * PAGE;
+    let last = (budget - 1) * PAGE_SIZE;
     check!(pread_fd(fd, 4, last) == [0, 0, 0, 0], "a hole reads zeros");
     check!(
         sys(18, &[fd, b"end".as_ptr() as u64, 3, last]) == 3,

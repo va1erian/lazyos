@@ -167,7 +167,7 @@ userspace never names another task's handles.
 | Item | Value |
 |---|---|
 | Largest buffer / registry | `max_bytes_per_process()` / `MAX_BUFFERS = 256` |
-| Per-process quota / mapping base | `limit.shared_buffer_max` bytes (3 screens, at least 16 MiB; [limits.md](limits.md)) or 64 buffers / `SHARED_WINDOW_BASE = 0x0000_7f80_0000_0000` (PML4 entry 255) |
+| Per-process quota / mapping base | `limit.shared_buffer_max` bytes (3 screens, at least 16 MiB; [limits.md](limits.md)) or 64 buffers / `mem::layout::SHARED_WINDOW` from `0x0000_7f80_0000_0000` (PML4 entry 255) |
 
 - `create(size)` zero-fills frames, maps the creator read/write and opens a
   handle (no flags: every mapping is read/write); `map` is idempotent per task

@@ -110,7 +110,7 @@ pub fn frame_base(stack_top: u64) -> Option<u64> {
 /// the frame (the handler's stack grows down from the frame, so the image
 /// cannot sit below it). Page zero is never user memory.
 pub(super) fn fp_state_below(stack_top: u64) -> Option<u64> {
-    if stack_top > harden::USER_MAX {
+    if stack_top > crate::mem::USER_END {
         return None;
     }
     let top = stack_top.checked_sub(RED_ZONE + fpframe::frame_size())? & !63;

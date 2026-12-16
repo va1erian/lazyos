@@ -8,7 +8,7 @@
 //! out in address order on demand; only frames that come *back* go on the
 //! (intrusive) free list.
 
-use super::{FRAME_SIZE, MAX_REGIONS};
+use super::{MAX_REGIONS, PAGE_SIZE};
 
 /// Per-region cursors over frames that were never handed out.
 pub struct Untouched {
@@ -30,8 +30,8 @@ impl Untouched {
     pub fn next(&mut self, ends: &[u64; MAX_REGIONS], count: usize) -> Option<u64> {
         while self.region < count {
             let phys = self.cursor[self.region];
-            if phys + FRAME_SIZE <= ends[self.region] {
-                self.cursor[self.region] = phys + FRAME_SIZE;
+            if phys + PAGE_SIZE <= ends[self.region] {
+                self.cursor[self.region] = phys + PAGE_SIZE;
                 return Some(phys);
             }
             self.region += 1;
@@ -41,6 +41,6 @@ impl Untouched {
 
     /// How many frames `start..end` holds (whole frames only).
     pub fn frames_in(start: u64, end: u64) -> usize {
-        (end.saturating_sub(start) / FRAME_SIZE) as usize
+        (end.saturating_sub(start) / PAGE_SIZE) as usize
     }
 }

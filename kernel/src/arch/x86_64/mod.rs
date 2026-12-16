@@ -18,6 +18,7 @@ pub mod irq_stubs;
 pub mod irqchip;
 pub mod kernel_fault_report;
 pub mod lapic;
+pub mod layout;
 pub mod linux;
 pub mod msi_stubs;
 pub mod msr;

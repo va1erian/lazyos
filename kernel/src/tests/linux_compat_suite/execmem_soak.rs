@@ -2,9 +2,10 @@
 //! stays RX and is copied only by the first store after `mprotect(RW)`; and
 //! 100k W^X flips of one page that a second thread executes in a loop.
 
+use crate::mem::PAGE_SIZE;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use super::execmem::{call, emit, mmap_prot, mprotect, unmap, NX, PAGE, RW, RX};
+use super::execmem::{call, emit, mmap_prot, mprotect, unmap, NX, RW, RX};
 use super::*;
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind};
@@ -44,10 +45,10 @@ fn set_frame_code(frame: u64, imm: u32) {
 
 fn set_prot(table: PhysAddr, va: u64, prot: Prot) -> Result<(), String> {
     check!(
-        mem::protect_range(table, va, va + PAGE, prot),
+        mem::protect_range(table, va, va + PAGE_SIZE, prot),
         "protect_range failed"
     );
-    mem::vma::protect(table, va, va + PAGE, prot);
+    mem::vma::protect(table, va, va + PAGE_SIZE, prot);
     Ok(())
 }
 
@@ -61,7 +62,7 @@ pub fn execmem_fork_inherits_rx_and_cows_on_write() -> Result<(), String> {
     let rx = Prot::READ | Prot::EXEC;
     let parent = mem::new_user_table().ok_or("new_user_table failed")?;
     let base = TEST_VA;
-    mem::vma::insert(parent, base, base + PAGE, rw, Kind::Anon);
+    mem::vma::insert(parent, base, base + PAGE_SIZE, rw, Kind::Anon);
     check!(
         mem::demand_fault(parent, base, PageFaultErrorCode::CAUSED_BY_WRITE),
         "demand fault failed"
@@ -131,7 +132,7 @@ pub fn execmem_fork_inherits_rx_and_cows_on_write() -> Result<(), String> {
     );
 
     for table in [parent, child] {
-        mem::unmap_range(table, base, base + PAGE);
+        mem::unmap_range(table, base, base + PAGE_SIZE);
         mem::free_user_table(table);
     }
     check!(
@@ -233,9 +234,15 @@ fn flip_loop(page: u64) -> Result<(), String> {
         while INSIDE.load(Ordering::SeqCst) {
             task::switch::yield_now();
         }
-        check!(mprotect(page, PAGE, RW) == 0, "flip {flip}: mprotect(RW)");
+        check!(
+            mprotect(page, PAGE_SIZE, RW) == 0,
+            "flip {flip}: mprotect(RW)"
+        );
         patch_imm(page, imm);
-        check!(mprotect(page, PAGE, RX) == 0, "flip {flip}: mprotect(RX)");
+        check!(
+            mprotect(page, PAGE_SIZE, RX) == 0,
+            "flip {flip}: mprotect(RX)"
+        );
         GEN.store(imm, Ordering::SeqCst);
         READY.store(true, Ordering::SeqCst);
         WANT_RW.store(false, Ordering::SeqCst);
@@ -253,9 +260,9 @@ pub fn execmem_soak_wx_flips_with_second_thread() -> Result<(), String> {
     fresh()?;
     // Warm-up: build the page tables the page lives under, so the frame
     // count compared below is not moved by tables that stay behind by design.
-    let warm = mmap_prot(PAGE, RW)?;
+    let warm = mmap_prot(PAGE_SIZE, RW)?;
     emit_sled(warm, 1);
-    check!(unmap(warm, PAGE) == 0, "warm-up munmap");
+    check!(unmap(warm, PAGE_SIZE) == 0, "warm-up munmap");
 
     for counter in [&CALLS, &WRONG, &CHANGES, &CODE_PAGE] {
         counter.store(0, Ordering::SeqCst);
@@ -269,10 +276,10 @@ pub fn execmem_soak_wx_flips_with_second_thread() -> Result<(), String> {
     let before = (mem::frame_stats().free, mem::vma_stats(mem::kernel_table()));
 
     let outcome = (|| {
-        let page = mmap_prot(PAGE, RW)?;
+        let page = mmap_prot(PAGE_SIZE, RW)?;
         CODE_PAGE.store(page, Ordering::SeqCst);
         emit_sled(page, 0);
-        check!(mprotect(page, PAGE, RX) == 0, "first mprotect(RX)");
+        check!(mprotect(page, PAGE_SIZE, RX) == 0, "first mprotect(RX)");
         GEN.store(0, Ordering::SeqCst);
         READY.store(true, Ordering::SeqCst);
         flip_loop(page)?;
@@ -281,8 +288,8 @@ pub fn execmem_soak_wx_flips_with_second_thread() -> Result<(), String> {
         while INSIDE.load(Ordering::SeqCst) {
             task::switch::yield_now();
         }
-        check!(mprotect(page, PAGE, RW) == 0, "final mprotect(RW)");
-        check!(unmap(page, PAGE) == 0, "final munmap");
+        check!(mprotect(page, PAGE_SIZE, RW) == 0, "final mprotect(RW)");
+        check!(unmap(page, PAGE_SIZE) == 0, "final munmap");
         check!(
             raw_entry(mem::kernel_table(), page).is_none()
                 && mem::vma::find(mem::kernel_table(), page).is_none(),

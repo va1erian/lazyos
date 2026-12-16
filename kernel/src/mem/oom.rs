@@ -47,7 +47,7 @@ pub fn kill(slot: usize) -> usize {
     let uid = crate::ipc::credentials::of(slot).uid;
     let held = crate::quota::stats(uid);
     let index = crate::quota::Resource::UserMemory.index();
-    if held.usage[index].saturating_add(super::FRAME_SIZE) > held.limits[index] {
+    if held.usage[index].saturating_add(super::PAGE_SIZE) > held.limits[index] {
         crate::serial_println!(
             "oom: uid {uid} is at its user-memory quota ({} of {} MiB)",
             held.usage[index] >> 20,

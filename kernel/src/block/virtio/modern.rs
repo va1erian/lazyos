@@ -18,8 +18,7 @@ use super::ring::Ring;
 use super::Slot;
 use crate::dev::pci::{self, Address};
 use crate::dev::{BarKind, BusId};
-
-const PAGE: u64 = 4096;
+use crate::mem::PAGE_SIZE;
 
 /// Read `width` bytes of `address`'s configuration space.
 fn config(address: Address, offset: u8, width: u8) -> u32 {
@@ -36,7 +35,7 @@ fn memory_bar(address: Address, index: u8) -> Option<(u64, u64)> {
     let table = crate::dev::table().lock();
     let info = table.iter().find(|info| info.bus == BusId::Pci(address))?;
     let bar = info.resources.bar(index)?;
-    (bar.kind == BarKind::Mem && bar.base != 0 && bar.base.is_multiple_of(PAGE))
+    (bar.kind == BarKind::Mem && bar.base != 0 && bar.base.is_multiple_of(PAGE_SIZE))
         .then_some((bar.base, bar.len))
 }
 

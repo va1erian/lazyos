@@ -5,8 +5,6 @@ use super::*;
 use crate::ipc::pipe;
 use crate::ipc::unix;
 
-const PAGE: u64 = 4096;
-
 const PROT_RW: u64 = 3;
 
 const MAP_PRIVATE: u64 = 0x02;

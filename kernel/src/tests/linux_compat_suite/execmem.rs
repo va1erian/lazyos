@@ -12,13 +12,13 @@
 //! delivered `siginfo`; the ring-3 fault itself (and the stale-TLB case)
 //! belongs to the `jitmem` ABI fixture.
 
+use crate::mem::PAGE_SIZE;
 use alloc::vec::Vec;
 
 use super::*;
 use crate::mem::vma::{Kind, Prot};
 use crate::task::signal;
 
-pub(super) const PAGE: u64 = 4096;
 pub(super) const NX: u64 = 1 << 63;
 
 const PROT_R: u64 = 1;
@@ -121,7 +121,7 @@ pub(super) fn footprint() -> (u64, usize) {
 pub fn execmem_wx_cycle() -> Result<(), String> {
     fresh()?;
     let before = footprint();
-    let page = mmap_prot(PAGE, RW)?;
+    let page = mmap_prot(PAGE_SIZE, RW)?;
     check!(prot_of(page) == Some(Prot(RW as u8)), "VMA is not RW");
     emit(page, 1);
     check!(
@@ -130,7 +130,7 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
     );
     for n in [7u32, 0x1234_5678, 0xffff_ffff, 0] {
         emit(page, n);
-        check!(mprotect(page, PAGE, RX) == 0, "mprotect(RX) failed");
+        check!(mprotect(page, PAGE_SIZE, RX) == 0, "mprotect(RX) failed");
         check!(prot_of(page) == Some(Prot(RX as u8)), "VMA is not RX");
         check!(
             rights(page)? == (true, false),
@@ -143,7 +143,7 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
         );
         let got = call(page);
         check!(got == n, "the page returned {got:#x}, not {n:#x}");
-        check!(mprotect(page, PAGE, RW) == 0, "mprotect(RW) failed");
+        check!(mprotect(page, PAGE_SIZE, RW) == 0, "mprotect(RW) failed");
         check!(
             rights(page)? == (false, true),
             "RX -> RW left the page executable or read-only"
@@ -154,7 +154,7 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
             "the walk disagrees: RW must refuse a fetch and allow a store"
         );
     }
-    check!(unmap(page, PAGE) == 0, "munmap failed");
+    check!(unmap(page, PAGE_SIZE) == 0, "munmap failed");
     check!(footprint() == before, "the cycle leaked frames or VMAs");
     Ok(())
 }
@@ -164,7 +164,7 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
 pub fn execmem_rwx_page() -> Result<(), String> {
     fresh()?;
     let before = footprint();
-    let page = mmap_prot(PAGE, RWX)?;
+    let page = mmap_prot(PAGE_SIZE, RWX)?;
     emit(page, 11);
     check!(
         rights(page)? == (true, true),
@@ -173,9 +173,9 @@ pub fn execmem_rwx_page() -> Result<(), String> {
     check!(call(page) == 11, "RWX page: first call");
     emit(page, 12);
     check!(call(page) == 12, "RWX page: patched call");
-    check!(mprotect(page, PAGE, RX) == 0, "RWX -> RX failed");
+    check!(mprotect(page, PAGE_SIZE, RX) == 0, "RWX -> RX failed");
     check!(call(page) == 12, "RX page lost its code");
-    check!(unmap(page, PAGE) == 0, "munmap failed");
+    check!(unmap(page, PAGE_SIZE) == 0, "munmap failed");
     check!(footprint() == before, "RWX leaked");
     Ok(())
 }
@@ -188,7 +188,7 @@ pub fn execmem_prot_bits_map_to_pte() -> Result<(), String> {
     let table = crate::mem::kernel_table();
     let before = footprint();
     for prot in 0..8u64 {
-        let page = mmap_prot(PAGE, prot)?;
+        let page = mmap_prot(PAGE_SIZE, prot)?;
         let faulted = crate::mem::demand_fault(table, page, PageFaultErrorCode::empty());
         // Only PROT_NONE has nothing to materialize.
         check!(
@@ -204,7 +204,7 @@ pub fn execmem_prot_bits_map_to_pte() -> Result<(), String> {
                 "prot {prot}: write bit {write}"
             );
         }
-        check!(unmap(page, PAGE) == 0, "munmap failed");
+        check!(unmap(page, PAGE_SIZE) == 0, "munmap failed");
     }
     check!(footprint() == before, "the sweep leaked");
     Ok(())
@@ -217,7 +217,7 @@ pub fn execmem_prot_bits_map_to_pte() -> Result<(), String> {
 pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
     fresh()?;
     let table = crate::mem::kernel_table();
-    let page = mmap_prot(PAGE, RW)?;
+    let page = mmap_prot(PAGE_SIZE, RW)?;
     // First touch of an untouched RW page by a *fetch* only materializes a
     // non-executable page; the retried fetch then faults on NX.
     check!(
@@ -237,7 +237,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
     );
 
     emit(page, 3);
-    check!(mprotect(page, PAGE, RX) == 0, "mprotect(RX) failed");
+    check!(mprotect(page, PAGE_SIZE, RX) == 0, "mprotect(RX) failed");
     let store = present | PageFaultErrorCode::USER_MODE | PageFaultErrorCode::CAUSED_BY_WRITE;
     check!(
         !crate::mem::demand_fault(table, page, store) && !crate::mem::cow_fault(table, page),
@@ -251,7 +251,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
 
     // Not-present faults: a write to nothing is a map error (the write bit
     // does not make it an access error), inside a PROT_NONE VMA an access error.
-    let none = mmap_prot(PAGE, 0)?;
+    let none = mmap_prot(PAGE_SIZE, 0)?;
     let user = PageFaultErrorCode::USER_MODE;
     for bits in [
         user,
@@ -271,7 +271,10 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
             "PROT_NONE {bits:?} is not SEGV_ACCERR"
         );
     }
-    check!(unmap(page, PAGE) == 0 && unmap(none, PAGE) == 0, "munmap");
+    check!(
+        unmap(page, PAGE_SIZE) == 0 && unmap(none, PAGE_SIZE) == 0,
+        "munmap"
+    );
     Ok(())
 }
 
@@ -279,9 +282,9 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
 /// the `siginfo` it records carries the code and the faulting address.
 pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
     fresh()?;
-    let rw = mmap_prot(PAGE, RW)?;
-    let rx = mmap_prot(PAGE, RX)?;
-    let none = mmap_prot(PAGE, 0)?;
+    let rw = mmap_prot(PAGE_SIZE, RW)?;
+    let rx = mmap_prot(PAGE_SIZE, RX)?;
+    let none = mmap_prot(PAGE_SIZE, 0)?;
     let hole = process::linux::MMAP_BASE + 0x2000_0000;
     check!(
         crate::mem::vma::find(crate::mem::kernel_table(), hole).is_none(),
@@ -341,7 +344,7 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
     }
     signal::harness::reset();
     for page in [rw, rx, none] {
-        check!(unmap(page, PAGE) == 0, "munmap failed");
+        check!(unmap(page, PAGE_SIZE) == 0, "munmap failed");
     }
     Ok(())
 }
@@ -352,12 +355,12 @@ pub fn execmem_mprotect_splits_vmas() -> Result<(), String> {
     fresh()?;
     let table = crate::mem::kernel_table();
     let before = footprint();
-    let base = mmap_prot(4 * PAGE, RW)?;
+    let base = mmap_prot(4 * PAGE_SIZE, RW)?;
     for i in 0..4 {
-        emit(base + i * PAGE, 100 + i as u32);
+        emit(base + i * PAGE_SIZE, 100 + i as u32);
     }
     let layout = |want: &[(u64, u64, u64)]| -> Result<(), String> {
-        let found = crate::mem::vma::find_range(table, base, base + 4 * PAGE);
+        let found = crate::mem::vma::find_range(table, base, base + 4 * PAGE_SIZE);
         let got: Vec<(u64, u64, u64)> = found
             .iter()
             .map(|vma| (vma.start - base, vma.end - base, vma.prot.0 as u64))
@@ -367,7 +370,7 @@ pub fn execmem_mprotect_splits_vmas() -> Result<(), String> {
     };
     let pages = |want: [(bool, bool); 4]| -> Result<(), String> {
         for (i, want) in want.iter().enumerate() {
-            let got = rights(base + i as u64 * PAGE)?;
+            let got = rights(base + i as u64 * PAGE_SIZE)?;
             check!(
                 got == *want,
                 "page {i}: (exec, write) {got:?}, want {want:?}"
@@ -375,48 +378,61 @@ pub fn execmem_mprotect_splits_vmas() -> Result<(), String> {
         }
         Ok(())
     };
-    layout(&[(0, 4 * PAGE, RW)])?;
+    layout(&[(0, 4 * PAGE_SIZE, RW)])?;
 
     // The middle two pages only.
-    check!(mprotect(base + PAGE, 2 * PAGE, RX) == 0, "middle RX failed");
+    check!(
+        mprotect(base + PAGE_SIZE, 2 * PAGE_SIZE, RX) == 0,
+        "middle RX failed"
+    );
     layout(&[
-        (0, PAGE, RW),
-        (PAGE, 3 * PAGE, RX),
-        (3 * PAGE, 4 * PAGE, RW),
+        (0, PAGE_SIZE, RW),
+        (PAGE_SIZE, 3 * PAGE_SIZE, RX),
+        (3 * PAGE_SIZE, 4 * PAGE_SIZE, RW),
     ])?;
     pages([(false, true), (true, false), (true, false), (false, true)])?;
     check!(
-        call(base + PAGE) == 101 && call(base + 2 * PAGE) == 102,
+        call(base + PAGE_SIZE) == 101 && call(base + 2 * PAGE_SIZE) == 102,
         "calls"
     );
 
     // A range that starts in an RW VMA and ends inside the RX one.
-    check!(mprotect(base, 2 * PAGE, RWX) == 0, "spanning RWX failed");
+    check!(
+        mprotect(base, 2 * PAGE_SIZE, RWX) == 0,
+        "spanning RWX failed"
+    );
     layout(&[
-        (0, 2 * PAGE, RWX),
-        (2 * PAGE, 3 * PAGE, RX),
-        (3 * PAGE, 4 * PAGE, RW),
+        (0, 2 * PAGE_SIZE, RWX),
+        (2 * PAGE_SIZE, 3 * PAGE_SIZE, RX),
+        (3 * PAGE_SIZE, 4 * PAGE_SIZE, RW),
     ])?;
     pages([(true, true), (true, true), (true, false), (false, true)])?;
 
     // Everything back to RW: the pieces merge into the original VMA.
-    check!(mprotect(base, 4 * PAGE, RW) == 0, "whole RW failed");
-    layout(&[(0, 4 * PAGE, RW)])?;
+    check!(mprotect(base, 4 * PAGE_SIZE, RW) == 0, "whole RW failed");
+    layout(&[(0, 4 * PAGE_SIZE, RW)])?;
     pages([(false, true); 4])?;
 
     // A page nothing has touched takes the new rights at its first fault.
-    let lazy = mmap_prot(2 * PAGE, RW)?;
-    check!(mprotect(lazy + PAGE, PAGE, RX) == 0, "untouched RX failed");
+    let lazy = mmap_prot(2 * PAGE_SIZE, RW)?;
     check!(
-        crate::mem::demand_fault(table, lazy + PAGE, PageFaultErrorCode::INSTRUCTION_FETCH),
+        mprotect(lazy + PAGE_SIZE, PAGE_SIZE, RX) == 0,
+        "untouched RX failed"
+    );
+    check!(
+        crate::mem::demand_fault(
+            table,
+            lazy + PAGE_SIZE,
+            PageFaultErrorCode::INSTRUCTION_FETCH
+        ),
         "the untouched RX page did not fault in"
     );
     check!(
-        rights(lazy + PAGE)? == (true, false),
+        rights(lazy + PAGE_SIZE)? == (true, false),
         "a page faulted in after mprotect(RX) is not RX"
     );
     check!(
-        unmap(lazy, 2 * PAGE) == 0 && unmap(base, 4 * PAGE) == 0,
+        unmap(lazy, 2 * PAGE_SIZE) == 0 && unmap(base, 4 * PAGE_SIZE) == 0,
         "munmap"
     );
     check!(footprint() == before, "splitting leaked frames or VMAs");

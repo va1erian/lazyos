@@ -3,10 +3,11 @@
 //! native row as is and converts every other pairing, and the chunked
 //! present that re-validates the grant and the rows after every breath.
 
-use super::present::{bind_screen, paint, present, shows, unbind_screen, Screen, EFAULT, PAGE};
+use super::present::{bind_screen, paint, present, shows, unbind_screen, Screen, EFAULT};
 use super::*;
 use crate::display::{chunk_rows, layout, op, present_hooks};
 use crate::gfx::{Framebuffer, Layout};
+use crate::mem::PAGE_SIZE;
 use bootloader_api::info::{FrameBufferInfo, PixelFormat};
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -267,7 +268,7 @@ static HOLE: AtomicU64 = AtomicU64::new(0);
 fn unmap_hole_at_first_breath(number: usize) {
     let page = HOLE.load(Ordering::Relaxed);
     if number == 1 && page != 0 {
-        crate::mem::unmap_range(crate::mem::kernel_table(), page, page + PAGE);
+        crate::mem::unmap_range(crate::mem::kernel_table(), page, page + PAGE_SIZE);
     }
 }
 
@@ -283,7 +284,7 @@ fn unbind_at_first_breath(number: usize) {
 pub fn fast_present_chunks_revalidate() -> Result<(), String> {
     let screen = bind_screen()?;
     let last_row = screen.height - 1;
-    let page = (screen.va + last_row as u64 * screen.row_bytes()) & !(PAGE - 1);
+    let page = (screen.va + last_row as u64 * screen.row_bytes()) & !(PAGE_SIZE - 1);
     HOLE.store(page, Ordering::Relaxed);
     paint(&screen, 4, 0, (0xF0, 0x80, 0x10));
     let _ = present_hooks::take_breaths();

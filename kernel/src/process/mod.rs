@@ -97,6 +97,7 @@
 //! `r8`; the op table and every check live in [`crate::dev::syscall`]. The
 //! routing table for all syscalls is in [`gate`].
 
+use crate::mem::PAGE_SIZE;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -408,14 +409,14 @@ pub fn map_range_kind(
     kind: Kind,
 ) -> Result<Vec<(u64, u64)>, &'static str> {
     let mut pages = Vec::new();
-    let mut va = start & !0xFFF;
+    let mut va = crate::mem::layout::page_down(start);
     while va < end {
         let phys = mem::alloc_zeroed_frame().ok_or(loader::OUT_OF_MEMORY)?;
         if !mem::map_page_in(table, VirtAddr::new(va), phys, mem::prot_flags(prot)) {
             return Err(loader::MAP_PAGE_FAILED);
         }
         pages.push((va, phys.as_u64()));
-        va += 4096;
+        va += PAGE_SIZE;
     }
     mem::vma::insert(table, start, end, prot, kind);
     Ok(pages)
@@ -427,7 +428,7 @@ pub fn page_phys(pages: &[(u64, u64)], va: u64) -> Option<u64> {
 }
 
 fn phys_for(mappings: &[(u64, u64)], va: u64) -> Option<u64> {
-    let page = va & !0xFFF;
+    let page = crate::mem::layout::page_down(va);
     mappings
         .iter()
         .find(|(page_vaddr, _)| *page_vaddr == page)

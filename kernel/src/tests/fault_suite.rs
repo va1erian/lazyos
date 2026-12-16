@@ -6,6 +6,7 @@ use super::*;
 use crate::arch::fault::{self, Fault};
 use crate::arch::fault_report;
 use crate::mem::vma::{Kind, Prot};
+use crate::mem::PAGE_SIZE;
 use crate::task::signal;
 use crate::task::TaskState;
 
@@ -356,7 +357,6 @@ fn code_unreadable(rip: u64) -> Result<(), String> {
 }
 
 fn report_code_cases() -> Result<(), String> {
-    const PAGE: u64 = 4096;
     let table = mem::kernel_table();
     // Kernel addresses (text, heap, the physical-memory window): mapped and
     // readable in this very table, but not user memory.
@@ -397,15 +397,15 @@ fn report_code_cases() -> Result<(), String> {
     mem::vma::insert(
         table,
         base,
-        base + 2 * PAGE,
+        base + 2 * PAGE_SIZE,
         Prot::READ | Prot::WRITE,
         Kind::Anon,
     );
     let outcome = (|| {
         code_unreadable(base)?;
-        code_unreadable(base + PAGE + 7)?;
+        code_unreadable(base + PAGE_SIZE + 7)?;
         check!(
-            raw_entry(table, base).is_none() && raw_entry(table, base + PAGE).is_none(),
+            raw_entry(table, base).is_none() && raw_entry(table, base + PAGE_SIZE).is_none(),
             "reporting materialized a page"
         );
         check!(
@@ -442,13 +442,13 @@ fn report_code_cases() -> Result<(), String> {
             "page edge: {line:?}"
         );
         check!(
-            raw_entry(table, base + PAGE).is_none(),
+            raw_entry(table, base + PAGE_SIZE).is_none(),
             "the next page was materialized"
         );
         Ok(())
     })();
-    mem::unmap_range(table, base, base + 2 * PAGE);
-    mem::vma::remove(table, base, base + 2 * PAGE);
+    mem::unmap_range(table, base, base + 2 * PAGE_SIZE);
+    mem::vma::remove(table, base, base + 2 * PAGE_SIZE);
     outcome
 }
 

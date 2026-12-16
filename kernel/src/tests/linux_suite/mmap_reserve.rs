@@ -9,6 +9,7 @@
 //! touch, not the reservation.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 use crate::quota;
 use core::sync::atomic::{AtomicU64, Ordering};
 use x86_64::structures::idt::PageFaultErrorCode;
@@ -25,7 +26,7 @@ const ENOMEM: u64 = (-12i64) as u64;
 static TABLES: AtomicU64 = AtomicU64::new(0);
 
 fn tables() -> u64 {
-    TABLES.load(Ordering::Relaxed) * PAGE
+    TABLES.load(Ordering::Relaxed) * PAGE_SIZE
 }
 
 fn map(len: u64, prot: u64, extra: u64) -> u64 {
@@ -86,10 +87,10 @@ pub fn mmap_reservation_is_charged_by_resident_pages() -> Result<(), String> {
 
         // Sixteen pages, three apart.
         for index in 0..16 {
-            let va = region + index * 3 * PAGE;
+            let va = region + index * 3 * PAGE_SIZE;
             check!(touch(va), "touch of reserved page {index} at {va:#x}");
         }
-        let want = 16 * PAGE + tables();
+        let want = 16 * PAGE_SIZE + tables();
         check!(used() == want, "{} bytes charged, expected {want}", used());
         check!(
             resident(region, GIB) == 16,
@@ -100,47 +101,76 @@ pub fn mmap_reservation_is_charged_by_resident_pages() -> Result<(), String> {
         // PROT_NONE: nothing to touch, nothing charged; `mprotect` commits
         // nothing either, the pages are charged as they are touched.
         check!(!touch(none), "a PROT_NONE page came to be");
-        check!(mprotect(none, 64 * PAGE, PROT_RW) == 0, "mprotect");
+        check!(mprotect(none, 64 * PAGE_SIZE, PROT_RW) == 0, "mprotect");
         check!(used() == want, "mprotect charged: {}", used());
         for index in 0..4 {
-            check!(touch(none + index * PAGE), "touch {index} after mprotect");
+            check!(
+                touch(none + index * PAGE_SIZE),
+                "touch {index} after mprotect"
+            );
         }
-        check!(used() == 20 * PAGE + tables(), "{} bytes after 4", used());
         check!(
-            !touch(none + 100 * PAGE),
+            used() == 20 * PAGE_SIZE + tables(),
+            "{} bytes after 4",
+            used()
+        );
+        check!(
+            !touch(none + 100 * PAGE_SIZE),
             "a page still PROT_NONE came to be"
         );
         check!(
-            used() == 20 * PAGE + tables(),
+            used() == 20 * PAGE_SIZE + tables(),
             "a refused touch charged: {}",
             used()
         );
 
         // MADV_DONTNEED drops the pages and their charge, not the range.
-        check!(madvise(none, 64 * PAGE, MADV_DONTNEED) == 0, "madvise");
-        check!(used() == 16 * PAGE + tables(), "{} after DONTNEED", used());
+        check!(madvise(none, 64 * PAGE_SIZE, MADV_DONTNEED) == 0, "madvise");
+        check!(
+            used() == 16 * PAGE_SIZE + tables(),
+            "{} after DONTNEED",
+            used()
+        );
         check!(touch(none), "a dropped page did not fault back in");
-        check!(used() == 17 * PAGE + tables(), "{} after refault", used());
+        check!(
+            used() == 17 * PAGE_SIZE + tables(),
+            "{} after refault",
+            used()
+        );
 
         // munmap of the first 24 pages: 8 of the 16 touched pages lived there.
-        check!(munmap(region, 24 * PAGE) == 0, "munmap");
-        check!(used() == 9 * PAGE + tables(), "{} after munmap", used());
+        check!(munmap(region, 24 * PAGE_SIZE) == 0, "munmap");
+        check!(
+            used() == 9 * PAGE_SIZE + tables(),
+            "{} after munmap",
+            used()
+        );
 
         // MAP_FIXED over the other 8: the new mapping is charged by length and
         // the replaced reservation gives back its 8 resident pages.
-        let fixed = mmap_fixed(region + 24 * PAGE, 32 * PAGE);
-        check!(fixed == region + 24 * PAGE, "MAP_FIXED gave {fixed:#x}");
+        let fixed = mmap_fixed(region + 24 * PAGE_SIZE, 32 * PAGE_SIZE);
         check!(
-            used() == (1 + 32) * PAGE + tables(),
+            fixed == region + 24 * PAGE_SIZE,
+            "MAP_FIXED gave {fixed:#x}"
+        );
+        check!(
+            used() == (1 + 32) * PAGE_SIZE + tables(),
             "{} after MAP_FIXED",
             used()
         );
-        check!(munmap(fixed, 32 * PAGE) == 0, "munmap of the fixed mapping");
-        check!(used() == PAGE + tables(), "{} with one page left", used());
+        check!(
+            munmap(fixed, 32 * PAGE_SIZE) == 0,
+            "munmap of the fixed mapping"
+        );
+        check!(
+            used() == PAGE_SIZE + tables(),
+            "{} with one page left",
+            used()
+        );
 
         check!(munmap(none, GIB) == 0, "munmap of the PROT_NONE range");
         check!(
-            munmap(region + 56 * PAGE, GIB - 56 * PAGE) == 0,
+            munmap(region + 56 * PAGE_SIZE, GIB - 56 * PAGE_SIZE) == 0,
             "munmap of the tail"
         );
         check!(used() == tables(), "{} still charged", used());
@@ -155,7 +185,7 @@ pub fn mmap_reservation_is_charged_by_resident_pages() -> Result<(), String> {
 /// refused the touch that would exceed it, with nothing mapped or charged;
 /// counted memory is refused at `mmap` as before; unmapping makes room again.
 pub fn mmap_reservation_at_the_quota_refuses_the_touch() -> Result<(), String> {
-    const LIMIT: u64 = 24 * PAGE;
+    const LIMIT: u64 = 24 * PAGE_SIZE;
     quota_run(LIMIT, || {
         let region = map(GIB, PROT_RW, MAP_NORESERVE);
         check!(
@@ -165,13 +195,13 @@ pub fn mmap_reservation_at_the_quota_refuses_the_touch() -> Result<(), String> {
         check!(touch(region), "the first page, with its tables");
         // Everything below the limit now fits, one page each (one page table
         // covers them all).
-        let room = (LIMIT - used()) / PAGE;
+        let room = (LIMIT - used()) / PAGE_SIZE;
         for index in 1..=room {
-            check!(touch(region + index * PAGE), "touch {index} of {room}");
+            check!(touch(region + index * PAGE_SIZE), "touch {index} of {room}");
         }
         check!(used() == LIMIT, "{} bytes charged of {LIMIT}", used());
         let frames = mem::frame_stats().live();
-        let beyond = region + (room + 1) * PAGE;
+        let beyond = region + (room + 1) * PAGE_SIZE;
         check!(!touch(beyond), "a page past the quota came to be");
         check!(used() == LIMIT, "the refusal charged: {}", used());
         check!(
@@ -190,7 +220,10 @@ pub fn mmap_reservation_at_the_quota_refuses_the_touch() -> Result<(), String> {
             more as i64 > 0,
             "a second reservation at the quota: {more:#x}"
         );
-        check!(map(PAGE, PROT_RW, 0) == ENOMEM, "a counted page fitted");
+        check!(
+            map(PAGE_SIZE, PROT_RW, 0) == ENOMEM,
+            "a counted page fitted"
+        );
 
         // A syscall that writes the page is refused, not killed.
         let wrote = getrandom_into(beyond, 16);
@@ -200,11 +233,15 @@ pub fn mmap_reservation_at_the_quota_refuses_the_touch() -> Result<(), String> {
         );
         check!(used() == LIMIT, "the syscall charged: {}", used());
 
-        check!(munmap(region + PAGE, 4 * PAGE) == 0, "munmap");
-        check!(used() == LIMIT - 4 * PAGE, "{} after munmap", used());
+        check!(munmap(region + PAGE_SIZE, 4 * PAGE_SIZE) == 0, "munmap");
+        check!(used() == LIMIT - 4 * PAGE_SIZE, "{} after munmap", used());
         let wrote = getrandom_into(beyond, 16);
         check!(wrote == 16, "getrandom with room again: {wrote:#x}");
-        check!(used() == LIMIT - 3 * PAGE, "the syscall's page: {}", used());
+        check!(
+            used() == LIMIT - 3 * PAGE_SIZE,
+            "the syscall's page: {}",
+            used()
+        );
         check!(
             munmap(region, GIB) == 0 && munmap(more, GIB) == 0,
             "cleanup"
@@ -223,60 +260,70 @@ pub fn mmap_reservation_follows_mremap() -> Result<(), String> {
     quota_run(64 * MIB, || {
         // A counted page right above forces a relocation: it is made by
         // replacing the last page of a 65-page reservation.
-        let region = map(65 * PAGE, PROT_RW, MAP_NORESERVE);
+        let region = map(65 * PAGE_SIZE, PROT_RW, MAP_NORESERVE);
         check!(region as i64 > 0, "mmap: {region:#x}");
-        let blocker = mmap_fixed(region + 64 * PAGE, PAGE);
-        check!(blocker == region + 64 * PAGE, "blocker: {blocker:#x}");
+        let blocker = mmap_fixed(region + 64 * PAGE_SIZE, PAGE_SIZE);
+        check!(blocker == region + 64 * PAGE_SIZE, "blocker: {blocker:#x}");
         for index in 0..8 {
-            check!(touch(region + index * PAGE), "touch {index}");
+            check!(touch(region + index * PAGE_SIZE), "touch {index}");
         }
-        let moved = mremap(region, 64 * PAGE, 4096 * PAGE, MREMAP_MAYMOVE, 0);
+        let moved = mremap(region, 64 * PAGE_SIZE, 4096 * PAGE_SIZE, MREMAP_MAYMOVE, 0);
         check!(
             moved as i64 > 0 && moved != region,
             "mremap move: {moved:#x}"
         );
         check!(
-            used() == 8 * PAGE + PAGE + tables(),
+            used() == 8 * PAGE_SIZE + PAGE_SIZE + tables(),
             "{} bytes after moving",
             used()
         );
-        check!(resident(moved, 4096 * PAGE) == 8, "pages did not move");
-        check!(resident(region, 64 * PAGE) == 0, "pages stayed behind");
+        check!(resident(moved, 4096 * PAGE_SIZE) == 8, "pages did not move");
+        check!(resident(region, 64 * PAGE_SIZE) == 0, "pages stayed behind");
 
         // A shrink in place drops the tail's four resident pages.
-        let shrunk = mremap(moved, 4096 * PAGE, 4 * PAGE, MREMAP_MAYMOVE, 0);
+        let shrunk = mremap(moved, 4096 * PAGE_SIZE, 4 * PAGE_SIZE, MREMAP_MAYMOVE, 0);
         check!(shrunk == moved, "mremap shrink: {shrunk:#x}");
         check!(
-            used() == 4 * PAGE + PAGE + tables(),
+            used() == 4 * PAGE_SIZE + PAGE_SIZE + tables(),
             "{} bytes after shrinking",
             used()
         );
 
         // A shrinking move onto another reservation: the four pages that stay
         // move, the four in the tail are dropped, the target's four go.
-        let src = map(64 * PAGE, PROT_RW, MAP_NORESERVE);
-        let dst = map(64 * PAGE, PROT_RW, MAP_NORESERVE);
+        let src = map(64 * PAGE_SIZE, PROT_RW, MAP_NORESERVE);
+        let dst = map(64 * PAGE_SIZE, PROT_RW, MAP_NORESERVE);
         check!(src as i64 > 0 && dst as i64 > 0, "mmap of the pair");
         for index in 0..8 {
-            check!(touch(src + index * PAGE), "touch src {index}");
+            check!(touch(src + index * PAGE_SIZE), "touch src {index}");
         }
         for index in 0..4 {
-            check!(touch(dst + index * PAGE), "touch dst {index}");
+            check!(touch(dst + index * PAGE_SIZE), "touch dst {index}");
         }
         let before = used();
         let flags = MREMAP_MAYMOVE | MREMAP_FIXED;
-        let at = mremap(src, 64 * PAGE, 4 * PAGE, flags, dst);
+        let at = mremap(src, 64 * PAGE_SIZE, 4 * PAGE_SIZE, flags, dst);
         check!(at == dst, "MREMAP_FIXED gave {at:#x}");
-        check!(used() == before - 8 * PAGE, "{} (from {before})", used());
         check!(
-            resident(dst, 4 * PAGE) == 4,
+            used() == before - 8 * PAGE_SIZE,
+            "{} (from {before})",
+            used()
+        );
+        check!(
+            resident(dst, 4 * PAGE_SIZE) == 4,
             "the kept pages did not arrive"
         );
-        check!(resident(src, 64 * PAGE) == 0, "pages stayed in the source");
+        check!(
+            resident(src, 64 * PAGE_SIZE) == 0,
+            "pages stayed in the source"
+        );
 
-        check!(munmap(dst, 64 * PAGE) == 0, "munmap of the target");
-        check!(munmap(moved, 4 * PAGE) == 0, "munmap of the moved range");
-        check!(munmap(blocker, PAGE) == 0, "munmap of the blocker");
+        check!(munmap(dst, 64 * PAGE_SIZE) == 0, "munmap of the target");
+        check!(
+            munmap(moved, 4 * PAGE_SIZE) == 0,
+            "munmap of the moved range"
+        );
+        check!(munmap(blocker, PAGE_SIZE) == 0, "munmap of the blocker");
         check!(used() == tables(), "{} bytes still charged", used());
         check!(quota::stats(UID).over_releases == 0, "released twice");
         Ok(())
@@ -289,26 +336,39 @@ pub fn mmap_reservation_beside_counted_memory() -> Result<(), String> {
     quota_run(64 * MIB, || {
         // One 16-page reservation whose upper half is replaced by counted
         // memory: the two VMAs touch.
-        let reserved = map(16 * PAGE, PROT_RW, MAP_NORESERVE);
+        let reserved = map(16 * PAGE_SIZE, PROT_RW, MAP_NORESERVE);
         check!(reserved as i64 > 0, "mmap: {reserved:#x}");
         for index in [2, 5, 6] {
-            check!(touch(reserved + index * PAGE), "touch {index}");
+            check!(touch(reserved + index * PAGE_SIZE), "touch {index}");
         }
-        let counted = mmap_fixed(reserved + 8 * PAGE, 8 * PAGE);
-        check!(counted == reserved + 8 * PAGE, "MAP_FIXED: {counted:#x}");
-        check!(used() == 3 * PAGE + 8 * PAGE + tables(), "{}", used());
+        let counted = mmap_fixed(reserved + 8 * PAGE_SIZE, 8 * PAGE_SIZE);
+        check!(
+            counted == reserved + 8 * PAGE_SIZE,
+            "MAP_FIXED: {counted:#x}"
+        );
+        check!(
+            used() == 3 * PAGE_SIZE + 8 * PAGE_SIZE + tables(),
+            "{}",
+            used()
+        );
 
         // The upper half of the reservation (two resident pages) and the
         // lower half of the counted mapping (four pages by length).
-        check!(munmap(reserved + 4 * PAGE, 8 * PAGE) == 0, "munmap across");
         check!(
-            used() == PAGE + 4 * PAGE + tables(),
+            munmap(reserved + 4 * PAGE_SIZE, 8 * PAGE_SIZE) == 0,
+            "munmap across"
+        );
+        check!(
+            used() == PAGE_SIZE + 4 * PAGE_SIZE + tables(),
             "{} after the span",
             used()
         );
-        check!(munmap(reserved, 4 * PAGE) == 0, "munmap of the lower half");
         check!(
-            munmap(reserved + 12 * PAGE, 4 * PAGE) == 0,
+            munmap(reserved, 4 * PAGE_SIZE) == 0,
+            "munmap of the lower half"
+        );
+        check!(
+            munmap(reserved + 12 * PAGE_SIZE, 4 * PAGE_SIZE) == 0,
             "munmap of the upper counted half"
         );
         check!(used() == tables(), "{} still charged", used());
@@ -320,18 +380,18 @@ pub fn mmap_reservation_beside_counted_memory() -> Result<(), String> {
 /// A syscall that writes a reserved page charges it like a fault does.
 pub fn mmap_reservation_is_charged_by_syscall_writes() -> Result<(), String> {
     quota_run(64 * MIB, || {
-        let region = map(16 * PAGE, PROT_RW, MAP_NORESERVE);
+        let region = map(16 * PAGE_SIZE, PROT_RW, MAP_NORESERVE);
         check!(region as i64 > 0, "mmap: {region:#x}");
         let missing = mem::missing_tables(mem::kernel_table(), region);
         let wrote = getrandom_into(region, 100);
         check!(wrote == 100, "getrandom: {wrote:#x}");
         check!(
-            used() == (1 + missing) * PAGE,
+            used() == (1 + missing) * PAGE_SIZE,
             "{} bytes after one page and {missing} tables",
             used()
         );
-        check!(munmap(region, 16 * PAGE) == 0, "munmap");
-        check!(used() == missing * PAGE, "{} still charged", used());
+        check!(munmap(region, 16 * PAGE_SIZE) == 0, "munmap");
+        check!(used() == missing * PAGE_SIZE, "{} still charged", used());
         Ok(())
     })
 }
@@ -350,11 +410,11 @@ pub fn mmap_reservation_soak() -> Result<(), String> {
             check!(region as i64 > 0, "round {round}: mmap {region:#x}");
             for index in 0..8 {
                 // One page in each of eight different 2 MiB page tables.
-                let va = region + (index * 13 + round % 5) * 512 * PAGE;
+                let va = region + (index * 13 + round % 5) * 512 * PAGE_SIZE;
                 check!(touch(va), "round {round}: touch {index}");
             }
             check!(
-                used() == 8 * PAGE + tables(),
+                used() == 8 * PAGE_SIZE + tables(),
                 "round {round}: {} charged",
                 used()
             );
@@ -366,8 +426,8 @@ pub fn mmap_reservation_soak() -> Result<(), String> {
                     fixed == region && munmap(region, len) == 0
                 }
                 _ => {
-                    let down = mremap(region, len, PAGE, MREMAP_MAYMOVE, 0);
-                    down == region && munmap(region, PAGE) == 0
+                    let down = mremap(region, len, PAGE_SIZE, MREMAP_MAYMOVE, 0);
+                    down == region && munmap(region, PAGE_SIZE) == 0
                 }
             };
             check!(ok, "round {round}: giving the range up failed");

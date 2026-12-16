@@ -189,7 +189,7 @@ step-by-step trace before any generalisation:
   field (`Message::decode`), and replies refuse every object (`reply_owned`).
 - *Shared buffers* (`kernel/src/ipc/shared/`): buffers **share**, not move.
   The refcount is handles + in-flight messages + mappings (`retain`,
-  `attach`, `release`), the mapping window at `SHARED_WINDOW_BASE`, the
+  `attach`, `release`), the mapping window at `SHARED_WINDOW`, the
   per-process quota from `limits.rs`; no flags. Same frame-by-frame trace,
   now showing the refcount.
 - *Ordering without fences*: the kernel has no fence (issue #677); the

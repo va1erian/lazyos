@@ -8,13 +8,13 @@
 use super::stream::setup_ramfs;
 use super::*;
 use crate::fs::vfs::Id;
+use crate::mem::PAGE_SIZE;
 use crate::process::elfhdr;
 use crate::process::linux::{load_image, nul_terminated, LoadError, INTERP_BASE, PIE_BASE};
 
 const PT_INTERP: u32 = 3;
 const ET_EXEC: u16 = 2;
 const ET_DYN: u16 = 3;
-const PAGE: u64 = 4096;
 const AT_PHDR: u64 = 3;
 const AT_BASE: u64 = 7;
 const AT_ENTRY: u64 = 9;
@@ -74,11 +74,14 @@ fn install_lib(name: &str, elf: &[u8]) -> Result<(), String> {
 
 /// Read a little-endian word of the new address space at `va`.
 fn word(table: PhysAddr, va: u64) -> Result<u64, String> {
-    let frame = frame_of(table, va & !(PAGE - 1))?;
+    let frame = frame_of(table, va & !(PAGE_SIZE - 1))?;
     let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_ptr::<u64>();
     // SAFETY: the frame is mapped by the physical-memory window and `va` is
     // 8-aligned inside it.
-    Ok(unsafe { ptr.add(((va & (PAGE - 1)) / 8) as usize).read_volatile() })
+    Ok(unsafe {
+        ptr.add(((va & (PAGE_SIZE - 1)) / 8) as usize)
+            .read_volatile()
+    })
 }
 
 /// The auxiliary vector of the start stack at `rsp`, as `(type, value)`.

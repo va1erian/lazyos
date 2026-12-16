@@ -20,6 +20,7 @@
 //! There is no function-level reset yet (driver-plan risk 5): quiescing is the
 //! command-register clear, which is what stops a device from touching memory.
 
+use crate::mem::PAGE_SIZE;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use x86_64::PhysAddr;
@@ -66,9 +67,9 @@ pub fn release_claim(id: DeviceId, actor: usize, why: u32, live_table: u64) {
             // Nobody holds the buffer any more; the device is off, so the run
             // can finally return to the pool and its charge be released.
             for page in 0..record.pages {
-                crate::mem::free_frame(PhysAddr::new(record.base + page * 4096));
+                crate::mem::free_frame(PhysAddr::new(record.base + page * PAGE_SIZE));
             }
-            quota::release(claim.uid, Resource::DmaMemory, record.pages * 4096);
+            quota::release(claim.uid, Resource::DmaMemory, record.pages * PAGE_SIZE);
         } else {
             crate::ipc::shared::close_owned_for_task(claim.owner, record.object_id, true);
         }
@@ -97,7 +98,7 @@ fn unmap_all(claim: &Claim, live_table: u64) -> u64 {
             );
         }
         release_va(mapping.va, mapping.pages);
-        bytes += mapping.pages * 4096;
+        bytes += mapping.pages * PAGE_SIZE;
     }
     bytes
 }

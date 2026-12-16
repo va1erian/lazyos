@@ -47,6 +47,7 @@ const _: () = assert!(STACK_MAX >= 1 << 30, "the 1 GiB stack ceiling must fit");
 /// The page-aligned end of the highest segment, the first address a heap
 /// (`brk`/`sbrk`) may use; `floor` for an image that ends below it.
 pub fn heap_start(image_end: u64, floor: u64) -> u64 {
-    let aligned = image_end.saturating_add(0xfff) & !0xfff;
+    let aligned =
+        crate::mem::layout::page_up(image_end).unwrap_or(crate::mem::layout::page_down(u64::MAX));
     aligned.max(floor).min(MMAP_BASE)
 }

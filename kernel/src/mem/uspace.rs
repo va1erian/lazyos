@@ -335,11 +335,6 @@ pub(super) unsafe fn leaf_entry(table: PhysAddr, va: u64) -> Option<*mut u64> {
     Some(entry)
 }
 
-/// End of the lower canonical half: the shared-buffer window (PML4 entry 255,
-/// from `USER_TOP`) is part of every address space's own tables and is
-/// mapped and unmapped through the walkers below.
-pub(super) const LOWER_HALF_END: u64 = 1 << 47;
-
 /// The first address after `va`'s page that a walk of `table` cannot rule
 /// out as empty: `va` itself when its page table (the PT level) is present,
 /// otherwise the start of the next region whose absent (or huge, which the
@@ -349,7 +344,7 @@ pub(super) const LOWER_HALF_END: u64 = 1 << 47;
 ///
 /// # Safety
 /// `table` must be a live PML4 whose lower levels are stable for the call,
-/// and `va` must lie below `LOWER_HALF_END` (the PML4 index is then a user
+/// and `va` must lie below `USER_END` (the PML4 index is then a user
 /// entry, the shared window's included).
 pub(super) unsafe fn skip_absent(table: PhysAddr, va: u64) -> u64 {
     let mut phys = table;
@@ -369,11 +364,11 @@ pub(super) unsafe fn skip_absent(table: PhysAddr, va: u64) -> u64 {
 /// absent upper levels do not hide. `va` at or above the end of the lower half
 /// comes back unchanged. For loops over a range that may be mostly holes (`mremap`).
 pub fn populated_from(table: PhysAddr, va: u64) -> u64 {
-    if va >= LOWER_HALF_END {
+    if va >= USER_END {
         return va;
     }
     // Safety: `table` is the live address space of the calling task, whose
-    // tables only that task changes; `va < LOWER_HALF_END`.
+    // tables only that task changes; `va < USER_END`.
     unsafe { skip_absent(table, va) }
 }
 

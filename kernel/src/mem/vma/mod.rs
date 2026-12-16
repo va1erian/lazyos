@@ -18,12 +18,10 @@ use spin::Mutex;
 use x86_64::PhysAddr;
 
 use crate::fs::openfile::OpenFile;
+use crate::mem::PAGE_SIZE;
 
 mod types;
 pub use types::{Kind, Prot, Unmapped, Vma};
-
-/// Page size the VMA granularity is tied to (the kernel only maps 4 KiB pages).
-const PAGE: u64 = 4096;
 
 /// The VMAs of one address space, keyed by PML4 frame.
 struct Space {
@@ -75,12 +73,12 @@ impl Space {
 static SPACES: Mutex<Vec<Space>> = Mutex::new(Vec::new());
 
 fn align_down(address: u64) -> u64 {
-    address & !(PAGE - 1)
+    address & !(PAGE_SIZE - 1)
 }
 
 fn align_up(address: u64) -> u64 {
     // Saturating: an end address near `u64::MAX` just stays on its page.
-    address.saturating_add(PAGE - 1) & !(PAGE - 1)
+    address.saturating_add(PAGE_SIZE - 1) & !(PAGE_SIZE - 1)
 }
 
 fn find_space(spaces: &mut [Space], table: PhysAddr) -> Option<&mut Space> {

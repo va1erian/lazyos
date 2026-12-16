@@ -1,16 +1,13 @@
 //! User pointer validation and copying.
 
 use super::*;
+use crate::mem::layout::{self, PAGE_SHIFT, PAGE_SIZE};
 
 // Page-table entry bits and the raw entry reader live in `mem::pte`.
 use pte::{
     ADDR as PTE_ADDR, HUGE as PTE_HUGE, PRESENT as PTE_PRESENT, USER as PTE_USER,
     WRITABLE as PTE_WRITABLE,
 };
-
-/// Highest address a user pointer may name: the canonical lower half. Anything
-/// above is kernel memory and never a valid syscall buffer.
-pub(super) const USER_MAX: u64 = 0x0000_8000_0000_0000;
 
 /// Read one 64-bit page-table entry at `phys`.
 pub(super) fn entry_at(phys: u64, index: usize) -> u64 {
@@ -32,11 +29,11 @@ pub(crate) fn access_range(ptr: u64, len: usize, write: bool) -> Result<(), i64>
     let end = ptr.checked_add(len as u64).ok_or(errno::EFAULT)?;
     let table = mem::kernel_table();
     stable(|| {
-        let mut va = ptr & !0xfff;
+        let mut va = layout::page_down(ptr);
         let mut pages = 0u32;
         while va < end {
             translate(table, va, write)?;
-            va += 4096;
+            va += PAGE_SIZE;
             // A terabyte-long range of demand-zero memory is millions of
             // frames to materialise with interrupts off.
             pages += 1;
@@ -76,10 +73,10 @@ pub(crate) fn access_resident(ptr: u64, len: usize) -> Result<(), i64> {
     }
     let end = ptr.checked_add(len as u64).ok_or(errno::EFAULT)?;
     let table = mem::kernel_table();
-    let mut va = ptr & !0xfff;
+    let mut va = layout::page_down(ptr);
     while va < end {
         walk(table, va, false, false)?;
-        va += 4096;
+        va += PAGE_SIZE;
     }
     Ok(())
 }
@@ -103,7 +100,7 @@ fn missing(table: PhysAddr, va: u64, write: bool, demand: bool) -> Result<u64, i
 
 /// The page-table walk behind [`translate`] and [`access_resident`].
 fn walk(table: PhysAddr, va: u64, write: bool, demand: bool) -> Result<u64, i64> {
-    if va >= USER_MAX {
+    if !layout::is_user(va) {
         return Err(errno::EFAULT);
     }
     let l4 = entry_at(table.as_u64(), ((va >> 39) & 0x1ff) as usize);
@@ -149,7 +146,7 @@ fn walk(table: PhysAddr, va: u64, write: bool, demand: bool) -> Result<u64, i64>
     }
     if write && l1 & PTE_WRITABLE == 0 {
         // A shared COW page: privatize it, then re-walk for the new frame.
-        match mem::cow_resolve(table, va & !0xfff) {
+        match mem::cow_resolve(table, layout::page_down(va)) {
             mem::Resolve::Handled => {}
             // No frame for the copy: a shortage, not a bad pointer.
             mem::Resolve::OutOfFrames => return Err(errno::ENOMEM),
@@ -157,7 +154,7 @@ fn walk(table: PhysAddr, va: u64, write: bool, demand: bool) -> Result<u64, i64>
         }
         return walk(table, va, write, demand);
     }
-    Ok((l1 & PTE_ADDR) + (va & 0xfff))
+    Ok((l1 & PTE_ADDR) + layout::page_offset(va))
 }
 
 /// Resolve a not-present page through the demand-zero path, then translate.
@@ -192,7 +189,7 @@ pub(super) fn copy_in(ptr: u64, len: usize) -> Result<Vec<u8>, i64> {
         // for every `done < len`.
         let va = ptr + done as u64;
         let phys = translate(table, va, false)?;
-        let chunk = (4096 - (va & 0xfff) as usize).min(len - done);
+        let chunk = ((PAGE_SIZE - layout::page_offset(va)) as usize).min(len - done);
         let src = mem::phys_to_virt(PhysAddr::new(phys)).as_ptr::<u8>();
         // Safety: `phys` is a live user frame mapped through the kernel's
         // physical map, and `chunk` stays inside the page it points into.
@@ -216,7 +213,7 @@ pub(super) fn copy_in_array<const N: usize>(ptr: u64) -> Result<[u8; N], i64> {
     while done < N {
         let va = ptr + done as u64;
         let phys = translate(table, va, false)?;
-        let chunk = (4096 - (va & 0xfff) as usize).min(N - done);
+        let chunk = ((PAGE_SIZE - layout::page_offset(va)) as usize).min(N - done);
         let src = mem::phys_to_virt(PhysAddr::new(phys)).as_ptr::<u8>();
         // Safety: `phys` is a live user frame mapped through the kernel's
         // physical map, and `chunk` stays inside the page it points into and
@@ -239,17 +236,18 @@ pub(crate) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
     // translations of that check, so each page is walked once (P6.3).
     const CACHED: usize = 16;
     let end = ptr.checked_add(bytes.len() as u64).ok_or(errno::EFAULT)?;
-    let first = ptr & !0xfff;
+    let first = layout::page_down(ptr);
     let pages = if bytes.is_empty() {
         0
     } else {
-        ((end - 1 - first) >> 12) as usize + 1
+        ((end - 1 - first) >> PAGE_SHIFT) as usize + 1
     };
     let mut frames = [0u64; CACHED];
     if pages <= CACHED {
         stable(|| {
             for (index, frame) in frames.iter_mut().enumerate().take(pages) {
-                *frame = translate(table, first + ((index as u64) << 12), true)? & !0xfff;
+                *frame =
+                    layout::page_down(translate(table, first + index as u64 * PAGE_SIZE, true)?);
             }
             Ok(())
         })?;
@@ -260,11 +258,11 @@ pub(crate) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
     while done < bytes.len() {
         let va = ptr + done as u64;
         let phys = if pages <= CACHED {
-            frames[((va - first) >> 12) as usize] + (va & 0xfff)
+            frames[((va - first) >> PAGE_SHIFT) as usize] + layout::page_offset(va)
         } else {
             translate(table, va, true)?
         };
-        let chunk = (4096 - (va & 0xfff) as usize).min(bytes.len() - done);
+        let chunk = ((PAGE_SIZE - layout::page_offset(va)) as usize).min(bytes.len() - done);
         let dst = mem::phys_to_virt(PhysAddr::new(phys)).as_mut_ptr::<u8>();
         // Safety: `phys` is a live writable user frame mapped through the
         // kernel's physical map, and `chunk` stays inside the page.

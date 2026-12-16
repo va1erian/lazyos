@@ -6,7 +6,7 @@
 //! another name is left), the ramfs's own bookkeeping, and soaks of
 //! link/unlink/rename cycles and of shared mappings through two names.
 
-use super::filemap::{self, sys6, Space, BASE, MAP_SHARED, PAGE, RW};
+use super::filemap::{self, sys6, Space, BASE, MAP_SHARED, RW};
 use super::*;
 
 mod blob;

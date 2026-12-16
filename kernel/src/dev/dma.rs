@@ -32,17 +32,17 @@ use super::class::method;
 use super::errno::*;
 use super::report::{self, reason};
 use super::syscall::Resolved;
+use crate::mem::PAGE_SIZE;
 
 /// Largest single DMA allocation: the whole pool (sized from RAM, see
 /// `limits::dma_pool_bytes`). The pool and the claimant's `DmaMemory` quota
 /// bound what a driver holds; a request larger than the pool can never fit,
 /// so it is refused as malformed rather than as out of memory.
 pub fn max_dma_bytes() -> u64 {
-    crate::mem::dma_stats().total_pages * PAGE
+    crate::mem::dma_stats().total_pages * PAGE_SIZE
 }
 /// Physical address just past the 32-bit boundary.
 const FOUR_GIB: u64 = 1 << 32;
-const PAGE: u64 = 4096;
 
 /// `dma_alloc` flag bits.
 pub mod flag {
@@ -80,11 +80,11 @@ pub fn dma_alloc(r: &Resolved, len: u64, flags: u64, out: u64) -> Result<u64, Er
         return Err(refuse(r, reason::DMA_BAD_REQUEST, EINVAL));
     }
     let bytes = len
-        .checked_add(PAGE - 1)
-        .map(|value| value & !(PAGE - 1))
+        .checked_add(PAGE_SIZE - 1)
+        .map(|value| value & !(PAGE_SIZE - 1))
         .filter(|bytes| *bytes > 0 && *bytes <= max_dma_bytes())
         .ok_or_else(|| refuse(r, reason::DMA_BAD_REQUEST, EINVAL))?;
-    let pages = bytes / PAGE;
+    let pages = bytes / PAGE_SIZE;
     // Validate the destination now, so a hostile pointer costs no pool/quota
     // churn; the actual write happens only once everything else succeeded.
     if user_ptr::try_bytes(out, 8).is_err() {
@@ -112,7 +112,7 @@ pub fn dma_alloc(r: &Resolved, len: u64, flags: u64, out: u64) -> Result<u64, Er
     }
 
     let frames: Vec<PhysAddr> = (0..pages)
-        .map(|page| PhysAddr::new(phys.as_u64() + page * PAGE))
+        .map(|page| PhysAddr::new(phys.as_u64() + page * PAGE_SIZE))
         .collect();
     let share_only = flags & flag::SHARE_ONLY != 0;
     let owner = DmaOwner {
@@ -203,6 +203,6 @@ fn prune_records(r: &Resolved) {
 /// create-from-frames path already does this itself on failure).
 fn free_run(phys: PhysAddr, pages: u64) {
     for page in 0..pages {
-        crate::mem::free_frame(PhysAddr::new(phys.as_u64() + page * PAGE));
+        crate::mem::free_frame(PhysAddr::new(phys.as_u64() + page * PAGE_SIZE));
     }
 }

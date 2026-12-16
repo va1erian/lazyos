@@ -35,15 +35,11 @@ use super::image::Image;
 use crate::fs::openfile::OpenFile;
 use crate::mem;
 use crate::mem::vma::{Kind, Prot};
-
-/// First address an image may not reach: the top of the private user window.
-pub const USER_LIMIT: u64 = mem::USER_TOP;
+use crate::mem::PAGE_SIZE;
 
 /// Bytes read from the image per copy step: bounds the loader's heap use and
 /// keeps the number of filesystem calls for a large program small.
 pub const CHUNK: usize = 128 * 1024;
-
-const PAGE: u64 = 4096;
 
 /// The load failures that mean frames or page-table pages ran out (`ENOMEM`):
 /// callers classify a reason with [`is_out_of_memory`], by exact match, so a
@@ -124,11 +120,11 @@ fn plan(
             return Err("segment filesz exceeds memsz");
         }
         let vend = vaddr.checked_add(mem_size).ok_or("segment wraps")?;
-        let end = vend.checked_add(PAGE - 1).ok_or("segment wraps")? & !(PAGE - 1);
-        let start = vaddr & !(PAGE - 1);
+        let end = vend.checked_add(PAGE_SIZE - 1).ok_or("segment wraps")? & !(PAGE_SIZE - 1);
+        let start = vaddr & !(PAGE_SIZE - 1);
         // No lower bound: musl's static-PIE fixtures are linked at address 0
         // and relocate themselves, so page 0 is a legal load address here.
-        if end > USER_LIMIT {
+        if end > mem::USER_TOP {
             return Err("segment outside the loadable range");
         }
         if reserved.iter().any(|&(lo, hi)| start < hi && lo < end) {
@@ -158,7 +154,7 @@ fn plan(
             offset: header.offset,
             filesz: file_size,
             // In range: `vaddr + filesz <= vend`, already checked.
-            lazy_start: (vaddr + file_size + PAGE - 1) & !(PAGE - 1),
+            lazy_start: (vaddr + file_size + PAGE_SIZE - 1) & !(PAGE_SIZE - 1),
             lazy_end: end,
             shareable: false,
         });
@@ -174,7 +170,7 @@ fn plan(
         // A last page the next segment also uses is mapped eagerly, so the
         // two segments' protections can be merged on one present page.
         if after.start < before.end {
-            let shared = before.end - PAGE;
+            let shared = before.end - PAGE_SIZE;
             let previous = &mut segments[index - 1];
             previous.lazy_end = previous.lazy_end.min(shared);
         }
@@ -214,7 +210,7 @@ fn shareable(segment: &Segment) -> bool {
     !segment.prot.has_write()
         && segment.filesz > 0
         && segment.filesz == segment.vend - segment.vaddr
-        && segment.vaddr % PAGE == segment.offset % PAGE
+        && segment.vaddr % PAGE_SIZE == segment.offset % PAGE_SIZE
 }
 
 /// Map a program's `PT_LOAD` segments into `table` and describe the result.
@@ -326,7 +322,7 @@ fn map_plan<I: Image + ?Sized>(
         // The file pages, then a last page shared with the next segment.
         let tail = segment.lazy_end.max(segment.lazy_start);
         for range in [segment.start..segment.lazy_start, tail..segment.end] {
-            for (index, va) in range.step_by(PAGE as usize).enumerate() {
+            for (index, va) in range.step_by(PAGE_SIZE as usize).enumerate() {
                 map_eager_page(table, va, segment.prot, &mut pages, &mut prots, &mut shared)?;
                 if index % 64 == 63 {
                     breathe();
@@ -348,7 +344,7 @@ fn map_plan<I: Image + ?Sized>(
     // Segment VMAs were inserted whole; restate the shared pages with the
     // union the PTEs now carry.
     for va in shared {
-        mem::vma::insert(table, va, va + PAGE, prots[&va], Kind::File);
+        mem::vma::insert(table, va, va + PAGE_SIZE, prots[&va], Kind::File);
     }
     Ok(())
 }
@@ -383,7 +379,7 @@ fn map_eager_page(
     if let Some(current) = prots.get_mut(&va) {
         let union = *current | prot;
         if union != *current {
-            if !mem::protect_range(table, va, va + PAGE, union) {
+            if !mem::protect_range(table, va, va + PAGE_SIZE, union) {
                 return Err(WIDEN_FAILED);
             }
             *current = union;
@@ -434,14 +430,14 @@ fn copy_to_pages(pages: &BTreeMap<u64, u64>, mut va: u64, mut bytes: &[u8]) {
     while !bytes.is_empty() {
         // A big program is thousands of pages (`latency::window`).
         crate::latency::window::poll_point();
-        let in_page = (va & (PAGE - 1)) as usize;
-        let count = (PAGE as usize - in_page).min(bytes.len());
+        let in_page = (va & (PAGE_SIZE - 1)) as usize;
+        let count = (PAGE_SIZE as usize - in_page).min(bytes.len());
         // INVARIANT: every page holding file bytes is eager (`lazy_start` is
         // the first page past the file bytes), and `map_plan` mapped it.
-        let phys = pages[&(va & !(PAGE - 1))];
+        let phys = pages[&(va & !(PAGE_SIZE - 1))];
         let dst = mem::phys_to_virt(PhysAddr::new(phys)) + in_page as u64;
         // SAFETY: `dst..dst + count` stays inside one freshly mapped frame
-        // (`count <= PAGE - in_page`) reachable through the physical map, and
+        // (`count <= PAGE_SIZE - in_page`) reachable through the physical map, and
         // the source is the loader's own chunk buffer.
         unsafe {
             core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst.as_mut_ptr::<u8>(), count);

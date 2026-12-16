@@ -4,6 +4,7 @@
 //! over ranges so large that a per-page walk with interrupts off never ends.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 use crate::process::layout::{MMAP_BASE, MMAP_LIMIT};
 use crate::user_ptr;
 
@@ -21,7 +22,6 @@ const PROT_RW: u64 = 3;
 /// `MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS | MAP_NORESERVE`.
 const MAP_RESERVE_FIXED: u64 = 0x02 | 0x10 | 0x20 | 0x4000;
 const MADV_DONTNEED: u64 = 4;
-const PAGE: u64 = 4096;
 
 /// A huge reservation call must come back in well under this; the walk it
 /// replaces would take years.
@@ -116,7 +116,7 @@ pub fn user_pointer_field_offsets_do_not_overflow() -> Result<(), String> {
 
     // The positive control: a timespec that straddles a page boundary.
     in_space(|| -> Result<(), String> {
-        let at = SPACE + PAGE - 8;
+        let at = SPACE + PAGE_SIZE - 8;
         let code = process::linux::dispatch_for_test(228, 1, at, 0);
         check!(
             code == 0,
@@ -221,7 +221,11 @@ pub fn huge_memory_ranges_return_fast() -> Result<(), String> {
         let code = process::linux::dispatch_for_test(SYS_MPROTECT, MMAP_BASE, len, PROT_RW);
         check!(code == 0, "mprotect(reservation) -> {code:#x}");
         let _strict = Strict::on();
-        let touched = [MMAP_BASE, MMAP_BASE + (1 << 40) + PAGE, MMAP_LIMIT - PAGE];
+        let touched = [
+            MMAP_BASE,
+            MMAP_BASE + (1 << 40) + PAGE_SIZE,
+            MMAP_LIMIT - PAGE_SIZE,
+        ];
         for &page in &touched {
             user_ptr::try_write::<u64>(page, 0x5eed).map_err(|_| format!("touch {page:#x}"))?;
         }
@@ -306,16 +310,16 @@ pub fn unmap_range_skips_device_leaves() -> Result<(), String> {
         let va = MMAP_LIMIT + (1 << 20);
         let phys = 0xFD00_0000;
         check!(mem::mmio::map_mmio(table, va, phys, 4), "map_mmio failed");
-        let cleared = mem::unmap_range(table, va, va + 4 * PAGE);
+        let cleared = mem::unmap_range(table, va, va + 4 * PAGE_SIZE);
         check!(cleared == 0, "unmap_range cleared {cleared} MMIO leaves");
         check!(
-            (0..4).all(|page| mapped(table, va + page * PAGE)),
+            (0..4).all(|page| mapped(table, va + page * PAGE_SIZE)),
             "an MMIO leaf was unmapped by unmap_range"
         );
         // The owner removes it, as `dev::ops` does.
         check!(mem::mmio::unmap_mmio(table, va, phys, 4) == 4, "unmap_mmio");
         check!(
-            (0..4).all(|page| !mapped(table, va + page * PAGE)),
+            (0..4).all(|page| !mapped(table, va + page * PAGE_SIZE)),
             "leaves left"
         );
         Ok(())
@@ -339,9 +343,9 @@ pub fn soak_sparse_huge_ranges() -> Result<(), String> {
             state
         };
         for round in 0..300 {
-            let span = (MMAP_LIMIT - MMAP_BASE) / PAGE;
-            let len = ((next() % (1 << 33)) + 1) * PAGE; // up to 32 TiB
-            let base = MMAP_BASE + (next() % span) * PAGE;
+            let span = (MMAP_LIMIT - MMAP_BASE) / PAGE_SIZE;
+            let len = ((next() % (1 << 33)) + 1) * PAGE_SIZE; // up to 32 TiB
+            let base = MMAP_BASE + (next() % span) * PAGE_SIZE;
             let len = len.min(MMAP_LIMIT - base);
             let got = mmap_fixed(base, len, PROT_NONE);
             check!(got == base, "round {round}: reservation -> {got:#x}");
@@ -349,7 +353,7 @@ pub fn soak_sparse_huge_ranges() -> Result<(), String> {
             check!(code == 0, "round {round}: mprotect -> {code:#x}");
             let touches = next() % 4;
             for _ in 0..touches {
-                let page = base + (next() % (len / PAGE)) * PAGE;
+                let page = base + (next() % (len / PAGE_SIZE)) * PAGE_SIZE;
                 user_ptr::try_write::<u64>(page, round).map_err(|_| format!("touch {page:#x}"))?;
             }
             if next() % 2 == 0 {

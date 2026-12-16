@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::fs::vfs::{Filesystem, Id};
+use crate::mem::PAGE_SIZE;
 
 /// The open file behind descriptor `fd`.
 fn file_of(fd: u64) -> Result<alloc::sync::Arc<crate::fs::openfile::OpenFile>, String> {
@@ -21,18 +22,18 @@ fn file_of(fd: u64) -> Result<alloc::sync::Arc<crate::fs::openfile::OpenFile>, S
 pub fn dirty_tracking_and_flusher() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/dirty";
-    put(path, &pattern(2 * PAGE as usize, 3))?;
+    put(path, &pattern(2 * PAGE_SIZE as usize, 3))?;
     let space = Space::new()?;
     space.enter();
     let fd = open_rw(path)?;
     let file = file_of(fd)?;
     check!(
-        mmap(BASE, 2 * PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, 2 * PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     // Reads: read-only, never dirty, so the flusher has nothing to write.
     space.load(BASE, 8)?;
-    space.load(BASE + PAGE, 8)?;
+    space.load(BASE + PAGE_SIZE, 8)?;
     check!(
         space.entry(BASE).ok_or("unmapped")? & PTE_WRITABLE == 0,
         "a read fault mapped a shared page writable"
@@ -46,7 +47,7 @@ pub fn dirty_tracking_and_flusher() -> Result<(), String> {
         "the page is not writable after its store"
     );
     check!(
-        space.entry(BASE + PAGE).ok_or("unmapped")? & PTE_WRITABLE == 0,
+        space.entry(BASE + PAGE_SIZE).ok_or("unmapped")? & PTE_WRITABLE == 0,
         "the untouched page became writable"
     );
     // The flusher's write-back: no waiting, so a node-backed file only.
@@ -80,13 +81,16 @@ pub fn dirty_tracking_and_flusher() -> Result<(), String> {
     );
     // mprotect(PROT_WRITE) of a read-only shared mapping makes no page
     // writable by itself: the first store still faults and dirties.
-    check!(mprotect(BASE, 2 * PAGE, PROT_READ) == 0, "mprotect read");
-    check!(mprotect(BASE, 2 * PAGE, RW) == 0, "mprotect write");
+    check!(
+        mprotect(BASE, 2 * PAGE_SIZE, PROT_READ) == 0,
+        "mprotect read"
+    );
+    check!(mprotect(BASE, 2 * PAGE_SIZE, RW) == 0, "mprotect write");
     check!(
         space.entry(BASE).ok_or("unmapped")? & PTE_WRITABLE == 0,
         "mprotect made a clean shared file page writable"
     );
-    check!(munmap(BASE, 2 * PAGE) == 0, "munmap");
+    check!(munmap(BASE, 2 * PAGE_SIZE) == 0, "munmap");
     close(fd);
     drop(file);
     drop(space);
@@ -100,20 +104,20 @@ pub fn dirty_tracking_and_flusher() -> Result<(), String> {
 pub fn parked_fault_cannot_leave_a_stale_translation() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/parked";
-    put(path, &pattern(2 * PAGE as usize, 9))?;
+    put(path, &pattern(2 * PAGE_SIZE as usize, 9))?;
     let space = Space::new()?;
     space.enter();
     let fd = open_rw(path)?;
     check!(
-        mmap(BASE, 2 * PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, 2 * PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     // Page 0 present and writable; page 1 not yet faulted.
     space.store(BASE, b"x")?;
-    check!(space.entry(BASE + PAGE).is_none(), "page 1 was mapped");
+    check!(space.entry(BASE + PAGE_SIZE).is_none(), "page 1 was mapped");
     fn sibling_unmaps_page_zero() {
         *mem::filemap::AFTER_FILE_READ.lock() = None;
-        process::linux::dispatch_args_for_test(11, BASE, PAGE, 0, 0);
+        process::linux::dispatch_args_for_test(11, BASE, PAGE_SIZE, 0, 0);
     }
     *mem::filemap::AFTER_FILE_READ.lock() = Some(sibling_unmaps_page_zero);
     let other = open_ro(path)?;
@@ -121,7 +125,7 @@ pub fn parked_fault_cannot_leave_a_stale_translation() -> Result<(), String> {
     let _ = &mut sink;
     // pread into a buffer spanning the two pages.
     let trusted = crate::user_ptr::set_trust_kernel_pointers(false);
-    let result = syscall(17, other, BASE + PAGE - 8, 16, 0);
+    let result = syscall(17, other, BASE + PAGE_SIZE - 8, 16, 0);
     crate::user_ptr::set_trust_kernel_pointers(trusted);
     *mem::filemap::AFTER_FILE_READ.lock() = None;
     check!(
@@ -134,15 +138,15 @@ pub fn parked_fault_cannot_leave_a_stale_translation() -> Result<(), String> {
     );
     // Without a sibling the same call works.
     check!(
-        munmap(BASE + PAGE, PAGE) == 0
-            && mmap(BASE, 2 * PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        munmap(BASE + PAGE_SIZE, PAGE_SIZE) == 0
+            && mmap(BASE, 2 * PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "remap"
     );
     let trusted = crate::user_ptr::set_trust_kernel_pointers(false);
-    let result = syscall(17, other, BASE + PAGE - 8, 16, 0);
+    let result = syscall(17, other, BASE + PAGE_SIZE - 8, 16, 0);
     crate::user_ptr::set_trust_kernel_pointers(trusted);
     check!(result == 16, "the undisturbed copy returned {result:#x}");
-    check!(munmap(BASE, 2 * PAGE) == 0, "munmap");
+    check!(munmap(BASE, 2 * PAGE_SIZE) == 0, "munmap");
     close(other);
     close(fd);
     drop(space);
@@ -154,12 +158,12 @@ pub fn parked_fault_cannot_leave_a_stale_translation() -> Result<(), String> {
 pub fn lost_fault_race_keeps_no_extra_reference() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/race";
-    put(path, &pattern(PAGE as usize, 5))?;
+    put(path, &pattern(PAGE_SIZE as usize, 5))?;
     let space = Space::new()?;
     space.enter();
     let fd = open_rw(path)?;
     check!(
-        mmap(BASE, PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     fn winner_maps_the_page() {
@@ -178,7 +182,7 @@ pub fn lost_fault_race_keeps_no_extra_reference() -> Result<(), String> {
         "frame holds {} references: the cache and one mapping were expected",
         mem::frame_refcount(frame)
     );
-    check!(munmap(BASE, PAGE) == 0, "munmap");
+    check!(munmap(BASE, PAGE_SIZE) == 0, "munmap");
     close(fd);
     drop(space);
     data.check_clean()
@@ -188,16 +192,23 @@ pub fn lost_fault_race_keeps_no_extra_reference() -> Result<(), String> {
 /// shows in the clean pages of a mapping once the cache is told.
 pub fn change_behind_the_cache_is_refreshed() -> Result<(), String> {
     let data = Data::new(0)?;
-    put("/data/behind", &pattern(2 * PAGE as usize, 7))?;
+    put("/data/behind", &pattern(2 * PAGE_SIZE as usize, 7))?;
     let space = Space::new()?;
     space.enter();
     let fd = open_ro("/data/behind")?;
     check!(
-        mmap(BASE, 2 * PAGE, PROT_READ, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(
+            BASE,
+            2 * PAGE_SIZE,
+            PROT_READ,
+            MAP_SHARED | MAP_FIXED,
+            fd,
+            0
+        ) == BASE,
         "mmap"
     );
     space.load(BASE, 4)?;
-    space.load(BASE + PAGE, 4)?;
+    space.load(BASE + PAGE_SIZE, 4)?;
     data.fs
         .write("behind", 10, b"native write")
         .map_err(|_| "native write")?;
@@ -211,14 +222,14 @@ pub fn change_behind_the_cache_is_refreshed() -> Result<(), String> {
         "the mapping did not pick up the native write"
     );
     data.fs
-        .truncate("behind", PAGE + 20)
+        .truncate("behind", PAGE_SIZE + 20)
         .map_err(|_| "native truncate")?;
     crate::fs::openfile::content_changed("/data/behind", true);
     check!(
-        space.load(BASE + PAGE + 30, 8)? == [0u8; 8],
+        space.load(BASE + PAGE_SIZE + 30, 8)? == [0u8; 8],
         "the tail past a native truncate survived"
     );
-    check!(munmap(BASE, 2 * PAGE) == 0, "munmap");
+    check!(munmap(BASE, 2 * PAGE_SIZE) == 0, "munmap");
     close(fd);
     drop(space);
     data.check_clean()
@@ -230,12 +241,12 @@ pub fn change_behind_the_cache_is_refreshed() -> Result<(), String> {
 pub fn store_during_writeback_is_not_lost() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/during";
-    put(path, &pattern(PAGE as usize, 4))?;
+    put(path, &pattern(PAGE_SIZE as usize, 4))?;
     let space = Space::new()?;
     space.enter();
     let fd = open_rw(path)?;
     check!(
-        mmap(BASE, PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     space.store(BASE + 8, b"before")?;
@@ -272,7 +283,7 @@ pub fn store_during_writeback_is_not_lost() -> Result<(), String> {
         "the second write-back left it dirty"
     );
     drop(file);
-    check!(munmap(BASE, PAGE) == 0, "munmap");
+    check!(munmap(BASE, PAGE_SIZE) == 0, "munmap");
     close(fd);
     drop(space);
     data.check_clean()
@@ -284,12 +295,12 @@ pub fn store_during_writeback_is_not_lost() -> Result<(), String> {
 pub fn fork_and_write_protect() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/forkwp";
-    put(path, &pattern(PAGE as usize, 2))?;
+    put(path, &pattern(PAGE_SIZE as usize, 2))?;
     let parent = Space::new()?;
     parent.enter();
     let fd = open_rw(path)?;
     check!(
-        mmap(BASE, PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+        mmap(BASE, PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
         "mmap"
     );
     parent.store(BASE, b"p")?;
@@ -324,7 +335,7 @@ pub fn fork_and_write_protect() -> Result<(), String> {
     );
     drop(child);
     parent.enter();
-    check!(munmap(BASE, PAGE) == 0, "munmap");
+    check!(munmap(BASE, PAGE_SIZE) == 0, "munmap");
     close(fd);
     drop(parent);
     data.check_clean()
@@ -340,12 +351,12 @@ pub fn reaped_with_a_dirty_page_defers_the_write() -> Result<(), String> {
         // A path-only (ramfs) file cannot be written without waiting, so the
         // reaper has to park the page.
         let path = "/tmp/reaped";
-        put(path, &pattern(PAGE as usize, 6))?;
+        put(path, &pattern(PAGE_SIZE as usize, 6))?;
         let space = Space::new()?;
         space.enter();
         let fd = open_rw(path)?;
         check!(
-            mmap(BASE, PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+            mmap(BASE, PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
             "mmap"
         );
         space.store(BASE + 16, b"left dirty")?;
@@ -389,48 +400,48 @@ pub fn reaped_with_a_dirty_page_defers_the_write() -> Result<(), String> {
 pub fn truncate_down_and_up_unmaps_dropped_pages() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/shrink";
-    put(path, &pattern(2 * PAGE as usize, 1))?;
+    put(path, &pattern(2 * PAGE_SIZE as usize, 1))?;
     let (a, b) = (Space::new()?, Space::new()?);
     let fd = open_rw(path)?;
     for (space, at) in [(&a, BASE), (&b, BASE + 0x10_0000)] {
         space.enter();
         check!(
-            mmap(at, 2 * PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == at,
+            mmap(at, 2 * PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == at,
             "mmap"
         );
         space.load(at, 4)?;
-        space.load(at + PAGE, 4)?;
+        space.load(at + PAGE_SIZE, 4)?;
     }
     check!(ftruncate(fd, 100) == 0, "ftruncate down");
     for (space, at) in [(&a, BASE), (&b, BASE + 0x10_0000)] {
         check!(space.entry(at).is_some(), "the kept page was unmapped");
         check!(
-            space.entry(at + PAGE).is_none(),
+            space.entry(at + PAGE_SIZE).is_none(),
             "a page past the new end is still mapped"
         );
         check!(
-            !space.can_touch(at + PAGE, false),
+            !space.can_touch(at + PAGE_SIZE, false),
             "a page past the end was mapped again"
         );
     }
-    check!(ftruncate(fd, 2 * PAGE) == 0, "ftruncate up");
+    check!(ftruncate(fd, 2 * PAGE_SIZE) == 0, "ftruncate up");
     a.enter();
-    a.store(BASE + PAGE + 5, b"new page")?;
+    a.store(BASE + PAGE_SIZE + 5, b"new page")?;
     check!(
-        b.load(BASE + 0x10_0000 + PAGE + 5, 8)? == b"new page",
+        b.load(BASE + 0x10_0000 + PAGE_SIZE + 5, 8)? == b"new page",
         "two mappers see different pages after a truncate down and up"
     );
     check!(
-        pread_ok(fd, 8, PAGE + 5)? == b"new page",
+        pread_ok(fd, 8, PAGE_SIZE + 5)? == b"new page",
         "read(2) does not see the store"
     );
     check!(
-        a.load(BASE + PAGE + 100, 8)? == [0u8; 8],
+        a.load(BASE + PAGE_SIZE + 100, 8)? == [0u8; 8],
         "the regrown page is not zero"
     );
-    check!(munmap(BASE, 2 * PAGE) == 0, "munmap a");
+    check!(munmap(BASE, 2 * PAGE_SIZE) == 0, "munmap a");
     b.enter();
-    check!(munmap(BASE + 0x10_0000, 2 * PAGE) == 0, "munmap b");
+    check!(munmap(BASE + 0x10_0000, 2 * PAGE_SIZE) == 0, "munmap b");
     close(fd);
     drop((a, b));
     data.check_clean()
@@ -441,7 +452,7 @@ pub fn truncate_down_and_up_unmaps_dropped_pages() -> Result<(), String> {
 pub fn parked_fault_soak() -> Result<(), String> {
     let data = Data::new(0)?;
     let path = "/data/parksoak";
-    put(path, &pattern(2 * PAGE as usize, 8))?;
+    put(path, &pattern(2 * PAGE_SIZE as usize, 8))?;
     let space = Space::new()?;
     space.enter();
     let fd = open_rw(path)?;
@@ -449,21 +460,21 @@ pub fn parked_fault_soak() -> Result<(), String> {
     let before = mem::frame_stats().free;
     let held = quota::usage(0, Resource::UserMemory);
     fn sibling_unmaps_page_zero() {
-        process::linux::dispatch_args_for_test(11, BASE, PAGE, 0, 0);
+        process::linux::dispatch_args_for_test(11, BASE, PAGE_SIZE, 0, 0);
     }
     for round in 0..80 {
         check!(
-            mmap(BASE, 2 * PAGE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
+            mmap(BASE, 2 * PAGE_SIZE, RW, MAP_SHARED | MAP_FIXED, fd, 0) == BASE,
             "mmap round {round}"
         );
         space.store(BASE, b"x")?;
         *mem::filemap::AFTER_FILE_READ.lock() = Some(sibling_unmaps_page_zero);
         let trusted = crate::user_ptr::set_trust_kernel_pointers(false);
-        let result = syscall(17, other, BASE + PAGE - 8, 16, 0);
+        let result = syscall(17, other, BASE + PAGE_SIZE - 8, 16, 0);
         crate::user_ptr::set_trust_kernel_pointers(trusted);
         *mem::filemap::AFTER_FILE_READ.lock() = None;
         check!(result == errno(EFAULT), "round {round}: {result:#x}");
-        check!(munmap(BASE, 2 * PAGE) == 0, "munmap round {round}");
+        check!(munmap(BASE, 2 * PAGE_SIZE) == 0, "munmap round {round}");
     }
     check!(
         quota::usage(0, Resource::UserMemory) == held,

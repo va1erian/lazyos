@@ -8,6 +8,7 @@
 use super::mmap_quota::{used, with_quota, MIB};
 use super::*;
 use crate::mem::vma::{Kind, Prot};
+use crate::mem::PAGE_SIZE;
 
 fn brk(addr: u64) -> u64 {
     process::linux::dispatch_for_test(12, addr, 0, 0)
@@ -74,7 +75,7 @@ pub fn quota_release_soak() -> Result<(), String> {
         check!(held as i64 > 0, "mmap of the held region: {held:#x}");
         let baseline = used();
         for round in 0..2_000u32 {
-            brk_unmap_shrink(16 * PAGE).map_err(|error| format!("round {round}: {error}"))?;
+            brk_unmap_shrink(16 * PAGE_SIZE).map_err(|error| format!("round {round}: {error}"))?;
             check!(
                 used() == baseline,
                 "round {round}: charge moved {baseline} -> {}",

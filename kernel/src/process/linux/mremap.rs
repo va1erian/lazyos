@@ -13,7 +13,8 @@ use super::errno::{err, EFAULT, EINVAL, ENOMEM};
 use super::mem::{align_up, first_free_range};
 use super::mmapvfs::unmap_vmas;
 use super::overcommit::hopeless;
-use super::{MMAP_LIMIT, PAGE};
+use super::MMAP_LIMIT;
+use crate::mem::PAGE_SIZE;
 
 /// `mremap(2)` flags.
 const MREMAP_MAYMOVE: u64 = 1;
@@ -35,7 +36,9 @@ pub(super) fn sys_mremap(
     flags: u64,
     new_addr: u64,
 ) -> u64 {
-    if old_addr & (PAGE - 1) != 0 || (flags & MREMAP_FIXED != 0 && new_addr & (PAGE - 1) != 0) {
+    if old_addr & (PAGE_SIZE - 1) != 0
+        || (flags & MREMAP_FIXED != 0 && new_addr & (PAGE_SIZE - 1) != 0)
+    {
         return err(EINVAL);
     }
     if old_size == 0 || new_size == 0 || flags & !(MREMAP_MAYMOVE | MREMAP_FIXED) != 0 {
@@ -46,11 +49,11 @@ pub(super) fn sys_mremap(
     }
     let Some(old_end) = old_addr
         .checked_add(old_size)
-        .and_then(|end| align_up(end, PAGE))
+        .and_then(|end| align_up(end, PAGE_SIZE))
     else {
         return err(EINVAL);
     };
-    let Some(new_len) = align_up(new_size, PAGE) else {
+    let Some(new_len) = align_up(new_size, PAGE_SIZE) else {
         return err(EINVAL);
     };
     let table = crate::mem::kernel_table();
@@ -182,7 +185,7 @@ pub(super) fn sys_mremap(
                     continue;
                 }
                 let _ = crate::mem::remap_page(table, dest + back, old_addr + back);
-                back += PAGE;
+                back += PAGE_SIZE;
             }
             if extra > 0 {
                 quota::release_for_slot(task::current(), Resource::UserMemory, extra);
@@ -192,7 +195,7 @@ pub(super) fn sys_mremap(
             }
             return err(ENOMEM);
         }
-        offset += PAGE;
+        offset += PAGE_SIZE;
     }
     // A file mapping keeps its file: take it out before the old range goes.
     let file = crate::mem::vma::file_of(table, &vma);

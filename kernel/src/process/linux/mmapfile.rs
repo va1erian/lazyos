@@ -31,7 +31,7 @@ use crate::task::{self, Fd};
 
 use super::errno::{err, EBADF, EINVAL, ENOMEM, EOVERFLOW};
 use super::mem::Mapping;
-use super::PAGE;
+use crate::mem::PAGE_SIZE;
 
 /// Software page-table bits as the `x86_64` crate names them: 52 is
 /// `pte::SHARED`, 9 the copy-on-write bit.
@@ -42,7 +42,7 @@ const COW_BIT: PageTableFlags = PageTableFlags::BIT_9;
 /// eagerly mapped range larger than free memory is refused up front instead of
 /// being filled until the machine is empty and rolled back.
 fn fits_in_memory(len: u64) -> bool {
-    len / PAGE <= crate::mem::frame_stats().free as u64
+    len / PAGE_SIZE <= crate::mem::frame_stats().free as u64
 }
 
 /// `mmap(MAP_SHARED | MAP_ANONYMOUS)`: zeroed pages every `fork` child keeps
@@ -79,7 +79,7 @@ pub(super) fn map_memfd(spec: &Mapping, fd: u64, offset: u64, shared: bool) -> u
         // A regular file maps from its page cache (`mmapvfs`).
         Some(_) => return super::mmapvfs::map_fd(spec, fd, offset, shared),
     };
-    if offset & (PAGE - 1) != 0 || (offset as i64) < 0 {
+    if offset & (PAGE_SIZE - 1) != 0 || (offset as i64) < 0 {
         return err(EINVAL);
     }
     let len = spec.end - spec.base;
@@ -92,7 +92,7 @@ pub(super) fn map_memfd(spec: &Mapping, fd: u64, offset: u64, shared: bool) -> u
     if !fits_in_memory(len) {
         return err(ENOMEM);
     }
-    let first = offset / PAGE;
+    let first = offset / PAGE_SIZE;
     let frame_for = |index: u64| {
         mem.page_for_mapping(first + index)
             .map_err(super::memfd::mem_err)
@@ -136,7 +136,7 @@ fn install(
     }
     let mut va = spec.base;
     while va < spec.end {
-        let step = frame_for((va - spec.base) / PAGE).and_then(|frame| {
+        let step = frame_for((va - spec.base) / PAGE_SIZE).and_then(|frame| {
             if crate::mem::map_page_in(table, VirtAddr::new(va), frame, flags) {
                 Ok(())
             } else {
@@ -151,7 +151,7 @@ fn install(
             }
             return Err(code);
         }
-        va += PAGE;
+        va += PAGE_SIZE;
     }
     crate::mem::vma::insert(table, spec.base, spec.end, spec.prot, kind);
     if !spec.fixed {

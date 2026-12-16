@@ -203,8 +203,8 @@ fn table_address(id: DeviceId, resources: &Resources, msix: MsiX) -> Result<u64,
     if *slot == 0 {
         let bar = resources.bar(msix.table_bar).ok_or(ENOSYS)?;
         let phys = bar.base + u64::from(msix.table_offset);
-        let page = phys & !0xFFF;
-        let len = (phys + msix.table_len()).next_multiple_of(4096) - page;
+        let page = crate::mem::layout::page_down(phys);
+        let len = (phys + msix.table_len()).next_multiple_of(crate::mem::PAGE_SIZE) - page;
         let va = mmio::map_kernel(page, len).map_err(|_| ENOSYS)?;
         *slot = va + (phys - page);
     }

@@ -20,8 +20,7 @@
 //! to be resident in them (`mem::vma::Vma::reserve`).
 
 use crate::mem::vma::Prot;
-
-use super::PAGE;
+use crate::mem::PAGE_SIZE;
 
 /// `mmap`'s `MAP_NORESERVE`: do not account for the pages up front.
 pub(super) const MAP_NORESERVE: u64 = 0x4000;
@@ -33,5 +32,5 @@ pub(super) fn hopeless(prot: Prot, bytes: u64) -> bool {
     if prot.0 & 0x7 == 0 {
         return false;
     }
-    bytes / PAGE > crate::mem::frame_stats().total as u64
+    bytes / PAGE_SIZE > crate::mem::frame_stats().total as u64
 }

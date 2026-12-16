@@ -12,7 +12,8 @@
 //!
 //! Pure (no allocation, no globals), so the suite can feed it synthetic maps.
 
-use super::frames::{FRAME_SIZE, LOWEST_FRAME};
+use super::frames::LOWEST_FRAME;
+use super::layout::PAGE_SIZE;
 
 /// Maximum disjoint usable regions tracked (no heap needed to bootstrap).
 pub const MAX_REGIONS: usize = 128;
@@ -47,8 +48,8 @@ impl Regions {
     pub fn gather(ranges: impl IntoIterator<Item = (u64, u64)>) -> Regions {
         let mut regions = Regions::empty();
         for (start, end) in ranges {
-            let start = start.max(LOWEST_FRAME).saturating_add(FRAME_SIZE - 1) & !(FRAME_SIZE - 1);
-            let end = end.min(PHYS_LIMIT) & !(FRAME_SIZE - 1);
+            let start = start.max(LOWEST_FRAME).saturating_add(PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+            let end = end.min(PHYS_LIMIT) & !(PAGE_SIZE - 1);
             if start < end {
                 regions.insert(start, end);
             }

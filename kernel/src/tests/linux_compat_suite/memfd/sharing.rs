@@ -1,6 +1,7 @@
 //! Shared and private mappings: two address spaces, `fork`, copy-on-write.
 
 use super::*;
+use crate::mem::PAGE_SIZE;
 
 /// Two address spaces map one memfd `MAP_SHARED`: they share frames and see
 /// each other's stores, and the frame lives until the last reference (the
@@ -12,7 +13,7 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
     let a = Space::new()?;
     let b = Space::new()?;
     let fd = memfd_create("pair", 0);
-    check!(sys(77, &[fd, 2 * PAGE]) == 0, "ftruncate");
+    check!(sys(77, &[fd, 2 * PAGE_SIZE]) == 0, "ftruncate");
     check!(write_fd(fd, b"from the file") == 13, "write");
 
     let (va, vb) = (BASE, BASE + 0x10_0000);
@@ -20,7 +21,7 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
     check!(
         mmap(
             va,
-            2 * PAGE,
+            2 * PAGE_SIZE,
             PROT_READ | PROT_WRITE,
             MAP_SHARED | MAP_FIXED,
             fd,
@@ -32,7 +33,7 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
     check!(
         mmap(
             vb,
-            2 * PAGE,
+            2 * PAGE_SIZE,
             PROT_READ | PROT_WRITE,
             MAP_SHARED | MAP_FIXED,
             fd,
@@ -41,7 +42,7 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
         "mmap in B"
     );
     check!(
-        quota::usage(0, Resource::UserMemory) == held + 2 * PAGE,
+        quota::usage(0, Resource::UserMemory) == held + 2 * PAGE_SIZE,
         "pages must be charged once, not per mapping: {} -> {}",
         held,
         quota::usage(0, Resource::UserMemory)
@@ -71,9 +72,9 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
         b.load(vb + 100, 12)? == b"written by A",
         "B misses A's store"
     );
-    b.store(vb + PAGE + 7, b"written by B")?;
+    b.store(vb + PAGE_SIZE + 7, b"written by B")?;
     check!(
-        a.load(va + PAGE + 7, 12)? == b"written by B",
+        a.load(va + PAGE_SIZE + 7, 12)? == b"written by B",
         "A misses B's store"
     );
     check!(
@@ -93,9 +94,9 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
     // The mapper's unmap gives no quota back (the memfd holds it) and leaves
     // the other mapping and the descriptor intact.
     a.enter();
-    check!(munmap(va, 2 * PAGE) == 0, "munmap in A");
+    check!(munmap(va, 2 * PAGE_SIZE) == 0, "munmap in A");
     check!(
-        quota::usage(0, Resource::UserMemory) == held + 2 * PAGE,
+        quota::usage(0, Resource::UserMemory) == held + 2 * PAGE_SIZE,
         "munmap released the memfd's charge"
     );
     check!(refs(frame) == 2, "after munmap: {}", refs(frame));
@@ -128,18 +129,18 @@ pub fn memfd_shared_survives_fork() -> Result<(), String> {
     fresh()?;
     let a = Space::new()?;
     let fd = memfd_create("fork", 0);
-    check!(sys(77, &[fd, PAGE]) == 0, "ftruncate");
+    check!(sys(77, &[fd, PAGE_SIZE]) == 0, "ftruncate");
     let (shared, private, anon) = (BASE, BASE + 0x10_0000, BASE + 0x20_0000);
     a.enter();
     let rw = PROT_READ | PROT_WRITE;
     check!(
-        mmap(shared, PAGE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == shared,
+        mmap(shared, PAGE_SIZE, rw, MAP_SHARED | MAP_FIXED, fd, 0) == shared,
         "shared memfd"
     );
     check!(
         mmap(
             private,
-            PAGE,
+            PAGE_SIZE,
             rw,
             MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
             !0,
@@ -150,7 +151,7 @@ pub fn memfd_shared_survives_fork() -> Result<(), String> {
     check!(
         mmap(
             anon,
-            PAGE,
+            PAGE_SIZE,
             rw,
             MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED,
             !0,
@@ -244,7 +245,7 @@ pub fn memfd_private_mapping_copies_on_write() -> Result<(), String> {
     check!(
         mmap(
             va,
-            PAGE,
+            PAGE_SIZE,
             PROT_READ | PROT_WRITE,
             MAP_PRIVATE | MAP_FIXED,
             fd,
@@ -280,7 +281,7 @@ pub fn memfd_private_mapping_copies_on_write() -> Result<(), String> {
     // store takes the copy, so the file stays clean.
     let ro = BASE + 0x10_0000;
     check!(
-        mmap(ro, PAGE, PROT_READ, MAP_PRIVATE | MAP_FIXED, fd, 0) == ro,
+        mmap(ro, PAGE_SIZE, PROT_READ, MAP_PRIVATE | MAP_FIXED, fd, 0) == ro,
         "read-only private mmap"
     );
     let frame = a.frame(ro)?;
@@ -288,7 +289,10 @@ pub fn memfd_private_mapping_copies_on_write() -> Result<(), String> {
         !mem::cow_fault(a.table, ro),
         "a store to a PROT_READ mapping was allowed"
     );
-    check!(mprotect(ro, PAGE, PROT_READ | PROT_WRITE) == 0, "mprotect");
+    check!(
+        mprotect(ro, PAGE_SIZE, PROT_READ | PROT_WRITE) == 0,
+        "mprotect"
+    );
     check!(
         a.frame(ro)? == frame && a.entry(ro)? & PTE_WRITABLE == 0,
         "mprotect left the file's frame writable"
@@ -303,13 +307,16 @@ pub fn memfd_private_mapping_copies_on_write() -> Result<(), String> {
         "mprotect then store reached the file"
     );
 
-    check!(munmap(va, PAGE) == 0 && munmap(ro, PAGE) == 0, "munmap");
+    check!(
+        munmap(va, PAGE_SIZE) == 0 && munmap(ro, PAGE_SIZE) == 0,
+        "munmap"
+    );
     check!(
         // The memfd's own page is still charged.
-        quota::usage(0, Resource::UserMemory) == held + PAGE,
+        quota::usage(0, Resource::UserMemory) == held + PAGE_SIZE,
         "private charges did not come back: {} vs {}",
         quota::usage(0, Resource::UserMemory),
-        held + PAGE
+        held + PAGE_SIZE
     );
     check!(sys(3, &[fd]) == 0, "close");
     check!(

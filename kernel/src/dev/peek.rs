@@ -61,13 +61,13 @@ use super::{table, BarKind, BusId, DeviceInfo};
 use crate::ipc::credentials;
 use crate::ipc::topics::fnv1a32;
 use crate::mem::mmio;
+use crate::mem::PAGE_SIZE;
 
 /// `dbgd`'s uid (`libs/dbgwire::config::DBGD_UID`; the kernel keeps its own
 /// copy, like `sysinfo`).
 const DBGD_UID: u32 = 914;
-const PAGE: u64 = 4096;
 /// Pages of kernel MMIO window these ops may hold (64 MiB).
-const MAP_BUDGET_PAGES: usize = (64 << 20) / PAGE as usize;
+const MAP_BUDGET_PAGES: usize = (64 << 20) / PAGE_SIZE as usize;
 /// Dwords between interrupt windows (and liveness re-checks) while reading.
 const POLL_EVERY: usize = 64;
 
@@ -213,7 +213,7 @@ fn page_va(phys: u64) -> Result<u64, Errno> {
     if maps.pages.len() + maps.failed >= MAP_BUDGET_PAGES {
         return Err(ENOMEM);
     }
-    match mmio::map_kernel_read_only(phys, PAGE) {
+    match mmio::map_kernel_read_only(phys, PAGE_SIZE) {
         Ok(va) => {
             maps.pages.insert(phys, va);
             Ok(va)
@@ -255,9 +255,9 @@ pub fn mmio_read(slot: usize, bdf: u64, offset: u64, packed: u64, buf: u64) -> R
     let bar = info.resources.bar(bar_index).ok_or(ENXIO)?;
     if bar.kind != BarKind::Mem
         || bar.base == 0
-        || !bar.base.is_multiple_of(PAGE)
-        || bar.len < PAGE
-        || !bar.len.is_multiple_of(PAGE)
+        || !bar.base.is_multiple_of(PAGE_SIZE)
+        || bar.len < PAGE_SIZE
+        || !bar.len.is_multiple_of(PAGE_SIZE)
     {
         return Err(ENXIO);
     }
@@ -283,7 +283,7 @@ pub fn mmio_read(slot: usize, bdf: u64, offset: u64, packed: u64, buf: u64) -> R
         let mut page = u64::MAX;
         let mut base = 0;
         for at in (segment.offset..segment.offset + segment.len).step_by(4) {
-            let phys = (bar.base + at) & !(PAGE - 1);
+            let phys = (bar.base + at) & !(PAGE_SIZE - 1);
             if phys != page {
                 base = page_va(phys)?;
                 page = phys;
@@ -295,7 +295,7 @@ pub fn mmio_read(slot: usize, bdf: u64, offset: u64, packed: u64, buf: u64) -> R
             // allowed range); `at` is a multiple of 4, so the dword lies
             // inside the page and is aligned.
             let word = unsafe {
-                core::ptr::read_volatile((base + ((bar.base + at) & (PAGE - 1))) as *const u32)
+                core::ptr::read_volatile((base + ((bar.base + at) & (PAGE_SIZE - 1))) as *const u32)
             };
             if word == u32::MAX && !checked_gone {
                 // All-ones may be the register's value or a dead link whose

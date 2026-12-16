@@ -397,5 +397,7 @@ pub(crate) fn virt_to_phys(virt: VirtAddr) -> Option<PhysAddr> {
         }
         table = entry & ADDR;
     }
-    Some(PhysAddr::new(table | (virt.as_u64() & 0xFFF)))
+    Some(PhysAddr::new(
+        table | crate::mem::layout::page_offset(virt.as_u64()),
+    ))
 }

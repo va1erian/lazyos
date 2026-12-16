@@ -8,10 +8,10 @@
 //! may straddle two requests and a request may span several segments.
 
 use crate::block::SECTOR_SIZE;
+use crate::mem::PAGE_SIZE;
 
 /// Data descriptors in one request.
 pub const MAX_PIECES: usize = 64;
-const PAGE: u64 = 4096;
 
 /// A position in a segment list: which segment, and how far into it.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub fn plan(
             continue;
         }
         let virt = base + cursor.offset as u64;
-        let to_page_end = (PAGE - virt % PAGE) as usize;
+        let to_page_end = (PAGE_SIZE - virt % PAGE_SIZE) as usize;
         let take = to_page_end
             .min(len - cursor.offset)
             .min(max_bytes - plan.bytes);

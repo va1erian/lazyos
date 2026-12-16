@@ -6,17 +6,13 @@
 
 use super::{current, TASKS};
 
-/// Highest address a task may use as its user thread pointer (`%fs` base): the
-/// top of the canonical lower half. `wrmsr IA32_FS_BASE` with any larger value
-/// (the non-canonical hole or the higher half) raises #GP in ring 0, so every
-/// value that reaches the MSR or a task's saved `fs_base` must pass
-/// [`valid_fs_base`].
-const USER_FS_BASE_MAX: u64 = 0x0000_7fff_ffff_ffff;
-
-/// Whether `value` is a canonical lower-half address, the only kind that is
-/// safe as an `%fs` base (issue #222).
+/// Whether `value` is a user address (below `mem::USER_END`, the end of the
+/// canonical lower half), the only kind that is safe as an `%fs` base (issue
+/// #222): `wrmsr IA32_FS_BASE` with any larger value (the non-canonical hole
+/// or the higher half) raises #GP in ring 0, so every value that reaches the
+/// MSR or a task's saved `fs_base` must pass this.
 pub fn valid_fs_base(value: u64) -> bool {
-    value <= USER_FS_BASE_MAX
+    crate::mem::layout::is_user(value)
 }
 
 /// Set the current task's user thread pointer (`%fs` base), programming the CPU.

@@ -12,7 +12,7 @@ use x86_64::structures::paging::PageTableFlags;
 use x86_64::{PhysAddr, VirtAddr};
 
 use super::pte;
-use super::{leaf_entry, map_page_in, FRAMES, FRAME_SIZE};
+use super::{leaf_entry, map_page_in, FRAMES, PAGE_SIZE};
 
 /// Page-table flags for a user MMIO page: present, user, writable, no-execute,
 /// uncached, and tagged so teardown never frees the frame.
@@ -41,7 +41,7 @@ pub fn overlaps_ram(start: u64, end: u64) -> bool {
 /// every page mapped so far is removed again, so the range is left clean.
 pub fn map_mmio(table: PhysAddr, va: u64, phys: u64, pages: u64) -> bool {
     for page in 0..pages {
-        let offset = page * FRAME_SIZE;
+        let offset = page * PAGE_SIZE;
         if !map_page_in(
             table,
             VirtAddr::new(va + offset),
@@ -65,8 +65,8 @@ pub fn unmap_mmio(table: PhysAddr, va: u64, phys: u64, pages: u64) -> u64 {
     let mut flush = super::tlb::Batch::new();
     let mut cleared = 0;
     for page in 0..pages {
-        let at = va + page * FRAME_SIZE;
-        let expected = phys + page * FRAME_SIZE;
+        let at = va + page * PAGE_SIZE;
+        let expected = phys + page * PAGE_SIZE;
         // SAFETY: `leaf_entry` only walks present, non-huge levels of `table`
         // and never allocates; a stale `table` is the caller's contract (the
         // frame identity check below keeps a recycled one harmless).
@@ -208,7 +208,7 @@ pub fn map_kernel_read_only(phys: u64, len: u64) -> Result<u64, &'static str> {
 }
 
 fn map_kernel_with(phys: u64, len: u64, writable: bool) -> Result<u64, &'static str> {
-    if !phys.is_multiple_of(FRAME_SIZE) || len == 0 {
+    if !phys.is_multiple_of(PAGE_SIZE) || len == 0 {
         return Err("unaligned device window");
     }
     let end = phys.checked_add(len).ok_or("device window wraps")?;
@@ -218,9 +218,9 @@ fn map_kernel_with(phys: u64, len: u64, writable: bool) -> Result<u64, &'static 
     if overlaps_ram(phys, end) {
         return Err("device window overlaps RAM");
     }
-    let pages = len.div_ceil(FRAME_SIZE);
+    let pages = len.div_ceil(PAGE_SIZE);
     let mut used = KERNEL_WINDOW_USED.lock();
-    if *used + pages * FRAME_SIZE > KERNEL_WINDOW_SPAN {
+    if *used + pages * PAGE_SIZE > KERNEL_WINDOW_SPAN {
         return Err("kernel MMIO window full");
     }
     let base = kernel_window()?;
@@ -234,7 +234,7 @@ fn map_kernel_with(phys: u64, len: u64, writable: bool) -> Result<u64, &'static 
         flags |= PageTableFlags::WRITABLE;
     }
     for page in 0..pages {
-        let offset = page * FRAME_SIZE;
+        let offset = page * PAGE_SIZE;
         if !map_page_in(
             super::kernel_table(),
             VirtAddr::new(va + offset),
@@ -247,7 +247,7 @@ fn map_kernel_with(phys: u64, len: u64, writable: bool) -> Result<u64, &'static 
             return Err("no frame for a page table");
         }
     }
-    *used += pages * FRAME_SIZE;
+    *used += pages * PAGE_SIZE;
     Ok(va)
 }
 

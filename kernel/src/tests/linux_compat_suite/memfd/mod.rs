@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::mem::memfd::{live_pages, Memfd};
+use crate::mem::PAGE_SIZE;
 use crate::quota::{self, Resource};
 use alloc::sync::Arc;
 
@@ -20,7 +21,6 @@ pub use sharing::*;
 const MEMFD_CREATE: u64 = 319;
 const MFD_CLOEXEC: u64 = 1;
 const MFD_ALLOW_SEALING: u64 = 2;
-const PAGE: u64 = 4096;
 const PROT_READ: u64 = 1;
 const PROT_WRITE: u64 = 2;
 const PROT_NONE: u64 = 0;
@@ -116,7 +116,7 @@ impl Space {
     fn store(&self, va: u64, bytes: &[u8]) -> Result<(), String> {
         for (index, byte) in bytes.iter().enumerate() {
             let at = va + index as u64;
-            let page = at & !(PAGE - 1);
+            let page = at & !(PAGE_SIZE - 1);
             let entry = raw_entry(self.table, page).ok_or(format!("{page:#x} unmapped"))?;
             if entry & PTE_WRITABLE == 0 {
                 check!(
@@ -128,7 +128,10 @@ impl Space {
             let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_mut_ptr::<u8>();
             // Safety: the frame is mapped by the physical-memory window and
             // `at & 0xfff` stays inside it.
-            unsafe { ptr.add((at & (PAGE - 1)) as usize).write_volatile(*byte) };
+            unsafe {
+                ptr.add((at & (PAGE_SIZE - 1)) as usize)
+                    .write_volatile(*byte)
+            };
         }
         Ok(())
     }
@@ -138,10 +141,10 @@ impl Space {
         let mut out = Vec::new();
         for index in 0..len {
             let at = va + index as u64;
-            let frame = frame_of(self.table, at & !(PAGE - 1))?;
+            let frame = frame_of(self.table, at & !(PAGE_SIZE - 1))?;
             let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_ptr::<u8>();
             // Safety: as in `store`.
-            out.push(unsafe { ptr.add((at & (PAGE - 1)) as usize).read_volatile() });
+            out.push(unsafe { ptr.add((at & (PAGE_SIZE - 1)) as usize).read_volatile() });
         }
         Ok(out)
     }
