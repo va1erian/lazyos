@@ -63,6 +63,12 @@ impl Listener {
         })
     }
 
+    /// A listener bound to no name (the suites' keyed-wakeup cases).
+    #[cfg(lazyos_tests)]
+    pub fn unnamed() -> Arc<Listener> {
+        Listener::new(Vec::new())
+    }
+
     /// `listen(2)`: mark the name connectable.
     pub fn listen(&self) {
         self.listening.store(true, Ordering::Release);

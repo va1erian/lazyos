@@ -104,6 +104,30 @@ pub fn inet_takeover() -> Result<(), String> {
     rig.teardown()
 }
 
+/// A dead `netd`'s slot keeps nothing: after its teardown the slot is not
+/// the pump's, cannot open the bell, and a stranger's teardown changes
+/// nothing for a live `netd`.
+pub fn inet_dead_netd() -> Result<(), String> {
+    let rig = rig(0)?;
+    inet::reset();
+    inet::attach(rig.thread);
+    inet::forget_task(task::KERNEL_TASK);
+    check!(
+        inet::is_netd(rig.thread) && bell::is_owner(rig.thread),
+        "another task's teardown detached the live netd"
+    );
+    inet::forget_task(rig.thread);
+    check!(
+        !inet::is_netd(rig.thread) && !bell::is_owner(rig.thread),
+        "the dead netd's slot kept the pump"
+    );
+    check!(
+        doorbells::open(Kind::Inet, rig.thread).is_err(),
+        "the dead netd's slot opened the bell"
+    );
+    rig.teardown()
+}
+
 /// Soak: 500 takeovers back and forth; every one hangs the parked owner's
 /// item up, and no doorbell or notification object is left behind.
 pub fn inet_takeover_soak() -> Result<(), String> {

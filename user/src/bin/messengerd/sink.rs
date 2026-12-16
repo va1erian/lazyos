@@ -20,7 +20,17 @@ impl RingSink {
     /// the subscriber laid in it. Takes ownership of both handles: on a
     /// refusal they are closed here and the code (`EINVAL`) is returned.
     pub(super) fn attach(events: libmessenger::Buffer, notify: u64) -> Result<RingSink, i64> {
-        match Self::map(events) {
+        // The end must be one the broker can signal: a wait end (or anything
+        // else) would fail every signal with a code that is not `EPIPE`, and
+        // the subscription could never be reaped once its owner died.
+        let signalable = lazyos_sys::msg::notify_signal(notify, 0).is_ok();
+        match Self::map(events).and_then(|producer| {
+            if signalable {
+                Ok(producer)
+            } else {
+                Err(errno::EINVAL)
+            }
+        }) {
             Ok(producer) => Ok(RingSink {
                 producer,
                 buffer: events.handle,
@@ -81,12 +91,14 @@ impl Sink for RingSink {
         self.producer.stall()
     }
 
+    /// Any failure is a dead subscriber: `EPIPE` (its wait end is gone) is
+    /// the usual one, and attach checked the end could be signalled at all.
     fn signal(&mut self) -> bool {
-        lazyos_sys::msg::notify_signal(self.notify, 1) != Err(-errno::EPIPE)
+        lazyos_sys::msg::notify_signal(self.notify, 1).is_ok()
     }
 
     fn alive(&mut self) -> bool {
-        lazyos_sys::msg::notify_signal(self.notify, 0) != Err(-errno::EPIPE)
+        lazyos_sys::msg::notify_signal(self.notify, 0).is_ok()
     }
 }
 

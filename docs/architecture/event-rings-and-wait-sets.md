@@ -327,7 +327,9 @@ columns):
   on one CPU);
 - publish-to-subscriber latency p50/p99 and events per second for a burst of
   1, 16 and 256 events to 1 and 8 subscribers (a new `msgbench` mode);
-- `epoll_wait` wakes per useful event under LazyWeb+ (a kernel counter);
+- `epoll_wait` wakes per useful event (as built, E2 is checked by the keyed
+  park suites rather than a counter: `poll_keyed_epoll*` assert that an
+  epoll waiter wakes for its own objects and for nothing else);
 - input-to-shell latency for the Start key (shell `UP` to menu `UI:RECT`).
 
 ## Tests

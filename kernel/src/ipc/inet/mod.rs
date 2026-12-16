@@ -238,8 +238,18 @@ pub fn queued_count() -> usize {
     TABLE.lock().queue.len()
 }
 
+/// Task `slot` is gone: if it was the attached `netd`, detach it, so a task
+/// that later gets the same slot number inherits neither the pump's
+/// authority (`is_netd`) nor its doorbell. The sockets it served end, as at
+/// a takeover. Takes the table lock, then the bell's: call with neither held.
+pub fn forget_task(slot: usize) {
+    if pump::is_netd(slot) {
+        reset();
+    }
+}
+
 /// Forget every socket and request, and the attached `netd` (test
-/// isolation). Its doorbell hangs up.
+/// isolation, and a dead `netd`). Its doorbell hangs up.
 pub fn reset() {
     clear();
     bell::set_owner(None);

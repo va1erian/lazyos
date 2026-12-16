@@ -387,6 +387,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("ipc_waitset_inet_doorbell", inet::inet_doorbell),
     ("ipc_waitset_inet_takeover", inet::inet_takeover),
     ("ipc_waitset_inet_takeover_soak", inet::inet_takeover_soak),
+    ("ipc_waitset_inet_dead_netd", inet::inet_dead_netd),
     ("ipc_waitset_soak", doorbell_soak),
     ("ipc_waitset_child_doorbell", child::child_doorbell),
     ("ipc_waitset_child_soak", child::child_soak),

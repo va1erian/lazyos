@@ -95,6 +95,45 @@ pub fn keyed_epoll() -> Result<(), String> {
     Ok(())
 }
 
+/// A unix listener's `connect` wakes the epoll that watches it, and an
+/// event elsewhere does not.
+pub fn keyed_epoll_listener() -> Result<(), String> {
+    use crate::ipc::pipe::{Side, SocketPair};
+    use crate::ipc::unix::Listener;
+    fresh();
+    let waiter = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+    let listener = Listener::unnamed();
+    listener.listen();
+    let epoll = Epoll::new();
+    let target = Fd::UnixListener {
+        listener: Arc::clone(&listener),
+    };
+    Epoll::add(&epoll, 3, target, EPOLLIN, 9).map_err(|()| String::from("add refused"))?;
+    check!(wait_as(waiter, &epoll), "an idle listener did not park");
+    EventFd::new(0, false)
+        .write(1)
+        .map_err(|error| format!("write: {error:?}"))?;
+    check!(
+        blocked(waiter),
+        "an unrelated eventfd woke the listener's epoll"
+    );
+    let pair = SocketPair::new().ok_or("no pair")?;
+    listener.connect(Arc::clone(&pair));
+    check!(
+        !blocked(waiter),
+        "a connect did not wake the listener's epoll"
+    );
+    check!(!wait_as(waiter, &epoll), "the connection was not reported");
+    if let Some(pending) = listener.take_pending() {
+        pending.close(Side::A);
+    }
+    POLL.forget(waiter);
+    task::harness::finish(waiter, 0);
+    while task::reap_child().is_some() {}
+    task::harness::reset();
+    Ok(())
+}
+
 /// 32 waiters, each with its own epoll on its own eventfd, and 50 000 random
 /// eventfd writes: a write wakes exactly the waiter of its eventfd (when
 /// parked) and nobody else, and the queue is empty at the end.

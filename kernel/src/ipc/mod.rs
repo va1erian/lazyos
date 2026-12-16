@@ -69,6 +69,9 @@ pub fn teardown_task(slot: usize, table: AddressSpace, table_shared: bool) {
     // A dead filesystem daemon's mount fails fast; the flusher unmounts it.
     crate::fs::fuse::teardown_task(slot);
     registry::release_owner(slot);
+    // A dead `netd` leaves the `AF_INET` table: its slot number must not keep
+    // the pump's authority for the next task that gets it.
+    inet::forget_task(slot);
     for (handle, entry) in handles::entries_for_task(slot) {
         match entry.kind {
             handles::HandleKind::Channel => {

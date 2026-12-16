@@ -147,6 +147,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("poll_keyed_soak", keyed_soak),
     ("poll_keyed_epoll", super::poll_keys_epoll::keyed_epoll),
     (
+        "poll_keyed_epoll_listener",
+        super::poll_keys_epoll::keyed_epoll_listener,
+    ),
+    (
         "poll_keyed_epoll_soak",
         super::poll_keys_epoll::keyed_epoll_soak,
     ),
