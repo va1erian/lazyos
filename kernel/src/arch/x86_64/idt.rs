@@ -269,10 +269,10 @@ extern "C" fn exception_dispatch(rsp: u64, vector: u64) -> u64 {
     let at = |base| unsafe { exception_frame(base, vector) };
     let frame = at(rsp);
     crate::sync::entry::fault_gate(
-        frame.segment(),
+        frame.user_mode(),
         frame.pc(),
-        || after_user_fault(frame.segment(), resolve_exception(frame, vector)),
-        |&resumed| at(resumed).segment(),
+        || after_user_fault(frame.user_mode(), resolve_exception(frame, vector)),
+        |&resumed| at(resumed).user_mode(),
     )
 }
 
@@ -332,19 +332,19 @@ extern "C" fn page_fault_dispatch(rsp: u64) -> u64 {
     let at = |base| unsafe { TrapFrame::with_error(base) };
     let frame = at(rsp);
     crate::sync::entry::fault_gate(
-        frame.segment(),
+        frame.user_mode(),
         frame.pc(),
-        || after_user_fault(frame.segment(), resolve_page_fault(rsp)),
-        |&resumed| at(resumed).segment(),
+        || after_user_fault(frame.user_mode(), resolve_page_fault(rsp)),
+        |&resumed| at(resumed).user_mode(),
     )
 }
 
-/// A fault from ring 3 was resolved and returns there: like a syscall or
-/// interrupt return, it places what its handling woke (`task::kick`). A
-/// ring-0 fault may hold any lock, so nothing is done for it. Returns
-/// `resumed` unchanged.
-fn after_user_fault(cs: u64, resumed: u64) -> u64 {
-    if crate::arch::fault::from_user(cs) {
+/// A fault from ring 3 (`user`) was resolved and returns there: like a
+/// syscall or interrupt return, it places what its handling woke
+/// (`task::kick`). A ring-0 fault may hold any lock, so nothing is done for
+/// it. Returns `resumed` unchanged.
+fn after_user_fault(user: bool, resumed: u64) -> u64 {
+    if user {
         crate::task::kick::flush_unlocked();
     }
     resumed

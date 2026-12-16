@@ -153,10 +153,10 @@ extern "C" {
 extern "C" fn schedule_gate(base: u64, tick: u32) -> u64 {
     // SAFETY: the gate passes its `rsp`, a frame in the saved layout.
     let frame = unsafe { TrapFrame::saved(base) };
-    crate::sync::entry::enter(frame.segment(), frame.pc());
+    crate::sync::entry::enter(frame.user_mode(), frame.pc());
     let resumed = crate::task::schedule(base, tick != 0);
     // SAFETY: `schedule` returns a saved frame (this one or another task's).
-    crate::sync::entry::leave(unsafe { TrapFrame::saved(resumed) }.segment());
+    crate::sync::entry::leave(unsafe { TrapFrame::saved(resumed) }.user_mode());
     resumed
 }
 

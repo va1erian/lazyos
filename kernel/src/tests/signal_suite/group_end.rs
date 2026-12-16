@@ -10,11 +10,11 @@ use crate::task::wait::WaitQueue;
 
 /// A process of a leader and one thread. The thread's saved frame is a
 /// kernel frame (it is "inside a syscall"); returns `(leader, thread,
-/// user_cs)`, `user_cs` being the code segment to restore when the thread
+/// was_user)`, `was_user` being the mode to restore when the thread
 /// "returns to user mode". The leader is the current task, a child of a
 /// process of its own (the kernel task's children are reclaimed by the
 /// scheduler, with no status to read); `parent` is that process.
-fn process_with_thread_in_kernel(parent: usize) -> Result<(usize, usize, u64), String> {
+fn process_with_thread_in_kernel(parent: usize) -> Result<(usize, usize, bool), String> {
     task::harness::switch_current(parent);
     let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
     task::harness::set_kind(leader, task::Kind::Native);
@@ -22,8 +22,8 @@ fn process_with_thread_in_kernel(parent: usize) -> Result<(usize, usize, u64), S
     let thread = task::spawn_thread("group-thread", process::USER_STACK_TOP, 0, 0)
         .map_err(|error| format!("thread: {error}"))?;
     task::harness::set_kind(thread, task::Kind::Native);
-    let user_cs = task::harness::set_kernel_frame(thread).ok_or("the thread has no frame")?;
-    Ok((leader, thread, user_cs))
+    let was_user = task::harness::set_kernel_frame(thread).ok_or("the thread has no frame")?;
+    Ok((leader, thread, was_user))
 }
 
 /// How a group ends in [`group_end_round`].
@@ -39,7 +39,7 @@ enum End {
 fn group_end_round(queue: &WaitQueue, end: End, kill_after: bool) -> Result<(), String> {
     let gate = spin::Mutex::new(());
     let parent = task::spawn_fork().map_err(|error| format!("parent: {error}"))?;
-    let (leader, thread, user_cs) = process_with_thread_in_kernel(parent)?;
+    let (leader, thread, was_user) = process_with_thread_in_kernel(parent)?;
     let held = gate.lock();
     queue.park(thread, None);
 
@@ -96,7 +96,7 @@ fn group_end_round(queue: &WaitQueue, end: End, kill_after: bool) -> Result<(), 
     // It unwinds, dropping the gate, and dies at the user frame.
     drop(held);
     check!(gate.try_lock().is_some(), "the gate is still held");
-    task::harness::set_frame_cs(thread, user_cs);
+    task::harness::set_frame_user_mode(thread, was_user);
     check!(
         task::harness::resume_delivery(thread),
         "a thread of an ended group was resumed in user mode"
@@ -165,7 +165,7 @@ pub fn group_end_finishes_user_threads_at_once() -> Result<(), String> {
     fresh()?;
     let queue = WaitQueue::new(WaitKind::Block);
     let parent = task::spawn_fork().map_err(|error| format!("parent: {error}"))?;
-    let (leader, inside, user_cs) = process_with_thread_in_kernel(parent)?;
+    let (leader, inside, was_user) = process_with_thread_in_kernel(parent)?;
     let outside = task::spawn_thread("user-thread", process::USER_STACK_TOP, 0, 0)
         .map_err(|error| format!("thread: {error}"))?;
     queue.park(inside, None);
@@ -182,7 +182,7 @@ pub fn group_end_finishes_user_threads_at_once() -> Result<(), String> {
         "the thread inside the kernel was ended: {:?}",
         task::harness::state(inside)
     );
-    task::harness::set_frame_cs(inside, user_cs);
+    task::harness::set_frame_user_mode(inside, was_user);
     check!(
         task::harness::resume_delivery(inside),
         "the unwound thread was resumed"

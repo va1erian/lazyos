@@ -87,10 +87,10 @@ macro_rules! irq_gate {
             pub(super) extern "C" fn locked(
                 frame: &x86_64::structures::idt::InterruptStackFrameValue,
             ) {
-                let cs = frame.code_segment.0 as u64;
-                $crate::sync::entry::enter(cs, frame.instruction_pointer.as_u64());
+                let user = $crate::arch::fault::from_user(frame.code_segment.0 as u64);
+                $crate::sync::entry::enter(user, frame.instruction_pointer.as_u64());
                 $target(frame);
-                $crate::sync::entry::leave(cs);
+                $crate::sync::entry::leave(user);
             }
         }
     };
@@ -144,9 +144,9 @@ macro_rules! paranoid_gate {
             pub(super) extern "C" fn locked(
                 frame: &x86_64::structures::idt::InterruptStackFrameValue,
             ) {
-                let cs = frame.code_segment.0 as u64;
+                let user = $crate::arch::fault::from_user(frame.code_segment.0 as u64);
                 let rip = frame.instruction_pointer.as_u64();
-                $crate::sync::entry::fault_gate(cs, rip, || $target(frame), |_| cs);
+                $crate::sync::entry::fault_gate(user, rip, || $target(frame), |_| user);
             }
         }
     };
@@ -165,9 +165,9 @@ macro_rules! paranoid_gate {
                 frame: &x86_64::structures::idt::InterruptStackFrameValue,
                 error: u64,
             ) {
-                let cs = frame.code_segment.0 as u64;
+                let user = $crate::arch::fault::from_user(frame.code_segment.0 as u64);
                 let rip = frame.instruction_pointer.as_u64();
-                $crate::sync::entry::fault_gate(cs, rip, || $target(frame, error), |_| cs);
+                $crate::sync::entry::fault_gate(user, rip, || $target(frame, error), |_| user);
             }
         }
     };

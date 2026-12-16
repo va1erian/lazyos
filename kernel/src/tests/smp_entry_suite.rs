@@ -101,8 +101,8 @@ fn tick_never_finds_table_held() -> Result<(), String> {
 #[cfg(not(lazyos_smp))]
 fn compiled_out() -> Result<(), String> {
     check!(crate::sync::entry::held_here(), "a stub that is not held");
-    crate::sync::entry::enter(3, 0);
-    crate::sync::entry::leave(3);
+    crate::sync::entry::enter(true, 0);
+    crate::sync::entry::leave(true);
     Ok(())
 }
 
@@ -274,13 +274,13 @@ mod imp {
     }
 
     fn hold_rule_steps() -> Result<(), String> {
-        entry::enter(0, 0);
+        entry::enter(false, 0);
         check!(entry::held_here(), "a ring-0 entry dropped the hold");
-        entry::leave(0);
+        entry::leave(false);
         check!(entry::held_here(), "a ring-0 exit dropped the hold");
-        entry::leave(3);
+        entry::leave(true);
         check!(!entry::held_here(), "a ring-3 resume kept the hold");
-        entry::enter(3, 0);
+        entry::enter(true, 0);
         check!(entry::held_here(), "a ring-3 entry did not take the hold");
         entry::leave_user();
         check!(!entry::held_here(), "the syscall return kept the hold");

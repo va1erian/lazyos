@@ -94,7 +94,7 @@ pub(super) fn entry_into_halt() -> Result<(), String> {
     let cpu = cpu::local();
     cpu.entry_halt.store(true, Ordering::Relaxed);
     entry::release_for_test();
-    entry::enter(0, 0);
+    entry::enter(false, 0);
     let held = entry::held_here();
     let marked = cpu.entry_halt.swap(false, Ordering::Relaxed);
     if !held {
@@ -102,7 +102,7 @@ pub(super) fn entry_into_halt() -> Result<(), String> {
     }
     check!(held, "a ring-0 entry into a halt did not take the lock");
     check!(!marked, "the entry left the halt mark set");
-    entry::leave(0);
+    entry::leave(false);
     check!(entry::held_here(), "a ring-0 resume dropped the hold");
     Ok(())
 }
@@ -114,7 +114,7 @@ pub(super) fn fault_in_halt() -> Result<(), String> {
     let cpu = cpu::local();
     cpu.entry_halt.store(true, Ordering::Relaxed);
     entry::release_for_test();
-    let held_inside = entry::fault_gate(0, 0, entry::held_here, |_| 0);
+    let held_inside = entry::fault_gate(false, 0, entry::held_here, |_| false);
     let held = entry::held_here();
     let marked = cpu.entry_halt.swap(false, Ordering::Relaxed);
     if !held {

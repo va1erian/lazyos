@@ -11,6 +11,8 @@ use super::msr;
 use super::percpu;
 use super::trap::UserContext;
 
+#[cfg(lazyos_tests)]
+pub use super::linux_frame::set_parked_user_pc;
 pub use super::linux_frame::{
     set_syscall_context, set_user_entry, syscall_context, syscall_user_sp,
 };

@@ -24,7 +24,7 @@ pub fn set_preempted_in_irq(slot: usize, user_rip: u64) -> bool {
             nested as *mut u8,
             exec::FRAME_BYTES as usize,
         );
-        exec::set_frame_segment(nested, exec::kernel_segment());
+        exec::set_frame_user_mode(nested, false);
     }
     // SAFETY: a frame the suite built or parked for this test.
     let outer = unsafe { super::signal::saved_frame(frame) };
@@ -35,15 +35,15 @@ pub fn set_preempted_in_irq(slot: usize, user_rip: u64) -> bool {
     true
 }
 
-/// Put `rip` where a Linux `syscall` entry leaves the user `rip` on the
-/// kernel stack of a task that has not run since it was spawned (the top of
-/// its stack, `arch::linux`), as a task parked inside a syscall has it.
-pub fn set_syscall_user_rip(slot: usize, rip: u64) -> bool {
+/// Put `pc` where a Linux syscall entry leaves the user pc on the kernel
+/// stack of a task that has not run since it was spawned (the top of its
+/// stack, `arch::linux`), as a task parked inside a syscall has it.
+pub fn set_syscall_user_pc(slot: usize, pc: u64) -> bool {
     let Some(top) = TASKS.lock()[slot].as_ref().map(|task| task.kstack_top) else {
         return false;
     };
-    // SAFETY: the top 40 bytes of a spawned task's kernel stack hold its
-    // first frame; nothing reads them until the task runs.
-    unsafe { core::ptr::write_volatile((top - 24) as *mut u64, rip) };
+    // SAFETY: the top of a spawned task's kernel stack holds its first
+    // frame; nothing reads it until the task runs.
+    unsafe { crate::arch::linux::set_parked_user_pc(top, pc) };
     true
 }

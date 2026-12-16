@@ -19,8 +19,9 @@
 //! first wording) would let another CPU pick the leaving task while its
 //! stack is still in use here.
 //!
-//! **The checks.** Each gate calls [`enter`] with the interrupted `CS` and
-//! [`leave`] with the resumed one. A ring-3 entry must find this CPU not
+//! **The checks.** Each gate calls [`enter`] with whether it interrupted
+//! user mode (on x86-64, the saved `CS`'s privilege level, which the gate
+//! reads) and [`leave`] with whether it resumes it. A ring-3 entry must find this CPU not
 //! holding the lock and takes it; a ring-0 entry must find it held (it
 //! interrupted kernel code, which runs held) and inherits it; a resume of
 //! ring 3 releases it. Anything else is a kernel bug that a second CPU would
@@ -60,7 +61,7 @@ mod imp {
     #[inline(always)]
     pub fn boot_hold() {}
     #[inline(always)]
-    pub fn enter(_cs: u64, _rip: u64) {}
+    pub fn enter(_user: bool, _pc: u64) {}
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub enum FaultEntry {
         Held,
@@ -68,15 +69,15 @@ mod imp {
         Unheld,
     }
     #[inline(always)]
-    pub fn enter_fault(_cs: u64, _rip: u64) -> FaultEntry {
+    pub fn enter_fault(_user: bool, _pc: u64) -> FaultEntry {
         FaultEntry::Held
     }
     #[inline(always)]
-    pub fn unheld_fault_resolved(_rip: u64) -> ! {
+    pub fn unheld_fault_resolved(_pc: u64) -> ! {
         unreachable!("a single-CPU kernel always holds the entry lock")
     }
     #[inline(always)]
-    pub fn leave(_cs: u64) {}
+    pub fn leave(_user: bool) {}
     #[inline(always)]
     pub fn halt() {
         super::halt_holding();
@@ -109,9 +110,9 @@ mod imp {
 
 /// `boot_hold`: the boot CPU takes the hold before anything can enter (the
 /// boot is kernel code; the hold rides into the first task switch).
-/// `enter(cs, rip)`/`leave(cs)`: a gate entered from the context whose `CS`
-/// (and interrupted RIP, for a report) is given, and the context it
-/// resumes. `enter_user`/`leave_user`: the Linux `syscall` pair, always
+/// `enter(user, pc)`/`leave(user)`: a gate entered from user mode or not
+/// (and the interrupted pc, for a report), and whether the context it
+/// resumes is user mode. `enter_user`/`leave_user`: the Linux `syscall` pair, always
 /// ring 3. `halt`: wait for an interrupt with interrupts on, without the
 /// hold (see "Halting" above); called with interrupts off, returns with them
 /// off and the hold taken.
@@ -119,8 +120,8 @@ pub use imp::{boot_hold, enter, enter_user, halt, halt_while, holder, leave, lea
 use imp::{enter_fault, unheld_fault_resolved, FaultEntry};
 
 /// A fault gate's bracket: `handler` runs under the hold like any gate's
-/// work, and `resumed_cs` names the `CS` of what it returns (the frame to
-/// resume). A ring-0 fault on a CPU that does not hold the lock is the one
+/// work, and `resumed_user` says whether what it returns (the frame to
+/// resume) is a user-mode one. A ring-0 fault on a CPU that does not hold the lock is the one
 /// difference from [`enter`]: its handler runs first, so a fatal fault keeps
 /// its own report (error code, `CR2`, the frame) instead of a bare panic,
 /// and a fault that is resolved anyway panics before resuming kernel code
@@ -128,17 +129,17 @@ use imp::{enter_fault, unheld_fault_resolved, FaultEntry};
 #[track_caller]
 #[inline(always)]
 pub fn fault_gate<R>(
-    cs: u64,
-    rip: u64,
+    user: bool,
+    pc: u64,
     handler: impl FnOnce() -> R,
-    resumed_cs: impl FnOnce(&R) -> u64,
+    resumed_user: impl FnOnce(&R) -> bool,
 ) -> R {
-    let entry = enter_fault(cs, rip);
+    let entry = enter_fault(user, pc);
     let resumed = handler();
     if entry == FaultEntry::Unheld {
-        unheld_fault_resolved(rip);
+        unheld_fault_resolved(pc);
     }
-    leave(resumed_cs(&resumed));
+    leave(resumed_user(&resumed));
     resumed
 }
 // The suite's view (`tests/smp_entry_suite.rs`).
