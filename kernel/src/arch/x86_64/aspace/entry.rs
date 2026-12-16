@@ -79,12 +79,14 @@ pub fn encode_over(old: u64, leaf: &Leaf) -> u64 {
 }
 
 /// The leaf a present 4 KiB entry maps.
+#[inline]
 pub fn decode(entry: u64) -> Leaf {
     decode_at(entry, false)
 }
 
 /// The leaf a present entry maps; `huge` for a 2 MiB or 1 GiB leaf, whose
 /// PAT bit sits at bit 12 and whose frame is aligned to its size.
+#[inline]
 pub fn decode_at(entry: u64, huge: bool) -> Leaf {
     let pat = if huge { 1 << 12 } else { PAT_4K };
     let kind = if entry & MMIO != 0 {

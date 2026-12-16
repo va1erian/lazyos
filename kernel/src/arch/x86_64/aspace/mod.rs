@@ -147,6 +147,7 @@ pub fn map(root: PhysAddr, va: u64, leaf: &Leaf) -> Result<(), MapError> {
 /// The page mapping `va`, if one is present. `prot.user` holds only if
 /// every level of the walk lets the program in; huge pages are reported
 /// with their size.
+#[inline]
 pub fn query(root: PhysAddr, va: u64) -> Option<Mapped> {
     let mut phys = root;
     let mut user = true;
