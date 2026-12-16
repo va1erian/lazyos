@@ -118,6 +118,9 @@ class Scope(unittest.TestCase):
         self.assertEqual(facade_rules("super::super::arch::msr::read(0);"), ["facade"])
         self.assertEqual(facade_rules("use crate::arch::*;"), ["facade"])
         self.assertEqual(facade_rules("use crate::arch::{\n    #[cfg(x)] lapic,\n    irq,\n};"), ["facade"])
+        self.assertEqual(
+            facade_rules("use crate::arch::{ #[cfg(any(\n a,\n b\n ))]\n smp, };"), ["facade"]
+        )
         # An opted-out line that opens a group still opens it.
         self.assertEqual(
             facade_rules("use crate::arch::{ // arch-ok: test\n    lapic,\n};\nfn f(a: u8, smp: u8) {}"),
@@ -126,14 +129,18 @@ class Scope(unittest.TestCase):
         self.assertEqual(check_leaks.kind("kernel/src/process/linux/abi/common/a.rs"), "rust")
 
     def test_only_user_ptr_calls_the_raw_user_accessors(self):
-        self.assertEqual(rules("unsafe { aspace::read_user::<u64>(addr) }"), ["usercopy"])
-        self.assertEqual(rules("use crate::arch::aspace::{copy_to_user, Prot};"), ["usercopy"])
+        self.assertEqual(rules("unsafe { aspace::load_user::<u64>(addr) }"), ["usercopy"])
+        self.assertEqual(rules("use crate::arch::aspace::{copy_user_out, Prot};"), ["usercopy"])
+        # Through an alias, a multi-line group or a glob: the bare name.
+        self.assertEqual(rules("unsafe { backend::copy_user_out(a, b) }"), ["usercopy"])
+        self.assertEqual(rules("    borrow_user_mut,\n"), ["usercopy"])
         self.assertEqual(rules("user_ptr::with_user_bytes(at, len, f)"), [])
+        self.assertEqual(check_leaks.kind("kernel/src/process/linux/abi/x86_64.rs"), "abi")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for path in ("kernel/src/user_ptr.rs", "kernel/src/mem/a.rs"):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
-                (root / path).write_text("unsafe { aspace::copy_to_user(at, piece) };\n")
+                (root / path).write_text("unsafe { aspace::copy_user_out(at, piece) };\n")
             found = check_leaks.scan(root)
             self.assertNotIn("kernel/src/user_ptr.rs", found)
             self.assertEqual([r for _, r in found["kernel/src/mem/a.rs"]], ["usercopy"])

@@ -21,9 +21,7 @@ use x86_64::registers::control::{Cr3, Cr3Flags};
 use x86_64::structures::paging::PhysFrame;
 
 pub use tree::{clone_private, count_leaves, destroy, reclaim_empty, walk_all};
-pub use user::{
-    copy_from_user, copy_to_user, read_user, with_user_bytes, with_user_bytes_mut, write_user,
-};
+pub use user::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_user, store_user};
 pub use walk::{chain, kernel_span, missing_tables, next_populated, uncache_kernel};
 
 /// Linear-address shift of each level's index, PML4 first.

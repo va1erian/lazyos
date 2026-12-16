@@ -86,6 +86,7 @@ class Scanner:
         self.facade: str | None = None  # the group being read, if any
         self.depth = 0
         self.item_start = False
+        self.attr_depth = 0  # inside `#[..]` in a group, its bracket depth
 
     def line(self, code: str) -> int:
         hits = len(PATH.findall(code)) + len(GLOB.findall(code))
@@ -112,6 +113,16 @@ class Scanner:
         hits = 0
         while at < len(code):
             char = code[at]
+            if self.attr_depth:
+                # An attribute (`#[cfg(..)]`), which may span lines: its
+                # words are not items, and the item after it still counts.
+                self.attr_depth += {"[": 1, "]": -1}.get(char, 0)
+                at += 1
+                continue
+            if char == "#" and code.startswith("[", at + 1):
+                self.attr_depth = 1
+                at += 2
+                continue
             if char == "{":
                 self.depth += 1
                 self.item_start = self.depth == 1
@@ -123,12 +134,6 @@ class Scanner:
                     return hits
             elif char == ",":
                 self.item_start = self.depth == 1
-            elif char == "#" and code.startswith("[", at + 1):
-                # An attribute on the next item (`#[cfg(..)] lapic`): skip
-                # it, the item after it still counts.
-                close = code.find("]", at)
-                at = len(code) if close < 0 else close + 1
-                continue
             elif self.item_start and (char.isalpha() or char == "_"):
                 word = IDENT.match(code, at)
                 assert word is not None

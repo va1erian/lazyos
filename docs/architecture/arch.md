@@ -12,9 +12,13 @@ seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
 `arch::psabi`, the address space under `mem`), never through an x86
 instruction or a backend module such as `arch::lapic`; the modules without
 a seam yet are still reachable as `crate::arch::<module>`, and the leak
-lint's `facade` rule counts every such use: the interrupt controller, the
-timers and port I/O get their seams in A6, the CPU-local and SMP modules
-(`smp`, `percpu`, `nmi`, `gdt`, `linux`, `pagewalk`) in A7. The board around the CPU has the same
+lint's `facade` rule counts every such use. The interrupt controller, the
+timers, port I/O and `msr` (PAT, write-combining) get their seams in A6;
+the CPU-local and SMP modules (`smp`, `percpu`, `nmi`, `gdt`), the syscall
+gate's `linux` and the second walker `pagewalk` in A7; `cpufreq` (the perf
+build's frequency read) with the timers in A6; the fault probes only the
+suite uses (`fault`, `fault_report`, `fault_storm`, `spurious_fault`,
+`probe`, `string_io`) in WA1, when the suite splits. The board around the CPU has the same
 shape: `kernel/src/platform/mod.rs` re-exports `kernel/src/platform/pc/` (the
 8259, the 8254, the CMOS clock, the 16550, the ACPI tables and reference
 clocks), named as `crate::platform::pic`. What still names x86-64 outside

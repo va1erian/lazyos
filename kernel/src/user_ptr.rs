@@ -118,7 +118,7 @@ pub fn try_read<T: Pod>(addr: u64) -> Result<T, Fault> {
     // Safety: `check` proved `addr..addr + size_of::<T>()` is a present, user
     // readable range in the active address space, and `T: Pod` is valid for
     // any bit pattern.
-    Ok(unsafe { aspace::read_user(addr) })
+    Ok(unsafe { aspace::load_user(addr) })
 }
 
 /// Read a `T` from `addr` only if its pages are already present and
@@ -130,7 +130,7 @@ pub fn try_read_resident<T: Pod>(addr: u64) -> Result<T, Fault> {
     // SAFETY: `check_resident` proved `addr..addr + size_of::<T>()` is present
     // and user-readable in the active address space, and `T: Pod` is valid for
     // any bit pattern.
-    Ok(unsafe { aspace::read_user(addr) })
+    Ok(unsafe { aspace::load_user(addr) })
 }
 
 /// Copy `dst.len()` bytes from `addr` as [`try_read_resident`] reads them:
@@ -148,7 +148,7 @@ pub fn try_write<T: Pod>(addr: u64, value: T) -> Result<(), Fault> {
     check(addr, size_of::<T>(), true)?;
     // Safety: `check` proved the range is present, user-accessible and
     // writable (COW already privatised) in the active address space.
-    unsafe { aspace::write_user(addr, value) };
+    unsafe { aspace::store_user(addr, value) };
     Ok(())
 }
 
@@ -203,7 +203,7 @@ unsafe fn copy_pieces(from: u64, to: *mut u8, len: usize) {
         let take = (len - done).min(COPY_PIECE);
         // SAFETY: the piece lies inside both ranges of the contract above;
         // `wrapping_add` cannot wrap inside a checked user range.
-        unsafe { aspace::copy_from_user(from.wrapping_add(done as u64), to.add(done), take) };
+        unsafe { aspace::copy_user_in(from.wrapping_add(done as u64), to.add(done), take) };
         done += take;
     }
 }
@@ -241,7 +241,7 @@ pub fn with_user_bytes<R>(addr: u64, len: usize, f: impl FnOnce(&[u8]) -> R) -> 
     }
     // SAFETY: `check` proved the whole range is present and readable in the
     // active address space, and `f` (the contract above) keeps it so.
-    Ok(unsafe { aspace::with_user_bytes(addr, len, f) })
+    Ok(unsafe { aspace::borrow_user(addr, len, f) })
 }
 
 /// [`with_user_bytes`] for a producer that fills user memory in place; the
@@ -258,7 +258,7 @@ pub fn with_user_bytes_mut<R>(
     // SAFETY: `check` proved the whole range is present and writable user
     // memory in the active address space, nothing in the kernel aliases user
     // pages, and `f` (the contract above) keeps the range mapped.
-    Ok(unsafe { aspace::with_user_bytes_mut(addr, len, f) })
+    Ok(unsafe { aspace::borrow_user_mut(addr, len, f) })
 }
 
 /// Bytes [`try_read_pieces`] hands over at a time: a stack buffer, so a
@@ -296,7 +296,7 @@ pub fn try_copy_to(addr: u64, src: &[u8]) -> Result<(), Fault> {
         // memory in the active address space, and a window never switches
         // tasks, so it stays so; `src` is kernel memory, so they cannot
         // overlap.
-        unsafe { aspace::copy_to_user(at, piece) };
+        unsafe { aspace::copy_user_out(at, piece) };
     }
     Ok(())
 }

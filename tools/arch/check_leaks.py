@@ -59,7 +59,9 @@ import facade
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("leak_baseline.json")
 
-USERCOPY = r"(?:read_user|write_user|copy_from_user|copy_to_user|with_user_bytes(?:_mut)?)"
+# Names no other kernel item uses, so a bare call after a `use`, a glob or
+# an alias (`use crate::arch::aspace as backend`) is a hit as well.
+USERCOPY = r"(?:load_user|store_user|copy_user_in|copy_user_out|borrow_user(?:_mut)?)"
 USERCOPY_OWNER = "kernel/src/user_ptr.rs"
 REGISTERS = (
     "rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|rflags|eflags|r8|r9|r1[0-5]|cr2|cr3|cr4|fs_base|gs_base"
@@ -77,7 +79,7 @@ RUST_RULES = (
     ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b)"), None),
     # The raw user-memory accessors behind S6: only `user_ptr`, which checks
     # the range first, may call them (`USERCOPY_OWNER`).
-    ("usercopy", re.compile(r"\baspace::(?:\{[^}]*\b)?%s\b" % USERCOPY), None),
+    ("usercopy", re.compile(r"(?<![\w])%s\b" % USERCOPY), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
     ("page", re.compile(r"(?i)!\s*0xfff\b"), None),
     ("page", re.compile(r"(?i)(?<![!\w])(?<!! )0xfff\b|(?<!\b1 )(?:<<|>>)\s*12\b"), ADDRESS_WORDS),
@@ -92,7 +94,7 @@ BUILD_FILES = {"build.rs"}
 # Where the CPU and the board may be named.
 BACKEND_DIRS = ("/x86_64/", "/platform/pc/")
 # A personality's ABI backend: the CPU's ABI, never its instructions.
-ABI_DIR = re.compile(r"^kernel/src/process/[^/]+/abi/(?:x86_64|aarch64|riscv64)/")
+ABI_DIR = re.compile(r"^kernel/src/process/[^/]+/abi/(?:x86_64|aarch64|riscv64)(?:/|\.rs$)")
 ABI_RULES = ("crate", "corearch", "asm", "backend", "usercopy")
 EXCLUDED_PARTS = ("vendor/", "/target/", "/examples/")
 EXEMPT = {

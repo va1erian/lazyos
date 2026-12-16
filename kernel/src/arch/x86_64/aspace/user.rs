@@ -23,7 +23,7 @@ use crate::user_ptr::Pod;
 /// # Safety
 /// See the module docs; `addr..addr + size_of::<T>()` is readable.
 #[inline(always)]
-pub unsafe fn read_user<T: Pod>(addr: u64) -> T {
+pub unsafe fn load_user<T: Pod>(addr: u64) -> T {
     // SAFETY: the caller's contract (module docs); `T: Pod` is valid for any
     // bit pattern.
     unsafe { (addr as *const T).read_unaligned() }
@@ -34,7 +34,7 @@ pub unsafe fn read_user<T: Pod>(addr: u64) -> T {
 /// # Safety
 /// See the module docs; `addr..addr + size_of::<T>()` is writable.
 #[inline(always)]
-pub unsafe fn write_user<T: Pod>(addr: u64, value: T) {
+pub unsafe fn store_user<T: Pod>(addr: u64, value: T) {
     // SAFETY: the caller's contract (module docs).
     unsafe { (addr as *mut T).write_unaligned(value) }
 }
@@ -47,7 +47,7 @@ pub unsafe fn write_user<T: Pod>(addr: u64, value: T) {
 /// See the module docs; `src..src + len` is readable and `dst` is valid for
 /// `len` bytes of writes.
 #[inline(always)]
-pub unsafe fn copy_from_user(src: u64, dst: *mut u8, len: usize) {
+pub unsafe fn copy_user_in(src: u64, dst: *mut u8, len: usize) {
     // SAFETY: the caller's contract (module docs).
     unsafe { core::ptr::copy_nonoverlapping(src as *const u8, dst, len) }
 }
@@ -57,7 +57,7 @@ pub unsafe fn copy_from_user(src: u64, dst: *mut u8, len: usize) {
 /// # Safety
 /// See the module docs; `dst..dst + src.len()` is writable.
 #[inline(always)]
-pub unsafe fn copy_to_user(dst: u64, src: &[u8]) {
+pub unsafe fn copy_user_out(dst: u64, src: &[u8]) {
     // SAFETY: the caller's contract (module docs); `src` is kernel memory,
     // so the two cannot overlap.
     unsafe { core::ptr::copy_nonoverlapping(src.as_ptr(), dst as *mut u8, src.len()) }
@@ -69,18 +69,18 @@ pub unsafe fn copy_to_user(dst: u64, src: &[u8]) {
 /// See the module docs; the range is readable and stays mapped while `f`
 /// runs (`f` does not park, switch tasks or let interrupts in).
 #[inline(always)]
-pub unsafe fn with_user_bytes<R>(addr: u64, len: usize, f: impl FnOnce(&[u8]) -> R) -> R {
+pub unsafe fn borrow_user<R>(addr: u64, len: usize, f: impl FnOnce(&[u8]) -> R) -> R {
     // SAFETY: the caller's contract (module docs).
     f(unsafe { core::slice::from_raw_parts(addr as *const u8, len) })
 }
 
-/// [`with_user_bytes`] for a producer that fills the user bytes in place.
+/// [`borrow_user`] for a producer that fills the user bytes in place.
 ///
 /// # Safety
-/// As [`with_user_bytes`], and the range is writable; nothing in the kernel
+/// As [`borrow_user`], and the range is writable; nothing in the kernel
 /// aliases user pages.
 #[inline(always)]
-pub unsafe fn with_user_bytes_mut<R>(addr: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> R {
+pub unsafe fn borrow_user_mut<R>(addr: u64, len: usize, f: impl FnOnce(&mut [u8]) -> R) -> R {
     // SAFETY: the caller's contract (module docs).
     f(unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, len) })
 }
