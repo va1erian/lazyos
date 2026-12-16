@@ -6,7 +6,7 @@ use crate::task::{TaskState, WaitKind, WakeReason};
 
 /// Each test starts from one runnable kernel task, an empty task table and
 /// an empty signal registry.
-fn fresh() -> Result<(), String> {
+pub(in crate::tests) fn fresh() -> Result<(), String> {
     task::register_kernel();
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
@@ -28,7 +28,6 @@ fn send(target: usize, sig: u8) -> Result<(), String> {
 mod delivery;
 mod dethread;
 mod dethread_live;
-mod fpstate;
 mod group_end;
 mod hardening;
 mod kill_parked;
@@ -38,12 +37,10 @@ mod native_kill;
 mod suspend;
 mod sweep_space;
 mod wait_interrupt;
-mod xstate;
 
 pub(super) use delivery::*;
 pub(super) use dethread::*;
 pub(super) use dethread_live::*;
-pub(super) use fpstate::*;
 pub(super) use group_end::*;
 pub(super) use hardening::*;
 pub(super) use kill_parked::*;
@@ -53,7 +50,9 @@ pub(super) use native_kill::*;
 pub(super) use suspend::*;
 pub(super) use sweep_space::*;
 pub(super) use wait_interrupt::*;
-pub(super) use xstate::*;
+// The FP image cases are the backend's (`tests/x86_64`), run here in order.
+pub(super) use super::x86::signal_fpstate::*;
+pub(super) use super::x86::signal_xstate::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("task_signal_fpstate_roundtrip", fpstate_frame_roundtrip),

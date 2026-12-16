@@ -1,4 +1,5 @@
-//! The floating-point state in the Linux signal frame (issues #809, #822).
+//! The floating-point state in the x86-64 Linux signal frame (issues #809,
+//! #822).
 //!
 //! `uc_mcontext.fpstate` points at a `struct _fpstate` in the frame: the
 //! 512-byte `FXSAVE` image. With `XSAVE` in use the image is the whole
@@ -26,11 +27,11 @@
 //! back to the legacy region with the AVX state reset, and
 //! [`crate::arch::fpu::load`] sanitises MXCSR and the header either way.
 
-use super::frames::{write_u32, write_u64};
-use super::harden::{read_word, MIN_FRAME_ADDR};
+use super::sigframe::{write_u32, write_u64};
 use crate::arch::cpu;
 use crate::arch::fpu::{self, FpState};
 use crate::mem::layout::is_user_range;
+use crate::task::signal::harden::{read_word, MIN_FRAME_ADDR};
 
 /// `FP_XSTATE_MAGIC1`: starts the software bytes of an `XSAVE` frame.
 pub const FP_XSTATE_MAGIC1: u32 = 0x4650_5853;
@@ -48,7 +49,7 @@ fn xsave() -> bool {
 
 /// Bytes the frame's FP state occupies: the image, plus the trailing magic
 /// when it is an `XSAVE` area.
-pub(super) fn frame_size() -> u64 {
+pub(crate) fn frame_size() -> u64 {
     fpu::state_size() as u64 + if xsave() { MAGIC2_SIZE } else { 0 }
 }
 
@@ -98,7 +99,7 @@ fn claimed_size(ptr: u64, legacy: &FpState) -> Option<usize> {
 /// for a pointer that cannot be one (misaligned, outside user space) or
 /// memory that cannot be read. The image is not yet trusted: pass it to
 /// [`fpu::load`].
-pub(super) fn read(ptr: u64) -> Option<FpState> {
+pub(crate) fn read(ptr: u64) -> Option<FpState> {
     let legacy = fpu::LEGACY_SIZE as u64;
     if !ptr.is_multiple_of(16) || ptr < MIN_FRAME_ADDR || !is_user_range(ptr, legacy + MAGIC2_SIZE)
     {

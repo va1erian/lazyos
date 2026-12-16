@@ -1,11 +1,14 @@
-//! x87/SSE state in the Linux signal frame (issue #809): the frame carries the
+//! x87/SSE state in the x86-64 Linux signal frame (issue #809), a case of
+//! the signal suite (`signal_suite::CASES`) kept with the backend's tests: the frame carries the
 //! interrupted registers in `uc_mcontext.fpstate`, `rt_sigreturn` puts them
 //! back, and a forged image cannot fault the kernel. The kernel is
 //! soft-float, so the tests write XMM0 and MXCSR directly.
 
-use super::*;
 use crate::arch::fpu;
-use crate::task::signal::harden;
+use crate::process::linux::abi::lf;
+use crate::task::signal::{self, harden, SigInfo};
+use crate::tests::signal_suite::fresh;
+use crate::tests::*;
 
 const MXCSR_DEFAULT: u32 = 0x1f80;
 const MXCSR_ROUND_DOWN: u32 = 0x3f80;
@@ -66,7 +69,7 @@ pub(super) fn build(top: u64) -> Result<signal::FrameResult, String> {
 }
 
 pub(super) fn fpstate_slot(frame: &signal::FrameResult) -> u64 {
-    frame.sp + signal::lf::MCONTEXT + signal::lf::FPSTATE
+    frame.sp + lf::MCONTEXT + lf::FPSTATE
 }
 
 /// Put the kernel task's registers back to the defaults after a test.

@@ -18,7 +18,7 @@
 
 use super::*;
 use crate::mem::PhysAddr;
-use crate::task::signal::lf;
+use crate::process::linux::abi::lf;
 use crate::user_ptr;
 
 const HANDLER: u64 = 0x0040_1000;
