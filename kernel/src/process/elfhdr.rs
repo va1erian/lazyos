@@ -78,7 +78,7 @@ fn io_or(error: &'static str, invalid: &'static str) -> &'static str {
 /// a little-endian ELF64 executable (`ET_EXEC`) or static PIE (`ET_DYN`) for
 /// this CPU (`abi::ELF_MACHINE`), version 1, with standard-size program
 /// headers inside the file.
-pub fn read<I: Image + ?Sized>(image: &I) -> Result<Headers, &'static str> {
+pub(in crate::process) fn read<I: Image + ?Sized>(image: &I) -> Result<Headers, &'static str> {
     let mut ehdr = [0u8; EHDR_SIZE];
     image
         .read_exact_at(0, &mut ehdr)

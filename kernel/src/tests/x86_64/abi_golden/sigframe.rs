@@ -249,11 +249,13 @@ pub fn parse() -> Result<(), String> {
         signal::harden::parse_frame(image.base + 8).ok_or("a well-formed frame was refused")?;
     check!(parsed == regs, "decoded registers differ: {parsed:?}");
     check!(mask == saved, "decoded mask {mask:#x}, expected {saved:#x}");
-    for sp in [0, 8, 0x1000, 0xdead_0000, crate::mem::USER_END] {
-        check!(
-            signal::harden::parse_frame(sp).is_none(),
-            "a frame at {sp:#x} was accepted"
-        );
-    }
+    // With the user-pointer checks on, as in a real `rt_sigreturn`: the suite
+    // trusts kernel pointers, and then an unmapped user address is read raw.
+    let trusted = crate::user_ptr::set_trust_kernel_pointers(false);
+    let refused = [0, 8, 0x1000, 0xdead_0000, crate::mem::USER_END]
+        .into_iter()
+        .find(|&sp| signal::harden::parse_frame(sp).is_some());
+    crate::user_ptr::set_trust_kernel_pointers(trusted);
+    check!(refused.is_none(), "a frame at {refused:#x?} was accepted");
     Ok(())
 }

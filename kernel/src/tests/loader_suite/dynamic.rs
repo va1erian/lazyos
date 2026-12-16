@@ -119,7 +119,7 @@ fn start(
 /// `PT_INTERP` is read and refused when malformed.
 pub fn interpreter_parsing() -> Result<(), String> {
     let good = image(ET_DYN, 0, 0x1000, Some(b"/lib/ld-musl-x86_64.so.1\0"));
-    let headers = elfhdr::read(&good[..]).map_err(String::from)?;
+    let headers = crate::process::image::validate(&good[..]).map_err(String::from)?;
     check!(
         elfhdr::interpreter(&good[..], &headers)
             == Ok(Some(String::from("/lib/ld-musl-x86_64.so.1"))),
@@ -127,7 +127,7 @@ pub fn interpreter_parsing() -> Result<(), String> {
     );
     check!(headers.etype == ET_DYN, "e_type {}", headers.etype);
     let none = image(ET_DYN, 0, 0x1000, None);
-    let headers = elfhdr::read(&none[..]).map_err(String::from)?;
+    let headers = crate::process::image::validate(&none[..]).map_err(String::from)?;
     check!(
         elfhdr::interpreter(&none[..], &headers) == Ok(None),
         "a static image has an interpreter"
@@ -139,7 +139,7 @@ pub fn interpreter_parsing() -> Result<(), String> {
     ];
     for (name, path) in refusals {
         let elf = image(ET_DYN, 0, 0x1000, Some(path));
-        let headers = elfhdr::read(&elf[..]).map_err(String::from)?;
+        let headers = crate::process::image::validate(&elf[..]).map_err(String::from)?;
         check!(
             elfhdr::interpreter(&elf[..], &headers).is_err(),
             "{name}: the interpreter path was accepted"
@@ -147,7 +147,7 @@ pub fn interpreter_parsing() -> Result<(), String> {
     }
     // A path longer than PATH_MAX and an offset outside the file.
     let mut long = image(ET_DYN, 0, 0x1000, Some(b"/x\0"));
-    let mut headers = elfhdr::read(&long[..]).map_err(String::from)?;
+    let mut headers = crate::process::image::validate(&long[..]).map_err(String::from)?;
     headers.phdrs[0].filesz = 4097;
     check!(
         elfhdr::interpreter(&long[..], &headers).is_err(),

@@ -106,6 +106,11 @@ pub fn restore_fpstate(user_rsp: u64) -> Option<()> {
         fpu::reset_for(me);
         return Some(());
     }
+    // The pointer is the user's: it must name user memory before any backend
+    // reads it (the backend adds its own alignment and size rules).
+    if ptr < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(ptr, fpu::LEGACY_SIZE as u64) {
+        return None;
+    }
     let image = abi::read_fpstate(ptr)?;
     fpu::load(me, &image);
     Some(())

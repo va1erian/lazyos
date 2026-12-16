@@ -156,13 +156,13 @@ pub fn elf_machine() -> Result<(), String> {
         "the builder wrote machine {}",
         u16::from_le_bytes([elf[18], elf[19]])
     );
-    let headers = process::elfhdr::read(&elf).map_err(|e| format!("x86-64 refused: {e}"))?;
+    let headers = process::image::validate(&elf).map_err(|e| format!("x86-64 refused: {e}"))?;
     check!(headers.entry == 0x40_0000, "entry is {:#x}", headers.entry);
     // i386, ARM, AArch64, RISC-V, and x86-64 with its high byte set.
     for machine in [3u16, 40, 183, 243, 62 | 0x100] {
         let mut other = elf.clone();
         other[18..20].copy_from_slice(&machine.to_le_bytes());
-        let result = process::elfhdr::read(&other).map(|_| ());
+        let result = process::image::validate(&other).map(|_| ());
         check!(
             result == Err("not an x86-64 ELF"),
             "machine {machine} gave {result:?}"

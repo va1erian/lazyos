@@ -10,7 +10,8 @@
 //! [`pathops`] the VFS lookup and the naming syscalls (`open`,
 //! `mkdir`, `rename`, ...), [`attr`] `chmod`/`chown`/`utimensat` and their
 //! variants, [`stat`] the `stat` family, [`time`] clocks and
-//! sleeping, [`misc`] odds and ends (`ioctl`, `arch_prctl`, `uname`, ...),
+//! sleeping, [`misc`] odds and ends (`ioctl`, `uname`, ...; `arch_prctl` is
+//! the CPU backend's, in [`abi`]),
 //! [`pipes`] and [`socket`] IPC endpoints, [`epoll`] readiness polling and
 //! `eventfd`, [`futex`] the wait/wake primitive, [`sig`] signals, and
 //! [`procctl`] process/thread lifecycle and process-group syscalls.
@@ -322,7 +323,7 @@ extern "C" fn linux_dispatch(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u6
     result
 }
 
-/// [`restartable`], for the console-read signal tests.
+/// [`abi::restartable`], for the console-read signal tests.
 #[cfg(lazyos_tests)]
 pub fn restartable_for_test(nr: u64) -> bool {
     abi::restartable(nr)

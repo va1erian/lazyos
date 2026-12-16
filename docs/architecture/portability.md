@@ -172,7 +172,9 @@ dropped `r12` when it rewrote a syscall's frame fails both cases.
 
 A5 added golden tests of the x86-64 Linux ABI
 (`tests/x86_64/abi_golden/`, x86-only by nature), written before anything
-moved and unchanged since: on a stack filled with a sentinel byte, the
+moved; since then only their setup changed (each case starts from the
+signal suite's clean harness, and the refusals of `rt_sigreturn`'s reader
+run with the user-pointer checks on), never an expected byte: on a stack filled with a sentinel byte, the
 `rt_sigframe` for a fault, a sender and a timer `siginfo_t` compared byte
 for byte, from the frame to the stack top (its `_fpstate` included, for a
 fixed FP image), against an image built from Linux's header offsets
