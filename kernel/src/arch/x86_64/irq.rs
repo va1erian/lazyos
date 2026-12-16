@@ -26,7 +26,13 @@ pub fn enabled() -> bool {
 /// Run `f` with interrupts off, then put the mask back as it was.
 #[inline(always)]
 pub fn without<R>(f: impl FnOnce() -> R) -> R {
-    x86_64::instructions::interrupts::without_interrupts(f)
+    // Spelled out rather than the `x86_64` crate's `without_interrupts`,
+    // which is only `#[inline]`: the mask change must inline into every
+    // caller, whatever the optimiser makes of the closure.
+    let saved = save();
+    let result = f();
+    restore(saved);
+    result
 }
 
 /// Take interrupts and sleep until one arrives, as one step: an interrupt

@@ -5,8 +5,56 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A0 (ground).** The x86-64 and PC code has a home and a
-lint counts what is still outside it. No interface is neutral yet.
+**Stage reached: A1 (thin, wide seams).** The x86-64 and PC code has a
+home, a lint counts what is still outside it, and the interrupt mask, the
+cycle counter, CPU-local state, the hardware random source and the
+interrupt windows are neutral interfaces (below).
+
+## The seams so far
+
+Each is a module of the backend, re-exported by the facade, made of free
+functions marked `#[inline(always)]`, so a call costs what the instruction
+costs. Neutral code names only these, never the instruction or the
+`x86_64` crate.
+
+| Seam | Interface | x86-64 | Replaced |
+|---|---|---|---|
+| S1 interrupt mask | `arch::irq::{disable, enable, enabled, without, save -> Saved, restore, wait, halt}`; `unsafe take_pending` for the window | `cli`, `sti`, `RFLAGS.IF`, `sti; hlt`, `hlt`, `sti; nop; cli` | about 180 calls of `x86_64::instructions::interrupts` and `hlt` in 74 files; four hand-written save/restore pairs became `save`/`restore` |
+| S2 time | `arch::time::{cycles, cycles_per_tick, cycles_to_ns, tsc_ns, monotonic_ns, resolution_ns, missed_ticks, resync}` | `rdtsc`, the calibration and catch-up of the old `arch::clock` | `arch::clock` (renamed), the private `rdtsc` helpers outside the backend and `perf::rdtsc`, about 45 `_rdtsc` calls |
+| S3 CPU-local | `arch::cpu::{local() -> &Cpu, id(), area(i), MAX_CPUS}` | one `gs:[0]` load | `arch::percpu::current()` and friends outside the backend |
+| S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
+| S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()` | the PC drains the i8042 (`input::ps2::service`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff` |
+
+What is not neutral yet, and why:
+
+- `Cpu` itself is still the x86 per-CPU area. Neutral code reads its
+  neutral fields (`current`, `preempt`, `window`, `irqoff`, `entry_halt`,
+  `ipi`); the x86 ones stay where they are until the stage that owns them:
+  `cr3` (the address space, A3), `syscall` and the `OFF_*` offsets the entry
+  asm uses (A4), the TSS, GDT and stacks (private to the backend already).
+  `task/switch.rs` still names `percpu::OFF_WINDOW_OPEN` from its asm; it
+  moves under `arch/x86_64/` with the rest of the entry code in A4.
+- `cycles_per_tick` is the counter's frequency as the kernel uses it (one
+  100 Hz tick), not a separate `frequency()`: about 35 callers turn it into
+  a spin bound, and every backend has a counter with a known rate.
+- `cpu::features()` of the plan is not there: the remaining `CPUID` users
+  are the x86 mechanism itself (`mem/wc.rs`'s PAT and `mem/mmio.rs`'s
+  physical width, A6), `/proc/cpuinfo` (A5) and two x86-only tests. A neutral
+  feature set comes when a neutral caller needs one.
+- The tick still goes to the window through a `#[no_mangle]` symbol the x86
+  timer stub calls; the window code itself has no x86 left.
+
+### The contract suite
+
+`kernel/src/tests/arch_contract/` holds what every backend must pass, with
+neutral calls only: nested `save`/`restore` and `without` from both mask
+states and from the timer interrupt (the tick runs a probe through
+`task::harness::note_tick_locks`), `wait` returning with interrupts on, a
+soak of 1.1 million nested passes; the cycle counter never going back, its
+calibration agreeing with the tick over five ticks, 100,000 monotonic reads;
+`local()` being `area(id())`; and the hardware random source answering
+always or never, with words that differ. Run it with
+`LAZYOS_TEST_FILTER=arch_ python tools/test/run.py --accel none`.
 
 ## The two directories
 
@@ -97,7 +145,7 @@ moves the suite.
 | `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | A4 |
 | `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | A3, A6 |
 | `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite`, `smp_space_suite` | Per-CPU areas, AP bring-up, IPIs, shootdown | A7 |
-| `timer_suite`, `deadline_suite` (the APIC files) | PIT probe and window, APIC tick and TSC-deadline | A1 |
+| `timer_suite`, `deadline_suite` (the APIC files) | PIT probe and window, APIC tick and TSC-deadline | A6 (A1 removed their lint hits; they still drive `arch::lapic` and `arch::timer`, which get their interface with the interrupt controller) |
 | `task_suite/{fpu_state,avx_state}`, `signal_suite/{fpstate,xstate}` | `FXSAVE` and `XSAVE` images | A4, A5 |
 
 **Neutral once rewritten on a seam**: they assert behaviour every backend

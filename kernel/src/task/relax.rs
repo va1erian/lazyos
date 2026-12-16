@@ -77,8 +77,7 @@ fn may_park() -> bool {
 /// a killed contender that kept spinning would starve the holder just the
 /// same.
 fn park() {
-    let enabled = crate::arch::irq::enabled();
-    crate::arch::irq::disable();
+    let mask = crate::arch::irq::save();
     let me = super::current();
     PARKS.fetch_add(1, Ordering::Relaxed);
     let deadline = crate::arch::time::monotonic_ns().saturating_add(PARK_NS);
@@ -89,9 +88,7 @@ fn park() {
     while super::take_wake_reason(me).is_none() {
         super::nap();
     }
-    if enabled {
-        crate::arch::irq::enable();
-    }
+    crate::arch::irq::restore(mask);
 }
 
 /// The fallback where parking is impossible: give the CPU to whatever is

@@ -130,8 +130,7 @@ fn sleep_until(
     timeout_ns: u64,
     done: &mut impl FnMut() -> bool,
 ) -> bool {
-    let enabled = crate::arch::irq::enabled();
-    crate::arch::irq::disable();
+    let mask = crate::arch::irq::save();
     let mut slice = (expect.get() * FIRST_LOOK_PERCENT / 100).clamp(MIN_SLICE_NS, MAX_SLICE_NS);
     let answered = loop {
         if done() {
@@ -144,9 +143,7 @@ fn sleep_until(
         park(now + slice);
         slice = (slice * 2).min(MAX_SLICE_NS);
     };
-    if enabled {
-        crate::arch::irq::enable();
-    }
+    crate::arch::irq::restore(mask);
     answered
 }
 
