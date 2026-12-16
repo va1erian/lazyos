@@ -43,7 +43,7 @@ pub mod test;
 use x86_64::registers::control::Cr3;
 use x86_64::structures::idt::InterruptStackFrameValue;
 
-use super::raw_serial::RawSerial;
+use crate::platform::raw_serial::RawSerial;
 
 /// Stack words printed above the interrupted context.
 const CPU_STACK_WORDS: usize = 48;

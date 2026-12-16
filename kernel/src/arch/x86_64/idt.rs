@@ -3,8 +3,8 @@
 use crate::arch::fault::Fault;
 use crate::arch::fault_storm::Path;
 use crate::arch::gsgate::irq_gate;
-use crate::arch::pic;
 use crate::mem::Resolve;
+use crate::platform::pic;
 use crate::task::signal::Exception;
 use alloc::boxed::Box;
 use core::arch::global_asm;

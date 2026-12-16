@@ -12,7 +12,7 @@ ISR that performs context switches.
 | `kernel/src/task/runq.rs` | per-class run queues and the finished-task mask (P6.1) |
 | `kernel/src/task/preempt.rs` | reschedule on wake, the same-class rule, charging by use, the minimum slice, direct handoff (P1.1, P6.2) |
 | `kernel/src/task/pollwait.rs` | keyed `poll`/`select` wakeups (P6.5); futexes hash their waiters (`process/linux/futex_queue.rs`, 64 buckets) |
-| `kernel/src/arch/idt.rs` | installs the timer gate; `TICKS` counter |
+| `kernel/src/arch/x86_64/idt.rs` | installs the timer gate; `TICKS` counter |
 | `kernel/src/tests/task_suite/`, `kernel/src/tests/sched_suite.rs` | scheduler/task test hooks (`task::harness`) |
 
 **Task table** (`task/mod.rs`)
@@ -332,10 +332,10 @@ a stub and its consumers together. Each stub's source comment points here.
 | Stub | Source | Entered by |
 |---|---|---|
 | `timer_isr`, `yield_isr` | `task/switch.rs` | IDT 32 (PIT), 0x81 (DPL 0) |
-| `page_fault_isr` | `arch/idt.rs` | IDT 14 |
-| `divide_error_isr`, `invalid_opcode_isr`, `general_protection_isr` | `arch/idt.rs` (`exception_isr`) | IDT 0, 6, 13 |
+| `page_fault_isr` | `arch/x86_64/idt.rs` | IDT 14 |
+| `divide_error_isr`, `invalid_opcode_isr`, `general_protection_isr` | `arch/x86_64/idt.rs` (`exception_isr`) | IDT 0, 6, 13 |
 | `syscall_isr` | `process/gate.rs` | IDT 0x80 (DPL 3) |
-| `linux_syscall_entry` | `arch/linux.rs` | `syscall` instruction |
+| `linux_syscall_entry` | `arch/x86_64/linux.rs` | `syscall` instruction |
 
 **Saved frame (scheduler gates and exception stubs).** The stub pushes the
 CPU's frame first and then 15 GPRs, so from the saved `rsp` upward the qwords

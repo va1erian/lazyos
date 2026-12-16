@@ -3,31 +3,44 @@
 **What it is.** x86_64 bring-up and the two ring-3 entry gates: the native
 `int 0x80` gate and the Linux `syscall`/`sysret` gate.
 
+**Layout.** `kernel/src/arch/mod.rs` is a facade: it builds one CPU backend,
+picked by the target, and re-exports its modules, so the rest of the kernel
+writes `crate::arch::lapic`, never `crate::arch::x86_64::lapic`. The only
+backend is `kernel/src/arch/x86_64/`. The board around the CPU has the same
+shape: `kernel/src/platform/mod.rs` re-exports `kernel/src/platform/pc/` (the
+8259, the 8254, the CMOS clock, the 16550, the ACPI tables and reference
+clocks), named as `crate::platform::pic`. What still names x86-64 outside
+those two directories is counted by `tools/arch/check_leaks.py`
+([portability.md](portability.md)).
+
 **Key files**
 
 | Path | Role |
 |---|---|
-| `kernel/src/arch/mod.rs` | `init()` order: `cpu` -> `gdt` -> `idt::init_hardware` -> `linux` -> mouse |
-| `kernel/src/arch/gdt.rs` | GDT, TSS, ring-3 selectors, kernel stack / IST |
-| `kernel/src/arch/idt.rs` | IDT, exception handlers, IRQs, page-fault dispatch, `TICKS` |
-| `kernel/src/arch/pic.rs` | 8259 remap (IRQ 0-15 -> vectors 32-47), PIT at 100 Hz; line 0 masks whichever source is the tick |
-| `kernel/src/arch/irqchip.rs`, `arch/ioapic.rs` | The legacy lines on the 8259 or, by default, the I/O APIC (issue #616): mask, EOI, spurious check ([interrupts.md](interrupts.md)) |
-| `kernel/src/arch/msi_stubs.rs` | IDT stubs for the MSI vectors `0x40..0x60` (`dev::msi`) |
-| `kernel/src/arch/timer.rs` | tick source choice: PIT unless it is frozen or its IRQ0 never arrives (or `LAZYOS_TIMER=lapic`), then the local APIC timer; prints `HW:TIMER:<pit\|lapic> <source> <hz>` |
-| `kernel/src/arch/event_timer.rs` | deadline timer (P2): the next sub-tick task deadline (`task::timerq`) on vector `0x31`; with the PIT as the tick, the APIC timer one-shot; with the APIC as the tick, through `tick_timer`; none with `LAZYOS_EVENT_TIMER=0` |
-| `kernel/src/arch/tick_timer.rs` | the boot CPU's APIC timer as tick and deadline timer at once: armed for `min(next tick boundary, next deadline)` in TSC-deadline mode (CPUID.01H:ECX[24], an invariant TSC, no microcode erratum as Linux lists them) or one-shot; the boundary on the tick vector `0x30`, the deadline on `0x31` |
-| `kernel/src/arch/timer_cal.rs` | pure decisions: PIT verdict, CPUID 0x15 crystal, APIC count |
-| `kernel/src/arch/lapic.rs` | local APIC (x2APIC MSRs or uncached xAPIC MMIO), virtual wire (LINT0 ExtINT, LINT1 NMI), timer modes (periodic, one-shot, TSC-deadline) |
-| `kernel/src/arch/refclock.rs` | ACPI PM timer and HPET as reference clocks; PIT channel-0 reads |
-| `kernel/src/arch/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, DSDT (`HW:ACPI:` line) |
-| `kernel/src/arch/cpu.rs` | FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
+| `kernel/src/arch/mod.rs`, `kernel/src/platform/mod.rs` | The facades (above) |
+| `kernel/src/arch/x86_64/mod.rs` | `init()` order: `cpu` -> `gdt` -> `idt::init_hardware` -> `linux` -> mouse |
+| `kernel/src/arch/x86_64/gdt.rs` | GDT, TSS, ring-3 selectors, kernel stack / IST |
+| `kernel/src/arch/x86_64/idt.rs` | IDT, exception handlers, IRQs, page-fault dispatch, `TICKS` |
+| `kernel/src/platform/pc/pic.rs` | 8259 remap (IRQ 0-15 -> vectors 32-47), PIT at 100 Hz; line 0 masks whichever source is the tick |
+| `kernel/src/arch/x86_64/irqchip.rs`, `arch/x86_64/ioapic.rs` | The legacy lines on the 8259 or, by default, the I/O APIC (issue #616): mask, EOI, spurious check ([interrupts.md](interrupts.md)) |
+| `kernel/src/arch/x86_64/msi_stubs.rs` | IDT stubs for the MSI vectors `0x40..0x60` (`dev::msi`) |
+| `kernel/src/arch/x86_64/timer.rs` | tick source choice: PIT unless it is frozen or its IRQ0 never arrives (or `LAZYOS_TIMER=lapic`), then the local APIC timer; prints `HW:TIMER:<pit\|lapic> <source> <hz>` |
+| `kernel/src/arch/x86_64/event_timer.rs` | deadline timer (P2): the next sub-tick task deadline (`task::timerq`) on vector `0x31`; with the PIT as the tick, the APIC timer one-shot; with the APIC as the tick, through `tick_timer`; none with `LAZYOS_EVENT_TIMER=0` |
+| `kernel/src/arch/x86_64/tick_timer.rs` | the boot CPU's APIC timer as tick and deadline timer at once: armed for `min(next tick boundary, next deadline)` in TSC-deadline mode (CPUID.01H:ECX[24], an invariant TSC, no microcode erratum as Linux lists them) or one-shot; the boundary on the tick vector `0x30`, the deadline on `0x31` |
+| `kernel/src/arch/x86_64/timer_cal.rs` | pure decisions: PIT verdict, CPUID 0x15 crystal, APIC count |
+| `kernel/src/arch/x86_64/lapic.rs` | local APIC (x2APIC MSRs or uncached xAPIC MMIO), virtual wire (LINT0 ExtINT, LINT1 NMI), timer modes (periodic, one-shot, TSC-deadline) |
+| `kernel/src/platform/pc/refclock.rs` | ACPI PM timer and HPET as reference clocks |
+| `kernel/src/platform/pc/pit.rs` | The 8254 as boot evidence: the channel-0 probe (does it count, does IRQ0 arrive) and the channel-2 window the APIC timer is calibrated against |
+| `kernel/src/platform/pc/rtc.rs`, `raw_serial.rs` | The CMOS clock; a lock-free 16550 writer for NMI and panic paths |
+| `kernel/src/platform/pc/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, DSDT (`HW:ACPI:` line) |
+| `kernel/src/arch/x86_64/cpu.rs` | FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
 | `kernel/src/task/fpu.rs` | per-task register areas and the `XSAVE`/`FXSAVE` calls the scheduler, spawn and signal code use |
-| `kernel/src/arch/msr.rs` | `IA32_EFER/STAR/LSTAR/FMASK/FS_BASE` read/write wrappers |
-| `kernel/src/arch/linux.rs` | `linux_syscall_entry`, `linux_dispatch` plumbing |
+| `kernel/src/arch/x86_64/msr.rs` | `IA32_EFER/STAR/LSTAR/FMASK/FS_BASE` read/write wrappers |
+| `kernel/src/arch/x86_64/linux.rs` | `linux_syscall_entry`, `linux_dispatch` plumbing |
 | `kernel/src/process/gate.rs` | Native `int 0x80` stub (`syscall_isr`) and dispatcher |
-| `kernel/src/arch/irq_window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
-| `kernel/src/arch/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
-| `kernel/src/arch/clock.rs` | TSC calibration, tick catch-up, `missed_ticks` |
+| `kernel/src/arch/x86_64/irq_window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
+| `kernel/src/arch/x86_64/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
+| `kernel/src/arch/x86_64/clock.rs` | TSC calibration, tick catch-up, `missed_ticks` |
 
 **FPU, SSE and AVX state** (`cpu.rs`, `task/fpu.rs`, issues #373, #822).
 `CPUID` reports AVX whatever the OS did, but a VEX instruction raises `#UD`
@@ -76,7 +89,7 @@ raise `#GP` in ring 0.
 
 | Vector | Handler | Notes |
 |---|---|---|
-| 8 / 13-21 | exception stubs | a ring-3 fault ends only the faulting process (`user_fault`, `arch/fault.rs`); a ring-0 fault logs and `halt()`s |
+| 8 / 13-21 | exception stubs | a ring-3 fault ends only the faulting process (`user_fault`, `arch/x86_64/fault.rs`); a ring-0 fault logs and `halt()`s |
 | #PF | `page_fault_isr` (naked) | pushes 15 GP regs; `page_fault_dispatch` tries COW, demand-zero, then `SIGSEGV` |
 | 32 | `timer_isr` (naked, `task/switch.rs`) | preemption; bumps `TICKS` |
 | 33 | keyboard IRQ | pushes scancodes, `on_key` routing |
@@ -88,17 +101,17 @@ raise `#GP` in ring 0.
 | `0x80` | `syscall_isr` (DPL 3) | native syscalls; saves `rdi/rsi/rdx/r8/r9/r10/rax` |
 | `0xFF` | APIC spurious | no EOI |
 
-**MSRs** (`arch/linux.rs:175`): `STAR` encodes `CS=0x08/SS=0x10` on entry and
+**MSRs** (`arch/x86_64/linux.rs`): `STAR` encodes `CS=0x08/SS=0x10` on entry and
 `CS=0x20/SS=0x18` on return; `LSTAR` = `linux_syscall_entry`; `FMASK` clears
 IF/TF/DF; `EFER.SCE` enables the instructions. `IA32_FS_BASE` carries the
 per-task thread pointer, restored on every context switch.
 
-**Linux entry decisions** (module docs `arch/linux.rs`)
+**Linux entry decisions** (module docs `arch/x86_64/linux.rs`)
 
 - `syscall` does not switch stacks, so the stub moves to the task's kernel stack
   (`KERNEL_STACK`, updated alongside TSS `RSP0`) and pushes user `rsp/rflags/rip`
   plus all callee-saved user registers.
-- `swapgs` first and right before `sysretq`/`iretq` (`arch/gsgate.rs`): the
+- `swapgs` first and right before `sysretq`/`iretq` (`arch/x86_64/gsgate.rs`): the
   GS base in ring 0 is the CPU's per-CPU area, never per-task state (tasks
   block inside syscalls and resume elsewhere), and ring 3's own GS base —
   which it can zero by loading a selector — is never trusted.
@@ -178,15 +191,16 @@ per-task thread pointer, restored on every context switch.
 
 **Status.** Working: preemptive demo boot, Linux `syscall` shim, native gate,
 page-fault COW/demand-zero/`SIGSEGV`. SMP is built behind `LAZYOS_SMP=1`
-(per-CPU areas, AP bring-up, IPIs and TLB shootdown under `arch/smp/` and
-`arch/percpu.rs`; as built: [smp.md](smp.md), plan:
+(per-CPU areas, AP bring-up, IPIs and TLB shootdown under `arch/x86_64/smp/` and
+`arch/x86_64/percpu.rs`; as built: [smp.md](smp.md), plan:
 [`../smp-plan.md`](../smp-plan.md)); the `irq_window` contract covers the
-window-safe IPI handlers too. Nothing here is architecture-neutral yet: the
-seams that will make it so are in
-[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md). The legacy lines go through the
+window-safe IPI handlers too. The backend sits behind the facade but its interface is still x86-64's own:
+the seams that make it neutral are in
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), and what has
+been done is in [portability.md](portability.md). The legacy lines go through the
 I/O APIC when the MADT names one (the 8259 and the local APIC's LINT0 are then
 masked; `LAZYOS_IRQCHIP=pic` keeps the 8259 in virtual wire), and userspace
 drivers take MSI/MSI-X vectors ([interrupts.md](interrupts.md), issue #616).
 A PIT tick the local APIC accepted before line 0 was masked is ignored
-(`timer::stale_tick`), as for the APIC timer. The CMOS RTC (`arch/rtc.rs`) is
+(`timer::stale_tick`), as for the APIC timer. The CMOS RTC (`platform/pc/rtc.rs`) is
 read at boot for the wall clock.

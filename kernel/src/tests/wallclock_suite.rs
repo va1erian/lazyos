@@ -3,8 +3,8 @@
 //! over the pure conversions and the live clock.
 
 use super::*;
-use crate::arch::rtc::{self, Raw};
 use crate::ipc::credentials::{self, Cred};
+use crate::platform::rtc::{self, Raw};
 use crate::wallclock;
 
 const SYS_CLOCK_SETTIME: u64 = 227;

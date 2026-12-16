@@ -28,7 +28,8 @@ use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use ::acpi::madt::{inti, Signal};
 
 use super::ioapic::{self, Entry};
-use super::{acpi_tables, clock, lapic, pic, timer};
+use super::{clock, lapic, timer};
+use crate::platform::{acpi_tables, pic};
 
 /// Legacy lines.
 pub const LINES: u8 = 16;

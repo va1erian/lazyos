@@ -25,7 +25,7 @@ pub fn bring_up_bring_every_ap_online() -> Result<(), String> {
     // Whatever `-smp N` QEMU got: either 1 CPU (no APs; the run was not a
     // multicore one — the test passes vacuously and says so) or all of the
     // MADT's ids came up.
-    let madt = crate::arch::acpi_tables::platform()
+    let madt = crate::platform::acpi_tables::platform()
         .map(|p| p.madt.as_ref().ok().map(|m| m.apic_ids.len()))
         .flatten()
         .unwrap_or(1);

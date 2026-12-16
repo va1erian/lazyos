@@ -5,8 +5,8 @@
 
 use super::*;
 use crate::arch::io::{inb, outb};
-use crate::arch::refclock::{RefClock, Stopwatch};
 use crate::input::{keyboard, mouse};
+use crate::platform::refclock::{RefClock, Stopwatch};
 
 /// Spin bound for waits that end on an interrupt.
 const SPINS: u32 = 50_000_000;
@@ -61,9 +61,9 @@ pub fn pit_probe_no_false_trigger() -> Result<(), String> {
     for round in 0..24u32 {
         let churn: Vec<Vec<u8>> = (0..32).map(|i| vec![(round + i) as u8; 2048]).collect();
         let probe = if round % 2 == 0 {
-            timer::probe_pit(info.reference, false)
+            crate::platform::pit::probe(info.reference, false)
         } else {
-            with_lines(&[0], || timer::probe_pit(info.reference, false))
+            with_lines(&[0], || crate::platform::pit::probe(info.reference, false))
         };
         drop(churn);
         check!(

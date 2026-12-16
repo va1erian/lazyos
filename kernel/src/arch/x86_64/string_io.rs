@@ -209,7 +209,7 @@ pub mod harness {
                 .is_ok()
         }
 
-        pub(in crate::arch::string_io) fn take_injection() -> bool {
+        pub(in crate::arch::x86_64::string_io) fn take_injection() -> bool {
             INJECT.load(Ordering::Relaxed) != 0 && !take(&SKIP) && take(&INJECT)
         }
 
@@ -233,7 +233,7 @@ pub mod harness {
         ///
         /// # Safety
         /// Reads `port` like the caller's transfer would.
-        pub(in crate::arch::string_io) unsafe fn inject(
+        pub(in crate::arch::x86_64::string_io) unsafe fn inject(
             port: u16,
             words: u64,
         ) -> Result<(), super::super::Aborted> {

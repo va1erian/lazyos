@@ -1,6 +1,6 @@
 //! Reference clocks the tick source is chosen and calibrated with: the ACPI
 //! PM timer and the HPET main counter (both read-only free-running
-//! counters), plus the probes of the 8254 PIT itself.
+//! counters). The 8254 PIT's own probes are in `pit`.
 //!
 //! Every wait here is bounded twice: by the reference clock's own elapsed
 //! time and by a spin count, so a counter that stops (or never ran) ends the
@@ -10,7 +10,7 @@ use ::acpi::fadt::PM_TIMER_HZ;
 use ::acpi::{hpet, AddressSpace, Platform};
 use x86_64::PhysAddr;
 
-use super::io::{inb, inl, outb};
+use crate::arch::io::inl;
 use crate::mem;
 
 /// A free-running counter of known frequency.
@@ -175,17 +175,4 @@ fn hpet_clock(phys: u64, counter64: bool) -> Option<RefClock> {
         u64::from(u32::MAX)
     };
     Some(RefClock::Hpet { va, hz, mask })
-}
-
-/// Latch and read PIT channel 0's current count.
-pub fn pit_count() -> u16 {
-    // SAFETY: the counter-latch command for channel 0 (0x00 to 0x43) and the
-    // two data-port reads that follow change no counting state; the kernel
-    // owns the PIT and interrupts are off during the boot probes.
-    unsafe {
-        outb(0x43, 0x00);
-        let lo = inb(0x40);
-        let hi = inb(0x40);
-        u16::from_le_bytes([lo, hi])
-    }
 }

@@ -88,7 +88,7 @@ fn main() {
         Ok("lapic") | Ok("pit") | Ok("") | Err(_) => {}
         Ok(other) => println!("cargo:warning=LAZYOS_TIMER={other} is not pit or lapic; ignored"),
     }
-    // `LAZYOS_TIMER_REF=hpet|none` narrows the reference clocks (`arch::refclock`)
+    // `LAZYOS_TIMER_REF=hpet|none` narrows the reference clocks (`platform::refclock`)
     // so the HPET and PIT-only calibrations can be tested under QEMU.
     println!("cargo:rerun-if-env-changed=LAZYOS_TIMER_REF");
     // `LAZYOS_EVENT_TIMER=0` leaves out the one-shot deadline timer

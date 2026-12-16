@@ -1,6 +1,6 @@
 //! 8259 PIC: remap IRQ0-15 to vectors 32-47 and send end-of-interrupt.
 
-use super::io::outb;
+use crate::arch::io::outb;
 
 const PIC1_CMD: u16 = 0x20;
 const PIC1_DATA: u16 = 0x21;
@@ -89,27 +89,27 @@ pub fn set_masked(line: u8, masked: bool) {
     if line >= 16 {
         return;
     }
-    if line == 0 && super::timer::lapic_tick() {
-        super::timer::set_tick_masked(masked);
+    if line == 0 && crate::arch::timer::lapic_tick() {
+        crate::arch::timer::set_tick_masked(masked);
         return;
     }
     let (port, bit) = mask_port(line);
     if line == 0 && !masked {
         // Time with the timer masked is not "lost" to a long syscall: start
         // counting periods from now (issue #344).
-        super::clock::resync();
+        crate::arch::clock::resync();
     }
     x86_64::instructions::interrupts::without_interrupts(|| {
         // SAFETY: the IMR ports are owned by this module and the RMW is atomic
         // with respect to interrupts on this single CPU.
         unsafe {
-            let current = super::io::inb(port);
+            let current = crate::arch::io::inb(port);
             let next = if masked {
                 current | bit
             } else {
                 current & !bit
             };
-            super::io::outb(port, next);
+            crate::arch::io::outb(port, next);
         }
     });
 }
@@ -121,12 +121,12 @@ pub fn is_masked(line: u8) -> bool {
     if line >= 16 {
         return true;
     }
-    if line == 0 && super::timer::lapic_tick() {
-        return super::timer::tick_masked();
+    if line == 0 && crate::arch::timer::lapic_tick() {
+        return crate::arch::timer::tick_masked();
     }
     let (port, bit) = mask_port(line);
     // SAFETY: reading the IMR has no side effects.
-    unsafe { super::io::inb(port) & bit != 0 }
+    unsafe { crate::arch::io::inb(port) & bit != 0 }
 }
 
 /// Send a *specific* end-of-interrupt for `line`. Unlike the non-specific EOI
@@ -137,11 +137,11 @@ pub fn is_masked(line: u8) -> bool {
 /// Call from the handler of `line`, once per interrupt.
 pub unsafe fn end_of_interrupt_specific(line: u8) {
     if line >= 8 {
-        super::io::outb(PIC2_CMD, 0x60 | (line - 8));
+        crate::arch::io::outb(PIC2_CMD, 0x60 | (line - 8));
         // The slave is chained through master IRQ2.
-        super::io::outb(PIC1_CMD, 0x60 | 2);
+        crate::arch::io::outb(PIC1_CMD, 0x60 | 2);
     } else {
-        super::io::outb(PIC1_CMD, 0x60 | line);
+        crate::arch::io::outb(PIC1_CMD, 0x60 | line);
     }
 }
 
@@ -158,9 +158,9 @@ pub unsafe fn in_service(line: u8) -> bool {
     } else {
         (PIC1_CMD, 1 << line)
     };
-    super::io::outb(cmd, 0x0B); // OCW3: next read returns the ISR
-    let in_service = super::io::inb(cmd) & bit != 0;
-    super::io::outb(cmd, 0x0A); // back to the default: reads return the IRR
+    crate::arch::io::outb(cmd, 0x0B); // OCW3: next read returns the ISR
+    let in_service = crate::arch::io::inb(cmd) & bit != 0;
+    crate::arch::io::outb(cmd, 0x0A); // back to the default: reads return the IRR
     in_service
 }
 
@@ -183,8 +183,8 @@ pub fn requested(line: u8) -> bool {
         // PIC's command port and change no interrupt state; interrupts are off
         // so a handler cannot re-select the ISR between the two accesses.
         unsafe {
-            super::io::outb(cmd, 0x0A);
-            super::io::inb(cmd) & bit != 0
+            crate::arch::io::outb(cmd, 0x0A);
+            crate::arch::io::inb(cmd) & bit != 0
         }
     })
 }

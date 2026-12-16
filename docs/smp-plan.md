@@ -221,7 +221,7 @@ unchanged: indexing by `lapic::id()` read on entry (one MSR read in x2APIC,
 but an uncached MMIO read in xAPIC mode on the hot syscall path, and no help
 for the IRQ-stack pointer the stub needs before any read).
 
-- New `kernel/src/arch/percpu.rs`: `struct Cpu { index, apic_id, online,
+- New `kernel/src/arch/x86_64/percpu.rs`: `struct Cpu { index, apic_id, online,
   tss, gdt, kernel + double-fault stacks, current, preempt: PreemptState,
   irqoff: SpanState, window: WindowState, syscall: SyscallEntry }`, one
   static area per `MAX_CPUS` (compile-time 64; runtime count from
@@ -273,7 +273,7 @@ for the IRQ-stack pointer the stub needs before any read).
 - **Trampoline**: a position-independent real-mode blob (16-bit: set up
   segments, switch to protected/long mode using tables the kernel prepares,
   jump to a per-CPU Rust entry) assembled with **`global_asm!` and LLVM's
-  integrated assembler (`.code16`)** from `kernel/src/arch/smp/trampoline.S`
+  integrated assembler (`.code16`)** from `kernel/src/arch/x86_64/smp/trampoline.S`
   — the kernel already builds naked asm this way (`linux.rs`, `switch.rs`,
   `idt.rs`), and this keeps zig out of every kernel build and the
   kernel-tests CI job (zig stays Mail-only per AGENTS.md). Two boot facts the

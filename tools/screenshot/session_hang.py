@@ -13,7 +13,7 @@ def capture_hang_state(qmp, out_dir: Path, serial, settle: float = 2.0) -> None:
     A hung kernel is usually spinning with interrupts off, so its serial log
     just stops. The monitor's ``info registers`` shows where the CPU is from
     outside (saved to ``hang_registers.txt``), and an injected NMI makes the
-    kernel print its ``HANG:`` report (``kernel/src/arch/nmi.rs``) into the
+    kernel print its ``HANG:`` report (``kernel/src/arch/x86_64/nmi.rs``) into the
     serial log; its lines are echoed here too.
     """
     try:

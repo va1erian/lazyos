@@ -102,7 +102,7 @@ pub fn dispatch(line: u8) {
             // The slave raised it, so the master saw IRQ2 in service and needs
             // its EOI; the slave gets none for a spurious interrupt.
             // SAFETY: called from the IRQ 15 handler, once.
-            unsafe { crate::arch::pic::end_of_interrupt_specific(2) };
+            unsafe { crate::platform::pic::end_of_interrupt_specific(2) };
         }
         return;
     }

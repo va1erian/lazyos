@@ -9,7 +9,7 @@ instances share the image read-only.
 
 A boot that times out goes through ``qemu_session.py``'s failure path, which
 captures ``info registers`` over QMP and injects an NMI so the kernel prints
-its ``HANG:`` report (``kernel/src/arch/nmi.rs``) before QEMU quits. Failed
+its ``HANG:`` report (``kernel/src/arch/x86_64/nmi.rs``) before QEMU quits. Failed
 boots keep their whole output directory; passing boots keep only their serial
 log, so a long run stays small.
 

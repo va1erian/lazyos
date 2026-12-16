@@ -50,7 +50,7 @@
 //! # Known follow-ups (out of this change's scope)
 //!
 //! * `getrandom` on the Linux ABI is not wired: the Linux syscall table lives
-//!   in `kernel/src/arch/linux.rs`, outside `libs/crypto` and this binary. A
+//!   in `kernel/src/arch/x86_64/linux.rs`, outside `libs/crypto` and this binary. A
 //!   thin wrapper that forwards to `keyd`'s `Random` is the follow-up.
 //! * Argon2id runs from a reusable [`kdf::Arena`] allocated once at boot, so
 //!   the memory cost is paid once (the native heap is only about 1.875 MiB,

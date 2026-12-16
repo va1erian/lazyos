@@ -7,7 +7,7 @@
 
 use spin::Mutex;
 
-use super::io::{inb, outb};
+use crate::arch::io::{inb, outb};
 use crate::wallclock::{civil_from_days, days_from_civil, days_in_month};
 
 const INDEX: u16 = 0x70;

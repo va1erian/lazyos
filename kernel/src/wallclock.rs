@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicI64, Ordering};
 
 use spin::Once;
 
-use crate::arch::rtc;
+use crate::platform::rtc;
 
 /// Wall time used when the RTC is absent or reports garbage
 /// (2026-01-01T00:00:00Z), so timestamps are still sane and monotonic.
