@@ -183,7 +183,7 @@ pub fn phys_view_round_trip() -> Result<(), String> {
             check!(byte == offset as u8 ^ 0x5a, "byte {offset} did not survive");
         }
         check!(
-            format!("{:?}", PhysAddr::new(0x1000)) == "PhysAddr(0x1000)",
+            format!("{:?}", PhysAddr::new(0x2a0)) == "PhysAddr(0x2a0)",
             "PhysAddr's Debug changed"
         );
         check!((frame + 16) - frame == 16, "PhysAddr arithmetic");

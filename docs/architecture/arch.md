@@ -46,6 +46,8 @@ those two directories is counted by `tools/arch/check_leaks.py`
 | `kernel/src/arch/x86_64/irq.rs` | S1: the interrupt mask (`irq::disable`, `enable`, `enabled`, `without`, `save`/`restore`, `wait`, `take_pending`) |
 | `kernel/src/arch/x86_64/window_tick.rs` | The tick inside an interrupt window, which `timer_isr` calls instead of `schedule` |
 | `kernel/src/arch/x86_64/hwrand.rs` | S14: `cpu::hw_random` (`RDSEED`, then `RDRAND`) |
+| `kernel/src/arch/x86_64/layout.rs` | S5: the x86-64 virtual layout (`PAGE_SIZE`, `USER_TOP`, `SHARED_WINDOW`, `USER_END`, `KERNEL_BASE`, the PML4 indices) and `check_kernel_table`; neutral code reads it as `mem::layout` |
+| `kernel/src/arch/x86_64/addr.rs` | S5: conversions between `mem::PhysAddr` and the `x86_64` crate's, for its paging and `CR3` calls |
 
 **FPU, SSE and AVX state** (`cpu.rs`, `task/fpu.rs`, issues #373, #822).
 `CPUID` reports AVX whatever the OS did, but a VEX instruction raises `#UD`
