@@ -105,7 +105,7 @@ impl Turn {
             "shootdown: CPU{me} re-entered its own send"
         );
         let seconds = super::online_cpus() as u64 + 1;
-        let bound = crate::arch::clock::cycles_per_tick() * 100 * seconds;
+        let bound = crate::arch::time::cycles_per_tick() * 100 * seconds;
         SENDERS.lock(me + 1, bound, |holder| {
             panic!(
                 "shootdown: CPU{me} waited {seconds} s for the sender lock (held by CPU{})",
@@ -178,7 +178,7 @@ fn wait_all(posted: u64, addr: u64, pages: u64) {
     // A second of the calibrated clock for every ack together (the
     // bring-up refuses to start APs without one, so it is never 0 here):
     // the lock's waiters count on it.
-    let bound = crate::arch::clock::cycles_per_tick() * 100;
+    let bound = crate::arch::time::cycles_per_tick() * 100;
     let started = rdtsc();
     for index in (0..percpu::MAX_CPUS).filter(|i| posted & (1 << i) != 0) {
         let Some(cpu) = percpu::area(index) else {

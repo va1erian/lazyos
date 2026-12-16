@@ -36,7 +36,7 @@ pub fn dethread() -> Result<(), ExecRace> {
         if signal::kill_pending(pml4, me) {
             return Err(ExecRace::Dying);
         }
-        let deadline = crate::arch::clock::monotonic_ns().saturating_add(RECHECK_NS);
+        let deadline = crate::arch::time::monotonic_ns().saturating_add(RECHECK_NS);
         let _ = wait::CHILD_EXIT.wait_killable_ns(me, Some(deadline));
     }
 }

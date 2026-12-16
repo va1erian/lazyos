@@ -241,7 +241,7 @@ impl Filesystem for Ext2 {
     fn link(&self, existing: &str, new: &str, _caller: Id) -> Result<(), FsError> {
         self.refuse_dead()?;
         let _gate = self.enter();
-        let start = crate::arch::clock::monotonic_ns();
+        let start = crate::arch::time::monotonic_ns();
         let linked = self.volume.link(existing, new);
         self.note_slow("link", start);
         Ok(linked?)
@@ -253,7 +253,7 @@ impl Filesystem for Ext2 {
         // A parked orphan (a reserved name) is deleted inode-first so a stop
         // part-way can be resumed by the next mount's reclaim.
         let name = path.trim_matches('/').rsplit('/').next().unwrap_or("");
-        let start = crate::arch::clock::monotonic_ns();
+        let start = crate::arch::time::monotonic_ns();
         let unlinked = if hidden::is_reserved(name) {
             self.volume.unlink_parked(path)
         } else {
@@ -290,7 +290,7 @@ impl Filesystem for Ext2 {
     /// path syscall waits for the gate holding its mount table, #940).
     fn flush_node(&self, node: NodeId) -> Result<(), FsError> {
         let handle = handle_of(node)?;
-        let start = crate::arch::clock::monotonic_ns();
+        let start = crate::arch::time::monotonic_ns();
         {
             let _gate = self.enter();
             let owed = match self.volume.sync_file_written(handle) {
@@ -306,7 +306,7 @@ impl Filesystem for Ext2 {
                 return Ok(());
             }
         }
-        let written = crate::arch::clock::monotonic_ns();
+        let written = crate::arch::time::monotonic_ns();
         let flushed = self.flush_device();
         self.note_fsync(start, written);
         flushed

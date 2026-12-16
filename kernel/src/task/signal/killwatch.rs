@@ -44,7 +44,7 @@ static NEXT_NS: AtomicU64 = AtomicU64::new(0);
 /// Look for killed processes that are slow to finish, at most every
 /// [`CHECK_NS`]. Task context only (it prints).
 pub fn service() {
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     if now < NEXT_NS.load(Ordering::Relaxed) {
         return;
     }

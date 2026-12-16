@@ -11,7 +11,7 @@
 //! vacuous with one CPU online (`-smp 1`), like the rest of the `smp_` set.
 
 use super::*;
-use crate::arch::percpu;
+use crate::arch::cpu;
 use crate::arch::smp;
 use crate::mem::vma::Prot;
 use alloc::vec::Vec;
@@ -22,8 +22,8 @@ use x86_64::VirtAddr;
 pub(super) const VA: u64 = 0x0000_0010_0000_0000;
 
 pub(super) fn online_aps() -> Vec<usize> {
-    (1..percpu::MAX_CPUS)
-        .filter(|&i| percpu::area(i).is_some_and(|cpu| cpu.online.load(Ordering::Acquire)))
+    (1..cpu::MAX_CPUS)
+        .filter(|&i| cpu::area(i).is_some_and(|cpu| cpu.online.load(Ordering::Acquire)))
         .collect()
 }
 
@@ -101,7 +101,7 @@ pub(super) fn release(aps: &[usize], table: x86_64::PhysAddr) -> Result<(), Stri
 
 pub(super) fn acks(aps: &[usize]) -> Vec<u64> {
     aps.iter()
-        .filter_map(|&ap| percpu::area(ap))
+        .filter_map(|&ap| cpu::area(ap))
         .map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire))
         .collect()
 }

@@ -26,7 +26,7 @@ const NS_PER_SEC: u64 = 1_000_000_000;
 /// The monotonic clock every Linux timeout is a deadline on (P2.4): the one
 /// `CLOCK_MONOTONIC` reports, in nanoseconds since boot.
 pub(super) fn now_ns() -> u64 {
-    crate::arch::clock::monotonic_ns()
+    crate::arch::time::monotonic_ns()
 }
 
 /// `(sec, nsec)` as nanoseconds, saturating.
@@ -60,9 +60,9 @@ const MONOTONIC_ALIASES: [u64; 3] = [4, 6, 7];
 
 pub(super) fn sys_clock_gettime(clock: u64, out: u64) -> u64 {
     // The monotonic clocks count from boot with the TSC's sub-tick
-    // resolution (`arch::clock`); everything else is wall time.
+    // resolution (`arch::time`); everything else is wall time.
     let (seconds, nanos) = if clock == CLOCK_MONOTONIC || MONOTONIC_ALIASES.contains(&clock) {
-        let ns = crate::arch::clock::monotonic_ns();
+        let ns = crate::arch::time::monotonic_ns();
         ((ns / 1_000_000_000) as i64, (ns % 1_000_000_000) as u32)
     } else {
         crate::wallclock::now_ns()
@@ -86,7 +86,7 @@ pub(super) fn sys_clock_getres(out: u64) -> u64 {
     if out == 0 {
         return 0;
     }
-    match write_timespec(out, 0, crate::arch::clock::resolution_ns()) {
+    match write_timespec(out, 0, crate::arch::time::resolution_ns()) {
         Ok(()) => 0,
         Err(_) => err(EFAULT),
     }

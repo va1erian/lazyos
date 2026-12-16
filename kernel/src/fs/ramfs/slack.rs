@@ -95,7 +95,7 @@ impl RamFs {
             *bytes -= given;
             owners.sub(node.owner(), given, 0);
             freed += given;
-            crate::arch::irq_window::poll_point();
+            crate::latency::window::poll_point();
         }
         freed
     }

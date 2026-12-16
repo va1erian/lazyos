@@ -163,11 +163,11 @@ pub fn grace_ends_at_the_tick() -> Result<(), String> {
             let since = now();
             partner_wake();
             kick::flush_after_syscall();
-            x86_64::instructions::interrupts::enable();
+            crate::arch::irq::enable();
             while kick::remembered_here() && now() - since < 20 * tick_ns {
                 core::hint::spin_loop();
             }
-            x86_64::instructions::interrupts::disable();
+            crate::arch::irq::disable();
             let waited = now() - since;
             worst = worst.max(waited);
             check!(

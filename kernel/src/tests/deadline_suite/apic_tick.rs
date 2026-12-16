@@ -8,7 +8,7 @@
 use super::live::{judge_row, measure, Lateness};
 use super::*;
 use crate::arch::tick_timer::{self, Mode};
-use crate::arch::{clock, event_timer, lapic};
+use crate::arch::{event_timer, lapic, time};
 use crate::task::WakeReason;
 
 /// The pure rules: mode choice, the tick schedule, and the conversions.
@@ -109,15 +109,13 @@ fn each_mode(name: &str, mut body: impl FnMut(Mode) -> Result<(), String>) -> Re
     let boot = tick_timer::mode();
     let mut result = Ok(());
     for mode in modes {
-        x86_64::instructions::interrupts::without_interrupts(|| {
-            tick_timer::switch_mode_for_test(mode)
-        });
+        crate::arch::irq::without(|| tick_timer::switch_mode_for_test(mode));
         result = body(mode).map_err(|e| format!("{}: {e}", mode.name()));
         if result.is_err() {
             break;
         }
     }
-    x86_64::instructions::interrupts::without_interrupts(|| tick_timer::switch_mode_for_test(boot));
+    crate::arch::irq::without(|| tick_timer::switch_mode_for_test(boot));
     result
 }
 
@@ -152,9 +150,9 @@ fn consistent(mode: Mode) -> Result<(), String> {
 pub fn rearm_races() -> Result<(), String> {
     kernel_only();
     each_mode("deadline_apic_tick_rearm_races", |mode| {
-        x86_64::instructions::interrupts::without_interrupts(|| {
-            let now = clock::monotonic_ns();
-            let tsc = || unsafe_rdtsc();
+        crate::arch::irq::without(|| {
+            let now = time::monotonic_ns();
+            let tsc = || crate::arch::time::cycles();
             event_timer::program(Some(now + 3_000_000), now);
             consistent(mode)?;
             let (_, late, ..) = tick_timer::state();
@@ -186,12 +184,6 @@ pub fn rearm_races() -> Result<(), String> {
     })
 }
 
-#[inline]
-fn unsafe_rdtsc() -> u64 {
-    // SAFETY: `rdtsc` reads a CPU counter; no memory or privilege effects.
-    unsafe { core::arch::x86_64::_rdtsc() }
-}
-
 /// Counters the tick moves: ticks, caught-up periods, and what was charged.
 #[derive(Clone, Copy)]
 struct Books {
@@ -204,16 +196,16 @@ struct Books {
 /// Read with interrupts off: `cpu_ticks` takes the task table, and a tick
 /// that found it held would be counted but not charged (#382).
 fn books() -> Books {
-    x86_64::instructions::interrupts::without_interrupts(|| Books {
+    crate::arch::irq::without(|| Books {
         ticks: task::ticks(),
-        missed: clock::missed_ticks(),
+        missed: time::missed_ticks(),
         charged: task::cpu_ticks(task::KERNEL_TASK) + task::idle_ticks(),
-        tsc: unsafe_rdtsc(),
+        tsc: crate::arch::time::cycles(),
     })
 }
 
 /// Slack for the tick books: a vCPU the host stalls can round a catch-up
-/// (`clock::advance`) by a period each time, and a tick that finds the
+/// (`time::advance`) by a period each time, and a tick that finds the
 /// table held is counted but not charged. A deadline counted as a tick
 /// adds one per sleep (hundreds here), far past this.
 fn slack(periods: u64) -> u64 {
@@ -222,7 +214,7 @@ fn slack(periods: u64) -> u64 {
 
 /// `TICKS` follows the TSC within [`slack`] over `before..after`.
 fn ticks_follow_tsc(before: Books, after: Books) -> Result<(), String> {
-    let per_tick = clock::cycles_per_tick().max(1);
+    let per_tick = time::cycles_per_tick().max(1);
     let elapsed = (after.tsc - before.tsc) / per_tick;
     let ticks = after.ticks - before.ticks;
     check!(
@@ -314,20 +306,20 @@ pub fn mask_toggle_races() -> Result<(), String> {
         let before = books();
         let result = with_tick(|| {
             for round in 0..TOGGLES {
-                let now = clock::monotonic_ns();
+                let now = time::monotonic_ns();
                 // A deadline due about when the mask comes back on.
-                x86_64::instructions::interrupts::without_interrupts(|| {
+                crate::arch::irq::without(|| {
                     event_timer::program(Some(now + 40_000 + (round as u64 % 7) * 10_000), now)
                 });
                 irqchip::set_masked(0, true);
                 spin_ns(30_000);
                 irqchip::set_masked(0, false);
-                x86_64::instructions::interrupts::without_interrupts(|| consistent(mode))?;
-                let deadline = clock::monotonic_ns() + 150_000;
+                crate::arch::irq::without(|| consistent(mode))?;
+                let deadline = time::monotonic_ns() + 150_000;
                 let reason = task::idle_ns(deadline);
                 check!(reason == WakeReason::TimedOut, "round {round}: {reason:?}");
                 check!(
-                    clock::monotonic_ns() >= deadline,
+                    time::monotonic_ns() >= deadline,
                     "round {round}: woke early"
                 );
             }
@@ -335,7 +327,7 @@ pub fn mask_toggle_races() -> Result<(), String> {
         });
         result?;
         let after = books();
-        let per_tick = clock::cycles_per_tick().max(1);
+        let per_tick = time::cycles_per_tick().max(1);
         let elapsed = (after.tsc - before.tsc) / per_tick;
         let ticks = after.ticks - before.ticks;
         crate::trace::test!(
@@ -354,9 +346,9 @@ pub fn mask_toggle_races() -> Result<(), String> {
 
 /// Busy-wait `ns` on the TSC.
 fn spin_ns(ns: u64) {
-    let cycles = event_timer::cycles_for(ns, clock::cycles_per_tick());
-    let start = unsafe_rdtsc();
-    while unsafe_rdtsc().wrapping_sub(start) < cycles {
+    let cycles = event_timer::cycles_for(ns, time::cycles_per_tick());
+    let start = crate::arch::time::cycles();
+    while crate::arch::time::cycles().wrapping_sub(start) < cycles {
         core::hint::spin_loop();
     }
 }
@@ -380,9 +372,9 @@ pub fn soak() -> Result<(), String> {
             for _ in 0..SOAK_SLEEPS {
                 let ns = 100_000 + rng.below(1_900_000);
                 asked += ns;
-                let deadline = clock::monotonic_ns() + ns;
+                let deadline = time::monotonic_ns() + ns;
                 let reason = task::idle_ns(deadline);
-                let now = clock::monotonic_ns();
+                let now = time::monotonic_ns();
                 check!(reason == WakeReason::TimedOut, "reason {reason:?}");
                 check!(
                     now >= deadline,

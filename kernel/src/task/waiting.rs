@@ -46,7 +46,7 @@ pub fn wake_task(index: usize) -> bool {
 }
 
 /// Mark task `index` blocked with a reason and an optional absolute deadline
-/// (`arch::clock::monotonic_ns`), queueing the deadline on the timer queue.
+/// (`arch::time::monotonic_ns`), queueing the deadline on the timer queue.
 ///
 /// Callers park the task on a queue first and call this with interrupts
 /// disabled, so the timer ISR can never schedule a half-parked task.
@@ -134,7 +134,7 @@ pub fn wait_terminal() -> WakeReason {
 }
 
 /// Park the current task until terminal input or a pipe event arrives, or
-/// `deadline` (`arch::clock::monotonic_ns`) passes. The queue is advisory:
+/// `deadline` (`arch::time::monotonic_ns`) passes. The queue is advisory:
 /// the caller rescans its descriptors and parks again if nothing it watches
 /// changed.
 ///
@@ -158,7 +158,7 @@ pub fn wait_sleep(deadline: u64) -> WakeReason {
     wait_sleep_ns(ticks_to_ns(deadline))
 }
 
-/// Park the current task until `deadline` (`arch::clock::monotonic_ns`)
+/// Park the current task until `deadline` (`arch::time::monotonic_ns`)
 /// passes. Call with interrupts disabled (a syscall).
 pub fn wait_sleep_ns(deadline: u64) -> WakeReason {
     wait::SLEEP.wait_ns(current(), Some(deadline))
@@ -176,7 +176,7 @@ pub fn wait_sleep_ns(deadline: u64) -> WakeReason {
 pub fn nap() {
     // What this task woke goes to another CPU before this one halts in it.
     super::kick::flush_unlocked();
-    crate::arch::irqoff::close();
+    crate::latency::irqoff::close();
     crate::perf::irqoff_pause();
     // An interrupt that stops this halt may run the device bottom half: a
     // napping task holds no lock (P1.2, `preempt::interrupted_quiet_context`).
@@ -186,7 +186,7 @@ pub fn nap() {
     crate::sync::entry::halt();
     super::preempt::nap_end();
     crate::perf::irqoff_resume();
-    crate::arch::irqoff::resume();
+    crate::latency::irqoff::resume();
 }
 
 /// Call `ready` until it yields a value, [`nap`]ping between attempts, so
@@ -212,11 +212,11 @@ pub fn idle(deadline: u64) -> WakeReason {
     idle_ns(ticks_to_ns(deadline))
 }
 
-/// [`idle`] until `deadline` in `arch::clock::monotonic_ns`.
+/// [`idle`] until `deadline` in `arch::time::monotonic_ns`.
 pub fn idle_ns(deadline: u64) -> WakeReason {
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     let reason = wait::SLEEP.wait_ns(current(), Some(deadline));
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     reason
 }
 

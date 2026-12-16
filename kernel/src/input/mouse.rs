@@ -180,7 +180,7 @@ fn enable_wheel() -> bool {
 /// Set the screen bounds used to clamp the cursor.
 pub fn set_bounds(width: i32, height: i32) {
     // `BOUNDS` and `STATE` are shared with the IRQ12 handler.
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut bounds = BOUNDS.lock();
         *bounds = (width.max(1), height.max(1));
         let mut state = STATE.lock();
@@ -258,7 +258,7 @@ pub fn push_byte(byte: u8) {
 /// A copy of the current mouse state (for the display grant's initial pointer
 /// seed and diagnostics).
 pub fn state() -> MouseState {
-    x86_64::instructions::interrupts::without_interrupts(|| *STATE.lock())
+    crate::arch::irq::without(|| *STATE.lock())
 }
 
 /// Return the position if the mouse moved since the last call.
@@ -268,7 +268,7 @@ pub fn state() -> MouseState {
 /// held with interrupts off: a mouse IRQ inside the critical section would
 /// otherwise spin forever on a single CPU.
 pub fn take_moved() -> Option<(i32, i32)> {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         #[cfg(lazyos_tests)]
         crate::task::harness::note_critical_section();
         let mut state = STATE.lock();

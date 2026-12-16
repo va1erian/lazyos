@@ -8,7 +8,7 @@
 //! `append_file` and `fsync` calls that kept them off for 50 to 120 ms, so
 //! IRQ1 came too late and keys typed meanwhile were lost before the kernel
 //! ever saw them, with no trace anywhere. Long syscalls now take interrupts
-//! at poll points (`arch::irq_window`), at most about 2 ms apart.
+//! at poll points (`latency::window`), at most about 2 ms apart.
 //!
 //! The bytes are *collected* ([`service`]) from IRQ1/IRQ12 and the timer tick,
 //! those taken inside an interrupt window included, and *decoded* only in
@@ -167,7 +167,7 @@ pub fn enable() {
         crate::serial_println!("ps2: no i8042, intake off");
         return;
     }
-    LAST_SERVICE.store(rdtsc(), Ordering::Relaxed);
+    LAST_SERVICE.store(crate::arch::time::cycles(), Ordering::Relaxed);
     READY.store(true, Ordering::Release);
 }
 
@@ -177,7 +177,7 @@ pub fn enable() {
 /// or by the next tick.
 pub fn service() {
     if collect() {
-        crate::arch::irq_window::note_deferred();
+        crate::latency::window::note_deferred();
     }
 }
 
@@ -187,7 +187,7 @@ pub fn collect() -> bool {
     if !READY.load(Ordering::Acquire) {
         return false;
     }
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         note_gap();
         let mut fifo = FIFO.lock();
         let mut queued = false;
@@ -273,14 +273,14 @@ fn report_loss() {
 
 /// Track the longest gap between two services; report each new record.
 fn note_gap() {
-    let now = rdtsc();
+    let now = crate::arch::time::cycles();
     let last = LAST_SERVICE.swap(now, Ordering::Relaxed);
     let gap = now.wrapping_sub(last);
     if gap <= MAX_GAP.load(Ordering::Relaxed) {
         return;
     }
     MAX_GAP.store(gap, Ordering::Relaxed);
-    let per_tick = crate::arch::clock::cycles_per_tick();
+    let per_tick = crate::arch::time::cycles_per_tick();
     if per_tick == 0 {
         return;
     }
@@ -295,11 +295,6 @@ fn note_gap() {
     }
 }
 
-fn rdtsc() -> u64 {
-    // SAFETY: `rdtsc` reads a CPU counter; no memory or privilege effects.
-    unsafe { core::arch::x86_64::_rdtsc() }
-}
-
 /// Bytes lost to a full FIFO since boot.
 #[cfg_attr(not(lazyos_tests), allow(dead_code))]
 pub fn dropped_total() -> u64 {
@@ -309,7 +304,7 @@ pub fn dropped_total() -> u64 {
 /// The FIFO itself, for tests that drive it without the controller.
 #[cfg(lazyos_tests)]
 pub fn with_fifo<R>(body: impl FnOnce(&mut Fifo) -> R) -> R {
-    x86_64::instructions::interrupts::without_interrupts(|| body(&mut FIFO.lock()))
+    crate::arch::irq::without(|| body(&mut FIFO.lock()))
 }
 
 /// Test hook: mark the FIFO as holding bytes (after [`with_fifo`] filled it).

@@ -37,6 +37,7 @@ mod input;
 #[allow(dead_code)] // Kernel-side fabric; the native syscall surface landed in #69.
 mod ipc;
 mod klog;
+mod latency;
 mod limits;
 mod mem;
 mod mux;
@@ -89,7 +90,7 @@ entry_point!(kernel_main, config = &CONFIG);
 fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     // No IDT until `arch::init`: an interrupt taken now triple-faults (found on
     // the retired AMD NUC: docs/compat/hardware.md).
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     // The per-CPU area first of all: everything below (including `fs::init`,
     // which runs before `arch::init`) reads `task::current()` through `%gs`
     // (`arch::percpu`; single-threaded boot, so publishing needs no locks).
@@ -371,8 +372,8 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial_println!("LazyOS: scheduler started (Tab switches focus)");
     // The APs take tasks too from here (S8.3c; a `LAZYOS_SMP=1` kernel).
     arch::smp::start_aps();
-    crate::arch::irq_window::arm();
-    x86_64::instructions::interrupts::enable();
+    crate::latency::window::arm();
+    crate::arch::irq::enable();
 
     // The kernel task becomes the terminal multiplexer.
     mux::run();
@@ -390,8 +391,8 @@ fn panic(info: &PanicInfo) -> ! {
 
 /// Halt the CPU forever. QEMU keeps running, so screenshots can still be taken.
 pub(crate) fn halt() -> ! {
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     loop {
-        x86_64::instructions::hlt();
+        crate::arch::irq::halt();
     }
 }

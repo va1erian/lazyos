@@ -101,7 +101,7 @@ pub fn map_write_combining(va: u64, len: u64) -> Result<u64, &'static str> {
     for page in 0..pages {
         leaf(va + page * FRAME_SIZE)?;
     }
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let pat = crate::arch::msr::read(IA32_PAT);
         let shift = WC_ENTRY * 8;
         let wanted = (pat & !(0xFF << shift)) | (PAT_WC << shift);

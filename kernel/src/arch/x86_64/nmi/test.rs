@@ -73,7 +73,7 @@ fn nested_round() -> Outcome {
     crate::arch::lapic::send_nmi(crate::arch::lapic::id());
     // SAFETY: reads the TSC; no memory or privilege effects.
     let started = unsafe { core::arch::x86_64::_rdtsc() };
-    let bound = crate::arch::clock::cycles_per_tick();
+    let bound = crate::arch::time::cycles_per_tick();
     while super::NESTED.load(Ordering::Acquire) == before {
         // SAFETY: as above.
         if unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(started) > bound {

@@ -31,7 +31,7 @@ pub fn new_user_table() -> Option<PhysAddr> {
 
 /// Map a page into a specific page table.
 ///
-/// Each page is a poll point (`arch::irq_window`): a screen-sized shared
+/// Each page is a poll point (`latency::window`): a screen-sized shared
 /// buffer is hundreds of them in one syscall.
 pub fn map_page_in(table: PhysAddr, virt: VirtAddr, phys: PhysAddr, flags: PageTableFlags) -> bool {
     match try_map_page_in(table, virt, phys, flags) {
@@ -52,7 +52,7 @@ pub fn try_map_page_in(
     phys: PhysAddr,
     flags: PageTableFlags,
 ) -> Result<(), MapToError<Size4KiB>> {
-    crate::arch::irq_window::poll_point();
+    crate::latency::window::poll_point();
     let offset = physical_offset();
     let table_virt = phys_to_virt(table);
     // Safety: `table` is a PML4 frame we own.
@@ -137,7 +137,7 @@ pub fn switch_to(table: PhysAddr) {
     // `T` has left `T`, and (no PCID) its cached walks of `T` with it, which
     // is what lets `free_user_table` check no other CPU still runs on a
     // table it frees.
-    crate::arch::percpu::current()
+    crate::arch::cpu::local()
         .cr3
         .store(table.as_u64(), core::sync::atomic::Ordering::Release);
 }
@@ -180,7 +180,7 @@ pub fn user_table_frame_count(table: PhysAddr) -> usize {
 /// # Safety
 /// `phys` must be a page table of `level`.
 pub(super) unsafe fn count_leaves(phys: u64, level: u8) -> usize {
-    crate::arch::irq_window::poll_point();
+    crate::latency::window::poll_point();
     let mut count = 0;
     let entries = entry_table(PhysAddr::new(phys));
     for i in 0..512 {
@@ -273,8 +273,8 @@ pub fn free_user_table(table: PhysAddr) -> usize {
 /// # Safety
 /// `phys` must be a page table of `level` that no other address space uses.
 pub(super) unsafe fn free_table(phys: u64, level: u8) -> usize {
-    // A large address space is thousands of frames (`arch::irq_window`).
-    crate::arch::irq_window::poll_point();
+    // A large address space is thousands of frames (`latency::window`).
+    crate::latency::window::poll_point();
     let mut released = 0;
     let entries = entry_table(PhysAddr::new(phys));
     for i in 0..512 {

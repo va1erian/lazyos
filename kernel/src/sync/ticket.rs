@@ -10,7 +10,6 @@
 //! CPU is panicking (`smp::serve_pending`). A wait longer than the caller's
 //! bound is a lock that will never be released, and calls its `timeout`.
 
-use core::arch::x86_64::_rdtsc;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 pub struct TicketLock {
@@ -49,15 +48,15 @@ impl TicketLock {
     /// Spin until `ticket` is served; the cycles it took.
     #[cold]
     fn wait_for(&self, ticket: u32, bound: u64, timeout: impl Fn(u32) -> !) -> u64 {
-        let started = rdtsc();
+        let started = crate::arch::time::cycles();
         while self.serving.load(Ordering::Acquire) != ticket {
             crate::arch::smp::serve_pending();
-            if bound != 0 && rdtsc().wrapping_sub(started) > bound {
+            if bound != 0 && crate::arch::time::cycles().wrapping_sub(started) > bound {
                 timeout(self.holder());
             }
             core::hint::spin_loop();
         }
-        rdtsc().wrapping_sub(started).max(1)
+        crate::arch::time::cycles().wrapping_sub(started).max(1)
     }
 
     /// Drop the lock (its holder only).
@@ -82,10 +81,4 @@ impl TicketLock {
             .load(Ordering::Acquire)
             .wrapping_sub(self.serving.load(Ordering::Acquire))
     }
-}
-
-/// The TSC read.
-fn rdtsc() -> u64 {
-    // SAFETY: reads the CPU's TSC; no memory or privilege effects.
-    unsafe { _rdtsc() }
 }

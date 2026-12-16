@@ -192,7 +192,7 @@ pub fn soak_cow_fork_churn() -> Result<(), String> {
     /// the loop is expected to take well under a second even under TCG.
     const MAX_CYCLES: u64 = 200_000_000_000;
 
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let start = crate::arch::time::cycles();
     for iteration in 0..ITERATIONS {
         let parent = mem::new_user_table()
             .ok_or_else(|| format!("iteration {iteration}: new_user_table failed"))?;
@@ -240,7 +240,7 @@ pub fn soak_cow_fork_churn() -> Result<(), String> {
             );
         }
     }
-    let cycles = unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start);
+    let cycles = crate::arch::time::cycles().wrapping_sub(start);
     crate::trace::test!(
         "mem_soak_cow_fork_churn:INFO:iterations={ITERATIONS} pages={PAGES} cycles={cycles}"
     );

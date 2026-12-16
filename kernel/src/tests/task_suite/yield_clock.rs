@@ -20,7 +20,7 @@ fn fresh() {
 /// Real voluntary entries run with interrupts disabled, so a pending PIT
 /// interrupt cannot land in between and the tick counter is exact.
 fn with_irqs_off<T>(body: impl FnOnce() -> T) -> T {
-    x86_64::instructions::interrupts::without_interrupts(body)
+    crate::arch::irq::without(body)
 }
 
 /// Many real yields through the voluntary gate leave the tick counter and

@@ -205,6 +205,7 @@ impl Drop for UserStack {
 
 mod acl_suite;
 mod ahci_suite;
+pub mod arch_contract;
 mod arch_suite;
 mod block_sleep_suite;
 mod block_suite;
@@ -344,7 +345,7 @@ pub fn run() -> ! {
             crate::trace::test!("{name}:START");
             // The harness runs with interrupts off between tests; that gap is
             // not time lost to a syscall, so do not catch it up (issue #344).
-            crate::arch::clock::resync();
+            crate::arch::time::resync();
             match test() {
                 Ok(()) => {
                     pass += 1;

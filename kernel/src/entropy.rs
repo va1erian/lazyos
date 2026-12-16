@@ -99,55 +99,14 @@ pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64
 }
 
 fn tsc() -> u64 {
-    // SAFETY: `rdtsc` is unprivileged, has no memory operands and no
-    // preconditions on x86_64.
-    unsafe { core::arch::x86_64::_rdtsc() }
-}
-
-/// Whether CPUID advertises RDRAND (leaf 1 ECX bit 30).
-fn has_rdrand() -> bool {
-    core::arch::x86_64::__cpuid(1).ecx & (1 << 30) != 0
-}
-
-/// Whether CPUID advertises RDSEED (leaf 7 EBX bit 18).
-fn has_rdseed() -> bool {
-    // Leaf 7 is only queried after leaf 0 confirms it is supported.
-    core::arch::x86_64::__cpuid(0).eax >= 7
-        && core::arch::x86_64::__cpuid_count(7, 0).ebx & (1 << 18) != 0
-}
-
-/// One hardware random word, or `None` when the unit is absent or keeps
-/// reporting failure over a bounded number of retries.
-fn hardware_word(rdseed: bool, rdrand: bool) -> Option<u64> {
-    let mut value = 0u64;
-    if rdseed {
-        for _ in 0..10 {
-            // SAFETY: CPUID reported RDSEED; the intrinsic writes one word
-            // through a valid `&mut u64`.
-            if unsafe { core::arch::x86_64::_rdseed64_step(&mut value) } == 1 {
-                return Some(value);
-            }
-        }
-    }
-    // RDSEED can fail transiently under contention; RDRAND is the fallback.
-    if rdrand {
-        for _ in 0..10 {
-            // SAFETY: CPUID reported RDRAND; the intrinsic writes one word
-            // through a valid `&mut u64`.
-            if unsafe { core::arch::x86_64::_rdrand64_step(&mut value) } == 1 {
-                return Some(value);
-            }
-        }
-    }
-    None
+    crate::arch::time::cycles()
 }
 
 /// Gather 32 bytes of fresh entropy from hardware (when present) and jitter.
 fn gather() -> [u8; 32] {
-    let (rdseed, rdrand) = (has_rdseed(), has_rdrand());
     let mut acc = [0u64; 4];
     for slot in acc.iter_mut() {
-        if let Some(word) = hardware_word(rdseed, rdrand) {
+        if let Some(word) = crate::arch::cpu::hw_random() {
             *slot = word;
         }
     }

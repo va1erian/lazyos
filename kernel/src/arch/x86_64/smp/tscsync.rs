@@ -1,7 +1,7 @@
 //! The TSC coherence gate (docs/smp-plan.md S8.2): before an AP is allowed to
 //! go online, the BSP measures how far apart the two clocks read.
 //!
-//! The kernel keeps one monotonic stream (`arch::clock`) and reads the TSC
+//! The kernel keeps one monotonic stream (`arch::time`) and reads the TSC
 //! on whichever CPU a task happens to run; an AP whose counter sits far from
 //! the BSP's would make time jump when a task migrates. A skewed AP is
 //! refused (`HW:SMP:TSC:SKEW`, parked), never trusted: losing a core is
@@ -56,7 +56,7 @@ const WITHDRAWN: u64 = ACCEPT + 2;
 /// reports refusal (the caller halts it: a CPU nobody vouched for stays off).
 pub(super) fn ap_side(cpu: &percpu::Cpu) -> bool {
     let started = rdtsc();
-    let bound = crate::arch::clock::cycles_per_tick() * 100;
+    let bound = crate::arch::time::cycles_per_tick() * 100;
     let wait_for = |want: u64| -> bool {
         while cpu.ipi.sy_state.load(Ordering::Acquire) != want {
             if rdtsc().wrapping_sub(started) > bound {

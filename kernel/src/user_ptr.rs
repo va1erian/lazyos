@@ -200,7 +200,7 @@ pub fn try_bytes<'a>(addr: u64, len: usize) -> Result<&'a [u8], Fault> {
     Ok(unsafe { core::slice::from_raw_parts(addr as *const u8, len) })
 }
 
-/// Bytes one copy moves between two poll points (`arch::irq_window`): a
+/// Bytes one copy moves between two poll points (`latency::window`): a
 /// megabyte copy is a few hundred microseconds on hardware, far more under
 /// emulation, all with interrupts off.
 const COPY_PIECE: usize = 64 * 1024;
@@ -225,7 +225,7 @@ pub fn try_bytes_mut<'a>(addr: u64, len: usize) -> Result<&'a mut [u8], Fault> {
 pub fn try_copy_to(addr: u64, src: &[u8]) -> Result<(), Fault> {
     check(addr, src.len(), true)?;
     for (index, piece) in src.chunks(COPY_PIECE).enumerate() {
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
         let at = addr + (index * COPY_PIECE) as u64;
         // Safety: `check` proved `addr..addr + src.len()` is writable user
         // memory in the active address space, and a window never switches
@@ -253,7 +253,7 @@ pub fn try_read_vec(addr: u64, len: usize) -> Result<Vec<u8>, ReadVecError> {
     copy.try_reserve_exact(len)
         .map_err(|_| ReadVecError::NoMemory)?;
     for piece in source.chunks(COPY_PIECE) {
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
         copy.extend_from_slice(piece);
     }
     Ok(copy)

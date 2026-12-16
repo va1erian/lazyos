@@ -65,7 +65,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 
 use super::{idle, oncpu, Task, KERNEL_TASK, MAX_TASKS, TASKS};
-use crate::arch::percpu::{self, MAX_CPUS};
+use crate::arch::cpu::{self, MAX_CPUS};
 
 /// Per CPU: up to four slots to place at its next preemption point, 16 bits
 /// each, [`EMPTY`] where free.
@@ -119,7 +119,7 @@ pub fn counts() -> (u64, u64, u64) {
 
 /// This CPU's area index.
 fn me() -> usize {
-    percpu::current().index() as usize
+    cpu::id() as usize
 }
 
 /// Whether CPU `cpu` may run `slot` at all.
@@ -168,7 +168,7 @@ fn choose(tasks: &[Option<Task>; MAX_TASKS], woken: usize) -> Option<usize> {
         if cpu == me || !idle::scheduling(cpu) || !may_run(woken, cpu) {
             continue;
         }
-        let Some(area) = percpu::area(cpu) else {
+        let Some(area) = cpu::area(cpu) else {
             continue;
         };
         if area.preempt.need_resched.load(Ordering::Relaxed) {
@@ -204,7 +204,7 @@ fn remember(slot: usize) -> bool {
     // A task this CPU may not run gains nothing from waiting for it.
     let partner = PARTNER[cpu].load(Ordering::Relaxed) && may_run(slot, cpu);
     if word == u64::MAX {
-        SINCE[cpu].store(crate::arch::clock::monotonic_ns(), Ordering::Relaxed);
+        SINCE[cpu].store(crate::arch::time::monotonic_ns(), Ordering::Relaxed);
         GRACED[cpu].store(partner, Ordering::Relaxed);
     } else if !partner {
         GRACED[cpu].store(false, Ordering::Relaxed);
@@ -261,7 +261,7 @@ fn window_closed(keeper: usize, since: u64) {
     let (Some(until), Some(streak)) = (DENIED_UNTIL.get(keeper), STREAK.get(keeper)) else {
         return;
     };
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     let score = streak.load(Ordering::Relaxed);
     if now.saturating_sub(since) <= MISS_NS {
         // In time: the score decays by one, so a waker that misses as
@@ -298,7 +298,7 @@ pub(crate) fn flush_after_syscall() {
         return;
     }
     if GRACED[cpu].load(Ordering::Relaxed) {
-        let now = crate::arch::clock::monotonic_ns();
+        let now = crate::arch::time::monotonic_ns();
         let young = now.saturating_sub(SINCE[cpu].load(Ordering::Relaxed)) < GRACE_NS;
         let waker = super::current();
         let allowed = || {
@@ -327,7 +327,7 @@ fn keep(cpu: usize, waker: usize) {
 /// body), so no interrupt's wake is counted as a partner's and the task
 /// cannot move to another CPU between setting the mark and clearing it.
 pub(crate) fn partner_wakes<R>(wake: impl FnOnce() -> R) -> R {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mark = &PARTNER[me()];
         let outer = mark.swap(true, Ordering::Relaxed);
         let result = wake();
@@ -373,7 +373,7 @@ pub fn denied_for(slot: usize) -> u64 {
     DENIED_UNTIL.get(slot).map_or(0, |until| {
         until
             .load(Ordering::Relaxed)
-            .saturating_sub(crate::arch::clock::monotonic_ns())
+            .saturating_sub(crate::arch::time::monotonic_ns())
     })
 }
 
@@ -396,7 +396,7 @@ fn kick(cpu: usize) {
     if !idle::scheduling(cpu) {
         return;
     }
-    if let Some(area) = percpu::area(cpu) {
+    if let Some(area) = cpu::area(cpu) {
         #[cfg(lazyos_perf)]
         KICKS.fetch_add(1, Ordering::Relaxed);
         area.preempt.need_resched.store(true, Ordering::Relaxed);

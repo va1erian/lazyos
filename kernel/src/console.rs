@@ -168,7 +168,7 @@ pub fn framebuffer_span() -> Option<(u64, u64)> {
 /// The framebuffer the console draws on now (`(base, byte length)`): the
 /// firmware's, or the one the last mode switch made.
 pub fn current_framebuffer_span() -> Option<(u64, u64)> {
-    let current = x86_64::instructions::interrupts::without_interrupts(|| *CURRENT.lock());
+    let current = crate::arch::irq::without(|| *CURRENT.lock());
     current
         .or_else(|| RAW.get().copied())
         .map(|(base, info)| (base as u64, info.byte_len as u64))
@@ -193,7 +193,7 @@ pub fn panic_framebuffer() -> Option<Framebuffer> {
 pub fn switch_mode<E>(
     switch: impl FnOnce() -> Result<(usize, FrameBufferInfo), E>,
 ) -> Result<FrameBufferInfo, E> {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut guard = CONSOLE.lock();
         let scale = guard.as_ref().map_or(1, |console| console.scale);
         let (base, info) = switch()?;
@@ -206,7 +206,7 @@ pub fn switch_mode<E>(
 /// Draw text at `scale` from now on; the screen is cleared so no line mixes
 /// two sizes.
 pub fn set_scale(scale: usize) {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         if let Some(console) = CONSOLE.lock().as_mut() {
             if console.scale != scale.max(1) {
                 console.scale = scale.max(1);
@@ -220,9 +220,7 @@ pub fn set_scale(scale: usize) {
 /// The console's current scale (a test reads it to restore it).
 #[cfg(lazyos_tests)]
 pub fn scale() -> usize {
-    x86_64::instructions::interrupts::without_interrupts(|| {
-        CONSOLE.lock().as_ref().map_or(1, |console| console.scale)
-    })
+    crate::arch::irq::without(|| CONSOLE.lock().as_ref().map_or(1, |console| console.scale))
 }
 
 /// Whether the console lock is held right now (the NMI hang report, issue #382).
@@ -240,9 +238,7 @@ pub fn locked() -> bool {
 /// so the mux never ran again to release it. Holding it with interrupts off
 /// everywhere makes a preempted holder impossible on this single CPU.
 pub fn with_framebuffer<R>(f: impl FnOnce(&mut Framebuffer) -> R) -> Option<R> {
-    x86_64::instructions::interrupts::without_interrupts(|| {
-        CONSOLE.lock().as_mut().map(|console| f(&mut console.fb))
-    })
+    crate::arch::irq::without(|| CONSOLE.lock().as_mut().map(|console| f(&mut console.fb)))
 }
 
 /// [`with_framebuffer`] on the logical screen (`display::logical`): a view
@@ -284,7 +280,7 @@ pub fn clear_outside_logical() {
 #[cfg(lazyos_tests)]
 pub fn write_for_test(text: &str) {
     use fmt::Write as _;
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         if let Some(console) = CONSOLE.lock().as_mut() {
             let _ = console.write_str(text);
         }

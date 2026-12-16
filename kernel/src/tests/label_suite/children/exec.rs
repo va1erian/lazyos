@@ -132,7 +132,7 @@ fn find_event(wanted: impl Fn(&audit::AuditEvent) -> bool) -> Option<audit::Audi
 pub fn child_label_real_execve() -> Result<(), String> {
     fresh_children()?;
     task::set_blocked(false);
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         // The labels and the binding, as `pkgd` loads them.
         let app = labels::intern(APP).map_err(|_| "intern the app")?;
         let other = labels::intern(OTHER).map_err(|_| "intern the other app")?;

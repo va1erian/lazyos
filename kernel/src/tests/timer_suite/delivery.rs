@@ -31,12 +31,10 @@ fn busy_ms(reference: Option<RefClock>, ms: u64) {
         }
         return;
     }
-    let per_ms = crate::arch::clock::cycles_per_tick() / 10;
-    // SAFETY: `rdtsc` only reads the time-stamp counter.
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let per_ms = crate::arch::time::cycles_per_tick() / 10;
+    let start = crate::arch::time::cycles();
     for _ in 0..SPINS {
-        // SAFETY: as above.
-        if per_ms != 0 && unsafe { core::arch::x86_64::_rdtsc() } - start >= ms * per_ms {
+        if per_ms != 0 && crate::arch::time::cycles() - start >= ms * per_ms {
             return;
         }
         core::hint::spin_loop();
@@ -92,8 +90,7 @@ pub fn mask_stops_the_tick() -> Result<(), String> {
         busy_ms(reference, 100);
         let after = task::ticks();
         check!(after == before, "{} ticks while masked", after - before);
-        // SAFETY: `rdtsc` only reads the time-stamp counter.
-        let unmasked_at = unsafe { core::arch::x86_64::_rdtsc() };
+        let unmasked_at = crate::arch::time::cycles();
         irqchip::set_masked(0, false);
         check!(!irqchip::is_masked(0), "line 0 does not read back open");
         check!(wait_tick(after), "no tick after unmasking");
@@ -101,8 +98,8 @@ pub fn mask_stops_the_tick() -> Result<(), String> {
         // Only the time since the unmask may be counted (TCG can deliver the
         // first tick late), never the ten masked periods.
         // SAFETY: as above.
-        let since = unsafe { core::arch::x86_64::_rdtsc() } - unmasked_at;
-        let periods = since / crate::arch::clock::cycles_per_tick().max(1);
+        let since = crate::arch::time::cycles() - unmasked_at;
+        let periods = since / crate::arch::time::cycles_per_tick().max(1);
         check!(
             moved <= periods + 2 && moved < 10,
             "unmasking counted {moved} ticks, {periods} periods after the unmask"

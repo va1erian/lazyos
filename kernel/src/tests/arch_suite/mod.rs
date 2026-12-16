@@ -111,9 +111,9 @@ fn with_irqs_on_masked<R>(f: impl FnOnce() -> R) -> R {
         outb(0x21, 0xFF);
         outb(0xA1, 0xFF);
     }
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let result = f();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     // Safety: restores the masks read above.
     unsafe {
         outb(0x21, m1);
@@ -132,9 +132,9 @@ pub fn irq_shared_locks_disable_interrupts() -> Result<(), String> {
     let _ = harness::take_critical_stats();
     let restored = with_irqs_on_masked(|| {
         let _ = crate::task::live(0);
-        let after_live = x86_64::instructions::interrupts::are_enabled();
+        let after_live = crate::arch::irq::enabled();
         let _ = crate::input::mouse::take_moved();
-        let after_mouse = x86_64::instructions::interrupts::are_enabled();
+        let after_mouse = crate::arch::irq::enabled();
         after_live && after_mouse
     });
     let (checks, irqs_on) = harness::take_critical_stats();
@@ -147,7 +147,7 @@ pub fn irq_shared_locks_disable_interrupts() -> Result<(), String> {
     // With interrupts already off the helpers must leave them off.
     let _ = crate::task::live(0);
     check!(
-        !x86_64::instructions::interrupts::are_enabled(),
+        !crate::arch::irq::enabled(),
         "task::live enabled interrupts for an IF=0 caller"
     );
     let _ = harness::take_critical_stats();
@@ -165,7 +165,7 @@ pub fn soak_irq_shared_locks() -> Result<(), String> {
         for round in 0..ROUNDS {
             let _ = crate::task::live((round as usize) % crate::task::MAX_TASKS);
             let _ = crate::input::mouse::take_moved();
-            if !x86_64::instructions::interrupts::are_enabled() {
+            if !crate::arch::irq::enabled() {
                 lost += 1;
             }
         }

@@ -10,7 +10,7 @@ use super::smp_tlb_suite::{
     VA,
 };
 use super::*;
-use crate::arch::{percpu, smp};
+use crate::arch::{cpu, smp};
 use crate::mem::vma::Prot;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
@@ -28,8 +28,7 @@ const TABLE_ROUNDS: u64 = if option_env!("LAZYOS_SMP_SOAK").is_some() {
 
 /// The AP's store probe: write a fresh value at `va`; 1 if it faulted.
 fn job_write(va: u64) -> u64 {
-    // SAFETY: reads the TSC; no memory or privilege effects.
-    let value = unsafe { core::arch::x86_64::_rdtsc() };
+    let value = crate::arch::time::cycles();
     u64::from(crate::arch::probe::write_faults(va, value))
 }
 
@@ -174,7 +173,7 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
     }
     let boot = crate::mem::boot_table().as_u64();
     for &ap in &aps {
-        let cr3 = percpu::area(ap).map_or(0, |c| c.cr3.load(Ordering::Acquire));
+        let cr3 = cpu::area(ap).map_or(0, |c| c.cr3.load(Ordering::Acquire));
         check!(
             cr3 == boot,
             "idle AP {ap} sits on {cr3:#x}, not the boot table"

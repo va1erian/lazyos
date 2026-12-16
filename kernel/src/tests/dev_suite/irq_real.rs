@@ -200,14 +200,14 @@ fn drive(
         irqchip::set_masked(line, true);
     }
     let before = route.raised();
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     for _ in 0..1_000_000 {
         if route.raised() != before {
             break;
         }
         core::hint::spin_loop();
     }
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     for (line, was) in quiet.into_iter().zip(saved) {
         irqchip::set_masked(line, was);
     }

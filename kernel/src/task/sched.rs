@@ -294,7 +294,7 @@ pub(super) fn expire_deadlines(tasks: &mut [Option<Task>; MAX_TASKS], now: u64) 
 /// with the task table held: the queue lock nests inside it.
 pub(super) fn rearm_event_timer() {
     let timers = super::timerq::TIMERS.lock();
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     crate::arch::event_timer::program(next_event(timers.peek()), now);
 }
 
@@ -349,7 +349,7 @@ pub(super) fn pick_next_best(tasks: &[Option<Task>; MAX_TASKS], cur: usize) -> O
     if super::idle::held_back() {
         return None;
     }
-    let boot_cpu = crate::arch::percpu::current().index() == 0;
+    let boot_cpu = crate::arch::cpu::id() == 0;
     for rank in (0..PriorityClass::ALL.len()).rev() {
         let mut best: Option<(u64, usize, usize)> = None;
         for slot in runq::runnable(rank).iter() {

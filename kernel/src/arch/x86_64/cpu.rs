@@ -12,6 +12,22 @@
 //! kernel stays on `FXSAVE` and programs see no `OSXSAVE`, as before.
 //! AVX-512 and the other components stay off: nothing saves their state.
 
+pub use super::hwrand::hw_random;
+pub use super::percpu::{area, Cpu, MAX_CPUS};
+
+/// S3: this CPU's own state (`docs/arch-abstraction-plan.md`, section 3.2).
+/// A shared reference, valid only on the CPU that fetched it: a task that
+/// can migrate fetches it again after a park. On x86-64, one `gs:[0]` load.
+#[inline(always)]
+pub fn local() -> &'static Cpu {
+    super::percpu::current()
+}
+
+/// S3: this CPU's index, 0 on the boot CPU and below [`MAX_CPUS`].
+#[inline(always)]
+pub fn id() -> u32 {
+    local().index()
+}
 use core::arch::x86_64::{__cpuid, __cpuid_count};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr4, Cr4Flags};

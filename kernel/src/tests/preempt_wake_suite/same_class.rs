@@ -30,7 +30,7 @@ const WINDOW_NS: u64 = 1_000_000_000;
 fn hog(index: usize) -> ! {
     // Like user code: interrupts on, no lock held, so the tick and the
     // deadline timer's preemption point can take the CPU at any instruction.
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     loop {
         HOG[index].fetch_add(1, Ordering::Relaxed);
         core::hint::spin_loop();
@@ -52,9 +52,9 @@ extern "C" fn waker() -> ! {
             THREAD_QUEUE.wait(me, None);
             continue;
         }
-        let deadline = crate::arch::clock::monotonic_ns() + SLEEP_NS;
+        let deadline = crate::arch::time::monotonic_ns() + SLEEP_NS;
         task::wait_sleep_ns(deadline);
-        let late = crate::arch::clock::monotonic_ns().saturating_sub(deadline);
+        let late = crate::arch::time::monotonic_ns().saturating_sub(deadline);
         LATE_SUM.fetch_add(late, Ordering::Relaxed);
         LATE_MAX.fetch_max(late, Ordering::Relaxed);
         WAKES.fetch_add(1, Ordering::Relaxed);
@@ -80,18 +80,18 @@ pub fn same_class_wake_bounded() -> Result<(), String> {
     ];
     // Let everything start, then measure one window while the kernel task
     // (Interactive, so it preempts the threads when its sleep ends) sleeps.
-    task::idle_ns(crate::arch::clock::monotonic_ns() + 50_000_000);
+    task::idle_ns(crate::arch::time::monotonic_ns() + 50_000_000);
     let hogs = [
         HOG[0].load(Ordering::Relaxed),
         HOG[1].load(Ordering::Relaxed),
     ];
     let wakes = WAKES.load(Ordering::Relaxed);
     let switches = task::context_switches();
-    let started = crate::arch::clock::monotonic_ns();
+    let started = crate::arch::time::monotonic_ns();
     task::idle_ns(started + WINDOW_NS);
     // `idle_ns` returns with interrupts on; the harness runs with them off.
-    x86_64::instructions::interrupts::disable();
-    let elapsed = crate::arch::clock::monotonic_ns() - started;
+    crate::arch::irq::disable();
+    let elapsed = crate::arch::time::monotonic_ns() - started;
     let hogs = [
         HOG[0].load(Ordering::Relaxed) - hogs[0],
         HOG[1].load(Ordering::Relaxed) - hogs[1],

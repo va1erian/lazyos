@@ -16,7 +16,7 @@ use super::*;
 /// only delivers interrupts at translation-block boundaries, which hid the
 /// window; under KVM it hung the xui sysmon boot within ~100 s.
 pub fn live(index: usize) -> bool {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         #[cfg(lazyos_tests)]
         harness::note_critical_section();
         TASKS.lock().get(index).is_some_and(|task| {

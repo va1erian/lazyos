@@ -243,7 +243,7 @@ pub fn exec_wakes_siblings_parked_elsewhere() -> Result<(), String> {
     let (leader, threads) = process_of(parent, 2)?;
     let (parked, done) = (threads[0], threads[1]);
     let pml4 = task::harness::pml4(leader).ok_or("no address space")?;
-    let other = crate::arch::percpu::current().index() as usize + 1;
+    let other = crate::arch::cpu::id() as usize + 1;
     QUEUE.park(parked, None);
     oncpu::set_for_test(parked, Some(other));
     task::harness::finish(done, 0);

@@ -197,7 +197,7 @@ pub fn init() {
         serial_println!("HW:SMP:CPUS=1");
         return;
     }
-    if super::clock::cycles_per_tick() == 0 {
+    if super::time::cycles_per_tick() == 0 {
         // Every bring-up wait (INIT-SIPI, the online poll) is timed on it.
         serial_println!("HW:SMP:CPUS=1 (the TSC is not calibrated: no time base)");
         CPUS.store(1, Ordering::Relaxed);
@@ -243,7 +243,7 @@ pub fn bring_up(count: usize) {
         return;
     };
     let bsp = lapic::id();
-    let cycles_per_tick = super::clock::cycles_per_tick();
+    let cycles_per_tick = super::time::cycles_per_tick();
     if cycles_per_tick == 0 {
         serial_println!(
             "HW:SMP:CPUS={} (no time base for the bring-up)",
@@ -318,7 +318,7 @@ fn entry_latency(index: usize) -> u64 {
 /// (a 10 ms tick is `cycles_per_tick`). Above it, time would visibly jump
 /// when a task changes CPU.
 fn tsc_tolerance() -> u64 {
-    super::clock::cycles_per_tick() / 200
+    super::time::cycles_per_tick() / 200
 }
 
 /// Busy-wait `cycles` (boot code with interrupts off: no tick, no window).
@@ -336,7 +336,7 @@ fn spin_loop() {
 
 /// The TSC read (`_rdtsc` is `unsafe`: a TSC-affecting SDE session could
 /// skew it; the kernel accepts that for its serial diagnostics and its
-/// clocks, as `arch::clock` does).
+/// clocks, as `arch::time` does).
 #[inline]
 fn rdtsc() -> u64 {
     // SAFETY: reads the CPU's TSC; no memory or privilege effects.

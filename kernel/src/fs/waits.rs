@@ -76,9 +76,9 @@ pub fn lock<T>(which: Lock, mutex: &YieldMutex<T>) -> YieldGuard<'_, T> {
             holder,
         )
     });
-    let start = crate::arch::clock::monotonic_ns();
+    let start = crate::arch::time::monotonic_ns();
     let guard = mutex.lock();
-    let waited = crate::arch::clock::monotonic_ns().saturating_sub(start);
+    let waited = crate::arch::time::monotonic_ns().saturating_sub(start);
     note(which, waited, names);
     guard
 }

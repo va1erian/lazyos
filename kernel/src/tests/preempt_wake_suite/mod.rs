@@ -146,7 +146,7 @@ pub fn wake_rules() -> Result<(), String> {
     // real selection and replace the staged slice.
     task::harness::set_pass(me, 5000);
     task::harness::set_pass(peer, 0);
-    let woke = x86_64::instructions::interrupts::without_interrupts(|| {
+    let woke = crate::arch::irq::without(|| {
         task::harness::fresh_slice();
         wake(peer)
     });
@@ -165,7 +165,7 @@ pub fn wake_rules() -> Result<(), String> {
     // Deserving, slice used up: preempts now.
     task::harness::set_pass(me, 5000);
     task::harness::set_pass(peer, 0);
-    let woke = x86_64::instructions::interrupts::without_interrupts(|| {
+    let woke = crate::arch::irq::without(|| {
         task::harness::expire_slice();
         wake(peer)
     });
@@ -224,11 +224,9 @@ pub fn wake_rules() -> Result<(), String> {
 pub fn wake_yield_soak() -> Result<(), String> {
     const ROUNDS: u64 = 100_000;
     fresh();
-    let slot = x86_64::instructions::interrupts::without_interrupts(|| {
-        start_thread(counter, PriorityClass::Realtime)
-    })?;
+    let slot = crate::arch::irq::without(|| start_thread(counter, PriorityClass::Realtime))?;
     let start_runs = RUNS.load(Ordering::Relaxed);
-    let started = crate::perf::rdtsc();
+    let started = crate::arch::time::cycles();
     for round in 0..ROUNDS {
         check!(
             THREAD_QUEUE.notify_one() == 1,
@@ -249,7 +247,7 @@ pub fn wake_yield_soak() -> Result<(), String> {
             THREAD_QUEUE.len()
         );
     }
-    let cycles = crate::perf::rdtsc().wrapping_sub(started);
+    let cycles = crate::arch::time::cycles().wrapping_sub(started);
     crate::trace::test!(
         "task_preempt_wake_yield_soak:INFO:rounds={ROUNDS} cycles_per_round={}",
         cycles / ROUNDS
@@ -270,19 +268,18 @@ pub fn wake_yield_soak() -> Result<(), String> {
         // Past its minimum slice, so the pick rule alone decides. Interrupts
         // stay off from the staging to the preemption point: a tick in
         // between would make the selection itself.
-        let (deserves, requested, ran) =
-            x86_64::instructions::interrupts::without_interrupts(|| {
-                task::harness::expire_slice();
-                THREAD_QUEUE.notify_one();
-                let deserves = task::harness::next_runnable() == slot;
-                let requested = task::resched_pending();
-                task::preempt_point();
-                (
-                    deserves,
-                    requested,
-                    RUNS.load(Ordering::Relaxed) == base + round + 1,
-                )
-            });
+        let (deserves, requested, ran) = crate::arch::irq::without(|| {
+            task::harness::expire_slice();
+            THREAD_QUEUE.notify_one();
+            let deserves = task::harness::next_runnable() == slot;
+            let requested = task::resched_pending();
+            task::preempt_point();
+            (
+                deserves,
+                requested,
+                RUNS.load(Ordering::Relaxed) == base + round + 1,
+            )
+        });
         check!(
             requested == deserves,
             "round {round}: request {requested} for a peer at pass {:?}, kernel at {:?}",

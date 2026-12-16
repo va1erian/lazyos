@@ -483,13 +483,10 @@ fn park(queue: &WaitQueue, deadline: u64) {
     if test_clock::parked() {
         return;
     }
-    let enabled = x86_64::instructions::interrupts::are_enabled();
-    x86_64::instructions::interrupts::disable();
+    let mask = crate::arch::irq::save();
     let ticks = deadline.saturating_sub(test_clock::offset());
     if queue.wait(task::current(), Some(ticks)) == WakeReason::Interrupted {
         task::nap();
     }
-    if enabled {
-        x86_64::instructions::interrupts::enable();
-    }
+    crate::arch::irq::restore(mask);
 }

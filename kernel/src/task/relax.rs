@@ -27,7 +27,6 @@
 //! fetching and completing requests) never takes one of these locks.
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use x86_64::instructions::interrupts;
 
 use super::TASKS;
 
@@ -78,11 +77,10 @@ fn may_park() -> bool {
 /// a killed contender that kept spinning would starve the holder just the
 /// same.
 fn park() {
-    let enabled = interrupts::are_enabled();
-    interrupts::disable();
+    let mask = crate::arch::irq::save();
     let me = super::current();
     PARKS.fetch_add(1, Ordering::Relaxed);
-    let deadline = crate::arch::clock::monotonic_ns().saturating_add(PARK_NS);
+    let deadline = crate::arch::time::monotonic_ns().saturating_add(PARK_NS);
     super::block_task(me, super::WaitKind::Sleep, Some(deadline));
     super::switch::yield_now();
     // Picked again before the deadline (a stray wake): sleep through ticks
@@ -90,26 +88,24 @@ fn park() {
     while super::take_wake_reason(me).is_none() {
         super::nap();
     }
-    if enabled {
-        interrupts::enable();
-    }
+    crate::arch::irq::restore(mask);
 }
 
 /// The fallback where parking is impossible: give the CPU to whatever is
 /// runnable, and if picked again with the lock still held, sleep until the
 /// next interrupt so the timer can wake the parked holder.
 fn yield_and_halt() {
-    let enabled = interrupts::are_enabled();
+    let enabled = crate::arch::irq::enabled();
     super::switch::yield_now();
     // Let one interrupt in (the tick that wakes a parked holder or its
     // driver), then restore the caller's interrupt state. The entry lock
     // stays held (`halt_holding`): a contender may hold other locks here,
     // and another CPU entering meanwhile could spin on one of them while
     // this CPU waits for the entry lock to finish its turn.
-    interrupts::disable();
-    crate::arch::irqoff::paused(crate::sync::entry::halt_holding);
+    crate::arch::irq::disable();
+    crate::latency::irqoff::paused(crate::sync::entry::halt_holding);
     if enabled {
-        interrupts::enable();
+        crate::arch::irq::enable();
     }
 }
 

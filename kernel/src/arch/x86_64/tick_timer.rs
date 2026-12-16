@@ -23,7 +23,7 @@
 //! deadline (expiry and a preemption point, never a tick). Tick boundaries
 //! follow an absolute TSC schedule (`NEXT_TICK += period`), so handler
 //! latency never stretches the period; a boundary missed with interrupts off
-//! is skipped here and caught up by `clock::periods_since_last` as before.
+//! is skipped here and caught up by `time::periods_since_last` as before.
 //!
 //! Every path that consumes an expiry re-arms the timer: the tick's
 //! `timer::end_of_tick` ([`on_tick`], in `schedule` and in an interrupt
@@ -263,7 +263,7 @@ pub fn on_tick() {
     let period = PERIOD.load(Ordering::Relaxed);
     let (next, now) = (NEXT_TICK.load(Ordering::Relaxed), rdtsc());
     // One-shot countdowns may end a little early (the APIC/TSC calibration
-    // error): an eighth of a period is the slack `clock::advance` allows.
+    // error): an eighth of a period is the slack `time::advance` allows.
     if now.saturating_add(period / 8) >= next {
         NEXT_TICK.store(following_boundary(next, now, period), Ordering::Relaxed);
     }

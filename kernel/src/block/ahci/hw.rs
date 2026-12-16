@@ -53,11 +53,7 @@ impl Platform for Hw {
     fn now_ns(&self) -> u64 {
         // Bring-up runs with interrupts off, where the tick-anchored
         // monotonic clock stands still: read the TSC directly.
-        let per_tick = crate::arch::clock::cycles_per_tick();
-        if per_tick == 0 {
-            return crate::arch::clock::monotonic_ns();
-        }
-        (u128::from(crate::perf::rdtsc()) * 10_000_000 / u128::from(per_tick)) as u64
+        crate::arch::time::tsc_ns().unwrap_or_else(crate::arch::time::monotonic_ns)
     }
 
     fn relax(&self) {

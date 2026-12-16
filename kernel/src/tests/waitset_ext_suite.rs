@@ -14,7 +14,7 @@ use super::waitset_suite::{
     parcel_bytes, rig, Rig, DEADLINE, HANDLES, RAW, RETURNED_NS, TIMED_OUT, WAITS,
 };
 use super::*;
-use crate::arch::clock::monotonic_ns;
+use crate::arch::time::monotonic_ns;
 use crate::ipc::channels::{
     self, harness as chan, Error as ChannelError, FD_READY, WAIT_DEADLINE_NS, WAIT_FD,
     WAIT_FD_SHIFT,

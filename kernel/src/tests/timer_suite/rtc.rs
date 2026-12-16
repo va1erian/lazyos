@@ -68,7 +68,7 @@ pub fn tick_matches_rtc() -> Result<(), String> {
     }
     kernel_only();
     const SECONDS: i64 = 4;
-    let missed = crate::arch::clock::missed_ticks();
+    let missed = crate::arch::time::missed_ticks();
     let (ticks, _) = with_lines(&[0], || measure(SECONDS))?;
     let expected = SECONDS as u64 * HZ;
     // Caught-up periods tell a late or miscounted tick from a doubled one.
@@ -76,7 +76,7 @@ pub fn tick_matches_rtc() -> Result<(), String> {
         "timer_tick_matches_rtc:INFO:{} ticks in {SECONDS} RTC seconds ({}), {} caught up",
         ticks,
         source(),
-        crate::arch::clock::missed_ticks() - missed
+        crate::arch::time::missed_ticks() - missed
     );
     check!(
         within(ticks, expected),

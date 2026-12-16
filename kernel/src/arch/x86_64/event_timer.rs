@@ -40,7 +40,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use x86_64::structures::idt::InterruptStackFrameValue;
 
-use super::{clock, lapic, tick_timer};
+use super::{lapic, tick_timer, time};
 
 crate::arch::gsgate::irq_gate!(event_timer_gate => handler);
 
@@ -90,7 +90,7 @@ pub fn init(madt_address: Option<u64>) {
         crate::serial_println!("timer: deadline timer off (LAZYOS_EVENT_TIMER=0)");
         return;
     }
-    let per_tick = clock::cycles_per_tick();
+    let per_tick = time::cycles_per_tick();
     if per_tick == 0 {
         crate::serial_println!("timer: no deadline timer: the TSC is not calibrated");
         return;
@@ -158,7 +158,7 @@ pub fn cycles_for(ns: u64, per_tick: u64) -> u64 {
 /// current `monotonic_ns`), at least [`MIN_NS`] ahead.
 fn tsc_for(deadline: u64, now: u64) -> u64 {
     let ns = deadline.saturating_sub(now).max(MIN_NS);
-    rdtsc().saturating_add(cycles_for(ns, clock::cycles_per_tick()))
+    rdtsc().saturating_add(cycles_for(ns, time::cycles_per_tick()))
 }
 
 /// Arm the timer for `next` (monotonic ns), or stop it for `None`; `now`
@@ -229,7 +229,7 @@ extern "C" fn handler(_stack: &InterruptStackFrameValue) {
         // inside a window too).
         tick_timer::deadline_fired();
     }
-    if super::irqchip::is_masked(0) || super::irq_window::is_open() {
+    if super::irqchip::is_masked(0) || crate::latency::window::is_open() {
         return;
     }
     crate::task::expire_due();

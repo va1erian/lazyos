@@ -150,7 +150,7 @@ fn control(stage: &mut Stage, placed: &mut u8, doomed: &mut usize, last: &mut u6
     if doom_by_place(placed) {
         return false;
     }
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     if now - *last > 2_000_000 {
         *last = now;
         let task = TASK_OF[*doomed % THREADS].load(Ordering::Acquire);

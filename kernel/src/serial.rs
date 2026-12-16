@@ -220,14 +220,13 @@ impl Port {
 pub fn service() {
     let start = crate::task::ticks();
     for _ in 0..MIRROR_MAX_ROUNDS {
-        let empty =
-            x86_64::instructions::interrupts::without_interrupts(|| match port().as_mut() {
-                Some(port) => {
-                    port.tx.drain(tx::CHUNK);
-                    port.tx.is_empty()
-                }
-                None => true,
-            });
+        let empty = crate::arch::irq::without(|| match port().as_mut() {
+            Some(port) => {
+                port.tx.drain(tx::CHUNK);
+                port.tx.is_empty()
+            }
+            None => true,
+        });
         if empty || crate::task::ticks().wrapping_sub(start) >= SERVICE_TICKS {
             break;
         }
@@ -237,7 +236,7 @@ pub fn service() {
 /// Whether bytes wait in the ring beyond what the next writer will take
 /// (the kernel task's loop sleeps one tick, not many, while this holds).
 pub fn backlog() -> bool {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         port()
             .as_ref()
             .is_some_and(|port| port.tx.len() > BACKLOG_SOON)
@@ -247,9 +246,7 @@ pub fn backlog() -> bool {
 /// Bytes waiting in the ring (tests).
 #[cfg(lazyos_tests)]
 pub fn queued_len() -> usize {
-    x86_64::instructions::interrupts::without_interrupts(|| {
-        port().as_ref().map_or(0, |port| port.tx.len())
-    })
+    crate::arch::irq::without(|| port().as_ref().map_or(0, |port| port.tx.len()))
 }
 
 /// The transmit ring's own checks (kernel test suite).
@@ -404,7 +401,7 @@ fn count_dropped(bytes: usize) {
 fn cycles_in_ticks(ticks: u64) -> u64 {
     #[cfg(lazyos_tests)]
     let ticks = ticks * testhooks::WAIT_SCALE.load(Ordering::Relaxed);
-    match crate::arch::clock::cycles_per_tick() {
+    match crate::arch::time::cycles_per_tick() {
         0 => ticks * 30_000_000,
         per_tick => per_tick * ticks,
     }
@@ -414,7 +411,7 @@ fn cycles_in_ticks(ticks: u64) -> u64 {
 /// appears, until the room deadline; what is left then is dropped. Returns
 /// the queued mark after the last line taken (`end` if none was).
 fn queue_waiting(mut rest: &[u8], mut end: usize) -> usize {
-    let deadline = crate::perf::rdtsc().saturating_add(cycles_in_ticks(MIRROR_ROOM_TICKS));
+    let deadline = crate::arch::time::cycles().saturating_add(cycles_in_ticks(MIRROR_ROOM_TICKS));
     while !rest.is_empty() {
         let (len, skip) = next_chunk(rest);
         if len == 0 {
@@ -465,7 +462,7 @@ fn wait_for_room(chunk: &[u8], mut end: usize, deadline: u64) -> (usize, bool) {
         if rest.is_empty() {
             return (end, true);
         }
-        if crate::perf::rdtsc() >= deadline {
+        if crate::arch::time::cycles() >= deadline {
             break;
         }
         crate::block::iowait::breathe(crate::block::Wait::MaySleep);
@@ -478,7 +475,7 @@ fn wait_for_room(chunk: &[u8], mut end: usize, deadline: u64) -> (usize, bool) {
 /// [`MIRROR_WAIT_TICKS`] of real time (a port in back-off sends nothing, and
 /// the time, not a count of rounds, bounds the wait).
 fn wait_for_own_bytes(mark: usize) {
-    let deadline = crate::perf::rdtsc().saturating_add(cycles_in_ticks(MIRROR_WAIT_TICKS));
+    let deadline = crate::arch::time::cycles().saturating_add(cycles_in_ticks(MIRROR_WAIT_TICKS));
     loop {
         if crate::task::signal::must_unwind(crate::task::current()) {
             return;
@@ -492,7 +489,7 @@ fn wait_for_own_bytes(mark: usize) {
             }
             None => true,
         };
-        if sent || crate::perf::rdtsc() >= deadline {
+        if sent || crate::arch::time::cycles() >= deadline {
             return;
         }
         crate::block::iowait::breathe(crate::block::Wait::MaySleep);

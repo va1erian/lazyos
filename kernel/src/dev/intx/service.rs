@@ -48,7 +48,7 @@ fn service_with(now: u64, in_interrupt: bool) {
     {
         return;
     }
-    x86_64::instructions::interrupts::without_interrupts(|| run(now, raised, in_interrupt));
+    crate::arch::irq::without(|| run(now, raised, in_interrupt));
 }
 
 fn run(now: u64, raised: u64, in_interrupt: bool) {

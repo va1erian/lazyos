@@ -22,9 +22,7 @@ static STAMPS: [AtomicU64; RING] = [const { AtomicU64::new(0) }; RING];
 
 /// The CPU time-stamp counter.
 pub fn tsc() -> u64 {
-    // SAFETY: `rdtsc` reads a CPU counter; it has no memory or privilege
-    // requirements and every x86_64 CPU implements it.
-    unsafe { core::arch::x86_64::_rdtsc() }
+    crate::arch::time::cycles()
 }
 
 /// Store `stamp` in the ring and return its sequence number.

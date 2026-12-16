@@ -137,7 +137,7 @@ impl Registers {
     /// Put these registers back. The adapter is disabled while the geometry
     /// changes, as for any mode switch, then re-enabled as it was.
     fn restore(self) {
-        x86_64::instructions::interrupts::without_interrupts(|| {
+        crate::arch::irq::without(|| {
             write(REG_ENABLE, 0);
             write(REG_XRES, self.xres);
             write(REG_YRES, self.yres);
@@ -151,7 +151,7 @@ impl Registers {
 
 /// Program `width x height` at 32 bpp with the linear framebuffer on.
 fn program(width: u32, height: u32) {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         write(REG_ENABLE, 0);
         write(REG_XRES, width as u16);
         write(REG_YRES, height as u16);
@@ -194,7 +194,7 @@ pub fn find() -> Result<Adapter, ModeError> {
         return Err(ModeError::BadBar);
     }
     let vram = u64::from(read(REG_VIDEO_MEMORY_64K)) * 64 * 1024;
-    let max = x86_64::instructions::interrupts::without_interrupts(|| {
+    let max = crate::arch::irq::without(|| {
         let enable = read(REG_ENABLE);
         write(REG_ENABLE, enable | GET_CAPS);
         let max = (u32::from(read(REG_XRES)), u32::from(read(REG_YRES)));

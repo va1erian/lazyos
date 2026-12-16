@@ -6,10 +6,10 @@
 //! the last tick it saw while interrupts are off, so a device that never
 //! answered held the CPU until a four-billion-spin backstop, with every
 //! interrupt (the timer, the i8042) shut out. The deadline is now read from
-//! the TSC and the spin is a poll point (`arch::irq_window`).
+//! the TSC and the spin is a poll point (`latency::window`).
 
 use super::*;
-use crate::arch::clock;
+use crate::arch::time;
 use crate::block::iowait::{self, Expect};
 use crate::block::Wait;
 use crate::tests::irq_window_suite::{in_syscall, kernel_task_only, BOUND_US};
@@ -26,7 +26,7 @@ const SOAK_TIMEOUT_NS: u64 = 25_000_000;
 
 /// TSC nanoseconds now (the suite runs calibrated).
 fn now() -> Result<u64, String> {
-    clock::tsc_ns().ok_or_else(|| String::from("the TSC is not calibrated"))
+    time::tsc_ns().ok_or_else(|| String::from("the TSC is not calibrated"))
 }
 
 /// A device that never answers, waited for with interrupts off inside a
@@ -86,7 +86,7 @@ pub fn soak_spins_stay_bounded() -> Result<(), String> {
         let answers = round % 2 == 1;
         let (answered, _) = in_syscall(NR, || {
             iowait::wait_until(Wait::Spin, &Expect::new(), SOAK_TIMEOUT_NS, || {
-                answers && clock::tsc_ns().is_some_and(|t| t >= answer_at)
+                answers && time::tsc_ns().is_some_and(|t| t >= answer_at)
             })
         });
         let elapsed = now()? - start;

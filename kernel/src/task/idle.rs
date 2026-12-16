@@ -33,7 +33,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use x86_64::instructions::segmentation::{Segment, CS, SS};
 
 use super::{kstack::KernelStack, MAX_TASKS};
-use crate::arch::percpu::{self, MAX_CPUS};
+use crate::arch::cpu::{self, MAX_CPUS};
 
 /// Slots user tasks may occupy: the table minus one idle slot per CPU.
 pub const TASK_SLOTS: usize = MAX_TASKS - MAX_CPUS;
@@ -66,7 +66,7 @@ pub fn is_idle(slot: usize) -> bool {
 
 /// This CPU's idle slot, once [`ensure_here`] created it.
 pub fn here() -> Option<usize> {
-    let cpu = percpu::current().index() as usize;
+    let cpu = cpu::id() as usize;
     CREATED[cpu]
         .load(Ordering::Relaxed)
         .then_some(FIRST_IDLE_SLOT + cpu)
@@ -108,13 +108,13 @@ pub fn scheduling_end() -> usize {
 
 /// Whether this CPU must run no task now: an AP while the suite paused them.
 pub fn held_back() -> bool {
-    paused() && percpu::current().index() != 0
+    paused() && cpu::id() != 0
 }
 
 /// An AP's scheduler entry: run its tick while it may run tasks, stop it
 /// while it is held back (`set_ap_tick` reprograms only on a change).
 pub(super) fn ap_tick_policy() {
-    let cpu = percpu::current().index() as usize;
+    let cpu = cpu::id() as usize;
     if cpu == 0 || !scheduling(cpu) {
         return;
     }
@@ -145,7 +145,7 @@ pub(super) fn save_rsp(slot: usize, rsp: u64) {
 /// the heap cannot supply the stack: a CPU without an idle context cannot
 /// schedule.
 pub(super) fn ensure_here() {
-    let cpu = percpu::current().index() as usize;
+    let cpu = cpu::id() as usize;
     if CREATED[cpu].load(Ordering::Relaxed) {
         return;
     }
@@ -186,7 +186,7 @@ pub(super) fn ensure_here() {
 pub fn start_ap() -> ! {
     crate::sync::entry::boot_hold();
     ensure_here();
-    let cpu = percpu::current().index() as usize;
+    let cpu = cpu::id() as usize;
     super::set_current(FIRST_IDLE_SLOT + cpu);
     super::oncpu::several_cpus();
     AP_TICK[cpu].store(
@@ -207,7 +207,7 @@ pub fn pause_aps(paused: bool) {
     PAUSED.store(paused, Ordering::Relaxed);
     for cpu in 1..MAX_CPUS {
         if scheduling(cpu) {
-            if let Some(area) = percpu::area(cpu) {
+            if let Some(area) = cpu::area(cpu) {
                 area.preempt.need_resched.store(true, Ordering::Relaxed);
             }
             crate::arch::smp::kick(cpu);
@@ -241,19 +241,15 @@ extern "C" fn idle_main() -> ! {
 /// not queue for the lock behind a long holder. A gate that takes the lock
 /// (a tick, a kick, a device) or a raised `need_resched` ends it.
 fn rest() {
-    crate::arch::irqoff::close();
+    crate::latency::irqoff::close();
     crate::perf::irqoff_pause();
     super::preempt::nap_begin();
     crate::sync::entry::halt_while(|| {
-        held_back()
-            || !percpu::current()
-                .preempt
-                .need_resched
-                .load(Ordering::Relaxed)
+        held_back() || !cpu::local().preempt.need_resched.load(Ordering::Relaxed)
     });
     super::preempt::nap_end();
     crate::perf::irqoff_resume();
-    crate::arch::irqoff::resume();
+    crate::latency::irqoff::resume();
 }
 
 /// What the suite reads about the idle loop (`tests/smp_idle_suite.rs`):

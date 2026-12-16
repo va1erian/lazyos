@@ -46,7 +46,7 @@ pub(super) fn with_kernel_state_kept(
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
     task::set_blocked(false);
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         fpu::save(task::KERNEL_TASK);
         let outcome = body();
         fpu::restore(task::KERNEL_TASK);

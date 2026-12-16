@@ -64,7 +64,7 @@
 //! rule holds no spin lock, so yielding there is exactly as safe as the
 //! timer preempting it there; a syscall return holds nothing by
 //! construction. The one exception is an interrupt taken inside an interrupt
-//! window (`arch::irq_window`), which stops a syscall that may hold locks:
+//! window (`latency::window`), which stops a syscall that may hold locks:
 //! [`preempt_point`] does nothing while a window is open. The yield is the ordinary voluntary gate, so the task
 //! resumes right after it (inside its interrupt handler or at its syscall
 //! return) the next time it is picked.
@@ -82,7 +82,7 @@ use super::*;
 /// so the bodies below read as before.
 macro_rules! state {
     () => {
-        &crate::arch::percpu::current().preempt
+        &crate::arch::cpu::local().preempt
     };
 }
 
@@ -146,7 +146,7 @@ pub(super) fn note_wake(tasks: &[Option<Task>; MAX_TASKS], woken: usize, cur: us
 fn slice_left(cur: usize) -> bool {
     let state = state!();
     state.selected.load(Ordering::Relaxed) as usize != cur
-        || crate::arch::clock::monotonic_ns() < state.slice_end.load(Ordering::Relaxed)
+        || crate::arch::time::monotonic_ns() < state.slice_end.load(Ordering::Relaxed)
 }
 
 /// Defer a deserving same-class wake to the end of `cur`'s slice, keeping the
@@ -156,7 +156,7 @@ fn defer(cur: usize) -> bool {
     let due = if state.selected.load(Ordering::Relaxed) as usize == cur {
         state.slice_end.load(Ordering::Relaxed)
     } else {
-        crate::arch::clock::monotonic_ns().saturating_add(MIN_SLICE_NS)
+        crate::arch::time::monotonic_ns().saturating_add(MIN_SLICE_NS)
     }
     .max(1);
     let pending = state.deferred.load(Ordering::Relaxed);
@@ -186,7 +186,7 @@ pub fn pending() -> bool {
 /// or past its slice.
 #[cfg(lazyos_tests)]
 pub(crate) fn set_selected(slot: usize, slice_end: u64) {
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     let state = state!();
     state.selected.store(slot as u64, Ordering::Relaxed);
     state.selected_at.store(now, Ordering::Relaxed);
@@ -204,7 +204,7 @@ pub(super) fn deferred() -> Option<u64> {
 /// Whether a deferred preemption is due now.
 fn deferred_due() -> bool {
     let due = state!().deferred.load(Ordering::Relaxed);
-    due != 0 && crate::arch::clock::monotonic_ns() >= due
+    due != 0 && crate::arch::time::monotonic_ns() >= due
 }
 
 /// Give the CPU away if a wake asked for it.
@@ -225,11 +225,11 @@ pub fn syscall_return_point() {
 
 /// [`preempt_point`]'s body, placing what this CPU woke with `place`.
 fn point(place: fn()) {
-    // An interrupt taken inside an interrupt window (`arch::irq_window`)
+    // An interrupt taken inside an interrupt window (`latency::window`)
     // stopped a syscall that may hold any lock: switching there could hand
     // the CPU to a task that spins on one forever. The syscall's own return
     // is the next preemption point.
-    if crate::arch::irq_window::is_open() {
+    if crate::latency::window::is_open() {
         return;
     }
     // What this CPU woke and did not take goes elsewhere (`task::kick`).
@@ -272,7 +272,7 @@ pub(super) fn take_preempting() -> bool {
 
 /// `slot` was just selected and charged a quantum: start timing its use.
 pub(super) fn note_selected(slot: usize) {
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     let state = state!();
     state.selected_at.store(now, Ordering::Relaxed);
     state
@@ -298,7 +298,7 @@ pub(super) const MIN_CHARGE_DIV: u64 = 10;
 /// selection, keeping at least a tenth of a quantum (see the module docs).
 /// `charged_at` is the slot's [`open_charge`].
 pub(super) fn refund(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize, charged_at: u64) {
-    let used = crate::arch::clock::monotonic_ns()
+    let used = crate::arch::time::monotonic_ns()
         .saturating_sub(charged_at)
         .clamp(NS_PER_TICK / MIN_CHARGE_DIV, NS_PER_TICK);
     if let Some(task) = tasks[slot].as_mut() {
@@ -355,8 +355,8 @@ pub(super) fn take_handoff(tasks: &[Option<Task>; MAX_TASKS], cur: usize) -> Opt
 /// held (a syscall body).
 pub fn exit_cpu() -> ! {
     // The finished syscall's interrupts-off stretch ends here, for good
-    // (`arch::irqoff`): no later switch back may reopen one.
-    crate::arch::irqoff::exit();
+    // (`latency::irqoff`): no later switch back may reopen one.
+    crate::latency::irqoff::exit();
     loop {
         switch::yield_now();
         // The halt below runs with interrupts on: it ends the syscall's

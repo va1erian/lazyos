@@ -27,7 +27,7 @@ at a time.
    `without_interrupts` covers the driver sections that run from the
    preemptible kernel task). A tick therefore never interrupts a lock
    holder. Per-syscall stretches are bounded by `irq_window` poll points and
-   accounted by `arch::irqoff` per CPU.
+   accounted by `latency::irqoff` per CPU.
 2. **Never hold a lock across a park.** Parking takes the task table
    (`block_task`) and switches tasks; a lock held across it is held while
    arbitrary other kernel code runs. The one exception is the
@@ -72,7 +72,8 @@ their own syscall paths never take one.
 
 The entry paths' state — the current task slot, the preemption bookkeeping,
 the interrupts-off span, the interrupt-window flag, the Linux syscall entry
-stacks — is per CPU (`arch::percpu`), addressed through `%gs`. Per-CPU state
+stacks — is per CPU (`arch::cpu::local()`, on x86-64 the areas of
+`arch/x86_64/percpu.rs` addressed through `%gs`). Per-CPU state
 takes no lock: it is only touched by its own CPU (its owner), and the
 `percpu_suite` pins the isolation a second CPU's untouched area
 demonstrates. Machine-wide data that a future remote waker will write into

@@ -9,7 +9,6 @@
 use super::*;
 use crate::arch::io::{inb, outb};
 use crate::input::ps2::{self, Byte, Fifo, Port, FIFO_CAP};
-use x86_64::instructions::interrupts::without_interrupts;
 
 /// i8042 command: put the next data byte in the output buffer as keyboard
 /// (0xD2) or auxiliary-device (0xD3) data.
@@ -101,7 +100,7 @@ pub fn controller_bytes_collected_in_order() -> Result<(), String> {
         (Port::Keyboard, 0xE0),
         (Port::Keyboard, 0x48),
     ];
-    let collected = without_interrupts(|| -> Result<Vec<Byte>, String> {
+    let collected = crate::arch::irq::without(|| -> Result<Vec<Byte>, String> {
         for (port, value) in sent {
             inject(port, value)?;
             ps2::service();
@@ -128,7 +127,7 @@ pub fn overflow_is_counted_and_releases_held_keys() -> Result<(), String> {
     bus::open(owner).map_err(|e| format!("{e:?}"))?;
     let before = ps2::dropped_total();
     const EXTRA: usize = 37;
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         ps2::with_fifo(|fifo| {
             // 'A' pressed, then held: the hardware repeats its make code.
             for _ in 0..FIFO_CAP + EXTRA {
@@ -200,7 +199,7 @@ pub fn soak_interrupts_off_bursts_lose_nothing() -> Result<(), String> {
         // Up to 30 keystrokes (60 bytes) per round; at most four rounds
         // undecoded is 240 bus events, inside the consumer ring.
         let strokes = 1 + rng.below(30) as usize;
-        without_interrupts(|| -> Result<(), String> {
+        crate::arch::irq::without(|| -> Result<(), String> {
             for _ in 0..strokes {
                 let (make, usage) = LETTERS[rng.below(LETTERS.len() as u64) as usize];
                 for (byte, value) in [
@@ -220,7 +219,7 @@ pub fn soak_interrupts_off_bursts_lose_nothing() -> Result<(), String> {
         }
         held_back = 0;
         // Decode in interrupt-like context (interrupts off), as IRQ1 does.
-        without_interrupts(ps2::dispatch);
+        crate::arch::irq::without(ps2::dispatch);
         let records = drain_all(owner, 64)?;
         check!(
             records.iter().all(|r| r.kind == kind::KEY),
@@ -228,7 +227,7 @@ pub fn soak_interrupts_off_bursts_lose_nothing() -> Result<(), String> {
         );
         got.extend(records.iter().map(|r| (r.code, r.value)));
     }
-    without_interrupts(ps2::dispatch);
+    crate::arch::irq::without(ps2::dispatch);
     got.extend(drain_all(owner, 64)?.iter().map(|r| (r.code, r.value)));
     check!(
         ps2::dropped_total() == lost_before,

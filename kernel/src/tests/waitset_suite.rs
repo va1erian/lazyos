@@ -75,7 +75,7 @@ extern "C" fn waiter() -> ! {
             Err(ChannelError::TimedOut) => TIMED_OUT,
             Err(_) => FAILED,
         };
-        RETURNED_NS.store(crate::arch::clock::monotonic_ns(), Ordering::Relaxed);
+        RETURNED_NS.store(crate::arch::time::monotonic_ns(), Ordering::Relaxed);
         LAST.store(outcome, Ordering::Relaxed);
         WAITS.fetch_add(1, Ordering::Relaxed);
     }

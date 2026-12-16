@@ -270,7 +270,7 @@ pub fn xstate_forged_areas() -> Result<(), String> {
 pub fn xstate_fxsave_frame() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let enabled = cpu::swap_xsave_mask_for_test(0);
         let outcome = (|| {
             let xmm = [0x0123_4567_89ab_cdefu64, 0xfedc_ba98_7654_3210];

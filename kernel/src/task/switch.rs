@@ -7,7 +7,7 @@
 //! to a different task/address space, so the `mov rsp, rax` below is what
 //! actually performs the switch.
 //!
-//! A tick that lands in an interrupt window (`arch::irq_window`) goes to
+//! A tick that lands in an interrupt window (`latency::window`) goes to
 //! `window_tick` instead and resumes the interrupted stack unchanged.
 //!
 //! The second argument to `schedule` tells a real timer tick (advance the
@@ -85,7 +85,7 @@ global_asm!(
         cld
         mov rdi, rsp
         mov esi, eax
-        /* A tick inside an interrupt window (`arch::irq_window`) only counts
+        /* A tick inside an interrupt window (`latency::window`) only counts
            and acknowledges: the window may hold any lock, so `schedule`
            (which takes the task table) must not run, and nothing switches.
            The flag is this CPU's (`arch::percpu`, read through `%gs`). */
@@ -171,8 +171,8 @@ pub fn yield_now() {
     let me = super::current();
     YIELDING[me].store(true, core::sync::atomic::Ordering::Relaxed);
     // Other tasks run meanwhile: the caller's interrupts-off span ends here
-    // and, if it had one, starts again when it is picked (`arch::irqoff`).
-    crate::arch::irqoff::paused(|| {
+    // and, if it had one, starts again when it is picked (`latency::irqoff`).
+    crate::latency::irqoff::paused(|| {
         crate::perf::irqoff_pause();
         // SAFETY: `arch::idt::init` installs `yield_isr` at `YIELD_VECTOR`
         // (0x81). The gate saves a full interrupt frame and restores it with

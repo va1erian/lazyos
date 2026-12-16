@@ -95,7 +95,7 @@ static LOCKED_WITH_INTERRUPTS: AtomicU64 = AtomicU64::new(0);
 
 /// Called by every lock of the port in a test build.
 pub(super) fn note_lock() {
-    if WATCH.load(Ordering::Relaxed) && x86_64::instructions::interrupts::are_enabled() {
+    if WATCH.load(Ordering::Relaxed) && crate::arch::irq::enabled() {
         LOCKED_WITH_INTERRUPTS.fetch_add(1, Ordering::Relaxed);
     }
 }

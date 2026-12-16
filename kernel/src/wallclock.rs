@@ -12,8 +12,6 @@ use core::sync::atomic::{AtomicI64, Ordering};
 
 use spin::Once;
 
-use crate::platform::rtc;
-
 /// Wall time used when the RTC is absent or reports garbage
 /// (2026-01-01T00:00:00Z), so timestamps are still sane and monotonic.
 pub const FALLBACK_BASE: i64 = 1_767_225_600;
@@ -38,7 +36,7 @@ fn ticks() -> i64 {
 /// natural place for it. Returns whether the RTC supplied the time.
 pub fn init() -> bool {
     *INIT.call_once(|| {
-        let (base, from_rtc) = match rtc::read_unix() {
+        let (base, from_rtc) = match crate::platform::wall_clock() {
             Some(unix) => (unix, true),
             None => (FALLBACK_BASE, false),
         };
@@ -63,12 +61,12 @@ pub fn now() -> (i64, u32) {
 }
 
 /// Wall time as `(seconds, nanoseconds 0..1e9)` since the Unix epoch, with
-/// the monotonic clock's sub-tick resolution (`arch::clock::monotonic_ns`).
+/// the monotonic clock's sub-tick resolution (`arch::time::monotonic_ns`).
 pub fn now_ns() -> (i64, u32) {
     init();
     const NS_PER_CS: i128 = 10_000_000;
     let ns = i128::from(OFFSET_CS.load(Ordering::Relaxed)) * NS_PER_CS
-        + i128::from(crate::arch::clock::monotonic_ns());
+        + i128::from(crate::arch::time::monotonic_ns());
     (
         ns.div_euclid(1_000_000_000) as i64,
         ns.rem_euclid(1_000_000_000) as u32,
@@ -81,7 +79,7 @@ pub fn unix_secs() -> i64 {
 }
 
 /// Convert a wall-clock instant (`nanos` below one second) to the
-/// `arch::clock::monotonic_ns` deadline a sleeper must wait for: exactly the
+/// `arch::time::monotonic_ns` deadline a sleeper must wait for: exactly the
 /// instant `now_ns` reports it, under the current offset. A time already in
 /// the past saturates to 0, which resolves immediately; one beyond the
 /// monotonic range saturates to `u64::MAX`.
@@ -99,7 +97,7 @@ pub fn wall_to_monotonic_ns(secs: u64, nanos: u64) -> u64 {
 pub fn set(secs: i64, centis: u32) {
     init();
     OFFSET_CS.store(secs * HZ + i64::from(centis) - ticks(), Ordering::Relaxed);
-    rtc::write_unix(secs);
+    crate::platform::set_wall_clock(secs);
 }
 
 /// Days from 1970-01-01 to the proleptic-Gregorian civil date (Hinnant's

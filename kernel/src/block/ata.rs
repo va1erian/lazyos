@@ -18,7 +18,7 @@
 //! aborted transfer). Two things keep that from freezing the machine:
 //!
 //! * every busy status read is a poll point ([`Channel::pace`],
-//!   `arch::irq_window`), so the timer and the i8042 are served within a
+//!   `latency::window`), so the timer and the i8042 are served within a
 //!   millisecond however long a wait spins, up to [`POLL_TIMEOUT_NS`];
 //! * a caller that may sleep ([`Wait::MaySleep`], the ext2 adapter) parks in
 //!   [`iowait`] while the drive is busy instead of spinning, so other tasks
@@ -73,7 +73,7 @@ fn delay_alt_status_reads(reads: u32) {
         // The reset's settle is 20,000 reads, each a VM exit under a
         // hypervisor: take pending interrupts along the way.
         if read % 256 == 255 {
-            crate::arch::irq_window::poll_point();
+            crate::latency::window::poll_point();
         }
         // Safety: reading the alternate status register has no side effect
         // the driver needs to guard against; it exists to be polled.
@@ -140,7 +140,7 @@ pub trait Channel {
         None
     }
     /// Called once per busy status read: a chance to take pending
-    /// interrupts (the real channel is a poll point, `arch::irq_window`).
+    /// interrupts (the real channel is a poll point, `latency::window`).
     fn pace(&mut self) {}
 }
 
@@ -207,11 +207,11 @@ impl Channel for Ports {
     }
 
     fn now_ns(&mut self) -> Option<u64> {
-        crate::arch::clock::tsc_ns()
+        crate::arch::time::tsc_ns()
     }
 
     fn pace(&mut self) {
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
     }
 }
 
@@ -263,8 +263,8 @@ fn wait_not_busy() -> bool {
 }
 
 fn wait_for_data() -> bool {
-    // Once per sector: PIO runs with interrupts off (`arch::irq_window`).
-    crate::arch::irq_window::poll_point();
+    // Once per sector: PIO runs with interrupts off (`latency::window`).
+    crate::latency::window::poll_point();
     wait_for_data_on(&mut Ports)
 }
 

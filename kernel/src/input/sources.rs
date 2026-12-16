@@ -157,7 +157,7 @@ static TABLE: Mutex<Table> = Mutex::new(Table {
 /// Run with interrupts off: the bus lock taken inside is shared with the
 /// PS/2 IRQ producers.
 fn locked<R>(body: impl FnOnce(&mut Table) -> R) -> R {
-    x86_64::instructions::interrupts::without_interrupts(|| body(&mut TABLE.lock()))
+    crate::arch::irq::without(|| body(&mut TABLE.lock()))
 }
 
 fn id_of(index: usize, generation: u16) -> u64 {

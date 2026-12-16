@@ -2,17 +2,17 @@
 //! deaf to interrupts at a stretch, worst case, since boot.
 //!
 //! A *span* starts wherever a syscall's code begins to run with interrupts
-//! off (the gate's entry, the return from a [`super::irq_window`], a `nap` or
+//! off (the gate's entry, the return from a [`super::window`], a `nap` or
 //! a park) and ends wherever they come back on (a window, `nap`, a park, the
 //! return to user mode). Each span is charged to the syscall the current task
 //! is in; the per-syscall maximum is kept, and each new maximum of
 //! [`REPORT_US`] or more is logged as
 //! `IRQOFF:MAX abi=<native|linux|kernel> nr=<n> us=<n> over=<n> missed_ticks=<n>
 //! dropped=<n> from=<file:line> to=<file:line>` (`over`: spans past the bound so far;
-//! `missed_ticks`: timer periods the clock had to catch up, `arch::clock`;
+//! `missed_ticks`: timer periods the clock had to catch up, `arch::time`;
 //! `from`/`to`: where the span began and ended, so the stretch that lacks a
 //! poll point lies between those two lines). This generalises the i8042's
-//! `PS2:GAP` to every syscall; `irq_window` is what keeps the spans short.
+//! `PS2:GAP` to every syscall; [`super::window`] is what keeps the spans short.
 //!
 //! A report is queued when the span closes and written when the next span
 //! starts, where each byte the UART takes is a poll point again: writing it
@@ -33,7 +33,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use spin::Mutex;
 
-use super::percpu;
+use crate::arch::{cpu, time};
 use crate::task::MAX_TASKS;
 
 /// Spans this long or longer break the latency bound and are logged.
@@ -47,7 +47,7 @@ pub const LINUX_SLOTS: usize = 512;
 const NATIVE: u64 = 1 << 63;
 /// Tag for a kernel section ([`kernel_section`]).
 const KERNEL: u64 = 1 << 62;
-/// Marks "no syscall" in [`Cpu::irqoff::nr`] (per CPU, `arch::percpu`).
+/// Marks "no syscall" in [`Cpu::irqoff::nr`] (per CPU, `arch::cpu::local`).
 const NONE: u64 = u64::MAX;
 
 type Site = Location<'static>;
@@ -151,14 +151,19 @@ pub fn exit() {
 /// Interrupts go back on (or the task gives up the CPU): end the open span.
 #[track_caller]
 pub fn close() {
-    let span = &percpu::current().irqoff;
+    let span = &cpu::local().irqoff;
     let start = span.start.swap(0, Ordering::Relaxed);
     let nr = span.nr.load(Ordering::Relaxed);
     if start == 0 || nr == NONE {
         return;
     }
     let from = span.from.load(Ordering::Relaxed);
-    record(nr, rdtsc().wrapping_sub(start), from, Location::caller());
+    record(
+        nr,
+        time::cycles().wrapping_sub(start),
+        from,
+        Location::caller(),
+    );
 }
 
 /// Whether the current task's syscall has an interrupts-off span open (we
@@ -167,7 +172,7 @@ pub fn close() {
 /// that gives up the CPU closes the span first ([`paused`]).
 #[inline]
 pub fn span_open() -> bool {
-    let span = &percpu::current().irqoff;
+    let span = &cpu::local().irqoff;
     span.start.load(Ordering::Relaxed) != 0
         && span.task.load(Ordering::Relaxed) == crate::task::current() as u64
 }
@@ -197,7 +202,7 @@ pub fn resume() {
 }
 
 fn start(tagged: u64, at: &'static Site) {
-    let span = &percpu::current().irqoff;
+    let span = &cpu::local().irqoff;
     span.nr.store(tagged, Ordering::Relaxed);
     if tagged == NONE {
         span.start.store(0, Ordering::Relaxed);
@@ -207,9 +212,9 @@ fn start(tagged: u64, at: &'static Site) {
         .store(at as *const Site as *mut Site, Ordering::Relaxed);
     span.task
         .store(crate::task::current() as u64, Ordering::Relaxed);
-    let now = rdtsc();
+    let now = time::cycles();
     span.start.store(now, Ordering::Relaxed);
-    super::irq_window::restart(now);
+    super::window::restart(now);
     report_queued();
 }
 
@@ -227,10 +232,10 @@ fn record(tagged: u64, cycles: u64, from: *const Site, to: &'static Site) {
     }
     slot.store(cycles, Ordering::Relaxed);
     if over_bound {
-        // SAFETY: the span's `from` (per CPU, `arch::percpu`) only ever
+        // SAFETY: the span's `from` (per CPU, `arch::cpu::local`) only ever
         // holds null or a `&'static Location`.
         let from = unsafe { from.as_ref() }.unwrap_or(to);
-        let missed = super::clock::missed_ticks();
+        let missed = time::missed_ticks();
         enqueue(Report {
             tagged,
             us,
@@ -310,7 +315,7 @@ fn split(tagged: u64) -> (&'static str, u64) {
 
 /// Cycles to microseconds (a timer period is 10 ms); 0 if uncalibrated.
 pub fn to_us(cycles: u64) -> u64 {
-    let per_tick = super::clock::cycles_per_tick();
+    let per_tick = time::cycles_per_tick();
     if per_tick == 0 {
         return 0;
     }
@@ -337,9 +342,4 @@ pub fn reset() {
     }
     MAX_KERNEL.store(0, Ordering::Relaxed);
     OVER.store(0, Ordering::Relaxed);
-}
-
-fn rdtsc() -> u64 {
-    // SAFETY: `rdtsc` reads a CPU counter; no memory or privilege effects.
-    unsafe { core::arch::x86_64::_rdtsc() }
 }

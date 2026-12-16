@@ -13,7 +13,7 @@ pub fn start() {
     // The loader reads the volume and takes the task table: spin locks that
     // syscalls take with interrupts off (the #382 rule), so not from the
     // kernel task's interrupts-on loop.
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let path = fhs::bin::MSGBENCH;
         let Ok(file) = process::image::VfsFile::native(fs::vfs::Id::current(), path) else {
             crate::trace::line!(tracefmt::Channel::Perf, "msg_rt:SKIP {path} missing");

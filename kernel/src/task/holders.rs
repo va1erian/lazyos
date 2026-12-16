@@ -62,7 +62,7 @@ pub fn under(prefix: &str) -> Vec<Holder> {
             // descriptor of every task: take pending interrupts between tasks
             // (the window runs no handler that needs a lock, so it is safe
             // here).
-            crate::arch::irq_window::poll_point();
+            crate::latency::window::poll_point();
             let program = task
                 .linux
                 .exe

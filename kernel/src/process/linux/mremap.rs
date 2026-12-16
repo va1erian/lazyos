@@ -160,7 +160,7 @@ pub(super) fn sys_mremap(
     let keep = old_len.min(new_len);
     let mut offset = 0;
     while offset < keep {
-        crate::arch::irq_window::poll_point();
+        crate::latency::window::poll_point();
         // A reservation is mostly holes: jump over the absent tables.
         let hole = crate::mem::populated_from(table, old_addr + offset) - (old_addr + offset);
         if hole > 0 {
@@ -173,7 +173,7 @@ pub(super) fn sys_mremap(
             // its charge goes back too; the move is all that needs undoing.
             let mut back = 0;
             while back < offset {
-                crate::arch::irq_window::poll_point();
+                crate::latency::window::poll_point();
                 // Holes were skipped on the way out, so they are on the way
                 // back (the destination's tables exist wherever a page moved).
                 let hole = crate::mem::populated_from(table, dest + back) - (dest + back);

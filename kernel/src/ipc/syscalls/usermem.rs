@@ -41,7 +41,7 @@ pub(crate) fn access_range(ptr: u64, len: usize, write: bool) -> Result<(), i64>
             // frames to materialise with interrupts off.
             pages += 1;
             if pages.is_multiple_of(256) {
-                crate::arch::irq_window::poll_point();
+                crate::latency::window::poll_point();
             }
         }
         Ok(())

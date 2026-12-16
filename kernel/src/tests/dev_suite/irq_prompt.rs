@@ -78,7 +78,10 @@ extern "C" fn driver() -> ! {
         if stamp != 0 {
             let index = TAKEN.fetch_add(1, Ordering::Relaxed);
             if let Some(slot) = LATENCY.get(index) {
-                slot.store(crate::perf::rdtsc().wrapping_sub(stamp), Ordering::Relaxed);
+                slot.store(
+                    crate::arch::time::cycles().wrapping_sub(stamp),
+                    Ordering::Relaxed,
+                );
             }
             if task::ticks() != STAMP_TICK.load(Ordering::Relaxed) {
                 CROSSED.fetch_add(1, Ordering::Relaxed);
@@ -88,8 +91,8 @@ extern "C" fn driver() -> ! {
             EXTRA.fetch_add(1, Ordering::Relaxed);
         }
         let spin = SPIN.load(Ordering::Relaxed);
-        let start = crate::perf::rdtsc();
-        while crate::perf::rdtsc().wrapping_sub(start) < spin {
+        let start = crate::arch::time::cycles();
+        while crate::arch::time::cycles().wrapping_sub(start) < spin {
             core::hint::spin_loop();
         }
         // SAFETY: COM1's IIR read acknowledges the transmit-empty interrupt,
@@ -173,7 +176,7 @@ fn isolated<T>(body: impl FnOnce() -> T) -> T {
 }
 
 fn micros(cycles: u64) -> u64 {
-    cycles.saturating_mul(10_000) / crate::arch::clock::cycles_per_tick().max(1)
+    cycles.saturating_mul(10_000) / crate::arch::time::cycles_per_tick().max(1)
 }
 
 /// IRQ to driver on an idle CPU: the kernel task halts, the UART interrupt
@@ -188,7 +191,7 @@ pub fn irq_prompt_idle_claimant() -> Result<(), String> {
         let mut result = Ok(());
         for sample in 0..SAMPLES {
             STAMP_TICK.store(task::ticks(), Ordering::Relaxed);
-            STAMP_TSC.store(crate::perf::rdtsc(), Ordering::Relaxed);
+            STAMP_TSC.store(crate::arch::time::cycles(), Ordering::Relaxed);
             // SAFETY: arm the transmit-empty interrupt; the driver clears it.
             unsafe { outb(IER, IER_THRE) };
             let reason = KERNEL.wait(task::KERNEL_TASK, Some(task::ticks() + 50));
@@ -239,10 +242,7 @@ pub fn irq_prompt_storm_slow_claimant() -> Result<(), String> {
     let (elapsed, acks) = isolated(|| -> Result<(u64, u64), String> {
         let (slot, dev) = claimed_driver(&fx, UART_LINE)?;
         NOISY.store(true, Ordering::Relaxed);
-        SPIN.store(
-            crate::arch::clock::cycles_per_tick() / 50,
-            Ordering::Relaxed,
-        );
+        SPIN.store(crate::arch::time::cycles_per_tick() / 50, Ordering::Relaxed);
         // SAFETY: arm the transmit-empty interrupt; the noisy driver re-arms it.
         unsafe { outb(IER, IER_THRE) };
         let start = task::ticks();

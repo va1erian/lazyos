@@ -6,7 +6,9 @@
 **Layout.** `kernel/src/arch/mod.rs` is a facade: it builds one CPU backend,
 picked by the target, and re-exports its modules, so the rest of the kernel
 writes `crate::arch::lapic`, never `crate::arch::x86_64::lapic`. The only
-backend is `kernel/src/arch/x86_64/`. The board around the CPU has the same
+backend is `kernel/src/arch/x86_64/`. Neutral code reaches the CPU through
+the seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
+`arch::cpu`) rather than through x86 instructions. The board around the CPU has the same
 shape: `kernel/src/platform/mod.rs` re-exports `kernel/src/platform/pc/` (the
 8259, the 8254, the CMOS clock, the 16550, the ACPI tables and reference
 clocks), named as `crate::platform::pic`. What still names x86-64 outside
@@ -33,14 +35,17 @@ those two directories is counted by `tools/arch/check_leaks.py`
 | `kernel/src/platform/pc/pit.rs` | The 8254 as boot evidence: the channel-0 probe (does it count, does IRQ0 arrive) and the channel-2 window the APIC timer is calibrated against |
 | `kernel/src/platform/pc/rtc.rs`, `raw_serial.rs` | The CMOS clock; a lock-free 16550 writer for NMI and panic paths |
 | `kernel/src/platform/pc/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, DSDT (`HW:ACPI:` line) |
-| `kernel/src/arch/x86_64/cpu.rs` | FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
+| `kernel/src/arch/x86_64/cpu.rs` | S3: `cpu::local()`, `cpu::id()`, `cpu::area(i)` over the per-CPU areas of `percpu.rs`; FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
 | `kernel/src/task/fpu.rs` | per-task register areas and the `XSAVE`/`FXSAVE` calls the scheduler, spawn and signal code use |
 | `kernel/src/arch/x86_64/msr.rs` | `IA32_EFER/STAR/LSTAR/FMASK/FS_BASE` read/write wrappers |
 | `kernel/src/arch/x86_64/linux.rs` | `linux_syscall_entry`, `linux_dispatch` plumbing |
 | `kernel/src/process/gate.rs` | Native `int 0x80` stub (`syscall_isr`) and dispatcher |
-| `kernel/src/arch/x86_64/irq_window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
-| `kernel/src/arch/x86_64/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
-| `kernel/src/arch/x86_64/clock.rs` | TSC calibration, tick catch-up, `missed_ticks` |
+| `kernel/src/latency/window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
+| `kernel/src/latency/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
+| `kernel/src/arch/x86_64/time.rs` | S2: the cycle counter (`time::cycles`, the TSC), its calibration, tick catch-up, `missed_ticks`, `monotonic_ns` |
+| `kernel/src/arch/x86_64/irq.rs` | S1: the interrupt mask (`irq::disable`, `enable`, `enabled`, `without`, `save`/`restore`, `wait`, `take_pending`) |
+| `kernel/src/arch/x86_64/window_tick.rs` | The tick inside an interrupt window, which `timer_isr` calls instead of `schedule` |
+| `kernel/src/arch/x86_64/hwrand.rs` | S14: `cpu::hw_random` (`RDSEED`, then `RDRAND`) |
 
 **FPU, SSE and AVX state** (`cpu.rs`, `task/fpu.rs`, issues #373, #822).
 `CPUID` reports AVX whatever the OS did, but a VEX instruction raises `#UD`
@@ -132,10 +137,11 @@ per-task thread pointer, restored on every context switch.
   infallible call sites degrade safely (a read yields zero, a write is dropped)
   and are being converted to `-EFAULT` one by one.
 
-**Interrupt windows** (`irq_window.rs`, `irqoff.rs`)
+**Interrupt windows** (`kernel/src/latency/`: `window.rs`, `irqoff.rs`)
 
 - Both gates run their syscall with interrupts off. Long kernel loops call
-  `irq_window::poll_point()`, which opens a window (`sti; nop; cli`) once a
+  `latency::window::poll_point()`, which opens a window (`arch::irq::take_pending`,
+  on x86-64 `sti; nop; cli`) once a
   tenth of a tick (1 ms) has passed since the last one. On paths that reach
   poll points often enough, a pending interrupt therefore waits about 1 ms
   plus the work between two of them; a stretch without a poll point can last
@@ -147,8 +153,8 @@ per-task thread pointer, restored on every context switch.
 - A window is safe wherever a poll point is reached, whatever locks the
   syscall holds, because the handlers it admits take only one lock, the
   i8042 FIFO's, which is held solely inside `ps2::service` with interrupts
-  off and never across a poll point: IRQ0 goes to `window_tick` (count the
-  periods, EOI, collect i8042 bytes) instead of `schedule` (`timer_isr`
+  off and never across a poll point: IRQ0 goes to `window_tick`
+  (`arch/x86_64/window_tick.rs`: count the periods, EOI, collect i8042 bytes) instead of `schedule` (`timer_isr`
   checks `IRQ_WINDOW_OPEN`), IRQ1/IRQ12 only collect bytes, and the other
   lines only latch (`dev::irq`, lock-free). Code holding the FIFO lock must
   never reach a poll point. Nothing switches tasks, so user
@@ -164,8 +170,9 @@ per-task thread pointer, restored on every context switch.
   with interrupts off: inside a syscall, or inside a kernel section
   (`irqoff::kernel_section`: the kernel task's periodic writeback and disk
   statistics, which run with interrupts off). Never in an interrupt handler,
-  a `nap`, or before `irq_window::arm()` in `main`. Where a poll point is due
-  but no span is open, it only drains the i8042 (`ps2::service`).
+  a `nap`, or before `window::arm()` in `main`. Where a poll point is due
+  but no span is open, it only drains what the machine needs drained
+  (`platform::window_poll`: on the PC, the i8042 through `ps2::service`).
 - Every voluntary switch (`task::switch::yield_now`, and the `YieldMutex`
   park or halt) runs outside the span and gives it back only if one was open
   (`irqoff::paused`), so no span outlives its task's syscall; `exit_cpu`
@@ -193,7 +200,7 @@ per-task thread pointer, restored on every context switch.
 page-fault COW/demand-zero/`SIGSEGV`. SMP is built behind `LAZYOS_SMP=1`
 (per-CPU areas, AP bring-up, IPIs and TLB shootdown under `arch/x86_64/smp/` and
 `arch/x86_64/percpu.rs`; as built: [smp.md](smp.md), plan:
-[`../smp-plan.md`](../smp-plan.md)); the `irq_window` contract covers the
+[`../smp-plan.md`](../smp-plan.md)); the interrupt-window contract covers the
 window-safe IPI handlers too. The backend sits behind the facade but its interface is still x86-64's own:
 the seams that make it neutral are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), and what has

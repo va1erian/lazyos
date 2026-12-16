@@ -119,7 +119,7 @@ pub(super) fn stop_online_others(me: u32) -> usize {
         lapic::send_fixed(cpu.apic_id(), super::STOP_VECTOR);
     }
     let started = rdtsc();
-    let bound = crate::arch::clock::cycles_per_tick() * 20;
+    let bound = crate::arch::time::cycles_per_tick() * 20;
     let mut stopped = 0;
     for cpu in others() {
         while !cpu.ipi.stopped.load(Ordering::Acquire) && rdtsc().wrapping_sub(started) < bound {

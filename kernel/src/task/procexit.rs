@@ -23,7 +23,6 @@
 
 use core::fmt;
 use spin::Mutex;
-use x86_64::instructions::interrupts::without_interrupts;
 
 use super::{cpustat, linuxstate, Task, TaskState, KERNEL_TASK, MAX_TASKS};
 
@@ -84,7 +83,7 @@ static TABLES: Mutex<Tables> = Mutex::new(Tables {
 /// whose default action ends the process, to address space `pml4`. Call only
 /// where the signal will in fact end it (not ignored, not caught).
 pub fn note_signal(pml4: u64, sig: u8, by: usize) {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut tables = TABLES.lock();
         let entry = Sender { pml4, sig, by };
         // The same (process, signal) again: refresh it in place.
@@ -162,7 +161,7 @@ pub(super) fn note_exit(tasks: &[Option<Task>; MAX_TASKS], slot: usize, status: 
         cpu_ticks,
         pml4: task.pml4,
     };
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut tables = TABLES.lock();
         // Whoever signalled this address space is history now: a recycled
         // page table must not inherit the sender.
@@ -232,7 +231,7 @@ struct Line {
 pub fn report() {
     let mut lines: [Option<Line>; EXITS] = [const { None }; EXITS];
     let mut count = 0;
-    let lost = without_interrupts(|| {
+    let lost = crate::arch::irq::without(|| {
         let mut tables = TABLES.lock();
         while tables.len > 0 {
             let at = tables.head;
@@ -324,7 +323,7 @@ use alloc::string::String;
 /// Drop everything recorded (the kernel suite).
 #[cfg(lazyos_tests)]
 pub fn reset_for_test() {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut tables = TABLES.lock();
         tables.exits = [None; EXITS];
         tables.head = 0;
@@ -349,7 +348,7 @@ pub fn reset_budgets_for_test() {
 /// Exits waiting to be printed and exits lost to a full table (the suite).
 #[cfg(lazyos_tests)]
 pub fn pending_for_test() -> (usize, u64) {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let tables = TABLES.lock();
         (tables.len, tables.lost)
     })
@@ -358,5 +357,5 @@ pub fn pending_for_test() -> (usize, u64) {
 /// Senders remembered (the suite): none should outlive their process.
 #[cfg(lazyos_tests)]
 pub fn senders_for_test() -> usize {
-    without_interrupts(|| TABLES.lock().senders.iter().flatten().count())
+    crate::arch::irq::without(|| TABLES.lock().senders.iter().flatten().count())
 }

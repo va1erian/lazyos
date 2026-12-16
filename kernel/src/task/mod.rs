@@ -288,7 +288,7 @@ pub enum TaskState {
     /// Eligible for the scheduler.
     Runnable,
     /// Parked on a wait queue until woken or until `deadline` (absolute
-    /// `arch::clock::monotonic_ns`, P2.1) passes. `None` means no timeout.
+    /// `arch::time::monotonic_ns`, P2.1) passes. `None` means no timeout.
     /// A deadline is also queued on `timerq::TIMERS` (`block_task`).
     Blocked {
         wait: WaitKind,
@@ -433,18 +433,16 @@ pub fn scheduling() -> bool {
 }
 
 /// The task currently on the CPU: this CPU's per-CPU area holds it
-/// (`arch::percpu`; each CPU's `current` starts at the kernel task).
+/// (`arch::cpu::local`; each CPU's `current` starts at the kernel task).
 pub fn current() -> usize {
-    crate::arch::percpu::current()
-        .current
-        .load(Ordering::Relaxed) as usize
+    crate::arch::cpu::local().current.load(Ordering::Relaxed) as usize
 }
 
 /// Make `slot` the CPU's current task (the scheduler's `install`, the test
 /// harness).
 pub(crate) fn set_current(slot: usize) {
     oncpu::switch(current(), slot);
-    crate::arch::percpu::current()
+    crate::arch::cpu::local()
         .current
         .store(slot as u64, Ordering::Relaxed);
 }
@@ -475,7 +473,7 @@ pub fn ticks() -> u64 {
 pub const NS_PER_TICK: u64 = 10_000_000;
 
 /// A tick deadline as a monotonic-nanosecond deadline (saturating). Tick
-/// `t` begins at `t * 10 ms` of `arch::clock::monotonic_ns`, which reads
+/// `t` begins at `t * 10 ms` of `arch::time::monotonic_ns`, which reads
 /// `ticks() * 10 ms` plus less than one period, so the deadline passes on
 /// exactly the tick it always did.
 pub const fn ticks_to_ns(ticks: u64) -> u64 {

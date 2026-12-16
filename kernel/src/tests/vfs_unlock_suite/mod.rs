@@ -34,7 +34,7 @@ mod walk;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use super::*;
-use crate::arch::clock::monotonic_ns;
+use crate::arch::time::monotonic_ns;
 use crate::fs::ramfs::RamFs;
 use crate::fs::vfs::{
     self, DirEntry, Filesystem, FsError, Id, Meta, MountFlags, NamesLock, NodeId, SetAttr, Vfs,

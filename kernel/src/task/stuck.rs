@@ -21,7 +21,6 @@
 //! minutes); neither is one in user mode.
 
 use spin::Mutex;
-use x86_64::instructions::interrupts::without_interrupts;
 
 use super::{linuxstate, signal, TaskState, MAX_TASKS, TASKS};
 
@@ -82,7 +81,7 @@ pub fn sample() {
 fn sample_at(now: u64) {
     let mut rows = [None::<Row>; ROWS_MAX];
     let mut count = 0;
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let tasks = TASKS.lock();
         let mut watch = WATCH.lock();
         let me = super::current();
@@ -98,7 +97,7 @@ fn sample_at(now: u64) {
                 watch[slot] = IDLE;
                 continue;
             }
-            let call = crate::arch::irqoff::task_syscall(slot);
+            let call = crate::latency::irqoff::task_syscall(slot);
             // SAFETY: `task` is a live task current on no CPU, so
             // its `rsp` is the frame the scheduler saved and nothing writes
             // its kernel stack while the table is held with interrupts off.
@@ -213,7 +212,7 @@ fn print(row: &Row) {
 /// Forget every watch and the line budget (the kernel suite).
 #[cfg(lazyos_tests)]
 pub fn reset_for_test() {
-    without_interrupts(|| *WATCH.lock() = [IDLE; MAX_TASKS]);
+    crate::arch::irq::without(|| *WATCH.lock() = [IDLE; MAX_TASKS]);
     BUDGET.reset();
 }
 
@@ -221,7 +220,7 @@ pub fn reset_for_test() {
 /// tick it was first seen at and whether it was reported (the suite).
 #[cfg(lazyos_tests)]
 pub fn watched_for_test(slot: usize) -> Option<(u64, bool)> {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let watch = WATCH.lock();
         (watch[slot].key != 0).then_some((watch[slot].since, watch[slot].printed != 0))
     })

@@ -88,7 +88,7 @@ impl WaitQueue {
         self.park_ns(task, deadline.map(ticks_to_ns));
     }
 
-    /// [`WaitQueue::park`] with a deadline in `arch::clock::monotonic_ns`.
+    /// [`WaitQueue::park`] with a deadline in `arch::time::monotonic_ns`.
     pub(crate) fn park_ns(&self, task: usize, deadline: Option<u64>) {
         self.state.lock().waiters.push(task);
         block_task(task, self.kind, deadline);
@@ -102,7 +102,7 @@ impl WaitQueue {
     }
 
     /// Block `task` until this queue wakes it or `deadline` (absolute
-    /// `arch::clock::monotonic_ns`) passes; `None` means no timeout.
+    /// `arch::time::monotonic_ns`) passes; `None` means no timeout.
     ///
     /// Must be called by the task itself with interrupts disabled. Returns as
     /// soon as the wake reason is observed, which can be on the very entry

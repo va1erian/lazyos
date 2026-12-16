@@ -1,7 +1,6 @@
 //! x86-64: descriptor tables, interrupts and exceptions, the local APIC and
 //! I/O APIC, the tick, per-CPU state and SMP bring-up.
 
-pub mod clock;
 pub mod cpu;
 pub mod cpufreq;
 pub mod event_timer;
@@ -10,13 +9,13 @@ pub mod fault_report;
 pub mod fault_storm;
 pub mod gdt;
 pub mod gsgate;
+mod hwrand;
 pub mod idt;
 pub mod io;
 pub mod ioapic;
+pub mod irq;
 pub mod irq_stubs;
-pub mod irq_window;
 pub mod irqchip;
-pub mod irqoff;
 pub mod kernel_fault_report;
 pub mod lapic;
 pub mod linux;
@@ -32,8 +31,10 @@ pub mod smp;
 pub mod spurious_fault;
 pub mod string_io;
 pub mod tick_timer;
+pub mod time;
 pub mod timer;
 pub mod timer_cal;
+mod window_tick;
 
 /// Initialise interrupt hardware and load the IDT.
 pub fn init() {

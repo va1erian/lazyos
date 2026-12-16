@@ -28,7 +28,7 @@ use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use ::acpi::madt::{inti, Signal};
 
 use super::ioapic::{self, Entry};
-use super::{clock, lapic, timer};
+use super::{lapic, time, timer};
 use crate::platform::{acpi_tables, pic};
 
 /// Legacy lines.
@@ -156,7 +156,7 @@ pub fn set_masked(line: u8, masked: bool) {
     let Some(gsi) = gsi(line) else { return };
     if line == 0 && !masked {
         // As on the 8259: time spent masked is not lost (issue #344).
-        clock::resync();
+        time::resync();
     }
     ioapic::set_masked(gsi, masked);
 }

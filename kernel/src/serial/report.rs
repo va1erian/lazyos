@@ -28,9 +28,8 @@ pub fn report() {
 
 /// Bytes dropped for lack of room since boot, reported or not.
 pub fn dropped_total() -> u64 {
-    let pending = x86_64::instructions::interrupts::without_interrupts(|| {
-        port().as_ref().map_or(0, |port| port.tx.pending_drops())
-    });
+    let pending =
+        crate::arch::irq::without(|| port().as_ref().map_or(0, |port| port.tx.pending_drops()));
     DROPPED_TOTAL.load(Ordering::Relaxed) + pending as u64
 }
 
@@ -39,7 +38,7 @@ pub fn dropped_total() -> u64 {
 /// once in a while, with the total.
 pub fn report_dropped() {
     static BUDGET: tracefmt::Budget = tracefmt::Budget::new(3, 1000);
-    let taken = x86_64::instructions::interrupts::without_interrupts(|| match port().as_mut() {
+    let taken = crate::arch::irq::without(|| match port().as_mut() {
         Some(port)
             if port.tx.len() < tx::Tx::CAPACITY / 2
                 && port.tx.pending_drops() > 0
@@ -72,14 +71,13 @@ pub(super) fn report_backlog_at(now: u64) {
         return;
     }
     BACKLOG_LAST.store(now, Ordering::Relaxed);
-    let (bytes, cycles) =
-        x86_64::instructions::interrupts::without_interrupts(|| match port().as_mut() {
-            Some(port) => {
-                let cycles = port.tx.take_max_io();
-                (port.tx.len(), cycles)
-            }
-            None => (0, 0),
-        });
+    let (bytes, cycles) = crate::arch::irq::without(|| match port().as_mut() {
+        Some(port) => {
+            let cycles = port.tx.take_max_io();
+            (port.tx.len(), cycles)
+        }
+        None => (0, 0),
+    });
     if bytes <= BACKLOG_REPORT_BYTES {
         return;
     }
@@ -88,16 +86,15 @@ pub(super) fn report_backlog_at(now: u64) {
         "BACKLOG",
         bytes = bytes,
         dropped = dropped_total(),
-        max_io_us = crate::arch::irqoff::to_us(cycles)
+        max_io_us = crate::latency::irqoff::to_us(cycles)
     );
 }
 
 /// The drops not yet reported and the total with them, taken for the last
 /// line the machine prints (a panic, a power-off), where no budget applies.
 pub(super) fn take_for_final() -> Option<(usize, u64)> {
-    let taken = x86_64::instructions::interrupts::without_interrupts(|| {
-        port().as_mut().map_or(0, |port| port.tx.take_dropped())
-    });
+    let taken =
+        crate::arch::irq::without(|| port().as_mut().map_or(0, |port| port.tx.take_dropped()));
     if taken == 0 {
         return None;
     }

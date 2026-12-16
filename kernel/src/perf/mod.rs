@@ -57,14 +57,6 @@ mod sleepbench;
 #[cfg(lazyos_perf)]
 mod wakeups;
 
-/// Read the time-stamp counter.
-#[inline(always)]
-#[allow(dead_code)]
-pub fn rdtsc() -> u64 {
-    // SAFETY: `rdtsc` only reads the time-stamp counter; no memory is touched.
-    unsafe { core::arch::x86_64::_rdtsc() }
-}
-
 /// An interrupt handler starts: open a wake chain stamped now.
 #[inline(always)]
 pub fn irq_entry() {
@@ -194,7 +186,7 @@ pub fn irqoff_resume() {
 #[inline(always)]
 pub fn sched_enter() -> u64 {
     #[cfg(lazyos_perf)]
-    return rdtsc();
+    return crate::arch::time::cycles();
     #[cfg(not(lazyos_perf))]
     0
 }

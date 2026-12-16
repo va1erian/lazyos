@@ -6,7 +6,7 @@ use core::sync::atomic::Ordering;
 
 use super::super::smp_tlb_suite::online_aps;
 use super::*;
-use crate::arch::{percpu, smp};
+use crate::arch::{cpu, smp};
 use crate::task::idle;
 
 /// Whether the cases may hold timings to a bound: only under hardware
@@ -20,7 +20,7 @@ pub fn timing_checked() -> bool {
 
 /// Calibrated nanoseconds since boot.
 pub fn now() -> u64 {
-    crate::arch::clock::monotonic_ns()
+    crate::arch::time::monotonic_ns()
 }
 
 /// Park the suite's task for `ns` (the APs get the entry lock meanwhile).
@@ -65,14 +65,14 @@ pub fn fresh() {
 
 /// The CPU running the caller.
 pub fn cpu() -> usize {
-    percpu::current().index() as usize
+    cpu::id() as usize
 }
 
 /// Bring the APs up (if no earlier case did), let them schedule and wait
 /// until every one runs its idle context. An empty list: no AP (the cases
 /// pass vacuously at `-smp 1`).
 pub fn start() -> Result<Vec<usize>, String> {
-    smp::bring_up_for_test(percpu::MAX_CPUS);
+    smp::bring_up_for_test(cpu::MAX_CPUS);
     let aps = online_aps();
     if aps.is_empty() {
         return Ok(aps);
@@ -90,8 +90,7 @@ pub fn start() -> Result<Vec<usize>, String> {
 pub fn stop(aps: &[usize]) -> Result<(), String> {
     idle::pause_aps(true);
     let idle_now = |ap: usize| {
-        percpu::area(ap)
-            .is_some_and(|cpu| idle::is_idle(cpu.current.load(Ordering::Relaxed) as usize))
+        cpu::area(ap).is_some_and(|cpu| idle::is_idle(cpu.current.load(Ordering::Relaxed) as usize))
     };
     let parked = sleep_until(2_000_000_000, || aps.iter().all(|&ap| idle_now(ap)));
     check!(parked, "an AP kept running a task after the pause");

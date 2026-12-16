@@ -3,10 +3,9 @@
 
 use super::super::smp_tlb_suite::online_aps;
 use super::*;
-use crate::arch::{percpu, smp};
+use crate::arch::{cpu, smp};
 use crate::sync::entry;
 use alloc::vec::Vec;
-use core::arch::x86_64::_rdtsc;
 use core::sync::atomic::AtomicU32;
 
 /// Halts the boot CPU makes while the APs hammer the lock (`--soak`:
@@ -24,22 +23,17 @@ static OVERLAPS: AtomicU64 = AtomicU64::new(0);
 /// Set when the APs of the contention case should stop.
 static STOP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
-fn rdtsc() -> u64 {
-    // SAFETY: reads the TSC; no memory or privilege effects.
-    unsafe { _rdtsc() }
-}
-
 fn aps() -> Vec<usize> {
-    smp::bring_up_for_test(percpu::MAX_CPUS);
+    smp::bring_up_for_test(cpu::MAX_CPUS);
     online_aps()
 }
 
 /// Wait (half a calibrated second) until `tickets` are outstanding.
 fn wait_until_queued(tickets: u32) -> Result<(), String> {
-    let bound = crate::arch::clock::cycles_per_tick() * 50;
-    let start = rdtsc();
+    let bound = crate::arch::time::cycles_per_tick() * 50;
+    let start = crate::arch::time::cycles();
     while entry::outstanding() < tickets {
-        if rdtsc().wrapping_sub(start) > bound {
+        if crate::arch::time::cycles().wrapping_sub(start) > bound {
             return Err(format!("{} tickets outstanding", entry::outstanding()));
         }
         smp::serve_pending();
@@ -51,7 +45,7 @@ fn wait_until_queued(tickets: u32) -> Result<(), String> {
 /// An AP's turn: take the lock, note when, drop it.
 fn job_note_turn(_: u64) -> u64 {
     entry::acquire_for_test();
-    GOT_AT.store(rdtsc(), Ordering::Release);
+    GOT_AT.store(crate::arch::time::cycles(), Ordering::Release);
     entry::release_for_test();
     1
 }
@@ -68,12 +62,12 @@ pub(super) fn halt_drops_the_hold() -> Result<(), String> {
     GOT_AT.store(0, Ordering::Release);
     let ticket = smp::start_on(ap, job_note_turn, 0).ok_or("AP offline")?;
     let queued = wait_until_queued(2);
-    let before = rdtsc();
+    let before = crate::arch::time::cycles();
     // Ended by the next tick; the AP's turn falls inside it.
     entry::halt();
-    let after = rdtsc();
+    let after = crate::arch::time::cycles();
     let held = entry::held_here();
-    let marked = percpu::current().entry_halt.load(Ordering::Relaxed);
+    let marked = cpu::local().entry_halt.load(Ordering::Relaxed);
     if queued.is_err() {
         // Let the AP finish before failing, holding nothing it waits on.
         entry::release_for_test();
@@ -97,7 +91,7 @@ pub(super) fn halt_drops_the_hold() -> Result<(), String> {
 /// mark (what an interrupt landing on `hlt` does).
 pub(super) fn entry_into_halt() -> Result<(), String> {
     check!(entry::held_here(), "the suite runs without the boot's hold");
-    let cpu = percpu::current();
+    let cpu = cpu::local();
     cpu.entry_halt.store(true, Ordering::Relaxed);
     entry::release_for_test();
     entry::enter(0, 0);
@@ -117,7 +111,7 @@ pub(super) fn entry_into_halt() -> Result<(), String> {
 /// lock like any other gate, runs its handler held, and clears the mark.
 pub(super) fn fault_in_halt() -> Result<(), String> {
     check!(entry::held_here(), "the suite runs without the boot's hold");
-    let cpu = percpu::current();
+    let cpu = cpu::local();
     cpu.entry_halt.store(true, Ordering::Relaxed);
     entry::release_for_test();
     let held_inside = entry::fault_gate(0, 0, entry::held_here, |_| 0);

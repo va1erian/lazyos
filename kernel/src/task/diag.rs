@@ -84,7 +84,7 @@ fn table_held_at_tick(rsp: u64) -> ! {
     let rip = unsafe { frame_word(rsp, RIP) };
     panic!(
         "tick: CPU{} interrupted rip {rip:#x} holding the task table (taken with interrupts on)",
-        crate::arch::percpu::current().index()
+        crate::arch::cpu::id()
     )
 }
 

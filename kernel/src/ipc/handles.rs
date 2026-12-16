@@ -321,8 +321,8 @@ pub fn channel_objects() -> Vec<u64> {
     for table in tables.iter() {
         // A pass walks every task's table (up to 1024 x 256 slots) inside a
         // syscall: take the interrupts that came in meanwhile, as the other
-        // long loops do (`arch::irq_window`).
-        crate::arch::irq_window::poll_point();
+        // long loops do (`latency::window`).
+        crate::latency::window::poll_point();
         objects.extend(
             table
                 .slots

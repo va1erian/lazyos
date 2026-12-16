@@ -58,10 +58,10 @@ pub fn run(mut record: impl FnMut(u64)) {
     };
     let mut failed = false;
     for round in 0..WARMUP + ROUNDS {
-        let outcome = x86_64::instructions::interrupts::without_interrupts(|| {
-            let start = super::rdtsc();
+        let outcome = crate::arch::irq::without(|| {
+            let start = crate::arch::time::cycles();
             let done = round_trip(client, server, &request, &reply);
-            (done, super::rdtsc().wrapping_sub(start))
+            (done, crate::arch::time::cycles().wrapping_sub(start))
         });
         match outcome {
             (Some(()), cycles) if round >= WARMUP => record(cycles),

@@ -3,7 +3,7 @@
 //! The kernel does not preempt a task inside a syscall: interrupts are taken
 //! in `irq_window`s, but no other task runs until the call returns. One long
 //! call therefore freezes every service and the desktop for its whole length,
-//! and `arch::irqoff` cannot see it when the windows keep each interrupts-off
+//! and `latency::irqoff` cannot see it when the windows keep each interrupts-off
 //! span short. This probe times each Linux syscall and logs any that ran 50 ms
 //! or more while no other task got the CPU (a call that parked, a `futex` wait
 //! or a `poll`, lets others run and is not reported):
@@ -35,7 +35,7 @@ pub(crate) struct Probe {
 
 pub(crate) fn begin() -> Probe {
     Probe {
-        started_ns: crate::arch::clock::monotonic_ns(),
+        started_ns: crate::arch::time::monotonic_ns(),
         departures: crate::task::departures(crate::task::current()),
     }
 }
@@ -43,7 +43,7 @@ pub(crate) fn begin() -> Probe {
 /// Close the probe: log the call when it was slow and monopolised the CPU.
 /// `abi` is `"linux"` (`syscall`) or `"native"` (`int 0x80`).
 pub(crate) fn end(probe: Probe, abi: &str, nr: u64, args: [u64; 3]) {
-    let elapsed = crate::arch::clock::monotonic_ns().saturating_sub(probe.started_ns);
+    let elapsed = crate::arch::time::monotonic_ns().saturating_sub(probe.started_ns);
     if elapsed < SLOW_NS || crate::task::departures(crate::task::current()) != probe.departures {
         return;
     }

@@ -45,7 +45,7 @@ pub fn start_on(index: usize, job: fn(u64) -> u64, arg: u64) -> Option<u64> {
 pub fn finish_on(index: usize, ticket: u64, seconds: u64) -> Option<u64> {
     let cpu = percpu::area(index)?;
     let started = rdtsc();
-    let bound = crate::arch::clock::cycles_per_tick() * 100 * seconds;
+    let bound = crate::arch::time::cycles_per_tick() * 100 * seconds;
     while cpu.ipi.job_done.load(Ordering::Acquire) == ticket {
         if rdtsc().wrapping_sub(started) > bound {
             return None;
@@ -76,7 +76,7 @@ pub fn stop_cpu_for_test(index: usize) -> bool {
     cpu.ipi.stopped.store(false, Ordering::Release);
     lapic::send_fixed(cpu.apic_id(), super::STOP_VECTOR);
     let started = rdtsc();
-    let bound = crate::arch::clock::cycles_per_tick() * 100;
+    let bound = crate::arch::time::cycles_per_tick() * 100;
     while !cpu.ipi.stopped.load(Ordering::Acquire) {
         if rdtsc().wrapping_sub(started) > bound {
             return false;
@@ -223,7 +223,7 @@ pub(super) fn early_pause(cpu: &percpu::Cpu, point: u8) {
     }
     cpu.ipi.early_paused.store(point, Ordering::Release);
     let started = rdtsc();
-    let bound = crate::arch::clock::cycles_per_tick() * 10;
+    let bound = crate::arch::time::cycles_per_tick() * 10;
     while cpu.ipi.early_paused.load(Ordering::Acquire) != 0 && rdtsc().wrapping_sub(started) < bound
     {
         spin_loop();
@@ -240,7 +240,7 @@ fn serve_pause(cpu: &percpu::Cpu, apic_id: u32) {
     let before = early_nmis();
     lapic::send_nmi(apic_id);
     let started = rdtsc();
-    let bound = crate::arch::clock::cycles_per_tick() * 5;
+    let bound = crate::arch::time::cycles_per_tick() * 5;
     while early_nmis() == before && rdtsc().wrapping_sub(started) < bound {
         super::shootdown::serve_pending();
         spin_loop();

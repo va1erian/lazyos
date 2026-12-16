@@ -140,7 +140,7 @@ pub fn caller_dies_mid_call_soak() -> Result<(), String> {
     for round in 0..300u32 {
         let (client, server) = channels::create().map_err(reason)?;
         let entry = handles::get(client).map_err(|error| error.message())?;
-        let slot = x86_64::instructions::interrupts::without_interrupts(|| {
+        let slot = crate::arch::irq::without(|| {
             task::kthread::spawn_kernel_thread("caller", caller, PriorityClass::Normal)
         })
         .map_err(|error| format!("round {round}: spawn: {error}"))?;
