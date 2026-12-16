@@ -119,6 +119,65 @@ impl Drop for WaitSet {
     }
 }
 
+/// An endpoint a loop holds in its set under one token while the endpoint
+/// itself may change (a peer that reconnects hands out a new one) or hang
+/// up.
+///
+/// A hang-up is believed only the second time in a row. Handle numbers are
+/// reused, so the endpoint the loop's link closed and the one it opened next
+/// can share a number: the set, still holding the closed object, reports a
+/// hang-up for a live endpoint. The first report therefore takes the item
+/// out and adds it afresh (the number's object now); only a fresh item that
+/// hangs up again is left out, until another endpoint replaces it (it would
+/// report the hang-up at every wait).
+#[derive(Default)]
+pub struct EndpointSlot {
+    held: Option<u64>,
+    /// Reported hung up once, and added afresh since.
+    suspect: Option<u64>,
+    hung: Option<u64>,
+}
+
+impl EndpointSlot {
+    /// Keep `set` holding `endpoint` (or nothing) under `token`; call it
+    /// every pass before the wait. Cheap when nothing changed.
+    pub fn sync(&mut self, set: &mut WaitSet, token: u64, endpoint: Option<Endpoint>) {
+        let want = endpoint.map(Endpoint::handle);
+        if self.held == want {
+            return;
+        }
+        if self.held.take().is_some() {
+            let _ = set.remove(token);
+        }
+        let Some(endpoint) = endpoint else {
+            return;
+        };
+        if self.hung != want && set.add_endpoint(endpoint, token).is_ok() {
+            self.held = want;
+            self.hung = None;
+        }
+    }
+
+    /// The wait reported `token` with [`HANGUP`]: take it out of the set,
+    /// to be added afresh by the next [`sync`](Self::sync), or left out if
+    /// the fresh item hung up too.
+    pub fn hang_up(&mut self, set: &mut WaitSet, token: u64) {
+        let _ = set.remove(token);
+        let held = self.held.take();
+        if held.is_some() && self.suspect == held {
+            self.hung = held;
+            self.suspect = None;
+        } else {
+            self.suspect = held;
+        }
+    }
+
+    /// The wait reported `token` ready without a hang-up: it is live.
+    pub fn live(&mut self) {
+        self.suspect = None;
+    }
+}
+
 /// An absolute tick as an absolute `monotonic_ns`: both clocks count from
 /// boot, so the distance from now carries over.
 pub fn ticks_to_ns(deadline: u64) -> u64 {

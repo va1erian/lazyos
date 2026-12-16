@@ -176,6 +176,8 @@ pub struct LazyOSBackend {
     calls_bell: std::cell::OnceCell<Option<u64>>,
     /// Until when a source the kernel refused to add is polled instead.
     refused_until: Cell<u64>,
+    /// Window endpoints reported hung up once (`backend/park.rs`).
+    hung_once: RefCell<Vec<u64>>,
     /// Pointer shapes widgets asked for, and what each surface was last sent.
     cursors: RefCell<cursor::Cursors>,
     /// The window rectangle being repainted while painters run
@@ -395,6 +397,7 @@ impl LazyOSBackend {
             beat_on_follows: Cell::new(false),
             calls_bell: std::cell::OnceCell::new(),
             refused_until: Cell::new(0),
+            hung_once: RefCell::new(Vec::new()),
             cursors: RefCell::default(),
             paint_damage: Cell::new(None),
             icon_revision: Cell::new(0),

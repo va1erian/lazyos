@@ -297,8 +297,15 @@ pub fn decode_message(bytes: &[u8]) -> Option<Parcel> {
     Parcel::decode(bytes).ok()
 }
 
-/// Close a handle opened by [`Client::connect`].
-pub use lazyos_sys::msg::close;
+/// Close a handle opened by [`Client::connect`] (an event endpoint, a
+/// peer). It also leaves this thread's wait set (`crate::park`): handle
+/// numbers are reused, so a window opened next may get the same one, and a
+/// set still holding the closed object would report a hang-up for the new
+/// window's live endpoint.
+pub fn close(handle: u64) -> Result<(), i64> {
+    crate::park::forget(crate::park::Item::Endpoint(handle));
+    lazyos_sys::msg::close(handle)
+}
 
 /// Release this task's handle to an endpoint, closing its side only when no
 /// other handle names it. A handle from `msg_resolve` must be released, not

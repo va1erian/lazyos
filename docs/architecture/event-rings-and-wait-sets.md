@@ -1,13 +1,16 @@
 # Event rings and wait sets: delivery without polling
 
-Design note for issue #1047. Status: **E0, E1 and E3 built** (notification
+Design note for issue #1047. Status: **E0, E1, E3 and E4 built** (notification
 objects, the MIDL `Notify` field, wait sets, the kernel's doorbells as
 notifications: `kernel/src/ipc/notify.rs`, `kernel/src/ipc/waitset/`,
 `libs/lazyos-sys/src/msg/waitset.rs`; event rings: `libs/eventring`, the
 broker's `libs/topicsbroker` and `messengerd/sink.rs`, and every subscriber
-runtime: `user::central`, xui's `fabric`, Rhai's `msg::subscribe`). The
-topic doorbell, `NextEvent` and the drain polls are gone; E2, the rest of E4
-and E5 are still to come.
+runtime: `user::central`, xui's `fabric`, Rhai's `msg::subscribe`; the
+loops on wait sets: `xui_app::park` under every window loop, `xuid`'s
+`sources.rs`, `inputd`). The topic doorbell, `NextEvent`, the drain polls
+and the feeds' timers are gone; E2 and E5 are still to come, and LazyRAD's
+`EventSource` (in va1erian/lazyrad) still paces a form's subscriptions at
+50 ms until its trait can hand the player a notification to park on.
 It replaces the topic doorbell (`Bell`, [`../messenger.md`](../messenger.md)
 section 7.2.1), the one-shot `wait_any` op ([wait-any.md](wait-any.md)) and
 the system-wide `epoll` wake ([wait-signals.md](wait-signals.md)) with three
@@ -278,9 +281,22 @@ The value lands only when the long-lived loops use it:
   layout feeds**, **`inputd`'s config watch**, the terminal's settings: move
   to subscriptions in the set and drop their timers.
 - **A lint**, `tools/sync/check_polls.py --ratchet` in the style of
-  `check_adhoc.py`: flag a `Deadline::Poll` receive inside a loop paced by a
-  timer, and `*_TICKS`/`*_MILLIS` constants used as a wait deadline in a
-  service or app main loop, against a baseline that may only shrink.
+  `check_locks.py`: it counts, per file, the `*POLL*` intervals (`_TICKS`,
+  `_MILLIS`, `_MS`, `_NS`), the `Deadline::Poll` receives outside the client
+  libraries that define them, and the `wait_any` calls, against a baseline
+  that may only shrink (`tools/sync/poll_baseline.json`). A name is the
+  signal: a poll that has a reason to stay (hardware with no interrupt, a
+  remote clock, a retry cadence) keeps its entry; E5 takes `wait_any` to
+  zero.
+
+As built, a loop holds its set for its whole life and keeps it current each
+pass: `xui_app::park` reconciles the wanted items against the set's members
+(adding and removing only the difference), `user::messenger::waitset`'s
+`EndpointSlot` follows an endpoint a peer hands out anew. Handle numbers are
+reused with no generation, so a set can hold an object its owner closed while
+the number already names a new one; the loops therefore take an item out of
+the set where they close its handle (`xui_app::display::close`), and believe
+a hang-up only when an item added afresh reports it again.
 
 ## Measurements
 

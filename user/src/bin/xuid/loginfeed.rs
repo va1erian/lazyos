@@ -23,39 +23,49 @@
 use alloc::vec::Vec;
 use user::central::Feed;
 use user::messenger::logind;
-use user::sys;
+use user::messenger::waitset::WaitSet;
 
-/// Ticks (100 Hz) between looks at the doorbell.
-const POLL_TICKS: u64 = 25;
 /// The `state` of a session record whose session has ended.
 const EXITED: &str = "exited";
 
 /// Follows `system/events/login/session/+`.
 pub(super) struct LoginFeed {
     feed: Feed<logind::wire::LoginSession>,
-    next_poll: u64,
+    /// The compositor's park woke for the feed's notification.
+    woken: bool,
 }
 
 impl LoginFeed {
     pub(super) fn new() -> LoginFeed {
         LoginFeed {
             feed: Feed::new(|bus| logind::wire::subscribe_system_events_login_session(bus, "+")),
-            next_poll: 0,
+            woken: false,
         }
+    }
+
+    /// Keep the feed's notification in the compositor's wait set.
+    pub(super) fn watch(&mut self, set: &mut WaitSet) {
+        self.feed.watch(set, super::sources::LOGIN);
+    }
+
+    /// The feed's notification woke the compositor.
+    pub(super) fn woke(&mut self) {
+        self.woken = true;
+    }
+
+    /// The tick to subscribe again (or send a refused kick again).
+    pub(super) fn due(&self) -> Option<u64> {
+        self.feed.next_retry()
     }
 
     /// The sessions seen exited since the last poll (a replayed record of a
     /// session that ended long ago included: forgetting an owner that is
     /// already gone is harmless).
     pub(super) fn poll(&mut self) -> Vec<u64> {
-        let now = sys::clock();
         let mut ended = Vec::new();
-        if now < self.next_poll {
-            return ended;
-        }
-        self.next_poll = now + POLL_TICKS;
         self.feed.ensure();
-        self.feed.drain(false, |event| {
+        let woke = core::mem::take(&mut self.woken);
+        self.feed.drain(woke, |event| {
             if event.value.state == EXITED {
                 ended.extend(
                     event

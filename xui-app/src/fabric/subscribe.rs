@@ -48,8 +48,8 @@ mod test_fake;
 #[cfg(test)]
 mod tests;
 
-pub use follow::{pull, wait, Feed, Follow, FollowError, TopicEvent, Watch};
 pub(crate) use follow::{hub_park, hub_woke};
+pub use follow::{pull, wait, Feed, Follow, FollowError, TopicEvent, Watch};
 pub use transport::{SysTransport, Transport};
 
 use eventring::{Reader, Ring, DEFAULT_CAPACITY};

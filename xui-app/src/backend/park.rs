@@ -76,8 +76,8 @@ impl LazyOSBackend {
                 Item::Endpoint(handle) if self.watched_endpoints.borrow().contains(&handle) => {
                     self.fd_ready.set(true)
                 }
-                Item::Endpoint(handle) if woke.hangup => self.reap_closed(handle),
-                Item::Endpoint(_) => {}
+                Item::Endpoint(handle) if woke.hangup => self.hung_up(handle),
+                Item::Endpoint(handle) => self.hung_once.borrow_mut().retain(|&h| h != handle),
             }
         }
         if !follows.is_empty() {
@@ -191,6 +191,23 @@ impl LazyOSBackend {
         *self
             .calls_bell
             .get_or_init(|| msg::doorbell(Doorbell::Calls).ok())
+    }
+
+    /// A window endpoint was reported hung up. Believed the second time in a
+    /// row only: handle numbers are reused, so a set still holding an object
+    /// closed elsewhere (a released service handle) reports its hang-up for
+    /// the window that now has the number. The set has dropped the item; the
+    /// next park adds the number's object afresh, and only that one hanging
+    /// up too reaps the window.
+    fn hung_up(&self, handle: u64) {
+        let mut once = self.hung_once.borrow_mut();
+        if let Some(at) = once.iter().position(|&h| h == handle) {
+            once.swap_remove(at);
+            drop(once);
+            self.reap_closed(handle);
+        } else {
+            once.push(handle);
+        }
     }
 
     /// A window endpoint hung up. With nothing left to read its peer is gone:

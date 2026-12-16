@@ -54,9 +54,11 @@ Latency and throughput are checked, not assumed.
 - **Locks.** No new raw `spin` lock in the kernel trees
   (`python tools/sync/check_locks.py --ratchet`); no I/O or long work under a
   lock; mind lock order.
-- **Never poll on a timer.** Wake on a doorbell/eventfd or a Messenger
-  subscription (`xui_app::fabric::Subscriber`); the broker never frees its
-  receive buffers for a poller.
+- **Never poll on a timer.** Park on a wait set: endpoints, a subscription's
+  notification, the kernel's doorbells (`user::messenger::waitset`, and
+  `xui_app::park` under the window loop); the broker never frees its receive
+  buffers for a poller. `python tools/sync/check_polls.py --ratchet` counts
+  the polls that are left.
 - **The UI thread does no I/O.** No network, JSON, decoding or shaping on it;
   do that on worker threads and hand over pixels. Do not push a clip on a hot
   paint path (LazySky's feed made every draw several times dearer). Draw only
@@ -333,6 +335,7 @@ python tools/midlc/check_handrolled.py --ratchet # no new hand-rolled Messenger 
 python tools/trace/catalog.py --check            # channel catalogue current after touching libs/tracefmt
 python tools/fhs/check_literals.py               # well-known paths come from libs/fhs, never literals
 python tools/sync/check_locks.py --ratchet       # no new raw `spin` lock in the kernel trees
+python tools/sync/check_polls.py --ratchet       # no new timer poll (wake on a wait set)
 python tools/arch/check_leaks.py --ratchet --summary # no new x86-64 leak outside arch/x86_64 and platform/pc
 python tools/devtool/check_interfaces.py         # every idl/ interface is denied or reviewed for developer tools
 ```

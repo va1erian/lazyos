@@ -4,6 +4,8 @@
 //! default (`LAZYOS_KBD_LAYOUT`, `us` unless set). Like `timed`, the `confd`
 //! link is opened lazily and dropped on the first failure: `inputd` starts
 //! beside `confd` and must keep typing working while it is not reachable.
+//! The change subscription's notification sits in the loop's wait set, so a
+//! new layout applies the moment it is stored.
 
 use inputmap::{Layout, LAYOUT_KEY};
 use libmessenger::client::{CallError, Errno};
@@ -11,6 +13,7 @@ use user::central::Subscription;
 use user::messenger::confd::{
     connect, name_system_confd_changed, watch, Client as Confd, StoreError, ValueClient,
 };
+use user::messenger::waitset::WaitSet;
 use user::sys;
 
 /// Ticks (100 Hz) between attempts to reach `confd`.
@@ -29,6 +32,8 @@ pub(super) struct Config {
     watch: Option<Subscription>,
     synced: bool,
     next_try: u64,
+    /// The loop's park woke for the subscription's notification.
+    woken: bool,
 }
 
 impl Config {
@@ -38,7 +43,29 @@ impl Config {
             watch: None,
             synced: false,
             next_try: 0,
+            woken: false,
         }
+    }
+
+    /// Keep the change subscription in the loop's wait set under `token`.
+    pub(super) fn watch(&mut self, set: &mut WaitSet, token: u64) {
+        if let Some(watch) = self.watch.as_mut().filter(|w| !w.watched()) {
+            let _ = watch.watch(set, token);
+        }
+    }
+
+    /// The subscription's notification woke the loop.
+    pub(super) fn woke(&mut self) {
+        self.woken = true;
+    }
+
+    /// The tick to try `confd` again while not synced (or to send a kick the
+    /// broker refused again).
+    pub(super) fn due(&self) -> Option<u64> {
+        if !self.synced {
+            return Some(self.next_try.max(1));
+        }
+        self.watch.as_ref().and_then(Subscription::retry_at)
     }
 
     /// The layout to use if it may have changed since the last call: `Some`
@@ -52,7 +79,11 @@ impl Config {
         }
         let mut changed = false;
         let mut lost = false;
+        let woke = core::mem::take(&mut self.woken);
         if let Some(watch) = &mut self.watch {
+            if woke {
+                watch.ready();
+            }
             loop {
                 match watch.try_next() {
                     Ok(Some(_)) => changed = true,
