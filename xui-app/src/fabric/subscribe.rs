@@ -35,6 +35,7 @@
 //! `-code`.
 
 mod follow;
+mod records;
 mod transport;
 mod wire;
 
@@ -50,10 +51,11 @@ mod tests;
 pub use follow::{pull, wait, Feed, Follow, FollowError, TopicEvent, Watch};
 pub use transport::{SysTransport, Transport};
 
-use eventring::{Kick, ReadError, Reader, Record, Ring, DEFAULT_CAPACITY, FLAG_RETAINED};
-use lazyos_sys::errno::EAGAIN;
+use eventring::{Reader, Ring, DEFAULT_CAPACITY};
+use lazyos_sys::msg::objects_kept;
 use libmessenger::client::Deadline;
 use messenger_generated::os_lazy_messenger_topics_v1 as topics;
+use records::{kick, read_errno, ring_bytes};
 
 use super::error::{EINVAL, ENOENT, EPIPE, EPROTO};
 
@@ -220,8 +222,8 @@ impl<T: Transport> Subscriber<T> {
             }
         };
         let events = libmessenger::Buffer::whole(buffer, ring_bytes() as u64);
-        let made = wire::subscribe_request(filter, qos, depth, events, signal)
-            .and_then(|request| self.exchange(&request, topics::METHOD_SUBSCRIBE_DEADLINE))
+        let made = self
+            .send_subscribe(filter, qos, depth, events, signal)
             .and_then(|reply| wire::decode_subscription(&reply))
             // A broker handing out a live id again has lost track of us.
             .and_then(|id| if self.holds(id) { Err(-EPROTO) } else { Ok(id) });
@@ -235,14 +237,47 @@ impl<T: Transport> Subscriber<T> {
                 });
                 Ok(id)
             }
+            // `send_subscribe` closed the signal end if it stayed here.
             Err(code) => {
-                // The signal end may not have moved; closing one that did is
-                // a harmless `EBADF`.
-                self.transport.close(signal);
                 self.close_parts(reader, buffer, notify);
                 Err(code)
             }
         }
+    }
+
+    /// Send `Subscribe`; its reply. Owns `signal`: the end moves to the
+    /// broker with the request, or is closed here when nothing was queued
+    /// ([`lazyos_sys::msg::objects_kept`]); a moved end is never closed,
+    /// since its handle number may already name another thread's handle.
+    fn send_subscribe(
+        &mut self,
+        filter: &str,
+        qos: Qos,
+        depth: u32,
+        events: libmessenger::Buffer,
+        signal: u64,
+    ) -> Result<libmessenger::Parcel, Errno> {
+        let encoded = match wire::subscribe_request(filter, qos, depth, events, signal)
+            .and_then(|request| wire::encode(&request))
+        {
+            Ok(encoded) => encoded,
+            Err(code) => {
+                self.transport.close(signal);
+                return Err(code);
+            }
+        };
+        let until = topics::METHOD_SUBSCRIBE_DEADLINE;
+        let length = match self.transport.call(&encoded, &mut self.reply, until) {
+            Ok(length) => length,
+            Err(code) => {
+                if objects_kept(code) {
+                    self.transport.close(signal);
+                }
+                return Err(code);
+            }
+        };
+        let bytes = self.reply.get(..length).ok_or(-EPROTO)?;
+        wire::parse_reply(bytes)
     }
 
     /// Map a ring and arm its reader (an armed ring is signalled for the
@@ -250,13 +285,15 @@ impl<T: Transport> Subscriber<T> {
     fn lay_ring(&mut self) -> Result<(u64, Reader), Errno> {
         let size = ring_bytes();
         let (buffer, base, mapped) = self.transport.map(size)?;
-        // SAFETY: `Transport::map` hands out `mapped` bytes at `base` that
-        // stay mapped until `unmap(buffer)`, which runs only after this
-        // reader is dropped (`close_parts`); the broker, the only other
-        // party, reaches them through the ring's atomics alone.
-        let ring = (mapped >= size)
-            .then(|| unsafe { Ring::create(base, size, DEFAULT_CAPACITY) })
-            .and_then(Result::ok);
+        let ring = if mapped >= size {
+            // SAFETY: `Transport::map` hands out `mapped` (>= `size`) bytes
+            // at `base` that stay mapped until `unmap(buffer)`, which runs
+            // only after this reader is dropped (`close_parts`); the broker,
+            // the only other party, reaches them through the ring's atomics.
+            unsafe { Ring::create(base, size, DEFAULT_CAPACITY) }.ok()
+        } else {
+            None
+        };
         match ring {
             Some(ring) => Ok((buffer, Reader::new(ring.consumer()))),
             None => {
@@ -425,42 +462,6 @@ impl<T: Transport> Subscriber<T> {
         let length = self.transport.call(&encoded, &mut self.reply, until)?;
         let bytes = self.reply.get(..length).ok_or(-EPROTO)?;
         wire::parse_reply(bytes)
-    }
-}
-
-/// The bytes of one ring of the default capacity.
-const fn ring_bytes() -> usize {
-    eventring::ring_bytes(DEFAULT_CAPACITY)
-}
-
-/// Send `id`'s kick; a full broker queue is [`Kick::Busy`] (sent again on
-/// the next drain).
-fn kick<T: Transport>(transport: &mut T, id: SubId) -> Result<Kick, Errno> {
-    let encoded = wire::kick_request(id).and_then(|request| wire::encode(&request))?;
-    match transport.send(&encoded) {
-        Ok(()) => Ok(Kick::Sent),
-        Err(code) if code == -EAGAIN => Ok(Kick::Busy),
-        Err(code) => Err(code),
-    }
-}
-
-fn read_errno(error: ReadError<Errno>) -> Errno {
-    match error {
-        ReadError::Corrupt => -EPROTO,
-        ReadError::Gone => -EPIPE,
-        ReadError::Kick(code) => code,
-    }
-}
-
-impl From<&Record<'_>> for RawEvent {
-    fn from(record: &Record<'_>) -> RawEvent {
-        RawEvent {
-            topic: record.topic.into(),
-            publisher: record.publisher,
-            sequence: record.sequence,
-            retained: record.flags & FLAG_RETAINED != 0,
-            payload: record.payload.to_vec(),
-        }
     }
 }
 

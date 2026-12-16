@@ -217,3 +217,52 @@ fn dropping_a_subscriber_never_waits_on_the_broker_even_when_it_fails() {
     assert_eq!(fake.closed.len(), 3, "every notification is closed");
     assert_eq!(fake.unmapped.len(), 3, "and every ring released");
 }
+
+// -- A failed subscribe and the signal end --------------------------------------
+
+/// Subscribe once with the broker failing it as `fail` does; the handles the
+/// client closed, and the notification pair it made (wait, signal).
+fn failed_subscribe(fail: impl FnOnce(&mut Fake)) -> (Vec<u64>, (u64, u64)) {
+    let mut c = client();
+    fail(&mut c.transport);
+    assert!(c.subscribe("a/#", Qos::Latest, 1).is_err());
+    let pair = c
+        .transport
+        .signals
+        .iter()
+        .map(|(&signal, &wait)| (wait, signal))
+        .next()
+        .expect("a notification pair was made");
+    (c.transport.closed.clone(), pair)
+}
+
+#[test]
+fn a_subscribe_refused_before_queueing_closes_both_ends() {
+    // `EAGAIN`: the broker's queue was full, nothing moved.
+    let (closed, (wait, signal)) = failed_subscribe(|fake| {
+        fake.transport_fail
+            .push_back((topics::METHOD_SUBSCRIBE, -11))
+    });
+    assert!(closed.contains(&wait));
+    assert!(closed.contains(&signal), "the kept signal end is closed");
+}
+
+#[test]
+fn a_subscribe_that_timed_out_leaves_the_moved_signal_end_alone() {
+    // `ETIMEDOUT`: queued, so the signal end went with the request and its
+    // number may name another thread's handle by now.
+    let (closed, (wait, signal)) = failed_subscribe(|fake| {
+        fake.transport_fail
+            .push_back((topics::METHOD_SUBSCRIBE, -110))
+    });
+    assert!(closed.contains(&wait));
+    assert!(!closed.contains(&signal));
+}
+
+#[test]
+fn a_subscribe_the_broker_refused_leaves_the_moved_signal_end_alone() {
+    let (closed, (wait, signal)) =
+        failed_subscribe(|fake| fake.fail.push_back((topics::METHOD_SUBSCRIBE, 13)));
+    assert!(closed.contains(&wait));
+    assert!(!closed.contains(&signal));
+}

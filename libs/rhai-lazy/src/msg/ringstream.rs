@@ -71,16 +71,15 @@ pub(super) fn subscribe(
             stream.id = id;
             Ok((id, Box::new(stream)))
         }
-        Err(error) => {
-            // The signal end may not have moved; closing one that did is a
-            // harmless `EBADF`. `stream` closes the rest as it drops.
-            let _ = msg::close_handle(signal);
-            Err(error)
-        }
+        // `request` closed the signal end if it stayed here; `stream`
+        // closes the rest as it drops.
+        Err(error) => Err(error),
     }
 }
 
-/// The `Subscribe` call; the subscription id.
+/// The `Subscribe` call; the subscription id. Owns `notify`, the signal
+/// end: it moves to the broker with the request, or is closed here when a
+/// refusal kept it ([`msg::objects_kept`]).
 fn request(
     endpoint: u64,
     filter: &str,
@@ -96,7 +95,13 @@ fn request(
         events,
         notify,
     };
-    let (body, objects) = topics::encode_subscribe_args(&args).map_err(invalid)?;
+    let (body, objects) = match topics::encode_subscribe_args(&args) {
+        Ok(parts) => parts,
+        Err(error) => {
+            let _ = msg::close_handle(notify);
+            return Err(invalid(error));
+        }
+    };
     let mut request = parcel::request(
         topics::INTERFACE_ID,
         topics::METHOD_SUBSCRIBE,
@@ -106,7 +111,12 @@ fn request(
     request.objects = objects;
     let mut reply = alloc::vec![0u8; REPLY_BUFFER];
     let deadline = time::deadline_after_ms(SUBSCRIBE_MS);
-    let reply = parcel::call(endpoint, &request, &mut reply, deadline).map_err(BusError::errno)?;
+    let reply = parcel::call(endpoint, &request, &mut reply, deadline).map_err(|code| {
+        if msg::objects_kept(code) {
+            let _ = msg::close_handle(notify);
+        }
+        BusError::errno(code)
+    })?;
     if let Some(error) = refusal(&reply) {
         return Err(error);
     }

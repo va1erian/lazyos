@@ -48,7 +48,7 @@ pub(super) struct Fake {
     /// Notification words by the client's (wait) end.
     pub words: BTreeMap<u64, u64>,
     /// Signal end -> wait end.
-    signals: BTreeMap<u64, u64>,
+    pub signals: BTreeMap<u64, u64>,
     pub closed: Vec<u64>,
     pub unmapped: Vec<u64>,
     /// `(method, error code)` answered once with an error field instead.

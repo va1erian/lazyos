@@ -83,9 +83,14 @@ impl Subscription {
         let id = match subscribed {
             Ok(id) => id,
             Err(error) => {
-                // The signal end may not have moved: close it (closing one
-                // that did is a harmless `EBADF`).
-                let _ = lazyos_sys::msg::close_handle(signal);
+                // The signal end moved with the request unless a refusal
+                // before queueing kept it; close it only then (handle
+                // numbers are reused, see `objects_kept`).
+                let kept = matches!(&error, libmessenger::client::CallError::Transport(errno)
+                    if lazyos_sys::msg::objects_kept(errno.to_syscall()));
+                if kept {
+                    let _ = lazyos_sys::msg::close_handle(signal);
+                }
                 let _ = lazyos_sys::msg::close_handle(notify);
                 let _ = sys::buffer_close(buffer);
                 return Err(lift(error));

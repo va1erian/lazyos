@@ -135,9 +135,10 @@ fn broker_error_fields_become_negative_errno() {
     assert_eq!(c.subscribe("a", Qos::Latest, 1), Err(-71));
 
     // A refused subscribe leaves nothing behind: its ring is released and
-    // both notification ends are closed.
+    // its wait end closed; the signal end went to the broker with the
+    // request, so the client does not close it again.
     assert_eq!(c.transport.unmapped.len(), 6);
-    assert_eq!(c.transport.closed.len(), 12);
+    assert_eq!(c.transport.closed.len(), 6);
 
     let id = subscribed(&mut c, Qos::Buffered);
     c.transport.fail.push_back((topics::METHOD_STATS, 13));

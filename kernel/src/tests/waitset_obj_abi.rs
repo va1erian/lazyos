@@ -24,7 +24,8 @@ const UNMAPPED: u64 = 0x0070_0000;
 fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
     let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
-    process::map_range(table, SPACE, SPACE + SPACE_PAGES * mem::PAGE_SIZE).map_err(|e| format!("{e:?}"))?;
+    process::map_range(table, SPACE, SPACE + SPACE_PAGES * mem::PAGE_SIZE)
+        .map_err(|e| format!("{e:?}"))?;
     mem::switch_to(table);
     let outcome = f();
     mem::switch_to(kernel);
@@ -132,10 +133,13 @@ pub fn waitset_abi() -> Result<(), String> {
             "an unknown take flag was accepted"
         );
         check!(take(0) == Ok(6), "take lost the word");
+        // No bits is the liveness probe: accepted, and the word unchanged.
         check!(
-            signal_with(0).err() == Some(errno::EINVAL),
-            "no bits was accepted"
+            signal_with(0).is_ok(),
+            "the zero-bit probe was refused: {:?}",
+            signal_with(0)
         );
+        check!(take(NOTIFY_PEEK) == Ok(0), "the probe set bits");
 
         let set = op(OP_WAITSET_CREATE, MsgArgs::default())
             .map_err(|e| format!("set: {e}"))?

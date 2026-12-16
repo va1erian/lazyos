@@ -137,6 +137,20 @@ pub fn send(handle: u64, request: &[u8]) -> Result<(), i64> {
     transfer(op::SEND, args, 0).map(drop)
 }
 
+/// Whether a `send` or `call` that failed with `code` left the request's
+/// channel and notification ends with the caller. The kernel moves them only
+/// once the request is queued, and every refusal before that has one of these
+/// codes; a failure after it (a timeout, a cancel, a reply that did not fit)
+/// means they are gone, and so does `EPIPE`, which a peer that died before or
+/// after the queueing both give. A caller closes its ends only when this
+/// holds: handle numbers are reused lowest first, so closing an end that
+/// moved could close a handle another thread just opened. Leaking one end
+/// when unsure is the safe side.
+pub fn objects_kept(code: i64) -> bool {
+    use crate::errno::{EACCES, EAGAIN, EDEADLK, EINVAL, ENOENT, ENOMEM, EPERM};
+    [ENOENT, EACCES, ENOMEM, EINVAL, EAGAIN, EDEADLK, EPERM].contains(&-code)
+}
+
 /// Call on `handle` with the encoded `request` and wait (until `deadline`,
 /// an absolute PIT tick; `0` waits forever) for the reply in `buf`. Returns
 /// the reply's length.
