@@ -184,7 +184,7 @@ pub fn pie_loads_beside_its_interpreter() -> Result<(), String> {
             "starts at {:#x}, not in the interpreter",
             started.entry
         );
-        let vector = auxv(table, started.rsp)?;
+        let vector = auxv(table, started.sp)?;
         check!(
             aux(&vector, AT_BASE) == Some(INTERP_BASE),
             "AT_BASE {vector:x?}"
@@ -231,7 +231,7 @@ pub fn static_images_are_unchanged() -> Result<(), String> {
             "entry {:#x}",
             started.entry
         );
-        let vector = auxv(table, started.rsp)?;
+        let vector = auxv(table, started.sp)?;
         check!(
             aux(&vector, AT_ENTRY) == Some(0x40_1100) && aux(&vector, AT_PHDR) == Some(0x40_0040),
             "fixed program moved: {vector:x?}"
@@ -250,7 +250,7 @@ pub fn static_images_are_unchanged() -> Result<(), String> {
             "static-PIE entry {:#x}",
             started.entry
         );
-        let vector = auxv(table, started.rsp)?;
+        let vector = auxv(table, started.sp)?;
         check!(
             aux(&vector, AT_BASE) == Some(0),
             "AT_BASE of a static image"

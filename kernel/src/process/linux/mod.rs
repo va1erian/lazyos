@@ -133,7 +133,7 @@ pub fn fill_stat_for_test(
         times,
         nlink,
     };
-    stat::fill_stat(buf, &attrs);
+    abi::fill_stat(buf, &attrs);
 }
 
 /// A fabricated `/proc` file's bytes, for the mount suite.

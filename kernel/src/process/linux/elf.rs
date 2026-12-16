@@ -30,7 +30,7 @@ use crate::mem::PAGE_SIZE;
 pub struct Started {
     pub entry: u64,
     /// The initial stack pointer (at `argc`).
-    pub rsp: u64,
+    pub sp: u64,
     /// The first heap address: `brk` starts here.
     pub brk: u64,
 }
@@ -154,10 +154,10 @@ pub fn load_image<I: Image + ?Sized>(
         Kind::Stack,
     );
     let base = interpreter.map_or(0, |(_, base)| base);
-    let rsp = build_start_stack(&stack, argv, envp, &loaded, base, ids);
+    let sp = build_start_stack(&stack, argv, envp, &loaded, base, ids);
     Ok(Started {
         entry: interpreter.map_or(loaded.entry, |(interp, _)| interp.entry),
-        rsp,
+        sp,
         brk: crate::process::layout::heap_start(loaded.end, 0),
     })
 }

@@ -111,7 +111,7 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         137 => filesys::sys_statfs(a1, a2),  // statfs(path, buf)
         138 => filesys::sys_fstatfs(a1, a2), // fstatfs(fd, buf)
         162 => filesys::sys_sync(),
-        158 => misc::sys_arch_prctl(a1, a2),
+        158 => super::machine::sys_arch_prctl(a1, a2),
         200 => sig::sys_tkill(a1, a2), // tkill(tid, sig)
         202 => futex::sys_futex(futex::Args {
             uaddr: a1,
