@@ -70,8 +70,7 @@ impl Add<u64> for PhysAddr {
     #[inline]
     fn add(self, rhs: u64) -> Self {
         // Checked in every build, as the `x86_64` crate's type was (so is
-        // `Sub`): a
-        // wrapped sum would name a valid but wrong frame.
+        // `Sub`): a wrapped sum would name a valid but wrong frame.
         match self.0.checked_add(rhs) {
             Some(sum) => Self::new(sum),
             None => panic!("physical address overflow"),
