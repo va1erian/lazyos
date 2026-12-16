@@ -20,4 +20,4 @@ pub const KERNEL_ABI: u32 = 3;
 /// The oldest ABI a kernel built from this tree still serves: programs built
 /// for `KERNEL_ABI_COMPAT_FROM..=KERNEL_ABI` run on it. It moves up only when
 /// an entry is removed, to the ABI that removed it.
-pub const KERNEL_ABI_COMPAT_FROM: u32 = 1;
+pub const KERNEL_ABI_COMPAT_FROM: u32 = 3;

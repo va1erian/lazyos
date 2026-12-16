@@ -1,7 +1,6 @@
 //! The numbers in `lazyos-sys` against the kernel sources they mirror: the
 //! native dispatch table (`kernel/src/process/gate.rs`), the Messenger op
-//! table (`kernel/src/ipc/syscalls/abi.rs`), the wait flags
-//! (`kernel/src/ipc/channels/recv/waitset.rs`) and the device syscall's ops
+//! table (`kernel/src/ipc/syscalls/abi.rs`) and the device syscall's ops
 //! and `claim` arguments (`kernel/src/dev/syscall.rs`). A renumbering on
 //! either side fails here instead of at runtime.
 
@@ -151,7 +150,6 @@ fn the_messenger_ops_match_the_kernel_abi() {
         ("OP_LIST", msg::op::LIST),
         ("OP_AUTHORIZE_TOPIC", msg::op::AUTHORIZE_TOPIC),
         ("OP_ACL_LOAD", msg::op::ACL_LOAD),
-        ("OP_WAIT", msg::op::WAIT),
         ("OP_CONNECT", msg::op::CONNECT),
         ("OP_ENDPOINT_FD", msg::op::ENDPOINT_FD),
         ("OP_BUFFER_CREATE", msg::op::BUFFER_CREATE),
@@ -181,37 +179,7 @@ fn the_messenger_ops_match_the_kernel_abi() {
         assert_eq!(value_of(theirs), value, "{name}");
     }
     let op_count = table.keys().filter(|name| name.starts_with("OP_")).count();
-    assert_eq!(op_count, 35, "a new kernel op needs a name in msg::op");
-}
-
-#[test]
-fn the_wait_flags_match_the_kernel() {
-    let table = constants(&kernel("ipc/channels/recv/waitset.rs"));
-    let ours = [
-        ("MAX_WAIT_ENDPOINTS", msg::WAIT_MAX_ENDPOINTS as u64),
-        ("WAIT_RAW_INPUT", msg::WAIT_RAW_INPUT),
-        ("WAIT_DISPLAY_KEYS", msg::WAIT_DISPLAY_KEYS),
-        ("WAIT_INET", msg::WAIT_INET),
-        ("WAIT_CHILD", msg::WAIT_CHILD),
-        ("WAIT_FD", msg::WAIT_FD),
-        ("WAIT_CALLS", msg::WAIT_CALLS),
-        ("WAIT_DEADLINE_NS", msg::WAIT_DEADLINE_NS),
-        ("WAIT_FD_SHIFT", u64::from(msg::WAIT_FD_SHIFT)),
-        ("RAW_INPUT_READY", msg::RAW_INPUT_READY),
-        ("DISPLAY_INPUT_READY", msg::DISPLAY_INPUT_READY),
-        ("INET_READY", msg::INET_READY),
-        ("CHILD_READY", msg::CHILD_READY),
-        ("FD_READY", msg::FD_READY),
-        ("CALLS_READY", msg::CALLS_READY),
-    ];
-    for (name, value) in ours {
-        let theirs = table
-            .get(name)
-            .unwrap_or_else(|| panic!("kernel has no {name}"));
-        assert_eq!(value_of(theirs), value, "{name}");
-    }
-    let call = constants(&kernel("ipc/channels/recv/waitcall.rs"));
-    assert_eq!(value_of(&call["WAIT_ITEM_CALL"]), msg::WAIT_ITEM_CALL);
+    assert_eq!(op_count, 34, "a new kernel op needs a name in msg::op");
 }
 
 #[test]

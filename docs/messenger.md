@@ -255,8 +255,8 @@ immediately. Guarantees: at-most-once per boot; ordering preserved per sender→
 receiver channel; no reply. For callers that do not want to park on a reply
 at all, split `call` (`begin_call` + `await_reply`) extends to true
 completion: every terminal transition lands on the caller's completion
-queue, whose `WAIT_CALLS` doorbell one `wait` names beside endpoints,
-timers and the `WAIT_FD` descriptor, and `CALL_CHECK`/`CALL_DRAIN` take
+queue, whose call-completion doorbell sits in the caller's wait set beside
+its endpoints and descriptors, and `CALL_CHECK`/`CALL_DRAIN` take
 the outcomes — [`docs/architecture/call-completion.md`](architecture/call-completion.md).
 
 ### 7.2 Topics
@@ -624,11 +624,15 @@ is the shape.
   `CALL` 1, `REPLY` 2, `SEND` 3, `RECV` 4, `CANCEL` 5, `CLOSE_ENDPOINT` 6,
   `CREATE_PAIR` 7, `STATS` 8, `BOOTSTRAP` 9, `CALL_BEGIN` 10, `CALL_AWAIT` 11,
   `TOTALS` 12, `REGISTER` 13, `RESOLVE` 14, `UNREGISTER` 15, `LIST` 16,
-  `AUTHORIZE_TOPIC` 17, `ACL_LOAD` 18, `WAIT` 19 (`wait_any`: park on up to
-  8 endpoints, pending calls and doorbells and return a ready mask;
-  [architecture/wait-any.md](architecture/wait-any.md)), `CONNECT` 20
+  `AUTHORIZE_TOPIC` 17, `ACL_LOAD` 18, `CONNECT` 20
   (section 8), `ENDPOINT_FD` 21 (section 15), `BUFFER_CREATE` 22,
-  `BUFFER_MAP` 23 and `BUFFER_CLOSE` 24 (section 2), `WAIT_FOR` 27 (section 8).
+  `BUFFER_MAP` 23 and `BUFFER_CLOSE` 24 (section 2), `CALL_CHECK` 25 and
+  `CALL_DRAIN` 26 (section 7.1), `WAIT_FOR` 27 (section 8), and the
+  notification and wait-set ops `NOTIFY_CREATE` 28 to `CLOSE_HANDLE` 35
+  ([architecture/event-rings-and-wait-sets.md](architecture/event-rings-and-wait-sets.md)).
+  19 was `WAIT` (`wait_any`), removed in issue #1047 E5 for wait sets; the
+  number is reserved ([architecture/wait-any.md](architecture/wait-any.md)
+  is the historical note).
 - **Service supervision calls:** beside the Messenger family, `init` has
   `spawn`/`spawnv`, `wait`, `clock` and `args` (mechanism only: restart
   policy, dependencies and health live in `init`;
@@ -642,7 +646,7 @@ is the shape.
 
 - `user::messenger` (native programs): `Endpoint` (`call`, `send`, `reply`,
   `recv`, `create_pair`), `Server::serve` (one handler per received
-  `Message`), `wait` (`wait_any`), `registry` (`resolve`, `connect`,
+  `Message`), `waitset` (`WaitSet`, a kernel wait set), `registry` (`resolve`, `connect`,
   `register`) and `topics_client` (the generated broker client; programs use
   `user::central`); the static-musl `xui-app` has the same
   shape over `lazyos-sys`. Both encode with `libmessenger` and the generated

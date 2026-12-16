@@ -3,12 +3,8 @@
 use super::*;
 
 mod discard;
-mod waitcall;
-mod waitset;
 pub use discard::undo_delivery;
 use discard::{discard_undelivered, fail_request};
-pub use waitcall::*;
-pub use waitset::*;
 
 /// Receive the next message without blocking; `Ok(None)` means "try later".
 ///

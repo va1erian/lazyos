@@ -45,8 +45,8 @@ pub mod op {
     pub const AUTHORIZE_TOPIC: u64 = 17;
     /// Replace every rule of one label (`CAP_IPC_CONTROL`).
     pub const ACL_LOAD: u64 = 18;
-    /// Park until one of several endpoints (or a doorbell) is ready.
-    pub const WAIT: u64 = 19;
+    // 19 was `WAIT` (`wait_any`), removed in ABI 3 for wait sets
+    // ([`WAITSET_WAIT`]); the number is never reused.
     /// Open a private connection to a registered name (issue #483).
     pub const CONNECT: u64 = 20;
     /// A Linux descriptor `poll`/`epoll` can watch for an endpoint handle
@@ -118,45 +118,6 @@ pub const REGISTRY_TARGET_SELF: u64 = u64::MAX;
 /// without answering (`kernel::ipc::channels::POLL_DEADLINE`).
 pub const EXPIRED_DEADLINE: u64 = 1;
 
-/// Most items (endpoints and pending calls) one wait may name.
-pub const WAIT_MAX_ENDPOINTS: usize = 8;
-/// Marks a word of the wait set as a call's transaction id.
-pub const WAIT_ITEM_CALL: u64 = 1 << 63;
-/// Doorbell: the caller's raw input ring has records (`inputd` only).
-pub const WAIT_RAW_INPUT: u64 = 1;
-/// Doorbell: a key reached the display input queue (the display owner only).
-pub const WAIT_DISPLAY_KEYS: u64 = 2;
-/// Doorbell: an application acted on an `AF_INET` socket (the attached
-/// `netd` only).
-pub const WAIT_INET: u64 = 4;
-/// Doorbell: a child of the caller finished and waits to be reaped (any
-/// task); it stays ready until every finished child is reaped.
-pub const WAIT_CHILD: u64 = 8;
-/// Doorbell: the Linux descriptor in bits 32..63 of the flags is readable
-/// (or hung up).
-pub const WAIT_FD: u64 = 16;
-/// Doorbell: one of the caller's own calls ended and waits in its
-/// completion queue (issue #725). One flag covers every call in flight,
-/// beside endpoints, timers and the [`WAIT_FD`] descriptor.
-pub const WAIT_CALLS: u64 = 32;
-/// Where [`WAIT_FD`]'s descriptor sits in the flags.
-pub const WAIT_FD_SHIFT: u32 = 32;
-/// Flag: the deadline is absolute monotonic nanoseconds
-/// ([`crate::time::monotonic_ns`]), not PIT ticks.
-pub const WAIT_DEADLINE_NS: u64 = 1 << 24;
-/// Ready-mask bit: the raw input ring holds records.
-pub const RAW_INPUT_READY: u64 = 1 << 63;
-/// Ready-mask bit: the display input queue has events.
-pub const DISPLAY_INPUT_READY: u64 = 1 << 62;
-/// Ready-mask bit: the `AF_INET` pump has work.
-pub const INET_READY: u64 = 1 << 61;
-/// Ready-mask bit: a child waits to be reaped.
-pub const CHILD_READY: u64 = 1 << 60;
-/// Ready-mask bit: the [`WAIT_FD`] descriptor is readable or hung up.
-pub const FD_READY: u64 = 1 << 59;
-/// Ready-mask bit: the completion queue holds a finished call.
-pub const CALLS_READY: u64 = 1 << 58;
-
 /// The syscall request block; the kernel's `MsgArgs`.
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -166,21 +127,20 @@ pub struct MsgArgs {
     pub handle: u64,
     /// Transaction id (reply, cancel, await), or the registry target task.
     pub txn_id: u64,
-    /// Request parcel bytes (call, begin, send, reply), the wait set, or the
-    /// sender-id block of a [`op::RECV_SENDER_ID`] receive.
+    /// Request parcel bytes (call, begin, send, reply), or the sender-id
+    /// block of a [`op::RECV_SENDER_ID`] receive.
     pub parcel_ptr: u64,
-    /// Length of `parcel_ptr` (bytes, or words for the wait set); the size
-    /// of [`op::BUFFER_CREATE`].
+    /// Length of `parcel_ptr` in bytes; the size of [`op::BUFFER_CREATE`].
     pub parcel_len: u64,
     /// Reply or receive buffer (call, recv, await, stats, list).
     pub buf_ptr: u64,
     /// Capacity of `buf_ptr` in bytes.
     pub buf_cap: u64,
-    /// Absolute PIT deadline (or monotonic ns with [`WAIT_DEADLINE_NS`]);
-    /// 0 waits forever.
+    /// Absolute PIT deadline (monotonic ns for [`op::WAITSET_WAIT`]); 0
+    /// waits forever.
     pub deadline: u64,
-    /// Op flags ([`op::CLOSE_RELEASE`], [`op::RECV_SENDER_ID`], the wait
-    /// doorbells); zero otherwise.
+    /// Op flags ([`op::CLOSE_RELEASE`], [`op::RECV_SENDER_ID`],
+    /// [`op::ENDPOINT_FD_CLOEXEC`], [`op::NOTIFY_PEEK`]); zero otherwise.
     pub flags: u64,
 }
 

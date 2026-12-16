@@ -1,6 +1,5 @@
-//! The wait set's nanosecond deadlines and descriptor doorbell
-//! (`channels::WAIT_DEADLINE_NS`, `channels::WAIT_FD`): the compositor's
-//! 60 Hz frames, finer client timers and the Terminal's pty.
+//! Wait-set deadlines in nanoseconds and descriptor items: the
+//! compositor's 60 Hz frames, finer client timers and the Terminal's pty.
 //!
 //! The waiting side is `waitset_suite`'s kernel thread, so every wake is a
 //! real timer expiry or a real `notify_poll` followed by a real context
@@ -11,14 +10,12 @@
 use core::sync::atomic::Ordering;
 
 use super::waitset_suite::{
-    parcel_bytes, rig, Rig, DEADLINE, HANDLES, RAW, RETURNED_NS, TIMED_OUT, WAITS,
+    parcel_bytes, rig, Rig, DEADLINE, EVENTS, FD, RETURNED_NS, TIMED_OUT, WAITS,
 };
 use super::*;
 use crate::arch::time::monotonic_ns;
-use crate::ipc::channels::{
-    self, harness as chan, Error as ChannelError, FD_READY, WAIT_DEADLINE_NS, WAIT_FD,
-    WAIT_FD_SHIFT,
-};
+use crate::ipc::channels::{self, harness as chan};
+use crate::ipc::waitset::{Source, HANGUP};
 
 /// A Linux syscall with up to three arguments, as the current task.
 fn sys(nr: u64, args: [u64; 3]) -> u64 {
@@ -52,11 +49,6 @@ fn read(fd: u64, buf: &mut [u8]) -> u64 {
     sys(0, [fd, buf.as_mut_ptr() as u64, buf.len() as u64])
 }
 
-/// The flags of a wait on descriptor `fd`.
-fn fd_flags(fd: u64) -> u64 {
-    WAIT_FD | fd << WAIT_FD_SHIFT
-}
-
 /// Let the kernel task sleep until the thread's wait has returned (at most
 /// `limit_ns`); the instant it was seen.
 fn await_return(before: u64, limit_ns: u64) -> u64 {
@@ -67,66 +59,10 @@ fn await_return(before: u64, limit_ns: u64) -> u64 {
     monotonic_ns()
 }
 
-/// Readiness without parking, from the kernel task: an empty pipe is not
-/// ready, a written or hung-up one is, a closed descriptor and descriptor
-/// bits without `WAIT_FD` are refused, and nothing stays flagged.
-pub fn fd_ready_masks() -> Result<(), String> {
-    task::register_kernel();
-    task::harness::reset();
-    task::harness::switch_current(task::KERNEL_TASK);
-    channels::reset();
-    let (r, w) = pipe()?;
-    let expired = Some(monotonic_ns());
-    let flags = fd_flags(r) | WAIT_DEADLINE_NS;
-    check!(
-        channels::wait_any(&[], flags, expired) == Err(ChannelError::TimedOut),
-        "an empty pipe was ready"
-    );
-    check!(write(w, b"x") == 1, "write");
-    check!(
-        channels::wait_any(&[], flags, expired) == Ok(FD_READY),
-        "a written pipe was not ready"
-    );
-    let mut buf = [0u8; 4];
-    check!(read(r, &mut buf) == 1, "drain");
-    sys(3, [w, 0, 0]);
-    check!(
-        channels::wait_any(&[], flags, expired) == Ok(FD_READY),
-        "a hung-up pipe was not ready (its read must see EOF)"
-    );
-    sys(3, [r, 0, 0]);
-    check!(
-        channels::wait_any(&[], flags, expired) == Err(ChannelError::WrongKind),
-        "a closed descriptor was accepted"
-    );
-    check!(
-        channels::wait_any(&[], 7 << WAIT_FD_SHIFT | WAIT_DEADLINE_NS, expired)
-            == Err(ChannelError::BadParcel),
-        "descriptor bits without WAIT_FD were accepted"
-    );
-    // The syscall gate's filter agrees with what `wait_any` takes.
-    let known = channels::wait_flags_known;
-    check!(
-        known(flags) && known(WAIT_DEADLINE_NS) && known(channels::WAIT_RAW_INPUT),
-        "the gate refuses flags wait_any takes"
-    );
-    check!(
-        !known(7 << WAIT_FD_SHIFT) && !known(1 << 30),
-        "the gate takes flags wait_any refuses"
-    );
-    check!(
-        channels::fd_watchers() == 0,
-        "{} descriptor watchers left",
-        channels::fd_watchers()
-    );
-    Ok(())
-}
-
-/// A nanosecond deadline expires on time, far inside one 10 ms tick (read
-/// as ticks it would never come), and a send still wakes such a wait.
+/// A nanosecond deadline expires on time, far inside one 10 ms tick, and a
+/// send still wakes such a wait.
 pub fn ns_deadline() -> Result<(), String> {
     let rig = rig(1)?;
-    RAW.store(WAIT_DEADLINE_NS, Ordering::Relaxed);
     let mut took_all = Vec::new();
     for _ in 0..20 {
         let before = WAITS.load(Ordering::Relaxed);
@@ -142,9 +78,9 @@ pub fn ns_deadline() -> Result<(), String> {
     }
     took_all.sort_unstable();
     let (median, worst) = (took_all[took_all.len() / 2], took_all[took_all.len() - 1]);
-    // Read as ticks, a nanosecond deadline would be centuries away and the
-    // wait would never return (`await_return` gives up at 100 ms). How close
-    // it lands follows `deadline_sleep_accuracy`: within a tick everywhere
+    // A park rounded to the tick would show here (`await_return` gives up
+    // at 100 ms). How close it lands follows `deadline_sleep_accuracy`:
+    // within a tick everywhere
     // (TCG on a loaded host may miss the one-shot), and at the deadline
     // timer's precision under hardware acceleration.
     check!(
@@ -162,6 +98,7 @@ pub fn ns_deadline() -> Result<(), String> {
     channels::send(rig.senders[0], &parcel_bytes()?).map_err(|e| format!("{e:?}"))?;
     let mask = rig.finish_wait(before)?;
     check!(mask == 1, "a send to a ns-deadline wait gave {mask:#x}");
+    check!(rig.take(0), "the message was not there to take");
     crate::trace::test!("ipc_waitset_ns_deadline:INFO:2ms_wait_ns median={median} worst={worst}");
     rig.teardown()
 }
@@ -172,21 +109,17 @@ fn thread_pipe(rig: &Rig) -> Result<(u64, u64), String> {
 }
 
 /// Parked on an endpoint and a descriptor, the thread wakes for a write to
-/// the descriptor with `FD_READY`, for a send with bit 0, and leaves no
-/// registration or watcher behind.
+/// the descriptor with its item, for a send with bit 0, for a hang-up with
+/// `HANGUP`, and not for a write to another descriptor; nothing is left
+/// registered.
 pub fn fd_wake() -> Result<(), String> {
     let rig = rig(1)?;
     let (r, w) = thread_pipe(&rig)?;
-    RAW.store(fd_flags(r), Ordering::Relaxed);
-    let before = WAITS.load(Ordering::Relaxed);
-    rig.start_wait()?;
-    check!(
-        channels::fd_watchers() == 1,
-        "the parked thread is not watching its descriptor"
-    );
+    rig.add(FD, Source::Fd(r as usize))?;
+    let before = rig.park("write")?;
     check!(as_task(rig.thread, || write(w, b"out")) == 3, "write");
     let mask = rig.finish_wait(before)?;
-    check!(mask == FD_READY, "a pipe write gave {mask:#x}");
+    check!(mask == 1 << FD, "a pipe write gave {mask:#x}");
     let mut buf = [0u8; 8];
     check!(
         as_task(rig.thread, || read(r, &mut buf)) == 3,
@@ -198,17 +131,13 @@ pub fn fd_wake() -> Result<(), String> {
     let mask = rig.finish_wait(before)?;
     check!(mask == 1, "a send beside a descriptor gave {mask:#x}");
     check!(
-        channels::fd_watchers() == 0 && chan::total_waiters() == 0,
-        "{} watchers, {} registrations left",
-        channels::fd_watchers(),
+        chan::total_waiters() == 0,
+        "{} registrations left",
         chan::total_waiters()
     );
-    // An unrelated `notify_poll` (another pipe) wakes the wait, which finds
-    // its own descriptor empty and parks again rather than returning.
-    let taken = as_task(rig.thread, || {
-        channels::try_recv(HANDLES[0].load(Ordering::Relaxed))
-    });
-    check!(matches!(taken, Ok(Some(_))), "the message was not there");
+    // An unrelated `notify_poll` (another pipe) lists the descriptor item;
+    // the wait finds it empty and parks again rather than returning.
+    check!(rig.take(0), "the message was not there");
     let (other_r, other_w) = thread_pipe(&rig)?;
     let before = WAITS.load(Ordering::Relaxed);
     rig.start_wait()?;
@@ -220,7 +149,11 @@ pub fn fd_wake() -> Result<(), String> {
     );
     as_task(rig.thread, || sys(3, [w, 0, 0]));
     let mask = rig.finish_wait(before)?;
-    check!(mask == FD_READY, "the hang-up gave {mask:#x}");
+    let events = EVENTS.load(Ordering::Relaxed);
+    check!(
+        mask == 1 << FD && events & u64::from(HANGUP) != 0,
+        "the hang-up gave {mask:#x} (events {events:#x})"
+    );
     as_task(rig.thread, || {
         for fd in [r, other_r, other_w] {
             sys(3, [fd, 0, 0]);
@@ -236,13 +169,12 @@ pub fn fd_soak() -> Result<(), String> {
     const ROUNDS: u64 = 20_000;
     let rig = rig(1)?;
     let (r, w) = thread_pipe(&rig)?;
+    rig.add(FD, Source::Fd(r as usize))?;
     let message = parcel_bytes()?;
     let mut buf = [0u8; 8];
     let (mut writes, mut sends, mut timeouts) = (0u64, 0u64, 0u64);
     for round in 0..ROUNDS {
         let pick = ((round * 2_654_435_761) >> 9) % 3;
-        let flags = fd_flags(r) | WAIT_DEADLINE_NS;
-        RAW.store(flags, Ordering::Relaxed);
         // Long enough that the thread is parked before it passes, even
         // under TCG; the timeout must be the wait's own, not a race.
         let deadline = if pick == 2 { 2_000_000 } else { 1_000_000_000 };
@@ -254,7 +186,7 @@ pub fn fd_soak() -> Result<(), String> {
             0 => {
                 check!(as_task(rig.thread, || write(w, b"s")) == 1, "write");
                 writes += 1;
-                FD_READY
+                1 << FD
             }
             1 => {
                 channels::send(rig.senders[0], &message).map_err(|e| format!("{e:?}"))?;
@@ -277,22 +209,14 @@ pub fn fd_soak() -> Result<(), String> {
                 as_task(rig.thread, || read(r, &mut buf)) == 1,
                 "round {round}: nothing to read"
             ),
-            1 => {
-                let taken = as_task(rig.thread, || {
-                    channels::try_recv(HANDLES[0].load(Ordering::Relaxed))
-                });
-                check!(
-                    matches!(taken, Ok(Some(_))),
-                    "round {round}: nothing to take"
-                );
-            }
+            1 => check!(rig.take(0), "round {round}: nothing to take"),
             _ => {}
         }
         check!(
-            channels::fd_watchers() == 0 && chan::total_waiters() == 0,
-            "round {round}: {} watchers, {} registrations",
-            channels::fd_watchers(),
-            chan::total_waiters()
+            chan::total_waiters() == 0 && chan::queued_waiters() == 0,
+            "round {round}: {} registrations, {} queue entries",
+            chan::total_waiters(),
+            chan::queued_waiters()
         );
     }
     // Every byte written was read back: the pipe is empty. Asked by `poll`
@@ -314,7 +238,6 @@ pub fn fd_soak() -> Result<(), String> {
 }
 
 pub(super) const CASES: &[(&str, Test)] = &[
-    ("ipc_waitset_fd_ready_masks", fd_ready_masks),
     ("ipc_waitset_ns_deadline", ns_deadline),
     ("ipc_waitset_fd_wake", fd_wake),
     ("ipc_waitset_fd_soak", fd_soak),

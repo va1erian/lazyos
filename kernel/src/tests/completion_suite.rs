@@ -2,19 +2,24 @@
 //! docs/architecture/call-completion.md).
 //!
 //! A kernel thread plays a client that never parks on `await_reply`: each
-//! round it begins calls, parks once in `wait_any` with the `WAIT_CALLS`
-//! doorbell alone, drains the finished transactions and checks each outcome
-//! with `await_reply_now` (which must not park). The kernel task plays the
-//! server and ends the calls in every way there is: a reply, the call's own
+//! round it begins calls, parks once on a wait set holding its call-completion
+//! doorbell alone (`Kind::Calls`; the calls' deadlines bound that park),
+//! drains the finished transactions and checks each outcome with
+//! `await_reply_now` (which must not park). The kernel task plays the server
+//! and ends the calls in every way there is: a reply, the call's own
 //! deadline, a cancel the client issues itself, and the server closing its
 //! side. Every ended call is reported exactly once, and every round must
-//! leave no queue entry, no transaction and no endpoint registration behind.
+//! leave no queue entry, transaction, registration or wait-set object behind.
 
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use super::waitset_obj_suite::counts;
 use super::*;
-use crate::ipc::channels::{self, harness as chan, Error as ChannelError, CALLS_READY, WAIT_CALLS};
+use crate::ipc::channels::{self, harness as chan, Error as ChannelError};
+use crate::ipc::notify;
+use crate::ipc::waitset::kernel::{self as doorbells, Kind};
+use crate::ipc::waitset::{self, wait, Source, READABLE};
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind};
 
@@ -34,11 +39,15 @@ static ROUNDS: AtomicU64 = AtomicU64::new(0);
 /// The client's handle per server channel.
 static CLIENTS: [AtomicU64; CALLS] = [const { AtomicU64::new(0) }; CALLS];
 /// Stage the client round reached, for a hung round's report: 1 begins ok,
-/// 2 the wait refused, 3 the mask missed the doorbell bit, 4 the drains
+/// 2 the wait refused, 3 the wait missed the doorbell, 4 the drains
 /// ran, 5 done; 9/10/11 the failed begin/drain/tail paths.
 static STAGE: AtomicU64 = AtomicU64::new(0);
-/// The wait's own mask, when the round got one.
+/// The doorbell's token when the wait reported it (0: not); the client's
+/// wait set and its call-completion doorbell (object ids), and its token.
 static MASK: AtomicU64 = AtomicU64::new(0);
+static SET: AtomicU64 = AtomicU64::new(0);
+static BELL: AtomicU64 = AtomicU64::new(0);
+const BELL_TOKEN: u64 = 7;
 
 static GATE: WaitQueue = WaitQueue::new(WaitKind::Sleep);
 
@@ -60,7 +69,7 @@ fn code_of(error: ChannelError) -> u64 {
     }
 }
 
-/// One round of the client thread: begin, park on `WAIT_CALLS`, take the
+/// One round of the client thread: begin, park on the doorbell, take the
 /// completions, finish every call (a still-open one is canceled, the way a
 /// completion-driven loop drops a request it gives up on), and take the
 /// completions the tail produced.
@@ -97,21 +106,26 @@ fn client_round() {
         }
     }
     STAGE.store(1, Ordering::Relaxed);
-    // One park on the doorbell alone: every call shares `WAIT_CALLS`.
-    let mask = match channels::wait_any(&[], WAIT_CALLS, None) {
-        Ok(mask) => mask,
+    // One park on the doorbell alone: every call shares it.
+    let ready = match wait::wait(SET.load(Ordering::Relaxed), 4, None) {
+        Ok(ready) => ready,
         Err(_) => {
             OUTCOMES[0].store(FAILED, Ordering::Relaxed);
             STAGE.store(2, Ordering::Relaxed);
             return;
         }
     };
-    MASK.store(mask, Ordering::Relaxed);
-    if mask & CALLS_READY == 0 {
+    let rang = ready
+        .iter()
+        .any(|r| r.token == BELL_TOKEN && r.events & READABLE != 0);
+    MASK.store(if rang { BELL_TOKEN } else { 0 }, Ordering::Relaxed);
+    if !rang {
         OUTCOMES[0].store(FAILED, Ordering::Relaxed);
         STAGE.store(3, Ordering::Relaxed);
         return;
     }
+    // The word only says "look": the queue is what the loop drains.
+    let _ = notify::take(BELL.load(Ordering::Relaxed));
     STAGE.store(4, Ordering::Relaxed);
     // Take every completion (the drain is per syscall; the caller of `take`
     // is this task).
@@ -154,13 +168,15 @@ fn client_round() {
         }
     }
     // The cancel tails put completions back: take them, so the round ends
-    // with an empty queue (a next round's drain must not see them).
+    // with an empty queue (a next round's drain must not see them), and the
+    // doorbell word they set, so the next round's park waits for its own.
     loop {
         let mut taken = [0u64; 8];
         if channels::completion::take(task::current(), &mut taken) == 0 {
             break;
         }
     }
+    let _ = notify::take(BELL.load(Ordering::Relaxed));
     STAGE.store(6, Ordering::Relaxed);
     ROUNDS.fetch_add(1, Ordering::Relaxed);
 }
@@ -176,6 +192,8 @@ extern "C" fn client() -> ! {
 struct Rig {
     thread: usize,
     servers: Vec<u64>,
+    /// `counts()` before the rig.
+    before: (usize, usize, usize),
 }
 
 fn share(thread: usize, handle: u64) -> Result<u64, String> {
@@ -190,10 +208,20 @@ fn rig() -> Result<Rig, String> {
     task::harness::switch_current(task::KERNEL_TASK);
     task::set_blocked(false);
     channels::reset();
+    let before = counts();
     let thread = task::kthread::spawn_kernel_thread("completion", client, PriorityClass::Realtime)
         .map_err(|e| format!("spawn: {e}"))?;
     task::switch::yield_now();
     check!(GATE.contains(thread), "the thread did not park at its gate");
+    // The client's set holds its call-completion doorbell; the open's own
+    // signal is taken so the first park waits for a call.
+    let bell = doorbells::open(Kind::Calls, thread).map_err(|e| format!("doorbell: {e:?}"))?;
+    let _ = notify::take(bell);
+    let set = waitset::create().map_err(|e| format!("set: {e:?}"))?;
+    waitset::add(set, BELL_TOKEN, Source::Notify(bell), READABLE)
+        .map_err(|e| format!("add: {e:?}"))?;
+    SET.store(set, Ordering::Relaxed);
+    BELL.store(bell, Ordering::Relaxed);
     let mut servers = Vec::new();
     for client in &CLIENTS {
         let (mine, theirs) = channels::create().map_err(|e| format!("{e:?}"))?;
@@ -203,12 +231,16 @@ fn rig() -> Result<Rig, String> {
     CALL_COUNT.store(1, Ordering::Relaxed);
     CALL_DEADLINE.store(0, Ordering::Relaxed);
     ROUNDS.store(0, Ordering::Relaxed);
-    Ok(Rig { thread, servers })
+    Ok(Rig {
+        thread,
+        servers,
+        before,
+    })
 }
 
 impl Rig {
-    /// Send the client to run one round: it begins its calls and parks in
-    /// `wait_any` mid-round. Returns the round count before it left.
+    /// Send the client to run one round: it begins its calls and parks on
+    /// its wait set mid-round. Returns the round count before it left.
     fn begin(&self) -> u64 {
         let before = ROUNDS.load(Ordering::Relaxed);
         GATE.notify_one();
@@ -282,10 +314,16 @@ impl Rig {
         task::harness::finish(self.thread, 0);
         GATE.notify_all();
         while task::reap_child().is_some() {}
+        // The set, then the doorbell's kernel end, then its wait end.
+        waitset::close(SET.load(Ordering::Relaxed));
+        doorbells::teardown_task(self.thread);
+        waitset::mark_all(notify::release(BELL.load(Ordering::Relaxed), true));
         let left = chan::total_waiters();
         channels::reset();
         task::harness::reset();
         check!(left == 0, "{left} endpoint registrations leaked");
+        let (before, after) = (self.before, counts());
+        check!(after == before, "leaked: {before:?} -> {after:?}");
         Ok(())
     }
 }

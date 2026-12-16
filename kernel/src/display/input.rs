@@ -1,12 +1,12 @@
 //! Kernel-side input queueing for the bound compositor: the keyboard and
 //! mouse IRQ handlers push events here, the compositor drains them with
-//! `input_poll`, and a key rings its doorbell (P1.4).
+//! `input_poll`, and a key rings its doorbell (P1.4; the notification
+//! object a wait set holds, issue #1047).
 
 use core::sync::atomic::Ordering;
 
 use super::{bound, event, key, Event, EVENTS, MAX_EVENTS, NO_OWNER, OWNER};
 use crate::input::keyboard::Key;
-use core::sync::atomic::AtomicUsize;
 
 /// Queue one event; drops the oldest when the queue is full.
 ///
@@ -35,11 +35,6 @@ pub fn push_key(key: Key, down: bool) {
         b: 0,
         reserved: 0,
     });
-    let waiter = KEY_WAITER.swap(NO_OWNER, Ordering::AcqRel);
-    if waiter != NO_OWNER {
-        crate::ipc::channels::wake_parked(waiter);
-    }
-    // The doorbell object a wait set holds (issue #1047).
     let owner = OWNER.load(Ordering::Relaxed);
     if owner != NO_OWNER {
         crate::ipc::waitset::kernel::signal(owner, crate::ipc::waitset::kernel::Kind::DisplayKeys);
@@ -49,30 +44,6 @@ pub fn push_key(key: Key, down: bool) {
 /// Whether `me` owns the display (who may open the key doorbell object).
 pub fn is_owner(me: usize) -> bool {
     me != NO_OWNER && OWNER.load(Ordering::Relaxed) == me
-}
-
-/// The compositor while it waits for a key (`channels::wait_any`).
-pub(super) static KEY_WAITER: AtomicUsize = AtomicUsize::new(NO_OWNER);
-
-/// Ring `me`'s doorbell on the next key, unless input is already queued.
-/// Returns whether input is waiting (nothing armed then); `Err` unless `me`
-/// owns the display.
-pub fn arm_key_doorbell(me: usize) -> Result<bool, ()> {
-    if OWNER.load(Ordering::Relaxed) != me || me == NO_OWNER {
-        return Err(());
-    }
-    crate::arch::irq::without(|| {
-        if !EVENTS.lock().is_empty() {
-            return Ok(true);
-        }
-        KEY_WAITER.store(me, Ordering::Release);
-        Ok(false)
-    })
-}
-
-/// Withdraw `me`'s key doorbell, if armed.
-pub fn disarm_key_doorbell(me: usize) {
-    let _ = KEY_WAITER.compare_exchange(me, NO_OWNER, Ordering::AcqRel, Ordering::Acquire);
 }
 
 /// Queue a pointer move.

@@ -113,22 +113,10 @@ pub const OP_AUTHORIZE_TOPIC: u64 = 17;
 /// the number of rules now held by the label.
 pub const OP_ACL_LOAD: u64 = 18;
 
-/// Park until one of several endpoints is ready (docs/performance-plan.md
-/// P1.3, P1.4): `parcel_ptr` points at `parcel_len` items (`u64`, at most
-/// `channels::MAX_WAIT_ENDPOINTS`), each an endpoint handle or, with
-/// `channels::WAIT_ITEM_CALL` set, the transaction id of a call the caller
-/// began and has not awaited (ready when it ended; issue #309), `deadline`
-/// as for `recv`, and
-/// `flags` may hold the doorbells `channels::WAIT_RAW_INPUT` (the caller's
-/// raw input ring, syscall 25) and `channels::WAIT_DISPLAY_KEYS` (a key in
-/// the display owner's input queue) and `channels::WAIT_INET` (the `AF_INET`
-/// pump's doorbell, the attached `netd` only) and `channels::WAIT_CHILD` (a
-/// child of the caller finished, any task; P7.1); a doorbell the caller may not use is
-/// `-ENOENT`. Nothing is received; `value` is the ready mask (bit `i` for
-/// handle `i`, `channels::RAW_INPUT_READY` / `DISPLAY_INPUT_READY` / `INET_READY` /
-/// `CHILD_READY` for the doorbells). A kernel ABI op, not a Messenger interface: no parcel crosses
-/// it, so there is nothing for MIDL to describe.
-pub const OP_WAIT: u64 = 19;
+// Op 19 was `OP_WAIT` (`wait_any`, a one-shot bitmask wait on endpoints,
+// pending calls and doorbell flags). It was removed in issue #1047 E5 in
+// favour of wait sets ([`OP_WAITSET_WAIT`]) and is never reused
+// (`libs/lazyos-sys/abi/syscalls.abi`).
 
 /// Open a private connection to a registered name (issue #483): the request
 /// parcel is a `Connect` (`idl/registry.midl`), `value` is the caller's new
@@ -167,15 +155,15 @@ pub const OP_BUFFER_CLOSE: u64 = 24;
 /// A terminal transaction's reply or failure **now**, without the park of
 /// [`OP_CALL_AWAIT`]: `-EAGAIN` while it is still open, the reply's outcome
 /// otherwise. The return path that completes a call begun with
-/// [`OP_CALL_BEGIN`] when the wakeup comes from the `WAIT_CALLS` doorbell
-/// instead of the caller's own park (issue #725,
+/// [`OP_CALL_BEGIN`] when the wakeup comes from the call-completion doorbell
+/// ([`OP_DOORBELL`] kind 5) instead of the caller's own park (issue #725,
 /// docs/architecture/call-completion.md).
 pub const OP_CALL_CHECK: u64 = 25;
 
 /// Take up to `buf_cap / 8` transaction ids this task completed and never
 /// watched through `await_reply`/`CALL_AWAIT` yet, out of the per-task
-/// completion queue ([`OP_CALL_CHECK`], the `WAIT_CALLS` doorbell of
-/// [`OP_WAIT`]): oldest first, `value` the count. An empty queue is a
+/// completion queue ([`OP_CALL_CHECK`], the call-completion doorbell of
+/// [`OP_DOORBELL`]): oldest first, `value` the count. An empty queue is a
 /// success with `value` 0. A kernel ABI op: words cross, not parcels.
 pub const OP_CALL_DRAIN: u64 = 26;
 

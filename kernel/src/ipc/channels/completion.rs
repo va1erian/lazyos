@@ -5,12 +5,12 @@
 //! immediate `OP_CALL_AWAIT`, as an event loop does) must still learn when
 //! its transaction ended and why. The kernel records every terminal
 //! transition in the *caller's* queue here — reply, deadline, cancel, peer
-//! death, a served poll — and the `wait` op answers a `WAIT_CALLS` doorbell
-//! with [`CALLS_READY`](ready) while the queue is non-empty, so one named
-//! item covers every call in flight. `OP_CALL_DRAIN` takes the entries; the
-//! transaction itself stays in the registry in its terminal state until the
-//! caller's own `await` (which a completion is not: it only says "ended")
-//! consumes the reply, exactly as a `WAIT_ITEM_CALL` wait does.
+//! death, a served poll — and signals the caller's call-completion doorbell
+//! (`ipc::waitset::kernel::Kind::Calls`), so one wait-set item covers every
+//! call in flight. `OP_CALL_DRAIN` takes the entries; the transaction itself
+//! stays in the registry in its terminal state until the caller's own
+//! `await` or `check` (which a completion is not: it only says "ended")
+//! consumes the reply.
 //!
 //! The queue is bounded: past [`CAPACITY`] entries the oldest is dropped. A
 //! dropped entry only costs a wake the doorbell no longer reports — the
@@ -26,10 +26,8 @@ use spin::Mutex;
 
 use super::*;
 
-/// The earlier of two optional nanosecond deadlines (`None` is "never").
-/// A copy of [`waitcall::earlier`] in ticks, because that one is `pub(super)`
-/// to the wait pieces and this module records completions from anywhere.
-fn earlier_ns(earliest: Option<u64>, deadline: Option<u64>) -> Option<u64> {
+/// The earlier of two optional tick deadlines (`None` is "never").
+fn earlier(earliest: Option<u64>, deadline: Option<u64>) -> Option<u64> {
     match (earliest, deadline) {
         (Some(earliest), Some(deadline)) => Some(earliest.min(deadline)),
         (earliest, None) => earliest,
@@ -52,7 +50,8 @@ fn queue(slot: usize) -> Option<&'static Mutex<VecDeque<u64>>> {
 }
 
 /// Record that `caller`'s call `txn_id` ended (any terminal state): one
-/// entry, and a wake for the slot when it is parked in `wait`. The caller
+/// entry, a wake for the slot when it is parked (in `await_reply`), and a
+/// signal of its call-completion doorbell (a wait set holding it). The caller
 /// may also be running (its own cancel, or the deadline it noticed in
 /// `await_reply`); `notify_task` wakes only a parked task, so nothing is
 /// lost. Never takes the `CHANNELS` lock: call it once the registry lock is
@@ -80,12 +79,6 @@ pub fn record(caller: usize, txn_id: u64) {
     crate::ipc::waitset::kernel::signal(caller, crate::ipc::waitset::kernel::Kind::Calls);
 }
 
-/// Whether `me`'s queue holds anything (the wait's doorbell: level, like
-/// `WAIT_CHILD`).
-pub fn ready(me: usize) -> bool {
-    queue(me).is_some_and(|queue| !queue.lock().is_empty())
-}
-
 /// [`caller_deadline`] in monotonic nanoseconds: what a wait set holding
 /// `me`'s call-completion doorbell parks no longer than.
 pub fn caller_deadline_ns(me: usize) -> Option<u64> {
@@ -98,17 +91,16 @@ pub fn expire_due_calls(me: usize) {
 }
 
 /// The earliest deadline of `me`'s still-pending calls, `None` when none is
-/// open. `CALLS_READY` waiters park until it exactly as `WAIT_ITEM_CALL`
-/// parkers do on their named calls: the doorbell covers every call, and a
-/// call whose caller never parks on it (`await_reply`) still has to end at
-/// its own deadline.
-pub(super) fn caller_deadline(me: usize) -> Option<u64> {
+/// open. A wait set holding the call-completion doorbell parks no longer
+/// than it: the doorbell covers every call, and a call whose caller never
+/// parks on it (`await_reply`) still has to end at its own deadline.
+fn caller_deadline(me: usize) -> Option<u64> {
     let channels = CHANNELS.lock();
     let mut earliest = None;
     for channel in channels.iter() {
         for txn in &channel.txns {
             if txn.caller == me && txn.state == TxnState::Pending {
-                earliest = earlier_ns(earliest, txn.deadline);
+                earliest = earlier(earliest, txn.deadline);
             }
         }
     }
@@ -116,11 +108,11 @@ pub(super) fn caller_deadline(me: usize) -> Option<u64> {
 }
 
 /// Expire every call of `me` whose deadline is due (after a timed-out
-/// park), exactly as the named `WAIT_ITEM_CALL` expiry does — but for the
-/// calls the `WAIT_CALLS` doorbell covers without being named — and record
-/// each end in `me`'s own queue. A reply raced the deadline and won: then
+/// park), exactly as `await_reply` expires its own transaction — but for
+/// the calls the call-completion doorbell covers without naming them — and
+/// record each end in `me`'s own queue. A reply raced the deadline and won: then
 /// the transaction is already terminal and expired a no-op.
-pub(super) fn expire_due(me: usize) {
+fn expire_due(me: usize) {
     let mut ended: Vec<u64> = Vec::new();
     {
         let mut channels = CHANNELS.lock();

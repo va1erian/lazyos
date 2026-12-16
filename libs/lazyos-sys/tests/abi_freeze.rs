@@ -236,10 +236,11 @@ fn the_scanner_reads_every_namespace() {
         let n = all.iter().filter(|(s, _, _)| s == space).count();
         assert!(n >= 15, "only {n} `{space}` constants found");
     }
+    let live = frozen().values().filter(|e| e.removed.is_none()).count();
     assert_eq!(
         all.len(),
-        frozen().len(),
-        "the table and the sources list a different number of entries"
+        live,
+        "the table's live entries and the sources differ in number"
     );
 }
 

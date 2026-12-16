@@ -3,24 +3,36 @@
 //! passes only when it rang (or when its last pass moved bytes) still moves
 //! every byte of many sockets at once, in order, past a slow reader.
 //!
-//! The parked side (a `netd` asleep in `wait_any` and woken by the bell) is
-//! `waitset_suite::inet_doorbell`; here the fake `netd` is the test task and
-//! looks at the bell with [`rang`].
+//! The parked side (a `netd` asleep in its wait set and woken by the bell)
+//! is `waitset_suite`'s `inet` cases; here the fake `netd` is the test task
+//! and looks at its doorbell object with [`Bell::rang`].
 
 use super::inet_core::*;
 use super::*;
 use crate::ipc::inet::{self, bell, Io};
+use crate::ipc::notify;
+use crate::ipc::waitset::kernel::{self as doorbells, Kind};
 
-/// Whether the bell rang since the last look (consumes it, as `netd`'s wait
-/// does, and leaves nothing armed).
-fn rang() -> bool {
-    match bell::arm(task::current()) {
-        Ok(true) => true,
-        Ok(false) => {
-            bell::disarm(task::current());
-            false
-        }
-        Err(()) => panic!("the test task is not the attached netd"),
+/// The test task's `AF_INET` doorbell (it is the attached `netd`).
+struct Bell(u64);
+
+impl Bell {
+    fn open() -> Result<Bell, String> {
+        doorbells::open(Kind::Inet, task::current())
+            .map(Bell)
+            .map_err(|e| format!("the test task's doorbell: {e:?}"))
+    }
+
+    /// Whether the bell rang since the last look (takes the word, as
+    /// `netd` does when its wait reports the item).
+    fn rang(&self) -> bool {
+        notify::take(self.0).is_ok_and(|word| word & !notify::PEER_GONE != 0)
+    }
+}
+
+impl Drop for Bell {
+    fn drop(&mut self) {
+        crate::ipc::waitset::mark_all(notify::release(self.0, true));
     }
 }
 
@@ -29,21 +41,28 @@ fn rang() -> bool {
 /// not.
 pub fn inet_bell_rings_for_the_application() -> Result<(), String> {
     inet_fresh()?;
-    let _ = rang();
+    let doorbell = Bell::open()?;
+    let _ = doorbell.rang();
     let fd = socket(1);
-    check!(!rang(), "creating a socket rang");
+    check!(!doorbell.rang(), "creating a socket rang");
     check!(connect(fd, [10, 0, 2, 2], 7) == 0, "connect");
-    check!(rang(), "a queued connect did not ring");
+    check!(doorbell.rang(), "a queued connect did not ring");
     let id = id_of(fd);
 
     check!(write_fd(fd, b"first") == 5, "write");
-    check!(rang(), "a write into an empty ring did not ring");
+    check!(doorbell.rang(), "a write into an empty ring did not ring");
     check!(write_fd(fd, b"second") == 6, "write");
-    check!(!rang(), "a write into a ring netd has not drained rang");
+    check!(
+        !doorbell.rang(),
+        "a write into a ring netd has not drained rang"
+    );
     check!(net_take(id, 64) == b"firstsecond", "netd read");
-    check!(!rang(), "netd's own read rang");
+    check!(!doorbell.rang(), "netd's own read rang");
     check!(write_fd(fd, b"third") == 5, "write");
-    check!(rang(), "a write after netd drained the ring did not ring");
+    check!(
+        doorbell.rang(),
+        "a write after netd drained the ring did not ring"
+    );
     net_take(id, 64);
 
     // netd fills the receive ring: its writes never ring.
@@ -53,26 +72,29 @@ pub fn inet_bell_rings_for_the_application() -> Result<(), String> {
         filled += n;
     }
     check!(filled == pipe::SMALL_CAPACITY, "filled {filled}");
-    check!(!rang(), "netd's own writes rang");
+    check!(!doorbell.rang(), "netd's own writes rang");
     let mut buf = vec![0u8; 4096];
     check!(read_fd(fd, &mut buf[..100]) == 100, "read from full");
-    check!(rang(), "a read from a full ring did not ring");
+    check!(doorbell.rang(), "a read from a full ring did not ring");
     check!(read_fd(fd, &mut buf[..3000]) == 3000, "read");
-    check!(rang(), "a read from a nearly full ring did not ring");
+    check!(
+        doorbell.rang(),
+        "a read from a nearly full ring did not ring"
+    );
     check!(read_fd(fd, &mut buf) == 4096, "read");
-    check!(!rang(), "a read from a ring with room rang");
+    check!(!doorbell.rang(), "a read from a ring with room rang");
 
     check!(sys6(48, [fd, 1, 0, 0, 0, 0]) == 0, "shutdown(SHUT_WR)");
-    check!(rang(), "shutdown did not ring");
+    check!(doorbell.rang(), "shutdown did not ring");
     check!(close(fd) == 0, "close");
-    check!(rang(), "close did not ring");
-    check!(!rang(), "a ring was counted twice");
+    check!(doorbell.rang(), "close did not ring");
+    check!(!doorbell.rang(), "a ring was counted twice");
 
     // A socket that never asked netd for anything still tells it it closed.
     let udp = socket(SOCK_DGRAM);
-    check!(!rang(), "socket() rang");
+    check!(!doorbell.rang(), "socket() rang");
     check!(close(udp) == 0, "close udp");
-    check!(rang(), "closing an unused socket did not ring");
+    check!(doorbell.rang(), "closing an unused socket did not ring");
     inet_done("inet_bell_rings_for_the_application")
 }
 
@@ -100,6 +122,7 @@ pub fn inet_bell_slow_reader_soak() -> Result<(), String> {
     const SOCKETS: usize = 32;
     const TOTAL: usize = 256 * 1024;
     inet_fresh()?;
+    let doorbell = Bell::open()?;
     let mut conns = Vec::new();
     for _ in 0..SOCKETS {
         let fd = sys6(41, [AF_INET, 1 | SOCK_NONBLOCK, 0, 0, 0, 0]);
@@ -115,7 +138,7 @@ pub fn inet_bell_slow_reader_soak() -> Result<(), String> {
             got: 0,
         });
     }
-    let _ = rang();
+    let _ = doorbell.rang();
     let (mut passes, mut idle, mut moved) = (0u64, 0u32, true);
     let mut out = vec![0u8; 64 * 1024];
     let mut buf = vec![0u8; 64 * 1024];
@@ -150,7 +173,7 @@ pub fn inet_bell_slow_reader_soak() -> Result<(), String> {
             }
         }
         // netd: only when rung, or when its last pass moved bytes.
-        if rang() || moved {
+        if doorbell.rang() || moved {
             passes += 1;
             moved = false;
             for (n, c) in conns.iter_mut().enumerate() {

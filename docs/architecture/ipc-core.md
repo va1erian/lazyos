@@ -76,32 +76,22 @@ userspace never names another task's handles.
   allowed: resolved names alias one endpoint, so a service's independent
   clients share its channel. One shared `MESSENGER` wait
   queue with advisory wakeups handles all blocking.
-- **Wait sets** (`channels/recv/waitset.rs`, native op `wait` = 19): park on
-  up to 8 items at once, endpoints or the caller's own pending calls
-  (`WAIT_ITEM_CALL`, `channels/recv/waitcall.rs`, ready when the transaction
-  ended; issue #309, [wait-any.md](wait-any.md)), and optionally on the caller's raw input ring
-  (`WAIT_RAW_INPUT`, `inputd` only), until one is ready; nothing is received,
-  the op returns a ready mask and the caller takes the message with
-  `try_recv`. Registration is `recv`'s (each endpoint's waiter list under the
-  lock that saw it empty, the bus's doorbell under the bus lock), so a
-  delivery, a peer close or an input publication wakes it through
-  `MESSENGER`. `inputd` and `xuid` use it instead of short-deadline polling
-  (docs/performance-plan.md P1.3, P1.4). The other doorbells are the display
-  owner's key queue (`WAIT_DISPLAY_KEYS`), the `AF_INET` pump's bell
-  (`WAIT_INET`, `netd`) and the child-exit bell (`WAIT_CHILD`, any task;
-  `task/childbell.rs`, P7.1): ready while the caller has a finished child it
-  has not reaped, rung by every exit path next to the `CHILD_EXIT`
-  notification. `init` parks on its endpoint and its children's exits with
-  it, so a request is served at once and an idle supervisor does not wake.
-  The flags also take `WAIT_DEADLINE_NS` (bit 24: the deadline is monotonic
-  nanoseconds, not ticks; `xui-app` timers and frames) and `WAIT_FD` (16) with
-  one of the caller's Linux descriptors in bits 32..63, ready (`FD_READY`,
-  bit 59) when `poll` would report `POLLIN` or a hang-up. Descriptors have no
-  waiter list, so a watcher is flagged and `task::notify_poll` and
-  `notify_poll_key` (P6.5), the wakes every pipe, pty and socket already rings
-  for `poll`, also wake the flagged tasks parked in a wait set
-  (`wake_fd_watchers`); the woken wait rescans. The desktop Terminal parks on
-  its pty master this way.
+- **Wait sets** (`ipc/waitset/`, native ops `WAITSET_CREATE`/`CTL`/`WAIT`
+  = 32-34; [event-rings-and-wait-sets.md](event-rings-and-wait-sets.md)): a
+  persistent kernel object a task fills once with items (an endpoint, a
+  notification's wait end, a Linux descriptor) and parks on as often as it
+  likes; a source that may have become ready marks its watchers, and the wait
+  re-checks each listed item (level-triggered). The kernel's doorbells are
+  notification objects a task opens with `DOORBELL` (31) and holds as items:
+  the raw input ring (`inputd`), the display owner's key queue, the
+  `AF_INET` pump's bell (the attached `netd`; another task attaching hangs
+  the old one's up), the child-exit bell (any task; `task/childbell.rs`,
+  P7.1, rung by every exit path next to the `CHILD_EXIT` notification) and
+  the call-completion queue. `init` parks on its endpoint and its children's
+  exits this way, so a request is served at once and an idle supervisor does
+  not wake; the desktop Terminal parks on its pty master as a descriptor
+  item. The one-shot bitmask op `wait` (19, `wait_any`) was removed in issue
+  #1047 E5; its number is reserved ([wait-any.md](wait-any.md)).
 - **Poll calls.** A call with deadline `POLL_DEADLINE` (1, the user library's
   `EXPIRED_DEADLINE`) is not dead on arrival. `begin_call` gives its
   transaction a short real deadline (`POLL_GRACE_TICKS` = 3 ticks, so a callee

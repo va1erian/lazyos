@@ -42,6 +42,15 @@ pub enum Kind {
     Calls = 5,
 }
 
+/// Every kind, for a task's teardown.
+const ALL: [Kind; 5] = [
+    Kind::RawInput,
+    Kind::DisplayKeys,
+    Kind::Inet,
+    Kind::Child,
+    Kind::Calls,
+];
+
 impl Kind {
     /// The kind for an ABI number.
     pub fn from_number(number: u64) -> Option<Kind> {
@@ -88,6 +97,13 @@ pub fn open(kind: Kind, me: usize) -> Result<u64, Error> {
     }
     let id = {
         let mut objects = OBJECTS.lock();
+        // A takeover swaps the `AF_INET` owner before its `release` takes
+        // this lock: looking again under it means an old owner either sees
+        // the swap here or has its entry removed by that `release`, never
+        // keeps a doorbell that would not hang up (an atomic load, no lock).
+        if kind == Kind::Inet && !allowed(kind, me) {
+            return Err(Error::NotOwner);
+        }
         match objects.get(&(me, kind)) {
             Some(&id) if notify::add_wait_end(id).is_ok() => id,
             _ => {
@@ -175,24 +191,26 @@ pub fn calls_object(me: usize) -> Option<u64> {
     OBJECTS.lock().get(&(me, Kind::Calls)).copied()
 }
 
-/// Task `slot` is gone: the kernel drops its signal end of each of the
-/// slot's doorbells, so a wait end still held elsewhere reports the peer
-/// gone, and the slot's next owner starts with none.
-pub fn teardown_task(slot: usize) {
-    let gone: Vec<(Kind, u64)> = {
-        let mut objects = OBJECTS.lock();
-        let keys: Vec<(usize, Kind)> = objects
-            .keys()
-            .filter(|(owner, _)| *owner == slot)
-            .copied()
-            .collect();
-        keys.into_iter()
-            .filter_map(|key| objects.remove(&key).map(|id| (key.1, id)))
-            .collect()
-    };
-    for (kind, id) in gone {
+/// The kernel drops its signal end of `slot`'s `kind` doorbell: a wait end
+/// still held reports the peer gone (a hang-up in the wait set holding it),
+/// and the slot's next open makes a new object. Used when the source passes
+/// to another task (the `AF_INET` table's next `netd`) and when the task
+/// goes. Takes the doorbell, notification and wait-set locks and wakes: call
+/// with no lock held that those nest under.
+pub fn release(slot: usize, kind: Kind) {
+    let gone = OBJECTS.lock().remove(&(slot, kind));
+    if let Some(id) = gone {
         COUNT[kind as usize].fetch_sub(1, Ordering::Relaxed);
         mark_all(notify::release(id, false));
+    }
+}
+
+/// Task `slot` is gone: the kernel drops its signal end of each of the
+/// slot's doorbells ([`release`]), so the slot's next owner starts with
+/// none.
+pub fn teardown_task(slot: usize) {
+    for kind in ALL {
+        release(slot, kind);
     }
 }
 

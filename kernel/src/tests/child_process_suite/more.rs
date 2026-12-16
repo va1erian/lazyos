@@ -4,52 +4,73 @@
 //! (delivery must not recurse), and a process whose leader exits first.
 
 use super::*;
-use crate::task::childbell;
+use crate::ipc::notify;
+use crate::ipc::waitset::kernel::{self as doorbells, Kind};
 use crate::task::wait::CHILD_EXIT;
 
 fn blocked(slot: usize) -> bool {
     matches!(task::harness::state(slot), Some(TaskState::Blocked { .. }))
 }
 
-/// A thread parked on the native child bell is woken by a child its sibling
-/// forked, and an unrelated process's bell stays armed.
+/// A task's child-exit doorbell (`Kind::Child`), its open's own signal
+/// taken, so [`Bell::rang`] answers for what happened since.
+pub(super) struct Bell {
+    slot: usize,
+    id: u64,
+}
+
+impl Bell {
+    pub(super) fn open(slot: usize) -> Result<Bell, String> {
+        let id = doorbells::open(Kind::Child, slot).map_err(|e| format!("doorbell: {e:?}"))?;
+        let _ = notify::take(id);
+        Ok(Bell { slot, id })
+    }
+
+    /// Whether the bell rang since the last look (takes the word).
+    pub(super) fn rang(&self) -> bool {
+        notify::take(self.id).is_ok_and(|word| word & !notify::PEER_GONE != 0)
+    }
+
+    /// Give the object back: the kernel's end, then the wait end.
+    pub(super) fn close(self) {
+        doorbells::release(self.slot, Kind::Child);
+        crate::ipc::waitset::mark_all(notify::release(self.id, true));
+    }
+}
+
+/// A thread holding the child-exit doorbell is rung by a child its sibling
+/// forked, and so is every other thread of the process holding one; an
+/// unrelated process's bell is not.
 pub fn bell_rings_a_sibling_thread() -> Result<(), String> {
     fresh()?;
     let (browser, threads) = process_with_threads(2)?;
     let (forker, listener) = (threads[0], threads[1]);
     let stranger = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-    check!(
-        !childbell::arm(listener),
-        "a finished child was already waiting"
-    );
-    check!(!childbell::arm(stranger), "the stranger had a child");
+    let bells = [
+        Bell::open(listener)?,
+        Bell::open(browser)?,
+        Bell::open(stranger)?,
+    ];
     let child = fork_as(forker)?;
     check!(
-        childbell::armed(listener) && childbell::armed(stranger),
-        "the bells were not armed"
+        bells.iter().all(|bell| !bell.rang()),
+        "a bell rang for a fork"
     );
     task::harness::finish(child, 0);
     check!(
-        !childbell::armed(listener),
+        bells[0].rang(),
         "the sibling thread's bell was not rung by its process's child"
     );
     check!(
-        childbell::armed(stranger),
-        "another process's bell was rung"
+        bells[1].rang(),
+        "the leader's bell was not rung by its process's child"
     );
-    // Level-triggered: the unreaped child satisfies the next arm, for any
-    // thread of the process and for no other.
-    check!(
-        childbell::arm(browser),
-        "the leader does not see the finished child"
-    );
-    check!(
-        !childbell::arm(stranger),
-        "the stranger sees the finished child"
-    );
-    childbell::disarm(stranger);
+    check!(!bells[2].rang(), "another process's bell was rung");
     let (ret, _) = wait4_as(listener);
     check!(ret == child as u64, "the listener could not reap: {ret:#x}");
+    for bell in bells {
+        bell.close();
+    }
     task::harness::reset();
     signal::harness::reset();
     Ok(())

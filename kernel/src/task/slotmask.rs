@@ -45,21 +45,6 @@ impl SlotMask {
         }
     }
 
-    /// Mark (`on`) or unmark `slot`; whether its bit changed. Out-of-range
-    /// slots are ignored (no change).
-    pub fn assign(&self, slot: usize, on: bool) -> bool {
-        let Some(word) = self.words.get(slot / 64) else {
-            return false;
-        };
-        let bit = 1 << (slot % 64);
-        let before = if on {
-            word.fetch_or(bit, Ordering::AcqRel)
-        } else {
-            word.fetch_and(!bit, Ordering::AcqRel)
-        };
-        (before & bit != 0) != on
-    }
-
     /// Whether any slot is marked.
     pub fn any(&self) -> bool {
         self.words

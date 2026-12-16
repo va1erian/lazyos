@@ -1,6 +1,6 @@
 # Event rings and wait sets: delivery without polling
 
-Design note for issue #1047. Status: **E0, E1, E3 and E4 built** (notification
+Design note for issue #1047. Status: **E0, E1, E3, E4 and E5 built** (notification
 objects, the MIDL `Notify` field, wait sets, the kernel's doorbells as
 notifications: `kernel/src/ipc/notify.rs`, `kernel/src/ipc/waitset/`,
 `libs/lazyos-sys/src/msg/waitset.rs`; event rings: `libs/eventring`, the
@@ -8,7 +8,8 @@ broker's `libs/topicsbroker` and `messengerd/sink.rs`, and every subscriber
 runtime: `user::central`, xui's `fabric`, Rhai's `msg::subscribe`; the
 loops on wait sets: `xui_app::park` under every window loop, `xuid`'s
 `sources.rs`, `inputd`). The topic doorbell, `NextEvent`, the drain polls
-and the feeds' timers are gone; E2 and E5 are still to come, and LazyRAD's
+and the feeds' timers are gone, and so is `wait_any` (op 19, removed in E5;
+the number stays reserved). E2 is still to come, and LazyRAD's
 `EventSource` (in va1erian/lazyrad) still paces a form's subscriptions at
 50 ms until its trait can hand the player a notification to park on.
 It replaces the topic doorbell (`Bell`, [`../messenger.md`](../messenger.md)
@@ -184,9 +185,13 @@ source lock), then retakes it to park. A wake between release and park finds
 the token re-added and the waiter not yet parked; the park re-checks the
 ready list under the lock, so it is not lost.
 
-**What it replaces.** `wait_any` (op 19) becomes a thin library call over a
-per-thread set while callers move, then is removed; its op number stays
-reserved (the ABI table only grows). Interrupt-off cost drops from "register
+**What it replaces.** `wait_any` (op 19): every caller moved to a set, then
+the op was removed in E5 with its per-doorbell arming (`arm`/`disarm` of the
+raw bus, the display keys, the `AF_INET` bell and the child bell) and the
+descriptor-watcher bitmap; its op number stays reserved (`removed 3` in
+`libs/lazyos-sys/abi/syscalls.abi`). A takeover of the `AF_INET` table
+(another task attaching as `netd`) releases the old owner's `Inet` doorbell,
+so the old `netd`'s set reports the item hung up. Interrupt-off cost drops from "register
 every item every call" to "copy out the ready list".
 
 ## Piece 3: event rings for topic subscriptions

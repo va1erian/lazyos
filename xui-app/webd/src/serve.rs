@@ -2,7 +2,7 @@
 //! news out to the clients and follows `init`'s lifecycle line, and it is parked the rest of the
 //! time.
 //!
-//! **Wake-up.** One `wait_any` parks the thread on three things at once: the registered endpoint (a
+//! **Wake-up.** One wait set parks the thread on three things at once: the registered endpoint (a
 //! request), the lifecycle channel (a `Quit` from `init`) and the [doorbell](crate::doorbell)
 //! descriptor (WebKit's thread queued news, or SIGTERM arrived). It also has a deadline of
 //! [`IDLE_MS`] so the `Ping`s that find a dead client and the watchdog's probes still run when
@@ -19,6 +19,7 @@ use messenger_generated::os_lazy_webd_browser_v1 as browser_wire;
 use messenger_generated::os_lazy_webd_light_v1 as wire;
 use messenger_generated::os_lazy_webd_net_v1 as net_wire;
 use messenger_generated::os_lazy_webd_view_v1 as view_wire;
+use xui_app::park::{self, Item};
 use xui_app::resident::{Lifecycle, Wake};
 use xui_app::server::{Request, Server};
 use xui_app::sys;
@@ -220,16 +221,22 @@ fn lifecycle(life: &mut Option<Lifecycle>, service: &Svc) -> bool {
 
 /// Park until a request, a lifecycle event, a ring of the doorbell or the idle deadline.
 fn park(servers: &[Server], life: &Option<Lifecycle>) {
-    let mut handles: Vec<u64> = servers.iter().map(Server::endpoint).collect();
+    let mut items: Vec<Item> = servers
+        .iter()
+        .map(|s| Item::Endpoint(s.endpoint()))
+        .collect();
     if let Some(life) = life {
-        handles.push(life.channel());
+        items.push(Item::Endpoint(life.channel()));
     }
-    let flags = doorbell::fd().map_or(0, |fd| sys::WAIT_FD | (fd as u64) << sys::WAIT_FD_SHIFT);
+    if let Some(fd) = doorbell::fd().and_then(|fd| u32::try_from(fd).ok()) {
+        items.push(Item::Fd(fd));
+    }
     let deadline = sys::monotonic_ns().saturating_add(IDLE_MS * 1_000_000);
-    match sys::msg_wait_any_ns(&handles, flags, deadline) {
+    match park::park(&items, Some(deadline)) {
+        // Woken, or the idle deadline passed (nothing woken).
         Ok(_) => {}
         // A signal (SIGTERM) interrupts the wait: the loop looks at the quit flag next.
-        Err(code) if code == -sys::errno::ETIMEDOUT || code == -sys::errno::EINTR => {}
+        Err(code) if code == -sys::errno::ECANCELED || code == -sys::errno::EINTR => {}
         Err(code) => {
             // A wait that fails at once must not become a busy loop.
             trace::fail!(Channel::Webd, "WAIT", "err={}", -code);

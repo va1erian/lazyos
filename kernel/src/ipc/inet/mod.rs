@@ -17,8 +17,8 @@
 //!   queue until then. Connections `netd` accepts are handed in
 //!   ([`pump::accepted`]). Bytes move through side A with non-blocking reads
 //!   and writes. Whatever the application does that `netd` must act on rings
-//!   the pump's doorbell ([`bell`]), which `netd` parks on beside its
-//!   Messenger endpoint, so no kernel-originated Messenger call is needed and
+//!   the pump's doorbell ([`bell`]), which `netd` holds in its wait set beside
+//!   its Messenger endpoint, so no kernel-originated Messenger call is needed and
 //!   nothing waits for a timer.
 //!
 //! **Ownership** is the file descriptor: it is the kernel's, so `fork`, `dup`
@@ -31,7 +31,8 @@
 //!
 //! **Not done.** If `netd` dies, sockets with a connection see EOF only when
 //! the stack's side closes; they are not torn down. A restarted `netd` calls
-//! [`pump::attach`], which discards everything left from the old one.
+//! [`pump::attach`], which discards everything left from the old one (and
+//! hangs up the old one's doorbell, should it still be running).
 
 use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};
@@ -237,8 +238,17 @@ pub fn queued_count() -> usize {
     TABLE.lock().queue.len()
 }
 
-/// Forget every socket and request (test isolation, and `netd` restarting).
+/// Forget every socket and request, and the attached `netd` (test
+/// isolation). Its doorbell hangs up.
 pub fn reset() {
+    clear();
+    bell::set_owner(None);
+}
+
+/// Forget every socket and request, and the table's `netd`: what [`reset`]
+/// and [`pump::attach`] share. The bell's owner is the caller's to change,
+/// with the table lock released.
+fn clear() {
     let mut table = TABLE.lock();
     for slot in table.slots.iter_mut() {
         if let Some(Slot {
@@ -251,5 +261,4 @@ pub fn reset() {
     }
     table.queue.clear();
     table.netd = None;
-    bell::set_owner(None);
 }

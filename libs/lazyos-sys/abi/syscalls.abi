@@ -45,7 +45,7 @@ messenger 15 UNREGISTER since 1
 messenger 16 LIST since 1
 messenger 17 AUTHORIZE_TOPIC since 1
 messenger 18 ACL_LOAD since 1
-messenger 19 WAIT since 1
+messenger 19 WAIT since 1 removed 3
 messenger 20 CONNECT since 1
 messenger 21 ENDPOINT_FD since 1
 messenger 22 BUFFER_CREATE since 1

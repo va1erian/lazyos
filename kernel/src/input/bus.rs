@@ -239,8 +239,6 @@ struct Slot {
     /// Task slot of the owner; `None` when free.
     owner: Option<usize>,
     ring: Ring,
-    /// The owner, while it is parked waiting for records (the doorbell).
-    waiter: Option<usize>,
 }
 
 struct Bus {
@@ -251,7 +249,6 @@ struct Bus {
 const FREE_SLOT: Slot = Slot {
     owner: None,
     ring: Ring::new(),
-    waiter: None,
 };
 
 static BUS: Mutex<Bus> = Mutex::new(Bus {
@@ -265,34 +262,25 @@ fn now_ns() -> u64 {
     crate::arch::time::monotonic_ns()
 }
 
-/// Publish one event to every consumer ring and ring the doorbell of every
-/// consumer parked waiting for one (P1.3). Called from IRQ context (and from
-/// syscalls and tests); never blocks and never allocates.
+/// Publish one event to every consumer ring and ring every consumer's
+/// raw-input doorbell (P1.3; the notification object a wait set holds,
+/// issue #1047). Called from IRQ context (and from syscalls and tests);
+/// never blocks and never allocates.
 pub fn publish(device: u8, kind: u8, code: u16, value: i32) {
     crate::perf::input_published(pointer::mergeable(kind));
-    let mut parked = [None; MAX_CONSUMERS];
     let mut owners = [None; MAX_CONSUMERS];
     {
         let mut bus = BUS.lock();
         append(&mut bus, device, kind, code, value);
-        for ((slot, waiter), owner) in bus
-            .slots
-            .iter_mut()
-            .zip(parked.iter_mut())
-            .zip(owners.iter_mut())
-        {
+        for (slot, owner) in bus.slots.iter().zip(owners.iter_mut()) {
             if slot.ring.len > 0 {
-                *waiter = slot.waiter.take();
                 *owner = slot.owner;
             }
         }
     }
-    // Woken with the bus lock released: the wake takes the Messenger queue
-    // and the task table, which the bus lock must never be held across.
-    for slot in parked.into_iter().flatten() {
-        crate::ipc::channels::wake_parked(slot);
-    }
-    // The doorbell objects wait sets hold (issue #1047).
+    // Rung with the bus lock released: the signal takes the notification
+    // and wait-set locks and wakes, which the bus lock must never be held
+    // across.
     for owner in owners.into_iter().flatten() {
         crate::ipc::waitset::kernel::signal(owner, crate::ipc::waitset::kernel::Kind::RawInput);
     }
@@ -394,7 +382,6 @@ pub fn open(owner: usize) -> Result<usize, Error> {
             .ok_or(Error::Full)?;
         bus.slots[id].owner = Some(owner);
         bus.slots[id].ring.clear();
-        bus.slots[id].waiter = None;
         Ok(id)
     })
 }
@@ -408,26 +395,7 @@ pub fn close(id: usize, owner: usize) -> Result<(), Error> {
         }
         slot.owner = None;
         slot.ring.clear();
-        slot.waiter = None;
         Ok(())
-    })
-}
-
-/// Ring `owner`'s doorbell on the next publication, unless its ring already
-/// holds records. Returns whether records are waiting (then nothing is
-/// registered), or `BadId` when `owner` holds no consumer slot.
-pub fn arm_doorbell(owner: usize) -> Result<bool, Error> {
-    locked(|bus| {
-        let slot = bus
-            .slots
-            .iter_mut()
-            .find(|slot| slot.owner == Some(owner))
-            .ok_or(Error::BadId)?;
-        if slot.ring.len > 0 {
-            return Ok(true);
-        }
-        slot.waiter = Some(owner);
-        Ok(false)
     })
 }
 
@@ -435,17 +403,6 @@ pub fn arm_doorbell(owner: usize) -> Result<bool, Error> {
 /// object).
 pub fn is_consumer(owner: usize) -> bool {
     locked(|bus| bus.slots.iter().any(|slot| slot.owner == Some(owner)))
-}
-
-/// Withdraw `owner`'s doorbell registration, if any.
-pub fn disarm_doorbell(owner: usize) {
-    locked(|bus| {
-        for slot in bus.slots.iter_mut() {
-            if slot.waiter == Some(owner) {
-                slot.waiter = None;
-            }
-        }
-    });
 }
 
 /// The consumer slot task `owner` holds, if any.
@@ -473,7 +430,6 @@ pub fn reset() {
         for slot in bus.slots.iter_mut() {
             slot.owner = None;
             slot.ring.clear();
-            slot.waiter = None;
         }
     });
 }

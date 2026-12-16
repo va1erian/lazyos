@@ -1,5 +1,5 @@
-//! The endpoint waiter set and the descriptor-watcher mask walk set bits,
-//! not every task slot (the 1024-slot walk that every send and call paid,
+//! The endpoint waiter set and the task slot masks walk set bits, not
+//! every task slot (the 1024-slot walk that every send and call paid,
 //! docs/perf/ipc-regression.md). These check that the bit walk names exactly
 //! the registered slots, at word edges and at the top of the table, and
 //! that a wake through it still reaches receivers in every word.
@@ -135,113 +135,29 @@ pub fn signal_slot_list_walk() -> Result<(), String> {
     Ok(())
 }
 
-/// `SlotMask::assign` reports a change only when the bit flips (the
-/// descriptor-watcher count rides on it), and its snapshot walks the bits.
-pub fn slot_mask_assign() -> Result<(), String> {
+/// `SlotMask` marks and clears single slots at word edges and at the top of
+/// the table, ignores an out-of-range slot, and its snapshot walks exactly
+/// the marked bits.
+pub fn slot_mask_walk() -> Result<(), String> {
     let mask = SlotMask::new();
     let top = task::MAX_TASKS - 1;
-    check!(mask.assign(top, true), "first set of {top} is not a change");
-    check!(!mask.assign(top, true), "second set of {top} is a change");
-    check!(
-        mask.assign(64, true) && mask.assign(0, true),
-        "sets of 64 and 0"
-    );
+    for slot in [top, 64, 0] {
+        mask.set(slot);
+    }
+    mask.set(task::MAX_TASKS);
     let seen: Vec<usize> = mask.snapshot().iter().collect();
     check!(seen == [0, 64, top], "snapshot walks {seen:?}");
-    check!(mask.assign(64, false), "clear of 64 is not a change");
-    check!(!mask.assign(64, false), "second clear of 64 is a change");
     check!(
-        !mask.assign(task::MAX_TASKS, true),
-        "an out-of-range slot changed"
+        mask.contains(64) && !mask.contains(63),
+        "contains disagrees with the marks"
     );
-    check!(
-        mask.assign(0, false) && mask.assign(top, false),
-        "final clears"
-    );
+    mask.clear(64);
+    let seen: Vec<usize> = mask.snapshot().iter().collect();
+    check!(seen == [0, top], "after clearing 64: {seen:?}");
+    mask.clear(0);
+    mask.clear(top);
     check!(!mask.any(), "mask not empty after clearing");
     Ok(())
-}
-
-/// Random descriptor-watcher flags against a plain model: the mask walks
-/// exactly the flagged slots (every word, slots past 63 included) and the
-/// count `wake_fd_watchers` gates on stays equal to them.
-pub fn fd_watcher_soak() -> Result<(), String> {
-    const ROUNDS: usize = 200_000;
-    check!(
-        channels::fd_watchers() == 0,
-        "{} watchers before the soak",
-        channels::fd_watchers()
-    );
-    let mut model = vec![false; task::MAX_TASKS];
-    let mut state = 0x2545_f491_4f6c_dd1d;
-    for round in 0..ROUNDS {
-        let slot = (next(&mut state) % task::MAX_TASKS as u64) as usize;
-        let on = next(&mut state) & 1 == 1;
-        channels::set_fd_watcher(slot, on);
-        model[slot] = on;
-        if round % 1000 == 999 {
-            let expected: Vec<usize> = (0..task::MAX_TASKS).filter(|&s| model[s]).collect();
-            check!(
-                channels::fd_watchers() == expected.len(),
-                "round {round}: count {} for {} flags",
-                channels::fd_watchers(),
-                expected.len()
-            );
-            check!(
-                channels::fd_watcher_slots() == expected,
-                "round {round}: the mask disagrees with the model"
-            );
-        }
-    }
-    for slot in 0..task::MAX_TASKS {
-        channels::forget_fd_watcher(slot);
-    }
-    check!(
-        channels::fd_watchers() == 0 && channels::fd_watcher_slots().is_empty(),
-        "{} watchers left",
-        channels::fd_watchers()
-    );
-    Ok(())
-}
-
-/// `wake_fd_watchers` wakes a descriptor watcher parked past slot 63 and
-/// leaves a task parked on the same queue without a watch alone.
-pub fn fd_watcher_wake_high_slot() -> Result<(), String> {
-    fresh()?;
-    let mut slots = Vec::new();
-    while slots.last().is_none_or(|&slot| slot < 64) {
-        task::harness::switch_current(task::KERNEL_TASK);
-        let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-        slots.push(slot);
-        check!(slots.len() <= 128, "no slot past 63 in {slots:?}");
-    }
-    task::harness::switch_current(task::KERNEL_TASK);
-    let (bystander, watcher) = (slots[0], slots[slots.len() - 1]);
-    chan::park_on_messenger(bystander);
-    chan::park_on_messenger(watcher);
-    channels::set_fd_watcher(watcher, true);
-    channels::wake_fd_watchers();
-    let woken = task::harness::state(watcher) == Some(TaskState::Runnable)
-        && task::harness::take_wake_reason(watcher) == Some(WakeReason::Woken);
-    let left = matches!(
-        task::harness::state(bystander),
-        Some(TaskState::Blocked { .. })
-    );
-    channels::forget_fd_watcher(watcher);
-    channels::wake_parked(bystander);
-    for &slot in &slots {
-        channels::forget_task(slot);
-        task::harness::finish(slot, 0);
-    }
-    while task::reap_child().is_some() {}
-    check!(woken, "watcher {watcher} was not woken");
-    check!(left, "bystander {bystander} was woken too");
-    check!(
-        channels::fd_watchers() == 0,
-        "{} watchers left",
-        channels::fd_watchers()
-    );
-    fresh()
 }
 
 /// One delivery wakes receivers parked on its endpoint in several words of

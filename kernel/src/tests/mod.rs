@@ -317,7 +317,6 @@ mod transfer_gate_suite;
 mod vfs_unlock_suite;
 mod virtio_modern_suite;
 mod virtio_suite;
-mod waitset_call_suite;
 mod waitset_ext_suite;
 mod waitset_obj_suite;
 mod waitset_suite;

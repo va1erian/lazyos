@@ -50,7 +50,6 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     ipc_channel_suite::CASES,
     waitset_suite::CASES,
     waitset_ext_suite::CASES,
-    waitset_call_suite::CASES,
     notify_suite::CASES,
     waitset_obj_suite::CASES,
     completion_suite::CASES,

@@ -209,7 +209,7 @@ echo requests itself) behind a `Stack` type; `netd` is the loop around it.
 **One loop, one endpoint, again.** `netd` resolves its own published endpoint and
 hands that handle to the driver as the notify endpoint of `AttachRing`, so one
 wait with a deadline serves client calls and the driver's `Notify` messages (a
-`wait_any` that also holds the kernel's `AF_INET` doorbell, see "Linux sockets").
+wait set that also holds the kernel's `AF_INET` doorbell, see "Linux sockets").
 The deadline is `Stack::poll_delay_ms` (smoltcp's next timer). The rings have 256
 slots each way, more than a 256 KiB TCP window in full-size segments. The attachment is
 re-made when the driver goes away and comes back (`Reattach` does it on demand).
@@ -563,8 +563,9 @@ wait in the listener's queue (16 at most).
 (`ipc/inet/bell.rs`) when a request is queued, when the application writes into an empty send
 ring, reads from a receive ring with under 2 KiB free (the only case in which `netd` can be
 holding bytes for it) or drops either ring; `netd`'s own reads and writes never ring.
-`netd` parks in `wait_any` on its endpoint and the bell (`WAIT_INET`, only the attached task
-may arm it). **Draining in place** (P4.2): `netd` reads side A straight into the stack's free
+`netd` parks in its wait set on its endpoint and the bell (the `Inet` doorbell object, which
+only the attached task may open; when another task attaches, the old owner's item hangs up and
+the old `netd` treats it as the loss of the table). **Draining in place** (P4.2): `netd` reads side A straight into the stack's free
 send space and writes the stack's queued bytes straight into side A
 (`Stack::socket_send_with`/`socket_recv_with`), so nothing is staged or allocated and nothing
 leaves one side that the other cannot hold; each direction loops until a side is exhausted or
