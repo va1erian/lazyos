@@ -75,6 +75,12 @@ pub(crate) fn boot_table() -> PhysAddr {
     PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed))
 }
 
+/// The boot address space: the machine-wide kernel half alone, which an idle
+/// CPU and a CPU coming up run on.
+pub fn boot_space() -> AddressSpace {
+    AddressSpace::from_root(boot_table())
+}
+
 /// Usable RAM in bytes, as the memory map reported it.
 static USABLE_RAM: AtomicU64 = AtomicU64::new(0);
 /// What the boot memory map says of the SMP trampoline page

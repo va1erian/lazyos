@@ -236,7 +236,7 @@ pub fn free_user_table(space: AddressSpace) -> usize {
     // uid first (issue #265): every way a space dies (exit, a failed load, the
     // image `execve` replaced) comes through here, and a recycled PML4 frame
     // must not inherit a stale charge record.
-    crate::quota::forget_address_space(AddressSpace::from_root(table));
+    crate::quota::forget_address_space(space);
     let mut released = 0;
     // Safety: `table` is a PML4 we own and are tearing down.
     unsafe {

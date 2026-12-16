@@ -130,7 +130,7 @@ pub struct SpaceOwner {
 pub fn space_owners() -> Vec<SpaceOwner> {
     // The boot table, not `kernel_table()`: that one is whatever table is active, which
     // during a syscall is the caller's own.
-    let kernel = AddressSpace::from_root(mem::boot_table());
+    let kernel = mem::boot_space();
     let tasks = TASKS.lock();
     let mut owners: Vec<SpaceOwner> = Vec::new();
     for (slot, task) in tasks.iter().enumerate() {

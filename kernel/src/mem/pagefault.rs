@@ -112,7 +112,6 @@ pub fn demand_fault(space: AddressSpace, va: u64, error: PageFaultErrorCode) -> 
 
 /// [`demand_fault`] that tells "not mine" from "no frame to back it".
 pub fn demand_resolve(space: AddressSpace, va: u64, error: PageFaultErrorCode) -> Resolve {
-    let table = space.root();
     if error.contains(PageFaultErrorCode::PROTECTION_VIOLATION) {
         return Resolve::Refused; // present but forbidden: not a missing page
     }
@@ -147,7 +146,7 @@ pub fn demand_resolve(space: AddressSpace, va: u64, error: PageFaultErrorCode) -
     // path has nothing to undo (nothing there may allocate).
     let charged = if vma.reserve {
         let bytes = PAGE_SIZE * (1 + missing_tables(space, va));
-        match charge_reserved(table, bytes) {
+        match charge_reserved(space, bytes) {
             Some(uid) => Some((uid, bytes)),
             None => {
                 free_frame(frame);
@@ -163,7 +162,7 @@ pub fn demand_resolve(space: AddressSpace, va: u64, error: PageFaultErrorCode) -
         Err(error) => {
             free_frame(frame);
             if let Some((uid, bytes)) = charged {
-                crate::quota::release_space(uid, AddressSpace::from_root(table), bytes);
+                crate::quota::release_space(uid, space, bytes);
             }
             // A page-table frame the allocator could not give is the same
             // shortage as a data frame; anything else is a bad request.
@@ -177,13 +176,13 @@ pub fn demand_resolve(space: AddressSpace, va: u64, error: PageFaultErrorCode) -
 }
 
 /// Charge `bytes` (a page and the table frames it needs) to the user-memory
-/// quota of the uid running the fault, recorded against `table` so that the
+/// quota of the uid running the fault, recorded against `space` so that the
 /// space's teardown gives them back. The uid, or `None` when it is at its
 /// quota (the denial is counted in its ledger; the process dies with the
 /// report of `mem::oom`). Allocates nothing that can fail the fault.
-fn charge_reserved(table: PhysAddr, bytes: u64) -> Option<u32> {
+fn charge_reserved(space: AddressSpace, bytes: u64) -> Option<u32> {
     let uid = crate::ipc::credentials::of(crate::task::current()).uid;
-    crate::quota::charge_space(uid, AddressSpace::from_root(table), bytes)
+    crate::quota::charge_space(uid, space, bytes)
         .ok()
         .map(|()| uid)
 }

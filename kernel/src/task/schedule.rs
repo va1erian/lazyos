@@ -2,7 +2,6 @@
 //! bookkeeping, the signal sweep, task selection and the context switch.
 
 use super::*;
-use crate::mem::AddressSpace;
 
 /// Context switch: called from the scheduler ISRs with the interrupted `rsp`.
 ///
@@ -335,13 +334,7 @@ fn install(slot: usize) -> u64 {
         let tasks = TASKS.lock();
         let prev_runnable = runnable(&tasks, prev);
         if idle::is_idle(slot) {
-            (
-                AddressSpace::from_root(mem::boot_table()),
-                0,
-                idle::rsp(slot),
-                0,
-                prev_runnable,
-            )
+            (mem::boot_space(), 0, idle::rsp(slot), 0, prev_runnable)
         } else {
             // INVARIANT: `slot` came from `select_next` (or is the
             // interrupted task), so it is occupied; `tasks` was locked
