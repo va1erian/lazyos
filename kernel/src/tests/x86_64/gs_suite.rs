@@ -23,7 +23,7 @@ const CODE: u64 = 0x0060_0000;
 /// reclaim an exited one before its status could be read.
 const RESULT: usize = 0xF00;
 /// The result that says every round trip worked.
-pub(super) const PASSED: u32 = 42;
+pub(in crate::tests) const PASSED: u32 = 42;
 /// The result of a task whose `%gs` selector changed under it.
 const SELECTOR_LOST: u32 = 7;
 /// The result of a task whose GS base was not its own after a round.
@@ -76,20 +76,20 @@ fn program(sel: u16, rounds: u32, fault: bool) -> Vec<u8> {
 }
 
 /// A forked hostile task and its code page, read through the physical map.
-pub(super) struct Hostile {
-    pub(super) slot: usize,
+pub(in crate::tests) struct Hostile {
+    pub(in crate::tests) slot: usize,
     page: *const u8,
 }
 
 impl Hostile {
     /// What the task wrote at [`RESULT`] (0 until it finished).
     /// The 64-bit word at [`RESULT`] (a counting program's count).
-    pub(super) fn count(&self) -> u64 {
+    pub(in crate::tests) fn count(&self) -> u64 {
         // SAFETY: as `result`; `RESULT` is 8-aligned.
         unsafe { (self.page.add(RESULT) as *const u64).read_volatile() }
     }
 
-    pub(super) fn result(&self) -> u32 {
+    pub(in crate::tests) fn result(&self) -> u32 {
         // SAFETY: `page` is the task's code frame through the physical map,
         // alive until the task is ended; `RESULT` is inside the page and
         // 4-aligned. Volatile: ring 3 writes it.
@@ -98,7 +98,7 @@ impl Hostile {
 }
 
 /// A forked task that runs [`program`] from ring 3 when next scheduled.
-pub(super) fn spawn_hostile(rounds: u32, fault: bool) -> Result<Hostile, String> {
+pub(in crate::tests) fn spawn_hostile(rounds: u32, fault: bool) -> Result<Hostile, String> {
     spawn_user(&program(
         crate::arch::gdt::selectors().user_data,
         rounds,
@@ -108,7 +108,7 @@ pub(super) fn spawn_hostile(rounds: u32, fault: bool) -> Result<Hostile, String>
 
 /// A forked task that runs `code` (at most `RESULT` bytes, position
 /// independent, mapped at `CODE`) from ring 3 when next scheduled.
-pub(super) fn spawn_user(code: &[u8]) -> Result<Hostile, String> {
+pub(in crate::tests) fn spawn_user(code: &[u8]) -> Result<Hostile, String> {
     let slot = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
     let aspace = task::harness::aspace(slot).ok_or("the task has no table")?;
     let pages = process::map_range_kind(
