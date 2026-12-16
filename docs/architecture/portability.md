@@ -228,8 +228,9 @@ Nothing is meant to. Checked:
 
 - `PhysAddr` is the kernel's own type with the `x86_64` crate's rules: `new`
   panics past 52 bits, `+` panics on overflow, `Debug` prints the same.
-- `phys_view(addr, len)` is the old `phys_to_virt(addr)` as a pointer; the
-  length is checked only for overflow, in debug builds.
+- `phys_view(addr, len)` is the old `phys_to_virt(addr)` as a pointer. It
+  panics where that did, on a sum that overflows or leaves the kernel half;
+  the length is checked only for overflow, in debug builds.
 - The limits keep their values and their comparisons: the two `USER_MAX`
   and `LOWER_HALF_END` were `1 << 47` (`USER_END`), `USER_LIMIT` was
   `USER_TOP`, and `fs_base`'s inclusive `0x7fff_ffff_ffff` is `< USER_END`.

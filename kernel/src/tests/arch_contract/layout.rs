@@ -124,14 +124,16 @@ pub fn user_range_edges() -> Result<(), String> {
     check!(is_user_range(0, USER_END), "the whole user range refused");
     check!(!is_user_range(u64::MAX, 1), "an overflowing range accepted");
     check!(
-        UserAddr::range(USER_END - 8, 9).is_none(),
+        UserAddr::range(USER_END, 0).is_none() && UserAddr::range(USER_END - 8, 9).is_none(),
         "UserAddr::range past USER_END"
     );
     Ok(())
 }
 
-/// The real validator refuses ranges outside the user range before it looks
-/// at a page table, even where the kernel has memory mapped.
+/// The real validator refuses ranges outside the user range, even where the
+/// kernel has memory mapped. (The walk refused these before S5 too; what the
+/// up-front check adds is that a range crossing `USER_END` materialises
+/// nothing below it, which needs a process and is left to A3's soak.)
 pub fn validator_refuses_outside() -> Result<(), String> {
     let local = 0u64;
     let kernel = &raw const local as u64;

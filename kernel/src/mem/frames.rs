@@ -326,9 +326,16 @@ pub fn physical_offset() -> VirtAddr {
 #[inline]
 pub fn phys_view(phys: PhysAddr, len: usize) -> *mut u8 {
     debug_assert!(phys.as_u64().checked_add(len as u64).is_some());
-    PHYS_OFFSET
+    // The map lies in the kernel half; a sum that overflows or lands below
+    // it is a caller's bug, and stops the kernel as `VirtAddr + u64` did
+    // rather than handing out a pointer into the current program's memory.
+    match PHYS_OFFSET
         .load(Ordering::Relaxed)
-        .wrapping_add(phys.as_u64()) as *mut u8
+        .checked_add(phys.as_u64())
+    {
+        Some(virt) if virt >= super::layout::KERNEL_BASE => virt as *mut u8,
+        _ => panic!("physical address {phys:?} outside the physical map"),
+    }
 }
 
 /// Allocate a zeroed 4 KiB frame and return its physical address.

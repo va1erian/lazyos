@@ -69,7 +69,8 @@ impl Add<u64> for PhysAddr {
     type Output = Self;
     #[inline]
     fn add(self, rhs: u64) -> Self {
-        // Checked in every build, as the `x86_64` crate's type was: a
+        // Checked in every build, as the `x86_64` crate's type was (so is
+        // `Sub`): a
         // wrapped sum would name a valid but wrong frame.
         match self.0.checked_add(rhs) {
             Some(sum) => Self::new(sum),
@@ -89,7 +90,10 @@ impl Sub<PhysAddr> for PhysAddr {
     type Output = u64;
     #[inline]
     fn sub(self, rhs: PhysAddr) -> u64 {
-        self.0 - rhs.0
+        match self.0.checked_sub(rhs.0) {
+            Some(difference) => difference,
+            None => panic!("physical address underflow"),
+        }
     }
 }
 
@@ -112,10 +116,10 @@ impl UserAddr {
     }
 
     /// `[addr, addr + len)` if it lies wholly in the user range (the end may
-    /// be `USER_END` itself), else `None`.
+    /// be `USER_END` itself) and `addr` is a user address, else `None`.
     #[inline]
     pub const fn range(addr: u64, len: u64) -> Option<Self> {
-        if layout::is_user_range(addr, len) {
+        if layout::is_user(addr) && layout::is_user_range(addr, len) {
             Some(Self(addr))
         } else {
             None
