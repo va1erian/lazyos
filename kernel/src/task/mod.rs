@@ -157,13 +157,13 @@ pub use preempt::{
     exit_cpu, hand_off, interrupted_quiet_context, preempt_point, syscall_return_point,
 };
 pub use sched::*;
-pub use schedule::expire_due;
 #[cfg(lazyos_tests)]
 pub use schedule::itimer_tick_for_test;
 #[allow(unused_imports)] // read by the `PERF:ctxsw` report (LAZYOS_PERF=1)
 pub(crate) use schedule::schedule;
 #[allow(unused_imports)] // read by the `PERF:ctxsw` report (LAZYOS_PERF=1)
 pub use schedule::{context_switches, departures, scheduler_entries};
+pub use schedule::{expire_due, TICKS};
 #[cfg(lazyos_tests)]
 pub use schedupdate::sched_snapshot;
 pub use schedupdate::{sched_read, sched_update, SchedTarget, UpdateError};
@@ -467,7 +467,7 @@ pub fn free_slots() -> usize {
 /// The PIT tick counter (100 Hz). Tick-based wait APIs take absolute
 /// values of it; [`ticks_to_ns`] is what they mean on the timer queue.
 pub fn ticks() -> u64 {
-    crate::arch::idt::TICKS.load(Ordering::Relaxed)
+    TICKS.load(Ordering::Relaxed)
 }
 
 /// Nanoseconds per tick of [`ticks`] (100 Hz).

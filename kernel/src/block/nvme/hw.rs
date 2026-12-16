@@ -50,8 +50,9 @@ impl Platform for Hw {
 
     fn now_ns(&self) -> u64 {
         // Bring-up runs with interrupts off, where the tick-anchored
-        // monotonic clock stands still: read the TSC directly.
-        crate::arch::time::tsc_ns().unwrap_or_else(crate::arch::time::monotonic_ns)
+        // monotonic clock stands still: read the cycle counter directly.
+        crate::arch::time::cycles_to_ns(crate::arch::time::cycles())
+            .unwrap_or_else(crate::arch::time::monotonic_ns)
     }
 
     fn relax(&self) {

@@ -38,7 +38,7 @@ pub fn cycles_agree_with_ticks() -> Result<(), String> {
         "{cycles} cycles are {ns} ns, the monotonic clock moved {mono} ns"
     );
     check!(
-        time::tsc_ns().is_some(),
+        time::cycles_to_ns(time::cycles()).is_some(),
         "calibrated, yet no raw reading in nanoseconds"
     );
     Ok(())

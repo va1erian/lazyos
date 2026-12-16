@@ -211,6 +211,11 @@ fn tell_parent_again(slot: usize) {
     wait::CHILD_EXIT.notify_all();
 }
 
+/// Timer periods since boot (100 Hz), advanced by the boot CPU's tick
+/// ([`tick_prologue`] and the interrupt window's tick); [`super::ticks`]
+/// reads it.
+pub static TICKS: AtomicU64 = AtomicU64::new(0);
+
 /// A tick's machine-wide work, before the task table is locked; returns the
 /// periods it stands for. Only the boot CPU's tick (the PIT or its APIC
 /// timer) is the clock: it catches up lost periods (issue #344), advances
@@ -224,7 +229,7 @@ fn tick_prologue(boot_cpu: bool, quiet: bool) -> u64 {
         1
     };
     if boot_cpu {
-        crate::arch::idt::TICKS.fetch_add(periods, Ordering::Relaxed);
+        TICKS.fetch_add(periods, Ordering::Relaxed);
     }
     // SAFETY: a tick entry comes only from `timer_isr`, i.e. we are in the
     // tick handler (PIT IRQ0 or a local APIC timer) and it is in service.

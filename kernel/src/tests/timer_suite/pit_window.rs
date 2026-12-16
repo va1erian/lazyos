@@ -21,7 +21,9 @@ fn one_window() -> Result<Option<u64>, String> {
     let gate = unsafe { inb(0x61) } & GATE_BITS;
     // SAFETY: the suite runs with interrupts off, and nothing else uses PIT
     // channel 2 after boot (no beep is playing in a test image).
-    let window = unsafe { pit::count_window(crate::arch::time::tsc_ns) };
+    let window = unsafe {
+        pit::count_window(|| crate::arch::time::cycles_to_ns(crate::arch::time::cycles()))
+    };
     // SAFETY: as above.
     let after = unsafe { inb(0x61) } & GATE_BITS;
     check!(after == gate, "port 0x61 left at {after:#x}, was {gate:#x}");

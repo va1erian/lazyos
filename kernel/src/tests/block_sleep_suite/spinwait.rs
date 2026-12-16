@@ -26,7 +26,7 @@ const SOAK_TIMEOUT_NS: u64 = 25_000_000;
 
 /// TSC nanoseconds now (the suite runs calibrated).
 fn now() -> Result<u64, String> {
-    time::tsc_ns().ok_or_else(|| String::from("the TSC is not calibrated"))
+    time::cycles_to_ns(time::cycles()).ok_or_else(|| String::from("the TSC is not calibrated"))
 }
 
 /// A device that never answers, waited for with interrupts off inside a
@@ -86,7 +86,7 @@ pub fn soak_spins_stay_bounded() -> Result<(), String> {
         let answers = round % 2 == 1;
         let (answered, _) = in_syscall(NR, || {
             iowait::wait_until(Wait::Spin, &Expect::new(), SOAK_TIMEOUT_NS, || {
-                answers && time::tsc_ns().is_some_and(|t| t >= answer_at)
+                answers && time::cycles_to_ns(time::cycles()).is_some_and(|t| t >= answer_at)
             })
         });
         let elapsed = now()? - start;

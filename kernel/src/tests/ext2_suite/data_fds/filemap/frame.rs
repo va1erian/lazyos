@@ -158,7 +158,7 @@ fn frame_case(dir: &str) -> Result<(), String> {
             "sweep {round}: ended with no time passed"
         );
     }
-    crate::arch::idt::TICKS.fetch_add(
+    crate::task::TICKS.fetch_add(
         signal::FRAME_DEFER_LIMIT / 2,
         core::sync::atomic::Ordering::Relaxed,
     );
@@ -167,7 +167,7 @@ fn frame_case(dir: &str) -> Result<(), String> {
         task::harness::state(second.task) != Some(TaskState::Done),
         "ended halfway through the limit"
     );
-    crate::arch::idt::TICKS.fetch_add(
+    crate::task::TICKS.fetch_add(
         signal::FRAME_DEFER_LIMIT,
         core::sync::atomic::Ordering::Relaxed,
     );

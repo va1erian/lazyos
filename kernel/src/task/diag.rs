@@ -31,7 +31,7 @@ pub(super) fn note_tick(slot: usize, rsp: u64) {
     // `rsp` is the frame the scheduler gate just saved for `slot`.
     // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
     let frame = unsafe { saved_frame(rsp) };
-    let tick = crate::arch::idt::TICKS.load(Ordering::Relaxed);
+    let tick = crate::task::TICKS.load(Ordering::Relaxed);
     let user = u64::from(frame.user_mode());
     let record = [
         tick,

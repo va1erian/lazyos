@@ -8,14 +8,10 @@ use crate::mem::Resolve;
 use crate::platform::pic;
 use alloc::boxed::Box;
 use core::arch::global_asm;
-use core::sync::atomic::AtomicU64;
 use x86_64::registers::control::Cr2;
 use x86_64::structures::idt::{
     InterruptDescriptorTable, InterruptStackFrameValue, PageFaultErrorCode,
 };
-
-/// Timer ticks since boot.
-pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
 mod faults;
 mod table;
