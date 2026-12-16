@@ -78,7 +78,8 @@ use user::messenger::client::Native;
 use user::messenger::confd as api;
 use user::messenger::services::health::Client as HealthClient;
 use user::messenger::services::lifecycle;
-use user::messenger::{self, errno, registry, wait, Error};
+use user::messenger::waitset::{bell, Doorbell, WaitSet};
+use user::messenger::{self, errno, registry, Error};
 use user::sys;
 
 use storage::{make_private, pick_dir, seed_from_lower, try_upgrade, VfsStoreFs};
@@ -210,6 +211,7 @@ fn run() -> messenger::Result<()> {
     // Absolute, so steady client traffic (which never lets a receive time out)
     // cannot postpone the move to `/conf` forever.
     let mut next_upgrade = sys::clock().saturating_add(UPGRADE_TICKS);
+    let waits = WaitSet::of(&[server], &[Doorbell::Child])?;
     loop {
         if demo_pending {
             demo_children = spawn_demo();
@@ -219,18 +221,12 @@ fn run() -> messenger::Result<()> {
         // periodically to see whether `/conf` has become writable.
         let upgrade_due = dir != dir::PREFERRED_DIR;
         let deadline = upgrade_due.then_some(next_upgrade);
-        // A live demo child's exit rings the child bell (P7): no poll.
-        let doorbells = if demo_children > 0 {
-            wait::WAIT_CHILD
-        } else {
-            0
-        };
-        let ready = match wait::wait_any(&[server], doorbells, deadline) {
-            Ok(ready) => ready,
-            Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
-        if ready & wait::CHILD_READY != 0 && sys::wait(sys::clock().max(1)).is_some() {
+        // A live demo child's exit rings the child doorbell (P7): no poll.
+        let ready = waits.wait_mask(deadline)?;
+        if ready & bell(Doorbell::Child) != 0
+            && demo_children > 0
+            && sys::wait(sys::clock().max(1)).is_some()
+        {
             demo_children -= 1;
             trace::line!(trace::Channel::Confd, "CTL:EXIT");
         }

@@ -17,8 +17,8 @@ use super::Parcel;
 /// parking (`OP_CALL_CHECK`, issue #725) and return
 /// [`Poll::Pending`](core::task::Poll::Pending) while it is open, so a
 /// composed future stays in charge of the task. The wakeup is the kernel's
-/// completion queue ([`wait::WAIT_CALLS`](crate::messenger::wait), the
-/// executor's park): the poll that changed nothing does not set a waker, so
+/// completion queue (its `Doorbell::Calls` notification, which the
+/// executor's park waits on): the poll that changed nothing does not set a waker, so
 /// the *executor* is what re-polls after the wait reports the call's
 /// completion. [`Call::cancel`] answers any later poll with `-ECANCELED`
 /// through `OP_CANCEL`, or marks an unstarted call canceled so it is never
@@ -151,16 +151,12 @@ impl Drop for Call {
 }
 
 /// The transactions of this task's leaf `Call` futures, tracked so the
-/// executor knows what its park may wait on (the kernel's `WAIT_CALLS`
-/// doorbell covers them all; the ids are only what could still arrive). One
-/// global table: a leaf that resolves untracks itself, and a transaction
-/// only its own caller can await makes a stale entry harmless (the
-/// executor's wait checks and prunes the vanished ones).
+/// executor knows whether its park has anything to wait for (the kernel's
+/// call-completion doorbell covers them all). One global table: a leaf
+/// untracks itself when it resolves or is dropped.
 pub(super) mod pending {
     use alloc::vec::Vec;
     use spin::Mutex;
-
-    use crate::messenger::wait::{WaitItem, MAX_ENDPOINTS};
 
     static TRACKED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
@@ -172,27 +168,15 @@ pub(super) mod pending {
         }
     }
 
-    /// The tracked ids, for the executor's stale repair.
-    pub(in crate::messenger_async) fn ids() -> Vec<u64> {
-        TRACKED.lock().clone()
+    /// Whether no call is tracked: the executor then has nothing the
+    /// completion doorbell could announce.
+    pub(in crate::messenger_async) fn is_empty() -> bool {
+        TRACKED.lock().is_empty()
     }
 
     /// A poll resolved `txn`: it can wake nobody any more.
     pub(in crate::messenger_async) fn untrack(txn: u64) {
         TRACKED.lock().retain(|tracked| *tracked != txn);
-    }
-
-    /// The tracked transactions, oldest first, at most [`MAX_ENDPOINTS`] per
-    /// wait: the wait arms the kernel's `WAIT_CALLS` doorbell beside them, so
-    /// a completion outside the window still returns the park (the ids only
-    /// carry the rescan; the doorbell is what covers everything).
-    pub(in crate::messenger_async) fn items() -> Vec<WaitItem> {
-        let tracked = TRACKED.lock();
-        tracked
-            .iter()
-            .take(MAX_ENDPOINTS)
-            .map(|txn| WaitItem::Call(*txn))
-            .collect()
     }
 }
 

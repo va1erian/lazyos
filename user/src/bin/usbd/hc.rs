@@ -114,6 +114,8 @@ pub(super) struct Hc {
     /// Where the kernel posts this claim's interrupts, once armed (`irq.rs`);
     /// `None` polls.
     pub(super) irq: Option<Endpoint>,
+    /// The set a wait for this controller's next event parks on (`irq.rs`).
+    pub(super) irq_waits: user::messenger::waitset::EndpointSet,
 }
 
 /// The bulk window: the most one Normal TRB moves, and an alignment it never
@@ -222,6 +224,7 @@ impl Hc {
             bulk: None,
             audio: None,
             irq: None,
+            irq_waits: user::messenger::waitset::EndpointSet::new(),
         };
         hc.reset()?;
         hc.configure()?;

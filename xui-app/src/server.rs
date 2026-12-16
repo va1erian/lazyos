@@ -190,11 +190,11 @@ impl Server {
     /// (`0` waits forever), for a service with no UI loop to poll from
     /// (`printd`). Nothing is received: [`Server::poll`] takes it.
     pub fn wait(&self, deadline: u64) -> Result<(), i64> {
-        match sys::msg_wait_any(&[self.endpoint], deadline) {
-            Ok(_) => Ok(()),
-            Err(code) if code == -errno::ETIMEDOUT => Ok(()),
-            Err(code) => Err(code),
-        }
+        let deadline_ns = (deadline != 0).then(|| {
+            let ahead = deadline.saturating_sub(sys::clock_ticks());
+            sys::monotonic_ns().saturating_add(ahead.saturating_mul(lazyos_sys::time::TICK_NS))
+        });
+        crate::park::park(&[crate::park::Item::Endpoint(self.endpoint)], deadline_ns).map(|_| ())
     }
 
     /// Answer `txn`. A caller that gave up (deadline, cancel, exit) leaves no

@@ -6,7 +6,7 @@
 //! their order) and goes out on the next pass of the service loop, which
 //! wakes every `BACKLOG_TICKS` while anything waits. (The kernel does ring
 //! when the compositor's inbox gains room, but only for Linux endpoint
-//! descriptors' `POLLOUT`; a native `wait_any` wakes on arrivals alone, so
+//! descriptors' `POLLOUT`; a native wait set wakes on arrivals alone, so
 //! the backlog rides the same short timer as the client backlogs, and only
 //! while it is not empty.) Only a compositor that
 //! stays stalled past `SHELL_CAPACITY` waiting events loses any, and then

@@ -51,7 +51,8 @@ use libmessenger::server::{Caller, Fault};
 use user::central;
 use user::messenger::accounts::{self, Directory};
 use user::messenger::client::Native;
-use user::messenger::{self, logind, registry, wait, Endpoint};
+use user::messenger::waitset::{bell, Doorbell, WaitSet};
+use user::messenger::{self, logind, registry, Endpoint};
 use user::sys::{self, Cred};
 use user::trace;
 
@@ -114,6 +115,7 @@ fn run() -> messenger::Result<()> {
     let mut active: Option<ActiveSession> = None;
     let mut next_session = 0u64;
     let mut keys = console::ConsoleKeys::new();
+    let waits = WaitSet::of(&[server], &[Doorbell::Child])?;
 
     loop {
         // Answer `Sessions` queries even while a shell runs.
@@ -132,8 +134,8 @@ fn run() -> messenger::Result<()> {
         if let Some(current) = active.as_ref() {
             // Park until a query or the session shell's exit (the child
             // bell, P7): queries are answered at once, with no poll.
-            let ready = wait::wait_any(&[server], wait::WAIT_CHILD, None)?;
-            if ready & wait::CHILD_READY != 0 {
+            let ready = waits.wait_mask(None)?;
+            if ready & bell(Doorbell::Child) != 0 {
                 if let Some((pid, status)) = sys::wait(sys::clock().max(1)) {
                     if pid == current.pid {
                         end_session(&mut sessions, current, status, &mut bus);

@@ -25,7 +25,8 @@ use alloc::vec::Vec;
 use user::trace;
 
 use user::dev::{self, Row};
-use user::messenger::{self, wait, Endpoint, Error as MsgError};
+use user::messenger::waitset::EndpointSet;
+use user::messenger::Endpoint;
 use user::sys;
 
 use super::bus::Controller;
@@ -133,12 +134,12 @@ pub(super) fn wait_event(hc: &mut Hc, deadline: u64) {
         // needs, never a parked spin.
         return super::hc::nap();
     }
-    match wait::wait_any(&[endpoint], 0, Some(bounded)) {
+    match hc.irq_waits.wait(&[endpoint], Some(bounded)) {
+        Ok(0) => {}
         Ok(_) => {
             let mut buf = [0u8; MESSAGE_BYTES];
             acknowledge(hc, &mut buf);
         }
-        Err(MsgError::Errno(code)) if code == -messenger::errno::ETIMEDOUT => {}
         // Never spin on a refused wait.
         Err(_) => super::hc::nap(),
     }
@@ -147,7 +148,7 @@ pub(super) fn wait_event(hc: &mut Hc, deadline: u64) {
 /// Idle: park until a controller interrupts, a request reaches `service`
 /// (the audio function's endpoint) or [`FALLBACK_TICKS`] pass. Without any
 /// armed controller this is the old one-tick nap.
-pub(super) fn park(controllers: &[Controller], service: Option<Endpoint>) {
+pub(super) fn park(waits: &mut EndpointSet, controllers: &[Controller], service: Option<Endpoint>) {
     let armed = controllers
         .iter()
         .any(|controller| controller.hc.irq.is_some());
@@ -155,15 +156,15 @@ pub(super) fn park(controllers: &[Controller], service: Option<Endpoint>) {
         .iter()
         .filter_map(|controller| controller.hc.irq)
         .chain(service.filter(|_| armed))
-        .take(wait::MAX_ENDPOINTS)
         .collect();
     if endpoints.is_empty() {
         return super::hc::nap();
     }
-    match wait::wait_any(&endpoints, 0, Some(sys::clock() + FALLBACK_TICKS)) {
-        Ok(_) => {}
-        Err(MsgError::Errno(code)) if code == -messenger::errno::ETIMEDOUT => {}
-        // Never spin on a refused wait.
-        Err(_) => super::hc::nap(),
+    // Never spin on a refused wait.
+    if waits
+        .wait(&endpoints, Some(sys::clock() + FALLBACK_TICKS))
+        .is_err()
+    {
+        super::hc::nap();
     }
 }

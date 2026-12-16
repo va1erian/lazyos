@@ -6,7 +6,8 @@ use alloc::vec::Vec;
 use libmessenger::server::{Caller, Fault};
 use libmessenger::Buffer;
 use user::messenger::clipboard::wire as proto;
-use user::messenger::{self, clipboard as wire, errno, registry, wait, Error};
+use user::messenger::waitset::{bell, Doorbell, WaitSet};
+use user::messenger::{self, clipboard as wire, errno, registry, Error};
 use user::sys;
 use user::trace;
 
@@ -32,20 +33,19 @@ pub(super) fn run() -> messenger::Result<()> {
     // allocator never reclaims per-call buffers, so long-lived loops must not
     // allocate one per request.
     let mut buffer = alloc::vec![0u8; messenger::DEFAULT_BUFFER];
+    // Park until a request or a demo child's exit (the child doorbell,
+    // quiet while there is none); never on a timer.
+    let waits = WaitSet::of(&[server], &[Doorbell::Child])?;
     loop {
         if demo_pending {
             demo_children = spawn_demo();
             demo_pending = false;
         }
-        // Park until a request or, while a demo child is alive, its exit
-        // (the child bell, P7); never on a timer.
-        let doorbells = if demo_children > 0 {
-            wait::WAIT_CHILD
-        } else {
-            0
-        };
-        let ready = wait::wait_any(&[server], doorbells, None)?;
-        if ready & wait::CHILD_READY != 0 && sys::wait(sys::clock().max(1)).is_some() {
+        let ready = waits.wait_mask(None)?;
+        if ready & bell(Doorbell::Child) != 0
+            && demo_children > 0
+            && sys::wait(sys::clock().max(1)).is_some()
+        {
             demo_children -= 1;
         }
         if ready & 1 == 0 {

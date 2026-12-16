@@ -21,7 +21,8 @@ use super::hw::{self, HwService};
 use super::nic::NicService;
 use crate::central;
 use crate::messenger::net::{self as nic_api, wire as nic_wire};
-use crate::messenger::{self, errno, registry, wait, Endpoint, Error as MsgError, Message, Parcel};
+use crate::messenger::waitset::EndpointSet;
+use crate::messenger::{self, errno, registry, Endpoint, Error as MsgError, Message, Parcel};
 use crate::sys;
 
 /// Longest park with nothing timed to do: the hardware's endpoint and the
@@ -114,6 +115,7 @@ pub fn run<R: Hardware>(radio: R, ifname: &str, own_uid: u32) -> Result<(), Stri
     publish_link(&mut bus, ifname, false, 0);
     let mut buffer = vec![0u8; messenger::DEFAULT_BUFFER];
     let (mut dropped, mut reported_drops, mut next_drop_report) = (0u64, 0u64, 0u64);
+    let mut waits = EndpointSet::new();
     loop {
         let now = sys::monotonic_ms();
         let wake = nic
@@ -123,10 +125,15 @@ pub fn run<R: Hardware>(radio: R, ifname: &str, own_uid: u32) -> Result<(), Stri
             .min(now + IDLE_MS);
         let deadline = lazyos_sys::time::deadline_after_ms(wake.saturating_sub(now));
         let extra = nic.mac().radio().wake_endpoint();
-        let _ = match extra {
-            Some(extra) => wait::wait_any(&[hw_server, nic_server, extra], 0, Some(deadline)),
-            None => wait::wait_any(&[hw_server, nic_server], 0, Some(deadline)),
+        let parked = match extra {
+            Some(extra) => waits.wait(&[hw_server, nic_server, extra], Some(deadline)),
+            None => waits.wait(&[hw_server, nic_server], Some(deadline)),
         };
+        // Never spin on a refused set: sit the deadline out.
+        if parked.is_err() {
+            let ahead = deadline.saturating_sub(lazyos_sys::time::clock());
+            lazyos_sys::time::sleep_ns(ahead * lazyos_sys::time::TICK_NS);
+        }
         let now = sys::monotonic_ms();
         nic.mac().radio_mut().pump(now)?;
         nic.mac().poll(now);

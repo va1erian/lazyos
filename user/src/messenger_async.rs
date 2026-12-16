@@ -14,11 +14,11 @@
 //! * A poll of an open transaction checks it **without parking**
 //!   (`OP_CALL_CHECK`, the kernel's `await_reply_now`) and returns
 //!   [`Poll::Pending`](core::task::Poll::Pending); the wakeup rides the
-//!   kernel's per-task completion queue, whose doorbell (`WAIT_CALLS`) the
-//!   executor's park names through `wait_items`. A UI loop (the backend's
-//!   `park_client`) can name the same doorbell beside its endpoints and the
-//!   `WAIT_FD` descriptor: one wait covers every call in flight as well as
-//!   everything else the loop sleeps on.
+//!   kernel's per-task completion queue, whose doorbell
+//!   (`Doorbell::Calls`) sits in the executor's wait set. A UI loop (xui's
+//!   `park`) holds the same doorbell beside its endpoints, notifications and
+//!   descriptor: one wait covers every call in flight as well as everything
+//!   else the loop sleeps on.
 //!
 //! The first wait collapses all replies that have already been queued,
 //! which is what a `select` loop needs: completion latency is the slowest
