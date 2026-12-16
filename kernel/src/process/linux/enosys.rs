@@ -97,14 +97,9 @@ pub(super) fn note(nr: u64, sub: u64) {
 /// The first line: `ENOSYS <nr> <name>`, with the operation if there is one.
 fn print_first(nr: u64, sub: u64) {
     if sub == u64::MAX {
-        crate::serial_println!("ENOSYS {} {}", nr, super::names::syscall_name(nr));
+        crate::serial_println!("ENOSYS {} {}", nr, super::abi::syscall_name(nr));
     } else {
-        crate::serial_println!(
-            "ENOSYS {} {} op {}",
-            nr,
-            super::names::syscall_name(nr),
-            sub
-        );
+        crate::serial_println!("ENOSYS {} {} op {}", nr, super::abi::syscall_name(nr), sub);
     }
 }
 
@@ -135,7 +130,7 @@ fn report_at(now: u64) {
         let len = entry.comm.iter().position(|&b| b == 0).unwrap_or(16);
         let comm = core::str::from_utf8(&entry.comm[..len]).unwrap_or("?");
         let repeats = entry.count - entry.printed.min(entry.count);
-        let name = super::names::syscall_name(entry.nr);
+        let name = super::abi::syscall_name(entry.nr);
         // The copy was taken before `printed` caught up: the difference is
         // what is new.
         crate::serial_println!(

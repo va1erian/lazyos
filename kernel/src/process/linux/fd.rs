@@ -92,7 +92,7 @@ pub fn null_stdin() {
         return;
     }
     // `dup2(null, 0)`: the old entry on 0 is closed, whatever it was.
-    let _ = sys_dup(33, null, 0);
+    let _ = sys_dup2(null, 0);
     if null != 0 {
         task::fd_close(null as usize);
     }
@@ -132,17 +132,21 @@ pub(super) fn sys_lseek(fd: u64, offset: u64, whence: u64) -> u64 {
     }
 }
 
-pub(super) fn sys_dup(nr: u64, a1: u64, a2: u64) -> u64 {
-    let slot = if nr == 32 {
-        task::fd_dup(a1 as usize)
-    } else {
-        task::fd_dup2(a1 as usize, a2 as usize)
-    };
-    match slot {
+/// `dup(old)`.
+pub(super) fn sys_dup(old: u64) -> u64 {
+    match task::fd_dup(old as usize) {
         Some(fd) => fd as u64,
         // `dup` of an open descriptor that finds no room is a full table
         // (`EMFILE`, as `open` reports it), not a bad descriptor.
-        None if nr == 32 && task::fd_kind(a1 as usize) != FdKind::Closed => err(EMFILE),
+        None if task::fd_kind(old as usize) != FdKind::Closed => err(EMFILE),
+        None => err(EBADF),
+    }
+}
+
+/// `dup2(old, new)`.
+pub(super) fn sys_dup2(old: u64, new: u64) -> u64 {
+    match task::fd_dup2(old as usize, new as usize) {
+        Some(fd) => fd as u64,
         None => err(EBADF),
     }
 }

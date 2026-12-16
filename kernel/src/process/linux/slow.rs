@@ -51,7 +51,7 @@ pub(crate) fn end(probe: Probe, abi: &str, nr: u64, args: [u64; 3]) {
         return;
     }
     let name = if abi == "linux" {
-        super::names::syscall_name(nr)
+        super::abi::syscall_name(nr)
     } else {
         "native"
     };
