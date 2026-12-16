@@ -119,6 +119,14 @@ What is not neutral yet, and why:
   or `AT_SYSINFO_EHDR` is passed). A backend whose Linux differs in one of
   these moves that encoder into its directory. Argument order is already
   the table's (x86-64's `clone` passes `ctid` before `tls`).
+- The thread pointer (`arch::tls`) is the kernel's: `Task.tls` holds it and
+  a switch only installs it, never reads it back. That is sound on x86-64
+  only because ring 3 cannot write `FS_BASE` (`CR4.FSGSBASE` stays off,
+  `arch::cpu::init`), so every change goes through a syscall that updates
+  `Task.tls`. A backend whose user code writes its thread pointer itself
+  (aarch64's `TPIDR_EL0`, RISC-V's `tp`) must save it into `Task.tls` at
+  switch-out; that path is a port item (A6 and later), and no code for it
+  exists yet. The contract is written on `arch/x86_64/tls.rs`.
 - The interpreter name (`ld-musl-x86_64.so.1`) appears only in comments
   and tests: the loader maps whatever `PT_INTERP` names.
 - S9 takes an `Image`, not the plan's `bytes`: the loader streams a file
