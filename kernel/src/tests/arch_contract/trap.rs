@@ -23,6 +23,8 @@ use crate::tests::x86::trap_program::Program;
 const CODE: u64 = 0x0060_0000;
 /// Its result word, at `CODE + 0xF00` (see the program's docs).
 const RESULT: usize = 0xF00;
+/// The word the test sets to let the program finish (see its docs).
+const RELEASE: usize = 0xF20;
 /// The result of a program whose every check held.
 const PASSED: u32 = 42;
 /// The program's own stack: clear of its page, room for nested frames.
@@ -138,7 +140,7 @@ pub fn soak() -> Result<(), String> {
 /// A forked task running the program from ring 3, with `SIGUSR1` handled.
 struct Runner {
     slot: usize,
-    page: *const u8,
+    page: *mut u8,
 }
 
 impl Runner {
@@ -148,11 +150,29 @@ impl Runner {
         // Volatile: ring 3 writes it.
         unsafe { (self.page.add(RESULT) as *const u32).read_volatile() }
     }
+
+    /// Let the program finish once the timer sweep has entered its handler.
+    fn release_after_a_sweep(&self) {
+        if crate::task::trace::paths::deliveries(self.slot).1 > 0 {
+            // SAFETY: as `result`; `RELEASE` is inside the page, 4-aligned,
+            // and only the test writes it.
+            unsafe { (self.page.add(RELEASE) as *mut u32).write_volatile(1) }
+        }
+    }
 }
 
 fn spawn(program: &Program) -> Result<Runner, String> {
     let slot = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
     let aspace = task::harness::aspace(slot).ok_or("the task has no table")?;
+    prepare(slot, aspace, program).inspect_err(|_| {
+        // A half-built child must not run: end and reap it.
+        signal::terminate_process(aspace, 0);
+        let _ = task::reap_child_slot(slot);
+    })
+}
+
+/// Map `program` and its stack into the forked `slot` and point it there.
+fn prepare(slot: usize, aspace: mem::AddressSpace, program: &Program) -> Result<Runner, String> {
     let pages = process::map_range_kind(
         aspace,
         CODE,
@@ -261,6 +281,7 @@ fn wait(runners: &[Runner]) -> Result<(), String> {
                  register lost in that stage's round trip; 0x200: wrong handler arguments)",
                 runner.slot
             );
+            runner.release_after_a_sweep();
             if result == 0 {
                 // Merges with one still pending; the handler blocks it.
                 let _ = signal::send_tid(

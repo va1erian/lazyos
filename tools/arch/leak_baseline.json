@@ -109,7 +109,6 @@
  "libs/lazyos-sys/src/detect.rs": 1,
  "libs/lazyos-sys/src/raw.rs": 2,
  "libs/lazyos-sys/src/sysinfo/memory.rs": 1,
- "libs/lazyos-sys/tests/kernel_tables.rs": 3,
  "libs/membook/src/frames.rs": 1,
  "libs/membook/src/slab.rs": 1,
  "libs/messenger/src/tests.rs": 3,

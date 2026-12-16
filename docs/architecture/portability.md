@@ -168,14 +168,14 @@ The baseline by rule, at each stage:
 
 | Rule | What it matches | A0 | A1 | A2 | A3 | A4 |
 |---|---|---|---|---|---|---|
-| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 | 338 | 101 |
+| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 | 338 | 98 |
 | `crate` | The `x86_64` crate | 286 | 118 | 69 | 30 | 17 |
 | `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 | 199 |
 | `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 | 40 |
 | `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 | 91 |
 | `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 | 11 |
 | `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 | 6 |
-| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **465** in 207 files |
+| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **462** in 206 files |
 
 And by where they are:
 
@@ -186,7 +186,7 @@ And by where they are:
 | `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | A5 (the Linux ABI: `procinfo`, `procctl`, `links`, `stat`), A6 (`power.rs`'s port I/O) |
 | The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
 | `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
-| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
 | `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
 | `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
 

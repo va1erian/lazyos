@@ -313,18 +313,11 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
             },
         )
         .map_err(|e| format!("set_action: {e:?}"))?;
-        let stack = UserStack::new()?;
-        // A page-fault frame: 15 registers, the error code, then RIP, CS,
-        // RFLAGS, RSP and SS.
-        let mut frame = alloc::vec![0u64; 21];
-        frame[15] = error;
-        frame[16] = 0x0040_1234;
-        frame[17] = 0x23;
-        frame[18] = 0x202;
-        frame[19] = stack.top() - 0x100;
-        frame[20] = 0x1b;
-        // SAFETY: a whole page-fault frame, owned here for the call.
-        let trap = unsafe { crate::arch::trap::TrapFrame::with_error(frame.as_mut_ptr() as u64) };
+        let (mut frame, _stack) = crate::tests::x86::exception_frame::page_fault_frame(error)?;
+        let trap = crate::tests::x86::exception_frame::trap_frame(
+            signal::Exception::GeneralProtection,
+            &mut frame,
+        );
         check!(
             signal::deliver_fault(trap, addr, error),
             "{what}: the SIGSEGV handler was not entered"

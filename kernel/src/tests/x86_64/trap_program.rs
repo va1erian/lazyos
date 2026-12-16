@@ -9,7 +9,9 @@
 //! check held, `0x100 | stage` when the main loop's check at `stage` failed,
 //! 0x200 when the handler saw wrong arguments), the handler's entry count at
 //! `+0xF08`, the stage at `+0xF10` (its pid is kept at `+0xF18`). It loops until the handler ran the
-//! number of times patched into it ([`Program::with_entries`]).
+//! number of times patched into it ([`Program::with_entries`]) and the test
+//! set the word at `+0xF20` (once the timer sweep has entered it at least
+//! once, so that path's round trip is checked too).
 //!
 //! Each round:
 //! 1. loads twelve distinct values (`rbx rbp r12..r15 rdi rsi rdx r10 r8 r9`),
@@ -105,6 +107,8 @@ lazyos_trap_program_start:
     .global lazyos_trap_program_entries
 lazyos_trap_program_entries:
     jb 2b
+    cmp dword ptr [0x600F20], 0
+    je 2b
     mov dword ptr [0x600F00], 42
 4:
     pause

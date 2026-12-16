@@ -45,3 +45,14 @@ pub(in crate::tests) fn trap_frame(exception: signal::Exception, frame: &mut [u6
         }
     }
 }
+
+/// A synthetic page-fault frame (the `#GP` layout: an error code, here
+/// `error`, before RIP) on a fresh user stack, and the frame as the gate
+/// hands it. The stack must outlive the frame.
+pub(in crate::tests) fn page_fault_frame(
+    error: u64,
+) -> Result<(Vec<u64>, crate::tests::UserStack), String> {
+    let (mut frame, stack) = exception_frame(signal::Exception::GeneralProtection)?;
+    frame[rip_index(signal::Exception::GeneralProtection) - 1] = error;
+    Ok((frame, stack))
+}

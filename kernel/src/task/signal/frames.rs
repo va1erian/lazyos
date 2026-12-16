@@ -1,4 +1,5 @@
-//! Linux/native signal frame layout, building and parsing, and interrupt-frame register helpers.
+//! Linux/native signal frame layout, building and parsing, and `saved_frame`
+//! (a task's saved frame as an `arch::trap::TrapFrame`).
 
 use super::*;
 use crate::arch::trap::TrapFrame;
