@@ -12,7 +12,7 @@
 //! `missed_ticks`: timer periods the clock had to catch up, `arch::time`;
 //! `from`/`to`: where the span began and ended, so the stretch that lacks a
 //! poll point lies between those two lines). This generalises the i8042's
-//! `PS2:GAP` to every syscall; `irq_window` is what keeps the spans short.
+//! `PS2:GAP` to every syscall; [`super::window`] is what keeps the spans short.
 //!
 //! A report is queued when the span closes and written when the next span
 //! starts, where each byte the UART takes is a poll point again: writing it

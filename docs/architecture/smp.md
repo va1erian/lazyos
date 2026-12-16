@@ -91,7 +91,8 @@ A new ring-3-reachable vector must use `irq_gate!`/`paranoid_gate!`, and
 double-fault and NMI stacks, the preemption/irq-window state, the IPI mailboxes
 (`IpiState`) and, in test kernels only, the job mailbox.
 
-`percpu::current()` and `percpu::area(i)` return **`&'static Cpu`**, never
+`percpu::current()` and `percpu::area(i)` (outside the backend: `arch::cpu::local()`
+and `arch::cpu::area(i)`, the S3 seam of [portability.md](portability.md)) return **`&'static Cpu`**, never
 `&mut`: the owning CPU, an interrupt handler re-entering it and (S8.3) a
 remote waker hold one at the same time. Every member is an atomic or an
 `UnsafeCell` (same layout, so the asm's `gs:` offsets and the

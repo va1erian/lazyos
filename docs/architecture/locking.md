@@ -72,7 +72,8 @@ their own syscall paths never take one.
 
 The entry paths' state — the current task slot, the preemption bookkeeping,
 the interrupts-off span, the interrupt-window flag, the Linux syscall entry
-stacks — is per CPU (`arch::percpu`), addressed through `%gs`. Per-CPU state
+stacks — is per CPU (`arch::cpu::local()`, on x86-64 the areas of
+`arch/x86_64/percpu.rs` addressed through `%gs`). Per-CPU state
 takes no lock: it is only touched by its own CPU (its owner), and the
 `percpu_suite` pins the isolation a second CPU's untouched area
 demonstrates. Machine-wide data that a future remote waker will write into

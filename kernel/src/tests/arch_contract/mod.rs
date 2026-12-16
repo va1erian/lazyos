@@ -1,6 +1,8 @@
 //! The contract every `arch` backend must meet (`docs/arch-abstraction-plan.md`,
 //! section 4): one file per seam, each with its correctness cases and a soak.
-//! Only neutral calls appear here, so the suite runs unchanged on any backend.
+//! The cases call only the seams; the one backend dependency is how the
+//! suite lets the tick in ([`with_tick`] masks it through `arch::irqchip`),
+//! which moves to the interrupt-controller seam (S10, A6).
 
 mod cpu;
 mod irq;

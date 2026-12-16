@@ -15,7 +15,7 @@
 //! never reach one):
 //!
 //! * the timer only counts the tick and acknowledges the PIC
-//!   ([`window_tick`]; `task::switch` routes IRQ0 here instead of to
+//!   (the backend's `window_tick`; `task::switch` routes IRQ0 there instead of to
 //!   `schedule`, so no task switch, signal sweep or deadline expiry runs),
 //!   and the APIC deadline timer (`arch::event_timer`) only acknowledges
 //!   (and, when it is the tick too, re-arms the next boundary: register
