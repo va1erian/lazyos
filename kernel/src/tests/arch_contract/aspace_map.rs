@@ -1,9 +1,10 @@
 //! S6, the page-table backend through the `mem` API: a page mapped with a
-//! leaf reads back as that leaf, `mprotect` and `munmap` change it, `fork`'s
+//! leaf reads back as that leaf (every kind, memory type and protection),
+//! `mprotect` and `munmap` change it, `fork`'s
 //! copy shares it copy-on-write, and a copy that runs out of frames at any
 //! point gives every frame back. The frame counts are the judge.
 
-use crate::mem::aspace::{Kind, Leaf};
+use crate::mem::aspace::{Cache, Kind, Leaf};
 use crate::mem::vma::Prot;
 use crate::mem::{self, AddressSpace, PhysAddr, PAGE_SIZE};
 use alloc::format;
@@ -65,6 +66,57 @@ pub fn map_query_protect_unmap() -> Result<(), String> {
             mem::frame_refcount(frame) == 0,
             "unmap did not free the frame"
         );
+        Ok(())
+    })();
+    mem::free_user_table(space);
+    result
+}
+
+/// Every leaf the kernel can ask for reads back as asked: each [`Kind`],
+/// each [`Cache`] and every write/exec/user mix, set in place over one page
+/// and read through both lookups. `set` hands back the leaf it replaced.
+pub fn every_leaf_round_trips() -> Result<(), String> {
+    let space = mem::new_user_table().ok_or("new_user_table failed")?;
+    let root = space.root();
+    let result = (|| {
+        let frame = map_fresh(space, BASE)?;
+        let kinds = [Kind::Anon, Kind::Cow, Kind::Shared, Kind::Mmio, Kind::Dma];
+        let caches = [Cache::WriteBack, Cache::Uncached, Cache::WriteCombining];
+        let mut previous = rw(frame);
+        for kind in kinds {
+            for cache in caches {
+                for bits in 0..8u8 {
+                    let prot = mem::aspace::Prot {
+                        write: bits & 1 != 0,
+                        exec: bits & 2 != 0,
+                        user: bits & 4 != 0,
+                    };
+                    let leaf = Leaf {
+                        frame,
+                        prot,
+                        kind,
+                        cache,
+                    };
+                    let old = crate::arch::aspace::set(root, BASE, &leaf);
+                    check!(
+                        old == Some(previous),
+                        "set returned {old:?}, not {previous:?}"
+                    );
+                    let read = crate::arch::aspace::leaf(root, BASE);
+                    check!(read == Some(leaf), "leaf() read {read:?} for {leaf:?}");
+                    let queried = query(space, BASE);
+                    check!(queried == Some(leaf), "query read {queried:?} for {leaf:?}");
+                    previous = leaf;
+                }
+            }
+        }
+        // Cleared by hand: an Mmio or Dma leaf is never freed by a teardown.
+        check!(
+            crate::arch::aspace::clear(root, BASE) == Some(previous),
+            "clear did not return the last leaf"
+        );
+        crate::mem::tlb::shootdown(BASE, 1);
+        mem::free_frame(frame);
         Ok(())
     })();
     mem::free_user_table(space);

@@ -57,6 +57,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "arch_aspace_map_query_protect_unmap",
         aspace_map::map_query_protect_unmap,
     ),
+    (
+        "arch_aspace_every_leaf_round_trips",
+        aspace_map::every_leaf_round_trips,
+    ),
     ("arch_aspace_fork_shares_cow", aspace_map::fork_shares_cow),
     (
         "arch_aspace_fork_failure_leaks_nothing",
