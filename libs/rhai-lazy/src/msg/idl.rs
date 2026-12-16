@@ -3873,7 +3873,7 @@ pub static INTERFACES: &[Interface] = &[
                 id: 6992035,
                 oneway: false,
                 event: false,
-                doc: "Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is\nthe queue depth for `Buffered` (clamped to 1..=64) and ignored by the\nother policies, which use fixed depths. Retained values are replayed.\nOne task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe\nwhose reply cannot be delivered is rolled back, so a timeout leaks\nnothing.",
+                doc: "Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is\nthe queue depth for `Buffered` (clamped to 1..=64) and ignored by\n`Latest`, which keeps one. Retained values are replayed.\nOne task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe\nwhose reply cannot be delivered is rolled back, so a timeout leaks\nnothing.",
                 params: &[Field { name: "filter", id: 1, ty: Ty::String }, Field { name: "qos", id: 2, ty: Ty::U32 }, Field { name: "depth", id: 3, ty: Ty::U32 }],
                 returns: &[Field { name: "subscription", id: 1, ty: Ty::U64 }],
                 objects: &[],
@@ -3893,19 +3893,9 @@ pub static INTERFACES: &[Interface] = &[
                 id: 1278354512,
                 oneway: false,
                 event: false,
-                doc: "Wait for (or, with an expired deadline, poll) the next event of a\nsubscription. A `Reliable` subscription redelivers its head until acked.\nSafe to resend: the broker pops an event only once its reply reached the\ncaller, so a resent poll is served the same head again.",
+                doc: "Wait for (or, with an expired deadline, poll) the next event of a\nsubscription. Safe to resend: the broker pops an event only once its\nreply reached the caller, so a resent poll is served the same head\nagain.",
                 params: &[Field { name: "subscription", id: 1, ty: Ty::U64 }],
                 returns: &[Field { name: "event", id: 1, ty: Ty::Struct("Event") }],
-                objects: &[],
-            },
-            Method {
-                name: "Ack",
-                id: 483717538,
-                oneway: false,
-                event: false,
-                doc: "Retire every event up to `sequence` on a `Reliable` subscription.",
-                params: &[Field { name: "subscription", id: 1, ty: Ty::U64 }, Field { name: "sequence", id: 2, ty: Ty::U64 }],
-                returns: &[],
                 objects: &[],
             },
             Method {
@@ -3972,7 +3962,7 @@ pub static INTERFACES: &[Interface] = &[
             },
         ],
         enums: &[
-            Enum { name: "Qos", variants: &["Latest", "Buffered", "Conflate", "Reliable"] },
+            Enum { name: "Qos", variants: &["Latest", "Buffered"] },
         ],
         topics: &[
             Topic {

@@ -10,7 +10,7 @@
 //! doorbells (local queues) and drains a subscription only when its bell
 //! rang, so the UI thread never waits on the broker. Driving the
 //! [`Subscriber`] directly is for the Playground's monitor, which needs
-//! per-subscription counters and acks.
+//! per-subscription counters.
 //!
 //! # The contract the caller must keep
 //!
@@ -34,23 +34,11 @@
 //!    per batch and only re-arms the bell when a `NextEvent` finds the queue
 //!    empty (`idl/topics.midl`, `Bell`).
 //!
-//! Other calls ([`stats`](Subscriber::stats), [`ack`](Subscriber::ack),
-//! subscribe/unsubscribe) are driven by an explicit user action or by a
+//! Other calls ([`stats`](Subscriber::stats), subscribe/unsubscribe) are driven by an explicit user action or by a
 //! drain, never by a timer. A drain costs one broker receive per event plus
 //! one for the empty poll that re-arms the bell; the caller's own budget
 //! (events per second, [`MAX_DRAIN`] per call) is what keeps a firehose from
 //! starving the window.
-//!
-//! # Reliable subscriptions
-//!
-//! A `Reliable` broker queue redelivers its head until acked, so a drain
-//! would never reach the end of it. [`Subscriber::drain`] therefore acks each
-//! event of a `Reliable` subscription as it takes it (the events are in the
-//! caller's hands from then on). **Delivery is at-least-once**: the ack
-//! follows the push, so if it fails the drain stops with the event already in
-//! [`Drained::events`] *and* the error set, the broker still holds the event,
-//! and the next drain delivers it a second time (same `sequence`). A caller
-//! that must not show an event twice drops a `sequence` it has seen.
 //!
 //! # Shape
 //!
@@ -107,10 +95,6 @@ pub enum Qos {
     Latest,
     /// `depth` events are kept; overflow drops the oldest.
     Buffered,
-    /// The newest event per publisher is kept until consumed.
-    Conflate,
-    /// Events are kept until acked.
-    Reliable,
 }
 
 impl Qos {
@@ -122,8 +106,6 @@ impl Qos {
         match self {
             Qos::Latest => topics::QOS_LATEST,
             Qos::Buffered => topics::QOS_BUFFERED,
-            Qos::Conflate => topics::QOS_CONFLATE,
-            Qos::Reliable => topics::QOS_RELIABLE,
         }
     }
 }
@@ -159,7 +141,7 @@ pub struct SubStats {
     pub qos: u32,
     /// The effective queue depth.
     pub depth: u32,
-    /// Events queued now (a reliable queue counts unacked ones).
+    /// Events queued now.
     pub queued: u64,
     /// Events handed to the subscriber.
     pub delivered: u64,
@@ -185,7 +167,6 @@ pub struct Drained {
 /// One local subscription record.
 struct Sub {
     id: SubId,
-    qos: Qos,
     /// Our end of the doorbell channel, once attached.
     bell: Option<u64>,
 }
@@ -246,11 +227,7 @@ impl<T: Transport> Subscriber<T> {
             // A broker handing out a live id again has lost track of us.
             return Err(-EPROTO);
         }
-        self.subs.push(Sub {
-            id,
-            qos,
-            bell: None,
-        });
+        self.subs.push(Sub { id, bell: None });
         Ok(id)
     }
 
@@ -274,14 +251,6 @@ impl<T: Transport> Subscriber<T> {
         Ok(())
     }
 
-    /// Retire every event up to `sequence` on a `Reliable` subscription.
-    pub fn ack(&mut self, id: SubId, sequence: u64) -> Result<(), Errno> {
-        self.index(id)?;
-        let request = wire::ack_request(id, sequence)?;
-        self.exchange(&request, topics::METHOD_ACK_DEADLINE)
-            .map(drop)
-    }
-
     /// The broker's counters for `id`. User-driven only, never on a timer.
     pub fn stats(&mut self, id: SubId) -> Result<SubStats, Errno> {
         self.index(id)?;
@@ -296,13 +265,10 @@ impl<T: Transport> Subscriber<T> {
     /// with [`Drained::more`] set has not re-armed it.
     pub fn drain(&mut self, id: SubId, max: usize) -> Drained {
         let mut out = Drained::default();
-        let qos = match self.sub(id) {
-            Some(sub) => sub.qos,
-            None => {
-                out.error = Some(-ENOENT);
-                return out;
-            }
-        };
+        if self.sub(id).is_none() {
+            out.error = Some(-ENOENT);
+            return out;
+        }
         let poll = match wire::poll_request(topics::METHOD_NEXTEVENT, id)
             .and_then(|request| wire::encode(&request))
         {
@@ -314,18 +280,10 @@ impl<T: Transport> Subscriber<T> {
         };
         let max = max.clamp(1, MAX_DRAIN);
         while out.events.len() < max {
-            let event = match self.poll_once(&poll) {
-                Ok(Some(event)) => event,
+            match self.poll_once(&poll) {
+                Ok(Some(event)) => out.events.push(event),
                 Ok(None) => return out,
                 Err(code) => {
-                    out.error = Some(code);
-                    return out;
-                }
-            };
-            let sequence = event.sequence;
-            out.events.push(event);
-            if qos == Qos::Reliable {
-                if let Err(code) = self.ack(id, sequence) {
                     out.error = Some(code);
                     return out;
                 }

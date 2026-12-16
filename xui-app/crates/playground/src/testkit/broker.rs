@@ -1,8 +1,6 @@
 //! The topic broker of the test fabric: `os.lazy.messenger.topics.v1` with the
-//! real broker's QoS rules (`user/src/bin/messengerd/broker.rs`): latest keeps
-//! one event, buffered `depth`, conflate the newest per publisher, reliable
-//! eight and redelivers its head until acked; retained values are replayed to
-//! a new subscription.
+//! real broker's QoS rules (`libs/topicsbroker`): latest keeps one event,
+//! buffered `depth`; retained values are replayed to a new subscription.
 
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -11,9 +9,6 @@ use rhai::{Blob, Dynamic, Map};
 use rhai_lazy::msg::schema;
 
 use super::bus::{FakeBus, Owner, Reply};
-
-/// Depth of a reliable queue and of the conflate window.
-pub const FIXED_DEPTH: usize = 8;
 
 #[derive(Clone, Debug)]
 pub struct Ev {
@@ -31,7 +26,6 @@ struct Sub {
     qos: u32,
     depth: u32,
     queue: VecDeque<Ev>,
-    conflated: Vec<Ev>,
     matched: u64,
     delivered: u64,
     drops: u64,
@@ -40,73 +34,26 @@ struct Sub {
 impl Sub {
     fn enqueue(&mut self, ev: Ev) {
         self.matched += 1;
-        match self.qos {
-            0 => {
-                if !self.queue.is_empty() {
-                    self.queue.clear();
-                    self.drops += 1;
-                }
-                self.queue.push_back(ev);
-            }
-            1 => {
-                while self.queue.len() >= self.depth.max(1) as usize {
-                    self.queue.pop_front();
-                    self.drops += 1;
-                }
-                self.queue.push_back(ev);
-            }
-            3 => {
-                while self.queue.len() >= FIXED_DEPTH {
-                    self.queue.pop_front();
-                    self.drops += 1;
-                }
-                self.queue.push_back(ev);
-            }
-            _ => {
-                if let Some(slot) = self
-                    .conflated
-                    .iter_mut()
-                    .find(|e| e.publisher == ev.publisher)
-                {
-                    *slot = ev;
-                    self.drops += 1;
-                } else {
-                    while self.conflated.len() >= FIXED_DEPTH {
-                        self.conflated.remove(0);
-                        self.drops += 1;
-                    }
-                    self.conflated.push(ev);
-                }
-            }
+        let depth = if self.qos == 0 { 1 } else { self.depth.max(1) };
+        while self.queue.len() >= depth as usize {
+            self.queue.pop_front();
+            self.drops += 1;
         }
+        self.queue.push_back(ev);
     }
 
     fn head(&self) -> Option<&Ev> {
-        if self.qos == 2 {
-            self.conflated.first()
-        } else {
-            self.queue.front()
-        }
+        self.queue.front()
     }
 
     fn queued(&self) -> u64 {
-        (self.queue.len() + self.conflated.len()) as u64
+        self.queue.len() as u64
     }
 
-    /// The head reached the subscriber: retire it unless reliable.
+    /// The head reached the subscriber: retire it.
     fn commit(&mut self) {
         self.delivered += 1;
-        match self.qos {
-            3 => {}
-            2 => {
-                if !self.conflated.is_empty() {
-                    self.conflated.remove(0);
-                }
-            }
-            _ => {
-                self.queue.pop_front();
-            }
-        }
+        self.queue.pop_front();
     }
 }
 
@@ -224,9 +171,14 @@ pub fn install(bus: &Rc<FakeBus>) {
                     out.insert("matched".into(), Dynamic::from_int(n as i64));
                 }
                 "Subscribe" => {
+                    // The real broker refuses a QoS code it does not know.
+                    let qos = int(&req.args, "qos");
+                    if !(0..rhai_lazy::msg::topics::QOS.len() as i64).contains(&qos) {
+                        return Err((22, "unknown qos".into()));
+                    }
                     let id = broker.subscribe(
                         &text(&req.args, "filter"),
-                        int(&req.args, "qos") as u32,
+                        qos as u32,
                         int(&req.args, "depth") as u32,
                     );
                     out.insert("subscription".into(), Dynamic::from_int(id as i64));
@@ -249,15 +201,6 @@ pub fn install(bus: &Rc<FakeBus>) {
                             } else {
                                 (125, String::new())
                             });
-                        }
-                    }
-                }
-                "Ack" => {
-                    let id = int(&req.args, "subscription") as u64;
-                    let upto = int(&req.args, "sequence") as u64;
-                    if let Some(sub) = broker.subs.iter_mut().find(|s| s.id == id) {
-                        while sub.queue.front().is_some_and(|e| e.sequence <= upto) {
-                            sub.queue.pop_front();
                         }
                     }
                 }

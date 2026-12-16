@@ -2,9 +2,7 @@
 //! on a timer) under the portable [`Listener`] model
 //! (`docs/messenger-playground-plan.md` D5).
 //!
-//! [`Source`] lends the subscriber to the listener as its `EventSource`. The
-//! subscriber already acks a `Reliable` event as it takes it, so the source's
-//! own `ack` is a no-op (a second ack would be one more broker receive).
+//! [`Source`] lends the subscriber to the listener as its `EventSource`.
 
 use xui_app::fabric::{errno_text, Qos, SubId, Subscriber};
 use xui_playground::listener::{BrokerStats, Config, EventSource, Listener, RawEvent, Registry};
@@ -15,8 +13,6 @@ pub struct Source<'a>(pub &'a mut Subscriber);
 fn qos_of(index: u32) -> Qos {
     match index {
         0 => Qos::Latest,
-        2 => Qos::Conflate,
-        3 => Qos::Reliable,
         _ => Qos::Buffered,
     }
 }
@@ -64,10 +60,6 @@ impl EventSource for Source<'_> {
             matched: s.matched,
             drops: s.drops,
         })
-    }
-
-    fn ack(&mut self, _subscription: u64, _sequence: u64) -> Result<(), String> {
-        Ok(())
     }
 
     fn unsubscribe(&mut self, subscription: u64) -> Result<(), String> {

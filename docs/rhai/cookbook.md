@@ -1167,25 +1167,23 @@ Choose what happens when a subscriber is slower than the publisher.
 let a = msg::subscribe("demo/q/#", #{ qos: "latest" });
 // queue up to 32 events, drop the oldest when full
 let b = msg::subscribe("demo/q/#", #{ qos: "buffered", depth: 32 });
-// one event per publisher, the newest, until you read it
-let c = msg::subscribe("demo/q/#", #{ qos: "conflate" });
-// never lose an event: it is redelivered until acknowledged
-let d = msg::subscribe("demo/q/#", #{ qos: "reliable" });
-print([a.filter, b.id, c.id, d.id]);
+print([a.filter, b.id]);
 ```
 
 `depth` (1 to 64) only matters for `buffered`. Without options a subscription
 takes the declared topic's QoS, or `buffered` for a topic of your own.
+Delivery is at most once: an event the broker handed you is not handed out
+again, and nothing survives a restart of the broker.
 
 Needs: topics `demo/q/#`.
 
-### 47. Reliable work queue
+### 47. Work queue
 
-Take jobs one at a time and acknowledge each only when it is done.
+Take jobs one at a time; up to 64 wait while the worker is busy.
 
 ```rhai
 // worker.rhai
-let jobs = msg::subscribe("demo/jobs/#", #{ qos: "reliable" });
+let jobs = msg::subscribe("demo/jobs/#", #{ qos: "buffered", depth: 64 });
 print("waiting for jobs");
 loop {
     let e = jobs.next(60000);
@@ -1193,7 +1191,6 @@ loop {
     let name = e.payload.as_string();
     print(`working on ${name}`);
     sleep(200);
-    jobs.ack(e.sequence);
     print(`finished ${name}`);
 }
 ```
@@ -1203,10 +1200,10 @@ rhai worker.rhai &
 rhai -e 'msg::publish("demo/jobs/1", "resize"); msg::publish("demo/jobs/2", "upload")'
 ```
 
-A reliable subscription keeps an event until you `ack` its `sequence` (which
-retires everything up to it): call `next()` again without acking and the same
-event comes back. With `msg::on(filter, #{ qos: "reliable" }, handler)` the
-acknowledgement is automatic when the handler returns.
+A job published while the worker is not subscribed is lost, and a 65th
+waiting job pushes out the oldest; the broker counts those drops
+(`sys::messenger_topics::stats(jobs.id).drops`). A job that must not be lost
+belongs in a service the worker calls, not on a topic.
 
 Needs: topics `demo/jobs/#`.
 

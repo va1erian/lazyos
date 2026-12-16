@@ -4,7 +4,7 @@
 //!
 //! * the **slot** is the sender's task slot. It names one thread of one
 //!   process, is reused after the task exits, and so is good for exactly one
-//!   thing: addressing the subscription a task created (who may pull, ack,
+//!   thing: addressing the subscription a task created (who may pull,
 //!   unsubscribe or set the bell);
 //! * the **tenant** is whom the budgets are charged to: every thread and
 //!   process of one app in one login session is one tenant, so spawning
@@ -51,7 +51,7 @@ impl Tenant {
 /// The sender of a broker request: its slot (authorization) and its tenant
 /// (accounting). A subscription answers to the client that created it, so a
 /// task that merely reuses the slot of an exited one, but is another tenant,
-/// cannot pull, ack, unsubscribe or ring it.
+/// cannot pull, unsubscribe or ring it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Client {
     pub slot: u64,

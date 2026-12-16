@@ -118,15 +118,9 @@ pub mod policy;
 ///
 /// ## QoS
 ///
-/// [`Qos::Latest`] keeps one event (new replaces old), [`Qos::Buffered`] keeps
-/// `N` and drops the oldest on overflow, [`Qos::Conflate`] coalesces the latest
-/// event per publisher in its window, and [`Qos::Reliable`] keeps events until
-/// the subscriber [`Subscription::ack`]s them, redelivering the head on the
-/// next request. The broker counts every dropped event per subscriber;
-/// [`Subscription::stats`] exposes the counter. There are no timers in
-/// userspace yet, so `reliable` retirement is pull-driven (an event stays
-/// outstanding until acked or the subscriber dies) Ã¢â‚¬â€ best-effort after peer
-/// death is the documented limit.
+/// [`Qos::Latest`] keeps one event (new replaces old) and [`Qos::Buffered`]
+/// keeps `N` and drops the oldest on overflow. The broker counts every
+/// dropped event per subscriber; [`Subscription::stats`] exposes the counter.
 ///
 /// ## Policy
 ///

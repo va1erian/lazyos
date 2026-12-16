@@ -386,10 +386,10 @@ pub mod os_lazy_conformance_decl_v1 {
     };
 
     /// A retained topic with named placeholders.
-    /// The declared `session/+/moved/#` topic (`Moved`, `reliable`, retained).
+    /// The declared `session/+/moved/#` topic (`Moved`, `buffered`, retained).
     pub const TOPIC_SESSION_MOVED: &str = "session/+/moved/#";
     /// The `session/+/moved/#` delivery policy.
-    pub const TOPIC_SESSION_MOVED_QOS: u32 = topics::QOS_RELIABLE;
+    pub const TOPIC_SESSION_MOVED_QOS: u32 = topics::QOS_BUFFERED;
     /// Whether `session/+/moved/#` publishes are retained.
     pub const TOPIC_SESSION_MOVED_RETAINED: bool = true;
 

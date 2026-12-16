@@ -143,17 +143,6 @@ fn a_failing_handler_is_reported_once_per_run_of_failures() {
     assert_eq!(recovered.errors.len(), 1, "a failure after a success is shown again");
 }
 
-#[test]
-fn a_reliable_event_is_acked_even_when_its_handler_throws() {
-    let bus = MockBus::new();
-    let acks = topics_service(&bus);
-    let fabric = Rc::new(Fabric::new(bus));
-    let form = Form::new(&fabric, "main", r#"msg::on("demo/r", #{ qos: "reliable" }, |e| throw "no");"#);
-    publish(&fabric, "demo/r", "x");
-    assert_eq!(form.pump(&fabric, "main").errors.len(), 1);
-    assert_eq!(acks.borrow().as_slice(), [1]);
-}
-
 /// A call to `os.lazy.echo.v1.Echo` queued on the first served endpoint.
 fn inject_echo(bus: &MockBus, txn: u64, text: &str) {
     let iface = schema::interface("os.lazy.echo.v1").unwrap();

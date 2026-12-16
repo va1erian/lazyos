@@ -35,17 +35,13 @@ fn ids_match_the_documented_names_and_legacy_constants() {
     assert_eq!(METHOD_SUBSCRIBE, 6_992_035);
     assert_eq!(METHOD_UNSUBSCRIBE, 2_099_666_486);
     assert_eq!(METHOD_NEXTEVENT, 1_278_354_512);
-    assert_eq!(METHOD_ACK, 483_717_538);
     assert_eq!(METHOD_LISTTOPICS, 225_427_937);
     assert_eq!(METHOD_PING, 2_142_761_129);
 }
 
 #[test]
 fn qos_and_mode_constants_are_the_enum_indices() {
-    assert_eq!(
-        [QOS_LATEST, QOS_BUFFERED, QOS_CONFLATE, QOS_RELIABLE],
-        [0, 1, 2, 3]
-    );
+    assert_eq!([QOS_LATEST, QOS_BUFFERED], [0, 1]);
     assert_eq!(publish_scope::MODE_PUBLISH, 0);
     assert_eq!(publish_scope::MODE_SUBSCRIBE, 1);
     assert_eq!(subscribe_scope::MODE_PUBLISH, 0);
@@ -76,13 +72,7 @@ fn publish_roundtrips_empty_and_large_payloads() {
 
 #[test]
 fn subscribe_roundtrips_every_qos_variant() {
-    for (qos, depth) in [
-        (QOS_LATEST, 1),
-        (QOS_BUFFERED, 64),
-        (QOS_BUFFERED, 0),
-        (QOS_CONFLATE, 4),
-        (QOS_RELIABLE, 8),
-    ] {
+    for (qos, depth) in [(QOS_LATEST, 1), (QOS_BUFFERED, 64), (QOS_BUFFERED, 0)] {
         let args = SubscribeArgs {
             filter: "system/+/up".into(),
             qos,
@@ -110,15 +100,6 @@ fn subscription_addressed_requests_share_one_layout() {
     assert_eq!(unsub, next);
     assert_eq!(unsub, stats);
     assert_eq!(decode_unsubscribe_args(&next).unwrap().subscription, 42);
-
-    let ack = AckArgs {
-        subscription: 9,
-        sequence: 1234,
-    };
-    assert_eq!(
-        decode_ack_args(&encode_ack_args(&ack).unwrap()).unwrap(),
-        ack
-    );
 }
 
 #[test]
@@ -165,7 +146,7 @@ fn topic_list_and_stats_roundtrip() {
     }
     let reply = StatsReply {
         stats: Stats {
-            qos: QOS_RELIABLE,
+            qos: QOS_BUFFERED,
             depth: 8,
             queued: 3,
             delivered: 10,
@@ -238,7 +219,7 @@ fn truncated_bodies_are_rejected() {
 fn unknown_fields_are_ignored() {
     let mut body = encode_subscribe_args(&SubscribeArgs {
         filter: "a/#".into(),
-        qos: QOS_CONFLATE,
+        qos: QOS_BUFFERED,
         depth: 4,
     })
     .unwrap();
@@ -247,7 +228,7 @@ fn unknown_fields_are_ignored() {
     body.extend_from_slice(&extra.finish());
     let decoded = decode_subscribe_args(&body).unwrap();
     assert_eq!(decoded.filter, "a/#");
-    assert_eq!(decoded.qos, QOS_CONFLATE);
+    assert_eq!(decoded.qos, QOS_BUFFERED);
     assert_eq!(decoded.depth, 4);
 }
 

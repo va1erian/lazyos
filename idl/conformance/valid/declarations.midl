@@ -22,7 +22,7 @@ interface os.lazy.conformance.decl.v1 {
     enum Mode { Off, On }
 
     /// A retained topic with named placeholders.
-    topic "session/{session}/moved/{rest...}" : Moved retained qos=reliable;
+    topic "session/{session}/moved/{rest...}" : Moved retained qos=buffered;
     topic "system/conformance/mode" : Mode;
 
     /// Client-produced frames, woken with `Kick`.

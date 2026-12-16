@@ -9,10 +9,6 @@ use alloc::vec::Vec;
 pub const QOS_LATEST: u32 = 0;
 /// `Qos::Buffered`.
 pub const QOS_BUFFERED: u32 = 1;
-/// `Qos::Conflate`.
-pub const QOS_CONFLATE: u32 = 2;
-/// `Qos::Reliable`.
-pub const QOS_RELIABLE: u32 = 3;
 
 /// Longest topic name, mirroring the broker and the kernel ACL gate.
 pub const MAX_NAME_BYTES: usize = 128;

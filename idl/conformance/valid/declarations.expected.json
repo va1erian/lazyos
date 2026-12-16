@@ -201,7 +201,7 @@
           "pattern": "session/+/moved/#",
           "source": "session/{session}/moved/{rest...}",
           "payload": "Moved",
-          "qos": "reliable",
+          "qos": "buffered",
           "retained": true
         },
         {

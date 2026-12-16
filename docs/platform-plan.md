@@ -113,8 +113,8 @@ Full spec in [`messenger.md`](messenger.md). Summary:
 - **Sync path.** `call(handle, method, parcel) -> reply` as a transaction with a
   deadline; nested calls and reentrancy defined; cancellation supported.
 - **Async path.** One-way calls plus **topics**: hierarchical names, wildcards,
-  QoS (latest / buffered N / drop-oldest / reliable-with-ack), retained values,
-  filters. This is the pub/sub half.
+  QoS (latest / buffered N, dropping the oldest), retained values,
+  wildcard filters. This is the pub/sub half.
 - **Kernel stamps identity** (pid/tid/uid/gid/session/label) on every message and
   enforces ACLs; a userspace daemon (`messengerd`) owns naming, fanout, policy
   hot-reload, and introspection.

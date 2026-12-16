@@ -84,10 +84,7 @@ impl Fake {
         let Some(sub) = self.subs.get_mut(&id) else {
             return;
         };
-        let reliable = sub.qos == topics::QOS_RELIABLE;
-        let depth = if reliable {
-            8
-        } else if sub.qos == topics::QOS_LATEST {
+        let depth = if sub.qos == topics::QOS_LATEST {
             1
         } else {
             sub.depth as usize
@@ -209,13 +206,7 @@ impl Fake {
                 let Some(sub) = self.subs.get_mut(&args.subscription) else {
                     return Ok(Self::error(method, 2));
                 };
-                let reliable = sub.qos == topics::QOS_RELIABLE;
-                let head = if reliable {
-                    sub.queue.front().cloned()
-                } else {
-                    sub.queue.pop_front()
-                };
-                match head {
+                match sub.queue.pop_front() {
                     Some(event) => {
                         sub.delivered += 1;
                         let body =
@@ -230,22 +221,6 @@ impl Fake {
                         }
                     }
                 }
-            }
-            topics::METHOD_ACK => {
-                let args = topics::decode_ack_args(&request.body).map_err(|_| -22)?;
-                let Some(sub) = self.subs.get_mut(&args.subscription) else {
-                    return Ok(Self::error(method, 2));
-                };
-                if sub.qos == topics::QOS_RELIABLE {
-                    while sub
-                        .queue
-                        .front()
-                        .is_some_and(|event| event.sequence <= args.sequence)
-                    {
-                        sub.queue.pop_front();
-                    }
-                }
-                Ok(Self::reply(method, Vec::new()))
             }
             topics::METHOD_STATS => {
                 let args = topics::decode_unsubscribe_args(&request.body).map_err(|_| -22)?;

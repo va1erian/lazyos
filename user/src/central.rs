@@ -135,8 +135,8 @@ impl Bus {
 
     /// Subscribe to `filter` with an explicit QoS. Callers that cannot afford
     /// to lose events between polls (e.g. an audit feed) should use
-    /// [`topics_client::Qos::Buffered`] or [`topics_client::Qos::Reliable`]
-    /// instead of the default `latest` (one slot, overwritten on overflow).
+    /// [`topics_client::Qos::Buffered`] instead of the default `latest` (one
+    /// slot, overwritten on overflow).
     pub fn subscribe_with_qos(
         &mut self,
         filter: &str,
@@ -239,10 +239,6 @@ impl Subscription {
 
     /// Wait for the next event; `Ok(None)` means `within` passed first
     /// ([`Deadline::Poll`] is a non-blocking poll).
-    ///
-    /// With `reliable` QoS the broker redelivers the head until it is
-    /// acked, so the same event can come back more than once; call
-    /// [`Subscription::ack`] once the payload is safely processed.
     pub fn recv(&self, within: Deadline) -> Result<Option<Event>> {
         Ok(topics_client::next(&self.client, self.id, within)?.map(unwrap_event))
     }
@@ -324,11 +320,6 @@ impl Subscription {
             let mut buf = [0u8; BELL_BUFFER];
             let _ = bell.recv_with(&mut buf, Some(EXPIRED_DEADLINE));
         }
-    }
-
-    /// Retire every event up to `sequence` (drives `reliable` queues).
-    pub fn ack(&self, sequence: u64) -> Result<()> {
-        self.client.ack(self.id, sequence).map_err(lift)
     }
 
     /// Per-subscription delivery counters, including QoS overflow drops.

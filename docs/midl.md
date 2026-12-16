@@ -32,7 +32,7 @@ The declaration is `topic "<pattern>" : <Payload> [retained] [qos=<qos>];`.
 * **`retained`** — optional flag: publishers mark the topic retained and a late
   subscriber receives the value immediately (state-like topics).
 * **`qos`** — one of the `Qos` values from [`idl/topics.midl`](../idl/topics.midl):
-  `latest` (the default), `buffered`, `conflate` or `reliable`.
+  `latest` (the default) or `buffered`.
 
 ### Named placeholders
 

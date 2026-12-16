@@ -162,9 +162,8 @@ fn a_task_that_reuses_a_slot_inherits_no_charges_and_no_subscriptions() {
     assert_eq!(broker.headroom(new.tenant), TENANT_BYTES);
     assert!(broker.subscribe(new, filter("n"), Qos::Latest).is_ok());
     assert!(broker.publish("n/x", new, vec![1], true).is_ok());
-    // ...and cannot pull, ack, ring or remove what the old one left.
+    // ...and cannot pull, ring or remove what the old one left.
     assert_eq!(broker.pull(ids[0], new, true, None), Err(Refusal::NotOwner));
-    assert_eq!(broker.ack(ids[0], new, 1), Err(Refusal::NotOwner));
     assert_eq!(broker.set_bell(ids[0], new, 1), Err(Refusal::NotOwner));
     assert_eq!(broker.remove(ids[0], new), Err(Refusal::NotOwner));
     // A platform task in that slot is a third identity as well.

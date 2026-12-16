@@ -31,10 +31,6 @@ pub const SERVICE_NAME: &str = "os.lazy.messenger.topics";
 pub const QOS_LATEST: u32 = 0;
 /// `Qos::Buffered` wire value.
 pub const QOS_BUFFERED: u32 = 1;
-/// `Qos::Conflate` wire value.
-pub const QOS_CONFLATE: u32 = 2;
-/// `Qos::Reliable` wire value.
-pub const QOS_RELIABLE: u32 = 3;
 
 /// One delivered event: broker metadata plus the publisher's opaque payload
 /// parcel (still encoded).
@@ -222,13 +218,6 @@ pub const METHOD_NEXTEVENT_DEADLINE: libmessenger::client::Deadline = libmesseng
 /// Whether a client resends `NextEvent` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_NEXTEVENT_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
-/// `Ack` method id.
-pub const METHOD_ACK: u32 = 483717538;
-/// How long a client waits for `Ack`'s reply: at most 5000 ms (`deadline` in the `.midl`).
-pub const METHOD_ACK_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(5000);
-/// Whether a client resends `Ack` to a restarted service after the peer died
-/// handling it (`retry` in the `.midl`; `Never` unless stated).
-pub const METHOD_ACK_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 /// `ListTopics` method id.
 pub const METHOD_LISTTOPICS: u32 = 225427937;
 /// How long a client waits for `ListTopics`'s reply: at most 5000 ms (`deadline` in the `.midl`).
@@ -325,8 +314,8 @@ pub fn decode_publish_reply(body: &[u8]) -> Result<PublishReply, Error> {
 }
 
 /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-/// the queue depth for `Buffered` (clamped to 1..=64) and ignored by the
-/// other policies, which use fixed depths. Retained values are replayed.
+/// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
+/// `Latest`, which keeps one. Retained values are replayed.
 /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
 /// whose reply cannot be delivered is rolled back, so a timeout leaks
 /// nothing.
@@ -411,9 +400,9 @@ pub fn decode_unsubscribe_args(body: &[u8]) -> Result<UnsubscribeArgs, Error> {
 }
 
 /// Wait for (or, with an expired deadline, poll) the next event of a
-/// subscription. A `Reliable` subscription redelivers its head until acked.
-/// Safe to resend: the broker pops an event only once its reply reached the
-/// caller, so a resent poll is served the same head again.
+/// subscription. Safe to resend: the broker pops an event only once its
+/// reply reached the caller, so a resent poll is served the same head
+/// again.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NextEventArgs {
     pub subscription: u64,
@@ -453,37 +442,6 @@ pub fn decode_next_event_reply(body: &[u8]) -> Result<NextEventReply, Error> {
     while let Some(field) = decoder.next()? {
         if field.id == 1 {
             out.event = decode_event(field.payload)?;
-        }
-    }
-    Ok(out)
-}
-
-/// Retire every event up to `sequence` on a `Reliable` subscription.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct AckArgs {
-    pub subscription: u64,
-    pub sequence: u64,
-}
-
-pub fn encode_ack_args(value: &AckArgs) -> Result<Vec<u8>, Error> {
-    let mut target = Encoder::new();
-    target.u64(1, value.subscription)?;
-    target.u64(2, value.sequence)?;
-    Ok(target.finish())
-}
-
-pub fn decode_ack_args(body: &[u8]) -> Result<AckArgs, Error> {
-    let mut out = AckArgs::default();
-    let mut decoder = Decoder::new(body);
-    while let Some(field) = decoder.next()? {
-        match field.id {
-            1 => {
-                out.subscription = field.as_u64()?;
-            }
-            2 => {
-                out.sequence = field.as_u64()?;
-            }
-            _ => {}
         }
     }
     Ok(out)
@@ -848,8 +806,8 @@ impl<T: libmessenger::client::Transport> Client<T> {
     }
 
     /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by the
-    /// other policies, which use fixed depths. Retained values are replayed.
+    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
+    /// `Latest`, which keeps one. Retained values are replayed.
     /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
     /// whose reply cannot be delivered is rolled back, so a timeout leaks
     /// nothing.
@@ -890,9 +848,9 @@ impl<T: libmessenger::client::Transport> Client<T> {
     }
 
     /// Wait for (or, with an expired deadline, poll) the next event of a
-    /// subscription. A `Reliable` subscription redelivers its head until acked.
-    /// Safe to resend: the broker pops an event only once its reply reached the
-    /// caller, so a resent poll is served the same head again.
+    /// subscription. Safe to resend: the broker pops an event only once its
+    /// reply reached the caller, so a resent poll is served the same head
+    /// again.
     ///
     /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
     pub fn next_event(&self, subscription: u64) -> Result<Event, ClientError> {
@@ -909,24 +867,6 @@ impl<T: libmessenger::client::Transport> Client<T> {
             ?;
         let reply = decode_next_event_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
         Ok(reply.event)
-    }
-
-    /// Retire every event up to `sequence` on a `Reliable` subscription.
-    ///
-    /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
-    pub fn ack(&self, subscription: u64, sequence: u64) -> Result<(), ClientError> {
-        self.ack_within(subscription, sequence, METHOD_ACK_DEADLINE)
-    }
-
-    /// [`Self::ack`] with the caller's deadline instead of the IDL's.
-    pub fn ack_within(&self, subscription: u64, sequence: u64, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
-        let wire_body = encode_ack_args(&AckArgs { subscription, sequence }).map_err(ClientError::bad_request)?;
-        let wire_objects = Vec::new();
-        self
-            .conn
-            .call(INTERFACE_ID, METHOD_ACK, wire_body, wire_objects, within, METHOD_ACK_RETRY)
-            ?;
-        Ok(())
     }
 
     /// Topics the broker has seen, with live subscriber counts.
@@ -1028,8 +968,8 @@ pub trait Server {
     fn publish(&mut self, cx: &libmessenger::server::Caller, topic: alloc::string::String, payload: alloc::vec::Vec<u8>, retained: bool) -> Result<u64, libmessenger::server::Fault>;
 
     /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by the
-    /// other policies, which use fixed depths. Retained values are replayed.
+    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
+    /// `Latest`, which keeps one. Retained values are replayed.
     /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
     /// whose reply cannot be delivered is rolled back, so a timeout leaks
     /// nothing.
@@ -1039,13 +979,10 @@ pub trait Server {
     fn unsubscribe(&mut self, cx: &libmessenger::server::Caller, subscription: u64) -> Result<(), libmessenger::server::Fault>;
 
     /// Wait for (or, with an expired deadline, poll) the next event of a
-    /// subscription. A `Reliable` subscription redelivers its head until acked.
-    /// Safe to resend: the broker pops an event only once its reply reached the
-    /// caller, so a resent poll is served the same head again.
+    /// subscription. Safe to resend: the broker pops an event only once its
+    /// reply reached the caller, so a resent poll is served the same head
+    /// again.
     fn next_event(&mut self, cx: &libmessenger::server::Caller, subscription: u64) -> Result<Event, libmessenger::server::Fault>;
-
-    /// Retire every event up to `sequence` on a `Reliable` subscription.
-    fn ack(&mut self, cx: &libmessenger::server::Caller, subscription: u64, sequence: u64) -> Result<(), libmessenger::server::Fault>;
 
     /// Topics the broker has seen, with live subscriber counts.
     fn list_topics(&mut self, cx: &libmessenger::server::Caller) -> Result<alloc::vec::Vec<TopicInfo>, libmessenger::server::Fault>;
@@ -1101,12 +1038,6 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.next_event(&cx, args.subscription), |value| encode_next_event_reply(&NextEventReply { event: value }))
-        }
-        METHOD_ACK if id == INTERFACE_ID => {
-            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_ack_args)) else {
-                return libmessenger::server::bad_request(id, method);
-            };
-            libmessenger::server::finish(id, method, server.ack(&cx, args.subscription, args.sequence), |()| Ok(Vec::new()))
         }
         METHOD_LISTTOPICS if id == INTERFACE_ID => {
             libmessenger::server::finish(id, method, server.list_topics(&cx), |value| encode_list_topics_reply(&ListTopicsReply { topics: value }))

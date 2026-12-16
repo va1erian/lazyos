@@ -229,7 +229,7 @@ interface os.lazy.demo.v1 {
     struct Meta { a: U64, b: String }
     struct Other { c: U64 }
     topic "session/{session}/clipboard/changed" : Meta retained qos=latest;
-    topic "system/x/changed/{path...}" : Other qos=conflate;
+    topic "system/x/changed/{path...}" : Other qos=buffered;
 }
 """
 
@@ -451,7 +451,7 @@ class SchemaTests(unittest.TestCase):
         method Fire() -> () oneway;
         struct Point { x: I32, y: I32 }
         enum Level { Low, High }
-        topic "demo/{who}/moved" : Point retained qos=reliable;
+        topic "demo/{who}/moved" : Point retained qos=buffered;
     }
     """
 
@@ -473,7 +473,7 @@ class SchemaTests(unittest.TestCase):
         self.assertIn(f"id: {interface.methods[0].method_id},", text)
         self.assertIn('doc: "Demo \\"quoted\\" doc."', text)
         self.assertIn('pattern: "demo/+/moved"', text)
-        self.assertIn("qos: 3,", text)  # reliable
+        self.assertIn("qos: 1,", text)  # buffered
         self.assertIn("retained: true,", text)
         self.assertIn("oneway: true,", text)
         self.assertIn("params: &[],", text)

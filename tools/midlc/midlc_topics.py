@@ -25,13 +25,11 @@ MAX_NAME_BYTES = 128
 MAX_SEGMENTS = 8
 
 #: The `Qos` values a declaration may name, in `topics.midl` order.
-QOS_VALUES = ("latest", "buffered", "conflate", "reliable")
+QOS_VALUES = ("latest", "buffered")
 
 _QOS_RUST = {
     "latest": "topics::QOS_LATEST",
     "buffered": "topics::QOS_BUFFERED",
-    "conflate": "topics::QOS_CONFLATE",
-    "reliable": "topics::QOS_RELIABLE",
 }
 
 #: `{name}` is one segment; `{name...}` is the trailing remainder.

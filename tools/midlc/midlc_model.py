@@ -209,7 +209,7 @@ class Topic:
     name: str  # normalized pattern, `+`/`#` wildcards, no placeholders
     source: str  # the pattern as written, placeholders intact (docs)
     payload: str
-    qos: str  # one of latest/buffered/conflate/reliable
+    qos: str  # one of latest/buffered
     retained: bool
     params: list[TopicParam]
     doc: str = ""

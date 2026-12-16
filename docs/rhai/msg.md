@@ -26,7 +26,7 @@ let v = sys::confd::new_value();                // a struct with every field at 
 v.kind = 3; v.str_value = "hi";
 sys::confd::set("sys/test/x", v);
 sys::confd::on_changed("sys/ui/#", |e| print(e.payload.path));   // a typed topic helper
-sys::messenger_topics::QOS_RELIABLE;            // enum variants are constants
+sys::messenger_topics::QOS_BUFFERED;            // enum variants are constants
 ```
 
 Every function is one call into `msg`, so everything below (values, errors,
@@ -100,13 +100,12 @@ msg::publish("demo/rhai/x", "hi");                      // returns how many subs
 ```
 
 - `msg::subscribe(filter[, #{ qos: "buffered", depth: 16 }])` takes `+` (one
-  segment) and a trailing `#` (the rest). The QoS (`latest`, `buffered`,
-  `conflate`, `reliable`) defaults to the topic's declaration in the IDL, or
-  `buffered` for an undeclared topic. `depth` (1 to 64) applies to `buffered`.
+  segment) and a trailing `#` (the rest). The QoS (`latest` or `buffered`)
+  defaults to the topic's declaration in the IDL, or `buffered` for an
+  undeclared topic. `depth` (1 to 64) applies to `buffered`.
 - `sub.next()` waits up to `msg::timeout()`, and `sub.next(ms)` waits up to
   `ms` (`0` waits forever). An event is a map with `topic`, `publisher`,
-  `sequence`, `retained`, `payload` and `bytes`. On a reliable subscription,
-  `sub.ack(event.sequence)` retires events, and `sub.close()` unsubscribes.
+  `sequence`, `retained`, `payload` and `bytes`. `sub.close()` unsubscribes.
 - **Payloads.** A topic declared in an IDL file (`topic "..." : Type`) carries
   that type, so `payload` is a map (or an enum's variant name) and
   `msg::publish` encodes your map the same way. Any other topic carries bytes:
@@ -124,14 +123,13 @@ registers handlers and then hands control to `msg::run`:
 
 ```rhai
 msg::on("demo/#", |e| print(e.topic));                     // subscribe + handler
-msg::on("jobs/#", #{ qos: "reliable" }, |e| process(e));   // acked after the handler returns
+msg::on("jobs/#", #{ qos: "buffered", depth: 64 }, |e| process(e));   // with options
 msg::run();          // until msg::stop() is called from a handler
 msg::run(10000);     // or for at most 10 s; returns how many events and calls were handled
 ```
 
 An error thrown by a topic handler ends `msg::run` with that error. The
-event still counts as delivered: a reliable event is acked first, because
-redelivering it would only fail again.
+event still counts as delivered: the broker does not hand it out again.
 
 ## Writing a service in Rhai
 

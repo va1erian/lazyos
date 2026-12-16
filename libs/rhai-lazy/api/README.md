@@ -846,7 +846,6 @@ The Messenger publish/subscribe broker (issue #92, `docs/messenger.md`
 | `subscribe(filter, qos, depth)` | `Subscribe(filter: String, qos: U32, depth: U32) -> (subscription: U64)` | Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is |
 | `unsubscribe(subscription)` | `Unsubscribe(subscription: U64) -> ()` | Drop a subscription; later publishes stop matching it. |
 | `next_event(subscription)` | `NextEvent(subscription: U64) -> (event: Event)` | Wait for (or, with an expired deadline, poll) the next event of a |
-| `ack(subscription, sequence)` | `Ack(subscription: U64, sequence: U64) -> ()` | Retire every event up to `sequence` on a `Reliable` subscription. |
 | `list_topics()` | `ListTopics() -> (topics: Array<TopicInfo>)` | Topics the broker has seen, with live subscriber counts. |
 | `stats(subscription)` | `Stats(subscription: U64) -> (stats: Stats)` | Queue and drop counters of one subscription. |
 | `ping()` | `Ping() -> ()` | Round-trip probe used to detect a live broker. |
@@ -857,7 +856,7 @@ The Messenger publish/subscribe broker (issue #92, `docs/messenger.md`
 
 Not callable from a script (the request carries a kernel object): `Bell`.
 
-- `QOS` = the `Qos` variants; `QOS_LATEST`, `QOS_BUFFERED`, `QOS_CONFLATE`, `QOS_RELIABLE`
+- `QOS` = the `Qos` variants; `QOS_LATEST`, `QOS_BUFFERED`
 
 | Topic | Payload | Helpers |
 |---|---|---|

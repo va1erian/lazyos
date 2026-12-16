@@ -25,8 +25,8 @@ interface os.lazy.messenger.topics.v1 {
     /// refuses a publish, it drops its oldest events (counted in `Stats`).
     method Publish(topic: String = 1, payload: Bytes = 2, retained: Bool = 3) -> (matched: U64 = 1) deadline=500ms;
     /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by the
-    /// other policies, which use fixed depths. Retained values are replayed.
+    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
+    /// `Latest`, which keeps one. Retained values are replayed.
     /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
     /// whose reply cannot be delivered is rolled back, so a timeout leaks
     /// nothing.
@@ -34,12 +34,10 @@ interface os.lazy.messenger.topics.v1 {
     /// Drop a subscription; later publishes stop matching it.
     method Unsubscribe(subscription: U64 = 1) -> ();
     /// Wait for (or, with an expired deadline, poll) the next event of a
-    /// subscription. A `Reliable` subscription redelivers its head until acked.
-    /// Safe to resend: the broker pops an event only once its reply reached the
-    /// caller, so a resent poll is served the same head again.
+    /// subscription. Safe to resend: the broker pops an event only once its
+    /// reply reached the caller, so a resent poll is served the same head
+    /// again.
     method NextEvent(subscription: U64 = 1) -> (event: Event = 1) retry=safe;
-    /// Retire every event up to `sequence` on a `Reliable` subscription.
-    method Ack(subscription: U64 = 1, sequence: U64 = 2) -> ();
     /// Topics the broker has seen, with live subscriber counts.
     method ListTopics() -> (topics: Array<TopicInfo> = 1) retry=safe;
     /// Queue and drop counters of one subscription.
@@ -57,9 +55,8 @@ interface os.lazy.messenger.topics.v1 {
 
     /// Delivery contract chosen at subscribe time and enforced by the broker:
     /// `Latest` keeps only the newest event, `Buffered` keeps `depth` events and
-    /// drops the oldest on overflow, `Conflate` coalesces to the newest event
-    /// per publisher until consumed, `Reliable` keeps events until acked.
-    enum Qos { Latest, Buffered, Conflate, Reliable }
+    /// drops the oldest on overflow.
+    enum Qos { Latest, Buffered }
 
     /// One delivered event: broker metadata plus the publisher's opaque payload
     /// parcel (still encoded).

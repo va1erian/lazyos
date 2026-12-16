@@ -145,7 +145,7 @@ fn a_bell_flood_is_bounded_per_call() {
 fn ids_are_tracked_from_subscribe_to_unsubscribe() {
     let mut c = client();
     let a = subscribed(&mut c, Qos::Latest);
-    let b = subscribed(&mut c, Qos::Conflate);
+    let b = subscribed(&mut c, Qos::Buffered);
     assert_ne!(a, b);
     assert_eq!(c.ids(), vec![a, b]);
     let bell_a = c.attach_bell(a).unwrap();

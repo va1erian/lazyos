@@ -215,7 +215,6 @@ fn an_event_copies_as_the_map_a_script_would_see() {
 #[derive(Default)]
 struct Sim {
     queue: VecDeque<RawEvent>,
-    acks: Vec<u64>,
     subscribed: Vec<u64>,
     unsubscribed: Vec<u64>,
     fail_after: Option<usize>,
@@ -240,11 +239,6 @@ impl EventSource for Sim {
 
     fn stats(&mut self, _sub: u64) -> Result<BrokerStats, String> {
         Ok(BrokerStats::default())
-    }
-
-    fn ack(&mut self, _sub: u64, sequence: u64) -> Result<(), String> {
-        self.acks.push(sequence);
-        Ok(())
     }
 
     fn unsubscribe(&mut self, sub: u64) -> Result<(), String> {
@@ -272,7 +266,6 @@ fn a_drain_pulls_a_batch_and_says_when_there_is_more() {
     let d = l.drain(&mut sim, 1000, &reg).unwrap();
     assert_eq!((d.pulled, d.more), (2, false));
     assert_eq!(l.received(), 10);
-    assert!(sim.acks.is_empty(), "buffered is not acked");
     l.stop(&mut sim).unwrap();
     assert_eq!(sim.unsubscribed, [1]);
     assert_eq!(l.subscription(), None);
@@ -282,41 +275,33 @@ fn a_drain_pulls_a_batch_and_says_when_there_is_more() {
 }
 
 #[test]
-fn a_reliable_subscription_acks_what_it_pulled_even_when_capped() {
+fn a_capped_drain_still_accounts_for_what_it_pulled() {
     let mut sim = Sim::default();
     for i in 1..=6 {
         sim.queue
             .push_back(raw("time/tick", 5, i, tick_payload(i as i64)));
     }
     let mut config = Config::new("time/tick");
-    config.qos = 3;
     config.max_per_sec = 2;
     let mut l = Listener::start(&mut sim, config).unwrap();
-    l.drain(&mut sim, 1000, &Registry::default()).unwrap();
-    assert_eq!(
-        sim.acks,
-        [6],
-        "acked up to the last pulled, though 4 were capped"
-    );
+    let d = l.drain(&mut sim, 1000, &Registry::default()).unwrap();
+    assert_eq!(d.pulled, 6, "pulled all, though 4 were capped");
     assert_eq!(l.strip(None).dropped_by_viewer, 4);
     assert!(l.accounted());
 }
 
 #[test]
-fn a_failing_source_ends_the_drain_with_the_error_after_acking() {
+fn a_failing_source_ends_the_drain_with_the_error() {
     let mut sim = Sim::default();
     for i in 1..=5 {
         sim.queue
             .push_back(raw("time/tick", 5, i, tick_payload(i as i64)));
     }
     sim.fail_after = Some(3);
-    let mut config = Config::new("time/tick");
-    config.qos = 3;
-    let mut l = Listener::start(&mut sim, config).unwrap();
+    let mut l = Listener::start(&mut sim, Config::new("time/tick")).unwrap();
     let err = l.drain(&mut sim, 1000, &Registry::default()).unwrap_err();
     assert_eq!(err, "the broker went away");
     assert_eq!(l.received(), 3);
-    assert_eq!(sim.acks, [3]);
 }
 
 #[test]
@@ -351,14 +336,14 @@ fn peek_reads_what_is_ready_and_unsubscribes() {
 fn the_strip_carries_the_brokers_numbers_beside_the_viewers() {
     let l = Listener::offline(Config::new("#"));
     let strip = l.strip(Some(BrokerStats {
-        qos: 3,
+        qos: 0,
         depth: 8,
         queued: 2,
         delivered: 40,
         matched: 45,
         drops: 3,
     }));
-    assert_eq!(strip.qos, "reliable");
+    assert_eq!(strip.qos, "latest");
     assert_eq!(
         (
             strip.depth,
@@ -404,10 +389,6 @@ impl EventSource for Firehose {
 
     fn stats(&mut self, _: u64) -> Result<BrokerStats, String> {
         Ok(BrokerStats::default())
-    }
-
-    fn ack(&mut self, _: u64, _: u64) -> Result<(), String> {
-        Ok(())
     }
 
     fn unsubscribe(&mut self, _: u64) -> Result<(), String> {

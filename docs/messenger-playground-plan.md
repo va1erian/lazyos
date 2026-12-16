@@ -465,16 +465,13 @@ sys::confd::on_changed("sys/ui/#", |e| {
 msg::run();
 ```
 
-**7. QoS laboratory.** Four subscriptions to one topic, one burst. The
-difference between *latest*, *buffered*, *conflate* and *reliable* is the
-output.
+**7. QoS laboratory.** Two subscriptions to one topic, one burst. The
+difference between *latest* and *buffered* is the output.
 
 ```rhai
 let subs = #{
     latest:   msg::subscribe("demo/pg/burst", #{ qos: "latest" }),
     buffered: msg::subscribe("demo/pg/burst", #{ qos: "buffered", depth: 8 }),
-    conflate: msg::subscribe("demo/pg/burst", #{ qos: "conflate" }),
-    reliable: msg::subscribe("demo/pg/burst", #{ qos: "reliable" }),
 };
 for i in 0..100 { msg::publish("demo/pg/burst", `n${i}`); }
 for name in subs.keys() {

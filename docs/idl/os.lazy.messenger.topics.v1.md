@@ -23,7 +23,6 @@ id.
 | Subscribe | 6992035 | sync | `(filter: String, qos: U32, depth: U32) -> (subscription: U64)` |
 | Unsubscribe | 2099666486 | sync | `(subscription: U64) -> ()` |
 | NextEvent | 1278354512 | sync | `(subscription: U64) -> (event: Event)` |
-| Ack | 483717538 | sync | `(subscription: U64, sequence: U64) -> ()` |
 | ListTopics | 225427937 | sync | `() -> (topics: Array<TopicInfo>)` |
 | Stats | 267161228 | sync | `(subscription: U64) -> (stats: Stats)` |
 | Ping | 2142761129 | sync | `() -> ()` |
@@ -41,7 +40,6 @@ id.
 | Subscribe | this interface | - | 500 ms | never |
 | Unsubscribe | this interface | - | 5000 ms | never |
 | NextEvent | this interface | - | 5000 ms | safe |
-| Ack | this interface | - | 5000 ms | never |
 | ListTopics | this interface | - | 5000 ms | safe |
 | Stats | this interface | - | 5000 ms | safe |
 | Ping | this interface | - | 5000 ms | safe |
@@ -93,4 +91,4 @@ object list (the index each field must hold).
 
 ## enum `Qos`
 
-- Latest, Buffered, Conflate, Reliable
+- Latest, Buffered

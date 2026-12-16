@@ -50,8 +50,8 @@ let result = sys::messenger_topics::publish(topic, payload, retained);
 `Subscribe(filter: String, qos: U32, depth: U32) -> (subscription: U64)`
 
 Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-the queue depth for `Buffered` (clamped to 1..=64) and ignored by the
-other policies, which use fixed depths. Retained values are replayed.
+the queue depth for `Buffered` (clamped to 1..=64) and ignored by
+`Latest`, which keeps one. Retained values are replayed.
 One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
 whose reply cannot be delivered is rolled back, so a timeout leaks
 nothing.
@@ -93,9 +93,9 @@ let result = sys::messenger_topics::unsubscribe(subscription);
 `NextEvent(subscription: U64) -> (event: Event)`
 
 Wait for (or, with an expired deadline, poll) the next event of a
-subscription. A `Reliable` subscription redelivers its head until acked.
-Safe to resend: the broker pops an event only once its reply reached the
-caller, so a resent poll is served the same head again.
+subscription. Safe to resend: the broker pops an event only once its
+reply reached the caller, so a resent poll is served the same head
+again.
 
 Arguments:
 
@@ -107,25 +107,6 @@ Returns `event`: `Event` (map (`Event`)).
 
 ```rhai
 let result = sys::messenger_topics::next_event(subscription);
-```
-
-### `ack(subscription, sequence)`
-
-`Ack(subscription: U64, sequence: U64) -> ()`
-
-Retire every event up to `sequence` on a `Reliable` subscription.
-
-Arguments:
-
-| Name | IDL type | Script value |
-|---|---|---|
-| `subscription` | `U64` | int |
-| `sequence` | `U64` | int |
-
-Returns `()`.
-
-```rhai
-let result = sys::messenger_topics::ack(subscription, sequence);
 ```
 
 ### `list_topics()`
@@ -241,8 +222,6 @@ A string; the constants of this module are:
 
 - `QOS_LATEST` = `"Latest"`
 - `QOS_BUFFERED` = `"Buffered"`
-- `QOS_CONFLATE` = `"Conflate"`
-- `QOS_RELIABLE` = `"Reliable"`
 
 `QOS` is the array of all of them.
 
