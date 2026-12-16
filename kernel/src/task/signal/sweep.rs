@@ -60,7 +60,7 @@ const NO_FINISH: SweepFinish = SweepFinish {
 /// its own pending set and its process's shared one, less what it blocks.
 ///
 /// # Safety
-/// `tasks` must be the live task table; each `Task::rsp` must point at an
+/// `tasks` must be the live task table; each `Task::frame` must point at an
 /// interrupt frame (the scheduler stores exactly that).
 pub unsafe fn sweep(
     tasks: &mut [Option<Task>; MAX_TASKS],
@@ -155,7 +155,7 @@ pub fn deliver_on_resume(slot: usize) -> Option<SweepFinish> {
         return None;
     }
     // SAFETY: `tasks` is the live table and the scheduler stores an interrupt
-    // frame in every `Task::rsp`.
+    // frame in every `Task::frame`.
     unsafe { sweep_slot(&mut tasks, slot, active) }
 }
 
@@ -186,7 +186,7 @@ unsafe fn sweep_slot(
     };
     // Only a frame saved from ring 3 can take a user handler; a task parked
     // inside the kernel (woken wait) is delivered by its syscall return.
-    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    // SAFETY: `rsp` is the `Task::frame` of a slot not running elsewhere, read under the table.
     if !unsafe { saved_frame(rsp) }.user_mode() {
         return None;
     }
@@ -274,7 +274,7 @@ unsafe fn frame_waits_for_file(
     rsp: u64,
     flags: u64,
 ) -> bool {
-    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    // SAFETY: `rsp` is the `Task::frame` of a slot not running elsewhere, read under the table.
     let regs = unsafe { saved_frame(rsp) }.user_context();
     let (altstack, on_altstack) = with_thread(slot, |thread| (thread.altstack, thread.on_altstack));
     let top = if flags & SA_ONSTACK != 0 && altstack.enabled && !on_altstack {
@@ -320,7 +320,7 @@ unsafe fn enter_handler(
     sig: u8,
 ) -> Option<SweepFinish> {
     let armed = arm_handler(aspace, slot, sig)?;
-    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    // SAFETY: `rsp` is the `Task::frame` of a slot not running elsewhere, read under the table.
     let frame = unsafe { saved_frame(rsp) };
     let mut regs = frame.user_context();
     let Some(result) = prepare_handler(&regs, sig, &armed, kind != Kind::Linux, slot) else {

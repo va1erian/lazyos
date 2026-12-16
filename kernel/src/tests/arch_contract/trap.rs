@@ -232,11 +232,16 @@ fn run(count: usize, entries: u32) -> Result<(), String> {
     // Reap them: a runner ended inside a syscall finishes on its way out,
     // and the kernel task must be left with no child for the next suite.
     for runner in &runners {
+        let mut reaped = false;
         for _ in 0..2000 {
             if task::reap_child_slot(runner.slot).is_some() {
+                reaped = true;
                 break;
             }
             task::wait_sleep(task::ticks() + 1);
+        }
+        if !reaped && outcome.is_ok() {
+            outcome = Err(format!("task {} was never reaped", runner.slot));
         }
     }
     task::reclaim_pending();

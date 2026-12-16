@@ -141,7 +141,8 @@ fn write_task(out: &mut impl Write, slot: usize, task: &Task, current: bool) -> 
     // kernel stack (or bootstrapped at spawn), mapped in every address space;
     // the running task's frame is stale but still readable memory of that
     // stack.
-    // SAFETY: `task.frame` is a parked task's saved frame, read under the task table.
+    // SAFETY: `task.frame` is a whole saved frame on the task's own kernel stack, read under the
+    // task table; for the running task it is its last (stale) one, as the note above says.
     let frame = unsafe { saved_frame(task.frame) };
     let (rip, user, rflags, rsp) = (frame.pc(), frame.user_mode(), frame.flags(), frame.sp());
     writeln!(

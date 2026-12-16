@@ -130,7 +130,7 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
     // (issue #375). This is what reaches native `int 0x80` programs, whose
     // syscall stub is outside the signal layer. Terminations are
     // post-processed once the table lock is dropped.
-    // SAFETY: every `Task::rsp` is an interrupt frame saved by this ISR.
+    // SAFETY: every `Task::frame` is an interrupt frame saved by this ISR.
     let (sweep_finished, sweep_count) = unsafe { signal::sweep(&mut tasks, mem::active_space()) };
 
     // Flag finished parentless tasks for reclamation: a thread or a

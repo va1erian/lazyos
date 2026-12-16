@@ -133,7 +133,8 @@ fn report(aspace: AddressSpace) -> usize {
                 rows.push((slot, tgid, task.state, 0, 0));
                 continue;
             }
-            // SAFETY: `task.frame` is a parked task's saved frame, read under the task table.
+            // SAFETY: `task.frame` is a whole saved frame on the task's own kernel stack, read
+            // under the task table; for the current task it is its last (stale) one, read on purpose.
             let frame = unsafe { saved_frame(task.frame) };
             // The kernel stack pointer of a thread inside the kernel.
             let in_kernel = !frame.user_mode();
