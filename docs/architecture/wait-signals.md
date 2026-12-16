@@ -90,9 +90,12 @@ delivery.
 | Scheduler resume | `deliver_on_resume` (`signal/sweep.rs`) | the task the scheduler switches to, once its table is installed: handler frames the sweep had to leave pending (#375) |
 | Page fault | `deliver_fault` (`signal/fault.rs`) | `SIGSEGV` with `SEGV_MAPERR`/`SEGV_ACCERR` |
 
-- Linux frames follow `struct rt_sigframe`: restorer pointer, `ucontext_t`
-  (with `sigcontext`), `siginfo_t`; `parse_linux_frame` reverses it for
-  `rt_sigreturn`. `SA_SIGINFO`, `SA_ONSTACK`, `SA_NODEFER`, `SA_RESETHAND` are
+- Linux frames follow the CPU's `struct rt_sigframe`: restorer pointer,
+  `ucontext_t` (with `sigcontext`), `siginfo_t`. The bytes are the ABI
+  backend's (`process/linux/abi/x86_64/sigframe.rs`: `encode`, and `decode`
+  for `rt_sigreturn`); placing the frame, the user-range check before it is
+  read and the sanitising of what is read stay neutral
+  (`signal/frames.rs`, `signal/harden.rs`: `parse_frame`, `restore_frame`). `SA_SIGINFO`, `SA_ONSTACK`, `SA_NODEFER`, `SA_RESETHAND` are
   honored; `SA_RESTORER` is informational. `SA_RESTART`: when a restartable
   syscall (the transfers, waits and lock calls; not `poll`/`select`/
   `epoll_wait`/sleeps) returns `-EINTR` and the first handler to run carries
@@ -102,7 +105,7 @@ delivery.
   a handler needs a frame.
 - The frame's `uc_mcontext.fpstate` points at a 64-byte-aligned copy of the
   interrupted task's FP state placed above the `rt_sigframe`
-  (`signal/fpframe.rs`): with `XSAVE` in use the whole 832-byte standard-format
+  (`process/linux/abi/x86_64/fpframe.rs`): with `XSAVE` in use the whole 832-byte standard-format
   area (legacy region, header, `YMM_Hi128` at offset 576) followed by
   `FP_XSTATE_MAGIC2`, with `struct _fpx_sw_bytes` (`FP_XSTATE_MAGIC1`,
   `extended_size = xstate_size + 4`, `xfeatures`, `xstate_size`) in the legacy
