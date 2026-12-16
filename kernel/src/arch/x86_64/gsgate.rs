@@ -205,7 +205,7 @@ macro_rules! paranoid_gate {
     };
 }
 
-// The asm the naked stubs elsewhere (`task::switch`, `process::gate`,
+// The asm the naked stubs elsewhere (`arch::exec`, `arch::trap::native`,
 // `arch::idt`, `arch::linux`) splice in, so every gate follows one rule.
 
 // Local labels: these snippets own `7:`, `8:` and `9:`; a stub that splices

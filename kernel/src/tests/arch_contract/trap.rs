@@ -123,9 +123,10 @@ pub fn restart_rewinds_the_call() -> Result<(), String> {
 }
 
 /// One task: every register survives syscalls, preemption and a handler that
-/// clobbers them all, entered at least 4 times.
+/// clobbers them all, entered at least 12 times, on a syscall's return and
+/// from the timer sweep.
 pub fn frames_round_trip_through_syscall_and_signal() -> Result<(), String> {
-    run(1, 4)
+    run(1, 12)
 }
 
 /// Soak: six tasks at once, each taking 40 handler entries while the others
@@ -206,16 +207,36 @@ fn run(count: usize, entries: u32) -> Result<(), String> {
     task::harness::switch_current(task::KERNEL_TASK);
     task::set_blocked(false);
     let program = Program::with_entries(entries);
-    let mut runners = Vec::new();
-    for _ in 0..count {
-        runners.push(spawn(&program)?);
-    }
-    // These are ring-3 tasks: check their pointers for real.
+    // These are ring-3 tasks: check their pointers for real, from before the
+    // first can run.
     let trusted = crate::user_ptr::set_trust_kernel_pointers(false);
-    let outcome = wait(&runners);
+    let mut runners = Vec::new();
+    let mut outcome = Ok(());
+    for _ in 0..count {
+        match spawn(&program) {
+            Ok(runner) => runners.push(runner),
+            Err(error) => {
+                outcome = Err(error);
+                break;
+            }
+        }
+    }
+    if outcome.is_ok() {
+        outcome = wait(&runners);
+    }
     for runner in &runners {
         if let Some(aspace) = task::harness::aspace(runner.slot) {
             signal::terminate_process(aspace, 0);
+        }
+    }
+    // Reap them: a runner ended inside a syscall finishes on its way out,
+    // and the kernel task must be left with no child for the next suite.
+    for runner in &runners {
+        for _ in 0..2000 {
+            if task::reap_child_slot(runner.slot).is_some() {
+                break;
+            }
+            task::wait_sleep(task::ticks() + 1);
         }
     }
     task::reclaim_pending();
@@ -246,9 +267,25 @@ fn wait(runners: &[Runner]) -> Result<(), String> {
             }
         }
         if results.iter().all(|&r| r == PASSED) {
-            return Ok(());
+            return both_paths_ran(runners);
         }
     }
     let results: Vec<u32> = runners.iter().map(Runner::result).collect();
     Err(format!("the programs did not finish (results {results:?})"))
+}
+
+/// Every runner took a handler frame written on a syscall's return (the
+/// `syscall` frame rewritten in place) and one written by the timer sweep
+/// (the scheduler gate's frame): the round trip covered both.
+fn both_paths_ran(runners: &[Runner]) -> Result<(), String> {
+    for runner in runners {
+        let (syscall_return, timer_sweep) = crate::task::trace::paths::deliveries(runner.slot);
+        check!(
+            syscall_return > 0 && timer_sweep > 0,
+            "task {}: {syscall_return} entries on a syscall return, {timer_sweep} from the \
+             timer sweep (both paths must run)",
+            runner.slot
+        );
+    }
+    Ok(())
 }

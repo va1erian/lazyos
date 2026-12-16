@@ -36,12 +36,7 @@ unsafe fn write_frame(kstack_top: u64, ctx: &UserContext, cs: u64, ss: u64) -> u
     // SAFETY: the caller's contract; the layout is the saved one.
     let frame = unsafe { TrapFrame::saved(base) };
     frame.set_user_context(ctx);
-    // SAFETY: CS and SS are the words after RIP and RFLAGS's neighbours,
-    // inside the 20 words the caller gave.
-    unsafe {
-        core::ptr::write_volatile((base + 16 * 8) as *mut u64, cs);
-        core::ptr::write_volatile((base + 19 * 8) as *mut u64, ss);
-    }
+    frame.set_segments(cs, ss);
     base
 }
 
@@ -188,8 +183,8 @@ pub unsafe fn frame_segment(base: u64) -> u64 {
 /// `base` must be a frame in the saved layout nobody resumes meanwhile.
 #[cfg(lazyos_tests)]
 pub unsafe fn set_frame_segment(base: u64, segment: u64) {
-    // SAFETY: the caller's contract; CS is word 16 of the saved layout.
-    unsafe { core::ptr::write_volatile((base + 16 * 8) as *mut u64, segment) }
+    // SAFETY: the caller's contract.
+    unsafe { TrapFrame::saved(base) }.set_segment(segment);
 }
 
 /// The kernel stack the next trap from user mode on this CPU lands on: the

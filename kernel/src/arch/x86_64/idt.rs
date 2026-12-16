@@ -58,7 +58,7 @@ pub fn init() {
         idt.page_fault
             .set_handler_addr(x86_64::VirtAddr::new(page_fault_isr as *const () as u64));
     }
-    // PIC IRQ0 (timer) drives preemption via the naked ISR in `task::switch`.
+    // PIC IRQ0 (timer) drives preemption via the naked ISR in `arch::exec`.
     idt[32].set_handler_fn(naked_gate(crate::arch::exec::timer_isr as *const ()));
     // Voluntary reschedules (a task parking) use their own vector so they
     // never count as a PIT tick or send a spurious EOI (issue #338). DPL 0:
@@ -162,7 +162,7 @@ global_asm!(concat!(
 "#,
     crate::gs_entry_paranoid!(r"[rsp + 128 + 8 * \has_error]"),
     r#"
-        cld                         /* see task::switch: DF may be set */
+        cld                         /* see arch::exec: DF may be set */
         mov rdi, rsp
         mov rsi, \vector
         /* the CPU aligns RSP only before its own push: force the ABI's 16 */
@@ -225,7 +225,7 @@ global_asm!(concat!(
 "#,
     crate::gs_entry_paranoid!("[rsp + 136]"),
     r#"
-        cld                         /* see task::switch: DF may be set */
+        cld                         /* see arch::exec: DF may be set */
         mov rdi, rsp
         call page_fault_dispatch
         mov rsp, rax

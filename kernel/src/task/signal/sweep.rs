@@ -186,7 +186,8 @@ unsafe fn sweep_slot(
     };
     // Only a frame saved from ring 3 can take a user handler; a task parked
     // inside the kernel (woken wait) is delivered by its syscall return.
-    if !saved_frame(rsp).user_mode() {
+    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    if !unsafe { saved_frame(rsp) }.user_mode() {
         return None;
     }
     while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
@@ -273,7 +274,8 @@ unsafe fn frame_waits_for_file(
     rsp: u64,
     flags: u64,
 ) -> bool {
-    let regs = saved_frame(rsp).user_context();
+    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    let regs = unsafe { saved_frame(rsp) }.user_context();
     let (altstack, on_altstack) = with_thread(slot, |thread| (thread.altstack, thread.on_altstack));
     let top = if flags & SA_ONSTACK != 0 && altstack.enabled && !on_altstack {
         harden::altstack_top(altstack.sp, altstack.size)
@@ -318,7 +320,8 @@ unsafe fn enter_handler(
     sig: u8,
 ) -> Option<SweepFinish> {
     let armed = arm_handler(aspace, slot, sig)?;
-    let frame = saved_frame(rsp);
+    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    let frame = unsafe { saved_frame(rsp) };
     let mut regs = frame.user_context();
     let Some(result) = prepare_handler(&regs, sig, &armed, kind != Kind::Linux, slot) else {
         // No frame can be built: end the task like an unhandled `SIGSEGV`.

@@ -1,6 +1,6 @@
 //! Preemptive priority scheduling and ring-3 tasks.
 //!
-//! The timer ISR ([`switch::timer_isr`]) pushes the general-purpose registers,
+//! The timer ISR (`arch::exec::timer_isr`) pushes the general-purpose registers,
 //! calls [`schedule`], and resumes whatever `schedule` returns. Each task has
 //! its own address space (PML4), kernel stack, and terminal (output buffer +
 //! input queue).
@@ -44,6 +44,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
+use crate::arch::fpu;
 use crate::input::keyboard::Key;
 use crate::ipc::credentials;
 use crate::ipc::epoll::Epoll;
@@ -79,7 +80,6 @@ pub use snapshot::{
     fd_read, fd_seek, fd_set_len, fd_size, prepare_fd_write, FileMeta, SnapFile,
 };
 pub mod switch;
-use crate::arch::fpu;
 pub mod trace;
 pub mod wait;
 #[cfg(lazyos_tests)]
@@ -161,7 +161,9 @@ pub use schedule::expire_due;
 #[cfg(lazyos_tests)]
 pub use schedule::itimer_tick_for_test;
 #[allow(unused_imports)] // read by the `PERF:ctxsw` report (LAZYOS_PERF=1)
-pub use schedule::{context_switches, departures, schedule, scheduler_entries};
+pub(crate) use schedule::schedule;
+#[allow(unused_imports)] // read by the `PERF:ctxsw` report (LAZYOS_PERF=1)
+pub use schedule::{context_switches, departures, scheduler_entries};
 #[cfg(lazyos_tests)]
 pub use schedupdate::sched_snapshot;
 pub use schedupdate::{sched_read, sched_update, SchedTarget, UpdateError};

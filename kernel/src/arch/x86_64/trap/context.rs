@@ -56,9 +56,6 @@ pub struct UserContext {
     pub rflags: u64,
 }
 
-// Part of the S7 seam: the contract suite and the user ABI (A5) read the
-// accessors the kernel does not call yet.
-#[allow(dead_code)]
 impl UserContext {
     /// The instruction the thread resumes at.
     #[inline]
@@ -74,24 +71,28 @@ impl UserContext {
 
     /// Resume at `pc`.
     #[inline]
+    #[allow(dead_code)] // S7: the contract suite and the user ABI (A5)
     pub fn set_pc(&mut self, pc: u64) {
         self.rip = pc;
     }
 
     /// Resume with the stack pointer at `sp`.
     #[inline]
+    #[allow(dead_code)] // S7: the contract suite and the user ABI (A5)
     pub fn set_sp(&mut self, sp: u64) {
         self.rsp = sp;
     }
 
     /// The processor flags word (diagnostics; resumes sanitise it).
     #[inline]
+    #[allow(dead_code)] // S7: the contract suite and the user ABI (A5)
     pub fn flags(&self) -> u64 {
         self.rflags
     }
 
     /// The syscall number register.
     #[inline]
+    #[allow(dead_code)] // S7: the contract suite and the user ABI (A5)
     pub fn syscall_nr(&self) -> u64 {
         self.rax
     }
@@ -99,6 +100,7 @@ impl UserContext {
     /// Syscall argument `n` (0-based, up to 5) as the Linux convention
     /// passes it: `rdi rsi rdx r10 r8 r9`. Out of range reads as zero.
     #[inline]
+    #[allow(dead_code)] // S7: the contract suite and the user ABI (A5)
     pub fn arg(&self, n: usize) -> u64 {
         match n {
             0 => self.rdi,

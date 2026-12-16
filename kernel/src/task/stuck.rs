@@ -102,7 +102,8 @@ fn sample_at(now: u64) {
             // `task` is a live task current on no CPU, so its `frame` is
             // the one the scheduler saved and nothing writes its kernel
             // stack while the table is held with interrupts off.
-            let saved = signal::saved_frame(task.frame);
+            // SAFETY: `task.frame` is a parked task's saved frame, read under the task table.
+            let saved = unsafe { signal::saved_frame(task.frame) };
             let (krip, saved_user) = (saved.pc(), saved.user_mode());
             let (urip, key) = match call {
                 Some((native, nr, entered)) => {

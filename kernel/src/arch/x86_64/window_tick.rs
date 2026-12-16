@@ -1,5 +1,5 @@
 //! The tick inside an interrupt window (`latency::window`): `timer_isr`
-//! (`task::switch`) calls [`window_tick`] instead of `schedule` while this
+//! (`arch::exec`) calls [`window_tick`] instead of `schedule` while this
 //! CPU's window flag is set.
 
 use core::sync::atomic::Ordering;

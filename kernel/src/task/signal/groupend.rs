@@ -90,7 +90,8 @@ fn kill_threads(aspace: AddressSpace, status: u64, signaled: bool) -> (u64, usiz
                 } else {
                     crate::task::kick::nudge(slot);
                 }
-            } else if saved_frame(task.frame).user_mode() {
+            // SAFETY: `task.frame` is a parked task's saved frame, read under the task table.
+            } else if unsafe { saved_frame(task.frame) }.user_mode() {
                 if let Some(parent) = process::finish_locked(&mut tasks, slot, status) {
                     parents.push(parent);
                     ended += 1;

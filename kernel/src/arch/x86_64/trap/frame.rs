@@ -138,6 +138,21 @@ impl TrapFrame {
         self.word(self.pc_index() + 1)
     }
 
+    /// Set the code and stack segments the frame resumes with (a first
+    /// frame: user or kernel mode).
+    #[inline]
+    pub(in crate::arch) fn set_segments(&self, code: u64, stack: u64) {
+        self.put(self.pc_index() + 1, code);
+        self.put(self.pc_index() + 4, stack);
+    }
+
+    /// Set only the code segment (tests turn a user frame into a kernel one).
+    #[cfg(lazyos_tests)]
+    #[inline]
+    pub(in crate::arch) fn set_segment(&self, code: u64) {
+        self.put(self.pc_index() + 1, code);
+    }
+
     /// Whether the frame was saved from user mode (resumes in user mode).
     #[inline]
     pub fn user_mode(&self) -> bool {

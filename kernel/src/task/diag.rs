@@ -29,7 +29,8 @@ static LAST_TICK: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 /// saved for `slot`.
 pub(super) fn note_tick(slot: usize, rsp: u64) {
     // `rsp` is the frame the scheduler gate just saved for `slot`.
-    let frame = saved_frame(rsp);
+    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    let frame = unsafe { saved_frame(rsp) };
     let tick = crate::arch::idt::TICKS.load(Ordering::Relaxed);
     let user = u64::from(frame.user_mode());
     let record = [
@@ -80,7 +81,8 @@ pub fn tick_finds_table_held(from_user: bool, rsp: u64) -> bool {
 #[cfg(not(lazyos_tests))]
 #[cold]
 fn table_held_at_tick(rsp: u64) -> ! {
-    let rip = saved_frame(rsp).pc();
+    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
+    let rip = unsafe { saved_frame(rsp) }.pc();
     panic!(
         "tick: CPU{} interrupted rip {rip:#x} holding the task table (taken with interrupts on)",
         crate::arch::cpu::id()
@@ -139,7 +141,8 @@ fn write_task(out: &mut impl Write, slot: usize, task: &Task, current: bool) -> 
     // kernel stack (or bootstrapped at spawn), mapped in every address space;
     // the running task's frame is stale but still readable memory of that
     // stack.
-    let frame = saved_frame(task.frame);
+    // SAFETY: `task.frame` is a parked task's saved frame, read under the task table.
+    let frame = unsafe { saved_frame(task.frame) };
     let (rip, user, rflags, rsp) = (frame.pc(), frame.user_mode(), frame.flags(), frame.sp());
     writeln!(
         out,

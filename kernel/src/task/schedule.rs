@@ -1,4 +1,4 @@
-//! The scheduling decision behind both scheduler gates (`task::switch`):
+//! The scheduling decision behind both scheduler gates (`arch::exec`):
 //! bookkeeping, the signal sweep, task selection and the context switch.
 
 use super::*;
@@ -12,7 +12,10 @@ use super::*;
 /// selection run on both paths.
 ///
 /// Returns the frame to resume (the next task's saved context).
-pub fn schedule(current_rsp: u64, tick: bool) -> u64 {
+///
+/// Call it only from `arch::exec::schedule_gate`, which holds the entry lock
+/// around it (`install` relies on that).
+pub(crate) fn schedule(current_rsp: u64, tick: bool) -> u64 {
     let started = crate::perf::sched_enter();
     ENTRIES.fetch_add(1, Ordering::Relaxed);
     let rsp = decide(current_rsp, tick);
@@ -74,7 +77,8 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
         // for the kernel, exactly as a masked 8259 line delivers nothing.
         return current_rsp;
     }
-    let from_user = signal::saved_frame(current_rsp).user_mode();
+    // SAFETY: `current_rsp` is the frame the gate saved for the interrupted context.
+    let from_user = unsafe { signal::saved_frame(current_rsp) }.user_mode();
     let quiet = preempt::interrupted_quiet_context(from_user);
     let boot_cpu = crate::arch::cpu::id() == 0;
     // Timer periods this entry stands for, for the interval timers' CPU

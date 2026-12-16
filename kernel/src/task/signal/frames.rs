@@ -298,11 +298,15 @@ pub fn parse_native_frame(frame: u64) -> (UserContext, u8) {
 // ---------------------------------------------------------------------------
 
 /// The frame a switched-out task resumes from: its `Task::frame`, in the
-/// saved layout (`arch::exec`). Callers pass a `Task::frame` of a task that
-/// is not running, which nothing writes while they hold the task table with
-/// interrupts off (or the frame they were just handed by a gate).
-pub(crate) fn saved_frame(base: u64) -> TrapFrame {
-    // SAFETY: the callers' rule above: `base` is a frame the scheduler saved
-    // (or `arch::exec` built) on a live task's kernel stack.
+/// saved layout (`arch::exec`).
+///
+/// # Safety
+///
+/// `base` must be a whole frame in that layout that stays put while the
+/// result is used: the `Task::frame` of a task that is not running, read
+/// with the task table held and interrupts off, or the frame a gate just
+/// handed its handler.
+pub(crate) unsafe fn saved_frame(base: u64) -> TrapFrame {
+    // SAFETY: the caller's contract above.
     unsafe { TrapFrame::saved(base) }
 }

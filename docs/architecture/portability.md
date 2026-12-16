@@ -332,15 +332,17 @@ The stubs are byte-identical (the timer and yield stubs call
   native syscall's 7 words) cannot be confused. The word tables are those
   of the old code.
 - Signal delivery inside a Linux syscall reads and writes the task's own
-  kernel-stack frame (`syscall_context`, `set_syscall_context`), not the
-  per-CPU snapshot the old `saved_regs_from_stack` mixed in; the snapshot
-  follows the rewrite as it did. A context restored by `rt_sigreturn` with
-  another signal pending carries the restored `rcx`/`r11` into the next
-  frame, as before.
+  kernel-stack frame through one `repr(C)` struct (`syscall_context`,
+  `set_syscall_context`) instead of word offsets and a dozen
+  `set_saved_register` calls; the words are the same and the per-CPU
+  snapshot follows the rewrite as it did. A context restored by
+  `rt_sigreturn` with another signal pending carries the restored
+  `rcx`/`r11` into the next frame, as before.
 - `set_syscall_context` sanitises the flags, the one sink the handler entry
-  and `rt_sigreturn` share; the native path does it in
-  `TrapFrame::set_user_context`. `tls::set` asserts a user address in debug
-  builds; `task::set_tls` validates it first, as `fs_base` did.
+  and `rt_sigreturn` share, as the old `set_user_return` did; a frame a gate
+  saved (fault and sweep delivery) is written back with its flags as the
+  CPU saved them, also as before. `tls::set` asserts a user address in
+  debug builds; `task::set_tls` validates it first, as `fs_base` did.
 - `HANG:LASTTICK` prints `user=0|1` where it printed `cs=`; no
   tool parses it.
 - `Task.rsp` is `Task.frame`, `Task.fs_base` is `Task.tls`.

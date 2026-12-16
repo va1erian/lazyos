@@ -197,7 +197,7 @@ macro_rules! entry_body {
         push r8
         push r9
         push r10
-        /* Full-return slots (`set_full_return`): flag, user rcx, user r11.
+        /* Full-return slots (`set_syscall_context`): flag, user rcx, user r11.
            `syscall` and `sysretq` make rcx and r11 hold the resume RIP and
            RFLAGS, so a context whose rcx/r11 are anything else (an
            `rt_sigreturn` into code interrupted by a signal) must leave

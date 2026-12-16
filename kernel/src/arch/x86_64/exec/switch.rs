@@ -140,7 +140,7 @@ extern "C" {
     /// Entry point referenced by the IDT for voluntary reschedules
     /// ([`YIELD_VECTOR`]).
     pub fn yield_isr();
-    /// Load `rsp` (a frame `task::switch` saved or `task::idle` built) and
+    /// Load `rsp` (a frame a scheduler gate saved or `task::idle` built) and
     /// restore it as the gates' tail does; never returns.
     pub fn task_resume_frame(rsp: u64) -> !;
 }

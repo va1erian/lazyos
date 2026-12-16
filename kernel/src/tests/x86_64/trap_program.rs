@@ -8,7 +8,7 @@
 //! reports at fixed words of its page: the result at `+0xF00` (42 when every
 //! check held, `0x100 | stage` when the main loop's check at `stage` failed,
 //! 0x200 when the handler saw wrong arguments), the handler's entry count at
-//! `+0xF08`, the stage at `+0xF10`. It loops until the handler ran the
+//! `+0xF08`, the stage at `+0xF10` (its pid is kept at `+0xF18`). It loops until the handler ran the
 //! number of times patched into it ([`Program::with_entries`]).
 //!
 //! Each round:
@@ -18,12 +18,15 @@
 //! 2. makes a native `int 0x80` (`clock`) and checks the twelve again;
 //! 3. sets `rcx` and `r11` too and spins with `rax` as the counter, so the
 //!    tick preempts it (and the sweep may enter the handler from that frame),
-//!    then checks all fourteen.
+//!    then checks all fourteen;
+//! 4. sends itself `SIGUSR1` (`kill(getpid(), 10)`) with the ten registers
+//!    that are not its arguments loaded, so the handler is entered on that
+//!    syscall's return, and checks all twelve and the call's arguments.
 //!
-//! A signal arrives anywhere in that round: at a syscall return (the
-//! `sysretq` path, with `rcx`/`r11` coming back through the full-return
-//! `iretq`) or in the spin (the timer frame). Either way `rt_sigreturn` must
-//! put every register back.
+//! The kernel's signals arrive anywhere in that round: at a syscall return
+//! (the `sysretq` path, with `rcx`/`r11` coming back through the full-return
+//! `iretq`) or in the spin (the timer frame); stage 4's always at a syscall
+//! return. Either way `rt_sigreturn` must put every register back.
 
 use alloc::vec::Vec;
 use core::arch::global_asm;
@@ -71,6 +74,33 @@ lazyos_trap_program_start:
     jne 8f
     cmp r11, 0x1111000e
     jne 8f
+    mov dword ptr [0x600F10], 4
+    mov eax, 39
+    syscall
+    mov qword ptr [0x600F18], rax
+    mov rdi, rax
+    mov esi, 10
+    mov rbx, 0x11110001
+    mov rbp, 0x11110002
+    mov r12, 0x11110003
+    mov r13, 0x11110004
+    mov r14, 0x11110005
+    mov r15, 0x11110006
+    mov rdx, 0x11110009
+    mov r10, 0x1111000a
+    mov r8, 0x1111000b
+    mov r9, 0x1111000c
+    mov eax, 62
+    syscall
+    test rax, rax
+    jnz 8f
+    cmp rdi, qword ptr [0x600F18]
+    jne 8f
+    cmp rsi, 10
+    jne 8f
+    mov rdi, 0x11110007
+    mov rsi, 0x11110008
+    call 7f
     cmp dword ptr [0x600F08], 0x7ffffff0
     .global lazyos_trap_program_entries
 lazyos_trap_program_entries:

@@ -26,7 +26,8 @@ pub fn set_preempted_in_irq(slot: usize, user_rip: u64) -> bool {
         );
         exec::set_frame_segment(nested, exec::kernel_segment());
     }
-    let outer = super::signal::saved_frame(frame);
+    // SAFETY: a frame the suite built or parked for this test.
+    let outer = unsafe { super::signal::saved_frame(frame) };
     outer.set_pc(user_rip);
     if let Some(task) = TASKS.lock()[slot].as_mut() {
         task.frame = nested;

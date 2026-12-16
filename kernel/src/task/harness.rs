@@ -374,7 +374,8 @@ pub fn set_user_frame(slot: usize, rip: u64, user_rsp: u64) -> bool {
         return false;
     };
     // `frame` is the frame `spawn_fork` built on the slot's own kernel stack.
-    let frame = super::signal::saved_frame(frame);
+    // SAFETY: a frame the suite built or parked for this test.
+    let frame = unsafe { super::signal::saved_frame(frame) };
     let mut regs = frame.user_context();
     regs.set_pc(rip);
     regs.set_sp(user_rsp);
@@ -410,7 +411,8 @@ pub fn set_frame_cs(slot: usize, cs: u64) -> bool {
 /// The registers `slot` would resume with, read from its saved frame.
 pub fn frame_regs(slot: usize) -> Option<super::signal::UserContext> {
     let frame = frame_of(slot)?;
-    Some(super::signal::saved_frame(frame).user_context())
+    // SAFETY: a frame the suite built or parked for this test.
+    Some(unsafe { super::signal::saved_frame(frame) }.user_context())
 }
 
 /// The saved-frame pointer of `slot` (what a fault handler is handed).
