@@ -10,11 +10,18 @@ appears or an old one moves out of its file:
 
 * `mem/tlb.rs` is the implementation and `arch/x86_64/smp/shootdown.rs` the remote
   half; `arch/x86_64/smp/bringup.rs` flushes a new AP's own TLB once it is online.
-* `pagefault.rs`, `filemap.rs` and `uspace.rs` each have one site that only
-  *loosens* an entry (a COW page made writable in place, a shared page made
-  writable, a read-only parent made writable): a remote CPU's stale
-  read-only copy costs it a retried fault (`arch::spurious_fault`), never a
-  wrong access (the argument is in `mem/tlb.rs`).
+* `arch/x86_64/aspace/mod.rs` holds the instructions themselves (the
+  page-table backend's `flush` and `flush_all`, docs/arch-abstraction-plan.md
+  S6). Inside the backend its walks call them unqualified: `for_each_leaf`
+  flushes each leaf it changes from this CPU and its callers send the rest
+  with `tlb::Batch::cover`; `make_walk_writable` (`walk.rs`) only loosens.
+  Code outside the backend can reach them only by path (`aspace::flush`,
+  `backend::flush`), which is counted.
+* `pagefault.rs` and `filemap.rs` each have one site that only *loosens* an
+  entry (a COW page made writable in place, a shared page made writable):
+  a remote CPU's stale read-only copy costs it a retried fault
+  (`arch::spurious_fault`), never a wrong access (the argument is in
+  `mem/tlb.rs`).
 
 Run `python tools/sync/check_tlb.py`; `test_check_tlb.py` is its self-test.
 """
@@ -29,18 +36,19 @@ ROOT = Path(__file__).resolve().parents[2]
 KERNEL = ROOT / "kernel" / "src"
 
 # The bare invalidations: `tlb::flush(` / `tlb::flush_all(` on x86_64's
-# instructions module (however it is imported) and a literal `invlpg` (the
+# instructions module (however it is imported), the page-table backend's
+# `aspace::flush` (often imported as `backend`) and a literal `invlpg` (the
 # shootdown API is `tlb::shootdown`, not matched).
-BARE = re.compile(r"\btlb::flush(?:_all)?\s*\(|\binvlpg\b")
+BARE = re.compile(r"\b(?:tlb|aspace|backend)::flush(?:_all)?\s*\(|\binvlpg\b")
 
 # path (under kernel/src) -> how many bare calls it may hold.
 ALLOWED = {
     "mem/tlb.rs": 4,  # flush_local (2), shootdown_all, Batch::note
+    "arch/x86_64/aspace/mod.rs": 2,  # the backend's flush and flush_all instructions
     "arch/x86_64/smp/shootdown.rs": 2,  # the shootdown handler's flush_all / flush
     "arch/x86_64/smp/bringup.rs": 1,  # a new AP's full flush after it goes online
     "mem/pagefault.rs": 1,  # COW made writable in place: loosens
     "mem/filemap.rs": 1,  # shared page made writable: loosens
-    "mem/uspace.rs": 1,  # make_walk_writable: loosens
 }
 
 

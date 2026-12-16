@@ -25,6 +25,17 @@ class CheckTlb(unittest.TestCase):
             self.assertEqual(found, {"mem/new.rs": 1})
             self.assertTrue(check_tlb.problems(found))
 
+    def test_a_backend_flush_outside_it_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ipc").mkdir()
+            (root / "ipc" / "new.rs").write_text(
+                "fn f() {\n    backend::flush(va);\n    crate::arch::aspace::flush_all();\n}\n"
+            )
+            found = check_tlb.scan(root)
+            self.assertEqual(found, {"ipc/new.rs": 2})
+            self.assertTrue(check_tlb.problems(found))
+
     def test_comments_and_tests_do_not_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -199,7 +199,8 @@ else's memory that faults no one.
 **Rule: any unmap, write-protect or permission tightening of a mapping a
 running task might use goes through `mem::tlb`, never a bare `invlpg`.**
 `python tools/sync/check_tlb.py` (CI) fails on a new bare
-`instructions::tlb::flush` outside the audited list.
+`instructions::tlb::flush`, or a call of the page-table backend's own
+`aspace::flush` from outside the backend, beyond the audited list.
 
 API (`mem/tlb.rs`):
 
