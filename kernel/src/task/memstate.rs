@@ -105,7 +105,7 @@ pub fn set_aspace(value: AddressSpace) {
         // Guard against freeing whatever `CR3` currently points at (only
         // possible if `execve` were preempted between its switch and here).
         if mem::active_space() == old {
-            serial_println!("mem: not freeing active page table {old:#x}");
+            serial_println!("mem: not freeing active address space {old:?}");
             return;
         }
         forget_bumps(old);

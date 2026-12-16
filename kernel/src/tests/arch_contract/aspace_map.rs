@@ -174,9 +174,16 @@ pub fn fork_failure_leaks_nothing() -> Result<(), String> {
 pub fn map_soak() -> Result<(), String> {
     let space = mem::new_user_table().ok_or("new_user_table failed")?;
     // The tables the first round builds stay with the space.
-    let first = map_fresh(space, BASE)?;
-    mem::unmap_range(space, BASE, BASE + PAGE_SIZE);
-    check!(mem::frame_refcount(first) == 0, "the first frame leaked");
+    let warm = (|| {
+        let first = map_fresh(space, BASE)?;
+        mem::unmap_range(space, BASE, BASE + PAGE_SIZE);
+        check!(mem::frame_refcount(first) == 0, "the first frame leaked");
+        Ok(())
+    })();
+    if let Err(error) = warm {
+        mem::free_user_table(space);
+        return Err(error);
+    }
     let before = mem::frame_stats().free;
     let result = (|| {
         for round in 0..SOAK_ROUNDS {

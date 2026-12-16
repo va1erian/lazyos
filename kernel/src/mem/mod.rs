@@ -148,11 +148,15 @@ pub fn kernel_table() -> PhysAddr {
 /// the boot CPU, [`init`]) published, never one rebuilt from the table
 /// register, so it carries the space's identity and not only its root.
 pub fn active_space() -> AddressSpace {
-    let space = AddressSpace::from_raw(
-        crate::arch::cpu::local()
-            .space
-            .load(core::sync::atomic::Ordering::Acquire),
-    );
+    let raw = crate::arch::cpu::local()
+        .space
+        .load(core::sync::atomic::Ordering::Acquire);
+    // Nothing published yet (an AP before its first `switch_to`, the boot
+    // CPU before `init`): the loaded table, as a kernel space.
+    if raw == 0 {
+        return AddressSpace::from_root(kernel_table());
+    }
+    let space = AddressSpace::from_raw(raw);
     // The published space and the loaded table must agree: a table loaded
     // by anything but `switch_to` would leave them apart.
     #[cfg(lazyos_tests)]

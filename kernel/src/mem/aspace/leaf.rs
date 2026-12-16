@@ -2,8 +2,9 @@
 //! behind it, what may be done with it ([`Prot`]), what the kernel asked it
 //! to be ([`Kind`]) and its memory type ([`Cache`]). The backend packs a
 //! [`Leaf`] into its page-table entry and unpacks it again; neutral code
-//! never sees an entry. A present page is always readable: a page nothing
-//! may read is not mapped at all.
+//! never sees an entry. A present page is always readable (there is no
+//! read bit: `mprotect(PROT_NONE)` of a resident page still leaves it
+//! readable, a known gap).
 
 use super::super::PhysAddr;
 

@@ -187,7 +187,7 @@ pub fn reclaim_pending() {
             let released = release_address_space(aspace);
             let stats = mem::frame_stats();
             serial_println!(
-                "mem: reclaimed address space {aspace:#x}: {pages} pages, released {released} frames, {} free of {}",
+                "mem: reclaimed address space {aspace:?}: {pages} pages, released {released} frames, {} free of {}",
                 stats.free,
                 stats.total
             );
