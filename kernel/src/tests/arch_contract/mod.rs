@@ -5,6 +5,7 @@
 //! which moves to the interrupt-controller seam (S10, A6), and the trap
 //! round trip's ring-3 program, which is machine code (`tests::x86`).
 
+mod abi;
 mod aspace;
 mod aspace_map;
 mod cpu;
@@ -86,6 +87,16 @@ pub(super) const CASES: &[(&str, Test)] = &[
         trap::frames_round_trip_through_syscall_and_signal,
     ),
     ("arch_trap_soak", trap::soak),
+    ("arch_abi_frame_round_trips", abi::frame_round_trips),
+    (
+        "arch_abi_restartable_calls_are_named",
+        abi::restartable_calls_are_named,
+    ),
+    (
+        "arch_abi_image_checks_the_machine",
+        abi::image_checks_the_machine,
+    ),
+    ("arch_abi_soak", abi::soak),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the

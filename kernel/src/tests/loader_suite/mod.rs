@@ -55,7 +55,7 @@ pub(in crate::tests) fn build_elf_with(entry: u64, phdrs: &[Ph], payload: usize)
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0]);
     out.extend_from_slice(&[0; 8]);
     out.extend_from_slice(&2u16.to_le_bytes()); // ET_EXEC
-    out.extend_from_slice(&0x3eu16.to_le_bytes()); // x86-64
+    out.extend_from_slice(&crate::arch::psabi::ELF_MACHINE.to_le_bytes());
     out.extend_from_slice(&1u32.to_le_bytes());
     out.extend_from_slice(&entry.to_le_bytes());
     out.extend_from_slice(&64u64.to_le_bytes()); // phoff
