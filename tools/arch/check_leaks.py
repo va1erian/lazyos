@@ -59,6 +59,8 @@ import facade
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("leak_baseline.json")
 
+USERCOPY = r"(?:read_user|write_user|copy_from_user|copy_to_user|with_user_bytes(?:_mut)?)"
+USERCOPY_OWNER = "kernel/src/user_ptr.rs"
 REGISTERS = (
     "rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|rflags|eflags|r8|r9|r1[0-5]|cr2|cr3|cr4|fs_base|gs_base"
 )
@@ -73,6 +75,9 @@ RUST_RULES = (
     # The raw page-table entry layout (bits, encode/decode) behind the
     # address-space seam: outside the backend, a leaf is `mem::aspace::Leaf`.
     ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b)"), None),
+    # The raw user-memory accessors behind S6: only `user_ptr`, which checks
+    # the range first, may call them (`USERCOPY_OWNER`).
+    ("usercopy", re.compile(r"\baspace::(?:\{[^}]*\b)?%s\b" % USERCOPY), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
     ("page", re.compile(r"(?i)!\s*0xfff\b"), None),
     ("page", re.compile(r"(?i)(?<![!\w])(?<!! )0xfff\b|(?<!\b1 )(?:<<|>>)\s*12\b"), ADDRESS_WORDS),
@@ -87,8 +92,8 @@ BUILD_FILES = {"build.rs"}
 # Where the CPU and the board may be named.
 BACKEND_DIRS = ("/x86_64/", "/platform/pc/")
 # A personality's ABI backend: the CPU's ABI, never its instructions.
-ABI_DIR = re.compile(r"^kernel/src/process/[^/]+/abi/[^/]+/")
-ABI_RULES = ("crate", "corearch", "asm")
+ABI_DIR = re.compile(r"^kernel/src/process/[^/]+/abi/(?:x86_64|aarch64|riscv64)/")
+ABI_RULES = ("crate", "corearch", "asm", "backend", "usercopy")
 EXCLUDED_PARTS = ("vendor/", "/target/", "/examples/")
 EXEMPT = {
     "build_support/target.rs",
@@ -151,11 +156,15 @@ def scan_text(
     `through_facade` adds the `facade` rule (kernel sources)."""
     hits = []
     comment = "#" if python else "//"
-    scanner = facade.Scanner() if through_facade and file_kind == "rust" else None
+    scanner = facade.Scanner() if through_facade and file_kind in ("rust", "abi") else None
     for number, line in enumerate(text.splitlines(), 1):
-        if OPT_OUT in line:
-            continue
         code = code_of(line, comment)
+        if OPT_OUT in line:
+            # Opted out, but a `use` group it opens or closes still moves
+            # the facade scanner on.
+            if scanner is not None:
+                scanner.line(code)
+            continue
         if not code.strip():
             continue
         if scanner is not None:
@@ -187,6 +196,8 @@ def scan(root: Path) -> dict[str, list[tuple[int, str]]]:
             python=path.endswith(".py"),
             through_facade=path.startswith("kernel/"),
         )
+        if path == USERCOPY_OWNER:
+            hits = [hit for hit in hits if hit[1] != "usercopy"]
         if hits:
             result[path] = hits
     return result

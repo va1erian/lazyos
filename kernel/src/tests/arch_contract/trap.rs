@@ -84,6 +84,13 @@ pub fn thread_and_kernel_contexts() -> Result<(), String> {
         (1..3).all(|n| child.arg(n) == creator.arg(n)),
         "the child lost its creator's argument registers"
     );
+    // On x86-64 the first argument (`rdi`) is not the return register: the
+    // child keeps it too.
+    #[cfg(target_arch = "x86_64")]
+    check!(
+        child.arg(0) == creator.arg(0),
+        "the child lost its first argument"
+    );
     // SAFETY: as above.
     let base = unsafe { exec::new_kernel_context(top, KERNEL_ENTRY) };
     // SAFETY: the frame just built.

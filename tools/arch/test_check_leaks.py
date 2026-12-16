@@ -104,6 +104,39 @@ class Scope(unittest.TestCase):
             rules("write_u64(mc + lf::RIP, regs.rip);\nlet top = sp & !0xfff;", "abi"),
             [],
         )
+        # The ABI backend reaches the CPU through the seams only.
+        self.assertEqual(rules("crate::arch::x86_64::gdt::selectors();", "abi"), ["backend"])
+        self.assertEqual(
+            [r for _, r in check_leaks.scan_text("arch::gdt::selectors();", "abi", through_facade=True)],
+            ["facade"],
+        )
+
+    def test_facade_scanner_edge_cases(self):
+        def facade_rules(source):
+            return [r for _, r in check_leaks.scan_text(source, "rust", through_facade=True)]
+
+        self.assertEqual(facade_rules("super::super::arch::msr::read(0);"), ["facade"])
+        self.assertEqual(facade_rules("use crate::arch::*;"), ["facade"])
+        self.assertEqual(facade_rules("use crate::arch::{\n    #[cfg(x)] lapic,\n    irq,\n};"), ["facade"])
+        # An opted-out line that opens a group still opens it.
+        self.assertEqual(
+            facade_rules("use crate::arch::{ // arch-ok: test\n    lapic,\n};\nfn f(a: u8, smp: u8) {}"),
+            ["facade"],
+        )
+        self.assertEqual(check_leaks.kind("kernel/src/process/linux/abi/common/a.rs"), "rust")
+
+    def test_only_user_ptr_calls_the_raw_user_accessors(self):
+        self.assertEqual(rules("unsafe { aspace::read_user::<u64>(addr) }"), ["usercopy"])
+        self.assertEqual(rules("use crate::arch::aspace::{copy_to_user, Prot};"), ["usercopy"])
+        self.assertEqual(rules("user_ptr::with_user_bytes(at, len, f)"), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in ("kernel/src/user_ptr.rs", "kernel/src/mem/a.rs"):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("unsafe { aspace::copy_to_user(at, piece) };\n")
+            found = check_leaks.scan(root)
+            self.assertNotIn("kernel/src/user_ptr.rs", found)
+            self.assertEqual([r for _, r in found["kernel/src/mem/a.rs"]], ["usercopy"])
 
     def test_the_scanned_trees(self):
         self.assertEqual(check_leaks.kind("kernel/src/arch/mod.rs"), "rust")
@@ -158,7 +191,7 @@ class Facade(unittest.TestCase):
     def test_only_kernel_sources_through_the_scan_are_checked(self):
         self.assertEqual(rules("crate::arch::msr::write(0, 0);"), [])
         self.assertEqual(
-            [r for _, r in check_leaks.scan_text("arch::lapic::eoi();", "abi", through_facade=True)],
+            [r for _, r in check_leaks.scan_text("arch::lapic::eoi();", "abi")],
             [],
         )
 

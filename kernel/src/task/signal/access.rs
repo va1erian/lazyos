@@ -6,6 +6,7 @@
 //! table -> signal tables, never the reverse.
 
 use super::*;
+use crate::arch::psabi::MIN_SIGSTACK;
 use crate::mem::AddressSpace;
 
 pub fn action(slot: usize, sig: u8) -> Disposition {

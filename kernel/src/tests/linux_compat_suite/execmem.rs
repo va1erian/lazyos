@@ -331,10 +331,7 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
         )
         .map_err(|e| format!("set_action: {e:?}"))?;
         let (mut frame, _stack) = crate::tests::x86::exception_frame::page_fault_frame(fault)?;
-        let trap = crate::tests::x86::exception_frame::trap_frame(
-            crate::arch::fault::Fault::GeneralProtection,
-            &mut frame,
-        );
+        let trap = crate::tests::x86::exception_frame::page_fault_trap(&mut frame);
         check!(
             signal::deliver_fault(trap, fault),
             "{what}: the SIGSEGV handler was not entered"

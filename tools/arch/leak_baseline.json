@@ -92,7 +92,7 @@
  "kernel/src/tests/irq_window_suite.rs": 1,
  "kernel/src/tests/label_suite/children/exec.rs": 1,
  "kernel/src/tests/label_suite/mod.rs": 1,
- "kernel/src/tests/linux_compat_suite/execmem.rs": 5,
+ "kernel/src/tests/linux_compat_suite/execmem.rs": 4,
  "kernel/src/tests/linux_compat_suite/execmem_regions.rs": 2,
  "kernel/src/tests/linux_compat_suite/threadsig.rs": 2,
  "kernel/src/tests/linux_compat_suite/threadsig/group.rs": 1,

@@ -13,7 +13,7 @@ use crate::process::linux::abi;
 
 /// The CPU's red zone below the interrupted stack pointer, which both
 /// personalities' frames leave alone.
-pub(super) use crate::arch::psabi::RED_ZONE;
+use crate::arch::psabi::RED_ZONE;
 
 /// Result of laying a handler frame on the user stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

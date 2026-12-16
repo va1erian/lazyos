@@ -70,9 +70,8 @@ pub const SIG_SETMASK: u64 = 2;
 // `sigaltstack` flags.
 pub const SS_ONSTACK: u32 = 1;
 pub const SS_DISABLE: u32 = 2;
-/// The smallest alternate stack `sigaltstack` accepts: the CPU's
-/// (`MINSIGSTKSZ` on Linux).
-pub(crate) use crate::arch::psabi::MIN_SIGSTACK;
+// The smallest alternate stack `sigaltstack` accepts is the CPU's
+// (`arch::psabi::MIN_SIGSTACK`, `MINSIGSTKSZ` on Linux).
 
 // `siginfo.si_code` values used by the kernel.
 pub const SI_USER: i32 = 0;

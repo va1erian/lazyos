@@ -203,7 +203,12 @@ Three rules hold for all of them:
 `platform/<machine>/`: uses of the `x86_64` crate, `core::arch::x86_64`,
 `asm!` and `global_asm!`, x86 register field names, backend module paths
 (`crate::arch::x86_64::`), literal page sizes in address arithmetic, and
-x86-64 triples in `tools/` and `build_support/`. A0 records the baseline;
+x86-64 triples in `tools/` and `build_support/`. Its `facade` rule (added
+by the review of A0 to A5) also counts neutral kernel code that reaches a
+backend module through the facade's re-export (`crate::arch::lapic`), and
+its `usercopy` rule keeps the raw user-memory accessors of S6 to
+`user_ptr`. A personality's ABI backend (`process/<p>/abi/<cpu>/`) may
+name the CPU's ABI but no instruction and no backend module. A0 records the baseline;
 each stage lowers it; A9 sets it to zero and deletes the baseline file. It
 joins the "before you push" list in `AGENTS.md`.
 

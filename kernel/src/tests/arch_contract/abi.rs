@@ -40,6 +40,8 @@ fn image(seed: u64) -> FpState {
 
 /// Write `ctx`, the masks and `fp` as the frame for a handler below `top`,
 /// then read all of it back through the backend; `Err` names what differs.
+/// Only the mask `rt_sigreturn` restores is every CPU's: the handler's
+/// `oldmask` is an x86 `sigcontext` field (checked in `tests/x86_64`).
 fn round_trip(top: u64, ctx: &UserContext, masks: (u64, u64), fp: &FpState) -> Result<(), String> {
     let frame = signal::frame_base(top).ok_or("no room for the frame")?;
     let fp_addr = signal::fp_state_below(top).ok_or("no room for the FP image")?;

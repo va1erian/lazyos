@@ -64,7 +64,7 @@ syscall shim.
   headers, then copies each segment's file bytes in 128 KiB chunks straight
   into the new frames.
 - Headers are validated before anything is mapped (little-endian ELF64,
-  the CPU's machine (`abi::ELF_MACHINE`, `EM_X86_64`), `ET_EXEC` or `ET_DYN`, 56-byte program headers inside the
+  the CPU's machine (`arch::psabi::ELF_MACHINE`, `EM_X86_64`), `ET_EXEC` or `ET_DYN`, 56-byte program headers inside the
   file; every `PT_LOAD` inside the file, below the layout's `MMAP_BASE`, clear
   of the reserved windows, no two segments sharing a byte, the entry inside a
   segment). There is no cap on image size or segment count: the overlap check

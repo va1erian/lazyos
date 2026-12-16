@@ -391,8 +391,9 @@ to the push count is caught by `ENTRY_PUSHED_QWORDS`' test. The call is to
 `linux_dispatch_gate`, which takes the entry lock before `linux_dispatch`.
 
 **The entry lock (`LAZYOS_SMP=1`).** Each stub's Rust callee brackets its
-work with `sync::entry::enter(cs)` and `leave(cs)`: the interrupted frame's
-`CS`, then the resumed frame's (for the scheduler gates and the exception
+work with `sync::entry::enter(user, pc)` and `leave(user)`: whether the
+interrupted frame is ring 3's (`TrapFrame::user_mode()`), then the same for
+the resumed frame (for the scheduler gates and the exception
 stubs, the frame the returned `rsp` names). A new stub must do the same, or
 be window-safe and say so ([`smp.md`](smp.md), "The entry lock").
 

@@ -61,18 +61,22 @@ def _alternation(names: frozenset[str]) -> str:
 
 # `arch::<module>` not preceded by another path segment than `crate`/`self`
 # (so not `core::arch::..`), and not the backend path, which is `backend`'s.
+PREFIX = r"(?<![\w:])(?:crate::|self::|(?:super::)+)?"
 PATH = re.compile(
-    r"(?<![\w:])(?:crate::|self::)?(?:arch::(?P<arch>%s)|platform::(?P<platform>%s))\b"
+    PREFIX
+    + r"(?:arch::(?P<arch>%s)|platform::(?P<platform>%s))\b"
     % (_alternation(ARCH_BACKEND), _alternation(PLATFORM_BACKEND))
 )
-GROUP = re.compile(r"(?<![\w:])(?:crate::|self::)?(?P<facade>arch|platform)::\{")
+GROUP = re.compile(PREFIX + r"(?P<facade>arch|platform)::\{")
+# `use crate::arch::*`: every backend module at once; one hit.
+GLOB = re.compile(PREFIX + r"(?:arch|platform)::\*")
 IDENT = re.compile(r"[A-Za-z_]\w*")
 
 
 def backend_modules(mod_rs: Path) -> set[str]:
     """The `pub mod` names of a backend's `mod.rs`."""
     text = mod_rs.read_text(encoding="utf-8")
-    return set(re.findall(r"^pub mod (\w+);", text, re.MULTILINE))
+    return set(re.findall(r"^pub(?:\([^)]*\))?\s+mod\s+(\w+);", text, re.MULTILINE))
 
 
 class Scanner:
@@ -84,7 +88,7 @@ class Scanner:
         self.item_start = False
 
     def line(self, code: str) -> int:
-        hits = len(PATH.findall(code))
+        hits = len(PATH.findall(code)) + len(GLOB.findall(code))
         at = 0
         if self.facade is None:
             match = GROUP.search(code)
@@ -119,6 +123,12 @@ class Scanner:
                     return hits
             elif char == ",":
                 self.item_start = self.depth == 1
+            elif char == "#" and code.startswith("[", at + 1):
+                # An attribute on the next item (`#[cfg(..)] lapic`): skip
+                # it, the item after it still counts.
+                close = code.find("]", at)
+                at = len(code) if close < 0 else close + 1
+                continue
             elif self.item_start and (char.isalpha() or char == "_"):
                 word = IDENT.match(code, at)
                 assert word is not None

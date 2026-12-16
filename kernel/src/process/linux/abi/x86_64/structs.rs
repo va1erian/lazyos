@@ -7,13 +7,14 @@
 
 use crate::process::linux::stat::Attrs;
 
+use crate::process::linux::uaccess::{write_u32, write_u64};
+use crate::user_ptr;
+
 /// `open`'s `O_DIRECTORY`: the generic value here (`0o200000`); arm64 and a
 /// few other CPUs override it in their own `fcntl.h`, as they do
 /// `O_NOFOLLOW`, `O_DIRECT` and `O_LARGEFILE`, which the kernel does not
 /// interpret.
 pub(crate) const O_DIRECTORY: u64 = 0o200000;
-use crate::process::linux::uaccess::{write_u32, write_u64};
-use crate::user_ptr;
 
 /// Fill a `struct stat` at `buf`: `st_dev` 0, `st_ino` 8, `st_nlink` 16,
 /// `st_mode` 24, `st_uid` 28, `st_gid` 32, `st_rdev` 40, `st_size` 48,

@@ -16,6 +16,7 @@ use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Meta};
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
+use super::abi::O_DIRECTORY;
 use super::cwd::user_path;
 use super::errno::{err, fs_err, EEXIST, EISDIR, ENOENT, ENOTDIR, EPERM, EROFS};
 use super::fd::{file_meta, open_device_fd, open_snapshot};
@@ -30,7 +31,6 @@ const O_CREAT: u64 = 0o100;
 const O_EXCL: u64 = 0o200;
 const O_TRUNC: u64 = 0o1000;
 const O_APPEND: u64 = 0o2000;
-use super::abi::O_DIRECTORY;
 
 /// How an `open` asked to use the file: the access mode plus `O_APPEND`.
 #[derive(Clone, Copy)]

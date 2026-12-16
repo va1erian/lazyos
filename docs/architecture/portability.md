@@ -352,7 +352,7 @@ And by where they are:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | 180 | 60 | 157 | 57 | 135 | 55 | Each stage, with the code it tests |
 | `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | 54 | 3 | 33 | 1 | 33 | 1 | A8 (the native signal frame in `frames.rs`, with the native ABI's per-CPU part); A5 moved the Linux frame |
-| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | 4 | 1 | A6 (`power.rs`'s triple-fault reset: the `lidt` of an empty IDT and the `int3`, through the `x86_64` crate and `asm!`; its port I/O goes through `arch::io`, which the lint does not count); A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`) |
+| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | 4 | 1 | A6 (`power.rs`'s triple-fault reset: the `lidt` of an empty IDT and the `int3`, through the `x86_64` crate and `asm!`; its port I/O goes through `arch::io`, which only the review's `facade` rule counts); A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`) |
 | The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | 13 | 10 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
 | `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
 | `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | 87 | 50 | 87 | 50 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
@@ -426,7 +426,8 @@ Nothing is meant to. Checked:
 - `cpu::hw_random` asks `CPUID` once per boot for `RDSEED` and `RDRAND`,
   where `entropy.rs` asked three times per reseed; under a hypervisor each
   `CPUID` is an exit.
-- The AHCI and NVMe drivers' bring-up clock is `time::tsc_ns`, falling back
+- The AHCI and NVMe drivers' bring-up clock is `time::tsc_ns` (since
+  deleted by the review: `cycles_to_ns(cycles())`), falling back
   to `monotonic_ns`, the same arithmetic they spelled out.
 
 ## What A2 changed in behaviour
@@ -571,8 +572,13 @@ Fixed on the branch that followed it:
 - One name for each thing: the `sanitize_rflags` and `is_user_addr`
   aliases, the `signal::UserContext` re-export and three page literals are
   gone; `O_DIRECTORY` is the ABI backend's.
-- The ABI backend asks the CPU through the facade (`identity()`,
-  `user_selectors()`), and the lint keeps it from doing otherwise.
+- The ABI backend asks the CPU through the seams (`identity()`,
+  `user_selectors()`); the lint runs its instruction, `backend` and
+  `facade` rules there, so a backend module or an instruction in it fails.
+- The lint's `facade` rule counts reach-through the facade (below); its
+  `usercopy` rule keeps S6's raw user accessors to `user_ptr`.
+- User memory moves through `arch::aspace`'s accessors (S6's
+  `copy_in`/`copy_out`); `user_ptr` keeps the checks.
 - The trap contract holds on a CPU whose return register is arg0, and its
   ring-3 round trip is built for x86-64 only.
 - The thread pointer's contract is written down (`arch/x86_64/tls.rs`).
@@ -591,6 +597,20 @@ Assigned to later stages (the plan's table says how):
   scale; an opaque S9 `Headers`.
 - A port (A6 and later): a backend whose user code writes its thread
   pointer saves it at switch-out.
+
+Left as they are, on purpose:
+
+- `task/harness_frames.rs` (a suite hook) parks a task's user pc through
+  `arch::linux::set_parked_user_pc`, one `facade` hit in the baseline; it
+  goes with `arch::linux` in A7.
+- The suite builds only for x86-64 still: `mod x86` and the arch contract's
+  ring-3 round trip are gated, but `fault_suite.rs`, `signal_suite/mod.rs`,
+  `linux_compat_suite/execmem.rs`, `smp_sched_suite/{scaling,stress}.rs`
+  and `task_suite/mod.rs` name `tests::x86` unconditionally. WA1 splits the
+  suite, and gates or moves them then.
+- `fpu::MIN_IMAGE` equals x86's `LEGACY_SIZE` by design: it is the neutral
+  name of the smallest FP image a frame may point at, which another CPU
+  sets to its own.
 
 ## What the review changed in behaviour
 
@@ -615,6 +635,11 @@ import path changed). What differs in the code:
   the same GDT selectors.
 - An unhandled restart returns what the rewound frame holds (`frame.ret()`),
   which on x86-64 is the number the old code returned.
+- User memory moves through `arch::aspace`'s `read_user`, `write_user`,
+  `copy_from_user`, `copy_to_user` and `with_user_bytes(_mut)`, after
+  `user_ptr`'s unchanged checks: the same loads, stores and copies, but
+  the piece-copy loop is now inlined into `try_copy_from` and
+  `try_read_vec` where it was one outlined function (the perf A/B below).
 - `time::calibrate` was left as it is: it times 11,932 PIT counts (about
   10 ms), `platform::pit::count_window` 50 ms, so calling that would change
   the calibration and the boot time.

@@ -56,3 +56,8 @@ pub(in crate::tests) fn page_fault_frame(
     frame[rip_index(Fault::GeneralProtection) - 1] = crate::arch::aspace::entry::code(fault);
     Ok((frame, stack))
 }
+
+/// The page-fault frame from [`page_fault_frame`] as the gate hands it.
+pub(in crate::tests) fn page_fault_trap(frame: &mut [u64]) -> TrapFrame {
+    trap_frame(Fault::GeneralProtection, frame)
+}

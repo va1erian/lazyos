@@ -11,10 +11,6 @@ macro_rules! cpu_name {
     };
 }
 
-/// The CPU's name as the psABI spells it.
-#[allow(dead_code)] // the refusal below is built from the same text
-pub const NAME: &str = cpu_name!();
-
 /// `e_machine` of the programs this CPU runs (`EM_X86_64`), native and
 /// Linux alike (`process::elfhdr`).
 pub const ELF_MACHINE: u16 = 0x3e;
