@@ -9,7 +9,7 @@ pub fn register_kernel() {
     tasks[KERNEL_TASK] = Some(Task {
         name: "kernel",
         kind: Kind::Native,
-        aspace: mem::active_space(),
+        aspace: mem::boot_space(),
         kstack_top: 0,
         kstack: None,
         rsp: 0,

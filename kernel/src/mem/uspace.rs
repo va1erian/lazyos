@@ -135,20 +135,25 @@ pub fn leaf_pte_for_test(space: AddressSpace, va: u64) -> Option<*mut u64> {
 /// Switch the active address space.
 pub fn switch_to(space: AddressSpace) {
     let table = space.root();
-    // Safety: `table` is a valid PML4 whose kernel entries match the current one.
-    unsafe {
-        Cr3::write(
-            PhysFrame::containing_address(table.into()),
-            x86_64::registers::control::Cr3Flags::empty(),
-        );
-    }
-    // Published after the write: a CPU whose published table is no longer
-    // `T` has left `T`, and (no PCID) its cached walks of `T` with it, which
-    // is what lets `free_user_table` check no other CPU still runs on a
-    // table it frees.
-    crate::arch::cpu::local()
-        .cr3
-        .store(table.as_u64(), core::sync::atomic::Ordering::Release);
+    // With interrupts off from the write to the store, no handler on this
+    // CPU sees the new table with the old space published, the one
+    // `active_space` returns.
+    crate::arch::irq::without(|| {
+        // Safety: `table` is a valid PML4 whose kernel entries match the current one.
+        unsafe {
+            Cr3::write(
+                PhysFrame::containing_address(table.into()),
+                x86_64::registers::control::Cr3Flags::empty(),
+            );
+        }
+        // Published after the write: a CPU whose published space is no
+        // longer `S` has left `S`, and (no PCID) its cached walks of `S`
+        // with it, which is what lets `free_user_table` check no other CPU
+        // still runs on a space it frees.
+        crate::arch::cpu::local()
+            .space
+            .store(space.raw(), core::sync::atomic::Ordering::Release);
+    });
 }
 
 // Copy-on-write: a software bit in the (otherwise unused) page-table entry flags
@@ -225,7 +230,7 @@ pub fn free_user_table(space: AddressSpace) -> usize {
     // sound only while no other CPU runs on `table` (an idle CPU sits on
     // the boot table; docs/architecture/smp.md, "Dying address spaces").
     // A CPU still on it would walk freed frames: refuse loudly.
-    let others = crate::arch::smp::others_on_table(table.as_u64());
+    let others = crate::arch::smp::others_on(space);
     assert!(
         others == 0,
         "mem: freeing page table {:#x} while CPUs {others:#x} still run on it",

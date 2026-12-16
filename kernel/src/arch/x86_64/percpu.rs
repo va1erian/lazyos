@@ -74,10 +74,12 @@ pub struct Cpu {
     /// `usize::MAX` sentinels of the old `preempt` statics survive the move;
     /// read with `task::current()`).
     pub current: AtomicU64,
-    /// The page table this CPU last loaded into `CR3` (`mem::switch_to`
-    /// publishes it after the write), so `free_user_table` can prove no
-    /// other CPU still runs on a table it frees (0: not known yet).
-    pub cr3: AtomicU64,
+    /// The address space this CPU runs (`AddressSpace::raw`): published by
+    /// `mem::switch_to` after it loads the table, and by `mem::init` for the
+    /// boot CPU (0 before). `mem::active_space` reads it, and
+    /// `free_user_table` proves with it that no other CPU still runs on a
+    /// space it frees.
+    pub space: AtomicU64,
     /// Set while this CPU halts with interrupts on after dropping the entry
     /// lock (`sync::entry::halt`): the one ring-0 context that runs without
     /// the hold, so the first gate that interrupts it takes the lock (and
@@ -122,7 +124,7 @@ impl Cpu {
         apic_id: AtomicU32::new(0),
         online: AtomicBool::new(false),
         current: AtomicU64::new(0),
-        cr3: AtomicU64::new(0),
+        space: AtomicU64::new(0),
         entry_halt: AtomicBool::new(false),
         preempt: PreemptState::ZERO,
         irqoff: IrqOffSpan::ZERO,

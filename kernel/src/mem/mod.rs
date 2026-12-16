@@ -152,9 +152,24 @@ pub fn kernel_table() -> PhysAddr {
     frame.start_address().into()
 }
 
-/// The address space active on this CPU: the table [`kernel_table`] reads.
+/// The address space active on this CPU: the handle [`switch_to`] (or, on
+/// the boot CPU, [`init`]) published, never one rebuilt from the table
+/// register, so it carries the space's identity and not only its root.
 pub fn active_space() -> AddressSpace {
-    AddressSpace::from_root(kernel_table())
+    let space = AddressSpace::from_raw(
+        crate::arch::cpu::local()
+            .space
+            .load(core::sync::atomic::Ordering::Acquire),
+    );
+    // The published space and the loaded table must agree: a table loaded
+    // by anything but `switch_to` would leave them apart.
+    #[cfg(lazyos_tests)]
+    assert_eq!(
+        space.root(),
+        kernel_table(),
+        "mem: published space is stale"
+    );
+    space
 }
 
 /// Initialise frame allocation and the kernel heap.
@@ -289,6 +304,10 @@ pub fn init(boot_info: &'static mut BootInfo) {
     let (pml4, _) = Cr3::read();
     KERNEL_PML4.store(pml4.start_address().as_u64(), Ordering::Relaxed);
     crate::arch::layout::check_kernel_table(pml4.start_address().into());
+    // The boot CPU runs on the boot table without a `switch_to`: publish it.
+    crate::arch::cpu::local()
+        .space
+        .store(boot_space().raw(), Ordering::Release);
 
     // Map the initial kernel heap; it grows on demand from here.
     let initial = crate::limits::heap_initial_bytes(ram);

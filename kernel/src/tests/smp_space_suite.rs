@@ -171,12 +171,12 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
     if aps.is_empty() {
         return Ok(());
     }
-    let boot = crate::mem::boot_table().as_u64();
+    let boot = crate::mem::boot_space().raw();
     for &ap in &aps {
-        let cr3 = cpu::area(ap).map_or(0, |c| c.cr3.load(Ordering::Acquire));
+        let space = cpu::area(ap).map_or(0, |c| c.space.load(Ordering::Acquire));
         check!(
-            cr3 == boot,
-            "idle AP {ap} sits on {cr3:#x}, not the boot table"
+            space == boot,
+            "idle AP {ap} sits on {space:#x}, not the boot space"
         );
     }
     let mask = aps.iter().fold(0u64, |m, &ap| m | 1 << ap);
@@ -190,9 +190,9 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
         let table = crate::mem::new_user_table().ok_or("new_user_table failed")?;
         crate::process::map_range(table, VA, VA + 4096)?;
         enter_and_read(&aps, table, VA)?;
-        let on = smp::others_on_table(table.raw());
+        let on = smp::others_on(table);
         let left = leave_all(&aps);
-        let after = smp::others_on_table(table.raw());
+        let after = smp::others_on(table);
         check!(
             left,
             "round {round}: an AP did not leave the table (kept, not freed)"
