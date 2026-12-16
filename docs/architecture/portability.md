@@ -498,6 +498,51 @@ bytes. What differs in the code:
 - `syscalls.abi` gained the `cpu` section; `abi_freeze.rs` skips it, and
   CI's base-branch step runs `abi_convention.rs` too.
 
+## Review of A0 to A5
+
+A review of the first six stages against the plan found places where a
+seam was x86 in disguise or where two ways of doing one thing were left.
+Fixed on the branch that followed it:
+
+- The CPU's psABI is `arch::psabi` (ELF machine, red zone, stack alignment
+  and call bias, `MINSIGSTKSZ`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`, and
+  the signal frame's placement reads them instead of x86 literals.
+- The neutral signal tests no longer name the x86 frame's byte offsets
+  (`abi::lf`, now re-exported to the suite only); the x86-only checks moved
+  to `tests/x86_64/signal_frame.rs` with the same case names and order.
+- A contract suite for the ABI backend (`arch_contract/abi.rs`).
+- `enter_handler` and `FrameResult` carry the handler's return address; an
+  unhandled restart returns what the rewound frame holds, and
+  `restart_syscall` says what a CPU whose return register is arg0 must do.
+- Fault and exception delivery take neutral values (`mem::aspace::Fault`;
+  a signal, code and address); the x86 exception classes are the backend's.
+- The entry lock takes the mode, not a selector; the suite's hooks follow.
+- The tick count lives in `task`, `tsc_ns` is gone, the tick polls the
+  machine through `platform::tick_poll()`.
+- One name for each thing: the `sanitize_rflags` and `is_user_addr`
+  aliases, the `signal::UserContext` re-export and three page literals are
+  gone; `O_DIRECTORY` is the ABI backend's.
+- The ABI backend asks the CPU through the facade (`identity()`,
+  `user_selectors()`), and the lint keeps it from doing otherwise.
+- The trap contract holds on a CPU whose return register is arg0, and its
+  ring-3 round trip is built for x86-64 only.
+- The thread pointer's contract is written down (`arch/x86_64/tls.rs`).
+
+Assigned to later stages (the plan's table says how):
+
+- A6: a deadline and tick timer seam; `platform::power` for reset and
+  power-off; the i8042 probe in `platform::init`.
+- A7: `AddressSpace` opaque in fact, with `flush(space, range, targets)`;
+  the per-CPU state types out of the backend; `arch::linux` folded into a
+  gate-neutral `arch::trap::syscall`; `pagewalk.rs` on the `aspace` walk.
+- A8: the native signal frame's register dump in a backend; `UserContext`'s
+  fields private to `arch` and the ABI backends.
+- WA0b: `UserAddr` in the seam signatures.
+- WA1: the capability constants of rule 2; the S6 soak at the plan's
+  scale; an opaque S9 `Headers`.
+- A port (A6 and later): a backend whose user code writes its thread
+  pointer saves it at switch-out.
+
 ## What the review changed in behaviour
 
 Nothing is meant to; the golden tests of A5 kept their expected bytes (one
