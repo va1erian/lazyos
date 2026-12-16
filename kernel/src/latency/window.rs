@@ -64,6 +64,7 @@ pub fn disarm() {
 
 /// A span with interrupts off began at `now` (`irqoff`): the next window is
 /// due one window period later.
+#[inline]
 pub fn restart(now: u64) {
     cpu::local().window.last.store(now, Ordering::Relaxed);
 }
@@ -159,6 +160,7 @@ pub fn is_open() -> bool {
 /// tick handler (on x86-64 `window_tick`, which `timer_isr` calls instead of
 /// `schedule`): `periods` timer periods for this CPU's accounting, charged
 /// to the running task at the next scheduler entry ([`take_uncharged`]).
+#[inline]
 pub fn count_tick(periods: u64) {
     let window = &cpu::local().window;
     window.window_ticks.fetch_add(periods, Ordering::Relaxed);
@@ -177,6 +179,7 @@ pub fn add_uncharged_for_test(ticks: u64) {
 
 /// Ticks taken inside windows since the previous call, for the scheduler to
 /// charge to the task that was running them.
+#[inline]
 pub fn take_uncharged() -> u64 {
     let cpu = cpu::local();
     if cpu.window.uncharged.load(Ordering::Relaxed) == 0 {
