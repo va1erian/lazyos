@@ -19,7 +19,9 @@ pub(crate) const FRAME_SIZE: u64 = 512;
 pub(crate) const SIGRETURN_SP_OFFSET: u64 = 8;
 
 /// Offsets inside the frame. `mcontext` is the kernel `struct sigcontext`
-/// musl also uses (`mcontext_t`).
+/// musl also uses (`mcontext_t`). Private to this backend: only a test
+/// kernel re-exports it, for the x86-64 suites (`tests/x86_64/`); neutral
+/// code reads a frame through [`decode`] and [`fpstate_pointer`].
 pub(crate) mod lf {
     // ucontext_t starts after `pretcode`.
     pub const UC_FLAGS: u64 = 8;

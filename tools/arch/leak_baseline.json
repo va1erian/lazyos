@@ -61,7 +61,6 @@
  "kernel/src/tests/nvme_suite.rs": 2,
  "kernel/src/tests/registry_suite/mod.rs": 1,
  "kernel/src/tests/signal_suite/hardening.rs": 8,
- "kernel/src/tests/signal_suite/sweep_space.rs": 18,
  "kernel/src/tests/smp_ipi_suite.rs": 1,
  "kernel/src/tests/smp_space_suite.rs": 6,
  "kernel/src/tests/smp_suite.rs": 2,

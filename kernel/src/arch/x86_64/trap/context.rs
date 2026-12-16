@@ -57,6 +57,39 @@ pub struct UserContext {
 }
 
 impl UserContext {
+    /// A context whose every register holds a different value derived from
+    /// `seed` (test kernels): a round trip through a frame must put each
+    /// register back in its own place, which equal values would not show.
+    #[cfg(lazyos_tests)]
+    pub fn pattern(seed: u64) -> Self {
+        let mut words = [0u64; 18];
+        for (index, word) in (1u64..).zip(words.iter_mut()) {
+            *word = seed.wrapping_add(index.wrapping_mul(0x0101_0101_0101_0101));
+        }
+        let [r15, r14, r13, r12, r11, r10, r9, r8, rbp, rdi, rsi, rdx, rcx, rbx, rax, rip, rsp, rflags] =
+            words;
+        Self {
+            r15,
+            r14,
+            r13,
+            r12,
+            r11,
+            r10,
+            r9,
+            r8,
+            rbp,
+            rdi,
+            rsi,
+            rdx,
+            rcx,
+            rbx,
+            rax,
+            rip,
+            rsp,
+            rflags,
+        }
+    }
+
     /// The instruction the thread resumes at.
     #[inline]
     pub fn pc(&self) -> u64 {

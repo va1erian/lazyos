@@ -35,7 +35,7 @@ mod killwatch;
 mod linux_abi;
 mod native_kill;
 mod suspend;
-mod sweep_space;
+pub(in crate::tests) mod sweep_space;
 mod wait_interrupt;
 
 pub(super) use delivery::*;
@@ -52,6 +52,7 @@ pub(super) use sweep_space::*;
 pub(super) use wait_interrupt::*;
 // The FP image cases are the backend's (`tests/x86_64`), run here in order.
 pub(super) use super::x86::signal_fpstate::*;
+pub(super) use super::x86::signal_frame::sweep_fpstate_follows_task;
 pub(super) use super::x86::signal_xstate::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
