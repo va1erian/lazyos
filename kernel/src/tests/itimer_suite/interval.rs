@@ -201,8 +201,8 @@ pub fn not_inherited() -> Result<(), String> {
 pub fn exec_semantics() -> Result<(), String> {
     fresh()?;
     let (old, new) = (
-        crate::mem::AddressSpace::from_raw(0x1000),
-        crate::mem::AddressSpace::from_raw(0x2000),
+        crate::mem::AddressSpace::from_raw(1),
+        crate::mem::AddressSpace::from_raw(2),
     );
     itimer::set_interval(old, 1, Caller::KERNEL, Kind::Real, now(), 5 * NS, 0)
         .map_err(|e| format!("{e:?}"))?;

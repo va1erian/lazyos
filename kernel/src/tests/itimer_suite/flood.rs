@@ -158,7 +158,7 @@ pub fn pools() -> Result<(), String> {
     for space in 0..spaces {
         for _ in 0..per {
             itimer::create(
-                crate::mem::AddressSpace::from_raw(0x100_0000 + space as u64 * 0x1000),
+                crate::mem::AddressSpace::from_raw(1 + space as u64),
                 1,
                 Caller::KERNEL,
                 Notify::Process,
@@ -171,7 +171,7 @@ pub fn pools() -> Result<(), String> {
     }
     check!(
         itimer::create(
-            crate::mem::AddressSpace::from_raw(0x200_0000),
+            crate::mem::AddressSpace::from_raw(u64::MAX),
             1,
             Caller::KERNEL,
             Notify::Process,
@@ -204,7 +204,7 @@ pub fn pools() -> Result<(), String> {
     for space in 0..2u64 {
         for _ in 0..per {
             itimer::create(
-                crate::mem::AddressSpace::from_raw(0x300_0000 + space * 0x1000),
+                crate::mem::AddressSpace::from_raw(u64::MAX - 10 + space),
                 1,
                 user,
                 Notify::Process,
@@ -216,7 +216,7 @@ pub fn pools() -> Result<(), String> {
         }
     }
     let third = itimer::create(
-        crate::mem::AddressSpace::from_raw(0x300_2000),
+        crate::mem::AddressSpace::from_raw(u64::MAX - 8),
         1,
         user,
         Notify::Process,
@@ -234,7 +234,7 @@ pub fn pools() -> Result<(), String> {
     };
     check!(
         itimer::create(
-            crate::mem::AddressSpace::from_raw(0x300_3000),
+            crate::mem::AddressSpace::from_raw(u64::MAX - 7),
             1,
             other,
             Notify::Process,

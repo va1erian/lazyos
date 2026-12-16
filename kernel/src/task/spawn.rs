@@ -385,6 +385,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
         mem::clone_user_table(aspace.root())
     }
     .ok_or("out of memory (fork)")?;
+    let child = AddressSpace::from_root(child_table);
     let top = stack.top();
     let rsp = build_thread_frame(top, &context, user_rsp.unwrap_or(context.rsp));
 
@@ -397,7 +398,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     tasks[index] = Some(Task {
         name: "fork",
         kind: Kind::Linux,
-        aspace: AddressSpace::from_root(child_table),
+        aspace: child,
         kstack_top: top,
         kstack: Some(stack),
         rsp,
@@ -431,18 +432,13 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     super::kick::place(&tasks, index);
     // POSIX `fork` inherits dispositions, the calling thread's blocked mask
     // and alternate stack; pending signals do not cross the fork.
-    signal::fork_inherit(
-        parent_index,
-        aspace,
-        index,
-        AddressSpace::from_root(child_table),
-    );
+    signal::fork_inherit(parent_index, aspace, index, child);
     drop(tasks);
 
     // The child's break and mmap cursor continue where the parent's are.
     if let Some(bump) = bump {
         set_bumps(Bump {
-            aspace: AddressSpace::from_root(child_table),
+            aspace: child,
             ..bump
         });
     }
