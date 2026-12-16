@@ -372,7 +372,7 @@ fn resolve_page_fault(rsp: u64) -> u64 {
     // SAFETY: as above; RIP is word 16, just before CS.
     let rip = unsafe { core::ptr::read_volatile((rsp + 16 * 8) as *const u64) };
     if let Ok(fault) = addr {
-        let table = crate::mem::kernel_table();
+        let table = crate::mem::active_space();
         // Every "handled" exit resumes the same instruction; a path that is
         // wrong about it livelocks the task, so each one is counted.
         let handled = |path| {

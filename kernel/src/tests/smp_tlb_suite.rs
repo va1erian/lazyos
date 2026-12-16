@@ -30,12 +30,12 @@ pub(super) fn online_aps() -> Vec<usize> {
 /// The AP's jobs. They run inside the IPI handler: no lock, no allocation,
 /// and every address they touch is mapped when they run.
 pub(super) fn job_enter(table: u64) -> u64 {
-    crate::mem::switch_to(crate::mem::PhysAddr::new(table));
+    crate::mem::switch_to(crate::mem::AddressSpace::from_raw(table));
     0
 }
 
 pub(super) fn job_leave(_: u64) -> u64 {
-    crate::mem::switch_to(crate::mem::boot_table());
+    crate::mem::switch_to(crate::mem::AddressSpace::from_root(crate::mem::boot_table()));
     0
 }
 
@@ -55,7 +55,7 @@ pub(super) fn user_flags() -> x86_64::structures::paging::PageTableFlags {
     crate::mem::prot_flags(Prot::READ | Prot::WRITE)
 }
 
-pub(super) fn pte(table: crate::mem::PhysAddr, va: u64) -> Result<u64, String> {
+pub(super) fn pte(table: crate::mem::AddressSpace, va: u64) -> Result<u64, String> {
     raw_entry(table, va).ok_or_else(|| format!("{va:#x} is not mapped"))
 }
 
@@ -63,12 +63,12 @@ pub(super) fn pte(table: crate::mem::PhysAddr, va: u64) -> Result<u64, String> {
 /// translation); returns what they read.
 pub(super) fn enter_and_read(
     aps: &[usize],
-    table: crate::mem::PhysAddr,
+    table: crate::mem::AddressSpace,
     va: u64,
 ) -> Result<Vec<u64>, String> {
     let mut seen = Vec::new();
     for &ap in aps {
-        smp::run_on(ap, job_enter, table.as_u64()).ok_or("an AP never ran the enter job")?;
+        smp::run_on(ap, job_enter, table.raw()).ok_or("an AP never ran the enter job")?;
         seen.push(smp::run_on(ap, job_read, va).ok_or("an AP never ran the read job")?);
     }
     Ok(seen)
@@ -90,7 +90,7 @@ pub(super) fn leave_all(aps: &[usize]) -> bool {
 
 /// [`leave_all`] and then free `table`, or keep it (and say so) when an AP
 /// could not be taken off it.
-pub(super) fn release(aps: &[usize], table: crate::mem::PhysAddr) -> Result<(), String> {
+pub(super) fn release(aps: &[usize], table: crate::mem::AddressSpace) -> Result<(), String> {
     if leave_all(aps) {
         crate::mem::free_user_table(table);
         Ok(())

@@ -75,8 +75,8 @@ extern "C" fn execer() -> ! {
                 // As `sys_execve`: the new table is live before the old one
                 // can be let go.
                 crate::mem::switch_to(table);
-                task::set_aspace(crate::mem::AddressSpace::from_root(table));
-                NEW_TABLE.store(table.as_u64(), Ordering::Release);
+                task::set_aspace(table);
+                NEW_TABLE.store(table.raw(), Ordering::Release);
                 1
             }
             None => 3,
@@ -126,7 +126,7 @@ fn exec_round(
 ) -> Result<(), String> {
     let round = DONE.load(Ordering::Acquire) + 1;
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    let aspace = crate::mem::AddressSpace::from_root(table);
+    let aspace = table;
     let exec = thread(execer)?;
     // The threads that sleep in the kernel when the exec begins.
     let mut sleepers = Vec::new();
@@ -291,7 +291,7 @@ pub fn exec_loses_to_a_kill_while_waiting() -> Result<(), String> {
     let parent = setup()?;
     let round = DONE.load(Ordering::Acquire) + 1;
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    let aspace = crate::mem::AddressSpace::from_root(table);
+    let aspace = table;
     HOLD.store(true, Ordering::Release);
     let exec = thread(execer)?;
     let slow = task::kthread::spawn_kernel_thread("exec-slow", stubborn, PriorityClass::Background)

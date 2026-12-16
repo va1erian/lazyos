@@ -39,8 +39,8 @@ static MMIO_VA: Mutex<Allocator> = Mutex::new(Allocator::new(MMIO_VA_BASE));
 
 /// The address space the current syscall runs in: a syscall executes on its
 /// caller's page tables, so the active table is the caller's.
-pub(super) fn current_table() -> PhysAddr {
-    crate::mem::kernel_table()
+pub(super) fn current_table() -> crate::mem::AddressSpace {
+    crate::mem::active_space()
 }
 
 /// Give a VA range back (teardown and rollback).
@@ -120,7 +120,7 @@ pub fn map_bar(r: &Resolved, index: u64) -> Result<u64, Errno> {
         return Err(ENOMEM);
     }
     let mapping = Mapping {
-        table: table.as_u64(),
+        table: table.raw(),
         va,
         phys: bar.base,
         pages,
@@ -159,7 +159,13 @@ fn msix_hole(r: &Resolved, index: u8) -> (u64, u64) {
 
 /// Map `pages` pages of `phys` at `va` except the `hole` (`(first, count)`).
 /// On failure nothing stays mapped.
-fn map_around(table: PhysAddr, va: u64, phys: u64, pages: u64, hole: (u64, u64)) -> bool {
+fn map_around(
+    table: crate::mem::AddressSpace,
+    va: u64,
+    phys: u64,
+    pages: u64,
+    hole: (u64, u64),
+) -> bool {
     let (first, count) = (hole.0.min(pages), hole.1);
     let after = first + count;
     if !mmio::map_mmio(table, va, phys, first) {

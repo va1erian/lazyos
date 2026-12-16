@@ -64,13 +64,11 @@ fn fresh() -> Result<(), String> {
 
 /// A child process with its own address space and an anonymous VMA of
 /// [`RANGE_PAGES`] at the returned base.
-fn victim() -> Result<(usize, PhysAddr, u64), String> {
+fn victim() -> Result<(usize, crate::mem::AddressSpace, u64), String> {
     let elf = service_suite::minimal_elf();
     let slot = task::spawn_linux_child("oomvictim", &elf, &["oomvictim"])
         .map_err(|error| format!("spawn: {error}"))?;
-    let table = task::harness::aspace(slot)
-        .ok_or("the child has no address space")?
-        .root();
+    let table = task::harness::aspace(slot).ok_or("the child has no address space")?;
     let base = process::linux::MMAP_BASE + 0x2000_0000;
     mem::vma::insert(
         table,
@@ -84,7 +82,7 @@ fn victim() -> Result<(usize, PhysAddr, u64), String> {
 
 /// Touch pages of the range, as the program would, until the handler's
 /// resolver gives up. Returns how many pages were backed and the answer.
-fn touch_until_refused(table: PhysAddr, base: u64) -> (u64, mem::Resolve) {
+fn touch_until_refused(table: crate::mem::AddressSpace, base: u64) -> (u64, mem::Resolve) {
     for page in 0..RANGE_PAGES {
         let answer = mem::demand_resolve(
             table,

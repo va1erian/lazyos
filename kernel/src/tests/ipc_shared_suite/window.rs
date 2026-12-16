@@ -7,15 +7,15 @@
 use super::*;
 
 /// Run as `slot`, on its own page tables.
-fn enter(slot: usize) -> Result<PhysAddr, String> {
+fn enter(slot: usize) -> Result<crate::mem::AddressSpace, String> {
     let table = task::harness::aspace(slot).ok_or("the task has no address space")?;
     task::harness::switch_current(slot);
-    mem::switch_to(table.root());
-    Ok(table.root())
+    mem::switch_to(table);
+    Ok(table)
 }
 
 /// Back on the kernel task and its table.
-fn leave(kernel: PhysAddr) {
+fn leave(kernel: crate::mem::AddressSpace) {
     mem::switch_to(kernel);
     task::harness::switch_current(task::KERNEL_TASK);
 }
@@ -33,7 +33,7 @@ fn kill(slot: usize, parent: usize) -> Result<(), String> {
 /// address, and neither does the kernel's table.
 pub fn buffer_window_private_per_address_space() -> Result<(), String> {
     fresh()?;
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     let parent = task::spawn_fork().map_err(String::from)?;
     let parent_table = enter(parent)?;
     let handle = shared::create(4096).map_err(buffer_reason)?;
@@ -45,9 +45,7 @@ pub fn buffer_window_private_per_address_space() -> Result<(), String> {
         "the creator's own table has no leaf for its buffer"
     );
     let child = task::spawn_fork().map_err(String::from)?;
-    let child_table = task::harness::aspace(child)
-        .ok_or("the child has no table")?
-        .root();
+    let child_table = task::harness::aspace(child).ok_or("the child has no table")?;
     check!(
         mem::pte_chain(child_table, va)[0] == 0,
         "a spawned child inherited its parent's shared-buffer window: {:x?}",
@@ -67,7 +65,7 @@ pub fn buffer_window_private_per_address_space() -> Result<(), String> {
 /// them) give back every frame, page tables of the window included.
 pub fn buffer_window_freed_with_address_space() -> Result<(), String> {
     fresh()?;
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     let mut round = |close_first: bool| -> Result<(), String> {
         let slot = task::spawn_fork().map_err(String::from)?;
         enter(slot)?;

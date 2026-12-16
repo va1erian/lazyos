@@ -50,7 +50,7 @@ pub fn spawn_kernel_thread(
     tasks[index] = Some(Task {
         name,
         kind: Kind::Native,
-        aspace: mem::kernel_space(),
+        aspace: mem::active_space(),
         kstack_top: top,
         kstack: Some(stack),
         rsp: base,

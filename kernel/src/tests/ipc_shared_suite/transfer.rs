@@ -73,7 +73,7 @@ pub fn buffer_handle_transfer_rights() -> Result<(), String> {
     // The receiver owns a mapping of the very same frames.
     let receiver_va = shared::map(buffer_handle).map_err(buffer_reason)?;
     check!(
-        raw_entry(mem::kernel_table(), receiver_va).is_some(),
+        raw_entry(mem::active_space(), receiver_va).is_some(),
         "the receiver's mapping is missing"
     );
 
@@ -174,7 +174,7 @@ pub fn buffer_zero_copy_handoff() -> Result<(), String> {
     let mut creator_frames = Vec::new();
     for page in 0..2u64 {
         creator_frames.push(
-            frame_of(mem::kernel_table(), creator_va + page * 4096)
+            frame_of(mem::active_space(), creator_va + page * 4096)
                 .map_err(|error| format!("creator page {page}: {error}"))?,
         );
         for offset in 0..4096usize {
@@ -204,7 +204,7 @@ pub fn buffer_zero_copy_handoff() -> Result<(), String> {
     // The creator's mapping is gone, so its virtual range may be recycled
     // for the receiver; what matters is the frames.
     for (page, expected) in creator_frames.iter().enumerate() {
-        let actual = frame_of(mem::kernel_table(), receiver_va + page as u64 * 4096)
+        let actual = frame_of(mem::active_space(), receiver_va + page as u64 * 4096)
             .map_err(|error| format!("receiver page {page}: {error}"))?;
         check!(
             actual == *expected,

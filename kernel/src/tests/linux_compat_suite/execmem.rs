@@ -96,7 +96,7 @@ pub(super) fn call(addr: u64) -> u32 {
 }
 
 pub(super) fn pte(addr: u64) -> Result<u64, String> {
-    raw_entry(crate::mem::kernel_table(), addr).ok_or_else(|| format!("{addr:#x} is not present"))
+    raw_entry(crate::mem::active_space(), addr).ok_or_else(|| format!("{addr:#x} is not present"))
 }
 
 /// The PTE says: executable, writable.
@@ -106,13 +106,13 @@ pub(super) fn rights(addr: u64) -> Result<(bool, bool), String> {
 }
 
 pub(super) fn prot_of(addr: u64) -> Option<Prot> {
-    crate::mem::vma::find(crate::mem::kernel_table(), addr).map(|vma| vma.prot)
+    crate::mem::vma::find(crate::mem::active_space(), addr).map(|vma| vma.prot)
 }
 
 /// VMA bytes and resident user pages, to compare after a test (page-table
 /// frames stay behind by design, so the free-frame count is not stable).
 pub(super) fn footprint() -> (u64, usize) {
-    crate::mem::vma_stats(crate::mem::kernel_table())
+    crate::mem::vma_stats(crate::mem::active_space())
 }
 
 /// `mmap(RW)`, write code, `mprotect(RX)`, call it, `mprotect(RW)`, patch,
@@ -185,7 +185,7 @@ pub fn execmem_rwx_page() -> Result<(), String> {
 /// executable that was not asked to be.
 pub fn execmem_prot_bits_map_to_pte() -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let before = footprint();
     for prot in 0..8u64 {
         let page = mmap_prot(PAGE_SIZE, prot)?;
@@ -216,7 +216,7 @@ pub fn execmem_prot_bits_map_to_pte() -> Result<(), String> {
 /// an access error again.
 pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let page = mmap_prot(PAGE_SIZE, RW)?;
     // First touch of an untouched RW page by a *fetch* only materializes a
     // non-executable page; the retried fetch then faults on NX.
@@ -287,7 +287,7 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
     let none = mmap_prot(PAGE_SIZE, 0)?;
     let hole = process::linux::MMAP_BASE + 0x2000_0000;
     check!(
-        crate::mem::vma::find(crate::mem::kernel_table(), hole).is_none(),
+        crate::mem::vma::find(crate::mem::active_space(), hole).is_none(),
         "the probe address is mapped"
     );
     let user = 0x4;
@@ -353,7 +353,7 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
 /// VMAs on page boundaries and sets the PTE bits of exactly those pages.
 pub fn execmem_mprotect_splits_vmas() -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let before = footprint();
     let base = mmap_prot(4 * PAGE_SIZE, RW)?;
     for i in 0..4 {

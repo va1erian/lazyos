@@ -184,12 +184,10 @@ pub fn teardown_releases_fabric_state() -> Result<(), String> {
     let fabric_before = crate::ipc::stats::snapshot();
     let handles_before = quota::usage(0, Resource::Handles);
     let kernel_mem_before = quota::usage(0, Resource::KernelMemory);
-    let kernel_table = mem::kernel_table();
+    let kernel_table = mem::active_space();
 
     let child = task::spawn_fork().map_err(to_string)?;
-    let child_table = task::harness::aspace(child)
-        .ok_or("the child has no address space")?
-        .root();
+    let child_table = task::harness::aspace(child).ok_or("the child has no address space")?;
 
     // As the child: a channel pair and a mapped shared buffer, created
     // inside the child's own address space.
@@ -295,10 +293,10 @@ pub fn soak_teardown_generations() -> Result<(), String> {
     fresh()?;
     let frames_before = mem::frame_stats().live();
     let fabric_before = crate::ipc::stats::snapshot();
-    let kernel_table = mem::kernel_table();
+    let kernel_table = mem::active_space();
     for round in 0..48u64 {
         let child = task::spawn_fork().map_err(to_string)?;
-        let table = task::harness::aspace(child).ok_or("no child table")?.root();
+        let table = task::harness::aspace(child).ok_or("no child table")?;
         task::harness::switch_current(child);
         mem::switch_to(table);
         for _ in 0..3 {

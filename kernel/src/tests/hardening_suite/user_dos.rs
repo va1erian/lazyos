@@ -29,7 +29,7 @@ const FAST_NS: u64 = 5_000_000_000;
 
 /// Whether `va` has a present leaf (MMIO leaves included, which
 /// `resident_pages` does not count).
-fn mapped(table: crate::mem::PhysAddr, va: u64) -> bool {
+fn mapped(table: crate::mem::AddressSpace, va: u64) -> bool {
     mem::pte_chain(table, va)[3] & mem::pte::PRESENT != 0
 }
 
@@ -229,7 +229,7 @@ pub fn huge_memory_ranges_return_fast() -> Result<(), String> {
         for &page in &touched {
             user_ptr::try_write::<u64>(page, 0x5eed).map_err(|_| format!("touch {page:#x}"))?;
         }
-        let table = mem::kernel_table();
+        let table = mem::active_space();
         check!(
             mem::resident_pages(table, MMAP_BASE, MMAP_LIMIT) == touched.len() as u64,
             "resident pages after touching"
@@ -294,7 +294,7 @@ pub fn mremap_is_bounded_by_the_mmap_area() -> Result<(), String> {
         let code = process::linux::dispatch_for_test(SYS_MUNMAP, moved, grown, 0);
         check!(code == 0, "munmap(moved) -> {code:#x}");
         check!(
-            mem::vma::find_range(mem::kernel_table(), MMAP_BASE, MMAP_LIMIT).is_empty(),
+            mem::vma::find_range(mem::active_space(), MMAP_BASE, MMAP_LIMIT).is_empty(),
             "the relocated mapping left a VMA behind"
         );
         Ok(())
@@ -306,7 +306,7 @@ pub fn mremap_is_bounded_by_the_mmap_area() -> Result<(), String> {
 pub fn unmap_range_skips_device_leaves() -> Result<(), String> {
     fresh()?;
     in_space(|| -> Result<(), String> {
-        let table = mem::kernel_table();
+        let table = mem::active_space();
         let va = MMAP_LIMIT + (1 << 20);
         let phys = 0xFD00_0000;
         check!(mem::mmio::map_mmio(table, va, phys, 4), "map_mmio failed");
@@ -332,7 +332,7 @@ pub fn unmap_range_skips_device_leaves() -> Result<(), String> {
 pub fn soak_sparse_huge_ranges() -> Result<(), String> {
     fresh()?;
     in_space(|| -> Result<(), String> {
-        let table = mem::kernel_table();
+        let table = mem::active_space();
         let _strict = Strict::on();
         let started = crate::arch::time::monotonic_ns();
         let mut state = 0x9e37_79b9_7f4a_7c15u64;

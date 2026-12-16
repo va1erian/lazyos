@@ -11,7 +11,8 @@ use super::*;
 /// The present user 4 KiB leaves of `table` in `[start, end)`: the pages
 /// [`unmap_range`] would clear there (shared copy-on-write pages count once
 /// per address space, like [`user_table_frame_count`]).
-pub fn resident_pages(table: PhysAddr, start: u64, end: u64) -> u64 {
+pub fn resident_pages(space: AddressSpace, start: u64, end: u64) -> u64 {
+    let table = space.root();
     let start = start & !(PAGE_SIZE - 1);
     let end = end.min(USER_TOP);
     if end <= start {
@@ -66,7 +67,8 @@ unsafe fn count_below(phys: u64, level: u8, base: u64, start: u64, end: u64) -> 
 /// charged for them too: touching one page in each 2 MiB of a huge reservation
 /// would otherwise pin a table frame per page for free. The tables stay until
 /// the address space dies, and so does their charge.
-pub fn missing_tables(table: PhysAddr, va: u64) -> u64 {
+pub fn missing_tables(space: AddressSpace, va: u64) -> u64 {
+    let table = space.root();
     let mut phys = table.as_u64();
     // Levels 4 (PML4) down to 2 (PD): the entry at `level` names the table of
     // `level - 1`; an absent one means every table below it is absent too.

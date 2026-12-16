@@ -166,7 +166,7 @@ extern "C" fn ap_entry() -> ! {
     }
     // Only now leave the trampoline's page table for the boot table (the
     // machine-wide kernel half): the early table is unmapped after this.
-    mem::switch_to(mem::boot_table());
+    mem::switch_to(mem::AddressSpace::from_root(mem::boot_table()));
     // Without the serial lock: if the BSP's timeout INIT stopped this CPU
     // inside a locked print, the BSP's next print would deadlock.
     {

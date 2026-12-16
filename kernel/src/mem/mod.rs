@@ -137,7 +137,7 @@ pub fn heap_stats() -> HeapStats {
 /// table, and used by tests.
 #[allow(dead_code)]
 pub fn map_page(virt: VirtAddr, phys: PhysAddr, flags: PageTableFlags) -> bool {
-    map_page_in(kernel_table(), virt, phys, flags)
+    map_page_in(active_space(), virt, phys, flags)
 }
 
 /// Physical frame of the currently active (kernel) page table.
@@ -146,9 +146,8 @@ pub fn kernel_table() -> PhysAddr {
     frame.start_address().into()
 }
 
-/// The address space a kernel task runs in: the active table's, as
-/// [`kernel_table`] reads it.
-pub fn kernel_space() -> AddressSpace {
+/// The address space active on this CPU: the table [`kernel_table`] reads.
+pub fn active_space() -> AddressSpace {
     AddressSpace::from_root(kernel_table())
 }
 
@@ -299,7 +298,7 @@ pub fn init(boot_info: &'static mut BootInfo) {
 /// heap). Stops at the first failure and returns how many pages it mapped.
 /// The caller owns `[start, start + pages * 4 KiB)` and nothing else maps it.
 pub(crate) fn map_kernel_range(start: u64, pages: u64) -> u64 {
-    let table = PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed));
+    let table = AddressSpace::from_root(PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed)));
     let flags = PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::NO_EXECUTE;
     for index in 0..pages {
         let Some(frame) = alloc_frame() else {

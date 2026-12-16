@@ -92,7 +92,7 @@ fn unmap_all(claim: &Claim, live_table: AddressSpace) -> u64 {
     for mapping in claim.maps.iter().flatten() {
         if mapping.table == live_table.raw() {
             mmio::unmap_mmio(
-                PhysAddr::new(mapping.table),
+                crate::mem::AddressSpace::from_raw(mapping.table),
                 mapping.va,
                 mapping.phys,
                 mapping.pages,

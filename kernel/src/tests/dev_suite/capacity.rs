@@ -253,7 +253,7 @@ pub fn map_bar_above_4g() -> Result<(), String> {
         return Ok(());
     }
     let frames_before = mem::frame_stats();
-    let table = task::harness::aspace(slot).ok_or("no table")?.root();
+    let table = task::harness::aspace(slot).ok_or("no table")?;
     for round in 0..200 {
         let handle = expect_ok(claim_plain(dev), "claim")?;
         let va = expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map_bar above 4 GiB")?;

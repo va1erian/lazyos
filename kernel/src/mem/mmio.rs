@@ -8,6 +8,7 @@
 //! created uncached (`PCD|PWT`) so a register write is never reordered or
 //! combined in the cache.
 
+use crate::mem::AddressSpace;
 use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
 use x86_64::VirtAddr;
@@ -40,16 +41,16 @@ pub fn overlaps_ram(start: u64, end: u64) -> bool {
 
 /// Map `pages` pages of device memory at `phys` to `va` in `table`. On failure
 /// every page mapped so far is removed again, so the range is left clean.
-pub fn map_mmio(table: PhysAddr, va: u64, phys: u64, pages: u64) -> bool {
+pub fn map_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> bool {
     for page in 0..pages {
         let offset = page * PAGE_SIZE;
         if !map_page_in(
-            table,
+            space,
             VirtAddr::new(va + offset),
             PhysAddr::new(phys + offset),
             mmio_flags(),
         ) {
-            unmap_mmio(table, va, phys, page);
+            unmap_mmio(space, va, phys, page);
             return false;
         }
     }
@@ -62,7 +63,8 @@ pub fn map_mmio(table: PhysAddr, va: u64, phys: u64, pages: u64) -> bool {
 /// frame is cleared: if `table` was recycled for another address space since the
 /// mapping was made, a stray leaf at the same address is left alone. Returns
 /// how many leaves were cleared.
-pub fn unmap_mmio(table: PhysAddr, va: u64, phys: u64, pages: u64) -> u64 {
+pub fn unmap_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> u64 {
+    let table = space.root();
     let mut flush = super::tlb::Batch::new();
     let mut cleared = 0;
     for page in 0..pages {
@@ -237,7 +239,7 @@ fn map_kernel_with(phys: u64, len: u64, writable: bool) -> Result<u64, &'static 
     for page in 0..pages {
         let offset = page * PAGE_SIZE;
         if !map_page_in(
-            super::kernel_table(),
+            super::active_space(),
             VirtAddr::new(va + offset),
             PhysAddr::new(phys + offset),
             flags,

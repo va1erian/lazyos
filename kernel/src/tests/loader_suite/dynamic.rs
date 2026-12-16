@@ -73,7 +73,7 @@ fn install_lib(name: &str, elf: &[u8]) -> Result<(), String> {
 }
 
 /// Read a little-endian word of the new address space at `va`.
-fn word(table: PhysAddr, va: u64) -> Result<u64, String> {
+fn word(table: crate::mem::AddressSpace, va: u64) -> Result<u64, String> {
     let frame = frame_of(table, va & !(PAGE_SIZE - 1))?;
     let ptr = mem::phys_view(PhysAddr::new(frame), PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: the frame is mapped by the physical-memory window and `va` is
@@ -85,7 +85,7 @@ fn word(table: PhysAddr, va: u64) -> Result<u64, String> {
 }
 
 /// The auxiliary vector of the start stack at `rsp`, as `(type, value)`.
-fn auxv(table: PhysAddr, rsp: u64) -> Result<Vec<(u64, u64)>, String> {
+fn auxv(table: crate::mem::AddressSpace, rsp: u64) -> Result<Vec<(u64, u64)>, String> {
     let argc = word(table, rsp)?;
     let mut at = rsp + 8 * (argc + 1);
     while word(table, at)? != 0 {
@@ -107,7 +107,10 @@ fn aux(vector: &[(u64, u64)], kind: u64) -> Option<u64> {
     vector.iter().find(|(k, _)| *k == kind).map(|(_, v)| *v)
 }
 
-fn start(table: PhysAddr, elf: &[u8]) -> Result<crate::process::linux::Started, LoadError> {
+fn start(
+    table: crate::mem::AddressSpace,
+    elf: &[u8],
+) -> Result<crate::process::linux::Started, LoadError> {
     let argv = nul_terminated(&[b"prog"]);
     let envp = nul_terminated(&[b"A=1"]);
     load_image(table, elf, &argv, &envp, (1000, 1000), 0)

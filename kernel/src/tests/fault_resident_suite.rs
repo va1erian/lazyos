@@ -16,7 +16,7 @@ fn next(state: &mut u64) -> u64 {
 }
 
 fn soak_reads() -> Result<(), String> {
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     // Two pages of a mapping; only the first is ever made present.
     let base = crate::process::linux::MMAP_BASE + 0x4300_0000;
     mem::vma::insert(

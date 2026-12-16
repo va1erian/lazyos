@@ -28,7 +28,7 @@ const BASE: u64 = TEST_VA + 0x0100_0000;
 fn map(va: u64, prot: Prot) -> Result<(), String> {
     let frame = mem::alloc_zeroed_frame().ok_or("out of frames")?;
     if !mem::map_page_in(
-        mem::kernel_table(),
+        mem::active_space(),
         VirtAddr::new(va),
         frame,
         mem::prot_flags(prot),
@@ -40,7 +40,7 @@ fn map(va: u64, prot: Prot) -> Result<(), String> {
 }
 
 fn unmap(va: u64) {
-    mem::unmap_range(mem::kernel_table(), va, va + 4096);
+    mem::unmap_range(mem::active_space(), va, va + 4096);
 }
 
 fn classifies_by_page_tables() -> Result<(), String> {
@@ -94,7 +94,7 @@ fn cow_write_is_not_spurious() -> Result<(), String> {
         | PageTableFlags::USER_ACCESSIBLE
         | PageTableFlags::NO_EXECUTE
         | PageTableFlags::BIT_9;
-    if !mem::map_page_in(mem::kernel_table(), VirtAddr::new(va), frame, flags) {
+    if !mem::map_page_in(mem::active_space(), VirtAddr::new(va), frame, flags) {
         mem::free_frame(frame);
         return Err("could not map the COW-shaped page".into());
     }
@@ -120,7 +120,7 @@ fn classifier_soak() -> Result<(), String> {
         seed ^= seed << 17;
         seed
     };
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let result = (|| {
         for round in 0..20_000u32 {
             let index = (next() % PAGES) as usize;

@@ -80,7 +80,7 @@ pub fn schedattr_idle_ignores_nice() -> Result<(), String> {
 /// valid for `size = 4096`, and a buffer one byte too far in is `EFAULT`.
 pub fn schedattr_getattr_end_of_mapping() -> Result<(), String> {
     let base = crate::process::linux::MMAP_BASE + 0x4200_0000;
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     scoped(USER, || {
         vma::insert(
             table,

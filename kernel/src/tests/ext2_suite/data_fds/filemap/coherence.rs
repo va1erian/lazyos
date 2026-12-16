@@ -168,7 +168,7 @@ pub fn lost_fault_race_keeps_no_extra_reference() -> Result<(), String> {
     );
     fn winner_maps_the_page() {
         *mem::filemap::AFTER_FILE_READ.lock() = None;
-        let table = mem::kernel_table();
+        let table = mem::active_space();
         let _ = mem::demand_fault(table, BASE, PageFaultErrorCode::empty());
     }
     *mem::filemap::AFTER_FILE_READ.lock() = Some(winner_maps_the_page);
@@ -252,7 +252,7 @@ pub fn store_during_writeback_is_not_lost() -> Result<(), String> {
     space.store(BASE + 8, b"before")?;
     fn store_second() {
         *crate::fs::openfile::BEFORE_FLUSH.lock() = None;
-        let table = mem::kernel_table();
+        let table = mem::active_space();
         if raw_entry(table, BASE).is_some_and(|e| e & PTE_WRITABLE == 0) {
             assert!(mem::cow_fault(table, BASE), "write fault refused");
         }

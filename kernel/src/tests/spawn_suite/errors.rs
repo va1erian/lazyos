@@ -181,7 +181,7 @@ fn poke(va: u64, bytes: &[u8], room: u64) {
 /// Run `f` with [`SPACE`] mapped in a fresh, installed address space and
 /// pointer validation on, as a real call from a user task would.
 pub(super) fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     process::map_range(table, SPACE, SPACE_END).map_err(to_string)?;
     mem::switch_to(table);

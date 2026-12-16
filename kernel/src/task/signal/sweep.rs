@@ -146,7 +146,7 @@ pub fn deliver_on_resume(slot: usize) -> Option<SweepFinish> {
     if slot == KERNEL_TASK {
         return None;
     }
-    let active = crate::mem::kernel_space();
+    let active = crate::mem::active_space();
     let mut tasks = TASKS.lock();
     // Nearly every switch: nothing pending, so skip the frame inspection.
     let aspace = tasks[slot].as_ref()?.aspace;
@@ -292,11 +292,10 @@ unsafe fn frame_waits_for_file(
     let Some(low) = low else {
         return false;
     };
-    let table = aspace.root();
     let mut page = crate::mem::layout::page_down(low);
     while page < top {
-        if crate::mem::resident_pages(table, page, page + PAGE_SIZE) == 0
-            && crate::mem::vma::find(table, page).is_some_and(|vma| vma.kind.is_file_mapping())
+        if crate::mem::resident_pages(aspace, page, page + PAGE_SIZE) == 0
+            && crate::mem::vma::find(aspace, page).is_some_and(|vma| vma.kind.is_file_mapping())
         {
             return true;
         }

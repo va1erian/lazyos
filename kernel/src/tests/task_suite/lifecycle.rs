@@ -257,9 +257,7 @@ pub fn soak_thread_exit_generations() -> Result<(), String> {
     // One long-lived process whose threads churn: every exit must recycle
     // the slot and drop the task's own buffers.
     let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
-    let leader_aspace = task::harness::aspace(leader)
-        .ok_or("the leader has no address space")?
-        .root();
+    let leader_aspace = task::harness::aspace(leader).ok_or("the leader has no address space")?;
     process::map_range(leader_aspace, TEST_VA, TEST_VA + 4 * 4096)
         .map_err(|error| format!("leader map: {error}"))?;
     let steady_frames = mem::frame_stats().live();
@@ -314,9 +312,7 @@ pub fn soak_thread_exit_generations() -> Result<(), String> {
     for round in 0..GROUPS {
         task::harness::switch_current(task::KERNEL_TASK);
         let group = task::spawn_fork().map_err(|error| format!("group {round}: {error}"))?;
-        let group_aspace = task::harness::aspace(group)
-            .ok_or("the group has no address space")?
-            .root();
+        let group_aspace = task::harness::aspace(group).ok_or("the group has no address space")?;
         process::map_range(group_aspace, TEST_VA, TEST_VA + 4096)
             .map_err(|error| format!("group {round} map: {error}"))?;
         task::harness::switch_current(group);

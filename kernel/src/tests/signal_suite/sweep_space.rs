@@ -34,7 +34,7 @@ const STACK_TOP: u64 = STACK_PAGE + 4096;
 /// preempted at `rsp`, and `SIGUSR1` pending with a handler installed.
 struct Victim {
     slot: usize,
-    aspace: PhysAddr,
+    aspace: crate::mem::AddressSpace,
     /// Physical frame backing [`STACK_PAGE`] in this task's table.
     page: u64,
     rsp: u64,
@@ -43,9 +43,7 @@ struct Victim {
 fn victim(rsp: u64) -> Result<Victim, String> {
     // Forked from the kernel task: a fresh, empty user half.
     let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-    let aspace = task::harness::aspace(slot)
-        .ok_or("victim has no table")?
-        .root();
+    let aspace = task::harness::aspace(slot).ok_or("victim has no table")?;
     let pages = process::map_range(aspace, STACK_PAGE, STACK_TOP).map_err(to_string)?;
     let page = pages
         .first()
@@ -94,7 +92,7 @@ fn frames_in(page: u64) -> usize {
 /// Run one sweep with `active`'s table installed, as a tick that interrupted
 /// that task would, with real user-pointer validation on.
 fn sweep_with_active(active: &Victim) {
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     let trust = user_ptr::set_trust_kernel_pointers(false);
     mem::switch_to(active.aspace);
     task::harness::run_sweep();

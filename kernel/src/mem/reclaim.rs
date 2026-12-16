@@ -5,6 +5,7 @@
 //! leaks a page-table frame per range for a long-lived address space whose
 //! mappings come and go (shared buffers, issue #237).
 
+use crate::mem::AddressSpace;
 use crate::mem::PhysAddr;
 
 use super::free_frame;
@@ -26,7 +27,8 @@ unsafe fn is_empty(phys: PhysAddr) -> bool {
 /// named them. The PDPT (and PML4 entry) stay for the address space's next
 /// mapping; [`free_window_tables`] reaps the shared-buffer window's PDPT when
 /// the address space dies. Callers must have unmapped every leaf in the range.
-pub fn reclaim_empty_tables(table: PhysAddr, start: u64, end: u64) {
+pub fn reclaim_empty_tables(space: AddressSpace, start: u64, end: u64) {
+    let table = space.root();
     let mut block = start & !(PD_SPAN - 1);
     while block < end {
         // Safety: `table` is a live PML4 and each level is checked present

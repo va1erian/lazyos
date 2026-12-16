@@ -110,9 +110,7 @@ pub(super) fn spawn_hostile(rounds: u32, fault: bool) -> Result<Hostile, String>
 /// independent, mapped at `CODE`) from ring 3 when next scheduled.
 pub(super) fn spawn_user(code: &[u8]) -> Result<Hostile, String> {
     let slot = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
-    let aspace = task::harness::aspace(slot)
-        .ok_or("the task has no table")?
-        .root();
+    let aspace = task::harness::aspace(slot).ok_or("the task has no table")?;
     let pages = process::map_range_kind(
         aspace,
         CODE,

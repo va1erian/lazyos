@@ -18,7 +18,7 @@ const RESULT: u64 = SPACE + 0x100;
 /// Run `f` with a fresh user address space installed as CR3 and the block
 /// page mapped, then tear the space down.
 pub(crate) fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     process::map_range(table, SPACE, SPACE + 4096).map_err(to_string)?;
     mem::switch_to(table);

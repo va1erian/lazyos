@@ -35,7 +35,7 @@ const SPACE_PAGES: u64 = (if sysinfo::SIZE > task::introspect::TaskSnapshot::SIZ
 
 /// Run `f` with [`SPACE`] mapped into a fresh user address space.
 pub(super) fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
-    let kernel = mem::kernel_table();
+    let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
     process::map_range(table, SPACE, SPACE + SPACE_PAGES * 4096).map_err(to_string)?;
     mem::switch_to(table);

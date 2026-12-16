@@ -95,7 +95,7 @@ pub(super) fn release_address_space(aspace: AddressSpace) -> usize {
     signal::forget(aspace);
     super::itimer::forget(aspace);
     super::guard::forget(aspace);
-    mem::free_user_table(aspace.root())
+    mem::free_user_table(aspace)
 }
 
 /// Remove `slot` if it holds a finished task that no `wait4` can ever collect:
@@ -183,7 +183,7 @@ pub fn reclaim_pending() {
         // why the order matters).
         crate::ipc::teardown_task(slot, aspace, shared);
         if !shared {
-            let pages = mem::user_table_frame_count(aspace.root());
+            let pages = mem::user_table_frame_count(aspace);
             let released = release_address_space(aspace);
             let stats = mem::frame_stats();
             serial_println!(
@@ -438,7 +438,7 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
     // address space does.
     crate::ipc::teardown_task(index, aspace, shared);
     if !shared {
-        let pages = mem::user_table_frame_count(aspace.root());
+        let pages = mem::user_table_frame_count(aspace);
         let released = release_address_space(aspace);
         let stats = mem::frame_stats();
         serial_println!(

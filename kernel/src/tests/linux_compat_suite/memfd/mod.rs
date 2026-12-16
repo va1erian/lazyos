@@ -86,8 +86,8 @@ fn memfd_of(fd: u64) -> Result<Arc<Memfd>, String> {
 /// An address space the cases map into, entered with [`Space::enter`]; the
 /// boot table comes back, and the space is freed, when it drops.
 struct Space {
-    table: PhysAddr,
-    boot: PhysAddr,
+    table: crate::mem::AddressSpace,
+    boot: crate::mem::AddressSpace,
 }
 
 impl Space {
@@ -95,12 +95,12 @@ impl Space {
         let table = mem::new_user_table().ok_or("new_user_table failed")?;
         Ok(Space {
             table,
-            boot: mem::kernel_table(),
+            boot: mem::active_space(),
         })
     }
 
     /// A space made from this one (a `fork`), returning to the same boot table.
-    fn child(&self, table: PhysAddr) -> Space {
+    fn child(&self, table: crate::mem::AddressSpace) -> Space {
         Space {
             table,
             boot: self.boot,

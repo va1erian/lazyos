@@ -20,7 +20,6 @@
 
 use alloc::sync::Arc;
 
-use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
 use x86_64::VirtAddr;
 
@@ -31,6 +30,7 @@ use crate::task::{self, Fd};
 
 use super::errno::{err, EACCES, EBADF, EINVAL, ENODEV, ENOMEM, EOVERFLOW};
 use super::mem::Mapping;
+use crate::mem::AddressSpace;
 use crate::mem::PAGE_SIZE;
 
 /// What [`unmap_vmas`] took out of an address space.
@@ -45,7 +45,7 @@ pub(super) struct Gone {
 
 /// The quota `vma` holds in `table`, counted before its pages are unmapped.
 /// Stacks hold none: the loaders map them uncharged.
-pub(super) fn held(table: PhysAddr, vma: &vma::Vma) -> u64 {
+pub(super) fn held(table: AddressSpace, vma: &vma::Vma) -> u64 {
     if matches!(vma.kind, Kind::Shared | Kind::FileImage | Kind::Stack) {
         0
     } else if vma.reserve {
@@ -59,7 +59,7 @@ pub(super) fn held(table: PhysAddr, vma: &vma::Vma) -> u64 {
 /// the file pages its file mappings held. Returns the removed pieces and what
 /// they were charged. A range with no VMA is left alone unless `always`
 /// (`MAP_FIXED` clears pages the VMAs do not know).
-pub(super) fn unmap_vmas(table: PhysAddr, start: u64, end: u64, always: bool) -> Gone {
+pub(super) fn unmap_vmas(table: AddressSpace, start: u64, end: u64, always: bool) -> Gone {
     let pieces = vma::remove_files(table, start, end);
     let charged = pieces.iter().map(|piece| held(table, &piece.vma)).sum();
     if always || !pieces.is_empty() {
@@ -173,7 +173,7 @@ fn map_snapshot(spec: &Mapping, fd: u64, offset: u64) -> u64 {
 
 /// Map one zeroed page at `va` holding the snapshot's bytes at `offset`.
 fn fill_snapshot_page(
-    table: PhysAddr,
+    table: AddressSpace,
     fd: u64,
     va: u64,
     offset: u64,
@@ -196,7 +196,12 @@ fn fill_snapshot_page(
 /// `mprotect` on a shared file mapping gains write access: the open file
 /// must allow it (`EACCES` otherwise). The pages themselves become writable,
 /// and dirty, through their write-protection fault.
-pub(super) fn protect_shared(table: PhysAddr, start: u64, end: u64, prot: Prot) -> Result<(), u64> {
+pub(super) fn protect_shared(
+    table: AddressSpace,
+    start: u64,
+    end: u64,
+    prot: Prot,
+) -> Result<(), u64> {
     if !prot.has_write() {
         return Ok(());
     }
@@ -218,7 +223,7 @@ pub(super) fn protect_shared(table: PhysAddr, start: u64, end: u64, prot: Prot) 
 /// [`convert_image`] turns them into one. Returns the pieces (nothing is
 /// charged when it fails with `ENOMEM`).
 pub(super) fn charge_image_writes(
-    table: PhysAddr,
+    table: AddressSpace,
     start: u64,
     end: u64,
     prot: Prot,
@@ -249,7 +254,7 @@ pub(super) fn refund_image_writes(pieces: &[vma::Vma]) {
 
 /// After `mprotect` of the `pieces` [`charge_image_writes`] charged: they are
 /// private file mappings now, which `munmap` gives the charge back for.
-pub(super) fn convert_image(table: PhysAddr, pieces: &[vma::Vma], prot: Prot) {
+pub(super) fn convert_image(table: AddressSpace, pieces: &[vma::Vma], prot: Prot) {
     for piece in pieces {
         if let Some(file) = vma::file_of(table, piece) {
             vma::insert_file(
@@ -282,7 +287,7 @@ pub(super) fn sys_msync(addr: u64, len: u64, flags: u64) -> u64 {
         return err(ENOMEM);
     };
     let end = end & !(PAGE_SIZE - 1);
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let pieces = vma::find_range(table, addr, end);
     // The whole range must be mapped.
     let mut covered = addr;

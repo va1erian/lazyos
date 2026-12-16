@@ -181,7 +181,7 @@ pub fn exec_from_the_last_thread() -> Result<(), String> {
         "the thread's pid is not the leader's"
     );
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    task::set_aspace(crate::mem::AddressSpace::from_root(table));
+    task::set_aspace(table);
     check!(
         task::linuxstate::tgid() == child,
         "the exec changed the pid to {}",

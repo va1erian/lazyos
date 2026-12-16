@@ -15,7 +15,6 @@ pub use crate::dev::syscall::NO_ENDPOINT;
 pub use crate::dev::{intx, irq, pci, Bar, BarKind, BusId, DeviceId, DeviceInfo, Resources};
 pub use crate::ipc::credentials::{Cred, CAP_DEV_CLAIM};
 pub use crate::ipc::{acl, audit, channels, handles};
-pub use crate::mem::PhysAddr;
 pub use alloc::string::ToString;
 
 use crate::dev::syscall as devsys;
@@ -144,7 +143,7 @@ pub fn add_device(spec: Spec) -> Result<DeviceId, String> {
 /// Restores every piece of global state a device test may change.
 pub struct Fixture {
     base_len: usize,
-    kernel_table: PhysAddr,
+    kernel_table: crate::mem::AddressSpace,
     masks: [bool; 3],
 }
 
@@ -174,7 +173,7 @@ impl Fixture {
         );
         Ok(Fixture {
             base_len,
-            kernel_table: mem::kernel_table(),
+            kernel_table: mem::active_space(),
             masks,
         })
     }
@@ -216,7 +215,7 @@ pub fn spawn_driver(cred: Cred) -> Result<usize, String> {
 pub fn enter(slot: usize) -> Result<(), String> {
     let table = task::harness::aspace(slot).ok_or("the task has no address space")?;
     task::harness::switch_current(slot);
-    mem::switch_to(table.root());
+    mem::switch_to(table);
     Ok(())
 }
 

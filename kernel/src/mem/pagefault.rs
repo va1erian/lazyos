@@ -25,12 +25,13 @@ pub enum Resolve {
 /// Resolve a write fault on a COW page: copy the frame and map it writable.
 /// Returns true if the fault was handled (caller should resume).
 #[cfg(lazyos_tests)]
-pub fn cow_fault(table: PhysAddr, va: u64) -> bool {
-    cow_resolve(table, va) == Resolve::Handled
+pub fn cow_fault(space: AddressSpace, va: u64) -> bool {
+    cow_resolve(space, va) == Resolve::Handled
 }
 
 /// [`cow_fault`] that tells "not mine" from "no frame to copy into".
-pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
+pub fn cow_resolve(space: AddressSpace, va: u64) -> Resolve {
+    let table = space.root();
     // Safety: we walk the given PML4, whose entries we own.
     let entry = unsafe { leaf_entry(table, va & !(PAGE_SIZE - 1)) };
     let Some(entry) = entry else {
@@ -41,7 +42,7 @@ pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
     let old = unsafe { *entry };
     if old & pte::SHARED != 0 && old & PTE_USER != 0 && old & PTE_WRITABLE == 0 {
         // A shared file page maps read-only until its first store.
-        return if super::filemap::shared_write_fault(table, va, entry) {
+        return if super::filemap::shared_write_fault(space, va, entry) {
             Resolve::Handled
         } else {
             Resolve::Refused
@@ -56,7 +57,7 @@ pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
     // whatever its protection; a store to one of those is an access error
     // (`SIGSEGV`, `SEGV_ACCERR`), not a request for a private copy. A page
     // with no VMA (a loader's or test's own mapping) keeps the old rule.
-    if vma::forbids_write(table, va) {
+    if vma::forbids_write(space, va) {
         return Resolve::Refused;
     }
     let shared = PhysAddr::new(old & PTE_ADDR);
@@ -105,23 +106,24 @@ pub fn cow_resolve(table: PhysAddr, va: u64) -> Resolve {
 /// only where the loader wrote its start frame, the rest of its reservation
 /// fills on first touch.
 #[cfg(lazyos_tests)]
-pub fn demand_fault(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> bool {
-    demand_resolve(table, va, error) == Resolve::Handled
+pub fn demand_fault(space: AddressSpace, va: u64, error: PageFaultErrorCode) -> bool {
+    demand_resolve(space, va, error) == Resolve::Handled
 }
 
 /// [`demand_fault`] that tells "not mine" from "no frame to back it".
-pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Resolve {
+pub fn demand_resolve(space: AddressSpace, va: u64, error: PageFaultErrorCode) -> Resolve {
+    let table = space.root();
     if error.contains(PageFaultErrorCode::PROTECTION_VIOLATION) {
         return Resolve::Refused; // present but forbidden: not a missing page
     }
-    let Some(vma) = vma::find(table, va) else {
+    let Some(vma) = vma::find(space, va) else {
         return Resolve::Refused;
     };
     if vma.kind.is_file_mapping() {
         // A file page is read from the page cache (it may park the task); a
         // file that cannot be read is the program's `SIGSEGV`, a machine with
         // no frame for the page is not.
-        return super::filemap::fault(table, va, error, vma);
+        return super::filemap::fault(space, va, error, vma);
     }
     if !matches!(
         vma.kind,
@@ -144,7 +146,7 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
     // the page stays unmapped. The frame comes first so that the out-of-frames
     // path has nothing to undo (nothing there may allocate).
     let charged = if vma.reserve {
-        let bytes = PAGE_SIZE * (1 + missing_tables(table, va));
+        let bytes = PAGE_SIZE * (1 + missing_tables(space, va));
         match charge_reserved(table, bytes) {
             Some(uid) => Some((uid, bytes)),
             None => {
@@ -156,7 +158,7 @@ pub fn demand_resolve(table: PhysAddr, va: u64, error: PageFaultErrorCode) -> Re
         None
     };
     let page = VirtAddr::new(va & !(PAGE_SIZE - 1));
-    match try_map_page_in(table, page, frame, prot_flags(vma.prot)) {
+    match try_map_page_in(space, page, frame, prot_flags(vma.prot)) {
         Ok(()) => Resolve::Handled,
         Err(error) => {
             free_frame(frame);

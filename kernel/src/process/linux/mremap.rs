@@ -56,7 +56,7 @@ pub(super) fn sys_mremap(
     let Some(new_len) = align_up(new_size, PAGE_SIZE) else {
         return err(EINVAL);
     };
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let Some(vma) = crate::mem::vma::find(table, old_addr) else {
         return err(EFAULT);
     };

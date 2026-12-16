@@ -7,7 +7,6 @@
 //! growing that file.
 
 use super::*;
-use crate::mem::AddressSpace;
 use crate::process::image::Image;
 
 /// Create a Linux task from a static ELF image. Returns its slot index.
@@ -117,7 +116,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
     tasks[index] = Some(Task {
         name,
         kind: Kind::Linux,
-        aspace: AddressSpace::from_root(aspace),
+        aspace,
         kstack_top: top,
         kstack: Some(stack),
         rsp,
@@ -144,10 +143,6 @@ fn spawn_linux_in<I: Image + ?Sized>(
     super::runq::sync(&tasks, index);
     // A CPU with nothing to do may start it now (S8.3c).
     super::kick::place(&tasks, index);
-    register_bumps(
-        AddressSpace::from_root(aspace),
-        started.brk,
-        user_process::linux::MMAP_BASE,
-    );
+    register_bumps(aspace, started.brk, user_process::linux::MMAP_BASE);
     Ok(index)
 }

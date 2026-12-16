@@ -190,9 +190,9 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
         let table = crate::mem::new_user_table().ok_or("new_user_table failed")?;
         crate::process::map_range(table, VA, VA + 4096)?;
         enter_and_read(&aps, table, VA)?;
-        let on = smp::others_on_table(table.as_u64());
+        let on = smp::others_on_table(table.raw());
         let left = leave_all(&aps);
-        let after = smp::others_on_table(table.as_u64());
+        let after = smp::others_on_table(table.raw());
         check!(
             left,
             "round {round}: an AP did not leave the table (kept, not freed)"

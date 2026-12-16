@@ -23,7 +23,7 @@ fn brk(addr: u64) -> u64 {
 /// frames), run `body`, then drop the break and the obstacle again.
 fn with_obstacle(body: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     fresh()?;
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     vma::insert(
         table,
         OBSTACLE,
@@ -39,7 +39,7 @@ fn with_obstacle(body: impl FnOnce() -> Result<(), String>) -> Result<(), String
 
 /// The whole obstacle is still one `Anon` VMA.
 fn obstacle_intact() -> Result<(), String> {
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let found = vma::find_range(table, OBSTACLE, OBSTACLE_END);
     check!(
         found.len() == 1

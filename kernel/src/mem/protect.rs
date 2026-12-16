@@ -17,10 +17,11 @@ use super::*;
 /// on another CPU would keep the old right there;
 /// docs/architecture/virtual-memory.md, "Executable memory"). Always returns true; the `bool` is kept for
 /// callers that treat a refusal as `ENOMEM`.
-pub fn protect_range(table: PhysAddr, start: u64, end: u64, prot: vma::Prot) -> bool {
+pub fn protect_range(space: AddressSpace, start: u64, end: u64, prot: vma::Prot) -> bool {
+    let table = space.root();
     // Pages of a `MAP_SHARED` file mapping gain write access through the
     // write-protection fault (which dirties them), never here.
-    let shared_files: alloc::vec::Vec<_> = vma::find_range(table, start, end)
+    let shared_files: alloc::vec::Vec<_> = vma::find_range(space, start, end)
         .into_iter()
         .filter(|piece| piece.kind == vma::Kind::FileShared)
         .collect();

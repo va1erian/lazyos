@@ -145,7 +145,7 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
     // syscall stub is outside the signal layer. Terminations are
     // post-processed once the table lock is dropped.
     // SAFETY: every `Task::rsp` is an interrupt frame saved by this ISR.
-    let (sweep_finished, sweep_count) = unsafe { signal::sweep(&mut tasks, mem::kernel_space()) };
+    let (sweep_finished, sweep_count) = unsafe { signal::sweep(&mut tasks, mem::active_space()) };
 
     // Flag finished parentless tasks for reclamation: a thread or a
     // kernel-started program has no parent to `wait4` it, so its slot and
@@ -369,7 +369,7 @@ fn install(slot: usize) -> u64 {
         crate::perf::on_run(slot, prev, prev_runnable);
     }
     // Switch address space and the ring0 stack used for the next user trap.
-    mem::switch_to(aspace.root());
+    mem::switch_to(aspace);
     if kstack_top != 0 {
         gdt::set_kernel_stack(kstack_top);
         crate::arch::linux::set_kernel_stack(kstack_top);

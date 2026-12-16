@@ -409,12 +409,7 @@ fn irq_ack(r: &Resolved, index: u64) -> Result<u64, Errno> {
 /// claim to the pool. The handle is closed.
 fn release(slot: usize, handle: u64) -> Result<u64, Errno> {
     let resolved = resolve(slot, handle, 0)?;
-    teardown::release_claim(
-        resolved.id,
-        slot,
-        reason::RELEASED,
-        AddressSpace::from_root(ops::current_table()),
-    );
+    teardown::release_claim(resolved.id, slot, reason::RELEASED, ops::current_table());
     let _ = handles::close(handle);
     Ok(0)
 }

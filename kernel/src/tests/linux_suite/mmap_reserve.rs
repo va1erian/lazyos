@@ -43,7 +43,7 @@ fn madvise(addr: u64, len: u64, advice: u64) -> u64 {
 
 /// Touch the page at `va` as a write fault does; whether it came to be.
 fn touch(va: u64) -> bool {
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let missing = mem::missing_tables(table, va);
     let came = mem::demand_fault(table, va, PageFaultErrorCode::CAUSED_BY_WRITE);
     if came {
@@ -63,7 +63,7 @@ fn getrandom_into(addr: u64, len: u64) -> u64 {
 }
 
 fn resident(start: u64, len: u64) -> u64 {
-    mem::resident_pages(mem::kernel_table(), start, start + len)
+    mem::resident_pages(mem::active_space(), start, start + len)
 }
 
 /// A uid's quota run: the table charge starts from nothing.
@@ -382,7 +382,7 @@ pub fn mmap_reservation_is_charged_by_syscall_writes() -> Result<(), String> {
     quota_run(64 * MIB, || {
         let region = map(16 * PAGE_SIZE, PROT_RW, MAP_NORESERVE);
         check!(region as i64 > 0, "mmap: {region:#x}");
-        let missing = mem::missing_tables(mem::kernel_table(), region);
+        let missing = mem::missing_tables(mem::active_space(), region);
         let wrote = getrandom_into(region, 100);
         check!(wrote == 100, "getrandom: {wrote:#x}");
         check!(

@@ -46,7 +46,7 @@ impl Screen {
 
     /// Unmap one page of the buffer, as the owner's `munmap` would.
     pub(super) fn unmap_page(&self, page: u64) -> Result<(), String> {
-        let cleared = crate::mem::unmap_range(crate::mem::kernel_table(), page, page + PAGE_SIZE);
+        let cleared = crate::mem::unmap_range(crate::mem::active_space(), page, page + PAGE_SIZE);
         check!(cleared == 1, "unmap_range cleared {cleared} pages");
         Ok(())
     }

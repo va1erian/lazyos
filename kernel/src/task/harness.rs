@@ -438,7 +438,7 @@ pub fn run_sweep() {
         let mut tasks = TASKS.lock();
         // SAFETY: `tasks` is the live table and every `Task::rsp` in it is a
         // frame the kernel built (`spawn_*`) or saved (the scheduler ISRs).
-        unsafe { super::signal::sweep(&mut tasks, crate::mem::kernel_space()) }
+        unsafe { super::signal::sweep(&mut tasks, crate::mem::active_space()) }
     };
     super::signal::finish_sweep(&finished[..count]);
 }
@@ -450,8 +450,8 @@ pub fn resume_delivery(slot: usize) -> bool {
     let Some(aspace) = aspace(slot) else {
         return false;
     };
-    let previous = crate::mem::kernel_table();
-    crate::mem::switch_to(aspace.root());
+    let previous = crate::mem::active_space();
+    crate::mem::switch_to(aspace);
     let ended = super::signal::deliver_on_resume(slot);
     crate::mem::switch_to(previous);
     if let Some(ended) = ended {

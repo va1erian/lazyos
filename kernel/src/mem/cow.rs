@@ -6,8 +6,9 @@ use crate::mem::PhysAddr;
 
 use super::pte;
 use super::{
-    alloc_zeroed_frame, entry_table, free_table, free_user_table, kernel_table, new_user_table,
-    share_frame, switch_to, vma, COW_BIT, PTE_ADDR, PTE_PRESENT, PTE_WRITABLE, USER_PML4_ENTRIES,
+    active_space, alloc_zeroed_frame, entry_table, free_table, free_user_table, new_user_table,
+    share_frame, switch_to, vma, AddressSpace, COW_BIT, PTE_ADDR, PTE_PRESENT, PTE_WRITABLE,
+    USER_PML4_ENTRIES,
 };
 
 /// Share the private user window (PML4 entries `0..USER_PML4_ENTRIES`) of
@@ -15,8 +16,10 @@ use super::{
 /// same frames with an extra reference, read-only; the first writer gets a
 /// private copy (see [`cow_fault`]). Flushes the parent's TLB. The entries
 /// above the window are shared with the kernel by `new_user_table`.
-pub fn clone_user_table(parent: PhysAddr) -> Option<PhysAddr> {
-    let child = new_user_table()?;
+pub fn clone_user_table(parent_space: AddressSpace) -> Option<AddressSpace> {
+    let parent = parent_space.root();
+    let child_space = new_user_table()?;
+    let child = child_space.root();
     let mut failed = false;
     // Safety: we own both tables and every frame we touch.
     unsafe {
@@ -40,21 +43,21 @@ pub fn clone_user_table(parent: PhysAddr) -> Option<PhysAddr> {
         // `cow_clone_level` already released the failing subtree; the
         // entries cloned before it are released with the child's table. The
         // child has no VMA list yet, so `free_user_table` only drops frames.
-        free_user_table(child);
+        free_user_table(child_space);
     } else {
         // Fork inherits the parent's layout: the child can demand-fault and
         // `mprotect` exactly the same ranges.
-        vma::clone_space(parent, child);
+        vma::clone_space(parent_space, child_space);
     }
     // Our own leaves may now be read-only (or were restored by a failed
     // clone), so drop stale writable TLB entries either way, on every CPU
     // that may be running a thread of the parent.
-    switch_to(kernel_table());
+    switch_to(active_space());
     super::tlb::shootdown_all();
     if failed {
         None
     } else {
-        Some(child)
+        Some(child_space)
     }
 }
 

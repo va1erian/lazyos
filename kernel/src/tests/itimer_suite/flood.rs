@@ -356,7 +356,7 @@ pub fn exec_threaded() -> Result<(), String> {
         .map_err(|e| format!("thread: {e}"))?;
     // The thread "execs" (the kernel table stands in for the new image).
     task::harness::switch_current(thread);
-    let kernel = crate::mem::kernel_space();
+    let kernel = crate::mem::active_space();
     task::set_aspace(kernel);
     let real = itimer::get_interval(aspace, Kind::Real, now());
     check!(

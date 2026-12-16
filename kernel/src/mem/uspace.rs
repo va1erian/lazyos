@@ -11,7 +11,7 @@ use super::*;
 /// [`free_user_table`]. Copying the entry from the active table (as an earlier
 /// layout did) would hand a spawned child its parent's subtree, and with it
 /// every buffer the parent had mapped, including a driver's DMA rings.
-pub fn new_user_table() -> Option<PhysAddr> {
+pub fn new_user_table() -> Option<AddressSpace> {
     let phys = alloc_zeroed_frame()?;
     let boot = boot_table();
     // Safety: the boot table and the new frame are reachable through the
@@ -25,16 +25,22 @@ pub fn new_user_table() -> Option<PhysAddr> {
     }
     // The frame allocator may hand back a PML4 of a torn-down address space;
     // `register` resets any stale VMA list keyed by that physical address.
-    vma::register(phys);
-    Some(phys)
+    let space = AddressSpace::from_root(phys);
+    vma::register(space);
+    Some(space)
 }
 
 /// Map a page into a specific page table.
 ///
 /// Each page is a poll point (`latency::window`): a screen-sized shared
 /// buffer is hundreds of them in one syscall.
-pub fn map_page_in(table: PhysAddr, virt: VirtAddr, phys: PhysAddr, flags: PageTableFlags) -> bool {
-    match try_map_page_in(table, virt, phys, flags) {
+pub fn map_page_in(
+    space: AddressSpace,
+    virt: VirtAddr,
+    phys: PhysAddr,
+    flags: PageTableFlags,
+) -> bool {
+    match try_map_page_in(space, virt, phys, flags) {
         Ok(()) => true,
         Err(err) => {
             crate::serial_println!("map_page_in {:#x} failed: {:?}", virt.as_u64(), err);
@@ -47,11 +53,12 @@ pub fn map_page_in(table: PhysAddr, virt: VirtAddr, phys: PhysAddr, flags: PageT
 /// page-table frame could not be allocated (out of memory), anything else is a
 /// bad request. Prints nothing.
 pub fn try_map_page_in(
-    table: PhysAddr,
+    space: AddressSpace,
     virt: VirtAddr,
     phys: PhysAddr,
     flags: PageTableFlags,
 ) -> Result<(), MapToError<Size4KiB>> {
+    let table = space.root();
     crate::latency::window::poll_point();
     let offset = physical_offset();
     let table_virt = phys_view(table, PAGE_SIZE as usize).cast::<PageTable>();
@@ -119,13 +126,15 @@ pub(super) unsafe fn make_walk_writable(table: PhysAddr, va: u64) {
 /// entry behind the TLB's back (a stale-entry control) or read where a page
 /// went.
 #[cfg(lazyos_tests)]
-pub fn leaf_pte_for_test(table: PhysAddr, va: u64) -> Option<*mut u64> {
+pub fn leaf_pte_for_test(space: AddressSpace, va: u64) -> Option<*mut u64> {
+    let table = space.root();
     // SAFETY: `leaf_entry` only walks present, non-huge levels of `table`.
     unsafe { leaf_entry(table, va) }
 }
 
 /// Switch the active address space.
-pub fn switch_to(table: PhysAddr) {
+pub fn switch_to(space: AddressSpace) {
+    let table = space.root();
     // Safety: `table` is a valid PML4 whose kernel entries match the current one.
     unsafe {
         Cr3::write(
@@ -163,7 +172,8 @@ pub(super) unsafe fn entry_table(phys: PhysAddr) -> *mut u64 {
 /// per-address-space accounting hook, reported when a task is reaped and
 /// available to tools alongside [`frame_stats`]; keeping a running per-table
 /// count is not worth the bookkeeping yet.
-pub fn user_table_frame_count(table: PhysAddr) -> usize {
+pub fn user_table_frame_count(space: AddressSpace) -> usize {
+    let table = space.root();
     // Safety: `table` is a PML4 we own.
     unsafe {
         let p4 = entry_table(table);
@@ -209,7 +219,8 @@ pub(super) unsafe fn count_leaves(phys: u64, level: u8) -> usize {
 /// the boot table and never freed. The PML4 frame itself is released too,
 /// so the caller must ensure no other task still uses `table` (e.g. threads
 /// created with `clone(CLONE_VM)`).
-pub fn free_user_table(table: PhysAddr) -> usize {
+pub fn free_user_table(space: AddressSpace) -> usize {
+    let table = space.root();
     // The page-table frames below go back to the pool with no shootdown:
     // sound only while no other CPU runs on `table` (an idle CPU sits on
     // the boot table; docs/architecture/smp.md, "Dying address spaces").
@@ -255,7 +266,7 @@ pub fn free_user_table(table: PhysAddr) -> usize {
     // its VMA list *before* the PML4 frame can be handed out again, so a
     // recycled frame never inherits a list (releasing a file's pages below
     // may park).
-    let mappings = vma::take_file_mappings(table);
+    let mappings = vma::take_file_mappings(space);
     if release_frame(table) == Release::Pooled {
         released += 1;
     }
@@ -363,7 +374,8 @@ pub(super) unsafe fn skip_absent(table: PhysAddr, va: u64) -> u64 {
 /// itself when it is, else the start of the next region the
 /// absent upper levels do not hide. `va` at or above the end of the lower half
 /// comes back unchanged. For loops over a range that may be mostly holes (`mremap`).
-pub fn populated_from(table: PhysAddr, va: u64) -> u64 {
+pub fn populated_from(space: AddressSpace, va: u64) -> u64 {
+    let table = space.root();
     if va >= USER_END {
         return va;
     }
@@ -375,7 +387,8 @@ pub fn populated_from(table: PhysAddr, va: u64) -> u64 {
 /// The raw entries on `table`'s walk for `va`, PML4 first; the walk stops
 /// (leaving zeros) at the first absent or huge entry. A diagnostic view for
 /// fault reports: it never allocates or changes anything.
-pub fn pte_chain(table: PhysAddr, va: u64) -> [u64; 4] {
+pub fn pte_chain(space: AddressSpace, va: u64) -> [u64; 4] {
+    let table = space.root();
     let mut chain = [0u64; 4];
     let mut phys = table;
     for (level, shift) in [39u64, 30, 21, 12].into_iter().enumerate() {
@@ -423,7 +436,7 @@ pub fn prot_flags(prot: vma::Prot) -> PageTableFlags {
 /// pages are the present 4 KiB user leaves (shared COW pages count once per
 /// address space). This is the hook tools/tests use to report VSZ/RSS.
 #[allow(dead_code)]
-pub fn vma_stats(table: PhysAddr) -> (u64, usize) {
-    let vsz = vma::list(table).iter().map(|vma| vma.len()).sum();
-    (vsz, user_table_frame_count(table))
+pub fn vma_stats(space: AddressSpace) -> (u64, usize) {
+    let vsz = vma::list(space).iter().map(|vma| vma.len()).sum();
+    (vsz, user_table_frame_count(space))
 }

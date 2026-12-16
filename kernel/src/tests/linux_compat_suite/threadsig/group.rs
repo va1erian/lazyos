@@ -7,7 +7,6 @@
 //! "entered" its handler when its saved frame resumes there.
 
 use super::*;
-use crate::mem::PhysAddr;
 use crate::task::signal::{self, Disposition};
 
 pub(super) const KILL: u64 = 62;
@@ -45,7 +44,7 @@ pub(super) const fn lbit(sig: u8) -> u64 {
 pub(super) struct Group {
     pub(super) leader: usize,
     pub(super) threads: Vec<usize>,
-    pub(super) table: PhysAddr,
+    pub(super) table: crate::mem::AddressSpace,
 }
 
 impl Group {
@@ -83,7 +82,7 @@ impl Group {
     /// Run `f` with the process's table installed and user pointers checked,
     /// as when the scheduler delivers to one of its threads.
     fn in_space<R>(&self, f: impl FnOnce() -> R) -> R {
-        let kernel = mem::kernel_table();
+        let kernel = mem::active_space();
         let trust = crate::user_ptr::set_trust_kernel_pointers(false);
         mem::switch_to(self.table);
         let result = f();
@@ -124,9 +123,7 @@ pub(super) fn group(n: usize) -> Result<Group, String> {
     fresh()?;
     signal::harness::reset();
     let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
-    let table = task::harness::aspace(leader)
-        .ok_or("the leader has no table")?
-        .root();
+    let table = task::harness::aspace(leader).ok_or("the leader has no table")?;
     process::map_range(table, STACKS, STACKS + (n as u64 + 2) * SPAN).map_err(to_string)?;
     task::harness::switch_current(leader);
     let mut threads = Vec::new();
@@ -140,7 +137,7 @@ pub(super) fn group(n: usize) -> Result<Group, String> {
     };
     for (index, slot) in group.members().into_iter().enumerate() {
         check!(
-            task::harness::aspace(slot) == Some(crate::mem::AddressSpace::from_root(table)),
+            task::harness::aspace(slot) == Some(table),
             "member {slot} does not share the leader's table"
         );
         check!(

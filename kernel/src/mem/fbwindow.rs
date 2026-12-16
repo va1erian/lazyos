@@ -17,7 +17,7 @@ use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
 use x86_64::VirtAddr;
 
-use super::{kernel_table, map_page_in, phys_view, PAGE_SIZE};
+use super::{active_space, kernel_table, map_page_in, phys_view, PAGE_SIZE};
 
 /// Base of the window once chosen (0: none yet). Every switch reuses it.
 static WINDOW: AtomicU64 = AtomicU64::new(0);
@@ -50,7 +50,7 @@ pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
                 super::tlb::shootdown(va, 1);
             }
             Err(_) => {
-                if !map_page_in(kernel_table(), VirtAddr::new(va), PhysAddr::new(pa), flags) {
+                if !map_page_in(active_space(), VirtAddr::new(va), PhysAddr::new(pa), flags) {
                     return Err("no frame for a page table");
                 }
             }

@@ -31,7 +31,7 @@
 //! validation when it moved, so a range they checked is still there when the
 //! kernel writes to it.
 
-use crate::mem::PhysAddr;
+use crate::mem::AddressSpace;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 use x86_64::structures::idt::PageFaultErrorCode;
@@ -88,13 +88,19 @@ fn unavailable(error: MapError) -> Resolve {
 /// [`Resolve::Handled`] when the access should be retried (the page is
 /// mapped, or the mapping changed while the file was read and the fault
 /// re-evaluates).
-pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vma::Vma) -> Resolve {
+pub(super) fn fault(
+    space: AddressSpace,
+    va: u64,
+    error: PageFaultErrorCode,
+    vma: vma::Vma,
+) -> Resolve {
+    let table = space.root();
     // As for anonymous memory, only `PROT_NONE` has nothing to materialise.
     if vma.prot.0 & 7 == 0 {
         return Resolve::Refused;
     }
     let page = va & !(PAGE_SIZE - 1);
-    let Some(file) = vma::file_of(table, &vma) else {
+    let Some(file) = vma::file_of(space, &vma) else {
         return Resolve::Refused;
     };
     let index = vma.offset_at(page) / PAGE_SIZE;
@@ -141,7 +147,7 @@ pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vm
     // Reading the file may have parked: another thread can have mapped the
     // page, or changed or removed the mapping. Whatever the answer, the
     // faulting access is simply tried again.
-    let unchanged = vma::find(table, va).is_some_and(|now| {
+    let unchanged = vma::find(space, va).is_some_and(|now| {
         now.kind == vma.kind
             && now.file == vma.file
             && now.prot == vma.prot
@@ -155,7 +161,7 @@ pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vm
         file.trim_page(index);
         return Resolve::Handled;
     }
-    if !map_page_in(table, VirtAddr::new(page), frame, flags) {
+    if !map_page_in(space, VirtAddr::new(page), frame, flags) {
         free_frame(frame);
         file.trim_page(index);
         // The page is not mapped yet (checked above): what failed is a
@@ -168,14 +174,15 @@ pub(super) fn fault(table: PhysAddr, va: u64, error: PageFaultErrorCode, vma: vm
 /// A store to a present, read-only page of a shared mapping: if the VMA
 /// allows writing and maps a file, mark the page dirty and make this entry
 /// writable. `entry` is the page's leaf in `table`.
-pub(super) fn shared_write_fault(table: PhysAddr, va: u64, entry: *mut u64) -> bool {
-    let Some(vma) = vma::find(table, va) else {
+pub(super) fn shared_write_fault(space: AddressSpace, va: u64, entry: *mut u64) -> bool {
+    let table = space.root();
+    let Some(vma) = vma::find(space, va) else {
         return false;
     };
     if vma.kind != vma::Kind::FileShared || !vma.prot.has_write() {
         return false;
     }
-    let Some(file) = vma::file_of(table, &vma) else {
+    let Some(file) = vma::file_of(space, &vma) else {
         return false;
     };
     let index = vma.offset_at(va & !(PAGE_SIZE - 1)) / PAGE_SIZE;
@@ -197,7 +204,8 @@ pub(super) fn shared_write_fault(table: PhysAddr, va: u64, entry: *mut u64) -> b
 /// the next store faults and dirties the page again.
 pub fn write_protect(file: usize, indices: &[u64]) {
     let mut flush = super::tlb::Batch::new();
-    for (table, vma, mapped) in vma::all_file_mappings() {
+    for (space, vma, mapped) in vma::all_file_mappings() {
+        let table = space.root();
         if vma.kind != vma::Kind::FileShared || mapped.inode_id() != file {
             continue;
         }
@@ -229,7 +237,7 @@ pub fn write_protect(file: usize, indices: &[u64]) {
 /// included), so a store cannot go on to a frame the file no longer owns and
 /// the next touch finds the page past the end.
 pub fn unmap_from(file: usize, keep: u64) {
-    for (table, vma, mapped) in vma::all_file_mappings() {
+    for (space, vma, mapped) in vma::all_file_mappings() {
         if mapped.inode_id() != file {
             continue;
         }
@@ -241,7 +249,7 @@ pub fn unmap_from(file: usize, keep: u64) {
         }
         let start = vma.start + (from - first) * PAGE_SIZE;
         // `unmap_range` flushes the TLB entry of each page it clears.
-        super::unmap_range(table, start, vma.end);
+        super::unmap_range(space, start, vma.end);
     }
 }
 
@@ -266,8 +274,8 @@ pub fn released(pieces: Vec<vma::Unmapped>, wait: bool) {
 /// for the volume: an exiting task does this in its own context, so the
 /// teardown that follows (possibly on another task) has nothing left to wait
 /// for.
-pub fn flush_table(table: PhysAddr) {
-    for piece in vma::file_mappings(table) {
+pub fn flush_table(space: AddressSpace) {
+    for piece in vma::file_mappings(space) {
         let (Some(file), true) = (piece.file, piece.vma.kind == vma::Kind::FileShared) else {
             continue;
         };

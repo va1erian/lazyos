@@ -6,8 +6,6 @@
 //! quota charge for it), then make the page tables agree, deferring frames to
 //! first touch wherever demand-zero is safe.
 
-use crate::mem::PhysAddr;
-
 use crate::mem::vma::{Kind, Prot};
 use crate::quota::{self, Resource};
 use crate::task;
@@ -16,6 +14,7 @@ use super::errno::{err, EINVAL, ENOMEM};
 use super::mmapvfs::unmap_vmas;
 use super::overcommit::{hopeless, MAP_NORESERVE};
 use super::{BRK_LIMIT, MMAP_BASE, MMAP_LIMIT};
+use crate::mem::AddressSpace;
 use crate::mem::PAGE_SIZE;
 
 const MAP_SHARED: u64 = 0x1;
@@ -38,7 +37,7 @@ pub(super) fn align_up(value: u64, align: u64) -> Option<u64> {
 /// Where an `mmap` lands: a page-aligned `[base, end)` in address space
 /// `table`, with the protection and whether `MAP_FIXED` named the place.
 pub(super) struct Mapping {
-    pub(super) table: PhysAddr,
+    pub(super) table: AddressSpace,
     pub(super) base: u64,
     pub(super) end: u64,
     pub(super) prot: Prot,
@@ -67,7 +66,7 @@ pub(super) fn sys_mmap(addr: u64, len: u64, prot: u64, flags: u64, fd: u64, offs
     let Some(len) = align_up(len, PAGE_SIZE) else {
         return err(ENOMEM);
     };
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let base = if flags & MAP_FIXED != 0 {
         crate::mem::layout::page_down(addr)
     } else {
@@ -150,7 +149,7 @@ pub(super) fn sys_munmap(addr: u64, len: u64) -> u64 {
     if end > crate::mem::USER_TOP {
         return err(EINVAL);
     }
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let gone = unmap_vmas(table, start, end, false);
     if !gone.vmas.is_empty() {
         // Unmapping gives the user's quota back (issue #103).
@@ -178,7 +177,7 @@ pub(super) fn dontneed(addr: u64, len: u64) -> u64 {
     if end > crate::mem::USER_TOP {
         return err(ENOMEM);
     }
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     let vmas = crate::mem::vma::find_range(table, addr, end);
     if vmas.iter().any(|vma| vma.kind == Kind::File) {
         return err(EINVAL);
@@ -262,7 +261,7 @@ pub(super) fn sys_mprotect(addr: u64, len: u64, prot: u64) -> u64 {
         return err(ENOMEM);
     }
     let prot = Prot(prot as u8);
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     if crate::mem::vma::find_range(table, start, end).is_empty() {
         return 0;
     }
@@ -295,7 +294,7 @@ pub(super) fn sys_brk(addr: u64) -> u64 {
     if new > BRK_LIMIT {
         return current;
     }
-    let table = crate::mem::kernel_table();
+    let table = crate::mem::active_space();
     // The break never grows over another mapping: `vma::insert` would silently
     // turn it into heap (a `MAP_FIXED` mapping may sit inside the brk range),
     // handing out live memory and letting a later shrink unmap it. Linux
@@ -334,7 +333,7 @@ pub(super) fn sys_brk(addr: u64) -> u64 {
 /// 345 KiB clip mask per repaint): the 768 MiB region was gone after ~2300
 /// cycles and the process died with `memory allocation failed` although
 /// almost no memory was resident.
-pub(super) fn first_free_range(table: PhysAddr, len: u64) -> Option<u64> {
+pub(super) fn first_free_range(table: AddressSpace, len: u64) -> Option<u64> {
     // One pass over the VMAs in address order: `candidate` only moves forward,
     // past each mapping that overlaps it, so the cost is one scan however
     // large the mappings are.

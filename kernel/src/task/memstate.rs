@@ -104,7 +104,7 @@ pub fn set_aspace(value: AddressSpace) {
     if let Some(old) = orphaned {
         // Guard against freeing whatever `CR3` currently points at (only
         // possible if `execve` were preempted between its switch and here).
-        if mem::kernel_space() == old {
+        if mem::active_space() == old {
             serial_println!("mem: not freeing active page table {old:#x}");
             return;
         }
@@ -114,8 +114,8 @@ pub fn set_aspace(value: AddressSpace) {
         signal::forget(old);
         // The old image's shared file pages go to their files now, in the
         // exec'ing task's own context.
-        mem::filemap::flush_table(old.root());
-        let released = mem::free_user_table(old.root());
+        mem::filemap::flush_table(old);
+        let released = mem::free_user_table(old);
         let stats = mem::frame_stats();
         serial_println!(
             "mem: execve released {released} frames, {} free of {}",

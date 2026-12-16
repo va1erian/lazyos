@@ -158,7 +158,7 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
     tasks[index] = Some(Task {
         name,
         kind: Kind::Native,
-        aspace: AddressSpace::from_root(aspace),
+        aspace,
         kstack_top: top,
         kstack: Some(stack),
         rsp,
@@ -375,17 +375,16 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     // ours to share or copy-on-write. Give the child a fresh table there (the
     // test harness forks from the kernel task to exercise bookkeeping).
     //
-    // The test must go through the *slot*, not `mem::kernel_table()`: that
+    // The test must go through the *slot*, not `mem::active_space()`: that
     // helper reports the active `CR3`, which inside the fork syscall is the
     // parent's table, so comparing against it made every fork take the
     // fresh-table path and left the child without the parent's pages.
-    let child_table = if parent_index == KERNEL_TASK {
+    let child = if parent_index == KERNEL_TASK {
         mem::new_user_table()
     } else {
-        mem::clone_user_table(aspace.root())
+        mem::clone_user_table(aspace)
     }
     .ok_or("out of memory (fork)")?;
-    let child = AddressSpace::from_root(child_table);
     let top = stack.top();
     let rsp = build_thread_frame(top, &context, user_rsp.unwrap_or(context.rsp));
 

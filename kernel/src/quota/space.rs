@@ -33,7 +33,7 @@ static SPACES: Mutex<Vec<SpaceCharge>> = Mutex::new(Vec::new());
 /// space happened to be active. A slot with no task yet (a narrow window
 /// during spawn) falls back to the active table, matching the old behaviour.
 fn space_of(slot: usize) -> AddressSpace {
-    crate::task::aspace_of(slot).unwrap_or_else(crate::mem::kernel_space)
+    crate::task::aspace_of(slot).unwrap_or_else(crate::mem::active_space)
 }
 
 /// Charge `delta` bytes of user memory to `slot`'s uid and record it against

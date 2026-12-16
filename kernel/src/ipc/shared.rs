@@ -104,7 +104,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
 
     // Map the creator's view. Each mapping holds one allocator reference per
     // frame, so the allocator refcount stays `refs + mappings`.
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let mut mappings = Vec::new();
     let va = super::shared_va::alloc(pages);
     for (index, frame) in frames.iter().enumerate() {
@@ -129,7 +129,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
     }
     mappings.push(Mapping {
         slot,
-        table: table.as_u64(),
+        table: table.raw(),
         va,
     });
 
@@ -185,7 +185,7 @@ pub fn map(handle: u64) -> Result<u64, Error> {
     if buffer.share_only {
         return Err(Error::ShareOnly);
     }
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     let va = super::shared_va::alloc(buffer.size / PAGE_SIZE);
     let mut mapped = 0u64;
     for (index, frame) in buffer.frames.iter().enumerate() {
@@ -205,7 +205,7 @@ pub fn map(handle: u64) -> Result<u64, Error> {
     debug_assert_eq!(mapped, buffer.size / PAGE_SIZE);
     buffer.mappings.push(Mapping {
         slot,
-        table: table.as_u64(),
+        table: table.raw(),
         va,
     });
     Ok(va)

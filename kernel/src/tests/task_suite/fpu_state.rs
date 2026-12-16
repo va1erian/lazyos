@@ -179,9 +179,7 @@ fn spawn_peer() -> Result<Peer, String> {
 pub(super) fn spawn_peer_running(code: &[u8]) -> Result<Peer, String> {
     use crate::mem::vma::{Kind, Prot};
     let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-    let aspace = task::harness::aspace(slot)
-        .ok_or("peer has no table")?
-        .root();
+    let aspace = task::harness::aspace(slot).ok_or("peer has no table")?;
     let pages = process::map_range_kind(
         aspace,
         PEER_CODE,

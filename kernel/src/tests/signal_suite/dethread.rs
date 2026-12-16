@@ -152,7 +152,7 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
     here(leader);
     check!(task::dethread().is_ok(), "dethread with no thread left");
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    task::set_aspace(crate::mem::AddressSpace::from_root(table));
+    task::set_aspace(table);
     check!(
         task::linuxstate::tgid() == leader,
         "pid after exec: {}",
@@ -198,7 +198,7 @@ pub fn exec_from_a_thread_keeps_the_pid() -> Result<(), String> {
         state(other)
     );
     let table = crate::mem::new_user_table().ok_or("no table")?;
-    task::set_aspace(crate::mem::AddressSpace::from_root(table));
+    task::set_aspace(table);
     check!(
         task::linuxstate::tgid() == leader
             && task::ppid() == parent
@@ -208,7 +208,7 @@ pub fn exec_from_a_thread_keeps_the_pid() -> Result<(), String> {
         task::ppid()
     );
     check!(
-        task::harness::aspace(leader) == Some(crate::mem::AddressSpace::from_root(table)),
+        task::harness::aspace(leader) == Some(table),
         "the leader did not follow the exec"
     );
     check!(

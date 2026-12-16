@@ -10,7 +10,7 @@ use super::*;
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind};
 
-fn exec_bits(table: PhysAddr, va: u64) -> Result<(bool, bool, bool), String> {
+fn exec_bits(table: crate::mem::AddressSpace, va: u64) -> Result<(bool, bool, bool), String> {
     let entry = raw_entry(table, va).ok_or("page vanished")?;
     Ok((
         entry & NX == 0,
@@ -43,7 +43,7 @@ fn set_frame_code(frame: u64, imm: u32) {
     }
 }
 
-fn set_prot(table: PhysAddr, va: u64, prot: Prot) -> Result<(), String> {
+fn set_prot(table: crate::mem::AddressSpace, va: u64, prot: Prot) -> Result<(), String> {
     check!(
         mem::protect_range(table, va, va + PAGE_SIZE, prot),
         "protect_range failed"
@@ -273,7 +273,7 @@ pub fn execmem_soak_wx_flips_with_second_thread() -> Result<(), String> {
     let slot =
         task::kthread::spawn_kernel_thread("execmem-runner", runner, PriorityClass::Interactive)
             .map_err(|error| format!("spawn: {error}"))?;
-    let before = (mem::frame_stats().free, mem::vma_stats(mem::kernel_table()));
+    let before = (mem::frame_stats().free, mem::vma_stats(mem::active_space()));
 
     let outcome = (|| {
         let page = mmap_prot(PAGE_SIZE, RW)?;
@@ -291,11 +291,11 @@ pub fn execmem_soak_wx_flips_with_second_thread() -> Result<(), String> {
         check!(mprotect(page, PAGE_SIZE, RW) == 0, "final mprotect(RW)");
         check!(unmap(page, PAGE_SIZE) == 0, "final munmap");
         check!(
-            raw_entry(mem::kernel_table(), page).is_none()
-                && mem::vma::find(mem::kernel_table(), page).is_none(),
+            raw_entry(mem::active_space(), page).is_none()
+                && mem::vma::find(mem::active_space(), page).is_none(),
             "a stale mapping or VMA survived the munmap"
         );
-        let after = (mem::frame_stats().free, mem::vma_stats(mem::kernel_table()));
+        let after = (mem::frame_stats().free, mem::vma_stats(mem::active_space()));
         check!(after == before, "leak: {before:?} -> {after:?}");
         Ok(())
     })();

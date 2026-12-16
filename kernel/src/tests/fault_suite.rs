@@ -357,7 +357,7 @@ fn code_unreadable(rip: u64) -> Result<(), String> {
 }
 
 fn report_code_cases() -> Result<(), String> {
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     // Kernel addresses (text, heap, the physical-memory window): mapped and
     // readable in this very table, but not user memory.
     let boxed = alloc::boxed::Box::new([0x90u8; 32]);

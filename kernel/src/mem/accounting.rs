@@ -27,6 +27,7 @@
 //! (`filemap::write_protect`), this reads tables nobody can free while the
 //! caller runs with interrupts off and no task switch.
 
+use crate::mem::AddressSpace;
 use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
@@ -123,7 +124,7 @@ struct Tally {
 }
 
 /// Measure each of `tables` (PML4s of live user address spaces).
-pub fn measure(tables: &[PhysAddr]) -> Vec<Use> {
+pub fn measure(tables: &[AddressSpace]) -> Vec<Use> {
     let mut tally = Tally {
         uses: alloc::vec![Use::default(); tables.len()],
         waiting: Vec::new(),
@@ -174,8 +175,9 @@ impl Tally {
 }
 
 /// Walk the user half of `table`, tallying its leaves and table frames.
-fn walk_space(tally: &mut Tally, space: usize, table: PhysAddr) {
-    let vmas = vma::list(table);
+fn walk_space(tally: &mut Tally, space: usize, aspace: AddressSpace) {
+    let table = aspace.root();
+    let vmas = vma::list(aspace);
     let mut cursor = Cursor { vmas, next: 0 };
     tally.uses[space].tables += 1;
     for index in 0..=SHARED_WINDOW_INDEX {

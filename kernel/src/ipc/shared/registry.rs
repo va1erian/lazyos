@@ -1,6 +1,7 @@
 //! The buffer registry and the helpers that account, map and free buffers.
 
 use super::*;
+use crate::mem::AddressSpace;
 use crate::mem::PAGE_SIZE;
 
 /// One buffer's frame run mapped into one task's address space.
@@ -124,7 +125,7 @@ pub(super) fn map_flags() -> PageTableFlags {
 /// Undo a (possibly partial) mapping of `[va, va + pages)` in `table`: drop
 /// the mapped leaves, reclaim the page tables they leave empty, and recycle the
 /// virtual range. `mapped_end` is the end of what was actually mapped.
-pub(super) fn discard_range(table: PhysAddr, va: u64, mapped_end: u64, pages: u64) {
+pub(super) fn discard_range(table: AddressSpace, va: u64, mapped_end: u64, pages: u64) {
     mem::unmap_range(table, va, mapped_end);
     mem::reclaim_empty_tables(table, va, va + pages * PAGE_SIZE);
     crate::ipc::shared_va::release(va, pages);
@@ -133,7 +134,7 @@ pub(super) fn discard_range(table: PhysAddr, va: u64, mapped_end: u64, pages: u6
 /// Unmap every page of `mapping`; each 4 KiB leaf loses its frame reference.
 pub(super) fn unmap_mapping(mapping: &Mapping, size: u64) {
     discard_range(
-        PhysAddr::new(mapping.table),
+        AddressSpace::from_raw(mapping.table),
         mapping.va,
         mapping.va + size,
         size / PAGE_SIZE,

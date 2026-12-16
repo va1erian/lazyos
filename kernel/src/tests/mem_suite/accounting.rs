@@ -8,7 +8,7 @@ use x86_64::VirtAddr;
 use super::*;
 use crate::mem::accounting::{self, Class};
 
-fn measure_one(table: PhysAddr) -> accounting::Use {
+fn measure_one(table: crate::mem::AddressSpace) -> accounting::Use {
     accounting::measure(&[table])[0]
 }
 

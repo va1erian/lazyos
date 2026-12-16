@@ -19,7 +19,10 @@ use super::*;
 const TWO_MIB: u64 = 2 << 20;
 
 /// A fork's child, its COW pages moved (`mremap`) to a `dest` in a region no mapping has touched.
-fn forked_and_moved(pages: u64, dest: u64) -> Result<(PhysAddr, PhysAddr), String> {
+fn forked_and_moved(
+    pages: u64,
+    dest: u64,
+) -> Result<(crate::mem::AddressSpace, crate::mem::AddressSpace), String> {
     let parent = mem::new_user_table().ok_or("new_user_table failed")?;
     let mapped =
         process::map_range(parent, TEST_VA, TEST_VA + pages * PAGE_SIZE).map_err(to_string)?;

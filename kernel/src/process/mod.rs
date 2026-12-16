@@ -97,7 +97,6 @@
 //! `r8`; the op table and every check live in [`crate::dev::syscall`]. The
 //! routing table for all syscalls is in [`gate`].
 
-use crate::mem::PhysAddr;
 use crate::mem::PAGE_SIZE;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -107,6 +106,7 @@ use x86_64::VirtAddr;
 
 use crate::ipc::credentials::{self, Cred, TransitionError};
 use crate::mem::vma::{Kind, Prot};
+use crate::mem::AddressSpace;
 use crate::quota::{self, Resource};
 use crate::task::{self, wait::CHILD_EXIT, WakeReason};
 use crate::user_ptr;
@@ -284,7 +284,7 @@ fn sys_sbrk(increment: u64) -> u64 {
     if new_break > NATIVE_HEAP_LIMIT {
         return u64::MAX;
     }
-    let table = mem::kernel_table();
+    let table = mem::active_space();
     // Never grow over another mapping (`vma::insert` would turn it into heap).
     if new_break > current && !mem::vma::find_range(table, current, new_break).is_empty() {
         return u64::MAX;
@@ -374,7 +374,7 @@ pub struct NativeStart {
 /// Load a static ELF64 image (streamed from `image`) and map the native user
 /// stack. The segments are charged to `uid`, who will run it.
 pub fn load_image<I: image::Image + ?Sized>(
-    table: PhysAddr,
+    table: AddressSpace,
     image: &I,
     uid: u32,
 ) -> Result<NativeStart, &'static str> {
@@ -397,13 +397,17 @@ pub fn load_image<I: image::Image + ?Sized>(
 /// prefer the lazy VMA path; the kernel test suite uses this to build scratch
 /// address spaces.
 #[allow(dead_code)]
-pub fn map_range(table: PhysAddr, start: u64, end: u64) -> Result<Vec<(u64, u64)>, &'static str> {
+pub fn map_range(
+    table: AddressSpace,
+    start: u64,
+    end: u64,
+) -> Result<Vec<(u64, u64)>, &'static str> {
     map_range_kind(table, start, end, Prot::READ | Prot::WRITE, Kind::Anon)
 }
 
 /// [`map_range`] with an explicit protection and VMA kind.
 pub fn map_range_kind(
-    table: PhysAddr,
+    table: AddressSpace,
     start: u64,
     end: u64,
     prot: Prot,

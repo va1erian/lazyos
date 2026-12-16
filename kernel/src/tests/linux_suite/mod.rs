@@ -75,12 +75,8 @@ fn fresh() -> Result<(), String> {
         let _ = task::fd_close(fd);
     }
     unix::clear_for_test();
-    let table = crate::mem::kernel_table();
-    task::register_bumps(
-        crate::mem::AddressSpace::from_root(table),
-        process::linux::BRK_BASE,
-        process::linux::MMAP_BASE,
-    );
+    let table = crate::mem::active_space();
+    task::register_bumps(table, process::linux::BRK_BASE, process::linux::MMAP_BASE);
     Ok(())
 }
 

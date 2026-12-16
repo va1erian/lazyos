@@ -10,20 +10,20 @@
 //! [`commit`](UserTableGuard::commit) disarms it once the table is installed in
 //! the task and must outlive the call.
 
-use crate::mem::PhysAddr;
+use crate::mem::AddressSpace;
 
 #[must_use = "the guard frees the table on drop; commit it once the switch is done"]
-pub struct UserTableGuard(Option<PhysAddr>);
+pub struct UserTableGuard(Option<AddressSpace>);
 
 impl UserTableGuard {
     /// Take ownership of a freshly built `table`.
-    pub fn new(table: PhysAddr) -> Self {
-        Self(Some(table))
+    pub fn new(space: AddressSpace) -> Self {
+        Self(Some(space))
     }
 
     /// The guarded table, for installing it (e.g. `switch_to`, `set_aspace`).
     #[allow(clippy::expect_used)] // INVARIANT: see below
-    pub fn table(&self) -> PhysAddr {
+    pub fn table(&self) -> AddressSpace {
         // INVARIANT: the inner option is only cleared in `commit`/`drop`, both
         // of which consume or end the guard, so a live guard always holds one.
         self.0.expect("UserTableGuard used after commit")
