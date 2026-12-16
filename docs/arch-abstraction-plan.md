@@ -22,10 +22,12 @@ interrupt windows behind neutral seams (S1 to S4, S14) with their contract
 suite; A2 gave the kernel one layout, its own physical and user address
 types and `phys_view` (S5); A3 made the address space an opaque handle
 with one x86 page-table backend under it, and the kernel copies user memory
-rather than borrowing it (S6, rule 3); A4 put every saved frame behind
-`TrapFrame` and one `UserContext`, and moved the entry stubs, the context
-switch, the FPU areas, the segment selectors and the thread pointer under
-`arch/x86_64/` (S7); A5 split the Linux personality into neutral handlers
+rather than borrowing it (S6, rule 3); A4 (#1074) put the frames the
+scheduler, exception and native syscall gates save behind `TrapFrame` and
+one `UserContext`, and moved the entry stubs, the context switch, the FPU
+areas, the segment selectors and the thread pointer under `arch/x86_64/`
+(S7); the Linux `syscall` gate's frame is not a `TrapFrame` yet: it is read
+and written through `arch::linux` (A7 folds it in); A5 split the Linux personality into neutral handlers
 and an x86-64 ABI backend (`process/linux/abi/x86_64/`: the syscall
 numbers, `struct stat`, `epoll_event`, the signal frame, `arch_prctl`, the
 machine strings), gave program loading its `image::validate` and

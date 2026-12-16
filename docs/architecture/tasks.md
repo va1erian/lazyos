@@ -53,8 +53,9 @@ ISR that performs context switches.
   sweep killed, at the next `reclaim_pending`. A shell reading a `$(...)`
   substitution reaps the writer only after the pipe's end-of-file, so a
   zombie that kept its write end hung it.
-- Per task: `aspace` (the `AddressSpace` handle), `kstack_top`/`rsp`, `class`/`weight`/`pass`, `cpu_ticks`,
-  `parent`/`pgid`/`sid`, `heap_break`, `fs_base`, `fds` (an `FdTable`), `output`, `input`.
+- Per task: `aspace` (the `AddressSpace` handle), `kstack_top`/`frame` (the saved frame the switch resumes),
+  `class`/`weight`/`pass`, `cpu_ticks`, `parent`/`pgid`/`sid`, `heap_break`, `tls` (the user thread pointer,
+  `arch::tls`), `fds` (an `FdTable`), `output`, `input`.
 
 **Scheduling** (issue #58)
 

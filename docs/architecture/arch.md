@@ -4,11 +4,15 @@
 `int 0x80` gate and the Linux `syscall`/`sysret` gate.
 
 **Layout.** `kernel/src/arch/mod.rs` is a facade: it builds one CPU backend,
-picked by the target, and re-exports its modules, so the rest of the kernel
-writes `crate::arch::lapic`, never `crate::arch::x86_64::lapic`. The only
-backend is `kernel/src/arch/x86_64/`. Neutral code reaches the CPU through
-the seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
-`arch::cpu`) rather than through x86 instructions. The board around the CPU has the same
+picked by the target, and re-exports its modules, so nothing outside the
+backend writes `crate::arch::x86_64::..`. The only backend is
+`kernel/src/arch/x86_64/`. Neutral code reaches the CPU only through the
+seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
+`arch::cpu`, `arch::trap`, `arch::exec`, `arch::fpu`, `arch::tls`,
+`arch::psabi`, the address space under `mem`), never through an x86
+instruction or a backend module such as `arch::lapic`; the modules without
+a seam yet (the interrupt controller, the timers, port I/O) are still
+reachable as `crate::arch::<module>` and get theirs in A6. The board around the CPU has the same
 shape: `kernel/src/platform/mod.rs` re-exports `kernel/src/platform/pc/` (the
 8259, the 8254, the CMOS clock, the 16550, the ACPI tables and reference
 clocks), named as `crate::platform::pic`. What still names x86-64 outside

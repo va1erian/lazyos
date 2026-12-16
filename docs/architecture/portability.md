@@ -5,11 +5,13 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A5 (user ABI).** The x86-64 and PC code has a
+**Stage reached: A5 (user ABI)**, with the fixes of a review of A0 to A5
+(below, "Review of A0 to A5"). The x86-64 and PC code has a
 home, a lint counts what is still outside it, and the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source, the
 interrupt windows, the address-space layout, the kernel's address types,
-the address space itself, the saved frame of every gate, a user register
+the address space itself, the saved frame of every gate but the Linux
+`syscall` one (read through `arch::linux`), a user register
 set, the first frame of a task and the context switch are neutral
 interfaces (below). The Linux personality's handlers are neutral, and what
 x86-64 Linux has of its own (syscall numbers, two structure layouts, the
@@ -26,32 +28,47 @@ costs. Neutral code names only these, never the instruction or the
 | Seam | Interface | x86-64 | Replaced |
 |---|---|---|---|
 | S1 interrupt mask | `arch::irq::{disable, enable, enabled, without, save -> Saved, restore, wait, halt}`; `unsafe take_pending` for the window | `cli`, `sti`, `RFLAGS.IF`, `sti; hlt`, `hlt`, `sti; nop; cli` | about 180 calls of `x86_64::instructions::interrupts` and `hlt` in 74 files; four hand-written save/restore pairs became `save`/`restore` |
-| S2 time | `arch::time::{cycles, cycles_per_tick, cycles_to_ns, tsc_ns, monotonic_ns, resolution_ns, missed_ticks, resync}`; `platform::{wall_clock, set_wall_clock}` | `rdtsc`, the calibration and catch-up of the old `arch::clock`; the CMOS clock | `arch::clock` (renamed), the private `rdtsc` helpers outside the backend and `perf::rdtsc`, about 45 `_rdtsc` calls; `wallclock.rs`'s direct `platform::rtc` calls |
+| S2 time | `arch::time::{cycles, cycles_per_tick, cycles_to_ns, monotonic_ns, resolution_ns, missed_ticks, resync}` (a raw reading with interrupts off is `cycles_to_ns(cycles())`); `platform::{wall_clock, set_wall_clock}`; the tick count is the scheduler's, `task::TICKS` (read through `task::ticks()`) | `rdtsc`, the calibration and catch-up of the old `arch::clock`; the CMOS clock | `arch::clock` (renamed), the private `rdtsc` helpers outside the backend and `perf::rdtsc`, about 45 `_rdtsc` calls; `wallclock.rs`'s direct `platform::rtc` calls; `time::tsc_ns` and `arch::idt::TICKS` (the review) |
 | S3 CPU-local | `arch::cpu::{local() -> &Cpu, id(), area(i), MAX_CPUS}` | one `gs:[0]` load | `arch::percpu::current()` and friends outside the backend |
 | S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
-| S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()` | the PC drains the i8042 (`input::ps2::service`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff` |
-| S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers |
-| S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes` | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks); `idt.rs` turns the `#PF` error code into a `Fault` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
-| S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the Linux gate `arch::linux::{syscall_context, set_syscall_context, syscall_user_sp, set_user_entry}` | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `linux_frame.rs` (the `syscall` frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp` |
-| S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `ELF_MACHINE`, `cpuinfo()`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `RED_ZONE`, `SIGRETURN_SP_OFFSET`, `MINSIGSTKSZ`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi` | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `EM_X86_64`, `CPUID` for `/proc/cpuinfo`, `arch_prctl`; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
-| S9 program image | `process::image::{validate(&impl Image) -> Headers, load(aspace, &impl Image, &Headers, reserved, uid, bias) -> Loaded}` | ELF64 through `elfhdr::read` and `loader::load_planned` (no x86 in either but `ELF_MACHINE`) | the loaders' direct `elfhdr::read`/`load_planned` calls (`load_segments`, the Linux loader and its interpreter) |
+| S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()`; `platform::tick_poll()`, what the boot CPU's tick polls before it locks the task table | the PC drains the i8042 (`input::ps2::service`; at the tick `collect` then `dispatch`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff`; the tick's own `ps2` calls (the review) |
+| S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers, and since the review the `4096`/`0xfff` of `user_ptr::try_cstr`, the kill watch's stack scan and `tlb::Batch::finish` |
+| S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes` | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` is still a second, read-only walker of the active table from `CR3` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup), not built on `aspace` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
+| S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the Linux gate `arch::linux::{syscall_context, set_syscall_context, syscall_user_sp, set_user_entry}`. Since the review: `enter_handler(pc, sp, ret, sig, rest)` takes the handler's return address (x86-64 ignores it: the restorer is already on the stack); the entry lock (`sync::entry`) takes whether a gate interrupted user mode, not a code segment; `arch::fault::Fault::delivery(pc)` maps an exception to the neutral `signal::deliver_exception(frame, sig, code, addr)`; `arch::trap::user_selectors()` and `arch::cpu::identity()` serve the ABI backend | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `linux_frame.rs` (the `syscall` frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp`; since the review `signal::Exception` and the `signal::UserContext` re-export |
+| S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `cpuinfo()`, `O_DIRECTORY`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `SIGRETURN_SP_OFFSET` (its byte offsets, `lf`, are re-exported to the suite only); the CPU's own psABI, which the native personality shares, is `arch::psabi` (`ELF_MACHINE`, `FOREIGN_ELF`, `RED_ZONE`, `STACK_ALIGN`, `CALL_BIAS`, `MIN_SIGSTACK`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi` | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `/proc/cpuinfo` from `arch::cpu::identity()`, `arch_prctl`; `arch/x86_64/psabi.rs`: `EM_X86_64`, the 128-byte red zone, 16-byte alignment with `rsp + 8` at entry, `MINSIGSTKSZ` 2048; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
+| S9 program image | `process::image::{validate(&impl Image) -> Headers, load(aspace, &impl Image, &Headers, reserved, uid, bias) -> Loaded}` | ELF64 through `elfhdr::read` and `loader::load_planned` (no x86 in either but `psabi::ELF_MACHINE` and its refusal message) | the loaders' direct `elfhdr::read`/`load_planned` calls (`load_segments`, the Linux loader and its interpreter) |
+
+TODO(copy_in/copy_out): S6 has no `copy_in`/`copy_out` yet; plan rule 3
+moves the bytes through them, and today `user_ptr`'s copies do it on the
+physical map.
+
+Why `arch::linux` is not folded into `arch::trap`: the Linux `syscall` gate
+saves its own frame (`linux_frame.rs`, a `repr(C)` struct on the task's
+kernel stack, plus the per-CPU `EntrySnapshot` that `clone` reads) rather
+than a `TrapFrame`, and its accessors are written for that frame. Folding
+it in means a gate-neutral `arch::trap::syscall` that reads `clone`'s
+context from the task's own frame, which drops the snapshot from the facade;
+that is A7's.
 
 What is not neutral yet, and why:
 
 - `Cpu` itself is still the x86 per-CPU area. Neutral code reads its
   neutral fields (`current`, `preempt`, `window`, `irqoff`, `entry_halt`,
-  `ipi`, and since A3 `space`, the published address space); the x86 ones
-  stay where they are, private to the backend: `syscall`, the `OFF_*`
-  offsets the entry asm uses (all its users are under `arch/x86_64/` since
-  A4), the TSS, GDT and stacks.
+  `ipi`, and since A3 `space`, the published address space). The x86 ones
+  stay where they are: the TSS, GDT and stacks are private to the backend,
+  but `syscall` (the Linux gate's stack and `EntrySnapshot`), `self_ptr`,
+  `online` and the `OFF_*` offsets the entry asm uses are `pub`, so nothing
+  but convention keeps neutral code off them (all their users are under
+  `arch/x86_64/` since A4). Their state types (`arch/x86_64/percpu/state.rs`)
+  move out with A7.
 - `cycles_per_tick` is the counter's frequency as the kernel uses it (one
   100 Hz tick), not a separate `frequency()`: about 35 callers turn it into
   a spin bound, and every backend has a counter with a known rate.
 - `cpu::features()` of the plan is not there: the remaining `CPUID` users
   are the x86 mechanism itself (`mem/wc.rs`'s PAT and `mem/mmio.rs`'s
-  physical width, A6), `/proc/cpuinfo` (in the ABI backend since A5) and two
-  x86-only tests. A neutral
-  feature set comes when a neutral caller needs one.
+  physical width, A6), `arch::cpu::identity()` (what `/proc/cpuinfo` prints,
+  for the ABI backend) and two x86-only tests. A neutral feature set comes
+  when a neutral caller needs one.
 - The tick still goes to the window through a `#[no_mangle]` symbol the x86
   timer stub calls; the window code itself has no x86 left.
 - Two user limits, not one: `USER_TOP` ends the private window (program
@@ -88,21 +105,19 @@ What is not neutral yet, and why:
   `abi/`: the plan names it there, and every handler its table calls is
   `pub(super)` in a sibling module of `process::linux`, so the table moved
   with no visibility widened. `task::signal` reaches it for the frame
-  (it already reached `process::linux` for spawning). Two of its constants
-  are the CPU's, not Linux's, and the native personality borrows them:
-  `RED_ZONE` (the native frame leaves it too) and `ELF_MACHINE` (the
-  native loader's check goes through the same `elfhdr::read`). The refusal
-  message, `not an x86-64 ELF`, is still a literal in `elfhdr.rs`.
+  (it already reached `process::linux` for spawning). What is the CPU's
+  rather than Linux's (the red zone, the ELF machine and its refusal
+  message, the stack alignment, `MINSIGSTKSZ`) is `arch::psabi` since the
+  review, shared by both personalities.
 - The signal frame's split is by trust: the backend only turns a register
   set into bytes and back. Placing the frame and its FP image, the
   user-range check before a frame is read, `sanitize_regs`, `fpu::load`'s
   sanitising and the `siginfo_t` (the generic layout) are in
-  `task::signal`. The placement is not neutral yet, though: the 64-byte
-  alignment of the FP image (`& !63` in `frames.rs`, what `XSAVE` needs)
-  and the 16-byte stack alignment with `rsp + 8` at entry
-  (`harden::frame_below`, `handler_frame_below`, the SysV `call` rule) are
-  x86-64's, written as literals; another CPU passes its own through the
-  backend. The FP image's reader (`read_fpstate`) moved with
+  `task::signal`. The placement reads the CPU's numbers from the backend
+  since the review: the FP image's alignment and minimum
+  (`fpu::IMAGE_ALIGN`, `fpu::MIN_IMAGE`) and the stack's alignment and
+  call bias (`psabi::STACK_ALIGN`, `psabi::CALL_BIAS`); the native frame's
+  base is `frames::native_frame_base`. The FP image's reader (`read_fpstate`) moved with
   `fpframe.rs` and keeps its own gates (16-byte alignment, `MIN_FRAME_ADDR`,
   `is_user_range`); every read still goes through `user_ptr::try_read` and
   the image through `fpu::load`.
@@ -111,8 +126,10 @@ What is not neutral yet, and why:
   names in a frame layout that is the native ABI's per-CPU part, with the
   native programs' build (A8).
 - What stays neutral because x86-64 uses the generic values: the `O_*` and
-  `fcntl` flags (`asm-generic/fcntl.h`; some CPUs override a few of them,
-  to be checked against that CPU's headers when its backend comes), the terminal
+  `fcntl` flags (`asm-generic/fcntl.h`), but for `O_DIRECTORY`, the one
+  the kernel interprets that arm64 overrides, which is the backend's since
+  the review (`O_NOFOLLOW`, `O_DIRECT` and `O_LARGEFILE` differ too but
+  the kernel does not interpret them), the terminal
   `ioctl` numbers, `statx`, `statfs`, `timespec`, `rusage`, `sigaction`
   (with `sa_restorer`) and `stack_t`, the `siginfo_t` and `sigset_t`, the
   signal numbers, and the auxiliary vector (no `AT_HWCAP`, `AT_PLATFORM`
@@ -165,7 +182,8 @@ pointer cases (`hardening_suite/pointer_validation.rs`) cover the copying
 readers and `with_user_bytes`, including a refused range never running its
 closure.
 
-A4 added the trap cases (`arch_contract/trap.rs`): a first frame from
+A4 added the trap cases (`arch_contract/trap.rs`, the round trip in
+`arch_contract/round_trip.rs`, built for x86-64 only with its program): a first frame from
 `new_context` read back through `TrapFrame` and `UserContext`, a handler
 entry written through the frame and read back, a thread's first frame
 (its creator's context, returning 0) and a kernel one, and a restarted
@@ -175,8 +193,17 @@ value in every register across Linux syscalls, native syscalls and a spin
 the tick preempts, while the kernel sends it `SIGUSR1` every tick; the
 handler checks its three arguments and clobbers every register before
 `rt_sigreturn`. Signals land both at a syscall's return and on a timer
-frame. One task takes 4 entries, the soak six tasks 40 each. A kernel that
+frame. One task takes 12 entries, the soak six tasks 40 each. A kernel that
 dropped `r12` when it rewrote a syscall's frame fails both cases.
+
+The review added the ABI cases (`arch_contract/abi.rs`): a register set
+and signal masks encoded into a signal frame and decoded back unchanged,
+the FP image found through `fpstate_pointer` and read back equal, every
+restartable syscall number under 1024 having a name, `image::validate`
+accepting `psabi::ELF_MACHINE` and refusing the machine next to it, and a
+soak of 2000 frames. The trap cases set the return value before entering
+a handler and compare the creator's arguments 1 and 2 only, so a CPU whose
+return register is the first argument passes them too.
 
 A5 added golden tests of the x86-64 Linux ABI
 (`tests/x86_64/abi_golden/`, x86-only by nature), written before anything
@@ -198,12 +225,12 @@ names too), the fall-through calls the table's second half by its new
 name, and `pause` and `getcpu` name `extra::`. `libs/lazyos-sys/tests/abi_convention.rs` holds the `cpu`
 lines to the kernel's stub and to `raw.rs`.
 
-## The two directories
+## The backend directories
 
 | Tree | Holds | Named by the rest of the kernel as |
 |---|---|---|
-| `kernel/src/arch/x86_64/` | The CPU: descriptor tables, exceptions and interrupt stubs, the local APIC and I/O APIC, the tick and deadline timers, TSC clock, per-CPU state, SMP bring-up, the Linux `syscall` gate, port I/O | `crate::arch::<module>` |
-| `kernel/src/process/linux/abi/x86_64/` | x86-64 Linux: the syscall table and names, `struct stat`, `epoll_event`, the signal frame and its FP image, `arch_prctl`, the machine name and `/proc/cpuinfo` | `crate::process::linux::abi::<item>` |
+| `kernel/src/arch/x86_64/` | The CPU: descriptor tables, exceptions and interrupt stubs, the local APIC and I/O APIC, the tick and deadline timers, TSC clock, per-CPU state, SMP bring-up, the Linux `syscall` gate, port I/O, the psABI (`psabi`) and `CPUID`'s identity | `crate::arch::<module>` |
+| `kernel/src/process/linux/abi/x86_64/` | x86-64 Linux: the syscall table and names, `struct stat`, `epoll_event`, `O_DIRECTORY`, the signal frame and its FP image, `arch_prctl`, the machine name and `/proc/cpuinfo`; the CPU's ABI, not its instructions (the lint holds it to that) | `crate::process::linux::abi::<item>` |
 | `kernel/src/platform/pc/` | The board: the 8259 (`pic`), the 8254 as boot evidence (`pit`), the CMOS clock (`rtc`), the lock-free 16550 writer (`raw_serial`), the ACPI tables (`acpi_tables`), the ACPI PM timer and HPET (`refclock`) | `crate::platform::<module>` |
 
 `kernel/src/arch/mod.rs` and `kernel/src/platform/mod.rs` are facades: each
@@ -214,16 +241,19 @@ as a leak. A `pub(in ..)` visibility is the one place the real path must be
 written, because visibility paths do not follow re-exports, and that is only
 legal inside the backend anyway.
 
-The split between the two is by what would change: `arch/` changes with the
-CPU, `platform/` with the board. It is not finished. Still under
-`arch/x86_64/` although they are the PC's: the I/O APIC routing in `irqchip`
-and `ioapic` (it reads the MADT), the channel-2 TSC calibration in `clock`,
-and port I/O itself (`io`, `string_io`), which drivers all over the kernel
-call. They move with the seams that define their interfaces (S2 and S3 in
-A1, S10 in A6). The dependency also runs the other way: `platform/pc/pic.rs`
-calls `arch::timer` and `arch::time`, because masking line 0 masks the APIC
-timer when that is the tick, and `pit.rs` uses `arch::timer_cal` and port
-I/O. S2 (the interrupt controller) is what untangles the first.
+The split between `arch/` and `platform/` is by what would change: `arch/`
+changes with the CPU, `platform/` with the board. It is not finished. Still
+under `arch/x86_64/` although they are the PC's: the I/O APIC routing in
+`irqchip` and `ioapic` (it reads the MADT), the channel-2 TSC calibration
+in `time::calibrate` (its own 10 ms PIT window, not
+`platform::pit::count_window`'s 50 ms one, so sharing it would change the
+calibration), and port I/O itself (`io`, `string_io`), which drivers all
+over the kernel call. A1 gave S2 and S3 their interfaces without moving
+these; they move with S10 and S11 in A6. The dependency also runs the other
+way: `platform/pc/pic.rs` calls `arch::timer` and `arch::time`, because
+masking line 0 masks the APIC timer when that is the tick, and `pit.rs`
+uses `arch::timer_cal` and port I/O. S10 (the interrupt controller) is what
+untangles the first.
 
 ## The lint
 
@@ -243,31 +273,42 @@ ends with `// arch-ok: <why>`. The `page` rule is a heuristic: apart from
 pointer or an offset, so that a driver's `1 << 12` flag or `0xfff` field mask
 is not a hit.
 
-The baseline by rule, at each stage:
+A personality's ABI backend (`kernel/src/process/<personality>/abi/<cpu>/`)
+holds a CPU's ABI, its register names and frame layouts, so the
+`register`, `page`, `backend` and `triple` rules leave it alone; since the
+review the `crate`, `corearch` and `asm` rules apply there, because the ABI
+is not the CPU's instructions: what the backend needs from the CPU comes
+through the `arch` facade (`arch::cpu::identity()`, `arch::trap::
+user_selectors()`). Those three rules found one hit there when they were
+switched on (`machine.rs`'s `core::arch::x86_64` import for `CPUID`), which
+the same change removed: they count 0.
 
-| Rule | What it matches | A0 | A1 | A2 | A3 | A4 | A5 |
-|---|---|---|---|---|---|---|---|
-| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 | 338 | 98 | 66 |
-| `crate` | The `x86_64` crate | 286 | 118 | 69 | 30 | 17 | 17 |
-| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 | 199 | 197 |
-| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 | 40 | 21 |
-| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 | 91 | 91 |
-| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 | 11 | 11 |
-| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 | 6 | 6 |
-| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **462** in 206 files | **409** in 197 files |
+The baseline by rule, at each stage (Review: after the fixes of the review
+of A0 to A5):
+
+| Rule | What it matches | A0 | A1 | A2 | A3 | A4 | A5 | Review |
+|---|---|---|---|---|---|---|---|---|
+| `register` | An x86 register as a field (`frame.rax`, `regs.rip`, `.cr3`) | 340 | 340 | 340 | 338 | 98 | 66 | 51 |
+| `crate` | The `x86_64` crate | 286 | 118 | 69 | 30 | 17 | 17 | 17 |
+| `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 | 199 | 197 | 196 |
+| `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 | 40 | 21 | 19 |
+| `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 | 91 | 91 | 91 |
+| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 | 11 | 11 | 7 |
+| `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 | 6 | 6 | 6 |
+| | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **462** in 206 files | **409** in 197 files | **387** in 195 files |
 
 And by where they are:
 
-| Tree | A0 hits | A0 files | A1 hits | A1 files | A2 hits | A2 files | A3 hits | A3 files | A4 hits | A4 files | A5 hits | A5 files | Removed by |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | 180 | 60 | 157 | 57 | Each stage, with the code it tests |
-| `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | 54 | 3 | 33 | 1 | A8 (the native signal frame in `frames.rs`, with the native ABI's per-CPU part); A5 moved the Linux frame |
-| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | A6 (`power.rs`'s port I/O); A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`) |
-| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
-| `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
-| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | 87 | 50 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
-| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
-| `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
+| Tree | A0 hits | A0 files | A1 hits | A1 files | A2 hits | A2 files | A3 hits | A3 files | A4 hits | A4 files | A5 hits | A5 files | Review hits | Review files | Removed by |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | 180 | 60 | 157 | 57 | 135 | 55 | Each stage, with the code it tests |
+| `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | 54 | 3 | 33 | 1 | 33 | 1 | A8 (the native signal frame in `frames.rs`, with the native ABI's per-CPU part); A5 moved the Linux frame |
+| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | 4 | 1 | A6 (`power.rs`'s triple-fault reset: the `lidt` of an empty IDT and the `int3`, through the `x86_64` crate and `asm!`; its port I/O goes through `arch::io`, which the lint does not count); A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`) |
+| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | 13 | 10 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
+| `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | 87 | 50 | 87 | 50 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
+| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | 12 | 4 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
+| `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
 
 The lint cannot see a page size spelled another way, a `u64` that is really
 a virtual address, or a struct laid out for the x86-64 Linux ABI. The `null`
@@ -456,6 +497,33 @@ bytes. What differs in the code:
   through `image::load`. `Started.rsp` is `Started.sp`.
 - `syscalls.abi` gained the `cpu` section; `abi_freeze.rs` skips it, and
   CI's base-branch step runs `abi_convention.rs` too.
+
+## What the review changed in behaviour
+
+Nothing is meant to; the golden tests of A5 kept their expected bytes (one
+import path changed). What differs in the code:
+
+- `monotonic_ns` reads the tick count and its stamp under
+  `arch::irq::without` instead of the `x86_64` crate's
+  `without_interrupts`; both leave the mask alone when interrupts are
+  already off and restore it only when they were on.
+- The scheduler tick calls `platform::tick_poll()`, which is the two
+  `ps2` calls it made, in the same order at the same point.
+- The entry lock takes `TrapFrame::user_mode()` (or, in the `gsgate`
+  macros, `fault::from_user` of the CPU frame's `CS`), the same `CS & 3`
+  test the lock made itself, read where the selector was read.
+- `/proc/cpuinfo` is built from `arch::cpu::identity()`: the same text,
+  the quirks kept (base family and model without the extended fields,
+  `x86_64 processor` when there is no brand string, `avx2` only beside an
+  OS-enabled AVX). It now asks `CPUID` leaves 0 and 7 for AVX2 even when
+  AVX is off, where it skipped them; the text does not change.
+- The signal frame's `cs` and `ss` come from `arch::trap::user_selectors()`,
+  the same GDT selectors.
+- An unhandled restart returns what the rewound frame holds (`frame.ret()`),
+  which on x86-64 is the number the old code returned.
+- `time::calibrate` was left as it is: it times 11,932 PIT counts (about
+  10 ms), `platform::pit::count_window` 50 ms, so calling that would change
+  the calibration and the boot time.
 
 ## Perf baseline
 
