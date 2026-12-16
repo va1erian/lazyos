@@ -1,6 +1,6 @@
 # Event rings and wait sets: delivery without polling
 
-Design note for issue #1047. Status: **E0, E1, E3, E4 and E5 built** (notification
+Design note for issue #1047. Status: **all stages built** (notification
 objects, the MIDL `Notify` field, wait sets, the kernel's doorbells as
 notifications: `kernel/src/ipc/notify.rs`, `kernel/src/ipc/waitset/`,
 `libs/lazyos-sys/src/msg/waitset.rs`; event rings: `libs/eventring`, the
@@ -9,7 +9,9 @@ runtime: `user::central`, xui's `fabric`, Rhai's `msg::subscribe`; the
 loops on wait sets: `xui_app::park` under every window loop, `xuid`'s
 `sources.rs`, `inputd`). The topic doorbell, `NextEvent`, the drain polls
 and the feeds' timers are gone, and so is `wait_any` (op 19, removed in E5;
-the number stays reserved). E2 is still to come, and LazyRAD's
+the number stays reserved). `epoll_wait` parks keyed to its own
+descriptors (E2, built as keys rather than a set per instance: see Piece 4).
+LazyRAD's
 `EventSource` (in va1erian/lazyrad) still paces a form's subscriptions at
 50 ms until its trait can hand the player a notification to park on.
 It replaces the topic doorbell (`Bell`, [`../messenger.md`](../messenger.md)
@@ -271,6 +273,19 @@ the set clears the token after reporting it and only the next 0-to-ready
 transition re-adds it. `EPOLLONESHOT` disables the item after one report.
 Plain `poll` and `select` keep the keyed `POLL` queue they use today.
 This fixes problem 4 for every Linux program without touching them.
+
+As built, E2 reaches the same wake count with less machinery: `epoll_wait`
+joins `poll` and `select` on the keyed `POLL` queue
+(`kernel/src/task/pollwait.rs`) instead of becoming a wait set. Its empty
+scan records the keys of each interest's objects plus its own instance's
+(for `epoll_ctl`), and the kinds that used to wake every waiter now notify
+under their own key: an eventfd, a unix listener, an inet socket (itself and,
+once connected, its pair's two pipes; `Fd::poll_keys` carries three keys).
+Only the terminal, files and a nested epoll stay unkeyed, and an interest
+list that meets one, or holds more than 16 keys, wakes on everything as
+before. `EPOLLET` keeps its freshness counters, which already report an edge
+once per change. Tests: `poll_keyed_epoll` and its soak
+(`kernel/src/tests/poll_keys_epoll.rs`).
 
 ## Piece 5: frameworks and the rule
 

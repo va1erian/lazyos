@@ -339,7 +339,22 @@ impl InetSock {
     pub(super) fn bump(&self) {
         self.events.fetch_add(1, Ordering::AcqRel);
         self.wq.notify_all();
-        task::notify_poll();
+        task::notify_poll_key(self as *const Self as u64);
+    }
+
+    /// The keyed-wakeup keys (`task::pollwait`): the socket itself (its
+    /// [`bump`](Self::bump)) and, once connected, its pair's two pipes. A
+    /// pair is attached only before a `bump`, so a waiter that noted the
+    /// socket alone wakes and notes the pipes on its next scan.
+    pub fn poll_keys(&self) -> task::pollwait::PollKeys {
+        let own = self as *const Self as u64;
+        match &self.inner.lock().pair {
+            Some(pair) => {
+                let [ab, ba] = pair.pipe_keys();
+                [own, ab, ba]
+            }
+            None => [own, 0, 0],
+        }
     }
 
     /// The pair `netd` completes a connection with.

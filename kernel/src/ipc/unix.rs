@@ -91,7 +91,7 @@ impl Listener {
         self.pending.lock().push_back(pair);
         self.connects.fetch_add(1, Ordering::AcqRel);
         self.accept_wq.notify_all();
-        crate::task::notify_poll();
+        crate::task::notify_poll_key(self as *const Self as u64);
     }
 
     /// Take the oldest pending connection, if any. The returned pair carries

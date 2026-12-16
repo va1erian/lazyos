@@ -273,6 +273,7 @@ mod overlay_suite;
 mod partition_suite;
 mod percpu_suite;
 mod pipe_suite;
+mod poll_keys_epoll;
 mod poll_keys_suite;
 mod power_suite;
 mod preempt_lock_suite;

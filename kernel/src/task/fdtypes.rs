@@ -87,14 +87,23 @@ impl Fd {
 
     /// The objects whose events can change this descriptor's readiness, as
     /// keyed-wakeup keys (`pollwait`, P6.5): a pipe end its pipe, a socket
-    /// both of its direction pipes, a pseudo-terminal side its terminal.
-    /// `None` for every other kind: their events wake all poll waiters.
-    pub fn poll_keys(&self) -> Option<[u64; 2]> {
+    /// both of its direction pipes, a pseudo-terminal side its terminal, an
+    /// eventfd or unix listener itself, an inet socket itself and its pair's
+    /// pipes. `None` for every other kind (the terminal, files, an epoll
+    /// instance, whose readiness follows its interests): their waiters wake
+    /// on every event.
+    pub fn poll_keys(&self) -> Option<super::pollwait::PollKeys> {
         match self {
-            Fd::Pipe { pipe, .. } => Some([Arc::as_ptr(pipe) as u64, 0]),
-            Fd::Socket { pair, .. } => Some(pair.pipe_keys()),
-            Fd::Pty { pty, .. } => Some([Arc::as_ptr(pty) as u64, 0]),
-            Fd::Endpoint { watch } => Some([watch.key(), 0]),
+            Fd::Pipe { pipe, .. } => Some([Arc::as_ptr(pipe) as u64, 0, 0]),
+            Fd::Socket { pair, .. } => {
+                let [ab, ba] = pair.pipe_keys();
+                Some([ab, ba, 0])
+            }
+            Fd::Pty { pty, .. } => Some([Arc::as_ptr(pty) as u64, 0, 0]),
+            Fd::Endpoint { watch } => Some([watch.key(), 0, 0]),
+            Fd::Event { event } => Some([Arc::as_ptr(event) as u64, 0, 0]),
+            Fd::UnixListener { listener } => Some([Arc::as_ptr(listener) as u64, 0, 0]),
+            Fd::Inet { sock } => Some(sock.poll_keys()),
             _ => None,
         }
     }
