@@ -60,8 +60,11 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     check!(signo == signal::SIGSEGV as i32, "siginfo signo is {signo}");
     // The frame itself carries the masks in Linux `sigset_t` bit order.
     // Safety: `build_linux_frame` just wrote `uc_sigmask` on this stack.
-    let raw =
-        unsafe { core::ptr::read_volatile((result.sp + signal::lf::UC_SIGMASK) as *const u64) };
+    let raw = unsafe {
+        core::ptr::read_volatile(
+            (result.sp + crate::process::linux::abi::lf::UC_SIGMASK) as *const u64,
+        )
+    };
     check!(
         raw == signal::kernel_to_linux_sigset(saved_mask),
         "uc_sigmask is {raw:#x}, expected {:#x}",
@@ -70,7 +73,9 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     // Safety: same frame, just written, at a fixed `sigcontext` offset.
     let raw_old = unsafe {
         core::ptr::read_volatile(
-            (result.sp + signal::lf::MCONTEXT + signal::lf::OLDMASK) as *const u64,
+            (result.sp
+                + crate::process::linux::abi::lf::MCONTEXT
+                + crate::process::linux::abi::lf::OLDMASK) as *const u64,
         )
     };
     check!(
@@ -376,8 +381,11 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
         .ok_or("frame does not fit the stack")?;
         let (_, parsed) = signal::harden::parse_frame(result.sp + 8).ok_or("frame unreadable")?;
         // Safety: `build_linux_frame` just wrote `uc_sigmask` on this stack.
-        let raw =
-            unsafe { core::ptr::read_volatile((result.sp + signal::lf::UC_SIGMASK) as *const u64) };
+        let raw = unsafe {
+            core::ptr::read_volatile(
+                (result.sp + crate::process::linux::abi::lf::UC_SIGMASK) as *const u64,
+            )
+        };
         if parsed != saved || raw != signal::kernel_to_linux_sigset(saved) {
             return Err(format!(
                 "frame round {round}: saved {saved:#018x}, parsed {parsed:#018x}, uc_sigmask {raw:#018x}"

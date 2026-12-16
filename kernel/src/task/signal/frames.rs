@@ -1,58 +1,19 @@
-//! Linux/native signal frame layout, building and parsing, and `saved_frame`
-//! (a task's saved frame as an `arch::trap::TrapFrame`).
+//! Placing and building the Linux and native signal frames, and
+//! `saved_frame` (a task's saved frame as an `arch::trap::TrapFrame`). The
+//! Linux frame's bytes are the CPU's (`process::linux::abi`); where it goes,
+//! and the `siginfo_t` (the generic layout), are decided here.
 
 use super::*;
 use crate::arch::trap::TrapFrame;
+use crate::process::linux::abi;
 
 // ---------------------------------------------------------------------------
 // Linux signal frames (`struct rt_sigframe`)
 // ---------------------------------------------------------------------------
 
-/// Size of the frame we build on the user stack: `pretcode` (8) + `ucontext_t`
-/// (304) + `siginfo_t` (128), rounded up with slack.
-pub(super) const LINUX_FRAME_SIZE: u64 = 512;
-/// x86_64 System V red zone, which the interrupted code may be using below RSP.
-pub(super) const RED_ZONE: u64 = 128;
-
-/// Offsets inside the Linux frame. `mcontext` is the kernel `struct sigcontext`
-/// musl also uses (`mcontext_t`).
-pub(crate) mod lf {
-    // ucontext_t starts after `pretcode`.
-    pub const UC_FLAGS: u64 = 8;
-    pub const UC_LINK: u64 = 16;
-    pub const UC_STACK: u64 = 24;
-    pub const MCONTEXT: u64 = 48;
-    pub const UC_SIGMASK: u64 = 304;
-    pub const SIGINFO: u64 = 312;
-    // sigcontext fields, relative to MCONTEXT.
-    pub const R8: u64 = 0;
-    pub const R9: u64 = 8;
-    pub const R10: u64 = 16;
-    pub const R11: u64 = 24;
-    pub const R12: u64 = 32;
-    pub const R13: u64 = 40;
-    pub const R14: u64 = 48;
-    pub const R15: u64 = 56;
-    pub const RDI: u64 = 64;
-    pub const RSI: u64 = 72;
-    pub const RBP: u64 = 80;
-    pub const RBX: u64 = 88;
-    pub const RDX: u64 = 96;
-    pub const RAX: u64 = 104;
-    pub const RCX: u64 = 112;
-    pub const RSP: u64 = 120;
-    pub const RIP: u64 = 128;
-    pub const EFLAGS: u64 = 136;
-    pub const CS: u64 = 144;
-    pub const GS: u64 = 146;
-    pub const FS: u64 = 148;
-    pub const SS: u64 = 150;
-    pub const ERR: u64 = 152;
-    pub const TRAPNO: u64 = 160;
-    pub const OLDMASK: u64 = 168;
-    pub const CR2: u64 = 176;
-    pub const FPSTATE: u64 = 184;
-}
+/// The CPU's red zone below the interrupted stack pointer, which both
+/// personalities' frames leave alone (`process::linux::abi`).
+pub(super) use crate::process::linux::abi::RED_ZONE;
 
 /// Result of laying a handler frame on the user stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,11 +43,6 @@ pub(super) fn write_i32(addr: u64, value: i32) {
     unsafe { user_ptr::write::<i32>(addr, value) };
 }
 
-pub(super) fn write_u16(addr: u64, value: u16) {
-    // Safety: the caller works within a mapped user stack.
-    unsafe { user_ptr::write::<u16>(addr, value) };
-}
-
 pub(super) fn read_u64(addr: u64) -> u64 {
     // Safety: the caller works within a mapped user stack.
     unsafe { user_ptr::read::<u64>(addr) }
@@ -98,10 +54,10 @@ pub(super) fn read_u64(addr: u64) -> u64 {
 /// address).
 pub fn frame_base(stack_top: u64) -> Option<u64> {
     let fp = fp_state_below(stack_top)?;
-    harden::handler_frame_below(fp, LINUX_FRAME_SIZE)
+    harden::handler_frame_below(fp, abi::FRAME_SIZE)
 }
 
-/// Where the FP state (`struct _fpstate`, [`fpframe`]) goes: below the red
+/// Where the FP state (`struct _fpstate`, `abi::fp_frame_size` bytes) goes: below the red
 /// zone, 64-byte aligned (what an `XSAVE` image needs), above
 /// the frame (the handler's stack grows down from the frame, so the image
 /// cannot sit below it). Page zero is never user memory.
@@ -109,8 +65,8 @@ pub(super) fn fp_state_below(stack_top: u64) -> Option<u64> {
     if stack_top > crate::mem::USER_END {
         return None;
     }
-    let top = stack_top.checked_sub(RED_ZONE + fpframe::frame_size())? & !63;
-    (top >= 0x1000).then_some(top)
+    let top = stack_top.checked_sub(RED_ZONE + abi::fp_frame_size())? & !63;
+    (top >= harden::MIN_FRAME_ADDR).then_some(top)
 }
 
 /// Build the Linux `rt_sigframe` at the top of `stack_top`. Writes the
@@ -158,53 +114,13 @@ pub fn build_linux_frame_fp(
 ) -> Option<FrameResult> {
     let fp_addr = fp_state_below(stack_top)?;
     let frame = frame_base(stack_top)?;
-    write_u64(frame, restorer);
-    // ucontext_t.
-    // `UC_FP_XSTATE`: the frame carries an XSAVE area (`fpframe`).
-    write_u64(
-        frame + lf::UC_FLAGS,
-        u64::from(crate::arch::cpu::xsave_mask() != 0),
+    let masks = (
+        kernel_to_linux_sigset(mask),
+        kernel_to_linux_sigset(saved_mask),
     );
-    write_u64(frame + lf::UC_LINK, 0);
-    // uc_stack: report the (empty by default) alternate stack slot musl reads.
-    write_u64(frame + lf::UC_STACK, 0);
-    write_u32(frame + lf::UC_STACK + 8, 0);
-    write_u64(frame + lf::UC_STACK + 16, 0);
-    let mc = frame + lf::MCONTEXT;
-    write_u64(mc + lf::R8, regs.r8);
-    write_u64(mc + lf::R9, regs.r9);
-    write_u64(mc + lf::R10, regs.r10);
-    write_u64(mc + lf::R11, regs.r11);
-    write_u64(mc + lf::R12, regs.r12);
-    write_u64(mc + lf::R13, regs.r13);
-    write_u64(mc + lf::R14, regs.r14);
-    write_u64(mc + lf::R15, regs.r15);
-    write_u64(mc + lf::RDI, regs.rdi);
-    write_u64(mc + lf::RSI, regs.rsi);
-    write_u64(mc + lf::RBP, regs.rbp);
-    write_u64(mc + lf::RBX, regs.rbx);
-    write_u64(mc + lf::RDX, regs.rdx);
-    write_u64(mc + lf::RAX, regs.rax);
-    write_u64(mc + lf::RCX, regs.rcx);
-    write_u64(mc + lf::RSP, regs.rsp);
-    write_u64(mc + lf::RIP, regs.rip);
-    write_u64(mc + lf::EFLAGS, regs.rflags);
-    let selectors = crate::arch::gdt::selectors();
-    write_u16(mc + lf::CS, selectors.user_code);
-    write_u16(mc + lf::GS, 0);
-    write_u16(mc + lf::FS, 0);
-    write_u16(mc + lf::SS, selectors.user_data);
-    write_u64(mc + lf::ERR, 0);
-    write_u64(mc + lf::TRAPNO, 0);
-    write_u64(mc + lf::OLDMASK, kernel_to_linux_sigset(mask));
-    write_u64(mc + lf::CR2, 0);
-    // The interrupted x87/SSE/AVX state, for the handler to read or edit and
-    // `rt_sigreturn` to restore.
-    fpframe::write(fp_addr, fp);
-    write_u64(mc + lf::FPSTATE, fp_addr);
-    write_u64(frame + lf::UC_SIGMASK, kernel_to_linux_sigset(saved_mask));
+    let encoded = abi::encode(frame, fp_addr, regs, restorer, masks, fp);
     // siginfo_t.
-    let si = frame + lf::SIGINFO;
+    let si = encoded.info;
     write_i32(si, sig as i32);
     write_i32(si + 4, 0);
     write_i32(si + 8, info.code);
@@ -226,7 +142,7 @@ pub fn build_linux_frame_fp(
         pc: handler,
         sp: frame,
         info: si,
-        ucontext: frame + lf::UC_FLAGS,
+        ucontext: encoded.ucontext,
     })
 }
 

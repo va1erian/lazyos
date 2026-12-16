@@ -12,6 +12,7 @@ syscall shim.
 | `kernel/src/process/mod.rs` (+ `creds.rs`, `spawn.rs`, `spawnv.rs`, `argstore.rs`) | ELF loader, syscalls 7-11 and 30 (creds/quota/tasks in `creds.rs`, task-name interning and the exec gate in `spawn.rs`, `spawnv` in `spawnv.rs`, the per-task argv/envp blocks syscall 9 reads in `argstore.rs`) |
 | `kernel/src/process/gate.rs` | Native dispatch: the syscall routing table behind the `int 0x80` gate (the stub is `arch/x86_64/trap/native.rs`) |
 | `kernel/src/process/linux/` | Linux ELF loader + syscall dispatch, futex, clone (split by syscall family; see its `mod.rs` doc comment) |
+| `kernel/src/process/linux/abi/` | The CPU's Linux ABI behind a facade (S8): for x86-64 the syscall number table and names, `struct stat`, `epoll_event`, the signal frame, `arch_prctl`, `/proc/cpuinfo` and the machine name ([portability.md](portability.md)) |
 | `kernel/src/ipc/pipe.rs` | Pipes (`pipe`/`pipe2`) and `AF_UNIX` socket pairs |
 | `kernel/src/arch/x86_64/linux.rs` | `syscall`/`sysret` entry (see [arch.md](arch.md)) |
 | `kernel/src/task/signal.rs` | `SIGCHLD`, group termination (see [wait-signals.md](wait-signals.md)) |
@@ -54,7 +55,7 @@ syscall shim.
   is the new image's. Unlike Linux the exec'ing thread keeps its own tid
   (tids are scheduler slots).
 
-**ELF loading** (`process/loader.rs`, `elfhdr.rs`, `image.rs`)
+**ELF loading** (`process/loader.rs`, `elfhdr.rs`, `image.rs`; every loader enters through `image::validate` and `image::load`, seam S9)
 
 - Every spawn path (`spawnv`, `execve`, the native exec, the kernel's boot
   spawns) hands the loader an `Image`: a `VfsFile` streamed through the ABI or
@@ -63,7 +64,7 @@ syscall shim.
   headers, then copies each segment's file bytes in 128 KiB chunks straight
   into the new frames.
 - Headers are validated before anything is mapped (little-endian ELF64,
-  x86-64, `ET_EXEC` or `ET_DYN`, 56-byte program headers inside the
+  the CPU's machine (`abi::ELF_MACHINE`, `EM_X86_64`), `ET_EXEC` or `ET_DYN`, 56-byte program headers inside the
   file; every `PT_LOAD` inside the file, below the layout's `MMAP_BASE`, clear
   of the reserved windows, no two segments sharing a byte, the entry inside a
   segment). There is no cap on image size or segment count: the overlap check
@@ -219,7 +220,8 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
 
 - `load` builds a Linux stack (argv/envp/auxv; `AT_CLKTCK = 100`) and returns
   `(entry, stack_top)`; `spawn_linux` registers the `brk`/`mmap` bumps.
-- `linux_dispatch` implements a growing subset: file I/O (`read`, `write`,
+- `linux_dispatch` runs the entry and exit work of every call; the CPU's
+  table (`abi::dispatch`, x86-64 numbering) picks the handler. It implements a growing subset: file I/O (`read`, `write`,
   `openat`, `close`, `stat`/`fstat`/`newfstatat`/`statx`, `getdents`/`getdents64`,
   `readv`/`writev`, `preadv`/`pwritev` (and the `*2` forms),
   `lseek`, `pread64`/`pwrite64`, `truncate`/`ftruncate`/`fallocate`, `fsync`/`fdatasync`/

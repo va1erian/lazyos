@@ -13,13 +13,14 @@
 
 use crate::mem::USER_END;
 
+use crate::process::linux::abi;
+
 use super::{
-    current, halt_forever, lf, linux_sigset_to_kernel, terminate_current, UserContext,
-    LINUX_FRAME_SIZE, SIGSEGV,
+    current, halt_forever, linux_sigset_to_kernel, terminate_current, UserContext, SIGSEGV,
 };
 
 /// Page 0 is never user memory, so a frame cannot legitimately start below it.
-pub(super) const MIN_FRAME_ADDR: u64 = crate::mem::PAGE_SIZE;
+pub(crate) const MIN_FRAME_ADDR: u64 = crate::mem::PAGE_SIZE;
 
 /// RFLAGS as a return to user mode may safely load them (`arch::trap`).
 pub use crate::arch::trap::sanitize_flags as sanitize_rflags;
@@ -60,13 +61,13 @@ pub fn altstack_top(sp: u64, size: u64) -> Option<u64> {
 /// resume address and stack pointer to be user addresses. `false` means the
 /// context must not be resumed.
 pub fn sanitize_regs(regs: &mut UserContext) -> bool {
-    regs.rflags = sanitize_rflags(regs.rflags);
+    regs.set_flags(sanitize_rflags(regs.flags()));
     is_user_addr(regs.pc()) && is_user_addr(regs.sp())
 }
 
 /// One word of the frame, or `None` if that user memory is unreadable: an
 /// unmapped frame must not read as zeros and pass for a valid context.
-pub(super) fn read_word(addr: u64) -> Option<u64> {
+pub(crate) fn read_word(addr: u64) -> Option<u64> {
     crate::user_ptr::try_read::<u64>(addr).ok()
 }
 
@@ -75,35 +76,12 @@ pub(super) fn read_word(addr: u64) -> Option<u64> {
 /// address is not a user range or any word of it is unreadable; the values are *not* yet trusted, see
 /// [`sanitize_regs`].
 pub fn parse_frame(user_rsp: u64) -> Option<(UserContext, u64)> {
-    let frame = user_rsp.checked_sub(8)?;
-    if frame < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(frame, LINUX_FRAME_SIZE) {
+    let frame = user_rsp.checked_sub(abi::SIGRETURN_SP_OFFSET)?;
+    if frame < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(frame, abi::FRAME_SIZE) {
         return None;
     }
-    let mc = frame + lf::MCONTEXT;
-    let regs = UserContext {
-        r8: read_word(mc + lf::R8)?,
-        r9: read_word(mc + lf::R9)?,
-        r10: read_word(mc + lf::R10)?,
-        r11: read_word(mc + lf::R11)?,
-        r12: read_word(mc + lf::R12)?,
-        r13: read_word(mc + lf::R13)?,
-        r14: read_word(mc + lf::R14)?,
-        r15: read_word(mc + lf::R15)?,
-        rdi: read_word(mc + lf::RDI)?,
-        rsi: read_word(mc + lf::RSI)?,
-        rbp: read_word(mc + lf::RBP)?,
-        rbx: read_word(mc + lf::RBX)?,
-        rdx: read_word(mc + lf::RDX)?,
-        rax: read_word(mc + lf::RAX)?,
-        rcx: read_word(mc + lf::RCX)?,
-        rsp: read_word(mc + lf::RSP)?,
-        rip: read_word(mc + lf::RIP)?,
-        rflags: read_word(mc + lf::EFLAGS)?,
-    };
-    Some((
-        regs,
-        linux_sigset_to_kernel(read_word(frame + lf::UC_SIGMASK)?),
-    ))
+    let (regs, mask) = abi::decode(frame)?;
+    Some((regs, linux_sigset_to_kernel(mask)))
 }
 
 /// The registers and mask `rt_sigreturn` may resume with, or `None` for a
@@ -117,18 +95,23 @@ pub fn restore_frame(user_rsp: u64) -> Option<(UserContext, u64)> {
 /// entered with, into the calling task's live registers. A null `fpstate`
 /// resets to the power-on state (as Linux does); a misaligned or unreadable
 /// image is a forged frame (`None`). The image's extended part is used only
-/// when its markers are consistent ([`super::fpframe`]); MXCSR's reserved
+/// when its markers are consistent (`abi::read_fpstate`); MXCSR's reserved
 /// bits and the `XSAVE` header are cleaned by [`crate::arch::fpu::load`].
 pub fn restore_fpstate(user_rsp: u64) -> Option<()> {
     use crate::arch::fpu;
-    let frame = user_rsp.checked_sub(8)?;
-    let ptr = read_word(frame + lf::MCONTEXT + lf::FPSTATE)?;
+    let frame = user_rsp.checked_sub(abi::SIGRETURN_SP_OFFSET)?;
+    let ptr = abi::fpstate_pointer(frame)?;
     let me = current();
     if ptr == 0 {
         fpu::reset_for(me);
         return Some(());
     }
-    let image = super::fpframe::read(ptr)?;
+    // The pointer is the user's: it must name user memory before any backend
+    // reads it (the backend adds its own alignment and size rules).
+    if ptr < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(ptr, fpu::LEGACY_SIZE as u64) {
+        return None;
+    }
+    let image = abi::read_fpstate(ptr)?;
     fpu::load(me, &image);
     Some(())
 }

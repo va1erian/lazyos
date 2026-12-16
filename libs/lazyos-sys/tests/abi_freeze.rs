@@ -119,6 +119,7 @@ struct Entry {
 }
 
 /// `namespace number NAME since N [removed M]` lines; `#` starts a comment.
+/// The `cpu` lines (the calling convention) are `tests/abi_convention.rs`'s.
 fn frozen() -> BTreeMap<(String, String), Entry> {
     parse_table(&crate_file("abi/syscalls.abi"))
 }
@@ -127,7 +128,7 @@ fn parse_table(text: &str) -> BTreeMap<(String, String), Entry> {
     let mut table = BTreeMap::new();
     for line in text.lines() {
         let line = line.split('#').next().unwrap().trim();
-        if line.is_empty() {
+        if line.is_empty() || line.starts_with("cpu ") {
             continue;
         }
         let f: Vec<&str> = line.split_whitespace().collect();

@@ -1,15 +1,18 @@
-//! AVX state in the Linux signal frame (issue #822): `uc_mcontext.fpstate`
+//! AVX state in the x86-64 Linux signal frame (issue #822), a case of the
+//! signal suite kept with the backend's tests: `uc_mcontext.fpstate`
 //! points at the whole `XSAVE` area with Linux's markers
-//! (`signal::FP_XSTATE_MAGIC1` in the software bytes, `signal::FP_XSTATE_MAGIC2` after the
+//! (`abi::FP_XSTATE_MAGIC1` in the software bytes, `abi::FP_XSTATE_MAGIC2` after the
 //! area), `rt_sigreturn` puts the YMM halves back, and a forged area cannot
 //! fault the kernel or smuggle components `XCR0` has off. The kernel is
 //! soft-float, so the tests write YMM0 directly.
 
-use super::fpstate::{build, fpstate_slot, read_u64, write_u64};
-use super::*;
+use super::signal_fpstate::{build, fpstate_slot, read_u64, write_u64};
 use crate::arch::cpu;
 use crate::arch::fpu;
+use crate::process::linux::abi;
 use crate::task::signal::harden;
+use crate::tests::signal_suite::fresh;
+use crate::tests::*;
 
 const MXCSR_DEFAULT: u32 = 0x1f80;
 /// Offsets inside the frame's `XSAVE` image.
@@ -85,7 +88,7 @@ pub fn xstate_frame_layout() -> Result<(), String> {
         frame.sp
     );
     check!(
-        read_u32(fp + SW_BYTES) == signal::FP_XSTATE_MAGIC1,
+        read_u32(fp + SW_BYTES) == abi::FP_XSTATE_MAGIC1,
         "magic1 is {:#x}",
         read_u32(fp + SW_BYTES)
     );
@@ -105,7 +108,7 @@ pub fn xstate_frame_layout() -> Result<(), String> {
         read_u32(fp + SW_BYTES + 16)
     );
     check!(
-        read_u32(fp + fpu::AREA_SIZE as u64) == signal::FP_XSTATE_MAGIC2,
+        read_u32(fp + fpu::AREA_SIZE as u64) == abi::FP_XSTATE_MAGIC2,
         "magic2 is {:#x}",
         read_u32(fp + fpu::AREA_SIZE as u64)
     );
@@ -214,12 +217,12 @@ pub fn xstate_forged_areas() -> Result<(), String> {
         (
             "no trailing magic",
             |fp, area| write_u32(fp + area, 0),
-            |fp, area| write_u32(fp + area, signal::FP_XSTATE_MAGIC2),
+            |fp, area| write_u32(fp + area, abi::FP_XSTATE_MAGIC2),
         ),
         (
             "no leading magic",
             |fp, _| write_u32(fp + SW_BYTES, 0),
-            |fp, _| write_u32(fp + SW_BYTES, signal::FP_XSTATE_MAGIC1),
+            |fp, _| write_u32(fp + SW_BYTES, abi::FP_XSTATE_MAGIC1),
         ),
         (
             "oversized xstate_size",
@@ -256,7 +259,7 @@ pub fn xstate_forged_areas() -> Result<(), String> {
     // A shorter, self-consistent area has no AVX part: the upper half resets.
     write_u32(fp + SW_BYTES + 4, fpu::EXTENDED_OFFSET as u32 + 4);
     write_u32(fp + SW_BYTES + 16, fpu::EXTENDED_OFFSET as u32);
-    write_u32(fp + fpu::EXTENDED_OFFSET as u64, signal::FP_XSTATE_MAGIC2);
+    write_u32(fp + fpu::EXTENDED_OFFSET as u64, abi::FP_XSTATE_MAGIC2);
     let got = restore("short area")?;
     check!(
         got[..2] == p[..2] && got[2..] == [0, 0],

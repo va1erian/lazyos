@@ -2,7 +2,7 @@
 //! `tools/abi/coverage.py` reads.
 
 /// x86_64 syscall names for the ones the shim is likely to meet.
-pub(super) fn syscall_name(nr: u64) -> &'static str {
+pub(crate) fn syscall_name(nr: u64) -> &'static str {
     match nr {
         0 => "read",
         1 => "write",

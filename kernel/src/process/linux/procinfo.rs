@@ -1,7 +1,8 @@
 //! The fabricated `/proc` files that describe the machine and the calling
 //! process, beside the mount tables of [`super::procfs`]:
 //!
-//! * `/proc/cpuinfo` (one processor, from `cpuid`), `/proc/meminfo` (the frame
+//! * `/proc/cpuinfo` (one processor, the CPU's backend: `abi::cpuinfo`),
+//!   `/proc/meminfo` (the frame
 //!   allocator's totals), `/proc/uptime`, `/proc/loadavg`, `/proc/stat` (one
 //!   `cpu` line from the scheduler's idle accounting), `/proc/version`,
 //!   `/proc/filesystems`;
@@ -31,63 +32,6 @@ pub(super) const FILES: &[&str] = &[
     "/proc/self/status",
     "/proc/self/comm",
 ];
-
-/// The `cpuid` brand string, or a generic name on a CPU without one.
-fn cpu_brand() -> String {
-    let max = core::arch::x86_64::__cpuid(0x8000_0000).eax;
-    if max < 0x8000_0004 {
-        return String::from("x86_64 processor");
-    }
-    let mut bytes = Vec::with_capacity(48);
-    for leaf in 0x8000_0002..=0x8000_0004u32 {
-        let r = core::arch::x86_64::__cpuid(leaf);
-        for word in [r.eax, r.ebx, r.ecx, r.edx] {
-            bytes.extend_from_slice(&word.to_le_bytes());
-        }
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    String::from(text.trim_matches(char::from(0)).trim())
-}
-
-/// The `cpuid` vendor string (`GenuineIntel`, `AuthenticAMD`, ...).
-fn cpu_vendor() -> String {
-    let r = core::arch::x86_64::__cpuid(0);
-    let mut bytes = Vec::with_capacity(12);
-    for word in [r.ebx, r.edx, r.ecx] {
-        bytes.extend_from_slice(&word.to_le_bytes());
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
-}
-
-fn cpuinfo() -> String {
-    let leaf1 = core::arch::x86_64::__cpuid(1);
-    let family = (leaf1.eax >> 8) & 0xf;
-    let model = (leaf1.eax >> 4) & 0xf;
-    let mut flags = String::from("fpu tsc cx8 cmov mmx fxsr sse sse2");
-    for (bit, name) in [(0, "pni"), (9, "ssse3"), (19, "sse4_1"), (20, "sse4_2")] {
-        if leaf1.ecx & (1 << bit) != 0 {
-            flags.push(' ');
-            flags.push_str(name);
-        }
-    }
-    // Linux lists `xsave`/`avx` only for state the OS enabled (issue #822):
-    // a program that reads this instead of `CPUID` must not see AVX the
-    // kernel does not save.
-    if crate::arch::cpu::xsave_mask() & crate::arch::fpu::XFEATURE_AVX != 0 {
-        flags.push_str(" xsave avx");
-        let avx2 = core::arch::x86_64::__cpuid(0).eax >= 7
-            && core::arch::x86_64::__cpuid_count(7, 0).ebx & (1 << 5) != 0;
-        if avx2 {
-            flags.push_str(" avx2");
-        }
-    }
-    format!(
-        "processor\t: 0\nvendor_id\t: {}\ncpu family\t: {family}\nmodel\t\t: {model}\n\
-         model name\t: {}\ncpu cores\t: 1\nflags\t\t: {flags}\n\n",
-        cpu_vendor(),
-        cpu_brand()
-    )
-}
 
 fn meminfo() -> String {
     let stats = crate::mem::frame_stats();
@@ -136,7 +80,8 @@ fn stat() -> String {
 /// Settings -> About reads.
 fn version() -> String {
     let image = crate::fs::boot_image::get().map_or_else(String::new, |id| format!(" image {id}"));
-    format!("LazyOS version 0.1.0 (x86_64) Linux-compatible ABI{image}\n")
+    let machine = super::abi::MACHINE;
+    format!("LazyOS version 0.1.0 ({machine}) Linux-compatible ABI{image}\n")
 }
 
 fn filesystems() -> String {
@@ -190,7 +135,7 @@ fn self_comm() -> String {
 pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
     let path = path.replace("/proc/thread-self/", "/proc/self/");
     let text = match path.as_str() {
-        "/proc/cpuinfo" => cpuinfo(),
+        "/proc/cpuinfo" => super::abi::cpuinfo(),
         "/proc/meminfo" => meminfo(),
         "/proc/uptime" => uptime(),
         "/proc/loadavg" => loadavg(),

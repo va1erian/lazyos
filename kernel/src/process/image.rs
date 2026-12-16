@@ -6,7 +6,8 @@
 //! The loader now asks an [`Image`] for the header, the program headers and
 //! then each segment's bytes in bounded chunks, so a file is streamed from its
 //! volume straight into the new address space ([`VfsFile`]). Embedded images
-//! and the test suite's synthetic ELFs are plain byte slices.
+//! and the test suite's synthetic ELFs are plain byte slices. [`validate`]
+//! and [`load`] are the program-image seam (S9) every loader goes through.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -14,6 +15,10 @@ use alloc::vec::Vec;
 
 use crate::fs::openfile::OpenFile;
 use crate::fs::vfs::{FileKind, FsError, Id, Node};
+use crate::mem::AddressSpace;
+
+use super::elfhdr::Headers;
+use super::loader::Loaded;
 
 /// The reason a load fails when the filesystem could not read the image: an
 /// I/O error (`EIO`), neither a bad image nor frame exhaustion.
@@ -35,6 +40,31 @@ pub trait Image {
     fn shared_pages(&self) -> Option<Arc<OpenFile>> {
         None
     }
+}
+
+/// Whether `image` is a program this machine runs (seam S9,
+/// docs/arch-abstraction-plan.md): its file and program headers, read and
+/// validated, or why it is not. Nothing is mapped. Every loader starts here,
+/// so a machine with another program format replaces this and [`load`]
+/// only.
+pub(crate) fn validate<I: Image + ?Sized>(image: &I) -> Result<Headers, &'static str> {
+    super::elfhdr::read(image)
+}
+
+/// Map the program `headers` describes (from [`validate`]) into `aspace`,
+/// clear of `reserved`, with every address moved up by `bias` (0 loads at
+/// the link addresses), and charge it to `uid` (seam S9). The image is
+/// streamed, never read whole. On error `aspace` may hold part of it; the
+/// caller frees the space.
+pub(crate) fn load<I: Image + ?Sized>(
+    aspace: AddressSpace,
+    image: &I,
+    headers: &Headers,
+    reserved: &[(u64, u64)],
+    uid: u32,
+    bias: u64,
+) -> Result<Loaded, &'static str> {
+    super::loader::load_planned(aspace, image, headers, reserved, uid, bias)
 }
 
 impl Image for [u8] {

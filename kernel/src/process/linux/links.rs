@@ -117,7 +117,8 @@ fn fd_tag(entry: &Fd) -> u64 {
 /// filesystem here stores symbolic links. The paths are still validated
 /// first so a bad pointer is `EFAULT`, as on Linux.
 pub(super) fn sys_symlink(target: u64, dirfd: u64, path: u64) -> u64 {
-    if user_ptr::try_cstr(target, 4096).is_err() {
+    const PATH_MAX: usize = 4096;
+    if user_ptr::try_cstr(target, PATH_MAX).is_err() {
         return err(EFAULT);
     }
     match user_path(dirfd, path) {

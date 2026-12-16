@@ -36,8 +36,11 @@
 //!   process; every other task gets its frame from [`deliver_on_resume`] once
 //!   the scheduler has installed its table (issue #375).
 //!
-//! Linux frames follow `struct rt_sigframe` exactly (restorer pointer,
-//! `ucontext_t`, `siginfo_t`); `rt_sigreturn` parses the same layout back.
+//! Linux frames follow the CPU's `struct rt_sigframe` exactly (restorer
+//! pointer, `ucontext_t`, `siginfo_t`); `rt_sigreturn` parses the same
+//! layout back. The bytes are the CPU's Linux ABI (`process::linux::abi`);
+//! placing the frame, the user-address checks and the sanitising of what is
+//! read back stay here ([`frames`], [`harden`]), the same for every CPU.
 
 use alloc::vec::Vec;
 use spin::Mutex;
@@ -55,7 +58,6 @@ mod control;
 mod deliver;
 mod execkill;
 mod fault;
-mod fpframe;
 mod frames;
 mod groupend;
 pub mod harden;
@@ -73,8 +75,6 @@ pub use fault::{deliver_exception, deliver_fault, Exception};
 pub use sweep::FRAME_DEFER_LIMIT;
 pub use sweep::{deliver_on_resume, finish_sweep, sweep, wait_interrupted};
 
-#[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the signal suite checks the markers
-pub use fpframe::{FP_XSTATE_MAGIC1, FP_XSTATE_MAGIC2};
 pub use harden::{die_with_segv, restore_frame};
 pub use native::{deliver_native, fatal_pending, must_unwind, native_fatal_pending};
 pub use send::{kill, kill_all_but, kill_terminal_group, send_tid};

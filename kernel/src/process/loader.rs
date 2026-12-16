@@ -236,14 +236,14 @@ pub fn load_segments<I: Image + ?Sized>(
     reserved: &[(u64, u64)],
     uid: u32,
 ) -> Result<Loaded, &'static str> {
-    let headers = elfhdr::read(image)?;
-    load_planned(table, image, &headers, reserved, uid, 0)
+    let headers = super::image::validate(image)?;
+    super::image::load(table, image, &headers, reserved, uid, 0)
 }
 
 /// [`load_segments`] for headers already read, with every address moved up by
 /// `bias` (a page multiple; `0` loads at the link addresses). The entry point
 /// and `AT_PHDR` of the result carry the bias.
-pub fn load_planned<I: Image + ?Sized>(
+pub(in crate::process) fn load_planned<I: Image + ?Sized>(
     table: AddressSpace,
     image: &I,
     headers: &Headers,

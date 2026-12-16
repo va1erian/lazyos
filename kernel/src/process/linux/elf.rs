@@ -19,7 +19,7 @@ use crate::mem::vma::{Kind, Prot};
 use crate::process::elfhdr::{self, Headers, ET_DYN, PT_INTERP};
 use crate::process::image::{self, Image};
 use crate::process::layout::{IMAGE_RESERVED, MMAP_LIMIT, STACK_MAX, STACK_TOP};
-use crate::process::{load_planned, loader, map_range_kind, page_phys, Loaded};
+use crate::process::{loader, map_range_kind, page_phys, Loaded};
 
 use super::errno::{EACCES, EIO, ENOENT, ENOEXEC, ENOMEM};
 use super::uaccess::fill_random;
@@ -30,7 +30,7 @@ use crate::mem::PAGE_SIZE;
 pub struct Started {
     pub entry: u64,
     /// The initial stack pointer (at `argc`).
-    pub rsp: u64,
+    pub sp: u64,
     /// The first heap address: `brk` starts here.
     pub brk: u64,
 }
@@ -119,15 +119,15 @@ pub fn load_image<I: Image + ?Sized>(
     ids: (u32, u32),
     charge_uid: u32,
 ) -> Result<Started, LoadError> {
-    let headers = elfhdr::read(image).map_err(classify)?;
+    let headers = image::validate(image).map_err(classify)?;
     let interp = elfhdr::interpreter(image, &headers).map_err(classify)?;
     let bias = if interp.is_some() && headers.etype == ET_DYN {
         PIE_BASE
     } else {
         0
     };
-    let loaded = load_planned(table, image, &headers, &IMAGE_RESERVED, charge_uid, bias)
-        .map_err(classify)?;
+    let loaded =
+        image::load(table, image, &headers, &IMAGE_RESERVED, charge_uid, bias).map_err(classify)?;
     let interpreter = match interp {
         Some(path) => Some(load_interpreter(table, &path, &loaded, charge_uid)?),
         None => None,
@@ -154,10 +154,10 @@ pub fn load_image<I: Image + ?Sized>(
         Kind::Stack,
     );
     let base = interpreter.map_or(0, |(_, base)| base);
-    let rsp = build_start_stack(&stack, argv, envp, &loaded, base, ids);
+    let sp = build_start_stack(&stack, argv, envp, &loaded, base, ids);
     Ok(Started {
         entry: interpreter.map_or(loaded.entry, |(interp, _)| interp.entry),
-        rsp,
+        sp,
         brk: crate::process::layout::heap_start(loaded.end, 0),
     })
 }
@@ -176,7 +176,7 @@ fn load_interpreter(
         FsError::Access | FsError::NotPermitted => LoadError::InterpreterDenied,
         _ => LoadError::Io,
     })?;
-    let headers: Headers = elfhdr::read(&file).map_err(classify)?;
+    let headers: Headers = image::validate(&file).map_err(classify)?;
     if headers.phdrs.iter().any(|header| header.kind == PT_INTERP) {
         return Err(LoadError::BadImage("the interpreter has an interpreter"));
     }
@@ -190,7 +190,7 @@ fn load_interpreter(
     let bias = INTERP_BASE;
     let reserved = [(0, main.end), (MMAP_LIMIT, crate::mem::USER_TOP)];
     let loaded =
-        load_planned(table, &file, &headers, &reserved, charge_uid, bias).map_err(classify)?;
+        image::load(table, &file, &headers, &reserved, charge_uid, bias).map_err(classify)?;
     // `AT_BASE` is the load bias: where the interpreter's address zero is.
     Ok((loaded, bias))
 }

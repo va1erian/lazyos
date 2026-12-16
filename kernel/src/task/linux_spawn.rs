@@ -100,7 +100,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
 
     let top = stack.top();
     // SAFETY: `top` is the new slot's own kernel stack, which no task runs on.
-    let rsp = unsafe { crate::arch::exec::new_context(top, started.entry, started.rsp) };
+    let rsp = unsafe { crate::arch::exec::new_context(top, started.entry, started.sp) };
     let class = PriorityClass::Normal;
     let pass = virtual_now(&tasks);
 

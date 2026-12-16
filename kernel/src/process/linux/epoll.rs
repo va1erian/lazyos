@@ -8,8 +8,8 @@ use alloc::sync::Arc;
 use crate::ipc::epoll::{Epoll, NestError};
 use crate::ipc::eventfd::EventFd;
 use crate::task::{self, Fd, WakeReason};
-use crate::user_ptr;
 
+use super::abi;
 use super::errno::{err, EBADF, EEXIST, EINTR, EINVAL, ELOOP, EMFILE, ENOENT};
 use super::flags::{O_CLOEXEC, O_NONBLOCK};
 use super::time::millis_deadline;
@@ -95,30 +95,6 @@ fn epoll_instance(epfd: u64) -> Result<Arc<Epoll>, u64> {
     }
 }
 
-/// Read a user `struct epoll_event` (packed on x86_64: `u32 events`, `u64 data`
-/// at offset 4). The struct is packed, so both fields may be unaligned.
-fn read_epoll_event(ptr: u64) -> (u32, u64) {
-    // Safety: user `struct epoll_event` (the syscall ABI's contract).
-    let events = unsafe { user_ptr::read_unaligned::<u32>(ptr) };
-    // Safety: same struct, packed `data` field at offset 4.
-    let data = unsafe { user_ptr::read_unaligned::<u64>(user_ptr::at(ptr, 4)) };
-    (events, data)
-}
-
-/// Write the ready list as packed `struct epoll_event`s, returning the count.
-fn write_epoll_events(ptr: u64, ready: &[(u32, u64)]) -> u64 {
-    for (index, (events, data)) in ready.iter().enumerate() {
-        let base = user_ptr::at(ptr, (index as u64).saturating_mul(12));
-        // Safety: user `struct epoll_event` array (the syscall ABI's contract);
-        // the packed 12-byte stride leaves both fields unaligned.
-        unsafe {
-            user_ptr::write_unaligned::<u32>(base, *events);
-            user_ptr::write_unaligned::<u64>(user_ptr::at(base, 4), *data);
-        }
-    }
-    ready.len() as u64
-}
-
 /// `epoll_ctl(epfd, op, fd, event)`.
 pub(super) fn sys_epoll_ctl(epfd: u64, op: u64, fd: u64, event: u64) -> u64 {
     let epoll = match epoll_instance(epfd) {
@@ -139,7 +115,7 @@ pub(super) fn sys_epoll_ctl(epfd: u64, op: u64, fd: u64, event: u64) -> u64 {
                 Err(NestError::Loop) => return err(ELOOP),
                 Err(NestError::TooDeep) => return err(EINVAL),
             }
-            let (events, data) = read_epoll_event(event);
+            let (events, data) = abi::read_epoll_event(event);
             match Epoll::add(&epoll, fd as usize, target, events, data) {
                 Ok(()) => {
                     task::notify_poll();
@@ -149,7 +125,7 @@ pub(super) fn sys_epoll_ctl(epfd: u64, op: u64, fd: u64, event: u64) -> u64 {
             }
         }
         EPOLL_CTL_MOD => {
-            let (events, data) = read_epoll_event(event);
+            let (events, data) = abi::read_epoll_event(event);
             match epoll.modify(fd as usize, events, data) {
                 Ok(()) => {
                     task::notify_poll();
@@ -181,14 +157,14 @@ pub(super) fn sys_epoll_wait(epfd: u64, events: u64, maxevents: u64, timeout: u6
     let deadline = if timeout < 0 {
         None
     } else if timeout == 0 {
-        return write_epoll_events(events, &epoll.ready(max));
+        return abi::write_epoll_events(events, &epoll.ready(max));
     } else {
         Some(millis_deadline(timeout as u64))
     };
     loop {
         let ready = epoll.ready(max);
         if !ready.is_empty() {
-            return write_epoll_events(events, &ready);
+            return abi::write_epoll_events(events, &ready);
         }
         match task::wait_poll_ns(deadline) {
             WakeReason::Woken => {}

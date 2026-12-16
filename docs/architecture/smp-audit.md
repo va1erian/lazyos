@@ -111,7 +111,7 @@ its naked stub), never an `x86-interrupt` handler.
 | `ipc/inet/bell.rs:20` | Single-waiter atomics, "rung from syscall context (one CPU)" | audited: CAS claim or documented single-waiter (S8.6) |
 | `dev/peek.rs:44` | "A port to SMP must make the claim table and the BAR decode a real critical section" | real lock (S8.6) |
 | `dev/irq.rs:4` | "runs in interrupt context on a single CPU, so it may not take a lock" | the lock-free `RAISED` rule survives as the IPI-handler contract; quiet-context test per-CPU (S8.6) |
-| `process/linux/extra.rs:80`, `process/linux/misc.rs` | `getcpu`, `sched_getaffinity` answer one CPU | real values (S8.6) |
+| `process/linux/extra.rs` (`sys_getcpu`), `process/linux/misc.rs` | `getcpu`, `sched_getaffinity` answer one CPU | real values (S8.6) |
 | `process/linux/futex.rs:137` | single-CPU note | futex wakes go through the ordinary wake path (IPI-carrying) (S8.6) |
 | `task/pollwait.rs:24` | single-CPU note | entry lock → ordinary lock (S8.6) |
 

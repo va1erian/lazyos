@@ -1,34 +1,11 @@
-//! Small syscalls that don't belong to a bigger family: `arch_prctl` (the
-//! `%fs` base musl's TLS setup needs), a handful of `ioctl` requests a
-//! terminal-facing program expects to succeed, `sched_getaffinity` (one CPU,
-//! always), and `uname`.
+//! Small syscalls that don't belong to a bigger family: a handful of
+//! `ioctl` requests a terminal-facing program expects to succeed,
+//! `sched_getaffinity` (one CPU, always), `uname` and `syslog`.
 
 use crate::task;
 use crate::user_ptr;
 
 use super::errno::{err, EBADF, EFAULT, EINVAL, ENOTTY, EPERM};
-
-pub(super) fn sys_arch_prctl(code: u64, addr: u64) -> u64 {
-    match code {
-        0x1001 => 0, // SET_GS: not used by musl; the kernel programs no GS base.
-        0x1002 => {
-            // SET_FS. Reject a non-canonical base before it reaches the MSR:
-            // `wrmsr IA32_FS_BASE` would raise #GP in ring 0 (issue #222).
-            if task::set_tls(addr) {
-                0
-            } else {
-                err(EINVAL)
-            }
-        }
-        0x1003 | 0x1004 => {
-            // GET_FS / GET_GS: write the base to *addr.
-            // Safety: user pointer (the syscall ABI's contract).
-            unsafe { user_ptr::write::<u64>(addr, 0) };
-            0
-        }
-        _ => err(EINVAL),
-    }
-}
 
 /// `ioctl(fd, request, arg)`: the descriptor-generic requests here, the
 /// terminal ones in [`super::tty`] (`ENOTTY` on anything that is not one).
@@ -103,7 +80,7 @@ pub(super) fn sys_uname(buf: u64) -> u64 {
         "lazyos",
         "0.1.0",
         env!("LAZYOS_REVISION"),
-        "x86_64",
+        super::abi::MACHINE,
         "unknown",
     ];
     for (i, field) in fields.iter().enumerate() {

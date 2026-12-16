@@ -14,7 +14,7 @@ One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
 change and must finish before stage A3, because the address-space and
 execution seams are shaped by what it finds.
 
-Status: stages A0 to A4 are done, and so is the spike. A0 moved the x86-64
+Status: stages A0 to A5 are done, and so is the spike. A0 moved the x86-64
 code to `kernel/src/arch/x86_64/` and the PC's to `kernel/src/platform/pc/`
 behind two facades and added the leak lint; A1 put the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source and the
@@ -25,7 +25,12 @@ with one x86 page-table backend under it, and the kernel copies user memory
 rather than borrowing it (S6, rule 3); A4 put every saved frame behind
 `TrapFrame` and one `UserContext`, and moved the entry stubs, the context
 switch, the FPU areas, the segment selectors and the thread pointer under
-`arch/x86_64/` (S7). The as-built notes, the lint's baseline and the sort of the test
+`arch/x86_64/` (S7); A5 split the Linux personality into neutral handlers
+and an x86-64 ABI backend (`process/linux/abi/x86_64/`: the syscall
+numbers, `struct stat`, `epoll_event`, the signal frame, `arch_prctl`, the
+machine strings), gave program loading its `image::validate` and
+`image::load` (S8, S9), and added the native calling convention per CPU to
+`syscalls.abi`. The as-built notes, the lint's baseline and the sort of the test
 suites are in [`architecture/portability.md`](architecture/portability.md). WA0a's
 prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
 settled two of the three decisions of section 5.3. The numbers in section 2 come from a

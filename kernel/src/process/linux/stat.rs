@@ -1,18 +1,16 @@
 //! The `stat` family: `stat`/`lstat` (both alias to the same handler; LazyOS
 //! has no symlinks), `fstat`, and `newfstatat`. They all gather an [`Attrs`]
 //! ([`fd_attrs`] or [`path_attrs`], which [`super::statx`] reuses) and write
-//! the x86_64 `struct stat` layout the ABI needs with [`fill_stat`].
+//! them in the CPU's `struct stat` layout (`abi::fill_stat`).
 
 use crate::fs::vfs::{Id, Meta, Times};
 use crate::task::{self, FdKind};
-use crate::user_ptr;
 
 use super::cwd::{user_path, AT_FDCWD};
 use super::errno::{err, fs_err, EBADF};
 use super::fd::{fd_meta_get, FdMeta};
 use super::flags::{S_IFCHR, S_IFIFO, S_IFREG, S_IFSOCK};
 use super::path::{resolve, Target};
-use super::uaccess::{write_u32, write_u64};
 
 /// What the stat-family calls report about a file: type and mode, size, inode,
 /// owner, link count and the three timestamps (whole seconds; nodes with no
@@ -54,29 +52,6 @@ impl Attrs {
             nlink: meta.nlink,
         }
     }
-}
-
-/// Fill a `struct stat` (x86_64 layout) at `buf`.
-fn fill_stat(buf: u64, attrs: &Attrs) {
-    if buf == 0 {
-        return;
-    }
-    // Zero the whole struct through the validated path; a bad buffer writes
-    // nothing at all (the field writes below are validated too).
-    if user_ptr::try_copy_to(buf, &[0u8; 144]).is_err() {
-        return;
-    }
-    write_u64(user_ptr::at(buf, 8), attrs.ino);
-    write_u64(user_ptr::at(buf, 16), u64::from(attrs.nlink)); // st_nlink
-    write_u32(user_ptr::at(buf, 24), attrs.mode); // st_mode
-    write_u32(user_ptr::at(buf, 28), attrs.uid); // st_uid
-    write_u32(user_ptr::at(buf, 32), attrs.gid); // st_gid
-    write_u64(user_ptr::at(buf, 48), attrs.size); // st_size
-    write_u64(user_ptr::at(buf, 56), 4096); // st_blksize
-    write_u64(user_ptr::at(buf, 64), attrs.size.div_ceil(512)); // st_blocks
-    write_u64(user_ptr::at(buf, 72), attrs.times.atime as u64); // st_atime (`_nsec` stays zero)
-    write_u64(user_ptr::at(buf, 88), attrs.times.mtime as u64); // st_mtime
-    write_u64(user_ptr::at(buf, 104), attrs.times.ctime as u64); // st_ctime
 }
 
 /// The current metadata of a snapshot descriptor's file, so `fstat` sees a
@@ -146,7 +121,7 @@ pub(super) fn path_attrs(path: &str) -> Result<Attrs, u64> {
 fn reply(attrs: Result<Attrs, u64>, buf: u64) -> u64 {
     match attrs {
         Ok(attrs) => {
-            fill_stat(buf, &attrs);
+            super::abi::fill_stat(buf, &attrs);
             0
         }
         Err(code) => code,

@@ -85,9 +85,15 @@ impl UserContext {
 
     /// The processor flags word (diagnostics; resumes sanitise it).
     #[inline]
-    #[allow(dead_code)] // S7: the contract suite and the user ABI (A5)
     pub fn flags(&self) -> u64 {
         self.rflags
+    }
+
+    /// Replace the flags word (`harden::sanitize_regs` writes the
+    /// sanitised one back).
+    #[inline]
+    pub fn set_flags(&mut self, flags: u64) {
+        self.rflags = flags;
     }
 
     /// The syscall number register.

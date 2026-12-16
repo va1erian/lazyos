@@ -269,12 +269,12 @@ pub fn linux_stack_is_lazy() -> Result<(), String> {
             "stack VMA {stack:?}"
         );
         check!(
-            started.rsp % 16 == 0 && started.rsp < top,
+            started.sp % 16 == 0 && started.sp < top,
             "rsp {:#x}",
-            started.rsp
+            started.sp
         );
         check!(
-            raw_entry(table, started.rsp & !0xfff).is_some(),
+            raw_entry(table, started.sp & !0xfff).is_some(),
             "start frame not mapped"
         );
         let deep = top - size + 0x1000;
