@@ -72,7 +72,7 @@ fn print_code(rip: u64) {
 ///
 /// `rip` is whatever the faulting task jumped to: a kernel address, a
 /// non-canonical one, an unmapped one. The read goes through
-/// [`user_ptr::try_resident_bytes`], which walks the faulting task's page
+/// [`user_ptr::try_copy_resident`], which walks the faulting task's page
 /// table and refuses anything at or above the user limit (kernel and
 /// non-canonical addresses) and any page that is not present and user
 /// readable. It never demand-pages: a fault report must not allocate frames or
@@ -87,11 +87,12 @@ pub fn code_line(rip: u64) -> alloc::string::String {
         if len == 0 {
             continue;
         }
-        let range = rip
+        let mut range = [0u8; CODE_BYTES as usize];
+        let copied = rip
             .checked_add(start as u64)
-            .and_then(|at| crate::user_ptr::try_resident_bytes(at, len).ok());
-        if let Some(range) = range {
-            for (slot, byte) in bytes[start..start + len].iter_mut().zip(range) {
+            .is_some_and(|at| crate::user_ptr::try_copy_resident(at, &mut range[..len]).is_ok());
+        if copied {
+            for (slot, byte) in bytes[start..start + len].iter_mut().zip(&range[..len]) {
                 *slot = Some(*byte);
             }
         }

@@ -99,15 +99,17 @@ fn read_attr(uattr: u64) -> Result<Attr, u64> {
     }
     let known = size.min(SIZE_NOW);
     let mut raw = [0u8; SIZE_NOW];
-    match user_ptr::try_bytes(uattr, known) {
-        Ok(bytes) => raw[..known].copy_from_slice(bytes),
-        Err(_) => return Err(err(EFAULT)),
+    if user_ptr::try_copy_from(uattr, &mut raw[..known]).is_err() {
+        return Err(err(EFAULT));
     }
     // A newer struct is fine only when what this kernel does not know is zero.
     if size > SIZE_NOW {
-        match user_ptr::try_bytes(uattr + SIZE_NOW as u64, size - SIZE_NOW) {
-            Ok(tail) if tail.iter().all(|&b| b == 0) => {}
-            Ok(_) => {
+        let zero = |tail: &[u8]| tail.iter().all(|&b| b == 0);
+        let tail = user_ptr::field(uattr, SIZE_NOW as u64)
+            .and_then(|at| user_ptr::with_user_bytes(at, size - SIZE_NOW, zero));
+        match tail {
+            Ok(true) => {}
+            Ok(false) => {
                 let _ = user_ptr::try_write::<u32>(uattr, SIZE_NOW as u32);
                 return Err(err(E2BIG));
             }

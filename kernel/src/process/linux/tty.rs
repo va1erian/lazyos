@@ -160,8 +160,9 @@ pub(super) fn write_pty(fd: u64, ptr: u64, len: u64) -> u64 {
         return err(EBADF);
     };
     let want = (len as usize).min(CHUNK);
-    let bytes: Vec<u8> = match user_ptr::try_bytes(ptr, want) {
-        Ok(bytes) => bytes.to_vec(),
+    // `want` is at most `CHUNK`.
+    let bytes: Vec<u8> = match user_ptr::try_read_vec(ptr, want) {
+        Ok(bytes) => bytes,
         Err(_) => return err(EFAULT),
     };
     let nonblock = pty.nonblock(master);
@@ -216,9 +217,7 @@ pub(super) fn open_tty() -> u64 {
 }
 
 fn read_termios(arg: u64) -> Result<Termios, u64> {
-    let bytes = user_ptr::try_bytes(arg, termios::SIZE).map_err(|_| err(EFAULT))?;
-    let mut raw = [0u8; termios::SIZE];
-    raw.copy_from_slice(bytes);
+    let raw = user_ptr::try_read_array::<{ termios::SIZE }>(arg).map_err(|_| err(EFAULT))?;
     Ok(Termios::from_bytes(&raw))
 }
 

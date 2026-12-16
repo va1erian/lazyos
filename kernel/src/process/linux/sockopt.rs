@@ -93,7 +93,7 @@ pub(super) fn sys_setsockopt(fd: u64, level: u64, name: u64, value: u64, len: u6
         if len < TIMEVAL {
             return err(EINVAL);
         }
-        let Ok(raw) = user_ptr::try_bytes(value, TIMEVAL) else {
+        let Ok(raw) = user_ptr::try_read_array::<TIMEVAL>(value) else {
             return err(EFAULT);
         };
         let word = |at: usize| i64::from_le_bytes(raw[at..at + 8].try_into().unwrap_or([0; 8]));
@@ -105,7 +105,7 @@ pub(super) fn sys_setsockopt(fd: u64, level: u64, name: u64, value: u64, len: u6
             Err(e) => err(e),
         };
     }
-    if len > 0 && user_ptr::try_bytes(value, len.min(256)).is_err() {
+    if len > 0 && user_ptr::try_access(value, len.min(256), false).is_err() {
         return err(EFAULT);
     }
     0

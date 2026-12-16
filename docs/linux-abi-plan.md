@@ -212,7 +212,7 @@ layout (`kernel/src/fs/mounts.rs`). The sections below are kept as the
 > [`architecture/virtual-memory.md`](architecture/virtual-memory.md#executable-memory-jit-style-wx).
 > `mprotect` answers `EINVAL` for a `prot` with a bit beyond read, write and
 > exec whatever the length. A fatal fault's report (`user: code at <rip>`)
-> reads the code bytes without demand paging (`user_ptr::try_resident_bytes`).
+> reads the code bytes without demand paging (`user_ptr::try_copy_resident`).
 > Follow-ups: CPUID advertised AVX although the kernel enabled no OSXSAVE/XCR0,
 > so any guest that trusted `CPUID.1:ECX` bit 28 alone took `#UD` (JSC was
 > patched around it; issue #822 enables AVX state in the kernel, see

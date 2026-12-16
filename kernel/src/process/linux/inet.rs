@@ -62,7 +62,7 @@ fn parse_addr(addr: u64, len: u64) -> Result<Addr, u64> {
     if (len as usize) < SOCKADDR_IN {
         return Err(err(EINVAL));
     }
-    let raw = user_ptr::try_bytes(addr, SOCKADDR_IN).map_err(|_| err(EFAULT))?;
+    let raw = user_ptr::try_read_array::<SOCKADDR_IN>(addr).map_err(|_| err(EFAULT))?;
     if u16::from_le_bytes([raw[0], raw[1]]) as u64 != AF_INET {
         return Err(err(97)); // EAFNOSUPPORT
     }
@@ -281,14 +281,14 @@ fn send_datagram(sock: &InetSock, fd: u64, data: (u64, u64), to: Addr, dont_wait
     if let Err(e) = ensure_bound(sock) {
         return e;
     }
-    let payload = match user_ptr::try_bytes(buf, len as usize) {
-        Ok(bytes) => bytes,
-        Err(_) => return err(EFAULT),
-    };
-    let mut message = alloc::vec::Vec::with_capacity(DGRAM_HEADER + payload.len());
+    // `len` is at most `MAX_DGRAM` (checked above).
+    let mut message = alloc::vec::Vec::with_capacity(DGRAM_HEADER + len as usize);
     message.extend_from_slice(&to.ip);
     message.extend_from_slice(&to.port.to_be_bytes());
-    message.extend_from_slice(payload);
+    message.resize(DGRAM_HEADER + len as usize, 0);
+    if user_ptr::try_copy_from(buf, &mut message[DGRAM_HEADER..]).is_err() {
+        return err(EFAULT);
+    }
     match task::fd_stream_send(fd as usize, &message, dont_wait) {
         Ok(_) => len,
         Err(e) => super::io::pipe_error(e),

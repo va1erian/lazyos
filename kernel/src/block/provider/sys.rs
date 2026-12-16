@@ -180,9 +180,7 @@ fn complete(me: usize, handle: u64, tag: u64, code: u64, data: u64) -> u64 {
         if bounce.len() > MAX_REQUEST_BYTES {
             return Err(ProviderError::Invalid);
         }
-        let user = user_ptr::try_bytes(data, bounce.len()).map_err(|_| ProviderError::Fault)?;
-        bounce.copy_from_slice(user);
-        Ok(())
+        user_ptr::try_copy_from(data, bounce).map_err(|_| ProviderError::Fault)
     };
     match super::complete(id, me, tag, code, &mut copy_in) {
         Ok(()) => 0,

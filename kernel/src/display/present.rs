@@ -145,16 +145,22 @@ fn present_rows(x: usize, w: usize, row: usize, rows: usize, shape: (usize, usiz
     // The buffer is mapped at `va` in the active (caller's) address space, but
     // may have been unmapped since `bind` or the last chunk: validate exactly
     // the span read, now, with interrupts off until the copy is done.
-    let Ok(source) = user_ptr::field(va, offset as u64).and_then(|at| user_ptr::try_bytes(at, len))
-    else {
-        return Chunk::Fault;
-    };
     let layout = order::current();
     // `source` starts at screen row `row`, so the source row is 0; the
     // destination is `(x, row)` of the logical screen, a clipped view of the
-    // framebuffer at its centring offset that cannot be written past.
-    console::with_screen(|fb| fb.blit_region(source, layout, width, rows, x, 0, x, row, w, rows));
-    Chunk::Shown
+    // framebuffer at its centring offset that cannot be written past. The
+    // blit never parks, so it may read the program's pages in place.
+    let shown = user_ptr::field(va, offset as u64).and_then(|at| {
+        user_ptr::with_user_bytes(at, len, |source| {
+            console::with_screen(|fb| {
+                fb.blit_region(source, layout, width, rows, x, 0, x, row, w, rows)
+            })
+        })
+    });
+    match shown {
+        Ok(_) => Chunk::Shown,
+        Err(_) => Chunk::Fault,
+    }
 }
 
 /// Between two chunks: let pending interrupts in, deliver what they raised

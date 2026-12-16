@@ -210,7 +210,7 @@ the scheduler moves on. A `SIGSEGV` handler still gets the first chance for #PF.
 The report printed before the process is ended (`arch/x86_64/fault_report.rs`:
 registers, the 16 code bytes at `rip`, the top of the stack, signal state and
 the task's last syscalls) reads user memory only where a page is already
-present (`user_ptr::try_resident_bytes`): a kernel or non-canonical `rip`
+present (`user_ptr::try_copy_resident`): a kernel or non-canonical `rip`
 prints `??`, and the report never demand-pages or allocates for the task it
 describes. Evidence: the `fault_*` kernel tests; `faultprobe` (`/system/bin/faultprobe`) is also
 runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).

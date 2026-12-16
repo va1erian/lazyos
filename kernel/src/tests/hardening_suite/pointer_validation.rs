@@ -154,7 +154,7 @@ pub fn user_ptr_edge_cases() -> Result<(), String> {
     let _strict = Strict::on();
     in_space(|| -> Result<(), String> {
         use crate::user_ptr::{
-            try_bytes, try_copy_to, try_cstr, try_read, try_write, CStrError, Fault,
+            try_access, try_copy_from, try_copy_to, try_cstr, try_read, try_write, CStrError, Fault,
         };
         let end = SPACE + SPACE_PAGES * 4096;
         check!(
@@ -174,13 +174,19 @@ pub fn user_ptr_edge_cases() -> Result<(), String> {
             "an address-space-wrapping copy was accepted"
         );
         check!(
-            try_bytes(0x0000_8000_0000_0000 - 4, 8) == Err(Fault),
+            try_access(0x0000_8000_0000_0000 - 4, 8, false) == Err(Fault),
             "a range crossing the end of the user half was accepted"
         );
         check!(
-            try_bytes(SPACE, 0).is_ok(),
+            try_access(SPACE, 0, false).is_ok(),
             "an empty range must always validate"
         );
+        let mut eight = [0u8; 8];
+        check!(
+            try_copy_from(end - 4, &mut eight) == Err(Fault) && eight == [0; 8],
+            "a copy running off the end of the mapping was accepted"
+        );
+        copies_and_closures(end)?;
         // A NUL-terminated string that ends before an unmapped page is fine;
         // one that runs into it is not.
         let tail = end - 3;
@@ -247,7 +253,7 @@ pub fn soak_user_ptr_validation() -> Result<(), String> {
     fresh()?;
     let _strict = Strict::on();
     in_space(|| -> Result<(), String> {
-        use crate::user_ptr::{try_bytes, try_copy_to};
+        use crate::user_ptr::{try_copy_to, try_read_array, with_user_bytes};
         let frames_before = mem::frame_stats().live();
         let good = SPACE + 4096 - 6;
         for round in 0..20_000u64 {
@@ -257,8 +263,12 @@ pub fn soak_user_ptr_validation() -> Result<(), String> {
                 "round {round}: a valid straddling copy was refused"
             );
             check!(
-                try_bytes(good, 12) == Ok(&payload[..]),
+                try_read_array::<12>(good) == Ok(payload),
                 "round {round}: the copy did not read back"
+            );
+            check!(
+                with_user_bytes(good, 12, |bytes| bytes == payload) == Ok(true),
+                "round {round}: the bytes in place differ"
             );
             let hostile = match round % 4 {
                 0 => 0xffff_8000_0000_0000 + round * 8,
@@ -279,4 +289,49 @@ pub fn soak_user_ptr_validation() -> Result<(), String> {
         );
         Ok(())
     })
+}
+
+/// The copying readers and the in-place closures (plan rule 3): each moves
+/// exactly the checked range, refuses one that leaves the mapping without
+/// running its closure, and the piecewise reader hands over every byte.
+fn copies_and_closures(end: u64) -> Result<(), String> {
+    use crate::user_ptr::{
+        try_copy_to, try_read_pieces, try_read_vec, with_user_bytes, with_user_bytes_mut, Fault,
+        ReadVecError,
+    };
+    let pattern: Vec<u8> = (0..300u32).map(|i| (i * 7) as u8).collect();
+    let at = SPACE + 4096 - 100;
+    check!(
+        try_copy_to(at, &pattern).is_ok(),
+        "the pattern did not land"
+    );
+    check!(
+        try_read_vec(at, pattern.len()) == Ok(pattern.clone()),
+        "try_read_vec did not read the pattern back"
+    );
+    check!(
+        try_read_vec(end - 4, 8) == Err(ReadVecError::Fault),
+        "try_read_vec read past the mapping"
+    );
+    let mut ran = false;
+    check!(
+        with_user_bytes(end - 4, 8, |_| ran = true) == Err(Fault) && !ran,
+        "a refused range ran its closure"
+    );
+    check!(
+        with_user_bytes_mut(at, 4, |bytes| bytes.copy_from_slice(b"LAZY")).is_ok()
+            && with_user_bytes(at, 4, |bytes| bytes == b"LAZY") == Ok(true),
+        "a write in place did not read back"
+    );
+    let mut seen = Vec::new();
+    check!(
+        try_read_pieces(at, 300, |piece| seen.extend_from_slice(piece)) == Ok(300)
+            && seen[4..] == pattern[4..],
+        "the piecewise reader lost bytes"
+    );
+    check!(
+        try_read_pieces(0xffff_8000_0000_0000, 8, |_| ran = true) == Err(Fault) && !ran,
+        "the piecewise reader read kernel memory"
+    );
+    Ok(())
 }

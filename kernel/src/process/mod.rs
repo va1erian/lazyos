@@ -194,12 +194,16 @@ fn sys_write(ptr: u64, len: u64) -> u64 {
     if let Some(written) = linux::write_redirected(ptr, len) {
         return written;
     }
-    let Ok(bytes) = user_ptr::try_bytes(ptr, len as usize) else {
+    // Nothing is written from a range that is not all readable; then a
+    // piece at a time, copied, as the mirror may let other threads run.
+    if user_ptr::try_access(ptr, len as usize, false).is_err() {
         return u64::MAX;
-    };
-    task::write_output(bytes);
-    crate::serial::mirror(bytes);
-    len
+    }
+    let written = user_ptr::try_read_pieces(ptr, len as usize, |bytes| {
+        task::write_output(bytes);
+        crate::serial::mirror(bytes);
+    });
+    written.map_or(u64::MAX, |written| written as u64)
 }
 
 /// syscall 2: block until a key is routed to this task, then return its code.

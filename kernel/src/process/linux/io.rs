@@ -136,19 +136,43 @@ fn write_terminal(ptr: u64, len: u64) -> u64 {
     if len == 0 {
         return 0;
     }
-    let Ok(bytes) = user_ptr::try_bytes(ptr, len as usize) else {
+    // Nothing is written from a range that is not all readable.
+    if user_ptr::try_access(ptr, len as usize, false).is_err() {
+        return err(EFAULT);
+    }
+    // A piece at a time: the mirror may let interrupts in (and other threads
+    // run), so each piece is a copy, checked as it is taken.
+    let mut asks_position = false;
+    let mut tail = [0u8; 3];
+    let written = user_ptr::try_read_pieces(ptr, len as usize, |bytes| {
+        task::write_output(bytes);
+        // A cursor-position report request (busybox line editing asks for
+        // it), even one split across two pieces.
+        asks_position |= asks_for_position(&tail, bytes);
+        if let Some(last) = bytes.last_chunk::<3>() {
+            tail = *last;
+        }
+        crate::serial::mirror(bytes);
+    });
+    let Ok(written) = written else {
         return err(EFAULT);
     };
-    task::write_output(bytes);
-    // Answer a cursor-position report request (busybox line editing asks for it).
-    let asks_position = bytes.windows(4).any(|w| w == b"\x1b[6n");
-    // Last use of the user slice: the mirror may let interrupts in (and
-    // other threads run) once it has queued the bytes.
-    crate::serial::mirror(bytes);
     if asks_position {
         task::inject_input(b"\x1b[1;1R");
     }
-    len
+    written as u64
+}
+
+/// Whether the cursor-position request `ESC [ 6 n` is in `bytes`, or starts
+/// in `tail` (the last bytes of the piece before) and ends in `bytes`.
+fn asks_for_position(tail: &[u8; 3], bytes: &[u8]) -> bool {
+    const ASK: &[u8; 4] = b"\x1b[6n";
+    bytes.windows(4).any(|w| w == ASK)
+        || (1..4).any(|before| {
+            bytes.len() >= 4 - before
+                && tail[3 - before..] == ASK[..before]
+                && bytes[..4 - before] == ASK[before..]
+        })
 }
 
 /// Pipe/socket write: stage a chunk of user bytes, then let the stream object
@@ -196,9 +220,8 @@ pub(super) fn write_stream_rights(
     let Some(buf) = stage(&mut stack, &mut heap, want) else {
         return err(ENOMEM);
     };
-    match user_ptr::try_bytes(ptr, want) {
-        Ok(bytes) => buf.copy_from_slice(bytes),
-        Err(_) => return err(EFAULT),
+    if user_ptr::try_copy_from(ptr, buf).is_err() {
+        return err(EFAULT);
     }
     match task::fd_stream_send_rights(fd as usize, buf, dont_wait, rights) {
         Ok(n) => n as u64,
@@ -232,9 +255,11 @@ pub(super) fn send_gathered(
         return err(ENOMEM);
     }
     for &(base, len) in parts {
-        match user_ptr::try_bytes(base, len as usize) {
-            Ok(bytes) => buf.extend_from_slice(bytes),
-            Err(_) => return err(EFAULT),
+        // Within the reservation: the lengths sum to `total`.
+        let from = buf.len();
+        buf.resize(from + len as usize, 0);
+        if user_ptr::try_copy_from(base, &mut buf[from..]).is_err() {
+            return err(EFAULT);
         }
     }
     match task::fd_stream_send_rights(fd as usize, &buf, dont_wait, rights) {

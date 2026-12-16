@@ -226,11 +226,12 @@ pub(super) fn stage(ptr: u64, len: usize) -> Result<Vec<u8>, u64> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(len).map_err(|_| err(ENOMEM))?;
     while bytes.len() < len {
-        let take = (len - bytes.len()).min(COPY_PIECE);
-        let source = user_ptr::field(ptr, bytes.len() as u64)
-            .and_then(|at| user_ptr::try_bytes(at, take))
+        let from = bytes.len();
+        let take = (len - from).min(COPY_PIECE);
+        bytes.resize(from + take, 0);
+        user_ptr::field(ptr, from as u64)
+            .and_then(|at| user_ptr::try_copy_from(at, &mut bytes[from..]))
             .map_err(|_| err(EFAULT))?;
-        bytes.extend_from_slice(source);
         breathe();
     }
     Ok(bytes)
