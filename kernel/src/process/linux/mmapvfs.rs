@@ -20,8 +20,9 @@
 
 use alloc::sync::Arc;
 
+use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::fs::openfile::OpenFile;
 use crate::mem::vma::{self, Kind, Prot};

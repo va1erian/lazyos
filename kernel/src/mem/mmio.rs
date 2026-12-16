@@ -8,8 +8,9 @@
 //! created uncached (`PCD|PWT`) so a register write is never reordered or
 //! combined in the cache.
 
+use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use super::pte;
 use super::{leaf_entry, map_page_in, FRAMES, PAGE_SIZE};
@@ -267,14 +268,16 @@ fn kernel_window() -> Result<u64, &'static str> {
     if index < 256 {
         return Err("kernel image outside the kernel half");
     }
-    let pml4 = super::phys_to_virt(super::kernel_table()).as_ptr::<u64>();
+    let pml4 =
+        super::phys_view(super::kernel_table(), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: the live kernel PML4, reached through the physical-memory map;
     // `index` is below 512.
     let entry = unsafe { pml4.add(index as usize).read_volatile() };
     if entry & PRESENT == 0 {
         return Err("kernel image not mapped");
     }
-    let pdpt = super::phys_to_virt(PhysAddr::new(entry & ADDR)).as_ptr::<u64>();
+    let pdpt =
+        super::phys_view(PhysAddr::new(entry & ADDR), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // The slot is claimed by mapping into it: a free slot stays free until
     // the caller maps its first page, which happens before anyone else can
     // look (one CPU, called with the window lock held).

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::mem::layout::{self, PAGE_SHIFT, PAGE_SIZE};
+use crate::mem::UserAddr;
 
 // Page-table entry bits and the raw entry reader live in `mem::pte`.
 use pte::{
@@ -26,7 +27,10 @@ pub(crate) fn access_range(ptr: u64, len: usize, write: bool) -> Result<(), i64>
     if len == 0 {
         return Ok(());
     }
-    let end = ptr.checked_add(len as u64).ok_or(errno::EFAULT)?;
+    // The whole range must be user memory (S5); the walk below decides
+    // what is mapped in it.
+    let start = UserAddr::range(ptr, len as u64).ok_or(errno::EFAULT)?;
+    let end = start.as_u64() + len as u64;
     let table = mem::kernel_table();
     stable(|| {
         let mut va = layout::page_down(ptr);
@@ -71,7 +75,10 @@ pub(crate) fn access_resident(ptr: u64, len: usize) -> Result<(), i64> {
     if len == 0 {
         return Ok(());
     }
-    let end = ptr.checked_add(len as u64).ok_or(errno::EFAULT)?;
+    // The whole range must be user memory (S5); the walk below decides
+    // what is mapped in it.
+    let start = UserAddr::range(ptr, len as u64).ok_or(errno::EFAULT)?;
+    let end = start.as_u64() + len as u64;
     let table = mem::kernel_table();
     let mut va = layout::page_down(ptr);
     while va < end {
@@ -100,7 +107,7 @@ fn missing(table: PhysAddr, va: u64, write: bool, demand: bool) -> Result<u64, i
 
 /// The page-table walk behind [`translate`] and [`access_resident`].
 fn walk(table: PhysAddr, va: u64, write: bool, demand: bool) -> Result<u64, i64> {
-    if !layout::is_user(va) {
+    if UserAddr::new(va).is_none() {
         return Err(errno::EFAULT);
     }
     let l4 = entry_at(table.as_u64(), ((va >> 39) & 0x1ff) as usize);
@@ -190,7 +197,7 @@ pub(super) fn copy_in(ptr: u64, len: usize) -> Result<Vec<u8>, i64> {
         let va = ptr + done as u64;
         let phys = translate(table, va, false)?;
         let chunk = ((PAGE_SIZE - layout::page_offset(va)) as usize).min(len - done);
-        let src = mem::phys_to_virt(PhysAddr::new(phys)).as_ptr::<u8>();
+        let src = mem::phys_view(PhysAddr::new(phys), chunk);
         // Safety: `phys` is a live user frame mapped through the kernel's
         // physical map, and `chunk` stays inside the page it points into.
         unsafe {
@@ -214,7 +221,7 @@ pub(super) fn copy_in_array<const N: usize>(ptr: u64) -> Result<[u8; N], i64> {
         let va = ptr + done as u64;
         let phys = translate(table, va, false)?;
         let chunk = ((PAGE_SIZE - layout::page_offset(va)) as usize).min(N - done);
-        let src = mem::phys_to_virt(PhysAddr::new(phys)).as_ptr::<u8>();
+        let src = mem::phys_view(PhysAddr::new(phys), chunk);
         // Safety: `phys` is a live user frame mapped through the kernel's
         // physical map, and `chunk` stays inside the page it points into and
         // inside `out`.
@@ -263,7 +270,7 @@ pub(crate) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
             translate(table, va, true)?
         };
         let chunk = ((PAGE_SIZE - layout::page_offset(va)) as usize).min(bytes.len() - done);
-        let dst = mem::phys_to_virt(PhysAddr::new(phys)).as_mut_ptr::<u8>();
+        let dst = mem::phys_view(PhysAddr::new(phys), chunk);
         // Safety: `phys` is a live writable user frame mapped through the
         // kernel's physical map, and `chunk` stays inside the page.
         unsafe {

@@ -34,9 +34,10 @@ use crate::mem::PAGE_SIZE;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use crate::mem::PhysAddr;
 use spin::Mutex;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::ipc::credentials;
 use crate::ipc::handles::{self, rights, HandleKind};

@@ -22,8 +22,9 @@
 //! fill them in when `mprotect` opens them later. A regular file is mapped
 //! lazily from its page cache instead ([`super::mmapvfs`]).
 
+use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::mem::vma::Kind;
 use crate::quota::{self, Resource};

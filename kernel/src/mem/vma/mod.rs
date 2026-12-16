@@ -12,10 +12,10 @@
 //! an address space, as `clone(CLONE_VM)` threads require. When `Task` grows an
 //! `AddressSpace` field, this registry can collapse into a plain field.
 
+use crate::mem::PhysAddr;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use spin::Mutex;
-use x86_64::PhysAddr;
 
 use crate::fs::openfile::OpenFile;
 use crate::mem::PAGE_SIZE;

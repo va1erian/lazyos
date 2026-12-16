@@ -29,7 +29,7 @@ const FAST_NS: u64 = 5_000_000_000;
 
 /// Whether `va` has a present leaf (MMIO leaves included, which
 /// `resident_pages` does not count).
-fn mapped(table: x86_64::PhysAddr, va: u64) -> bool {
+fn mapped(table: crate::mem::PhysAddr, va: u64) -> bool {
     mem::pte_chain(table, va)[3] & mem::pte::PRESENT != 0
 }
 

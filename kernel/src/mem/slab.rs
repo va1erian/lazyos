@@ -15,7 +15,7 @@
 //! always usable without a second implementation.
 //!
 //! Ordering: the slab path needs only [`super::alloc_frame`] and
-//! [`super::phys_to_virt`], which are live once `mem::init` has gathered the
+//! [`super::phys_view`], which are live once `mem::init` has gathered the
 //! memory map and the frame allocator. It is therefore usable for boot-time
 //! kernel objects *before* the heap is mapped; only the oversized fallback has
 //! to wait for `heap::init`. The allocator's own state is a const-initialised
@@ -133,7 +133,7 @@ pub(super) fn grow(state: &mut Class, class: usize) -> bool {
     let Some(phys) = super::alloc_frame() else {
         return false;
     };
-    let page = super::phys_to_virt(phys).as_mut_ptr::<u8>();
+    let page = super::phys_view(phys, crate::mem::PAGE_SIZE as usize);
     // SAFETY: a frame fresh from the allocator is 4 KiB of usable RAM, page
     // (so class) aligned, mapped writable through the physical-memory
     // mapping, and owned by this class from now on: slab frames are never

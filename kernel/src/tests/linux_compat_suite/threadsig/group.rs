@@ -7,8 +7,8 @@
 //! "entered" its handler when its saved frame resumes there.
 
 use super::*;
+use crate::mem::PhysAddr;
 use crate::task::signal::{self, Disposition};
-use x86_64::PhysAddr;
 
 pub(super) const KILL: u64 = 62;
 pub(super) const TKILL: u64 = 200;

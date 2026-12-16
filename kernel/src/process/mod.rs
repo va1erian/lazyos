@@ -97,12 +97,13 @@
 //! `r8`; the op table and every check live in [`crate::dev::syscall`]. The
 //! routing table for all syscalls is in [`gate`].
 
+use crate::mem::PhysAddr;
 use crate::mem::PAGE_SIZE;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use spin::Mutex;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::ipc::credentials::{self, Cred, TransitionError};
 use crate::mem::vma::{Kind, Prot};

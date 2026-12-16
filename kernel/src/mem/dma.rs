@@ -194,12 +194,12 @@ pub(super) fn choose_pool(
 /// Allocate a contiguous, zeroed `pages`-page run from the pool. The run's
 /// start is `align_pages`-page aligned. `None` on fragmentation or exhaustion;
 /// nothing is leaked.
-pub fn dma_alloc(pages: u64, align_pages: u64) -> Option<x86_64::PhysAddr> {
+pub fn dma_alloc(pages: u64, align_pages: u64) -> Option<crate::mem::PhysAddr> {
     let mut guard = super::FRAMES.lock();
     let frames = guard.as_mut()?;
     frames
         .dma_alloc(pages, align_pages)
-        .map(x86_64::PhysAddr::new)
+        .map(crate::mem::PhysAddr::new)
 }
 
 /// Snapshot of the pool's free space; see [`DmaStats`].

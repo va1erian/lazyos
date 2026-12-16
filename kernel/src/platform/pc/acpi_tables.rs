@@ -11,9 +11,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use alloc::string::String;
 
+use crate::mem::PhysAddr;
 use ::acpi::{Error, PhysMem, Platform};
 use spin::Once;
-use x86_64::PhysAddr;
 
 use crate::mem;
 
@@ -49,7 +49,7 @@ impl PhysMem for PhysMap {
         if !mem::mmio::phys_mapped(addr, len) {
             return false;
         }
-        let src = mem::phys_to_virt(PhysAddr::new(addr)).as_ptr::<u8>();
+        let src = mem::phys_view(PhysAddr::new(addr), buf.len());
         // SAFETY: every byte of `[addr, end)` is mapped (checked above) and is
         // ordinary memory outside the device windows; firmware tables are not
         // written concurrently, and `buf` is a distinct kernel buffer.

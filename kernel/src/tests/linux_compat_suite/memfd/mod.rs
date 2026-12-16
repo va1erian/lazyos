@@ -125,7 +125,7 @@ impl Space {
                 );
             }
             let frame = frame_of(self.table, page)?;
-            let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_mut_ptr::<u8>();
+            let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
             // Safety: the frame is mapped by the physical-memory window and
             // `at & 0xfff` stays inside it.
             unsafe {
@@ -142,7 +142,7 @@ impl Space {
         for index in 0..len {
             let at = va + index as u64;
             let frame = frame_of(self.table, at & !(PAGE_SIZE - 1))?;
-            let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_ptr::<u8>();
+            let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
             // Safety: as in `store`.
             out.push(unsafe { ptr.add((at & (PAGE_SIZE - 1)) as usize).read_volatile() });
         }

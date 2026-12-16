@@ -7,14 +7,14 @@
 //! [`OpenFile::writeback`] (`msync`, `munmap`, exit, `fsync`, the flusher)
 //! writes it to the file.
 
+use crate::mem::PhysAddr;
 use alloc::vec::Vec;
-use x86_64::PhysAddr;
 
 use super::pagecache::DirtyPage;
 use super::{Inode, OpenFile, OPEN};
 use crate::fs::vfs::{FsError, Id};
 use crate::mem::PAGE_SIZE;
-use crate::mem::{alloc_zeroed_frame, free_frame, phys_to_virt};
+use crate::mem::{alloc_zeroed_frame, free_frame, phys_view};
 
 /// Why a page of a file cannot be mapped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,8 +90,8 @@ impl OpenFile {
             // `dst` is the caller's own fresh frame, so they do not overlap.
             unsafe {
                 core::ptr::copy_nonoverlapping(
-                    phys_to_virt(frame).as_ptr::<u8>(),
-                    phys_to_virt(dst).as_mut_ptr::<u8>(),
+                    phys_view(frame, crate::mem::PAGE_SIZE as usize),
+                    phys_view(dst, crate::mem::PAGE_SIZE as usize),
                     PAGE_SIZE as usize,
                 );
             }
@@ -102,8 +102,8 @@ impl OpenFile {
         // SAFETY: as above; `frame` is a private frame of ours.
         unsafe {
             core::ptr::copy_nonoverlapping(
-                phys_to_virt(frame).as_ptr::<u8>(),
-                phys_to_virt(dst).as_mut_ptr::<u8>(),
+                phys_view(frame, crate::mem::PAGE_SIZE as usize),
+                phys_view(dst, crate::mem::PAGE_SIZE as usize),
                 PAGE_SIZE as usize,
             );
         }
@@ -217,7 +217,7 @@ fn drain_deferred(wait: bool) {
             // SAFETY: `page.frame` is a frame we hold a reference to.
             let data = unsafe {
                 core::slice::from_raw_parts(
-                    phys_to_virt(page.frame).as_ptr::<u8>(),
+                    phys_view(page.frame, crate::mem::PAGE_SIZE as usize),
                     PAGE_SIZE as usize,
                 )
             };
@@ -409,7 +409,10 @@ impl Inode {
         // reachable through the physical window; it is read in place so the
         // bytes written are the frame's at write time, not at take time.
         let data = unsafe {
-            core::slice::from_raw_parts(phys_to_virt(page.frame).as_ptr::<u8>(), PAGE_SIZE as usize)
+            core::slice::from_raw_parts(
+                phys_view(page.frame, crate::mem::PAGE_SIZE as usize),
+                PAGE_SIZE as usize,
+            )
         };
         let offset = page.index * PAGE_SIZE;
         match &self.node {

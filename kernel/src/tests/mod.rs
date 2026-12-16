@@ -24,12 +24,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use crate::mem::PhysAddr;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use x86_64::structures::idt::PageFaultErrorCode;
-use x86_64::PhysAddr;
 
 use crate::mem::vma::{Kind, Prot};
 use crate::{mem, process, task};
@@ -70,7 +70,7 @@ fn raw_entry(table: PhysAddr, va: u64) -> Option<u64> {
     let mut phys = table.as_u64();
     let mut entry = 0u64;
     for shift in [39u64, 30, 21, 12] {
-        let ptr = mem::phys_to_virt(PhysAddr::new(phys)).as_ptr::<u64>();
+        let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
         // Safety: `phys` is a live page table reachable through the physical map.
         entry = unsafe { ptr.add(((va >> shift) & 0x1ff) as usize).read_volatile() };
         if entry & PTE_PRESENT == 0 {
@@ -105,7 +105,7 @@ fn parents_writable(table: PhysAddr, va: u64) -> Result<(), String> {
 fn make_parent_read_only(table: PhysAddr, va: u64, level: usize) -> Result<(), String> {
     let mut phys = table.as_u64();
     for (depth, shift) in [39u64, 30, 21].into_iter().enumerate() {
-        let ptr = mem::phys_to_virt(PhysAddr::new(phys)).as_mut_ptr::<u64>();
+        let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
         // Safety: `phys` is a live page table reachable through the physical map.
         let slot = unsafe { ptr.add(((va >> shift) & 0x1ff) as usize) };
         let entry = unsafe { slot.read_volatile() };
@@ -132,7 +132,7 @@ fn frame_of(table: PhysAddr, va: u64) -> Result<u64, String> {
 /// Deterministic per-page fill pattern (never all-zero, so a stale zeroed frame
 /// cannot pass by accident).
 fn fill_frame(phys: u64, seed: u8) {
-    let ptr = mem::phys_to_virt(PhysAddr::new(phys)).as_mut_ptr::<u8>();
+    let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize);
     for i in 0..4096usize {
         // Safety: the frame is mapped writable through the physical memory map.
         unsafe { ptr.add(i).write_volatile(pattern_byte(seed, i)) };
@@ -141,7 +141,7 @@ fn fill_frame(phys: u64, seed: u8) {
 
 /// Whether `phys` still holds the pattern written by [`fill_frame`].
 fn frame_matches(phys: u64, seed: u8) -> bool {
-    let ptr = mem::phys_to_virt(PhysAddr::new(phys)).as_ptr::<u8>();
+    let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize);
     for i in 0..4096usize {
         // Safety: the frame is mapped readable through the physical memory map.
         let got = unsafe { ptr.add(i).read_volatile() };

@@ -25,10 +25,11 @@
 //! (`fs::openfile::image`), which is what keeps those shared pages the
 //! program's own.
 
+use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use super::elfhdr::{self, Headers, PF_W, PF_X, PT_LOAD};
 use super::image::Image;
@@ -435,12 +436,12 @@ fn copy_to_pages(pages: &BTreeMap<u64, u64>, mut va: u64, mut bytes: &[u8]) {
         // INVARIANT: every page holding file bytes is eager (`lazy_start` is
         // the first page past the file bytes), and `map_plan` mapped it.
         let phys = pages[&(va & !(PAGE_SIZE - 1))];
-        let dst = mem::phys_to_virt(PhysAddr::new(phys)) + in_page as u64;
+        let dst = mem::phys_view(PhysAddr::new(phys), PAGE_SIZE as usize).wrapping_add(in_page);
         // SAFETY: `dst..dst + count` stays inside one freshly mapped frame
         // (`count <= PAGE_SIZE - in_page`) reachable through the physical map, and
         // the source is the loader's own chunk buffer.
         unsafe {
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst.as_mut_ptr::<u8>(), count);
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, count);
         }
         va += count as u64;
         bytes = &bytes[count..];

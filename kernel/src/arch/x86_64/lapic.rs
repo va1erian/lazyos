@@ -16,7 +16,7 @@
 
 use core::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use super::msr;
 use crate::mem;
@@ -191,7 +191,7 @@ fn map_xapic(phys: u64) -> Result<(), &'static str> {
         crate::serial_println!("lapic: could not make {phys:#x} uncached (left to the MTRRs)");
     }
     MMIO.store(
-        mem::phys_to_virt(PhysAddr::new(phys)).as_u64(),
+        mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize) as u64,
         Ordering::Relaxed,
     );
     Ok(())

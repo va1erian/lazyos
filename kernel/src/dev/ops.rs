@@ -6,8 +6,8 @@
 //! with checked arithmetic; the handle's right for that resource family and the
 //! claim generation are verified first by [`super::syscall::resolve`].
 
+use crate::mem::PhysAddr;
 use spin::Mutex;
-use x86_64::PhysAddr;
 
 use crate::arch::io;
 use crate::ipc::handles::rights;

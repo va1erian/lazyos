@@ -61,7 +61,7 @@ surface used by every address space.
 | `free_frame` | -1; returns to the pool at 0; false on double/invalid free |
 | `frame_refcount` / `frame_stats` | diagnostics; `FrameStats::live()` = alloc - free |
 | `dma_alloc` / `dma_stats` | contiguous zeroed DMA pool run; pool free-space snapshot |
-| `phys_to_virt` / `physical_offset` | via the bootloader's physical-memory mapping |
+| `phys_view` / `physical_offset` | via the bootloader's physical-memory mapping |
 | `new_user_table` | fresh PML4 sharing entries `USER_PML4_ENTRIES..512` with the kernel, empty private window |
 | `clone_user_table` | COW-share the private window; registers `vma::clone_space` |
 | `map_page_in` / `switch_to` | map in a specific PML4 / load CR3 |

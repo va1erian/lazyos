@@ -13,10 +13,11 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
+use crate::mem::PhysAddr;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
-use super::{kernel_table, map_page_in, phys_to_virt, PAGE_SIZE};
+use super::{kernel_table, map_page_in, phys_view, PAGE_SIZE};
 
 /// Base of the window once chosen (0: none yet). Every switch reuses it.
 static WINDOW: AtomicU64 = AtomicU64::new(0);
@@ -69,14 +70,14 @@ fn window(anchor: u64) -> Result<u64, &'static str> {
     if index < 256 {
         return Err("anchor outside the kernel half");
     }
-    let pml4 = phys_to_virt(kernel_table()).as_ptr::<u64>();
+    let pml4 = phys_view(kernel_table(), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: the live kernel PML4, reached through the physical-memory map;
     // `index` is below 512.
     let entry = unsafe { pml4.add(index as usize).read_volatile() };
     if entry & PRESENT == 0 {
         return Err("anchor not mapped");
     }
-    let pdpt = phys_to_virt(PhysAddr::new(entry & ADDR)).as_ptr::<u64>();
+    let pdpt = phys_view(PhysAddr::new(entry & ADDR), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: a present PML4 entry of a 4-level table names a PDPT frame.
     let free = (0..512u64)
         .rev()

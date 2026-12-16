@@ -51,7 +51,7 @@ pub fn dma_layout_and_zeroing() -> Result<(), String> {
                 index - 1
             );
         }
-        let ptr = mem::phys_to_virt(PhysAddr::new(*frame)).as_ptr::<u8>();
+        let ptr = mem::phys_view(PhysAddr::new(*frame), crate::mem::PAGE_SIZE as usize);
         for offset in (0..4096).step_by(97) {
             // Safety: a freshly allocated pool frame is mapped readable.
             let byte = unsafe { ptr.add(offset).read_volatile() };

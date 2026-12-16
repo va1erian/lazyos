@@ -23,7 +23,7 @@
 use crate::mem::PAGE_SIZE;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use crate::mem::mmio;
 use crate::quota::{self, Resource};

@@ -26,7 +26,7 @@
 use core::ops::Range;
 
 use crate::error::{kstop, KError};
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use crate::mem::pte;
 

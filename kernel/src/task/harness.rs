@@ -450,7 +450,7 @@ pub fn resume_delivery(slot: usize) -> bool {
         return false;
     };
     let previous = crate::mem::kernel_table();
-    crate::mem::switch_to(x86_64::PhysAddr::new(pml4));
+    crate::mem::switch_to(crate::mem::PhysAddr::new(pml4));
     let ended = super::signal::deliver_on_resume(slot);
     crate::mem::switch_to(previous);
     if let Some(ended) = ended {

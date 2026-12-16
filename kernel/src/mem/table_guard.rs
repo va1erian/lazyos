@@ -10,7 +10,7 @@
 //! [`commit`](UserTableGuard::commit) disarms it once the table is installed in
 //! the task and must outlive the call.
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 #[must_use = "the guard frees the table on drop; commit it once the switch is done"]
 pub struct UserTableGuard(Option<PhysAddr>);

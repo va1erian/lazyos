@@ -20,7 +20,7 @@ fn exec_bits(table: PhysAddr, va: u64) -> Result<(bool, bool, bool), String> {
 }
 
 fn frame_code(frame: u64) -> u32 {
-    let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_ptr::<u8>();
+    let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
     // SAFETY: the frame is mapped through the physical-memory window.
     unsafe {
         assert_eq!(ptr.read_volatile(), 0xB8);
@@ -34,7 +34,7 @@ fn frame_code(frame: u64) -> u32 {
 }
 
 fn set_frame_code(frame: u64, imm: u32) {
-    let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_mut_ptr::<u8>();
+    let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
     let mut code = [0xB8, 0, 0, 0, 0, 0xC3];
     code[1..5].copy_from_slice(&imm.to_le_bytes());
     for (i, byte) in code.iter().enumerate() {

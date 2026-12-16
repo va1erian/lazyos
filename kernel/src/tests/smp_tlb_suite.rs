@@ -30,7 +30,7 @@ pub(super) fn online_aps() -> Vec<usize> {
 /// The AP's jobs. They run inside the IPI handler: no lock, no allocation,
 /// and every address they touch is mapped when they run.
 pub(super) fn job_enter(table: u64) -> u64 {
-    crate::mem::switch_to(x86_64::PhysAddr::new(table));
+    crate::mem::switch_to(crate::mem::PhysAddr::new(table));
     0
 }
 
@@ -46,7 +46,7 @@ pub(super) fn job_read(va: u64) -> u64 {
 
 /// Put a distinguishing word at the start of `frame`.
 pub(super) fn tag(frame: u64, value: u64) {
-    let ptr = crate::mem::phys_to_virt(x86_64::PhysAddr::new(frame)).as_mut_ptr::<u64>();
+    let ptr = crate::mem::phys_view(crate::mem::PhysAddr::new(frame), 8).cast::<u64>();
     // SAFETY: a frame this test owns, reachable through the physical map.
     unsafe { ptr.write_volatile(value) };
 }
@@ -55,7 +55,7 @@ pub(super) fn user_flags() -> x86_64::structures::paging::PageTableFlags {
     crate::mem::prot_flags(Prot::READ | Prot::WRITE)
 }
 
-pub(super) fn pte(table: x86_64::PhysAddr, va: u64) -> Result<u64, String> {
+pub(super) fn pte(table: crate::mem::PhysAddr, va: u64) -> Result<u64, String> {
     raw_entry(table, va).ok_or_else(|| format!("{va:#x} is not mapped"))
 }
 
@@ -63,7 +63,7 @@ pub(super) fn pte(table: x86_64::PhysAddr, va: u64) -> Result<u64, String> {
 /// translation); returns what they read.
 pub(super) fn enter_and_read(
     aps: &[usize],
-    table: x86_64::PhysAddr,
+    table: crate::mem::PhysAddr,
     va: u64,
 ) -> Result<Vec<u64>, String> {
     let mut seen = Vec::new();
@@ -90,7 +90,7 @@ pub(super) fn leave_all(aps: &[usize]) -> bool {
 
 /// [`leave_all`] and then free `table`, or keep it (and say so) when an AP
 /// could not be taken off it.
-pub(super) fn release(aps: &[usize], table: x86_64::PhysAddr) -> Result<(), String> {
+pub(super) fn release(aps: &[usize], table: crate::mem::PhysAddr) -> Result<(), String> {
     if leave_all(aps) {
         crate::mem::free_user_table(table);
         Ok(())

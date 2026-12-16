@@ -31,11 +31,12 @@
 //! validation when it moved, so a range they checked is still there when the
 //! kernel writes to it.
 
+use crate::mem::PhysAddr;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 use x86_64::structures::idt::PageFaultErrorCode;
 use x86_64::structures::paging::PageTableFlags;
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use super::{
     alloc_frame, free_frame, leaf_entry, make_walk_writable, map_page_in, prot_flags, pte, vma,

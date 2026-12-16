@@ -34,7 +34,7 @@ fn job_write(va: u64) -> u64 {
 
 /// The word at the start of `frame`.
 fn word(frame: u64) -> u64 {
-    let ptr = crate::mem::phys_to_virt(x86_64::PhysAddr::new(frame)).as_ptr::<u64>();
+    let ptr = crate::mem::phys_view(crate::mem::PhysAddr::new(frame), 8).cast::<u64>();
     // SAFETY: a frame this test owns, reachable through the physical map.
     unsafe { ptr.read_volatile() }
 }

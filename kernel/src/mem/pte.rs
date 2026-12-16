@@ -19,9 +19,9 @@
 //! leveled table — stays with each caller, which already has to reason about
 //! that from its own walk state).
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
-use crate::mem::phys_to_virt;
+use crate::mem::phys_view;
 
 /// Entry is present (maps to a frame or a lower-level table).
 pub const PRESENT: u64 = 1 << 0;
@@ -68,7 +68,7 @@ pub const NX: u64 = 1 << 63;
 /// what indices) must stay within a single page table's 512 entries.
 #[inline]
 pub unsafe fn table(phys: PhysAddr) -> *mut u64 {
-    phys_to_virt(phys).as_mut_ptr::<u64>()
+    phys_view(phys, crate::mem::PAGE_SIZE as usize).cast::<u64>()
 }
 
 /// Read entry `index` (0..512) of the table at `phys`.

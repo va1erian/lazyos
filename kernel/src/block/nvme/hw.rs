@@ -31,7 +31,7 @@ impl Platform for Hw {
     }
 
     fn read_mem(&self, phys: u64, buf: &mut [u8]) {
-        let src = crate::mem::phys_to_virt(x86_64::PhysAddr::new(phys)).as_ptr::<u8>();
+        let src = crate::mem::phys_view(crate::mem::PhysAddr::new(phys), buf.len());
         for (index, byte) in buf.iter_mut().enumerate() {
             // SAFETY: the library reads only the queue, Identify and PRP
             // pages this driver handed it, all RAM in the physical map; the
@@ -41,7 +41,7 @@ impl Platform for Hw {
     }
 
     fn write_mem(&self, phys: u64, data: &[u8]) {
-        let dst = crate::mem::phys_to_virt(x86_64::PhysAddr::new(phys)).as_mut_ptr::<u8>();
+        let dst = crate::mem::phys_view(crate::mem::PhysAddr::new(phys), data.len());
         for (index, &byte) in data.iter().enumerate() {
             // SAFETY: as in `read_mem`: one of this controller's own pages.
             unsafe { dst.add(index).write_volatile(byte) };

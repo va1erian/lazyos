@@ -54,15 +54,15 @@ pub fn try_map_page_in(
 ) -> Result<(), MapToError<Size4KiB>> {
     crate::latency::window::poll_point();
     let offset = physical_offset();
-    let table_virt = phys_to_virt(table);
+    let table_virt = phys_view(table, PAGE_SIZE as usize).cast::<PageTable>();
     // Safety: `table` is a PML4 frame we own.
-    let level_4 = unsafe { &mut *table_virt.as_mut_ptr::<PageTable>() };
+    let level_4 = unsafe { &mut *table_virt };
     // Safety: `offset` is the kernel's physical memory mapping offset, which
     // covers every frame `level_4` and its descendants can name.
     let mut mapper = unsafe { OffsetPageTable::new(level_4, offset) };
     let mut frames = GlobalFrames;
     let page = Page::<Size4KiB>::containing_address(virt);
-    let frame = PhysFrame::containing_address(phys);
+    let frame = PhysFrame::containing_address(phys.into());
     // The leaf alone decides what the page may do: its parents are always writable (and user-accessible
     // for a user page). `map_to` would derive them from the leaf, and the first read-only leaf (a moved
     // copy-on-write page, a read-faulted `PROT_READ` or shared file page) in a region nothing had touched
@@ -129,7 +129,7 @@ pub fn switch_to(table: PhysAddr) {
     // Safety: `table` is a valid PML4 whose kernel entries match the current one.
     unsafe {
         Cr3::write(
-            PhysFrame::containing_address(table),
+            PhysFrame::containing_address(table.into()),
             x86_64::registers::control::Cr3Flags::empty(),
         );
     }
@@ -396,9 +396,9 @@ pub(super) fn copy_frame(source: PhysAddr, destination: PhysAddr) {
     // Safety: both frames are mapped and exclusively owned by the caller.
     unsafe {
         core::ptr::copy_nonoverlapping(
-            phys_to_virt(source).as_ptr::<u8>(),
-            phys_to_virt(destination).as_mut_ptr::<u8>(),
-            4096,
+            phys_view(source, PAGE_SIZE as usize),
+            phys_view(destination, PAGE_SIZE as usize),
+            PAGE_SIZE as usize,
         );
     }
 }

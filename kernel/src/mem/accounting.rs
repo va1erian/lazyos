@@ -27,9 +27,9 @@
 //! (`filemap::write_protect`), this reads tables nobody can free while the
 //! caller runs with interrupts off and no task switch.
 
+use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
-use x86_64::PhysAddr;
 
 use super::pte::{self, ADDR, DMA, HUGE, MMIO, PRESENT, USER};
 use super::vma::{self, Kind};

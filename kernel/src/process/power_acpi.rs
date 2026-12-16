@@ -12,9 +12,9 @@
 use alloc::format;
 use alloc::string::String;
 
+use crate::mem::PhysAddr;
 use ::acpi::s5::{pm1_enter_sequence, sleep_control_value, PM1_STATUS_CLEAR};
 use ::acpi::{AddressSpace, Gas, SleepType};
-use x86_64::PhysAddr;
 
 use crate::arch::io::{inw, outb, outw};
 use crate::mem;
@@ -52,7 +52,7 @@ impl Reg {
                 {
                     return None;
                 }
-                let va = mem::phys_to_virt(PhysAddr::new(gas.address)).as_u64();
+                let va = mem::phys_view(PhysAddr::new(gas.address), 8) as u64;
                 Some(Reg::Mem(va))
             }
             _ => None,

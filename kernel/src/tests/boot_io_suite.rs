@@ -407,7 +407,7 @@ fn frame_allocator_lazy_soak() -> Result<(), String> {
         "live frame count off after allocating"
     );
     for &frame in held.iter().rev() {
-        mem::free_frame(x86_64::PhysAddr::new(frame));
+        mem::free_frame(crate::mem::PhysAddr::new(frame));
     }
     let after = mem::frame_stats();
     check!(

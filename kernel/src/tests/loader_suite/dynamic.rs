@@ -75,7 +75,7 @@ fn install_lib(name: &str, elf: &[u8]) -> Result<(), String> {
 /// Read a little-endian word of the new address space at `va`.
 fn word(table: PhysAddr, va: u64) -> Result<u64, String> {
     let frame = frame_of(table, va & !(PAGE_SIZE - 1))?;
-    let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_ptr::<u64>();
+    let ptr = mem::phys_view(PhysAddr::new(frame), 8).cast::<u64>();
     // SAFETY: the frame is mapped by the physical-memory window and `va` is
     // 8-aligned inside it.
     Ok(unsafe {

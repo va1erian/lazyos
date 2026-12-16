@@ -146,7 +146,7 @@ impl Space {
             let at = va + index as u64;
             self.touch(at, false)?;
             let frame = frame_of(self.table, at & !(PAGE_SIZE - 1))?;
-            let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_ptr::<u8>();
+            let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
             // SAFETY: the frame is mapped by the physical-memory window and
             // the offset stays inside it.
             out.push(unsafe { ptr.add((at & (PAGE_SIZE - 1)) as usize).read_volatile() });
@@ -159,7 +159,7 @@ impl Space {
             let at = va + index as u64;
             self.touch(at, true)?;
             let frame = frame_of(self.table, at & !(PAGE_SIZE - 1))?;
-            let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_mut_ptr::<u8>();
+            let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
             // SAFETY: as in `load`.
             unsafe {
                 ptr.add((at & (PAGE_SIZE - 1)) as usize)

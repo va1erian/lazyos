@@ -257,7 +257,7 @@ pub fn store_during_writeback_is_not_lost() -> Result<(), String> {
             assert!(mem::cow_fault(table, BASE), "write fault refused");
         }
         let frame = frame_of(table, BASE).unwrap();
-        let ptr = mem::phys_to_virt(PhysAddr::new(frame)).as_mut_ptr::<u8>();
+        let ptr = mem::phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize);
         // SAFETY: the frame is mapped by the physical-memory window.
         unsafe { core::ptr::copy_nonoverlapping(b"second".as_ptr(), ptr.add(300), 6) };
     }

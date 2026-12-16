@@ -110,7 +110,7 @@ pub(super) fn spawn_hostile(rounds: u32, fault: bool) -> Result<Hostile, String>
 /// independent, mapped at `CODE`) from ring 3 when next scheduled.
 pub(super) fn spawn_user(code: &[u8]) -> Result<Hostile, String> {
     let slot = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
-    let pml4 = x86_64::PhysAddr::new(task::harness::pml4(slot).ok_or("the task has no table")?);
+    let pml4 = crate::mem::PhysAddr::new(task::harness::pml4(slot).ok_or("the task has no table")?);
     let pages = process::map_range_kind(
         pml4,
         CODE,
@@ -125,7 +125,10 @@ pub(super) fn spawn_user(code: &[u8]) -> Result<Hostile, String> {
         "a {}-byte program overlaps its result",
         code.len()
     );
-    let page = mem::phys_to_virt(x86_64::PhysAddr::new(phys)).as_mut_ptr::<u8>();
+    let page = mem::phys_view(
+        crate::mem::PhysAddr::new(phys),
+        crate::mem::PAGE_SIZE as usize,
+    );
     // SAFETY: `phys` is the frame `map_range_kind` just allocated for the
     // task, reached through the physical-memory map; the program and the
     // result word are inside the page.

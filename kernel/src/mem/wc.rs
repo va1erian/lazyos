@@ -16,10 +16,10 @@
 //! physical-memory map's alias of the same range stays as it was; nothing
 //! ever touches the framebuffer through it.
 
+use crate::mem::PhysAddr;
 use x86_64::registers::control::Cr3;
-use x86_64::PhysAddr;
 
-use super::{phys_to_virt, PAGE_SIZE};
+use super::{phys_view, PAGE_SIZE};
 
 /// `IA32_PAT`.
 const IA32_PAT: u32 = 0x277;
@@ -57,7 +57,7 @@ pub fn under_hypervisor() -> bool {
 pub(super) fn leaf(va: u64) -> Result<*mut u64, &'static str> {
     let mut table = Cr3::read().0.start_address().as_u64();
     for shift in [39u64, 30, 21] {
-        let entries = phys_to_virt(PhysAddr::new(table)).as_mut_ptr::<u64>();
+        let entries = phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize).cast::<u64>();
         // SAFETY: `table` is a present page-table frame (the root, or named
         // by a present non-huge entry above), reachable through the
         // physical-memory map; the index is below 512.
@@ -74,7 +74,7 @@ pub(super) fn leaf(va: u64) -> Result<*mut u64, &'static str> {
         }
         table = entry & PTE_ADDR;
     }
-    let entries = phys_to_virt(PhysAddr::new(table)).as_mut_ptr::<u64>();
+    let entries = phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize).cast::<u64>();
     // SAFETY: as above, for the last level.
     let entry = unsafe { entries.add(((va >> 12) & 0x1FF) as usize) };
     // SAFETY: `entry` points into a live page-table frame.

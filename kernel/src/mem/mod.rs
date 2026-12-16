@@ -2,6 +2,7 @@
 //! the heap.
 
 pub mod accounting;
+mod addr;
 mod cow;
 pub mod dma;
 pub mod filemap;
@@ -30,6 +31,7 @@ pub mod untouched;
 mod uspace;
 pub mod vma;
 pub mod wc;
+pub use addr::{PhysAddr, UserAddr};
 pub use cow::clone_user_table;
 pub use dma::{dma_alloc, dma_stats};
 pub use frames::*;
@@ -52,7 +54,7 @@ use x86_64::structures::paging::mapper::MapToError;
 use x86_64::structures::paging::{
     FrameAllocator, Mapper, OffsetPageTable, Page, PageTable, PageTableFlags, PhysFrame, Size4KiB,
 };
-use x86_64::{PhysAddr, VirtAddr};
+use x86_64::VirtAddr;
 
 use crate::error::{kstop, KError};
 
@@ -139,7 +141,7 @@ pub fn map_page(virt: VirtAddr, phys: PhysAddr, flags: PageTableFlags) -> bool {
 /// Physical frame of the currently active (kernel) page table.
 pub fn kernel_table() -> PhysAddr {
     let (frame, _) = Cr3::read();
-    frame.start_address()
+    frame.start_address().into()
 }
 
 /// Initialise frame allocation and the kernel heap.
@@ -224,7 +226,7 @@ pub fn init(boot_info: &'static mut BootInfo) {
     // of circulation. Safety: the table is a reserved contiguous run.
     unsafe {
         core::ptr::write_bytes(
-            phys_to_virt(PhysAddr::new(table_phys)).as_mut_ptr::<u8>(),
+            phys_view(PhysAddr::new(table_phys), table_bytes),
             0,
             table_bytes,
         );
@@ -273,7 +275,7 @@ pub fn init(boot_info: &'static mut BootInfo) {
 
     let (pml4, _) = Cr3::read();
     KERNEL_PML4.store(pml4.start_address().as_u64(), Ordering::Relaxed);
-    layout::check_kernel_table(pml4.start_address());
+    layout::check_kernel_table(pml4.start_address().into());
 
     // Map the initial kernel heap; it grows on demand from here.
     let initial = crate::limits::heap_initial_bytes(ram);

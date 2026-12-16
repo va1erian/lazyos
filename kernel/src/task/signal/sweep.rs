@@ -285,7 +285,7 @@ unsafe fn frame_waits_for_file(pml4: u64, slot: usize, kind: Kind, rsp: u64, fla
     let Some(low) = low else {
         return false;
     };
-    let table = x86_64::PhysAddr::new(pml4);
+    let table = crate::mem::PhysAddr::new(pml4);
     let mut page = crate::mem::layout::page_down(low);
     while page < top {
         if crate::mem::resident_pages(table, page, page + PAGE_SIZE) == 0

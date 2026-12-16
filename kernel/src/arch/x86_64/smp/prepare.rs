@@ -24,7 +24,10 @@ pub(super) fn prepare() -> Option<u64> {
     AP_PML4.store(pml4, Ordering::Relaxed);
 
     // Copy the blob and patch the one absolute value in it: the GDTR's base.
-    let at = mem::phys_to_virt(x86_64::PhysAddr::new(TRAMPOLINE_PHYS)).as_u64() as *mut u8;
+    let at = mem::phys_view(
+        crate::mem::PhysAddr::new(TRAMPOLINE_PHYS),
+        crate::mem::PAGE_SIZE as usize,
+    );
     let start = &raw const trampoline::smp_trampoline_start;
     let end = &raw const trampoline::smp_trampoline_end;
     let len = (end as usize - start as usize) as u64;
@@ -132,8 +135,11 @@ fn early_nmi_gates(real_off: u16, stub32: u64, stub64: u64) -> [(u64, u64); 4] {
 /// Write one PML4/PDPT/PD entry: `table_phys` is below 4 GiB (a freshly
 /// allocated frame), so the entry write goes through the physical map.
 fn entry(table_phys: u64, index: usize, value: u64) {
-    let at = mem::phys_to_virt(x86_64::PhysAddr::new(table_phys + (index as u64) * 8)).as_u64()
-        as *mut u64;
+    let at = mem::phys_view(
+        crate::mem::PhysAddr::new(table_phys + (index as u64) * 8),
+        8,
+    )
+    .cast::<u64>();
     // SAFETY: the frame is zeroed, exclusively ours (freshly allocated),
     // mapped through the physical map; `index` is in range.
     unsafe { at.write_volatile(value) };
@@ -142,8 +148,11 @@ fn entry(table_phys: u64, index: usize, value: u64) {
 /// Read one entry of the boot PML4 (its physical address is what
 /// `mem::boot_table` reports; the entry sits in the physical map).
 fn read_entry(table_phys: u64, index: usize) -> Option<u64> {
-    let at = mem::phys_to_virt(x86_64::PhysAddr::new(table_phys + (index as u64) * 8)).as_u64()
-        as *const u64;
+    let at = mem::phys_view(
+        crate::mem::PhysAddr::new(table_phys + (index as u64) * 8),
+        8,
+    )
+    .cast::<u64>();
     // SAFETY: the boot PML4 is machine-wide and mapped; the entry is in range.
     unsafe { Some(at.read_volatile()) }
 }

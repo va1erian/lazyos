@@ -6,7 +6,7 @@
 //! quota charge for it), then make the page tables agree, deferring frames to
 //! first touch wherever demand-zero is safe.
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use crate::mem::vma::{Kind, Prot};
 use crate::quota::{self, Resource};

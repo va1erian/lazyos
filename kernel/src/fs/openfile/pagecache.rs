@@ -29,14 +29,14 @@
 //! file with no lock held and uses a generation counter to notice a write that
 //! raced with the read (the caller retries).
 
+use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
-use x86_64::PhysAddr;
 
 use crate::mem::PAGE_SIZE;
-use crate::mem::{frame_refcount, free_frame, phys_to_virt, share_frame};
+use crate::mem::{frame_refcount, free_frame, phys_view, share_frame};
 
 /// One cached page.
 struct Page {
@@ -363,9 +363,7 @@ pub fn copy_to_frame(frame: u64, within: usize, src: &[u8]) {
     unsafe {
         core::ptr::copy_nonoverlapping(
             src.as_ptr(),
-            phys_to_virt(PhysAddr::new(frame))
-                .as_mut_ptr::<u8>()
-                .add(within),
+            phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize).add(within),
             src.len(),
         );
     }
@@ -378,9 +376,7 @@ pub fn copy_from_frame(frame: u64, within: usize, dst: &mut [u8]) {
     // kernel buffer that does not overlap it.
     unsafe {
         core::ptr::copy_nonoverlapping(
-            phys_to_virt(PhysAddr::new(frame))
-                .as_ptr::<u8>()
-                .add(within),
+            phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize).add(within),
             dst.as_mut_ptr(),
             dst.len(),
         );

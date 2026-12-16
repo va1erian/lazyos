@@ -12,7 +12,7 @@
 
 use alloc::vec::Vec;
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use crate::fs::vfs::FsError;
 use crate::mem::vma::{Kind, Prot};
@@ -316,12 +316,12 @@ fn write_user(pages: &[(u64, u64)], mut va: u64, mut bytes: &[u8]) {
         };
         let room = (PAGE_SIZE - crate::mem::layout::page_offset(va)) as usize;
         let (chunk, rest) = bytes.split_at(room.min(bytes.len()));
-        let dst =
-            crate::mem::phys_to_virt(PhysAddr::new(phys)) + crate::mem::layout::page_offset(va);
+        let dst = crate::mem::phys_view(PhysAddr::new(phys), PAGE_SIZE as usize)
+            .wrapping_add(crate::mem::layout::page_offset(va) as usize);
         // SAFETY: `dst..dst + chunk.len()` stays inside the one freshly
         // mapped frame backing `va`'s page (`chunk` ends at the page end).
         unsafe {
-            core::ptr::copy_nonoverlapping(chunk.as_ptr(), dst.as_mut_ptr::<u8>(), chunk.len());
+            core::ptr::copy_nonoverlapping(chunk.as_ptr(), dst, chunk.len());
         }
         va += chunk.len() as u64;
         bytes = rest;

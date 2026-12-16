@@ -29,7 +29,7 @@ pub(super) static PHYS_OFFSET: AtomicU64 = AtomicU64::new(0);
 /// out of the first usable region and marks those frames [`RESERVED`]. Other
 /// frames are handed out lazily in address order (`untouched`), and only
 /// returned frames are linked into the free list. Both are reached through the
-/// bootloader's physical-memory mapping ([`phys_to_virt`]).
+/// bootloader's physical-memory mapping ([`phys_view`]).
 ///
 /// Refcount values: `0` = free, `1..` = live, [`RESERVED`] = allocator
 /// metadata. The table has one entry per 4 KiB frame up to the highest usable
@@ -70,9 +70,12 @@ impl PhysTable {
         // Safety: `init` sized the table to cover every usable frame, and
         // the ledger only passes frames the caller found usable.
         unsafe {
-            phys_to_virt(PhysAddr::new(self.refcounts))
-                .as_mut_ptr::<u32>()
-                .add(Frames::index(phys))
+            phys_view(
+                PhysAddr::new(self.refcounts),
+                (Frames::index(phys) + 1) * core::mem::size_of::<u32>(),
+            )
+            .cast::<u32>()
+            .add(Frames::index(phys))
         }
     }
 }
@@ -92,8 +95,8 @@ impl FrameMemory for PhysTable {
         // Safety: the chain only links free usable frames, whose first word
         // holds the link `set_link` wrote.
         unsafe {
-            phys_to_virt(PhysAddr::new(phys))
-                .as_ptr::<u64>()
+            phys_view(PhysAddr::new(phys), 8)
+                .cast::<u64>()
                 .read_unaligned()
         }
     }
@@ -101,8 +104,8 @@ impl FrameMemory for PhysTable {
     fn set_link(&mut self, phys: u64, next: u64) {
         // Safety: `phys` is a free usable frame, so its first bytes are ours.
         unsafe {
-            phys_to_virt(PhysAddr::new(phys))
-                .as_mut_ptr::<u64>()
+            phys_view(PhysAddr::new(phys), 8)
+                .cast::<u64>()
                 .write_unaligned(next);
         }
     }
@@ -258,7 +261,7 @@ impl Frames {
             // exclusively ours until handed to userspace.
             unsafe {
                 core::ptr::write_bytes(
-                    phys_to_virt(PhysAddr::new(phys)).as_mut_ptr::<u8>(),
+                    phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize),
                     0,
                     PAGE_SIZE as usize,
                 );
@@ -288,7 +291,7 @@ pub(super) struct GlobalFrames;
 // use elsewhere — the contract `FrameAllocator` requires.
 unsafe impl FrameAllocator<Size4KiB> for GlobalFrames {
     fn allocate_frame(&mut self) -> Option<PhysFrame<Size4KiB>> {
-        alloc_frame().map(PhysFrame::containing_address)
+        alloc_frame().map(|phys| PhysFrame::containing_address(phys.into()))
     }
 }
 
@@ -307,9 +310,25 @@ pub fn physical_offset() -> VirtAddr {
     VirtAddr::new(PHYS_OFFSET.load(Ordering::Relaxed))
 }
 
-/// Convert a physical address to a kernel virtual address.
-pub fn phys_to_virt(phys: PhysAddr) -> VirtAddr {
-    physical_offset() + phys.as_u64()
+/// S5: the kernel's view of the `len` bytes of physical memory at `phys`.
+///
+/// On x86-64 every physical address is reachable through the bootloader's
+/// physical-memory map, so the view is that map's address and never fails.
+/// The contract the neutral kernel may rely on is narrower: `phys` is a frame
+/// from the allocator (a page, a page table, a DMA run, a cache page) and
+/// `[phys, phys + len)` stays inside memory it owns. Reading firmware tables
+/// or device memory through it is a backend or platform habit that a machine
+/// without a physical map would refuse (`docs/architecture/portability.md`).
+///
+/// The pointer is raw: the caller's `unsafe` block states why the bytes are
+/// its to touch, as with any physical memory, and frames may also be mapped
+/// into a program that changes them.
+#[inline]
+pub fn phys_view(phys: PhysAddr, len: usize) -> *mut u8 {
+    debug_assert!(phys.as_u64().checked_add(len as u64).is_some());
+    PHYS_OFFSET
+        .load(Ordering::Relaxed)
+        .wrapping_add(phys.as_u64()) as *mut u8
 }
 
 /// Allocate a zeroed 4 KiB frame and return its physical address.
@@ -319,10 +338,10 @@ pub fn phys_to_virt(phys: PhysAddr) -> VirtAddr {
 pub fn alloc_zeroed_frame() -> Option<PhysAddr> {
     crate::latency::window::poll_point();
     let phys = alloc_frame()?;
-    let virt = phys_to_virt(phys);
+    let page = phys_view(phys, PAGE_SIZE as usize);
     // Safety: the frame is exclusively ours and mapped as writable.
     unsafe {
-        core::ptr::write_bytes(virt.as_mut_ptr::<u8>(), 0, PAGE_SIZE as usize);
+        core::ptr::write_bytes(page, 0, PAGE_SIZE as usize);
     }
     Some(phys)
 }

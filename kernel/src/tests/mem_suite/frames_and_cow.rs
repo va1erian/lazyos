@@ -30,10 +30,10 @@ pub fn frames_distinct_aligned() -> Result<(), String> {
     Ok(())
 }
 
-/// `alloc_zeroed_frame` maps a clear frame readable/writable via `phys_to_virt`.
+/// `alloc_zeroed_frame` maps a clear frame readable/writable via `phys_view`.
 pub fn zeroed_frame_clear() -> Result<(), String> {
     let phys = mem::alloc_zeroed_frame().ok_or("alloc_zeroed_frame returned None")?;
-    let ptr = mem::phys_to_virt(phys).as_mut_ptr::<u8>();
+    let ptr = mem::phys_view(phys, crate::mem::PAGE_SIZE as usize);
     for i in 0..4096usize {
         // Safety: the frame is freshly allocated and mapped writable.
         let byte = unsafe { ptr.add(i).read_volatile() };
@@ -60,11 +60,19 @@ pub fn user_table_shares_kernel_half() -> Result<(), String> {
     let table = mem::new_user_table().ok_or("new_user_table returned None")?;
     let kernel = mem::kernel_table();
     // Safety: both are live PML4 frames mapped through the physical map.
-    let kernel_entries =
-        unsafe { core::slice::from_raw_parts(mem::phys_to_virt(kernel).as_ptr::<u64>(), 512) };
+    let kernel_entries = unsafe {
+        core::slice::from_raw_parts(
+            mem::phys_view(kernel, crate::mem::PAGE_SIZE as usize).cast::<u64>(),
+            512,
+        )
+    };
     // Safety: as above.
-    let user_entries =
-        unsafe { core::slice::from_raw_parts(mem::phys_to_virt(table).as_ptr::<u64>(), 512) };
+    let user_entries = unsafe {
+        core::slice::from_raw_parts(
+            mem::phys_view(table, crate::mem::PAGE_SIZE as usize).cast::<u64>(),
+            512,
+        )
+    };
     // The private user window starts empty; everything above it (the
     // shared-buffer window and the kernel half) is the kernel's.
     for index in 0..mem::USER_PML4_ENTRIES {
@@ -173,7 +181,7 @@ pub fn cow_clone_copies_on_write() -> Result<(), String> {
     // A write through the child's private copy must not reach the parent.
     let (va, _) = pages[0];
     let child_phys = frame_of(child, va)?;
-    let scratch = mem::phys_to_virt(PhysAddr::new(child_phys)).as_mut_ptr::<u8>();
+    let scratch = mem::phys_view(PhysAddr::new(child_phys), crate::mem::PAGE_SIZE as usize);
     // Safety: the frame is private to the child at this point.
     unsafe { scratch.write_volatile(0xEE) };
     check!(

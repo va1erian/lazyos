@@ -20,7 +20,7 @@
 
 use alloc::vec::Vec;
 
-use x86_64::PhysAddr;
+use crate::mem::PhysAddr;
 
 use crate::ipc::handles;
 use crate::ipc::shared::{self, DmaOwner};

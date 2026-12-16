@@ -26,14 +26,14 @@
 //! (and their charge); a process that still maps one keeps the frame alive
 //! until it unmaps it, where Linux would raise `SIGBUS` on the next touch.
 
+use crate::mem::PhysAddr;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
-use x86_64::PhysAddr;
 
-use super::{alloc_zeroed_frame, free_frame, phys_to_virt, share_frame, PAGE_SIZE};
+use super::{alloc_zeroed_frame, free_frame, phys_view, share_frame, PAGE_SIZE};
 use crate::quota::{self, Resource};
 
 /// Longest name `memfd_create` accepts (Linux's `NAME_MAX - 6`).
@@ -284,9 +284,7 @@ fn copy_from_frame(frame: u64, within: usize, dst: &mut [u8]) {
     // distinct from it.
     unsafe {
         core::ptr::copy_nonoverlapping(
-            phys_to_virt(PhysAddr::new(frame))
-                .as_ptr::<u8>()
-                .add(within),
+            phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize).add(within),
             dst.as_mut_ptr(),
             dst.len(),
         );
@@ -299,9 +297,7 @@ fn copy_to_frame(frame: u64, within: usize, src: &[u8]) {
     unsafe {
         core::ptr::copy_nonoverlapping(
             src.as_ptr(),
-            phys_to_virt(PhysAddr::new(frame))
-                .as_mut_ptr::<u8>()
-                .add(within),
+            phys_view(PhysAddr::new(frame), crate::mem::PAGE_SIZE as usize).add(within),
             src.len(),
         );
     }
