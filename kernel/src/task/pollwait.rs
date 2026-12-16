@@ -125,6 +125,7 @@ pub fn notify_poll_key(key: u64) {
     // Terminal on its pty master) records no keys: every pipe or pty event
     // reaches it, as every unkeyed `notify_poll` does.
     crate::ipc::channels::wake_fd_watchers();
+    crate::ipc::waitset::fd_changed();
 }
 
 /// Test hook: record `keys` in the current task's interest, as `fd_poll`

@@ -1,6 +1,9 @@
 # Event rings and wait sets: delivery without polling
 
-Design note for issue #1047. Status: **proposed**, nothing below is built.
+Design note for issue #1047. Status: **E0 and E1 built** (notification
+objects, the MIDL `Notify` field, wait sets, the kernel's doorbells as
+notifications: `kernel/src/ipc/notify.rs`, `kernel/src/ipc/waitset/`,
+`libs/lazyos-sys/src/msg/waitset.rs`); E2 to E5 are still to come.
 It replaces the topic doorbell (`Bell`, [`../messenger.md`](../messenger.md)
 section 7.2.1), the one-shot `wait_any` op ([wait-any.md](wait-any.md)) and
 the system-wide `epoll` wake ([wait-signals.md](wait-signals.md)) with three
@@ -73,18 +76,24 @@ structural, and each piece shows up as a user-visible poll or stall:
 A small kernel object: a 64-bit **pending** word and a list of watchers
 (wait sets, piece 2).
 
-| Op | Effect |
+| Op (`messenger` op) | Effect |
 |---|---|
-| `notify_create(flags)` | a new object; the creator gets a handle with `SIGNAL` and `WAIT` rights |
-| `notify_signal(h, bits)` | `pending \|= bits`; if `pending` went from 0 to non-zero, mark every watcher ready |
-| `notify_take(h)` | returns `pending` and clears it (atomic exchange) |
-| `notify_peek(h)` | returns `pending` without clearing |
+| `notify_create()` (28) | a new object; the creator gets two handles, a **wait** end (`WAIT`) and a **signal** end (`SIGNAL`), both `TRANSFER` |
+| `notify_signal(h, bits)` (29) | `pending \|= bits`; if `pending` went from 0 to non-zero, mark every watcher ready |
+| `notify_take(h)` (30) | returns `pending` and clears it (all but `PEER_GONE`) |
+| `notify_peek(h)` (30, flag `NOTIFY_PEEK`) | returns `pending` without clearing |
+| `close_handle(h)` (35) | drops one end |
 
-It travels as a Messenger object like `Channel<I>` and `Buffer`: a new MIDL
-field type `Notify`, with rights the sender may only narrow (a subscriber
-hands the broker a `SIGNAL`-only end and keeps `WAIT`). `notify_signal` on an
-object whose last `WAIT` holder is gone returns `EPIPE`, which is how a
-producer learns its consumer died (problem 6).
+It travels as a Messenger object like `Channel<I>` and `Buffer`: a MIDL
+field type `Notify` (object-list tag 3), which **moves** like a channel end.
+Rather than rights the sender narrows, the two ends are two handles: a
+subscriber keeps the wait end and moves the signal end to the broker. The
+object counts its ends of each kind, handles and messages in flight alike.
+`notify_signal` with no wait end left returns `EPIPE`, which is how a
+producer learns its consumer died (problem 6); the last signal end going
+sets bit 63, `PEER_GONE`, which stays set (a hang-up: a wait set reports the
+item as `HANGUP`), which is how a consumer learns its producer died. A
+message discarded unread releases the ends it carried.
 
 Why not `eventfd`: [endpoint-fd.md](endpoint-fd.md) rejected an eventfd
 doorbell for endpoints because a counter of signals drifts from the queue it
@@ -98,8 +107,11 @@ the 64-deep queue, and two rings of the same burst are two messages; a
 notification coalesces for free.
 
 The kernel's fixed doorbells become notification objects the kernel owns and
-hands out: `input_notify()` (raw input and display keys), `inet_notify()`,
-`child_notify()`, and the call-completion queue's doorbell. That removes the
+hands out: `doorbell(kind)` (op 31) gives a wait end of the caller's raw
+input, display keys, `AF_INET`, child exit or call-completion doorbell
+(each only to the task that owns the source), with no `TRANSFER` right. The
+kernel holds the signal end, drops it when the task goes (the wait end sees
+`PEER_GONE`), and the object goes with its last wait end. That removes the
 bitmask from the ABI (problem 3) and lets any of them sit in a wait set.
 
 **Signalling from interrupt context.** A driver's bottom half may signal
@@ -114,12 +126,20 @@ inside an `irq_window` poll point.
 A persistent, per-process kernel object (a handle; not transferable) holding
 **items**, each a `(source, token)` pair, and a **ready list** of tokens.
 
-| Op | Effect |
+| Op (`messenger` op) | Effect |
 |---|---|
-| `waitset_create()` | a new, empty set |
-| `waitset_add(ws, source, token, interest)` | register: the source keeps a watcher entry `(ws, token)` |
-| `waitset_modify(ws, token, interest)` / `waitset_remove(ws, token)` | change or drop one item |
-| `waitset_wait(ws, out, max, deadline)` | park until the ready list is non-empty or the deadline passes; copy out up to `max` `(token, readiness)` pairs |
+| `waitset_create()` (32) | a new, empty set |
+| `waitset_add(ws, source, token, interest)` (33) | register: the source keeps a watcher entry `(ws, token)` |
+| `waitset_modify(ws, token, interest)` / `waitset_remove(ws, token)` (33) | change or drop one item |
+| `waitset_wait(ws, out, max, deadline)` (34) | park until the ready list is non-empty or the deadline (absolute monotonic ns; a past one only looks) passes; copy out up to `max` 16-byte `(token, readiness)` records |
+
+A control is a 32-byte block (`op`, source kind, source, token, interest);
+readiness bits are `READABLE` 1, `WRITABLE` 2, `HANGUP` 4 and `ERROR` 8, the
+last two always reported. Errors: `EEXIST` for a token already there,
+`ENOENT` for an unknown one, `ENOSPC` past the item limit, `EMFILE` past
+the per-task set limit, `EBADF` for a closed descriptor, `EACCES` for a
+handle without the right (an endpoint item needs `CALL`, a notification
+item its wait end).
 
 Sources: endpoints (inbox non-empty or peer closed), notification objects
 (`pending != 0`), descriptors (anything `fd_poll` understands, so sockets,
@@ -146,7 +166,11 @@ wake path. Closing a source removes its watchers; closing the set removes
 its items from every source. A wait never allocates.
 
 **Lock order.** Source lock (for example `CHANNELS`, a pipe's lock), then the
-set's ready-list lock, then the task table for the wake. `waitset_wait` takes
+notification table, then the set table, then the task table for the wake.
+As built nothing is woken under any of them: a source returns the watchers
+to mark, and marks (which wake) run with every lock dropped; a notification
+end released under `CHANNELS` (a discarded message) defers its marks to the
+end of the close. `waitset_wait` takes
 the ready-list lock, then each listed source's state through its existing
 readiness check with the ready-list lock *released* (the check may take the
 source lock), then retakes it to park. A wake between release and park finds

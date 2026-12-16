@@ -546,7 +546,7 @@ bench = false
 # run by `tools/perf/run.py` through the kernel in `LAZYOS_PERF=1` images.
 [[bin]]
 name = "msgbench"
-path = "src/bin/msgbench.rs"
+path = "src/bin/msgbench/main.rs"
 test = false
 bench = false
 

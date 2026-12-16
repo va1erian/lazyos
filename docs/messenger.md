@@ -197,7 +197,8 @@ method in the IDL.
 | Put an object inside an option, an array, a reply or a topic | Refused by `midlc`: the kernel gate needs a fixed object count per method. Use a separate method, or a `U32` count beside fixed fields. |
 | Check what a request carried | The generated decoder refuses a request whose objects do not match (`Message::decode`); nothing to do by hand. An object no decoder claimed is closed when the `Message` drops. |
 | See why a call was refused | `LAZYOS_LABEL_TRACE=1` for policy (`LABEL:DENY` lines); `EINVAL` on `send`/`call` with objects is the declared gate or a wrong kind (`kernel/src/ipc/channels/declared.rs` counts the refusals). |
-| Add a third object kind | Do not, unless it is a new kernel object. Then: one `ObjectKind` variant, one wire tag, one `match` arm in `resolve_objects` and one in `deliver`. |
+| Let a producer wake me without a message | `method Subscribe(..., wake: Notify) -> ();`: `notify_create()` gives a wait end and a signal end; move the signal end, keep the wait end in a wait set (`waitset_add(set, Source::Notify(wait), token, READABLE)`). The producer's `notify_signal` coalesces: a burst is one wake. See [event-rings-and-wait-sets.md](architecture/event-rings-and-wait-sets.md). |
+| Add another object kind | Do not, unless it is a new kernel object (`Notify`, tag 3, was the last). Then: one `ObjectKind` variant, one wire tag, one `match` arm in `resolve_objects` and one in `deliver`, a release in `release_queued`, and the midlc backends. |
 
 ---
 

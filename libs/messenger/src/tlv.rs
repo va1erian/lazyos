@@ -199,6 +199,13 @@ impl Encoder {
         self.push(Kind::Handle, id, &index.to_le_bytes())
     }
 
+    /// A notification end: `handle` (the sender's number) joins the parcel's
+    /// `objects` list and the field carries its index, as for a channel end.
+    pub fn notify(&mut self, id: u16, handle: u64, objects: &mut Vec<Object>) -> Result<(), Error> {
+        let index = push_object(objects, Object::Notify(handle))?;
+        self.push(Kind::Handle, id, &index.to_le_bytes())
+    }
+
     /// A shared buffer: `buffer.handle` joins the parcel's `objects` list and
     /// the field carries its index with the byte range.
     pub fn buffer(
@@ -337,7 +344,19 @@ impl<'a> Field<'a> {
                 *next += 1;
                 Ok(handle)
             }
-            Object::Buffer(_) => Err(Error::BadObjectIndex),
+            Object::Buffer(_) | Object::Notify(_) => Err(Error::BadObjectIndex),
+        }
+    }
+
+    /// Claim the notification end this `Handle` field names in `objects`,
+    /// like [`Field::claim_channel`].
+    pub fn claim_notify(&self, objects: &[Object], next: &mut usize) -> Result<u64, Error> {
+        match claim(objects, *next, self.object_index()?)? {
+            Object::Notify(handle) => {
+                *next += 1;
+                Ok(handle)
+            }
+            Object::Channel(_) | Object::Buffer(_) => Err(Error::BadObjectIndex),
         }
     }
 
@@ -355,7 +374,7 @@ impl<'a> Field<'a> {
                     len,
                 })
             }
-            Object::Channel(_) => Err(Error::BadObjectIndex),
+            Object::Channel(_) | Object::Notify(_) => Err(Error::BadObjectIndex),
         }
     }
 }

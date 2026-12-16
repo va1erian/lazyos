@@ -73,7 +73,9 @@ impl Message {
             // The kernel reports exactly the list it validated; anything else
             // is a bug, and the handles must not be adopted blindly.
             for &handle in installed {
-                let _ = lazyos_sys::msg::release(handle);
+                // A channel end, or else a notification end.
+                let _ = lazyos_sys::msg::release(handle)
+                    .or_else(|_| lazyos_sys::msg::close_handle(handle));
             }
             return Err(Error::Errno(-super::errno::EINVAL));
         }
@@ -177,6 +179,7 @@ impl Drop for Message {
                 // the side (a service end every client resolved) keep it.
                 Object::Channel(handle) => lazyos_sys::msg::release(handle),
                 Object::Buffer(handle) => crate::sys::buffer_close(handle),
+                Object::Notify(handle) => lazyos_sys::msg::close_handle(handle),
             };
         }
     }

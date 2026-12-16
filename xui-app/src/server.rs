@@ -100,6 +100,7 @@ impl Drop for Request {
             let _ = match object {
                 Object::Channel(handle) => sys::msg_release(handle),
                 Object::Buffer(handle) => sys::buffer_close(handle),
+                Object::Notify(handle) => sys::msg_close_handle(handle),
             };
         }
     }
@@ -153,7 +154,9 @@ impl Server {
             Ok(parcel) if parcel.objects.len() == installed.len() => parcel,
             _ => {
                 for &handle in installed {
-                    let _ = sys::msg_release(handle);
+                    // The kinds are unknown here: a channel end, or else a
+                    // notification end.
+                    let _ = sys::msg_release(handle).or_else(|_| sys::msg_close_handle(handle));
                 }
                 // Answer a malformed call so its sender does not wait forever.
                 if let Some(txn) = txn {

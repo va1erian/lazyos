@@ -51,6 +51,7 @@ impl Resolved {
         match self.kind {
             ObjectKind::Channel => HandleKind::Channel,
             ObjectKind::Buffer => HandleKind::Buffer,
+            ObjectKind::Notify => HandleKind::Notify,
         }
     }
 }

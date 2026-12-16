@@ -77,6 +77,27 @@ pub mod op {
     /// `flags` of [`RECV`]: also write the sender's kernel-stamped
     /// [`super::SenderId`] to `parcel_ptr`.
     pub const RECV_SENDER_ID: u64 = 1;
+    /// A new notification object (issue #1047): `value` its wait end,
+    /// `aux` its signal end.
+    pub const NOTIFY_CREATE: u64 = 28;
+    /// OR `txn_id`'s bits into the word of the object whose signal end is
+    /// `handle`; `-EPIPE` once no wait end is left.
+    pub const NOTIFY_SIGNAL: u64 = 29;
+    /// Take (clear) the word of the object whose wait end is `handle`.
+    pub const NOTIFY_TAKE: u64 = 30;
+    /// `flags` of [`NOTIFY_TAKE`]: read the word and leave it set.
+    pub const NOTIFY_PEEK: u64 = 1;
+    /// A wait end of this task's doorbell for kernel source `txn_id`
+    /// ([`super::Doorbell`]).
+    pub const DOORBELL: u64 = 31;
+    /// A new wait set; `value` its handle.
+    pub const WAITSET_CREATE: u64 = 32;
+    /// Add, modify or remove one item of the wait set `handle`.
+    pub const WAITSET_CTL: u64 = 33;
+    /// Park on the wait set `handle`; `value` ready records written.
+    pub const WAITSET_WAIT: u64 = 34;
+    /// Close a notification end or a wait set.
+    pub const CLOSE_HANDLE: u64 = 35;
 }
 
 /// `MsgArgs::txn_id` for registry ops: act on the calling task. Another

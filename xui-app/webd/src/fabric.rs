@@ -44,6 +44,10 @@ impl Fabric for RealFabric {
         let _ = sys::buffer_close(handle);
     }
 
+    fn close_notify(&self, handle: u64) {
+        let _ = sys::msg_close_handle(handle);
+    }
+
     fn map(&self, buffer: Buffer) -> Result<Box<dyn Mapping>, i64> {
         let (base, len, size) = map_range(buffer)?;
         Ok(Box::new(SlotMapping {

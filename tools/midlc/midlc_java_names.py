@@ -141,6 +141,8 @@ class Names:
         kind = object_kind_of(ty)
         if kind == "rings":
             raise MidlError(f"{self.interface.name}: the Java backend has no Ring type")
+        if kind == "notify":
+            raise MidlError(f"{self.interface.name}: the Java backend has no Notify type")
         if kind == "channel":
             return self.listener_of(ty.args[0].name)
         if kind == "buffer":

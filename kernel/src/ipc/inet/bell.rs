@@ -43,6 +43,11 @@ static RINGS: AtomicU64 = AtomicU64::new(0);
 pub fn ring() {
     RINGS.fetch_add(1, Ordering::Relaxed);
     PENDING.store(true, Ordering::Release);
+    // The doorbell object a wait set holds (issue #1047).
+    let owner = OWNER.load(Ordering::Acquire);
+    if owner != NO_TASK {
+        crate::ipc::waitset::kernel::signal(owner, crate::ipc::waitset::kernel::Kind::Inet);
+    }
     let waiter = WAITER.swap(NO_TASK, Ordering::AcqRel);
     if waiter != NO_TASK {
         crate::ipc::channels::wake_parked(waiter);
@@ -61,6 +66,11 @@ pub fn arm(me: usize) -> Result<bool, ()> {
     }
     WAITER.store(me, Ordering::Release);
     Ok(false)
+}
+
+/// Whether `me` is the attached `netd` (who may open the doorbell object).
+pub fn is_owner(me: usize) -> bool {
+    me != NO_TASK && OWNER.load(Ordering::Acquire) == me
 }
 
 /// Withdraw `me`'s registration, if it is still armed.

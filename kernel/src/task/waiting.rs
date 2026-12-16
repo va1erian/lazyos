@@ -150,6 +150,7 @@ pub fn notify_poll() {
     wait::POLL.notify_all();
     // The same event for a Messenger wait set parked on a descriptor.
     crate::ipc::channels::wake_fd_watchers();
+    crate::ipc::waitset::fd_changed();
 }
 
 /// Park the current task until `deadline` (absolute PIT ticks) passes.

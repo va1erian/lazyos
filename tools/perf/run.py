@@ -56,6 +56,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "screenshot"))
+import topics  # noqa: E402  (msgbench's topic pass)
 import gate  # noqa: E402  (tools/perf, beside this script)
 from qemu_qmp import (  # noqa: E402
     DEFAULT_MEMORY, Qmp, accel_args, build_qemu_command, find_qemu, free_port, resolve_accel,
@@ -194,6 +195,7 @@ def parse(text: str) -> dict:
         "msg_tput": tput,
         "entry_lock": entry,
         "irqoff_by_syscall": parse_by_syscall(text),
+        "topics": topics.parse(text),
     }
 
 
@@ -300,6 +302,7 @@ def write_report(payload: dict) -> Path:
         lines += ["", f"Idle desktop: {idle['switches_per_s']} context switches/s, "
                   f"{idle['entries_per_s']} scheduler entries/s (over {idle['seconds']:.1f} s "
                   "with no input or network traffic)."]
+    lines += topics.report_lines(payload.get("topics") or {})
     worst = payload.get("irqoff_worst")
     if worst:
         lines += ["", f"Worst interrupts-off syscall stretch: {worst['us']:.1f} µs in syscall `{worst['syscall']}` "
@@ -429,7 +432,7 @@ def main() -> int:
         if not args.no_knock:
             knocker.start()
         time.sleep(max(5.0, SLEEP_BENCH_S + 4 - (time.time() - boot)))
-        if not wait_for(serial_log, proc, (MSG_DONE,), 120):
+        if not wait_for(serial_log, proc, (MSG_DONE,), 300):
             print("warning: msgbench did not finish", file=sys.stderr)
         print(f"moving the mouse: {args.moves} packets", flush=True)
         move_mouse(qmp, args.moves, args.pause)
@@ -468,6 +471,7 @@ def main() -> int:
         row = parsed["metrics"].get(name)
         print(f"  {name:14} " + (json.dumps(row) if row else "no samples"))
     print(f"  msg_tput       {json.dumps(parsed['msg_tput'])}")
+    print(f"  topics         {json.dumps(parsed['topics'])}")
     print(f"  idle_ctxsw     {json.dumps(idle)}")
     print(f"  entry_lock     {json.dumps(parsed['entry_lock'])}")
     print(f"report: {report.relative_to(ROOT)}")

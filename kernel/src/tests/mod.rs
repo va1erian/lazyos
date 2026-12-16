@@ -267,6 +267,7 @@ mod messenger_suite;
 mod mount_suite;
 mod mux_suite;
 mod native_exec_suite;
+mod notify_suite;
 mod nvme_suite;
 mod overlay_suite;
 mod partition_suite;
@@ -318,6 +319,7 @@ mod virtio_modern_suite;
 mod virtio_suite;
 mod waitset_call_suite;
 mod waitset_ext_suite;
+mod waitset_obj_suite;
 mod waitset_suite;
 mod wallclock_suite;
 

@@ -22,6 +22,8 @@ pub enum Ty {
     Channel,
     /// A shared buffer (`Buffer`, or a `Ring<...>` buffer): likewise.
     Buffer,
+    /// A notification end (`Notify`): likewise.
+    Notify,
     Array(&'static Ty),
     Option(&'static Ty),
     Struct(&'static str),

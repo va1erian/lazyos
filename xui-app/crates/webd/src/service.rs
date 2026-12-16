@@ -227,6 +227,7 @@ impl<E: Engine, F: Fabric> Service<E, F> {
         match object {
             Object::Channel(handle) => self.fabric.close_channel(handle),
             Object::Buffer(handle) => self.fabric.close_buffer(handle),
+            Object::Notify(handle) => self.fabric.close_notify(handle),
         }
     }
 

@@ -331,8 +331,11 @@ with a heap that already exists), so they follow RAM alone:
 | Usable memory regions | 128 after merging | `mem::regions`; the smallest are dropped (and logged) past that |
 | Per-process live shared buffers | 64 | `ipc::shared::MAX_BUFFERS_PER_PROCESS`; the bytes are configurable |
 | Linux `mmap` area | 96 TiB (`process::layout`) | Layout, not memory: quota and RAM bound use |
+| Wait-set items | 1024 per set (`limits::WAITSET_ITEMS`) | A watcher is allocated at `add`, never on the wake path; the bound caps one set's kernel memory ([event-rings-and-wait-sets.md](event-rings-and-wait-sets.md)) |
+| Wait sets | 16 per task (`limits::WAITSETS_PER_TASK`), `task_max * 16` in all | A UI thread needs one, an `epoll` program one per instance |
+| Notification objects | 16384 (`ipc::notify::MAX_OBJECTS`) | Each user end is also a handle; the cap bounds a task loop's kernel memory |
 
 **Status.** Working; covered by `limits_suite`, `heap_suite` (growth, ceiling,
 soak), `linux_suite::fd_table` / `nofile_limit` / `mmap_quota`,
-`task_suite::slots`, `loader_suite`, `mem_suite::layout`, the `bigapp` ABI row
+`task_suite::slots`, `loader_suite`, `waitset_obj_suite` (item and set limits), `mem_suite::layout`, the `bigapp` ABI row
 and the build-side `limits_tests`.

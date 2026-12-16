@@ -160,6 +160,15 @@ fn the_messenger_ops_match_the_kernel_abi() {
         ("OP_CALL_CHECK", msg::op::CALL_CHECK),
         ("OP_CALL_DRAIN", msg::op::CALL_DRAIN),
         ("OP_WAIT_FOR", msg::op::WAIT_FOR),
+        ("OP_NOTIFY_CREATE", msg::op::NOTIFY_CREATE),
+        ("OP_NOTIFY_SIGNAL", msg::op::NOTIFY_SIGNAL),
+        ("OP_NOTIFY_TAKE", msg::op::NOTIFY_TAKE),
+        ("OP_DOORBELL", msg::op::DOORBELL),
+        ("OP_WAITSET_CREATE", msg::op::WAITSET_CREATE),
+        ("OP_WAITSET_CTL", msg::op::WAITSET_CTL),
+        ("OP_WAITSET_WAIT", msg::op::WAITSET_WAIT),
+        ("OP_CLOSE_HANDLE", msg::op::CLOSE_HANDLE),
+        ("NOTIFY_PEEK", msg::op::NOTIFY_PEEK),
         ("ENDPOINT_FD_CLOEXEC", msg::op::ENDPOINT_FD_CLOEXEC),
         ("CLOSE_RELEASE", msg::op::CLOSE_RELEASE),
         ("RECV_SENDER_ID", msg::op::RECV_SENDER_ID),
@@ -172,7 +181,7 @@ fn the_messenger_ops_match_the_kernel_abi() {
         assert_eq!(value_of(theirs), value, "{name}");
     }
     let op_count = table.keys().filter(|name| name.starts_with("OP_")).count();
-    assert_eq!(op_count, 27, "a new kernel op needs a name in msg::op");
+    assert_eq!(op_count, 35, "a new kernel op needs a name in msg::op");
 }
 
 #[test]

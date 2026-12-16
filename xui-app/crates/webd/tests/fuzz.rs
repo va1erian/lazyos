@@ -354,6 +354,7 @@ fn close(rig: &Rig, object: Object) {
     match object {
         Object::Channel(handle) => rig.fabric.close_channel(handle),
         Object::Buffer(handle) => rig.fabric.close_buffer(handle),
+        Object::Notify(handle) => rig.fabric.close_notify(handle),
     }
 }
 

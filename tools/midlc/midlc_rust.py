@@ -27,6 +27,8 @@ RUST_TYPE = {
     # (the sender's when encoding, the installed one when decoded), a buffer
     # or a ring buffer is a handle with its byte range.
     "Channel": "u64",
+    # A notification end moves like a channel end: a handle number.
+    "Notify": "u64",
     "Buffer": "libmessenger::Buffer",
     "Ring": "libmessenger::Buffer",
 }
@@ -77,6 +79,8 @@ def encode_lines(ty: Type, *, id: int, value: str, indent: str, target: str = "t
         return [f"{indent}{target}.bytes({id}, {value})?;"]
     if object_kind(ty) == "channel":
         return [f"{indent}{target}.channel({id}, {deref(value)}, objects)?;"]
+    if object_kind(ty) == "notify":
+        return [f"{indent}{target}.notify({id}, {deref(value)}, objects)?;"]
     if object_kind(ty) is not None:
         return [f"{indent}{target}.buffer({id}, {value}, objects)?;"]
     if ty.name == "Array":
@@ -131,6 +135,8 @@ def decode_block(ty: Type, *, target: str, indent: str) -> list[str]:
     # rule (`Field::claim_*`): the index must be the next declared position.
     if object_kind(ty) == "channel":
         return [f"{indent}{target} = field.claim_channel(objects, next)?;"]
+    if object_kind(ty) == "notify":
+        return [f"{indent}{target} = field.claim_notify(objects, next)?;"]
     if object_kind(ty) is not None:
         return [f"{indent}{target} = field.claim_buffer(objects, next)?;"]
     if ty.name == "Array":

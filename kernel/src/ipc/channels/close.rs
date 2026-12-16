@@ -223,6 +223,9 @@ fn discard_queued(message: &Queued, orphans: &mut Vec<u64>) {
 /// went away, is the common case (issue #483). Closing one can drop further
 /// messages, so this walks a work list rather than recursing.
 pub(super) fn close_orphans(mut orphans: Vec<u64>) {
+    // The marks a discard under the registry lock had to defer (a
+    // notification end dropped with its message).
+    crate::ipc::waitset::flush_deferred();
     while let Some(object) = orphans.pop() {
         if handles::object_refs(HandleKind::Channel, object) > 0 {
             continue;
@@ -230,4 +233,5 @@ pub(super) fn close_orphans(mut orphans: Vec<u64>) {
         let (channel_id, side) = split_object_id(object);
         orphans.extend(close_side(channel_id, side));
     }
+    crate::ipc::waitset::flush_deferred();
 }

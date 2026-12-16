@@ -106,6 +106,7 @@ pub use pollstate::{ring, side_state};
 pub use recv::*;
 use registry::*;
 pub use stats::*;
+pub use support::split_object_id;
 use support::*;
 pub use txn::await_reply_now;
 #[cfg(lazyos_tests)]
@@ -158,6 +159,14 @@ static CHANNELS: Mutex<Registry> = Mutex::new(Registry::new());
 /// `WaitKind::Sleep` is the closest existing kind (this issue keeps `task/**`
 /// frozen); adding a `WaitKind::Messenger` is a follow-up.
 static MESSENGER: WaitQueue = WaitQueue::new(WaitKind::Sleep);
+
+/// Park `me` on the Messenger queue until a wake or `until` (absolute
+/// monotonic nanoseconds; `None`: none): the park of a wait set
+/// (`ipc::waitset::wait`), whose marks wake with [`wake_parked`]. Call with
+/// no lock held.
+pub fn park_ns(me: usize, until: Option<u64>) -> crate::task::WakeReason {
+    MESSENGER.wait_ns(me, until)
+}
 
 /// Test-only hooks for the kernel suite (issue #62 pattern).
 #[cfg(lazyos_tests)]

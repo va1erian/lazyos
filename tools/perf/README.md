@@ -49,7 +49,7 @@ runs it: GitHub's runners give no stable hardware-accelerated timing, so it is
 a local check after a scheduling, wake-path or Messenger change
 (`docs/perf/ipc-regression.md`).
 
-`msgbench` (`user/src/bin/msgbench.rs`) also prints `msg_tput`: one-way
+`msgbench` (`user/src/bin/msgbench/main.rs`) also prints `msg_tput`: one-way
 messages per second (bursts of 32 sends closed by a call) and synchronous
 calls per second. The kernel prints `PERF:sched` (per-task running totals of
 wakes and runs, every 2 s, `kernel/src/perf/wakeups.rs`) with every report;

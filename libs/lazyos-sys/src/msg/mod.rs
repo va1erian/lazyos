@@ -14,6 +14,7 @@ mod handle;
 #[cfg(feature = "parcel")]
 pub mod parcel;
 mod pollfd;
+mod waitset;
 
 pub use abi::*;
 pub use buffer::{buffer_close, buffer_create, buffer_map};
@@ -27,6 +28,11 @@ pub use handle::{AsRawHandle, OwnedHandle};
 pub use pollfd::endpoint_fd;
 #[cfg(all(feature = "std", unix))]
 pub use pollfd::Pollable;
+pub use waitset::{
+    close_handle, doorbell, notify_create, notify_peek, notify_signal, notify_take, waitset_add,
+    waitset_create, waitset_modify, waitset_remove, waitset_wait, Doorbell, Ready, Source, ERROR,
+    HANGUP, NOTIFY_PEER_GONE, READABLE, WRITABLE,
+};
 
 use crate::errno::E2BIG;
 use crate::nr;

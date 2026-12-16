@@ -45,7 +45,7 @@ fn carries_object_at(interface: &Interface, ty: Ty, depth: u8) -> bool {
         return false;
     }
     match ty {
-        Ty::Channel | Ty::Buffer => true,
+        Ty::Channel | Ty::Buffer | Ty::Notify => true,
         Ty::Array(inner) | Ty::Option(inner) => carries_object_at(interface, *inner, depth + 1),
         Ty::Struct(name) => interface.find_struct(name).is_some_and(|s| {
             s.fields

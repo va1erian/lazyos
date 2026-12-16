@@ -22,7 +22,7 @@ SCALARS = {
 # `Channel<I>` end, a shared `Buffer`, or a `Ring<A, B>` buffer with a ring
 # layout. Legal in a request's parameters and inside structs, refused in a
 # reply, a topic payload, an `Option<T>` or an `Array<T>`.
-OBJECT_TYPES = {"Channel", "Buffer", "Ring"}
+OBJECT_TYPES = {"Channel", "Buffer", "Ring", "Notify"}
 BUILTINS = set(SCALARS) | {"String", "Bytes", "Array", "Option"} | OBJECT_TYPES
 # The most objects one request may carry (`libmessenger::MAX_OBJECTS`).
 MAX_OBJECTS = 8

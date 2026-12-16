@@ -76,12 +76,25 @@ pub fn record(caller: usize, txn_id: u64) {
     // The level check is what a parked loop resumes on; the wake is only
     // the shortcut. Locked separately: nothing under an ever-held lock.
     wake_parked(caller);
+    // The doorbell object a wait set holds (issue #1047).
+    crate::ipc::waitset::kernel::signal(caller, crate::ipc::waitset::kernel::Kind::Calls);
 }
 
 /// Whether `me`'s queue holds anything (the wait's doorbell: level, like
 /// `WAIT_CHILD`).
 pub fn ready(me: usize) -> bool {
     queue(me).is_some_and(|queue| !queue.lock().is_empty())
+}
+
+/// [`caller_deadline`] in monotonic nanoseconds: what a wait set holding
+/// `me`'s call-completion doorbell parks no longer than.
+pub fn caller_deadline_ns(me: usize) -> Option<u64> {
+    caller_deadline(me).map(task::ticks_to_ns)
+}
+
+/// [`expire_due`] for a wait set holding `me`'s call-completion doorbell.
+pub fn expire_due_calls(me: usize) {
+    expire_due(me);
 }
 
 /// The earliest deadline of `me`'s still-pending calls, `None` when none is

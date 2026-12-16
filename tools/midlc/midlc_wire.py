@@ -27,7 +27,7 @@ KIND = {
     "Handle": 14, "Buffer": 15,
 }
 # The object-list kind tags (`libmessenger::ObjectKind`).
-OBJECT_KIND = {"Channel": 1, "Buffer": 2, "Ring": 2}
+OBJECT_KIND = {"Channel": 1, "Buffer": 2, "Ring": 2, "Notify": 3}
 SCALAR_FORMAT = {"I32": "<i", "I64": "<q", "U32": "<I", "U64": "<Q", "F64": "<d"}
 # The standard error's detail record (`midlc_errors.DETAIL_FIELDS`).
 ERROR_DETAIL = {"domain": 1, "hint": 2, "docs": 3}
@@ -57,7 +57,7 @@ def encode_value(interface: Interface, ty: Type, value, field_id: int, objects: 
         if objects is None:
             raise MidlError(f"{ty}: an object field needs the message's object list")
         index = len(objects)
-        if name == "Channel":
+        if name in ("Channel", "Notify"):
             objects.append((OBJECT_KIND[name], value))
             return tlv("Handle", field_id, struct.pack("<I", index))
         objects.append((OBJECT_KIND[name], value["handle"]))

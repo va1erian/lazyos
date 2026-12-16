@@ -271,12 +271,19 @@ fn now_ns() -> u64 {
 pub fn publish(device: u8, kind: u8, code: u16, value: i32) {
     crate::perf::input_published(pointer::mergeable(kind));
     let mut parked = [None; MAX_CONSUMERS];
+    let mut owners = [None; MAX_CONSUMERS];
     {
         let mut bus = BUS.lock();
         append(&mut bus, device, kind, code, value);
-        for (slot, waiter) in bus.slots.iter_mut().zip(parked.iter_mut()) {
+        for ((slot, waiter), owner) in bus
+            .slots
+            .iter_mut()
+            .zip(parked.iter_mut())
+            .zip(owners.iter_mut())
+        {
             if slot.ring.len > 0 {
                 *waiter = slot.waiter.take();
+                *owner = slot.owner;
             }
         }
     }
@@ -284,6 +291,10 @@ pub fn publish(device: u8, kind: u8, code: u16, value: i32) {
     // and the task table, which the bus lock must never be held across.
     for slot in parked.into_iter().flatten() {
         crate::ipc::channels::wake_parked(slot);
+    }
+    // The doorbell objects wait sets hold (issue #1047).
+    for owner in owners.into_iter().flatten() {
+        crate::ipc::waitset::kernel::signal(owner, crate::ipc::waitset::kernel::Kind::RawInput);
     }
 }
 
@@ -418,6 +429,12 @@ pub fn arm_doorbell(owner: usize) -> Result<bool, Error> {
         slot.waiter = Some(owner);
         Ok(false)
     })
+}
+
+/// Whether `owner` holds a raw ring (who may open the raw-input doorbell
+/// object).
+pub fn is_consumer(owner: usize) -> bool {
+    locked(|bus| bus.slots.iter().any(|slot| slot.owner == Some(owner)))
 }
 
 /// Withdraw `owner`'s doorbell registration, if any.

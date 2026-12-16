@@ -51,6 +51,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     waitset_suite::CASES,
     waitset_ext_suite::CASES,
     waitset_call_suite::CASES,
+    notify_suite::CASES,
+    waitset_obj_suite::CASES,
     completion_suite::CASES,
     endpoint_fd_suite::CASES,
     acl_suite::CASES,

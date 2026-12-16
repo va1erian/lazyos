@@ -57,6 +57,7 @@ pub mod bootstrap;
 mod bufop;
 mod regops;
 mod usermem;
+mod waitop;
 
 pub use abi::*;
 use regops::{op_registry, registry_target};
@@ -84,7 +85,8 @@ pub fn dispatch(op: u64, args_ptr: u64, result_ptr: u64) -> u64 {
     let allowed = (op == OP_CLOSE_ENDPOINT && args.flags == CLOSE_RELEASE)
         || (op == OP_RECV && args.flags == RECV_SENDER_ID)
         || (op == OP_ENDPOINT_FD && args.flags == ENDPOINT_FD_CLOEXEC)
-        || (op == OP_WAIT && channels::wait_flags_known(args.flags));
+        || (op == OP_WAIT && channels::wait_flags_known(args.flags))
+        || (op == OP_NOTIFY_TAKE && args.flags == NOTIFY_PEEK);
     if args.flags != 0 && !allowed {
         return report(result_ptr, errno::EINVAL);
     }
@@ -145,6 +147,14 @@ fn handle_op(op: u64, args: &MsgArgs) -> Result<MsgResult, i64> {
         OP_BUFFER_CLOSE => bufop::op_buffer_close(args),
         OP_CALL_CHECK => op_call_check(args),
         OP_CALL_DRAIN => op_call_drain(args),
+        OP_NOTIFY_CREATE => waitop::op_notify_create(args),
+        OP_NOTIFY_SIGNAL => waitop::op_notify_signal(args),
+        OP_NOTIFY_TAKE => waitop::op_notify_take(args),
+        OP_DOORBELL => waitop::op_doorbell(args),
+        OP_WAITSET_CREATE => waitop::op_waitset_create(args),
+        OP_WAITSET_CTL => waitop::op_waitset_ctl(args),
+        OP_WAITSET_WAIT => waitop::op_waitset_wait(args),
+        OP_CLOSE_HANDLE => waitop::op_close_handle(args),
         _ => Err(errno::EINVAL),
     }
 }

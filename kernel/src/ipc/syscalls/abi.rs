@@ -2,6 +2,9 @@
 
 use super::*;
 
+mod wait;
+pub use wait::*;
+
 /// Negative errno-style values returned in `rax` (x86_64 Linux numbering, so
 /// userspace error handling is the same as the Linux ABI shim).
 pub mod errno {
@@ -21,6 +24,10 @@ pub mod errno {
     pub const EACCES: i64 = 13;
     /// The pointer is not a writable/readable user mapping.
     pub const EFAULT: i64 = 14;
+    /// Not an open descriptor (a wait-set descriptor item).
+    pub const EBADF: i64 = 9;
+    /// A wait set holds its most items already.
+    pub const ENOSPC: i64 = 28;
     /// The bootstrap client end has already been claimed.
     pub const EBUSY: i64 = 16;
     /// A name registry entry already exists.
@@ -179,6 +186,57 @@ pub const OP_CALL_DRAIN: u64 = 26;
 /// killed, `EAGAIN` when the kernel's waiter table is full; the name policy
 /// of [`OP_RESOLVE`] applies before the wait and again when the name appears.
 pub const OP_WAIT_FOR: u64 = 27;
+
+/// A new notification object (issue #1047, `ipc::notify`): `value` is its
+/// wait end (`WAIT | TRANSFER`), `aux` its signal end (`SIGNAL | TRANSFER`).
+/// Either end travels in a message as a `Notify` field and moves. `ENOMEM`
+/// when no object or handle is left. A kernel ABI op: no parcel crosses it.
+pub const OP_NOTIFY_CREATE: u64 = 28;
+
+/// OR the bits in `txn_id` into the word of the notification object whose
+/// signal end is `handle`; the first bit on a clear word marks the wait-set
+/// items watching it. `EPIPE` once no wait end is left (the consumer is
+/// gone), `EINVAL` for no bits or bit 63 (the kernel's `PEER_GONE`),
+/// `EACCES` for a wait end, `ENOENT` for no such handle.
+pub const OP_NOTIFY_SIGNAL: u64 = 29;
+
+/// Take the word of the notification object whose wait end is `handle`,
+/// clearing it (`value`); with [`NOTIFY_PEEK`], read it and leave it. Bit 63
+/// set means the last signal end went (the producer is gone).
+pub const OP_NOTIFY_TAKE: u64 = 30;
+
+/// A wait end of the caller's doorbell for one kernel source (`txn_id`:
+/// 1 raw input, 2 display keys, 3 `AF_INET`, 4 child exit, 5 call
+/// completions; `ipc::waitset::kernel::Kind`), `value` the handle. `EACCES`
+/// when the caller does not own the source, `EINVAL` for an unknown one.
+pub const OP_DOORBELL: u64 = 31;
+
+/// A new wait set (issue #1047, `ipc::waitset`): `value` is its handle,
+/// which never travels. `EMFILE` past `limits::WAITSETS_PER_TASK`.
+pub const OP_WAITSET_CREATE: u64 = 32;
+
+/// Add, modify or remove one item of the wait set `handle`: `parcel_ptr`
+/// points at a [`WaitControl`] of `parcel_len` = [`WAIT_CONTROL_SIZE`]
+/// bytes. `EEXIST` for a token added twice, `ENOENT` for an unknown token
+/// or source handle, `ENOSPC` past `limits::WAITSET_ITEMS`, `EBADF` for a
+/// descriptor that is not open, `EACCES` for a source handle without the
+/// right (`CALL` on an endpoint, `WAIT` on a notification).
+pub const OP_WAITSET_CTL: u64 = 33;
+
+/// Park on the wait set `handle` until an item is ready or `deadline`
+/// (absolute monotonic **nanoseconds**; 0 waits forever, a past one only
+/// looks) passes; write up to `buf_cap / 16` [`wait_ready_bytes`] records to
+/// `buf_ptr`, `value` their count. Readiness is level: an item is reported
+/// while its source is ready. `ETIMEDOUT` at the deadline, `ECANCELED` for
+/// a signal the task must take.
+pub const OP_WAITSET_WAIT: u64 = 34;
+
+/// Close a notification end or a wait set. `EINVAL` for any other kind of
+/// handle (each has its own close).
+pub const OP_CLOSE_HANDLE: u64 = 35;
+
+/// [`OP_NOTIFY_TAKE`] flag: read the word without clearing it.
+pub const NOTIFY_PEEK: u64 = 1;
 
 /// `MsgArgs::txn_id` marker for registry ops: act on the calling task.
 pub const REGISTRY_TARGET_SELF: u64 = u64::MAX;

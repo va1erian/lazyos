@@ -39,6 +39,16 @@ pub fn push_key(key: Key, down: bool) {
     if waiter != NO_OWNER {
         crate::ipc::channels::wake_parked(waiter);
     }
+    // The doorbell object a wait set holds (issue #1047).
+    let owner = OWNER.load(Ordering::Relaxed);
+    if owner != NO_OWNER {
+        crate::ipc::waitset::kernel::signal(owner, crate::ipc::waitset::kernel::Kind::DisplayKeys);
+    }
+}
+
+/// Whether `me` owns the display (who may open the key doorbell object).
+pub fn is_owner(me: usize) -> bool {
+    me != NO_OWNER && OWNER.load(Ordering::Relaxed) == me
 }
 
 /// The compositor while it waits for a key (`channels::wait_any`).

@@ -31,6 +31,9 @@ pub enum ObjectKind {
     /// Shared memory. It is **shared**: the sender keeps its handle and
     /// mapping, the receiver gets a new handle to the same pages.
     Buffer = 2,
+    /// One end of a notification object (its wait or its signal end). It
+    /// **moves**, like a channel end.
+    Notify = 3,
 }
 
 impl ObjectKind {
@@ -38,6 +41,7 @@ impl ObjectKind {
         match tag {
             1 => Some(ObjectKind::Channel),
             2 => Some(ObjectKind::Buffer),
+            3 => Some(ObjectKind::Notify),
             _ => None,
         }
     }
@@ -50,6 +54,7 @@ impl ObjectKind {
 pub enum Object {
     Channel(u64),
     Buffer(u64),
+    Notify(u64),
 }
 
 impl Object {
@@ -57,13 +62,14 @@ impl Object {
         match self {
             Object::Channel(_) => ObjectKind::Channel,
             Object::Buffer(_) => ObjectKind::Buffer,
+            Object::Notify(_) => ObjectKind::Notify,
         }
     }
 
     /// The handle number the entry carries.
     pub fn handle(self) -> u64 {
         match self {
-            Object::Channel(handle) | Object::Buffer(handle) => handle,
+            Object::Channel(handle) | Object::Buffer(handle) | Object::Notify(handle) => handle,
         }
     }
 
@@ -73,6 +79,7 @@ impl Object {
         match self {
             Object::Channel(_) => Object::Channel(handle),
             Object::Buffer(_) => Object::Buffer(handle),
+            Object::Notify(_) => Object::Notify(handle),
         }
     }
 
@@ -80,6 +87,7 @@ impl Object {
         match kind {
             ObjectKind::Channel => Object::Channel(handle),
             ObjectKind::Buffer => Object::Buffer(handle),
+            ObjectKind::Notify => Object::Notify(handle),
         }
     }
 }

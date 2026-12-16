@@ -29,16 +29,19 @@ pub mod handles;
 pub mod inet;
 pub mod label_trace;
 pub mod labels;
+pub mod notify;
 pub mod pipe;
 pub mod policy;
 pub mod registry;
 pub mod shared;
 pub mod shared_va;
+pub mod slots;
 pub mod stats;
 pub mod syscalls;
 pub mod tool;
 pub mod topics;
 pub mod unix;
+pub mod waitset;
 
 /// Tear down everything a reclaimed task slot still holds in the fabric.
 ///
@@ -73,6 +76,9 @@ pub fn teardown_task(slot: usize, table: AddressSpace, table_shared: bool) {
             }
             // Buffers are closed (and unmapped) by `shared::teardown_task`.
             handles::HandleKind::Buffer => {}
+            handles::HandleKind::Notify | handles::HandleKind::WaitSet => {
+                let _ = waitset::close_handle_for(slot, handle);
+            }
             // `dev::teardown_task` already released the claim; this only drops
             // the leftover handle entry.
             handles::HandleKind::Endpoint
@@ -83,6 +89,7 @@ pub fn teardown_task(slot: usize, table: AddressSpace, table_shared: bool) {
         }
     }
     shared::teardown_task(slot, table, table_shared);
+    waitset::kernel::teardown_task(slot);
     channels::forget_task(slot);
     // Anything a subsystem refused to close still must not outlive the slot.
     handles::reset_for_task(slot);

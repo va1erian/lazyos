@@ -54,6 +54,8 @@ pub fn disarm(me: usize) {
 /// `CHILD_EXIT` notification). Nothing allocates and nothing is locked when no
 /// task is parked on the bell, which is nearly always.
 pub fn ring(parent: usize) {
+    // The doorbell object a wait set holds (issue #1047).
+    crate::ipc::waitset::kernel::signal_child(parent);
     for (index, word) in ARMED.iter().enumerate() {
         let mut armed = word.load(Ordering::Acquire);
         while armed != 0 {
@@ -70,6 +72,12 @@ pub fn ring(parent: usize) {
 /// Whether `slot` and `parent` are threads of one process.
 fn in_process_of(slot: usize, parent: usize) -> bool {
     super::family::same_process(&TASKS.lock(), slot, parent)
+}
+
+/// Whether `slot` and `parent` are threads of one process (the child-exit
+/// doorbell object of `ipc::waitset::kernel`). Takes the task table.
+pub fn in_same_process(slot: usize, parent: usize) -> bool {
+    in_process_of(slot, parent)
 }
 
 /// Wake `slot` if it is parked on the bell.

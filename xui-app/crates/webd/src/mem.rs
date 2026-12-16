@@ -221,6 +221,10 @@ impl Fabric for MemFabric {
         }
     }
 
+    fn close_notify(&self, _handle: u64) {
+        // No declared webd request carries one (the kernel gate refuses it).
+    }
+
     fn close_buffer(&self, handle: u64) {
         let mut inner = self.inner.borrow_mut();
         Self::close_buffer_inner(&mut inner, handle);
