@@ -10,6 +10,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     heap_suite::CASES,
     heap_slab_suite::CASES,
     limits_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
     x86::arch_suite::CASES,
     arch_contract::CASES,
     percpu_suite::CASES,
@@ -41,8 +42,10 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     pty_echo_suite::CASES,
     deadline_suite::CASES,
     signal_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
     x86::abi_golden::CASES,
     child_process_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
     x86::gs_suite::CASES,
     itimer_suite::CASES,
     fault_suite::CASES,

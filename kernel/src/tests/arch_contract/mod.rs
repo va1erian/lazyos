@@ -11,6 +11,8 @@ mod aspace_map;
 mod cpu;
 mod irq;
 mod layout;
+#[cfg(target_arch = "x86_64")]
+mod round_trip;
 mod time;
 mod trap;
 
@@ -82,11 +84,13 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "arch_trap_restart_rewinds_the_call",
         trap::restart_rewinds_the_call,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "arch_trap_frames_round_trip_through_syscall_and_signal",
-        trap::frames_round_trip_through_syscall_and_signal,
+        round_trip::frames_round_trip_through_syscall_and_signal,
     ),
-    ("arch_trap_soak", trap::soak),
+    #[cfg(target_arch = "x86_64")]
+    ("arch_trap_soak", round_trip::soak),
     ("arch_abi_frame_round_trips", abi::frame_round_trips),
     (
         "arch_abi_restartable_calls_are_named",

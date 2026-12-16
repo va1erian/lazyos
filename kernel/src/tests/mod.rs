@@ -318,6 +318,7 @@ mod waitset_call_suite;
 mod waitset_ext_suite;
 mod waitset_suite;
 mod wallclock_suite;
+#[cfg(target_arch = "x86_64")]
 #[path = "x86_64/mod.rs"]
 mod x86;
 
