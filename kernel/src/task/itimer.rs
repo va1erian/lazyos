@@ -490,11 +490,10 @@ pub fn exec(old: AddressSpace, new: AddressSpace) {
 
 mod fire;
 mod posix;
-#[cfg(lazyos_tests)]
-pub use fire::{charge_cpu, fire_due, fire_due_now};
+pub use fire::{charge_cpu, fire_due_now};
 pub use posix::{clock_of, create, delete, gettime, overrun, settime};
 
 #[cfg(lazyos_tests)]
 mod hooks;
 #[cfg(lazyos_tests)]
-pub use hooks::{check_for_test, reset_for_test};
+pub use hooks::{check_for_test, fire_due, reset_for_test};

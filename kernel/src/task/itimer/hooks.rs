@@ -1,4 +1,5 @@
 //! Test hooks over the timer table (the kernel suites).
+pub use super::fire::fire_due;
 
 use super::{with_table, MAX_TIMERS};
 
