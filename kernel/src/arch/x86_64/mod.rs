@@ -14,6 +14,7 @@ pub mod fpu;
 pub mod gdt;
 pub mod gsgate;
 mod hwrand;
+mod identity;
 pub mod idt;
 pub mod io;
 pub mod ioapic;

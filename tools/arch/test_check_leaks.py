@@ -91,6 +91,19 @@ class Scope(unittest.TestCase):
         ]:
             self.assertIsNone(check_leaks.kind(path), path)
 
+    def test_an_abi_backend_is_scanned_for_instructions_only(self):
+        path = "kernel/src/process/linux/abi/x86_64/sigframe.rs"
+        self.assertEqual(check_leaks.kind(path), "abi")
+        self.assertEqual(check_leaks.kind("kernel/src/process/linux/abi/mod.rs"), "rust")
+        self.assertEqual(
+            rules("use core::arch::x86_64 as x86;\nasm!(\"cpuid\");\nuse x86_64::registers;", "abi"),
+            ["corearch", "asm", "crate"],
+        )
+        self.assertEqual(
+            rules("write_u64(mc + lf::RIP, regs.rip);\nlet top = sp & !0xfff;", "abi"),
+            [],
+        )
+
     def test_the_scanned_trees(self):
         self.assertEqual(check_leaks.kind("kernel/src/arch/mod.rs"), "rust")
         self.assertEqual(check_leaks.kind("kernel/src/tests/mem_suite/cow.rs"), "rust")

@@ -27,6 +27,12 @@ and, in those files and in the build's own (`tools/`, `build_support/`,
 
     triple    x86_64-unknown-none, qemu-system-x86_64    a target or tool name
 
+A personality's ABI backend (`kernel/src/process/<personality>/abi/<cpu>/`)
+holds that CPU's ABI (syscall numbers, structure and signal-frame layouts,
+register names in them) but not its instructions, so only `crate`,
+`corearch` and `asm` apply there; what it needs from the CPU comes through
+the `arch` facade.
+
 Not hits: a `1 << 12` flag or a `0xfff` field mask on a line that names no
 address, the build machine's own triple (`x86_64-pc-windows-msvc`),
 comments, a line that ends with `// arch-ok: <why>` (a 4096-byte
@@ -75,6 +81,9 @@ BUILD_TREES = ("tools/", "build_support/")
 BUILD_FILES = {"build.rs"}
 # Where the CPU and the board may be named.
 BACKEND_DIRS = ("/x86_64/", "/platform/pc/")
+# A personality's ABI backend: the CPU's ABI, never its instructions.
+ABI_DIR = re.compile(r"^kernel/src/process/[^/]+/abi/[^/]+/")
+ABI_RULES = ("crate", "corearch", "asm")
 EXCLUDED_PARTS = ("vendor/", "/target/", "/examples/")
 EXEMPT = {
     "build_support/target.rs",
@@ -101,13 +110,16 @@ def tracked_files(root: Path) -> list[str]:
 
 
 def kind(path: str) -> str | None:
-    """`"rust"` for a scanned kernel, service or library source, `"build"`
-    for a scanned build file, `None` for everything else."""
+    """`"rust"` for a scanned kernel, service or library source, `"abi"` for
+    a personality's ABI backend, `"build"` for a scanned build file, `None`
+    for everything else."""
     if path in EXEMPT or path.startswith(EXEMPT_PREFIXES):
         return None
     if any(part in path for part in EXCLUDED_PARTS):
         return None
     if path.startswith(RUST_TREES) and path.endswith(".rs"):
+        if ABI_DIR.match(path):
+            return "abi"
         if any(part in f"/{path}" for part in BACKEND_DIRS) or path.endswith("/x86_64.rs"):
             return None
         return "rust"
@@ -137,10 +149,13 @@ def scan_text(text: str, file_kind: str, python: bool = False) -> list[tuple[int
         code = code_of(line, comment)
         if not code.strip():
             continue
-        hits.extend((number, "triple") for _ in TRIPLE.finditer(code))
+        if file_kind != "abi":
+            hits.extend((number, "triple") for _ in TRIPLE.finditer(code))
         if file_kind == "build":
             continue
         for name, pattern, condition in RUST_RULES:
+            if file_kind == "abi" and name not in ABI_RULES:
+                continue
             if condition is not None and not condition.search(code):
                 continue
             hits.extend((number, name) for _ in pattern.finditer(code))

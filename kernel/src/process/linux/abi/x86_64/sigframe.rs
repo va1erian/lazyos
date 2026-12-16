@@ -126,11 +126,11 @@ pub(crate) fn encode(
     write_u64(mc + lf::RSP, regs.rsp);
     write_u64(mc + lf::RIP, regs.rip);
     write_u64(mc + lf::EFLAGS, regs.rflags);
-    let selectors = crate::arch::gdt::selectors();
-    write_u16(mc + lf::CS, selectors.user_code);
+    let (code, stack) = crate::arch::trap::user_selectors();
+    write_u16(mc + lf::CS, code);
     write_u16(mc + lf::GS, 0);
     write_u16(mc + lf::FS, 0);
-    write_u16(mc + lf::SS, selectors.user_data);
+    write_u16(mc + lf::SS, stack);
     write_u64(mc + lf::ERR, 0);
     write_u64(mc + lf::TRAPNO, 0);
     write_u64(mc + lf::OLDMASK, oldmask);
