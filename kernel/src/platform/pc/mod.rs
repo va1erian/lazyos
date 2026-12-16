@@ -18,6 +18,17 @@ pub fn window_poll() {
     crate::input::ps2::service();
 }
 
+/// What the boot CPU's tick polls on the machine, before the task table is
+/// locked (the keyboard path takes it): on the PC, the i8042 bytes a long
+/// syscall collected (`input::ps2`), decoded even if the controller has no
+/// IRQ1 pending for them any more. Collected unmarked: decoded right here,
+/// not at a syscall return.
+#[inline]
+pub fn tick_poll() {
+    crate::input::ps2::collect();
+    crate::input::ps2::dispatch();
+}
+
 /// S2: the machine's battery-backed wall clock, in Unix seconds (UTC), or
 /// `None` when it is absent or holds an impossible date. On the PC, the CMOS
 /// clock. `wallclock` samples it once at boot.
