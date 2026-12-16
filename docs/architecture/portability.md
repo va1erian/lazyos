@@ -347,6 +347,14 @@ The stubs are byte-identical (the timer and yield stubs call
   tool parses it.
 - `Task.rsp` is `Task.frame`, `Task.fs_base` is `Task.tls`.
 
+A/B under WHPX on fresh OS volumes against `main` (`02b5b0cdc`), three runs
+each side alternated, medians: scheduler entry 3.6 µs p50 on both sides,
+the in-kernel IPC round trip 0.5 µs and the cross-process one 8.7 µs on
+both, idle context switches 42.6 and 42.1 per second, IRQ-to-task wake
+97.8 and 94.0 µs p50; the p99s and Messenger throughput moved both ways
+from run to run. The `arch A4` rows of
+[`../perf/history.md`](../perf/history.md) are one more labelled run each.
+
 ## Perf baseline
 
 The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the
