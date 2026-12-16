@@ -29,8 +29,8 @@
 //! gates, spawn and exec syscalls), which is what makes the unsynchronised
 //! per-slot areas sound.
 
-use super::MAX_TASKS;
 use crate::arch::cpu;
+use crate::task::MAX_TASKS;
 
 /// Size in bytes of the legacy `FXSAVE` image, the start of every area.
 pub const LEGACY_SIZE: usize = 512;
@@ -52,11 +52,11 @@ pub const XFEATURE_AVX: u64 = 1 << 2;
 /// and `XSAVE` 64.
 #[repr(C, align(64))]
 #[derive(Clone, Copy)]
-pub struct FpuImage([u8; AREA_SIZE]);
+pub struct FpState([u8; AREA_SIZE]);
 
-impl FpuImage {
+impl FpState {
     /// An all-zero image (not a valid register state until filled).
-    pub const ZERO: FpuImage = FpuImage([0; AREA_SIZE]);
+    pub const ZERO: FpState = FpState([0; AREA_SIZE]);
 
     /// Quadword `index` (0..`AREA_SIZE / 8`) of the image.
     pub fn word(&self, index: usize) -> u64 {
@@ -106,7 +106,7 @@ impl FpuImage {
 /// header names x87 and SSE as in use, so `XRSTOR` loads the two words above
 /// from the image, and leaves the upper YMM halves in their initial (zero)
 /// state.
-const DEFAULT: FpuImage = {
+const DEFAULT: FpState = {
     let mut bytes = [0u8; AREA_SIZE];
     // FCW at offset 0.
     bytes[0] = 0x7f;
@@ -116,15 +116,15 @@ const DEFAULT: FpuImage = {
     bytes[25] = 0x1f;
     // XSTATE_BV: x87 | SSE.
     bytes[HEADER_OFFSET] = (XFEATURE_X87 | XFEATURE_SSE) as u8;
-    FpuImage(bytes)
+    FpState(bytes)
 };
 
 /// The saved state of each task slot while it is off the CPU.
-static mut AREAS: [FpuImage; MAX_TASKS] = [DEFAULT; MAX_TASKS];
+static mut AREAS: [FpState; MAX_TASKS] = [DEFAULT; MAX_TASKS];
 
 /// A raw pointer to `slot`'s area (never a reference: the areas are only
 /// touched through `XSAVE`/`XRSTOR` and plain copies).
-fn area(slot: usize) -> *mut FpuImage {
+fn area(slot: usize) -> *mut FpState {
     assert!(slot < MAX_TASKS, "fpu: slot {slot} out of range");
     // SAFETY: `slot` is in bounds; `addr_of_mut!` takes the address without
     // creating a reference to the `static mut`.
@@ -155,7 +155,7 @@ pub fn xfeatures() -> u64 {
 /// # Safety
 /// `image` must be valid for [`AREA_SIZE`] bytes, 64-byte aligned, and
 /// nothing else may access it for the duration (interrupts off).
-unsafe fn save_to(image: *mut FpuImage) {
+unsafe fn save_to(image: *mut FpState) {
     let mask = cpu::xsave_mask();
     // SAFETY: the caller guarantees the image; `xsave64` writes at most
     // `AREA_SIZE` bytes for the enabled components, `fxsave64` 512.
@@ -179,8 +179,8 @@ unsafe fn save_to(image: *mut FpuImage) {
 /// # Safety
 /// As [`save_to`], and the image must be one `XRSTOR`/`FXRSTOR` accepts: an
 /// area written by [`save_to`], [`DEFAULT`], or an image that went through
-/// [`FpuImage::sanitize`].
-unsafe fn restore_from(image: *const FpuImage) {
+/// [`FpState::sanitize`].
+unsafe fn restore_from(image: *const FpState) {
     let mask = cpu::xsave_mask();
     // SAFETY: the caller guarantees a valid image, so neither instruction
     // faults.
@@ -237,7 +237,7 @@ pub(crate) fn reset_live(slot: usize) {
 /// task on the CPU (the kernel is soft-float, so they are its user state),
 /// else its saved area. Signal delivery reads it to build a frame, and the
 /// timer sweep delivers to threads that are not running.
-pub fn capture(slot: usize) -> FpuImage {
+pub fn capture(slot: usize) -> FpState {
     if slot == crate::task::current() {
         // Start from the default so a component `XSAVE` leaves unwritten
         // (it is in its initial state, `XSTATE_BV` says so) still reads as
@@ -256,7 +256,7 @@ pub fn capture(slot: usize) -> FpuImage {
 /// saved area). The image comes from user memory, so it is sanitised first:
 /// `FXRSTOR`/`XRSTOR` would raise `#GP` in ring 0 on reserved MXCSR bits or a
 /// malformed `XSAVE` header.
-pub fn load(slot: usize, image: &FpuImage) {
+pub fn load(slot: usize, image: &FpState) {
     let mut image = *image;
     image.sanitize();
     // SAFETY: as `capture`; the sanitised image cannot fault the restore.

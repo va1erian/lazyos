@@ -1,8 +1,9 @@
 //! The contract every `arch` backend must meet (`docs/arch-abstraction-plan.md`,
 //! section 4): one file per seam, each with its correctness cases and a soak.
-//! The cases call only the seams; the one backend dependency is how the
+//! The cases call only the seams; the backend dependencies are how the
 //! suite lets the tick in ([`with_tick`] masks it through `arch::irqchip`),
-//! which moves to the interrupt-controller seam (S10, A6).
+//! which moves to the interrupt-controller seam (S10, A6), and the trap
+//! round trip's ring-3 program, which is machine code (`tests::x86`).
 
 mod aspace;
 mod aspace_map;
@@ -10,6 +11,7 @@ mod cpu;
 mod irq;
 mod layout;
 mod time;
+mod trap;
 
 use super::*;
 
@@ -67,6 +69,23 @@ pub(super) const CASES: &[(&str, Test)] = &[
         aspace_map::fork_failure_leaks_nothing,
     ),
     ("arch_aspace_map_soak", aspace_map::map_soak),
+    (
+        "arch_trap_context_round_trips_through_a_frame",
+        trap::context_round_trips_through_a_frame,
+    ),
+    (
+        "arch_trap_thread_and_kernel_contexts",
+        trap::thread_and_kernel_contexts,
+    ),
+    (
+        "arch_trap_restart_rewinds_the_call",
+        trap::restart_rewinds_the_call,
+    ),
+    (
+        "arch_trap_frames_round_trip_through_syscall_and_signal",
+        trap::frames_round_trip_through_syscall_and_signal,
+    ),
+    ("arch_trap_soak", trap::soak),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the

@@ -8,7 +8,7 @@ ISR that performs context switches.
 | Path | Role |
 |---|---|
 | `kernel/src/task/mod.rs` (+ `sched`, `spawn`, `lifecycle`, `waiting`, `console`, `fdtable`, `fdtypes`, `fdops`, `fdio`, `memstate`, `stats`) | `Task`, task table, scheduler, spawn APIs, terminals, fds (split by responsibility into the submodules) |
-| `kernel/src/task/switch.rs` | `timer_isr` naked stub (IDT vector 32) |
+| `kernel/src/task/switch.rs` | `yield_now`; the stubs it enters are `arch::exec` (`arch/x86_64/exec/switch.rs`: `timer_isr` at IDT 32, `yield_isr` at 0x81) |
 | `kernel/src/task/runq.rs` | per-class run queues and the finished-task mask (P6.1) |
 | `kernel/src/task/preempt.rs` | reschedule on wake, the same-class rule, charging by use, the minimum slice, direct handoff (P1.1, P6.2) |
 | `kernel/src/task/pollwait.rs` | keyed `poll`/`select` wakeups (P6.5); futexes hash their waiters (`process/linux/futex_queue.rs`, 64 buckets) |
@@ -331,10 +331,10 @@ a stub and its consumers together. Each stub's source comment points here.
 
 | Stub | Source | Entered by |
 |---|---|---|
-| `timer_isr`, `yield_isr` | `task/switch.rs` | IDT 32 (PIT), 0x81 (DPL 0) |
+| `timer_isr`, `yield_isr` | `arch/x86_64/exec/switch.rs` | IDT 32 (PIT), 0x81 (DPL 0) |
 | `page_fault_isr` | `arch/x86_64/idt.rs` | IDT 14 |
 | `divide_error_isr`, `invalid_opcode_isr`, `general_protection_isr` | `arch/x86_64/idt.rs` (`exception_isr`) | IDT 0, 6, 13 |
-| `syscall_isr` | `process/gate.rs` | IDT 0x80 (DPL 3) |
+| `syscall_isr` | `arch/x86_64/trap/native.rs` | IDT 0x80 (DPL 3) |
 | `linux_syscall_entry` | `arch/x86_64/linux.rs` | `syscall` instruction |
 
 **Saved frame (scheduler gates and exception stubs).** The stub pushes the
@@ -347,18 +347,27 @@ a ring 3 to ring 0 trap also loads the stack from TSS `RSP0`, so the frame
 always has all five words, whether the fault came from user or kernel mode.
 `timer_isr` and `yield_isr` push `rax` first and then use `eax` as the
 "real tick" flag, so both leave the identical layout and a task parked by one
-resumes through the other. `build_user_frame`/`build_thread_frame` write the
-same 20 words; `signal::regs_from_frame(rsp, rip_index)` and
-`task::sys::frame_word` read them (`rip_index` is 15 or 16). The Rust callee
-(`schedule`, `exception_dispatch`, `page_fault_dispatch`) takes the saved `rsp`
-and returns the `rsp` to pop from: the same one, or another task's frame.
+resumes through the other. `arch::exec::new_context`, `new_thread_context`
+and `new_kernel_context` write the same 20 words. Nothing outside
+`arch/x86_64` names a word: the neutral kernel reads and writes a saved frame
+through `arch::trap::TrapFrame` (`pc`, `sp`, `flags`, `user_mode`,
+`syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`,
+`set_pc`), which carries the layout (`saved`, `with_error` for the error-code
+stubs, the native-syscall frame below) so callers never pass a word index;
+`signal::saved_frame(rsp)` wraps a parked task's frame. The Rust callee
+(`schedule_gate`, which takes the entry lock and calls `task::schedule`;
+`exception_dispatch`; `page_fault_dispatch`) takes the saved `rsp` and
+returns the `rsp` to pop from: the same one, or another task's frame.
 `exception_isr` aligns `rsp` to 16 for the call and reloads the returned
 `rsp`, so the returned value is the only thing that locates the frame.
 
 **`syscall_isr` (native `int 0x80`)** saves only `rdi rsi rdx r8 r9 r10 rax`
 (`rax` last, so it is `[rsp]` for `syscall_dispatch`) and returns the result
 in `rax`; the other registers are callee-saved in Rust or preserved by the
-caller's convention. It does not switch tasks itself.
+caller's convention. `syscall_dispatch` (`arch/x86_64/trap/native.rs`) wraps
+that frame in a `TrapFrame` and hands it to the neutral
+`process::gate::dispatch`, which reads `syscall_nr()` and `arg(n)`. It does
+not switch tasks itself.
 
 **`linux_syscall_entry`** is not an interrupt: `syscall` leaves `rcx` = user
 RIP and `r11` = user RFLAGS and does not change `rsp`. The stub saves the
@@ -368,10 +377,14 @@ pushes 18 qwords (`ENTRY_PUSHED_QWORDS`: user RSP, RFLAGS, RIP, 12
 registers, then three zeroed "full return" slots) plus `ENTRY_CALL_PAD`, so
 `rsp` is 16-aligned at `call linux_dispatch`, with the seventh argument
 (Linux `r9`) at `[rsp]`. The exit is `sysretq`, which makes `rcx` and `r11`
-the resume RIP and RFLAGS; `arch::linux::set_full_return(rcx, r11)` (used by
-`rt_sigreturn`, whose interrupted code owns both registers) sets the first
-slot and makes the stub reload every register from the frame and leave
-through `iretq` instead.
+the resume RIP and RFLAGS; `arch::linux::set_syscall_context(&ctx)` (a
+signal handler's entry, or `rt_sigreturn`, whose interrupted code owns both
+registers) rewrites the frame, fills the full-return slots and makes the stub
+reload every register from the frame and leave through `iretq` instead;
+`syscall_context(rax)` reads the frame back as a `UserContext`, and
+`set_user_entry(pc, sp)` points it at a fresh `execve` image. The frame
+layout is the private `SyscallFrame` in `arch/x86_64/linux_frame.rs`, its size
+asserted against `ENTRY_PUSHED_QWORDS`.
 `lazyos_entry_probe` runs the same `entry_body!` macro in tests so a change
 to the push count is caught by `ENTRY_PUSHED_QWORDS`' test. The call is to
 `linux_dispatch_gate`, which takes the entry lock before `linux_dispatch`.

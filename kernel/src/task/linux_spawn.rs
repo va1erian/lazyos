@@ -99,7 +99,8 @@ fn spawn_linux_in<I: Image + ?Sized>(
     guard.commit();
 
     let top = stack.top();
-    let rsp = build_user_frame(top, started.entry, started.rsp);
+    // SAFETY: `top` is the new slot's own kernel stack, which no task runs on.
+    let rsp = unsafe { crate::arch::exec::new_context(top, started.entry, started.rsp) };
     let class = PriorityClass::Normal;
     let pass = virtual_now(&tasks);
 
@@ -119,7 +120,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
         aspace,
         kstack_top: top,
         kstack: Some(stack),
-        rsp,
+        frame: rsp,
         state: TaskState::Runnable,
         class,
         weight: class.default_weight(),
@@ -132,7 +133,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
         sid,
         exit_status: 0,
         heap_break: 0,
-        fs_base: 0,
+        tls: 0,
         fds: FdTable::standard(),
         cwd: None,
         linux: LinuxExtras::default(),

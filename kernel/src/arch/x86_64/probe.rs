@@ -9,7 +9,7 @@
 
 use core::arch::global_asm;
 
-use crate::task::signal::FAULT_RIP_INDEX;
+use super::trap::TrapFrame;
 
 // `lazyos_probe_read(addr: rdi) -> rax`: 0, or 1 when the read faulted (the
 // value read is discarded). `lazyos_probe_write(addr: rdi, value: rsi) ->
@@ -64,29 +64,17 @@ pub fn write_faults(addr: u64, value: u64) -> bool {
 /// The page-fault path's hook: a ring-0 fault at a probe site resumes at
 /// the fixup. `frame` is the frame `page_fault_isr` saved.
 pub fn recover(frame: u64) -> bool {
-    // SAFETY: `frame` is the saved page-fault frame; RIP and CS sit at
-    // fixed words of it.
-    let (rip, cs) = unsafe {
-        (
-            crate::task::sys::frame_word(frame, FAULT_RIP_INDEX),
-            crate::task::sys::frame_word(frame, FAULT_RIP_INDEX + 1),
-        )
-    };
+    // SAFETY: `frame` is the saved page-fault frame (the hook's contract).
+    let frame = unsafe { TrapFrame::with_error(frame) };
     let sites = [
         lazyos_probe_read_site as *const () as u64,
         lazyos_probe_write_site as *const () as u64,
     ];
-    if crate::arch::fault::from_user(cs) || !sites.contains(&rip) {
+    if frame.user_mode() || !sites.contains(&frame.pc()) {
         return false;
     }
-    // SAFETY: as above; the fixup is in this module and needs no other
-    // register than the ones the site left.
-    unsafe {
-        crate::task::sys::put_frame_word(
-            frame,
-            FAULT_RIP_INDEX,
-            lazyos_probe_fixup as *const () as u64,
-        )
-    };
+    // The fixup is in this module and needs no other register than the ones
+    // the site left.
+    frame.set_pc(lazyos_probe_fixup as *const () as u64);
     true
 }

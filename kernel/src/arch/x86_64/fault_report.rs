@@ -9,7 +9,7 @@
 //! with `user:` so a log grep finds the whole report next to the existing
 //! `user: task N killed by ...` line.
 
-use crate::task::signal::{self, Disposition, UserRegs, NSIG};
+use crate::task::signal::{self, Disposition, UserContext, NSIG};
 use crate::task::trace::{self, Event};
 
 /// Words of the user stack printed from `rsp` upward.
@@ -20,7 +20,7 @@ const CODE_BYTES: u64 = 16;
 /// Print everything known about the faulting task `slot`. `regs` is the
 /// interrupted register set when the exception stub saved one (the naked
 /// `#PF`/`#GP`/`#UD`/`#DE` ISRs); the `x86-interrupt` handlers have none.
-pub fn print(slot: usize, regs: Option<&UserRegs>) {
+pub fn print(slot: usize, regs: Option<&UserContext>) {
     if let Some(regs) = regs {
         print_registers(regs);
         print_code(regs.rip);
@@ -30,7 +30,7 @@ pub fn print(slot: usize, regs: Option<&UserRegs>) {
     print_history(slot);
 }
 
-fn print_registers(regs: &UserRegs) {
+fn print_registers(regs: &UserContext) {
     crate::serial_println!(
         "user: regs rip={:#x} rsp={:#x} rflags={:#x} rax={:#x} rbx={:#x} rcx={:#x} rdx={:#x}",
         regs.rip,

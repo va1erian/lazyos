@@ -11,7 +11,7 @@
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicU8};
 
-use crate::arch::linux::UserContext;
+use crate::arch::linux::EntrySnapshot;
 
 /// The Linux `syscall` entry's transient state (was `arch/linux.rs` globals).
 /// The entry asm reads and writes all three fields `gs:`-relative; the
@@ -28,7 +28,7 @@ pub struct SyscallEntry {
     /// these across the syscall; `clone` builds a child thread's first frame
     /// from them). Only its own CPU touches it: the entry asm, and
     /// `percpu::user_context`/`set_user_context` by value.
-    pub user_context: UnsafeCell<UserContext>,
+    pub user_context: UnsafeCell<EntrySnapshot>,
 }
 
 /// The interrupts-off span being charged (was `arch/irqoff.rs` globals).
@@ -152,7 +152,7 @@ impl SyscallEntry {
     pub(super) const ZERO: SyscallEntry = SyscallEntry {
         stack: AtomicU64::new(0),
         saved_user_rsp: AtomicU64::new(0),
-        user_context: UnsafeCell::new(UserContext::ZEROED),
+        user_context: UnsafeCell::new(EntrySnapshot::ZEROED),
     };
 }
 

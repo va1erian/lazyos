@@ -3,7 +3,7 @@
 
 use alloc::vec::Vec;
 
-use super::super::gs_suite::{spawn_user, Hostile};
+use super::super::x86::gs_suite::{spawn_user, Hostile};
 use super::rig::*;
 use super::*;
 use crate::task::idle;

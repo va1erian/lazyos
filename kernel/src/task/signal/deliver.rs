@@ -123,11 +123,11 @@ pub(super) fn arm_handler(aspace: AddressSpace, slot: usize, sig: u8) -> Option<
 /// Where a handler frame goes: the alternate stack when requested, otherwise
 /// the interrupted stack. `None` for an alternate stack that wraps or leaves
 /// user space (#223).
-pub(super) fn handler_stack_top(regs: &UserRegs, armed: &Armed) -> Option<u64> {
+pub(super) fn handler_stack_top(regs: &UserContext, armed: &Armed) -> Option<u64> {
     if armed.use_altstack {
         harden::altstack_top(armed.altstack.sp, armed.altstack.size)
     } else {
-        Some(regs.rsp)
+        Some(regs.sp())
     }
 }
 
@@ -135,7 +135,7 @@ pub(super) fn handler_stack_top(regs: &UserRegs, armed: &Armed) -> Option<u64> {
 /// `None` when no valid frame can be built (bad stack, non-user handler): the
 /// caller then force-terminates the task with `SIGSEGV`, like Linux.
 pub(super) fn prepare_handler(
-    regs: &UserRegs,
+    regs: &UserContext,
     sig: u8,
     armed: &Armed,
     native: bool,
@@ -148,13 +148,13 @@ pub(super) fn prepare_handler(
     }
     if native {
         let mut result = build_native_frame(stack_top, regs, sig)?;
-        result.rip = armed.handler;
+        result.pc = armed.handler;
         Some(result)
     } else {
         // `slot` may be a thread the timer sweep delivers to while another
         // runs: take its state from the right place, and give the handler a
         // clean one once the frame holds the interrupted state.
-        let fp = crate::task::fpu::capture(slot);
+        let fp = crate::arch::fpu::capture(slot);
         let result = build_linux_frame_fp(
             stack_top,
             regs,
@@ -167,102 +167,8 @@ pub(super) fn prepare_handler(
             &armed.info,
             &fp,
         )?;
-        crate::task::fpu::reset_for(slot);
+        crate::arch::fpu::reset_for(slot);
         Some(result)
-    }
-}
-
-/// Copy a frame onto the syscall return path: `sysretq` will resume at
-/// `regs.rip` with the saved general registers reloaded. The flags are
-/// sanitised here, the one sink both signal delivery and `rt_sigreturn` use.
-pub(crate) fn apply_linux_frame_syscall(regs: &UserRegs) {
-    let rflags = harden::sanitize_rflags(regs.rflags);
-    crate::arch::linux::set_user_return(regs.rip, regs.rsp, rflags);
-    let saved = [
-        (0usize, regs.r15),
-        (1, regs.r14),
-        (2, regs.r13),
-        (3, regs.r12),
-        (4, regs.rbp),
-        (5, regs.rbx),
-        (6, regs.rdi),
-        (7, regs.rsi),
-        (8, regs.rdx),
-        (9, regs.r8),
-        (10, regs.r9),
-        (11, regs.r10),
-    ];
-    for (slot, value) in saved {
-        crate::arch::linux::set_saved_register(slot, value);
-    }
-    // `sysretq` would overwrite rcx and r11 with the resume RIP and RFLAGS:
-    // an `rt_sigreturn` into interrupted code must get its own back.
-    crate::arch::linux::set_full_return(regs.rcx, regs.r11);
-    // Keep the captured context in step so a nested delivery (or `clone`) sees
-    // the handler's entry state rather than the syscall's.
-    let context = crate::arch::linux::UserContext {
-        rip: regs.rip,
-        rflags,
-        rsp: regs.rsp,
-        rbx: regs.rbx,
-        rbp: regs.rbp,
-        r12: regs.r12,
-        r13: regs.r13,
-        r14: regs.r14,
-        r15: regs.r15,
-        rdi: regs.rdi,
-        rsi: regs.rsi,
-        rdx: regs.rdx,
-        r8: regs.r8,
-        r9: regs.r9,
-        r10: regs.r10,
-    };
-    crate::arch::linux::set_user_context(context);
-}
-
-/// Rebuild the interrupted user context from this task's syscall-return stack.
-///
-/// The words pushed by `linux_syscall_entry` live on the *task's own* kernel
-/// stack, so unlike the per-CPU `syscall.user_context` snapshot they cannot be
-/// clobbered by another task that runs while this one is blocked inside its
-/// syscall. `rax` is passed in (the syscall result the return path holds);
-/// `r11`/`rcx` mirror the saved flags/rip, exactly as the `syscall` instruction
-/// left them.
-pub(super) fn saved_regs_from_stack(rax: u64) -> UserRegs {
-    // Safety: we are inside the current task's syscall; the entry stub pushed
-    // these 15 words at fixed offsets below the kernel stack top.
-    let word = |slot: isize| unsafe { crate::task::sys::kernel_stack_word(slot) };
-    let rsp = word(-1);
-    let rflags = word(-2);
-    let rip = word(-3);
-    // `syscall` made rcx and r11 the resume RIP and RFLAGS, unless a context
-    // restored in this same syscall (`rt_sigreturn` with another signal
-    // already pending) put the interrupted code's own values in the
-    // full-return slots: a frame built now must carry those.
-    let (rcx, r11) = if word(-16) != 0 {
-        (word(-17), word(-18))
-    } else {
-        (rip, rflags)
-    };
-    UserRegs {
-        r15: word(-4),
-        r14: word(-5),
-        r13: word(-6),
-        r12: word(-7),
-        rbp: word(-8),
-        rbx: word(-9),
-        rdi: word(-10),
-        rsi: word(-11),
-        rdx: word(-12),
-        r8: word(-13),
-        r9: word(-14),
-        r10: word(-15),
-        r11,
-        rcx,
-        rax,
-        rip,
-        rsp,
-        rflags,
     }
 }
 
@@ -311,7 +217,7 @@ pub(super) fn apply_action(
     slot: usize,
     sig: u8,
     disposition: Disposition,
-    regs: &mut UserRegs,
+    regs: &mut UserContext,
 ) -> bool {
     let action = match disposition {
         Disposition::Ignore => {
@@ -326,14 +232,9 @@ pub(super) fn apply_action(
             let Some(result) = prepare_handler(regs, sig, &armed, false, slot) else {
                 die_with_segv();
             };
-            trace::record_signal(slot, sig, trace::Via::SyscallReturn, regs.rip, regs.rsp);
-            regs.rip = result.rip;
-            regs.rsp = result.rsp;
-            regs.rdi = sig as u64;
-            if armed.flags & SA_SIGINFO != 0 {
-                regs.rsi = result.info;
-                regs.rdx = result.ucontext;
-            }
+            trace::record_signal(slot, sig, trace::Via::SyscallReturn, regs.pc(), regs.sp());
+            let rest = (armed.flags & SA_SIGINFO != 0).then_some((result.info, result.ucontext));
+            regs.enter_handler(result.pc, result.sp, sig as u64, rest);
             return true;
         }
     };
@@ -386,7 +287,7 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     }
     // The saved registers are read only once a handler needs a frame: a
     // pending signal whose action is to ignore it needs none.
-    let mut regs: Option<UserRegs> = None;
+    let mut regs: Option<UserContext> = None;
     let mut restart = restart_plan(result, restart);
     while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
         if default_action(sig) == DefaultAction::Stop && disposition == Disposition::Default {
@@ -395,10 +296,10 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
             continue;
         }
         let Disposition::Handler { flags, .. } = disposition else {
-            apply_action(aspace, slot, sig, disposition, &mut UserRegs::default());
+            apply_action(aspace, slot, sig, disposition, &mut UserContext::default());
             continue;
         };
-        let frame = regs.get_or_insert_with(|| saved_regs_from_stack(result));
+        let frame = regs.get_or_insert_with(|| crate::arch::linux::syscall_context(result));
         rewind_for_restart(frame, flags, &mut restart);
         apply_action(aspace, slot, sig, disposition, frame);
     }
@@ -407,12 +308,12 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     // again, as Linux does for `ERESTARTSYS`/`ERESTARTNOHAND`.
     let mut result = result;
     if let Some(nr) = restart {
-        let frame = regs.get_or_insert_with(|| saved_regs_from_stack(result));
+        let frame = regs.get_or_insert_with(|| crate::arch::linux::syscall_context(result));
         rewind_unhandled(frame, nr);
         result = nr;
     }
     if let Some(regs) = regs {
-        apply_linux_frame_syscall(&regs);
+        crate::arch::linux::set_syscall_context(&regs);
     }
     // `rt_sigsuspend` woke without a handler frame consuming its saved mask (the
     // signal's action ignored it): the original mask comes back now.
@@ -423,11 +324,8 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
 /// Point the frame back at the `syscall` instruction (two bytes before the
 /// resume address) with the call's number in `rax`, so the call runs again
 /// with its original arguments.
-pub fn rewind_unhandled(frame: &mut UserRegs, nr: u64) {
-    /// `syscall` is two bytes (`0f 05`).
-    const SYSCALL_LEN: u64 = 2;
-    frame.rip -= SYSCALL_LEN;
-    frame.rax = nr;
+pub fn rewind_unhandled(frame: &mut UserContext, nr: u64) {
+    frame.restart_syscall(nr);
 }
 
 /// The syscall a handler may restart: `restart` (the number of a call Linux
@@ -441,13 +339,10 @@ pub fn restart_plan(result: u64, restart: Option<u64>) -> Option<u64> {
 /// either way): with `SA_RESTART` its frame resumes at the `syscall`
 /// instruction (`rip - 2`) with the number back in `rax`, so the call is
 /// issued again; without it the frame keeps `-EINTR`.
-pub fn rewind_for_restart(frame: &mut UserRegs, flags: u64, restart: &mut Option<u64>) {
-    /// `syscall` is two bytes (`0f 05`).
-    const SYSCALL_LEN: u64 = 2;
+pub fn rewind_for_restart(frame: &mut UserContext, flags: u64, restart: &mut Option<u64>) {
     if let Some(nr) = restart.take() {
         if flags & SA_RESTART != 0 {
-            frame.rip -= SYSCALL_LEN;
-            frame.rax = nr;
+            frame.restart_syscall(nr);
         }
     }
 }

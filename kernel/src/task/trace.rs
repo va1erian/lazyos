@@ -106,12 +106,56 @@ pub fn record_syscall(slot: usize, nr: u64, a1: u64, result: u64) {
 
 /// Record a handler frame written for `slot`.
 pub fn record_signal(slot: usize, sig: u8, via: Via, rip: u64, rsp: u64) {
+    #[cfg(lazyos_tests)]
+    paths::count(slot, via);
     with_ring(slot, |ring| ring.push(Event::Signal { sig, via, rip, rsp }));
+}
+
+/// Test builds: how many handler frames each boundary wrote per slot, so a
+/// test can prove both the syscall-return and the timer-sweep paths ran
+/// (the ring above keeps only the last few events).
+#[cfg(lazyos_tests)]
+pub mod paths {
+    use super::{Via, MAX_TASKS};
+    use core::sync::atomic::{AtomicU32, Ordering};
+
+    static SYSCALL_RETURN: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+    static TIMER_SWEEP: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+
+    pub(super) fn count(slot: usize, via: Via) {
+        let table = match via {
+            Via::SyscallReturn => &SYSCALL_RETURN,
+            Via::TimerSweep => &TIMER_SWEEP,
+            Via::Fault { .. } => return,
+        };
+        if let Some(counter) = table.get(slot) {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// `(syscall return, timer sweep)` frames written for `slot` since its
+    /// ring was last cleared.
+    pub fn deliveries(slot: usize) -> (u32, u32) {
+        let read = |table: &[AtomicU32; MAX_TASKS]| {
+            table.get(slot).map_or(0, |c| c.load(Ordering::Relaxed))
+        };
+        (read(&SYSCALL_RETURN), read(&TIMER_SWEEP))
+    }
+
+    pub(super) fn clear(slot: usize) {
+        for table in [&SYSCALL_RETURN, &TIMER_SWEEP] {
+            if let Some(counter) = table.get(slot) {
+                counter.store(0, Ordering::Relaxed);
+            }
+        }
+    }
 }
 
 /// Forget a slot's history: called when the slot is given to a new task, so
 /// a report never shows a previous occupant's steps.
 pub fn clear(slot: usize) {
+    #[cfg(lazyos_tests)]
+    paths::clear(slot);
     with_ring(slot, |ring| *ring = Ring::EMPTY);
 }
 

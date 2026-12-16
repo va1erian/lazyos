@@ -173,7 +173,7 @@ fn to_string(error: &'static str) -> String {
 /// accept user addresses, and kernel heap and stack memory lives in the
 /// kernel half. Each stack gets its own address; dropping it unmaps the range
 /// and frees its frames.
-struct UserStack {
+pub(crate) struct UserStack {
     table: crate::mem::AddressSpace,
     base: u64,
 }
@@ -182,7 +182,7 @@ impl UserStack {
     const AREA: u64 = 0x7e00_0000_0000;
     const SIZE: u64 = 8192;
 
-    fn new() -> Result<UserStack, String> {
+    pub(crate) fn new() -> Result<UserStack, String> {
         static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
         let slot = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed) % 4096;
         let base = Self::AREA + slot * 0x1_0000;
@@ -195,7 +195,7 @@ impl UserStack {
         self.base
     }
 
-    fn top(&self) -> u64 {
+    pub(crate) fn top(&self) -> u64 {
         self.base + Self::SIZE
     }
 }
@@ -210,7 +210,6 @@ impl Drop for UserStack {
 mod acl_suite;
 mod ahci_suite;
 pub mod arch_contract;
-mod arch_suite;
 mod block_sleep_suite;
 mod block_suite;
 mod boot_io_suite;
@@ -241,7 +240,6 @@ mod fs_suite;
 mod fsops_suite;
 mod fuse_suite;
 mod gpt_suite;
-mod gs_suite;
 mod guard_process_suite;
 mod guard_report_suite;
 mod guard_suite;
@@ -320,6 +318,8 @@ mod waitset_call_suite;
 mod waitset_ext_suite;
 mod waitset_suite;
 mod wallclock_suite;
+#[path = "x86_64/mod.rs"]
+mod x86;
 
 /// The run order (load-bearing; see the module doc). The table lives in
 /// [`suite`] so this file stays under its budget.

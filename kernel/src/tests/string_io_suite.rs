@@ -13,11 +13,12 @@
 use super::*;
 use crate::arch::string_io::{self, harness};
 use crate::block::{ata, BlockDevice, BlockError, SECTOR_SIZE};
-use crate::task::signal::FAULT_RIP_INDEX;
 
 /// ATA alternate status: reading it has no side effect, so a stand-in fault
 /// that consumes a word from it disturbs nothing.
 const ALT_STATUS: u16 = 0x3F6;
+/// Frame words of the page-fault frame `page_fault_isr` saves.
+const FAULT_RIP_INDEX: usize = 16;
 const RDI: usize = 9;
 const RCX: usize = 12;
 const KERNEL_CS: u64 = 0x08;

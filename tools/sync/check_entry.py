@@ -49,8 +49,8 @@ ALLOWED = {
     "arch/x86_64/gsgate.rs": 2,  # irq_gate!, paranoid_gate!: generated `locked` wrappers (OPT_OUTS aside)
     "arch/x86_64/idt.rs": 2,  # exception_isr, page_fault_isr: STUB_CALLS
     "arch/x86_64/linux.rs": 2,  # the syscall stub's sysretq and iretq: STUB_CALLS
-    "process/gate.rs": 1,  # int 0x80: STUB_CALLS
-    "task/switch.rs": 1,  # timer/yield: STUB_CALLS
+    "arch/x86_64/trap/native.rs": 1,  # int 0x80: STUB_CALLS
+    "arch/x86_64/exec/switch.rs": 1,  # timer/yield: STUB_CALLS
     "arch/x86_64/nmi.rs": 2,  # the NMI and a dropped nested NMI: window-safe, no lock
     "arch/x86_64/smp/trampoline.rs": 1,  # an AP's early NMI stub, before it runs anything
 }
@@ -60,17 +60,17 @@ ALLOWED = {
 STUB_CALLS = {
     "arch/x86_64/idt.rs": {"exception_dispatch", "page_fault_dispatch"},
     "arch/x86_64/linux.rs": {"linux_dispatch_gate", "linux_syscall_return"},
-    "process/gate.rs": {"syscall_dispatch"},
+    "arch/x86_64/trap/native.rs": {"syscall_dispatch"},
     # `window_tick` is the interrupt-window tick: window-safe (it runs in a
     # syscall's window, on the holder, and takes no lock).
-    "task/switch.rs": {"schedule", "window_tick"},
+    "arch/x86_64/exec/switch.rs": {"schedule_gate", "window_tick"},
 }
 
 # The callees that bracket their stub's work: (file, function, where the
 # matching exit is when it is another function).
 HOOKED = [
-    ("task/schedule.rs", "schedule", None),
-    ("process/gate.rs", "syscall_dispatch", None),
+    ("arch/x86_64/exec/switch.rs", "schedule_gate", None),
+    ("arch/x86_64/trap/native.rs", "syscall_dispatch", None),
     ("arch/x86_64/idt.rs", "exception_dispatch", None),
     ("arch/x86_64/idt.rs", "page_fault_dispatch", None),
     ("process/linux/mod.rs", "linux_dispatch_gate", ("task/preempt.rs", "linux_syscall_return")),

@@ -73,7 +73,7 @@ fn cpuinfo() -> String {
     // Linux lists `xsave`/`avx` only for state the OS enabled (issue #822):
     // a program that reads this instead of `CPUID` must not see AVX the
     // kernel does not save.
-    if crate::arch::cpu::xsave_mask() & crate::task::fpu::XFEATURE_AVX != 0 {
+    if crate::arch::cpu::xsave_mask() & crate::arch::fpu::XFEATURE_AVX != 0 {
         flags.push_str(" xsave avx");
         let avx2 = core::arch::x86_64::__cpuid(0).eax >= 7
             && core::arch::x86_64::__cpuid_count(7, 0).ebx & (1 << 5) != 0;

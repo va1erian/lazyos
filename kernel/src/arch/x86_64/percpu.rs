@@ -39,7 +39,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use x86_64::structures::gdt::GlobalDescriptorTable;
 use x86_64::structures::tss::TaskStateSegment;
 
-use super::linux::UserContext;
+use super::linux::EntrySnapshot;
 pub use state::{IpiState, IrqOffSpan, PreemptState, SyscallEntry, WindowState};
 
 /// Per-CPU areas that exist (the AP bring-up caps the count here;
@@ -305,7 +305,7 @@ pub fn set_rsp0(top: u64) {
 }
 
 /// Snapshot of the registers at this CPU's last `syscall` entry.
-pub fn user_context() -> UserContext {
+pub fn user_context() -> EntrySnapshot {
     // SAFETY: only this CPU touches its own context (the entry asm, and
     // this pair of by-value accessors); no reference into it outlives a
     // call, so the copy aliases nothing.
@@ -313,7 +313,7 @@ pub fn user_context() -> UserContext {
 }
 
 /// Replace this CPU's captured context.
-pub fn set_user_context(context: UserContext) {
+pub fn set_user_context(context: EntrySnapshot) {
     // SAFETY: as in `user_context`.
     unsafe { *current().syscall.user_context.get() = context }
 }

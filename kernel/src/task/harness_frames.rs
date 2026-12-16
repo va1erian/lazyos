@@ -10,25 +10,27 @@ use super::TASKS;
 /// its stack, and the frame the CPU pushed at the top of the stack stays the
 /// ring-3 one with `user_rip`. Returns whether the slot holds a task.
 pub fn set_preempted_in_irq(slot: usize, user_rip: u64) -> bool {
-    use x86_64::instructions::segmentation::{Segment, CS};
+    use crate::arch::exec;
     let Some(frame) = frame_of(slot) else {
         return false;
     };
-    let nested = frame - 20 * 8 - 64;
-    let kernel_cs = u64::from(CS::get_reg().0);
-    // SAFETY: `frame` is the 20-word frame `spawn_fork` built at the top of
-    // the slot's own kernel stack, and the 20 words and padding below it are
+    let nested = frame - exec::FRAME_BYTES - 64;
+    // SAFETY: `frame` is the frame `spawn_fork` built at the top of the
+    // slot's own kernel stack, and the frame's size and padding below it are
     // the same stack's unused space.
     unsafe {
-        for word in 0..20 {
-            let value = super::sys::frame_word(frame, word);
-            super::sys::put_frame_word(nested, word, value);
-        }
-        super::sys::put_frame_word(nested, super::signal::FRAME_RIP_INDEX + 1, kernel_cs);
-        super::sys::put_frame_word(frame, super::signal::FRAME_RIP_INDEX, user_rip);
+        core::ptr::copy(
+            frame as *const u8,
+            nested as *mut u8,
+            exec::FRAME_BYTES as usize,
+        );
+        exec::set_frame_segment(nested, exec::kernel_segment());
     }
+    // SAFETY: a frame the suite built or parked for this test.
+    let outer = unsafe { super::signal::saved_frame(frame) };
+    outer.set_pc(user_rip);
     if let Some(task) = TASKS.lock()[slot].as_mut() {
-        task.rsp = nested;
+        task.frame = nested;
     }
     true
 }

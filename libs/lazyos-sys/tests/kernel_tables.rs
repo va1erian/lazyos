@@ -18,13 +18,13 @@ fn kernel(path: &str) -> String {
         .replace("\r\n", "\n")
 }
 
-/// The arms of `native_dispatch`'s `match regs.rax`: number -> the handler
+/// The arms of the native routing table (`table`'s `match nr`): number -> the handler
 /// text up to the next arm (comments dropped).
 fn native_arms() -> BTreeMap<u64, String> {
     let source = kernel("process/gate.rs");
     let start = source
-        .find("regs.rax = match regs.rax {")
-        .expect("native_dispatch's match");
+        .find("    match nr {")
+        .expect("the routing table's match");
     let end = start
         + source[start..]
             .find("_ => u64::MAX")
@@ -53,19 +53,24 @@ fn native_arms() -> BTreeMap<u64, String> {
     arms
 }
 
-/// `7`, `15..=22` or `28 | 30 | 32`; empty when `pattern` is none of those.
+/// `7`, `15..=22`, `28 | 30 | 32` or a mix (`15..=22 | 28`); empty when
+/// `pattern` is none of those.
 fn parse_pattern(pattern: &str) -> Vec<u64> {
-    if let Some((low, high)) = pattern.split_once("..=") {
-        return match (low.trim().parse::<u64>(), high.trim().parse::<u64>()) {
-            (Ok(low), Ok(high)) => (low..=high).collect(),
-            _ => Vec::new(),
-        };
+    let mut numbers = Vec::new();
+    for part in pattern.split('|').map(str::trim) {
+        if let Some((low, high)) = part.split_once("..=") {
+            match (low.trim().parse::<u64>(), high.trim().parse::<u64>()) {
+                (Ok(low), Ok(high)) => numbers.extend(low..=high),
+                _ => return Vec::new(),
+            }
+        } else {
+            match part.parse::<u64>() {
+                Ok(number) => numbers.push(number),
+                Err(_) => return Vec::new(),
+            }
+        }
     }
-    pattern
-        .split('|')
-        .map(|part| part.trim().parse::<u64>())
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap_or_default()
+    numbers
 }
 
 #[test]
@@ -75,7 +80,7 @@ fn every_syscall_number_reaches_its_kernel_handler() {
     for &(number, handler) in nr::ALL {
         if number == nr::EXIT {
             // `exit` is handled before the match.
-            assert!(kernel("process/gate.rs").contains("regs.rax == 0 {\n        exit("));
+            assert!(kernel("process/gate.rs").contains("if nr == 0 {\n        exit("));
             continue;
         }
         let arm = arms

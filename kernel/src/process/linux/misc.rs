@@ -14,7 +14,7 @@ pub(super) fn sys_arch_prctl(code: u64, addr: u64) -> u64 {
         0x1002 => {
             // SET_FS. Reject a non-canonical base before it reaches the MSR:
             // `wrmsr IA32_FS_BASE` would raise #GP in ring 0 (issue #222).
-            if task::set_fs_base(addr) {
+            if task::set_tls(addr) {
                 0
             } else {
                 err(EINVAL)

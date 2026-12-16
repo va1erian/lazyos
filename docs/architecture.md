@@ -28,7 +28,7 @@ used only where the line is a stable anchor.
 | Virtual memory (VMA/COW/mmap) | [virtual-memory.md](architecture/virtual-memory.md) | `kernel/src/mem/vma/`, `kernel/src/process/linux/mem.rs` | #55, S0 |
 | Resource limits (derived defaults, `lazyos.cfg` keys) | [limits.md](architecture/limits.md) | `kernel/src/limits.rs`, `build_support/limits_cfg.rs` | real-PC limits |
 | Allocators (heap/slab/user) | [allocators.md](architecture/allocators.md) | `kernel/src/mem/{heap,slab}.rs`, `user/src/heap.rs` | #61, S0 |
-| Tasks & scheduler | [tasks.md](architecture/tasks.md) | `kernel/src/task/mod.rs`, `kernel/src/task/switch.rs` | #58, S0 |
+| Tasks & scheduler | [tasks.md](architecture/tasks.md) | `kernel/src/task/mod.rs`, `kernel/src/task/schedule.rs` | #58, S0 |
 | Wait queues & signals | [wait-signals.md](architecture/wait-signals.md) | `kernel/src/task/{wait,signal}.rs` | #57, #60, S0 |
 | Processes, supervision & Linux ABI | [processes.md](architecture/processes.md) | `kernel/src/task/process.rs`, `kernel/src/process/{mod,gate}.rs`, `kernel/src/process/linux/` | #59, #93, #101, S0/S2 |
 | Messenger core (handles/channels/buffers) | [ipc-core.md](architecture/ipc-core.md) | `kernel/src/ipc/{handles,channels,shared}.rs`, `libs/messenger` | #64-#67, S1 |

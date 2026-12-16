@@ -355,7 +355,8 @@ pub(super) fn stop_process(aspace: AddressSpace) {
             // so it stops at its boundary like a thread inside the kernel,
             // and its CPU is asked to look now.
             let elsewhere = crate::task::oncpu::elsewhere(slot);
-            if slot != me && (elsewhere || !frame_is_user(task.rsp, FRAME_RIP_INDEX)) {
+            // SAFETY: `task.frame` is a parked task's saved frame, read under the task table.
+            if slot != me && (elsewhere || !unsafe { saved_frame(task.frame) }.user_mode()) {
                 if elsewhere {
                     crate::task::kick::nudge(slot);
                 }

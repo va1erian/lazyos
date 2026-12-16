@@ -4,7 +4,7 @@
 //! soft-float, so the tests write XMM0 and MXCSR directly.
 
 use super::*;
-use crate::task::fpu;
+use crate::arch::fpu;
 use crate::task::signal::harden;
 
 const MXCSR_DEFAULT: u32 = 0x1f80;
@@ -44,11 +44,11 @@ pub(super) fn write_u64(addr: u64, value: u64) {
 
 /// A frame built from `top`; the interrupted FP state is whatever is live.
 pub(super) fn build(top: u64) -> Result<signal::FrameResult, String> {
-    let regs = signal::UserRegs {
+    let regs = signal::UserContext {
         rip: 0x0040_1000,
         rsp: top - 0x80,
         rflags: 0x202,
-        ..signal::UserRegs::default()
+        ..signal::UserContext::default()
     };
     let info = SigInfo::user(0, signal::SI_USER);
     signal::build_linux_frame(
@@ -66,7 +66,7 @@ pub(super) fn build(top: u64) -> Result<signal::FrameResult, String> {
 }
 
 pub(super) fn fpstate_slot(frame: &signal::FrameResult) -> u64 {
-    frame.rsp + signal::lf::MCONTEXT + signal::lf::FPSTATE
+    frame.sp + signal::lf::MCONTEXT + signal::lf::FPSTATE
 }
 
 /// Put the kernel task's registers back to the defaults after a test.
@@ -86,9 +86,9 @@ pub fn fpstate_frame_roundtrip() -> Result<(), String> {
     let fp = read_u64(fpstate_slot(&frame));
     check!(fp % 64 == 0, "fpstate {fp:#x} is not 64-byte aligned");
     check!(
-        fp >= frame.rsp + 512 - 8 && fp + fpu::state_size() as u64 <= top - 128,
+        fp >= frame.sp + 512 - 8 && fp + fpu::state_size() as u64 <= top - 128,
         "fpstate {fp:#x} overlaps the frame {:#x} or the red zone below {top:#x}",
-        frame.rsp
+        frame.sp
     );
     check!(
         read_u64(fp + XMM0_OFFSET) == 0x1122_3344_5566_7788,
@@ -104,7 +104,7 @@ pub fn fpstate_frame_roundtrip() -> Result<(), String> {
     // The handler clobbers the registers; sigreturn brings them back.
     set_live(0xdead_beef_dead_beef, MXCSR_DEFAULT);
     check!(
-        harden::restore_fpstate(frame.rsp + 8).is_some(),
+        harden::restore_fpstate(frame.sp + 8).is_some(),
         "a genuine frame was refused"
     );
     let got = live();
@@ -124,7 +124,7 @@ pub fn fpstate_null_resets() -> Result<(), String> {
     write_u64(fpstate_slot(&frame), 0);
     set_live(0xabcd, MXCSR_ROUND_DOWN);
     check!(
-        harden::restore_fpstate(frame.rsp + 8).is_some(),
+        harden::restore_fpstate(frame.sp + 8).is_some(),
         "null fpstate refused"
     );
     let got = live();
@@ -150,7 +150,7 @@ pub fn fpstate_forged_images() -> Result<(), String> {
     ] {
         write_u64(slot, bad);
         check!(
-            harden::restore_fpstate(frame.rsp + 8).is_none(),
+            harden::restore_fpstate(frame.sp + 8).is_none(),
             "forged fpstate {bad:#x} accepted"
         );
     }
@@ -159,7 +159,7 @@ pub fn fpstate_forged_images() -> Result<(), String> {
     write_u64(genuine + MXCSR_OFFSET, 0xffff_ffff);
     set_live(0, MXCSR_DEFAULT);
     check!(
-        harden::restore_fpstate(frame.rsp + 8).is_some(),
+        harden::restore_fpstate(frame.sp + 8).is_some(),
         "an all-ones MXCSR was refused"
     );
     let (_, mxcsr) = live();
@@ -222,7 +222,7 @@ pub fn fpstate_soak() -> Result<(), String> {
         let frame = build(top - (u64::from(round) & 0x3f) * 8)?;
         set_live(!seed, MXCSR_DEFAULT);
         check!(
-            harden::restore_fpstate(frame.rsp + 8).is_some(),
+            harden::restore_fpstate(frame.sp + 8).is_some(),
             "round {round}: genuine frame refused"
         );
         let got = live();

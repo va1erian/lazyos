@@ -21,12 +21,7 @@
 use core::arch::global_asm;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crate::task::signal::FAULT_RIP_INDEX;
-
-/// Frame words of the page-fault frame `page_fault_isr` saves.
-const RDI: usize = 9;
-const RCX: usize = 12;
-const CS: usize = FAULT_RIP_INDEX + 1;
+use super::trap::TrapFrame;
 
 /// Spurious faults recovered since boot; the first few are also logged.
 static RECOVERED: AtomicU64 = AtomicU64::new(0);
@@ -97,15 +92,13 @@ pub fn site() -> u64 {
 /// mapped writable. Returns false, leaving the frame alone, for any other
 /// fault. `frame` is the page-fault frame `page_fault_isr` saved.
 pub fn recover(frame: u64) -> bool {
-    let word = |index: usize| {
-        // SAFETY: `frame` is the saved page-fault frame; RDI, RCX, RIP and CS
-        // sit at fixed words of it.
-        unsafe { crate::task::sys::frame_word(frame, index) }
-    };
-    if word(FAULT_RIP_INDEX) != site() || crate::arch::fault::from_user(word(CS)) {
+    // SAFETY: `frame` is the saved page-fault frame (this function's contract).
+    let frame = unsafe { TrapFrame::with_error(frame) };
+    if frame.pc() != site() || frame.user_mode() {
         return false;
     }
-    let (dst, words) = (word(RDI), word(RCX));
+    let regs = frame.user_context();
+    let (dst, words) = (regs.rdi, regs.rcx);
     if !destination_writable(dst, words) && !harness::forced() {
         return false;
     }
@@ -116,15 +109,8 @@ pub fn recover(frame: u64) -> bool {
              hypervisor emulation fault, transfer aborted ({count} so far)"
         );
     }
-    // SAFETY: `frame` is the saved page-fault frame; rewriting its RIP makes
-    // `iretq` resume at the fixup, on the same stack the site ran on.
-    unsafe {
-        crate::task::sys::put_frame_word(
-            frame,
-            FAULT_RIP_INDEX,
-            lazyos_insw_fixup as *const () as u64,
-        )
-    };
+    // `iretq` resumes at the fixup, on the same stack the site ran on.
+    frame.set_pc(lazyos_insw_fixup as *const () as u64);
     true
 }
 

@@ -1,5 +1,5 @@
 //! Native syscall numbers (`rax` for `int 0x80`), the userspace side of
-//! `native_dispatch` in `kernel/src/process/gate.rs`.
+//! the routing table (`table`) in `kernel/src/process/gate.rs`.
 //!
 //! `tests/kernel_tables.rs` reads that file and fails when a number here is
 //! not dispatched to the expected kernel handler, or when the kernel
@@ -77,7 +77,7 @@ pub const MONO_TIME: u64 = 34;
 /// `fuse(op, a1, a2, a3, a4)`: user-space filesystems (`libs/fused`).
 pub const FUSE: u64 = 35;
 
-/// Every number above with the kernel handler `native_dispatch` routes it to
+/// Every number above with the kernel handler the routing table sends it to
 /// (a substring of the match arm), for `tests/kernel_tables.rs`.
 pub const ALL: &[(u64, &str)] = &[
     (EXIT, "exit"),

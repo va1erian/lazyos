@@ -4,7 +4,7 @@
 
 use super::group::*;
 use super::*;
-use crate::task::signal::{self, UserRegs};
+use crate::task::signal::{self, UserContext};
 use crate::task::wait::WaitQueue;
 use crate::task::{WaitKind, WakeReason};
 
@@ -44,10 +44,10 @@ pub fn threadsig_sibling_takes_the_signal_without_interrupting() -> Result<(), S
     );
     // A has no handler to run and nothing pending: the call is re-issued.
     check!(!signal::wait_interrupted(a), "A still has a signal to take");
-    let mut frame = UserRegs {
+    let mut frame = UserContext {
         rip: AFTER_SYSCALL,
         rax: EINTR_RET,
-        ..UserRegs::default()
+        ..UserContext::default()
     };
     let plan =
         signal::restart_plan(EINTR_RET, Some(READ)).ok_or("EINTR of read is not replayed")?;

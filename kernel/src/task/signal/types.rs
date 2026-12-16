@@ -134,27 +134,5 @@ pub enum SignalError {
     Invalid,
 }
 
-/// Snapshot of the user registers at a delivery boundary. The field order
-/// matches the interrupt frame the kernel stacks, so a frame can be copied in
-/// and out without shuffling.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct UserRegs {
-    pub r15: u64,
-    pub r14: u64,
-    pub r13: u64,
-    pub r12: u64,
-    pub r11: u64,
-    pub r10: u64,
-    pub r9: u64,
-    pub r8: u64,
-    pub rbp: u64,
-    pub rdi: u64,
-    pub rsi: u64,
-    pub rdx: u64,
-    pub rcx: u64,
-    pub rbx: u64,
-    pub rax: u64,
-    pub rip: u64,
-    pub rsp: u64,
-    pub rflags: u64,
-}
+/// The user registers at a delivery boundary (S7, `arch::trap`).
+pub use crate::arch::trap::UserContext;

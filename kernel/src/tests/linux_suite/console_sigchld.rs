@@ -7,7 +7,7 @@
 //! `read_console` parks and its wake reason is what `read_console` returns on.
 
 use super::*;
-use crate::task::signal::{self, Disposition, UserRegs};
+use crate::task::signal::{self, Disposition, UserContext};
 use crate::task::{wait, TaskState, WakeReason};
 
 const EINTR: u64 = (-4i64) as u64;
@@ -52,10 +52,10 @@ fn handler(flags: u64) -> Disposition {
 /// What the interrupted `read` becomes after the first handler: `(rip, rax)`
 /// of the frame it returns to.
 fn after_handler(flags: u64) -> (u64, u64) {
-    let mut frame = UserRegs {
+    let mut frame = UserContext {
         rip: AFTER_SYSCALL,
         rax: EINTR,
-        ..UserRegs::default()
+        ..UserContext::default()
     };
     let mut plan = signal::restart_plan(EINTR, Some(READ));
     signal::rewind_for_restart(&mut frame, flags, &mut plan);

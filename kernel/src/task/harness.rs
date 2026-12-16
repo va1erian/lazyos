@@ -79,8 +79,7 @@ static ENTRY_CHECKS: AtomicU64 = AtomicU64::new(0);
 /// Called at the top of `schedule` and `syscall_dispatch` (test builds only).
 pub fn note_entry_flags() {
     ENTRY_CHECKS.fetch_add(1, Ordering::Relaxed);
-    if x86_64::registers::rflags::read().contains(x86_64::registers::rflags::RFlags::DIRECTION_FLAG)
-    {
+    if crate::arch::exec::string_direction_reversed() {
         DF_ENTRIES.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -368,35 +367,33 @@ pub fn take_wake_reason(index: usize) -> Option<WakeReason> {
 }
 
 /// Make `slot`'s saved frame look like a task preempted in user mode at
-/// `rip` with stack pointer `user_rsp` (the frame's `CS` already says ring 3
+/// `rip` with stack pointer `user_rsp` (the frame already says user mode
 /// for a spawned task). Returns whether the slot holds a task.
 pub fn set_user_frame(slot: usize, rip: u64, user_rsp: u64) -> bool {
     let Some(frame) = frame_of(slot) else {
         return false;
     };
-    // SAFETY: `frame` is the interrupt frame `spawn_fork` built on the slot's
-    // own kernel stack; RIP and RSP sit at the timer-frame indices.
-    unsafe {
-        super::sys::put_frame_word(frame, super::signal::FRAME_RIP_INDEX, rip);
-        super::sys::put_frame_word(frame, super::signal::FRAME_RIP_INDEX + 3, user_rsp);
-    }
+    // `frame` is the frame `spawn_fork` built on the slot's own kernel stack.
+    // SAFETY: a frame the suite built or parked for this test.
+    let frame = unsafe { super::signal::saved_frame(frame) };
+    let mut regs = frame.user_context();
+    regs.set_pc(rip);
+    regs.set_sp(user_rsp);
+    frame.set_user_context(&regs);
     true
 }
 
 /// Make `slot`'s saved frame say it was saved in ring 0, like the frame of a
-/// task parked inside a syscall (the voluntary gate saves a kernel `CS`).
-/// Returns the `CS` it replaced, for [`set_frame_cs`] to put back when the
-/// test lets the task "return" to user mode.
+/// task parked inside a syscall (the voluntary gate saves a kernel frame).
+/// Returns the code segment it replaced, for [`set_frame_cs`] to put back
+/// when the test lets the task "return" to user mode.
 pub fn set_kernel_frame(slot: usize) -> Option<u64> {
-    use x86_64::instructions::segmentation::{Segment, CS};
     let frame = frame_of(slot)?;
-    let kernel_cs = u64::from(CS::get_reg().0);
-    let index = super::signal::FRAME_RIP_INDEX + 1;
-    // SAFETY: `frame` is the interrupt frame the kernel built or saved on the
-    // slot's own kernel stack; `CS` follows RIP in the timer-frame layout.
+    // SAFETY: `frame` is the saved frame the kernel built or saved on the
+    // slot's own kernel stack, which does not run meanwhile.
     unsafe {
-        let old = super::sys::frame_word(frame, index);
-        super::sys::put_frame_word(frame, index, kernel_cs);
+        let old = crate::arch::exec::frame_segment(frame);
+        crate::arch::exec::set_frame_segment(frame, crate::arch::exec::kernel_segment());
         Some(old)
     }
 }
@@ -407,16 +404,15 @@ pub fn set_frame_cs(slot: usize, cs: u64) -> bool {
         return false;
     };
     // SAFETY: as `set_kernel_frame`.
-    unsafe { super::sys::put_frame_word(frame, super::signal::FRAME_RIP_INDEX + 1, cs) };
+    unsafe { crate::arch::exec::set_frame_segment(frame, cs) };
     true
 }
 
 /// The registers `slot` would resume with, read from its saved frame.
-pub fn frame_regs(slot: usize) -> Option<super::signal::UserRegs> {
+pub fn frame_regs(slot: usize) -> Option<super::signal::UserContext> {
     let frame = frame_of(slot)?;
-    // SAFETY: `frame` is an interrupt frame the kernel saved (see
-    // `set_user_frame`), so it has the timer-frame layout.
-    Some(unsafe { super::signal::regs_from_frame(frame, super::signal::FRAME_RIP_INDEX) })
+    // SAFETY: a frame the suite built or parked for this test.
+    Some(unsafe { super::signal::saved_frame(frame) }.user_context())
 }
 
 /// The saved-frame pointer of `slot` (what a fault handler is handed).
@@ -426,7 +422,7 @@ pub fn frame_base(slot: usize) -> Option<u64> {
 
 /// The saved-frame pointer of `slot`.
 pub(super) fn frame_of(slot: usize) -> Option<u64> {
-    TASKS.lock()[slot].as_ref().map(|task| task.rsp)
+    TASKS.lock()[slot].as_ref().map(|task| task.frame)
 }
 
 /// Run the scheduler's signal sweep once, exactly as a timer tick does with

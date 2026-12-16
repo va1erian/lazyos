@@ -133,20 +133,17 @@ fn report(aspace: AddressSpace) -> usize {
                 rows.push((slot, tgid, task.state, 0, 0));
                 continue;
             }
+            // SAFETY: `task.frame` is a whole saved frame on the task's own kernel stack, read
+            // under the task table; for the current task it is its last (stale) one, read on purpose.
+            let frame = unsafe { saved_frame(task.frame) };
             // The kernel stack pointer of a thread inside the kernel.
-            let in_kernel = !frame_is_user(task.rsp, FRAME_RIP_INDEX);
+            let in_kernel = !frame.user_mode();
             let stack = if in_kernel && slot != current() {
-                frame_word(task.rsp, FRAME_RIP_INDEX + 3)
+                frame.sp()
             } else {
                 0
             };
-            rows.push((
-                slot,
-                tgid,
-                task.state,
-                frame_word(task.rsp, FRAME_RIP_INDEX),
-                stack,
-            ));
+            rows.push((slot, tgid, task.state, frame.pc(), stack));
         }
     }
     // Reported, or finished with nothing left alive (a zombie not yet

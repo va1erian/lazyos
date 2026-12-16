@@ -8,9 +8,9 @@
 //! runner boots with `-cpu max` so they run.
 
 use super::fpu_state::{spawn_peer_running, with_kernel_state_kept};
-use super::*;
 use crate::arch::cpu;
-use crate::task::fpu;
+use crate::arch::fpu;
+use crate::tests::*;
 
 const MXCSR_DEFAULT: u32 = 0x1f80;
 const MXCSR_ROUND_DOWN: u32 = 0x3f80;

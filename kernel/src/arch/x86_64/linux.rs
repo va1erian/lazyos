@@ -9,35 +9,69 @@
 
 use super::msr;
 use super::percpu;
+use super::trap::UserContext;
+
+pub use super::linux_frame::{
+    set_syscall_context, set_user_entry, syscall_context, syscall_user_sp,
+};
 use core::arch::global_asm;
 use core::sync::atomic::Ordering;
 
-/// User register state captured at `syscall` entry. Linux preserves these across
-/// the syscall, so `clone` can build the child thread's first frame from them.
+/// The registers `linux_syscall_entry` writes to the per-CPU area at every
+/// `syscall` (`gs:[off_uc + ..]`, the offsets asserted below). Linux
+/// preserves them across the call, so `clone` builds the child's first frame
+/// from them ([`user_context`]).
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct UserContext {
-    pub rip: u64,
-    pub rflags: u64,
-    pub rsp: u64,
-    pub rbx: u64,
-    pub rbp: u64,
-    pub r12: u64,
-    pub r13: u64,
-    pub r14: u64,
-    pub r15: u64,
-    pub rdi: u64,
-    pub rsi: u64,
-    pub rdx: u64,
-    pub r8: u64,
-    pub r9: u64,
-    pub r10: u64,
+pub struct EntrySnapshot {
+    pub(super) rip: u64,
+    pub(super) rflags: u64,
+    pub(super) rsp: u64,
+    rbx: u64,
+    rbp: u64,
+    r12: u64,
+    r13: u64,
+    r14: u64,
+    r15: u64,
+    rdi: u64,
+    rsi: u64,
+    rdx: u64,
+    r8: u64,
+    r9: u64,
+    r10: u64,
 }
 
-impl UserContext {
+// The stub's `gs:[{off_uc} + N]` stores name these offsets.
+const _: () = {
+    use core::mem::offset_of;
+    let offsets = [
+        offset_of!(EntrySnapshot, rip),
+        offset_of!(EntrySnapshot, rflags),
+        offset_of!(EntrySnapshot, rsp),
+        offset_of!(EntrySnapshot, rbx),
+        offset_of!(EntrySnapshot, rbp),
+        offset_of!(EntrySnapshot, r12),
+        offset_of!(EntrySnapshot, r13),
+        offset_of!(EntrySnapshot, r14),
+        offset_of!(EntrySnapshot, r15),
+        offset_of!(EntrySnapshot, rdi),
+        offset_of!(EntrySnapshot, rsi),
+        offset_of!(EntrySnapshot, rdx),
+        offset_of!(EntrySnapshot, r8),
+        offset_of!(EntrySnapshot, r9),
+        offset_of!(EntrySnapshot, r10),
+    ];
+    let mut i = 0;
+    while i < offsets.len() {
+        assert!(offsets[i] == i * 8);
+        i += 1;
+    }
+};
+
+impl EntrySnapshot {
     /// The area's entry-time value (`linux_syscall_entry` overwrites it on
     /// the first `syscall`).
-    pub const ZEROED: UserContext = UserContext {
+    pub const ZEROED: EntrySnapshot = EntrySnapshot {
         rip: 0,
         rflags: 0,
         rsp: 0,
@@ -54,45 +88,62 @@ impl UserContext {
         r9: 0,
         r10: 0,
     };
-}
 
-/// Snapshot of the registers at the current CPU's last `syscall` entry.
-pub fn user_context() -> UserContext {
-    percpu::user_context()
-}
+    /// As a full context: `syscall` left the resume address and flags in
+    /// `rcx` and `r11`; `rax` (the number) is not kept.
+    fn to_context(self) -> UserContext {
+        UserContext {
+            r15: self.r15,
+            r14: self.r14,
+            r13: self.r13,
+            r12: self.r12,
+            r11: self.rflags,
+            r10: self.r10,
+            r9: self.r9,
+            r8: self.r8,
+            rbp: self.rbp,
+            rdi: self.rdi,
+            rsi: self.rsi,
+            rdx: self.rdx,
+            rcx: self.rip,
+            rbx: self.rbx,
+            rax: 0,
+            rip: self.rip,
+            rsp: self.rsp,
+            rflags: self.rflags,
+        }
+    }
 
-/// Replace the captured context (after `rt_sigreturn` restores a frame, the
-/// next signal delivery must build on the restored registers, not the
-/// `rt_sigreturn` entry state).
-pub fn set_user_context(context: UserContext) {
-    percpu::set_user_context(context);
-}
-
-/// The user RSP `linux_syscall_entry` saved for the in-progress syscall. Read
-/// from the task's own return stack, so a task that blocked inside the syscall
-/// cannot observe another task's snapshot.
-pub fn saved_user_rsp() -> u64 {
-    // Safety: we are inside the syscall, on this CPU's syscall stack (read
-    // through `%gs`; only this CPU touches its area).
-    unsafe { *((syscall_stack() as *const u64).offset(-1)) }
-}
-
-/// Saved user registers `linux_syscall_entry` will reload before `sysretq`,
-/// by slot. The order mirrors the pushes: r15, r14, r13, r12, rbp, rbx, rdi,
-/// rsi, rdx, r8, r9, r10. `rt_sigreturn` writes every slot.
-pub fn set_saved_register(slot: usize, value: u64) {
-    debug_assert!(slot < 12);
-    // Safety: the pushes sit at fixed offsets below the kernel stack top,
-    // and we are inside the syscall on this task's stack.
-    unsafe {
-        let top = syscall_stack() as *mut u64;
-        *top.offset(-4 - slot as isize) = value;
+    pub(super) fn from_context(ctx: &UserContext) -> Self {
+        EntrySnapshot {
+            rip: ctx.rip,
+            rflags: ctx.rflags,
+            rsp: ctx.rsp,
+            rbx: ctx.rbx,
+            rbp: ctx.rbp,
+            r12: ctx.r12,
+            r13: ctx.r13,
+            r14: ctx.r14,
+            r15: ctx.r15,
+            rdi: ctx.rdi,
+            rsi: ctx.rsi,
+            rdx: ctx.rdx,
+            r8: ctx.r8,
+            r9: ctx.r9,
+            r10: ctx.r10,
+        }
     }
 }
 
+/// The registers at this CPU's last `syscall` entry, as a context (`clone`
+/// and `fork` start the child from them).
+pub fn user_context() -> UserContext {
+    percpu::user_context().to_context()
+}
+
 /// Qwords `linux_syscall_entry` pushes onto the kernel stack before the call:
-/// user RSP, RFLAGS, RIP, 12 registers (see [`set_saved_register`]), then the
-/// full-return flag and the user RCX and R11 it carries ([`set_full_return`]).
+/// user RSP, RFLAGS, RIP, 12 registers, then the full-return flag and the user
+/// RCX and R11 it carries ([`SyscallFrame`], [`set_syscall_context`]).
 pub const ENTRY_PUSHED_QWORDS: u64 = 18;
 /// Padding the stub inserts so `rsp` is 16-aligned at `call linux_dispatch`
 /// (the SysV ABI; optimised code uses aligned SSE stores on its frame). The
@@ -146,7 +197,7 @@ macro_rules! entry_body {
         push r8
         push r9
         push r10
-        /* Full-return slots (`set_full_return`): flag, user rcx, user r11.
+        /* Full-return slots (`set_syscall_context`): flag, user rcx, user r11.
            `syscall` and `sysretq` make rcx and r11 hold the resume RIP and
            RFLAGS, so a context whose rcx/r11 are anything else (an
            `rt_sigreturn` into code interrupted by a signal) must leave
@@ -315,7 +366,7 @@ extern "C" {
 /// state).
 #[cfg(lazyos_tests)]
 pub fn probe_entry(nr: u64, r9: u64, stack_top: u64) -> (u64, u64) {
-    let context = user_context();
+    let context = percpu::user_context();
     let syscall = &percpu::current().syscall;
     let stack = syscall.stack.load(Ordering::Relaxed);
     let user_rsp = syscall.saved_user_rsp.load(Ordering::Relaxed);
@@ -332,7 +383,7 @@ pub fn probe_entry(nr: u64, r9: u64, stack_top: u64) -> (u64, u64) {
     let syscall = &percpu::current().syscall;
     syscall.stack.store(stack, Ordering::Relaxed);
     syscall.saved_user_rsp.store(user_rsp, Ordering::Relaxed);
-    set_user_context(context);
+    percpu::set_user_context(context);
     // SAFETY: statics the probe's asm wrote, single-CPU, interrupts off.
     unsafe { (PROBE_RSP, PROBE_A6) }
 }
@@ -376,41 +427,6 @@ pub fn set_kernel_stack(top: u64) {
 }
 
 /// The kernel stack top this CPU's Linux `syscall` entry switched to.
-fn syscall_stack() -> u64 {
+pub(super) fn syscall_stack() -> u64 {
     percpu::current().syscall.stack.load(Ordering::Relaxed)
-}
-
-/// Make the in-progress syscall return through `iretq` with `rcx` and `r11`
-/// set to the given values, instead of `sysretq` (which loads them with the
-/// resume RIP and RFLAGS). `rt_sigreturn` needs this: the interrupted code's
-/// `rcx` and `r11` are live registers like any other. The entry stub clears
-/// the flag on every syscall.
-pub fn set_full_return(rcx: u64, r11: u64) {
-    // Safety: the three slots sit at fixed offsets below the saved registers
-    // (see `ENTRY_PUSHED_QWORDS`), on this task's stack.
-    unsafe {
-        let top = syscall_stack() as *mut u64;
-        *top.offset(-4 - 12) = 1;
-        *top.offset(-4 - 13) = rcx;
-        *top.offset(-4 - 14) = r11;
-    }
-}
-
-/// Rewrite the return context of the in-progress syscall. `execve` uses this to
-/// make `sysretq` resume at a fresh program's entry point instead of returning
-/// to the caller: the entry stub pushed `[user_rsp, rflags, rip]` just below the
-/// current kernel-stack top.
-pub fn set_user_return(rip: u64, rsp: u64, rflags: u64) {
-    // Safety: we are inside the syscall, on this task's stack.
-    unsafe {
-        let top = syscall_stack() as *mut u64;
-        *top.offset(-3) = rip;
-        *top.offset(-2) = rflags;
-        *top.offset(-1) = rsp;
-    }
-    let mut context = percpu::user_context();
-    context.rip = rip;
-    context.rsp = rsp;
-    context.rflags = rflags;
-    percpu::set_user_context(context);
 }

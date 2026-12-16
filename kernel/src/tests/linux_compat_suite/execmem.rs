@@ -313,21 +313,13 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
             },
         )
         .map_err(|e| format!("set_action: {e:?}"))?;
-        let stack = UserStack::new()?;
-        let mut frame = alloc::vec![0u64; signal::FAULT_RIP_INDEX + 5];
-        frame[15] = error;
-        frame[signal::FAULT_RIP_INDEX] = 0x0040_1234;
-        frame[signal::FAULT_RIP_INDEX + 1] = 0x23;
-        frame[signal::FAULT_RIP_INDEX + 2] = 0x202;
-        frame[signal::FAULT_RIP_INDEX + 3] = stack.top() - 0x100;
-        frame[signal::FAULT_RIP_INDEX + 4] = 0x1b;
+        let (mut frame, _stack) = crate::tests::x86::exception_frame::page_fault_frame(error)?;
+        let trap = crate::tests::x86::exception_frame::trap_frame(
+            signal::Exception::GeneralProtection,
+            &mut frame,
+        );
         check!(
-            signal::deliver_fault(
-                frame.as_mut_ptr() as u64,
-                signal::FAULT_RIP_INDEX,
-                addr,
-                error
-            ),
+            signal::deliver_fault(trap, addr, error),
             "{what}: the SIGSEGV handler was not entered"
         );
         let info = signal::harness::recorded_info(signal::SIGSEGV).ok_or("no signal state")?;

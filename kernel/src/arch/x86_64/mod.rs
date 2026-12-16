@@ -6,9 +6,11 @@ pub mod aspace;
 pub mod cpu;
 pub mod cpufreq;
 pub mod event_timer;
+pub mod exec;
 pub mod fault;
 pub mod fault_report;
 pub mod fault_storm;
+pub mod fpu;
 pub mod gdt;
 pub mod gsgate;
 mod hwrand;
@@ -22,6 +24,7 @@ pub mod kernel_fault_report;
 pub mod lapic;
 pub mod layout;
 pub mod linux;
+mod linux_frame;
 pub mod msi_stubs;
 pub mod msr;
 pub mod nmi;
@@ -29,6 +32,7 @@ pub mod pagewalk;
 pub mod percpu;
 #[cfg(lazyos_tests)]
 pub mod probe;
+mod segs;
 
 pub mod smp;
 pub mod spurious_fault;
@@ -37,6 +41,8 @@ pub mod tick_timer;
 pub mod time;
 pub mod timer;
 pub mod timer_cal;
+pub mod tls;
+pub mod trap;
 mod window_tick;
 
 /// Initialise interrupt hardware and load the IDT.

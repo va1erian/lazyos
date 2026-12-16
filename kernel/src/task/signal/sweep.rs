@@ -60,7 +60,7 @@ const NO_FINISH: SweepFinish = SweepFinish {
 /// its own pending set and its process's shared one, less what it blocks.
 ///
 /// # Safety
-/// `tasks` must be the live task table; each `Task::rsp` must point at an
+/// `tasks` must be the live task table; each `Task::frame` must point at an
 /// interrupt frame (the scheduler stores exactly that).
 pub unsafe fn sweep(
     tasks: &mut [Option<Task>; MAX_TASKS],
@@ -155,7 +155,7 @@ pub fn deliver_on_resume(slot: usize) -> Option<SweepFinish> {
         return None;
     }
     // SAFETY: `tasks` is the live table and the scheduler stores an interrupt
-    // frame in every `Task::rsp`.
+    // frame in every `Task::frame`.
     unsafe { sweep_slot(&mut tasks, slot, active) }
 }
 
@@ -182,11 +182,12 @@ unsafe fn sweep_slot(
         if task.state != TaskState::Runnable {
             return None;
         }
-        (task.aspace, task.kind, task.rsp)
+        (task.aspace, task.kind, task.frame)
     };
     // Only a frame saved from ring 3 can take a user handler; a task parked
     // inside the kernel (woken wait) is delivered by its syscall return.
-    if !frame_is_user(rsp, FRAME_RIP_INDEX) {
+    // SAFETY: `rsp` is the `Task::frame` of a slot not running elsewhere, read under the table.
+    if !unsafe { saved_frame(rsp) }.user_mode() {
         return None;
     }
     while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
@@ -273,13 +274,13 @@ unsafe fn frame_waits_for_file(
     rsp: u64,
     flags: u64,
 ) -> bool {
-    // SAFETY: `rsp` is a saved interrupt frame (this function's contract).
-    let regs = unsafe { regs_from_frame(rsp, FRAME_RIP_INDEX) };
+    // SAFETY: `rsp` is the `Task::frame` of a slot not running elsewhere, read under the table.
+    let regs = unsafe { saved_frame(rsp) }.user_context();
     let (altstack, on_altstack) = with_thread(slot, |thread| (thread.altstack, thread.on_altstack));
     let top = if flags & SA_ONSTACK != 0 && altstack.enabled && !on_altstack {
         harden::altstack_top(altstack.sp, altstack.size)
     } else {
-        Some(regs.rsp)
+        Some(regs.sp())
     };
     let Some(top) = top else {
         return false;
@@ -319,20 +320,18 @@ unsafe fn enter_handler(
     sig: u8,
 ) -> Option<SweepFinish> {
     let armed = arm_handler(aspace, slot, sig)?;
-    let mut regs = regs_from_frame(rsp, FRAME_RIP_INDEX);
+    // SAFETY: `rsp` is the `Task::frame` of a slot not running elsewhere, read under the table.
+    let frame = unsafe { saved_frame(rsp) };
+    let mut regs = frame.user_context();
     let Some(result) = prepare_handler(&regs, sig, &armed, kind != Kind::Linux, slot) else {
         // No frame can be built: end the task like an unhandled `SIGSEGV`.
         return finish(tasks, slot, 128 + SIGSEGV as u64);
     };
-    trace::record_signal(slot, sig, trace::Via::TimerSweep, regs.rip, regs.rsp);
-    regs.rip = result.rip;
-    regs.rsp = result.rsp;
-    regs.rdi = sig as u64;
-    if kind == Kind::Linux && armed.flags & SA_SIGINFO != 0 {
-        regs.rsi = result.info;
-        regs.rdx = result.ucontext;
-    }
-    apply_regs_to_frame(rsp, &regs, FRAME_RIP_INDEX);
+    trace::record_signal(slot, sig, trace::Via::TimerSweep, regs.pc(), regs.sp());
+    let siginfo = kind == Kind::Linux && armed.flags & SA_SIGINFO != 0;
+    let rest = siginfo.then_some((result.info, result.ucontext));
+    regs.enter_handler(result.pc, result.sp, sig as u64, rest);
+    frame.set_user_context(&regs);
     None
 }
 

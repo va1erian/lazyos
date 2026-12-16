@@ -131,7 +131,10 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
     trace::clear(index);
 
     let top = stack.top();
-    let rsp = build_user_frame(top, start.entry, user_process::USER_STACK_TOP - 16);
+    // SAFETY: `top` is the new slot's own kernel stack, which no task runs on.
+    let rsp = unsafe {
+        crate::arch::exec::new_context(top, start.entry, user_process::USER_STACK_TOP - 16)
+    };
     let class = PriorityClass::Normal;
     let pass = virtual_now(&tasks);
 
@@ -161,7 +164,7 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
         aspace,
         kstack_top: top,
         kstack: Some(stack),
-        rsp,
+        frame: rsp,
         state: TaskState::Runnable,
         class,
         weight: class.default_weight(),
@@ -174,7 +177,7 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
         sid,
         exit_status: 0,
         heap_break: start.heap,
-        fs_base: 0,
+        tls: 0,
         fds,
         cwd: None,
         linux: LinuxExtras::default(),
@@ -191,22 +194,16 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
 /// Create a Linux thread that shares the current task's address space.
 ///
 /// The child resumes at the caller's `syscall` return address with `rax = 0`,
-/// on its own user stack (`user_rsp`) and its own `%fs` TLS (`fs_base`), as
+/// on its own user stack (`user_rsp`) and its own `%fs` TLS (`tls`), as
 /// `clone(CLONE_VM | ...)` requires.
 #[allow(dead_code)] // the kernel tests' thread factory; `clone` uses the sharing form
 pub fn spawn_thread(
     name: &'static str,
     user_rsp: u64,
-    fs_base: u64,
+    tls: u64,
     clear_child_tid: u64,
 ) -> Result<usize, &'static str> {
-    spawn_thread_sharing(
-        name,
-        user_rsp,
-        fs_base,
-        clear_child_tid,
-        ThreadShare::default(),
-    )
+    spawn_thread_sharing(name, user_rsp, tls, clear_child_tid, ThreadShare::default())
 }
 
 /// [`spawn_thread`] with the `clone` sharing flags: `share.files` makes the
@@ -216,14 +213,14 @@ pub fn spawn_thread(
 pub fn spawn_thread_sharing(
     name: &'static str,
     user_rsp: u64,
-    fs_base: u64,
+    tls: u64,
     clear_child_tid: u64,
     share: ThreadShare,
 ) -> Result<usize, &'static str> {
     // A non-canonical `%fs` base would fault on `wrmsr` in the context-switch
     // path (task/mod.rs context switch), which cannot return an error; refuse
     // it here so the infallible MSR write is safe by construction (issue #222).
-    if !valid_fs_base(fs_base) {
+    if !valid_tls(tls) {
         return Err("non-canonical user fs base");
     }
     let mut tasks = TASKS.lock();
@@ -259,7 +256,8 @@ pub fn spawn_thread_sharing(
     let context = crate::arch::linux::user_context();
 
     let top = stack.top();
-    let rsp = build_thread_frame(top, &context, user_rsp);
+    // SAFETY: `top` is the new slot's own kernel stack, which no task runs on.
+    let rsp = unsafe { crate::arch::exec::new_thread_context(top, &context, user_rsp) };
     let pass = virtual_now(&tasks);
 
     // A thread runs with its creator's credentials, not the slot's leftovers.
@@ -277,7 +275,7 @@ pub fn spawn_thread_sharing(
         aspace,
         kstack_top: top,
         kstack: Some(stack),
-        rsp,
+        frame: rsp,
         state: TaskState::Runnable,
         class,
         weight,
@@ -290,7 +288,7 @@ pub fn spawn_thread_sharing(
         sid,
         exit_status: 0,
         heap_break: 0,
-        fs_base,
+        tls,
         fds,
         cwd,
         linux,
@@ -303,7 +301,7 @@ pub fn spawn_thread_sharing(
     // The creator's data segment selectors, as a fork or a thread has them
     // (not the kernel task's: kernel selectors are no user task's).
     if current() != KERNEL_TASK {
-        super::segs::save(index);
+        crate::arch::exec::inherit_cpu_state(index);
     }
     super::kick::place(&tasks, index);
     Ok(index)
@@ -342,7 +340,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     let (index, stack) = kstack::claim_slot(&tasks).map_err(kstack::ClaimError::message)?;
     let parent = tasks[parent_index].as_ref().ok_or("no parent task")?;
     let aspace = parent.aspace;
-    let fs_base = parent.fs_base;
+    let tls = parent.tls;
     // `fork` inherits the parent's process group and session. Forking *from
     // the kernel task* (only the test harness does) starts a fresh leader:
     // init has no session of its own to hand down.
@@ -386,7 +384,10 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     }
     .ok_or("out of memory (fork)")?;
     let top = stack.top();
-    let rsp = build_thread_frame(top, &context, user_rsp.unwrap_or(context.rsp));
+    // SAFETY: as in `spawn_thread_sharing`.
+    let rsp = unsafe {
+        crate::arch::exec::new_thread_context(top, &context, user_rsp.unwrap_or(context.sp()))
+    };
 
     // `fork`/`vfork` children inherit the parent's credentials; the slot may
     // still hold a dead task's (possibly root) identity.
@@ -400,7 +401,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
         aspace: child,
         kstack_top: top,
         kstack: Some(stack),
-        rsp,
+        frame: rsp,
         state: TaskState::Runnable,
         class,
         weight,
@@ -413,7 +414,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
         sid,
         exit_status: 0,
         heap_break: 0,
-        fs_base,
+        tls,
         fds,
         cwd,
         linux,
@@ -426,7 +427,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     // The creator's data segment selectors, as a fork or a thread has them
     // (not the kernel task's: kernel selectors are no user task's).
     if current() != KERNEL_TASK {
-        super::segs::save(index);
+        crate::arch::exec::inherit_cpu_state(index);
     }
     super::kick::place(&tasks, index);
     // POSIX `fork` inherits dispositions, the calling thread's blocked mask
@@ -442,56 +443,4 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
         });
     }
     Ok(index)
-}
-
-/// Lay out a thread's first ring-3 frame from the parent's saved user context:
-/// same registers (but `rax = 0`, the child's return from `clone`), same RIP,
-/// and the child's own stack pointer.
-pub(super) fn build_thread_frame(
-    kstack_top: u64,
-    ctx: &crate::arch::linux::UserContext,
-    user_rsp: u64,
-) -> u64 {
-    let selectors = gdt::selectors();
-    // Register order must match `timer_isr`'s pop order (r15 .. rax).
-    let regs = [
-        ctx.r15, ctx.r14, ctx.r13, ctx.r12, ctx.rflags, ctx.r10, ctx.r9, ctx.r8, ctx.rbp, ctx.rdi,
-        ctx.rsi, ctx.rdx, ctx.rip, ctx.rbx, 0, // rax: the child sees clone() return 0
-    ];
-    let base = kstack_top - FRAME_WORDS * 8;
-    // Safety: writing within this task's kernel stack.
-    unsafe {
-        let frame = base as *mut u64;
-        for (i, value) in regs.iter().enumerate() {
-            core::ptr::write_volatile(frame.add(i), *value);
-        }
-        core::ptr::write_volatile(frame.add(15), ctx.rip); // RIP (after syscall)
-        core::ptr::write_volatile(frame.add(16), selectors.user_code as u64); // CS
-        core::ptr::write_volatile(frame.add(17), ctx.rflags | 0x200); // RFLAGS (IF set)
-        core::ptr::write_volatile(frame.add(18), user_rsp); // RSP
-        core::ptr::write_volatile(frame.add(19), selectors.user_data as u64); // SS
-    }
-    base
-}
-
-/// Lay out a fresh ring-3 entry frame on a kernel stack and return its RSP.
-///
-/// Layout (low to high) matches `timer_isr`'s pop order: 15 general registers,
-/// then RIP, CS, RFLAGS, RSP, SS.
-pub(super) fn build_user_frame(kstack_top: u64, entry: u64, user_rsp: u64) -> u64 {
-    let selectors = gdt::selectors();
-    let base = kstack_top - FRAME_WORDS * 8;
-    // Safety: writing within this task's kernel stack.
-    unsafe {
-        let frame = base as *mut u64;
-        for i in 0..15 {
-            core::ptr::write_volatile(frame.add(i), 0); // general registers
-        }
-        core::ptr::write_volatile(frame.add(15), entry); // RIP
-        core::ptr::write_volatile(frame.add(16), selectors.user_code as u64); // CS
-        core::ptr::write_volatile(frame.add(17), 0x202); // RFLAGS (IF set)
-        core::ptr::write_volatile(frame.add(18), user_rsp); // RSP
-        core::ptr::write_volatile(frame.add(19), selectors.user_data as u64); // SS
-    }
-    base
 }

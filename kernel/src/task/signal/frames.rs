@@ -1,16 +1,12 @@
-//! Linux/native signal frame layout, building and parsing, and interrupt-frame register helpers.
+//! Linux/native signal frame layout, building and parsing, and `saved_frame`
+//! (a task's saved frame as an `arch::trap::TrapFrame`).
 
 use super::*;
+use crate::arch::trap::TrapFrame;
 
 // ---------------------------------------------------------------------------
 // Linux signal frames (`struct rt_sigframe`)
 // ---------------------------------------------------------------------------
-
-/// Frame word indices for the timer/syscall interrupt frame, after the 15
-/// general registers: RIP, CS, RFLAGS, RSP, SS.
-pub const FRAME_RIP_INDEX: usize = 15;
-/// A page fault frame carries the CPU error code before RIP.
-pub const FAULT_RIP_INDEX: usize = 16;
 
 /// Size of the frame we build on the user stack: `pretcode` (8) + `ucontext_t`
 /// (304) + `siginfo_t` (128), rounded up with slack.
@@ -62,9 +58,9 @@ pub(crate) mod lf {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameResult {
     /// Entry point the task resumes at.
-    pub rip: u64,
+    pub pc: u64,
     /// Stack pointer the handler runs with (points at `pretcode`).
-    pub rsp: u64,
+    pub sp: u64,
     /// Address of the `siginfo_t` passed to an `SA_SIGINFO` handler.
     pub info: u64,
     /// Address of the `ucontext_t` passed to an `SA_SIGINFO` handler.
@@ -129,7 +125,7 @@ pub(super) fn fp_state_below(stack_top: u64) -> Option<u64> {
 #[allow(clippy::too_many_arguments)] // each field is independently meaningful ABI-frame state
 pub fn build_linux_frame(
     stack_top: u64,
-    regs: &UserRegs,
+    regs: &UserContext,
     sig: u8,
     handler: u64,
     flags: u64,
@@ -138,7 +134,7 @@ pub fn build_linux_frame(
     saved_mask: u64,
     info: &SigInfo,
 ) -> Option<FrameResult> {
-    let fp = crate::task::fpu::capture(current());
+    let fp = crate::arch::fpu::capture(current());
     build_linux_frame_fp(
         stack_top, regs, sig, handler, flags, restorer, mask, saved_mask, info, &fp,
     )
@@ -150,7 +146,7 @@ pub fn build_linux_frame(
 #[allow(clippy::too_many_arguments)] // each field is independently meaningful ABI-frame state
 pub fn build_linux_frame_fp(
     stack_top: u64,
-    regs: &UserRegs,
+    regs: &UserContext,
     sig: u8,
     handler: u64,
     flags: u64,
@@ -158,7 +154,7 @@ pub fn build_linux_frame_fp(
     mask: u64,
     saved_mask: u64,
     info: &SigInfo,
-    fp: &crate::task::fpu::FpuImage,
+    fp: &crate::arch::fpu::FpState,
 ) -> Option<FrameResult> {
     let fp_addr = fp_state_below(stack_top)?;
     let frame = frame_base(stack_top)?;
@@ -227,8 +223,8 @@ pub fn build_linux_frame_fp(
     // Default/Ignore disposition), so `handler` is a real user address.
     let _ = (flags, SIG_DFL, SIG_IGN);
     Some(FrameResult {
-        rip: handler,
-        rsp: frame,
+        pc: handler,
+        sp: frame,
         info: si,
         ucontext: frame + lf::UC_FLAGS,
     })
@@ -243,7 +239,7 @@ pub(super) const NATIVE_FRAME_SIZE: u64 = NATIVE_FRAME_WORDS * 8;
 /// The handler starts with RSP pointing at `old_rip`, so a bare `ret` returns
 /// to the interrupted instruction (register state is not restored; native
 /// programs have no restorer yet).
-pub fn build_native_frame(stack_top: u64, regs: &UserRegs, sig: u8) -> Option<FrameResult> {
+pub fn build_native_frame(stack_top: u64, regs: &UserContext, sig: u8) -> Option<FrameResult> {
     // `old_rip` is the return address a bare `ret` pops: align as for `call`.
     let frame = harden::handler_frame_below(stack_top, RED_ZONE + NATIVE_FRAME_SIZE)?;
     write_u64(frame, regs.rip);
@@ -258,8 +254,8 @@ pub fn build_native_frame(stack_top: u64, regs: &UserRegs, sig: u8) -> Option<Fr
         write_u64(frame + 32 + i as u64 * 8, *value);
     }
     Some(FrameResult {
-        rip: 0, // filled by the caller with the handler address
-        rsp: frame,
+        pc: 0, // filled by the caller with the handler address
+        sp: frame,
         info: 0,
         ucontext: 0,
     })
@@ -268,12 +264,12 @@ pub fn build_native_frame(stack_top: u64, regs: &UserRegs, sig: u8) -> Option<Fr
 /// Parse a native frame back, as a native sigreturn would. Used by the
 /// in-kernel round-trip test until a native `sigreturn` syscall exists.
 #[allow(dead_code)]
-pub fn parse_native_frame(frame: u64) -> (UserRegs, u8) {
-    let mut regs = UserRegs {
+pub fn parse_native_frame(frame: u64) -> (UserContext, u8) {
+    let mut regs = UserContext {
         rip: read_u64(frame),
         rsp: read_u64(frame + 8),
         rflags: read_u64(frame + 16),
-        ..UserRegs::default()
+        ..UserContext::default()
     };
     let gp = [
         &mut regs.r15,
@@ -299,103 +295,19 @@ pub fn parse_native_frame(frame: u64) -> (UserRegs, u8) {
 }
 
 // ---------------------------------------------------------------------------
-// Saved user frame access (timer and page-fault layouts)
+// Saved task frames
 // ---------------------------------------------------------------------------
 
-pub(super) fn frame_word(rsp: u64, index: usize) -> u64 {
-    // Safety: `rsp` points at an interrupt frame the kernel saved.
-    unsafe { crate::task::sys::frame_word(rsp, index) }
-}
-
-pub(super) fn put_frame_word(rsp: u64, index: usize, value: u64) {
-    // Safety: `rsp` points at an interrupt frame the kernel saved.
-    unsafe { crate::task::sys::put_frame_word(rsp, index, value) };
-}
-
-/// Read a saved interrupt frame into a register context. `rip_index` is 15 for
-/// timer/syscall frames and 16 for a page fault (whose error code sits first).
-pub(crate) unsafe fn regs_from_frame(rsp: u64, rip_index: usize) -> UserRegs {
-    UserRegs {
-        r15: frame_word(rsp, 0),
-        r14: frame_word(rsp, 1),
-        r13: frame_word(rsp, 2),
-        r12: frame_word(rsp, 3),
-        r11: frame_word(rsp, 4),
-        r10: frame_word(rsp, 5),
-        r9: frame_word(rsp, 6),
-        r8: frame_word(rsp, 7),
-        rbp: frame_word(rsp, 8),
-        rdi: frame_word(rsp, 9),
-        rsi: frame_word(rsp, 10),
-        rdx: frame_word(rsp, 11),
-        rcx: frame_word(rsp, 12),
-        rbx: frame_word(rsp, 13),
-        rax: frame_word(rsp, 14),
-        rip: frame_word(rsp, rip_index),
-        rsp: frame_word(rsp, rip_index + 3),
-        rflags: frame_word(rsp, rip_index + 2),
-    }
-}
-
-/// Rewrite a saved interrupt frame in place; the inverse of [`regs_from_frame`].
-pub(crate) unsafe fn apply_regs_to_frame(rsp: u64, regs: &UserRegs, rip_index: usize) {
-    let gp = [
-        regs.r15, regs.r14, regs.r13, regs.r12, regs.r11, regs.r10, regs.r9, regs.r8, regs.rbp,
-        regs.rdi, regs.rsi, regs.rdx, regs.rcx, regs.rbx, regs.rax,
-    ];
-    for (i, value) in gp.iter().enumerate() {
-        put_frame_word(rsp, i, *value);
-    }
-    put_frame_word(rsp, rip_index, regs.rip);
-    put_frame_word(rsp, rip_index + 2, regs.rflags);
-    put_frame_word(rsp, rip_index + 3, regs.rsp);
-}
-
-/// The `rip` of the frame a not-running task was switched out with, and
-/// whether it is a ring-3 frame (the task is in user mode) or a kernel one
-/// (it is inside a syscall or a handler, `SCHED:STUCK`).
+/// The frame a switched-out task resumes from: its `Task::frame`, in the
+/// saved layout (`arch::exec`).
 ///
 /// # Safety
 ///
-/// `rsp` must be the saved stack pointer of a task that is not running (the
-/// scheduler's `Task::rsp`), pointing at the frame `task::switch` built: 20
-/// readable words on that task's kernel stack, which nothing writes while the
-/// caller holds the task table with interrupts off.
-pub(crate) unsafe fn saved_rip(rsp: u64) -> (u64, bool) {
-    (
-        frame_word(rsp, FRAME_RIP_INDEX),
-        frame_is_user(rsp, FRAME_RIP_INDEX),
-    )
-}
-
-/// The ring-3 `rip` a task entered the kernel from, and whether the
-/// outermost frame on its kernel stack is a ring-3 one at all.
-///
-/// An interrupt, exception or `int 0x80` from user mode leaves the CPU's
-/// `rip, cs, rflags, rsp, ss` at the very top of the kernel stack; a `syscall`
-/// leaves the entry stub's `rsp, rflags, rip` there (`arch::linux`). A task
-/// that is runnable with a *kernel* frame saved but a ring-3 frame on top was
-/// only interrupted from user mode and is on its way back (an IRQ stub's
-/// `preempt_point` switched it out): not stuck in the kernel.
-///
-/// # Safety
-///
-/// `kstack_top` must be the `kstack_top` of a live task other than the
-/// running one, whose kernel stack has at least 40 readable bytes below it.
-pub(crate) unsafe fn outer_user_frame(kstack_top: u64, linux_syscall: bool) -> (u64, bool) {
-    let word = |back: u64| {
-        // SAFETY: the caller guarantees the top 40 bytes of the stack are mapped.
-        unsafe { core::ptr::read_volatile((kstack_top - back) as *const u64) }
-    };
-    if linux_syscall {
-        // `syscall` stub: user RSP, RFLAGS, RIP pushed in that order.
-        (word(24), true)
-    } else {
-        (word(40), word(32) & 3 == 3)
-    }
-}
-
-/// Whether a saved frame's `CS` says ring 3.
-pub(super) fn frame_is_user(rsp: u64, rip_index: usize) -> bool {
-    frame_word(rsp, rip_index + 1) & 3 == 3
+/// `base` must be a whole frame in that layout that stays put while the
+/// result is used: the `Task::frame` of a task that is not running, read
+/// with the task table held and interrupts off, or the frame a gate just
+/// handed its handler.
+pub(crate) unsafe fn saved_frame(base: u64) -> TrapFrame {
+    // SAFETY: the caller's contract above.
+    unsafe { TrapFrame::saved(base) }
 }

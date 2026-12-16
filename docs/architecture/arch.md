@@ -36,10 +36,13 @@ those two directories is counted by `tools/arch/check_leaks.py`
 | `kernel/src/platform/pc/rtc.rs`, `raw_serial.rs` | The CMOS clock; a lock-free 16550 writer for NMI and panic paths |
 | `kernel/src/platform/pc/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, DSDT (`HW:ACPI:` line) |
 | `kernel/src/arch/x86_64/cpu.rs` | S3: `cpu::local()`, `cpu::id()`, `cpu::area(i)` over the per-CPU areas of `percpu.rs`; FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
-| `kernel/src/task/fpu.rs` | per-task register areas and the `XSAVE`/`FXSAVE` calls the scheduler, spawn and signal code use |
+| `kernel/src/arch/x86_64/fpu.rs` | S7: per-task register areas (`FpState`) and the `XSAVE`/`FXSAVE` calls; the scheduler reaches them through `exec::save_user_state`/`load_user_state`, signal frames through `arch::fpu` |
+| `kernel/src/arch/x86_64/trap/` | S7: `TrapFrame` (the saved frame of every gate, its layout private), `UserContext` (a user register set), `sanitize_flags`, and the native `int 0x80` stub (`native.rs`) |
+| `kernel/src/arch/x86_64/exec/` | S7: first frames (`new_context`, `new_thread_context`, `new_kernel_context`), the timer/yield stubs and `schedule_gate` (`switch.rs`), `switch`, `resume`, and the per-task CPU state the scheduler swaps (`save_user_state`, `load_user_state`, `set_kernel_stack`) |
+| `kernel/src/arch/x86_64/segs.rs`, `tls.rs` | S7: the user's `%fs`/`%gs` selectors per task; the thread pointer (`tls::set`, `IA32_FS_BASE`) |
 | `kernel/src/arch/x86_64/msr.rs` | `IA32_EFER/STAR/LSTAR/FMASK/FS_BASE` read/write wrappers |
-| `kernel/src/arch/x86_64/linux.rs` | `linux_syscall_entry`, `linux_dispatch` plumbing |
-| `kernel/src/process/gate.rs` | Native `int 0x80` stub (`syscall_isr`) and dispatcher |
+| `kernel/src/arch/x86_64/linux.rs`, `linux_frame.rs` | `linux_syscall_entry`, `linux_dispatch` plumbing; the in-progress syscall's frame as a `UserContext` (`syscall_context`, `set_syscall_context`, `set_user_entry`) |
+| `kernel/src/process/gate.rs` | The native dispatcher (`dispatch(&TrapFrame)`): entry and exit work and the routing table |
 | `kernel/src/latency/window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
 | `kernel/src/latency/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
 | `kernel/src/arch/x86_64/time.rs` | S2: the cycle counter (`time::cycles`, the TSC), its calibration, tick catch-up, `missed_ticks`, `monotonic_ns` |
@@ -49,7 +52,7 @@ those two directories is counted by `tools/arch/check_leaks.py`
 | `kernel/src/arch/x86_64/layout.rs` | S5: the x86-64 virtual layout (`PAGE_SIZE`, `USER_TOP`, `SHARED_WINDOW`, `USER_END`, `KERNEL_BASE`, the PML4 indices) and `check_kernel_table`; neutral code reads it as `mem::layout` |
 | `kernel/src/arch/x86_64/addr.rs` | S5: conversions between `mem::PhysAddr` and the `x86_64` crate's, for its paging and `CR3` calls |
 
-**FPU, SSE and AVX state** (`cpu.rs`, `task/fpu.rs`, issues #373, #822).
+**FPU, SSE and AVX state** (`cpu.rs`, `arch/x86_64/fpu.rs`, issues #373, #822).
 `CPUID` reports AVX whatever the OS did, but a VEX instruction raises `#UD`
 until `CR4.OSXSAVE` is set and `XCR0` enables the state, so `cpu::init` does
 that when the CPU has `XSAVE` and `AVX` and its `XSAVE` layout is the standard
@@ -72,7 +75,7 @@ initial (zero); `fork` and threads `XSAVE` the creator's live registers into
 the child's area. Everything runs with interrupts off, and on an SMP kernel
 under the entry lock ([smp.md](smp.md)). Images
 that come from user memory (a signal frame at `rt_sigreturn`) go through
-`FpuImage::sanitize` before they reach `XRSTOR`: MXCSR is masked with the CPU's
+`FpState::sanitize` before they reach `XRSTOR`: MXCSR is masked with the CPU's
 own `MXCSR_MASK` (not the image's), `XSTATE_BV` is cut to `XCR0`, and the
 compaction bit and reserved header words are cleared, since any of them would
 raise `#GP` in ring 0.
@@ -98,12 +101,12 @@ raise `#GP` in ring 0.
 |---|---|---|
 | 8 / 13-21 | exception stubs | a ring-3 fault ends only the faulting process (`user_fault`, `arch/x86_64/fault.rs`); a ring-0 fault logs and `halt()`s |
 | #PF | `page_fault_isr` (naked) | pushes 15 GP regs; `page_fault_dispatch` tries COW, demand-zero, then `SIGSEGV` |
-| 32 | `timer_isr` (naked, `task/switch.rs`) | preemption; bumps `TICKS` |
+| 32 | `timer_isr` (naked, `arch/x86_64/exec/switch.rs`) | preemption; bumps `TICKS` |
 | 33 | keyboard IRQ | pushes scancodes, `on_key` routing |
 | 44 | mouse IRQ | pushes bytes |
 | other PIC lines | device-core stubs (`irq_stubs.rs`) | delivered to claimed device lines (issue #240); the same vectors on the I/O APIC |
 | `0x40..0x60` | MSI stubs (`msi_stubs.rs`) | one per MSI vector (issue #616); local APIC EOI |
-| `0x81` | `yield_isr` (naked, DPL 0, `task/switch.rs`) | voluntary reschedule from `WaitQueue::wait`: no tick, no EOI (issue #338) |
+| `0x81` | `yield_isr` (naked, DPL 0, `arch/x86_64/exec/switch.rs`) | voluntary reschedule from `WaitQueue::wait`: no tick, no EOI (issue #338) |
 | `0x30` | `timer_isr` again | the local APIC timer when it is the tick; `timer::end_of_tick` sends the APIC EOI instead of the 8259 one and re-arms the boot CPU's one-shot/TSC-deadline tick (`tick_timer`) |
 | `0x80` | `syscall_isr` (DPL 3) | native syscalls; saves `rdi/rsi/rdx/r8/r9/r10/rax` |
 | `0xFF` | APIC spurious | no EOI |
@@ -122,14 +125,16 @@ per-task thread pointer, restored on every context switch.
   GS base in ring 0 is the CPU's per-CPU area, never per-task state (tasks
   block inside syscalls and resume elsewhere), and ring 3's own GS base —
   which it can zero by loading a selector — is never trusted.
-- `USER_CONTEXT` snapshots entry registers for `clone`; `set_user_return` and
-  `set_saved_register` let `execve` and signal delivery rewrite the return path.
-- `saved_user_rsp` reads the return stack, not the global snapshot, so a blocked
-  task cannot observe another task's state.
+- The per-CPU `EntrySnapshot` keeps entry registers for `clone`;
+  `set_user_entry` (`execve`) and `set_syscall_context` (signal delivery and
+  `rt_sigreturn`) rewrite the return path.
+- `syscall_context` and `syscall_user_sp` read the task's own kernel-stack
+  frame, not the per-CPU snapshot, so a blocked task cannot observe another
+  task's state.
 
-**Native entry decisions** (`process/gate.rs`)
+**Native entry decisions** (`arch/x86_64/trap/native.rs`, `process/gate.rs`)
 
-- `syscall_dispatch(regs)` sees `rax` = syscall number; `0` exits, 1-5 and 7-35 are
+- `dispatch(&frame)` sees `frame.syscall_nr()` (`rax`); `0` exits, 1-5 and 7-35 are
   dispatched (6, the old command-line spawn, is retired) (see [processes.md](processes.md), [ipc-fabric.md](ipc-fabric.md),
   [display.md](display.md)); unknown numbers return `u64::MAX`.
 - Every user pointer, native or Linux, is validated against the caller's page

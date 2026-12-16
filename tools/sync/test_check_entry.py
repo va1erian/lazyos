@@ -88,13 +88,13 @@ class CheckEntry(unittest.TestCase):
     def test_an_unhooked_callee_fails(self):
         tmp, root = tree(
             {
-                "task/schedule.rs": "pub extern \"C\" fn schedule(rsp: u64) -> u64 {\n"
+                "arch/x86_64/exec/switch.rs": "extern \"C\" fn schedule_gate(rsp: u64) -> u64 {\n"
                 "    // sync::entry::enter(cs, rip) in a comment does not count\n    rsp\n}\n"
             }
         )
         with tmp:
             self.assertIn(
-                "task/schedule.rs: fn schedule does not call sync::entry::enter",
+                "arch/x86_64/exec/switch.rs: fn schedule_gate does not call sync::entry::enter",
                 check_entry.call_problems(root),
             )
 

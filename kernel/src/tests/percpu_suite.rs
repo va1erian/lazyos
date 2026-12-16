@@ -51,7 +51,8 @@ pub fn entry_asm_offsets_match_the_layout() -> Result<(), String> {
     // must be at least that wide, and `gs:[OFF_SYSCALL_STACK]` must not
     // overlap it.
     check!(
-        OFF_USER_CONTEXT + size_of::<crate::arch::linux::UserContext>() <= size_of::<percpu::Cpu>(),
+        OFF_USER_CONTEXT + size_of::<crate::arch::linux::EntrySnapshot>()
+            <= size_of::<percpu::Cpu>(),
         "the user context runs past the area"
     );
     check!(

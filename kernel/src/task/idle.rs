@@ -30,7 +30,6 @@
 //! in the `PERF:` run counts.
 
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use x86_64::instructions::segmentation::{Segment, CS, SS};
 
 use super::{kstack::KernelStack, MAX_TASKS};
 use crate::arch::cpu::{self, MAX_CPUS};
@@ -39,10 +38,6 @@ use crate::arch::cpu::{self, MAX_CPUS};
 pub const TASK_SLOTS: usize = MAX_TASKS - MAX_CPUS;
 /// The idle slot of CPU 0; CPU `i`'s is `FIRST_IDLE_SLOT + i`.
 pub const FIRST_IDLE_SLOT: usize = TASK_SLOTS;
-
-/// Words of the initial frame: 15 general registers, then RIP, CS, RFLAGS,
-/// RSP and SS, the layout `task::switch` restores.
-const FRAME_WORDS: u64 = 20;
 
 /// Per CPU: the saved frame of its idle context.
 static RSP: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(0) }; MAX_CPUS];
@@ -154,22 +149,9 @@ pub(super) fn ensure_here() {
         panic!("idle: no kernel stack for CPU{cpu}");
     };
     let top = stack.top();
-    let base = top - FRAME_WORDS * 8;
-    // SAFETY: `base..top` lies inside the stack just allocated, which
-    // nothing else uses.
-    unsafe {
-        let frame = base as *mut u64;
-        for word in 0..15 {
-            core::ptr::write_volatile(frame.add(word), 0);
-        }
-        core::ptr::write_volatile(frame.add(15), idle_main as *const () as u64);
-        core::ptr::write_volatile(frame.add(16), u64::from(CS::get_reg().0));
-        // IF clear: the loop runs like kernel code and halts through `nap`.
-        core::ptr::write_volatile(frame.add(17), 0x2);
-        // As after a `call`: rsp + 8 is 16-aligned at the function's entry.
-        core::ptr::write_volatile(frame.add(18), top - 8);
-        core::ptr::write_volatile(frame.add(19), u64::from(SS::get_reg().0));
-    }
+    // SAFETY: the top of a kernel stack nothing else uses (the slot is
+    // free, or the stack was just allocated).
+    let base = unsafe { crate::arch::exec::new_kernel_context(top, idle_main as *const () as u64) };
     // The idle context lives as long as its CPU: the stack is never freed.
     core::mem::forget(stack);
     RSP[cpu].store(base, Ordering::Relaxed);
@@ -197,7 +179,7 @@ pub fn start_ap() -> ! {
     // SAFETY: the frame `ensure_here` built at the top of the idle stack,
     // never resumed before; it enters `idle_main` in ring 0 with interrupts
     // off, and this CPU holds the entry lock it runs under.
-    unsafe { super::switch::task_resume_frame(RSP[cpu].load(Ordering::Relaxed)) }
+    unsafe { crate::arch::exec::resume(RSP[cpu].load(Ordering::Relaxed)) }
 }
 
 /// Test hook: hold the APs back (no task, no tick) or let them go again.
@@ -265,8 +247,8 @@ pub mod probe {
 
     pub(super) fn note() {
         LOOPS.fetch_add(1, Ordering::Relaxed);
-        let (frame, _) = x86_64::registers::control::Cr3::read();
-        CR3.store(frame.start_address().as_u64(), Ordering::Relaxed);
+        let root = crate::arch::aspace::active_root();
+        CR3.store(root.as_u64(), Ordering::Relaxed);
         let mark = super::super::oncpu::cpu_of(super::super::KERNEL_TASK);
         KERNEL_MARK.store(mark.map_or(u64::MAX, |cpu| cpu as u64), Ordering::Relaxed);
     }
