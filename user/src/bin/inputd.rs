@@ -202,17 +202,19 @@ fn run() -> Result<(), &'static str> {
             .max(now + 1);
         // Trace lines waiting: only look for work, never park (a `trace=1`
         // debug image), so they drain at the serial port's own pace.
-        let wake = if trace.pending() { now } else { wake };
+        let mut wake = if trace.pending() { now } else { wake };
         // The compositor's private channel too (`shellchan.rs`).
         shell_slot.sync(&mut set, SHELL, hub.shell_endpoint());
         config.watch(&mut set, LAYOUT);
         let mut ready = [Ready::default(); 8];
         let count = match set.wait(&mut ready, Some(wake)) {
             Ok(count) => count,
-            // Never spin on a refused wait: fall back to a timed receive.
+            // Never spin on a refused wait: fall back to a receive timed
+            // like the old poll, so keys on the bus still drain each pass.
             Err(_) => {
                 ready[0] = Ready::default();
                 ready[0].token = SERVER;
+                wake = wake.min(now + BACKLOG_TICKS);
                 1
             }
         };

@@ -204,16 +204,16 @@ impl ThemeFeed {
     pub(super) fn poll(&mut self) -> bool {
         let now = sys::clock();
         let woke = core::mem::take(&mut self.woken);
-        if self.missing() {
-            if now < self.next_connect {
-                return false;
-            }
+        // Drained first, whatever else is missing: a woken subscription left
+        // unread keeps its notification ready and the compositor's park
+        // would return at once until the next connect.
+        let machine = drain(&mut self.watch, woke);
+        let own = drain(&mut self.user_watch, woke);
+        if self.missing() && now >= self.next_connect {
             self.next_connect = now + RETRY_TICKS;
             return self.connect();
         }
-        let machine = drain(&mut self.watch, woke);
-        let own = drain(&mut self.user_watch, woke);
-        if machine || own {
+        if (machine || own) && self.client.is_some() {
             return self.reload();
         }
         false

@@ -21,6 +21,11 @@ use super::{LazyOSBackend, CLIENT_IDLE_NS};
 use crate::park::{self, Item};
 use crate::sys;
 
+thread_local! {
+    /// Whether this thread has traced a refused item.
+    static REFUSAL_TOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// How long a park lasts when a source the loop needs could not join the
 /// set (it is then polled at this rate).
 const REFUSED_PARK_NS: u64 = 10_000_000;
@@ -58,7 +63,10 @@ impl LazyOSBackend {
         let parked = match park::park(&items, Some(deadline)) {
             Ok(parked) => parked,
             // No set: never spin, go on at a slow tick.
-            Err(_) => {
+            Err(code) => {
+                if !REFUSAL_TOLD.replace(true) {
+                    crate::trace::line!(crate::trace::Channel::Ui, "PARK:NOSET errno={code}");
+                }
                 sys::sleep_millis(10);
                 return;
             }
@@ -158,6 +166,14 @@ impl LazyOSBackend {
     /// app watches another with `watch_fd`); anything else is polled for a
     /// while at [`REFUSED_PARK_NS`].
     fn refused(&self, items: &[Item]) {
+        // Once per thread: a refusal (a label that denies `waitset_add`, a
+        // quota) turns into a quiet poll that every session would still pass.
+        if !REFUSAL_TOLD.replace(true) {
+            crate::trace::line!(
+                crate::trace::Channel::Ui,
+                "PARK:REFUSED items={items:?} poll_ns={REFUSED_PARK_NS}"
+            );
+        }
         for item in items {
             match item {
                 Item::Fd(_) => self.watched_fd.set(None),
