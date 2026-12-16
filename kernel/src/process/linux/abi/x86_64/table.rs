@@ -14,6 +14,10 @@ use crate::process::linux::{
 };
 use crate::task;
 
+/// Numbers a neutral handler names: `futex` reports an unknown operation
+/// under its own number (`enosys`).
+pub(crate) const FUTEX: u64 = 202;
+
 /// Run syscall `nr` with the six argument registers (`rdi`, `rsi`, `rdx`,
 /// `r10`, `r8`, `r9`) and return what goes back in `rax`. An unknown number
 /// is noted (`enosys`) and answered `ENOSYS`.
@@ -113,7 +117,7 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         162 => filesys::sys_sync(),
         158 => super::machine::sys_arch_prctl(a1, a2),
         200 => sig::sys_tkill(a1, a2), // tkill(tid, sig)
-        202 => futex::sys_futex(futex::Args {
+        FUTEX => futex::sys_futex(futex::Args {
             uaddr: a1,
             op: a2,
             val: a3,

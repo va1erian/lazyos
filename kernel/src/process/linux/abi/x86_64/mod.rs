@@ -20,4 +20,4 @@ pub(crate) use sigframe::{decode, encode, fpstate_pointer};
 pub(crate) use sigframe::{FRAME_SIZE, MINSIGSTKSZ, RED_ZONE, SIGRETURN_SP_OFFSET};
 pub(in crate::process::linux) use structs::fill_stat;
 pub(crate) use structs::{read_epoll_event, write_epoll_events};
-pub(crate) use table::{dispatch, restartable, send_flags};
+pub(crate) use table::{dispatch, restartable, send_flags, FUTEX};
