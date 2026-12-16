@@ -22,6 +22,9 @@ pub struct FrameResult {
     pub pc: u64,
     /// Stack pointer the handler runs with (points at `pretcode`).
     pub sp: u64,
+    /// Where the handler returns to: the restorer of a Linux frame, the
+    /// interrupted instruction of a native one.
+    pub ret: u64,
     /// Address of the `siginfo_t` passed to an `SA_SIGINFO` handler.
     pub info: u64,
     /// Address of the `ucontext_t` passed to an `SA_SIGINFO` handler.
@@ -142,6 +145,7 @@ pub fn build_linux_frame_fp(
     Some(FrameResult {
         pc: handler,
         sp: frame,
+        ret: restorer,
         info: si,
         ucontext: encoded.ucontext,
     })
@@ -179,6 +183,7 @@ pub fn build_native_frame(stack_top: u64, regs: &UserContext, sig: u8) -> Option
     Some(FrameResult {
         pc: 0, // filled by the caller with the handler address
         sp: frame,
+        ret: regs.pc(),
         info: 0,
         ucontext: 0,
     })

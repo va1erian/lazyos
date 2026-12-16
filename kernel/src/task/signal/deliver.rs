@@ -234,7 +234,7 @@ pub(super) fn apply_action(
             };
             trace::record_signal(slot, sig, trace::Via::SyscallReturn, regs.pc(), regs.sp());
             let rest = (armed.flags & SA_SIGINFO != 0).then_some((result.info, result.ucontext));
-            regs.enter_handler(result.pc, result.sp, sig as u64, rest);
+            regs.enter_handler(result.pc, result.sp, result.ret, sig as u64, rest);
             return true;
         }
     };

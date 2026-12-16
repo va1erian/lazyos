@@ -55,7 +55,13 @@ pub fn context_round_trips_through_a_frame() -> Result<(), String> {
     check!(frame.sp() == 0x0050_0000, "sp {:#x}", frame.sp());
     let mut ctx = frame.user_context();
     check!(ctx.ret() == 0 && ctx.arg(0) == 0, "registers not zero");
-    ctx.enter_handler(0x0040_2000, 0x0050_1000, 7, Some((0x1234, 0x5678)));
+    ctx.enter_handler(
+        0x0040_2000,
+        0x0050_1000,
+        0x0040_3000,
+        7,
+        Some((0x1234, 0x5678)),
+    );
     ctx.set_ret(0x99);
     frame.set_user_context(&ctx);
     let back = frame.user_context();
@@ -82,7 +88,7 @@ pub fn context_round_trips_through_a_frame() -> Result<(), String> {
 pub fn thread_and_kernel_contexts() -> Result<(), String> {
     let (_words, top) = stack();
     let mut creator = UserContext::default();
-    creator.enter_handler(0x0040_3000, 0x0050_2000, 1, Some((2, 3)));
+    creator.enter_handler(0x0040_3000, 0x0050_2000, 0x0040_4000, 1, Some((2, 3)));
     creator.set_ret(0x55);
     // SAFETY: as in `context_round_trips_through_a_frame`.
     let base = unsafe { exec::new_thread_context(top, &creator, 0x0050_4000) };

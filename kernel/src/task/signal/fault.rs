@@ -126,7 +126,7 @@ fn deliver(frame: TrapFrame, sig: u8, info: SigInfo) -> bool {
         regs.sp(),
     );
     let rest = (!native && armed.flags & SA_SIGINFO != 0).then_some((result.info, result.ucontext));
-    regs.enter_handler(result.pc, result.sp, sig as u64, rest);
+    regs.enter_handler(result.pc, result.sp, result.ret, sig as u64, rest);
     frame.set_user_context(&regs);
     true
 }

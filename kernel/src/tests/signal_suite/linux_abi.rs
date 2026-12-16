@@ -48,6 +48,11 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     )
     .ok_or("frame does not fit the stack")?;
     check!(result.pc == 0x0040_2000, "handler pc is {:#x}", result.pc);
+    check!(
+        result.ret == 0x0040_3000,
+        "handler returns to {:#x}",
+        result.ret
+    );
     // The handler is entered as if by `call`.
     check!(
         call_aligned(result.sp),
@@ -110,6 +115,12 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
         "native frame signal is {native_sig}"
     );
     check!(native_regs == regs, "native frame lost registers");
+    check!(
+        native.ret == regs.pc(),
+        "a native handler returns to {:#x}, not the interrupted {:#x}",
+        native.ret,
+        regs.pc()
+    );
     signal::harness::reset();
     Ok(())
 }

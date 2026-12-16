@@ -177,9 +177,21 @@ impl UserContext {
     /// Enter a signal handler: resume at `pc` on the stack `sp` with the
     /// handler's three arguments (`sig`, `siginfo *`, `ucontext *`; a
     /// native handler takes only the first). `rest` is `None` to leave the
-    /// second and third argument registers as they were.
+    /// second and third argument registers as they were. `ret` is where the
+    /// handler returns to (the restorer, or the interrupted instruction for
+    /// a native frame); a CPU that returns through a link register puts it
+    /// there. x86-64 ignores it: `ret` pops the return address from the
+    /// stack, and the frame already holds it at `sp` (`pretcode`, `old_rip`).
     #[inline]
-    pub fn enter_handler(&mut self, pc: u64, sp: u64, sig: u64, rest: Option<(u64, u64)>) {
+    pub fn enter_handler(
+        &mut self,
+        pc: u64,
+        sp: u64,
+        ret: u64,
+        sig: u64,
+        rest: Option<(u64, u64)>,
+    ) {
+        let _ = ret;
         self.rip = pc;
         self.rsp = sp;
         self.rdi = sig;
