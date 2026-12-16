@@ -419,7 +419,7 @@ fn resolve_page_fault(rsp: u64) -> u64 {
         // there (a kernel-mode fault must never have its frame rewritten to
         // jump into user code); everything else is contained below.
         if crate::arch::fault::from_user(saved_cs)
-            && crate::task::signal::deliver_fault(frame, fault.as_u64(), raw_error)
+            && crate::task::signal::deliver_fault(frame, what)
         {
             return handled(Path::Signal);
         }

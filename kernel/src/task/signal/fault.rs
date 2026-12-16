@@ -12,6 +12,7 @@ use super::{
     SI_KERNEL, TASKS,
 };
 use crate::arch::trap::TrapFrame;
+use crate::mem::aspace::Fault;
 
 /// The exceptions [`deliver_exception`] can turn into a signal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,31 +49,31 @@ impl Exception {
 /// address is mapped but the access is not allowed, `SEGV_MAPERR` when
 /// nothing is mapped there.
 ///
-/// The CPU's P bit (`PROTECTION_VIOLATION`) says a present page refused the
-/// access: a store to a read-only page, or an instruction fetch from an NX
+/// A fault on a `present` page says its protection refused the access: a
+/// store to a read-only page, or an instruction fetch from a no-execute
 /// page, which is how a W^X flip shows up. A not-present fault inside a VMA
 /// (a `PROT_NONE` range, a store to a read-only demand-zero range) is also an
-/// access error; only an address no VMA covers is a map error. The write bit
-/// says nothing about which: a store to an unmapped page is `SEGV_MAPERR`.
-pub fn segv_code(error: u64, in_vma: bool) -> i32 {
-    const PROTECTION_VIOLATION: u64 = 1;
-    if error & PROTECTION_VIOLATION != 0 || in_vma {
+/// access error; only an address no VMA covers is a map error. Whether the
+/// access was a store says nothing about which: a store to an unmapped page
+/// is `SEGV_MAPERR`.
+pub fn segv_code(present: bool, in_vma: bool) -> i32 {
+    if present || in_vma {
         SEGV_ACCERR
     } else {
         SEGV_MAPERR
     }
 }
 
-/// Deliver `SIGSEGV` for a page fault that COW/demand-zero could not resolve.
-/// Returns true when a handler was entered: the caller resumes the faulting
-/// task at the handler instead of ending it.
-pub fn deliver_fault(frame: TrapFrame, fault_addr: u64, error: u64) -> bool {
+/// Deliver `SIGSEGV` for a page fault that COW/demand-zero could not resolve,
+/// as the backend decoded it. Returns true when a handler was entered: the
+/// caller resumes the faulting task at the handler instead of ending it.
+pub fn deliver_fault(frame: TrapFrame, fault: Fault) -> bool {
     let in_vma = current_info()
-        .is_some_and(|(_, aspace)| crate::mem::vma::find(aspace, fault_addr).is_some());
+        .is_some_and(|(_, aspace)| crate::mem::vma::find(aspace, fault.addr).is_some());
     deliver(
         frame,
         SIGSEGV,
-        SigInfo::fault(segv_code(error, in_vma), fault_addr),
+        SigInfo::fault(segv_code(fault.present, in_vma), fault.addr),
     )
 }
 
