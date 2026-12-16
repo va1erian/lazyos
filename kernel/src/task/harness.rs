@@ -411,7 +411,7 @@ pub fn set_frame_user_mode(slot: usize, user: bool) -> bool {
 }
 
 /// The registers `slot` would resume with, read from its saved frame.
-pub fn frame_regs(slot: usize) -> Option<super::signal::UserContext> {
+pub fn frame_regs(slot: usize) -> Option<crate::arch::trap::UserContext> {
     let frame = frame_of(slot)?;
     // SAFETY: a frame the suite built or parked for this test.
     Some(unsafe { super::signal::saved_frame(frame) }.user_context())

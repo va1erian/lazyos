@@ -10,7 +10,8 @@
 use super::{fill_sentinel, Expected};
 use crate::arch::cpu;
 use crate::arch::fpu::{self, FpState};
-use crate::task::signal::{self, SigInfo, UserContext};
+use crate::arch::trap::UserContext;
+use crate::task::signal::{self, SigInfo};
 use crate::tests::signal_suite::fresh;
 use crate::tests::*;
 

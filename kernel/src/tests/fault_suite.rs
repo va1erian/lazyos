@@ -282,7 +282,7 @@ pub fn fault_siginfo_carries_address() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserContext {
+    let regs = crate::arch::trap::UserContext {
         rsp: top - 0x100,
         rip: 0x0040_1000,
         rflags: 0x202,

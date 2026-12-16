@@ -4,7 +4,8 @@
 
 use super::group::*;
 use super::*;
-use crate::task::signal::{self, UserContext};
+use crate::arch::trap::UserContext;
+use crate::task::signal;
 use crate::task::wait::WaitQueue;
 use crate::task::{WaitKind, WakeReason};
 

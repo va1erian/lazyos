@@ -49,6 +49,7 @@ use super::{
     current, process, wake_task_with, Kind, Task, TaskState, WaitKind, WakeReason, KERNEL_TASK,
     MAX_TASKS, NEEDS_REDRAW, TASKS,
 };
+use crate::arch::trap::UserContext;
 use crate::mem::AddressSpace;
 use crate::user_ptr;
 

@@ -143,7 +143,7 @@ pub(super) fn prepare_handler(
 ) -> Option<FrameResult> {
     let stack_top = handler_stack_top(regs, armed)?;
     // A non-canonical entry point would fault `sysretq` in ring 0.
-    if !harden::is_user_addr(armed.handler) {
+    if !crate::mem::layout::is_user(armed.handler) {
         return None;
     }
     if native {

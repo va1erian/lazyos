@@ -6,6 +6,12 @@
 //! has the generic layout and is encoded by its handler.
 
 use crate::process::linux::stat::Attrs;
+
+/// `open`'s `O_DIRECTORY`: the generic value here (`0o200000`); arm64 and a
+/// few other CPUs override it in their own `fcntl.h`, as they do
+/// `O_NOFOLLOW`, `O_DIRECT` and `O_LARGEFILE`, which the kernel does not
+/// interpret.
+pub(crate) const O_DIRECTORY: u64 = 0o200000;
 use crate::process::linux::uaccess::{write_u32, write_u64};
 use crate::user_ptr;
 

@@ -27,7 +27,7 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
-    let mut regs = signal::UserContext::pattern(0x1000);
+    let mut regs = crate::arch::trap::UserContext::pattern(0x1000);
     regs.set_pc(0x0040_1000);
     regs.set_sp(top - 0x80);
     regs.set_flags(0x202);
@@ -360,7 +360,7 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
     // The frame boundary round-trips the same masks without drift.
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserContext::default();
+    let regs = crate::arch::trap::UserContext::default();
     let info = SigInfo::user(0, signal::SI_USER);
     for round in 0..4096u32 {
         seed = seed

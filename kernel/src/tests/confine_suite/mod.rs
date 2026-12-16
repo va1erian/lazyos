@@ -50,7 +50,7 @@ const O_RDONLY: u64 = 0;
 const O_WRONLY: u64 = 0o1;
 const O_RDWR: u64 = 0o2;
 const O_CREAT: u64 = 0o100;
-const O_DIRECTORY: u64 = 0o200000;
+use crate::process::linux::abi::O_DIRECTORY;
 
 /// Paths of the world: a granted font, the profile directory and a file in it, and a private file.
 pub(super) const FONT: &str = "/system/share/fonts/liberation/LiberationSans-Regular.ttf";

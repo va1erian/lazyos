@@ -348,7 +348,7 @@ pub fn try_cstr(addr: u64, max: usize) -> Result<Vec<u8>, CStrError> {
     let mut out = Vec::new();
     let mut at = addr;
     while out.len() < max {
-        let room = 4096 - (at & 0xfff) as usize;
+        let room = (crate::mem::PAGE_SIZE - crate::mem::layout::page_offset(at)) as usize;
         let take = room.min(max - out.len()).min(CSTR_PIECE);
         let mut chunk = [0u8; CSTR_PIECE];
         let chunk = &mut chunk[..take];

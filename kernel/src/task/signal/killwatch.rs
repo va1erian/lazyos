@@ -91,7 +91,8 @@ fn calls(rsp: u64) -> ([u64; CALLS], usize) {
     if !rsp.is_multiple_of(8) || rsp.is_multiple_of(crate::mem::PAGE_SIZE) || rsp < IMAGE_START {
         return (found, 0);
     }
-    let words = (((4096 - rsp % 4096) / 8) as usize).min(STACK_WORDS);
+    let page = crate::mem::PAGE_SIZE;
+    let words = (((page - rsp % page) / 8) as usize).min(STACK_WORDS);
     for index in 0..words {
         // SAFETY: `index < words` keeps the read inside `rsp`'s page.
         let word = unsafe { core::ptr::read_volatile((rsp + index as u64 * 8) as *const u64) };

@@ -125,7 +125,7 @@ pub fn contain_frame(frame: TrapFrame, fault: Fault, detail: core::fmt::Argument
 fn end_process(
     fault: Fault,
     detail: core::fmt::Arguments,
-    regs: Option<&signal::UserContext>,
+    regs: Option<&super::trap::UserContext>,
 ) -> ! {
     let slot = current();
     crate::serial_println!(

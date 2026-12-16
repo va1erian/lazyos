@@ -19,7 +19,7 @@ pub(super) const ENOTDIR: u64 = 20;
 pub(super) const ERANGE: u64 = 34;
 pub(super) const ENAMETOOLONG: u64 = 36;
 
-const O_DIRECTORY: u64 = 0o200000;
+use crate::process::linux::abi::O_DIRECTORY;
 
 /// `chdir(path)`.
 pub(super) fn chdir(path: &str) -> u64 {

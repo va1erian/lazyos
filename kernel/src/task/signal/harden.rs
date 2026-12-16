@@ -12,6 +12,7 @@
 //! cannot build or restore a frame.
 
 use crate::arch::psabi;
+use crate::mem::layout::is_user;
 use crate::mem::USER_END;
 
 use crate::process::linux::abi;
@@ -22,14 +23,6 @@ use super::{
 
 /// Page 0 is never user memory, so a frame cannot legitimately start below it.
 pub(crate) const MIN_FRAME_ADDR: u64 = crate::mem::PAGE_SIZE;
-
-/// RFLAGS as a return to user mode may safely load them (`arch::trap`).
-pub use crate::arch::trap::sanitize_flags as sanitize_rflags;
-
-/// Whether `addr` lies in user space (and therefore is canonical).
-pub const fn is_user_addr(addr: u64) -> bool {
-    crate::mem::layout::is_user(addr)
-}
 
 /// The base of a frame of `reserve` bytes (frame plus red zone) laid out
 /// below `stack_top`, aligned as the CPU aligns a stack at a call
@@ -65,8 +58,8 @@ pub fn altstack_top(sp: u64, size: u64) -> Option<u64> {
 /// resume address and stack pointer to be user addresses. `false` means the
 /// context must not be resumed.
 pub fn sanitize_regs(regs: &mut UserContext) -> bool {
-    regs.set_flags(sanitize_rflags(regs.flags()));
-    is_user_addr(regs.pc()) && is_user_addr(regs.sp())
+    regs.set_flags(crate::arch::trap::sanitize_flags(regs.flags()));
+    is_user(regs.pc()) && is_user(regs.sp())
 }
 
 /// One word of the frame, or `None` if that user memory is unreadable: an
