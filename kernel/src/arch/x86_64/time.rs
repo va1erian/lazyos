@@ -39,8 +39,11 @@ static LAST_TSC: AtomicU64 = AtomicU64::new(0);
 /// because interrupts were off for longer than a period.
 static MISSED: AtomicU64 = AtomicU64::new(0);
 
-#[inline]
-fn rdtsc() -> u64 {
+/// The CPU's cycle counter (S2): free-running, at [`cycles_per_tick`]
+/// counts a timer period once calibrated. Only differences between two
+/// readings mean anything. On x86-64 it is the TSC, one `rdtsc`.
+#[inline(always)]
+pub fn cycles() -> u64 {
     // SAFETY: `rdtsc` reads a CPU counter; no memory or privilege effects.
     unsafe { core::arch::x86_64::_rdtsc() }
 }
@@ -86,7 +89,7 @@ pub unsafe fn calibrate(tick_hz: u32) {
     outb(0x43, 0xB0); // channel 2, lobyte/hibyte, mode 0 (interrupt on terminal count)
     outb(0x42, (CALIBRATION_COUNT & 0xFF) as u8);
     outb(0x42, (CALIBRATION_COUNT >> 8) as u8);
-    let start = rdtsc();
+    let start = cycles();
     outb(0x61, (gate & !0x02) | 0x01); // raise the gate: counting starts
     let mut spins = 0;
     while inb(0x61) & 0x20 == 0 {
@@ -96,11 +99,11 @@ pub unsafe fn calibrate(tick_hz: u32) {
             return;
         }
     }
-    let cycles = rdtsc().wrapping_sub(start);
+    let elapsed = cycles().wrapping_sub(start);
     outb(0x61, gate);
-    let per_tick = cycles as u128 * (PIT_HZ / tick_hz as u64) as u128 / CALIBRATION_COUNT as u128;
+    let per_tick = elapsed as u128 * (PIT_HZ / tick_hz as u64) as u128 / CALIBRATION_COUNT as u128;
     CYCLES_PER_TICK.store(per_tick as u64, Ordering::Relaxed);
-    LAST_TSC.store(rdtsc(), Ordering::Relaxed);
+    LAST_TSC.store(cycles(), Ordering::Relaxed);
 }
 
 /// Record the TSC cycles per tick measured by `arch::timer` (0 disables
@@ -108,13 +111,13 @@ pub unsafe fn calibrate(tick_hz: u32) {
 /// enabled, instead of [`calibrate`].
 pub fn set_rate(cycles_per_tick: u64) {
     CYCLES_PER_TICK.store(cycles_per_tick, Ordering::Relaxed);
-    LAST_TSC.store(rdtsc(), Ordering::Relaxed);
+    LAST_TSC.store(cycles(), Ordering::Relaxed);
 }
 
 /// Timer periods since the previous call (at least 1). Call once per real
 /// tick entry, with interrupts off.
 pub fn periods_since_last() -> u64 {
-    let now = rdtsc();
+    let now = cycles();
     let last = LAST_TSC.load(Ordering::Relaxed);
     let (periods, stamp) = advance(last, now, CYCLES_PER_TICK.load(Ordering::Relaxed));
     LAST_TSC.store(stamp, Ordering::Relaxed);
@@ -159,7 +162,7 @@ pub fn monotonic_ns() -> u64 {
     });
     let ns = interpolate(
         ticks,
-        rdtsc().wrapping_sub(last),
+        cycles().wrapping_sub(last),
         CYCLES_PER_TICK.load(Ordering::Relaxed),
     );
     LAST_NS.fetch_max(ns, Ordering::Relaxed).max(ns)
@@ -189,7 +192,7 @@ pub fn resolution_ns() -> u64 {
 /// Forget the gap since the last timer entry: called when the tick is unmasked,
 /// so time spent with the timer deliberately off is not caught up as ticks.
 pub fn resync() {
-    LAST_TSC.store(rdtsc(), Ordering::Relaxed);
+    LAST_TSC.store(cycles(), Ordering::Relaxed);
 }
 
 /// A raw TSC reading in nanoseconds (`None` before the TSC is calibrated),
@@ -197,9 +200,15 @@ pub fn resync() {
 /// saturates one period past the last timer entry. Only the difference of two
 /// readings is meaningful.
 pub fn tsc_ns() -> Option<u64> {
+    cycles_to_ns(cycles())
+}
+
+/// `cycles` of [`cycles`] in nanoseconds, rounded down (`None` before the
+/// counter is calibrated).
+pub fn cycles_to_ns(cycles: u64) -> Option<u64> {
     let per_tick = CYCLES_PER_TICK.load(Ordering::Relaxed);
     if per_tick == 0 {
         return None;
     }
-    Some((u128::from(rdtsc()) * u128::from(PERIOD_NS) / u128::from(per_tick)) as u64)
+    Some((u128::from(cycles) * u128::from(PERIOD_NS) / u128::from(per_tick)) as u64)
 }

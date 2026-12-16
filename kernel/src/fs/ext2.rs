@@ -194,7 +194,7 @@ impl Ext2 {
     /// `FS:FSYNC` for an `fsync` of 20 ms or more: how long the gate was
     /// held (the writes) and how long the device flush took after it.
     fn note_fsync(&self, start: u64, written: u64) {
-        let end = crate::arch::clock::monotonic_ns();
+        let end = crate::arch::time::monotonic_ns();
         if end - start >= 20_000_000 {
             crate::trace::event!(
                 tracefmt::Channel::Fs,
@@ -212,7 +212,7 @@ impl Ext2 {
     fn note_slow(&self, op: &'static str, start: u64) {
         /// A burst of slow names is a few lines and a count, not a flood.
         static BUDGET: tracefmt::Budget = tracefmt::Budget::new(30, 1000);
-        let end = crate::arch::clock::monotonic_ns();
+        let end = crate::arch::time::monotonic_ns();
         if end - start < 20_000_000 {
             return;
         }

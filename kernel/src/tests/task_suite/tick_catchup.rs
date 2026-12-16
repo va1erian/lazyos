@@ -3,34 +3,34 @@
 //! TSC saw since the previous one.
 
 use super::*;
-use crate::arch::{clock, irqchip};
+use crate::arch::{irqchip, time};
 
 /// The catch-up rule: floor with slack, at least one, remainder credited.
 pub fn clock_periods_rounding() -> Result<(), String> {
     const P: u64 = 1_000;
-    check!(clock::advance(0, 0, P) == (1, 0), "an empty gap");
-    check!(clock::advance(0, P - 1, P).0 == 1, "just under a period");
+    check!(time::advance(0, 0, P) == (1, 0), "an empty gap");
+    check!(time::advance(0, P - 1, P).0 == 1, "just under a period");
     check!(
-        clock::advance(0, P + P / 4, P).0 == 1,
+        time::advance(0, P + P / 4, P).0 == 1,
         "a period and a quarter"
     );
     check!(
-        clock::advance(0, 5 * P + P / 3, P).0 == 5,
+        time::advance(0, 5 * P + P / 3, P).0 == 5,
         "five and a third"
     );
     check!(
-        clock::advance(0, 5 * P + 2 * P / 3, P).0 == 5,
+        time::advance(0, 5 * P + 2 * P / 3, P).0 == 5,
         "five and two thirds"
     );
-    check!(clock::advance(0, 2 * P - 20, P).0 == 2, "calibration slack");
+    check!(time::advance(0, 2 * P - 20, P).0 == 2, "calibration slack");
     check!(
-        clock::advance(0, u64::MAX / 2, 0).0 == 1,
+        time::advance(0, u64::MAX / 2, 0).0 == 1,
         "uncalibrated must be 1"
     );
     // A late entry followed by the next real PIT edge: three periods have
     // elapsed by 3000, so the clock must advance by three, not four.
-    let (n1, stamp) = clock::advance(0, 2_600, P);
-    let (n2, _) = clock::advance(stamp, 3_000, P);
+    let (n1, stamp) = time::advance(0, 2_600, P);
+    let (n2, _) = time::advance(stamp, 3_000, P);
     check!(
         n1 + n2 == 3,
         "delayed entry then recovery counted {}",
@@ -54,9 +54,9 @@ fn with_timer_on<T>(body: impl FnOnce() -> T) -> T {
     for line in 0..16u8 {
         irqchip::set_masked(line, line != 0);
     }
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let result = body();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     for (line, masked) in saved.into_iter().enumerate() {
         irqchip::set_masked(line as u8, masked);
     }
@@ -78,7 +78,7 @@ fn wait_for_tick(from: u64) -> bool {
 /// let the pending IRQ0 fire; returns how far `TICKS` moved (counted from a
 /// fresh tick, so the idle time before the test does not count).
 fn lost_then_caught_up(periods: u64) -> Option<u64> {
-    let per_tick = clock::cycles_per_tick();
+    let per_tick = time::cycles_per_tick();
     with_timer_on(|| {
         // Re-sync the clock's last-entry stamp to a real tick first.
         let sync = task::ticks();
@@ -86,11 +86,9 @@ fn lost_then_caught_up(periods: u64) -> Option<u64> {
             return None;
         }
         let before = task::ticks();
-        x86_64::instructions::interrupts::without_interrupts(|| {
-            // SAFETY: `rdtsc` only reads the time-stamp counter.
-            let start = unsafe { core::arch::x86_64::_rdtsc() };
-            // SAFETY: as above.
-            while unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start) < periods * per_tick {
+        crate::arch::irq::without(|| {
+            let start = crate::arch::time::cycles();
+            while crate::arch::time::cycles().wrapping_sub(start) < periods * per_tick {
                 core::hint::spin_loop();
             }
         });
@@ -100,7 +98,7 @@ fn lost_then_caught_up(periods: u64) -> Option<u64> {
 
 /// A long interrupts-off spin loses no ticks (one period of slack).
 pub fn interrupts_off_spin_keeps_clock() -> Result<(), String> {
-    check!(clock::cycles_per_tick() != 0, "the TSC was not calibrated");
+    check!(time::cycles_per_tick() != 0, "the TSC was not calibrated");
     kernel_only();
     let moved = lost_then_caught_up(8).ok_or("no timer tick after the spin")?;
     check!(

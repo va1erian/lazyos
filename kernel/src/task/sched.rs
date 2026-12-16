@@ -294,7 +294,7 @@ pub(super) fn expire_deadlines(tasks: &mut [Option<Task>; MAX_TASKS], now: u64) 
 /// with the task table held: the queue lock nests inside it.
 pub(super) fn rearm_event_timer() {
     let timers = super::timerq::TIMERS.lock();
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     crate::arch::event_timer::program(next_event(timers.peek()), now);
 }
 

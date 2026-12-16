@@ -8,7 +8,7 @@
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::arch::clock::monotonic_ns;
+use crate::arch::time::monotonic_ns;
 use crate::task::wait::WaitQueue;
 use crate::task::WaitKind;
 

@@ -50,7 +50,7 @@ pub(in crate::tests) fn finish_thread() -> ! {
     DONE.fetch_add(1, Ordering::Relaxed);
     let me = task::current();
     loop {
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::disable();
         PARKED.wait_ns(me, None);
     }
 }
@@ -99,7 +99,7 @@ pub(in crate::tests) fn run(
     if timed_out {
         drain(threads.len());
     }
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     task::set_priority(task::KERNEL_TASK, PriorityClass::Interactive);
     task::relax::set_test_park(false);
     for (line, masked) in saved.into_iter().enumerate() {

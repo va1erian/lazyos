@@ -83,7 +83,7 @@ static RING: Mutex<Ring<CAPACITY>> = Mutex::new(Ring::new());
 
 /// Append formatted text (the `serial_print!` path).
 pub fn write_fmt(args: fmt::Arguments) {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let _ = fmt::Write::write_fmt(&mut *RING.lock(), args);
     });
 }
@@ -99,7 +99,7 @@ pub fn snapshot_nowait(out: &mut [u8]) -> usize {
 
 /// Copy the newest bytes into `out` (oldest first).
 pub fn snapshot(out: &mut [u8]) -> usize {
-    x86_64::instructions::interrupts::without_interrupts(|| RING.lock().copy_to(out))
+    crate::arch::irq::without(|| RING.lock().copy_to(out))
 }
 
 #[cfg(lazyos_dbgd)]
@@ -108,7 +108,7 @@ pub fn snapshot(out: &mut [u8]) -> usize {
 /// bytes are the range `[total - count, total)` of the boot log, so a reader
 /// that remembers `total` can ask for what came after it (`dbgd`'s follow).
 pub fn snapshot_with_total(out: &mut [u8]) -> (usize, u64) {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let ring = RING.lock();
         (ring.copy_to(out), ring.total())
     })
@@ -124,13 +124,13 @@ static PROGRAMS: Mutex<Ring<CAPACITY>> = Mutex::new(Ring::new());
 /// Append program output to its ring.
 #[cfg(lazyos_dbgd)]
 pub fn push_program(bytes: &[u8]) {
-    x86_64::instructions::interrupts::without_interrupts(|| PROGRAMS.lock().push(bytes));
+    crate::arch::irq::without(|| PROGRAMS.lock().push(bytes));
 }
 
 /// [`snapshot_with_total`] for the program-output ring.
 #[cfg(lazyos_dbgd)]
 pub fn programs_with_total(out: &mut [u8]) -> (usize, u64) {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let ring = PROGRAMS.lock();
         (ring.copy_to(out), ring.total())
     })
@@ -139,7 +139,7 @@ pub fn programs_with_total(out: &mut [u8]) -> (usize, u64) {
 /// Total bytes logged since boot.
 #[allow(dead_code)] // Reported by `dmesg`-style tools; the suite reads it.
 pub fn total() -> u64 {
-    x86_64::instructions::interrupts::without_interrupts(|| RING.lock().total())
+    crate::arch::irq::without(|| RING.lock().total())
 }
 
 /// The tail of `text` (a ring snapshot) holding its last `max` lines, with

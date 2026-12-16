@@ -1,7 +1,6 @@
 //! The correctness cases: threads run on the APs, a kick hands an idle AP a
 //! woken task, a remote death is reaped, idle ticks fold.
 
-use core::arch::x86_64::_rdtsc;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::rig::*;
@@ -26,11 +25,6 @@ static RAN_CPU: AtomicU64 = AtomicU64::new(u64::MAX);
 static RAN_TSC: AtomicU64 = AtomicU64::new(0);
 /// The CPU the napping thread of the death case runs on.
 static NAPPER_CPU: AtomicU64 = AtomicU64::new(u64::MAX);
-
-fn rdtsc() -> u64 {
-    // SAFETY: reads the TSC; no memory or privilege effects.
-    unsafe { _rdtsc() }
-}
 
 /// A worker: note its CPU, sleep a millisecond, [`WORK_ROUNDS`] times.
 extern "C" fn worker() -> ! {
@@ -94,7 +88,7 @@ extern "C" fn kicked() -> ! {
     loop {
         KICKED.wait_ns(me, None);
         RAN_CPU.store(cpu() as u64, Ordering::Relaxed);
-        RAN_TSC.store(rdtsc(), Ordering::Relaxed);
+        RAN_TSC.store(crate::arch::time::cycles(), Ordering::Relaxed);
     }
 }
 
@@ -108,16 +102,16 @@ pub fn kick_wakes_an_idle_ap() -> Result<(), String> {
             sleep_until(1_000_000_000, || KICKED.contains(thread)),
             "the kicked thread never parked"
         );
-        let tick = crate::arch::clock::cycles_per_tick();
+        let tick = crate::arch::time::cycles_per_tick();
         let mut latencies = alloc::vec::Vec::new();
         for round in 0..KICKS {
             RAN_TSC.store(0, Ordering::Relaxed);
-            let sent = rdtsc();
+            let sent = crate::arch::time::cycles();
             KICKED.notify_all();
             // Napping keeps the boot CPU on the suite's task (runnable,
             // halted without the entry lock), so the AP can take the lock.
             let deadline = sent + tick * 100;
-            while RAN_TSC.load(Ordering::Relaxed) == 0 && rdtsc() < deadline {
+            while RAN_TSC.load(Ordering::Relaxed) == 0 && crate::arch::time::cycles() < deadline {
                 task::nap();
             }
             let ran = RAN_TSC.load(Ordering::Relaxed);

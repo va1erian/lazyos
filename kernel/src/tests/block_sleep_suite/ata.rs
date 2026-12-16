@@ -68,11 +68,11 @@ fn round_trip(
 
 /// The spinner's rounds run with interrupts off, like a syscall's.
 fn spinning_round(disk: &dyn BlockDevice, rng: &mut Rng, round: usize) -> Result<(), String> {
-    let enabled = x86_64::instructions::interrupts::are_enabled();
-    x86_64::instructions::interrupts::disable();
+    let enabled = crate::arch::irq::enabled();
+    crate::arch::irq::disable();
     let result = round_trip(disk, rng, round, Wait::Spin);
     if enabled {
-        x86_64::instructions::interrupts::enable();
+        crate::arch::irq::enable();
     }
     SPINS.fetch_add(1, Ordering::Relaxed);
     result

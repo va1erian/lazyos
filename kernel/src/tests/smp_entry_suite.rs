@@ -44,7 +44,7 @@ fn snapshot_masks_interrupts() -> Result<(), String> {
         check!(checks == 1, "{checks} table sections, not one");
         check!(unmasked == 0, "the table was held with interrupts on");
         check!(
-            x86_64::instructions::interrupts::are_enabled(),
+            crate::arch::irq::enabled(),
             "the caller's IF=1 did not come back"
         );
         check!(
@@ -116,7 +116,6 @@ mod imp {
     use crate::arch::{percpu, smp};
     use crate::sync::entry;
     use alloc::vec::Vec;
-    use core::arch::x86_64::_rdtsc;
     use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
     pub(in crate::tests) const CASES: &[(&str, Test)] = &[
@@ -198,12 +197,10 @@ mod imp {
     /// queued, whatever the host's scheduling of its vCPU. Short enough that
     /// two of them stay well inside a waiter's watchdog.
     fn wait_until_queued(tickets: u32) -> Result<(), String> {
-        let bound = crate::arch::clock::cycles_per_tick() * 50;
-        // SAFETY: reads the TSC; no memory or privilege effects.
-        let start = unsafe { _rdtsc() };
+        let bound = crate::arch::time::cycles_per_tick() * 50;
+        let start = crate::arch::time::cycles();
         while entry::outstanding() < tickets {
-            // SAFETY: as above.
-            if unsafe { _rdtsc() }.wrapping_sub(start) > bound {
+            if crate::arch::time::cycles().wrapping_sub(start) > bound {
                 return Err(format!(
                     "{} tickets outstanding, never {tickets}",
                     entry::outstanding()

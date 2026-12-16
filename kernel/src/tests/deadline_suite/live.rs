@@ -1,7 +1,7 @@
 //! Deadlines through the task table, the scheduler and the hardware.
 
 use super::*;
-use crate::arch::{clock, event_timer, timer};
+use crate::arch::{event_timer, time, timer};
 use crate::task::timerq::TIMERS;
 use crate::task::wait::WaitQueue;
 use crate::task::{TaskState, WaitKind, WakeReason};
@@ -55,7 +55,7 @@ pub fn ns_expiry_exact() -> Result<(), String> {
     kernel_only();
     let me = task::current();
     let queue = WaitQueue::new(WaitKind::Sleep);
-    let deadline = clock::monotonic_ns() + 1_234_567;
+    let deadline = time::monotonic_ns() + 1_234_567;
     queue.park_ns(me, Some(deadline));
     task::harness::expire_deadlines_ns(deadline - 1);
     check!(blocked(me), "woke before its deadline");
@@ -74,7 +74,7 @@ pub fn wake_cancels_timer() -> Result<(), String> {
     kernel_only();
     let me = task::current();
     let queue = WaitQueue::new(WaitKind::Sleep);
-    let deadline = clock::monotonic_ns() + 5_000_000_000;
+    let deadline = time::monotonic_ns() + 5_000_000_000;
     queue.park_ns(me, Some(deadline));
     check!(queued(me) == Some(deadline), "not queued");
     check!(queue.notify_one() == 1, "notify did not wake");
@@ -123,9 +123,9 @@ pub fn wake_cancels_timer() -> Result<(), String> {
 /// entry: no tick, no interrupt needed.
 pub fn past_returns_at_once() -> Result<(), String> {
     kernel_only();
-    let before = clock::monotonic_ns();
+    let before = time::monotonic_ns();
     let reason = task::wait_sleep_ns(before.saturating_sub(1));
-    let elapsed = clock::monotonic_ns() - before;
+    let elapsed = time::monotonic_ns() - before;
     check!(reason == WakeReason::TimedOut, "reason {reason:?}");
     check!(
         elapsed < task::NS_PER_TICK,
@@ -140,9 +140,9 @@ pub fn past_returns_at_once() -> Result<(), String> {
 /// returns "elapsed", an unknown op is `-EINVAL`.
 pub fn native_syscall() -> Result<(), String> {
     kernel_only();
-    let before = clock::monotonic_ns();
+    let before = time::monotonic_ns();
     let read = process::dispatch_for_test(34, 0, 0, 0);
-    let after = clock::monotonic_ns();
+    let after = time::monotonic_ns();
     check!(
         before <= read && read <= after,
         "{before} <= {read} <= {after}"
@@ -161,9 +161,9 @@ pub fn native_syscall() -> Result<(), String> {
 /// An absolute wall-clock instant converts to the monotonic reading the
 /// wall clock was built from.
 pub fn realtime_conversion() -> Result<(), String> {
-    let before = clock::monotonic_ns();
+    let before = time::monotonic_ns();
     let (secs, nanos) = crate::wallclock::now_ns();
-    let after = clock::monotonic_ns();
+    let after = time::monotonic_ns();
     let mono = crate::wallclock::wall_to_monotonic_ns(secs as u64, u64::from(nanos));
     check!(
         before <= mono && mono <= after,
@@ -198,7 +198,7 @@ pub fn event_timer_boot() -> Result<(), String> {
             "the deadline timer and the merged APIC tick disagree"
         );
         check!(
-            off != tick_timer::active() || clock::cycles_per_tick() == 0,
+            off != tick_timer::active() || time::cycles_per_tick() == 0,
             "APIC tick mode {} with LAZYOS_EVENT_TIMER={:?}",
             tick_timer::mode().name(),
             option_env!("LAZYOS_EVENT_TIMER")
@@ -216,7 +216,7 @@ pub fn event_timer_boot() -> Result<(), String> {
 /// to within one period, and a tick deadline returns on its tick.
 pub fn tick_abi_10ms() -> Result<(), String> {
     kernel_only();
-    let (ticks, ns) = (task::ticks(), clock::monotonic_ns());
+    let (ticks, ns) = (task::ticks(), time::monotonic_ns());
     check!(
         task::ticks_to_ns(ticks) <= ns && ns < task::ticks_to_ns(ticks + 1),
         "ticks {ticks} vs monotonic {ns}"
@@ -245,9 +245,9 @@ pub(super) struct Lateness {
 pub(super) fn measure(ns: u64, rounds: usize) -> Result<Lateness, String> {
     let mut late = alloc::vec::Vec::with_capacity(rounds);
     for _ in 0..rounds {
-        let deadline = clock::monotonic_ns() + ns;
+        let deadline = time::monotonic_ns() + ns;
         let reason = task::idle_ns(deadline);
-        let now = clock::monotonic_ns();
+        let now = time::monotonic_ns();
         check!(reason == WakeReason::TimedOut, "reason {reason:?}");
         check!(
             now >= deadline,

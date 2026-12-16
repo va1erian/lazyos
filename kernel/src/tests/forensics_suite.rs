@@ -13,17 +13,17 @@ use crate::trace::capture;
 static LINES: spin::Mutex<Vec<u8>> = spin::Mutex::new(Vec::new());
 
 fn store(line: &[u8]) {
-    x86_64::instructions::interrupts::without_interrupts(|| LINES.lock().extend_from_slice(line));
+    crate::arch::irq::without(|| LINES.lock().extend_from_slice(line));
 }
 
 /// Run `body` with trace lines captured; returns them.
 pub(super) fn captured(body: impl FnOnce()) -> String {
-    x86_64::instructions::interrupts::without_interrupts(|| LINES.lock().clear());
+    crate::arch::irq::without(|| LINES.lock().clear());
     crate::trace::reset_for_test();
     capture::set(store);
     body();
     capture::clear();
-    let bytes = x86_64::instructions::interrupts::without_interrupts(|| LINES.lock().clone());
+    let bytes = crate::arch::irq::without(|| LINES.lock().clone());
     String::from_utf8_lossy(&bytes).into_owned()
 }
 

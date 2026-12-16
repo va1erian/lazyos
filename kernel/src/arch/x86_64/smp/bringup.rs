@@ -42,7 +42,7 @@ pub(super) fn bring_up_one(index: usize, apic_id: u32, ms_cycles: u64) -> bool {
 
     // The AP either publishes `online` (Release) or never comes: wait a
     // generous second of ticks, then leave it offline and carry on.
-    let bound = crate::arch::clock::cycles_per_tick() * 100;
+    let bound = crate::arch::time::cycles_per_tick() * 100;
     let mut checked = false;
     let mut counted = false;
     while rdtsc().wrapping_sub(started) < bound {

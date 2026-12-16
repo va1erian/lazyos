@@ -234,7 +234,7 @@ fn tell_parent_again(slot: usize) {
 /// one period of scheduling and accounting for that CPU, nothing more.
 fn tick_prologue(boot_cpu: bool, quiet: bool) -> u64 {
     let periods = if boot_cpu {
-        crate::arch::clock::periods_since_last()
+        crate::arch::time::periods_since_last()
     } else {
         1
     };
@@ -397,7 +397,7 @@ pub(crate) fn on_entry(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize, tick: 
     if tick {
         charge_tick(tasks, cur);
     }
-    expire_deadlines(tasks, crate::arch::clock::monotonic_ns());
+    expire_deadlines(tasks, crate::arch::time::monotonic_ns());
 }
 
 /// Expire what is due now: the deadline timer's interrupt
@@ -405,7 +405,7 @@ pub(crate) fn on_entry(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize, tick: 
 pub fn expire_due() {
     itimer::fire_due_now();
     let mut tasks = TASKS.lock();
-    expire_deadlines(&mut tasks, crate::arch::clock::monotonic_ns());
+    expire_deadlines(&mut tasks, crate::arch::time::monotonic_ns());
 }
 
 /// Book one timer period to whoever consumed it: the current task when it

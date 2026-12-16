@@ -252,7 +252,7 @@ pub fn soak_thread_exit_generations() -> Result<(), String> {
     task::harness::switch_current(task::KERNEL_TASK);
     let baseline_frames = mem::frame_stats().live();
     let baseline_slots = task::process::process_list().len();
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let start = crate::arch::time::cycles();
 
     // One long-lived process whose threads churn: every exit must recycle
     // the slot and drop the task's own buffers.
@@ -367,7 +367,7 @@ pub fn soak_thread_exit_generations() -> Result<(), String> {
         "soak leaked {} task slots",
         after_slots.saturating_sub(baseline_slots)
     );
-    let cycles = unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start);
+    let cycles = crate::arch::time::cycles().wrapping_sub(start);
     crate::trace::test!(
         "task_soak_thread_exit_generations:INFO:threads={THREADS} groups={GROUPS} cycles={cycles}"
     );

@@ -12,6 +12,7 @@
 //! kernel stays on `FXSAVE` and programs see no `OSXSAVE`, as before.
 //! AVX-512 and the other components stay off: nothing saves their state.
 
+pub use super::hwrand::hw_random;
 use core::arch::x86_64::{__cpuid, __cpuid_count};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr4, Cr4Flags};

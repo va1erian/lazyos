@@ -344,7 +344,7 @@ pub fn run() -> ! {
             crate::trace::test!("{name}:START");
             // The harness runs with interrupts off between tests; that gap is
             // not time lost to a syscall, so do not catch it up (issue #344).
-            crate::arch::clock::resync();
+            crate::arch::time::resync();
             match test() {
                 Ok(()) => {
                     pass += 1;

@@ -14,7 +14,7 @@ static CRITICAL_CHECKS: AtomicU64 = AtomicU64::new(0);
 /// critical section (`task::live`, `mouse::take_moved`, ...).
 pub fn note_critical_section() {
     CRITICAL_CHECKS.fetch_add(1, Ordering::Relaxed);
-    if x86_64::instructions::interrupts::are_enabled() {
+    if crate::arch::irq::enabled() {
         IRQS_ON_IN_CRITICAL.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -260,7 +260,7 @@ pub fn expire_slice() {
 /// Stage the current task as just selected: a deserving same-class wake is
 /// deferred to the end of its minimum slice.
 pub fn fresh_slice() {
-    let end = crate::arch::clock::monotonic_ns() + super::preempt::MIN_SLICE_NS;
+    let end = crate::arch::time::monotonic_ns() + super::preempt::MIN_SLICE_NS;
     super::preempt::set_selected(super::current(), end);
 }
 

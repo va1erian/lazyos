@@ -3,7 +3,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::hist::{cycles_to_ns, Samples, Summary};
-use super::rdtsc;
+use crate::arch::time::cycles as rdtsc;
 use crate::task::{self, MAX_TASKS};
 
 static IRQ_WAKE: Samples = Samples::new();
@@ -319,7 +319,7 @@ pub fn service() {
         return;
     }
     NEXT_REPORT.store(now + REPORT_TICKS, Ordering::Relaxed);
-    let per_tick = crate::arch::clock::cycles_per_tick();
+    let per_tick = crate::arch::time::cycles_per_tick();
     let started = rdtsc();
     for (name, samples) in [
         ("irq_wake", &IRQ_WAKE),
@@ -406,7 +406,7 @@ fn print(name: &str, summary: &Summary, per_tick: u64) {
 /// Print with interrupts off: an interrupt handler that prints uses
 /// `try_print`, and must find the port free rather than held by this task.
 pub(super) fn line(args: core::fmt::Arguments) {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         crate::trace::emit_str(tracefmt::Channel::Perf, &alloc::fmt::format(args));
     });
 }

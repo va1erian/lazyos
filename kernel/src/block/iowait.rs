@@ -36,10 +36,9 @@
 #[cfg(lazyos_tests)]
 use core::sync::atomic::AtomicBool;
 use core::sync::atomic::{AtomicU64, Ordering};
-use x86_64::instructions::interrupts;
 
 use super::Wait;
-use crate::arch::clock::monotonic_ns;
+use crate::arch::time::monotonic_ns;
 use crate::task::{self, wait::WaitQueue, WaitKind, WakeReason};
 
 /// Where waiting requesters park. Nothing notifies it: every wait has a
@@ -131,8 +130,8 @@ fn sleep_until(
     timeout_ns: u64,
     done: &mut impl FnMut() -> bool,
 ) -> bool {
-    let enabled = interrupts::are_enabled();
-    interrupts::disable();
+    let enabled = crate::arch::irq::enabled();
+    crate::arch::irq::disable();
     let mut slice = (expect.get() * FIRST_LOOK_PERCENT / 100).clamp(MIN_SLICE_NS, MAX_SLICE_NS);
     let answered = loop {
         if done() {
@@ -146,7 +145,7 @@ fn sleep_until(
         slice = (slice * 2).min(MAX_SLICE_NS);
     };
     if enabled {
-        interrupts::enable();
+        crate::arch::irq::enable();
     }
     answered
 }
@@ -186,13 +185,13 @@ pub mod test_hooks {
 ///
 /// The deadline is read from the TSC, which runs with interrupts off:
 /// `monotonic_ns` advances at most one tick period past the last tick it saw
-/// while they are (`arch::clock::interpolate`), so a device that never
+/// while they are (`arch::time::interpolate`), so a device that never
 /// answered used to hold the CPU until [`SPIN_BACKSTOP`] spins, minutes with
 /// the timer and the i8042 shut out (issue #449). Every
 /// [`SPINS_PER_SERVICE`] spins is also a poll point (`arch::irq_window`), so
 /// inside a syscall pending interrupts are taken while the device works.
 fn spin_until(timeout_ns: u64, done: &mut impl FnMut() -> bool) -> bool {
-    let began = crate::perf::rdtsc();
+    let began = crate::arch::time::cycles();
     let mut spins = 0u64;
     loop {
         if done() {
@@ -220,8 +219,8 @@ fn spin_until(timeout_ns: u64, done: &mut impl FnMut() -> bool) -> bool {
 /// [`UNCALIBRATED_CYCLES_PER_NS`]: no real CPU counts faster, so such a wait
 /// may end late but never early, and still long before [`SPIN_BACKSTOP`].
 fn spun_out(began: u64, timeout_ns: u64) -> bool {
-    let cycles = crate::perf::rdtsc().wrapping_sub(began);
-    let per_tick = crate::arch::clock::cycles_per_tick();
+    let cycles = crate::arch::time::cycles().wrapping_sub(began);
+    let per_tick = crate::arch::time::cycles_per_tick();
     let elapsed = if per_tick == 0 {
         cycles / UNCALIBRATED_CYCLES_PER_NS
     } else {
@@ -241,26 +240,26 @@ const TICK_NS: u64 = 10_000_000;
 /// between chunks (P3.2). Only when the caller may sleep (`wait`); the caller
 /// holds no lock but yielding ones there.
 pub fn breathe(wait: Wait) {
-    if !can_sleep(wait) || interrupts::are_enabled() {
+    if !can_sleep(wait) || crate::arch::irq::enabled() {
         return;
     }
     // Pause points are frequent (every directory block a lookup scans);
     // only one per [`BREATH_EVERY_NS`] opens the window.
-    let now = crate::perf::rdtsc();
-    let every = crate::arch::clock::cycles_per_tick() / (10_000_000 / BREATH_EVERY_NS);
+    let now = crate::arch::time::cycles();
+    let every = crate::arch::time::cycles_per_tick() / (10_000_000 / BREATH_EVERY_NS);
     if now.wrapping_sub(LAST_BREATH.load(Ordering::Relaxed)) < every {
         return;
     }
     crate::perf::irqoff_pause();
-    interrupts::enable();
+    crate::arch::irq::enable();
     // `sti` takes effect after the next instruction, so a pending interrupt
     // is taken right after this one.
     core::hint::spin_loop();
-    interrupts::disable();
+    crate::arch::irq::disable();
     crate::perf::irqoff_resume();
     crate::dev::intx::service();
     task::preempt_point();
-    LAST_BREATH.store(crate::perf::rdtsc(), Ordering::Relaxed);
+    LAST_BREATH.store(crate::arch::time::cycles(), Ordering::Relaxed);
 }
 
 /// Least time between two breaths.

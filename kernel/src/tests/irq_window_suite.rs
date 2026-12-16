@@ -17,7 +17,7 @@
 //! shows up in every attempt.
 
 use super::*;
-use crate::arch::{clock, irq_window, irqchip, irqoff};
+use crate::arch::{irq_window, irqchip, irqoff, time};
 
 /// The latency bound the windows keep (`irqoff::REPORT_US`).
 pub(in crate::tests) const BOUND_US: u64 = irqoff::REPORT_US;
@@ -169,8 +169,8 @@ pub(in crate::tests) fn in_syscall<R>(nr: u64, f: impl FnOnce() -> R) -> (R, Lat
     irq_window::arm();
     irqchip::set_masked(0, false);
     // A tick left pending by earlier tests belongs to them, not to `f`.
-    clock::resync();
-    let missed = clock::missed_ticks();
+    time::resync();
+    let missed = time::missed_ticks();
     let (window_ticks, ticks, opened) = (
         irq_window::window_ticks(),
         task::ticks(),
@@ -187,7 +187,7 @@ pub(in crate::tests) fn in_syscall<R>(nr: u64, f: impl FnOnce() -> R) -> (R, Lat
     let deferred = irq_window::take_deferred();
     let latency = Latency {
         worst_us: irqoff::max_native_us(nr),
-        missed: clock::missed_ticks() - missed,
+        missed: time::missed_ticks() - missed,
         window_ticks: irq_window::window_ticks() - window_ticks,
         ticks: task::ticks() - ticks,
         opened: irq_window::opened() - opened,
@@ -198,7 +198,7 @@ pub(in crate::tests) fn in_syscall<R>(nr: u64, f: impl FnOnce() -> R) -> (R, Lat
 
 /// Busy-wait `us` microseconds by the TSC, calling `poll` every iteration.
 pub(in crate::tests) fn spin_us(us: u64, mut poll: impl FnMut()) {
-    let cycles = clock::cycles_per_tick().saturating_mul(us) / 10_000;
+    let cycles = time::cycles_per_tick().saturating_mul(us) / 10_000;
     let start = tsc();
     while tsc().wrapping_sub(start) < cycles {
         poll();
@@ -207,8 +207,7 @@ pub(in crate::tests) fn spin_us(us: u64, mut poll: impl FnMut()) {
 }
 
 pub(in crate::tests) fn tsc() -> u64 {
-    // SAFETY: `rdtsc` reads a CPU counter; no memory or privilege effects.
-    unsafe { core::arch::x86_64::_rdtsc() }
+    crate::arch::time::cycles()
 }
 
 /// Microseconds of TSC time since `start` (a [`tsc`] reading).
@@ -236,7 +235,7 @@ pub(in crate::tests) fn best_of(
 
 pub(in crate::tests) fn calibrated() -> Result<(), String> {
     check!(
-        clock::cycles_per_tick() != 0,
+        time::cycles_per_tick() != 0,
         "the TSC is not calibrated: no time base for windows"
     );
     Ok(())
@@ -256,7 +255,7 @@ pub fn closed_outside_syscall() -> Result<(), String> {
     spin_us(25_000, irq_window::poll_point);
     irq_window::open();
     let outside = (irq_window::opened() - opened, task::ticks() - ticks);
-    let if_on = x86_64::instructions::interrupts::are_enabled();
+    let if_on = crate::arch::irq::enabled();
     irq_window::disarm();
     irqchip::set_masked(0, saved_mask);
     check!(!if_on, "a poll point left interrupts on");
@@ -289,7 +288,7 @@ pub fn ticks_arrive_in_syscall() -> Result<(), String> {
                 let mut if_on = 0u32;
                 spin_us(200_000, || {
                     irq_window::poll_point();
-                    if x86_64::instructions::interrupts::are_enabled() {
+                    if crate::arch::irq::enabled() {
                         if_on += 1;
                     }
                 });
@@ -436,7 +435,7 @@ pub fn paused_reopens_only_open_spans() -> Result<(), String> {
 pub fn soak_ticks_through_windows() -> Result<(), String> {
     calibrated()?;
     kernel_task_only();
-    let per_tick = clock::cycles_per_tick();
+    let per_tick = time::cycles_per_tick();
     let (elapsed, latency) = in_syscall(NR_A, || {
         let start = tsc();
         spin_us(1_000_000, irq_window::poll_point);

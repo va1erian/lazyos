@@ -9,7 +9,7 @@
 //! [`REPORT_US`] or more is logged as
 //! `IRQOFF:MAX abi=<native|linux|kernel> nr=<n> us=<n> over=<n> missed_ticks=<n>
 //! dropped=<n> from=<file:line> to=<file:line>` (`over`: spans past the bound so far;
-//! `missed_ticks`: timer periods the clock had to catch up, `arch::clock`;
+//! `missed_ticks`: timer periods the clock had to catch up, `arch::time`;
 //! `from`/`to`: where the span began and ended, so the stretch that lacks a
 //! poll point lies between those two lines). This generalises the i8042's
 //! `PS2:GAP` to every syscall; `irq_window` is what keeps the spans short.
@@ -230,7 +230,7 @@ fn record(tagged: u64, cycles: u64, from: *const Site, to: &'static Site) {
         // SAFETY: the span's `from` (per CPU, `arch::percpu`) only ever
         // holds null or a `&'static Location`.
         let from = unsafe { from.as_ref() }.unwrap_or(to);
-        let missed = super::clock::missed_ticks();
+        let missed = super::time::missed_ticks();
         enqueue(Report {
             tagged,
             us,
@@ -310,7 +310,7 @@ fn split(tagged: u64) -> (&'static str, u64) {
 
 /// Cycles to microseconds (a timer period is 10 ms); 0 if uncalibrated.
 pub fn to_us(cycles: u64) -> u64 {
-    let per_tick = super::clock::cycles_per_tick();
+    let per_tick = super::time::cycles_per_tick();
     if per_tick == 0 {
         return 0;
     }

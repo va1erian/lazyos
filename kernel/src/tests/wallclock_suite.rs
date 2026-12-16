@@ -320,16 +320,16 @@ pub fn soak_clock_monotone_and_settable() -> Result<(), String> {
     Ok(())
 }
 
-/// The monotonic clock (`arch::clock::monotonic_ns`): never decreasing,
+/// The monotonic clock (`arch::time::monotonic_ns`): never decreasing,
 /// always inside the current tick, finer than a tick when the TSC is
 /// calibrated, and what `clock_gettime(CLOCK_MONOTONIC)` and
 /// `clock_getres` report.
 pub fn monotonic_clock_is_fine_and_bounded() -> Result<(), String> {
-    use crate::arch::clock;
+    use crate::arch::time;
     let period = 10_000_000u64;
-    let mut previous = clock::monotonic_ns();
+    let mut previous = time::monotonic_ns();
     for round in 0..100_000u32 {
-        let now = clock::monotonic_ns();
+        let now = time::monotonic_ns();
         check!(now >= previous, "round {round}: {now} < {previous}");
         let ticks = task::ticks();
         check!(
@@ -342,29 +342,29 @@ pub fn monotonic_clock_is_fine_and_bounded() -> Result<(), String> {
     // are off in the harness, so the ticks stand still and the reading stays
     // capped inside the current tick).
     let per = 3_000_000u64;
-    check!(clock::interpolate(5, 0, per) == 5 * period, "whole ticks");
+    check!(time::interpolate(5, 0, per) == 5 * period, "whole ticks");
     check!(
-        clock::interpolate(5, per / 10, per) == 5 * period + period / 10,
+        time::interpolate(5, per / 10, per) == 5 * period + period / 10,
         "a tenth of a period: {}",
-        clock::interpolate(5, per / 10, per)
+        time::interpolate(5, per / 10, per)
     );
     check!(
-        clock::interpolate(5, 10 * per, per) < 6 * period,
+        time::interpolate(5, 10 * per, per) < 6 * period,
         "the fraction escaped its tick"
     );
     check!(
-        clock::interpolate(5, per / 2, 0) == 5 * period,
+        time::interpolate(5, per / 2, 0) == 5 * period,
         "uncalibrated"
     );
-    let expected = if clock::cycles_per_tick() == 0 {
+    let expected = if time::cycles_per_tick() == 0 {
         period
     } else {
         1
     };
     check!(
-        clock::resolution_ns() == expected,
+        time::resolution_ns() == expected,
         "resolution {}",
-        clock::resolution_ns()
+        time::resolution_ns()
     );
     let mut ts = [0i64; 2];
     process::linux::dispatch_for_test(
@@ -381,7 +381,7 @@ pub fn monotonic_clock_is_fine_and_bounded() -> Result<(), String> {
     let mut res = [0i64; 2];
     process::linux::dispatch_for_test(229, CLOCK_MONOTONIC, res.as_mut_ptr() as u64, 0);
     check!(
-        res[0] == 0 && res[1] as u64 == clock::resolution_ns(),
+        res[0] == 0 && res[1] as u64 == time::resolution_ns(),
         "clock_getres {res:?}"
     );
     let mut tv = [0i64; 2];

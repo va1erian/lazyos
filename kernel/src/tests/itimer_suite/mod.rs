@@ -133,7 +133,7 @@ pub(super) fn fresh() -> Result<(), String> {
 }
 
 pub(super) fn now() -> u64 {
-    crate::arch::clock::monotonic_ns()
+    crate::arch::time::monotonic_ns()
 }
 
 pub(super) fn bit(sig: u8) -> u64 {

@@ -227,10 +227,10 @@ pub fn dispatch_args5_for_test(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: 
 /// [`dispatch_for_test`] with all six argument registers (`preadv2`'s flags).
 #[cfg(lazyos_tests)]
 pub fn dispatch_args6_for_test(nr: u64, args: [u64; 6]) -> u64 {
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     let [a1, a2, a3, a4, a5, a6] = args;
     let result = linux_dispatch(nr, a1, a2, a3, a4, a5, a6);
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     result
 }
 

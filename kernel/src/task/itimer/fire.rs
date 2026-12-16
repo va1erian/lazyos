@@ -132,7 +132,7 @@ pub fn fire_due(now_ns: u64) {
 /// armed at all, so the scheduler's hot path pays one atomic load.
 pub fn fire_due_now() {
     if next_deadline().is_some() {
-        fire_due(crate::arch::clock::monotonic_ns());
+        fire_due(crate::arch::time::monotonic_ns());
     }
 }
 

@@ -288,7 +288,7 @@ pub enum TaskState {
     /// Eligible for the scheduler.
     Runnable,
     /// Parked on a wait queue until woken or until `deadline` (absolute
-    /// `arch::clock::monotonic_ns`, P2.1) passes. `None` means no timeout.
+    /// `arch::time::monotonic_ns`, P2.1) passes. `None` means no timeout.
     /// A deadline is also queued on `timerq::TIMERS` (`block_task`).
     Blocked {
         wait: WaitKind,
@@ -475,7 +475,7 @@ pub fn ticks() -> u64 {
 pub const NS_PER_TICK: u64 = 10_000_000;
 
 /// A tick deadline as a monotonic-nanosecond deadline (saturating). Tick
-/// `t` begins at `t * 10 ms` of `arch::clock::monotonic_ns`, which reads
+/// `t` begins at `t * 10 ms` of `arch::time::monotonic_ns`, which reads
 /// `ticks() * 10 ms` plus less than one period, so the deadline passes on
 /// exactly the tick it always did.
 pub const fn ticks_to_ns(ticks: u64) -> u64 {

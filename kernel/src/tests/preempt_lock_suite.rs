@@ -46,9 +46,9 @@ pub(in crate::tests) fn with_irqs_on(
     for l in 0..16u8 {
         irqchip::set_masked(l, Some(l) != line);
     }
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let result = f();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     for (l, masked) in saved.into_iter().enumerate() {
         irqchip::set_masked(l as u8, masked);
     }
@@ -60,10 +60,7 @@ pub(in crate::tests) fn with_irqs_on(
 pub fn console_lock_masks_interrupts() -> Result<(), String> {
     with_irqs_on(None, || {
         let inside = crate::console::with_framebuffer(|_| {
-            (
-                x86_64::instructions::interrupts::are_enabled(),
-                crate::console::locked(),
-            )
+            (crate::arch::irq::enabled(), crate::console::locked())
         });
         check!(inside.is_some(), "no console framebuffer in the test boot");
         check!(
@@ -75,7 +72,7 @@ pub fn console_lock_masks_interrupts() -> Result<(), String> {
             "the console lock was not released"
         );
         check!(
-            x86_64::instructions::interrupts::are_enabled(),
+            crate::arch::irq::enabled(),
             "with_framebuffer did not restore IF=1"
         );
         Ok(())
@@ -92,7 +89,7 @@ pub fn heap_lock_masks_interrupts() -> Result<(), String> {
             core::hint::black_box(&block);
         }
         check!(
-            x86_64::instructions::interrupts::are_enabled(),
+            crate::arch::irq::enabled(),
             "allocation did not restore IF=1"
         );
         Ok(())
@@ -173,7 +170,7 @@ fn poll_like_read_char(ticks: u64) -> (u64, u64) {
     let (mut attempts, mut unmasked) = (0u64, 0u64);
     task::poll_until(|| {
         attempts += 1;
-        if x86_64::instructions::interrupts::are_enabled() {
+        if crate::arch::irq::enabled() {
             unmasked += 1;
         }
         let _ = task::take_key();
@@ -190,7 +187,7 @@ pub fn poll_until_masks_every_attempt() -> Result<(), String> {
     kernel_task_only();
     let ((attempts, unmasked), if_after) = with_timer_unmasked(|| {
         let polled = poll_like_read_char(5);
-        (polled, x86_64::instructions::interrupts::are_enabled())
+        (polled, crate::arch::irq::enabled())
     });
     check!(
         attempts >= 2,

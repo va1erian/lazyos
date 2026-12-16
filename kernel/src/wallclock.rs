@@ -63,12 +63,12 @@ pub fn now() -> (i64, u32) {
 }
 
 /// Wall time as `(seconds, nanoseconds 0..1e9)` since the Unix epoch, with
-/// the monotonic clock's sub-tick resolution (`arch::clock::monotonic_ns`).
+/// the monotonic clock's sub-tick resolution (`arch::time::monotonic_ns`).
 pub fn now_ns() -> (i64, u32) {
     init();
     const NS_PER_CS: i128 = 10_000_000;
     let ns = i128::from(OFFSET_CS.load(Ordering::Relaxed)) * NS_PER_CS
-        + i128::from(crate::arch::clock::monotonic_ns());
+        + i128::from(crate::arch::time::monotonic_ns());
     (
         ns.div_euclid(1_000_000_000) as i64,
         ns.rem_euclid(1_000_000_000) as u32,
@@ -81,7 +81,7 @@ pub fn unix_secs() -> i64 {
 }
 
 /// Convert a wall-clock instant (`nanos` below one second) to the
-/// `arch::clock::monotonic_ns` deadline a sleeper must wait for: exactly the
+/// `arch::time::monotonic_ns` deadline a sleeper must wait for: exactly the
 /// instant `now_ns` reports it, under the current offset. A time already in
 /// the past saturates to 0, which resolves immediately; one beyond the
 /// monotonic range saturates to `u64::MAX`.

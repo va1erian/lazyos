@@ -149,9 +149,9 @@ fn dropped_write_returns_at_once() -> Result<(), String> {
         serial::_write_str(&kernel);
     }
     let (queued, _) = serial::counters_for_test();
-    let start = crate::perf::rdtsc();
+    let start = crate::arch::time::cycles();
     serial::mirror(numbered_lines(3, 100).as_bytes());
-    let took = super::serial_suite::tsc_ms(crate::perf::rdtsc() - start);
+    let took = super::serial_suite::tsc_ms(crate::arch::time::cycles() - start);
     let (after, _) = serial::counters_for_test();
     drop(port);
     check!(
@@ -174,9 +174,7 @@ fn dropped_write_returns_at_once() -> Result<(), String> {
 fn service_keeps_the_port_with_interrupts_off() -> Result<(), String> {
     static LINES: spin::Mutex<Vec<u8>> = spin::Mutex::new(Vec::new());
     fn store(line: &[u8]) {
-        x86_64::instructions::interrupts::without_interrupts(|| {
-            LINES.lock().extend_from_slice(line)
-        });
+        crate::arch::irq::without(|| LINES.lock().extend_from_slice(line));
     }
     task::register_kernel();
     task::harness::reset();
@@ -189,11 +187,11 @@ fn service_keeps_the_port_with_interrupts_off() -> Result<(), String> {
         serial::_write_str(&kernel_line(300));
     }
     serial::set_cap_for_test(usize::MAX);
-    x86_64::instructions::interrupts::without_interrupts(|| LINES.lock().clear());
+    crate::arch::irq::without(|| LINES.lock().clear());
     crate::trace::capture::set(store);
     serial::watch_interrupt_locks(true);
     // As the multiplexer calls it: interrupts on.
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     // One call is bounded in time (SERVICE_TICKS) and may leave a full ring
     // half sent, as the loop that calls it expects: call it until the ring is
     // empty, which `report` waits for.
@@ -203,7 +201,7 @@ fn service_keeps_the_port_with_interrupts_off() -> Result<(), String> {
             break;
         }
     }
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     let violations = serial::watch_interrupt_locks(false);
     crate::trace::capture::clear();
     // The report is for interrupts off, and does say it.
@@ -212,9 +210,7 @@ fn service_keeps_the_port_with_interrupts_off() -> Result<(), String> {
     serial::report();
     crate::trace::capture::clear();
     drop(port);
-    let printed = x86_64::instructions::interrupts::without_interrupts(|| {
-        String::from_utf8_lossy(&LINES.lock()).into_owned()
-    });
+    let printed = crate::arch::irq::without(|| String::from_utf8_lossy(&LINES.lock()).into_owned());
     check!(
         violations == 0,
         "the port was locked {violations} times with interrupts on"
@@ -230,10 +226,10 @@ fn service_keeps_the_port_with_interrupts_off() -> Result<(), String> {
 /// A UART that never reports empty costs one drain about a millisecond, the
 /// next ones nothing for a while, and the wait before the next try doubles.
 fn stalled_uart_is_bounded_in_time() -> Result<(), String> {
-    use crate::perf::rdtsc;
+    use crate::arch::time::cycles as rdtsc;
     let port = serial::divert_for_test(usize::MAX);
     serial::set_never_empty_for_test(true);
-    let per_tick = crate::arch::clock::cycles_per_tick().max(1);
+    let per_tick = crate::arch::time::cycles_per_tick().max(1);
     let ms = |cycles: u64| cycles * 10 / per_tick;
     let line = kernel_line(100);
 
@@ -342,9 +338,9 @@ fn huge_write_is_bounded() -> Result<(), String> {
     let text = numbered_lines(25_000, 100); // 2.5 MB
     let port = serial::divert_for_test(0);
     let heap_before = crate::mem::heap_stats().used;
-    let start = crate::perf::rdtsc();
+    let start = crate::arch::time::cycles();
     serial::mirror(text.as_bytes());
-    let took = super::serial_suite::tsc_ms(crate::perf::rdtsc() - start);
+    let took = super::serial_suite::tsc_ms(crate::arch::time::cycles() - start);
     let heap_after = crate::mem::heap_stats().used;
     let dropped = serial::dropped_total();
     check_lines(&[("PROG:", 100)])?;
@@ -373,9 +369,9 @@ fn wait_is_bounded_in_time_not_rounds() -> Result<(), String> {
     // The first write finds the port stalled and puts it in back-off.
     serial::_write_str(&kernel_line(100));
     let before = serial::MIRROR_ROUNDS.load(core::sync::atomic::Ordering::Relaxed);
-    let start = crate::perf::rdtsc();
+    let start = crate::arch::time::cycles();
     serial::mirror(numbered_lines(1, 100).as_bytes());
-    let took = super::serial_suite::tsc_ms(crate::perf::rdtsc() - start);
+    let took = super::serial_suite::tsc_ms(crate::arch::time::cycles() - start);
     let rounds = serial::MIRROR_ROUNDS.load(core::sync::atomic::Ordering::Relaxed) - before;
     serial::set_never_empty_for_test(false);
     drop(port);

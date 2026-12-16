@@ -185,7 +185,7 @@ impl Tx {
     fn drain_with(&mut self, budget: usize, wait_ms: u64, back_off: bool) {
         #[cfg(lazyos_tests)]
         let budget = budget.min(self.cap);
-        if back_off && crate::perf::rdtsc() < self.retry_at {
+        if back_off && crate::arch::time::cycles() < self.retry_at {
             return;
         }
         let mut sent = 0;
@@ -193,7 +193,8 @@ impl Tx {
             crate::arch::irq_window::poll_point();
             if !self.wait_empty(wait_ms * cycles_per_ms()) {
                 self.stalls = (self.stalls + 1).min(16);
-                self.retry_at = crate::perf::rdtsc().saturating_add(back_off_cycles(self.stalls));
+                self.retry_at =
+                    crate::arch::time::cycles().saturating_add(back_off_cycles(self.stalls));
                 return;
             }
             self.stalls = 0;
@@ -203,7 +204,7 @@ impl Tx {
                 self.head = (self.head + 1) % RING;
                 self.len -= 1;
                 self.drained = self.drained.wrapping_add(1);
-                let began = crate::perf::rdtsc();
+                let began = crate::arch::time::cycles();
                 // SAFETY: writing COM1's data register sends one byte; the
                 // port was probed and initialised, and the FIFO has room.
                 unsafe { outb(self.base + DATA, byte) };
@@ -215,7 +216,9 @@ impl Tx {
 
     /// A port access that began at TSC `began` just finished.
     fn note_io(&mut self, began: u64) {
-        self.max_io = self.max_io.max(crate::perf::rdtsc().wrapping_sub(began));
+        self.max_io = self
+            .max_io
+            .max(crate::arch::time::cycles().wrapping_sub(began));
     }
 
     /// The longest port access since the last call, in TSC cycles.
@@ -226,9 +229,9 @@ impl Tx {
     /// Wait until the transmitter is empty, for at most `cycles` TSC cycles;
     /// false if it never gets there.
     fn wait_empty(&mut self, cycles: u64) -> bool {
-        let began = crate::perf::rdtsc();
+        let began = crate::arch::time::cycles();
         loop {
-            let access = crate::perf::rdtsc();
+            let access = crate::arch::time::cycles();
             // SAFETY: reading the line status register has no side effect.
             let status = unsafe { inb(self.base + LINE_STATUS) };
             self.note_io(access);
@@ -237,7 +240,7 @@ impl Tx {
             if status & THR_EMPTY != 0 {
                 return true;
             }
-            if crate::perf::rdtsc().wrapping_sub(began) > cycles {
+            if crate::arch::time::cycles().wrapping_sub(began) > cycles {
                 return false;
             }
             // Safe under the port lock: a window's handlers take no lock but
@@ -297,7 +300,7 @@ impl Tx {
 
 /// TSC cycles in a millisecond.
 fn cycles_per_ms() -> u64 {
-    match crate::arch::clock::cycles_per_tick() {
+    match crate::arch::time::cycles_per_tick() {
         0 => FALLBACK_CYCLES_PER_MS,
         per_tick => (per_tick / 10).max(1),
     }

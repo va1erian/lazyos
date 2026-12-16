@@ -207,7 +207,7 @@ impl Channel for Ports {
     }
 
     fn now_ns(&mut self) -> Option<u64> {
-        crate::arch::clock::tsc_ns()
+        crate::arch::time::tsc_ns()
     }
 
     fn pace(&mut self) {

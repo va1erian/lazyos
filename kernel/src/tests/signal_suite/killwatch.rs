@@ -102,7 +102,7 @@ pub fn kill_slow_line_names_the_stuck_thread() -> Result<(), String> {
     LINES.lock().clear();
     crate::trace::capture::set(capture);
     let result = (|| -> Result<(), String> {
-        let now = crate::arch::clock::monotonic_ns();
+        let now = crate::arch::time::monotonic_ns();
         let (stuck, cs) = kernel_child()?;
         let (quick, quick_cs) = kernel_child()?;
         send(stuck, signal::SIGKILL)?;
@@ -162,7 +162,7 @@ pub fn kill_slow_zombie_budget_and_exec() -> Result<(), String> {
     use crate::task::signal::killwatch;
     fresh()?;
     crate::trace::reset_for_test();
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     let later = now + 2 * killwatch::SLOW_NS;
 
     // A zombie: killed, finished, never reaped.

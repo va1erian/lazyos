@@ -62,9 +62,9 @@ fn with_lines<T>(lines: &[u8], body: impl FnOnce() -> T) -> T {
         let open = lines.contains(&line) || (line == 2 && lines.iter().any(|&l| l >= 8));
         irqchip::set_masked(line, !open);
     }
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let result = body();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     for (line, masked) in saved.into_iter().enumerate() {
         irqchip::set_masked(line as u8, masked);
     }

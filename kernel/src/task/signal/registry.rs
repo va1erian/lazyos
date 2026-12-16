@@ -42,7 +42,7 @@ pub(super) struct Signals {
     /// which `wait4` reports as the signal) or an ordinary exit status that
     /// merely looks like one (`exit_group(130)`): the status alone cannot say.
     pub(super) group_signaled: bool,
-    /// When the kill began (`arch::clock::monotonic_ns`; 0: none), so
+    /// When the kill began (`arch::time::monotonic_ns`; 0: none), so
     /// [`killwatch`](super::killwatch) can name a process that has not
     /// finished a second later, and whether it already did.
     pub(super) kill_at_ns: u64,

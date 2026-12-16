@@ -5,7 +5,7 @@
 //!
 //! | `rdi` op | call | `rsi` | result |
 //! |----------|------|-------|--------|
-//! | 0 | `now` | - | `arch::clock::monotonic_ns` |
+//! | 0 | `now` | - | `arch::time::monotonic_ns` |
 //! | 1 | `sleep_until` | deadline (monotonic ns) | 0 when it passed, 1 when a signal interrupted the sleep |
 //!
 //! The deadline is absolute, so a loop that sleeps to a schedule does not
@@ -32,7 +32,7 @@ const EINVAL: i64 = 22;
 /// Route one syscall-34 call. Runs with interrupts off (the native gate).
 pub fn dispatch(operation: u64, arg: u64) -> u64 {
     match operation {
-        op::NOW => crate::arch::clock::monotonic_ns(),
+        op::NOW => crate::arch::time::monotonic_ns(),
         op::SLEEP_UNTIL => sleep_until(arg),
         _ => EINVAL.wrapping_neg() as u64,
     }

@@ -155,8 +155,8 @@ pub use imp::{acquire_for_test, outstanding, release_for_test};
 /// spin on one of them. Other CPUs wait meanwhile, so only rare fallbacks
 /// use it. Called and returns with interrupts off.
 pub fn halt_holding() {
-    x86_64::instructions::interrupts::enable_and_hlt();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::wait();
+    crate::arch::irq::disable();
 }
 
 /// Test hook for `arch::linux::probe_entry`, which runs the real `syscall`

@@ -249,7 +249,7 @@ pub fn skewed_tsc_ap_is_refused() -> Result<(), String> {
     );
     // One millisecond of the calibrated clock (a tick is 10 ms), on every
     // area the bring-up might pick; running APs only read it when they start.
-    let skew = crate::arch::clock::cycles_per_tick() / 10;
+    let skew = crate::arch::time::cycles_per_tick() / 10;
     let set_bias = |bias: u64| {
         for index in 1..percpu::MAX_CPUS {
             if let Some(cpu) = percpu::area(index) {

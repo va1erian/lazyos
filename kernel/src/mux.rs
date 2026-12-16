@@ -322,5 +322,5 @@ fn draw_cursor(pos: (i32, i32)) {
 
 /// Run a closure with interrupts disabled (safe to take `task`'s lock).
 fn without_interrupts<R>(f: impl FnOnce() -> R) -> R {
-    x86_64::instructions::interrupts::without_interrupts(f)
+    crate::arch::irq::without(f)
 }

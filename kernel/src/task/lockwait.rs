@@ -12,7 +12,6 @@
 //! taken (`task::yieldlock`), so any number of short waits never add up.
 
 use spin::Mutex;
-use x86_64::instructions::interrupts::without_interrupts;
 
 use super::{linuxstate, yieldlock, TaskState, MAX_TASKS, TASKS};
 
@@ -45,14 +44,14 @@ struct Row {
 
 /// Look for long waits; print them. Task context, interrupts off.
 pub fn sample() {
-    sample_at(crate::arch::clock::monotonic_ns());
+    sample_at(crate::arch::time::monotonic_ns());
 }
 
 fn sample_at(now: u64) {
     let mut rows = [None::<Row>; ROWS_MAX];
     let mut count = 0;
     let mut waiters = 0;
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let tasks = TASKS.lock();
         let mut printed = PRINTED.lock();
         for slot in 1..MAX_TASKS {
@@ -152,16 +151,16 @@ fn print(row: &Row, waiters: usize) {
 /// Forget what was reported (the kernel suite).
 #[cfg(lazyos_tests)]
 pub fn reset_for_test() {
-    without_interrupts(|| *PRINTED.lock() = [0; MAX_TASKS]);
+    crate::arch::irq::without(|| *PRINTED.lock() = [0; MAX_TASKS]);
     BUDGET.reset();
 }
 
 /// [`sample`] at a chosen time; returns the slots it reported (the suite).
 #[cfg(lazyos_tests)]
 pub fn sample_at_for_test(now: u64) -> alloc::vec::Vec<usize> {
-    let before = without_interrupts(|| *PRINTED.lock());
+    let before = crate::arch::irq::without(|| *PRINTED.lock());
     sample_at(now);
-    let after = without_interrupts(|| *PRINTED.lock());
+    let after = crate::arch::irq::without(|| *PRINTED.lock());
     (0..MAX_TASKS)
         .filter(|&slot| after[slot] != before[slot] && after[slot] != 0)
         .collect()

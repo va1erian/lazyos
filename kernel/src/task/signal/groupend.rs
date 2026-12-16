@@ -41,7 +41,7 @@ fn kill_threads(pml4: u64, status: u64, signaled: bool) -> (u64, usize) {
         // exec's de-thread (which started it too) starts it afresh.
         let after_exec = state.exec_by != 0 && state.group_exit.is_none();
         if state.kill_at_ns == 0 || after_exec {
-            state.kill_at_ns = crate::arch::clock::monotonic_ns().max(1);
+            state.kill_at_ns = crate::arch::time::monotonic_ns().max(1);
             state.slow_reported = false;
         }
         if state.group_exit.is_none() {
@@ -56,7 +56,7 @@ fn kill_threads(pml4: u64, status: u64, signaled: bool) -> (u64, usize) {
     let mut ended = 0;
     // Decide and finish under one hold of the table with interrupts off, so a
     // task judged to be in user mode cannot enter the kernel before it ends.
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut tasks = TASKS.lock();
         crate::task::family::note_group_exit(&mut tasks, pml4, status, signaled);
         for slot in 1..MAX_TASKS {

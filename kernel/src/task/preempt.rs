@@ -146,7 +146,7 @@ pub(super) fn note_wake(tasks: &[Option<Task>; MAX_TASKS], woken: usize, cur: us
 fn slice_left(cur: usize) -> bool {
     let state = state!();
     state.selected.load(Ordering::Relaxed) as usize != cur
-        || crate::arch::clock::monotonic_ns() < state.slice_end.load(Ordering::Relaxed)
+        || crate::arch::time::monotonic_ns() < state.slice_end.load(Ordering::Relaxed)
 }
 
 /// Defer a deserving same-class wake to the end of `cur`'s slice, keeping the
@@ -156,7 +156,7 @@ fn defer(cur: usize) -> bool {
     let due = if state.selected.load(Ordering::Relaxed) as usize == cur {
         state.slice_end.load(Ordering::Relaxed)
     } else {
-        crate::arch::clock::monotonic_ns().saturating_add(MIN_SLICE_NS)
+        crate::arch::time::monotonic_ns().saturating_add(MIN_SLICE_NS)
     }
     .max(1);
     let pending = state.deferred.load(Ordering::Relaxed);
@@ -186,7 +186,7 @@ pub fn pending() -> bool {
 /// or past its slice.
 #[cfg(lazyos_tests)]
 pub(crate) fn set_selected(slot: usize, slice_end: u64) {
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     let state = state!();
     state.selected.store(slot as u64, Ordering::Relaxed);
     state.selected_at.store(now, Ordering::Relaxed);
@@ -204,7 +204,7 @@ pub(super) fn deferred() -> Option<u64> {
 /// Whether a deferred preemption is due now.
 fn deferred_due() -> bool {
     let due = state!().deferred.load(Ordering::Relaxed);
-    due != 0 && crate::arch::clock::monotonic_ns() >= due
+    due != 0 && crate::arch::time::monotonic_ns() >= due
 }
 
 /// Give the CPU away if a wake asked for it.
@@ -272,7 +272,7 @@ pub(super) fn take_preempting() -> bool {
 
 /// `slot` was just selected and charged a quantum: start timing its use.
 pub(super) fn note_selected(slot: usize) {
-    let now = crate::arch::clock::monotonic_ns();
+    let now = crate::arch::time::monotonic_ns();
     let state = state!();
     state.selected_at.store(now, Ordering::Relaxed);
     state
@@ -298,7 +298,7 @@ pub(super) const MIN_CHARGE_DIV: u64 = 10;
 /// selection, keeping at least a tenth of a quantum (see the module docs).
 /// `charged_at` is the slot's [`open_charge`].
 pub(super) fn refund(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize, charged_at: u64) {
-    let used = crate::arch::clock::monotonic_ns()
+    let used = crate::arch::time::monotonic_ns()
         .saturating_sub(charged_at)
         .clamp(NS_PER_TICK / MIN_CHARGE_DIV, NS_PER_TICK);
     if let Some(task) = tasks[slot].as_mut() {

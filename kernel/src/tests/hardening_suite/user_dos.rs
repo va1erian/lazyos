@@ -166,7 +166,7 @@ pub fn huge_memory_ranges_return_fast() -> Result<(), String> {
     fresh()?;
     in_space(|| -> Result<(), String> {
         // Beyond the user window.
-        let started = crate::arch::clock::monotonic_ns();
+        let started = crate::arch::time::monotonic_ns();
         for (nr, a1, a2, a3, want, label) in [
             (SYS_MUNMAP, SPACE, 1u64 << 63, 0, EINVAL, "munmap(2^63)"),
             (SYS_MUNMAP, SPACE, 1u64 << 62, 0, EINVAL, "munmap(2^62)"),
@@ -208,14 +208,14 @@ pub fn huge_memory_ranges_return_fast() -> Result<(), String> {
             "mremap(2^62) -> {code:#x}"
         );
         check!(
-            crate::arch::clock::monotonic_ns() - started < FAST_NS,
+            crate::arch::time::monotonic_ns() - started < FAST_NS,
             "refusing a huge length was slow"
         );
 
         // A reservation of the whole mmap area, protected, touched, advised
         // and unmapped: every step is table-sized work.
         let len = MMAP_LIMIT - MMAP_BASE;
-        let started = crate::arch::clock::monotonic_ns();
+        let started = crate::arch::time::monotonic_ns();
         let base = mmap_fixed(MMAP_BASE, len, PROT_NONE);
         check!(base == MMAP_BASE, "reservation -> {base:#x}");
         let code = process::linux::dispatch_for_test(SYS_MPROTECT, MMAP_BASE, len, PROT_RW);
@@ -247,7 +247,7 @@ pub fn huge_memory_ranges_return_fast() -> Result<(), String> {
             "munmap left pages or VMAs behind"
         );
         check!(
-            crate::arch::clock::monotonic_ns() - started < FAST_NS,
+            crate::arch::time::monotonic_ns() - started < FAST_NS,
             "a huge reservation's calls were slow"
         );
         Ok(())
@@ -271,7 +271,7 @@ pub fn mremap_is_bounded_by_the_mmap_area() -> Result<(), String> {
             "in-place growth past MMAP_LIMIT -> {code:#x}"
         );
         // Relocating the sparse mapping (MAYMOVE) is fast.
-        let started = crate::arch::clock::monotonic_ns();
+        let started = crate::arch::time::monotonic_ns();
         let _strict = Strict::on();
         user_ptr::try_write::<u64>(at + (1 << 30), 7).map_err(|_| "touch")?;
         let moved = process::linux::dispatch_args5_for_test(SYS_MREMAP, at, len, grown, 1, 0);
@@ -284,7 +284,7 @@ pub fn mremap_is_bounded_by_the_mmap_area() -> Result<(), String> {
             "the resident page did not move with the mapping"
         );
         check!(
-            crate::arch::clock::monotonic_ns() - started < FAST_NS,
+            crate::arch::time::monotonic_ns() - started < FAST_NS,
             "relocating a sparse mapping was slow"
         );
         let code = process::linux::dispatch_for_test(SYS_MUNMAP, moved, grown, 0);
@@ -330,7 +330,7 @@ pub fn soak_sparse_huge_ranges() -> Result<(), String> {
     in_space(|| -> Result<(), String> {
         let table = mem::kernel_table();
         let _strict = Strict::on();
-        let started = crate::arch::clock::monotonic_ns();
+        let started = crate::arch::time::monotonic_ns();
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
         let mut next = || {
             state ^= state << 13;
@@ -371,7 +371,7 @@ pub fn soak_sparse_huge_ranges() -> Result<(), String> {
             "the soak left pages or VMAs mapped"
         );
         check!(
-            crate::arch::clock::monotonic_ns() - started < 10 * FAST_NS,
+            crate::arch::time::monotonic_ns() - started < 10 * FAST_NS,
             "the sparse-range soak was slow"
         );
         Ok(())

@@ -46,7 +46,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use linked_list_allocator::LockedHeap;
 use spin::Mutex;
-use x86_64::instructions::interrupts::without_interrupts;
 
 use super::slab::{Class, CLASSES};
 
@@ -182,7 +181,7 @@ fn small_usage() -> (usize, usize) {
 
 /// Run one heap critical section with interrupts off.
 fn guarded<R>(f: impl FnOnce() -> R) -> R {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         #[cfg(lazyos_tests)]
         harness::note();
         f()
@@ -200,7 +199,7 @@ pub mod harness {
 
     pub(super) fn note() {
         SECTIONS.fetch_add(1, Ordering::Relaxed);
-        if x86_64::instructions::interrupts::are_enabled() {
+        if crate::arch::irq::enabled() {
             UNMASKED.fetch_add(1, Ordering::Relaxed);
         }
     }

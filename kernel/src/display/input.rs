@@ -51,7 +51,7 @@ pub fn arm_key_doorbell(me: usize) -> Result<bool, ()> {
     if OWNER.load(Ordering::Relaxed) != me || me == NO_OWNER {
         return Err(());
     }
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         if !EVENTS.lock().is_empty() {
             return Ok(true);
         }

@@ -38,7 +38,7 @@ pub fn begin_exec(pml4: u64, me: usize) -> Result<usize, ExecRace> {
                 state.exec_by = me;
                 // The kill watchdog names a victim that does not unwind
                 // (#858), as it would for a `SIGKILL`.
-                state.kill_at_ns = crate::arch::clock::monotonic_ns().max(1);
+                state.kill_at_ns = crate::arch::time::monotonic_ns().max(1);
                 Ok(())
             }
             by if by == me => Ok(()),
@@ -51,7 +51,7 @@ pub fn begin_exec(pml4: u64, me: usize) -> Result<usize, ExecRace> {
     // As in `kill_threads`: decide and finish under one hold of the table with
     // interrupts off, so a thread judged to be at a user frame cannot enter
     // the kernel before it ends.
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut tasks = TASKS.lock();
         for slot in 1..MAX_TASKS {
             let Some(task) = tasks[slot].as_ref() else {

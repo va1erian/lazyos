@@ -135,10 +135,9 @@ fn wait_for(done: impl Fn() -> bool) -> bool {
 /// Spin up to `ms` milliseconds of the calibrated TSC for `done` (the
 /// suite runs with interrupts off: no tick advances the clock).
 fn wait_ms(ms: u64, done: impl Fn() -> bool) -> bool {
-    // SAFETY: reads the TSC; no memory or privilege effects.
-    let tsc = || unsafe { core::arch::x86_64::_rdtsc() };
+    let tsc = || crate::arch::time::cycles();
     let started = tsc();
-    let bound = crate::arch::clock::cycles_per_tick() / 10 * ms;
+    let bound = crate::arch::time::cycles_per_tick() / 10 * ms;
     while !done() {
         if tsc().wrapping_sub(started) > bound {
             return false;
@@ -204,7 +203,7 @@ fn nmi_storm_during_bring_up_is_survived() -> Result<(), String> {
     let late = cpu.ipi.nmis.load(Ordering::Relaxed);
     // An NMI every 10 us of the BSP's clock (a tick is 10 ms): dense, and
     // never so dense the AP could do nothing but take them.
-    smp::nmi_storm(true, crate::arch::clock::cycles_per_tick() / 1000);
+    smp::nmi_storm(true, crate::arch::time::cycles_per_tick() / 1000);
     smp::bring_up_for_test(percpu::MAX_CPUS);
     smp::nmi_storm(false, 0);
     // Let NMIs still in flight land in the quiet handler.
@@ -304,7 +303,7 @@ fn deadline_race_never_strands_a_cpu() -> Result<(), String> {
         let victim = stop_last_ap()?;
         // Half the rounds give up at once (the withdrawal usually wins),
         // half 50 us later (the AP's claim usually does).
-        let delay = (round % 2) as u64 * crate::arch::clock::cycles_per_tick() / 200;
+        let delay = (round % 2) as u64 * crate::arch::time::cycles_per_tick() / 200;
         smp::rush_deadline(true, delay);
         smp::bring_up_for_test(percpu::MAX_CPUS);
         smp::rush_deadline(false, 0);

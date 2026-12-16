@@ -198,14 +198,14 @@ impl Ext2 {
         // end of a task that may, which is long enough for a waiter to take
         // the gate (it hands off to its waiters, `task::yieldlock`).
         let blocks = self.volume.dirty_blocks();
-        let start = crate::arch::clock::monotonic_ns();
+        let start = crate::arch::time::monotonic_ns();
         let mut requests = 0u32;
         let limit = PIECE_REQUESTS.load(Ordering::Relaxed);
         let result = self.volume.writeback_piece(&mut || {
             requests += 1;
-            requests >= limit || crate::arch::clock::monotonic_ns() - start >= PIECE_NS
+            requests >= limit || crate::arch::time::monotonic_ns() - start >= PIECE_NS
         });
-        let us = (crate::arch::clock::monotonic_ns() - start) / 1000;
+        let us = (crate::arch::time::monotonic_ns() - start) / 1000;
         let more = matches!(result, Ok(ext2fs::Progress::More));
         crate::trace::event!(
             tracefmt::Channel::Fs,

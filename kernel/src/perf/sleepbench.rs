@@ -12,15 +12,15 @@ const WARMUP: usize = 5;
 /// Sleep for one millisecond the way a 1 ms timeout is honoured: a
 /// monotonic-nanosecond deadline (P2), ended by the deadline timer.
 fn sleep_1ms() {
-    crate::task::idle_ns(crate::arch::clock::monotonic_ns() + 1_000_000);
+    crate::task::idle_ns(crate::arch::time::monotonic_ns() + 1_000_000);
 }
 
 /// Run the benchmark, handing each sleep's cycles to `record`.
 pub fn run(mut record: impl FnMut(u64)) {
     for round in 0..WARMUP + ROUNDS {
-        let start = super::rdtsc();
+        let start = crate::arch::time::cycles();
         sleep_1ms();
-        let cycles = super::rdtsc().wrapping_sub(start);
+        let cycles = crate::arch::time::cycles().wrapping_sub(start);
         if round >= WARMUP {
             record(cycles);
         }

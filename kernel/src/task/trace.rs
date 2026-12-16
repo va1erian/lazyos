@@ -96,7 +96,7 @@ fn with_ring<R>(slot: usize, f: impl FnOnce(&mut Ring) -> R) -> Option<R> {
     }
     // Interrupts off around the lock: the timer sweep records too, and a tick
     // landing while a syscall holds this lock would spin forever.
-    x86_64::instructions::interrupts::without_interrupts(|| Some(f(&mut RINGS.lock()[slot])))
+    crate::arch::irq::without(|| Some(f(&mut RINGS.lock()[slot])))
 }
 
 /// Record a completed Linux syscall of `slot`.

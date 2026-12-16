@@ -368,13 +368,13 @@ fn park(queue: &WaitQueue, deadline: u64) {
     if test_hook::parked() {
         return;
     }
-    let enabled = x86_64::instructions::interrupts::are_enabled();
-    x86_64::instructions::interrupts::disable();
+    let enabled = crate::arch::irq::enabled();
+    crate::arch::irq::disable();
     let ticks = deadline.saturating_sub(test_hook::offset());
     if queue.wait(task::current(), Some(ticks)) == WakeReason::Interrupted {
         task::nap();
     }
     if enabled {
-        x86_64::instructions::interrupts::enable();
+        crate::arch::irq::enable();
     }
 }

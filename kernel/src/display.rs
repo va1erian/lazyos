@@ -194,7 +194,7 @@ pub fn dispatch(op: u64, a1: u64, a2: u64) -> u64 {
             // Counted before the clock starts: the grant lookup is not part of what a present costs.
             #[cfg(lazyos_perf)]
             let pixels = present::damage_pixels(a1);
-            let started = crate::perf::rdtsc();
+            let started = crate::arch::time::cycles();
             let result = present::present(a1);
             #[cfg(lazyos_perf)]
             crate::perf::presented(started, pixels);

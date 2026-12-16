@@ -262,7 +262,7 @@ static BUS: Mutex<Bus> = Mutex::new(Bus {
 /// Record time: TSC-interpolated monotonic nanoseconds (it was the 10 ms
 /// tick, which made every latency below a tick invisible; P0).
 fn now_ns() -> u64 {
-    crate::arch::clock::monotonic_ns()
+    crate::arch::time::monotonic_ns()
 }
 
 /// Publish one event to every consumer ring and ring the doorbell of every
@@ -366,7 +366,7 @@ pub fn next_seq() -> u64 {
 /// Run `body` with the bus locked and interrupts off (the IRQ producer takes
 /// the same lock).
 fn locked<R>(body: impl FnOnce(&mut Bus) -> R) -> R {
-    x86_64::instructions::interrupts::without_interrupts(|| body(&mut BUS.lock()))
+    crate::arch::irq::without(|| body(&mut BUS.lock()))
 }
 
 /// Claim a consumer slot for task `owner`, reclaiming slots whose owner died.

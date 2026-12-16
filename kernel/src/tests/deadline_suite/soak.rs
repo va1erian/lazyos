@@ -4,7 +4,7 @@
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::*;
-use crate::arch::clock;
+use crate::arch::time;
 use crate::task::timerq::TIMERS;
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind, WakeReason};
@@ -29,11 +29,11 @@ extern "C" fn sleeper() -> ! {
     let me = task::current();
     let mut rng = Rng(SEED.fetch_add(0x9E37_79B9, Ordering::Relaxed) | 1);
     for _ in 0..SLEEPS {
-        let deadline = clock::monotonic_ns() + 20_000 + rng.below(2_000_000);
-        x86_64::instructions::interrupts::disable();
+        let deadline = time::monotonic_ns() + 20_000 + rng.below(2_000_000);
+        crate::arch::irq::disable();
         let reason = SOAK.wait_ns(me, Some(deadline));
-        let now = clock::monotonic_ns();
-        x86_64::instructions::interrupts::enable();
+        let now = time::monotonic_ns();
+        crate::arch::irq::enable();
         match reason {
             WakeReason::TimedOut if now < deadline => {
                 EARLY.fetch_add(1, Ordering::Relaxed);
@@ -48,7 +48,7 @@ extern "C" fn sleeper() -> ! {
     }
     DONE.fetch_add(1, Ordering::Relaxed);
     loop {
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::disable();
         PARKED.wait_ns(me, None);
     }
 }
@@ -72,16 +72,16 @@ pub fn thread_soak() -> Result<(), String> {
         .map_err(|e| format!("spawn: {e}"))?;
         slots.push(slot);
     }
-    let start = clock::monotonic_ns();
+    let start = time::monotonic_ns();
     let finished = with_tick(|| {
         while DONE.load(Ordering::Relaxed) < THREADS {
-            if clock::monotonic_ns() - start > LIMIT_NS {
+            if time::monotonic_ns() - start > LIMIT_NS {
                 return false;
             }
             // The queue and task-table locks are taken with interrupts off
             // (#382): a tick landing while the mux holds them deadlocks.
-            x86_64::instructions::interrupts::without_interrupts(|| SOAK.notify_one());
-            task::idle_ns(clock::monotonic_ns() + 300_000);
+            crate::arch::irq::without(|| SOAK.notify_one());
+            task::idle_ns(time::monotonic_ns() + 300_000);
         }
         true
     });
@@ -92,7 +92,7 @@ pub fn thread_soak() -> Result<(), String> {
     );
     crate::trace::test!(
         "deadline_thread_soak:INFO:{} ms, {timed_out} timed out, {woken} woken early, {early} timed out early",
-        (clock::monotonic_ns() - start) / 1_000_000
+        (time::monotonic_ns() - start) / 1_000_000
     );
     let queued: alloc::vec::Vec<usize> = slots
         .iter()

@@ -4,7 +4,7 @@
 
 use super::irq_window_suite::{calibrated, in_syscall, kernel_task_only, spin_us, NR_A};
 use super::*;
-use crate::arch::{clock, irq_window};
+use crate::arch::{irq_window, time};
 
 /// The APIC deadline timer firing inside a window takes no lock: with the
 /// task table held (as the exit path holds it while it prints, and the
@@ -24,7 +24,7 @@ pub fn deadline_timer_defers_in_window() -> Result<(), String> {
     for _ in 0..20 {
         let (taken, _) = in_syscall(NR_A, || {
             task::harness::with_table_locked(|| {
-                let now = clock::monotonic_ns();
+                let now = time::monotonic_ns();
                 crate::arch::event_timer::program(Some(now + 2_000_000), now);
                 let before = task::ticks();
                 spin_us(25_000, irq_window::poll_point);
@@ -41,11 +41,11 @@ pub fn deadline_timer_defers_in_window() -> Result<(), String> {
     // is still blocked afterwards, then timed out by the ordinary expiry.
     let waiter = task::spawn_fork().map_err(|e| format!("spawn: {e}"))?;
     let queue = crate::task::wait::WaitQueue::new(crate::task::WaitKind::Sleep);
-    let deadline = clock::monotonic_ns() + 2_000_000;
+    let deadline = time::monotonic_ns() + 2_000_000;
     queue.park_ns(waiter, Some(deadline));
     let ((), _) = in_syscall(NR_A, || {
         task::harness::with_table_locked(|| {
-            crate::arch::event_timer::program(Some(deadline), clock::monotonic_ns());
+            crate::arch::event_timer::program(Some(deadline), time::monotonic_ns());
             spin_us(25_000, irq_window::poll_point);
         })
     });
@@ -88,7 +88,7 @@ fn blocked(slot: usize) -> bool {
 /// which the gate runs after the body) times it out, not the next tick.
 fn deadline_expires_at_exit() -> Result<(), String> {
     let queue = crate::task::wait::WaitQueue::new(crate::task::WaitKind::Sleep);
-    let waiter = parked_waiter(&queue, clock::monotonic_ns() + 1_000_000)?;
+    let waiter = parked_waiter(&queue, time::monotonic_ns() + 1_000_000)?;
     let ((), latency) = in_syscall(NR_A, || spin_us(15_000, irq_window::poll_point));
     let early = blocked(waiter);
     // `in_syscall` consumed the mark the windows left: put it back for the
@@ -122,7 +122,7 @@ pub fn exit_runs_deferred_work() -> Result<(), String> {
     // Nothing latched: the fast path skips the expiry.
     let queue = crate::task::wait::WaitQueue::new(crate::task::WaitKind::Sleep);
     // Due at once (the clock never goes back), with no window to latch it.
-    let waiter = parked_waiter(&queue, clock::monotonic_ns())?;
+    let waiter = parked_waiter(&queue, time::monotonic_ns())?;
     crate::task::irqwork::at_syscall_exit();
     let skipped = blocked(waiter);
     task::expire_due();

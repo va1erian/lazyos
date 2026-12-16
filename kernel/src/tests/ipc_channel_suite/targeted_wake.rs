@@ -155,8 +155,7 @@ pub fn targeted_wake_soak() -> Result<(), String> {
     fresh()?;
     let set = parked_receivers(RECEIVERS)?;
     let body = parcel(5, 0, "tick")?;
-    // SAFETY: `rdtsc` only reads the time-stamp counter; no memory is touched.
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let start = crate::arch::time::cycles();
     for round in 0..ROUNDS {
         let pick = (round * 7 + round / RECEIVERS) % RECEIVERS;
         let (sender, receiver, slot) = set[pick];
@@ -182,8 +181,7 @@ pub fn targeted_wake_soak() -> Result<(), String> {
             chan::queued_waiters()
         );
     }
-    // SAFETY: as above, a side-effect-free counter read.
-    let cycles = unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start);
+    let cycles = crate::arch::time::cycles().wrapping_sub(start);
     crate::trace::test!(
         "ipc_channel_targeted_wake_soak:INFO:receivers={RECEIVERS} rounds={ROUNDS} cycles={cycles}"
     );

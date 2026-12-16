@@ -13,7 +13,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use super::*;
-use crate::arch::clock::monotonic_ns;
+use crate::arch::time::monotonic_ns;
 use crate::task::relax::YieldMutex;
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind};
@@ -71,7 +71,7 @@ fn finish_thread() -> ! {
     DONE.fetch_add(1, Ordering::Relaxed);
     let me = task::current();
     loop {
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::disable();
         PARKED.wait_ns(me, None);
     }
 }
@@ -165,7 +165,7 @@ fn run(threads: &[(extern "C" fn() -> !, PriorityClass)], limit_ns: u64) -> Resu
         // Returns with interrupts on.
         task::idle_ns(monotonic_ns() + 200_000);
     }
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     task::set_priority(task::KERNEL_TASK, PriorityClass::Interactive);
     task::relax::set_test_park(false);
     for (line, masked) in saved.into_iter().enumerate() {

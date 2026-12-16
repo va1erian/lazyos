@@ -13,7 +13,6 @@
 //! ([`take_retired`], by `PROC:EXIT`).
 
 use spin::Mutex;
-use x86_64::instructions::interrupts::without_interrupts;
 
 use super::{linuxstate, PriorityClass, Task, TASKS};
 
@@ -83,7 +82,7 @@ pub(super) fn retire(tasks: &[Option<Task>; super::MAX_TASKS], slot: usize, task
         return;
     }
     let user = task.guard.user_ticks();
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut retired = RETIRED.lock();
         let at = retired
             .iter()
@@ -104,7 +103,7 @@ pub(super) fn retire(tasks: &[Option<Task>; super::MAX_TASKS], slot: usize, task
 
 /// The reaped threads' ticks of process `tgid`, forgotten (the process ended).
 pub(super) fn take_retired(tgid: usize) -> u64 {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut retired = RETIRED.lock();
         for entry in retired.iter_mut() {
             if entry.is_some_and(|e| e.0 == tgid) {
@@ -124,7 +123,7 @@ pub fn sample() {
 /// table as `sample_at` does; the report is printed once both are released.
 #[cfg(lazyos_perf)]
 pub fn sample_blocked() {
-    let period = without_interrupts(|| {
+    let period = crate::arch::irq::without(|| {
         let mut state = STATE.lock();
         let tasks = TASKS.lock();
         super::blocksample::sample(&mut state.blocked, &tasks)
@@ -136,7 +135,7 @@ pub fn sample_blocked() {
 
 fn sample_at(now: u64) {
     let mut top = [None::<(u64, Usage, u64)>; TOP];
-    let busy = without_interrupts(|| {
+    let busy = crate::arch::irq::without(|| {
         let mut state = STATE.lock();
         if now.wrapping_sub(state.at) < PERIOD_TICKS {
             return false;
@@ -272,7 +271,7 @@ fn print(percent: u64, usage: &Usage, user: u64) {
 /// Forget the previous look and the line budget (the kernel suite).
 #[cfg(lazyos_tests)]
 pub fn reset_for_test() {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut state = STATE.lock();
         state.at = 0;
         state.previous = [None; PROCESSES];
@@ -294,7 +293,7 @@ pub const CAPACITY: usize = PROCESSES;
 /// Ticks kept for reaped threads of process `tgid` (the suite).
 #[cfg(lazyos_tests)]
 pub fn retired_for_test(tgid: usize) -> u64 {
-    without_interrupts(|| {
+    crate::arch::irq::without(|| {
         RETIRED
             .lock()
             .iter()

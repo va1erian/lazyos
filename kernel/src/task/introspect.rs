@@ -111,7 +111,7 @@ impl TaskSnapshot {
     /// interrupts-on loop, and a tick that found the table held there spun
     /// in `schedule` on it forever, the entry lock and all.
     pub fn snapshot() -> TaskSnapshot {
-        let rows = x86_64::instructions::interrupts::without_interrupts(Self::rows);
+        let rows = crate::arch::irq::without(Self::rows);
         TaskSnapshot {
             version: TASK_SNAPSHOT_VERSION,
             rows,

@@ -210,7 +210,7 @@ fn modifier(code: u8, extended: bool) -> Option<(&'static ModifierPair, bool, Ke
 }
 /// Non-blocking: return the next key if one is queued.
 pub fn try_read_key() -> Option<Key> {
-    x86_64::instructions::interrupts::without_interrupts(|| QUEUE.lock().pop_front())
+    crate::arch::irq::without(|| QUEUE.lock().pop_front())
 }
 
 /// Block until a key is available (interrupts must be enabled).
@@ -220,7 +220,7 @@ pub fn read_key() -> Key {
         if let Some(key) = try_read_key() {
             return key;
         }
-        x86_64::instructions::hlt();
+        crate::arch::irq::halt();
     }
 }
 

@@ -35,7 +35,7 @@ static TAIL: spin::Mutex<[u8; TAIL_BYTES]> = spin::Mutex::new([0; TAIL_BYTES]);
 /// Paint `title`, `reason` and the boot log's tail over the whole screen.
 /// Safe to call from the panic handler; a second call does nothing.
 pub fn show(title: &str, reason: fmt::Arguments) {
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     if DRAWN.swap(true, Ordering::SeqCst) {
         return;
     }

@@ -44,11 +44,11 @@ pub fn held_here() -> bool {
 /// enter as if it held nothing.
 #[track_caller]
 fn acquire() {
-    debug_assert!(!x86_64::instructions::interrupts::are_enabled());
+    debug_assert!(!crate::arch::irq::enabled());
     let mine = me();
     // Zero before the clock is calibrated: nothing can contend that early
     // (one CPU), so no watchdog is needed there.
-    let bound = crate::arch::clock::cycles_per_tick() * 100 * WATCHDOG_SECONDS;
+    let bound = crate::arch::time::cycles_per_tick() * 100 * WATCHDOG_SECONDS;
     let waited = LOCK.lock(mine, bound, |holder| watchdog(mine, holder));
     SITE.store(
         Location::caller() as *const Location<'static> as *mut _,
@@ -113,18 +113,13 @@ fn report_holder(holder: u32) {
             crate::arch::lapic::send_nmi(cpu.apic_id());
         }
     }
-    let start = rdtsc();
-    let bound = crate::arch::clock::cycles_per_tick() * 200;
+    let start = crate::arch::time::cycles();
+    let bound = crate::arch::time::cycles_per_tick() * 200;
     while crate::arch::nmi::reports_done() <= BASE.load(Ordering::Acquire)
-        && rdtsc().wrapping_sub(start) < bound
+        && crate::arch::time::cycles().wrapping_sub(start) < bound
     {
         core::hint::spin_loop();
     }
-}
-
-fn rdtsc() -> u64 {
-    // SAFETY: `rdtsc` only reads the time-stamp counter.
-    unsafe { core::arch::x86_64::_rdtsc() }
 }
 
 /// Drop this CPU's hold. Interrupts go off first: the gate's code after the
@@ -132,7 +127,7 @@ fn rdtsc() -> u64 {
 /// resumed context's own `IF`), and an interrupt taken there would enter as
 /// if from held kernel code.
 fn release() {
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     SITE.store(ptr::null_mut(), Ordering::Relaxed);
     LOCK.unlock();
 }
@@ -238,7 +233,7 @@ pub fn halt() {
 /// interrupts off: it may read only this CPU's own area.
 #[track_caller]
 pub fn halt_while(keep_halting: impl Fn() -> bool) {
-    debug_assert!(!x86_64::instructions::interrupts::are_enabled());
+    debug_assert!(!crate::arch::irq::enabled());
     if !held_here() {
         // Releasing would hand out a turn this CPU never had.
         panic!(
@@ -250,8 +245,8 @@ pub fn halt_while(keep_halting: impl Fn() -> bool) {
     cpu.entry_halt.store(true, Ordering::Relaxed);
     release();
     loop {
-        x86_64::instructions::interrupts::enable_and_hlt();
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::wait();
+        crate::arch::irq::disable();
         if held_here() {
             break;
         }

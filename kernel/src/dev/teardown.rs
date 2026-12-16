@@ -142,7 +142,7 @@ pub fn exits_pending() -> bool {
 pub fn silence_exited() {
     // The mux calls this with interrupts on and is preemptible: hold neither
     // the claim lock nor the PCI address port across a switch.
-    x86_64::instructions::interrupts::without_interrupts(silence_exited_locked);
+    crate::arch::irq::without(silence_exited_locked);
 }
 
 fn silence_exited_locked() {

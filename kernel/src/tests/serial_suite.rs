@@ -11,7 +11,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use super::*;
-use crate::arch::clock::monotonic_ns;
+use crate::arch::time::monotonic_ns;
 use crate::process::linux::enosys;
 use crate::serial;
 use crate::task::signal::{self, SigInfo};
@@ -57,7 +57,7 @@ fn fill_to(bytes: usize) {
 /// Milliseconds a TSC span is (what the tick clock cannot say with
 /// interrupts off: it saturates at one tick).
 pub(super) fn tsc_ms(cycles: u64) -> u64 {
-    cycles * 10 / crate::arch::clock::cycles_per_tick().max(1)
+    cycles * 10 / crate::arch::time::cycles_per_tick().max(1)
 }
 
 /// A stalled consumer (nothing ever drains): a program write ends, bounded
@@ -67,9 +67,9 @@ fn mirror_ends_on_a_stalled_port() -> Result<(), String> {
     let port = serial::divert_for_test(0);
     fill_to(RING - 3000);
     let rounds = serial::MIRROR_ROUNDS.load(Ordering::Relaxed);
-    let start = crate::perf::rdtsc();
+    let start = crate::arch::time::cycles();
     serial::mirror(&[b'x'; 100]);
-    let took = tsc_ms(crate::perf::rdtsc() - start);
+    let took = tsc_ms(crate::arch::time::cycles() - start);
     let ran = serial::MIRROR_ROUNDS.load(Ordering::Relaxed) - rounds;
     // The program may not fill the last 2 KiB: those lines were dropped.
     serial::mirror(numbered_lines(80, 100).as_bytes());
@@ -197,9 +197,7 @@ fn mirror_waits_for_its_own_bytes() -> Result<(), String> {
 fn drops_are_reported_once() -> Result<(), String> {
     static LINES: spin::Mutex<Vec<u8>> = spin::Mutex::new(Vec::new());
     fn store(line: &[u8]) {
-        x86_64::instructions::interrupts::without_interrupts(|| {
-            LINES.lock().extend_from_slice(line)
-        });
+        crate::arch::irq::without(|| LINES.lock().extend_from_slice(line));
     }
     if !crate::trace::ENABLED {
         return Ok(());
@@ -217,9 +215,7 @@ fn drops_are_reported_once() -> Result<(), String> {
     serial::report_dropped();
     crate::trace::capture::clear();
     drop(port);
-    let text = x86_64::instructions::interrupts::without_interrupts(|| {
-        String::from_utf8_lossy(&LINES.lock()).into_owned()
-    });
+    let text = crate::arch::irq::without(|| String::from_utf8_lossy(&LINES.lock()).into_owned());
     LINES.lock().clear();
     let reports = text.matches("SERIAL:DROPPED").count();
     check!(reports == 1, "{reports} drop reports in {text:?}");
@@ -244,7 +240,7 @@ static PARK: WaitQueue = WaitQueue::new(WaitKind::Sleep);
 fn park_forever() -> ! {
     let me = task::current();
     loop {
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::disable();
         PARK.wait_ns(me, None);
     }
 }
@@ -306,11 +302,11 @@ fn flood_round(cap: usize, run_ns: u64, bound_ns: u64) -> Result<u64, String> {
     }
     let port = serial::divert_for_test(cap);
     crate::block::iowait::set_test_sleep(true);
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let begin = monotonic_ns();
     task::idle_ns(begin + run_ns);
     let end = monotonic_ns();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     let stuck: Vec<u64> = (0..2)
         .map(|i| match IN_CALL[i].load(Ordering::Relaxed) {
             0 => 0,

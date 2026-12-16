@@ -5,8 +5,8 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::forensics_suite::{captured, cleanup, fork, fresh};
 use super::*;
-use crate::arch::clock::monotonic_ns;
 use crate::arch::irqoff::set_task_syscall_for_test;
+use crate::arch::time::monotonic_ns;
 use crate::task::relax::YieldMutex;
 use crate::task::wait::WaitQueue;
 use crate::task::yieldlock::{simulate_holder_for_test, simulate_wait_for_test};
@@ -324,7 +324,7 @@ fn finish_thread() -> ! {
     DONE.fetch_add(1, Ordering::Relaxed);
     let me = task::current();
     loop {
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::disable();
         PARKED.wait_ns(me, None);
     }
 }
@@ -372,21 +372,21 @@ fn real_contention_is_reported() -> Result<(), String> {
     }
     task::relax::set_test_park(true);
     task::set_priority(task::KERNEL_TASK, PriorityClass::Realtime);
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let start = monotonic_ns();
     while monotonic_ns() - start < 700_000_000 {
         task::idle_ns(monotonic_ns() + 200_000);
     }
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     let now = monotonic_ns();
     let mut reported = Vec::new();
     let text = captured(|| reported = lockwait::sample_at_for_test(now));
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     // Let it finish.
     while DONE.load(Ordering::Relaxed) < 2 && monotonic_ns() - start < 3_000_000_000 {
         task::idle_ns(monotonic_ns() + 200_000);
     }
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     let after = crate::task::yieldlock::waiting(contender_slot, monotonic_ns());
     task::set_priority(task::KERNEL_TASK, PriorityClass::Interactive);
     task::relax::set_test_park(false);

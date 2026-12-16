@@ -9,7 +9,7 @@ pub fn echo_roundtrip() -> Result<(), String> {
     fresh()?;
     let (client, server) = channels::create().map_err(reason)?;
     let request = parcel(7, flags::SYNC, "ping")?;
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let start = crate::arch::time::cycles();
 
     let txn = channels::begin_call(client, 7, &request, None).map_err(reason)?;
     let me = task::current();
@@ -57,7 +57,7 @@ pub fn echo_roundtrip() -> Result<(), String> {
     check!(got == reply, "reply bytes changed on the way back");
     check!(payload(&got)? == "pong", "reply payload changed");
 
-    let cycles = unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start);
+    let cycles = crate::arch::time::cycles().wrapping_sub(start);
     crate::trace::test!("ipc_channel_echo_roundtrip:INFO:cycles={cycles}");
     let stats = channels::stats();
     check!(
@@ -214,9 +214,9 @@ pub fn call_deadline_zero() -> Result<(), String> {
     fresh()?;
     let (client, _server) = channels::create().map_err(reason)?;
     let request = parcel(7, flags::SYNC, "nobody home")?;
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let start = crate::arch::time::cycles();
     let result = channels::call(client, 7, &request, Some(0));
-    let cycles = unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start);
+    let cycles = crate::arch::time::cycles().wrapping_sub(start);
     check!(
         result == Err(ChannelError::TimedOut),
         "an already-expired call returned {result:?}"

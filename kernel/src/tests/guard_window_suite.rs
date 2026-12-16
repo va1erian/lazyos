@@ -190,7 +190,7 @@ fn threads_come_and_go_mid_window() -> Result<(), String> {
 /// window, and the walk that ends a window. The worst tick of the run with
 /// the guard on, against the same run with it off, stays small.
 fn tick_cost_with_a_full_table() -> Result<(), String> {
-    use crate::perf::rdtsc;
+    use crate::arch::time::cycles as rdtsc;
     fresh()?;
     let leader = child(PriorityClass::Normal)?;
     task::harness::switch_current(leader);
@@ -207,7 +207,7 @@ fn tick_cost_with_a_full_table() -> Result<(), String> {
         task::harness::set_state(slot, asleep());
         filled += 1;
     }
-    let per_us = crate::arch::clock::cycles_per_tick().max(1) / 10_000;
+    let per_us = crate::arch::time::cycles_per_tick().max(1) / 10_000;
     let mut worst = [0u64; 2];
     for (index, on) in [true, false].into_iter().enumerate() {
         guard::set_enabled(on);
@@ -302,7 +302,7 @@ fn release_clears_the_booking() -> Result<(), String> {
 /// Collecting what to say about 250 demoted threads of one process walks the
 /// table a constant number of times: one line, bounded time.
 fn report_scales_with_many_threads() -> Result<(), String> {
-    use crate::perf::rdtsc;
+    use crate::arch::time::cycles as rdtsc;
     fresh()?;
     let leader = child(PriorityClass::Normal)?;
     task::harness::switch_current(leader);

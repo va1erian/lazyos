@@ -22,7 +22,7 @@
 //! its endpoints instead of blocking on the oldest call.
 //!
 //! Two flags widen the wait (P3 follow-ups). [`WAIT_DEADLINE_NS`] makes the
-//! deadline absolute `arch::clock::monotonic_ns` instead of 100 Hz ticks, so
+//! deadline absolute `arch::time::monotonic_ns` instead of 100 Hz ticks, so
 //! a 60 Hz frame or a client timer is not rounded to the tick. [`WAIT_FD`]
 //! adds one of the caller's Linux descriptors (its number in the high half
 //! of the flags) that counts as ready when `poll` would report `POLLIN` or a
@@ -217,7 +217,7 @@ pub fn wait_any(handles: &[u64], flags: u64, deadline: Option<u64>) -> Result<u6
             if doorbells & WAIT_CALLS != 0 {
                 completion::expire_due(me);
             }
-            let due = deadline_ns.is_some_and(|d| d <= crate::arch::clock::monotonic_ns());
+            let due = deadline_ns.is_some_and(|d| d <= crate::arch::time::monotonic_ns());
             if due && !any_call_ready(items) {
                 return Err(Error::TimedOut);
             }

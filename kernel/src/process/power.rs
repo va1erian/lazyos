@@ -129,7 +129,7 @@ fn reboot() -> ! {
     // before the machine goes (a full ring drops lines, issue #857), and so
     // must the word that some were dropped.
     crate::serial::flush_final();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     // SAFETY: port I/O on the 8042 controller. Waiting for its input buffer
     // to drain, then 0xFE to the command port, pulses the CPU reset line: the
     // standard PC reset, only reached by a CAP_SYS_ADMIN caller (or the
@@ -200,7 +200,7 @@ fn shutdown() -> ! {
         Err(why) => crate::serial_println!("power: no ACPI S5: {why}"),
     }
     crate::serial::flush_final();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     if let Ok(plan) = &plan {
         // SAFETY: a power-off by a CAP_SYS_ADMIN caller (or the watchdog),
         // filesystems synced and interrupts off; the plan names only

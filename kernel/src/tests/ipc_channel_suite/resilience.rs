@@ -200,7 +200,7 @@ pub fn concurrent_clients_soak() -> Result<(), String> {
     let (shared, server) = channels::create().map_err(reason)?;
     let clients = shared_clients(shared, CLIENTS)?;
     let probe = parcel(7, flags::SYNC, "probe")?;
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let start = crate::arch::time::cycles();
     for round in 0..ROUNDS {
         let mut txns = Vec::with_capacity(CLIENTS);
         for &(slot, handle) in &clients {
@@ -236,7 +236,7 @@ pub fn concurrent_clients_soak() -> Result<(), String> {
         }
     }
     task::harness::switch_current(task::KERNEL_TASK);
-    let cycles = unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start);
+    let cycles = crate::arch::time::cycles().wrapping_sub(start);
     crate::trace::test!(
         "ipc_channel_concurrent_clients_soak:INFO:clients={CLIENTS} rounds={ROUNDS} cycles={cycles}"
     );

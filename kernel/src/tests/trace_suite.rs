@@ -16,18 +16,18 @@ use tracefmt::{Channel, Mask};
 static LINES: spin::Mutex<Vec<u8>> = spin::Mutex::new(Vec::new());
 
 fn store(line: &[u8]) {
-    x86_64::instructions::interrupts::without_interrupts(|| LINES.lock().extend_from_slice(line));
+    crate::arch::irq::without(|| LINES.lock().extend_from_slice(line));
 }
 
 /// Run `body` with lines captured under `mask`; returns what was written.
 fn captured(mask: &str, body: impl FnOnce()) -> String {
-    x86_64::instructions::interrupts::without_interrupts(|| LINES.lock().clear());
+    crate::arch::irq::without(|| LINES.lock().clear());
     trace::set_mask_for_test(Mask::parse(mask, |_| {}));
     capture::set(store);
     body();
     capture::clear();
     trace::reset_for_test();
-    let bytes = x86_64::instructions::interrupts::without_interrupts(|| LINES.lock().clone());
+    let bytes = crate::arch::irq::without(|| LINES.lock().clone());
     String::from_utf8(bytes).unwrap_or_default()
 }
 
@@ -280,7 +280,7 @@ extern "C" fn racer() -> ! {
     }
     DONE.fetch_add(1, Ordering::Relaxed);
     loop {
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::disable();
         PARKED.wait_ns(me, None);
     }
 }
@@ -296,7 +296,7 @@ fn kernel_only() {
 /// preempted by the tick: every line arrives whole, and the serial lock is
 /// free afterwards.
 fn racing_threads_never_tear_a_line() -> Result<(), String> {
-    use crate::arch::{clock, irqchip};
+    use crate::arch::{irqchip, time};
     if !trace::ENABLED {
         return Ok(());
     }
@@ -317,17 +317,17 @@ fn racing_threads_never_tear_a_line() -> Result<(), String> {
     for line in 0..16u8 {
         irqchip::set_masked(line, line != 0);
     }
-    let start = clock::monotonic_ns();
-    x86_64::instructions::interrupts::enable();
+    let start = time::monotonic_ns();
+    crate::arch::irq::enable();
     let mut timed_out = false;
     while DONE.load(Ordering::Relaxed) < THREADS {
-        if clock::monotonic_ns() - start > LIMIT_NS {
+        if time::monotonic_ns() - start > LIMIT_NS {
             timed_out = true;
             break;
         }
-        crate::task::idle_ns(clock::monotonic_ns() + 200_000);
+        crate::task::idle_ns(time::monotonic_ns() + 200_000);
     }
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     for (line, masked) in saved.into_iter().enumerate() {
         irqchip::set_masked(line as u8, masked);
     }

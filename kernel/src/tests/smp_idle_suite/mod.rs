@@ -140,7 +140,7 @@ fn slots_are_reserved() -> Result<(), String> {
 fn runs_while_asleep() -> Result<(), String> {
     fresh();
     let before = idle::probe::loops();
-    let deadline = crate::arch::clock::monotonic_ns() + 30_000_000;
+    let deadline = crate::arch::time::monotonic_ns() + 30_000_000;
     let reason = task::wait_sleep_ns(deadline);
     check!(
         reason == WakeReason::TimedOut,
@@ -276,7 +276,7 @@ fn switch_soak() -> Result<(), String> {
 /// Sleep `ns`: the kernel task outranks the thread (`Interactive` over
 /// `Normal`), so only its sleeps let the thread run.
 fn nap_ns(ns: u64) {
-    task::wait_sleep_ns(crate::arch::clock::monotonic_ns() + ns);
+    task::wait_sleep_ns(crate::arch::time::monotonic_ns() + ns);
 }
 
 /// Sleep until the thread is parked on its queue, at most a second.

@@ -3,7 +3,7 @@
 //! Syscalls run with interrupts off (`docs/architecture/tasks.md`), and the
 //! file calls behind a package install (`write_file`/`append_file` of 1 MiB,
 //! `fsync`) kept them off for 40 to 120 ms: timer ticks were lost (caught up
-//! by `arch::clock`), device interrupts waited, and the i8042's 16-byte queue
+//! by `arch::time`), device interrupts waited, and the i8042's 16-byte queue
 //! overflowed. Long loops in the kernel therefore call [`poll_point`], which
 //! opens a window (`sti; nop; cli`) once [`WINDOW_DIV`]ths of a tick have passed
 //! since the last one, so pending interrupts are taken within that bound.
@@ -83,7 +83,7 @@ pub fn poll_point() {
         open();
         return;
     }
-    let due = super::clock::cycles_per_tick() / WINDOW_DIV;
+    let due = super::time::cycles_per_tick() / WINDOW_DIV;
     let now = rdtsc();
     let cpu = percpu::current();
     if now.wrapping_sub(cpu.window.last.load(Ordering::Relaxed)) < due {
@@ -175,7 +175,7 @@ extern "C" fn window_tick() {
     // Only the boot CPU's tick is the clock (S8.3c, `task::schedule`); an
     // AP's is one period of its own accounting.
     let periods = if cpu.index() == 0 {
-        let periods = super::clock::periods_since_last();
+        let periods = super::time::periods_since_last();
         super::idt::TICKS.fetch_add(periods, Ordering::Relaxed);
         periods
     } else {

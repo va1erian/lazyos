@@ -20,7 +20,7 @@ pub fn timing_checked() -> bool {
 
 /// Calibrated nanoseconds since boot.
 pub fn now() -> u64 {
-    crate::arch::clock::monotonic_ns()
+    crate::arch::time::monotonic_ns()
 }
 
 /// Park the suite's task for `ns` (the APs get the entry lock meanwhile).

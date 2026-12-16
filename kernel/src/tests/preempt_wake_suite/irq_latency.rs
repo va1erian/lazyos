@@ -37,7 +37,7 @@ fn uart_irq(_line: u8) {
         outb(IER, 0);
         let _ = inb(IIR);
     }
-    IRQ_TSC.store(crate::perf::rdtsc(), Ordering::Relaxed);
+    IRQ_TSC.store(crate::arch::time::cycles(), Ordering::Relaxed);
     IRQ_TICK.store(task::ticks(), Ordering::Relaxed);
     THREAD_QUEUE.notify_one();
 }
@@ -52,7 +52,10 @@ extern "C" fn waiter() -> ! {
         if stamp != 0 {
             let index = TAKEN.fetch_add(1, Ordering::Relaxed);
             if let Some(slot) = LATENCY.get(index) {
-                slot.store(crate::perf::rdtsc().wrapping_sub(stamp), Ordering::Relaxed);
+                slot.store(
+                    crate::arch::time::cycles().wrapping_sub(stamp),
+                    Ordering::Relaxed,
+                );
             }
             if task::ticks() != IRQ_TICK.load(Ordering::Relaxed) {
                 CROSSED.fetch_add(1, Ordering::Relaxed);
@@ -76,7 +79,7 @@ fn with_lines<T>(body: impl FnOnce() -> T) -> T {
 }
 
 fn micros(cycles: u64) -> u64 {
-    let per_tick = crate::arch::clock::cycles_per_tick().max(1);
+    let per_tick = crate::arch::time::cycles_per_tick().max(1);
     cycles.saturating_mul(10_000) / per_tick
 }
 

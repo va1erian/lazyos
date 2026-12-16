@@ -32,7 +32,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use spin::Once;
 
 use super::timer_cal::{self, Crystal, PitVerdict, HZ, PIT_HZ};
-use super::{clock, lapic, tick_timer};
+use super::{lapic, tick_timer, time};
 use crate::platform::refclock::{self, RefClock, Stopwatch};
 use crate::platform::{acpi_tables, pic, pit};
 
@@ -163,7 +163,7 @@ pub fn stale_tick() -> bool {
 pub fn set_tick_masked(masked: bool) {
     x86_64::instructions::interrupts::without_interrupts(|| {
         if !masked {
-            clock::resync();
+            time::resync();
         }
         TICK_MASKED.store(masked, Ordering::Relaxed);
         lapic::set_timer_masked(masked);
@@ -224,7 +224,7 @@ pub fn init() {
         if pit_ok {
             // SAFETY: once, before interrupts are enabled (we are in
             // `init_hardware`); it borrows PIT channel 2 and port 0x61.
-            unsafe { clock::calibrate(HZ as u32) };
+            unsafe { time::calibrate(HZ as u32) };
             // Sub-tick deadlines get their own interrupt (P2.2).
             let madt = platform.and_then(|p| p.madt.as_ref().ok());
             super::event_timer::init(madt.map(|m| m.lapic_address));
@@ -255,7 +255,7 @@ fn start_lapic(
     let count = timer_cal::lapic_count(calibration.lapic_hz, lapic::DIVISOR)
         .ok_or("calibrated APIC timer rate out of range")?;
     pic::set_masked(0, true);
-    clock::set_rate(calibration.tsc_hz / HZ);
+    time::set_rate(calibration.tsc_hz / HZ);
     LAPIC_TICK.store(true, Ordering::Relaxed);
     LAPIC_PERIOD.store(count, Ordering::Relaxed);
     crate::serial_println!(
@@ -271,7 +271,7 @@ fn start_lapic(
 /// Start the APIC tick: merged with the deadline timer (`tick_timer`) when
 /// the TSC rate is known, else periodic every `count` divided clocks.
 fn start_lapic_tick(count: u32, rate: u64) {
-    let per_tick = clock::cycles_per_tick();
+    let per_tick = time::cycles_per_tick();
     let mode = tick_timer::choose(
         tick_timer::tsc_deadline_usable(),
         tick_timer::invariant_tsc(),

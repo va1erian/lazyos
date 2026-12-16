@@ -28,8 +28,7 @@ const TABLE_ROUNDS: u64 = if option_env!("LAZYOS_SMP_SOAK").is_some() {
 
 /// The AP's store probe: write a fresh value at `va`; 1 if it faulted.
 fn job_write(va: u64) -> u64 {
-    // SAFETY: reads the TSC; no memory or privilege effects.
-    let value = unsafe { core::arch::x86_64::_rdtsc() };
+    let value = crate::arch::time::cycles();
     u64::from(crate::arch::probe::write_faults(va, value))
 }
 

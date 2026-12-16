@@ -142,7 +142,7 @@ impl<T> YieldMutex<T> {
         let me = super::current();
         let slot = WAITING_FOR.get(me);
         if let Some(slot) = slot {
-            WAIT_SINCE_NS[me].store(crate::arch::clock::monotonic_ns(), Ordering::Relaxed);
+            WAIT_SINCE_NS[me].store(crate::arch::time::monotonic_ns(), Ordering::Relaxed);
             if self.info.fair {
                 self.info.waiting.fetch_add(1, Ordering::AcqRel);
             }

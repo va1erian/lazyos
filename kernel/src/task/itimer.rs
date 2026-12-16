@@ -253,7 +253,7 @@ static IN_USE: AtomicUsize = AtomicUsize::new(0);
 /// Run `f` on the table with interrupts off (the lock is taken from
 /// interrupt context too).
 fn with_table<R>(f: impl FnOnce(&mut Table) -> R) -> R {
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut table = TABLE.lock();
         let result = f(&mut table);
         NEXT_DEADLINE.store(

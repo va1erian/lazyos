@@ -58,9 +58,9 @@ fn with_tick<T>(body: impl FnOnce() -> T) -> T {
     for line in 0..16u8 {
         irqchip::set_masked(line, line != 0);
     }
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let result = body();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     for (line, masked) in saved.into_iter().enumerate() {
         irqchip::set_masked(line as u8, masked);
     }

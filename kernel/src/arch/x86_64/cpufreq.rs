@@ -85,7 +85,7 @@ pub fn sample() -> Sample {
 
 /// The TSC's rate in MHz, 0 before calibration (`clock` counts TSC cycles per 10 ms tick).
 pub fn tsc_mhz() -> u64 {
-    super::clock::cycles_per_tick() / 10_000
+    super::time::cycles_per_tick() / 10_000
 }
 
 /// The core's clock while in C0 between two samples, in MHz.

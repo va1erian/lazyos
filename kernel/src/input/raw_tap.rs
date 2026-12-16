@@ -100,7 +100,7 @@ impl Tap {
 
     /// Feed one scancode byte from IRQ1.
     pub fn feed(&mut self, byte: u8) {
-        self.feed_at(byte, crate::arch::clock::monotonic_ns());
+        self.feed_at(byte, crate::arch::time::monotonic_ns());
     }
 
     /// [`Tap::feed`] at monotonic time `now_ns` (tests pass their own clock).

@@ -411,7 +411,7 @@ pub fn soak_bounded_live() -> Result<(), String> {
 
     let baseline = slab::stats();
     let ceiling = baseline.live_bytes + WINDOW * slab::MAX_SLAB_SIZE;
-    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    let start = crate::arch::time::cycles();
     let mut window: [Option<(usize, NonNull<u8>)>; WINDOW] = [None; WINDOW];
 
     for round in 0..ROUNDS {
@@ -460,7 +460,7 @@ pub fn soak_bounded_live() -> Result<(), String> {
         // Safety: each remaining window slot is live and freed once.
         unsafe { slab::dealloc(class, ptr) };
     }
-    let cycles = unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start);
+    let cycles = crate::arch::time::cycles().wrapping_sub(start);
     let after = slab::stats();
     check!(
         after.live_bytes == baseline.live_bytes,

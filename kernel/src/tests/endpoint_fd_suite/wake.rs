@@ -241,9 +241,9 @@ pub fn epoll_wait_wakes() -> Result<(), String> {
     );
     check!(rig.drain(1)?, "the message was lost");
     let before = rig.start(20)?;
-    let give_up = crate::arch::clock::monotonic_ns() + 2_000_000_000;
-    while WAITS.load(Ordering::Relaxed) == before && crate::arch::clock::monotonic_ns() < give_up {
-        task::wait_sleep_ns(crate::arch::clock::monotonic_ns() + 1_000_000);
+    let give_up = crate::arch::time::monotonic_ns() + 2_000_000_000;
+    while WAITS.load(Ordering::Relaxed) == before && crate::arch::time::monotonic_ns() < give_up {
+        task::wait_sleep_ns(crate::arch::time::monotonic_ns() + 1_000_000);
     }
     let (count, _) = rig.finish(before)?;
     check!(count == 0, "a quiet wait returned {count} events");
@@ -342,11 +342,11 @@ pub fn blocking_soak() -> Result<(), String> {
         let index = ((round * 2_654_435_761) >> 7) as usize % rig.fds.len();
         if round % 8 == 7 {
             let before = rig.start(2)?;
-            let give_up = crate::arch::clock::monotonic_ns() + 2_000_000_000;
+            let give_up = crate::arch::time::monotonic_ns() + 2_000_000_000;
             while WAITS.load(Ordering::Relaxed) == before
-                && crate::arch::clock::monotonic_ns() < give_up
+                && crate::arch::time::monotonic_ns() < give_up
             {
-                task::wait_sleep_ns(crate::arch::clock::monotonic_ns() + 200_000);
+                task::wait_sleep_ns(crate::arch::time::monotonic_ns() + 200_000);
             }
             let (count, _) = rig.finish(before)?;
             check!(count == 0, "round {round}: a quiet wait returned {count}");

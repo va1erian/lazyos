@@ -171,11 +171,11 @@ fn breathe() {
         return;
     }
     crate::perf::irqoff_pause();
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     // `sti` takes effect after the next instruction, so a pending interrupt
     // is taken right after this one.
     core::hint::spin_loop();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     crate::perf::irqoff_resume();
     crate::dev::intx::service();
     task::preempt_point();

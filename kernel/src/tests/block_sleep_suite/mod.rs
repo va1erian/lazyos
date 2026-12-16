@@ -10,7 +10,7 @@
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::*;
-use crate::arch::clock;
+use crate::arch::time;
 use crate::block::{self, BlockDevice};
 use crate::task::wait::WaitQueue;
 use crate::task::WaitKind;
@@ -79,9 +79,9 @@ fn with_sleeping_threads<T>(body: impl FnOnce() -> T) -> T {
         irqchip::set_masked(line, line != 0);
     }
     block::iowait::set_test_sleep(true);
-    x86_64::instructions::interrupts::enable();
+    crate::arch::irq::enable();
     let result = body();
-    x86_64::instructions::interrupts::disable();
+    crate::arch::irq::disable();
     block::iowait::set_test_sleep(false);
     for (line, masked) in saved.into_iter().enumerate() {
         irqchip::set_masked(line as u8, masked);
@@ -108,7 +108,7 @@ fn finish_thread(result: Result<(), String>) -> ! {
     DONE.fetch_add(1, Ordering::Relaxed);
     let me = task::current();
     loop {
-        x86_64::instructions::interrupts::disable();
+        crate::arch::irq::disable();
         PARKED.wait_ns(me, None);
     }
 }
@@ -132,21 +132,21 @@ fn run_threads(
                 .map_err(|e| format!("spawn: {e}"))?;
         slots.push(slot);
     }
-    let start = clock::monotonic_ns();
+    let start = time::monotonic_ns();
     let outcome = with_sleeping_threads(|| {
         while DONE.load(Ordering::Relaxed) < threads {
-            if clock::monotonic_ns() - start > limit_ns {
+            if time::monotonic_ns() - start > limit_ns {
                 return Err(format!(
                     "{} of {threads} threads finished in {} s",
                     DONE.load(Ordering::Relaxed),
                     limit_ns / 1_000_000_000
                 ));
             }
-            x86_64::instructions::interrupts::disable();
+            crate::arch::irq::disable();
             let between = between();
-            x86_64::instructions::interrupts::enable();
+            crate::arch::irq::enable();
             between?;
-            task::idle_ns(clock::monotonic_ns() + 200_000);
+            task::idle_ns(time::monotonic_ns() + 200_000);
         }
         Ok(())
     });

@@ -330,7 +330,7 @@ pub(super) fn stop_process(pml4: u64) {
     // Decide and park under one hold of the table with interrupts off, like
     // `kill_threads`: a thread judged to be in user mode cannot enter the
     // kernel before it is parked.
-    x86_64::instructions::interrupts::without_interrupts(|| {
+    crate::arch::irq::without(|| {
         let mut tasks = TASKS.lock();
         for slot in 1..MAX_TASKS {
             let Some(task) = tasks[slot].as_mut() else {
