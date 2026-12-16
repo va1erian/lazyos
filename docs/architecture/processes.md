@@ -137,7 +137,7 @@ and the decoded `sysinfo` snapshot, `dev`, `input`, `inet`, `storage`,
 names their callers already use, and `rhai_lazy::msg::gate` is a `Bus` over
 it. `cargo test -p lazyos-sys --all-features` checks the argument packing and,
 in `tests/kernel_tables.rs`, that every number reaches the expected arm of
-`native_dispatch` in `process/gate.rs`, that the kernel dispatches no number
+the routing table (`table`) in `process/gate.rs`, that the kernel dispatches no number
 the crate does not name, and that the Messenger ops and wait flags match
 `ipc/syscalls/abi.rs` and `ipc/channels/recv/waitset.rs`. A new native
 syscall gets its number and wrapper there, never a private `asm!` block.
