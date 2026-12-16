@@ -1,10 +1,11 @@
 //! The UI thread's async call lane (issue #725, its UI integration): calls
 //! a client app begins without waiting for the reply of.
 //!
-//! The reply returns to whoever parked the loop: `park_client` names the
-//! kernel's `WAIT_CALLS` doorbell beside its window endpoints and the
-//! `WAIT_FD` set, so one park covers every in-flight call at once, and
-//! [`drain`] — called when the doorbell bit is up and once per tick —
+//! The reply returns to whoever parked the loop: `park_client` puts the
+//! kernel's call-completion doorbell (a notification, `Doorbell::Calls`) in
+//! the thread's wait set beside its window endpoints while a call is in
+//! flight, so one park covers every in-flight call at once, and
+//! [`drain`] — called once per tick, the tick a completion woke among them —
 //! completes the calls and invokes their callbacks. The lane is
 //! thread-local: it exists on the UI thread, where the loop runs, and a
 //! callback may capture a `Ui::proxy` and send its own message (all of it
@@ -37,7 +38,7 @@ thread_local! {
     static PENDING: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Whether the loop's next park must include `WAIT_CALLS`.
+/// Whether the loop's next park must hold the call doorbell.
 pub(super) fn in_flight() -> bool {
     PENDING.with(|pending| !pending.borrow().is_empty())
 }

@@ -11,10 +11,10 @@
 //!   (never a call to the broker, so looking is cheap at any rate), and now
 //!   and then takes a notification's word to learn that the broker is gone;
 //! * a loop that wants to be woken parks in [`wait`], beside its other
-//!   endpoints (`Resident::idle`): it parks on every follow's notification
-//!   of the thread at the time of the wait, so a loop never holds one a
-//!   broker restart made stale; one that has a tick of its own (a window's
-//!   heartbeat) just takes.
+//!   endpoints (`Resident::idle`), in the thread's one wait set
+//!   (`crate::park`), which holds every follow's notification of the thread
+//!   at the time of the park; the window loop puts them in its own park the
+//!   same way, and a follow that woke it runs the app's beat (`FD_TIMER`).
 //!
 //! [`Follow::take`] and the typed [`Feed`]/[`pull`] read the same queue: mix
 //! them freely.
@@ -31,6 +31,7 @@ mod tests;
 mod wait;
 
 pub use wait::wait;
+pub(crate) use wait::{hub_park, hub_woke};
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

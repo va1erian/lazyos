@@ -26,3 +26,4 @@ pub use subscribe::{
     pull, wait, Drained, Errno, Feed, Follow, FollowError, Qos, RawEvent, SubId, SubStats,
     Subscriber, SysTransport, TopicEvent, Transport, Watch, MAX_DRAIN,
 };
+pub(crate) use subscribe::{hub_park, hub_woke};
