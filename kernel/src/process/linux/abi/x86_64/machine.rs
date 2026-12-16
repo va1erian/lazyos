@@ -14,10 +14,6 @@ use crate::user_ptr;
 /// `utsname.machine`, and the machine `/proc/version` names.
 pub(crate) const MACHINE: &str = "x86_64";
 
-/// `e_machine` of the programs this CPU runs: `EM_X86_64`. The native
-/// personality's programs carry it too (`process::elfhdr`).
-pub(crate) const ELF_MACHINE: u16 = 0x3e;
-
 /// `arch_prctl(code, addr)`: the `%fs` base musl's TLS setup needs. The
 /// two `GET` codes report 0, whatever the base is.
 pub(crate) fn sys_arch_prctl(code: u64, addr: u64) -> u64 {

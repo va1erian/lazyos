@@ -76,7 +76,7 @@ fn io_or(error: &'static str, invalid: &'static str) -> &'static str {
 }
 
 /// a little-endian ELF64 executable (`ET_EXEC`) or static PIE (`ET_DYN`) for
-/// this CPU (`abi::ELF_MACHINE`), version 1, with standard-size program
+/// this CPU (`arch::psabi::ELF_MACHINE`), version 1, with standard-size program
 /// headers inside the file.
 pub(in crate::process) fn read<I: Image + ?Sized>(image: &I) -> Result<Headers, &'static str> {
     let mut ehdr = [0u8; EHDR_SIZE];
@@ -89,8 +89,8 @@ pub(in crate::process) fn read<I: Image + ?Sized>(image: &I) -> Result<Headers, 
     if !matches!(u16_at(&ehdr, 16), 2 | 3) {
         return Err("not an executable ELF");
     }
-    if u16_at(&ehdr, 18) != super::linux::abi::ELF_MACHINE {
-        return Err("not an x86-64 ELF");
+    if u16_at(&ehdr, 18) != crate::arch::psabi::ELF_MACHINE {
+        return Err(crate::arch::psabi::FOREIGN_ELF);
     }
     let entry = u64_at(&ehdr, 24);
     let phoff = u64_at(&ehdr, 32);

@@ -130,11 +130,11 @@ pub fn altstack(slot: usize) -> AltStack {
 /// Install an alternate stack for thread `slot`. Returns
 /// [`SignalError::Invalid`] for a stack Linux would reject: `SS_DISABLE` is
 /// always fine, otherwise the range must be non-empty, at least
-/// [`MINSIGSTKSZ`] bytes, and lie wholly in user space.
+/// [`MIN_SIGSTACK`] bytes, and lie wholly in user space.
 pub fn set_altstack(slot: usize, stack: AltStack) -> Result<(), SignalError> {
     if stack.enabled
         && (stack.sp == 0
-            || stack.size < MINSIGSTKSZ
+            || stack.size < MIN_SIGSTACK
             || harden::altstack_top(stack.sp, stack.size).is_none())
     {
         return Err(SignalError::Invalid);

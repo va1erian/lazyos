@@ -34,6 +34,11 @@ use crate::task::MAX_TASKS;
 
 /// Size in bytes of the legacy `FXSAVE` image, the start of every area.
 pub const LEGACY_SIZE: usize = 512;
+/// The smallest image a signal frame may hand back: the legacy part, which
+/// every image starts with.
+pub const MIN_IMAGE: usize = LEGACY_SIZE;
+/// The alignment an image in user memory needs (`XSAVE`'s).
+pub const IMAGE_ALIGN: usize = 64;
 /// Size in bytes of a full x87 + SSE + AVX `XSAVE` image.
 pub const AREA_SIZE: usize = cpu::XSAVE_AREA_SIZE;
 /// Offset of the `XSAVE` header (`XSTATE_BV` is its first word).

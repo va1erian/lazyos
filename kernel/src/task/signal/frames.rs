@@ -12,8 +12,8 @@ use crate::process::linux::abi;
 // ---------------------------------------------------------------------------
 
 /// The CPU's red zone below the interrupted stack pointer, which both
-/// personalities' frames leave alone (`process::linux::abi`).
-pub(super) use crate::process::linux::abi::RED_ZONE;
+/// personalities' frames leave alone.
+pub(super) use crate::arch::psabi::RED_ZONE;
 
 /// Result of laying a handler frame on the user stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,14 +58,15 @@ pub fn frame_base(stack_top: u64) -> Option<u64> {
 }
 
 /// Where the FP state (`struct _fpstate`, `abi::fp_frame_size` bytes) goes: below the red
-/// zone, 64-byte aligned (what an `XSAVE` image needs), above
+/// zone, aligned as the CPU's save instruction needs (`fpu::IMAGE_ALIGN`), above
 /// the frame (the handler's stack grows down from the frame, so the image
 /// cannot sit below it). Page zero is never user memory.
 pub(super) fn fp_state_below(stack_top: u64) -> Option<u64> {
     if stack_top > crate::mem::USER_END {
         return None;
     }
-    let top = stack_top.checked_sub(RED_ZONE + abi::fp_frame_size())? & !63;
+    let align = crate::arch::fpu::IMAGE_ALIGN as u64;
+    let top = stack_top.checked_sub(RED_ZONE + abi::fp_frame_size())? & !(align - 1);
     (top >= harden::MIN_FRAME_ADDR).then_some(top)
 }
 
@@ -151,13 +152,19 @@ pub fn build_linux_frame_fp(
 pub(super) const NATIVE_FRAME_WORDS: u64 = 20;
 pub(super) const NATIVE_FRAME_SIZE: u64 = NATIVE_FRAME_WORDS * 8;
 
+/// Where a native frame goes below `stack_top`, past the red zone: `old_rip`
+/// is the return address a bare `ret` pops, so it is aligned as for `call`.
+/// `None` when the stack cannot hold it.
+pub(super) fn native_frame_base(stack_top: u64) -> Option<u64> {
+    harden::handler_frame_below(stack_top, RED_ZONE + NATIVE_FRAME_SIZE)
+}
+
 /// Minimal native frame: `[old_rip, old_rsp, old_rflags, sig, GP regs...]`.
 /// The handler starts with RSP pointing at `old_rip`, so a bare `ret` returns
 /// to the interrupted instruction (register state is not restored; native
 /// programs have no restorer yet).
 pub fn build_native_frame(stack_top: u64, regs: &UserContext, sig: u8) -> Option<FrameResult> {
-    // `old_rip` is the return address a bare `ret` pops: align as for `call`.
-    let frame = harden::handler_frame_below(stack_top, RED_ZONE + NATIVE_FRAME_SIZE)?;
+    let frame = native_frame_base(stack_top)?;
     write_u64(frame, regs.rip);
     write_u64(frame + 8, regs.rsp);
     write_u64(frame + 16, regs.rflags);

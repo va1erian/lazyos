@@ -288,7 +288,7 @@ unsafe fn frame_waits_for_file(
     let low = if kind == Kind::Linux {
         frame_base(top)
     } else {
-        harden::handler_frame_below(top, RED_ZONE + NATIVE_FRAME_SIZE)
+        native_frame_base(top)
     };
     let Some(low) = low else {
         return false;

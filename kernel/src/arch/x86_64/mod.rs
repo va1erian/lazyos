@@ -32,6 +32,7 @@ pub mod pagewalk;
 pub mod percpu;
 #[cfg(lazyos_tests)]
 pub mod probe;
+pub mod psabi;
 mod segs;
 
 pub mod smp;

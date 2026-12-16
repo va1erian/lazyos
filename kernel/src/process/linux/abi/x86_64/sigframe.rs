@@ -14,14 +14,9 @@ use crate::user_ptr;
 /// Bytes reserved for the frame on the user stack: `pretcode` (8) +
 /// `ucontext_t` (304) + `siginfo_t` (128), rounded up with slack.
 pub(crate) const FRAME_SIZE: u64 = 512;
-/// The x86-64 System V red zone, which the interrupted code may be using
-/// below its `rsp`. The native personality's frame leaves it too.
-pub(crate) const RED_ZONE: u64 = 128;
 /// How far past the frame's base `rsp` is when the restorer issues
 /// `rt_sigreturn`: its `ret` popped `pretcode`.
 pub(crate) const SIGRETURN_SP_OFFSET: u64 = 8;
-/// `MINSIGSTKSZ`: the smallest alternate stack `sigaltstack` accepts.
-pub(crate) const MINSIGSTKSZ: u64 = 2048;
 
 /// Offsets inside the frame. `mcontext` is the kernel `struct sigcontext`
 /// musl also uses (`mcontext_t`).
