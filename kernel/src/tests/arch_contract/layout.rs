@@ -154,7 +154,7 @@ pub fn validator_refuses_outside() -> Result<(), String> {
     }
     check!(
         crate::ipc::syscalls::access_range(kernel, 0, false).is_ok(),
-        "an empty range is not validated, as before"
+        "an empty range at a kernel address was refused"
     );
     Ok(())
 }

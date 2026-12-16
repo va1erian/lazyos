@@ -35,7 +35,7 @@ const MAX_PER_CHECK: usize = 16;
 const STACK_WORDS: usize = 64;
 const CALLS: usize = 6;
 /// The kernel image sits at the bottom of the bootloader's mappings.
-const IMAGE_START: u64 = 0xffff_8000_0000_0000;
+const IMAGE_START: u64 = crate::mem::layout::KERNEL_BASE;
 const IMAGE_END: u64 = IMAGE_START + 0x0400_0000;
 
 /// The earliest time the next look is due.
@@ -87,7 +87,7 @@ fn calls(rsp: u64) -> ([u64; CALLS], usize) {
     // Same contract as `arch::nmi::write_stack`: `rsp` is a ring-0 stack
     // pointer the scheduler saved, whose page is mapped; a page-aligned one
     // may sit at the very top of its stack, so it is skipped.
-    if !rsp.is_multiple_of(8) || rsp.is_multiple_of(4096) || rsp < IMAGE_START {
+    if !rsp.is_multiple_of(8) || rsp.is_multiple_of(crate::mem::PAGE_SIZE) || rsp < IMAGE_START {
         return (found, 0);
     }
     let words = (((4096 - rsp % 4096) / 8) as usize).min(STACK_WORDS);

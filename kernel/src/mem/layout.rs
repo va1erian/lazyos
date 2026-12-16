@@ -10,7 +10,7 @@
 //! - `KERNEL_BASE ..`: the kernel.
 
 pub use crate::arch::layout::{
-    check_kernel_table, KERNEL_BASE, PAGE_SHIFT, PAGE_SIZE, SHARED_WINDOW, USER_END, USER_TOP,
+    KERNEL_BASE, PAGE_SHIFT, PAGE_SIZE, SHARED_WINDOW, USER_END, USER_TOP,
 };
 // The page-table walkers (`cow`, `uspace`, `accounting`) still index the
 // top-level table directly; the address-space seam (S6, stage A3) hides them.

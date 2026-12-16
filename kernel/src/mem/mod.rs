@@ -275,7 +275,7 @@ pub fn init(boot_info: &'static mut BootInfo) {
 
     let (pml4, _) = Cr3::read();
     KERNEL_PML4.store(pml4.start_address().as_u64(), Ordering::Relaxed);
-    layout::check_kernel_table(pml4.start_address().into());
+    crate::arch::layout::check_kernel_table(pml4.start_address().into());
 
     // Map the initial kernel heap; it grows on demand from here.
     let initial = crate::limits::heap_initial_bytes(ram);
