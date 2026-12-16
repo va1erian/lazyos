@@ -49,7 +49,7 @@ syscall shim.
   The old table is freed by whichever of the exec and the reclamation of the
   last finished sibling lets go of it last. The process keeps its pid: when a
   thread other than the leader execs, the zombie leader moves to the new
-  address space with it (`set_pml4`) and keeps the pid, parent, group and
+  address space with it (`set_aspace`) and keeps the pid, parent, group and
   session, so `getpid` and the parent's `wait4` see one process whose exit
   is the new image's. Unlike Linux the exec'ing thread keeps its own tid
   (tids are scheduler slots).
@@ -507,9 +507,9 @@ cycle), a deviation from Linux, which accepts it and garbage-collects.
 `mem::memfd::Memfd`: a sparse vector of frames, so it is mappable, not a
 `Vec<u8>` on the kernel heap like the scratch ramfs's files. `mmap`
 (`process/linux/mem.rs`, `mmapfile.rs`) maps the frames eagerly with
-`pte::SHARED` for `MAP_SHARED` (VMA `Kind::Shared`, whose pages the memfd
+`Kind::Shared` leaves for `MAP_SHARED` (VMA `Kind::Shared`, whose pages the memfd
 charges once) or read-only copy-on-write for `MAP_PRIVATE`; `fork`
-(`mem/cow.rs`) copies a `SHARED` leaf as it is instead of marking it COW.
+(`mem/cow.rs`) copies a `Shared` leaf as it is instead of marking it COW.
 `MAP_SHARED | MAP_ANONYMOUS` (`Kind::SharedAnon`) is the same without a file.
 The details and limits are in [linux-abi-plan.md](../linux-abi-plan.md),
 round 4; tests are `linux_compat_suite/{scmrights,memfd}.rs` and the

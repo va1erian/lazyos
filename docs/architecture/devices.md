@@ -116,8 +116,8 @@ and bus-master off, INTx disabled). Every later op resolves the handle against
 the device table (owner, generation) and the claim table. MMIO maps into
 `0x30_0000_0000..0x38_0000_0000`, inside PML4 entry 0, so a mapping exists only
 in the claimant's own page tables (the shared-buffer range is one page-table
-subtree shared by every address space); its leaves carry software PTE bit 10
-(`pte::MMIO`), which `unmap_range`, `free_user_table` and `fork` honour, so a
+subtree shared by every address space); its leaves are `Kind::Mmio` (the x86 backend
+keeps it in software PTE bit 10), which `unmap_range`, `free_user_table` and `fork` honour, so a
 device frame is never freed, shared or inherited. `ipc::teardown_task`
 releases every claim first: interrupts masked and the claimant dropped from
 rounds, decode/bus-master cleared with INTx disabled, MMIO unmapped and
@@ -265,6 +265,6 @@ transferred buffer, a discarded in-flight message) does not stop the device:
 the run is *quarantined* (`dev::dma_quarantine`), keeping its pool pages and
 `DmaMemory` charge until `release_claim` has quiesced the device and frees
 them; (c) a failed `dma_alloc` never showed the device the address, so it
-frees without quiescing. DMA buffer leaves carry software PTE bit 11
-(`pte::DMA`) and `fork` gives the child no mapping for them (like MMIO), so a
+frees without quiescing. DMA buffer leaves are `Kind::Dma`
+(software PTE bit 11 on x86) and `fork` gives the child no mapping for them (like MMIO), so a
 forked driver cannot end up with a private copy the device never sees.

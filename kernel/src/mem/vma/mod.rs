@@ -6,11 +6,10 @@
 //! present ([`crate::mem::demand_fault`] consults it) and for what `munmap`/
 //! `mprotect` are allowed to touch.
 //!
-//! Lists are keyed by PML4 physical address in a global registry, the same
-//! pattern as `task::BUMPS`: that keeps the `Task` struct unchanged (a
-//! constraint of issue #55) while still sharing one list between all tasks of
-//! an address space, as `clone(CLONE_VM)` threads require. When `Task` grows an
-//! `AddressSpace` field, this registry can collapse into a plain field.
+//! Lists are keyed by the [`AddressSpace`] handle in a global registry, the
+//! same pattern as `task::BUMPS`, so all tasks of an address space share one
+//! list, as `clone(CLONE_VM)` threads require. The handle is `Copy` and is
+//! shared by those tasks, so the list cannot live in it.
 
 use crate::mem::AddressSpace;
 use alloc::sync::Arc;
@@ -27,7 +26,7 @@ pub use lifecycle::space_count;
 pub use lifecycle::{clone_space, forget, register};
 pub use types::{Kind, Prot, Unmapped, Vma};
 
-/// The VMAs of one address space, keyed by PML4 frame.
+/// The VMAs of one address space, keyed by its handle.
 struct Space {
     aspace: AddressSpace,
     vmas: Vec<Vma>,

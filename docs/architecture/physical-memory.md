@@ -65,19 +65,19 @@ surface used by every address space.
 | `phys_view(addr, len)` / `physical_offset` | via the bootloader's physical-memory mapping |
 | `new_user_table` | fresh PML4 sharing entries `USER_PML4_ENTRIES..512` with the kernel, empty private window |
 | `clone_user_table` | COW-share the private window; registers `vma::clone_space` |
-| `map_page_in` / `switch_to` | map in a specific PML4 / load CR3 |
+| `map_page_in` / `switch_to` | map in a given `AddressSpace` / activate it (`CR3` on x86) |
 | `free_user_table` | tear down the private window; drops VMA + bump registries; PML4 too |
-| `cow_fault` | resolve a write fault on a `COW_BIT` page with a private copy |
+| `cow_fault` | resolve a write fault on a `Kind::Cow` leaf with a private copy |
 | `demand_fault` | materialize a zero page for `Anon`/`Heap`/`Stack` VMAs only |
 | `unmap_range` / `protect_range` | `munmap`/`mprotect` leaf surgery (COW privatized) |
 | `user_table_frame_count` / `vma_stats` | resident pages / VSZ for tools and tests |
 
 **COW mechanics**
 
-- `COW_BIT = 1 << 9` (PTE bit 9, ignored by the CPU) marks a shared read-only
-  page; `clone_user_table` clears `WRITABLE` and sets it on both sides while
-  `share_frame` bumps refcounts.
-- `cow_fault` copies the frame, maps it writable without `COW_BIT`, and releases
+- A `Kind::Cow` leaf (the x86 backend keeps it in PTE bit 9, which the CPU
+  ignores) is a shared read-only page; `clone_user_table` makes both sides'
+  leaves read-only `Cow` while `share_frame` bumps refcounts.
+- `cow_fault` copies the frame, maps it writable as `Kind::Anon`, and releases
   the old reference, so the last user frees the frame.
 - `protect_range` privatizes a COW page before changing protection; `mprotect`
   protection is per address space.
