@@ -15,7 +15,8 @@ unserialized once the APs run tasks, so this lint pins it:
   of those callees calls the entry hooks (HOOKED);
 * every `window_safe`/`unlocked` gate (which takes no lock) is listed in
   OPT_OUTS with the reason it may run unlocked;
-* every halt with interrupts on (`enable_and_hlt`) sits in `sync::entry`
+* every halt with interrupts on (`arch::irq::wait`, the S1 seam, or a bare
+  `enable_and_hlt`) sits in `sync::entry`
   (HALTS): kernel code that holds no lock waits for an interrupt through
   `sync::entry::halt`, which drops the hold around the `hlt` (S8.3b); code
   that may hold other locks uses `halt_holding`, which keeps it (dropping it
@@ -92,8 +93,9 @@ CALL = re.compile(r"\bcall\s+([A-Za-z_]\w*)")
 
 # A halt with interrupts on, and where it may be: `sync::entry::halt` and
 # `halt_holding`.
-HALT = re.compile(r"\benable_and_hlt\s*\(")
+HALT = re.compile(r"\b(?:enable_and_hlt|irq::wait)\s*\(")
 HALTS = {
+    "arch/x86_64/irq.rs": 1,  # `irq::wait` itself, the S1 seam the two below call
     "sync/entry/imp.rs": 1,  # `halt`: marks, releases, halts, re-takes
     "sync/entry.rs": 1,  # `halt_holding`: keeps the hold (callers may hold locks)
     "arch/x86_64/smp/bringup.rs": 1,  # an AP before it schedules: it holds no lock at all
@@ -208,7 +210,7 @@ def opt_out_problems(found: set[tuple[str, str]]) -> list[str]:
 
 
 def halts(root: Path = KERNEL) -> dict[str, int]:
-    """`enable_and_hlt` calls per file, the suite excluded."""
+    """Halts with interrupts on (`irq::wait`, `enable_and_hlt`) per file, the suite excluded."""
     found: dict[str, int] = {}
     for rel in kernel_files(root):
         count = len(HALT.findall(source(root, rel) or ""))
@@ -219,13 +221,13 @@ def halts(root: Path = KERNEL) -> dict[str, int]:
 
 def halt_problems(found: dict[str, int]) -> list[str]:
     out = [
-        f"{rel}: {count} enable_and_hlt, {HALTS.get(rel, 0)} allowed: halt through "
+        f"{rel}: {count} irq::wait/enable_and_hlt, {HALTS.get(rel, 0)} allowed: halt through "
         "sync::entry::halt, which drops the entry lock around the hlt"
         for rel, count in sorted(found.items())
         if count > HALTS.get(rel, 0)
     ]
     out += [
-        f"{rel}: allows {allowed} enable_and_hlt but holds {found.get(rel, 0)}: lower HALTS"
+        f"{rel}: allows {allowed} irq::wait/enable_and_hlt but holds {found.get(rel, 0)}: lower HALTS"
         for rel, allowed in HALTS.items()
         if found.get(rel, 0) < allowed
     ]

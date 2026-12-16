@@ -50,6 +50,13 @@ class CheckEntry(unittest.TestCase):
             self.assertEqual(found, {"task/new.rs": 1})
             self.assertTrue(any("task/new.rs" in p for p in check_entry.halt_problems(found)))
 
+    def test_a_halt_through_the_seam_outside_entry_fails(self):
+        tmp, root = tree({"task/new.rs": "fn wait() { crate::arch::irq::wait(); }\n"})
+        with tmp:
+            found = check_entry.halts(root)
+            self.assertEqual(found, {"task/new.rs": 1})
+            self.assertTrue(any("task/new.rs" in p for p in check_entry.halt_problems(found)))
+
     def test_a_new_stub_fails(self):
         tmp, root = tree({"dev/new.rs": 'global_asm!("new_isr:\\n call handler\\n iretq\\n");\n'})
         with tmp:
