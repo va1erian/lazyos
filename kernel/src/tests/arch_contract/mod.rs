@@ -139,6 +139,11 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "arch_trap_restart_rewinds_the_call",
         trap::restart_rewinds_the_call,
     ),
+    (
+        "arch_trap_syscall_context_reads_the_stack_it_names",
+        trap::syscall_context_reads_the_stack_it_names,
+    ),
+    ("arch_trap_syscall_context_soak", trap::syscall_context_soak),
     #[cfg(target_arch = "x86_64")]
     (
         "arch_trap_frames_round_trip_through_syscall_and_signal",

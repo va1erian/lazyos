@@ -154,7 +154,8 @@ per-task thread pointer, restored on every context switch.
   `rt_sigreturn`) rewrite the return path.
 - `context` and `user_sp` read the task's own kernel-stack frame, so a
   blocked task cannot observe another task's state. `clone` and `fork`
-  build the child's first frame from `context(0)` too; until A7 they read
+  build the child's first frame from the same frame, read below the
+  creator's own stack top (`context_below`); until A7 they read
   a per-CPU copy the stub also wrote (`EntrySnapshot`), which a sibling's
   syscall on the same CPU could overwrite while the creator was blocked.
 

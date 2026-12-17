@@ -115,3 +115,46 @@ pub fn restart_rewinds_the_call() -> Result<(), String> {
     check!(ctx.pc() < 0x0040_1002, "pc {:#x} not rewound", ctx.pc());
     Ok(())
 }
+
+/// The `syscall` gate's frame (`arch::trap::syscall`), read where `clone`
+/// reads its creator's: below a task's own kernel stack top, not through
+/// this CPU's syscall stack. A user pc parked there as the gate leaves it
+/// comes back as the context's `pc`, with the result it is given.
+pub fn syscall_context_reads_the_stack_it_names() -> Result<(), String> {
+    let (_words, top) = stack();
+    let pc = 0x0040_2468;
+    // SAFETY: `top` ends a buffer this case owns and nothing runs on.
+    let ctx = unsafe {
+        crate::arch::trap::syscall::set_parked_pc(top, pc);
+        crate::arch::trap::syscall::context_below(top, 9)
+    };
+    check!(ctx.pc() == pc, "pc {:#x}, parked {pc:#x}", ctx.pc());
+    check!(ctx.ret() == 9, "ret {}", ctx.ret());
+    Ok(())
+}
+
+/// Soak: 100,000 pcs parked on two stacks in turn, each read back from its
+/// own stack and never from the other.
+pub fn syscall_context_soak() -> Result<(), String> {
+    let (_a, top_a) = stack();
+    let (_b, top_b) = stack();
+    for round in 0..100_000u64 {
+        let (pc_a, pc_b) = (0x0040_0000 + round * 16, 0x0080_0000 + round * 16);
+        // SAFETY: both buffers belong to this case and nothing runs on them.
+        let (a, b) = unsafe {
+            crate::arch::trap::syscall::set_parked_pc(top_a, pc_a);
+            crate::arch::trap::syscall::set_parked_pc(top_b, pc_b);
+            (
+                crate::arch::trap::syscall::context_below(top_a, round),
+                crate::arch::trap::syscall::context_below(top_b, round),
+            )
+        };
+        check!(
+            a.pc() == pc_a && b.pc() == pc_b && a.ret() == round,
+            "round {round}: {:#x} {:#x}",
+            a.pc(),
+            b.pc()
+        );
+    }
+    Ok(())
+}

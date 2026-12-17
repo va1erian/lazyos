@@ -382,8 +382,9 @@ the resume RIP and RFLAGS; `arch::trap::syscall::set_context(&ctx)` (a
 signal handler's entry, or `rt_sigreturn`, whose interrupted code owns both
 registers) rewrites the frame, fills the full-return slots and makes the stub
 reload every register from the frame and leave through `iretq` instead;
-`context(rax)` reads the frame back as a `UserContext` (signal delivery,
-`clone` and `fork`), `user_sp()` its user stack pointer (`rt_sigreturn`),
+`context(rax)` reads the frame back as a `UserContext` (signal delivery;
+`clone` and `fork` read it below their creator's own stack top with
+`context_below`), `user_sp()` its user stack pointer (`rt_sigreturn`),
 and `set_entry(pc, sp)` points it at a fresh `execve` image. The frame
 layout is the private `SyscallFrame` in `arch/x86_64/trap/syscall/mod.rs`,
 its size asserted against `ENTRY_PUSHED_QWORDS`. The frame is the only copy

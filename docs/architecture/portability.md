@@ -848,17 +848,30 @@ differs in the code:
   spaces sharing a file `MAP_SHARED`) covers it.
 - **The `syscall` gate (S7).** `arch::linux` and `linux_frame.rs` are
   `arch::trap::syscall` (`trap/syscall/{entry,mod}.rs`): `context`,
-  `set_context`, `user_sp`, `set_entry`, the suite's `set_parked_pc`.
-  `clone` and `fork` call `context(0)`; a fork from the kernel task (only
-  the suite does that, and it writes the child's frame itself) starts from
-  an empty context, where it copied whatever the snapshot held. To show
-  the values are the same, a temporary comparison ran at the clone site
-  and at signal delivery through the ABI bench rows that clone, fork and
-  take signals: the frame equalled the snapshot at every clone. At
-  delivery, which read the frame before A7 too, the snapshot was different
-  19 times, each with the task blocked in its call while a sibling's
-  syscall on the same CPU overwrote the per-CPU copy: the frame was right
-  and the copy stale, which is why the copy is gone.
+  `set_context`, `user_sp`, `set_entry`, the suite's `set_parked_pc`, and
+  `context_below(kstack_top, ret)`, the same read below a named task's
+  stack top. `clone` and `fork` read the frame below their creator's own
+  `kstack_top` (under the task table's lock), not through this CPU's
+  syscall stack, which is the creator's only while it is in a syscall: a
+  suite slot that spawns without one gets its own stack's top words, as it
+  got the snapshot's, never another task's stack. The kernel task (no
+  kernel stack of its own; only the suite forks from it, and it writes the
+  child's frame itself) gives an empty context. To show the values are the
+  same, a temporary comparison ran at the clone site and at signal
+  delivery, with shared counters and printing only the first 8
+  differences and then every power of two, through the ABI bench rows
+  that clone, fork and take signals (thread, syncstress, procstress,
+  threadsig, threadreap, forkwrite, fdinherit, sigstress, fpsig, alarm):
+  no clone line showed a difference (threadsig's last clone line read
+  `n=8 diff=0`). Delivery, which read the frame before A7 too, printed 19
+  difference lines (17 in threadsig, so at least 4096 differences there,
+  and 2 in alarm); the four read in full were a task blocked in its call
+  with the copy overwritten by a sibling's syscall on the same CPU (the
+  same `rip`, another thread's stack), and the rest are taken to be the
+  same. The frame was right and the copy stale, which is why the copy is
+  gone. `arch_trap_syscall_context_reads_the_stack_it_names` and its soak
+  (`arch_contract/trap.rs`) read a parked pc back through `context_below`;
+  the ring-3 round trip and the ABI bench cover `clone` end to end.
 - **`pagewalk`.** `walk` reads `aspace::chain` of the loaded table and
   counts the entries up to the first absent one or leaf, as its own loop
   did; `writable` and `user_access_allowed` ask every entry of that walk,
@@ -872,16 +885,19 @@ differs in the code:
   flush, the others' per span with their acks, a soak) are the contract
   cases of S13 and S6's flush.
 
-A cost seen in the disassembly and judged harmless: `latency::window::
-poll_point`'s local copies call `core::panicking`'s
-`panic_misaligned_pointer_dereference` and `panic_null_reference_constructed`
-through the GOT more often (34 call sites against 23 in an SMP kernel).
-They are the debug build's checks of the `&*` in `percpu::current()`, on
-cold edges no run takes: `task::current()`, which `irqoff::span_open`
-called out of line at the A6 tip, is now inlined (one `%gs:0` load and its
-check pair instead of a `call` and four register spills), and the kernel
-has one more local copy of `poll_point` (6 against 5). The path a window
-takes is shorter, not longer.
+Two inlining shifts seen in the disassembly, both harmless. In the SMP
+kernel, `latency::window::poll_point`'s local copies inline
+`task::current()` (one `%gs:0` load), which `irqoff::span_open` called
+out of line at the A6 tip (a `call` and four register spills), as the
+single-CPU kernel already did; each inlined `percpu::current()` brings the
+debug build's alignment and null checks of its `&*`, whose cold edges call
+`core::panicking::panic_misaligned_pointer_dereference` and
+`panic_null_reference_constructed` through the GOT. How many local copies
+of `poll_point` the kernel has moves with codegen (5 at the A6 tip, 6 after
+step 2, 4 at the end of A7, with 23, 34 and 22 such calls in all); no run
+takes those edges. In the single-CPU kernel `schedule_gate` inlines
+`segs::save` and `segs::restore`, which it called (41 more instructions,
+two fewer calls); the SMP kernel's is unchanged.
 
 ## Perf baseline
 

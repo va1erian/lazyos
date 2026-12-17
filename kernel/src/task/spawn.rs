@@ -253,7 +253,7 @@ pub fn spawn_thread_sharing(
     let weight = parent.linux.sched.child_weight(class, weight);
     // A thread starts in its creator's directory (later `chdir`s are per task).
     let cwd = parent.cwd.clone();
-    let context = creator_context(creator);
+    let context = creator_context(creator, parent.kstack_top);
 
     let top = stack.top();
     // SAFETY: `top` is the new slot's own kernel stack, which no task runs on.
@@ -330,15 +330,18 @@ pub fn spawn_fork() -> Result<usize, &'static str> {
 }
 
 /// The registers a new thread or fork child starts from: its creator's, as
-/// the creator's own saved frame of the in-progress `clone`/`fork` has them
-/// (`arch::trap::syscall`). The kernel task is in no syscall (only the suite
-/// forks or spawns threads from it, and sets the child's frame itself): its
+/// the saved frame at the top of the creator's own kernel stack (`top`) has
+/// them (`arch::trap::syscall`), in the in-progress `clone`/`fork`. The
+/// kernel task has no such stack and is in no syscall (only the suite forks
+/// or spawns threads from it, and sets the child's frame itself): its
 /// children start from an empty context.
-fn creator_context(creator: usize) -> crate::arch::trap::UserContext {
-    if creator == KERNEL_TASK {
+fn creator_context(creator: usize, top: u64) -> crate::arch::trap::UserContext {
+    if creator == KERNEL_TASK || top == 0 {
         return crate::arch::trap::UserContext::default();
     }
-    crate::arch::trap::syscall::context(0)
+    // SAFETY: `top` is the creator's own kernel stack, freed only with its
+    // slot, which the caller holds under the task table's lock.
+    unsafe { crate::arch::trap::syscall::context_below(top, 0) }
 }
 
 /// Shared [`spawn_fork`]/[`spawn_vfork`] body. `user_rsp` overrides the
@@ -365,7 +368,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     let (class, weight) = parent.guard.inherited(parent.class, parent.weight);
     let weight = parent.linux.sched.child_weight(class, weight);
     let bump = bump_for_aspace(aspace);
-    let context = creator_context(parent_index);
+    let context = creator_context(parent_index, parent.kstack_top);
     // `fork` inherits the parent's `FD_CLOEXEC` flags (they are per-descriptor,
     // and `execve` in the child closes whatever they mark).
     let fds = parent

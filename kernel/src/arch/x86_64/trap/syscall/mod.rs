@@ -51,9 +51,14 @@ struct SyscallFrame {
 
 const _: () = assert!(core::mem::size_of::<SyscallFrame>() == ENTRY_PUSHED_QWORDS as usize * 8);
 
+/// The frame a syscall entry leaves just below the kernel stack top `top`.
+fn frame_below(top: u64) -> *mut SyscallFrame {
+    (top - core::mem::size_of::<SyscallFrame>() as u64) as *mut SyscallFrame
+}
+
 /// The in-progress syscall's frame on the current task's kernel stack.
 fn syscall_frame() -> *mut SyscallFrame {
-    (syscall_stack() - core::mem::size_of::<SyscallFrame>() as u64) as *mut SyscallFrame
+    frame_below(syscall_stack())
 }
 
 /// The interrupted user context of the in-progress syscall, from the task's
@@ -65,7 +70,21 @@ fn syscall_frame() -> *mut SyscallFrame {
 pub fn context(rax: u64) -> UserContext {
     // SAFETY: inside the current task's syscall, the entry stub's pushes sit
     // right below this CPU's syscall stack top, on the task's own stack.
-    let f = unsafe { syscall_frame().read_volatile() };
+    unsafe { context_below(syscall_stack(), rax) }
+}
+
+/// [`context`] read from the task whose kernel stack ends at `kstack_top`
+/// (`clone` and `fork` name their creator's own stack, not this CPU's
+/// syscall stack, which is only the creator's while it is in a syscall).
+/// A task that is in no syscall gets whatever its stack top holds.
+///
+/// # Safety
+/// `kstack_top` is the top of a live kernel stack, which stays allocated
+/// for the call.
+pub unsafe fn context_below(kstack_top: u64, rax: u64) -> UserContext {
+    // SAFETY: the caller's contract: the frame's 144 bytes are the top of
+    // that stack; a plain read of them.
+    let f = unsafe { frame_below(kstack_top).read_volatile() };
     let (rcx, r11) = if f.full != 0 {
         (f.full_rcx, f.full_r11)
     } else {
