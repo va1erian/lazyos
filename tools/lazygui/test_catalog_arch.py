@@ -43,6 +43,9 @@ class ArchTests(unittest.TestCase):
                     catalog.build_plan(demo_config(mode=mode, out="shots", times="2", arch=bad))
         with self.assertRaises(ValueError):
             catalog.build_env({**BASE, "arch": "aarch64"})
+        # WA1b: wasm32's refusal says where its kernel runs instead.
+        with self.assertRaisesRegex(ValueError, r"tools/wasm/run\.py.*WA2"):
+            catalog.build_env({**BASE, "arch": "wasm32"})
 
     def test_the_choices_are_the_table_and_run_demo_takes_them(self) -> None:
         self.assertEqual(arch.CHOICES, ["", *lazyos_target.names()])

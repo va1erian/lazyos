@@ -58,7 +58,7 @@ def make_parser(description: str, default_image: Path) -> argparse.ArgumentParse
     parser.add_argument("--arch", metavar="CPU", choices=lazyos_target.names(),
                         help="the CPU to build and boot for (LAZYOS_ARCH, a row of the target table "
                              f"build_support/target.rs: {', '.join(lazyos_target.names())}; default: "
-                             "LAZYOS_ARCH, else x86_64). A row whose kernel has no backend yet is refused")
+                             "LAZYOS_ARCH, else x86_64). A row that builds no image yet is refused")
     parser.add_argument("--memory", default=DEFAULT_MEMORY, help="guest RAM (default: %(default)s)")
     parser.add_argument("--smp", type=smp_type, default=None, metavar="N",
                         help="guest vCPUs (QEMU -smp; default: 1, QEMU's own). A kernel built "
