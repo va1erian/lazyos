@@ -5,6 +5,7 @@
 mod context;
 mod frame;
 mod native;
+pub mod syscall;
 
 pub use context::{sanitize_flags, UserContext};
 pub use frame::TrapFrame;

@@ -161,7 +161,7 @@ pub(super) fn ensure_here() {
 }
 
 /// An AP's way into scheduling (S8.3c), from `ap_entry` once the scheduler
-/// started (`arch::smp::start_aps`), with interrupts off: take the entry
+/// started (`arch::smp::schedule_all`), with interrupts off: take the entry
 /// lock (kernel code from here on), create the idle context, make it this
 /// CPU's current task, start the CPU's tick and resume the context's first
 /// frame. From then on the AP is a scheduling CPU like the boot CPU.
@@ -192,7 +192,7 @@ pub fn pause_aps(paused: bool) {
             if let Some(area) = cpu::area(cpu) {
                 area.preempt.need_resched.store(true, Ordering::Relaxed);
             }
-            crate::arch::smp::kick(cpu);
+            crate::arch::smp::ipi(cpu, crate::arch::smp::Ipi::Preempt);
         }
     }
 }
@@ -241,14 +241,13 @@ pub mod probe {
     use core::sync::atomic::{AtomicU64, Ordering};
 
     static LOOPS: AtomicU64 = AtomicU64::new(0);
-    static CR3: AtomicU64 = AtomicU64::new(0);
+    static LOADED: AtomicU64 = AtomicU64::new(0);
     /// `oncpu::cpu_of(KERNEL_TASK)` as the loop saw it (`u64::MAX`: none).
     static KERNEL_MARK: AtomicU64 = AtomicU64::new(0);
 
     pub(super) fn note() {
         LOOPS.fetch_add(1, Ordering::Relaxed);
-        let root = crate::arch::aspace::active_root();
-        CR3.store(root.as_u64(), Ordering::Relaxed);
+        LOADED.store(crate::arch::aspace::loaded().raw(), Ordering::Relaxed);
         let mark = super::super::oncpu::cpu_of(super::super::KERNEL_TASK);
         KERNEL_MARK.store(mark.map_or(u64::MAX, |cpu| cpu as u64), Ordering::Relaxed);
     }
@@ -258,9 +257,9 @@ pub mod probe {
         LOOPS.load(Ordering::Relaxed)
     }
 
-    /// The `CR3` of the latest pass.
-    pub fn cr3() -> u64 {
-        CR3.load(Ordering::Relaxed)
+    /// The space loaded on this CPU at the latest pass, as a raw handle.
+    pub fn loaded() -> u64 {
+        LOADED.load(Ordering::Relaxed)
     }
 
     /// The kernel task's on-CPU mark at the latest pass.

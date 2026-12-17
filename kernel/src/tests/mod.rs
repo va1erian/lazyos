@@ -67,7 +67,7 @@ macro_rules! check {
 /// Walk `table` to the 4 KiB PTE for `va`, if mapped. Scratch mappings are 4 KiB;
 /// huge-page entries are not expected.
 fn raw_entry(table: crate::mem::AddressSpace, va: u64) -> Option<u64> {
-    let mut phys = table.root().as_u64();
+    let mut phys = crate::arch::aspace::root_for_test(table).as_u64();
     let mut entry = 0u64;
     for shift in [39u64, 30, 21, 12] {
         let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
@@ -107,7 +107,7 @@ fn make_parent_read_only(
     va: u64,
     level: usize,
 ) -> Result<(), String> {
-    let mut phys = table.root().as_u64();
+    let mut phys = crate::arch::aspace::root_for_test(table).as_u64();
     for (depth, shift) in [39u64, 30, 21].into_iter().enumerate() {
         let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
         // Safety: `phys` is a live page table reachable through the physical map.
@@ -270,7 +270,6 @@ mod notify_suite;
 mod nvme_suite;
 mod overlay_suite;
 mod partition_suite;
-mod percpu_suite;
 mod pipe_suite;
 mod poll_keys_epoll;
 mod poll_keys_inet;
@@ -294,10 +293,8 @@ mod signal_suite;
 mod slab_suite;
 mod smp_entry_suite;
 mod smp_idle_suite;
-mod smp_ipi_suite;
 mod smp_sched_suite;
 mod smp_space_suite;
-mod smp_suite;
 mod smp_tlb_suite;
 mod spawn_suite;
 mod stats_suite;

@@ -26,7 +26,6 @@
 use core::ops::Range;
 
 use crate::error::{kstop, KError};
-use crate::mem::PhysAddr;
 
 /// The size of a page and of a physical frame.
 pub const PAGE_SIZE: u64 = 4096;
@@ -53,7 +52,8 @@ pub const KERNEL_BASE: u64 = 0xffff_8000_0000_0000;
 /// `1..=255`: an address space would not inherit it (entry 0 holds the
 /// bootloader's identity-mapped hand-off code, which the kernel never uses
 /// again). A mapping there means the bootloader ignored the dynamic range.
-pub fn check_kernel_table(kernel: PhysAddr) {
+pub fn check_kernel_table(kernel: super::aspace::AddressSpace) {
+    let kernel = kernel.root();
     for index in 1..=USER_PML4_ENTRIES {
         // SAFETY: `kernel` is the live boot PML4, reachable through the
         // physical-memory map, and `index` is below 512.

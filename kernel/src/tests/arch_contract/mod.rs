@@ -9,17 +9,39 @@ mod aspace;
 mod aspace_map;
 mod bus;
 mod cpu;
+mod flush;
 mod intc;
 mod irq;
 mod layout;
 mod power;
 #[cfg(target_arch = "x86_64")]
 mod round_trip;
+mod smp;
 mod time;
 mod timer;
 mod trap;
 
 use super::*;
+
+/// S13's cases and S6's flush, run after the bring-up (`tests::suite`):
+/// with `-smp N` the other CPUs are online by then.
+pub(super) const SMP_CASES: &[(&str, Test)] = &[
+    ("arch_smp_count_matches_online", smp::count_matches_online),
+    ("arch_smp_soak", smp::soak),
+    (
+        "arch_flush_targets_name_every_other_cpu",
+        flush::targets_name_every_other_cpu,
+    ),
+    (
+        "arch_flush_here_drops_this_cpus_entry",
+        flush::here_drops_this_cpus_entry,
+    ),
+    (
+        "arch_flush_others_drop_their_entries",
+        flush::others_drop_their_entries,
+    ),
+    ("arch_flush_soak", flush::soak),
+];
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("arch_irq_save_restore_nests", irq::save_restore_nests),
@@ -117,6 +139,11 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "arch_trap_restart_rewinds_the_call",
         trap::restart_rewinds_the_call,
     ),
+    (
+        "arch_trap_syscall_context_reads_the_stack_it_names",
+        trap::syscall_context_reads_the_stack_it_names,
+    ),
+    ("arch_trap_syscall_context_soak", trap::syscall_context_soak),
     #[cfg(target_arch = "x86_64")]
     (
         "arch_trap_frames_round_trip_through_syscall_and_signal",

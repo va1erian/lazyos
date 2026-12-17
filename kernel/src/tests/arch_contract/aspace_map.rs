@@ -19,7 +19,7 @@ const SPREAD: [u64; 6] = [0, 1, 512, 1024, 512 * 512, 512 * 512 + 3];
 const SOAK_ROUNDS: u64 = 4_000;
 
 fn query(space: AddressSpace, va: u64) -> Option<Leaf> {
-    crate::arch::aspace::query(space.root(), va).map(|mapped| mapped.leaf)
+    crate::arch::aspace::query(space, va).map(|mapped| mapped.leaf)
 }
 
 fn rw(frame: PhysAddr) -> Leaf {
@@ -77,7 +77,6 @@ pub fn map_query_protect_unmap() -> Result<(), String> {
 /// and read through both lookups. `set` hands back the leaf it replaced.
 pub fn every_leaf_round_trips() -> Result<(), String> {
     let space = mem::new_user_table().ok_or("new_user_table failed")?;
-    let root = space.root();
     let result = (|| {
         let frame = map_fresh(space, BASE)?;
         let kinds = [Kind::Anon, Kind::Cow, Kind::Shared, Kind::Mmio, Kind::Dma];
@@ -97,12 +96,12 @@ pub fn every_leaf_round_trips() -> Result<(), String> {
                         kind,
                         cache,
                     };
-                    let old = crate::arch::aspace::set(root, BASE, &leaf);
+                    let old = crate::arch::aspace::set(space, BASE, &leaf);
                     check!(
                         old == Some(previous),
                         "set returned {old:?}, not {previous:?}"
                     );
-                    let read = crate::arch::aspace::leaf(root, BASE);
+                    let read = crate::arch::aspace::leaf(space, BASE);
                     check!(read == Some(leaf), "leaf() read {read:?} for {leaf:?}");
                     let queried = query(space, BASE);
                     check!(queried == Some(leaf), "query read {queried:?} for {leaf:?}");
@@ -112,10 +111,10 @@ pub fn every_leaf_round_trips() -> Result<(), String> {
         }
         // Cleared by hand: an Mmio or Dma leaf is never freed by a teardown.
         check!(
-            crate::arch::aspace::clear(root, BASE) == Some(previous),
+            crate::arch::aspace::clear(space, BASE) == Some(previous),
             "clear did not return the last leaf"
         );
-        crate::mem::tlb::shootdown(BASE, 1);
+        crate::mem::tlb::shootdown(space, BASE, 1);
         mem::free_frame(frame);
         Ok(())
     })();

@@ -121,7 +121,7 @@ pub unsafe fn new_kernel_context(kstack_top: u64, entry: u64) -> u64 {
 ///
 /// An interrupt, exception or `int 0x80` from user mode leaves the CPU's
 /// `rip, cs, rflags, rsp, ss` at the very top of the kernel stack; a `syscall`
-/// leaves the entry stub's `rsp, rflags, rip` there (`arch::linux`). A task
+/// leaves the entry stub's `rsp, rflags, rip` there (`arch::trap::syscall`). A task
 /// that is runnable with a *kernel* frame saved but a user frame on top was
 /// only interrupted from user mode and is on its way back (an IRQ stub's
 /// `preempt_point` switched it out): not stuck in the kernel.
@@ -191,7 +191,7 @@ pub unsafe fn set_frame_user_mode(base: u64, user: bool) {
 #[inline]
 pub fn set_kernel_stack(top: u64) {
     gdt::set_kernel_stack(top);
-    super::linux::set_kernel_stack(top);
+    super::trap::syscall::set_kernel_stack(top);
 }
 
 /// `slot` leaves this CPU: keep the user CPU state that lives in registers

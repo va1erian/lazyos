@@ -122,35 +122,38 @@ impl Drop for Turn {
     }
 }
 
-/// `mem::tlb::shootdown`'s cross-CPU half: post `[addr, addr + pages *
-/// 4096)` to every other online CPU, ring each doorbell, and wait for every
-/// ack (a calibrated second for them all, then a panic naming a CPU). Safe from
+/// The other CPUs' half of `aspace::flush`: post `[addr, addr + pages *
+/// 4096)` (0 and 0: everything) to every online CPU of `targets` (bit `i`:
+/// CPU `i`) but this one, ring each doorbell, and wait for every ack (a
+/// calibrated second for them all, then a panic naming a CPU). Safe from
 /// any CPU and any context but an NMI: interrupts are off for the whole
 /// exchange, so an interrupt handler on this CPU cannot start a second send
 /// in the middle of this one (or of its two-write xAPIC ICR sends).
-pub fn shootdown_others(addr: u64, pages: u64) {
+pub fn shootdown_others(addr: u64, pages: u64, targets: u64) {
     x86_64::instructions::interrupts::without_interrupts(|| {
         let me = percpu::current().index();
         let _turn = Turn::take(me);
         // Pairs with `ap_entry`'s fence between its `online` store and its
         // full flush: either this scan sees the new CPU online (and posts to
-        // it), or that CPU's flush comes after the caller's page-table
-        // change (and dropped any stale entry). The store-buffer pattern
-        // needs a full fence on both sides.
+        // it, `mem::tlb::targets` names every other CPU), or that CPU's
+        // flush comes after the caller's page-table change (and dropped any
+        // stale entry). The store-buffer pattern needs a full fence on both
+        // sides.
         fence(Ordering::SeqCst);
-        let posted = post_all(me, addr, pages);
+        let posted = post_all(me, addr, pages, targets);
         wait_all(posted, addr, pages);
     });
 }
 
-/// Post the request to every other online CPU; the set posted to.
-fn post_all(me: u32, addr: u64, pages: u64) -> u64 {
+/// Post the request to every online CPU of `targets` but this one; the set
+/// posted to.
+fn post_all(me: u32, addr: u64, pages: u64, targets: u64) -> u64 {
     let mut posted = 0u64;
-    for index in 0..percpu::MAX_CPUS {
+    for index in (0..percpu::MAX_CPUS).filter(|i| targets & (1 << i) != 0) {
         let Some(cpu) = percpu::area(index) else {
             break;
         };
-        if index as u32 == me || !cpu.online.load(Ordering::Acquire) {
+        if index as u32 == me || !cpu.cpu.online.load(Ordering::Acquire) {
             continue;
         }
         let ipi = &cpu.ipi;
@@ -187,7 +190,9 @@ fn wait_all(posted: u64, addr: u64, pages: u64) {
         let want = cpu.ipi.sd_req.load(Ordering::Relaxed);
         // A CPU taken offline meanwhile (the suite's `STOP`) is halted with
         // interrupts off and starts again through `ap_entry`'s full flush.
-        while cpu.ipi.sd_ack.load(Ordering::Acquire) != want && cpu.online.load(Ordering::Acquire) {
+        while cpu.ipi.sd_ack.load(Ordering::Acquire) != want
+            && cpu.cpu.online.load(Ordering::Acquire)
+        {
             // Nobody can post to the holder, but a panic elsewhere must
             // still stop it.
             super::ipi::halt_if_stopping();

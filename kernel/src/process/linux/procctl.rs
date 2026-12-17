@@ -293,7 +293,7 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     // The new image starts with default x87/SSE registers, not the old one's.
     crate::arch::fpu::reset_live(task::current());
     task::register_bumps(table, started.brk, MMAP_BASE);
-    crate::arch::linux::set_user_entry(started.entry, started.sp);
+    crate::arch::trap::syscall::set_entry(started.entry, started.sp);
     guard.commit();
     0
 }

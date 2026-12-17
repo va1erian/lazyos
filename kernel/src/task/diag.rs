@@ -11,7 +11,7 @@ use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::{signal::saved_frame, Task, TaskState, TASKS};
-use crate::arch::nmi::write_stack;
+use crate::mem::PAGE_SIZE;
 
 /// Stack words printed above a task's kernel-mode saved context.
 const TASK_STACK_WORDS: usize = 16;
@@ -229,4 +229,44 @@ pub fn print_kstack_report(frame: u64) {
 #[cfg(lazyos_tests)]
 pub fn live_kstacks() -> usize {
     super::kstack::live_count()
+}
+
+/// Hang reports printed to the end since boot (all CPUs).
+static REPORTS: AtomicU64 = AtomicU64::new(0);
+
+/// The CPU's hang report (`arch::nmi` on x86-64) printed its last line.
+pub fn note_report_done() {
+    REPORTS.fetch_add(1, Ordering::Release);
+}
+
+/// Hang reports printed to the end since boot: a CPU that asked another for
+/// one (the entry lock's watchdog, `smp::Ipi::Report`) waits for this to
+/// move before panicking.
+#[cfg_attr(not(lazyos_smp), allow(dead_code))]
+pub fn reports_done() -> u64 {
+    REPORTS.load(Ordering::Acquire)
+}
+
+/// Print up to `max` words from `rsp` upward, four per line, stopping at the
+/// end of `rsp`'s page. `rsp` must be a ring-0 stack pointer of a live
+/// context (the NMI's own frame, or one the scheduler saved): its page holds
+/// that stack's newest words, so it is mapped. A page-aligned `rsp` may sit
+/// at the very top of its stack, with nothing mapped above, so it is skipped.
+pub fn write_stack(out: &mut impl Write, slot: usize, rsp: u64, max: usize) -> fmt::Result {
+    if rsp.is_multiple_of(PAGE_SIZE) || !rsp.is_multiple_of(8) {
+        return writeln!(out, "HANG:STACK slot={slot} rsp={rsp:#x} (not dumped)");
+    }
+    let words = (((PAGE_SIZE - rsp % PAGE_SIZE) / 8) as usize).min(max);
+    for line in (0..words).step_by(4) {
+        let base = rsp + line as u64 * 8;
+        write!(out, "HANG:STACK slot={slot} {base:#x}:")?;
+        for index in line..(line + 4).min(words) {
+            // SAFETY: `index < words` keeps the read inside `rsp`'s page,
+            // which the contract above guarantees is mapped stack memory.
+            let word = unsafe { core::ptr::read_volatile((rsp + index as u64 * 8) as *const u64) };
+            write!(out, " {word:#018x}")?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
 }

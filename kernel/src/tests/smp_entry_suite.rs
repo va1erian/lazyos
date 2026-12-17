@@ -349,8 +349,7 @@ mod imp {
         let Some(&ap) = aps().first() else {
             return Ok(());
         };
-        let cpu = cpu::area(ap).ok_or("no area")?;
-        let acks = cpu.ipi.sd_ack.load(Ordering::Acquire);
+        let acks = smp::flushes_served(ap);
         let (done, started) = run_queued(
             &[ap],
             &Round {
@@ -360,13 +359,15 @@ mod imp {
                 after_start: &|_| wait_until_queued(2),
                 // Returns only once every online CPU acknowledged, the
                 // waiter too.
-                before_release: &|| crate::mem::tlb::shootdown(0xE000_0000, 1),
+                before_release: &|| {
+                    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1)
+                },
                 unheld: &|| {},
                 seconds: 10,
             },
         );
         started?;
-        let served = cpu.ipi.sd_ack.load(Ordering::Acquire).wrapping_sub(acks);
+        let served = smp::flushes_served(ap).wrapping_sub(acks);
         check!(
             served == 1,
             "the waiter acknowledged {served} requests, not 1"

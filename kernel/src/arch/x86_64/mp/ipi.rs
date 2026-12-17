@@ -22,6 +22,7 @@ irq_gate!(stop_gate => stop_handler, window_safe);
 /// CPU now sends the kick (`KICK_VECTOR`, S8.3c).
 extern "C" fn resched_handler(_frame: &InterruptStackFrameValue) {
     percpu::current()
+        .cpu
         .preempt
         .need_resched
         .store(true, Ordering::Relaxed);
@@ -77,7 +78,7 @@ pub(super) fn halt_if_stopping() {
 pub(super) fn any_ap_online() -> bool {
     (1..percpu::MAX_CPUS)
         .filter_map(percpu::area)
-        .any(|cpu| cpu.online.load(Ordering::Acquire))
+        .any(|cpu| cpu.cpu.online.load(Ordering::Acquire))
 }
 
 /// Stop the world for a panic (docs/smp-plan.md S8.2): every other online
@@ -113,7 +114,7 @@ pub(super) fn stop_online_others(me: u32) -> usize {
         (0..percpu::MAX_CPUS)
             .filter(move |&index| index as u32 != me)
             .filter_map(percpu::area)
-            .filter(|cpu| cpu.online.load(Ordering::Acquire))
+            .filter(|cpu| cpu.cpu.online.load(Ordering::Acquire))
     };
     for cpu in others() {
         lapic::send_fixed(cpu.apic_id(), super::STOP_VECTOR);

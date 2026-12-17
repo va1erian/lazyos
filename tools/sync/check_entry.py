@@ -48,18 +48,18 @@ EXIT = re.compile(r"(?<![\w])(?:iretq|sysretq)(?![\w])")
 ALLOWED = {
     "arch/x86_64/gsgate.rs": 2,  # irq_gate!, paranoid_gate!: generated `locked` wrappers (OPT_OUTS aside)
     "arch/x86_64/idt.rs": 2,  # exception_isr, page_fault_isr: STUB_CALLS
-    "arch/x86_64/linux.rs": 2,  # the syscall stub's sysretq and iretq: STUB_CALLS
+    "arch/x86_64/trap/syscall/entry.rs": 2,  # the syscall stub's sysretq and iretq: STUB_CALLS
     "arch/x86_64/trap/native.rs": 1,  # int 0x80: STUB_CALLS
     "arch/x86_64/exec/switch.rs": 1,  # timer/yield: STUB_CALLS
     "arch/x86_64/nmi.rs": 2,  # the NMI and a dropped nested NMI: window-safe, no lock
-    "arch/x86_64/smp/trampoline.rs": 1,  # an AP's early NMI stub, before it runs anything
+    "arch/x86_64/mp/trampoline.rs": 1,  # an AP's early NMI stub, before it runs anything
 }
 
 # The naked stubs' files -> every Rust function their asm calls. A `call`
 # not listed (or a listed one gone) fails: the stub would bypass its hooks.
 STUB_CALLS = {
     "arch/x86_64/idt.rs": {"exception_dispatch", "page_fault_dispatch"},
-    "arch/x86_64/linux.rs": {"linux_dispatch_gate", "linux_syscall_return"},
+    "arch/x86_64/trap/syscall/entry.rs": {"linux_dispatch_gate", "linux_syscall_return"},
     "arch/x86_64/trap/native.rs": {"syscall_dispatch"},
     # `window_tick` is the interrupt-window tick: window-safe (it runs in a
     # syscall's window, on the holder, and takes no lock).
@@ -81,9 +81,9 @@ LEAVE = re.compile(r"sync::entry::(?:leave(?:_user)?|fault_gate)\s*\(")
 # Gates that take no lock: (file, stub) -> why that is sound.
 OPT_OUTS = {
     ("arch/x86_64/idt.rs", "lapic_spurious_gate"): "does nothing (no EOI by definition)",
-    ("arch/x86_64/smp/ipi.rs", "resched_gate"): "IPI: sets a per-CPU flag",
-    ("arch/x86_64/smp/ipi.rs", "stop_gate"): "IPI: halts this CPU for a panic",
-    ("arch/x86_64/smp/shootdown.rs", "shootdown_gate"): "IPI: serves the per-CPU mailbox",
+    ("arch/x86_64/mp/ipi.rs", "resched_gate"): "IPI: sets a per-CPU flag",
+    ("arch/x86_64/mp/ipi.rs", "stop_gate"): "IPI: halts this CPU for a panic",
+    ("arch/x86_64/mp/shootdown.rs", "shootdown_gate"): "IPI: serves the per-CPU mailbox",
     ("arch/x86_64/idt/faults.rs", "double_fault_gate"): "#DF: reports and halts, lock in any state",
 }
 OPT_OUT = re.compile(
@@ -98,7 +98,7 @@ HALTS = {
     "arch/x86_64/irq.rs": 1,  # `irq::wait` itself, the S1 seam the two below call
     "sync/entry/imp.rs": 1,  # `halt`: marks, releases, halts, re-takes
     "sync/entry.rs": 1,  # `halt_holding`: keeps the hold (callers may hold locks)
-    "arch/x86_64/smp/bringup.rs": 1,  # an AP before it schedules: it holds no lock at all
+    "arch/x86_64/mp/bringup.rs": 1,  # an AP before it schedules: it holds no lock at all
 }
 
 

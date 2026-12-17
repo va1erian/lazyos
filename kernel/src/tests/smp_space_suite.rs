@@ -144,7 +144,7 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
         unsafe {
             entry.write_volatile(entry.read_volatile() | crate::arch::aspace::entry::WRITABLE)
         };
-        crate::mem::tlb::shootdown(VA, 1);
+        crate::mem::tlb::shootdown(table, VA, 1);
         check!(
             stores("re-armed")?.iter().all(|&s| s),
             "an AP could not store after the writable bit came back"
@@ -192,9 +192,9 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
         let table = crate::mem::new_user_table().ok_or("new_user_table failed")?;
         crate::process::map_range(table, VA, VA + 4096)?;
         enter_and_read(&aps, table, VA)?;
-        let on = smp::others_on(table);
+        let on = crate::mem::tlb::others_on(table);
         let left = leave_all(&aps);
-        let after = smp::others_on(table);
+        let after = crate::mem::tlb::others_on(table);
         check!(
             left,
             "round {round}: an AP did not leave the table (kept, not freed)"

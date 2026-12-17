@@ -14,7 +14,7 @@ One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
 change and must finish before stage A3, because the address-space and
 execution seams are shaped by what it finds.
 
-Status: stages A0 to A6 are done, and so is the spike. A0 moved the x86-64
+Status: stages A0 to A7 are done, and so is the spike. A0 moved the x86-64
 code to `kernel/src/arch/x86_64/` and the PC's to `kernel/src/platform/pc/`
 behind two facades and added the leak lint; A1 put the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source and the
@@ -26,8 +26,7 @@ rather than borrowing it (S6, rule 3); A4 (#1074) put the frames the
 scheduler, exception and native syscall gates save behind `TrapFrame` and
 one `UserContext`, and moved the entry stubs, the context switch, the FPU
 areas, the segment selectors and the thread pointer under `arch/x86_64/`
-(S7); the Linux `syscall` gate's frame is not a `TrapFrame` yet: it is read
-and written through `arch::linux` (A7 folds it in); A5 split the Linux personality into neutral handlers
+(S7); A5 split the Linux personality into neutral handlers
 and an x86-64 ABI backend (`process/linux/abi/x86_64/`: the syscall
 numbers, `struct stat`, `epoll_event`, the signal frame, `arch_prctl`, the
 machine strings), gave program loading its `image::validate` and
@@ -37,7 +36,13 @@ machine strings), gave program loading its `image::validate` and
 mechanism 1 (`platform::pio`, `platform::bus`, S11), the PAT in the x86
 backend, the boot hand-off (`platform::handoff`, S12), and the two seams
 the review added, the timers (`arch::timer`) and reset and power-off
-(`platform::power`). The as-built notes, the lint's baseline and the sort of the test
+(`platform::power`); A7 put the CPUs behind `arch::smp` (S13: count,
+start, IPIs, stop; the x86 mechanism is the backend's `arch::mp`), moved
+the per-CPU state's neutral part to `crate::percpu::Cpu`, made
+`AddressSpace` opaque in fact with `flush(space, span, targets)` in the
+backend, folded the Linux `syscall` gate into `arch::trap::syscall`, which
+reads `clone`'s registers from the task's own frame (the per-CPU
+`EntrySnapshot` is gone), and rebuilt `pagewalk` on the backend's walk. The as-built notes, the lint's baseline and the sort of the test
 suites are in [`architecture/portability.md`](architecture/portability.md). WA0a's
 prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
 settled two of the three decisions of section 5.3. The numbers in section 2 come from a

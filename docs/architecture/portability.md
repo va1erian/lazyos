@@ -5,13 +5,13 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A6 (machine)**, after the fixes of a review of A0 to A5
+**Stage reached: A7 (CPUs)**, after the fixes of a review of A0 to A5
 (below, "Review of A0 to A5"). The x86-64 and PC code has a
 home, a lint counts what is still outside it, and the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source, the
 interrupt windows, the address-space layout, the kernel's address types,
-the address space itself, the saved frame of every gate but the Linux
-`syscall` one (read through `arch::linux`), a user register
+the address space itself, the saved frame of every gate (the Linux
+`syscall` one through `arch::trap::syscall` since A7), a user register
 set, the first frame of a task and the context switch are neutral
 interfaces (below). The Linux personality's handlers are neutral, and what
 x86-64 Linux has of its own (syscall numbers, two structure layouts, the
@@ -19,7 +19,12 @@ signal frame, `arch_prctl`, the machine's name) is an ABI backend beside
 them; program loading has its own two entry points. Since A6 the machine
 around the CPU is behind seams too: the interrupt controller, the timers,
 reset and power-off, port I/O, PCI configuration (with ECAM), the PAT and
-the boot loader's hand-off (below, "What A6 changed in behaviour").
+the boot loader's hand-off (below, "What A6 changed in behaviour"). Since
+A7 the CPUs are too (`arch::smp`: how many, starting them, IPIs), the
+per-CPU state has a neutral home (`crate::percpu::Cpu`), the address space
+is opaque to neutral code with one flush call in the backend, and `clone`
+reads its creator's registers from the task's own frame (below, "What A7
+changed in behaviour").
 
 ## The seams so far
 
@@ -32,12 +37,13 @@ costs. Neutral code names only these, never the instruction or the
 |---|---|---|---|
 | S1 interrupt mask | `arch::irq::{disable, enable, enabled, without, save -> Saved, restore, wait, halt}`; `unsafe take_pending` for the window | `cli`, `sti`, `RFLAGS.IF`, `sti; hlt`, `hlt`, `sti; nop; cli` | about 180 calls of `x86_64::instructions::interrupts` and `hlt` in 74 files; four hand-written save/restore pairs became `save`/`restore` |
 | S2 time | `arch::time::{cycles, cycles_per_tick, cycles_to_ns, monotonic_ns, resolution_ns, missed_ticks, resync}` (a raw reading with interrupts off is `cycles_to_ns(cycles())`); `platform::{wall_clock, set_wall_clock}`; the tick count is the scheduler's, `task::TICKS` (read through `task::ticks()`) | `rdtsc`, the calibration and catch-up of the old `arch::clock`; the CMOS clock | `arch::clock` (renamed), the private `rdtsc` helpers outside the backend and `perf::rdtsc`, about 45 `_rdtsc` calls; `wallclock.rs`'s direct `platform::rtc` calls; `time::tsc_ns` and `arch::idt::TICKS` (the review) |
-| S3 CPU-local | `arch::cpu::{local() -> &Cpu, id(), area(i), MAX_CPUS}` | one `gs:[0]` load | `arch::percpu::current()` and friends outside the backend |
+| S3 CPU-local | `arch::cpu::{local() -> &Cpu, id(), area(i), MAX_CPUS, init_local}`; since A7 `Cpu` is the neutral `crate::percpu::Cpu` (`index`, `online`, `current`, `space`, `entry_halt`, `preempt`, `irqoff`, `window`, `repr(C)`) | one `gs:[0]` load; the backend's `percpu::Area` wraps `Cpu` with `self_ptr` and the APIC ID before it and the `syscall` scratch, the IPI mailboxes, TSS, GDT and stacks after (`arch/x86_64/percpu/state.rs`) | `arch::percpu::current()` and friends outside the backend; since A7 the x86 fields of the old area-as-`Cpu` |
+| S13 CPUs | `arch::smp::{count, start_all, schedule_all, stop_others, ipi(cpu, Ipi), serve_pending, START_PAGE, apply_config, PREFIX}` with `Ipi::{Preempt, Report}`; the suite's `run_on`, `start_on`, `finish_on`, `bring_up_for_test`, `start_aps_for_test`, `flushes_served` | `arch::mp` (`arch/x86_64/mp/`: the MADT, INIT-SIPI and the trampoline at `0x8000`, the TSC gates, the shootdown mailboxes); `Preempt` is a fixed IPI on vector `0x63`, `Report` an NMI | `arch::smp`'s x86 contents (now `arch::mp`) outside the backend: `mem/{mod,tlb,uspace}.rs`, `sync/{ticket,entry/imp}.rs`, `task/{idle,kick}.rs`, `main.rs`, `fs/bootcfg.rs`; the hang-report counter and `write_stack` (now `task::diag`); `smp::flush_others` (now the S6 flush) |
 | S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
 | S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()`; `platform::tick_poll()`, what the boot CPU's tick polls before it locks the task table | the PC drains the i8042 (`input::ps2::service`; at the tick `collect` then `dispatch`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff`; the tick's own `ps2` calls (the review) |
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers, and since the review the `4096`/`0xfff` of `user_ptr::try_cstr`, the kill watch's stack scan and `tlb::Batch::finish` |
-| S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` is still a second, read-only walker of the active table from `CR3` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup), not built on `aspace` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
-| S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the Linux gate `arch::linux::{syscall_context, set_syscall_context, syscall_user_sp, set_user_entry}`. Since the review: `enter_handler(pc, sp, ret, sig, rest)` takes the handler's return address (x86-64 ignores it: the restorer is already on the stack); the entry lock (`sync::entry`) takes whether a gate interrupted user mode, not a code segment; `arch::fault::Fault::delivery(pc)` maps an exception to the neutral `signal::deliver_exception(frame, sig, code, addr)`; `arch::trap::user_selectors()` and `arch::cpu::identity()` serve the ABI backend | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `linux_frame.rs` (the `syscall` frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp`; since the review `signal::Exception` and the `signal::UserContext` re-export |
+| S6 address space | `mem::AddressSpace` (opaque, `Copy`; since A7 neutral code sees only `NONE`, `generation`, `same_tables`, `tables_id`, `is_none`, `raw`, `from_raw`, and its encoding, the root table with a generation in the bits below it, is the backend's `aspace/space.rs`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError, Span, Targets}`; the backend's `new_space`, `activate`, `loaded`, `flush(space, span, targets)`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`, every one taking the handle; `mem::tlb` owns the flush policy (`shootdown`, `shootdown_all`, `local`, `Batch`); `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup) reads the loaded table through `aspace::chain` since A7, so the backend has one walker; `flush` is `invlpg` per page (everything past 64 pages) here and the shootdown to `targets.others`, and ignores `space`: x86-64 without PCID has one TLB context, so a flush drops the address from whatever table is loaded | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
+| S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the `syscall` gate (since A7, was `arch::linux`) `arch::trap::syscall::{context, set_context, user_sp, set_entry}`, all on the task's own saved frame. Since the review: `enter_handler(pc, sp, ret, sig, rest)` takes the handler's return address (x86-64 ignores it: the restorer is already on the stack); the entry lock (`sync::entry`) takes whether a gate interrupted user mode, not a code segment; `arch::fault::Fault::delivery(pc)` maps an exception to the neutral `signal::deliver_exception(frame, sig, code, addr)`; `arch::trap::user_selectors()` and `arch::cpu::identity()` serve the ABI backend | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `trap/syscall/` (the `syscall` stub, and its frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp`; since the review `signal::Exception` and the `signal::UserContext` re-export; since A7 `arch::linux` and the per-CPU `EntrySnapshot` `clone` read |
 | S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `cpuinfo()`, `O_DIRECTORY`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `SIGRETURN_SP_OFFSET` (its byte offsets, `lf`, are re-exported to the suite only); the CPU's own psABI, which the native personality shares, is `arch::psabi` (`ELF_MACHINE`, `FOREIGN_ELF`, `RED_ZONE`, `STACK_ALIGN`, `CALL_BIAS`, `MIN_SIGSTACK`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi` | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `/proc/cpuinfo` from `arch::cpu::identity()`, `arch_prctl`; `arch/x86_64/psabi.rs`: `EM_X86_64`, the 128-byte red zone, 16-byte alignment with `rsp + 8` at entry, `MINSIGSTKSZ` 2048; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
 | S10 interrupt controller | `platform::irq::{LINES, RESERVED, set_masked, is_masked, masked_keeps_request, requested, spurious_lines}`, `unsafe {eoi, spurious, reserved}` for the handler; for MSI `MsiTarget`, `MsiMessage { address, data }`, `msi_target()`, `msi_message(target, vector)`, `msi_eoi()` | `arch::irqchip` (the 8259 or, by default, the I/O APIC, issue #616), `pic`, the local APIC's ID and EOI, the `0xFEE0_0000` message window | `arch::irqchip`, `ioapic`, `pic` and `lapic` in `dev/{intx,irq,msi,msi_hw,throttle}.rs`, `input/i8042.rs` and their suites; `msi_hw::enable`'s raw address |
 | Timer | `arch::timer::{program_deadline(next, now), deadline_available, stale_tick, set_local_tick, tick_held, set_tick_held}`, `unsafe end_of_tick` | `event_timer` (the APIC one-shot or TSC-deadline), `tick_source` (the PIT or APIC tick; the old `timer.rs`), the tick's line 0 at the interrupt controller | `arch::{event_timer, tick_timer, timer}` in `task/{sched,schedule,idle,irqwork}.rs`; suites that masked line 0 to hold the tick (`tests/lines.rs` now) |
@@ -59,25 +65,26 @@ precondition: the user source of a piece copy is now `u64` arithmetic, not
 a pointer `add`, so the standard library's check of that `add` is gone
 (the range was validated before).
 
-Why `arch::linux` is not folded into `arch::trap`: the Linux `syscall` gate
-saves its own frame (`linux_frame.rs`, a `repr(C)` struct on the task's
-kernel stack, plus the per-CPU `EntrySnapshot` that `clone` reads) rather
-than a `TrapFrame`, and its accessors are written for that frame. Folding
-it in means a gate-neutral `arch::trap::syscall` that reads `clone`'s
-context from the task's own frame, which drops the snapshot from the facade;
-that is A7's.
+How the `syscall` gate fits `arch::trap` (A7): it saves its own frame
+(a `repr(C)` struct on the task's kernel stack, `trap/syscall/mod.rs`)
+rather than a `TrapFrame`, so it has its own accessors,
+`arch::trap::syscall::{context, set_context, user_sp, set_entry}`, named
+for what the kernel does with the in-progress call and not for Linux.
+`clone` and `fork` take the creator's registers from that frame
+(`context(0)`), as signal delivery and `rt_sigreturn` already did; the
+per-CPU `EntrySnapshot` the stub wrote beside it is gone. The stub, its
+MSRs and the suite's entry probe stay x86 (`trap/syscall/entry.rs`).
 
 What is not neutral yet, and why:
 
-- `Cpu` itself is still the x86 per-CPU area. Neutral code reads its
-  neutral fields (`current`, `preempt`, `window`, `irqoff`, `entry_halt`,
-  `ipi`, and since A3 `space`, the published address space). The x86 ones
-  stay where they are: the TSS, GDT and stacks are private to the backend,
-  but `syscall` (the Linux gate's stack and `EntrySnapshot`), `self_ptr`,
-  `online` and the `OFF_*` offsets the entry asm uses are `pub`, so nothing
-  but convention keeps neutral code off them (all their users are under
-  `arch/x86_64/` since A4). Their state types (`arch/x86_64/percpu/state.rs`)
-  move out with A7.
+- `Cpu` is neutral since A7 (`crate::percpu::Cpu`); `arch::cpu::local()`
+  returns the `cpu` member of the backend's `percpu::Area`. The x86 members
+  (`self_ptr`, the APIC ID, the `syscall` scratch, the IPI mailboxes, the
+  TSS, GDT and stacks) and the `OFF_*` offsets the entry asm uses are the
+  backend's and reached only from `arch/x86_64/`; the neutral fields keep
+  their offsets from the area's start, so `timer_isr`'s one-byte test of
+  `OFF_WINDOW_OPEN` is unchanged. `index` and `online` are `Cpu`'s now:
+  every backend numbers its CPUs and knows which run.
 - `cycles_per_tick` is the counter's frequency as the kernel uses it (one
   100 Hz tick), not a separate `frequency()`: about 35 callers turn it into
   a spin bound, and every backend has a counter with a known rate.
@@ -339,7 +346,10 @@ the facades re-export their backend whole (`pub use x86_64::*`,
 names a module of the backend which is not a seam built so far: `irq`,
 `time`, `cpu`, `layout`, `aspace`, `trap`, `exec`, `fpu`, `tls` and `psabi`
 in `arch` (plan section 3.2, S1 to S8 and S14); none in `platform`, whose
-seams are free functions (`window_poll`, `tick_poll`, `wall_clock`). It
+seams are free functions (`window_poll`, `tick_poll`, `wall_clock`). A6
+added `timer` and the platform's `irq`, `pio`, `bus`, `power` and
+`handoff`, A7 `smp` (S13); the `syscall` gate is inside `trap` since A7,
+so `linux` is no longer a module of the backend. It
 counts an import once, not every call through it, and applies to
 `kernel/` only (`user/` and `libs/` cannot name the kernel's `arch`). The
 facade itself is unchanged.
@@ -382,6 +392,25 @@ hits (from 538 and 151 at the review). The seams added are
 | `acpi_tables` | 1 | none (`smp_suite` reads the MADT's CPU count) | A7, with the SMP suites |
 | `fault`, `fault_report`, `fault_storm`, `probe` | 1, 1, 1, 2 | none | WA1 or A8 (their suites: `fault_suite`, `mem_suite/fault_storm`, `smp_*`) |
 
+**After A7** the lint counts 380 leaks in 191 files, 10 of them `facade`
+hits, all in the suite (from 429, 212 and 60 after A6). By rule: `register`
+51, `crate` 12, `page` 187, `corearch` 12, `triple` 91, `backend` 11, `asm`
+6, `facade` 10. No neutral code outside the suite reaches a backend module
+any more. What is left:
+
+| Module | Hits | Where | Stage |
+|---|---|---|---|
+| `pagewalk` | 4 | `linux_compat_suite/execmem.rs` asks the CPU's whole walk whether an RX page refuses a store and an RW page a fetch, which `Leaf`'s rights (the leaf entry alone) do not answer | WA1, when the suite splits (an x86 check of a neutral case) |
+| `gdt` | 1 | `fault_suite`'s ring classification builds a kernel frame from the GDT's selectors | WA1 or A8, with `fault` |
+| `lapic` | 1 | `dev_suite/irq_real.rs` reads an MSI vector's pending bit in the local APIC; S10 (`platform::irq::requested`) has it for lines only | WA1, or an S10 `msi_requested` when a second backend needs it (A6's seam) |
+| `fault`, `fault_report`, `fault_storm`, `probe` | 1, 1, 1, 1 | `fault_suite`, `mem_suite/fault_storm.rs`, `smp_space_suite` (the AP's store probe) | WA1 or A8, as above |
+
+`smp_suite`'s read of the MADT's CPU count (`acpi_tables`) left the count
+with the suite itself: `smp_suite` is `tests/x86_64/smp_suite.rs` since A7,
+where the lint does not look, and it compares the MADT against the bring-up,
+an x86 question. The neutral contract case (`arch_contract/smp.rs`) checks
+`smp::count()` against the CPUs marked online.
+
 
 And by where they are:
 
@@ -415,7 +444,7 @@ moves the suite.
 |---|---|---|
 | `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | moved in A4 |
 | `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | moved in A6 |
-| `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite`, `smp_space_suite` | Per-CPU areas, AP bring-up, IPIs, shootdown | A7 |
+| `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `preempt_lock_suite`'s NMI report cases (`x86_64/nmi_report.rs`, still run from `preempt_lock_suite`) | Per-CPU areas, AP bring-up, IPIs, the NMI report | moved in A7; `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite` and `smp_space_suite` stay neutral (they run on `arch::smp` and `mem::tlb`; `smp_space_suite`'s store probe is WA1's, above) |
 | `timer_suite` (whole), `deadline_suite`'s `apic_tick.rs` and its `deadline_event_timer_boot` case, `dev_suite/irq_ioapic.rs`, the RTC register cases of `wallclock_suite` (`x86_64/rtc_decode.rs`), `boot_media_suite`'s cases (the loader's region kinds), `power_suite`'s ACPI plan cases (`x86_64/power_acpi.rs`), and the new ECAM comparison (`x86_64/pci_ecam.rs`) | PIT probe and window, APIC tick and TSC-deadline, I/O APIC routing, CMOS registers, `bootloader_api` maps, the FADT's S5 plan, mechanism 1 against ECAM | moved in A6; all but `timer_suite`, `string_io_suite` and `spurious_fault_suite` (listed in `suite.rs` under `cfg(target_arch)`) still run from their neutral suite's table, same names and order |
 | `task_suite/{fpu_state,avx_state}` (moved in A4), `signal_suite/{fpstate,xstate}` (moved in A5, as `x86_64/signal_{fpstate,xstate}.rs`, still run from `signal_suite`'s table) | `FXSAVE` and `XSAVE` images | moved |
 
@@ -624,9 +653,10 @@ Assigned to later stages (the plan's table says how):
 
 - A6: a deadline and tick timer seam; `platform::power` for reset and
   power-off; the i8042 probe in `platform::init`.
-- A7: `AddressSpace` opaque in fact, with `flush(space, range, targets)`;
-  the per-CPU state types out of the backend; `arch::linux` folded into a
-  gate-neutral `arch::trap::syscall`; `pagewalk.rs` on the `aspace` walk.
+- A7 (done, "What A7 changed in behaviour"): `AddressSpace` opaque in
+  fact, with `flush(space, range, targets)`; the per-CPU state types out of
+  the backend; `arch::linux` folded into a gate-neutral
+  `arch::trap::syscall`; `pagewalk.rs` on the `aspace` walk.
 - A8: the native signal frame's register dump in a backend; `UserContext`'s
   fields private to `arch` and the ABI backends.
 - WA0b: `UserAddr` in the seam signatures.
@@ -637,9 +667,6 @@ Assigned to later stages (the plan's table says how):
 
 Left as they are, on purpose:
 
-- `task/harness_frames.rs` (a suite hook) parks a task's user pc through
-  `arch::linux::set_parked_user_pc`, one `facade` hit in the baseline; it
-  goes with `arch::linux` in A7.
 - The suite builds only for x86-64 still: `mod x86` and the arch contract's
   ring-3 round trip are gated, but `fault_suite.rs`, `signal_suite/mod.rs`,
   `linux_compat_suite/execmem.rs`, `smp_sched_suite/{scaling,stress}.rs`
@@ -767,13 +794,111 @@ What differs in the code:
   names and the order are unchanged.
 
 What A6 leaves for later: the per-CPU state, IPIs and the local APIC's
-other users, the Linux gate's frame, `pagewalk` and the SMP suites (A7);
+other users, the Linux gate's frame, `pagewalk` and the SMP suites (A7,
+done);
 the DMA interface (`block::virt_to_phys`, `fbwindow.rs`'s leaf rewrite through the raw pointer `aspace::leaf_4k` hands it, and
 the device page sizes in `libs/`), which no stage names yet; `mmio.rs`'s
 physical-width `CPUID` and `mem::init`'s `EFER.NXE` write (the lint's
 `corearch` and `crate` hits in `mem/`, no stage named); and the UART
 tests (`dev_suite/irq_prompt.rs`, `preempt_wake_suite/irq_latency.rs`),
 which still unmask the 8259's lines 0 and 2 by number around COM1.
+
+## What A7 changed in behaviour
+
+One change is meant: the `syscall` stub no longer writes the per-CPU
+`EntrySnapshot` (15 stores, `gs:[off_uc + 0..112]`, at every Linux syscall),
+and `clone` and `fork` read their creator's registers from its saved frame.
+Everything else keeps its instructions: the IPI send, the shootdown (its
+`SeqCst` fence before the online scan, this CPU's flush before the online
+count is read), the `%gs` reads, the entry lock, the kick and idle wake and
+the rest of the stub, checked against the A6 tip with `llvm-objdump`; the
+seam functions are `#[inline(always)]` delegates, and the wake,
+syscall-return and switch paths (`select_next`, `preempt_point`,
+`syscall_return_point`, `may_run_here`, `oncpu::elsewhere`, `Batch`'s
+methods, `aspace::{leaf, set, clear}`) are `#[inline]` so the moves did not
+push them out of line. Boot order and log lines are unchanged. What
+differs in the code:
+
+- **CPUs (S13).** Neutral code asks `arch::smp`: `count()` where it read
+  the online count, `start_all()` and `schedule_all()` from `main.rs`,
+  `stop_others()` on a panic, `ipi(cpu, Ipi::Preempt)` for a kick (the same
+  fixed IPI on vector `0x63`), `ipi(cpu, Ipi::Report)` from the entry
+  lock's watchdog (the same NMI), `serve_pending()` in every interrupts-off
+  wait. The x86 mechanism is `arch::mp`, which only the backend names
+  (`arch::mp` against `arch::smp`: [smp.md](smp.md), "Bring-up"). The hang
+  report's counter and `write_stack` moved to `task::diag`, `others_on` to
+  `mem::tlb`.
+- **Per-CPU state.** `Cpu` is `crate::percpu::Cpu`, laid out inside the
+  backend's `Area` at the offsets it had; the `OFF_*` asserts moved with
+  the asm that uses them.
+- **Address space (S6).** The handle's encoding (`root | generation`) is
+  the backend's; neutral code compares tables with `same_tables` (what
+  `vma::register` did with `root()`) and prints `tables_id` (the same
+  text). Every backend page-table call takes the handle. The flush is one
+  backend call, `flush(space, span, targets)`: `mem::tlb` decides the
+  targets (this CPU, and every other one once more than one is online),
+  computed after this CPU's flush exactly as before. **x86-64's `flush`
+  ignores `space`**: without PCID the TLB has one context, so `invlpg`
+  drops the address from whatever table is loaded and the shootdown asks
+  the other CPUs to do the same; a backend with ASIDs (arm64, PCID on x86)
+  uses it. The backend says which with `aspace::FLUSH_NAMES_SPACE`
+  (`false` on x86-64): `filemap::write_protect` starts a new `Batch` per
+  space only where the flush names its space, so on x86-64 a write-back
+  that write-protects a page in several spaces still sends one flush for
+  all of them, as before A7; `linux_filemap_fork_write_protect` (two
+  spaces sharing a file `MAP_SHARED`) covers it.
+- **The `syscall` gate (S7).** `arch::linux` and `linux_frame.rs` are
+  `arch::trap::syscall` (`trap/syscall/{entry,mod}.rs`): `context`,
+  `set_context`, `user_sp`, `set_entry`, the suite's `set_parked_pc`, and
+  `context_below(kstack_top, ret)`, the same read below a named task's
+  stack top. `clone` and `fork` read the frame below their creator's own
+  `kstack_top` (under the task table's lock), not through this CPU's
+  syscall stack, which is the creator's only while it is in a syscall: a
+  suite slot that spawns without one gets its own stack's top words, as it
+  got the snapshot's, never another task's stack. The kernel task (no
+  kernel stack of its own; only the suite forks from it, and it writes the
+  child's frame itself) gives an empty context. To show the values are the
+  same, a temporary comparison ran at the clone site and at signal
+  delivery, with shared counters and printing only the first 8
+  differences and then every power of two, through the ABI bench rows
+  that clone, fork and take signals (thread, syncstress, procstress,
+  threadsig, threadreap, forkwrite, fdinherit, sigstress, fpsig, alarm):
+  no clone line showed a difference (threadsig's last clone line read
+  `n=8 diff=0`). Delivery, which read the frame before A7 too, printed 19
+  difference lines (17 in threadsig, so at least 4096 differences there,
+  and 2 in alarm); the four read in full were a task blocked in its call
+  with the copy overwritten by a sibling's syscall on the same CPU (the
+  same `rip`, another thread's stack), and the rest are taken to be the
+  same. The frame was right and the copy stale, which is why the copy is
+  gone. `arch_trap_syscall_context_reads_the_stack_it_names` and its soak
+  (`arch_contract/trap.rs`) read a parked pc back through `context_below`;
+  the ring-3 round trip and the ABI bench cover `clone` end to end.
+- **`pagewalk`.** `walk` reads `aspace::chain` of the loaded table and
+  counts the entries up to the first absent one or leaf, as its own loop
+  did; `writable` and `user_access_allowed` ask every entry of that walk,
+  as before. `arch_pagewalk_stops_where_the_cpu_does` and its soak pin the
+  stop rule and the leaf's frame.
+- **Suites.** `percpu_suite`, `smp_suite` and `smp_ipi_suite` moved to
+  `tests/x86_64/`, and `preempt_lock_suite`'s two NMI report cases to
+  `tests/x86_64/nmi_report.rs`, still run from their tables (same names,
+  same order). `arch_contract/smp.rs` (`count` against the online CPUs, a
+  `run_on` soak) and `arch_contract/flush.rs` (the targets, this CPU's
+  flush, the others' per span with their acks, a soak) are the contract
+  cases of S13 and S6's flush.
+
+Two inlining shifts seen in the disassembly, both harmless. In the SMP
+kernel, `latency::window::poll_point`'s local copies inline
+`task::current()` (one `%gs:0` load), which `irqoff::span_open` called
+out of line at the A6 tip (a `call` and four register spills), as the
+single-CPU kernel already did; each inlined `percpu::current()` brings the
+debug build's alignment and null checks of its `&*`, whose cold edges call
+`core::panicking::panic_misaligned_pointer_dereference` and
+`panic_null_reference_constructed` through the GOT. How many local copies
+of `poll_point` the kernel has moves with codegen (5 at the A6 tip, 6 after
+step 2, 4 at the end of A7, with 23, 34 and 22 such calls in all); no run
+takes those edges. In the single-CPU kernel `schedule_gate` inlines
+`segs::save` and `segs::restore`, which it called (41 more instructions,
+two fewer calls); the SMP kernel's is unchanged.
 
 ## Perf baseline
 

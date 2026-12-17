@@ -8,18 +8,21 @@ picked by the target, and re-exports its modules, so nothing outside the
 backend writes `crate::arch::x86_64::..`. The only backend is
 `kernel/src/arch/x86_64/`. Neutral code reaches the CPU only through the
 seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
-`arch::cpu`, `arch::trap`, `arch::exec`, `arch::fpu`, `arch::tls`,
+`arch::cpu`, `arch::smp`, `arch::trap` (with the syscall gate,
+`arch::trap::syscall`), `arch::exec`, `arch::fpu`, `arch::tls`,
 `arch::psabi`, `arch::timer`, the address space under `mem` and
 `arch::aspace`), never through an x86 instruction or a backend module such
 as `arch::lapic`; the modules without a seam yet are still reachable as
 `crate::arch::<module>`, and the leak lint's `facade` rule counts every
 such use. Since A6 the timers (`arch::timer`), the PAT
 (`arch::aspace::write_combine`) and the clock reading of the perf build
-(`arch::cpu::clock_interval`) have theirs; the CPU-local and SMP modules
-(`smp`, `percpu`, `nmi`, `gdt`, `lapic`'s IPIs), the syscall gate's
-`linux` and the second walker `pagewalk` get theirs in A7, and the fault
-probes only the suite uses (`fault`, `fault_report`, `fault_storm`,
-`probe`) in WA1, when the suite splits. The board around the CPU has the
+(`arch::cpu::clock_interval`) have theirs; since A7 the CPUs do
+(`arch::smp`: count, start, IPIs, stop; its x86 mechanism is the backend's
+`arch::mp`, with `percpu`, `nmi`, `gdt` and `lapic` behind it), the
+`syscall` gate is `arch::trap::syscall` and `pagewalk` reads the
+backend's own walk. The fault probes only the suite uses (`fault`,
+`fault_report`, `fault_storm`, `probe`) get theirs in WA1, when the
+suite splits. The board around the CPU has the
 same shape: `kernel/src/platform/mod.rs` re-exports
 `kernel/src/platform/pc/`, whose seams are `platform::irq` (the interrupt
 controller), `platform::pio` (port I/O), `platform::bus` (PCI
@@ -63,7 +66,7 @@ x86-64 outside those two directories is counted by
 | `kernel/src/arch/x86_64/exec/` | S7: first frames (`new_context`, `new_thread_context`, `new_kernel_context`), the timer/yield stubs and `schedule_gate` (`switch.rs`), `switch`, `resume`, and the per-task CPU state the scheduler swaps (`save_user_state`, `load_user_state`, `set_kernel_stack`) |
 | `kernel/src/arch/x86_64/segs.rs`, `tls.rs` | S7: the user's `%fs`/`%gs` selectors per task; the thread pointer (`tls::set`, `IA32_FS_BASE`) |
 | `kernel/src/arch/x86_64/msr.rs` | `IA32_EFER/STAR/LSTAR/FMASK/FS_BASE` read/write wrappers |
-| `kernel/src/arch/x86_64/linux.rs`, `linux_frame.rs` | `linux_syscall_entry`, `linux_dispatch` plumbing; the in-progress syscall's frame as a `UserContext` (`syscall_context`, `set_syscall_context`, `set_user_entry`) |
+| `kernel/src/arch/x86_64/trap/syscall/` | S7, the `syscall` gate: `entry.rs` is `linux_syscall_entry` and its MSRs; `mod.rs` reads and rewrites the in-progress syscall's frame on the task's kernel stack as a `UserContext` (`context`, `set_context`, `user_sp`, `set_entry`) |
 | `kernel/src/process/gate.rs` | The native dispatcher (`dispatch(&TrapFrame)`): entry and exit work and the routing table |
 | `kernel/src/latency/window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
 | `kernel/src/latency/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
@@ -133,26 +136,28 @@ raise `#GP` in ring 0.
 | `0x80` | `syscall_isr` (DPL 3) | native syscalls; saves `rdi/rsi/rdx/r8/r9/r10/rax` |
 | `0xFF` | APIC spurious | no EOI |
 
-**MSRs** (`arch/x86_64/linux.rs`): `STAR` encodes `CS=0x08/SS=0x10` on entry and
+**MSRs** (`arch/x86_64/trap/syscall/entry.rs`): `STAR` encodes `CS=0x08/SS=0x10` on entry and
 `CS=0x20/SS=0x18` on return; `LSTAR` = `linux_syscall_entry`; `FMASK` clears
 IF/TF/DF; `EFER.SCE` enables the instructions. `IA32_FS_BASE` carries the
 per-task thread pointer, restored on every context switch.
 
-**Linux entry decisions** (module docs `arch/x86_64/linux.rs`)
+**Linux entry decisions** (module docs `arch/x86_64/trap/syscall/`)
 
 - `syscall` does not switch stacks, so the stub moves to the task's kernel stack
-  (`KERNEL_STACK`, updated alongside TSS `RSP0`) and pushes user `rsp/rflags/rip`
+  (the per-CPU `syscall.stack`, updated alongside TSS `RSP0`) and pushes user `rsp/rflags/rip`
   plus all callee-saved user registers.
 - `swapgs` first and right before `sysretq`/`iretq` (`arch/x86_64/gsgate.rs`): the
   GS base in ring 0 is the CPU's per-CPU area, never per-task state (tasks
   block inside syscalls and resume elsewhere), and ring 3's own GS base —
   which it can zero by loading a selector — is never trusted.
-- The per-CPU `EntrySnapshot` keeps entry registers for `clone`;
-  `set_user_entry` (`execve`) and `set_syscall_context` (signal delivery and
+- `set_entry` (`execve`) and `set_context` (signal delivery and
   `rt_sigreturn`) rewrite the return path.
-- `syscall_context` and `syscall_user_sp` read the task's own kernel-stack
-  frame, not the per-CPU snapshot, so a blocked task cannot observe another
-  task's state.
+- `context` and `user_sp` read the task's own kernel-stack frame, so a
+  blocked task cannot observe another task's state. `clone` and `fork`
+  build the child's first frame from the same frame, read below the
+  creator's own stack top (`context_below`); until A7 they read
+  a per-CPU copy the stub also wrote (`EntrySnapshot`), which a sibling's
+  syscall on the same CPU could overwrite while the creator was blocked.
 
 **Native entry decisions** (`arch/x86_64/trap/native.rs`, `process/gate.rs`)
 
@@ -228,8 +233,8 @@ per-task thread pointer, restored on every context switch.
 
 **Status.** Working: preemptive demo boot, Linux `syscall` shim, native gate,
 page-fault COW/demand-zero/`SIGSEGV`. SMP is built behind `LAZYOS_SMP=1`
-(per-CPU areas, AP bring-up, IPIs and TLB shootdown under `arch/x86_64/smp/` and
-`arch/x86_64/percpu.rs`; as built: [smp.md](smp.md), plan:
+(per-CPU areas, AP bring-up, IPIs and TLB shootdown under `arch/x86_64/mp/` and
+`arch/x86_64/percpu.rs`, reached through `arch::smp` since A7; as built: [smp.md](smp.md), plan:
 [`../smp-plan.md`](../smp-plan.md)); the interrupt-window contract covers the
 window-safe IPI handlers too. The backend sits behind the facade but its interface is still x86-64's own:
 the seams that make it neutral are in

@@ -394,6 +394,7 @@ pub(super) fn fallback(cur: usize) -> usize {
 /// [`pick_next`] plus stride accounting: the selected task pays one quantum
 /// (its stride) of virtual time. Only a runnable winner is charged, so the
 /// fallback (the idle context, or a parked `cur`) does not advance a pass.
+#[inline]
 pub(super) fn select_next(tasks: &mut [Option<Task>; MAX_TASKS], cur: usize) -> usize {
     // This selection accounts for every wake so far (P1.1).
     super::preempt::clear();

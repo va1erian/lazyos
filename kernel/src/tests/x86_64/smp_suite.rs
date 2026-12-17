@@ -1,10 +1,10 @@
 //! The SMP bring-up suite (docs/smp-plan.md S8.2): drive the real
-//! INIT-SIPI-SIPI sequence through `smp::bring_up` on whatever `-smp N`
+//! INIT-SIPI-SIPI sequence through `mp::bring_up` on whatever `-smp N`
 //! gave QEMU, then exercise the IPI paths the APs' idle loops service.
 
-use super::*;
 use crate::arch::cpu;
-use crate::arch::smp;
+use crate::arch::{mp, percpu};
+use crate::tests::*;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
@@ -15,9 +15,9 @@ use core::sync::atomic::Ordering;
 /// boots with `-smp 4` (`tools/test/run.py --smp 4`), so this is the real
 /// sequence, not a mock.
 pub fn bring_up_bring_every_ap_online() -> Result<(), String> {
-    let before = smp::online_cpus();
-    smp::bring_up_for_test(cpu::MAX_CPUS);
-    let after = smp::online_cpus();
+    let before = mp::online_cpus();
+    mp::bring_up_for_test(cpu::MAX_CPUS);
+    let after = mp::online_cpus();
     check!(
         after >= before,
         "online_cpus went backwards: {before} -> {after}"
@@ -41,10 +41,10 @@ pub fn bring_up_bring_every_ap_online() -> Result<(), String> {
     // Every online AP stamped an entry TSC just before going online (the
     // bring-up logs its latency; a real skew gate is still to come).
     for index in 1..cpu::MAX_CPUS {
-        let Some(cpu) = cpu::area(index) else {
+        let Some(cpu) = percpu::area(index) else {
             break;
         };
-        if !cpu.online.load(Ordering::Acquire) {
+        if !cpu.cpu.online.load(Ordering::Acquire) {
             continue;
         }
         check!(
@@ -63,14 +63,21 @@ pub fn bring_up_bring_every_ap_online() -> Result<(), String> {
 /// the real ICR, let the window admit it (the handler is window-safe), and
 /// observe the flag the scheduler's next entry acts on.
 pub fn resched_ipi_sets_the_flag_through_the_icr() -> Result<(), String> {
-    use super::irq_window_suite::{in_syscall, NR_A};
-    let flag = || cpu::local().preempt.need_resched.load(Ordering::Relaxed);
+    use crate::tests::irq_window_suite::{in_syscall, NR_A};
+    let flag = || {
+        percpu::current()
+            .cpu
+            .preempt
+            .need_resched
+            .load(Ordering::Relaxed)
+    };
     let was = flag();
-    cpu::local()
+    percpu::current()
+        .cpu
         .preempt
         .need_resched
         .store(false, Ordering::Relaxed);
-    crate::arch::lapic::send_fixed(crate::arch::lapic::id(), smp::RESCHED_VECTOR);
+    crate::arch::lapic::send_fixed(crate::arch::lapic::id(), mp::RESCHED_VECTOR);
     // The suite runs with interrupts off and windows only open inside a
     // syscall span: stage one, and give the self-IPI a few windows to land
     // (its delivery is asynchronous to the ICR write). Re-read the flag
@@ -81,7 +88,8 @@ pub fn resched_ipi_sets_the_flag_through_the_icr() -> Result<(), String> {
             flag()
         })
     });
-    cpu::local()
+    percpu::current()
+        .cpu
         .preempt
         .need_resched
         .store(was, Ordering::Relaxed);
@@ -94,24 +102,24 @@ pub fn resched_ipi_sets_the_flag_through_the_icr() -> Result<(), String> {
 /// the handler ran) and answers. Requires the APs online (`-smp N`, N > 1);
 /// passes vacuously otherwise.
 pub fn shootdown_ipi_is_acked_by_every_online_ap() -> Result<(), String> {
-    if smp::online_cpus() <= 1 {
+    if mp::online_cpus() <= 1 {
         return Ok(());
     }
     // A scratch mapping nobody else caches: the kernel half's own text is
     // mapped everywhere, which makes it the honest worst case (the handler
     // must not disturb it for the BSP).
     let before: Vec<u64> = (1..cpu::MAX_CPUS)
-        .filter_map(|i| cpu::area(i))
-        .filter(|cpu| cpu.online.load(Ordering::Acquire))
+        .filter_map(|i| percpu::area(i))
+        .filter(|cpu| cpu.cpu.online.load(Ordering::Acquire))
         .map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire))
         .collect();
-    crate::mem::tlb::shootdown(0xE000_0000, 1);
+    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
     let mut now = Vec::new();
     for index in 1..cpu::MAX_CPUS {
-        let Some(cpu) = cpu::area(index) else {
+        let Some(cpu) = percpu::area(index) else {
             break;
         };
-        if !cpu.online.load(Ordering::Acquire) {
+        if !cpu.cpu.online.load(Ordering::Acquire) {
             continue;
         }
         now.push(cpu.ipi.sd_ack.load(Ordering::Acquire));
@@ -131,13 +139,13 @@ pub fn shootdown_ipi_is_acked_by_every_online_ap() -> Result<(), String> {
 /// CPU.
 pub fn ipi_soak_shootdowns_and_rescheds() -> Result<(), String> {
     const ROUNDS: u64 = 20_000;
-    if smp::online_cpus() <= 1 {
+    if mp::online_cpus() <= 1 {
         return Ok(());
     }
     let online = || {
         (1..cpu::MAX_CPUS)
-            .filter_map(cpu::area)
-            .filter(|cpu| cpu.online.load(Ordering::Acquire))
+            .filter_map(percpu::area)
+            .filter(|cpu| cpu.cpu.online.load(Ordering::Acquire))
     };
     let before: Vec<u64> = online()
         .map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire))
@@ -145,9 +153,13 @@ pub fn ipi_soak_shootdowns_and_rescheds() -> Result<(), String> {
     let apics: Vec<u32> = online().map(|cpu| cpu.apic_id()).collect();
     for round in 0..ROUNDS {
         let pages = if round % 2 == 0 { 1 } else { 4096 };
-        crate::mem::tlb::shootdown(0xE000_0000 + (round % 64) * 4096, pages);
+        crate::mem::tlb::shootdown(
+            crate::mem::active_space(),
+            0xE000_0000 + (round % 64) * 4096,
+            pages,
+        );
         for &apic in &apics {
-            crate::arch::lapic::send_fixed(apic, smp::RESCHED_VECTOR);
+            crate::arch::lapic::send_fixed(apic, mp::RESCHED_VECTOR);
         }
     }
     let after: Vec<u64> = online()
@@ -171,12 +183,12 @@ pub fn ipi_soak_shootdowns_and_rescheds() -> Result<(), String> {
 
 /// A second bring-up is a no-op: online APs are skipped, the count holds.
 pub fn bring_up_is_idempotent() -> Result<(), String> {
-    let before = smp::online_cpus();
-    smp::bring_up_for_test(cpu::MAX_CPUS);
+    let before = mp::online_cpus();
+    mp::bring_up_for_test(cpu::MAX_CPUS);
     check!(
-        smp::online_cpus() == before,
+        mp::online_cpus() == before,
         "a second bring-up moved the count: {before} -> {}",
-        smp::online_cpus()
+        mp::online_cpus()
     );
     Ok(())
 }
@@ -185,37 +197,34 @@ pub fn bring_up_is_idempotent() -> Result<(), String> {
 /// off and answers nothing; the bring-up can start it again (the suite
 /// leaves the machine as it found it). Vacuous at one CPU.
 pub fn stop_vector_halts_an_ap_and_it_restarts() -> Result<(), String> {
-    let online = smp::online_cpus();
+    let online = mp::online_cpus();
     if online <= 1 {
         return Ok(());
     }
     let victim = (1..cpu::MAX_CPUS)
         .rev()
-        .find(|&i| cpu::area(i).is_some_and(|cpu| cpu.online.load(Ordering::Acquire)))
+        .find(|&i| percpu::area(i).is_some_and(|cpu| cpu.cpu.online.load(Ordering::Acquire)))
         .ok_or("no online AP")?;
+    check!(mp::stop_cpu_for_test(victim), "the AP did not halt on STOP");
     check!(
-        smp::stop_cpu_for_test(victim),
-        "the AP did not halt on STOP"
-    );
-    check!(
-        smp::online_cpus() == online - 1,
+        mp::online_cpus() == online - 1,
         "online count after the stop: {}",
-        smp::online_cpus()
+        mp::online_cpus()
     );
     // The others carry on: a shootdown skips the stopped CPU (offline).
-    crate::mem::tlb::shootdown(0xE000_0000, 1);
-    smp::bring_up_for_test(cpu::MAX_CPUS);
+    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
+    mp::bring_up_for_test(cpu::MAX_CPUS);
     check!(
-        smp::online_cpus() == online,
+        mp::online_cpus() == online,
         "the restart left {} CPUs online, expected {online}",
-        smp::online_cpus()
+        mp::online_cpus()
     );
-    let ack = |i: usize| cpu::area(i).map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire));
+    let ack = |i: usize| percpu::area(i).map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire));
     let before: Vec<_> = (1..cpu::MAX_CPUS).map(ack).collect();
-    crate::mem::tlb::shootdown(0xE000_0000, 1);
+    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
     let after: Vec<_> = (1..cpu::MAX_CPUS).map(ack).collect();
     let online_ids: Vec<usize> = (1..cpu::MAX_CPUS)
-        .filter(|&i| cpu::area(i).is_some_and(|cpu| cpu.online.load(Ordering::Acquire)))
+        .filter(|&i| percpu::area(i).is_some_and(|cpu| cpu.cpu.online.load(Ordering::Acquire)))
         .collect();
     for &i in &online_ids {
         check!(
@@ -230,49 +239,46 @@ pub fn stop_vector_halts_an_ap_and_it_restarts() -> Result<(), String> {
 /// the BSP's is refused and left parked (`HW:SMP:TSC:SKEW`), and the same CPU
 /// started again with a clean counter is accepted. Vacuous at one CPU.
 pub fn skewed_tsc_ap_is_refused() -> Result<(), String> {
-    let online = smp::online_cpus();
+    let online = mp::online_cpus();
     if online <= 1 {
         return Ok(());
     }
     let victim = (1..cpu::MAX_CPUS)
         .rev()
-        .find(|&i| cpu::area(i).is_some_and(|cpu| cpu.online.load(Ordering::Acquire)))
+        .find(|&i| percpu::area(i).is_some_and(|cpu| cpu.cpu.online.load(Ordering::Acquire)))
         .ok_or("no online AP")?;
-    check!(
-        smp::stop_cpu_for_test(victim),
-        "the AP did not halt on STOP"
-    );
+    check!(mp::stop_cpu_for_test(victim), "the AP did not halt on STOP");
     // One millisecond of the calibrated clock (a tick is 10 ms), on every
     // area the bring-up might pick; running APs only read it when they start.
     let skew = crate::arch::time::cycles_per_tick() / 10;
     let set_bias = |bias: u64| {
         for index in 1..cpu::MAX_CPUS {
-            if let Some(cpu) = cpu::area(index) {
+            if let Some(cpu) = percpu::area(index) {
                 cpu.ipi.tsc_bias.store(bias, Ordering::Release);
             }
         }
     };
-    let refusals = smp::skew_refusals();
+    let refusals = mp::skew_refusals();
     set_bias(skew);
-    smp::bring_up_for_test(cpu::MAX_CPUS);
-    let refused = smp::online_cpus() == online - 1 && smp::skew_refusals() == refusals + 1;
+    mp::bring_up_for_test(cpu::MAX_CPUS);
+    let refused = mp::online_cpus() == online - 1 && mp::skew_refusals() == refusals + 1;
     set_bias(0);
     check!(
         refused,
         "a CPU with a 1 ms TSC offset was not refused for it ({} CPUs, {} refusals)",
-        smp::online_cpus(),
-        smp::skew_refusals() - refusals
+        mp::online_cpus(),
+        mp::skew_refusals() - refusals
     );
-    smp::bring_up_for_test(cpu::MAX_CPUS);
+    mp::bring_up_for_test(cpu::MAX_CPUS);
     check!(
-        smp::online_cpus() == online,
+        mp::online_cpus() == online,
         "the clean restart left {} CPUs online, expected {online}",
-        smp::online_cpus()
+        mp::online_cpus()
     );
     Ok(())
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "smp_bring_up_bring_every_ap_online",
         bring_up_bring_every_ap_online,

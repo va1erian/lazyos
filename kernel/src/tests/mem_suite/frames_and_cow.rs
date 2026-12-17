@@ -62,14 +62,22 @@ pub fn user_table_shares_kernel_half() -> Result<(), String> {
     // Safety: both are live PML4 frames mapped through the physical map.
     let kernel_entries = unsafe {
         core::slice::from_raw_parts(
-            mem::phys_view(kernel.root(), crate::mem::PAGE_SIZE as usize).cast::<u64>(),
+            mem::phys_view(
+                crate::arch::aspace::root_for_test(kernel),
+                crate::mem::PAGE_SIZE as usize,
+            )
+            .cast::<u64>(),
             512,
         )
     };
     // Safety: as above.
     let user_entries = unsafe {
         core::slice::from_raw_parts(
-            mem::phys_view(table.root(), crate::mem::PAGE_SIZE as usize).cast::<u64>(),
+            mem::phys_view(
+                crate::arch::aspace::root_for_test(table),
+                crate::mem::PAGE_SIZE as usize,
+            )
+            .cast::<u64>(),
             512,
         )
     };

@@ -4,18 +4,21 @@
 //! in neutral terms ([`Leaf`]) and decides policy (copy-on-write, quota,
 //! frame references) itself.
 //!
-//! Every function takes the space's root table. Its contract: the root is a
-//! live table built by [`new_root`] (or the boot table) whose lower levels
+//! Every function takes the space's handle ([`AddressSpace`], whose
+//! encoding is this backend's: `space.rs`). Its contract: the space is a
+//! live one built by [`new_space`] (or the boot space) whose lower levels
 //! nothing else changes for the call. Writers flush only what the walk
-//! itself needs; a caller flushes the leaves it changed (`mem::tlb`).
+//! itself needs; a caller flushes the leaves it changed ([`flush`], with
+//! the targets `mem::tlb` computes).
 
 pub mod entry;
 pub mod pat;
+mod space;
 mod tree;
 mod user;
 mod walk;
 
-use crate::mem::aspace::{Leaf, MapError, Mapped, Visit};
+use crate::mem::aspace::{Leaf, MapError, Mapped, Span, Targets, Visit};
 use crate::mem::PhysAddr;
 use entry::{ADDR, HUGE, PRESENT, USER, WRITABLE};
 use x86_64::registers::control::{Cr3, Cr3Flags};
@@ -24,6 +27,7 @@ use x86_64::structures::paging::PhysFrame;
 #[cfg(lazyos_tests)]
 pub use pat::is_write_combining;
 pub use pat::{drop_stale_lines, leaf_4k, write_combine};
+pub use space::AddressSpace;
 pub use tree::{clone_private, count_leaves, destroy, reclaim_empty, walk_all};
 pub use user::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_user, store_user};
 pub use walk::{chain, kernel_span, missing_tables, next_populated, uncache_kernel};
@@ -65,10 +69,11 @@ const fn next(entry: u64) -> PhysAddr {
     PhysAddr::new(entry & ADDR)
 }
 
-/// A fresh root: a zeroed PML4 sharing the kernel half (the entries above
-/// `layout::SHARED_WINDOW_INDEX`) with `boot`. The private user window and
-/// the shared-buffer window start empty.
-pub fn new_root(boot: PhysAddr) -> Option<PhysAddr> {
+/// A fresh space: a zeroed PML4 sharing the kernel half (the entries above
+/// `layout::SHARED_WINDOW_INDEX`) with `boot`, under the next generation.
+/// The private user window and the shared-buffer window start empty.
+pub fn new_space(boot: AddressSpace) -> Option<AddressSpace> {
+    let boot = boot.root();
     let root = crate::mem::alloc_zeroed_frame()?;
     // SAFETY: both are whole tables reached through the physical map.
     unsafe {
@@ -78,35 +83,100 @@ pub fn new_root(boot: PhysAddr) -> Option<PhysAddr> {
             fresh.add(i).write_volatile(kernel.add(i).read_volatile());
         }
     }
-    Some(root)
+    Some(AddressSpace::fresh(root))
 }
 
-/// Load `root` on this CPU.
+/// `space`'s top-level table, for the suite's raw walks of x86-64 entries.
+#[cfg(lazyos_tests)]
+pub fn root_for_test(space: AddressSpace) -> PhysAddr {
+    space.root()
+}
+
+/// Give back `space`'s top-level table frame, the last part of a teardown
+/// ([`destroy`] took the rest); true when the frame reached the pool.
 ///
 /// # Safety
-/// `root` must be a live table whose kernel half matches the boot table's.
-pub unsafe fn activate(root: PhysAddr) {
+/// [`destroy`] ran on `space`, no CPU runs on it and nothing will use it
+/// again.
+pub unsafe fn free_root(space: AddressSpace) -> bool {
+    crate::mem::release_frame(space.root()) == crate::mem::Release::Pooled
+}
+
+/// Load `space` on this CPU.
+///
+/// # Safety
+/// `space` must be live, with a kernel half that matches the boot space's.
+pub unsafe fn activate(space: AddressSpace) {
     Cr3::write(
-        PhysFrame::containing_address(root.into()),
+        PhysFrame::containing_address(space.root().into()),
         Cr3Flags::empty(),
     );
 }
 
-/// The root loaded on this CPU.
+/// The table loaded on this CPU, as a kernel space (generation 0): what the
+/// boot runs on before anything published a space.
+pub fn loaded() -> AddressSpace {
+    AddressSpace::from_root(active_root())
+}
+
+/// Whether `space`'s tables are the ones loaded on this CPU (the suite's
+/// check that the published space is the loaded one).
+#[cfg(lazyos_tests)]
+pub fn is_loaded(space: AddressSpace) -> bool {
+    space.root() == active_root()
+}
+
+/// The root table loaded on this CPU (`mem::kernel_table`'s raw walkers).
 pub fn active_root() -> PhysAddr {
     Cr3::read().0.start_address().into()
 }
 
 /// Drop this CPU's cached translation of `va`.
-#[inline]
-pub fn flush(va: u64) {
+#[inline(always)]
+fn invalidate(va: u64) {
     x86_64::instructions::tlb::flush(x86_64::VirtAddr::new(va));
 }
 
 /// Drop every cached translation of this CPU (the kernel half's too).
-#[inline]
-pub fn flush_all() {
+#[inline(always)]
+fn invalidate_all() {
     x86_64::instructions::tlb::flush_all();
+}
+
+/// Whether [`flush`] drops only the space it names. Without PCID it does
+/// not (a CPU caches only the space it runs, and a shootdown reaches it
+/// whatever it runs), so a caller changing several spaces may send one
+/// flush for all of them (`mem::filemap::write_protect`). A backend with
+/// ASIDs or PCIDs sets it and gets one flush per space.
+pub const FLUSH_NAMES_SPACE: bool = false;
+
+/// S6's flush: drop `span` of `space` from the TLBs of `targets`. This CPU
+/// (`targets.here`) invalidates first, page by page or (past
+/// `mem::tlb::FLUSH_ALL_ABOVE` pages, never truncating) whole; the others
+/// get a shootdown and are waited for (`arch::mp::shootdown`). Without
+/// PCID a CPU caches only the space it runs, so `space` picks nothing more
+/// here: `invlpg` and the `CR3` reload act on the running one.
+#[inline(always)]
+pub fn flush(space: AddressSpace, span: Span, targets: Targets) {
+    let _ = space;
+    if targets.here {
+        match span {
+            Span::Pages { va, pages } if pages <= crate::mem::tlb::FLUSH_ALL_ABOVE => {
+                for page in 0..pages {
+                    invalidate(va + page * crate::mem::PAGE_SIZE);
+                }
+            }
+            _ => invalidate_all(),
+        }
+    }
+    if targets.others != 0 {
+        // The mailbox's "everything" is address 0 and no pages.
+        let (va, pages) = match span {
+            Span::Pages { va, pages } => (va, pages),
+            Span::All => (0, 0),
+        };
+        super::mp::shootdown_others(va, pages, targets.others);
+    }
 }
 
 /// Map `leaf` at `va` (a 4 KiB page), building the tables on the way. Every
@@ -115,7 +185,8 @@ pub fn flush_all() {
 /// keep a later in-place loosening of the leaf (`cow_resolve`, `mprotect`)
 /// from taking effect (issue #853), so an existing parent that lacks a flag
 /// gets it. Each page is a poll point (`latency::window`).
-pub fn map(root: PhysAddr, va: u64, leaf: &Leaf) -> Result<(), MapError> {
+pub fn map(space: AddressSpace, va: u64, leaf: &Leaf) -> Result<(), MapError> {
+    let root = space.root();
     crate::latency::window::poll_point();
     let parents = PRESENT | WRITABLE | if leaf.prot.user { USER } else { 0 };
     let mut phys = root;
@@ -146,7 +217,7 @@ pub fn map(root: PhysAddr, va: u64, leaf: &Leaf) -> Result<(), MapError> {
     }
     // SAFETY: as above.
     unsafe { slot.write_volatile(entry::encode(leaf)) };
-    flush(va);
+    invalidate(va);
     Ok(())
 }
 
@@ -154,7 +225,8 @@ pub fn map(root: PhysAddr, va: u64, leaf: &Leaf) -> Result<(), MapError> {
 /// every level of the walk lets the program in; huge pages are reported
 /// with their size.
 #[inline]
-pub fn query(root: PhysAddr, va: u64) -> Option<Mapped> {
+pub fn query(space: AddressSpace, va: u64) -> Option<Mapped> {
+    let root = space.root();
     let mut phys = root;
     let mut user = true;
     for (level, shift) in SHIFTS.into_iter().enumerate() {
@@ -180,7 +252,9 @@ pub fn query(root: PhysAddr, va: u64) -> Option<Mapped> {
 
 /// The present 4 KiB leaf at `va`, as its own entry says (no huge page, and
 /// `prot.user` from the leaf alone).
-pub fn leaf(root: PhysAddr, va: u64) -> Option<Leaf> {
+#[inline]
+pub fn leaf(space: AddressSpace, va: u64) -> Option<Leaf> {
+    let root = space.root();
     // SAFETY: `slot` only walks present, non-huge levels of `root`.
     let slot = unsafe { walk::slot(root, va) }?;
     // SAFETY: `slot` is a present leaf entry of `root`.
@@ -190,14 +264,17 @@ pub fn leaf(root: PhysAddr, va: u64) -> Option<Leaf> {
 /// The entry of the present 4 KiB leaf at `va`, so the suite can change one
 /// behind the TLB's back (a stale-entry control).
 #[cfg(lazyos_tests)]
-pub fn leaf_slot_for_test(root: PhysAddr, va: u64) -> Option<*mut u64> {
+pub fn leaf_slot_for_test(space: AddressSpace, va: u64) -> Option<*mut u64> {
+    let root = space.root();
     // SAFETY: `slot` only walks present, non-huge levels of `root`.
     unsafe { walk::slot(root, va) }
 }
 
 /// Replace the present 4 KiB leaf at `va` in place. Returns the old leaf,
 /// or `None` (nothing written) when no such leaf is there.
-pub fn set(root: PhysAddr, va: u64, leaf: &Leaf) -> Option<Leaf> {
+#[inline]
+pub fn set(space: AddressSpace, va: u64, leaf: &Leaf) -> Option<Leaf> {
+    let root = space.root();
     // SAFETY: `slot` only walks present, non-huge levels of `root`.
     let slot = unsafe { walk::slot(root, va) }?;
     // SAFETY: `slot` is a present leaf entry of `root`.
@@ -205,7 +282,9 @@ pub fn set(root: PhysAddr, va: u64, leaf: &Leaf) -> Option<Leaf> {
 }
 
 /// Unmap the present 4 KiB leaf at `va`, returning it.
-pub fn clear(root: PhysAddr, va: u64) -> Option<Leaf> {
+#[inline]
+pub fn clear(space: AddressSpace, va: u64) -> Option<Leaf> {
+    let root = space.root();
     // SAFETY: `slot` only walks present, non-huge levels of `root`.
     let slot = unsafe { walk::slot(root, va) }?;
     // SAFETY: `slot` is a present leaf entry of `root`.
@@ -222,11 +301,12 @@ pub fn clear(root: PhysAddr, va: u64) -> Option<Leaf> {
 /// page is a poll point. A leaf set or cleared is flushed from this CPU's TLB
 /// after the write; the other CPUs are the caller's (`mem::tlb::Batch::cover`).
 pub fn for_each_leaf(
-    root: PhysAddr,
+    space: AddressSpace,
     start: u64,
     end: u64,
     mut visit: impl FnMut(u64, Leaf) -> Visit,
 ) {
+    let root = space.root();
     let mut va = start & !(crate::mem::PAGE_SIZE - 1);
     let end = end.min(super::layout::USER_END);
     while va < end {
@@ -246,12 +326,12 @@ pub fn for_each_leaf(
                 // SAFETY: as above.
                 Visit::Set(leaf) => unsafe {
                     walk::replace(root, va, slot, &leaf);
-                    flush(va);
+                    invalidate(va);
                 },
                 // SAFETY: as above.
                 Visit::Clear => unsafe {
                     slot.write_volatile(0);
-                    flush(va);
+                    invalidate(va);
                 },
             }
         }

@@ -42,6 +42,7 @@ mod limits;
 mod mem;
 mod mux;
 mod panic_screen;
+mod percpu;
 mod perf;
 mod platform;
 mod process;
@@ -88,9 +89,9 @@ pub(crate) fn kernel_main(handoff: platform::handoff::Handoff) -> ! {
     crate::arch::irq::disable();
     // The per-CPU area first of all: everything below (including `fs::init`,
     // which runs before `arch::init`) reads `task::current()` through `%gs`
-    // (`arch::percpu`; single-threaded boot, so publishing needs no locks).
-    // `gdt::init` re-publishes after its selector loads reset the base.
-    crate::arch::percpu::init();
+    // (`arch::cpu::init_local`; single-threaded boot, so publishing needs no
+    // locks).
+    crate::arch::cpu::init_local();
     // The boot is kernel code: it runs under the entry lock, and the hold
     // rides into the first task switch (`sync::entry`).
     crate::sync::entry::boot_hold();
@@ -168,7 +169,7 @@ pub(crate) fn kernel_main(handoff: platform::handoff::Handoff) -> ! {
     limits::describe();
     init_hardware();
     // The APs (S8.2): a no-op and one serial line when the answer is 1.
-    arch::smp::init();
+    arch::smp::start_all();
     boot_phase!("arch_ready");
     // Interrupt vectors and the device syscall are live: print their evidence.
     dev::selfcheck();
@@ -358,7 +359,7 @@ pub(crate) fn kernel_main(handoff: platform::handoff::Handoff) -> ! {
     task::start();
     serial_println!("LazyOS: scheduler started (Tab switches focus)");
     // The APs take tasks too from here (S8.3c; a `LAZYOS_SMP=1` kernel).
-    arch::smp::start_aps();
+    arch::smp::schedule_all();
     crate::latency::window::arm();
     crate::arch::irq::enable();
 

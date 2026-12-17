@@ -34,7 +34,7 @@ pub(super) fn job_enter(table: u64) -> u64 {
 }
 
 pub(super) fn job_leave(_: u64) -> u64 {
-    crate::mem::switch_to(crate::mem::AddressSpace::from_root(crate::mem::boot_table()));
+    crate::mem::switch_to(crate::mem::boot_space());
     0
 }
 
@@ -104,8 +104,7 @@ pub(super) fn release(aps: &[usize], table: crate::mem::AddressSpace) -> Result<
 
 pub(super) fn acks(aps: &[usize]) -> Vec<u64> {
     aps.iter()
-        .filter_map(|&ap| cpu::area(ap))
-        .map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire))
+        .map(|&ap| crate::arch::smp::flushes_served(ap))
         .collect()
 }
 
@@ -207,10 +206,12 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
         // And each way of shooting down cures it: a page, "everything" (the
         // 0/0 wire case), and a range long enough that the target flushes
         // everything instead of walking it.
-        let cures: [(&str, fn()); 3] = [
-            ("one page", || crate::mem::tlb::shootdown(VA, 1)),
+        let cures: [(&str, fn(crate::mem::AddressSpace)); 3] = [
+            ("one page", |space| crate::mem::tlb::shootdown(space, VA, 1)),
             ("everything", crate::mem::tlb::shootdown_all),
-            ("a long range", || crate::mem::tlb::shootdown(VA, 100)),
+            ("a long range", |space| {
+                crate::mem::tlb::shootdown(space, VA, 100)
+            }),
         ];
         let mut current = new;
         for (round, (name, cure)) in cures.iter().enumerate() {
@@ -227,7 +228,7 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
                     entry.write_volatile(fresh_frame.as_u64() | flags);
                 }
             }
-            cure();
+            cure(table);
             let seen = read_all(&aps, VA)?;
             let want = if round > 0 {
                 mark
@@ -326,7 +327,7 @@ fn batches_cost_one_round_trip_per_chunk() -> Result<(), String> {
         advanced_by(&aps, &before, 2, "unmap_range over 40 pages")?;
         // An empty batch costs nothing.
         let before = acks(&aps);
-        crate::mem::tlb::Batch::new().finish();
+        crate::mem::tlb::Batch::new(table).finish();
         advanced_by(&aps, &before, 0, "an empty batch")?;
         Ok(())
     })();

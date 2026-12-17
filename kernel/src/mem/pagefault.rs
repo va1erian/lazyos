@@ -34,7 +34,7 @@ pub fn cow_fault(space: AddressSpace, va: u64) -> bool {
 /// [`cow_fault`] that tells "not mine" from "no frame to copy into".
 pub fn cow_resolve(space: AddressSpace, va: u64) -> Resolve {
     let page = va & !(PAGE_SIZE - 1);
-    let Some(old) = backend::leaf(space.root(), page) else {
+    let Some(old) = backend::leaf(space, page) else {
         return Resolve::Refused;
     };
     if old.kind == Kind::Shared && old.prot.user && !old.prot.write {
@@ -72,9 +72,9 @@ pub fn cow_resolve(space: AddressSpace, va: u64) -> Resolve {
             kind: Kind::Anon,
             ..old
         };
-        backend::set(space.root(), page, &private);
+        backend::set(space, page, &private);
         // Local on purpose: the entry only loosens (mem/tlb.rs).
-        backend::flush(va);
+        tlb::local(space, va);
         return Resolve::Handled;
     }
     // Every byte of the new frame is overwritten by the copy: no zeroing.
@@ -89,11 +89,11 @@ pub fn cow_resolve(space: AddressSpace, va: u64) -> Resolve {
         kind: Kind::Anon,
         ..old
     };
-    backend::set(space.root(), page, &copy);
+    backend::set(space, page, &copy);
     // Every CPU stops reading the shared frame through this mapping (a
     // sibling thread's stale read-only entry would keep doing so, unfaulted,
     // after its other owners write or free it) before our reference goes.
-    tlb::shootdown(va, 1);
+    tlb::shootdown(space, va, 1);
     // The page now lives privately here: release our reference to the shared
     // frame (which frees it if this was the last user).
     free_frame(old.frame);

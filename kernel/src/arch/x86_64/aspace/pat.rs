@@ -95,7 +95,7 @@ pub fn write_combine(va: u64, len: u64) -> Result<u64, &'static str> {
                 unsafe { entry.write_volatile(entry.read_volatile() | PAT_4K | PCD | PWT) };
             }
         }
-        crate::mem::tlb::shootdown_all();
+        crate::mem::tlb::shootdown_all(crate::mem::boot_space());
         // SAFETY: as above; drops any line cached under the old type.
         unsafe { core::arch::asm!("wbinvd", options(nostack, preserves_flags)) };
     });

@@ -15,7 +15,7 @@ use super::*;
 pub fn resident_pages(space: AddressSpace, start: u64, end: u64) -> u64 {
     let start = start & !(PAGE_SIZE - 1);
     let end = end.min(USER_TOP);
-    backend::count_leaves(space.root(), start, end, Leaf::is_user_ram)
+    backend::count_leaves(space, start, end, Leaf::is_user_ram)
 }
 
 /// How many page-table frames mapping a page at `va` in `table` would have
@@ -26,5 +26,5 @@ pub fn resident_pages(space: AddressSpace, start: u64, end: u64) -> u64 {
 /// would otherwise pin a table frame per page for free. The tables stay until
 /// the address space dies, and so does their charge.
 pub fn missing_tables(space: AddressSpace, va: u64) -> u64 {
-    backend::missing_tables(space.root(), va)
+    backend::missing_tables(space, va)
 }

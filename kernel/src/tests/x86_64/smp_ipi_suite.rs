@@ -5,10 +5,11 @@
 //! (every AP online again, every hook off). The AP cases are vacuous with
 //! one CPU online; the nested-NMI case runs on the boot CPU either way.
 
-use super::smp_tlb_suite::online_aps;
-use super::*;
 use crate::arch::nmi::test as nmi_test;
-use crate::arch::{cpu, lapic, smp};
+use crate::arch::percpu::{self, Area};
+use crate::arch::{cpu, lapic, mp};
+use crate::tests::smp_tlb_suite::online_aps;
+use crate::tests::*;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
@@ -34,7 +35,7 @@ const UNMAPPED: u64 = 0x0000_0020_0000_0000;
 /// Every CPU's shootdown ack count, by area index.
 fn all_acks() -> Vec<u64> {
     (0..cpu::MAX_CPUS)
-        .map(|i| cpu::area(i).map_or(0, |cpu| cpu.ipi.sd_ack.load(Ordering::Acquire)))
+        .map(|i| percpu::area(i).map_or(0, |cpu| cpu.ipi.sd_ack.load(Ordering::Acquire)))
         .collect()
 }
 
@@ -44,7 +45,11 @@ fn all_acks() -> Vec<u64> {
 fn job_send_shootdowns(rounds: u64) -> u64 {
     for round in 0..rounds {
         let pages = if round % 2 == 0 { 1 } else { 100 };
-        crate::mem::tlb::shootdown(0xE000_0000 + (round % 64) * 4096, pages);
+        crate::mem::tlb::shootdown(
+            crate::mem::active_space(),
+            0xE000_0000 + (round % 64) * 4096,
+            pages,
+        );
     }
     rounds
 }
@@ -62,11 +67,11 @@ fn concurrent_senders_are_all_acked() -> Result<(), String> {
     let before = all_acks();
     let mut tickets = Vec::new();
     for &ap in &senders {
-        tickets.push(smp::start_on(ap, job_send_shootdowns, SENDER_ROUNDS).ok_or("AP offline")?);
+        tickets.push(mp::start_on(ap, job_send_shootdowns, SENDER_ROUNDS).ok_or("AP offline")?);
     }
     job_send_shootdowns(SENDER_ROUNDS);
     for (&ap, &ticket) in senders.iter().zip(&tickets) {
-        let done = smp::finish_on(ap, ticket, 600);
+        let done = mp::finish_on(ap, ticket, 600);
         check!(
             done == Some(SENDER_ROUNDS),
             "AP {ap} did not finish its {SENDER_ROUNDS} shootdowns: {done:?}"
@@ -100,7 +105,7 @@ fn nested_nmi_is_dropped() -> Result<(), String> {
         crate::arch::probe::read_faults(UNMAPPED),
         "{UNMAPPED:#x} is mapped; the case needs a faulting address"
     );
-    let cpu = cpu::local();
+    let cpu = percpu::current();
     let nested = crate::arch::nmi::nested_dropped();
     let taken = cpu.ipi.nmis.load(Ordering::Relaxed);
     let result = (|| {
@@ -151,7 +156,7 @@ fn wait_ms(ms: u64, done: impl Fn() -> bool) -> bool {
 /// own TSS) and returns: 100 to each, all counted.
 fn nmi_reaches_every_online_ap() -> Result<(), String> {
     let aps = online_aps();
-    let areas: Vec<&cpu::Cpu> = aps.iter().filter_map(|&i| cpu::area(i)).collect();
+    let areas: Vec<&Area> = aps.iter().filter_map(|&i| percpu::area(i)).collect();
     for cpu in &areas {
         nmi_test::arm(cpu, nmi_test::QUIET, 0);
     }
@@ -177,7 +182,7 @@ fn nmi_reaches_every_online_ap() -> Result<(), String> {
 fn stop_last_ap() -> Result<usize, String> {
     let victim = *online_aps().last().ok_or("no online AP")?;
     check!(
-        smp::stop_cpu_for_test(victim),
+        mp::stop_cpu_for_test(victim),
         "AP {victim} did not halt on STOP"
     );
     Ok(victim)
@@ -191,45 +196,45 @@ fn stop_last_ap() -> Result<usize, String> {
 /// load (on the trampoline's GDT, then on its own) and takes one NMI at
 /// each, through the early table, for certain.
 fn nmi_storm_during_bring_up_is_survived() -> Result<(), String> {
-    let online = smp::online_cpus();
+    let online = mp::online_cpus();
     if online <= 1 {
         return Ok(());
     }
     let victim = stop_last_ap()?;
-    let cpu = cpu::area(victim).ok_or("no area")?;
+    let cpu = percpu::area(victim).ok_or("no area")?;
     nmi_test::arm(cpu, nmi_test::QUIET, 0);
-    smp::early_pause_at(cpu, 3);
-    let early = smp::early_nmis();
+    mp::early_pause_at(cpu, 3);
+    let early = mp::early_nmis();
     let late = cpu.ipi.nmis.load(Ordering::Relaxed);
     // An NMI every 10 us of the BSP's clock (a tick is 10 ms): dense, and
     // never so dense the AP could do nothing but take them.
-    smp::nmi_storm(true, crate::arch::time::cycles_per_tick() / 1000);
-    smp::bring_up_for_test(cpu::MAX_CPUS);
-    smp::nmi_storm(false, 0);
+    mp::nmi_storm(true, crate::arch::time::cycles_per_tick() / 1000);
+    mp::bring_up_for_test(cpu::MAX_CPUS);
+    mp::nmi_storm(false, 0);
     // Let NMIs still in flight land in the quiet handler.
     wait_ms(20, || false);
     let (early, late) = (
-        smp::early_nmis().wrapping_sub(early),
+        mp::early_nmis().wrapping_sub(early),
         cpu.ipi.nmis.load(Ordering::Relaxed) - late,
     );
-    let hits = smp::early_hits();
+    let hits = mp::early_hits();
     nmi_test::arm(cpu, nmi_test::REPORT, 0);
-    smp::early_pause_at(cpu, 0);
+    mp::early_pause_at(cpu, 0);
     serial_println!(
         "TEST:smp_nmi storm: {} sent, {early} taken by the early stubs ({hits} at the pause points), {late} by the handler",
-        smp::storm_sent()
+        mp::storm_sent()
     );
     check!(
-        smp::online_cpus() == online,
+        mp::online_cpus() == online,
         "the stormed AP did not come up ({} CPUs online, expected {online})",
-        smp::online_cpus()
+        mp::online_cpus()
     );
     check!(
         hits == 2,
         "the early NMI table served {hits} of the 2 pause points"
     );
     check!(
-        smp::storm_sent() > 0 && early as u64 + late > 0,
+        mp::storm_sent() > 0 && early as u64 + late > 0,
         "the storm never reached the AP"
     );
     Ok(())
@@ -239,27 +244,27 @@ fn nmi_storm_during_bring_up_is_survived() -> Result<(), String> {
 /// parks it with INIT, retires its area and carries on; the suite then
 /// hands the area back (sound: that CPU never ran) and starts it for real.
 fn refused_sipi_times_out_and_boot_continues() -> Result<(), String> {
-    let online = smp::online_cpus();
+    let online = mp::online_cpus();
     if online <= 1 {
         return Ok(());
     }
     let victim = stop_last_ap()?;
-    smp::refuse_sipi(true);
-    smp::bring_up_for_test(cpu::MAX_CPUS);
-    smp::refuse_sipi(false);
-    let (count, retired) = (smp::online_cpus(), smp::retired(victim));
-    smp::unretire(victim);
-    smp::bring_up_for_test(cpu::MAX_CPUS);
+    mp::refuse_sipi(true);
+    mp::bring_up_for_test(cpu::MAX_CPUS);
+    mp::refuse_sipi(false);
+    let (count, retired) = (mp::online_cpus(), mp::retired(victim));
+    mp::unretire(victim);
+    mp::bring_up_for_test(cpu::MAX_CPUS);
     check!(
         count == online - 1 && retired,
         "a CPU that never started: {count} CPUs online (expected {}), area retired: {retired}",
         online - 1
     );
     check!(
-        smp::online_cpus() == online
-            && cpu::area(victim).is_some_and(|c| c.online.load(Ordering::Acquire)),
+        mp::online_cpus() == online
+            && percpu::area(victim).is_some_and(|c| c.cpu.online.load(Ordering::Acquire)),
         "the area was not reusable after the undo ({} CPUs online)",
-        smp::online_cpus()
+        mp::online_cpus()
     );
     Ok(())
 }
@@ -268,22 +273,22 @@ fn refused_sipi_times_out_and_boot_continues() -> Result<(), String> {
 /// count hidden (an AP that stored its own `online` before the BSP counted
 /// it), every AP is still sent `STOP` and halts.
 fn stop_sees_aps_the_count_missed() -> Result<(), String> {
-    let online = smp::online_cpus();
+    let online = mp::online_cpus();
     if online <= 1 {
         return Ok(());
     }
-    let stopped = smp::stop_all_for_test(true);
-    let left = smp::online_cpus();
-    smp::bring_up_for_test(cpu::MAX_CPUS);
+    let stopped = mp::stop_all_for_test(true);
+    let left = mp::online_cpus();
+    mp::bring_up_for_test(cpu::MAX_CPUS);
     check!(
         stopped == online - 1 && left == 1,
         "with the count hidden {stopped} of {} APs stopped ({left} CPUs left online)",
         online - 1
     );
     check!(
-        smp::online_cpus() == online,
+        mp::online_cpus() == online,
         "the restart left {} CPUs online, expected {online}",
-        smp::online_cpus()
+        mp::online_cpus()
     );
     Ok(())
 }
@@ -294,7 +299,7 @@ fn stop_sees_aps_the_count_missed() -> Result<(), String> {
 /// retired). Never a parked CPU marked online, nor an online one uncounted.
 fn deadline_race_never_strands_a_cpu() -> Result<(), String> {
     const ROUNDS: u32 = 10;
-    let online = smp::online_cpus();
+    let online = mp::online_cpus();
     if online <= 1 {
         return Ok(());
     }
@@ -304,44 +309,44 @@ fn deadline_race_never_strands_a_cpu() -> Result<(), String> {
         // Half the rounds give up at once (the withdrawal usually wins),
         // half 50 us later (the AP's claim usually does).
         let delay = (round % 2) as u64 * crate::arch::time::cycles_per_tick() / 200;
-        smp::rush_deadline(true, delay);
-        smp::bring_up_for_test(cpu::MAX_CPUS);
-        smp::rush_deadline(false, 0);
+        mp::rush_deadline(true, delay);
+        mp::bring_up_for_test(cpu::MAX_CPUS);
+        mp::rush_deadline(false, 0);
         let areas = (0..cpu::MAX_CPUS)
-            .filter_map(cpu::area)
-            .filter(|cpu| cpu.online.load(Ordering::Acquire))
+            .filter_map(percpu::area)
+            .filter(|cpu| cpu.cpu.online.load(Ordering::Acquire))
             .count();
         check!(
-            smp::online_cpus() == areas,
+            mp::online_cpus() == areas,
             "round {round}: {} CPUs counted, {areas} areas online",
-            smp::online_cpus()
+            mp::online_cpus()
         );
-        if cpu::area(victim).is_some_and(|c| c.online.load(Ordering::Acquire)) {
+        if percpu::area(victim).is_some_and(|c| c.cpu.online.load(Ordering::Acquire)) {
             claimed += 1;
             // It must really run: a stranded CPU would never acknowledge.
-            crate::mem::tlb::shootdown(0xE000_0000, 1);
+            crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
         } else {
             withdrawn += 1;
             check!(
-                smp::retired(victim),
+                mp::retired(victim),
                 "round {round}: a withdrawn area was not retired"
             );
             // The INIT that parked it has landed long before this.
             wait_ms(10, || false);
-            smp::unretire(victim);
-            smp::bring_up_for_test(cpu::MAX_CPUS);
+            mp::unretire(victim);
+            mp::bring_up_for_test(cpu::MAX_CPUS);
         }
         check!(
-            smp::online_cpus() == online,
+            mp::online_cpus() == online,
             "round {round}: {} CPUs online after the restart, expected {online}",
-            smp::online_cpus()
+            mp::online_cpus()
         );
     }
     serial_println!("TEST:smp_deadline race: {claimed} claimed, {withdrawn} withdrawn");
     Ok(())
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "smp_shootdown_concurrent_senders_are_all_acked",
         concurrent_senders_are_all_acked,

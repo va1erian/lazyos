@@ -1,5 +1,5 @@
-//! S6, the address space handle: it names its root, carries a generation a
-//! recycled root does not repeat, is what `active_space` returns after a
+//! S6, the address space handle: it names its tables, carries a generation
+//! recycled tables do not repeat, is what `active_space` returns after a
 //! switch, and leaves no record behind when the space is freed.
 
 use crate::mem::{self, AddressSpace, PAGE_SIZE};
@@ -13,8 +13,8 @@ const SOAK_SPACES: u64 = 5_000;
 /// Processes the fork soak starts and reaps.
 const SOAK_FORKS: u64 = 200;
 
-/// The handle's parts: a page-aligned root, the kernel's spaces at
-/// generation 0, a program's at 1..=4095, and `raw` round trips.
+/// The handle's parts: the kernel's spaces at generation 0, a program's at
+/// 1..=4095 on tables of its own, and `raw` round trips.
 pub fn handle_parts() -> Result<(), String> {
     let boot = mem::boot_space();
     check!(
@@ -22,21 +22,17 @@ pub fn handle_parts() -> Result<(), String> {
         "boot space generation {}",
         boot.generation()
     );
-    check!(
-        boot.root() == mem::boot_table(),
-        "boot space root {:?}",
-        boot.root()
-    );
+    check!(!boot.is_none(), "no boot space");
     let space = mem::new_user_table().ok_or("new_user_table failed")?;
     let generation = space.generation();
-    let aligned = space.root().as_u64() % PAGE_SIZE == 0;
+    let own_tables = !space.same_tables(boot) && space.same_tables(space);
     let round_trip = AddressSpace::from_raw(space.raw()) == space;
     mem::free_user_table(space);
     check!(
         (1..PAGE_SIZE).contains(&generation),
         "fresh generation {generation}"
     );
-    check!(aligned, "root {:?} is not page-aligned", space.root());
+    check!(own_tables, "{space:?} shares the boot space's tables");
     check!(round_trip, "{space:?} did not survive raw()");
     Ok(())
 }
@@ -54,7 +50,7 @@ pub fn generations_differ_on_reuse() -> Result<(), String> {
             space != last,
             "round {round}: {space:?} equals its predecessor"
         );
-        repeats += usize::from(space.root() == last.root());
+        repeats += usize::from(space.same_tables(last));
         last = space;
     }
     // The frame allocator gives the freed frame back first: the case the

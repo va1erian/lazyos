@@ -20,7 +20,7 @@ use super::percpu;
 
 /// IST index used by the double-fault handler.
 pub const DOUBLE_FAULT_IST: u16 = 0;
-/// IST slot of the NMI's stack (`percpu::Cpu::nmi_stack`).
+/// IST slot of the NMI's stack (`percpu::Area::nmi_stack`).
 pub const NMI_IST: u16 = 1;
 
 static mut USER_CODE: u16 = 0;
@@ -49,7 +49,7 @@ pub fn init() {
 /// (its own CPU, before it publishes `online`; or the boot CPU at boot), and
 /// that this may load a GDT/TSS (boot, or an AP that has left firmware code
 /// behind).
-pub(crate) unsafe fn init_cpu(area: &'static percpu::Cpu) -> Selectors {
+pub(crate) unsafe fn init_cpu(area: &'static percpu::Area) -> Selectors {
     // `TaskStateSegment::new()` points `iomap_base` past the TSS's own
     // bytes, so the segment limit denies every port bit to CPL > IOPL —
     // this CPU runs no I/O bitmap.

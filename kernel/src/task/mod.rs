@@ -198,7 +198,7 @@ pub const KERNEL_TASK: usize = 0;
 pub(crate) const KSTACK_SIZE: usize = 48 * 1024;
 
 /// Which task currently owns the CPU lives in the per-CPU area
-/// (`arch::percpu::Cpu::current`), readable through [`current`] and writable
+/// (`percpu::Cpu::current`), readable through [`current`] and writable
 /// through [`set_current`]; every CPU's value starts at [`KERNEL_TASK`].
 /// The task that receives keyboard input.
 static FOCUS: AtomicUsize = AtomicUsize::new(1);

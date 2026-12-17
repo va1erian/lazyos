@@ -58,25 +58,20 @@ pub use layout::*;
 pub use regions::PHYS_LIMIT;
 pub use regions::{Regions, MAX_REGIONS};
 
-/// Physical address of the kernel's (boot) PML4, recorded by [`init`]: the
-/// table heap growth maps into, whatever address space is active.
-static KERNEL_PML4: AtomicU64 = AtomicU64::new(0);
-/// The boot PML4 recorded by [`init`]: the kernel half every address space
-/// copies.
-pub(crate) fn boot_table() -> PhysAddr {
-    PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed))
-}
+/// The kernel's (boot) address space, recorded by [`init`] (as a raw
+/// handle): the space heap growth maps into, whatever space is active.
+static BOOT_SPACE: AtomicU64 = AtomicU64::new(0);
 
 /// The boot address space: the machine-wide kernel half alone, which an idle
-/// CPU and a CPU coming up run on.
+/// CPU and a CPU coming up run on, and which every address space shares.
 pub fn boot_space() -> AddressSpace {
-    AddressSpace::from_root(boot_table())
+    AddressSpace::from_raw(BOOT_SPACE.load(Ordering::Relaxed))
 }
 
 /// Usable RAM in bytes, as the memory map reported it.
 static USABLE_RAM: AtomicU64 = AtomicU64::new(0);
-/// What the boot memory map says of the SMP trampoline page
-/// (`arch::smp::TRAMPOLINE_PHYS`), one of the `LOW_PAGE_*` values.
+/// What the boot memory map says of the page starting a CPU needs
+/// (`arch::smp::START_PAGE`), one of the `LOW_PAGE_*` values.
 static LOW_PAGE: AtomicU64 = AtomicU64::new(LOW_PAGE_UNLISTED);
 /// The page is in no region of the map.
 pub const LOW_PAGE_UNLISTED: u64 = 0;
@@ -85,14 +80,14 @@ pub const LOW_PAGE_USABLE: u64 = 1;
 /// Overlaps a region of another kind (the bootloader's, firmware's, ...).
 pub const LOW_PAGE_OTHER: u64 = 2;
 
-/// Classify the trampoline page against the boot memory map. The frame
+/// Classify the CPU start page against the boot memory map. The frame
 /// allocator never hands out anything below `LOWEST_FRAME` (1 MiB), so the
 /// page is the kernel's to write exactly when the map calls it usable RAM.
 fn low_page_kind(regions: impl Iterator<Item = (u64, u64, bool)>) -> u64 {
-    let (start, end) = (
-        crate::arch::smp::TRAMPOLINE_PHYS,
-        crate::arch::smp::TRAMPOLINE_PHYS + PAGE_SIZE,
-    );
+    let Some(start) = crate::arch::smp::START_PAGE else {
+        return LOW_PAGE_UNLISTED;
+    };
+    let end = start + PAGE_SIZE;
     let mut kind = LOW_PAGE_UNLISTED;
     for (from, to, usable) in regions {
         if to <= start || from >= end {
@@ -106,7 +101,7 @@ fn low_page_kind(regions: impl Iterator<Item = (u64, u64, bool)>) -> u64 {
     kind
 }
 
-/// What the boot memory map said of the SMP trampoline page (`LOW_PAGE_*`).
+/// What the boot memory map said of the CPU start page (`LOW_PAGE_*`).
 pub fn trampoline_page_kind() -> u64 {
     LOW_PAGE.load(Ordering::Relaxed)
 }
@@ -153,16 +148,16 @@ pub fn active_space() -> AddressSpace {
     // Nothing published yet (an AP before its first `switch_to`, the boot
     // CPU before `init`): the loaded table, as a kernel space.
     if raw == 0 {
-        return AddressSpace::from_root(kernel_table());
+        return backend::loaded();
     }
     let space = AddressSpace::from_raw(raw);
     // The published space and the loaded table must agree: a table loaded
     // by anything but `switch_to` would leave them apart.
     #[cfg(lazyos_tests)]
-    assert_eq!(
-        space.root(),
-        kernel_table(),
-        "mem: published space is stale"
+    assert!(
+        backend::is_loaded(space),
+        "mem: published space is stale: {space:?}, loaded {:?}",
+        backend::loaded()
     );
     space
 }
@@ -291,9 +286,9 @@ pub fn init(handoff: &Handoff) {
         pool_pages * PAGE_SIZE as usize / 1024
     );
 
-    let pml4 = backend::active_root();
-    KERNEL_PML4.store(pml4.as_u64(), Ordering::Relaxed);
-    crate::arch::layout::check_kernel_table(pml4);
+    let boot = backend::loaded();
+    BOOT_SPACE.store(boot.raw(), Ordering::Relaxed);
+    crate::arch::layout::check_kernel_table(boot);
     // The boot CPU runs on the boot table without a `switch_to`: publish it.
     crate::arch::cpu::local()
         .space
@@ -313,7 +308,7 @@ pub fn init(handoff: &Handoff) {
 /// heap). Stops at the first failure and returns how many pages it mapped.
 /// The caller owns `[start, start + pages * 4 KiB)` and nothing else maps it.
 pub(crate) fn map_kernel_range(start: u64, pages: u64) -> u64 {
-    let table = AddressSpace::from_root(PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed)));
+    let table = boot_space();
     for index in 0..pages {
         let Some(frame) = alloc_frame() else {
             return index;

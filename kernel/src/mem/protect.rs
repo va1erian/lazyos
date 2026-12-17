@@ -25,8 +25,8 @@ pub fn protect_range(space: AddressSpace, start: u64, end: u64, prot: vma::Prot)
         .filter(|piece| piece.kind == vma::Kind::FileShared)
         .collect();
     let wanted = aspace::Prot::of_vma(prot);
-    let mut flush = tlb::Batch::new();
-    backend::for_each_leaf(space.root(), start, end, |va, old| {
+    let mut flush = tlb::Batch::new(space);
+    backend::for_each_leaf(space, start, end, |va, old| {
         if !old.prot.user {
             return aspace::Visit::Keep;
         }

@@ -2,7 +2,7 @@
 //! stepping over absent ranges, and the diagnostic and kernel-half lookups.
 
 use super::entry::{self, ADDR, HUGE, PCD, PRESENT, PWT, USER, WRITABLE};
-use super::{index, next, read, table, SHIFTS};
+use super::{index, next, read, table, AddressSpace, SHIFTS};
 use crate::mem::aspace::Leaf;
 use crate::mem::PhysAddr;
 
@@ -66,7 +66,7 @@ unsafe fn make_walk_writable(root: PhysAddr, va: u64) {
         phys = next(value);
     }
     if changed {
-        super::flush(va);
+        super::invalidate(va);
     }
 }
 
@@ -94,7 +94,8 @@ pub(super) unsafe fn skip_absent(root: PhysAddr, va: u64) -> u64 {
 /// itself when it is, else the start of the next region the absent upper
 /// levels do not hide. `va` at or above the end of the lower half comes
 /// back unchanged. A range walker over mostly holes steps with it.
-pub fn next_populated(root: PhysAddr, va: u64) -> u64 {
+pub fn next_populated(space: AddressSpace, va: u64) -> u64 {
+    let root = space.root();
     if va >= super::super::layout::USER_END {
         return va;
     }
@@ -105,7 +106,8 @@ pub fn next_populated(root: PhysAddr, va: u64) -> u64 {
 /// The raw entries on `root`'s walk for `va`, PML4 first; the walk stops
 /// (leaving zeros) at the first absent or huge entry. A diagnostic view for
 /// fault reports and tests: it never allocates or changes anything.
-pub fn chain(root: PhysAddr, va: u64) -> [u64; 4] {
+pub fn chain(space: AddressSpace, va: u64) -> [u64; 4] {
+    let root = space.root();
     let mut chain = [0u64; 4];
     let mut phys = root;
     for (level, shift) in SHIFTS.into_iter().enumerate() {
@@ -124,7 +126,8 @@ pub fn chain(root: PhysAddr, va: u64) -> [u64; 4] {
 /// How many tables a 4 KiB mapping at `va` would have to build: the levels
 /// below the first absent entry (0 when the walk reaches a page table or a
 /// huge page).
-pub fn missing_tables(root: PhysAddr, va: u64) -> u64 {
+pub fn missing_tables(space: AddressSpace, va: u64) -> u64 {
+    let root = space.root();
     let mut phys = root;
     for (level, shift) in [(4u64, 39u64), (3, 30), (2, 21)] {
         // SAFETY: as in [`chain`].

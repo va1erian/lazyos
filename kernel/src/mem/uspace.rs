@@ -12,11 +12,10 @@ use super::*;
 /// layout did) would hand a spawned child its parent's subtree, and with it
 /// every buffer the parent had mapped, including a driver's DMA rings.
 pub fn new_user_table() -> Option<AddressSpace> {
-    let root = crate::arch::aspace::new_root(boot_table())?;
     // The frame allocator may hand back the root of a torn-down address
     // space: the generation tells the two apart, and `register` drops any
     // list the dead one left.
-    let space = AddressSpace::fresh(root);
+    let space = crate::arch::aspace::new_space(boot_space())?;
     vma::register(space);
     Some(space)
 }
@@ -44,7 +43,7 @@ pub fn try_map_page_in(
     va: u64,
     leaf: aspace::Leaf,
 ) -> Result<(), aspace::MapError> {
-    crate::arch::aspace::map(space.root(), va, &leaf)
+    crate::arch::aspace::map(space, va, &leaf)
 }
 
 /// The program's page of `frame` with `prot`, as `kind`.
@@ -57,7 +56,7 @@ pub fn user_leaf(frame: PhysAddr, prot: vma::Prot, kind: aspace::Kind) -> aspace
 /// went.
 #[cfg(lazyos_tests)]
 pub fn leaf_pte_for_test(space: AddressSpace, va: u64) -> Option<*mut u64> {
-    backend::leaf_slot_for_test(space.root(), va)
+    backend::leaf_slot_for_test(space, va)
 }
 
 /// Switch the active address space.
@@ -68,7 +67,7 @@ pub fn switch_to(space: AddressSpace) {
     crate::arch::irq::without(|| {
         // SAFETY: every space shares the boot table's kernel half
         // (`new_user_table`), and `space` is live while a task holds it.
-        unsafe { crate::arch::aspace::activate(space.root()) };
+        unsafe { crate::arch::aspace::activate(space) };
         // Published after the write: a CPU whose published space is no
         // longer `S` has left `S`, and (no PCID) its cached walks of `S`
         // with it, which is what lets `free_user_table` check no other CPU
@@ -86,7 +85,7 @@ pub fn switch_to(space: AddressSpace) {
 /// count is not worth the bookkeeping yet.
 pub fn user_table_frame_count(space: AddressSpace) -> usize {
     let end = (USER_PML4_ENTRIES as u64) << 39;
-    backend::count_leaves(space.root(), 0, end, |leaf| leaf.prot.user) as usize
+    backend::count_leaves(space, 0, end, |leaf| leaf.prot.user) as usize
 }
 
 /// Tear down an address space's user half: shared data frames lose a reference
@@ -100,16 +99,15 @@ pub fn user_table_frame_count(space: AddressSpace) -> usize {
 /// so the caller must ensure no other task still uses `table` (e.g. threads
 /// created with `clone(CLONE_VM)`).
 pub fn free_user_table(space: AddressSpace) -> usize {
-    let table = space.root();
     // The page-table frames below go back to the pool with no shootdown:
-    // sound only while no other CPU runs on `table` (an idle CPU sits on
+    // sound only while no other CPU runs on `space` (an idle CPU sits on
     // the boot table; docs/architecture/smp.md, "Dying address spaces").
     // A CPU still on it would walk freed frames: refuse loudly.
-    let others = crate::arch::smp::others_on(space);
+    let others = super::tlb::others_on(space);
     assert!(
         others == 0,
         "mem: freeing page table {:#x} while CPUs {others:#x} still run on it",
-        table.as_u64()
+        space.tables_id()
     );
 
     // Whatever user memory was charged against this space goes back to its
@@ -117,13 +115,13 @@ pub fn free_user_table(space: AddressSpace) -> usize {
     // image `execve` replaced) comes through here, and a recycled PML4 frame
     // must not inherit a stale charge record.
     crate::quota::forget_address_space(space);
-    // SAFETY: no CPU runs on `table` (checked above) and no other space
+    // SAFETY: no CPU runs on `space` (checked above) and no other space
     // shares its user half: this is its last owner tearing it down. Device
     // leaves are not RAM and kernel aliases not ours: only user RAM is
     // released. The shared-buffer window's tables are this space's own
     // (`new_user_table`); the boot table's is never freed.
     let done = unsafe {
-        backend::destroy(table, boot_table(), |leaf| {
+        backend::destroy(space, boot_space(), |leaf| {
             leaf.is_user_ram() && release_frame(leaf.frame) == Release::Pooled
         })
     };
@@ -132,7 +130,7 @@ pub fn free_user_table(space: AddressSpace) -> usize {
         crate::serial_println!(
             "mem: {} shared-buffer leaves outlived their mappings in {:#x}",
             done.stale_window_leaves,
-            table.as_u64()
+            space.tables_id()
         );
     }
     // The address space no longer exists: take its file mappings and drop
@@ -140,7 +138,9 @@ pub fn free_user_table(space: AddressSpace) -> usize {
     // recycled frame never inherits a list (releasing a file's pages below
     // may park).
     let mappings = vma::take_file_mappings(space);
-    if release_frame(table) == Release::Pooled {
+    // SAFETY: the tables below the root went above, no CPU runs on
+    // `space` and nothing names it any more: its root is the last part.
+    if unsafe { backend::free_root(space) } {
         released += 1;
     }
     // File mappings write back what shared stores changed (without waiting
@@ -155,14 +155,14 @@ pub fn free_user_table(space: AddressSpace) -> usize {
 /// absent upper levels do not hide. `va` at or above the end of the lower half
 /// comes back unchanged. For loops over a range that may be mostly holes (`mremap`).
 pub fn populated_from(space: AddressSpace, va: u64) -> u64 {
-    backend::next_populated(space.root(), va)
+    backend::next_populated(space, va)
 }
 
 /// The raw entries on `table`'s walk for `va`, PML4 first; the walk stops
 /// (leaving zeros) at the first absent or huge entry. A diagnostic view for
 /// fault reports: it never allocates or changes anything.
 pub fn pte_chain(space: AddressSpace, va: u64) -> [u64; 4] {
-    backend::chain(space.root(), va)
+    backend::chain(space, va)
 }
 
 /// Copy one 4 KiB frame through the physical-memory mapping.
