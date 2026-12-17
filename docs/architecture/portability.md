@@ -1263,12 +1263,9 @@ bare `u64`:
   `UserAddr`. A backend with two roots (aarch64) is the one that needs the
   distinction, so the type comes with it or with the VMA layer.
 
-**What is left for WA1**, besides the table above and the "left"
-lists: the suite's trusted-pointer mode copies kernel buffers through the
-copy seams, which works only where user and kernel memory are one memory;
-on WebAssembly the suite needs real user buffers. `python
-tools/arch/check_targets.py --casts` prints the 323 as information (not
-a failure, and not run by CI) so the count can be watched as it falls.
+**What WA1 did with this**: see "What WA1a changed" and "What WA1b
+changed" below. `python tools/arch/check_targets.py --casts` prints the
+casts left (294) as information, not a failure, and CI does not run it.
 
 ## What WA1a changed
 
@@ -1343,16 +1340,112 @@ harness, the S6 soak's scale and the front ends are WA1b.
   same name and size (the disassembly was compared whole only for the
   width fixes, where it was identical).
 
-What is left for WA1b, in the brief's order: `arch/wasm/` and
-`platform/web/` on the model of 5.2 and the spike (`tools/wasm/spike/`);
-`python tools/wasm/run.py` and `.github/workflows/wasm.yml`; the S6 soak
-grown to millions of operations; `LAZYOS_ARCH=wasm32` and
-`run_demo.py --arch wasm32`. For the backend: the trusted-pointer mode
-off by default there; the cases still reported `trusted=<n>` converted to
-`UserBuf` as the wasm suite needs them; the `execmem` program bytes per
-CPU; and the WA0b "left" lists (the Linux backend's `fill_stat`, `decode`
-and `read_fpstate`, the page-table seams' addresses) where the backend
-reaches them. `check_targets.py --casts` counts 294 casts still to sort.
+WA1b did the backend and its harness; see the next section.
+
+## What WA1b changed
+
+WA1b is the second half of stage WA1: the WebAssembly backend and the
+suite running on it in Node.
+
+- **`arch/wasm/` and `platform/web/`.** wasm32 builds a backend of its
+  own (null stays the backend of every other CPU without one): one CPU,
+  `ALIASED_MAPPINGS = false`, `HOST_THREADS = true`.
+  - *Memory.* One linear memory of 1 GiB: statics and the stack below
+    192 MiB, a 4 MiB framebuffer, a 256 MiB heap, then 512 MiB of frames.
+    The kernel half is a fixed view of it: `KERNEL_BASE`'s low 32 bits
+    are 0, so `phys_view`'s cast of `KERNEL_BASE + p` lands on offset
+    `p`, and `mem::map_kernel_range` asks the new
+    `aspace::KERNEL_FIXED`/`fixed_kernel_pages` seam instead of mapping
+    (false and inert on x86-64 and null). The heap's base and span moved
+    from `mem::heap` to `arch::layout` for it.
+  - *Address spaces.* A space is a software table, a map of `Leaf`s per
+    handle (slot and generation, like x86-64's), and a user page is a
+    frame of the linear memory reached only through the copy seams. This
+    is a step short of 5.2's model, where each program has a memory of
+    its own and a helper module copies between them: that waits for WA2,
+    which has programs to put in them. Page tables cost no frames here.
+  - *Time and interrupts.* The counter is the host's monotonic
+    nanoseconds; the tick (100 Hz) is taken where the mask opens and
+    where a CPU would sleep for one (`irq::enable`, `wait`, `halt`), and
+    the host sleep is a deadline (`Atomics.wait`), never a poll. A late
+    host wake comes back as an extra period, not a lost one.
+  - *Machine.* The imports of module `lazyos` (console, clocks, random,
+    sleep, exit, the case to resume at), a COM1 stand-in that hands the
+    console a line at a time, and the isa-debug-exit port, which ends the
+    run with the suite's verdict.
+  `check_targets.py` and `check_leaks.py` treat the two trees as a
+  backend; wasm32's default and SMP builds have no warning but dead code.
+- **The suite runs in Node.** `python tools/wasm/run.py` builds the
+  `LAZYOS_TESTS` kernel for `wasm32-unknown-unknown` and runs it with
+  `tools/wasm/host/` (Node 22 or newer), parsing the same `TEST:` lines
+  as `tools/test/run.py` (shared in `tools/test/protocol.py`). A case
+  that stops the kernel is a FAIL and a fresh Worker resumes after it.
+  CI: `.github/workflows/wasm.yml`. Result: **696 pass, 0 fail, 1137
+  skipped**, of 1833 cases (x86-64 runs 1978; the rest are x86-only).
+- **What is skipped, and why.** `kernel/src/tests/wasm_skip.txt` names
+  each case with a reason, and the kernel prints
+  `TEST:<name>:SKIP:<reason>` instead of running it:
+
+  | Reason | Cases | What it waits for |
+  |---|---|---|
+  | `trusted` | 546 | the case hands the syscall surface kernel buffers; a `tests::UserBuf` would let it run |
+  | `fork` | 359 | aliased mappings, or the copy-per-mapper model (WA2) |
+  | `threads` | 75 | a switch to another task: a Worker per task (WA2) |
+  | `linux-abi` | 65 | a WebAssembly ABI backend for the Linux personality (WA2) |
+  | `program` | 60 | an ELF program; WebAssembly programs are WA2 |
+  | `device` | 18 | PC hardware (PCI, ATA, i8042, IRQ lines) |
+  | `disk` | 8 | a file system on a disk |
+  | `native-abi`, `tables`, `heap` | 5 | the native ABI backend; page-table and heap frames, which x86-64 counts and this backend does not have |
+  | `gap` | 1 | `irqwin_closed_outside_syscall`: the window takes no tick in its 1.5 ms syscall here, not yet understood |
+
+  The trusted-pointer mode is off on wasm32
+  (`user_ptr::set_trust_kernel_pointers` cannot turn it on), so a
+  trusted case that ran would get the fault a program would. The x86-64
+  run owns the `trusted` lines: it fails when a case prints
+  `INFO:trusted=` and is not listed (`tools/test/run.py`), and notes a
+  listed one that used no trusted pointer. The WebAssembly run owns the
+  rest: a line naming no case fails it. No case was converted to
+  `UserBuf` in this stage; what made 38 more cases pass was the suite's
+  helpers that touched a case's scratch user pages through raw pointers
+  (the Messenger, registry, topics, label, credentials, sysinfo,
+  endpoint and wait-set suites), which now go through `user_ptr`
+  (`tests::{poke, peek}`); on wasm32 a raw pointer names the kernel's
+  memory, not the program's.
+- **Neutral fixes the run found.** Checks that named x86-64 numbers name
+  the backend's: the signal handler frame's alignment
+  (`psabi::CALL_BIAS`), the page-table count of a space, a 64-bit shift
+  in the damage test, a stack address as a kernel address
+  (`arch::layout::kernel_address`, test-only). The cases that spin for a
+  tick with interrupts on take it through
+  `tests::suite::spin_for_interrupt` (a spin on a CPU, a sleep to the
+  tick on a Worker). `execmem`'s cases that run their x86 program
+  (`B8 imm32 C3`) are gated to x86-64; the rest run everywhere.
+- **Contract cases for the capabilities.** `arch_caps_aliased_mappings`
+  (and a 20,000-round soak): with aliased mappings a word written through
+  one mapping of a frame reads back through the other; without, a fork is
+  refused before it takes a slot or a frame. `arch_caps_host_threads`: a
+  wake of a realtime thread asks for the CPU, and with host threads a
+  preemption point never switches away. Both pass on x86-64 and
+  WebAssembly.
+- **The S6 soak at millions.** `arch_aspace_map_soak` runs a million
+  map/query/protect/unmap rounds (four million operations, about 2.5 s
+  under TCG) and ten million with `--soak` (`LAZYOS_SMP_SOAK=1`, which
+  `tools/wasm/run.py` takes too).
+- **Front ends.** The target table's new `pending` field says what a row
+  with a kernel backend but no image lacks; `LAZYOS_ARCH=wasm32`,
+  `run_demo.py --arch wasm32` and the launcher's CPU box refuse with "the
+  kernel backend runs its suite in Node (python tools/wasm/run.py);
+  booting userspace is stage WA2".
+- **x86-64 is unchanged.** The default kernel built deterministically (no
+  incremental build, one codegen unit) has the same 2632 functions with
+  the same sizes and addresses, and identical `.text`, `.rodata` and
+  `.data`, before and after.
+
+Left after WA1b: the 546 `trusted` cases to convert to `UserBuf` (the
+largest users are the Linux suites, which also need `linux-abi`);
+`check_targets.py --casts` still counts 294 casts, none of which the
+WebAssembly run showed to matter; the per-program memories of 5.2, a
+Worker per task, the ABI backends and booting userspace (WA2).
 
 ## Perf baseline
 
