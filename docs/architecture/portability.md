@@ -453,9 +453,10 @@ moves the suite.
 |---|---|---|
 | `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | moved in A4 |
 | `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | moved in A6 |
-| `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `preempt_lock_suite`'s NMI report cases (`x86_64/nmi_report.rs`, still run from `preempt_lock_suite`) | Per-CPU areas, AP bring-up, IPIs, the NMI report | moved in A7; `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite` and `smp_space_suite` stay neutral (they run on `arch::smp` and `mem::tlb`; `smp_space_suite`'s store probe is WA1's, above) |
+| `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `preempt_lock_suite`'s NMI report cases (`x86_64/nmi_report.rs`, still run from `preempt_lock_suite`) | Per-CPU areas, AP bring-up, IPIs, the NMI report | moved in A7; `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite` and `smp_space_suite` stay neutral (they run on `arch::smp` and `mem::tlb`; `smp_space_suite`'s store-probe case is x86-only since WA1a) |
 | `timer_suite` (whole), `deadline_suite`'s `apic_tick.rs` and its `deadline_event_timer_boot` case, `dev_suite/irq_ioapic.rs`, the RTC register cases of `wallclock_suite` (`x86_64/rtc_decode.rs`), `boot_media_suite`'s cases (the loader's region kinds), `power_suite`'s ACPI plan cases (`x86_64/power_acpi.rs`), and the new ECAM comparison (`x86_64/pci_ecam.rs`) | PIT probe and window, APIC tick and TSC-deadline, I/O APIC routing, CMOS registers, `bootloader_api` maps, the FADT's S5 plan, mechanism 1 against ECAM | moved in A6; all but `timer_suite`, `string_io_suite` and `spurious_fault_suite` (listed in `suite.rs` under `cfg(target_arch)`) still run from their neutral suite's table, same names and order |
 | `task_suite/{fpu_state,avx_state}` (moved in A4), `signal_suite/{fpstate,xstate}` (moved in A5, as `x86_64/signal_{fpstate,xstate}.rs`, still run from `signal_suite`'s table) | `FXSAVE` and `XSAVE` images | moved |
+| `mem_suite/table_parents.rs` (as `x86_64/table_parents.rs`, still run from `mem_suite`'s table) and the file map's `parents` case | The R/W bits of the PML4, PDPT and PD entries above a leaf (issue #853) | moved in WA1a |
 
 **Neutral once rewritten on a seam**: they assert behaviour every backend
 must have and name x86 only to set it up (a `VirtAddr`, a 4096, a saved
@@ -1082,8 +1083,8 @@ What neither the lint nor the target check sees, and whose it is:
 
 | What | Where | Owner |
 |---|---|---|
-| The suite on another target: about 30 neutral test files still use the x86 PTE helpers (`raw_entry`, `frame_of`, `PTE_*`) and test hooks the null backend lacks (`smp::run_on`, `aspace::is_write_combining`, `FpState::set_word`, ...); `check_targets.py` checks the kernel without `lazyos_tests` | `kernel/src/tests/` | WA1: rewrite the raw-PTE checks on `aspace::leaf`/`query` as the first real backend needs them |
-| A page size spelled another way: the PML4 index math (`<< 39`) in `mem/accounting.rs` and `mem/uspace.rs`, `sys_teardown`'s PTE bit `1 << 10`, the usbd xHCI `PAGESIZE` read that assumes a 4 KiB `PAGE` | `kernel/src/mem/`, `kernel/src/tests/`, `user/src/bin/usbd/` | WA1 (a backend with other page tables finds them) |
+| ~~The suite on another target~~: done in WA1a ("What WA1a changed"); `check_targets.py` checks the suite's build too | `kernel/src/tests/` | WA1a |
+| A page size spelled another way: the PML4 index math (`<< 39`) in `mem/accounting.rs` and `mem/uspace.rs`, the usbd xHCI `PAGESIZE` read that assumes a 4 KiB `PAGE` | `kernel/src/mem/`, `user/src/bin/usbd/` | WA1 (a backend with other page tables finds them) |
 | Kernel windows walked as x86 tables: `mem::fbwindow::window()`, `mem::mmio::kernel_window()` | `kernel/src/mem/` | WA1 |
 | PC devices in the neutral tree: `serial`'s COM1 port, `dev::msi::VECTOR_BASE`, `input/{i8042,ps2}` | `kernel/src/` | the second machine's backend (WA1 for wasm32 has none of them) |
 | Code only a syscall table reaches: the Linux handlers type-check but are dead on a null target | `kernel/src/process/linux/` | WA2 (an ABI backend for the target) |
@@ -1268,6 +1269,84 @@ copy seams, which works only where user and kernel memory are one memory;
 on WebAssembly the suite needs real user buffers. `python
 tools/arch/check_targets.py --casts` prints the 323 as information (not
 a failure, and not run by CI) so the count can be watched as it falls.
+
+## What WA1a changed
+
+WA1a is the first half of stage WA1 (sub-steps 1 to 4 of the brief): what
+the neutral kernel and its suite needed before a WebAssembly backend can
+run them. The backend itself (`arch/wasm/`, `platform/web/`), the Node
+harness, the S6 soak's scale and the front ends are WA1b.
+
+- **The 28 width bugs WA0b listed are fixed**, with conversions that cost
+  nothing on x86-64: a file-size difference or a caller's length before a
+  `min` saturates (`usize::try_from(..).unwrap_or(usize::MAX)`), a
+  Messenger buffer capacity goes through `MsgArgs::cap` (saturated), a
+  handle that does not fit a `usize` names no slot (`Table::slot`), and
+  the descriptor snapshot (`task/snapshot.rs`) keeps its position and takes
+  its offsets as `u64`, converting to an index only where it touches its
+  in-memory data. `check_targets.py --casts` on wasm32: 323 before, 294
+  after. The default kernel built deterministically (no incremental build,
+  one codegen unit) has the same 3207 symbols, sizes and masked
+  disassembly before and after.
+- **The suite's own user memory.** `tests::UserBuf` maps scratch user
+  pages below 4 GiB in the space the CPU runs and reaches them only through
+  `user_ptr`'s copies. The trusted-pointer mode (validation off, kernel
+  buffers passed as user pointers) stays on by default: 547 of the 1978
+  cases rely on it, too many for this stage. The harness counts them
+  instead: `user_ptr::take_trusted_uses` counts the accesses the mode let
+  through at a kernel address, and a case with any prints
+  `TEST:<name>:INFO:trusted=<n>`. The contract suites are at zero (their
+  one such case, `arch_layout_user_addr_steps`, uses a `UserBuf`); the
+  WebAssembly backend starts with the mode off and runs the cases at zero.
+  The largest users are the Linux suites (`linux_*` 185 cases,
+  `linux_compat_*` 110), `dev_*` 52, `input_*` and `display_*` 25 each.
+- **The suite type-checks on every target.** The 227 errors of WA0b are
+  gone and the count was the whole of it: the neutral cases read a mapping
+  through `tests::leaves` (`leaf_at`, `frame_of`, over `arch::aspace::leaf`)
+  and test the `Leaf`'s `prot`, `kind`, `frame` and `cache` where they
+  tested x86 entry bits; the x86 decode is one to one, so they check what
+  they did. What is x86's own moved or is gated per case and still runs in
+  the same order: the table hierarchy above a leaf (issue #853,
+  `tests::x86::table_parents` and the file map's `parents` case), the
+  stale-TLB control's store probe, the x86 walk in `execmem_wx_cycle`, and
+  `execmem_sigsegv_siginfo_code`'s exception frame. The null backend has
+  the contract suite's hooks under `cfg(lazyos_tests)`
+  (`smp::{run_on, start_aps_for_test, flushes_served}`,
+  `aspace::{is_loaded, is_write_combining}`, `fpu::state_size`,
+  `FpState::{set_word, same_state}`, `UserContext::pattern`).
+  `check_targets.py` checks a third kernel build, `tests`
+  (`LAZYOS_TESTS=1`), on both targets, failing on errors only: the suite
+  is linted on no target, and its x86-64 build has unused imports of its
+  own. The `execmem` cases still call x86 machine code (`B8 imm32 C3`);
+  they compile everywhere and need per-CPU bytes to run elsewhere.
+- **Capabilities as constants.** `arch::aspace::ALIASED_MAPPINGS`
+  (`mem::ALIASED_MAPPINGS`) and `arch::exec::HOST_THREADS`, `true` and
+  `false` on x86-64 and in the null backend (a port with page tables and
+  a CPU). Neutral code tests them where 5.2 of the plan says it must:
+  `fork` refuses without aliased mappings (copy-on-write is two mappings of
+  a frame), `ipc::shared::map` refuses a second task's mapping (the copy
+  per mapper of decision 1 is WA2's), and a preemption point returns at
+  once where each task has a host thread. `yield_now`'s `switch` keeps its
+  contract: on such a backend it parks the calling thread until the task
+  is picked again. The constants fold, so x86-64 code is unchanged.
+- **S9's `Headers` is opaque.** Its fields are private to the ELF code;
+  the rest of the kernel asks `entry()`, `is_position_independent()` and
+  `has_interpreter()`, and the ELF loader alone reads `phdrs()`. This is
+  the one neutral change with a code difference: the default kernel's
+  `linux::elf::load_image::<VfsFile>` is 2 bytes longer (registers and two
+  stack slots allocated in another order); every other function is
+  identical.
+
+What is left for WA1b, in the brief's order: `arch/wasm/` and
+`platform/web/` on the model of 5.2 and the spike (`tools/wasm/spike/`);
+`python tools/wasm/run.py` and `.github/workflows/wasm.yml`; the S6 soak
+grown to millions of operations; `LAZYOS_ARCH=wasm32` and
+`run_demo.py --arch wasm32`. For the backend: the trusted-pointer mode
+off by default there; the cases still reported `trusted=<n>` converted to
+`UserBuf` as the wasm suite needs them; the `execmem` program bytes per
+CPU; and the WA0b "left" lists (the Linux backend's `fill_stat`, `decode`
+and `read_fpstate`, the page-table seams' addresses) where the backend
+reaches them. `check_targets.py --casts` counts 294 casts still to sort.
 
 ## Perf baseline
 

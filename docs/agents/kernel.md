@@ -86,6 +86,13 @@ A test of the x86-64 mechanism itself (a PTE bit, an exception vector, an
 `asm!` probe) goes under `kernel/src/tests/x86_64/` and keeps its place in
 its suite's table behind `#[cfg(target_arch = "x86_64")]`; a neutral case
 counts in `mem::PAGE_SIZE` and reaches the CPU through the `arch` seams.
+A neutral case checks a mapping with `leaf_at`/`frame_of` (the `Leaf` the
+seam reports), never an entry's bits, and hands a syscall real user memory
+(`tests::UserBuf`) rather than a kernel buffer: a case that passes a kernel
+buffer relies on the trusted-pointer mode, which exists only where kernel
+and user memory are one address space, and the run reports it as
+`TEST:<name>:INFO:trusted=<n>` (547 cases do today; the contract suites
+none).
 
 ## The neutral kernel on other CPUs
 
@@ -94,14 +101,17 @@ Every target but x86-64 builds the `null` backend (`kernel/src/arch/null/`,
 neutral kernel code must still type-check there:
 
 ```bash
-python tools/arch/check_targets.py   # kernel (default, smp) and lazyos-sys for aarch64 and wasm32
+python tools/arch/check_targets.py   # kernel (default, smp, tests) and lazyos-sys for aarch64 and wasm32
 python tools/arch/check_leaks.py --ratchet --summary   # any x86-64 leak outside the backends fails
 ```
 
 The first needs only the `rust-src` component (`-Zbuild-std`) and writes to
 `target/archcheck`. A new seam is added to both backends and to
 `tools/arch/facade.py`; an x86 item a neutral file needs means a seam is
-missing, not a `cfg`. Details: [`../architecture/portability.md`](../architecture/portability.md).
+missing, not a `cfg`. The `tests` build (`LAZYOS_TESTS=1`) fails on errors
+only; a test hook the suite needs from a backend goes in the null backend
+too, under `cfg(lazyos_tests)`. `--casts` prints how many 64-bit to `usize`
+casts the neutral kernel still has on wasm32 (294 after WA1a). Details: [`../architecture/portability.md`](../architecture/portability.md).
 
 ## ext2 library
 

@@ -61,7 +61,12 @@ suites are in [`architecture/portability.md`](architecture/portability.md). WA0a
 prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
 settled two of the three decisions of section 5.3; WA0b measured the third
 and chose a 32-bit kernel (5.3, item 2), and the copy seams now take a
-`UserAddr`. The numbers in section 2 come from a
+`UserAddr`. WA1a, the first half of WA1, is done: the 28 width bugs
+fixed with checked conversions, the suite type-checked on every target
+with its trusted-pointer cases counted, the capabilities
+`mem::ALIASED_MAPPINGS` and `exec::HOST_THREADS`, and an opaque `Headers`
+(the portability page, "What WA1a changed"); the WebAssembly backend
+and its Node harness are WA1b. The numbers in section 2 come from a
 survey of `main` at `68ad7e147`; they count files that mention a pattern, so
 read them as sizes of the job, not exact lists.
 
@@ -491,7 +496,7 @@ recorded (item 2) and the pointer width chosen.
 |---|---|---|
 | **WA0a** Spike, before A3 | **Done.** The prototype (`tools/wasm/spike/`), the shared-buffer decision and the app target decision of 5.3. | Section 5.6. |
 | **WA0b** Width, after A9 | **Done.** A 32-bit kernel (5.3, item 2): no width error from the compiler on any target, 323 casts of a 64-bit integer to `usize`; a hand-read sample found 28 real bugs (at most about 100), listed for WA1. The copy seams (`arch::aspace::{load_user, store_user, copy_user_in, copy_user_out, borrow_user, borrow_user_mut}`) take a `UserAddr`; the seams left on a bare `u64`, and why, are in the portability page. x86-64 code unchanged. `check_targets.py --casts` reports the cast count. | The WA0b exit line in 5.3. |
-| **WA1** Kernel in Node | `arch/wasm/` and `platform/web/`; the kernel boots to its suite under Node Workers. The 32-bit bugs WA0b listed are fixed with checked conversions, and the suite stops handing kernel buffers to the copy seams as user addresses (the trusted-pointer mode cannot work where user memory is another memory). The suite is split into neutral cases and `tests/x86_64/`. The capabilities of rule 2 and 5.3 become `const`s the neutral code tests (`mem::ALIASED_MAPPINGS`, `exec::HOST_THREADS`); the S6 soak grows to the scale section 4 asks for (millions of operations; 4000 rounds today); S9's `Headers` becomes opaque, since a WebAssembly module has no ELF program headers. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow. |
+| **WA1** Kernel in Node | **WA1a done** (the width fixes: 323 casts to 294; the suite on every target, `check_targets.py`'s `tests` build; 547 cases still on trusted pointers, counted per case; the two capabilities; `Headers` opaque). **WA1b**: `arch/wasm/` and `platform/web/` on the model of 5.2, the kernel booting to its suite under Node Workers with the trusted-pointer mode off, the S6 soak grown to the scale section 4 asks for (millions of operations; 4000 rounds today), and the front ends (`LAZYOS_ARCH=wasm32`, `run_demo.py --arch wasm32`). | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow. |
 | **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
 | **WA3** Pixels and input | The compositor on a canvas, the login screen, pointer and keyboard. | A headless browser screenshot checked with `tools/screenshot/pngstats.py`, and a scripted login; the PNG is read, not assumed. |
 | **WA4** Apps | The WASI personality; `xui-app` and `lrplay` built for it; the core packages that need no fork (Settings, Docs, Paint, Picture Viewer, a LazyRAD form). Packages carry `arch = "wasm32"`. | `core_apps.json` adapted to the browser harness; every launched app reports `UP`. |
