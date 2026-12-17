@@ -142,10 +142,18 @@ def stamp_arch(text: str, arch: str) -> str:
     The checked-in package trees name the default CPU; the image build
     stamps the one it builds for (`LAZYOS_ARCH`, tools/lazyos_target.py), so
     `pkgd` refuses the package on a kernel of another CPU."""
-    text, count = re.subn(r'^arch\s*=\s*"[^"]*"', f'arch = "{arch}"', text, count=1, flags=re.M)
-    if count != 1:
+    lines = text.split("\n")
+    table, found = None, []
+    for index, line in enumerate(lines):
+        header = re.match(r"^\s*\[([^\]]*)\]", line)
+        if header:
+            table = header.group(1).strip()
+        elif table == "app" and re.match(r'^arch\s*=\s*"[^"]*"', line):
+            found.append(index)
+    if len(found) != 1:
         raise BuildError('the manifest must have one `arch = "..."` line in [app]')
-    return text
+    lines[found[0]] = re.sub(r'^arch\s*=\s*"[^"]*"', f'arch = "{arch}"', lines[found[0]])
+    return "\n".join(lines)
 
 
 def stamp_tree(root: Path, arch: str) -> None:

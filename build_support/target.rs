@@ -2,7 +2,8 @@
 //! CPU, holding everything the build names about it, so no other file of the
 //! build spells a triple, an emulator or a CPU flag. `LAZYOS_ARCH` picks a
 //! row (default `x86_64`); a row whose kernel backend does not exist yet is
-//! refused before anything is built.
+//! refused when the image is assembled (`run_demo.py` and the launcher
+//! refuse it before building anything).
 //!
 //! `tools/lazyos_target.py` holds the same rows for the Python front ends and
 //! recipes; `tools/arch/test_target_table.py` parses this file and fails when

@@ -1,5 +1,7 @@
-//! No gate: a host build of a portable crate (a Windows or macOS test, a
-//! CPU without a backend). Every call returns `-ENOSYS` and [`exit`] spins.
+//! No gate: a build for a CPU without a backend (a portable crate's host
+//! test on such a CPU, or a type-check of another target). Every call
+//! returns `-ENOSYS` and [`exit`] spins. Any x86-64 build, a host one too,
+//! gets `raw/x86_64.rs`.
 
 /// Always `-ENOSYS`.
 ///

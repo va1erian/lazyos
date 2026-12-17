@@ -34,10 +34,14 @@ class ArchTests(test_run_demo.RunDemoCase):
         build.assert_not_called()
         return err.getvalue()
 
-    def test_the_default_row_is_built(self) -> None:
-        code, _ = self.run_main("--yes")
+    def test_the_default_row_is_built_without_naming_it(self) -> None:
+        # Unset, as `cargo build` and the launcher leave it, so alternating
+        # between them does not rerun the image build.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("LAZYOS_ARCH", None)
+            code, _ = self.run_main("--yes")
         self.assertEqual(code, 0)
-        self.assertEqual(self.builds[-1]["LAZYOS_ARCH"], "x86_64")
+        self.assertNotIn("LAZYOS_ARCH", self.builds[-1])
 
     def test_arch_names_the_row(self) -> None:
         code, _ = self.run_main("--arch", "x86_64", "--yes")

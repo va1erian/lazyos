@@ -369,6 +369,11 @@ class ArchTests(unittest.TestCase):
         self.assertIn('arch = "aarch64"', build.stamp_arch(text, "aarch64"))
         with self.assertRaises(build.BuildError):
             build.stamp_arch('[app]\nversion = "1.0.0"\n', "x86_64")
+        # A second line, or one in another table, is not the [app] line.
+        with self.assertRaises(build.BuildError):
+            build.stamp_arch('[app]\narch = "x86_64"\narch = "x86_64"\n', "aarch64")
+        with self.assertRaises(build.BuildError):
+            build.stamp_arch('[app]\nversion = "1.0.0"\n[entry]\narch = "x86_64"\n', "aarch64")
 
     def test_every_checked_in_package_names_its_cpu(self):
         """The reader reads an absent `arch` as x86-64 only for the outside

@@ -54,7 +54,9 @@ The CPU the image is built for is a row of the target table
 A8 changed"): `LAZYOS_ARCH` (`run_demo.py --arch CPU`, the launcher's
 Advanced tab "CPU") picks it, default `x86_64`, and every tool takes its
 triples, zig target and QEMU binary from it. A row whose kernel has no
-backend yet (`aarch64`, `wasm32`) is refused before anything is built. A
+backend yet (`aarch64`, `wasm32`) is refused: `run_demo.py` and the
+launcher refuse it before building, a plain `cargo build` stops at the
+image step (after compiling the kernel and programs). A
 package names its CPU (`[app] arch`, [`docs/packages.md`](../packages.md)),
 and the image build stamps the row's name into the packages it makes.
 

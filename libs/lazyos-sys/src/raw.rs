@@ -2,9 +2,10 @@
 //!
 //! One backend per CPU issues the trap with that CPU's register convention
 //! (the `cpu` lines of `abi/syscalls.abi`): `raw/x86_64.rs` (`int 0x80`)
-//! today, a `raw/<cpu>.rs` beside it for another CPU. On a CPU without one
-//! (a host build of a portable crate) `raw/none.rs` stands in: every call
-//! returns `-ENOSYS` and [`exit`] spins.
+//! today, a `raw/<cpu>.rs` beside it for another CPU. A build for a CPU
+//! without one gets `raw/none.rs`: every call returns `-ENOSYS` and [`exit`]
+//! spins. The choice is by CPU alone, so an x86-64 host build gets the real
+//! gate.
 //!
 //! Every function here is `unsafe`: an argument may be a pointer the kernel
 //! reads or writes, and only the typed wrappers know which. The kernel

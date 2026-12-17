@@ -356,12 +356,16 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str]):
     Returns `(args, net_qemu, forwards, limits)`.
     """
     args = parser.parse_args(argv)
+    named = args.arch is not None or "LAZYOS_ARCH" in os.environ
     try:
         args.arch = lazyos_target.buildable(args.arch or lazyos_target.selected_name()).name
     except lazyos_target.TargetError as error:
         parser.error(str(error))
     # Every build step and tool this run starts reads the table row from here.
-    os.environ["LAZYOS_ARCH"] = args.arch
+    # The default row is left unset, as a plain `cargo build` and the launcher
+    # leave it: cargo reruns the image build when the variable's value changes.
+    if named:
+        os.environ["LAZYOS_ARCH"] = args.arch
     if args.with_options and not args.suite:
         parser.error("--with needs --suite")
     if args.devtools and args.no_rhai:

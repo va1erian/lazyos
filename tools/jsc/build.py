@@ -95,7 +95,8 @@ def run_in_docker(argv: list[str]) -> int:
     built = subprocess.run(["docker", "build", "-q", "-t", IMAGE, str(HERE)])
     if built.returncode != 0:
         return built.returncode
-    command = ["docker", "run", "--rm", "-v", f"{pins.ROOT}:/work", "-v", f"{VOLUME}:/build"]
+    command = ["docker", "run", "--rm", "-v", f"{pins.ROOT}:/work", "-v", f"{VOLUME}:/build",
+               "-e", "LAZYOS_ARCH"]  # the host's target row (`docker run -e NAME` forwards it when set)
     if hasattr(os, "getuid"):
         command += ["-e", f"LAZYOS_JSC_UID={os.getuid()}", "-e", f"LAZYOS_JSC_GID={os.getgid()}"]
     return subprocess.run([*command, IMAGE, *argv]).returncode

@@ -10,10 +10,14 @@ use lazyos_crypto::hex;
 use lazypkg::Package;
 use pkgstore::inspect::{assess, assess_on};
 
+/// The CPU the fixtures are built for, named so the tests pass on a
+/// development host of any CPU (`assess` uses the host's).
+const X86: &str = "x86_64";
+
 #[test]
 fn a_valid_package_is_described_with_its_digest_and_permissions() {
     let bytes = lzp::package("os.lazy.demo", "1.2.3", 4096, 7);
-    let Ok(assessed) = assess(&bytes) else {
+    let Ok(assessed) = assess_on(&bytes, X86) else {
         panic!("the package opens")
     };
     let info = &assessed.info;
@@ -75,7 +79,7 @@ fn problems_are_capped_and_each_line_is_bounded() {
 /// manifest ends with `extra`, and its problems.
 fn listed(extra: &str) -> (Vec<(String, String)>, Vec<String>) {
     let bytes = lzp::package_with("os.lazy.demo", "1.0.0", 256, 3, extra);
-    let Ok(assessed) = assess(&bytes) else {
+    let Ok(assessed) = assess_on(&bytes, X86) else {
         panic!("the package opens")
     };
     let info = assessed.info;

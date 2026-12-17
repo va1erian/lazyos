@@ -925,8 +925,9 @@ differs:
   `.cargo/config.toml` stop naming the default row's triples. `LAZYOS_ARCH`
   picks a row (default `x86_64`); `aarch64` and `wasm32` exist and are
   refused (`the kernel has no <cpu> backend yet`) by the image build,
-  `run_demo.py --arch` and the launcher's Advanced tab before anything is
-  built. About 60 tool files read their triple, zig target or emulator from
+  `run_demo.py --arch` and the launcher's Advanced tab (these two before
+  anything is built; a plain `cargo build` compiles the kernel and
+  programs first, as artifact dependencies, and stops at the image step). About 60 tool files read their triple, zig target or emulator from
   the table instead of a literal (the `triple` rule went from 91 to 1).
 - **`lazyos-sys`.** The raw call is `raw/x86_64.rs` (`int 0x80`, and the
   host-side Linux `uname` the detector uses); other targets get
@@ -943,7 +944,7 @@ differs:
   IDE's pre-check refuse a package for another CPU than the running
   kernel's with a problem naming both ("the package is built for aarch64
   and this system runs x86_64"), and boot reconciliation leaves an
-  installed one unloaded. Every manifest in the tree says `x86_64` and the
+  installed one unloaded; `init` neither lists nor starts it. Every manifest in the tree says `x86_64` and the
   image build stamps the selected row's name (core packages, samples,
   games). An absent `arch` reads as `x86_64`, for the LazyRAD packager
   (an outside crate) only.
@@ -986,8 +987,8 @@ Not counted by the lint, and still x86-64 only: the artifact targets in
 table by `test_target_table.py`; Cargo cannot take them from an
 environment variable, so a second backend adds its own), BusyBox's Docker
 platform and ELF machine check (`tools/abi/busybox.py`), the musl loader
-name of `tools/selfhost`, the netboot kernel name, `user::entry!` (defined
-for x86-64 only) and `lazyos-sys`'s `raw/none.rs`: A9 (the `null` backend
+name of `tools/selfhost`, the netboot kernel name, `user::entry!` and
+`user::arch` (defined for x86-64 only) and `lazyos-sys`'s `raw/none.rs`: A9 (the `null` backend
 type-checks the neutral kernel) and WA2 (native userspace for the target).
 
 ## Perf baseline

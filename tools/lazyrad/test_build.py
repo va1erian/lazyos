@@ -296,7 +296,7 @@ class MainTests(unittest.TestCase):
 
 class NoLinkerTests(unittest.TestCase):
     def test_matches_cargos_missing_linker_message(self):
-        self.assertTrue(build.no_linker(f"error: linker `{build.lazyos_target.zig_target()}-gcc` not found"))
+        self.assertTrue(build.no_linker(f"error: linker `{build.lazyos_target.find("x86_64").zig}-gcc` not found"))
         self.assertTrue(build.no_linker("error: could not exec the linker `cc`"))
 
     def test_unrelated_not_found_is_a_real_failure(self):

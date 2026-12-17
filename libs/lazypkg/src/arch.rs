@@ -22,8 +22,10 @@ pub const UNNAMED: &str = "x86_64";
 /// Longest CPU name.
 pub const MAX_ARCH: usize = 16;
 
-/// The CPU this build of the reader runs on, which is the kernel's: `pkgd`
-/// and the IDE are built for the same CPU as the kernel they run on.
+/// The CPU this build of the reader was compiled for. On LazyOS that is the
+/// kernel's (`pkgd` and the IDE are built for the CPU of the kernel they run
+/// on); in a host test it is the development machine's, so a test of an
+/// `x86_64` fixture names its CPU (`pkgstore::inspect::assess_on`).
 #[cfg(target_arch = "x86_64")]
 pub const RUNNING: &str = "x86_64";
 #[cfg(target_arch = "aarch64")]

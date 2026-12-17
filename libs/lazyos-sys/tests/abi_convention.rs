@@ -115,7 +115,14 @@ fn the_x86_64_kernel_stub_reads_the_frozen_registers() {
 #[test]
 fn the_x86_64_gate_in_raw_rs_follows_the_frozen_registers() {
     let table = frozen();
-    let raw = read("src/raw/x86_64.rs");
+    // Only `syscall5`'s body: the file also holds `linux_uname`, whose own
+    // operands would hide a `syscall5` that lost one.
+    let file = read("src/raw/x86_64.rs");
+    let start = file
+        .find("unsafe fn syscall5(")
+        .expect("raw/x86_64.rs defines syscall5");
+    let body = &file[start..];
+    let raw = &body[..body.find("\n}\n").expect("syscall5 ends")];
     let trap = fact(&table, "x86_64", "trap").join(" ");
     assert!(
         raw.contains(&format!("\"{trap}\"")),

@@ -16,6 +16,8 @@ import zig  # noqa: E402
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
 TARGET = lazyos_target.linux_triple()
+# The default row's zig target, from the table, not from `zig` itself.
+X86_ZIG = lazyos_target.find("x86_64").zig
 
 
 class WrapperTests(unittest.TestCase):
@@ -27,7 +29,7 @@ class WrapperTests(unittest.TestCase):
         paths = self.write(["/opt/zig/zig"], windows=False)
         text = paths["cxx"].read_text()
         self.assertTrue(text.startswith("#!/bin/sh\n"))
-        self.assertIn(f"exec /opt/zig/zig c++ -target {zig.ZIG_TARGET}", text)
+        self.assertIn(f"exec /opt/zig/zig c++ -target {X86_ZIG}", text)
         self.assertTrue(text.endswith('"$@"\n'))
         self.assertNotIn("\r", text)
         if os.name != "nt":  # Windows has no POSIX modes; `.cmd` needs none
@@ -44,7 +46,7 @@ class WrapperTests(unittest.TestCase):
         text = paths["cc"].read_bytes().decode()
         self.assertEqual(
             text,
-            f'@"C:\\Program Files\\zig\\zig.exe" "cc" "-target" "{zig.ZIG_TARGET}" %*\r\n',
+            f'@"C:\\Program Files\\zig\\zig.exe" "cc" "-target" "{X86_ZIG}" %*\r\n',
         )
 
     def test_a_multi_word_command_such_as_python_m_ziglang_is_kept_whole(self):

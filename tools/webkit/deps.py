@@ -107,7 +107,8 @@ def run_in_docker(argv: list[str]) -> int:
     if built.returncode != 0:
         return built.returncode
     command = ["docker", "run", "--rm", "--entrypoint", "python3",
-               "-v", f"{wkpins.ROOT}:/work", "-v", f"{jsc_build.VOLUME}:/build"]
+               "-v", f"{wkpins.ROOT}:/work", "-v", f"{jsc_build.VOLUME}:/build",
+               "-e", "LAZYOS_ARCH"]  # the host's target row (`docker run -e NAME` forwards it when set)
     if hasattr(os, "getuid"):
         command += ["-e", f"LAZYOS_JSC_UID={os.getuid()}", "-e", f"LAZYOS_JSC_GID={os.getgid()}"]
     return subprocess.run([*command, jsc_build.IMAGE, "-I", "/work/tools/webkit/deps.py", *argv]).returncode

@@ -133,7 +133,7 @@ pub(super) struct InstalledApps {
     /// user heap never frees them anyway, so each distinct string is leaked
     /// once and reused across refreshes.
     interned: Vec<&'static str>,
-    /// The verdict of [`InstalledApps::stored_agrees`] for a tool row, by
+    /// The verdict of [`InstalledApps::stored_agrees`] for a row, by
     /// `(system_name, version key)`: a package's files change with its
     /// digest, so the manifest is read once per version, and a refusal is
     /// printed once instead of on every `Launch` and `ListApps`. An
@@ -160,14 +160,15 @@ impl InstalledApps {
         }
     }
 
-    /// Whether a tool row's stored manifest still says what the row does and
-    /// the tool may be started (`pkgstore::toolgate::stored_loadable`, the
-    /// decision `pkgd` loads the label's rules by). Not a tool row: always.
-    /// An unreadable manifest fails closed, as `pkgd`'s reconciliation does.
+    /// Whether a row's stored manifest still lets the app start: it names
+    /// this kernel's CPU (`lazypkg::arch::check`, the refusal `pkgd`'s
+    /// reconciliation makes for a volume moved to another CPU), and for a
+    /// tool row it still says what the row does and the tool may be started
+    /// (`pkgstore::toolgate::stored_loadable`). An unreadable manifest fails
+    /// closed for a tool row, as `pkgd`'s reconciliation does; any other row
+    /// stays listed (the kernel's ELF check still refuses a foreign program).
     fn stored_agrees(&mut self, row: &pkgd::Installed) -> bool {
-        if !pkgstore::toolgate::is_tool_kind(&row.kind) {
-            return true;
-        }
+        let tool = pkgstore::toolgate::is_tool_kind(&row.kind);
         let core = row.origin == pkgd::ORIGIN_CORE;
         let key = verdicts::version_key(&row.digest, &row.kind, row.machine_wide, core);
         match self.verdicts.get(&row.system_name, &key) {
@@ -176,9 +177,16 @@ impl InstalledApps {
             None => {}
         }
         let Some(manifest) = stored_manifest(&row.install_dir) else {
-            return false;
+            return !tool;
         };
-        match pkgstore::toolgate::stored_loadable(&row.kind, &manifest, row.machine_wide, core) {
+        let verdict = lazypkg::arch::check(&manifest, lazypkg::arch::RUNNING).and_then(|()| {
+            if !tool {
+                return Ok(());
+            }
+            pkgstore::toolgate::stored_loadable(&row.kind, &manifest, row.machine_wide, core)
+                .map_err(String::from)
+        });
+        match verdict {
             Ok(()) => {
                 self.verdicts
                     .remember(&row.system_name, &key, Verdict::Agreed);

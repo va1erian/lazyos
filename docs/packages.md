@@ -294,7 +294,8 @@ files   = ["write:$HOME/.apps/org.lazy.web"]
   pre-check) refuses a package for another CPU than the running kernel's
   with a problem that names both ("the package is built for aarch64 and
   this system runs x86_64"), and at boot leaves an installed one of another
-  CPU unloaded (`RECONCILE:FAIL`). Every package this tree builds names it:
+  CPU unloaded (`RECONCILE:FAIL`), and `init` neither lists nor starts it
+  (`APPS:REFUSE`). Every package this tree builds names it:
   the checked-in trees say `x86_64` and the image build stamps the CPU it
   builds for (`LAZYOS_ARCH`). Absent means `x86_64`, only because the
   outside LazyRAD packager does not write it yet.
