@@ -4,7 +4,7 @@
 //! bookkeeping is the x86-64 backend's, over that counter, except that a
 //! late period is caught up rather than forgiven ([`advance`]).
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The tick period in nanoseconds (100 Hz), which is also cycles per tick.
 const PERIOD_NS: u64 = 10_000_000;
@@ -17,6 +17,10 @@ static CYCLES_PER_TICK: AtomicU64 = AtomicU64::new(0);
 static LAST: AtomicU64 = AtomicU64::new(0);
 /// Periods caught up beyond one per entry since boot.
 static MISSED: AtomicU64 = AtomicU64::new(0);
+/// A period that came due before a [`resync`]: still owed to the tick, as a
+/// CPU's timer interrupt, once raised, stays pending however the counter is
+/// re-anchored.
+static LATCHED: AtomicBool = AtomicBool::new(false);
 /// The largest [`monotonic_ns`] handed out, so it never goes back.
 static LAST_NS: AtomicU64 = AtomicU64::new(0);
 
@@ -65,6 +69,7 @@ pub fn set_rate(cycles_per_tick: u64) {
 
 /// Tick periods since the previous timer entry (at least 1).
 pub fn periods_since_last() -> u64 {
+    LATCHED.store(false, Ordering::Relaxed);
     let now = cycles();
     let last = LAST.load(Ordering::Relaxed);
     let (periods, stamp) = advance(last, now, CYCLES_PER_TICK.load(Ordering::Relaxed));
@@ -77,12 +82,20 @@ pub fn periods_since_last() -> u64 {
 
 /// Whether a tick period has passed since the last boundary taken.
 pub(super) fn period_due() -> bool {
+    LATCHED.load(Ordering::Relaxed) || period_elapsed()
+}
+
+/// Whether the counter has run a whole period past the last boundary.
+fn period_elapsed() -> bool {
     let per_tick = CYCLES_PER_TICK.load(Ordering::Relaxed);
     per_tick != 0 && cycles().wrapping_sub(LAST.load(Ordering::Relaxed)) >= per_tick
 }
 
 /// Nanoseconds until the next tick boundary (0 when one is due).
 pub(super) fn until_next_tick() -> u64 {
+    if LATCHED.load(Ordering::Relaxed) {
+        return 0;
+    }
     let per_tick = CYCLES_PER_TICK.load(Ordering::Relaxed).max(1);
     let elapsed = cycles().wrapping_sub(LAST.load(Ordering::Relaxed));
     per_tick.saturating_sub(elapsed)
@@ -137,6 +150,9 @@ pub fn resolution_ns() -> u64 {
 
 /// Re-anchor the clock after a stretch without ticks.
 pub fn resync() {
+    if period_elapsed() {
+        LATCHED.store(true, Ordering::Relaxed);
+    }
     LAST.store(cycles(), Ordering::Relaxed);
 }
 

@@ -1380,15 +1380,18 @@ suite running on it in Node.
   `tools/wasm/host/` (Node 22 or newer), parsing the same `TEST:` lines
   as `tools/test/run.py` (shared in `tools/test/protocol.py`). A case
   that stops the kernel is a FAIL and a fresh Worker resumes after it.
-  CI: `.github/workflows/wasm.yml`. Result: **696 pass, 0 fail, 1137
-  skipped**, of 1833 cases (x86-64 runs 1978; the rest are x86-only).
+  CI: `.github/workflows/wasm.yml`. Result: **700 pass, 0 fail, 1133
+  skipped**, of 1833 cases (x86-64 runs 1981; the rest are x86-only).
+  Some of the passes are vacuous: a case whose device is absent (PCI,
+  the Bochs display, a disk controller) returns early, as on a PC
+  without it.
 - **What is skipped, and why.** `kernel/src/tests/wasm_skip.txt` names
   each case with a reason, and the kernel prints
   `TEST:<name>:SKIP:<reason>` instead of running it:
 
   | Reason | Cases | What it waits for |
   |---|---|---|
-  | `trusted` | 546 | the case hands the syscall surface kernel buffers; a `tests::UserBuf` would let it run |
+  | `trusted` | 543 | the case hands the syscall surface kernel buffers; 523 of them also need one of the reasons below (the line names it), 13 fail for the pointers alone, and 7 would pass only because their device is absent |
   | `fork` | 359 | aliased mappings, or the copy-per-mapper model (WA2) |
   | `threads` | 75 | a switch to another task: a Worker per task (WA2) |
   | `linux-abi` | 65 | a WebAssembly ABI backend for the Linux personality (WA2) |
@@ -1396,16 +1399,18 @@ suite running on it in Node.
   | `device` | 18 | PC hardware (PCI, ATA, i8042, IRQ lines) |
   | `disk` | 8 | a file system on a disk |
   | `native-abi`, `tables`, `heap` | 5 | the native ABI backend; page-table and heap frames, which x86-64 counts and this backend does not have |
-  | `gap` | 1 | `irqwin_closed_outside_syscall`: the window takes no tick in its 1.5 ms syscall here, not yet understood |
 
   The trusted-pointer mode is off on wasm32
   (`user_ptr::set_trust_kernel_pointers` cannot turn it on), so a
   trusted case that ran would get the fault a program would. The x86-64
-  run owns the `trusted` lines: it fails when a case prints
-  `INFO:trusted=` and is not listed (`tools/test/run.py`), and notes a
-  listed one that used no trusted pointer. The WebAssembly run owns the
-  rest: a line naming no case fails it. No case was converted to
-  `UserBuf` in this stage; what made 38 more cases pass was the suite's
+  run owns the `trusted` lines: with `--wasm-skips` (the default
+  machine's CI leg) it fails when a case prints `INFO:trusted=` and is
+  not listed (`tools/test/run.py`), and notes a listed one that used no
+  trusted pointer. Other machines are not held to it: a device can change
+  which cases reach their buffers. The WebAssembly run owns the
+  rest: a line naming no case fails it. Three cases were converted to
+  `UserBuf` (`chmod_*`: the path is user memory); what made 38 more
+  cases pass was the suite's
   helpers that touched a case's scratch user pages through raw pointers
   (the Messenger, registry, topics, label, credentials, sysinfo,
   endpoint and wait-set suites), which now go through `user_ptr`
@@ -1418,7 +1423,9 @@ suite running on it in Node.
   (`arch::layout::kernel_address`, test-only). The cases that spin for a
   tick with interrupts on take it through
   `tests::suite::spin_for_interrupt` (a spin on a CPU, a sleep to the
-  tick on a Worker). `execmem`'s cases that run their x86 program
+  tick on a Worker). A period that came due before `time::resync` stays
+  owed to the tick, as a raised timer interrupt stays pending on a CPU
+  (`irqwin_closed_outside_syscall` found it). `execmem`'s cases that run their x86 program
   (`B8 imm32 C3`) are gated to x86-64; the rest run everywhere.
 - **Contract cases for the capabilities.** `arch_caps_aliased_mappings`
   (and a 20,000-round soak): with aliased mappings a word written through
@@ -1441,8 +1448,11 @@ suite running on it in Node.
   the same sizes and addresses, and identical `.text`, `.rodata` and
   `.data`, before and after.
 
-Left after WA1b: the 546 `trusted` cases to convert to `UserBuf` (the
-largest users are the Linux suites, which also need `linux-abi`);
+Also not done in WA1b: `HOST_THREADS` is true but there is one Worker,
+so `exec::switch` panics (the 75 `threads` cases); the run has no
+second CPU. Left: the 543 `trusted` cases to convert to `UserBuf` (13
+need only that; the largest users are the Linux suites, which also need
+`linux-abi`);
 `check_targets.py --casts` still counts 294 casts, none of which the
 WebAssembly run showed to matter; the per-program memories of 5.2, a
 Worker per task, the ABI backends and booting userspace (WA2).

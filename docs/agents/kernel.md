@@ -91,10 +91,10 @@ seam reports), never an entry's bits, and hands a syscall real user memory
 (`tests::UserBuf`) rather than a kernel buffer: a case that passes a kernel
 buffer relies on the trusted-pointer mode, which exists only where kernel
 and user memory are one address space, and the run reports it as
-`TEST:<name>:INFO:trusted=<n>` (546 cases that WebAssembly also runs do
+`TEST:<name>:INFO:trusted=<n>` (543 cases that WebAssembly also runs do
 today, and one x86-64 case; the contract suites none). Such a case must be
-listed as `trusted` in `kernel/src/tests/wasm_skip.txt` (the run fails
-otherwise); a case that reads or writes its scratch user pages does it with
+listed as `trusted` in `kernel/src/tests/wasm_skip.txt` (`tools/test/run.py
+--wasm-skips`, which CI's default leg passes, fails otherwise); a case that reads or writes its scratch user pages does it with
 `tests::{poke, peek}`, through `user_ptr`, never a raw pointer.
 
 ## The suite on WebAssembly
@@ -116,10 +116,9 @@ and a fresh Worker resumes at the next case. A case the backend cannot run
 yet is listed in `kernel/src/tests/wasm_skip.txt` as `<name> <reason>
 <why>` and prints `TEST:<name>:SKIP:<reason>`; the runner prints the
 counts per reason and fails on any FAIL or on a line naming no case.
-Today 696 cases pass and 1137 are skipped: 546 `trusted`, 359 `fork`,
-75 `threads`, 65 `linux-abi`, 60 `program`, and 32 more (PC hardware,
-a disk, the native ABI, x86-64's page-table and heap accounting, and one
-`gap` not yet understood). A neutral change that breaks a passing case there
+Today 700 cases pass and 1133 are skipped: 543 `trusted`, 359 `fork`,
+75 `threads`, 65 `linux-abi`, 60 `program`, and 31 more (PC hardware,
+a disk, the native ABI, x86-64's page-table and heap accounting). A neutral change that breaks a passing case there
 fails `.github/workflows/wasm.yml`. `LAZYOS_ARCH=wasm32` (and
 `run_demo.py --arch wasm32`) builds no image yet: booting userspace is
 WA2.

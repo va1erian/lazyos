@@ -35,9 +35,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The default machine: IDE disk, no NIC.
+          # The default machine: IDE disk, no NIC. It also holds the
+          # WebAssembly skip list's `trusted` lines to the cases that use
+          # trusted pointers (tools/test/protocol.py, stage WA1b).
           - name: default
-            args: ""
+            args: "--wasm-skips"
           # A legacy virtio-net function enables the end-to-end device
           # interrupt test (dev_irq_real_device_end_to_end); issue #283.
           - name: virtio-net

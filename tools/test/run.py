@@ -292,6 +292,12 @@ def main() -> int:
         "docs/smp-plan.md, and the S6 page-table soak at forty million operations)",
     )
     parser.add_argument(
+        "--wasm-skips",
+        action="store_true",
+        help="fail on a trusted-pointer case kernel/src/tests/wasm_skip.txt does not list as "
+        "`trusted` (CI's default-machine leg: devices change which cases reach their buffers)",
+    )
+    parser.add_argument(
         "--chaos-seed",
         metavar="N",
         help="build with LAZYOS_CHAOS_SEED=N: preemption points reschedule at seeded random "
@@ -472,7 +478,7 @@ def main() -> int:
         return 1
     if failed:
         return 1
-    if trusted_gap(payload):
+    if args.wasm_skips and trusted_gap(payload):
         return 1
     if payload["required_skipped"]:
         print(

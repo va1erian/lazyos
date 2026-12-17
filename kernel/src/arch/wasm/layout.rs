@@ -84,7 +84,7 @@ pub fn kernel_address(ptr: *const u8) -> u64 {
 #[inline]
 pub fn offset_of(va: u64) -> Option<usize> {
     let offset = va.checked_sub(KERNEL_BASE)?;
-    (offset < MEMORY_BYTES).then(|| offset as usize)
+    (offset < MEMORY_BYTES).then_some(offset as usize)
 }
 
 /// Nothing to check: the kernel's own space maps nothing (`aspace`).
