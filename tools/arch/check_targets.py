@@ -16,7 +16,8 @@ Checked, on `aarch64-unknown-none` and `wasm32-unknown-unknown`:
 
     kernel          the default build, the SMP build (`LAZYOS_SMP=1`) and
                     the suite's build (`LAZYOS_TESTS=1`)
-    lazyos-sys      the native syscall library (`raw/none.rs`)
+    lazyos-sys      the native syscall library (`raw/none.rs` on aarch64,
+                    `raw/wasm32.rs` on wasm32)
 
 A check fails on an error, and on a warning in the kernel other than dead
 code: neither backend has a program to call the kernel yet
