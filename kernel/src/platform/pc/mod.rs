@@ -4,8 +4,10 @@
 
 pub mod acpi_sleep;
 pub mod acpi_tables;
+pub mod bus;
 pub mod irq;
 pub mod pic;
+pub mod pio;
 pub mod pit;
 pub mod power;
 pub mod raw_serial;

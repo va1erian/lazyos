@@ -1,17 +1,14 @@
 //! PCI configuration-space access (issue #100; upgraded for #239).
 //!
-//! Legacy config mechanism 1 (0xCF8/0xCFC) is available on every x86 machine
-//! LazyOS boots on, so there is no MMCONFIG support yet. On top of the raw
-//! read/write primitives this exposes what the device core needs: per-function
+//! The machine reaches configuration space through `platform::bus` (on the
+//! PC, mechanism 1 for the first 256 bytes and ECAM beyond). On top of its
+//! dword read and write this exposes what the device core needs: per-function
 //! enumeration, BAR decoding with the write-ones size probe (32- and 64-bit),
 //! command-register control (memory/I/O decode, bus mastering), a bounded
 //! capability-list walk, and the legacy interrupt-line read.
 
 use super::{Bar, BarKind};
-use crate::arch::io::{inl, outl};
-
-const CONFIG_ADDRESS: u16 = 0xCF8;
-const CONFIG_DATA: u16 = 0xCFC;
+use crate::platform::bus;
 
 /// Vendor id shared by all virtio devices.
 pub const VIRTIO_VENDOR: u16 = 0x1AF4;
@@ -58,25 +55,9 @@ pub struct Function {
     pub id: u16,
 }
 
-/// Config mechanism 1 address: enable bit, bus/device/function, register.
-fn config_address(address: Address, offset: u8) -> u32 {
-    0x8000_0000
-        | (u32::from(address.bus) << 16)
-        | (u32::from(address.device) << 11)
-        | (u32::from(address.function) << 8)
-        | u32::from(offset & 0xFC)
-}
-
 /// Read a 32-bit configuration register.
 pub fn read32(address: Address, offset: u8) -> u32 {
-    let register = config_address(address, offset);
-    // Safety: the documented PCI configuration mechanism 1 sequence — write
-    // the address register, then read the data register it latches to. Port
-    // I/O carries no Rust aliasing hazard (see `arch::io`).
-    unsafe {
-        outl(CONFIG_ADDRESS, register);
-        inl(CONFIG_DATA)
-    }
+    bus::cfg_read(address, u16::from(offset))
 }
 
 /// Read a 16-bit configuration register (the containing dword is shifted).
@@ -93,13 +74,7 @@ pub fn read8(address: Address, offset: u8) -> u8 {
 
 /// Write a 32-bit configuration register.
 pub fn write32(address: Address, offset: u8, value: u32) {
-    let register = config_address(address, offset);
-    // Safety: same mechanism-1 sequence as `read32`, writing the latched data
-    // register. The caller owns the protocol meaning of the write.
-    unsafe {
-        outl(CONFIG_ADDRESS, register);
-        outl(CONFIG_DATA, value);
-    }
+    bus::cfg_write(address, u16::from(offset), value)
 }
 
 /// Write a 16-bit configuration register via a dword read-modify-write.

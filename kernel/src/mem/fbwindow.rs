@@ -2,7 +2,7 @@
 //! (docs/hidpi-plan.md D1), made of 4 KiB pages so it can be write-combining.
 //!
 //! The firmware's framebuffer comes mapped by the bootloader with 4 KiB
-//! leaves, which `wc::map_write_combining` retypes at boot. A mode switch
+//! leaves, which `arch::aspace::write_combine` retypes at boot. A mode switch
 //! (`display::modeset`) used to reach the new, larger framebuffer through
 //! the physical-memory map instead: large pages shared with all of RAM, which
 //! can never be made write-combining, so a switched mode lost WC. The new
@@ -44,7 +44,7 @@ pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
             Prot::KERNEL_DATA,
             Kind::Anon,
         );
-        match super::wc::leaf(va) {
+        match crate::arch::aspace::leaf_4k(va) {
             Ok(entry) => {
                 // SAFETY: a present 4 KiB leaf of the window (only this module
                 // maps it); it is pointed at a page of the same framebuffer.

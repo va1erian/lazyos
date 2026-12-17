@@ -15,7 +15,7 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use crate::arch::io::{inb, outb};
+use crate::platform::pio::{inb, outb};
 
 const DATA: u16 = 0x60;
 const STATUS_COMMAND: u16 = 0x64;

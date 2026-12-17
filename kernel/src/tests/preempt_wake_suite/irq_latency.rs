@@ -10,9 +10,9 @@
 //! tick); now the interrupt return hands it the CPU at once.
 
 use super::*;
-use crate::arch::io::{inb, outb};
 use crate::dev::irq;
 use crate::platform::irq as chip;
+use crate::platform::pio::{inb, outb};
 
 const COM1: u16 = 0x3F8;
 const IER: u16 = COM1 + 1;

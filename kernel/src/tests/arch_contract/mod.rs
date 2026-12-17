@@ -1,11 +1,13 @@
 //! The contract every `arch` backend must meet (`docs/arch-abstraction-plan.md`,
 //! section 4): one file per seam, each with its correctness cases and a soak.
 //! The cases call only the seams; the one backend dependency is the trap
-//! round trip's ring-3 program, which is machine code (`tests::x86`).
+//! round trip's ring-3 program, which is machine code (`tests::x86`), and
+//! the PC's ECAM comparison, run from this table (`tests::x86::pci_ecam`).
 
 mod abi;
 mod aspace;
 mod aspace_map;
+mod bus;
 mod cpu;
 mod intc;
 mod irq;
@@ -40,6 +42,21 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("arch_intc_out_of_range", intc::out_of_range),
     ("arch_intc_msi_message", intc::msi_message),
     ("arch_intc_soak", intc::soak),
+    ("arch_bus_identity_reads_back", bus::identity_reads_back),
+    (
+        "arch_bus_write_past_space_is_dropped",
+        bus::write_past_space_is_dropped,
+    ),
+    ("arch_bus_extended_space", bus::extended_space),
+    ("arch_bus_soak", bus::soak),
+    // The PC's ECAM against its mechanism 1 (backend mechanisms, `tests::x86`).
+    #[cfg(target_arch = "x86_64")]
+    (
+        "pci_ecam_matches_mechanism_1",
+        super::x86::pci_ecam::ecam_matches_mechanism_1,
+    ),
+    #[cfg(target_arch = "x86_64")]
+    ("pci_ecam_soak", super::x86::pci_ecam::ecam_soak),
     ("arch_cpu_local_is_area_of_id", cpu::local_is_area_of_id),
     ("arch_cpu_hw_random", cpu::hw_random),
     (

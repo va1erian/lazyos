@@ -12,8 +12,8 @@
 
 use bootloader_api::info::{FrameBufferInfo, PixelFormat};
 
-use crate::arch::io::{inw, outw};
 use crate::dev::pci;
+use crate::platform::pio::{inw, outw};
 
 const VENDOR: u16 = 0x1234;
 const DEVICE: u16 = 0x1111;

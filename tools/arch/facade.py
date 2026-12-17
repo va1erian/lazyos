@@ -40,7 +40,9 @@ ARCH_SEAMS = frozenset({
 # `platform/mod.rs`'s backend (`window_poll`, `tick_poll`, `wall_clock`,
 # `set_wall_clock`), which this rule does not match.
 PLATFORM_SEAMS = frozenset({
+    "bus",  # S11 PCI configuration access
     "irq",  # S10 interrupt controller
+    "pio",  # S11 port I/O
     "power",  # A6 reset and power-off
 })
 
@@ -55,7 +57,7 @@ ARCH_MODULES = frozenset({
     "trap",
 })
 PLATFORM_MODULES = frozenset({
-    "acpi_sleep", "acpi_tables", "irq", "pic", "pit", "power", "raw_serial",
+    "acpi_sleep", "acpi_tables", "bus", "irq", "pic", "pio", "pit", "power", "raw_serial",
     "refclock", "rtc",
 })
 

@@ -10,8 +10,10 @@
 //! table costs the HPET, not the FADT's PM timer.
 //!
 //! * [`Platform::discover`] walks RSDP -> XSDT (or RSDT) -> FADT, MADT, HPET,
-//!   and validates the DSDT the FADT names, so a later `\_S5` scan has it.
-//! * [`fadt`], [`madt`] and [`hpet`] decode the fields the kernel uses.
+//!   MCFG, and validates the DSDT the FADT names, so a later `\_S5` scan
+//!   has it.
+//! * [`fadt`], [`madt`], [`hpet`] and [`mcfg`] decode the fields the kernel
+//!   uses.
 //! * [`s5`] finds the `\_S5` sleep type and computes the soft-off writes.
 //!
 //! Pure `no_std` logic with host tests; nothing here touches hardware.
@@ -28,6 +30,7 @@ pub mod gas;
 pub mod hpet;
 pub mod list;
 pub mod madt;
+pub mod mcfg;
 pub mod s5;
 pub mod sdt;
 #[cfg(test)]
@@ -37,6 +40,7 @@ pub use fadt::{Fadt, PmTimer, ResetReg};
 pub use gas::{AddressSpace, Gas};
 pub use hpet::Hpet;
 pub use madt::Madt;
+pub use mcfg::Mcfg;
 pub use s5::SleepType;
 pub use sdt::{Rsdp, Sdt};
 
@@ -106,6 +110,8 @@ pub struct Platform {
     pub fadt: Result<Fadt, Error>,
     pub madt: Result<Madt, Error>,
     pub hpet: Result<Hpet, Error>,
+    /// PCI Express enhanced configuration space (ECAM) windows.
+    pub mcfg: Result<Mcfg, Error>,
     /// The DSDT the FADT names, header and checksum validated (for a later
     /// bounded `\_S5` scan). `NotFound` when the FADT is missing or names none.
     pub dsdt: Result<Sdt, Error>,
@@ -124,6 +130,7 @@ impl Platform {
             fadt: Err(Error::NotFound),
             madt: Err(Error::NotFound),
             hpet: Err(Error::NotFound),
+            mcfg: Err(Error::NotFound),
             dsdt: Err(Error::NotFound),
         };
         for index in 0..root.entries {
@@ -153,6 +160,7 @@ impl Platform {
             b"FACP" => keep_first(&mut self.fadt, || Fadt::parse(mem, addr)),
             b"APIC" => keep_first(&mut self.madt, || Madt::parse(mem, addr)),
             b"HPET" => keep_first(&mut self.hpet, || Hpet::parse(mem, addr)),
+            b"MCFG" => keep_first(&mut self.mcfg, || Mcfg::parse(mem, addr)),
             _ => {}
         }
     }

@@ -386,5 +386,5 @@ fn debug_exit(success: bool) {
     let code: u32 = if success { 0x10 } else { 0x11 };
     // SAFETY: port 0xf4 is the isa-debug-exit device's register when present
     // and unclaimed otherwise; writing to it has no effect beyond ending the VM.
-    unsafe { crate::arch::io::outl(ISA_DEBUG_EXIT_PORT, code) };
+    unsafe { crate::platform::pio::outl(ISA_DEBUG_EXIT_PORT, code) };
 }

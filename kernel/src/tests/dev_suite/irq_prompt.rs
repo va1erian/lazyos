@@ -12,10 +12,10 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use super::fixture::*;
 use super::*;
-use crate::arch::io::{inb, outb};
 use crate::dev::claims::CLAIMS;
 use crate::dev::irq;
 use crate::dev::syscall::*;
+use crate::platform::pio::{inb, outb};
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind, WakeReason};
 

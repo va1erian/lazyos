@@ -7,8 +7,8 @@
 //! path is the hardware one, not a stub.
 
 use super::*;
-use crate::arch::io::{inb, outb};
 use crate::input::ps2::{self, Byte, Fifo, Port, FIFO_CAP};
+use crate::platform::pio::{inb, outb};
 
 /// i8042 command: put the next data byte in the output buffer as keyboard
 /// (0xD2) or auxiliary-device (0xD3) data.

@@ -44,6 +44,9 @@ pub const FADT: u64 = 0x7FF0_3000;
 pub const MADT: u64 = 0x7FF0_4000;
 pub const HPET: u64 = 0x7FF0_5000;
 pub const DSDT: u64 = 0x7FF0_6000;
+pub const MCFG: u64 = 0x7FF0_7000;
+/// The synthetic MCFG's ECAM window: segment 0, buses 0..=63.
+pub const ECAM: u64 = 0xC000_0000;
 
 /// A sealed table: the 36-byte header with `signature` and `revision`, then
 /// `body`.
@@ -144,6 +147,17 @@ pub fn modern_hpet() -> Vec<u8> {
     table(b"HPET", 1, &body)
 }
 
+/// An MCFG with the given allocation entries `(base, segment, start, end)`.
+pub fn mcfg(entries: &[(u64, u16, u8, u8)]) -> Vec<u8> {
+    let mut body = std::vec![0u8; 8];
+    for &(base, segment, start, end) in entries {
+        body.extend_from_slice(&base.to_le_bytes());
+        body.extend_from_slice(&segment.to_le_bytes());
+        body.extend_from_slice(&[start, end, 0, 0, 0, 0]);
+    }
+    table(b"MCFG", 1, &body)
+}
+
 /// An ACPI 2.0 RSDP naming `xsdt` and `rsdt`.
 pub fn rsdp(rsdt: u32, xsdt: u64) -> Vec<u8> {
     let mut data = std::vec![0u8; 36];
@@ -179,12 +193,13 @@ pub fn synthetic_modern() -> Image {
         rsdp: RSDP,
         segments: std::vec![
             (RSDP, rsdp(RSDT as u32, XSDT)),
-            (XSDT, root(b"XSDT", &[FADT, MADT, HPET])),
+            (XSDT, root(b"XSDT", &[FADT, MADT, HPET, MCFG])),
             (RSDT, root(b"RSDT", &[FADT])),
             (FADT, modern_fadt()),
             (MADT, modern_madt()),
             (HPET, modern_hpet()),
             (DSDT, table(b"DSDT", 2, &dsdt)),
+            (MCFG, mcfg(&[(ECAM, 0, 0, 63)])),
         ],
     }
 }

@@ -28,7 +28,7 @@
 
 use super::iowait::{self, Expect};
 use super::{BlockDevice, BlockError, Wait, SECTOR_SIZE};
-use crate::arch::io::{inb, insw_bytes, inw, outb};
+use crate::platform::pio::{inb, insw_bytes, inw, outb};
 use crate::task::relax::YieldMutex;
 use core::sync::atomic::{AtomicU64, Ordering};
 

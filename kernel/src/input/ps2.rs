@@ -29,7 +29,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use spin::Mutex;
 
-use crate::arch::io::inb;
+use crate::platform::pio::inb;
 
 /// Bytes the software FIFO retains. A power of two so the wrap is a mask.
 pub const FIFO_CAP: usize = 1024;

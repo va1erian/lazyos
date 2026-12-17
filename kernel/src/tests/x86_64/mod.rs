@@ -12,6 +12,7 @@ pub(super) mod avx_state;
 pub(super) mod exception_frame;
 pub(super) mod fpu_state;
 pub(super) mod gs_suite;
+pub(super) mod pci_ecam;
 pub(super) mod power_acpi;
 pub(super) mod signal_fpstate;
 pub(super) mod signal_frame;

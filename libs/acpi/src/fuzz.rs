@@ -163,6 +163,14 @@ fn decoded(data: &[u8]) -> bool {
         check_sealed(&image, hpet.table.phys, hpet.table.length);
         assert!(hpet.address % crate::hpet::BLOCK_LEN == 0);
     }
+    if let Ok(mcfg) = &platform.mcfg {
+        check_sealed(&image, mcfg.table.phys, mcfg.table.length);
+        for segment in mcfg.segments.as_slice() {
+            assert!(segment.start_bus <= segment.end_bus);
+            assert!(segment.base != 0 && segment.base.is_multiple_of(crate::mcfg::BUS_SPAN));
+            assert!(segment.bus_base(segment.end_bus).is_some());
+        }
+    }
     if let Ok(dsdt) = &platform.dsdt {
         assert_eq!(&dsdt.signature, b"DSDT");
         check_sealed(&image, dsdt.phys, dsdt.length);

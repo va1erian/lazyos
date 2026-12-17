@@ -152,7 +152,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     limits::init_for_machine(mem::usable_ram(), display::screen_bytes());
     boot_phase!("mem_ready");
     // Firmware usually leaves the framebuffer uncached: make it write-combining
-    // (bare metal only, see `mem::wc::under_hypervisor`).
+    // (bare metal only, see `mem::wc::apply_policy`).
     if let Some((fb_base, fb_len)) = console::framebuffer_span() {
         mem::wc::apply_policy(fb_base, fb_len);
     }

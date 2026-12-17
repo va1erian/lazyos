@@ -37,6 +37,12 @@ pub fn id() -> u32 {
 pub fn report_clock() {
     super::cpufreq::report_boot();
 }
+
+/// Whether the kernel runs under a hypervisor, which announces itself
+/// (x86-64: CPUID.1:ECX bit 31).
+pub fn under_hypervisor() -> bool {
+    core::arch::x86_64::__cpuid(1).ecx & (1 << 31) != 0
+}
 use core::arch::x86_64::{__cpuid, __cpuid_count};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr4, Cr4Flags};
