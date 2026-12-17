@@ -337,7 +337,7 @@ of A0 to A5):
 | `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 | 199 | 197 | 196 |
 | `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 | 40 | 21 | 19 |
 | `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 | 91 | 91 | 91 |
-| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 | 11 | 11 | 7 |
+| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, and `leaf_slot_for_test` until A9 deleted it) | 0 | 0 | 0 | 11 | 11 | 11 | 7 |
 | `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 | 6 | 6 | 6 |
 | `facade` | A backend module reached through the facade (`arch::msr`, `platform::pit`, `use crate::arch::{lapic, ..}`); kernel only | not counted | not counted | not counted | not counted | not counted | not counted | not counted |
 | | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **462** in 206 files | **409** in 197 files | **387** in 195 files |

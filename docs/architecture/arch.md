@@ -15,17 +15,18 @@ seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
 `arch::trap::syscall`), `arch::exec`, `arch::fpu`, `arch::tls`,
 `arch::psabi`, `arch::timer`, the address space under `mem` and
 `arch::aspace`), never through an x86 instruction or a backend module such
-as `arch::lapic`; the modules without a seam yet are still reachable as
-`crate::arch::<module>`, and the leak lint's `facade` rule counts every
-such use. Since A6 the timers (`arch::timer`), the PAT
+as `arch::lapic`. The backend's other modules are still reachable as
+`crate::arch::<module>` from the backend and from `kernel/src/tests/x86_64/`;
+the leak lint's `facade` rule fails any other use, and since A9 a
+neutral file that needs one does not build for another target. Since A6 the timers (`arch::timer`), the PAT
 (`arch::aspace::write_combine`) and the clock reading of the perf build
 (`arch::cpu::clock_interval`) have theirs; since A7 the CPUs do
 (`arch::smp`: count, start, IPIs, stop; its x86 mechanism is the backend's
 `arch::mp`, with `percpu`, `nmi`, `gdt` and `lapic` behind it), the
 `syscall` gate is `arch::trap::syscall` and `pagewalk` reads the
 backend's own walk. The fault probes only the suite uses (`fault`,
-`fault_report`, `fault_storm`, `probe`) get theirs in WA1, when the
-suite splits. The board around the CPU has the
+`fault_report`, `fault_storm`, `probe`) need no seam: since A9 the cases
+that use them are in `kernel/src/tests/x86_64/`. The board around the CPU has the
 same shape: `kernel/src/platform/mod.rs` re-exports
 `kernel/src/platform/pc/`, whose seams are `platform::irq` (the interrupt
 controller), `platform::pio` (port I/O), `platform::bus` (PCI
