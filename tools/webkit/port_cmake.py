@@ -57,8 +57,19 @@ def size_flags() -> str:
 
 
 def simd_flags() -> str:
-    """simdutf's AVX paths need `evex512` and LazyOS enables no AVX state (tools/jsc/webkit.py)."""
-    return " ".join(f"-DSIMDUTF_IMPLEMENTATION_{n}=0" for n in ("ICELAKE", "HASWELL", "WESTMERE"))
+    """simdutf's portable implementation only (`toolenv.simdutf_flags`)."""
+    return toolenv.simdutf_flags()
+
+
+#: A portable target (the target table's `portable`) runs JavaScriptCore's C
+#: loop: OptionsLazyOS.cmake turns the JIT on, which needs a JIT backend for the CPU.
+PORTABLE_JS = {"ENABLE_JIT": "OFF", "ENABLE_DFG_JIT": "OFF", "ENABLE_FTL_JIT": "OFF",
+               "ENABLE_C_LOOP": "ON"}
+
+
+def portable_options() -> dict[str, str]:
+    """[`PORTABLE_JS`] on a portable target; nothing on x86-64 (its options stay as they were)."""
+    return dict(PORTABLE_JS) if toolenv.TARGET.portable else {}
 
 
 def options() -> dict[str, str]:
@@ -89,6 +100,7 @@ def options() -> dict[str, str]:
         "LAZYOS_STATIC_LIBRARIES": libs, "LAZYOS_PORT_DIR": str(PORT_DIR),
         # The guest paths of libs/fhs the C++ is compiled with (the sources refuse to build without).
         **fhspaths.WEBKIT_DEFINES,
+        **portable_options(),
     }
 
 

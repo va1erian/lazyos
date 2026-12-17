@@ -83,7 +83,11 @@ Configuration that needed no patch, only a flag (`webkit.py`):
   which the release tarball does not ship.
 * `-DSIMDUTF_IMPLEMENTATION_{ICELAKE,HASWELL,WESTMERE}=0`: simdutf's
   runtime-dispatched AVX paths need clang's `evex512` and LazyOS enables no
-  AVX state; only the portable implementation is compiled.
+  AVX state; only the portable implementation is compiled. A portable row of
+  the target table (`LAZYOS_ARCH`, `build_support/target.rs`) turns off every
+  SIMD kernel (`toolenv.simdutf_flags`) and has no `jsc-jit`: the C loop is
+  its interpreter (the WebKit port turns its JIT off the same way,
+  `port_cmake.portable_options`, and OpenSSL configures with `no-asm`).
 
 The JIT build needs two small source patches (`patches/README.md`): a missing
 include, and AVX that must not be used unless the OS enabled it (LazyOS does

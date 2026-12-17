@@ -62,6 +62,7 @@ jobs:
           python tools/webkit/test_buildkit.py
           python tools/webkit/test_registry.py
           python tools/webkit/test_recipes.py
+          python tools/webkit/test_portable.py
           python tools/webkit/test_paths.py
           python tools/webkit/test_licenses.py
           python tools/webkit/test_attack_judge.py

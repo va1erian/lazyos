@@ -28,9 +28,22 @@ from toolenv import run
 
 # Where the guest looks, from libs/fhs (fhspaths.py); both are compiled into the archives.
 CA_BUNDLE = fhspaths.CA_BUNDLE
-OPENSSL = ["linux-x86_64", "no-shared", "no-tests", "no-docs", "no-apps", "no-dso",
-           "no-engine", "no-afalgeng", "no-ui-console", "no-comp", "enable-ec_nistp_64_gcc_128",
-           "-fPIC", f"--openssldir={fhspaths.OPENSSL_DIR}", "--libdir=lib"]
+
+
+def openssl_config(target) -> list[str]:
+    """OpenSSL's `Configure` arguments for a target table row: its own
+    `openssl` target, and `no-asm` (the C implementations only) on a portable
+    row. A row with no OpenSSL target (wasm32) gets an empty list, which
+    `_openssl` refuses to build."""
+    if target.openssl is None:
+        return []
+    config = [target.openssl, "no-shared", "no-tests", "no-docs", "no-apps", "no-dso",
+              "no-engine", "no-afalgeng", "no-ui-console", "no-comp", "enable-ec_nistp_64_gcc_128",
+              "-fPIC", f"--openssldir={fhspaths.OPENSSL_DIR}", "--libdir=lib"]
+    return [*config, "no-asm"] if target.portable else config
+
+
+OPENSSL = openssl_config(toolenv.TARGET)
 NGHTTP2 = {"ENABLE_LIB_ONLY": "ON", "BUILD_STATIC_LIBS": "ON",
            "ENABLE_APP": "OFF", "ENABLE_HPACK_TOOLS": "OFF", "ENABLE_EXAMPLES": "OFF",
            "ENABLE_DOC": "OFF", "BUILD_TESTING": "OFF"}
@@ -46,6 +59,9 @@ CURL = {"BUILD_CURL_EXE": "OFF", "BUILD_SHARED_LIBS": "OFF", "BUILD_STATIC_LIBS"
 
 
 def _openssl(tree: Path, jobs: int) -> None:
+    if not OPENSSL:
+        raise toolenv.BuildError(f"openssl: the target table names no OpenSSL target for "
+                                 f"{toolenv.TARGET.name}")
     build = wkpins.BUILD / "openssl"
     shutil.rmtree(build, ignore_errors=True)
     build.mkdir(parents=True)

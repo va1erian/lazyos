@@ -28,6 +28,21 @@ import lazyos_target  # noqa: E402  (tools/lazyos_target.py, on the path zig.py 
 #: The target table's row the guest code is built for (`LAZYOS_ARCH`).
 TARGET = lazyos_target.current()
 
+#: simdutf's x86 kernels (AVX-512, AVX2, SSE4.2). They are runtime-dispatched
+#: on CPUID and need clang's `evex512`; LazyOS enables no AVX state
+#: (docs/tls-plan.md 8), so x86-64 builds only the portable implementation.
+SIMDUTF_X86 = ("ICELAKE", "HASWELL", "WESTMERE")
+#: Every SIMD kernel simdutf has: a portable target (`portable = true` in the
+#: target table) builds none of them, only its scalar fallback.
+SIMDUTF_ALL = (*SIMDUTF_X86, "ARM64", "PPC64", "RVV", "LSX", "LASX")
+
+
+def simdutf_flags(target: lazyos_target.Target = TARGET) -> str:
+    """The `-D` flags that leave simdutf (in WebKit's WTF) its fallback only."""
+    names = SIMDUTF_ALL if target.portable else SIMDUTF_X86
+    return " ".join(f"-DSIMDUTF_IMPLEMENTATION_{name}=0" for name in names)
+
+
 #: Common code generation flags; `-w` because upstream's warnings are upstream's.
 CODEGEN = ["-O2", "-fPIC", "-w", "-ffunction-sections", "-fdata-sections", "-g0"]
 LINK = ["-static-pie", "-Wl,--gc-sections"]

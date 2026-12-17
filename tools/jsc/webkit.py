@@ -47,7 +47,12 @@ OPTIONS = {
 
 
 def options(jit: bool) -> dict[str, str]:
-    """The CMake options of one configuration (`JIT` on means no C-loop)."""
+    """The CMake options of one configuration (`JIT` on means no C-loop). A
+    portable target (the target table's `portable`) has no JIT shell: the
+    C loop is its only interpreter."""
+    if jit and toolenv.TARGET.portable:
+        raise BuildError(f"jsc-jit: {toolenv.TARGET.name} builds portable (the C loop, no JIT); "
+                         "build `jsc` instead")
     if not jit:
         return {**OPTIONS, "ENABLE_JIT": "OFF", "ENABLE_C_LOOP": "ON"}
     # FTL (B3) does not build with WebAssembly off at this revision (B3's Wasm
@@ -58,10 +63,8 @@ def options(jit: bool) -> dict[str, str]:
 def configure(tree: Path, wrap: dict[str, str], build: Path, jit: bool) -> None:
     build.mkdir(parents=True, exist_ok=True)
     flags = " ".join(toolenv.CODEGEN)
-    # simdutf's AVX2/AVX-512/SSE4 paths are runtime-dispatched on CPUID and need
-    # clang's `evex512`; LazyOS enables no AVX state (docs/tls-plan.md 8), so only
-    # its portable implementation is built.
-    simd = " ".join(f"-DSIMDUTF_IMPLEMENTATION_{n}=0" for n in ("ICELAKE", "HASWELL", "WESTMERE"))
+    # simdutf builds only its portable implementation (toolenv.simdutf_flags).
+    simd = toolenv.simdutf_flags()
     command = ["cmake", "-G", "Ninja", "-S", str(tree), "-B", str(build),
                *[f"-D{key}={value}" for key, value in options(jit).items()],
                f"-DCMAKE_C_COMPILER={wrap['zcc']}", f"-DCMAKE_CXX_COMPILER={wrap['zc++']}",
