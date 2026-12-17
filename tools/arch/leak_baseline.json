@@ -90,8 +90,6 @@
  "libs/intelgfx/src/fbmap.rs": 2,
  "libs/intelgfx/src/tests_adopt.rs": 4,
  "libs/intelgfx/src/tests_edid.rs": 1,
- "libs/lazyos-sys/src/detect.rs": 1,
- "libs/lazyos-sys/src/raw.rs": 2,
  "libs/lazyos-sys/src/sysinfo/memory.rs": 1,
  "libs/membook/src/frames.rs": 1,
  "libs/membook/src/slab.rs": 1,

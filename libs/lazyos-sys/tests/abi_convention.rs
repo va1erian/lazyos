@@ -1,7 +1,7 @@
 //! The native calling convention of each CPU, the `cpu` lines of
 //! `abi/syscalls.abi`, against the two places that implement it: the
 //! kernel's entry stub with the word table that reads its frame
-//! (`kernel/src/arch/<cpu>/trap/`) and the gate in `src/raw.rs`. A program
+//! (`kernel/src/arch/<cpu>/trap/`) and the gate in `src/raw/<cpu>.rs`. A program
 //! built against one side and a kernel built from the other must agree, so a
 //! register moved on either side fails here. Like the numbers, a CPU's lines
 //! only grow: `LAZYOS_ABI_BASE` (a base branch's table, as `abi_freeze.rs`
@@ -115,25 +115,28 @@ fn the_x86_64_kernel_stub_reads_the_frozen_registers() {
 #[test]
 fn the_x86_64_gate_in_raw_rs_follows_the_frozen_registers() {
     let table = frozen();
-    let raw = read("src/raw.rs");
+    let raw = read("src/raw/x86_64.rs");
     let trap = fact(&table, "x86_64", "trap").join(" ");
     assert!(
         raw.contains(&format!("\"{trap}\"")),
-        "raw.rs does not issue {trap}"
+        "raw/x86_64.rs does not issue {trap}"
     );
     let number = &fact(&table, "x86_64", "number")[0];
     assert!(
         raw.contains(&format!("inlateout(\"{number}\") nr => code")),
-        "raw.rs passes the number elsewhere than {number}"
+        "raw/x86_64.rs passes the number elsewhere than {number}"
     );
     // `syscall5` passes the first five arguments.
     for (index, reg) in fact(&table, "x86_64", "args").iter().take(5).enumerate() {
         let operand = format!("in(\"{reg}\") a{}", index + 1);
-        assert!(raw.contains(&operand), "raw.rs has no `{operand}`");
+        assert!(raw.contains(&operand), "raw/x86_64.rs has no `{operand}`");
     }
     for reg in fact(&table, "x86_64", "clobbers") {
         let operand = format!("lateout(\"{reg}\") _");
-        assert!(raw.contains(&operand), "raw.rs does not clobber {reg}");
+        assert!(
+            raw.contains(&operand),
+            "raw/x86_64.rs does not clobber {reg}"
+        );
     }
 }
 
