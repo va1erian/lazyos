@@ -37,7 +37,7 @@ pub fn dma_pool_alloc_free_soak() -> Result<(), String> {
             let index = (rng as usize) % live.len();
             let (phys, pages) = live.swap_remove(index);
             for page in 0..pages {
-                mem::free_frame(PhysAddr::new(phys + page * 4096));
+                mem::free_frame(PhysAddr::new(phys + page * PAGE_SIZE));
             }
         } else if let Some(phys) = mem::dma_alloc(pages, 1) {
             live.push((phys.as_u64(), pages));
@@ -46,7 +46,7 @@ pub fn dma_pool_alloc_free_soak() -> Result<(), String> {
             let index = (rng as usize) % live.len();
             let (phys, pages) = live.swap_remove(index);
             for page in 0..pages {
-                mem::free_frame(PhysAddr::new(phys + page * 4096));
+                mem::free_frame(PhysAddr::new(phys + page * PAGE_SIZE));
             }
         }
         if op % 200_000 == 0 {
@@ -55,7 +55,7 @@ pub fn dma_pool_alloc_free_soak() -> Result<(), String> {
     }
     for (phys, pages) in live.drain(..) {
         for page in 0..pages {
-            mem::free_frame(PhysAddr::new(phys + page * 4096));
+            mem::free_frame(PhysAddr::new(phys + page * PAGE_SIZE));
         }
     }
     let cycles = crate::arch::time::cycles().wrapping_sub(start);
@@ -121,7 +121,7 @@ pub fn dma_spawn_kill_soak() -> Result<(), String> {
     let held_pages = 2 * held.len() as u64;
     check!(
         pool().free_pages == base.free_pages - held_pages
-            && usage(Resource::DmaMemory) == held_pages * 4096,
+            && usage(Resource::DmaMemory) == held_pages * PAGE_SIZE,
         "held buffers: pool {:?}, charge {}",
         pool(),
         usage(Resource::DmaMemory)

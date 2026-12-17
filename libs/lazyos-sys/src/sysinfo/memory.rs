@@ -3,8 +3,8 @@
 
 use super::Snapshot;
 
-/// Bytes in one frame.
-pub const PAGE: u64 = 4096;
+/// Bytes in one frame (the kernel counts frames of the CPU's page).
+pub const PAGE: u64 = crate::page::PAGE_SIZE as u64;
 
 /// One snapshot's memory, in bytes, as four shares that add up to
 /// [`MemoryUse::total`].

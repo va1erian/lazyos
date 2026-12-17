@@ -8,7 +8,8 @@ use user::sys;
 use super::error::Error;
 
 /// Bytes per page: every DMA allocation is page-granular.
-const PAGE: usize = 4096;
+/// DMA memory comes in the CPU's pages.
+const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 
 /// A region lives until the driver exits: the kernel treats a driver freeing
 /// one of its DMA buffers as an explicit stop of the device (bus mastering is

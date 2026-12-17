@@ -9,7 +9,7 @@
 //! that count to stay 0, while the caller's own DF survives the round trip
 //! (`iretq` restores it).
 
-use super::*;
+use crate::tests::*;
 use core::arch::asm;
 
 /// `RFLAGS.DF`.

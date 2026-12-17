@@ -21,7 +21,8 @@ use crate::rings::{NicRings, RxError};
 use crate::Fatal;
 
 const NONE: u16 = u16::MAX;
-const PAGE: usize = 4096;
+/// The CPU's page: every part of the block starts on one.
+pub(crate) const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 
 /// A physically contiguous block the driver maps and the device addresses.
 #[derive(Clone, Copy, Debug)]

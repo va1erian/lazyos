@@ -168,7 +168,7 @@ pub fn user_window_spans_many_entries() -> Result<(), String> {
     let before = mem::frame_stats().free;
     let parent = mem::new_user_table().ok_or("new_user_table failed")?;
     for (seed, &va) in vas.iter().enumerate() {
-        let pages = process::map_range(parent, va, va + 4096).map_err(to_string)?;
+        let pages = process::map_range(parent, va, va + PAGE_SIZE).map_err(to_string)?;
         fill_frame(pages[0].1, seed as u8);
     }
     check!(
@@ -274,7 +274,7 @@ pub fn linux_stack_is_lazy() -> Result<(), String> {
             started.sp
         );
         check!(
-            raw_entry(table, started.sp & !0xfff).is_some(),
+            raw_entry(table, started.sp & !(PAGE_SIZE - 1)).is_some(),
             "start frame not mapped"
         );
         let deep = top - size + 0x1000;

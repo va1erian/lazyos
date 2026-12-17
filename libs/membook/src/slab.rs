@@ -18,7 +18,7 @@ pub const CLASS_COUNT: usize = CLASSES.len();
 pub const MAX_SLAB_SIZE: usize = CLASSES[CLASS_COUNT - 1];
 
 /// Bytes of the page one slab is carved from.
-pub const FRAME_SIZE: usize = 4096;
+pub const FRAME_SIZE: usize = lazyos_sys::page::PAGE_SIZE;
 
 const _: () = {
     assert!(CLASSES[0] >= core::mem::size_of::<usize>());

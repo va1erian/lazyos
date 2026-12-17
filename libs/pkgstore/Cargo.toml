@@ -31,6 +31,8 @@ filepolicy = { path = "../filepolicy" }
 messenger-generated = { path = "../generated" }
 
 [dev-dependencies]
+# The CPU's page, the user heap's largest alignment (provisioning tests).
+lazyos-sys = { path = "../lazyos-sys" }
 fuzzkit = { path = "../fuzzkit" }
 # The install/upgrade/remove soak runs `tree` on a real ext2 volume (`memio`)
 # and judges it with the library's independent checker (`check::fsck`).

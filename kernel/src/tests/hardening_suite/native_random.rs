@@ -89,7 +89,7 @@ pub fn native_random_rejects_bad_buffers() -> Result<(), String> {
     // A range that starts in mapped memory and runs off its end is refused
     // whole, not half-written.
     in_space(|| {
-        let edge = SPACE + SPACE_PAGES * 4096 - 16;
+        let edge = SPACE + SPACE_PAGES * PAGE_SIZE - 16;
         fill(edge, 16, 0xEE);
         check!(
             random(edge, 64) == failed(EFAULT),

@@ -22,8 +22,9 @@ import re
 
 #: dash's `configure` results for x86_64 musl, `--enable-static`, no libedit.
 CONFIG_H = """\
-/* config.h for dash 0.5.12 on x86_64-linux-musl, written by hand for
- * LazyOS (tools/linuxapps/dashgen.py) instead of running configure. */
+/* config.h for dash 0.5.12, written by hand for LazyOS
+ * (tools/linuxapps/dashgen.py) instead of running configure, with the
+ * answers for x86_64-linux-musl. arch-ok: one CPU's answers until WA2 */
 #define HAVE_ALIAS_ATTRIBUTE 1
 #define HAVE_ALLOCA_H 1
 #define HAVE_BSEARCH 1

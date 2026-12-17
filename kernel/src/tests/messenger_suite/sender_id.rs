@@ -173,7 +173,7 @@ pub fn recv_sender_id_refuses_bad_requests() -> Result<(), String> {
         }
         // Unmapped user memory, a block straddling the end of the scratch
         // space, and a kernel address.
-        let end = SPACE + SPACE_PAGES * 4096;
+        let end = SPACE + SPACE_PAGES * PAGE_SIZE;
         for bad in [end + 0x1000, end - 8, 0xffff_8000_0000_0000] {
             let args = MsgArgs {
                 handle: server,

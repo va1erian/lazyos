@@ -105,7 +105,7 @@ fn layout_rules() {
     assert_eq!(l.total, l.tx_slots + 32 * SLOT_BYTES);
     for offset in [l.rx_ring, l.tx_ring, l.rx_slots, l.tx_slots] {
         assert_eq!(offset % 256, 0, "the chip needs 256-byte aligned rings");
-        assert_eq!(offset % 4096, 0);
+        assert_eq!(offset % crate::rings::PAGE, 0);
     }
 }
 

@@ -52,7 +52,8 @@ pub const MAX_ENTRIES: u16 = 256;
 const ETH_HEADER: usize = 14;
 /// The shortest frame on the wire without its FCS; shorter ones are padded.
 const ETH_MIN: usize = 60;
-const PAGE: usize = 4096;
+/// The CPU's page: every part of the block starts on one.
+pub(crate) const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 /// Polls in a row an out-of-order completion must be seen before it is fatal.
 const SUSPECT_LIMIT: u8 = 2;
 

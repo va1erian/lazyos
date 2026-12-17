@@ -2,8 +2,8 @@
 //! "handled" faults, reset by any different fault; plus the PTE walk it
 //! reports.
 
-use super::*;
 use crate::arch::fault_storm::{self, Path};
+use crate::tests::*;
 
 /// A storm is reported exactly once, on the threshold fault; any other
 /// fault in between restarts the count.

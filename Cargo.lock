@@ -68,6 +68,7 @@ name = "ahci"
 version = "0.1.0"
 dependencies = [
  "fuzzkit",
+ "lazyos-sys",
 ]
 
 [[package]]
@@ -495,6 +496,7 @@ version = "0.1.0"
 dependencies = [
  "framering",
  "fuzzkit",
+ "lazyos-sys",
  "nicdrv",
 ]
 
@@ -1096,6 +1098,9 @@ dependencies = [
 [[package]]
 name = "membook"
 version = "0.1.0"
+dependencies = [
+ "lazyos-sys",
+]
 
 [[package]]
 name = "memchr"
@@ -1152,6 +1157,7 @@ version = "0.1.0"
 dependencies = [
  "framering",
  "fuzzkit",
+ "lazyos-sys",
  "messenger-generated",
  "virtio",
  "virtio-net",
@@ -1226,6 +1232,7 @@ dependencies = [
  "filepolicy",
  "fuzzkit",
  "lazyos-crypto",
+ "lazyos-sys",
  "lazypkg",
  "messenger-generated",
  "miniz_oxide",
@@ -1289,6 +1296,7 @@ version = "0.1.0"
 dependencies = [
  "framering",
  "fuzzkit",
+ "lazyos-sys",
  "nicdrv",
 ]
 
@@ -1297,6 +1305,7 @@ name = "rtw88"
 version = "0.1.0"
 dependencies = [
  "fuzzkit",
+ "lazyos-sys",
 ]
 
 [[package]]

@@ -151,7 +151,7 @@ fn put(page: &mut [u8], at: usize, bytes: &[u8]) {
 
 /// An Identify Controller page for `behavior`.
 pub fn identify_controller(behavior: &Behavior) -> Vec<u8> {
-    let mut page = vec![0u8; 4096];
+    let mut page = vec![0u8; crate::identify::IDENTIFY_BYTES];
     put(&mut page, 0, &0x1B36u16.to_le_bytes());
     put(&mut page, 4, b"lazyos-model        ");
     put(&mut page, 24, b"LazyOS model NVMe controller            ");
@@ -168,7 +168,7 @@ pub fn identify_controller(behavior: &Behavior) -> Vec<u8> {
 pub fn identify_namespace(behavior: &Behavior, bytes: usize) -> Vec<u8> {
     let shift = behavior.lba_shift.unwrap_or(9);
     let blocks = (bytes >> shift) as u64;
-    let mut page = vec![0u8; 4096];
+    let mut page = vec![0u8; crate::identify::IDENTIFY_BYTES];
     put(&mut page, 0, &blocks.to_le_bytes());
     put(&mut page, 8, &blocks.to_le_bytes());
     put(&mut page, 16, &blocks.to_le_bytes());

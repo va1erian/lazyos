@@ -29,7 +29,7 @@ pub fn buffer_create_write_read() -> Result<(), String> {
     );
     let mut frames = Vec::new();
     for page in 0..3u64 {
-        let pte = raw_entry(mem::active_space(), va + page * 4096)
+        let pte = raw_entry(mem::active_space(), va + page * PAGE_SIZE)
             .ok_or_else(|| format!("buffer page {page} is not mapped"))?;
         check!(
             pte & PTE_WRITABLE != 0,

@@ -7,6 +7,10 @@
 
 use crate::fis::H2D_BYTES;
 
+/// The CPU's page: a caller's buffer is physically contiguous only within
+/// one, so a PRD never crosses a page boundary.
+pub(crate) const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
+
 /// Bytes in one command header.
 pub const HEADER_BYTES: usize = 32;
 /// Bytes in one PRDT entry.
@@ -164,7 +168,7 @@ pub fn plan(
     while at.segment < segments.len() && plan.bytes < max && plan.count < MAX_PRD {
         let (base, len) = segments[at.segment];
         let virt = base + at.offset as u64;
-        let in_page = 4096 - (virt % 4096) as usize;
+        let in_page = PAGE - (virt % PAGE as u64) as usize;
         let take = (len - at.offset).min(in_page).min(max - plan.bytes);
         if take == 0 {
             at.segment += 1;

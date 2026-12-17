@@ -156,7 +156,7 @@ pub fn user_ptr_edge_cases() -> Result<(), String> {
         use crate::user_ptr::{
             try_access, try_copy_from, try_copy_to, try_cstr, try_read, try_write, CStrError, Fault,
         };
-        let end = SPACE + SPACE_PAGES * 4096;
+        let end = SPACE + SPACE_PAGES * PAGE_SIZE;
         check!(
             try_write::<u64>(SPACE + 4092, 0x0102_0304_0506_0708).is_ok(),
             "a write straddling two mapped pages failed"
@@ -227,9 +227,9 @@ pub fn unterminated_path_is_refused() -> Result<(), String> {
     fresh()?;
     let _strict = Strict::on();
     in_space(|| -> Result<(), String> {
-        // 4096 non-NUL bytes fill the whole native-string cap.
+        // Non-NUL bytes fill the whole native-string cap.
         check!(
-            crate::user_ptr::try_copy_to(SPACE, &[b'A'; 4096]).is_ok(),
+            crate::user_ptr::try_copy_to(SPACE, &[b'A'; process::USER_CSTR_MAX]).is_ok(),
             "failed to seed the unterminated path"
         );
         check!(

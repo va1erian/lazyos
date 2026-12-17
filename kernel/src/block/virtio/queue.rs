@@ -12,7 +12,7 @@ pub(super) const QUEUE_BYTES: usize = MAX_USED_OFF + MAX_USED_BYTES;
 /// The split virtqueue and rings. `static` memory is one contiguous region of
 /// the loaded kernel image, which is what the legacy queue-address register
 /// (a physical page frame number) requires.
-#[repr(C, align(4096))]
+#[repr(C, align(4096))] // arch-ok: the legacy queue's alignment (virtio 1.0, 2.4.2), a device unit
 pub(super) struct Queue(pub(super) UnsafeCell<[u8; QUEUE_BYTES]>);
 
 // Safety: the driver writes descriptors and rings only under

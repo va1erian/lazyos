@@ -249,7 +249,8 @@ fn oversized_and_empty_packets_are_refused() {
 fn rsvd_page_goes_through_the_beacon_queue_and_waits_for_valid() {
     let mut pci = pci_with(small());
     pci.setup().unwrap();
-    let page = tx::rsvd_page_pkt(&[0x5A; 4096], crate::dev::Band::Ghz2);
+    let payload = [0x5A; 4096];
+    let page = tx::rsvd_page_pkt(&payload, crate::dev::Band::Ghz2);
     // The hardware never says the page landed: a timeout.
     pci.mmio().clear_log();
     let err = pci.write_data_rsvd_page(&page).unwrap_err();

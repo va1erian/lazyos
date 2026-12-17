@@ -55,7 +55,7 @@ pub fn sys_map_bar_maps_and_refuses() -> Result<(), String> {
         ),
         (
             "a wrapping BAR",
-            mem_bar(0, u64::MAX & !0xFFF, 0x2000),
+            mem_bar(0, u64::MAX & !(PAGE_SIZE - 1), 0x2000),
             EINVAL,
         ),
         (
@@ -107,20 +107,22 @@ pub fn sys_map_bar_maps_and_refuses() -> Result<(), String> {
     let va = expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map_bar")?;
     let table = task::harness::aspace(slot).ok_or("no table")?;
     check!(
-        (MMIO_VA_BASE..MMIO_VA_END).contains(&va) && va & 0xFFF == 0 && va < crate::mem::USER_TOP,
+        (MMIO_VA_BASE..MMIO_VA_END).contains(&va)
+            && va % PAGE_SIZE == 0
+            && va < crate::mem::USER_TOP,
         "va {va:#x} is not in the private MMIO range"
     );
     for page in 0..4u64 {
-        let entry = raw_entry(table, va + page * 4096).ok_or("page not mapped")?;
+        let entry = raw_entry(table, va + page * PAGE_SIZE).ok_or("page not mapped")?;
         let want = USER_BIT | PWT_BIT | PCD_BIT | MMIO_BIT | NX_BIT | PTE_WRITABLE | PTE_PRESENT;
         check!(
-            entry & want == want && entry & PTE_ADDR == DEVICE_MEM + page * 4096,
+            entry & want == want && entry & PTE_ADDR == DEVICE_MEM + page * PAGE_SIZE,
             "page {page}: entry {entry:#x} is not an uncached user MMIO leaf of {:#x}",
-            DEVICE_MEM + page * 4096
+            DEVICE_MEM + page * PAGE_SIZE
         );
     }
     check!(
-        raw_entry(table, va + 4 * 4096).is_none(),
+        raw_entry(table, va + 4 * PAGE_SIZE).is_none(),
         "the mapping overran the BAR"
     );
     check!(
@@ -136,7 +138,7 @@ pub fn sys_map_bar_maps_and_refuses() -> Result<(), String> {
     expect_ok(sys(OP_RELEASE, handle, 0, 0, 0), "release")?;
     for page in 0..4u64 {
         check!(
-            raw_entry(table, va + page * 4096).is_none(),
+            raw_entry(table, va + page * PAGE_SIZE).is_none(),
             "page {page} survived release"
         );
     }

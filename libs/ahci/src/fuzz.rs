@@ -16,7 +16,7 @@
 use std::cell::Cell;
 use std::vec::Vec;
 
-use crate::cmd::{self, Cursor, MAX_PRD};
+use crate::cmd::{self, Cursor, MAX_PRD, PAGE};
 use crate::identify::{Disk, IDENTIFY_BYTES};
 use crate::port::PortPages;
 use crate::{Hba, Op, Platform, MAX_SLOTS};
@@ -60,7 +60,7 @@ fn plan(rest: &[u8]) {
     let mut segments = Vec::new();
     let mut virt = 0x1000_0000u64;
     for _ in 0..(1 + next() % 8) {
-        let offset = u64::from(u16::from_le_bytes([next(), next()]) % 4096) & !1;
+        let offset = u64::from(u16::from_le_bytes([next(), next()]) % PAGE as u16) & !1;
         let len = if next() & 1 == 0 {
             512 * (1 + usize::from(next() % 16))
         } else {
@@ -71,13 +71,13 @@ fn plan(rest: &[u8]) {
     }
     let scramble = u64::from(next());
     let translate = move |virt: u64| {
-        let page = virt / 4096;
+        let page = virt / PAGE as u64;
         let phys_page = match scramble % 3 {
             0 => page,
             1 => page.wrapping_mul(2654435761) % (1 << 30),
             _ => page + (1 << 20),
         };
-        Some(phys_page * 4096 + virt % 4096)
+        Some(phys_page * PAGE as u64 + virt % PAGE as u64)
     };
     let total: usize = segments.iter().map(|&(_, len)| len).sum();
     let mut cursor = Cursor::default();

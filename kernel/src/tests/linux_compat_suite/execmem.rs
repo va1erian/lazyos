@@ -137,8 +137,7 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
             "an RX page is not executable and read-only"
         );
         check!(
-            crate::arch::pagewalk::user_access_allowed(page, false, true)
-                && !crate::arch::pagewalk::user_access_allowed(page, true, false),
+            walk_allows(page, false, true) && !walk_allows(page, true, false),
             "the walk disagrees: RX must allow fetch and refuse a store"
         );
         let got = call(page);
@@ -149,8 +148,7 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
             "RX -> RW left the page executable or read-only"
         );
         check!(
-            !crate::arch::pagewalk::user_access_allowed(page, false, true)
-                && crate::arch::pagewalk::user_access_allowed(page, true, false),
+            !walk_allows(page, false, true) && walk_allows(page, true, false),
             "the walk disagrees: RW must refuse a fetch and allow a store"
         );
     }

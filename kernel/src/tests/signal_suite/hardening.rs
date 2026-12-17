@@ -8,6 +8,10 @@ use crate::mem::USER_END;
 use crate::task::signal::harden;
 use crate::task::signal::SignalError;
 
+/// A handler and a restorer the frame names (never run).
+const HANDLER: u64 = 0x1000;
+const RESTORER: u64 = 0x2000;
+
 /// An unprivileged user: no capabilities.
 fn alice() -> Cred {
     Cred::new(1000, 1000, 0, 0, 7)
@@ -146,8 +150,18 @@ pub fn frame_arithmetic_is_checked() -> Result<(), String> {
         u64::MAX,
     ] {
         check!(
-            signal::build_linux_frame(top, &regs, signal::SIGUSR1, 0x1000, 0, 0x2000, 0, 0, &info)
-                .is_none(),
+            signal::build_linux_frame(
+                top,
+                &regs,
+                signal::SIGUSR1,
+                HANDLER,
+                0,
+                RESTORER,
+                0,
+                0,
+                &info
+            )
+            .is_none(),
             "linux frame accepted stack top {top:#x}"
         );
         check!(

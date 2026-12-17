@@ -22,6 +22,19 @@
 
 use crate::sha256::{sha256_parts, DIGEST_LEN};
 
+// The CPU's sources: `rng/x86_64.rs` (TSC, RDRAND), and `rng/none.rs` for a
+// CPU without a backend, which has none: no timing word and no RDRAND, so a
+// pool there is seeded only from what the caller passes, and `keyd` refuses
+// to start unseeded (it never runs on zeros).
+#[cfg(not(target_arch = "x86_64"))]
+#[path = "rng/none.rs"]
+mod cpu;
+#[cfg(target_arch = "x86_64")]
+#[path = "rng/x86_64.rs"]
+mod cpu;
+
+pub use cpu::{rdrand_available, rdrand_words};
+
 /// Domain-separation labels for pool operations.
 const SEED_LABEL: &[u8] = b"lazyos-entropy-seed-v1";
 const BLOCK_LABEL: &[u8] = b"lazyos-entropy-block-v1";
@@ -71,14 +84,12 @@ impl Entropy {
         self.seed(&value.to_le_bytes());
     }
 
-    /// Mix the x86 TSC value; a no-op on other architectures. The caller is
-    /// expected to sample it around variable work so the low bits jitter.
+    /// Mix the CPU's cycle counter (the x86 TSC); a no-op on a CPU without
+    /// one. The caller is expected to sample it around variable work so the
+    /// low bits jitter.
     pub fn mix_timing(&mut self) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            // Safety: `rdtsc` is unprivileged and has no memory side effects.
-            let tsc = unsafe { core::arch::x86_64::_rdtsc() };
-            self.seed_u64(tsc);
+        if let Some(cycles) = cpu::cycles() {
+            self.seed_u64(cycles);
         }
     }
 
@@ -123,59 +134,6 @@ impl Entropy {
         all.push(&self.state);
         all.extend_from_slice(parts);
         self.state = sha256_parts(&all);
-    }
-}
-
-/// Whether CPUID reports the `RDRAND` instruction (leaf 1, ECX bit 30).
-pub fn rdrand_available() -> bool {
-    #[cfg(target_arch = "x86_64")]
-    {
-        // CPUID leaf 1 always exists on x86_64; `__cpuid` is safe.
-        let leaf = core::arch::x86_64::__cpuid(1);
-        leaf.ecx & (1 << 30) != 0
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        false
-    }
-}
-
-/// Sixteen RDRAND words (two 64-bit reads per mix, repeated), or `None` when
-/// the instruction is unavailable or every read reports failure.
-///
-/// RDRAND returns a 64-bit value with up to 2^64 tries before failure; one
-/// success is enough, and reading several words gives the pool the 128+ bits
-/// of entropy a seed needs.
-pub fn rdrand_words() -> Option<[u64; 16]> {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if !rdrand_available() {
-            return None;
-        }
-        let mut words = [0u64; 16];
-        let mut successes = 0usize;
-        for word in words.iter_mut() {
-            let mut value = 0u64;
-            // Safety: guarded by the CPUID check above; `rdrand` is a machine
-            // instruction with no memory operands, and a failure leaves
-            // `value` untouched and is retried by the caller path.
-            let ok = unsafe { core::arch::x86_64::_rdrand64_step(&mut value) };
-            if ok == 1 {
-                *word = value;
-                successes += 1;
-            } else {
-                return None;
-            }
-        }
-        if successes == 16 {
-            Some(words)
-        } else {
-            None
-        }
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        None
     }
 }
 

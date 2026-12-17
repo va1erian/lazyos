@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::vec;
 use std::vec::Vec;
 
-use crate::cmd::{Header, Prd, HEADER_BYTES, PRDT_OFFSET, PRD_BYTES};
+use crate::cmd::{Header, Prd, HEADER_BYTES, PAGE, PRDT_OFFSET, PRD_BYTES};
 use crate::fis::{ata, H2d, H2D_BYTES};
 use crate::regs::{self, bohc, cap2, cmd, ghc, is, px, tfd};
 use crate::{Platform, PortPages, MAX_SLOTS};
@@ -123,7 +123,7 @@ impl Model {
                 bios_left: 0,
                 busy_left: 0,
                 mem: vec![0; MEM_BYTES],
-                next_page: 0x1000,
+                next_page: PAGE as u64,
                 ports,
                 behavior: Behavior::default(),
             }),
@@ -161,14 +161,14 @@ impl Model {
     pub fn alloc_page(&self) -> u64 {
         let mut state = self.state.borrow_mut();
         let page = state.next_page;
-        state.next_page += 4096;
+        state.next_page += PAGE as u64;
         assert!(page < BUFFER_BASE, "DMA structures overflow their region");
         page
     }
 
     /// The last page handed out by [`Model::alloc_page`].
     pub fn last_page(&self) -> u64 {
-        self.state.borrow().next_page - 4096
+        self.state.borrow().next_page - PAGE as u64
     }
 
     pub fn pages(&self) -> PortPages {

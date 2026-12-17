@@ -21,7 +21,7 @@ pub fn buffer_va_reused_after_close() -> Result<(), String> {
     let (warm, _) = make(4096)?;
     close(warm)?;
     let live = mem::frame_stats().live();
-    let (first, va) = make(3 * 4096)?;
+    let (first, va) = make(3 * PAGE_SIZE)?;
     close(first)?;
     let (second, again) = make(3 * 4096)?;
     check!(again == va, "range not reused: {va:#x} then {again:#x}");

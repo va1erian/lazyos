@@ -6,3 +6,5 @@ description = "The kernel memory allocators' bookkeeping: slab size classes and 
 license = "GPL-3.0-or-later"
 
 [dependencies]
+# The CPU's page size (`lazyos_sys::page`), the frame size here.
+lazyos-sys = { path = "../lazyos-sys" }

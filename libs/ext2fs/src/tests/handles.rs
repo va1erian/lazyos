@@ -169,10 +169,10 @@ fn run_reads_match_the_model_uncached() {
 fn run_reads_match_the_model_through_small_and_large_caches() {
     for (seed, block_size) in BLOCK_SIZES.iter().enumerate() {
         // 24 blocks: everything evicts and bypasses; 4096: most stays dirty.
-        for pages in [24usize, 4096] {
+        for cached in [24usize, 4096] {
             let io = formatted(32 << 20, *block_size);
-            let fs = open_cached(&io, pages);
-            reads_match_the_model(&fs, *block_size, seed as u64 * 31 + pages as u64);
+            let fs = open_cached(&io, cached);
+            reads_match_the_model(&fs, *block_size, seed as u64 * 31 + cached as u64);
             fs.flush().unwrap();
             drop(fs);
             assert_clean(&io);

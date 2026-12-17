@@ -38,9 +38,10 @@ use super::error::Error;
 const BAR: usize = 0;
 /// The stream tag the descriptor and the converter share (any of 1..=15).
 const TAG: u8 = 1;
-/// Core DMA block: the command rings, then the BDL on its own 128-byte line.
-const BDL_OFFSET: usize = 4096;
-const CORE_BYTES: usize = BDL_OFFSET + MAX_SLOTS * BDL_ENTRY;
+/// Core DMA block: the command rings, then the BDL 4 KiB in, on its own
+/// 128-byte line.
+const BDL_AT: usize = 4096;
+const CORE_BYTES: usize = BDL_AT + MAX_SLOTS * BDL_ENTRY;
 /// Stream staging, as for virtio-sound.
 const STAGING_BYTES: usize = 64 * 1024;
 /// BDL entries must start on 128-byte boundaries, so periods are multiples.
@@ -309,7 +310,7 @@ impl HdaCard {
         // `MAX_SLOTS` entries) and the stream is stopped.
         unsafe {
             write_bdl(
-                self.core.ptr(BDL_OFFSET)?,
+                self.core.ptr(BDL_AT)?,
                 self.staging_bus,
                 params.period,
                 params.periods as usize,
@@ -318,7 +319,7 @@ impl HdaCard {
         self.stream.program(
             self.controller.regs_mut(),
             TAG,
-            self.core.bus(BDL_OFFSET),
+            self.core.bus(BDL_AT),
             buffer,
             params.periods as u16,
             params.format,

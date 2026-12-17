@@ -18,7 +18,7 @@ use xhci::ring::RawMem;
 use super::Error;
 
 /// Bytes per page: every DMA allocation is page-granular.
-pub(super) const PAGE: usize = 4096;
+pub(super) const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 
 /// BAR 0, mapped.
 pub(super) struct Bar {

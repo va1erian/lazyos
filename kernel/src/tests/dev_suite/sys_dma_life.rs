@@ -334,7 +334,7 @@ pub fn dma_general_allocator_skips_live_pool() -> Result<(), String> {
     let handle = expect_ok(claim_plain(dev), "claim")?;
     let mut bus = 0u64;
     let buffer = expect_ok(dma_alloc(handle, 64 * 4096, 0, &mut bus), "dma_alloc")?;
-    let (low, high) = (base.base, base.base + base.total_pages * 4096);
+    let (low, high) = (base.base, base.base + base.total_pages * PAGE_SIZE);
 
     // Drain the general allocator completely, then give everything back.
     let mut taken = Vec::new();

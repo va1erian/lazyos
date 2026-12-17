@@ -97,3 +97,9 @@ pub fn msi_message(_target: MsiTarget, _vector: u8) -> MsiMessage {
 pub fn msi_eoi() {
     unimplemented!()
 }
+
+/// Whether message interrupt `vector` is pending at this CPU.
+#[cfg(lazyos_tests)]
+pub fn msi_requested(_vector: u8) -> bool {
+    unimplemented!()
+}

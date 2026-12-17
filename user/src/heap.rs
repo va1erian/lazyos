@@ -26,7 +26,7 @@ const MAX_CLASS_SHIFT: u32 = 20;
 const MAX_CLASS: usize = 1 << MAX_CLASS_SHIFT;
 /// Blocks of a class are aligned to the class size, capped here so a large
 /// class wastes at most one page of padding in the bump region.
-const MAX_ALIGN: usize = 4096;
+const MAX_ALIGN: usize = lazyos_sys::page::PAGE_SIZE;
 const CLASSES: usize = (MAX_CLASS_SHIFT - MIN_CLASS_SHIFT + 1) as usize;
 
 struct Heap {

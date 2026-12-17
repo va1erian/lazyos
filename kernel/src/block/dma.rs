@@ -4,13 +4,16 @@
 
 use core::cell::UnsafeCell;
 
-/// One 4 KiB page of DMA memory in the kernel image.
-#[repr(C, align(4096))]
+/// One page of DMA memory in the kernel image, aligned so it never crosses
+/// a page (the assertion below ties the literal to the CPU's page).
+#[repr(C, align(4096))] // arch-ok: `align` takes a literal; asserted equal to PAGE_SIZE
 pub(super) struct Page(pub(super) UnsafeCell<[u8; crate::mem::PAGE_SIZE as usize]>);
 
 // SAFETY: a page is only touched by its controller's owner, under the
 // device lock (or before the device is published, at attach).
 unsafe impl Sync for Page {}
+
+const _: () = assert!(core::mem::align_of::<Page>() as u64 == crate::mem::PAGE_SIZE);
 
 impl Page {
     pub(super) const fn new() -> Page {

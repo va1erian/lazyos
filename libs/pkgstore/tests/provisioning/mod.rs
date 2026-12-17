@@ -28,7 +28,7 @@ use pkgstore::tree::{self, Node, TreeFs};
 /// The largest block the user heap recycles (`MAX_CLASS` in
 /// `user/src/heap.rs`); a block aligned past `MAX_ALIGN` is never recycled.
 const RECYCLED: usize = 1 << 20;
-const MAX_ALIGN: usize = 4096;
+const MAX_ALIGN: usize = lazyos_sys::page::PAGE_SIZE;
 
 thread_local! {
     static COUNTING: Cell<bool> = const { Cell::new(false) };

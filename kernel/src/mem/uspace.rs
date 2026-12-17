@@ -51,14 +51,6 @@ pub fn user_leaf(frame: PhysAddr, prot: vma::Prot, kind: aspace::Kind) -> aspace
     aspace::Leaf::new(frame, aspace::Prot::of_vma(prot), kind)
 }
 
-/// The present 4 KiB leaf of `va` in `table`, so the suite can change an
-/// entry behind the TLB's back (a stale-entry control) or read where a page
-/// went.
-#[cfg(lazyos_tests)]
-pub fn leaf_pte_for_test(space: AddressSpace, va: u64) -> Option<*mut u64> {
-    backend::leaf_slot_for_test(space, va)
-}
-
 /// Switch the active address space.
 pub fn switch_to(space: AddressSpace) {
     // With interrupts off from the write to the store, no handler on this

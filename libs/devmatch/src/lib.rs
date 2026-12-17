@@ -269,10 +269,19 @@ mod tests {
         }
     }
 
+    /// The transitional virtio network card's PCI device ID.
+    const NET_TRANSITIONAL: u16 = 0x1000;
+
     #[test]
     fn each_card_matches_its_driver() {
         let cases = [
-            (0x1AF4, 0x1000, 0x02, 0x00, Some(("netdrv", "virtio-net"))),
+            (
+                0x1AF4,
+                NET_TRANSITIONAL,
+                0x02,
+                0x00,
+                Some(("netdrv", "virtio-net")),
+            ),
             (0x1AF4, 0x1041, 0x02, 0x00, Some(("netdrv", "virtio-net"))),
             (0x8086, 0x100E, 0x02, 0x00, Some(("netdrv", "Intel 8254x"))),
             (

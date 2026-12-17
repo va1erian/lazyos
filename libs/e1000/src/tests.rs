@@ -140,7 +140,7 @@ fn layout_rules() {
     let l = Layout::new(64, 32).unwrap();
     assert_eq!(l.total, l.tx_slots + 32 * 2048);
     for offset in [l.rx_ring, l.tx_ring, l.rx_slots, l.tx_slots] {
-        assert_eq!(offset % 4096, 0);
+        assert_eq!(offset % crate::rings::PAGE, 0);
     }
 }
 

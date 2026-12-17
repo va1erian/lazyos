@@ -2,7 +2,7 @@
 
 use std::vec::Vec;
 
-use crate::cmd::{plan, Cursor, PlanError, MAX_PRD};
+use crate::cmd::{plan, Cursor, PlanError, MAX_PRD, PAGE};
 
 fn identity(virt: u64) -> Option<u64> {
     Some(virt)
@@ -10,7 +10,8 @@ fn identity(virt: u64) -> Option<u64> {
 
 /// Pages scattered so no two neighbours are adjacent.
 fn scatter(virt: u64) -> Option<u64> {
-    Some(((virt / 4096) * 3 % 1_000_003) * 8192 + virt % 4096)
+    let page = PAGE as u64;
+    Some(((virt / page) * 3 % 1_000_003) * 2 * page + virt % page)
 }
 
 #[test]
@@ -138,7 +139,7 @@ fn memory_above_4g_needs_64_bit_addressing() {
     )
     .is_ok());
     // Straddling the 4 GiB line also counts.
-    let edge = |virt: u64| Some((1u64 << 32) - 256 + virt % 4096);
+    let edge = |virt: u64| Some((1u64 << 32) - 256 + virt % PAGE as u64);
     assert!(plan(
         &[(0x1000, 512)],
         Cursor::default(),

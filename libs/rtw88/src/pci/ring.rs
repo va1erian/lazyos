@@ -27,7 +27,8 @@ use crate::rtw8822c::spec::{RX_BUF_DESC_SZ, TX_BUF_DESC_SZ, TX_PKT_DESC_SZ};
 use super::regs::TRX_BD_IDX_MASK;
 use super::DmaBuf;
 
-const PAGE: usize = 4096;
+/// The CPU's page: DMA blocks and RX slots come in whole ones.
+pub(crate) const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 /// The largest block the kernel hands one claim.
 pub const MAX_DMA_BLOCK: usize = 4 << 20;
 /// Bytes the chip may write per RX descriptor (`RTK_PCI_RX_BUF_SIZE`: an

@@ -35,7 +35,8 @@ pub const MIN_ENTRIES: u16 = 8;
 pub const MAX_ENTRIES: u16 = 256;
 /// The Ethernet header, the shortest frame the engine accepts.
 const ETH_HEADER: usize = 14;
-const PAGE: usize = 4096;
+/// The CPU's page: every part of the block starts on one.
+pub(crate) const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 
 /// Where everything sits in the block; every part starts on a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

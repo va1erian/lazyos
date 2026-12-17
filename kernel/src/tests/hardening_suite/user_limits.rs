@@ -145,7 +145,7 @@ pub fn vectored_io_within_limits_still_works() -> Result<(), String> {
 
         // A later unreadable entry reports the bytes already written, so a
         // retry cannot repeat them; an oversized length never reaches I/O.
-        let edge = SPACE + SPACE_PAGES * 4096 - 16;
+        let edge = SPACE + SPACE_PAGES * PAGE_SIZE - 16;
         set_iovec(edge, 0, SPACE + 0x4000, 3);
         let code = call(SYS_WRITEV, 1, edge, 2);
         check!(code == 3, "writev with a later bad entry -> {code:#x}");

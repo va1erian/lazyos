@@ -33,7 +33,8 @@ const SELF_OWNER: u64 = u64::MAX;
 pub(super) fn run(card: &mut Card, server: &Endpoint) -> Result<(), Error> {
     let one = ring_bytes(SLOTS);
     let len = one * 2;
-    let layout = Layout::from_size_align(len, 4096).map_err(|_| Error::SelfTest("layout"))?;
+    let layout = Layout::from_size_align(len, lazyos_sys::page::PAGE_SIZE)
+        .map_err(|_| Error::SelfTest("layout"))?;
     // SAFETY: the layout has a non-zero size; the memory is zeroed, page
     // aligned and never freed (one allocation for the life of the driver), so
     // the rings stay valid for as long as the engine may use them.

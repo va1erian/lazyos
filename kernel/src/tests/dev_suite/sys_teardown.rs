@@ -245,7 +245,7 @@ pub fn teardown_unmaps_live_space() -> Result<(), String> {
     crate::dev::teardown_task(slot, table);
     for page in 0..3u64 {
         check!(
-            raw_entry(table, va + page * 4096).is_none(),
+            raw_entry(table, va + page * PAGE_SIZE).is_none(),
             "page {page} still mapped after teardown"
         );
     }
@@ -271,9 +271,9 @@ pub fn mem_mmio_never_treated_as_ram() -> Result<(), String> {
     let table = mem::new_user_table().ok_or("no table")?;
     check!(mmio::map_mmio(table, VA, DEVICE_MEM, 8), "map_mmio failed");
     for page in 0..8u64 {
-        let entry = raw_entry(table, VA + page * 4096).ok_or("page missing")?;
+        let entry = raw_entry(table, VA + page * PAGE_SIZE).ok_or("page missing")?;
         check!(
-            entry & (1 << 10) != 0 && entry & PTE_ADDR == DEVICE_MEM + page * 4096,
+            entry & (1 << 10) != 0 && entry & PTE_ADDR == DEVICE_MEM + page * PAGE_SIZE,
             "leaf {entry:#x}"
         );
     }
@@ -292,7 +292,7 @@ pub fn mem_mmio_never_treated_as_ram() -> Result<(), String> {
 
     // Unmapping only clears the leaf whose frame it expects.
     check!(
-        mmio::unmap_mmio(table, VA, DEVICE_MEM + 4096, 1) == 0,
+        mmio::unmap_mmio(table, VA, DEVICE_MEM + PAGE_SIZE, 1) == 0,
         "unmap_mmio hit a mismatched frame"
     );
     check!(
@@ -308,7 +308,7 @@ pub fn mem_mmio_never_treated_as_ram() -> Result<(), String> {
         "unmap_mmio did not clear its pages"
     );
     check!(
-        raw_entry(table, VA).is_none() && raw_entry(table, VA + 4 * 4096).is_some(),
+        raw_entry(table, VA).is_none() && raw_entry(table, VA + 4 * PAGE_SIZE).is_some(),
         "wrong pages cleared"
     );
     // The rest go with the table, which must not free device frames.

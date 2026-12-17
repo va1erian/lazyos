@@ -5,6 +5,8 @@ use super::*;
 use crate::tests::hardening_suite::in_space;
 
 const READ_AT: u64 = 30;
+/// What the big file's append adds past `MAX_WRITE`.
+const TAIL: u64 = 4096;
 
 /// `read_at` (30): up to `len` bytes of `path` at `offset` into `buf`.
 fn read_at(path: &str, buf: &mut [u8], offset: u64) -> u64 {
@@ -50,24 +52,27 @@ pub(super) fn read_at_semantics() -> Result<(), String> {
     );
     // One call never returns more than MAX_WRITE, whatever `len` says.
     let cap = process::fsops::MAX_WRITE as usize;
-    let big = pattern(cap + 4096);
+    let big = pattern(cap + TAIL as usize);
     check!(put("/tmp/ra/big", &big[..cap]) == cap as u64, "write big");
     let path = cstr("/tmp/ra/big");
     check!(
-        call(28, path.as_ptr() as u64, big[cap..].as_ptr() as u64, 4096) == 4096,
+        call(28, path.as_ptr() as u64, big[cap..].as_ptr() as u64, TAIL) == TAIL,
         "append big tail"
     );
-    let mut whole = vec![0u8; cap + 4096];
+    let mut whole = vec![0u8; cap + TAIL as usize];
     check!(
         read_at("/tmp/ra/big", &mut whole, 0) == cap as u64,
         "capped read"
     );
     check!(whole[..cap] == big[..cap], "capped read differs");
     check!(
-        read_at("/tmp/ra/big", &mut whole, cap as u64) == 4096,
+        read_at("/tmp/ra/big", &mut whole, cap as u64) == TAIL,
         "after the cap"
     );
-    check!(whole[..4096] == big[cap..], "data after the cap differs");
+    check!(
+        whole[..TAIL as usize] == big[cap..],
+        "data after the cap differs"
+    );
     strict(|| in_space(|| bad_pointers(&data)))?;
     Ok(())
 }

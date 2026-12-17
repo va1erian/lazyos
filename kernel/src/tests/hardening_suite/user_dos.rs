@@ -30,7 +30,7 @@ const FAST_NS: u64 = 5_000_000_000;
 /// Whether `va` has a present leaf (MMIO leaves included, which
 /// `resident_pages` does not count).
 fn mapped(table: crate::mem::AddressSpace, va: u64) -> bool {
-    mem::pte_chain(table, va)[3] & crate::arch::aspace::entry::PRESENT != 0
+    crate::arch::aspace::leaf(table, va).is_some()
 }
 
 fn mmap_fixed(addr: u64, len: u64, prot: u64) -> u64 {

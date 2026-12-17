@@ -87,7 +87,8 @@ impl<M: Mmio, D: DmaAlloc> Pci<M, D> {
     /// Upstream `rtw_dbi_write8`.
     pub fn dbi_write8(&mut self, addr: u16, data: u8) -> Result<()> {
         let remainder = addr & !(BITS_DBI_WREN | BITS_DBI_ADDR_MASK) & 0x3;
-        let write_addr = (addr & BITS_DBI_ADDR_MASK) | ((1u16 << remainder) << 12 & BITS_DBI_WREN);
+        let write_addr =
+            (addr & BITS_DBI_ADDR_MASK) | ((1u16 << remainder) << DBI_WREN_SHIFT & BITS_DBI_WREN);
         self.mmio
             .write8(REG_DBI_WDATA_V1 + u32::from(remainder), data);
         self.mmio.write16(REG_DBI_FLAG_V1, write_addr);

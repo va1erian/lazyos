@@ -103,7 +103,7 @@ fn rejects_bad_sizes_and_alignment() {
     let mem = block.as_mut_ptr() as *mut u8;
     for size in [0u16, 3, 257, 512, 1024] {
         // SAFETY: never dereferenced: the size check fails first.
-        assert!(unsafe { Virtqueue::new(mem, 0x1000, size) }.is_err());
+        assert!(unsafe { Virtqueue::new(mem, 0x10_0000, size) }.is_err());
     }
     // SAFETY: misaligned bus address is rejected before any access.
     assert!(unsafe { Virtqueue::new(mem, 0x1002, 8) }.is_err());
@@ -117,8 +117,8 @@ fn a_three_descriptor_chain_round_trips() {
         .add(&[out(0x1000, 8), out(0x2000, 512), inn(0x3000, 8)])
         .expect("add");
     assert_eq!(rig.queue.num_free(), 5);
-    let (addr, len, flags, next) = rig.desc(head);
-    assert_eq!((addr, len, flags), (0x1000, 8, F_NEXT));
+    let (bus, len, flags, next) = rig.desc(head);
+    assert_eq!((bus, len, flags), (0x1000, 8, F_NEXT));
     let (_, _, flags2, next2) = rig.desc(next);
     assert_eq!(flags2, F_NEXT);
     let (addr3, _, flags3, _) = rig.desc(next2);

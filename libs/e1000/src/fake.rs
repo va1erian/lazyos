@@ -26,7 +26,7 @@ pub struct Memory {
 
 impl Memory {
     pub fn new(len: usize) -> Memory {
-        let layout = MemLayout::from_size_align(len, 4096).unwrap();
+        let layout = MemLayout::from_size_align(len, crate::rings::PAGE).unwrap();
         // SAFETY: non-zero size.
         let va = unsafe { alloc_zeroed(layout) };
         assert!(!va.is_null());
@@ -43,7 +43,12 @@ impl Memory {
 impl Drop for Memory {
     fn drop(&mut self) {
         // SAFETY: allocated in `new` with this layout.
-        unsafe { dealloc(self.va, MemLayout::from_size_align(self.len, 4096).unwrap()) };
+        unsafe {
+            dealloc(
+                self.va,
+                MemLayout::from_size_align(self.len, crate::rings::PAGE).unwrap(),
+            )
+        };
     }
 }
 

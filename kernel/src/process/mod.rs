@@ -239,7 +239,7 @@ fn sys_read_char() -> u64 {
 }
 
 /// Longest NUL-terminated string a native syscall reads from user memory.
-const USER_CSTR_MAX: usize = 4096;
+pub(crate) const USER_CSTR_MAX: usize = 4096;
 
 /// Read a NUL-terminated string (at most [`USER_CSTR_MAX`] bytes) from
 /// validated user memory. Invalid UTF-8 reads as the empty string, as it

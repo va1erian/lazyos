@@ -23,7 +23,8 @@ use crate::{
     HEADER_BYTES, MAX_FRAME, SLOT_BYTES,
 };
 
-const PAGE: usize = 4096;
+/// Bytes of each guard band around the ring.
+const GUARD: usize = 4096;
 const GUARD_BYTE: u8 = 0xA5;
 
 /// Ring memory between two guard pages that must stay untouched. Allocated
@@ -43,22 +44,22 @@ impl Mem {
     /// Zeroed, page-aligned memory of `len` bytes between two guard pages (for
     /// tests that put more than one ring, or a device's queues, in one block).
     pub fn with_len(len: usize) -> Mem {
-        let layout = std::alloc::Layout::from_size_align(len + 2 * PAGE, PAGE).expect("layout");
+        let layout = std::alloc::Layout::from_size_align(len + 2 * GUARD, GUARD).expect("layout");
         // SAFETY: the layout has a non-zero size.
         let block = unsafe { std::alloc::alloc_zeroed(layout) };
         assert!(!block.is_null(), "out of memory");
         let mem = Mem { block, layout, len };
         // SAFETY: both guard ranges are inside the allocation.
         unsafe {
-            core::ptr::write_bytes(mem.block, GUARD_BYTE, PAGE);
-            core::ptr::write_bytes(mem.block.add(PAGE + len), GUARD_BYTE, PAGE);
+            core::ptr::write_bytes(mem.block, GUARD_BYTE, GUARD);
+            core::ptr::write_bytes(mem.block.add(GUARD + len), GUARD_BYTE, GUARD);
         }
         mem
     }
 
     pub fn base(&mut self) -> *mut u8 {
         // SAFETY: the ring starts one guard page into the allocation.
-        unsafe { self.block.add(PAGE) }
+        unsafe { self.block.add(GUARD) }
     }
 
     #[allow(clippy::len_without_is_empty)]
@@ -78,8 +79,8 @@ impl Mem {
         // SAFETY: both guard ranges are inside the allocation.
         let (before, after) = unsafe {
             (
-                core::slice::from_raw_parts(self.block, PAGE),
-                core::slice::from_raw_parts(self.block.add(PAGE + self.len), PAGE),
+                core::slice::from_raw_parts(self.block, GUARD),
+                core::slice::from_raw_parts(self.block.add(GUARD + self.len), GUARD),
             )
         };
         assert!(

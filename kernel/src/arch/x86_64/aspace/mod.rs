@@ -274,15 +274,6 @@ pub fn leaf(space: AddressSpace, va: u64) -> Option<Leaf> {
     Some(entry::decode(unsafe { slot.read_volatile() }))
 }
 
-/// The entry of the present 4 KiB leaf at `va`, so the suite can change one
-/// behind the TLB's back (a stale-entry control).
-#[cfg(lazyos_tests)]
-pub fn leaf_slot_for_test(space: AddressSpace, va: u64) -> Option<*mut u64> {
-    let root = space.root();
-    // SAFETY: `slot` only walks present, non-huge levels of `root`.
-    unsafe { walk::slot(root, va) }
-}
-
 /// Replace the present 4 KiB leaf at `va` in place. Returns the old leaf,
 /// or `None` (nothing written) when no such leaf is there.
 #[inline]

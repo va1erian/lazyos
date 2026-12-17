@@ -37,7 +37,7 @@ const SPACE_PAGES: u64 = (if sysinfo::SIZE > task::introspect::TaskSnapshot::SIZ
 pub(super) fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
     let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
-    process::map_range(table, SPACE, SPACE + SPACE_PAGES * 4096).map_err(to_string)?;
+    process::map_range(table, SPACE, SPACE + SPACE_PAGES * PAGE_SIZE).map_err(to_string)?;
     mem::switch_to(table);
     let outcome = f();
     mem::switch_to(kernel);
@@ -142,7 +142,7 @@ pub fn snapshot_rejects_bad_destinations() -> Result<(), String> {
     let mut canary = alloc::vec![0x5a5a_5a5a_5a5a_5a5au64; sysinfo::WORDS];
     let kernel_buf = canary.as_mut_ptr() as u64;
     in_space(|| {
-        let tail = SPACE + SPACE_PAGES * 4096 - 8;
+        let tail = SPACE + SPACE_PAGES * PAGE_SIZE - 8;
         for (label, buf) in [
             ("kernel address", kernel_buf),
             ("unmapped", 0xdead_0000),
@@ -229,7 +229,7 @@ pub fn snapshot_fields_sane() -> Result<(), String> {
         words[sysinfo::H_SLAB_FRAMES],
         crate::fs::ext2::cache_frames()
     );
-    let kernel = words[sysinfo::H_HEAP_TOTAL] / 4096 + words[sysinfo::H_SLAB_FRAMES];
+    let kernel = words[sysinfo::H_HEAP_TOTAL] / PAGE_SIZE + words[sysinfo::H_SLAB_FRAMES];
     check!(
         kernel + cache <= live,
         "heap+slab {kernel} and cache {cache} frames exceed the {live} live frames"

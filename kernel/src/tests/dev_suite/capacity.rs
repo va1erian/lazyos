@@ -258,9 +258,9 @@ pub fn map_bar_above_4g() -> Result<(), String> {
         let handle = expect_ok(claim_plain(dev), "claim")?;
         let va = expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map_bar above 4 GiB")?;
         for page in 0..4u64 {
-            let entry = raw_entry(table, va + page * 4096).ok_or("page not mapped")?;
+            let entry = raw_entry(table, va + page * PAGE_SIZE).ok_or("page not mapped")?;
             check!(
-                entry & PTE_ADDR == BASE + page * 4096,
+                entry & PTE_ADDR == BASE + page * PAGE_SIZE,
                 "round {round} page {page}: leaf {entry:#x}"
             );
         }

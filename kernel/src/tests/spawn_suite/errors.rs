@@ -20,7 +20,7 @@ const LABEL_AT: u64 = SPACE + 0x400;
 const ENVP_AT: u64 = SPACE + 0x1000;
 const ARGV_AT: u64 = SPACE + 0x3000;
 /// The end of the mapped scratch space.
-const SPACE_END: u64 = SPACE + SPACE_PAGES * 4096;
+const SPACE_END: u64 = SPACE + SPACE_PAGES * PAGE_SIZE;
 /// An address mapped in no test address space.
 pub(super) const UNMAPPED: u64 = 0x0090_0000;
 

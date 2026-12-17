@@ -68,7 +68,6 @@ fn finish_and_reap_all(slots: &[usize]) -> Result<(), String> {
     Ok(())
 }
 
-mod direction_flag;
 mod lifecycle;
 mod process_tree;
 mod reclaim;
@@ -78,9 +77,12 @@ mod tick_catchup;
 mod wait_queue;
 mod yield_clock;
 
+#[cfg(target_arch = "x86_64")]
 pub(super) use super::x86::avx_state::*;
+#[cfg(target_arch = "x86_64")]
+pub(super) use super::x86::direction_flag::*;
+#[cfg(target_arch = "x86_64")]
 pub(super) use super::x86::fpu_state::*;
-pub(super) use direction_flag::*;
 pub(super) use lifecycle::*;
 pub(super) use process_tree::*;
 pub(super) use reclaim::*;
@@ -140,45 +142,61 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "task_tick_on_parked_task_is_idle",
         tick_on_parked_task_is_idle,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_entry_clears_direction_flag",
         entry_clears_direction_flag,
     ),
+    #[cfg(target_arch = "x86_64")]
     ("task_entry_direction_flag_soak", entry_direction_flag_soak),
+    #[cfg(target_arch = "x86_64")]
     ("task_fpu_reset_is_default", fpu_reset_is_default),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_fpu_switch_keeps_each_tasks_state",
         fpu_switch_keeps_each_tasks_state,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_fpu_inherit_then_exec_reset",
         fpu_inherit_then_exec_reset,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_fpu_real_switch_to_a_user_task",
         fpu_real_switch_to_a_user_task,
     ),
+    #[cfg(target_arch = "x86_64")]
     ("task_fpu_switch_soak_all_slots", fpu_switch_soak_all_slots),
+    #[cfg(target_arch = "x86_64")]
     ("task_avx_enabled_at_boot", avx_enabled_at_boot),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_avx_vex_instructions_execute",
         avx_vex_instructions_execute,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_avx_switch_keeps_each_tasks_ymm",
         avx_switch_keeps_each_tasks_ymm,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_avx_inherit_then_exec_reset",
         avx_inherit_then_exec_reset,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_avx_real_switch_to_a_user_task",
         avx_real_switch_to_a_user_task,
     ),
+    #[cfg(target_arch = "x86_64")]
     ("task_avx_switch_soak_all_slots", avx_switch_soak_all_slots),
+    #[cfg(target_arch = "x86_64")]
     ("task_avx_fxsave_fallback_path", avx_fxsave_fallback_path),
+    #[cfg(target_arch = "x86_64")]
     ("task_avx_switch_cost", avx_switch_cost),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_avx_other_slot_and_header_sanitising",
         avx_other_slot_and_header_sanitising,

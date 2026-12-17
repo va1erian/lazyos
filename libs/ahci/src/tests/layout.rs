@@ -5,6 +5,8 @@ use crate::fis::{ata, H2d};
 use crate::identify::{Disk, Refusal};
 use crate::regs::{self, Cap};
 
+use super::SECTOR_4K;
+
 #[test]
 fn h2d_layout_and_round_trip() {
     let fis = H2d::lba48(ata::READ_DMA_EXT, 0x0000_0102_0304_0506, 0x0200);
@@ -132,7 +134,7 @@ fn identify_refusals() {
 #[test]
 fn identify_512e_reports_the_physical_size() {
     let disk = Disk::parse(&identify(|w| w[106] = 0x4000 | 1 << 13 | 3)).unwrap();
-    assert_eq!(disk.physical_bytes, 4096);
+    assert_eq!(disk.physical_bytes, SECTOR_4K);
     // Shift 31 would overflow: saturates instead of panicking.
     let disk = Disk::parse(&identify(|w| w[106] = 0x4000 | 1 << 13 | 15)).unwrap();
     assert!(disk.physical_bytes >= 512);

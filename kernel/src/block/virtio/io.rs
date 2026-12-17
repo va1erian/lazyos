@@ -13,6 +13,9 @@ use crate::platform::pio::{inb, inl, inw, outb, outl, outw};
 // Legacy virtio PCI register offsets from the I/O BAR.
 const GUEST_FEATURES: u16 = 4;
 const QUEUE_ADDRESS: u16 = 8;
+/// The legacy queue register holds a frame number in 4 KiB units (virtio
+/// 1.0, 4.1.5.1.3.1), the device's unit whatever the CPU's page.
+const QUEUE_PFN_SHIFT: u32 = 12;
 const QUEUE_SIZE_REG: u16 = 12;
 const QUEUE_SELECT: u16 = 14;
 pub(super) const QUEUE_NOTIFY: u16 = 16;
@@ -203,7 +206,7 @@ pub(super) unsafe fn reset(slot: &Slot, io: u16) -> Option<Ring> {
     if queue_phys >= 1 << 32 {
         return None; // the legacy register holds a 32-bit PFN
     }
-    out32(io + QUEUE_ADDRESS, (queue_phys >> 12) as u32);
+    out32(io + QUEUE_ADDRESS, (queue_phys >> QUEUE_PFN_SHIFT) as u32);
     out8(
         io + DEVICE_STATUS,
         STATUS_ACK | STATUS_DRIVER | STATUS_DRIVER_OK,

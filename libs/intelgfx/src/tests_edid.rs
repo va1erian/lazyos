@@ -3,6 +3,9 @@
 
 use crate::build::{self, BaseSpec, CeaSpec};
 use crate::cea;
+
+/// The HDMI source address 1.0.0.0 (the first input of the root display).
+const PORT_1_0_0_0: u16 = 0x1000;
 use crate::edid::{checksum, Edid, EdidError, Timing, BLOCK};
 
 #[test]
@@ -76,7 +79,7 @@ fn qhd_monitor_with_audio() {
     assert_eq!(cea::vic_format(5), Some((1920, 1080, 60, true)));
 
     let h = c.hdmi.unwrap();
-    assert_eq!(h.phys_addr, 0x1000);
+    assert_eq!(h.phys_addr, PORT_1_0_0_0);
     assert!(h.dc_30bit && h.dc_36bit && h.dc_y444 && !h.dc_48bit && !h.supports_ai);
     assert_eq!(h.max_tmds_mhz, Some(300));
     assert_eq!(h.audio_latency, Some(21));

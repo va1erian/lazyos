@@ -1,3 +1,4 @@
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -410,7 +411,11 @@ fn hardware_reads_validate_their_params() {
     }
     let mmio = methods::lookup("mmio.read").unwrap();
     assert_eq!(mmio.access, Access::Read);
-    let ok = json::parse(r#"{"bdf":"00:02.0","bar":0,"offset":458752,"len":4096}"#).unwrap();
+    let ok = format!(
+        r#"{{"bdf":"00:02.0","bar":0,"offset":458752,"len":{}}}"#,
+        methods::MAX_MMIO
+    );
+    let ok = json::parse(&ok).unwrap();
     assert!(methods::validate(mmio, &ok).is_ok());
     for bad in [
         r#"{"bdf":"00:02.0","bar":6,"offset":0,"len":4}"#,

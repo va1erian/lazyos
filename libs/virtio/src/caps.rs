@@ -150,6 +150,9 @@ mod tests {
         }
     }
 
+    /// How far apart QEMU puts the capability windows in the BAR.
+    const WINDOW: u32 = 0x1000;
+
     /// The layout QEMU's virtio-sound-pci uses: common, isr, device, notify.
     fn qemu_like() -> Space {
         let mut space = Space::new();
@@ -176,7 +179,7 @@ mod tests {
         );
         assert_eq!(caps.notify.offset, 0x3000);
         assert_eq!(caps.notify_multiplier, 4);
-        assert_eq!(caps.isr.offset, 0x1000);
+        assert_eq!(caps.isr.offset, WINDOW);
         assert_eq!(caps.device.map(|l| l.offset), Some(0x2000));
     }
 

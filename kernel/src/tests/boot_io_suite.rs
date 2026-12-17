@@ -369,7 +369,7 @@ fn untouched_walks_regions_in_order() -> Result<(), String> {
         "the cursor must stay exhausted"
     );
     check!(
-        Untouched::frames_in(0x10_0000, 0x10_0000 + 3 * 4096) == 3,
+        Untouched::frames_in(0x10_0000, 0x10_0000 + 3 * PAGE_SIZE) == 3,
         "frames_in"
     );
     check!(

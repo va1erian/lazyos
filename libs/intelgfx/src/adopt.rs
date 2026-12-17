@@ -29,6 +29,12 @@ pub const GGTT_OFFSET: u32 = 0x80_0000;
 pub const GGTT_ENTRIES: u32 = 1 << 20;
 /// The most framebuffer pages [`read_fb_map`] walks (64 MiB).
 pub const MAX_FB_PAGES: u32 = 16 * 1024;
+/// The GPU's translation unit: one GGTT entry maps this many bytes, and a
+/// plane's surface address keeps only the bits above it. The GPU's, not the
+/// CPU's.
+pub const GTT_UNIT: u32 = 4096;
+/// `log2` of [`GTT_UNIT`].
+pub const GTT_SHIFT: u32 = 12;
 
 /// Pipe letters, A to D (Gen9 has three pipes, display 13 four).
 pub(crate) const PIPE_NAMES: [&str; 4] = ["A", "B", "C", "D"];
@@ -235,8 +241,8 @@ impl Plane {
             height: ((size >> 16) & 0x1FFF) + 1,
             x: pos & 0xFFFF,
             y: pos >> 16,
-            surf: file.get(base + plane1::SURF) & !0xFFF,
-            surf_live: file.get(base + plane1::SURFLIVE) & !0xFFF,
+            surf: file.get(base + plane1::SURF) & !(GTT_UNIT - 1),
+            surf_live: file.get(base + plane1::SURFLIVE) & !(GTT_UNIT - 1),
         }
     }
 

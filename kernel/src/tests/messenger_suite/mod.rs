@@ -19,7 +19,7 @@ const SPACE: u64 = 0x0040_0000;
 
 /// Ten pages of blocks, then room for a whole fabric snapshot (`STATS_BUF` is the
 /// fifth page and `FabricStats::SIZE` grows with the task table).
-const SPACE_PAGES: u64 = 5 + (FabricStats::SIZE as u64).div_ceil(4096) + 1;
+const SPACE_PAGES: u64 = 5 + (FabricStats::SIZE as u64).div_ceil(PAGE_SIZE) + 1;
 
 /// Blocks inside the scratch space, one per page so page-crossing copies
 /// are not a factor in these tests.
@@ -72,7 +72,7 @@ fn failed(code: i64) -> u64 {
 fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
     let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
-    process::map_range(table, SPACE, SPACE + SPACE_PAGES * 4096).map_err(to_string)?;
+    process::map_range(table, SPACE, SPACE + SPACE_PAGES * PAGE_SIZE).map_err(to_string)?;
     mem::switch_to(table);
     let outcome = f();
     mem::switch_to(kernel);

@@ -70,6 +70,7 @@ fn unknown_fields_are_ignored() {
 fn buffer_fields_are_the_codec_type() {
     // Not part of echo.midl today; a `Buffer` parameter is the codec's own
     // type, usable from generated code without a re-export.
-    let buffer = Buffer::whole(3, 4096);
-    assert_eq!((buffer.handle, buffer.offset, buffer.len), (3, 0, 4096));
+    let len = 4096;
+    let buffer = Buffer::whole(3, len);
+    assert_eq!((buffer.handle, buffer.offset, buffer.len), (3, 0, len));
 }
