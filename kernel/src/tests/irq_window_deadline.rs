@@ -1,4 +1,4 @@
-//! The APIC deadline timer inside an interrupt window (`arch::event_timer`,
+//! The deadline timer inside an interrupt window (`arch::timer`,
 //! `latency::window`): a regression test of the deadlock it caused, beside
 //! the window suite whose helpers it uses.
 
@@ -18,7 +18,7 @@ use crate::latency::window;
 /// out. That a tick reaches that expiry is the deadline suite's.
 pub fn deadline_timer_defers_in_window() -> Result<(), String> {
     calibrated()?;
-    if !crate::arch::event_timer::available() {
+    if !crate::arch::timer::deadline_available() {
         return Ok(()); // No deadline timer on this machine: nothing to defer.
     }
     kernel_task_only();
@@ -26,7 +26,7 @@ pub fn deadline_timer_defers_in_window() -> Result<(), String> {
         let (taken, _) = in_syscall(NR_A, || {
             task::harness::with_table_locked(|| {
                 let now = time::monotonic_ns();
-                crate::arch::event_timer::program(Some(now + 2_000_000), now);
+                crate::arch::timer::program_deadline(Some(now + 2_000_000), now);
                 let before = task::ticks();
                 spin_us(25_000, window::poll_point);
                 task::ticks() - before
@@ -46,7 +46,7 @@ pub fn deadline_timer_defers_in_window() -> Result<(), String> {
     queue.park_ns(waiter, Some(deadline));
     let ((), _) = in_syscall(NR_A, || {
         task::harness::with_table_locked(|| {
-            crate::arch::event_timer::program(Some(deadline), time::monotonic_ns());
+            crate::arch::timer::program_deadline(Some(deadline), time::monotonic_ns());
             spin_us(25_000, window::poll_point);
         })
     });

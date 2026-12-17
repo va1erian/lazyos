@@ -83,14 +83,14 @@ const fn mask_port(line: u8) -> (u16, u8) {
 /// leaves unmasked.
 ///
 /// Line 0 means "the scheduler tick": when the local APIC timer is the tick
-/// source (`arch::timer`), it masks that timer and the PIT's line stays
+/// source (`arch::tick_source`), it masks that timer and the PIT's line stays
 /// masked.
 pub fn set_masked(line: u8, masked: bool) {
     if line >= 16 {
         return;
     }
-    if line == 0 && crate::arch::timer::lapic_tick() {
-        crate::arch::timer::set_tick_masked(masked);
+    if line == 0 && crate::arch::tick_source::lapic_tick() {
+        crate::arch::tick_source::set_apic_tick_masked(masked);
         return;
     }
     let (port, bit) = mask_port(line);
@@ -121,8 +121,8 @@ pub fn is_masked(line: u8) -> bool {
     if line >= 16 {
         return true;
     }
-    if line == 0 && crate::arch::timer::lapic_tick() {
-        return crate::arch::timer::tick_masked();
+    if line == 0 && crate::arch::tick_source::lapic_tick() {
+        return crate::arch::tick_source::apic_tick_masked();
     }
     let (port, bit) = mask_port(line);
     // SAFETY: reading the IMR has no side effects.

@@ -151,7 +151,7 @@ pub fn ns_deadline() -> Result<(), String> {
         worst <= 2_000_000 + task::NS_PER_TICK,
         "a 2 ms wait took {worst} ns"
     );
-    let strict = super::deadline_suite::accelerated() && crate::arch::event_timer::available();
+    let strict = super::deadline_suite::accelerated() && crate::arch::timer::deadline_available();
     check!(
         !strict || median <= 2_200_000,
         "2 ms waits took {median} ns (median) under acceleration (the 10 ms tick?)"

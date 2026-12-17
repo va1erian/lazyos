@@ -215,7 +215,7 @@ extern "C" fn sleeper() -> ! {
 /// next 10 ms tick.
 pub fn ap_sleep_is_exact() -> Result<(), String> {
     with_aps(|_| {
-        if !crate::arch::event_timer::available() {
+        if !crate::arch::timer::deadline_available() {
             return Ok(());
         }
         LATEST_NS.store(0, Ordering::Relaxed);

@@ -10,10 +10,10 @@ seam. The `backend` rule only sees the backend's path
 `arch::{.., <module>, ..}`, naming a module that is not a seam.
 
 The seams are those of docs/arch-abstraction-plan.md section 3.2 that a
-stage has built (A1 to A5, plus the review's `psabi`). The interrupt
-controller, device access, boot hand-off and CPU seams (S10 to S13) are
-still the backend's modules and count until A6 and A7 give them neutral
-interfaces; they join `ARCH_SEAMS`/`PLATFORM_SEAMS` then.
+stage has built (A1 to A5, plus the review's `psabi`, plus A6's timer).
+The interrupt controller, device access, boot hand-off and CPU seams (S10
+to S13) are still the backend's modules and count until A6 and A7 give
+them neutral interfaces; they join `ARCH_SEAMS`/`PLATFORM_SEAMS` then.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ ARCH_SEAMS = frozenset({
     "fpu",  # S7 FP state
     "tls",  # S7 thread pointer
     "psabi",  # S8 the CPU's psABI, shared by the personalities
+    "timer",  # A6 the tick and the deadline timer
 })
 # The machine has no seam module yet: its seams are the free functions of
 # `platform/mod.rs`'s backend (`window_poll`, `tick_poll`, `wall_clock`,
@@ -46,7 +47,8 @@ ARCH_MODULES = frozenset({
     "fault_storm", "fpu", "gdt", "gsgate", "idt", "io", "ioapic", "irq", "irq_stubs",
     "irqchip", "kernel_fault_report", "lapic", "layout", "linux", "msi_stubs", "msr",
     "nmi", "pagewalk", "percpu", "probe", "psabi", "smp", "spurious_fault",
-    "string_io", "tick_timer", "time", "timer", "timer_cal", "tls", "trap",
+    "string_io", "tick_source", "tick_timer", "time", "timer", "timer_cal", "tls",
+    "trap",
 })
 PLATFORM_MODULES = frozenset({"acpi_tables", "pic", "pit", "raw_serial", "refclock", "rtc"})
 

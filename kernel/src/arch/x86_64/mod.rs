@@ -39,6 +39,7 @@ mod segs;
 pub mod smp;
 pub mod spurious_fault;
 pub mod string_io;
+pub mod tick_source;
 pub mod tick_timer;
 pub mod time;
 pub mod timer;

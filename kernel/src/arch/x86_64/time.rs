@@ -9,7 +9,7 @@
 //! the periods caught up this way, which windows keep at zero.
 //!
 //! The TSC is calibrated once before IRQs are enabled: against PIT channel 2
-//! when the PIT is the tick, or by `arch::timer` with the local APIC timer's
+//! when the PIT is the tick, or by `arch::tick_source` with the local APIC timer's
 //! calibration (CPUID 0x15, the PM timer or the HPET) when it is not.
 //! Only the *delta between two timer entries* is used, never an absolute
 //! TSC-derived time, so a small calibration error cannot accumulate into drift
@@ -106,7 +106,7 @@ pub unsafe fn calibrate(tick_hz: u32) {
     LAST_TSC.store(cycles(), Ordering::Relaxed);
 }
 
-/// Record the TSC cycles per tick measured by `arch::timer` (0 disables
+/// Record the TSC cycles per tick measured by `arch::tick_source` (0 disables
 /// the catch-up: every entry is one tick). Call once, before interrupts are
 /// enabled, instead of [`calibrate`].
 pub fn set_rate(cycles_per_tick: u64) {

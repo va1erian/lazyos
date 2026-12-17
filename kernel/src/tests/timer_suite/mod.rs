@@ -8,8 +8,9 @@
 //! APIC path by detection).
 
 use super::*;
+use crate::arch::tick_source;
 use crate::arch::timer_cal::{self, PitVerdict};
-use crate::arch::{irqchip, lapic, timer};
+use crate::arch::{irqchip, lapic};
 
 mod delivery;
 mod pit_window;
@@ -71,8 +72,8 @@ fn with_lines<T>(lines: &[u8], body: impl FnOnce() -> T) -> T {
     result
 }
 
-fn info() -> Result<&'static timer::Info, String> {
-    timer::info().ok_or_else(|| "timer::init never ran".into())
+fn info() -> Result<&'static tick_source::Info, String> {
+    tick_source::info().ok_or_else(|| "tick_source::init never ran".into())
 }
 
 /// Boot made a choice, reported it, and honoured `LAZYOS_TIMER=lapic`; the
@@ -88,7 +89,7 @@ fn boot_choice() -> Result<(), String> {
         info.reference.map_or("none", |r| r.name())
     );
     check!(
-        info.lapic == timer::lapic_tick(),
+        info.lapic == tick_source::lapic_tick(),
         "Info and the live flag disagree"
     );
     if info.forced {
@@ -103,9 +104,9 @@ fn boot_choice() -> Result<(), String> {
         use crate::arch::tick_timer::{self, Mode};
         // The calibrated period (an AP's periodic tick) in every mode.
         check!(
-            timer::ap_tick_count() == Some(expected),
+            tick_source::ap_tick_count() == Some(expected),
             "APIC tick count {:?} != {expected} ({mode:?})",
-            timer::ap_tick_count()
+            tick_source::ap_tick_count()
         );
         if tick_timer::active() {
             // A merged tick (`tick_timer`) is re-armed each period: its LVT

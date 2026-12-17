@@ -1,8 +1,6 @@
 //! The contract every `arch` backend must meet (`docs/arch-abstraction-plan.md`,
 //! section 4): one file per seam, each with its correctness cases and a soak.
-//! The cases call only the seams; the backend dependencies are how the
-//! suite lets the tick in ([`with_tick`] masks it through `arch::irqchip`),
-//! which moves to the interrupt-controller seam (S10, A6), and the trap
+//! The cases call only the seams; the one backend dependency is the trap
 //! round trip's ring-3 program, which is machine code (`tests::x86`).
 
 mod abi;
@@ -14,6 +12,7 @@ mod layout;
 #[cfg(target_arch = "x86_64")]
 mod round_trip;
 mod time;
+mod timer;
 mod trap;
 
 use super::*;
@@ -30,6 +29,12 @@ pub(super) const CASES: &[(&str, Test)] = &[
         time::cycles_agree_with_ticks,
     ),
     ("arch_time_monotonic_soak", time::monotonic_soak),
+    ("arch_timer_hold_stops_the_tick", timer::hold_stops_the_tick),
+    (
+        "arch_timer_disarm_keeps_the_tick",
+        timer::disarm_keeps_the_tick,
+    ),
+    ("arch_timer_soak", timer::soak),
     ("arch_cpu_local_is_area_of_id", cpu::local_is_area_of_id),
     ("arch_cpu_hw_random", cpu::hw_random),
     (
@@ -109,20 +114,20 @@ pub fn on_tick() {
     irq::probe();
 }
 
-/// Run `body` with interrupts on and the tick unmasked, then put the tick's
-/// mask and `IF=0` back. The suite otherwise runs with interrupts off.
+/// Run `body` with interrupts on and the tick released, then hold it again
+/// if it was held and put `IF=0` back. The suite otherwise runs with interrupts off.
 /// Only the kernel task exists, so a tick has nothing to switch to.
 fn with_tick<T>(body: impl FnOnce() -> T) -> T {
     crate::task::register_kernel();
     crate::task::harness::reset();
     crate::task::harness::switch_current(crate::task::KERNEL_TASK);
     crate::task::set_blocked(false);
-    let masked = crate::arch::irqchip::is_masked(0);
-    crate::arch::irqchip::set_masked(0, false);
+    let held = crate::arch::timer::tick_held();
+    crate::arch::timer::set_tick_held(false);
     crate::arch::irq::enable();
     let result = body();
     crate::arch::irq::disable();
-    crate::arch::irqchip::set_masked(0, masked);
+    crate::arch::timer::set_tick_held(held);
     result
 }
 

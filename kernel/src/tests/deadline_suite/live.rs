@@ -1,6 +1,7 @@
 //! Deadlines through the task table, the scheduler and the hardware.
 
 use super::*;
+use crate::arch::tick_source;
 use crate::arch::{event_timer, time, timer};
 use crate::task::timerq::TIMERS;
 use crate::task::wait::WaitQueue;
@@ -182,7 +183,7 @@ pub fn realtime_conversion() -> Result<(), String> {
 /// is not periodic.
 pub fn event_timer_boot() -> Result<(), String> {
     use crate::arch::tick_timer;
-    let info = timer::info().ok_or("timer::init never ran")?;
+    let info = tick_source::info().ok_or("tick_source::init never ran")?;
     crate::trace::test!(
         "deadline_event_timer_boot:INFO:tick={} event_timer={} rate={} apic_mode={} hypervisor={:?}",
         if info.lapic { "lapic" } else { "pit" },
@@ -314,7 +315,7 @@ fn violation(ns: u64, rounds: usize, lateness: &Lateness) -> Option<String> {
 /// so only its worst is judged.
 pub fn sleep_accuracy() -> Result<(), String> {
     kernel_only();
-    let strict = accelerated() && event_timer::available();
+    let strict = accelerated() && timer::deadline_available();
     with_tick(|| {
         for (ns, rounds) in [
             (100_000u64, 20usize),

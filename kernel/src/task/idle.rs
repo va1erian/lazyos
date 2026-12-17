@@ -107,7 +107,7 @@ pub fn held_back() -> bool {
 }
 
 /// An AP's scheduler entry: run its tick while it may run tasks, stop it
-/// while it is held back (`set_ap_tick` reprograms only on a change).
+/// while it is held back (`set_local_tick` reprograms only on a change).
 pub(super) fn ap_tick_policy() {
     let cpu = cpu::id() as usize;
     if cpu == 0 || !scheduling(cpu) {
@@ -115,7 +115,7 @@ pub(super) fn ap_tick_policy() {
     }
     let want = !held_back();
     if AP_TICK[cpu].load(Ordering::Relaxed) != want {
-        AP_TICK[cpu].store(crate::arch::timer::set_ap_tick(want), Ordering::Relaxed);
+        AP_TICK[cpu].store(crate::arch::timer::set_local_tick(want), Ordering::Relaxed);
     }
 }
 
@@ -172,7 +172,7 @@ pub fn start_ap() -> ! {
     super::set_current(FIRST_IDLE_SLOT + cpu);
     super::oncpu::several_cpus();
     AP_TICK[cpu].store(
-        crate::arch::timer::set_ap_tick(!held_back()),
+        crate::arch::timer::set_local_tick(!held_back()),
         Ordering::Relaxed,
     );
     crate::serial_println!("HW:SMP:CPU{cpu} schedules");

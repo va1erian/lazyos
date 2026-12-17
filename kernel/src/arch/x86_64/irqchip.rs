@@ -28,7 +28,7 @@ use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use ::acpi::madt::{inti, Signal};
 
 use super::ioapic::{self, Entry};
-use super::{lapic, time, timer};
+use super::{lapic, tick_source, time};
 use crate::platform::{acpi_tables, pic};
 
 /// Legacy lines.
@@ -122,7 +122,7 @@ fn switch_to_ioapic() -> Result<(u32, u8), &'static str> {
         };
         // Whatever the 8259 had unmasked stays unmasked; with the APIC timer
         // as the tick, the PIT's line stays off.
-        let masked = if line == 0 && timer::lapic_tick() {
+        let masked = if line == 0 && tick_source::lapic_tick() {
             true
         } else {
             pic::is_masked(line)
@@ -149,7 +149,7 @@ pub fn set_masked(line: u8, masked: bool) {
     if line >= LINES {
         return;
     }
-    if chip() == Chip::Pic || (line == 0 && timer::lapic_tick()) {
+    if chip() == Chip::Pic || (line == 0 && tick_source::lapic_tick()) {
         pic::set_masked(line, masked);
         return;
     }
@@ -185,7 +185,7 @@ pub fn is_masked(line: u8) -> bool {
     if line >= LINES {
         return true;
     }
-    if chip() == Chip::Pic || (line == 0 && timer::lapic_tick()) {
+    if chip() == Chip::Pic || (line == 0 && tick_source::lapic_tick()) {
         return pic::is_masked(line);
     }
     gsi(line).is_none_or(ioapic::is_masked)

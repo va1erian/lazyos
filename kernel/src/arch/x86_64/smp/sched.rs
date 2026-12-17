@@ -45,7 +45,7 @@ pub fn start_aps() {
         crate::serial_println!("HW:SMP:SCHED=off (a LAZYOS_SMP=1 kernel schedules the APs)");
         return;
     }
-    if crate::arch::timer::ap_tick_count().is_none() {
+    if crate::arch::tick_source::ap_tick_count().is_none() {
         crate::serial_println!("HW:SMP:SCHED=off (no APIC timer for the APs' tick)");
         return;
     }
@@ -85,7 +85,7 @@ pub fn kick(index: usize) {
 /// never starts); the suite pauses them again (`task::idle::pause_aps`).
 #[cfg(lazyos_tests)]
 pub fn start_aps_for_test() -> bool {
-    if !cfg!(lazyos_smp) || crate::arch::timer::ap_tick_count().is_none() {
+    if !cfg!(lazyos_smp) || crate::arch::tick_source::ap_tick_count().is_none() {
         return false;
     }
     STARTED.store(true, Ordering::Release);

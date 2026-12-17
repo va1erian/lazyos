@@ -60,7 +60,7 @@ pub fn init() {
     // ring 3 cannot raise it.
     idt[crate::arch::exec::YIELD_VECTOR]
         .set_handler_fn(naked_gate(crate::arch::exec::yield_isr as *const ()));
-    // The local APIC timer, when it is the tick (`arch::timer`), enters the
+    // The local APIC timer, when it is the tick (`arch::tick_source`), enters the
     // same scheduler gate; `timer::end_of_tick` acknowledges the right chip.
     idt[super::lapic::TIMER_VECTOR]
         .set_handler_fn(naked_gate(crate::arch::exec::timer_isr as *const ()));
@@ -102,7 +102,7 @@ pub fn init_hardware() {
     }
     // The PIT stays the tick unless it is found not ticking (or the image
     // forces the local APIC timer); this also calibrates the TSC catch-up.
-    super::timer::init();
+    super::tick_source::init();
     // With the tick chosen, move the lines to the I/O APIC (issue #616).
     super::irqchip::init();
     init();
