@@ -1296,8 +1296,12 @@ harness, the S6 soak's scale and the front ends are WA1b.
   instead: `user_ptr::take_trusted_uses` counts the accesses the mode let
   through at a kernel address, and a case with any prints
   `TEST:<name>:INFO:trusted=<n>`. The contract suites are at zero (their
-  one such case, `arch_layout_user_addr_steps`, uses a `UserBuf`); the
-  WebAssembly backend starts with the mode off and runs the cases at zero.
+  one such case, `arch_layout_user_addr_steps`, uses a `UserBuf`). The
+  count is an x86-64 measure: it sees a kernel address by its place above
+  `USER_END`, and on wasm32 a kernel pointer is a small linear-memory
+  offset, below it. Turning the mode off there therefore refuses nothing
+  by itself; WA1b converts or marks the counted cases before the
+  WebAssembly backend runs them.
   The largest users are the Linux suites (`linux_*` 185 cases,
   `linux_compat_*` 110), `dev_*` 52, `input_*` and `display_*` 25 each.
 - **The suite type-checks on every target.** The 227 errors of WA0b are
@@ -1334,8 +1338,9 @@ harness, the S6 soak's scale and the front ends are WA1b.
   `has_interpreter()`, and the ELF loader alone reads `phdrs()`. This is
   the one neutral change with a code difference: the default kernel's
   `linux::elf::load_image::<VfsFile>` is 2 bytes longer (registers and two
-  stack slots allocated in another order); every other function is
-  identical.
+  stack slots allocated in another order); every other function has the
+  same name and size (the disassembly was compared whole only for the
+  width fixes, where it was identical).
 
 What is left for WA1b, in the brief's order: `arch/wasm/` and
 `platform/web/` on the model of 5.2 and the spike (`tools/wasm/spike/`);
