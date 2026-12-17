@@ -15,7 +15,7 @@ use messenger_generated::{
     os_lazy_confd_v1 as confd, os_lazy_echo_v1 as echo, os_lazy_messenger_topics_v1 as topics,
 };
 
-use crate::msg::{schema, Bus, BusError, Incoming, Wait};
+use crate::msg::{schema, Bus, BusError, Incoming, TopicEvent, TopicStream, Wait};
 
 /// One queued one-way message: `(endpoint, interface, method, body)`.
 pub type Sent = (u64, u64, u32, Vec<u8>);
@@ -35,7 +35,7 @@ pub struct MockBus {
     /// Every call times out.
     pub stalled: Cell<bool>,
     /// The fake clock; a timed-out wait advances it by its timeout.
-    pub clock: Cell<u64>,
+    pub clock: Rc<Cell<u64>>,
     /// Requests waiting on endpoints a script serves: `(endpoint, request)`.
     pub inbox: RefCell<VecDeque<(u64, Incoming)>>,
     /// Replies the script sent: `(txn, body)`.
@@ -44,9 +44,15 @@ pub struct MockBus {
     pub registered: RefCell<Vec<(String, u64, Vec<u64>)>>,
     /// Names the script withdrew: `(name, server endpoint)`.
     pub unregistered: RefCell<Vec<(String, u64)>>,
-    /// How each call was allowed to wait, in order.
-    pub waits: RefCell<Vec<Wait>>,
+    /// How each call (and each read of a topic stream) was allowed to
+    /// wait, in order.
+    pub waits: Rc<RefCell<Vec<Wait>>>,
+    /// The fake broker's subscriptions, once [`topics_service`] runs.
+    topics: RefCell<Option<Subs>>,
 }
+
+/// The fake broker's subscriptions, shared with the streams it hands out.
+type Subs = Rc<RefCell<Vec<Sub>>>;
 
 impl MockBus {
     pub fn new() -> Rc<Self> {
@@ -166,6 +172,42 @@ impl Bus for MockBus {
         Ok(())
     }
 
+    fn subscribe(
+        &self,
+        endpoint: u64,
+        filter: &str,
+        _qos: u32,
+        _depth: u32,
+    ) -> Result<(u64, Box<dyn TopicStream>), BusError> {
+        self.calls.set(self.calls.get() + 1);
+        if self.kill_once.get() == Some(endpoint) {
+            self.kill_once.set(None);
+            return Err(BusError::errno(-32));
+        }
+        let subs = self
+            .topics
+            .borrow()
+            .clone()
+            .ok_or_else(|| BusError::errno(-32))?;
+        let id = {
+            let mut list = subs.borrow_mut();
+            let id = list.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+            list.push(Sub {
+                id,
+                filter: filter.to_string(),
+                queue: VecDeque::new(),
+            });
+            id
+        };
+        let stream = MockStream {
+            subs,
+            id,
+            clock: Rc::clone(&self.clock),
+            waits: Rc::clone(&self.waits),
+        };
+        Ok((id, Box::new(stream)))
+    }
+
     fn clock_ms(&self) -> u64 {
         self.clock.get()
     }
@@ -175,29 +217,46 @@ impl Bus for MockBus {
 struct Sub {
     id: u64,
     filter: String,
-    queue: VecDeque<topics::Event>,
+    queue: VecDeque<TopicEvent>,
 }
 
-/// `os.lazy.messenger.topics`: subscriptions, publish fan-out and pulls, with
-/// the compiled topics codec. `NextEvent` on an empty queue times out.
+/// A subscription's stream: its queue at the fake broker. An empty read
+/// that may wait advances the clock by its timeout, as a ring that stays
+/// empty would.
+struct MockStream {
+    subs: Subs,
+    id: u64,
+    clock: Rc<Cell<u64>>,
+    waits: Rc<RefCell<Vec<Wait>>>,
+}
+
+impl TopicStream for MockStream {
+    fn next(&mut self, wait: Wait) -> Result<Option<TopicEvent>, BusError> {
+        self.waits.borrow_mut().push(wait);
+        let mut subs = self.subs.borrow_mut();
+        let sub = subs
+            .iter_mut()
+            .find(|s| s.id == self.id)
+            .ok_or(BusError::errno(-32))?;
+        let event = sub.queue.pop_front();
+        if event.is_none() {
+            self.clock.set(self.clock.get() + wait.millis());
+        }
+        Ok(event)
+    }
+}
+
+/// `os.lazy.messenger.topics`: subscriptions (made by [`Bus::subscribe`]),
+/// publish fan-out into their streams, and unsubscribe, with the compiled
+/// topics codec.
 pub fn topics_service(bus: &MockBus) {
-    let subs: RefCell<Vec<Sub>> = RefCell::new(Vec::new());
+    let subs: Subs = Rc::new(RefCell::new(Vec::new()));
+    *bus.topics.borrow_mut() = Some(Rc::clone(&subs));
     let sequence = Cell::new(0u64);
     bus.serve("os.lazy.messenger.topics", move |iface, method, body| {
         assert_eq!(iface, topics::INTERFACE_ID);
         let bad = |_| BusError::errno(-22);
         match method {
-            topics::METHOD_SUBSCRIBE => {
-                let args = topics::decode_subscribe_args(body).map_err(bad)?;
-                let id = subs.borrow().len() as u64 + 1;
-                subs.borrow_mut().push(Sub {
-                    id,
-                    filter: args.filter,
-                    queue: VecDeque::new(),
-                });
-                topics::encode_subscribe_reply(&topics::SubscribeReply { subscription: id })
-                    .map_err(bad)
-            }
             topics::METHOD_PUBLISH => {
                 let args = topics::decode_publish_args(body).map_err(bad)?;
                 sequence.set(sequence.get() + 1);
@@ -205,7 +264,7 @@ pub fn topics_service(bus: &MockBus) {
                 for sub in subs.borrow_mut().iter_mut() {
                     if schema::topic_matches(&sub.filter, &args.topic) {
                         matched += 1;
-                        sub.queue.push_back(topics::Event {
+                        sub.queue.push_back(TopicEvent {
                             topic: args.topic.clone(),
                             publisher: 7,
                             sequence: sequence.get(),
@@ -215,21 +274,6 @@ pub fn topics_service(bus: &MockBus) {
                     }
                 }
                 topics::encode_publish_reply(&topics::PublishReply { matched }).map_err(bad)
-            }
-            topics::METHOD_NEXTEVENT => {
-                let args = topics::decode_next_event_args(body).map_err(bad)?;
-                let mut subs = subs.borrow_mut();
-                let sub = subs
-                    .iter_mut()
-                    .find(|s| s.id == args.subscription)
-                    .ok_or(BusError::errno(-2))?;
-                match sub.queue.pop_front() {
-                    Some(event) => {
-                        topics::encode_next_event_reply(&topics::NextEventReply { event })
-                            .map_err(bad)
-                    }
-                    None => Err(BusError::errno(-110)),
-                }
             }
             topics::METHOD_UNSUBSCRIBE => {
                 let args = topics::decode_unsubscribe_args(body).map_err(bad)?;

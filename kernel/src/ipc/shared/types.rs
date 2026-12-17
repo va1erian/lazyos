@@ -3,7 +3,7 @@
 use super::*;
 
 /// Largest number of live buffers in the kernel registry.
-pub const MAX_BUFFERS: usize = 256;
+pub const MAX_BUFFERS: usize = 1024;
 
 /// Per-process byte quota (section 9's metering, applied to buffer memory),
 /// and so also the largest single buffer: `limit.shared_buffer_max`
@@ -16,7 +16,7 @@ pub fn max_bytes_per_process() -> u64 {
     crate::limits::shared_buffer_max()
 }
 /// Per-process live-buffer quota.
-pub const MAX_BUFFERS_PER_PROCESS: u64 = 64;
+pub const MAX_BUFFERS_PER_PROCESS: u64 = 640;
 
 /// Why a shared-buffer operation failed. Messages are user-facing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

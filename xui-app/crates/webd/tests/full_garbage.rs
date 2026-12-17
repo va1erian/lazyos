@@ -114,6 +114,7 @@ fn close(fx: &Fx, object: Object) {
     match object {
         Object::Channel(handle) => fx.fabric.close_channel(handle),
         Object::Buffer(handle) => fx.fabric.close_buffer(handle),
+        Object::Notify(handle) => fx.fabric.close_notify(handle),
     }
 }
 

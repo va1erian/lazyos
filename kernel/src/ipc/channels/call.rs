@@ -276,9 +276,9 @@ pub fn reply_owned(txn_id: u64, parcel_bytes: Vec<u8>) -> Result<(), Error> {
         };
         (caller, refusal)
     };
-    // The completion queue learns of the end beside the wake: a loop that
-    // parked in `wait` with `WAIT_CALLS` instead of `await_reply` resumes
-    // from the doorbell and takes the reply through its own later click.
+    // The completion queue learns of the end beside the wake: a loop parked
+    // on its call-completion doorbell instead of `await_reply` resumes from
+    // the doorbell and takes the reply through its own later check.
     // Both wakes are the replier's partner's (`task::kick`, the grace).
     task::kick::partner_wakes(|| completion::record(caller, txn_id));
     // Only the caller waits for this outcome (in `await_reply`, or still

@@ -101,7 +101,7 @@ retained flag and the derived `publish:<pattern>` / `subscribe:<pattern>`
 permission strings (security-model section 6); the permissions are never
 hand-typed. The generated Markdown (`docs/idl/*.md`) lists the same table.
 
-## Objects: channels and buffers
+## Objects: channels, buffers and notifications
 
 A parcel carries its kernel objects in an *object list* beside its TLV body
 ([`docs/messenger.md`](messenger.md) sections 1 and 4); an object field in
@@ -127,6 +127,11 @@ interface os.lazy.display.v1 {
   and mapping, the receiver gets a new handle to the same pages and maps it
   when it wants; the range is data it checks against the mapped size.
 * **`Ring<A, B>`**: a `Buffer` with a ring layout (below).
+* **`Notify`**: one end of a notification object (`lazyos_sys::msg::notify_create`;
+  [`docs/architecture/event-rings-and-wait-sets.md`](architecture/event-rings-and-wait-sets.md)).
+  It **moves** like a channel end. A consumer usually sends the *signal* end to
+  a producer, which then wakes the consumer with `notify_signal`; the consumer
+  waits on its wait end, alone or in a wait set.
 
 An object may sit in a request's parameters or inside a `struct` (nested
 structs too). It is refused in a reply, in a topic payload, and inside an
@@ -139,8 +144,8 @@ claimed by exactly one field. A request carries at most eight objects.
 
 ### Generated code
 
-A `Channel<I>` field is a `u64` (the sender's handle when encoding, the
-installed one when decoded); a `Buffer` or `Ring<...>` field is a
+A `Channel<I>` or `Notify` field is a `u64` (the sender's handle when
+encoding, the installed one when decoded); a `Buffer` or `Ring<...>` field is a
 `libmessenger::Buffer`. Both sit in the request struct (`<Method>Args`,
 e.g. `AttachBufferArgs { surface: u64, pixels: libmessenger::Buffer }`) as
 plain fields. For a method whose request carries objects, in the
@@ -200,6 +205,13 @@ or `... advance=<Method>`:
 * **Layout `stream`**: a byte ring whose position travels in calls. The
   producer reports how far it wrote with the **advance** method, whose reply
   says how far the consumer read (audio's `Commit`).
+* **Layout `events`**: variable-length records in a byte ring, with the
+  positions and the `armed` and `stalled` flags in a header page
+  (`libs/eventring`). Its `doorbell=` names a `Notify` **field**, not a
+  method: the producer signals that notification when it writes into an armed
+  ring, and the consumer sends a `oneway` method of its own (topics' `Kick`)
+  when it drained a stalled one. Topic subscriptions use it
+  (`ring Events : events producer=server doorbell=notify`).
 * **`producer`**: `client` (the side that sends the buffer) or `server`.
 
 `Ring<A, B>` is one shared buffer (a `Buffer` object with a layout) that
@@ -211,7 +223,9 @@ at most one. The compiler checks that:
 * every declared ring is carried by some method;
 * a `frames` ring the **server** produces comes with a `Channel` of the same
   interface in the same request, the path its doorbell travels back to the
-  client.
+  client;
+* an `events` ring comes with the `Notify` field its `doorbell=` names in
+  every request that carries it.
 
 ### Generated code
 
@@ -293,7 +307,7 @@ server nor a client. A `ring` doorbell may be an `event` (`Notify` of the
 
 Built-ins: `Bool`, `I32`, `I64`, `U32`, `U64`, `F64`, `String` (UTF-8),
 `Bytes`, `Array<T>` and `Option<T>` (exactly one parameter each), and the
-objects `Channel<I>`, `Buffer` and `Ring<A, ...>` (above: in a request or a
+objects `Channel<I>`, `Buffer`, `Ring<A, ...>` and `Notify` (above: in a request or a
 struct, never in a reply, a topic, an `Option` or an `Array`; `I` must be an
 interface of the compile with a `oneway` method; at most eight objects per
 request; each object field's index is its position in the depth-first
@@ -334,7 +348,7 @@ the payload: a little-endian `u32` tag, `kind | (id << 8)` (the id is 16 bits),
 then a little-endian `u32` payload length. Kinds: `Bool`=1 (one byte), `I32`=2,
 `I64`=3, `U32`=4, `U64`=5, `F64`=6 (little-endian), `String`=7, `Bytes`=8,
 `Array`=9, `Struct`=10, `Map`=11 (unused by MIDL), `Option`=12, `Error`=13,
-`Handle`=14 (a `Channel<I>` field: a `u32` index into the object list),
+`Handle`=14 (a `Channel<I>` or `Notify` field: a `u32` index into the object list),
 `Buffer`=15 (a `Buffer`/`Ring` field: `u32` index, `u64` offset, `u64` len).
 
 * `Array<T>`: one `Array` field whose payload is the elements, each a TLV with

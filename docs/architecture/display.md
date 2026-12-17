@@ -654,13 +654,13 @@ theme change damage the whole window. `dragdemo` and `shellprobe` stay on
 is what exercises the legacy path.
 
 Between passes an `xui-app` client parks once on every window's event and
-input-session endpoint (the P1 wait set, `xui-app/src/backend/event_loop.rs`
-`park_client`) until a message arrives or its next timer is due, instead of a
+input-session endpoint (its thread's kernel wait set, `xui_app::park`, from
+`xui-app/src/backend/event_loop.rs` `park_client`) until a message arrives or its next timer is due, instead of a
 one-tick receive per window (docs/performance-plan.md P3.8). Timers run on the
-monotonic nanosecond clock (`WAIT_DEADLINE_NS`), so a 16 ms timer fires every
+monotonic nanosecond clock (the wait set's deadline), so a 16 ms timer fires every
 16 ms, not at the tick after it, and keeps its cadence without bursting after
 a stall. `LazyOSBackend::watch_fd` adds one Linux descriptor to the park
-(`WAIT_FD`); the shell's `os.lazy.shell` endpoint, its compositor link and topic
+(a descriptor item); the shell's `os.lazy.shell` endpoint, its compositor link and topic
 doorbells (`fabric::Follow::bell`) are followed through the app's own event
 endpoints, and the primary window hears a wake as a `Timer` event with id `FD_TIMER`
 (`backend/event_loop.rs`). A message posted to a window (`Backend::wake`) runs one
@@ -675,7 +675,8 @@ long (an `elevd` approval, a paste that copies files) runs on a worker thread
 and returns its answer as an app message through xui's `Proxy`. A proxy send
 rings `Backend::waker`: the first `Ui::proxy` of a client app creates an
 `eventfd` (the doorbell) and an `epoll` set holding it and the `watch_fd`
-descriptor, and `park_client` then parks with `WAIT_FD` on the set. A ring
+descriptor, and `park_client` then parks with that `epoll` descriptor as an
+item. A ring
 from any thread (descriptor tables are shared by `CLONE_FILES` threads) wakes
 the park at once; the next tick's `Wake` drains the proxy inbox. An app that
 never asks for a proxy parks exactly as before. A worker's Messenger handles

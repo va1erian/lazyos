@@ -3,12 +3,12 @@
 //! buffered `depth`; retained values are replayed to a new subscription.
 
 use std::collections::VecDeque;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use rhai::{Blob, Dynamic, Map};
-use rhai_lazy::msg::schema;
+use rhai_lazy::msg::{schema, BusError, TopicEvent, TopicStream, Wait};
 
-use super::bus::{FakeBus, Owner, Reply};
+use super::bus::{idle_error, FakeBus, Owner, Reply};
 
 #[derive(Clone, Debug)]
 pub struct Ev {
@@ -124,17 +124,65 @@ impl Broker {
     }
 }
 
-fn event_map(ev: &Ev) -> Map {
-    let mut map = Map::new();
-    map.insert("topic".into(), Dynamic::from(ev.topic.clone()));
-    map.insert("publisher".into(), Dynamic::from_int(ev.publisher as i64));
-    map.insert("sequence".into(), Dynamic::from_int(ev.sequence as i64));
-    map.insert("retained".into(), Dynamic::from_bool(ev.retained));
-    map.insert(
-        "payload".into(),
-        Dynamic::from_blob(ev.payload.clone() as Blob),
-    );
-    map
+/// A new subscription and its stream (the `Subscribe` the script's
+/// `msg::subscribe` makes on the real fabric, with its event ring).
+pub(super) fn open(
+    bus: &Weak<FakeBus>,
+    filter: &str,
+    qos: u32,
+    depth: u32,
+) -> Result<(u64, Box<dyn TopicStream>), BusError> {
+    // The real broker refuses a QoS code it does not know.
+    if qos as usize >= rhai_lazy::msg::topics::QOS.len() {
+        return Err(BusError {
+            code: -22,
+            message: "unknown qos".into(),
+        });
+    }
+    let fabric = bus.upgrade().ok_or_else(|| BusError::errno(-32))?;
+    let id = fabric.broker.borrow_mut().subscribe(filter, qos, depth);
+    let stream = Stream {
+        bus: bus.clone(),
+        id,
+    };
+    Ok((id, Box::new(stream)))
+}
+
+/// A subscription's stream: its queue at the broker. An empty read that may
+/// wait advances the clock by its timeout while the scenario has more to
+/// do, and ends the script once it is spent.
+struct Stream {
+    bus: Weak<FakeBus>,
+    id: u64,
+}
+
+impl TopicStream for Stream {
+    fn next(&mut self, wait: Wait) -> Result<Option<TopicEvent>, BusError> {
+        let bus = self.bus.upgrade().ok_or_else(|| BusError::errno(-32))?;
+        {
+            let mut broker = bus.broker.borrow_mut();
+            let sub = broker
+                .subs
+                .iter_mut()
+                .find(|s| s.id == self.id)
+                .ok_or_else(|| BusError::errno(-32))?;
+            if let Some(ev) = sub.head().cloned() {
+                sub.commit();
+                return Ok(Some(TopicEvent {
+                    topic: ev.topic,
+                    retained: ev.retained,
+                    sequence: ev.sequence,
+                    publisher: ev.publisher,
+                    payload: ev.payload,
+                }));
+            }
+        }
+        if !bus.idle() {
+            return Err(idle_error());
+        }
+        bus.clock.set(bus.clock.get() + wait.millis());
+        Ok(None)
+    }
 }
 
 fn int(map: &Map, key: &str) -> i64 {
@@ -169,40 +217,6 @@ pub fn install(bus: &Rc<FakeBus>) {
                         .unwrap_or(false);
                     let n = broker.publish(&topic, payload, retained, 7);
                     out.insert("matched".into(), Dynamic::from_int(n as i64));
-                }
-                "Subscribe" => {
-                    // The real broker refuses a QoS code it does not know.
-                    let qos = int(&req.args, "qos");
-                    if !(0..rhai_lazy::msg::topics::QOS.len() as i64).contains(&qos) {
-                        return Err((22, "unknown qos".into()));
-                    }
-                    let id = broker.subscribe(
-                        &text(&req.args, "filter"),
-                        qos as u32,
-                        int(&req.args, "depth") as u32,
-                    );
-                    out.insert("subscription".into(), Dynamic::from_int(id as i64));
-                }
-                "NextEvent" => {
-                    let id = int(&req.args, "subscription") as u64;
-                    let Some(sub) = broker.subs.iter_mut().find(|s| s.id == id) else {
-                        return Err((2, "no such subscription".into()));
-                    };
-                    match sub.head().cloned() {
-                        Some(ev) => {
-                            sub.commit();
-                            out.insert("event".into(), Dynamic::from_map(event_map(&ev)));
-                        }
-                        None => {
-                            drop(broker);
-                            // 110: nothing arrived; 125: the scenario is spent.
-                            return Err(if bus.idle() {
-                                (110, String::new())
-                            } else {
-                                (125, String::new())
-                            });
-                        }
-                    }
                 }
                 "Unsubscribe" => {
                     let id = int(&req.args, "subscription") as u64;

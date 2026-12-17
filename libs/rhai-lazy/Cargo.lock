@@ -87,6 +87,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
+name = "eventring"
+version = "0.1.0"
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -260,6 +264,7 @@ dependencies = [
 name = "rhai-lazy"
 version = "0.1.0"
 dependencies = [
+ "eventring",
  "lazyos-sys",
  "libmessenger",
  "messenger-generated",

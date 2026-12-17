@@ -49,6 +49,8 @@ pub fn side_state(channel_id: u64, side: usize) -> Option<SideState> {
 /// poll queue and the task table (queue-then-task lock order).
 pub fn ring(channel_id: u64, side: usize) {
     crate::ipc::endpointfd::ring(object_id(channel_id, side & 1));
+    // The wait-set items watching the side (issue #1047).
+    crate::ipc::waitset::endpoint_changed(object_id(channel_id, side & 1));
 }
 
 /// [`ring`] both sides: a close changes what each of them reports.

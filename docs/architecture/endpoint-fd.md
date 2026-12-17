@@ -10,8 +10,9 @@ and, under `std`, `lazyos_sys::msg::Pollable` (`AsRawFd`/`AsFd`). Tests:
 
 ## The problem
 
-`wait_any` ([wait-any.md](wait-any.md)) parks on up to eight endpoints and
-**one** Linux descriptor (`WAIT_FD`). The other direction did not exist:
+`wait_any` ([wait-any.md](wait-any.md), since replaced by wait sets) parked
+on up to eight endpoints and **one** Linux descriptor (`WAIT_FD`). The other
+direction did not exist:
 `poll`, `select` and `epoll` could not watch an endpoint, so a `std` program
 could not put Messenger into an ordinary event loop (`mio`, tokio, calloop,
 a hand-written `epoll` loop), and an app with sockets *and* Messenger work
@@ -71,8 +72,8 @@ answer can change: a delivery (`send`, a `call`'s request, a kernel post, a
 (both sides) and a handle release that leaves the side open (the
 descriptor made from that handle hangs up). A ring with no endpoint
 descriptor alive anywhere is one atomic load, so programs that never ask
-for one pay nothing. The same rings reach a `wait_any` parked on a
-descriptor (`WAIT_FD`), so an endpoint descriptor works there too.
+for one pay nothing. The same rings reach a wait set holding a descriptor
+item, so an endpoint descriptor works there too.
 
 ## Lifetime and security
 

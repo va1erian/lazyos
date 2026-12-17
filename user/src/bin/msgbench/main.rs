@@ -4,6 +4,7 @@
 //! ```text
 //! msgbench [rounds]          client: start a server child, measure, report
 //! msgbench serve <name>      server: resolve <name>, answer until the peer goes
+//! msgbench topicsub <index>  a topic subscriber child (`topics`)
 //! ```
 //!
 //! The client creates a channel, publishes the server side under a private
@@ -27,6 +28,8 @@
 //! ```text
 //! PERF:msg_rt:n=<n> p50_us=<f> p90_us=<f> p99_us=<f> max_us=<f> mean_us=<f>
 //! PERF:msg_tput:msgs_per_s=<n> calls_per_s=<n>
+//! PERF:topic_b<B>_s<S>:n=<n> p50_us=<f> ...      (`topics`)
+//! PERF:topic_tput_b<B>_s<S>:events_per_s=<n> ... (`topics`)
 //! MSGBENCH:DONE
 //! ```
 
@@ -34,6 +37,8 @@
 #![no_main]
 
 extern crate alloc;
+
+mod topics;
 
 use alloc::format;
 use alloc::string::String;
@@ -63,6 +68,7 @@ pub extern "C" fn _start() -> ! {
     let mut args = sys::args().skip(1);
     let status = match args.next() {
         Some("serve") => serve(args.next().unwrap_or(NAME)),
+        Some("topicsub") => topics::subscriber(),
         other => {
             let rounds = other.and_then(|text| text.parse().ok()).unwrap_or(ROUNDS);
             match client(rounds.max(1)) {
@@ -299,6 +305,7 @@ fn measure(client: &mut Client, rounds: usize) -> Result<(), String> {
         trace::Channel::Perf,
         "msg_tput:msgs_per_s={msgs_per_s} calls_per_s={calls_per_s}"
     );
+    topics::run(per_us)?;
     trace::print!(trace::Channel::Msgbench, "DONE");
     Ok(())
 }

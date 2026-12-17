@@ -38,7 +38,8 @@ use core::panic::PanicInfo;
 use libmessenger::server::{Caller, Fault};
 use messenger_generated::os_lazy_sysmond_v1 as stats;
 use user::central;
-use user::messenger::{self, errno, registry, services, wait, Error};
+use user::messenger::waitset::{bell, Doorbell, WaitSet};
+use user::messenger::{self, errno, registry, services, Error};
 use user::sys;
 use user::sysinfo::{self, Snapshot, TaskState};
 use user::trace;
@@ -96,6 +97,7 @@ fn run() -> messenger::Result<()> {
     let mut announced = false;
     let mut demo_pending = demo_from_args();
     let mut demo_running = false;
+    let waits = WaitSet::of(&[server], &[Doorbell::Child])?;
 
     loop {
         let now = sys::clock();
@@ -123,13 +125,11 @@ fn run() -> messenger::Result<()> {
 
         // Park until a request, the demo child's exit, or the next publish:
         // an idle `sysmond` wakes once per publish (P7).
-        let doorbells = if demo_running { wait::WAIT_CHILD } else { 0 };
-        let ready = match wait::wait_any(&[server], doorbells, Some(next_publish)) {
-            Ok(ready) => ready,
-            Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
-        if ready & wait::CHILD_READY != 0 && sys::wait(sys::clock().max(1)).is_some() {
+        let ready = waits.wait_mask(Some(next_publish))?;
+        if ready & bell(Doorbell::Child) != 0
+            && demo_running
+            && sys::wait(sys::clock().max(1)).is_some()
+        {
             demo_running = false;
         }
         if ready & 1 == 0 {

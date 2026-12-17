@@ -67,8 +67,8 @@ mod screen;
 
 pub use abi::*;
 pub use input::{
-    arm_key_doorbell, disarm_key_doorbell, push_event, push_key, push_pointer_button,
-    push_pointer_move, push_pointer_wheel,
+    is_owner as is_input_owner, push_event, push_key, push_pointer_button, push_pointer_move,
+    push_pointer_wheel,
 };
 #[cfg(lazyos_tests)]
 pub use present::{chunk_rows, damage_pixels, damage_rows, test_hooks as present_hooks};
@@ -371,7 +371,6 @@ fn input_poll(ptr: u64, capacity: u64) -> u64 {
 pub fn reset() {
     *GRANT.lock() = None;
     OWNER.store(NO_OWNER, Ordering::Relaxed);
-    input::KEY_WAITER.store(NO_OWNER, Ordering::Relaxed);
     EVENTS.lock().clear();
     order::reset();
 }

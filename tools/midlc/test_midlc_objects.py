@@ -156,6 +156,19 @@ class EmitTests(unittest.TestCase):
         self.assertNotIn("PLAIN_OBJECTS", rust)
         self.assertNotIn("Transfers", rust)
 
+    def test_notify_is_a_moved_handle(self) -> None:
+        text = SAMPLE.replace("    method Plain() -> ();", "    method Plain() -> ();\n    method Wake(ring: Buffer, wake: Notify) -> ();")
+        interface = parse(text)[0]
+        wake = next(m for m in interface.methods if m.name == "Wake")
+        self.assertEqual([(o.name, o.kind, o.index) for o in wake.objects], [("ring", "buffer", 0), ("wake", "notify", 1)])
+        rust = midlc.emit_rust(interface)
+        self.assertIn("pub wake: u64,", rust)
+        self.assertIn("target.notify(2, value.wake, objects)?;", rust)
+        self.assertIn("out.wake = field.claim_notify(objects, next)?;", rust)
+        self.assertIn("&[objects::Kind::Buffer, objects::Kind::Notify]", rust)
+        with self.assertRaisesRegex(midlc.MidlError, "no type parameter"):
+            parse(method_text("method X(a: Notify<U32>) -> ();"))
+
     def test_rust_struct_codecs_thread_the_object_list(self) -> None:
         rust = midlc.emit_rust(self.interface)
         self.assertIn(
@@ -278,8 +291,9 @@ class RepositoryTests(unittest.TestCase):
                     ("events", "channel", "os.lazy.net.wifi.hw.v1")
                 ],
                 ("os.lazy.audio.v1", "AttachRing"): [("ring", "rings", None)],
-                ("os.lazy.messenger.topics.v1", "Bell"): [
-                    ("bell", "channel", "os.lazy.messenger.topics.bell.v1")
+                ("os.lazy.messenger.topics.v1", "Subscribe"): [
+                    ("events", "rings", None),
+                    ("notify", "notify", None),
                 ],
                 ("os.lazy.messenger.registry.v1", "Connected"): [
                     ("connection", "channel", "os.lazy.messenger.registry.v1")

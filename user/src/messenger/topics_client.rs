@@ -29,13 +29,12 @@ pub const MODE_PUBLISH: u32 = publish_scope::MODE_PUBLISH;
 /// Kernel mode code for a subscribe ACL check (`Mode::Subscribe`).
 pub const MODE_SUBSCRIBE: u32 = publish_scope::MODE_SUBSCRIBE;
 
-/// Payload bytes accepted by the broker in one event. Sized well below the
-/// 16 KiB call buffer so a `NextEvent` reply always fits.
+/// Payload bytes accepted by the broker in one event. Half the smallest
+/// event ring (`eventring::MIN_CAPACITY`), so any event fits a ring.
 pub const MAX_PAYLOAD: usize = 8 * 1024;
 
 /// The generated broker client. Every request carries `ALLOW_NESTED`: all
-/// clients share the daemon's one endpoint, so a parked `NextEvent` leaves a
-/// transaction open while another task publishes.
+/// clients share the daemon's one endpoint.
 pub type Client = wire::Client<Held>;
 
 /// Why a [`Client`] call failed.
@@ -67,18 +66,6 @@ pub fn lift(error: ClientError) -> Error {
         CallError::Transport(errno) => Error::Errno(errno.to_syscall()),
         CallError::Remote { code, .. } => Error::Topics(i64::from(code)),
         CallError::Service(never) => match never {},
-    }
-}
-
-/// The next event of subscription `id`, waiting `within`: `None` when nothing
-/// was queued by then (the broker answers a pull with an empty event only
-/// when it has none, and the kernel deadline is the timeout signal).
-pub fn next(client: &Client, id: u64, within: Deadline) -> Result<Option<Event>> {
-    match client.next_event_within(id, within) {
-        Ok(event) if event.topic.is_empty() => Ok(None),
-        Ok(event) => Ok(Some(event)),
-        Err(error) if error.is_timeout() => Ok(None),
-        Err(error) => Err(lift(error)),
     }
 }
 

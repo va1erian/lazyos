@@ -18,11 +18,13 @@
 //! literally: [`Broker`] owns hierarchical names, `+`/`#` filter matching,
 //! QoS queues, retained values and per-subscriber drop counters, while every
 //! publish and subscribe still asks the kernel's policy engine
-//! (`topics_client::authorize`) before a byte is stored. Delivery is pull-based with
-//! deferred replies: `NextEvent` is answered at once when an event is
-//! queued, or parked (the kernel keeps the caller asleep with a real
-//! deadline) until a matching publish arrives. That keeps the single-threaded
-//! daemon non-blocking and the publishers free of subscriber stalls.
+//! (`topics_client::authorize`) before a byte is stored. Delivery needs no
+//! call: each subscriber hands the broker an event ring and a notification
+//! at subscribe time, and the end of every turn writes what the turn queued
+//! into the rings and signals the subscribers that asked
+//! (`docs/architecture/event-rings-and-wait-sets.md`). The single-threaded
+//! daemon never blocks on a subscriber, and a slow one only fills its own
+//! ring and queue.
 //!
 //! Boot it with `LAZYOS_MESSENGERD=1` (see the kernel build script); the demo
 //! then starts this program alongside `hello` and `sh`.
@@ -32,14 +34,14 @@
 
 extern crate alloc;
 
-#[path = "messengerd/backoff.rs"]
-mod backoff;
 #[path = "messengerd/filter.rs"]
 mod filter;
 #[path = "messengerd/handlers.rs"]
 mod handlers;
 #[path = "messengerd/reply.rs"]
 mod reply;
+#[path = "messengerd/sink.rs"]
+mod sink;
 #[path = "messengerd/soak.rs"]
 mod soak;
 #[path = "messengerd/wire.rs"]
@@ -51,7 +53,6 @@ use user::messenger::{self, errno, registry, topics_client};
 use user::sys;
 use user::trace;
 
-use backoff::Rearm;
 use handlers::serve_topic;
 use handlers::Broker;
 use soak::{await_reply_with, finish_soak, soak_cycles, Soak, SOAK_IDLE_TICKS};
@@ -132,7 +133,6 @@ fn serve() -> messenger::Result<()> {
     // Serving: what waits for this service may start (init.Ready, P7.3).
     user::messenger::services::init::notify_ready();
 
-    let mut rearm = Rearm::default();
     loop {
         // Queue the next self-soak call. It is an ordinary call on the
         // bootstrap channel, answered by the dispatch below, so the soak
@@ -149,18 +149,11 @@ fn serve() -> messenger::Result<()> {
             Some(soak) if soak.cycles_left == 0 => Some(sys::clock() + SOAK_IDLE_TICKS),
             _ => None,
         };
-        let deadline = match (soak_deadline, rearm.deadline()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let deadline = soak_deadline;
         let message = match endpoint.recv_with(&mut recv_buffer, deadline) {
-            Ok(message) => {
-                rearm.fire(&mut broker);
-                message
-            }
-            // The idle wait after the soak's cycles or for a deferred bell
-            // re-arm: no message arrived, so re-check whether the soak can
-            // report and whether the re-arm is due. Every other timeout is a
+            Ok(message) => message,
+            // The idle wait after the soak's cycles: no message arrived, so
+            // re-check whether the soak can report. Every other timeout is a
             // failure.
             Err(messenger::Error::Errno(code))
                 if code == -errno::ETIMEDOUT && deadline.is_some() =>
@@ -169,7 +162,6 @@ fn serve() -> messenger::Result<()> {
                     let soak = soak.take().expect("checked above");
                     finish_soak(&broker, &soak);
                 }
-                rearm.fire(&mut broker);
                 continue;
             }
             Err(error) => return Err(error),
@@ -192,10 +184,6 @@ fn serve() -> messenger::Result<()> {
                 }
             }
         }
-        // Start the backoff for a re-arm this message deferred; `fire` before
-        // the next one runs it even when messages never let the receive time
-        // out.
-        rearm.arm(&broker);
         // Consume a self-soak reply with a reused buffer: `await_reply` would
         // allocate a fresh 16 KiB one per cycle, which is exactly what this
         // soak exists to keep off the serve path. The reply is already queued.

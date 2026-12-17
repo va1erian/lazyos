@@ -188,6 +188,11 @@ impl Compositor {
         Ok(())
     }
 
+    /// The tick an open prompt gives up, so the loop wakes for it.
+    pub(super) fn prompt_deadline(&self) -> Option<u64> {
+        self.prompt.as_ref().map(|prompt| prompt.deadline)
+    }
+
     /// The reply of a prompt that was answered, for the main loop to send.
     pub(super) fn take_prompt_reply(&mut self) -> Option<(u64, Parcel)> {
         self.prompt_reply.take()

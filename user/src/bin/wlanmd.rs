@@ -40,8 +40,9 @@ use alloc::vec::Vec;
 use core::panic::PanicInfo;
 use user::trace;
 
+use user::messenger::waitset::{EndpointSlot, Ready, WaitSet, HANGUP};
 use user::messenger::wifi::{self, api};
-use user::messenger::{self, errno, registry, wait, Endpoint, Error};
+use user::messenger::{self, registry, Endpoint, Error};
 use user::sys;
 
 use radio::Slot;
@@ -56,7 +57,7 @@ const GONE_TICKS: u64 = 300;
 /// user may write their own profile keys directly, and an administrator the
 /// country.
 const REFRESH_TICKS: u64 = 1_000;
-/// Radios served at once: `wait_any` watches the service endpoint and one
+/// Radios served at once: the wait set holds the service endpoint and one
 /// event endpoint per radio.
 const MAX_RADIOS: usize = 4;
 
@@ -113,6 +114,9 @@ fn run() -> messenger::Result<()> {
     trace::line!(trace::Channel::Wlanmd, "UP radios={}", daemon.radios.len());
     let mut buffer = alloc::vec![0u8; messenger::DEFAULT_BUFFER];
     let mut next_discovery = sys::clock() + DISCOVER_TICKS;
+    let mut waits = WaitSet::new()?;
+    waits.add_endpoint(server, 0)?;
+    let mut slots: [EndpointSlot; MAX_RADIOS] = Default::default();
     loop {
         if sys::clock() >= next_discovery {
             daemon.discover();
@@ -121,14 +125,24 @@ fn run() -> messenger::Result<()> {
         let deadline = daemon
             .next_deadline()
             .map_or(next_discovery, |at| at.min(next_discovery));
-        let mut endpoints: Vec<Endpoint> = Vec::with_capacity(1 + MAX_RADIOS);
-        endpoints.push(server);
-        endpoints.extend(daemon.radios.iter().map(|slot| slot.events));
-        let ready = match wait::wait_any(&endpoints, 0, Some(deadline)) {
-            Ok(ready) => ready,
-            Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
+        // Radio `i`'s events under token `i + 1`; a radio found or lost
+        // since the last pass changes its slot.
+        for (index, slot) in slots.iter_mut().enumerate() {
+            let events = daemon.radios.get(index).map(|radio| radio.events);
+            slot.sync(&mut waits, index as u64 + 1, events);
+        }
+        let mut found = [Ready::default(); 1 + MAX_RADIOS];
+        let count = waits.wait(&mut found, Some(deadline))?;
+        let mut ready = 0u64;
+        for item in &found[..count] {
+            let index = item.token as usize;
+            if item.token > 0 && item.events & HANGUP != 0 {
+                slots[index - 1].hang_up(&mut waits, item.token);
+            } else if item.token > 0 {
+                slots[index - 1].live();
+            }
+            ready |= 1 << item.token;
+        }
         if ready & 1 != 0 {
             serve_pending(&mut daemon, server, &mut buffer);
         }

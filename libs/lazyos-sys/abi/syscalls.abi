@@ -44,6 +44,7 @@ device 14 DBG_MMIO_READ since 1
 messenger 1 CALL since 1
 messenger 1 CLOSE_RELEASE since 1
 messenger 1 ENDPOINT_FD_CLOEXEC since 1
+messenger 1 NOTIFY_PEEK since 3
 messenger 1 RECV_SENDER_ID since 1
 messenger 2 REPLY since 1
 messenger 3 SEND since 1
@@ -62,7 +63,7 @@ messenger 15 UNREGISTER since 1
 messenger 16 LIST since 1
 messenger 17 AUTHORIZE_TOPIC since 1
 messenger 18 ACL_LOAD since 1
-messenger 19 WAIT since 1
+messenger 19 WAIT since 1 removed 3
 messenger 20 CONNECT since 1
 messenger 21 ENDPOINT_FD since 1
 messenger 22 BUFFER_CREATE since 1
@@ -71,6 +72,14 @@ messenger 24 BUFFER_CLOSE since 1
 messenger 25 CALL_CHECK since 1
 messenger 26 CALL_DRAIN since 1
 messenger 27 WAIT_FOR since 2
+messenger 28 NOTIFY_CREATE since 3
+messenger 29 NOTIFY_SIGNAL since 3
+messenger 30 NOTIFY_TAKE since 3
+messenger 31 DOORBELL since 3
+messenger 32 WAITSET_CREATE since 3
+messenger 33 WAITSET_CTL since 3
+messenger 34 WAITSET_WAIT since 3
+messenger 35 CLOSE_HANDLE since 3
 native 0 EXIT since 1
 native 1 WRITE since 1
 native 2 READ_CHAR since 1

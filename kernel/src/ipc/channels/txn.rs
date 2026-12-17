@@ -32,7 +32,7 @@ pub(super) fn take_outcome(txn_id: u64) -> Result<Outcome, Error> {
 /// A terminal transaction's reply or failure **now**, without the park that
 /// [`await_reply`] is (`Issue::WouldBlock` while it is open): the shape a
 /// completion-driven future polls with, its wakeup already delivered
-/// through the [`completion`](super) queue's `WAIT_CALLS` doorbell
+/// through the [`completion`](super) queue's call-completion doorbell
 /// (issue #725).
 pub fn await_reply_now(txn_id: u64) -> Result<Vec<u8>, Error> {
     assert_caller(txn_id)?;
@@ -46,8 +46,7 @@ pub fn await_reply_now(txn_id: u64) -> Result<Vec<u8>, Error> {
 /// check at the syscall edge (issue #725 review). Transaction ids are a
 /// global counter above the registry slot, so an id is guessable and a
 /// foreign task must never observe or consume somebody else's reply:
-/// `cancel` and the wait set's `[WAIT_ITEM_CALL]` resolver enforce the
-/// same.
+/// `cancel` enforces the same.
 pub(super) fn assert_caller(txn_id: u64) -> Result<(), Error> {
     let me = task::current();
     let mut channels = CHANNELS.lock();

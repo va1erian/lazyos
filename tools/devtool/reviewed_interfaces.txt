@@ -27,7 +27,6 @@ os.lazy.logd.v1
 os.lazy.logind.v1
 os.lazy.messenger.names.resolve.v1
 os.lazy.messenger.registry.v1
-os.lazy.messenger.topics.bell.v1
 os.lazy.messenger.topics.publish.v1
 os.lazy.messenger.topics.subscribe.v1
 os.lazy.messenger.topics.v1

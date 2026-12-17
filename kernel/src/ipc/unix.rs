@@ -63,6 +63,12 @@ impl Listener {
         })
     }
 
+    /// A listener bound to no name (the suites' keyed-wakeup cases).
+    #[cfg(lazyos_tests)]
+    pub fn unnamed() -> Arc<Listener> {
+        Listener::new(Vec::new())
+    }
+
     /// `listen(2)`: mark the name connectable.
     pub fn listen(&self) {
         self.listening.store(true, Ordering::Release);
@@ -91,7 +97,7 @@ impl Listener {
         self.pending.lock().push_back(pair);
         self.connects.fetch_add(1, Ordering::AcqRel);
         self.accept_wq.notify_all();
-        crate::task::notify_poll();
+        crate::task::notify_poll_key(self as *const Self as u64);
     }
 
     /// Take the oldest pending connection, if any. The returned pair carries

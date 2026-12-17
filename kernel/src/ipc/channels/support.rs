@@ -8,7 +8,7 @@ pub(super) fn object_id(channel_id: u64, side: usize) -> u64 {
 }
 
 /// Unpack a handle's `object_id` into `(channel_id, side)`.
-pub(super) fn split_object_id(object: u64) -> (u64, usize) {
+pub fn split_object_id(object: u64) -> (u64, usize) {
     (object >> 1, (object & 1) as usize)
 }
 
@@ -104,6 +104,7 @@ pub(super) fn resolve_objects(parcel: &ParcelView<'_>) -> Result<Vec<Resolved>, 
         let kind = match (object, entry.kind) {
             (Object::Channel(_), HandleKind::Channel) => ObjectKind::Channel,
             (Object::Buffer(_), HandleKind::Buffer) => ObjectKind::Buffer,
+            (Object::Notify(_), HandleKind::Notify) => ObjectKind::Notify,
             // A buffer in a channel slot or a channel in a buffer slot: the
             // kernel would move what should be shared, or the reverse.
             _ => return Err(Error::WrongObjectKind),
@@ -111,14 +112,15 @@ pub(super) fn resolve_objects(parcel: &ParcelView<'_>) -> Result<Vec<Resolved>, 
         if entry.rights & rights::TRANSFER == 0 {
             return Err(Error::MissingRight);
         }
-        if kind == ObjectKind::Channel
+        if kind != ObjectKind::Buffer
             && parcel
                 .objects()
                 .take(index)
                 .any(|earlier| earlier.handle() == object.handle())
         {
-            // One handle, one move: a duplicate entry would install two
-            // receiver handles from a single reference.
+            // One handle, one move (a channel or notification end): a
+            // duplicate entry would install two receiver handles from a
+            // single reference.
             return Err(Error::BadTransfer);
         }
         resolved.push(Resolved {
@@ -130,13 +132,15 @@ pub(super) fn resolve_objects(parcel: &ParcelView<'_>) -> Result<Vec<Resolved>, 
     Ok(resolved)
 }
 
-/// The sender's handle numbers of the channel ends `parcel` moves: closed
-/// once the message is queued ([`close_moved_handles`]).
+/// The sender's handle numbers of the channel and notification ends
+/// `parcel` moves: closed once the message is queued
+/// ([`close_moved_handles`]). A moved notification end's reference goes
+/// with the message, so its handle closes without releasing it.
 pub(super) fn moved_handles(parcel: &ParcelView<'_>) -> Vec<u64> {
     parcel
         .objects()
         .filter_map(|object| match object {
-            Object::Channel(handle) => Some(handle),
+            Object::Channel(handle) | Object::Notify(handle) => Some(handle),
             Object::Buffer(_) => None,
         })
         .collect()
@@ -205,6 +209,21 @@ pub(super) fn release_queued_quota(uid: u32, bytes: usize) {
 pub(super) fn release_queued(message: &Queued) {
     for buffer in buffers(&message.objects) {
         shared::release(buffer.object_id);
+    }
+    release_notify_ends(&message.objects);
+}
+
+/// Drop the notification ends among `objects` (a message nobody will
+/// receive). This may run under `CHANNELS`, so the watchers to mark (a
+/// producer gone, an object freed) wait in the wait-set module's deferred
+/// list until [`close_orphans`] or the caller flushes it.
+pub(super) fn release_notify_ends(objects: &[Resolved]) {
+    for object in objects
+        .iter()
+        .filter(|object| object.kind == ObjectKind::Notify)
+    {
+        let wait = object.rights & rights::WAIT != 0;
+        crate::ipc::waitset::defer_marks(crate::ipc::notify::release(object.object_id, wait));
     }
 }
 

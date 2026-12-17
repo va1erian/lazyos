@@ -3,8 +3,8 @@
 //! (`docs/messenger-playground-plan.md` D5, section 3).
 //!
 //! No I/O happens here. The window implements [`EventSource`] over the broker
-//! (`Subscribe`, `NextEvent`, `Stats`) and its doorbell, and calls
-//! [`Listener::drain`] when the bell rings: the drain pulls at most
+//! (`Subscribe`, `Stats`) and the subscription's event ring, and calls
+//! [`Listener::drain`] when the broker signals: the drain pulls at most
 //! `drain_batch` events a call, so a firehose cannot starve the UI thread,
 //! and every pulled event is counted as stored, capped by the viewer, or
 //! missed while paused, never silently lost.
@@ -23,7 +23,7 @@ pub const DEFAULT_DRAIN_BATCH: usize = 256;
 /// Pinned events kept at most.
 pub const MAX_PINNED: usize = 64;
 
-/// The broker's `Event`, as `NextEvent` returns it.
+/// One event, as the broker wrote it into the ring.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawEvent {
     pub topic: String,
@@ -51,7 +51,7 @@ pub trait EventSource {
 
     /// `Subscribe`: returns the subscription id.
     fn subscribe(&mut self, filter: &str, qos: u32, depth: u32) -> Result<u64, Self::Error>;
-    /// `NextEvent` with an expired deadline: an event if one is ready.
+    /// The next event in the ring, if one is there; never waits.
     fn next_event(&mut self, subscription: u64) -> Result<Option<RawEvent>, Self::Error>;
     fn stats(&mut self, subscription: u64) -> Result<BrokerStats, Self::Error>;
     fn unsubscribe(&mut self, subscription: u64) -> Result<(), Self::Error>;

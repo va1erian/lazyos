@@ -32,8 +32,9 @@ pub const QOS_LATEST: u32 = 0;
 /// `Qos::Buffered` wire value.
 pub const QOS_BUFFERED: u32 = 1;
 
-/// One delivered event: broker metadata plus the publisher's opaque payload
-/// parcel (still encoded).
+/// One event: broker metadata plus the publisher's opaque payload parcel
+/// (still encoded). The ring carries the same fields as a record
+/// (`libs/eventring`), not as this struct's encoding.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Event {
     pub topic: alloc::string::String,
@@ -211,13 +212,8 @@ pub const METHOD_UNSUBSCRIBE_DEADLINE: libmessenger::client::Deadline = libmesse
 /// Whether a client resends `Unsubscribe` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_UNSUBSCRIBE_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
-/// `NextEvent` method id.
-pub const METHOD_NEXTEVENT: u32 = 1278354512;
-/// How long a client waits for `NextEvent`'s reply: at most 5000 ms (`deadline` in the `.midl`).
-pub const METHOD_NEXTEVENT_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(5000);
-/// Whether a client resends `NextEvent` to a restarted service after the peer died
-/// handling it (`retry` in the `.midl`; `Never` unless stated).
-pub const METHOD_NEXTEVENT_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
+/// `Kick` method id.
+pub const METHOD_KICK: u32 = 754690623;
 /// `ListTopics` method id.
 pub const METHOD_LISTTOPICS: u32 = 225427937;
 /// How long a client waits for `ListTopics`'s reply: at most 5000 ms (`deadline` in the `.midl`).
@@ -239,13 +235,6 @@ pub const METHOD_PING_DEADLINE: libmessenger::client::Deadline = libmessenger::c
 /// Whether a client resends `Ping` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_PING_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
-/// `Bell` method id.
-pub const METHOD_BELL: u32 = 1766698328;
-/// How long a client waits for `Bell`'s reply: at most 5000 ms (`deadline` in the `.midl`).
-pub const METHOD_BELL_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(5000);
-/// Whether a client resends `Bell` to a restarted service after the peer died
-/// handling it (`retry` in the `.midl`; `Never` unless stated).
-pub const METHOD_BELL_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 
 /// Publish `payload` under the literal `topic`; `retained` also remembers
 /// it as the topic's retained value. Returns how many subscriptions the
@@ -313,28 +302,45 @@ pub fn decode_publish_reply(body: &[u8]) -> Result<PublishReply, Error> {
     Ok(out)
 }
 
-/// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-/// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
-/// `Latest`, which keeps one. Retained values are replayed.
-/// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
-/// whose reply cannot be delivered is rolled back, so a timeout leaks
-/// nothing.
+/// Create a subscription for `filter`, delivered into `events` (a ring the
+/// subscriber laid in its own buffer, `libs/eventring`) with `notify` (the
+/// signal end of a notification whose wait end the subscriber keeps)
+/// signalled when the subscriber armed the ring or the ring stalled.
+/// `qos` is a `Qos` value; `depth` is the broker's queue depth behind the
+/// ring for `Buffered` (clamped to 1..=64) and ignored by `Latest`, which
+/// keeps one event in the ring and the newest behind it. Retained values
+/// are replayed. An app holds at most 32 subscriptions (`EAGAIN` beyond);
+/// a subscribe whose reply cannot be delivered is rolled back, so a
+/// timeout leaks nothing. A subscriber that closes its notification is
+/// unsubscribed at the next event (or when its tenant runs out of room).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SubscribeArgs {
     pub filter: alloc::string::String,
     pub qos: u32,
     pub depth: u32,
+    pub events: libmessenger::Buffer,
+    pub notify: u64,
 }
 
-pub fn encode_subscribe_args(value: &SubscribeArgs) -> Result<Vec<u8>, Error> {
+/// The body and the object list of `Subscribe`.
+pub fn encode_subscribe_args(value: &SubscribeArgs) -> Result<(Vec<u8>, Vec<libmessenger::Object>), Error> {
     let mut target = Encoder::new();
+    let objects = &mut Vec::new();
     target.string(1, &value.filter)?;
     target.u32(2, value.qos)?;
     target.u32(3, value.depth)?;
-    Ok(target.finish())
+    target.buffer(4, &value.events, objects)?;
+    target.notify(5, value.notify, objects)?;
+    Ok((target.finish(), core::mem::take(objects)))
 }
 
-pub fn decode_subscribe_args(body: &[u8]) -> Result<SubscribeArgs, Error> {
+/// `Subscribe` from its body and the objects the kernel installed
+/// (`SUBSCRIBE_OBJECTS`, each claimed by its field).
+pub fn decode_subscribe_args(body: &[u8], objects: &[libmessenger::Object]) -> Result<SubscribeArgs, Error> {
+    if objects.len() != 2 {
+        return Err(Error::BadObjectIndex);
+    }
+    let next = &mut 0usize;
     let mut out = SubscribeArgs::default();
     let mut decoder = Decoder::new(body);
     while let Some(field) = decoder.next()? {
@@ -348,8 +354,17 @@ pub fn decode_subscribe_args(body: &[u8]) -> Result<SubscribeArgs, Error> {
             3 => {
                 out.depth = field.as_u32()?;
             }
+            4 => {
+                out.events = field.claim_buffer(objects, next)?;
+            }
+            5 => {
+                out.notify = field.claim_notify(objects, next)?;
+            }
             _ => {}
         }
+    }
+    if *next != 2 {
+        return Err(Error::BadObjectIndex);
     }
     Ok(out)
 }
@@ -376,6 +391,29 @@ pub fn decode_subscribe_reply(body: &[u8]) -> Result<SubscribeReply, Error> {
     Ok(out)
 }
 
+/// The objects a `Subscribe` request carries, in object-list order:
+/// `events`, `objects[0]`, a shared buffer holding the rings `Events` back to back.
+/// `notify`, `objects[1]`, a notification end (it moves to the receiver).
+pub const SUBSCRIBE_OBJECTS: &[objects::Kind] = &[objects::Kind::Buffer, objects::Kind::Notify];
+
+/// The rings of `Subscribe`'s `events` buffer, in order.
+pub const SUBSCRIBE_RINGS: [rings::RingDecl; 1] = [RING_EVENTS];
+
+/// Where each ring of `Subscribe`'s buffer starts, and its total size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubscribeRings {
+    pub events: u64,
+    pub total: u64,
+}
+
+/// The layout of `Subscribe`'s buffer for rings `ring_bytes` long; `None` on overflow.
+pub fn subscribe_rings(ring_bytes: u64) -> Option<SubscribeRings> {
+    Some(SubscribeRings {
+        events: rings::offset(0, ring_bytes)?,
+        total: rings::offset(1, ring_bytes)?,
+    })
+}
+
 /// Drop a subscription; later publishes stop matching it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnsubscribeArgs {
@@ -399,49 +437,25 @@ pub fn decode_unsubscribe_args(body: &[u8]) -> Result<UnsubscribeArgs, Error> {
     Ok(out)
 }
 
-/// Wait for (or, with an expired deadline, poll) the next event of a
-/// subscription. Safe to resend: the broker pops an event only once its
-/// reply reached the caller, so a resent poll is served the same head
-/// again.
+/// The subscriber drained a ring the broker had marked stalled: write the
+/// events still queued behind it. Owner only; one per stall.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct NextEventArgs {
+pub struct KickArgs {
     pub subscription: u64,
 }
 
-pub fn encode_next_event_args(value: &NextEventArgs) -> Result<Vec<u8>, Error> {
+pub fn encode_kick_args(value: &KickArgs) -> Result<Vec<u8>, Error> {
     let mut target = Encoder::new();
     target.u64(1, value.subscription)?;
     Ok(target.finish())
 }
 
-pub fn decode_next_event_args(body: &[u8]) -> Result<NextEventArgs, Error> {
-    let mut out = NextEventArgs::default();
+pub fn decode_kick_args(body: &[u8]) -> Result<KickArgs, Error> {
+    let mut out = KickArgs::default();
     let mut decoder = Decoder::new(body);
     while let Some(field) = decoder.next()? {
         if field.id == 1 {
             out.subscription = field.as_u64()?;
-        }
-    }
-    Ok(out)
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct NextEventReply {
-    pub event: Event,
-}
-
-pub fn encode_next_event_reply(value: &NextEventReply) -> Result<Vec<u8>, Error> {
-    let mut target = Encoder::new();
-    target.raw(Kind::Struct, 1, &encode_event(&value.event)?)?;
-    Ok(target.finish())
-}
-
-pub fn decode_next_event_reply(body: &[u8]) -> Result<NextEventReply, Error> {
-    let mut out = NextEventReply::default();
-    let mut decoder = Decoder::new(body);
-    while let Some(field) = decoder.next()? {
-        if field.id == 1 {
-            out.event = decode_event(field.payload)?;
         }
     }
     Ok(out)
@@ -522,65 +536,23 @@ pub fn decode_stats_reply(body: &[u8]) -> Result<StatsReply, Error> {
     Ok(out)
 }
 
-/// Give a subscription a doorbell (docs/performance-plan.md P7.2): the
-/// broker sends one `os.lazy.messenger.topics.bell.v1` `Ready` on `bell`
-/// when the subscription has an event nobody is pulling, and no more
-/// until a `NextEvent` from its owner finds the queue empty. The owner
-/// parks on the other end beside its own endpoints (`wait_any`) and
-/// drains with expired-deadline `NextEvent`s on each ring, instead of
-/// polling. Owner only; a second bell replaces the first.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct BellArgs {
-    pub subscription: u64,
-    pub bell: u64,
-}
-
-/// The body and the object list of `Bell`.
-pub fn encode_bell_args(value: &BellArgs) -> Result<(Vec<u8>, Vec<libmessenger::Object>), Error> {
-    let mut target = Encoder::new();
-    let objects = &mut Vec::new();
-    target.u64(1, value.subscription)?;
-    target.channel(2, value.bell, objects)?;
-    Ok((target.finish(), core::mem::take(objects)))
-}
-
-/// `Bell` from its body and the objects the kernel installed
-/// (`BELL_OBJECTS`, each claimed by its field).
-pub fn decode_bell_args(body: &[u8], objects: &[libmessenger::Object]) -> Result<BellArgs, Error> {
-    if objects.len() != 1 {
-        return Err(Error::BadObjectIndex);
-    }
-    let next = &mut 0usize;
-    let mut out = BellArgs::default();
-    let mut decoder = Decoder::new(body);
-    while let Some(field) = decoder.next()? {
-        match field.id {
-            1 => {
-                out.subscription = field.as_u64()?;
-            }
-            2 => {
-                out.bell = field.claim_channel(objects, next)?;
-            }
-            _ => {}
-        }
-    }
-    if *next != 1 {
-        return Err(Error::BadObjectIndex);
-    }
-    Ok(out)
-}
-
-/// The objects a `Bell` request carries, in object-list order:
-/// `bell`, `objects[0]`, a channel the receiver sends `os.lazy.messenger.topics.bell.v1` on.
-pub const BELL_OBJECTS: &[objects::Kind] = &[objects::Kind::Channel];
-
 /// Every request of this interface that carries objects: its method id
 /// and the declared kinds, in object-list order.
 pub const DECLARED_OBJECTS: &[(u32, &[objects::Kind])] = &[
-    (METHOD_BELL, BELL_OBJECTS),
+    (METHOD_SUBSCRIBE, SUBSCRIBE_OBJECTS),
 ];
 
-/// `async_echo`'s wait-any check publishes here to ring a doorbell.
+/// A subscription's events, broker to subscriber.
+pub const RING_EVENTS: rings::RingDecl = rings::RingDecl {
+    name: "Events",
+    layout: rings::Layout::Events,
+    producer: rings::Side::Server,
+    doorbell: None,
+    notify: Some("notify"),
+    advance: None,
+};
+
+/// `async_echo`'s wait-set check publishes here to wake a subscriber.
 /// The declared `demo/waitany` topic (`Probe`, `latest`).
 pub const TOPIC_DEMO_WAITANY: &str = "demo/waitany";
 /// The `demo/waitany` delivery policy.
@@ -805,22 +777,26 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(reply.matched)
     }
 
-    /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
-    /// `Latest`, which keeps one. Retained values are replayed.
-    /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
-    /// whose reply cannot be delivered is rolled back, so a timeout leaks
-    /// nothing.
+    /// Create a subscription for `filter`, delivered into `events` (a ring the
+    /// subscriber laid in its own buffer, `libs/eventring`) with `notify` (the
+    /// signal end of a notification whose wait end the subscriber keeps)
+    /// signalled when the subscriber armed the ring or the ring stalled.
+    /// `qos` is a `Qos` value; `depth` is the broker's queue depth behind the
+    /// ring for `Buffered` (clamped to 1..=64) and ignored by `Latest`, which
+    /// keeps one event in the ring and the newest behind it. Retained values
+    /// are replayed. An app holds at most 32 subscriptions (`EAGAIN` beyond);
+    /// a subscribe whose reply cannot be delivered is rolled back, so a
+    /// timeout leaks nothing. A subscriber that closes its notification is
+    /// unsubscribed at the next event (or when its tenant runs out of room).
     ///
     /// Waits for the reply at most 500 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
-    pub fn subscribe(&self, filter: &str, qos: u32, depth: u32) -> Result<u64, ClientError> {
-        self.subscribe_within(filter, qos, depth, METHOD_SUBSCRIBE_DEADLINE)
+    pub fn subscribe(&self, filter: &str, qos: u32, depth: u32, events: libmessenger::Buffer, notify: u64) -> Result<u64, ClientError> {
+        self.subscribe_within(filter, qos, depth, events, notify, METHOD_SUBSCRIBE_DEADLINE)
     }
 
     /// [`Self::subscribe`] with the caller's deadline instead of the IDL's.
-    pub fn subscribe_within(&self, filter: &str, qos: u32, depth: u32, within: libmessenger::client::Deadline) -> Result<u64, ClientError> {
-        let wire_body = encode_subscribe_args(&SubscribeArgs { filter: filter.into(), qos, depth }).map_err(ClientError::bad_request)?;
-        let wire_objects = Vec::new();
+    pub fn subscribe_within(&self, filter: &str, qos: u32, depth: u32, events: libmessenger::Buffer, notify: u64, within: libmessenger::client::Deadline) -> Result<u64, ClientError> {
+        let (wire_body, wire_objects) = encode_subscribe_args(&SubscribeArgs { filter: filter.into(), qos, depth, events, notify }).map_err(ClientError::bad_request)?;
         let wire_reply = self
             .conn
             .call(INTERFACE_ID, METHOD_SUBSCRIBE, wire_body, wire_objects, within, METHOD_SUBSCRIBE_RETRY)
@@ -847,26 +823,14 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(())
     }
 
-    /// Wait for (or, with an expired deadline, poll) the next event of a
-    /// subscription. Safe to resend: the broker pops an event only once its
-    /// reply reached the caller, so a resent poll is served the same head
-    /// again.
-    ///
-    /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
-    pub fn next_event(&self, subscription: u64) -> Result<Event, ClientError> {
-        self.next_event_within(subscription, METHOD_NEXTEVENT_DEADLINE)
-    }
-
-    /// [`Self::next_event`] with the caller's deadline instead of the IDL's.
-    pub fn next_event_within(&self, subscription: u64, within: libmessenger::client::Deadline) -> Result<Event, ClientError> {
-        let wire_body = encode_next_event_args(&NextEventArgs { subscription }).map_err(ClientError::bad_request)?;
+    /// The subscriber drained a ring the broker had marked stalled: write the
+    /// events still queued behind it. Owner only; one per stall.
+    /// Sent one way: it returns once the message is queued, never waiting for the service.
+    pub fn kick(&self, subscription: u64) -> Result<(), ClientError> {
+        let wire_body = encode_kick_args(&KickArgs { subscription }).map_err(ClientError::bad_request)?;
         let wire_objects = Vec::new();
-        let wire_reply = self
-            .conn
-            .call(INTERFACE_ID, METHOD_NEXTEVENT, wire_body, wire_objects, within, METHOD_NEXTEVENT_RETRY)
-            ?;
-        let reply = decode_next_event_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
-        Ok(reply.event)
+        self.conn
+            .send(INTERFACE_ID, METHOD_KICK, wire_body, wire_objects)
     }
 
     /// Topics the broker has seen, with live subscriber counts.
@@ -924,29 +888,6 @@ impl<T: libmessenger::client::Transport> Client<T> {
             ?;
         Ok(())
     }
-
-    /// Give a subscription a doorbell (docs/performance-plan.md P7.2): the
-    /// broker sends one `os.lazy.messenger.topics.bell.v1` `Ready` on `bell`
-    /// when the subscription has an event nobody is pulling, and no more
-    /// until a `NextEvent` from its owner finds the queue empty. The owner
-    /// parks on the other end beside its own endpoints (`wait_any`) and
-    /// drains with expired-deadline `NextEvent`s on each ring, instead of
-    /// polling. Owner only; a second bell replaces the first.
-    ///
-    /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
-    pub fn bell(&self, subscription: u64, bell: u64) -> Result<(), ClientError> {
-        self.bell_within(subscription, bell, METHOD_BELL_DEADLINE)
-    }
-
-    /// [`Self::bell`] with the caller's deadline instead of the IDL's.
-    pub fn bell_within(&self, subscription: u64, bell: u64, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
-        let (wire_body, wire_objects) = encode_bell_args(&BellArgs { subscription, bell }).map_err(ClientError::bad_request)?;
-        self
-            .conn
-            .call(INTERFACE_ID, METHOD_BELL, wire_body, wire_objects, within, METHOD_BELL_RETRY)
-            ?;
-        Ok(())
-    }
 }
 
 #[cfg(feature = "messenger_topics_v1_server")]
@@ -967,22 +908,27 @@ pub trait Server {
     /// refuses a publish, it drops its oldest events (counted in `Stats`).
     fn publish(&mut self, cx: &libmessenger::server::Caller, topic: alloc::string::String, payload: alloc::vec::Vec<u8>, retained: bool) -> Result<u64, libmessenger::server::Fault>;
 
-    /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
-    /// `Latest`, which keeps one. Retained values are replayed.
-    /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
-    /// whose reply cannot be delivered is rolled back, so a timeout leaks
-    /// nothing.
-    fn subscribe(&mut self, cx: &libmessenger::server::Caller, filter: alloc::string::String, qos: u32, depth: u32) -> Result<u64, libmessenger::server::Fault>;
+    /// Create a subscription for `filter`, delivered into `events` (a ring the
+    /// subscriber laid in its own buffer, `libs/eventring`) with `notify` (the
+    /// signal end of a notification whose wait end the subscriber keeps)
+    /// signalled when the subscriber armed the ring or the ring stalled.
+    /// `qos` is a `Qos` value; `depth` is the broker's queue depth behind the
+    /// ring for `Buffered` (clamped to 1..=64) and ignored by `Latest`, which
+    /// keeps one event in the ring and the newest behind it. Retained values
+    /// are replayed. An app holds at most 32 subscriptions (`EAGAIN` beyond);
+    /// a subscribe whose reply cannot be delivered is rolled back, so a
+    /// timeout leaks nothing. A subscriber that closes its notification is
+    /// unsubscribed at the next event (or when its tenant runs out of room).
+    fn subscribe(&mut self, cx: &libmessenger::server::Caller, filter: alloc::string::String, qos: u32, depth: u32, events: libmessenger::Buffer, notify: u64) -> Result<u64, libmessenger::server::Fault>;
 
     /// Drop a subscription; later publishes stop matching it.
     fn unsubscribe(&mut self, cx: &libmessenger::server::Caller, subscription: u64) -> Result<(), libmessenger::server::Fault>;
 
-    /// Wait for (or, with an expired deadline, poll) the next event of a
-    /// subscription. Safe to resend: the broker pops an event only once its
-    /// reply reached the caller, so a resent poll is served the same head
-    /// again.
-    fn next_event(&mut self, cx: &libmessenger::server::Caller, subscription: u64) -> Result<Event, libmessenger::server::Fault>;
+    /// The subscriber drained a ring the broker had marked stalled: write the
+    /// events still queued behind it. Owner only; one per stall.
+    ///
+    /// `oneway`: it has no reply, so it returns nothing.
+    fn kick(&mut self, cx: &libmessenger::server::Caller, subscription: u64);
 
     /// Topics the broker has seen, with live subscriber counts.
     fn list_topics(&mut self, cx: &libmessenger::server::Caller) -> Result<alloc::vec::Vec<TopicInfo>, libmessenger::server::Fault>;
@@ -992,15 +938,6 @@ pub trait Server {
 
     /// Round-trip probe used to detect a live broker.
     fn ping(&mut self, cx: &libmessenger::server::Caller) -> Result<(), libmessenger::server::Fault>;
-
-    /// Give a subscription a doorbell (docs/performance-plan.md P7.2): the
-    /// broker sends one `os.lazy.messenger.topics.bell.v1` `Ready` on `bell`
-    /// when the subscription has an event nobody is pulling, and no more
-    /// until a `NextEvent` from its owner finds the queue empty. The owner
-    /// parks on the other end beside its own endpoints (`wait_any`) and
-    /// drains with expired-deadline `NextEvent`s on each ring, instead of
-    /// polling. Owner only; a second bell replaces the first.
-    fn bell(&mut self, cx: &libmessenger::server::Caller, subscription: u64, bell: u64) -> Result<(), libmessenger::server::Fault>;
 }
 
 #[cfg(feature = "messenger_topics_v1_server")]
@@ -1022,10 +959,10 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
             libmessenger::server::finish(id, method, server.publish(&cx, args.topic, args.payload, args.retained), |value| encode_publish_reply(&PublishReply { matched: value }))
         }
         METHOD_SUBSCRIBE if id == INTERFACE_ID => {
-            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_subscribe_args)) else {
+            let Ok(args) = message.decode(decode_subscribe_args) else {
                 return libmessenger::server::bad_request(id, method);
             };
-            libmessenger::server::finish(id, method, server.subscribe(&cx, args.filter, args.qos, args.depth), |value| encode_subscribe_reply(&SubscribeReply { subscription: value }))
+            libmessenger::server::finish(id, method, server.subscribe(&cx, args.filter, args.qos, args.depth, args.events, args.notify), |value| encode_subscribe_reply(&SubscribeReply { subscription: value }))
         }
         METHOD_UNSUBSCRIBE if id == INTERFACE_ID => {
             let Ok(args) = message.decode(libmessenger::server::no_objects(decode_unsubscribe_args)) else {
@@ -1033,11 +970,12 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
             };
             libmessenger::server::finish(id, method, server.unsubscribe(&cx, args.subscription), |()| Ok(Vec::new()))
         }
-        METHOD_NEXTEVENT if id == INTERFACE_ID => {
-            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_next_event_args)) else {
+        METHOD_KICK if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_kick_args)) else {
                 return libmessenger::server::bad_request(id, method);
             };
-            libmessenger::server::finish(id, method, server.next_event(&cx, args.subscription), |value| encode_next_event_reply(&NextEventReply { event: value }))
+            server.kick(&cx, args.subscription);
+            libmessenger::server::reply(id, method, Vec::new())
         }
         METHOD_LISTTOPICS if id == INTERFACE_ID => {
             libmessenger::server::finish(id, method, server.list_topics(&cx), |value| encode_list_topics_reply(&ListTopicsReply { topics: value }))
@@ -1050,12 +988,6 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
         }
         METHOD_PING if id == INTERFACE_ID => {
             libmessenger::server::finish(id, method, server.ping(&cx), |()| Ok(Vec::new()))
-        }
-        METHOD_BELL if id == INTERFACE_ID => {
-            let Ok(args) = message.decode(decode_bell_args) else {
-                return libmessenger::server::bad_request(id, method);
-            };
-            libmessenger::server::finish(id, method, server.bell(&cx, args.subscription, args.bell), |()| Ok(Vec::new()))
         }
         _ if id == INTERFACE_ID => libmessenger::server::unknown_method(id, method),
         _ => libmessenger::server::wrong_interface(id, method),

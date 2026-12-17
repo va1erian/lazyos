@@ -8,8 +8,12 @@
 //! * publishes wrap the raw bytes in one small parcel and send it through the
 //!   generated [`topics_client`] client ([`Bus`] for a connection of one's own,
 //!   [`Publisher`] for a supervisor that must never wait on the broker);
-//! * subscriptions are broker-side ids; [`Subscription::recv`] polls or parks,
-//!   and [`Subscription::bell`] is the doorbell to park on instead of a timer;
+//! * a subscription is a broker-side id plus an event ring in this task's
+//!   memory and a notification (`docs/architecture/event-rings-and-wait-sets.md`):
+//!   the broker writes events into the ring, so reading one is no call at
+//!   all, and signals the notification when the reader asked for a wake.
+//!   A loop puts [`Subscription::notify`] in its wait set; a one-shot
+//!   program parks with [`Subscription::recv`];
 //! * a subscription implements the generated `topics::Events`, so
 //!   `subscribe_<topic>` returns a typed stream whose `next` decodes the
 //!   declared payload (no consumer decodes one by hand).
@@ -17,6 +21,8 @@
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+
+mod ring;
 
 mod feed;
 mod publisher;
@@ -30,7 +36,9 @@ use messenger_generated::os_lazy_messenger_topics_v1 as wire;
 use messenger_generated::topics;
 
 use crate::messenger::topics_client::{self, lift};
-use crate::messenger::{create_pair, errno, Endpoint, Error, Result, EXPIRED_DEADLINE};
+use crate::messenger::{Endpoint, Error, Result};
+
+pub use ring::Subscription;
 
 /// One delivered event: its topic, the publisher's payload with the bus
 /// envelope taken off, whether it replays a retained value, the broker's
@@ -50,19 +58,12 @@ pub struct Event {
     pub publisher: u64,
 }
 
-/// Most doorbell messages one [`Subscription::rung`] consumes.
-const MAX_RINGS: usize = 16;
-
-/// What a bell message needs of a buffer: one small one-way parcel.
-const BELL_BUFFER: usize = 512;
-
 /// A connection to `messengerd`'s central broker.
 pub struct Bus {
     /// Shared with the subscriptions it makes, so a subscription outlives
     /// the bus and the broker handle is released with the last of them.
     client: Rc<topics_client::Client>,
-    /// What a subscribe (and the bell of what it subscribes) may take; none
-    /// uses the IDL's deadline.
+    /// What a subscribe may take; none uses the IDL's deadline.
     bound: Option<Deadline>,
 }
 
@@ -91,9 +92,8 @@ impl Bus {
         }
     }
 
-    /// This bus with every subscribe (and the bell of what it subscribes)
-    /// bounded to `ticks`, for a supervisor that must not wait on a broker
-    /// that stopped answering.
+    /// This bus with every subscribe bounded to `ticks`, for a supervisor
+    /// that must not wait on a broker that stopped answering.
     pub fn bounded(mut self, ticks: u64) -> Bus {
         self.bound = Some(Deadline::ticks(ticks));
         self
@@ -155,17 +155,21 @@ impl Bus {
         qos: topics_client::Qos,
         within: Deadline,
     ) -> Result<Subscription> {
-        let id = self
-            .client
-            .subscribe_within(filter, qos.code(), qos.depth(), within)
-            .map_err(lift)?;
-        Ok(Subscription {
-            client: Rc::clone(&self.client),
-            id,
-            bell: None,
-            bound: self.bound,
-            wait_ticks: 0,
-        })
+        let (code, depth) = (qos.code(), qos.depth());
+        Subscription::open(Rc::clone(&self.client), filter, code, depth, within)
+    }
+
+    /// Subscribe asking for exactly `qos` and `depth`, unclamped, as a
+    /// hostile client could: for the broker's self-tests, which check that
+    /// the broker bounds what it is asked for.
+    pub fn subscribe_unclamped(
+        &mut self,
+        filter: &str,
+        qos: u32,
+        depth: u32,
+    ) -> Result<Subscription> {
+        let within = self.bound.unwrap_or(wire::METHOD_SUBSCRIBE_DEADLINE);
+        Subscription::open(Rc::clone(&self.client), filter, qos, depth, within)
     }
 
     /// List the topics the broker has seen, with live subscriber counts.
@@ -197,154 +201,15 @@ impl topics::Subscribe for Bus {
     }
 }
 
-/// A live central-broker subscription.
-pub struct Subscription {
-    client: Rc<topics_client::Client>,
-    id: u64,
-    /// Our end of the doorbell, once [`Subscription::bell`] asked for one.
-    bell: Option<Endpoint>,
-    /// What the bell request may take (the bus's bound).
-    bound: Option<Deadline>,
-    /// Ticks an [`topics::Events::next_event`] pull waits for an event; `0`
-    /// is the poll (an expired deadline: the broker answers only if it is
-    /// parked at that instant, so a busy broker can make a poll miss a queued
-    /// event).
-    wait_ticks: u64,
-}
-
-/// The typed stream's pull: one non-waiting `NextEvent`, which also re-arms
-/// the doorbell when it finds the queue empty.
-impl topics::Events for Subscription {
-    type Error = Error;
-
-    fn next_event(&mut self) -> Result<Option<topics::RawEvent>> {
-        let within = match self.wait_ticks {
-            0 => Deadline::Poll,
-            ticks => Deadline::ticks(ticks),
-        };
-        Ok(self.recv(within)?.map(|event| topics::RawEvent {
-            topic: event.topic,
-            retained: event.retained,
-            publisher: event.publisher,
-            payload: event.payload,
-        }))
-    }
-}
-
-impl Subscription {
-    /// The broker-side subscription id.
-    pub const fn id(&self) -> u64 {
-        self.id
-    }
-
-    /// Wait for the next event; `Ok(None)` means `within` passed first
-    /// ([`Deadline::Poll`] is a non-blocking poll).
-    pub fn recv(&self, within: Deadline) -> Result<Option<Event>> {
-        Ok(topics_client::next(&self.client, self.id, within)?.map(unwrap_event))
-    }
-
-    /// The subscription's doorbell (docs/performance-plan.md P7.2): the
-    /// broker sends one message on the returned endpoint when events are
-    /// waiting. Park on it beside your own endpoints (`wait::wait_any`); on
-    /// each wake call [`Subscription::take_ring`], then drain
-    /// [`Subscription::recv`] with [`Deadline::Poll`] until it returns
-    /// `None`, which re-arms the bell. Asked once; later calls return the
-    /// same end.
-    pub fn bell(&mut self) -> Result<Endpoint> {
-        if let Some(bell) = self.bell {
-            return Ok(bell);
-        }
-        let (mine, theirs) = create_pair()?;
-        let within = self.bound.unwrap_or(wire::METHOD_BELL_DEADLINE);
-        if let Err(error) = self.client.bell_within(self.id, theirs.handle(), within) {
-            // The transfer may not have happened: drop both ends (closing a
-            // handle that already moved is a harmless `EBADF`).
-            let _ = theirs.close();
-            let _ = mine.close();
-            return Err(lift(error));
-        }
-        self.bell = Some(mine);
-        Ok(mine)
-    }
-
-    /// Let each pull of [`topics::Events::next_event`] wait up to `ticks` for
-    /// an event (`0`: poll). See [`Feed::drain_waiting`].
-    pub fn set_wait_ticks(&mut self, ticks: u64) {
-        self.wait_ticks = ticks;
-    }
-
-    /// Park on the doorbell until an event is queued, or `deadline` (an
-    /// absolute tick, `None` = forever): `true` when it rang, `false` at the
-    /// deadline. For a one-shot program that wants the next typed event: read
-    /// with `next` until it says nothing is queued (which arms the bell), then
-    /// park, then read again.
-    pub fn park(&mut self, deadline: Option<u64>) -> Result<bool> {
-        let bell = self.bell()?;
-        match crate::messenger::wait::wait_any(&[bell], 0, deadline) {
-            Ok(_) => {
-                self.take_ring();
-                Ok(true)
-            }
-            Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => Ok(false),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Whether the doorbell holds a message, consumed. A local queue, never a
-    /// call to the broker: cheap at any rate. `false` before [`Subscription::bell`]
-    /// asked for one. A failed bell counts as rung, so the next read finds out.
-    pub fn rung(&self) -> bool {
-        let Some(bell) = self.bell else {
-            return false;
-        };
-        // The counters first: an expired-deadline `recv` on an empty queue
-        // parks until the next tick.
-        match lazyos_sys::msg::queued(bell.handle()) {
-            Ok(0) => return false,
-            Ok(_) => {}
-            // A dead peer: the next read finds out.
-            Err(_) => return true,
-        }
-        for _ in 0..MAX_RINGS {
-            if !matches!(lazyos_sys::msg::queued(bell.handle()), Ok(queued) if queued > 0) {
-                break;
-            }
-            self.take_ring();
-        }
-        true
-    }
-
-    /// Consume the `Ready` the doorbell holds (the wait said one is there).
-    pub fn take_ring(&self) {
-        if let Some(bell) = self.bell {
-            let mut buf = [0u8; BELL_BUFFER];
-            let _ = bell.recv_with(&mut buf, Some(EXPIRED_DEADLINE));
-        }
-    }
-
-    /// Per-subscription delivery counters, including QoS overflow drops.
-    pub fn stats(&self) -> Result<topics_client::SubscriptionStats> {
-        self.client.stats(self.id).map_err(lift)
-    }
-
-    /// Drop this subscription; later publishes stop matching it.
-    pub fn unsubscribe(self) -> Result<()> {
-        if let Some(bell) = self.bell {
-            let _ = bell.close();
-        }
-        self.client.unsubscribe(self.id).map_err(lift)
-    }
-}
-
-/// A broker event as [`Event`], its payload taken out of the envelope. A
+/// A ring record as an [`Event`], its payload taken out of the envelope. A
 /// publisher outside the envelope (e.g. `messengerctl`'s self-test bodies) is
 /// handed through unchanged ([`envelope::unwrap`]).
-fn unwrap_event(event: topics_client::Event) -> Event {
+fn unwrap_event(record: &eventring::Record) -> Event {
     Event {
-        payload: envelope::unwrap(&event.payload),
-        topic: event.topic,
-        retained: event.retained,
-        seq: event.sequence,
-        publisher: event.publisher,
+        payload: envelope::unwrap(record.payload),
+        topic: String::from(record.topic),
+        retained: record.flags & eventring::FLAG_RETAINED != 0,
+        seq: record.sequence,
+        publisher: record.publisher,
     }
 }

@@ -12,7 +12,7 @@
 //! ```
 //!
 //! Only threads of processes named in [`WATCHED`] are counted (the browser's three processes).
-//! A Messenger wait (`recv`, `wait_any`) shows as `sleep`: that is the kind of its wait queue.
+//! A Messenger wait (`recv`, a wait set) shows as `sleep`: that is the kind of its wait queue.
 //!
 //! The table lives in `cpustat`'s state, under its lock (no lock of its own: new raw locks are not
 //! taken, `tools/sync/check_locks.py`), and is looked at in that lock's order: its state, then the

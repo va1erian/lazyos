@@ -6,6 +6,7 @@ use messenger_generated::os_lazy_messenger_topics_v1::Event;
 use crate::broker::{Broker, Refusal};
 use crate::limits::{MAX_TOPICS, SYSTEM_TOPIC_RESERVE, TENANT_RETAINED};
 use crate::queue::event_cost;
+use crate::sink::Sink;
 use crate::tenant::Tenant;
 
 /// A retained value and the tenant it is charged to. The charge stays with
@@ -16,7 +17,7 @@ pub(crate) struct Retained {
     pub(crate) tenant: Tenant,
 }
 
-impl<B: Copy> Broker<B> {
+impl<S: Sink> Broker<S> {
     pub(crate) fn retained_index(&self, topic: &str) -> Option<usize> {
         self.retained
             .iter()

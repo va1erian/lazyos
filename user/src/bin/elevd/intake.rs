@@ -19,7 +19,7 @@ use elevpolicy::approvals::Caller;
 use elevpolicy::backoff::Hold;
 use libmessenger::server::{fault_reply, Fault};
 use messenger_generated::os_lazy_elevd_v1 as wire;
-use user::messenger::wait::{self, WaitItem};
+use user::messenger::waitset::{Doorbell, WaitSet};
 use user::messenger::{errno, Endpoint, Error, Message, Parcel};
 use user::sys;
 
@@ -55,18 +55,19 @@ pub(crate) fn await_prompt(
     display: &Endpoint,
     txn: u64,
 ) -> Result<Parcel, Error> {
+    // The server, and the task's call-completion doorbell for the answer.
+    let Ok(waits) = WaitSet::of(&[state.server], &[Doorbell::Calls]) else {
+        // Never spin on a refused set: just wait for the answer.
+        return display.await_reply(txn);
+    };
     loop {
-        let items = [WaitItem::Endpoint(state.server), WaitItem::Call(txn)];
-        match wait::wait_items(&items, 0, None) {
-            Ok(ready) => {
-                if ready & 1 != 0 {
-                    take_new(state);
-                }
-                if ready & 2 != 0 {
-                    return display.await_reply(txn);
-                }
-            }
-            // Never spin on a refused wait: just wait for the answer.
+        match display.await_reply_now(txn) {
+            Err(error) if error.errno() == Some(-errno::EAGAIN) => {}
+            answered => return answered,
+        }
+        match waits.wait_mask(None) {
+            Ok(ready) if ready & 1 != 0 => take_new(state),
+            Ok(_) => {}
             Err(_) => return display.await_reply(txn),
         }
     }
@@ -75,10 +76,18 @@ pub(crate) fn await_prompt(
 /// Park until `until` (ticks), sorting what arrives: the pause after a
 /// cancelled prompt, before the next one opens.
 pub(crate) fn pause(state: &mut State, until: u64) {
+    let Ok(waits) = WaitSet::of(&[state.server], &[]) else {
+        sys::sleep_ns(until.saturating_sub(sys::clock()) * sys::TICK_NS);
+        return;
+    };
     while sys::clock() < until {
-        match wait::wait_any(&[state.server], 0, Some(until)) {
+        match waits.wait_mask(Some(until)) {
             Ok(ready) if ready & 1 != 0 => take_new(state),
-            _ => {}
+            Ok(_) => {}
+            // Never spin on a refused wait: sit the pause out.
+            Err(_) => {
+                sys::sleep_ns(until.saturating_sub(sys::clock()) * sys::TICK_NS);
+            }
         }
     }
 }

@@ -197,7 +197,8 @@ method in the IDL.
 | Put an object inside an option, an array, a reply or a topic | Refused by `midlc`: the kernel gate needs a fixed object count per method. Use a separate method, or a `U32` count beside fixed fields. |
 | Check what a request carried | The generated decoder refuses a request whose objects do not match (`Message::decode`); nothing to do by hand. An object no decoder claimed is closed when the `Message` drops. |
 | See why a call was refused | `LAZYOS_LABEL_TRACE=1` for policy (`LABEL:DENY` lines); `EINVAL` on `send`/`call` with objects is the declared gate or a wrong kind (`kernel/src/ipc/channels/declared.rs` counts the refusals). |
-| Add a third object kind | Do not, unless it is a new kernel object. Then: one `ObjectKind` variant, one wire tag, one `match` arm in `resolve_objects` and one in `deliver`. |
+| Let a producer wake me without a message | `method Subscribe(..., wake: Notify) -> ();`: `notify_create()` gives a wait end and a signal end; move the signal end, keep the wait end in a wait set (`waitset_add(set, Source::Notify(wait), token, READABLE)`). The producer's `notify_signal` coalesces: a burst is one wake. See [event-rings-and-wait-sets.md](architecture/event-rings-and-wait-sets.md). |
+| Add another object kind | Do not, unless it is a new kernel object (`Notify`, tag 3, was the last). Then: one `ObjectKind` variant, one wire tag, one `match` arm in `resolve_objects` and one in `deliver`, a release in `release_queued`, and the midlc backends. |
 
 ---
 
@@ -230,8 +231,7 @@ expired transactions and meters queue depth per sender.
 `POLL_DEADLINE` in the kernel) is a *poll*: "answer now if you can, otherwise
 tell me nothing is ready". The transaction stays `Pending` through the
 callee's **service turn**: the callee receives the request and either replies
-(the poll returns the reply) or defers it (parks a long-poll such as
-`NextEvent`); when it returns to `recv` on that endpoint, every received poll
+(the poll returns the reply) or defers it (parks a long-poll); when it returns to `recv` on that endpoint, every received poll
 it has not answered ends with `ERR_TIMEOUT`, and a late reply is refused. A
 callee that never receives the poll cannot stall the caller: the poll expires
 `POLL_GRACE_TICKS` (3 ticks) after it was sent, replaced once received by
@@ -255,15 +255,14 @@ immediately. Guarantees: at-most-once per boot; ordering preserved per sender→
 receiver channel; no reply. For callers that do not want to park on a reply
 at all, split `call` (`begin_call` + `await_reply`) extends to true
 completion: every terminal transition lands on the caller's completion
-queue, whose `WAIT_CALLS` doorbell one `wait` names beside endpoints,
-timers and the `WAIT_FD` descriptor, and `CALL_CHECK`/`CALL_DRAIN` take
+queue, whose call-completion doorbell sits in the caller's wait set beside
+its endpoints and descriptors, and `CALL_CHECK`/`CALL_DRAIN` take
 the outcomes — [`docs/architecture/call-completion.md`](architecture/call-completion.md).
 
 ### 7.2 Topics
 
-The broker's wire contract (`publish`, `subscribe`, `unsubscribe`,
-`next_event`, `list_topics`, `stats`, `ping`, `bell`, plus the kernel ACL scope
-interfaces) is [`idl/topics.midl`](../idl/topics.midl), generated as
+The broker's wire contract (`publish`, `subscribe`, `unsubscribe`, `kick`,
+`list_topics`, `stats`, `ping`, plus the kernel ACL scope interfaces) is [`idl/topics.midl`](../idl/topics.midl), generated as
 `os_lazy_messenger_topics_v1` and documented in
 [`docs/idl/os.lazy.messenger.topics.v1.md`](idl/os.lazy.messenger.topics.v1.md).
 The sketch below is the conceptual shape.
@@ -281,8 +280,8 @@ unsubscribe(subscription_handle)
 | `latest` | only the most recent message is kept; a new subscriber gets the retained value if present |
 | `buffered(N)` | up to N messages queued per subscriber (1 to 64); overflow drops oldest |
 
-Delivery is at-most-once: an event is retired once the reply carrying it
-reached the subscriber, and lost with the broker or the subscriber.
+Delivery is at-most-once: an event is retired once the broker wrote it into
+the subscriber's event ring, and lost with the broker or the subscriber.
 
 **Ordering:** per publisher→topic→subscriber. **Filters:** a subscription
 filter is a topic name in which `+` matches one segment and a trailing `#`
@@ -303,14 +302,13 @@ allowance drops its oldest events like any overflow; only a retained publish
 over its tenant's budget is refused (`ENOMEM`). Retained values cannot be
 removed and outlive the task that published them, and so does their charge.
 Who may pull or unsubscribe a subscription is a separate rule: only the
-task (slot and tenant) that created it. The kernel does not tell `messengerd`
-when a task exits, so a bell-less subscription of a dead task lives on, and
-because a tenant outlives its processes, enough such leaks (32) lock that app
-out of subscribing until its session ends; one with a bell is reaped when the
-broker next rings that bell and finds its far end closed, so a program that
-can be killed mid-subscription (`messengerctl tail`, `confctl watch`) attaches
-one; a bell already rung and not yet drained is not rung again, so even then a
-kill can leak until the kernel tells `messengerd` a task died (follow-up). Apps of different labels or sessions are different
+task (slot and tenant) that created it. Every subscription
+carries a notification, and the kernel tells its signaller when the last
+waiter is gone (`EPIPE`), so the subscription of a task that died is reaped
+when the broker next writes for it, and a quiet one by the broker's
+round-robin probe (one zero-bit signal after each turn,
+`Broker::probe`): a killed subscriber's budget comes back without its
+session ending. Apps of different labels or sessions are different
 tenants and can still fill the apps' shared part between them, which platform
 rows in use shrink further.
 
@@ -331,42 +329,47 @@ pseudo-interfaces and `+`/`#` hashed like literal segments, so policy can deny
 a wildcard explicitly. Denials land in the audit ring with the broker
 request's correlation id.
 
-Delivery is **pull-based with deferred replies**: `next_event` is a
-synchronous call to the broker; when a subscription's queue is empty the
-broker parks the transaction and answers it later, when a matching publish
-arrives. The caller sleeps in the kernel wait queue with a real deadline, so
-timeouts work and a slow subscriber cannot stall a publisher. The `latest`
-replacement and `buffered(N)` overflow paths count drops, which
-`messengerctl topics` / `Subscription::stats` expose.
+Delivery is **pushed into memory the subscriber owns**
+([`docs/architecture/event-rings-and-wait-sets.md`](architecture/event-rings-and-wait-sets.md)).
+`Subscribe` carries two objects: an **event ring** (`events`, a shared buffer
+laid out by `libs/eventring`, 16 KiB by default, mapped by both sides) and
+the signal end of a **notification** (`notify`, an E0 kernel object, whose
+wait end the subscriber keeps). At the end of every service turn the broker
+writes the events it queued into the rings of the subscriptions that turn
+touched (`Broker::fill`), and it does so before it answers a `Publish`, so a
+publisher that holds its reply knows every ring with room holds the event.
+Reading is a copy out of local memory: no call, no reply buffer at the
+broker, nothing to wait for when the ring is empty.
 
-A service with other work cannot sit in `next_event`, so a subscription can
-have a **doorbell** (`Bell`, docs/performance-plan.md P7.2): the subscriber
-passes one end of a fresh channel (a `Channel<os.lazy.messenger.topics.bell.v1>`
-parameter), and the broker sends one one-way `Ready` on it when the
-subscription has an event nobody is pulling, then no more until a
-`next_event` from its owner finds the queue empty. The subscriber parks on
-the other end beside its own endpoints (`wait_any`), and on a ring drains
-with expired-deadline `next_event`s until one comes back empty, which re-arms
-the bell (`central::Subscription::bell`/`take_ring`). A drain call that timed
-out in the kernel before the broker served it looks "empty" to the subscriber
-but not to the broker, so when the reply to it (the head event, or the refusal
-of an unencodable one) finds the caller gone, the broker re-arms the bell
-(`Broker::unring`) and it rings again at the end of that turn. A reply (or
-the wake of a parked pull) the kernel refuses for a reason that can repeat
-(the subscriber over its queue quota, which another task of its uid can hold
-briefly) re-arms it later instead, whatever the traffic: before the first
-message served once 5 ticks have passed since the first pending deferral, or
-on the timeout that deadline sets (`Broker::unring_later`,
-`Broker::rearm_all_deferred`, `messengerd/backoff.rs`); no publish or other
-client's turn re-arms it. So time alone paces it: a refusal that persists
-costs about one ring and one poll per backoff, ring, pull and refusal cannot spin at the rate of any traffic (not
-even between tasks of one uid over its quota, or under the broker's own
-self-soak), and a rarely published topic is not stranded. A drain
-call the broker never received (`EAGAIN` from a full broker channel) leaves
-the bell rung too: `central::Feed` keeps the stream unread and asks for one
-wake shortly after (`Feed::next_retry`); xui's `Follow` drops such a
-subscription and makes it again after its retry pause, replay included. `logd`'s central feed
-and `timed`'s `confd` watch use it instead of polling every few ticks.
+A ring is **armed** when its reader found it empty; the broker signals the
+notification only when it writes into an armed ring, so a burst of any size
+costs the subscriber one wake. The subscriber parks on the notification
+beside its other handles in a wait set (E1, `waitset_wait`), takes the word
+when it wakes, and reads until the ring is empty, which arms it again
+(`eventring::Reader`, shared by every runtime). The armed bit is set before
+`Subscribe` goes out, so the retained replay the broker writes in its answer
+signals like any later event.
+
+A ring that fills is **stalled**: the broker keeps the rest in the
+subscription's queue (the QoS `depth` and the tenant budget still bound it,
+overflow drops the oldest), and the reader that empties a stalled ring sends
+one one-way `Kick`, after which the broker writes what it held. A kick the
+kernel refuses (`EAGAIN`, the broker's channel full) is owed and sent again
+on the next read, a tick later at most. `latest` writes only into an empty
+ring, so a subscriber that has not read keeps the newest value waiting at
+the broker, not a stale one in its ring. One event is at most half of the
+smallest ring (`MAX_PAYLOAD`), so it always fits once the ring is drained.
+
+A broker that exits closes every signal end; the kernel sets
+`NOTIFY_PEER_GONE` in the word, and the reader reports the broker gone once
+it has read what was written before (`central::Feed` and xui's `Follow`
+subscribe again after their retry pause, replay included). A ring the broker
+corrupted is unusable and dropped the same way; the reader copies records
+out and checks every offset, so a hostile writer can make a subscriber miss
+events but not read out of bounds (`libs/eventring` fuzz tests). The native
+runtime is `central::Subscription` (`ready`, `try_next`, `watch`), xui's is
+`fabric::Subscriber` under `Follow` and `fabric::wait`, Rhai's is
+`msg::subscribe(...).next(wait)`.
 
 Headless verification: boot with `LAZYOS_MESSENGERD=1 LAZYOS_MESSENGERCTL=1`;
 `messengerctl` runs a topic conformance self-test (`TOPIC:FANOUT|WILDCARD|
@@ -391,9 +394,9 @@ values it cannot send while `messengerd` (a child of `init`) is not up yet.
 login records and `pkgd`'s provisioning events and checks each event's
 kernel-stamped `publisher` slot against the manifest row it must be; `elevd`,
 `xuid`, `pkgd` and the `Logins` follower read through `central::Feed`. A native
-reader parks on the feed's doorbell or asks it locally, and an xui app or
-LazyRAD reads through `fabric::Follow` (one hub per thread); none
-of them polls the broker on a timer.
+reader parks on the feed's notification in its wait set or reads its ring
+locally, and an xui app or LazyRAD reads through `fabric::Follow` (one hub
+per thread); none of them polls the broker on a timer.
 
 **Supervision services (S2, issue #93).** `system/events/service/<name>`
 carries a service's state, `system/health/<name>` and `system/health/summary`
@@ -572,7 +575,7 @@ All introspection is *itself* Messenger interfaces, subject to policy:
 | Interface | Purpose |
 |---|---|
 | `os.lazy.messenger.registry.v1` | Register, Resolve, WaitFor, Connect, Connected, Unregister, List |
-| `os.lazy.messenger.topics.v1` | Publish, Subscribe, Unsubscribe, NextEvent, ListTopics, Stats, Ping, Bell |
+| `os.lazy.messenger.topics.v1` | Publish, Subscribe, Unsubscribe, Kick, ListTopics, Stats, Ping |
 
 Both are in `idl/`. The kernel-side slice is live: the `messenger` syscall's
 `STATS` op serves a versioned `FabricStats` snapshot (services, endpoints,
@@ -621,11 +624,15 @@ is the shape.
   `CALL` 1, `REPLY` 2, `SEND` 3, `RECV` 4, `CANCEL` 5, `CLOSE_ENDPOINT` 6,
   `CREATE_PAIR` 7, `STATS` 8, `BOOTSTRAP` 9, `CALL_BEGIN` 10, `CALL_AWAIT` 11,
   `TOTALS` 12, `REGISTER` 13, `RESOLVE` 14, `UNREGISTER` 15, `LIST` 16,
-  `AUTHORIZE_TOPIC` 17, `ACL_LOAD` 18, `WAIT` 19 (`wait_any`: park on up to
-  8 endpoints, pending calls and doorbells and return a ready mask;
-  [architecture/wait-any.md](architecture/wait-any.md)), `CONNECT` 20
+  `AUTHORIZE_TOPIC` 17, `ACL_LOAD` 18, `CONNECT` 20
   (section 8), `ENDPOINT_FD` 21 (section 15), `BUFFER_CREATE` 22,
-  `BUFFER_MAP` 23 and `BUFFER_CLOSE` 24 (section 2), `WAIT_FOR` 27 (section 8).
+  `BUFFER_MAP` 23 and `BUFFER_CLOSE` 24 (section 2), `CALL_CHECK` 25 and
+  `CALL_DRAIN` 26 (section 7.1), `WAIT_FOR` 27 (section 8), and the
+  notification and wait-set ops `NOTIFY_CREATE` 28 to `CLOSE_HANDLE` 35
+  ([architecture/event-rings-and-wait-sets.md](architecture/event-rings-and-wait-sets.md)).
+  19 was `WAIT` (`wait_any`), removed in issue #1047 E5 for wait sets; the
+  number is reserved ([architecture/wait-any.md](architecture/wait-any.md)
+  is the historical note).
 - **Service supervision calls:** beside the Messenger family, `init` has
   `spawn`/`spawnv`, `wait`, `clock` and `args` (mechanism only: restart
   policy, dependencies and health live in `init`;
@@ -639,7 +646,7 @@ is the shape.
 
 - `user::messenger` (native programs): `Endpoint` (`call`, `send`, `reply`,
   `recv`, `create_pair`), `Server::serve` (one handler per received
-  `Message`), `wait` (`wait_any`), `registry` (`resolve`, `connect`,
+  `Message`), `waitset` (`WaitSet`, a kernel wait set), `registry` (`resolve`, `connect`,
   `register`) and `topics_client` (the generated broker client; programs use
   `user::central`); the static-musl `xui-app` has the same
   shape over `lazyos-sys`. Both encode with `libmessenger` and the generated

@@ -4,9 +4,9 @@
 //! everything. The kernel spawned `xuid`, not `init`, so it stays up until the
 //! machine stops and the overlay is the last frame on screen.
 //!
-//! The feed follows the topic on the central broker through a doorbell it
-//! asks locally (never the broker), retrying quietly while `messengerd` is
-//! not there. `init` stops `messengerd` before the end, but publishes its
+//! The feed follows the topic on the central broker through its event ring,
+//! whose notification sits in the compositor's wait set (`sources.rs`),
+//! retrying quietly while `messengerd` is not there. `init` stops `messengerd` before the end, but publishes its
 //! first phase before it stops anything, which is all the overlay needs.
 //! The overlay state is two atomics, so [`draw`] needs no compositor state.
 //! Nothing raises it but the topic: the power rows live in LazyShell's start
@@ -19,12 +19,10 @@ use user::trace;
 use user::central::Feed;
 use user::messenger::display::{Canvas, Face, Rect};
 use user::messenger::services;
-use user::sys;
+use user::messenger::waitset::WaitSet;
 
 use super::theme::{overlay_bg, overlay_border, overlay_text, px};
 
-/// Ticks (100 Hz) between looks at the doorbell.
-const POLL_TICKS: u64 = 10;
 /// The overlay's message box.
 const BOX_W: i32 = 320;
 const BOX_H: i32 = 72;
@@ -51,29 +49,41 @@ fn show(mode: u32) -> bool {
 /// Follows `system/power/state`.
 pub(super) struct PowerFeed {
     feed: Feed<services::PowerState>,
-    next_poll: u64,
+    /// The compositor's park woke for the feed's notification.
+    woken: bool,
 }
 
 impl PowerFeed {
     pub(super) fn new() -> PowerFeed {
         PowerFeed {
             feed: Feed::new(services::init::wire::subscribe_system_power_state),
-            next_poll: 0,
+            woken: false,
         }
     }
 
+    /// Keep the feed's notification in the compositor's wait set.
+    pub(super) fn watch(&mut self, set: &mut WaitSet) {
+        self.feed.watch(set, super::sources::POWER);
+    }
+
+    /// The feed's notification woke the compositor.
+    pub(super) fn woke(&mut self) {
+        self.woken = true;
+    }
+
+    /// The tick to subscribe again (or send a refused kick again).
+    pub(super) fn due(&self) -> Option<u64> {
+        self.feed.next_retry()
+    }
+
     /// Take in any power state; `true` when the overlay just went up and the
-    /// screen needs a full repaint.
+    /// screen needs a full repaint. A read of the ring, every pass.
     pub(super) fn poll(&mut self) -> bool {
-        let now = sys::clock();
-        if now < self.next_poll {
-            return false;
-        }
-        self.next_poll = now + POLL_TICKS;
         self.feed.ensure();
         let mut raised = false;
+        let woke = core::mem::take(&mut self.woken);
         self.feed
-            .drain_rung(|event| raised |= show(event.value.mode));
+            .drain(woke, |event| raised |= show(event.value.mode));
         raised
     }
 }

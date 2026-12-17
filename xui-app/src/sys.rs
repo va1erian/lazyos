@@ -20,11 +20,10 @@ pub use lazyos_sys::msg::parcel::{
 };
 pub use lazyos_sys::msg::{
     buffer_close, buffer_create, buffer_map, call_begin as msg_call_begin,
-    call_check as msg_call_check, close as msg_close, create_pair as msg_create_pair,
-    drain_calls as msg_drain_calls, op as msg_op, queued as msg_queued, recv as msg_recv,
-    recv_from as msg_recv_from, release as msg_release, wait_any_ns as msg_wait_any_ns, MsgArgs,
-    MsgResult, SenderId, CALLS_READY, EXPIRED_DEADLINE, FD_READY, REGISTRY_TARGET_SELF, WAIT_CALLS,
-    WAIT_FD, WAIT_FD_SHIFT, WAIT_MAX_ENDPOINTS,
+    call_check as msg_call_check, close as msg_close, close_handle as msg_close_handle,
+    create_pair as msg_create_pair, drain_calls as msg_drain_calls, op as msg_op,
+    queued as msg_queued, recv as msg_recv, recv_from as msg_recv_from, release as msg_release,
+    MsgArgs, MsgResult, SenderId, EXPIRED_DEADLINE, REGISTRY_TARGET_SELF,
 };
 pub use lazyos_sys::time::{clock as clock_ticks, monotonic_ns, wall_centis};
 
@@ -52,12 +51,6 @@ pub fn msg_call(
         )
     });
     result
-}
-
-/// Park until one of `handles` has a message (or a closed peer) or the
-/// absolute PIT `deadline` passes: the ready mask, or `-ETIMEDOUT`.
-pub fn msg_wait_any(handles: &[u64], deadline: u64) -> Result<u64, i64> {
-    lazyos_sys::msg::wait_any(handles, 0, deadline)
 }
 
 /// Sleep for `millis` milliseconds: `std::thread::sleep`, kept under this

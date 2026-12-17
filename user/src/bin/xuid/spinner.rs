@@ -98,6 +98,14 @@ fn disc(screen: &mut Canvas, x: i32, y: i32, r: i32, color: Color, clip: Rect) {
 }
 
 impl Compositor {
+    /// Whether a visible window still waits for its first buffer, so the
+    /// spinner turns (the loop then parks for one step at most).
+    pub(super) fn spinner_waiting(&self) -> bool {
+        self.surfaces
+            .iter()
+            .any(|surface| surface.is_window() && !surface.minimized && !has_pixels(surface))
+    }
+
     /// Advance the placeholder spinner: when its phase moved, repaint the
     /// content of every visible window still waiting for a buffer.
     pub(super) fn tick_spinner(&mut self) {

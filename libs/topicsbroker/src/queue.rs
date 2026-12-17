@@ -1,6 +1,11 @@
-//! One subscription's QoS queue and its byte accounting. Every push and pop
-//! goes through here so [`Subscription::bytes`] is always what the queues
-//! hold; the broker keeps the per-tenant ledger from its changes.
+//! One subscription's QoS queue, its byte accounting and the step that moves
+//! queued events into its ring. Every push and pop goes through here so
+//! [`Subscription::bytes`] is always what the queue holds; the broker keeps
+//! the per-tenant ledger from its changes.
+//!
+//! The queue holds only what the ring had no room for: an event leaves it
+//! when [`Subscription::fill`] writes it into the ring, and delivery is at
+//! most once from there (the subscriber's ring is its own memory).
 //!
 //! A queue never refuses its publisher. When the owner's byte budget has no
 //! room for an event, the queue sheds its own oldest events (counted as
@@ -12,6 +17,7 @@ use messenger_generated::os_lazy_messenger_topics_v1::Event;
 
 use crate::filter::Filter;
 use crate::qos::Qos;
+use crate::sink::{Push, Sink};
 use crate::tenant::{Client, Tenant};
 
 /// What one queued event costs the broker: its payload, its topic and a flat
@@ -36,9 +42,17 @@ pub(crate) fn take_bytes(total: usize, amount: usize) -> usize {
     }
 }
 
-/// One live subscription with its QoS queue and counters. `B` is the owner's
-/// doorbell handle (an endpoint in `messengerd`).
-pub struct Subscription<B> {
+/// What [`Subscription::fill`] found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Filled {
+    /// Written what fit (and woken the subscriber if it asked).
+    Done,
+    /// The subscriber is gone or its ring is corrupt: remove the subscription.
+    Dead,
+}
+
+/// One live subscription with its QoS queue, its ring and its counters.
+pub struct Subscription<S> {
     pub id: u64,
     /// Task slot the subscribing call came from (kernel-stamped): with
     /// [`Subscription::tenant`], who may pull or remove it.
@@ -55,21 +69,19 @@ pub struct Subscription<B> {
     pub drops: u64,
     pub delivered: u64,
     pub matched: u64,
-    /// The owner's doorbell (`Bell`, P7.2): this end of its channel.
-    pub bell: Option<B>,
-    /// Whether the bell rang since the owner last found the queue empty.
-    pub rung: bool,
-    /// Re-arm the bell later ([`crate::Broker::unring_later`]).
-    pub rearm: bool,
+    /// The subscriber's ring and notification.
+    pub sink: S,
+    /// On the broker's list of subscriptions to fill this turn.
+    pub(crate) dirty: bool,
 }
 
-impl<B> Subscription<B> {
+impl<S: Sink> Subscription<S> {
     /// The client this subscription answers to.
     pub fn client(&self) -> Client {
         Client::new(self.owner, self.tenant)
     }
 
-    pub(crate) fn new(id: u64, client: Client, filter: Filter, qos: Qos) -> Self {
+    pub(crate) fn new(id: u64, client: Client, filter: Filter, qos: Qos, sink: S) -> Self {
         Subscription {
             id,
             owner: client.slot,
@@ -81,9 +93,8 @@ impl<B> Subscription<B> {
             drops: 0,
             delivered: 0,
             matched: 0,
-            bell: None,
-            rung: false,
-            rearm: false,
+            sink,
+            dirty: false,
         }
     }
 
@@ -92,19 +103,52 @@ impl<B> Subscription<B> {
         self.queue.len() as u64
     }
 
-    /// The next event, without consuming it: the pop happens in
-    /// [`Subscription::retire`] once the reply carrying the event has
-    /// reached the subscriber. Borrowed, so a poll does not copy a payload.
+    /// The next event the ring had no room for.
     pub fn peek(&self) -> Option<&Event> {
         self.queue.front()
     }
 
-    /// Pop the head when it is event `sequence` (a late commit cannot pop a
-    /// newer event).
-    pub(crate) fn retire(&mut self, sequence: u64) {
-        if self.peek().is_some_and(|event| event.sequence == sequence) {
-            self.pop_head();
+    /// Move what fits from the queue into the ring, then wake the subscriber
+    /// if it asked (it drained and armed) or if the ring just stalled (it may
+    /// be idle on a ring it already drained, and must `Kick` for the rest).
+    /// `latest` keeps at most one event in the ring, so a slow reader sees
+    /// the newest value, never a backlog.
+    pub(crate) fn fill(&mut self) -> Filled {
+        let (mut wrote, mut stalled) = (false, false);
+        while let Some(event) = self.queue.front() {
+            if self.qos == Qos::Latest {
+                match self.sink.is_empty() {
+                    Some(true) => {}
+                    Some(false) => {
+                        stalled = true;
+                        break;
+                    }
+                    None => return Filled::Dead,
+                }
+            }
+            match self.sink.push(event) {
+                Push::Placed => {
+                    self.pop_head();
+                    self.delivered += 1;
+                    wrote = true;
+                }
+                Push::TooLong => {
+                    self.pop_head();
+                    self.drops += 1;
+                }
+                Push::Full => {
+                    stalled = true;
+                    break;
+                }
+                Push::Dead => return Filled::Dead,
+            }
         }
+        let asked = wrote && self.sink.take_armed();
+        let stalled_now = stalled && self.sink.stall();
+        if (asked || stalled_now) && !self.sink.signal() {
+            return Filled::Dead;
+        }
+        Filled::Done
     }
 
     /// Every event the queue holds, for the ledger audit.

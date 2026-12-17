@@ -49,6 +49,8 @@ surfbuf = { path = "../libs/surfbuf" }
 messenger-generated = { path = "../libs/generated" }
 # messengerd's topics tables (and the `Qos` every topics client names).
 topicsbroker = { path = "../libs/topicsbroker" }
+# Topic event rings: messengerd produces, `central::Subscription` consumes.
+eventring = { path = "../libs/eventring" }
 # Time-zone and DST resolution for `timed` (issue #369).
 timezone = { path = "../libs/timed" }
 # SNTP for `timed` (docs/ntp-plan.md): packet, step policy, schedule.
@@ -546,7 +548,7 @@ bench = false
 # run by `tools/perf/run.py` through the kernel in `LAZYOS_PERF=1` images.
 [[bin]]
 name = "msgbench"
-path = "src/bin/msgbench.rs"
+path = "src/bin/msgbench/main.rs"
 test = false
 bench = false
 

@@ -4,7 +4,9 @@
 //!
 //! On the first successful poll the feed reads every key, then subscribes to
 //! `system/confd/changed/sys/ui/#`; any change event triggers a re-read
-//! (the topic carries only the path, never the value). The resolved palette is
+//! (the topic carries only the path, never the value). The subscriptions'
+//! notifications sit in the compositor's wait set (`sources.rs`), so a
+//! change is applied the moment it is published. The resolved palette is
 //! installed into [`theme`](super::theme) and the caller repaints when it
 //! changed. Everything is bounded and retried: `xuid` must never stall or
 //! fail because `confd` or the broker is late, in which case the compiled-in
@@ -27,13 +29,12 @@ use uitheme::Settings;
 use user::central::{Bus, Subscription};
 use user::messenger::confd::{connect, wire, Client, ValueClient};
 use user::messenger::topics_client::Qos;
+use user::messenger::waitset::WaitSet;
 use user::sys;
 use user::trace;
 
 use super::theme;
 
-/// Ticks (100 Hz) between looks at the change topic.
-const POLL_TICKS: u64 = 25;
 /// Ticks between attempts to reach `confd` or the broker while unreachable.
 const RETRY_TICKS: u64 = 300;
 /// Ticks the subscribe call may wait for the broker before it is abandoned.
@@ -52,7 +53,8 @@ pub(super) struct ThemeFeed {
     user: Option<u32>,
     /// The change subscription for `user`'s own theme keys.
     user_watch: Option<Subscription>,
-    next_poll: u64,
+    /// The compositor's park woke for a change subscription.
+    woken: bool,
     next_connect: u64,
     /// The settings currently applied, for change detection.
     settings: Settings,
@@ -77,7 +79,7 @@ impl ThemeFeed {
             watch: None,
             user: None,
             user_watch: None,
-            next_poll: 0,
+            woken: false,
             next_connect: 0,
             settings,
             cursor_size: uitheme::DEFAULT_CURSOR_SIZE,
@@ -168,25 +170,50 @@ impl ThemeFeed {
         self.reload()
     }
 
+    /// Keep the change subscriptions in the compositor's wait set.
+    pub(super) fn watch(&mut self, set: &mut WaitSet) {
+        for (watch, token) in [
+            (&mut self.watch, super::sources::THEME),
+            (&mut self.user_watch, super::sources::USER_THEME),
+        ] {
+            if let Some(subscription) = watch.as_mut().filter(|s| !s.watched()) {
+                let _ = subscription.watch(set, token);
+            }
+        }
+    }
+
+    /// A change subscription's notification woke the compositor.
+    pub(super) fn woke(&mut self) {
+        self.woken = true;
+    }
+
+    /// The tick to try reaching `confd` or the broker again, while not
+    /// connected.
+    pub(super) fn due(&self) -> Option<u64> {
+        self.missing().then_some(self.next_connect.max(1))
+    }
+
+    fn missing(&self) -> bool {
+        let user_missing = self.user.is_some() && self.user_watch.is_none();
+        self.client.is_none() || self.watch.is_none() || user_missing
+    }
+
     /// Follow confd; `true` when the palette changed and the screen needs a
-    /// full repaint.
+    /// full repaint. Reading the rings is local memory, so it runs every pass;
+    /// the notification word is taken only after a wake.
     pub(super) fn poll(&mut self) -> bool {
         let now = sys::clock();
-        if now < self.next_poll {
-            return false;
-        }
-        self.next_poll = now + POLL_TICKS;
-        let user_missing = self.user.is_some() && self.user_watch.is_none();
-        if self.client.is_none() || self.watch.is_none() || user_missing {
-            if now < self.next_connect {
-                return false;
-            }
+        let woke = core::mem::take(&mut self.woken);
+        // Drained first, whatever else is missing: a woken subscription left
+        // unread keeps its notification ready and the compositor's park
+        // would return at once until the next connect.
+        let machine = drain(&mut self.watch, woke);
+        let own = drain(&mut self.user_watch, woke);
+        if self.missing() && now >= self.next_connect {
             self.next_connect = now + RETRY_TICKS;
             return self.connect();
         }
-        let machine = drain(&mut self.watch);
-        let own = drain(&mut self.user_watch);
-        if machine || own {
+        if (machine || own) && self.client.is_some() {
             return self.reload();
         }
         false
@@ -288,20 +315,21 @@ pub(super) fn subscribe(filter: String) -> Option<Subscription> {
 }
 
 /// Whether at least one change event arrived on `watch` (all pending ones
-/// consumed). A broken subscription is dropped, so a later poll resubscribes.
-pub(super) fn drain(watch: &mut Option<Subscription>) -> bool {
+/// consumed). `woke`: the park reported its notification, whose word is
+/// taken first. A broken subscription is dropped (and leaves the wait set),
+/// so a later poll resubscribes.
+pub(super) fn drain(watch: &mut Option<Subscription>, woke: bool) -> bool {
     let Some(subscription) = watch else {
         return false;
     };
+    if woke {
+        subscription.ready();
+    }
     let mut any = false;
     loop {
-        // A poll (`EXPIRED_DEADLINE`), never a wait: the broker parks a
-        // `NextEvent` with no event until the caller's deadline, and a
-        // two-tick deadline here froze the compositor (and the cursor)
-        // for 10 to 20 ms every `POLL_TICKS`. The kernel keeps a poll open
-        // for the broker's whole service turn (`channels::POLL_DEADLINE`),
-        // so a queued event is still delivered.
-        match subscription.recv(Deadline::Poll) {
+        // A read of the event ring, never a wait: the compositor (and the
+        // cursor) must not stall on the broker.
+        match subscription.try_next() {
             Ok(Some(_)) => any = true,
             Ok(None) => break,
             Err(_) => {

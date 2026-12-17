@@ -35,6 +35,7 @@ _LEAF = {name: name for name in SCALARS} | {
     "String": "String",
     "Bytes": "Bytes",
     "Channel": "Channel",
+    "Notify": "Notify",
     "Buffer": "Buffer",
     "Ring": "Buffer",
 }

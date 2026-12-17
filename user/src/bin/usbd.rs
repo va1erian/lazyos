@@ -192,6 +192,9 @@ fn run() -> Result<(), Error> {
     // One controller failing (a claim refused, a reset that never ends)
     // must not cost the keyboard on another.
     let mut controllers = Vec::new();
+    // The idle park's set: every armed controller's interrupt channel and
+    // the audio function's endpoint (`irq::park`).
+    let mut idle_waits = user::messenger::waitset::EndpointSet::new();
     let mut last_error = None;
     for (index, row) in rows.iter().enumerate() {
         match Hc::open(row, index) {
@@ -254,7 +257,7 @@ fn run() -> Result<(), Error> {
                 .iter_mut()
                 .any(|controller| controller.wait_storage(settings.trace))
         {
-            irq::park(&controllers, audio.endpoint());
+            irq::park(&mut idle_waits, &controllers, audio.endpoint());
         }
     }
 }

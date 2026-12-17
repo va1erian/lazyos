@@ -56,9 +56,11 @@ pub enum Io {
 }
 
 /// `netd` announces itself (task `slot`). Whatever an earlier `netd` left is
-/// forgotten: its sockets could not be served any more.
+/// forgotten: its sockets could not be served any more, and its doorbell
+/// hangs up (`bell::set_owner`, with the table lock released). The same task
+/// attaching again keeps its doorbell.
 pub fn attach(slot: usize) {
-    super::reset();
+    super::clear();
     TABLE.lock().netd = Some(slot);
     super::bell::set_owner(Some(slot));
 }

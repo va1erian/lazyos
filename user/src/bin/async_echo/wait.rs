@@ -1,15 +1,15 @@
-//! The `wait` op checks of `async_echo` (issue #309): a selector that parks on
-//! in-flight calls and one-way endpoints together, a call that ends at its own
-//! deadline while the task sleeps, more items than one wait can name, and two
-//! endpoints plus a topic subscription in one wait.
+//! The wait checks of `async_echo` (issues #309, #1047): a selector that
+//! parks on in-flight calls and one-way endpoints together, a call that ends
+//! at its own deadline while the task sleeps in a wait set, more calls than
+//! the old eight-item wait named, and two endpoints plus a topic
+//! subscription in one wait set.
 
 use alloc::vec::Vec;
 use user::trace;
 
-use libmessenger::client::Deadline;
 use messenger_generated::os_lazy_messenger_topics_v1 as topics_wire;
 use user::central::Bus;
-use user::messenger::wait::{wait_items, WaitItem, MAX_ENDPOINTS};
+use user::messenger::waitset::{Doorbell, Ready, WaitSet};
 use user::messenger::{self, errno, Endpoint, Error};
 use user::messenger_async::{Event, Selector};
 use user::sys;
@@ -70,9 +70,10 @@ fn mixed_check() -> Check {
     )
 }
 
-/// A call nobody serves, beside an idle endpoint: the task sleeps in the wait
-/// (no spinning: it returns once, after the deadline) and the call reports
-/// `-ETIMEDOUT`.
+/// A call nobody serves, beside an idle endpoint: the task sleeps in a wait
+/// set holding the endpoint and the call-completion doorbell (no spinning:
+/// the kernel bounds the park by the call's deadline, so it returns once,
+/// after it) and the call reports `-ETIMEDOUT`.
 fn deadline_check() -> Check {
     const TICKS: u64 = 5;
     let (client, server) = messenger::create_pair().map_err(report)?;
@@ -81,22 +82,26 @@ fn deadline_check() -> Check {
     let txn = client
         .begin_call(&request(1, "late"), Some(start + TICKS))
         .map_err(report)?;
-    let items = [WaitItem::Endpoint(inbox), WaitItem::Call(txn)];
-    let ready = wait_items(&items, 0, None).map_err(report)?;
+    let mut waits = WaitSet::new().map_err(report)?;
+    waits.add_endpoint(inbox, 0).map_err(report)?;
+    waits.add_doorbell(Doorbell::Calls, 1).map_err(report)?;
+    // A doorbell opens rung once (its source may hold work already).
+    waits.take_doorbell(1);
+    let ready = waits.wait_mask(None).map_err(report)?;
     let slept = sys::clock() - start;
     let timed_out = matches!(client.await_reply(txn),
         Err(Error::Errno(code)) if code == -errno::ETIMEDOUT);
     close_all(&[client, server, sender, inbox]);
     require(
         "WAIT:DEADLINE",
-        ready == 0b10 && timed_out && slept + 1 >= TICKS,
+        ready & 0b11 == 0b10 && timed_out && slept + 1 >= TICKS,
     )
 }
 
-/// More calls than one wait names: only the last one (outside the first
-/// window) is answered, and the step still reports it.
+/// More calls than the old eight-item wait could name: only the last one is
+/// answered, and the step reports it.
 fn many_check() -> Check {
-    const CALLS: usize = MAX_ENDPOINTS + 2;
+    const CALLS: usize = 10;
     let mut selector = Selector::new();
     let mut pairs = Vec::new();
     for _ in 0..CALLS {
@@ -124,9 +129,9 @@ fn many_check() -> Check {
     require("WAIT:MANY", last && drained == CALLS - 1)
 }
 
-/// Two endpoints and a topic subscription's doorbell in one wait: a publish
-/// wakes it on the subscription's bit only. Skipped when the image runs no
-/// topics broker (no `messengerd`).
+/// Two endpoints and a topic subscription's notification in one wait set:
+/// a publish wakes it on the subscription's token only. Skipped when the
+/// image runs no topics broker (no `messengerd`).
 fn topic_check() -> Check {
     let Ok(mut bus) = Bus::connect_waiting() else {
         trace::line!(trace::Channel::Async, "WAIT:TOPIC:SKIP");
@@ -135,23 +140,25 @@ fn topic_check() -> Check {
     let mut subscription = bus
         .subscribe(topics_wire::TOPIC_DEMO_WAITANY)
         .map_err(report)?;
-    let bell = subscription.bell().map_err(report)?;
     let (sender_a, inbox_a) = messenger::create_pair().map_err(report)?;
     let (sender_b, inbox_b) = messenger::create_pair().map_err(report)?;
+    let mut set = WaitSet::new().map_err(report)?;
+    set.add_endpoint(inbox_a, 0).map_err(report)?;
+    set.add_endpoint(inbox_b, 1).map_err(report)?;
+    set.add_notify(subscription.notify(), 2).map_err(report)?;
     bus.publish(topics_wire::TOPIC_DEMO_WAITANY, b"ping", false)
         .map_err(report)?;
-    let items = [
-        WaitItem::Endpoint(inbox_a),
-        WaitItem::Endpoint(inbox_b),
-        WaitItem::Endpoint(bell),
-    ];
-    let deadline = sys::clock() + 500;
-    let ready = wait_items(&items, 0, Some(deadline)).map_err(report)?;
-    subscription.take_ring();
-    let event = subscription.recv(Deadline::Poll).map_err(report)?;
+    let mut ready = [Ready::default(); 4];
+    let count = set
+        .wait(&mut ready, Some(sys::clock() + 500))
+        .map_err(report)?;
+    subscription.ready();
+    let event = subscription.try_next().map_err(report)?;
+    drop(set);
     close_all(&[sender_a, inbox_a, sender_b, inbox_b]);
     let _ = subscription.unsubscribe();
-    require("WAIT:TOPIC", ready == 0b100 && event.is_some())
+    let woke = count == 1 && ready[0].token == 2;
+    require("WAIT:TOPIC", woke && event.is_some())
 }
 
 /// Close every endpoint (best effort: the checks are done with them).

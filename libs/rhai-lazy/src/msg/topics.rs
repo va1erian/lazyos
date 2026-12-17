@@ -12,15 +12,18 @@
 //! `central::Bus` (`user/src/central.rs`) writes and reads it, so a script
 //! sees `confd`'s change events and a native subscriber sees a script's.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 
 use alloc::vec::Vec;
 
+use core::cell::RefCell;
+
 use rhai::{Blob, Dynamic, ImmutableString, Map, INT};
 
-use super::bus::Wait;
+use super::bus::{TopicEvent, TopicStream, Wait};
 use super::codec;
 use super::runloop::SourceKind;
 use super::schema::{self, Topic};
@@ -54,13 +57,15 @@ fn declared(topic: &str) -> Option<(&'static schema::Interface, &'static Topic)>
     schema::declared_topic(topic)
 }
 
-/// A live subscription. Cheap to clone; every clone pulls the same queue.
+/// A live subscription. Cheap to clone; every clone reads the same stream
+/// (its event ring), which closes with the last clone.
 #[derive(Clone)]
 pub struct Subscription {
     pub(crate) id: INT,
     pub(crate) filter: String,
     pub(crate) qos: u32,
     pub(crate) broker: Service,
+    stream: Rc<RefCell<Box<dyn TopicStream>>>,
 }
 
 impl core::fmt::Debug for Subscription {
@@ -114,20 +119,17 @@ fn options(filter: &str, opts: &Map) -> Fallible<(u32, u32)> {
 pub fn subscribe(fabric: &Rc<Fabric>, filter: &str, opts: &Map) -> Fallible<Subscription> {
     let (qos, depth) = options(filter, opts)?;
     let broker = broker(fabric)?;
-    let args = Dynamic::from_array(alloc::vec![
-        Dynamic::from(String::from(filter)),
-        Dynamic::from_int(qos.into()),
-        Dynamic::from_int(depth.into()),
-    ]);
-    let id = broker
-        .invoke("Subscribe", args)?
-        .as_int()
-        .map_err(script_error)?;
+    let (id, stream) = fabric
+        .with_endpoint(&broker.name, |endpoint| {
+            fabric.bus().subscribe(endpoint, filter, qos, depth)
+        })
+        .map_err(|e| script_error(format!("msg::subscribe: {filter}: {e}")))?;
     Ok(Subscription {
-        id,
+        id: id as INT,
         filter: filter.into(),
         qos,
         broker,
+        stream: Rc::new(RefCell::new(stream)),
     })
 }
 
@@ -170,18 +172,19 @@ pub fn publish(
         .map_err(script_error)
 }
 
-/// The broker's `Event` as a script sees it: the metadata, the decoded
-/// `payload` (raw bytes for an undeclared topic) and the raw `bytes`.
-fn event_map(event: Dynamic) -> Fallible<Dynamic> {
-    let mut map = event
-        .try_cast::<Map>()
-        .ok_or_else(|| script_error("msg: the broker sent a malformed event"))?;
-    let topic = map.get("topic").map(|t| t.to_string()).unwrap_or_default();
-    let bytes = unwrap(
-        &map.remove("payload")
-            .and_then(|p| p.try_cast::<Blob>())
-            .unwrap_or_default(),
+/// An event as a script sees it: the metadata, the decoded `payload` (raw
+/// bytes for an undeclared topic) and the raw `bytes`.
+fn event_map(event: TopicEvent) -> Fallible<Dynamic> {
+    let mut map = Map::new();
+    map.insert("topic".into(), Dynamic::from(event.topic.clone()));
+    map.insert("retained".into(), Dynamic::from_bool(event.retained));
+    map.insert("sequence".into(), Dynamic::from_int(event.sequence as INT));
+    map.insert(
+        "publisher".into(),
+        Dynamic::from_int(event.publisher as INT),
     );
+    let topic = event.topic;
+    let bytes = unwrap(&event.payload);
     let payload = match declared(&topic) {
         Some((iface, decl)) => codec::decode_payload(iface, decl.payload, &bytes)
             .map_err(|e| script_error(format!("msg: event on {topic}: {e}")))?,
@@ -196,10 +199,12 @@ impl Subscription {
     /// The next event, waiting as `wait` allows; `()`
     /// when none arrived in time.
     pub fn next(&self, wait: Wait) -> Fallible<Dynamic> {
-        match self
-            .broker
-            .invoke_within("NextEvent", Dynamic::from_int(self.id), wait)?
-        {
+        let event = self
+            .stream
+            .borrow_mut()
+            .next(wait)
+            .map_err(|e| script_error(format!("msg: {}: {e}", self.filter)))?;
+        match event {
             Some(event) => event_map(event),
             None => Ok(Dynamic::UNIT),
         }

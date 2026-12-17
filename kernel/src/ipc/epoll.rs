@@ -292,7 +292,9 @@ impl Epoll {
 
     /// One `epoll_wait` pass: at most `max` `(events, data)` pairs. Ready
     /// interests are found by polling each handle outside the list lock, then
-    /// the edge-trigger bookkeeping is written back.
+    /// the edge-trigger bookkeeping is written back. Each handle's keys are
+    /// noted for the keyed park that follows an empty pass
+    /// (`task::poll_scan_begin`).
     pub fn ready(&self, max: usize) -> Vec<(u32, u64)> {
         // Clone the list so handle polls (which may take the task table for a
         // terminal) run without the interests lock.
@@ -310,6 +312,9 @@ impl Epoll {
         for step in 0..len {
             let position = (start + step) % len;
             let interest = &snapshot[position];
+            // The interest of an `epoll_wait` about to park (`task::pollwait`):
+            // only these objects' events wake it.
+            crate::task::pollwait::note(interest.target.poll_keys());
             let (revents, gen) = interest.target.poll_gen((interest.events & 0xffff) as u16);
             let reportable = (revents as u32) & (interest.events | REPORT_ALWAYS);
             let edge = interest.events & EPOLLET != 0;
@@ -373,6 +378,12 @@ impl Epoll {
             .filter(|interest| keep(interest.fd, &interest.target))
             .map(|interest| (interest.fd, interest.target.clone()))
             .collect()
+    }
+
+    /// This instance's keyed-wakeup key: `epoll_ctl` changes wake the
+    /// `epoll_wait`s parked on it (`task::pollwait`).
+    pub fn key(this: &Arc<Epoll>) -> u64 {
+        Arc::as_ptr(this) as u64
     }
 
     /// Number of registered descriptors (tests/diagnostics).

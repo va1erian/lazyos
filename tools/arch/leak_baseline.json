@@ -182,7 +182,7 @@
  "tools/xui/test_zig.py": 3,
  "tools/xui/zig.py": 2,
  "user/src/bin/faultprobe.rs": 4,
- "user/src/bin/msgbench.rs": 1,
+ "user/src/bin/msgbench/main.rs": 1,
  "user/src/bin/netdrv/dma.rs": 1,
  "user/src/bin/netdrv/selftest.rs": 1,
  "user/src/bin/sndd/dma.rs": 1,

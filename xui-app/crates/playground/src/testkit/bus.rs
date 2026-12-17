@@ -8,11 +8,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use rhai::{Dynamic, Map};
 use rhai_lazy::msg::schema::{self, Interface, Method};
-use rhai_lazy::msg::{codec, Bus, BusError, Incoming, Wait};
+use rhai_lazy::msg::{codec, Bus, BusError, Incoming, TopicStream, Wait};
 
 use super::broker::Broker;
 
@@ -61,6 +61,8 @@ pub struct FakeBus {
     idle_left: Cell<u32>,
     pub calls: Cell<usize>,
     next_txn: Cell<u64>,
+    /// This fabric, for the subscription streams it hands out.
+    me: Weak<FakeBus>,
 }
 
 /// The errno the fabric answers with once the scenario is spent, which ends
@@ -69,7 +71,7 @@ pub const IDLE_ERRNO: i64 = -125;
 
 impl FakeBus {
     pub fn new() -> Rc<Self> {
-        let bus = Rc::new(FakeBus {
+        let bus = Rc::new_cyclic(|me| FakeBus {
             services: RefCell::new(Vec::new()),
             next: Cell::new(100),
             broker: RefCell::new(Broker::default()),
@@ -80,6 +82,7 @@ impl FakeBus {
             idle_left: Cell::new(3),
             calls: Cell::new(0),
             next_txn: Cell::new(1),
+            me: me.clone(),
         });
         super::broker::install(&bus);
         bus
@@ -362,6 +365,20 @@ impl Bus for FakeBus {
     fn unregister(&self, name: &str, _endpoint: u64) -> Result<(), BusError> {
         self.services.borrow_mut().retain(|s| s.name != name);
         Ok(())
+    }
+
+    fn subscribe(
+        &self,
+        endpoint: u64,
+        filter: &str,
+        qos: u32,
+        depth: u32,
+    ) -> Result<(u64, Box<dyn TopicStream>), BusError> {
+        self.calls.set(self.calls.get() + 1);
+        if self.handler_of(endpoint).is_none() {
+            return Err(BusError::errno(-32));
+        }
+        super::broker::open(&self.me, filter, qos, depth)
     }
 
     fn clock_ms(&self) -> u64 {

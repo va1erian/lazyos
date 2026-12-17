@@ -324,7 +324,7 @@ fn limits_are_enforced() {
     // An unknown object kind, and a reserved word that is not zero.
     let list = encoded(&parcel).len() - 2 * OBJECT_ENTRY_SIZE;
     let mut bytes = encoded(&parcel);
-    bytes[list] = 3;
+    bytes[list] = 4;
     assert_eq!(Parcel::decode(&bytes), Err(Error::BadObject));
     let mut bytes = encoded(&parcel);
     bytes[list + OBJECT_ENTRY_SIZE + 4] = 1;

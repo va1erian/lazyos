@@ -135,8 +135,10 @@ mod supervise;
 use alloc::format;
 use alloc::vec::Vec;
 use core::panic::PanicInfo;
+use lazyos_sys::msg::Doorbell;
 use user::central;
-use user::messenger::{self, registry, services, wait};
+use user::messenger::waitset::WaitSet;
+use user::messenger::{self, registry, services};
 use user::sys;
 use user::trace;
 
@@ -188,6 +190,12 @@ fn run() -> messenger::Result<()> {
     let mut broker = central::Publisher::new();
     // What `logind` and `pkgd` publish that this supervisor acts on.
     let mut feeds = feeds::Feeds::new();
+    // What the loop parks on: its two request endpoints, the child-exit
+    // doorbell and, once made, the feeds' notifications.
+    let mut waits = WaitSet::new()?;
+    waits.add_endpoint(server, SERVER_TOKEN)?;
+    waits.add_endpoint(app_server, APP_TOKEN)?;
+    let child_bell = waits.add_doorbell(Doorbell::Child, CHILD_TOKEN)?;
     // Release and desktop boots skip the evidence-only rows (`flaky`'s
     // deliberate crashes).
     let mut services: Vec<Service> = MANIFEST
@@ -289,7 +297,7 @@ fn run() -> messenger::Result<()> {
         // replay) is read now, before parking.
         feeds.ensure();
         broker.flush();
-        let bells = feeds.endpoints(2);
+        feeds.watch(&mut waits, FEED_TOKEN);
         let ended = feeds.drain(&services, 0);
         end_sessions(&mut services, &mut broker, &mut logouts, ended);
         let stepping = shutdown.is_some();
@@ -306,16 +314,10 @@ fn run() -> messenger::Result<()> {
             .flatten()
             .min(),
         };
-        let mut parked = alloc::vec![server, app_server];
-        parked.extend(bells);
-        let ready = match wait::wait_any(&parked, wait::WAIT_CHILD, deadline) {
-            Ok(ready) => ready,
-            Err(messenger::Error::Errno(code)) if code == -messenger::errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
-        // Login records first: one was published (and its doorbell rung)
-        // before the requests queued behind it were sent, and a launch needs
-        // to know its session's owner.
+        let ready = waits.wait_mask(deadline)?;
+        // Login records first: one was published (and written into the
+        // ring) before the requests queued behind it were sent, and a launch
+        // needs to know its session's owner.
         let ended = feeds.drain(&services, ready);
         end_sessions(&mut services, &mut broker, &mut logouts, ended);
         // Requests next: an app's `ReportFailure` sent just before it exited
@@ -337,9 +339,10 @@ fn run() -> messenger::Result<()> {
             &mut buffer,
         )?;
         serve_app_pending(&mut services, &app_server, &mut buffer)?;
-        // Reap one exit; the bell stays ready while more are waiting.
-        if ready & wait::CHILD_READY != 0 {
-            if let Some((pid, status)) = sys::wait(sys::clock().max(1)) {
+        // Reap every exit the doorbell rang for.
+        if ready & 1 << CHILD_TOKEN != 0 {
+            let _ = lazyos_sys::msg::notify_take(child_bell);
+            while let Some((pid, status)) = sys::wait(messenger::EXPIRED_DEADLINE) {
                 // A home helper answers its request; it is no service row.
                 let helper = homes.finished(pid, status, &server);
                 if let Some(failure) =
@@ -361,11 +364,11 @@ fn run() -> messenger::Result<()> {
         // A hot-reloaded service still running when its trial ends is kept,
         // judged only once no exit is waiting to be reaped: a run that died
         // just before its deadline must reach `child_exited` (and roll back)
-        // before it could be committed. The bell is asked again here, not
-        // read from `ready`, since a child may have exited while requests
-        // were served; it stays ready while exits are queued, so the pass
-        // that reaps them comes at once.
-        if shutdown.is_none() && !child_exit_pending() {
+        // before it could be committed. The doorbell's word is asked here,
+        // not read from `ready`, since a child may have exited while
+        // requests or exits were served; a set word stays set, so the pass
+        // that reaps that exit comes at once.
+        if shutdown.is_none() && !child_exit_pending(child_bell) {
             reload::sweep(&mut services, sys::clock());
         }
         if let Some(running) = shutdown.as_mut().filter(|_| stepping) {
@@ -388,11 +391,18 @@ fn end_sessions(
     }
 }
 
-/// Whether a child exit is waiting to be reaped, without parking or reaping.
-fn child_exit_pending() -> bool {
-    wait::wait_any(&[], wait::WAIT_CHILD, Some(messenger::EXPIRED_DEADLINE))
-        .is_ok_and(|ready| ready & wait::CHILD_READY != 0)
+/// Whether a child exit is waiting to be reaped, without parking or reaping:
+/// the child doorbell's word, looked at, not taken.
+fn child_exit_pending(bell: u64) -> bool {
+    lazyos_sys::msg::notify_peek(bell).is_ok_and(|word| word != 0)
 }
+
+/// The loop's wait-set tokens: the supervisor endpoint, the app endpoint,
+/// the child-exit doorbell, then the three feeds.
+const SERVER_TOKEN: u64 = 0;
+const APP_TOKEN: u64 = 1;
+const CHILD_TOKEN: u64 = 2;
+const FEED_TOKEN: u64 = 3;
 
 /// The pause before a shutdown's first step (see the loop): one 10 ms tick,
 /// what the supervisor's old poll gave the requester.

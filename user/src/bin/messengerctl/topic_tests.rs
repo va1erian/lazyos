@@ -36,12 +36,40 @@ fn payload_text(event: &Event) -> Result<String, String> {
     Err(String::from("payload has no string field"))
 }
 
+/// Fill every ring subscribed to `topic` exactly: two raw events of half a
+/// ring each. What is published next waits at the broker, where the QoS
+/// rules under test apply.
+fn fill_rings(bus: &mut Bus, topic: &str) -> Result<(), String> {
+    let half = eventring::DEFAULT_CAPACITY as usize / 2;
+    let filler = alloc::vec![0xf1_u8; half - eventring::RECORD_HEADER - topic.len()];
+    for _ in 0..2 {
+        bus.client()
+            .publish(topic, &filler, false)
+            .map_err(|error| String::from(error.message()))?;
+    }
+    Ok(())
+}
+
+/// Read the two events [`fill_rings`] wrote.
+fn skip_fillers(subscription: &mut user::central::Subscription) -> Result<(), String> {
+    for _ in 0..2 {
+        let event = subscription
+            .recv(Deadline::Never)
+            .map_err(err_text)?
+            .ok_or("ring filler missing")?;
+        if event.payload.first() != Some(&0xf1) {
+            return Err(String::from("ring filler out of order"));
+        }
+    }
+    Ok(())
+}
+
 /// Two subscriptions on one topic both receive the same event.
 pub(crate) fn selftest_fanout(bus: &mut Bus) -> Result<(), String> {
-    let first = bus
+    let mut first = bus
         .subscribe_with_qos("topics/fanout", topics_client::Qos::Latest)
         .map_err(err_text)?;
-    let second = bus
+    let mut second = bus
         .subscribe_with_qos("topics/fanout", topics_client::Qos::Buffered(4))
         .map_err(err_text)?;
     let payload = test_payload("fanout-1")?;
@@ -76,10 +104,10 @@ pub(crate) fn selftest_fanout(bus: &mut Bus) -> Result<(), String> {
 /// publish real topics under `system/` and the broker is shared, so a
 /// `system/#` subscription would race their traffic (issue #169).
 pub(crate) fn selftest_wildcard(bus: &mut Bus) -> Result<(), String> {
-    let one = bus
+    let mut one = bus
         .subscribe_with_qos("selftest/+/up", topics_client::Qos::Latest)
         .map_err(err_text)?;
-    let any = bus
+    let mut any = bus
         .subscribe_with_qos("selftest/#", topics_client::Qos::Buffered(8))
         .map_err(err_text)?;
 
@@ -152,7 +180,7 @@ pub(crate) fn selftest_retained(bus: &mut Bus) -> Result<(), String> {
     if matched != 0 {
         return Err(format!("retained publish matched {matched}, expected 0"));
     }
-    let subscription = bus
+    let mut subscription = bus
         .subscribe_with_qos("selftest/health/netd", topics_client::Qos::Latest)
         .map_err(err_text)?;
     let event = subscription
@@ -169,11 +197,13 @@ pub(crate) fn selftest_retained(bus: &mut Bus) -> Result<(), String> {
     Ok(())
 }
 
-/// `buffered(1)` drops the oldest event on overflow and counts it.
+/// `buffered(1)` drops the oldest event waiting at the broker on overflow
+/// and counts it.
 pub(crate) fn selftest_drop(bus: &mut Bus) -> Result<(), String> {
-    let subscription = bus
+    let mut subscription = bus
         .subscribe_with_qos("topics/drop", topics_client::Qos::Buffered(1))
         .map_err(err_text)?;
+    fill_rings(bus, "topics/drop")?;
     for text in ["drop-1", "drop-2", "drop-3"] {
         let payload = test_payload(text)?;
         bus.publish("topics/drop", &payload, false)
@@ -186,6 +216,7 @@ pub(crate) fn selftest_drop(bus: &mut Bus) -> Result<(), String> {
     if stats.queued != 1 {
         return Err(format!("queued {} expected 1", stats.queued));
     }
+    skip_fillers(&mut subscription)?;
     let event = subscription
         .recv(Deadline::Never)
         .map_err(err_text)?
@@ -200,31 +231,40 @@ pub(crate) fn selftest_drop(bus: &mut Bus) -> Result<(), String> {
     Ok(())
 }
 
-/// `latest` keeps only the newest event and counts the one it replaced;
-/// `buffered` keeps every event up to its depth, in order.
+/// Behind a ring that holds an event, `latest` keeps only the newest one and
+/// counts the one it replaced; behind a full ring `buffered` keeps every
+/// event up to its depth, in order.
 pub(crate) fn selftest_qos(bus: &mut Bus) -> Result<(), String> {
-    let latest = bus
-        .subscribe_with_qos("topics/qos", topics_client::Qos::Latest)
+    let mut latest = bus
+        .subscribe_with_qos("topics/qos/latest", topics_client::Qos::Latest)
         .map_err(err_text)?;
-    let buffered = bus
-        .subscribe_with_qos("topics/qos", topics_client::Qos::Buffered(2))
+    let mut buffered = bus
+        .subscribe_with_qos("topics/qos/buffered", topics_client::Qos::Buffered(2))
         .map_err(err_text)?;
+    // `latest` writes only into an empty ring: one event is enough.
+    bus.publish("topics/qos/latest", &test_payload("qos-0")?, false)
+        .map_err(err_text)?;
+    fill_rings(bus, "topics/qos/buffered")?;
     for text in ["qos-1", "qos-2"] {
         let payload = test_payload(text)?;
-        bus.publish("topics/qos", &payload, false)
-            .map_err(err_text)?;
+        for topic in ["topics/qos/latest", "topics/qos/buffered"] {
+            bus.publish(topic, &payload, false).map_err(err_text)?;
+        }
     }
     let stats = latest.stats().map_err(err_text)?;
     if stats.drops != 1 {
         return Err(format!("latest drops {} expected 1", stats.drops));
     }
-    let event = latest
-        .recv(Deadline::Never)
-        .map_err(err_text)?
-        .ok_or("latest queue empty")?;
-    if payload_text(&event)? != "qos-2" {
-        return Err(String::from("latest kept the older event"));
+    for want in ["qos-0", "qos-2"] {
+        let event = latest
+            .recv(Deadline::Never)
+            .map_err(err_text)?
+            .ok_or("latest queue empty")?;
+        if payload_text(&event)? != want {
+            return Err(format!("latest delivered the wrong event, wanted {want}"));
+        }
     }
+    skip_fillers(&mut buffered)?;
     for want in ["qos-1", "qos-2"] {
         let event = buffered
             .recv(Deadline::Never)

@@ -3,9 +3,9 @@
 //! and its last thread has left; the group's exit status reaches a leader
 //! that exited first; `exec` from the last thread keeps the pid; a group kill.
 
-use super::more::send_as_kernel;
+use super::more::{send_as_kernel, Bell};
 use super::*;
-use crate::task::{childbell, WaitKind};
+use crate::task::WaitKind;
 
 /// `SIGCHLD` is pending for `slot`'s process.
 fn sigchld_pending(slot: usize) -> bool {
@@ -23,10 +23,7 @@ pub fn last_thread_notifies_the_parent() -> Result<(), String> {
     let thread =
         task::spawn_thread("late-thread", process::USER_STACK_TOP, 0, 0).map_err(String::from)?;
     here(KERNEL_TASK);
-    check!(
-        !childbell::arm(parent),
-        "a running child satisfied the bell"
-    );
+    let bell = Bell::open(parent)?;
 
     crate::task::family::reset_notifications();
     task::harness::finish(child, 0);
@@ -39,12 +36,8 @@ pub fn last_thread_notifies_the_parent() -> Result<(), String> {
         "SIGCHLD before the process was reapable"
     );
     check!(
-        childbell::armed(parent),
+        !bell.rang(),
         "the bell rang for a leader that cannot be reaped"
-    );
-    check!(
-        !childbell::arm(parent),
-        "arm() is ready for a zombie leader with a live thread"
     );
     check!(wait4_as(parent).0 == 0, "wait4 collected a zombie leader");
 
@@ -53,20 +46,13 @@ pub fn last_thread_notifies_the_parent() -> Result<(), String> {
         sigchld_pending(parent),
         "no SIGCHLD when the last thread exited"
     );
-    check!(
-        !childbell::armed(parent),
-        "the bell was not rung by the last thread"
-    );
+    check!(bell.rang(), "the bell was not rung by the last thread");
     check!(
         crate::task::family::notifications(parent) == 1,
         "the parent was told {} times",
         crate::task::family::notifications(parent)
     );
-    check!(
-        childbell::arm(parent),
-        "arm() is not ready for the reapable child"
-    );
-    childbell::disarm(parent);
+    bell.close();
     let (ret, _) = wait4_as(parent);
     check!(ret == child as u64, "wait4 returned {ret:#x}");
     task::harness::reset();
@@ -89,7 +75,7 @@ pub fn sigkill_with_a_thread_in_the_kernel() -> Result<(), String> {
     here(KERNEL_TASK);
     let was_user = task::harness::set_kernel_frame(thread).ok_or("no frame")?;
     queue.park(thread, None);
-    check!(!childbell::arm(parent), "bell ready with a running child");
+    let bell = Bell::open(parent)?;
 
     send_as_kernel(child, signal::SIGKILL)?;
     check!(
@@ -104,7 +90,7 @@ pub fn sigkill_with_a_thread_in_the_kernel() -> Result<(), String> {
         "SIGCHLD while a thread was still in the kernel"
     );
     check!(
-        childbell::armed(parent) && wait4_as(parent).0 == 0,
+        !bell.rang() && wait4_as(parent).0 == 0,
         "the parent was told, or could reap, before the thread left"
     );
 
@@ -118,7 +104,8 @@ pub fn sigkill_with_a_thread_in_the_kernel() -> Result<(), String> {
         sigchld_pending(parent),
         "no SIGCHLD once the thread left the kernel"
     );
-    check!(!childbell::armed(parent), "the bell was not rung");
+    check!(bell.rang(), "the bell was not rung");
+    bell.close();
     let (ret, status) = wait4_as(parent);
     check!(
         ret == child as u64 && status & 0x7f == signal::SIGKILL as u32,

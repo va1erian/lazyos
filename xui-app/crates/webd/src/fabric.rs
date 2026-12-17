@@ -53,6 +53,8 @@ pub trait Fabric {
     fn close_channel(&self, channel: u64);
     /// Close a buffer handle the service owns without using it.
     fn close_buffer(&self, handle: u64);
+    /// Close a notification end the service owns without using it.
+    fn close_notify(&self, handle: u64);
     /// Map the range `offset..offset + len` of `buffer` for writing, taking over the handle: it is
     /// closed when the mapping drops, and at once on failure. `-EINVAL` when the range does not fit
     /// the buffer's real size. The mapping reports that size ([`Mapping::mapped_bytes`]).

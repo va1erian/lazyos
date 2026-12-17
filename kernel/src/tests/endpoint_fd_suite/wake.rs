@@ -22,7 +22,7 @@ fn key_of(fd: u64) -> Result<u64, String> {
 fn park_on(slot: usize, key: u64) {
     task::harness::switch_current(slot);
     task::poll_scan_begin();
-    pollwait::note_for_test(Some([key, 0]));
+    pollwait::note_for_test(Some([key, 0, 0]));
     task::harness::switch_current(task::KERNEL_TASK);
     POLL.park_ns(slot, None);
 }

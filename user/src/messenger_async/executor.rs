@@ -4,11 +4,10 @@ use alloc::task::Wake;
 use alloc::vec::Vec;
 use core::future::Future;
 use core::pin::Pin;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use core::task::{Context, Poll, Waker};
 
-use crate::messenger::errno;
-use crate::messenger::wait::WAIT_CALLS;
+use lazyos_sys::msg::{self, Doorbell, Ready, Source, READABLE};
 
 // ---------------------------------------------------------------------------
 // Minimal executor and waker
@@ -47,35 +46,52 @@ impl Wake for FlagWaker {
 /// again after this rather than spinning the CPU (P7.4).
 const IDLE_PARK_NS: u64 = 1_000_000;
 
-/// Park until something can wake a pending leaf future: the tracked call
-/// transactions ([`super::future`]'s registry, whose completions ring the
-/// kernel's `MESSENGER` queue: issue #725). `false` when nothing is tracked,
-/// or the wait was refused for a reason a rescan cannot repair, so the
-/// caller parks the old one-tick way. A vanished transaction is repaired:
-/// the pruned future was dropped (or its task died), and its id would
-/// otherwise turn every later wait into a failed one.
+/// The task's call park: a wait set holding the kernel's call-completion
+/// doorbell, made at the first park and kept for the process (`user`
+/// programs are single-threaded, and the doorbell is the task's).
+static CALLS_SET: AtomicU64 = AtomicU64::new(0);
+static CALLS_BELL: AtomicU64 = AtomicU64::new(0);
+
+fn calls_park() -> Option<(u64, u64)> {
+    let (set, bell) = (
+        CALLS_SET.load(Ordering::Relaxed),
+        CALLS_BELL.load(Ordering::Relaxed),
+    );
+    if set != 0 {
+        return Some((set, bell));
+    }
+    let set = msg::waitset_create().ok()?;
+    let Ok(bell) = msg::doorbell(Doorbell::Calls) else {
+        let _ = msg::close_handle(set);
+        return None;
+    };
+    if msg::waitset_add(set, Source::Notify(bell), 0, READABLE).is_err() {
+        let _ = msg::close_handle(bell);
+        let _ = msg::close_handle(set);
+        return None;
+    }
+    CALLS_SET.store(set, Ordering::Relaxed);
+    CALLS_BELL.store(bell, Ordering::Relaxed);
+    Some((set, bell))
+}
+
+/// Park until one of the task's calls ends: the completion doorbell rings
+/// for every reply, cancellation and expired deadline (the kernel bounds a
+/// set holding it by the task's call deadlines), so the tracked leaf
+/// futures are re-polled the moment one can resolve. `false` when nothing
+/// is tracked or no park could be made, so the caller naps instead.
 fn park_pending() -> bool {
-    use crate::messenger::wait::{wait_items, WaitItem};
-    let items = super::future::pending::items();
-    if items.is_empty() {
+    if super::future::pending::is_empty() {
         return false;
     }
-    match wait_items(&items, WAIT_CALLS, None) {
-        // Nothing is taken; one pass of `pass` reads what became ready.
-        Ok(_) => true,
-        Err(error) if error.errno() == Some(-errno::ENOENT) => {
-            let ids = super::future::pending::ids();
-            for txn in ids {
-                let probe = [WaitItem::Call(txn)];
-                if let Err(error) = wait_items(&probe, 0, Some(0)) {
-                    // A pending transaction answers only `-ETIMEDOUT` on a
-                    // zero deadline; the vanished ones (their task died)
-                    // are the only entries worth untracking.
-                    if error.errno() == Some(-errno::ENOENT) {
-                        super::future::pending::untrack(txn);
-                    }
-                }
-            }
+    let Some((set, bell)) = calls_park() else {
+        return false;
+    };
+    let mut ready = [Ready::default(); 1];
+    match msg::waitset_wait(set, &mut ready, None) {
+        // Taken before the re-poll: a reply landing after it rings again.
+        Ok(_) => {
+            let _ = msg::notify_take(bell);
             true
         }
         Err(_) => false,
@@ -174,8 +190,8 @@ impl Executor {
 
     /// Poll the queue until every job has completed. A pass that finished
     /// nothing and woke nothing parks on its pending call completions (the
-    /// kernel's `WAIT_CALLS` wake, issue #725), or for a tick when nothing
-    /// can report one (see [`block_on`]).
+    /// kernel's call-completion doorbell, issue #725), or for a tick when
+    /// nothing can report one (see [`block_on`]).
     pub fn run(&mut self) {
         while !self.tasks.is_empty() {
             let (completed, woken) = self.pass();

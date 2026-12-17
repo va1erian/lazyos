@@ -47,7 +47,8 @@ use user::trace;
 use mounttable::Table;
 use user::messenger::mount as api;
 use user::messenger::services::{self, lifecycle};
-use user::messenger::{self, errno, registry, wait, Error};
+use user::messenger::waitset::{bell, Doorbell, WaitSet};
+use user::messenger::{self, errno, registry, Error};
 use user::sys;
 
 /// Ticks between looks for the mount point of a mount still connecting.
@@ -81,6 +82,8 @@ fn run() -> messenger::Result<()> {
     let mut automount = volumes::Automount::new();
     // One receive buffer for the life of the service.
     let mut buffer = alloc::vec![0u8; messenger::DEFAULT_BUFFER];
+    // Requests and helper exits (the child doorbell) wake the loop.
+    let waits = WaitSet::of(&[server], &[Doorbell::Child])?;
     loop {
         housekeeping(&mut table);
         automount.step();
@@ -92,12 +95,8 @@ fn run() -> messenger::Result<()> {
         .into_iter()
         .flatten()
         .min();
-        let ready = match wait::wait_any(&[server], wait::WAIT_CHILD, deadline) {
-            Ok(ready) => ready,
-            Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
-        if ready & wait::CHILD_READY != 0 {
+        let ready = waits.wait_mask(deadline)?;
+        if ready & bell(Doorbell::Child) != 0 {
             reap(&mut table, &mut automount);
         }
         if ready & 1 == 0 {

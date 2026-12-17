@@ -19,12 +19,11 @@ use inputmap::Layout;
 use messenger_generated::topics;
 use user::central::Subscription;
 use user::messenger::confd::{wire, Client, ValueClient};
+use user::messenger::waitset::WaitSet;
 use user::sys;
 
 use super::themefeed::{drain, subscribe};
 
-/// Ticks (100 Hz) between looks at the change topic.
-const POLL_TICKS: u64 = 25;
 /// Ticks between attempts to read or subscribe while that failed.
 const RETRY_TICKS: u64 = 300;
 
@@ -36,7 +35,8 @@ pub(super) struct LayoutFeed {
     stale: bool,
     /// The user's own layout as last read.
     wanted: Option<Layout>,
-    next_poll: u64,
+    /// The compositor's park woke for the change subscription.
+    woken: bool,
     next_retry: u64,
 }
 
@@ -47,7 +47,7 @@ impl LayoutFeed {
             watch: None,
             stale: false,
             wanted: None,
-            next_poll: 0,
+            woken: false,
             next_retry: 0,
         }
     }
@@ -81,14 +81,32 @@ impl LayoutFeed {
         self.wanted = None;
     }
 
-    /// Follow the user's key (cheap between `POLL_TICKS`).
+    /// Keep the change subscription in the compositor's wait set.
+    pub(super) fn watch(&mut self, set: &mut WaitSet) {
+        if let Some(subscription) = self.watch.as_mut().filter(|s| !s.watched()) {
+            let _ = subscription.watch(set, super::sources::LAYOUT);
+        }
+    }
+
+    /// The change subscription's notification woke the compositor.
+    pub(super) fn woke(&mut self) {
+        self.woken = true;
+    }
+
+    /// The tick to read or subscribe again after a failure.
+    pub(super) fn due(&self) -> Option<u64> {
+        let pending = self.user.is_some() && (self.watch.is_none() || self.stale);
+        pending.then_some(self.next_retry.max(1))
+    }
+
+    /// Follow the user's key: a read of the ring every pass (local memory),
+    /// and of `confd` only when it changed.
     pub(super) fn poll(&mut self, confd: Option<&Client>) {
-        let now = sys::clock();
-        if self.user.is_none() || now < self.next_poll {
+        let woke = core::mem::take(&mut self.woken);
+        if self.user.is_none() {
             return;
         }
-        self.next_poll = now + POLL_TICKS;
-        if drain(&mut self.watch) {
+        if drain(&mut self.watch, woke) {
             self.stale = true;
         }
         self.refresh(confd);

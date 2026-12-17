@@ -58,8 +58,9 @@ fn run() -> messenger::Result<()> {
     // the broker replays the retained offer to a late subscriber.
     let mut changes_bus = central::Bus::connect_waiting()?;
     let session_text = format!("{}", clipboard::session().map_err(lower)?);
-    let changes = clipboard::subscribe_session_clipboard_changed(&mut changes_bus, &session_text)?
-        .into_handle();
+    let mut changes =
+        clipboard::subscribe_session_clipboard_changed(&mut changes_bus, &session_text)?
+            .into_handle();
     let token = client
         .offer_lazy("clipcopy", SINK, &[DEMO_MIME])
         .map_err(lower)?;

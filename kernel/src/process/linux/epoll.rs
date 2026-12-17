@@ -118,7 +118,7 @@ pub(super) fn sys_epoll_ctl(epfd: u64, op: u64, fd: u64, event: u64) -> u64 {
             let (events, data) = abi::read_epoll_event(event);
             match Epoll::add(&epoll, fd as usize, target, events, data) {
                 Ok(()) => {
-                    task::notify_poll();
+                    task::notify_poll_key(Epoll::key(&epoll));
                     0
                 }
                 Err(()) => err(EEXIST),
@@ -128,7 +128,7 @@ pub(super) fn sys_epoll_ctl(epfd: u64, op: u64, fd: u64, event: u64) -> u64 {
             let (events, data) = abi::read_epoll_event(event);
             match epoll.modify(fd as usize, events, data) {
                 Ok(()) => {
-                    task::notify_poll();
+                    task::notify_poll_key(Epoll::key(&epoll));
                     0
                 }
                 Err(()) => err(ENOENT),
@@ -143,7 +143,9 @@ pub(super) fn sys_epoll_ctl(epfd: u64, op: u64, fd: u64, event: u64) -> u64 {
 }
 
 /// `epoll_wait(epfd, events, maxevents, timeout)`: scan the interests, park on
-/// the poll queue while none is ready, and honour millisecond timeouts.
+/// the poll queue while none is ready, and honour millisecond timeouts. The
+/// park is keyed (`task::pollwait`): only an event on one of the interests'
+/// objects, or an `epoll_ctl` on this instance, wakes it.
 pub(super) fn sys_epoll_wait(epfd: u64, events: u64, maxevents: u64, timeout: u64) -> u64 {
     if (maxevents as i64) <= 0 {
         return err(EINVAL);
@@ -162,11 +164,13 @@ pub(super) fn sys_epoll_wait(epfd: u64, events: u64, maxevents: u64, timeout: u6
         Some(millis_deadline(timeout as u64))
     };
     loop {
+        task::poll_scan_begin();
+        task::pollwait::note(Some([Epoll::key(&epoll), 0, 0]));
         let ready = epoll.ready(max);
         if !ready.is_empty() {
             return abi::write_epoll_events(events, &ready);
         }
-        match task::wait_poll_ns(deadline) {
+        match task::wait_poll_keyed_ns(deadline) {
             WakeReason::Woken => {}
             WakeReason::TimedOut => return 0,
             // Woken for a signal a sibling thread took: wait on.

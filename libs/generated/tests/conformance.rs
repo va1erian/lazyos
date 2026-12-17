@@ -382,6 +382,7 @@ pub mod os_lazy_conformance_decl_v1 {
         layout: rings::Layout::Frames,
         producer: rings::Side::Client,
         doorbell: Some(METHOD_KICK),
+        notify: None,
         advance: None,
     };
 
@@ -1044,6 +1045,7 @@ pub mod os_lazy_conformance_objects_v1 {
         layout: rings::Layout::Frames,
         producer: rings::Side::Server,
         doorbell: Some(METHOD_NOTIFY),
+        notify: None,
         advance: None,
     };
 }

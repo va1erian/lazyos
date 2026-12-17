@@ -2,20 +2,19 @@
 //! topics (`docs/client-api-plan.md` 3.5).
 //!
 //! A [`Follow`] is a handle on one topic filter. The calling thread's hub owns
-//! one [`Subscriber`] under all its follows and works to its contract
-//! (woken by a doorbell, never driven by a timer):
+//! one [`Subscriber`] under all its follows:
 //!
-//! * a follow subscribes and attaches its doorbell when it is made (and again,
-//!   every two seconds, while the broker is away; a refusal for good, such as
-//!   a missing permission, is not asked again);
-//! * [`Follow::take`] looks at the doorbells, which are local message queues
-//!   (never a call to the broker, so looking is cheap at any rate), and only
-//!   when one rang drains the subscription: the broker answers a drain in its
-//!   own service turn, so the UI thread never waits on it;
-//! * a loop that wants to be woken parks on [`park`]'s bells beside its other
-//!   endpoints (`Resident::idle`), which names every follow of the thread, so
-//!   a loop never holds a bell that a broker restart made stale; one that has
-//!   a tick of its own (a window's heartbeat) just takes.
+//! * a follow subscribes when it is made (and again, every two seconds, while
+//!   the broker is away; a refusal for good, such as a missing permission, is
+//!   not asked again);
+//! * [`Follow::take`] reads the follows' event rings, which are local memory
+//!   (never a call to the broker, so looking is cheap at any rate), and now
+//!   and then takes a notification's word to learn that the broker is gone;
+//! * a loop that wants to be woken parks in [`wait`], beside its other
+//!   endpoints (`Resident::idle`), in the thread's one wait set
+//!   (`crate::park`), which holds every follow's notification of the thread
+//!   at the time of the park; the window loop puts them in its own park the
+//!   same way, and a follow that woke it runs the app's beat (`FD_TIMER`).
 //!
 //! [`Follow::take`] and the typed [`Feed`]/[`pull`] read the same queue: mix
 //! them freely.
@@ -29,6 +28,10 @@
 mod core;
 #[cfg(test)]
 mod tests;
+mod wait;
+
+pub use wait::wait;
+pub(crate) use wait::{hub_park, hub_woke};
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -118,9 +121,8 @@ impl Follow {
         Follow { key, queue }
     }
 
-    /// The events queued since the last call, oldest first. Looks at the
-    /// doorbells (local) and, for one that rang, drains its subscription;
-    /// never waits.
+    /// The events queued since the last call, oldest first. Reads the
+    /// thread's rings (local memory); never waits.
     pub fn take(&self) -> Vec<TopicEvent> {
         look();
         self.queue.take()
@@ -142,8 +144,8 @@ impl Follow {
     }
 }
 
-/// Looks at the thread's doorbells (and makes the subscriptions that are
-/// missing): what every read of a follow starts with.
+/// Reads the thread's rings (and makes the subscriptions that are missing):
+/// what every read of a follow starts with.
 fn look() {
     HUB.with(|hub| {
         // Not reentrant: a read from inside a read sees what is queued.
@@ -153,32 +155,6 @@ fn look() {
             core.service(now);
         }
     });
-}
-
-/// What a loop parks on to hear its follows (`Resident::idle` does).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Park {
-    /// The doorbell of every subscribed follow of this thread, read fresh:
-    /// ready when events were queued.
-    pub bells: Vec<u64>,
-    /// The hub owes reads no bell announces (a replay, a drain that stopped
-    /// at its batch): look again at once, do not park.
-    pub look_again: bool,
-    /// The tick a follow the broker lost or has not yet answered is asked
-    /// for again: park no longer than this.
-    pub retry_at: Option<u64>,
-}
-
-/// The thread's [`Park`].
-pub fn park() -> Park {
-    HUB.with(|hub| match hub.try_borrow() {
-        Ok(core) => Park {
-            bells: core.bells(),
-            look_again: core.owes(),
-            retry_at: core.retry_at(),
-        },
-        Err(_) => Park::default(),
-    })
 }
 
 impl Drop for Follow {

@@ -51,6 +51,7 @@ mod moves;
 mod node;
 mod origin;
 mod pacing;
+mod park;
 mod pointer;
 mod popup_focus;
 mod render;
@@ -162,12 +163,21 @@ pub struct LazyOSBackend {
     /// became readable since the primary window last heard of it.
     watched_fd: Cell<Option<i32>>,
     fd_ready: Cell<bool>,
-    /// The doorbell worker threads ring through [`Backend::waker`], and the
-    /// `epoll` set the loop parks on with it. Created by the first `waker`
-    /// call (the first `Ui::proxy`), so an app with no worker thread parks
-    /// exactly as before. Client mode only; `None` inside when the kernel
-    /// refused the descriptors.
+    /// The notification worker threads signal through [`Backend::waker`].
+    /// Created by the first `waker` call (the first `Ui::proxy`), so an app
+    /// with no worker thread has none. Client mode only; `None` inside when
+    /// the kernel refused it.
     wakeup: std::cell::OnceCell<Option<wakeup::Wakeup>>,
+    /// Endpoints the app watches beside its windows (`park.rs`).
+    watched_endpoints: RefCell<Vec<u64>>,
+    /// Whether events on this thread's follows run the app's beat.
+    beat_on_follows: Cell<bool>,
+    /// This thread's call-completion doorbell, asked for at the first park.
+    calls_bell: std::cell::OnceCell<Option<u64>>,
+    /// Until when a source the kernel refused to add is polled instead.
+    refused_until: Cell<u64>,
+    /// Window endpoints reported hung up once (`backend/park.rs`).
+    hung_once: RefCell<Vec<u64>>,
     /// Pointer shapes widgets asked for, and what each surface was last sent.
     cursors: RefCell<cursor::Cursors>,
     /// The window rectangle being repainted while painters run
@@ -383,6 +393,11 @@ impl LazyOSBackend {
             watched_fd: Cell::new(None),
             fd_ready: Cell::new(false),
             wakeup: std::cell::OnceCell::new(),
+            watched_endpoints: RefCell::new(Vec::new()),
+            beat_on_follows: Cell::new(false),
+            calls_bell: std::cell::OnceCell::new(),
+            refused_until: Cell::new(0),
+            hung_once: RefCell::new(Vec::new()),
             cursors: RefCell::default(),
             paint_damage: Cell::new(None),
             icon_revision: Cell::new(0),

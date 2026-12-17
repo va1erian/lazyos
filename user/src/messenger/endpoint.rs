@@ -150,8 +150,8 @@ impl Endpoint {
     /// A terminal [`Endpoint::begin_call`] transaction's reply or failure
     /// **now**, without the park [`Endpoint::await_reply`] is: the errno
     /// `EAGAIN` while it is still open (issue #725). The wakeup rides the
-    /// completion queue ([`take_calls`](super::wait) and the `WAIT_CALLS`
-    /// doorbell), not this call.
+    /// completion queue (its `Doorbell::Calls` notification in a wait set),
+    /// not this call.
     pub fn await_reply_now(&self, txn_id: u64) -> Result<Parcel> {
         let mut buf = ReplyBuffer::new();
         let args = MsgArgs {

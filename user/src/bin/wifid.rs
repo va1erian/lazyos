@@ -52,7 +52,8 @@ use alloc::string::{String, ToString};
 use core::panic::PanicInfo;
 
 use user::dev::Row;
-use user::messenger::{wait, Endpoint};
+use user::messenger::waitset::EndpointSet;
+use user::messenger::Endpoint;
 use user::sys;
 
 #[path = "wifid/bus.rs"]
@@ -271,6 +272,7 @@ fn run(
 fn survey(mut radio: Radio, irq: Irq) -> ! {
     trace::event("IDLE", &[("serving", &"survey")]);
     let mut buffer = [0u8; 256];
+    let mut waits = EndpointSet::new();
     loop {
         let deadline = radio.deadline().min(sys::clock() + IDLE_TICKS);
         match irq {
@@ -278,7 +280,9 @@ fn survey(mut radio: Radio, irq: Irq) -> ! {
                 let _ = sys::wait(deadline);
             }
             Some((channel, handle)) => {
-                let _ = wait::wait_any(&[channel], 0, Some(deadline));
+                if waits.wait(&[channel], Some(deadline)).is_err() {
+                    let _ = sys::wait(deadline);
+                }
                 while let Ok(Some(message)) = channel.poll_recv_with(&mut buffer) {
                     if device::is_interrupt(&message) {
                         radio.interrupt();
