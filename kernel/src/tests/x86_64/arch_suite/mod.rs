@@ -5,6 +5,7 @@
 use crate::tests::*;
 
 mod cpufreq;
+mod pagewalk;
 
 /// `sysretq` must land in ring 3 with exactly the GDT's user selectors, RPL 3
 /// included. AMD loads SS = STAR[63:48] + 8 without forcing RPL 3, so a base
@@ -204,4 +205,9 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("arch_cpufreq_arithmetic_edges", cpufreq::arithmetic_edges),
     ("arch_cpufreq_arithmetic_soak", cpufreq::arithmetic_soak),
     ("arch_cpufreq_live_path", cpufreq::live_path),
+    (
+        "arch_pagewalk_stops_where_the_cpu_does",
+        pagewalk::stops_where_the_cpu_does,
+    ),
+    ("arch_pagewalk_soak", pagewalk::soak),
 ];
