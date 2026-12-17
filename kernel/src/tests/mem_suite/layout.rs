@@ -274,20 +274,17 @@ pub fn linux_stack_is_lazy() -> Result<(), String> {
             started.sp
         );
         check!(
-            raw_entry(table, started.sp & !(PAGE_SIZE - 1)).is_some(),
+            leaf_at(table, started.sp & !(PAGE_SIZE - 1)).is_some(),
             "start frame not mapped"
         );
         let deep = top - size + 0x1000;
-        check!(
-            raw_entry(table, deep).is_none(),
-            "deep stack mapped eagerly"
-        );
+        check!(leaf_at(table, deep).is_none(), "deep stack mapped eagerly");
         check!(
             mem::demand_fault(table, deep, Fault::WRITE),
             "deep stack page did not fault in"
         );
         check!(
-            raw_entry(table, top - size - 0x1000).is_none()
+            leaf_at(table, top - size - 0x1000).is_none()
                 && mem::vma::find(table, top - size - 0x1000).is_none(),
             "something is mapped below the stack"
         );

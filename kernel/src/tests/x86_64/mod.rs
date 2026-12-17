@@ -34,6 +34,7 @@ pub(super) mod smp_ipi_suite;
 pub(super) mod smp_suite;
 pub(super) mod spurious_fault_suite;
 pub(super) mod string_io_suite;
+pub(super) mod table_parents;
 pub(super) mod timer_suite;
 pub(super) mod trap_program;
 pub(super) mod user_table;

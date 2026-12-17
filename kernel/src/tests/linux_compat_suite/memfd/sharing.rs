@@ -54,8 +54,8 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
     );
     check!(refs(frame) == 3, "frame references: {}", refs(frame));
     check!(
-        a.entry(va)? & PTE_SHARED != 0 && a.entry(va)? & COW_BIT == 0,
-        "A's entry is not a shared leaf: {:#x}",
+        a.entry(va)?.kind == LeafKind::Shared && a.entry(va)?.kind != LeafKind::Cow,
+        "A's entry is not a shared leaf: {:?}",
         a.entry(va)?
     );
     check!(
@@ -183,16 +183,16 @@ pub fn memfd_shared_survives_fork() -> Result<(), String> {
         );
         let (parent_entry, child_entry) = (a.entry(va)?, child.entry(va)?);
         check!(
-            parent_entry & COW_BIT == 0
-                && child_entry & COW_BIT == 0
-                && parent_entry & PTE_WRITABLE != 0
-                && child_entry & PTE_WRITABLE != 0
-                && child_entry & PTE_SHARED != 0,
-            "{what}: fork made the mapping COW: parent {parent_entry:#x} child {child_entry:#x}"
+            parent_entry.kind != LeafKind::Cow
+                && child_entry.kind != LeafKind::Cow
+                && parent_entry.prot.write
+                && child_entry.prot.write
+                && child_entry.kind == LeafKind::Shared,
+            "{what}: fork made the mapping COW: parent {parent_entry:?} child {child_entry:?}"
         );
     }
     check!(
-        a.entry(private)? & COW_BIT != 0 && child.entry(private)? & COW_BIT != 0,
+        a.entry(private)?.kind == LeafKind::Cow && child.entry(private)?.kind == LeafKind::Cow,
         "the private page should be COW after fork"
     );
 
@@ -260,7 +260,7 @@ pub fn memfd_private_mapping_copies_on_write() -> Result<(), String> {
     check!(a.load(va, 13)? == b"file contents", "private read");
     let original = a.frame(va)?;
     check!(
-        a.entry(va)? & PTE_SHARED == 0 && a.entry(va)? & COW_BIT != 0,
+        a.entry(va)?.kind != LeafKind::Shared && a.entry(va)?.kind == LeafKind::Cow,
         "COW entry"
     );
     a.store(va, b"PRIVATE")?;
@@ -294,7 +294,7 @@ pub fn memfd_private_mapping_copies_on_write() -> Result<(), String> {
         "mprotect"
     );
     check!(
-        a.frame(ro)? == frame && a.entry(ro)? & PTE_WRITABLE == 0,
+        a.frame(ro)? == frame && !a.entry(ro)?.prot.write,
         "mprotect left the file's frame writable"
     );
     a.store(ro, b"mprotected")?;

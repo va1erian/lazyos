@@ -89,9 +89,3 @@ pub(in crate::tests) fn make_parent_read_only(
     }
     Err(format!("no level {level}"))
 }
-
-/// Physical frame backing `va` in `table`.
-pub(in crate::tests) fn frame_of(table: crate::mem::AddressSpace, va: u64) -> Result<u64, String> {
-    let entry = raw_entry(table, va).ok_or_else(|| format!("no mapping for {va:#x}"))?;
-    Ok(entry & PTE_ADDR)
-}

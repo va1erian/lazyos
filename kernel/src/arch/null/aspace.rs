@@ -108,6 +108,20 @@ pub fn loaded() -> AddressSpace {
     unimplemented!()
 }
 
+/// Whether `space` is the one loaded on this CPU (the suite's check that the
+/// published space is the loaded one).
+#[cfg(lazyos_tests)]
+pub fn is_loaded(_space: AddressSpace) -> bool {
+    unimplemented!()
+}
+
+/// Whether `va`'s kernel leaf is write-combining in fact (the suite's
+/// framebuffer check).
+#[cfg(lazyos_tests)]
+pub fn is_write_combining(_va: u64) -> bool {
+    unimplemented!()
+}
+
 /// Drop `span` of `space` from the TLBs of `targets`.
 #[inline(always)]
 pub fn flush(_space: AddressSpace, _span: Span, _targets: Targets) {

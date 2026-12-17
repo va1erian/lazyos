@@ -73,7 +73,7 @@ pub fn buffer_handle_transfer_rights() -> Result<(), String> {
     // The receiver owns a mapping of the very same frames.
     let receiver_va = shared::map(buffer_handle).map_err(buffer_reason)?;
     check!(
-        raw_entry(mem::active_space(), receiver_va).is_some(),
+        leaf_at(mem::active_space(), receiver_va).is_some(),
         "the receiver's mapping is missing"
     );
 

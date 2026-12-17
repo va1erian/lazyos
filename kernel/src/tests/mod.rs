@@ -51,6 +51,8 @@ type Test = fn() -> Result<(), String>;
 // (`tests::x86::pte`): the backend's, not the neutral suite's.
 #[cfg(target_arch = "x86_64")]
 use x86::pte::*;
+// The neutral reading of a leaf (`arch::aspace::leaf`).
+use leaves::*;
 pub(crate) use userbuf::UserBuf;
 
 /// First virtual address the suite uses for scratch user mappings.
@@ -186,6 +188,7 @@ mod irq_window_suite;
 mod itimer_suite;
 mod keyboard_suite;
 mod label_suite;
+mod leaves;
 mod limits_suite;
 mod lines;
 mod linux_compat_suite;

@@ -19,8 +19,6 @@ use super::*;
 use crate::mem::vma::{Kind, Prot};
 use crate::task::signal;
 
-pub(super) const NX: u64 = 1 << 63;
-
 const PROT_R: u64 = 1;
 const PROT_W: u64 = 2;
 const PROT_X: u64 = 4;
@@ -95,14 +93,14 @@ pub(super) fn call(addr: u64) -> u32 {
     code()
 }
 
-pub(super) fn pte(addr: u64) -> Result<u64, String> {
-    raw_entry(crate::mem::active_space(), addr).ok_or_else(|| format!("{addr:#x} is not present"))
+pub(super) fn pte(addr: u64) -> Result<crate::mem::aspace::Leaf, String> {
+    leaf_at(crate::mem::active_space(), addr).ok_or_else(|| format!("{addr:#x} is not present"))
 }
 
-/// The PTE says: executable, writable.
+/// The leaf says: executable, writable.
 pub(super) fn rights(addr: u64) -> Result<(bool, bool), String> {
     let entry = pte(addr)?;
-    Ok((entry & NX == 0, entry & PTE_WRITABLE != 0))
+    Ok((entry.prot.exec, entry.prot.write))
 }
 
 pub(super) fn prot_of(addr: u64) -> Option<Prot> {
@@ -136,6 +134,8 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
             rights(page)? == (true, false),
             "an RX page is not executable and read-only"
         );
+        // The x86-64 walk the spurious-fault check uses (`arch::pagewalk`).
+        #[cfg(target_arch = "x86_64")]
         check!(
             walk_allows(page, false, true) && !walk_allows(page, true, false),
             "the walk disagrees: RX must allow fetch and refuse a store"
@@ -147,6 +147,7 @@ pub fn execmem_wx_cycle() -> Result<(), String> {
             rights(page)? == (false, true),
             "RX -> RW left the page executable or read-only"
         );
+        #[cfg(target_arch = "x86_64")]
         check!(
             !walk_allows(page, false, true) && walk_allows(page, true, false),
             "the walk disagrees: RW must refuse a fetch and allow a store"
@@ -194,8 +195,8 @@ pub fn execmem_prot_bits_map_to_pte() -> Result<(), String> {
             "prot {prot}: demand_fault {faulted}"
         );
         if prot != 0 {
-            let exec = pte(page)? & NX == 0;
-            let write = pte(page)? & PTE_WRITABLE != 0;
+            let exec = pte(page)?.prot.exec;
+            let write = pte(page)?.prot.write;
             check!(exec == (prot & PROT_X != 0), "prot {prot}: exec bit {exec}");
             check!(
                 write == (prot & PROT_W != 0),
@@ -222,7 +223,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
         crate::mem::demand_fault(table, page, Fault::FETCH),
         "the first fetch did not materialize the page"
     );
-    check!(pte(page)? & NX != 0, "demand-zero RW memory is executable");
+    check!(!pte(page)?.prot.exec, "demand-zero RW memory is executable");
     let present = Fault::PRESENT;
     let fetch = present | Fault::USER | Fault::FETCH;
     check!(
@@ -274,6 +275,8 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
 
 /// The real delivery path: `deliver_fault` enters the `SIGSEGV` handler and
 /// the `siginfo` it records carries the code and the faulting address.
+// Delivered through an x86-64 exception frame (`tests::x86::exception_frame`).
+#[cfg(target_arch = "x86_64")]
 pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
     fresh()?;
     let rw = mmap_prot(PAGE_SIZE, RW)?;

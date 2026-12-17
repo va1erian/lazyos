@@ -20,6 +20,13 @@ pub fn vector_present(_vector: u64) -> bool {
 pub struct UserContext {}
 
 impl UserContext {
+    /// A context whose every register holds a different value derived from
+    /// `seed` (the contract suite's frame round trips).
+    #[cfg(lazyos_tests)]
+    pub fn pattern(_seed: u64) -> Self {
+        unimplemented!()
+    }
+
     /// The address the thread resumes at.
     #[inline]
     pub fn pc(&self) -> u64 {

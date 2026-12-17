@@ -208,10 +208,10 @@ pub fn pie_loads_beside_its_interpreter() -> Result<(), String> {
                 !vma.prot.has_write() && vma.prot.has_exec(),
                 "{what}: {vma:?}"
             );
-            check!(raw_entry(table, va).is_some(), "{what}: page not present");
+            check!(leaf_at(table, va).is_some(), "{what}: page not present");
         }
         check!(
-            raw_entry(table, 0).is_none(),
+            leaf_at(table, 0).is_none(),
             "page zero is mapped: a PIE must move off it"
         );
         Ok(())
@@ -255,7 +255,7 @@ pub fn static_images_are_unchanged() -> Result<(), String> {
             aux(&vector, AT_BASE) == Some(0),
             "AT_BASE of a static image"
         );
-        check!(raw_entry(table, 0).is_some(), "static-PIE not at zero");
+        check!(leaf_at(table, 0).is_some(), "static-PIE not at zero");
         Ok(())
     })
 }

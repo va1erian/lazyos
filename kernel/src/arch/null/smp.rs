@@ -53,3 +53,23 @@ pub fn serve_pending() {
 
 /// The low physical page the CPUs' start code needs reserved, if any.
 pub const START_PAGE: Option<u64> = None;
+
+/// Run `job(arg)` on CPU `index` and return its result (the suite's
+/// cross-CPU hook); `None` if it never answered.
+#[cfg(lazyos_tests)]
+pub fn run_on(_index: usize, _job: fn(u64) -> u64, _arg: u64) -> Option<u64> {
+    unimplemented!()
+}
+
+/// Let the started CPUs schedule in a test kernel, whose scheduler never
+/// starts; whether any did.
+#[cfg(lazyos_tests)]
+pub fn start_aps_for_test() -> bool {
+    unimplemented!()
+}
+
+/// Flush requests CPU `cpu` has served since boot; 0 past the table.
+#[cfg(lazyos_tests)]
+pub fn flushes_served(_cpu: usize) -> u64 {
+    unimplemented!()
+}

@@ -72,19 +72,19 @@ pub fn cow_clone_copies_on_write() -> Result<(), String> {
     let child = mem::clone_user_table(parent).ok_or("clone_user_table failed")?;
     for (index, (va, parent_phys)) in pages.iter().enumerate() {
         let parent_entry =
-            raw_entry(parent, *va).ok_or_else(|| format!("parent lost page {index}"))?;
+            leaf_at(parent, *va).ok_or_else(|| format!("parent lost page {index}"))?;
         let child_entry =
-            raw_entry(child, *va).ok_or_else(|| format!("child missing page {index}"))?;
+            leaf_at(child, *va).ok_or_else(|| format!("child missing page {index}"))?;
         check!(
-            parent_entry & PTE_WRITABLE == 0 && parent_entry & COW_BIT != 0,
-            "parent page {index} is not COW read-only after clone: {parent_entry:#x}"
+            !parent_entry.prot.write && parent_entry.kind == LeafKind::Cow,
+            "parent page {index} is not COW read-only after clone: {parent_entry:?}"
         );
         check!(
-            child_entry & PTE_WRITABLE == 0 && child_entry & COW_BIT != 0,
-            "child page {index} is not COW read-only after clone: {child_entry:#x}"
+            !child_entry.prot.write && child_entry.kind == LeafKind::Cow,
+            "child page {index} is not COW read-only after clone: {child_entry:?}"
         );
         check!(
-            child_entry & PTE_ADDR == *parent_phys,
+            child_entry.frame.as_u64() == *parent_phys,
             "child page {index} does not share the parent frame"
         );
     }
@@ -119,12 +119,12 @@ pub fn cow_clone_copies_on_write() -> Result<(), String> {
             "cow_fault failed on the parent, page {index}"
         );
         let parent_phys = frame_of(parent, *va)?;
-        let parent_entry = raw_entry(parent, *va).ok_or("parent lost the page")?;
+        let parent_entry = leaf_at(parent, *va).ok_or("parent lost the page")?;
         check!(
             parent_phys == *shared_phys
-                && parent_entry & PTE_WRITABLE != 0
-                && parent_entry & COW_BIT == 0,
-            "parent page {index}, the frame's last owner, was copied or left read-only: {parent_entry:#x}"
+                && parent_entry.prot.write
+                && parent_entry.kind != LeafKind::Cow,
+            "parent page {index}, the frame's last owner, was copied or left read-only: {parent_entry:?}"
         );
         check!(
             frame_matches(parent_phys, seed),
@@ -246,10 +246,10 @@ pub fn cow_sole_owner_keeps_frame() -> Result<(), String> {
                 mem::frame_stats().allocated == allocated,
                 "iteration {iteration}: the sole owner's fault allocated a frame"
             );
-            let entry = raw_entry(parent, *va).ok_or("the page vanished")?;
+            let entry = leaf_at(parent, *va).ok_or("the page vanished")?;
             check!(
-                entry & PTE_ADDR == *phys && entry & PTE_WRITABLE != 0 && entry & COW_BIT == 0,
-                "iteration {iteration}: page {index} entry {entry:#x} after the fault"
+                entry.frame.as_u64() == *phys && entry.prot.write && entry.kind != LeafKind::Cow,
+                "iteration {iteration}: page {index} entry {entry:?} after the fault"
             );
             check!(
                 frame_matches(*phys, page_seed(iteration, index)),

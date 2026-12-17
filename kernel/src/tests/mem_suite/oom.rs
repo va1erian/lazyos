@@ -218,7 +218,7 @@ pub fn oom_cow_copy_without_a_frame() -> Result<(), String> {
     let shared = frame_of(child, TEST_VA)?;
     let hoard = Hoard::leave(0)?;
     let answer = mem::cow_resolve(child, TEST_VA);
-    let entry = raw_entry(child, TEST_VA);
+    let entry = leaf_at(child, TEST_VA);
     let references = mem::frame_refcount(PhysAddr::new(shared));
     drop(hoard);
     let retried = mem::cow_resolve(child, TEST_VA);
@@ -229,7 +229,9 @@ pub fn oom_cow_copy_without_a_frame() -> Result<(), String> {
         "COW with no frame: {answer:?}"
     );
     check!(
-        entry.is_some_and(|e| e & COW_BIT != 0 && e & PTE_WRITABLE == 0 && e & PTE_ADDR == shared),
+        entry.is_some_and(|e| e.kind == LeafKind::Cow
+            && !e.prot.write
+            && e.frame.as_u64() == shared),
         "the failed copy changed the entry: {entry:x?}"
     );
     check!(

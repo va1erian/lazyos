@@ -127,15 +127,15 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
             stack.kind == Kind::Stack && stack.prot == Prot(RW as u8),
             "stack VMA is {stack:?}"
         );
-        let entry = raw_entry(user, started.sp & !(PAGE_SIZE - 1)).ok_or("no start frame")?;
-        check!(entry & NX != 0, "the eager stack page is executable");
+        let entry = leaf_at(user, started.sp & !(PAGE_SIZE - 1)).ok_or("no start frame")?;
+        check!(!entry.prot.exec, "the eager stack page is executable");
         let deep = top - size + PAGE_SIZE;
         check!(
             crate::mem::demand_fault(user, deep, Fault::FETCH),
             "a deep stack page did not fault in"
         );
         check!(
-            raw_entry(user, deep).ok_or("deep page")? & NX != 0,
+            !leaf_at(user, deep).ok_or("deep page")?.prot.exec,
             "a demand-faulted stack page is executable"
         );
         // mprotect(PROT_EXEC) on the stack: honoured, as on Linux.
@@ -146,7 +146,7 @@ pub fn execmem_stack_and_heap_are_nx() -> Result<(), String> {
         );
         crate::mem::vma::protect(user, page, page + PAGE_SIZE, Prot(RWX as u8));
         check!(
-            raw_entry(user, page).ok_or("page")? & NX == 0,
+            leaf_at(user, page).ok_or("page")?.prot.exec,
             "mprotect(EXEC) on the stack was ignored"
         );
         Ok(())

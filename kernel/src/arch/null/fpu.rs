@@ -13,6 +13,24 @@ pub struct FpState;
 impl FpState {
     /// An empty image.
     pub const ZERO: FpState = FpState;
+
+    /// Replace quadword `index` of the image (the contract suite's marker).
+    #[cfg(lazyos_tests)]
+    pub fn set_word(&mut self, _index: usize, _value: u64) {
+        unimplemented!()
+    }
+
+    /// Whether the two images restore the same registers.
+    #[cfg(lazyos_tests)]
+    pub fn same_state(&self, _other: &FpState) -> bool {
+        unimplemented!()
+    }
+}
+
+/// Bytes of the image a signal frame carries and a switch writes.
+#[cfg(lazyos_tests)]
+pub fn state_size() -> usize {
+    unimplemented!()
 }
 
 /// Save the live registers into `slot`'s area (the switch, leaving).

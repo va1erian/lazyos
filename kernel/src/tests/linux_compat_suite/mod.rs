@@ -478,6 +478,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "execmem_access_faults_are_accerr",
         execmem_access_faults_are_accerr,
     ),
+    #[cfg(target_arch = "x86_64")]
     ("execmem_sigsegv_siginfo_code", execmem_sigsegv_siginfo_code),
     ("execmem_mprotect_splits_vmas", execmem_mprotect_splits_vmas),
     ("execmem_mremap_keeps_exec", execmem_mremap_keeps_exec),

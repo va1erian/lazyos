@@ -40,6 +40,17 @@ class Verdict(unittest.TestCase):
         found, _ = check_targets.problems(output, "kernel")
         self.assertEqual(found, ["kernel\\src\\fs\\mod.rs:78:34: warning: unused import: `vfs_locked`"])
 
+    def test_the_suite_s_build_fails_on_errors_only(self):
+        output = (
+            "kernel\\src\\tests\\a.rs:3:5: warning: unused import: `vec`\n"
+            "kernel\\src\\tests\\b.rs:9:1: error[E0425]: cannot find function `raw_entry` in this scope\n"
+        )
+        found, _ = check_targets.problems(output, "kernel", errors_only=True)
+        self.assertEqual(len(found), 1)
+        self.assertIn("raw_entry", found[0])
+        self.assertIn("tests", check_targets.ERRORS_ONLY)
+        self.assertEqual(check_targets.KERNEL_CONFIGS["tests"], {"LAZYOS_TESTS": "1"})
+
     def test_a_build_switch_in_the_shell_is_not_inherited(self):
         import os
 

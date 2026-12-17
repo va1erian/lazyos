@@ -12,11 +12,6 @@ use crate::ipc::acl::Rule;
 use crate::quota;
 use crate::quota::Resource;
 
-const MMIO_BIT: u64 = 1 << 10;
-const NX_BIT: u64 = 1 << 63;
-const PWT_BIT: u64 = 1 << 3;
-const PCD_BIT: u64 = 1 << 4;
-const USER_BIT: u64 = 1 << 2;
 /// The HPET window: present on both QEMU machine types, never RAM.
 const DEVICE_MEM: u64 = 0xFED0_0000;
 
@@ -113,16 +108,20 @@ pub fn sys_map_bar_maps_and_refuses() -> Result<(), String> {
         "va {va:#x} is not in the private MMIO range"
     );
     for page in 0..4u64 {
-        let entry = raw_entry(table, va + page * PAGE_SIZE).ok_or("page not mapped")?;
-        let want = USER_BIT | PWT_BIT | PCD_BIT | MMIO_BIT | NX_BIT | PTE_WRITABLE | PTE_PRESENT;
+        let entry = leaf_at(table, va + page * PAGE_SIZE).ok_or("page not mapped")?;
         check!(
-            entry & want == want && entry & PTE_ADDR == DEVICE_MEM + page * PAGE_SIZE,
-            "page {page}: entry {entry:#x} is not an uncached user MMIO leaf of {:#x}",
+            entry.prot.user
+                && entry.prot.write
+                && !entry.prot.exec
+                && entry.kind == LeafKind::Mmio
+                && entry.cache == crate::mem::aspace::Cache::Uncached
+                && entry.frame.as_u64() == DEVICE_MEM + page * PAGE_SIZE,
+            "page {page}: {entry:?} is not an uncached user MMIO leaf of {:#x}",
             DEVICE_MEM + page * PAGE_SIZE
         );
     }
     check!(
-        raw_entry(table, va + 4 * PAGE_SIZE).is_none(),
+        leaf_at(table, va + 4 * PAGE_SIZE).is_none(),
         "the mapping overran the BAR"
     );
     check!(
@@ -138,7 +137,7 @@ pub fn sys_map_bar_maps_and_refuses() -> Result<(), String> {
     expect_ok(sys(OP_RELEASE, handle, 0, 0, 0), "release")?;
     for page in 0..4u64 {
         check!(
-            raw_entry(table, va + page * PAGE_SIZE).is_none(),
+            leaf_at(table, va + page * PAGE_SIZE).is_none(),
             "page {page} survived release"
         );
     }

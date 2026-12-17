@@ -190,7 +190,7 @@ pub fn zombie_holds_no_claim() -> Result<(), String> {
         usage(Resource::UserMemory)
     );
     check!(
-        raw_entry(table, va).is_none(),
+        leaf_at(table, va).is_none(),
         "the BAR is still mapped in the zombie's address space"
     );
     let releases = |dev| {
@@ -239,13 +239,13 @@ pub fn teardown_unmaps_live_space() -> Result<(), String> {
     let handle = expect_ok(claim_plain(dev), "claim")?;
     let va = expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map")?;
     let table = task::harness::aspace(slot).ok_or("no table")?;
-    check!(raw_entry(table, va).is_some(), "not mapped");
+    check!(leaf_at(table, va).is_some(), "not mapped");
     leave(&fx);
 
     crate::dev::teardown_task(slot, table);
     for page in 0..3u64 {
         check!(
-            raw_entry(table, va + page * PAGE_SIZE).is_none(),
+            leaf_at(table, va + page * PAGE_SIZE).is_none(),
             "page {page} still mapped after teardown"
         );
     }
@@ -271,21 +271,21 @@ pub fn mem_mmio_never_treated_as_ram() -> Result<(), String> {
     let table = mem::new_user_table().ok_or("no table")?;
     check!(mmio::map_mmio(table, VA, DEVICE_MEM, 8), "map_mmio failed");
     for page in 0..8u64 {
-        let entry = raw_entry(table, VA + page * PAGE_SIZE).ok_or("page missing")?;
+        let entry = leaf_at(table, VA + page * PAGE_SIZE).ok_or("page missing")?;
         check!(
-            entry & (1 << 10) != 0 && entry & PTE_ADDR == DEVICE_MEM + page * PAGE_SIZE,
-            "leaf {entry:#x}"
+            entry.kind == LeafKind::Mmio && entry.frame.as_u64() == DEVICE_MEM + page * PAGE_SIZE,
+            "leaf {entry:?}"
         );
     }
     // A normal page next to it, for fork to share.
     process::map_range(table, TEST_VA, TEST_VA + 4096).map_err(to_string)?;
     let child = mem::clone_user_table(table).ok_or("clone failed")?;
     check!(
-        raw_entry(child, VA).is_none(),
+        leaf_at(child, VA).is_none(),
         "fork inherited an MMIO mapping"
     );
     check!(
-        raw_entry(child, TEST_VA).is_some() && raw_entry(table, VA).is_some(),
+        leaf_at(child, TEST_VA).is_some() && leaf_at(table, VA).is_some(),
         "fork lost a normal page or the parent's MMIO"
     );
     mem::free_user_table(child);
@@ -300,7 +300,7 @@ pub fn mem_mmio_never_treated_as_ram() -> Result<(), String> {
         "unmap_mmio cleared a RAM leaf"
     );
     check!(
-        raw_entry(table, TEST_VA).is_some(),
+        leaf_at(table, TEST_VA).is_some(),
         "a RAM page lost its mapping"
     );
     check!(
@@ -308,7 +308,7 @@ pub fn mem_mmio_never_treated_as_ram() -> Result<(), String> {
         "unmap_mmio did not clear its pages"
     );
     check!(
-        raw_entry(table, VA).is_none() && raw_entry(table, VA + 4 * PAGE_SIZE).is_some(),
+        leaf_at(table, VA).is_none() && leaf_at(table, VA + 4 * PAGE_SIZE).is_some(),
         "wrong pages cleared"
     );
     // The rest go with the table, which must not free device frames.

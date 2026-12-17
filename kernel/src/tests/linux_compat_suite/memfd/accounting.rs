@@ -26,15 +26,15 @@ pub fn memfd_mprotect_mremap_madvise() -> Result<(), String> {
     );
     let entry = a.entry(BASE)?;
     check!(
-        entry & PTE_WRITABLE == 0 && entry & PTE_SHARED != 0 && entry & COW_BIT == 0,
-        "read-only shared entry {entry:#x}"
+        !entry.prot.write && entry.kind == LeafKind::Shared && entry.kind != LeafKind::Cow,
+        "read-only shared entry {entry:?}"
     );
     check!(
         !mem::cow_fault(a.table, BASE),
         "a store to a read-only shared page was allowed"
     );
     check!(mprotect(BASE, PAGE_SIZE, rw) == 0, "mprotect back");
-    check!(a.entry(BASE)? & PTE_WRITABLE != 0, "not writable again");
+    check!(a.entry(BASE)?.prot.write, "not writable again");
     a.store(BASE, b"kept")?;
     check!(
         pread_fd(fd, 4, 0) == b"kept",

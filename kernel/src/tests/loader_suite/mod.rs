@@ -284,7 +284,7 @@ pub fn loader_maps_valid_image_exactly() -> Result<(), String> {
             "bss in the file page is not zeroed"
         );
         check!(
-            raw_entry(table, 0x40_2000).is_none(),
+            leaf_at(table, 0x40_2000).is_none(),
             "bss page mapped eagerly"
         );
         let bss = mem::vma::find(table, 0x40_3000).ok_or("no VMA over the bss")?;
@@ -301,14 +301,14 @@ pub fn loader_maps_valid_image_exactly() -> Result<(), String> {
         let bss = read_back(table, 0x40_2000, 0x2100)?;
         check!(bss.iter().all(|&b| b == 0), "bss is not zeroed");
         check!(
-            raw_entry(table, 0x40_5000).is_none(),
+            leaf_at(table, 0x40_5000).is_none(),
             "page past the image is mapped"
         );
         // The page text and data share must carry both segments' rights, in
         // the PTE and in the VMA.
-        let shared = raw_entry(table, 0x40_1000).ok_or("shared page unmapped")?;
-        check!(shared & PTE_WRITABLE != 0, "shared page is not writable");
-        check!(shared & (1 << 63) == 0, "shared page lost execute");
+        let shared = leaf_at(table, 0x40_1000).ok_or("shared page unmapped")?;
+        check!(shared.prot.write, "shared page is not writable");
+        check!(shared.prot.exec, "shared page lost execute");
         let vma = mem::vma::find(table, 0x40_1800).ok_or("no VMA on shared page")?;
         check!(
             vma.prot.has_write() && vma.prot.has_exec(),

@@ -12,14 +12,18 @@ what `check_leaks.py`, a line scanner, cannot see.
 
 Checked, on `aarch64-unknown-none` and `wasm32-unknown-unknown`:
 
-    kernel          the default build and the SMP build (`LAZYOS_SMP=1`)
+    kernel          the default build, the SMP build (`LAZYOS_SMP=1`) and
+                    the suite's build (`LAZYOS_TESTS=1`)
     lazyos-sys      the native syscall library (`raw/none.rs`)
 
 A check fails on an error, and on a warning in the kernel other than dead
 code: the `null` backend calls nothing (`arch/null/gates.rs` keeps the
 gates' callees alive), so the Linux personality's handlers, which only an
 ABI backend's syscall table names, are dead there and say so. Any other
-warning (an unused import, an unused variable) is a `cfg` gap.
+warning (an unused import, an unused variable) is a `cfg` gap. The suite's
+build fails on errors only: the suite is linted on no target (its x86-64
+build has unused imports of its own), and what this proves of it is that
+every case names nothing but the seams (stage WA1).
 
 `--casts` also reports, as information and never as a failure, how many
 casts from a 64-bit integer to `usize` clippy's `cast_possible_truncation`
@@ -50,7 +54,10 @@ TARGETS = ("aarch64-unknown-none", "wasm32-unknown-unknown")
 KERNEL_CONFIGS = {
     "default": {},
     "smp": {"LAZYOS_SMP": "1"},
+    "tests": {"LAZYOS_TESTS": "1"},
 }
+# The builds whose warnings do not fail the check (errors still do).
+ERRORS_ONLY = frozenset({"tests"})
 # A dead-code warning (`never used`, `never read`, `never constructed`).
 DEAD_CODE = re.compile(r"\bis never (?:used|read|constructed)\b|\bare never (?:used|read|constructed)\b")
 # A cast clippy says may truncate on a 32-bit target, and the trees that
@@ -60,10 +67,10 @@ BACKEND_TREES = ("kernel/src/arch/x86_64/", "kernel/src/platform/pc/", "kernel/s
 DIAGNOSTIC = re.compile(r"^(?P<file>[^\s:][^:]*):\d+:\d+: (?P<level>error|warning)(?:\[\w+\])?: (?P<text>.*)$")
 
 
-def problems(output: str, package_dir: str) -> tuple[list[str], int]:
+def problems(output: str, package_dir: str, errors_only: bool = False) -> tuple[list[str], int]:
     """The diagnostics that fail a check in `cargo --message-format short`
-    output (every error; a warning in `package_dir` that is not dead code),
-    and how many dead-code warnings there were."""
+    output (every error; unless `errors_only`, a warning in `package_dir`
+    that is not dead code), and how many dead-code warnings there were."""
     found, dead = [], 0
     prefix = package_dir.replace("\\", "/").rstrip("/") + "/"
     for line in output.splitlines():
@@ -79,7 +86,7 @@ def problems(output: str, package_dir: str) -> tuple[list[str], int]:
             found.append(line)
         elif DEAD_CODE.search(match["text"]):
             dead += 1
-        elif match["file"].replace("\\", "/").startswith(prefix):
+        elif not errors_only and match["file"].replace("\\", "/").startswith(prefix):
             found.append(line)
     return found, dead
 
@@ -94,7 +101,9 @@ def clean_env(extra: dict[str, str]) -> dict[str, str]:
     return env
 
 
-def check(package: str, target: str, extra: dict[str, str]) -> tuple[list[str], int]:
+def check(
+    package: str, target: str, extra: dict[str, str], errors_only: bool = False
+) -> tuple[list[str], int]:
     command = [
         "cargo", "check", "-p", package, "--target", target,
         "-Zbuild-std=core,alloc", "--target-dir", str(TARGET_DIR),
@@ -105,7 +114,7 @@ def check(package: str, target: str, extra: dict[str, str]) -> tuple[list[str], 
         encoding="utf-8", errors="replace",
     )
     package_dir = "kernel" if package == "kernel" else f"libs/{package}"
-    found, dead = problems(run.stdout + run.stderr, package_dir)
+    found, dead = problems(run.stdout + run.stderr, package_dir, errors_only)
     if run.returncode != 0 and not found:
         found = [f"cargo exited {run.returncode}:"] + (run.stderr.strip().splitlines()[-20:])
     return found, dead
@@ -169,10 +178,12 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = False
     for target in targets:
-        jobs = [(f"kernel ({name})", "kernel", KERNEL_CONFIGS[name]) for name in configs]
-        jobs.append(("lazyos-sys", "lazyos-sys", {}))
-        for label, package, extra in jobs:
-            found, dead = check(package, target, extra)
+        jobs = [
+            (f"kernel ({name})", "kernel", KERNEL_CONFIGS[name], name in ERRORS_ONLY) for name in configs
+        ]
+        jobs.append(("lazyos-sys", "lazyos-sys", {}, False))
+        for label, package, extra, errors_only in jobs:
+            found, dead = check(package, target, extra, errors_only)
             verdict = "FAIL" if found else "PASS"
             note = f", {dead} dead-code warnings" if dead else ""
             print(f"{verdict}  {target}  {label}{note}")
