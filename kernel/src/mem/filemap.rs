@@ -137,7 +137,7 @@ pub(super) fn fault(space: AddressSpace, va: u64, fault: Fault, vma: vma::Vma) -
             && now.prot == vma.prot
             && now.offset_at(page) == vma.offset_at(page)
     });
-    let present = backend::leaf(space.root(), page).is_some();
+    let present = backend::leaf(space, page).is_some();
     if !unchanged || present {
         free_frame(frame);
         // The page may have stayed in the cache with nothing mapping it.
@@ -178,10 +178,10 @@ pub(super) fn shared_write_fault(space: AddressSpace, va: u64, leaf: Leaf) -> bo
     };
     // `leaf` is the present leaf `cow_resolve` just read in `space`; nothing
     // can have unmapped it since (no parking between).
-    backend::set(space.root(), va, &writable);
+    backend::set(space, va, &writable);
     // Local on purpose: this loosens the entry, and another CPU's stale
     // read-only copy only costs it a retried fault (mem/tlb.rs).
-    backend::flush(va);
+    super::tlb::local(space, va);
     true
 }
 
@@ -189,23 +189,28 @@ pub(super) fn shared_write_fault(space: AddressSpace, va: u64, leaf: Leaf) -> bo
 /// pages `indices` of it: called by a write-back before it writes them, so
 /// the next store faults and dirties the page again.
 pub fn write_protect(file: usize, indices: &[u64]) {
-    let mut flush = super::tlb::Batch::new();
+    // The registry lists a space's mappings together: one flush per space.
+    let mut flush = super::tlb::Batch::new(AddressSpace::NONE);
     for (space, vma, mapped) in vma::all_file_mappings() {
         if vma.kind != vma::Kind::FileShared || mapped.inode_id() != file {
             continue;
+        }
+        if space != flush.space() {
+            flush.finish();
+            flush = super::tlb::Batch::new(space);
         }
         let first = vma.file_off / PAGE_SIZE;
         let pages = (vma.end - vma.start) / PAGE_SIZE;
         for &index in indices.iter().filter(|&&i| i >= first && i < first + pages) {
             let va = vma.start + (index - first) * PAGE_SIZE;
             // The registry lists only live address spaces.
-            let leaf = backend::leaf(space.root(), va);
+            let leaf = backend::leaf(space, va);
             if let Some(leaf) = leaf.filter(|l| l.prot.write && l.kind == Kind::Shared) {
                 let read_only = Leaf {
                     prot: leaf.prot.read_only(),
                     ..leaf
                 };
-                backend::set(space.root(), va, &read_only);
+                backend::set(space, va, &read_only);
                 // Any CPU may be running the space: the write-back that
                 // follows must not race a store through a stale writable
                 // entry (it would be lost, never re-dirtied).

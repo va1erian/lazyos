@@ -15,5 +15,5 @@ use crate::mem::AddressSpace;
 /// must have unmapped every leaf in the range.
 pub fn reclaim_empty_tables(space: AddressSpace, start: u64, end: u64) {
     // INVLPG also drops cached paging-structure entries for the address.
-    backend::reclaim_empty(space.root(), start, end, |va| super::tlb::shootdown(va, 1));
+    backend::reclaim_empty(space, start, end, |va| super::tlb::shootdown(space, va, 1));
 }

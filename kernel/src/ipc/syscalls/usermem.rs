@@ -99,7 +99,7 @@ fn walk(space: AddressSpace, va: u64, write: bool, demand: bool) -> Result<u64, 
     if UserAddr::new(va).is_none() {
         return Err(errno::EFAULT);
     }
-    let Some(mapped) = crate::arch::aspace::query(space.root(), va) else {
+    let Some(mapped) = crate::arch::aspace::query(space, va) else {
         return missing(space, va, write, demand);
     };
     let leaf = mapped.leaf;

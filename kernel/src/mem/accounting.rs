@@ -181,7 +181,7 @@ fn walk_space(tally: &mut Tally, space: usize, aspace: AddressSpace) {
     let mut tables = 1; // the root
     let end = ((SHARED_WINDOW_INDEX + 1) as u64) << 39;
     backend::walk_all(
-        aspace.root(),
+        aspace,
         end,
         || tables += 1,
         |va, leaf| {

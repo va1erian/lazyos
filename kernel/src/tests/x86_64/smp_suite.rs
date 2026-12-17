@@ -113,7 +113,7 @@ pub fn shootdown_ipi_is_acked_by_every_online_ap() -> Result<(), String> {
         .filter(|cpu| cpu.cpu.online.load(Ordering::Acquire))
         .map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire))
         .collect();
-    crate::mem::tlb::shootdown(0xE000_0000, 1);
+    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
     let mut now = Vec::new();
     for index in 1..cpu::MAX_CPUS {
         let Some(cpu) = percpu::area(index) else {
@@ -153,7 +153,11 @@ pub fn ipi_soak_shootdowns_and_rescheds() -> Result<(), String> {
     let apics: Vec<u32> = online().map(|cpu| cpu.apic_id()).collect();
     for round in 0..ROUNDS {
         let pages = if round % 2 == 0 { 1 } else { 4096 };
-        crate::mem::tlb::shootdown(0xE000_0000 + (round % 64) * 4096, pages);
+        crate::mem::tlb::shootdown(
+            crate::mem::active_space(),
+            0xE000_0000 + (round % 64) * 4096,
+            pages,
+        );
         for &apic in &apics {
             crate::arch::lapic::send_fixed(apic, mp::RESCHED_VECTOR);
         }
@@ -208,7 +212,7 @@ pub fn stop_vector_halts_an_ap_and_it_restarts() -> Result<(), String> {
         mp::online_cpus()
     );
     // The others carry on: a shootdown skips the stopped CPU (offline).
-    crate::mem::tlb::shootdown(0xE000_0000, 1);
+    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
     mp::bring_up_for_test(cpu::MAX_CPUS);
     check!(
         mp::online_cpus() == online,
@@ -217,7 +221,7 @@ pub fn stop_vector_halts_an_ap_and_it_restarts() -> Result<(), String> {
     );
     let ack = |i: usize| percpu::area(i).map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire));
     let before: Vec<_> = (1..cpu::MAX_CPUS).map(ack).collect();
-    crate::mem::tlb::shootdown(0xE000_0000, 1);
+    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
     let after: Vec<_> = (1..cpu::MAX_CPUS).map(ack).collect();
     let online_ids: Vec<usize> = (1..cpu::MAX_CPUS)
         .filter(|&i| percpu::area(i).is_some_and(|cpu| cpu.cpu.online.load(Ordering::Acquire)))

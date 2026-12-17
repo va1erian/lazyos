@@ -3,6 +3,7 @@
 //! (`latency::window`): a large space is thousands of them.
 
 use super::entry::{self, HUGE, PRESENT};
+use super::AddressSpace;
 use super::{index, next, read, table, ENTRIES};
 use crate::arch::layout::{SHARED_WINDOW_INDEX, USER_PML4_ENTRIES};
 use crate::mem::aspace::Leaf;
@@ -19,18 +20,19 @@ pub struct Destroyed {
     pub stale_window_leaves: usize,
 }
 
-/// Free every table of `root`'s user half (the root itself excepted): each
+/// Free every table of `space`'s user half (the root itself excepted): each
 /// present leaf of the private window goes to `release`, which says whether
 /// its frame reached zero; the shared-buffer window's tables are freed with
 /// their leaves untouched, unless they are `boot`'s own.
 ///
 /// # Safety
-/// `root` is a live table no CPU runs on and no other space shares.
+/// `space` is live, no CPU runs on it and no other space shares its tables.
 pub unsafe fn destroy(
-    root: PhysAddr,
-    boot: PhysAddr,
+    space: AddressSpace,
+    boot: AddressSpace,
     mut release: impl FnMut(Leaf) -> bool,
 ) -> Destroyed {
+    let (root, boot) = (space.root(), boot.root());
     let mut done = Destroyed::default();
     for slot in 0..USER_PML4_ENTRIES {
         let value = read(root, slot);
@@ -102,13 +104,14 @@ unsafe fn free_window(pdpt: PhysAddr) -> usize {
 /// back every reference taken.
 ///
 /// # Safety
-/// Both roots are live; `child` is fresh and private to the caller.
+/// Both spaces are live; `child` is fresh and private to the caller.
 #[allow(clippy::type_complexity)]
 pub unsafe fn clone_private(
-    parent: PhysAddr,
-    child: PhysAddr,
+    parent: AddressSpace,
+    child: AddressSpace,
     mut inherit: impl FnMut(Leaf) -> Result<Option<(Leaf, Leaf)>, ()>,
 ) -> Result<(), ()> {
+    let (parent, child) = (parent.root(), child.root());
     for slot in 0..USER_PML4_ENTRIES {
         let value = read(parent, slot);
         if value & PRESENT == 0 {
@@ -170,7 +173,13 @@ unsafe fn clone_level(
 
 /// Count the present 4 KiB leaves of `root` in `[start, end)` that `wanted`
 /// accepts, descending only into tables that overlap the range.
-pub fn count_leaves(root: PhysAddr, start: u64, end: u64, wanted: impl Fn(&Leaf) -> bool) -> u64 {
+pub fn count_leaves(
+    space: AddressSpace,
+    start: u64,
+    end: u64,
+    wanted: impl Fn(&Leaf) -> bool,
+) -> u64 {
+    let root = space.root();
     if end <= start {
         return 0;
     }
@@ -217,7 +226,8 @@ unsafe fn count_below(
 /// `[start, end)` that no longer map anything. `flush` is called with an
 /// address under each table taken out, before its frame is freed, and must
 /// drop every CPU's cached walk of it.
-pub fn reclaim_empty(root: PhysAddr, start: u64, end: u64, mut flush: impl FnMut(u64)) {
+pub fn reclaim_empty(space: AddressSpace, start: u64, end: u64, mut flush: impl FnMut(u64)) {
+    let root = space.root();
     const PD_SPAN: u64 = 1 << 30;
     let mut block = start & !(PD_SPAN - 1);
     while block < end {
@@ -274,11 +284,12 @@ unsafe fn reclaim_directory(
 /// `table` is told of each table under the root, `leaf` of each present 4 KiB
 /// leaf with its address, in address order. Huge entries are skipped.
 pub fn walk_all(
-    root: PhysAddr,
+    space: AddressSpace,
     end: u64,
     mut table: impl FnMut(),
     mut leaf: impl FnMut(u64, Leaf),
 ) {
+    let root = space.root();
     let slots = end.div_ceil(1 << 39).min(ENTRIES as u64) as usize;
     for slot in 0..slots {
         // SAFETY: `root` is live (the module contract).

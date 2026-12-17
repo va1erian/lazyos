@@ -14,7 +14,7 @@ pub fn register(aspace: AddressSpace) {
         let mut spaces = SPACES.lock();
         let (old, kept): (Vec<Space>, Vec<Space>) = core::mem::take(&mut *spaces)
             .into_iter()
-            .partition(|space| space.aspace.root() == aspace.root());
+            .partition(|space| space.aspace.same_tables(aspace));
         *spaces = kept;
         spaces.push(Space::new(aspace));
         old

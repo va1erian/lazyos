@@ -61,18 +61,17 @@ pub fn map_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> bool {
 /// mapping was made, a stray leaf at the same address is left alone. Returns
 /// how many leaves were cleared.
 pub fn unmap_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> u64 {
-    let root = space.root();
-    let mut flush = super::tlb::Batch::new();
+    let mut flush = super::tlb::Batch::new(space);
     let mut cleared = 0;
     for page in 0..pages {
         let at = va + page * PAGE_SIZE;
         let expected = PhysAddr::new(phys + page * PAGE_SIZE);
         // A stale `space` is the caller's contract: the frame identity check
         // keeps a recycled one harmless.
-        let ours = backend::leaf(root, at)
+        let ours = backend::leaf(space, at)
             .is_some_and(|leaf| leaf.kind == Kind::Mmio && leaf.frame == expected);
         if ours {
-            backend::clear(root, at);
+            backend::clear(space, at);
             flush.note(at);
             cleared += 1;
         }
@@ -140,7 +139,7 @@ pub fn uncache_phys_map(phys: u64) -> bool {
     if backend::uncache_kernel(va).is_none() {
         return false;
     }
-    super::tlb::shootdown(va, 1);
+    super::tlb::shootdown(super::boot_space(), va, 1);
     // Lines cached under the old write-back type must not be written back
     // over device registers later.
     backend::drop_stale_lines();

@@ -49,7 +49,7 @@ pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
                 // SAFETY: a present 4 KiB leaf of the window (only this module
                 // maps it); it is pointed at a page of the same framebuffer.
                 unsafe { entry.write_volatile(crate::arch::aspace::entry::encode(&leaf)) };
-                super::tlb::shootdown(va, 1);
+                super::tlb::shootdown(super::boot_space(), va, 1);
             }
             Err(_) => {
                 if !map_page_in(active_space(), va, leaf) {

@@ -150,11 +150,11 @@ fn runs_while_asleep() -> Result<(), String> {
         idle::probe::loops() > before,
         "the idle loop never ran while the only task slept"
     );
-    let boot = crate::mem::boot_table().as_u64();
+    let boot = crate::mem::boot_space().raw();
     check!(
-        idle::probe::cr3() == boot,
+        idle::probe::loaded() == boot,
         "the idle loop ran on {:#x}, not the boot table {boot:#x}",
-        idle::probe::cr3()
+        idle::probe::loaded()
     );
     check!(
         idle::probe::kernel_mark().is_none(),

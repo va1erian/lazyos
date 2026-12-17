@@ -17,8 +17,7 @@ pub fn clone_user_table(parent_space: AddressSpace) -> Option<AddressSpace> {
     let child_space = new_user_table()?;
     // SAFETY: the parent is the caller's live space and the child is fresh
     // and not yet visible to anyone else.
-    let cloned =
-        unsafe { backend::clone_private(parent_space.root(), child_space.root(), inherit) };
+    let cloned = unsafe { backend::clone_private(parent_space, child_space, inherit) };
     let failed = cloned.is_err();
     if failed {
         // What was copied before the failure is linked into the child, so
@@ -34,7 +33,7 @@ pub fn clone_user_table(parent_space: AddressSpace) -> Option<AddressSpace> {
     // clone), so drop stale writable TLB entries either way, on every CPU
     // that may be running a thread of the parent.
     switch_to(active_space());
-    super::tlb::shootdown_all();
+    super::tlb::shootdown_all(parent_space);
     if failed {
         None
     } else {

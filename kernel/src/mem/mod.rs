@@ -58,19 +58,14 @@ pub use layout::*;
 pub use regions::PHYS_LIMIT;
 pub use regions::{Regions, MAX_REGIONS};
 
-/// Physical address of the kernel's (boot) PML4, recorded by [`init`]: the
-/// table heap growth maps into, whatever address space is active.
-static KERNEL_PML4: AtomicU64 = AtomicU64::new(0);
-/// The boot PML4 recorded by [`init`]: the kernel half every address space
-/// copies.
-pub(crate) fn boot_table() -> PhysAddr {
-    PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed))
-}
+/// The kernel's (boot) address space, recorded by [`init`] (as a raw
+/// handle): the space heap growth maps into, whatever space is active.
+static BOOT_SPACE: AtomicU64 = AtomicU64::new(0);
 
 /// The boot address space: the machine-wide kernel half alone, which an idle
-/// CPU and a CPU coming up run on.
+/// CPU and a CPU coming up run on, and which every address space shares.
 pub fn boot_space() -> AddressSpace {
-    AddressSpace::from_root(boot_table())
+    AddressSpace::from_raw(BOOT_SPACE.load(Ordering::Relaxed))
 }
 
 /// Usable RAM in bytes, as the memory map reported it.
@@ -153,16 +148,16 @@ pub fn active_space() -> AddressSpace {
     // Nothing published yet (an AP before its first `switch_to`, the boot
     // CPU before `init`): the loaded table, as a kernel space.
     if raw == 0 {
-        return AddressSpace::from_root(kernel_table());
+        return backend::loaded();
     }
     let space = AddressSpace::from_raw(raw);
     // The published space and the loaded table must agree: a table loaded
     // by anything but `switch_to` would leave them apart.
     #[cfg(lazyos_tests)]
-    assert_eq!(
-        space.root(),
-        kernel_table(),
-        "mem: published space is stale"
+    assert!(
+        backend::is_loaded(space),
+        "mem: published space is stale: {space:?}, loaded {:?}",
+        backend::loaded()
     );
     space
 }
@@ -291,9 +286,9 @@ pub fn init(handoff: &Handoff) {
         pool_pages * PAGE_SIZE as usize / 1024
     );
 
-    let pml4 = backend::active_root();
-    KERNEL_PML4.store(pml4.as_u64(), Ordering::Relaxed);
-    crate::arch::layout::check_kernel_table(pml4);
+    let boot = backend::loaded();
+    BOOT_SPACE.store(boot.raw(), Ordering::Relaxed);
+    crate::arch::layout::check_kernel_table(boot);
     // The boot CPU runs on the boot table without a `switch_to`: publish it.
     crate::arch::cpu::local()
         .space
@@ -313,7 +308,7 @@ pub fn init(handoff: &Handoff) {
 /// heap). Stops at the first failure and returns how many pages it mapped.
 /// The caller owns `[start, start + pages * 4 KiB)` and nothing else maps it.
 pub(crate) fn map_kernel_range(start: u64, pages: u64) -> u64 {
-    let table = AddressSpace::from_root(PhysAddr::new(KERNEL_PML4.load(Ordering::Relaxed)));
+    let table = boot_space();
     for index in 0..pages {
         let Some(frame) = alloc_frame() else {
             return index;

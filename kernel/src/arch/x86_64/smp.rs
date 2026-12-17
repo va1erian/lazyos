@@ -75,16 +75,6 @@ pub fn serve_pending() {
     super::mp::serve_pending();
 }
 
-/// The other CPUs' half of a TLB flush: invalidate `[va, va + pages *
-/// PAGE_SIZE)` (0 and 0: everything) on every other online CPU and wait
-/// for each. With one CPU online, nothing is touched.
-#[inline(always)]
-pub fn flush_others(va: u64, pages: u64) {
-    if count() > 1 {
-        super::mp::shootdown_others(va, pages);
-    }
-}
-
 /// The physical page starting a CPU needs for itself, which the memory map
 /// must leave to the kernel (x86-64: the real-mode trampoline below 1 MiB);
 /// `None` where starting a CPU needs none.

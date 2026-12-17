@@ -9,6 +9,7 @@ mod aspace;
 mod aspace_map;
 mod bus;
 mod cpu;
+mod flush;
 mod intc;
 mod irq;
 mod layout;
@@ -22,11 +23,24 @@ mod trap;
 
 use super::*;
 
-/// S13's cases, run after the bring-up (`tests::suite`): with `-smp N` the
-/// other CPUs are online by then.
+/// S13's cases and S6's flush, run after the bring-up (`tests::suite`):
+/// with `-smp N` the other CPUs are online by then.
 pub(super) const SMP_CASES: &[(&str, Test)] = &[
     ("arch_smp_count_matches_online", smp::count_matches_online),
     ("arch_smp_soak", smp::soak),
+    (
+        "arch_flush_targets_name_every_other_cpu",
+        flush::targets_name_every_other_cpu,
+    ),
+    (
+        "arch_flush_here_drops_this_cpus_entry",
+        flush::here_drops_this_cpus_entry,
+    ),
+    (
+        "arch_flush_others_drop_their_entries",
+        flush::others_drop_their_entries,
+    ),
+    ("arch_flush_soak", flush::soak),
 ];
 
 pub(super) const CASES: &[(&str, Test)] = &[

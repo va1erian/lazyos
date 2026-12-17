@@ -105,7 +105,7 @@ fn build_ap_page_table() -> Option<u64> {
     entry(pd_phys, 0, PRESENT | WRITE | HUGE);
     // The kernel half: entries 256..512 verbatim from the boot table (the
     // kernel half is machine-wide; sharing the entries shares the mappings).
-    let boot = mem::boot_table().as_u64();
+    let boot = mem::boot_space().root().as_u64();
     for index in 256..512_usize {
         let value = read_entry(boot, index)?;
         entry(pml4_phys, index, value);

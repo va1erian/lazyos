@@ -76,7 +76,7 @@ RUST_RULES = (
     ("backend", re.compile(r"(?<!core::)\barch::x86_64::|\bplatform::pc::"), None),
     # The raw page-table entry layout (bits, encode/decode) behind the
     # address-space seam: outside the backend, a leaf is `mem::aspace::Leaf`.
-    ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b)"), None),
+    ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b|root_for_test\b)"), None),
     # The raw user-memory accessors behind S6: only `user_ptr`, which checks
     # the range first, may call them (`USERCOPY_OWNER`).
     ("usercopy", re.compile(r"(?<![\w])%s\b" % USERCOPY), None),

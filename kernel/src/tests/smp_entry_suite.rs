@@ -359,7 +359,9 @@ mod imp {
                 after_start: &|_| wait_until_queued(2),
                 // Returns only once every online CPU acknowledged, the
                 // waiter too.
-                before_release: &|| crate::mem::tlb::shootdown(0xE000_0000, 1),
+                before_release: &|| {
+                    crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1)
+                },
                 unheld: &|| {},
                 seconds: 10,
             },

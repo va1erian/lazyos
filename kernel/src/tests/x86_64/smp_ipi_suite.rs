@@ -45,7 +45,11 @@ fn all_acks() -> Vec<u64> {
 fn job_send_shootdowns(rounds: u64) -> u64 {
     for round in 0..rounds {
         let pages = if round % 2 == 0 { 1 } else { 100 };
-        crate::mem::tlb::shootdown(0xE000_0000 + (round % 64) * 4096, pages);
+        crate::mem::tlb::shootdown(
+            crate::mem::active_space(),
+            0xE000_0000 + (round % 64) * 4096,
+            pages,
+        );
     }
     rounds
 }
@@ -320,7 +324,7 @@ fn deadline_race_never_strands_a_cpu() -> Result<(), String> {
         if percpu::area(victim).is_some_and(|c| c.cpu.online.load(Ordering::Acquire)) {
             claimed += 1;
             // It must really run: a stranded CPU would never acknowledge.
-            crate::mem::tlb::shootdown(0xE000_0000, 1);
+            crate::mem::tlb::shootdown(crate::mem::active_space(), 0xE000_0000, 1);
         } else {
             withdrawn += 1;
             check!(
