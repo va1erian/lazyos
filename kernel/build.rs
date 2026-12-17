@@ -13,6 +13,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", font_path.display());
     println!("cargo:rerun-if-changed=build.rs");
     emit_revision();
+    wasm_link_args();
 
     // Kernel test harness switch (issue #62): `LAZYOS_TESTS=1` compiles the
     // in-kernel suite and makes `kernel_main` run it before normal boot.
@@ -350,4 +351,21 @@ fn emit_revision() {
         .or_else(|| git(&["rev-parse", "HEAD"]))
         .unwrap_or_else(|| String::from("unknown"));
     println!("cargo:rustc-env=LAZYOS_REVISION={}", revision.trim());
+}
+
+/// The WebAssembly kernel (stage WA1b, `arch::wasm`) links as a module the
+/// host instantiates: no `main`, the entry `lazyos_start` exported, and a
+/// kernel-sized stack (the suite recurses deep; the layout keeps the image
+/// and stack below `arch::wasm::layout::FRAMEBUFFER`).
+fn wasm_link_args() {
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
+        return;
+    }
+    for arg in [
+        "--no-entry",
+        "--export=lazyos_start",
+        "-zstack-size=16777216",
+    ] {
+        println!("cargo:rustc-link-arg-bins={arg}");
+    }
 }

@@ -144,6 +144,7 @@ class Scope(unittest.TestCase):
             for path in (
                 "kernel/src/user_ptr.rs",
                 "kernel/src/arch/null/aspace.rs",
+                "kernel/src/arch/wasm/aspace/copy.rs",
                 "kernel/src/mem/a.rs",
             ):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -151,6 +152,7 @@ class Scope(unittest.TestCase):
             found = check_leaks.scan(root)
             self.assertNotIn("kernel/src/user_ptr.rs", found)
             self.assertNotIn("kernel/src/arch/null/aspace.rs", found)
+            self.assertNotIn("kernel/src/arch/wasm/aspace/copy.rs", found)
             self.assertEqual([r for _, r in found["kernel/src/mem/a.rs"]], ["usercopy"])
 
     def test_the_scanned_trees(self):
@@ -222,10 +224,14 @@ class Facade(unittest.TestCase):
         # Stage A9: the `null` backend is what another target builds, so it
         # holds the seams and nothing else; a seam added to one list and not
         # the other fails here or in `tools/arch/check_targets.py`.
-        arch = facade.backend_modules(check_leaks.ROOT / "kernel/src/arch/null/mod.rs")
-        machine = facade.backend_modules(check_leaks.ROOT / "kernel/src/platform/null/mod.rs")
-        self.assertEqual(arch, set(facade.ARCH_SEAMS))
-        self.assertEqual(machine, set(facade.PLATFORM_SEAMS))
+        # Stage WA1b: so does the WebAssembly pair, whose machine adds one
+        # module of its own, `host`: the imports the page or Node provides,
+        # which both halves of that backend call.
+        for cpu, board, extra in (("null", "null", set()), ("wasm", "web", {"host"})):
+            arch = facade.backend_modules(check_leaks.ROOT / f"kernel/src/arch/{cpu}/mod.rs")
+            machine = facade.backend_modules(check_leaks.ROOT / f"kernel/src/platform/{board}/mod.rs")
+            self.assertEqual(arch, set(facade.ARCH_SEAMS), cpu)
+            self.assertEqual(machine, set(facade.PLATFORM_SEAMS) | extra, board)
 
 
 class Verdict(unittest.TestCase):

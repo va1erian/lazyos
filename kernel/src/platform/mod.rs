@@ -9,9 +9,15 @@ mod pc;
 #[cfg(target_arch = "x86_64")]
 pub use self::pc::*;
 
+// The page that hosts a WebAssembly kernel (stage WA1b): Node or a browser.
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+pub use self::web::*;
+
 // Every other target: the `null` backend, which type-checks the neutral
 // kernel and runs nothing (stage A9, `tools/arch/check_targets.py`).
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "wasm32")))]
 mod null;
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "wasm32")))]
 pub use null::*;

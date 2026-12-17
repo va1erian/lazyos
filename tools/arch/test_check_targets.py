@@ -76,6 +76,8 @@ class Verdict(unittest.TestCase):
             line("kernel/src/fs/a.rs", 3, wide),  # the same place twice
             line("kernel/src/fs/a.rs", 4, wide.replace("u64", "i64")),
             line("kernel/src/arch/x86_64/b.rs", 1, wide),  # a backend
+            line("kernel/src/arch/wasm/aspace.rs", 2, wide),  # the WebAssembly one
+            line("kernel/src/platform/web/handoff.rs", 2, wide),
             line("libs/ext2fs/src/c.rs", 1, wide),  # not the kernel
             line("kernel/src/fs/a.rs", 9, "casting `usize` to `u32` may truncate the value"),
             line("kernel/src/fs/a.rs", 10, wide, code="clippy::cast_possible_wrap"),

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Type-check the neutral kernel for CPUs that have no backend yet.
+"""Type-check the neutral kernel for the CPUs other than x86-64.
 
-docs/arch-abstraction-plan.md, stage A9. The kernel builds one CPU backend
-and one machine, picked by `cfg(target_arch)`; on every target but x86-64
-that is the `null` pair (`kernel/src/arch/null/`, `kernel/src/platform/null/`),
-whose functions are `unimplemented!()`. `cargo check -p kernel` for such a
-target then proves the neutral kernel names no x86 item: no `x86_64` crate
+docs/arch-abstraction-plan.md, stages A9 and WA1b. The kernel builds one CPU
+backend and one machine, picked by `cfg(target_arch)`: on wasm32 that is the
+WebAssembly pair (`kernel/src/arch/wasm/`, `kernel/src/platform/web/`), on
+every other target but x86-64 the `null` pair (`kernel/src/arch/null/`,
+`kernel/src/platform/null/`), whose functions are `unimplemented!()`.
+`cargo check -p kernel` for such a target then proves the neutral kernel
+names no x86 item: no `x86_64` crate
 (a dependency only x86-64 builds), no `core::arch::x86_64`, no backend
 module the `null` backend lacks, no `usize` that must be 64 bits. That is
 what `check_leaks.py`, a line scanner, cannot see.
@@ -17,9 +19,10 @@ Checked, on `aarch64-unknown-none` and `wasm32-unknown-unknown`:
     lazyos-sys      the native syscall library (`raw/none.rs`)
 
 A check fails on an error, and on a warning in the kernel other than dead
-code: the `null` backend calls nothing (`arch/null/gates.rs` keeps the
-gates' callees alive), so the Linux personality's handlers, which only an
-ABI backend's syscall table names, are dead there and say so. Any other
+code: neither backend has a program to call the kernel yet
+(`arch/{null,wasm}/gates.rs` keep the gates' callees alive), so the Linux
+personality's handlers, which only an ABI backend's syscall table names,
+are dead there and say so. Any other
 warning (an unused import, an unused variable) is a `cfg` gap. The suite's
 build fails on errors only: the suite is linted on no target (its x86-64
 build has unused imports of its own), and what this proves of it is that
@@ -63,7 +66,14 @@ DEAD_CODE = re.compile(r"\bis never (?:used|read|constructed)\b|\bare never (?:u
 # A cast clippy says may truncate on a 32-bit target, and the trees that
 # are a backend rather than neutral code.
 WIDE_CAST = re.compile(r"casting `[iu]64` to `[iu]size`")
-BACKEND_TREES = ("kernel/src/arch/x86_64/", "kernel/src/platform/pc/", "kernel/src/arch/null/", "kernel/src/platform/null/")
+BACKEND_TREES = (
+    "kernel/src/arch/x86_64/",
+    "kernel/src/platform/pc/",
+    "kernel/src/arch/null/",
+    "kernel/src/platform/null/",
+    "kernel/src/arch/wasm/",
+    "kernel/src/platform/web/",
+)
 DIAGNOSTIC = re.compile(r"^(?P<file>[^\s:][^:]*):\d+:\d+: (?P<level>error|warning)(?:\[\w+\])?: (?P<text>.*)$")
 
 

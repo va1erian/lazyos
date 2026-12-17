@@ -62,10 +62,17 @@ ROOT = Path(__file__).resolve().parents[2]
 # Names no other kernel item uses, so a bare call after a `use`, a glob or
 # an alias (`use crate::arch::aspace as backend`) is a hit as well.
 USERCOPY = r"(?:load_user|store_user|copy_user_in|copy_user_out|borrow_user(?:_mut)?)"
-# Who may name them: `user_ptr`, which calls them, and the `null` backend
-# (stage A9), which defines them as every backend does (the x86-64 one is
-# under `x86_64/`, which no rule scans).
-USERCOPY_OWNERS = frozenset({"kernel/src/user_ptr.rs", "kernel/src/arch/null/aspace.rs"})
+# Who may name them: `user_ptr`, which calls them, and the `null` (stage
+# A9) and WebAssembly (stage WA1b) backends, which define them as every
+# backend does (the x86-64 one is under `x86_64/`, which no rule scans).
+USERCOPY_OWNERS = frozenset(
+    {
+        "kernel/src/user_ptr.rs",
+        "kernel/src/arch/null/aspace.rs",
+        "kernel/src/arch/wasm/aspace.rs",
+        "kernel/src/arch/wasm/aspace/copy.rs",
+    }
+)
 REGISTERS = (
     "rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|rflags|eflags|r8|r9|r1[0-5]|cr2|cr3|cr4|fs_base|gs_base"
 )
