@@ -42,6 +42,16 @@ impl UserBuf {
         let slot = Self::claim()?;
         let base = Self::AREA + slot * Self::SLOT;
         let table = mem::active_space();
+        // A page already there belongs to someone else (a case that leaked
+        // one, a test task's mmap): refuse the slot rather than map over it,
+        // so the cleanup below only ever tears down this call's own pages.
+        if let Some(va) = (base..base + span)
+            .step_by(PAGE_SIZE as usize)
+            .find(|&va| crate::tests::leaves::leaf_at(table, va).is_some())
+        {
+            Self::release(slot);
+            return Err(format!("user buffer slot {slot} already maps {va:#x}"));
+        }
         if let Err(error) = process::map_range(table, base, base + span) {
             // Pages mapped before the failure have no VMA yet.
             mem::unmap_range(table, base, base + span);

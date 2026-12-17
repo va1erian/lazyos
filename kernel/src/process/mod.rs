@@ -427,6 +427,8 @@ pub fn map_range_kind(
             va,
             mem::user_leaf(phys, prot, mem::aspace::Kind::Anon),
         ) {
+            // The frame was never mapped, so nothing else holds it.
+            mem::free_frame(phys);
             return Err(loader::MAP_PAGE_FAILED);
         }
         pages.push((va, phys.as_u64()));

@@ -1308,8 +1308,9 @@ harness, the S6 soak's scale and the front ends are WA1b.
   gone and the count was the whole of it: the neutral cases read a mapping
   through `tests::leaves` (`leaf_at`, `frame_of`, over `arch::aspace::leaf`)
   and test the `Leaf`'s `prot`, `kind`, `frame` and `cache` where they
-  tested x86 entry bits; the x86 decode is one to one, so they check what
-  they did. What is x86's own moved or is gated per case and still runs in
+  tested x86 entry bits. The decode is not one to one (a lone PCD reads
+  as uncached, SHARED outranks COW), but it is for every entry
+  `entry::encode` writes, the only writer, so they check what they did. What is x86's own moved or is gated per case and still runs in
   the same order: the table hierarchy above a leaf (issue #853,
   `tests::x86::table_parents` and the file map's `parents` case), the
   stale-TLB control's store probe, the x86 walk in `execmem_wx_cycle`, and
