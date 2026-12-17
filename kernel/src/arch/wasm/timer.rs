@@ -29,7 +29,9 @@ pub fn deadline_available() -> bool {
 #[inline(always)]
 pub unsafe fn end_of_tick() {}
 
-/// A tick is never latched before a mask here.
+/// Never: no controller accepts a tick that a mask then strands (the
+/// APIC case `schedule::decide` drops). A tick that comes due while masked
+/// is owed through `time::LATCHED` instead, and is a real one.
 #[inline(always)]
 pub fn stale_tick() -> bool {
     false

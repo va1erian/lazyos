@@ -162,7 +162,7 @@ def write_report(payload: dict) -> Path:
     return report_md
 
 
-def trusted_gap(payload: dict) -> bool:
+def trusted_gap(payload: dict, filtered: bool) -> bool:
     """Whether this run found a trusted-pointer case the WebAssembly skip
     list does not hold (`tools/test/protocol.py`); say which, and note the
     listed cases that used no trusted pointer this time."""
@@ -180,7 +180,7 @@ def trusted_gap(payload: dict) -> bool:
     for name in stale:
         print(f"note: {name} used no trusted pointers here: if it never does, drop its "
               "`trusted` line from kernel/src/tests/wasm_skip.txt", file=sys.stderr)
-    dead = [] if os.environ.get("LAZYOS_TEST_FILTER") else dead_trusted(seen)
+    dead = [] if filtered else dead_trusted(seen)
     for name in dead:
         print(f"error: wasm_skip.txt lists {name} as `trusted`, and no such case ran",
               file=sys.stderr)
@@ -479,7 +479,7 @@ def main() -> int:
         return 1
     if failed:
         return 1
-    if args.wasm_skips and trusted_gap(payload):
+    if args.wasm_skips and trusted_gap(payload, bool(os.environ.get("LAZYOS_TEST_FILTER")) or args.no_build):
         return 1
     if payload["required_skipped"]:
         print(
