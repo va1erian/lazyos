@@ -9,7 +9,8 @@
 //! with `user:` so a log grep finds the whole report next to the existing
 //! `user: task N killed by ...` line.
 
-use crate::task::signal::{self, Disposition, UserContext, NSIG};
+use super::trap::UserContext;
+use crate::task::signal::{self, Disposition, NSIG};
 use crate::task::trace::{self, Event};
 
 /// Words of the user stack printed from `rsp` upward.

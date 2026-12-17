@@ -34,6 +34,11 @@ use crate::task::MAX_TASKS;
 
 /// Size in bytes of the legacy `FXSAVE` image, the start of every area.
 pub const LEGACY_SIZE: usize = 512;
+/// The smallest image a signal frame may hand back: the legacy part, which
+/// every image starts with.
+pub const MIN_IMAGE: usize = LEGACY_SIZE;
+/// The alignment an image in user memory needs (`XSAVE`'s).
+pub const IMAGE_ALIGN: usize = 64;
 /// Size in bytes of a full x87 + SSE + AVX `XSAVE` image.
 pub const AREA_SIZE: usize = cpu::XSAVE_AREA_SIZE;
 /// Offset of the `XSAVE` header (`XSTATE_BV` is its first word).
@@ -97,6 +102,20 @@ impl FpState {
         let features = self.xstate_bv() & cpu::xsave_mask();
         self.0[HEADER_OFFSET..EXTENDED_OFFSET].fill(0);
         self.set_xstate_bv(features);
+    }
+
+    /// Whether the two images restore the same registers (test kernels: the
+    /// contract suite's signal-frame round trip). The legacy area's last 48
+    /// bytes are the software's, which the CPU neither saves nor loads (a
+    /// Linux frame keeps its markers there), and without `XSAVE` nothing
+    /// after the legacy area is state.
+    #[cfg(lazyos_tests)]
+    pub fn same_state(&self, other: &FpState) -> bool {
+        /// Where the software-available bytes of the legacy area start.
+        const SOFTWARE_BYTES: usize = 464;
+        self.0[..SOFTWARE_BYTES] == other.0[..SOFTWARE_BYTES]
+            && (cpu::xsave_mask() == 0
+                || self.0[LEGACY_SIZE..state_size()] == other.0[LEGACY_SIZE..state_size()])
     }
 }
 

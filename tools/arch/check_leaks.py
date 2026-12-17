@@ -17,6 +17,9 @@ directories, is one of:
     corearch  core::arch::x86_64, core::arch::asm        CPU intrinsics
     asm       asm!(..), global_asm!(..), naked_asm!(..)  inline assembly
     backend   arch::x86_64::.., platform::pc::..         a backend's own path
+    facade    arch::msr, platform::pit, arch::{gdt, ..}  a backend module
+              reached through the facade (kernel only; facade.py lists the
+              seams it leaves alone)
     register  frame.rax, regs.rip, ctx.rflags, .cr3      x86 register fields
     page      !0xfff anywhere; 0xfff, << 12, 4096 or     a literal page size
               0x1000 on a line that names a page, an     in address arithmetic
@@ -26,6 +29,12 @@ and, in those files and in the build's own (`tools/`, `build_support/`,
 `build.rs`):
 
     triple    x86_64-unknown-none, qemu-system-x86_64    a target or tool name
+
+A personality's ABI backend (`kernel/src/process/<personality>/abi/<cpu>/`)
+holds that CPU's ABI (syscall numbers, structure and signal-frame layouts,
+register names in them) but not its instructions, so only `crate`,
+`corearch` and `asm` apply there; what it needs from the CPU comes through
+the `arch` facade.
 
 Not hits: a `1 << 12` flag or a `0xfff` field mask on a line that names no
 address, the build machine's own triple (`x86_64-pc-windows-msvc`),
@@ -45,9 +54,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import facade
+
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("leak_baseline.json")
 
+# Names no other kernel item uses, so a bare call after a `use`, a glob or
+# an alias (`use crate::arch::aspace as backend`) is a hit as well.
+USERCOPY = r"(?:load_user|store_user|copy_user_in|copy_user_out|borrow_user(?:_mut)?)"
+USERCOPY_OWNER = "kernel/src/user_ptr.rs"
 REGISTERS = (
     "rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|rflags|eflags|r8|r9|r1[0-5]|cr2|cr3|cr4|fs_base|gs_base"
 )
@@ -62,6 +77,9 @@ RUST_RULES = (
     # The raw page-table entry layout (bits, encode/decode) behind the
     # address-space seam: outside the backend, a leaf is `mem::aspace::Leaf`.
     ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b)"), None),
+    # The raw user-memory accessors behind S6: only `user_ptr`, which checks
+    # the range first, may call them (`USERCOPY_OWNER`).
+    ("usercopy", re.compile(r"(?<![\w])%s\b" % USERCOPY), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
     ("page", re.compile(r"(?i)!\s*0xfff\b"), None),
     ("page", re.compile(r"(?i)(?<![!\w])(?<!! )0xfff\b|(?<!\b1 )(?:<<|>>)\s*12\b"), ADDRESS_WORDS),
@@ -75,6 +93,9 @@ BUILD_TREES = ("tools/", "build_support/")
 BUILD_FILES = {"build.rs"}
 # Where the CPU and the board may be named.
 BACKEND_DIRS = ("/x86_64/", "/platform/pc/")
+# A personality's ABI backend: the CPU's ABI, never its instructions.
+ABI_DIR = re.compile(r"^kernel/src/process/[^/]+/abi/(?:x86_64|aarch64|riscv64)(?:/|\.rs$)")
+ABI_RULES = ("crate", "corearch", "asm", "backend", "usercopy")
 EXCLUDED_PARTS = ("vendor/", "/target/", "/examples/")
 EXEMPT = {
     "build_support/target.rs",
@@ -101,13 +122,16 @@ def tracked_files(root: Path) -> list[str]:
 
 
 def kind(path: str) -> str | None:
-    """`"rust"` for a scanned kernel, service or library source, `"build"`
-    for a scanned build file, `None` for everything else."""
+    """`"rust"` for a scanned kernel, service or library source, `"abi"` for
+    a personality's ABI backend, `"build"` for a scanned build file, `None`
+    for everything else."""
     if path in EXEMPT or path.startswith(EXEMPT_PREFIXES):
         return None
     if any(part in path for part in EXCLUDED_PARTS):
         return None
     if path.startswith(RUST_TREES) and path.endswith(".rs"):
+        if ABI_DIR.match(path):
+            return "abi"
         if any(part in f"/{path}" for part in BACKEND_DIRS) or path.endswith("/x86_64.rs"):
             return None
         return "rust"
@@ -127,20 +151,33 @@ def code_of(line: str, comment: str) -> str:
     return line if at < 0 else line[:at]
 
 
-def scan_text(text: str, file_kind: str, python: bool = False) -> list[tuple[int, str]]:
-    """`(line number, rule)` for every leak in one file's text."""
+def scan_text(
+    text: str, file_kind: str, python: bool = False, through_facade: bool = False
+) -> list[tuple[int, str]]:
+    """`(line number, rule)` for every leak in one file's text;
+    `through_facade` adds the `facade` rule (kernel sources)."""
     hits = []
     comment = "#" if python else "//"
+    scanner = facade.Scanner() if through_facade and file_kind in ("rust", "abi") else None
     for number, line in enumerate(text.splitlines(), 1):
-        if OPT_OUT in line:
-            continue
         code = code_of(line, comment)
+        if OPT_OUT in line:
+            # Opted out, but a `use` group it opens or closes still moves
+            # the facade scanner on.
+            if scanner is not None:
+                scanner.line(code)
+            continue
         if not code.strip():
             continue
-        hits.extend((number, "triple") for _ in TRIPLE.finditer(code))
+        if scanner is not None:
+            hits.extend((number, "facade") for _ in range(scanner.line(code)))
+        if file_kind != "abi":
+            hits.extend((number, "triple") for _ in TRIPLE.finditer(code))
         if file_kind == "build":
             continue
         for name, pattern, condition in RUST_RULES:
+            if file_kind == "abi" and name not in ABI_RULES:
+                continue
             if condition is not None and not condition.search(code):
                 continue
             hits.extend((number, name) for _ in pattern.finditer(code))
@@ -155,7 +192,14 @@ def scan(root: Path) -> dict[str, list[tuple[int, str]]]:
         if file_kind is None or not file.is_file():
             continue
         text = file.read_text(encoding="utf-8", errors="replace")
-        hits = scan_text(text, file_kind, python=path.endswith(".py"))
+        hits = scan_text(
+            text,
+            file_kind,
+            python=path.endswith(".py"),
+            through_facade=path.startswith("kernel/"),
+        )
+        if path == USERCOPY_OWNER:
+            hits = [hit for hit in hits if hit[1] != "usercopy"]
         if hits:
             result[path] = hits
     return result

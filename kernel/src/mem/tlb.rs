@@ -32,7 +32,7 @@ use crate::mem::PAGE_SIZE;
 /// entry left behind is a use-after-free that faults no one).
 pub const FLUSH_ALL_ABOVE: u64 = 64;
 
-/// Invalidate `[va, va + pages * 4096)` on this CPU alone.
+/// Invalidate `[va, va + pages * PAGE_SIZE)` on this CPU alone.
 fn flush_local(va: u64, pages: u64) {
     if pages > FLUSH_ALL_ABOVE {
         backend::flush_all();
@@ -51,7 +51,7 @@ fn flush_others(va: u64, pages: u64) {
     }
 }
 
-/// Invalidate `[va, va + pages * 4096)` on every CPU that may hold it:
+/// Invalidate `[va, va + pages * PAGE_SIZE)` on every CPU that may hold it:
 /// locally first (this CPU is certainly one of them), then the other online
 /// CPUs. With one CPU online this is exactly the local flush the kernel did
 /// before SMP work began. `pages` must be at least 1 (0 pages is the
@@ -119,7 +119,7 @@ impl Batch {
     /// Flush the noted span on the other CPUs; the batch is empty after.
     pub fn finish(&mut self) {
         if !self.is_clean() {
-            flush_others(self.lo, (self.hi - self.lo) / 4096);
+            flush_others(self.lo, (self.hi - self.lo) / PAGE_SIZE);
         }
         // Field by field: assigning a whole `Self` would run `drop` on the
         // old value while it still reads as pending.

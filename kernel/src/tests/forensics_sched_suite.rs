@@ -56,7 +56,7 @@ fn stuck_reports_a_runnable_kernel_task() -> Result<(), String> {
     let again = captured(|| stuck::sample_at_for_test(2200));
     check!(again.contains("SCHED:STUCK"), "no repeat after ten seconds");
     // It returns to user mode: forgotten.
-    task::harness::set_frame_cs(spinner, 0x23);
+    task::harness::set_frame_user_mode(spinner, true);
     stuck::sample_at_for_test(2300);
     check!(
         stuck::watched_for_test(spinner).is_none(),
@@ -75,7 +75,7 @@ fn stuck_is_keyed_by_the_syscall() -> Result<(), String> {
     task::harness_frames::set_preempted_in_irq(spinner, 0x40_1000);
     // A timer tick found it inside `fallocate`, entered at tick 900.
     set_task_syscall_for_test(spinner, Some((false, 285, 900)));
-    task::harness_frames::set_syscall_user_rip(spinner, 0x40_0123);
+    task::harness_frames::set_syscall_user_pc(spinner, 0x40_0123);
     stuck::sample_at_for_test(1000);
     check!(
         stuck::watched_for_test(spinner).is_some(),
@@ -187,7 +187,7 @@ fn soak_stuck_sampling_is_bounded() -> Result<(), String> {
         check!(lines <= 8, "round {round}: {lines} lines in one sample");
         if round % 40 == 39 {
             for &slot in &slots {
-                task::harness::set_frame_cs(slot, 0x23);
+                task::harness::set_frame_user_mode(slot, true);
             }
             stuck::sample_at_for_test(now + 1);
             for &slot in &slots {

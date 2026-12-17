@@ -288,7 +288,7 @@ unsafe fn frame_waits_for_file(
     let low = if kind == Kind::Linux {
         frame_base(top)
     } else {
-        harden::handler_frame_below(top, RED_ZONE + NATIVE_FRAME_SIZE)
+        native_frame_base(top)
     };
     let Some(low) = low else {
         return false;
@@ -330,7 +330,7 @@ unsafe fn enter_handler(
     trace::record_signal(slot, sig, trace::Via::TimerSweep, regs.pc(), regs.sp());
     let siginfo = kind == Kind::Linux && armed.flags & SA_SIGINFO != 0;
     let rest = siginfo.then_some((result.info, result.ucontext));
-    regs.enter_handler(result.pc, result.sp, sig as u64, rest);
+    regs.enter_handler(result.pc, result.sp, result.ret, sig as u64, rest);
     frame.set_user_context(&regs);
     None
 }

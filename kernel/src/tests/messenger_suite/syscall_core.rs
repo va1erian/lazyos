@@ -181,7 +181,7 @@ pub fn syscall_timeout() -> Result<(), String> {
     // A park no longer advances the clock (issue #338) and the suite runs
     // with the PIT masked by `cli`, so use a deadline that has already
     // arrived: the park's own scheduler entry expires it. (0 means "none".)
-    crate::arch::idt::TICKS.fetch_max(1, core::sync::atomic::Ordering::Relaxed);
+    crate::task::TICKS.fetch_max(1, core::sync::atomic::Ordering::Relaxed);
     let deadline = task::ticks();
     in_space(|| -> Result<(), String> {
         let (code, created) = syscall(OP_CREATE_PAIR, &MsgArgs::default());

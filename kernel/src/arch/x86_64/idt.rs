@@ -6,17 +6,12 @@ use crate::arch::gsgate::irq_gate;
 use crate::arch::trap::TrapFrame;
 use crate::mem::Resolve;
 use crate::platform::pic;
-use crate::task::signal::Exception;
 use alloc::boxed::Box;
 use core::arch::global_asm;
-use core::sync::atomic::AtomicU64;
 use x86_64::registers::control::Cr2;
 use x86_64::structures::idt::{
     InterruptDescriptorTable, InterruptStackFrameValue, PageFaultErrorCode,
 };
-
-/// Timer ticks since boot.
-pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
 mod faults;
 mod table;
@@ -270,10 +265,10 @@ extern "C" fn exception_dispatch(rsp: u64, vector: u64) -> u64 {
     let at = |base| unsafe { exception_frame(base, vector) };
     let frame = at(rsp);
     crate::sync::entry::fault_gate(
-        frame.segment(),
+        frame.user_mode(),
         frame.pc(),
-        || after_user_fault(frame.segment(), resolve_exception(frame, vector)),
-        |&resumed| at(resumed).segment(),
+        || after_user_fault(frame.user_mode(), resolve_exception(frame, vector)),
+        |&resumed| at(resumed).user_mode(),
     )
 }
 
@@ -297,21 +292,18 @@ unsafe fn exception_frame(base: u64, vector: u64) -> TrapFrame {
 /// handler when it has one and otherwise ends the process; a ring-0 fault
 /// halts with a diagnostic. Returns the frame pointer to resume.
 fn resolve_exception(frame: TrapFrame, vector: u64) -> u64 {
-    let (exception, fault, name) = match vector {
-        0 => (Exception::DivideError, Fault::DivideError, "divide error"),
-        6 => (
-            Exception::InvalidOpcode,
-            Fault::InvalidOpcode,
-            "invalid opcode",
-        ),
-        _ => (
-            Exception::GeneralProtection,
-            Fault::GeneralProtection,
-            "general protection fault",
-        ),
+    let fault = match vector {
+        0 => Fault::DivideError,
+        6 => Fault::InvalidOpcode,
+        _ => Fault::GeneralProtection,
     };
+    let name = fault.name();
     let rip = frame.pc();
-    if frame.user_mode() && crate::task::signal::deliver_exception(frame, exception) {
+    if frame.user_mode()
+        && fault.delivery(rip).is_some_and(|(sig, code, addr)| {
+            crate::task::signal::deliver_exception(frame, sig, code, addr)
+        })
+    {
         return frame.base();
     }
     crate::arch::fault::contain_frame(frame, fault, format_args!("rip {rip:#x}"));
@@ -336,19 +328,19 @@ extern "C" fn page_fault_dispatch(rsp: u64) -> u64 {
     let at = |base| unsafe { TrapFrame::with_error(base) };
     let frame = at(rsp);
     crate::sync::entry::fault_gate(
-        frame.segment(),
+        frame.user_mode(),
         frame.pc(),
-        || after_user_fault(frame.segment(), resolve_page_fault(rsp)),
-        |&resumed| at(resumed).segment(),
+        || after_user_fault(frame.user_mode(), resolve_page_fault(rsp)),
+        |&resumed| at(resumed).user_mode(),
     )
 }
 
-/// A fault from ring 3 was resolved and returns there: like a syscall or
-/// interrupt return, it places what its handling woke (`task::kick`). A
-/// ring-0 fault may hold any lock, so nothing is done for it. Returns
-/// `resumed` unchanged.
-fn after_user_fault(cs: u64, resumed: u64) -> u64 {
-    if crate::arch::fault::from_user(cs) {
+/// A fault from ring 3 (`user`) was resolved and returns there: like a
+/// syscall or interrupt return, it places what its handling woke
+/// (`task::kick`). A ring-0 fault may hold any lock, so nothing is done for
+/// it. Returns `resumed` unchanged.
+fn after_user_fault(user: bool, resumed: u64) -> u64 {
+    if user {
         crate::task::kick::flush_unlocked();
     }
     resumed
@@ -419,7 +411,7 @@ fn resolve_page_fault(rsp: u64) -> u64 {
         // there (a kernel-mode fault must never have its frame rewritten to
         // jump into user code); everything else is contained below.
         if crate::arch::fault::from_user(saved_cs)
-            && crate::task::signal::deliver_fault(frame, fault.as_u64(), raw_error)
+            && crate::task::signal::deliver_fault(frame, what)
         {
             return handled(Path::Signal);
         }

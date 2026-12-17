@@ -87,7 +87,7 @@ pub fn sigkill_with_a_thread_in_the_kernel() -> Result<(), String> {
     let thread = task::spawn_thread("blocked-thread", process::USER_STACK_TOP, 0, 0)
         .map_err(String::from)?;
     here(KERNEL_TASK);
-    let cs = task::harness::set_kernel_frame(thread).ok_or("no frame")?;
+    let was_user = task::harness::set_kernel_frame(thread).ok_or("no frame")?;
     queue.park(thread, None);
     check!(!childbell::arm(parent), "bell ready with a running child");
 
@@ -109,7 +109,7 @@ pub fn sigkill_with_a_thread_in_the_kernel() -> Result<(), String> {
     );
 
     queue.forget(thread);
-    task::harness::set_frame_cs(thread, cs);
+    task::harness::set_frame_user_mode(thread, was_user);
     check!(
         task::harness::resume_delivery(thread),
         "the thread was not ended"

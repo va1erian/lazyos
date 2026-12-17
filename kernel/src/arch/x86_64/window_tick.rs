@@ -19,7 +19,7 @@ extern "C" fn window_tick() {
     let boot = crate::arch::cpu::id() == 0;
     let periods = if boot {
         let periods = super::time::periods_since_last();
-        super::idt::TICKS.fetch_add(periods, Ordering::Relaxed);
+        crate::task::TICKS.fetch_add(periods, Ordering::Relaxed);
         periods
     } else {
         1

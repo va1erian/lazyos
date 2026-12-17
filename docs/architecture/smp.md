@@ -278,8 +278,9 @@ true once several run user tasks. `LAZYOS_SMP=1` (`cfg(lazyos_smp)`) builds
 it; without it every hook is an empty inline. The boot log says which:
 `HW:SMP:ENTRY_LOCK=true|false`.
 
-The rules, applied by every gate through `entry::enter(cs)` (the
-interrupted `CS`) and `entry::leave(cs)` (the resumed one):
+The rules, applied by every gate through `entry::enter(user, pc)` (whether
+the interrupted frame is ring 3's) and `entry::leave(user)` (the same for
+the resumed one):
 
 | Event | This CPU | Effect |
 |---|---|---|

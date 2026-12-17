@@ -3,6 +3,22 @@
 //! a translation soak, and stop/continue.
 
 use super::*;
+use crate::arch::psabi;
+use crate::process::linux::abi;
+
+/// Whether `sp` is where a function's first instruction finds its stack:
+/// `psabi::CALL_BIAS` past a `psabi::STACK_ALIGN` boundary.
+fn call_aligned(sp: u64) -> bool {
+    (sp + psabi::CALL_BIAS) % psabi::STACK_ALIGN == 0
+}
+
+/// The Linux `sigset_t` the frame at `frame` restores, read through the
+/// ABI backend.
+fn frame_sigmask(frame: u64) -> Result<u64, String> {
+    abi::decode(frame)
+        .map(|(_, mask)| mask)
+        .ok_or_else(|| String::from("frame unreadable"))
+}
 
 /// The Linux `rt_sigframe` layout round-trips: the handler's `pretcode`,
 /// `siginfo_t` and `ucontext_t` read back as written, and the native frame
@@ -11,26 +27,10 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserContext {
-        r15: 0x1515,
-        r14: 0x1414,
-        r13: 0x1313,
-        r12: 0x1212,
-        r11: 0x1111,
-        r10: 0x1010,
-        r9: 0x0909,
-        r8: 0x0808,
-        rbp: 0xb0b0,
-        rdi: 0xd1d1,
-        rsi: 0x5151,
-        rdx: 0xd2d2,
-        rcx: 0xc0c0,
-        rbx: 0xb0b1,
-        rax: 0xa0a0,
-        rip: 0x0040_1000,
-        rsp: top - 0x80,
-        rflags: 0x202,
-    };
+    let mut regs = crate::arch::trap::UserContext::pattern(0x1000);
+    regs.set_pc(0x0040_1000);
+    regs.set_sp(top - 0x80);
+    regs.set_flags(0x202);
     // Both masks are in kernel bit order when building the frame.
     let sa_mask = 1u64 << signal::SIGUSR2;
     let saved_mask = (1u64 << signal::SIGUSR1) | (1u64 << signal::SIGTERM);
@@ -47,49 +47,43 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
         &info,
     )
     .ok_or("frame does not fit the stack")?;
-    check!(result.pc == 0x0040_2000, "handler rip is {:#x}", result.pc);
-    // The handler is entered as if by `call`: `rsp + 8` is 16-byte aligned.
+    check!(result.pc == 0x0040_2000, "handler pc is {:#x}", result.pc);
     check!(
-        result.sp % 16 == 8,
-        "handler entry rsp {:#x} is not call-aligned",
+        result.ret == 0x0040_3000,
+        "handler returns to {:#x}",
+        result.ret
+    );
+    // The handler is entered as if by `call`.
+    check!(
+        call_aligned(result.sp),
+        "handler entry sp {:#x} is not call-aligned",
         result.sp
     );
-    let pretcode = unsafe { core::ptr::read_volatile(result.sp as *const u64) };
-    check!(pretcode == 0x0040_3000, "pretcode is {pretcode:#x}");
     let signo = unsafe { core::ptr::read_volatile(result.info as *const i32) };
     check!(signo == signal::SIGSEGV as i32, "siginfo signo is {signo}");
     // The frame itself carries the masks in Linux `sigset_t` bit order.
-    // Safety: `build_linux_frame` just wrote `uc_sigmask` on this stack.
-    let raw = unsafe {
-        core::ptr::read_volatile(
-            (result.sp + crate::process::linux::abi::lf::UC_SIGMASK) as *const u64,
-        )
-    };
+    let raw = frame_sigmask(result.sp)?;
     check!(
         raw == signal::kernel_to_linux_sigset(saved_mask),
         "uc_sigmask is {raw:#x}, expected {:#x}",
         signal::kernel_to_linux_sigset(saved_mask)
     );
-    // Safety: same frame, just written, at a fixed `sigcontext` offset.
-    let raw_old = unsafe {
-        core::ptr::read_volatile(
-            (result.sp
-                + crate::process::linux::abi::lf::MCONTEXT
-                + crate::process::linux::abi::lf::OLDMASK) as *const u64,
-        )
-    };
-    check!(
-        raw_old == signal::kernel_to_linux_sigset(sa_mask),
-        "sigcontext.oldmask is {raw_old:#x}, expected {:#x}",
-        signal::kernel_to_linux_sigset(sa_mask)
-    );
-    let (restored, mask) = signal::harden::parse_frame(result.sp + 8).ok_or("frame unreadable")?;
+    // What only this CPU's frame has: `pretcode` (the restorer, popped by
+    // the handler's `ret`) and the handler's own mask in `sigcontext`.
+    #[cfg(target_arch = "x86_64")]
+    crate::tests::x86::signal_frame::check_layout(
+        result.sp,
+        0x0040_3000,
+        signal::kernel_to_linux_sigset(sa_mask),
+    )?;
+    let (restored, mask) = signal::harden::parse_frame(result.sp + abi::SIGRETURN_SP_OFFSET)
+        .ok_or("frame unreadable")?;
     check!(mask == saved_mask, "saved mask is {mask:#x}");
     check!(restored == regs, "restored registers differ: {restored:?}");
 
     // Whatever the alignment of the stack top (an `rsp` or a `sigaltstack`
-    // end), both handlers are entered with `rsp + 8` 16-aligned: Rust's
-    // SIGSEGV handler died of `#GP` on its first `movaps` before this held.
+    // end), both handlers are entered call-aligned: Rust's SIGSEGV handler
+    // died of `#GP` on its first `movaps` before this held.
     for skew in 0..16u64 {
         let skewed = top - 64 - skew;
         let linux = signal::build_linux_frame(
@@ -107,8 +101,8 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
         let native = signal::build_native_frame(skewed, &regs, signal::SIGTERM)
             .ok_or("skewed native frame does not fit")?;
         check!(
-            linux.sp % 16 == 8 && native.sp % 16 == 8,
-            "top {skewed:#x}: handler rsp {:#x} / native {:#x} not call-aligned",
+            call_aligned(linux.sp) && call_aligned(native.sp),
+            "top {skewed:#x}: handler sp {:#x} / native {:#x} not call-aligned",
             linux.sp,
             native.sp
         );
@@ -121,6 +115,12 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
         "native frame signal is {native_sig}"
     );
     check!(native_regs == regs, "native frame lost registers");
+    check!(
+        native.ret == regs.pc(),
+        "a native handler returns to {:#x}, not the interrupted {:#x}",
+        native.ret,
+        regs.pc()
+    );
     signal::harness::reset();
     Ok(())
 }
@@ -360,7 +360,7 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
     // The frame boundary round-trips the same masks without drift.
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserContext::default();
+    let regs = crate::arch::trap::UserContext::default();
     let info = SigInfo::user(0, signal::SI_USER);
     for round in 0..4096u32 {
         seed = seed
@@ -379,13 +379,9 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
             &info,
         )
         .ok_or("frame does not fit the stack")?;
-        let (_, parsed) = signal::harden::parse_frame(result.sp + 8).ok_or("frame unreadable")?;
-        // Safety: `build_linux_frame` just wrote `uc_sigmask` on this stack.
-        let raw = unsafe {
-            core::ptr::read_volatile(
-                (result.sp + crate::process::linux::abi::lf::UC_SIGMASK) as *const u64,
-            )
-        };
+        let (_, parsed) = signal::harden::parse_frame(result.sp + abi::SIGRETURN_SP_OFFSET)
+            .ok_or("frame unreadable")?;
+        let raw = frame_sigmask(result.sp)?;
         if parsed != saved || raw != signal::kernel_to_linux_sigset(saved) {
             return Err(format!(
                 "frame round {round}: saved {saved:#018x}, parsed {parsed:#018x}, uc_sigmask {raw:#018x}"

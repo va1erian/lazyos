@@ -2,7 +2,7 @@
 //! name error, and lease expiry / owner-death release.
 
 use super::*;
-use crate::arch::idt::TICKS;
+use crate::task::TICKS;
 use core::sync::atomic::Ordering;
 
 /// Register/resolve round-trips a name and, more importantly, duplicates

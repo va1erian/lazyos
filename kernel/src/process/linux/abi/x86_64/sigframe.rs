@@ -14,17 +14,14 @@ use crate::user_ptr;
 /// Bytes reserved for the frame on the user stack: `pretcode` (8) +
 /// `ucontext_t` (304) + `siginfo_t` (128), rounded up with slack.
 pub(crate) const FRAME_SIZE: u64 = 512;
-/// The x86-64 System V red zone, which the interrupted code may be using
-/// below its `rsp`. The native personality's frame leaves it too.
-pub(crate) const RED_ZONE: u64 = 128;
 /// How far past the frame's base `rsp` is when the restorer issues
 /// `rt_sigreturn`: its `ret` popped `pretcode`.
 pub(crate) const SIGRETURN_SP_OFFSET: u64 = 8;
-/// `MINSIGSTKSZ`: the smallest alternate stack `sigaltstack` accepts.
-pub(crate) const MINSIGSTKSZ: u64 = 2048;
 
 /// Offsets inside the frame. `mcontext` is the kernel `struct sigcontext`
-/// musl also uses (`mcontext_t`).
+/// musl also uses (`mcontext_t`). Private to this backend: only a test
+/// kernel re-exports it, for the x86-64 suites (`tests/x86_64/`); neutral
+/// code reads a frame through [`decode`] and [`fpstate_pointer`].
 pub(crate) mod lf {
     // ucontext_t starts after `pretcode`.
     pub const UC_FLAGS: u64 = 8;
@@ -129,11 +126,11 @@ pub(crate) fn encode(
     write_u64(mc + lf::RSP, regs.rsp);
     write_u64(mc + lf::RIP, regs.rip);
     write_u64(mc + lf::EFLAGS, regs.rflags);
-    let selectors = crate::arch::gdt::selectors();
-    write_u16(mc + lf::CS, selectors.user_code);
+    let (code, stack) = crate::arch::trap::user_selectors();
+    write_u16(mc + lf::CS, code);
     write_u16(mc + lf::GS, 0);
     write_u16(mc + lf::FS, 0);
-    write_u16(mc + lf::SS, selectors.user_data);
+    write_u16(mc + lf::SS, stack);
     write_u64(mc + lf::ERR, 0);
     write_u64(mc + lf::TRAPNO, 0);
     write_u64(mc + lf::OLDMASK, oldmask);

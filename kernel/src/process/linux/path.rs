@@ -16,6 +16,7 @@ use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Meta};
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
+use super::abi::O_DIRECTORY;
 use super::cwd::user_path;
 use super::errno::{err, fs_err, EEXIST, EISDIR, ENOENT, ENOTDIR, EPERM, EROFS};
 use super::fd::{file_meta, open_device_fd, open_snapshot};
@@ -25,12 +26,11 @@ use super::vfsfd::open_vfs_fd;
 /// `openat(2)` access mode mask.
 const O_ACCMODE: u64 = 0o3;
 const O_WRONLY: u64 = 0o1;
-/// `openat(2)` flag bits (Linux x86_64 values).
+/// `openat(2)` flag bits with the generic values (`O_DIRECTORY` is the CPU's).
 const O_CREAT: u64 = 0o100;
 const O_EXCL: u64 = 0o200;
 const O_TRUNC: u64 = 0o1000;
 const O_APPEND: u64 = 0o2000;
-const O_DIRECTORY: u64 = 0o200000;
 
 /// How an `open` asked to use the file: the access mode plus `O_APPEND`.
 #[derive(Clone, Copy)]

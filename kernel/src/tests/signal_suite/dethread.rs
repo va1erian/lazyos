@@ -68,7 +68,7 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
     let (leader, threads) = process_of(parent, 3)?;
     let (user, parked, running) = (threads[0], threads[1], threads[2]);
     let aspace = task::harness::aspace(leader).ok_or("no address space")?;
-    let parked_cs = task::harness::set_kernel_frame(parked).ok_or("no frame")?;
+    let parked_user = task::harness::set_kernel_frame(parked).ok_or("no frame")?;
     QUEUE.park(parked, None);
     task::harness::set_kernel_frame(running).ok_or("no frame")?;
     reset_notifications();
@@ -127,7 +127,7 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
     check!(forked.is_err(), "a thread being killed forked {forked:?}");
 
     // The parked thread is back at a user frame: the sweep ends it alone.
-    task::harness::set_frame_cs(parked, parked_cs);
+    task::harness::set_frame_user_mode(parked, parked_user);
     check!(
         task::harness::resume_delivery(parked),
         "the sweep did not end the parked victim"

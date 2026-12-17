@@ -148,3 +148,17 @@ pub fn set_user_entry(pc: u64, sp: u64) {
     context.rflags = ENTRY_FLAGS;
     percpu::set_user_context(context);
 }
+
+/// Test builds: put `pc` where the `syscall` entry leaves the user pc
+/// (`rip`, 24 bytes below the top) on the kernel stack ending at
+/// `kstack_top`, as a task parked inside a syscall has it.
+///
+/// # Safety
+/// The top of that stack must be memory nobody reads or runs on meanwhile.
+#[cfg(lazyos_tests)]
+pub unsafe fn set_parked_user_pc(kstack_top: u64, pc: u64) {
+    let at = kstack_top - core::mem::size_of::<SyscallFrame>() as u64
+        + core::mem::offset_of!(SyscallFrame, rip) as u64;
+    // SAFETY: the caller's contract.
+    unsafe { core::ptr::write_volatile(at as *mut u64, pc) };
+}

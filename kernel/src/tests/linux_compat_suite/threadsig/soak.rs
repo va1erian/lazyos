@@ -54,7 +54,7 @@ pub fn threadsig_soak() -> Result<(), String> {
                     g.thread_pending()
                 );
                 match sleeping_cs {
-                    Some(cs) => {
+                    Some(was_user) => {
                         // Woken for its own signal only, then back to user mode.
                         let woke = task::harness::take_wake_reason(target);
                         check!(
@@ -62,7 +62,7 @@ pub fn threadsig_soak() -> Result<(), String> {
                             "round {round}: the target slept through its signal: {woke:?}"
                         );
                         check!(is_blocked(bystander), "round {round}: the bystander woke");
-                        task::harness::set_frame_cs(target, cs);
+                        task::harness::set_frame_user_mode(target, was_user);
                         check!(
                             !g.resume(target),
                             "round {round}: resuming ended the thread"

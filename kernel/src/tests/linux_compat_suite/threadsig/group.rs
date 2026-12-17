@@ -106,8 +106,12 @@ impl Group {
     pub(super) fn fault(&self, slot: usize, addr: u64) -> Result<bool, String> {
         task::harness::switch_current(slot);
         let frame = task::harness::frame_base(slot).ok_or("no frame")?;
+        let fault = crate::mem::aspace::Fault {
+            addr,
+            ..crate::mem::aspace::Fault::NONE
+        };
         // SAFETY: a frame the suite built or parked for this test.
-        Ok(self.in_space(|| signal::deliver_fault(unsafe { signal::saved_frame(frame) }, addr, 0)))
+        Ok(self.in_space(|| signal::deliver_fault(unsafe { signal::saved_frame(frame) }, fault)))
     }
 
     /// The thread-directed signals pending on any member.

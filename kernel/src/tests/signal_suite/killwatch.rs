@@ -11,13 +11,13 @@ use crate::task::wait::WaitQueue;
 use alloc::string::String;
 
 /// A native child of the kernel task whose saved frame looks like a thread
-/// that yielded inside a syscall. Returns the slot and the user `CS` its
-/// frame had.
-fn kernel_child() -> Result<(usize, u64), String> {
+/// that yielded inside a syscall. Returns the slot and whether its frame was
+/// a user one.
+fn kernel_child() -> Result<(usize, bool), String> {
     let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
     task::harness::set_kind(slot, task::Kind::Native);
-    let cs = task::harness::set_kernel_frame(slot).ok_or("the child has no frame")?;
-    Ok((slot, cs))
+    let was_user = task::harness::set_kernel_frame(slot).ok_or("the child has no frame")?;
+    Ok((slot, was_user))
 }
 
 /// Lines the trace sink would have written.
@@ -43,7 +43,7 @@ fn slow_lines() -> Vec<String> {
 /// `SIGKILL`, and for no other process nor the kernel task.
 pub fn fatal_pending_follows_the_kill() -> Result<(), String> {
     fresh()?;
-    let (victim, cs) = kernel_child()?;
+    let (victim, was_user) = kernel_child()?;
     let (bystander, _) = kernel_child()?;
     // A thread of the victim's process, made before the kill.
     task::harness::switch_current(victim);
@@ -81,7 +81,7 @@ pub fn fatal_pending_follows_the_kill() -> Result<(), String> {
     let late = task::spawn_thread("killwatch-late", process::USER_STACK_TOP, 0, 0);
     check!(late.is_err(), "a killed process made thread {late:?}");
     task::harness::switch_current(task::KERNEL_TASK);
-    task::harness::set_frame_cs(victim, cs);
+    task::harness::set_frame_user_mode(victim, was_user);
     check!(
         task::harness::resume_delivery(victim),
         "the killed task was not ended"
@@ -103,12 +103,12 @@ pub fn kill_slow_line_names_the_stuck_thread() -> Result<(), String> {
     crate::trace::capture::set(capture);
     let result = (|| -> Result<(), String> {
         let now = crate::arch::time::monotonic_ns();
-        let (stuck, cs) = kernel_child()?;
-        let (quick, quick_cs) = kernel_child()?;
+        let (stuck, was_user) = kernel_child()?;
+        let (quick, quick_user) = kernel_child()?;
         send(stuck, signal::SIGKILL)?;
         send(quick, signal::SIGKILL)?;
         // `quick` unwinds at once.
-        task::harness::set_frame_cs(quick, quick_cs);
+        task::harness::set_frame_user_mode(quick, quick_user);
         check!(task::harness::resume_delivery(quick), "quick was not ended");
         check!(
             killwatch::check(now + killwatch::SLOW_NS / 2) == 0,
@@ -139,7 +139,7 @@ pub fn kill_slow_line_names_the_stuck_thread() -> Result<(), String> {
             "the same kill was reported twice"
         );
         // It finally leaves the kernel.
-        task::harness::set_frame_cs(stuck, cs);
+        task::harness::set_frame_user_mode(stuck, was_user);
         check!(task::harness::resume_delivery(stuck), "stuck was not ended");
         while task::reap_child().is_some() {}
         check!(
@@ -166,9 +166,9 @@ pub fn kill_slow_zombie_budget_and_exec() -> Result<(), String> {
     let later = now + 2 * killwatch::SLOW_NS;
 
     // A zombie: killed, finished, never reaped.
-    let (zombie, zombie_cs) = kernel_child()?;
+    let (zombie, zombie_user) = kernel_child()?;
     send(zombie, signal::SIGKILL)?;
-    task::harness::set_frame_cs(zombie, zombie_cs);
+    task::harness::set_frame_user_mode(zombie, zombie_user);
     check!(task::harness::resume_delivery(zombie), "zombie not ended");
     check!(killwatch::due(later) == 1, "the zombie is not due");
     check!(killwatch::check(later) == 0, "a zombie was reported");
@@ -216,7 +216,7 @@ pub fn soak_kill_every_state() -> Result<(), String> {
     let before = crate::mem::frame_stats().live();
     for round in 0..1000u32 {
         let fail = |what: &str| format!("round {round}: {what}");
-        let (leader, cs) = kernel_child()?;
+        let (leader, was_user) = kernel_child()?;
         match round % 5 {
             // Runnable in the kernel: it must see the kill, then unwinds.
             0 => {
@@ -248,7 +248,7 @@ pub fn soak_kill_every_state() -> Result<(), String> {
             }
             // In user mode: ended at the send.
             2 => {
-                task::harness::set_frame_cs(leader, cs);
+                task::harness::set_frame_user_mode(leader, was_user);
                 send(leader, signal::SIGKILL)?;
                 check!(
                     task::harness::state(leader) == Some(TaskState::Done),
@@ -275,7 +275,7 @@ pub fn soak_kill_every_state() -> Result<(), String> {
             }
             // The leader exited before the kill; a thread still runs.
             _ => {
-                task::harness::set_frame_cs(leader, cs);
+                task::harness::set_frame_user_mode(leader, was_user);
                 task::harness::switch_current(leader);
                 let thread = task::spawn_thread("killwatch-c", process::USER_STACK_TOP, 0, 0)
                     .map_err(String::from)?;
@@ -295,7 +295,7 @@ pub fn soak_kill_every_state() -> Result<(), String> {
             }
         }
         if round % 5 != 4 {
-            task::harness::set_frame_cs(leader, cs);
+            task::harness::set_frame_user_mode(leader, was_user);
             if task::harness::state(leader) != Some(TaskState::Done) {
                 check!(
                     task::harness::resume_delivery(leader),

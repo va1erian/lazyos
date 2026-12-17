@@ -211,10 +211,16 @@ fn tell_parent_again(slot: usize) {
     wait::CHILD_EXIT.notify_all();
 }
 
+/// Timer periods since boot (100 Hz), advanced by the boot CPU's tick
+/// ([`tick_prologue`] and the interrupt window's tick); [`super::ticks`]
+/// reads it.
+pub static TICKS: AtomicU64 = AtomicU64::new(0);
+
 /// A tick's machine-wide work, before the task table is locked; returns the
 /// periods it stands for. Only the boot CPU's tick (the PIT or its APIC
 /// timer) is the clock: it catches up lost periods (issue #344), advances
-/// `TICKS`, drains the i8042 and runs the device bottom half (devices
+/// `TICKS`, polls the machine (`platform::tick_poll`: the PC drains the
+/// i8042) and runs the device bottom half (devices
 /// interrupt the boot CPU). An AP's tick (its own APIC timer, S8.3c) is
 /// one period of scheduling and accounting for that CPU, nothing more.
 fn tick_prologue(boot_cpu: bool, quiet: bool) -> u64 {
@@ -224,18 +230,16 @@ fn tick_prologue(boot_cpu: bool, quiet: bool) -> u64 {
         1
     };
     if boot_cpu {
-        crate::arch::idt::TICKS.fetch_add(periods, Ordering::Relaxed);
+        TICKS.fetch_add(periods, Ordering::Relaxed);
     }
     // SAFETY: a tick entry comes only from `timer_isr`, i.e. we are in the
     // tick handler (PIT IRQ0 or a local APIC timer) and it is in service.
     unsafe { crate::arch::timer::end_of_tick() };
     if boot_cpu {
-        // Decode i8042 bytes a long syscall collected (`input::ps2`) even
-        // if the controller has no IRQ1 pending for them any more. Before
-        // the task table lock: the keyboard path takes it.
-        // Collected unmarked: decoded right here, not at a syscall return.
-        crate::input::ps2::collect();
-        crate::input::ps2::dispatch();
+        // The machine's input a long syscall left behind (on the PC, the
+        // i8042's bytes). Before the task table lock: the keyboard path
+        // takes it.
+        crate::platform::tick_poll();
         // Device interrupts raised while this tick's target held a lock
         // wait no longer than one tick that lands in user code or a nap
         // (P1.2).

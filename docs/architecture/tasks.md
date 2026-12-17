@@ -53,8 +53,9 @@ ISR that performs context switches.
   sweep killed, at the next `reclaim_pending`. A shell reading a `$(...)`
   substitution reaps the writer only after the pipe's end-of-file, so a
   zombie that kept its write end hung it.
-- Per task: `aspace` (the `AddressSpace` handle), `kstack_top`/`rsp`, `class`/`weight`/`pass`, `cpu_ticks`,
-  `parent`/`pgid`/`sid`, `heap_break`, `fs_base`, `fds` (an `FdTable`), `output`, `input`.
+- Per task: `aspace` (the `AddressSpace` handle), `kstack_top`/`frame` (the saved frame the switch resumes),
+  `class`/`weight`/`pass`, `cpu_ticks`, `parent`/`pgid`/`sid`, `heap_break`, `tls` (the user thread pointer,
+  `arch::tls`), `fds` (an `FdTable`), `output`, `input`.
 
 **Scheduling** (issue #58)
 
@@ -390,8 +391,9 @@ to the push count is caught by `ENTRY_PUSHED_QWORDS`' test. The call is to
 `linux_dispatch_gate`, which takes the entry lock before `linux_dispatch`.
 
 **The entry lock (`LAZYOS_SMP=1`).** Each stub's Rust callee brackets its
-work with `sync::entry::enter(cs)` and `leave(cs)`: the interrupted frame's
-`CS`, then the resumed frame's (for the scheduler gates and the exception
+work with `sync::entry::enter(user, pc)` and `leave(user)`: whether the
+interrupted frame is ring 3's (`TrapFrame::user_mode()`), then the same for
+the resumed frame (for the scheduler gates and the exception
 stubs, the frame the returned `rsp` names). A new stub must do the same, or
 be window-safe and say so ([`smp.md`](smp.md), "The entry lock").
 

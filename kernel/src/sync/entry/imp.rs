@@ -138,23 +138,22 @@ pub fn boot_hold() {
     acquire();
 }
 
-/// See the parent module: a ring-3 entry takes the hold, a ring-0 entry
-/// inherits it. `rip` (the interrupted instruction) only names the site of
-/// a broken rule.
+/// See the parent module: an entry from user mode takes the hold, a kernel
+/// entry inherits it. `pc` (the interrupted instruction) only names the
+/// site of a broken rule.
 #[track_caller]
-pub fn enter(cs: u64, rip: u64) {
-    let user = crate::arch::fault::from_user(cs);
+pub fn enter(user: bool, pc: u64) {
     match (user, held_here()) {
         (true, false) => acquire(),
         (false, true) => {}
         (true, true) => {
-            panic!("entry lock: a ring-3 entry (rip {rip:#x}) found this CPU holding it")
+            panic!("entry lock: a ring-3 entry (rip {pc:#x}) found this CPU holding it")
         }
         // The one ring-0 context that runs unheld: a halt in `halt`. The
         // first gate to interrupt it takes the lock for it.
         (false, false) if take_halt_mark() => acquire(),
         (false, false) => panic!(
-            "entry lock: a ring-0 entry (rip {rip:#x}, CPU{}) found this CPU not holding it",
+            "entry lock: a ring-0 entry (rip {pc:#x}, CPU{}) found this CPU not holding it",
             me() - 1
         ),
     }
@@ -177,11 +176,11 @@ pub enum FaultEntry {
 /// or kernel code that ran unheld, which [`unheld_fault_resolved`] reports
 /// once the handler returns.
 #[track_caller]
-pub fn enter_fault(cs: u64, rip: u64) -> FaultEntry {
-    if !crate::arch::fault::from_user(cs) && !held_here() && !halting_here() {
+pub fn enter_fault(user: bool, pc: u64) -> FaultEntry {
+    if !user && !held_here() && !halting_here() {
         return FaultEntry::Unheld;
     }
-    enter(cs, rip);
+    enter(user, pc);
     FaultEntry::Held
 }
 
@@ -260,28 +259,28 @@ pub fn halt_while(keep_halting: impl Fn() -> bool) {
     cpu.entry_halt.store(false, Ordering::Relaxed);
 }
 
-/// See the parent module: a resume of ring 3 releases the hold.
+/// See the parent module: a resume of user mode releases the hold.
 #[track_caller]
-pub fn leave(cs: u64) {
+pub fn leave(user: bool) {
     if !held_here() {
         panic!("entry lock: a gate is leaving without the hold");
     }
-    if crate::arch::fault::from_user(cs) {
+    if user {
         release();
     }
 }
 
-/// The Linux `syscall` entry: always from ring 3 (the user RIP is in the
+/// The Linux `syscall` entry: always from user mode (the user pc is in the
 /// per-CPU context, not needed here).
 #[track_caller]
 pub fn enter_user() {
-    enter(3, 0);
+    enter(true, 0);
 }
 
-/// The Linux `syscall` return: always to ring 3.
+/// The Linux `syscall` return: always to user mode.
 #[track_caller]
 pub fn leave_user() {
-    leave(3);
+    leave(true);
 }
 
 /// Acquisitions that waited for another CPU since boot, and the longest

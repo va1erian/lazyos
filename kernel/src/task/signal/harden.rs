@@ -11,6 +11,8 @@
 //! caller force-terminates the task with `SIGSEGV`, as Linux does when it
 //! cannot build or restore a frame.
 
+use crate::arch::psabi;
+use crate::mem::layout::is_user;
 use crate::mem::USER_END;
 
 use crate::process::linux::abi;
@@ -22,33 +24,28 @@ use super::{
 /// Page 0 is never user memory, so a frame cannot legitimately start below it.
 pub(crate) const MIN_FRAME_ADDR: u64 = crate::mem::PAGE_SIZE;
 
-/// RFLAGS as a return to user mode may safely load them (`arch::trap`).
-pub use crate::arch::trap::sanitize_flags as sanitize_rflags;
-
-/// Whether `addr` lies in user space (and therefore is canonical).
-pub const fn is_user_addr(addr: u64) -> bool {
-    crate::mem::layout::is_user(addr)
-}
-
-/// The 16-byte-aligned base of a frame of `reserve` bytes (frame plus red zone)
-/// laid out below `stack_top`, or `None` when the stack is not in user space or
+/// The base of a frame of `reserve` bytes (frame plus red zone) laid out
+/// below `stack_top`, aligned as the CPU aligns a stack at a call
+/// (`psabi::STACK_ALIGN`), or `None` when the stack is not in user space or
 /// too small: the arithmetic must not underflow on a tiny `rsp` (#223).
 pub fn frame_below(stack_top: u64, reserve: u64) -> Option<u64> {
     if stack_top > USER_END {
         return None;
     }
-    let base = stack_top.checked_sub(reserve)? & !0xF;
+    let base = stack_top.checked_sub(reserve)? & !(psabi::STACK_ALIGN - 1);
     (base >= MIN_FRAME_ADDR).then_some(base)
 }
 
-/// Where a handler's `rsp` points on entry: the base of a frame of `reserve`
-/// bytes below `stack_top`, 8 bytes past a 16-byte boundary. The SysV ABI
-/// enters every function as if by `call` (`rsp + 8` 16-aligned), and compiled
-/// handlers rely on it: Rust std's `SIGSEGV` handler zeroes locals with
-/// `movaps`, which raises `#GP` on a misaligned stack. Linux's `get_sigframe`
-/// does the same `round_down(sp, 16) - 8`. `None` as for [`frame_below`].
+/// Where a handler's stack pointer points on entry: the base of a frame of
+/// `reserve` bytes below `stack_top`, `psabi::CALL_BIAS` past a
+/// `psabi::STACK_ALIGN` boundary. The psABI enters every function as if by
+/// `call` (on x86-64, `rsp + 8` 16-aligned), and compiled handlers rely on
+/// it: Rust std's `SIGSEGV` handler zeroes locals with `movaps`, which
+/// raises `#GP` on a misaligned stack. Linux's `get_sigframe` does the same
+/// `round_down(sp, 16) - 8`. `None` as for [`frame_below`].
 pub fn handler_frame_below(stack_top: u64, reserve: u64) -> Option<u64> {
-    frame_below(stack_top, reserve.checked_add(8)?).map(|base| base + 8)
+    frame_below(stack_top, reserve.checked_add(psabi::CALL_BIAS)?)
+        .map(|base| base + psabi::CALL_BIAS)
 }
 
 /// The top of an enabled alternate stack, or `None` if `sp + size` wraps or
@@ -61,8 +58,8 @@ pub fn altstack_top(sp: u64, size: u64) -> Option<u64> {
 /// resume address and stack pointer to be user addresses. `false` means the
 /// context must not be resumed.
 pub fn sanitize_regs(regs: &mut UserContext) -> bool {
-    regs.set_flags(sanitize_rflags(regs.flags()));
-    is_user_addr(regs.pc()) && is_user_addr(regs.sp())
+    regs.set_flags(crate::arch::trap::sanitize_flags(regs.flags()));
+    is_user(regs.pc()) && is_user(regs.sp())
 }
 
 /// One word of the frame, or `None` if that user memory is unreadable: an
@@ -108,7 +105,7 @@ pub fn restore_fpstate(user_rsp: u64) -> Option<()> {
     }
     // The pointer is the user's: it must name user memory before any backend
     // reads it (the backend adds its own alignment and size rules).
-    if ptr < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(ptr, fpu::LEGACY_SIZE as u64) {
+    if ptr < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(ptr, fpu::MIN_IMAGE as u64) {
         return None;
     }
     let image = abi::read_fpstate(ptr)?;

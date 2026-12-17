@@ -7,7 +7,8 @@
 //! `read_console` parks and its wake reason is what `read_console` returns on.
 
 use super::*;
-use crate::task::signal::{self, Disposition, UserContext};
+use crate::arch::trap::UserContext;
+use crate::task::signal::{self, Disposition};
 use crate::task::{wait, TaskState, WakeReason};
 
 const EINTR: u64 = (-4i64) as u64;

@@ -4,7 +4,8 @@
 
 use super::group::*;
 use super::*;
-use crate::task::signal::{self, UserContext};
+use crate::arch::trap::UserContext;
+use crate::task::signal;
 use crate::task::wait::WaitQueue;
 use crate::task::{WaitKind, WakeReason};
 
@@ -27,7 +28,7 @@ pub fn threadsig_sibling_takes_the_signal_without_interrupting() -> Result<(), S
     signal::set_blocked(g.leader, kbit(USR1));
     let queue = WaitQueue::new(WaitKind::Sleep);
     queue.park(a, None);
-    let user_cs = task::harness::set_kernel_frame(a).ok_or("no frame")?;
+    let was_user = task::harness::set_kernel_frame(a).ok_or("no frame")?;
     check!(
         as_thread(task::KERNEL_TASK, KILL, &[a as u64, USR1 as u64]) == 0,
         "kill"
@@ -67,7 +68,7 @@ pub fn threadsig_sibling_takes_the_signal_without_interrupting() -> Result<(), S
             && signal::wait_interrupted(a),
         "A was not interrupted by its own signal"
     );
-    task::harness::set_frame_cs(a, user_cs);
+    task::harness::set_frame_user_mode(a, was_user);
     queue.notify_all();
     teardown(&g)
 }

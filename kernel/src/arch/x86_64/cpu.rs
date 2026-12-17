@@ -13,6 +13,7 @@
 //! AVX-512 and the other components stay off: nothing saves their state.
 
 pub use super::hwrand::hw_random;
+pub use super::identity::identity;
 pub use super::percpu::{area, Cpu, MAX_CPUS};
 
 /// S3: this CPU's own state (`docs/arch-abstraction-plan.md`, section 3.2).

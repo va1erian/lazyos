@@ -133,6 +133,3 @@ pub enum SignalError {
     /// Bad signal number or bad action.
     Invalid,
 }
-
-/// The user registers at a delivery boundary (S7, `arch::trap`).
-pub use crate::arch::trap::UserContext;

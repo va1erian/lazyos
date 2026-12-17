@@ -39,6 +39,7 @@
 //! ([`set_trust_kernel_pointers`]) and the tests that exercise the checks turn
 //! it on.
 
+use crate::arch::aspace;
 use alloc::vec::Vec;
 use core::mem::size_of;
 
@@ -117,7 +118,7 @@ pub fn try_read<T: Pod>(addr: u64) -> Result<T, Fault> {
     // Safety: `check` proved `addr..addr + size_of::<T>()` is a present, user
     // readable range in the active address space, and `T: Pod` is valid for
     // any bit pattern.
-    Ok(unsafe { (addr as *const T).read_unaligned() })
+    Ok(unsafe { aspace::load_user(addr) })
 }
 
 /// Read a `T` from `addr` only if its pages are already present and
@@ -129,7 +130,7 @@ pub fn try_read_resident<T: Pod>(addr: u64) -> Result<T, Fault> {
     // SAFETY: `check_resident` proved `addr..addr + size_of::<T>()` is present
     // and user-readable in the active address space, and `T: Pod` is valid for
     // any bit pattern.
-    Ok(unsafe { (addr as *const T).read_unaligned() })
+    Ok(unsafe { aspace::load_user(addr) })
 }
 
 /// Copy `dst.len()` bytes from `addr` as [`try_read_resident`] reads them:
@@ -138,7 +139,7 @@ pub fn try_copy_resident(addr: u64, dst: &mut [u8]) -> Result<(), Fault> {
     check_resident(addr, dst.len())?;
     // SAFETY: `check_resident` proved the whole range is present and readable
     // in the active address space; `dst` is kernel memory.
-    unsafe { copy_pieces(addr as *const u8, dst.as_mut_ptr(), dst.len()) };
+    unsafe { copy_pieces(addr, dst.as_mut_ptr(), dst.len()) };
     Ok(())
 }
 
@@ -147,7 +148,7 @@ pub fn try_write<T: Pod>(addr: u64, value: T) -> Result<(), Fault> {
     check(addr, size_of::<T>(), true)?;
     // Safety: `check` proved the range is present, user-accessible and
     // writable (COW already privatised) in the active address space.
-    unsafe { (addr as *mut T).write_unaligned(value) };
+    unsafe { aspace::store_user(addr, value) };
     Ok(())
 }
 
@@ -189,18 +190,20 @@ pub fn try_write_field<T: Pod>(base: u64, off: u64, value: T) -> Result<(), Faul
 /// emulation, all with interrupts off.
 pub const COPY_PIECE: usize = 64 * 1024;
 
-/// Copy `len` bytes from `from` to `to` in [`COPY_PIECE`]s, a poll point
-/// before each.
+/// Copy `len` bytes from the user address `from` to `to` in
+/// [`COPY_PIECE`]s, a poll point before each.
 ///
 /// # Safety
-/// Both ranges are valid for `len` bytes and do not overlap; a poll point
-/// never switches tasks, so a user range checked before the call stays so.
-unsafe fn copy_pieces(from: *const u8, to: *mut u8, len: usize) {
+/// `from..from + len` was checked readable and `to` is valid for `len`
+/// bytes; a poll point never switches tasks, so the checked range stays so.
+unsafe fn copy_pieces(from: u64, to: *mut u8, len: usize) {
     let mut done = 0;
     while done < len {
         crate::latency::window::poll_point();
         let take = (len - done).min(COPY_PIECE);
-        core::ptr::copy_nonoverlapping(from.add(done), to.add(done), take);
+        // SAFETY: the piece lies inside both ranges of the contract above;
+        // `wrapping_add` cannot wrap inside a checked user range.
+        unsafe { aspace::copy_user_in(from.wrapping_add(done as u64), to.add(done), take) };
         done += take;
     }
 }
@@ -216,7 +219,7 @@ pub fn try_copy_from(addr: u64, dst: &mut [u8]) -> Result<(), Fault> {
     check(addr, dst.len(), false)?;
     // SAFETY: `check` proved the whole range is present and readable user
     // memory in the active address space; `dst` is kernel memory.
-    unsafe { copy_pieces(addr as *const u8, dst.as_mut_ptr(), dst.len()) };
+    unsafe { copy_pieces(addr, dst.as_mut_ptr(), dst.len()) };
     Ok(())
 }
 
@@ -238,9 +241,7 @@ pub fn with_user_bytes<R>(addr: u64, len: usize, f: impl FnOnce(&[u8]) -> R) -> 
     }
     // SAFETY: `check` proved the whole range is present and readable in the
     // active address space, and `f` (the contract above) keeps it so.
-    Ok(f(unsafe {
-        core::slice::from_raw_parts(addr as *const u8, len)
-    }))
+    Ok(unsafe { aspace::borrow_user(addr, len, f) })
 }
 
 /// [`with_user_bytes`] for a producer that fills user memory in place; the
@@ -257,9 +258,7 @@ pub fn with_user_bytes_mut<R>(
     // SAFETY: `check` proved the whole range is present and writable user
     // memory in the active address space, nothing in the kernel aliases user
     // pages, and `f` (the contract above) keeps the range mapped.
-    Ok(f(unsafe {
-        core::slice::from_raw_parts_mut(addr as *mut u8, len)
-    }))
+    Ok(unsafe { aspace::borrow_user_mut(addr, len, f) })
 }
 
 /// Bytes [`try_read_pieces`] hands over at a time: a stack buffer, so a
@@ -297,7 +296,7 @@ pub fn try_copy_to(addr: u64, src: &[u8]) -> Result<(), Fault> {
         // memory in the active address space, and a window never switches
         // tasks, so it stays so; `src` is kernel memory, so they cannot
         // overlap.
-        unsafe { core::ptr::copy_nonoverlapping(piece.as_ptr(), at as *mut u8, piece.len()) };
+        unsafe { aspace::copy_user_out(at, piece) };
     }
     Ok(())
 }
@@ -321,7 +320,7 @@ pub fn try_read_vec(addr: u64, len: usize) -> Result<Vec<u8>, ReadVecError> {
     // SAFETY: `check` proved the range readable user memory; the copy fills
     // the `len` bytes just reserved, which then hold initialized bytes.
     unsafe {
-        copy_pieces(addr as *const u8, copy.as_mut_ptr(), len);
+        copy_pieces(addr, copy.as_mut_ptr(), len);
         copy.set_len(len);
     }
     Ok(copy)
@@ -348,7 +347,7 @@ pub fn try_cstr(addr: u64, max: usize) -> Result<Vec<u8>, CStrError> {
     let mut out = Vec::new();
     let mut at = addr;
     while out.len() < max {
-        let room = 4096 - (at & 0xfff) as usize;
+        let room = (crate::mem::PAGE_SIZE - crate::mem::layout::page_offset(at)) as usize;
         let take = room.min(max - out.len()).min(CSTR_PIECE);
         let mut chunk = [0u8; CSTR_PIECE];
         let chunk = &mut chunk[..take];

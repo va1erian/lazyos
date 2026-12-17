@@ -18,7 +18,7 @@ const SYS_GETDENTS64: u64 = 217;
 
 const AT_REMOVEDIR: u64 = 0x200;
 const AT_EMPTY_PATH: u64 = 0x1000;
-const O_DIRECTORY: u64 = 0o200000;
+use crate::process::linux::abi::O_DIRECTORY;
 
 /// `newfstatat(dirfd, path, flags)`: the raw `struct stat`, or the raw error.
 fn newfstatat(dirfd: u64, path: &str, flags: u64) -> Result<[u8; 144], u64> {

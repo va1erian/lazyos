@@ -195,11 +195,19 @@ fn install_handler(sig: u8) -> Result<(), String> {
     .map_err(|e| format!("set_action({sig}): {e:?}"))
 }
 
-const EXCEPTIONS: [signal::Exception; 3] = [
-    signal::Exception::DivideError,
-    signal::Exception::InvalidOpcode,
-    signal::Exception::GeneralProtection,
+/// The exceptions a ring-3 handler may catch.
+const EXCEPTIONS: [Fault; 3] = [
+    Fault::DivideError,
+    Fault::InvalidOpcode,
+    Fault::GeneralProtection,
 ];
+
+/// Deliver `exception` raised at `frame`'s pc, as the gate does.
+fn deliver_exception(frame: crate::arch::trap::TrapFrame, exception: Fault) -> bool {
+    exception
+        .delivery(frame.pc())
+        .is_some_and(|(sig, code, addr)| signal::deliver_exception(frame, sig, code, addr))
+}
 
 /// #DE/#UD/#GP enter a registered handler with the right signal number, and
 /// the resumed frame is a user frame on the handler's stack (issue #246).
@@ -212,7 +220,7 @@ pub fn exception_enters_handler() -> Result<(), String> {
         let rip = rip_index(exception);
         let old_rsp = frame[rip + 3];
         check!(
-            signal::deliver_exception(trap_frame(exception, &mut frame), exception),
+            deliver_exception(trap_frame(exception, &mut frame), exception),
             "{exception:?} with a handler was not delivered"
         );
         check!(frame[rip] == HANDLER, "rip is {:#x}", frame[rip]);
@@ -246,21 +254,21 @@ pub fn exception_without_handler_falls_through() -> Result<(), String> {
         let before = frame.clone();
         let at = trap_frame(exception, &mut frame);
         check!(
-            !signal::deliver_exception(at, exception),
+            !deliver_exception(at, exception),
             "{exception:?} delivered with the default action"
         );
         signal::set_action(task::current(), sig, signal::Disposition::Ignore)
             .map_err(|e| format!("ignore {sig}: {e:?}"))?;
         check!(
-            !signal::deliver_exception(at, exception),
+            !deliver_exception(at, exception),
             "{exception:?} delivered while ignored"
         );
         install_handler(sig)?;
-        check!(signal::deliver_exception(at, exception), "first delivery");
+        check!(deliver_exception(at, exception), "first delivery");
         let entered = frame.clone();
         frame.copy_from_slice(&before);
         check!(
-            !signal::deliver_exception(at, exception),
+            !deliver_exception(at, exception),
             "{exception:?} re-delivered while blocked: a handler that faults would loop"
         );
         check!(frame == before, "a refused delivery rewrote the frame");
@@ -274,7 +282,7 @@ pub fn fault_siginfo_carries_address() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = signal::UserContext {
+    let regs = crate::arch::trap::UserContext {
         rsp: top - 0x100,
         rip: 0x0040_1000,
         rflags: 0x202,
@@ -314,7 +322,7 @@ pub fn soak_exception_delivery() -> Result<(), String> {
         install_handler(sig)?;
         let (mut frame, _stack) = exception_frame(exception)?;
         check!(
-            signal::deliver_exception(trap_frame(exception, &mut frame), exception),
+            deliver_exception(trap_frame(exception, &mut frame), exception),
             "round {round}: {exception:?} was not delivered"
         );
         check!(frame[rip_index(exception)] == HANDLER, "round {round}: rip");

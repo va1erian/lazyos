@@ -142,13 +142,6 @@ pub unsafe fn outer_user_pc(kstack_top: u64, linux_syscall: bool) -> (u64, bool)
     }
 }
 
-/// Test builds: the code segment selector of ring 0, for frames a test
-/// shapes by hand.
-#[cfg(lazyos_tests)]
-pub fn kernel_segment() -> u64 {
-    u64::from(CS::get_reg().0)
-}
-
 /// The current stack pointer (stack headroom checks).
 #[inline]
 pub fn stack_pointer() -> u64 {
@@ -166,23 +159,29 @@ pub fn string_direction_reversed() -> bool {
     rflags::read().contains(RFlags::DIRECTION_FLAG)
 }
 
-/// Test builds: the code segment of the saved frame at `base`.
+/// Test builds: whether the saved frame at `base` resumes user mode.
 ///
 /// # Safety
 /// `base` must be a frame in the saved layout.
 #[cfg(lazyos_tests)]
-pub unsafe fn frame_segment(base: u64) -> u64 {
+pub unsafe fn frame_user_mode(base: u64) -> bool {
     // SAFETY: the caller's contract.
-    unsafe { TrapFrame::saved(base) }.segment()
+    unsafe { TrapFrame::saved(base) }.user_mode()
 }
 
-/// Test builds: rewrite the code segment of the saved frame at `base`
-/// (make a user frame look like a kernel one).
+/// Test builds: make the saved frame at `base` resume user mode or kernel
+/// mode (a user frame made to look like a kernel one, and back): its code
+/// segment becomes the user one first frames carry, or the kernel's.
 ///
 /// # Safety
 /// `base` must be a frame in the saved layout nobody resumes meanwhile.
 #[cfg(lazyos_tests)]
-pub unsafe fn set_frame_segment(base: u64, segment: u64) {
+pub unsafe fn set_frame_user_mode(base: u64, user: bool) {
+    let segment = if user {
+        u64::from(gdt::selectors().user_code)
+    } else {
+        u64::from(CS::get_reg().0)
+    };
     // SAFETY: the caller's contract.
     unsafe { TrapFrame::saved(base) }.set_segment(segment);
 }

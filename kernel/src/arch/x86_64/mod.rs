@@ -14,6 +14,7 @@ pub mod fpu;
 pub mod gdt;
 pub mod gsgate;
 mod hwrand;
+mod identity;
 pub mod idt;
 pub mod io;
 pub mod ioapic;
@@ -32,6 +33,7 @@ pub mod pagewalk;
 pub mod percpu;
 #[cfg(lazyos_tests)]
 pub mod probe;
+pub mod psabi;
 mod segs;
 
 pub mod smp;

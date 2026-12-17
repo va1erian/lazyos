@@ -297,7 +297,7 @@ pub fn kill_mid_request_releases_slot() -> Result<(), String> {
         task::harness::switch_current(task::KERNEL_TASK);
         let requester = task::spawn_fork().map_err(|e| format!("spawn: {e}"))?;
         // Parked in a syscall, its saved frame is a kernel frame.
-        let user_cs =
+        let was_user =
             task::harness::set_kernel_frame(requester).ok_or("the requester has no frame")?;
         mode(Mode::KillRequester(requester));
         task::harness::switch_current(requester);
@@ -329,7 +329,7 @@ pub fn kill_mid_request_releases_slot() -> Result<(), String> {
         );
 
         // Back in user mode, the requester dies with the kill's status.
-        task::harness::set_frame_cs(requester, user_cs);
+        task::harness::set_frame_user_mode(requester, was_user);
         check!(
             task::harness::resume_delivery(requester),
             "the killed requester was resumed in user mode"

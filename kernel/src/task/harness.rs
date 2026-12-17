@@ -383,33 +383,35 @@ pub fn set_user_frame(slot: usize, rip: u64, user_rsp: u64) -> bool {
     true
 }
 
-/// Make `slot`'s saved frame say it was saved in ring 0, like the frame of a
-/// task parked inside a syscall (the voluntary gate saves a kernel frame).
-/// Returns the code segment it replaced, for [`set_frame_cs`] to put back
-/// when the test lets the task "return" to user mode.
-pub fn set_kernel_frame(slot: usize) -> Option<u64> {
+/// Make `slot`'s saved frame say it was saved in kernel mode, like the
+/// frame of a task parked inside a syscall (the voluntary gate saves a
+/// kernel frame). Returns whether it was a user frame, for
+/// [`set_frame_user_mode`] to put back when the test lets the task "return"
+/// to user mode.
+pub fn set_kernel_frame(slot: usize) -> Option<bool> {
     let frame = frame_of(slot)?;
     // SAFETY: `frame` is the saved frame the kernel built or saved on the
     // slot's own kernel stack, which does not run meanwhile.
     unsafe {
-        let old = crate::arch::exec::frame_segment(frame);
-        crate::arch::exec::set_frame_segment(frame, crate::arch::exec::kernel_segment());
+        let old = crate::arch::exec::frame_user_mode(frame);
+        crate::arch::exec::set_frame_user_mode(frame, false);
         Some(old)
     }
 }
 
-/// Put `cs` back into `slot`'s saved frame (see [`set_kernel_frame`]).
-pub fn set_frame_cs(slot: usize, cs: u64) -> bool {
+/// Make `slot`'s saved frame resume user mode or not (see
+/// [`set_kernel_frame`]).
+pub fn set_frame_user_mode(slot: usize, user: bool) -> bool {
     let Some(frame) = frame_of(slot) else {
         return false;
     };
     // SAFETY: as `set_kernel_frame`.
-    unsafe { crate::arch::exec::set_frame_segment(frame, cs) };
+    unsafe { crate::arch::exec::set_frame_user_mode(frame, user) };
     true
 }
 
 /// The registers `slot` would resume with, read from its saved frame.
-pub fn frame_regs(slot: usize) -> Option<super::signal::UserContext> {
+pub fn frame_regs(slot: usize) -> Option<crate::arch::trap::UserContext> {
     let frame = frame_of(slot)?;
     // SAFETY: a frame the suite built or parked for this test.
     Some(unsafe { super::signal::saved_frame(frame) }.user_context())

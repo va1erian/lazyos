@@ -47,11 +47,11 @@ pub(super) fn write_u64(addr: u64, value: u64) {
 
 /// A frame built from `top`; the interrupted FP state is whatever is live.
 pub(super) fn build(top: u64) -> Result<signal::FrameResult, String> {
-    let regs = signal::UserContext {
+    let regs = crate::arch::trap::UserContext {
         rip: 0x0040_1000,
         rsp: top - 0x80,
         rflags: 0x202,
-        ..signal::UserContext::default()
+        ..crate::arch::trap::UserContext::default()
     };
     let info = SigInfo::user(0, signal::SI_USER);
     signal::build_linux_frame(

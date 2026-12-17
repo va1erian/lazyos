@@ -49,6 +49,7 @@ use super::{
     current, process, wake_task_with, Kind, Task, TaskState, WaitKind, WakeReason, KERNEL_TASK,
     MAX_TASKS, NEEDS_REDRAW, TASKS,
 };
+use crate::arch::trap::UserContext;
 use crate::mem::AddressSpace;
 use crate::user_ptr;
 
@@ -70,7 +71,7 @@ mod types;
 
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the execmem suite checks the rule
 pub use fault::segv_code;
-pub use fault::{deliver_exception, deliver_fault, Exception};
+pub use fault::{deliver_exception, deliver_fault};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the filemap suite checks the limit
 pub use sweep::FRAME_DEFER_LIMIT;
 pub use sweep::{deliver_on_resume, finish_sweep, sweep, wait_interrupted};

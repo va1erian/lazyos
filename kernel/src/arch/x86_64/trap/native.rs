@@ -61,8 +61,8 @@ extern "C" fn syscall_dispatch(base: u64) {
     // SAFETY: the stub passes its `rsp`: the seven saved registers right
     // below the CPU's interrupt frame, on this task's kernel stack.
     let frame = unsafe { TrapFrame::native_syscall(base) };
-    let cs = frame.segment();
-    crate::sync::entry::enter(cs, frame.pc());
+    let user = frame.user_mode();
+    crate::sync::entry::enter(user, frame.pc());
     crate::process::gate::dispatch(&frame);
-    crate::sync::entry::leave(cs);
+    crate::sync::entry::leave(user);
 }

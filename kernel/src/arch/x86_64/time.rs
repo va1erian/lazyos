@@ -154,9 +154,9 @@ static LAST_NS: AtomicU64 = AtomicU64::new(0);
 pub fn monotonic_ns() -> u64 {
     // One consistent (ticks, stamp) pair: the timer entry updates both with
     // interrupts off, and this single CPU cannot run it in between.
-    let (ticks, last) = x86_64::instructions::interrupts::without_interrupts(|| {
+    let (ticks, last) = super::irq::without(|| {
         (
-            super::idt::TICKS.load(Ordering::Relaxed),
+            crate::task::TICKS.load(Ordering::Relaxed),
             LAST_TSC.load(Ordering::Relaxed),
         )
     });
@@ -195,16 +195,11 @@ pub fn resync() {
     LAST_TSC.store(cycles(), Ordering::Relaxed);
 }
 
-/// A raw TSC reading in nanoseconds (`None` before the TSC is calibrated),
-/// for measuring a short span with interrupts off, where [`monotonic_ns`]
-/// saturates one period past the last timer entry. Only the difference of two
-/// readings is meaningful.
-pub fn tsc_ns() -> Option<u64> {
-    cycles_to_ns(cycles())
-}
-
 /// `cycles` of [`cycles`] in nanoseconds, rounded down (`None` before the
-/// counter is calibrated).
+/// counter is calibrated). `cycles_to_ns(cycles())` is a raw reading for
+/// measuring a short span with interrupts off, where [`monotonic_ns`]
+/// saturates one period past the last timer entry; only the difference of
+/// two readings is meaningful.
 pub fn cycles_to_ns(cycles: u64) -> Option<u64> {
     let per_tick = CYCLES_PER_TICK.load(Ordering::Relaxed);
     if per_tick == 0 {

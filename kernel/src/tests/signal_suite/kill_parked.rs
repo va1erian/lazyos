@@ -8,12 +8,12 @@ use super::*;
 use crate::task::wait::WaitQueue;
 
 /// A native child of the kernel task whose saved frame looks like a park
-/// inside a syscall. Returns the slot and the user `CS` its frame had.
-fn in_kernel_child() -> Result<(usize, u64), String> {
+/// inside a syscall. Returns the slot and whether its frame was a user one.
+fn in_kernel_child() -> Result<(usize, bool), String> {
     let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
     task::harness::set_kind(slot, task::Kind::Native);
-    let user_cs = task::harness::set_kernel_frame(slot).ok_or("the child has no frame")?;
-    Ok((slot, user_cs))
+    let was_user = task::harness::set_kernel_frame(slot).ok_or("the child has no frame")?;
+    Ok((slot, was_user))
 }
 
 /// The victim of a `SIGKILL` parked in the kernel holding a lock: it is
@@ -26,7 +26,7 @@ pub fn kill_defers_tasks_parked_in_kernel() -> Result<(), String> {
     let queue = WaitQueue::new(WaitKind::Block);
     let gate = spin::Mutex::new(());
 
-    let (victim, user_cs) = in_kernel_child()?;
+    let (victim, was_user) = in_kernel_child()?;
     // The victim took the gate, then parked waiting for its I/O.
     let held = gate.lock();
     queue.park(victim, None);
@@ -77,7 +77,7 @@ pub fn kill_defers_tasks_parked_in_kernel() -> Result<(), String> {
         signal::native_fatal_pending(victim)
     );
     // Back in user mode (as a preemption would find it), the kill lands.
-    task::harness::set_frame_cs(victim, user_cs);
+    task::harness::set_frame_user_mode(victim, was_user);
     check!(
         task::harness::resume_delivery(victim),
         "a killed task in user mode was resumed"
@@ -95,8 +95,8 @@ pub fn kill_defers_tasks_parked_in_kernel() -> Result<(), String> {
     // A task stopped (`WaitKind::Signal`) that is inside the kernel again is
     // woken too: it was stopped at a user frame, and its frame then turned
     // into a kernel one as if it had been resumed into a syscall.
-    let (stopped, user_cs) = in_kernel_child()?;
-    task::harness::set_frame_cs(stopped, user_cs);
+    let (stopped, was_user) = in_kernel_child()?;
+    task::harness::set_frame_user_mode(stopped, was_user);
     send(stopped, signal::SIGSTOP)?;
     task::harness::set_kernel_frame(stopped);
     check!(
@@ -168,7 +168,7 @@ pub fn soak_kill_parked() -> Result<(), String> {
     let registry = signal::harness::registry_len();
     let before = crate::mem::frame_stats().live();
     for round in 0..1000u32 {
-        let (victim, user_cs) = in_kernel_child().map_err(|e| format!("round {round}: {e}"))?;
+        let (victim, was_user) = in_kernel_child().map_err(|e| format!("round {round}: {e}"))?;
         queue.park(victim, None);
         send(victim, signal::SIGKILL)?;
         check!(
@@ -188,7 +188,7 @@ pub fn soak_kill_parked() -> Result<(), String> {
             !queue.notify_task(victim),
             "round {round}: the victim was woken twice"
         );
-        task::harness::set_frame_cs(victim, user_cs);
+        task::harness::set_frame_user_mode(victim, was_user);
         check!(
             task::harness::resume_delivery(victim),
             "round {round}: a killed task in user mode was resumed"

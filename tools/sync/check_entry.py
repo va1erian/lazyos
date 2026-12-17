@@ -3,7 +3,7 @@
 
 docs/architecture/smp.md, "The entry lock": a CPU holds the kernel entry
 lock (`sync::entry`) while it runs kernel code; each gate's Rust callee
-calls `sync::entry::enter` (or `fault_gate`) with the interrupted `CS` and
+calls `sync::entry::enter` (or `fault_gate`) with the interrupted mode and
 `leave` with the resumed one. The `irq_gate!`/`paranoid_gate!` macros
 generate that; the naked stubs call a hand-written callee that must do it. A
 stub that forgets passes every single-CPU test and runs kernel code

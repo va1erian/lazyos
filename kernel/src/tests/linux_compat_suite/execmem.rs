@@ -232,7 +232,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
         "a fetch from an NX page was 'resolved'"
     );
     check!(
-        signal::segv_code(crate::arch::aspace::entry::code(fetch), true) == signal::SEGV_ACCERR,
+        signal::segv_code(fetch.present, true) == signal::SEGV_ACCERR,
         "fetch from NX is not SEGV_ACCERR"
     );
 
@@ -244,7 +244,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
         "a store to an RX page was 'resolved'"
     );
     check!(
-        signal::segv_code(crate::arch::aspace::entry::code(store), true) == signal::SEGV_ACCERR,
+        signal::segv_code(store.present, true) == signal::SEGV_ACCERR,
         "store to RX is not SEGV_ACCERR"
     );
     check!(call(page) == 3, "the refused store disturbed the page");
@@ -255,7 +255,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
     let user = Fault::USER;
     for bits in [user, user | Fault::WRITE, user | Fault::FETCH] {
         check!(
-            signal::segv_code(crate::arch::aspace::entry::code(bits), false) == signal::SEGV_MAPERR,
+            signal::segv_code(bits.present, false) == signal::SEGV_MAPERR,
             "unmapped {bits:?} is not SEGV_MAPERR"
         );
         check!(
@@ -263,7 +263,7 @@ pub fn execmem_access_faults_are_accerr() -> Result<(), String> {
             "a PROT_NONE page was demand-mapped"
         );
         check!(
-            signal::segv_code(crate::arch::aspace::entry::code(bits), true) == signal::SEGV_ACCERR,
+            signal::segv_code(bits.present, true) == signal::SEGV_ACCERR,
             "PROT_NONE {bits:?} is not SEGV_ACCERR"
         );
     }
@@ -286,21 +286,38 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
         crate::mem::vma::find(crate::mem::active_space(), hole).is_none(),
         "the probe address is mapped"
     );
-    let user = 0x4;
+    let user = Fault::USER;
+    let present = Fault::PRESENT | user;
     let cases = [
-        ("fetch from RW", rw + 8, 0x15u64, signal::SEGV_ACCERR),
-        ("store to RX", rx + 16, 0x07, signal::SEGV_ACCERR),
-        ("read of PROT_NONE", none, 0x04, signal::SEGV_ACCERR),
+        (
+            "fetch from RW",
+            rw + 8,
+            present | Fault::FETCH,
+            signal::SEGV_ACCERR,
+        ),
+        (
+            "store to RX",
+            rx + 16,
+            present | Fault::WRITE,
+            signal::SEGV_ACCERR,
+        ),
+        ("read of PROT_NONE", none, user, signal::SEGV_ACCERR),
         ("read of a hole", hole, user, signal::SEGV_MAPERR),
         (
             "store to a hole",
             hole + 24,
-            user | 0x2,
+            user | Fault::WRITE,
             signal::SEGV_MAPERR,
         ),
-        ("fetch from a hole", hole, user | 0x10, signal::SEGV_MAPERR),
+        (
+            "fetch from a hole",
+            hole,
+            user | Fault::FETCH,
+            signal::SEGV_MAPERR,
+        ),
     ];
-    for (what, addr, error, want) in cases {
+    for (what, addr, access, want) in cases {
+        let fault = Fault { addr, ..access };
         signal::harness::reset();
         signal::set_action(
             task::current(),
@@ -313,13 +330,10 @@ pub fn execmem_sigsegv_siginfo_code() -> Result<(), String> {
             },
         )
         .map_err(|e| format!("set_action: {e:?}"))?;
-        let (mut frame, _stack) = crate::tests::x86::exception_frame::page_fault_frame(error)?;
-        let trap = crate::tests::x86::exception_frame::trap_frame(
-            signal::Exception::GeneralProtection,
-            &mut frame,
-        );
+        let (mut frame, _stack) = crate::tests::x86::exception_frame::page_fault_frame(fault)?;
+        let trap = crate::tests::x86::exception_frame::page_fault_trap(&mut frame);
         check!(
-            signal::deliver_fault(trap, addr, error),
+            signal::deliver_fault(trap, fault),
             "{what}: the SIGSEGV handler was not entered"
         );
         let info = signal::harness::recorded_info(signal::SIGSEGV).ok_or("no signal state")?;

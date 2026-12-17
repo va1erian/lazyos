@@ -25,7 +25,7 @@ fn reset_creds() {
 
 /// A frame built on a scratch user stack, with `regs` inside it, plus the
 /// `rsp` a `rt_sigreturn` would be entered with.
-fn frame_with(regs: &signal::UserContext, stack: &UserStack) -> Result<u64, String> {
+fn frame_with(regs: &crate::arch::trap::UserContext, stack: &UserStack) -> Result<u64, String> {
     let top = stack.top();
     let info = SigInfo::user(0, signal::SI_USER);
     let result = signal::build_linux_frame(
@@ -43,13 +43,13 @@ fn frame_with(regs: &signal::UserContext, stack: &UserStack) -> Result<u64, Stri
     Ok(result.sp + 8)
 }
 
-fn sane_regs() -> signal::UserContext {
-    signal::UserContext {
+fn sane_regs() -> crate::arch::trap::UserContext {
+    crate::arch::trap::UserContext {
         rip: 0x0040_1000,
         rsp: 0x0070_0000,
         rflags: 0x202,
         rax: 0xa0a0,
-        ..signal::UserContext::default()
+        ..crate::arch::trap::UserContext::default()
     }
 }
 
@@ -71,7 +71,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         0xffff_8000_0000_0000,
         u64::MAX,
     ] {
-        let forged = signal::UserContext {
+        let forged = crate::arch::trap::UserContext {
             rip: bad_rip,
             ..good
         };
@@ -82,7 +82,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         );
     }
     for bad_rsp in [USER_END, 0xffff_8000_dead_0000, u64::MAX] {
-        let forged = signal::UserContext {
+        let forged = crate::arch::trap::UserContext {
             rsp: bad_rsp,
             ..good
         };
@@ -95,7 +95,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
 
     // IOPL=3, IF clear, NT/VM/ID junk: the flags come back safe, and a
     // legitimate user flag (TF) survives.
-    let forged = signal::UserContext {
+    let forged = crate::arch::trap::UserContext {
         rflags: RFLAGS_IOPL | RFLAGS_TF | 0x0020_0000 | 0x4000 | 0x2_0000,
         ..good
     };
@@ -118,7 +118,7 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         restored.rflags
     );
     check!(
-        harden::sanitize_rflags(0) == RFLAGS_IF | 0x2,
+        crate::arch::trap::sanitize_flags(0) == RFLAGS_IF | 0x2,
         "zero flags did not gain IF and the reserved bit"
     );
 
@@ -239,10 +239,10 @@ pub fn soak_frame_validation() -> Result<(), String> {
                 "handler_frame_below({top:#x}) -> {entry:#x}"
             );
         }
-        let flags = harden::sanitize_rflags(seed);
+        let flags = crate::arch::trap::sanitize_flags(seed);
         check!(
             flags & RFLAGS_IOPL == 0 && flags & RFLAGS_IF != 0 && flags & 0x2 != 0,
-            "sanitize_rflags({seed:#x}) -> {flags:#x}"
+            "sanitize_flags({seed:#x}) -> {flags:#x}"
         );
     }
     signal::harness::reset();

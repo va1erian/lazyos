@@ -57,6 +57,39 @@ pub struct UserContext {
 }
 
 impl UserContext {
+    /// A context whose every register holds a different value derived from
+    /// `seed` (test kernels): a round trip through a frame must put each
+    /// register back in its own place, which equal values would not show.
+    #[cfg(lazyos_tests)]
+    pub fn pattern(seed: u64) -> Self {
+        let mut words = [0u64; 18];
+        for (index, word) in (1u64..).zip(words.iter_mut()) {
+            *word = seed.wrapping_add(index.wrapping_mul(0x0101_0101_0101_0101));
+        }
+        let [r15, r14, r13, r12, r11, r10, r9, r8, rbp, rdi, rsi, rdx, rcx, rbx, rax, rip, rsp, rflags] =
+            words;
+        Self {
+            r15,
+            r14,
+            r13,
+            r12,
+            r11,
+            r10,
+            r9,
+            r8,
+            rbp,
+            rdi,
+            rsi,
+            rdx,
+            rcx,
+            rbx,
+            rax,
+            rip,
+            rsp,
+            rflags,
+        }
+    }
+
     /// The instruction the thread resumes at.
     #[inline]
     pub fn pc(&self) -> u64 {
@@ -133,6 +166,16 @@ impl UserContext {
 
     /// Issue the interrupted syscall `nr` again on resume: back over the
     /// `syscall` instruction (two bytes, `0f 05`) with the number restored.
+    /// On x86-64 the result register is the number's (`rax`), so [`ret`]
+    /// reads `nr` afterwards, which the return path then loads.
+    ///
+    /// A backend whose return register is also the first argument (aarch64's
+    /// `x0`, riscv64's `a0`) must instead put back the argument registers
+    /// as the call entered with them, as Linux keeps `orig_x0`: the result
+    /// has overwritten that register by now. Its gate captures them at entry
+    /// where `arch::linux::syscall_context` reads the context.
+    ///
+    /// [`ret`]: Self::ret
     #[inline]
     pub fn restart_syscall(&mut self, nr: u64) {
         /// `syscall` is two bytes (`0f 05`).
@@ -144,9 +187,21 @@ impl UserContext {
     /// Enter a signal handler: resume at `pc` on the stack `sp` with the
     /// handler's three arguments (`sig`, `siginfo *`, `ucontext *`; a
     /// native handler takes only the first). `rest` is `None` to leave the
-    /// second and third argument registers as they were.
+    /// second and third argument registers as they were. `ret` is where the
+    /// handler returns to (the restorer, or the interrupted instruction for
+    /// a native frame); a CPU that returns through a link register puts it
+    /// there. x86-64 ignores it: `ret` pops the return address from the
+    /// stack, and the frame already holds it at `sp` (`pretcode`, `old_rip`).
     #[inline]
-    pub fn enter_handler(&mut self, pc: u64, sp: u64, sig: u64, rest: Option<(u64, u64)>) {
+    pub fn enter_handler(
+        &mut self,
+        pc: u64,
+        sp: u64,
+        ret: u64,
+        sig: u64,
+        rest: Option<(u64, u64)>,
+    ) {
+        let _ = ret;
         self.rip = pc;
         self.rsp = sp;
         self.rdi = sig;
