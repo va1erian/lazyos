@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Run the kernel suite on the WebAssembly backend, in Node (stage WA1b).
+
+Builds the `LAZYOS_TESTS` kernel for `wasm32-unknown-unknown`, runs it with
+`tools/wasm/host/run.mjs` (a Worker per run of cases, one CPU) and parses the
+same `TEST:` protocol as `tools/test/run.py` (`tools/test/protocol.py`).
+
+A case the backend cannot run yet is listed, with its reason, in
+`kernel/src/tests/wasm_skip.txt`; the kernel prints `TEST:<name>:SKIP:<reason>`
+for it instead of running it. A case that stops the kernel (a trap, a panic,
+a stall) is a FAIL: the host starts a fresh kernel at the next case, so the
+rest of the suite still runs.
+
+Exit status is non-zero on any FAIL, a run that never finished, a boot that
+failed, or a skip-list line that names no case.
+
+Usage
+-----
+    python tools/wasm/run.py                     # build + run every case
+    python tools/wasm/run.py --filter mem_       # only cases whose name contains mem_
+    python tools/wasm/run.py --no-build          # run the kernel built last
+    python tools/wasm/run.py --node <path>       # a node binary not on PATH
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "test"))
+from protocol import is_trusted_reason, parse_serial, wasm_skips  # noqa: E402
+from serialwatch import RE_START  # noqa: E402
+
+TARGET = "wasm32-unknown-unknown"
+TARGET_DIR = ROOT / "target" / "wasm"
+KERNEL = TARGET_DIR / TARGET / "debug" / "kernel.wasm"
+RUNNER = ROOT / "tools" / "wasm" / "host" / "run.mjs"
+LOG = TARGET_DIR / "suite.log"
+#: Where Windows hosts often keep node when it is not on PATH (nvm).
+NODE_FALLBACKS = [Path("C:/ProgramData/nvm/v24.15.0/node.exe")]
+#: Node 22 is the oldest with every API the host uses.
+NODE_MAJOR = 22
+
+RE_STOPPED = re.compile(r"^WASM:STOPPED:case=(-?\d+):(.*)$")
+RE_END = re.compile(r"^WASM:END:([^:]+):restarts=(\d+)$")
+RE_PANIC = re.compile(r"^LazyOS PANIC: (.*)$")
+
+
+def find_node(given: str | None) -> str:
+    """`--node`, then `node` on PATH, then the known install places."""
+    if given:
+        return given
+    found = shutil.which("node")
+    if found:
+        return found
+    for path in NODE_FALLBACKS:
+        if path.is_file():
+            return str(path)
+    sys.exit("node not found: install Node 22 or newer, or pass --node")
+
+
+def check_node(node: str) -> None:
+    version = subprocess.run([node, "--version"], capture_output=True, text=True, check=True)
+    major = int(version.stdout.strip().lstrip("v").split(".")[0])
+    if major < NODE_MAJOR:
+        sys.exit(f"{node} is Node {major}; the host needs {NODE_MAJOR} or newer")
+
+
+def build(filter_: str | None) -> None:
+    """The test kernel for wasm32, in a target dir of its own."""
+    env = dict(os.environ)
+    env["LAZYOS_TESTS"] = "1"
+    env.setdefault("CARGO_BUILD_JOBS", "6")
+    if filter_ is not None:
+        env["LAZYOS_TEST_FILTER"] = filter_
+    else:
+        env.pop("LAZYOS_TEST_FILTER", None)
+    command = [
+        "cargo", "build", "-p", "kernel", "--target", TARGET,
+        "-Zbuild-std=core,alloc", "--target-dir", str(TARGET_DIR),
+    ]
+    print("building:", " ".join(command), flush=True)
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+
+
+def run(node: str, stall_seconds: int) -> str:
+    """Run the suite; echo nothing but keep the whole output in `LOG`."""
+    command = [node, str(RUNNER), str(KERNEL), "--stall-seconds", str(stall_seconds)]
+    print("running:", " ".join(command), flush=True)
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("w", encoding="utf-8", newline="\n") as log:
+        subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+    return LOG.read_text(encoding="utf-8", errors="replace")
+
+
+def stopped_cases(text: str) -> list[dict]:
+    """A FAIL for each case a stop ended: the case whose START came last,
+    with the panic message (if one was printed) and the host's reason."""
+    results = []
+    current = None
+    panic = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if match := RE_START.match(line):
+            current, panic = match.group(1), ""
+        elif match := RE_PANIC.match(line):
+            panic = match.group(1)
+        elif line.startswith("TEST:") and current and line.startswith(f"TEST:{current}:"):
+            if not line.endswith(":START") and ":INFO:" not in line and ":PROGRESS:" not in line:
+                current = None
+        elif (match := RE_STOPPED.match(line)) and current:
+            detail = f"stopped ({match.group(2)})" + (f": {panic}" if panic else "")
+            results.append({"name": current, "status": "fail", "detail": detail})
+            current = None
+    return results
+
+
+def judge(text: str, filtered: bool) -> tuple[list[dict], list[str]]:
+    """Every case's result, and what makes the run fail besides a FAIL."""
+    tests = parse_serial(text)["tests"] + stopped_cases(text)
+    problems = []
+    ends = [m for line in text.splitlines() if (m := RE_END.match(line.strip()))]
+    if not ends:
+        problems.append("the runner never printed WASM:END (it was killed?)")
+    elif ends[-1].group(1) == "boot":
+        problems.append("the kernel stopped before its first case: the boot is broken")
+    if not filtered:
+        # The `trusted` lines are the x86-64 run's to check (some name
+        # x86-64-only cases); every other line must name a case run here.
+        seen = {test["name"] for test in tests}
+        listed = {name for name, reason in wasm_skips().items() if not is_trusted_reason(reason)}
+        stale = sorted(listed - seen)
+        if stale:
+            problems.append(f"wasm_skip.txt names cases that do not exist: {', '.join(stale)}")
+    passed_but_listed = [t["name"] for t in tests if t["status"] == "pass" and t["name"] in wasm_skips()]
+    if passed_but_listed:
+        problems.append(f"skipped cases ran and passed: {', '.join(passed_but_listed)}")
+    return tests, problems
+
+
+def report(tests: list[dict], problems: list[str]) -> int:
+    counts = Counter(test["status"] for test in tests)
+    reasons = Counter(test["detail"].split(" ")[0] for test in tests if test["status"] == "skip")
+    for test in tests:
+        if test["status"] == "fail":
+            print(f"FAIL {test['name']}: {test['detail']}")
+    print(f"\nWASM summary: PASS={counts['pass']} FAIL={counts['fail']} SKIP={counts['skip']}")
+    for reason, count in sorted(reasons.items(), key=lambda item: (-item[1], item[0])):
+        print(f"  skipped, {reason}: {count}")
+    print(f"log: {LOG}")
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    return 1 if counts["fail"] or problems or not tests else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--node", help="the node binary (default: PATH, then known places)")
+    parser.add_argument("--no-build", action="store_true", help="run the kernel built last")
+    parser.add_argument("--filter", help="build with LAZYOS_TEST_FILTER (cases whose name has it)")
+    parser.add_argument(
+        "--stall-seconds", type=int, default=120,
+        help="a case silent this long is stopped and failed (default: %(default)s)",
+    )
+    args = parser.parse_args()
+    node = find_node(args.node)
+    check_node(node)
+    if not args.no_build:
+        build(args.filter)
+    elif not KERNEL.is_file():
+        sys.exit(f"--no-build given but {KERNEL} does not exist")
+    text = run(node, args.stall_seconds)
+    tests, problems = judge(text, filtered=args.filter is not None or args.no_build)
+    return report(tests, problems)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

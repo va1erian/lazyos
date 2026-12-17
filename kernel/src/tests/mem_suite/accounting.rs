@@ -29,6 +29,9 @@ pub fn accounting_private_pages_count_in_full() -> Result<(), String> {
         used.rss == 5 && used.private == 5 && used.pss == 5 * PAGE_SIZE,
         "five private pages measured {used:?}"
     );
+    // Four levels of x86-64 tables; a backend whose tables are not pages
+    // (WebAssembly's are heap) counts its root alone.
+    #[cfg(target_arch = "x86_64")]
     check!(used.tables >= 4, "the tables are not counted: {used:?}");
     check!(
         used.class_pss.iter().sum::<u64>() == used.pss

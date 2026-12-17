@@ -176,3 +176,18 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     x86::timer_suite::CASES,
     hardening_suite::CASES,
 ];
+
+/// One turn of a loop that waits, interrupts on, for an interrupt (the
+/// tick) to change something. A CPU takes it in the middle of the spin; a
+/// WebAssembly Worker cannot be interrupted, so there the turn sleeps until
+/// the tick is due and takes it (`arch::wasm::irq::halt`). With interrupts
+/// off it only spins, as a CPU's would.
+#[inline(always)]
+pub(crate) fn spin_for_interrupt() {
+    #[cfg(target_arch = "wasm32")]
+    if crate::arch::irq::enabled() {
+        crate::arch::irq::halt();
+        return;
+    }
+    core::hint::spin_loop();
+}

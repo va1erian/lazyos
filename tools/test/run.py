@@ -43,13 +43,11 @@ REPORT_DIR = ROOT / "docs" / "test"
 
 sys.path.insert(0, str(ROOT / "tools" / "screenshot"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from serialwatch import RE_RESULT, follow_serial, running_test  # noqa: E402
+from protocol import parse_serial, trusted_mismatch  # noqa: E402
+from serialwatch import follow_serial, running_test  # noqa: E402
 from qemu_qmp import (  # noqa: E402
     DEFAULT_MEMORY, Qmp, accel_args, build_qemu_command, find_qemu, free_port, smp_type,
 )
-
-RE_SUMMARY = re.compile(r"^TEST:SUMMARY:PASS=(\d+) FAIL=(\d+)\s*$")
-RE_INFO = re.compile(r"^TEST:([^:]+):(INFO|PROGRESS):(.*)$")
 
 TEST_BANNER = "kernel test mode"
 # Must match `SCRATCH_SECTORS` in kernel/src/tests/virtio_suite.rs.
@@ -80,33 +78,6 @@ def build_test_image(image: Path, soak: bool = False, chaos_seed: str | None = N
 
 # What ahci_suite prints when no scratch AHCI disk is attached.
 AHCI_SKIPPED = "no scratch AHCI disk; skipped"
-
-
-def parse_serial(text: str) -> dict:
-    """Parse TEST: lines into a report payload."""
-    results: list[dict] = []
-    info: list[str] = []
-    summary: dict | None = None
-    for line in text.splitlines():
-        line = line.strip()
-        match = RE_SUMMARY.match(line)
-        if match:
-            summary = {"pass": int(match.group(1)), "fail": int(match.group(2))}
-            continue
-        match = RE_RESULT.match(line)
-        if match:
-            name, status, detail = match.group(1), match.group(2), match.group(3) or ""
-            results.append(
-                {
-                    "name": name,
-                    "status": "pass" if status == "PASS" else "fail",
-                    "detail": detail.strip(),
-                }
-            )
-            continue
-        if RE_INFO.match(line):
-            info.append(line)
-    return {"tests": results, "info": info, "reported": summary}
 
 
 def stop_qemu(proc: subprocess.Popen, qmp: Qmp | None) -> None:
@@ -189,6 +160,26 @@ def write_report(payload: dict) -> Path:
     report_md = REPORT_DIR / "report.md"
     report_md.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return report_md
+
+
+def trusted_gap(payload: dict) -> bool:
+    """Whether the WebAssembly skip list's `trusted` lines disagree with this
+    run's `INFO:trusted=` lines (`tools/test/protocol.py`), and say how."""
+    seen = {test["name"] for test in payload["tests"]}
+    unlisted, stale = trusted_mismatch(payload["info"], seen)
+    for name in unlisted:
+        print(
+            f"error: {name} hands the syscall surface kernel buffers: give it a "
+            "tests::UserBuf, or list it in kernel/src/tests/wasm_skip.txt as `trusted`",
+            file=sys.stderr,
+        )
+    for name in stale:
+        print(
+            f"error: {name} no longer uses trusted pointers: drop its `trusted` line "
+            "from kernel/src/tests/wasm_skip.txt so WebAssembly runs it",
+            file=sys.stderr,
+        )
+    return bool(unlisted or stale)
 
 
 def main() -> int:
@@ -476,6 +467,8 @@ def main() -> int:
             )
         return 1
     if failed:
+        return 1
+    if trusted_gap(payload):
         return 1
     if payload["required_skipped"]:
         print(

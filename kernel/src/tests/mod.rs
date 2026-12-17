@@ -53,7 +53,7 @@ type Test = fn() -> Result<(), String>;
 use x86::pte::*;
 // The neutral reading of a leaf (`arch::aspace::leaf`).
 use leaves::*;
-pub(crate) use userbuf::UserBuf;
+pub(crate) use userbuf::{peek, peek_words, poke, poke_words, UserBuf};
 
 /// First virtual address the suite uses for scratch user mappings.
 const TEST_VA: u64 = 0x0040_0000;
@@ -231,7 +231,7 @@ mod smp_space_suite;
 mod smp_tlb_suite;
 mod spawn_suite;
 mod stats_suite;
-mod suite;
+pub(crate) mod suite;
 #[cfg(lazyos_dbgd)]
 mod sysinfo_klog_suite;
 mod sysinfo_procmem_suite;
@@ -250,6 +250,8 @@ mod waitset_ext_suite;
 mod waitset_obj_suite;
 mod waitset_suite;
 mod wallclock_suite;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 #[cfg(target_arch = "x86_64")]
 #[path = "x86_64/mod.rs"]
 mod x86;
@@ -274,9 +276,18 @@ pub fn run() -> ! {
     let filter = option_env!("LAZYOS_TEST_FILTER").unwrap_or("");
     let parts = || filter.split(',').filter(|part| !part.is_empty());
     let all = parts().next().is_none();
+    let mut index = 0usize;
     for suite in SUITE {
         for (name, test) in *suite {
+            index += 1;
             if !all && !parts().any(|part| name.contains(part)) {
+                continue;
+            }
+            // A host that restarts the kernel after a case that stopped it
+            // resumes past that case, and is told each case's place
+            // (`tools/wasm/run.py`); a case the backend cannot run says why.
+            #[cfg(target_arch = "wasm32")]
+            if !wasm::admit(index - 1, name) {
                 continue;
             }
             crate::trace::test!("{name}:START");

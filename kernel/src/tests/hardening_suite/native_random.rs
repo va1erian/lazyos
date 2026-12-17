@@ -11,13 +11,12 @@ fn random(buffer: u64, len: u64) -> u64 {
 
 /// Fill `[addr, addr + len)` (mapped scratch memory) with `value`.
 fn fill(addr: u64, len: usize, value: u8) {
-    // Safety: callers pass ranges inside the scratch pages `in_space` mapped.
-    unsafe { core::ptr::write_bytes(addr as *mut u8, value, len) };
+    crate::tests::poke(addr, &vec![value; len]);
 }
 
-fn bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
-    // Safety: callers pass ranges inside the scratch pages `in_space` mapped.
-    unsafe { core::slice::from_raw_parts(addr as *const u8, len) }
+/// The scratch memory `[addr, addr + len)`, through the copy seam.
+fn bytes(addr: u64, len: usize) -> Vec<u8> {
+    crate::tests::peek(addr, len)
 }
 
 /// The count is honoured up to the cap and longer requests are short reads;
@@ -113,7 +112,7 @@ pub fn native_random_is_unique_and_balanced() -> Result<(), String> {
         for _ in 0..1000 {
             check!(random(SPACE, 32) == 32, "a 32-byte request");
             let mut one = [0u8; 32];
-            one.copy_from_slice(bytes(SPACE, 32));
+            one.copy_from_slice(&bytes(SPACE, 32));
             seen.push(one);
         }
         seen.sort_unstable();
@@ -125,7 +124,7 @@ pub fn native_random_is_unique_and_balanced() -> Result<(), String> {
         let mut all = Vec::with_capacity(64 * 1024);
         while all.len() < 64 * 1024 {
             check!(random(SPACE, 256) == 256, "a full block");
-            all.extend_from_slice(bytes(SPACE, 256));
+            all.extend_from_slice(&bytes(SPACE, 256));
         }
         let ones: u64 = all.iter().map(|b| u64::from(b.count_ones())).sum();
         let total = (all.len() * 8) as u64;
@@ -178,7 +177,7 @@ pub fn native_random_soak() -> Result<(), String> {
             );
             if want >= 8 && round % 7 == 0 {
                 let mut head = [0u8; 8];
-                head.copy_from_slice(bytes(SPACE, 8));
+                head.copy_from_slice(&bytes(SPACE, 8));
                 prefixes.push(u64::from_le_bytes(head));
             }
         }

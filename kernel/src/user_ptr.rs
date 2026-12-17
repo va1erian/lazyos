@@ -89,9 +89,16 @@ pod!(u8, u16, u32, u64, i32, i64);
 
 /// Whether the harness disables validation so tests can hand the syscall
 /// surface kernel buffers (see the module docs).
+/// It cannot exist where a kernel buffer's address is no different from a
+/// user one (WebAssembly, `arch::wasm::layout`): there it stays off, and a
+/// case that hands in a kernel buffer gets the fault a program would.
 #[cfg(lazyos_tests)]
 static TRUST_KERNEL_POINTERS: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(true);
+    core::sync::atomic::AtomicBool::new(TRUST_POSSIBLE);
+
+/// Whether the trusted mode can be turned on here.
+#[cfg(lazyos_tests)]
+const TRUST_POSSIBLE: bool = !cfg!(target_arch = "wasm32");
 
 /// Accesses the trusted mode let through at a kernel address since the
 /// last [`take_trusted_uses`].
@@ -112,7 +119,10 @@ pub fn take_trusted_uses() -> usize {
 /// pointers), `false` enforces it. Returns the previous setting.
 #[cfg(lazyos_tests)]
 pub fn set_trust_kernel_pointers(trust: bool) -> bool {
-    TRUST_KERNEL_POINTERS.swap(trust, core::sync::atomic::Ordering::Relaxed)
+    TRUST_KERNEL_POINTERS.swap(
+        trust && TRUST_POSSIBLE,
+        core::sync::atomic::Ordering::Relaxed,
+    )
 }
 
 /// Validate `[addr, addr + len)` for the calling task.

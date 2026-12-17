@@ -54,11 +54,17 @@ fn snapshot() -> Result<alloc::vec::Vec<u64>, String> {
         check!(code == sysinfo::SIZE, "snapshot -> {code:#x}");
         let mut words = alloc::vec![0u64; sysinfo::WORDS];
         for (index, word) in words.iter_mut().enumerate() {
-            // Safety: the scratch pages are mapped readable while installed.
-            *word = unsafe { core::ptr::read_volatile((SPACE as *const u64).add(index)) };
+            *word = read_word(index)?;
         }
         Ok(words)
     })
+}
+
+/// Word `index` of the scratch pages, through the copy seam as a program's
+/// own read would be (the pages are user memory, not the kernel's).
+pub(super) fn read_word(index: usize) -> Result<u64, String> {
+    crate::user_ptr::try_read_at::<u64>(SPACE, index)
+        .map_err(|_| format!("word {index} unreadable"))
 }
 
 /// The size op reports the ABI block; a null or short buffer and an
@@ -409,8 +415,7 @@ pub fn trace_mask_op() -> Result<(), String> {
         let code = process::dispatch_for_test(14, sysinfo::op::TRACE_MASK, SPACE, 16);
         check!(code == 16, "trace mask op -> {code:#x}");
         for (index, want) in expected.iter().enumerate() {
-            // Safety: the scratch pages are mapped readable while installed.
-            let got = unsafe { core::ptr::read_volatile((SPACE as *const u64).add(index)) };
+            let got = read_word(index)?;
             check!(got == *want, "word {index}: {got:#x}, expected {want:#x}");
         }
         let code = process::dispatch_for_test(14, sysinfo::op::TRACE_MASK, SPACE, 15);

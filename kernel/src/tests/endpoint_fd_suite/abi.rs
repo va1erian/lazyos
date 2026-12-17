@@ -25,12 +25,9 @@ fn op(handle: u64, flags: u64) -> Result<(u64, MsgResult), String> {
         ..MsgArgs::default()
     }
     .to_bytes();
-    // SAFETY: the scratch page is mapped writable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(args.as_ptr(), ARGS as *mut u8, args.len()) };
+    crate::tests::poke(ARGS, &args);
     let code = process::dispatch_for_test(5, OP_ENDPOINT_FD, ARGS, RESULT);
-    let mut block = [0u8; RESULT_SIZE];
-    // SAFETY: as above; the kernel wrote the result block there.
-    unsafe { core::ptr::copy_nonoverlapping(RESULT as *const u8, block.as_mut_ptr(), RESULT_SIZE) };
+    let block = crate::tests::peek(RESULT, RESULT_SIZE);
     mem::switch_to(kernel);
     mem::free_user_table(table);
     let result = MsgResult::from_bytes(&block).ok_or("malformed result block")?;

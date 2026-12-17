@@ -121,14 +121,14 @@ pub fn present_damage_rows_arithmetic() -> Result<(), String> {
         "whole screen"
     );
     check!(damage_rows(usize::MAX, 0, 1).is_none(), "row overflow");
-    check!(
-        damage_rows(1 << 40, 1 << 30, 1).is_none(),
-        "offset overflow"
+    // 2^40 and 2^30 on a 64-bit kernel, 2^20 and 2^15 on a 32-bit one:
+    // either way the product of four bytes, the row and the rows overflows.
+    let (wide, tall) = (
+        1usize << (usize::BITS * 5 / 8),
+        1usize << (usize::BITS * 15 / 32),
     );
-    check!(
-        damage_rows(1 << 40, 0, 1 << 30).is_none(),
-        "length overflow"
-    );
+    check!(damage_rows(wide, tall, 1).is_none(), "offset overflow");
+    check!(damage_rows(wide, 0, tall).is_none(), "length overflow");
     Ok(())
 }
 

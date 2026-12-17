@@ -59,17 +59,12 @@ fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
 
 /// Write a credential block into the installed scratch space.
 fn write_cred(va: u64, cred: Cred) {
-    let words = cred.to_words();
-    // Safety: the scratch pages are mapped writable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(words.as_ptr(), va as *mut u64, words.len()) };
+    crate::tests::poke_words(va, &cred.to_words());
 }
 
 /// Read a credential block from the installed scratch space.
 fn read_cred(va: u64) -> Cred {
-    let mut words = [0u64; 5];
-    // Safety: the scratch pages are mapped readable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(va as *const u64, words.as_mut_ptr(), 5) };
-    Cred::from_words(words)
+    Cred::from_words(crate::tests::peek_words::<5>(va))
 }
 
 /// A task without `CAP_SETUID` cannot stamp another task; with it, the

@@ -3,6 +3,7 @@
 //! (#230).
 
 use super::*;
+use crate::arch::psabi;
 use crate::ipc::credentials::{self, Cred, CAP_KILL};
 use crate::mem::USER_END;
 use crate::task::signal::harden;
@@ -230,7 +231,9 @@ pub fn soak_frame_validation() -> Result<(), String> {
         }
         if let Some(entry) = harden::handler_frame_below(top, 640) {
             check!(
-                entry % 16 == 8 && entry >= 0x1000 && entry + 640 <= top,
+                (entry + psabi::CALL_BIAS) % psabi::STACK_ALIGN == 0
+                    && entry >= 0x1000
+                    && entry + 640 <= top,
                 "handler_frame_below({top:#x}) -> {entry:#x}"
             );
         }

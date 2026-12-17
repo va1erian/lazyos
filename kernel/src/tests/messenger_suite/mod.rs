@@ -116,17 +116,12 @@ fn string_field(bytes: &[u8]) -> Result<String, String> {
 
 /// Write bytes into the installed scratch space.
 fn write_bytes(va: u64, bytes: &[u8]) {
-    // Safety: the scratch pages are mapped writable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), va as *mut u8, bytes.len()) };
+    crate::tests::poke(va, bytes);
 }
 
 /// Read bytes from the installed scratch space.
 fn read_bytes(va: u64, len: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.resize(len, 0);
-    // Safety: the scratch pages are mapped readable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(va as *const u8, out.as_mut_ptr(), len) };
-    out
+    crate::tests::peek(va, len)
 }
 
 /// Run one op through the native gate with the args block at [`ARGS`] and

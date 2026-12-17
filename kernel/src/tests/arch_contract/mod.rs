@@ -200,7 +200,7 @@ fn wait_ticks(ticks: u64) -> bool {
         if crate::task::ticks().wrapping_sub(start) >= ticks {
             return true;
         }
-        core::hint::spin_loop();
+        crate::tests::suite::spin_for_interrupt();
     }
     false
 }

@@ -181,7 +181,7 @@ pub fn user_addr_steps() -> Result<(), String> {
 /// nothing below it, which needs a process and is left to A3's soak.)
 pub fn validator_refuses_outside() -> Result<(), String> {
     let local = 0u64;
-    let kernel = &raw const local as u64;
+    let kernel = crate::arch::layout::kernel_address((&raw const local).cast());
     check!(
         !is_user(kernel),
         "a kernel stack address {kernel:#x} counts as user"

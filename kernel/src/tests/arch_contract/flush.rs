@@ -25,10 +25,10 @@ fn repoint(space: AddressSpace, frame: PhysAddr) -> Result<(), String> {
     Ok(())
 }
 
-/// What this CPU reads at `VA` (it runs the scratch space then).
+/// What this CPU reads at `VA` (it runs the scratch space then), through
+/// the copy seam as a syscall would (0: the read was refused).
 fn read_here() -> u64 {
-    // SAFETY: the caller switched this CPU to a space that maps `VA`.
-    unsafe { (VA as *const u64).read_volatile() }
+    crate::user_ptr::try_read::<u64>(VA).unwrap_or(0)
 }
 
 /// The target set: this CPU always, never in `others`; the others empty

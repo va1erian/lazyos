@@ -146,3 +146,36 @@ impl Drop for UserBuf {
         Self::release(self.slot);
     }
 }
+
+/// Copy `bytes` to the user address `va` of the space this CPU runs (a
+/// case's own scratch pages), as a program's store would land: through the
+/// copy seam, never a raw pointer, which names the kernel's memory and not
+/// the program's where the two differ (WebAssembly). A refused copy writes
+/// nothing, which the case's own checks then see.
+pub(crate) fn poke(va: u64, bytes: &[u8]) {
+    let _ = crate::user_ptr::try_copy_to(va, bytes);
+}
+
+/// `len` bytes from the user address `va` (see [`poke`]); zeros where the
+/// copy is refused.
+pub(crate) fn peek(va: u64, len: usize) -> Vec<u8> {
+    let mut out = vec![0u8; len];
+    let _ = crate::user_ptr::try_copy_from(va, &mut out);
+    out
+}
+
+/// [`poke`] of 64-bit words.
+pub(crate) fn poke_words(va: u64, words: &[u64]) {
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    poke(va, &bytes);
+}
+
+/// [`peek`] of `N` 64-bit words.
+pub(crate) fn peek_words<const N: usize>(va: u64) -> [u64; N] {
+    let bytes = peek(va, N * 8);
+    core::array::from_fn(|index| {
+        let mut word = [0u8; 8];
+        word.copy_from_slice(&bytes[index * 8..index * 8 + 8]);
+        u64::from_le_bytes(word)
+    })
+}
