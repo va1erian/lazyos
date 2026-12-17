@@ -121,9 +121,20 @@ impl Table {
         Table { slots: Vec::new() }
     }
 
+    /// The slot `handle` names, if any. A handle that does not fit a
+    /// `usize` names none (on a 32-bit kernel, 4 GiB plus `n` is not slot
+    /// `n`).
+    fn slot(&self, handle: u64) -> Option<&Option<HandleEntry>> {
+        self.slots.get(usize::try_from(handle).ok()?)
+    }
+
+    /// [`Table::slot`], mutable.
+    fn slot_mut(&mut self, handle: u64) -> Option<&mut Option<HandleEntry>> {
+        self.slots.get_mut(usize::try_from(handle).ok()?)
+    }
+
     fn entry(&self, handle: u64) -> Result<HandleEntry, Error> {
-        self.slots
-            .get(handle as usize)
+        self.slot(handle)
             .and_then(|slot| *slot)
             .ok_or(Error::InvalidHandle)
     }
@@ -161,7 +172,7 @@ impl Table {
     }
 
     fn drop_rights(&mut self, handle: u64, drop: u32) -> Result<(), Error> {
-        match self.slots.get_mut(handle as usize) {
+        match self.slot_mut(handle) {
             Some(Some(entry)) => {
                 entry.rights &= !drop;
                 Ok(())
@@ -171,7 +182,7 @@ impl Table {
     }
 
     fn close(&mut self, handle: u64) -> Result<(), Error> {
-        match self.slots.get_mut(handle as usize) {
+        match self.slot_mut(handle) {
             Some(slot) if slot.is_some() => {
                 *slot = None;
                 Ok(())

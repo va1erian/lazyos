@@ -318,7 +318,9 @@ fn write_by_name(path: &str, offset: u64, data: &[u8]) -> Result<usize, FsError>
         if offset >= size {
             return Ok(0);
         }
-        let keep = data.len().min((size - offset) as usize);
+        let keep = data
+            .len()
+            .min(usize::try_from(size - offset).unwrap_or(usize::MAX));
         vfs.write(Id::ROOT, path, offset, &data[..keep])
     })
     .unwrap_or(Err(FsError::NotFound))

@@ -218,7 +218,9 @@ impl Memfd {
         if offset >= state.size {
             return 0;
         }
-        let count = dst.len().min((state.size - offset) as usize);
+        let count = dst
+            .len()
+            .min(usize::try_from(state.size - offset).unwrap_or(usize::MAX));
         let mut done = 0;
         while done < count {
             let at = offset + done as u64;

@@ -78,7 +78,7 @@ pub(super) fn op_waitset_ctl(args: &MsgArgs) -> Result<MsgResult, i64> {
 pub(super) fn op_waitset_wait(args: &MsgArgs) -> Result<MsgResult, i64> {
     // A set never reports more than it holds, so an untrusted `buf_cap`
     // allocates nothing larger than the item cap.
-    let max = (args.buf_cap as usize / WAIT_READY_SIZE).min(crate::limits::waitset_items());
+    let max = (args.cap() / WAIT_READY_SIZE).min(crate::limits::waitset_items());
     if max == 0 {
         return Err(errno::EINVAL);
     }

@@ -172,7 +172,7 @@ fn fill_snapshot_page(table: AddressSpace, fd: u64, va: u64, offset: u64, prot: 
     let Some(frame) = crate::mem::alloc_zeroed_frame() else {
         return false;
     };
-    if let Some(bytes) = task::fd_peek_at(fd as usize, offset as usize, PAGE_SIZE as usize) {
+    if let Some(bytes) = task::fd_peek_at(fd as usize, offset, PAGE_SIZE as usize) {
         crate::fs::openfile::pagecache::copy_to_frame(frame.as_u64(), 0, &bytes);
     }
     if crate::mem::map_page_in(

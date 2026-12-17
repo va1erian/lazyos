@@ -25,7 +25,7 @@ pub(super) fn read_file_bytes(fd: u64, ptr: u64, len: u64) -> u64 {
     if let Some(device) = device_path(fd) {
         return read_device(&device, ptr, len);
     }
-    let Some(chunk) = task::fd_peek(fd as usize, len as usize) else {
+    let Some(chunk) = task::fd_peek(fd as usize, usize::try_from(len).unwrap_or(usize::MAX)) else {
         return 0;
     };
     if user_ptr::try_copy_to(ptr, &chunk).is_err() {
@@ -73,7 +73,7 @@ pub(super) fn write_file(fd: u64, ptr: u64, len: u64, at: Option<u64>) -> u64 {
             Err(error) => return fs_err(error),
         }
     } else {
-        at.unwrap_or(position as u64)
+        at.unwrap_or(position)
     };
     // Staged in pieces: the write may sleep, and the user buffer may be
     // unmapped meanwhile (`vfsfd::stage`). Bounding the staged piece keeps the
@@ -92,7 +92,7 @@ pub(super) fn write_file(fd: u64, ptr: u64, len: u64, at: Option<u64>) -> u64 {
         };
         // Reserve the snapshot's room first: once the backing file has
         // accepted the bytes, mirroring them must not run out of memory.
-        if !task::prepare_fd_write(fd as usize, offset as usize, bytes.len()) {
+        if !task::prepare_fd_write(fd as usize, offset, bytes.len()) {
             return if done > 0 { done } else { err(ENOMEM) };
         }
         match crate::fs::abi_write(id, &path, offset, &bytes) {
@@ -100,8 +100,8 @@ pub(super) fn write_file(fd: u64, ptr: u64, len: u64, at: Option<u64>) -> u64 {
                 let written_bytes = &bytes[..written];
                 // A positional write leaves the shared position alone.
                 let mirrored = match at {
-                    Some(_) => task::fd_apply_pwrite(fd as usize, offset as usize, written_bytes),
-                    None => task::fd_apply_write(fd as usize, offset as usize, written_bytes),
+                    Some(_) => task::fd_apply_pwrite(fd as usize, offset, written_bytes),
+                    None => task::fd_apply_write(fd as usize, offset, written_bytes),
                 };
                 if !mirrored {
                     return if done > 0 { done } else { err(ENOMEM) };
@@ -129,7 +129,7 @@ const DEVICE_CHUNK: usize = 64 * 1024;
 
 /// A read from a data device: zeros, random bytes, or end-of-file.
 fn read_device(device: &str, ptr: u64, len: u64) -> u64 {
-    let n = (len as usize).min(DEVICE_CHUNK);
+    let n = usize::try_from(len).unwrap_or(usize::MAX).min(DEVICE_CHUNK);
     let mut bytes = alloc::vec![0u8; n];
     match device {
         "/dev/zero" | "/dev/full" => {}
@@ -150,7 +150,11 @@ pub(super) fn sys_pread64(fd: u64, ptr: u64, len: u64, offset: u64) -> u64 {
     }
     match task::fd_kind(fd as usize) {
         FdKind::File => {
-            let Some(chunk) = task::fd_peek_at(fd as usize, offset as usize, len as usize) else {
+            let Some(chunk) = task::fd_peek_at(
+                fd as usize,
+                offset,
+                usize::try_from(len).unwrap_or(usize::MAX),
+            ) else {
                 return err(EBADF);
             };
             match user_ptr::try_copy_to(ptr, &chunk) {

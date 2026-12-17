@@ -59,7 +59,10 @@ pub struct SnapFile {
 /// The mutable half of a [`SnapFile`].
 struct SnapState {
     data: Vec<u8>,
-    offset: usize,
+    /// The read/write position, a file offset like any other: it may lie
+    /// past the data (a sparse write), and on a 32-bit kernel past what a
+    /// `usize` holds.
+    offset: u64,
 }
 
 impl SnapFile {
@@ -98,7 +101,10 @@ pub fn fd_file_meta(fd: usize) -> Option<FileMeta> {
 }
 
 /// Up to `count` bytes of `data` from `offset` (empty at or past EOF).
-fn chunk(data: &[u8], offset: usize, count: usize) -> Vec<u8> {
+fn chunk(data: &[u8], offset: u64, count: usize) -> Vec<u8> {
+    let Ok(offset) = usize::try_from(offset) else {
+        return Vec::new(); // past any data a `usize` indexes
+    };
     if offset >= data.len() {
         return Vec::new();
     }
@@ -117,7 +123,7 @@ pub fn fd_peek(fd: usize, count: usize) -> Option<Vec<u8>> {
 
 /// Like [`fd_peek`] but from an explicit `offset` (`pread(2)`), which the
 /// descriptor's own position takes no part in.
-pub fn fd_peek_at(fd: usize, offset: usize, count: usize) -> Option<Vec<u8>> {
+pub fn fd_peek_at(fd: usize, offset: u64, count: usize) -> Option<Vec<u8>> {
     let file = snap(fd)?;
     let state = file.state.lock();
     Some(chunk(&state.data, offset, count))
@@ -128,7 +134,7 @@ pub fn fd_peek_at(fd: usize, offset: usize, count: usize) -> Option<Vec<u8>> {
 pub fn fd_advance(fd: usize, n: usize) {
     if let Some(file) = snap(fd) {
         let mut state = file.state.lock();
-        state.offset = state.offset.saturating_add(n);
+        state.offset = state.offset.saturating_add(n as u64);
     }
 }
 
@@ -138,7 +144,7 @@ pub fn fd_read(fd: usize, count: usize) -> Option<Vec<u8>> {
     let file = snap(fd)?;
     let mut state = file.state.lock();
     let bytes = chunk(&state.data, state.offset, count);
-    state.offset += bytes.len();
+    state.offset += bytes.len() as u64;
     Some(bytes)
 }
 
@@ -148,8 +154,15 @@ pub fn fd_size(fd: usize) -> Option<u64> {
 }
 
 /// The current read/write position of a file descriptor.
-pub fn fd_offset(fd: usize) -> Option<usize> {
+pub fn fd_offset(fd: usize) -> Option<u64> {
     Some(snap(fd)?.state.lock().offset)
+}
+
+/// `offset` and `offset + len` as indices into a snapshot, if both fit a
+/// `usize` (a snapshot is in kernel memory, so no write past that can land).
+fn span(offset: u64, len: usize) -> Option<(usize, usize)> {
+    let start = usize::try_from(offset).ok()?;
+    Some((start, start.checked_add(len)?))
 }
 
 /// Reserve room for `snapshot` to grow to `end` bytes.
@@ -161,8 +174,8 @@ fn reserve(snapshot: &mut Vec<u8>, end: usize) -> bool {
 /// Copy `data` into `snapshot` at `offset`, extending (and zero-filling) as
 /// needed. Returns `false` (leaving the snapshot unchanged) on arithmetic
 /// overflow or allocation failure.
-fn write_at(snapshot: &mut Vec<u8>, offset: usize, data: &[u8]) -> bool {
-    let Some(end) = offset.checked_add(data.len()) else {
+fn write_at(snapshot: &mut Vec<u8>, offset: u64, data: &[u8]) -> bool {
+    let Some((offset, end)) = span(offset, data.len()) else {
         return false;
     };
     if !reserve(snapshot, end) {
@@ -180,8 +193,8 @@ fn write_at(snapshot: &mut Vec<u8>, offset: usize, data: &[u8]) -> bool {
 /// mirroring [`fd_apply_write`] does not run out of memory and a committed
 /// write is not reported as failed. Returns `false` if `fd` is not a regular
 /// file, the range overflows, or memory ran out.
-pub fn prepare_fd_write(fd: usize, offset: usize, len: usize) -> bool {
-    let Some(end) = offset.checked_add(len) else {
+pub fn prepare_fd_write(fd: usize, offset: u64, len: usize) -> bool {
+    let Some((_, end)) = span(offset, len) else {
         return false;
     };
     match snap(fd) {
@@ -194,7 +207,7 @@ pub fn prepare_fd_write(fd: usize, offset: usize, len: usize) -> bool {
 /// shared position past it. Returns false unless the descriptor holds a
 /// regular file; the Linux ABI uses this to make a writable fd read back its
 /// own writes after the backing file was updated.
-pub fn fd_apply_write(fd: usize, offset: usize, data: &[u8]) -> bool {
+pub fn fd_apply_write(fd: usize, offset: u64, data: &[u8]) -> bool {
     let Some(file) = snap(fd) else {
         return false;
     };
@@ -202,13 +215,13 @@ pub fn fd_apply_write(fd: usize, offset: usize, data: &[u8]) -> bool {
     if !write_at(&mut state.data, offset, data) {
         return false;
     }
-    state.offset = offset + data.len(); // cannot overflow: `write_at` checked it
+    state.offset = offset + data.len() as u64; // cannot overflow: `write_at` checked it
     true
 }
 
 /// [`fd_apply_write`] for a positional write (`pwrite64`), which leaves the
 /// position where it was.
-pub fn fd_apply_pwrite(fd: usize, offset: usize, data: &[u8]) -> bool {
+pub fn fd_apply_pwrite(fd: usize, offset: u64, data: &[u8]) -> bool {
     match snap(fd) {
         Some(file) => write_at(&mut file.state.lock().data, offset, data),
         None => false,
@@ -243,6 +256,6 @@ pub fn fd_seek(fd: usize, offset: i64, whence: u64) -> Option<u64> {
     if new < 0 {
         return None;
     }
-    state.offset = new as usize;
-    Some(new as u64)
+    state.offset = new as u64; // not negative: checked above
+    Some(state.offset)
 }

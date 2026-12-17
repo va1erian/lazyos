@@ -256,7 +256,9 @@ fn sys_read_file(name_ptr: u64, buf_ptr: u64, buf_len: u64) -> u64 {
     };
     match fs::read(&name) {
         Some(bytes) => {
-            let count = bytes.len().min(buf_len as usize);
+            let count = bytes
+                .len()
+                .min(usize::try_from(buf_len).unwrap_or(usize::MAX));
             if user_ptr::try_copy_to(buf_ptr, &bytes[..count]).is_err() {
                 return u64::MAX;
             }

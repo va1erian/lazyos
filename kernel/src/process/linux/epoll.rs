@@ -150,7 +150,7 @@ pub(super) fn sys_epoll_wait(epfd: u64, events: u64, maxevents: u64, timeout: u6
     if (maxevents as i64) <= 0 {
         return err(EINVAL);
     }
-    let max = maxevents as usize;
+    let max = usize::try_from(maxevents).unwrap_or(usize::MAX);
     let epoll = match epoll_instance(epfd) {
         Ok(epoll) => epoll,
         Err(error) => return err(error),

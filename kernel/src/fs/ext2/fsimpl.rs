@@ -171,7 +171,9 @@ impl Filesystem for Ext2 {
         if offset >= size {
             return Some(Ok(0));
         }
-        let data = &data[..data.len().min((size - offset) as usize)];
+        let data = &data[..data
+            .len()
+            .min(usize::try_from(size - offset).unwrap_or(usize::MAX))];
         let mut done = 0;
         for piece in data.chunks(WRITE_PIECE) {
             if done > 0 {

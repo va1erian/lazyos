@@ -79,7 +79,7 @@ fn read_dirents(fd: u64, buf: u64, count: u64, layout: Layout) -> u64 {
     let Some(window) = task::fd_peek(fd as usize, want.max(MAX_RECORD)) else {
         return err(EBADF);
     };
-    let (records, consumed) = whole_records(&window, start as u64, layout, want);
+    let (records, consumed) = whole_records(&window, start, layout, want);
     if consumed == 0 && !window.is_empty() {
         return err(EINVAL); // the buffer cannot hold even the next record
     }
