@@ -558,6 +558,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "eventring"
+version = "0.1.0"
+dependencies = [
+ "fuzzkit",
+]
+
+[[package]]
 name = "ext2fs"
 version = "0.1.0"
 dependencies = [
@@ -1791,6 +1798,7 @@ dependencies = [
  "e1000",
  "eapol",
  "elevpolicy",
+ "eventring",
  "fatvol",
  "fhs",
  "font-atlas",

@@ -100,6 +100,7 @@ impl Drop for Request {
             let _ = match object {
                 Object::Channel(handle) => sys::msg_release(handle),
                 Object::Buffer(handle) => sys::buffer_close(handle),
+                Object::Notify(handle) => sys::msg_close_handle(handle),
             };
         }
     }
@@ -153,7 +154,9 @@ impl Server {
             Ok(parcel) if parcel.objects.len() == installed.len() => parcel,
             _ => {
                 for &handle in installed {
-                    let _ = sys::msg_release(handle);
+                    // The kinds are unknown here: a channel end, or else a
+                    // notification end.
+                    let _ = sys::msg_release(handle).or_else(|_| sys::msg_close_handle(handle));
                 }
                 // Answer a malformed call so its sender does not wait forever.
                 if let Some(txn) = txn {
@@ -187,11 +190,18 @@ impl Server {
     /// (`0` waits forever), for a service with no UI loop to poll from
     /// (`printd`). Nothing is received: [`Server::poll`] takes it.
     pub fn wait(&self, deadline: u64) -> Result<(), i64> {
-        match sys::msg_wait_any(&[self.endpoint], deadline) {
-            Ok(_) => Ok(()),
-            Err(code) if code == -errno::ETIMEDOUT => Ok(()),
-            Err(code) => Err(code),
+        let deadline_ns = (deadline != 0).then(|| {
+            let ahead = deadline.saturating_sub(sys::clock_ticks());
+            sys::monotonic_ns().saturating_add(ahead.saturating_mul(lazyos_sys::time::TICK_NS))
+        });
+        let item = crate::park::Item::Endpoint(self.endpoint);
+        let parked = crate::park::park(&[item], deadline_ns)?;
+        // A refused endpoint can never wake the park: say so rather than
+        // sleep through every request.
+        if parked.refused.contains(&item) {
+            return Err(-errno::EBADF);
         }
+        Ok(())
     }
 
     /// Answer `txn`. A caller that gave up (deadline, cancel, exit) leaves no

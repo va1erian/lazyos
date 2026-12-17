@@ -290,7 +290,7 @@ impl ShellLink {
     }
 
     /// This task's end of the shell event channel, for a caller that parks
-    /// on it together with other endpoints (`messenger::wait::wait_any`).
+    /// on it together with other endpoints (a `messenger::waitset::WaitSet`).
     pub fn events_endpoint(&self) -> Endpoint {
         self.events
     }

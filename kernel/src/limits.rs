@@ -246,6 +246,25 @@ pub fn scratch_max() -> u64 {
     get(Id::ScratchMax)
 }
 
+/// Items one wait set may hold (issue #1047). A watcher entry is allocated
+/// when an item is added, never on the wake path, so this bounds what one
+/// set costs the kernel.
+pub const WAITSET_ITEMS: usize = 1024;
+/// Wait sets one task may hold (issue #1047): a UI thread needs one, an
+/// `epoll` program one per instance.
+pub const WAITSETS_PER_TASK: usize = 64;
+
+/// Items one wait set may hold ([`WAITSET_ITEMS`]).
+pub fn waitset_items() -> usize {
+    WAITSET_ITEMS
+}
+
+/// Wait sets the whole machine may hold: [`WAITSETS_PER_TASK`] for every
+/// task slot.
+pub fn waitsets_total() -> usize {
+    task_max() * WAITSETS_PER_TASK
+}
+
 /// Install the machine-derived defaults: `ram` is the usable RAM the memory
 /// map reported, `screen` the bytes of one framebuffer-sized RGBA surface.
 /// `kernel_main` calls this right after `mem::init`, before anything sizes

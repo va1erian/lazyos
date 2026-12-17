@@ -63,11 +63,12 @@ use libmessenger::client::Deadline;
 use user::messenger::client::Native;
 use user::messenger::services::health::Client as HealthClient;
 use user::messenger::services::lifecycle;
-use user::messenger::{self, registry, services, wait, Endpoint, Error, Message};
+use user::messenger::waitset::WaitSet;
+use user::messenger::{self, registry, services, Endpoint, Error, Message};
 use user::sys;
 use user::trace;
 
-use feeds::{Feeds, Source, CONNECT_RETRY_TICKS, DENIAL_FALLBACK_TICKS};
+use feeds::{Feeds, CONNECT_RETRY_TICKS, DENIAL_FALLBACK_TICKS, EVENTS_TOKEN, HEALTH_TOKEN};
 use journal::Journals;
 use log::Log;
 
@@ -102,6 +103,9 @@ fn run() -> messenger::Result<()> {
     user::messenger::services::init::notify_ready();
     let mut log = Log::new(Journals::open(sys::clock()));
     let mut feeds = Feeds::new();
+    // Requests (token 0) and the feeds, once attached.
+    let mut waits = WaitSet::new()?;
+    waits.add_endpoint(server, 0)?;
     // The health status last delivered to `healthd` (`None` until it is up).
     let mut reported: Option<&'static str> = None;
     let mut next_report = 0u64;
@@ -111,7 +115,7 @@ fn run() -> messenger::Result<()> {
     let mut buffer = alloc::vec![0u8; messenger::DEFAULT_BUFFER];
 
     loop {
-        let connected = feeds.connect();
+        let connected = feeds.connect(&mut waits);
         let now = sys::clock();
         // Sampled on every wake; the fallback timer only covers a quiet
         // system (the counters have no wake source of their own).
@@ -128,28 +132,23 @@ fn run() -> messenger::Result<()> {
 
         // Park on requests and every feed at once (P7.2): an idle `logd`
         // wakes only for a journal flush, a retry, or the denial fallback.
-        let mut ends = [server; 3];
-        let mut sources = [Source::Events; 2];
-        let count = 1 + feeds.wait_set(&mut ends[1..], &mut sources);
         let deadline = [
             Some(next_denials),
             log.journals.flush_due(),
             (!connected).then_some(now + CONNECT_RETRY_TICKS),
             (reported != Some(log.journals.status())).then_some(next_report),
+            feeds.retry_at(),
         ]
         .into_iter()
         .flatten()
         .min();
-        let ready = match wait::wait_any(&ends[..count], 0, deadline) {
-            Ok(ready) => ready,
-            Err(Error::Errno(code)) if code == -messenger::errno::ETIMEDOUT => 0,
-            Err(error) => return Err(error),
-        };
-        for (index, &source) in sources[..count - 1].iter().enumerate() {
-            if ready & (1 << (index + 1)) != 0 {
-                feeds.take(source, &mut log);
+        let ready = waits.wait_mask(deadline)?;
+        for token in [EVENTS_TOKEN, HEALTH_TOKEN] {
+            if ready & 1 << token != 0 {
+                feeds.take(token, &mut log);
             }
         }
+        feeds.retry(&mut log);
         if ready & 1 == 0 {
             continue;
         }

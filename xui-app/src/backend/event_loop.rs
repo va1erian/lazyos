@@ -7,11 +7,7 @@ use xui_core::Rect;
 
 use crate::sys;
 
-use super::{LazyOSBackend, Mode, CLIENT_IDLE_NS, FD_TIMER};
-
-/// How long a park lasts when more endpoints are open than one wait can
-/// name (the overflow ones are then polled).
-const OVERFLOW_PARK_NS: u64 = 10_000_000;
+use super::{LazyOSBackend, Mode, FD_TIMER};
 
 impl LazyOSBackend {
     /// Deliver every due timer's `Timer` event and re-arm it for its period.
@@ -54,10 +50,10 @@ impl LazyOSBackend {
     /// shell writes, instead of on a poll timer. One descriptor per app;
     /// client mode only (an owner-mode app keeps its own pacing).
     pub fn watch_fd(&self, fd: i32) {
-        // The number may now name a different file than the one registered
-        // under it: drop the registration so the next park adds this one.
-        if let Some(Some(wakeup)) = self.wakeup.get() {
-            wakeup.forget();
+        // The number may now name a different file than the one the set
+        // holds under it: drop that, so the next park adds this one.
+        if let Ok(fd) = u32::try_from(fd) {
+            crate::park::forget(crate::park::Item::Fd(fd));
         }
         self.watched_fd.set((fd >= 0).then_some(fd));
     }
@@ -146,138 +142,6 @@ impl LazyOSBackend {
             }
         }
         self.dirty.store(true, Ordering::Relaxed);
-    }
-
-    /// Client mode: park until a window's compositor or input-session
-    /// endpoint has a message, or the next timer is due (P3.8), instead of a
-    /// one-tick receive per window per pass. A window with damage still
-    /// waiting (no free buffer until a `FrameDone`) is woken by that event.
-    /// More endpoints than one wait can name falls back to a one-tick nap.
-    pub(super) fn park_client(&self) {
-        let mut handles = [0u64; sys::WAIT_MAX_ENDPOINTS];
-        let mut count = 0;
-        let mut overflow = false;
-        for entry in self.windows.borrow().values() {
-            let Some(surface) = entry.client.as_ref() else {
-                continue;
-            };
-            let session = surface.input.map(|session| session.events);
-            for handle in core::iter::once(surface.events).chain(session) {
-                match handles.get_mut(count) {
-                    Some(slot) => {
-                        *slot = handle;
-                        count += 1;
-                    }
-                    None => overflow = true,
-                }
-            }
-        }
-        let now = sys::monotonic_ns();
-        let next_timer = self
-            .timers
-            .borrow()
-            .iter()
-            .map(|timer| timer.deadline_ns)
-            .min();
-        let idle = if overflow {
-            OVERFLOW_PARK_NS
-        } else {
-            CLIENT_IDLE_NS
-        };
-        // Damage held back by the pacer (`pacing.rs`) is presented at its slot.
-        let paced = self
-            .damage
-            .borrow()
-            .keys()
-            .filter_map(|&window| self.pacer.borrow().wait(window, now))
-            .min();
-        let deadline = next_timer
-            .into_iter()
-            .chain(paced)
-            .min()
-            .unwrap_or(u64::MAX)
-            .min(now.saturating_add(idle));
-        // With a doorbell the wait names the set holding it and the watched
-        // descriptor; without one, the watched descriptor itself. Calls the
-        // app began (issue #725) ring beside both: the loop wakes for each
-        // completion and the tick's drain hands them to the callbacks.
-        let wakeup = self.wakeup.get().and_then(Option::as_ref);
-        let mut flags = match wakeup {
-            Some(wakeup) => {
-                if wakeup.watch(self.watched_fd.get()).is_err() {
-                    self.watched_fd.set(None);
-                }
-                sys::WAIT_FD | (wakeup.epoll_fd() as u64) << sys::WAIT_FD_SHIFT
-            }
-            None => match self.watched_fd.get() {
-                Some(fd) => sys::WAIT_FD | (fd as u64) << sys::WAIT_FD_SHIFT,
-                None => 0,
-            },
-        };
-        if super::calls::in_flight() {
-            flags |= sys::WAIT_CALLS;
-        }
-        if count == 0 && flags == 0 {
-            sys::sleep_millis(deadline.saturating_sub(now).div_ceil(1_000_000));
-            return;
-        }
-        match sys::msg_wait_any_ns(&handles[..count], flags, deadline) {
-            Ok(mask) => {
-                if mask & sys::FD_READY != 0 {
-                    // Through the set, the watched descriptor is ready only
-                    // when it says so; a bare doorbell ring needs nothing
-                    // more than the next tick, which drains the proxy.
-                    let watched = wakeup.is_none_or(|wakeup| wakeup.collect());
-                    if watched {
-                        self.fd_ready.set(true);
-                    }
-                }
-                self.reap_closed(&handles[..count], mask);
-            }
-            Err(code) if code == -sys::errno::ETIMEDOUT => {}
-            // A signal ended the wait: it is delivered on the way back to
-            // user mode (a `SIGTERM` ends the app there); otherwise wait again.
-            Err(code) if code == -sys::errno::ECANCELED || code == -sys::errno::EINTR => {}
-            // Never spin on a refused wait (a descriptor that went away is
-            // dropped, so the next park waits on the endpoints alone).
-            Err(_) => {
-                self.watched_fd.set(None);
-                sys::sleep_millis(10);
-            }
-        }
-    }
-
-    /// A ready endpoint with nothing queued has a closed peer: the
-    /// compositor (nothing to draw into: quit) or `inputd` (the window keeps
-    /// the compositor's legacy keys). Forget it, or every park would return
-    /// at once.
-    fn reap_closed(&self, handles: &[u64], mask: u64) {
-        for (index, &handle) in handles.iter().enumerate() {
-            if mask & (1 << index) == 0 || !matches!(sys::msg_queued(handle), Ok(0)) {
-                continue;
-            }
-            let mut probe = [0u8; 16];
-            let closed = matches!(
-                sys::msg_recv(handle, &mut probe, sys::EXPIRED_DEADLINE),
-                Err(code) if code == -sys::errno::EPIPE
-            );
-            if !closed {
-                continue;
-            }
-            for entry in self.windows.borrow_mut().values_mut() {
-                let Some(surface) = entry.client.as_mut() else {
-                    continue;
-                };
-                if surface.events == handle {
-                    self.quit.store(true, Ordering::Relaxed);
-                } else if surface
-                    .input
-                    .is_some_and(|session| session.events == handle)
-                {
-                    surface.input = None;
-                }
-            }
-        }
     }
 
     /// Hand the app the `Configure` that `ClientWindow::open` consumed to

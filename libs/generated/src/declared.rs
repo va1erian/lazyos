@@ -445,11 +445,11 @@ pub static DECLARED_OBJECTS: &[objects::ObjectDecl] = &[
         method: 1,
         kinds: &[objects::Kind::Channel],
     },
-    // os.lazy.messenger.topics.v1.Bell
+    // os.lazy.messenger.topics.v1.Subscribe
     objects::ObjectDecl {
         interface: 0xc5734f978fef7231,
-        method: 1766698328,
-        kinds: &[objects::Kind::Channel],
+        method: 6992035,
+        kinds: &[objects::Kind::Buffer, objects::Kind::Notify],
     },
     // os.lazy.webd.light.v1.CreateView
     objects::ObjectDecl {

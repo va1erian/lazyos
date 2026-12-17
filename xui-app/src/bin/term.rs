@@ -243,6 +243,9 @@ fn main() {
             };
             set_nonblocking(master.fd());
             backend.watch_fd(master.fd());
+            // A settings change (its feed's notification is in the window
+            // loop's wait set) runs a beat at once, not at the fallback.
+            backend.beat_on_follows(true);
             let term = Rc::new(RefCell::new(Engine::new(cols, rows)));
             {
                 let term = Rc::clone(&term);

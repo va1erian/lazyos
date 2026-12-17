@@ -139,7 +139,7 @@ impl WebdTransport {
     /// the window parks on). Taking that for "nothing yet" left a view of a webd that died waiting
     /// for events for good: the descriptor stayed readable, the window's loop spun on it, and the
     /// view was never made again. Asked with a zero-timeout `poll` on a descriptor of our own (a
-    /// blocking `msg_wait_any` would park the UI thread until the next tick on every empty poll).
+    /// blocking wait would park the UI thread until the next tick on every empty poll).
     #[cfg(not(unix))]
     fn peer_gone(&mut self, _channel: u64) -> Result<Option<RawEvent>, i64> {
         Ok(None)

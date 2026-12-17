@@ -395,7 +395,7 @@ already sets), with the benchmark gated in CI.
 **As built** (branch `perf/p6-sched-ipc`; details in
 `docs/architecture/tasks.md`, `ipc-core.md`, `allocators.md`):
 
-0. Measurement: `msgbench` (`user/src/bin/msgbench.rs`) is a real two-process
+0. Measurement: `msgbench` (`user/src/bin/msgbench/main.rs`) is a real two-process
    benchmark (`PERF:msg_rt`, `PERF:msg_tput`), and the kernel reports
    `PERF:sched` (one scheduler entry), `PERF:wake_run` (any task-to-task wake
    until the woken task runs) and the switch and entry totals (since merged into P7's `PERF:wakeups`

@@ -237,11 +237,6 @@ pub mod os_lazy_timed_v1;
 #[rustfmt::skip]
 pub mod os_lazy_messenger_topics_v1;
 
-#[cfg(feature = "messenger_topics_bell_v1")]
-/// `os.lazy.messenger.topics.bell.v1` (interface id `0xd4c79d9b36918ea0`).
-#[rustfmt::skip]
-pub mod os_lazy_messenger_topics_bell_v1;
-
 #[cfg(feature = "messenger_topics_publish_v1")]
 /// `os.lazy.messenger.topics.publish.v1` (interface id `0x7ffc19b03e941e16`).
 #[rustfmt::skip]

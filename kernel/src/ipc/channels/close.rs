@@ -54,18 +54,13 @@ pub fn forget_task(slot: usize) {
     MESSENGER.forget(slot);
     // A task that died parked in `WaitFor` the same way (its ticket too).
     crate::ipc::registry::forget_waiter(slot);
-    // The same for every doorbell and wait queue a dead task may have been
-    // parked on: its wait loop never ran to withdraw the registration, and the
-    // slot may be reused. Long-lived per-slot state (the `WAIT_FD` watcher
-    // count, poll interests) would otherwise leak, and a stale entry could
-    // spuriously wake the slot's next owner.
-    forget_fd_watcher(slot);
+    // The same for every wait queue a dead task may have been parked on: its
+    // wait loop never ran to withdraw the registration, and the slot may be
+    // reused. Long-lived per-slot state (the completion queue, poll
+    // interests) would otherwise leak, and a stale entry could spuriously
+    // wake the slot's next owner.
     completion::forget(slot);
     crate::task::pollwait::forget_task(slot);
-    crate::input::bus::disarm_doorbell(slot);
-    crate::display::disarm_key_doorbell(slot);
-    crate::ipc::inet::bell::disarm(slot);
-    crate::task::childbell::disarm(slot);
     crate::task::wait::POLL.forget(slot);
     crate::task::wait::SLEEP.forget(slot);
     crate::task::wait::TERMINAL.forget(slot);
@@ -223,6 +218,9 @@ fn discard_queued(message: &Queued, orphans: &mut Vec<u64>) {
 /// went away, is the common case (issue #483). Closing one can drop further
 /// messages, so this walks a work list rather than recursing.
 pub(super) fn close_orphans(mut orphans: Vec<u64>) {
+    // The marks a discard under the registry lock had to defer (a
+    // notification end dropped with its message).
+    crate::ipc::waitset::flush_deferred();
     while let Some(object) = orphans.pop() {
         if handles::object_refs(HandleKind::Channel, object) > 0 {
             continue;
@@ -230,4 +228,5 @@ pub(super) fn close_orphans(mut orphans: Vec<u64>) {
         let (channel_id, side) = split_object_id(object);
         orphans.extend(close_side(channel_id, side));
     }
+    crate::ipc::waitset::flush_deferred();
 }

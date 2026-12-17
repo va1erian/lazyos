@@ -1,51 +1,24 @@
 //! Topics request handling: the broker's `Server` (policy checks, the tables)
-//! behind the generated `dispatch`, the one request that parks (`NextEvent`),
-//! and the endpoint-level wake/reply plumbing.
+//! behind the generated `dispatch`, and the end of each turn, which writes
+//! queued events into the subscribers' rings and wakes those that asked
+//! before the reply goes out.
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use libmessenger::server::{self, Caller, Fault};
+use libmessenger::server::{Caller, Fault};
 use messenger_generated::os_lazy_messenger_topics_v1 as generated;
 use user::messenger::{self, errno, topics_client};
 
-use topicsbroker::{Client, Filter, Pulled, Refusal};
+use topicsbroker::{Client, Filter, Refusal};
 
 use super::filter::{
     holds_nic_name, is_system_topic, may_publish_system, nic_link_ifname, valid_topic,
 };
 use super::reply::{self, Reply};
-use super::wire;
+use super::sink::RingSink;
 
-/// The broker's tables, ringing doorbells through Messenger endpoints.
-pub(super) type Broker = topicsbroker::Broker<messenger::Endpoint>;
-
-/// What one broker request produced: an optional immediate reply plus any
-/// parked pulls that the request satisfied.
-#[derive(Default)]
-pub(super) struct Outcome {
-    reply: Option<libmessenger::Parcel>,
-    wakes: Vec<topicsbroker::Wake<libmessenger::Parcel>>,
-    /// An event handed out in the request's own `NextEvent` reply; it is
-    /// committed only when that reply reaches the caller.
-    delivery: Option<Delivery>,
-    /// The subscription whose `NextEvent` this request answered with its
-    /// head event (or a refusal for an unencodable head): its bell is
-    /// re-armed when the reply finds the caller gone.
-    pulled: Option<u64>,
-    /// A subscription this request created: rolled back when its reply
-    /// cannot be delivered (the caller timed out or is gone), or the
-    /// caller never learns the id and the entry leaks.
-    created: Option<u64>,
-}
-
-/// One event handed to a subscriber; popped from its queue when the reply
-/// carrying it succeeds (a failed reply means the poll was abandoned, and the
-/// event must stay for the next one).
-#[derive(Clone, Copy)]
-struct Delivery {
-    subscription: u64,
-    sequence: u64,
-}
+/// The broker's tables, delivering through each subscriber's ring.
+pub(super) type Broker = topicsbroker::Broker<RingSink>;
 
 /// A refusal with the broker's errno-style code and its friendly text.
 fn refuse(code: i64) -> Fault {
@@ -73,25 +46,12 @@ fn client_of(cx: &Caller) -> Client {
     Client::from_stamp(cx.label_id, cx.uid, cx.session, cx.sender)
 }
 
-/// [`client_of`] for a message the broker handles without the generated
-/// `dispatch` (`NextEvent`, `Bell`, and the rollback of a lost reply).
-fn sender_of(message: &messenger::Message) -> Client {
-    let cred = message.caller();
-    Client::from_stamp(cred.label_id, cred.uid, cred.session, message.sender)
-}
-
-/// Close a doorbell the broker handed back (replaced, dropped or orphaned).
-fn close_bell(bell: Option<messenger::Endpoint>) {
-    if let Some(bell) = bell {
-        let _ = bell.close();
-    }
-}
-
-/// One request being served: the broker's tables, and what the request
-/// produced besides its reply (parked pulls it satisfied).
+/// One request being served: the broker's tables, and the subscription it
+/// created, rolled back when the reply carrying its id cannot be delivered
+/// (the caller timed out or is gone): nobody would know the id.
 struct Request<'a> {
     broker: &'a mut Broker,
-    outcome: Outcome,
+    created: Option<(u64, Client)>,
     /// The request's transaction, copied into the kernel's denial records.
     txn: Option<u64>,
 }
@@ -153,12 +113,9 @@ impl generated::Server for Request<'_> {
         // `ENOMEM` only for a retained value over its publisher's own budget:
         // queues shed their oldest events instead. A publish is never
         // retried, so a timeout means "maybe published" (idl/topics.midl).
-        let matched = self
-            .broker
+        self.broker
             .publish(&topic, client_of(cx), payload, retained)
-            .map_err(refusal)?;
-        self.outcome.wakes = self.broker.satisfy(|event| wire::reply_event(event).ok());
-        Ok(matched)
+            .map_err(refusal)
     }
 
     fn subscribe(
@@ -167,34 +124,37 @@ impl generated::Server for Request<'_> {
         filter: String,
         qos: u32,
         depth: u32,
+        events: libmessenger::Buffer,
+        notify: u64,
     ) -> Result<u64, Fault> {
+        // The ring first: every refusal after this drops the sink, which
+        // closes both handles the request carried.
+        let sink = RingSink::attach(events, notify).map_err(refuse)?;
         let qos =
             topics_client::Qos::from_parts(qos, depth).ok_or_else(|| refuse(errno::EINVAL))?;
         let parsed = Filter::parse(&filter).ok_or_else(|| refuse(errno::EINVAL))?;
         let txn = self.txn.unwrap_or(0);
         topics_client::authorize(cx.sender, topics_client::MODE_SUBSCRIBE, &filter, txn)
             .map_err(|_| refuse(errno::EACCES))?;
+        let client = client_of(cx);
         let id = self
             .broker
-            .subscribe(client_of(cx), parsed, qos)
-            .map_err(refusal)?;
-        self.outcome.created = Some(id);
+            .subscribe(client, parsed, qos, sink)
+            .map_err(|(why, _sink)| refusal(why))?;
+        self.created = Some((id, client));
         Ok(id)
     }
 
     fn unsubscribe(&mut self, cx: &Caller, subscription: u64) -> Result<(), Fault> {
-        close_bell(
-            self.broker
-                .remove(subscription, client_of(cx))
-                .map_err(refusal)?,
-        );
-        Ok(())
+        self.broker
+            .remove(subscription, client_of(cx))
+            .map_err(refusal)
     }
 
-    /// Served by [`pull`]: it may park the caller, which a reply value cannot
-    /// say.
-    fn next_event(&mut self, _: &Caller, _: u64) -> Result<generated::Event, Fault> {
-        Err(Fault::unserved())
+    /// A stranger's or a stale kick changes nothing; a oneway call has no
+    /// one to tell.
+    fn kick(&mut self, cx: &Caller, subscription: u64) {
+        let _ = self.broker.kick(subscription, client_of(cx));
     }
 
     fn list_topics(&mut self, _: &Caller) -> Result<Vec<generated::TopicInfo>, Fault> {
@@ -216,198 +176,34 @@ impl generated::Server for Request<'_> {
     fn ping(&mut self, _: &Caller) -> Result<(), Fault> {
         Ok(())
     }
-
-    /// Served by [`serve_bell`]: the request carries a channel end.
-    fn bell(&mut self, _: &Caller, _: u64, _: u64) -> Result<(), Fault> {
-        Err(Fault::unserved())
-    }
 }
 
-/// `NextEvent`: answer with the subscription's head event (committed once the
-/// reply reaches the caller), or park the caller until a publish wakes it.
-fn pull(broker: &mut Broker, message: &messenger::Message) -> Result<Outcome, Fault> {
-    let id = wire::subscription_id(&message.parcel).map_err(Fault::from)?;
-    let sender = sender_of(message);
-    // A poll (the caller's deadline already passed) is ended by the kernel
-    // when this turn returns, so the broker must not park it.
-    let poll = message.parcel.header.deadline_ns == libmessenger::client::POLL_HINT_NS;
-    let mut outcome = Outcome::default();
-    match broker
-        .pull(id, sender, poll, message.txn)
-        .map_err(refusal)?
-    {
-        Pulled::Head(index) => {
-            let Some(event) = broker.subscriptions[index].peek() else {
-                return Ok(outcome);
-            };
-            let sequence = event.sequence;
-            outcome.pulled = Some(id);
-            match wire::reply_event(event) {
-                Ok(parcel) => {
-                    outcome.reply = Some(parcel);
-                    outcome.delivery = Some(Delivery {
-                        subscription: id,
-                        sequence,
-                    });
-                }
-                Err(_) => {
-                    // The event can't be encoded into a reply (e.g. too large
-                    // for the buffer): drop it so a retry sees the next one
-                    // instead of hitting the same unencodable head forever.
-                    // The refusal is the reply, so a stale poll that misses
-                    // it re-arms the bell like a lost event would.
-                    broker.drop_undeliverable(id, sequence);
-                    let fault = refuse(errno::E2BIG);
-                    let method = generated::METHOD_NEXTEVENT;
-                    outcome.reply = Some(server::fault_reply(
-                        topics_client::INTERFACE,
-                        method,
-                        &fault,
-                    ));
-                }
-            }
-        }
-        // No reply: for a poll the caller's turn simply ends, for a parked
-        // pull the kernel keeps the caller asleep until a publish wakes it
-        // (or its deadline expires).
-        Pulled::Empty | Pulled::Parked => {}
-    }
-    Ok(outcome)
-}
-
-/// Handle one topics parcel: fresh events and parked-pull wakes go out first,
-/// then the request's own reply (if it was not deferred), then the bells of
-/// subscriptions left with events nobody pulled.
+/// Handle one topics parcel and end the turn: write what it queued into the
+/// subscribers' rings, waking those that asked, *then* reply. So a publisher
+/// that has its reply knows every subscriber's ring already holds the event
+/// (a request it sends next cannot overtake it), and a subscriber's retained
+/// replay is in its ring when its subscribe returns.
 pub(super) fn serve_topic(
     endpoint: &messenger::Endpoint,
     broker: &mut Broker,
     message: &messenger::Message,
 ) {
-    if message.method() == generated::METHOD_BELL {
-        serve_bell(endpoint, broker, message);
-    } else {
-        serve_request(endpoint, broker, message);
-    }
-    ring_bells(broker);
-}
-
-fn serve_request(
-    endpoint: &messenger::Endpoint,
-    broker: &mut Broker,
-    message: &messenger::Message,
-) {
-    let served = if message.method() == generated::METHOD_NEXTEVENT {
-        pull(broker, message)
-    } else {
-        let mut request = Request {
-            broker,
-            outcome: Outcome::default(),
-            txn: message.txn,
-        };
-        let reply = generated::dispatch(&mut request, message);
-        Ok(Outcome {
-            reply: Some(reply),
-            ..request.outcome
-        })
+    let mut request = Request {
+        broker,
+        created: None,
+        txn: message.txn,
     };
-    match served {
-        Ok(outcome) => {
-            // Wakes first: a parked subscriber waiting on the event this
-            // request just published wakes even if the request's own reply
-            // later fails. The event is popped from its queue only once the
-            // reply lands, so an abandoned pull (the subscriber's poll
-            // deadline expired while it waited) loses nothing: its next poll
-            // takes the same event. (A parked pull left its bell unrung, so
-            // a wake whose caller is gone is rung for at the end of this
-            // turn; one refused over quota waits for the backoff.)
-            for wake in outcome.wakes {
-                match reply::send(endpoint, wake.txn, &wake.parcel, "wake") {
-                    Reply::Delivered => broker.commit(wake.subscription, wake.sequence),
-                    Reply::Refused => broker.unring_later(wake.subscription),
-                    Reply::Gone => {}
-                }
-            }
-            if let (Some(txn), Some(parcel)) = (message.txn, outcome.reply) {
-                let sent = reply::send(endpoint, txn, &parcel, "reply");
-                if sent == Reply::Delivered {
-                    if let Some(delivery) = outcome.delivery {
-                        broker.commit(delivery.subscription, delivery.sequence);
-                    }
-                } else {
-                    if let Some(id) = outcome.pulled {
-                        rearm(broker, id, sent);
-                    }
-                    // The caller never got the id: nobody can unsubscribe.
-                    close_bell(broker.settle_created(outcome.created, sender_of(message), false));
-                }
-            } else {
-                // A subscribe sent one way has no reply to carry the id.
-                close_bell(broker.settle_created(outcome.created, sender_of(message), false));
-            }
-        }
-        Err(fault) => {
-            if let Some(txn) = message.txn {
-                let parcel =
-                    server::fault_reply(topics_client::INTERFACE, message.method(), &fault);
-                reply::send(endpoint, txn, &parcel, "fault");
-            }
-        }
-    }
-}
-
-/// `Bell`: take the channel end the request carried as the subscription's
-/// doorbell. A malformed request leaves the end with the message, which
-/// closes it, so nothing can leak handles here.
-fn serve_bell(endpoint: &messenger::Endpoint, broker: &mut Broker, message: &messenger::Message) {
-    let result = match wire::decode_bell_args(message) {
-        Ok((id, bell)) => match broker.set_bell(id, sender_of(message), bell) {
-            Ok(old) => {
-                close_bell(old);
-                Ok(())
-            }
-            Err(why) => {
-                let _ = bell.close();
-                Err(refusal(why))
-            }
-        },
-        Err(_) => Err(refuse(errno::EINVAL)),
+    let parcel = generated::dispatch(&mut request, message);
+    let created = request.created;
+    broker.fill();
+    let delivered = match message.txn {
+        Some(txn) => reply::send(endpoint, txn, &parcel, "reply") == Reply::Delivered,
+        // A one-way call has nobody to tell the id.
+        None => false,
     };
-    let Some(txn) = message.txn else {
-        return;
-    };
-    let interface = topics_client::INTERFACE;
-    let parcel = server::finish(interface, message.method(), result, |()| Ok(Vec::new()));
-    reply::send(endpoint, txn, &parcel, "bell");
-}
-
-/// Ring every bell that is due. A bell whose owner end is gone is dropped; a
-/// full one stays rung (its owner has a `Ready` to read already).
-pub(super) fn ring_bells(broker: &mut Broker) {
-    for (id, bell) in broker.bells_due() {
-        let Ok(note) = wire::ready_note(id) else {
-            continue;
-        };
-        if let Err(error) = bell.send(&note) {
-            if error.errno() == Some(-errno::EPIPE) {
-                // The owner's end is gone: it dropped the subscription (or
-                // died), and nobody can pull or unsubscribe it any more.
-                close_bell(broker.reap(id));
-            }
-        }
+    if let Some((id, client)) = created.filter(|_| !delivered) {
+        broker.rollback(id, client);
     }
-}
-
-/// A reply that answered `NextEvent` for subscription `id` failed: its owner
-/// took the failed call for an empty queue and waits on its bell, which
-/// stays rung over the queued event. A caller that is gone (its poll timed
-/// out before this turn) is re-armed now, so `ring_bells` rings at the end of
-/// the turn; a refusal that may repeat (the owner over its queue quota) is
-/// re-armed after a short backoff whatever the traffic (`backoff.rs`), so
-/// ring, poll and refusal cannot loop as fast as the tasks run.
-fn rearm(broker: &mut Broker, id: u64, sent: Reply) {
-    match sent {
-        Reply::Gone => broker.unring(id),
-        Reply::Refused => broker.unring_later(id),
-        Reply::Delivered => {}
-    }
+    // After the reply, so the caller does not wait for it.
+    broker.probe();
 }

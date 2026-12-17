@@ -25,17 +25,20 @@ fn refused(error: topics_client::ClientError) -> String {
     String::from(error.message())
 }
 
+fn lifted(error: user::messenger::Error) -> String {
+    String::from(error.message())
+}
+
 /// Flood slow readers with full-size events: every publish succeeds, what the
 /// readers hold stays inside the allowance (the rest are counted drops), and
 /// after they unsubscribe a fresh queue fills to its full depth again.
 pub(crate) fn selftest_quota(bus: &mut Bus) -> Result<(), String> {
-    let mut ids: Vec<u64> = Vec::new();
+    let mut readers = Vec::new();
     for _ in 0..SLOW_READERS {
-        let id = bus
-            .client()
-            .subscribe(TOPIC, generated::QOS_BUFFERED, u32::MAX)
-            .map_err(refused)?;
-        ids.push(id);
+        let reader = bus
+            .subscribe_unclamped(TOPIC, generated::QOS_BUFFERED, u32::MAX)
+            .map_err(lifted)?;
+        readers.push(reader);
     }
     let payload = alloc::vec![0x5a_u8; topics_client::MAX_PAYLOAD];
     for round in 0..PUBLISHES {
@@ -44,13 +47,13 @@ pub(crate) fn selftest_quota(bus: &mut Bus) -> Result<(), String> {
             .map_err(|error| format!("publish {round} refused: {}", error.message()))?;
     }
     let (mut queued, mut drops) = (0u64, 0u64);
-    for id in &ids {
-        let stats = bus.client().stats(*id).map_err(refused)?;
+    for reader in &readers {
+        let stats = reader.stats().map_err(lifted)?;
         queued += stats.queued;
         drops += stats.drops;
     }
-    for id in ids {
-        bus.client().unsubscribe(id).map_err(refused)?;
+    for reader in readers {
+        reader.unsubscribe().map_err(lifted)?;
     }
     // What the broker charges per event: payload, topic and its flat record.
     let held = queued * (payload.len() + TOPIC.len() + topicsbroker::EVENT_OVERHEAD) as u64;
@@ -63,24 +66,23 @@ pub(crate) fn selftest_quota(bus: &mut Bus) -> Result<(), String> {
 }
 
 /// The released bytes are usable again: one subscription takes a full
-/// `MAX_DEPTH` of full-size events.
+/// `MAX_DEPTH` of full-size events (one in its ring, the rest queued).
 fn refill(bus: &mut Bus, payload: &[u8]) -> Result<(), String> {
-    let id = bus
-        .client()
-        .subscribe(TOPIC, generated::QOS_BUFFERED, u32::MAX)
-        .map_err(refused)?;
+    let reader = bus
+        .subscribe_unclamped(TOPIC, generated::QOS_BUFFERED, u32::MAX)
+        .map_err(lifted)?;
     let depth = u64::from(topics_client::Qos::MAX_DEPTH);
-    for _ in 0..depth {
+    for _ in 0..1 + depth {
         bus.client()
             .publish(TOPIC, payload, false)
             .map_err(refused)?;
     }
-    let stats = bus.client().stats(id).map_err(refused)?;
-    bus.client().unsubscribe(id).map_err(refused)?;
-    if stats.queued != depth || stats.drops != 0 {
+    let stats = reader.stats().map_err(lifted)?;
+    reader.unsubscribe().map_err(lifted)?;
+    if stats.delivered != 1 || stats.queued != depth || stats.drops != 0 {
         return Err(format!(
-            "after release a queue held {} of {depth} ({} drops)",
-            stats.queued, stats.drops
+            "after release a queue held {} of {depth} ({} in the ring, {} drops)",
+            stats.queued, stats.delivered, stats.drops
         ));
     }
     Ok(())

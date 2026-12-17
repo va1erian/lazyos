@@ -9,6 +9,7 @@
 use alloc::boxed::Box;
 
 use nicdrv::{Engine, PumpOutcome};
+use user::messenger::waitset::EndpointSet;
 use user::messenger::{Endpoint, Message};
 use user::{dev, sys};
 use virtio_net::settings::{IrqMode, Settings};
@@ -63,6 +64,9 @@ pub(super) struct Card {
     pub(super) mtu: u16,
     /// What the card is, for the log (`virtio-net`, `e1000 82540EM`).
     pub(super) model: &'static str,
+    /// What the driver parks on: the service endpoint and the interrupt
+    /// channel.
+    pub(super) waits: EndpointSet,
 }
 
 impl Card {
@@ -120,6 +124,7 @@ impl Card {
             queue_sizes: brought.queue_sizes,
             mtu: brought.mtu,
             model,
+            waits: EndpointSet::new(),
         })
     }
 

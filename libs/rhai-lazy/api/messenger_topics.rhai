@@ -9,8 +9,10 @@
 //
 // Topics are hierarchical (`a/b/c`); a subscription filter may use `+` for one
 // segment and a trailing `#` for the tail. `Publish` carries an opaque payload
-// parcel (at most 8 KiB); `NextEvent` parks the caller until an event is
-// queued or its deadline passes. Every call is checked against the
+// parcel (at most 8 KiB). Events reach a subscriber through its own event
+// ring (`Subscribe`), never through a call: the broker writes them into the
+// ring and signals the subscriber's notification when it asked for a wake
+// (`docs/architecture/event-rings-and-wait-sets.md`). Every call is checked against the
 // kernel-stamped sender and, for `Publish`/`Subscribe`, against the kernel
 // topic ACL (see `os.lazy.messenger.topics.publish.v1` and `.subscribe.v1`).
 // Failures reply with a structured error field (id 15, errno-style code plus
@@ -44,18 +46,6 @@ fn publish(topic, payload, retained) {
     msg::connect("os.lazy.messenger.topics.v1").invoke("Publish", [topic, payload, retained])
 }
 
-/// `Subscribe(filter: String, qos: U32, depth: U32) -> (subscription: U64)`
-///
-/// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-/// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
-/// `Latest`, which keeps one. Retained values are replayed.
-/// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
-/// whose reply cannot be delivered is rolled back, so a timeout leaks
-/// nothing.
-fn subscribe(filter, qos, depth) {
-    msg::connect("os.lazy.messenger.topics.v1").invoke("Subscribe", [filter, qos, depth])
-}
-
 /// `Unsubscribe(subscription: U64) -> ()`
 ///
 /// Drop a subscription; later publishes stop matching it.
@@ -63,14 +53,14 @@ fn unsubscribe(subscription) {
     msg::connect("os.lazy.messenger.topics.v1").invoke("Unsubscribe", [subscription])
 }
 
-/// `NextEvent(subscription: U64) -> (event: Event)`
+/// `Kick(subscription: U64) -> () oneway`
 ///
-/// Wait for (or, with an expired deadline, poll) the next event of a
-/// subscription. Safe to resend: the broker pops an event only once its
-/// reply reached the caller, so a resent poll is served the same head
-/// again.
-fn next_event(subscription) {
-    msg::connect("os.lazy.messenger.topics.v1").invoke("NextEvent", [subscription])
+/// The subscriber drained a ring the broker had marked stalled: write the
+/// events still queued behind it. Owner only; one per stall.
+///
+/// One-way: returns `()` once the message is queued.
+fn kick(subscription) {
+    msg::connect("os.lazy.messenger.topics.v1").invoke("Kick", [subscription])
 }
 
 /// `ListTopics() -> (topics: Array<TopicInfo>)`
@@ -95,12 +85,13 @@ fn ping() {
 }
 
 // Not callable from a script (the request carries a channel, buffer
-// or ring): Bell.
+// or ring): Subscribe.
 
 /// A `Event` with every field at its zero value.
 ///
-/// One delivered event: broker metadata plus the publisher's opaque payload
-/// parcel (still encoded).
+/// One event: broker metadata plus the publisher's opaque payload parcel
+/// (still encoded). The ring carries the same fields as a record
+/// (`libs/eventring`), not as this struct's encoding.
 fn new_event() {
     #{ topic: "", publisher: 0, sequence: 0, retained: false, payload: blob() }
 }
@@ -135,7 +126,7 @@ export const QOS_LATEST = "Latest";
 export const QOS_BUFFERED = "Buffered";
 
 // Filter for every event of the topic `demo/waitany` (payload `Probe`, qos latest).
-// `async_echo`'s wait-any check publishes here to ring a doorbell.
+// `async_echo`'s wait-set check publishes here to wake a subscriber.
 export const DEMO_WAITANY_PATTERN = "demo/waitany";
 
 /// Run `handler(event)` for each event of `demo/waitany` (payload `Probe`, qos latest); `event.payload` is

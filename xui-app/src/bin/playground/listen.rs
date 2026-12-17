@@ -1,5 +1,5 @@
-//! The window's subscriptions: [`Subscriber`] (doorbell-driven, never polled
-//! on a timer) under the portable [`Listener`] model
+//! The window's subscriptions: [`Subscriber`] (event rings the broker
+//! writes, read from local memory) under the portable [`Listener`] model
 //! (`docs/messenger-playground-plan.md` D5).
 //!
 //! [`Source`] lends the subscriber to the listener as its `EventSource`.
@@ -25,11 +25,6 @@ impl EventSource for Source<'_> {
             .0
             .subscribe(filter, qos_of(qos), depth)
             .map_err(errno_text)?;
-        // The bell is what wakes the window for this subscription.
-        if let Err(code) = self.0.attach_bell(id) {
-            let _ = self.0.unsubscribe(id);
-            return Err(format!("doorbell: {}", errno_text(code)));
-        }
         Ok(id.0)
     }
 
@@ -116,20 +111,16 @@ impl Subs {
             .position(|s| s.listener.subscription() == Some(id.0))
     }
 
-    /// Read the doorbells (no broker call) and say which tabs have events.
+    /// Take the notification words (no broker call) and say which tabs have
+    /// events. A broker that went away shows on the tab's next drain.
     pub fn ready(&mut self) -> Vec<usize> {
-        let rung = self.subscriber.consume_ready();
-        let mut out: Vec<usize> = rung
-            .ready
+        let mut out: Vec<usize> = self
+            .subscriber
+            .ready()
             .iter()
             .filter_map(|id| self.index_of(*id))
             .collect();
-        for (id, code) in rung.lost {
-            if let Some(i) = self.index_of(id) {
-                self.subs[i].error = Some(format!("doorbell lost: {}", errno_text(code)));
-            }
-        }
-        // A sub whose last drain stopped at the batch has no ring coming.
+        // A sub whose last drain stopped at the batch has no signal coming.
         for (i, sub) in self.subs.iter().enumerate() {
             if sub.more && !out.contains(&i) {
                 out.push(i);

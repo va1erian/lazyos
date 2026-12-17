@@ -10,6 +10,10 @@ pub enum Layout {
     Frames,
     /// A byte ring whose position travels in calls (an `advance` method).
     Stream,
+    /// Variable-length records with the positions and `armed`/`stalled`
+    /// flags in a header page (`libs/eventring`); the producer signals a
+    /// `Notify` the request carried.
+    Events,
 }
 
 /// Which side of the request writes the ring.
@@ -29,6 +33,8 @@ pub struct RingDecl {
     pub producer: Side,
     /// Method id of the `oneway` wake-up (`Frames`).
     pub doorbell: Option<u32>,
+    /// The `Notify` field the producer signals (`Events`).
+    pub notify: Option<&'static str>,
     /// Method id that moves the position (`Stream`).
     pub advance: Option<u32>,
 }

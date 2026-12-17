@@ -102,12 +102,12 @@ impl Logins {
     /// session record that is not live) named.
     fn hints(&mut self) -> (bool, Vec<u32>) {
         let (mut hinted, mut ended) = (false, Vec::new());
-        self.start.drain_rung(|_| hinted = true);
-        self.end.drain_rung(|event| {
+        self.start.drain(false, |_| hinted = true);
+        self.end.drain(false, |event| {
             hinted = true;
             ended.push(event.value.uid);
         });
-        self.session.drain_rung(|event| {
+        self.session.drain(false, |event| {
             hinted = true;
             if !LIVE.contains(&event.value.state.as_str()) {
                 ended.push(event.value.uid);

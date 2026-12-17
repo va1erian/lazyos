@@ -4,7 +4,7 @@
 //! an interest at all, is woken by everything.
 
 use super::*;
-use crate::task::pollwait;
+use crate::task::pollwait::{self, PollKeys};
 use crate::task::wait::POLL;
 use crate::task::TaskState;
 
@@ -20,7 +20,7 @@ fn blocked(slot: usize) -> bool {
 
 /// Make `slot` a poll waiter whose scan recorded `keys` (each entry one
 /// descriptor's keys), parked on the poll queue.
-fn park_with(slot: usize, keys: &[Option<[u64; 2]>]) {
+fn park_with(slot: usize, keys: &[Option<PollKeys>]) {
     task::harness::switch_current(slot);
     task::poll_scan_begin();
     for &key in keys {
@@ -36,7 +36,7 @@ pub fn keyed_rules() -> Result<(), String> {
     let waiter = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
     let (a, b) = (0x1000u64, 0x2000u64);
 
-    park_with(waiter, &[Some([a, 0])]);
+    park_with(waiter, &[Some([a, 0, 0])]);
     task::notify_poll_key(b);
     check!(
         blocked(waiter),
@@ -50,7 +50,7 @@ pub fn keyed_rules() -> Result<(), String> {
     POLL.forget(waiter);
 
     // A socket's two pipes: either wakes it.
-    park_with(waiter, &[Some([a, b])]);
+    park_with(waiter, &[Some([a, b, 0])]);
     task::notify_poll_key(b);
     check!(
         !blocked(waiter),
@@ -59,7 +59,7 @@ pub fn keyed_rules() -> Result<(), String> {
     POLL.forget(waiter);
 
     // An unkeyed descriptor in the scan: everything wakes it.
-    park_with(waiter, &[Some([a, 0]), None]);
+    park_with(waiter, &[Some([a, 0, 0]), None]);
     task::notify_poll_key(b);
     check!(
         !blocked(waiter),
@@ -68,7 +68,7 @@ pub fn keyed_rules() -> Result<(), String> {
     POLL.forget(waiter);
 
     // More keys than recorded: falls back to all.
-    let many: Vec<Option<[u64; 2]>> = (1..=17u64).map(|key| Some([key * 0x100, 0])).collect();
+    let many: Vec<Option<PollKeys>> = (1..=17u64).map(|key| Some([key * 0x100, 0, 0])).collect();
     park_with(waiter, &many);
     task::notify_poll_key(0xdead_0000);
     check!(
@@ -78,7 +78,7 @@ pub fn keyed_rules() -> Result<(), String> {
     POLL.forget(waiter);
 
     // A scan that saw nothing yet wants nothing, but the unkeyed
-    // notification (eventfds, sockets, the terminal) still wakes it.
+    // notification (the terminal) still wakes it.
     park_with(waiter, &[]);
     check!(
         !pollwait::wants(waiter, b),
@@ -105,7 +105,7 @@ pub fn keyed_soak() -> Result<(), String> {
     }
     let key = |index: usize| 0x10_0000 + index as u64 * 64;
     for (index, &slot) in waiters.iter().enumerate() {
-        park_with(slot, &[Some([key(index), 0])]);
+        park_with(slot, &[Some([key(index), 0, 0])]);
     }
     let mut seed = 0x2545_F491_4F6C_DD1Du64;
     for round in 0..200_000u32 {
@@ -125,7 +125,7 @@ pub fn keyed_soak() -> Result<(), String> {
         // Re-park a waiter that is awake.
         let again = ((seed >> 20) % 64) as usize;
         if !blocked(waiters[again]) {
-            park_with(waiters[again], &[Some([key(again), 0])]);
+            park_with(waiters[again], &[Some([key(again), 0, 0])]);
         }
     }
     for &slot in &waiters {
@@ -145,4 +145,21 @@ pub fn keyed_soak() -> Result<(), String> {
 pub(super) const CASES: &[(&str, Test)] = &[
     ("poll_keyed_rules", keyed_rules),
     ("poll_keyed_soak", keyed_soak),
+    ("poll_keyed_epoll", super::poll_keys_epoll::keyed_epoll),
+    (
+        "poll_keyed_epoll_inet",
+        super::poll_keys_inet::keyed_epoll_inet,
+    ),
+    (
+        "poll_keyed_epoll_inet_soak",
+        super::poll_keys_inet::keyed_epoll_inet_soak,
+    ),
+    (
+        "poll_keyed_epoll_listener",
+        super::poll_keys_epoll::keyed_epoll_listener,
+    ),
+    (
+        "poll_keyed_epoll_soak",
+        super::poll_keys_epoll::keyed_epoll_soak,
+    ),
 ];

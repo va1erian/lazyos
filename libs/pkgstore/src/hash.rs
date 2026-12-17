@@ -64,7 +64,7 @@ mod tests {
     fn method_ids_match_the_generated_stubs() {
         assert_eq!(fnv1a32("Publish"), topics::METHOD_PUBLISH);
         assert_eq!(fnv1a32("Subscribe"), topics::METHOD_SUBSCRIBE);
-        assert_eq!(fnv1a32("NextEvent"), topics::METHOD_NEXTEVENT);
+        assert_eq!(fnv1a32("Kick"), topics::METHOD_KICK);
         assert_eq!(fnv1a32("Install"), pkgd::METHOD_INSTALL);
     }
 }

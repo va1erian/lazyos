@@ -130,6 +130,10 @@ impl Control {
             Ty::Channel => Control::Disabled {
                 reason: "a channel end is a kernel object; a script cannot create one".to_string(),
             },
+            Ty::Notify => Control::Disabled {
+                reason: "a notification end is a kernel object; a script cannot create one"
+                    .to_string(),
+            },
             Ty::Buffer => Control::Disabled {
                 reason: "a shared buffer is a kernel object; a script cannot create one"
                     .to_string(),

@@ -1,5 +1,5 @@
 //! `signal::wait_interrupted`: when a wait woken with `Interrupted` (a wait
-//! set's `wait_any`) must return to the syscall boundary instead of parking
+//! set's wait) must return to the syscall boundary instead of parking
 //! again. A Linux task's `SIGTERM` used to be kept, with the `SIGKILL` after
 //! it, until the wait's own deadline: an idle desktop client parked for 10 s
 //! ignored an orderly shutdown's stop request.

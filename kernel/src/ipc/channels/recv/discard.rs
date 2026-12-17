@@ -56,6 +56,9 @@ pub fn undo_delivery(message: Message) {
                 handles::close(handle).ok();
                 orphans.push(entry.object_id);
             }
+            HandleKind::Notify => {
+                crate::ipc::waitset::objects::close_handle(handle).ok();
+            }
             _ => {
                 shared::close(handle).ok();
             }

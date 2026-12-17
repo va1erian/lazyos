@@ -1,12 +1,9 @@
 //! Sending a topics reply and telling why one failed.
 //!
-//! A failed reply is not one case. A vanished caller (`-ENOENT`: its deadline
-//! passed, it canceled or exited) is an ordinary race: a drain poll that timed
-//! out in the kernel before the broker served it, which the subscriber took
-//! for an empty queue. Any other error (the subscriber over its queue quota,
-//! `-EAGAIN`) can repeat on every attempt, so the broker must not re-arm the
-//! bell for it in the same turn, or ring, poll and failure would loop as fast
-//! as both tasks run.
+//! A vanished caller (`-ENOENT`: its deadline passed, it canceled or exited)
+//! is an ordinary race; the turn rolls back a subscription whose id it never
+//! learned. Any other refusal is traced, within a budget, since a client can
+//! repeat it at its own pace.
 
 use user::messenger::{self, errno};
 use user::trace;

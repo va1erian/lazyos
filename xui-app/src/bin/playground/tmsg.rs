@@ -31,7 +31,7 @@ pub enum TMsg {
     /// The shared developer-tool notice changed in the other window.
     NoticeChanged,
     // ---- timers --------------------------------------------------------
-    /// Look at the doorbells (a local channel read), only while listening.
+    /// Look at the notifications (a local read), only while listening.
     Bell,
     /// Continue draining a subscription whose batch was full.
     Drain,

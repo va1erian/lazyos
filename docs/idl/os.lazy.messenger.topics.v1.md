@@ -7,8 +7,10 @@ section 7.2), served by `messengerd` as `os.lazy.messenger.topics`.
 
 Topics are hierarchical (`a/b/c`); a subscription filter may use `+` for one
 segment and a trailing `#` for the tail. `Publish` carries an opaque payload
-parcel (at most 8 KiB); `NextEvent` parks the caller until an event is
-queued or its deadline passes. Every call is checked against the
+parcel (at most 8 KiB). Events reach a subscriber through its own event
+ring (`Subscribe`), never through a call: the broker writes them into the
+ring and signals the subscriber's notification when it asked for a wake
+(`docs/architecture/event-rings-and-wait-sets.md`). Every call is checked against the
 kernel-stamped sender and, for `Publish`/`Subscribe`, against the kernel
 topic ACL (see `os.lazy.messenger.topics.publish.v1` and `.subscribe.v1`).
 Failures reply with a structured error field (id 15, errno-style code plus
@@ -20,13 +22,12 @@ id.
 | Method | Id | Kind | Signature |
 |---|---|---|---|
 | Publish | 1818372520 | sync | `(topic: String, payload: Bytes, retained: Bool) -> (matched: U64)` |
-| Subscribe | 6992035 | sync | `(filter: String, qos: U32, depth: U32) -> (subscription: U64)` |
+| Subscribe | 6992035 | sync | `(filter: String, qos: U32, depth: U32, events: Ring<Events>, notify: Notify) -> (subscription: U64)` |
 | Unsubscribe | 2099666486 | sync | `(subscription: U64) -> ()` |
-| NextEvent | 1278354512 | sync | `(subscription: U64) -> (event: Event)` |
+| Kick | 754690623 | oneway | `(subscription: U64) -> ()` |
 | ListTopics | 225427937 | sync | `() -> (topics: Array<TopicInfo>)` |
 | Stats | 267161228 | sync | `(subscription: U64) -> (stats: Stats)` |
 | Ping | 2142761129 | sync | `() -> ()` |
-| Bell | 1766698328 | sync | `(subscription: U64, bell: Channel<os.lazy.messenger.topics.bell.v1>) -> ()` |
 
 ## Service
 
@@ -39,11 +40,9 @@ id.
 | Publish | this interface | - | 500 ms | never |
 | Subscribe | this interface | - | 500 ms | never |
 | Unsubscribe | this interface | - | 5000 ms | never |
-| NextEvent | this interface | - | 5000 ms | safe |
 | ListTopics | this interface | - | 5000 ms | safe |
 | Stats | this interface | - | 5000 ms | safe |
 | Ping | this interface | - | 5000 ms | safe |
-| Bell | this interface | - | 5000 ms | never |
 
 ## Objects
 
@@ -52,7 +51,8 @@ object list (the index each field must hold).
 
 | Method | Field | Type | Object |
 |---|---|---|---|
-| Bell | `bell` | `Channel<os.lazy.messenger.topics.bell.v1>` | `objects[0]`, a channel the receiver sends `os.lazy.messenger.topics.bell.v1` on |
+| Subscribe | `events` | `Ring<Events>` | `objects[0]`, a shared buffer holding the rings `Events` back to back |
+| Subscribe | `notify` | `Notify` | `objects[1]`, a notification end (it moves to the receiver) |
 
 ## Topics
 
@@ -61,6 +61,12 @@ object list (the index each field must hold).
 | `demo/waitany` | `Probe` | latest | no | `publish:demo/waitany`, `subscribe:demo/waitany` |
 | `topics/depth` | `Probe` | buffered | no | `publish:topics/depth`, `subscribe:topics/depth` |
 | `system/events/selftest/forbidden` | `Probe` | latest | no | `publish:system/events/selftest/forbidden`, `subscribe:system/events/selftest/forbidden` |
+
+## Rings
+
+| Ring | Layout | Producer | Doorbell / advance | |
+|---|---|---|---|---|
+| `Events` | events | server | doorbell `notify` | A subscription's events, broker to subscriber. |
 
 ## struct `Event`
 

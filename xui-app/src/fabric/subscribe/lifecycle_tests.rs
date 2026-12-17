@@ -1,142 +1,78 @@
-//! The doorbell and the subscription lifecycle against the scripted broker.
+//! Notifications and the subscription lifecycle against the scripted broker.
 
 use libmessenger::client::Deadline;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use libmessenger::Parcel;
-use messenger_generated::os_lazy_messenger_topics_bell_v1 as bell;
 use messenger_generated::os_lazy_messenger_topics_v1 as topics;
 
-use super::test_fake::{ready, Fake, Shared};
+use super::test_fake::{Fake, Shared};
 use super::tests::{client, subscribed};
-use super::{Qos, Subscriber, MAX_BELL_MESSAGES};
+use super::{Qos, Subscriber};
 
-// -- The doorbell ------------------------------------------------------------
+// -- Notifications -----------------------------------------------------------
 
 #[test]
-fn a_bell_rings_once_per_batch_and_the_drain_rearms_it() {
+fn the_broker_signals_once_per_empty_read_ring() {
     let mut c = client();
     let id = subscribed(&mut c, Qos::Buffered);
-    let handle = c.attach_bell(id).unwrap();
-    assert_eq!(c.doorbell_handles(), vec![handle]);
-    assert_eq!(c.has_bell(id), Ok(true));
-    assert!(c.consume_ready().ready.is_empty());
+    let notify = c.notify_of(id).unwrap();
+    assert_eq!(c.notify_handles(), vec![notify]);
+    assert!(c.ready().is_empty(), "nothing written yet");
 
     c.transport.publish(id.0, "a/1", b"x");
     c.transport.publish(id.0, "a/2", b"y");
-    let rung = c.consume_ready();
-    assert_eq!(rung.ready, vec![id]);
-    assert!(rung.lost.is_empty());
-    assert!(c.consume_ready().ready.is_empty(), "the ring was consumed");
+    assert_eq!(c.ready(), vec![id], "the first write signals");
+    assert!(c.ready().is_empty(), "the word was taken");
 
-    // Not drained yet: the broker rings no more...
+    // Not read yet: the ring is not armed, so the broker signals no more...
     c.transport.publish(id.0, "a/3", b"z");
-    assert!(c.consume_ready().ready.is_empty());
-    // ...until the drain finds the queue empty.
+    assert!(c.ready().is_empty());
+    // ...until a read finds it empty and arms it again.
     assert_eq!(c.drain(id, 10).events.len(), 3);
     c.transport.publish(id.0, "a/4", b"w");
-    assert_eq!(c.consume_ready().ready, vec![id]);
+    assert_eq!(c.ready(), vec![id]);
 }
 
 #[test]
-fn attach_bell_is_asked_once() {
+fn the_retained_replay_written_before_the_reply_is_signalled() {
+    // The ring is armed before the subscribe goes out, so what the broker
+    // writes in its answer (a replay) signals like any later event.
     let mut c = client();
     let id = subscribed(&mut c, Qos::Latest);
-    let first = c.attach_bell(id).unwrap();
-    let again = c.attach_bell(id).unwrap();
-    assert_eq!(first, again);
-    let bells = c
-        .transport
-        .log
-        .iter()
-        .filter(|(m, _)| *m == topics::METHOD_BELL)
-        .count();
-    assert_eq!(bells, 1);
-    assert!(c.transport.closed.is_empty());
+    c.transport.publish(id.0, "a/state", b"r");
+    assert_eq!(c.ready(), vec![id]);
+    assert_eq!(c.drain(id, 4).events[0].topic, "a/state");
 }
 
 #[test]
-fn a_refused_bell_closes_both_ends() {
+fn a_gone_broker_is_read_out_and_then_reported() {
     let mut c = client();
-    let id = subscribed(&mut c, Qos::Latest);
-    c.transport.fail.push_back((topics::METHOD_BELL, 1));
-    assert_eq!(c.attach_bell(id), Err(-1));
-    assert_eq!(c.has_bell(id), Ok(false));
-    assert!(c.doorbell_handles().is_empty());
-    assert_eq!(c.transport.closed.len(), 2);
-
-    // A channel that cannot be made fails before the broker is asked.
-    c.transport.create_pair_fail = Some(-12);
-    let before = c.transport.requests.len();
-    assert_eq!(c.attach_bell(id), Err(-12));
-    assert_eq!(c.transport.requests.len(), before);
+    let a = subscribed(&mut c, Qos::Buffered);
+    let b = subscribed(&mut c, Qos::Buffered);
+    c.transport.publish(a.0, "a/last", b"1");
+    c.transport.exit();
+    assert_eq!(c.check(a), Ok(true));
+    // What the broker wrote before it went is still read, then the ring
+    // says the broker is gone.
+    let drained = c.drain(a, 10);
+    assert_eq!(drained.events.len(), 1);
+    assert_eq!(drained.error, Some(-32));
+    // The other subscription learns it at its own check.
+    assert_eq!(c.drain(b, 10).error, None);
+    assert!(c.ready().contains(&b));
+    assert_eq!(c.drain(b, 10).error, Some(-32));
+    // The records live on until the caller forgets them.
+    assert!(c.holds(a) && c.holds(b));
 }
 
 #[test]
-fn bell_messages_are_deduplicated_and_unknown_ones_ignored() {
+fn a_ring_or_notification_that_cannot_be_made_never_reaches_the_broker() {
     let mut c = client();
-    let a = subscribed(&mut c, Qos::Latest);
-    let b = subscribed(&mut c, Qos::Latest);
-    let mine_a = c.attach_bell(a).unwrap();
-    c.attach_bell(b).unwrap();
-    let queue = c.transport.bells.get_mut(&mine_a).unwrap();
-    queue.push_back(ready(a.0));
-    queue.push_back(ready(a.0));
-    queue.push_back(ready(9999)); // not ours
-    queue.push_back(vec![0xde, 0xad]); // not a parcel
-    queue.push_back(ready(0)); // never a subscription
-    let rung = c.consume_ready();
-    assert_eq!(rung.ready, vec![a]);
-}
-
-#[test]
-fn a_foreign_message_on_a_bell_is_not_a_ready() {
-    let mut c = client();
-    let id = subscribed(&mut c, Qos::Latest);
-    let mine = c.attach_bell(id).unwrap();
-    // A well-formed parcel of another interface.
-    let mut other = Parcel::default();
-    other.header.interface_id = topics::INTERFACE_ID;
-    other.header.method = bell::METHOD_READY;
-    other.body = bell::encode_ready_args(&bell::ReadyArgs { subscription: id.0 }).unwrap();
-    let mut bytes = Vec::new();
-    other.encode(&mut bytes).unwrap();
-    c.transport.bells.get_mut(&mine).unwrap().push_back(bytes);
-    assert!(c.consume_ready().ready.is_empty());
-}
-
-#[test]
-fn a_dead_bell_is_reported_and_closed() {
-    let mut c = client();
-    let a = subscribed(&mut c, Qos::Latest);
-    let b = subscribed(&mut c, Qos::Latest);
-    let bell_a = c.attach_bell(a).unwrap();
-    let bell_b = c.attach_bell(b).unwrap();
-    c.transport.bell_dead.push(bell_a);
-    c.transport.publish(b.0, "a/x", b"1");
-    let rung = c.consume_ready();
-    assert_eq!(rung.ready, vec![b]);
-    assert_eq!(rung.lost, vec![(a, -32)]);
-    assert_eq!(c.doorbell_handles(), vec![bell_b]);
-    assert_eq!(c.has_bell(a), Ok(false));
-    assert!(c.transport.closed.contains(&bell_a));
-    // The subscription itself lives on, drainable by explicit refresh.
-    assert!(c.holds(a));
-}
-
-#[test]
-fn a_bell_flood_is_bounded_per_call() {
-    let mut c = client();
-    let id = subscribed(&mut c, Qos::Latest);
-    let mine = c.attach_bell(id).unwrap();
-    let queue = c.transport.bells.get_mut(&mine).unwrap();
-    for _ in 0..(MAX_BELL_MESSAGES * 3) {
-        queue.push_back(ready(id.0));
-    }
-    assert_eq!(c.consume_ready().ready, vec![id]);
-    let left = c.transport.bells[&mine].len();
-    assert_eq!(left, MAX_BELL_MESSAGES * 2);
+    c.transport.map_fail = Some(-12);
+    assert_eq!(c.subscribe("a/#", Qos::Latest, 1), Err(-12));
+    assert!(c.transport.requests.is_empty());
+    assert!(c.ids().is_empty());
 }
 
 // -- Lifecycle ---------------------------------------------------------------
@@ -148,12 +84,13 @@ fn ids_are_tracked_from_subscribe_to_unsubscribe() {
     let b = subscribed(&mut c, Qos::Buffered);
     assert_ne!(a, b);
     assert_eq!(c.ids(), vec![a, b]);
-    let bell_a = c.attach_bell(a).unwrap();
+    let notify_a = c.notify_of(a).unwrap();
 
     assert_eq!(c.unsubscribe(a), Ok(()));
     assert!(!c.holds(a) && c.holds(b));
-    assert!(c.transport.closed.contains(&bell_a));
-    assert!(c.doorbell_handles().is_empty());
+    assert!(c.transport.closed.contains(&notify_a));
+    assert_eq!(c.transport.unmapped.len(), 1);
+    assert_eq!(c.notify_handles().len(), 1);
     assert_eq!(c.unsubscribe(a), Err(-2), "a second unsubscribe");
     assert_eq!(c.drain(a, 1).error, Some(-2));
     assert!(!c.transport.subs.contains_key(&a.0));
@@ -163,7 +100,7 @@ fn ids_are_tracked_from_subscribe_to_unsubscribe() {
 fn a_failed_unsubscribe_keeps_the_record_so_the_caller_can_retry() {
     let mut c = client();
     let id = subscribed(&mut c, Qos::Latest);
-    let bell = c.attach_bell(id).unwrap();
+    let notify = c.notify_of(id).unwrap();
     c.transport
         .transport_fail
         .push_back((topics::METHOD_UNSUBSCRIBE, -110));
@@ -172,8 +109,8 @@ fn a_failed_unsubscribe_keeps_the_record_so_the_caller_can_retry() {
         c.holds(id),
         "the id is still ours: the broker still has the queue"
     );
-    assert_eq!(c.doorbell_handles().len(), 1, "and its doorbell");
-    assert!(!c.transport.closed.contains(&bell));
+    assert_eq!(c.notify_handles(), vec![notify], "and its ring");
+    assert!(!c.transport.closed.contains(&notify));
     assert!(c.transport.subs.contains_key(&id.0));
     // A broker error field fails it the same way.
     c.transport.fail.push_back((topics::METHOD_UNSUBSCRIBE, 13));
@@ -182,8 +119,8 @@ fn a_failed_unsubscribe_keeps_the_record_so_the_caller_can_retry() {
     // The retry goes through and then the id is gone everywhere.
     assert_eq!(c.unsubscribe(id), Ok(()));
     assert!(!c.holds(id));
-    assert!(c.doorbell_handles().is_empty());
-    assert!(c.transport.closed.contains(&bell));
+    assert!(c.notify_handles().is_empty());
+    assert!(c.transport.closed.contains(&notify));
     assert!(!c.transport.subs.contains_key(&id.0));
 }
 
@@ -191,12 +128,11 @@ fn a_failed_unsubscribe_keeps_the_record_so_the_caller_can_retry() {
 fn a_subscription_the_broker_forgot_is_dropped_locally_as_a_success() {
     let mut c = client();
     let id = subscribed(&mut c, Qos::Latest);
-    c.attach_bell(id).unwrap();
     // The broker restarted: it answers "no such subscription".
     c.transport.subs.remove(&id.0);
     assert_eq!(c.unsubscribe(id), Ok(()));
     assert!(!c.holds(id));
-    assert!(c.doorbell_handles().is_empty());
+    assert!(c.notify_handles().is_empty());
 }
 
 #[test]
@@ -220,18 +156,21 @@ fn a_repeated_id_from_the_broker_is_refused() {
     c.transport.next_id_for_test(id.0);
     assert_eq!(c.subscribe("b", Qos::Latest, 1), Err(-71));
     assert_eq!(c.ids(), vec![id]);
+    // The refused one's ring and notification were let go.
+    assert_eq!(c.transport.unmapped.len(), 1);
 }
 
 #[test]
-fn reset_closes_doorbells_without_asking_the_broker() {
+fn reset_releases_rings_without_asking_the_broker() {
     let mut c = client();
     let id = subscribed(&mut c, Qos::Latest);
-    let bell_handle = c.attach_bell(id).unwrap();
+    let notify = c.notify_of(id).unwrap();
     let calls = c.transport.requests.len();
     c.reset();
     assert!(c.ids().is_empty());
     assert_eq!(c.transport.requests.len(), calls);
-    assert_eq!(c.transport.closed, vec![bell_handle]);
+    assert_eq!(c.transport.closed, vec![notify]);
+    assert_eq!(c.transport.unmapped.len(), 1);
 }
 
 #[test]
@@ -240,11 +179,12 @@ fn dropping_the_subscriber_unsubscribes_without_blocking() {
     let fake = shared.0.clone();
     let mut c = Subscriber::with_transport(shared);
     let id = c.subscribe("a/#", Qos::Latest, 1).unwrap();
-    let bell_handle = c.attach_bell(id).unwrap();
+    let notify = c.notify_of(id).unwrap();
     drop(c);
     let fake = fake.borrow();
     assert!(fake.subs.is_empty(), "the broker forgot the subscription");
-    assert!(fake.closed.contains(&bell_handle));
+    assert!(fake.closed.contains(&notify));
+    assert_eq!(fake.unmapped.len(), 1);
     assert_eq!(
         fake.log.last(),
         Some(&(topics::METHOD_UNSUBSCRIBE, Deadline::Poll))
@@ -260,8 +200,7 @@ fn dropping_a_subscriber_never_waits_on_the_broker_even_when_it_fails() {
     let fake = shared.0.clone();
     let mut c = Subscriber::with_transport(shared);
     for filter in ["a/#", "b/#", "c/#"] {
-        let id = c.subscribe(filter, Qos::Latest, 1).unwrap();
-        c.attach_bell(id).unwrap();
+        c.subscribe(filter, Qos::Latest, 1).unwrap();
     }
     let before = fake.borrow().log.len();
     fake.borrow_mut()
@@ -275,5 +214,55 @@ fn dropping_a_subscriber_never_waits_on_the_broker_even_when_it_fails() {
         .collect();
     assert_eq!(unsubscribes.len(), 3, "one attempt per subscription");
     assert!(unsubscribes.iter().all(|(_, wait)| *wait == Deadline::Poll));
-    assert_eq!(fake.closed.len(), 3, "every doorbell is closed");
+    assert_eq!(fake.closed.len(), 3, "every notification is closed");
+    assert_eq!(fake.unmapped.len(), 3, "and every ring released");
+}
+
+// -- A failed subscribe and the signal end --------------------------------------
+
+/// Subscribe once with the broker failing it as `fail` does; the handles the
+/// client closed, and the notification pair it made (wait, signal).
+fn failed_subscribe(fail: impl FnOnce(&mut Fake)) -> (Vec<u64>, (u64, u64)) {
+    let mut c = client();
+    fail(&mut c.transport);
+    assert!(c.subscribe("a/#", Qos::Latest, 1).is_err());
+    let pair = c
+        .transport
+        .signals
+        .iter()
+        .map(|(&signal, &wait)| (wait, signal))
+        .next()
+        .expect("a notification pair was made");
+    (c.transport.closed.clone(), pair)
+}
+
+#[test]
+fn a_subscribe_refused_before_queueing_closes_both_ends() {
+    // `EAGAIN`: the broker's queue was full, nothing moved.
+    let (closed, (wait, signal)) = failed_subscribe(|fake| {
+        fake.transport_fail
+            .push_back((topics::METHOD_SUBSCRIBE, -11))
+    });
+    assert!(closed.contains(&wait));
+    assert!(closed.contains(&signal), "the kept signal end is closed");
+}
+
+#[test]
+fn a_subscribe_that_timed_out_leaves_the_moved_signal_end_alone() {
+    // `ETIMEDOUT`: queued, so the signal end went with the request and its
+    // number may name another thread's handle by now.
+    let (closed, (wait, signal)) = failed_subscribe(|fake| {
+        fake.transport_fail
+            .push_back((topics::METHOD_SUBSCRIBE, -110))
+    });
+    assert!(closed.contains(&wait));
+    assert!(!closed.contains(&signal));
+}
+
+#[test]
+fn a_subscribe_the_broker_refused_leaves_the_moved_signal_end_alone() {
+    let (closed, (wait, signal)) =
+        failed_subscribe(|fake| fake.fail.push_back((topics::METHOD_SUBSCRIBE, 13)));
+    assert!(closed.contains(&wait));
+    assert!(!closed.contains(&signal));
 }

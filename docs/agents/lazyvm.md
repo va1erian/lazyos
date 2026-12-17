@@ -12,7 +12,7 @@ LazyVM lives in its own repository (`lazyvm`). Its plan is `docs/plan.md` and
 end of `plan-2.md`. On LazyOS it is a static `x86_64-unknown-linux-musl` `std`
 program run through the Linux ABI, like `xui-app`: windows through xuid's
 `os.lazy.display.v1` client mode, Messenger through `lazyos-sys`, and one
-`wait` over `WAIT_CALLS`, endpoints and an epoll `WAIT_FD` for its event loop
+wait set over its call-completion doorbell, endpoints and an epoll descriptor for its event loop
 ([`messenger.md`](../messenger.md) sections 6, 7 and 15,
 [`architecture/call-completion.md`](../architecture/call-completion.md),
 [`architecture/endpoint-fd.md`](../architecture/endpoint-fd.md)).

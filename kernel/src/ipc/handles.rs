@@ -27,6 +27,11 @@ pub enum HandleKind {
     /// A claimed device (issue #240). Never transferable or duplicable: the
     /// claim belongs to the task that made it.
     Device,
+    /// One end of a notification object (`ipc::notify`, issue #1047): its
+    /// rights say which ([`rights::WAIT`] or [`rights::SIGNAL`]).
+    Notify,
+    /// A wait set (`ipc::waitset`, issue #1047). Never transferable.
+    WaitSet,
 }
 
 /// Capability rights carried by a handle.
@@ -43,6 +48,10 @@ pub mod rights {
     pub const CONTROL: u32 = 1 << 4;
     /// Every right.
     pub const ALL: u32 = CALL | DUPLICATE | TRANSFER | MONITOR | CONTROL;
+    /// Signal a notification object (its signal end).
+    pub const SIGNAL: u32 = 1 << 5;
+    /// Take, peek and watch a notification object (its wait end).
+    pub const WAIT: u32 = 1 << 6;
 
     /// `Device` handle rights (issue #240), one bit per resource family. They
     /// share the bit space with the messenger rights above but are only ever
@@ -63,7 +72,7 @@ pub mod rights {
 
 /// Kernel handles per process. A quota keeps a malicious sender from exhausting
 /// kernel memory with handles (see `docs/messenger.md` section 14).
-pub const MAX_HANDLES: usize = 256;
+pub const MAX_HANDLES: usize = 1536;
 
 /// One occupied handle slot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

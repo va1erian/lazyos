@@ -1,11 +1,11 @@
-//! Reply decoding against arbitrary bytes: nothing the broker (or a hostile
-//! peer on a doorbell) sends may panic the client. Seeded and replayable like
+//! Reply decoding against arbitrary bytes: nothing the broker sends may
+//! panic the client. (Its rings are fuzzed in `libs/eventring`.) Seeded and replayable like
 //! the repo's other fuzz tests: `FUZZ_CASES` sets the count, `FUZZ_SEED` a
 //! seed to replay.
 
 use messenger_generated::os_lazy_messenger_topics_v1 as topics;
 
-use super::test_fake::{ready, Fake};
+use super::test_fake::Fake;
 use super::{wire, Qos, Subscriber};
 
 /// xorshift64*: enough randomness, no dependency.
@@ -40,20 +40,10 @@ fn env_u64(name: &str, default: u64) -> u64 {
 /// A valid reply of each shape, to mutate.
 fn seeds() -> Vec<Vec<u8>> {
     let mut seeds = Vec::new();
-    let event = topics::NextEventReply {
-        event: topics::Event {
-            topic: "a/b".into(),
-            publisher: 3,
-            sequence: 9,
-            retained: true,
-            payload: vec![1, 2, 3, 4],
-        },
-    };
     let stats = topics::StatsReply {
         stats: topics::Stats::default(),
     };
     let bodies = [
-        topics::encode_next_event_reply(&event).unwrap(),
         topics::encode_stats_reply(&stats).unwrap(),
         topics::encode_subscribe_reply(&topics::SubscribeReply { subscription: 4 }).unwrap(),
         Vec::new(),
@@ -67,7 +57,6 @@ fn seeds() -> Vec<Vec<u8>> {
         parcel.encode(&mut bytes).unwrap();
         seeds.push(bytes);
     }
-    seeds.push(ready(4));
     seeds
 }
 
@@ -98,32 +87,22 @@ fn exercise(bytes: &[u8]) {
     // The pure decoders.
     if let Ok(parcel) = wire::parse_reply(bytes) {
         let _ = wire::decode_subscription(&parcel);
-        let _ = wire::decode_event(&parcel);
         let _ = wire::decode_stats(&parcel);
     }
-    let _ = wire::ready_subscription(bytes);
 
-    // The whole client, answered with these bytes by every call and queued on
-    // the doorbell.
+    // The whole client, answered with these bytes by every call.
     let mut client = Subscriber::with_transport(Fake::new());
     let id = client.subscribe("a/#", Qos::Buffered, 4).unwrap();
-    let bell = client.attach_bell(id).unwrap();
-    client
-        .transport
-        .bells
-        .entry(bell)
-        .or_default()
-        .push_back(bytes.to_vec());
     client.transport.garbage = Some(bytes.to_vec());
     let drained = client.drain(id, 8);
     assert!(drained.events.len() <= 8);
     let _ = client.stats(id);
-    let _ = client.consume_ready();
+    let _ = client.ready();
     let _ = client.subscribe("x", Qos::Latest, 1);
     // After garbage the client still works against an honest broker.
     client.transport.garbage = None;
     let _ = client.drain(id, 1);
-    let _ = client.consume_ready();
+    let _ = client.ready();
 }
 
 #[test]

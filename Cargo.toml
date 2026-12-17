@@ -115,6 +115,7 @@ members = [
     # the virtio-net wire definitions, and the seeded-input helper the in-tree
     # fuzz-style tests use. Pure `no_std` logic (fuzzkit is host only).
     "libs/framering",
+    "libs/eventring",
     "libs/virtio-net",
     "libs/nicdrv",
     # The Intel 8254x NIC behind the same engine (issue #497, driver-plan D7).

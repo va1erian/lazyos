@@ -14,6 +14,7 @@ mod handle;
 #[cfg(feature = "parcel")]
 pub mod parcel;
 mod pollfd;
+mod waitset;
 
 pub use abi::*;
 pub use buffer::{buffer_close, buffer_create, buffer_map};
@@ -27,6 +28,11 @@ pub use handle::{AsRawHandle, OwnedHandle};
 pub use pollfd::endpoint_fd;
 #[cfg(all(feature = "std", unix))]
 pub use pollfd::Pollable;
+pub use waitset::{
+    close_handle, doorbell, notify_create, notify_peek, notify_signal, notify_take, waitset_add,
+    waitset_create, waitset_modify, waitset_remove, waitset_wait, Doorbell, Ready, Source, ERROR,
+    HANGUP, NOTIFY_PEER_GONE, READABLE, WRITABLE,
+};
 
 use crate::errno::E2BIG;
 use crate::nr;
@@ -129,6 +135,20 @@ pub fn send(handle: u64, request: &[u8]) -> Result<(), i64> {
         ..with_buffers(request, &mut [])
     };
     transfer(op::SEND, args, 0).map(drop)
+}
+
+/// Whether a `send` or `call` that failed with `code` left the request's
+/// channel and notification ends with the caller. The kernel moves them only
+/// once the request is queued, and every refusal before that has one of these
+/// codes; a failure after it (a timeout, a cancel, a reply that did not fit)
+/// means they are gone, and so does `EPIPE`, which a peer that died before or
+/// after the queueing both give. A caller closes its ends only when this
+/// holds: handle numbers are reused lowest first, so closing an end that
+/// moved could close a handle another thread just opened. Leaking one end
+/// when unsure is the safe side.
+pub fn objects_kept(code: i64) -> bool {
+    use crate::errno::{EACCES, EAGAIN, EDEADLK, EINVAL, ENOENT, ENOMEM, EPERM};
+    [ENOENT, EACCES, ENOMEM, EINVAL, EAGAIN, EDEADLK, EPERM].contains(&-code)
 }
 
 /// Call on `handle` with the encoded `request` and wait (until `deadline`,
@@ -268,46 +288,11 @@ pub fn queued(handle: u64) -> Result<u64, i64> {
     Ok(stats(handle)?.queued)
 }
 
-/// Park until one of `words` (endpoint handles, or call transaction ids
-/// marked with [`WAIT_ITEM_CALL`]) is ready, a doorbell in `flags` rings, or
-/// the absolute PIT `deadline` passes (`0`: forever). Returns the ready mask
-/// (bit `i` for `words[i]`, the `*_READY` bits for doorbells), or
-/// `-ETIMEDOUT`. Nothing is received. More than [`WAIT_MAX_ENDPOINTS`]
-/// words is refused by the kernel (`-EINVAL`).
-pub fn wait_any(words: &[u64], flags: u64, deadline: u64) -> Result<u64, i64> {
-    let args = MsgArgs {
-        parcel_ptr: words.as_ptr() as u64,
-        // An oversized set reaches the kernel as its real length, which it
-        // refuses before reading, rather than being silently cut short.
-        parcel_len: words.len() as u64,
-        deadline,
-        flags,
-        ..MsgArgs::default()
-    };
-    let mut result = MsgResult::default();
-    // SAFETY: the kernel reads `words.len()` words from `words`, borrowed
-    // for the call; nothing is written but `result`.
-    unsafe { messenger(op::WAIT, &args, &mut result) }?;
-    Ok(result.value)
-}
-
-/// [`wait_any`] with an absolute [`crate::time::monotonic_ns`] deadline, so
-/// a timer is not rounded to the 10 ms tick. `words` may be empty when a
-/// descriptor ([`WAIT_FD`]) is watched.
-pub fn wait_any_ns(words: &[u64], flags: u64, deadline_ns: u64) -> Result<u64, i64> {
-    wait_any(words, flags | WAIT_DEADLINE_NS, deadline_ns.max(1))
-}
-
-/// [`WAIT_FD`] for descriptor `fd`, to OR into a wait's flags.
-pub const fn wait_fd(fd: u32) -> u64 {
-    WAIT_FD | (fd as u64) << WAIT_FD_SHIFT
-}
-
 /// Register a call and return at once with the transaction id
 /// ([`op::CALL_BEGIN`]); `deadline` is an absolute PIT tick, `0` waits for
 /// ever. The reply is taken later with [`call_check`], and the wakeup the
-/// caller of a completion-driven loop waits on is the [`WAIT_CALLS`]
-/// doorbell (issue #725).
+/// caller of a completion-driven loop waits on is its call-completion
+/// doorbell ([`doorbell`], issue #725).
 pub fn call_begin(handle: u64, request: &[u8], deadline: u64) -> Result<u64, i64> {
     let args = MsgArgs {
         handle,

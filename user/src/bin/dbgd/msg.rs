@@ -7,7 +7,6 @@ use alloc::string::String;
 
 use dbgwire::json::{self, Object, Value};
 use dbgwire::rpc::code;
-use libmessenger::client::Deadline;
 use user::messenger::client::Native;
 use user::messenger::services::init::Client as InitClient;
 use user::messenger::topics_client;
@@ -95,17 +94,17 @@ pub(crate) fn msg_topic(params: &Value) -> Result<String, Failure> {
             String::from("an exact topic name, no wildcards"),
         ));
     }
-    let client = topics_client::connect()
+    let mut bus = user::central::Bus::connect()
         .map_err(|e| (code::UNAVAILABLE, format!("broker: {}", e.message())))?;
-    let qos = topics_client::Qos::Latest;
-    let id = client
-        .subscribe(topic, qos.code(), qos.depth())
+    let mut subscription = bus
+        .subscribe(topic)
         .map_err(|e| (code::DENIED, format!("broker: {}", e.message())))?;
-    // Raw, envelope and all: this shows what the broker holds.
-    let polled = topics_client::next(&client, id, Deadline::Poll);
-    let _ = client.unsubscribe(id);
+    // The broker writes a retained value into the ring before it answers
+    // the subscribe, so one read finds it.
+    let read = subscription.try_next();
+    let _ = subscription.unsubscribe();
     // `Ok(None)` is the answer "nothing is held"; an error is not.
-    let event = polled.map_err(|e| (code::UNAVAILABLE, format!("broker: {}", e.message())))?;
+    let event = read.map_err(|e| (code::UNAVAILABLE, format!("broker: {}", e.message())))?;
     let Some(event) = event else {
         return Ok(Object::new()
             .str("topic", topic)
@@ -117,7 +116,7 @@ pub(crate) fn msg_topic(params: &Value) -> Result<String, Failure> {
         .str("topic", &event.topic)
         .bool("held", true)
         .bool("retained", event.retained)
-        .uint("sequence", event.sequence)
+        .uint("sequence", event.seq)
         .uint("publisher_slot", event.publisher)
         .uint("payload_len", event.payload.len() as u64)
         .str("payload_hex", &dbgwire::auth::hex(shown))

@@ -115,6 +115,25 @@ pub struct Incoming {
     pub body: Vec<u8>,
 }
 
+/// One event of a topic stream, its payload still in the bus envelope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopicEvent {
+    pub topic: String,
+    pub retained: bool,
+    pub sequence: u64,
+    /// The publisher's kernel-stamped task slot.
+    pub publisher: u64,
+    pub payload: Vec<u8>,
+}
+
+/// A subscription's events, as [`Bus::subscribe`] delivers them (on LazyOS,
+/// an event ring the broker writes into: reading is no call).
+pub trait TopicStream {
+    /// The next event, waiting as `wait` allows; `Ok(None)` when none came
+    /// in time.
+    fn next(&mut self, wait: Wait) -> Result<Option<TopicEvent>, BusError>;
+}
+
 /// Synchronous access to the fabric. Handles are this process's endpoint
 /// handles; bodies are TLV bodies (the envelope is the implementation's job).
 pub trait Bus {
@@ -157,6 +176,17 @@ pub trait Bus {
     /// Serving: withdraw `name` (registered by [`Bus::register`]) and close
     /// its receive side, so callers fail fast instead of timing out.
     fn unregister(&self, name: &str, endpoint: u64) -> Result<(), BusError>;
+    /// Subscribe to `filter` on the topics broker at `endpoint` with `qos`
+    /// (wire code) and `depth`: the broker's subscription id and the stream
+    /// its events arrive on. The request carries kernel objects (the ring
+    /// and its notification), so it is the bus's, not the codec's.
+    fn subscribe(
+        &self,
+        endpoint: u64,
+        filter: &str,
+        qos: u32,
+        depth: u32,
+    ) -> Result<(u64, alloc::boxed::Box<dyn TopicStream>), BusError>;
     /// Milliseconds on a monotonic clock (for `msg::run(ms)`).
     fn clock_ms(&self) -> u64;
 }

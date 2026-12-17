@@ -294,7 +294,8 @@ pub fn seqpacket_poller_wakes_when_writable() -> Result<(), String> {
     // quarter) must wake it.
     task::harness::switch_current(waiter);
     task::poll_scan_begin();
-    pollwait::note_for_test(Some(pair.pipe_keys()));
+    let [ab, ba] = pair.pipe_keys();
+    pollwait::note_for_test(Some([ab, ba, 0]));
     task::harness::switch_current(task::KERNEL_TASK);
     POLL.park_ns(waiter, None);
     pair.read_until(Side::B, &mut buf, true, None)

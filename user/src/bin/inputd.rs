@@ -24,8 +24,10 @@ use alloc::vec::Vec;
 use core::panic::PanicInfo;
 
 use inputmap::{Output, PointerOut};
+use lazyos_sys::msg::Doorbell;
 use user::messenger::input as api;
-use user::messenger::{self, errno, registry, wait, Error};
+use user::messenger::waitset::{EndpointSlot, Ready, WaitSet, HANGUP};
+use user::messenger::{self, errno, registry, Error};
 use user::sys;
 
 #[path = "inputd/clientcalls.rs"]
@@ -65,10 +67,15 @@ mod trace;
 
 use source::Item;
 
-/// Longest park while nothing is due (PIT ticks, 100 Hz): the raw bus and the
-/// service endpoint wake the loop themselves (the kernel's `wait` op), so this
-/// only paces the `confd` layout watch, which is a pull subscription.
-const IDLE_TICKS: u64 = 50;
+/// Longest park while nothing is due (PIT ticks, 100 Hz): the raw bus, the
+/// endpoints and the layout watch all wake the loop themselves (its wait
+/// set), so this is only a safety net.
+const IDLE_TICKS: u64 = 1000;
+/// Wait-set tokens.
+const SERVER: u64 = 1;
+const SHELL: u64 = 2;
+const RAW: u64 = 3;
+const LAYOUT: u64 = 4;
 /// Park while a client's backlog waits for room (it has no doorbell).
 const BACKLOG_TICKS: u64 = 2;
 
@@ -94,10 +101,10 @@ fn run() -> Result<(), &'static str> {
     hub.gamepads.start();
     let mut source = source::Source::open().map_err(|_| "cannot open the raw input bus")?;
     hub.gamepads.opened();
-    // One endpoint serves both interfaces. The loop parks on it and on the raw
-    // bus together (`wait_any`), so a request is answered and a key or a
-    // pointer move handled the moment it arrives (docs/performance-plan.md
-    // P1.3).
+    // One endpoint serves both interfaces. The loop parks on it, the raw
+    // bus's doorbell, the compositor's channel and the layout watch in one
+    // wait set, so a request is answered and a key or a pointer move handled
+    // the moment it arrives (docs/performance-plan.md P1.3).
     let (published, server) = messenger::create_pair().map_err(|_| "no service channel")?;
     let interfaces = [api::INTERFACE, api::SHELL_INTERFACE];
     registry::register(api::NAME, &published, &interfaces, 0)
@@ -108,6 +115,13 @@ fn run() -> Result<(), &'static str> {
     // app's one-shot input session open cannot race the registration above
     // (init.Ready, P7.3).
     user::messenger::services::init::notify_ready();
+    let mut set = WaitSet::new().map_err(|_| "no wait set")?;
+    set.add_endpoint(server, SERVER)
+        .map_err(|_| "cannot wait on the service channel")?;
+    let raw = set
+        .add_doorbell(Doorbell::RawInput, RAW)
+        .map_err(|_| "cannot wait on the raw input bus")?;
+    let mut shell_slot = EndpointSlot::default();
     let mut config = config::Config::new();
     let mut trace = trace::Trace::from_args();
     let mut outputs: Vec<Output> = Vec::new();
@@ -183,25 +197,45 @@ fn run() -> Result<(), &'static str> {
             .next_due()
             .into_iter()
             .chain(hub.keys_due())
+            .chain(config.due())
             .fold(now + idle, u64::min)
             .max(now + 1);
         // Trace lines waiting: only look for work, never park (a `trace=1`
         // debug image), so they drain at the serial port's own pace.
-        let wake = if trace.pending() { now } else { wake };
+        let mut wake = if trace.pending() { now } else { wake };
         // The compositor's private channel too (`shellchan.rs`).
-        let shell = hub.shell_endpoint();
-        let endpoints = [server, shell.unwrap_or(server)];
-        let count = if shell.is_some() { 2 } else { 1 };
-        let ready = match wait::wait_any(&endpoints[..count], wait::WAIT_RAW_INPUT, Some(wake)) {
-            Ok(mask) => mask,
-            Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => 0,
-            // Never spin on a refused wait: fall back to a timed receive.
-            Err(_) => 1,
+        shell_slot.sync(&mut set, SHELL, hub.shell_endpoint());
+        config.watch(&mut set, LAYOUT);
+        let mut ready = [Ready::default(); 8];
+        let count = match set.wait(&mut ready, Some(wake)) {
+            Ok(count) => count,
+            // Never spin on a refused wait: fall back to a receive timed
+            // like the old poll, so keys on the bus still drain each pass.
+            Err(_) => {
+                ready[0] = Ready::default();
+                ready[0].token = SERVER;
+                wake = wake.min(now + BACKLOG_TICKS);
+                1
+            }
         };
-        if ready & 2 != 0 {
-            shellchan::serve(&mut hub, &mut shell_buffer);
+        let mut request = false;
+        for item in &ready[..count] {
+            match item.token {
+                SERVER => request = true,
+                SHELL if item.events & HANGUP != 0 => shell_slot.hang_up(&mut set, SHELL),
+                SHELL => {
+                    shell_slot.live();
+                    shellchan::serve(&mut hub, &mut shell_buffer);
+                }
+                // The drain at the top of the pass reads the records.
+                RAW => {
+                    let _ = lazyos_sys::msg::notify_take(raw);
+                }
+                LAYOUT => config.woke(),
+                _ => {}
+            }
         }
-        if ready & 1 == 0 {
+        if !request {
             continue;
         }
         // Ready means queued: this returns at once (the deadline only bounds

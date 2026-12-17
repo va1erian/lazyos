@@ -185,6 +185,8 @@ mod serve;
 mod shell;
 #[path = "xuid/shellcalls.rs"]
 mod shellcalls;
+#[path = "xuid/sources.rs"]
+mod sources;
 #[path = "xuid/spinner.rs"]
 mod spinner;
 #[path = "xuid/surface.rs"]
@@ -207,7 +209,7 @@ mod wm;
 use alloc::vec::Vec;
 use core::panic::PanicInfo;
 use user::messenger::display::{self, Canvas};
-use user::messenger::{self, registry, wait};
+use user::messenger::{self, registry};
 use user::sys;
 
 use compositor::Compositor;
@@ -219,12 +221,9 @@ const UP_MARKER: &str = "XUID:UP:PASS\n";
 const WM_MARKER: &str = "XUID:WM:PASS\n";
 /// The marker that says the shell-protocol additions came up (issue #167).
 const SHELL_MARKER: &str = "XUID:SHELL:PASS\n";
-/// Longest park while nothing is due (100 Hz ticks): requests, `inputd`'s
-/// pointer events and keys wake the loop themselves (docs/performance-plan.md
-/// P1.4), so this only paces the pull feeds (theme, power) and reaping.
-const IDLE_TICKS: u64 = 10;
-/// The park when the wait itself is refused, or while the pointer comes from
-/// the kernel's display queue: the old 2-tick poll.
+/// The park while the pointer comes from the kernel's display queue (no
+/// doorbell rings for a move there), and the bound of a receive the wait set
+/// said is ready: the old 2-tick poll.
 const FALLBACK_TICKS: u64 = 2;
 
 #[no_mangle]
@@ -341,6 +340,13 @@ fn run() -> ! {
     }
     theme::set_scale(scale);
 
+    // The set the loop parks on: without one the compositor could not wait
+    // for anything, so it fails like any other setup step.
+    let mut sources = match sources::Sources::new(server) {
+        Ok(sources) => sources,
+        Err(error) => fail("waitset", errno_code(error)),
+    };
+
     loop {
         // Input an animation held comes before anything newer.
         comp.handle_held();
@@ -375,38 +381,15 @@ fn run() -> ! {
         comp.tick_cursor();
         comp.reap_dead_surfaces(sys::clock());
 
-        // 2. Park until a request, a shell event from `inputd` (pointer
-        //    moves) or a key arrives, then serve one request if one came.
+        // 2. Park until a request, an `inputd` event (pointer moves, the
+        //    prompt's keys), a key on the kernel queue or a feed's change
+        //    arrives, or the next timed chore; then serve one request if one
+        //    came.
         let now = sys::clock();
-        let mut sources = [server, server, server];
-        let mut count = 1;
-        // The prompt's keys arrive on its own `inputd` session (`prompt_keys.rs`).
-        for events in [comp.input_events(), comp.prompt_key_events()]
-            .into_iter()
-            .flatten()
-        {
-            sources[count] = events;
-            count += 1;
-        }
-        // No doorbell rings for a pointer move on the kernel's display queue
-        // (the fallback when `inputd` does not own the pointer), so that
-        // stream keeps the short poll.
-        let idle = if comp.opening() {
-            // The open zoom draws a frame per pass.
-            1
-        } else if comp.input.owns_pointer {
-            IDLE_TICKS
-        } else {
-            FALLBACK_TICKS
-        };
-        let ready =
-            match wait::wait_any(&sources[..count], wait::WAIT_DISPLAY_KEYS, Some(now + idle)) {
-                Ok(mask) => mask,
-                Err(error) if is_timeout(error) => 0,
-                // Never spin on a refused wait: fall back to the timed receive.
-                Err(_) => 1,
-            };
-        if ready & 1 == 0 {
+        sources.follow(&mut comp);
+        let deadline = comp.park_deadline(now, FALLBACK_TICKS);
+        let woke = sources.park(&mut comp, deadline);
+        if !woke.request {
             if let Some((txn, reply)) = comp.take_prompt_reply() {
                 let _ = server.reply(txn, &reply);
             }

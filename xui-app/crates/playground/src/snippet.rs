@@ -92,7 +92,7 @@ pub fn placeholder(interface: &Interface, ty: Ty) -> String {
 fn placeholder_at(interface: &Interface, ty: Ty, depth: u8) -> String {
     match ty {
         Ty::Bool => "false".to_string(),
-        Ty::I32 | Ty::I64 | Ty::U32 | Ty::U64 | Ty::Channel => "0".to_string(),
+        Ty::I32 | Ty::I64 | Ty::U32 | Ty::U64 | Ty::Channel | Ty::Notify => "0".to_string(),
         Ty::F64 => "0.0".to_string(),
         Ty::String => "\"\"".to_string(),
         Ty::Bytes => "blob()".to_string(),

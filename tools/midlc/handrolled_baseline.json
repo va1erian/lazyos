@@ -19,7 +19,7 @@
  "user/src/bin/init/installed.rs": 1,
  "user/src/bin/init/lifecycle.rs": 1,
  "user/src/bin/logind/console.rs": 2,
- "user/src/bin/msgbench.rs": 2,
+ "user/src/bin/msgbench/main.rs": 2,
  "user/src/bin/netctl/probe.rs": 1,
  "user/src/bin/netctl/sockprobe.rs": 1,
  "user/src/bin/wifiprobe/client.rs": 4,

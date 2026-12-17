@@ -3856,7 +3856,7 @@ pub static INTERFACES: &[Interface] = &[
         name: "os.lazy.messenger.topics.v1",
         id: 0xc5734f978fef7231,
         service: "os.lazy.messenger.topics",
-        doc: "The Messenger publish/subscribe broker (issue #92, `docs/messenger.md`\nsection 7.2), served by `messengerd` as `os.lazy.messenger.topics`.\n\nTopics are hierarchical (`a/b/c`); a subscription filter may use `+` for one\nsegment and a trailing `#` for the tail. `Publish` carries an opaque payload\nparcel (at most 8 KiB); `NextEvent` parks the caller until an event is\nqueued or its deadline passes. Every call is checked against the\nkernel-stamped sender and, for `Publish`/`Subscribe`, against the kernel\ntopic ACL (see `os.lazy.messenger.topics.publish.v1` and `.subscribe.v1`).\nFailures reply with a structured error field (id 15, errno-style code plus\nfriendly text) instead of the declared reply fields, which never use that\nid.",
+        doc: "The Messenger publish/subscribe broker (issue #92, `docs/messenger.md`\nsection 7.2), served by `messengerd` as `os.lazy.messenger.topics`.\n\nTopics are hierarchical (`a/b/c`); a subscription filter may use `+` for one\nsegment and a trailing `#` for the tail. `Publish` carries an opaque payload\nparcel (at most 8 KiB). Events reach a subscriber through its own event\nring (`Subscribe`), never through a call: the broker writes them into the\nring and signals the subscriber's notification when it asked for a wake\n(`docs/architecture/event-rings-and-wait-sets.md`). Every call is checked against the\nkernel-stamped sender and, for `Publish`/`Subscribe`, against the kernel\ntopic ACL (see `os.lazy.messenger.topics.publish.v1` and `.subscribe.v1`).\nFailures reply with a structured error field (id 15, errno-style code plus\nfriendly text) instead of the declared reply fields, which never use that\nid.",
         methods: &[
             Method {
                 name: "Publish",
@@ -3873,10 +3873,10 @@ pub static INTERFACES: &[Interface] = &[
                 id: 6992035,
                 oneway: false,
                 event: false,
-                doc: "Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is\nthe queue depth for `Buffered` (clamped to 1..=64) and ignored by\n`Latest`, which keeps one. Retained values are replayed.\nOne task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe\nwhose reply cannot be delivered is rolled back, so a timeout leaks\nnothing.",
-                params: &[Field { name: "filter", id: 1, ty: Ty::String }, Field { name: "qos", id: 2, ty: Ty::U32 }, Field { name: "depth", id: 3, ty: Ty::U32 }],
+                doc: "Create a subscription for `filter`, delivered into `events` (a ring the\nsubscriber laid in its own buffer, `libs/eventring`) with `notify` (the\nsignal end of a notification whose wait end the subscriber keeps)\nsignalled when the subscriber armed the ring or the ring stalled.\n`qos` is a `Qos` value; `depth` is the broker's queue depth behind the\nring for `Buffered` (clamped to 1..=64) and ignored by `Latest`, which\nkeeps one event in the ring and the newest behind it. Retained values\nare replayed. An app holds at most 32 subscriptions (`EAGAIN` beyond);\na subscribe whose reply cannot be delivered is rolled back, so a\ntimeout leaks nothing. A subscriber that closes its notification is\nunsubscribed at the next event (or when its tenant runs out of room).",
+                params: &[Field { name: "filter", id: 1, ty: Ty::String }, Field { name: "qos", id: 2, ty: Ty::U32 }, Field { name: "depth", id: 3, ty: Ty::U32 }, Field { name: "events", id: 4, ty: Ty::Buffer }, Field { name: "notify", id: 5, ty: Ty::Notify }],
                 returns: &[Field { name: "subscription", id: 1, ty: Ty::U64 }],
-                objects: &[],
+                objects: &[Object { name: "events", channel: None }, Object { name: "notify", channel: None }],
             },
             Method {
                 name: "Unsubscribe",
@@ -3889,13 +3889,13 @@ pub static INTERFACES: &[Interface] = &[
                 objects: &[],
             },
             Method {
-                name: "NextEvent",
-                id: 1278354512,
-                oneway: false,
+                name: "Kick",
+                id: 754690623,
+                oneway: true,
                 event: false,
-                doc: "Wait for (or, with an expired deadline, poll) the next event of a\nsubscription. Safe to resend: the broker pops an event only once its\nreply reached the caller, so a resent poll is served the same head\nagain.",
+                doc: "The subscriber drained a ring the broker had marked stalled: write the\nevents still queued behind it. Owner only; one per stall.",
                 params: &[Field { name: "subscription", id: 1, ty: Ty::U64 }],
-                returns: &[Field { name: "event", id: 1, ty: Ty::Struct("Event") }],
+                returns: &[],
                 objects: &[],
             },
             Method {
@@ -3928,21 +3928,11 @@ pub static INTERFACES: &[Interface] = &[
                 returns: &[],
                 objects: &[],
             },
-            Method {
-                name: "Bell",
-                id: 1766698328,
-                oneway: false,
-                event: false,
-                doc: "Give a subscription a doorbell (docs/performance-plan.md P7.2): the\nbroker sends one `os.lazy.messenger.topics.bell.v1` `Ready` on `bell`\nwhen the subscription has an event nobody is pulling, and no more\nuntil a `NextEvent` from its owner finds the queue empty. The owner\nparks on the other end beside its own endpoints (`wait_any`) and\ndrains with expired-deadline `NextEvent`s on each ring, instead of\npolling. Owner only; a second bell replaces the first.",
-                params: &[Field { name: "subscription", id: 1, ty: Ty::U64 }, Field { name: "bell", id: 2, ty: Ty::Channel }],
-                returns: &[],
-                objects: &[Object { name: "bell", channel: Some("os.lazy.messenger.topics.bell.v1") }],
-            },
         ],
         structs: &[
             Struct {
                 name: "Event",
-                doc: "One delivered event: broker metadata plus the publisher's opaque payload\nparcel (still encoded).",
+                doc: "One event: broker metadata plus the publisher's opaque payload parcel\n(still encoded). The ring carries the same fields as a record\n(`libs/eventring`), not as this struct's encoding.",
                 fields: &[Field { name: "topic", id: 1, ty: Ty::String }, Field { name: "publisher", id: 2, ty: Ty::U64 }, Field { name: "sequence", id: 3, ty: Ty::U64 }, Field { name: "retained", id: 4, ty: Ty::Bool }, Field { name: "payload", id: 5, ty: Ty::Bytes }],
             },
             Struct {
@@ -3970,7 +3960,7 @@ pub static INTERFACES: &[Interface] = &[
                 payload: "Probe",
                 qos: 0,
                 retained: false,
-                doc: "`async_echo`'s wait-any check publishes here to ring a doorbell.",
+                doc: "`async_echo`'s wait-set check publishes here to wake a subscriber.",
             },
             Topic {
                 pattern: "topics/depth",
@@ -3987,27 +3977,6 @@ pub static INTERFACES: &[Interface] = &[
                 doc: "`messengerctl`'s security self-test publishes here as a non-root task\nand expects the broker to refuse it (`system/` is reserved).",
             },
         ],
-    },
-    Interface {
-        name: "os.lazy.messenger.topics.bell.v1",
-        id: 0xd4c79d9b36918ea0,
-        service: "",
-        doc: "The subscription doorbell (`os.lazy.messenger.topics.v1` `Bell`): what\n`messengerd` sends on a subscriber's bell channel. One `Ready` per batch:\nthe subscriber drains the subscription until `NextEvent` comes back empty,\nwhich re-arms the bell.",
-        methods: &[
-            Method {
-                name: "Ready",
-                id: 197800596,
-                oneway: true,
-                event: false,
-                doc: "`subscription` has events waiting.",
-                params: &[Field { name: "subscription", id: 1, ty: Ty::U64 }],
-                returns: &[],
-                objects: &[],
-            },
-        ],
-        structs: &[],
-        enums: &[],
-        topics: &[],
     },
     Interface {
         name: "os.lazy.messenger.topics.publish.v1",

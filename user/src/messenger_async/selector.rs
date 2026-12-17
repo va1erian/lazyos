@@ -3,7 +3,9 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 
-use crate::messenger::wait::{wait_items, WaitItem, MAX_ENDPOINTS};
+use lazyos_sys::msg::{self, Doorbell};
+
+use crate::messenger::waitset::{Ready, WaitSet};
 use crate::messenger::{errno, Endpoint, Error, Message, Result};
 
 use super::executor::FlagWaker;
@@ -35,37 +37,30 @@ pub enum Event {
     Idle,
 }
 
-/// What bit `i` of a wait mask stands for.
-#[derive(Clone, Copy)]
-enum Slot {
-    Call(usize),
-    Recv(usize),
-}
+/// The selector's wait-set token for the call-completion doorbell; a
+/// receive's token is its index.
+const CALLS: u64 = u64::MAX;
 
 /// A `select`-style multiplexer over pending calls and one-way receives.
 ///
 /// Calls are registered as they are queued, so all of them are in flight
 /// before the first wait. [`Selector::step`] first drains already-queued
-/// one-way messages without blocking, then parks once on every in-flight
-/// call's transaction and every queued receive's endpoint together (the
-/// kernel's `wait` op, issue #309) and reports whichever is ready first: a
-/// newer call that finishes before an older one is reported first, and a
-/// message on any endpoint wakes the task while calls are still in flight.
-///
-/// One wait names at most [`MAX_ENDPOINTS`] items. With more queued, every
-/// item still wakes the step: the wait watches a window of that many, parks
-/// for at most one tick, and the window rotates over the rest on each timeout,
-/// so anything outside the current window is seen within a few ticks (and a
-/// queued message on any receive is taken before every wait). With
-/// [`MAX_ENDPOINTS`] items or fewer the wait has no deadline.
+/// one-way messages and finished calls without blocking, then parks once on
+/// a wait set holding every queued receive's endpoint and the task's
+/// call-completion doorbell, and reports whichever is ready first: a newer
+/// call that finishes before an older one is reported first, and a message
+/// on any endpoint wakes the task while calls are still in flight. The set
+/// lives as long as the selector, holds any number of receives, and only
+/// changes when one is queued or delivered.
 #[derive(Default)]
 pub struct Selector {
     calls: Vec<Option<Call>>,
     recvs: Vec<Option<Recv>>,
     waker: Option<Waker>,
-    /// First item of the next window when more than [`MAX_ENDPOINTS`] are
-    /// queued.
-    rotation: usize,
+    /// The set, made at the first wait, and its doorbell end.
+    set: Option<(WaitSet, u64)>,
+    /// The receive indices the set holds.
+    watched: Vec<usize>,
 }
 
 impl Selector {
@@ -75,7 +70,8 @@ impl Selector {
             calls: Vec::new(),
             recvs: Vec::new(),
             waker: Some(Waker::from(FlagWaker::new())),
-            rotation: 0,
+            set: None,
+            watched: Vec::new(),
         }
     }
 
@@ -130,35 +126,79 @@ impl Selector {
             if let Some(event) = self.take_queued_message()? {
                 return Ok(event);
             }
-            let (items, slots, deadline) = self.wait_set();
-            if items.is_empty() {
+            if let Some(event) = self.take_finished_call() {
+                return Ok(event);
+            }
+            if self.is_empty() {
                 return Ok(Event::Idle);
             }
-            let ready = match wait_items(&items, 0, deadline) {
-                Ok(ready) => ready,
-                // Only a windowed wait has a deadline: watch the next window.
-                Err(Error::Errno(code)) if code == -errno::ETIMEDOUT => {
-                    self.rotation = self.rotation.wrapping_add(MAX_ENDPOINTS);
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            for (bit, slot) in slots.iter().enumerate() {
-                if ready & (1 << bit) == 0 {
-                    continue;
-                }
-                match *slot {
-                    Slot::Call(index) => return Ok(self.finish_call(index)),
-                    Slot::Recv(index) => {
-                        if let Some(event) = self.take_message(index)? {
-                            return Ok(event);
-                        }
-                    }
-                }
-            }
-            // A ready endpoint whose message is already gone (another holder
-            // took it): wait again.
+            self.park()?;
         }
+    }
+
+    /// Park until a receive has a message or a call ends; the doorbell's
+    /// word is taken before the next look, so a completion after it rings
+    /// again.
+    fn park(&mut self) -> Result<()> {
+        self.sync_set()?;
+        let Some((set, bell)) = self.set.as_ref() else {
+            return Ok(());
+        };
+        let mut ready = [Ready::default(); 8];
+        let count = set.wait(&mut ready, None)?;
+        if ready[..count].iter().any(|item| item.token == CALLS) {
+            let _ = msg::notify_take(*bell);
+        }
+        Ok(())
+    }
+
+    /// Make the set at the first park, then keep it holding exactly the
+    /// queued receives.
+    fn sync_set(&mut self) -> Result<()> {
+        if self.set.is_none() {
+            let mut set = WaitSet::new()?;
+            let bell = set.add_doorbell(Doorbell::Calls, CALLS)?;
+            self.set = Some((set, bell));
+        }
+        let Some((set, _)) = self.set.as_mut() else {
+            return Ok(());
+        };
+        let recvs = &self.recvs;
+        self.watched.retain(|&index| {
+            let queued = recvs[index].is_some();
+            if !queued {
+                let _ = set.remove(index as u64);
+            }
+            queued
+        });
+        for (index, recv) in self.recvs.iter().enumerate() {
+            let Some(recv) = recv else { continue };
+            if !self.watched.contains(&index) {
+                set.add_endpoint(recv.endpoint(), index as u64)?;
+                self.watched.push(index);
+            }
+        }
+        Ok(())
+    }
+
+    /// Report the first call that ended, without blocking: its check
+    /// resolves at once with the reply or the error that ended it.
+    fn take_finished_call(&mut self) -> Option<Event> {
+        let waker = self
+            .waker
+            .clone()
+            .unwrap_or_else(|| Waker::from(FlagWaker::new()));
+        let mut context = Context::from_waker(&waker);
+        for index in 0..self.calls.len() {
+            let Some(call) = self.calls[index].as_mut() else {
+                continue;
+            };
+            if let Poll::Ready(result) = Pin::new(call).poll(&mut context) {
+                self.calls[index] = None;
+                return Some(Event::Call { index, result });
+            }
+        }
+        None
     }
 
     /// Deliver the first queued one-way message, without blocking.
@@ -181,51 +221,5 @@ impl Selector {
         };
         self.recvs[index] = None;
         Ok(Some(Event::Recv { index, message }))
-    }
-
-    /// The items of one wait (calls first, then receives), what each bit of
-    /// its mask stands for, and its deadline: none when everything fits, else
-    /// the next tick, for a window of [`MAX_ENDPOINTS`] starting at the
-    /// rotation.
-    fn wait_set(&self) -> (Vec<WaitItem>, Vec<Slot>, Option<u64>) {
-        let calls = self.calls.iter().enumerate().filter_map(|(index, call)| {
-            let txn = call.as_ref()?.txn_id()?;
-            Some((WaitItem::Call(txn), Slot::Call(index)))
-        });
-        let recvs = self.recvs.iter().enumerate().filter_map(|(index, recv)| {
-            let endpoint = recv.as_ref()?.endpoint();
-            Some((WaitItem::Endpoint(endpoint), Slot::Recv(index)))
-        });
-        let all: Vec<(WaitItem, Slot)> = calls.chain(recvs).collect();
-        if all.len() <= MAX_ENDPOINTS {
-            let (items, slots) = all.into_iter().unzip();
-            return (items, slots, None);
-        }
-        let start = self.rotation % all.len();
-        let window = all.iter().cycle().skip(start).take(MAX_ENDPOINTS);
-        let (items, slots) = window.copied().unzip();
-        (items, slots, Some(crate::sys::clock() + 1))
-    }
-
-    /// Finish call `index`, which the wait reported ready: its check
-    /// resolves at once with the reply or the error that ended it (a
-    /// `Pending` from a registered call would contradict the ready bit, so
-    /// the shape only stays total).
-    fn finish_call(&mut self, index: usize) -> Event {
-        let mut call = self.calls[index]
-            .take()
-            .expect("a ready slot is an unfinished call");
-        let waker = self
-            .waker
-            .clone()
-            .unwrap_or_else(|| Waker::from(FlagWaker::new()));
-        let mut context = Context::from_waker(&waker);
-        let result = match Pin::new(&mut call).poll(&mut context) {
-            Poll::Ready(result) => result,
-            // A registered call's poll always resolves (it awaits in the
-            // kernel); keep the shape total anyway.
-            Poll::Pending => Err(Error::Errno(-errno::EAGAIN)),
-        };
-        Event::Call { index, result }
     }
 }

@@ -235,12 +235,6 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[ApiTopic { helper: "demo_waitany", pattern: "demo/waitany" }, ApiTopic { helper: "depth", pattern: "topics/depth" }, ApiTopic { helper: "selftest_forbidden", pattern: "system/events/selftest/forbidden" }],
     },
     ApiModule {
-        alias: "messenger_topics_bell",
-        interface: "os.lazy.messenger.topics.bell.v1",
-        source: include_str!("messenger_topics_bell.rhai"),
-        topics: &[],
-    },
-    ApiModule {
         alias: "shell_tray",
         interface: "os.lazy.shell.tray.v1",
         source: include_str!("shell_tray.rhai"),

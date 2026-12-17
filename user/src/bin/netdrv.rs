@@ -48,7 +48,7 @@ use user::trace;
 
 use user::central;
 use user::messenger::net::{self as api, wire};
-use user::messenger::{self, registry, wait, Endpoint, Error as MsgError};
+use user::messenger::{self, registry, Endpoint, Error as MsgError};
 use user::sys;
 use virtio_net::settings::Settings;
 
@@ -299,14 +299,14 @@ fn wait_event(card: &mut Card, server: &Endpoint) {
 
 /// Park until the service endpoint or the card's interrupt channel has
 /// something, or `deadline` (ticks) passes.
-fn park_on(card: &Card, server: &Endpoint, deadline: u64) {
-    match card.irq_channel() {
-        Some(irq) => {
-            let _ = wait::wait_any(&[*server, irq], 0, Some(deadline));
-        }
-        None => {
-            let _ = wait::wait_any(&[*server], 0, Some(deadline));
-        }
+fn park_on(card: &mut Card, server: &Endpoint, deadline: u64) {
+    let parked = match card.irq_channel() {
+        Some(irq) => card.waits.wait(&[*server, irq], Some(deadline)),
+        None => card.waits.wait(&[*server], Some(deadline)),
+    };
+    // Never spin on a refused set: sit the deadline out.
+    if parked.is_err() {
+        sys::sleep_ns(deadline.saturating_sub(sys::clock()) * sys::TICK_NS);
     }
 }
 
@@ -360,7 +360,7 @@ fn serve(
             (true, true) => DEMO_REAP_TICKS,
             (false, _) => poll_ticks,
         };
-        park_on(&service.card, server, sys::clock() + park);
+        park_on(&mut service.card, server, sys::clock() + park);
         service.card.drain_interrupts();
         match server.poll_recv_with(&mut buffer) {
             Ok(None) => {}

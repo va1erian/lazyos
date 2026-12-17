@@ -80,6 +80,11 @@ jobs:
       - run: python tools/sync/test_check_tlb.py
       - run: python tools/sync/check_entry.py
       - run: python tools/sync/test_check_entry.py
+      # Timer polls (a `*POLL*` interval, a `Deadline::Poll` receive,
+      # `wait_any`) are ratcheted too: loops wake on their wait set
+      # (docs/architecture/event-rings-and-wait-sets.md, issue #1047).
+      - run: python tools/sync/check_polls.py --ratchet
+      - run: python tools/sync/test_check_polls.py
 
   fhs:
     # Well-known paths come from libs/fhs, never string literals (F0).

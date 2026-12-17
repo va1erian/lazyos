@@ -69,7 +69,6 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::sysmond`](#syssysmond) | `os.lazy.sysmond.v1` |
 | [`sys::timed`](#systimed) | `os.lazy.timed.v1` |
 | [`sys::messenger_topics`](#sysmessenger_topics) | `os.lazy.messenger.topics.v1` |
-| [`sys::messenger_topics_bell`](#sysmessenger_topics_bell) | `os.lazy.messenger.topics.bell.v1` |
 | [`sys::shell_tray`](#sysshell_tray) | `os.lazy.shell.tray.v1` |
 | [`sys::shell_tray_events`](#sysshell_tray_events) | `os.lazy.shell.tray.events.v1` |
 | [`sys::usb_audio`](#sysusb_audio) | `os.lazy.usb.audio.v1` |
@@ -843,9 +842,8 @@ The Messenger publish/subscribe broker (issue #92, `docs/messenger.md`
 | Function | IDL | About |
 |---|---|---|
 | `publish(topic, payload, retained)` | `Publish(topic: String, payload: Bytes, retained: Bool) -> (matched: U64)` | Publish `payload` under the literal `topic`; `retained` also remembers |
-| `subscribe(filter, qos, depth)` | `Subscribe(filter: String, qos: U32, depth: U32) -> (subscription: U64)` | Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is |
 | `unsubscribe(subscription)` | `Unsubscribe(subscription: U64) -> ()` | Drop a subscription; later publishes stop matching it. |
-| `next_event(subscription)` | `NextEvent(subscription: U64) -> (event: Event)` | Wait for (or, with an expired deadline, poll) the next event of a |
+| `kick(subscription)` | `Kick(subscription: U64) -> () oneway` | The subscriber drained a ring the broker had marked stalled: write the |
 | `list_topics()` | `ListTopics() -> (topics: Array<TopicInfo>)` | Topics the broker has seen, with live subscriber counts. |
 | `stats(subscription)` | `Stats(subscription: U64) -> (stats: Stats)` | Queue and drop counters of one subscription. |
 | `ping()` | `Ping() -> ()` | Round-trip probe used to detect a live broker. |
@@ -854,7 +852,7 @@ The Messenger publish/subscribe broker (issue #92, `docs/messenger.md`
 | `new_stats()` | struct `Stats` | a `Stats` at its zero value |
 | `new_probe()` | struct `Probe` | a `Probe` at its zero value |
 
-Not callable from a script (the request carries a kernel object): `Bell`.
+Not callable from a script (the request carries a kernel object): `Subscribe`.
 
 - `QOS` = the `Qos` variants; `QOS_LATEST`, `QOS_BUFFERED`
 
@@ -863,16 +861,6 @@ Not callable from a script (the request carries a kernel object): `Bell`.
 | `demo/waitany` | `Probe` | `on_demo_waitany(handler)`, `subscribe_demo_waitany()`, `publish_demo_waitany(payload)` |
 | `topics/depth` | `Probe` | `on_depth(handler)`, `subscribe_depth()`, `publish_depth(payload)` |
 | `system/events/selftest/forbidden` | `Probe` | `on_selftest_forbidden(handler)`, `subscribe_selftest_forbidden()`, `publish_selftest_forbidden(payload)` |
-
-## `sys::messenger_topics_bell`
-
-Interface `os.lazy.messenger.topics.bell.v1`, source [`messenger_topics_bell.rhai`](messenger_topics_bell.rhai).
-
-The subscription doorbell (`os.lazy.messenger.topics.v1` `Bell`): what
-
-| Function | IDL | About |
-|---|---|---|
-| `ready(subscription)` | `Ready(subscription: U64) -> () oneway` | `subscription` has events waiting. |
 
 ## `sys::shell_tray`
 

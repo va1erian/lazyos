@@ -1,9 +1,9 @@
 //! The doorbell: how WebKit's thread wakes the service thread.
 //!
-//! The service thread parks in one `wait_any` on its registered endpoint (requests), the lifecycle
+//! The service thread parks in one wait set on its registered endpoint (requests), the lifecycle
 //! channel from `init` (Quit) and a descriptor. A thread that is not the service's cannot touch the
 //! first two (a Messenger handle belongs to the task that made it), but it can write to a Linux
-//! descriptor, and the wait names one (`WAIT_FD`). So the doorbell is an `eventfd`
+//! descriptor, and the wait set holds one (`park::Item::Fd`). So the doorbell is an `eventfd`
 //! (the same device `xui_app::backend::wakeup` rings for the UI loop):
 //!
 //! * the engine's callbacks ring it after they queue an event ([`ring`], through the queue's wake);
@@ -31,7 +31,7 @@ pub fn create() -> std::io::Result<()> {
     Ok(())
 }
 
-/// The descriptor to park on with `WAIT_FD`, or `None` before [`create`].
+/// The descriptor to park on (`park::Item::Fd`), or `None` before [`create`].
 pub fn fd() -> Option<RawFd> {
     let fd = FD.load(Ordering::Acquire);
     (fd >= 0).then_some(fd)

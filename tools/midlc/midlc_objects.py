@@ -24,13 +24,13 @@ from __future__ import annotations
 
 from midlc_model import MAX_OBJECTS, Interface, Method, MidlError, ObjectRef, Param, Struct, Type, snake_case
 
-KIND_OF = {"Channel": "channel", "Buffer": "buffer", "Ring": "rings"}
+KIND_OF = {"Channel": "channel", "Buffer": "buffer", "Ring": "rings", "Notify": "notify"}
 # The wire kind of each object (`libmessenger::ObjectKind`): a ring buffer is a buffer.
-WIRE_KIND = {"channel": "Channel", "buffer": "Buffer", "rings": "Buffer"}
+WIRE_KIND = {"channel": "Channel", "buffer": "Buffer", "rings": "Buffer", "notify": "Notify"}
 
 
 def object_kind(ty: Type) -> str | None:
-    """`"channel"`, `"buffer"`, `"rings"`, or `None` for a value type."""
+    """`"channel"`, `"buffer"`, `"rings"`, `"notify"`, or `None` for a value type."""
     return KIND_OF.get(ty.name)
 
 
@@ -41,6 +41,8 @@ def check_object_type(ty: Type, origin: str, line: int) -> None:
         raise MidlError(f"{origin}: Channel takes exactly one interface name", line)
     if kind == "buffer" and ty.args:
         raise MidlError(f"{origin}: Buffer takes no type parameter", line)
+    if kind == "notify" and ty.args:
+        raise MidlError(f"{origin}: Notify takes no type parameter", line)
     if kind == "rings" and (not ty.args or any(a.args for a in ty.args)):
         raise MidlError(f"{origin}: Ring lists one or more declared ring names", line)
 
@@ -125,6 +127,8 @@ def describe(obj: ObjectRef) -> str:
     if obj.kind == "rings":
         names = ", ".join(f"`{name}`" for name in obj.rings)
         return f"{slot}, a shared buffer holding the rings {names} back to back"
+    if obj.kind == "notify":
+        return f"{slot}, a notification end (it moves to the receiver)"
     return f"{slot}, a shared buffer"
 
 
@@ -134,6 +138,8 @@ def type_text(obj: ObjectRef) -> str:
         return f"Channel<{obj.interface}>"
     if obj.kind == "rings":
         return "Ring<" + ", ".join(obj.rings) + ">"
+    if obj.kind == "notify":
+        return "Notify"
     return "Buffer"
 
 

@@ -8,8 +8,8 @@
 //! process and never a compromise of the device. Under `init` it runs as the
 //! `_netd` user.
 //!
-//! **One wait.** The loop has a single blocking call: `wait_any` on the
-//! service endpoint and the kernel's `AF_INET` doorbell, with the deadline
+//! **One wait.** The loop has a single blocking call: its wait set, holding
+//! the service endpoint and the kernel's `AF_INET` doorbell, with the deadline
 //! smoltcp's `poll_delay` gives. The NIC driver's `Notify` messages are
 //! posted into that same endpoint (the notify endpoint handed to it is a
 //! handle to this one), so client calls, NIC wake-ups, Linux programs'
@@ -46,7 +46,8 @@ use netstack::Net;
 use user::messenger::net::wire as nic_wire;
 use user::messenger::netsock as sock_api;
 use user::messenger::netstack::{self as api};
-use user::messenger::{self, errno, registry, wait, Error as MsgError};
+use user::messenger::waitset::{Doorbell, Ready, WaitSet, HANGUP};
+use user::messenger::{self, registry, Error as MsgError};
 use user::sys;
 
 #[path = "netd/config.rs"]
@@ -213,6 +214,7 @@ fn run(args: &Args) -> Result<(), alloc::string::String> {
     // framing.
     let mut buffer = vec![0u8; sock_api::MAX_CHUNK + 4096];
     let mut next_sweep = sys::clock() + sock::SWEEP_TICKS;
+    let mut waits = WaitSet::of(&[server], &[]).map_err(fail)?;
 
     loop {
         let tick = sys::clock();
@@ -281,26 +283,26 @@ fn run(args: &Args) -> Result<(), alloc::string::String> {
         // doorbell (an application wrote, read, closed or asked for
         // something), so neither a client nor a Linux socket waits for a
         // timer (docs/performance-plan.md P4.1).
-        let doorbells = if netd.inet.attached() {
-            wait::WAIT_INET
-        } else {
-            0
-        };
+        follow_inet(&mut waits, &mut netd.inet, tick);
         let ready = if pending || wait == 0 {
             1
         } else {
-            match wait::wait_any(&[server], doorbells, Some(tick + wait)) {
-                Ok(mask) => mask,
-                Err(MsgError::Errno(code)) if code == -errno::ETIMEDOUT => 0,
-                // The kernel refused the doorbell: another stack attached to
-                // the AF_INET table since. Stop serving it (the pump attaches
-                // again later, as after any loss) and look again.
-                Err(MsgError::Errno(code)) if code == -errno::ENOENT && doorbells != 0 => {
+            let mut found = [Ready::default(); 2];
+            let count = waits.wait(&mut found, Some(tick + wait)).map_err(fail)?;
+            let mut mask = 0;
+            for item in &found[..count] {
+                if item.token == INET && item.events & HANGUP != 0 {
+                    // Another stack attached to the AF_INET table: the kernel
+                    // hung this doorbell up. Stop serving it (the pump
+                    // attaches again later, as after any loss).
+                    waits.remove_doorbell(INET);
                     netd.inet.lost(tick);
-                    0
+                } else if item.token == INET {
+                    waits.take_doorbell(INET);
                 }
-                Err(error) => return Err(fail(error)),
+                mask |= 1 << item.token;
             }
+            mask
         };
         let received = if ready & 1 != 0 {
             server.poll_recv_with(&mut buffer)
@@ -389,6 +391,23 @@ fn run_demo(netd: &Netd, child: &mut Option<u64>, next: &mut usize, waited_enoug
         } else {
             DEMO_CLIENTS.len()
         };
+    }
+}
+
+/// The wait-set token of the `AF_INET` doorbell (the server is token 0).
+const INET: u64 = 1;
+
+/// Hold the `AF_INET` doorbell exactly while the pump is attached; a
+/// doorbell the kernel will not open (another stack is the owner now) is a
+/// loss.
+fn follow_inet(waits: &mut WaitSet, inet: &mut inet::Inet, tick: u64) {
+    if inet.attached() == waits.has_doorbell(INET) {
+        return;
+    }
+    if !inet.attached() {
+        waits.remove_doorbell(INET);
+    } else if waits.add_doorbell(Doorbell::Inet, INET).is_err() {
+        inet.lost(tick);
     }
 }
 

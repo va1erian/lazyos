@@ -5,8 +5,10 @@ service "os.lazy.messenger.topics" implements os.lazy.messenger.topics.v1;
 ///
 /// Topics are hierarchical (`a/b/c`); a subscription filter may use `+` for one
 /// segment and a trailing `#` for the tail. `Publish` carries an opaque payload
-/// parcel (at most 8 KiB); `NextEvent` parks the caller until an event is
-/// queued or its deadline passes. Every call is checked against the
+/// parcel (at most 8 KiB). Events reach a subscriber through its own event
+/// ring (`Subscribe`), never through a call: the broker writes them into the
+/// ring and signals the subscriber's notification when it asked for a wake
+/// (`docs/architecture/event-rings-and-wait-sets.md`). Every call is checked against the
 /// kernel-stamped sender and, for `Publish`/`Subscribe`, against the kernel
 /// topic ACL (see `os.lazy.messenger.topics.publish.v1` and `.subscribe.v1`).
 /// Failures reply with a structured error field (id 15, errno-style code plus
@@ -24,42 +26,40 @@ interface os.lazy.messenger.topics.v1 {
     /// cannot be removed) refuses with `ENOMEM`; a full subscriber queue never
     /// refuses a publish, it drops its oldest events (counted in `Stats`).
     method Publish(topic: String = 1, payload: Bytes = 2, retained: Bool = 3) -> (matched: U64 = 1) deadline=500ms;
-    /// Create a subscription for `filter`. `qos` is a `Qos` value; `depth` is
-    /// the queue depth for `Buffered` (clamped to 1..=64) and ignored by
-    /// `Latest`, which keeps one. Retained values are replayed.
-    /// One task holds at most 64 subscriptions (`EAGAIN` beyond); a subscribe
-    /// whose reply cannot be delivered is rolled back, so a timeout leaks
-    /// nothing.
-    method Subscribe(filter: String = 1, qos: U32 = 2, depth: U32 = 3) -> (subscription: U64 = 1) deadline=500ms;
+    /// Create a subscription for `filter`, delivered into `events` (a ring the
+    /// subscriber laid in its own buffer, `libs/eventring`) with `notify` (the
+    /// signal end of a notification whose wait end the subscriber keeps)
+    /// signalled when the subscriber armed the ring or the ring stalled.
+    /// `qos` is a `Qos` value; `depth` is the broker's queue depth behind the
+    /// ring for `Buffered` (clamped to 1..=64) and ignored by `Latest`, which
+    /// keeps one event in the ring and the newest behind it. Retained values
+    /// are replayed. An app holds at most 32 subscriptions (`EAGAIN` beyond);
+    /// a subscribe whose reply cannot be delivered is rolled back, so a
+    /// timeout leaks nothing. A subscriber that closes its notification is
+    /// unsubscribed at the next event (or when its tenant runs out of room).
+    method Subscribe(filter: String = 1, qos: U32 = 2, depth: U32 = 3, events: Ring<Events> = 4, notify: Notify = 5) -> (subscription: U64 = 1) deadline=500ms;
     /// Drop a subscription; later publishes stop matching it.
     method Unsubscribe(subscription: U64 = 1) -> ();
-    /// Wait for (or, with an expired deadline, poll) the next event of a
-    /// subscription. Safe to resend: the broker pops an event only once its
-    /// reply reached the caller, so a resent poll is served the same head
-    /// again.
-    method NextEvent(subscription: U64 = 1) -> (event: Event = 1) retry=safe;
+    /// The subscriber drained a ring the broker had marked stalled: write the
+    /// events still queued behind it. Owner only; one per stall.
+    method Kick(subscription: U64 = 1) -> () oneway;
     /// Topics the broker has seen, with live subscriber counts.
     method ListTopics() -> (topics: Array<TopicInfo> = 1) retry=safe;
     /// Queue and drop counters of one subscription.
     method Stats(subscription: U64 = 1) -> (stats: Stats = 1) retry=safe;
     /// Round-trip probe used to detect a live broker.
     method Ping() -> () retry=safe;
-    /// Give a subscription a doorbell (docs/performance-plan.md P7.2): the
-    /// broker sends one `os.lazy.messenger.topics.bell.v1` `Ready` on `bell`
-    /// when the subscription has an event nobody is pulling, and no more
-    /// until a `NextEvent` from its owner finds the queue empty. The owner
-    /// parks on the other end beside its own endpoints (`wait_any`) and
-    /// drains with expired-deadline `NextEvent`s on each ring, instead of
-    /// polling. Owner only; a second bell replaces the first.
-    method Bell(subscription: U64 = 1, bell: Channel<os.lazy.messenger.topics.bell.v1> = 2) -> ();
+    /// A subscription's events, broker to subscriber.
+    ring Events : events producer=server doorbell=notify;
 
     /// Delivery contract chosen at subscribe time and enforced by the broker:
     /// `Latest` keeps only the newest event, `Buffered` keeps `depth` events and
     /// drops the oldest on overflow.
     enum Qos { Latest, Buffered }
 
-    /// One delivered event: broker metadata plus the publisher's opaque payload
-    /// parcel (still encoded).
+    /// One event: broker metadata plus the publisher's opaque payload parcel
+    /// (still encoded). The ring carries the same fields as a record
+    /// (`libs/eventring`), not as this struct's encoding.
     struct Event {
         topic: String = 1,
         publisher: U64 = 2,
@@ -91,7 +91,7 @@ interface os.lazy.messenger.topics.v1 {
         note: String = 1
     }
 
-    /// `async_echo`'s wait-any check publishes here to ring a doorbell.
+    /// `async_echo`'s wait-set check publishes here to wake a subscriber.
     topic "demo/waitany" : Probe qos=latest;
 
     /// `messengerctl`'s hostile-depth test fills a `Buffered` queue past its
@@ -101,15 +101,6 @@ interface os.lazy.messenger.topics.v1 {
     /// `messengerctl`'s security self-test publishes here as a non-root task
     /// and expects the broker to refuse it (`system/` is reserved).
     topic "system/events/selftest/forbidden" : Probe qos=latest;
-}
-
-/// The subscription doorbell (`os.lazy.messenger.topics.v1` `Bell`): what
-/// `messengerd` sends on a subscriber's bell channel. One `Ready` per batch:
-/// the subscriber drains the subscription until `NextEvent` comes back empty,
-/// which re-arms the bell.
-interface os.lazy.messenger.topics.bell.v1 {
-    /// `subscription` has events waiting.
-    method Ready(subscription: U64 = 1) -> () oneway;
 }
 
 /// Kernel ACL scope for publishing. `messengerd` asks the kernel

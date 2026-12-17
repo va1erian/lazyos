@@ -3,12 +3,8 @@
 use super::*;
 
 mod discard;
-mod waitcall;
-mod waitset;
 pub use discard::undo_delivery;
 use discard::{discard_undelivered, fail_request};
-pub use waitcall::*;
-pub use waitset::*;
 
 /// Receive the next message without blocking; `Ok(None)` means "try later".
 ///
@@ -195,6 +191,11 @@ pub(super) fn deliver(queued: Queued) -> Result<Message, Error> {
             ObjectKind::Buffer => {
                 shared::attach(object.object_id, object.rights).map_err(from_shared)
             }
+            // The message holds the end; the receiver's handle takes it over.
+            ObjectKind::Notify => {
+                handles::open(HandleKind::Notify, object.rights, object.object_id)
+                    .map_err(from_handles)
+            }
         };
         match opened {
             Ok(handle) => installed.push(handle),
@@ -222,13 +223,16 @@ pub(super) fn deliver(queued: Queued) -> Result<Message, Error> {
 pub(super) fn rollback_delivery(queued: &Queued, installed: &[u64]) {
     for (object, &handle) in queued.objects.iter().zip(installed) {
         match object.kind {
-            ObjectKind::Channel => handles::close(handle).ok(),
+            // The handle entry only: the end is released below, with the
+            // ends that were never installed.
+            ObjectKind::Channel | ObjectKind::Notify => handles::close(handle).ok(),
             ObjectKind::Buffer => shared::close(handle).ok(),
         };
     }
     for buffer in buffers(&queued.objects[installed.len()..]) {
         shared::release(buffer.object_id);
     }
+    release_notify_ends(&queued.objects);
     // A moved channel end nobody received is closed, so its peer learns.
     close_orphans(channel_objects(&queued.objects).collect());
 }

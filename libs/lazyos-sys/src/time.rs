@@ -85,7 +85,7 @@ pub fn wall_set_centis(centis: u64) -> Result<(), i64> {
     crate::zero(unsafe { crate::raw::syscall2(nr::WALL_TIME, WALL_SET, centis) })
 }
 
-/// The monotonic deadline `after` from now, for [`crate::msg::wait_any_ns`].
+/// The monotonic deadline `after` from now, for [`crate::msg::waitset_wait`].
 #[cfg(feature = "std")]
 pub fn deadline_after(after: std::time::Duration) -> u64 {
     let ns = u64::try_from(after.as_nanos()).unwrap_or(u64::MAX);

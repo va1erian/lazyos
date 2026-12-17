@@ -1,5 +1,12 @@
 # `wait_any`: one park for endpoints, calls and subscriptions
 
+> **Historical.** `wait_any` (Messenger op 19) was removed in stage E5 of
+> issue #1047 in favour of persistent kernel wait sets and the kernel's
+> doorbells as notification objects; see
+> [event-rings-and-wait-sets.md](event-rings-and-wait-sets.md). The op
+> number stays reserved. None of the code or tests this note names exists
+> any more; it is kept as the record of the design the wait sets replaced.
+
 Design note for issue #309. Code: `kernel/src/ipc/channels/recv/waitset.rs`
 (the op), `recv/waitcall.rs` (call items), `user/src/messenger/wait.rs` (the
 client), `user/src/messenger_async/selector.rs` (`Selector`). Tests:

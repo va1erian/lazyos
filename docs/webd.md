@@ -91,8 +91,8 @@ The portable service takes a `Fabric` (events out, buffers in) and a `Call` per 
 
 ### Wake-up
 
-The service thread parks in **one** `wait_any` on three things: its registered endpoint (a request), `init`'s
-lifecycle channel (`Quit`) and an `eventfd` descriptor (`WAIT_FD`), with a one-second deadline. A Messenger
+The service thread parks in **one** wait set (`xui_app::park`) on three things: its registered endpoint (a
+request), `init`'s lifecycle channel (`Quit`) and an `eventfd` descriptor, with a one-second deadline. A Messenger
 handle belongs to the thread that made it, so the engine's thread cannot touch the first two; but descriptors
 are shared (`CLONE_FILES`), and a `write` to an eventfd wakes the wait. So:
 

@@ -172,8 +172,8 @@ interrupt channel with `EINVAL`). Any other endpoint value is refused with
 claim (`EFAULT`). Releasing the claim (or the owner's exit) closes the
 kernel's side: the driver drains what was queued, then sees `PeerDied`, and
 the channel goes with its handle. `user::dev::claim_with_irq` returns both
-handles; `netdrv` waits on its service endpoint and the interrupt channel with
-`wait_any`, `sndd` and `usbd` on their interrupt channels as before.
+handles; `netdrv` waits on its service endpoint and the interrupt channel in
+one wait set, `sndd` and `usbd` on their interrupt channels.
 
 **IRQ routing on QEMU (observed).** The boot log prints one
 `dev: irq route ...` line per PCI function (pin, Interrupt Line, verdict). A

@@ -162,7 +162,7 @@ pub fn instance_client<C: 'static>(
 /// Begin a call and keep the window paintable while the service works
 /// (issue #725's UI integration): the request goes out now and `on_done`
 /// carries the reply, on the UI thread, at the tick the kernel's
-/// `WAIT_CALLS` doorbell gave the loop. `until` [`Deadline::Never`] waits
+/// call-completion doorbell gave the loop. `until` [`Deadline::Never`] waits
 /// for ever: the caller who began it is not parked, so only the app's own
 /// patience for a still-open call is a bound. The lane runs on the thread
 /// the backend's loop runs on (the only one whose `tick` drains it); a

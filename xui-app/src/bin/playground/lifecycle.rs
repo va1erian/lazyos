@@ -1,7 +1,7 @@
 //! The timers, the UI probe and shutting down.
 //!
 //! The only periodic work is the Live tab's registry read (a kernel read,
-//! every [`TICK_MS`]). The doorbell look-out and the drain continuation belong
+//! every [`TICK_MS`]). The notification look-out and the drain continuation belong
 //! to the Topic monitor window and are armed only while a subscription needs
 //! them ([`crate::topics`]).
 

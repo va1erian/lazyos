@@ -9,11 +9,11 @@
 
 use alloc::rc::Rc;
 
-use libmessenger::client::Deadline;
 use messenger_generated::os_lazy_net_stack_v1 as netstack_wire;
 use user::central::{Bus, Subscription};
 use user::messenger::client::Native;
-use user::messenger::{netsock, netstack, Endpoint};
+use user::messenger::waitset::WaitSet;
+use user::messenger::{netsock, netstack};
 use user::sys;
 
 /// Every interface's address, retained, so a late start sees the present
@@ -27,7 +27,6 @@ const RETRY_TICKS: u64 = 3000;
 
 pub(super) struct NetWatch {
     subscription: Option<Subscription>,
-    bell: Option<Endpoint>,
     stack: Option<netstack::Client>,
     /// One socket-service client for the life of the service: the client owns
     /// a 20 KiB reply buffer and the heap never gives it back.
@@ -39,16 +38,18 @@ impl NetWatch {
     pub(super) fn new() -> NetWatch {
         NetWatch {
             subscription: None,
-            bell: None,
             stack: None,
             sockets: None,
             next_subscribe_try: 0,
         }
     }
 
-    /// The address topic's doorbell, to park on beside the service endpoint.
-    pub(super) fn bell(&self) -> Option<Endpoint> {
-        self.bell
+    /// Keep the service's wait set watching the address topic under
+    /// `token`; whether it is watched.
+    pub(super) fn watch(&mut self, set: &mut WaitSet, token: u64) -> bool {
+        self.subscription
+            .as_mut()
+            .is_some_and(|sub| sub.watched() || sub.watch(set, token).is_ok())
     }
 
     /// Subscribe if not subscribed. Quiet when the broker is not up yet.
@@ -63,48 +64,44 @@ impl NetWatch {
         let Some(filter) = addr_filter() else {
             return;
         };
-        let Ok(mut subscription) = bus.subscribe(&filter) else {
+        let Ok(subscription) = bus.subscribe(&filter) else {
             return;
         };
-        match subscription.bell() {
-            Ok(bell) => {
-                self.bell = Some(bell);
-                self.subscription = Some(subscription);
-                self.next_subscribe_try = 0;
-            }
-            Err(_) => {
-                let _ = subscription.unsubscribe();
-            }
-        }
+        self.subscription = Some(subscription);
+        self.next_subscribe_try = 0;
     }
 
-    /// Give the subscription up (the client was switched off): its doorbell
-    /// must not stay in the service's wait set, unread messages and all.
+    /// The tick to read again for a refused kick ([`Subscription::retry_at`]).
+    pub(super) fn retry_at(&self) -> Option<u64> {
+        self.subscription.as_ref()?.retry_at()
+    }
+
+    /// Give the subscription up (the client was switched off): it leaves
+    /// the service's wait set as it goes.
     pub(super) fn release(&mut self) {
-        self.bell = None;
         if let Some(subscription) = self.subscription.take() {
             let _ = subscription.unsubscribe();
         }
     }
 
-    /// Drain the topic when its bell `rung`; returns whether anything came.
-    /// The drain ends with an empty pull, which re-arms the bell.
-    pub(super) fn drain(&mut self, rung: bool) -> bool {
-        let Some(subscription) = &self.subscription else {
+    /// Read the topic's ring when the wait reported it (`woke`); returns
+    /// whether anything came. Reading it out arms the ring for the next wake.
+    pub(super) fn drain(&mut self, woke: bool) -> bool {
+        let Some(subscription) = &mut self.subscription else {
             return false;
         };
-        if !rung {
+        if woke {
+            subscription.ready();
+        } else if subscription.retry_at().is_none() {
             return false;
         }
-        subscription.take_ring();
         let mut any = false;
         loop {
-            match subscription.recv(Deadline::Poll) {
+            match subscription.try_next() {
                 Ok(Some(_)) => any = true,
                 Ok(None) => break,
                 Err(_) => {
                     // The broker went away: subscribe again on the next pass.
-                    self.bell = None;
                     self.subscription = None;
                     return true;
                 }

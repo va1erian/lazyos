@@ -109,7 +109,7 @@ pub fn encode_named(iface: &Interface, fields: &[Field], map: &Map, depth: u8) -
 fn zero(ty: Ty, iface: &Interface) -> Dynamic {
     match ty {
         Ty::Bool => Dynamic::FALSE,
-        Ty::I32 | Ty::I64 | Ty::U32 | Ty::U64 | Ty::Channel => Dynamic::from_int(0),
+        Ty::I32 | Ty::I64 | Ty::U32 | Ty::U64 | Ty::Channel | Ty::Notify => Dynamic::from_int(0),
         Ty::Enum(_) => Dynamic::from_int(0),
         Ty::F64 => Dynamic::from_float(0.0),
         Ty::String => Dynamic::from(String::new()),
@@ -160,9 +160,9 @@ fn encode_value(
         }
         Ty::Bytes => target.bytes(id, &to_bytes(what, value)?),
         Ty::Enum(name) => target.u32(id, enum_index(what, value, iface, name)?),
-        Ty::Channel | Ty::Buffer => {
+        Ty::Channel | Ty::Buffer | Ty::Notify => {
             return Err(format!(
-                "{what}: scripts cannot send channel ends or shared buffers"
+                "{what}: scripts cannot send channel ends, shared buffers or notifications"
             ))
         }
         Ty::Array(inner) => {
@@ -273,7 +273,7 @@ fn decode_value(tlv: &Tlv<'_>, ty: Ty, iface: &Interface, depth: u8) -> Result<D
         Ty::U64 => Dynamic::from_int(tlv.as_u64().map_err(wire)? as INT),
         // An object field holds an index into the parcel's object list; a
         // script sees the index (it never receives installed handles).
-        Ty::Channel => Dynamic::from_int(tlv.object_index().map_err(wire)?.into()),
+        Ty::Channel | Ty::Notify => Dynamic::from_int(tlv.object_index().map_err(wire)?.into()),
         Ty::F64 => Dynamic::from_float(tlv.as_f64().map_err(wire)? as FLOAT),
         Ty::String => Dynamic::from(String::from(tlv.as_str().map_err(wire)?)),
         Ty::Bytes => Dynamic::from_blob(tlv.as_bytes().to_vec()),

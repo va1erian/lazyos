@@ -70,7 +70,7 @@ impl EventFd {
                     };
                     drop(counter);
                     self.waiters.notify_all(); // space for a blocked writer
-                    crate::task::notify_poll();
+                    crate::task::notify_poll_key(self as *const Self as u64);
                     return Ok(value);
                 }
             }
@@ -99,7 +99,7 @@ impl EventFd {
                     drop(counter);
                     self.writes.fetch_add(1, Ordering::AcqRel);
                     self.waiters.notify_all();
-                    crate::task::notify_poll();
+                    crate::task::notify_poll_key(self as *const Self as u64);
                     return Ok(());
                 }
             }
