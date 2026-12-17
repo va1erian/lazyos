@@ -26,7 +26,8 @@ surface used by every address space.
   address, plus an intrusive free list threaded through free frames themselves.
 - The table is carved from the first usable region at `init`; its frames are
   marked `RESERVED` (`u32::MAX`). `0` = free, `1..` = live.
-- Usable regions come from `BootInfo.memory_regions` through
+- Usable regions come from the hand-off's memory map
+  (`platform::handoff::Handoff::memory`, the bootloader's regions) through
   `Regions::gather` (`mem/regions.rs`): any order, overlapping or touching
   entries are merged, starts rounded up and ends down to a frame, everything
   below `LOWEST_FRAME` (1 MiB, where the bootloader lives) dropped. At most

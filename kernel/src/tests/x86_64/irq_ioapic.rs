@@ -4,10 +4,10 @@
 //! 8259 (`LAZYOS_IRQCHIP=pic`, or no MADT) the cases check that nothing was
 //! routed and pass.
 
-use super::fixture::*;
-use super::*;
 use crate::arch::ioapic::{self, Entry};
 use crate::arch::irqchip::{self, Chip, VECTOR_BASE};
+use crate::tests::dev_suite::fixture::*;
+use crate::tests::*;
 use ::acpi::madt::{inti, Signal};
 
 const MASK_BIT: u64 = 1 << 16;
@@ -193,7 +193,7 @@ pub fn ioapic_mask_table_matches_chip() -> Result<(), String> {
     Ok(())
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("dev_ioapic_routes_every_line", ioapic_routes_every_line),
     ("dev_ioapic_entry_encoding", ioapic_entry_encoding),
     ("dev_ioapic_mask_toggle_soak", ioapic_mask_toggle_soak),

@@ -244,36 +244,46 @@ pub fn irq_unclaimed_line_safe() -> Result<(), String> {
     Ok(())
 }
 
-/// IRQ 7 and 15 fire spuriously when a request vanishes mid-acknowledge; the
-/// handler must swallow them without masking, queueing or delivering.
+/// The lines that fire spuriously when a request vanishes mid-acknowledge
+/// (the 8259's IRQ 7 and 15 on the PC): the handler must swallow them
+/// without masking, queueing or delivering.
 pub fn irq_spurious_7_and_15() -> Result<(), String> {
     let fx = Fixture::new()?;
-    if irqchip::chip() != irqchip::Chip::Pic {
-        // The 8259 is masked off; the I/O APIC's spurious interrupts use the
-        // local APIC's spurious vector, and MSI's are `dev_msi_spurious_vectors`.
+    let lines: Vec<u8> = (0..chip::LINES)
+        .filter(|&line| chip::spurious_lines() & (1 << line) != 0)
+        .collect();
+    let Some(&first) = lines.first() else {
+        // On the I/O APIC spurious interrupts use the local APIC's spurious
+        // vector, and MSI's are `dev_msi_spurious_vectors`.
         crate::trace::test!(
-            "dev_irq_spurious_7_and_15:INFO:lines 7 and 15 are ordinary on the I/O APIC"
+            "dev_irq_spurious_7_and_15:INFO:no line of this interrupt controller fires spuriously"
         );
         return Ok(());
-    }
-    let masks = [7u8, 15].map(chip::is_masked);
-    // A claimant armed on line 7 must not hear a spurious interrupt either.
-    let r = rig(7, false, true)?;
+    };
+    let masks: Vec<bool> = lines.iter().map(|&line| chip::is_masked(line)).collect();
+    // A claimant armed on the first such line must not hear a spurious
+    // interrupt either.
+    let r = rig(first, false, true)?;
     let before = irq::stats();
-    irq::dispatch(7);
-    irq::dispatch(15);
+    for &line in &lines {
+        irq::dispatch(line);
+    }
     let after = irq::stats();
     check!(
-        after.spurious == before.spurious + 2 && after.raised == before.raised,
+        after.spurious == before.spurious + lines.len() as u32 && after.raised == before.raised,
         "spurious accounting: {before:?} -> {after:?}"
     );
     check!(irq::take_raised() == 0, "a spurious interrupt was queued");
     intx::service_at(1);
     check!(r.queued()? == 0, "a spurious interrupt was delivered");
-    check!(!masked(7), "a spurious interrupt masked the armed line");
+    check!(!masked(first), "a spurious interrupt masked the armed line");
     drop(fx);
-    check!(chip::is_masked(7) == masks[0], "line 7 mask not restored");
-    check!(chip::is_masked(15) == masks[1], "line 15 mask changed");
+    for (&line, &mask) in lines.iter().zip(&masks) {
+        check!(
+            chip::is_masked(line) == mask,
+            "line {line} mask not restored"
+        );
+    }
     Ok(())
 }
 

@@ -5,11 +5,13 @@
 //! races, sleep accuracy, a soak of thousands of sub-tick sleeps, and the
 //! tick's own accounting through all of it.
 
-use super::live::{judge_row, measure, Lateness};
-use super::*;
+use crate::arch::tick_source;
 use crate::arch::tick_timer::{self, Mode};
 use crate::arch::{event_timer, lapic, time};
 use crate::task::WakeReason;
+use crate::tests::deadline_suite::live::{judge_row, measure, Lateness};
+use crate::tests::deadline_suite::{accelerated, hypervisor, kernel_only, soak, with_tick, Rng};
+use crate::tests::*;
 
 /// The pure rules: mode choice, the tick schedule, and the conversions.
 pub fn rules() -> Result<(), String> {
@@ -284,7 +286,7 @@ pub fn accuracy() -> Result<(), String> {
 pub fn many_timers() -> Result<(), String> {
     each_mode("deadline_apic_tick_many_timers", |_| {
         let before = books();
-        super::soak::thread_soak()?;
+        soak::thread_soak()?;
         let after = books();
         // Threads ran: only the TSC check of the books holds here.
         ticks_follow_tsc(before, after)
@@ -415,4 +417,52 @@ pub fn soak() -> Result<(), String> {
         }
         Ok(())
     })
+}
+
+/// Boot armed the deadline timer (unless the image was built without it):
+/// with the PIT as the tick, the APIC one-shot; with the APIC as the tick,
+/// the merged tick (`tick_timer`), which serves deadlines exactly when it
+/// is not periodic.
+pub fn event_timer_boot() -> Result<(), String> {
+    let info = tick_source::info().ok_or("tick_source::init never ran")?;
+    crate::trace::test!(
+        "deadline_event_timer_boot:INFO:tick={} event_timer={} rate={} apic_mode={} hypervisor={:?}",
+        if info.lapic { "lapic" } else { "pit" },
+        event_timer::available(),
+        event_timer::rate(),
+        tick_timer::mode().name(),
+        hypervisor().map(|s| alloc::string::String::from_utf8_lossy(&s).into_owned())
+    );
+    let off = option_env!("LAZYOS_EVENT_TIMER") == Some("0");
+    if info.lapic {
+        check!(
+            event_timer::available() == tick_timer::active(),
+            "the deadline timer and the merged APIC tick disagree"
+        );
+        check!(
+            off != tick_timer::active() || time::cycles_per_tick() == 0,
+            "APIC tick mode {} with LAZYOS_EVENT_TIMER={:?}",
+            tick_timer::mode().name(),
+            option_env!("LAZYOS_EVENT_TIMER")
+        );
+    } else if !off && info.source != "none" {
+        check!(
+            event_timer::available(),
+            "the PIT is the tick but no deadline timer"
+        );
+    }
+    Ok(())
+}
+
+/// The deadline timer's count conversion (run inside
+/// `deadline_queue_past_and_wrap`, beside the tick conversions).
+pub fn counts_for_rules() -> Result<(), String> {
+    use event_timer::counts_for;
+    check!(counts_for(0, 62_500_000) == 1, "zero interval");
+    check!(
+        counts_for(1_000_000, 62_500_000) == 62_500,
+        "1 ms at 62.5 MHz"
+    );
+    check!(counts_for(u64::MAX, u64::MAX) == u32::MAX, "clamped");
+    Ok(())
 }

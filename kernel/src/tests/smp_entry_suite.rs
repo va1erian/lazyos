@@ -36,7 +36,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
 fn snapshot_masks_interrupts() -> Result<(), String> {
     use super::preempt_lock_suite::with_irqs_on;
     use crate::task::{harness, introspect::TaskSnapshot};
-    with_irqs_on(None, || {
+    with_irqs_on(false, || {
         let _ = harness::take_critical_stats();
         let rows = TaskSnapshot::snapshot().rows.len();
         let (checks, unmasked) = harness::take_critical_stats();
@@ -62,16 +62,14 @@ fn snapshot_masks_interrupts() -> Result<(), String> {
 /// `schedule` on the table its own `PERF:sched` report held). The test
 /// harness counts and skips such a tick instead, so this fails, not hangs.
 fn tick_never_finds_table_held() -> Result<(), String> {
-    use super::preempt_lock_suite::{
-        kernel_task_only, with_irqs_on, SOAK_MAX_ROUNDS, SOAK_TICKS, TIMER_LINE,
-    };
+    use super::preempt_lock_suite::{kernel_task_only, with_irqs_on, SOAK_MAX_ROUNDS, SOAK_TICKS};
     use crate::task::{harness, introspect::TaskSnapshot};
     kernel_task_only();
     let _ = harness::take_tick_lock_stats();
     let _ = harness::take_table_holder_ticks();
     let start = task::ticks();
     let mut rounds = 0u64;
-    with_irqs_on(Some(TIMER_LINE), || {
+    with_irqs_on(true, || {
         while task::ticks() < start + SOAK_TICKS && rounds < SOAK_MAX_ROUNDS {
             core::hint::black_box(TaskSnapshot::snapshot());
             rounds += 1;

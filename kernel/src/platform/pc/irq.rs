@@ -62,6 +62,18 @@ pub unsafe fn eoi(line: u8) {
     unsafe { irqchip::eoi(line) }
 }
 
+/// Lines (bit per line) on which [`spurious`] can answer yes with the
+/// controller in use: on the PC the 8259's IRQ 7 and 15; none on the I/O
+/// APIC, whose spurious interrupts use the local APIC's own vector.
+#[cfg_attr(not(lazyos_tests), allow(dead_code))]
+pub fn spurious_lines() -> u16 {
+    if irqchip::chip() == irqchip::Chip::Pic {
+        (1 << 7) | (1 << 15)
+    } else {
+        0
+    }
+}
+
 /// Whether an interrupt that arrived on `line` is spurious (no device
 /// raised it); if so, whatever the controller needs is acknowledged here
 /// and the caller only drops it. On the PC: the 8259's IRQ 7 or 15 when a

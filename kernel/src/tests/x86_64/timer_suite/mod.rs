@@ -7,16 +7,16 @@
 //! `LAZYOS_TIMER=lapic` (or booted with `-machine pit=off`, which takes the
 //! APIC path by detection).
 
-use super::*;
 use crate::arch::tick_source;
 use crate::arch::timer_cal::{self, PitVerdict};
 use crate::arch::{irqchip, lapic};
+use crate::tests::*;
 
 mod delivery;
 mod pit_window;
 mod rtc;
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("timer_boot_choice", boot_choice),
     ("timer_pit_verdicts", pit_verdicts),
     ("timer_cpuid_crystal", cpuid_crystal),

@@ -10,11 +10,11 @@ seam. The `backend` rule only sees the backend's path
 `arch::{.., <module>, ..}`, naming a module that is not a seam.
 
 The seams are those of docs/arch-abstraction-plan.md section 3.2 that a
-stage has built (A1 to A5, plus the review's `psabi`, plus A6's timer and
-S10 interrupt controller, `platform::irq`, and `platform::power`). The
-device access, boot hand-off and CPU seams (S11 to S13) are still the
-backend's modules and count until A6 and A7 give them neutral interfaces;
-they join `ARCH_SEAMS`/`PLATFORM_SEAMS` then.
+stage has built (A1 to A5, plus the review's `psabi`, plus A6's timer,
+interrupt controller, port I/O, bus, power and boot hand-off). The CPU
+seams of S13 (`smp`, `percpu`, `lapic`'s IPIs, `nmi`, `gdt`) and the Linux
+gate's `linux` are still the backend's modules and count until A7 gives
+them neutral interfaces; they join `ARCH_SEAMS` then.
 """
 
 from __future__ import annotations
@@ -36,9 +36,9 @@ ARCH_SEAMS = frozenset({
     "psabi",  # S8 the CPU's psABI, shared by the personalities
     "timer",  # A6 the tick and the deadline timer
 })
-# The machine's seams: S10's module, and the free functions of
-# `platform/mod.rs`'s backend (`window_poll`, `tick_poll`, `wall_clock`,
-# `set_wall_clock`), which this rule does not match.
+# The machine's seams: these modules, and the free functions of
+# `platform/mod.rs`'s backend (`init`, `window_poll`, `tick_poll`,
+# `wall_clock`, `set_wall_clock`), which this rule does not match.
 PLATFORM_SEAMS = frozenset({
     "bus",  # S11 PCI configuration access
     "handoff",  # S12 boot hand-off

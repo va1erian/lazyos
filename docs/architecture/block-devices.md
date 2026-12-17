@@ -49,7 +49,7 @@ trait, a fixed registry with a selected boot device, and four drivers.
 | `virtio` | modern PCI (capabilities, memory BAR, `libs/virtio`) or legacy BAR0 I/O window | yes | yes | per function (up to 4, `virtio0`..`virtio3`): own queue 0 split virtqueue in static memory, up to 8 requests in flight (up to 256 KiB each, DMA straight to and from the caller's buffers), polled, `is_writable` = attached |
 | `ahci` | PCIe, class 01:06 prog-if 01 (any vendor), ABAR (BAR 5) mapped uncached | yes | yes | up to 4 ports across all controllers (`ahci0`..`ahci3`, port order): command list, received-FIS area and one command table per slot in static memory, polled (no interrupts), up to 8 commands of 256 KiB in flight, PRDT entries straight to the caller's buffers (a bounce page for odd addresses, and for pages above 4 GiB on an HBA without `CAP.S64A`), `FLUSH CACHE EXT` after the power path's sync, `STANDBY IMMEDIATE` at power-off; only 512-byte logical sectors with LBA48 and `FLUSH CACHE EXT` are served; ATAPI and RAID-mode controllers are skipped |
 | `nvme` | PCIe, class 01:08:02, BAR0 mapped uncached (`mem::mmio::map_kernel`) | yes | yes | up to 2 controllers (`nvme0`, `nvme1`): admin and one I/O queue pair in static memory, polled (no interrupts), up to 8 commands of 64 KiB in flight (fewer when `MDTS` says so), PRP entries straight to the caller's buffers (a bounce page for buffers that are not dword aligned), Flush when the controller has a volatile write cache, `CC.SHN` after the power path's sync; only 512-byte LBA formats are served |
-| `pci` | config mechanism 1 (`kernel/src/dev/pci.rs`) | - | - | enumerate bus/device/function, match vendor/device, decode + size BARs (32/64-bit), command register, capability walk, interrupt line; no MMCONFIG/MSI |
+| `pci` | `platform::bus` (`kernel/src/dev/pci.rs` on top): mechanism 1 for the first 256 bytes, ECAM from the MCFG beyond | - | - | enumerate bus/device/function, match vendor/device, decode + size BARs (32/64-bit), command register, capability walk, interrupt line |
 
 - ATA is read-only because the write path was not needed for the FAT boot image;
   ext2 write traffic requires virtio-blk (`-drive if=virtio`). An ext2 volume on
@@ -155,7 +155,7 @@ hybrid MBR. Tests: `partition_gpt_*` in `tests/gpt_suite.rs`.
 **Ramdisk (#5, the USB stick's RAM root).** The bootloader hands over a
 ramdisk: the USB stick image's whole-disk image (MBR, FAT `lazyos.cfg`, ext2 OS
 volume; [`../usb-stick.md`](../usb-stick.md)) or a bare FAT image from
-`LAZYOS_RAMDISK=<fat image>`. `kernel_main` registers `BootInfo.ramdisk_*` as
+`LAZYOS_RAMDISK=<fat image>`. `kernel_main` registers the hand-off's `ramdisk` (`platform::handoff`) as
 `ram0` (writable, so a root on it is a RAM root) after probing ATA/virtio, and
 `register_ramdisk` scans its MBR (`ram0p1`, `ram0p2`). **When a ramdisk is
 present and its boot volume carries `lazyos.cfg`, it wins:**

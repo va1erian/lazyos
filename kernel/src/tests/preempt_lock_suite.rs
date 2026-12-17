@@ -17,11 +17,8 @@
 
 use super::*;
 use crate::arch::nmi::{self, Interrupted};
-use crate::platform::irq as chip;
 use crate::task::harness;
 
-/// The PIT's PIC line.
-pub(in crate::tests) const TIMER_LINE: u8 = 0;
 /// Real timer ticks the soak runs through (one second at 100 Hz).
 pub(in crate::tests) const SOAK_TICKS: u64 = 100;
 /// Iteration cap, so a dead PIT fails the soak instead of hanging it.
@@ -36,29 +33,19 @@ pub(in crate::tests) fn kernel_task_only() {
     task::set_blocked(false);
 }
 
-/// Run `f` with interrupts on and only `line` unmasked at the PIC (none when
-/// `line` is `None`), restoring every mask and `IF=0` afterwards.
+/// Run `f` with interrupts on, every line masked and the tick running only
+/// when `tick`, restoring every mask and `IF=0` afterwards.
 pub(in crate::tests) fn with_irqs_on(
-    line: Option<u8>,
+    tick: bool,
     f: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    let saved: [bool; 16] = core::array::from_fn(|l| chip::is_masked(l as u8));
-    for l in 0..16u8 {
-        chip::set_masked(l, Some(l) != line);
-    }
-    crate::arch::irq::enable();
-    let result = f();
-    crate::arch::irq::disable();
-    for (l, masked) in saved.into_iter().enumerate() {
-        chip::set_masked(l as u8, masked);
-    }
-    result
+    super::lines::with_tick(tick, f)
 }
 
 /// The console lock is held with interrupts off even when the caller runs
 /// with them on (the mux), and the caller's `IF` comes back.
 pub fn console_lock_masks_interrupts() -> Result<(), String> {
-    with_irqs_on(None, || {
+    with_irqs_on(false, || {
         let inside = crate::console::with_framebuffer(|_| {
             (crate::arch::irq::enabled(), crate::console::locked())
         });
@@ -83,7 +70,7 @@ pub fn console_lock_masks_interrupts() -> Result<(), String> {
 /// caller too, and hands `IF=1` back.
 pub fn heap_lock_masks_interrupts() -> Result<(), String> {
     let _ = crate::mem::heap_harness::take();
-    with_irqs_on(None, || {
+    with_irqs_on(false, || {
         for size in 1..=512usize {
             let block = alloc::vec![0u8; size * 8];
             core::hint::black_box(&block);
@@ -128,7 +115,7 @@ pub fn soak_ticks_never_preempt_lock_holders() -> Result<(), String> {
     let _ = harness::take_tick_lock_stats();
     let start = task::ticks();
     let mut rounds = 0u64;
-    with_irqs_on(Some(TIMER_LINE), || {
+    with_irqs_on(true, || {
         while task::ticks() < start + SOAK_TICKS && rounds < SOAK_MAX_ROUNDS {
             mux_round(rounds);
             rounds += 1;

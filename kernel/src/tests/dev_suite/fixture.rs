@@ -10,13 +10,11 @@
 use super::*;
 // Re-exported so every device test module gets one consistent vocabulary from
 // `use super::fixture::*`.
-pub use crate::platform::irq as chip;
-// The 8259 or the I/O APIC (`dev_irq_spurious_7_and_15` asks which).
-pub use crate::arch::irqchip;
 pub use crate::dev::syscall::NO_ENDPOINT;
 pub use crate::dev::{intx, irq, pci, Bar, BarKind, BusId, DeviceId, DeviceInfo, Resources};
 pub use crate::ipc::credentials::{Cred, CAP_DEV_CLAIM};
 pub use crate::ipc::{acl, audit, channels, handles};
+pub use crate::platform::irq as chip;
 pub use alloc::string::ToString;
 
 use crate::dev::syscall as devsys;

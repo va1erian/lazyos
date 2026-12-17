@@ -9,10 +9,9 @@
 
 use super::*;
 
-mod apic_tick;
-mod live;
+pub(in crate::tests) mod live;
 mod queue;
-mod soak;
+pub(in crate::tests) mod soak;
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("deadline_queue_order", queue::order),
@@ -26,65 +25,71 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("deadline_past_returns_at_once", live::past_returns_at_once),
     ("deadline_native_syscall", live::native_syscall),
     ("deadline_realtime_conversion", live::realtime_conversion),
-    ("deadline_event_timer_boot", live::event_timer_boot),
+    #[cfg(target_arch = "x86_64")]
+    (
+        "deadline_event_timer_boot",
+        x86::apic_tick::event_timer_boot,
+    ),
     ("deadline_tick_abi_10ms", live::tick_abi_10ms),
     ("deadline_sleep_judge_rules", live::sleep_judge_rules),
     ("deadline_sleep_accuracy", live::sleep_accuracy),
     ("deadline_thread_soak", soak::thread_soak),
-    ("deadline_apic_tick_rules", apic_tick::rules),
-    ("deadline_apic_tick_rearm_races", apic_tick::rearm_races),
-    ("deadline_apic_tick_accuracy", apic_tick::accuracy),
-    ("deadline_apic_tick_many_timers", apic_tick::many_timers),
+    // The APIC tick that serves deadlines: the PC's mechanism
+    // (`tests::x86::apic_tick`), run here in the suite's order.
+    #[cfg(target_arch = "x86_64")]
+    ("deadline_apic_tick_rules", x86::apic_tick::rules),
+    #[cfg(target_arch = "x86_64")]
+    (
+        "deadline_apic_tick_rearm_races",
+        x86::apic_tick::rearm_races,
+    ),
+    #[cfg(target_arch = "x86_64")]
+    ("deadline_apic_tick_accuracy", x86::apic_tick::accuracy),
+    #[cfg(target_arch = "x86_64")]
+    (
+        "deadline_apic_tick_many_timers",
+        x86::apic_tick::many_timers,
+    ),
+    #[cfg(target_arch = "x86_64")]
     (
         "deadline_apic_tick_mask_toggle_races",
-        apic_tick::mask_toggle_races,
+        x86::apic_tick::mask_toggle_races,
     ),
-    ("deadline_apic_tick_soak", apic_tick::soak),
+    #[cfg(target_arch = "x86_64")]
+    ("deadline_apic_tick_soak", x86::apic_tick::soak),
 ];
 
 /// A lone runnable kernel task.
-fn kernel_only() {
+pub(in crate::tests) fn kernel_only() {
     task::register_kernel();
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
     task::set_blocked(false);
 }
 
-/// Run `body` with interrupts on and only the tick's PIC line unmasked,
-/// restoring every mask and `IF=0` afterwards.
-fn with_tick<T>(body: impl FnOnce() -> T) -> T {
-    use crate::platform::irq as chip;
-    let saved: [bool; 16] = core::array::from_fn(|l| chip::is_masked(l as u8));
-    for line in 0..16u8 {
-        chip::set_masked(line, line != 0);
-    }
-    crate::arch::irq::enable();
-    let result = body();
-    crate::arch::irq::disable();
-    for (line, masked) in saved.into_iter().enumerate() {
-        chip::set_masked(line as u8, masked);
-    }
-    result
+/// Run `body` with interrupts on, every line masked and the tick running.
+pub(in crate::tests) fn with_tick<T>(body: impl FnOnce() -> T) -> T {
+    super::lines::with_tick(true, body)
 }
 
 /// A small deterministic generator for the soaks (xorshift64*).
-struct Rng(u64);
+pub(in crate::tests) struct Rng(pub(in crate::tests) u64);
 
 impl Rng {
-    fn next(&mut self) -> u64 {
+    pub(in crate::tests) fn next(&mut self) -> u64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
         self.0 ^= self.0 >> 27;
         self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
 
-    fn below(&mut self, bound: u64) -> u64 {
+    pub(in crate::tests) fn below(&mut self, bound: u64) -> u64 {
         self.next() % bound.max(1)
     }
 }
 
 /// The hypervisor's CPUID signature (leaf 0x4000_0000), if one is reported.
-fn hypervisor() -> Option<[u8; 12]> {
+pub(in crate::tests) fn hypervisor() -> Option<[u8; 12]> {
     use core::arch::x86_64::__cpuid;
     if __cpuid(1).ecx & (1 << 31) == 0 {
         return None;
@@ -100,7 +105,7 @@ fn hypervisor() -> Option<[u8; 12]> {
 /// Whether QEMU runs this guest with hardware acceleration (WHPX reports
 /// Hyper-V's signature, KVM its own); TCG reports none or `TCGTCGTCGTCG`.
 /// Timing bounds are only enforced where virtual time is real time.
-pub(super) fn accelerated() -> bool {
+pub(in crate::tests) fn accelerated() -> bool {
     matches!(
         hypervisor().as_ref().map(|s| &s[..]),
         Some(b"Microsoft Hv") | Some(b"KVMKVMKVM\0\0\0")

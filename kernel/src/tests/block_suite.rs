@@ -236,7 +236,9 @@ pub fn registry_register_lookup_duplicate() -> Result<(), String> {
 /// The ATA disk, or `None` (after logging why) on a machine whose only disk is
 /// not ATA, such as q35 with virtio-blk (issue #283). Still an error when no
 /// disk at all was found, so a broken probe cannot hide behind the skip.
-pub(super) fn ata_or_skip(test: &str) -> Result<Option<&'static dyn BlockDevice>, String> {
+pub(in crate::tests) fn ata_or_skip(
+    test: &str,
+) -> Result<Option<&'static dyn BlockDevice>, String> {
     block::init();
     if let Some(device) = block::device("ata0") {
         return Ok(Some(device));
