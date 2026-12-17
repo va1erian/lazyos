@@ -305,6 +305,11 @@ pub fn init(handoff: &Handoff) {
 /// heap). Stops at the first failure and returns how many pages it mapped.
 /// The caller owns `[start, start + pages * 4 KiB)` and nothing else maps it.
 pub(crate) fn map_kernel_range(start: u64, pages: u64) -> u64 {
+    // A backend whose kernel addresses are a fixed view of its memory
+    // (WebAssembly) backs the range already: nothing is mapped.
+    if backend::KERNEL_FIXED {
+        return backend::fixed_kernel_pages(start, pages);
+    }
     let table = boot_space();
     for index in 0..pages {
         let Some(frame) = alloc_frame() else {

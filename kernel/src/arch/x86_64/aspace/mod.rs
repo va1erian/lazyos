@@ -170,6 +170,18 @@ pub const ALIASED_MAPPINGS: bool = true;
 /// ASIDs or PCIDs sets it and gets one flush per space.
 pub const FLUSH_NAMES_SPACE: bool = false;
 
+/// Whether kernel addresses are a fixed view of memory that nothing maps
+/// (WebAssembly's one linear memory). Here the kernel half is page tables,
+/// and `mem::map_kernel_range` maps fresh frames into it.
+pub const KERNEL_FIXED: bool = false;
+
+/// How many of `pages` pages at `start` a fixed kernel view backs: never
+/// called where [`KERNEL_FIXED`] is false.
+#[inline(always)]
+pub fn fixed_kernel_pages(_start: u64, _pages: u64) -> u64 {
+    0
+}
+
 /// S6's flush: drop `span` of `space` from the TLBs of `targets`. This CPU
 /// (`targets.here`) invalidates first, page by page or (past
 /// `mem::tlb::FLUSH_ALL_ABOVE` pages, never truncating) whole; the others

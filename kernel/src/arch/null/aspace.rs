@@ -76,6 +76,18 @@ pub const ALIASED_MAPPINGS: bool = true;
 /// Whether [`flush`] drops only the space it names.
 pub const FLUSH_NAMES_SPACE: bool = false;
 
+/// Whether kernel addresses are a fixed view of memory that nothing maps
+/// (WebAssembly's one linear memory). Here the kernel half is page tables,
+/// and `mem::map_kernel_range` maps fresh frames into it.
+pub const KERNEL_FIXED: bool = false;
+
+/// How many of `pages` pages at `start` a fixed kernel view backs: never
+/// called where [`KERNEL_FIXED`] is false.
+#[inline(always)]
+pub fn fixed_kernel_pages(_start: u64, _pages: u64) -> u64 {
+    0
+}
+
 /// A new program's space, sharing the kernel half of `boot`.
 pub fn new_space(_boot: AddressSpace) -> Option<AddressSpace> {
     unimplemented!()
