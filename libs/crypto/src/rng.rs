@@ -24,8 +24,9 @@ use crate::sha256::{sha256_parts, DIGEST_LEN};
 
 // The CPU's sources: `rng/x86_64.rs` (TSC, RDRAND), and `rng/none.rs` for a
 // CPU without a backend, which has none: no timing word and no RDRAND, so a
-// pool there is seeded only from what the caller passes, and `keyd` refuses
-// to start unseeded (it never runs on zeros).
+// pool there is seeded only from what the caller passes. `keyd` seeds from
+// the clock as well, which counts as seeded but is predictable: a backend
+// for a new CPU must supply a real source before keyd serves keys there.
 #[cfg(not(target_arch = "x86_64"))]
 #[path = "rng/none.rs"]
 mod cpu;

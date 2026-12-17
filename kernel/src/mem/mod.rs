@@ -163,8 +163,12 @@ pub fn active_space() -> AddressSpace {
 
 /// Initialise frame allocation and the kernel heap.
 pub fn init(handoff: &Handoff) {
+    // The map must lie in the kernel half (`phys_view` hands out pointers
+    // from it); checked once here so a bad hand-off stops at boot, not at
+    // the first access through the map.
     let offset = match handoff.phys_offset {
-        Some(offset) => offset,
+        Some(offset) if offset >= layout::KERNEL_BASE => offset,
+        Some(offset) => panic!("physical map at {offset:#x} is below the kernel half"),
         None => panic!("bootloader did not map physical memory"),
     };
     PHYS_OFFSET.store(offset, Ordering::Relaxed);

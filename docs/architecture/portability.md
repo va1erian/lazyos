@@ -1032,7 +1032,9 @@ after it changes alignment padding only (10 functions, `int3` runs).
   `physical_offset()` is a `u64` and no longer re-asserts on every call
   that the loader's offset is canonical (a compare and a panic path fewer
   in `mmio`, `acpi_sleep` and `lapic::init`; `kernel_phys` keeps
-  `VirtAddr::new`'s assertion).
+  `VirtAddr::new`'s assertion). `mem::init` checks the offset once instead,
+  and more strictly: it must lie in the kernel half (`KERNEL_BASE` and
+  up, which on x86-64 is canonical), as `phys_view` already required.
 - **The target check.** `python tools/arch/check_targets.py` (CI job
   `arch-targets`) runs `cargo check -Zbuild-std=core,alloc` of the kernel
   (default and `LAZYOS_SMP=1`) and of `lazyos-sys` for
