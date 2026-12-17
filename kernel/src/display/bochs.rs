@@ -10,7 +10,7 @@
 //! the adapter reports (its interface id, its maximum mode, its VRAM) and read
 //! back after the switch, so an unexpected adapter keeps the firmware mode.
 
-use bootloader_api::info::{FrameBufferInfo, PixelFormat};
+use crate::gfx::{FrameBufferInfo, PixelFormat};
 
 use crate::dev::pci;
 use crate::platform::pio::{inw, outw};

@@ -1,10 +1,11 @@
 //! Linear framebuffer abstraction with format-aware pixel access.
 
-use bootloader_api::info::{FrameBufferInfo, PixelFormat};
 use core::ptr;
 
 mod blit;
+mod format;
 pub use blit::Layout;
+pub use format::{FrameBufferInfo, PixelFormat};
 
 /// An RGB colour.
 #[derive(Clone, Copy, Debug)]

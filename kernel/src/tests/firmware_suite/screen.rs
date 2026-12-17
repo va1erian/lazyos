@@ -5,8 +5,8 @@
 use super::*;
 use crate::display::logical::{self, DEFAULT_HEIGHT, DEFAULT_WIDTH};
 use crate::gfx::{self, Color, Framebuffer};
+use crate::gfx::{FrameBufferInfo, PixelFormat};
 use crate::klog::{self, Ring};
-use bootloader_api::info::{FrameBufferInfo, PixelFormat};
 
 /// Bytes of guard band around a fake framebuffer.
 const GUARD: usize = 4096;

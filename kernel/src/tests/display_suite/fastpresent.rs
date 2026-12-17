@@ -6,9 +6,9 @@
 use super::present::{bind_screen, paint, present, shows, unbind_screen, Screen, EFAULT};
 use super::*;
 use crate::display::{chunk_rows, layout, op, present_hooks};
+use crate::gfx::{FrameBufferInfo, PixelFormat};
 use crate::gfx::{Framebuffer, Layout};
 use crate::mem::PAGE_SIZE;
-use bootloader_api::info::{FrameBufferInfo, PixelFormat};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Guard bytes around a fake framebuffer.

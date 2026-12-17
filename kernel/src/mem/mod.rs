@@ -44,8 +44,7 @@ pub use table_guard::UserTableGuard;
 pub use unmap::{remap_page, unmap_range};
 pub use uspace::*;
 
-use bootloader_api::info::{MemoryRegionKind, Optional};
-use bootloader_api::BootInfo;
+use crate::platform::handoff::Handoff;
 use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
 use x86_64::VirtAddr;
@@ -89,17 +88,17 @@ pub const LOW_PAGE_OTHER: u64 = 2;
 /// Classify the trampoline page against the boot memory map. The frame
 /// allocator never hands out anything below `LOWEST_FRAME` (1 MiB), so the
 /// page is the kernel's to write exactly when the map calls it usable RAM.
-fn low_page_kind(regions: impl Iterator<Item = (u64, u64, MemoryRegionKind)>) -> u64 {
+fn low_page_kind(regions: impl Iterator<Item = (u64, u64, bool)>) -> u64 {
     let (start, end) = (
         crate::arch::smp::TRAMPOLINE_PHYS,
         crate::arch::smp::TRAMPOLINE_PHYS + PAGE_SIZE,
     );
     let mut kind = LOW_PAGE_UNLISTED;
-    for (from, to, region) in regions {
+    for (from, to, usable) in regions {
         if to <= start || from >= end {
             continue;
         }
-        if region != MemoryRegionKind::Usable || from > start || to < end {
+        if !usable || from > start || to < end {
             return LOW_PAGE_OTHER;
         }
         kind = LOW_PAGE_USABLE;
@@ -169,10 +168,10 @@ pub fn active_space() -> AddressSpace {
 }
 
 /// Initialise frame allocation and the kernel heap.
-pub fn init(boot_info: &'static mut BootInfo) {
-    let offset = match boot_info.physical_memory_offset {
-        Optional::Some(offset) => VirtAddr::new(offset),
-        Optional::None => panic!("bootloader did not map physical memory"),
+pub fn init(handoff: &Handoff) {
+    let offset = match handoff.phys_offset {
+        Some(offset) => VirtAddr::new(offset),
+        None => panic!("bootloader did not map physical memory"),
     };
     PHYS_OFFSET.store(offset.as_u64(), Ordering::Relaxed);
 
@@ -187,21 +186,16 @@ pub fn init(boot_info: &'static mut BootInfo) {
     }
 
     LOW_PAGE.store(
-        low_page_kind(
-            boot_info
-                .memory_regions
-                .iter()
-                .map(|r| (r.start, r.end, r.kind)),
-        ),
+        low_page_kind(handoff.memory.regions().map(|r| (r.start, r.end, r.usable))),
         Ordering::Relaxed,
     );
     // Gather the usable regions (merged, sorted, clamped away from the low
     // megabyte that holds the kernel and the bootloader's metadata).
     let mut regions = Regions::gather(
-        boot_info
-            .memory_regions
-            .iter()
-            .filter(|r| r.kind == MemoryRegionKind::Usable)
+        handoff
+            .memory
+            .regions()
+            .filter(|r| r.usable)
             .map(|r| (r.start, r.end)),
     );
     // Carve the refcount table out of the first region with room: one `u32`

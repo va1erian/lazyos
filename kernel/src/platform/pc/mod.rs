@@ -5,6 +5,7 @@
 pub mod acpi_sleep;
 pub mod acpi_tables;
 pub mod bus;
+pub mod handoff;
 pub mod irq;
 pub mod pic;
 pub mod pio;

@@ -9,6 +9,7 @@
 pub(super) mod abi_golden;
 pub(super) mod arch_suite;
 pub(super) mod avx_state;
+pub(super) mod boot_media;
 pub(super) mod exception_frame;
 pub(super) mod fpu_state;
 pub(super) mod gs_suite;

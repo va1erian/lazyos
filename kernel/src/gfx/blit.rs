@@ -9,7 +9,7 @@
 //! (`xuid` composes in it, `display::layout`) a row is one `copy_nonoverlapping`,
 //! which the kernel's `memcpy` performs as a `rep movs` string copy.
 
-use bootloader_api::info::PixelFormat;
+use super::PixelFormat;
 use core::ptr;
 
 use super::{Framebuffer, Packing};

@@ -41,6 +41,7 @@ ARCH_SEAMS = frozenset({
 # `set_wall_clock`), which this rule does not match.
 PLATFORM_SEAMS = frozenset({
     "bus",  # S11 PCI configuration access
+    "handoff",  # S12 boot hand-off
     "irq",  # S10 interrupt controller
     "pio",  # S11 port I/O
     "power",  # A6 reset and power-off
@@ -57,8 +58,8 @@ ARCH_MODULES = frozenset({
     "trap",
 })
 PLATFORM_MODULES = frozenset({
-    "acpi_sleep", "acpi_tables", "bus", "irq", "pic", "pio", "pit", "power", "raw_serial",
-    "refclock", "rtc",
+    "acpi_sleep", "acpi_tables", "bus", "handoff", "irq", "pic", "pio", "pit", "power",
+    "raw_serial", "refclock", "rtc",
 })
 
 ARCH_BACKEND = ARCH_MODULES - ARCH_SEAMS
