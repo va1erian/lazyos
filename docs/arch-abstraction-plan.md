@@ -421,11 +421,12 @@ done, measured the neutral kernel of A9 and settled the second.
      in `kernel/src/tests/`).
    - **The silent part is bounded.** Clippy's `cast_possible_truncation`
      finds 323 casts of a 64-bit integer to `usize` in the neutral kernel
-     (and 47 in `ext2fs`, `gpt`, `fused` and `lazyos-sys`). About 200 are
-     constants (`PAGE_SIZE as usize`), descriptors, process ids and table
-     indices, harmless; most of the rest are bounded by a check just before
-     the cast. A sample read by hand found about 25 real 32-bit bugs in
-     about 15 files, none a memory-safety bug: a file offset or a file-size
+     (and 50 in the libraries it links). About 200 are constants
+     (`PAGE_SIZE as usize`), descriptors, process ids and slots, harmless;
+     many of the rest are bounded by a check just before the cast. A sample
+     read by hand found 30 real 32-bit bugs in 16 files, none a
+     memory-safety bug; the buckets that hold them have about 100 casts,
+     which bounds what a full reading could add: a file offset or a file-size
      difference cast before it is bounded (a file past 4 GiB would read or
      write the wrong length, or mirror a write at the wrong offset), and a
      caller's length or buffer capacity cast before a `min` or a compare (a
@@ -489,7 +490,7 @@ recorded (item 2) and the pointer width chosen.
 | Stage | Result | Gate |
 |---|---|---|
 | **WA0a** Spike, before A3 | **Done.** The prototype (`tools/wasm/spike/`), the shared-buffer decision and the app target decision of 5.3. | Section 5.6. |
-| **WA0b** Width, after A9 | **Done.** A 32-bit kernel (5.3, item 2): no width error from the compiler on any target, 323 casts of a 64-bit integer to `usize`, about 25 of them real bugs, listed for WA1. The copy seams (`arch::aspace::{load_user, store_user, copy_user_in, copy_user_out, borrow_user, borrow_user_mut}`) take a `UserAddr`; the seams left on a bare `u64`, and why, are in the portability page. x86-64 code unchanged. `check_targets.py --casts` reports the cast count. | The WA0b exit line in 5.3. |
+| **WA0b** Width, after A9 | **Done.** A 32-bit kernel (5.3, item 2): no width error from the compiler on any target, 323 casts of a 64-bit integer to `usize`; a hand-read sample found 30 real bugs (at most about 100), listed for WA1. The copy seams (`arch::aspace::{load_user, store_user, copy_user_in, copy_user_out, borrow_user, borrow_user_mut}`) take a `UserAddr`; the seams left on a bare `u64`, and why, are in the portability page. x86-64 code unchanged. `check_targets.py --casts` reports the cast count. | The WA0b exit line in 5.3. |
 | **WA1** Kernel in Node | `arch/wasm/` and `platform/web/`; the kernel boots to its suite under Node Workers. The 32-bit bugs WA0b listed are fixed with checked conversions, and the suite stops handing kernel buffers to the copy seams as user addresses (the trusted-pointer mode cannot work where user memory is another memory). The suite is split into neutral cases and `tests/x86_64/`. The capabilities of rule 2 and 5.3 become `const`s the neutral code tests (`mem::ALIASED_MAPPINGS`, `exec::HOST_THREADS`); the S6 soak grows to the scale section 4 asks for (millions of operations; 4000 rounds today); S9's `Headers` becomes opaque, since a WebAssembly module has no ELF program headers. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow. |
 | **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
 | **WA3** Pixels and input | The compositor on a canvas, the login screen, pointer and keyboard. | A headless browser screenshot checked with `tools/screenshot/pngstats.py`, and a scripted login; the PNG is read, not assumed. |
@@ -658,7 +659,7 @@ tightening x86 keeps.
 | A desktop needs more processes than one page may hold memories for (about 124 in Chromium, 5.6). | A desktop with twelve apps open runs 40 processes (5.6), a third of the limit. Cap `task_max` near 100 so the kernel refuses a spawn cleanly before the engine does; option (b) of 5.3 stays in reserve. |
 | A Worker per thread costs about 12 MB on Node, and the page's figure is unknown (5.6). | The same desktop runs 49 tasks, about 0.6 GB on Node's figure. Cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
 | Safari and Firefox behave differently from what was tested: multi-memory, terminating a spinning Worker, memory limits. | The JavaScript copy fallback exists; run the spike page in both before WA3 and record the results in 5.6. |
-| A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b: the compiler finds none, clippy finds 323 casts to `usize` of which a sample says about 25 are real, none unsafe (5.3, item 2). WA1 fixes them with checked conversions and watches the count with `check_targets.py --casts`; the 64-bit memory kernel stays the fallback at the cost of Safari. |
+| A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b: the compiler finds none, clippy finds 323 casts to `usize`; a hand-read sample found 30 real, none unsafe, and at most about 100 could be (5.3, item 2). WA1 fixes them with checked conversions and watches the count with `check_targets.py --casts`; the 64-bit memory kernel stays the fallback at the cost of Safari. |
 | Long-lived branches rot against a fast `main`. | Stages are small PRs behind the ratchet; A5 to A8 run in parallel on disjoint files; the lint stops new leaks landing during the work. |
 | The entry-lock kernel is not on `main` in the form WA1 needs, or later SMP stages add a path that assumes a real interrupt mask. | WA1 starts after S8.3 is complete; step 1 does not depend on it. From WA1 on, the WebAssembly suite runs in CI, so an SMP change that breaks the Worker model fails there. |
 | The apps need more of the Linux interface than a WASI personality gives (5.3, item 3). | Sized in WA0a: 44 of 45 packages type-check; the 26 files with LazyOS-only code are the known work of WA4. |

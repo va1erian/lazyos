@@ -1133,30 +1133,45 @@ cargo clippy -p kernel --target wasm32-unknown-unknown -Zbuild-std=core,alloc \
     -W clippy::cast_possible_truncation -W clippy::cast_possible_wrap
 ```
 
-In the neutral kernel (not `arch/x86_64`, `platform/pc` or the null
-backends) it reports 690 casts, of which **323 cast a 64-bit integer to
-`usize`** (319 `u64`, 4 `i64`); the rest narrow between fixed widths and
-mean the same on every target. The same lint over some libraries the
-kernel links, and `lazyos-sys`, finds 47 more: 20 in `ext2fs`, 21 in
-`lazyos-sys`, 4 in `gpt`, 2 in `fused`, none in `membook` or `logstore`. The lint fires on the cast whatever the target and cannot see
-a guard before it, so the 323 were sorted by what the value is (a pattern
-sort, then the sample below read by hand):
+It exits 101, but the count is complete: the only errors are 7
+deny-level lints in `kernel/src/dev/` (`absurd_extreme_comparisons` and
+`reversed_empty_ranges`), because the null platform's `irq::LINES` is 0,
+and every warning is still emitted. In the neutral kernel (not
+`arch/x86_64`, `platform/pc` or the null backends) it reports 690 casts,
+of which **323 cast a 64-bit integer to `usize`** (319 `u64`, 4 `i64`);
+the rest narrow between fixed widths and mean the same on every target.
+The same run reports 50 more in the libraries the kernel links: 21 in
+`lazyos-sys`, 20 in `ext2fs`, 4 in `gpt`, 2 each in `fused` and `nvme`,
+1 in `ahci`. The lint fires on the cast whatever the target and cannot
+see a guard before it, so the 323 were sorted by what the value is (a
+pattern sort, then the sample below read by hand):
 
 | What is cast | About | Verdict |
 |---|---|---|
 | A constant (`PAGE_SIZE as usize`, `SIZE as usize`) | 60 | harmless |
-| A descriptor, process or thread id, signal or handle | 135 | harmless: Linux takes them as `int`, and a table bounds a handle |
+| A descriptor, process or thread id, signal or handle | 135 | harmless for descriptors, ids and signals, which Linux takes as `int`; a Messenger handle (`ipc/handles.rs:126,164,174`) is cast before the table lookup, so 4 GiB plus `n` names slot `n`: wrong but safe |
 | A CPU or task slot kept in a `u64` atomic | 6 | harmless |
 | A caller's length or buffer capacity | 55 | about half guarded; the rest wrong but safe on 32 bits |
 | A file or disk offset, a size, a difference of the two | 40 | mostly guarded; about ten real |
 | Other (display geometry, limits, ring indices) | 30 | harmless or guarded |
 
-Clippy cannot see a 64-bit quantity kept in a `usize`. A search of the
-neutral kernel's fields and parameters named offset, position, size and
-length finds one: the descriptor snapshot (`task/snapshot.rs`) keeps its
-read/write position as a `usize`, which `fd_seek` fills with `new as
-usize` from an `i64`. File offsets elsewhere (the VFS, ext2, the page cache,
-`memfd`) are `u64`.
+What the lint does not see:
+
+- **A 64-bit quantity kept in a `usize`.** Searched: struct fields
+  declared at the start of a line and named offset, position, size,
+  length, address or similar, in the neutral kernel only (not its
+  libraries, not parameters or return types). That finds the descriptor
+  snapshot (`task/snapshot.rs`): its read/write position is a `usize`,
+  which `fd_seek` fills with `new as usize` from an `i64`, and its
+  functions (`fd_peek_at`, `fd_offset`, `prepare_fd_write`,
+  `fd_apply_write`, `fd_apply_pwrite`, `fd_set_len`) take and return file
+  offsets as `usize`. File offsets in the VFS, ext2, the page cache and
+  `memfd` are `u64`. Parameters, returns and the libraries are unsearched.
+- **An integer cast to a pointer.** 70 lines of the neutral kernel cast
+  to a raw pointer; at least 15 of them turn an address held in a `u64`
+  into one (MMIO register windows, DMA bounce pages, the memory disk), which
+  truncates silently on wasm32. Nearly all are driver code a wasm32 kernel
+  does not build; they were not sorted further.
 
 The sample, read by hand. Harmless, because a check before the cast bounds
 the value: `block/mem.rs:52,60` (`check_range`), `process/elfhdr.rs:153`
@@ -1175,15 +1190,17 @@ for WA1, none a memory-safety bug:
 | `process/linux/filerw.rs:95,103,104,153`, `process/linux/mmapvfs.rs:175`, `task/snapshot.rs:246` | A file offset or a seek position past 4 GiB lands in the descriptor snapshot at the offset modulo 4 GiB |
 | `process/linux/links.rs:52`, `process/mod.rs:259`, `process/inetsys.rs:111,129`, `process/linux/filerw.rs:28,132,153`, `process/linux/epoll.rs:153` | A caller's length cast before a `min`: 4 GiB plus `n` counts as `n` (a short result) |
 | `ipc/syscalls.rs:174,233,303,376,400`, `ipc/syscalls/regops.rs:218`, `ipc/syscalls/waitop.rs:81` | `buf_cap as usize` before a compare: a huge capacity can count as a tiny one (a wrong `E2BIG`, or a short slice) |
+| `ipc/handles.rs:126,164,174` | A Messenger handle cast before the table lookup: 4 GiB plus `n` names slot `n` |
 
 The fix is the same everywhere and free on x86-64: `usize::try_from`, with
 `unwrap_or(usize::MAX)` where a `min` follows and an error where the value
 must fit.
 
 **The decision**: a 32-bit kernel, and why, is in the plan (section 5.3,
-item 2). In short, the compiler finds nothing, the silent part is about 25
-places in about 15 files, and a 32-bit kernel keeps one memory type and
-Safari. `UserAddr`, `PhysAddr` and file offsets stay `u64`; the 32-bit
+item 2). In short, the compiler finds nothing; the hand-read sample found
+30 real places in 16 files (the table above), and the buckets that hold
+them, about 100 casts, bound what a full reading could add; a 32-bit
+kernel keeps one memory type and Safari. `UserAddr`, `PhysAddr` and file offsets stay `u64`; the 32-bit
 work enters neutral code only as checked conversions.
 
 **`UserAddr` in the seams.** The copy seams took the user address as a
@@ -1204,20 +1221,36 @@ bare `u64`:
   `arch_layout_user_addr_steps`. `user_ptr`'s public functions still take
   the raw `u64` of a syscall argument.
 - **Left, a register value rather than a checked address**: `UserContext`
-  and `TrapFrame`'s `pc` and `sp`, `arch::exec::new_context`'s entry and
-  stack, `new_thread_context`'s stack, `outer_user_pc`,
-  `arch::trap::syscall::{user_sp, set_entry, set_parked_pc}`, `arch::tls`.
-  They hold whatever the program or the loader put there (a stack pointer
-  may equal `USER_END`, a forged frame anything), and `harden` decides
-  whether to resume with them.
+  and `TrapFrame`'s `pc` and `sp`, `UserContext::enter_handler`'s `pc`,
+  `sp` and `ret`, `arch::exec::new_context`'s entry and stack,
+  `new_thread_context`'s stack, `load_user_state`'s `tls`,
+  `outer_user_pc`, `arch::trap::syscall::{user_sp, set_entry,
+  set_parked_pc}`, `arch::tls`, and the fault address an exception
+  reports (`signal::deliver_exception`'s `addr`). They hold whatever the
+  program, the loader or the CPU put there (a stack pointer may equal
+  `USER_END`, a forged frame anything), and `harden` decides whether to
+  resume with them.
 - **Left, a raw syscall argument with no check above the seam**: the Linux
-  ABI backend's `fill_stat`, `read_epoll_event`, `write_epoll_events`,
-  `encode`, `decode`, `fpstate_pointer` (which also returns a pointer read
-  from user memory, possibly 0) and `read_fpstate`, and the native one's
-  `encode` and `decode`. They reach memory only through `user_ptr`, which
-  checks every access; a `UserAddr` here would need a new check on the
-  path or an unchecked constructor in every handler. WA1 types them with
-  `user_ptr`'s own API (about 250 calls in 60 files outside the suite).
+  ABI backend's `fill_stat`, `read_epoll_event` and `write_epoll_events`.
+  They reach memory only through `user_ptr`, which checks every access; a
+  `UserAddr` here would need a new check on the path or an unchecked
+  constructor in every handler. WA1 types them with `user_ptr`'s own API
+  (about 250 calls in 60 files outside the suite).
+- **Left, a frame whose bound is not a `UserAddr` check**: the Linux
+  backend's `encode` (its `frame` and `fp_addr` come from `frame_base` and
+  `fp_state_below`, which bound them below a stack top no higher than
+  `USER_END`, not by a range check) and `fpstate_pointer` (its frame is not
+  checked first, and it returns a pointer read from user memory, possibly
+  0); the native backend's `encode` and `decode` likewise. Typing them
+  needs a new compare on the delivery path.
+- **Left, checked above but not free to type**: the Linux backend's
+  `decode` and `read_fpstate`. `harden::parse_frame` and
+  `restore_fpstate` run `is_user_range` on the address just before the
+  call, so a `UserAddr` fits; but both forms tried (`UserAddr::range` in
+  place of `is_user_range`, and `UserAddr::new` after it) change
+  `sys_rt_sigreturn`'s code (32 and 64 bytes shorter), which this stage's
+  identical-code rule does not allow. WA1 types them when it touches
+  `harden`.
 - **Left, ambiguous**: the page-table seams `arch::aspace::{map, query,
   leaf, set, clear, for_each_leaf, count_leaves, reclaim_empty, walk_all,
   next_populated, chain, missing_tables}` name any address of a space,
@@ -1226,7 +1259,7 @@ bare `u64`:
   `UserAddr`. A backend with two roots (aarch64) is the one that needs the
   distinction, so the type comes with it or with the VMA layer.
 
-**What is left for WA1**, besides the table above and the two "left"
+**What is left for WA1**, besides the table above and the "left"
 lists: the suite's trusted-pointer mode copies kernel buffers through the
 copy seams, which works only where user and kernel memory are one memory;
 on WebAssembly the suite needs real user buffers. `python

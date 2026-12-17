@@ -140,7 +140,14 @@ def report_casts(target: str) -> None:
         command, cwd=ROOT, env=clean_env({}), capture_output=True, text=True,
         encoding="utf-8", errors="replace",
     )
-    print(f"INFO  {target}  kernel: {wide_casts(run.stdout)} casts from a 64-bit integer to usize")
+    count = wide_casts(run.stdout)
+    # Clippy exits 101 on the null platform's deny-level lints in `dev/`
+    # (`irq::LINES` is 0) and still reports every warning; no count at all
+    # means it never got as far as the lints.
+    if count == 0 and run.returncode != 0:
+        print(f"WARN  {target}  kernel: clippy exited {run.returncode} before counting casts")
+        return
+    print(f"INFO  {target}  kernel: {count} casts from a 64-bit integer to usize")
 
 
 def main(argv: list[str] | None = None) -> int:
