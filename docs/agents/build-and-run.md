@@ -46,8 +46,19 @@ creates `target/home.img` (the `/home`
 volume, label `lazyhome`) when missing and attaches it as a second virtio-blk
 disk (`--home-disk PATH`, `--no-home-disk`, `--reset-home`; `--reset-os` rebuilds
 with `LAZYOS_RESET_OS=1`; `--data-disk` is opt-in). The screenshot tools attach
-none unless given `--home-disk PATH`. For scripted visual verification, capture
-a session script instead:
+none unless given `--home-disk PATH`.
+
+The CPU the image is built for is a row of the target table
+(`build_support/target.rs`, mirrored by `tools/lazyos_target.py`; see
+[`docs/architecture/portability.md`](../architecture/portability.md), "What
+A8 changed"): `LAZYOS_ARCH` (`run_demo.py --arch CPU`, the launcher's
+Advanced tab "CPU") picks it, default `x86_64`, and every tool takes its
+triples, zig target and QEMU binary from it. A row whose kernel has no
+backend yet (`aarch64`, `wasm32`) is refused before anything is built. A
+package names its CPU (`[app] arch`, [`docs/packages.md`](../packages.md)),
+and the image build stamps the row's name into the packages it makes.
+
+For scripted visual verification, capture a session script instead:
 
 ```bash
 python tools/screenshot/qemu_session.py --image target/lazyos.img \
