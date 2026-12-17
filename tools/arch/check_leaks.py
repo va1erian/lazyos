@@ -65,7 +65,10 @@ BASELINE = Path(__file__).with_name("leak_baseline.json")
 # Names no other kernel item uses, so a bare call after a `use`, a glob or
 # an alias (`use crate::arch::aspace as backend`) is a hit as well.
 USERCOPY = r"(?:load_user|store_user|copy_user_in|copy_user_out|borrow_user(?:_mut)?)"
-USERCOPY_OWNER = "kernel/src/user_ptr.rs"
+# Who may name them: `user_ptr`, which calls them, and the `null` backend
+# (stage A9), which defines them as every backend does (the x86-64 one is
+# under `x86_64/`, which no rule scans).
+USERCOPY_OWNERS = frozenset({"kernel/src/user_ptr.rs", "kernel/src/arch/null/aspace.rs"})
 REGISTERS = (
     "rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|rflags|eflags|r8|r9|r1[0-5]|cr2|cr3|cr4|fs_base|gs_base"
 )
@@ -81,7 +84,7 @@ RUST_RULES = (
     # address-space seam: outside the backend, a leaf is `mem::aspace::Leaf`.
     ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b|root_for_test\b)"), None),
     # The raw user-memory accessors behind S6: only `user_ptr`, which checks
-    # the range first, may call them (`USERCOPY_OWNER`).
+    # the range first, may call them (`USERCOPY_OWNERS`).
     ("usercopy", re.compile(r"(?<![\w])%s\b" % USERCOPY), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
     # A context's registers by name (`arch::trap::UserRegisters`): an ABI
@@ -204,7 +207,7 @@ def scan(root: Path) -> dict[str, list[tuple[int, str]]]:
             python=path.endswith(".py"),
             through_facade=path.startswith("kernel/"),
         )
-        if path == USERCOPY_OWNER:
+        if path in USERCOPY_OWNERS:
             hits = [hit for hit in hits if hit[1] != "usercopy"]
         if hits:
             result[path] = hits

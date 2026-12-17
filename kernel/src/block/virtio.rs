@@ -42,7 +42,6 @@ use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use core::sync::atomic::Ordering;
 use spin::Mutex;
-use x86_64::VirtAddr;
 
 use super::iowait::{self, Expect};
 use super::stats::IoStats;
@@ -241,7 +240,7 @@ impl VirtioBlk {
                 transfer.segments,
                 transfer.cursor,
                 MAX_REQUEST_BYTES,
-                |virt| super::virt_to_phys(VirtAddr::new(virt)).map(|phys| phys.as_u64()),
+                |virt| super::virt_to_phys(virt).map(|phys| phys.as_u64()),
             ) {
                 Ok(plan) => plan,
                 Err(_) => {

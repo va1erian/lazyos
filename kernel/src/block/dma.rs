@@ -4,8 +4,6 @@
 
 use core::cell::UnsafeCell;
 
-use x86_64::VirtAddr;
-
 /// One 4 KiB page of DMA memory in the kernel image.
 #[repr(C, align(4096))]
 pub(super) struct Page(pub(super) UnsafeCell<[u8; crate::mem::PAGE_SIZE as usize]>);
@@ -24,7 +22,7 @@ impl Page {
     }
 
     pub(super) fn phys(&self) -> Option<u64> {
-        super::virt_to_phys(VirtAddr::new(self.virt())).map(|phys| phys.as_u64())
+        super::virt_to_phys(self.virt()).map(|phys| phys.as_u64())
     }
 }
 

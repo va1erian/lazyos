@@ -60,3 +60,20 @@ pub fn wall_clock() -> Option<i64> {
 pub fn set_wall_clock(unix: i64) {
     rtc::write_unix(unix);
 }
+
+/// The console UART, configured (`serial`). On the PC, a 16550.
+pub type ConsoleUart = uart_16550::SerialPort;
+
+/// Configure the console UART at port `base` and hand it over: on the PC,
+/// the 16550's line settings and FIFOs (`uart_16550`'s `init`).
+///
+/// # Safety
+/// A UART must answer at `base` (the probe found it), and nothing else may
+/// own its registers.
+#[inline]
+pub unsafe fn console_uart(base: u16) -> ConsoleUart {
+    // SAFETY: the caller's contract.
+    let mut uart = unsafe { uart_16550::SerialPort::new(base) };
+    uart.init();
+    uart
+}

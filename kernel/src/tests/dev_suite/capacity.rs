@@ -231,7 +231,7 @@ fn high_bar(base: u64, len: u64) -> Bar {
 pub fn map_bar_above_4g() -> Result<(), String> {
     const BASE: u64 = 0x40_0000_0000; // 256 GiB: a typical 64-bit window
     let fx = Fixture::new()?;
-    let limit = crate::mem::mmio::phys_limit();
+    let limit = crate::arch::cpu::phys_limit();
     check!(limit >= 1 << 36, "phys limit {limit:#x}");
     let hostile =
         add_device(Spec::nic(None).with_bars(vec![high_bar(0xFFF0_0000_0000_0000, 0x1000)]))?;

@@ -45,7 +45,7 @@ impl Reg {
                 // make the page uncached so the write reaches the device.
                 let size = u64::from(bytes);
                 let end = gas.address.checked_add(size)?;
-                if end > mem::mmio::phys_limit()
+                if end > crate::arch::cpu::phys_limit()
                     || !gas.address.is_multiple_of(size)
                     || mem::mmio::overlaps_ram(gas.address, end)
                     || !mem::mmio::phys_mapped(gas.address, size)

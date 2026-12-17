@@ -47,7 +47,6 @@ pub use uspace::*;
 use crate::platform::handoff::Handoff;
 use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
-use x86_64::VirtAddr;
 
 use crate::arch::aspace as backend;
 use crate::error::{kstop, KError};
@@ -165,20 +164,13 @@ pub fn active_space() -> AddressSpace {
 /// Initialise frame allocation and the kernel heap.
 pub fn init(handoff: &Handoff) {
     let offset = match handoff.phys_offset {
-        Some(offset) => VirtAddr::new(offset),
+        Some(offset) => offset,
         None => panic!("bootloader did not map physical memory"),
     };
-    PHYS_OFFSET.store(offset.as_u64(), Ordering::Relaxed);
+    PHYS_OFFSET.store(offset, Ordering::Relaxed);
 
-    // Turn on EFER.NXE before building any VMA-derived mapping: `prot_flags`
-    // sets the NX bit for non-executable pages, and with NXE off that bit is
-    // reserved and would fault on every access. Long mode on every CPU we
-    // target (and QEMU) supports no-execute.
-    // Safety: runs once at boot before any other CPU state depends on EFER.
-    unsafe {
-        use x86_64::registers::model_specific::{Efer, EferFlags};
-        Efer::update(|flags| flags.insert(EferFlags::NO_EXECUTE_ENABLE));
-    }
+    // Before building any VMA-derived mapping (x86-64: no-execute on).
+    backend::init_paging();
 
     LOW_PAGE.store(
         low_page_kind(handoff.memory.regions().map(|r| (r.start, r.end, r.usable))),

@@ -9,7 +9,6 @@ use super::{Slot, State, NAMES, SLOTS};
 use crate::block::BlockDevice;
 use crate::dev::pci;
 use crate::platform::pio::{inb, inl, inw, outb, outl, outw};
-use x86_64::VirtAddr;
 
 // Legacy virtio PCI register offsets from the I/O BAR.
 const GUEST_FEATURES: u16 = 4;
@@ -135,7 +134,7 @@ pub fn attach_function(function: pci::Function) -> Option<&'static dyn BlockDevi
 unsafe fn attach(slot: &Slot, mut regs: Regs) -> Option<State> {
     let mut control_phys = [0u64; MAX_INFLIGHT];
     for (phys, control) in control_phys.iter_mut().zip(&slot.controls) {
-        let virt = VirtAddr::from_ptr(control.0.get() as *const u8);
+        let virt = control.0.get() as u64;
         *phys = crate::block::virt_to_phys(virt)?.as_u64();
     }
     // SAFETY: forwarded from this function's contract.
@@ -180,7 +179,7 @@ pub(super) unsafe fn clear_queue(slot: &Slot, avail_off: usize) -> Option<u64> {
         // shared INTx line is not raised for every completion.
         (base.add(avail_off) as *mut u16).write_volatile(AVAIL_NO_INTERRUPT);
     }
-    crate::block::virt_to_phys(VirtAddr::from_ptr(base)).map(|phys| phys.as_u64())
+    crate::block::virt_to_phys(base as u64).map(|phys| phys.as_u64())
 }
 
 /// Reset the legacy device, pick queue 0, point it at the slot's zeroed

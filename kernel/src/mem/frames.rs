@@ -294,8 +294,8 @@ pub fn alloc_frame() -> Option<PhysAddr> {
 }
 
 /// The bootloader-provided physical memory offset.
-pub fn physical_offset() -> VirtAddr {
-    VirtAddr::new(PHYS_OFFSET.load(Ordering::Relaxed))
+pub fn physical_offset() -> u64 {
+    PHYS_OFFSET.load(Ordering::Relaxed)
 }
 
 /// S5: the kernel's view of the `len` bytes of physical memory at `phys`.

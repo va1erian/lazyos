@@ -39,7 +39,6 @@ use nvme::{Controller, Op, Pages, Platform, MAX_INFLIGHT};
 
 use super::dma::{gather, scatter, Page};
 use hw::Hw;
-use x86_64::VirtAddr;
 
 use super::iowait::{self, Expect};
 use super::stats::IoStats;
@@ -255,7 +254,7 @@ fn spans(bufs: impl Iterator<Item = (*const u8, usize)>) -> Result<Vec<(u64, usi
 }
 
 fn translate(virt: u64) -> Option<u64> {
-    super::virt_to_phys(VirtAddr::new(virt)).map(|phys| phys.as_u64())
+    super::virt_to_phys(virt).map(|phys| phys.as_u64())
 }
 
 impl NvmeDisk {

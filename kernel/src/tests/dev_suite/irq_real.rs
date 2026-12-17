@@ -148,7 +148,7 @@ fn drive(
     // SAFETY: the region is 16 KiB of our own static memory, no device is
     // using it yet (it was just reset), and every offset below is inside it.
     unsafe { core::ptr::write_bytes(base, 0, 16384) };
-    let phys = crate::block::virt_to_phys(x86_64::VirtAddr::from_ptr(base as *const u8))
+    let phys = crate::block::virt_to_phys(base as u64)
         .ok_or("no physical address for the queue")?
         .as_u64();
     check!(

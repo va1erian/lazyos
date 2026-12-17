@@ -2,15 +2,10 @@
 //! `DEV:IRQ` and `DEV:SYSCALL` lines, and the per-device interrupt routing log
 //! that documents what the platform actually programmed.
 
-use x86_64::instructions::tables::sidt;
-
 use super::errno::{EBADF, EINVAL, EPERM};
 use super::irq::{self, LINES};
 use super::syscall::{self, NO_ENDPOINT};
 use super::{pci, table, BusId};
-
-/// First interrupt vector of the remapped PIC.
-const PIC_VECTOR_BASE: u64 = 32;
 
 /// Log every PCI function's Interrupt Line and whether the PIC can deliver it.
 /// The firmware programs this register; the log is how we learn what a given
@@ -48,20 +43,6 @@ pub(super) fn log_irq_routes() {
     }
 }
 
-/// Whether the IDT entry for `vector` is present.
-fn vector_present(vector: u64) -> bool {
-    let idtr = sidt();
-    if vector * 16 + 15 > u64::from(idtr.limit) {
-        return false;
-    }
-    let entry = idtr.base.as_u64() + vector * 16;
-    // SAFETY: `entry` lies inside the loaded IDT (limit checked above), which is
-    // leaked and never freed; an entry is two naturally aligned u64 words.
-    let word = unsafe { core::ptr::read_volatile(entry as *const u64) };
-    // Bit 47 of the low word is the gate's present bit.
-    word & (1 << 47) != 0
-}
-
 /// Print `DEV:IRQ`, `DEV:SYSCALL` and `DEV:DMA`. Needs the IDT loaded, so it
 /// runs after `arch::init`.
 pub fn selfcheck() {
@@ -87,9 +68,9 @@ fn check_dma() {
 
 fn check_irq() {
     let missing = (0..u64::from(LINES))
-        .map(|line| PIC_VECTOR_BASE + line)
+        .map(|line| crate::arch::trap::LINE_VECTOR_BASE + line)
         .chain((0..super::msi::VECTORS).map(|index| u64::from(super::msi::vector(index))))
-        .filter(|&vector| !vector_present(vector))
+        .filter(|&vector| !crate::arch::trap::vector_present(vector))
         .count();
     let (mut wired, mut routed) = (0usize, 0usize);
     for info in table().lock().iter() {

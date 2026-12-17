@@ -26,11 +26,11 @@ use x86_64::structures::paging::PhysFrame;
 
 #[cfg(lazyos_tests)]
 pub use pat::is_write_combining;
-pub use pat::{drop_stale_lines, leaf_4k, write_combine};
+pub use pat::{drop_stale_lines, set_kernel_leaf, write_combine};
 pub use space::AddressSpace;
 pub use tree::{clone_private, count_leaves, destroy, reclaim_empty, walk_all};
 pub use user::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_user, store_user};
-pub use walk::{chain, kernel_span, missing_tables, next_populated, uncache_kernel};
+pub use walk::{chain, kernel_phys, kernel_span, missing_tables, next_populated, uncache_kernel};
 
 /// Linear-address shift of each level's index, PML4 first.
 const SHIFTS: [u64; 4] = [39, 30, 21, 12];
@@ -124,6 +124,19 @@ pub fn loaded() -> AddressSpace {
 #[cfg(lazyos_tests)]
 pub fn is_loaded(space: AddressSpace) -> bool {
     space.root() == active_root()
+}
+
+/// Prepare paging for the kernel's own mappings, once at boot before the
+/// first mapping a program asks for: x86-64 turns on `EFER.NXE`, since
+/// `mem::aspace::Prot` maps a non-executable page with the NX bit, which is
+/// reserved (and faults on every access) while `NXE` is off. Long mode on
+/// every CPU we target (and QEMU) supports no-execute.
+pub fn init_paging() {
+    // Safety: runs once at boot before any other CPU state depends on EFER.
+    unsafe {
+        use x86_64::registers::model_specific::{Efer, EferFlags};
+        Efer::update(|flags| flags.insert(EferFlags::NO_EXECUTE_ENABLE));
+    }
 }
 
 /// The root table loaded on this CPU (`mem::kernel_table`'s raw walkers).

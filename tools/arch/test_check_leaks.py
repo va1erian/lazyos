@@ -142,11 +142,16 @@ class Scope(unittest.TestCase):
         self.assertEqual(check_leaks.kind("kernel/src/process/linux/abi/x86_64.rs"), "abi")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for path in ("kernel/src/user_ptr.rs", "kernel/src/mem/a.rs"):
+            for path in (
+                "kernel/src/user_ptr.rs",
+                "kernel/src/arch/null/aspace.rs",
+                "kernel/src/mem/a.rs",
+            ):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text("unsafe { aspace::copy_user_out(at, piece) };\n")
             found = check_leaks.scan(root)
             self.assertNotIn("kernel/src/user_ptr.rs", found)
+            self.assertNotIn("kernel/src/arch/null/aspace.rs", found)
             self.assertEqual([r for _, r in found["kernel/src/mem/a.rs"]], ["usercopy"])
 
     def test_the_scanned_trees(self):
@@ -213,6 +218,15 @@ class Facade(unittest.TestCase):
         self.assertEqual(arch, set(facade.ARCH_MODULES))
         self.assertEqual(pc, set(facade.PLATFORM_MODULES))
         self.assertLessEqual(facade.ARCH_SEAMS, facade.ARCH_MODULES)
+
+    def test_the_null_backends_export_exactly_the_seams(self):
+        # Stage A9: the `null` backend is what another target builds, so it
+        # holds the seams and nothing else; a seam added to one list and not
+        # the other fails here or in `tools/arch/check_targets.py`.
+        arch = facade.backend_modules(check_leaks.ROOT / "kernel/src/arch/null/mod.rs")
+        machine = facade.backend_modules(check_leaks.ROOT / "kernel/src/platform/null/mod.rs")
+        self.assertEqual(arch, set(facade.ARCH_SEAMS))
+        self.assertEqual(machine, set(facade.PLATFORM_SEAMS))
 
 
 class Ratchet(unittest.TestCase):
