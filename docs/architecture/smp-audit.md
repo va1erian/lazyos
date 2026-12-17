@@ -77,7 +77,7 @@ its naked stub), never an `x86-interrupt` handler.
 | `arch/x86_64/irqchip.rs:102-104`, `dev/msi.rs:96-99` | I/O APIC and MSI destinations hardwired to the BSP's APIC ID | entry lock keeps them sound (all IRQs on the entry-lock CPU's APIC); steering per device (S8.6) |
 | IPI vectors | none exist | `RESCHED`/`SHOOTDOWN`/`STOP` in 0x60–0x7F, pinned here so MSI (0x40–0x5F) cannot collide (S8.2) |
 | `arch/x86_64/time.rs` (was `clock.rs`) | `LAST_TSC`, `MISSED`, `CYCLES_PER_TICK` — one TSC catch-up stream; `monotonic_ns`'s "this single CPU cannot run it in between" | timekeeper CPU only (no AP runs the tick yet; `window_tick`'s `periods_since_last` runs only on the entry-lock holder, so the stream stays single-writer); the AP clock-coherence gate (`tscsync`, 50 µs) is **done** (S8.2) |
-| `mem/wc.rs` | PAT change, SDM single-CPU sequence | boot-only; every AP installs the same WC entry at `ap_entry` (`pat_this_cpu`) before it is online, and the leaf flush is `tlb::shootdown_all`; a runtime PAT change would need `STOP_VECTOR` stop-the-world (S8.2, **done**) |
+| `arch/x86_64/aspace/pat.rs` (policy in `mem/wc.rs`) | PAT change, SDM single-CPU sequence | boot-only; every AP installs the same WC entry at `ap_entry` (`pat::this_cpu`) before it is online, and the leaf flush is `tlb::shootdown_all`; a runtime PAT change would need `STOP_VECTOR` stop-the-world (S8.2, **done**) |
 | `fbwindow.rs`, `mem/mmio.rs` | Kernel-half PTE changes flushed locally | **done** (S8.2): they flush through `mem::tlb::shootdown` (a local flush never cleans another CPU's TLB, CR3 write or not), and the `check_tlb.py` ratchet is the tripwire for a new bare flush; the runtime `fbwindow::map` re-point (display mode switch) is covered by it |
 
 ### The entry-lock era (S8.3)

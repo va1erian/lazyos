@@ -9,34 +9,46 @@ backend writes `crate::arch::x86_64::..`. The only backend is
 `kernel/src/arch/x86_64/`. Neutral code reaches the CPU only through the
 seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
 `arch::cpu`, `arch::trap`, `arch::exec`, `arch::fpu`, `arch::tls`,
-`arch::psabi`, the address space under `mem`), never through an x86
-instruction or a backend module such as `arch::lapic`; the modules without
-a seam yet are still reachable as `crate::arch::<module>`, and the leak
-lint's `facade` rule counts every such use. The interrupt controller, the
-timers, port I/O and `msr` (PAT, write-combining) get their seams in A6;
-the CPU-local and SMP modules (`smp`, `percpu`, `nmi`, `gdt`), the syscall
-gate's `linux` and the second walker `pagewalk` in A7; `cpufreq` (the perf
-build's frequency read) with the timers in A6; the fault probes only the
-suite uses (`fault`, `fault_report`, `fault_storm`, `spurious_fault`,
-`probe`, `string_io`) in WA1, when the suite splits. The board around the CPU has the same
-shape: `kernel/src/platform/mod.rs` re-exports `kernel/src/platform/pc/` (the
-8259, the 8254, the CMOS clock, the 16550, the ACPI tables and reference
-clocks), named as `crate::platform::pic`. What still names x86-64 outside
-those two directories is counted by `tools/arch/check_leaks.py`
-([portability.md](portability.md)).
+`arch::psabi`, `arch::timer`, the address space under `mem` and
+`arch::aspace`), never through an x86 instruction or a backend module such
+as `arch::lapic`; the modules without a seam yet are still reachable as
+`crate::arch::<module>`, and the leak lint's `facade` rule counts every
+such use. Since A6 the timers (`arch::timer`), the PAT
+(`arch::aspace::write_combine`) and the clock reading of the perf build
+(`arch::cpu::clock_interval`) have theirs; the CPU-local and SMP modules
+(`smp`, `percpu`, `nmi`, `gdt`, `lapic`'s IPIs), the syscall gate's
+`linux` and the second walker `pagewalk` get theirs in A7, and the fault
+probes only the suite uses (`fault`, `fault_report`, `fault_storm`,
+`probe`) in WA1, when the suite splits. The board around the CPU has the
+same shape: `kernel/src/platform/mod.rs` re-exports
+`kernel/src/platform/pc/`, whose seams are `platform::irq` (the interrupt
+controller), `platform::pio` (port I/O), `platform::bus` (PCI
+configuration), `platform::power` (reset and power-off),
+`platform::handoff` (the boot loader's hand-off) and the free functions
+`init`, `wall_clock`, `window_poll` and `tick_poll`; the chips behind them
+(the 8259, the 8254, the CMOS clock, the 16550, the ACPI tables and
+reference clocks) are `crate::platform::pic` and so on. What still names
+x86-64 outside those two directories is counted by
+`tools/arch/check_leaks.py` ([portability.md](portability.md)).
 
 **Key files**
 
 | Path | Role |
 |---|---|
 | `kernel/src/arch/mod.rs`, `kernel/src/platform/mod.rs` | The facades (above) |
-| `kernel/src/arch/x86_64/mod.rs` | `init()` order: `cpu` -> `gdt` -> `idt::init_hardware` -> `linux` -> mouse |
+| `kernel/src/arch/x86_64/mod.rs` | `init()` order: `cpu` -> `gdt` -> `idt::init_hardware` -> `linux`; `main.rs`'s `init_hardware` then runs `platform::init` (the i8042 and the PS/2 mouse) and `arch::cpu::report_clock` (`HW:CPU:CLOCK`), for a normal boot and the test kernel alike |
+| `kernel/src/platform/pc/handoff.rs` | S12: the bootloader's config and entry point; `BootInfo` becomes a `Handoff` (memory map, framebuffer, ACPI RSDP, UEFI or BIOS, ramdisk, physical offset) before `kernel_main` runs |
+| `kernel/src/platform/pc/irq.rs` | S10: the interrupt controller as the kernel sees it (mask, EOI, spurious lines, the MSI message), over `irqchip`, `pic` and `lapic` |
+| `kernel/src/platform/pc/pio.rs`, `platform/pc/bus/` | S11: port I/O (`AVAILABLE`, `inb`..`outl`, `insw_bytes`); PCI configuration (`cfg_read`/`cfg_write`: mechanism 1 below 0x100, ECAM from the MCFG above) |
+| `kernel/src/platform/pc/power.rs`, `acpi_sleep.rs` | Reset (the 8042, then a triple fault) and power-off (ACPI S5 from the FADT and `\_S5`, then QEMU's ports, then a halt) |
+| `kernel/src/arch/x86_64/timer.rs` | The timer seam: `program_deadline`, `end_of_tick`, `stale_tick`, `set_local_tick`, `tick_held`/`set_tick_held` (the tick's line at the interrupt controller) |
+| `kernel/src/arch/x86_64/aspace/pat.rs` | PAT entry 7 as write-combining for the framebuffer (`write_combine`, `this_cpu` at AP start), `wbinvd` after a memory-type change |
 | `kernel/src/arch/x86_64/gdt.rs` | GDT, TSS, ring-3 selectors, kernel stack / IST |
 | `kernel/src/arch/x86_64/idt.rs` | IDT, exception handlers, IRQs, page-fault dispatch, `TICKS` |
 | `kernel/src/platform/pc/pic.rs` | 8259 remap (IRQ 0-15 -> vectors 32-47), PIT at 100 Hz; line 0 masks whichever source is the tick |
 | `kernel/src/arch/x86_64/irqchip.rs`, `arch/x86_64/ioapic.rs` | The legacy lines on the 8259 or, by default, the I/O APIC (issue #616): mask, EOI, spurious check ([interrupts.md](interrupts.md)) |
 | `kernel/src/arch/x86_64/msi_stubs.rs` | IDT stubs for the MSI vectors `0x40..0x60` (`dev::msi`) |
-| `kernel/src/arch/x86_64/timer.rs` | tick source choice: PIT unless it is frozen or its IRQ0 never arrives (or `LAZYOS_TIMER=lapic`), then the local APIC timer; prints `HW:TIMER:<pit\|lapic> <source> <hz>` |
+| `kernel/src/arch/x86_64/tick_source.rs` | tick source choice: PIT unless it is frozen or its IRQ0 never arrives (or `LAZYOS_TIMER=lapic`), then the local APIC timer; prints `HW:TIMER:<pit\|lapic> <source> <hz>` |
 | `kernel/src/arch/x86_64/event_timer.rs` | deadline timer (P2): the next sub-tick task deadline (`task::timerq`) on vector `0x31`; with the PIT as the tick, the APIC timer one-shot; with the APIC as the tick, through `tick_timer`; none with `LAZYOS_EVENT_TIMER=0` |
 | `kernel/src/arch/x86_64/tick_timer.rs` | the boot CPU's APIC timer as tick and deadline timer at once: armed for `min(next tick boundary, next deadline)` in TSC-deadline mode (CPUID.01H:ECX[24], an invariant TSC, no microcode erratum as Linux lists them) or one-shot; the boundary on the tick vector `0x30`, the deadline on `0x31` |
 | `kernel/src/arch/x86_64/timer_cal.rs` | pure decisions: PIT verdict, CPUID 0x15 crystal, APIC count |
@@ -44,7 +56,7 @@ those two directories is counted by `tools/arch/check_leaks.py`
 | `kernel/src/platform/pc/refclock.rs` | ACPI PM timer and HPET as reference clocks |
 | `kernel/src/platform/pc/pit.rs` | The 8254 as boot evidence: the channel-0 probe (does it count, does IRQ0 arrive) and the channel-2 window the APIC timer is calibrated against |
 | `kernel/src/platform/pc/rtc.rs`, `raw_serial.rs` | The CMOS clock; a lock-free 16550 writer for NMI and panic paths |
-| `kernel/src/platform/pc/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, DSDT (`HW:ACPI:` line) |
+| `kernel/src/platform/pc/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, MCFG, DSDT (`HW:ACPI:` line) |
 | `kernel/src/arch/x86_64/cpu.rs` | S3: `cpu::local()`, `cpu::id()`, `cpu::area(i)` over the per-CPU areas of `percpu.rs`; FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
 | `kernel/src/arch/x86_64/fpu.rs` | S7: per-task register areas (`FpState`) and the `XSAVE`/`FXSAVE` calls; the scheduler reaches them through `exec::save_user_state`/`load_user_state`, signal frames through `arch::fpu` |
 | `kernel/src/arch/x86_64/trap/` | S7: `TrapFrame` (the saved frame of every gate, its layout private), `UserContext` (a user register set), `sanitize_flags`, and the native `int 0x80` stub (`native.rs`) |
@@ -195,8 +207,9 @@ per-task thread pointer, restored on every context switch.
   (`irqoff::paused`), so no span outlives its task's syscall; `exit_cpu`
   ends it for good. `task::preempt_point` does nothing while a window is
   open: an interrupt there stopped code that may hold locks.
-- The window's tick is acknowledged like `schedule`'s (`arch::timer`: the
-  8259 or the local APIC timer, a stale APIC tick ignored).
+- The window's tick is acknowledged like `schedule`'s (`arch::timer::
+  end_of_tick`: the 8259 or the local APIC timer; `stale_tick`, a stale
+  APIC tick ignored).
 - `irqoff` keeps the worst stretch per syscall (native and Linux numbers,
   one slot for kernel sections) and logs each new maximum of 2 ms or more as
   `IRQOFF:MAX abi=<native|linux|kernel> nr=<n> us=<n> over=<n>

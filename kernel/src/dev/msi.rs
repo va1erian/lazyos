@@ -2,8 +2,9 @@
 //!
 //! A claim whose function has an MSI or MSI-X capability gets one vector of
 //! its own at `irq_enable`: the kernel allocates it from [`VECTORS`] vectors
-//! above the legacy lines and programs the capability itself (address
-//! `0xFEE0_0000 | APIC ID << 12`, data = the vector, fixed, edge), so a
+//! above the legacy lines and programs the capability itself with the
+//! machine's message for that vector (`platform::irq::msi_message`; on the
+//! PC `0xFEE0_0000 | APIC ID << 12`, data = the vector, fixed, edge), so a
 //! driver never writes an interrupt address. The driver-facing contract is
 //! the INTx one: the same one-way message from the kernel, the same
 //! `irq_ack`; only the masking is per vector instead of per line.
@@ -11,7 +12,7 @@
 //! Delivery reuses `dev::intx`'s rounds: vector `i` is delivery *source*
 //! [`SOURCE_BASE`]` + i`, next to the legacy lines `0..16`. The handler
 //! ([`dispatch`]) is lock-free like `dev::irq::dispatch`: it masks the vector
-//! in software, records the raise and sends the local APIC EOI. A message
+//! in software, records the raise and acknowledges the message. A message
 //! that arrives while the vector is masked is *latched* rather than dropped
 //! (an MSI is an edge: nothing re-asserts it), and unmasking turns a latched
 //! message into a raise, which is how a level line behaves when it is still
@@ -25,7 +26,7 @@ use core::sync::atomic::{AtomicU16, AtomicU32, AtomicU64, Ordering};
 
 use spin::Mutex;
 
-use crate::arch::lapic;
+use crate::platform::irq::{self as chip, MsiTarget};
 
 use super::errno::{Errno, ENOSPC, ENOSYS};
 use super::msi_hw::{self, Hw};
@@ -86,16 +87,14 @@ pub fn stats() -> MsiStats {
 }
 
 /// Whether claims may take message interrupts: the image allows it and the
-/// local APIC is up with an ID an xAPIC message address can name.
+/// machine can take them (`platform::irq::msi_target`).
 pub fn enabled() -> bool {
-    option_env!("LAZYOS_MSI") != Some("0")
-        && lapic::current_mode().is_some()
-        && destination().is_some()
+    option_env!("LAZYOS_MSI") != Some("0") && destination().is_some()
 }
 
-/// The APIC ID messages are sent to.
-fn destination() -> Option<u8> {
-    u8::try_from(lapic::id()).ok()
+/// The CPU messages are sent to.
+fn destination() -> Option<MsiTarget> {
+    chip::msi_target()
 }
 
 /// The CPU vector of MSI vector `index`.
@@ -117,7 +116,7 @@ pub fn dispatch(index: u8) {
             irq::raise(SOURCE_BASE + index);
         }
     }
-    lapic::eoi();
+    chip::msi_eoi();
 }
 
 /// Whether vector `index` is masked.
@@ -178,7 +177,8 @@ pub fn route(id: DeviceId, info: &DeviceInfo) -> Result<(u8, Mode), Errno> {
     SOFT_MASK.fetch_or(bit, Ordering::AcqRel);
     LATCHED.fetch_and(!bit, Ordering::AcqRel);
     irq::clear(SOURCE_BASE + index);
-    match msi_hw::enable(id, address, info, vector(index), dest) {
+    let message = chip::msi_message(dest, vector(index));
+    match msi_hw::enable(id, address, info, message) {
         Ok(hw) => {
             let mode = hw.mode();
             ROUTES.lock()[usize::from(index)] = Some(hw);

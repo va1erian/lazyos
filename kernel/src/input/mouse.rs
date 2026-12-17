@@ -1,6 +1,6 @@
 //! PS/2 mouse driver (i8042 auxiliary port, IRQ12).
 
-use crate::arch::io::{inb, outb};
+use crate::platform::pio::{inb, outb};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use spin::Mutex;
 

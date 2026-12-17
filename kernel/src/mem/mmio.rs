@@ -143,8 +143,7 @@ pub fn uncache_phys_map(phys: u64) -> bool {
     super::tlb::shootdown(va, 1);
     // Lines cached under the old write-back type must not be written back
     // over device registers later.
-    // SAFETY: `wbinvd` writes back and invalidates the caches; ring 0 only.
-    unsafe { core::arch::asm!("wbinvd", options(nostack, preserves_flags)) };
+    backend::drop_stale_lines();
     true
 }
 

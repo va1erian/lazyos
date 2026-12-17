@@ -1,20 +1,11 @@
 //! Which firmware booted us: UEFI or legacy BIOS (docs/real-pc-boot-plan.md H0).
 //!
-//! `bootloader` 0.11 has no explicit flag for it, but each of its two stages
-//! reports the firmware's own memory types in a different variant: the UEFI
-//! stage turns every non-conventional UEFI memory type into
-//! [`MemoryRegionKind::UnknownUefi`] (runtime services, ACPI, MMIO, reserved),
-//! and the BIOS stage turns every non-usable E820 type into
-//! [`MemoryRegionKind::UnknownBios`] (the reserved BIOS area and ROM below
-//! 1 MiB at the least). Real firmware always reports some of these, so the
-//! variant that dominates names the firmware. The map is firmware data: the
-//! count is bounded by the slice and a map with neither is reported as
-//! [`Media::Unknown`], never guessed.
+//! The machine's loader reads it (`platform::handoff::Handoff::boot_media`;
+//! on the PC, from the memory map's firmware-specific region kinds).
 //!
 //! [`record`] prints the `BOOT:MEDIA:<uefi|bios|unknown>` line once and keeps
 //! the verdict for later readers ([`get`]).
 
-use bootloader_api::info::{MemoryRegion, MemoryRegionKind};
 use core::sync::atomic::{AtomicU8, Ordering};
 
 /// The firmware the bootloader ran under.
@@ -54,26 +45,8 @@ impl Media {
 
 static MEDIA: AtomicU8 = AtomicU8::new(0);
 
-/// Classify a memory map. Pure: the test suite feeds it synthetic maps.
-pub fn detect(regions: &[MemoryRegion]) -> Media {
-    let (mut uefi, mut bios) = (0usize, 0usize);
-    for region in regions {
-        match region.kind {
-            MemoryRegionKind::UnknownUefi(_) => uefi += 1,
-            MemoryRegionKind::UnknownBios(_) => bios += 1,
-            _ => {}
-        }
-    }
-    match uefi.cmp(&bios) {
-        core::cmp::Ordering::Greater => Media::Uefi,
-        core::cmp::Ordering::Less => Media::Bios,
-        core::cmp::Ordering::Equal => Media::Unknown,
-    }
-}
-
-/// Classify the boot memory map, print `BOOT:MEDIA:<word>` and remember it.
-pub fn record(regions: &[MemoryRegion]) -> Media {
-    let media = detect(regions);
+/// Print `BOOT:MEDIA:<word>` for the loader's verdict and remember it.
+pub fn record(media: Media) -> Media {
     MEDIA.store(media.to_u8(), Ordering::Relaxed);
     crate::trace::line!(tracefmt::Channel::Boot, "MEDIA:{}", media.as_str());
     media

@@ -16,7 +16,7 @@
 //! interrupt) stays far below the limit.
 //!
 //! Only a line whose request survives being masked is held
-//! (`arch::irqchip::masked_keeps_request`: any line on the 8259, a
+//! (`platform::irq::masked_keeps_request`: on the PC any line on the 8259, a
 //! level-triggered one on the I/O APIC): holding an edge-triggered I/O APIC
 //! input would lose the edge. MSI vectors are edge-triggered messages that do
 //! not re-assert, so they are not limited either.
@@ -65,7 +65,7 @@ impl Throttle {
         self.rounds = self.rounds.saturating_add(1);
         if self.rounds > ROUNDS_PER_TICK
             && !self.held
-            && crate::arch::irqchip::masked_keeps_request(line)
+            && crate::platform::irq::masked_keeps_request(line)
         {
             self.held = true;
             HELD.fetch_or(1 << line, Ordering::AcqRel);

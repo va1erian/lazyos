@@ -10,11 +10,11 @@
 use super::*;
 // Re-exported so every device test module gets one consistent vocabulary from
 // `use super::fixture::*`.
-pub use crate::arch::irqchip;
 pub use crate::dev::syscall::NO_ENDPOINT;
 pub use crate::dev::{intx, irq, pci, Bar, BarKind, BusId, DeviceId, DeviceInfo, Resources};
 pub use crate::ipc::credentials::{Cred, CAP_DEV_CLAIM};
 pub use crate::ipc::{acl, audit, channels, handles};
+pub use crate::platform::irq as chip;
 pub use alloc::string::ToString;
 
 use crate::dev::syscall as devsys;
@@ -166,7 +166,7 @@ impl Fixture {
         // Room for the many claims one test makes; individual tests lower it.
         quota::set_limit(DRIVER_UID, quota::Resource::DeviceClaims, 64);
         let base_len = crate::dev::table().lock().len();
-        let masks = [LINE_A, LINE_B, LINE_C].map(irqchip::is_masked);
+        let masks = [LINE_A, LINE_B, LINE_C].map(chip::is_masked);
         check!(
             masks.iter().all(|masked| *masked),
             "test lines are not masked to begin with: {masks:?}"
@@ -197,7 +197,7 @@ impl Drop for Fixture {
         quota::reset();
         channels::reset();
         for (line, was_masked) in [LINE_A, LINE_B, LINE_C].into_iter().zip(self.masks) {
-            irqchip::set_masked(line, was_masked);
+            chip::set_masked(line, was_masked);
         }
     }
 }
@@ -332,7 +332,7 @@ pub fn fire(line: u8, now: u64) {
 
 /// Whether `line` is masked at its controller right now.
 pub fn masked(line: u8) -> bool {
-    irqchip::is_masked(line)
+    chip::is_masked(line)
 }
 
 /// Device generation and owner straight from the table.

@@ -10,13 +10,13 @@
 //! and calls [`REBOOT`] or [`SHUTDOWN`] last. Before it starts it arms the
 //! [`watchdog`] with [`ARM_WATCHDOG`], so a supervisor that hangs or dies
 //! half-way through still ends with synced filesystems and a stopped machine.
+//!
+//! This file is the policy (the gate, the sync, the log); how the machine
+//! resets or turns off is the power seam, `platform::power`.
 
-use crate::arch::io::{inb, outb, outw};
 use crate::ipc::credentials::{self, CAP_SYS_ADMIN};
 use crate::task;
 
-#[path = "power_acpi.rs"]
-pub mod acpi;
 #[path = "power_watchdog.rs"]
 pub mod watchdog;
 
@@ -114,12 +114,6 @@ fn sync_filesystems() {
     crate::block::ahci::flush_all();
 }
 
-/// The 8042 status port and its input-buffer-full bit.
-const I8042_STATUS: u16 = 0x64;
-const I8042_INPUT_FULL: u8 = 1 << 1;
-/// How many status reads to wait for the 8042 to take a command.
-const I8042_SPINS: u32 = 100_000;
-
 #[cfg_attr(lazyos_tests, allow(dead_code))] // the suite proves the gate only
 fn reboot() -> ! {
     crate::serial_println!("power: reboot requested");
@@ -130,60 +124,9 @@ fn reboot() -> ! {
     // must the word that some were dropped.
     crate::serial::flush_final();
     crate::arch::irq::disable();
-    // SAFETY: port I/O on the 8042 controller. Waiting for its input buffer
-    // to drain, then 0xFE to the command port, pulses the CPU reset line: the
-    // standard PC reset, only reached by a CAP_SYS_ADMIN caller (or the
-    // watchdog acting for one).
-    unsafe {
-        for _ in 0..I8042_SPINS {
-            if inb(I8042_STATUS) & I8042_INPUT_FULL == 0 {
-                break;
-            }
-        }
-        outb(I8042_STATUS, 0xFE);
-    }
-    settle();
-    // No 8042 (a legacy-free machine) or it ignored us: a triple fault resets
-    // every x86 CPU.
-    crate::serial_println!("power: 8042 reset ignored; forcing a triple fault");
-    triple_fault()
-}
-
-/// Reset the CPU by faulting with no usable IDT: the #BP cannot be delivered,
-/// the resulting #DF cannot either, and the third fault is a shutdown cycle,
-/// which the chipset turns into a reset.
-#[cfg_attr(lazyos_tests, allow(dead_code))] // the suite proves the gate only
-fn triple_fault() -> ! {
-    use x86_64::structures::DescriptorTablePointer;
-    use x86_64::VirtAddr;
-    let empty = DescriptorTablePointer {
-        limit: 0,
-        base: VirtAddr::new(0),
-    };
-    // SAFETY: interrupts are off and the machine is being reset on purpose:
-    // loading an empty IDT and raising an exception is the reset itself. The
-    // pointer is a valid (if empty) descriptor; nothing runs afterwards.
-    unsafe {
-        x86_64::instructions::tables::lidt(&empty);
-        core::arch::asm!("int3", options(nomem, nostack));
-    }
-    crate::halt()
-}
-
-/// Reads of the POST diagnostic port to wait out a stop request (each is a
-/// bus cycle of about a microsecond on hardware, a VM exit under a hypervisor).
-const SETTLE_READS: u32 = 500_000;
-
-/// Give a reset or power-off request time to take effect before falling back.
-/// A hypervisor acts on the port write asynchronously: without this pause the
-/// fallback (and its log line) would run before the VM had stopped.
-#[cfg_attr(lazyos_tests, allow(dead_code))] // the suite proves the gate only
-fn settle() {
-    for _ in 0..SETTLE_READS {
-        // SAFETY: port 0x80 is the POST diagnostic port; reading it has no
-        // effect beyond the bus cycle.
-        unsafe { inb(0x80) };
-    }
+    // SAFETY: an authorized reboot (a CAP_SYS_ADMIN caller, or the watchdog
+    // acting for one), filesystems synced, interrupts off.
+    unsafe { crate::platform::power::reset() }
 }
 
 #[cfg_attr(lazyos_tests, allow(dead_code))] // the suite proves the gate only
@@ -192,32 +135,13 @@ fn shutdown() -> ! {
     crate::serial::flush();
     sync_filesystems();
     crate::block::ahci::standby_all();
-    // Resolve the ACPI plan before the last serial flush, so the log says
-    // what is about to be written, or why nothing is.
-    let plan = acpi::plan();
-    match &plan {
-        Ok(plan) => crate::serial_println!("power: ACPI S5 {}", plan.describe()),
-        Err(why) => crate::serial_println!("power: no ACPI S5: {why}"),
-    }
+    // Resolve the machine's plan before the last serial flush, so the log
+    // says what is about to be written, or why nothing is.
+    let plan = crate::platform::power::off_plan();
+    crate::serial_println!("power: {}", plan.describe());
     crate::serial::flush_final();
     crate::arch::irq::disable();
-    if let Ok(plan) = &plan {
-        // SAFETY: a power-off by a CAP_SYS_ADMIN caller (or the watchdog),
-        // filesystems synced and interrupts off; the plan names only
-        // registers the FADT describes, in I/O or mapped memory space.
-        unsafe { plan.enter() };
-        settle();
-        crate::serial_println!("power: ACPI S5 did not power off");
-    }
-    // SAFETY: these ports only exist on virtual machines: 0x604 is QEMU's ACPI
-    // PM1a control (SLP_TYP=S5|SLP_EN) and 0xB004 the older Bochs/QEMU one; on
-    // hardware without them the writes are ignored and we fall through to
-    // halting. Only reached by a CAP_SYS_ADMIN caller (or the watchdog).
-    unsafe {
-        outw(0x604, 0x2000);
-        outw(0xB004, 0x2000);
-    }
-    settle();
-    crate::serial_println!("power: no ACPI power-off; it is now safe to turn the machine off");
-    crate::halt()
+    // SAFETY: a power-off by a CAP_SYS_ADMIN caller (or the watchdog),
+    // filesystems synced and interrupts off.
+    unsafe { crate::platform::power::power_off(plan) }
 }

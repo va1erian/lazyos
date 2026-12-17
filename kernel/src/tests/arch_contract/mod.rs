@@ -1,19 +1,22 @@
 //! The contract every `arch` backend must meet (`docs/arch-abstraction-plan.md`,
 //! section 4): one file per seam, each with its correctness cases and a soak.
-//! The cases call only the seams; the backend dependencies are how the
-//! suite lets the tick in ([`with_tick`] masks it through `arch::irqchip`),
-//! which moves to the interrupt-controller seam (S10, A6), and the trap
-//! round trip's ring-3 program, which is machine code (`tests::x86`).
+//! The cases call only the seams; the one backend dependency is the trap
+//! round trip's ring-3 program, which is machine code (`tests::x86`), and
+//! the PC's ECAM comparison, run from this table (`tests::x86::pci_ecam`).
 
 mod abi;
 mod aspace;
 mod aspace_map;
+mod bus;
 mod cpu;
+mod intc;
 mod irq;
 mod layout;
+mod power;
 #[cfg(target_arch = "x86_64")]
 mod round_trip;
 mod time;
+mod timer;
 mod trap;
 
 use super::*;
@@ -30,6 +33,36 @@ pub(super) const CASES: &[(&str, Test)] = &[
         time::cycles_agree_with_ticks,
     ),
     ("arch_time_monotonic_soak", time::monotonic_soak),
+    ("arch_timer_hold_stops_the_tick", timer::hold_stops_the_tick),
+    (
+        "arch_timer_disarm_keeps_the_tick",
+        timer::disarm_keeps_the_tick,
+    ),
+    ("arch_timer_soak", timer::soak),
+    ("arch_intc_mask_round_trips", intc::mask_round_trips),
+    ("arch_intc_out_of_range", intc::out_of_range),
+    ("arch_intc_msi_message", intc::msi_message),
+    ("arch_intc_soak", intc::soak),
+    ("arch_bus_identity_reads_back", bus::identity_reads_back),
+    (
+        "arch_bus_write_past_space_is_dropped",
+        bus::write_past_space_is_dropped,
+    ),
+    ("arch_bus_extended_space", bus::extended_space),
+    ("arch_bus_soak", bus::soak),
+    (
+        "arch_power_plan_describes_itself",
+        power::plan_describes_itself,
+    ),
+    ("arch_power_soak", power::soak),
+    // The PC's ECAM against its mechanism 1 (backend mechanisms, `tests::x86`).
+    #[cfg(target_arch = "x86_64")]
+    (
+        "pci_ecam_matches_mechanism_1",
+        super::x86::pci_ecam::ecam_matches_mechanism_1,
+    ),
+    #[cfg(target_arch = "x86_64")]
+    ("pci_ecam_soak", super::x86::pci_ecam::ecam_soak),
     ("arch_cpu_local_is_area_of_id", cpu::local_is_area_of_id),
     ("arch_cpu_hw_random", cpu::hw_random),
     (
@@ -109,20 +142,20 @@ pub fn on_tick() {
     irq::probe();
 }
 
-/// Run `body` with interrupts on and the tick unmasked, then put the tick's
-/// mask and `IF=0` back. The suite otherwise runs with interrupts off.
+/// Run `body` with interrupts on and the tick released, then hold it again
+/// if it was held and put `IF=0` back. The suite otherwise runs with interrupts off.
 /// Only the kernel task exists, so a tick has nothing to switch to.
 fn with_tick<T>(body: impl FnOnce() -> T) -> T {
     crate::task::register_kernel();
     crate::task::harness::reset();
     crate::task::harness::switch_current(crate::task::KERNEL_TASK);
     crate::task::set_blocked(false);
-    let masked = crate::arch::irqchip::is_masked(0);
-    crate::arch::irqchip::set_masked(0, false);
+    let held = crate::arch::timer::tick_held();
+    crate::arch::timer::set_tick_held(false);
     crate::arch::irq::enable();
     let result = body();
     crate::arch::irq::disable();
-    crate::arch::irqchip::set_masked(0, masked);
+    crate::arch::timer::set_tick_held(held);
     result
 }
 

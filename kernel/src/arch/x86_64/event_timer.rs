@@ -22,7 +22,7 @@
 //!
 //! Calibration: with the PIT as the tick, the APIC timer is counted over a
 //! few milliseconds of TSC, whose rate the PIT calibration already measured;
-//! with the APIC as the tick, `arch::timer`'s calibration gives both rates.
+//! with the APIC as the tick, `arch::tick_source`'s calibration gives both rates.
 //! Deadlines are programmed relative to `monotonic_ns`; a timer that fires a
 //! little early (the two calibrations disagree slightly) finds nothing due
 //! and is re-armed for the remainder.

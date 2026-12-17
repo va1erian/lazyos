@@ -10,9 +10,9 @@
 //! aborted ATA run, including one that lost a data word, is reset and
 //! re-issued so callers see exactly the bytes a clean read returns.
 
-use super::*;
 use crate::arch::string_io::{self, harness};
 use crate::block::{ata, BlockDevice, BlockError, SECTOR_SIZE};
+use crate::tests::*;
 
 /// ATA alternate status: reading it has no side effect, so a stand-in fault
 /// that consumes a word from it disturbs nothing.
@@ -120,7 +120,7 @@ fn fixup_resumes_at_caller() -> Result<(), String> {
 }
 
 fn ata(test: &str) -> Result<Option<&'static dyn BlockDevice>, String> {
-    super::block_suite::ata_or_skip(test)
+    crate::tests::block_suite::ata_or_skip(test)
 }
 
 fn read(device: &dyn BlockDevice, lba: u64, sectors: usize) -> Result<Vec<u8>, String> {
@@ -263,7 +263,7 @@ fn fixup_soak() -> Result<(), String> {
     Ok(())
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "string_io_recover_classifies_faults",
         recover_classifies_faults,

@@ -70,22 +70,16 @@ fn kernel_only() {
     task::set_blocked(false);
 }
 
-/// Run `body` with interrupts on and only the tick's PIC line unmasked, and
-/// with kernel threads allowed to sleep in I/O; restore everything after.
+/// Run `body` with interrupts on, every line masked but the tick running,
+/// and with kernel threads allowed to sleep in I/O; restore everything after.
 fn with_sleeping_threads<T>(body: impl FnOnce() -> T) -> T {
-    use crate::arch::irqchip;
-    let saved: [bool; 16] = core::array::from_fn(|l| irqchip::is_masked(l as u8));
-    for line in 0..16u8 {
-        irqchip::set_masked(line, line != 0);
-    }
+    let quiet = crate::tests::lines::Quiet::new(true);
     block::iowait::set_test_sleep(true);
     crate::arch::irq::enable();
     let result = body();
     crate::arch::irq::disable();
     block::iowait::set_test_sleep(false);
-    for (line, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(line as u8, masked);
-    }
+    quiet.restore();
     result
 }
 

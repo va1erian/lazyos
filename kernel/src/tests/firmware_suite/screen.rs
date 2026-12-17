@@ -5,8 +5,8 @@
 use super::*;
 use crate::display::logical::{self, DEFAULT_HEIGHT, DEFAULT_WIDTH};
 use crate::gfx::{self, Color, Framebuffer};
+use crate::gfx::{FrameBufferInfo, PixelFormat};
 use crate::klog::{self, Ring};
-use bootloader_api::info::{FrameBufferInfo, PixelFormat};
 
 /// Bytes of guard band around a fake framebuffer.
 const GUARD: usize = 4096;
@@ -443,19 +443,19 @@ pub fn panic_report_renders() -> Result<(), String> {
 /// Remapping the framebuffer write-combining (PAT entry 7 is WC and every
 /// leaf selects it) keeps pixels reading back what was written, and a second
 /// remap is idempotent. The boot only remaps on bare metal
-/// (`mem::wc::under_hypervisor`), so the suite does it itself.
+/// (`mem::wc::apply_policy`), so the suite does it itself.
 pub fn framebuffer_is_write_combining() -> Result<(), String> {
     let (base, len) = crate::console::framebuffer_span().ok_or("no framebuffer")?;
     let pages = len.div_ceil(4096);
-    let mapped = crate::mem::wc::map_write_combining(base, len).map_err(to_string)?;
+    let mapped = crate::arch::aspace::write_combine(base, len).map_err(to_string)?;
     check!(mapped == pages, "remapped {mapped} of {pages}");
     for page in [0, pages / 2, pages - 1] {
         check!(
-            crate::mem::wc::is_write_combining(base + page * 4096),
+            crate::arch::aspace::is_write_combining(base + page * 4096),
             "page {page} of {pages} is not write-combining"
         );
     }
-    let again = crate::mem::wc::map_write_combining(base, len).map_err(to_string)?;
+    let again = crate::arch::aspace::write_combine(base, len).map_err(to_string)?;
     check!(again == pages, "remapped {again} of {pages}");
     let color = Color::rgb(0x21, 0x43, 0x65);
     let back = crate::console::with_framebuffer(|fb| {

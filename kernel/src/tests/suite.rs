@@ -85,8 +85,10 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     trace_suite::CASES,
     boot_media_suite::CASES,
     boot_io_suite::CASES,
-    string_io_suite::CASES,
-    spurious_fault_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
+    x86::string_io_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
+    x86::spurious_fault_suite::CASES,
     ramdisk_suite::CASES,
     firmware_suite::CASES,
     dev_suite::CORE,
@@ -94,7 +96,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     dev_suite::IRQ,
     dev_suite::IRQ_SHARED,
     dev_suite::IRQ_EDGE,
-    dev_suite::IRQ_IOAPIC,
+    #[cfg(target_arch = "x86_64")]
+    x86::irq_ioapic::CASES,
     dev_suite::IRQ_MSI,
     dev_suite::IRQ_REAL,
     dev_suite::IRQ_PROMPT,
@@ -163,6 +166,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     guard_window_suite::CASES,
     // Runs the tick for ~15 s of real time: after the suites that step a fake clock near
     // tick 1000 (`dev_suite`'s INTx deadlines), which real ticks would expire early.
-    timer_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
+    x86::timer_suite::CASES,
     hardening_suite::CASES,
 ];

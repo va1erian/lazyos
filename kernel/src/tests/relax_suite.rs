@@ -135,7 +135,6 @@ fn soak_on(lock: &'static YieldMutex<u64>) -> ! {
 /// `limit_ns` passed (interrupts on, only the tick unmasked, contenders
 /// allowed to park), then end and reap them.
 fn run(threads: &[(extern "C" fn() -> !, PriorityClass)], limit_ns: u64) -> Result<(), String> {
-    use crate::arch::irqchip;
     task::register_kernel();
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
@@ -147,10 +146,7 @@ fn run(threads: &[(extern "C" fn() -> !, PriorityClass)], limit_ns: u64) -> Resu
             .map_err(|error| format!("spawn: {error}"))?;
         slots.push(slot);
     }
-    let saved: [bool; 16] = core::array::from_fn(|l| irqchip::is_masked(l as u8));
-    for line in 0..16u8 {
-        irqchip::set_masked(line, line != 0);
-    }
+    let quiet = crate::tests::lines::Quiet::new(true);
     task::relax::set_test_park(true);
     // The kernel task outranks every thread, so it gets back to its clock
     // even while a regression livelocks them (strict classes).
@@ -168,9 +164,7 @@ fn run(threads: &[(extern "C" fn() -> !, PriorityClass)], limit_ns: u64) -> Resu
     crate::arch::irq::disable();
     task::set_priority(task::KERNEL_TASK, PriorityClass::Interactive);
     task::relax::set_test_park(false);
-    for (line, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(line as u8, masked);
-    }
+    quiet.restore();
     let done = DONE.load(Ordering::Relaxed);
     task::harness::switch_current(task::KERNEL_TASK);
     for &slot in &slots {

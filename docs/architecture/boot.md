@@ -20,7 +20,8 @@ and ring-3 programs, packs them into an MBR disk (a FAT `/boot` plus an ext2 OS 
 
 **Boot order** (`kernel/src/main.rs`)
 
-1. `serial::init` (COM1 logging); framebuffer from `BootInfo`, else halt.
+1. `serial::init` (COM1 logging); framebuffer from the hand-off
+   (`platform::handoff`, built from the bootloader's `BootInfo`), else halt.
    COM1 output goes through a 16 KiB ring (`serial/tx.rs`, P5): a write is
    queued whole, so no other writer's bytes land inside it and everything
    keeps the order it was queued in, and drained 16 bytes per line-status

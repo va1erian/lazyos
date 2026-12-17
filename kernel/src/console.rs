@@ -1,8 +1,8 @@
 //! Framebuffer text console rendering anti-aliased glyphs.
 
 use crate::font::{self, COVERAGE, GLYPHS};
+use crate::gfx::FrameBufferInfo;
 use crate::gfx::{Color, Framebuffer};
-use bootloader_api::info::FrameBufferInfo;
 use core::fmt;
 use spin::Mutex;
 

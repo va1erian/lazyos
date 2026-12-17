@@ -8,8 +8,8 @@
 //! everything the real fault paths handle (unmapped, read-only write, COW,
 //! supervisor pages, no-execute fetches).
 
-use super::*;
 use crate::arch::spurious_fault::is_spurious;
+use crate::tests::*;
 use x86_64::structures::idt::PageFaultErrorCode;
 
 const READ: PageFaultErrorCode = PageFaultErrorCode::USER_MODE;
@@ -155,7 +155,7 @@ fn classifier_soak() -> Result<(), String> {
     result
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "spurious_fault_classifies_by_page_tables",
         classifies_by_page_tables,

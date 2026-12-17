@@ -257,6 +257,7 @@ mod itimer_suite;
 mod keyboard_suite;
 mod label_suite;
 mod limits_suite;
+mod lines;
 mod linux_compat_suite;
 mod linux_suite;
 mod loader_suite;
@@ -296,9 +297,7 @@ mod smp_space_suite;
 mod smp_suite;
 mod smp_tlb_suite;
 mod spawn_suite;
-mod spurious_fault_suite;
 mod stats_suite;
-mod string_io_suite;
 mod suite;
 #[cfg(lazyos_dbgd)]
 mod sysinfo_klog_suite;
@@ -306,7 +305,6 @@ mod sysinfo_procmem_suite;
 mod sysinfo_suite;
 mod task_suite;
 mod timed_suite;
-mod timer_suite;
 mod topics_gate_suite;
 mod topics_suite;
 mod trace_suite;
@@ -331,7 +329,7 @@ pub fn run() -> ! {
     serial_println!("LazyOS: kernel test mode (LAZYOS_TESTS=1)");
     // Tests build address spaces and task frames, so load the GDT/IDT/PIT as a
     // normal boot does. Interrupts stay disabled and the scheduler never starts.
-    crate::arch::init();
+    crate::init_hardware();
 
     let (mut pass, mut fail) = (0usize, 0usize);
     // `LAZYOS_TEST_FILTER=inet cargo build` (or `tools/test/run.py` with the
@@ -386,5 +384,5 @@ fn debug_exit(success: bool) {
     let code: u32 = if success { 0x10 } else { 0x11 };
     // SAFETY: port 0xf4 is the isa-debug-exit device's register when present
     // and unclaimed otherwise; writing to it has no effect beyond ending the VM.
-    unsafe { crate::arch::io::outl(ISA_DEBUG_EXIT_PORT, code) };
+    unsafe { crate::platform::pio::outl(ISA_DEBUG_EXIT_PORT, code) };
 }

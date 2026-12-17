@@ -9,14 +9,14 @@
 use crate::mem::PhysAddr;
 use spin::Mutex;
 
-use crate::arch::io;
 use crate::ipc::handles::rights;
 use crate::ipc::shared_va::Allocator;
 use crate::mem::mmio;
+use crate::platform::pio;
 use crate::quota::{self, Resource};
 
 use super::claims::{Mapping, CLAIMS};
-use super::errno::{Errno, EBUSY, EDQUOT, EINVAL, ENOMEM, EPERM};
+use super::errno::{Errno, EBUSY, EDQUOT, EINVAL, ENOMEM, ENOSYS, EPERM};
 use super::pci::{self, COMMAND_BUS_MASTER, COMMAND_INTX_DISABLE, COMMAND_IO, COMMAND_MEMORY};
 use super::report::{self, reason};
 use super::resources::MAX_BARS;
@@ -221,6 +221,10 @@ pub fn pio(r: &Resolved, index: u64, offset: u64, packed: u64) -> Result<u64, Er
     if r.rights & rights::DEV_PIO == 0 {
         return Err(EPERM);
     }
+    // A machine without an I/O port space has no I/O BAR to reach.
+    if !pio::AVAILABLE {
+        return Err(ENOSYS);
+    }
     let request = decode_pio(packed)?;
     let index = u8::try_from(index).map_err(|_| EINVAL)?;
     let bar = r.info.resources.bar(index).ok_or(EINVAL)?;
@@ -245,19 +249,19 @@ pub fn pio(r: &Resolved, index: u64, offset: u64, packed: u64) -> Result<u64, Er
     // legacy and PCI-config ranges, and naturally aligned for `width`.
     unsafe {
         Ok(match (request.width, request.write) {
-            (1, false) => u64::from(io::inb(port)),
-            (2, false) => u64::from(io::inw(port)),
-            (_, false) => u64::from(io::inl(port)),
+            (1, false) => u64::from(pio::inb(port)),
+            (2, false) => u64::from(pio::inw(port)),
+            (_, false) => u64::from(pio::inl(port)),
             (1, true) => {
-                io::outb(port, request.value as u8);
+                pio::outb(port, request.value as u8);
                 0
             }
             (2, true) => {
-                io::outw(port, request.value as u16);
+                pio::outw(port, request.value as u16);
                 0
             }
             (_, true) => {
-                io::outl(port, request.value);
+                pio::outl(port, request.value);
                 0
             }
         })

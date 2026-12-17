@@ -130,13 +130,9 @@ pub fn past_and_wrap() -> Result<(), String> {
         task::ticks_to_ns(u64::MAX >> 2) == u64::MAX,
         "the power watchdog's clamp saturates"
     );
-    use crate::arch::event_timer::counts_for;
-    check!(counts_for(0, 62_500_000) == 1, "zero interval");
-    check!(
-        counts_for(1_000_000, 62_500_000) == 62_500,
-        "1 ms at 62.5 MHz"
-    );
-    check!(counts_for(u64::MAX, u64::MAX) == u32::MAX, "clamped");
+    // The PC's deadline timer converts in its own counts.
+    #[cfg(target_arch = "x86_64")]
+    crate::tests::x86::apic_tick::counts_for_rules()?;
     Ok(())
 }
 

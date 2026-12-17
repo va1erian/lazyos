@@ -147,8 +147,8 @@ pub fn table() -> &'static spin::Mutex<DeviceTable> {
 }
 
 /// The legacy lines PCI functions name in their Interrupt Line register
-/// (bit per line): `arch::irqchip` programs them as PCI INTx (level) unless
-/// the MADT says otherwise.
+/// (bit per line): the machine's interrupt controller programs them as PCI
+/// INTx (level) unless its firmware tables say otherwise.
 pub fn pci_intx_lines() -> u16 {
     let mut lines = 0u16;
     for info in TABLE.lock().iter() {

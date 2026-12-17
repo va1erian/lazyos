@@ -17,7 +17,7 @@
 //! shows up in every attempt.
 
 use super::*;
-use crate::arch::{irqchip, time};
+use crate::arch::{time, timer};
 use crate::latency::{irqoff, window};
 
 /// The latency bound the windows keep (`irqoff::REPORT_US`).
@@ -165,10 +165,10 @@ pub(in crate::tests) fn kernel_task_only() {
 /// windows armed and the PIT line unmasked, so poll points take real ticks.
 /// The maxima are reset first; windows are disarmed again afterwards.
 pub(in crate::tests) fn in_syscall<R>(nr: u64, f: impl FnOnce() -> R) -> (R, Latency) {
-    let saved_mask = irqchip::is_masked(0);
+    let saved_mask = timer::tick_held();
     irqoff::reset();
     window::arm();
-    irqchip::set_masked(0, false);
+    timer::set_tick_held(false);
     // A tick left pending by earlier tests belongs to them, not to `f`.
     time::resync();
     let missed = time::missed_ticks();
@@ -176,7 +176,7 @@ pub(in crate::tests) fn in_syscall<R>(nr: u64, f: impl FnOnce() -> R) -> (R, Lat
     irqoff::enter_native(nr);
     let result = f();
     irqoff::exit();
-    irqchip::set_masked(0, saved_mask);
+    timer::set_tick_held(saved_mask);
     window::disarm();
     // No scheduler runs in the suite to charge the window ticks: drop them,
     // or the next test's scheduler entry would book them to its task.
@@ -245,16 +245,16 @@ pub fn closed_outside_syscall() -> Result<(), String> {
     calibrated()?;
     kernel_task_only();
     irqoff::close();
-    let saved_mask = irqchip::is_masked(0);
+    let saved_mask = timer::tick_held();
     window::arm();
-    irqchip::set_masked(0, false);
+    timer::set_tick_held(false);
     let (opened, ticks) = (window::opened(), task::ticks());
     spin_us(25_000, window::poll_point);
     window::open();
     let outside = (window::opened() - opened, task::ticks() - ticks);
     let if_on = crate::arch::irq::enabled();
     window::disarm();
-    irqchip::set_masked(0, saved_mask);
+    timer::set_tick_held(saved_mask);
     check!(!if_on, "a poll point left interrupts on");
     check!(
         outside == (0, 0),

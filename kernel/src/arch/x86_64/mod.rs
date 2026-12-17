@@ -39,6 +39,7 @@ mod segs;
 pub mod smp;
 pub mod spurious_fault;
 pub mod string_io;
+pub mod tick_source;
 pub mod tick_timer;
 pub mod time;
 pub mod timer;
@@ -47,7 +48,8 @@ pub mod tls;
 pub mod trap;
 mod window_tick;
 
-/// Initialise interrupt hardware and load the IDT.
+/// Initialise interrupt hardware and load the IDT. The machine's devices
+/// come next (`platform::init`), then `cpu::report_clock`.
 pub fn init() {
     cpu::init();
     crate::serial_println!(
@@ -63,14 +65,4 @@ pub fn init() {
     gdt::init();
     idt::init_hardware();
     linux::init();
-    // Probe the controller first (`HW:I8042:PRESENT`/`ABSENT`); it enables
-    // the mouse when an auxiliary port answers. Only a controller that is
-    // there gets its bytes collected outside IRQ1/IRQ12 (`input::ps2`): a
-    // floating bus reads 0xFF forever.
-    crate::input::i8042::init();
-    if crate::input::i8042::present() {
-        crate::input::ps2::enable();
-    }
-    // After `init_hardware`: the TSC is calibrated by the tick's setup.
-    cpufreq::report_boot();
 }

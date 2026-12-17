@@ -346,7 +346,8 @@ pub fn service() {
     }
     super::wakeups::report(now);
     super::runwait::report(now, per_tick);
-    if let Some((mhz, c0, ms)) = crate::arch::cpufreq::interval() {
+    if let Some(clock) = crate::arch::cpu::clock_interval() {
+        let (mhz, c0, ms) = (clock.mhz, clock.busy_permille, clock.ms);
         line(format_args!(
             "PERF:clock:mhz={mhz} c0_permille={c0} ms={ms}
 "

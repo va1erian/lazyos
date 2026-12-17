@@ -29,6 +29,43 @@ pub fn local() -> &'static Cpu {
 pub fn id() -> u32 {
     local().index()
 }
+
+/// Print the CPU's clock diagnostic line once at boot, after the tick's
+/// setup calibrated the cycle counter (x86-64: `HW:CPU:CLOCK`, the effective
+/// frequency from APERF/MPERF, which reaches `dbgd`'s boot log on a PC with
+/// no serial port).
+pub fn report_clock() {
+    super::cpufreq::report_boot();
+}
+
+/// How this CPU ran since the previous call: its effective clock in MHz,
+/// the permille of the time it was not halted, and the interval in ms.
+/// `None` on the first call or where the CPU cannot say (x86-64: under a
+/// hypervisor, or without APERF/MPERF). `perf` reports it as `PERF:clock`.
+#[cfg_attr(not(lazyos_perf), allow(dead_code))]
+pub fn clock_interval() -> Option<ClockInterval> {
+    let (mhz, busy_permille, ms) = super::cpufreq::interval()?;
+    Some(ClockInterval {
+        mhz,
+        busy_permille,
+        ms,
+    })
+}
+
+/// One [`clock_interval`] reading.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(lazyos_perf), allow(dead_code))]
+pub struct ClockInterval {
+    pub mhz: u64,
+    pub busy_permille: u64,
+    pub ms: u64,
+}
+
+/// Whether the kernel runs under a hypervisor, which announces itself
+/// (x86-64: CPUID.1:ECX bit 31).
+pub fn under_hypervisor() -> bool {
+    core::arch::x86_64::__cpuid(1).ecx & (1 << 31) != 0
+}
 use core::arch::x86_64::{__cpuid, __cpuid_count};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr4, Cr4Flags};

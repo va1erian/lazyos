@@ -5,7 +5,7 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A5 (user ABI)**, with the fixes of a review of A0 to A5
+**Stage reached: A6 (machine)**, after the fixes of a review of A0 to A5
 (below, "Review of A0 to A5"). The x86-64 and PC code has a
 home, a lint counts what is still outside it, and the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source, the
@@ -16,7 +16,10 @@ set, the first frame of a task and the context switch are neutral
 interfaces (below). The Linux personality's handlers are neutral, and what
 x86-64 Linux has of its own (syscall numbers, two structure layouts, the
 signal frame, `arch_prctl`, the machine's name) is an ABI backend beside
-them; program loading has its own two entry points.
+them; program loading has its own two entry points. Since A6 the machine
+around the CPU is behind seams too: the interrupt controller, the timers,
+reset and power-off, port I/O, PCI configuration (with ECAM), the PAT and
+the boot loader's hand-off (below, "What A6 changed in behaviour").
 
 ## The seams so far
 
@@ -36,6 +39,13 @@ costs. Neutral code names only these, never the instruction or the
 | S6 address space | `mem::AddressSpace` (opaque, `Copy`: the root table with a generation in the bits below it; `root`, `generation`, `raw`, `from_raw`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError}`; the backend's `new_root`, `activate`, `flush`, `flush_all`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`; `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` is still a second, read-only walker of the active table from `CR3` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup), not built on `aspace` | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
 | S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the Linux gate `arch::linux::{syscall_context, set_syscall_context, syscall_user_sp, set_user_entry}`. Since the review: `enter_handler(pc, sp, ret, sig, rest)` takes the handler's return address (x86-64 ignores it: the restorer is already on the stack); the entry lock (`sync::entry`) takes whether a gate interrupted user mode, not a code segment; `arch::fault::Fault::delivery(pc)` maps an exception to the neutral `signal::deliver_exception(frame, sig, code, addr)`; `arch::trap::user_selectors()` and `arch::cpu::identity()` serve the ABI backend | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `linux_frame.rs` (the `syscall` frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp`; since the review `signal::Exception` and the `signal::UserContext` re-export |
 | S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `cpuinfo()`, `O_DIRECTORY`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `SIGRETURN_SP_OFFSET` (its byte offsets, `lf`, are re-exported to the suite only); the CPU's own psABI, which the native personality shares, is `arch::psabi` (`ELF_MACHINE`, `FOREIGN_ELF`, `RED_ZONE`, `STACK_ALIGN`, `CALL_BIAS`, `MIN_SIGSTACK`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi` | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `/proc/cpuinfo` from `arch::cpu::identity()`, `arch_prctl`; `arch/x86_64/psabi.rs`: `EM_X86_64`, the 128-byte red zone, 16-byte alignment with `rsp + 8` at entry, `MINSIGSTKSZ` 2048; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
+| S10 interrupt controller | `platform::irq::{LINES, RESERVED, set_masked, is_masked, masked_keeps_request, requested, spurious_lines}`, `unsafe {eoi, spurious, reserved}` for the handler; for MSI `MsiTarget`, `MsiMessage { address, data }`, `msi_target()`, `msi_message(target, vector)`, `msi_eoi()` | `arch::irqchip` (the 8259 or, by default, the I/O APIC, issue #616), `pic`, the local APIC's ID and EOI, the `0xFEE0_0000` message window | `arch::irqchip`, `ioapic`, `pic` and `lapic` in `dev/{intx,irq,msi,msi_hw,throttle}.rs`, `input/i8042.rs` and their suites; `msi_hw::enable`'s raw address |
+| Timer | `arch::timer::{program_deadline(next, now), deadline_available, stale_tick, set_local_tick, tick_held, set_tick_held}`, `unsafe end_of_tick` | `event_timer` (the APIC one-shot or TSC-deadline), `tick_source` (the PIT or APIC tick; the old `timer.rs`), the tick's line 0 at the interrupt controller | `arch::{event_timer, tick_timer, timer}` in `task/{sched,schedule,idle,irqwork}.rs`; suites that masked line 0 to hold the tick (`tests/lines.rs` now) |
+| Power | `platform::power::{off_plan() -> OffPlan, OffPlan::describe}`, `unsafe reset() -> !`, `unsafe power_off(OffPlan) -> !`; `platform::init()` | the 8042 reset line, then a triple fault; ACPI S5 from the FADT and `\_S5` (`acpi_sleep.rs`), then QEMU's fixed ports, then a halt; `init` probes the i8042 | `process/power.rs`'s port I/O, `lidt`/`int3` and its `#[path]` ACPI module; the i8042 probe at the end of `arch::x86_64::init` |
+| S11 port I/O | `platform::pio::{AVAILABLE, inb, outb, inw, outw, inl, outl, insw_bytes, Aborted}` | `arch::io`, `arch::string_io` | `arch::io` in ATA, legacy virtio, Bochs, the i8042 and PS/2, the 16550 and the device syscall's `pio` op |
+| S11 bus | `platform::bus::{cfg_read(address, offset: u16), cfg_write, extended, SPACE}` | mechanism 1 below 0x100 (`bus/mech1.rs`); ECAM for 0x100..0x1000 (`bus/ecam.rs`) from the MCFG `libs/acpi` now parses, one bus mapped uncached on first use | `dev/pci.rs`'s 0xCF8/0xCFC code |
+| S11 device memory | `mem::mmio::map_kernel(phys, len)` (uncached; the plan's `map_device`); `arch::aspace::{write_combine, is_write_combining, drop_stale_lines}`; `arch::cpu::under_hypervisor()` | `arch/x86_64/aspace/pat.rs`: PAT entry 7, `IA32_PAT`, `wbinvd`, the 4 KiB leaf walk from `CR3` | `mem/wc.rs`'s PAT, `wbinvd` and walk (it keeps `apply_policy`), `mmio::uncache_phys_map`'s `wbinvd` |
+| S12 boot hand-off | `kernel_main(platform::handoff::Handoff)`: `memory` (`MemoryMap::regions()` of `Region { start, end, usable }`), `framebuffer` (base and `gfx::FrameBufferInfo`), `firmware` (`Firmware::Acpi { rsdp }` or `None`), `boot_media`, `ramdisk`, `phys_offset`; `handoff::adopt_firmware` | `platform/pc/handoff.rs`: `bootloader_api`'s config, entry point and `BootInfo`; `detect_media` (UEFI or BIOS from the loader's region kinds) | `BootInfo` in `main.rs` and `mem/mod.rs`; `bootloader_api`'s types in `boot_media.rs`, `console.rs`, `gfx*`, `display/bochs.rs` |
 | S9 program image | `process::image::{validate(&impl Image) -> Headers, load(aspace, &impl Image, &Headers, reserved, uid, bias) -> Loaded}` | ELF64 through `elfhdr::read` and `loader::load_planned` (no x86 in either but `psabi::ELF_MACHINE` and its refusal message) | the loaders' direct `elfhdr::read`/`load_planned` calls (`load_segments`, the Linux loader and its interpreter) |
 
 `user_ptr.rs` keeps the policy (the range check, the resident check, the
@@ -72,8 +82,9 @@ What is not neutral yet, and why:
   100 Hz tick), not a separate `frequency()`: about 35 callers turn it into
   a spin bound, and every backend has a counter with a known rate.
 - `cpu::features()` of the plan is not there: the remaining `CPUID` users
-  are the x86 mechanism itself (`mem/wc.rs`'s PAT and `mem/mmio.rs`'s
-  physical width, A6), `arch::cpu::identity()` (what `/proc/cpuinfo` prints,
+  are the x86 mechanism itself (the PAT, in the backend since A6, and
+  `mem/mmio.rs`'s physical width, still neutral code: no stage owns it
+  yet), `arch::cpu::identity()` (what `/proc/cpuinfo` prints,
   for the ABI backend) and two x86-only tests. A neutral feature set comes
   when a neutral caller needs one.
 - The tick still goes to the window through a `#[no_mangle]` symbol the x86
@@ -85,16 +96,17 @@ What is not neutral yet, and why:
   `USER_TOP` would refuse every pointer into a shared buffer.
 - `phys_view` promises only allocator frames. The PC code also reads
   firmware tables and device registers through it (`platform/pc/acpi_tables`,
-  `refclock`, `arch/x86_64/lapic`, the AP trampoline), and so does one
-  neutral file, `process/power_acpi.rs` (the ACPI sleep registers): those go
-  to `mem::map_device` with the machine seams (A6).
-- Three walkers of the *kernel* half still read `CR3` and index entries by
-  hand: `block::virt_to_phys` (a driver's buffer address for DMA),
-  `mem/wc.rs` (the PAT retyping of the framebuffer) and `mem/fbwindow.rs`
-  (choosing its window and rewriting a leaf with `aspace::entry::encode`,
-  counted by the lint's `backend` rule). They are the machine's mappings,
-  not a program's, and go behind `mem::map_device` and the DMA interface
-  with the machine seams (A6).
+  `refclock`, `arch/x86_64/lapic`, the AP trampoline, and since A6 the
+  ACPI sleep registers in `platform/pc/acpi_sleep.rs`). All of that is
+  backend code now; A6 did not give it a separate device mapping.
+- Walkers of the *kernel* half: the PAT's walk is in the backend since A6
+  (`arch::aspace::pat::leaf_4k`). It is not a seam: `mem/fbwindow.rs`
+  calls it through `arch::aspace::leaf_4k` and gets a raw page-table entry
+  pointer back, which the lint does not count (`aspace` is a seam module).
+  Still neutral as well: `block::virt_to_phys` (a driver's buffer address
+  for DMA) and `fbwindow.rs`'s leaf rewrite with `aspace::entry::encode`
+  (counted by the lint's `backend` rule). A6 did not build the DMA interface; no stage of the plan
+  names it yet.
 - `USER_PML4_ENTRIES` and `SHARED_WINDOW_INDEX` are still re-exported for
   `uspace.rs` and `accounting.rs`, which turn them into the private window's
   end (`<< 39`). A backend with another tree shape names those ends itself;
@@ -106,7 +118,7 @@ What is not neutral yet, and why:
 - The `page` hits left in `libs/` are device granules, not the CPU's page:
   NVMe and AHCI PRP and buffer pages, virtio's 4 KiB queue unit, NIC and
   Wi-Fi ring sizes, `membook`'s frame (asserted equal to `PAGE_SIZE`). They
-  are counted until the DMA interface of A6 names them.
+  are counted until a DMA interface names them (not built in A6).
 
 - The user-ABI backend lives in `process/linux/abi/`, not a crate-level
   `abi/`: the plan names it there, and every handler its table calls is
@@ -175,7 +187,17 @@ range's edges (`USER_TOP - 1`, `USER_TOP`, the last shared byte,
 `USER_END`, the non-canonical hole, the kernel), the real validator
 (`access_range`) refusing mapped kernel memory and ranges that cross
 `USER_END`, a `phys_view` round trip and a soak of 100,000 frames written
-and read through it with the allocator's live count unchanged. Run it with
+and read through it with the allocator's live count unchanged. A6 added
+the timer (holding the tick stops `task::ticks()`, disarming the deadline
+timer does not, a soak of hold and release), the interrupt controller (a
+mask reads back on every quiet line, lines past the controller ignore
+writes, one message per vector, 100,000 mask writes) and PCI configuration
+(each function's identity dword, reads and writes past the 4 KiB space,
+the extended space, 100,000 reads); on the PC the table also runs the ECAM
+comparison of `tests::x86::pci_ecam`; and power (the off plan is one line
+and the same on 200 resolutions). Port I/O and the boot hand-off have no
+contract case: the driver suites drive every `pio` call, and the boot itself,
+the `boot_media` cases and the USB stick harness drive the hand-off. Run it with
 `LAZYOS_TEST_FILTER=arch_ python tools/test/run.py --accel none`.
 
 A3 added the address space's cases (`arch_contract/aspace*.rs`): the
@@ -238,7 +260,7 @@ lines to the kernel's stub and to `raw.rs`.
 |---|---|---|
 | `kernel/src/arch/x86_64/` | The CPU: descriptor tables, exceptions and interrupt stubs, the local APIC and I/O APIC, the tick and deadline timers, TSC clock, per-CPU state, SMP bring-up, the Linux `syscall` gate, port I/O, the psABI (`psabi`) and `CPUID`'s identity | `crate::arch::<module>` |
 | `kernel/src/process/linux/abi/x86_64/` | x86-64 Linux: the syscall table and names, `struct stat`, `epoll_event`, `O_DIRECTORY`, the signal frame and its FP image, `arch_prctl`, the machine name and `/proc/cpuinfo`; the CPU's ABI, not its instructions (the lint holds it to that) | `crate::process::linux::abi::<item>` |
-| `kernel/src/platform/pc/` | The board: the 8259 (`pic`), the 8254 as boot evidence (`pit`), the CMOS clock (`rtc`), the lock-free 16550 writer (`raw_serial`), the ACPI tables (`acpi_tables`), the ACPI PM timer and HPET (`refclock`) | `crate::platform::<module>` |
+| `kernel/src/platform/pc/` | The board: the seams `irq`, `pio`, `bus` (mechanism 1 and ECAM), `power` (with `acpi_sleep`), `handoff` (the bootloader) and `init`; behind them the 8259 (`pic`), the 8254 as boot evidence (`pit`), the CMOS clock (`rtc`), the lock-free 16550 writer (`raw_serial`), the ACPI tables (`acpi_tables`), the ACPI PM timer and HPET (`refclock`) | `crate::platform::<module>` |
 
 `kernel/src/arch/mod.rs` and `kernel/src/platform/mod.rs` are facades: each
 builds one backend, chosen by `cfg(target_arch)`, and re-exports its modules.
@@ -254,13 +276,15 @@ under `arch/x86_64/` although they are the PC's: the I/O APIC routing in
 `irqchip` and `ioapic` (it reads the MADT), the channel-2 TSC calibration
 in `time::calibrate` (its own 10 ms PIT window, not
 `platform::pit::count_window`'s 50 ms one, so sharing it would change the
-calibration), and port I/O itself (`io`, `string_io`), which drivers all
-over the kernel call. A1 gave S2 and S3 their interfaces without moving
-these; they move with S10 and S11 in A6. The dependency also runs the other
-way: `platform/pc/pic.rs` calls `arch::timer` and `arch::time`, because
+calibration), and port I/O itself (`io`, `string_io`). A6 put seams in
+front of them (`platform::irq`, `platform::pio`) rather than moving them:
+neutral code no longer names them, and moving the files is churn with no
+change in what neutral code sees. The dependency also runs the other way:
+`platform/pc/pic.rs` calls `arch::tick_source` and `arch::time`, because
 masking line 0 masks the APIC timer when that is the tick, and `pit.rs`
-uses `arch::timer_cal` and port I/O. S10 (the interrupt controller) is what
-untangles the first.
+uses `arch::timer_cal` and port I/O; that is backend calling backend, and
+the timer seam names the tick's hold (`tick_held`) so neutral code never
+says "line 0".
 
 ## The lint
 
@@ -345,6 +369,19 @@ the suite's):
 | `pagewalk` | 4 | none | A7 (on the `aspace` walk) |
 | `fault`, `fault_report`, `fault_storm`, `spurious_fault`, `probe` | 2, 1, 1, 1, 2 | none | the stage that moves their suites to `tests/x86_64/` (A6 for `spurious_fault_suite`), or A8 with the exception classes |
 
+**After A6** the lint counts 429 leaks in 212 files, 60 of them `facade`
+hits (from 538 and 151 at the review). The seams added are
+`timer` in `arch` and `irq`, `pio`, `bus`, `power`, `handoff` in
+`platform`. What is left, all outside A6:
+
+| Module | Hits | Neutral users outside the suite | Stage |
+|---|---|---|---|
+| `smp`, `percpu`, `nmi`, `gdt`, `lapic` | 22, 3, 7, 3, 9 | `main.rs`, `mem/{mod,tlb,uspace}.rs`, `fs/bootcfg.rs`, `sync/{ticket,entry/imp}.rs`, `task/{idle,kick,diag}.rs` | A7 (S13 CPUs, IPIs, per-CPU state) |
+| `linux` | 10 | `process/linux/{procctl,sig}.rs`, `task/signal/deliver.rs`, `task/{spawn,harness_frames}.rs` | A7 (`arch::trap::syscall`) |
+| `pagewalk` | 4 | none | A7 (on the `aspace` walk) |
+| `acpi_tables` | 1 | none (`smp_suite` reads the MADT's CPU count) | A7, with the SMP suites |
+| `fault`, `fault_report`, `fault_storm`, `probe` | 1, 1, 1, 2 | none | WA1 or A8 (their suites: `fault_suite`, `mem_suite/fault_storm`, `smp_*`) |
+
 
 And by where they are:
 
@@ -352,11 +389,11 @@ And by where they are:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | 180 | 60 | 157 | 57 | 135 | 55 | Each stage, with the code it tests |
 | `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | 54 | 3 | 33 | 1 | 33 | 1 | A8 (the native signal frame in `frames.rs`, with the native ABI's per-CPU part); A5 moved the Linux frame |
-| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | 4 | 1 | A6 (`power.rs`'s triple-fault reset: the `lidt` of an empty IDT and the `int3`, through the `x86_64` crate and `asm!`; its port I/O goes through `arch::io`, which only the review's `facade` rule counts); A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`) |
-| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | 13 | 10 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
+| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | 4 | 1 | A6 moved `power.rs`'s triple-fault reset and port I/O to `platform::power`; A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`); what is left is A7's `linux` |
+| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | 13 | 10 | 13 | 10 | A6 moved the drivers' port I/O and the PAT; DMA addresses (`block::virt_to_phys`) wait for a DMA interface no stage names yet |
 | `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
-| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | 87 | 50 | 87 | 50 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
-| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | 12 | 4 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | 87 | 50 | 87 | 50 | device and DMA page sizes: a DMA interface no stage names yet (not A6); A8 (`lazyos-sys` raw calls) |
+| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | 12 | 4 | 12 | 4 | A6 moved `wc.rs`'s PAT; `mmio.rs`'s physical width, `fbwindow.rs` and `EFER` at boot: no stage named yet |
 | `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
 
 The lint cannot see a page size spelled another way, a `u64` that is really
@@ -377,9 +414,9 @@ moves the suite.
 | Suite | Tests | Stage |
 |---|---|---|
 | `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | moved in A4 |
-| `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | A3, A6 |
+| `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | moved in A6 |
 | `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite`, `smp_space_suite` | Per-CPU areas, AP bring-up, IPIs, shootdown | A7 |
-| `timer_suite`, `deadline_suite` (the APIC files) | PIT probe and window, APIC tick and TSC-deadline | A6 (A1 removed their lint hits; they still drive `arch::lapic` and `arch::timer`, which get their interface with the interrupt controller) |
+| `timer_suite` (whole), `deadline_suite`'s `apic_tick.rs` and its `deadline_event_timer_boot` case, `dev_suite/irq_ioapic.rs`, the RTC register cases of `wallclock_suite` (`x86_64/rtc_decode.rs`), `boot_media_suite`'s cases (the loader's region kinds), `power_suite`'s ACPI plan cases (`x86_64/power_acpi.rs`), and the new ECAM comparison (`x86_64/pci_ecam.rs`) | PIT probe and window, APIC tick and TSC-deadline, I/O APIC routing, CMOS registers, `bootloader_api` maps, the FADT's S5 plan, mechanism 1 against ECAM | moved in A6; all but `timer_suite`, `string_io_suite` and `spurious_fault_suite` (listed in `suite.rs` under `cfg(target_arch)`) still run from their neutral suite's table, same names and order |
 | `task_suite/{fpu_state,avx_state}` (moved in A4), `signal_suite/{fpstate,xstate}` (moved in A5, as `x86_64/signal_{fpstate,xstate}.rs`, still run from `signal_suite`'s table) | `FXSAVE` and `XSAVE` images | moved |
 
 **Neutral once rewritten on a seam**: they assert behaviour every backend
@@ -643,6 +680,100 @@ import path changed). What differs in the code:
 - `time::calibrate` was left as it is: it times 11,932 PIT counts (about
   10 ms), `platform::pit::count_window` 50 ms, so calling that would change
   the calibration and the boot time.
+
+## What A6 changed in behaviour
+
+Nothing is meant to: every boot line the PC and q35 desktops print
+(`HW:`, `timer:`, `irqchip:`, `BOOT:MEDIA`, the framebuffer and memory
+lines) is the same as on `main` but for calibration numbers, and the
+hot-path calls are `#[inline(always)]` delegates (no out-of-line
+`platform::pc::{pio, bus}` or `arch::x86_64::timer` symbol in the kernel).
+What differs in the code:
+
+- **Timer.** `arch::timer` is what `task/*` calls: `program_deadline`,
+  `deadline_available`, `end_of_tick`, `stale_tick`, `set_local_tick`,
+  `tick_held` and `set_tick_held`. The old `arch/x86_64/timer.rs` (the tick
+  source choice) is `tick_source.rs`, and its `tick_masked` and
+  `set_tick_masked` are `apic_tick_masked` and `set_apic_tick_masked`: those
+  touch only the local APIC timer's LVT mask, which `pic.rs` and
+  `irqchip.rs` keep in step with line 0. The seam's `tick_held` is the
+  other thing, what neutral code means by "the tick is held": on the PC
+  line 0 at the interrupt controller, which holds whichever source ticks.
+  The suites that masked line 0 by number use `tests/lines.rs` (`Quiet`,
+  `with_tick`), which masks every line of the controller and holds or
+  releases the tick through the seam.
+- **Interrupt controller (S10).** `dev/irq.rs` asks `platform::irq` whether
+  an interrupt is spurious or on a reserved line, `dev/msi.rs` composes the
+  message through `msi_target` and `msi_message` (the same `0xFEE0_0000 |
+  id << 12` and vector, written in the same order by `msi_hw::enable`).
+  `spurious_lines()` is new, for the suite: `dev_irq_spurious_7_and_15`
+  drives whatever lines it names (7 and 15 on the 8259, none on the I/O
+  APIC, where its INFO line now says so in neutral words).
+- **Power.** `process/power.rs` keeps the policy and the log lines and calls
+  `platform::power::reset` and `power_off`, which do what it did (the 8042
+  pulse, the settle, the triple fault; the S5 plan, its writes, the fixed
+  ports, the halt). The i8042 probe left `arch::x86_64::init` for
+  `platform::init`, and `HW:CPU:CLOCK` followed it as
+  `arch::cpu::report_clock`, so the log keeps its order; `main.rs`'s
+  `init_hardware` runs the three for the boot and for the test kernel
+  (which called `arch::init` alone and would have lost the probe). A guest
+  powered off by `shutdown` and reset by LazyShell's Restart ends its QEMU
+  (`tools/shutdown/run.py`, and a QEMU without `-no-shutdown` exiting by
+  itself).
+- **Port I/O (S11).** The drivers' `in`/`out` are the same instructions
+  through `platform::pio`. The device syscall's `pio` op keeps its range
+  checks, unchanged and ahead of the access, and returns `-ENOSYS` first on
+  a machine whose `pio::AVAILABLE` is false (a constant: on the PC the test
+  folds away).
+- **PCI configuration (S11).** `dev::pci::read32`/`write32` take a `u8`
+  offset and call `platform::bus` with it, so every existing access is
+  mechanism 1 exactly as before (the ECAM branch folds away; the kernel has
+  no `bus::` symbol). The ECAM decision: mechanism 1 stays the path for the
+  first 256 bytes, because it is what every boot has used on every machine
+  LazyOS has met, and ECAM is reached only for the extended space
+  (0x100..0x1000), which nothing in the kernel reads yet. That keeps the
+  interface honest (an arm64 board implements both halves with ECAM)
+  without changing a single existing access. Its windows come from the
+  MCFG, which `libs/acpi` now parses (hostile-input checks, host tests on
+  QEMU's q35 dumps and on bad tables, fuzz invariants); one bus's 1 MiB is
+  mapped uncached through `mmio::map_kernel` the first time one of its
+  functions is reached, so the boot maps nothing. A read past 0x1000 or
+  without a window is all ones, a write there is dropped. On q35 the
+  comparison test reads 9 functions' 576 dwords through both mechanisms.
+- **Device memory (S11).** The PAT code (`IA32_PAT`, `wbinvd`, the 4 KiB
+  leaf walk from `CR3`) moved verbatim from `mem/wc.rs` to
+  `arch/x86_64/aspace/pat.rs`, in the same order with the same reasons;
+  `mem/wc.rs` keeps `apply_policy`, the hypervisor test is
+  `arch::cpu::under_hypervisor`, and APs install the WC entry through
+  `aspace::pat::this_cpu`. `mmio::uncache_phys_map` calls
+  `aspace::drop_stale_lines` (`wbinvd`) after its shootdown, as it did.
+  `mmio::map_kernel` is the uncached device mapping the plan calls
+  `map_device`; no second function was added beside it.
+- **Boot hand-off (S12).** The bootloader's config and `entry_point!`
+  moved to `platform/pc/handoff.rs`, which builds the `Handoff` before
+  `kernel_main` runs (it only reads the loader's structure). The RSDP
+  reaches `acpi_tables` through `handoff::adopt_firmware` at the point
+  `main.rs` set it before. The UEFI/BIOS reading of the memory map is the
+  hand-off's `detect_media`; `boot_media` keeps the verdict and its line.
+  `gfx::FrameBufferInfo` and `PixelFormat` are the kernel's own copies of
+  the loader's (the same fields); a pixel format a later loader adds is
+  drawn as RGB, which is what the `_` arms always did with it. Only
+  `platform/pc` names `bootloader_api` now. Checked with the USB stick
+  boot under OVMF (`tools/boot/run.py`: UEFI, the ramdisk root, a 2048x2048
+  BGR framebuffer).
+- **Perf.** `perf` reads `PERF:clock` through `arch::cpu::clock_interval()`
+  (a `ClockInterval`), the same numbers.
+- **Suites.** Moved under `tests/x86_64/` (above, "The test tree"); the
+  names and the order are unchanged.
+
+What A6 leaves for later: the per-CPU state, IPIs and the local APIC's
+other users, the Linux gate's frame, `pagewalk` and the SMP suites (A7);
+the DMA interface (`block::virt_to_phys`, `fbwindow.rs`'s leaf rewrite through the raw pointer `aspace::leaf_4k` hands it, and
+the device page sizes in `libs/`), which no stage names yet; `mmio.rs`'s
+physical-width `CPUID` and `mem::init`'s `EFER.NXE` write (the lint's
+`corearch` and `crate` hits in `mem/`, no stage named); and the UART
+tests (`dev_suite/irq_prompt.rs`, `preempt_wake_suite/irq_latency.rs`),
+which still unmask the 8259's lines 0 and 2 by number around COM1.
 
 ## Perf baseline
 

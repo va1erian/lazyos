@@ -6,9 +6,9 @@ use super::queue::{MAX_QUEUE, QUEUE_BYTES};
 use super::regs::Regs;
 use super::ring::{Ring, AVAIL_NO_INTERRUPT, MAX_INFLIGHT};
 use super::{Slot, State, NAMES, SLOTS};
-use crate::arch::io::{inb, inl, inw, outb, outl, outw};
 use crate::block::BlockDevice;
 use crate::dev::pci;
+use crate::platform::pio::{inb, inl, inw, outb, outl, outw};
 use x86_64::VirtAddr;
 
 // Legacy virtio PCI register offsets from the I/O BAR.
@@ -32,7 +32,7 @@ pub(super) const MAX_CHAIN: usize = super::plan::MAX_PIECES + 2;
 // The virtio legacy I/O window is plain memory-mapped-as-ports register
 // space: every offset is documented (virtio 0.9.5 spec) as either a status
 // register (safe to read repeatedly) or a control register this driver
-// writes in the documented order, so the raw `arch::io` ops apply directly.
+// writes in the documented order, so the raw `platform::pio` ops apply directly.
 
 fn out8(port: u16, value: u8) {
     // Safety: see the module note above.

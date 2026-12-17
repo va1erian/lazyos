@@ -68,13 +68,13 @@ impl Uart for Com1 {
     fn read(&mut self, register: u16) -> u8 {
         // SAFETY: reading a COM1 register (line status, scratch) has no side
         // effect; nothing is read from the receive buffer here.
-        unsafe { crate::arch::io::inb(COM1 + register) }
+        unsafe { crate::platform::pio::inb(COM1 + register) }
     }
 
     fn write(&mut self, register: u16, value: u8) {
         // SAFETY: the probe only writes the scratch register, which exists
         // for software and changes nothing about the line.
-        unsafe { crate::arch::io::outb(COM1 + register, value) };
+        unsafe { crate::platform::pio::outb(COM1 + register, value) };
     }
 }
 

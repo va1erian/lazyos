@@ -177,7 +177,7 @@ extern "C" fn ap_entry() -> ! {
             area.index()
         );
     }
-    mem::wc::pat_this_cpu();
+    crate::arch::aspace::pat::this_cpu();
     crate::arch::cpu::init();
     crate::arch::linux::init();
     lapic::init_ap_local();

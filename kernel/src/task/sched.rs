@@ -287,7 +287,7 @@ pub(super) fn expire_deadlines(tasks: &mut [Option<Task>; MAX_TASKS], now: u64) 
         // A deferral is armed below, with every other deadline.
         super::preempt::note_wake(tasks, slot, cur);
     }
-    crate::arch::event_timer::program(next_event(timers.peek()), now);
+    crate::arch::timer::program_deadline(next_event(timers.peek()), now);
 }
 
 /// Re-arm the deadline timer after a wake deferred a preemption (P6.2). Call
@@ -295,15 +295,15 @@ pub(super) fn expire_deadlines(tasks: &mut [Option<Task>; MAX_TASKS], now: u64) 
 pub(super) fn rearm_event_timer() {
     let timers = super::timerq::TIMERS.lock();
     let now = crate::arch::time::monotonic_ns();
-    crate::arch::event_timer::program(next_event(timers.peek()), now);
+    crate::arch::timer::program_deadline(next_event(timers.peek()), now);
 }
 
 /// The deadline the one-shot timer must fire for, given the queue's earliest
 /// entry: only one inside the current tick period. A later deadline (tick
 /// deadlines included, which pass exactly when `TICKS` reaches them) is left
 /// to the tick that begins its period, which re-arms the timer; nothing
-/// earlier is queued. See `arch::event_timer` for why it must not be armed
-/// sooner.
+/// earlier is queued. See `arch::event_timer` (the x86-64 deadline timer)
+/// for why it must not be armed sooner.
 ///
 /// A preemption deferred to the end of a minimum slice (`preempt::defer`)
 /// counts as a deadline too.

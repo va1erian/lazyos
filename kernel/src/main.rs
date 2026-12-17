@@ -62,32 +62,27 @@ mod tty;
 mod user_ptr;
 mod wallclock;
 
-use bootloader_api::config::{BootloaderConfig, Mapping};
-use bootloader_api::{entry_point, info::Optional, BootInfo};
 use core::panic::PanicInfo;
 
 // The boot profile's spawn helpers (moved to `boot_spawn.rs`; the spawn list
 // itself stays in `kernel_main`, where the order is the boot's contract).
 use boot_spawn::*;
 
-/// Request a full physical-memory mapping so the kernel can manage page tables,
-/// and keep every bootloader mapping (kernel image, boot stack, boot info,
-/// framebuffer, physical map) in the kernel half below the heap, so the whole
-/// lower half below the shared-buffer window is user address space
-/// (`mem::layout`).
-const CONFIG: BootloaderConfig = {
-    let mut config = BootloaderConfig::new_default();
-    config.mappings.physical_memory = Some(Mapping::Dynamic);
-    config.mappings.dynamic_range_start = Some(mem::BOOT_DYNAMIC_START);
-    config.mappings.dynamic_range_end = Some(mem::BOOT_DYNAMIC_END);
-    config
-};
-
-entry_point!(kernel_main, config = &CONFIG);
+/// Descriptor tables, interrupts and the interrupt controller
+/// (`arch::init`), then the machine's own devices (`platform::init`; on the
+/// PC the i8042 and the PS/2 mouse), then the CPU's clock line (after the
+/// tick's setup calibrated the counter). A normal boot and the test kernel
+/// both start here.
+pub(crate) fn init_hardware() {
+    arch::init();
+    platform::init();
+    arch::cpu::report_clock();
+}
 
 // In test builds `tests::run()` diverges before the normal boot path.
 #[cfg_attr(lazyos_tests, allow(unreachable_code))]
-fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
+/// The kernel, from the machine's loader (`platform::handoff`).
+pub(crate) fn kernel_main(handoff: platform::handoff::Handoff) -> ! {
     // No IDT until `arch::init`: an interrupt taken now triple-faults (found on
     // the retired AMD NUC: docs/compat/hardware.md).
     crate::arch::irq::disable();
@@ -103,16 +98,11 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     serial_println!("LazyOS: kernel entered");
     boot_phase!("kernel_entered");
 
-    let (base, info) = match &mut boot_info.framebuffer {
-        Optional::Some(framebuffer) => {
-            let base = framebuffer.buffer_mut().as_mut_ptr() as usize;
-            (base, framebuffer.info())
-        }
-        Optional::None => {
-            serial_println!("LazyOS: no framebuffer; halting");
-            halt();
-        }
+    let Some(framebuffer) = &handoff.framebuffer else {
+        serial_println!("LazyOS: no framebuffer; halting");
+        halt();
     };
+    let (base, info) = (framebuffer.base, framebuffer.info);
 
     // Firmware geometry is input: clamp it before anything sizes from it.
     let info = gfx::sanitize(info);
@@ -129,19 +119,17 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     display::init(info.width, info.height, info.stride, info.bytes_per_pixel);
 
     boot_phase!("console_ready");
-    // `mem::init` keeps the boot info borrowed, so read the ramdisk hand-off
-    // and the firmware type (`BOOT:MEDIA:<uefi|bios>`) first.
-    let (ramdisk_addr, ramdisk_len) = (boot_info.ramdisk_addr, boot_info.ramdisk_len);
-    // The ACPI tables (read by `arch::init`'s tick selection) start at the RSDP.
-    platform::acpi_tables::set_rsdp(boot_info.rsdp_addr.into_option());
-    boot_media::record(&boot_info.memory_regions);
-    mem::init(boot_info);
+    // The firmware's tables (read by `arch::init`'s tick selection) and the
+    // firmware type (`BOOT:MEDIA:<uefi|bios>`), then memory.
+    platform::handoff::adopt_firmware(handoff.firmware);
+    boot_media::record(handoff.boot_media);
+    mem::init(&handoff);
     // Machine-derived limits, before anything sizes itself from one;
     // `lazyos.cfg` can override them once the boot volume is mounted.
     limits::init_for_machine(mem::usable_ram(), display::screen_bytes());
     boot_phase!("mem_ready");
     // Firmware usually leaves the framebuffer uncached: make it write-combining
-    // (bare metal only, see `mem::wc::under_hypervisor`).
+    // (bare metal only, see `mem::wc::apply_policy`).
     if let Some((fb_base, fb_len)) = console::framebuffer_span() {
         mem::wc::apply_policy(fb_base, fb_len);
     }
@@ -163,10 +151,10 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     // partitions as `ram0p<n>`; when it is there, `fs::init` looks for the
     // boot volume and the root on it first (the USB stick's RAM root,
     // docs/usb-stick.md), so a disk carrying the same volume cannot win.
-    if let Optional::Some(addr) = ramdisk_addr {
+    if let Some(ramdisk) = handoff.ramdisk {
         block::init();
-        if block::mem::register_ramdisk(addr, ramdisk_len) {
-            serial_println!("block: ramdisk registered ({} bytes)", ramdisk_len);
+        if block::mem::register_ramdisk(ramdisk.addr, ramdisk.len) {
+            serial_println!("block: ramdisk registered ({} bytes)", ramdisk.len);
         }
     }
 
@@ -178,8 +166,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
     boot_phase!("fs_ready");
     limits::describe();
-    // Descriptor tables, interrupts (PIC/PIT), and the PS/2 mouse.
-    arch::init();
+    init_hardware();
     // The APs (S8.2): a no-op and one serial line when the answer is 1.
     arch::smp::init();
     boot_phase!("arch_ready");

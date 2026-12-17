@@ -1,7 +1,7 @@
 //! The 8254 PIT as boot-time evidence: does channel 0 count, does its IRQ0
 //! reach the 8259, and a channel-2 window to time another counter against.
 //! Programming channel 0 as the 100 Hz tick is `pic::init`'s; choosing the
-//! tick source is `arch::timer`'s.
+//! tick source is `arch::tick_source`'s.
 
 use super::pic;
 use super::refclock::{RefClock, Stopwatch};

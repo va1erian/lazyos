@@ -57,7 +57,7 @@ fn within(value: u64, expected: u64) -> bool {
 }
 
 fn source() -> &'static str {
-    timer::info().map_or("?", |i| if i.lapic { "lapic" } else { "pit" })
+    tick_source::info().map_or("?", |i| if i.lapic { "lapic" } else { "pit" })
 }
 
 /// Over four RTC seconds the tick advances 400 within tolerance.

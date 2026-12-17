@@ -3,7 +3,7 @@ name = "acpi"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Hostile-input ACPI table walker (RSDP, XSDT/RSDT, FADT, MADT, HPET) for the LazyOS kernel"
+description = "Hostile-input ACPI table walker (RSDP, XSDT/RSDT, FADT, MADT, HPET, MCFG) for the LazyOS kernel"
 license = "GPL-3.0-or-later"
 
 [lib]

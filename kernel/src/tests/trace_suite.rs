@@ -296,7 +296,8 @@ fn kernel_only() {
 /// preempted by the tick: every line arrives whole, and the serial lock is
 /// free afterwards.
 fn racing_threads_never_tear_a_line() -> Result<(), String> {
-    use crate::arch::{irqchip, time};
+    use crate::arch::time;
+    use crate::platform::irq as chip;
     if !trace::ENABLED {
         return Ok(());
     }
@@ -313,9 +314,9 @@ fn racing_threads_never_tear_a_line() -> Result<(), String> {
                 .map_err(|e| format!("spawn: {e}"))?;
         slots.push(slot);
     }
-    let saved: [bool; 16] = core::array::from_fn(|l| irqchip::is_masked(l as u8));
+    let saved: [bool; 16] = core::array::from_fn(|l| chip::is_masked(l as u8));
     for line in 0..16u8 {
-        irqchip::set_masked(line, line != 0);
+        chip::set_masked(line, line != 0);
     }
     let start = time::monotonic_ns();
     crate::arch::irq::enable();
@@ -329,7 +330,7 @@ fn racing_threads_never_tear_a_line() -> Result<(), String> {
     }
     crate::arch::irq::disable();
     for (line, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(line as u8, masked);
+        chip::set_masked(line as u8, masked);
     }
     capture::clear();
     trace::reset_for_test();

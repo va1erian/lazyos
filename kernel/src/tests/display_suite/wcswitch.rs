@@ -1,6 +1,6 @@
 //! A framebuffer set up by a mode switch can be write-combining
 //! (`mem::fbwindow`): it is mapped with 4 KiB leaves of its own, not through
-//! the physical-memory map's large pages, which `wc::map_write_combining`
+//! the physical-memory map's large pages, which `arch::aspace::write_combine`
 //! refuses. The boot applies WC only on bare metal (`wc::apply_policy`), so
 //! the test retypes the window itself, as `firmware_suite` does for the boot
 //! framebuffer, and checks pixels still read back.
@@ -47,7 +47,7 @@ pub fn mode_switch_write_combining() -> Result<(), String> {
                 boot.0
             );
             let pages = len.div_ceil(4096);
-            let mapped = crate::mem::wc::map_write_combining(base, len)
+            let mapped = crate::arch::aspace::write_combine(base, len)
                 .map_err(|reason| format!("round {round}: {reason}"))?;
             check!(
                 mapped == pages,
@@ -55,7 +55,7 @@ pub fn mode_switch_write_combining() -> Result<(), String> {
             );
             for page in [0, pages / 2, pages - 1] {
                 check!(
-                    crate::mem::wc::is_write_combining(base + page * 4096),
+                    crate::arch::aspace::is_write_combining(base + page * 4096),
                     "round {round}: page {page} of {pages} is not write-combining"
                 );
             }

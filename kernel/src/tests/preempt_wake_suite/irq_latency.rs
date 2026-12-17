@@ -10,9 +10,9 @@
 //! tick); now the interrupt return hands it the CPU at once.
 
 use super::*;
-use crate::arch::io::{inb, outb};
-use crate::arch::irqchip;
 use crate::dev::irq;
+use crate::platform::irq as chip;
+use crate::platform::pio::{inb, outb};
 
 const COM1: u16 = 0x3F8;
 const IER: u16 = COM1 + 1;
@@ -67,13 +67,13 @@ extern "C" fn waiter() -> ! {
 
 /// Run `body` with only the timer, the cascade and `LINE` unmasked.
 fn with_lines<T>(body: impl FnOnce() -> T) -> T {
-    let saved: [bool; 16] = core::array::from_fn(|line| irqchip::is_masked(line as u8));
+    let saved: [bool; 16] = core::array::from_fn(|line| chip::is_masked(line as u8));
     for line in 0..16u8 {
-        irqchip::set_masked(line, !matches!(line, 0 | 2));
+        chip::set_masked(line, !matches!(line, 0 | 2));
     }
     let out = body();
     for (line, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(line as u8, masked);
+        chip::set_masked(line as u8, masked);
     }
     out
 }

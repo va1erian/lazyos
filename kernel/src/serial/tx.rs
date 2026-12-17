@@ -28,7 +28,7 @@
 //! `drained` counts the bytes sent, so a writer can tell when its own last
 //! byte has gone without asking for an empty ring.
 
-use crate::arch::io::{inb, outb};
+use crate::platform::pio::{inb, outb};
 
 /// Bytes the ring holds.
 const RING: usize = 16 * 1024;

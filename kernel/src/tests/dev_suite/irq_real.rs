@@ -74,7 +74,7 @@ impl Route {
     /// The interrupt is pending at the controller (interrupts off).
     fn requested(self) -> bool {
         match self {
-            Route::Line(line) => irqchip::requested(line),
+            Route::Line(line) => chip::requested(line),
             Route::Vector(index) => crate::arch::lapic::requested(crate::dev::msi::vector(index)),
         }
     }
@@ -192,16 +192,16 @@ fn drive(
 
     // Let the real interrupt through, with everything else masked.
     let quiet = [0u8, 1, 12];
-    let saved = quiet.map(irqchip::is_masked);
+    let saved = quiet.map(chip::is_masked);
     for line in quiet {
-        irqchip::set_masked(line, true);
+        chip::set_masked(line, true);
     }
     let before = route.raised();
     crate::arch::irq::enable();
     spin_for(WAIT_TICKS, || route.raised() != before);
     crate::arch::irq::disable();
     for (line, was) in quiet.into_iter().zip(saved) {
-        irqchip::set_masked(line, was);
+        chip::set_masked(line, was);
     }
     check!(route.raised() == before + 1, "the ISR never ran");
     check!(route.masked(), "the ISR did not mask the source");
@@ -224,7 +224,7 @@ fn drive(
     );
     if let Route::Line(line) = route {
         check!(
-            !irqchip::requested(line),
+            !chip::requested(line),
             "reading the ISR did not deassert the line"
         );
     }
