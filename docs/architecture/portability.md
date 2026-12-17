@@ -44,7 +44,7 @@ costs. Neutral code names only these, never the instruction or the
 | Power | `platform::power::{off_plan() -> OffPlan, OffPlan::describe}`, `unsafe reset() -> !`, `unsafe power_off(OffPlan) -> !`; `platform::init()` | the 8042 reset line, then a triple fault; ACPI S5 from the FADT and `\_S5` (`acpi_sleep.rs`), then QEMU's fixed ports, then a halt; `init` probes the i8042 | `process/power.rs`'s port I/O, `lidt`/`int3` and its `#[path]` ACPI module; the i8042 probe at the end of `arch::x86_64::init` |
 | S11 port I/O | `platform::pio::{AVAILABLE, inb, outb, inw, outw, inl, outl, insw_bytes, Aborted}` | `arch::io`, `arch::string_io` | `arch::io` in ATA, legacy virtio, Bochs, the i8042 and PS/2, the 16550 and the device syscall's `pio` op |
 | S11 bus | `platform::bus::{cfg_read(address, offset: u16), cfg_write, extended, SPACE}` | mechanism 1 below 0x100 (`bus/mech1.rs`); ECAM for 0x100..0x1000 (`bus/ecam.rs`) from the MCFG `libs/acpi` now parses, one bus mapped uncached on first use | `dev/pci.rs`'s 0xCF8/0xCFC code |
-| S11 device memory | `mem::mmio::map_kernel(phys, len)` (uncached; the plan's `map_device`); `arch::aspace::{write_combine, is_write_combining, leaf_4k, drop_stale_lines}`; `arch::cpu::under_hypervisor()` | `arch/x86_64/aspace/pat.rs`: PAT entry 7, `IA32_PAT`, `wbinvd`, the 4 KiB leaf walk from `CR3` | `mem/wc.rs`'s PAT, `wbinvd` and walk (it keeps `apply_policy`), `mmio::uncache_phys_map`'s `wbinvd` |
+| S11 device memory | `mem::mmio::map_kernel(phys, len)` (uncached; the plan's `map_device`); `arch::aspace::{write_combine, is_write_combining, drop_stale_lines}`; `arch::cpu::under_hypervisor()` | `arch/x86_64/aspace/pat.rs`: PAT entry 7, `IA32_PAT`, `wbinvd`, the 4 KiB leaf walk from `CR3` | `mem/wc.rs`'s PAT, `wbinvd` and walk (it keeps `apply_policy`), `mmio::uncache_phys_map`'s `wbinvd` |
 | S12 boot hand-off | `kernel_main(platform::handoff::Handoff)`: `memory` (`MemoryMap::regions()` of `Region { start, end, usable }`), `framebuffer` (base and `gfx::FrameBufferInfo`), `firmware` (`Firmware::Acpi { rsdp }` or `None`), `boot_media`, `ramdisk`, `phys_offset`; `handoff::adopt_firmware` | `platform/pc/handoff.rs`: `bootloader_api`'s config, entry point and `BootInfo`; `detect_media` (UEFI or BIOS from the loader's region kinds) | `BootInfo` in `main.rs` and `mem/mod.rs`; `bootloader_api`'s types in `boot_media.rs`, `console.rs`, `gfx*`, `display/bochs.rs` |
 | S9 program image | `process::image::{validate(&impl Image) -> Headers, load(aspace, &impl Image, &Headers, reserved, uid, bias) -> Loaded}` | ELF64 through `elfhdr::read` and `loader::load_planned` (no x86 in either but `psabi::ELF_MACHINE` and its refusal message) | the loaders' direct `elfhdr::read`/`load_planned` calls (`load_segments`, the Linux loader and its interpreter) |
 
@@ -99,11 +99,13 @@ What is not neutral yet, and why:
   `refclock`, `arch/x86_64/lapic`, the AP trampoline, and since A6 the
   ACPI sleep registers in `platform/pc/acpi_sleep.rs`). All of that is
   backend code now; A6 did not give it a separate device mapping.
-- Walkers of the *kernel* half: the PAT's (`arch::aspace::leaf_4k`) is in
-  the backend since A6. Still neutral: `block::virt_to_phys` (a driver's
-  buffer address for DMA) and `mem/fbwindow.rs` (choosing its window and
-  rewriting a leaf with `aspace::entry::encode`, counted by the lint's
-  `backend` rule). A6 did not build the DMA interface; no stage of the plan
+- Walkers of the *kernel* half: the PAT's walk is in the backend since A6
+  (`arch::aspace::pat::leaf_4k`). It is not a seam: `mem/fbwindow.rs`
+  calls it through `arch::aspace::leaf_4k` and gets a raw page-table entry
+  pointer back, which the lint does not count (`aspace` is a seam module).
+  Still neutral as well: `block::virt_to_phys` (a driver's buffer address
+  for DMA) and `fbwindow.rs`'s leaf rewrite with `aspace::entry::encode`
+  (counted by the lint's `backend` rule). A6 did not build the DMA interface; no stage of the plan
   names it yet.
 - `USER_PML4_ENTRIES` and `SHARED_WINDOW_INDEX` are still re-exported for
   `uspace.rs` and `accounting.rs`, which turn them into the private window's
@@ -192,7 +194,10 @@ mask reads back on every quiet line, lines past the controller ignore
 writes, one message per vector, 100,000 mask writes) and PCI configuration
 (each function's identity dword, reads and writes past the 4 KiB space,
 the extended space, 100,000 reads); on the PC the table also runs the ECAM
-comparison of `tests::x86::pci_ecam`. Run it with
+comparison of `tests::x86::pci_ecam`; and power (the off plan is one line
+and the same on 200 resolutions). Port I/O and the boot hand-off have no
+contract case: the driver suites drive every `pio` call, and the boot itself,
+the `boot_media` cases and the USB stick harness drive the hand-off. Run it with
 `LAZYOS_TEST_FILTER=arch_ python tools/test/run.py --accel none`.
 
 A3 added the address space's cases (`arch_contract/aspace*.rs`): the
@@ -384,11 +389,11 @@ And by where they are:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `kernel/src/tests/` | 390 | 108 of 510 | 276 | 77 | 242 | 66 | 240 | 64 | 180 | 60 | 157 | 57 | 135 | 55 | Each stage, with the code it tests |
 | `kernel/src/task/` | 220 | 33 | 204 | 23 | 196 | 23 | 196 | 23 | 54 | 3 | 33 | 1 | 33 | 1 | A8 (the native signal frame in `frames.rs`, with the native ABI's per-CPU part); A5 moved the Linux frame |
-| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | 4 | 1 | A6 (`power.rs`'s triple-fault reset: the `lidt` of an empty IDT and the `int3`, through the `x86_64` crate and `asm!`; its port I/O goes through `arch::io`, which only the review's `facade` rule counts); A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`) |
-| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | 13 | 10 | 13 | 10 | A6 (drivers, DMA addresses, PAT) |
+| `kernel/src/process/` | 128 | 19 | 124 | 19 | 106 | 11 | 100 | 7 | 13 | 5 | 4 | 1 | 4 | 1 | A6 moved `power.rs`'s triple-fault reset and port I/O to `platform::power`; A5 moved the Linux ABI (`procinfo`, `procctl`, `links`, `stat`); what is left is A7's `linux` |
+| The rest of `kernel/src/` | 139 | 59 | 67 | 29 | 17 | 13 | 13 | 10 | 13 | 10 | 13 | 10 | 13 | 10 | A6 moved the drivers' port I/O and the PAT; DMA addresses (`block::virt_to_phys`) wait for a DMA interface no stage names yet |
 | `tools/`, `build_support/` | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | 91 | 65 | A8 (the target table) |
-| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | 87 | 50 | 87 | 50 | A6 (device and DMA page sizes), A8 (`lazyos-sys` raw calls) |
-| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | 12 | 4 | 12 | 4 | A6 (`wc.rs`'s PAT, `mmio.rs`'s physical width, `fbwindow.rs`, `EFER` at boot) |
+| `libs/` (drivers, `lazyos-sys`) | 90 | 51 | 90 | 51 | 90 | 51 | 90 | 51 | 87 | 50 | 87 | 50 | 87 | 50 | device and DMA page sizes: a DMA interface no stage names yet (not A6); A8 (`lazyos-sys` raw calls) |
+| `kernel/src/mem/` | 52 | 20 | 49 | 20 | 32 | 8 | 12 | 4 | 12 | 4 | 12 | 4 | 12 | 4 | A6 moved `wc.rs`'s PAT; `mmio.rs`'s physical width, `fbwindow.rs` and `EFER` at boot: no stage named yet |
 | `user/src/` | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | 12 | 9 | A8 (`user::entry!`) |
 
 The lint cannot see a page size spelled another way, a `u64` that is really
@@ -763,7 +768,7 @@ What differs in the code:
 
 What A6 leaves for later: the per-CPU state, IPIs and the local APIC's
 other users, the Linux gate's frame, `pagewalk` and the SMP suites (A7);
-the DMA interface (`block::virt_to_phys`, `fbwindow.rs`'s leaf rewrite and
+the DMA interface (`block::virt_to_phys`, `fbwindow.rs`'s leaf rewrite through the raw pointer `aspace::leaf_4k` hands it, and
 the device page sizes in `libs/`), which no stage names yet; `mmio.rs`'s
 physical-width `CPUID` and `mem::init`'s `EFER.NXE` write (the lint's
 `corearch` and `crate` hits in `mem/`, no stage named); and the UART

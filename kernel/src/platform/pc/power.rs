@@ -28,14 +28,12 @@ const SETTLE_READS: u32 = 500_000;
 pub struct OffPlan(Result<acpi_sleep::Plan, String>);
 
 /// Resolve the power-off: on the PC, the ACPI S5 plan or why there is none.
-#[cfg_attr(lazyos_tests, allow(dead_code))] // the suite proves the gate only
 pub fn off_plan() -> OffPlan {
     OffPlan(acpi_sleep::plan())
 }
 
 impl OffPlan {
     /// One log line for the plan.
-    #[cfg_attr(lazyos_tests, allow(dead_code))]
     pub fn describe(&self) -> String {
         match &self.0 {
             Ok(plan) => format!("ACPI S5 {}", plan.describe()),

@@ -12,6 +12,7 @@ mod cpu;
 mod intc;
 mod irq;
 mod layout;
+mod power;
 #[cfg(target_arch = "x86_64")]
 mod round_trip;
 mod time;
@@ -49,6 +50,11 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("arch_bus_extended_space", bus::extended_space),
     ("arch_bus_soak", bus::soak),
+    (
+        "arch_power_plan_describes_itself",
+        power::plan_describes_itself,
+    ),
+    ("arch_power_soak", power::soak),
     // The PC's ECAM against its mechanism 1 (backend mechanisms, `tests::x86`).
     #[cfg(target_arch = "x86_64")]
     (
