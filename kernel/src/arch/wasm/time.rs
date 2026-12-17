@@ -7,7 +7,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The tick period in nanoseconds (100 Hz), which is also cycles per tick.
-const PERIOD_NS: u64 = 10_000_000;
+pub(super) const PERIOD_NS: u64 = 10_000_000;
 /// A late tick counts as on time within this fraction of a period.
 const TOLERANCE_DIV: u64 = 8;
 
@@ -107,7 +107,6 @@ pub fn missed_ticks() -> u64 {
 }
 
 /// Cycles per tick period; 0 until calibrated.
-#[cfg_attr(not(lazyos_tests), allow(dead_code))]
 pub fn cycles_per_tick() -> u64 {
     CYCLES_PER_TICK.load(Ordering::Relaxed)
 }

@@ -63,6 +63,8 @@ pub fn sleep_ns(ns: u64) {
 
 /// End the run with `code`.
 pub fn finish(code: u32) {
+    // A panic's tail may end without a newline: it reaches the log too.
+    super::pio::flush_console();
     // SAFETY: the import records the code and stops the Worker.
     unsafe { host_exit(code) }
 }

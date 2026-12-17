@@ -115,7 +115,10 @@ that stops the kernel (a trap, a panic, a switch to another task) fails,
 and a fresh Worker resumes at the next case. A case the backend cannot run
 yet is listed in `kernel/src/tests/wasm_skip.txt` as `<name> <reason>
 <why>` and prints `TEST:<name>:SKIP:<reason>`; the runner prints the
-counts per reason and fails on any FAIL or on a line naming no case.
+counts per reason and fails on any FAIL, on a stop between cases, on a
+case announced with no result, on a run with no `TEST:SUMMARY`, or on a
+non-`trusted` line naming no case (an unfiltered x86-64 run with
+`--wasm-skips` fails on a `trusted` line naming none).
 Today 700 cases pass and 1133 are skipped: 543 `trusted`, 359 `fork`,
 75 `threads`, 65 `linux-abi`, 60 `program`, and 31 more (PC hardware,
 a disk, the native ABI, x86-64's page-table and heap accounting). A neutral change that breaks a passing case there

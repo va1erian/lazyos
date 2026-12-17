@@ -1,7 +1,8 @@
 //! The handles and their tables: slot `n` of [`SPACES`] is the space whose
 //! handle is `(generation << 32) | (n + 1)`. Slot 0 is the boot space
 //! (generation 0, never freed); a freed slot comes back under the next
-//! generation, so a key a dead space left behind never names its successor.
+//! generation, so a key a dead space left behind does not name its
+//! successor until the generations wrap (4095 of them, as on x86-64).
 
 use crate::mem::aspace::Leaf;
 use crate::sync::lock::Lock;
@@ -137,11 +138,15 @@ impl Spaces {
                 self.slots.len() - 1
             }
         };
+        // The handle first: a slot past what a handle can name stays empty.
+        let id = u64::try_from(index).ok()? + 1;
+        if id > SLOT {
+            return None;
+        }
         let slot = &mut self.slots[index];
         slot.generation = generation;
         slot.table = Some(Table::new());
-        let id = u64::try_from(index).ok()? + 1;
-        (id <= SLOT).then_some(AddressSpace(generation << 32 | id))
+        Some(AddressSpace(generation << 32 | id))
     }
 
     /// Free `space`'s slot; whether it named a live one.

@@ -38,7 +38,7 @@ for (;;) {
   let lastOutput = Date.now();
   const outcome = await new Promise((resolve) => {
     const watchdog = setInterval(() => {
-      if (Date.now() - lastOutput > stallSeconds * 1000) resolve({ op: "stall" });
+      if (Date.now() - lastOutput > stallSeconds * 1000) done({ op: "stall" });
     }, 1000);
     const done = (value) => {
       clearInterval(watchdog);

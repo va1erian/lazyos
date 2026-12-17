@@ -45,6 +45,16 @@ mod line {
 
     /// Take one transmitted byte; a newline or a full line goes out.
     pub fn push(byte: u8) {
+        PUSHING.store(true, core::sync::atomic::Ordering::Relaxed);
+        push_locked(byte);
+        PUSHING.store(false, core::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Set while [`push`] holds the line, so a panic there does not take
+    /// the lock again to [`flush`].
+    static PUSHING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+    fn push_locked(byte: u8) {
         let mut line = LINE.lock();
         let len = line.len;
         line.bytes[len] = byte;
@@ -54,6 +64,23 @@ mod line {
             line.len = 0;
         }
     }
+
+    /// Send what is held of an unfinished line (the run is ending).
+    pub fn flush() {
+        if PUSHING.load(core::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let mut line = LINE.lock();
+        if line.len > 0 {
+            crate::platform::host::write(&line.bytes[..line.len]);
+            line.len = 0;
+        }
+    }
+}
+
+/// Send the console's unfinished line, if any (the run is ending).
+pub(super) fn flush_console() {
+    line::flush();
 }
 
 /// Read a byte from `port`.

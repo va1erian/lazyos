@@ -1405,8 +1405,9 @@ suite running on it in Node.
   trusted case that ran would get the fault a program would. The x86-64
   run owns the `trusted` lines: with `--wasm-skips` (the default
   machine's CI leg) it fails when a case prints `INFO:trusted=` and is
-  not listed (`tools/test/run.py`), and notes a listed one that used no
-  trusted pointer. Other machines are not held to it: a device can change
+  not listed (`tools/test/run.py`) or, unfiltered, on a `trusted` line
+  naming no case, and notes a listed one that used no trusted pointer.
+  Other machines are not held to it: a device can change
   which cases reach their buffers. The WebAssembly run owns the
   rest: a line naming no case fails it. Three cases were converted to
   `UserBuf` (`chmod_*`: the path is user memory); what made 38 more

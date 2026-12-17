@@ -28,7 +28,13 @@ pub(super) fn tick_if_due() {
     super::irq::disable();
     let mut frame = Frame::default();
     let base = core::ptr::addr_of_mut!(frame) as usize as u64;
+    // As x86-64's `schedule_gate`: the scheduler runs under the entry lock.
+    // SAFETY: `base` is the address of `frame`, a frame in the saved layout.
+    let interrupted = unsafe { TrapFrame::saved(base) };
+    crate::sync::entry::enter(interrupted.user_mode(), interrupted.pc());
     let next = crate::task::schedule(base, true);
+    // SAFETY: `schedule` returned `base` or a saved frame of another task.
+    crate::sync::entry::leave(unsafe { TrapFrame::saved(next) }.user_mode());
     IN_TICK.store(false, Ordering::Release);
     if next != base {
         panic!("the tick picked another task: switching needs a host thread per task (WA2)");
@@ -52,7 +58,15 @@ pub(super) fn window_tick_if_due() {
 /// Sleep on the host until the next tick boundary, then take it. The
 /// host's sleep may end a little early (its timeout is in milliseconds), so
 /// it sleeps again for what is left: a wait for a deadline, never a poll.
+///
+/// With no tick to come (held, or before calibration) it sleeps one period
+/// and returns: a CPU's `hlt` would wait for any interrupt, and a Worker
+/// has no other, so a caller's wait loop sleeps rather than spins.
 pub(super) fn sleep_to_tick() {
+    if !super::timer::tick_open() || super::time::cycles_per_tick() == 0 {
+        crate::platform::host::sleep_ns(super::time::PERIOD_NS);
+        return;
+    }
     while super::timer::tick_open() && !super::time::period_due() {
         crate::platform::host::sleep_ns(super::time::until_next_tick().max(1));
     }

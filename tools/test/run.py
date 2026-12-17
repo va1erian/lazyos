@@ -43,7 +43,7 @@ REPORT_DIR = ROOT / "docs" / "test"
 
 sys.path.insert(0, str(ROOT / "tools" / "screenshot"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from protocol import parse_serial, trusted_mismatch  # noqa: E402
+from protocol import dead_trusted, parse_serial, trusted_mismatch  # noqa: E402
 from serialwatch import follow_serial, running_test  # noqa: E402
 from qemu_qmp import (  # noqa: E402
     DEFAULT_MEMORY, Qmp, accel_args, build_qemu_command, find_qemu, free_port, smp_type,
@@ -178,12 +178,13 @@ def trusted_gap(payload: dict) -> bool:
     # the machine (a device the case skips without), so one run's silence
     # does not prove the line stale.
     for name in stale:
-        print(
-            f"note: {name} used no trusted pointers in this run: if it never does, drop "
-            "its `trusted` line from kernel/src/tests/wasm_skip.txt so WebAssembly runs it",
-            file=sys.stderr,
-        )
-    return bool(unlisted)
+        print(f"note: {name} used no trusted pointers here: if it never does, drop its "
+              "`trusted` line from kernel/src/tests/wasm_skip.txt", file=sys.stderr)
+    dead = [] if os.environ.get("LAZYOS_TEST_FILTER") else dead_trusted(seen)
+    for name in dead:
+        print(f"error: wasm_skip.txt lists {name} as `trusted`, and no such case ran",
+              file=sys.stderr)
+    return bool(unlisted or dead)
 
 
 def main() -> int:

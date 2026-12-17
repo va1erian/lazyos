@@ -57,6 +57,7 @@ class Trusted(unittest.TestCase):
             self.assertEqual(stale, ["c"])
             # A case the run did not reach is not called stale.
             self.assertEqual(protocol.trusted_mismatch(info, {"a", "b"}, path)[1], [])
+            self.assertEqual(protocol.dead_trusted({"a"}, path), ["c"])
         finally:
             path.unlink()
 
@@ -69,15 +70,31 @@ class WasmVerdict(unittest.TestCase):
             "WASM:STOPPED:case=1:halted (a panic)\n"
             "TEST:c:INFO:case=2\nTEST:c:START\nTEST:c:PASS\nWASM:END:0:restarts=1\n"
         )
-        failed = wasm_run.stopped_cases(text)
+        failed, between = wasm_run.stopped_cases(text)
         self.assertEqual([t["name"] for t in failed], ["b"])
         self.assertIn("boom", failed[0]["detail"])
+        self.assertEqual(between, 0)
+
+    def test_a_stop_after_a_pass_or_before_a_start_is_a_problem(self):
+        after_pass = (
+            "TEST:a:INFO:case=0\nTEST:a:START\nTEST:a:PASS\nWASM:STOPPED:case=0:halted\n"
+            "TEST:SUMMARY:PASS=0 FAIL=0\nWASM:END:0:restarts=1\n"
+        )
+        self.assertTrue(wasm_run.judge(after_pass, filtered=True)[1])
+        unstarted = (
+            "TEST:a:INFO:case=0\nWASM:STOPPED:case=0:halted\n"
+            "TEST:SUMMARY:PASS=0 FAIL=0\nWASM:END:0:restarts=1\n"
+        )
+        problems = wasm_run.judge(unstarted, filtered=True)[1]
+        self.assertTrue(any("no result" in p for p in problems), problems)
 
     def test_a_run_without_an_end_or_that_stopped_at_boot_is_a_problem(self):
         self.assertTrue(wasm_run.judge("TEST:a:START\nTEST:a:PASS\n", filtered=True)[1])
         self.assertTrue(wasm_run.judge("WASM:END:boot:restarts=0\n", filtered=True)[1])
-        _, problems = wasm_run.judge("TEST:a:START\nTEST:a:PASS\nWASM:END:0:restarts=0\n", True)
-        self.assertEqual(problems, [])
+        ended_early = "TEST:a:START\nTEST:a:PASS\nWASM:END:0:restarts=0\n"
+        self.assertTrue(wasm_run.judge(ended_early, True)[1])
+        whole = "TEST:a:START\nTEST:a:PASS\nTEST:SUMMARY:PASS=1 FAIL=0\nWASM:END:0:restarts=0\n"
+        self.assertEqual(wasm_run.judge(whole, True)[1], [])
 
 
 if __name__ == "__main__":

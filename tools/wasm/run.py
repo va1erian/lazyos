@@ -52,6 +52,7 @@ NODE_MAJOR = 22
 RE_STOPPED = re.compile(r"^WASM:STOPPED:case=(-?\d+):(.*)$")
 RE_END = re.compile(r"^WASM:END:([^:]+):restarts=(\d+)$")
 RE_PANIC = re.compile(r"^LazyOS PANIC: (.*)$")
+RE_CASE = re.compile(r"^TEST:([^:]+):INFO:case=\d+$")
 
 
 def find_node(given: str | None) -> str:
@@ -105,12 +106,14 @@ def run(node: str, stall_seconds: int) -> str:
     return LOG.read_text(encoding="utf-8", errors="replace")
 
 
-def stopped_cases(text: str) -> list[dict]:
+def stopped_cases(text: str) -> tuple[list[dict], int]:
     """A FAIL for each case a stop ended: the case whose START came last,
-    with the panic message (if one was printed) and the host's reason."""
+    with the panic message (if one was printed) and the host's reason; and
+    how many stops came between cases, which no case can answer for."""
     results = []
     current = None
     panic = ""
+    unattributed = 0
     for line in text.splitlines():
         line = line.strip()
         if match := RE_START.match(line):
@@ -120,22 +123,40 @@ def stopped_cases(text: str) -> list[dict]:
         elif line.startswith("TEST:") and current and line.startswith(f"TEST:{current}:"):
             if not line.endswith(":START") and ":INFO:" not in line and ":PROGRESS:" not in line:
                 current = None
-        elif (match := RE_STOPPED.match(line)) and current:
+        elif match := RE_STOPPED.match(line):
+            if current is None:
+                unattributed += 1
+                continue
             detail = f"stopped ({match.group(2)})" + (f": {panic}" if panic else "")
             results.append({"name": current, "status": "fail", "detail": detail})
             current = None
-    return results
+    return results, unattributed
+
+
+def missing_cases(text: str, tests: list[dict]) -> list[str]:
+    """Cases the kernel announced (`INFO:case=`) that have no result."""
+    announced = {m.group(1) for line in text.splitlines() if (m := RE_CASE.match(line.strip()))}
+    return sorted(announced - {test["name"] for test in tests})
 
 
 def judge(text: str, filtered: bool) -> tuple[list[dict], list[str]]:
     """Every case's result, and what makes the run fail besides a FAIL."""
-    tests = parse_serial(text)["tests"] + stopped_cases(text)
+    stopped, unattributed = stopped_cases(text)
+    tests = parse_serial(text)["tests"] + stopped
     problems = []
-    ends = [m for line in text.splitlines() if (m := RE_END.match(line.strip()))]
+    lines = [line.strip() for line in text.splitlines()]
+    ends = [m for line in lines if (m := RE_END.match(line))]
     if not ends:
         problems.append("the runner never printed WASM:END (it was killed?)")
     elif ends[-1].group(1) == "boot":
         problems.append("the kernel stopped before its first case: the boot is broken")
+    elif not any(line.startswith("TEST:SUMMARY:") for line in lines):
+        problems.append("the suite never printed TEST:SUMMARY: the run ended early")
+    if unattributed:
+        problems.append(f"the kernel stopped {unattributed} time(s) between cases")
+    missing = missing_cases(text, tests)
+    if missing:
+        problems.append(f"cases announced with no result: {', '.join(missing)}")
     if not filtered:
         # The `trusted` lines are the x86-64 run's to check (some name
         # x86-64-only cases); every other line must name a case run here.
@@ -177,8 +198,9 @@ def main() -> int:
         help="build with LAZYOS_SMP_SOAK=1: the suite's long soaks, as tools/test/run.py --soak",
     )
     parser.add_argument(
-        "--stall-seconds", type=int, default=120,
-        help="a case silent this long is stopped and failed (default: %(default)s)",
+        "--stall-seconds", type=int,
+        help="a case silent this long is stopped and failed (default: 120, 900 with --soak, "
+        "whose soaks print only when they end)",
     )
     args = parser.parse_args()
     node = find_node(args.node)
@@ -187,7 +209,7 @@ def main() -> int:
         build(args.filter, args.soak)
     elif not KERNEL.is_file():
         sys.exit(f"--no-build given but {KERNEL} does not exist")
-    text = run(node, args.stall_seconds)
+    text = run(node, args.stall_seconds or (900 if args.soak else 120))
     tests, problems = judge(text, filtered=args.filter is not None or args.no_build)
     return report(tests, problems)
 

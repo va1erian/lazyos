@@ -1,5 +1,5 @@
 //! The executable-memory cases (issue #773), in their own table so the
-//! suite's lists them right after the rest of the compat suite. The cases
+//! suite lists them right after the rest of the compat suite. The cases
 //! that run the x86 program `execmem::emit` writes are x86-64's.
 
 use super::*;

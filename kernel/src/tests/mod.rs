@@ -276,45 +276,43 @@ pub fn run() -> ! {
     let filter = option_env!("LAZYOS_TEST_FILTER").unwrap_or("");
     let parts = || filter.split(',').filter(|part| !part.is_empty());
     let all = parts().next().is_none();
-    let mut index = 0usize;
-    for suite in SUITE {
-        for (name, test) in *suite {
-            index += 1;
-            if !all && !parts().any(|part| name.contains(part)) {
-                continue;
+    for (index, (name, test)) in SUITE.iter().flat_map(|suite| suite.iter()).enumerate() {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = index;
+        if !all && !parts().any(|part| name.contains(part)) {
+            continue;
+        }
+        // A host that restarts the kernel after a case that stopped it
+        // resumes past that case, and is told each case's place
+        // (`tools/wasm/run.py`); a case the backend cannot run says why.
+        #[cfg(target_arch = "wasm32")]
+        if !wasm::admit(index, name) {
+            continue;
+        }
+        crate::trace::test!("{name}:START");
+        // The harness runs with interrupts off between tests; that gap is
+        // not time lost to a syscall, so do not catch it up (issue #344).
+        crate::arch::time::resync();
+        crate::user_ptr::take_trusted_uses();
+        let outcome = test();
+        // Kernel buffers the case handed the copy seams as user memory
+        // (`user_ptr::take_trusted_uses`): x86-64 only until it is 0.
+        let trusted = crate::user_ptr::take_trusted_uses();
+        if trusted > 0 {
+            crate::trace::test!("{name}:INFO:trusted={trusted}");
+        }
+        match outcome {
+            Ok(()) => {
+                pass += 1;
+                crate::trace::test!("{name}:PASS");
             }
-            // A host that restarts the kernel after a case that stopped it
-            // resumes past that case, and is told each case's place
-            // (`tools/wasm/run.py`); a case the backend cannot run says why.
-            #[cfg(target_arch = "wasm32")]
-            if !wasm::admit(index - 1, name) {
-                continue;
-            }
-            crate::trace::test!("{name}:START");
-            // The harness runs with interrupts off between tests; that gap is
-            // not time lost to a syscall, so do not catch it up (issue #344).
-            crate::arch::time::resync();
-            crate::user_ptr::take_trusted_uses();
-            let outcome = test();
-            // Kernel buffers the case handed the copy seams as user memory
-            // (`user_ptr::take_trusted_uses`): x86-64 only until it is 0.
-            let trusted = crate::user_ptr::take_trusted_uses();
-            if trusted > 0 {
-                crate::trace::test!("{name}:INFO:trusted={trusted}");
-            }
-            match outcome {
-                Ok(()) => {
-                    pass += 1;
-                    crate::trace::test!("{name}:PASS");
-                }
-                Err(detail) => {
-                    fail += 1;
-                    let detail = detail.replace('\n', " ");
-                    match crate::task::chaos::seed() {
-                        // The seed replays the interleaving (`task::chaos`).
-                        Some(seed) => crate::trace::test!("{name}:FAIL:{detail} seed={seed:#x}"),
-                        None => crate::trace::test!("{name}:FAIL:{detail}"),
-                    }
+            Err(detail) => {
+                fail += 1;
+                let detail = detail.replace('\n', " ");
+                match crate::task::chaos::seed() {
+                    // The seed replays the interleaving (`task::chaos`).
+                    Some(seed) => crate::trace::test!("{name}:FAIL:{detail} seed={seed:#x}"),
+                    None => crate::trace::test!("{name}:FAIL:{detail}"),
                 }
             }
         }

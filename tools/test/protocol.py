@@ -103,3 +103,9 @@ def trusted_mismatch(
         if is_trusted_reason(reason) and name in seen and name not in trusted
     )
     return unlisted, stale
+
+
+def dead_trusted(seen: set[str], path: Path = WASM_SKIPS) -> list[str]:
+    """`trusted` lines naming no case of `seen`: an unfiltered x86-64 run
+    sees every case such a line could name, so the case is gone."""
+    return sorted(n for n, r in wasm_skips(path).items() if is_trusted_reason(r) and n not in seen)

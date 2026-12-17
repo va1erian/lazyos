@@ -117,6 +117,12 @@ pub fn flush(_space: AddressSpace, _span: Span, _targets: Targets) {}
 
 /// Map `leaf` at `va`.
 pub fn map(space: AddressSpace, va: u64, leaf: &Leaf) -> Result<(), MapError> {
+    // The kernel half is a fixed view of the memory (`KERNEL_FIXED`): a
+    // leaf there would be one `destroy` neither releases nor counts.
+    assert!(
+        va < crate::mem::USER_END,
+        "map at kernel address {va:#x}: nothing maps the kernel half here"
+    );
     with_space(space, |table| {
         let page = va & !(PAGE_SIZE - 1);
         if table.contains_key(&page) {
