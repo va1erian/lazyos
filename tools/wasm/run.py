@@ -18,6 +18,7 @@ Usage
 -----
     python tools/wasm/run.py                     # build + run every case
     python tools/wasm/run.py --filter mem_       # only cases whose name contains mem_
+    python tools/wasm/run.py --soak              # the long soaks too (LAZYOS_SMP_SOAK=1)
     python tools/wasm/run.py --no-build          # run the kernel built last
     python tools/wasm/run.py --node <path>       # a node binary not on PATH
 """
@@ -73,10 +74,14 @@ def check_node(node: str) -> None:
         sys.exit(f"{node} is Node {major}; the host needs {NODE_MAJOR} or newer")
 
 
-def build(filter_: str | None) -> None:
+def build(filter_: str | None, soak: bool) -> None:
     """The test kernel for wasm32, in a target dir of its own."""
     env = dict(os.environ)
     env["LAZYOS_TESTS"] = "1"
+    if soak:
+        env["LAZYOS_SMP_SOAK"] = "1"
+    else:
+        env.pop("LAZYOS_SMP_SOAK", None)
     env.setdefault("CARGO_BUILD_JOBS", "6")
     if filter_ is not None:
         env["LAZYOS_TEST_FILTER"] = filter_
@@ -168,6 +173,10 @@ def main() -> int:
     parser.add_argument("--no-build", action="store_true", help="run the kernel built last")
     parser.add_argument("--filter", help="build with LAZYOS_TEST_FILTER (cases whose name has it)")
     parser.add_argument(
+        "--soak", action="store_true",
+        help="build with LAZYOS_SMP_SOAK=1: the suite's long soaks, as tools/test/run.py --soak",
+    )
+    parser.add_argument(
         "--stall-seconds", type=int, default=120,
         help="a case silent this long is stopped and failed (default: %(default)s)",
     )
@@ -175,7 +184,7 @@ def main() -> int:
     node = find_node(args.node)
     check_node(node)
     if not args.no_build:
-        build(args.filter)
+        build(args.filter, args.soak)
     elif not KERNEL.is_file():
         sys.exit(f"--no-build given but {KERNEL} does not exist")
     text = run(node, args.stall_seconds)

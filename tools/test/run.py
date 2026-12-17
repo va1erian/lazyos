@@ -288,8 +288,8 @@ def main() -> int:
     parser.add_argument(
         "--soak",
         action="store_true",
-        help="build with LAZYOS_SMP_SOAK=1: the SMP suite's long soaks (docs/smp-plan.md); "
-        "a no-op until they land",
+        help="build with LAZYOS_SMP_SOAK=1: the suite's long soaks (the SMP suite's, "
+        "docs/smp-plan.md, and the S6 page-table soak at forty million operations)",
     )
     parser.add_argument(
         "--chaos-seed",

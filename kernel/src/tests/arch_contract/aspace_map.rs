@@ -15,8 +15,15 @@ use alloc::vec::Vec;
 const BASE: u64 = 0x5000_0000;
 /// Pages the fork cases spread over several page tables and directories.
 const SPREAD: [u64; 6] = [0, 1, 512, 1024, 512 * 512, 512 * 512 + 3];
-/// Map/protect/unmap rounds in the soak.
-const SOAK_ROUNDS: u64 = 4_000;
+/// Map/query/protect/unmap rounds in the soak, four operations each: four
+/// million operations (section 4 of the plan asks for millions; about 2.5 s
+/// under TCG), forty million with `--soak` (`LAZYOS_SMP_SOAK=1`, the
+/// suite's long soaks).
+const SOAK_ROUNDS: u64 = if option_env!("LAZYOS_SMP_SOAK").is_some() {
+    10_000_000
+} else {
+    1_000_000
+};
 
 fn query(space: AddressSpace, va: u64) -> Option<Leaf> {
     crate::arch::aspace::query(space, va).map(|mapped| mapped.leaf)
@@ -236,6 +243,8 @@ pub fn map_soak() -> Result<(), String> {
         return Err(error);
     }
     let before = mem::frame_stats().free;
+    // The counter, not the tick clock: interrupts are off for the whole run.
+    let started = crate::arch::time::cycles();
     let result = (|| {
         for round in 0..SOAK_ROUNDS {
             let va = BASE + (round % 512) * PAGE_SIZE;
@@ -260,6 +269,12 @@ pub fn map_soak() -> Result<(), String> {
     let after = mem::frame_stats().free;
     mem::free_user_table(space);
     result?;
+    let cycles = crate::arch::time::cycles().wrapping_sub(started);
+    let ms = crate::arch::time::cycles_to_ns(cycles).unwrap_or(0) / 1_000_000;
+    crate::trace::test!(
+        "arch_aspace_map_soak:INFO:operations={} ms={ms}",
+        SOAK_ROUNDS * 4
+    );
     check!(
         after == before,
         "{before} frames free before, {after} after"
