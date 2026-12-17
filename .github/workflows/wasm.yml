@@ -65,6 +65,7 @@ jobs:
             . -> target/wasm
             . -> target/wasm-programs
       - run: python tools/test/test_protocol.py
+      - run: python tools/wasm/test_programs.py
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py
       - if: always()
