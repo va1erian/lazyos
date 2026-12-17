@@ -9,6 +9,7 @@ use crate::mem::layout::{
     PAGE_SHIFT, PAGE_SIZE, SHARED_WINDOW, USER_END, USER_TOP,
 };
 use crate::mem::{self, PhysAddr, UserAddr};
+use crate::tests::UserBuf;
 
 /// The windows are page aligned, ordered and disjoint: private user memory,
 /// then the shared-buffer window, then (after a gap) the kernel.
@@ -149,27 +150,28 @@ pub fn user_addr_steps() -> Result<(), String> {
         addr.wrapping_add(7).as_u64() == base + 7 && UserAddr::new(base) == Some(addr),
         "wrapping_add or the checked constructor disagrees"
     );
+    // Real user memory, reached with validation on: the case runs where a
+    // program's memory is not the kernel's.
     let len = 2 * COPY_PIECE + 13;
     let pattern: alloc::vec::Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
-    let mut target = alloc::vec![0u8; len];
-    let trusted = user_ptr::set_trust_kernel_pointers(true);
-    let at = target.as_mut_ptr() as u64;
+    let target = UserBuf::new(len)?;
+    let trusted = user_ptr::set_trust_kernel_pointers(false);
     let result = (|| {
         check!(
-            user_ptr::try_copy_to(at, &pattern).is_ok(),
+            user_ptr::try_copy_to(target.addr(), &pattern).is_ok(),
             "a three-piece copy out was refused"
         );
         check!(
-            user_ptr::try_read_vec(at, len).as_deref() == Ok(&pattern[..]),
+            user_ptr::try_read_vec(target.addr(), len).as_deref() == Ok(&pattern[..]),
             "a three-piece copy did not read back"
+        );
+        check!(
+            target.bytes()? == pattern,
+            "the user buffer does not hold the copy"
         );
         Ok(())
     })();
     user_ptr::set_trust_kernel_pointers(trusted);
-    check!(
-        target == pattern,
-        "the kernel buffer does not hold the copy"
-    );
     result
 }
 

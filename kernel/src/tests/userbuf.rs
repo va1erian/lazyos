@@ -1,0 +1,101 @@
+//! Real user memory for the suite: pages mapped into the current task's
+//! space and reached only through `user_ptr`'s copies, as a syscall's buffer
+//! is. A case that hands the syscall surface a [`UserBuf`] rather than a
+//! kernel buffer runs on any backend, including one where a program's memory
+//! is not the kernel's (WebAssembly, docs/arch-abstraction-plan.md 5.2),
+//! where the trusted-pointer mode (`user_ptr::set_trust_kernel_pointers`)
+//! cannot exist.
+
+use crate::mem::AddressSpace;
+use crate::tests::*;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+/// A scratch user buffer of whole pages, zeroed, unmapped on drop.
+pub(crate) struct UserBuf {
+    table: AddressSpace,
+    base: u64,
+    end: u64,
+    len: usize,
+}
+
+impl UserBuf {
+    /// Where the buffers go: below 4 GiB, so a 32-bit program memory holds
+    /// the address, and clear of the suite's other fixed areas.
+    const AREA: u64 = 0x3000_0000;
+    /// Bytes one buffer's slot spans; a buffer is at most this long.
+    const SLOT: u64 = 0x10_0000;
+    /// Slots before the area wraps (a case holds a few at a time).
+    const SLOTS: u64 = 64;
+
+    /// `len` bytes (at least one page) of fresh user memory in the space this
+    /// CPU runs.
+    pub(crate) fn new(len: usize) -> Result<UserBuf, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let span = mem::layout::page_up(len.max(1) as u64).ok_or("no such length")?;
+        check!(
+            span <= Self::SLOT,
+            "a {len}-byte user buffer is past a slot"
+        );
+        let slot = NEXT.fetch_add(1, Ordering::Relaxed) % Self::SLOTS;
+        let base = Self::AREA + slot * Self::SLOT;
+        let table = mem::active_space();
+        process::map_range(table, base, base + span).map_err(to_string)?;
+        Ok(UserBuf {
+            table,
+            base,
+            end: base + span,
+            len,
+        })
+    }
+
+    /// A buffer holding `bytes`.
+    pub(crate) fn with(bytes: &[u8]) -> Result<UserBuf, String> {
+        let buffer = UserBuf::new(bytes.len())?;
+        buffer.write(0, bytes)?;
+        Ok(buffer)
+    }
+
+    /// The user address of the first byte, for a syscall argument.
+    pub(crate) fn addr(&self) -> u64 {
+        self.base
+    }
+
+    /// Copy `bytes` in at `offset`.
+    pub(crate) fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), String> {
+        check!(
+            offset
+                .checked_add(bytes.len())
+                .is_some_and(|end| end as u64 <= self.end - self.base),
+            "a write of {} bytes at {offset} runs off the buffer",
+            bytes.len()
+        );
+        crate::user_ptr::try_copy_to(self.base + offset as u64, bytes)
+            .map_err(|_| format!("the user buffer at {:#x} refused a write", self.base))
+    }
+
+    /// Copy `len` bytes out from `offset`.
+    pub(crate) fn read(&self, offset: usize, len: usize) -> Result<Vec<u8>, String> {
+        check!(
+            offset
+                .checked_add(len)
+                .is_some_and(|end| end as u64 <= self.end - self.base),
+            "a read of {len} bytes at {offset} runs off the buffer"
+        );
+        let mut bytes = vec![0u8; len];
+        crate::user_ptr::try_copy_from(self.base + offset as u64, &mut bytes)
+            .map_err(|_| format!("the user buffer at {:#x} refused a read", self.base))?;
+        Ok(bytes)
+    }
+
+    /// The whole buffer's bytes.
+    pub(crate) fn bytes(&self) -> Result<Vec<u8>, String> {
+        self.read(0, self.len)
+    }
+}
+
+impl Drop for UserBuf {
+    fn drop(&mut self) {
+        mem::vma::remove(self.table, self.base, self.end);
+        mem::unmap_range(self.table, self.base, self.end);
+    }
+}

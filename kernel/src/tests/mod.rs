@@ -51,6 +51,7 @@ type Test = fn() -> Result<(), String>;
 // (`tests::x86::pte`): the backend's, not the neutral suite's.
 #[cfg(target_arch = "x86_64")]
 use x86::pte::*;
+pub(crate) use userbuf::UserBuf;
 
 /// First virtual address the suite uses for scratch user mappings.
 const TEST_VA: u64 = 0x0040_0000;
@@ -238,6 +239,7 @@ mod topics_gate_suite;
 mod topics_suite;
 mod trace_suite;
 mod transfer_gate_suite;
+mod userbuf;
 mod vfs_unlock_suite;
 mod virtio_modern_suite;
 mod virtio_suite;
@@ -278,7 +280,15 @@ pub fn run() -> ! {
             // The harness runs with interrupts off between tests; that gap is
             // not time lost to a syscall, so do not catch it up (issue #344).
             crate::arch::time::resync();
-            match test() {
+            crate::user_ptr::take_trusted_uses();
+            let outcome = test();
+            // Kernel buffers the case handed the copy seams as user memory
+            // (`user_ptr::take_trusted_uses`): x86-64 only until it is 0.
+            let trusted = crate::user_ptr::take_trusted_uses();
+            if trusted > 0 {
+                crate::trace::test!("{name}:INFO:trusted={trusted}");
+            }
+            match outcome {
                 Ok(()) => {
                     pass += 1;
                     crate::trace::test!("{name}:PASS");

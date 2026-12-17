@@ -41,7 +41,10 @@
 //! syscall surface, which a real user pointer never is. Under
 //! `cfg(lazyos_tests)` validation is therefore off by default
 //! ([`set_trust_kernel_pointers`]) and the tests that exercise the checks turn
-//! it on.
+//! it on. That mode works only where the kernel's buffers are in the user's
+//! address space (x86-64); the harness counts the cases that lean on it
+//! ([`take_trusted_uses`]), and a case that uses real user memory
+//! (`tests::UserBuf`) runs on every backend.
 
 use crate::arch::aspace;
 use crate::mem::UserAddr;
@@ -92,6 +95,21 @@ static TRUST_KERNEL_POINTERS: core::sync::atomic::AtomicBool =
 
 /// Test-harness switch: `true` skips validation (kernel buffers pass as user
 /// pointers), `false` enforces it. Returns the previous setting.
+/// Accesses the trusted mode let through at a kernel address since the
+/// last [`take_trusted_uses`].
+#[cfg(lazyos_tests)]
+static TRUSTED_USES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// How many accesses since the last call handed a kernel buffer to the copy
+/// seams under the trusted mode, and start counting again. The harness
+/// reports it per case (`TEST:<name>:INFO:trusted=<n>`): such a case cannot
+/// run on a backend whose user memory is not the kernel's (WebAssembly) until
+/// it uses real user memory (`tests::UserBuf`).
+#[cfg(lazyos_tests)]
+pub fn take_trusted_uses() -> usize {
+    TRUSTED_USES.swap(0, core::sync::atomic::Ordering::Relaxed)
+}
+
 #[cfg(lazyos_tests)]
 pub fn set_trust_kernel_pointers(trust: bool) -> bool {
     TRUST_KERNEL_POINTERS.swap(trust, core::sync::atomic::Ordering::Relaxed)
@@ -101,6 +119,9 @@ pub fn set_trust_kernel_pointers(trust: bool) -> bool {
 fn check(addr: u64, len: usize, write: bool) -> Result<(), Fault> {
     #[cfg(lazyos_tests)]
     if TRUST_KERNEL_POINTERS.load(core::sync::atomic::Ordering::Relaxed) {
+        if addr >= crate::mem::layout::USER_END {
+            TRUSTED_USES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
         return Ok(());
     }
     crate::ipc::syscalls::access_range(addr, len, write).map_err(|_| Fault)
@@ -122,6 +143,9 @@ fn validate(addr: u64, len: usize, write: bool) -> Result<UserAddr, Fault> {
 fn check_resident(addr: u64, len: usize) -> Result<(), Fault> {
     #[cfg(lazyos_tests)]
     if TRUST_KERNEL_POINTERS.load(core::sync::atomic::Ordering::Relaxed) {
+        if addr >= crate::mem::layout::USER_END {
+            TRUSTED_USES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
         return Ok(());
     }
     crate::ipc::syscalls::access_resident(addr, len).map_err(|_| Fault)
