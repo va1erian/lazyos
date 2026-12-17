@@ -11,6 +11,11 @@
 //! cases are checked on the PTE, the page-fault decision functions and the
 //! delivered `siginfo`; the ring-3 fault itself (and the stale-TLB case)
 //! belongs to the `jitmem` ABI fixture.
+//!
+//! The program is x86 machine code, so the cases that run it are x86-64's
+//! (the case table gates them); the rest check rights, leaves and VMAs and
+//! run on every backend. A WebAssembly module cannot run code out of its
+//! data at all: its JIT story is a module compiled by the host (WA4).
 
 use crate::mem::PAGE_SIZE;
 use alloc::vec::Vec;
