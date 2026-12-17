@@ -1,4 +1,4 @@
-//! Linux `syscall`/`sysret` entry.
+//! The `syscall`/`sysret` entry stub (the Linux personality's gate).
 //!
 //! `syscall` does not switch stacks, so the entry stub `swapgs`es to this
 //! CPU's kernel GS base (`arch::gsgate`: GS state is the CPU's, never the
@@ -7,145 +7,13 @@
 //! registers, calls [`crate::process::linux_dispatch`], then restores,
 //! swaps back and returns with `sysretq`.
 
-use super::msr;
-use super::percpu;
-use super::trap::UserContext;
-
-#[cfg(lazyos_tests)]
-pub use super::linux_frame::set_parked_user_pc;
-pub use super::linux_frame::{
-    set_syscall_context, set_user_entry, syscall_context, syscall_user_sp,
-};
+use crate::arch::x86_64::{msr, percpu};
 use core::arch::global_asm;
 use core::sync::atomic::Ordering;
 
-/// The registers `linux_syscall_entry` writes to the per-CPU area at every
-/// `syscall` (`gs:[off_uc + ..]`, the offsets asserted below). Linux
-/// preserves them across the call, so `clone` builds the child's first frame
-/// from them ([`user_context`]).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EntrySnapshot {
-    pub(super) rip: u64,
-    pub(super) rflags: u64,
-    pub(super) rsp: u64,
-    rbx: u64,
-    rbp: u64,
-    r12: u64,
-    r13: u64,
-    r14: u64,
-    r15: u64,
-    rdi: u64,
-    rsi: u64,
-    rdx: u64,
-    r8: u64,
-    r9: u64,
-    r10: u64,
-}
-
-// The stub's `gs:[{off_uc} + N]` stores name these offsets.
-const _: () = {
-    use core::mem::offset_of;
-    let offsets = [
-        offset_of!(EntrySnapshot, rip),
-        offset_of!(EntrySnapshot, rflags),
-        offset_of!(EntrySnapshot, rsp),
-        offset_of!(EntrySnapshot, rbx),
-        offset_of!(EntrySnapshot, rbp),
-        offset_of!(EntrySnapshot, r12),
-        offset_of!(EntrySnapshot, r13),
-        offset_of!(EntrySnapshot, r14),
-        offset_of!(EntrySnapshot, r15),
-        offset_of!(EntrySnapshot, rdi),
-        offset_of!(EntrySnapshot, rsi),
-        offset_of!(EntrySnapshot, rdx),
-        offset_of!(EntrySnapshot, r8),
-        offset_of!(EntrySnapshot, r9),
-        offset_of!(EntrySnapshot, r10),
-    ];
-    let mut i = 0;
-    while i < offsets.len() {
-        assert!(offsets[i] == i * 8);
-        i += 1;
-    }
-};
-
-impl EntrySnapshot {
-    /// The area's entry-time value (`linux_syscall_entry` overwrites it on
-    /// the first `syscall`).
-    pub const ZEROED: EntrySnapshot = EntrySnapshot {
-        rip: 0,
-        rflags: 0,
-        rsp: 0,
-        rbx: 0,
-        rbp: 0,
-        r12: 0,
-        r13: 0,
-        r14: 0,
-        r15: 0,
-        rdi: 0,
-        rsi: 0,
-        rdx: 0,
-        r8: 0,
-        r9: 0,
-        r10: 0,
-    };
-
-    /// As a full context: `syscall` left the resume address and flags in
-    /// `rcx` and `r11`; `rax` (the number) is not kept.
-    fn to_context(self) -> UserContext {
-        UserContext {
-            r15: self.r15,
-            r14: self.r14,
-            r13: self.r13,
-            r12: self.r12,
-            r11: self.rflags,
-            r10: self.r10,
-            r9: self.r9,
-            r8: self.r8,
-            rbp: self.rbp,
-            rdi: self.rdi,
-            rsi: self.rsi,
-            rdx: self.rdx,
-            rcx: self.rip,
-            rbx: self.rbx,
-            rax: 0,
-            rip: self.rip,
-            rsp: self.rsp,
-            rflags: self.rflags,
-        }
-    }
-
-    pub(super) fn from_context(ctx: &UserContext) -> Self {
-        EntrySnapshot {
-            rip: ctx.rip,
-            rflags: ctx.rflags,
-            rsp: ctx.rsp,
-            rbx: ctx.rbx,
-            rbp: ctx.rbp,
-            r12: ctx.r12,
-            r13: ctx.r13,
-            r14: ctx.r14,
-            r15: ctx.r15,
-            rdi: ctx.rdi,
-            rsi: ctx.rsi,
-            rdx: ctx.rdx,
-            r8: ctx.r8,
-            r9: ctx.r9,
-            r10: ctx.r10,
-        }
-    }
-}
-
-/// The registers at this CPU's last `syscall` entry, as a context (`clone`
-/// and `fork` start the child from them).
-pub fn user_context() -> UserContext {
-    percpu::user_context().to_context()
-}
-
 /// Qwords `linux_syscall_entry` pushes onto the kernel stack before the call:
 /// user RSP, RFLAGS, RIP, 12 registers, then the full-return flag and the user
-/// RCX and R11 it carries ([`SyscallFrame`], [`set_syscall_context`]).
+/// RCX and R11 it carries (`SyscallFrame`, `set_context`).
 pub const ENTRY_PUSHED_QWORDS: u64 = 18;
 /// Padding the stub inserts so `rsp` is 16-aligned at `call linux_dispatch`
 /// (the SysV ABI; optimised code uses aligned SSE stores on its frame). The
@@ -159,26 +27,6 @@ macro_rules! entry_body {
     ($hook:literal) => {
         concat!(
             r#"
-        /* Save the user context (Linux preserves it across `syscall`) into
-           this CPU's per-CPU area (`arch::percpu`, addressed through `%gs`:
-           the real entry swapped it in first; the test probe is entered
-           from ring 0, where it already is). */
-        mov gs:[{off_uc} + 0], rcx
-        mov gs:[{off_uc} + 8], r11
-        mov gs:[{off_uc} + 16], rsp
-        mov gs:[{off_uc} + 24], rbx
-        mov gs:[{off_uc} + 32], rbp
-        mov gs:[{off_uc} + 40], r12
-        mov gs:[{off_uc} + 48], r13
-        mov gs:[{off_uc} + 56], r14
-        mov gs:[{off_uc} + 64], r15
-        mov gs:[{off_uc} + 72], rdi
-        mov gs:[{off_uc} + 80], rsi
-        mov gs:[{off_uc} + 88], rdx
-        mov gs:[{off_uc} + 96], r8
-        mov gs:[{off_uc} + 104], r9
-        mov gs:[{off_uc} + 112], r10
-
         mov gs:[{off_rsp}], rsp
         mov rsp, gs:[{off_stack}]      /* this CPU's syscall stack */
         push qword ptr gs:[{off_rsp}]
@@ -199,7 +47,7 @@ macro_rules! entry_body {
         push r8
         push r9
         push r10
-        /* Full-return slots (`set_syscall_context`): flag, user rcx, user r11.
+        /* Full-return slots (`set_context`): flag, user rcx, user r11.
            `syscall` and `sysretq` make rcx and r11 hold the resume RIP and
            RFLAGS, so a context whose rcx/r11 are anything else (an
            `rt_sigreturn` into code interrupted by a signal) must leave
@@ -308,7 +156,6 @@ global_asm!(
     pad = const ENTRY_CALL_PAD,
     user_cs = const STAR_SYSRET_BASE as u64 + 16,
     user_ss = const STAR_SYSRET_BASE as u64 + 8,
-    off_uc = const percpu::OFF_USER_CONTEXT,
     off_rsp = const percpu::OFF_SAVED_USER_RSP,
     off_stack = const percpu::OFF_SYSCALL_STACK,
 );
@@ -344,7 +191,6 @@ global_asm!(
     "#
     ),
     pad = const ENTRY_CALL_PAD,
-    off_uc = const percpu::OFF_USER_CONTEXT,
     off_rsp = const percpu::OFF_SAVED_USER_RSP,
     off_stack = const percpu::OFF_SYSCALL_STACK,
 );
@@ -368,7 +214,6 @@ extern "C" {
 /// state).
 #[cfg(lazyos_tests)]
 pub fn probe_entry(nr: u64, r9: u64, stack_top: u64) -> (u64, u64) {
-    let context = percpu::user_context();
     let syscall = &percpu::current().syscall;
     let stack = syscall.stack.load(Ordering::Relaxed);
     let user_rsp = syscall.saved_user_rsp.load(Ordering::Relaxed);
@@ -385,7 +230,6 @@ pub fn probe_entry(nr: u64, r9: u64, stack_top: u64) -> (u64, u64) {
     let syscall = &percpu::current().syscall;
     syscall.stack.store(stack, Ordering::Relaxed);
     syscall.saved_user_rsp.store(user_rsp, Ordering::Relaxed);
-    percpu::set_user_context(context);
     // SAFETY: statics the probe's asm wrote, single-CPU, interrupts off.
     unsafe { (PROBE_RSP, PROBE_A6) }
 }

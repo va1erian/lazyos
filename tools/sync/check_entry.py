@@ -48,7 +48,7 @@ EXIT = re.compile(r"(?<![\w])(?:iretq|sysretq)(?![\w])")
 ALLOWED = {
     "arch/x86_64/gsgate.rs": 2,  # irq_gate!, paranoid_gate!: generated `locked` wrappers (OPT_OUTS aside)
     "arch/x86_64/idt.rs": 2,  # exception_isr, page_fault_isr: STUB_CALLS
-    "arch/x86_64/linux.rs": 2,  # the syscall stub's sysretq and iretq: STUB_CALLS
+    "arch/x86_64/trap/syscall/entry.rs": 2,  # the syscall stub's sysretq and iretq: STUB_CALLS
     "arch/x86_64/trap/native.rs": 1,  # int 0x80: STUB_CALLS
     "arch/x86_64/exec/switch.rs": 1,  # timer/yield: STUB_CALLS
     "arch/x86_64/nmi.rs": 2,  # the NMI and a dropped nested NMI: window-safe, no lock
@@ -59,7 +59,7 @@ ALLOWED = {
 # not listed (or a listed one gone) fails: the stub would bypass its hooks.
 STUB_CALLS = {
     "arch/x86_64/idt.rs": {"exception_dispatch", "page_fault_dispatch"},
-    "arch/x86_64/linux.rs": {"linux_dispatch_gate", "linux_syscall_return"},
+    "arch/x86_64/trap/syscall/entry.rs": {"linux_dispatch_gate", "linux_syscall_return"},
     "arch/x86_64/trap/native.rs": {"syscall_dispatch"},
     # `window_tick` is the interrupt-window tick: window-safe (it runs in a
     # syscall's window, on the holder, and takes no lock).

@@ -39,7 +39,6 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use x86_64::structures::gdt::GlobalDescriptorTable;
 use x86_64::structures::tss::TaskStateSegment;
 
-use super::linux::EntrySnapshot;
 use crate::percpu::{Cpu, WindowState};
 pub use state::{IpiState, SyscallEntry};
 
@@ -169,15 +168,13 @@ impl Area {
 // struct and the asm cannot drift apart (a mismatch is a boot triple-fault,
 // not a wrong value); `tests/x86_64/percpu_suite.rs` asserts the ones the
 // asm assumes against the layout, and the entry probe
-// (`arch::linux::probe_entry`) runs the real instructions. `UnsafeCell` and
+// (`arch::trap::syscall::probe_entry`) runs the real instructions. `UnsafeCell` and
 // the atomics are `repr(transparent)`/same-layout, so the offsets are the
 // plain fields' ones. `OFF_WINDOW_OPEN` reaches into the neutral state,
 // which is `repr(C)` for it.
 pub const OFF_SYSCALL_STACK: usize = offset_of!(Area, syscall) + offset_of!(SyscallEntry, stack);
 pub const OFF_SAVED_USER_RSP: usize =
     offset_of!(Area, syscall) + offset_of!(SyscallEntry, saved_user_rsp);
-pub const OFF_USER_CONTEXT: usize =
-    offset_of!(Area, syscall) + offset_of!(SyscallEntry, user_context);
 pub const OFF_WINDOW_OPEN: usize =
     offset_of!(Area, cpu) + offset_of!(Cpu, window) + offset_of!(WindowState, open);
 
@@ -273,18 +270,4 @@ pub fn set_rsp0(top: u64) {
     unsafe {
         (*current().tss_ptr()).privilege_stack_table[0] = x86_64::VirtAddr::new(top);
     }
-}
-
-/// Snapshot of the registers at this CPU's last `syscall` entry.
-pub fn user_context() -> EntrySnapshot {
-    // SAFETY: only this CPU touches its own context (the entry asm, and
-    // this pair of by-value accessors); no reference into it outlives a
-    // call, so the copy aliases nothing.
-    unsafe { *current().syscall.user_context.get() }
-}
-
-/// Replace this CPU's captured context.
-pub fn set_user_context(context: EntrySnapshot) {
-    // SAFETY: as in `user_context`.
-    unsafe { *current().syscall.user_context.get() = context }
 }

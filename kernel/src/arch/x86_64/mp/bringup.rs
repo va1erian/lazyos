@@ -179,7 +179,7 @@ extern "C" fn ap_entry() -> ! {
     }
     crate::arch::aspace::pat::this_cpu();
     crate::arch::cpu::init();
-    crate::arch::linux::init();
+    crate::arch::x86_64::trap::syscall::init();
     lapic::init_ap_local();
 
     area.ipi.tsc_entry.store(rdtsc(), Ordering::Relaxed);

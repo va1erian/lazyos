@@ -7,15 +7,12 @@
 // the static initializer copies, never a shared constant read.
 #![allow(clippy::declare_interior_mutable_const)]
 
-use core::cell::UnsafeCell;
 #[cfg(lazyos_tests)]
 use core::sync::atomic::AtomicU8;
 use core::sync::atomic::{AtomicBool, AtomicU64};
 
-use crate::arch::linux::EntrySnapshot;
-
-/// The Linux `syscall` entry's transient state (was `arch/linux.rs` globals).
-/// The entry asm reads and writes all three fields `gs:`-relative; the
+/// The `syscall` entry's transient state (`arch::trap::syscall`). The entry
+/// asm reads and writes both fields `gs:`-relative; the
 /// layout is pinned by `percpu_entry_asm_offsets_match_the_layout`.
 #[repr(C)]
 pub struct SyscallEntry {
@@ -25,11 +22,6 @@ pub struct SyscallEntry {
     /// Scratch for the user RSP during entry (only touched with interrupts
     /// disabled, before dispatch can be preempted).
     pub saved_user_rsp: AtomicU64,
-    /// User register state captured at `syscall` entry (Linux preserves
-    /// these across the syscall; `clone` builds a child thread's first frame
-    /// from them). Only its own CPU touches it: the entry asm, and
-    /// `percpu::user_context`/`set_user_context` by value.
-    pub user_context: UnsafeCell<EntrySnapshot>,
 }
 
 /// The state an IPI or NMI lands on and the bring-up stamps (S8.2).
@@ -96,7 +88,6 @@ impl SyscallEntry {
     pub(super) const ZERO: SyscallEntry = SyscallEntry {
         stack: AtomicU64::new(0),
         saved_user_rsp: AtomicU64::new(0),
-        user_context: UnsafeCell::new(EntrySnapshot::ZEROED),
     };
 }
 

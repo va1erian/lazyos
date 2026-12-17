@@ -299,7 +299,7 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
             apply_action(aspace, slot, sig, disposition, &mut UserContext::default());
             continue;
         };
-        let frame = regs.get_or_insert_with(|| crate::arch::linux::syscall_context(result));
+        let frame = regs.get_or_insert_with(|| crate::arch::trap::syscall::context(result));
         rewind_for_restart(frame, flags, &mut restart);
         apply_action(aspace, slot, sig, disposition, frame);
     }
@@ -308,14 +308,14 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     // again, as Linux does for `ERESTARTSYS`/`ERESTARTNOHAND`.
     let mut result = result;
     if let Some(nr) = restart {
-        let frame = regs.get_or_insert_with(|| crate::arch::linux::syscall_context(result));
+        let frame = regs.get_or_insert_with(|| crate::arch::trap::syscall::context(result));
         rewind_unhandled(frame, nr);
         // What the rewound frame returns with: the restored call's first
         // register (the number on x86-64).
         result = frame.ret();
     }
     if let Some(regs) = regs {
-        crate::arch::linux::set_syscall_context(&regs);
+        crate::arch::trap::syscall::set_context(&regs);
     }
     // `rt_sigsuspend` woke without a handler frame consuming its saved mask (the
     // signal's action ignored it): the original mask comes back now.

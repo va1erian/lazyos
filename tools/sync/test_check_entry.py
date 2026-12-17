@@ -75,14 +75,14 @@ class CheckEntry(unittest.TestCase):
             self.assertEqual(check_entry.scan(root), {})
 
     def test_a_stub_calling_another_callee_fails(self):
-        real = (check_entry.KERNEL / "arch" / "x86_64" / "linux.rs").read_text(encoding="utf-8")
+        real = (check_entry.KERNEL / "arch" / "x86_64" / "trap" / "syscall" / "entry.rs").read_text(encoding="utf-8")
         swapped = real.replace("call linux_dispatch_gate", "call linux_dispatch")
         self.assertNotEqual(real, swapped)
-        tmp, root = tree({"arch/x86_64/linux.rs": swapped})
+        tmp, root = tree({"arch/x86_64/trap/syscall/entry.rs": swapped})
         with tmp:
             problems = check_entry.call_problems(root)
             self.assertIn(
-                "arch/x86_64/linux.rs: a stub calls linux_dispatch, which is not a hooked callee", problems
+                "arch/x86_64/trap/syscall/entry.rs: a stub calls linux_dispatch, which is not a hooked callee", problems
             )
 
     def test_an_unhooked_callee_fails(self):

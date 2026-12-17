@@ -37,13 +37,13 @@ pub fn set_preempted_in_irq(slot: usize, user_rip: u64) -> bool {
 
 /// Put `pc` where a Linux syscall entry leaves the user pc on the kernel
 /// stack of a task that has not run since it was spawned (the top of its
-/// stack, `arch::linux`), as a task parked inside a syscall has it.
+/// stack, `arch::trap::syscall`), as a task parked inside a syscall has it.
 pub fn set_syscall_user_pc(slot: usize, pc: u64) -> bool {
     let Some(top) = TASKS.lock()[slot].as_ref().map(|task| task.kstack_top) else {
         return false;
     };
     // SAFETY: the top of a spawned task's kernel stack holds its first
     // frame; nothing reads it until the task runs.
-    unsafe { crate::arch::linux::set_parked_user_pc(top, pc) };
+    unsafe { crate::arch::trap::syscall::set_parked_pc(top, pc) };
     true
 }

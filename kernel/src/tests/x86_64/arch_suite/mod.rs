@@ -12,7 +12,8 @@ mod cpufreq;
 /// `iretq` back to them faulted with #GP(0x18) (only under KVM on AMD; Intel
 /// and TCG force RPL 3 and hid it).
 pub fn sysret_selectors_rpl3() -> Result<(), String> {
-    use crate::arch::{gdt, linux, msr};
+    use crate::arch::trap::syscall as linux;
+    use crate::arch::{gdt, msr};
     let star = msr::read(msr::IA32_STAR);
     let sysret_base = (star >> 48) as u16;
     let syscall_base = ((star >> 32) & 0xffff) as u16;
@@ -46,7 +47,7 @@ pub fn sysret_selectors_rpl3() -> Result<(), String> {
     Ok(())
 }
 
-/// The real syscall entry body (run through `arch::linux::probe_entry`, which
+/// The real syscall entry body (run through `arch::trap::syscall::probe_entry`, which
 /// shares its instructions with `linux_syscall_entry`) must reach
 /// `call linux_dispatch` with `rsp` 16-aligned and with Linux `r9` in the
 /// seventh SysV argument slot (`a6`, `preadv2`'s flags).
@@ -70,7 +71,7 @@ pub fn syscall_entry_call_alignment() -> Result<(), String> {
 }
 
 fn syscall_entry_alignment_on(slots: &[usize]) -> Result<(), String> {
-    use crate::arch::linux::{probe_entry, ENTRY_CALL_PAD, ENTRY_PUSHED_QWORDS};
+    use crate::arch::trap::syscall::{probe_entry, ENTRY_CALL_PAD, ENTRY_PUSHED_QWORDS};
     const GETPID: u64 = 39;
     const R9_MARK: u64 = 0x5eed_c0de_1234_5678;
     for &slot in slots {

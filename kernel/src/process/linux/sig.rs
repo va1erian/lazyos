@@ -165,7 +165,7 @@ pub(super) fn sys_rt_sigsuspend(set: u64, sigsetsize: u64) -> u64 {
 /// forged one (non-user `rip`/`rsp`) kills the task with `SIGSEGV` instead of
 /// reaching `sysretq` (#221); the flags are sanitised on the way out.
 pub(super) fn sys_rt_sigreturn() -> u64 {
-    let user_rsp = crate::arch::linux::syscall_user_sp();
+    let user_rsp = crate::arch::trap::syscall::user_sp();
     let Some((regs, mask)) = signal::restore_frame(user_rsp) else {
         signal::die_with_segv();
     };
@@ -176,7 +176,7 @@ pub(super) fn sys_rt_sigreturn() -> u64 {
     }
     signal::set_blocked(task::current(), mask);
     signal::returned_to(task::current(), regs.sp());
-    crate::arch::linux::set_syscall_context(&regs);
+    crate::arch::trap::syscall::set_context(&regs);
     regs.ret()
 }
 

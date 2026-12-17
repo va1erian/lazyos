@@ -160,7 +160,7 @@ pub fn halt_holding() {
     crate::arch::irq::disable();
 }
 
-/// Test hook for `arch::linux::probe_entry`, which runs the real `syscall`
+/// Test hook for `arch::trap::syscall::probe_entry`, which runs the real `syscall`
 /// entry body from ring 0: drop the harness's hold so the body's ring-3
 /// take restores it.
 #[cfg(lazyos_tests)]

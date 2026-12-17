@@ -173,7 +173,7 @@ impl UserContext {
     /// `x0`, riscv64's `a0`) must instead put back the argument registers
     /// as the call entered with them, as Linux keeps `orig_x0`: the result
     /// has overwritten that register by now. Its gate captures them at entry
-    /// where `arch::linux::syscall_context` reads the context.
+    /// where `arch::trap::syscall::context` reads the context.
     ///
     /// [`ret`]: Self::ret
     #[inline]

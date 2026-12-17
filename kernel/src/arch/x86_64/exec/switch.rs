@@ -29,7 +29,7 @@
 //! window made every struct move in `schedule` write *below* its destination,
 //! smashing return addresses on the kernel stack. `iretq` restores the
 //! caller's flags, so the clear is invisible to the interrupted code. The
-//! `syscall` entry needs nothing: `IA32_FMASK` clears DF (`arch::linux`).
+//! `syscall` entry needs nothing: `IA32_FMASK` clears DF (`arch::trap::syscall`).
 
 use core::arch::global_asm;
 

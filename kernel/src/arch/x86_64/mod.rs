@@ -24,8 +24,6 @@ pub mod irqchip;
 pub mod kernel_fault_report;
 pub mod lapic;
 pub mod layout;
-pub mod linux;
-mod linux_frame;
 pub mod mp;
 pub mod msi_stubs;
 pub mod msr;
@@ -65,5 +63,5 @@ pub fn init() {
     );
     gdt::init();
     idt::init_hardware();
-    linux::init();
+    trap::syscall::init();
 }

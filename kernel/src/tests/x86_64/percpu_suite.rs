@@ -32,16 +32,12 @@ pub fn self_pointer_names_the_area() -> Result<(), String> {
 }
 
 /// The `%gs`-relative offsets the entry asm uses (`entry_body!`'s
-/// `gs:[{off} + N]` writes) must land inside `Cpu.syscall`, in the layout
-/// order the asm assumes: user context first at +0, RSP scratch, stack top.
-/// A drift here is a boot triple-fault, so it is pinned to the struct.
+/// `gs:[{off}]` loads and stores) must land on their fields of
+/// `Cpu.syscall`, apart: the RSP scratch, then the stack top. A drift here
+/// is a boot triple-fault, so it is pinned to the struct.
 pub fn entry_asm_offsets_match_the_layout() -> Result<(), String> {
-    use crate::arch::percpu::{OFF_SAVED_USER_RSP, OFF_SYSCALL_STACK, OFF_USER_CONTEXT};
+    use crate::arch::percpu::{OFF_SAVED_USER_RSP, OFF_SYSCALL_STACK};
     let sys = offset_of!(percpu::Area, syscall);
-    check!(
-        OFF_USER_CONTEXT == sys + offset_of!(percpu::SyscallEntry, user_context),
-        "OFF_USER_CONTEXT is {OFF_USER_CONTEXT}"
-    );
     check!(
         OFF_SAVED_USER_RSP == sys + offset_of!(percpu::SyscallEntry, saved_user_rsp),
         "OFF_SAVED_USER_RSP is {OFF_SAVED_USER_RSP}"
@@ -50,17 +46,13 @@ pub fn entry_asm_offsets_match_the_layout() -> Result<(), String> {
         OFF_SYSCALL_STACK == sys + offset_of!(percpu::SyscallEntry, stack),
         "OFF_SYSCALL_STACK is {OFF_SYSCALL_STACK}"
     );
-    // The asm writes 15 qwords at `gs:[OFF_USER_CONTEXT + 0..112]`: the field
-    // must be at least that wide, and `gs:[OFF_SYSCALL_STACK]` must not
-    // overlap it.
     check!(
-        OFF_USER_CONTEXT + size_of::<crate::arch::linux::EntrySnapshot>()
-            <= size_of::<percpu::Area>(),
-        "the user context runs past the area"
+        OFF_SAVED_USER_RSP.abs_diff(OFF_SYSCALL_STACK) >= 8,
+        "the RSP scratch overlaps the stack-top field"
     );
     check!(
-        OFF_USER_CONTEXT > OFF_SYSCALL_STACK + 8,
-        "the context overlaps the stack-top field"
+        OFF_SAVED_USER_RSP.max(OFF_SYSCALL_STACK) + 8 <= size_of::<percpu::Area>(),
+        "the entry fields run past the area"
     );
     Ok(())
 }
