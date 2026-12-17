@@ -278,13 +278,13 @@ class CorePackageTests(unittest.TestCase):
             core_packages.copy_project(app, self.dir / "tree")
 
     def test_the_manifest_takes_the_workspace_version_the_autostart_flag_and_the_cpu(self) -> None:
-        text = 'version = "0.1.0"\narch = "x86_64"\nautostart = false\n'
+        text = '[app]\nversion = "0.1.0"\narch = "x86_64"\nautostart = false\n'
         self.assertEqual(core_packages.render_manifest(text, "1.2.3", True, "aarch64"),
-                         'version = "1.2.3"\narch = "aarch64"\nautostart = true\n')
+                         '[app]\nversion = "1.2.3"\narch = "aarch64"\nautostart = true\n')
         with self.assertRaises(core_packages.CoreError):
-            core_packages.render_manifest('version = "0.1.0"\narch = "x86_64"\n', "1.0.0", False, "x86_64")
+            core_packages.render_manifest('[app]\nversion = "0.1.0"\narch = "x86_64"\n', "1.0.0", False, "x86_64")
         with self.assertRaises(core_packages.CoreError):
-            core_packages.render_manifest('version = "0.1.0"\nautostart = false\n', "1.0.0", False, "x86_64")
+            core_packages.render_manifest('[app]\nversion = "0.1.0"\nautostart = false\n', "1.0.0", False, "x86_64")
 
     def test_the_cpu_is_part_of_the_cache_key(self) -> None:
         keys = {core_packages.inputs_key("about", {}, "1.0.0", False, None, arch=arch)
