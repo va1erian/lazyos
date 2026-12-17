@@ -128,6 +128,7 @@ fn may_run(slot: usize, cpu: usize) -> bool {
 }
 
 /// Whether this CPU may run `slot` (selection and the local wake rule ask).
+#[inline]
 pub(super) fn may_run_here(slot: usize) -> bool {
     may_run(slot, me())
 }

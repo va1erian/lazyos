@@ -88,6 +88,7 @@ pub(super) fn take_refused(slot: usize) -> bool {
 
 /// Whether `slot` is current on another CPU: it may not be selected or
 /// handed the CPU here, and nobody may reclaim it.
+#[inline]
 pub fn elsewhere(slot: usize) -> bool {
     if !SEVERAL.load(Ordering::Relaxed) {
         return false;

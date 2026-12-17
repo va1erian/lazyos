@@ -145,8 +145,8 @@ fn entry(table_phys: u64, index: usize, value: u64) {
     unsafe { at.write_volatile(value) };
 }
 
-/// Read one entry of the boot PML4 (its physical address is what
-/// `mem::boot_table` reports; the entry sits in the physical map).
+/// Read one entry of the boot PML4 (the root of `mem::boot_space`; the
+/// entry sits in the physical map).
 fn read_entry(table_phys: u64, index: usize) -> Option<u64> {
     let at = mem::phys_view(
         crate::mem::PhysAddr::new(table_phys + (index as u64) * 8),

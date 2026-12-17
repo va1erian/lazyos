@@ -90,11 +90,9 @@ pub fn shootdown_all(space: AddressSpace) {
     everywhere(space, Span::All);
 }
 
-/// Drop `span` of `space` here, then on the others. The others are counted
-/// only after this CPU's flush: on x86-64 `invlpg` and the `CR3` write
-/// serialize, so the caller's page-table store is visible before the online
-/// count is read, the sender's half of the pairing with a CPU coming online
-/// (which flushes everything after it publishes `online`).
+/// Drop `span` of `space` here first, then on the others, which are counted
+/// after this CPU's flush, in the order the kernel always used; the fence
+/// that pairs with a CPU coming online is the backend's.
 #[inline(always)]
 fn everywhere(space: AddressSpace, span: Span) {
     backend::flush(space, span, Targets::HERE);

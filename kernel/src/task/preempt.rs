@@ -212,6 +212,7 @@ fn deferred_due() -> bool {
 /// Call only with interrupts off, holding no lock, at a point the timer
 /// could have preempted (interrupt return, syscall return): see the module
 /// docs.
+#[inline]
 pub fn preempt_point() {
     point(super::kick::flush_unlocked);
 }
@@ -219,6 +220,7 @@ pub fn preempt_point() {
 /// [`preempt_point`] at a syscall's return to ring 3: what the call woke
 /// and did not take gets a short grace before it is placed elsewhere, for
 /// a partner about to park in its next call (`task::kick`, the grace).
+#[inline]
 pub fn syscall_return_point() {
     point(super::kick::flush_after_syscall);
 }

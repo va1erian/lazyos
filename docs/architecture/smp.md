@@ -381,7 +381,7 @@ always indexes the per-slot arrays (FPU areas, `NAPPING`, kernel stack tops)
 and every path that reads the current task finds an empty slot, which it
 already treats as idle: a tick is `IDLE_TICKS`, a wake preempts, no sweep or
 interval timer sees it, nothing that walks the table lists it. It runs on
-the boot table (`install` loads `mem::boot_table`), on a kernel stack that is
+the boot table (`install` loads `mem::boot_space`), on a kernel stack that is
 never freed, and is created for the boot CPU by `register_kernel`. Until a
 CPU has one (`sched::fallback`) the old fallback, the interrupted task,
 still applies. It has no floating-point state (the kernel is soft-float),
