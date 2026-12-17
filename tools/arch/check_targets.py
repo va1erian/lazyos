@@ -118,7 +118,10 @@ def wide_casts(output: str) -> int:
     for line in output.splitlines():
         if not line.startswith("{"):
             continue
-        message = json.loads(line).get("message") or {}
+        try:
+            message = json.loads(line).get("message") or {}
+        except json.JSONDecodeError:
+            continue
         code = (message.get("code") or {}).get("code")
         if code != "clippy::cast_possible_truncation" or not WIDE_CAST.search(message.get("message", "")):
             continue

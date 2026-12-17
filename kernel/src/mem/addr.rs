@@ -96,9 +96,12 @@ impl Sub<PhysAddr> for PhysAddr {
     }
 }
 
-/// A user address that passed the range check: below `layout::USER_END`.
-/// It says nothing about what is mapped there; the page-table walk decides
-/// that.
+/// A user address that `UserAddr::new`/`range` or `user_ptr`'s check
+/// accepted: below `layout::USER_END`, except in the cases `validated`
+/// names (an empty range, the test harness's trusted pointers). Stepping
+/// with `+` or `wrapping_add` stays in range only inside a range checked as
+/// a whole. It says nothing about what is mapped there; the page-table walk
+/// decides that.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(transparent)]
 pub struct UserAddr(u64);
@@ -127,8 +130,9 @@ impl UserAddr {
 
     /// `addr`, which the caller has just validated with the page walk
     /// (`ipc::syscalls::access_range` or `access_resident`, through
-    /// `user_ptr`'s check). The walk refuses an address at or past
-    /// `USER_END`, so a second compare would only cost the copy path. Two
+    /// `user_ptr`'s check). Those refuse a range that `UserAddr::range`
+    /// refuses before walking it, so a second compare would only cost the
+    /// copy path. Two
     /// cases pass any address: an empty range, whose address reaches no
     /// seam, and the test harness's trusted-pointer mode
     /// (`user_ptr::set_trust_kernel_pointers`), which hands kernel buffers
@@ -148,7 +152,7 @@ impl UserAddr {
     /// The address `bytes` further on, wrapping as `u64` does: for a step
     /// inside a range already checked as a whole, which cannot wrap.
     #[inline(always)]
-    pub const fn wrapping_add(self, bytes: u64) -> Self {
+    pub(crate) const fn wrapping_add(self, bytes: u64) -> Self {
         Self(self.0.wrapping_add(bytes))
     }
 }

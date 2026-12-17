@@ -1137,7 +1137,9 @@ It exits 101, but the count is complete: the only errors are 7
 deny-level lints in `kernel/src/dev/` (`absurd_extreme_comparisons` and
 `reversed_empty_ranges`), because the null platform's `irq::LINES` is 0,
 and every warning is still emitted. In the neutral kernel (not
-`arch/x86_64`, `platform/pc` or the null backends) it reports 690 casts,
+`arch/x86_64`, `platform/pc` or the null backends) it reports 690 casts (`check_targets.py --casts`
+asks only for `cast_possible_truncation`, so it reproduces the 323 below,
+not the 690),
 of which **323 cast a 64-bit integer to `usize`** (319 `u64`, 4 `i64`);
 the rest narrow between fixed widths and mean the same on every target.
 The same run reports 50 more in the libraries the kernel links: 21 in
@@ -1198,7 +1200,8 @@ must fit.
 
 **The decision**: a 32-bit kernel, and why, is in the plan (section 5.3,
 item 2). In short, the compiler finds nothing; the hand-read sample found
-30 real places in 16 files (the table above), and the buckets that hold
+28 distinct real places in 16 files (the table above; `filerw.rs:153` is
+in two rows), and the buckets that hold
 them, about 100 casts, bound what a full reading could add; a 32-bit
 kernel keeps one memory type and Safari. `UserAddr`, `PhysAddr` and file offsets stay `u64`; the 32-bit
 work enters neutral code only as checked conversions.

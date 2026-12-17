@@ -107,7 +107,9 @@ fn check(addr: u64, len: usize, write: bool) -> Result<(), Fault> {
 }
 
 /// [`check`], and the address the copy seams take. Inlined, so the
-/// `UserAddr` costs nothing: it is `addr`, now proved.
+/// `UserAddr` costs nothing: it is `addr`, now proved. For `len == 0` the
+/// check proves nothing about `addr`: never hand that address to a seam
+/// (every caller here copies nothing when the length is 0).
 #[inline(always)]
 fn validate(addr: u64, len: usize, write: bool) -> Result<UserAddr, Fault> {
     check(addr, len, write)?;
