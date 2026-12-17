@@ -25,6 +25,48 @@
 # `valid = false` cases name a substring (`error`) that one of the reported
 # problems must contain on both sides; pick one both wordings share.
 
+# --- [app] arch ---------------------------------------------------------------
+
+[[manifest]]
+name = "arch names a CPU of the target table"
+app = 'arch = "x86_64"'
+valid = true
+
+[[manifest]]
+name = "arch for another CPU still parses (pkgd refuses it at install)"
+app = 'arch = "aarch64"'
+valid = true
+
+[[manifest]]
+name = "arch must be lowercase"
+app = 'arch = "X86_64"'
+valid = false
+error = "app.arch"
+
+[[manifest]]
+name = "arch is not a triple"
+app = 'arch = "x86-64"'
+valid = false
+error = "app.arch"
+
+[[manifest]]
+name = "arch must not be empty"
+app = 'arch = ""'
+valid = false
+error = "app.arch"
+
+[[manifest]]
+name = "arch starts with a letter"
+app = 'arch = "64bit"'
+valid = false
+error = "app.arch"
+
+[[manifest]]
+name = "arch is at most 16 characters"
+app = 'arch = "a_very_long_cpu_name"'
+valid = false
+error = "app.arch"
+
 # --- [app] category -----------------------------------------------------------
 
 [[manifest]]

@@ -9,6 +9,7 @@ name = "Paint"
 system_name = "os.lazy.paint"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Draw and edit pictures with layers"
 category = "graphics"
 

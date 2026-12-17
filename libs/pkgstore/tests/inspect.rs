@@ -8,12 +8,14 @@ mod lzp;
 
 use lazyos_crypto::hex;
 use lazypkg::Package;
-use pkgstore::inspect::assess;
+use pkgstore::inspect::{assess, assess_on};
 
 #[test]
 fn a_valid_package_is_described_with_its_digest_and_permissions() {
     let bytes = lzp::package("os.lazy.demo", "1.2.3", 4096, 7);
-    let assessed = assess(&bytes).ok().expect("the package opens");
+    let Ok(assessed) = assess(&bytes) else {
+        panic!("the package opens")
+    };
     let info = &assessed.info;
     assert_eq!(info.system_name, "os.lazy.demo");
     assert_eq!(info.version, "1.2.3");
@@ -22,6 +24,33 @@ fn a_valid_package_is_described_with_its_digest_and_permissions() {
     let digest = Package::open(&bytes).unwrap().digest();
     assert_eq!(info.digest, hex::encode(&digest));
     assert!(info.install_dir.starts_with("os.lazy.demo/1.2.3-"));
+}
+
+/// The info of `bytes` assessed on a kernel running `running`; it must open.
+fn opened(bytes: &[u8], running: &str) -> messenger_generated::os_lazy_pkgd_v1::PackageInfo {
+    match assess_on(bytes, running) {
+        Ok(assessed) => assessed.info,
+        Err(info) => panic!("the package does not open: {:?}", info.problems),
+    }
+}
+
+#[test]
+fn a_package_for_another_cpu_is_refused_and_says_which() {
+    let bytes = lzp::package_for("os.lazy.demo", "1.2.3", 256, 7, "aarch64", "");
+    let info = opened(&bytes, "x86_64");
+    let refusal = info
+        .problems
+        .iter()
+        .find(|p| p.contains("built for aarch64"))
+        .expect("an arch problem");
+    assert!(refusal.contains("runs x86_64"), "{refusal}");
+    // The same archive on a kernel of its own CPU has no problem.
+    let info = opened(&bytes, "aarch64");
+    assert!(info.problems.is_empty(), "{:?}", info.problems);
+    // `assess` is the running CPU's.
+    let native = lzp::package("os.lazy.demo", "1.2.3", 256, 7);
+    let info = opened(&native, lazypkg::arch::RUNNING);
+    assert!(info.problems.is_empty(), "{:?}", info.problems);
 }
 
 #[test]

@@ -152,6 +152,7 @@ def build_package(elf: Path, local: Path | None) -> Path:
         resources = tree / "resources"
         shutil.copyfile(CRATE / "NOTICE", resources / "NOTICE.txt")
         shutil.copyfile(emusic_licence(local), resources / "LICENSE-emusic.txt")
+        pkg_build.stamp_tree(tree, lazyos_target.current().name)
         try:
             archive = pkg_build.build(tree, Path(scratch) / "dist")
         except pkg_build.BuildError as error:

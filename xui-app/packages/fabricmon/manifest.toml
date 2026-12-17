@@ -9,6 +9,7 @@ name = "Fabric Monitor"
 system_name = "os.lazy.fabricmon"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Watch the Messenger services and topics live"
 category = "development"
 

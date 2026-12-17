@@ -32,6 +32,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools"))
 import build  # noqa: E402
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the CPU the image is for)
 from outfile import copy_file, copy_if_changed, copy_tree  # noqa: E402
 
 # name -> (the built program under --xui-dir, where it goes in the package,
@@ -53,6 +54,7 @@ def build_sample(name: str, xui_dir: Path, out_dir: Path) -> Path | None:
         target = tree / destination
         target.parent.mkdir(parents=True, exist_ok=True)
         copy_file(source, target)
+        build.stamp_tree(tree, lazyos_target.current().name)
         archive = build.build(tree, Path(scratch) / "dist")
         out_dir.mkdir(parents=True, exist_ok=True)
         final = out_dir / disk_name

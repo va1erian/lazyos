@@ -16,6 +16,7 @@ name = "LazyRAD development-run test"
 system_name = "org.lazy.test.lrdev"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Test fixture: runs a LazyRAD project under its dev: label and exits."
 category = "development"
 

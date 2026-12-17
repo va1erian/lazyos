@@ -14,6 +14,7 @@ name = "Picture Viewer"
 system_name = "os.lazy.pictures"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "View pictures: page through a folder, zoom, rotate and run a slide show"
 category = "graphics"
 

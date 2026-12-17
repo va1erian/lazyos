@@ -11,6 +11,7 @@ name = "Terminal"
 system_name = "os.lazy.terminal"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "A terminal window running your shell"
 category = "system"
 # A developer tool (docs/devtool-packages-plan.md): it runs under the label

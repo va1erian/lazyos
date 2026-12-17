@@ -9,6 +9,7 @@ name = "Config"
 system_name = "os.lazy.confd"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Browse and edit the configuration registry"
 category = "system"
 

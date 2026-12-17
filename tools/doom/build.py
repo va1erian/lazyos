@@ -118,6 +118,7 @@ def build_package(elf: Path) -> Path | None:
         shutil.copyfile(wad_dir / "freedoom1.wad", resources / "freedoom1.wad")
         shutil.copyfile(wad_dir / "COPYING.txt", resources / "COPYING-freedoom.txt")
         shutil.copyfile(CRATE / "NOTICE", resources / "NOTICE.txt")
+        pkg_build.stamp_tree(tree, lazyos_target.current().name)
         try:
             archive = pkg_build.build(tree, Path(scratch) / "dist")
         except pkg_build.BuildError as error:

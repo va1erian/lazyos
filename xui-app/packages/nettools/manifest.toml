@@ -10,6 +10,7 @@ name = "Net Tools"
 system_name = "os.lazy.nettools"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Ping, name lookups, fetch a web page, and a web server the host can open"
 category = "internet"
 

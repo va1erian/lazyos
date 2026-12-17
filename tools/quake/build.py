@@ -195,6 +195,7 @@ def build_package(elf: Path) -> Path | None:
         shutil.copyfile(data / "quake106.zip", resources / "quake106.zip")
         shutil.copyfile(OVERLAY / "NOTICE", resources / "NOTICE.txt")
         shutil.copyfile(data / "SLICNSE.TXT", resources / "COPYING-shareware.txt")
+        pkg_build.stamp_tree(tree, lazyos_target.current().name)
         try:
             archive = pkg_build.build(tree, Path(scratch) / "dist")
         except pkg_build.BuildError as error:

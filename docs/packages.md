@@ -105,6 +105,7 @@ name = "Paint"                       # display name, 1..64 chars, no control cha
 system_name = "org.lazy.paint"       # reverse-DNS id; the install dir and security label derive from it
 author = "Valerian"                  # plain string, unverified, 1..128 chars
 version = "1.2.0"                    # see "Versions" below
+arch = "x86_64"                      # the CPU the programs are built for; pkgd refuses another CPU's package
 description = "A tiny raster painter"   # optional, at most 1024 chars
 category = "graphics"                # optional menu group, default "accessories"
 kind = "application"                 # optional: "application" (default) or "developer-tool" (see "Developer tools")
@@ -287,6 +288,16 @@ files   = ["write:$HOME/.apps/org.lazy.web"]
   starting or ending with `-`, at most 128 bytes.
 * **`version`** — a [version](#versions): two to four dot-separated numbers,
   optionally followed by `-` and a pre-release (`1.2.0`, `1.2`, `2.0.0-rc.1`).
+* **`arch`** — the CPU the package's programs are built for, spelled as in
+  the target table (`build_support/target.rs`: `x86_64`, `aarch64`,
+  `wasm32`): 1 to 16 of `[a-z0-9_]`, a letter first. `pkgd` (and the IDE's
+  pre-check) refuses a package for another CPU than the running kernel's
+  with a problem that names both ("the package is built for aarch64 and
+  this system runs x86_64"), and at boot leaves an installed one of another
+  CPU unloaded (`RECONCILE:FAIL`). Every package this tree builds names it:
+  the checked-in trees say `x86_64` and the image build stamps the CPU it
+  builds for (`LAZYOS_ARCH`). Absent means `x86_64`, only because the
+  outside LazyRAD packager does not write it yet.
 * **`category`** — absent or one of `accessories`, `development`, `games`,
   `graphics`, `internet`, `office`, `system`, `utilities` (lowercase). Absent means
   `accessories`; anything else is an error. The menu groups apps by it.

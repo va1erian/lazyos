@@ -90,6 +90,12 @@ impl Pkgd {
                     self.deny_load(row, &manifest, why);
                     return Err(String::from(why));
                 }
+                // A volume moved to a machine of another CPU keeps its apps:
+                // they stay installed (and removable) but are not loaded.
+                if let Err(why) = lazypkg::arch::check(&manifest, lazypkg::arch::RUNNING) {
+                    self.deny_load(row, &manifest, &why);
+                    return Err(why);
+                }
                 self.activate(&manifest, installer.owner())?;
                 self.refresh_row(row, &manifest);
                 Ok(())

@@ -10,6 +10,7 @@ name = "emusic"
 system_name = "org.lazy.emusic"
 author = "emusic (va1erian/emusic); LazyOS port"
 version = "0.1.0"
+arch = "x86_64"
 description = "A music player and library. Plays MP3s through the system mixer; add a folder in Settings or open an MP3 from Files. Sample track: resources/tones.mp3 in its install folder."
 category = "accessories"
 

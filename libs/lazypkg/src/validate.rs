@@ -93,6 +93,13 @@ fn check_app(manifest: &Manifest, problems: &mut Vec<Problem>) {
             app.version
         )));
     }
+    if let Some(arch) = &app.arch {
+        if !crate::arch::valid_name(arch) {
+            problems.push(Problem::new(format!(
+                "app.arch {arch:?} is not a CPU name (the target table's, such as \"x86_64\")"
+            )));
+        }
+    }
     if let Some(description) = &app.description {
         if description.chars().count() > MAX_DESCRIPTION {
             problems.push(Problem::new(format!(

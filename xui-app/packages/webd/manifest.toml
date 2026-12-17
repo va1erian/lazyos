@@ -19,6 +19,7 @@ name = "Web Engine"
 system_name = "os.lazy.webd"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Draws web pages for other apps with WebKit, the engine of Safari. An app gives it a page of HTML, or (if you let that app reach the internet) an address, and gets the pixels back. Its page processes are sandboxed: they read only fonts and have no network. Its network process may reach the network, keep the browsing cookies in its own folder (.apps/os.lazy.webd) and save downloads to your Downloads folder; it hands addresses another app opens (mailto:) to the app you chose, and shows a site's notifications under its own name"
 category = "system"
 

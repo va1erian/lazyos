@@ -125,6 +125,7 @@ def build_package(elf: Path) -> Path | None:
                 shutil.copyfile(licence, resources / dest)
             else:
                 fetch.log(f"{licence} is missing; the package goes without it")
+        pkg_build.stamp_tree(tree, lazyos_target.current().name)
         try:
             archive = pkg_build.build(tree, Path(scratch) / "dist")
         except pkg_build.BuildError as error:

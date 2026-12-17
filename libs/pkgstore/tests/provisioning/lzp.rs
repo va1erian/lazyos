@@ -45,10 +45,22 @@ pub fn package_with(
     seed: u64,
     extra: &str,
 ) -> Vec<u8> {
+    package_for(system_name, version, program_len, seed, "x86_64", extra)
+}
+
+/// [`package_with`] built for the CPU named `arch` (`[app] arch`).
+pub fn package_for(
+    system_name: &str,
+    version: &str,
+    program_len: usize,
+    seed: u64,
+    arch: &str,
+    extra: &str,
+) -> Vec<u8> {
     let short = system_name.rsplit('.').next().unwrap();
     let manifest = format!(
         "[app]\nname = \"{short}\"\nsystem_name = \"{system_name}\"\nauthor = \"LazyOS\"\n\
-         version = \"{version}\"\ncategory = \"utilities\"\n\n[entry]\nbinary = \"bin/{short}.elf\"\n\
+         version = \"{version}\"\narch = \"{arch}\"\ncategory = \"utilities\"\n\n[entry]\nbinary = \"bin/{short}.elf\"\n\
          args = [\"--client\"]\nabi = \"linux\"\n{extra}"
     );
     let members: Vec<(String, Vec<u8>, bool)> = vec![

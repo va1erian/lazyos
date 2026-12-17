@@ -11,6 +11,7 @@ name = "Quake"
 system_name = "org.lazy.quake"
 author = "LazyOS (engine: id Software, quake-srp; data: id Software)"
 version = "0.1.0"
+arch = "x86_64"
 description = "Quake running the freely redistributable shareware, on the quake-srp engine. Arrows move, Ctrl fires, Space jumps, Shift runs, Alt strafes. Maximized, the game keeps every key (Alt+Tab and Ctrl+Esc included); Ctrl+Alt+Esc gives the keyboard back."
 category = "games"
 

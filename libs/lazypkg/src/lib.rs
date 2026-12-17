@@ -32,6 +32,7 @@ extern crate std;
 
 extern crate alloc;
 
+pub mod arch;
 mod chunks;
 mod error;
 mod files;

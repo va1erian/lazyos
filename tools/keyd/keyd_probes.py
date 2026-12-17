@@ -40,6 +40,7 @@ name = "Keyd probe {short}"
 system_name = "org.keyd.{short}"
 author = "LazyOS"
 version = "1.0.0"
+arch = "x86_64"
 description = "Test app of the keyd app-secrets check: keeps and reads one secret"
 
 [entry]
