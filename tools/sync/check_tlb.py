@@ -23,7 +23,8 @@ appears or an old one moves out of its file:
   only *loosens* an entry (a COW page made writable in place, a shared page made writable):
   a remote CPU's stale read-only copy costs it a retried fault
   (`arch::spurious_fault`), never a wrong access (the argument is in
-  `mem/tlb.rs`).
+  `mem/tlb.rs`). `tlb::local` is private to `mem`, so a caller outside it
+  cannot import it under a bare name this lint would miss.
 
 Run `python tools/sync/check_tlb.py`; `test_check_tlb.py` is its self-test.
 """

@@ -144,7 +144,7 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
         unsafe {
             entry.write_volatile(entry.read_volatile() | crate::arch::aspace::entry::WRITABLE)
         };
-        crate::mem::tlb::shootdown(crate::mem::active_space(), VA, 1);
+        crate::mem::tlb::shootdown(table, VA, 1);
         check!(
             stores("re-armed")?.iter().all(|&s| s),
             "an AP could not store after the writable bit came back"

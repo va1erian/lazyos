@@ -841,10 +841,11 @@ differs in the code:
   ignores `space`**: without PCID the TLB has one context, so `invlpg`
   drops the address from whatever table is loaded and the shootdown asks
   the other CPUs to do the same; a backend with ASIDs (arm64, PCID on x86)
-  uses it. `filemap::write_protect` batches its flushes per space (one
-  `Batch` per space in the registry's order) where it batched across all
-  of them, so a write-back that write-protects a page in several spaces
-  sends one flush per space; `linux_filemap_fork_write_protect` (two
+  uses it. The backend says which with `aspace::FLUSH_NAMES_SPACE`
+  (`false` on x86-64): `filemap::write_protect` starts a new `Batch` per
+  space only where the flush names its space, so on x86-64 a write-back
+  that write-protects a page in several spaces still sends one flush for
+  all of them, as before A7; `linux_filemap_fork_write_protect` (two
   spaces sharing a file `MAP_SHARED`) covers it.
 - **The `syscall` gate (S7).** `arch::linux` and `linux_frame.rs` are
   `arch::trap::syscall` (`trap/syscall/{entry,mod}.rs`): `context`,

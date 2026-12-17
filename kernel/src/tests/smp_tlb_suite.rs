@@ -206,15 +206,11 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
         // And each way of shooting down cures it: a page, "everything" (the
         // 0/0 wire case), and a range long enough that the target flushes
         // everything instead of walking it.
-        let cures: [(&str, fn()); 3] = [
-            ("one page", || {
-                crate::mem::tlb::shootdown(crate::mem::active_space(), VA, 1)
-            }),
-            ("everything", || {
-                crate::mem::tlb::shootdown_all(crate::mem::active_space())
-            }),
-            ("a long range", || {
-                crate::mem::tlb::shootdown(crate::mem::active_space(), VA, 100)
+        let cures: [(&str, fn(crate::mem::AddressSpace)); 3] = [
+            ("one page", |space| crate::mem::tlb::shootdown(space, VA, 1)),
+            ("everything", crate::mem::tlb::shootdown_all),
+            ("a long range", |space| {
+                crate::mem::tlb::shootdown(space, VA, 100)
             }),
         ];
         let mut current = new;
@@ -232,7 +228,7 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
                     entry.write_volatile(fresh_frame.as_u64() | flags);
                 }
             }
-            cure();
+            cure(table);
             let seen = read_all(&aps, VA)?;
             let want = if round > 0 {
                 mark

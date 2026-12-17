@@ -189,13 +189,16 @@ pub(super) fn shared_write_fault(space: AddressSpace, va: u64, leaf: Leaf) -> bo
 /// pages `indices` of it: called by a write-back before it writes them, so
 /// the next store faults and dirties the page again.
 pub fn write_protect(file: usize, indices: &[u64]) {
-    // The registry lists a space's mappings together: one flush per space.
+    // The registry lists a space's mappings together. A backend whose flush
+    // names its space gets one flush per space; one that drops whatever the
+    // CPUs run (x86 without PCID) gets a single flush for every space, as
+    // one shootdown round trip instead of one per process sharing the file.
     let mut flush = super::tlb::Batch::new(AddressSpace::NONE);
     for (space, vma, mapped) in vma::all_file_mappings() {
         if vma.kind != vma::Kind::FileShared || mapped.inode_id() != file {
             continue;
         }
-        if space != flush.space() {
+        if space != flush.space() && (backend::FLUSH_NAMES_SPACE || flush.is_clean()) {
             flush.finish();
             flush = super::tlb::Batch::new(space);
         }

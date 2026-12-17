@@ -521,7 +521,8 @@ selectors were never kept per task: on one CPU they stayed in the register
 file, one task seeing another's; once a task moved, `gs_suite`'s hostile
 program read a different `%gs` back. A fork or thread starts with its
 creator's. `clone` and `fork` read the creator's registers from its own
-kernel stack (`arch::trap::syscall::context`, since A7; there was a
+kernel stack (`arch::trap::syscall::context_below` at the creator's
+`kstack_top`, since A7; there was a
 per-CPU copy before), and so does every return path, so a syscall that
 parks on one CPU and resumes on another returns correctly. Code that looks at *another* task's saved frame
 skips one running elsewhere (stale): the signal sweep, a group stop (it

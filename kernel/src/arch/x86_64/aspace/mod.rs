@@ -143,6 +143,13 @@ fn invalidate_all() {
     x86_64::instructions::tlb::flush_all();
 }
 
+/// Whether [`flush`] drops only the space it names. Without PCID it does
+/// not (a CPU caches only the space it runs, and a shootdown reaches it
+/// whatever it runs), so a caller changing several spaces may send one
+/// flush for all of them (`mem::filemap::write_protect`). A backend with
+/// ASIDs or PCIDs sets it and gets one flush per space.
+pub const FLUSH_NAMES_SPACE: bool = false;
+
 /// S6's flush: drop `span` of `space` from the TLBs of `targets`. This CPU
 /// (`targets.here`) invalidates first, page by page or (past
 /// `mem::tlb::FLUSH_ALL_ABOVE` pages, never truncating) whole; the others

@@ -107,7 +107,7 @@ fn everywhere(space: AddressSpace, span: Span) {
 /// entry that was only installed or loosened, where another CPU's stale
 /// copy costs it no more than a retried fault (see the module comment).
 #[inline(always)]
-pub fn local(space: AddressSpace, va: u64) {
+pub(in crate::mem) fn local(space: AddressSpace, va: u64) {
     backend::flush(space, Span::page(va), Targets::HERE);
 }
 
