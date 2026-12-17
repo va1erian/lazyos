@@ -51,6 +51,27 @@ class Verdict(unittest.TestCase):
         self.assertNotIn("LAZYOS_TESTS", env)
         self.assertEqual(env["LAZYOS_SMP"], "1")
 
+    def test_wide_casts_count_neutral_places_once(self):
+        import json
+
+        def line(path, row, text, code="clippy::cast_possible_truncation"):
+            span = {"file_name": path, "line_start": row, "column_start": 5, "is_primary": True}
+            message = {"code": {"code": code}, "message": text, "spans": [span]}
+            return json.dumps({"reason": "compiler-message", "message": message})
+
+        wide = "casting `u64` to `usize` may truncate the value on targets with 32-bit wide pointers"
+        output = "\n".join([
+            line("kernel\\src\\fs\\a.rs", 3, wide),
+            line("kernel/src/fs/a.rs", 3, wide),  # the same place twice
+            line("kernel/src/fs/a.rs", 4, wide.replace("u64", "i64")),
+            line("kernel/src/arch/x86_64/b.rs", 1, wide),  # a backend
+            line("libs/ext2fs/src/c.rs", 1, wide),  # not the kernel
+            line("kernel/src/fs/a.rs", 9, "casting `usize` to `u32` may truncate the value"),
+            line("kernel/src/fs/a.rs", 10, wide, code="clippy::cast_possible_wrap"),
+            "Compiling kernel",
+        ])
+        self.assertEqual(check_targets.wide_casts(output), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

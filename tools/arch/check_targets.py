@@ -21,6 +21,12 @@ gates' callees alive), so the Linux personality's handlers, which only an
 ABI backend's syscall table names, are dead there and say so. Any other
 warning (an unused import, an unused variable) is a `cfg` gap.
 
+`--casts` also reports, as information and never as a failure, how many
+casts from a 64-bit integer to `usize` clippy's `cast_possible_truncation`
+finds in the neutral kernel for wasm32 (stage WA0b): each truncates on a
+32-bit target unless a guard before it bounds the value, so WA1 watches the
+count fall (docs/architecture/portability.md, "What WA0b decided").
+
 Needs the `rust-src` component (`-Zbuild-std`), which `rust-toolchain.toml`
 installs; no other target is downloaded. The checks share one target
 directory, `target/archcheck`, so they never wait on a build's lock.
@@ -29,6 +35,7 @@ directory, `target/archcheck`, so they never wait on a build's lock.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -46,6 +53,10 @@ KERNEL_CONFIGS = {
 }
 # A dead-code warning (`never used`, `never read`, `never constructed`).
 DEAD_CODE = re.compile(r"\bis never (?:used|read|constructed)\b|\bare never (?:used|read|constructed)\b")
+# A cast clippy says may truncate on a 32-bit target, and the trees that
+# are a backend rather than neutral code.
+WIDE_CAST = re.compile(r"casting `[iu]64` to `[iu]size`")
+BACKEND_TREES = ("kernel/src/arch/x86_64/", "kernel/src/platform/pc/", "kernel/src/arch/null/", "kernel/src/platform/null/")
 DIAGNOSTIC = re.compile(r"^(?P<file>[^\s:][^:]*):\d+:\d+: (?P<level>error|warning)(?:\[\w+\])?: (?P<text>.*)$")
 
 
@@ -100,11 +111,47 @@ def check(package: str, target: str, extra: dict[str, str]) -> tuple[list[str], 
     return found, dead
 
 
+def wide_casts(output: str) -> int:
+    """How many distinct places in the neutral kernel cast a 64-bit integer
+    to `usize`, in `cargo clippy --message-format json` output."""
+    places = set()
+    for line in output.splitlines():
+        if not line.startswith("{"):
+            continue
+        message = json.loads(line).get("message") or {}
+        code = (message.get("code") or {}).get("code")
+        if code != "clippy::cast_possible_truncation" or not WIDE_CAST.search(message.get("message", "")):
+            continue
+        for span in message.get("spans", []):
+            name = span["file_name"].replace("\\", "/")
+            if span["is_primary"] and name.startswith("kernel/src/") and not name.startswith(BACKEND_TREES):
+                places.add((name, span["line_start"], span["column_start"]))
+    return len(places)
+
+
+def report_casts(target: str) -> None:
+    """Print the `wide_casts` count for `target` (information only)."""
+    command = [
+        "cargo", "clippy", "-p", "kernel", "--target", target,
+        "-Zbuild-std=core,alloc", "--target-dir", str(TARGET_DIR),
+        "--message-format", "json", "--", "-W", "clippy::cast_possible_truncation",
+    ]
+    run = subprocess.run(
+        command, cwd=ROOT, env=clean_env({}), capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
+    )
+    print(f"INFO  {target}  kernel: {wide_casts(run.stdout)} casts from a 64-bit integer to usize")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--target", action="append", choices=TARGETS, help="only this target (repeatable)")
     parser.add_argument(
         "--config", action="append", choices=sorted(KERNEL_CONFIGS), help="only this kernel build (repeatable)"
+    )
+    parser.add_argument(
+        "--casts", action="store_true",
+        help="also count the 64-bit to usize casts of the neutral kernel on wasm32 (information)",
     )
     args = parser.parse_args(argv)
     targets = args.target or list(TARGETS)
@@ -122,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             for line in found:
                 print(f"        {line}")
             failed |= bool(found)
+    if args.casts:
+        report_casts("wasm32-unknown-unknown")
     if failed:
         print(
             "check_targets: the neutral kernel names something only x86-64 has; put it behind "
