@@ -33,6 +33,10 @@
 //! measured hot path that must not copy runs a closure on the bytes with
 //! [`with_user_bytes`] or [`with_user_bytes_mut`]; the closure must not park.
 //!
+//! The copy seams (`arch::aspace::{load_user, copy_user_in, ...}`) take a
+//! [`UserAddr`], which only the checks here make (`validate`): the
+//! public functions still take the raw `u64` a syscall argument is.
+//!
 //! The in-kernel test suite passes kernel-stack and heap buffers to the
 //! syscall surface, which a real user pointer never is. Under
 //! `cfg(lazyos_tests)` validation is therefore off by default
@@ -40,6 +44,7 @@
 //! it on.
 
 use crate::arch::aspace;
+use crate::mem::UserAddr;
 use alloc::vec::Vec;
 use core::mem::size_of;
 
@@ -101,6 +106,14 @@ fn check(addr: u64, len: usize, write: bool) -> Result<(), Fault> {
     crate::ipc::syscalls::access_range(addr, len, write).map_err(|_| Fault)
 }
 
+/// [`check`], and the address the copy seams take. Inlined, so the
+/// `UserAddr` costs nothing: it is `addr`, now proved.
+#[inline(always)]
+fn validate(addr: u64, len: usize, write: bool) -> Result<UserAddr, Fault> {
+    check(addr, len, write)?;
+    Ok(UserAddr::validated(addr))
+}
+
 /// Validate `[addr, addr + len)` for a read that must not change anything: as
 /// [`check`], but a page that is not present is a [`Fault`] even where a page
 /// fault would have materialized it (see `access_resident`).
@@ -112,13 +125,20 @@ fn check_resident(addr: u64, len: usize) -> Result<(), Fault> {
     crate::ipc::syscalls::access_resident(addr, len).map_err(|_| Fault)
 }
 
+/// [`check_resident`], and the address the copy seams take, as [`validate`].
+#[inline(always)]
+fn validate_resident(addr: u64, len: usize) -> Result<UserAddr, Fault> {
+    check_resident(addr, len)?;
+    Ok(UserAddr::validated(addr))
+}
+
 /// Read a `T` from `addr`.
 pub fn try_read<T: Pod>(addr: u64) -> Result<T, Fault> {
-    check(addr, size_of::<T>(), false)?;
+    let at = validate(addr, size_of::<T>(), false)?;
     // Safety: `check` proved `addr..addr + size_of::<T>()` is a present, user
     // readable range in the active address space, and `T: Pod` is valid for
     // any bit pattern.
-    Ok(unsafe { aspace::load_user(addr) })
+    Ok(unsafe { aspace::load_user(at) })
 }
 
 /// Read a `T` from `addr` only if its pages are already present and
@@ -126,29 +146,29 @@ pub fn try_read<T: Pod>(addr: u64) -> Result<T, Fault> {
 /// it neither allocates a frame nor alters the address space. For reports
 /// about a task that is being ended (`arch::fault_report`).
 pub fn try_read_resident<T: Pod>(addr: u64) -> Result<T, Fault> {
-    check_resident(addr, size_of::<T>())?;
+    let at = validate_resident(addr, size_of::<T>())?;
     // SAFETY: `check_resident` proved `addr..addr + size_of::<T>()` is present
     // and user-readable in the active address space, and `T: Pod` is valid for
     // any bit pattern.
-    Ok(unsafe { aspace::load_user(addr) })
+    Ok(unsafe { aspace::load_user(at) })
 }
 
 /// Copy `dst.len()` bytes from `addr` as [`try_read_resident`] reads them:
 /// all of the range's pages must already be present, none is materialized.
 pub fn try_copy_resident(addr: u64, dst: &mut [u8]) -> Result<(), Fault> {
-    check_resident(addr, dst.len())?;
+    let from = validate_resident(addr, dst.len())?;
     // SAFETY: `check_resident` proved the whole range is present and readable
     // in the active address space; `dst` is kernel memory.
-    unsafe { copy_pieces(addr, dst.as_mut_ptr(), dst.len()) };
+    unsafe { copy_pieces(from, dst.as_mut_ptr(), dst.len()) };
     Ok(())
 }
 
 /// Write `value` to `addr`.
 pub fn try_write<T: Pod>(addr: u64, value: T) -> Result<(), Fault> {
-    check(addr, size_of::<T>(), true)?;
+    let at = validate(addr, size_of::<T>(), true)?;
     // Safety: `check` proved the range is present, user-accessible and
     // writable (COW already privatised) in the active address space.
-    unsafe { aspace::store_user(addr, value) };
+    unsafe { aspace::store_user(at, value) };
     Ok(())
 }
 
@@ -196,7 +216,7 @@ pub const COPY_PIECE: usize = 64 * 1024;
 /// # Safety
 /// `from..from + len` was checked readable and `to` is valid for `len`
 /// bytes; a poll point never switches tasks, so the checked range stays so.
-unsafe fn copy_pieces(from: u64, to: *mut u8, len: usize) {
+unsafe fn copy_pieces(from: UserAddr, to: *mut u8, len: usize) {
     let mut done = 0;
     while done < len {
         crate::latency::window::poll_point();
@@ -216,10 +236,10 @@ pub fn try_access(addr: u64, len: usize, write: bool) -> Result<(), Fault> {
 
 /// Copy `dst.len()` bytes from `addr`.
 pub fn try_copy_from(addr: u64, dst: &mut [u8]) -> Result<(), Fault> {
-    check(addr, dst.len(), false)?;
+    let from = validate(addr, dst.len(), false)?;
     // SAFETY: `check` proved the whole range is present and readable user
     // memory in the active address space; `dst` is kernel memory.
-    unsafe { copy_pieces(addr, dst.as_mut_ptr(), dst.len()) };
+    unsafe { copy_pieces(from, dst.as_mut_ptr(), dst.len()) };
     Ok(())
 }
 
@@ -235,13 +255,13 @@ pub fn try_read_array<const N: usize>(addr: u64) -> Result<[u8; N], Fault> {
 /// switch tasks or let interrupts in: on x86 it sees the program's own
 /// pages, which another thread could unmap once the task stops running.
 pub fn with_user_bytes<R>(addr: u64, len: usize, f: impl FnOnce(&[u8]) -> R) -> Result<R, Fault> {
-    check(addr, len, false)?;
+    let at = validate(addr, len, false)?;
     if len == 0 {
         return Ok(f(&[]));
     }
     // SAFETY: `check` proved the whole range is present and readable in the
     // active address space, and `f` (the contract above) keeps it so.
-    Ok(unsafe { aspace::borrow_user(addr, len, f) })
+    Ok(unsafe { aspace::borrow_user(at, len, f) })
 }
 
 /// [`with_user_bytes`] for a producer that fills user memory in place; the
@@ -251,14 +271,14 @@ pub fn with_user_bytes_mut<R>(
     len: usize,
     f: impl FnOnce(&mut [u8]) -> R,
 ) -> Result<R, Fault> {
-    check(addr, len, true)?;
+    let at = validate(addr, len, true)?;
     if len == 0 {
         return Ok(f(&mut []));
     }
     // SAFETY: `check` proved the whole range is present and writable user
     // memory in the active address space, nothing in the kernel aliases user
     // pages, and `f` (the contract above) keeps the range mapped.
-    Ok(unsafe { aspace::borrow_user_mut(addr, len, f) })
+    Ok(unsafe { aspace::borrow_user_mut(at, len, f) })
 }
 
 /// Bytes [`try_read_pieces`] hands over at a time: a stack buffer, so a
@@ -288,10 +308,10 @@ pub fn try_read_pieces(addr: u64, len: usize, mut f: impl FnMut(&[u8])) -> Resul
 
 /// Copy `src` to `addr`.
 pub fn try_copy_to(addr: u64, src: &[u8]) -> Result<(), Fault> {
-    check(addr, src.len(), true)?;
+    let start = validate(addr, src.len(), true)?;
     for (index, piece) in src.chunks(COPY_PIECE).enumerate() {
         crate::latency::window::poll_point();
-        let at = addr + (index * COPY_PIECE) as u64;
+        let at = start + (index * COPY_PIECE) as u64;
         // Safety: `check` proved `addr..addr + src.len()` is writable user
         // memory in the active address space, and a window never switches
         // tasks, so it stays so; `src` is kernel memory, so they cannot
@@ -313,14 +333,14 @@ pub enum ReadVecError {
 /// Copy `len` bytes from `addr` into a new kernel buffer. `len` is the
 /// caller's, so the allocation is fallible rather than an abort.
 pub fn try_read_vec(addr: u64, len: usize) -> Result<Vec<u8>, ReadVecError> {
-    check(addr, len, false).map_err(|_| ReadVecError::Fault)?;
+    let from = validate(addr, len, false).map_err(|_| ReadVecError::Fault)?;
     let mut copy = Vec::new();
     copy.try_reserve_exact(len)
         .map_err(|_| ReadVecError::NoMemory)?;
     // SAFETY: `check` proved the range readable user memory; the copy fills
     // the `len` bytes just reserved, which then hold initialized bytes.
     unsafe {
-        copy_pieces(addr, copy.as_mut_ptr(), len);
+        copy_pieces(from, copy.as_mut_ptr(), len);
         copy.set_len(len);
     }
     Ok(copy)

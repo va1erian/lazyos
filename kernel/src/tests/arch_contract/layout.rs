@@ -130,6 +130,49 @@ pub fn user_range_edges() -> Result<(), String> {
     Ok(())
 }
 
+/// The `UserAddr` the copy seams take (WA0b): `validated` keeps the number,
+/// a step inside a range is the plain sum, and a copy longer than one piece
+/// (`user_ptr::COPY_PIECE`) lands and reads back whole through the seams,
+/// whose piece starts are those steps. The copy uses the harness's trusted
+/// pointers (a kernel buffer), which is the one case `validated` documents
+/// for an address no walk checked.
+pub fn user_addr_steps() -> Result<(), String> {
+    use crate::user_ptr::{self, COPY_PIECE};
+    let base = USER_END - 3 * PAGE_SIZE;
+    let addr = UserAddr::validated(base);
+    check!(addr.as_u64() == base, "validated changed {base:#x}");
+    check!(
+        (addr + PAGE_SIZE).as_u64() == base + PAGE_SIZE,
+        "UserAddr + {PAGE_SIZE} is not the sum"
+    );
+    check!(
+        addr.wrapping_add(7).as_u64() == base + 7 && UserAddr::new(base) == Some(addr),
+        "wrapping_add or the checked constructor disagrees"
+    );
+    let len = 2 * COPY_PIECE + 13;
+    let pattern: alloc::vec::Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+    let mut target = alloc::vec![0u8; len];
+    let trusted = user_ptr::set_trust_kernel_pointers(true);
+    let at = target.as_mut_ptr() as u64;
+    let result = (|| {
+        check!(
+            user_ptr::try_copy_to(at, &pattern).is_ok(),
+            "a three-piece copy out was refused"
+        );
+        check!(
+            user_ptr::try_read_vec(at, len).as_deref() == Ok(&pattern[..]),
+            "a three-piece copy did not read back"
+        );
+        Ok(())
+    })();
+    user_ptr::set_trust_kernel_pointers(trusted);
+    check!(
+        target == pattern,
+        "the kernel buffer does not hold the copy"
+    );
+    result
+}
+
 /// The real validator refuses ranges outside the user range, even where the
 /// kernel has memory mapped. (The walk refused these before S5 too; what the
 /// up-front check adds is that a range crossing `USER_END` materialises

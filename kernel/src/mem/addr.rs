@@ -125,9 +125,40 @@ impl UserAddr {
         }
     }
 
+    /// `addr`, which the caller has just validated with the page walk
+    /// (`ipc::syscalls::access_range` or `access_resident`, through
+    /// `user_ptr`'s check). The walk refuses an address at or past
+    /// `USER_END`, so a second compare would only cost the copy path. Two
+    /// cases pass any address: an empty range, whose address reaches no
+    /// seam, and the test harness's trusted-pointer mode
+    /// (`user_ptr::set_trust_kernel_pointers`), which hands kernel buffers
+    /// to the syscall surface on purpose and so to the copy seams, where
+    /// x86-64 reaches them as it reaches user memory.
+    #[inline(always)]
+    pub(crate) const fn validated(addr: u64) -> Self {
+        Self(addr)
+    }
+
     /// The address as a number.
     #[inline]
     pub const fn as_u64(self) -> u64 {
         self.0
+    }
+
+    /// The address `bytes` further on, wrapping as `u64` does: for a step
+    /// inside a range already checked as a whole, which cannot wrap.
+    #[inline(always)]
+    pub const fn wrapping_add(self, bytes: u64) -> Self {
+        Self(self.0.wrapping_add(bytes))
+    }
+}
+
+/// A step inside a range already checked as a whole; checked for overflow
+/// as `u64`'s `+` is, in a build with overflow checks.
+impl Add<u64> for UserAddr {
+    type Output = Self;
+    #[inline(always)]
+    fn add(self, bytes: u64) -> Self {
+        Self(self.0 + bytes)
     }
 }

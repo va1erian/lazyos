@@ -93,6 +93,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("arch_layout_page_helpers", layout::page_helpers),
     ("arch_layout_user_range_edges", layout::user_range_edges),
+    ("arch_layout_user_addr_steps", layout::user_addr_steps),
     (
         "arch_layout_validator_refuses_outside",
         layout::validator_refuses_outside,

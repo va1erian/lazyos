@@ -3,7 +3,7 @@
 //! (`mem::aspace`, `user_ptr`) is neutral and type-checks against this.
 
 use crate::mem::aspace::{Leaf, MapError, Mapped, Span, Targets, Visit};
-use crate::mem::PhysAddr;
+use crate::mem::{PhysAddr, UserAddr};
 use crate::user_ptr::Pod;
 
 /// An address space: opaque, `Copy`, comparable, and a number for keys.
@@ -256,7 +256,7 @@ pub fn drop_stale_lines() {
 ///
 /// `user_ptr` checked the range first.
 #[inline(always)]
-pub unsafe fn load_user<T: Pod>(_addr: u64) -> T {
+pub unsafe fn load_user<T: Pod>(_addr: UserAddr) -> T {
     unimplemented!()
 }
 
@@ -266,7 +266,7 @@ pub unsafe fn load_user<T: Pod>(_addr: u64) -> T {
 ///
 /// As [`load_user`].
 #[inline(always)]
-pub unsafe fn store_user<T: Pod>(_addr: u64, _value: T) {
+pub unsafe fn store_user<T: Pod>(_addr: UserAddr, _value: T) {
     unimplemented!()
 }
 
@@ -276,7 +276,7 @@ pub unsafe fn store_user<T: Pod>(_addr: u64, _value: T) {
 ///
 /// As [`load_user`]; `dst` holds `len` bytes.
 #[inline(always)]
-pub unsafe fn copy_user_in(_src: u64, _dst: *mut u8, _len: usize) {
+pub unsafe fn copy_user_in(_src: UserAddr, _dst: *mut u8, _len: usize) {
     unimplemented!()
 }
 
@@ -286,7 +286,7 @@ pub unsafe fn copy_user_in(_src: u64, _dst: *mut u8, _len: usize) {
 ///
 /// As [`load_user`].
 #[inline(always)]
-pub unsafe fn copy_user_out(_dst: u64, _src: &[u8]) {
+pub unsafe fn copy_user_out(_dst: UserAddr, _src: &[u8]) {
     unimplemented!()
 }
 
@@ -296,7 +296,7 @@ pub unsafe fn copy_user_out(_dst: u64, _src: &[u8]) {
 ///
 /// As [`load_user`].
 #[inline(always)]
-pub unsafe fn borrow_user<R>(_addr: u64, _len: usize, _f: impl FnOnce(&[u8]) -> R) -> R {
+pub unsafe fn borrow_user<R>(_addr: UserAddr, _len: usize, _f: impl FnOnce(&[u8]) -> R) -> R {
     unimplemented!()
 }
 
@@ -306,6 +306,10 @@ pub unsafe fn borrow_user<R>(_addr: u64, _len: usize, _f: impl FnOnce(&[u8]) -> 
 ///
 /// As [`load_user`].
 #[inline(always)]
-pub unsafe fn borrow_user_mut<R>(_addr: u64, _len: usize, _f: impl FnOnce(&mut [u8]) -> R) -> R {
+pub unsafe fn borrow_user_mut<R>(
+    _addr: UserAddr,
+    _len: usize,
+    _f: impl FnOnce(&mut [u8]) -> R,
+) -> R {
     unimplemented!()
 }
