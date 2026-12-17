@@ -5,8 +5,12 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A7 (CPUs)**, after the fixes of a review of A0 to A5
-(below, "Review of A0 to A5"). The x86-64 and PC code has a
+**Stage reached: A9 (proof); step 1 is done.** The neutral kernel builds
+for CPUs with no backend yet against a `null` backend, CI type-checks it
+for `aarch64-unknown-none` and `wasm32-unknown-unknown`, and the leak lint
+counts nothing (below, "What A9 changed in behaviour"). Before that, after
+the fixes of a review of A0 to A5 (below, "Review of A0 to A5"), the
+x86-64 and PC code got a
 home, a lint counts what is still outside it, and the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source, the
 interrupt windows, the address-space layout, the kernel's address types,
@@ -268,6 +272,7 @@ lines to the kernel's stub and to `raw.rs`.
 | `kernel/src/arch/x86_64/` | The CPU: descriptor tables, exceptions and interrupt stubs, the local APIC and I/O APIC, the tick and deadline timers, TSC clock, per-CPU state, SMP bring-up, the Linux `syscall` gate, port I/O, the psABI (`psabi`) and `CPUID`'s identity | `crate::arch::<module>` |
 | `kernel/src/process/linux/abi/x86_64/` | x86-64 Linux: the syscall table and names, `struct stat`, `epoll_event`, `O_DIRECTORY`, the signal frame and its FP image, `arch_prctl`, the machine name and `/proc/cpuinfo`; the CPU's ABI, not its instructions (the lint holds it to that) | `crate::process::linux::abi::<item>` |
 | `kernel/src/platform/pc/` | The board: the seams `irq`, `pio`, `bus` (mechanism 1 and ECAM), `power` (with `acpi_sleep`), `handoff` (the bootloader) and `init`; behind them the 8259 (`pic`), the 8254 as boot evidence (`pit`), the CMOS clock (`rtc`), the lock-free 16550 writer (`raw_serial`), the ACPI tables (`acpi_tables`), the ACPI PM timer and HPET (`refclock`) | `crate::platform::<module>` |
+| `kernel/src/arch/null/`, `kernel/src/platform/null/`, `process/{linux,native}/abi/null.rs` | Every seam with no CPU or board behind it (A9): `unimplemented!()` bodies, types of the shape neutral code needs, plausible constants. Built for every target but x86-64, so the neutral kernel type-checks there; a real backend starts from a copy | the same paths, on another target |
 
 `kernel/src/arch/mod.rs` and `kernel/src/platform/mod.rs` are facades: each
 builds one backend, chosen by `cfg(target_arch)`, and re-exports its modules.
@@ -296,17 +301,18 @@ says "line 0".
 ## The lint
 
 ```bash
-python tools/arch/check_leaks.py --ratchet --summary   # CI; fails on a new leak
+python tools/arch/check_leaks.py --ratchet --summary   # CI; fails on any leak
 python tools/arch/check_leaks.py -v                    # every file and line, with the rule
-python tools/arch/check_leaks.py --update-baseline     # after removing leaks
+python tools/arch/check_targets.py                     # CI; the neutral kernel for aarch64 and wasm32
 ```
 
 It scans the Rust of `kernel/`, `user/` and `libs/` outside any directory
 named `x86_64` and outside `platform/pc/`, and the build's own files
-(`tools/`, `build_support/`, `build.rs`). Per-file counts are in
-`tools/arch/leak_baseline.json` and may only go down. A line that looks like
-a leak and is not one (a 4096-byte buffer on a line that mentions an offset)
-ends with `// arch-ok: <why>`. The `page` rule is a heuristic: apart from
+(`tools/`, `build_support/`, `build.rs`). From A0 to A8 per-file counts
+were ratcheted down against a baseline; A9 brought them to zero and deleted
+it, so since A9 any hit fails. A line that looks like
+a leak and is not one ends with `// arch-ok: <why>` (five do, listed under
+"What A9 changed in behaviour"). The `page` rule is a heuristic: apart from
 `!0xfff`, it counts a literal only on a line that names a page, an address, a
 pointer or an offset, so that a driver's `1 << 12` flag or `0xfff` field mask
 is not a hit.
@@ -427,8 +433,9 @@ And by where they are:
 
 The lint cannot see a page size spelled another way, a `u64` that is really
 a virtual address, or a struct laid out for the x86-64 Linux ABI. The `null`
-backend of A9 (the neutral kernel type-checked for another target) is what
-finds those.
+backend of A9 (the neutral kernel type-checked for another target) finds
+what names an x86 item; what it found, and what neither sees, is under
+"What A9 changed in behaviour".
 
 ## The test tree
 
@@ -990,6 +997,91 @@ platform and ELF machine check (`tools/abi/busybox.py`), the musl loader
 name of `tools/selfhost`, the netboot kernel name, `user::entry!` and
 `user::arch` (defined for x86-64 only) and `lazyos-sys`'s `raw/none.rs`: A9 (the `null` backend
 type-checks the neutral kernel) and WA2 (native userspace for the target).
+
+## What A9 changed in behaviour
+
+A9 is the proof of step 1: the neutral kernel built against a backend
+with nothing in it. x86-64 behaviour is unchanged but for one assertion:
+the default kernel, built deterministically (no incremental build, one
+codegen unit) at the A8 tip and after the null backend, differs in 15 of
+2594 functions, all on the paths moved behind seams below; the lint commit
+after it changes alignment padding only (10 functions, `int3` runs).
+
+- **The `null` backend.** `kernel/src/arch/null/` and
+  `kernel/src/platform/null/` implement every seam the facades export (S1
+  to S14, `arch::timer`, `platform::power`, the platform's free functions)
+  with `unimplemented!()` bodies (`loop {}` where a function never
+  returns); `arch/null/gates.rs` names, `#[no_mangle]`, the neutral entry
+  points a backend's gates call (syscall, scheduler, tick, lines,
+  messages, faults, the hang report, CPU start and stop), so the kernel
+  behind them is reachable on a target check. The two personalities have a
+  `null` ABI backend beside `abi/x86_64/`. The facades pick `x86_64`/`pc`
+  on `target_arch = "x86_64"` and `null` on any other target;
+  `tools/arch/test_check_leaks.py` holds the null backends to exactly the
+  seams (no extra module a neutral caller could lean on).
+- **x86 crates for x86 only.** `bootloader_api`, `uart_16550` and
+  `x86_64` are dependencies of the x86-64 target only, so a neutral file
+  that names one fails to build elsewhere. What that found moved behind
+  seams: block DMA's address walk (`arch::aspace::kernel_phys`), `EFER.NXE`
+  at boot (`arch::aspace::init_paging`), MAXPHYADDR
+  (`arch::cpu::phys_limit`), `mem::fbwindow`'s leaf rewrite
+  (`arch::aspace::set_kernel_leaf`), `dev::selfcheck`'s IDT read
+  (`arch::trap::vector_present`, `LINE_VECTOR_BASE`), the console UART
+  (`platform::console_uart`, `platform::ConsoleUart`), and `dev::irq`'s
+  table is sized by `LINES`. The behaviour difference:
+  `physical_offset()` is a `u64` and no longer re-asserts on every call
+  that the loader's offset is canonical (a compare and a panic path fewer
+  in `mmio`, `acpi_sleep` and `lapic::init`; `kernel_phys` keeps
+  `VirtAddr::new`'s assertion).
+- **The target check.** `python tools/arch/check_targets.py` (CI job
+  `arch-targets`) runs `cargo check -Zbuild-std=core,alloc` of the kernel
+  (default and `LAZYOS_SMP=1`) and of `lazyos-sys` for
+  `aarch64-unknown-none` and `wasm32-unknown-unknown`, in
+  `target/archcheck` with the shell's `LAZYOS_*` switches cleared. It
+  fails on an error and on a kernel warning other than dead code (an
+  unused import there is a `cfg` gap); the dead code (about 1100 warnings
+  a target) is the Linux handlers, which only an ABI backend's syscall
+  table names. Beyond what the null backend's commit moved the compiler
+  found nothing; wasm32's 32-bit `usize` passes.
+- **The lint at zero.** From 216 leaks in 107 files to none, and
+  `tools/arch/leak_baseline.json` is deleted: `--ratchet` fails on any
+  hit. Libraries and programs read the CPU's page from
+  `lazyos_sys::page::{PAGE_SIZE, PAGE_SHIFT}` (`page/x86_64.rs`,
+  `page/none.rs`): `membook`'s frame and slab size, `ahci`'s PRD split, the
+  NIC and Wi-Fi rings, the user drivers' DMA regions, the user heap's
+  alignment cap, `sysinfo`'s frame bytes. Device units stay device
+  constants (`IDENTIFY_BYTES`, `GTT_UNIT`, `LAPIC_BLOCK`,
+  `QUEUE_PFN_SHIFT`, ...); values that were never pages got names that say
+  what they are. `lazyos-crypto`'s TSC and RDRAND are `rng/x86_64.rs`
+  (`rng/none.rs` has no source). The suite cases that test x86-64 itself
+  moved to `tests/x86_64/` (`fault_suite`, the direction flag, the fault
+  storm, the PML4 kernel half, the hypervisor signature, the raw PTE
+  helpers `tests::x86::pte`), still run in the same order behind a per-case
+  `cfg`; the stale-TLB controls change a leaf through `arch::aspace::{leaf,
+  set}`, so `mem::leaf_pte_for_test` and `aspace::leaf_slot_for_test` are
+  gone; the MSI pending check is `platform::irq::msi_requested`.
+
+The lines marked `arch-ok`, each a value the lint's heuristic reads as a
+CPU page and is not:
+
+| Where | Why |
+|---|---|
+| `kernel/src/block/dma.rs`, `Page`'s `repr(align(4096))` | `align` takes a literal; a `const` assertion holds it equal to `mem::PAGE_SIZE` |
+| `kernel/src/block/virtio/queue.rs`, `repr(align(4096))` | The virtio legacy queue's alignment (virtio 1.0, 2.4.2), a device unit |
+| `kernel/src/tests/dev_suite/irq_real.rs`, `repr(align(4096))` | The same legacy queue, in the suite's own device |
+| `libs/nvme/src/lib.rs`, `PAGE` | NVMe's memory page (`CC.MPS = 0`), a device unit |
+| `tools/linuxapps/dashgen.py`, dash's `config.h` | One CPU's answers (x86-64 Linux) until WA2 builds Linux programs per CPU |
+
+What neither the lint nor the target check sees, and whose it is:
+
+| What | Where | Owner |
+|---|---|---|
+| The suite on another target: about 30 neutral test files still use the x86 PTE helpers (`raw_entry`, `frame_of`, `PTE_*`) and test hooks the null backend lacks (`smp::run_on`, `aspace::is_write_combining`, `FpState::set_word`, ...); `check_targets.py` checks the kernel without `lazyos_tests` | `kernel/src/tests/` | WA1: rewrite the raw-PTE checks on `aspace::leaf`/`query` as the first real backend needs them |
+| A page size spelled another way: the PML4 index math (`<< 39`) in `mem/accounting.rs` and `mem/uspace.rs`, `sys_teardown`'s PTE bit `1 << 10`, the usbd xHCI `PAGESIZE` read that assumes a 4 KiB `PAGE` | `kernel/src/mem/`, `kernel/src/tests/`, `user/src/bin/usbd/` | WA1 (a backend with other page tables finds them) |
+| Kernel windows walked as x86 tables: `mem::fbwindow::window()`, `mem::mmio::kernel_window()` | `kernel/src/mem/` | WA1 |
+| PC devices in the neutral tree: `serial`'s COM1 port, `dev::msi::VECTOR_BASE`, `input/{i8042,ps2}` | `kernel/src/` | the second machine's backend (WA1 for wasm32 has none of them) |
+| Code only a syscall table reaches: the Linux handlers type-check but are dead on a null target | `kernel/src/process/linux/` | WA2 (an ABI backend for the target) |
+| User programs: `user::entry!` and `user::arch` exist for x86-64 only, so `user`'s binaries do not build elsewhere (its library does) | `user/` | WA2 |
 
 ## Perf baseline
 

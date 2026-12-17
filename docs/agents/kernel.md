@@ -82,6 +82,27 @@ is not compiled. Test-only hooks live behind `cfg(lazyos_tests)`; add new tests
 under `kernel/src/tests/` (`mem_suite` is where allocator-specific tests go). CI
 is `.github/workflows/kernel-tests.yml`; see `tools/test/README.md`.
 
+A test of the x86-64 mechanism itself (a PTE bit, an exception vector, an
+`asm!` probe) goes under `kernel/src/tests/x86_64/` and keeps its place in
+its suite's table behind `#[cfg(target_arch = "x86_64")]`; a neutral case
+counts in `mem::PAGE_SIZE` and reaches the CPU through the `arch` seams.
+
+## The neutral kernel on other CPUs
+
+Every target but x86-64 builds the `null` backend (`kernel/src/arch/null/`,
+`kernel/src/platform/null/`): every seam, nothing behind it. A change to
+neutral kernel code must still type-check there:
+
+```bash
+python tools/arch/check_targets.py   # kernel (default, smp) and lazyos-sys for aarch64 and wasm32
+python tools/arch/check_leaks.py --ratchet --summary   # any x86-64 leak outside the backends fails
+```
+
+The first needs only the `rust-src` component (`-Zbuild-std`) and writes to
+`target/archcheck`. A new seam is added to both backends and to
+`tools/arch/facade.py`; an x86 item a neutral file needs means a seam is
+missing, not a `cfg`. Details: [`../architecture/portability.md`](../architecture/portability.md).
+
 ## ext2 library
 
 The ext2 driver is `libs/ext2fs` (`no_std` + `alloc`, depends only on `spin`), shared by

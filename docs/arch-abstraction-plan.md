@@ -14,7 +14,7 @@ One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
 change and must finish before stage A3, because the address-space and
 execution seams are shaped by what it finds.
 
-Status: stages A0 to A8 are done, and so is the spike. A0 moved the x86-64
+Status: step 1 is done (stages A0 to A9), and so is the spike. A0 moved the x86-64
 code to `kernel/src/arch/x86_64/` and the PC's to `kernel/src/platform/pc/`
 behind two facades and added the leak lint; A1 put the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source and the
@@ -50,7 +50,12 @@ kernel backend), `lazyos-sys` its `raw/x86_64.rs`, every program
 third-party recipes a portable mode, `run_demo.py` and the launcher the
 switch, and moved the native signal frame into `process/native/abi/x86_64/`
 with `UserContext`'s fields private to `arch` (the ABI backends use
-`UserRegisters`). The as-built notes, the lint's baseline and the sort of the test
+`UserRegisters`); A9 added the `null` backend (`arch/null/`,
+`platform/null/`), which every target but x86-64 builds, checked the
+neutral kernel with it for `aarch64-unknown-none` and
+`wasm32-unknown-unknown` in CI (`tools/arch/check_targets.py`), moved what
+that check found behind seams, and took the leak lint to zero (no
+baseline: any leak fails). The as-built notes, the lint's history and the sort of the test
 suites are in [`architecture/portability.md`](architecture/portability.md). WA0a's
 prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
 settled two of the three decisions of section 5.3. The numbers in section 2 come from a
@@ -226,9 +231,9 @@ by the review of A0 to A5) also counts neutral kernel code that reaches a
 backend module through the facade's re-export (`crate::arch::lapic`), and
 its `usercopy` rule keeps the raw user-memory accessors of S6 to
 `user_ptr`. A personality's ABI backend (`process/<p>/abi/<cpu>/`) may
-name the CPU's ABI but no instruction and no backend module. A0 records the baseline;
-each stage lowers it; A9 sets it to zero and deletes the baseline file. It
-joins the "before you push" list in `AGENTS.md`.
+name the CPU's ABI but no instruction and no backend module. A0 recorded the baseline;
+each stage lowered it; A9 set it to zero and deleted the baseline file, so
+any leak fails. It is on the "before you push" list in `AGENTS.md`.
 
 The lint covers `kernel/src/tests/` too (509 files, more than half the
 kernel's lines), with one exemption: `kernel/src/tests/x86_64/`. A0 sorts

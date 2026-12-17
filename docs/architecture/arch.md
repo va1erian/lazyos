@@ -5,8 +5,11 @@
 
 **Layout.** `kernel/src/arch/mod.rs` is a facade: it builds one CPU backend,
 picked by the target, and re-exports its modules, so nothing outside the
-backend writes `crate::arch::x86_64::..`. The only backend is
-`kernel/src/arch/x86_64/`. Neutral code reaches the CPU only through the
+backend writes `crate::arch::x86_64::..`. The one real backend is
+`kernel/src/arch/x86_64/`; every other target builds `kernel/src/arch/null/`
+(and `platform/null/`), which has every seam and nothing behind it, so
+`python tools/arch/check_targets.py` (CI) can type-check the neutral kernel
+for `aarch64-unknown-none` and `wasm32-unknown-unknown`. Neutral code reaches the CPU only through the
 seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
 `arch::cpu`, `arch::smp`, `arch::trap` (with the syscall gate,
 `arch::trap::syscall`), `arch::exec`, `arch::fpu`, `arch::tls`,
