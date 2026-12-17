@@ -14,7 +14,8 @@ One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
 change and must finish before stage A3, because the address-space and
 execution seams are shaped by what it finds.
 
-Status: step 1 is done (stages A0 to A9), and so is the spike. A0 moved the x86-64
+Status: step 1 is done (stages A0 to A9), and so are the spike WA0a and
+the width stage WA0b. A0 moved the x86-64
 code to `kernel/src/arch/x86_64/` and the PC's to `kernel/src/platform/pc/`
 behind two facades and added the leak lint; A1 put the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source and the
@@ -58,7 +59,9 @@ that check found behind seams, and took the leak lint to zero (no
 baseline: any leak fails). The as-built notes, the lint's history and the sort of the test
 suites are in [`architecture/portability.md`](architecture/portability.md). WA0a's
 prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
-settled two of the three decisions of section 5.3. The numbers in section 2 come from a
+settled two of the three decisions of section 5.3; WA0b measured the third
+and chose a 32-bit kernel (5.3, item 2), and the copy seams now take a
+`UserAddr`. The numbers in section 2 come from a
 survey of `main` at `68ad7e147`; they count files that mention a pattern, so
 read them as sizes of the job, not exact lists.
 
@@ -372,8 +375,8 @@ The model, as the WA0a spike confirmed it (section 5.6):
 
 Three choices decide the rest and could not be settled by reading, so stage
 WA0 is a feasibility spike. **WA0a**, a standalone prototype outside the
-kernel, is done and settled the first and third; it gated A3. **WA0b** is the
-second, which needs the neutral kernel of A9 to measure.
+kernel, is done and settled the first and third; it gated A3. **WA0b**,
+done, measured the neutral kernel of A9 and settled the second.
 
 1. **Shared buffers: decided, per-task memories with copies, under a
    ceiling.** Messenger `Buffer` fields, surfaces and event rings are one
@@ -400,17 +403,46 @@ second, which needs the neutral kernel of A9 to measure.
    consequence is not yet designed: a ring that both sides poll without a
    syscall cannot exist under (a), so event rings become syscall-driven on
    this backend (open question 2).
-2. **Pointer width: open until WA0b.** The kernel is 64-bit in habit: `u64`
-   addresses in structs and syscall arguments, `as usize` on file offsets.
-   The 32-bit target is supported by every browser; 64-bit memories shipped
-   in Chrome 133 and Firefox 134, were still missing from Safari in the
-   sources found, and are slower by design according to the SpiderMonkey
-   team. The spike adds one fact: Chromium allows only 61 64-bit memories in
-   a page, half the 32-bit count, so programs stay 32-bit. For the kernel,
-   which is one memory, WA0b counts the errors of a 32-bit `cargo check`
-   after A9 and chooses. A 32-bit kernel is work that no real 64-bit port
-   needs, so it must not leak back into the neutral code as anything but
-   honest `usize` handling.
+2. **Pointer width: decided, a 32-bit kernel (`wasm32`).** The kernel is
+   64-bit in habit: `u64` addresses in structs and syscall arguments,
+   `as usize` on file offsets. The 32-bit target is supported by every
+   browser; 64-bit memories shipped in Chrome 133 and Firefox 134, were
+   still missing from Safari in the sources found, and are slower by design
+   according to the SpiderMonkey team. The spike adds one fact: Chromium
+   allows only 61 64-bit memories in a page, half the 32-bit count, so
+   programs stay 32-bit. WA0b measured the kernel at the A9 tip
+   ([`architecture/portability.md`](architecture/portability.md), "What WA0b
+   decided"):
+   - **The compiler finds nothing about width.** `cargo check -p kernel`
+     passes for `wasm32-unknown-unknown`, `aarch64-unknown-none` and
+     `wasm64-unknown-unknown` alike. With the suite (`LAZYOS_TESTS=1`) each
+     has the same 227 errors, every one a name the null backend lacks
+     (220 unresolved names, 4 missing methods, 3 missing paths, all but one
+     in `kernel/src/tests/`).
+   - **The silent part is bounded.** Clippy's `cast_possible_truncation`
+     finds 323 casts of a 64-bit integer to `usize` in the neutral kernel
+     (and 47 in `ext2fs`, `gpt`, `fused` and `lazyos-sys`). About 200 are
+     constants (`PAGE_SIZE as usize`), descriptors, process ids and table
+     indices, harmless; most of the rest are bounded by a check just before
+     the cast. A sample read by hand found about 25 real 32-bit bugs in
+     about 15 files, none a memory-safety bug: a file offset or a file-size
+     difference cast before it is bounded (a file past 4 GiB would read or
+     write the wrong length, or mirror a write at the wrong offset), and a
+     caller's length or buffer capacity cast before a `min` or a compare (a
+     length of 4 GiB plus `n` would count as `n`). They are WA1's work,
+     listed in the portability page.
+
+   So the kernel is 32-bit, as the programs are: one memory type for the
+   whole page, Safari included, and the faster engine path. The 64-bit
+   memory kernel stays the fallback at the cost of Safari, and nothing the
+   measurement found needs it. The rule stands: a 32-bit kernel is work no
+   real 64-bit port needs, so it enters the neutral code only as honest
+   `usize` handling, checked conversions (`usize::try_from`, saturating where
+   a `min` follows) that are free on x86-64, never as a narrower type for a
+   file offset or a size. `UserAddr`, `PhysAddr` and file offsets
+   stay `u64` in the neutral kernel; turning a user address into a
+   32-bit offset into a program's memory is the backend's job, at the copy
+   seams that now take a `UserAddr`.
 3. **The `std` target for apps: decided, a WASI personality.** xui apps use
    `std` on musl through the Linux personality, and musl has no WebAssembly
    port upstream. A third personality beside NATIVE and LINUX implements the
@@ -435,8 +467,8 @@ second, which needs the neutral kernel of A9 to measure.
    architectures then share, and the `mmap` of surfaces becomes the present
    call of decision 1.
 
-WA0b exits when the 32-bit and 64-bit error counts of the neutral kernel are
-recorded and the pointer width is chosen.
+WA0b exited with the 32-bit and 64-bit error counts of the neutral kernel
+recorded (item 2) and the pointer width chosen.
 
 ### 5.4 What does not carry over
 
@@ -457,8 +489,8 @@ recorded and the pointer width is chosen.
 | Stage | Result | Gate |
 |---|---|---|
 | **WA0a** Spike, before A3 | **Done.** The prototype (`tools/wasm/spike/`), the shared-buffer decision and the app target decision of 5.3. | Section 5.6. |
-| **WA0b** Width, after A9 | The pointer-width decision, and with it `UserAddr` in the seam signatures that still take a `u64` user address. | The WA0b exit line in 5.3. |
-| **WA1** Kernel in Node | `arch/wasm/` and `platform/web/`; the kernel boots to its suite under Node Workers. The suite is split into neutral cases and `tests/x86_64/`. The capabilities of rule 2 and 5.3 become `const`s the neutral code tests (`mem::ALIASED_MAPPINGS`, `exec::HOST_THREADS`); the S6 soak grows to the scale section 4 asks for (millions of operations; 4000 rounds today); S9's `Headers` becomes opaque, since a WebAssembly module has no ELF program headers. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow. |
+| **WA0b** Width, after A9 | **Done.** A 32-bit kernel (5.3, item 2): no width error from the compiler on any target, 323 casts of a 64-bit integer to `usize`, about 25 of them real bugs, listed for WA1. The copy seams (`arch::aspace::{load_user, store_user, copy_user_in, copy_user_out, borrow_user, borrow_user_mut}`) take a `UserAddr`; the seams left on a bare `u64`, and why, are in the portability page. x86-64 code unchanged. `check_targets.py --casts` reports the cast count. | The WA0b exit line in 5.3. |
+| **WA1** Kernel in Node | `arch/wasm/` and `platform/web/`; the kernel boots to its suite under Node Workers. The 32-bit bugs WA0b listed are fixed with checked conversions, and the suite stops handing kernel buffers to the copy seams as user addresses (the trusted-pointer mode cannot work where user memory is another memory). The suite is split into neutral cases and `tests/x86_64/`. The capabilities of rule 2 and 5.3 become `const`s the neutral code tests (`mem::ALIASED_MAPPINGS`, `exec::HOST_THREADS`); the S6 soak grows to the scale section 4 asks for (millions of operations; 4000 rounds today); S9's `Headers` becomes opaque, since a WebAssembly module has no ELF program headers. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow. |
 | **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
 | **WA3** Pixels and input | The compositor on a canvas, the login screen, pointer and keyboard. | A headless browser screenshot checked with `tools/screenshot/pngstats.py`, and a scripted login; the PNG is read, not assumed. |
 | **WA4** Apps | The WASI personality; `xui-app` and `lrplay` built for it; the core packages that need no fork (Settings, Docs, Paint, Picture Viewer, a LazyRAD form). Packages carry `arch = "wasm32"`. | `core_apps.json` adapted to the browser harness; every launched app reports `UP`. |
@@ -626,7 +658,7 @@ tightening x86 keeps.
 | A desktop needs more processes than one page may hold memories for (about 124 in Chromium, 5.6). | A desktop with twelve apps open runs 40 processes (5.6), a third of the limit. Cap `task_max` near 100 so the kernel refuses a spawn cleanly before the engine does; option (b) of 5.3 stays in reserve. |
 | A Worker per thread costs about 12 MB on Node, and the page's figure is unknown (5.6). | The same desktop runs 49 tasks, about 0.6 GB on Node's figure. Cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
 | Safari and Firefox behave differently from what was tested: multi-memory, terminating a spinning Worker, memory limits. | The JavaScript copy fallback exists; run the spike page in both before WA3 and record the results in 5.6. |
-| A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b; the 64-bit memory kernel is the fallback at the cost of Safari. |
+| A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b: the compiler finds none, clippy finds 323 casts to `usize` of which a sample says about 25 are real, none unsafe (5.3, item 2). WA1 fixes them with checked conversions and watches the count with `check_targets.py --casts`; the 64-bit memory kernel stays the fallback at the cost of Safari. |
 | Long-lived branches rot against a fast `main`. | Stages are small PRs behind the ratchet; A5 to A8 run in parallel on disjoint files; the lint stops new leaks landing during the work. |
 | The entry-lock kernel is not on `main` in the form WA1 needs, or later SMP stages add a path that assumes a real interrupt mask. | WA1 starts after S8.3 is complete; step 1 does not depend on it. From WA1 on, the WebAssembly suite runs in CI, so an SMP change that breaks the Worker model fails there. |
 | The apps need more of the Linux interface than a WASI personality gives (5.3, item 3). | Sized in WA0a: 44 of 45 packages type-check; the 26 files with LazyOS-only code are the known work of WA4. |

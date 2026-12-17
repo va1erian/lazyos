@@ -5,7 +5,9 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A9 (proof); step 1 is done.** The neutral kernel builds
+**Stage reached: WA0b (width); step 1 is done.** WA0b chose a 32-bit
+kernel for WebAssembly from measurements of the neutral kernel and put
+`UserAddr` in the copy seams (below, "What WA0b decided"). The neutral kernel builds
 for CPUs with no backend yet against a `null` backend, CI type-checks it
 for `aarch64-unknown-none` and `wasm32-unknown-unknown`, and the leak lint
 counts nothing (below, "What A9 changed in behaviour"). Before that, after
@@ -46,7 +48,7 @@ costs. Neutral code names only these, never the instruction or the
 | S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
 | S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()`; `platform::tick_poll()`, what the boot CPU's tick polls before it locks the task table | the PC drains the i8042 (`input::ps2::service`; at the tick `collect` then `dispatch`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff`; the tick's own `ps2` calls (the review) |
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers, and since the review the `4096`/`0xfff` of `user_ptr::try_cstr`, the kill watch's stack scan and `tlb::Batch::finish` |
-| S6 address space | `mem::AddressSpace` (opaque, `Copy`; since A7 neutral code sees only `NONE`, `generation`, `same_tables`, `tables_id`, `is_none`, `raw`, `from_raw`, and its encoding, the root table with a generation in the bits below it, is the backend's `aspace/space.rs`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError, Span, Targets}`; the backend's `new_space`, `activate`, `loaded`, `flush(space, span, targets)`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`, every one taking the handle; `mem::tlb` owns the flush policy (`shootdown`, `shootdown_all`, `local`, `Batch`); `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup) reads the loaded table through `aspace::chain` since A7, so the backend has one walker; `flush` is `invlpg` per page (everything past 64 pages) here and the shootdown to `targets.others`, and ignores `space`: x86-64 without PCID has one TLB context, so a flush drops the address from whatever table is loaded | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
+| S6 address space | `mem::AddressSpace` (opaque, `Copy`; since A7 neutral code sees only `NONE`, `generation`, `same_tables`, `tables_id`, `is_none`, `raw`, `from_raw`, and its encoding, the root table with a generation in the bits below it, is the backend's `aspace/space.rs`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError, Span, Targets}`; the backend's `new_space`, `activate`, `loaded`, `flush(space, span, targets)`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`, every one taking the handle; `mem::tlb` owns the flush policy (`shootdown`, `shootdown_all`, `local`, `Batch`); `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated, handed over as a `mem::UserAddr` since WA0b) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup) reads the loaded table through `aspace::chain` since A7, so the backend has one walker; `flush` is `invlpg` per page (everything past 64 pages) here and the shootdown to `targets.others`, and ignores `space`: x86-64 without PCID has one TLB context, so a flush drops the address from whatever table is loaded | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
 | S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the `syscall` gate (since A7, was `arch::linux`) `arch::trap::syscall::{context, set_context, user_sp, set_entry}`, all on the task's own saved frame. Since the review: `enter_handler(pc, sp, ret, sig, rest)` takes the handler's return address (x86-64 ignores it: the restorer is already on the stack); the entry lock (`sync::entry`) takes whether a gate interrupted user mode, not a code segment; `arch::fault::Fault::delivery(pc)` maps an exception to the neutral `signal::deliver_exception(frame, sig, code, addr)`; `arch::trap::user_selectors()` and `arch::cpu::identity()` serve the ABI backend | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `trap/syscall/` (the `syscall` stub, and its frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp`; since the review `signal::Exception` and the `signal::UserContext` re-export; since A7 `arch::linux` and the per-CPU `EntrySnapshot` `clone` read |
 | S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `cpuinfo()`, `O_DIRECTORY`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `SIGRETURN_SP_OFFSET` (its byte offsets, `lf`, are re-exported to the suite only); the CPU's own psABI, which the native personality shares, is `arch::psabi` (`ELF_MACHINE`, `FOREIGN_ELF`, `RED_ZONE`, `STACK_ALIGN`, `CALL_BIAS`, `MIN_SIGSTACK`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi`; since A8 the native personality's own backend, `process::native::abi` (the native signal frame's `encode`, `decode`, `FRAME_SIZE`), and `arch::trap::UserRegisters` for the ABI backends only | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `/proc/cpuinfo` from `arch::cpu::identity()`, `arch_prctl`; `arch/x86_64/psabi.rs`: `EM_X86_64`, the 128-byte red zone, 16-byte alignment with `rsp + 8` at entry, `MINSIGSTKSZ` 2048; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `process/native/abi/x86_64/sigframe.rs`: the 20-word native frame; `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
 | S10 interrupt controller | `platform::irq::{LINES, RESERVED, set_masked, is_masked, masked_keeps_request, requested, spurious_lines}`, `unsafe {eoi, spurious, reserved}` for the handler; for MSI `MsiTarget`, `MsiMessage { address, data }`, `msi_target()`, `msi_message(target, vector)`, `msi_eoi()` | `arch::irqchip` (the 8259 or, by default, the I/O APIC, issue #616), `pic`, the local APIC's ID and EOI, the `0xFEE0_0000` message window | `arch::irqchip`, `ioapic`, `pic` and `lapic` in `dev/{intx,irq,msi,msi_hw,throttle}.rs`, `input/i8042.rs` and their suites; `msi_hw::enable`'s raw address |
@@ -668,7 +670,8 @@ Assigned to later stages (the plan's table says how):
   register dump in a backend (`process/native/abi/x86_64/`); `UserContext`'s
   fields private to `arch`, the ABI backends reaching them through
   `UserRegisters`.
-- WA0b: `UserAddr` in the seam signatures.
+- WA0b (done, "What WA0b decided"): `UserAddr` in the copy seams; the
+  seams left on a bare `u64` are listed there with the reason.
 - WA1: the capability constants of rule 2; the S6 soak at the plan's
   scale; an opaque S9 `Headers`.
 - A port (A6 and later): a backend whose user code writes its thread
@@ -1085,6 +1088,150 @@ What neither the lint nor the target check sees, and whose it is:
 | PC devices in the neutral tree: `serial`'s COM1 port, `dev::msi::VECTOR_BASE`, `input/{i8042,ps2}` | `kernel/src/` | the second machine's backend (WA1 for wasm32 has none of them) |
 | Code only a syscall table reaches: the Linux handlers type-check but are dead on a null target | `kernel/src/process/linux/` | WA2 (an ABI backend for the target) |
 | User programs: `user::entry!` and `user::arch` exist for x86-64 only, so `user`'s binaries do not build elsewhere (its library does) | `user/` | WA2 |
+
+## What WA0b decided
+
+WA0b is the plan's width stage (section 5.3, item 2): measure what a
+32-bit kernel costs, choose, and give the seams the user address type. x86-64
+behaviour and code are unchanged: the default kernel built
+deterministically (no incremental build, one codegen unit) before and after
+has the same 2632 functions at the same addresses and sizes, and the same
+disassembly once rip-relative displacements are masked; only those
+displacements differ, into `.data.rel.ro`, whose panic locations moved with
+the edited lines.
+
+**The measurement**, at the A9 tip. Every command clears the shell's
+`LAZYOS_*` switches, sets `CARGO_BUILD_JOBS=6`, and shares `--target-dir
+target/archcheck` with `check_targets.py`:
+
+| Target `T` | Width | Errors without the suite (`cargo check -p kernel --target T -Zbuild-std=core,alloc`) | With it (`LAZYOS_TESTS=1`, same command) |
+|---|---|---|---|
+| `T = wasm32-unknown-unknown` | 32-bit | 0 | 227 |
+| `T = aarch64-unknown-none` | 64-bit | 0 | 227 |
+| `T = wasm64-unknown-unknown` (tier 3; the pinned nightly builds its `core`) | 64-bit | 0 | 227 |
+
+The three sets of 227 are the same errors at the same places: 220
+unresolved names (`E0425`), 4 missing methods (`E0599`), 3 missing paths
+(`E0433`). By tree: `tests/mem_suite` 83, `tests/ext2_suite` 50,
+`tests/linux_compat_suite` 40, `tests/dev_suite` 20, `tests/loader_suite`
+9, `tests/ipc_shared_suite` 7, `tests/arch_contract` 5,
+`tests/smp_tlb_suite.rs` 5, `tests/smp_space_suite.rs` 2, one each in
+`tests/{display_suite, firmware_suite, smp_sched_suite,
+fault_resident_suite.rs, signal_suite}`, and `mem/mod.rs` (the test hook
+`backend::is_loaded`). All are names the null backend does not have (the
+x86 PTE helpers, `tests::x86`, `UserContext::pattern`,
+`FpState::{set_word, same_state}`); none is about width. Name errors
+stop rustc short of checking every body, so 227 is a floor for the suite,
+but the difference between the 32-bit and the 64-bit targets is zero.
+
+A clean compile says nothing about truncation, which is silent, so clippy
+counted it:
+
+```
+cargo clippy -p kernel --target wasm32-unknown-unknown -Zbuild-std=core,alloc \
+    --target-dir target/archcheck --message-format json -- \
+    -W clippy::cast_possible_truncation -W clippy::cast_possible_wrap
+```
+
+In the neutral kernel (not `arch/x86_64`, `platform/pc` or the null
+backends) it reports 690 casts, of which **323 cast a 64-bit integer to
+`usize`** (319 `u64`, 4 `i64`); the rest narrow between fixed widths and
+mean the same on every target. The same lint over some libraries the
+kernel links, and `lazyos-sys`, finds 47 more: 20 in `ext2fs`, 21 in
+`lazyos-sys`, 4 in `gpt`, 2 in `fused`, none in `membook` or `logstore`. The lint fires on the cast whatever the target and cannot see
+a guard before it, so the 323 were sorted by what the value is (a pattern
+sort, then the sample below read by hand):
+
+| What is cast | About | Verdict |
+|---|---|---|
+| A constant (`PAGE_SIZE as usize`, `SIZE as usize`) | 60 | harmless |
+| A descriptor, process or thread id, signal or handle | 135 | harmless: Linux takes them as `int`, and a table bounds a handle |
+| A CPU or task slot kept in a `u64` atomic | 6 | harmless |
+| A caller's length or buffer capacity | 55 | about half guarded; the rest wrong but safe on 32 bits |
+| A file or disk offset, a size, a difference of the two | 40 | mostly guarded; about ten real |
+| Other (display geometry, limits, ring indices) | 30 | harmless or guarded |
+
+Clippy cannot see a 64-bit quantity kept in a `usize`. A search of the
+neutral kernel's fields and parameters named offset, position, size and
+length finds one: the descriptor snapshot (`task/snapshot.rs`) keeps its
+read/write position as a `usize`, which `fd_seek` fills with `new as
+usize` from an `i64`. File offsets elsewhere (the VFS, ext2, the page cache,
+`memfd`) are `u64`.
+
+The sample, read by hand. Harmless, because a check before the cast bounds
+the value: `block/mem.rs:52,60` (`check_range`), `process/elfhdr.rs:153`
+(`INTERP_MAX`), `fs/ramfs/nodeio.rs:44,67` (the offset is below the data's
+length, or `usize::try_from` checked the end), `ipc/syscalls.rs:203`
+(`MAX_PARCEL_BYTES`), `process/linux/scm.rs:61` (`CONTROL_MAX`),
+`process/linux/select.rs:171` (`FD_SETSIZE`), `process/linux/io.rs:254`
+(the pipe capacity), `fs/fat/chain.rs:144` and `ext2fs`'s
+`read_run.rs:37` (the `min` comes before the cast), `klog.rs:41,63` and
+`ext2fs`'s `io.rs` (a remainder modulo a small number). Real 32-bit bugs,
+for WA1, none a memory-safety bug:
+
+| Where | What goes wrong on 32 bits |
+|---|---|
+| `fs/ext2/fsimpl.rs:174`, `fs/vfs/filesystem.rs:120`, `fs/openfile/mapping.rs:321`, `mem/memfd.rs:221`, `libs/ext2fs/src/indirect.rs:239` | `n.min((size - offset) as usize)`: a file with 4 GiB or more past the offset reads or writes a wrongly short length, or none |
+| `process/linux/filerw.rs:95,103,104,153`, `process/linux/mmapvfs.rs:175`, `task/snapshot.rs:246` | A file offset or a seek position past 4 GiB lands in the descriptor snapshot at the offset modulo 4 GiB |
+| `process/linux/links.rs:52`, `process/mod.rs:259`, `process/inetsys.rs:111,129`, `process/linux/filerw.rs:28,132,153`, `process/linux/epoll.rs:153` | A caller's length cast before a `min`: 4 GiB plus `n` counts as `n` (a short result) |
+| `ipc/syscalls.rs:174,233,303,376,400`, `ipc/syscalls/regops.rs:218`, `ipc/syscalls/waitop.rs:81` | `buf_cap as usize` before a compare: a huge capacity can count as a tiny one (a wrong `E2BIG`, or a short slice) |
+
+The fix is the same everywhere and free on x86-64: `usize::try_from`, with
+`unwrap_or(usize::MAX)` where a `min` follows and an error where the value
+must fit.
+
+**The decision**: a 32-bit kernel, and why, is in the plan (section 5.3,
+item 2). In short, the compiler finds nothing, the silent part is about 25
+places in about 15 files, and a 32-bit kernel keeps one memory type and
+Safari. `UserAddr`, `PhysAddr` and file offsets stay `u64`; the 32-bit
+work enters neutral code only as checked conversions.
+
+**`UserAddr` in the seams.** The copy seams took the user address as a
+bare `u64`:
+
+- **Changed**: `arch::aspace::{load_user, store_user, copy_user_in,
+  copy_user_out, borrow_user, borrow_user_mut}` take a `mem::UserAddr`, in
+  the x86-64 backend (`aspace/user.rs`, where it becomes a pointer) and the
+  null one. `user_ptr` is their only caller; its checks hand back the
+  address they proved (`validate`, `validate_resident`, inlined around the
+  unchanged `check`) through `UserAddr::validated`, a `pub(crate)`
+  constructor without a compare: the page walk behind it already refused
+  everything at or past `USER_END`. Its documentation names the two cases
+  that pass any address: an empty range, whose address reaches no seam,
+  and the suite's trusted-pointer mode, which hands kernel buffers to the
+  seams on purpose. Piece starts step with `UserAddr`'s `+` and
+  `wrapping_add`, the arithmetic they had. New contract case
+  `arch_layout_user_addr_steps`. `user_ptr`'s public functions still take
+  the raw `u64` of a syscall argument.
+- **Left, a register value rather than a checked address**: `UserContext`
+  and `TrapFrame`'s `pc` and `sp`, `arch::exec::new_context`'s entry and
+  stack, `new_thread_context`'s stack, `outer_user_pc`,
+  `arch::trap::syscall::{user_sp, set_entry, set_parked_pc}`, `arch::tls`.
+  They hold whatever the program or the loader put there (a stack pointer
+  may equal `USER_END`, a forged frame anything), and `harden` decides
+  whether to resume with them.
+- **Left, a raw syscall argument with no check above the seam**: the Linux
+  ABI backend's `fill_stat`, `read_epoll_event`, `write_epoll_events`,
+  `encode`, `decode`, `fpstate_pointer` (which also returns a pointer read
+  from user memory, possibly 0) and `read_fpstate`, and the native one's
+  `encode` and `decode`. They reach memory only through `user_ptr`, which
+  checks every access; a `UserAddr` here would need a new check on the
+  path or an unchecked constructor in every handler. WA1 types them with
+  `user_ptr`'s own API (about 250 calls in 60 files outside the suite).
+- **Left, ambiguous**: the page-table seams `arch::aspace::{map, query,
+  leaf, set, clear, for_each_leaf, count_leaves, reclaim_empty, walk_all,
+  next_populated, chain, missing_tables}` name any address of a space,
+  including the shared window and the device windows a driver is given,
+  and their callers carry the address from a VMA or a fault, not from a
+  `UserAddr`. A backend with two roots (aarch64) is the one that needs the
+  distinction, so the type comes with it or with the VMA layer.
+
+**What is left for WA1**, besides the table above and the two "left"
+lists: the suite's trusted-pointer mode copies kernel buffers through the
+copy seams, which works only where user and kernel memory are one memory;
+on WebAssembly the suite needs real user buffers. `python
+tools/arch/check_targets.py --casts` prints the 323 as information (not
+a failure, and not run by CI) so the count can be watched as it falls.
 
 ## Perf baseline
 
