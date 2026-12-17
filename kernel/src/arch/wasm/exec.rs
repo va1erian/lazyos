@@ -3,19 +3,22 @@
 //!
 //! WebAssembly gives no access to the stack or the program counter, so the
 //! kernel cannot save one task and resume another on a thread. Each task
-//! runs on a host thread of its own ([`HOST_THREADS`]); the scheduler keeps
-//! its accounting, and [`switch`] would park the calling thread until its
-//! task is picked again. WA1b runs the kernel on one Worker and no program,
-//! so nothing parks yet: a switch there is a bug of the caller, and stops
-//! the kernel with a message rather than hanging (docs/arch-abstraction-plan.md
-//! 5.2).
+//! runs on a host thread of its own (`threads`): [`switch`] runs the
+//! scheduler, hands the CPU to the Worker of the task it picked, and parks
+//! the calling thread until its task is picked again
+//! (docs/arch-abstraction-plan.md 5.2).
 
 use super::trap::{frame_at, Frame, UserContext};
 use core::sync::atomic::{AtomicU64, Ordering};
 
-/// Every task runs on a host thread of its own (a Worker): nothing
-/// switches contexts, and a preemption point has no task to hand to.
-pub const HOST_THREADS: bool = true;
+/// Whether the host schedules the tasks, each on a thread of its own, so a
+/// preemption point has no task to hand this CPU to: not on this backend.
+/// Each task has a Worker, but one runs at a time and the kernel's
+/// scheduler picks which ([`switch`] hands the CPU over, `threads`), so to
+/// the neutral kernel a switch is a switch, as on a PC. Section 5.2's
+/// Workers that run in parallel, which the host schedules, would make it
+/// true.
+pub const HOST_THREADS: bool = false;
 
 /// Bytes a saved frame takes at the top of a fresh kernel stack.
 pub const FRAME_BYTES: u64 = 256;
@@ -47,6 +50,7 @@ pub unsafe fn new_context(kstack_top: u64, entry: u64, user_sp: u64) -> u64 {
         ctx,
         user: 1,
         error: 0,
+        fresh: 1,
     };
     // SAFETY: the caller's contract.
     unsafe { place(kstack_top, frame) }
@@ -66,6 +70,7 @@ pub unsafe fn new_thread_context(kstack_top: u64, creator: &UserContext, user_sp
         ctx,
         user: 1,
         error: 0,
+        fresh: 1,
     };
     // SAFETY: the caller's contract.
     unsafe { place(kstack_top, frame) }
@@ -89,6 +94,7 @@ pub unsafe fn new_kernel_context(kstack_top: u64, entry: u64) -> u64 {
                 ctx,
                 user: 0,
                 error: 0,
+                fresh: 1,
             },
         )
     }
@@ -157,15 +163,17 @@ pub fn load_user_state(_slot: usize, tls: u64, _with_fp: bool) {
 /// A new task takes nothing from its creator's CPU state here.
 pub fn inherit_cpu_state(_slot: usize) {}
 
-/// `slot` is handed to a new task.
-pub fn forget(_slot: usize) {}
+/// `slot` is handed to a new task: the Worker its last task left parked
+/// is ended.
+pub fn forget(slot: usize) {
+    super::threads::retire(slot);
+}
 
-/// Enter the scheduler from task context. With a host thread per task this
-/// parks the thread until its task is picked again; WA1b has one thread and
-/// no other task's thread to run, so reaching it is a bug.
+/// Enter the scheduler from task context: another task's Worker may run,
+/// and this returns when the caller is picked again, its mask as it was.
 #[inline]
 pub fn switch() {
-    panic!("exec::switch: no host thread to park on (one Worker, WA1b)");
+    super::gates::yield_gate();
 }
 
 /// Resume the context saved at `base`, abandoning this stack: there is no

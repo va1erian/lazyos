@@ -15,9 +15,8 @@ static IN_TICK: AtomicBool = AtomicBool::new(false);
 
 /// Deliver the tick if the mask is open, the tick released and a period
 /// has passed since the last one: the scheduler gate, from a kernel frame,
-/// with the mask closed as a handler runs. The scheduler may only keep the
-/// interrupted context: moving to another task needs that task's own host
-/// thread, which WA1b's one Worker does not have.
+/// with the mask closed as a handler runs. If the scheduler picks another
+/// task, its Worker runs and this one parks until it is picked again.
 pub(super) fn tick_if_due() {
     if !super::irq::enabled() || !super::timer::tick_open() || !super::time::period_due() {
         return;
@@ -26,21 +25,47 @@ pub(super) fn tick_if_due() {
         return;
     }
     super::irq::disable();
-    let mut frame = Frame::default();
-    let base = core::ptr::addr_of_mut!(frame) as usize as u64;
-    // As x86-64's `schedule_gate`: the scheduler runs under the entry lock.
-    // SAFETY: `base` is the address of `frame`, a frame in the saved layout.
-    let interrupted = unsafe { TrapFrame::saved(base) };
-    crate::sync::entry::enter(interrupted.user_mode(), interrupted.pc());
-    let next = crate::task::schedule(base, true);
-    // SAFETY: `schedule` returned `base` or a saved frame of another task.
-    crate::sync::entry::leave(unsafe { TrapFrame::saved(next) }.user_mode());
+    schedule_gate(true);
+    // Another Worker may have ticked meanwhile: this tick is over either way.
     IN_TICK.store(false, Ordering::Release);
-    if next != base {
-        panic!("the tick picked another task: switching needs a host thread per task (WA2)");
-    }
     // Back as the handler found it: open, without delivering again.
     super::irq::reopen();
+}
+
+/// The voluntary gate (`exec::switch`): the scheduler, with the mask closed;
+/// back with the caller's mask once its task is picked again. A tick due
+/// on the way out is taken then, as a CPU takes a pending interrupt when
+/// its gate's return opens the mask.
+pub(super) fn yield_gate() {
+    let mask = super::irq::save();
+    schedule_gate(false);
+    super::irq::disable();
+    super::irq::restore(mask);
+}
+
+/// The scheduler gate, as x86-64's `schedule_gate`, from a kernel frame on
+/// this Worker's stack: if it picks another task, hand that task's Worker
+/// the CPU and park until this frame is picked again.
+fn schedule_gate(tick: bool) {
+    let mut frame = Frame::default();
+    let base = core::ptr::addr_of_mut!(frame) as usize as u64;
+    let me = crate::task::current();
+    // SAFETY: `base` is the address of `frame`, a frame in the saved layout.
+    let interrupted = unsafe { TrapFrame::saved(base) };
+    // The scheduler runs under the entry lock, as x86-64's gate.
+    crate::sync::entry::enter(interrupted.user_mode(), interrupted.pc());
+    let next = crate::task::schedule(base, tick);
+    // SAFETY: `schedule` returned `base` or a saved frame of another task.
+    crate::sync::entry::leave(unsafe { TrapFrame::saved(next) }.user_mode());
+    if next == base {
+        return;
+    }
+    // The call in progress is this context's; the next Worker sets its own.
+    let call = super::trap::syscall::top();
+    // Out of the tick before another Worker can take one.
+    IN_TICK.store(false, Ordering::Release);
+    super::threads::hand_over(me, base, crate::task::current(), next);
+    super::trap::syscall::set_current(call);
 }
 
 /// The tick inside an interrupt window (`latency::window`): the clock and

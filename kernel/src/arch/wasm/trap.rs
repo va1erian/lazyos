@@ -137,13 +137,16 @@ impl UserContext {
     }
 }
 
-/// A saved frame: the user context, and whether it resumes user mode.
+/// A saved frame: the user context, whether it resumes user mode, and
+/// whether it is a context no Worker has run yet (`exec`'s new contexts,
+/// which `threads` starts a Worker for).
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub(super) struct Frame {
     pub ctx: UserContext,
     pub user: u64,
     pub error: u64,
+    pub fresh: u64,
 }
 
 // A frame fits the space `exec::FRAME_BYTES` reserves for it.
@@ -266,10 +269,15 @@ pub mod syscall {
     /// The kernel stack top of the call in progress on this CPU (0: none).
     static CURRENT: AtomicU64 = AtomicU64::new(0);
 
-    /// The import gate records the kernel stack the call runs on.
-    #[allow(dead_code)]
+    /// The import gate records the kernel stack the call runs on; a Worker
+    /// that parked puts back its own when it resumes (`gates`).
     pub(in crate::arch::wasm) fn set_current(kstack_top: u64) {
         CURRENT.store(kstack_top, Ordering::Relaxed);
+    }
+
+    /// The kernel stack top of the call in progress on this CPU (0: none).
+    pub(in crate::arch::wasm) fn top() -> u64 {
+        CURRENT.load(Ordering::Relaxed)
     }
 
     /// The frame of the call in progress.

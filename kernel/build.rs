@@ -357,6 +357,13 @@ fn emit_revision() {
 /// host instantiates: no `main`, the entry `lazyos_start` exported, and a
 /// kernel-sized stack (the suite recurses deep; the layout keeps the image
 /// and stack below `arch::wasm::layout::FRAMEBUFFER`).
+///
+/// Stage WA2 runs a Worker per task, each an instance of this module on one
+/// shared memory the host makes (1 GiB, `arch::wasm::layout::MEMORY_BYTES`):
+/// the memory is imported and shared (the objects need the `atomics` and
+/// `bulk-memory` features, which `tools/wasm/run.py` turns on), a task's
+/// Worker enters at `lazyos_thread`, and the host points each instance's
+/// `__stack_pointer` at its task's kernel stack.
 fn wasm_link_args() {
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
         return;
@@ -364,6 +371,11 @@ fn wasm_link_args() {
     for arg in [
         "--no-entry",
         "--export=lazyos_start",
+        "--export=lazyos_thread",
+        "--export=__stack_pointer",
+        "--import-memory",
+        "--shared-memory",
+        "--max-memory=1073741824",
         "-zstack-size=16777216",
     ] {
         println!("cargo:rustc-link-arg-bins={arg}");

@@ -15,10 +15,7 @@ arch_abi_restartable_calls_are_named linux-abi the Linux personality has no WebA
 arch_abi_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
 arch_abi_native_frame_round_trips native-abi the native personality has no WebAssembly ABI backend (WA2)
 arch_abi_native_soak native-abi the native personality has no WebAssembly ABI backend (WA2)
-smp_idle_runs_while_everything_sleeps threads switches to another task, which needs a Worker per task (WA2)
 smp_idle_oncpu_mark_guards_a_task fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-smp_idle_switch_soak threads switches to another task, which needs a Worker per task (WA2)
-smp_idle_takes_over_from_an_exit threads switches to another task, which needs a Worker per task (WA2)
 irqwin_exit_runs_deferred_work fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 irqwin_soak_exit_runs_deferred_work fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 quota_syscall_introspection trusted hands the syscall surface 1 kernel buffers
@@ -37,8 +34,6 @@ task_reclaim_pipe_close_soak fork forks, which needs aliased mappings (mem::ALIA
 task_futex_wait_mismatch trusted hands the syscall surface 1 kernel buffers, and needs linux-abi too
 task_wait_queue_notify_all_order fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_wait_queue_blocked_not_scheduled fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_yield_does_not_tick threads switches to another task, which needs a Worker per task (WA2)
-task_voluntary_park_expires_deadline threads switches to another task, which needs a Worker per task (WA2)
 task_voluntary_entry_sweeps_other_deadlines fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_process_tree_fork fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_pgid_sid_inherit fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -224,7 +219,6 @@ compat_scmrights_epoll_cycle_soak trusted hands the syscall surface 2106 kernel 
 compat_scmrights_listener_pending_connection trusted hands the syscall surface 84 kernel buffers, and needs fork too
 compat_scmrights_listener_cycle_soak trusted hands the syscall surface 2106 kernel buffers, and needs fork too
 compat_scmrights_listener_sent_then_connected trusted hands the syscall surface 4606 kernel buffers, and needs fork too
-compat_scmrights_blocked_send_revalidates threads switches to another task, which needs a Worker per task (WA2)
 compat_scmrights_soak trusted hands the syscall surface 78032 kernel buffers, and needs fork too
 compat_scmrights_carrying_pair_travels trusted hands the syscall surface 172 kernel buffers, and needs fork too
 compat_scmrights_carrying_pair_soak trusted hands the syscall surface 23406 kernel buffers, and needs fork too
@@ -328,14 +322,6 @@ runq_pick_matches_full_scan fork forks, which needs aliased mappings (mem::ALIAS
 runq_spawn_exit_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 runq_weighted_share_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_preempt_wake_rules fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_preempt_wake_yield_soak threads switches to another task, which needs a Worker per task (WA2)
-task_preempt_irq_wake_idle_latency threads switches to another task, which needs a Worker per task (WA2)
-task_preempt_exit_hands_cpu_on threads switches to another task, which needs a Worker per task (WA2)
-task_preempt_same_class_wake_bounded threads switches to another task, which needs a Worker per task (WA2)
-relax_contender_outranking_holder_lets_it_run threads switches to another task, which needs a Worker per task (WA2)
-relax_soak_every_class_one_lock threads switches to another task, which needs a Worker per task (WA2)
-relax_fair_lock_hands_off_to_waiter threads switches to another task, which needs a Worker per task (WA2)
-relax_fair_soak_every_class threads switches to another task, which needs a Worker per task (WA2)
 poll_keyed_rules fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 poll_keyed_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 poll_keyed_epoll fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -343,11 +329,6 @@ poll_keyed_epoll_inet fork forks, which needs aliased mappings (mem::ALIASED_MAP
 poll_keyed_epoll_inet_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 poll_keyed_epoll_listener fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 poll_keyed_epoll_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-deadline_past_returns_at_once threads switches to another task, which needs a Worker per task (WA2)
-deadline_native_syscall threads switches to another task, which needs a Worker per task (WA2)
-deadline_tick_abi_10ms threads switches to another task, which needs a Worker per task (WA2)
-deadline_sleep_accuracy threads switches to another task, which needs a Worker per task (WA2)
-deadline_thread_soak threads switches to another task, which needs a Worker per task (WA2)
 task_signal_block_unblock fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_kill_wakes_sleeper fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_kill_uncatchable trusted hands the syscall surface 17 kernel buffers, and needs linux-abi too
@@ -431,7 +412,6 @@ itimer_exec_in_threaded_process trusted hands the syscall surface 9 kernel buffe
 itimer_decide_fires_on_yield trusted hands the syscall surface 5 kernel buffers, and needs fork too
 itimer_soak_interval_many_ticks trusted hands the syscall surface 8 kernel buffers, and needs fork too
 itimer_soak_fork_exit_churn trusted hands the syscall surface 6900 kernel buffers, and needs fork too
-ipc_channel_call_deadline_zero threads switches to another task, which needs a Worker per task (WA2)
 ipc_channel_reply_refuses_non_receivers fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_receiver_death_ends_its_calls fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_receiver_without_a_handle_replies fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -443,31 +423,12 @@ ipc_channel_reply_wakes_only_caller fork forks, which needs aliased mappings (me
 ipc_channel_peer_close_wakes_peer_waiter fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_targeted_wake_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_wake_spans_words fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_channel_caller_dies_mid_call_soak threads switches to another task, which needs a Worker per task (WA2)
 ipc_channel_dropped_message_releases_objects fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_reclaim_on_task_teardown fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_uncollected_outcomes_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_quota_connect_charges_the_client fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_waitset_raw_input_doorbell threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_display_key_doorbell threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_inet_doorbell threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_inet_takeover threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_inet_takeover_soak threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_inet_dead_netd threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_soak threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_child_doorbell threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_child_soak threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_ns_deadline threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_fd_wake trusted hands the syscall surface 7 kernel buffers, and needs threads too
-ipc_waitset_fd_soak trusted hands the syscall surface 13336 kernel buffers, and needs threads too
-ipc_waitset_obj_wakes threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_obj_deadline threads switches to another task, which needs a Worker per task (WA2)
-ipc_waitset_obj_soak threads switches to another task, which needs a Worker per task (WA2)
-ipc_completion_reply threads switches to another task, which needs a Worker per task (WA2)
-ipc_completion_deadlines threads switches to another task, which needs a Worker per task (WA2)
-ipc_completion_peer_death threads switches to another task, which needs a Worker per task (WA2)
-ipc_completion_foreign_check threads switches to another task, which needs a Worker per task (WA2)
-ipc_completion_soak threads switches to another task, which needs a Worker per task (WA2)
+ipc_waitset_fd_wake trusted hands the syscall surface 7 kernel buffers
+ipc_waitset_fd_soak trusted hands the syscall surface 13336 kernel buffers
 ipc_endpoint_fd_op_abi linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
 ipc_endpoint_fd_readiness linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
 ipc_endpoint_fd_hangs_up_with_its_handle linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
@@ -475,9 +436,9 @@ ipc_endpoint_fd_close_ordering trusted hands the syscall surface 6 kernel buffer
 ipc_endpoint_fd_epoll_edge_rearm trusted hands the syscall surface 22 kernel buffers, and needs linux-abi too
 ipc_endpoint_fd_rejects_io linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
 ipc_endpoint_fd_keyed_wakeups fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_endpoint_fd_epoll_wait_wakes trusted hands the syscall surface 6 kernel buffers, and needs threads too
+ipc_endpoint_fd_epoll_wait_wakes trusted hands the syscall surface 6 kernel buffers
 ipc_endpoint_fd_epoll_soak trusted hands the syscall surface 635836 kernel buffers, and needs linux-abi too
-ipc_endpoint_fd_blocking_soak trusted hands the syscall surface 3516 kernel buffers, and needs threads too
+ipc_endpoint_fd_blocking_soak trusted hands the syscall surface 3516 kernel buffers
 ipc_credentials_spawn_stamp_fails_closed program starts an ELF program; WebAssembly programs are WA2
 ipc_credentials_spawn_stamp_failure_soak program starts an ELF program; WebAssembly programs are WA2
 ipc_credentials_transition_requires_cap program starts an ELF program; WebAssembly programs are WA2
@@ -536,7 +497,6 @@ ipc_object_move_share_soak fork forks, which needs aliased mappings (mem::ALIASE
 ipc_buffer_zero_copy_handoff fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_buffer_window_private_per_address_space fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_buffer_window_freed_with_address_space fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_messenger_syscall_timeout threads switches to another task, which needs a Worker per task (WA2)
 ipc_messenger_bootstrap_claim fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_bus_order_and_fields fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_bus_ring_wraparound fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -607,25 +567,17 @@ ipc_registry_register_resolve_roundtrip fork forks, which needs aliased mappings
 ipc_registry_owner_death_releases fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_list_reflects_state fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_proxy_registers_for_client fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_registry_wait_then_register_wakes threads switches to another task, which needs a Worker per task (WA2)
-ipc_registry_wait_ignores_other_names_and_signals threads switches to another task, which needs a Worker per task (WA2)
-ipc_registry_wait_deadline_times_out threads switches to another task, which needs a Worker per task (WA2)
-ipc_registry_wait_policy_rechecked threads switches to another task, which needs a Worker per task (WA2)
-ipc_registry_wait_unregister_reregister threads switches to another task, which needs a Worker per task (WA2)
 ipc_registry_wait_limits_and_release fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_wait_process_cap_survives_leader_exit fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_registry_wait_killed_waiter_is_canceled threads switches to another task, which needs a Worker per task (WA2)
 ipc_registry_wait_deferred_frame_returns_eintr fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_wait_teardown_then_slot_reuse fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_wait_gate_errnos fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_wait_parked_herd_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_registry_wait_soak threads switches to another task, which needs a Worker per task (WA2)
 ipc_registry_wait_table_churn_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_stale_deferred_mark_is_cleared fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_deferred_frame_is_delivered_on_resume fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 connect_one_client_closing_spares_the_other fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 block_ata_reads_fat_root device needs PC hardware the web machine has none of
-trace_soak_racing_threads_never_tear threads switches to another task, which needs a Worker per task (WA2)
 boot_io_ata_runs_match_single_reads device needs PC hardware the web machine has none of
 boot_io_ata_run_bounds device needs PC hardware the web machine has none of
 boot_io_fat_boot_volume_whole_vs_windows device needs PC hardware the web machine has none of
@@ -655,8 +607,8 @@ dev_msi_storm_queue_depth_one trusted hands the syscall surface 2 kernel buffers
 dev_msi_teardown_vector_in_flight trusted hands the syscall surface 4 kernel buffers
 dev_msi_falls_back_to_intx trusted hands the syscall surface 68 kernel buffers, and needs fork too
 dev_msi_soak trusted hands the syscall surface 4000 kernel buffers
-dev_irq_prompt_idle_claimant trusted hands the syscall surface 2 kernel buffers, and needs threads too
-dev_irq_prompt_storm_slow_claimant trusted hands the syscall surface 2 kernel buffers, and needs threads too
+dev_irq_prompt_idle_claimant trusted hands the syscall surface 2 kernel buffers, and needs device too
+dev_irq_prompt_storm_slow_claimant trusted hands the syscall surface 2 kernel buffers, and needs device too
 dev_irq_prompt_laggard_stays_masked_in_interrupt trusted hands the syscall surface 2 kernel buffers, and needs fork too
 dev_irq_channel_caller_side_refused fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_irq_channel_receive_only trusted hands the syscall surface 2 kernel buffers, and needs fork too
@@ -927,7 +879,6 @@ fuse_stress fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is f
 fuse_queued_requests_outwait_a_slow_daemon fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_queued_starved_waiter_is_bounded fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_queued_killed_waiter_returns fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-fuse_queue_soak threads switches to another task, which needs a Worker per task (WA2)
 fuse_remote_change_expires fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_local_cache_does_not_expire fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_expiry_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -952,29 +903,6 @@ fuse_eject_queued_request_answered_first fork forks, which needs aliased mapping
 fuse_eject_syscalls trusted hands the syscall surface 6 kernel buffers, and needs fork too
 fuse_eject_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_daemon_served_with_tables_free fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-vfs_unlock_parked_call_spares_other_mounts threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_parked_call_held_table_before threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_walk_races_mount_unmount threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_other_table_change_leaves_no_stale_entry threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_lookup_straddles_mutation threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_two_writers_one_file threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_rename_waits_for_checked_read threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_unlink_waits_for_open threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_open_checks_under_names threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_ext2_read_waits threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_ext2_write_waits threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_ext2_open_waits threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_overlay_read_waits threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_rename_across_instances threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_other_instance_refused threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_ext2_soak threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_killed_close_reaps threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_close_before_rmdir_moves threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_close_in_refused_rmdir threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_unlink_waits_for_registration threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_failed_rename_keeps_closed_file threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_names_lock_soak threads switches to another task, which needs a Worker per task (WA2)
-vfs_unlock_soak_stalled_mount threads switches to another task, which needs a Worker per task (WA2)
 service_spawn_child_parent_and_wait program starts an ELF program; WebAssembly programs are WA2
 service_spawn_unknown_file_fails trusted hands the syscall surface 19 kernel buffers
 service_spawn_linux_child_is_supervised program starts an ELF program; WebAssembly programs are WA2
@@ -1065,8 +993,6 @@ wallclock_clock_settime_contract trusted hands the syscall surface 18 kernel buf
 wallclock_soak_monotone_and_settable trusted hands the syscall surface 202004 kernel buffers, and needs linux-abi too
 wallclock_monotonic_clock_is_fine_and_bounded trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
 serial_mirror_returns_to_a_killed_caller fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-serial_writers_survive_a_flood threads switches to another task, which needs a Worker per task (WA2)
-serial_soak_floods_at_every_speed threads switches to another task, which needs a Worker per task (WA2)
 serial_enosys_repeats_are_counted linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
 forensics_exec_sets_the_comm fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 forensics_exit_line_names_the_process fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -1089,7 +1015,6 @@ forensics_stuck_reports_a_loop_in_an_exception_handler fork forks, which needs a
 forensics_soak_stuck_sampling_is_bounded fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 forensics_lock_an_ended_contender_leaves_no_wait_behind fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 forensics_lock_wait_reports_a_long_wait fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-forensics_lock_real_contention_is_reported threads switches to another task, which needs a Worker per task (WA2)
 task_guard_report_first_then_summary fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_report_rows_are_per_process fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_report_soak_is_bounded fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -1132,3 +1057,7 @@ hardening_mmap_family_rejects_overflowing_lengths linux-abi the Linux personalit
 hardening_epoll_rejects_self_and_cyclic_registration trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
 hardening_epoll_rejects_bottom_up_growth trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
 linux_filemap_read_then_write_keeps_writable_parents trusted hands the syscall surface 6 kernel buffers
+task_preempt_same_class_wake_bounded spin its threads spin with interrupts on and never enter the kernel; nothing can interrupt a Worker (plan 5.4)
+task_preempt_irq_wake_idle_latency device needs PC hardware the web machine has none of
+ipc_waitset_ns_deadline timer no deadline timer: a wait ends at the tick, and the host's sleep may overshoot it
+vfs_unlock_soak_stalled_mount timer its naps last a tick here (no deadline timer), a hundred times what it is tuned for, and a strict call on /w then meets a names lock another mount holds (Io)

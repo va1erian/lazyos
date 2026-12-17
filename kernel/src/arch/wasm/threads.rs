@@ -1,0 +1,179 @@
+//! A Worker per task (stage WA2, docs/arch-abstraction-plan.md 5.2).
+//!
+//! WebAssembly cannot save one task's stack and resume another's on the same
+//! thread, so every task runs on a host thread of its own: an instance of the
+//! kernel module on the one shared memory, its stack pointer on the task's
+//! kernel stack. The CPU is a baton. Exactly one Worker runs kernel or
+//! program code at a time (this backend is one CPU, `smp::count() == 1`);
+//! the others are parked in [`hand_over`], each on its slot's turn word in
+//! kernel memory (`memory.atomic.wait`, through the host). A switch is: the
+//! scheduler picks a frame, the Worker that parked at it is woken (or, for a
+//! context that never ran, the host starts one), and the caller parks until
+//! its own frame is picked again. Nothing polls and nothing runs in
+//! parallel, so the single-CPU kernel's rule "interrupts off means nobody
+//! else is here" holds as it does on a PC.
+//!
+//! A Worker is identified by the frame it parked at, not by its slot alone:
+//! the suite can make a slot current on the boot Worker
+//! (`task::harness::switch_current`), so two Workers may wait on one slot's
+//! word, and the wake names which one runs. A slot handed to a new task
+//! (`exec::forget`) retires the Worker its last task left parked: the host
+//! ends it, and the slot's generation moves on so that, should it wake
+//! before the host ends it, it leaves instead of running.
+
+use super::trap::{frame_at, Frame};
+use crate::platform::host;
+use crate::task::MAX_TASKS;
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+
+/// Per slot: the frame (its memory offset) whose Worker may run now; 0 for
+/// none. A woken Worker takes its turn back to 0.
+static TURN: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+/// Per slot: the frame the slot's last parked Worker waits to be resumed at.
+static PARKED: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+/// Per slot: moves on when the slot is handed to a new task; a Worker of an
+/// older generation leaves when woken.
+static GENERATION: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+/// Per slot: whether the host runs a Worker it started for that slot.
+static HOSTED: [AtomicBool; MAX_TASKS] = [const { AtomicBool::new(false) }; MAX_TASKS];
+/// The slot the Worker holding the CPU was started for; [`BOOT`] for the
+/// Worker the host booted the kernel on. Each Worker puts its own back
+/// when it wakes.
+static HOME: AtomicUsize = AtomicUsize::new(BOOT);
+/// [`HOME`] of the boot Worker, which no slot hosts.
+const BOOT: usize = usize::MAX;
+
+/// A frame's memory offset: a kernel frame is a Rust pointer (a stack
+/// local, or the top of a heap-allocated kernel stack), below 4 GiB.
+fn offset(base: u64) -> u32 {
+    match u32::try_from(base) {
+        Ok(offset) if offset != 0 => offset,
+        _ => panic!("frame {base:#x} is not in the kernel's memory"),
+    }
+}
+
+/// The scheduler picked `next`, the frame of task `target`, while this
+/// Worker's task `me` saved its own at `base`: run `next`'s Worker, then
+/// park this one until `base` is picked again. Called with the mask closed
+/// and no lock held (the scheduler's gate has left the kernel).
+pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
+    let mine = offset(base);
+    let generation = slot_word(&GENERATION, me).load(Ordering::SeqCst);
+    let home = HOME.load(Ordering::Relaxed);
+    // Recorded before the wake: the woken Worker may hand the CPU straight
+    // back, and must find this Worker parked at `base`.
+    slot_word(&PARKED, me).store(mine, Ordering::SeqCst);
+    run(target, next);
+    park(me, mine, generation);
+    HOME.store(home, Ordering::Relaxed);
+}
+
+/// Let `next`, task `target`'s frame, run: wake the Worker parked at it, or
+/// start one for a context that never ran.
+fn run(target: usize, next: u64) {
+    let frame = offset(next);
+    if slot_word(&PARKED, target).load(Ordering::SeqCst) == frame {
+        slot_word(&PARKED, target).store(0, Ordering::SeqCst);
+        wake(target, frame);
+        return;
+    }
+    // SAFETY: the scheduler returns only frames in the saved layout: one a
+    // gate saved on a parked Worker's stack, or one `exec` built at the top
+    // of a kernel stack.
+    let fresh = unsafe { frame_at(next).read() }.fresh != 0;
+    if !fresh {
+        panic!("task {target}'s frame {next:#x} is held by no Worker");
+    }
+    if slot_word(&HOSTED, target).load(Ordering::SeqCst) {
+        // Its slot's last task left a Worker parked: that one is done.
+        retire(target);
+    }
+    slot_word(&HOSTED, target).store(true, Ordering::SeqCst);
+    let generation = slot_word(&GENERATION, target).load(Ordering::SeqCst);
+    slot_word(&TURN, target).store(frame, Ordering::SeqCst);
+    host::start_thread(target, frame, generation);
+}
+
+/// Give the turn of `slot` to the Worker parked at `frame`.
+fn wake(slot: usize, frame: u32) {
+    let turn = slot_word(&TURN, slot);
+    turn.store(frame, Ordering::SeqCst);
+    host::notify(turn);
+}
+
+/// Sleep until `slot`'s turn names `frame`, then take it. A Worker whose
+/// slot was handed to another task meanwhile leaves instead.
+fn park(slot: usize, frame: u32, generation: u32) {
+    let turn = slot_word(&TURN, slot);
+    loop {
+        if slot_word(&GENERATION, slot).load(Ordering::SeqCst) != generation {
+            host::leave_thread();
+        }
+        let now = turn.load(Ordering::SeqCst);
+        if now == frame {
+            if turn
+                .compare_exchange(frame, 0, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                return;
+            }
+            continue;
+        }
+        // Returns at once if the word no longer holds `now`: no wake is lost.
+        host::wait(turn, now);
+    }
+}
+
+/// `slot` is handed to a new task: end the Worker its last task left
+/// parked, if the host runs one for it (never the Worker running now).
+pub(super) fn retire(slot: usize) {
+    let Some(hosted) = HOSTED.get(slot) else {
+        return;
+    };
+    if HOME.load(Ordering::Relaxed) == slot || !hosted.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    // Should it wake before the host ends it, it sees the new generation
+    // and leaves; nothing wakes it on purpose, so it runs no code meanwhile.
+    slot_word(&GENERATION, slot).fetch_add(1, Ordering::SeqCst);
+    slot_word(&PARKED, slot).store(0, Ordering::SeqCst);
+    host::end_thread(slot);
+}
+
+/// `words[slot]`; a slot past the table is a scheduler bug.
+fn slot_word<T>(words: &'static [T; MAX_TASKS], slot: usize) -> &'static T {
+    match words.get(slot) {
+        Some(word) => word,
+        None => panic!("task slot {slot} out of range"),
+    }
+}
+
+/// A Worker the host started for `slot`, entering the kernel: wait for the
+/// turn of the context at `frame` (`exec::new_kernel_context`'s), then run
+/// it with the mask closed, as a fresh context starts on a CPU.
+#[no_mangle]
+pub extern "C" fn lazyos_thread(slot: u32, frame: u32, generation: u32) {
+    let slot = slot as usize;
+    park(slot, frame, generation);
+    HOME.store(slot, Ordering::Relaxed);
+    let base = u64::from(frame);
+    // SAFETY: `run` started this Worker for the fresh frame at `base`, which
+    // the scheduler picked: a frame in the saved layout at the top of a
+    // kernel stack, which nothing else touches while this Worker holds the
+    // CPU.
+    let saved: Frame = unsafe {
+        let at = frame_at(base);
+        (*at).fresh = 0;
+        at.read()
+    };
+    if saved.user != 0 {
+        panic!("task {slot} starts in a program: WebAssembly programs are not loaded yet");
+    }
+    super::irq::disable();
+    let pc = saved.ctx.pc() as usize;
+    // SAFETY: a kernel context's pc is the `extern "C" fn() -> !` it enters
+    // (`exec::new_kernel_context`'s callers: a kernel thread or the idle
+    // loop), stored as its function-table index.
+    let entry: extern "C" fn() -> ! = unsafe { core::mem::transmute::<usize, _>(pc) };
+    entry()
+}

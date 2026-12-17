@@ -4,11 +4,10 @@
 //! linear memory (`layout`), address spaces as tables the kernel keeps and
 //! reaches only through copies (`aspace`), no interrupts but the tick the
 //! backend delivers itself (`irq`, `gates`), a host thread per task instead
-//! of a context switch (`exec::HOST_THREADS`), and the host's clock and
-//! entropy. The machine around it is `platform::web`.
-//!
-//! WA1b runs the kernel's own suite on one Worker (`tools/wasm/run.py`);
-//! programs, more Workers and the page are WA2 and later.
+//! of a stack switch (`threads`, stage WA2: one Worker runs at a time, the
+//! one whose task the scheduler picked), and the host's clock and entropy.
+//! The machine around it is `platform::web`. The suite runs in Node
+//! (`tools/wasm/run.py`); programs and the page come later.
 
 pub mod aspace;
 pub mod cpu;
@@ -19,6 +18,7 @@ pub mod irq;
 pub mod layout;
 pub mod psabi;
 pub mod smp;
+mod threads;
 pub mod time;
 pub mod timer;
 pub mod tls;

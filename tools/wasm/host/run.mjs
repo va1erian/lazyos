@@ -1,10 +1,13 @@
 // Run the WebAssembly kernel's suite in Node (`tools/wasm/run.py` drives
-// it): compile the module once, then run it on a Worker (one CPU) from the
-// first case. A case that stops the kernel (a trap, a panic, a stall with
-// no output) cannot be recovered in place: its locks are held for ever. The
-// Worker is ended and a fresh one resumes at the next case, so one broken
-// case costs one case, not the rest of the suite. Lines the kernel writes go
-// to stdout as they are; this runner's own lines start with `WASM:`.
+// it): compile the module once, then run it from the first case on a fresh
+// shared memory, the boot Worker first and a Worker per task as the kernel
+// asks for them (`start_thread`, stage WA2). A case that stops the kernel
+// (a trap, a panic, a stall with no output) cannot be recovered in place:
+// its locks are held for ever. Every Worker of that run is ended and a
+// fresh run on a fresh memory resumes at the next case, so one broken case
+// costs one case, not the rest of the suite. Lines the kernel writes go to
+// stdout as they are, in the order the kernel wrote them whichever Worker
+// did; this runner's own lines start with `WASM:`.
 //
 //   node run.mjs <kernel.wasm> [--stall-seconds N] [--first-case N]
 
@@ -20,34 +23,59 @@ const wasmPath = args[0];
 const stallSeconds = option("--stall-seconds", 300);
 let firstCase = option("--first-case", 0);
 
+/** The kernel's memory, in 64 KiB pages: 1 GiB (`arch::wasm::layout`). */
+const PAGES = 16384;
 const module = await WebAssembly.compile(readFileSync(wasmPath));
 const caseIndex = /^TEST:[^:]+:INFO:case=(\d+)\s*$/;
+const epoch = process.hrtime.bigint();
 
-/** A fresh Worker running the kernel from case `first`. */
+/**
+ * One run of the kernel from case `first`: resolves with how it ended, and
+ * the last case it announced.
+ */
 function segment(first) {
-  return new Worker(new URL("./kernel.mjs", import.meta.url), {
-    workerData: { module, firstCase: first },
-  });
-}
-
-let restarts = 0;
-for (;;) {
-  const worker = segment(firstCase);
+  const memory = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES, shared: true });
+  const counter = new SharedArrayBuffer(4);
+  const common = { module, memory, counter, epoch, firstCase: first };
+  const all = new Set();
+  const bySlot = new Map();
+  const held = new Map();
+  let next = 0;
+  let over = false;
   let current = -1;
   let pending = "";
   let lastOutput = Date.now();
-  const outcome = await new Promise((resolve) => {
+  let threads = 0;
+
+  return new Promise((resolve) => {
     const watchdog = setInterval(() => {
       if (Date.now() - lastOutput > stallSeconds * 1000) done({ op: "stall" });
     }, 1000);
-    const done = (value) => {
+
+    function done(outcome) {
+      if (over) return;
+      over = true;
       clearInterval(watchdog);
-      resolve(value);
-    };
-    worker.on("message", (message) => {
-      if (message.op !== "out") return done(message);
+      if (pending) process.stdout.write(pending + "\n");
+      Promise.all([...all].map((worker) => worker.terminate())).then(() =>
+        resolve({ outcome, current, threads }),
+      );
+    }
+
+    function start(data) {
+      const worker = new Worker(new URL("./kernel.mjs", import.meta.url), {
+        workerData: { ...common, ...data },
+      });
+      all.add(worker);
+      worker.on("message", accept);
+      worker.on("error", (error) => done({ op: "trap", error: String(error) }));
+      worker.on("exit", () => all.delete(worker));
+      return worker;
+    }
+
+    function out(text) {
       lastOutput = Date.now();
-      pending += message.text;
+      pending += text;
       const lines = pending.split("\n");
       pending = lines.pop();
       for (const line of lines) {
@@ -55,14 +83,57 @@ for (;;) {
         if (found) current = Number(found[1]);
         process.stdout.write(line + "\n");
       }
-    });
-    worker.on("error", (error) => done({ op: "trap", error: String(error) }));
-    worker.on("exit", () => done({ op: "returned" }));
+    }
+
+    // A message in the kernel's order: what the Worker holding the CPU did.
+    function handle(message) {
+      switch (message.op) {
+        case "out":
+          return out(message.text);
+        case "start": {
+          bySlot.get(message.slot)?.terminate();
+          threads += 1;
+          bySlot.set(message.slot, start({ role: "thread", ...message }));
+          return;
+        }
+        case "end": {
+          const worker = bySlot.get(message.slot);
+          bySlot.delete(message.slot);
+          worker?.terminate();
+          return;
+        }
+        case "returned":
+          // The suite's boot never returns, nor does a task's entry.
+          return done({ op: "trap", error: `a Worker returned (slot ${message.slot})` });
+        default:
+          return done(message);
+      }
+    }
+
+    function accept(message) {
+      if (over) return;
+      if (message.seq === undefined) return; // `left`: a retired Worker
+      held.set(message.seq, message);
+      while (held.has(next) && !over) {
+        const ready = held.get(next);
+        held.delete(next);
+        next += 1;
+        handle(ready);
+      }
+    }
+
+    start({ role: "boot" });
   });
-  if (pending) process.stdout.write(pending + "\n");
-  await worker.terminate();
+}
+
+let restarts = 0;
+let threads = 0;
+for (;;) {
+  const { outcome, current, threads: started } = await segment(firstCase);
+  threads += started;
   if (outcome.op === "exit" && outcome.code !== 2) {
     // The suite's own end (`tests::debug_exit`): 0 all passed, 1 not.
+    console.log(`WASM:THREADS:${threads}`);
     console.log(`WASM:END:${outcome.code}:restarts=${restarts}`);
     process.exit(0);
   }

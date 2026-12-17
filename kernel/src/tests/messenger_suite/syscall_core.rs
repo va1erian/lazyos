@@ -180,9 +180,19 @@ pub fn syscall_timeout() -> Result<(), String> {
     fresh()?;
     // A park no longer advances the clock (issue #338) and the suite runs
     // with the PIT masked by `cli`, so use a deadline that has already
-    // arrived: the park's own scheduler entry expires it. (0 means "none".)
-    crate::task::TICKS.fetch_max(1, core::sync::atomic::Ordering::Relaxed);
-    let deadline = task::ticks();
+    // arrived: the park's own scheduler entry expires it. (0 means "none",
+    // 1 is `POLL_DEADLINE`.) Expiry reads the monotonic clock, so the
+    // deadline is the second tick's, and the test first lets it pass: a
+    // fast boot (WebAssembly's, in a few milliseconds) reaches this before
+    // it, and a park that waited for it would switch away from this test's
+    // space.
+    let deadline = 2;
+    let passed = task::ticks_to_ns(deadline + 1);
+    if crate::arch::time::monotonic_ns() < passed {
+        task::idle_ns(passed);
+        // `idle_ns` returns with interrupts on; the harness runs with them off.
+        crate::arch::irq::disable();
+    }
     in_space(|| -> Result<(), String> {
         let (code, created) = syscall(OP_CREATE_PAIR, &MsgArgs::default());
         check!(code == 0, "create_pair -> {code:#x}");

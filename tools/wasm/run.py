@@ -44,6 +44,8 @@ TARGET_DIR = ROOT / "target" / "wasm"
 KERNEL = TARGET_DIR / TARGET / "debug" / "kernel.wasm"
 RUNNER = ROOT / "tools" / "wasm" / "host" / "run.mjs"
 LOG = TARGET_DIR / "suite.log"
+#: The target features of a kernel whose Workers share one memory.
+WASM_RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
 #: Where Windows hosts often keep node when it is not on PATH (nvm).
 NODE_FALLBACKS = [Path("C:/ProgramData/nvm/v24.15.0/node.exe")]
 #: Node 22 is the oldest with every API the host uses.
@@ -84,6 +86,10 @@ def build(filter_: str | None, soak: bool) -> None:
     else:
         env.pop("LAZYOS_SMP_SOAK", None)
     env.setdefault("CARGO_BUILD_JOBS", "6")
+    # A Worker per task shares the kernel's memory (stage WA2): the module
+    # imports a shared memory, which needs atomics and bulk memory in every
+    # object, `core` and `alloc` included (hence `-Zbuild-std`).
+    env["CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"] = WASM_RUSTFLAGS
     if filter_ is not None:
         env["LAZYOS_TEST_FILTER"] = filter_
     else:
@@ -199,8 +205,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--stall-seconds", type=int,
-        help="a case silent this long is stopped and failed (default: 120, 900 with --soak, "
-        "whose soaks print only when they end)",
+        help="a case silent this long is stopped and failed (default: 300, 900 with --soak, "
+        "whose soaks print only when they end; a soak of timed waits takes minutes here, "
+        "where a deadline ends at the tick)",
     )
     args = parser.parse_args()
     node = find_node(args.node)
@@ -209,7 +216,7 @@ def main() -> int:
         build(args.filter, args.soak)
     elif not KERNEL.is_file():
         sys.exit(f"--no-build given but {KERNEL} does not exist")
-    text = run(node, args.stall_seconds or (900 if args.soak else 120))
+    text = run(node, args.stall_seconds or (900 if args.soak else 300))
     tests, problems = judge(text, filtered=args.filter is not None or args.no_build)
     return report(tests, problems)
 
