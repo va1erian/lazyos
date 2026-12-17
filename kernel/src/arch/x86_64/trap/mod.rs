@@ -7,7 +7,7 @@ mod frame;
 mod native;
 pub mod syscall;
 
-pub use context::{sanitize_flags, UserContext};
+pub use context::{sanitize_flags, UserContext, UserRegisters};
 pub use frame::TrapFrame;
 pub use native::syscall_gate;
 

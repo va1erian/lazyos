@@ -78,7 +78,7 @@ impl Process {
     }
 
     fn entered(&self) -> bool {
-        task::harness::frame_regs(self.task).is_some_and(|regs| regs.rip == HANDLER)
+        task::harness::frame_regs(self.task).is_some_and(|regs| regs.pc() == HANDLER)
     }
 }
 

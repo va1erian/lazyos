@@ -8,10 +8,6 @@ use crate::mem::USER_END;
 use crate::task::signal::harden;
 use crate::task::signal::SignalError;
 
-const RFLAGS_IF: u64 = 1 << 9;
-const RFLAGS_IOPL: u64 = 0b11 << 12;
-const RFLAGS_TF: u64 = 1 << 8;
-
 /// An unprivileged user: no capabilities.
 fn alice() -> Cred {
     Cred::new(1000, 1000, 0, 0, 7)
@@ -25,7 +21,10 @@ fn reset_creds() {
 
 /// A frame built on a scratch user stack, with `regs` inside it, plus the
 /// `rsp` a `rt_sigreturn` would be entered with.
-fn frame_with(regs: &crate::arch::trap::UserContext, stack: &UserStack) -> Result<u64, String> {
+pub(in crate::tests) fn frame_with(
+    regs: &crate::arch::trap::UserContext,
+    stack: &UserStack,
+) -> Result<u64, String> {
     let top = stack.top();
     let info = SigInfo::user(0, signal::SI_USER);
     let result = signal::build_linux_frame(
@@ -43,19 +42,21 @@ fn frame_with(regs: &crate::arch::trap::UserContext, stack: &UserStack) -> Resul
     Ok(result.sp + 8)
 }
 
-fn sane_regs() -> crate::arch::trap::UserContext {
-    crate::arch::trap::UserContext {
-        rip: 0x0040_1000,
-        rsp: 0x0070_0000,
-        rflags: 0x202,
-        rax: 0xa0a0,
-        ..crate::arch::trap::UserContext::default()
-    }
+/// A context a sigreturn may resume: user `pc` and `sp`, flags as the CPU's
+/// sanitiser leaves them, a result value.
+pub(in crate::tests) fn sane_regs() -> crate::arch::trap::UserContext {
+    let mut regs = crate::arch::trap::UserContext::default();
+    regs.set_pc(0x0040_1000);
+    regs.set_sp(0x0070_0000);
+    regs.set_flags(crate::arch::trap::sanitize_flags(0));
+    regs.set_ret(0xa0a0);
+    regs
 }
 
 /// A forged `rt_sigreturn` frame is refused or neutralised: non-canonical or
 /// kernel-half `rip`/`rsp` are rejected (they would fault `sysretq` in ring 0),
-/// and the flags can never carry IOPL or clear `IF`.
+/// and the flags come back as the CPU's sanitiser makes them (which bits
+/// that keeps is the CPU's: `tests/x86_64/signal_flags.rs`).
 pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
@@ -71,10 +72,8 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         0xffff_8000_0000_0000,
         u64::MAX,
     ] {
-        let forged = crate::arch::trap::UserContext {
-            rip: bad_rip,
-            ..good
-        };
+        let mut forged = good;
+        forged.set_pc(bad_rip);
         let rsp = frame_with(&forged, &stack)?;
         check!(
             harden::restore_frame(rsp).is_none(),
@@ -82,10 +81,8 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         );
     }
     for bad_rsp in [USER_END, 0xffff_8000_dead_0000, u64::MAX] {
-        let forged = crate::arch::trap::UserContext {
-            rsp: bad_rsp,
-            ..good
-        };
+        let mut forged = good;
+        forged.set_sp(bad_rsp);
         let rsp = frame_with(&forged, &stack)?;
         check!(
             harden::restore_frame(rsp).is_none(),
@@ -93,33 +90,17 @@ pub fn sigreturn_frame_is_sanitised() -> Result<(), String> {
         );
     }
 
-    // IOPL=3, IF clear, NT/VM/ID junk: the flags come back safe, and a
-    // legitimate user flag (TF) survives.
-    let forged = crate::arch::trap::UserContext {
-        rflags: RFLAGS_IOPL | RFLAGS_TF | 0x0020_0000 | 0x4000 | 0x2_0000,
-        ..good
-    };
+    // Hostile flags (every bit set): they come back exactly as the CPU's
+    // sanitiser makes them, never as written.
+    let mut forged = good;
+    forged.set_flags(u64::MAX);
     let rsp = frame_with(&forged, &stack)?;
     let (restored, _) = harden::restore_frame(rsp).ok_or("flag-only forgery was refused")?;
+    let safe = crate::arch::trap::sanitize_flags(u64::MAX);
     check!(
-        restored.rflags & RFLAGS_IOPL == 0,
-        "IOPL survived: {:#x}",
-        restored.rflags
-    );
-    check!(
-        restored.rflags & RFLAGS_IF != 0,
-        "IF was not forced on: {:#x}",
-        restored.rflags
-    );
-    check!(restored.rflags & RFLAGS_TF != 0, "user flag TF was dropped");
-    check!(
-        restored.rflags & !(RFLAGS_IF | RFLAGS_TF | 0x2) == 0,
-        "unexpected flag bits: {:#x}",
-        restored.rflags
-    );
-    check!(
-        crate::arch::trap::sanitize_flags(0) == RFLAGS_IF | 0x2,
-        "zero flags did not gain IF and the reserved bit"
+        restored.flags() == safe,
+        "flags came back as {:#x}, the sanitiser gives {safe:#x}",
+        restored.flags()
     );
 
     // The frame address itself is untrusted: too low, or running off user space.
@@ -239,10 +220,12 @@ pub fn soak_frame_validation() -> Result<(), String> {
                 "handler_frame_below({top:#x}) -> {entry:#x}"
             );
         }
+        // Sanitised flags are a fixed point (which bits survive is the CPU's:
+        // `tests/x86_64/signal_flags.rs`).
         let flags = crate::arch::trap::sanitize_flags(seed);
         check!(
-            flags & RFLAGS_IOPL == 0 && flags & RFLAGS_IF != 0 && flags & 0x2 != 0,
-            "sanitize_flags({seed:#x}) -> {flags:#x}"
+            crate::arch::trap::sanitize_flags(flags) == flags,
+            "sanitize_flags({seed:#x}) -> {flags:#x} is not stable"
         );
     }
     signal::harness::reset();

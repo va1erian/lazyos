@@ -21,6 +21,7 @@ pub(super) mod pci_ecam;
 pub(super) mod percpu_suite;
 pub(super) mod power_acpi;
 pub(super) mod rtc_decode;
+pub(super) mod signal_flags;
 pub(super) mod signal_fpstate;
 pub(super) mod signal_frame;
 pub(super) mod signal_xstate;

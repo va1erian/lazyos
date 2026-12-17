@@ -156,7 +156,11 @@ pub fn threadsig_tgkill_targets_one_thread() -> Result<(), String> {
         g.entered_members()
     );
     let regs = task::harness::frame_regs(b).ok_or("no frame")?;
-    check!(regs.rdi == USR1 as u64, "handler argument {}", regs.rdi);
+    check!(
+        regs.arg(0) == USR1 as u64,
+        "handler argument {}",
+        regs.arg(0)
+    );
     check!(
         signal::blocked(b) & kbit(USR1) != 0,
         "the signal is not blocked while its handler runs"

@@ -161,6 +161,11 @@ pub(super) const CASES: &[(&str, Test)] = &[
         abi::image_checks_the_machine,
     ),
     ("arch_abi_soak", abi::soak),
+    (
+        "arch_abi_native_frame_round_trips",
+        abi::native_frame_round_trips,
+    ),
+    ("arch_abi_native_soak", abi::native_soak),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the
