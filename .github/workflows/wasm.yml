@@ -3,9 +3,12 @@ name: wasm
 # Stage WA1b (docs/arch-abstraction-plan.md): the in-kernel suite on the
 # WebAssembly backend. `tools/wasm/run.py` builds the `LAZYOS_TESTS` kernel
 # for wasm32-unknown-unknown (`-Zbuild-std` needs only the `rust-src`
-# component rust-toolchain.toml installs) and runs it in Node. A case the
-# backend cannot run yet is skipped by name with its reason
-# (kernel/src/tests/wasm_skip.txt); every other case must pass.
+# component rust-toolchain.toml installs) and runs it in Node, a Worker per
+# task (stage WA2). A case the backend cannot run yet is skipped by name
+# with its reason (kernel/src/tests/wasm_skip.txt); every other case must
+# pass. `tools/wasm/programs.py` builds the native programs (`user/`) for
+# the target table's wasm32 row and checks each module's imports and
+# exports.
 
 on:
   push:
@@ -13,6 +16,8 @@ on:
     paths:
       - "kernel/**"
       - "libs/**"
+      - "user/**"
+      - "tools/lazyos_target.py"
       - "tools/wasm/**"
       - "tools/test/protocol.py"
       - "tools/test/serialwatch.py"
@@ -25,6 +30,8 @@ on:
     paths:
       - "kernel/**"
       - "libs/**"
+      - "user/**"
+      - "tools/lazyos_target.py"
       - "tools/wasm/**"
       - "tools/test/protocol.py"
       - "tools/test/serialwatch.py"
@@ -54,9 +61,12 @@ jobs:
       - uses: ./.github/actions/rust-cache
         with:
           key: wasm-suite
-          workspaces: ". -> target/wasm"
+          workspaces: |
+            . -> target/wasm
+            . -> target/wasm-programs
       - run: python tools/test/test_protocol.py
       - run: python tools/wasm/run.py
+      - run: python tools/wasm/programs.py
       - if: always()
         uses: actions/upload-artifact@v4
         with:

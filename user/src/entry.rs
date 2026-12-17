@@ -25,12 +25,18 @@
 //!   arrives in registers or on the stack: a native program asks the kernel
 //!   for its arguments (`sys::service_args`, `sys::args`).
 //!
+//! - **WebAssembly.** The program is a module on its own memory; the
+//!   kernel's program loader calls its exported `_start` on the task's
+//!   Worker (`user/build.rs` exports it; docs/arch-abstraction-plan.md 5.2).
+//!   The same arm serves: a WebAssembly function has no stack alignment
+//!   for a stub to fix, and nothing arrives as arguments either.
+//!
 //! Another CPU adds its arm here (a stub that aligns the stack first, if its
 //! kernel does not), and every program follows without an edit.
 
 /// Define the program's entry point (`_start`) with `$body` as its code;
 /// the body must not return (`-> !`). See the module docs.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "wasm32"))]
 #[macro_export]
 macro_rules! entry {
     ($($body:tt)*) => {

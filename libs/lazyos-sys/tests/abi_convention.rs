@@ -148,6 +148,35 @@ fn the_x86_64_gate_in_raw_rs_follows_the_frozen_registers() {
 }
 
 #[test]
+fn the_wasm32_gate_in_raw_rs_follows_the_frozen_convention() {
+    let table = frozen();
+    assert_eq!(fact(&table, "wasm32", "trap"), ["call", "lazyos.syscall"]);
+    assert_eq!(fact(&table, "wasm32", "number"), ["param0"]);
+    let args: Vec<String> = (1..=6).map(|n| format!("param{n}")).collect();
+    assert_eq!(fact(&table, "wasm32", "args"), args);
+    assert_eq!(fact(&table, "wasm32", "result"), ["return"]);
+    assert_eq!(fact(&table, "wasm32", "clobbers"), ["none"]);
+    let file = read("src/raw/wasm32.rs");
+    assert!(
+        file.contains("#[link(wasm_import_module = \"lazyos\")]")
+            && file.contains("#[link_name = \"syscall\"]"),
+        "raw/wasm32.rs does not import lazyos.syscall"
+    );
+    // The import's parameters: the number, then the six argument words, all
+    // 64-bit, and a 64-bit result.
+    assert!(
+        file.contains(
+            "fn lazyos_syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64;"
+        ),
+        "raw/wasm32.rs declares the import with other parameters"
+    );
+    assert!(
+        file.contains("lazyos_syscall(nr, a1, a2, a3, a4, a5, 0)"),
+        "raw/wasm32.rs's syscall5 passes its words out of order"
+    );
+}
+
+#[test]
 fn every_cpu_states_every_fact() {
     let table = frozen();
     let cpus: Vec<&String> = table.keys().map(|(cpu, _)| cpu).collect();

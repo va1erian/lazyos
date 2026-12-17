@@ -12,9 +12,9 @@ extern crate alloc;
 /// `entry!`, the program's entry point.
 mod entry;
 
-/// The CPU's own probes (`cycles`, the deliberate faults); x86-64 only
-/// until another CPU adds its `arch/<cpu>.rs`.
-#[cfg(target_arch = "x86_64")]
+/// The CPU's own probes (`cycles`, the deliberate faults): x86-64 and
+/// WebAssembly, until another CPU adds its `arch/<cpu>.rs`.
+#[cfg(any(target_arch = "x86_64", target_arch = "wasm32"))]
 pub mod arch;
 
 pub mod sys;
