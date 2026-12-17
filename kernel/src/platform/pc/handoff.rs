@@ -90,6 +90,12 @@ pub struct Region {
 pub struct MemoryMap(&'static [MemoryRegion]);
 
 impl MemoryMap {
+    /// A map over `regions`, for the suite's translation cases.
+    #[cfg(lazyos_tests)]
+    pub fn over(regions: &'static [MemoryRegion]) -> MemoryMap {
+        MemoryMap(regions)
+    }
+
     pub fn regions(&self) -> impl Iterator<Item = Region> + '_ {
         self.0.iter().map(|r| Region {
             start: r.start,
@@ -128,7 +134,7 @@ impl Handoff {
 /// The loader's framebuffer description in the kernel's terms. A pixel
 /// format added to the loader later is drawn as RGB, as an unknown one
 /// always was.
-fn screen(info: info::FrameBufferInfo) -> FrameBufferInfo {
+pub fn screen(info: info::FrameBufferInfo) -> FrameBufferInfo {
     let pixel_format = match info.pixel_format {
         info::PixelFormat::Bgr => PixelFormat::Bgr,
         info::PixelFormat::U8 => PixelFormat::U8,

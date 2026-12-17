@@ -36,7 +36,10 @@ pub fn window(bus: u8) -> Option<u64> {
 }
 
 /// The kernel virtual address of `bus`'s 1 MiB, mapping it on first use;
-/// `None` without a usable window.
+/// `None` without a usable window. A caller that finds another CPU mapping
+/// the bus waits for it (the mapping is short and never sleeps). Never call
+/// it from an interrupt, NMI or fault handler: one that lands on the CPU
+/// doing the mapping would wait for itself.
 fn bus_va(bus: u8) -> Option<u64> {
     let slot = &BUSES[usize::from(bus)];
     loop {

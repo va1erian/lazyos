@@ -14,6 +14,7 @@ pub(super) mod boot_media;
 pub(super) mod exception_frame;
 pub(super) mod fpu_state;
 pub(super) mod gs_suite;
+pub(super) mod handoff_translate;
 pub(super) mod irq_ioapic;
 pub(super) mod pci_ecam;
 pub(super) mod power_acpi;
