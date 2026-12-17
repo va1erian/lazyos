@@ -1460,6 +1460,111 @@ need only that; the largest users are the Linux suites, which also need
 WebAssembly run showed to matter; the per-program memories of 5.2, a
 Worker per task, the ABI backends and booting userspace (WA2).
 
+## What WA2a changed
+
+WA2a is the first part of stage WA2 (native userspace): task switching on
+the WebAssembly backend and the native programs built for it. Booting the
+services is WA2b (the list at the end).
+
+- **A Worker per task, one at a time.** Each task runs on a Worker of its
+  own: an instance of the kernel module on the one shared memory (the
+  module imports it, `--shared-memory`, so the kernel is built with the
+  `atomics` and `bulk-memory` features, which `tools/wasm/run.py` turns
+  on), its `__stack_pointer` on the task's kernel stack below the frame
+  `exec::new_kernel_context` put at its top. The CPU is a baton
+  (`arch/wasm/threads.rs`): `exec::switch` and the tick run the
+  scheduler as x86-64's gates do; if it picks another frame, the Worker
+  parked at that frame is woken, or, for a context no Worker ran yet (a
+  frame marked fresh), the host starts one at `lazyos_thread`; then the
+  caller parks on its slot's turn word (`memory.atomic.wait`, through the
+  host's `wait32`) until a hand-over names its own frame. Only the Worker
+  holding the baton runs kernel code, so the single-CPU kernel's rules
+  hold unchanged and `smp::count()` stays 1. What each context keeps
+  across a park: its mask (x86-64 keeps it in the frame) and the syscall
+  in progress; the tick's own flag ends before the hand-over. A Worker is
+  named by the frame it parked at, not by its slot alone, because the
+  suite can make a slot current on the boot Worker
+  (`harness::switch_current`); a slot handed to a new task
+  (`exec::forget`, from `kstack::claim_slot`) ends the Worker its last
+  task left parked, and the slot's generation moves on so that one, if
+  woken first, leaves instead of running.
+- **`HOST_THREADS` is false on WebAssembly.** WA1b set it true for 5.2's
+  model, where the host schedules parallel Workers; with the baton the
+  kernel's scheduler picks which Worker runs, so a switch is a switch to
+  the neutral kernel and preemption points switch as on a PC. No backend
+  sets it true now; the parallel model would.
+- **The host** (`tools/wasm/host/`) makes a fresh 1 GiB shared memory per
+  run, starts and ends Workers as the kernel asks (`start_thread`,
+  `end_thread`), and puts every Worker's messages back in order: each
+  carries a number from one counter, taken while the Worker holds the
+  CPU, so console lines, a trap and the run's end reach the judge in the
+  order the kernel produced them. A stopped run ends all its Workers and
+  drops their late messages, so a parked Worker of an old run cannot
+  print into the next. The suite starts about 2,500 Workers. The default
+  stall is 300 s: a soak of timed waits (`ipc_completion_soak`, 6,000
+  rounds) takes about two minutes where a deadline ends at the tick.
+- **The suite: 771 pass, 0 fail, 1062 skipped** (WA1b: 700/0/1133). Of the
+  75 `threads` cases 71 pass; the other four are listed with their real
+  reason: `task_preempt_same_class_wake_bounded` spins with interrupts on
+  and never enters the kernel, which nothing can interrupt on a Worker
+  (`spin`, plan 5.4); `task_preempt_irq_wake_idle_latency` needs an IRQ
+  line (`device`); `ipc_waitset_ns_deadline` and
+  `vfs_unlock_soak_stalled_mount` need a deadline timer, which this
+  backend lacks (`timer`: a 2 ms wait ends at the tick, 23 and 34 ms in
+  two runs on a Windows host, and the soak's 100 µs naps last a tick, where a
+  strict call meets another mount's names lock). The Messenger and IPC
+  suites (`ipc_*`): 130 pass, 53 skipped (37 fork, 7 trusted pointers,
+  4 Linux ABI, 4 programs, 1 timer); `ipc_messenger_*` 13 of 14.
+  `ipc_messenger_syscall_timeout` had taken `ticks()` for a deadline in
+  the past, which holds only where the tick count trails the monotonic
+  clock (a PIT masked by `cli`); it now uses tick 2 and lets it pass
+  first, a no-op after any x86-64 boot.
+- **The programs build.** `python tools/wasm/programs.py` (a step of
+  `wasm.yml`) builds every program in `user/` for the target table's
+  `wasm32` row and checks each module in Node: it imports only
+  `lazyos.syscall` and exports `_start` and its memory. The gate is
+  `lazyos-sys`'s `raw/wasm32.rs`, frozen as the `cpu wasm32` lines of
+  `syscalls.abi` (the number and six argument words as 64-bit parameters,
+  the result as the return value) and held to them by `abi_convention.rs`;
+  `page/wasm32.rs` is the kernel's 4 KiB unit. `user::entry!`'s one arm
+  serves wasm32, `user::arch` has a wasm32 backend (the kernel's clock
+  for `cycles`, `unreachable` for the faults, nothing privileged), and
+  `user/build.rs` links a module with no entry there.
+- **x86-64 is unchanged.** Built deterministically against the WA1b tip
+  (no incremental build, one codegen unit, the same revision string), the
+  default kernel has the same 2987 symbols with the same sizes and
+  identical `.text`, `.rodata` and `.data` (the files differ only in
+  their debug information's paths), and all 64 programs of `user/` are
+  byte for byte the same.
+
+Left for WA2b, in the order the boot needs them:
+
+1. The kernel's half of the gate: a `syscall` export that writes the
+   user frame at the top of the caller's kernel stack and enters
+   `wasm_syscall_gate`, and a program role for a task's Worker (the
+   kernel instance first, then the program module with `lazyos.syscall`
+   bound to that export, then `_start`), where `lazyos_thread` now
+   panics on a user frame.
+2. The per-program memories of 5.2: a program's `AddressSpace` is its
+   module's memory; the copy seams reach it through the host (or a
+   multi-memory helper) and only on the task's own Worker; mapping and
+   `sbrk` grow it; the paths that reach a foreign task's memory
+   (`ipc/syscalls/usermem.rs`) go through kernel buffers the receiver
+   copies out.
+3. Loading a module: `image::validate` and `image::load` for `\0asm`, the
+   kernel keeping the bytes for the host to compile.
+4. The memory disk: the image build writing the OS volume with the
+   table's `native` programs, handed to the kernel as `Handoff.ramdisk`
+   (`block::mem` registers it, `fs::mounts` takes it first).
+5. Decision 1's copy per mapper for shared `Buffer`s
+   (`ipc::shared::map` refuses a second mapper today).
+6. A boot mode in `tools/wasm/` that starts `init`, `messengerd`,
+   `logd`, `confd`, `keyd` and `accounts` and reads their ready markers
+   from the trace ring.
+7. A deadline timer (a host sleep to the next deadline as well as the
+   tick), which the two `timer` cases need; and 5.2's parallel Workers,
+   a Worker per CPU under the SMP kernel, where `HOST_THREADS` is true.
+
 ## Perf baseline
 
 The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the

@@ -70,7 +70,14 @@ opaque. WA1b added the WebAssembly backend (`arch/wasm/`,
 tools/wasm/run.py`, CI `wasm.yml`): 700 cases pass and 1133 are skipped
 by name with a reason, most for WA2's Workers, programs and ABI backends
 or for kernel buffers still handed in through the trusted-pointer mode
-(the portability page, "What WA1a changed" and "What WA1b changed"). The numbers in section 2 come from a
+(the portability page, "What WA1a changed" and "What WA1b changed").
+WA2 is under way: WA2a runs each task on a Worker of its own, one at a
+time (the CPU is a baton the scheduler hands over, so `HOST_THREADS` is
+false; section 5.2 notes it), which lets 71 of the 75 cases that switched
+tasks pass (771 pass, 1062 skipped), and builds every native program in
+`user/` for wasm32 through the target table (`tools/wasm/programs.py`),
+with the gate frozen as the `cpu wasm32` lines of `syscalls.abi`. Booting
+the services is WA2b ("What WA2a changed" lists what it needs). The numbers in section 2 come from a
 survey of `main` at `68ad7e147`; they count files that mention a pattern, so
 read them as sizes of the job, not exact lists.
 
@@ -339,6 +346,13 @@ The model, as the WA0a spike confirmed it (section 5.6):
   capability `exec::HOST_THREADS` tells the scheduler that each task has its
   own thread, and the run queue reduces to accounting and wakeups. This seam
   exists only for WebAssembly, and section 6 says so.
+- **As built in WA2a: one Worker at a time.** Each task has its Worker,
+  but they do not run in parallel yet: the backend is one CPU, the
+  scheduler picks a frame, and `exec::switch` wakes the Worker parked at
+  it and parks the caller (`arch/wasm/threads.rs`). That keeps the
+  single-CPU kernel's rules unchanged and `HOST_THREADS` false; the model
+  above (a Worker per CPU under the SMP kernel, the host scheduling the
+  tasks) replaces it once programs run.
 - **Interrupts are doorbells.** One kernel Worker with no program sleeps on a
   doorbell word with the next timer deadline as its timeout. The page's main
   thread writes input events to a shared ring and notifies it; that Worker
@@ -501,7 +515,7 @@ recorded (item 2) and the pointer width chosen.
 | **WA0a** Spike, before A3 | **Done.** The prototype (`tools/wasm/spike/`), the shared-buffer decision and the app target decision of 5.3. | Section 5.6. |
 | **WA0b** Width, after A9 | **Done.** A 32-bit kernel (5.3, item 2): no width error from the compiler on any target, 323 casts of a 64-bit integer to `usize`; a hand-read sample found 28 real bugs (at most about 100), listed for WA1. The copy seams (`arch::aspace::{load_user, store_user, copy_user_in, copy_user_out, borrow_user, borrow_user_mut}`) take a `UserAddr`; the seams left on a bare `u64`, and why, are in the portability page. x86-64 code unchanged. `check_targets.py --casts` reports the cast count. | The WA0b exit line in 5.3. |
 | **WA1** Kernel in Node | **Done.** WA1a: the width fixes (323 casts to 294), the suite on every target, the two capabilities, `Headers` opaque. WA1b: `arch/wasm/` and `platform/web/` (one linear memory, the kernel half a fixed view of it, user spaces as software tables reached through the copy seams; 5.2's per-program memories wait for WA2), the suite in Node Workers with the trusted-pointer mode off: 700 pass, 0 fail, 1133 skipped by name with a reason (543 trusted pointers, 359 fork, 75 task switches, 65 Linux ABI, 60 programs, 31 hardware, disk and accounting); `HOST_THREADS` is true but one Worker runs everything, so a switch to another task panics (WA2); contract cases for both capabilities; the S6 soak at four million operations (forty with `--soak`); `LAZYOS_ARCH=wasm32` refused with where its suite runs. x86-64 code identical. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow (`wasm.yml`). |
-| **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
+| **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. **WA2a done:** a Worker per task, one running at a time (`HOST_THREADS` false; 5.2's note), 71 of the 75 task-switch cases pass (771 pass, 0 fail, 1062 skipped; four re-listed as `spin`, `device` and `timer`); every program in `user/` builds for wasm32 (`tools/wasm/programs.py`, in `wasm.yml`), the gate frozen as `cpu wasm32` in `syscalls.abi`. x86-64 code identical. **WA2b left:** the kernel's `syscall` export and program Workers, per-program memories, the module loader, the memory disk, shared buffers per mapper, the boot harness. | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
 | **WA3** Pixels and input | The compositor on a canvas, the login screen, pointer and keyboard. | A headless browser screenshot checked with `tools/screenshot/pngstats.py`, and a scripted login; the PNG is read, not assumed. |
 | **WA4** Apps | The WASI personality; `xui-app` and `lrplay` built for it; the core packages that need no fork (Settings, Docs, Paint, Picture Viewer, a LazyRAD form). Packages carry `arch = "wasm32"`. | `core_apps.json` adapted to the browser harness; every launched app reports `UP`. |
 | **WA5** Measure and decide | Bundle size, time to login, frame time while dragging a window, against the QEMU-on-WebAssembly `/try/` bundle. | A table in `docs/perf/`, and a decision on what `/try/` serves. |
@@ -655,7 +669,8 @@ assuming calibration; `FpState` has a size known only at boot. The seams that
 exist only because of WebAssembly are `exec::HOST_THREADS`,
 `mem::ALIASED_MAPPINGS` and copy-only user access; the first two are
 capabilities a real port leaves at their x86 values, and the third is a
-tightening x86 keeps.
+tightening x86 keeps. (WA2a's one-Worker-at-a-time backend leaves
+`HOST_THREADS` at its x86 value too; the parallel Workers of 5.2 set it.)
 
 ## 7. Risks
 
