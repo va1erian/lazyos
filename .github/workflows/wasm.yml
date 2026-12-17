@@ -1,0 +1,56 @@
+name: wasm
+
+# Stage WA1b (docs/arch-abstraction-plan.md): the in-kernel suite on the
+# WebAssembly backend. `tools/wasm/run.py` builds the `LAZYOS_TESTS` kernel
+# for wasm32-unknown-unknown (`-Zbuild-std` needs only the `rust-src`
+# component rust-toolchain.toml installs) and runs it in Node. A case the
+# backend cannot run yet is skipped by name with its reason
+# (kernel/src/tests/wasm_skip.txt); every other case must pass.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kernel/**"
+      - "libs/**"
+      - "tools/wasm/**"
+      - "tools/test/protocol.py"
+      - "tools/test/serialwatch.py"
+      - ".github/workflows/wasm.yml"
+  pull_request:
+    paths:
+      - "kernel/**"
+      - "libs/**"
+      - "tools/wasm/**"
+      - "tools/test/protocol.py"
+      - "tools/test/serialwatch.py"
+      - ".github/workflows/wasm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/rust-cache
+        with:
+          key: wasm-suite
+          workspaces: ". -> target/wasm"
+      - run: python tools/test/test_protocol.py
+      - run: python tools/wasm/run.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-suite-log
+          path: target/wasm/suite.log
+          if-no-files-found: ignore

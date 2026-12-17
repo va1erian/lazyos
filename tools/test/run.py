@@ -163,8 +163,9 @@ def write_report(payload: dict) -> Path:
 
 
 def trusted_gap(payload: dict) -> bool:
-    """Whether the WebAssembly skip list's `trusted` lines disagree with this
-    run's `INFO:trusted=` lines (`tools/test/protocol.py`), and say how."""
+    """Whether this run found a trusted-pointer case the WebAssembly skip
+    list does not hold (`tools/test/protocol.py`); say which, and note the
+    listed cases that used no trusted pointer this time."""
     seen = {test["name"] for test in payload["tests"]}
     unlisted, stale = trusted_mismatch(payload["info"], seen)
     for name in unlisted:
@@ -173,13 +174,16 @@ def trusted_gap(payload: dict) -> bool:
             "tests::UserBuf, or list it in kernel/src/tests/wasm_skip.txt as `trusted`",
             file=sys.stderr,
         )
+    # Only a note: whether a case reaches its kernel buffers can depend on
+    # the machine (a device the case skips without), so one run's silence
+    # does not prove the line stale.
     for name in stale:
         print(
-            f"error: {name} no longer uses trusted pointers: drop its `trusted` line "
-            "from kernel/src/tests/wasm_skip.txt so WebAssembly runs it",
+            f"note: {name} used no trusted pointers in this run: if it never does, drop "
+            "its `trusted` line from kernel/src/tests/wasm_skip.txt so WebAssembly runs it",
             file=sys.stderr,
         )
-    return bool(unlisted or stale)
+    return bool(unlisted)
 
 
 def main() -> int:
