@@ -70,8 +70,7 @@ const PROBE_SESSION: u64 = 4242;
 /// The drag source's item rectangle inside its content.
 const ITEM: Rect = Rect::new(24, 52, 56, 56);
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match role() {
         Role::Launcher => launcher(),
         Role::Source => source(),

@@ -24,8 +24,7 @@ use user::sys;
 
 const USAGE: &str = "usage: devctl [devices|rules|denials|drivers]";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let mut buffer = [0u8; 64];
     let len = sys::service_args(&mut buffer).min(buffer.len());
     let text = core::str::from_utf8(&buffer[..len]).unwrap_or("");

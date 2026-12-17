@@ -284,8 +284,7 @@ fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let args: Vec<String> = sys::args().map(String::from).collect();
     // `args[0]` is the program's own name.
     let words = args.get(1..).unwrap_or(&[]).to_vec();

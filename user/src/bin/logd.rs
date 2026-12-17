@@ -78,8 +78,7 @@ const HEALTH_TICKS: u64 = 10;
 /// How often an undelivered health report is retried.
 const HEALTH_RETRY_TICKS: u64 = 50;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("logd: structured event log (issue #93)\n");
     if let Err(error) = run() {
         sys::write_str("logd: fatal: ");

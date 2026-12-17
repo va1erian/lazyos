@@ -119,8 +119,7 @@ use user::trace;
 
 use handlers::Pkgd;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("pkgd: application package manager\n");
     if let Err(error) = run() {
         sys::write_str("pkgd: fatal: ");

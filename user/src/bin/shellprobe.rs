@@ -38,8 +38,7 @@ const LIST_MARKER: &str = "SHELLPROBE:LIST:PASS\n";
 const FOCUS_MARKER: &str = "SHELLPROBE:FOCUS:PASS\n";
 const HOTKEY_MARKER: &str = "SHELLPROBE:HOTKEY:PASS\n";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("shellprobe: shell-protocol evidence client starting (issue #167)\n");
     let mut args = [0u8; 32];
     let len = sys::service_args(&mut args).min(args.len());

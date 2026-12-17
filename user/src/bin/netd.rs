@@ -155,8 +155,7 @@ impl Args {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("netd: network stack\n");
     // The identity the kernel stamped on this task: `_netd` with no
     // capabilities under `init`, root when the kernel boots it directly.

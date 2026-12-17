@@ -118,8 +118,7 @@ impl Provider for Napping<'_> {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match run() {
         Ok(()) => sys::exit(0),
         Err(message) => {

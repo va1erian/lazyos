@@ -226,8 +226,7 @@ const SHELL_MARKER: &str = "XUID:SHELL:PASS\n";
 /// said is ready: the old 2-tick poll.
 const FALLBACK_TICKS: u64 = 2;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("xuid: session compositor starting (issue #113)\n");
     run()
 }

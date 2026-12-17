@@ -48,8 +48,7 @@ const FIELD_TEXT: u16 = 1;
 /// task passes `None`.
 const IMMEDIATE: Option<u64> = Some(messenger::EXPIRED_DEADLINE);
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("\n");
     let code = match main() {
         Ok(()) => {

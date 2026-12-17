@@ -33,8 +33,7 @@ const REPLY_TICKS: u64 = 500;
 
 const USAGE: &str = "usage: powerctl poweroff|reboot [-f] [reason...]\n";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let mut buffer = [0u8; 256];
     let len = sys::service_args(&mut buffer).min(buffer.len());
     let text = String::from(core::str::from_utf8(&buffer[..len]).unwrap_or(""));

@@ -63,8 +63,7 @@ const BACKLOG: u32 = 2;
 /// Bytes of `lazyos.cfg` read (the kernel caps the file at 4 KiB).
 const CFG_LIMIT: usize = 4096;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let config = match load_config() {
         Ok(config) => config,
         Err(Refusal::Disabled) => {

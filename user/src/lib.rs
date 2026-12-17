@@ -9,6 +9,11 @@
 
 extern crate alloc;
 
+/// `entry!`, the program's entry point.
+mod entry;
+
+pub mod arch;
+
 pub mod sys;
 
 pub mod trace;

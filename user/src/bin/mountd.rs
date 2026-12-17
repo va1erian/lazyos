@@ -54,8 +54,7 @@ use user::sys;
 /// Ticks between looks for the mount point of a mount still connecting.
 const POLL_TICKS: u64 = 20;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     if let Err(error) = run() {
         sys::write_str(&format!("mountd: fatal: {}\n", error.message()));
         sys::exit(1);

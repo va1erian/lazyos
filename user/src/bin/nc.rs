@@ -437,8 +437,7 @@ fn run() -> Result<(Tally, bool), String> {
     Ok((tally, ok))
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match run() {
         Ok((tally, true)) => {
             trace::print!(

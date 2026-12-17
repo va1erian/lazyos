@@ -37,8 +37,7 @@ const POLL_TICKS: u64 = 25;
 
 const USAGE: &str = "usage: eject [-f] <usbN|NAME|/media/NAME>\n       eject -l\n";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let status = match run() {
         Ok(()) => 0,
         Err(Exit { status, message }) => {

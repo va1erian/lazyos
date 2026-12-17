@@ -54,8 +54,7 @@ const PUBLISH_TICKS: u64 = 500;
 /// The evidence program `demo=1` spawns once the first snapshot is retained.
 const DEMO_PROGRAM: &str = fhs::bin::TOP;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("sysmond: system monitor service (issue #144)\n");
     if let Err(error) = run() {
         sys::write_str("sysmond: fatal: ");

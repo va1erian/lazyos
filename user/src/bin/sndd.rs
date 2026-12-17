@@ -130,8 +130,7 @@ impl Args {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("sndd: sound driver (virtio-sound, Intel HDA)\n");
     // The identity the kernel stamped on this task: `_snd` with only
     // `CAP_DEV_CLAIM` under `init`, root when the kernel boots it directly.

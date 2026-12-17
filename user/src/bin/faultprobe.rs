@@ -19,12 +19,10 @@
 #![no_std]
 #![no_main]
 
-use core::arch::asm;
 use core::panic::PanicInfo;
 use user::sys;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let mut args = [0u8; 32];
     let len = sys::service_args(&mut args).min(args.len());
     let mode = core::str::from_utf8(&args[..len]).unwrap_or("").trim();
@@ -34,9 +32,9 @@ pub extern "C" fn _start() -> ! {
     match mode {
         "null" => null_read(),
         "kernel" => kernel_write(),
-        "priv" => privileged(),
-        "div" => divide_by_zero(),
-        "ud" => undefined(),
+        "priv" => user::arch::privileged_instruction(),
+        "div" => user::arch::divide_by_zero(),
+        "ud" => user::arch::undefined_instruction(),
         _ => {}
     }
     sys::write_str("faultprobe: no fault requested\n");
@@ -53,28 +51,6 @@ fn kernel_write() {
     // SAFETY: deliberately faults; the kernel half is supervisor-only, so a
     // ring-3 write must be refused by the CPU.
     unsafe { core::ptr::write_volatile(0xffff_8000_0000_0000 as *mut u64, 1) };
-}
-
-fn privileged() {
-    // SAFETY: deliberately faults; `cli` is a privileged instruction (#GP in
-    // ring 3), so the CPU refuses it before it has any effect.
-    unsafe { asm!("cli", options(nomem, nostack)) };
-}
-
-fn divide_by_zero() {
-    let zero = core::hint::black_box(0u64);
-    let quotient: u64;
-    // SAFETY: deliberately faults with #DE; `div` reads and writes only the
-    // named registers.
-    unsafe {
-        asm!("div {0}", in(reg) zero, inout("rax") 1u64 => quotient, out("rdx") _, options(nomem, nostack));
-    }
-    core::hint::black_box(quotient);
-}
-
-fn undefined() {
-    // SAFETY: deliberately faults; `ud2` is the architecturally undefined opcode.
-    unsafe { asm!("ud2", options(nomem, nostack)) };
 }
 
 #[panic_handler]

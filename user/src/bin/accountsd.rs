@@ -80,8 +80,7 @@ pub(crate) struct State {
     pub(crate) keyd_warned: bool,
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("accountsd: account database (issue #624)\n");
     if let Err(error) = run() {
         sys::write_str("accountsd: fatal: ");

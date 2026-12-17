@@ -154,8 +154,7 @@ impl ChangeSink for TopicSink {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("confd: configuration registry service (issue #260)\n");
     if let Err(error) = run() {
         sys::write_str("confd: fatal: ");

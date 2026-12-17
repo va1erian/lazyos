@@ -51,8 +51,7 @@ fn probe_args() -> Option<Vec<String>> {
     Some(mode.split(':').map(String::from).collect())
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("wifisim: simulated Wi-Fi radio\n");
     let uid = match sys::cred_get(None) {
         Ok(cred) => {

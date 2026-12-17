@@ -34,8 +34,7 @@ const REFRESH_TICKS: u64 = 10;
 /// Task rows in the table.
 const TOP_N: usize = 6;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("top: LazyOS system monitor (issue #144)\n");
     match run() {
         Ok(()) => {

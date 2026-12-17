@@ -50,8 +50,7 @@ use state::{now, State};
 /// doorbell) or the next minute tick.
 const DEMO_TICKS: u64 = 20;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("timed: time-of-day service (issue #369)\n");
     if let Err(error) = run() {
         sys::write_str("timed: fatal: ");

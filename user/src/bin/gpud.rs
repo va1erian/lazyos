@@ -75,8 +75,7 @@ fn device_arg() -> Option<u64> {
         .and_then(|id| id.parse().ok())
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match sys::cred_get(None) {
         Ok(cred) => trace::line!(Channel::Gpu, "CRED uid={} caps={:#x}", cred.uid, cred.caps),
         Err(errno) => trace::line!(Channel::Gpu, "CRED unavailable (errno {errno})"),

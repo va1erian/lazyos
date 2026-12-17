@@ -78,8 +78,7 @@ use render::print_report;
 use selftest::{keyd_selftest, objects_selftest, run_forbidden_publish_probe, topic_selftest};
 use supervisor::{app_selftest, probe_role};
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     if is_probe_role() {
         probe_role();
     }

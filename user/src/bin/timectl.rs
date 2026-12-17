@@ -26,8 +26,7 @@ use user::messenger::errno;
 use user::messenger::timed::Client;
 use user::sys;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let mut buffer = [0u8; 128];
     let len = sys::service_args(&mut buffer).min(buffer.len());
     let text = String::from(core::str::from_utf8(&buffer[..len]).unwrap_or(""));
