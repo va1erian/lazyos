@@ -45,6 +45,8 @@ mod rustc_embed;
 mod samples_embed;
 #[path = "../srb2kart_embed.rs"]
 mod srb2kart_embed;
+#[path = "../target.rs"]
+mod target;
 #[path = "../tls_embed.rs"]
 mod tls_embed;
 #[path = "../usb_fat.rs"]
@@ -104,6 +106,8 @@ mod srb2kart_tests;
 mod state_tests;
 #[cfg(test)]
 mod stick_file_tests;
+#[cfg(test)]
+mod target_tests;
 #[cfg(test)]
 mod tls_files_tests;
 #[cfg(test)]

@@ -10,6 +10,8 @@ import os
 import shutil
 import tkinter as tk
 
+import lazyos_target  # tools/lazyos_target.py (tools/ is this package's parent)
+
 from .catalog import (DATA_IMAGE, DEFAULT_MEMORY, HOME_IMAGE, MODES, SCRIPTS, SIMPLE_BUILDS,
                       SIMPLE_GROUPS, SIMPLE_INTERFACES, SOFTWARE_CUSTOM)
 
@@ -184,12 +186,16 @@ def make_vars() -> dict:
 
 
 def find_qemu() -> str:
-    """Best-effort QEMU path: PATH first, then the usual Windows install."""
-    found = shutil.which("qemu-system-x86_64")
+    """Best-effort path of the target table's emulator (`LAZYOS_ARCH`'s row,
+    or the default's when that names none): PATH first, then the usual
+    Windows install."""
+    row = lazyos_target.find(lazyos_target.selected_name()) or lazyos_target.find(lazyos_target.DEFAULT)
+    name = row.qemu or lazyos_target.find(lazyos_target.DEFAULT).qemu
+    found = shutil.which(name)
     if found:
         return found
     if os.name == "nt":
-        common = r"C:\Program Files\qemu\qemu-system-x86_64.exe"
+        common = os.path.join(r"C:\Program Files\qemu", f"{name}.exe")
         if os.path.isfile(common):
             return common
     return ""

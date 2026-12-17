@@ -113,7 +113,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-build", action="store_true", help="reuse target/lazyos.img")
     parser.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--timeout", type=float, default=1200.0, help="seconds for the session")
     args = parser.parse_args()
 

@@ -215,7 +215,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--image", default=str(ROOT / "target" / "lazyos.img"))
     parser.add_argument("--out", default="shots/sound", help="output dir (serial.log, out.wav)")
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
     parser.add_argument("--memory", default=DEFAULT_MEMORY, help="guest RAM (default: %(default)s)")
     parser.add_argument("--timeout", type=float, default=120.0, help="seconds to wait for the driver")

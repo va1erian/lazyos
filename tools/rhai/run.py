@@ -198,7 +198,7 @@ def main() -> int:
     parser.add_argument("--lazyrad", action="store_true",
                         help="build LazyRAD and run only the LazyRAD Messenger session")
     parser.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--memory", help="guest RAM, passed to the session tool (default: its own, 1G)")
     parser.add_argument("--timeout", type=float, default=300.0, help="seconds per session")
     args = parser.parse_args()

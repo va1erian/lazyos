@@ -81,7 +81,7 @@ def build(jobs: int) -> Path:
     if not (STAMP.is_file() and (cross / "Makefile").is_file()):
         flags = " ".join(toolenv.CODEGEN)
         defs = "-DU_CHARSET_IS_UTF8=1 -DU_USING_ICU_NAMESPACE=0 -DU_STATIC_IMPLEMENTATION"
-        run([str(configure), *COMMON, "--host=x86_64-linux-musl",
+        run([str(configure), *COMMON, f"--host={toolenv.TARGET.zig}",
              f"--with-cross-build={host}", f"--prefix={PREFIX}",
              "--with-data-packaging=static"], cross,
             "icu target configure",

@@ -50,7 +50,7 @@ def build_fixture() -> bool:
     """Compile just the `jsc` fixture (the whole set is `tools/abi/build.py`)."""
     import build as abi_build  # tools/abi/build.py
     if not abi_build.ensure_target():
-        print("jsc: the x86_64-unknown-linux-musl target is unavailable", file=sys.stderr)
+        print(f"jsc: the {abi_build.TARGET} target is unavailable", file=sys.stderr)
         return False
     done = abi_build.run(
         ["cargo", "build", "--manifest-path", str(abi_build.FIXTURES / "Cargo.toml"),
@@ -135,7 +135,7 @@ def report(serial: str, stages: tuple[str, ...]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
     parser.add_argument("--memory", default="2G", help="guest RAM (default 2G)")
     parser.add_argument("--timeout", type=float, default=3600.0,

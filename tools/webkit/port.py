@@ -4,7 +4,7 @@
 ``docs/webkit-port-plan.md`` section 5, W4: WebCore and the WebKit (WebKit2)
 layer built with ``PORT=LazyOS`` (``webkit/``, the port's own files, laid over
 the pinned WebKitGTK 2.54.1 tarball by ``port_tree.py``) against the W3
-dependency bundle, as static-PIE ``x86_64-linux-musl`` programs by zig:
+dependency bundle, as static-PIE musl programs (the target table's) by zig:
 
 * ``WebProcess`` and ``NetworkProcess``: what the UI process launches;
 * ``webkit-smoke``: a headless UI process driven through WebKit's C API

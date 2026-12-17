@@ -2,8 +2,8 @@
 """Fetch and build the pinned static-musl BusyBox the image ships as its shell.
 
 BusyBox is the system shell (issue #254), so it is a *build artifact*, never a
-committed blob. `ensure_busybox()` returns a path to a static
-`x86_64-unknown-linux-musl` binary, preferring, in order:
+committed blob. `ensure_busybox()` returns a path to a static musl binary
+for the target table's CPU, preferring, in order:
 
 1. `tools/abi/busybox` — a binary dropped by hand (or by CI) for an offline run;
 2. `target/abi/busybox/busybox` — a cached build from a previous run (in a git
@@ -35,6 +35,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.append(str(ROOT / "tools"))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+
+TARGET = lazyos_target.current()
 VERSION = "1.36.1"
 URL = f"https://busybox.net/downloads/busybox-{VERSION}.tar.bz2"
 # Pinned digest of the release tarball: the build runs `make` on this source,
@@ -58,11 +62,10 @@ DOCKER_TIMEOUT_SECONDS = 1800
 # locations supply `linux/*.h` and the `asm/*.h` it includes; a host without
 # them simply fails the build and reports BusyBox unavailable.
 # The guest CPU may lack AVX (QEMU's default TCG model has none), so the
-# shell is baseline x86-64 whatever the host compiler defaults to (Ubuntu
-# 26.04 ships x86-64-v3 builds).
-EXTRA_CFLAGS = (
-    "-march=x86-64 -mtune=generic "
-    "-idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu"
+# shell is built for the target table's baseline (`c_flags`) whatever the host
+# compiler defaults to (Ubuntu 26.04 ships x86-64-v3 builds).
+EXTRA_CFLAGS = " ".join(
+    [*TARGET.c_flags, "-idirafter", "/usr/include", "-idirafter", f"/usr/include/{TARGET.name}-linux-gnu"]
 )
 
 
@@ -112,7 +115,7 @@ and the desktop Terminal / console shell report TERM:SPAWN:FAIL. To fix it, eith
   * start Docker and re-run `python tools/abi/busybox.py` (builds the pinned release
     tarball from busybox.net, verified by SHA-256, inside an Alpine container), or
   * build it on Linux (or WSL) with musl-gcc + linux-libc-dev: python tools/abi/busybox.py, or
-  * copy any static x86_64-unknown-linux-musl busybox to tools/abi/busybox, or
+  * copy any static musl busybox for the guest's CPU to tools/abi/busybox, or
     point LAZYOS_BUSYBOX at it, then re-run `cargo build`."""
 
 

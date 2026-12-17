@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cross-compile rustc and cargo for LazyOS and stage them for the image (`LAZYOS_RUSTC=1`).
 
-LazyOS runs Linux ``x86_64-unknown-linux-musl`` programs, so a rustc for that
+LazyOS runs Linux musl programs (the target table's Linux triple), so a rustc for that
 host triple is a rustc for LazyOS (docs/self-hosting-plan.md). This builds one
 from the pinned source release in Docker (``Dockerfile``, an Alpine build
 machine; ``bootstrap.toml``: LLVM X86 only, ``rust-lld``, no debug info) and
@@ -42,7 +42,9 @@ import fetch  # noqa: E402  (tools/doom/fetch.py: pinned, verified downloads)
 
 VERSION = "1.99.1"
 DIST = "https://static.rust-lang.org/dist/2026-10-15"
-TRIPLE = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TRIPLE = lazyos_target.linux_triple()
 #: SHA-256 of each archive, from the release's channel-rust-stable.toml and
 #: (for the source) the ``.sha256`` file published beside it.
 PINS = {

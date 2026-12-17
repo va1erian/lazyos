@@ -428,8 +428,8 @@ class Launcher:
         self.status.configure(text="Ready.")
 
     def _browse_qemu(self) -> None:
-        """Pick the qemu-system-x86_64 executable."""
-        path = filedialog.askopenfilename(title="Select qemu-system-x86_64")
+        """Pick the QEMU emulator (the target table's, for `LAZYOS_ARCH`)."""
+        path = filedialog.askopenfilename(title="Select the QEMU emulator")
         if path:
             self.v["qemu"].set(path)
 

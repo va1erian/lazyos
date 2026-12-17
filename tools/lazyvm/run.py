@@ -106,7 +106,7 @@ def build_fixture() -> bool:
     sys.path.insert(0, str(ROOT / "tools" / "abi"))
     import build as abi_build  # tools/abi/build.py
     if not abi_build.ensure_target():
-        return fail("the x86_64-unknown-linux-musl target is unavailable")
+        return fail(f"the {abi_build.TARGET} target is unavailable")
     done = abi_build.run(
         ["cargo", "build", "--manifest-path", str(abi_build.FIXTURES / "Cargo.toml"),
          "--target", abi_build.TARGET, "--release", "--bin", "lazyvm"],
@@ -264,7 +264,7 @@ def main() -> int:
     parser.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
     parser.add_argument("--timeout", type=positive, default=120, help="seconds per command (>= 1)")
     parser.add_argument("--memory", default="1G", help="guest RAM (default 1G)")
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--net", action="store_true",
                         help="boot with netd and a card, and the host peers of tools/net/hostpeers.py")
     args = parser.parse_args()

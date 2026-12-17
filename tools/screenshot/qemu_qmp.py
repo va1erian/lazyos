@@ -27,10 +27,11 @@ from qemu_disks import (  # noqa: E402,F401
     existing_home_disk, home_disk_args,
 )
 
-_WINDOWS_QEMU = (
-    r"C:\Program Files\qemu\qemu-system-x86_64.exe",
-    r"C:\Program Files (x86)\qemu\qemu-system-x86_64.exe",
-)
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the emulator's name)
+
+# Where the Windows installer puts the emulators.
+_WINDOWS_QEMU_DIRS = (r"C:\Program Files\qemu", r"C:\Program Files (x86)\qemu")
 
 # Guest RAM every launcher defaults to (`--memory`; docs/architecture/limits.md).
 DEFAULT_MEMORY = "1G"
@@ -64,19 +65,22 @@ def add_smp_option(parser: argparse.ArgumentParser) -> None:
 
 
 def find_qemu(explicit: str | None = None) -> str:
-    """Locate qemu-system-x86_64 (--qemu, then PATH, then common dirs)."""
+    """Locate the target table's emulator for `LAZYOS_ARCH` (--qemu, then
+    PATH, then common dirs)."""
     if explicit:
         if not os.path.isfile(explicit):
             raise SystemExit(f"--qemu path does not exist: {explicit}")
         return explicit
-    found = shutil.which("qemu-system-x86_64")
+    name = lazyos_target.qemu_binary()
+    found = shutil.which(name)
     if found:
         return found
-    for candidate in _WINDOWS_QEMU:
+    for directory in _WINDOWS_QEMU_DIRS:
+        candidate = os.path.join(directory, f"{name}.exe")
         if os.path.isfile(candidate):
             return candidate
     raise SystemExit(
-        "qemu-system-x86_64 not found. Install QEMU or pass --qemu PATH. "
+        f"{name} not found. Install QEMU or pass --qemu PATH. "
         "(Windows: add 'C:\\Program Files\\qemu' to PATH)."
     )
 

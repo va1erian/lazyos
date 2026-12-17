@@ -19,7 +19,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
 
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 PREFIX = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL"
 
 
@@ -294,7 +296,7 @@ class MainTests(unittest.TestCase):
 
 class NoLinkerTests(unittest.TestCase):
     def test_matches_cargos_missing_linker_message(self):
-        self.assertTrue(build.no_linker("error: linker `x86_64-linux-musl-gcc` not found"))
+        self.assertTrue(build.no_linker(f"error: linker `{build.lazyos_target.zig_target()}-gcc` not found"))
         self.assertTrue(build.no_linker("error: could not exec the linker `cc`"))
 
     def test_unrelated_not_found_is_a_real_failure(self):

@@ -3,7 +3,7 @@
 
 LazyOS runs dynamically linked musl programs: the kernel maps the program and
 the interpreter its `PT_INTERP` names, and musl's own dynamic linker does the
-rest. This builds, as real dynamic objects for `x86_64-linux-musl`:
+rest. This builds, as real dynamic objects for the target table's musl target:
 
 * `dynlink`: the test program (non-PIE), linked against `libdynadd.so`;
 * `dynpie`: the same source as a PIE, which the kernel moves to its PIE base;
@@ -41,7 +41,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 SOURCES = ROOT / "tools" / "abi" / "dynlink"
 OUT = ROOT / "target" / "dynlink"
-TARGET = "x86_64-linux-musl"
+sys.path.append(str(ROOT / "tools"))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+
+TARGET = lazyos_target.zig_target()
 #: The interpreter's name: what `PT_INTERP` of a musl program says.
 INTERPRETER = "ld-musl-x86_64.so.1"
 #: The first bytes of every ELF file.

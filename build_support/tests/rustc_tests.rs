@@ -6,9 +6,22 @@ use std::path::{Path, PathBuf};
 
 use crate::os_image::OsFiles;
 use crate::rustc_embed::{place, place_sample};
+use crate::target;
 
-const RUSTLIB_TOOL: &str = "rustlib/x86_64-unknown-linux-musl/bin/rust-lld";
-const RLIB: &str = "rustlib/x86_64-unknown-linux-musl/lib/libstd-0.rlib";
+/// The default row's Linux triple: the target the staged compiler is built for.
+fn triple() -> &'static str {
+    target::find(target::DEFAULT)
+        .and_then(|row| row.linux)
+        .expect("the default row has a Linux triple")
+}
+
+fn rustlib_tool() -> String {
+    format!("rustlib/{}/bin/rust-lld", triple())
+}
+
+fn rlib() -> String {
+    format!("rustlib/{}/lib/libstd-0.rlib", triple())
+}
 
 /// A staged tree with the compiler, cargo, rustdoc, the driver, one rlib, the linker and the loader.
 fn staged(tag: &str) -> PathBuf {
@@ -20,8 +33,8 @@ fn staged(tag: &str) -> PathBuf {
         "bin/rustdoc",
         "lib/librustc_driver-0.so",
         "lib/ld-musl-x86_64.so.1",
-        &format!("lib/{RUSTLIB_TOOL}"),
-        &format!("lib/{RLIB}"),
+        &format!("lib/{}", rustlib_tool()),
+        &format!("lib/{}", rlib()),
     ] {
         let path = dir.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -51,13 +64,10 @@ fn the_compiler_lands_with_system_as_its_sysroot() {
     assert_eq!(mode("/system/lib/librustc_driver-0.so"), Some(0o755));
     // The linker is a program rustc runs: executable, under the sysroot's rustlib.
     assert_eq!(
-        mode(&format!(
-            "{}/x86_64-unknown-linux-musl/bin/rust-lld",
-            fhs::RUSTLIB
-        )),
+        mode(&format!("{}/{}/bin/rust-lld", fhs::RUSTLIB, triple())),
         Some(0o755)
     );
-    assert!(mode(&format!("/system/lib/{RLIB}")).is_some());
+    assert!(mode(&format!("/system/lib/{}", rlib())).is_some());
     assert!(mode("/system/lib/ld-musl-x86_64.so.1").is_some());
     assert_eq!(files.len(), 7);
     let _ = std::fs::remove_dir_all(&dir);

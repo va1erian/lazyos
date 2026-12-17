@@ -52,7 +52,7 @@ def make_parser(description: str, default_image: Path) -> argparse.ArgumentParse
     parser.add_argument("--headless", action="store_true", help="no display window")
     qemu_serial.add_arguments(parser)
     parser.add_argument("--image", default=str(default_image), help="disk image to boot")
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--memory", default=DEFAULT_MEMORY, help="guest RAM (default: %(default)s)")
     parser.add_argument("--smp", type=smp_type, default=None, metavar="N",
                         help="guest vCPUs (QEMU -smp; default: 1, QEMU's own). A kernel built "

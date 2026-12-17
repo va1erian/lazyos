@@ -4,7 +4,7 @@ Why not plain ``cargo install ripgrep --locked``: on musl, ripgrep links
 jemalloc (``tikv-jemallocator``, a dependency for every 64-bit musl target,
 not a feature). ``jemalloc-sys`` builds jemalloc with its autoconf script and
 ``make``, which cannot cross-compile from a Windows host (its build script
-passes ``--build=x86_64-pc-win32``, which ``config.sub`` rejects). jemalloc
+passes a ``--build=`` triple for the Windows host, which ``config.sub`` rejects). jemalloc
 would also be the riskiest part of the program for LazyOS (background
 threads, ``madvise`` tricks). So the published crate is fetched (pinned by
 the crates.io checksum, ``sources.PINS["rg"]``) and three edits remove
@@ -33,7 +33,7 @@ import sources
 from toolchain import BuildError
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-TARGET = "x86_64-unknown-linux-musl"
+TARGET = sources.lazyos_target.linux_triple()
 #: A target directory of its own, kept between runs so a rebuild is quick.
 CARGO_TARGET_DIR = sources.WORK / "cargo"
 

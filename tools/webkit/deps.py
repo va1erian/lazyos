@@ -2,7 +2,7 @@
 """Build the WebKit dependency bundle and its proof program for LazyOS (stage W3).
 
 ``docs/webkit-port-plan.md`` section 5, W3: every library WebCore and the
-WebKit layer need, as static ``x86_64-linux-musl`` archives built by zig from
+WebKit layer need, as static musl archives (the target table's) built by zig from
 pinned, hash-checked sources (``wkpins.py``), installed into one prefix inside
 the ``jsc`` build's Docker volume, with ``target/webkit/deps.json`` listing
 each library's version, archive digest and installed files. ``depsproof`` is

@@ -1,7 +1,7 @@
 """zig as the C and C++ compiler for CMake and autoconf, plus small helpers.
 
 CMake and ICU's configure want a compiler that is one executable, not
-``zig c++ -target x86_64-linux-musl``, so :func:`wrappers` writes four tiny
+``zig c++ -target <the target table's zig target>``, so :func:`wrappers` writes four tiny
 shell scripts (``zcc``, ``zc++``, ``zar``, ``zranlib``) into the work tree.
 The target is always static musl, and libc++ with libunwind come with
 ``zig c++``; one libc++ for ICU and for WebKit keeps their ABIs the same.
@@ -23,6 +23,10 @@ import pins
 
 sys.path.insert(0, str(pins.ROOT / "tools" / "xui"))
 import zig as xui_zig  # noqa: E402  (tools/xui/zig.py)
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py, on the path zig.py adds)
+
+#: The target table's row the guest code is built for (`LAZYOS_ARCH`).
+TARGET = lazyos_target.current()
 
 #: Common code generation flags; `-w` because upstream's warnings are upstream's.
 CODEGEN = ["-O2", "-fPIC", "-w", "-ffunction-sections", "-fdata-sections", "-g0"]

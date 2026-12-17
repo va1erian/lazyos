@@ -5,7 +5,7 @@
 (``uilink.py`` has the steps):
 
 1. the service, a Rust static library built **on the host** with cargo for
-   ``x86_64-unknown-linux-musl`` into ``target/webkit/lib``: ``xui-app/webd`` (``xui-webd-host``,
+   the target table's Linux triple into ``target/webkit/lib``: ``xui-app/webd`` (``xui-webd-host``,
    ``libxui_webd_host.a``: the real Messenger binding around ``xui-app/crates/webd``);
 2. the C++ half (``webkit/port/webd/main.cpp`` over the engine of ``webkit/port/app`` and its C ABI,
    ``abi.cpp``), linked by zig with WebKit's own static libraries and the service's library **in the

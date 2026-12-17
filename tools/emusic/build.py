@@ -44,7 +44,9 @@ sys.path.insert(0, str(ROOT / "tools" / "xui"))
 sys.path.insert(0, str(ROOT / "tools" / "pkg"))
 import zig  # noqa: E402
 
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 CRATE = ROOT / "emusic"
 OUT_DIR = ROOT / "target" / "emusic"
 #: Its own cargo target directory: the zig-linked build uses a different

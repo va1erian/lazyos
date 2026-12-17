@@ -201,7 +201,7 @@ def main() -> int:
     parser.add_argument(
         "--out", default="shots/kernel-tests", help="output dir for serial.log (default: %(default)s)"
     )
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument(
         "--accel",
         default="auto",
