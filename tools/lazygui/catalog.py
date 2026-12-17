@@ -25,6 +25,7 @@ from .appsteps import app_steps, desktop_app_argv, desktop_app_env, doom_step, e
 from .scriptenv import script_env
 from .scripts import SCRIPTS  # noqa: F401 (re-exported)
 from .smp import smp_argv, smp_kernel_argv, smp_kernel_env  # noqa: F401 (tests read them)
+from .arch import arch_argv, arch_env  # noqa: F401 (tests read them)
 from .netplan import dbgd_argv, dbgd_env, net_flags, net_specs, qemu_net, wants_dbgd, wants_net, wants_tls, wants_wifi  # noqa: F401,E501
 from .drivers import device_flags, driver_env, session_sound  # noqa: F401 (re-exported)
 
@@ -262,6 +263,7 @@ def build_env(cfg: dict) -> dict[str, str]:
     env.update(desktop_app_env(cfg) | login_env(cfg) | script_env(cfg, SCRIPTS))  # Mail, tray demo; a script's own
     env.update(driver_env(cfg) | netboot_env(cfg))  # LAZYOS_DEVD (#497); target/netboot (netboot plan N1)
     env.update(smp_kernel_env(cfg))  # the SMP kernel (docs/smp-plan.md S8.3)
+    env.update(arch_env(cfg))  # the CPU (target table row): every step, so QEMU follows it
     return env
 
 
@@ -314,6 +316,7 @@ def sample_argv(cfg: dict) -> list[str]:
 def build_plan(cfg: dict) -> list[dict]:
     """Turn a configuration dict into an ordered list of steps."""
     check_limits(cfg)
+    arch_env(cfg)  # a CPU without a kernel backend is refused before any step
     mode = cfg["mode"]
     osvolume.check(cfg, IMAGE)
     steps: list[dict] = []
@@ -414,6 +417,7 @@ def build_plan(cfg: dict) -> list[dict]:
         argv += net_flags(cfg)
         argv += smp_argv(cfg)  # guest vCPUs (a QEMU argument, so it works with Skip build)
         argv += smp_kernel_argv(cfg)  # LAZYOS_SMP: run_demo sets (or clears) it itself
+        argv += arch_argv(cfg)  # LAZYOS_ARCH: run_demo checks the row and sets it itself
         argv += sample_argv(cfg)  # a QMP socket for tools/lazyweb/sample.py (#861)
         if cfg["qemu"]:
             argv += ["--qemu", cfg["qemu"]]

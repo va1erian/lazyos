@@ -33,6 +33,8 @@ def make_vars() -> dict:
         "smp": s(value=""),
         # LAZYOS_SMP=1 (run_demo --smp-kernel): every CPU runs tasks (S8.3).
         "smp_kernel": b(value=False),
+        # LAZYOS_ARCH (run_demo --arch): a target table row; empty = the default.
+        "arch": s(value=""),
         "limits": s(value=""),
         "display_mode": s(value=""),
         "display_max": s(value=""),
