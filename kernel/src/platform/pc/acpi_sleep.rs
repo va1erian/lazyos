@@ -1,5 +1,6 @@
 //! ACPI soft-off (S5): how `power(SHUTDOWN)` turns a real PC off
-//! (docs/shutdown.md, docs/real-pc-boot-plan.md H4).
+//! (docs/shutdown.md, docs/real-pc-boot-plan.md H4), behind the power seam
+//! (`platform::power::power_off`).
 //!
 //! The plan is resolved from the firmware tables alone ([`plan`]: the FADT's
 //! PM1 control blocks, or the sleep control register of a hardware-reduced
@@ -16,9 +17,9 @@ use crate::mem::PhysAddr;
 use ::acpi::s5::{pm1_enter_sequence, sleep_control_value, PM1_STATUS_CLEAR};
 use ::acpi::{AddressSpace, Gas, SleepType};
 
+use super::acpi_tables;
 use crate::arch::io::{inw, outb, outw};
 use crate::mem;
-use crate::platform::acpi_tables;
 
 /// Where a power-management register lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

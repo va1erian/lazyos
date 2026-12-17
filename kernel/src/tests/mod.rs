@@ -331,7 +331,7 @@ pub fn run() -> ! {
     serial_println!("LazyOS: kernel test mode (LAZYOS_TESTS=1)");
     // Tests build address spaces and task frames, so load the GDT/IDT/PIT as a
     // normal boot does. Interrupts stay disabled and the scheduler never starts.
-    crate::arch::init();
+    crate::init_hardware();
 
     let (mut pass, mut fail) = (0usize, 0usize);
     // `LAZYOS_TEST_FILTER=inet cargo build` (or `tools/test/run.py` with the

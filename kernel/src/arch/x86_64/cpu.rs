@@ -29,6 +29,14 @@ pub fn local() -> &'static Cpu {
 pub fn id() -> u32 {
     local().index()
 }
+
+/// Print the CPU's clock diagnostic line once at boot, after the tick's
+/// setup calibrated the cycle counter (x86-64: `HW:CPU:CLOCK`, the effective
+/// frequency from APERF/MPERF, which reaches `dbgd`'s boot log on a PC with
+/// no serial port).
+pub fn report_clock() {
+    super::cpufreq::report_boot();
+}
 use core::arch::x86_64::{__cpuid, __cpuid_count};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr4, Cr4Flags};

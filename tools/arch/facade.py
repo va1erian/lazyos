@@ -11,10 +11,10 @@ seam. The `backend` rule only sees the backend's path
 
 The seams are those of docs/arch-abstraction-plan.md section 3.2 that a
 stage has built (A1 to A5, plus the review's `psabi`, plus A6's timer and
-S10 interrupt controller, `platform::irq`). The device access, boot
-hand-off and CPU seams (S11 to S13) are still the backend's modules and
-count until A6 and A7 give them neutral interfaces; they join
-`ARCH_SEAMS`/`PLATFORM_SEAMS` then.
+S10 interrupt controller, `platform::irq`, and `platform::power`). The
+device access, boot hand-off and CPU seams (S11 to S13) are still the
+backend's modules and count until A6 and A7 give them neutral interfaces;
+they join `ARCH_SEAMS`/`PLATFORM_SEAMS` then.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ ARCH_SEAMS = frozenset({
 # `set_wall_clock`), which this rule does not match.
 PLATFORM_SEAMS = frozenset({
     "irq",  # S10 interrupt controller
+    "power",  # A6 reset and power-off
 })
 
 # What the backends export (`pub mod` in their `mod.rs`); the self-test
@@ -54,7 +55,8 @@ ARCH_MODULES = frozenset({
     "trap",
 })
 PLATFORM_MODULES = frozenset({
-    "acpi_tables", "irq", "pic", "pit", "raw_serial", "refclock", "rtc",
+    "acpi_sleep", "acpi_tables", "irq", "pic", "pit", "power", "raw_serial",
+    "refclock", "rtc",
 })
 
 ARCH_BACKEND = ARCH_MODULES - ARCH_SEAMS

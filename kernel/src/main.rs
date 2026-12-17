@@ -85,6 +85,17 @@ const CONFIG: BootloaderConfig = {
 
 entry_point!(kernel_main, config = &CONFIG);
 
+/// Descriptor tables, interrupts and the interrupt controller
+/// (`arch::init`), then the machine's own devices (`platform::init`; on the
+/// PC the i8042 and the PS/2 mouse), then the CPU's clock line (after the
+/// tick's setup calibrated the counter). A normal boot and the test kernel
+/// both start here.
+pub(crate) fn init_hardware() {
+    arch::init();
+    platform::init();
+    arch::cpu::report_clock();
+}
+
 // In test builds `tests::run()` diverges before the normal boot path.
 #[cfg_attr(lazyos_tests, allow(unreachable_code))]
 fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
@@ -178,8 +189,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
     boot_phase!("fs_ready");
     limits::describe();
-    // Descriptor tables, interrupts (PIC/PIT), and the PS/2 mouse.
-    arch::init();
+    init_hardware();
     // The APs (S8.2): a no-op and one serial line when the answer is 1.
     arch::smp::init();
     boot_phase!("arch_ready");
