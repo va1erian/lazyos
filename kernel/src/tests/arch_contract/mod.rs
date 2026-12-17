@@ -8,6 +8,7 @@ mod abi;
 mod aspace;
 mod aspace_map;
 mod bus;
+mod caps;
 mod cpu;
 mod flush;
 mod intc;
@@ -167,6 +168,12 @@ pub(super) const CASES: &[(&str, Test)] = &[
         abi::native_frame_round_trips,
     ),
     ("arch_abi_native_soak", abi::native_soak),
+    ("arch_caps_aliased_mappings", caps::aliased_mappings),
+    (
+        "arch_caps_aliased_mappings_soak",
+        caps::aliased_mappings_soak,
+    ),
+    ("arch_caps_host_threads", caps::host_threads),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the
