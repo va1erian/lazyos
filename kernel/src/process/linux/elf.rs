@@ -16,7 +16,7 @@ use crate::mem::PhysAddr;
 
 use crate::fs::vfs::FsError;
 use crate::mem::vma::{Kind, Prot};
-use crate::process::elfhdr::{self, Headers, ET_DYN, PT_INTERP};
+use crate::process::elfhdr::{self, Headers};
 use crate::process::image::{self, Image};
 use crate::process::layout::{IMAGE_RESERVED, MMAP_LIMIT, STACK_MAX, STACK_TOP};
 use crate::process::{loader, map_range_kind, page_phys, Loaded};
@@ -121,7 +121,7 @@ pub fn load_image<I: Image + ?Sized>(
 ) -> Result<Started, LoadError> {
     let headers = image::validate(image).map_err(classify)?;
     let interp = elfhdr::interpreter(image, &headers).map_err(classify)?;
-    let bias = if interp.is_some() && headers.etype == ET_DYN {
+    let bias = if interp.is_some() && headers.is_position_independent() {
         PIE_BASE
     } else {
         0
@@ -177,12 +177,12 @@ fn load_interpreter(
         _ => LoadError::Io,
     })?;
     let headers: Headers = image::validate(&file).map_err(classify)?;
-    if headers.phdrs.iter().any(|header| header.kind == PT_INTERP) {
+    if headers.has_interpreter() {
         return Err(LoadError::BadImage("the interpreter has an interpreter"));
     }
     // A fixed-address interpreter could land in the program's heap range or
     // on its image; only a position-independent one is placed by the kernel.
-    if headers.etype != ET_DYN {
+    if !headers.is_position_independent() {
         return Err(LoadError::BadImage(
             "the interpreter is not position independent",
         ));

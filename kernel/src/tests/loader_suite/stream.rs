@@ -24,12 +24,7 @@ pub fn phdr_address_ignores_unmapped_headers() -> Result<(), String> {
         filesz: 0x1000,
         memsz: 0,
     };
-    let headers = Headers {
-        etype: 2,
-        entry: 0,
-        phoff: 64,
-        phdrs: alloc::vec![hostile],
-    };
+    let headers = Headers::for_test(2, 0, 64, alloc::vec![hostile]);
     check!(
         phdr_address(&headers) == 0,
         "an unmapped header gave AT_PHDR"
@@ -39,12 +34,7 @@ pub fn phdr_address_ignores_unmapped_headers() -> Result<(), String> {
         vaddr: 0x40_0000,
         ..hostile
     };
-    let headers = Headers {
-        etype: 2,
-        entry: 0,
-        phoff: 64,
-        phdrs: alloc::vec![hostile, real],
-    };
+    let headers = Headers::for_test(2, 0, 64, alloc::vec![hostile, real]);
     check!(
         phdr_address(&headers) == 0x40_0040,
         "AT_PHDR {:#x}",

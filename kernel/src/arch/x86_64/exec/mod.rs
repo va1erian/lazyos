@@ -15,6 +15,13 @@ use super::gdt;
 use super::trap::{TrapFrame, UserContext};
 use x86_64::instructions::segmentation::{Segment, CS, SS};
 
+/// Whether every task runs on a host thread of its own (WebAssembly's Worker
+/// per task, docs/arch-abstraction-plan.md 5.2). Then nothing switches
+/// contexts: [`switch`] parks the calling thread until its task is picked
+/// again, the host schedules the threads, and a preemption point has no
+/// task to hand the CPU to. x86-64 switches stacks on its CPUs.
+pub const HOST_THREADS: bool = false;
+
 /// Words of a saved frame: 15 general registers, then RIP, CS, RFLAGS, RSP
 /// and SS (docs/architecture/tasks.md, "Entry stub contract").
 const FRAME_WORDS: u64 = 20;

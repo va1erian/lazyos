@@ -30,6 +30,7 @@ pub mod untouched;
 mod uspace;
 pub mod vma;
 pub mod wc;
+pub use crate::arch::aspace::ALIASED_MAPPINGS;
 pub use addr::{PhysAddr, UserAddr};
 pub use aspace::AddressSpace;
 pub use cow::clone_user_table;

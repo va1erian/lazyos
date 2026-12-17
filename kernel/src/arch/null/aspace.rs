@@ -67,6 +67,12 @@ pub struct Destroyed {
     pub stale_window_leaves: usize,
 }
 
+/// Whether one frame may be mapped at two places, in one space or in two
+/// (rule 2 of docs/arch-abstraction-plan.md): what a shared buffer, a
+/// copy-on-write `fork` and a shared file map are made of. A port
+/// with page tables has them, as x86-64 does.
+pub const ALIASED_MAPPINGS: bool = true;
+
 /// Whether [`flush`] drops only the space it names.
 pub const FLUSH_NAMES_SPACE: bool = false;
 

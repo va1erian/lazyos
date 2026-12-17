@@ -151,7 +151,7 @@ pub fn image_checks_the_machine() -> Result<(), String> {
     elf[18..20].copy_from_slice(&psabi::ELF_MACHINE.to_le_bytes());
     let headers =
         process::image::validate(&elf).map_err(|e| format!("own machine refused: {e}"))?;
-    check!(headers.entry == entry, "entry is {:#x}", headers.entry);
+    check!(headers.entry() == entry, "entry is {:#x}", headers.entry());
     elf[18..20].copy_from_slice(&(psabi::ELF_MACHINE ^ 1).to_le_bytes());
     let result = process::image::validate(&elf).map(|_| ());
     check!(

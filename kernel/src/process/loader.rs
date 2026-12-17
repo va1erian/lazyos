@@ -109,7 +109,7 @@ fn plan(
     bias: u64,
 ) -> Result<Vec<Segment>, &'static str> {
     let mut segments: Vec<Segment> = Vec::new();
-    for header in headers.phdrs.iter().filter(|ph| ph.kind == PT_LOAD) {
+    for header in headers.phdrs().iter().filter(|ph| ph.kind == PT_LOAD) {
         let (mem_size, file_size) = (header.memsz, header.filesz);
         if mem_size == 0 {
             continue;
@@ -177,7 +177,7 @@ fn plan(
         }
     }
     mark_shareable(&mut segments);
-    let entry = headers.entry.wrapping_add(bias);
+    let entry = headers.entry().wrapping_add(bias);
     if !segments
         .iter()
         .any(|seg| entry >= seg.vaddr && entry < seg.vend)
@@ -264,7 +264,7 @@ pub(in crate::process) fn load_planned<I: Image + ?Sized>(
     map_plan(table, image, &segments, backing)?;
     let phdr = elfhdr::phdr_address(headers);
     Ok(Loaded {
-        entry: headers.entry.wrapping_add(bias),
+        entry: headers.entry().wrapping_add(bias),
         end: segments.iter().map(|seg| seg.end).max().unwrap_or(0),
         phdr: if phdr == 0 {
             0
@@ -272,7 +272,7 @@ pub(in crate::process) fn load_planned<I: Image + ?Sized>(
             phdr.wrapping_add(bias)
         },
         phent: elfhdr::PHDR_SIZE,
-        phnum: headers.phdrs.len() as u16,
+        phnum: headers.phdrs().len() as u16,
     })
 }
 

@@ -183,6 +183,13 @@ pub fn map(handle: u64) -> Result<u64, Error> {
     if buffer.share_only {
         return Err(Error::ShareOnly);
     }
+    // A second task's mapping is the buffer's frames mapped twice. Where
+    // that cannot be (`mem::ALIASED_MAPPINGS`), a buffer becomes a copy per
+    // mapper synced at the transfer points (plan 5.3, item 1), which is not
+    // built yet.
+    if !mem::ALIASED_MAPPINGS {
+        return Err(Error::MapFailed);
+    }
     let table = mem::active_space();
     let va = super::shared_va::alloc(buffer.size / PAGE_SIZE);
     let mut mapped = 0u64;

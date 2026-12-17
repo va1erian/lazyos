@@ -4,6 +4,14 @@
 
 use super::trap::UserContext;
 
+/// Whether every task runs on a host thread of its own (WebAssembly's Worker
+/// per task, docs/arch-abstraction-plan.md 5.2). Then nothing switches
+/// contexts: [`switch`] parks the calling thread until its task is picked
+/// again, the host schedules the threads, and a preemption point has no
+/// task to hand the CPU to. A port to a CPU
+/// switches, as x86-64 does.
+pub const HOST_THREADS: bool = false;
+
 /// Bytes a saved frame takes at the top of a fresh kernel stack.
 pub const FRAME_BYTES: u64 = 256;
 

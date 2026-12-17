@@ -156,6 +156,13 @@ fn invalidate_all() {
     x86_64::instructions::tlb::flush_all();
 }
 
+/// Whether one frame may be mapped at two places, in one space or in two
+/// (rule 2 of docs/arch-abstraction-plan.md): what a shared buffer, a
+/// copy-on-write `fork` and a shared file map are made of. Page tables
+/// can; a WebAssembly memory, where a byte lives at one address of one
+/// memory, cannot (5.3, item 1).
+pub const ALIASED_MAPPINGS: bool = true;
+
 /// Whether [`flush`] drops only the space it names. Without PCID it does
 /// not (a CPU caches only the space it runs, and a shootdown reaches it
 /// whatever it runs), so a caller changing several spaces may send one

@@ -125,7 +125,10 @@ pub fn interpreter_parsing() -> Result<(), String> {
             == Ok(Some(String::from("/lib/ld-musl-x86_64.so.1"))),
         "a valid PT_INTERP was not read"
     );
-    check!(headers.etype == ET_DYN, "e_type {}", headers.etype);
+    check!(
+        headers.is_position_independent(),
+        "not position independent: {headers:?}"
+    );
     let none = image(ET_DYN, 0, 0x1000, None);
     let headers = crate::process::image::validate(&none[..]).map_err(String::from)?;
     check!(
@@ -148,21 +151,22 @@ pub fn interpreter_parsing() -> Result<(), String> {
     // A path longer than PATH_MAX and an offset outside the file.
     let mut long = image(ET_DYN, 0, 0x1000, Some(b"/x\0"));
     let mut headers = crate::process::image::validate(&long[..]).map_err(String::from)?;
-    headers.phdrs[0].filesz = 4097;
+    headers.phdrs_mut()[0].filesz = 4097;
     check!(
         elfhdr::interpreter(&long[..], &headers).is_err(),
         "a path over PATH_MAX was accepted"
     );
-    headers.phdrs[0].filesz = 8;
-    headers.phdrs[0].offset = long.len() as u64 - 4;
+    headers.phdrs_mut()[0].filesz = 8;
+    headers.phdrs_mut()[0].offset = long.len() as u64 - 4;
     check!(
         elfhdr::interpreter(&long[..], &headers).is_err(),
         "a path outside the file was accepted"
     );
     // Two PT_INTERP headers.
-    headers.phdrs.push(headers.phdrs[0]);
-    headers.phdrs[0].offset = 0x800;
-    headers.phdrs[0].filesz = 3;
+    let first = headers.phdrs_mut()[0];
+    headers.phdrs_mut().push(first);
+    headers.phdrs_mut()[0].offset = 0x800;
+    headers.phdrs_mut()[0].filesz = 3;
     long.truncate(0x2000);
     check!(
         elfhdr::interpreter(&long[..], &headers).is_err(),
