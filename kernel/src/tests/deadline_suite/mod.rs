@@ -53,16 +53,16 @@ fn kernel_only() {
 /// Run `body` with interrupts on and only the tick's PIC line unmasked,
 /// restoring every mask and `IF=0` afterwards.
 fn with_tick<T>(body: impl FnOnce() -> T) -> T {
-    use crate::arch::irqchip;
-    let saved: [bool; 16] = core::array::from_fn(|l| irqchip::is_masked(l as u8));
+    use crate::platform::irq as chip;
+    let saved: [bool; 16] = core::array::from_fn(|l| chip::is_masked(l as u8));
     for line in 0..16u8 {
-        irqchip::set_masked(line, line != 0);
+        chip::set_masked(line, line != 0);
     }
     crate::arch::irq::enable();
     let result = body();
     crate::arch::irq::disable();
     for (line, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(line as u8, masked);
+        chip::set_masked(line as u8, masked);
     }
     result
 }

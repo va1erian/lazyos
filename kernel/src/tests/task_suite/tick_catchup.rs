@@ -3,7 +3,8 @@
 //! TSC saw since the previous one.
 
 use super::*;
-use crate::arch::{irqchip, time};
+use crate::arch::time;
+use crate::platform::irq as chip;
 
 /// The catch-up rule: floor with slack, at least one, remainder credited.
 pub fn clock_periods_rounding() -> Result<(), String> {
@@ -50,15 +51,15 @@ fn kernel_only() {
 /// Run `body` with IRQ0 alone unmasked and interrupts on, restoring the
 /// harness state (everything masked, `IF=0`) afterwards.
 fn with_timer_on<T>(body: impl FnOnce() -> T) -> T {
-    let saved: [bool; 16] = core::array::from_fn(|l| irqchip::is_masked(l as u8));
+    let saved: [bool; 16] = core::array::from_fn(|l| chip::is_masked(l as u8));
     for line in 0..16u8 {
-        irqchip::set_masked(line, line != 0);
+        chip::set_masked(line, line != 0);
     }
     crate::arch::irq::enable();
     let result = body();
     crate::arch::irq::disable();
     for (line, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(line as u8, masked);
+        chip::set_masked(line as u8, masked);
     }
     result
 }

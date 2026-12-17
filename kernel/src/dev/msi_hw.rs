@@ -14,6 +14,7 @@
 use spin::Mutex;
 
 use crate::mem::mmio;
+use crate::platform::irq::MsiMessage;
 
 use super::errno::{Errno, ENOSYS};
 use super::msi::Mode;
@@ -21,9 +22,6 @@ use super::pci::{self, Address, COMMAND_INTX_DISABLE, COMMAND_MEMORY};
 use super::resources::{Msi, MsiX, Resources};
 use super::table::MAX_DEVICES;
 use super::{DeviceId, DeviceInfo};
-
-/// The local APIC's message window; the destination APIC ID is bits 12..20.
-const ADDRESS_BASE: u32 = 0xFEE0_0000;
 
 const MSI_ENABLE: u16 = 1 << 0;
 /// Multiple Message Enable (bits 4..7): always 0, one vector.
@@ -60,22 +58,21 @@ impl Hw {
     }
 }
 
-/// Program `info`'s function to send `vector` to APIC `dest`, masked where
-/// the hardware can mask, and switch message interrupts on (INTx off).
+/// Program `info`'s function to send `message` (`platform::irq::
+/// msi_message`), masked where the hardware can mask, and switch message
+/// interrupts on (INTx off).
 pub fn enable(
     id: DeviceId,
     address: Address,
     info: &DeviceInfo,
-    vector: u8,
-    dest: u8,
+    message: MsiMessage,
 ) -> Result<Hw, Errno> {
-    let message = ADDRESS_BASE | (u32::from(dest) << 12);
     let kind = if let Some(msi) = info.resources.msi() {
-        program_msi(address, msi, message, vector);
+        program_msi(address, msi, message);
         Kind::Msi(msi)
     } else if let Some(msix) = info.resources.msix() {
         let table = table_address(id, &info.resources, msix)?;
-        program_msix(address, msix, table, message, vector);
+        program_msix(address, msix, table, message);
         Kind::MsiX(msix, table)
     } else {
         return Err(ENOSYS);
@@ -93,22 +90,30 @@ fn msi_offsets(msi: Msi) -> (u8, u8) {
     }
 }
 
-fn program_msi(address: Address, msi: Msi, message: u32, vector: u8) {
+/// The low and high halves of a message address.
+fn halves(address: u64) -> (u32, u32) {
+    (address as u32, (address >> 32) as u32)
+}
+
+fn program_msi(address: Address, msi: Msi, message: MsiMessage) {
+    let (low, high) = halves(message.address);
     let control = pci::read16(address, msi.cap + 2) & !(MSI_ENABLE | MSI_MME);
     pci::write16(address, msi.cap + 2, control);
-    pci::write32(address, msi.cap + 4, message);
+    pci::write32(address, msi.cap + 4, low);
     if msi.is_64 {
-        pci::write32(address, msi.cap + 8, 0);
+        pci::write32(address, msi.cap + 8, high);
     }
     let (data, mask) = msi_offsets(msi);
-    pci::write16(address, data, u16::from(vector));
+    // MSI's data register is 16 bits wide.
+    pci::write16(address, data, message.data as u16);
     if msi.maskable {
         pci::write32(address, mask, pci::read32(address, mask) | 1);
     }
     pci::write16(address, msi.cap + 2, control | MSI_ENABLE);
 }
 
-fn program_msix(address: Address, msix: MsiX, table: u64, message: u32, vector: u8) {
+fn program_msix(address: Address, msix: MsiX, table: u64, message: MsiMessage) {
+    let (low, high) = halves(message.address);
     let control = pci::read16(address, msix.cap + 2);
     // Function-mask while the table changes, and enable so it is in use.
     pci::write16(
@@ -120,9 +125,9 @@ fn program_msix(address: Address, msix: MsiX, table: u64, message: u32, vector: 
         for entry in 0..u64::from(msix.table_size) {
             write_table(table + entry * 16 + 12, ENTRY_MASKED);
         }
-        write_table(table, message);
-        write_table(table + 4, 0);
-        write_table(table + 8, u32::from(vector));
+        write_table(table, low);
+        write_table(table + 4, high);
+        write_table(table + 8, message.data);
     });
     pci::write16(
         address,

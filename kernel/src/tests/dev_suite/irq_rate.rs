@@ -22,7 +22,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
 /// Whether `line` can be held (level-triggered, or on the 8259); a skip is
 /// reported otherwise.
 fn level(line: u8, test: &str) -> bool {
-    let level = crate::arch::irqchip::masked_keeps_request(line);
+    let level = crate::platform::irq::masked_keeps_request(line);
     if !level {
         crate::trace::test!("{test}:INFO:line {line} is edge-triggered here; skipped");
     }

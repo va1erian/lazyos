@@ -352,7 +352,7 @@ extern "C" fn contender() -> ! {
 /// A contender that really waits for a held lock is named, with the lock and
 /// its holder; once it has the lock nothing remains.
 fn real_contention_is_reported() -> Result<(), String> {
-    use crate::arch::irqchip;
+    use crate::platform::irq as chip;
     task::register_kernel();
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
@@ -366,9 +366,9 @@ fn real_contention_is_reported() -> Result<(), String> {
     let contender_slot =
         task::kthread::spawn_kernel_thread("lock-waiter", contender, PriorityClass::Normal)
             .map_err(|error| format!("spawn: {error}"))?;
-    let saved: [bool; 16] = core::array::from_fn(|l| irqchip::is_masked(l as u8));
+    let saved: [bool; 16] = core::array::from_fn(|l| chip::is_masked(l as u8));
     for line in 0..16u8 {
-        irqchip::set_masked(line, line != 0);
+        chip::set_masked(line, line != 0);
     }
     task::relax::set_test_park(true);
     task::set_priority(task::KERNEL_TASK, PriorityClass::Realtime);
@@ -391,7 +391,7 @@ fn real_contention_is_reported() -> Result<(), String> {
     task::set_priority(task::KERNEL_TASK, PriorityClass::Interactive);
     task::relax::set_test_park(false);
     for (line, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(line as u8, masked);
+        chip::set_masked(line as u8, masked);
     }
     let done = DONE.load(Ordering::Relaxed);
     task::harness::switch_current(task::KERNEL_TASK);

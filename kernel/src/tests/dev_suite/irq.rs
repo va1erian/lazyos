@@ -226,14 +226,14 @@ pub fn irq_unclaimed_line_safe() -> Result<(), String> {
 
     // Timer, keyboard, cascade and mouse are not the device core's to mask.
     let lines = [0u8, 1, 2, 12];
-    let states = lines.map(irqchip::is_masked);
+    let states = lines.map(chip::is_masked);
     for line in lines {
         irq::dispatch(line);
     }
     irq::dispatch(16);
     irq::dispatch(255);
     check!(
-        lines.map(irqchip::is_masked) == states,
+        lines.map(chip::is_masked) == states,
         "a reserved line's mask changed"
     );
     check!(
@@ -256,7 +256,7 @@ pub fn irq_spurious_7_and_15() -> Result<(), String> {
         );
         return Ok(());
     }
-    let masks = [7u8, 15].map(irqchip::is_masked);
+    let masks = [7u8, 15].map(chip::is_masked);
     // A claimant armed on line 7 must not hear a spurious interrupt either.
     let r = rig(7, false, true)?;
     let before = irq::stats();
@@ -272,11 +272,8 @@ pub fn irq_spurious_7_and_15() -> Result<(), String> {
     check!(r.queued()? == 0, "a spurious interrupt was delivered");
     check!(!masked(7), "a spurious interrupt masked the armed line");
     drop(fx);
-    check!(
-        irqchip::is_masked(7) == masks[0],
-        "line 7 mask not restored"
-    );
-    check!(irqchip::is_masked(15) == masks[1], "line 15 mask changed");
+    check!(chip::is_masked(7) == masks[0], "line 7 mask not restored");
+    check!(chip::is_masked(15) == masks[1], "line 15 mask changed");
     Ok(())
 }
 

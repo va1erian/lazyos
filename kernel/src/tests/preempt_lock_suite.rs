@@ -16,8 +16,8 @@
 //! `task::poll_until`, which masks interrupts again after every nap.
 
 use super::*;
-use crate::arch::irqchip;
 use crate::arch::nmi::{self, Interrupted};
+use crate::platform::irq as chip;
 use crate::task::harness;
 
 /// The PIT's PIC line.
@@ -42,15 +42,15 @@ pub(in crate::tests) fn with_irqs_on(
     line: Option<u8>,
     f: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    let saved: [bool; 16] = core::array::from_fn(|l| irqchip::is_masked(l as u8));
+    let saved: [bool; 16] = core::array::from_fn(|l| chip::is_masked(l as u8));
     for l in 0..16u8 {
-        irqchip::set_masked(l, Some(l) != line);
+        chip::set_masked(l, Some(l) != line);
     }
     crate::arch::irq::enable();
     let result = f();
     crate::arch::irq::disable();
     for (l, masked) in saved.into_iter().enumerate() {
-        irqchip::set_masked(l as u8, masked);
+        chip::set_masked(l as u8, masked);
     }
     result
 }
@@ -155,10 +155,10 @@ pub fn soak_ticks_never_preempt_lock_holders() -> Result<(), String> {
 /// Run `f` with the PIT line unmasked but `IF` left as the caller has it
 /// (off, like a syscall), restoring the mask afterwards.
 fn with_timer_unmasked<R>(f: impl FnOnce() -> R) -> R {
-    let saved = irqchip::is_masked(TIMER_LINE);
-    irqchip::set_masked(TIMER_LINE, false);
+    let saved = crate::arch::timer::tick_held();
+    crate::arch::timer::set_tick_held(false);
     let result = f();
-    irqchip::set_masked(TIMER_LINE, saved);
+    crate::arch::timer::set_tick_held(saved);
     result
 }
 

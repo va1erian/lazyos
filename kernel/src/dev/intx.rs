@@ -34,8 +34,8 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use crate::arch::irqchip;
 use crate::ipc::channels::Error as ChannelError;
+use crate::platform::irq as chip;
 
 use super::claims::{Claim, ClaimMask, Claims, CLAIMS, SOURCES};
 use super::errno::{Errno, EBUSY, EINVAL, ENOSYS};
@@ -329,7 +329,7 @@ impl Claims {
 /// MSI vector.
 fn set_masked(source: u8, masked: bool) {
     if source < msi::SOURCE_BASE {
-        irqchip::set_masked(source, masked);
+        chip::set_masked(source, masked);
     } else {
         msi::set_masked(source - msi::SOURCE_BASE, masked);
     }

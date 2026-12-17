@@ -10,10 +10,11 @@ seam. The `backend` rule only sees the backend's path
 `arch::{.., <module>, ..}`, naming a module that is not a seam.
 
 The seams are those of docs/arch-abstraction-plan.md section 3.2 that a
-stage has built (A1 to A5, plus the review's `psabi`, plus A6's timer).
-The interrupt controller, device access, boot hand-off and CPU seams (S10
-to S13) are still the backend's modules and count until A6 and A7 give
-them neutral interfaces; they join `ARCH_SEAMS`/`PLATFORM_SEAMS` then.
+stage has built (A1 to A5, plus the review's `psabi`, plus A6's timer and
+S10 interrupt controller, `platform::irq`). The device access, boot
+hand-off and CPU seams (S11 to S13) are still the backend's modules and
+count until A6 and A7 give them neutral interfaces; they join
+`ARCH_SEAMS`/`PLATFORM_SEAMS` then.
 """
 
 from __future__ import annotations
@@ -35,10 +36,12 @@ ARCH_SEAMS = frozenset({
     "psabi",  # S8 the CPU's psABI, shared by the personalities
     "timer",  # A6 the tick and the deadline timer
 })
-# The machine has no seam module yet: its seams are the free functions of
+# The machine's seams: S10's module, and the free functions of
 # `platform/mod.rs`'s backend (`window_poll`, `tick_poll`, `wall_clock`,
 # `set_wall_clock`), which this rule does not match.
-PLATFORM_SEAMS: frozenset[str] = frozenset()
+PLATFORM_SEAMS = frozenset({
+    "irq",  # S10 interrupt controller
+})
 
 # What the backends export (`pub mod` in their `mod.rs`); the self-test
 # holds these lists to the tree.
@@ -50,7 +53,9 @@ ARCH_MODULES = frozenset({
     "string_io", "tick_source", "tick_timer", "time", "timer", "timer_cal", "tls",
     "trap",
 })
-PLATFORM_MODULES = frozenset({"acpi_tables", "pic", "pit", "raw_serial", "refclock", "rtc"})
+PLATFORM_MODULES = frozenset({
+    "acpi_tables", "irq", "pic", "pit", "raw_serial", "refclock", "rtc",
+})
 
 ARCH_BACKEND = ARCH_MODULES - ARCH_SEAMS
 PLATFORM_BACKEND = PLATFORM_MODULES - PLATFORM_SEAMS

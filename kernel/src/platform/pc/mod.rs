@@ -3,6 +3,7 @@
 //! the ACPI PM timer and the HPET).
 
 pub mod acpi_tables;
+pub mod irq;
 pub mod pic;
 pub mod pit;
 pub mod raw_serial;

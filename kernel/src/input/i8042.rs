@@ -131,13 +131,13 @@ pub fn init() {
             if aux {
                 super::mouse::init();
             } else {
-                crate::arch::irqchip::set_masked(12, true);
+                crate::platform::irq::set_masked(12, true);
             }
         }
         Probe::Absent(reason) => {
             serial_println!("HW:I8042:ABSENT ({reason})");
-            crate::arch::irqchip::set_masked(1, true);
-            crate::arch::irqchip::set_masked(12, true);
+            crate::platform::irq::set_masked(1, true);
+            crate::platform::irq::set_masked(12, true);
         }
     }
 }

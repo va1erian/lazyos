@@ -7,6 +7,7 @@ mod abi;
 mod aspace;
 mod aspace_map;
 mod cpu;
+mod intc;
 mod irq;
 mod layout;
 #[cfg(target_arch = "x86_64")]
@@ -35,6 +36,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
         timer::disarm_keeps_the_tick,
     ),
     ("arch_timer_soak", timer::soak),
+    ("arch_intc_mask_round_trips", intc::mask_round_trips),
+    ("arch_intc_out_of_range", intc::out_of_range),
+    ("arch_intc_msi_message", intc::msi_message),
+    ("arch_intc_soak", intc::soak),
     ("arch_cpu_local_is_area_of_id", cpu::local_is_area_of_id),
     ("arch_cpu_hw_random", cpu::hw_random),
     (
