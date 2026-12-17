@@ -143,9 +143,11 @@ pub(super) struct InstalledApps {
     verdicts: Verdicts,
 }
 
-/// The `APPS:REFUSE` lines allowed in a window: a handful of refused tools is
-/// the normal worst case, and the remembered verdict makes a repeat free.
-static REFUSALS: tracefmt::Budget = tracefmt::Budget::new(8, 6000);
+/// The `APPS:REFUSE` lines allowed in a window. The remembered verdict makes
+/// a repeat free, so each refusal prints once; the worst case is a volume
+/// moved to another CPU, where every package refuses at once, so the budget
+/// covers the installed apps of a normal system.
+static REFUSALS: tracefmt::Budget = tracefmt::Budget::new(64, 6000);
 
 /// Largest stored manifest `init` reads back (the format's own cap is 1 MiB).
 const MAX_MANIFEST: usize = 1024 * 1024;
@@ -177,6 +179,12 @@ impl InstalledApps {
             None => {}
         }
         let Some(manifest) = stored_manifest(&row.install_dir) else {
+            // A tool's may be a hiccup: refused now, judged again next time.
+            // Any other row stays listed, and is not read again.
+            if !tool {
+                self.verdicts
+                    .remember(&row.system_name, &key, Verdict::Agreed);
+            }
             return !tool;
         };
         let verdict = lazypkg::arch::check(&manifest, lazypkg::arch::RUNNING).and_then(|()| {
