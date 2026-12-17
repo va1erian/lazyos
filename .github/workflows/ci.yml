@@ -89,10 +89,10 @@ jobs:
 
   arch-targets:
     # Stage A9 (docs/arch-abstraction-plan.md): the neutral kernel and
-    # lazyos-sys type-check for CPUs with no backend yet (aarch64, wasm32),
-    # where the kernel builds the `null` backend, which finds the x86-64
-    # items the leak lint cannot see. `-Zbuild-std` needs only the `rust-src`
-    # component rust-toolchain.toml installs.
+    # lazyos-sys type-check for the other CPUs: aarch64 on the `null`
+    # backend, which finds the x86-64 items the leak lint cannot see, and
+    # wasm32 on `arch/wasm` and lazyos-sys's `raw/wasm32.rs`. `-Zbuild-std`
+    # needs only the `rust-src` component rust-toolchain.toml installs.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

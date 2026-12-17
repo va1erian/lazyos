@@ -24,7 +24,7 @@ class Exit extends Error {
   }
 }
 
-/** Thrown by `leave_thread`: this Worker's task is gone. */
+/** Thrown by `take_turn`: this Worker's task is gone. */
 class Leave extends Error {}
 
 const words = new Int32Array(memory.buffer);
@@ -65,8 +65,24 @@ const imports = {
       throw new Exit(code);
     },
     first_case: () => firstCase,
-    wait32(addr, expected) {
-      Atomics.wait(words, index(addr), expected | 0);
+    take_turn(turn, frame, generationWord, generation) {
+      // In the host, not the kernel: a Worker woken for another frame (a
+      // notify wakes every waiter on the word) or retired meanwhile must
+      // not run kernel code on a stack that may be another task's now.
+      const at = index(turn);
+      const mine = frame | 0;
+      for (;;) {
+        if (Atomics.load(words, index(generationWord)) !== (generation | 0)) {
+          throw new Leave("left");
+        }
+        const now = Atomics.load(words, at);
+        if (now === mine) {
+          if (Atomics.compareExchange(words, at, mine, 0) === mine) return;
+          continue;
+        }
+        // Returns at once if the word no longer holds `now`: no wake is lost.
+        Atomics.wait(words, at, now);
+      }
     },
     notify32(addr) {
       Atomics.notify(words, index(addr));
@@ -76,9 +92,6 @@ const imports = {
     },
     end_thread(slot) {
       post({ op: "end", slot: slot >>> 0 });
-    },
-    leave_thread() {
-      throw new Leave("left");
     },
   },
 };

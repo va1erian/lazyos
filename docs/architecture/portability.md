@@ -1500,7 +1500,12 @@ services is WA2b (the list at the end).
   CPU, so console lines, a trap and the run's end reach the judge in the
   order the kernel produced them. A stopped run ends all its Workers and
   drops their late messages, so a parked Worker of an old run cannot
-  print into the next. The suite starts about 2,500 Workers. The default
+  print into the next. The parking loop runs in the host (`take_turn`):
+  a notify wakes every Worker waiting on a slot's word, and one woken for
+  another frame, or retired, waits again or ends there without running
+  kernel code on a stack that may be another task's by now. The suite
+  starts about 2,500 Workers, at most 11 alive at once (`WASM:THREADS`
+  gives both). The default
   stall is 300 s: a soak of timed waits (`ipc_completion_soak`, 6,000
   rounds) takes about two minutes where a deadline ends at the tick.
 - **The suite: 771 pass, 0 fail, 1062 skipped** (WA1b: 700/0/1133). Of the
@@ -1517,8 +1522,11 @@ services is WA2b (the list at the end).
   4 Linux ABI, 4 programs, 1 timer); `ipc_messenger_*` 13 of 14.
   `ipc_messenger_syscall_timeout` had taken `ticks()` for a deadline in
   the past, which holds only where the tick count trails the monotonic
-  clock (a PIT masked by `cli`); it now uses tick 2 and lets it pass
-  first, a no-op after any x86-64 boot.
+  clock (a PIT masked by `cli`), and was 1 (`POLL_DEADLINE`, the poll
+  path, not a timed park) whenever the count was still 0 or 1; it now uses
+  tick 2 and, if the clock has not passed it, sleeps until it has (at most
+  30 ms, interrupts on). It passes on x86-64 in the full suite, the SMP
+  suite and run alone.
 - **The programs build.** `python tools/wasm/programs.py` (a step of
   `wasm.yml`) builds every program in `user/` for the target table's
   `wasm32` row and checks each module in Node: it imports only

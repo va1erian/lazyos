@@ -25,7 +25,8 @@
 #
 # A CPU's lines are frozen like the numbers: never edited or deleted, a new
 # CPU adds its own. tests/abi_convention.rs holds them to the kernel's stub
-# and to `raw.rs`.
+# and to `raw.rs` (wasm32's to `raw/wasm32.rs` only: the kernel's half, its
+# `syscall` export, comes with stage WA2b).
 cpu x86_64 trap int 0x80
 cpu x86_64 number rax
 cpu x86_64 args rdi rsi rdx r10 r8 r9

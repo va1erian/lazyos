@@ -25,9 +25,9 @@ pub fn set_yielding_for_test(slot: usize, on: bool) {
 /// blocked (or wants to give up the CPU) and resumes here when picked again.
 ///
 /// Does not advance the tick counter, acknowledge the PIC, or charge a CPU
-/// tick; deadline expiry and task selection run exactly as on a tick. Where
-/// each task has a host thread (`arch::exec::HOST_THREADS`) the switch parks
-/// this thread until the task is picked again.
+/// tick; deadline expiry and task selection run exactly as on a tick. On
+/// WebAssembly, where each task has a Worker of its own, the switch parks
+/// this Worker until the task is picked again.
 pub fn yield_now() {
     let me = super::current();
     YIELDING[me].store(true, core::sync::atomic::Ordering::Relaxed);

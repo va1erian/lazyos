@@ -6,11 +6,13 @@
 //! kernel stack. The CPU is a baton. Exactly one Worker runs kernel or
 //! program code at a time (this backend is one CPU, `smp::count() == 1`);
 //! the others are parked in [`hand_over`], each on its slot's turn word in
-//! kernel memory (`memory.atomic.wait`, through the host). A switch is: the
+//! kernel memory (`Atomics.wait` in the host's `take_turn`, which returns
+//! only once the word names the Worker's own frame). A switch is: the
 //! scheduler picks a frame, the Worker that parked at it is woken (or, for a
 //! context that never ran, the host starts one), and the caller parks until
-//! its own frame is picked again. Nothing polls and nothing runs in
-//! parallel, so the single-CPU kernel's rule "interrupts off means nobody
+//! its own frame is picked again. Nothing polls, and no other Worker runs
+//! kernel code meanwhile (one woken for another frame waits again inside
+//! the host), so the single-CPU kernel's rule "interrupts off means nobody
 //! else is here" holds as it does on a PC.
 //!
 //! A Worker is identified by the frame it parked at, not by its slot alone:
@@ -84,6 +86,11 @@ fn run(target: usize, next: u64) {
     if !fresh {
         panic!("task {target}'s frame {next:#x} is held by no Worker");
     }
+    if HOME.load(Ordering::Relaxed) == target {
+        // Starting it would end the Worker running now, mid-call: a fresh
+        // frame for its own slot needs an in-place start (WA2b's exec).
+        panic!("task {target}'s fresh frame {next:#x} is for the Worker running now");
+    }
     if slot_word(&HOSTED, target).load(Ordering::SeqCst) {
         // Its slot's last task left a Worker parked: that one is done.
         retire(target);
@@ -102,26 +109,17 @@ fn wake(slot: usize, frame: u32) {
 }
 
 /// Sleep until `slot`'s turn names `frame`, then take it. A Worker whose
-/// slot was handed to another task meanwhile leaves instead.
+/// slot was handed to another task meanwhile leaves instead. The wait is
+/// one host call: every Worker parked on the slot's word wakes at a
+/// notify, and one woken for another frame, or a retired one whose stack
+/// may belong to another task by now, must not run kernel code.
 fn park(slot: usize, frame: u32, generation: u32) {
-    let turn = slot_word(&TURN, slot);
-    loop {
-        if slot_word(&GENERATION, slot).load(Ordering::SeqCst) != generation {
-            host::leave_thread();
-        }
-        let now = turn.load(Ordering::SeqCst);
-        if now == frame {
-            if turn
-                .compare_exchange(frame, 0, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
-            {
-                return;
-            }
-            continue;
-        }
-        // Returns at once if the word no longer holds `now`: no wake is lost.
-        host::wait(turn, now);
-    }
+    host::take_turn(
+        slot_word(&TURN, slot),
+        frame,
+        slot_word(&GENERATION, slot),
+        generation,
+    );
 }
 
 /// `slot` is handed to a new task: end the Worker its last task left
@@ -133,8 +131,9 @@ pub(super) fn retire(slot: usize) {
     if HOME.load(Ordering::Relaxed) == slot || !hosted.swap(false, Ordering::SeqCst) {
         return;
     }
-    // Should it wake before the host ends it, it sees the new generation
-    // and leaves; nothing wakes it on purpose, so it runs no code meanwhile.
+    // Should a notify of the slot's word reach it before the host ends it,
+    // the host sees the new generation and ends it inside its wait: it runs
+    // no kernel code, on a stack a new task may own by now.
     slot_word(&GENERATION, slot).fetch_add(1, Ordering::SeqCst);
     slot_word(&PARKED, slot).store(0, Ordering::SeqCst);
     host::end_thread(slot);
@@ -170,10 +169,20 @@ pub extern "C" fn lazyos_thread(slot: u32, frame: u32, generation: u32) {
         panic!("task {slot} starts in a program: WebAssembly programs are not loaded yet");
     }
     super::irq::disable();
-    let pc = saved.ctx.pc() as usize;
+    // A fresh context is in no syscall (the word is the Worker's own).
+    super::trap::syscall::set_current(0);
+    let pc = match usize::try_from(saved.ctx.pc()) {
+        Ok(pc) if pc != 0 => pc,
+        _ => panic!(
+            "task {slot}'s fresh frame has no entry ({:#x})",
+            saved.ctx.pc()
+        ),
+    };
     // SAFETY: a kernel context's pc is the `extern "C" fn() -> !` it enters
     // (`exec::new_kernel_context`'s callers: a kernel thread or the idle
-    // loop), stored as its function-table index.
+    // loop), stored as its function-table index, nonzero and whole as
+    // checked above; an index outside the table traps at the call rather
+    // than running anything.
     let entry: extern "C" fn() -> ! = unsafe { core::mem::transmute::<usize, _>(pc) };
     entry()
 }

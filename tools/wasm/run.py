@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Run the kernel suite on the WebAssembly backend, in Node (stage WA1b).
+"""Run the kernel suite on the WebAssembly backend, in Node (stages WA1b, WA2).
 
 Builds the `LAZYOS_TESTS` kernel for `wasm32-unknown-unknown`, runs it with
-`tools/wasm/host/run.mjs` (a Worker per run of cases, one CPU) and parses the
+`tools/wasm/host/run.mjs` (a Worker per task, one running at a time: one CPU)
+and parses the
 same `TEST:` protocol as `tools/test/run.py` (`tools/test/protocol.py`).
 
 A case the backend cannot run yet is listed, with its reason, in

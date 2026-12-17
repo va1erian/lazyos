@@ -29,10 +29,13 @@ extern "C" {
     /// that stopped the kernel).
     #[link_name = "first_case"]
     fn host_first_case() -> u32;
-    /// Sleep this Worker until the word at `addr` no longer holds
-    /// `expected` and a notify reaches it (`Atomics.wait`, no timeout).
-    #[link_name = "wait32"]
-    fn host_wait32(addr: *const u32, expected: u32);
+    /// Sleep this Worker until the word at `turn` holds `frame`, then
+    /// swap it to 0 and return; leave instead (the Worker ends, never
+    /// returning here) once the word at `generation_word` no longer holds
+    /// `generation`. The loop runs in the host, so a Worker woken for
+    /// another frame runs no WebAssembly.
+    #[link_name = "take_turn"]
+    fn host_take_turn(turn: *const u32, frame: u32, generation_word: *const u32, generation: u32);
     /// Wake every Worker sleeping on the word at `addr` (`Atomics.notify`).
     #[link_name = "notify32"]
     fn host_notify32(addr: *const u32);
@@ -43,9 +46,6 @@ extern "C" {
     /// End the Worker the host started for `slot` (it is parked).
     #[link_name = "end_thread"]
     fn host_end_thread(slot: u32);
-    /// This Worker is done: the host ends it without returning here.
-    #[link_name = "leave_thread"]
-    fn host_leave_thread();
 }
 
 /// Write `bytes` to the host's console.
@@ -88,12 +88,13 @@ pub fn finish(code: u32) {
     unsafe { host_exit(code) }
 }
 
-/// Sleep until `word` no longer holds `expected` (and is notified); returns
-/// at once if it already does not.
-pub fn wait(word: &AtomicU32, expected: u32) {
-    // SAFETY: the import reads the word `word` names, a live static of the
-    // shared memory, and blocks this Worker; it writes nothing.
-    unsafe { host_wait32(word.as_ptr(), expected) }
+/// Park this Worker until `turn` names `frame`, and take the turn (the
+/// word goes back to 0). A Worker whose `generation` word moves on first
+/// leaves for good: the host ends it inside the call.
+pub fn take_turn(turn: &AtomicU32, frame: u32, generation_word: &AtomicU32, generation: u32) {
+    // SAFETY: the import reads and swaps the two words named, live statics
+    // of the shared memory, with atomic operations, and blocks this Worker.
+    unsafe { host_take_turn(turn.as_ptr(), frame, generation_word.as_ptr(), generation) }
 }
 
 /// Wake every Worker sleeping on `word`.
@@ -116,14 +117,6 @@ pub fn end_thread(slot: usize) {
     // SAFETY: the import only asks the host to end that Worker, which is
     // parked holding nothing.
     unsafe { host_end_thread(slot) }
-}
-
-/// This Worker leaves for good (its slot belongs to another task now).
-pub fn leave_thread() -> ! {
-    // SAFETY: the import throws to the Worker's host loop; the caller holds
-    // no lock (it is parked).
-    unsafe { host_leave_thread() };
-    unreachable!("the host ends a Worker that leaves")
 }
 
 /// The index of the first suite case this run executes.

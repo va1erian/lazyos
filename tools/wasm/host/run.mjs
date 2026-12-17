@@ -46,6 +46,7 @@ function segment(first) {
   let pending = "";
   let lastOutput = Date.now();
   let threads = 0;
+  let peak = 0;
 
   return new Promise((resolve) => {
     const watchdog = setInterval(() => {
@@ -58,7 +59,7 @@ function segment(first) {
       clearInterval(watchdog);
       if (pending) process.stdout.write(pending + "\n");
       Promise.all([...all].map((worker) => worker.terminate())).then(() =>
-        resolve({ outcome, current, threads }),
+        resolve({ outcome, current, threads, peak }),
       );
     }
 
@@ -67,6 +68,7 @@ function segment(first) {
         workerData: { ...common, ...data },
       });
       all.add(worker);
+      peak = Math.max(peak, all.size);
       worker.on("message", accept);
       worker.on("error", (error) => done({ op: "trap", error: String(error) }));
       worker.on("exit", () => all.delete(worker));
@@ -128,12 +130,15 @@ function segment(first) {
 
 let restarts = 0;
 let threads = 0;
+let peak = 0;
 for (;;) {
-  const { outcome, current, threads: started } = await segment(firstCase);
+  const { outcome, current, threads: started, peak: most } = await segment(firstCase);
   threads += started;
+  peak = Math.max(peak, most);
   if (outcome.op === "exit" && outcome.code !== 2) {
     // The suite's own end (`tests::debug_exit`): 0 all passed, 1 not.
-    console.log(`WASM:THREADS:${threads}`);
+    // Workers started, and the most alive at once (each is an isolate).
+    console.log(`WASM:THREADS:${threads}:peak=${peak}`);
     console.log(`WASM:END:${outcome.code}:restarts=${restarts}`);
     process.exit(0);
   }
