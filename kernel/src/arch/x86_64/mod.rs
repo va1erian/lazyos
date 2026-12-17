@@ -26,6 +26,7 @@ pub mod lapic;
 pub mod layout;
 pub mod linux;
 mod linux_frame;
+pub mod mp;
 pub mod msi_stubs;
 pub mod msr;
 pub mod nmi;

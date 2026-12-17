@@ -14,14 +14,30 @@
 
 pub use super::hwrand::hw_random;
 pub use super::identity::identity;
-pub use super::percpu::{area, Cpu, MAX_CPUS};
+pub use super::percpu::MAX_CPUS;
+use crate::percpu::Cpu;
 
 /// S3: this CPU's own state (`docs/arch-abstraction-plan.md`, section 3.2).
 /// A shared reference, valid only on the CPU that fetched it: a task that
 /// can migrate fetches it again after a park. On x86-64, one `gs:[0]` load.
 #[inline(always)]
 pub fn local() -> &'static Cpu {
-    super::percpu::current()
+    &super::percpu::current().cpu
+}
+
+/// S3: the state of CPU `index` (`None` past [`MAX_CPUS`]), for code that
+/// looks at another CPU: a waker choosing whom to kick, the shootdown's
+/// target set, the suite.
+#[inline(always)]
+pub fn area(index: usize) -> Option<&'static Cpu> {
+    super::percpu::area(index).map(|area| &area.cpu)
+}
+
+/// Make the boot CPU's state addressable: the first statement of
+/// `kernel_main`, before anything reads [`local`] (single-threaded boot,
+/// interrupts off). x86-64: the areas' sentinels, then `%gs` at area 0.
+pub fn init_local() {
+    super::percpu::init();
 }
 
 /// S3: this CPU's index, 0 on the boot CPU and below [`MAX_CPUS`].

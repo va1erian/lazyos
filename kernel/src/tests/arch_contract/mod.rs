@@ -15,11 +15,19 @@ mod layout;
 mod power;
 #[cfg(target_arch = "x86_64")]
 mod round_trip;
+mod smp;
 mod time;
 mod timer;
 mod trap;
 
 use super::*;
+
+/// S13's cases, run after the bring-up (`tests::suite`): with `-smp N` the
+/// other CPUs are online by then.
+pub(super) const SMP_CASES: &[(&str, Test)] = &[
+    ("arch_smp_count_matches_online", smp::count_matches_online),
+    ("arch_smp_soak", smp::soak),
+];
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("arch_irq_save_restore_nests", irq::save_restore_nests),

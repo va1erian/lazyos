@@ -103,19 +103,17 @@ fn report_holder(holder: u32) {
     if BASE
         .compare_exchange(
             u64::MAX,
-            crate::arch::nmi::reports_done(),
+            crate::task::diag::reports_done(),
             Ordering::AcqRel,
             Ordering::Relaxed,
         )
         .is_ok()
     {
-        if let Some(cpu) = cpu::area(holder as usize - 1) {
-            crate::arch::lapic::send_nmi(cpu.apic_id());
-        }
+        crate::arch::smp::ipi(holder as usize - 1, crate::arch::smp::Ipi::Report);
     }
     let start = crate::arch::time::cycles();
     let bound = crate::arch::time::cycles_per_tick() * 200;
-    while crate::arch::nmi::reports_done() <= BASE.load(Ordering::Acquire)
+    while crate::task::diag::reports_done() <= BASE.load(Ordering::Acquire)
         && crate::arch::time::cycles().wrapping_sub(start) < bound
     {
         core::hint::spin_loop();

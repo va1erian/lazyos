@@ -54,7 +54,7 @@ const WITHDRAWN: u64 = ACCEPT + 2;
 /// (and parks this CPU with INIT) this loop is simply stopped, and if the BSP
 /// merely stops talking the AP gives up after a second of its own clock and
 /// reports refusal (the caller halts it: a CPU nobody vouched for stays off).
-pub(super) fn ap_side(cpu: &percpu::Cpu) -> bool {
+pub(super) fn ap_side(cpu: &percpu::Area) -> bool {
     let started = rdtsc();
     let bound = crate::arch::time::cycles_per_tick() * 100;
     let wait_for = |want: u64| -> bool {
@@ -101,7 +101,7 @@ pub(super) fn ap_side(cpu: &percpu::Cpu) -> bool {
 /// The BSP gives up on an AP it accepted: `true` if the accept was
 /// withdrawn before the AP claimed it (the AP will not go online), `false`
 /// if the AP claimed it first (it is publishing `online` now).
-pub(super) fn withdraw(cpu: &percpu::Cpu) -> bool {
+pub(super) fn withdraw(cpu: &percpu::Area) -> bool {
     cpu.ipi
         .sy_state
         .compare_exchange(ACCEPT, WITHDRAWN, Ordering::AcqRel, Ordering::Acquire)
@@ -109,25 +109,25 @@ pub(super) fn withdraw(cpu: &percpu::Cpu) -> bool {
 }
 
 /// The BSP's verdict: this AP's clock is acceptable, it may go online.
-pub(super) fn accept(cpu: &percpu::Cpu) {
+pub(super) fn accept(cpu: &percpu::Area) {
     cpu.ipi.sy_state.store(ACCEPT, Ordering::Release);
 }
 
 /// Forget a previous exchange (an AP being started again).
-pub(super) fn reset(cpu: &percpu::Cpu) {
+pub(super) fn reset(cpu: &percpu::Area) {
     cpu.ipi.sy_state.store(0, Ordering::Release);
     cpu.ipi.sy_ready.store(false, Ordering::Release);
 }
 
 /// Whether the AP has reached its half and is waiting for the BSP.
-pub(super) fn ap_ready(cpu: &percpu::Cpu) -> bool {
+pub(super) fn ap_ready(cpu: &percpu::Area) -> bool {
     cpu.ipi.sy_ready.load(Ordering::Acquire)
 }
 
 /// The BSP's half: the largest TSC violation seen over the rounds, in
 /// cycles (0 for coherent clocks), or `None` if the AP stopped answering
 /// within `bound` cycles of `started`.
-pub(super) fn bsp_side(cpu: &percpu::Cpu, started: u64, bound: u64) -> Option<u64> {
+pub(super) fn bsp_side(cpu: &percpu::Area, started: u64, bound: u64) -> Option<u64> {
     let wait_for = |want: u64| -> bool {
         while cpu.ipi.sy_state.load(Ordering::Acquire) != want {
             if rdtsc().wrapping_sub(started) > bound {

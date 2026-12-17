@@ -6,9 +6,10 @@
 //! another CPU's TLB — and a stale *writable* entry over a freed frame is a
 //! use-after-free that faults no one. So every unmap or write-protect of a
 //! page table a running task might be using goes through [`shootdown`]:
-//! local flush, then the cross-CPU half — the mailbox + `SHOOTDOWN_VECTOR`
-//! doorbell (`arch::smp`), each target invalidating in its handler (which
-//! obeys the window-safe contract: no locks, no allocation, no task switch).
+//! local flush, then the cross-CPU half (`arch::smp::flush_others`; on
+//! x86-64 a mailbox and a doorbell IPI, each target invalidating in its
+//! handler, which obeys the window-safe contract: no locks, no allocation,
+//! no task switch).
 //!
 //! The callers were derived mechanically (`grep -rn "tlb::flush" kernel/src`
 //! plus the flush-by-CR3-write sites: `mem/cow.rs` fork flushes that way) --
@@ -45,10 +46,27 @@ fn flush_local(va: u64, pages: u64) {
 
 /// The other CPUs' half: nothing to do (and nothing touched) with one CPU
 /// online, which is the whole of today's default boot.
+#[inline(always)]
 fn flush_others(va: u64, pages: u64) {
-    if crate::arch::smp::online_cpus() > 1 {
-        crate::arch::smp::shootdown_others(va, pages);
-    }
+    crate::arch::smp::flush_others(va, pages);
+}
+
+/// The online CPUs other than this one that run `space` (one bit per CPU
+/// index): what `mem::free_user_table` refuses to free under. 0 whenever no
+/// other CPU is online.
+pub fn others_on(space: super::AddressSpace) -> u64 {
+    use crate::arch::cpu;
+    use core::sync::atomic::Ordering;
+    let me = cpu::id() as usize;
+    (0..cpu::MAX_CPUS)
+        .filter(|&index| index != me)
+        .filter(|&index| {
+            cpu::area(index).is_some_and(|cpu| {
+                cpu.online.load(Ordering::Acquire)
+                    && cpu.space.load(Ordering::Acquire) == space.raw()
+            })
+        })
+        .fold(0, |mask, index| mask | 1 << index)
 }
 
 /// Invalidate `[va, va + pages * PAGE_SIZE)` on every CPU that may hold it:

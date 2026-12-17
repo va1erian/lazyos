@@ -161,7 +161,7 @@ pub(super) fn ensure_here() {
 }
 
 /// An AP's way into scheduling (S8.3c), from `ap_entry` once the scheduler
-/// started (`arch::smp::start_aps`), with interrupts off: take the entry
+/// started (`arch::smp::schedule_all`), with interrupts off: take the entry
 /// lock (kernel code from here on), create the idle context, make it this
 /// CPU's current task, start the CPU's tick and resume the context's first
 /// frame. From then on the AP is a scheduling CPU like the boot CPU.
@@ -192,7 +192,7 @@ pub fn pause_aps(paused: bool) {
             if let Some(area) = cpu::area(cpu) {
                 area.preempt.need_resched.store(true, Ordering::Relaxed);
             }
-            crate::arch::smp::kick(cpu);
+            crate::arch::smp::ipi(cpu, crate::arch::smp::Ipi::Preempt);
         }
     }
 }

@@ -105,7 +105,7 @@ pub fn free_user_table(space: AddressSpace) -> usize {
     // sound only while no other CPU runs on `table` (an idle CPU sits on
     // the boot table; docs/architecture/smp.md, "Dying address spaces").
     // A CPU still on it would walk freed frames: refuse loudly.
-    let others = crate::arch::smp::others_on(space);
+    let others = super::tlb::others_on(space);
     assert!(
         others == 0,
         "mem: freeing page table {:#x} while CPUs {others:#x} still run on it",

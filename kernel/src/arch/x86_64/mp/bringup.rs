@@ -46,7 +46,7 @@ pub(super) fn bring_up_one(index: usize, apic_id: u32, ms_cycles: u64) -> bool {
     let mut checked = false;
     let mut counted = false;
     while rdtsc().wrapping_sub(started) < bound {
-        if cpu.online.load(Ordering::Acquire) {
+        if cpu.cpu.online.load(Ordering::Acquire) {
             return true;
         }
         // The AP is waiting for its clock to be checked: do it once, and
@@ -85,7 +85,7 @@ pub(super) fn bring_up_one(index: usize, apic_id: u32, ms_cycles: u64) -> bool {
     // a few instructions later: it is up, not late.
     if counted && !tscsync::withdraw(cpu) {
         let claimed = rdtsc();
-        while !cpu.online.load(Ordering::Acquire) {
+        while !cpu.cpu.online.load(Ordering::Acquire) {
             super::shootdown::serve_pending();
             if rdtsc().wrapping_sub(claimed) > bound / 10 {
                 // Wedged between its claim and its store. It may still go
@@ -114,7 +114,7 @@ pub(super) fn bring_up_one(index: usize, apic_id: u32, ms_cycles: u64) -> bool {
 /// Write the trampoline's per-AP mailbox: written before the sequence (the
 /// AP reads it only after its SIPI; there is no concurrency until `online`
 /// publishes).
-fn write_mailbox(area_addr: u64, cpu: &percpu::Cpu) {
+fn write_mailbox(area_addr: u64, cpu: &percpu::Area) {
     let mb = |off: u32| -> *mut u64 {
         mem::phys_view(crate::mem::PhysAddr::new(TRAMPOLINE_PHYS + off as u64), 8).cast::<u64>()
     };
@@ -193,7 +193,7 @@ extern "C" fn ap_entry() -> ! {
             x86_64::instructions::hlt();
         }
     }
-    area.online.store(true, Ordering::Release);
+    area.cpu.online.store(true, Ordering::Release);
     // Pairs with the shootdown sender's fence before its scan of `online`:
     // a sender that did not see this CPU online changed its tables before
     // this flush, so nothing stale survives it.
@@ -243,7 +243,7 @@ fn refuse_sipi() -> bool {
 /// Test hook: while the suite's NMI storm is armed, send the starting AP
 /// NMIs (`super::testrig::storm`); nothing in a normal kernel.
 #[inline]
-fn storm(cpu: &percpu::Cpu, apic_id: u32) {
+fn storm(cpu: &percpu::Area, apic_id: u32) {
     #[cfg(lazyos_tests)]
     super::testrig::storm(cpu, apic_id);
     #[cfg(not(lazyos_tests))]
@@ -251,7 +251,7 @@ fn storm(cpu: &percpu::Cpu, apic_id: u32) {
 }
 
 /// [`spin_for`], storming the AP meanwhile when the suite asks.
-fn storm_for(cpu: &percpu::Cpu, apic_id: u32, cycles: u64) {
+fn storm_for(cpu: &percpu::Area, apic_id: u32, cycles: u64) {
     let started = rdtsc();
     while rdtsc().wrapping_sub(started) < cycles {
         storm(cpu, apic_id);

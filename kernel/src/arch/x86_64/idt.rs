@@ -73,10 +73,10 @@ pub fn init() {
     unsafe {
         idt[super::event_timer::VECTOR]
             .set_handler_addr(gate(super::event_timer::event_timer_gate));
-        idt[super::smp::RESCHED_VECTOR].set_handler_addr(gate(super::smp::resched_gate));
-        idt[super::smp::SHOOTDOWN_VECTOR].set_handler_addr(gate(super::smp::shootdown_gate));
-        idt[super::smp::KICK_VECTOR].set_handler_addr(gate(super::smp::kick_gate));
-        idt[super::smp::STOP_VECTOR].set_handler_addr(gate(super::smp::stop_gate));
+        idt[super::mp::RESCHED_VECTOR].set_handler_addr(gate(super::mp::resched_gate));
+        idt[super::mp::SHOOTDOWN_VECTOR].set_handler_addr(gate(super::mp::shootdown_gate));
+        idt[super::mp::KICK_VECTOR].set_handler_addr(gate(super::mp::kick_gate));
+        idt[super::mp::STOP_VECTOR].set_handler_addr(gate(super::mp::stop_gate));
         idt[super::lapic::SPURIOUS_VECTOR].set_handler_addr(gate(lapic_spurious_gate));
         idt[33].set_handler_addr(gate(keyboard_gate));
         idt[44].set_handler_addr(gate(mouse_gate));

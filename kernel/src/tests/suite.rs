@@ -13,11 +13,15 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     #[cfg(target_arch = "x86_64")]
     x86::arch_suite::CASES,
     arch_contract::CASES,
-    percpu_suite::CASES,
-    smp_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
+    x86::percpu_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
+    x86::smp_suite::CASES,
+    arch_contract::SMP_CASES,
     smp_tlb_suite::CASES,
     smp_space_suite::CASES,
-    smp_ipi_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
+    x86::smp_ipi_suite::CASES,
     smp_entry_suite::CASES,
     smp_idle_suite::CASES,
     smp_sched_suite::CASES,

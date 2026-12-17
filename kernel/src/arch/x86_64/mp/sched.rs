@@ -1,5 +1,5 @@
 //! The APs schedule (docs/smp-plan.md S8.3c): their start, and the kick
-//! that hands a CPU a task to run.
+//! that hands a CPU a task to run (`arch::smp::ipi(cpu, Ipi::Preempt)`).
 //!
 //! An AP comes up idle in `ap_entry` (S8.2), serving the window-safe IPIs.
 //! Once the boot CPU starts the scheduler it calls [`start_aps`]; each AP
@@ -62,7 +62,7 @@ fn wake_aps() {
         let Some(cpu) = percpu::area(index) else {
             continue;
         };
-        if index as u32 != me && cpu.online.load(Ordering::Acquire) {
+        if index as u32 != me && cpu.cpu.online.load(Ordering::Acquire) {
             lapic::send_fixed(cpu.apic_id(), super::RESCHED_VECTOR);
         }
     }
@@ -71,14 +71,6 @@ fn wake_aps() {
 /// Whether the APs were let in ([`start_aps`]).
 pub fn started() -> bool {
     STARTED.load(Ordering::Acquire)
-}
-
-/// Kick CPU `index` (an online, scheduling CPU): its `need_resched` is set
-/// by the caller.
-pub fn kick(index: usize) {
-    if let Some(cpu) = percpu::area(index) {
-        lapic::send_fixed(cpu.apic_id(), super::KICK_VECTOR);
-    }
 }
 
 /// Test hook: let the online APs schedule in a test kernel (whose scheduler

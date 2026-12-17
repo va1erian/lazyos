@@ -8,8 +8,8 @@ write through to a freed frame. Every unmap or write-protect goes through
 listed here with the reason they are safe, and this lint fails when a new one
 appears or an old one moves out of its file:
 
-* `mem/tlb.rs` is the implementation and `arch/x86_64/smp/shootdown.rs` the remote
-  half; `arch/x86_64/smp/bringup.rs` flushes a new AP's own TLB once it is online.
+* `mem/tlb.rs` is the implementation and `arch/x86_64/mp/shootdown.rs` the remote
+  half; `arch/x86_64/mp/bringup.rs` flushes a new AP's own TLB once it is online.
 * `arch/x86_64/aspace/mod.rs` holds the instructions themselves (the
   page-table backend's `flush` and `flush_all`, docs/arch-abstraction-plan.md
   S6). Inside the backend its walks call them unqualified: `for_each_leaf`
@@ -45,8 +45,8 @@ BARE = re.compile(r"\b(?:tlb|aspace|backend)::flush(?:_all)?\s*\(|\binvlpg\b")
 ALLOWED = {
     "mem/tlb.rs": 4,  # flush_local (2), shootdown_all, Batch::note
     "arch/x86_64/aspace/mod.rs": 2,  # the backend's flush and flush_all instructions
-    "arch/x86_64/smp/shootdown.rs": 2,  # the shootdown handler's flush_all / flush
-    "arch/x86_64/smp/bringup.rs": 1,  # a new AP's full flush after it goes online
+    "arch/x86_64/mp/shootdown.rs": 2,  # the shootdown handler's flush_all / flush
+    "arch/x86_64/mp/bringup.rs": 1,  # a new AP's full flush after it goes online
     "mem/pagefault.rs": 1,  # COW made writable in place: loosens
     "mem/filemap.rs": 1,  # shared page made writable: loosens
 }

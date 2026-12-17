@@ -29,7 +29,7 @@ pub(super) fn run_test_job() {
 /// not lock (but the shootdown sender's turn), allocate or fault.
 pub fn start_on(index: usize, job: fn(u64) -> u64, arg: u64) -> Option<u64> {
     let cpu = percpu::area(index)?;
-    if !cpu.online.load(Ordering::Acquire) {
+    if !cpu.cpu.online.load(Ordering::Acquire) {
         return None;
     }
     let ticket = cpu.ipi.job_done.load(Ordering::Acquire);
@@ -63,6 +63,12 @@ pub fn run_on(index: usize, job: fn(u64) -> u64, arg: u64) -> Option<u64> {
     finish_on(index, ticket, 1)
 }
 
+/// Shootdown requests area `index` acknowledged since boot (`smp::
+/// flushes_served`); 0 past the table.
+pub fn flushes_served(index: usize) -> u64 {
+    percpu::area(index).map_or(0, |cpu| cpu.ipi.sd_ack.load(Ordering::Acquire))
+}
+
 /// Stop one AP and take it out of the online set, as a panic would stop it:
 /// the suite's way of exercising `STOP_VECTOR` without ending the run. The
 /// AP can be started again with `bring_up`. Returns whether it halted.
@@ -70,7 +76,7 @@ pub fn stop_cpu_for_test(index: usize) -> bool {
     let Some(cpu) = percpu::area(index) else {
         return false;
     };
-    if index == 0 || !cpu.online.load(Ordering::Acquire) {
+    if index == 0 || !cpu.cpu.online.load(Ordering::Acquire) {
         return false;
     }
     cpu.ipi.stopped.store(false, Ordering::Release);
@@ -91,7 +97,7 @@ pub fn stop_cpu_for_test(index: usize) -> bool {
 /// Mark a halted AP offline and drop it from the count.
 fn take_offline(index: usize) {
     if let Some(cpu) = percpu::area(index) {
-        if cpu.online.swap(false, Ordering::AcqRel) {
+        if cpu.cpu.online.swap(false, Ordering::AcqRel) {
             super::APS_ONLINE.fetch_sub(1, Ordering::Relaxed);
         }
     }
@@ -204,7 +210,7 @@ static EARLY_HITS: AtomicU64 = AtomicU64::new(0);
 /// Make the next AP to start stop at `ap_entry`'s pause points (`mask`: 1
 /// before its own GDT, 2 after it, both before the IDT load) on `cpu`'s
 /// area, for the BSP's bring-up loop to send it an NMI there.
-pub fn early_pause_at(cpu: &percpu::Cpu, mask: u8) {
+pub fn early_pause_at(cpu: &percpu::Area, mask: u8) {
     EARLY_HITS.store(0, Ordering::Relaxed);
     cpu.ipi.early_paused.store(0, Ordering::Release);
     cpu.ipi.early_pause.store(mask, Ordering::Release);
@@ -217,7 +223,7 @@ pub fn early_hits() -> u64 {
 
 /// The AP's side: stop at `point` if asked, until the BSP has sent its NMI
 /// (bounded: a BSP that never answers costs 100 ms, not the start).
-pub(super) fn early_pause(cpu: &percpu::Cpu, point: u8) {
+pub(super) fn early_pause(cpu: &percpu::Area, point: u8) {
     if cpu.ipi.early_pause.load(Ordering::Acquire) & point == 0 {
         return;
     }
@@ -232,7 +238,7 @@ pub(super) fn early_pause(cpu: &percpu::Cpu, point: u8) {
 
 /// The BSP's side of a pause point: one NMI, wait for the early stub to
 /// count it, release the AP.
-fn serve_pause(cpu: &percpu::Cpu, apic_id: u32) {
+fn serve_pause(cpu: &percpu::Area, apic_id: u32) {
     let point = cpu.ipi.early_paused.load(Ordering::Acquire);
     if point == 0 {
         return;
@@ -257,7 +263,7 @@ fn serve_pause(cpu: &percpu::Cpu, apic_id: u32) {
 /// `apic_id` if the storm is on, the AP is past its trampoline's `lidt`
 /// (before it, an NMI takes INIT's `IDTR`: the accepted window) and the pace
 /// allows.
-pub(super) fn storm(cpu: &percpu::Cpu, apic_id: u32) {
+pub(super) fn storm(cpu: &percpu::Area, apic_id: u32) {
     serve_pause(cpu, apic_id);
     if !STORM.load(Ordering::Acquire) || page_word(super::trampoline::EARLY_STARTED_OFF) == 0 {
         return;

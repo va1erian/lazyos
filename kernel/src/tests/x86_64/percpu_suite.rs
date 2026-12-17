@@ -2,8 +2,8 @@
 //! contract, the `%gs`-relative offsets the entry asm assumes, and the
 //! isolation a second CPU's untouched area demonstrates.
 
-use super::*;
 use crate::arch::percpu;
+use crate::tests::*;
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::Ordering;
 
@@ -13,7 +13,10 @@ use core::sync::atomic::Ordering;
 pub fn self_pointer_names_the_area() -> Result<(), String> {
     let cpu = percpu::current();
     check!(cpu.index() == 0, "boot CPU index is {}", cpu.index());
-    check!(cpu.online.load(Ordering::Acquire), "boot CPU is not online");
+    check!(
+        cpu.cpu.online.load(Ordering::Acquire),
+        "boot CPU is not online"
+    );
     check!(
         cpu.self_ptr.load(Ordering::Relaxed) == cpu as *const _ as u64,
         "gs:[0] is {:#x}, the area is at {:#x}",
@@ -21,9 +24,9 @@ pub fn self_pointer_names_the_area() -> Result<(), String> {
         cpu as *const _ as u64
     );
     check!(
-        cpu.current.load(Ordering::Relaxed) == crate::task::KERNEL_TASK as u64,
+        cpu.cpu.current.load(Ordering::Relaxed) == crate::task::KERNEL_TASK as u64,
         "area 0 boots with task {}",
-        cpu.current.load(Ordering::Relaxed)
+        cpu.cpu.current.load(Ordering::Relaxed)
     );
     Ok(())
 }
@@ -34,7 +37,7 @@ pub fn self_pointer_names_the_area() -> Result<(), String> {
 /// A drift here is a boot triple-fault, so it is pinned to the struct.
 pub fn entry_asm_offsets_match_the_layout() -> Result<(), String> {
     use crate::arch::percpu::{OFF_SAVED_USER_RSP, OFF_SYSCALL_STACK, OFF_USER_CONTEXT};
-    let sys = offset_of!(percpu::Cpu, syscall);
+    let sys = offset_of!(percpu::Area, syscall);
     check!(
         OFF_USER_CONTEXT == sys + offset_of!(percpu::SyscallEntry, user_context),
         "OFF_USER_CONTEXT is {OFF_USER_CONTEXT}"
@@ -52,7 +55,7 @@ pub fn entry_asm_offsets_match_the_layout() -> Result<(), String> {
     // overlap it.
     check!(
         OFF_USER_CONTEXT + size_of::<crate::arch::linux::EntrySnapshot>()
-            <= size_of::<percpu::Cpu>(),
+            <= size_of::<percpu::Area>(),
         "the user context runs past the area"
     );
     check!(
@@ -88,49 +91,49 @@ pub fn areas_are_isolated() -> Result<(), String> {
     // would leave it — the same values the `preempt`/`irqoff` code writes.
     let me = crate::task::current() as u64;
     let cpu = percpu::current();
-    cpu.preempt.selected.store(7, Ordering::Relaxed);
-    cpu.preempt.slice_end.store(999, Ordering::Relaxed);
-    cpu.irqoff.start.store(1234, Ordering::Relaxed);
-    cpu.irqoff.nr.store(3, Ordering::Relaxed);
-    cpu.irqoff.task.store(me, Ordering::Relaxed);
+    cpu.cpu.preempt.selected.store(7, Ordering::Relaxed);
+    cpu.cpu.preempt.slice_end.store(999, Ordering::Relaxed);
+    cpu.cpu.irqoff.start.store(1234, Ordering::Relaxed);
+    cpu.cpu.irqoff.nr.store(3, Ordering::Relaxed);
+    cpu.cpu.irqoff.task.store(me, Ordering::Relaxed);
     let stack = cpu.syscall.stack.swap(0x4000_0000, Ordering::Relaxed);
-    cpu.window.uncharged.fetch_add(4, Ordering::Relaxed);
+    cpu.cpu.window.uncharged.fetch_add(4, Ordering::Relaxed);
 
     let other = percpu::area(1).expect("area 1 must exist");
     check!(
-        !other.online.load(Ordering::Acquire),
+        !other.cpu.online.load(Ordering::Acquire),
         "a second area starts online"
     );
     check!(
-        other.preempt.selected.load(Ordering::Relaxed) == u64::MAX,
+        other.cpu.preempt.selected.load(Ordering::Relaxed) == u64::MAX,
         "area 1 saw a selection ({})",
-        other.preempt.selected.load(Ordering::Relaxed)
+        other.cpu.preempt.selected.load(Ordering::Relaxed)
     );
     check!(
-        other.irqoff.start.load(Ordering::Relaxed) == 0
-            && other.irqoff.task.load(Ordering::Relaxed) == 0,
+        other.cpu.irqoff.start.load(Ordering::Relaxed) == 0
+            && other.cpu.irqoff.task.load(Ordering::Relaxed) == 0,
         "area 1 saw an interrupts-off span"
     );
     check!(
         other.syscall.stack.load(Ordering::Relaxed) == 0
-            && other.window.uncharged.load(Ordering::Relaxed) == 0,
+            && other.cpu.window.uncharged.load(Ordering::Relaxed) == 0,
         "area 1 saw syscall/window state"
     );
 
     // Restore the staged fields (no hooks were used, so nothing else moved).
     let cpu = percpu::current();
-    cpu.preempt.selected.store(u64::MAX, Ordering::Relaxed);
-    cpu.preempt.slice_end.store(0, Ordering::Relaxed);
-    cpu.irqoff.start.store(0, Ordering::Relaxed);
-    cpu.irqoff.nr.store(u64::MAX, Ordering::Relaxed);
-    cpu.irqoff.task.store(0, Ordering::Relaxed);
+    cpu.cpu.preempt.selected.store(u64::MAX, Ordering::Relaxed);
+    cpu.cpu.preempt.slice_end.store(0, Ordering::Relaxed);
+    cpu.cpu.irqoff.start.store(0, Ordering::Relaxed);
+    cpu.cpu.irqoff.nr.store(u64::MAX, Ordering::Relaxed);
+    cpu.cpu.irqoff.task.store(0, Ordering::Relaxed);
     cpu.syscall.stack.store(stack, Ordering::Relaxed);
 
-    cpu.window.uncharged.store(0, Ordering::Relaxed);
+    cpu.cpu.window.uncharged.store(0, Ordering::Relaxed);
     Ok(())
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "percpu_self_pointer_names_the_area",
         self_pointer_names_the_area,
@@ -157,11 +160,11 @@ pub fn preempt_state_roundtrips_through_the_area() -> Result<(), String> {
     crate::task::preempt::set_selected(9, 42);
     let cpu = percpu::current();
     check!(
-        cpu.preempt.selected.load(Ordering::Relaxed) == 9
-            && cpu.preempt.slice_end.load(Ordering::Relaxed) == 42,
+        cpu.cpu.preempt.selected.load(Ordering::Relaxed) == 9
+            && cpu.cpu.preempt.slice_end.load(Ordering::Relaxed) == 42,
         "set_selected landed outside the area"
     );
-    cpu.preempt.selected.store(u64::MAX, Ordering::Relaxed);
-    cpu.preempt.slice_end.store(0, Ordering::Relaxed);
+    cpu.cpu.preempt.selected.store(u64::MAX, Ordering::Relaxed);
+    cpu.cpu.preempt.slice_end.store(0, Ordering::Relaxed);
     Ok(())
 }

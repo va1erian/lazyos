@@ -1,13 +1,13 @@
-//! Per-CPU areas: the state that is "the CPU's", not the kernel's
-//! (docs/smp-plan.md S8.1).
+//! Per-CPU areas, the x86-64 way: where each CPU's state lives and how the
+//! running CPU finds its own (docs/smp-plan.md S8.1).
 //!
-//! Everything the entry paths and the scheduler touch before they can name a
-//! task — the ring-0 stack a user trap switches to, the captured syscall
-//! registers, the current task slot, the preemption bookkeeping, the
-//! interrupts-off span and the interrupt-window state — lives in one `Cpu`
-//! struct per CPU, addressed through `%gs`. The base of `%gs` is the area's
-//! own address, and `self_ptr` sits at offset 0, so `current()` is a single
-//! `gs:[0]` load.
+//! An [`Area`] is one CPU's block: the neutral state the rest of the kernel
+//! reads ([`crate::percpu::Cpu`], reached through `arch::cpu::{local,
+//! area}`) inside the x86-64 one around it — the ring-0 stack a user trap
+//! switches to, the `syscall` gate's scratch, the IPI mailboxes, the TSS and
+//! the GDT. The block is addressed through `%gs`: the base of `%gs` is the
+//! area's own address, and `self_ptr` sits at offset 0, so `current()` is a
+//! single `gs:[0]` load.
 //!
 //! **`swapgs` at every ring 3 boundary** (`arch::gsgate`). In ring 0 the
 //! `%gs` base is this CPU's area; in ring 3 `IA32_KERNEL_GS_BASE` holds it,
@@ -17,7 +17,7 @@
 //! syscall and resumes on another CPU (S8.3) finds that CPU's area there.
 //!
 //! **Shared references only.** [`current`] and [`area`] hand out `&'static
-//! Cpu`: the owning CPU, an interrupt handler that re-enters it and (S8.3) a
+//! Area`: the owning CPU, an interrupt handler that re-enters it and (S8.3) a
 //! remote waker all hold one at once, so a `&mut` would alias. Every member
 //! is an atomic or an `UnsafeCell`; the few that are not atomic (the TSS, the
 //! GDT, the captured user context, the stacks) are reached through the raw
@@ -35,12 +35,13 @@ use core::arch::asm;
 use core::cell::UnsafeCell;
 use core::mem::offset_of;
 use core::mem::MaybeUninit;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use x86_64::structures::gdt::GlobalDescriptorTable;
 use x86_64::structures::tss::TaskStateSegment;
 
 use super::linux::EntrySnapshot;
-pub use state::{IpiState, IrqOffSpan, PreemptState, SyscallEntry, WindowState};
+use crate::percpu::{Cpu, WindowState};
+pub use state::{IpiState, SyscallEntry};
 
 /// Per-CPU areas that exist (the AP bring-up caps the count here;
 /// `limit.cpu_max` clamps below it).
@@ -56,38 +57,18 @@ pub const DOUBLE_FAULT_STACK_SIZE: usize = 4 * 1024 * 5;
 /// landing zone the gate copies the frame out of (`arch::nmi`).
 pub const NMI_STACK_SIZE: usize = 4 * 1024 * 4;
 
-/// One CPU's state. `self_ptr` must stay first: the asm and `current()`
-/// address the area itself through `gs:[0]`.
+/// One CPU's block. `self_ptr` must stay first: the asm and `current()`
+/// address the area itself through `gs:[0]`. The neutral state follows it,
+/// so the fields the scheduler reads stay where they were before it moved
+/// out (the same offsets, the same cache line as `self_ptr`).
 #[repr(C)]
-pub struct Cpu {
+pub struct Area {
     /// The area's own address (`gs:[0]`). Written before the CPU runs on it.
     pub self_ptr: AtomicU64,
-    /// Index in [`AREAS`] (0 on the boot CPU).
-    index: AtomicU32,
     /// The APIC ID this area belongs to (filled from the MADT at S8.2).
     apic_id: AtomicU32,
-    /// Set when the CPU finished its init (the BSP in [`init`]; the APs in
-    /// S8.2's `ap_entry`): published `Release` by its own CPU, read `Acquire`
-    /// by the bring-up's poll.
-    pub online: AtomicBool,
-    /// The task slot currently running here (`u64`-shaped so the
-    /// `usize::MAX` sentinels of the old `preempt` statics survive the move;
-    /// read with `task::current()`).
-    pub current: AtomicU64,
-    /// The address space this CPU runs (`AddressSpace::raw`): published by
-    /// `mem::switch_to` after it loads the table, and by `mem::init` for the
-    /// boot CPU (0 before). `mem::active_space` reads it, and
-    /// `free_user_table` proves with it that no other CPU still runs on a
-    /// space it frees.
-    pub space: AtomicU64,
-    /// Set while this CPU halts with interrupts on after dropping the entry
-    /// lock (`sync::entry::halt`): the one ring-0 context that runs without
-    /// the hold, so the first gate that interrupts it takes the lock (and
-    /// clears this) instead of panicking.
-    pub entry_halt: AtomicBool,
-    pub preempt: PreemptState,
-    pub irqoff: IrqOffSpan,
-    pub window: WindowState,
+    /// What the rest of the kernel reads (`arch::cpu::local()`).
+    pub cpu: Cpu,
     pub syscall: SyscallEntry,
     /// The state an IPI lands on and the bring-up stamps (S8.2): the entry
     /// TSC (the coherence check), the shootdown request and its ack.
@@ -108,27 +89,20 @@ pub struct Cpu {
 
 // SAFETY: every field is an atomic or an `UnsafeCell` whose accessor below
 // states who may touch it (its own CPU only, or nobody while it runs), so
-// sharing `&Cpu` between CPUs is sound.
-unsafe impl Sync for Cpu {}
+// sharing `&Area` between CPUs is sound.
+unsafe impl Sync for Area {}
 
-impl Cpu {
+impl Area {
     /// The all-zero area: **every byte of this value is zero**, so the
     /// static array of [`MAX_CPUS`] lands in `.bss` (64 × ~52 KiB would be
     /// 3.3 MiB of image otherwise). The `u64::MAX` sentinels are written by
     /// [`init`] for every area at boot; the TSS by `gdt::init_cpu`.
     // A byte pattern the static initializer copies, never a shared constant.
     #[allow(clippy::declare_interior_mutable_const)]
-    const ZERO: Cpu = Cpu {
+    const ZERO: Area = Area {
         self_ptr: AtomicU64::new(0),
-        index: AtomicU32::new(0),
         apic_id: AtomicU32::new(0),
-        online: AtomicBool::new(false),
-        current: AtomicU64::new(0),
-        space: AtomicU64::new(0),
-        entry_halt: AtomicBool::new(false),
-        preempt: PreemptState::ZERO,
-        irqoff: IrqOffSpan::ZERO,
-        window: WindowState::ZERO,
+        cpu: Cpu::ZERO,
         syscall: SyscallEntry::ZERO,
         ipi: IpiState::ZERO,
         // The TSS's reserved fields are private, so a literal is out; the
@@ -144,7 +118,7 @@ impl Cpu {
 
     /// Index in [`AREAS`] (0 on the boot CPU).
     pub fn index(&self) -> u32 {
-        self.index.load(Ordering::Relaxed)
+        self.cpu.index()
     }
 
     /// The APIC ID this area belongs to.
@@ -189,57 +163,54 @@ impl Cpu {
         // on its own CPU's area, whose only writer is that CPU.
         unsafe { (*self.tss_ptr()).privilege_stack_table[0].as_u64() }
     }
-
-    /// Install the "nothing charged, nothing pending" sentinels the code
-    /// expects (`u64::MAX` = none). Only [`init`] calls this; the zero
-    /// values are never read before it (no span is open, no selection made).
-    fn install_sentinels(&self) {
-        self.preempt.selected.store(u64::MAX, Ordering::Relaxed);
-        self.preempt.handoff_from.store(u64::MAX, Ordering::Relaxed);
-        self.preempt.handoff_to.store(u64::MAX, Ordering::Relaxed);
-        self.irqoff.nr.store(u64::MAX, Ordering::Relaxed);
-    }
 }
 
 // The `%gs`-relative offsets the entry asm uses. They are `offset_of!` so the
 // struct and the asm cannot drift apart (a mismatch is a boot triple-fault,
-// not a wrong value); `kernel/src/tests/percpu_suite.rs` asserts the ones the
+// not a wrong value); `tests/x86_64/percpu_suite.rs` asserts the ones the
 // asm assumes against the layout, and the entry probe
 // (`arch::linux::probe_entry`) runs the real instructions. `UnsafeCell` and
 // the atomics are `repr(transparent)`/same-layout, so the offsets are the
-// plain fields' ones.
-pub const OFF_SYSCALL_STACK: usize = offset_of!(Cpu, syscall) + offset_of!(SyscallEntry, stack);
+// plain fields' ones. `OFF_WINDOW_OPEN` reaches into the neutral state,
+// which is `repr(C)` for it.
+pub const OFF_SYSCALL_STACK: usize = offset_of!(Area, syscall) + offset_of!(SyscallEntry, stack);
 pub const OFF_SAVED_USER_RSP: usize =
-    offset_of!(Cpu, syscall) + offset_of!(SyscallEntry, saved_user_rsp);
+    offset_of!(Area, syscall) + offset_of!(SyscallEntry, saved_user_rsp);
 pub const OFF_USER_CONTEXT: usize =
-    offset_of!(Cpu, syscall) + offset_of!(SyscallEntry, user_context);
-pub const OFF_WINDOW_OPEN: usize = offset_of!(Cpu, window) + offset_of!(WindowState, open);
+    offset_of!(Area, syscall) + offset_of!(SyscallEntry, user_context);
+pub const OFF_WINDOW_OPEN: usize =
+    offset_of!(Area, cpu) + offset_of!(Cpu, window) + offset_of!(WindowState, open);
 
-static AREAS: [Cpu; MAX_CPUS] = [const { Cpu::ZERO }; MAX_CPUS];
+// `current()` reads `gs:[0]`, and `timer_isr` tests one byte at
+// `OFF_WINDOW_OPEN`: the asm's assumptions, held at build time.
+const _: () = assert!(offset_of!(Area, self_ptr) == 0);
+const _: () = assert!(OFF_WINDOW_OPEN < size_of::<Area>());
+
+static AREAS: [Area; MAX_CPUS] = [const { Area::ZERO }; MAX_CPUS];
 
 /// The boot CPU's area, addressable before `%gs` points at it: `gdt::init`
 /// builds the boot CPU's GDT/TSS through this, then calls [`init`].
-pub fn boot_area() -> &'static Cpu {
+pub fn boot_area() -> &'static Area {
     &AREAS[0]
 }
 
 /// Publish the boot CPU's area: write its self-pointer and point `%gs`'s
 /// base at it. Called twice on the boot CPU — at `kernel_main`'s first
-/// statement (everything below, including `fs::init`, reads per-CPU state)
-/// and again by `gdt::init` after its selector loads reset the base. An AP
-/// never calls it (it would claim area 0): the BSP runs [`prepare_ap`] and
-/// the AP [`set_gs_base`]. Also installs the state sentinels into every
-/// area (the static is all-zero `.bss`).
+/// statement (`arch::cpu::init_local`: everything below, including
+/// `fs::init`, reads per-CPU state) and again by `gdt::init` after its
+/// selector loads reset the base. An AP never calls it (it would claim area
+/// 0): the BSP runs [`prepare_ap`] and the AP [`set_gs_base`]. Also installs
+/// the state sentinels into every area (the static is all-zero `.bss`).
 pub fn init() {
     for area in AREAS.iter() {
-        area.install_sentinels();
+        area.cpu.install_sentinels();
     }
     let area = &AREAS[0];
     area.self_ptr
-        .store(area as *const Cpu as u64, Ordering::Release);
-    area.index.store(0, Ordering::Relaxed);
-    area.online.store(true, Ordering::Release);
-    super::gsgate::install(area as *const Cpu as u64);
+        .store(area as *const Area as u64, Ordering::Release);
+    area.cpu.set_index(0);
+    area.cpu.online.store(true, Ordering::Release);
+    super::gsgate::install(area as *const Area as u64);
 }
 
 /// Make area `index` addressable for the AP about to be started on it: its
@@ -253,9 +224,9 @@ pub fn prepare_ap(index: usize) -> Option<u64> {
     }
     let area = &AREAS[index];
     area.self_ptr
-        .store(area as *const Cpu as u64, Ordering::Release);
-    area.index.store(index as u32, Ordering::Relaxed);
-    Some(area as *const Cpu as u64)
+        .store(area as *const Area as u64, Ordering::Release);
+    area.cpu.set_index(index as u32);
+    Some(area as *const Area as u64)
 }
 
 /// Point this CPU's `IA32_GS_BASE` at `area` again — an AP after
@@ -269,12 +240,12 @@ pub fn set_gs_base(area: u64) {
 /// cell reached through an accessor), but only on the CPU that fetched it —
 /// a task that can migrate (S8.3) re-fetches after a park.
 #[inline]
-pub fn current() -> &'static Cpu {
-    // SAFETY: in ring 0 `%gs`'s base is this CPU's `Cpu` (`init`, the AP
+pub fn current() -> &'static Area {
+    // SAFETY: in ring 0 `%gs`'s base is this CPU's `Area` (`init`, the AP
     // bring-up, and every ring-3 entry's `swapgs`, `arch::gsgate`), set
     // before the first per-CPU read. `self_ptr` at offset 0 names the area,
     // an element of the `AREAS` static, so the reference is in bounds and
-    // `'static`; `Cpu: Sync` makes sharing it sound.
+    // `'static`; `Area: Sync` makes sharing it sound.
     unsafe {
         let area: u64;
         asm!(
@@ -282,12 +253,12 @@ pub fn current() -> &'static Cpu {
             out(reg) area,
             options(nostack, preserves_flags, readonly)
         );
-        &*(area as *const Cpu)
+        &*(area as *const Area)
     }
 }
 
 /// The area of CPU `index`: the bring-up, the IPI senders and the tests.
-pub fn area(index: usize) -> Option<&'static Cpu> {
+pub fn area(index: usize) -> Option<&'static Area> {
     AREAS.get(index)
 }
 

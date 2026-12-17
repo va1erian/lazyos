@@ -85,7 +85,7 @@ pub fn check(now: u64) -> usize {
 fn calls(rsp: u64) -> ([u64; CALLS], usize) {
     let mut found = [0u64; CALLS];
     let mut count = 0;
-    // Same contract as `arch::nmi::write_stack`: `rsp` is a ring-0 stack
+    // Same contract as `task::diag::write_stack`: `rsp` is a ring-0 stack
     // pointer the scheduler saved, whose page is mapped; a page-aligned one
     // may sit at the very top of its stack, so it is skipped.
     if !rsp.is_multiple_of(8) || rsp.is_multiple_of(crate::mem::PAGE_SIZE) || rsp < IMAGE_START {

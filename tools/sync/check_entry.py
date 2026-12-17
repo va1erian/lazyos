@@ -52,7 +52,7 @@ ALLOWED = {
     "arch/x86_64/trap/native.rs": 1,  # int 0x80: STUB_CALLS
     "arch/x86_64/exec/switch.rs": 1,  # timer/yield: STUB_CALLS
     "arch/x86_64/nmi.rs": 2,  # the NMI and a dropped nested NMI: window-safe, no lock
-    "arch/x86_64/smp/trampoline.rs": 1,  # an AP's early NMI stub, before it runs anything
+    "arch/x86_64/mp/trampoline.rs": 1,  # an AP's early NMI stub, before it runs anything
 }
 
 # The naked stubs' files -> every Rust function their asm calls. A `call`
@@ -81,9 +81,9 @@ LEAVE = re.compile(r"sync::entry::(?:leave(?:_user)?|fault_gate)\s*\(")
 # Gates that take no lock: (file, stub) -> why that is sound.
 OPT_OUTS = {
     ("arch/x86_64/idt.rs", "lapic_spurious_gate"): "does nothing (no EOI by definition)",
-    ("arch/x86_64/smp/ipi.rs", "resched_gate"): "IPI: sets a per-CPU flag",
-    ("arch/x86_64/smp/ipi.rs", "stop_gate"): "IPI: halts this CPU for a panic",
-    ("arch/x86_64/smp/shootdown.rs", "shootdown_gate"): "IPI: serves the per-CPU mailbox",
+    ("arch/x86_64/mp/ipi.rs", "resched_gate"): "IPI: sets a per-CPU flag",
+    ("arch/x86_64/mp/ipi.rs", "stop_gate"): "IPI: halts this CPU for a panic",
+    ("arch/x86_64/mp/shootdown.rs", "shootdown_gate"): "IPI: serves the per-CPU mailbox",
     ("arch/x86_64/idt/faults.rs", "double_fault_gate"): "#DF: reports and halts, lock in any state",
 }
 OPT_OUT = re.compile(
@@ -98,7 +98,7 @@ HALTS = {
     "arch/x86_64/irq.rs": 1,  # `irq::wait` itself, the S1 seam the two below call
     "sync/entry/imp.rs": 1,  # `halt`: marks, releases, halts, re-takes
     "sync/entry.rs": 1,  # `halt_holding`: keeps the hold (callers may hold locks)
-    "arch/x86_64/smp/bringup.rs": 1,  # an AP before it schedules: it holds no lock at all
+    "arch/x86_64/mp/bringup.rs": 1,  # an AP before it schedules: it holds no lock at all
 }
 
 

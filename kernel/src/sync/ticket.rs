@@ -1,5 +1,5 @@
 //! The kernel's interrupts-off ticket lock: the entry lock (`sync::entry`)
-//! and the shootdown sender lock (`arch::smp::shootdown`) are both one.
+//! and the shootdown sender lock (`arch::mp::shootdown`, behind `arch::smp`) are both one.
 //!
 //! Turns are first come, first served (a releasing CPU cannot win the next
 //! turn back over a waiter), and the holder is a CPU, named by its area

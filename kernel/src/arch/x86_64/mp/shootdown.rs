@@ -150,7 +150,7 @@ fn post_all(me: u32, addr: u64, pages: u64) -> u64 {
         let Some(cpu) = percpu::area(index) else {
             break;
         };
-        if index as u32 == me || !cpu.online.load(Ordering::Acquire) {
+        if index as u32 == me || !cpu.cpu.online.load(Ordering::Acquire) {
             continue;
         }
         let ipi = &cpu.ipi;
@@ -187,7 +187,9 @@ fn wait_all(posted: u64, addr: u64, pages: u64) {
         let want = cpu.ipi.sd_req.load(Ordering::Relaxed);
         // A CPU taken offline meanwhile (the suite's `STOP`) is halted with
         // interrupts off and starts again through `ap_entry`'s full flush.
-        while cpu.ipi.sd_ack.load(Ordering::Acquire) != want && cpu.online.load(Ordering::Acquire) {
+        while cpu.ipi.sd_ack.load(Ordering::Acquire) != want
+            && cpu.cpu.online.load(Ordering::Acquire)
+        {
             // Nobody can post to the holder, but a panic elsewhere must
             // still stop it.
             super::ipi::halt_if_stopping();

@@ -78,7 +78,7 @@
 
 use super::*;
 
-/// The per-CPU preemption state (`arch::percpu::PreemptState`): a shorthand
+/// The per-CPU preemption state (`percpu::PreemptState`): a shorthand
 /// so the bodies below read as before.
 macro_rules! state {
     () => {

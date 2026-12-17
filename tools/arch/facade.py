@@ -11,10 +11,10 @@ seam. The `backend` rule only sees the backend's path
 
 The seams are those of docs/arch-abstraction-plan.md section 3.2 that a
 stage has built (A1 to A5, plus the review's `psabi`, plus A6's timer,
-interrupt controller, port I/O, bus, power and boot hand-off). The CPU
-seams of S13 (`smp`, `percpu`, `lapic`'s IPIs, `nmi`, `gdt`) and the Linux
-gate's `linux` are still the backend's modules and count until A7 gives
-them neutral interfaces; they join `ARCH_SEAMS` then.
+interrupt controller, port I/O, bus, power and boot hand-off, plus A7's
+CPUs, `smp`). The x86-64 mechanism behind `smp` (`mp`, `lapic`, `percpu`,
+`nmi`, `gdt`) and the Linux gate's `linux` are the backend's modules and
+count.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ ARCH_SEAMS = frozenset({
     "tls",  # S7 thread pointer
     "psabi",  # S8 the CPU's psABI, shared by the personalities
     "timer",  # A6 the tick and the deadline timer
+    "smp",  # S13 CPUs (A7)
 })
 # The machine's seams: these modules, and the free functions of
 # `platform/mod.rs`'s backend (`init`, `window_poll`, `tick_poll`,
@@ -52,7 +53,7 @@ PLATFORM_SEAMS = frozenset({
 ARCH_MODULES = frozenset({
     "aspace", "cpu", "cpufreq", "event_timer", "exec", "fault", "fault_report",
     "fault_storm", "fpu", "gdt", "gsgate", "idt", "io", "ioapic", "irq", "irq_stubs",
-    "irqchip", "kernel_fault_report", "lapic", "layout", "linux", "msi_stubs", "msr",
+    "irqchip", "kernel_fault_report", "lapic", "layout", "linux", "mp", "msi_stubs", "msr",
     "nmi", "pagewalk", "percpu", "probe", "psabi", "smp", "spurious_fault",
     "string_io", "tick_source", "tick_timer", "time", "timer", "timer_cal", "tls",
     "trap",

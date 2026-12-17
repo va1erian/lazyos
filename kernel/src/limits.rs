@@ -146,7 +146,7 @@ pub const KEYS: [Key; COUNT] = [
     },
     // Every MADT CPU in a `LAZYOS_SMP=1` kernel (its APs run tasks,
     // `docs/smp-plan.md` S8.3c), one otherwise; 64 is the per-CPU table's
-    // capacity (`arch::percpu`).
+    // capacity (`arch::cpu::MAX_CPUS`).
     Key {
         name: "cpu_max",
         min: 1,
@@ -224,7 +224,7 @@ pub fn task_max() -> usize {
     get(Id::TaskMax) as usize
 }
 
-/// CPUs the kernel may bring up (`arch::smp::init` caps the MADT's count
+/// CPUs the kernel may bring up (`arch::smp::start_all` caps the MADT's count
 /// with it). The default is every CPU in a `LAZYOS_SMP=1` kernel, whose APs
 /// run tasks (S8.3c), and 1 otherwise; `LAZYOS_LIMIT_CPU_MAX=N` overrides.
 pub fn cpu_max() -> usize {

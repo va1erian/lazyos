@@ -75,8 +75,8 @@ pub fn boot_space() -> AddressSpace {
 
 /// Usable RAM in bytes, as the memory map reported it.
 static USABLE_RAM: AtomicU64 = AtomicU64::new(0);
-/// What the boot memory map says of the SMP trampoline page
-/// (`arch::smp::TRAMPOLINE_PHYS`), one of the `LOW_PAGE_*` values.
+/// What the boot memory map says of the page starting a CPU needs
+/// (`arch::smp::START_PAGE`), one of the `LOW_PAGE_*` values.
 static LOW_PAGE: AtomicU64 = AtomicU64::new(LOW_PAGE_UNLISTED);
 /// The page is in no region of the map.
 pub const LOW_PAGE_UNLISTED: u64 = 0;
@@ -85,14 +85,14 @@ pub const LOW_PAGE_USABLE: u64 = 1;
 /// Overlaps a region of another kind (the bootloader's, firmware's, ...).
 pub const LOW_PAGE_OTHER: u64 = 2;
 
-/// Classify the trampoline page against the boot memory map. The frame
+/// Classify the CPU start page against the boot memory map. The frame
 /// allocator never hands out anything below `LOWEST_FRAME` (1 MiB), so the
 /// page is the kernel's to write exactly when the map calls it usable RAM.
 fn low_page_kind(regions: impl Iterator<Item = (u64, u64, bool)>) -> u64 {
-    let (start, end) = (
-        crate::arch::smp::TRAMPOLINE_PHYS,
-        crate::arch::smp::TRAMPOLINE_PHYS + PAGE_SIZE,
-    );
+    let Some(start) = crate::arch::smp::START_PAGE else {
+        return LOW_PAGE_UNLISTED;
+    };
+    let end = start + PAGE_SIZE;
     let mut kind = LOW_PAGE_UNLISTED;
     for (from, to, usable) in regions {
         if to <= start || from >= end {
@@ -106,7 +106,7 @@ fn low_page_kind(regions: impl Iterator<Item = (u64, u64, bool)>) -> u64 {
     kind
 }
 
-/// What the boot memory map said of the SMP trampoline page (`LOW_PAGE_*`).
+/// What the boot memory map said of the CPU start page (`LOW_PAGE_*`).
 pub fn trampoline_page_kind() -> u64 {
     LOW_PAGE.load(Ordering::Relaxed)
 }

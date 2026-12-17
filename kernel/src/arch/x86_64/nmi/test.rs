@@ -3,7 +3,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crate::arch::percpu::Cpu;
+use crate::arch::percpu::Area;
 
 /// The real hang report.
 pub const REPORT: u8 = 0;
@@ -34,7 +34,7 @@ pub enum Outcome {
 }
 
 /// Set `cpu`'s mode, and the unmapped address a [`NESTED`] round faults on.
-pub fn arm(cpu: &Cpu, mode: u8, fault_at: u64) {
+pub fn arm(cpu: &Area, mode: u8, fault_at: u64) {
     FAULT_AT.store(fault_at, Ordering::Relaxed);
     OUTCOME.store(Outcome::Pending as u64, Ordering::Relaxed);
     cpu.ipi.nmi_test.store(mode, Ordering::Release);
@@ -51,7 +51,7 @@ pub fn outcome() -> Outcome {
 }
 
 /// The handler's hook: `true` when the test mode handled this NMI.
-pub(super) fn intercept(cpu: &Cpu) -> bool {
+pub(super) fn intercept(cpu: &Area) -> bool {
     match cpu.ipi.nmi_test.load(Ordering::Acquire) {
         QUIET => true,
         NESTED => {

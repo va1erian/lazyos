@@ -79,7 +79,7 @@ class Scope(unittest.TestCase):
     def test_backends_vendor_and_the_lint_are_out_of_scope(self):
         for path in [
             "kernel/src/arch/x86_64/gdt.rs",
-            "kernel/src/arch/x86_64/smp/ipi.rs",
+            "kernel/src/arch/x86_64/mp/ipi.rs",
             "kernel/src/platform/pc/pic.rs",
             "kernel/src/tests/x86_64/gdt.rs",
             "libs/lazyos-sys/src/raw/x86_64.rs",
@@ -119,7 +119,7 @@ class Scope(unittest.TestCase):
         self.assertEqual(facade_rules("use crate::arch::*;"), ["facade"])
         self.assertEqual(facade_rules("use crate::arch::{\n    #[cfg(x)] lapic,\n    irq,\n};"), ["facade"])
         self.assertEqual(
-            facade_rules("use crate::arch::{ #[cfg(any(\n a,\n b\n ))]\n smp, };"), ["facade"]
+            facade_rules("use crate::arch::{ #[cfg(any(\n a,\n b\n ))]\n mp, };"), ["facade"]
         )
         # An opted-out line that opens a group still opens it.
         self.assertEqual(
@@ -176,15 +176,16 @@ class Facade(unittest.TestCase):
     def test_a_use_group_counts_each_backend_item_across_lines(self):
         self.assertEqual(facade_hits("use crate::arch::{event_timer, lapic, time};"), 2)
         self.assertEqual(
-            facade_hits("use crate::arch::{\n    cpu,\n    idt::{self, X},\n    smp,\n};"), 2
+            facade_hits("use crate::arch::{\n    cpu,\n    idt::{self, X},\n    mp,\n};"), 2
         )
         self.assertEqual(facade_hits("use crate::platform::{pic, rtc};"), 2)
         # Nested items are paths inside the module, not modules.
-        self.assertEqual(facade_hits("use crate::arch::{trap::{lapic, smp}};"), 0)
+        self.assertEqual(facade_hits("use crate::arch::{trap::{lapic, mp}};"), 0)
 
     def test_seams_and_other_paths_are_not_hits(self):
         for source in [
             "use crate::arch::{cpu, irq, time};",
+            "use crate::arch::{cpu, smp};",
             "crate::arch::trap::TrapFrame::saved(base);",
             "crate::platform::window_poll();",
             "use core::arch::x86_64::__cpuid;",

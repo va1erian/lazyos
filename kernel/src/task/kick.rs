@@ -6,8 +6,8 @@
 //! preempt here, the task a local preemption put back, a new task) goes to
 //! another CPU instead of waiting for that CPU's next tick: an idle one
 //! first, else the one running the lowest class below the task's. That
-//! CPU's `need_resched` is set and it is sent the kick (`arch::smp::kick`),
-//! whose gate is a preemption point. A CPU already asked is not asked again.
+//! CPU's `need_resched` is set and it is sent the kick (`arch::smp::ipi`
+//! with `Ipi::Preempt`), whose gate is a preemption point. A CPU already asked is not asked again.
 //!
 //! **Placement waits for this CPU's next preemption point.** [`place`] only
 //! remembers the task (a few per CPU); [`flush`] kicks for the ones still
@@ -400,6 +400,6 @@ fn kick(cpu: usize) {
         #[cfg(lazyos_perf)]
         KICKS.fetch_add(1, Ordering::Relaxed);
         area.preempt.need_resched.store(true, Ordering::Relaxed);
-        crate::arch::smp::kick(cpu);
+        crate::arch::smp::ipi(cpu, crate::arch::smp::Ipi::Preempt);
     }
 }

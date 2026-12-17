@@ -104,8 +104,7 @@ pub(super) fn release(aps: &[usize], table: crate::mem::AddressSpace) -> Result<
 
 pub(super) fn acks(aps: &[usize]) -> Vec<u64> {
     aps.iter()
-        .filter_map(|&ap| cpu::area(ap))
-        .map(|cpu| cpu.ipi.sd_ack.load(Ordering::Acquire))
+        .map(|&ap| crate::arch::smp::flushes_served(ap))
         .collect()
 }
 

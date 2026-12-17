@@ -31,7 +31,6 @@
 //! with an `iretq` straight from the IST top, which the outer one no longer
 //! uses. A dropped NMI loses only a second hang report.
 
-use super::layout::PAGE_SIZE;
 use core::arch::global_asm;
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -142,17 +141,7 @@ extern "C" fn nmi_handler(frame: &InterruptStackFrameValue) {
     // A report that fails half-way (it cannot: `RawSerial` never errors)
     // still leaves the lines already printed.
     let _ = report(&mut RawSerial, &at);
-    REPORTS.fetch_add(1, Ordering::Release);
-}
-
-/// Hang reports printed to the end since boot (all CPUs).
-static REPORTS: AtomicU64 = AtomicU64::new(0);
-
-/// Hang reports printed to the end since boot: a CPU that asked another for
-/// one (the entry lock's watchdog) waits for this to move before panicking.
-#[cfg_attr(not(lazyos_smp), allow(dead_code))]
-pub fn reports_done() -> u64 {
-    REPORTS.load(Ordering::Acquire)
+    crate::task::diag::note_report_done();
 }
 
 /// Print the whole report for the context `at` (the NMI's interrupted one).
@@ -182,7 +171,7 @@ pub fn report(out: &mut impl Write, at: &Interrupted) -> fmt::Result {
     }
     crate::task::diag::write_report(out)?;
     if at.cs & 3 == 0 {
-        write_stack(out, crate::task::current(), at.rsp, CPU_STACK_WORDS)?;
+        crate::task::diag::write_stack(out, crate::task::current(), at.rsp, CPU_STACK_WORDS)?;
     }
     writeln!(out, "HANG:END")
 }
@@ -193,28 +182,4 @@ fn write_locks(out: &mut impl Write) -> fmt::Result {
         write!(out, " {name}={}", if held() { "held" } else { "free" })?;
     }
     writeln!(out)
-}
-
-/// Print up to `max` words from `rsp` upward, four per line, stopping at the
-/// end of `rsp`'s page. `rsp` must be a ring-0 stack pointer of a live
-/// context (the NMI's own frame, or one the scheduler saved): its page holds
-/// that stack's newest words, so it is mapped. A page-aligned `rsp` may sit
-/// at the very top of its stack, with nothing mapped above, so it is skipped.
-pub fn write_stack(out: &mut impl Write, slot: usize, rsp: u64, max: usize) -> fmt::Result {
-    if rsp.is_multiple_of(PAGE_SIZE) || !rsp.is_multiple_of(8) {
-        return writeln!(out, "HANG:STACK slot={slot} rsp={rsp:#x} (not dumped)");
-    }
-    let words = (((PAGE_SIZE - rsp % PAGE_SIZE) / 8) as usize).min(max);
-    for line in (0..words).step_by(4) {
-        let base = rsp + line as u64 * 8;
-        write!(out, "HANG:STACK slot={slot} {base:#x}:")?;
-        for index in line..(line + 4).min(words) {
-            // SAFETY: `index < words` keeps the read inside `rsp`'s page,
-            // which the contract above guarantees is mapped stack memory.
-            let word = unsafe { core::ptr::read_volatile((rsp + index as u64 * 8) as *const u64) };
-            write!(out, " {word:#018x}")?;
-        }
-        writeln!(out)?;
-    }
-    Ok(())
 }

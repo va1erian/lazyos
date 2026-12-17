@@ -1,4 +1,4 @@
-//! The APs schedule (docs/smp-plan.md S8.3c; `arch::smp::sched`,
+//! The APs schedule (docs/smp-plan.md S8.3c; `arch::mp::sched`,
 //! `task::kick`, `task::idle::start_ap`).
 //!
 //! Correctness: kernel threads run on the APs; a wake the boot CPU will not
