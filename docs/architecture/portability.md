@@ -1354,7 +1354,9 @@ suite running on it in Node.
     192 MiB, a 4 MiB framebuffer, a 256 MiB heap, then 512 MiB of frames.
     The kernel half is a fixed view of it: `KERNEL_BASE`'s low 32 bits
     are 0, so `phys_view`'s cast of `KERNEL_BASE + p` lands on offset
-    `p`, and `mem::map_kernel_range` asks the new
+    `p` for any `p` below 4 GiB (one at or past it would wrap onto low
+    memory; every caller today passes a frame the kernel allocated, and a
+    bound in the backend is left for WA2), and `mem::map_kernel_range` asks the new
     `aspace::KERNEL_FIXED`/`fixed_kernel_pages` seam instead of mapping
     (false and inert on x86-64 and null). The heap's base and span moved
     from `mem::heap` to `arch::layout` for it.
