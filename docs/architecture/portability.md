@@ -1034,7 +1034,8 @@ after it changes alignment padding only (10 functions, `int3` runs).
   in `mmio`, `acpi_sleep` and `lapic::init`; `kernel_phys` keeps
   `VirtAddr::new`'s assertion). `mem::init` checks the offset once instead,
   and more strictly: it must lie in the kernel half (`KERNEL_BASE` and
-  up, which on x86-64 is canonical), as `phys_view` already required.
+  up, which on x86-64 is canonical), as `phys_view` already required of every address it
+  hands out.
 - **The target check.** `python tools/arch/check_targets.py` (CI job
   `arch-targets`) runs `cargo check -Zbuild-std=core,alloc` of the kernel
   (default and `LAZYOS_SMP=1`) and of `lazyos-sys` for
