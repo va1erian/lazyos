@@ -14,7 +14,7 @@ syscall shim.
 | `kernel/src/process/linux/` | Linux ELF loader + syscall dispatch, futex, clone (split by syscall family; see its `mod.rs` doc comment) |
 | `kernel/src/process/linux/abi/` | The CPU's Linux ABI behind a facade (S8): for x86-64 the syscall number table and names, `struct stat`, `epoll_event`, the signal frame, `arch_prctl`, `/proc/cpuinfo` and the machine name ([portability.md](portability.md)) |
 | `kernel/src/ipc/pipe.rs` | Pipes (`pipe`/`pipe2`) and `AF_UNIX` socket pairs |
-| `kernel/src/arch/x86_64/linux.rs` | `syscall`/`sysret` entry (see [arch.md](arch.md)) |
+| `kernel/src/arch/x86_64/trap/syscall/` | `syscall`/`sysret` entry (see [arch.md](arch.md)) |
 | `kernel/src/task/signal.rs` | `SIGCHLD`, group termination (see [wait-signals.md](wait-signals.md)) |
 
 **Identity model** (`task/process.rs`, issue #59)

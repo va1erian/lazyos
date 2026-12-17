@@ -133,7 +133,7 @@ ISR that performs context switches.
    `cpu_ticks`, expires due deadlines from the timer queue, sweeps signals (`signal::sweep`, handler
    frames only through the installed table), then picks the next task.
 3. On a real switch: `mem::switch_to(aspace)`, sets TSS `RSP0` and
-   `arch::linux::KERNEL_STACK`, restores `IA32_FS_BASE`, then delivers the
+   the `syscall` entry's stack (`exec::set_kernel_stack`), restores `IA32_FS_BASE`, then delivers the
    resumed task's pending handler signals through its now-installed table
    (`signal::deliver_on_resume`, #375; if that ends the task, another is
    picked) and returns the new `rsp`; `timer_isr` pops the frame and
@@ -336,7 +336,7 @@ a stub and its consumers together. Each stub's source comment points here.
 | `page_fault_isr` | `arch/x86_64/idt.rs` | IDT 14 |
 | `divide_error_isr`, `invalid_opcode_isr`, `general_protection_isr` | `arch/x86_64/idt.rs` (`exception_isr`) | IDT 0, 6, 13 |
 | `syscall_isr` | `arch/x86_64/trap/native.rs` | IDT 0x80 (DPL 3) |
-| `linux_syscall_entry` | `arch/x86_64/linux.rs` | `syscall` instruction |
+| `linux_syscall_entry` | `arch/x86_64/trap/syscall/entry.rs` | `syscall` instruction |
 
 **Saved frame (scheduler gates and exception stubs).** The stub pushes the
 CPU's frame first and then 15 GPRs, so from the saved `rsp` upward the qwords
@@ -372,20 +372,23 @@ not switch tasks itself.
 
 **`linux_syscall_entry`** is not an interrupt: `syscall` leaves `rcx` = user
 RIP and `r11` = user RFLAGS and does not change `rsp`. The stub saves the
-user context to `USER_CONTEXT`, saves the user `rsp` in `SAVED_USER_RSP`, and
-moves to the task's kernel stack (`KERNEL_STACK`, the stack top). It then
+user `rsp` in the per-CPU `saved_user_rsp` and moves to the task's kernel
+stack (the per-CPU `syscall.stack`, the stack top). It then
 pushes 18 qwords (`ENTRY_PUSHED_QWORDS`: user RSP, RFLAGS, RIP, 12
 registers, then three zeroed "full return" slots) plus `ENTRY_CALL_PAD`, so
 `rsp` is 16-aligned at `call linux_dispatch`, with the seventh argument
 (Linux `r9`) at `[rsp]`. The exit is `sysretq`, which makes `rcx` and `r11`
-the resume RIP and RFLAGS; `arch::linux::set_syscall_context(&ctx)` (a
+the resume RIP and RFLAGS; `arch::trap::syscall::set_context(&ctx)` (a
 signal handler's entry, or `rt_sigreturn`, whose interrupted code owns both
 registers) rewrites the frame, fills the full-return slots and makes the stub
 reload every register from the frame and leave through `iretq` instead;
-`syscall_context(rax)` reads the frame back as a `UserContext`, and
-`set_user_entry(pc, sp)` points it at a fresh `execve` image. The frame
-layout is the private `SyscallFrame` in `arch/x86_64/linux_frame.rs`, its size
-asserted against `ENTRY_PUSHED_QWORDS`.
+`context(rax)` reads the frame back as a `UserContext` (signal delivery,
+`clone` and `fork`), `user_sp()` its user stack pointer (`rt_sigreturn`),
+and `set_entry(pc, sp)` points it at a fresh `execve` image. The frame
+layout is the private `SyscallFrame` in `arch/x86_64/trap/syscall/mod.rs`,
+its size asserted against `ENTRY_PUSHED_QWORDS`. The frame is the only copy
+of the user registers: until A7 the stub also wrote 15 of them to a
+per-CPU `EntrySnapshot`, which `clone` read.
 `lazyos_entry_probe` runs the same `entry_body!` macro in tests so a change
 to the push count is caught by `ENTRY_PUSHED_QWORDS`' test. The call is to
 `linux_dispatch_gate`, which takes the entry lock before `linux_dispatch`.
@@ -421,7 +424,8 @@ picked a slot and before the stub pops its frame), in this order:
    by every PML4, user pages are not.
 3. If the task has a kernel stack: TSS `RSP0` (`gdt::set_kernel_stack`, where
    the CPU lands on the next ring 3 to ring 0 trap) and
-   `arch::linux::KERNEL_STACK` (where `linux_syscall_entry` switches to) are
+   the per-CPU `syscall.stack` (where `linux_syscall_entry` switches to;
+   both through `exec::set_kernel_stack`) are
    both set to its `kstack_top`. They must always move together; a task entered
    with one stale would trap onto another task's stack.
 4. `IA32_FS_BASE` and the FPU state are restored (`fpu::save`/`restore`: `XSAVE`/`XRSTOR` of x87, SSE and AVX state into the slot's 832-byte area, `FXSAVE` on a CPU without AVX; [arch.md](arch.md)).

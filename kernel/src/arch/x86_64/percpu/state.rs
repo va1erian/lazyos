@@ -33,7 +33,7 @@ pub struct IpiState {
     /// The TSC offset the coherence gate measured for this CPU when it was
     /// accepted (cycles; logged with its `online` line).
     pub tsc_skew: AtomicU64,
-    /// Shootdown request (`arch::smp::shootdown`): the first virtual address
+    /// Shootdown request (`arch::mp`'s `shootdown`): the first virtual address
     /// and the page count to invalidate (0 and 0 = everything; a long range
     /// flushes everything), valid while `sd_req != sd_ack`.
     pub sd_addr: AtomicU64,
@@ -48,7 +48,7 @@ pub struct IpiState {
     pub stopped: AtomicBool,
     /// NMIs this CPU's handler ran (`arch::nmi`).
     pub nmis: AtomicU64,
-    /// The TSC coherence exchange (`arch::smp::tscsync`): the step counter
+    /// The TSC coherence exchange (`arch::mp`'s `tscsync`): the step counter
     /// both sides wait on, the AP's two reads and the BSP's, and whether the
     /// AP has reached its half.
     pub sy_state: AtomicU64,

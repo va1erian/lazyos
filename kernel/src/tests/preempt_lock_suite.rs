@@ -1,5 +1,6 @@
 //! Locks shared with non-preemptible code must never be held preemptibly
-//! (issue #382), and the NMI hang report that diagnosed it.
+//! (issue #382), and the NMI hang report that diagnosed it (its cases are
+//! the x86 handler's, in `tests/x86_64/nmi_report.rs`, run from this table).
 //!
 //! The desktop boot hung when a timer tick preempted the kernel mux in the
 //! middle of a full-screen blit: the mux held the console lock with
@@ -16,7 +17,6 @@
 //! `task::poll_until`, which masks interrupts again after every nap.
 
 use super::*;
-use crate::arch::nmi::{self, Interrupted};
 use crate::task::harness;
 
 /// Real timer ticks the soak runs through (one second at 100 Hz).
@@ -209,80 +209,6 @@ pub fn soak_poll_until_under_ticks() -> Result<(), String> {
     Ok(())
 }
 
-/// A `fmt::Write` sink into a heap string (tests only; the real report
-/// writes to the UART).
-struct Capture(String);
-
-impl core::fmt::Write for Capture {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        self.0.push_str(s);
-        Ok(())
-    }
-}
-
-/// A report over a ring-0 context on this stack: every section present, the
-/// lock line parseable, the kernel task listed, stack words dumped.
-pub fn nmi_report_is_complete() -> Result<(), String> {
-    kernel_task_only();
-    let probe = 0u64;
-    let at = Interrupted {
-        rip: nmi_report_is_complete as *const () as u64,
-        cs: 0x8,
-        rflags: 0x2,
-        rsp: core::ptr::addr_of!(probe) as u64 & !7,
-    };
-    let mut out = Capture(String::new());
-    check!(nmi::report(&mut out, &at).is_ok(), "report failed");
-    let text = out.0;
-    for needle in [
-        "HANG:BEGIN reason=nmi",
-        "HANG:CPU rip=",
-        " if=0 ",
-        "HANG:LOCKS tasks=free heap=free console=free serial=free signals=free vfs=free",
-        "HANG:LASTTICK",
-        "HANG:TASK slot=0 name=",
-        "HANG:END",
-    ] {
-        check!(text.contains(needle), "report lacks {needle:?}:\n{text}");
-    }
-    let stack_lines = text.lines().filter(|l| l.starts_with("HANG:STACK")).count();
-    check!(stack_lines >= 1, "no stack words dumped:\n{text}");
-    Ok(())
-}
-
-/// Soak: many reports in a row leave the heap exactly as it was (the NMI
-/// path must never allocate) and never leave a lock held.
-pub fn soak_nmi_report_is_allocation_free() -> Result<(), String> {
-    kernel_task_only();
-    let at = Interrupted {
-        rip: 0,
-        cs: 0x2b,
-        rflags: 0x202,
-        rsp: 0,
-    };
-    // A fixed sink, so the only possible heap traffic is the report's own.
-    struct Sink(usize);
-    impl core::fmt::Write for Sink {
-        fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            self.0 += s.len();
-            Ok(())
-        }
-    }
-    let mut sink = Sink(0);
-    let _ = crate::mem::heap_harness::take();
-    for _ in 0..2_000 {
-        check!(nmi::report(&mut sink, &at).is_ok(), "report failed");
-    }
-    let (sections, _) = crate::mem::heap_harness::take();
-    check!(sections == 0, "2000 reports took {sections} heap sections");
-    check!(sink.0 > 2_000 * 64, "reports were empty ({} bytes)", sink.0);
-    check!(
-        !crate::mem::heap_locked() && !task::diag::table_locked(),
-        "a report left a lock held"
-    );
-    Ok(())
-}
-
 pub(super) const CASES: &[(&str, Test)] = &[
     (
         "preempt_console_lock_masks_interrupts",
@@ -304,9 +230,16 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "preempt_soak_poll_until_under_ticks",
         soak_poll_until_under_ticks,
     ),
-    ("preempt_nmi_report_is_complete", nmi_report_is_complete),
+    // The x86 NMI handler's report (`tests::x86::nmi_report`), run here
+    // in the suite's order.
+    #[cfg(target_arch = "x86_64")]
+    (
+        "preempt_nmi_report_is_complete",
+        x86::nmi_report::nmi_report_is_complete,
+    ),
+    #[cfg(target_arch = "x86_64")]
     (
         "preempt_soak_nmi_report_is_allocation_free",
-        soak_nmi_report_is_allocation_free,
+        x86::nmi_report::soak_nmi_report_is_allocation_free,
     ),
 ];

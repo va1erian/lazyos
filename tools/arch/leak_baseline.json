@@ -58,7 +58,6 @@
  "kernel/src/tests/messenger_suite/sender_id.rs": 1,
  "kernel/src/tests/mod.rs": 2,
  "kernel/src/tests/nvme_suite.rs": 2,
- "kernel/src/tests/preempt_lock_suite.rs": 1,
  "kernel/src/tests/registry_suite/mod.rs": 1,
  "kernel/src/tests/signal_suite/hardening.rs": 8,
  "kernel/src/tests/smp_space_suite.rs": 7,

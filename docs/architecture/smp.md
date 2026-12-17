@@ -20,9 +20,22 @@ marks").
 
 ## Bring-up
 
-`arch::smp::init` (after `arch::init`) decides the CPU count — the MADT's
+Two modules, since A7. `arch::smp` is the seam (S13 of
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md)): what neutral
+code may ask about and of the CPUs, `count()`, `start_all()`,
+`schedule_all()`, `stop_others()`, `ipi(cpu, Ipi::{Preempt, Report})` and
+`serve_pending()`, the same shape on an arm64 board (PSCI, GIC SGIs) or a
+single-CPU host (1, nothing to start, nothing to send). `arch::mp` is the
+x86-64 mechanism behind it and only the backend names it: the MADT walk,
+INIT-SIPI and the trampoline, the TSC gates, the shootdown mailboxes and
+the IPI vectors (`arch/x86_64/mp/`). The TLB shootdown is not an `smp`
+call: neutral code flushes through the address space
+(`mem::tlb`, `arch::aspace::flush(space, span, targets)`), and the x86
+backend posts the shootdown to `mp` itself.
+
+`arch::smp::start_all` (after `arch::init`) decides the CPU count — the MADT's
 enabled processors, capped by `smp.cpus=` in `lazyos.cfg`, `limit.cpu_max` and
-`percpu::MAX_CPUS` (64) — and refuses, staying single-CPU with a `HW:SMP:CPUS=1
+`arch::cpu::MAX_CPUS` (64) — and refuses, staying single-CPU with a `HW:SMP:CPUS=1
 (reason)` line, when: there is no usable MADT, the TSC is not calibrated, the
 TSC is not invariant (`HW:SMP:TSC:NONINV`; `smp.tsc=force` overrides it in
 test kernels only, because QEMU TCG refuses `invtsc`), the trampoline page
@@ -50,7 +63,7 @@ online changed its tables before that flush.
 
 ### The trampoline page (physical `0x8000`)
 
-`arch/x86_64/smp/trampoline.rs` is a position-independent real → protected → long mode
+`arch/x86_64/mp/trampoline.rs` is a position-independent real → protected → long mode
 blob assembled with `global_asm!`; the BSP copies it to `0x8000` and patches
 the few absolute values (GDT base, the two `retf` targets). The frame
 allocator never hands out anything below 1 MiB, so nothing competes for the
@@ -98,9 +111,8 @@ remote waker hold one at the same time. Every member is an atomic or an
 `UnsafeCell` (same layout, so the asm's `gs:` offsets and the
 `percpu_entry_asm_offsets_match_the_layout` pin are unchanged); the
 non-atomic ones have one accessor each that states who may touch them:
-`set_rsp0` (the TSS, its own CPU), `user_context`/`set_user_context` (by
-value, its own CPU), `gdt::init_cpu` (TSS and GDT, before the CPU runs on
-them). The stacks are cells too, reached only by their top addresses.
+`set_rsp0` (the TSS, its own CPU), `gdt::init_cpu` (TSS and GDT, before
+the CPU runs on them). The stacks are cells too, reached only by their top addresses.
 
 ### TSC gates
 
@@ -109,7 +121,7 @@ TCG-based test):
 
 1. **Invariance** (`CPUID.8000_0007H:EDX[8]`), reported and required for
    wall-clock sanity.
-2. **Coherence** (`arch/x86_64/smp/tscsync.rs`), required always. Before an AP may go
+2. **Coherence** (`arch/x86_64/mp/tscsync.rs`), required always. Before an AP may go
    online, AP and BSP exchange 32 rounds of `t1 (AP) → tb (BSP) → t2 (AP)`.
    For coherent clocks `t1 <= tb <= t2`; each round's violation is a lower
    bound on the offset (short by that round's hand-off latency), so the
@@ -232,7 +244,7 @@ unfaulted, after its other owner writes or frees it — so it shoots down before
 it releases the frame. (The first draft of the plan exempted all fault paths;
 `smp_tlb_cow_copy_reaches_remote_tlbs` is the case that found the difference.)
 
-Sender rules (`arch/x86_64/smp/shootdown.rs`). Any CPU may send, from any context
+Sender rules (`arch/x86_64/mp/shootdown.rs`). Any CPU may send, from any context
 but an NMI. A sender takes the machine's **sender lock** (a ticket lock, so
 turns are first come, first served) with interrupts off, posts the range to
 every other online CPU, rings each doorbell, and waits for every ack (one
@@ -508,10 +520,10 @@ differ (GS between two `swapgs`, so the per-CPU base survives). The
 selectors were never kept per task: on one CPU they stayed in the register
 file, one task seeing another's; once a task moved, `gs_suite`'s hostile
 program read a different `%gs` back. A fork or thread starts with its
-creator's. The Linux entry's per-CPU `user_context` is read only before a
-syscall's first park (`clone`, `fork`), and every return path reads the
-task's own kernel stack, so a syscall that parks on one CPU and resumes on
-another returns correctly. Code that looks at *another* task's saved frame
+creator's. `clone` and `fork` read the creator's registers from its own
+kernel stack (`arch::trap::syscall::context`, since A7; there was a
+per-CPU copy before), and so does every return path, so a syscall that
+parks on one CPU and resumes on another returns correctly. Code that looks at *another* task's saved frame
 skips one running elsewhere (stale): the signal sweep, a group stop (it
 stops at its boundary, its CPU kicked), a group kill (its own CPU's sweep
 ends it), the stuck sampler, the kill watchdog's report.
@@ -586,7 +598,7 @@ boot): with no AP online it does nothing, exactly as on a single-CPU machine.
 shootdown IPI round trips, a 20000-round shootdown soak, idempotence, `STOP`
 plus restart, the clock-skew refusal (a deliberate 1 ms offset), the TLB
 cases (`tests/smp_tlb_suite.rs`, `smp_space_suite.rs`) and the robustness
-cases (`smp_ipi_suite.rs`): the BSP and two APs sending shootdowns at once
+cases (`tests/x86_64/smp_ipi_suite.rs`): the BSP and two APs sending shootdowns at once
 (3000 rounds each, 200000 with `--soak`; every ack counted), nested NMIs
 dropped (300 rounds, 20000 with `--soak`), an NMI to every AP, an NMI storm
 during an AP's start (from the trampoline's `lidt` on: the instruction before
