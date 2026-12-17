@@ -87,6 +87,22 @@ jobs:
       - run: python tools/sync/check_polls.py --ratchet
       - run: python tools/sync/test_check_polls.py
 
+  arch-targets:
+    # Stage A9 (docs/arch-abstraction-plan.md): the neutral kernel and
+    # lazyos-sys type-check for CPUs with no backend yet (aarch64, wasm32),
+    # where the kernel builds the `null` backend, which finds the x86-64
+    # items the leak lint cannot see. `-Zbuild-std` needs only the `rust-src`
+    # component rust-toolchain.toml installs.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-cache
+        with:
+          key: archcheck
+          workspaces: ". -> target/archcheck"
+      - run: python tools/arch/test_check_targets.py
+      - run: python tools/arch/check_targets.py
+
   fhs:
     # Well-known paths come from libs/fhs, never string literals (F0).
     runs-on: ubuntu-latest
