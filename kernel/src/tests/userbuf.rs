@@ -10,9 +10,13 @@ use crate::mem::AddressSpace;
 use crate::tests::*;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+/// Which of [`UserBuf`]'s slots a live buffer holds, one bit each.
+static TAKEN: AtomicU64 = AtomicU64::new(0);
+
 /// A scratch user buffer of whole pages, zeroed, unmapped on drop.
 pub(crate) struct UserBuf {
     table: AddressSpace,
+    slot: u64,
     base: u64,
     end: u64,
     len: usize,
@@ -24,28 +28,60 @@ impl UserBuf {
     const AREA: u64 = 0x3000_0000;
     /// Bytes one buffer's slot spans; a buffer is at most this long.
     const SLOT: u64 = 0x10_0000;
-    /// Slots before the area wraps (a case holds a few at a time).
+    /// Slots, one bit each of [`TAKEN`].
     const SLOTS: u64 = 64;
 
     /// `len` bytes (at least one page) of fresh user memory in the space this
     /// CPU runs.
     pub(crate) fn new(len: usize) -> Result<UserBuf, String> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         let span = mem::layout::page_up(len.max(1) as u64).ok_or("no such length")?;
         check!(
             span <= Self::SLOT,
             "a {len}-byte user buffer is past a slot"
         );
-        let slot = NEXT.fetch_add(1, Ordering::Relaxed) % Self::SLOTS;
+        let slot = Self::claim()?;
         let base = Self::AREA + slot * Self::SLOT;
         let table = mem::active_space();
-        process::map_range(table, base, base + span).map_err(to_string)?;
+        if let Err(error) = process::map_range(table, base, base + span) {
+            // Pages mapped before the failure have no VMA yet.
+            mem::unmap_range(table, base, base + span);
+            Self::release(slot);
+            return Err(error.into());
+        }
         Ok(UserBuf {
             table,
+            slot,
             base,
             end: base + span,
             len,
         })
+    }
+
+    /// A free slot, now taken.
+    fn claim() -> Result<u64, String> {
+        let mut taken = TAKEN.load(Ordering::Relaxed);
+        loop {
+            let slot = u64::from((!taken).trailing_zeros());
+            check!(
+                slot < Self::SLOTS,
+                "all {} user buffers are live",
+                Self::SLOTS
+            );
+            match TAKEN.compare_exchange(
+                taken,
+                taken | 1 << slot,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Ok(slot),
+                Err(now) => taken = now,
+            }
+        }
+    }
+
+    /// Give `slot` back.
+    fn release(slot: u64) {
+        TAKEN.fetch_and(!(1 << slot), Ordering::AcqRel);
     }
 
     /// A buffer holding `bytes`.
@@ -97,5 +133,6 @@ impl Drop for UserBuf {
     fn drop(&mut self) {
         mem::vma::remove(self.table, self.base, self.end);
         mem::unmap_range(self.table, self.base, self.end);
+        Self::release(self.slot);
     }
 }

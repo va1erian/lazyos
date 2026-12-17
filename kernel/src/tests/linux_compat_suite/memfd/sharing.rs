@@ -54,7 +54,7 @@ pub fn memfd_shared_between_spaces() -> Result<(), String> {
     );
     check!(refs(frame) == 3, "frame references: {}", refs(frame));
     check!(
-        a.entry(va)?.kind == LeafKind::Shared && a.entry(va)?.kind != LeafKind::Cow,
+        a.entry(va)?.kind == LeafKind::Shared,
         "A's entry is not a shared leaf: {:?}",
         a.entry(va)?
     );
@@ -184,7 +184,6 @@ pub fn memfd_shared_survives_fork() -> Result<(), String> {
         let (parent_entry, child_entry) = (a.entry(va)?, child.entry(va)?);
         check!(
             parent_entry.kind != LeafKind::Cow
-                && child_entry.kind != LeafKind::Cow
                 && parent_entry.prot.write
                 && child_entry.prot.write
                 && child_entry.kind == LeafKind::Shared,

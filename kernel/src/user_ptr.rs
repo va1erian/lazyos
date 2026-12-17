@@ -93,8 +93,6 @@ pod!(u8, u16, u32, u64, i32, i64);
 static TRUST_KERNEL_POINTERS: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(true);
 
-/// Test-harness switch: `true` skips validation (kernel buffers pass as user
-/// pointers), `false` enforces it. Returns the previous setting.
 /// Accesses the trusted mode let through at a kernel address since the
 /// last [`take_trusted_uses`].
 #[cfg(lazyos_tests)]
@@ -110,6 +108,8 @@ pub fn take_trusted_uses() -> usize {
     TRUSTED_USES.swap(0, core::sync::atomic::Ordering::Relaxed)
 }
 
+/// Test-harness switch: `true` skips validation (kernel buffers pass as user
+/// pointers), `false` enforces it. Returns the previous setting.
 #[cfg(lazyos_tests)]
 pub fn set_trust_kernel_pointers(trust: bool) -> bool {
     TRUST_KERNEL_POINTERS.swap(trust, core::sync::atomic::Ordering::Relaxed)

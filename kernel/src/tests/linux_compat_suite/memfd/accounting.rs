@@ -26,7 +26,7 @@ pub fn memfd_mprotect_mremap_madvise() -> Result<(), String> {
     );
     let entry = a.entry(BASE)?;
     check!(
-        !entry.prot.write && entry.kind == LeafKind::Shared && entry.kind != LeafKind::Cow,
+        !entry.prot.write && entry.kind == LeafKind::Shared,
         "read-only shared entry {entry:?}"
     );
     check!(

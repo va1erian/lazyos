@@ -147,7 +147,7 @@ fn shared_mapping_on(dir: &str) -> Result<(), String> {
     let entry = a.entry(BASE).ok_or("unmapped")?;
     // A read maps a shared page read-only; the first store makes it writable.
     check!(
-        entry.kind == LeafKind::Shared && !entry.prot.write && entry.kind != LeafKind::Cow,
+        entry.kind == LeafKind::Shared && !entry.prot.write,
         "not a read-only shared leaf after a read: {entry:?}"
     );
     check!(
