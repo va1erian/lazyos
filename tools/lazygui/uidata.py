@@ -24,6 +24,7 @@ def advanced_cfg(ui) -> dict:
         "memory": ui.v["memory"].get().strip(),
         "smp": ui.v["smp"].get().strip(),
         "smp_kernel": ui.v["smp_kernel"].get(),
+        "arch": ui.v["arch"].get().strip(),
         "limits": ui.v["limits"].get().strip(),
         "display_mode": ui.v["display_mode"].get().strip(),
         "display_max": ui.v["display_max"].get().strip(),

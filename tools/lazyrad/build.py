@@ -2,7 +2,7 @@
 """Build the `lazyrad` runtime for LazyOS.
 
 `lazyrad-os/` is a standalone Rust workspace (bins `lrplay` and `lazyrad`) built
-for ``x86_64-unknown-linux-musl`` (static, ``std``): it is *not* part of the OS
+for the target table's Linux triple (static musl, ``std``): it is *not* part of the OS
 workspace. The two ELFs are the contents of the core package ``os.lazy.lazyrad``
 (``xui-app/packages/lazyrad``, ``bin/lazyrad.elf`` + ``bin/lrplay.elf``, the
 player beside the IDE): after a full build this script repackages the core
@@ -49,7 +49,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 from outfile import copy_if_changed  # noqa: E402
 APP = ROOT / "lazyrad-os"
 MANIFEST = APP / "Cargo.toml"
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 OUT_DIR = ROOT / "target" / "lazyrad"
 # bin name -> 8.3 on-disk name (the kernel's FAT reader resolves short names).
 BINS = {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Linux-ABI conformance fixtures.
 
-Fixtures are ordinary Rust programs built for `x86_64-unknown-linux-musl`
+Fixtures are ordinary Rust programs built for the target table's Linux triple
 (static). They are *not* part of the OS build. If the musl target/toolchain is
 unavailable the script reports what it could build and exits 0 — the bench then
 marks those fixtures "unavailable" rather than failing CI on tooling.
@@ -22,7 +22,9 @@ import busybox
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 FIXTURES = ROOT / "tools" / "abi" / "fixtures"
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 OUT_DIR = ROOT / "target" / "abi" / "fixtures"
 NAMES = [
     "hello",

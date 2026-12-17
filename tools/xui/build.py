@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the xui app for LazyOS (issue #114).
 
-The app is an ordinary Rust program built for ``x86_64-unknown-linux-musl``
+The app is an ordinary Rust program built for the target table's Linux triple
 (static): it is *not* part of the OS workspace. It is embedded in the disk
 image by the root ``build.rs`` when ``LAZYOS_XUI_APP`` points at one of the
 outputs, and booted by the kernel with ``LAZYOS_XUID=1``.
@@ -59,7 +59,9 @@ from outfile import copy_if_changed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 APP = ROOT / "xui-app"
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 OUT_DIR = ROOT / "target" / "xui"
 # Mail has its own cargo target directory: its zig-linked build uses a
 # different RUSTFLAGS environment, which would otherwise invalidate (and

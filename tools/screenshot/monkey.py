@@ -473,7 +473,7 @@ def main() -> int:
     p.add_argument("--shot-every", type=float, default=15.0, help="seconds between shot_latest.png")
     p.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
     p.add_argument("--memory", default=DEFAULT_MEMORY, help="guest RAM (default: %(default)s)")
-    p.add_argument("--qemu", help="path to qemu-system-x86_64")
+    p.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     p.add_argument("--extra-arg", action="append", default=[], metavar="ARG")
     p.add_argument("--out", default="shots/monkey")
     monkey_accounts.add_arguments(p)

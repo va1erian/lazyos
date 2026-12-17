@@ -84,8 +84,7 @@ fn run() -> Result<Outcome, String> {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match run() {
         Ok(Outcome::Found(n)) if n > 0 => {
             trace::print!(trace::Channel::Nslookup, "PASS addresses={n}");

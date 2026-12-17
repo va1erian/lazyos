@@ -64,6 +64,8 @@ mod rustc_embed;
 mod samples_embed;
 #[path = "build_support/srb2kart_embed.rs"]
 mod srb2kart_embed;
+#[path = "build_support/target.rs"]
+mod target;
 #[path = "build_support/tls_embed.rs"]
 mod tls_embed;
 #[path = "build_support/ui_probe_embed.rs"]
@@ -86,6 +88,8 @@ mod xui_embed;
 use os_image::Sink;
 
 fn main() {
+    // `LAZYOS_ARCH` picks the target table's row; one without a kernel backend stops here.
+    target::selected();
     let mut clock = std::time::Instant::now();
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
@@ -150,30 +154,24 @@ fn main() {
     // The generated sample files (text, the Docs test document); the binary
     // samples are assets (below).
     produced!(files, samples_embed::embed);
-    // The ring-3 demo window. The system shell is BusyBox `sh` (issue #254),
-    // embedded separately below.
-    let hello =
-        std::env::var_os("CARGO_BIN_FILE_USER_hello").expect("user hello artifact not found");
-    files.add_file(fhs::bin::HELLO, PathBuf::from(hello));
-    // Deliberate ring-3 faults (issue #7): `faultprobe null|kernel|priv|div|ud`.
-    let faultprobe = std::env::var_os("CARGO_BIN_FILE_USER_faultprobe")
-        .expect("user faultprobe artifact not found");
-    files.add_file(fhs::bin::FAULTPROBE, PathBuf::from(faultprobe));
-    // The cross-process Messenger benchmark (docs/performance-plan.md P6):
-    // `tools/perf/run.py` has the kernel start it; any shell can run it too.
-    let msgbench =
-        std::env::var_os("CARGO_BIN_FILE_USER_msgbench").expect("user msgbench artifact not found");
-    files.add_file(fhs::bin::MSGBENCH, PathBuf::from(msgbench));
-    // The fabric observability tool (issue #70); boot it with
-    // `LAZYOS_MESSENGERCTL=1`. Every program goes to its `fhs::bin` path, which
-    // its spawners use byte for byte (ext2 is case-sensitive).
-    let messengerctl = std::env::var_os("CARGO_BIN_FILE_USER_messengerctl")
-        .expect("user messengerctl artifact not found");
-    files.add_file(fhs::bin::MESSENGERCTL, PathBuf::from(messengerctl));
-    // The registry daemon (issue #89), started by `LAZYOS_MESSENGERD=1`.
-    let messengerd = std::env::var_os("CARGO_BIN_FILE_USER_messengerd")
-        .expect("user messengerd artifact not found");
-    files.add_file(fhs::bin::MESSENGERD, PathBuf::from(messengerd));
+    // Every program goes to its `fhs::bin` path, which its spawners use byte
+    // for byte (ext2 is case-sensitive). The ring-3 demo window (the system
+    // shell is BusyBox `sh`, issue #254, embedded below); deliberate ring-3
+    // faults (issue #7: `faultprobe null|kernel|priv|div|ud`); the
+    // cross-process Messenger benchmark (docs/performance-plan.md P6, which
+    // `tools/perf/run.py` has the kernel start); the fabric observability tool
+    // (issue #70, `LAZYOS_MESSENGERCTL=1`); the registry daemon (issue #89).
+    for (name, path) in [
+        ("hello", fhs::bin::HELLO),
+        ("faultprobe", fhs::bin::FAULTPROBE),
+        ("msgbench", fhs::bin::MSGBENCH),
+        ("messengerctl", fhs::bin::MESSENGERCTL),
+        ("messengerd", fhs::bin::MESSENGERD),
+    ] {
+        let elf = std::env::var_os(format!("CARGO_BIN_FILE_USER_{name}"))
+            .unwrap_or_else(|| panic!("user {name} artifact not found"));
+        files.add_file(path, PathBuf::from(elf));
+    }
 
     // Desktop profile (issue #217): one `LAZYOS_DESKTOP=1` switch that expands
     // to the desktop recipe — a services session (`LAZYOS_SERVICES`), the

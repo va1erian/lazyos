@@ -10,7 +10,7 @@
 use super::{fill_sentinel, Expected};
 use crate::arch::cpu;
 use crate::arch::fpu::{self, FpState};
-use crate::arch::trap::UserContext;
+use crate::arch::trap::{UserContext, UserRegisters};
 use crate::task::signal::{self, SigInfo};
 use crate::tests::signal_suite::fresh;
 use crate::tests::*;
@@ -41,7 +41,7 @@ const RESTORER: u64 = 0x0040_3000;
 /// A register set with a different value in every register.
 fn registers(top: u64, seed: u64) -> UserContext {
     let r = |n: u64| seed.wrapping_mul(0x0101_0101_0101_0101) ^ (n << 56) ^ n;
-    UserContext {
+    UserContext::from_abi_registers(&UserRegisters {
         r15: r(15),
         r14: r(14),
         r13: r(13),
@@ -60,7 +60,7 @@ fn registers(top: u64, seed: u64) -> UserContext {
         rip: 0x0040_1000 + seed,
         rsp: top - 0x40,
         rflags: 0x246,
-    }
+    })
 }
 
 /// A fixed FP image: every word of the state the CPU saves is distinct.
@@ -108,6 +108,7 @@ fn expected(
     want.u32(frame + 32, 0); // uc_stack.ss_flags (its padding is not written)
     want.u64(frame + 40, 0); // uc_stack.ss_size
     let mc = frame + MCONTEXT;
+    let regs = regs.abi_registers();
     let gp = [
         regs.r8,
         regs.r9,

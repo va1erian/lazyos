@@ -74,8 +74,7 @@ fn parse_args() -> Mode {
     mode
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let outcome = match parse_args() {
         Mode::Show => show(),
         Mode::Arp => arp(),

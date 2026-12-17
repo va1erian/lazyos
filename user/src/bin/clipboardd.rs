@@ -63,8 +63,7 @@ const SERIALIZE_DEADLINE: u64 = 100;
 /// The evidence programs `demo=1` spawns at startup and reaps.
 const DEMO_PROGRAMS: [&str; 2] = [fhs::bin::CLIPCP, fhs::bin::CLIPPASTE];
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("clipboardd: per-session clipboard service (issue #115)\n");
     if let Err(error) = serve::run() {
         sys::write_str("clipboardd: fatal: ");

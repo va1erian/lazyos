@@ -1,7 +1,7 @@
 """Zig as the C toolchain for Mail (`xui-mail`).
 
 Mail links SQLite, which is C. The other xui apps are pure Rust and link with the toolchain's bundled lld, but a
-static ``x86_64-unknown-linux-musl`` binary that contains C needs a musl C
+static musl binary (the target table's Linux triple) that contains C needs a musl C
 compiler and a linker for that target. Windows has none of them and a stock
 Linux runner only has glibc ones. ``zig cc`` is a clang driver that ships them
 (musl, libc++, libunwind), so the same recipe builds the app on a Windows host
@@ -30,8 +30,11 @@ from pathlib import Path
 ZIG_VERSION = "0.16.0"
 INSTALL_HINT = f"pip install ziglang=={ZIG_VERSION}  (or put zig on PATH, or set LAZYOS_ZIG)"
 
-# The zig spelling of the Rust target `x86_64-unknown-linux-musl`.
-ZIG_TARGET = "x86_64-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+
+# The zig spelling of the Rust target the xui apps build for.
+ZIG_TARGET = lazyos_target.zig_target()
 
 # Code generation flags for the C/C++ objects. `CRATE_CC_NO_DEFAULTS=1` (set in
 # `cargo_env`) stops cc-rs adding its own `--target=` (which zig rejects) and

@@ -1,13 +1,14 @@
-//! What `init` remembers about a developer tool's stored manifest
-//! (`user/src/bin/init/installed.rs`, `toolgate::stored_loadable`).
+//! What `init` remembers about an installed app's stored manifest
+//! (`user/src/bin/init/installed.rs`: `lazypkg::arch::check` for every row,
+//! and `toolgate::stored_loadable` for a developer tool's).
 //!
 //! `init` re-reads the installed apps on every `Launch` and `ListApps`, and a
-//! tool row costs a manifest read and a parse. The verdict is a fact about one
+//! row costs a manifest read and a parse. The verdict is a fact about one
 //! version of the row, so it is kept by `(system_name, version key)` where the
 //! key names the digest and the row fields the verdict reads: a reinstall or a
 //! changed row is judged again, anything else is answered from here. An
-//! agreement and a refusal are both remembered; an unreadable manifest is
-//! neither (it may be a hiccup). Each package has at most one entry of each
+//! agreement and a refusal are both remembered; a tool's unreadable
+//! manifest is neither (it may be a hiccup). Each package has at most one entry of each
 //! kind, and [`Verdicts::forget_removed`] drops the packages that are no
 //! longer installed, so the table is bounded by the installed apps and a
 //! removed package leaves nothing behind.
@@ -18,9 +19,9 @@ use alloc::vec::Vec;
 /// A remembered verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The stored manifest agreed with the row: the tool may be started.
+    /// The stored manifest agreed with the row: the app may be started.
     Agreed,
-    /// `stored_loadable` refused it.
+    /// The CPU check or, for a tool, `stored_loadable` refused it.
     Refused,
 }
 
@@ -67,8 +68,9 @@ impl Verdicts {
     }
 }
 
-/// What a verdict on `row` depends on, as one string: the digest and the row
-/// fields `toolgate::stored_loadable` reads (`kind`, `machine_wide`, `core`).
+/// What a verdict on `row` depends on, as one string: the digest (the
+/// manifest, and with it its CPU) and the row fields
+/// `toolgate::stored_loadable` reads (`kind`, `machine_wide`, `core`).
 pub fn version_key(digest: &str, kind: &str, machine_wide: bool, core: bool) -> String {
     alloc::format!("{digest}/{kind}/{machine_wide}/{core}")
 }

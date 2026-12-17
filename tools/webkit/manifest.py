@@ -50,7 +50,7 @@ def write(timings: dict[str, float], total_seconds: float) -> None:
     """Write the manifest to the prefix and copy it to ``target/webkit``."""
     libs = libraries()
     manifest = {
-        "stage": "W3", "target": "x86_64-unknown-linux-musl", "zig": zig_version(),
+        "stage": "W3", "target": toolenv.TARGET.linux, "zig": zig_version(),
         "prefix": str(wkpins.PREFIX), "codegen": toolenv.CODEGEN,
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "build_seconds": total_seconds, "step_seconds": timings,

@@ -304,7 +304,7 @@ def main() -> int:
     parser.add_argument("--image", help="raw disk image to boot (omit for firmware only)")
     parser.add_argument("--script", required=True, help="path to a JSON step script")
     parser.add_argument("--out", default="shots", help="output directory (default: shots)")
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--timeout", type=float, default=180.0, help="QMP/overall timeout")
     parser.add_argument("--memory", default=DEFAULT_MEMORY,
                         help="guest RAM (default: %(default)s)")

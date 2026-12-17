@@ -45,19 +45,17 @@ pub fn threadsig_sibling_takes_the_signal_without_interrupting() -> Result<(), S
     );
     // A has no handler to run and nothing pending: the call is re-issued.
     check!(!signal::wait_interrupted(a), "A still has a signal to take");
-    let mut frame = UserContext {
-        rip: AFTER_SYSCALL,
-        rax: EINTR_RET,
-        ..UserContext::default()
-    };
+    let mut frame = UserContext::default();
+    frame.set_pc(AFTER_SYSCALL);
+    frame.set_ret(EINTR_RET);
     let plan =
         signal::restart_plan(EINTR_RET, Some(READ)).ok_or("EINTR of read is not replayed")?;
     signal::rewind_unhandled(&mut frame, plan);
     check!(
-        frame.rip == AFTER_SYSCALL - 2 && frame.rax == READ,
-        "the frame resumes at {:#x} with rax {:#x}",
-        frame.rip,
-        frame.rax
+        frame.pc() == AFTER_SYSCALL - 2 && frame.ret() == READ,
+        "the frame resumes at {:#x} with {:#x} in the result register",
+        frame.pc(),
+        frame.ret()
     );
 
     // A signal aimed at A itself is A's to take: it has something to deliver.

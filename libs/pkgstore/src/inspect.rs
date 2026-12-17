@@ -36,9 +36,16 @@ pub struct Assessed<'a> {
     pub info: PackageInfo,
 }
 
-/// Open and assess `bytes`. `Err` is the info of an archive that did not even
-/// open (only `problems` is filled); `Ok` may still carry problems.
+/// Open and assess `bytes` for this system's CPU ([`lazypkg::arch::RUNNING`]).
+/// `Err` is the info of an archive that did not even open (only `problems` is
+/// filled); `Ok` may still carry problems.
 pub fn assess(bytes: &[u8]) -> Result<Assessed<'_>, Box<PackageInfo>> {
+    assess_on(bytes, lazypkg::arch::RUNNING)
+}
+
+/// [`assess`] for a system running the CPU named `running`: a package built
+/// for another CPU gets a problem that says which one it needs.
+pub fn assess_on<'a>(bytes: &'a [u8], running: &str) -> Result<Assessed<'a>, Box<PackageInfo>> {
     let package = match Package::open(bytes) {
         Ok(package) => package,
         Err(error) => {
@@ -50,6 +57,9 @@ pub fn assess(bytes: &[u8]) -> Result<Assessed<'_>, Box<PackageInfo>> {
     };
     let manifest = package.manifest();
     let mut problems = Vec::new();
+    if let Err(why) = lazypkg::arch::check(manifest, running) {
+        problems.push(why);
+    }
     let permissions = explain::permissions(manifest);
     // The rows that describe a developer tool's class are fixed text, not
     // requests, so they do not count against the cap.

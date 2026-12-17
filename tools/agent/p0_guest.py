@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """P0 spike of docs/ai-agent-plan.md: LazyAgent's HTTPS streaming from a guest.
 
-Builds `agent_cli` (the core's host CLI) for x86_64-unknown-linux-musl, puts it
+Builds `agent_cli` (the core's host CLI) for the target table's Linux triple, puts it
 in a console image as `fetch` (`LAZYOS_FETCH`, `LAZYOS_TLS=1`; the program does
 not look at argv[0]), boots it, and in the guest:
 
@@ -44,7 +44,9 @@ import tlscerts  # noqa: E402
 
 PY = sys.executable
 IMAGE = ROOT / "target" / "lazyos.img"
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 ELF = ROOT / "target" / "agent_p0" / "agent_cli.elf"
 PORT = 47811
 CHUNKS = 10

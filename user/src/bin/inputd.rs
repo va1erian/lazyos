@@ -79,8 +79,7 @@ const LAYOUT: u64 = 4;
 /// Park while a client's backlog waits for room (it has no doorbell).
 const BACKLOG_TICKS: u64 = 2;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("inputd: input policy service\n");
     match run() {
         Ok(()) => sys::exit(0),

@@ -53,16 +53,14 @@ fn handler(flags: u64) -> Disposition {
 /// What the interrupted `read` becomes after the first handler: `(rip, rax)`
 /// of the frame it returns to.
 fn after_handler(flags: u64) -> (u64, u64) {
-    let mut frame = UserContext {
-        rip: AFTER_SYSCALL,
-        rax: EINTR,
-        ..UserContext::default()
-    };
+    let mut frame = UserContext::default();
+    frame.set_pc(AFTER_SYSCALL);
+    frame.set_ret(EINTR);
     let mut plan = signal::restart_plan(EINTR, Some(READ));
     signal::rewind_for_restart(&mut frame, flags, &mut plan);
     // A second handler in the same delivery must not rewind again.
     signal::rewind_for_restart(&mut frame, flags, &mut plan);
-    (frame.rip, frame.rax)
+    (frame.pc(), frame.ret())
 }
 
 /// Default `SIGCHLD`: three children exit during the read; it stays blocked

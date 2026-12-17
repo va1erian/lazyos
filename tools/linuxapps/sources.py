@@ -31,6 +31,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "doom"))
+sys.path.append(str(ROOT / "tools"))
+import lazyos_target  # noqa: E402,F401  (tools/lazyos_target.py; `rg.py` reads its triple)
 import fetch as doom_fetch  # noqa: E402  (tools/doom/fetch.py)
 
 WORK = ROOT / "target" / "linuxapps"

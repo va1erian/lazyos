@@ -21,6 +21,9 @@ directories, is one of:
               reached through the facade (kernel only; facade.py lists the
               seams it leaves alone)
     register  frame.rax, regs.rip, ctx.rflags, .cr3      x86 register fields
+    abiregs   UserRegisters, .abi_registers()            a user context's
+              registers by name, which only the backend and the ABI
+              backends may take (`arch::trap::UserRegisters`, stage A8)
     page      !0xfff anywhere; 0xfff, << 12, 4096 or     a literal page size
               0x1000 on a line that names a page, an     in address arithmetic
               address, a pointer or an offset
@@ -81,6 +84,9 @@ RUST_RULES = (
     # the range first, may call them (`USERCOPY_OWNER`).
     ("usercopy", re.compile(r"(?<![\w])%s\b" % USERCOPY), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
+    # A context's registers by name (`arch::trap::UserRegisters`): an ABI
+    # backend lays them out in a frame; neutral code uses the accessors.
+    ("abiregs", re.compile(r"\b(?:UserRegisters|abi_registers|from_abi_registers)\b"), None),
     ("page", re.compile(r"(?i)!\s*0xfff\b"), None),
     ("page", re.compile(r"(?i)(?<![!\w])(?<!! )0xfff\b|(?<!\b1 )(?:<<|>>)\s*12\b"), ADDRESS_WORDS),
     ("page", re.compile(r"\b(?:4096|0x1000)\b(?!_)"), ADDRESS_WORDS),

@@ -41,6 +41,7 @@ from lazygui.test_osvolume import OsVolumeTests  # noqa: E402,F401
 from lazygui.test_display import DisplayModeTests  # noqa: E402,F401
 from lazygui.test_catalog_sample import SamplePortTests  # noqa: E402
 from lazygui.test_catalog_smp import SmpTests  # noqa: E402,F401,F401
+from lazygui.test_catalog_arch import ArchTests  # noqa: E402,F401
 from lazygui.test_login import AutologinTests  # noqa: E402,F401
 from lazygui.test_usb_image import UsbImageTests  # noqa: E402,F401
 from lazygui.test_usb_sticks import UsbStickTests  # noqa: E402,F401

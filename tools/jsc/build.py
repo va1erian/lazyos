@@ -10,7 +10,7 @@ Stages W1 and W2 of ``docs/webkit-port-plan.md`` (``tools/jsc/README.md``):
   patched by ``tools/jsc/patches/`` (``webkit.py``);
 * ``jsc-jit`` (``--jit``): the same with the JIT (LLInt, baseline, DFG; no FTL).
 
-All three are static-PIE ``x86_64-linux-musl`` executables built by zig, in
+All three are static-PIE musl executables (the target table's) built by zig, in
 ``target/jsc/bin/``. The build needs cmake, ninja, perl, python, ruby, gperf
 and bison, so by default it runs inside a Docker container (``Dockerfile``,
 Debian 12 with zig from pip) with the repository mounted at ``/work``, on any
@@ -95,7 +95,8 @@ def run_in_docker(argv: list[str]) -> int:
     built = subprocess.run(["docker", "build", "-q", "-t", IMAGE, str(HERE)])
     if built.returncode != 0:
         return built.returncode
-    command = ["docker", "run", "--rm", "-v", f"{pins.ROOT}:/work", "-v", f"{VOLUME}:/build"]
+    command = ["docker", "run", "--rm", "-v", f"{pins.ROOT}:/work", "-v", f"{VOLUME}:/build",
+               "-e", "LAZYOS_ARCH"]  # the host's target row (`docker run -e NAME` forwards it when set)
     if hasattr(os, "getuid"):
         command += ["-e", f"LAZYOS_JSC_UID={os.getuid()}", "-e", f"LAZYOS_JSC_GID={os.getgid()}"]
     return subprocess.run([*command, IMAGE, *argv]).returncode

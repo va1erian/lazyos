@@ -40,6 +40,7 @@ SOURCES = ROOT / "xui-app" / "packages"
 sys.path.insert(0, str(ROOT / "tools" / "pkg"))
 sys.path.insert(0, str(ROOT / "tools"))
 import build as pkgbuild  # noqa: E402
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the CPU the image is for)
 from outfile import copy_file, copy_if_changed, copy_tree, write_if_changed  # noqa: E402
 
 @dataclass(frozen=True)
@@ -232,8 +233,12 @@ def workspace_version(root: Path = ROOT) -> str:
     return match.group(1)
 
 
-def render_manifest(text: str, version: str, autostart: bool) -> str:
-    """The source manifest with `version` and `entry.autostart` set."""
+def render_manifest(text: str, version: str, autostart: bool, arch: str) -> str:
+    """The source manifest with `version`, `entry.autostart` and `app.arch` set."""
+    try:
+        text = pkgbuild.stamp_arch(text, arch)
+    except pkgbuild.BuildError as error:
+        raise CoreError(f"a core manifest: {error}") from error
     text, versions = re.subn(r'^version\s*=\s*"[^"]*"', f'version = "{version}"', text,
                              count=1, flags=re.M)
     text, autostarts = re.subn(r"^autostart\s*=\s*(true|false)",
@@ -302,13 +307,14 @@ def tree_files(base: Path) -> list[Path]:
 
 
 def inputs_key(short: str, programs: dict[Path, str], version: str, autostart: bool,
-               app: CoreApp | None, root: Path = ROOT) -> str:
+               app: CoreApp | None, root: Path = ROOT, arch: str | None = None) -> str:
     """A digest of everything the archive is made of: the built programs, the
     package's source tree (and the LazyRAD project and its extra files), the
-    version, the autostart flag and the code that renders and packs them. Two
+    version, the autostart flag, the CPU and the code that renders and packs them. Two
     runs with the same key make the same archive, so the second need not."""
     h = hashlib.blake2b(digest_size=24)
-    h.update(f"{short}\0{version}\0{int(autostart)}\0".encode())
+    arch = arch or lazyos_target.current().name
+    h.update(f"{short}\0{version}\0{int(autostart)}\0{arch}\0".encode())
     for program, inside in sorted(programs.items(), key=lambda item: item[1]):
         h.update(inside.encode() + b"\0" + file_digest(program))
     trees = [SOURCES / short]
@@ -350,7 +356,8 @@ def build_one(short: str, programs: dict[Path, str], version: str, autostart: bo
     (compressing a 100 MiB browser program takes seconds, and the launcher
     makes every package at least twice per run); one made again with the same
     bytes is not written, so its time does not change either."""
-    key = inputs_key(short, programs, version, autostart, app)
+    arch = lazyos_target.current().name
+    key = inputs_key(short, programs, version, autostart, app, arch=arch)
     inputs = load_inputs(out_dir)
     made = inputs.get(short)
     if made and made.get("key") == key and (out_dir / made.get("archive", "")).is_file():
@@ -362,8 +369,8 @@ def build_one(short: str, programs: dict[Path, str], version: str, autostart: bo
             copy_project(app, tree)
             relocate_dirs(app, tree)
         manifest = tree / "manifest.toml"
-        manifest.write_text(render_manifest(manifest.read_text(encoding="utf-8"), version, autostart),
-                            encoding="utf-8", newline="\n")
+        text = render_manifest(manifest.read_text(encoding="utf-8"), version, autostart, arch)
+        manifest.write_text(text, encoding="utf-8", newline="\n")
         for program, inside in programs.items():
             binary = tree / inside
             binary.parent.mkdir(parents=True, exist_ok=True)

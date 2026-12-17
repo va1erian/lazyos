@@ -46,7 +46,9 @@ sys.path.insert(0, str(ROOT / "tools" / "pkg"))
 import fetch  # noqa: E402
 import zig  # noqa: E402
 
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 CRATE = ROOT / "games" / "doom"
 OUT_DIR = ROOT / "target" / "doom"
 #: Its own cargo target directory: the zig-linked build uses a different
@@ -116,6 +118,7 @@ def build_package(elf: Path) -> Path | None:
         shutil.copyfile(wad_dir / "freedoom1.wad", resources / "freedoom1.wad")
         shutil.copyfile(wad_dir / "COPYING.txt", resources / "COPYING-freedoom.txt")
         shutil.copyfile(CRATE / "NOTICE", resources / "NOTICE.txt")
+        pkg_build.stamp_tree(tree, lazyos_target.current().name)
         try:
             archive = pkg_build.build(tree, Path(scratch) / "dist")
         except pkg_build.BuildError as error:

@@ -7,7 +7,7 @@
 //! `task::signal::harden`), so no backend can skip those checks.
 
 use crate::arch::fpu::FpState;
-use crate::arch::trap::UserContext;
+use crate::arch::trap::{UserContext, UserRegisters};
 use crate::task::signal::harden::read_word;
 use crate::user_ptr;
 
@@ -108,6 +108,7 @@ pub(crate) fn encode(
     write_u32(frame + lf::UC_STACK + 8, 0);
     write_u64(frame + lf::UC_STACK + 16, 0);
     let mc = frame + lf::MCONTEXT;
+    let regs = regs.abi_registers();
     write_u64(mc + lf::R8, regs.r8);
     write_u64(mc + lf::R9, regs.r9);
     write_u64(mc + lf::R10, regs.r10);
@@ -151,7 +152,7 @@ pub(crate) fn encode(
 /// user memory; the values are not trusted (`harden::sanitize_regs`).
 pub(crate) fn decode(frame: u64) -> Option<(UserContext, u64)> {
     let mc = frame + lf::MCONTEXT;
-    let regs = UserContext {
+    let regs = UserRegisters {
         r8: read_word(mc + lf::R8)?,
         r9: read_word(mc + lf::R9)?,
         r10: read_word(mc + lf::R10)?,
@@ -171,6 +172,7 @@ pub(crate) fn decode(frame: u64) -> Option<(UserContext, u64)> {
         rip: read_word(mc + lf::RIP)?,
         rflags: read_word(mc + lf::EFLAGS)?,
     };
+    let regs = UserContext::from_abi_registers(&regs);
     Some((regs, read_word(frame + lf::UC_SIGMASK)?))
 }
 

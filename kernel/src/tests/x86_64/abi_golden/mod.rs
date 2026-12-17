@@ -13,6 +13,7 @@
 use crate::tests::signal_suite::fresh;
 use crate::tests::*;
 
+mod native;
 mod sigframe;
 
 /// The byte every buffer starts as; one the encoders never write.
@@ -217,6 +218,8 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("x86_abi_golden_sigframe_sender", sigframe::sender_info),
     ("x86_abi_golden_sigframe_timer", sigframe::timer_info),
     ("x86_abi_golden_sigframe_parse", sigframe::parse),
+    ("x86_abi_golden_native_frame", native::layout),
+    ("x86_abi_golden_native_frame_parse", native::parse),
     ("x86_abi_golden_stat", stat_layout),
     ("x86_abi_golden_uname", uname_machine),
     ("x86_abi_golden_elf_machine", elf_machine),

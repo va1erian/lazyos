@@ -8,6 +8,7 @@ name = "Packaged Counter"
 system_name = "org.lazy.counter"
 author = "LazyOS"
 version = "1.0.0"
+arch = "x86_64"
 description = "The Counter demo, installed from a package and run in its own sandbox"
 
 [entry]

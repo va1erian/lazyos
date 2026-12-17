@@ -278,8 +278,7 @@ fn run(mode: Mode) -> Result<(), String> {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let outcome = parse_args().and_then(run);
     match outcome {
         Ok(()) => sys::exit(0),

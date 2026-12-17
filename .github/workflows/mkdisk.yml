@@ -44,6 +44,7 @@ jobs:
           python tools/test_run_demo_apps.py
           python tools/test_run_demo_net.py
           python tools/test_run_demo_webkit.py
+          python tools/test_run_demo_arch.py
           python tools/test_irqpath.py
           python tools/test_suites.py
           python tools/boot/test_stick_gui.py
@@ -62,6 +63,7 @@ jobs:
           python tools/webkit/test_buildkit.py
           python tools/webkit/test_registry.py
           python tools/webkit/test_recipes.py
+          python tools/webkit/test_portable.py
           python tools/webkit/test_paths.py
           python tools/webkit/test_licenses.py
           python tools/webkit/test_attack_judge.py

@@ -74,8 +74,7 @@ fn parse_args() -> Option<Args> {
     source.map(|source| Args { source, options })
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let Some(mut args) = parse_args() else {
         sys::write_str(USAGE);
         sys::exit(0)

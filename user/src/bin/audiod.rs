@@ -52,8 +52,7 @@ const IDLE_TICKS: u64 = 100;
 /// Park while evidence clients run, so the next one starts promptly.
 const DEMO_TICKS: u64 = 10;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("audiod: system mixer\n");
     if let Ok(cred) = sys::cred_get(None) {
         trace::line!(

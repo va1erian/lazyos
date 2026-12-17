@@ -1,7 +1,8 @@
 //! S8 and S9, the user ABI and the program image: what every
 //! `(personality, cpu)` backend must agree with itself on. A register set and
 //! a mask written into a Linux signal frame by `abi::encode` read back the
-//! same through `abi::decode`, and the FP image through `fpstate_pointer`
+//! same through `abi::decode` (and a native frame through
+//! `process::native::abi`), and the FP image through `fpstate_pointer`
 //! and `read_fpstate`; a call `SA_RESTART` re-issues has a name; the image
 //! check takes this CPU's ELF machine and refuses another. The cases build
 //! their context with a constructor and its accessors, never a register.
@@ -73,6 +74,59 @@ pub fn frame_round_trips() -> Result<(), String> {
     let top = stack.top();
     let ctx = context(0x5a00, 0x0040_1000, top - 0x80);
     round_trip(top, &ctx, (0x0123_4567, 0x89ab_cdef), &image(0x77))?;
+    signal::harness::reset();
+    Ok(())
+}
+
+/// A native frame (`process::native::abi`) below `top` reads back as the
+/// context and signal written, and returns to the interrupted instruction.
+fn native_round_trip(top: u64, ctx: &UserContext, sig: u8) -> Result<(), String> {
+    let built = signal::build_native_frame(top, ctx, sig).ok_or("no room for the native frame")?;
+    let (read, back) = signal::parse_native_frame(built.sp);
+    check!(
+        read == *ctx,
+        "registers came back as {read:?}, wrote {ctx:?}"
+    );
+    check!(back == sig, "signal came back as {back}, wrote {sig}");
+    check!(
+        built.ret == ctx.pc() && built.sp < top,
+        "a native frame at {:#x} returns to {:#x}",
+        built.sp,
+        built.ret
+    );
+    Ok(())
+}
+
+/// One native frame written and read back, with every register distinct.
+pub fn native_frame_round_trips() -> Result<(), String> {
+    fresh()?;
+    let stack = UserStack::new()?;
+    let top = stack.top();
+    native_round_trip(
+        top,
+        &context(0x6b00, 0x0040_1000, top - 0x80),
+        signal::SIGUSR1,
+    )?;
+    signal::harness::reset();
+    Ok(())
+}
+
+/// Soak: native frames of many register sets and signals, at stack tops of
+/// every alignment, all read back as written.
+pub fn native_soak() -> Result<(), String> {
+    const ROUNDS: u64 = 5000;
+    fresh()?;
+    let stack = UserStack::new()?;
+    let mut seed = 0x853c_49e6_748f_ea9b_u64;
+    for round in 0..ROUNDS {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let top = stack.top() - (round % 64);
+        let ctx = context(seed, 0x0040_0000 + round * 4, top - 0x100);
+        native_round_trip(top, &ctx, (seed % 64) as u8 + 1)
+            .map_err(|e| format!("round {round}: {e}"))?;
+    }
     signal::harness::reset();
     Ok(())
 }

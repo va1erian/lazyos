@@ -14,7 +14,7 @@ One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
 change and must finish before stage A3, because the address-space and
 execution seams are shaped by what it finds.
 
-Status: stages A0 to A7 are done, and so is the spike. A0 moved the x86-64
+Status: stages A0 to A8 are done, and so is the spike. A0 moved the x86-64
 code to `kernel/src/arch/x86_64/` and the PC's to `kernel/src/platform/pc/`
 behind two facades and added the leak lint; A1 put the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source and the
@@ -42,7 +42,15 @@ the per-CPU state's neutral part to `crate::percpu::Cpu`, made
 `AddressSpace` opaque in fact with `flush(space, span, targets)` in the
 backend, folded the Linux `syscall` gate into `arch::trap::syscall`, which
 reads `clone`'s registers from the task's own frame (the per-CPU
-`EntrySnapshot` is gone), and rebuilt `pagewalk` on the backend's walk. The as-built notes, the lint's baseline and the sort of the test
+`EntrySnapshot` is gone), and rebuilt `pagewalk` on the backend's walk; A8
+gave the build one target table (`build_support/target.rs`,
+`tools/lazyos_target.py`, `LAZYOS_ARCH`, refused for a CPU without a
+kernel backend), `lazyos-sys` its `raw/x86_64.rs`, every program
+`user::entry!`, packages an `[app] arch` that `pkgd` checks, the
+third-party recipes a portable mode, `run_demo.py` and the launcher the
+switch, and moved the native signal frame into `process/native/abi/x86_64/`
+with `UserContext`'s fields private to `arch` (the ABI backends use
+`UserRegisters`). The as-built notes, the lint's baseline and the sort of the test
 suites are in [`architecture/portability.md`](architecture/portability.md). WA0a's
 prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
 settled two of the three decisions of section 5.3. The numbers in section 2 come from a

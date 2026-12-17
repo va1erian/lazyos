@@ -133,7 +133,7 @@ pub(super) struct InstalledApps {
     /// user heap never frees them anyway, so each distinct string is leaked
     /// once and reused across refreshes.
     interned: Vec<&'static str>,
-    /// The verdict of [`InstalledApps::stored_agrees`] for a tool row, by
+    /// The verdict of [`InstalledApps::stored_agrees`] for a row, by
     /// `(system_name, version key)`: a package's files change with its
     /// digest, so the manifest is read once per version, and a refusal is
     /// printed once instead of on every `Launch` and `ListApps`. An
@@ -143,9 +143,11 @@ pub(super) struct InstalledApps {
     verdicts: Verdicts,
 }
 
-/// The `APPS:REFUSE` lines allowed in a window: a handful of refused tools is
-/// the normal worst case, and the remembered verdict makes a repeat free.
-static REFUSALS: tracefmt::Budget = tracefmt::Budget::new(8, 6000);
+/// The `APPS:REFUSE` lines allowed in a window. The remembered verdict makes
+/// a repeat free, so each refusal prints once; the worst case is a volume
+/// moved to another CPU, where every package refuses at once, so the budget
+/// covers the installed apps of a normal system.
+static REFUSALS: tracefmt::Budget = tracefmt::Budget::new(64, 6000);
 
 /// Largest stored manifest `init` reads back (the format's own cap is 1 MiB).
 const MAX_MANIFEST: usize = 1024 * 1024;
@@ -160,14 +162,15 @@ impl InstalledApps {
         }
     }
 
-    /// Whether a tool row's stored manifest still says what the row does and
-    /// the tool may be started (`pkgstore::toolgate::stored_loadable`, the
-    /// decision `pkgd` loads the label's rules by). Not a tool row: always.
-    /// An unreadable manifest fails closed, as `pkgd`'s reconciliation does.
+    /// Whether a row's stored manifest still lets the app start: it names
+    /// this kernel's CPU (`lazypkg::arch::check`, the refusal `pkgd`'s
+    /// reconciliation makes for a volume moved to another CPU), and for a
+    /// tool row it still says what the row does and the tool may be started
+    /// (`pkgstore::toolgate::stored_loadable`). An unreadable manifest fails
+    /// closed for a tool row, as `pkgd`'s reconciliation does; any other row
+    /// stays listed (the kernel's ELF check still refuses a foreign program).
     fn stored_agrees(&mut self, row: &pkgd::Installed) -> bool {
-        if !pkgstore::toolgate::is_tool_kind(&row.kind) {
-            return true;
-        }
+        let tool = pkgstore::toolgate::is_tool_kind(&row.kind);
         let core = row.origin == pkgd::ORIGIN_CORE;
         let key = verdicts::version_key(&row.digest, &row.kind, row.machine_wide, core);
         match self.verdicts.get(&row.system_name, &key) {
@@ -176,9 +179,22 @@ impl InstalledApps {
             None => {}
         }
         let Some(manifest) = stored_manifest(&row.install_dir) else {
-            return false;
+            // A tool's may be a hiccup: refused now, judged again next time.
+            // Any other row stays listed, and is not read again.
+            if !tool {
+                self.verdicts
+                    .remember(&row.system_name, &key, Verdict::Agreed);
+            }
+            return !tool;
         };
-        match pkgstore::toolgate::stored_loadable(&row.kind, &manifest, row.machine_wide, core) {
+        let verdict = lazypkg::arch::check(&manifest, lazypkg::arch::RUNNING).and_then(|()| {
+            if !tool {
+                return Ok(());
+            }
+            pkgstore::toolgate::stored_loadable(&row.kind, &manifest, row.machine_wide, core)
+                .map_err(String::from)
+        });
+        match verdict {
             Ok(()) => {
                 self.verdicts
                     .remember(&row.system_name, &key, Verdict::Agreed);

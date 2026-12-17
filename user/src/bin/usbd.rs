@@ -124,8 +124,7 @@ pub(crate) struct Settings {
     pub(crate) crash_on_key: bool,
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("usbd: USB driver\n");
     // The identity the kernel stamped on this task: `_usb` with only
     // `CAP_DEV_CLAIM | CAP_INPUT_SOURCE | CAP_BLOCK_PROVIDER` under `init`.

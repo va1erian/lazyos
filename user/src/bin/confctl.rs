@@ -46,8 +46,7 @@ const USAGE: &str = "usage: confctl <get|set|delete|list|watch> [args]\n\
     list [prefix]\n\
     watch [filter]\n";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let args = args();
     let status = match run(&args) {
         Ok(()) => 0,

@@ -9,6 +9,14 @@
 
 extern crate alloc;
 
+/// `entry!`, the program's entry point.
+mod entry;
+
+/// The CPU's own probes (`cycles`, the deliberate faults); x86-64 only
+/// until another CPU adds its `arch/<cpu>.rs`.
+#[cfg(target_arch = "x86_64")]
+pub mod arch;
+
 pub mod sys;
 
 pub mod trace;

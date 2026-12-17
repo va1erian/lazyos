@@ -49,8 +49,7 @@ use devices::{State, Tracked};
 /// claims or lets go, so twice a second is plenty.
 const RESCAN_TICKS: u64 = 50;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match sys::cred_get(None) {
         Ok(cred) => trace::line!(
             trace::Channel::Devd,

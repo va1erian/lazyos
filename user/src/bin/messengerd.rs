@@ -57,8 +57,7 @@ use handlers::serve_topic;
 use handlers::Broker;
 use soak::{await_reply_with, finish_soak, soak_cycles, Soak, SOAK_IDLE_TICKS};
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("messengerd: starting (registry daemon #89, topics broker #92)\n");
     if let Err(error) = serve() {
         sys::write_str("messengerd: fatal: ");

@@ -9,6 +9,7 @@ name = "CPU & Memory"
 system_name = "os.lazy.widget"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "A small CPU and memory gauge"
 category = "utilities"
 

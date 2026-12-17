@@ -11,6 +11,7 @@ name = "Web Attack Probe"
 system_name = "os.lazy.webdattack"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "A hostile client of webd: tries scopes it was not granted, floods input and exhausts views; everything must be refused"
 category = "system"
 

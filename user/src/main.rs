@@ -8,8 +8,7 @@
 use core::panic::PanicInfo;
 use user::sys;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str(
         "Hello from ring 3!\n\
          This program was loaded from the FAT16 disk by the LazyOS ELF loader\n\

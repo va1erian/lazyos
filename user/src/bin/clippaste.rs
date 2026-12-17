@@ -37,8 +37,7 @@ const PROBE_UID: u32 = 1000;
 /// The session the denial probe switches to.
 const PROBE_SESSION: u64 = 4242;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("clippaste: clipboard paste demo (issue #115)\n");
     if let Err(error) = run() {
         sys::write_str("clippaste: fatal: ");

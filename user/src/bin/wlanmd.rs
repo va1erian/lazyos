@@ -88,8 +88,7 @@ pub(crate) struct Daemon {
     pub bus: Option<user::central::Bus>,
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     if let Err(error) = run() {
         trace::line!(trace::Channel::Wlanmd, "FAIL {}", error.message());
         sys::exit(1);

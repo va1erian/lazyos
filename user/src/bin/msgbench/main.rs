@@ -63,8 +63,7 @@ const BURSTS: usize = 2_000;
 /// The name the server side is published under while the server resolves it.
 const NAME: &str = "perf.msgbench";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let mut args = sys::args().skip(1);
     let status = match args.next() {
         Some("serve") => serve(args.next().unwrap_or(NAME)),
@@ -94,8 +93,7 @@ fn msg(op: u64, args: &MsgArgs, result: &mut MsgResult) -> i64 {
 }
 
 fn rdtsc() -> u64 {
-    // SAFETY: `rdtsc` only reads the time-stamp counter.
-    unsafe { core::arch::x86_64::_rdtsc() }
+    user::arch::cycles()
 }
 
 /// An encoded `os.lazy.echo.v1` parcel.

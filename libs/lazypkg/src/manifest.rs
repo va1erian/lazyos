@@ -39,6 +39,11 @@ pub struct App {
     pub system_name: String,
     pub author: String,
     pub version: String,
+    /// The CPU the package's programs are built for (`x86_64`, `aarch64`,
+    /// `wasm32`: the target table's names). Read it through [`App::arch`],
+    /// which gives an absent one its meaning ([`crate::arch::UNNAMED`]).
+    #[serde(default)]
+    pub arch: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
     /// The menu group: one of [`Category::ALL`]'s names. Absent means
@@ -114,6 +119,12 @@ impl App {
             .as_deref()
             .and_then(Category::parse)
             .unwrap_or_default()
+    }
+
+    /// The CPU the package is built for; an absent `arch` is
+    /// [`crate::arch::UNNAMED`].
+    pub fn arch(&self) -> &str {
+        self.arch.as_deref().unwrap_or(crate::arch::UNNAMED)
     }
 
     /// `version` as a [`Version`]; `None` only for an unvalidated manifest.

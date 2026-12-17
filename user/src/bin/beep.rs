@@ -132,8 +132,7 @@ fn parse_args() -> Args {
     args
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let args = parse_args();
     let (marker, outcome) = match args.mode {
         Mode::Tone => ("BEEP:PLAY", play(&args)),

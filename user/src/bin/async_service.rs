@@ -60,8 +60,7 @@ fn echo(message: &user::messenger::Message) -> Result<Parcel> {
     text_parcel(2, &text)
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("\n");
     let code = match main() {
         Ok(()) => {

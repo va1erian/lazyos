@@ -43,8 +43,7 @@ const USAGE: &str = "usage: pkgctl <inspect|install|remove|list|open|develop> [a
     open <path>      hand the package to the GUI installer through mimed\n\
     develop <path>   ask the installer to approve a development run of it\n";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let args = args();
     let status = match run(&args) {
         Ok(()) => 0,

@@ -221,13 +221,15 @@ def manifest(app: App) -> str:
 #
 # `bin/{app.short}.elf` is not checked in: the build copies the built xui app
 # into a scratch copy of this tree. `version` is replaced by the workspace
-# version and `autostart` is set from `LAZYOS_XUI_AUTOSTART`.
+# version, `arch` by the CPU the image is built for (`LAZYOS_ARCH`) and
+# `autostart` is set from `LAZYOS_XUI_AUTOSTART`.
 
 [app]
 name = {quoted(app.name)}
 system_name = "{app.system_name}"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = {quoted(app.description)}
 category = {quoted(app.category)}
 

@@ -104,6 +104,10 @@ class Scope(unittest.TestCase):
             rules("write_u64(mc + lf::RIP, regs.rip);\nlet top = sp & !0xfff;", "abi"),
             [],
         )
+        # The registers by name are the ABI backends' (and the CPU backend's) only.
+        by_name = "let r = regs.abi_registers();\nUserContext::from_abi_registers(&UserRegisters { rip });"
+        self.assertEqual(rules(by_name, "abi"), [])
+        self.assertEqual(rules(by_name), ["abiregs", "abiregs", "abiregs"])
         # The ABI backend reaches the CPU through the seams only.
         self.assertEqual(rules("crate::arch::x86_64::gdt::selectors();", "abi"), ["backend"])
         self.assertEqual(

@@ -7,7 +7,7 @@ import queue
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from . import datavol, driveropts, netopts
+from . import arch, datavol, driveropts, netopts
 from .catalog import (ACCELS, CARGO, DISKS, MODES, PY, ROOT, SCRIPTS, XUI_VIEWERS, build_env,
                       build_plan, format_plan, image_build, simple_config)
 from .display import link_exclusive
@@ -203,6 +203,8 @@ class Launcher:
         ttk.Label(row, text="Disk:").pack(side="left", padx=(8, 0))
         ttk.Combobox(row, textvariable=self.v["disk"], state="readonly",
                      values=DISKS, width=8).pack(side="left", padx=4)
+        ttk.Label(row, text="CPU (LAZYOS_ARCH):").pack(side="left", padx=(8, 0))  # a target table row
+        ttk.Combobox(row, textvariable=self.v["arch"], state="readonly", values=arch.CHOICES, width=8).pack(side="left")
         self._field(g, "Memory:", "memory", 6)
         self._field(g, "CPUs (-smp):", "smp", 4)  # guest vCPUs; SMP from smp-plan S8.2
         row = ttk.Frame(g); row.pack(fill="x", padx=6, pady=2)  # LAZYOS_SMP (smp-plan S8.3)
@@ -428,8 +430,8 @@ class Launcher:
         self.status.configure(text="Ready.")
 
     def _browse_qemu(self) -> None:
-        """Pick the qemu-system-x86_64 executable."""
-        path = filedialog.askopenfilename(title="Select qemu-system-x86_64")
+        """Pick the QEMU emulator (the target table's, for `LAZYOS_ARCH`)."""
+        path = filedialog.askopenfilename(title="Select the QEMU emulator")
         if path:
             self.v["qemu"].set(path)
 

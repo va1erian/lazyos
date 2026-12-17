@@ -56,8 +56,7 @@ const USAGE: &str =
 /// Longest passphrase typed (a raw PSK is 64 hex digits).
 const MAX_SECRET: usize = 64;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let args: Vec<&str> = sys::args().skip(1).collect();
     let code = match run(&args) {
         Ok(()) => 0,

@@ -75,6 +75,7 @@ jobs:
       - run: python tools/sync/check_locks.py --ratchet
       - run: python tools/arch/check_leaks.py --ratchet --summary
       - run: python tools/arch/test_check_leaks.py
+      - run: python tools/arch/test_target_table.py
       - run: python tools/sync/test_check_locks.py
       - run: python tools/sync/check_tlb.py
       - run: python tools/sync/test_check_tlb.py

@@ -282,12 +282,10 @@ pub fn fault_siginfo_carries_address() -> Result<(), String> {
     fresh()?;
     let stack = UserStack::new()?;
     let top = stack.top();
-    let regs = crate::arch::trap::UserContext {
-        rsp: top - 0x100,
-        rip: 0x0040_1000,
-        rflags: 0x202,
-        ..Default::default()
-    };
+    let mut regs = crate::arch::trap::UserContext::default();
+    regs.set_sp(top - 0x100);
+    regs.set_pc(0x0040_1000);
+    regs.set_flags(crate::arch::trap::sanitize_flags(0));
     for (sig, code) in [
         (signal::SIGILL, signal::ILL_ILLOPC),
         (signal::SIGFPE, signal::FPE_INTDIV),

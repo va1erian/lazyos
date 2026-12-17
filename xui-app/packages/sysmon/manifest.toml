@@ -9,6 +9,7 @@ name = "System Monitor"
 system_name = "os.lazy.sysmon"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "CPU, memory and service status at a glance"
 category = "system"
 

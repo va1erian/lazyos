@@ -44,7 +44,7 @@ costs. Neutral code names only these, never the instruction or the
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers, and since the review the `4096`/`0xfff` of `user_ptr::try_cstr`, the kill watch's stack scan and `tlb::Batch::finish` |
 | S6 address space | `mem::AddressSpace` (opaque, `Copy`; since A7 neutral code sees only `NONE`, `generation`, `same_tables`, `tables_id`, `is_none`, `raw`, `from_raw`, and its encoding, the root table with a generation in the bits below it, is the backend's `aspace/space.rs`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError, Span, Targets}`; the backend's `new_space`, `activate`, `loaded`, `flush(space, span, targets)`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`, every one taking the handle; `mem::tlb` owns the flush policy (`shootdown`, `shootdown_all`, `local`, `Batch`); `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup) reads the loaded table through `aspace::chain` since A7, so the backend has one walker; `flush` is `invlpg` per page (everything past 64 pages) here and the shootdown to `targets.others`, and ignores `space`: x86-64 without PCID has one TLB context, so a flush drops the address from whatever table is loaded | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
 | S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the `syscall` gate (since A7, was `arch::linux`) `arch::trap::syscall::{context, set_context, user_sp, set_entry}`, all on the task's own saved frame. Since the review: `enter_handler(pc, sp, ret, sig, rest)` takes the handler's return address (x86-64 ignores it: the restorer is already on the stack); the entry lock (`sync::entry`) takes whether a gate interrupted user mode, not a code segment; `arch::fault::Fault::delivery(pc)` maps an exception to the neutral `signal::deliver_exception(frame, sig, code, addr)`; `arch::trap::user_selectors()` and `arch::cpu::identity()` serve the ABI backend | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `trap/syscall/` (the `syscall` stub, and its frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp`; since the review `signal::Exception` and the `signal::UserContext` re-export; since A7 `arch::linux` and the per-CPU `EntrySnapshot` `clone` read |
-| S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `cpuinfo()`, `O_DIRECTORY`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `SIGRETURN_SP_OFFSET` (its byte offsets, `lf`, are re-exported to the suite only); the CPU's own psABI, which the native personality shares, is `arch::psabi` (`ELF_MACHINE`, `FOREIGN_ELF`, `RED_ZONE`, `STACK_ALIGN`, `CALL_BIAS`, `MIN_SIGSTACK`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi` | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `/proc/cpuinfo` from `arch::cpu::identity()`, `arch_prctl`; `arch/x86_64/psabi.rs`: `EM_X86_64`, the 128-byte red zone, 16-byte alignment with `rsp + 8` at entry, `MINSIGSTKSZ` 2048; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
+| S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `cpuinfo()`, `O_DIRECTORY`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `SIGRETURN_SP_OFFSET` (its byte offsets, `lf`, are re-exported to the suite only); the CPU's own psABI, which the native personality shares, is `arch::psabi` (`ELF_MACHINE`, `FOREIGN_ELF`, `RED_ZONE`, `STACK_ALIGN`, `CALL_BIAS`, `MIN_SIGSTACK`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi`; since A8 the native personality's own backend, `process::native::abi` (the native signal frame's `encode`, `decode`, `FRAME_SIZE`), and `arch::trap::UserRegisters` for the ABI backends only | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `/proc/cpuinfo` from `arch::cpu::identity()`, `arch_prctl`; `arch/x86_64/psabi.rs`: `EM_X86_64`, the 128-byte red zone, 16-byte alignment with `rsp + 8` at entry, `MINSIGSTKSZ` 2048; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `process/native/abi/x86_64/sigframe.rs`: the 20-word native frame; `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
 | S10 interrupt controller | `platform::irq::{LINES, RESERVED, set_masked, is_masked, masked_keeps_request, requested, spurious_lines}`, `unsafe {eoi, spurious, reserved}` for the handler; for MSI `MsiTarget`, `MsiMessage { address, data }`, `msi_target()`, `msi_message(target, vector)`, `msi_eoi()` | `arch::irqchip` (the 8259 or, by default, the I/O APIC, issue #616), `pic`, the local APIC's ID and EOI, the `0xFEE0_0000` message window | `arch::irqchip`, `ioapic`, `pic` and `lapic` in `dev/{intx,irq,msi,msi_hw,throttle}.rs`, `input/i8042.rs` and their suites; `msi_hw::enable`'s raw address |
 | Timer | `arch::timer::{program_deadline(next, now), deadline_available, stale_tick, set_local_tick, tick_held, set_tick_held}`, `unsafe end_of_tick` | `event_timer` (the APIC one-shot or TSC-deadline), `tick_source` (the PIT or APIC tick; the old `timer.rs`), the tick's line 0 at the interrupt controller | `arch::{event_timer, tick_timer, timer}` in `task/{sched,schedule,idle,irqwork}.rs`; suites that masked line 0 to hold the tick (`tests/lines.rs` now) |
 | Power | `platform::power::{off_plan() -> OffPlan, OffPlan::describe}`, `unsafe reset() -> !`, `unsafe power_off(OffPlan) -> !`; `platform::init()` | the 8042 reset line, then a triple fault; ACPI S5 from the FADT and `\_S5` (`acpi_sleep.rs`), then QEMU's fixed ports, then a halt; `init` probes the i8042 | `process/power.rs`'s port I/O, `lidt`/`int3` and its `#[path]` ACPI module; the i8042 probe at the end of `arch::x86_64::init` |
@@ -313,7 +313,7 @@ is not a hit.
 
 A personality's ABI backend (`kernel/src/process/<personality>/abi/<cpu>/`)
 holds a CPU's ABI, its register names and frame layouts, so the
-`register`, `page`, `backend` and `triple` rules leave it alone; since the
+`register`, `abiregs`, `page`, `backend` and `triple` rules leave it alone; since the
 review the `crate`, `corearch` and `asm` rules apply there, because the ABI
 is not the CPU's instructions: what the backend needs from the CPU comes
 through the `arch` facade (`arch::cpu::identity()`, `arch::trap::
@@ -657,8 +657,10 @@ Assigned to later stages (the plan's table says how):
   fact, with `flush(space, range, targets)`; the per-CPU state types out of
   the backend; `arch::linux` folded into a gate-neutral
   `arch::trap::syscall`; `pagewalk.rs` on the `aspace` walk.
-- A8: the native signal frame's register dump in a backend; `UserContext`'s
-  fields private to `arch` and the ABI backends.
+- A8 (done, "What A8 changed in behaviour"): the native signal frame's
+  register dump in a backend (`process/native/abi/x86_64/`); `UserContext`'s
+  fields private to `arch`, the ABI backends reaching them through
+  `UserRegisters`.
 - WA0b: `UserAddr` in the seam signatures.
 - WA1: the capability constants of rule 2; the S6 soak at the plan's
   scale; an opaque S9 `Headers`.
@@ -899,6 +901,95 @@ step 2, 4 at the end of A7, with 23, 34 and 22 such calls in all); no run
 takes those edges. In the single-CPU kernel `schedule_gate` inlines
 `segs::save` and `segs::restore`, which it called (41 more instructions,
 two fewer calls); the SMP kernel's is unchanged.
+
+## What A8 changed in behaviour
+
+A8 changes what the build and the package manager know, not what a
+program runs: after the target table, the raw calls and `user::entry!`
+every user program's `.text` was the same bytes as at the A7 tip (checked
+per binary; the `.data` of 36 programs differs only in the line numbers of
+panic locations, and `faultprobe`'s `_start` calls its three probes in the
+`user` library); `pkgd` (and the LazyRAD IDE, through `pkgstore`) then
+gained the `arch` check below, the only new code a program runs; the kernel was the same bytes until the native frame
+moved (which writes the same words in the same order), and the
+third-party recipes' x86-64 inputs are byte-identical (below). What
+differs:
+
+- **The target table.** `build_support/target.rs` holds one row per CPU:
+  the kernel and native triples, the Linux-personality triple, zig's
+  target, QEMU's binary, the C flags, OpenSSL's target, whether the row
+  builds `portable` and whether the kernel has a backend for it.
+  `tools/lazyos_target.py` mirrors it for the Python tools, and
+  `tools/arch/test_target_table.py` (CI) fails when the two differ or when
+  `Cargo.toml`'s artifact targets, `rust-toolchain.toml` or
+  `.cargo/config.toml` stop naming the default row's triples. `LAZYOS_ARCH`
+  picks a row (default `x86_64`); `aarch64` and `wasm32` exist and are
+  refused (`the kernel has no <cpu> backend yet`) by the image build,
+  `run_demo.py --arch` and the launcher's Advanced tab (these two before
+  anything is built; a plain `cargo build` compiles the kernel and
+  programs first, as artifact dependencies, and stops at the image step). About 60 tool files read their triple, zig target or emulator from
+  the table instead of a literal (the `triple` rule went from 91 to 1).
+- **`lazyos-sys`.** The raw call is `raw/x86_64.rs` (`int 0x80`, and the
+  host-side Linux `uname` the detector uses); other targets get
+  `raw/none.rs`, which returns `ENOSYS`. The frozen syscall table is
+  unchanged.
+- **`user::entry!`.** The 64 hand-written `#[no_mangle] extern "C" fn
+  _start` of `user/` are `user::entry! { .. }`, which expands to the same
+  function on x86-64 (the kernel enters it with `rsp` 16-aligned, 8 off
+  the SysV convention, harmless without SSE; arguments come through
+  syscalls). `faultprobe`'s `cli`/`div`/`ud2` probes and `msgbench`'s
+  `rdtsc` are `user::arch`.
+- **Packages name their CPU.** `[app] arch` (the table's names) is checked
+  for spelling by both validators; `pkgd`, provisioning, Develop and the
+  IDE's pre-check refuse a package for another CPU than the running
+  kernel's with a problem naming both ("the package is built for aarch64
+  and this system runs x86_64"), and boot reconciliation leaves an
+  installed one unloaded; `init` neither lists nor starts it. Every manifest in the tree says `x86_64` and the
+  image build stamps the selected row's name (core packages, samples,
+  games). An absent `arch` reads as `x86_64`, for the LazyRAD packager
+  (an outside crate) only.
+- **Portable recipes.** On a `portable` row OpenSSL configures with
+  `no-asm`, the WebKit port turns its JIT off for JavaScriptCore's C loop
+  (`jsc-jit` is refused), and simdutf builds its fallback only. On x86-64
+  every library config, bundle cache key, configure command and the
+  port's options dump byte-identical before and after
+  (`tools/webkit/test_portable.py` pins the strings), so no bundle is
+  rebuilt.
+- **The native signal frame** is the native personality's ABI backend,
+  `process/native/abi/x86_64/` (`encode`, `decode`, `FRAME_SIZE`), in the
+  shape A5 gave the Linux frame; `task::signal::frames` places it.
+  `UserContext`'s fields are `pub(in crate::arch)`; an ABI backend takes
+  the registers by name through `UserRegisters`
+  (`UserContext::abi_registers`, `from_abi_registers`), which the lint's
+  `abiregs` rule keeps out of every other file. The suites use the
+  accessors; the RFLAGS bit checks of `rt_sigreturn` moved to
+  `tests/x86_64/signal_flags.rs` (`task_signal_sigreturn_flags_are_sanitised`,
+  `task_signal_sanitize_flags_soak`), the native frame's bytes are pinned
+  by `x86_abi_golden_native_frame{,_parse}`, and the contract suite has
+  `arch_abi_native_frame_round_trips` and `arch_abi_native_soak`.
+
+**After A8** the lint counts 231 leaks in 116 files (from 380 in 191 after
+A7). By rule: `register` 0 (51), `triple` 1 (91), `corearch` 7 (12), `asm`
+3 (6), `crate` 12, `page` 187, `backend` 11, `facade` 10, `abiregs` 0
+(new). By tree: `kernel/src/tests/` 122 in 48 files, `libs/` 84 in 48,
+the rest of `kernel/src/` 17 in 12, `user/src/` 7 in 7, `tools/` 1 in 1;
+`kernel/src/task/` and `kernel/src/process/` hold none. What is left outside the suite, and whose it is:
+
+| Where | Hits | What | Owner |
+|---|---|---|---|
+| `libs/`: drivers (`ahci` 20, `rtw88` 12, `intelgfx` 9, `nvme` 9, the NICs, `virtio`, `hda`, `xhci`) and `crypto`, `messenger`, `membook`, `lazyos-sys`'s `sysinfo`, ... | 84 | device and DMA page sizes, page-sized buffers, the size `sysinfo` reports pages in | a DMA interface no stage names yet; A9's `null` backend for the rest |
+| `user/src/` | 7 | DMA granules of `netdrv`, `sndd`, `usbd`, `wifid`; `heap.rs`'s `MAX_ALIGN` | the same DMA interface; WA2 for the heap |
+| `kernel/src/` outside the suite: `block/` (DMA), `dev/selfcheck.rs`, `arch/mod.rs`, `mem/{mmio,fbwindow,mod}.rs` | 17 | DMA addresses (`block::virt_to_phys`), `mmio.rs`'s physical width, `fbwindow.rs` | as after A7: no stage named yet |
+| `tools/linuxapps/dashgen.py` | 1 | dash's hand-written x86-64 `config.h` | WA2 (Linux programs for another CPU) |
+
+Not counted by the lint, and still x86-64 only: the artifact targets in
+`Cargo.toml`, `rust-toolchain.toml` and `.cargo/config.toml` (held to the
+table by `test_target_table.py`; Cargo cannot take them from an
+environment variable, so a second backend adds its own), BusyBox's Docker
+platform and ELF machine check (`tools/abi/busybox.py`), the musl loader
+name of `tools/selfhost`, the netboot kernel name, `user::entry!` and
+`user::arch` (defined for x86-64 only) and `lazyos-sys`'s `raw/none.rs`: A9 (the `null` backend
+type-checks the neutral kernel) and WA2 (native userspace for the target).
 
 ## Perf baseline
 

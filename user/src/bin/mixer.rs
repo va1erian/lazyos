@@ -37,8 +37,7 @@ const ENOENT: i64 = 2;
 const USAGE: &str =
     "usage: mixer [master <0-400> | mute | unmute | stream <id> <0-400> [mute] | outputs | output <id> | probe]\n";
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let mut buffer = [0u8; 128];
     let len = sys::service_args(&mut buffer).min(buffer.len());
     let text = core::str::from_utf8(&buffer[..len]).unwrap_or("");

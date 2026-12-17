@@ -212,8 +212,7 @@ fn run() -> Result<usize, String> {
     Ok(done)
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match run() {
         Ok(done) => {
             trace::print!(trace::Channel::Smb, "PASS commands={done}");

@@ -1,11 +1,13 @@
 //! Placing and building the Linux and native signal frames, and
-//! `saved_frame` (a task's saved frame as an `arch::trap::TrapFrame`). The
-//! Linux frame's bytes are the CPU's (`process::linux::abi`); where it goes,
-//! and the `siginfo_t` (the generic layout), are decided here.
+//! `saved_frame` (a task's saved frame as an `arch::trap::TrapFrame`). Both
+//! frames' bytes are the CPU's (`process::linux::abi`,
+//! `process::native::abi`); where they go, and the `siginfo_t` (the generic
+//! layout), are decided here.
 
 use super::*;
 use crate::arch::trap::TrapFrame;
 use crate::process::linux::abi;
+use crate::process::native::abi as native_abi;
 
 // ---------------------------------------------------------------------------
 // Linux signal frames (`struct rt_sigframe`)
@@ -44,11 +46,6 @@ pub(super) fn write_u32(addr: u64, value: u32) {
 pub(super) fn write_i32(addr: u64, value: i32) {
     // Safety: the caller works within a mapped user stack.
     unsafe { user_ptr::write::<i32>(addr, value) };
-}
-
-pub(super) fn read_u64(addr: u64) -> u64 {
-    // Safety: the caller works within a mapped user stack.
-    unsafe { user_ptr::read::<u64>(addr) }
 }
 
 /// Line up the frame below `stack_top`, leaving the red zone free, at the
@@ -151,35 +148,20 @@ pub fn build_linux_frame_fp(
     })
 }
 
-/// Word layout of a native signal frame: return context first, then the
-/// interrupted registers, so a future native `sigreturn` can pop them.
-pub(super) const NATIVE_FRAME_WORDS: u64 = 20;
-pub(super) const NATIVE_FRAME_SIZE: u64 = NATIVE_FRAME_WORDS * 8;
-
-/// Where a native frame goes below `stack_top`, past the red zone: `old_rip`
-/// is the return address a bare `ret` pops, so it is aligned as for `call`.
-/// `None` when the stack cannot hold it.
+/// Where a native frame (`process::native::abi`) goes below `stack_top`,
+/// past the red zone: its return address is what a bare `ret` pops, so it
+/// is aligned as for `call`. `None` when the stack cannot hold it.
 pub(super) fn native_frame_base(stack_top: u64) -> Option<u64> {
-    harden::handler_frame_below(stack_top, RED_ZONE + NATIVE_FRAME_SIZE)
+    harden::handler_frame_below(stack_top, RED_ZONE + native_abi::FRAME_SIZE)
 }
 
-/// Minimal native frame: `[old_rip, old_rsp, old_rflags, sig, GP regs...]`.
-/// The handler starts with RSP pointing at `old_rip`, so a bare `ret` returns
-/// to the interrupted instruction (register state is not restored; native
-/// programs have no restorer yet).
+/// The native frame for `regs` and `sig` below `stack_top`: the handler
+/// starts on it and returns to the interrupted instruction (register state
+/// is not restored; native programs have no restorer yet). The bytes are
+/// the CPU's (`process::native::abi`).
 pub fn build_native_frame(stack_top: u64, regs: &UserContext, sig: u8) -> Option<FrameResult> {
     let frame = native_frame_base(stack_top)?;
-    write_u64(frame, regs.rip);
-    write_u64(frame + 8, regs.rsp);
-    write_u64(frame + 16, regs.rflags);
-    write_u64(frame + 24, sig as u64);
-    let gp = [
-        regs.r15, regs.r14, regs.r13, regs.r12, regs.r11, regs.r10, regs.r9, regs.r8, regs.rbp,
-        regs.rdi, regs.rsi, regs.rdx, regs.rcx, regs.rbx, regs.rax,
-    ];
-    for (i, value) in gp.iter().enumerate() {
-        write_u64(frame + 32 + i as u64 * 8, *value);
-    }
+    native_abi::encode(frame, regs, sig);
     Some(FrameResult {
         pc: 0, // filled by the caller with the handler address
         sp: frame,
@@ -190,36 +172,10 @@ pub fn build_native_frame(stack_top: u64, regs: &UserContext, sig: u8) -> Option
 }
 
 /// Parse a native frame back, as a native sigreturn would. Used by the
-/// in-kernel round-trip test until a native `sigreturn` syscall exists.
-#[allow(dead_code)]
+/// in-kernel round-trip tests until a native `sigreturn` syscall exists.
+#[cfg_attr(not(lazyos_tests), allow(dead_code))]
 pub fn parse_native_frame(frame: u64) -> (UserContext, u8) {
-    let mut regs = UserContext {
-        rip: read_u64(frame),
-        rsp: read_u64(frame + 8),
-        rflags: read_u64(frame + 16),
-        ..UserContext::default()
-    };
-    let gp = [
-        &mut regs.r15,
-        &mut regs.r14,
-        &mut regs.r13,
-        &mut regs.r12,
-        &mut regs.r11,
-        &mut regs.r10,
-        &mut regs.r9,
-        &mut regs.r8,
-        &mut regs.rbp,
-        &mut regs.rdi,
-        &mut regs.rsi,
-        &mut regs.rdx,
-        &mut regs.rcx,
-        &mut regs.rbx,
-        &mut regs.rax,
-    ];
-    for (i, slot) in gp.into_iter().enumerate() {
-        *slot = read_u64(frame + 32 + i as u64 * 8);
-    }
-    (regs, read_u64(frame + 24) as u8)
+    native_abi::decode(frame)
 }
 
 // ---------------------------------------------------------------------------

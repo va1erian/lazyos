@@ -13,6 +13,7 @@ import functools
 import re
 
 MAX_SYSTEM_NAME = 128
+MAX_ARCH = 16
 MAX_NAME = 64
 MAX_AUTHOR = 128
 MAX_DESCRIPTION = 1024
@@ -237,6 +238,13 @@ def _list_field(table, key, where, problems):
     return []
 
 
+def _valid_arch(name):
+    """`libs/lazypkg/src/arch.rs` `valid_name`: 1..=16 of `[a-z0-9_]`, a letter first."""
+    return (isinstance(name, str) and 1 <= len(name) <= MAX_ARCH and name[0].isascii()
+            and name[0].islower() and all(c.isascii() and (c.islower() or c.isdigit() or c == "_")
+                                          for c in name))
+
+
 def _check_app(app, problems):
     name = app.get("name")
     if not isinstance(name, str) or not (1 <= len(name) <= MAX_NAME):
@@ -251,6 +259,9 @@ def _check_app(app, problems):
     reason = version_problem(app.get("version"))
     if reason is not None:
         problems.append(f"app.version {app.get('version')!r} {reason}")
+    arch = app.get("arch")
+    if arch is not None and not _valid_arch(arch):
+        problems.append(f"app.arch {arch!r} is not a CPU name (the target table's, such as \"x86_64\")")
     description = app.get("description")
     if description is not None and (not isinstance(description, str) or len(description) > MAX_DESCRIPTION):
         problems.append(f"app.description must be at most {MAX_DESCRIPTION} characters")
@@ -431,7 +442,7 @@ def validate_manifest(manifest):
     problems = []
     _check_keys(manifest, {"app", "entry", "mime", "permissions", "processes"}, "manifest", problems)
     app = manifest.get("app")
-    _check_keys(app, {"name", "system_name", "author", "version", "description", "category", "kind",
+    _check_keys(app, {"name", "system_name", "author", "version", "arch", "description", "category", "kind",
                            "shell"}, "app", problems)
     if not isinstance(app, dict):
         return problems + ["app must be a table"]

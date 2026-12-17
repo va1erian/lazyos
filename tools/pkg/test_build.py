@@ -359,5 +359,40 @@ class SharedCaseTests(unittest.TestCase):
             self.assertEqual(archive.name, "org.lazy.demo-1.1.0-rc1.lzp")
 
 
+class ArchTests(unittest.TestCase):
+    """`[app] arch`: the CPU a package is built for (`libs/lazypkg/src/arch.rs`)."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def test_stamp_arch_sets_the_one_arch_line(self):
+        text = '[app]\nversion = "1.0.0"\narch = "x86_64"\n[entry]\n'
+        self.assertIn('arch = "aarch64"', build.stamp_arch(text, "aarch64"))
+        with self.assertRaises(build.BuildError):
+            build.stamp_arch('[app]\nversion = "1.0.0"\n', "x86_64")
+        # A second line, or one in another table, is not the [app] line.
+        with self.assertRaises(build.BuildError):
+            build.stamp_arch('[app]\narch = "x86_64"\narch = "x86_64"\n', "aarch64")
+        with self.assertRaises(build.BuildError):
+            build.stamp_arch('[app]\nversion = "1.0.0"\n[entry]\narch = "x86_64"\n', "aarch64")
+
+    def test_every_checked_in_package_names_its_cpu(self):
+        """The reader reads an absent `arch` as x86-64 only for the outside
+        LazyRAD packager; every manifest this tree ships names one."""
+        import subprocess
+
+        listed = subprocess.run(["git", "ls-files", "*manifest.toml"], cwd=self.ROOT,
+                                capture_output=True, text=True, check=True).stdout.split()
+        shared = "libs/lazypkg/tests/cases/manifest.toml"
+        manifests = [name for name in listed if name != shared]
+        self.assertGreater(len(manifests), 30)
+        for name in manifests:
+            app = tomllib.loads((self.ROOT / name).read_text(encoding="utf-8")).get("app")
+            if app is None:
+                continue
+            self.assertEqual(app.get("arch"), "x86_64", f"{name}: [app] arch")
+            self.assertEqual(pkgmanifest.validate_manifest(
+                tomllib.loads((self.ROOT / name).read_text(encoding="utf-8"))), [], name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ name = "Network"
 system_name = "os.lazy.network"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Network status, and automatic (DHCP) or manual address settings"
 category = "system"
 

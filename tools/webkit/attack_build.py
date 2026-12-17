@@ -37,7 +37,7 @@ PROGRAMS = ("WebProcess", "NetworkProcess")
 def build() -> Path:
     """Build the probe; returns the program, or exits with the reason."""
     if not abi_build.ensure_target():
-        sys.exit("the x86_64-unknown-linux-musl target is not installed (rustup target add ...)")
+        sys.exit(f"the {abi_build.TARGET} target is not installed (rustup target add ...)")
     command = ["cargo", "build", "--manifest-path", str(abi_build.FIXTURES / "Cargo.toml"),
                "--target", abi_build.TARGET, "--release", "--bin", "sandboxprobe"]
     result = subprocess.run(command, cwd=ROOT, env=abi_build.linker_env(),

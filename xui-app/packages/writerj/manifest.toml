@@ -13,6 +13,7 @@ name = "LazyWriter (LazyVM)"
 system_name = "os.lazy.writerj"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "A word processor, running on LazyVM"
 category = "office"
 

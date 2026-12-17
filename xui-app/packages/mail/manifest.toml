@@ -11,6 +11,7 @@ name = "Mail"
 system_name = "os.lazy.mail"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Read and send email over IMAP and SMTP, with TLS"
 category = "internet"
 

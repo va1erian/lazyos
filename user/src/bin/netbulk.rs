@@ -168,8 +168,7 @@ fn parse() -> Option<(Addr, u64, u64, u32)> {
     Some((Addr::new(ip, port), bytes, seed, rounds))
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let Some((to, bytes, seed, rounds)) = parse() else {
         sys::write_str("usage: netbulk <a.b.c.d> <port> <bytes> [seed] [rounds]\n");
         trace::print!(trace::Channel::Netbulk, "native:FAIL:usage");

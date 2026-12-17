@@ -152,8 +152,7 @@ use selftest::{
 use state::{Phase, Service, BOOT_EVIDENCE, BOOT_SELFTESTS, MANIFEST};
 use supervise::{child_exited, spawn_service, start_ready, wake_deadline};
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("init: supervisor starting (issue #93)\n");
     if let Err(error) = run() {
         sys::write_str("init: fatal: ");

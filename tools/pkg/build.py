@@ -21,6 +21,7 @@ OS. `.png` files are stored; everything else is deflated. The output is
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -133,6 +134,34 @@ def _check_references(manifest, files, problems):
 
 # The earliest timestamp a zip can hold.
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
+
+
+def stamp_arch(text: str, arch: str) -> str:
+    """`text` (a manifest) with its one `arch = "..."` line set to `arch`.
+
+    The checked-in package trees name the default CPU; the image build
+    stamps the one it builds for (`LAZYOS_ARCH`, tools/lazyos_target.py), so
+    `pkgd` refuses the package on a kernel of another CPU."""
+    lines = text.split("\n")
+    table, found = None, []
+    for index, line in enumerate(lines):
+        header = re.match(r"^\s*\[([^\]]*)\]", line)
+        if header:
+            table = header.group(1).strip()
+        elif table == "app" and re.match(r'^arch\s*=\s*"[^"]*"', line):
+            found.append(index)
+    if len(found) != 1:
+        raise BuildError('the manifest must have one `arch = "..."` line in [app]')
+    lines[found[0]] = re.sub(r'^arch\s*=\s*"[^"]*"', f'arch = "{arch}"', lines[found[0]])
+    return "\n".join(lines)
+
+
+def stamp_tree(root: Path, arch: str) -> None:
+    """[`stamp_arch`] on the manifest of the package tree at `root`."""
+    manifest = Path(root) / "manifest.toml"
+    # Bytes in, bytes out: the line endings stay as checked in.
+    text = manifest.read_bytes().decode("utf-8")
+    manifest.write_bytes(stamp_arch(text, arch).encode("utf-8"))
 
 
 def build(root, out_dir):

@@ -53,8 +53,7 @@ impl Demo {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("xdemo: display client starting (issue #113)\n");
     run()
 }

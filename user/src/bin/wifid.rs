@@ -120,8 +120,7 @@ fn failure(step: &'static str, detail: String) -> Failure {
     Failure { step, detail }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     match sys::cred_get(None) {
         Ok(cred) => trace::event("CRED", &[("uid", &cred.uid), ("caps", &cred.caps)]),
         Err(errno) => trace::event("CRED", &[("errno", &errno)]),

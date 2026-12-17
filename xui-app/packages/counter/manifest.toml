@@ -9,6 +9,7 @@ name = "Counter"
 system_name = "os.lazy.counter"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "The Counter demo app"
 category = "accessories"
 

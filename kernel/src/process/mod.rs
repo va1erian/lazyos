@@ -128,6 +128,7 @@ pub mod killsys;
 pub mod layout;
 pub mod linux;
 pub mod loader;
+pub(crate) mod native;
 pub mod power;
 pub mod randsys;
 mod spawn;

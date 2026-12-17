@@ -38,7 +38,9 @@ import fetch  # noqa: E402  (the firmware manifest's parser)
 
 #: The Wi-Fi crates (a missing one is skipped: the stack lands in stages).
 CRATES = ["libs/rtw88", "libs/fwload", "libs/ieee80211", "libs/eapol", "libs/wlansta", "libs/wifimac"]
-TARGET = "x86_64-unknown-none"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.current().kernel
 THIRD_PARTY = ROOT / "THIRD_PARTY.md"
 RTW88_LIB = ROOT / "libs" / "rtw88" / "src" / "lib.rs"
 

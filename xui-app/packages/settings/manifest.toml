@@ -9,6 +9,7 @@ name = "Settings"
 system_name = "os.lazy.settings"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Appearance, windows, keyboard, menu, hidden apps, time and accounts"
 category = "system"
 

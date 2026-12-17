@@ -60,7 +60,7 @@ def build() -> str | None:
     FIXTURE.unlink(missing_ok=True)
     if subprocess.call([PY, str(ROOT / "tools" / "abi" / "build.py")], cwd=ROOT,
                        stdout=subprocess.DEVNULL) != 0 or not FIXTURE.is_file():
-        return "tools/abi/build.py did not produce netbulk.elf (needs the x86_64-unknown-linux-musl target)"
+        return "tools/abi/build.py did not produce netbulk.elf (needs the target table's Linux triple)"
     shell = busybox.ensure_busybox()
     if shell is None:
         return "no BusyBox for the console shell (see tools/abi/busybox.py)"

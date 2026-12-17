@@ -25,8 +25,7 @@ use user::sys;
 /// PIT ticks the first attempt stays up before crashing (100 Hz).
 const CRASH_DELAY_TICKS: u64 = 20;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     let args = service_args();
     let attempt = parse_attempt(&args);
     sys::write_str(&format!("flaky: starting (attempt {attempt})\n"));

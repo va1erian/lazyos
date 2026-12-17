@@ -1,20 +1,27 @@
-//! The `int 0x80` gate itself: the only place userspace issues it.
+//! The native gate: the only place userspace enters the kernel.
 //!
-//! Register convention: `rax` is the syscall number, the arguments go in
-//! `rdi`, `rsi`, `rdx`, `r10`, `r8`, and the result comes back in `rax` (a
-//! value, or a negative errno). The kernel's stub saves and restores the
-//! argument registers, but `rcx` and `r11` are *not* preserved, so the asm
-//! declares `clobber_abi("sysv64")`; without it the compiler may keep a live
-//! value in them across the gate (issue #91 hit exactly that in `bootstrap()`).
+//! One backend per CPU issues the trap with that CPU's register convention
+//! (the `cpu` lines of `abi/syscalls.abi`): `raw/x86_64.rs` (`int 0x80`)
+//! today, a `raw/<cpu>.rs` beside it for another CPU. A build for a CPU
+//! without one gets `raw/none.rs`: every call returns `-ENOSYS` and [`exit`]
+//! spins. The choice is by CPU alone, so an x86-64 host build gets the real
+//! gate.
 //!
 //! Every function here is `unsafe`: an argument may be a pointer the kernel
 //! reads or writes, and only the typed wrappers know which. The kernel
 //! validates each pointer against the caller's address space, so a bad one
 //! fails with `-EFAULT`, but a *valid* one the kernel writes through must not
 //! alias anything Rust holds a reference to.
-//!
-//! On anything but x86-64 (a host build of a portable crate) there is no
-//! gate: every call returns `-ENOSYS` and [`exit`] spins.
+
+#[cfg(not(target_arch = "x86_64"))]
+#[path = "raw/none.rs"]
+mod cpu;
+#[cfg(target_arch = "x86_64")]
+#[path = "raw/x86_64.rs"]
+mod cpu;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use cpu::linux_uname;
 
 /// One native syscall with five arguments; the raw `rax` value.
 ///
@@ -26,35 +33,8 @@
 /// not be aliased by a live shared reference.
 #[inline]
 pub unsafe fn syscall5(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i64 {
-    #[cfg(target_arch = "x86_64")]
-    {
-        let code: u64;
-        // SAFETY: the native gate with its register convention (see the
-        // module docs); the caller upholds the pointer contract above, and
-        // rcx/r11 plus every sysv64 caller-saved register are declared
-        // clobbered.
-        unsafe {
-            core::arch::asm!(
-                "int 0x80",
-                inlateout("rax") nr => code,
-                in("rdi") a1,
-                in("rsi") a2,
-                in("rdx") a3,
-                in("r10") a4,
-                in("r8") a5,
-                lateout("rcx") _,
-                lateout("r11") _,
-                options(nostack),
-                clobber_abi("sysv64"),
-            );
-        }
-        code as i64
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        let _ = (nr, a1, a2, a3, a4, a5);
-        -crate::errno::ENOSYS
-    }
+    // SAFETY: forwarded; the caller upholds the contract above.
+    unsafe { cpu::syscall5(nr, a1, a2, a3, a4, a5) }
 }
 
 /// [`syscall5`] with three arguments (`r10` and `r8` are zero).
@@ -99,21 +79,5 @@ pub fn syscall0(nr: u64) -> i64 {
 
 /// Terminate the calling task with `code` (syscall 0); never returns.
 pub fn exit(code: u32) -> ! {
-    #[cfg(target_arch = "x86_64")]
-    // SAFETY: syscall 0 takes no pointer and does not return to this task.
-    unsafe {
-        core::arch::asm!(
-            "int 0x80",
-            in("rax") crate::nr::EXIT,
-            in("rdi") code as u64,
-            options(noreturn, nostack),
-        );
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        let _ = code;
-        loop {
-            core::hint::spin_loop();
-        }
-    }
+    cpu::exit(code)
 }

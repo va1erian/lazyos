@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build real Linux command-line programs as static musl executables.
 
-LazyOS runs static ``x86_64-linux-musl`` binaries; these are unmodified
+LazyOS runs static musl binaries (the target table's ``zig`` target); these are unmodified
 upstream programs to exercise that with (``tools/linuxapps/README.md``):
 
 * ``sqlite3``: SQLite 3.46.1, the amalgamation and its shell (``recipes.py``);

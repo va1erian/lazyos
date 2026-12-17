@@ -2,9 +2,12 @@
 //! ring 3 (a syscall return, a tick, a fault), held by value in kernel memory.
 //!
 //! Neutral code reaches it through the accessors (`pc`, `sp`, `arg`,
-//! `set_ret`, `enter_handler`); the fields are public for the backend and
-//! the x86-64 signal frame encoder (`task::signal::frames`, the Linux
-//! `sigcontext` layout), which moves to the user ABI in A5.
+//! `set_ret`, `enter_handler`). The fields are private to `arch`; the user
+//! ABI backends (`process/<personality>/abi/x86_64/`, which lay the
+//! registers out in signal frames) and the x86-64 suites go through
+//! [`UserRegisters`] ([`UserContext::abi_registers`],
+//! [`UserContext::from_abi_registers`]), which `tools/arch/check_leaks.py`
+//! keeps out of every other file (stage A8).
 
 /// RFLAGS.IF.
 const FLAGS_IF: u64 = 1 << 9;
@@ -36,6 +39,33 @@ pub const fn sanitize_flags(flags: u64) -> u64 {
 /// word 0), so a frame copies in and out without shuffling.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UserContext {
+    pub(in crate::arch) r15: u64,
+    pub(in crate::arch) r14: u64,
+    pub(in crate::arch) r13: u64,
+    pub(in crate::arch) r12: u64,
+    pub(in crate::arch) r11: u64,
+    pub(in crate::arch) r10: u64,
+    pub(in crate::arch) r9: u64,
+    pub(in crate::arch) r8: u64,
+    pub(in crate::arch) rbp: u64,
+    pub(in crate::arch) rdi: u64,
+    pub(in crate::arch) rsi: u64,
+    pub(in crate::arch) rdx: u64,
+    pub(in crate::arch) rcx: u64,
+    pub(in crate::arch) rbx: u64,
+    pub(in crate::arch) rax: u64,
+    pub(in crate::arch) rip: u64,
+    pub(in crate::arch) rsp: u64,
+    pub(in crate::arch) rflags: u64,
+}
+
+/// [`UserContext`]'s registers by name, for the user ABI backends that lay
+/// them out in memory (`process/<personality>/abi/x86_64/`: the Linux
+/// `sigcontext`, the native signal frame) and the x86-64 suites. Nothing
+/// else names it (`tools/arch/check_leaks.py`, the `abiregs` rule): neutral
+/// code uses `UserContext`'s accessors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UserRegisters {
     pub r15: u64,
     pub r14: u64,
     pub r13: u64,
@@ -87,6 +117,56 @@ impl UserContext {
             rip,
             rsp,
             rflags,
+        }
+    }
+
+    /// The registers by name, for a user ABI backend ([`UserRegisters`]).
+    pub fn abi_registers(&self) -> UserRegisters {
+        UserRegisters {
+            r15: self.r15,
+            r14: self.r14,
+            r13: self.r13,
+            r12: self.r12,
+            r11: self.r11,
+            r10: self.r10,
+            r9: self.r9,
+            r8: self.r8,
+            rbp: self.rbp,
+            rdi: self.rdi,
+            rsi: self.rsi,
+            rdx: self.rdx,
+            rcx: self.rcx,
+            rbx: self.rbx,
+            rax: self.rax,
+            rip: self.rip,
+            rsp: self.rsp,
+            rflags: self.rflags,
+        }
+    }
+
+    /// A context from registers a user ABI backend read ([`UserRegisters`]).
+    /// The flags are taken as given: whoever resumes it sanitises them
+    /// (`signal::harden::sanitize_regs`).
+    pub fn from_abi_registers(regs: &UserRegisters) -> Self {
+        Self {
+            r15: regs.r15,
+            r14: regs.r14,
+            r13: regs.r13,
+            r12: regs.r12,
+            r11: regs.r11,
+            r10: regs.r10,
+            r9: regs.r9,
+            r8: regs.r8,
+            rbp: regs.rbp,
+            rdi: regs.rdi,
+            rsi: regs.rsi,
+            rdx: regs.rdx,
+            rcx: regs.rcx,
+            rbx: regs.rbx,
+            rax: regs.rax,
+            rip: regs.rip,
+            rsp: regs.rsp,
+            rflags: regs.rflags,
         }
     }
 

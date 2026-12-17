@@ -4,7 +4,7 @@
 ``docs/webkit-port-plan.md`` section 5, W4: WebCore and the WebKit (WebKit2)
 layer built with ``PORT=LazyOS`` (``webkit/``, the port's own files, laid over
 the pinned WebKitGTK 2.54.1 tarball by ``port_tree.py``) against the W3
-dependency bundle, as static-PIE ``x86_64-linux-musl`` programs by zig:
+dependency bundle, as static-PIE musl programs (the target table's) by zig:
 
 * ``WebProcess`` and ``NetworkProcess``: what the UI process launches;
 * ``webkit-smoke``: a headless UI process driven through WebKit's C API
@@ -105,7 +105,8 @@ def run_in_docker(argv: list[str]) -> int:
     if built.returncode != 0:
         return built.returncode
     command = ["docker", "run", "--rm", "--entrypoint", "python3",
-               "-v", f"{wkpins.ROOT}:/work", "-v", f"{jsc_build.VOLUME}:/build"]
+               "-v", f"{wkpins.ROOT}:/work", "-v", f"{jsc_build.VOLUME}:/build",
+               "-e", "LAZYOS_ARCH"]  # the host's target row (`docker run -e NAME` forwards it when set)
     if hasattr(os, "getuid"):
         command += ["-e", f"LAZYOS_JSC_UID={os.getuid()}", "-e", f"LAZYOS_JSC_GID={os.getgid()}"]
     return subprocess.run([*command, jsc_build.IMAGE, "-I", "/work/tools/webkit/port.py", *argv]).returncode

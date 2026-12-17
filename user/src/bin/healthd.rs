@@ -95,8 +95,7 @@ impl HealthRow {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("healthd: aggregating service health (issue #93)\n");
     if let Err(error) = run() {
         sys::write_str("healthd: fatal: ");

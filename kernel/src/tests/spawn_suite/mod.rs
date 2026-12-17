@@ -173,7 +173,7 @@ fn child_block(slot: usize, which: u64) -> Vec<u8> {
 /// The `argv` and `envp` strings on the start stack of the Linux child in
 /// `slot`, read through its own page table.
 fn linux_start_stack(slot: usize) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>), String> {
-    let rsp = task::harness::frame_regs(slot).ok_or("no frame")?.rsp;
+    let rsp = task::harness::frame_regs(slot).ok_or("no frame")?.sp();
     let aspace = task::harness::aspace(slot).ok_or("no address space")?;
     // `kernel_table` reads CR3, so take it before switching away.
     let kernel = mem::active_space();

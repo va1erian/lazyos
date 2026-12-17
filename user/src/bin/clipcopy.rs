@@ -35,8 +35,7 @@ const DEMO_MIME: &str = "text/plain";
 /// PIT ticks to wait for a paste's serialize request.
 const SERVE_TICKS: u64 = 1000;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("clipcopy: lazy clipboard owner (issue #115)\n");
     if let Err(error) = run() {
         sys::write_str("clipcopy: fatal: ");

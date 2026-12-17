@@ -353,7 +353,7 @@ def main() -> None:
                         help="use a running box's dbgd over TCP instead of booting QEMU")
     parser.add_argument("--key", help="with --connect: the hex key (default: target/dbgd.key)")
     parser.add_argument("--out", default="shots/mcp", help="scratch dir for the serial log")
-    parser.add_argument("--qemu", default=None, help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", default=None, help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--accel", default="auto", help="auto|kvm|whpx|none")
     parser.add_argument(
         "--self-test", action="store_true",

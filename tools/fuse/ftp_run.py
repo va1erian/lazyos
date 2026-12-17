@@ -183,7 +183,7 @@ def main() -> int:
                              "delete-then-rename path")
     parser.add_argument("--verbose", action="store_true", help="ftpfuse -v: log every FTP command and reply")
     parser.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
     parser.add_argument("--timeout", type=float, default=900.0, help="seconds for the session")
     args = parser.parse_args()
 

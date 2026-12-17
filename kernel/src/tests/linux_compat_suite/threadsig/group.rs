@@ -62,7 +62,7 @@ impl Group {
 
     /// Whether `slot`'s saved frame resumes in the handler.
     pub(super) fn entered(&self, slot: usize) -> bool {
-        task::harness::frame_regs(slot).is_some_and(|regs| regs.rip == HANDLER)
+        task::harness::frame_regs(slot).is_some_and(|regs| regs.pc() == HANDLER)
     }
 
     /// The members that entered their handler.

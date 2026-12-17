@@ -4,7 +4,7 @@ compare the programs bit for bit (docs/update-plan.md decision 24).
 
 Package-level updates only help if an unchanged crate gives an unchanged
 binary; this is the check that says so. It builds the `user` programs and the
-kernel (release, `x86_64-unknown-none`) from two `git worktree` checkouts of
+kernel (release, the target table's kernel triple) from two `git worktree` checkouts of
 one revision with fresh target directories, with absolute paths remapped the
 way the official build must (cargo home, the toolchain and the checkout), and
 prints every program whose digest differs.
@@ -31,7 +31,9 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TARGET = "x86_64-unknown-none"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.current().kernel
 SETS = {
     "user": ["-p", "user", "--bins"],
     "kernel": ["-p", "kernel"],

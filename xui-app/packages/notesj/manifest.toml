@@ -8,6 +8,7 @@ name = "Notes (LazyVM)"
 system_name = "os.lazy.notesj"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Short notes, on LazyVM"
 category = "office"
 

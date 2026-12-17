@@ -15,6 +15,7 @@ name = "LazyWeb"
 system_name = "os.lazy.lazyweb"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Browse the web with WebKit: JavaScript, HTML, CSS and images over HTTP and HTTPS, with a built-in ad blocker. The pages run in the system's web engine (webd) with your browsing profile: its cookies and site data, and downloads saved to your Downloads folder. LazyWeb keeps your history and notification choices in its own folder (.apps/os.lazy.lazyweb). The ad blocker's filter lists are downloaded by a separate process that may reach the network and write only the lists folder of that folder"
 category = "internet"
 

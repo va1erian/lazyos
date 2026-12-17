@@ -9,6 +9,7 @@ name = "Editor"
 system_name = "os.lazy.editor"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "A text editor"
 category = "accessories"
 

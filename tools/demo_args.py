@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -10,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "screenshot"))
 from qemu_qmp import DEFAULT_MEMORY, smp_type  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
 import mkdisk  # noqa: E402
 import qemu_serial  # noqa: E402
 import suites  # noqa: E402
@@ -52,7 +54,11 @@ def make_parser(description: str, default_image: Path) -> argparse.ArgumentParse
     parser.add_argument("--headless", action="store_true", help="no display window")
     qemu_serial.add_arguments(parser)
     parser.add_argument("--image", default=str(default_image), help="disk image to boot")
-    parser.add_argument("--qemu", help="path to qemu-system-x86_64")
+    parser.add_argument("--qemu", help="path to the QEMU emulator (default: the target table's)")
+    parser.add_argument("--arch", metavar="CPU", choices=lazyos_target.names(),
+                        help="the CPU to build and boot for (LAZYOS_ARCH, a row of the target table "
+                             f"build_support/target.rs: {', '.join(lazyos_target.names())}; default: "
+                             "LAZYOS_ARCH, else x86_64). A row whose kernel has no backend yet is refused")
     parser.add_argument("--memory", default=DEFAULT_MEMORY, help="guest RAM (default: %(default)s)")
     parser.add_argument("--smp", type=smp_type, default=None, metavar="N",
                         help="guest vCPUs (QEMU -smp; default: 1, QEMU's own). A kernel built "
@@ -350,6 +356,16 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str]):
     Returns `(args, net_qemu, forwards, limits)`.
     """
     args = parser.parse_args(argv)
+    named = args.arch is not None or "LAZYOS_ARCH" in os.environ
+    try:
+        args.arch = lazyos_target.buildable(args.arch or lazyos_target.selected_name()).name
+    except lazyos_target.TargetError as error:
+        parser.error(str(error))
+    # Every build step and tool this run starts reads the table row from here.
+    # The default row is left unset, as a plain `cargo build` and the launcher
+    # leave it: cargo reruns the image build when the variable's value changes.
+    if named:
+        os.environ["LAZYOS_ARCH"] = args.arch
     if args.with_options and not args.suite:
         parser.error("--with needs --suite")
     if args.devtools and args.no_rhai:

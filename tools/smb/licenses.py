@@ -31,7 +31,7 @@ def main() -> int:
     args = parser.parse_args()
     licenses.self_test()
     # The OS programs' target, not the musl one the TLS clients use.
-    licenses.TARGET = "x86_64-unknown-none"
+    licenses.TARGET = licenses.lazyos_target.current().native
     problems = licenses.check(MANIFEST, args.verbose)
     if problems:
         print("licences not GPLv2-compatible:")

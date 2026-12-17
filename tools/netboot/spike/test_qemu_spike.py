@@ -85,7 +85,7 @@ class FirmwareTests(unittest.TestCase):
             share.mkdir()
             (share / "edk2-x86_64-code.fd").write_bytes(b"c")
             (share / "edk2-i386-vars.fd").write_bytes(b"v")
-            qemu = str(Path(tmp) / "qemu-system-x86_64.exe")
+            qemu = str(Path(tmp) / "qemu.exe")
             code = qemu_spike.find_firmware(qemu, None, qemu_spike._SHARE_CODE, [], "code")
             vars_ = qemu_spike.find_firmware(qemu, None, qemu_spike._SHARE_VARS, [], "vars")
             self.assertEqual(code.name, "edk2-x86_64-code.fd")

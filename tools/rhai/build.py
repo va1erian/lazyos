@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the `rhai` command for LazyOS (issue #319).
 
-`rhai` is an ordinary Rust program built for ``x86_64-unknown-linux-musl``
+`rhai` is an ordinary Rust program built for the target table's Linux triple
 (static, ``std``): it is *not* part of the OS workspace. The root ``build.rs``
 embeds it in the disk image as ``/system/bin/rhai`` whenever ``target/rhai/rhai.elf``
 exists (or ``LAZYOS_RHAI`` points at another build), and the kernel's Linux
@@ -37,7 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from outfile import copy_if_changed  # noqa: E402
 APP = ROOT / "rhai-host"
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 OUT_DIR = ROOT / "target" / "rhai"
 BIN = "rhai"
 OUT_NAME = "rhai.elf"

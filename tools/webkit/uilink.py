@@ -3,7 +3,7 @@
 A program of the WebKit port that has a Rust half is one static-PIE musl program in two parts:
 
 1. the Rust half, a static library built **on the host** with cargo for
-   ``x86_64-unknown-linux-musl`` into ``target/webkit/lib`` (``build_window_library``). A static
+   the target table's Linux triple into ``target/webkit/lib`` (``build_window_library``). A static
    library needs no linker, so any host that has the target can build it;
 2. the C++ half (``webkit/port/``), linked by zig with WebKit's own static libraries and the Rust
    library **in the build container** (``link_program``: ``port.py --only <program>``), because
@@ -26,7 +26,9 @@ sys.path.insert(0, str(HERE))
 import wkpins  # noqa: E402  (also puts tools/jsc first on sys.path)
 
 ROOT = wkpins.ROOT
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 XUI_APP = ROOT / "xui-app"
 
 

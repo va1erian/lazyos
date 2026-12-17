@@ -95,8 +95,7 @@ use state::{Keyd, MAX_BYTES, MAX_TEXT};
 use sweep::Sweep;
 use user::messenger::keyd::appsecret;
 
-#[no_mangle]
-pub extern "C" fn _start() -> ! {
+user::entry! {
     sys::write_str("keyd: secrets and crypto service (issue #102)\n");
     if let Err(error) = run() {
         sys::write_str("keyd: fatal: ");

@@ -60,7 +60,9 @@ LAZYSKY = ROOT / "xui-app" / "crates" / "lazysky-core" / "Cargo.toml"
 #: `lazyhttps`; its headless core is checked with ``--agent`` (rule 3 of the
 #: plan: no tokio, reqwest, ring, aws-lc-rs or Apache-2.0-only crate).
 AGENT = ROOT / "xui-app" / "crates" / "agent-core" / "Cargo.toml"
-TARGET = "x86_64-unknown-linux-musl"
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import lazyos_target  # noqa: E402  (tools/lazyos_target.py: the target table)
+TARGET = lazyos_target.linux_triple()
 
 #: Licences a GPL-2.0 binary can include (FSF's GPL-compatible list, the
 #: permissive subset, plus GPL-2.0 itself).
