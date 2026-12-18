@@ -31,12 +31,13 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_program_space_is_its_own", program_space_is_its_own),
     ("wasm_program_space_soak", program_space_soak),
     ("wasm_kernel_stack_guard", kernel_stack_guard),
+    ("wasm_kernel_stack_canary", kernel_stack_canary),
 ];
 
 /// The smallest program module: the `lazyos.syscall` import, a `_start`
 /// that returns, a memory of 17 pages growing to 16384, both exported
 /// (the fixture of `libs/wasmprog`'s tests, `Parts::good`).
-const MODULE: [u8; 84] = [
+pub(super) const MODULE: [u8; 84] = [
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x02, 0x60, 0x07, 0x7e, 0x7e, 0x7e,
     0x7e, 0x7e, 0x7e, 0x7e, 0x01, 0x7e, 0x60, 0x00, 0x00, 0x02, 0x12, 0x01, 0x06, 0x6c, 0x61, 0x7a,
     0x79, 0x6f, 0x73, 0x07, 0x73, 0x79, 0x73, 0x63, 0x61, 0x6c, 0x6c, 0x00, 0x00, 0x03, 0x02, 0x01,
@@ -52,8 +53,13 @@ fn fresh() -> Result<AddressSpace, String> {
     aspace::new_space(aspace::loaded()).ok_or_else(|| "no space left".into())
 }
 
-/// Give `space` back.
+/// The uid the cases charge programs to: nobody's, so a leak shows.
+const UID: u32 = 0x5a5a;
+
+/// Give `space` back, with its quota charge (`mem::free_user_table` does
+/// both for a task's space).
 fn release(space: AddressSpace) -> Result<(), String> {
+    crate::quota::forget_address_space(space);
     // SAFETY: `space` is a space this case created; its table is empty (a
     // program space never maps) and no Worker runs on it.
     ensure(
@@ -74,7 +80,13 @@ fn ensure(ok: bool, what: &str) -> Result<(), String> {
 /// the end of its initial memory.
 fn loader_takes_a_program_module() -> Result<(), String> {
     let space = fresh()?;
-    let heap = image::load_module(space, &MODULE[..]).map_err(String::from)?;
+    let before = crate::quota::usage(UID, crate::quota::Resource::UserMemory);
+    let heap = image::load_module(space, &MODULE[..], UID).map_err(String::from)?;
+    let charged = crate::quota::usage(UID, crate::quota::Resource::UserMemory) - before;
+    ensure(
+        charged == INITIAL_BYTES + MODULE.len() as u64,
+        "the program's memory and module were not charged",
+    )?;
     ensure(
         heap == INITIAL_BYTES,
         "the heap does not start at the memory's end",
@@ -83,7 +95,7 @@ fn loader_takes_a_program_module() -> Result<(), String> {
         aspace::program_module(space).is_some(),
         "the space lost its module",
     )?;
-    let again = image::load_module(space, &MODULE[..]);
+    let again = image::load_module(space, &MODULE[..], UID);
     ensure(again.is_err(), "a second module loaded into one space")?;
     // The first task on the space starts its program; a second (a thread)
     // finds none.
@@ -96,10 +108,14 @@ fn loader_takes_a_program_module() -> Result<(), String> {
         "a space started its program twice",
     )?;
     ensure(
-        image::load_module(space, &MODULE[..]).is_err(),
+        image::load_module(space, &MODULE[..], UID).is_err(),
         "a started space took another module",
     )?;
-    release(space)
+    release(space)?;
+    ensure(
+        crate::quota::usage(UID, crate::quota::Resource::UserMemory) == before,
+        "freeing the space did not refund its charge",
+    )
 }
 
 /// Bytes off the contract are refused before the space is touched: every
@@ -110,20 +126,20 @@ fn loader_refuses_hostile_bytes() -> Result<(), String> {
     // Every truncation: even the one ending before the code section lacks
     // `_start`'s body.
     for cut in 0..MODULE.len() {
-        if image::load_module(space, &MODULE[..cut]).is_ok() {
+        if image::load_module(space, &MODULE[..cut], UID).is_ok() {
             return Err(alloc::format!("a module cut at {cut} loaded"));
         }
     }
     let mut renamed = MODULE;
     renamed[36] = b'X'; // `syscall` becomes `Xyscall`.
     ensure(
-        image::load_module(space, &renamed[..]).is_err(),
+        image::load_module(space, &renamed[..], UID).is_err(),
         "a foreign import loaded",
     )?;
     let mut huge = MODULE;
     huge[56] = 0x02; // The maximum becomes 32768 pages, over the ceiling.
     ensure(
-        image::load_module(space, &huge[..]).is_err(),
+        image::load_module(space, &huge[..], UID).is_err(),
         "a 2 GiB memory loaded",
     )?;
     ensure(
@@ -137,7 +153,7 @@ fn loader_refuses_hostile_bytes() -> Result<(), String> {
         let space = fresh()?;
         let mut bytes = MODULE;
         bytes[at] ^= 0xff;
-        let _ = image::load_module(space, &bytes[..]);
+        let _ = image::load_module(space, &bytes[..], UID);
         release(space)?;
     }
     Ok(())
@@ -249,4 +265,34 @@ fn kernel_stack_guard() -> Result<(), String> {
     ensure(overflowed(top, bottom, top), "the top passed")?;
     ensure(overflowed(u64::MAX, bottom, top), "a wild pointer passed")?;
     ensure(overflowed(16, 0, 64 * 1024), "a stack at 0 wrapped")
+}
+
+/// The canary: armed on a stack-sized buffer it holds; a write over the
+/// stack's lowest word (a call that ran past the bottom) is seen, and so is
+/// a canary copied from another stack. The task running this case had its
+/// own stack armed when it started.
+fn kernel_stack_canary() -> Result<(), String> {
+    use crate::arch::{stack_arm_for_test as arm, stack_intact_for_test as intact};
+    let size = crate::task::KSTACK_SIZE;
+    let mut stack: Vec<u64> = Vec::new();
+    stack
+        .try_reserve_exact(size / 8)
+        .map_err(|_| String::from("no memory for a stack"))?;
+    stack.resize(size / 8, 0);
+    let top = stack.as_ptr() as u64 + size as u64;
+    ensure(!intact(top), "a zeroed stack passed as armed")?;
+    arm(top);
+    ensure(intact(top), "an armed stack lost its canary")?;
+    let armed = stack[0];
+    // A deep call's frame written over the bottom.
+    stack[0] = 0xdead_beef;
+    ensure(!intact(top), "an overwritten canary passed")?;
+    // Another stack's canary does not pass here.
+    stack[0] = armed ^ 0x1_0000;
+    ensure(!intact(top), "another stack's canary passed")?;
+    let mine = crate::task::kstack_top(crate::task::current());
+    ensure(
+        mine == 0 || intact(mine),
+        "the running task's stack is not armed",
+    )
 }

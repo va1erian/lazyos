@@ -28,7 +28,8 @@ STOPS = (
     # A program the kernel stopped (`arch/wasm/program.rs`): it trapped,
     # did not instantiate, or had no module.
     re.compile(r"^PROC:WASM:FAIL:"),
-    re.compile(r"^wasm: the program did not instantiate: "),
+    # Unanchored, as the trap note below: posted straight from the host.
+    re.compile(r"wasm: the program did not instantiate: "),
     # The host's own note of a program trap: the kernel's line above is
     # rate-limited and can be masked.
     # Unanchored: posted straight from the host, it can land after a

@@ -82,8 +82,18 @@ const MAX_ARITY: u32 = 1_000;
 /// sections (id 0) may sit anywhere.
 const ORDER: [u8; 13] = [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11];
 
+/// Entries read between two calls of a [`validate_paced`] pace.
+const PACE_EVERY: u32 = 4_096;
+
 /// Check `bytes` against the program contract under `limits`.
 pub fn validate(bytes: &[u8], limits: Limits) -> Result<Program, &'static str> {
+    validate_paced(bytes, limits, || {})
+}
+
+/// [`validate`], calling `pace` every few thousand entries of the long
+/// scans: a kernel that validates with interrupts off takes them there
+/// (`latency::window::poll_point`).
+pub fn validate_paced(bytes: &[u8], limits: Limits, pace: fn()) -> Result<Program, &'static str> {
     if bytes.len() > limits.max_module_bytes {
         return Err("the module is larger than the loader allows");
     }
@@ -94,7 +104,10 @@ pub fn validate(bytes: &[u8], limits: Limits) -> Result<Program, &'static str> {
     if module.take(4)? != VERSION {
         return Err("not a version 1 WebAssembly module");
     }
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        pace: Some(pace),
+        ..Seen::default()
+    };
     let mut last = 0usize;
     while !module.is_empty() {
         let id = module.byte()?;
@@ -132,9 +145,20 @@ struct Seen<'a> {
     memory: Option<Program>,
     entry: Option<u32>,
     memory_exported: bool,
+    /// Called every [`PACE_EVERY`] entries of a scan.
+    pace: Option<fn()>,
 }
 
 impl Seen<'_> {
+    /// The pace, at every [`PACE_EVERY`]th entry `at` of a scan.
+    fn pace(&self, at: u32) {
+        if at % PACE_EVERY == PACE_EVERY - 1 {
+            if let Some(pace) = self.pace {
+                pace();
+            }
+        }
+    }
+
     fn finish(self) -> Result<Program, &'static str> {
         let import = self.import_type.ok_or("no lazyos.syscall import")?;
         if !is_gate(self.type_at(import)?)? {
@@ -166,7 +190,8 @@ impl Seen<'_> {
         }
         let mut types = Reader::new(self.types.ok_or("no type section")?);
         types.u32()?;
-        for _ in 0..index {
+        for at in 0..index {
+            self.pace(at);
             skip_type(&mut types)?;
         }
         Ok(types)
@@ -179,7 +204,8 @@ impl Seen<'_> {
         }
         let mut functions = Reader::new(self.functions.ok_or("no function section")?);
         functions.u32()?;
-        for _ in 0..index {
+        for at in 0..index {
+            self.pace(at);
             functions.u32()?;
         }
         functions.u32()
@@ -226,7 +252,8 @@ fn types<'a>(body: &mut Reader<'a>, seen: &mut Seen<'a>) -> Result<(), &'static 
     if count > MAX_TYPES {
         return Err("too many types");
     }
-    for _ in 0..count {
+    for at in 0..count {
+        seen.pace(at);
         skip_type(body)?;
     }
     seen.type_count = count;
@@ -289,7 +316,8 @@ fn imports(body: &mut Reader<'_>, seen: &mut Seen<'_>) -> Result<(), &'static st
 fn functions<'a>(body: &mut Reader<'a>, seen: &mut Seen<'a>) -> Result<(), &'static str> {
     seen.functions = Some(body.rest());
     let count = body.u32()?;
-    for _ in 0..count {
+    for at in 0..count {
+        seen.pace(at);
         if body.u32()? >= seen.type_count {
             return Err("a function of a type past the type section");
         }
@@ -328,7 +356,8 @@ fn memories(
 
 fn exports(body: &mut Reader<'_>, seen: &mut Seen<'_>) -> Result<(), &'static str> {
     let count = body.u32()?;
-    for _ in 0..count {
+    for at in 0..count {
+        seen.pace(at);
         let name = body.name()?;
         let kind = body.byte()?;
         let index = body.u32()?;

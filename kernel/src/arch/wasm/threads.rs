@@ -70,6 +70,7 @@ fn offset(base: u64) -> u32 {
 /// and no lock held (the scheduler's gate has left the kernel).
 pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     let mine = offset(base);
+    super::stack::check_slot(me);
     let generation = slot_word(&GENERATION, me).load(Ordering::SeqCst);
     let home = HOME.load(Ordering::Relaxed);
     // Recorded before the wake: the woken Worker may hand the CPU straight
@@ -106,6 +107,8 @@ fn run(target: usize, next: u64) {
         retire(target);
     }
     slot_word(&HOSTED, target).store(true, Ordering::SeqCst);
+    // Its first context: nothing ran on its stack yet.
+    super::stack::arm(crate::task::kstack_top(target));
     let generation = slot_word(&GENERATION, target).load(Ordering::SeqCst);
     slot_word(&TURN, target).store(frame, Ordering::SeqCst);
     host::start_thread(target, frame, generation);

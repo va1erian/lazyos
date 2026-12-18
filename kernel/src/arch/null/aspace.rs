@@ -82,6 +82,14 @@ pub fn grow_private(_space: AddressSpace, _end: u64) -> bool {
     true
 }
 
+/// Whether a missing page of `space` may be filled from the kernel's frames
+/// on first touch: always here. A WebAssembly program's pages are its own
+/// memory's, never a kernel frame (`arch::wasm::aspace::program`).
+#[inline(always)]
+pub fn fills_on_demand(_space: AddressSpace) -> bool {
+    true
+}
+
 /// Whether [`flush`] drops only the space it names.
 pub const FLUSH_NAMES_SPACE: bool = false;
 

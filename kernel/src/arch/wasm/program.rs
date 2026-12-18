@@ -34,9 +34,10 @@ static IN_GATE: [AtomicBool; MAX_TASKS] = [const { AtomicBool::new(false) }; MAX
 /// not do yet: the task ends as the signal's default would end it.
 const RESUME: u64 = 0xffff_ffff_0000_0001;
 
-/// How a program that could not go on ends: as if by `SIGSYS` (the module
+/// How a program that could not go on ends: killed by `SIGSYS` (the module
 /// did not instantiate, or it asked for a return the gate cannot make) or
-/// `SIGILL` (it trapped).
+/// `SIGILL` (it trapped), `128 + signal` as x86-64's faults
+/// (`signal::terminate_current`), so `wait4` sees it signalled.
 const REFUSED: u64 = 128 + 31;
 const TRAPPED: u64 = 128 + 4;
 
@@ -83,7 +84,10 @@ pub(super) fn start(slot: usize) -> ! {
         panic!("the kernel trapped inside a syscall of task {slot}");
     }
     match ran {
-        Ran::Returned => end(0),
+        Ran::Returned => {
+            crate::task::finish_current(0);
+            crate::task::exit_cpu()
+        }
         Ran::Refused => {
             crate::trace::fail!(Channel::Proc, "WASM", "task={slot} program lost");
             end(REFUSED)
@@ -95,9 +99,10 @@ pub(super) fn start(slot: usize) -> ! {
     }
 }
 
-/// End the current task with `status`, as `exit` does; never returns.
+/// End the current task's process, killed with `status` (`128 + signal`),
+/// as a fault in user mode does on x86-64; never returns.
 fn end(status: u64) -> ! {
-    crate::task::finish_current(status);
+    crate::task::signal::terminate_current(status);
     crate::task::exit_cpu()
 }
 

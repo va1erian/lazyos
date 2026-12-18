@@ -126,7 +126,8 @@ pub fn high_water(slot: usize) -> u64 {
     if top == 0 {
         return 0;
     }
-    let mut addr = top - KSTACK_SIZE as u64;
+    // Past what the backend keeps at the bottom (wasm's canary).
+    let mut addr = top - KSTACK_SIZE as u64 + crate::arch::exec::STACK_RESERVED;
     while addr < top {
         // SAFETY: `addr` stays inside the live stack recorded for `slot`.
         if unsafe { core::ptr::read_volatile(addr as *const u64) } != 0 {

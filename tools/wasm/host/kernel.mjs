@@ -133,14 +133,23 @@ function thread(slot, frame, generation) {
   }, slot);
 }
 
+/** Idle from here on: the runner hands this Worker each next task. */
+const serve = () =>
+  parentPort.on("message", (task) => thread(task.slot, task.frame, task.generation));
+
 try {
   instance = new WebAssembly.Instance(module, imports);
 } catch (error) {
-  post({ op: "trap", error: String((error && error.stack) || error) });
+  // A spare holds no task: one that failed is simply never ready.
+  if (role !== "spare") post({ op: "trap", error: String((error && error.stack) || error) });
 }
 if (instance && role === "boot") {
   guarded(() => instance.exports.lazyos_start(), slot);
+} else if (instance && role === "spare") {
+  // Started ahead of need: it joins the pool only once it is up, so one
+  // that never comes up (Node, now and then) costs no task anything.
+  parentPort.postMessage({ op: "ready", role });
+  serve();
 } else if (instance && thread(slot, frame, generation)) {
-  // Idle from here on: the runner hands this Worker each next task.
-  parentPort.on("message", (task) => thread(task.slot, task.frame, task.generation));
+  serve();
 }

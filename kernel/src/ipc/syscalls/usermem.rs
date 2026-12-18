@@ -263,7 +263,15 @@ mod seam {
     use super::errno;
     use crate::user_ptr::{self, ReadVecError};
 
+    /// The range's own errno first (`access_range`: `EFAULT`, or `ENOMEM`
+    /// when a page could not be had), as the walks above return it; the
+    /// copy after it fails only if the range changed under it.
+    fn access(ptr: u64, len: usize, write: bool) -> Result<(), i64> {
+        super::access_range(ptr, len, write)
+    }
+
     pub(super) fn copy_in(ptr: u64, len: usize) -> Result<alloc::vec::Vec<u8>, i64> {
+        access(ptr, len, false)?;
         user_ptr::try_read_vec(ptr, len).map_err(|error| match error {
             ReadVecError::Fault => errno::EFAULT,
             ReadVecError::NoMemory => errno::ENOMEM,
@@ -271,10 +279,12 @@ mod seam {
     }
 
     pub(super) fn copy_in_array<const N: usize>(ptr: u64) -> Result<[u8; N], i64> {
+        access(ptr, N, false)?;
         user_ptr::try_read_array(ptr).map_err(|_| errno::EFAULT)
     }
 
     pub(super) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
+        access(ptr, bytes.len(), true)?;
         user_ptr::try_copy_to(ptr, bytes).map_err(|_| errno::EFAULT)
     }
 }

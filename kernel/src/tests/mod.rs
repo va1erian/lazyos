@@ -254,6 +254,8 @@ mod wallclock_suite;
 mod wasm;
 #[cfg(target_arch = "wasm32")]
 mod wasm_program;
+#[cfg(target_arch = "wasm32")]
+mod wasm_program_soak;
 #[cfg(target_arch = "x86_64")]
 #[path = "x86_64/mod.rs"]
 mod x86;

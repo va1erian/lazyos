@@ -106,13 +106,17 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
     function accept(message, worker) {
       if (over) return;
       if (message.seq === undefined) {
-        // Unordered news of a retired Worker. The boot Worker is never
-        // retired.
+        // Unordered news: a retired Worker, or a spare that came up. The
+        // boot Worker is never retired.
         if (message.role === "boot") done({ op: "trap", error: "the boot Worker left" });
-        else if (message.op === "left") idle.push(worker);
-        // `dead`: a program's frames lie under its wait, so it was not
-        // unwound (`kernel.mjs`) and is never reused.
-        else worker.terminate();
+        else if (message.op === "left" || message.op === "ready") idle.push(worker);
+        else {
+          // `dead`: a program's frames lie under its wait, so it was not
+          // unwound (`kernel.mjs`) and is never reused. A spare takes its
+          // place ahead of the next task.
+          worker.terminate();
+          start({ role: "spare" });
+        }
         return;
       }
       held.set(message.seq, message);

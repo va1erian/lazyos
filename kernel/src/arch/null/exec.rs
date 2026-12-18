@@ -12,6 +12,9 @@ use super::trap::UserContext;
 /// switches, as x86-64 does.
 pub const HOST_THREADS: bool = false;
 
+/// Bytes at the bottom of a kernel stack the backend keeps for itself (a
+/// canary): none, a guard page catches an overflow here.
+pub const STACK_RESERVED: u64 = 0;
 /// Bytes a saved frame takes at the top of a fresh kernel stack.
 pub const FRAME_BYTES: u64 = 256;
 

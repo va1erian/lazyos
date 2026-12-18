@@ -23,14 +23,23 @@ pub use copy::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_u
 #[cfg(lazyos_tests)]
 pub use program::module as program_module;
 pub use program::{attach as attach_program, grow as grow_private, start as start_program};
+
 use spaces::{with_space, SPACES};
 
 use crate::mem::aspace::{Leaf, MapError, Mapped, Span, Targets, Visit};
 use crate::mem::{PhysAddr, PAGE_SIZE};
+
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 pub use spaces::AddressSpace;
+
+/// Whether a missing page of `space` may be filled from the kernel's frames
+/// on first touch: not a program's, whose pages are its own memory's (the
+/// fault is refused before a frame is taken or quota charged).
+pub fn fills_on_demand(space: AddressSpace) -> bool {
+    !program::is_program(space)
+}
 
 /// What [`destroy`] gave back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

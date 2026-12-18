@@ -393,7 +393,7 @@ pub fn load_image<I: image::Image + ?Sized>(
     // A WebAssembly program is a module on a memory of its own (WA2b): no
     // segments to map, and its stack is in that memory.
     #[cfg(target_arch = "wasm32")]
-    return image::load_module(table, image).map(|heap| NativeStart { entry: 0, heap });
+    return image::load_module(table, image, uid).map(|heap| NativeStart { entry: 0, heap });
     let loaded = load_segments(table, image, &layout::IMAGE_RESERVED, uid)?;
     map_range_kind(
         table,

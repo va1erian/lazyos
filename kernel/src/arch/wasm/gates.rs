@@ -25,6 +25,9 @@ pub(super) fn tick_if_due() {
         return;
     }
     super::irq::disable();
+    // A tick is as deep as the kernel looks: no guard page catches an
+    // overflow here.
+    super::stack::check_here();
     schedule_gate(true);
     // Another Worker may have ticked meanwhile: this tick is over either way.
     IN_TICK.store(false, Ordering::Release);
@@ -74,6 +77,8 @@ pub(super) fn window_tick_if_due() {
     if !super::timer::tick_open() || !super::time::period_due() {
         return;
     }
+    // A window opens inside long kernel loops (`poll_point`).
+    super::stack::check_here();
     let periods = super::time::periods_since_last();
     crate::task::TICKS.fetch_add(periods, Ordering::Relaxed);
     crate::latency::window::count_tick(periods);

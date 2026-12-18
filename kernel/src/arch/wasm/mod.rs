@@ -23,7 +23,10 @@ pub mod psabi;
 pub mod smp;
 mod stack;
 #[cfg(lazyos_tests)]
-pub use stack::{overflowed_for_test as stack_overflowed_for_test, GUARD as STACK_GUARD};
+pub use stack::{
+    arm_for_test as stack_arm_for_test, intact_for_test as stack_intact_for_test,
+    overflowed_for_test as stack_overflowed_for_test, GUARD as STACK_GUARD,
+};
 mod threads;
 pub mod time;
 pub mod timer;

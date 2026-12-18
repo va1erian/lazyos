@@ -85,10 +85,16 @@ const MAX_PROGRAM_PAGES: u32 = 16_384;
 /// program's memory, run from those bytes, which the host compiles on the
 /// task's Worker. Returns where the heap's break starts: the end of the
 /// memory's initial size. Nothing of the module runs here.
+///
+/// The memory's initial pages and the module's bytes (the host keeps a copy
+/// while the program runs) are charged to `uid` against `aspace`, refunded
+/// when the space is freed (`quota::forget_address_space`), as an ELF's
+/// segments are.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn load_module<I: Image + ?Sized>(
     aspace: AddressSpace,
     image: &I,
+    uid: u32,
 ) -> Result<u64, &'static str> {
     let len = usize::try_from(image.len())
         .ok()
@@ -99,17 +105,34 @@ pub(crate) fn load_module<I: Image + ?Sized>(
         .try_reserve_exact(len)
         .map_err(|_| super::loader::OUT_OF_MEMORY)?;
     bytes.resize(len, 0);
-    image.read_exact_at(0, &mut bytes)?;
+    read_paced(image, &mut bytes)?;
     let limits = wasmprog::Limits {
         max_module_bytes: MAX_MODULE_BYTES,
         max_memory_pages: MAX_PROGRAM_PAGES,
     };
-    let program = wasmprog::validate(&bytes, limits)?;
+    // Up to 32 MiB scanned inside the spawn call: paced like any long loop
+    // with interrupts off.
+    let program = wasmprog::validate_paced(&bytes, limits, crate::latency::window::poll_point)?;
+    let charge = program.initial_bytes().saturating_add(len as u64);
+    crate::quota::charge_space(uid, aspace, charge).map_err(|_| super::loader::OUT_OF_MEMORY)?;
     // `Arc::new` moves the bytes in (a small header, no second copy).
     if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes)) {
+        crate::quota::release_space(uid, aspace, charge);
         return Err("the program's address space is not fresh");
     }
     Ok(program.initial_bytes())
+}
+
+/// Read `image` whole into `bytes`, a piece at a time with a poll point
+/// between (a module is up to 32 MiB, read with interrupts off).
+#[cfg(target_arch = "wasm32")]
+fn read_paced<I: Image + ?Sized>(image: &I, bytes: &mut [u8]) -> Result<(), &'static str> {
+    const PIECE: usize = 64 << 10;
+    for (index, piece) in bytes.chunks_mut(PIECE).enumerate() {
+        crate::latency::window::poll_point();
+        image.read_exact_at((index * PIECE) as u64, piece)?;
+    }
+    Ok(())
 }
 
 impl Image for [u8] {

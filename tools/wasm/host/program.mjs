@@ -23,6 +23,9 @@ const trapped = (error) => error instanceof WebAssembly.RuntimeError || error in
  */
 export function programImports(memory, kernel, note) {
   let program = null;
+  // The memory's size as the kernel's `sbrk` left it (or as it started):
+  // a memory past it grew by the program's own `memory.grow`.
+  let owned = 0;
   // Whether the program's frames are on this Worker's stack (`_start` runs).
   let running = false;
   /** The program's memory bytes now, or null. */
@@ -42,6 +45,7 @@ export function programImports(memory, kernel, note) {
         program = new WebAssembly.Instance(module, {
           lazyos: { syscall: kernel().exports.syscall },
         });
+        owned = program.exports.memory.buffer.byteLength;
         return 0;
       } catch (error) {
         if (passes(error)) throw error;
@@ -85,9 +89,12 @@ export function programImports(memory, kernel, note) {
       if (!program) return 1;
       const target = Number(BigInt.asUintN(64, want));
       const have = program.exports.memory.buffer.byteLength;
+      // Grown by the program itself: the break cannot move over its bytes.
+      if (have > owned) return 1;
       if (target <= have) return 0;
       try {
         program.exports.memory.grow(Math.ceil((target - have) / 65536));
+        owned = program.exports.memory.buffer.byteLength;
         return 0;
       } catch {
         // Past the module's declared maximum.

@@ -25,6 +25,9 @@ pub const HOST_THREADS: bool = false;
 /// Words of a saved frame: 15 general registers, then RIP, CS, RFLAGS, RSP
 /// and SS (docs/architecture/tasks.md, "Entry stub contract").
 const FRAME_WORDS: u64 = 20;
+/// Bytes at the bottom of a kernel stack the backend keeps for itself (a
+/// canary): none, a guard page catches an overflow here.
+pub const STACK_RESERVED: u64 = 0;
 /// Bytes a saved frame takes at the top of a fresh kernel stack.
 pub const FRAME_BYTES: u64 = FRAME_WORDS * 8;
 /// RFLAGS.IF.

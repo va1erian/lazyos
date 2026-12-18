@@ -316,3 +316,29 @@ fn random_corruption_soak() {
         let _ = validate(&bytes[..cut], LIMITS);
     }
 }
+
+/// A long export list is read with the pace called along the way, and the
+/// module still passes.
+#[test]
+fn a_long_scan_is_paced() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static PACED: AtomicU32 = AtomicU32::new(0);
+    fn pace() {
+        PACED.fetch_add(1, Ordering::Relaxed);
+    }
+    let mut parts = Parts::good();
+    let extra = 20_000u32;
+    let mut exports = Vec::new();
+    leb(2 + extra, &mut exports);
+    name("memory", &mut exports);
+    exports.extend([2, 0]);
+    name("_start", &mut exports);
+    exports.extend([0, 1]);
+    for at in 0..extra {
+        name(&std::format!("e{at}"), &mut exports);
+        exports.extend([0, 1]);
+    }
+    parts.exports = exports;
+    assert!(crate::validate_paced(&parts.bytes(), LIMITS, pace).is_ok());
+    assert!(PACED.load(Ordering::Relaxed) >= extra / 4_096);
+}

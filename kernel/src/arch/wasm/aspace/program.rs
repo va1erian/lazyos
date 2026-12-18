@@ -105,14 +105,15 @@ pub(super) fn loaded_here() -> bool {
 ///
 /// # Safety
 ///
-/// `dst` holds `len` bytes; `user_ptr` checked the range.
+/// `dst` is valid for writes of `len` bytes (possibly uninitialized);
+/// `user_ptr` checked the range.
 pub(super) unsafe fn copy_in(src: UserAddr, dst: *mut u8, len: usize) {
     if len == 0 {
         return;
     }
-    // SAFETY: the caller's contract: `dst` holds `len` bytes.
-    let out = unsafe { core::slice::from_raw_parts_mut(dst, len) };
-    let done = offset(src, len).is_some_and(|at| host::user_read(out, at));
+    // No slice over `dst`: it may be a `Vec`'s uninitialized capacity.
+    // SAFETY: the caller's contract: `dst` takes `len` bytes.
+    let done = offset(src, len).is_some_and(|at| unsafe { host::user_read(dst, at, len) });
     assert!(
         done,
         "program memory {:#x}+{len} vanished after its check",
@@ -145,5 +146,8 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
     if !is_here(space) {
         return false;
     }
-    end <= host::user_bytes() || host::user_grow(end)
+    // Always asked of the host: it refuses a program that grew its memory
+    // itself (those bytes are the program's, and a break moved over them
+    // would hand them out twice).
+    host::user_grow(end)
 }

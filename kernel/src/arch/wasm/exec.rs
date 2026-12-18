@@ -20,6 +20,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 /// true.
 pub const HOST_THREADS: bool = false;
 
+/// Bytes at the bottom of a kernel stack the backend keeps for itself: the
+/// overflow canary (`stack.rs`).
+pub const STACK_RESERVED: u64 = super::stack::CANARY_BYTES;
 /// Bytes a saved frame takes at the top of a fresh kernel stack.
 pub const FRAME_BYTES: u64 = 256;
 

@@ -60,6 +60,7 @@ class JudgeTest(unittest.TestCase):
             "wasm: the program did not instantiate: CompileError: bad",
             "wasm: trap: unreachable",
             "INIT:spawn part wasm: trap: unreachable",
+            "INIT:spawn part wasm: the program did not instantiate: CompileError: bad",
             "PROC:WASM:FAIL:task=5 has no program to start (a fork or a thread)",
         ):
             self.assertTrue(judge(boot(line))[1], line)

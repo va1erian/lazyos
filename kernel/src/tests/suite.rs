@@ -179,6 +179,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     hardening_suite::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_program::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_program_soak::CASES,
 ];
 
 /// One turn of a loop that waits, interrupts on, for an interrupt (the

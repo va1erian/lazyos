@@ -1446,6 +1446,11 @@ suite running on it in Node.
   `run_demo.py --arch wasm32` and the launcher's CPU box refuse with "the
   kernel backend runs its suite in Node (python tools/wasm/run.py);
   booting userspace is stage WA2".
+- **Ending a program.** `_start` returning ends the task with 0; a trap
+  or a refusal kills its process as x86-64's faults do
+  (`signal::terminate_current`, `128 + SIGILL` or `SIGSYS`), so `wait4`
+  sees it signalled. A Worker stopped on the `dead` path is replaced by a
+  spare the runner starts ahead, which joins the pool only once it is up.
 - **x86-64 is unchanged.** The default kernel built deterministically (no
   incremental build, one codegen unit) has the same 2632 functions with
   the same sizes and addresses, and identical `.text`, `.rodata` and
@@ -1640,17 +1645,24 @@ modules, each on a memory of its own, and each announces itself ready
   where the copy seams reach them through the host (`user_read`,
   `user_write`), each range checked in 64 bits against the memory's size
   before it is narrowed. On any other Worker the space has no pages, so a
-  user pointer into it is refused there. `sbrk` grows the memory
-  (`aspace::grow_private`, a no-op on x86-64); program memory is charged
-  to the quota by `sbrk` only, not for its initial pages. The usermem
-  calls that reach another task's memory refuse a program space for now.
+  user pointer into it is refused there, and a missing page is never
+  filled from the kernel's frames (`aspace::fills_on_demand`, refused
+  before a frame is taken or quota charged). `sbrk` grows the memory
+  (`aspace::grow_private`, a no-op on x86-64); a program that grew its
+  memory itself (`memory.grow`) gets no more from `sbrk`, whose break
+  would run over its bytes. The loader charges the initial pages and the
+  module's bytes to the uid against the space, refunded when the space is
+  freed; `sbrk` charges its growth. The usermem calls that reach another
+  task's memory refuse a program space for now; the copies keep
+  `access_range`'s errno (`ENOMEM` stays `ENOMEM`).
 - **The loader.** `image::load_module` reads at most 32 MiB of a module
   and checks it with `libs/wasmprog` before anything else sees it: the
   section order, exactly one import (`lazyos.syscall`, seven `i64` in, one
   out), exactly one memory with a maximum of at most 16384 pages (1 GiB),
   `_start` and `memory` exported, no start section, one code body per
   function; every count and length is bounded by the bytes left. A space
-  takes one module only. Host tests cut and corrupt a good module
+  takes one module only. The module is read 64 KiB at a time and
+  validated with a pace (`validate_paced`), both calling `poll_point`. Host tests cut and corrupt a good module
   at every byte and 200,000 times at random.
 - **The memory disk.** `build_support/wasm_volume.rs` (the `wasm-volume`
   binary of `build-support-tests`) writes the USB RAM root's layout (an
@@ -1661,8 +1673,12 @@ modules, each on a memory of its own, and each announces itself ready
   `platform/web/handoff.rs` places it at the top of RAM as
   `Handoff.ramdisk`, and the kernel mounts it as it mounts a disk.
 - **Kernel stack overflow.** There is no guard page on WebAssembly, so
-  the gate checks the stack pointer on the way in and out of every call
-  and stops the kernel within 4 KiB of the stack's bottom (`stack.rs`).
+  a canary word sits at the bottom of every task's kernel stack, written
+  as its first context starts (`exec::STACK_RESERVED` keeps it out of
+  `kstack::high_water`); every hand-over, tick and interrupt window
+  checks it, and the gate also checks the stack pointer (4 KiB of
+  headroom) on its way in and out (`stack.rs`). An overflow stops the
+  kernel at the next check, naming the stack.
 - **The boot harness.** `tools/wasm/boot.py` builds a services kernel
   (`LAZYOS_SERVICES=1`) for wasm32, the programs and the volume, runs
   `host/boot.mjs` and judges the console (`judge.py`, self-tested by
@@ -1677,10 +1693,14 @@ modules, each on a memory of its own, and each announces itself ready
   the debug information in its paths and lines. All 64 programs of `user/`
   are byte for byte the same.
 
-The suite on WebAssembly: 778 pass, 0 fail, 1062 skipped (the five new
-`wasm_program` cases: the loader on a good module and on every truncation
-and byte flip, a program space's isolation, a 4096-round space soak, the
-stack guard), 22,461 tasks on at most 12 Workers. The boot: the five
+The suite on WebAssembly: 780 pass, 0 fail, 1062 skipped, 23,062 tasks
+on at most 13 Workers (the seven new cases: the loader on a
+good module and on every truncation and byte flip, with its quota charge
+and refund, a program space's isolation, a 4096-round space soak, the
+stack guard and its canary, and `wasm_program_spawn_exit_soak`: 200
+rounds of a program that returns, one that calls `exit` and one that
+traps, each spawned and reaped, slots, kernel stacks and quota back where
+they started). The boot: the five
 services ready by tick 17, seven tasks on at most eight Workers, in about
 a second of Node time after the build.
 
@@ -1699,16 +1719,11 @@ Left for a later stage:
    reaches it until the deadline timer (2). Its native stack is the
    kernel's too: a program that recurses until nearly out and then calls
    the kernel can overflow the kernel mid-call, which stops the kernel.
-   A program's own `memory.grow` and its initial pages are not charged
-   to the quota (only `sbrk` is). Each program that ends by `exit` costs
-   a Worker end and start (the `dead` path), the churn WA2's fix removed
-   for kernel tasks: a program spawn and exit soak wants spare Workers
-   started ahead. `wasmprog::validate` has no poll point (a 32 MiB module
-   is read with interrupts off).
-5. The gate has no kernel case of its own yet (the suite's cases run on
-   the boot Worker, with no program): restarts, the outcomes, a program
-   spawn and exit soak. The boot runs seven program tasks, the self-check
-   clients among them ending by `exit`.
+   A program's own `memory.grow` is not charged to the quota. Each
+   program that ends by `exit` still costs a Worker end and start (the
+   `dead` path); spares hide the start, not the churn.
+5. The gate's restart path has no case of its own (no program in the
+   suite makes a call that restarts).
 6. The kernel suite's program cases start ELF images; they stay skipped
    (60, `program`) until they have wasm twins.
 

@@ -219,15 +219,20 @@ pub fn user_bytes() -> u64 {
     unsafe { host_user_bytes() }
 }
 
-/// Copy program memory at `src` into `dst`; false (nothing copied) when the
-/// range is not inside it.
-pub fn user_read(dst: &mut [u8], src: u32) -> bool {
-    let Ok(len) = u32::try_from(dst.len()) else {
+/// Copy `len` bytes of program memory at `src` to `dst`; false (nothing
+/// copied) when the range is not inside it.
+///
+/// # Safety
+///
+/// `dst` is valid for writes of `len` bytes (it may be uninitialized: the
+/// host writes it, never reads it).
+pub unsafe fn user_read(dst: *mut u8, src: u32, len: usize) -> bool {
+    let Ok(len) = u32::try_from(len) else {
         return false;
     };
-    // SAFETY: the import writes at most `len` bytes at `dst`, which `dst`
-    // holds; it checks the program side's range itself.
-    unsafe { host_user_read(dst.as_mut_ptr(), src, len) == 0 }
+    // SAFETY: the caller's contract: `dst` takes `len` bytes; the import
+    // writes at most those and checks the program side's range itself.
+    unsafe { host_user_read(dst, src, len) == 0 }
 }
 
 /// Copy `src` into program memory at `dst`; false (nothing copied) when the
