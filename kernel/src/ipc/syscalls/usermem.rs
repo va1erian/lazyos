@@ -260,8 +260,8 @@ pub(crate) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
 /// check it page by page, and only then copies.
 #[cfg(target_arch = "wasm32")]
 mod seam {
-    use crate::user_ptr::{self, ReadVecError};
     use super::errno;
+    use crate::user_ptr::{self, ReadVecError};
 
     pub(super) fn copy_in(ptr: u64, len: usize) -> Result<alloc::vec::Vec<u8>, i64> {
         user_ptr::try_read_vec(ptr, len).map_err(|error| match error {

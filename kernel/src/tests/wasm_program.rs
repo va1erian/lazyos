@@ -153,7 +153,10 @@ fn program_space_is_its_own() -> Result<(), String> {
     };
     let leaf = Leaf::new(PhysAddr::new(0x2000_0000), prot, Kind::Anon);
     ensure(
-        matches!(aspace::map(space, PAGE_SIZE, &leaf), Err(MapError::NoFrames)),
+        matches!(
+            aspace::map(space, PAGE_SIZE, &leaf),
+            Err(MapError::NoFrames)
+        ),
         "a program space mapped a kernel frame",
     )?;
     for va in [0, PAGE_SIZE, INITIAL_BYTES - 1, u64::from(u32::MAX)] {
