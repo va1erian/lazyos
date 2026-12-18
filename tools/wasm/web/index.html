@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- The WebAssembly kernel in a page (stage WA3, docs/arch-abstraction-plan.md
+     5.2): served cross-origin isolated (COOP/COEP) by tools/wasm/host/browser.mjs,
+     which names the kernel and the boot volume in the query string. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>LazyOS (WebAssembly)</title>
+    <style>
+      /* The canvas is the viewport: the log below it scrolls into view only
+         when the window is taller than the screen. */
+      html, body { margin: 0; padding: 0; background: #000; color: #ccc; overflow: hidden; }
+      canvas { display: block; cursor: none; image-rendering: pixelated; }
+      pre { margin: 0; padding: 4px; font: 11px monospace; max-height: 30vh; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <canvas id="screen" width="1024" height="768" tabindex="0"></canvas>
+    <pre id="log"></pre>
+    <script type="module" src="./page.mjs"></script>
+  </body>
+</html>

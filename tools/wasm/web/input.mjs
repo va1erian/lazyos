@@ -1,0 +1,153 @@
+// The page's keyboard and mouse as the kernel's PS/2 controller (stage WA3,
+// `kernel/src/platform/web/input.rs`): DOM events become the bytes an i8042
+// would hand over, set-1 scancodes and 4-byte IntelliMouse packets, written
+// to the ring in the kernel's memory, and the ring's bell is rung. The
+// kernel decodes them with its own PS/2 decoders, so everything past the
+// ring (the raw bus `inputd` reads, a compositor's queue) is the PC's path.
+//
+// The pointer's position is absolute, as the DOM has it: one record with
+// the pixel, which the kernel publishes as a tablet's `ABS_MOTION`; the
+// buttons and the wheel come as PS/2 packets with no motion.
+
+/** The ring's header words, before the slots. */
+const HEAD = 0;
+const TAIL = 1;
+const LOST = 2;
+const BELL = 3;
+const SLOTS = 4;
+/** A record: `payload` (24 bits) on `port` (bits 24..32). */
+export const record = (port, payload) => ((port << 24) | (payload & 0xffffff)) >>> 0;
+const KEYBOARD = 0;
+const MOUSE = 1;
+const POINTER = 2;
+
+/** The pointer record for pixel `x, y`, clamped to a `width` x `height`
+ * screen (twelve bits each). */
+export function pointerRecord(x, y, width, height) {
+  const cx = Math.max(0, Math.min(width - 1, Math.round(x)));
+  const cy = Math.max(0, Math.min(height - 1, Math.round(y)));
+  return record(POINTER, cx | (cy << 12));
+}
+
+/** Set-1 make codes, by `KeyboardEvent.code`; `[0xe0, code]` is extended. */
+export const SCANCODES = (() => {
+  const table = {
+    Escape: 0x01, Backspace: 0x0e, Tab: 0x0f, Enter: 0x1c, Space: 0x39,
+    ControlLeft: 0x1d, ShiftLeft: 0x2a, ShiftRight: 0x36, AltLeft: 0x38, CapsLock: 0x3a,
+    Minus: 0x0c, Equal: 0x0d, BracketLeft: 0x1a, BracketRight: 0x1b, Semicolon: 0x27,
+    Quote: 0x28, Backquote: 0x29, Backslash: 0x2b, Comma: 0x33, Period: 0x34, Slash: 0x35,
+    ControlRight: [0xe0, 0x1d], AltRight: [0xe0, 0x38], MetaLeft: [0xe0, 0x5b],
+    MetaRight: [0xe0, 0x5c], ArrowUp: [0xe0, 0x48], ArrowLeft: [0xe0, 0x4b],
+    ArrowRight: [0xe0, 0x4d], ArrowDown: [0xe0, 0x50], Home: [0xe0, 0x47], End: [0xe0, 0x4f],
+    PageUp: [0xe0, 0x49], PageDown: [0xe0, 0x51], Insert: [0xe0, 0x52], Delete: [0xe0, 0x53],
+    NumpadEnter: [0xe0, 0x1c],
+  };
+  "1234567890".split("").forEach((digit, at) => (table[`Digit${digit}`] = 0x02 + at));
+  for (const [row, first] of [["QWERTYUIOP", 0x10], ["ASDFGHJKL", 0x1e], ["ZXCVBNM", 0x2c]]) {
+    row.split("").forEach((letter, at) => (table[`Key${letter}`] = first + at));
+  }
+  for (let f = 1; f <= 10; f++) table[`F${f}`] = 0x3a + f;
+  table.F11 = 0x57;
+  table.F12 = 0x58;
+  return table;
+})();
+
+/** The bytes of a key going down or up (`code` from the DOM), or null. */
+export function keyBytes(code, down) {
+  const make = SCANCODES[code];
+  if (make === undefined) return null;
+  const [prefix, byte] = Array.isArray(make) ? make : [null, make];
+  const last = down ? byte : byte | 0x80;
+  return prefix === null ? [last] : [prefix, last];
+}
+
+/** The PS/2 button bits of a DOM `buttons` mask (left, right, middle). */
+export const buttonBits = (buttons) => (buttons & 1) | ((buttons & 2) ? 2 : 0) | ((buttons & 4) ? 4 : 0);
+
+/** The records of one motionless 4-byte packet: `buttons` (PS/2 bits) and
+ * `wheel` notches (positive toward the user, down; within -8..7). */
+export function packet(buttons, wheel) {
+  const bytes = [0x08 | (buttons & 7), 0, 0, Math.max(-8, Math.min(7, wheel)) & 0xff];
+  return bytes.map((byte) => record(MOUSE, byte));
+}
+
+/** The ring in the kernel's memory, written as the kernel reads it. */
+export class Ring {
+  constructor(words, ring, slots) {
+    this.words = words;
+    this.base = ring >>> 2;
+    this.slots = slots;
+    this.sent = 0;
+    this.dropped = 0;
+  }
+
+  /** Write `records` whole, then ring the bell; on no room, nothing is
+   * written and the kernel is told a record was lost. */
+  push(records) {
+    const { words, base, slots } = this;
+    const head = Atomics.load(words, base + HEAD) >>> 0;
+    const tail = Atomics.load(words, base + TAIL) >>> 0;
+    if (((head - tail) >>> 0) + records.length > slots) {
+      this.dropped += records.length;
+      Atomics.store(words, base + LOST, 1);
+    } else {
+      records.forEach((record, step) => {
+        Atomics.store(words, base + SLOTS + ((head + step) % slots), record);
+      });
+      Atomics.store(words, base + HEAD, (head + records.length) | 0);
+      this.sent += records.length;
+    }
+    Atomics.add(words, base + BELL, 1);
+    Atomics.notify(words, base + BELL);
+  }
+}
+
+/** The page's keyboard and mouse, on `canvas`, for the screen `width` x
+ * `height`; `news` is the kernel's `input_ring` announcement. */
+export class Input {
+  constructor(canvas, memory, news, width, height) {
+    this.ring = new Ring(new Int32Array(memory.buffer), news.ring, news.slots);
+    this.size = [width, height];
+    this.buttons = 0;
+    this.stats = { keys: 0, packets: 0, lastSentMs: 0 };
+    window.addEventListener("keydown", (event) => this.key(event, true));
+    window.addEventListener("keyup", (event) => this.key(event, false));
+    const pointer = (event) => {
+      event.preventDefault();
+      this.pointer(event.offsetX, event.offsetY, buttonBits(event.buttons));
+    };
+    canvas.addEventListener("pointermove", pointer);
+    canvas.addEventListener("pointerdown", pointer);
+    canvas.addEventListener("pointerup", pointer);
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const notches = Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(event.deltaY) / 100));
+      this.send(packet(this.buttons, notches));
+    }, { passive: false });
+  }
+
+  key(event, down) {
+    const bytes = keyBytes(event.code, down);
+    if (bytes === null) return;
+    event.preventDefault();
+    this.stats.keys += 1;
+    this.ring.push(bytes.map((byte) => record(KEYBOARD, byte)));
+    this.stats.lastSentMs = performance.now();
+  }
+
+  /** Move to `x, y` with `buttons` held: the move first, then the buttons,
+   * so a press lands where the pointer is. */
+  pointer(x, y, buttons) {
+    const records = [pointerRecord(x, y, ...this.size)];
+    if (buttons !== this.buttons) records.push(...packet(buttons, 0));
+    this.buttons = buttons;
+    this.send(records);
+  }
+
+  send(records) {
+    this.stats.packets += 1;
+    this.ring.push(records);
+    this.stats.lastSentMs = performance.now();
+  }
+}
