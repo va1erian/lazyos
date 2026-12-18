@@ -187,6 +187,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     wasm_shared::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_preempt::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_page::CASES,
 ];
 
 /// One turn of a loop that waits, interrupts on, for an interrupt (the
