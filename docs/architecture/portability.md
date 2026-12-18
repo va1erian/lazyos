@@ -1945,10 +1945,12 @@ Left for a later stage:
    are not run in programs at all yet (from WA2b). A pending signal
    other than `SIGKILL` reaches a taken program, or one given the CPU
    back in its code, only at its next call.
-4. A copy closed on its own Worker (a close, or its program's exit) is
-   pushed whole under the registry's lock, with no poll point: a stretch
-   with interrupts off that grows with the buffer (the handoff syncs go
-   256 KiB at a time, the lock let go and a poll point passed between).
+4. A copy sync (a handoff, a close on the copy's own Worker, a program's
+   exit) is one host call per copy under the registry's lock, with no
+   poll point: a stretch with interrupts off that grows with the bytes
+   the Worker's copies hold. A poll point would not shorten it: no
+   syscall's span is open at a handoff, and a web poll window takes no
+   interrupt.
    A program that grew its memory itself (`memory.grow`) gets no new copy
    past its break: the host moves no break over bytes the program took,
    so its create or map is refused

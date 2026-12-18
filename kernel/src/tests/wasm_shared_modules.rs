@@ -45,9 +45,9 @@ pub const LOST_WRITE: u64 = 8;
 pub const NEVER_REFUSED: u64 = 9;
 
 /// Where the parker's receive writes its result, inside its copy: past
-/// its first 256 KiB, so in the second chunk of a sync (`copies/sync.rs`).
+/// its first 256 KiB, so deep in the copy (`copies/sync.rs`).
 pub const RESULT_IN_COPY: u64 = 0x4_0100;
-/// The parker's buffer: 512 KiB, two chunks.
+/// The parker's buffer: 512 KiB.
 const PARKER_BYTES: i64 = 512 * 1024;
 /// A receive buffer outside the copy.
 const RECV_BUF: i32 = 0x4000;
