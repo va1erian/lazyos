@@ -9,7 +9,7 @@
 //!
 //! Lines (parsed by `tools/wasm/judge.py`):
 //!   `WASI:THREADCHECK:STEP:<name>` per step passed,
-//!   `WASI:THREADCHECK:PASS` at the end, or
+//!   `WASI:THREADCHECK:PASS ms=<run> pages=<memory>` at the end, or
 //!   `WASI:THREADCHECK:FAIL:<step> <why>` (exit 1). A fixture writes them
 //!   itself: it runs on no LazyOS crate.
 
@@ -191,12 +191,22 @@ fn channel_and_churn() {
     step("churn");
 }
 
+/// The program's memory now, in 64 KiB pages (`portability.md` reports it).
+fn pages() -> usize {
+    core::arch::wasm32::memory_size(0)
+}
+
 fn main() {
+    let started = Instant::now();
     spawn_join();
     contended_mutex();
     condvar_ping_pong();
     timed_wait();
     channel_and_churn();
     let _ = std::io::stdout().flush();
-    println!("WASI:THREADCHECK:PASS");
+    println!(
+        "WASI:THREADCHECK:PASS ms={} pages={}",
+        started.elapsed().as_millis(),
+        pages()
+    );
 }

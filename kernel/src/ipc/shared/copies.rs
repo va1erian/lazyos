@@ -3,7 +3,8 @@
 //! (`mem::ALIASED_MAPPINGS` false): a WebAssembly program's memory is its
 //! own, so no frame of the kernel's can be one of its pages. There a
 //! mapping is a copy of the buffer's bytes inside the program's memory, at
-//! a range taken from its heap break, and the buffer's frames stay the
+//! a range taken from its heap break (or, in a memory the program grows
+//! itself, from its end), and the buffer's frames stay the
 //! canonical bytes: references, quota, transfers and the wire are as on a
 //! machine that maps the frames.
 //!
@@ -16,7 +17,9 @@
 //! buffer's bytes when the Worker gives the CPU away or the copy is closed,
 //! and what any other mapper changed is in it when the Worker takes the
 //! CPU back, and before its program first runs on a new copy. A call that
-//! never leaves the CPU costs nothing. A ring both sides read without a
+//! never leaves the CPU costs nothing. The threads of a WASI program share
+//! one memory, so the copies are counted and synced per memory (its space),
+//! on whichever thread's Worker hands the CPU over. A ring both sides read without a
 //! call (`eventring`) then behaves as on shared frames: the consumer's
 //! arm-then-look-again and the producer's write-then-look-at-armed each run
 //! while the other side is parked in the kernel. Parallel Workers, or a
@@ -32,8 +35,12 @@
 //! program's memory never shrinks, and its allocator owns the break): a
 //! closed copy leaves a spare range, merged with its neighbours, that its
 //! space's next copy reuses, best fit, and one that ends at the break is
-//! grown in place rather than left behind. Only the program's own Worker
-//! touches its memory, so every copy is made in that task's calls.
+//! grown in place rather than left behind. A WASI program's libc grows its
+//! memory itself (`memory.grow`), so there no break is the kernel's: a copy
+//! goes at the memory's end, one host `memory.grow` atomic against the
+//! program's own, the rest of its last 64 KiB page kept as a spare
+//! ([`place_at_end`]). Only the program's Workers touch its memory, so
+//! every copy is made in the calls of one of its tasks.
 
 use super::*;
 use crate::task::MAX_TASKS;

@@ -7,7 +7,7 @@
 //!
 //! Lines (parsed by `tools/wasm/judge.py`):
 //!   `WASI:STDCHECK:STEP:<name>` per step passed,
-//!   `WASI:STDCHECK:PASS` at the end, or `WASI:STDCHECK:FAIL:<step> <why>`
+//!   `WASI:STDCHECK:PASS ms=<run> pages=<memory>` at the end, or `WASI:STDCHECK:FAIL:<step> <why>`
 //!   (exit 1). A fixture writes them itself: it runs on no LazyOS crate.
 
 use std::collections::HashMap;
@@ -185,6 +185,7 @@ fn threads() {
 }
 
 fn main() {
+    let started = Instant::now();
     args_and_env();
     clocks();
     heap();
@@ -192,5 +193,10 @@ fn main() {
     confinement();
     threads();
     let _ = std::io::stdout().flush();
-    println!("WASI:STDCHECK:PASS");
+    // Its run and its memory in 64 KiB pages (`portability.md` reports them).
+    println!(
+        "WASI:STDCHECK:PASS ms={} pages={}",
+        started.elapsed().as_millis(),
+        core::arch::wasm32::memory_size(0)
+    );
 }

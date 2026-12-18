@@ -2262,9 +2262,8 @@ the compile, the instance or the calls.
 
 The maximum is what `wasm-ld` writes for a shared memory by default; a
 shared memory reserves its maximum up front, so each WASI program
-reserves 1 GiB of address space (not of RAM). Within the ceiling of 5.3
-item 1 that is fine on 64-bit hosts; a lower `--max-memory` for
-packaged apps is WA4b's to set.
+reserved 1 GiB of address space (not of RAM). WA4b lowered it to 256 MiB
+("What WA4b changed").
 
 The suite gains ten wasm cases (`tests/wasm_wasi.rs`,
 `wasm_wasi_files.rs` and `wasm_wasi_paths.rs`, modules assembled by
@@ -2283,12 +2282,10 @@ unchanged: the spawn request grew three words the PC refuses to use.
 
 Left:
 
-1. **WA4b**: threads (`thread-spawn` on Workers that run beside each
-   other, WA2d, or a wait the kernel sees); buffer copies for a memory
-   the program grows itself (5.3 item 3); the 26 files of decision 3
-   ported to the native wait-set and present calls; `xui-app` and
-   `lrplay` built for `wasm32-wasip1-threads`; the first app reporting
-   `UP` in the page.
+1. **WA4b**: threads, buffer copies for a memory the program grows
+   itself, the 26 files of decision 3 ported, `xui-app` and `lrplay`
+   built, the first app reporting `UP` in the page. WA4b1 did the first
+   two ("What WA4b changed").
 2. **WA4c**: the core packages with `arch = "wasm32"`, `pkgd` and the
    launcher deriving preopens from the manifest's `files` rules,
    `core_apps.json` in the browser harness.
@@ -2332,6 +2329,139 @@ Left:
    at the first entry through either gate is the sturdier rule.
 7. `poll_oneoff` reports `nbytes` 0 for a ready descriptor (the libc
    reads it as "some"); a hang-up sets `fd_readwrite_hangup`.
+
+## What WA4b changed
+
+WA4b is split. Its first part (WA4b1, this section) gives a WASI program
+threads and a memory it may grow beside the kernel's buffer copies; the
+second (WA4b2) ports the 26 gated files and builds `xui-app` and `lrplay`.
+The choices and their reasons are in
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), 5.3; this is
+what the code does.
+
+- **The loader routes a WASI program's waits to the kernel**
+  (`libs/wasmprog/src/waits.rs`, `code.rs`, `sections.rs`). It decodes
+  every function body (the core set, bulk memory, SIMD, atomics) and
+  rewrites each `memory.atomic.wait32`, `wait64` and `notify` into a
+  call of a helper it appends: the helper adds the instruction's static
+  offset (in 64 bits, so no wrap), calls an added import
+  (`lazyos.atomic_wait32`, `atomic_wait64`, `atomic_notify`) and executes
+  `unreachable` on a negative answer, so a wait the instruction would trap
+  on still traps. Every function index past the imports shifts by three
+  (calls, `ref.func`, exports, the start, element segments, global
+  initialisers); the `name` section is dropped. A module with an opcode it
+  does not know (exception handling, GC, `call_ref`) or a misaligned wait
+  is refused, never half-rewritten. A module with no waits is loaded as
+  it was. The boot traces `PROC:WASM:WAITS sites= helpers= bytes= was=`.
+- **The kernel parks a wait** (`process/linux/wasi/atomic.rs`): it reads
+  the word through the user-copy seam (`TRAP` when it is outside the
+  memory or not aligned), answers 1 when it differs, 2 for a timeout of
+  0, and otherwise parks on the Linux futex queue keyed by the space and
+  the address until a notify, the timeout or a signal (answered 0, so the
+  program looks at its word again). The compare and the park are one step
+  with the mask closed. A notify wakes up to its count and answers how
+  many.
+- **A thread is a task of the program's process**
+  (`process/linux/wasi/thread.rs`). `wasi.thread-spawn` starts one with
+  `spawn_thread_sharing` (the space, the descriptor table and the
+  directory shared); its start argument rides in the new context's stack
+  word, and its id is its slot. The creator's Worker posts the compiled
+  module and the shared memory to the runner (`share_program`), which
+  hands them to the thread's Worker before it starts (`workers.mjs`,
+  `program.mjs` `adopt`); that Worker instantiates the module on the
+  same memory and calls `wasi_thread_start(tid, arg)`. A thread that
+  returns ends alone; `_start` returning or `proc_exit` from any thread
+  ends them all (`exit_process`: `exit_thread_group`); a trap in any
+  thread ends the program. A module without `wasi_thread_start` is
+  answered `NOSYS`; no free slot is `AGAIN`.
+- **Copies are counted per program memory, not per task**
+  (`ipc/shared/copies.rs`, `copies/sync.rs`): every thread shares the
+  memory, so a handoff on any thread's Worker pushes and pulls all of its
+  copies, and the deadline timer reads the memory's pin
+  (`threads::program_of`).
+- **A copy goes at the end of a memory the program grows itself**
+  (`copies::place_at_end`, `aspace::program::append`, the host's
+  `user_append`). For a WASI program the kernel reuses a spare range, or
+  grows the shared memory by whole 64 KiB pages with one `memory.grow`
+  (atomic against the program's own, so the range is no one else's),
+  charged to the uid first; the rest of the last page stays a spare. Its
+  `sbrk` is refused: the break would walk over the libc's bytes, and a
+  thread's Worker cannot know how far the libc grew.
+- **An app's memory has a ceiling of its own**: a WASI program's maximum
+  is lowered to `limits::WASI_MEMORY_MAX` (256 MiB) whatever it declares,
+  the host making the shared memory with that maximum (a smaller one
+  satisfies the import); a module whose initial memory is past it is
+  refused. The fixtures link with it (`tools/wasm/fixtures/build.rs`) and
+  `programs.py` reads every fixture's declared maximum back.
+- **The boot runs threads in a `std` program.** `init` starts a second
+  fixture, `threadcheck`, as `user` after `stdcheck`: spawn and join, a
+  `Mutex` four threads contend for, a `Condvar` ping-pong, a timed wait,
+  a channel and a `Barrier`, and a churn of 40 threads. `stdcheck`'s
+  thread prints and writes a file under `/tmp` that the main thread reads
+  back. `judge.py` requires `INIT:WASI:THREADS:PASS` and
+  `WASI:THREADCHECK:PASS`. Both pass in Node, Chrome and Firefox.
+
+Measured (debug-profile kernel; fixtures release, `-Os`, LTO, stripped):
+
+| What | Value |
+|---|---|
+| `stdcheck.wasm`, routed by the loader | 118,820 to 110,599 bytes (19 sites, 5 helpers) |
+| `threadcheck.wasm`, routed | 105,364 to 98,203 bytes (69 sites, 7 helpers) |
+| The rewrite, on the host in release | about 0.9 ms a module |
+| `stdcheck`'s run, from its first line (Node, Chrome, Firefox) | 189, 212, 202 ms |
+| `threadcheck`'s run (Node, Chrome, Firefox) | 1100, 611, 613 ms |
+| Memory at the end of the run: `stdcheck` (after its 8 MiB heap step), `threadcheck` | 149 pages (9.3 MiB), 177 pages (11.1 MiB) |
+| The largest memory an app reserves | 256 MiB (was 1 GiB) |
+| A thread, spawn to exit (the suite's soak, 1056 threads) | 7.5 ms, 6.6 waits parked each |
+| A WASI program with 24 copies and its growth (the copy soak) | 14.8 ms, spawn to reap |
+
+The thread and program times are upper bounds: the parent looks once a
+tick. `threadcheck`'s run in Node is mostly its churn and its 30 ms timed
+wait under a loaded host.
+
+The suite gains eleven wasm cases: `wasm_threads.rs` (modules assembled
+by `wasm_threads_modules.rs`, whose waits are the `memory.atomic`
+instructions themselves) checks spawn and join, a contended lock, a
+ping-pong through one word, every answer and trap of a wait and a
+notify, five ways a program with threads ends (`proc_exit` from `_start`
+or from a thread, `_start` returning, a trap in a thread, `proc_exit`
+while both threads spin in their own code) and a soak of 1056 threads,
+more than the task table's slots, after which the slots, kernel stacks,
+memory charge and Workers are where they started; the spawn, lock and
+ping-pong cases require that waits parked in the kernel, and fail with
+the routing removed. `wasm_wasi_copies.rs` checks copies interleaved
+with the program's growth, the rest of a page reused, a copy a thread
+writes while its creator stays parked and the peer's answer it reads,
+the cap, a copy refused at the maximum, and a soak with the buffers,
+copies, spares and memory charge flat; with the old placement the first
+and the soak fail. The wasm suite: 839 pass, 0 fail, 1063 skipped.
+`program.test.mjs` tests the waits' exports, the append and a thread's
+adopted program; `test_judge.py` and `test_programs.py` the new lines and
+the memory maximum. x86-64 behaviour is unchanged: the arch seams it
+gained (`grows_itself`, `append_private`) answer false and `None` there.
+
+Left:
+
+1. **WA4b2**: the 26 `unix`/`linux`-gated files ported to the native
+   wait-set and present calls, `xui-app` and `lrplay` built for
+   `wasm32-wasip1-threads`, the first app reporting `UP` in the page
+   through the compositor.
+2. **Threads of a program never run at once**, and a program that holds
+   buffer copies (every app: its surfaces) is never taken by the deadline
+   timer, so one compute-bound thread holds the only CPU until its next
+   call. A worker thread that decodes or lays out must make calls (a
+   yield, a wait) as it goes. Parallel Workers (WA2d) lift both.
+3. A spawn refused for want of a slot (`AGAIN`) is not a suite case:
+   filling the 1024 slots would start as many Workers.
+4. A thread's Messenger handles are its own (the table is per task slot,
+   as on x86-64), and it opens no preopens (wasi-libc reads them on the
+   main thread).
+5. A native program that grew its memory itself still gets no copy
+   (`wasm_shared_buffer_self_grown_gets_no_copy`): its break is the
+   kernel's, and nothing grows past it but `sbrk`.
+6. A routed module loses its `name` section, so a trap's stack shows
+   function indices; the rewrite holds both modules in the kernel heap
+   for a moment, refused when that would eat the heap's reserve.
 
 ## Perf baseline
 
