@@ -50,6 +50,9 @@ export function runKernel({
   const held = new Map();
   // The Worker that runs each slot's task.
   const bySlot = new Map();
+  // A program and its memory each new thread's Worker runs (WA4b), by
+  // the thread's slot, until its Worker starts.
+  const shares = new Map();
   // Workers ended on purpose: one is replaced once.
   const ended = new WeakSet();
   let next = 0;
@@ -118,9 +121,17 @@ export function runKernel({
       switch (message.op) {
         case "out":
           return out(message.text);
+        case "share":
+          shares.set(message.slot, { module: message.module, memory: message.memory });
+          return;
         case "start": {
           threads += 1;
           const task = { slot: message.slot, frame: message.frame, generation: message.generation };
+          // A thread of a program runs that program; any other task takes
+          // nothing (a share left by a thread that never started is gone).
+          const shared = shares.get(task.slot);
+          shares.delete(task.slot);
+          if (shared) task.shared = shared;
           let worker = idle.pop();
           if (worker) worker.post(task);
           else worker = start({ role: "thread", ...task });
@@ -128,6 +139,7 @@ export function runKernel({
           return;
         }
         case "end": {
+          shares.delete(message.slot);
           // The retired Worker leaves its wait and reports `left`, unless
           // the deadline timer took its CPU in its program's code: that one
           // never waits again, and is ended (WA2c).

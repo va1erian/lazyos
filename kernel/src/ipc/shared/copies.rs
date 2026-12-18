@@ -45,10 +45,9 @@ mod sync;
 pub use sync::{pins_to_gate, sync_in, sync_out};
 
 /// One mapper's copy of buffer `object`: `len` bytes at `va` of the
-/// program memory `table` names, made by task `slot`.
+/// program memory `table` names.
 struct Replica {
     object: u64,
-    slot: usize,
     table: u64,
     va: u64,
     len: u64,
@@ -80,24 +79,60 @@ impl Default for Copies {
     }
 }
 
-/// Per slot: the copies the slot's task holds, so a task with none passes
-/// every sync without the registry's lock (and the deadline timer can ask
-/// without waiting for it).
-static HELD: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
-/// Per slot: whether one of its copies is to be filled.
-static STALE: [AtomicBool; MAX_TASKS] = [const { AtomicBool::new(false) }; MAX_TASKS];
+/// Words kept per program memory, by its space's slot (`tables_id() - 1`):
+/// one per task and the boot space's, and one spare. A memory is every
+/// thread's of its program (stage WA4b), so its copies are kept exact at
+/// the handoffs of any of them.
+const SPACE_WORDS: usize = MAX_TASKS + 2;
+/// Per program memory: the copies in it, so a task whose memory holds none
+/// passes every sync without the registry's lock (and the deadline timer
+/// can ask without waiting for it).
+static HELD: [AtomicU32; SPACE_WORDS] = [const { AtomicU32::new(0) }; SPACE_WORDS];
+/// Per program memory: whether one of its copies is to be filled.
+static STALE: [AtomicBool; SPACE_WORDS] = [const { AtomicBool::new(false) }; SPACE_WORDS];
 
-fn held(slot: usize) -> &'static AtomicU32 {
-    match HELD.get(slot) {
-        Some(word) => word,
-        None => panic!("task slot {slot} out of range"),
+/// The word index of the memory `table` names; `None` past the words, a
+/// memory every check then treats as holding copies, stale ones too (the
+/// slow path, always right).
+fn word_of(table: u64) -> Option<usize> {
+    let id = AddressSpace::from_raw(table).tables_id().checked_sub(1)?;
+    usize::try_from(id)
+        .ok()
+        .filter(|&index| index < SPACE_WORDS)
+}
+
+/// Count one copy more (`up`) or less in `table`'s memory.
+fn count_held(table: u64, up: bool) {
+    if let Some(index) = word_of(table) {
+        if up {
+            HELD[index].fetch_add(1, Ordering::Relaxed);
+        } else {
+            HELD[index].fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
-fn stale_flag(slot: usize) -> &'static AtomicBool {
-    match STALE.get(slot) {
-        Some(word) => word,
-        None => panic!("task slot {slot} out of range"),
+/// Whether `table`'s memory may hold a copy.
+fn may_hold(table: u64) -> bool {
+    word_of(table).is_none_or(|index| HELD[index].load(Ordering::Relaxed) != 0)
+}
+
+/// Mark `table`'s memory as holding a copy to fill.
+fn mark_stale(table: u64) {
+    if let Some(index) = word_of(table) {
+        STALE[index].store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether `table`'s memory may hold a copy to fill.
+fn is_stale(table: u64) -> bool {
+    word_of(table).is_none_or(|index| STALE[index].load(Ordering::Relaxed))
+}
+
+/// Its copies are being filled: clear the mark.
+fn clear_stale(table: u64) {
+    if let Some(index) = word_of(table) {
+        STALE[index].store(false, Ordering::Relaxed);
     }
 }
 
@@ -157,19 +192,18 @@ impl Copies {
         self.spare.insert(at, range);
     }
 
-    /// Record task `slot`'s copy of buffer `object` at `va` of `table`,
-    /// filled before its program next runs.
-    pub(super) fn add(&mut self, object: u64, slot: usize, table: u64, va: u64, len: u64) {
+    /// Record a copy of buffer `object` at `va` of `table`, filled before
+    /// its program next runs.
+    pub(super) fn add(&mut self, object: u64, table: u64, va: u64, len: u64) {
         self.live.push(Replica {
             object,
-            slot,
             table,
             va,
             len,
             stale: true,
         });
-        held(slot).fetch_add(1, Ordering::Relaxed);
-        stale_flag(slot).store(true, Ordering::Relaxed);
+        count_held(table, true);
+        mark_stale(table);
     }
 
     /// Drop the copy at `va` of `table`, its range kept as a spare; false
@@ -190,7 +224,7 @@ impl Copies {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = frames;
         let copy = self.live.swap_remove(index);
-        held(copy.slot).fetch_sub(1, Ordering::Relaxed);
+        count_held(copy.table, false);
         self.give_back(table, va, copy.len);
         true
     }

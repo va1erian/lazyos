@@ -196,7 +196,9 @@ pub(super) fn start_timer() {
 /// it holds buffer copies, or the tick is held. Neither changes while the
 /// program runs its code (only kernel code changes them, and none runs).
 fn declines(user: u64) -> bool {
-    crate::ipc::shared::pins_to_gate(slot_of(user)) || !super::timer::tick_open()
+    // Its memory is every thread's of its program: their copies pin it.
+    super::threads::program_of(slot_of(user)).is_none_or(crate::ipc::shared::pins_to_gate)
+        || !super::timer::tick_open()
 }
 
 /// Wait on the bell, unless `still` no longer holds once the timer says

@@ -162,7 +162,7 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
         }
     };
     if copy.is_some() {
-        registry.copies.add(object_id, slot, table.raw(), va, size);
+        registry.copies.add(object_id, table.raw(), va, size);
         mappings.push(Mapping {
             slot,
             table: table.raw(),

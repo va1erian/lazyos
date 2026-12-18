@@ -44,6 +44,13 @@ pub fn kind(space: AddressSpace) -> Option<wasmprog::Kind> {
     SPACES.lock().program(space).map(|program| program.kind)
 }
 
+/// Whether `space` is the memory of a WASI program with an entry for its
+/// threads (`wasi_thread_start`), started by its first task: a new task
+/// on it is one of its threads (stage WA4b).
+pub fn threads(space: AddressSpace) -> bool {
+    SPACES.lock().started_threads(space)
+}
+
 /// The module of the program whose memory `space` is.
 #[cfg(lazyos_tests)]
 pub fn module(space: AddressSpace) -> Option<Arc<Vec<u8>>> {

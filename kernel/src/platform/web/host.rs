@@ -92,6 +92,16 @@ extern "C" {
     /// did not instantiate, 2 when the program trapped.
     #[link_name = "start_program"]
     fn host_start_program() -> u32;
+    /// Hand this Worker's compiled program and its memory to the Worker
+    /// the host will start for thread `slot` of it (stage WA4b): sent in
+    /// the run's order, so the host has it before that Worker starts.
+    #[link_name = "share_program"]
+    fn host_share_program(slot: u32);
+    /// Instantiate the program shared with this Worker for its task on the
+    /// program's memory and call `wasi_thread_start(tid, arg)`. Returns as
+    /// `start_program` does (1 when none was shared).
+    #[link_name = "start_thread_program"]
+    fn host_start_thread_program(tid: u32, arg: u32) -> u32;
     /// Let go of this Worker's program and its memory, once it has ended.
     #[link_name = "drop_program"]
     fn host_drop_program();
@@ -281,7 +291,7 @@ pub fn ramdisk_read(dst: &mut [u8]) {
 /// How a program the host ran on this Worker ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ran {
-    /// `_start` returned.
+    /// `_start` (a thread's `wasi_thread_start`) returned.
     Returned,
     /// The module did not instantiate (or none was loaded).
     Refused,
@@ -314,9 +324,28 @@ pub fn load_program(module: &[u8], program: wasmprog::Program) -> bool {
 /// Run the program `load_program` loaded on this Worker (see the import).
 pub fn start_program() -> Ran {
     // SAFETY: the import instantiates the program and calls its `_start`,
-    // which enter the kernel only through the `syscall` and `wasi_*`
-    // exports; it takes no pointer.
-    match unsafe { host_start_program() } {
+    // which enter the kernel only through the `syscall`, `wasi_*` and
+    // `lazyos_atomic_*` exports; it takes no pointer.
+    ran(unsafe { host_start_program() })
+}
+
+/// Share this Worker's program with the Worker of its new thread `slot`.
+pub fn share_program(slot: usize) {
+    let slot = u32::try_from(slot).unwrap_or(u32::MAX);
+    // SAFETY: as `now_ns`: the import only posts the host's own objects.
+    unsafe { host_share_program(slot) }
+}
+
+/// Run thread `tid` of the program shared with this Worker (see the
+/// import).
+pub fn start_thread_program(tid: u32, arg: u32) -> Ran {
+    // SAFETY: as `start_program`: program code from `wasi_thread_start`.
+    ran(unsafe { host_start_thread_program(tid, arg) })
+}
+
+/// The answer of a program's run.
+fn ran(code: u32) -> Ran {
+    match code {
         0 => Ran::Returned,
         1 => Ran::Refused,
         _ => Ran::Trapped,

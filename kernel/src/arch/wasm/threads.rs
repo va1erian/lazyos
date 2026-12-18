@@ -82,13 +82,13 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     // Worker runs, and what others changed is in them once it runs again.
     let program = own_program();
     if let Some(space) = program {
-        crate::ipc::shared::sync_out(home, space);
+        crate::ipc::shared::sync_out(space);
     }
     run(target, next);
     park(me, mine, generation);
     HOME.store(home, Ordering::Relaxed);
     if let Some(space) = program {
-        crate::ipc::shared::sync_in(home, space);
+        crate::ipc::shared::sync_in(space);
     }
 }
 
@@ -210,6 +210,12 @@ pub(super) fn holds(slot: usize) -> bool {
             .is_some_and(|word| word.load(Ordering::SeqCst) != 0)
 }
 
+/// The space whose program the Worker of `slot` runs, if it runs one.
+pub(super) fn program_of(slot: usize) -> Option<AddressSpace> {
+    let raw = PROGRAM.get(slot)?.load(Ordering::SeqCst);
+    (raw != 0).then(|| AddressSpace::from_raw(raw))
+}
+
 /// The space whose program runs on the Worker holding the CPU, if one does.
 pub(super) fn own_program() -> Option<AddressSpace> {
     let home = HOME.load(Ordering::Relaxed);
@@ -258,8 +264,10 @@ pub extern "C" fn lazyos_thread(slot: u32, frame: u32, generation: u32) {
     };
     if saved.user != 0 {
         // A program's first context (`exec::new_context`): instantiate it
-        // on this Worker and call `_start` (WA2b); never returns.
-        super::program::start(slot, generation);
+        // on this Worker and call `_start` (WA2b), or a WASI program's
+        // thread (`exec::new_thread_context`, its start block in the stack
+        // word: WA4b); never returns.
+        super::program::start(slot, generation, saved.ctx.sp());
     }
     super::irq::disable();
     // A fresh context is in no syscall (the word is the Worker's own).

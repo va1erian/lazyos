@@ -128,6 +128,11 @@ pub(crate) fn load_module<I: Image + ?Sized>(
     if program.kind != want {
         return Err("the module is not a program of the personality it was started under");
     }
+    let bytes = match program.kind {
+        wasmprog::Kind::Wasi => route_waits(bytes)?,
+        wasmprog::Kind::Native => bytes,
+    };
+    let len = bytes.len();
     let charge = program.initial_bytes().saturating_add(len as u64);
     crate::quota::charge_space(uid, aspace, charge).map_err(|_| super::loader::OUT_OF_MEMORY)?;
     // `Arc::new` moves the bytes in (a small header, no second copy).
@@ -141,6 +146,32 @@ pub(crate) fn load_module<I: Image + ?Sized>(
         return Err("the program's address space is not fresh");
     }
     Ok(program.initial_bytes())
+}
+
+/// A WASI program's module with its waits routed to the kernel
+/// (`wasmprog::waits`, stage WA4b): every `memory.atomic.wait` would hold
+/// the one CPU in the program's own code, so the module runs only routed.
+/// The rewrite holds both modules for a moment: it is refused when the
+/// heap could not keep its reserve through that.
+#[cfg(target_arch = "wasm32")]
+fn route_waits(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
+    // The rewrite is at most a few bytes a call larger than the module.
+    if !crate::task::heap_keeps_reserve(bytes.len().saturating_mul(2)) {
+        return Err(super::loader::OUT_OF_MEMORY);
+    }
+    let routed = wasmprog::waits::route(&bytes, crate::latency::window::poll_point)?;
+    let Some(routed) = routed else {
+        return Ok(bytes);
+    };
+    crate::trace::event!(
+        tracefmt::Channel::Proc,
+        "WASM:WAITS",
+        sites = routed.sites,
+        helpers = routed.helpers,
+        bytes = routed.bytes.len(),
+        was = bytes.len()
+    );
+    Ok(routed.bytes)
 }
 
 /// Read `image` whole into `bytes`, a piece at a time with a poll point

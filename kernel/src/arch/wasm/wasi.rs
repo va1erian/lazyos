@@ -15,6 +15,7 @@
 //! (`process::linux::wasi`) reads them back.
 
 use super::program::{self, Gate};
+use crate::process::linux::wasi::{ATOMIC_NOTIFY, ATOMIC_WAIT32, ATOMIC_WAIT64};
 use wasiabi::nr;
 
 /// Enter the kernel with WASI function `nr`; its errno.
@@ -218,4 +219,27 @@ pub extern "C" fn wasi_proc_exit(code: u32) {
 #[no_mangle]
 pub extern "C" fn wasi_thread_spawn(start_arg: u32) -> u32 {
     enter(nr::THREAD_SPAWN, six(&[start_arg.into()]))
+}
+
+/// `memory.atomic.wait32` as the loader routed it (`wasmprog::waits`):
+/// the address with the instruction's offset added, the expected value
+/// and the timeout in nanoseconds (negative for none); the instruction's
+/// answer, or -1 where it would trap (`process::linux::wasi::atomic`).
+#[no_mangle]
+pub extern "C" fn lazyos_atomic_wait32(addr: u64, expected: u32, timeout: u64) -> u32 {
+    let words = six(&[addr, expected.into(), timeout]);
+    program::call(Gate::Wasi, ATOMIC_WAIT32, words) as u32
+}
+
+/// `memory.atomic.wait64`, as [`lazyos_atomic_wait32`].
+#[no_mangle]
+pub extern "C" fn lazyos_atomic_wait64(addr: u64, expected: u64, timeout: u64) -> u32 {
+    let words = six(&[addr, expected, timeout]);
+    program::call(Gate::Wasi, ATOMIC_WAIT64, words) as u32
+}
+
+/// `memory.atomic.notify`: the waiters woken, or -1 where it would trap.
+#[no_mangle]
+pub extern "C" fn lazyos_atomic_notify(addr: u64, count: u32) -> u32 {
+    program::call(Gate::Wasi, ATOMIC_NOTIFY, six(&[addr, count.into()])) as u32
 }

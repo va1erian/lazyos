@@ -22,6 +22,7 @@
 //! (`process::preopens`, opened at the first call by [`preopen`]).
 
 mod args;
+mod atomic;
 mod clock;
 mod dir;
 mod fdio;
@@ -29,13 +30,18 @@ mod fds;
 mod paths;
 mod poll;
 mod preopen;
+mod thread;
 mod user;
 
+pub(crate) use atomic::{
+    NOTIFY as ATOMIC_NOTIFY, WAIT32 as ATOMIC_WAIT32, WAIT64 as ATOMIC_WAIT64,
+};
 #[cfg(lazyos_tests)]
 pub(crate) use clock::random_turns;
 pub(crate) use preopen::forget as forget_preopens;
 #[cfg(lazyos_tests)]
 pub(crate) use preopen::live_count as preopens_open;
+pub(crate) use thread::exit_process;
 
 use crate::arch::trap::TrapFrame;
 use crate::task;
@@ -74,7 +80,8 @@ pub(crate) fn dispatch(frame: &TrapFrame) {
         frame.set_ret(u64::from(errno::NOSYS));
     } else {
         if nr == nr::PROC_EXIT {
-            crate::process::exit(a[0] as u32);
+            // The whole program ends, every thread of it.
+            exit_process(a[0] & 0xffff_ffff);
         }
         preopen::open_pending();
         frame.set_ret(call(nr, a));
@@ -97,10 +104,10 @@ fn is_wasi() -> bool {
 /// Function `nr` with its words: the value the program's import returns.
 fn call(nr: u64, a: [u64; 6]) -> u64 {
     if nr == nr::THREAD_SPAWN {
-        // Threads are WA4b's (they need Workers that run beside each other,
-        // WA2d): `pthread_create` sees a refusal and `std::thread::spawn`
-        // an error, never a thread that cannot run.
-        return u64::from((-i32::from(errno::AGAIN)) as u32);
+        return thread::spawn(a[0]);
+    }
+    if atomic::is_atomic(nr) {
+        return atomic::call(nr, a);
     }
     let ret = table(nr, a);
     u64::from(match ret {

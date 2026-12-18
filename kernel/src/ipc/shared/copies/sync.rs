@@ -69,7 +69,7 @@ fn mark_others(live: &mut [Replica], index: usize, object: u64) {
     for (at, copy) in live.iter_mut().enumerate() {
         if at != index && copy.object == object {
             copy.stale = true;
-            stale_flag(copy.slot).store(true, Ordering::Relaxed);
+            mark_stale(copy.table);
         }
     }
 }
@@ -85,11 +85,12 @@ fn may_sync(space: AddressSpace) -> bool {
     crate::arch::aspace::runs_here(space)
 }
 
-/// The Worker of task `slot`, whose program's memory is `space`, gives the
-/// CPU away (it parks in the kernel, or its program ended): what its copies
-/// hold is the buffers' bytes from now on.
-pub fn sync_out(slot: usize, space: AddressSpace) {
-    if held(slot).load(Ordering::Relaxed) == 0 || !may_sync(space) {
+/// A Worker whose program's memory is `space` gives the CPU away (it parks
+/// in the kernel, or its program or thread ended): what the memory's copies
+/// hold is the buffers' bytes from now on. Every thread of the program
+/// shares the memory, so this is the copies of all of them.
+pub fn sync_out(space: AddressSpace) {
+    if !may_hold(space.raw()) || !may_sync(space) {
         return;
     }
     // A stale copy holds nothing its program wrote: it never took the
@@ -97,15 +98,14 @@ pub fn sync_out(slot: usize, space: AddressSpace) {
     sync_all(true, |copy| copy.table == space.raw() && !copy.stale);
 }
 
-/// The Worker of task `slot` takes the CPU back, or its program returns to
-/// its code from a call: its copies of buffers another mapper changed (or
-/// never filled) take the buffers' bytes now.
-pub fn sync_in(slot: usize, space: AddressSpace) {
-    let flag = stale_flag(slot);
-    if !flag.load(Ordering::Relaxed) || !may_sync(space) {
+/// A Worker whose program's memory is `space` takes the CPU back, or its
+/// program returns to its code from a call: the memory's copies of buffers
+/// another mapper changed (or never filled) take the buffers' bytes now.
+pub fn sync_in(space: AddressSpace) {
+    if !is_stale(space.raw()) || !may_sync(space) {
         return;
     }
-    flag.store(false, Ordering::Relaxed);
+    clear_stale(space.raw());
     sync_all(false, |copy| {
         let fill = copy.table == space.raw() && copy.stale;
         if fill {
@@ -135,9 +135,8 @@ pub(super) fn settle_closing(copies: &mut Copies, index: usize, frames: &[PhysAd
     }
 }
 
-/// Whether the program of task `slot` must leave the CPU only inside the
-/// kernel (`arch::wasm::preempt`): it holds a copy.
-pub fn pins_to_gate(slot: usize) -> bool {
-    HELD.get(slot)
-        .is_some_and(|word| word.load(Ordering::Relaxed) != 0)
+/// Whether a program whose memory is `space` must leave the CPU only inside
+/// the kernel (`arch::wasm::preempt`): the memory holds a copy.
+pub fn pins_to_gate(space: AddressSpace) -> bool {
+    may_hold(space.raw())
 }

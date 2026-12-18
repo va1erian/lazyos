@@ -45,6 +45,7 @@ const {
   ramdisk,
   top,
   bell,
+  shared,
 } = workerData;
 
 const words = new Int32Array(memory.buffer);
@@ -98,7 +99,14 @@ function enter() {
 
 // The program side of this Worker (WA2b): bound once the kernel instance
 // exists (its `syscall` export is behind the program's one import).
-const program = programImports(memory, () => instance, (text) => post({ op: "out", text }), enter);
+const program = programImports(
+  memory,
+  () => instance,
+  (text) => post({ op: "out", text }),
+  enter,
+  // A program and its memory for the Worker of its new thread `slot`.
+  (slot, module, memory) => post({ op: "share", slot, module, memory }),
+);
 
 const imports = {
   env: { memory },
@@ -199,9 +207,11 @@ function guarded(enter, slot) {
   return false;
 }
 
-/** Run task `slot` from its fresh context at `frame`. */
-function thread(slot, frame, generation) {
+/** Run task `slot` from its fresh context at `frame`; `shared` is the
+ * program it runs a thread of, if it is one (WA4b). */
+function thread(slot, frame, generation, shared) {
   me = (BigInt(generation >>> 0) << 32n) | BigInt(slot >>> 0);
+  if (shared) program.adopt(shared.module, shared.memory);
   return guarded(() => {
     // The task's stack grows down from its fresh frame (`exec`'s contexts
     // sit at the top of the kernel stack).
@@ -212,7 +222,7 @@ function thread(slot, frame, generation) {
 
 /** Idle from here on: the runner hands this Worker each next task. */
 const serve = () =>
-  parentPort.on("message", (task) => thread(task.slot, task.frame, task.generation));
+  parentPort.on("message", (task) => thread(task.slot, task.frame, task.generation, task.shared));
 
 try {
   instance = new WebAssembly.Instance(module, imports);
@@ -240,6 +250,6 @@ if (instance && role === "timer") {
   // that never comes up (Node, now and then) costs no task anything.
   parentPort.postMessage({ op: "ready", role });
   serve();
-} else if (instance && thread(slot, frame, generation)) {
+} else if (instance && thread(slot, frame, generation, shared)) {
   serve();
 }
