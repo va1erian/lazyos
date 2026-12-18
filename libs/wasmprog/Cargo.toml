@@ -9,3 +9,6 @@ license = "GPL-3.0-or-later"
 [lib]
 name = "wasmprog"
 path = "src/lib.rs"
+
+[dependencies]
+wasiabi = { path = "../wasiabi" }

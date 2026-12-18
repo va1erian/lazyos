@@ -221,6 +221,9 @@ members = [
     # the wasm32 kernel's loader checks untrusted module bytes with it;
     # `no_std`, host-tested with hostile bytes.
     "libs/wasmprog",
+    # WASI preview 1 as the wasm32 kernel's WASI personality serves it
+    # (docs/arch-abstraction-plan.md WA4a): imports, errnos, layouts.
+    "libs/wasiabi",
     # Host tests of the image build (`build_support/os_*.rs`, docs_embed): the
     # layout table, the manifest diff, the 64 MiB guard and create-vs-update.
     "build_support/tests",
