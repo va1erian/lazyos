@@ -22,6 +22,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { getRandomValues } from "node:crypto";
 import { Leave, takeTurn } from "./turn.mjs";
 import { programImports } from "./program.mjs";
+import { enterKernel } from "./enter.mjs";
 import { runTimer } from "./timer.mjs";
 
 const {
@@ -40,6 +41,7 @@ const {
 } = workerData;
 
 const words = new Int32Array(memory.buffer);
+const big = new BigInt64Array(memory.buffer);
 const sequence = new Int32Array(counter);
 // A private word to sleep on: nothing ever notifies it, so a wait lasts its
 // timeout (an idle CPU waiting for its next tick, never a poll).
@@ -58,9 +60,32 @@ const index = (addr) => (addr >>> 0) >>> 2;
 // ones for none (the boot Worker, the timer's).
 let me = -1n;
 
+/** Stop this Worker for good, its task gone: never unwound (a program's
+ * frames may be under it, and its `catch_all` could catch an exception and
+ * call the kernel without the CPU). Unordered: it does not hold the CPU. */
+function stop() {
+  parentPort.postMessage({ op: "dead", role, slot: Number(me & 0xffffffffn) });
+  for (;;) Atomics.wait(idle, 0, 0);
+}
+
+// Where the kernel keeps the words a program's way into it reads
+// (`enter_words`), once it said.
+let enterAt = null;
+
+/** Hold the CPU before this Worker's program enters the kernel
+ * (`enter.mjs`), or stop if its task is gone. */
+function enter() {
+  try {
+    enterKernel(big, words, enterAt, Number(me & 0xffffffffn), Number(me >> 32n));
+  } catch (error) {
+    if (error instanceof Leave) stop();
+    throw error;
+  }
+}
+
 // The program side of this Worker (WA2b): bound once the kernel instance
-// exists (its `syscall` export is the program's one import).
-const program = programImports(memory, () => instance, (text) => post({ op: "out", text }));
+// exists (its `syscall` export is behind the program's one import).
+const program = programImports(memory, () => instance, (text) => post({ op: "out", text }), enter);
 
 const imports = {
   env: { memory },
@@ -114,10 +139,8 @@ const imports = {
       post({ op: "end", slot: slot >>> 0, kill: kill !== 0 });
     },
     self_task: () => me,
-    stop_worker() {
-      // Unordered: this Worker does not hold the CPU. Never unwound.
-      parentPort.postMessage({ op: "dead", role, slot: Number(me & 0xffffffffn) });
-      for (;;) Atomics.wait(idle, 0, 0);
+    enter_words(user, state, takenAt, turn, generation) {
+      enterAt = { user, state, takenAt, turn, generation };
     },
     start_timer(top, bell) {
       post({ op: "timer", top: top >>> 0, bell: bell >>> 0 });

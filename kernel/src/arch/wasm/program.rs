@@ -2,10 +2,12 @@
 //! 5.2): the kernel instance starts first ([`super::threads`]), then, for a
 //! task whose first context is a user one, the host instantiates the
 //! program's module on the same Worker with its one import,
-//! `lazyos.syscall`, bound to this instance's [`syscall`] export, and calls
-//! `_start`. A syscall is that export, called by the program: no JavaScript
-//! between, the kernel running on the caller's thread on the task's kernel
-//! stack, as on x86-64. The task is the kernel's `task::current()`, never a
+//! `lazyos.syscall`, which calls this instance's [`syscall`] export, and
+//! calls `_start`. A syscall is that export, called by the program on its
+//! own thread, the kernel running on the task's kernel stack as on x86-64;
+//! the host's part is only the wait for the CPU when the deadline timer
+//! took it (`preempt`, `tools/wasm/host/enter.mjs`), before any kernel
+//! frame is pushed. The task is the kernel's `task::current()`, never a
 //! value the program passed: the kernel-stamped identity rule holds with no
 //! privilege ring.
 //!
@@ -70,6 +72,8 @@ pub(super) fn start(slot: usize, generation: u32) -> ! {
     // A program that ended inside a call (`exit`, a kill) left its slot's
     // flag set: this one is in no call yet.
     slot_flag(slot).store(false, Ordering::SeqCst);
+    // Where the host's way into the kernel finds the words it waits on.
+    super::preempt::tell_host();
     let loaded = host::load_program(&module);
     // The host holds its own copy. Nothing on this stack may own memory
     // while the program runs: a program that ends inside a call never
@@ -85,10 +89,10 @@ pub(super) fn start(slot: usize, generation: u32) -> ! {
     }
     super::threads::set_program(slot, space);
     // In its code the deadline timer may take the CPU from it; back from
-    // it (an end or a trap) it holds the CPU again first.
+    // it (an end or a trap) the host waits until it holds the CPU again.
     super::preempt::to_user(slot);
     let ran = host::start_program();
-    super::preempt::from_user(slot, generation);
+    super::preempt::entered(slot, generation);
     super::irq::disable();
     if slot_flag(slot).load(Ordering::SeqCst) {
         panic!("the kernel trapped inside a syscall of task {slot}");
@@ -156,16 +160,15 @@ fn slot_flag(slot: usize) -> &'static AtomicBool {
 /// that only has those bytes less of its kernel stack, freed with it.
 #[no_mangle]
 pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> u64 {
-    // This Worker's task, from the host: the CPU may not be this Worker's
-    // yet (`preempt`), so nothing global names it.
+    // This Worker's task, from the host, which let the program in only
+    // once the Worker holds the CPU (`preempt`, `enter.mjs`).
     let Some((slot, generation)) = host::self_task() else {
         panic!("a syscall on a Worker that runs no task");
     };
     // Machine stack for the kernel's deepest path, before anything is
     // touched: an overflow here is the program's trap (`probe.rs`).
     super::probe::reserve();
-    // Hold the CPU, waiting for it if the deadline timer took it.
-    super::preempt::from_user(slot, generation);
+    super::preempt::entered(slot, generation);
     let flag = slot_flag(slot);
     // Clear at every entry (a program's start clears it, a call clears it
     // on its way out): set means a call never came back, its exception

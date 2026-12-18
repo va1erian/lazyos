@@ -176,15 +176,6 @@ pub(super) fn set_parked(slot: usize, base: u64) {
     slot_word(&PARKED, slot).store(offset(base), Ordering::SeqCst);
 }
 
-/// The program of task `slot`, of slot generation `generation`, entered
-/// the kernel after the deadline timer took the CPU from it: wait for the
-/// turn of its user frame `frame`, then hold the CPU as its Worker. A
-/// Worker whose task was reaped meanwhile is stopped by the host there.
-pub(super) fn park_taken(slot: usize, frame: u32, generation: u32) {
-    park(slot, frame, generation);
-    HOME.store(slot, Ordering::Relaxed);
-}
-
 /// The Worker holding the CPU is now task `slot`'s (a program given the CPU
 /// back in its code, `preempt`).
 pub(super) fn set_home(slot: usize) {
@@ -199,6 +190,12 @@ pub(super) fn generation(slot: usize) -> u32 {
 /// Whether `slot`'s generation is no longer `generation`.
 pub(super) fn retired_since(slot: usize, generation: u32) -> bool {
     self::generation(slot) != generation
+}
+
+/// The per-slot turn and generation words, for the host's way into the
+/// kernel (`preempt::tell_host`).
+pub(super) fn turn_words() -> (&'static AtomicU32, &'static AtomicU32) {
+    (&TURN[0], &GENERATION[0])
 }
 
 /// Whether the host still runs a Worker for `slot`, or records a program

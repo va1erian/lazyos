@@ -20,6 +20,7 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_preempt_spinning_programs", spinning_programs),
     ("wasm_preempt_taken_program_ends", taken_program_ends),
     ("wasm_preempt_soak", soak),
+    ("wasm_preempt_pinned_program_waits", pinned_program_waits),
 ];
 
 /// Ticks the suite's task sleeps, one at a time, while the programs spin.
@@ -250,5 +251,40 @@ fn soak() -> Result<(), String> {
         "slots, stacks, memory, kernel memory: {start:?} became {end:?}"
     );
     crate::trace::test!("wasm_preempt_soak:INFO:rounds={ROUNDS} takes={taken}");
+    Ok(())
+}
+
+/// A program that holds a buffer copy spins: the timer never takes it,
+/// and does not look again on a period while it spins (it waits for the
+/// program's next return to its code). A look per period would be about
+/// one per 10 ms of the spin.
+fn pinned_program_waits() -> Result<(), String> {
+    parent();
+    let (steps, takes) = (crate::arch::preempt_steps(), crate::arch::preempt_takes());
+    let start = crate::arch::time::monotonic_ns();
+    let module = super::wasm_shared_modules::pinned_spinner(3 * LONG_SPIN);
+    let child = task::spawn_child("wasmpin", &module[..]).map_err(String::from)?;
+    let status = reap(child)?;
+    let elapsed_ms = (crate::arch::time::monotonic_ns() - start) / 1_000_000;
+    let steps = crate::arch::preempt_steps() - steps;
+    let taken = crate::arch::preempt_takes() - takes;
+    task::reclaim_pending();
+    check!(
+        status.is_none_or(|s| s == 0),
+        "the spinner ended with {status:?}"
+    );
+    check!(
+        taken == 0,
+        "the timer took a program that holds a copy {taken} times"
+    );
+    check!(
+        elapsed_ms >= 100,
+        "the spin took {elapsed_ms} ms, too short to tell a wait from a poll"
+    );
+    check!(
+        steps <= 8,
+        "the timer stepped {steps} times in {elapsed_ms} ms of a spin it may not take"
+    );
+    crate::trace::test!("wasm_preempt_pinned_program_waits:INFO:steps={steps} ms={elapsed_ms}");
     Ok(())
 }

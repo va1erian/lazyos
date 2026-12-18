@@ -3,7 +3,7 @@
 //! the one place that calls its import; nothing else in the kernel names
 //! the host.
 
-use core::sync::atomic::AtomicU32;
+use core::sync::atomic::{AtomicU32, AtomicU64};
 
 #[link(wasm_import_module = "lazyos")]
 extern "C" {
@@ -59,9 +59,16 @@ extern "C" {
     /// waiting on the word at `bell` when it says to wait for one.
     #[link_name = "start_timer"]
     fn host_start_timer(stack_top: u32, bell: *const u32);
-    /// Stop this Worker for good, never returning: the host ends it.
-    #[link_name = "stop_worker"]
-    fn host_stop_worker();
+    /// Record where a program's way into the kernel finds its words
+    /// (`enter_words` below).
+    #[link_name = "enter_words"]
+    fn host_enter_words(
+        user: *const u64,
+        state: *const u64,
+        taken_at: *const u32,
+        turn: *const u32,
+        generation: *const u32,
+    );
     /// The bytes of the boot volume the host holds for this run (0: none).
     #[link_name = "ramdisk_len"]
     fn host_ramdisk_len() -> u32;
@@ -191,13 +198,28 @@ pub fn self_task() -> Option<(usize, u32)> {
     (word != u64::MAX).then_some(((word & 0xffff_ffff) as usize, (word >> 32) as u32))
 }
 
-/// Stop this Worker for good (a program's Worker whose task was reaped
-/// while it ran its code); the host ends it.
-pub fn stop_worker() -> ! {
-    // SAFETY: the import blocks this Worker for good and touches no
-    // memory; nothing on this stack is used again.
-    unsafe { host_stop_worker() };
-    unreachable!("the host returned from stop_worker")
+/// Tell the host where the words of a program's way into the kernel are
+/// (`arch::wasm::preempt`, `enter.mjs`): `USER`, and the per-slot states,
+/// taken frames, turns and generations, each array by its first word.
+pub fn enter_words(
+    user: &AtomicU64,
+    state: &AtomicU64,
+    taken_at: &AtomicU32,
+    turn: &AtomicU32,
+    generation: &AtomicU32,
+) {
+    // SAFETY: the import records the five addresses, of statics that live
+    // for the whole run; the host reads and swaps those words (and the
+    // per-slot words after them) with atomics only.
+    unsafe {
+        host_enter_words(
+            user.as_ptr(),
+            state.as_ptr(),
+            taken_at.as_ptr(),
+            turn.as_ptr(),
+            generation.as_ptr(),
+        )
+    }
 }
 
 /// Start the deadline timer's Worker (see the import).

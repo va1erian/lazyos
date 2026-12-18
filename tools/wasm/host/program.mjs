@@ -51,10 +51,12 @@ export function syncPages(pages, kernel, frames, count, offset, push) {
 
 /**
  * The program side of one kernel instance: `kernel()` returns that
- * instance, `note` writes a line to the console. Gives the `imports` and
- * `live()`, whether a program's frames are on this Worker's stack now.
+ * instance, `note` writes a line to the console, and `enter()` returns
+ * once this Worker holds the CPU (`enter.mjs`), called before the program
+ * enters the kernel. Gives the `imports` and `live()`, whether a program's
+ * frames are on this Worker's stack now.
  */
-export function programImports(memory, kernel, note) {
+export function programImports(memory, kernel, note, enter) {
   let program = null;
   // The memory's size as the kernel's `sbrk` left it (or as it started):
   // a memory past it grew by the program's own `memory.grow`.
@@ -73,10 +75,16 @@ export function programImports(memory, kernel, note) {
       const code = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
       try {
         const module = new WebAssembly.Module(code);
-        // The one import, bound to the kernel instance's gate and nothing
-        // else of it.
+        // The one import: the kernel instance's gate and nothing else of
+        // it, entered once this Worker holds the CPU.
+        const gate = kernel().exports.syscall;
         program = new WebAssembly.Instance(module, {
-          lazyos: { syscall: kernel().exports.syscall },
+          lazyos: {
+            syscall(nr, a1, a2, a3, a4, a5, a6) {
+              enter();
+              return gate(nr, a1, a2, a3, a4, a5, a6);
+            },
+          },
         });
         owned = program.exports.memory.buffer.byteLength;
         return 0;
@@ -87,20 +95,28 @@ export function programImports(memory, kernel, note) {
       }
     },
     start_program() {
-      if (!program) return 1;
+      if (!program) {
+        enter();
+        return 1;
+      }
       running = true;
+      let ran;
       try {
         program.exports._start();
-        return 0;
+        ran = 0;
       } catch (error) {
         if (passes(error) || !trapped(error)) throw error;
         note(`wasm: trap: ${String(error.message || error)}\n`);
-        return 2;
+        ran = 2;
       } finally {
         // Its frames are off the stack; the kernel still reads its memory
         // (the growth it made itself is charged) before `drop_program`.
         running = false;
       }
+      // Back into the kernel's frames, which only a Worker holding the CPU
+      // may run.
+      enter();
+      return ran;
     },
     drop_program() {
       // However it ended: the memory goes now, and the Worker, recycled for

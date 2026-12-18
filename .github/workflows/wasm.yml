@@ -78,6 +78,7 @@ jobs:
       - run: node --test tools/wasm/host/turn.test.mjs
       - run: node --test tools/wasm/host/timer.test.mjs
       - run: node --test tools/wasm/host/sync.test.mjs
+      - run: node --test tools/wasm/host/enter.test.mjs
       - run: cargo test -p wasmprog
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py

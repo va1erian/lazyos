@@ -78,9 +78,9 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
     function replace(worker) {
       if (ended.has(worker)) return;
       ended.add(worker);
-      // A taken program's Worker whose `_start` returned after its task
-      // was reaped leaves its wait and reports `left`: it must not be
-      // handed a task.
+      // A taken program's Worker stops in the host when it next makes for
+      // the kernel (`enter.mjs`) and reports `dead`; it is never handed a
+      // task meanwhile, idle or not.
       const at = idle.indexOf(worker);
       if (at >= 0) idle.splice(at, 1);
       worker.terminate();

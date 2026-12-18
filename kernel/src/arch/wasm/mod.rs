@@ -21,7 +21,7 @@ pub mod layout;
 mod preempt;
 mod probe;
 #[cfg(lazyos_tests)]
-pub use preempt::takes as preempt_takes;
+pub use preempt::{steps as preempt_steps, takes as preempt_takes};
 mod program;
 pub mod psabi;
 pub mod smp;
