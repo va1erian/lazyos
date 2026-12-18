@@ -192,8 +192,10 @@ fn print(row: &Row) {
     let len = row.comm.iter().position(|&b| b == 0).unwrap_or(16);
     let comm = core::str::from_utf8(&row.comm[..len]).unwrap_or("?");
     let (abi, nr) = match row.call {
-        Some((true, nr)) => ("native", nr as i64),
-        Some((false, nr)) => ("linux", nr as i64),
+        Some((native, nr)) => {
+            let (abi, nr) = crate::latency::irqoff::abi_of(native, nr);
+            (abi, nr as i64)
+        }
         None => ("-", -1),
     };
     crate::trace::line!(

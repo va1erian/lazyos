@@ -7,7 +7,7 @@
 //! return to user mode). Each span is charged to the syscall the current task
 //! is in; the per-syscall maximum is kept, and each new maximum of
 //! [`REPORT_US`] or more is logged as
-//! `IRQOFF:MAX abi=<native|linux|kernel> nr=<n> us=<n> over=<n> missed_ticks=<n>
+//! `IRQOFF:MAX abi=<native|linux|kernel|wasi> nr=<n> us=<n> over=<n> missed_ticks=<n>
 //! dropped=<n> from=<file:line> to=<file:line>` (`over`: spans past the bound so far;
 //! `missed_ticks`: timer periods the clock had to catch up, `arch::time`;
 //! `from`/`to`: where the span began and ended, so the stretch that lacks a
@@ -127,10 +127,29 @@ pub fn task_syscall(slot: usize) -> Option<(bool, u64, u64)> {
         return None;
     }
     let entered = TASK_ENTER[slot].load(Ordering::Relaxed);
-    if tagged & WASI != 0 {
+    if tagged & NATIVE != 0 {
+        return Some((true, tagged & !NATIVE, entered));
+    }
+    if is_wasi(tagged) {
         return Some((true, tagged, entered));
     }
-    Some((tagged & NATIVE != 0, tagged & !NATIVE, entered))
+    Some((false, tagged, entered))
+}
+
+/// Whether `tagged` is a WASI call. Only the wasm kernel has them: on the
+/// PC a Linux number with that bit set is a Linux number.
+fn is_wasi(tagged: u64) -> bool {
+    cfg!(target_arch = "wasm32") && tagged & (NATIVE | KERNEL) == 0 && tagged & WASI != 0
+}
+
+/// The ABI name and number of a call [`task_syscall`] reported:
+/// `native`, `linux`, or `wasi` for a WASI call (native, tagged).
+pub fn abi_of(native: bool, nr: u64) -> (&'static str, u64) {
+    match (native, is_wasi(nr)) {
+        (true, true) => ("wasi", nr & !WASI),
+        (true, false) => ("native", nr),
+        (false, _) => ("linux", nr),
+    }
 }
 
 /// Test hook: make task `slot` look like it is inside syscall `nr` (entered
@@ -327,7 +346,7 @@ fn split(tagged: u64) -> (&'static str, u64) {
         ("native", tagged & !NATIVE)
     } else if tagged & KERNEL != 0 {
         ("kernel", tagged & !KERNEL)
-    } else if tagged & WASI != 0 {
+    } else if is_wasi(tagged) {
         ("wasi", tagged & !WASI)
     } else {
         ("linux", tagged)

@@ -2159,8 +2159,8 @@ decision 3; this is what the code does.
   long fills take interrupts between steps (`random_get` every 4 KiB,
   `fd_readdir` every stream window, the preopens between opens), and a
   Linux error becomes WASI's errno by table. `irqoff` records a WASI call
-  under a tag of its own (`wasi <nr>` in `IRQOFF:MAX`; `SCHED:STUCK` and
-  the lock-wait report see it as a call through the native gate).
+  under a tag of its own, and `IRQOFF:MAX`, `SCHED:STUCK`, the lock-wait
+  report and `PERF:BLOCKED` name it `wasi`.
 - **Preopens are the spawner's and are opened by the child.** `spawnv`
   takes a block of absolute paths in normal form (words 20 to 22 under
   `PERSONALITY_PREOPENS`; at most 8 and 1 KiB; only for a Linux spawn on
@@ -2243,7 +2243,16 @@ Left:
    `path_filestat_set_times`, `path_link`, `path_symlink` and the
    `sock_*` calls answer `NOTSUP`; the CPU-time clocks answer `NOTSUP`.
 5. Rights are reported, not enforced: a descriptor's access is its open
-   flags, as on Linux.
+   flags, as on Linux. One exception: `path_open` with `TRUNC` and no
+   write right is `NOTCAPABLE` (a read-only open would drop the truncate).
+8. `random_get` has no size cap (WASI has none): it fills 4 KiB at a
+   time with a poll point between, but a poll point never switches
+   tasks, so a call for most of a 1 GiB memory keeps the CPU for as long
+   as that takes, as a large `fd_write` to ramfs does. A yield between
+   chunks when a reschedule is due is the fix, for both.
+9. The suite's readdir case fits one stream window; the multi-window
+   path (a buffer over 512 KiB) and a listing resumed from a returned
+   cookie are not exercised yet.
 6. Preopens are opened at the first WASI call. A program whose first
    kernel entry is a native call that opens a descriptor would find its
    preopens past 3, where wasi-libc stops looking; Rust's `_start` asks

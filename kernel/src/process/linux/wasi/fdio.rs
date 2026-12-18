@@ -17,7 +17,7 @@ fn each(iovs: u64, count: u64, out: u64, mut one: impl FnMut(u64, u64, u64) -> u
         // The total is a u32: never move more than it can count (as Linux
         // clamps a vector to `SSIZE_MAX`), so a count the program reads
         // is the bytes that moved.
-        let len = len.min(u64::from(u32::MAX) - done);
+        let len = len.min(u64::from(u32::MAX).saturating_sub(done));
         if len == 0 {
             continue;
         }

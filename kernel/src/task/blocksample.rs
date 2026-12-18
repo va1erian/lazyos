@@ -116,7 +116,9 @@ pub(super) fn sample(
             TaskState::Done => continue,
         };
         let (native, nr) = crate::latency::irqoff::task_syscall(slot)
-            .map_or((false, u16::MAX), |(native, nr, _)| (native, nr as u16));
+            .map_or((false, u16::MAX), |(native, nr, _)| {
+                (native, short(native, nr))
+            });
         let comm = linuxstate::comm_of(task).0;
         let found = state.entries.iter_mut().flatten().find(|entry| {
             usize::from(entry.slot) == slot
@@ -172,10 +174,32 @@ fn print(entry: &Entry) {
             "BLOCKED tgid={tgid} slot={slot} nr=- wait={wait} n={samples} comm={comm}"
         );
     } else {
-        let (abi, nr) = (if entry.native { "native" } else { "linux" }, entry.nr);
+        let (abi, nr) = long(entry.native, entry.nr);
         crate::trace::line!(
             tracefmt::Channel::Perf,
             "BLOCKED tgid={tgid} slot={slot} nr={abi}:{nr} wait={wait} n={samples} comm={comm}"
         );
+    }
+}
+
+/// A WASI call's mark in a sample's 16-bit number (native numbers stay
+/// far below it).
+const WASI_NR: u16 = 0x8000;
+
+/// A call's number as a sample keeps it: a WASI call (reported as native,
+/// tagged) as [`WASI_NR`] and its index.
+fn short(native: bool, nr: u64) -> u16 {
+    match crate::latency::irqoff::abi_of(native, nr) {
+        ("wasi", nr) => WASI_NR | nr as u16,
+        (_, nr) => nr as u16,
+    }
+}
+
+/// A sample's ABI name and number.
+fn long(native: bool, nr: u16) -> (&'static str, u16) {
+    match (native, nr & WASI_NR != 0) {
+        (true, true) => ("wasi", nr & !WASI_NR),
+        (true, false) => ("native", nr),
+        (false, _) => ("linux", nr),
     }
 }
