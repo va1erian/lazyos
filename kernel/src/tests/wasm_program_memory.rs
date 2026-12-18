@@ -41,7 +41,8 @@ fn usage() -> u64 {
 
 /// Run `module` as a child of the suite's task under [`UID`]; its status,
 /// and what [`UID`] was charged once it ended, before it was reaped. Its
-/// space's charge must all come back at the reap.
+/// space's charge must all come back at the reap, and its Worker be let go
+/// then (`exec::reaped`), not when the slot is next handed out.
 fn run_as_uid(module: &[u8]) -> Result<(u64, u64), String> {
     task::register_kernel();
     task::harness::switch_current(task::KERNEL_TASK);
@@ -58,8 +59,16 @@ fn run_as_uid(module: &[u8]) -> Result<(u64, u64), String> {
         task::wait_sleep(task::ticks() + 1);
     }
     check!(done, "the program never ended");
+    check!(
+        crate::arch::exec::worker_held(child),
+        "an unreaped program's Worker was already let go"
+    );
     let held = usage().saturating_sub(before);
     let status = task::reap_child_slot(child);
+    check!(
+        !crate::arch::exec::worker_held(child),
+        "the reap left the program's Worker held"
+    );
     check!(
         usage() == before,
         "the reap left {} bytes charged",
@@ -70,8 +79,8 @@ fn run_as_uid(module: &[u8]) -> Result<(u64, u64), String> {
 
 /// Grown by itself, then calls ending in `exit` (it never returns, so
 /// only the gate can charge it, before the call runs). Grown by itself,
-/// then returning: the end charges it. Many
-/// rounds, every charge back at each reap.
+/// then returning: the end charges it. Many rounds, each charged exactly
+/// once, every charge back at each reap.
 fn self_grow_charged() -> Result<(), String> {
     let calling = wasm_modules::grow_then_calls(GROW_PAGES, &[(CLOCK, 0), (EXIT, 0)]);
     let returning = wasm_modules::grow_then_calls(GROW_PAGES, &[]);
@@ -80,7 +89,7 @@ fn self_grow_charged() -> Result<(), String> {
             let (status, held) = run_as_uid(module)?;
             check!(status == 0, "round {round}: {what}: status {status}");
             check!(
-                held >= GROWN,
+                held == GROWN,
                 "round {round}: {what}: {held} bytes charged for {GROWN} grown"
             );
         }
@@ -89,7 +98,9 @@ fn self_grow_charged() -> Result<(), String> {
 }
 
 /// The same programs under a quota smaller than their growth: killed, at
-/// the call or at the end, with nothing left charged.
+/// the call or at the end. Their growth is charged past the limit while
+/// they wait unreaped (their memory is still held), and all of it comes
+/// back at the reap.
 fn self_grow_over_quota() -> Result<(), String> {
     let limit = quota::limit(UID, Resource::UserMemory);
     quota::set_limit(UID, Resource::UserMemory, usage() + GROWN / 2);
@@ -97,8 +108,12 @@ fn self_grow_over_quota() -> Result<(), String> {
         let calling = wasm_modules::grow_then_calls(GROW_PAGES, &[(CLOCK, 0), (EXIT, 0)]);
         let returning = wasm_modules::grow_then_calls(GROW_PAGES, &[]);
         for (what, module) in [("calling", calling), ("returning", returning)] {
-            let (status, _) = run_as_uid(&module)?;
+            let (status, held) = run_as_uid(&module)?;
             check!(status == KILLED, "{what}: over its quota it ended {status}");
+            check!(
+                held == GROWN,
+                "{what}: unreaped, {held} bytes charged for {GROWN} grown"
+            );
         }
         Ok(())
     })();

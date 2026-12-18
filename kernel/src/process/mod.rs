@@ -272,7 +272,8 @@ fn sys_read_file(name_ptr: u64, buf_ptr: u64, buf_len: u64) -> u64 {
 ///
 /// The new range is recorded as a `Heap` VMA and populated on first touch
 /// (demand-zero), so a large `sbrk` costs no frames until the program uses
-/// them. Shrinking releases the pages under the new break.
+/// them. The break only grows: `increment` is unsigned, so a negative step
+/// overflows and is refused like any size failure.
 fn sys_sbrk(increment: u64) -> u64 {
     let current = task::heap_break();
     if increment == 0 {
@@ -294,8 +295,8 @@ fn sys_sbrk(increment: u64) -> u64 {
     if new_break > current && !mem::vma::find_range(table, current, new_break).is_empty() {
         return u64::MAX;
     }
-    // A WebAssembly program's memory never shrinks: its backend charges
-    // the high-water mark as it grows, and nothing comes back on a shrink.
+    // A WebAssembly program's memory is charged by its backend as it
+    // grows (`grow_private`), not here.
     let charged_here = !crate::arch::aspace::charges_private_growth(table);
     if new_break > current {
         // Per-uid user-memory quota (issue #103): charge the growth before the
@@ -320,13 +321,6 @@ fn sys_sbrk(increment: u64) -> u64 {
             Prot::READ | Prot::WRITE,
             Kind::Heap,
         );
-    } else if new_break < current {
-        let delta = current - new_break;
-        mem::vma::remove(table, new_break, current);
-        mem::unmap_range(table, new_break, current);
-        if charged_here {
-            quota::release_for_slot(task::current(), Resource::UserMemory, delta);
-        }
     }
     task::set_heap_break(new_break);
     current

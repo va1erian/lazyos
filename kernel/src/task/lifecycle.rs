@@ -123,6 +123,10 @@ pub(super) fn take_finished(
     if !reclaimable {
         return None;
     }
+    // What the platform holds for the task (WebAssembly: its Worker, and a
+    // program's memory on it) goes before the slot is free, under the
+    // table's lock, so it cannot be a new task's.
+    crate::arch::exec::reaped(slot);
     let dead = tasks[slot].take()?;
     super::cpustat::retire(tasks, slot, &dead);
     runq::sync(tasks, slot);
@@ -182,9 +186,6 @@ pub fn reclaim_pending() {
         // before its address space goes away (`ipc::teardown_task` explains
         // why the order matters).
         crate::ipc::teardown_task(slot, aspace, shared);
-        // What the platform still holds for the task (WebAssembly: its
-        // Worker, and a program's memory on it) goes with it.
-        crate::arch::exec::reaped(slot);
         if !shared {
             let pages = mem::user_table_frame_count(aspace);
             let released = release_address_space(aspace);
@@ -419,6 +420,8 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
                 let shared = tasks.iter().enumerate().any(|(other, task)| {
                     other != index && task.as_ref().is_some_and(|task| task.aspace == aspace)
                 });
+                // As `take_finished`: before the slot is free.
+                crate::arch::exec::reaped(index);
                 let dead = tasks[index].take();
                 if let Some(dead) = &dead {
                     super::cpustat::retire(&tasks, index, dead);
@@ -440,7 +443,6 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
     // The dead task's Messenger handles, buffers and mappings go before its
     // address space does.
     crate::ipc::teardown_task(index, aspace, shared);
-    crate::arch::exec::reaped(index);
     if !shared {
         let pages = mem::user_table_frame_count(aspace);
         let released = release_address_space(aspace);

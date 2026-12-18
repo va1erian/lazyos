@@ -64,6 +64,12 @@ fn run(round: usize, module: &[u8]) -> Result<u64, String> {
         .map_err(|error| format!("round {round}: spawn: {error}"))?;
     for _ in 0..2_000 {
         if let Some(status) = task::reap_child_slot(child) {
+            // Its Worker goes at the reap (`exec::reaped`), whether it
+            // returned, ended inside a call or trapped.
+            check!(
+                !crate::arch::exec::worker_held(child),
+                "round {round}: the reap left program {child}'s Worker held"
+            );
             return Ok(status);
         }
         task::wait_sleep(task::ticks() + 1);

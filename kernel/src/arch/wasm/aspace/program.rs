@@ -139,23 +139,32 @@ pub(super) fn copy_out(dst: UserAddr, src: &[u8]) {
 /// Charge the uid of the task running now for the memory the program on
 /// this Worker grew by itself (`memory.grow`, which no syscall sees) since
 /// it was last charged: called at every gate entry and when the program
-/// ends. False when the quota refuses: the program must end.
+/// ends. False when the quota refuses: the program must end, and the
+/// growth is charged past the limit all the same (the memory stays in the
+/// host until the task is reaped, which refunds it), so a uid that leaves
+/// such programs unreaped is refused its next charge.
 pub fn settle(space: AddressSpace) -> bool {
-    if !is_program(space) || !is_here(space) {
+    // One lock on the path every syscall takes: `None` for a space that
+    // is not a program's.
+    let Some(charged) = SPACES.lock().charged(space) else {
+        return true;
+    };
+    if !is_here(space) {
         return true;
     }
     let have = host::user_bytes();
-    let charged = SPACES.lock().charged(space).unwrap_or(have);
     let delta = have.saturating_sub(charged);
     if delta == 0 {
         return true;
     }
     let slot = crate::task::current();
-    if crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, delta).is_err() {
-        return false;
+    let fits =
+        crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, delta).is_ok();
+    // Past the limit: a record the heap cannot keep leaves it uncharged.
+    if fits || crate::quota::force_charge_for_slot(slot, delta).is_ok() {
+        SPACES.lock().set_charged(space, have);
     }
-    SPACES.lock().set_charged(space, have);
-    true
+    fits
 }
 
 /// Make sure the memory of `space`, the program on this Worker, reaches
@@ -201,7 +210,7 @@ const WASM_PAGE: u64 = 64 << 10;
 
 /// Whether growing `space`'s memory charges the quota itself
 /// ([`grow`]): a program's memory does, its high-water mark; `sbrk` then
-/// neither charges its growth nor refunds a shrink.
+/// does not charge its growth.
 pub fn charges_growth(space: AddressSpace) -> bool {
     is_program(space)
 }

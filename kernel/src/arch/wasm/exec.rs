@@ -190,6 +190,12 @@ pub fn reaped(slot: usize) {
     super::threads::retire(slot);
 }
 
+/// Whether `slot` still has a Worker (or a program on one) held for it.
+#[cfg(lazyos_tests)]
+pub fn worker_held(slot: usize) -> bool {
+    super::threads::holds(slot)
+}
+
 /// Enter the scheduler from task context: another task's Worker may run,
 /// and this returns when the caller is picked again, its mask as it was.
 #[inline]

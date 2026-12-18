@@ -181,7 +181,7 @@ pub fn fills_on_demand(_space: AddressSpace) -> bool {
 }
 
 /// Whether [`grow_private`] charges the quota itself: never here, `sbrk`
-/// charges the heap's growth and refunds a shrink.
+/// charges the heap's growth.
 #[inline(always)]
 pub fn charges_private_growth(_space: AddressSpace) -> bool {
     false

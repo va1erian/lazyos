@@ -152,6 +152,18 @@ pub(super) fn retire(slot: usize) {
     host::end_thread(slot);
 }
 
+/// Whether the host still runs a Worker for `slot`, or records a program
+/// on it: false once its task was reaped (`exec::reaped`).
+#[cfg(lazyos_tests)]
+pub(super) fn holds(slot: usize) -> bool {
+    HOSTED
+        .get(slot)
+        .is_some_and(|word| word.load(Ordering::SeqCst))
+        || PROGRAM
+            .get(slot)
+            .is_some_and(|word| word.load(Ordering::SeqCst) != 0)
+}
+
 /// The space whose program runs on the Worker holding the CPU, if one does.
 pub(super) fn own_program() -> Option<AddressSpace> {
     let home = HOME.load(Ordering::Relaxed);

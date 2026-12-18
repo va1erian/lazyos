@@ -50,6 +50,23 @@ fn charge_user_memory(slot: usize, delta: u64) -> Result<(), QuotaError> {
 /// ([`forget_address_space`], called by `mem::free_user_table`) refunds it.
 pub fn charge_space(uid: u32, table: AddressSpace, delta: u64) -> Result<(), QuotaError> {
     charge(uid, Resource::UserMemory, delta)?;
+    record(uid, table, delta)
+}
+
+/// Charge `delta` bytes of user memory to `slot`'s uid past its limit
+/// ([`super::charge_over`]), recorded against `slot`'s space so freeing it
+/// refunds them; an error only when the record cannot be kept (nothing
+/// stays charged then).
+#[cfg(target_arch = "wasm32")]
+pub fn force_charge_for_slot(slot: usize, delta: u64) -> Result<(), QuotaError> {
+    let uid = crate::ipc::credentials::of(slot).uid;
+    super::charge_over(uid, Resource::UserMemory, delta);
+    record(uid, space_of(slot), delta)
+}
+
+/// Record `delta` bytes `uid` was just charged against `table`; when the
+/// record cannot be kept the charge is undone and refused.
+fn record(uid: u32, table: AddressSpace, delta: u64) -> Result<(), QuotaError> {
     let mut spaces = SPACES.lock();
     match spaces
         .iter_mut()

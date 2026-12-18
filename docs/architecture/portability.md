@@ -1654,18 +1654,25 @@ modules, each on a memory of its own, and each announces itself ready
   module's bytes to the uid against the space, refunded when the space is
   freed. A program's memory never shrinks, so its growth is charged as a
   high-water mark, in whole 64 KiB pages, by the backend's `grow_private`
-  (`aspace::charges_private_growth`): `sbrk` then neither charges a
-  growth nor refunds a shrink (native `sbrk` only grows: a negative step
-  is refused, `wasm_program_sbrk_never_shrinks`). What a program grows by
+  (`aspace::charges_private_growth`): `sbrk` then does not charge it.
+  Native `sbrk` only grows (its step is unsigned, so a negative one is
+  refused, `wasm_program_sbrk_never_shrinks`; the shrink branch it never
+  reached is gone). What a program grows by
   itself is charged at its next call, before the call runs, and when it
   ends (`aspace::settle_program`, against the bytes the space was charged
-  for); a program the quota refuses is killed by `SIGKILL`
-  (`wasm_program_self_grow_charged`, `wasm_program_self_grow_over_quota`).
+  for); a program the quota refuses is killed by `SIGKILL`, and its
+  growth is charged past the limit all the same
+  (`quota::force_charge_for_slot`, refunded at the reap): its memory is
+  held until then, and a uid that leaves such programs unreaped is
+  refused its next charge (`wasm_program_self_grow_charged`, exactly once
+  per growth, `wasm_program_self_grow_over_quota`).
   The host lets a program's memory go as it ends (`drop_program`); one
   that ended inside a call (`exit`, a kill) is on a Worker stopped under
-  its frames, which is retired when the task is reaped, as its quota is
-  refunded, not when the slot is next handed out. The usermem calls that reach another
-  task's memory refuse a program space for now; the copies keep
+  its frames, which is retired when the task is reaped (`exec::reaped`,
+  under the table's lock before the slot is free), as its quota is
+  refunded, not when the slot is next handed out; every program case
+  checks the Worker is let go at the reap (`exec::worker_held`). The
+  usermem calls that reach another task's memory refuse a program space for now; the copies keep
   `access_range`'s errno (`ENOMEM` stays `ENOMEM`).
 - **The loader.** `image::load_module` reads at most 32 MiB of a module
   and checks it with `libs/wasmprog` before anything else sees it: the
