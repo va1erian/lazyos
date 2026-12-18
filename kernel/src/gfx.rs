@@ -101,8 +101,9 @@ impl Framebuffer {
     /// Report the pixels `[x0, x1) x [y0, y1)` as written, clamped already
     /// (`platform::framebuffer_written`: a page that shows the framebuffer
     /// copies what changed; a real screen scans it out and is told nothing).
+    #[inline(always)]
     fn written(&self, x0: usize, y0: usize, x1: usize, y1: usize) {
-        if x0 >= x1 || y0 >= y1 {
+        if !crate::platform::FRAMEBUFFER_DAMAGE || x0 >= x1 || y0 >= y1 {
             return;
         }
         let start = self.ptr_at(x0, y0) as usize;

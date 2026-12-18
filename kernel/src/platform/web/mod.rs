@@ -35,6 +35,10 @@ pub fn tick_poll() {
     input::drain();
 }
 
+/// Whether [`framebuffer_written`] wants to hear of writes: yes, the page
+/// copies what changed to its canvas.
+pub const FRAMEBUFFER_DAMAGE: bool = true;
+
 /// The framebuffer bytes `[start, end)` were written (`gfx`): the page
 /// shows those rows again.
 #[inline]

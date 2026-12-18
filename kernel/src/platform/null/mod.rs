@@ -27,8 +27,12 @@ pub fn wall_clock() -> Option<i64> {
     None
 }
 
-/// The framebuffer bytes `[start, end)` were written (`gfx`): the screen
-/// scans the framebuffer out itself, so nothing is told.
+/// Whether [`framebuffer_written`] wants to hear of writes: no, the screen
+/// scans the framebuffer out itself (`gfx` skips the call and its sums).
+pub const FRAMEBUFFER_DAMAGE: bool = false;
+
+/// The framebuffer bytes `[start, end)` were written (`gfx`): never called
+/// here ([`FRAMEBUFFER_DAMAGE`]).
 #[inline(always)]
 pub fn framebuffer_written(_start: usize, _end: usize) {}
 

@@ -278,6 +278,12 @@ pub fn place(x: i32, y: i32) {
     }
 }
 
+/// The screen the pointer is clamped to, for the suite.
+#[cfg(lazyos_tests)]
+pub fn bounds_for_test() -> (i32, i32) {
+    crate::arch::irq::without(|| *BOUNDS.lock())
+}
+
 /// A copy of the current mouse state (for the display grant's initial pointer
 /// seed and diagnostics).
 pub fn state() -> MouseState {
