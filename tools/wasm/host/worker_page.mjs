@@ -10,7 +10,9 @@ self.addEventListener(
   (event) => {
     globalThis.lazyosWorkerData = event.data.data;
     import(event.data.entry).catch((error) => {
-      self.postMessage({ op: "trap", error: String((error && error.stack) || error) });
+      // Not `port.mjs`'s `errorText`: importing it reads the start data.
+      const stack = error && typeof error.stack === "string" ? error.stack : "";
+      self.postMessage({ op: "trap", error: `${String(error)}\n${stack}` });
     });
   },
   { once: true },
