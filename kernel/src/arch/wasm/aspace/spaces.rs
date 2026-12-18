@@ -197,7 +197,7 @@ impl Spaces {
             _ => return false,
         }
         match self.slots.get_mut(index) {
-            Some(slot) if slot.module.is_none() => {
+            Some(slot) if slot.module.is_none() && !slot.started => {
                 slot.module = Some(module);
                 true
             }
@@ -206,14 +206,24 @@ impl Spaces {
     }
 
     /// The module of the program whose memory live `space` is, the first
-    /// time a task asks to run it; `None` after that.
+    /// time a task asks to run it; `None` after that. The space lets its
+    /// bytes go: the host keeps its own copy once the program is loaded.
     pub fn start(&mut self, space: AddressSpace) -> Option<Arc<Vec<u8>>> {
         self.module(space)?;
         let slot = self.slots.get_mut(space.slot()?)?;
-        if core::mem::replace(&mut slot.started, true) {
-            return None;
-        }
-        slot.module.clone()
+        slot.started = true;
+        slot.module.take()
+    }
+
+    /// Whether live `space` is a program's memory (its module may be gone
+    /// to the task that started it).
+    pub fn is_program(&self, space: AddressSpace) -> bool {
+        let Some(slot) = space.slot().and_then(|index| self.slots.get(index)) else {
+            return false;
+        };
+        slot.generation == space.generation()
+            && slot.table.is_some()
+            && (slot.module.is_some() || slot.started)
     }
 
     /// The module of the program whose memory live `space` is.

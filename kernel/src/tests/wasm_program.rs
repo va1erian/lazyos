@@ -95,6 +95,10 @@ fn loader_takes_a_program_module() -> Result<(), String> {
         aspace::start_program(space).is_none(),
         "a space started its program twice",
     )?;
+    ensure(
+        image::load_module(space, &MODULE[..]).is_err(),
+        "a started space took another module",
+    )?;
     release(space)
 }
 

@@ -169,7 +169,7 @@ pub fn load_user_state(_slot: usize, tls: u64, _with_fp: bool) {
 pub fn inherit_cpu_state(_slot: usize) {}
 
 /// `slot` is handed to a new task: the Worker its last task left parked
-/// is ended.
+/// is retired (`threads::retire`).
 pub fn forget(slot: usize) {
     super::threads::retire(slot);
 }

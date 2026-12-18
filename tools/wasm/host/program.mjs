@@ -7,17 +7,10 @@
 
 import { Leave } from "./turn.mjs";
 
-/** Thrown by the `exit` import: unwinds the kernel and ends the run. */
-export class Exit extends Error {
-  constructor(code) {
-    super(`exit ${code}`);
-    this.code = code;
-  }
-}
-
-/** Whether `error` must pass through a program's frames untouched: the
- * run's end, or this Worker leaving for good. */
-const passes = (error) => error instanceof Exit || error instanceof Leave;
+/** Whether `error` must pass through a program's frames untouched: this
+ * Worker leaving its wait. (`kernel.mjs` throws it only when no program's
+ * frames are on the stack; the run's end blocks instead of unwinding.) */
+const passes = (error) => error instanceof Leave;
 
 /** Whether `error` is a trap of WebAssembly code (the program's, or the
  * kernel's under it; the kernel tells them apart). */
@@ -30,6 +23,8 @@ const trapped = (error) => error instanceof WebAssembly.RuntimeError || error in
  */
 export function programImports(memory, kernel, note) {
   let program = null;
+  // Whether the program's frames are on this Worker's stack (`_start` runs).
+  let running = false;
   /** The program's memory bytes now, or null. */
   const bytes = () => (program ? program.exports.memory.buffer : null);
   /** Whether `[at, at + len)` is inside `buffer`. */
@@ -56,6 +51,7 @@ export function programImports(memory, kernel, note) {
     },
     start_program() {
       if (!program) return 1;
+      running = true;
       try {
         program.exports._start();
         return 0;
@@ -67,6 +63,7 @@ export function programImports(memory, kernel, note) {
         // However it ended: the Worker is recycled for the next task
         // (`workers.mjs`), which must not reach this program's memory.
         program = null;
+        running = false;
       }
     },
     user_bytes: () => BigInt(program ? program.exports.memory.buffer.byteLength : 0),
@@ -98,5 +95,5 @@ export function programImports(memory, kernel, note) {
       }
     },
   };
-  return { imports, live: () => program !== null };
+  return { imports, live: () => running };
 }

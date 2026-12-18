@@ -22,10 +22,12 @@
 //! (`exec::forget`) retires the Worker its last task left parked: the
 //! slot's generation moves on and the slot's word is notified, so that
 //! Worker wakes, sees it is stale and leaves its wait without running
-//! kernel code; the host then keeps it for the next task it starts. A
-//! Worker is recycled, never ended: Node's Worker start and teardown,
+//! kernel code; the host then keeps it for the next task it starts.
+//! Workers are recycled, not ended: Node's Worker start and teardown,
 //! thousands of times over (a spawn and exit soak), now and then never
-//! brought a new Worker up, which stopped the run.
+//! brought a new Worker up, which stopped the run. The one exception is a
+//! Worker with a program's frames under its wait (WA2b): it is not unwound
+//! but stopped there, and the host ends it.
 
 use super::trap::{frame_at, Frame};
 use crate::mem::AddressSpace;

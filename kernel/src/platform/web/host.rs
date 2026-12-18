@@ -122,7 +122,8 @@ pub fn finish(code: u32) {
 
 /// Park this Worker until `turn` names `frame`, and take the turn (the
 /// word goes back to 0). A Worker whose `generation` word moves on first
-/// leaves for good: the host ends it inside the call.
+/// leaves for good: the host unwinds it to its pool, or, with a program's
+/// frames under the call, stops it there and ends it.
 pub fn take_turn(turn: &AtomicU32, frame: u32, generation_word: &AtomicU32, generation: u32) {
     // SAFETY: the import reads and swaps the two words named, live statics
     // of the shared memory, with atomic operations, and blocks this Worker.

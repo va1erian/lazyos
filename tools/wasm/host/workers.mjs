@@ -2,11 +2,12 @@
 // Worker first, then a Worker per task as the kernel asks for them
 // (`start_thread`, stage WA2): an idle one when there is one (a retired
 // task's Worker leaves its wait and waits for the next task), a new one
-// otherwise. Workers are never ended mid-run: thousands of Worker starts
+// otherwise. Workers are not ended mid-run: thousands of Worker starts
 // and ends (a spawn and exit soak) now and then left a new Worker that never
-// came up in Node, which stalled the run. Every Worker's messages are put
-// back in the order
-// the kernel produced them (each carries a number from the run's one
+// came up in Node, which stalled the run. The exception is a Worker that
+// reports `dead`: a program's frames are under its wait, so it was not
+// unwound, and it is ended. Every Worker's messages are put back in the
+// order the kernel produced them (each carries a number from the run's one
 // counter, taken while the Worker holds the CPU). The suite runner
 // (`run.mjs`) and the boot runner (`boot.mjs`) both drive it.
 

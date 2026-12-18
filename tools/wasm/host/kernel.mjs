@@ -21,7 +21,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { getRandomValues } from "node:crypto";
 import { Leave, takeTurn } from "./turn.mjs";
-import { Exit, programImports } from "./program.mjs";
+import { programImports } from "./program.mjs";
 
 const { module, memory, counter, epoch, role, slot, frame, generation, firstCase, ramdisk } =
   workerData;
@@ -65,7 +65,11 @@ const imports = {
       if (ms > 0) Atomics.wait(idle, 0, 0, ms);
     },
     exit(code) {
-      throw new Exit(code);
+      // The run ends here. Never unwound: a program's frames may be under
+      // this call, and its `catch_all` would catch an exception and go on
+      // calling a kernel that has stopped. The runner ends every Worker.
+      post({ op: "exit", code });
+      for (;;) Atomics.wait(idle, 0, 0);
     },
     first_case: () => firstCase,
     take_turn(turn, frame, generationWord, generation) {
@@ -114,11 +118,7 @@ function guarded(enter, slot) {
       parentPort.postMessage({ op: "left", role, slot });
       return true;
     }
-    if (error instanceof Exit) {
-      post({ op: "exit", code: error.code });
-    } else {
-      post({ op: "trap", error: String((error && error.stack) || error) });
-    }
+    post({ op: "trap", error: String((error && error.stack) || error) });
   }
   return false;
 }

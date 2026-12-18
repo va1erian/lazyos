@@ -162,9 +162,10 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
     };
     super::trap::syscall::set_current(0);
     super::stack::check(top);
-    flag.store(false, Ordering::SeqCst);
     // Back to the program: the mask opens, and a tick that came due is
-    // taken now, as a CPU takes it on its way back to user mode.
+    // taken now, as a CPU takes it on its way back to user mode. Still in
+    // the gate: a trap in that tick is the kernel's.
     super::irq::enable();
+    flag.store(false, Ordering::SeqCst);
     ret
 }

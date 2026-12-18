@@ -1626,12 +1626,14 @@ modules, each on a memory of its own, and each announces itself ready
   (`start_program`), so nothing on the kernel's stack owns memory while
   the program runs. A space starts its program once: a thread or a fork
   child on it finds none and ends (as `SIGSYS`).
-- **Workers that ran a program are ended, not recycled.** A task that
-  ended inside a call parks with its program's frames under the kernel's.
-  Unwinding them with `Leave` would let a program's `catch_all` catch it
-  and call the kernel without holding the CPU, so the host stops that
-  Worker in its wait (`dead`) and the runner ends it; Workers that ran no
-  program go back to the pool (WA2's fix).
+- **No host exception unwinds a program's frames.** A task that ended
+  inside a call (`exit`, a kill) parks with its program's frames under
+  the kernel's. Unwinding them with `Leave` would let a program's
+  `catch_all` catch it and call the kernel without holding the CPU, so
+  the host stops that Worker in its wait (`dead`) and the runner ends it;
+  a Worker whose `_start` returned or trapped goes back to the pool (WA2's
+  fix). The run's end (`exit`, the kernel's panic and power-off) posts
+  its outcome and blocks the same way, never throwing.
 - **Per-program memories.** A program's `AddressSpace` is a handle with an
   empty table marked with its module (`aspace/program.rs`): it never maps
   a kernel frame, and its pages exist only on the program's own Worker,
@@ -1698,7 +1700,11 @@ Left for a later stage:
    kernel's too: a program that recurses until nearly out and then calls
    the kernel can overflow the kernel mid-call, which stops the kernel.
    A program's own `memory.grow` and its initial pages are not charged
-   to the quota (only `sbrk` is).
+   to the quota (only `sbrk` is). Each program that ends by `exit` costs
+   a Worker end and start (the `dead` path), the churn WA2's fix removed
+   for kernel tasks: a program spawn and exit soak wants spare Workers
+   started ahead. `wasmprog::validate` has no poll point (a 32 MiB module
+   is read with interrupts off).
 5. The gate has no kernel case of its own yet (the suite's cases run on
    the boot Worker, with no program): restarts, the outcomes, a program
    spawn and exit soak. The boot runs seven program tasks, the self-check

@@ -49,7 +49,7 @@ pub fn start(space: AddressSpace) -> Option<Arc<Vec<u8>>> {
 
 /// Whether `space` is a program's memory.
 pub(super) fn is_program(space: AddressSpace) -> bool {
-    SPACES.lock().module(space).is_some()
+    SPACES.lock().is_program(space)
 }
 
 /// Whether `space` is the memory of the program on the Worker running now.
