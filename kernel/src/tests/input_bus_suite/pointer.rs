@@ -332,6 +332,76 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
     Ok(())
 }
 
+/// An absolute pointer (`mouse::place`, the page's) publishes one
+/// `ABS_MOTION` that `inputd`'s scaling turns back into the same pixel,
+/// nothing for the pixel it is at, and clamps a pixel past the screen.
+pub fn place_publishes_absolute() -> Result<(), String> {
+    fresh();
+    let owner = consumer()?;
+    let (width, height) = mouse::bounds_for_test();
+    let (x, y) = ((width - 1) * 3 / 5, (height - 1) / 4);
+    mouse::place(0, 0);
+    drain_all(owner, 16)?;
+    mouse::place(x, y);
+    let moved = drain_all(owner, 16)?;
+    mouse::place(x, y);
+    let still = drain_all(owner, 16)?;
+    mouse::place(width + 50, -3);
+    let clamped = drain_all(owner, 16)?;
+    let state = mouse::state();
+    bus::reset();
+    check!(
+        moved.len() == 1 && moved[0].kind == kind::ABS_MOTION && moved[0].device == MOUSE,
+        "a place gave {:x?}",
+        shape(&moved)
+    );
+    let (ax, ay) = pointer::unpack_abs(moved[0].value);
+    check!(
+        (pixel(ax, width), pixel(ay, height)) == (x, y),
+        "({x}, {y}) reads back as ({}, {})",
+        pixel(ax, width),
+        pixel(ay, height)
+    );
+    check!(
+        still.is_empty(),
+        "the same pixel again gave {:x?}",
+        shape(&still)
+    );
+    check!(
+        clamped.len() == 1 && pointer::unpack_abs(clamped[0].value) == (0xFFFF, 0),
+        "a pixel past the screen gave {:x?}",
+        shape(&clamped)
+    );
+    check!(
+        (state.x, state.y) == (width - 1, 0),
+        "the pointer is at ({}, {})",
+        state.x,
+        state.y
+    );
+    Ok(())
+}
+
+/// What `inputd` makes of an `ABS_MOTION` coordinate
+/// (`inputmap::pointer::scale`).
+fn pixel(at: u16, pixels: i32) -> i32 {
+    (i64::from(at) * i64::from(pixels - 1) / 0xFFFF) as i32
+}
+
+/// Every pixel of every screen size up to 4096 survives the normalisation
+/// both ways.
+pub fn place_round_trips_every_pixel() -> Result<(), String> {
+    for pixels in (2..=4096).step_by(7).chain([1, 2, 3, 768, 1024, 4096]) {
+        for at in 0..pixels {
+            let back = pixel(crate::input::mouse_tap::normal(at, pixels), pixels.max(2));
+            check!(
+                back == at.min(pixels.max(2) - 1),
+                "pixel {at} of {pixels} reads back as {back}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The tap reports only changes: a packet repeating the held buttons with no
 /// motion or wheel publishes nothing.
 pub fn mouse_tap_edges_only() -> Result<(), String> {

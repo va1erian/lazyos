@@ -192,6 +192,14 @@ pub(super) const CASES: &[(&str, Test)] = &[
         pointer::mouse_tap_edges_only,
     ),
     (
+        "input_pointer_place_publishes_absolute",
+        pointer::place_publishes_absolute,
+    ),
+    (
+        "input_pointer_place_round_trips_every_pixel",
+        pointer::place_round_trips_every_pixel,
+    ),
+    (
         "input_pointer_stress_mixed_producers",
         pointer_stress::mixed_producers,
     ),

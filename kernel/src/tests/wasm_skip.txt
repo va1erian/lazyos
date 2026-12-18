@@ -534,6 +534,7 @@ input_pointer_turns_merge_under_pressure fork forks, which needs aliased mapping
 input_pointer_motion_flood_keeps_keys fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_pointer_ps2_mouse_reaches_bus fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_pointer_tap_edges_only fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+input_pointer_place_publishes_absolute fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_pointer_stress_mixed_producers fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_source_capability_gate fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_source_device_ids_are_stamped trusted hands the syscall surface 2 kernel buffers, and needs fork too
