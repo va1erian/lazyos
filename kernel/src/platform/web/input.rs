@@ -42,6 +42,11 @@ pub const KEYBOARD: u32 = 0;
 pub const MOUSE: u32 = 1;
 pub const POINTER: u32 = 2;
 
+/// The lost word: a key was dropped (the page writes nothing more until
+/// the kernel took it), or the page only waits for room.
+pub const LOSS: u32 = 1;
+pub const WAITS: u32 = 2;
+
 /// The ring, as the page sees it: words of the kernel's memory.
 #[repr(C)]
 pub struct Ring {
@@ -49,8 +54,9 @@ pub struct Ring {
     head: AtomicU32,
     /// Records the kernel has taken, ever.
     tail: AtomicU32,
-    /// Nonzero once the page dropped a record (the ring was full); the
-    /// kernel clears it.
+    /// [`LOSS`] once the page dropped a key (the ring was full), or
+    /// [`WAITS`] while it holds input that found no room; the kernel
+    /// clears it after a drain and wakes the page waiting on it.
     lost: AtomicU32,
     /// Moved on by the page after each batch; sleepers wait on it.
     bell: AtomicU32,
@@ -107,9 +113,9 @@ pub fn sleep(ns: u64) {
 /// read waits for the next drain, after the records before it.
 pub fn drain() -> usize {
     let tail = RING.tail.load(Ordering::Relaxed);
-    let told = RING.lost.load(Ordering::Acquire) != 0;
+    let told = RING.lost.load(Ordering::Acquire);
     let head = RING.head.load(Ordering::Acquire);
-    let mut lost = told;
+    let mut lost = told == LOSS;
     let mut count = head.wrapping_sub(tail) as usize;
     // A head more than a ring ahead (or behind the tail) was not written by
     // a page that waits for room: the slots hold nothing that can be
@@ -128,8 +134,16 @@ pub fn drain() -> usize {
     if lost {
         lose();
     }
-    if told {
-        RING.lost.store(0, Ordering::Release);
+    // A page that waits is woken (a host call, so only then): it waits on
+    // the word rather than polling for room. A loss told after the load
+    // stays for the next drain.
+    if told != 0
+        && RING
+            .lost
+            .compare_exchange(told, 0, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
+    {
+        super::host::notify(&RING.lost);
     }
     report();
     count
@@ -195,11 +209,11 @@ pub const fn record(port: u32, payload: u32) -> u32 {
 pub fn push_for_test(records: &[u32]) -> bool {
     let head = RING.head.load(Ordering::Relaxed);
     let tail = RING.tail.load(Ordering::Acquire);
-    if RING.lost.load(Ordering::Acquire) != 0 {
+    if RING.lost.load(Ordering::Acquire) == LOSS {
         return false;
     }
     if head.wrapping_sub(tail) as usize + records.len() > SLOTS {
-        RING.lost.store(1, Ordering::Release);
+        RING.lost.store(LOSS, Ordering::Release);
         return false;
     }
     for (step, record) in records.iter().enumerate() {
@@ -216,6 +230,18 @@ pub fn push_for_test(records: &[u32]) -> bool {
 #[cfg(lazyos_tests)]
 pub fn bump_head_for_test(by: u32) {
     RING.head.fetch_add(by, Ordering::Release);
+}
+
+/// The page's side, for the suite: set the lost word to `value`.
+#[cfg(lazyos_tests)]
+pub fn set_lost_for_test(value: u32) {
+    RING.lost.store(value, Ordering::Release);
+}
+
+/// The lost word, for the suite.
+#[cfg(lazyos_tests)]
+pub fn lost_for_test() -> u32 {
+    RING.lost.load(Ordering::Acquire)
 }
 
 /// `(taken, refused, losses)` since boot.

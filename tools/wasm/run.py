@@ -49,9 +49,10 @@ LOG = TARGET_DIR / "suite.log"
 WASM_RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
 #: Where Windows hosts often keep node when it is not on PATH (nvm).
 NODE_FALLBACKS = [Path("C:/ProgramData/nvm/v24.15.0/node.exe")]
-#: Node 22.3 is the oldest with every API the host uses
-#: (`process.getBuiltinModule`, `host/port.mjs`).
-NODE_OLDEST = (22, 3)
+#: Node 22.4 is the oldest with every API the host uses
+#: (`process.getBuiltinModule`, `host/port.mjs`; the global `WebSocket`
+#: the browser driver talks to Chrome with, `host/cdp.mjs`).
+NODE_OLDEST = (22, 4)
 
 RE_STOPPED = re.compile(r"^WASM:STOPPED:case=(-?\d+):(.*)$")
 RE_END = re.compile(r"^WASM:END:([^:]+):restarts=(\d+)$")

@@ -117,7 +117,7 @@ test("a motionless packet carries the buttons and the wheel", () => {
 
 /** A ring of `slots` at word 8 of a fresh memory. */
 function ring(slots) {
-  const words = new Int32Array(8 + 4 + slots);
+  const words = new Int32Array(new SharedArrayBuffer((8 + 4 + slots) * 4));
   return { words, ring: new Ring(words, 8 * 4, slots), base: 8 };
 }
 
@@ -141,11 +141,16 @@ test("the ring wraps, rings the bell on each batch, and refuses what does not fi
   assert.equal(words[base], 7);
 });
 
-test("a refused pointer batch is no loss", () => {
+test("a refused pointer batch is no loss: the page only waits for room", async () => {
   const { words, ring: r, base } = ring(2);
   assert.equal(r.push(packet(1, 0)), false);
-  assert.equal(words[base + 2], 0);
-  assert.equal(r.push([pointerRecord(1, 1, 8, 8)]), true);
+  assert.equal(words[base + 2], 2, "waits");
+  assert.equal(r.push([pointerRecord(1, 1, 8, 8)]), true, "what fits still goes");
+  const room = r.room();
+  Atomics.store(words, base + 2, 0); // the kernel drained,
+  Atomics.notify(words, base + 2); // and wakes the page
+  await room;
+  await r.room(); // nothing waits: at once
 });
 
 test("the ring's indices wrap past 2^32", () => {

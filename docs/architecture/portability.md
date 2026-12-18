@@ -2016,9 +2016,11 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   kernel took it, then presses again the keys still down. Every
   place reaches the bus, even a repeat (`inputd` keeps its own position).
   The page lets its own keys and buttons go when it loses focus, captures
-  the pointer while a button is down, and sends a refused pointer again
-  on a 16 ms timer (not an animation frame, which a hidden tab never
-  runs). A browser without `Atomics.waitAsync` is told so
+  the pointer while a button is down, and sends refused input again once
+  the kernel drained: it waits (`Atomics.waitAsync`) on the lost word,
+  which says a key was lost or only that the page waits for room, and
+  which the kernel clears after its drain and wakes (a host call made only
+  then). No timer, and no animation frame, which a hidden tab never runs. A browser without `Atomics.waitAsync` is told so
   (`WASM:PAGE:FAIL`).
 - **The gate's stack reserve comes from the host** (`stack_reserve`). A
   page's Workers have less machine stack than Node's 4 MiB: with Node's
@@ -2040,14 +2042,15 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   click changing at least half the clicked window, and both PNGs passing
   `pngstats.py`; `wasm.yml` runs it with the runner's Chrome
   (`--no-sandbox`).
-- **The suite**: fifteen wasm cases. `tests/wasm_page.rs`: each writer's
+- **The suite**: sixteen wasm cases. `tests/wasm_page.rs`: each writer's
   rows (a glyph's box once), other buffers untouched, one wake, 3,000
   random batches against their union; keys and the pointer to the raw
   bus, refused records, a loss releasing the keys before it and not the
   key after it, a head ahead of the ring or behind it read as a loss.
   `tests/wasm_wake.rs`: a sleeping CPU's wake takes the records and
-  reopens the mask, takes a tick that fell due, 2,000 such wakes, a sleep
-  ended by records, and a soak of 100,000 records. Two neutral cases
+  reopens the mask, takes a tick that fell due, 2,000 such wakes, a page
+  that only waited for room let go of no key, a sleep ended by records,
+  and a soak of 100,000 records. Two neutral cases
   (`input_pointer_place_*`: the absolute record, an inset logical screen,
   and every pixel of every screen size to 4096 surviving the rounding
   both ways); `tools/wasm/web/page.test.mjs` checks the page's map,

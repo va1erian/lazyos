@@ -15,6 +15,7 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_wake_takes_records", wake_takes_records),
     ("wasm_wake_takes_a_due_tick", wake_takes_a_due_tick),
     ("wasm_wake_soak", wake_soak),
+    ("wasm_wake_waiting_page_keeps_keys", waiting_page_keeps_keys),
     ("wasm_wake_sleep_wakes_on_records", sleep_wakes_on_records),
     ("wasm_wake_input_soak", input_soak),
 ];
@@ -114,6 +115,27 @@ fn wake_soak() -> Result<(), String> {
     check!(after - taken == 4_000, "took {} records", after - taken);
     check!(lost == losses, "{} losses", lost - losses);
     check!(presses == 2_000, "{presses} presses on the bus");
+    Ok(())
+}
+
+/// A page that only waits for room (a pointer refused, no key lost) has
+/// its word cleared by the next drain, and no key is let go.
+fn waiting_page_keeps_keys() -> Result<(), String> {
+    let consumer = fresh_input()?;
+    feed(consumer, &[key(0x1e)])?;
+    let (_, _, losses) = input::counts_for_test();
+    let word = irq::without(|| {
+        input::set_lost_for_test(input::WAITS);
+        let pending = input::pending();
+        input::drain();
+        (pending, input::lost_for_test())
+    });
+    let keys = shape(&bus_records(consumer)?, &[kind::KEY]);
+    let (_, _, after) = input::counts_for_test();
+    finish();
+    check!(word == (true, 0), "pending and the word after: {word:?}");
+    check!(keys.is_empty(), "keys after a wait: {keys:?}");
+    check!(after == losses, "losses went {losses} -> {after}");
     Ok(())
 }
 

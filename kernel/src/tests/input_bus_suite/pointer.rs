@@ -337,6 +337,16 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
 /// again for the pixel it is at (`inputd` keeps its own position), and
 /// clamps a pixel past the screen.
 pub fn place_publishes_absolute() -> Result<(), String> {
+    // Framebuffer pixels are the bounds' own (origin 0) but where the case
+    // sets an inset; the boot's origin is put back on every path.
+    mouse::set_origin(0, 0);
+    let result = place_at_origin();
+    let logical = crate::display::logical();
+    mouse::set_origin(logical.x as i32, logical.y as i32);
+    result
+}
+
+fn place_at_origin() -> Result<(), String> {
     fresh();
     let owner = consumer()?;
     let (width, height) = mouse::bounds_for_test();
@@ -350,14 +360,10 @@ pub fn place_publishes_absolute() -> Result<(), String> {
     place(width + 50, -3);
     let clamped = drain_all(owner, 16)?;
     let state = mouse::state();
-    // A logical screen inset in the framebuffer: its pixels lose the inset;
-    // the boot's origin is put back before anything can return.
+    // A logical screen inset in the framebuffer: its pixels lose the inset.
     mouse::set_origin(10, 20);
     place(x + 10, y + 20);
-    let inset = drain_all(owner, 16);
-    let logical = crate::display::logical();
-    mouse::set_origin(logical.x as i32, logical.y as i32);
-    let inset = inset?;
+    let inset = drain_all(owner, 16)?;
     bus::reset();
     check!(
         moved.len() == 1 && moved[0].kind == kind::ABS_MOTION && moved[0].device == MOUSE,

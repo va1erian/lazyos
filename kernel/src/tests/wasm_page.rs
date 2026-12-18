@@ -227,6 +227,7 @@ pub(super) fn fresh_input() -> Result<usize, String> {
     crate::input::mouse_tap::TAP.lock().reset();
     mouse::set_wheel_mode(true);
     mouse::set_bounds(1024, 768);
+    mouse::set_origin(0, 0);
     irq::without(input::drain);
     bus::open(task::KERNEL_TASK).map_err(|e| format!("{e:?}"))
 }

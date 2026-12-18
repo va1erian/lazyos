@@ -13,6 +13,9 @@
 const HEAD = 0;
 const TAIL = 1;
 const LOST = 2;
+/** The lost word's values (`platform::web::input`). */
+const LOSS = 1;
+const WAITS = 2;
 const BELL = 3;
 const SLOTS = 4;
 /** A record: `payload` (24 bits) on `port` (bits 24..32). */
@@ -88,19 +91,22 @@ export class Ring {
   /** Write `records` whole, then ring the bell; on no room, nothing is
    * written. Whether they were written.
    *
-   * A refused key may be a release, so the kernel is told (the lost word),
-   * and lets every key go at its next drain; until then nothing more is
-   * written, so no key pressed after the loss is let go with the rest.
-   * A refused pointer batch is not a loss: the page sends buttons again. */
+   * A refused key may be a release, so the kernel is told (the lost word
+   * at LOSS), and lets every key go at its next drain; until then nothing
+   * more is written, so no key pressed after the loss is let go with the
+   * rest. A refused pointer batch is no loss (the page sends it again): the
+   * word says only that the page waits for room (WAITS). Either way the
+   * kernel clears the word after its drain and wakes `room()`. */
   push(records) {
     const { words, base, slots } = this;
     const head = Atomics.load(words, base + HEAD) >>> 0;
     const tail = Atomics.load(words, base + TAIL) >>> 0;
     const room = ((head - tail) >>> 0) + records.length <= slots;
-    const written = room && Atomics.load(words, base + LOST) === 0;
+    const written = room && Atomics.load(words, base + LOST) !== LOSS;
     if (!written) {
       this.dropped += records.length;
-      if (records.some((record) => record >>> 24 === KEYBOARD)) Atomics.store(words, base + LOST, 1);
+      if (records.some((record) => record >>> 24 === KEYBOARD)) Atomics.store(words, base + LOST, LOSS);
+      else Atomics.compareExchange(words, base + LOST, 0, WAITS);
     } else {
       records.forEach((record, step) => {
         Atomics.store(words, base + SLOTS + ((head + step) % slots), record);
@@ -111,6 +117,15 @@ export class Ring {
     Atomics.add(words, base + BELL, 1);
     Atomics.notify(words, base + BELL);
     return written;
+  }
+
+  /** Resolves once the kernel drained after a refusal (it clears the lost
+   * word and wakes its waiters), at once if it already has. */
+  room() {
+    const told = Atomics.load(this.words, this.base + LOST);
+    if (told === 0) return Promise.resolve();
+    const wait = Atomics.waitAsync(this.words, this.base + LOST, told);
+    return wait.async ? wait.value : Promise.resolve();
   }
 }
 
@@ -253,17 +268,17 @@ export class Input {
     this.stats.lastSentMs = performance.now();
   }
 
-  /** Try what the full ring refused again shortly: on a timer, not an
-   * animation frame, which a hidden tab never runs (the kernel drains the
-   * ring at least once a tick). */
+  /** Try what the full ring refused again once the kernel drained it: a
+   * wait on the ring's lost word, which the kernel clears and wakes (no
+   * timer, and no animation frame, which a hidden tab never runs). */
   later() {
     if (this.retrying) return;
     this.retrying = true;
-    setTimeout(() => {
+    this.ring.room().then(() => {
       this.retrying = false;
       this.keys.retry();
       if (!this.moved) this.pointer(...this.at, this.wanted);
-    }, 16);
+    });
   }
 
   /** Move to `x, y` with `buttons` held: the move first, then the buttons,
