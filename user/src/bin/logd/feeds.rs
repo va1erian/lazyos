@@ -131,6 +131,8 @@ pub(super) struct Feeds {
     events: Feed,
     health: Feed,
     central_warned: bool,
+    /// Whether the evidence line for every feed attached was written.
+    central_announced: bool,
     audit: Option<(u64, u64, u64)>,
     // Reused snapshot buffer for the fabric counters.
     stats_buffer: alloc::vec::Vec<u8>,
@@ -146,6 +148,7 @@ impl Feeds {
             events: Feed::new(String::from(EVENTS_FILTER), EVENTS_TOKEN),
             health: Feed::new(health, HEALTH_TOKEN),
             central_warned: false,
+            central_announced: false,
             audit: None,
             stats_buffer: alloc::vec![0u8; messenger::FabricStats::SIZE],
         }
@@ -187,7 +190,14 @@ impl Feeds {
                 break;
             }
         }
-        self.attached()
+        let attached = self.attached();
+        if attached && !self.central_announced {
+            // Evidence that the central subscriptions stand (their event
+            // rings made and handed to the broker), for the boot harnesses.
+            self.central_announced = true;
+            user::trace::line!(user::trace::Channel::Logd, "CENTRAL:READY feeds=2");
+        }
+        attached
     }
 
     /// The tick to read again for a refused kick, if one is owed.

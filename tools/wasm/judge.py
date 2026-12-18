@@ -6,7 +6,9 @@ written through the trace API), the runner ended because it had seen them
 all (`WASM:BOOT:END:seen`), and nothing stopped a task or the kernel on the
 way. `INIT:READY:LATE` is init's timeout path (a service that never said it
 was ready, taken as ready after 5 s): it never counts, and it fails the
-boot. The lines are the kernel's console, which mirrors every program's
+boot. Since WA2c the boot also waits for `logd`'s central subscriptions
+(`LOGD:CENTRAL:READY`, their event rings shared with `messengerd` as a copy
+per mapper) and fails on a buffer that could not be mapped. The lines are the kernel's console, which mirrors every program's
 trace line (`user/src/trace.rs`), in the order the kernel wrote them.
 """
 
@@ -17,6 +19,12 @@ import re
 #: The services the WA2 boot starts and judges (docs/arch-abstraction-plan.md,
 #: the WA2 row), each announced ready by `init`, which starts them.
 SERVICES = ("messengerd", "keyd", "confd", "accountsd", "logd")
+
+#: Lines the boot must show besides the ready lines, with why: `logd`'s
+#: subscriptions to the central broker stand (stage WA2c).
+MILESTONES = {
+    "LOGD:CENTRAL:READY": "logd's central subscriptions never stood",
+}
 
 RE_READY = re.compile(r"^INIT:READY name=([a-z0-9_-]+) ticks=(\d+)$")
 RE_LATE = re.compile(r"^INIT:READY:LATE name=([a-z0-9_-]+)$")
@@ -35,13 +43,17 @@ STOPS = (
     # Unanchored: posted straight from the host, it can land after a
     # partial kernel line.
     re.compile(r"wasm: trap: "),
+    # A shared buffer the kernel could not map (WA2b's refusal in a
+    # program's space, or a copy with no room) and what it broke.
+    re.compile(r"map_page_in 0x[0-9a-f]+ failed"),
+    re.compile(r"central subscribe failed"),
 )
 
 
 def expected() -> list[str]:
     """What the runner waits for (`boot.mjs --expect`): each service's
-    ready line up to its tick count."""
-    return [f"INIT:READY name={service} ticks=" for service in SERVICES]
+    ready line up to its tick count, then each milestone."""
+    return [f"INIT:READY name={service} ticks=" for service in SERVICES] + list(MILESTONES)
 
 
 def judge(text: str) -> tuple[dict[str, int], list[str]]:
@@ -60,6 +72,9 @@ def judge(text: str) -> tuple[dict[str, int], list[str]]:
     for service in SERVICES:
         if service not in ready:
             problems.append(f"no `INIT:READY name={service}` line")
+    for milestone, why in MILESTONES.items():
+        if not any(line.startswith(milestone) for line in lines):
+            problems.append(f"no `{milestone}` line: {why}")
     ends = [m for line in lines if (m := RE_END.match(line))]
     if not ends:
         problems.append("the runner never printed WASM:BOOT:END (it was killed?)")

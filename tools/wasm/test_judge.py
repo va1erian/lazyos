@@ -10,14 +10,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from judge import SERVICES, expected, judge  # noqa: E402
+from judge import MILESTONES, SERVICES, expected, judge  # noqa: E402
 
 END = "WASM:BOOT:END:seen:threads=6:peak=7"
 
 
 def boot(*lines: str, end: str | None = END) -> str:
     ready = [f"INIT:READY name={service} ticks={10 + i}" for i, service in enumerate(SERVICES)]
-    return "\n".join(["LazyOS: spawned init as task 1", *ready, *lines] + ([end] if end else []))
+    reached = [f"{milestone} feeds=2" for milestone in MILESTONES]
+    return "\n".join(
+        ["LazyOS: spawned init as task 1", *ready, *reached, *lines] + ([end] if end else [])
+    )
 
 
 class JudgeTest(unittest.TestCase):
@@ -65,13 +68,29 @@ class JudgeTest(unittest.TestCase):
         ):
             self.assertTrue(judge(boot(line))[1], line)
 
+    def test_a_buffer_that_could_not_map_fails(self):
+        for line in (
+            "map_page_in 0x7f8000000000 failed: NoFrames",
+            "logd: central subscribe failed: the Messenger request is malformed",
+        ):
+            self.assertTrue(judge(boot(line))[1], line)
+
+    def test_logd_central_subscriptions_must_stand(self):
+        text = boot().replace("LOGD:CENTRAL:READY feeds=2\n", "")
+        _, problems = judge(text)
+        self.assertTrue(any("LOGD:CENTRAL:READY" in p for p in problems), problems)
+        # Only at the start of a line.
+        text = boot().replace("LOGD:CENTRAL:READY", "echo LOGD:CENTRAL:READY")
+        self.assertTrue(judge(text)[1])
+
     def test_the_run_must_end_by_seeing_everything(self):
         self.assertTrue(judge(boot(end=None))[1])
         self.assertTrue(judge(boot(end="WASM:BOOT:END:timeout:threads=6:peak=7"))[1])
         self.assertTrue(judge(boot(end="WASM:BOOT:END:exit=2:threads=1:peak=1"))[1])
 
     def test_the_runner_waits_for_each_service(self):
-        self.assertEqual(len(expected()), len(SERVICES))
+        self.assertEqual(len(expected()), len(SERVICES) + len(MILESTONES))
+        self.assertEqual(expected()[len(SERVICES):], list(MILESTONES))
         for text, service in zip(expected(), SERVICES):
             self.assertEqual(text, f"INIT:READY name={service} ticks=")
             # The late line never satisfies the runner's wait.
