@@ -1827,11 +1827,13 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   in its code (`preempt::resume_in_code`, from `threads::run`). A program
   taken and then killed never comes back to a wait: when its slot is
   reaped the kernel tells the host (`end_thread(slot, kill)`), which ends
-  that Worker and starts a spare. With no program in its code the timer
+  that Worker and starts a spare; if it reaches the gate first, it stops
+  there for good (`stop_worker`) rather than leave its wait for the pool. With no program in its code the timer
   waits on a bell word with no timeout, so an idle machine costs it no
   wake-up. A program whose space holds buffer copies is not taken (its
   copies are exact only because it leaves the CPU inside the kernel), and
-  neither is one while the buffer registry is held. Every boot service
+  neither is one while the buffer registry is held; the timer then looks
+  again a period later, as it does while the tick is held. Every boot service
   maps a buffer (`logd`'s central ring), so for them the timer changes
   nothing yet. The host's loop is `host/timer.mjs`, self-tested by
   `timer.test.mjs` (a step of `wasm.yml`).
@@ -1846,7 +1848,10 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   the kernel and two that call it between spins of 40 million and of one
   million steps, while the suite's task sleeps 40 ticks one at a time;
   all are then killed, reaped and their Workers let go.
-  `wasm_preempt_soak` runs twelve such rounds of six naps, with slots,
+  `wasm_preempt_taken_program_ends`: a program spins 300 million steps
+  with no call, then returns from `_start` (status 0) or traps (`SIGILL`),
+  so it comes back to the kernel from its code after the timer took the
+  CPU from it. `wasm_preempt_soak` runs twelve rounds of the first case, of six naps each, with slots,
   kernel stacks and quota checked flat. With the timer's take removed,
   the suite stops at the first of these (no output for 30 s). A Worker
   the timer took the CPU from may still enter the gate after its task
@@ -1863,16 +1868,28 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   copy path only where `ALIASED_MAPPINGS` is false; on x86-64 the new
   branches are constant-false. The rest is under `arch/wasm/`,
   `platform/web/` and the host. The x86-64 suite (`--wasm-skips`,
-  `LAZYOS_RESET_OS=1`, WHPX) passes 1983 of 1983.
+  `LAZYOS_RESET_OS=1`, WHPX) passes 1983 of 1983 on the tree with the
+  copies (the timer's changes outside `arch/wasm` are under
+  `cfg(target_arch = "wasm32")`; x86-64 clippy was rerun after them). No
+  binary comparison of the x86-64 kernel was made this stage.
 
-The suite on WebAssembly: 791 pass, 0 fail, 1062 skipped, in three full runs with no restart; 23,891 tasks on at most 13 Workers. The timer took the CPU 24 to 25 times in the 40 naps of `wasm_preempt_spinning_programs` and 44 to 47 times in the soak (the two calling programs take most ticks themselves, at their gate exits). The boot: five of five pass, `LOGD:CENTRAL:READY feeds=2` in each, no `NoFrames`, the five services ready by tick 17 to 21, seven tasks on at most nine Workers (the timer's is the ninth).
+The suite on WebAssembly: 792 pass, 0 fail, 1062 skipped, in the last
+two full runs with no restart (791 in three runs before the case for a
+program that ends was added); 23,893 tasks on at most 13 Workers. The
+timer took the CPU 24 to 26 times in the 40 naps of
+`wasm_preempt_spinning_programs`, 8 to 10 times from the two programs
+that end, and 44 times in the soak (the two calling programs take most
+ticks themselves, at their gate exits). The boot: eight of eight pass,
+`LOGD:CENTRAL:READY feeds=2` in each, no `NoFrames`, the five services
+ready by tick 17 to 22, on at most nine Workers (the timer's is one).
 
 Left for a later stage:
 
 1. **WA2d: parallel Workers** (`HOST_THREADS` true), with the merge that
    copies then need: a program that runs while another changes the
    buffer. That merge is also what would let the timer take a program
-   that holds copies (the boot services, today).
+   that holds copies: every boot service maps `logd`'s central ring, so
+   a service that spins in its own code still holds the CPU.
 2. `deadline_available()` stays false. The timer delivers the tick only;
    waits still end at a tick, so `ipc_waitset_ns_deadline` and
    `vfs_unlock_soak_stalled_mount` stay skipped (`timer`), and
