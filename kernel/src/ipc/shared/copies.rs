@@ -21,6 +21,13 @@
 //! running while it lost the CPU, need a merge instead (plan 5.3, open
 //! question 2).
 //!
+//! Only copies write a buffer that has a copy: a write made straight to
+//! the frames (a space that maps them, which on this machine is one with
+//! no program, or a device's DMA) marks no copy stale, and the next push
+//! of a copy that does not hold it puts the old bytes back. No such writer
+//! exists here: every task's space with a mapping runs a program, and no
+//! device writes memory (WA3 brings devices).
+//!
 //! A copy's range is never given back to the heap (a program's memory never
 //! shrinks): a closed copy leaves a spare range its space's next copy
 //! reuses. Only the program's own Worker touches its memory, so every copy
