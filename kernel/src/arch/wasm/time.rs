@@ -101,6 +101,22 @@ pub(super) fn until_next_tick() -> u64 {
     per_tick.saturating_sub(elapsed)
 }
 
+/// Nanoseconds until a tick is `grace` past due (0 once it is): the
+/// deadline timer's wait (`preempt`). A period while uncalibrated.
+pub(super) fn until_overdue(grace: u64) -> u64 {
+    let per_tick = CYCLES_PER_TICK.load(Ordering::Relaxed);
+    if per_tick == 0 {
+        return PERIOD_NS;
+    }
+    let elapsed = cycles().wrapping_sub(LAST.load(Ordering::Relaxed));
+    let late = if LATCHED.load(Ordering::Relaxed) {
+        elapsed.max(per_tick)
+    } else {
+        elapsed
+    };
+    (per_tick + grace).saturating_sub(late)
+}
+
 /// Periods caught up beyond one per entry since boot.
 pub fn missed_ticks() -> u64 {
     MISSED.load(Ordering::Relaxed)

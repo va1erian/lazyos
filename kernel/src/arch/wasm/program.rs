@@ -46,12 +46,14 @@ const OVER_QUOTA: u64 = 128 + 9;
 
 /// Run the program of the current task on this Worker, the Worker its slot
 /// was started for, holding the CPU at the task's fresh user context.
-pub(super) fn start(slot: usize) -> ! {
+pub(super) fn start(slot: usize, generation: u32) -> ! {
     // In no call. The mask opens now, as user mode's does, before anything
     // is held on this stack: a tick due is taken here, and the compile
     // below (up to 32 MiB, in the host) runs with interrupts on.
     super::trap::syscall::set_current(0);
     super::irq::enable();
+    // The deadline timer, before the first program runs its code.
+    super::preempt::start_timer();
     // The scheduler activated the task's space before it handed over.
     let space = super::aspace::loaded();
     // A fork child or a thread finds no program to start: the space has
@@ -82,7 +84,11 @@ pub(super) fn start(slot: usize) -> ! {
         end(REFUSED);
     }
     super::threads::set_program(slot, space);
+    // In its code the deadline timer may take the CPU from it; back from
+    // it (an end or a trap) it holds the CPU again first.
+    super::preempt::to_user(slot);
     let ran = host::start_program();
+    super::preempt::from_user(slot, generation);
     super::irq::disable();
     if slot_flag(slot).load(Ordering::SeqCst) {
         panic!("the kernel trapped inside a syscall of task {slot}");
@@ -150,12 +156,16 @@ fn slot_flag(slot: usize) -> &'static AtomicBool {
 /// that only has those bytes less of its kernel stack, freed with it.
 #[no_mangle]
 pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> u64 {
-    let Some(slot) = super::threads::home() else {
+    // This Worker's task, from the host: the CPU may not be this Worker's
+    // yet (`preempt`), so nothing global names it.
+    let Some((slot, generation)) = host::self_task() else {
         panic!("a syscall on a Worker that runs no task");
     };
     // Machine stack for the kernel's deepest path, before anything is
     // touched: an overflow here is the program's trap (`probe.rs`).
     super::probe::reserve();
+    // Hold the CPU, waiting for it if the deadline timer took it.
+    super::preempt::from_user(slot, generation);
     let flag = slot_flag(slot);
     // Clear at every entry (a program's start clears it, a call clears it
     // on its way out): set means a call never came back, its exception
@@ -236,5 +246,21 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
     crate::ipc::shared::leave_program(space);
     super::irq::reopen();
     flag.store(false, Ordering::SeqCst);
+    super::preempt::to_user(slot);
     ret
+}
+
+/// Write a user frame at `base` for a program taken off the CPU in its
+/// code (`preempt`): user mode, at the gate's return place.
+pub(super) fn write_user_frame(base: u64) {
+    let frame = Frame {
+        ctx: UserContext::call(RESUME, 0, [0; 6]),
+        user: 1,
+        error: 0,
+        fresh: 0,
+    };
+    // SAFETY: `base` is the frame slot at the top of the program's kernel
+    // stack, which its calls use and nothing touches while it runs its
+    // code (`syscall`).
+    unsafe { frame_at(base).write(frame) };
 }

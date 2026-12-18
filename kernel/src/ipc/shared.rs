@@ -58,7 +58,7 @@ mod types;
 #[cfg(lazyos_tests)]
 pub use copies::{counts as copy_counts, is_copy};
 #[cfg(target_arch = "wasm32")]
-pub use copies::{enter_program, leave_program};
+pub use copies::{enter_program, leave_program, pins_to_gate};
 pub use dma::{create_from_frames, is_live, DmaOwner};
 pub use mapping::map;
 use mapping::map_frames;

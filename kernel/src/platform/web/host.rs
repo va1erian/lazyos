@@ -45,9 +45,20 @@ extern "C" {
     #[link_name = "start_thread"]
     fn host_start_thread(slot: u32, frame: u32, generation: u32);
     /// The Worker the host runs for `slot` is retired: it leaves its wait
-    /// (the slot's word was notified) and the host may give it another task.
+    /// (the slot's word was notified) and the host may give it another task;
+    /// with `kill` nonzero it is running its program's code, and the host
+    /// ends it.
     #[link_name = "end_thread"]
-    fn host_end_thread(slot: u32);
+    fn host_end_thread(slot: u32, kill: u32);
+    /// The task this Worker was started for, `generation << 32 | slot`;
+    /// all ones on a Worker started for none (the boot's, the timer's).
+    #[link_name = "self_task"]
+    fn host_self_task() -> u64;
+    /// Start the deadline timer's Worker: a kernel instance with its stack
+    /// below `stack_top` that calls `wasm_preempt` and sleeps as it says,
+    /// waiting on the word at `bell` when it says to wait for one.
+    #[link_name = "start_timer"]
+    fn host_start_timer(stack_top: u32, bell: *const u32);
     /// The bytes of the boot volume the host holds for this run (0: none).
     #[link_name = "ramdisk_len"]
     fn host_ramdisk_len() -> u32;
@@ -152,12 +163,30 @@ pub fn start_thread(slot: usize, frame: u32, generation: u32) {
     unsafe { host_start_thread(slot, frame, generation) }
 }
 
-/// The Worker the host runs for `slot` is retired (`threads::retire`).
-pub fn end_thread(slot: usize) {
+/// The Worker the host runs for `slot` is retired (`threads::retire`);
+/// `kill` when it runs its program's code still, which the host ends.
+pub fn end_thread(slot: usize, kill: bool) {
     let slot = u32::try_from(slot).unwrap_or(u32::MAX);
     // SAFETY: the import only tells the host that Worker is retired; it
     // holds nothing and runs no kernel code again for this slot.
-    unsafe { host_end_thread(slot) }
+    unsafe { host_end_thread(slot, u32::from(kill)) }
+}
+
+/// The task this Worker was started for and its slot's generation then;
+/// `None` on a Worker started for none.
+pub fn self_task() -> Option<(usize, u32)> {
+    // SAFETY: as `now_ns`.
+    let word = unsafe { host_self_task() };
+    (word != u64::MAX).then_some(((word & 0xffff_ffff) as usize, (word >> 32) as u32))
+}
+
+/// Start the deadline timer's Worker (see the import).
+pub fn start_timer(stack_top: u64, bell: &AtomicU32) {
+    let top = u32::try_from(stack_top).unwrap_or(0);
+    // SAFETY: the import starts a Worker whose stack is the `stack_top`
+    // region the caller leaked for it, and that only waits on `bell`, a
+    // live static of the shared memory.
+    unsafe { host_start_timer(top, bell.as_ptr()) }
 }
 
 /// The index of the first suite case this run executes.

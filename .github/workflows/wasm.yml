@@ -76,6 +76,7 @@ jobs:
       - run: python tools/wasm/test_programs.py
       - run: python tools/wasm/test_judge.py
       - run: node --test tools/wasm/host/turn.test.mjs
+      - run: node --test tools/wasm/host/timer.test.mjs
       - run: cargo test -p wasmprog
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py

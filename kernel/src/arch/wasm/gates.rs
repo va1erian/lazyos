@@ -71,6 +71,23 @@ fn schedule_gate(tick: bool) {
     super::trap::syscall::set_current(call);
 }
 
+/// The tick the deadline timer runs for a program it took the CPU from in
+/// its code (`preempt`), whose user frame is at `base`: the scheduler
+/// gate, from that frame. Returns the frame the scheduler picked; the
+/// caller lets it run.
+pub(super) fn preempt_gate(base: u64) -> u64 {
+    IN_TICK.store(true, Ordering::Relaxed);
+    // SAFETY: `base` holds a frame in the saved layout (`preempt::take`
+    // wrote it).
+    let interrupted = unsafe { TrapFrame::saved(base) };
+    crate::sync::entry::enter(interrupted.user_mode(), interrupted.pc());
+    let next = crate::task::schedule(base, true);
+    // SAFETY: `schedule` returned `base` or a saved frame of another task.
+    crate::sync::entry::leave(unsafe { TrapFrame::saved(next) }.user_mode());
+    IN_TICK.store(false, Ordering::Release);
+    next
+}
+
 /// The tick inside an interrupt window (`latency::window`): the clock and
 /// the window's count only, as x86-64's `window_tick`.
 pub(super) fn window_tick_if_due() {

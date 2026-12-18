@@ -171,6 +171,24 @@ pub(super) fn give_back(table: u64, va: u64, len: u64) {
     REGISTRY.lock().copies.give_back(table, va, len);
 }
 
+/// Whether the program of `space` must leave the CPU only inside the
+/// kernel (`arch::wasm::preempt`): it holds a copy, or the registry is
+/// held, so that cannot be told (the deadline timer, which asks, must not
+/// wait for a lock).
+#[cfg(target_arch = "wasm32")]
+pub fn pins_to_gate(space: AddressSpace) -> bool {
+    if LIVE.load(Ordering::Relaxed) == 0 {
+        return false;
+    }
+    REGISTRY.try_lock().is_none_or(|registry| {
+        registry
+            .copies
+            .live
+            .iter()
+            .any(|copy| copy.table == space.raw())
+    })
+}
+
 /// The program of `space` enters the kernel on its own Worker: what it
 /// wrote in its copies since it last left becomes the buffers' bytes, and
 /// every other copy of a buffer that changed is marked to be filled.

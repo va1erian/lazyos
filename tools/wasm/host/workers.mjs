@@ -35,6 +35,10 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
   // Task Workers that left their wait, free for the next task.
   const idle = [];
   const held = new Map();
+  // The Worker that runs each slot's task.
+  const bySlot = new Map();
+  // Workers ended on purpose: one is replaced once.
+  const ended = new WeakSet();
   let next = 0;
   let over = false;
   let pending = "";
@@ -69,6 +73,15 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
       return worker;
     }
 
+    // End `worker` (it will never run kernel code again) and start a spare
+    // ahead of the next task.
+    function replace(worker) {
+      if (ended.has(worker)) return;
+      ended.add(worker);
+      worker.terminate();
+      start({ role: "spare" });
+    }
+
     function out(text) {
       lastOutput = Date.now();
       pending += text;
@@ -87,13 +100,23 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
         case "start": {
           threads += 1;
           const task = { slot: message.slot, frame: message.frame, generation: message.generation };
-          const worker = idle.pop();
+          let worker = idle.pop();
           if (worker) worker.postMessage(task);
-          else start({ role: "thread", ...task });
+          else worker = start({ role: "thread", ...task });
+          bySlot.set(task.slot, worker);
           return;
         }
-        case "end":
-          // The retired Worker leaves its wait and reports `left`.
+        case "end": {
+          // The retired Worker leaves its wait and reports `left`, unless
+          // the deadline timer took its CPU in its program's code: that one
+          // never waits again, and is ended (WA2c).
+          const worker = bySlot.get(message.slot);
+          bySlot.delete(message.slot);
+          if (message.kill && worker) replace(worker);
+          return;
+        }
+        case "timer":
+          start({ role: "timer", top: message.top, bell: message.bell });
           return;
         case "returned":
           // The boot never returns, nor does a task's entry.
@@ -114,8 +137,7 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
           // `dead`: a program's frames lie under its wait, so it was not
           // unwound (`kernel.mjs`) and is never reused. A spare takes its
           // place ahead of the next task.
-          worker.terminate();
-          start({ role: "spare" });
+          replace(worker);
         }
         return;
       }

@@ -22,9 +22,22 @@ import { parentPort, workerData } from "node:worker_threads";
 import { getRandomValues } from "node:crypto";
 import { Leave, takeTurn } from "./turn.mjs";
 import { programImports } from "./program.mjs";
+import { runTimer } from "./timer.mjs";
 
-const { module, memory, counter, epoch, role, slot, frame, generation, firstCase, ramdisk } =
-  workerData;
+const {
+  module,
+  memory,
+  counter,
+  epoch,
+  role,
+  slot,
+  frame,
+  generation,
+  firstCase,
+  ramdisk,
+  top,
+  bell,
+} = workerData;
 
 const words = new Int32Array(memory.buffer);
 const sequence = new Int32Array(counter);
@@ -40,6 +53,10 @@ function post(message) {
 
 /** A word of the shared memory, by its byte address. */
 const index = (addr) => (addr >>> 0) >>> 2;
+
+// The task this Worker runs, `generation << 32 | slot` (`self_task`); all
+// ones for none (the boot Worker, the timer's).
+let me = -1n;
 
 // The program side of this Worker (WA2b): bound once the kernel instance
 // exists (its `syscall` export is the program's one import).
@@ -93,8 +110,12 @@ const imports = {
     start_thread(slot, frame, generation) {
       post({ op: "start", slot: slot >>> 0, frame: frame >>> 0, generation: generation >>> 0 });
     },
-    end_thread(slot) {
-      post({ op: "end", slot: slot >>> 0 });
+    end_thread(slot, kill) {
+      post({ op: "end", slot: slot >>> 0, kill: kill !== 0 });
+    },
+    self_task: () => me,
+    start_timer(top, bell) {
+      post({ op: "timer", top: top >>> 0, bell: bell >>> 0 });
     },
     ramdisk_len: () => (ramdisk ? ramdisk.byteLength : 0),
     ramdisk_read(dst, len) {
@@ -125,6 +146,7 @@ function guarded(enter, slot) {
 
 /** Run task `slot` from its fresh context at `frame`. */
 function thread(slot, frame, generation) {
+  me = (BigInt(generation >>> 0) << 32n) | BigInt(slot >>> 0);
   return guarded(() => {
     // The task's stack grows down from its fresh frame (`exec`'s contexts
     // sit at the top of the kernel stack).
@@ -143,7 +165,20 @@ try {
   // A spare holds no task: one that failed is simply never ready.
   if (role !== "spare") post({ op: "trap", error: String((error && error.stack) || error) });
 }
-if (instance && role === "boot") {
+/** The deadline timer (WA2c, `kernel/src/arch/wasm/preempt.rs`): step,
+ * then sleep as the step says, for good. */
+function timer() {
+  instance.exports.__stack_pointer.value = top;
+  try {
+    runTimer(() => instance.exports.wasm_preempt(), words, index(bell), idle);
+  } catch (error) {
+    post({ op: "trap", error: String((error && error.stack) || error) });
+  }
+}
+
+if (instance && role === "timer") {
+  timer();
+} else if (instance && role === "boot") {
   guarded(() => instance.exports.lazyos_start(), slot);
 } else if (instance && role === "spare") {
   // Started ahead of need: it joins the pool only once it is up, so one

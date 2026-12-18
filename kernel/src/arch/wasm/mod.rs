@@ -18,7 +18,10 @@ pub mod fpu;
 mod gates;
 pub mod irq;
 pub mod layout;
+mod preempt;
 mod probe;
+#[cfg(lazyos_tests)]
+pub use preempt::takes as preempt_takes;
 mod program;
 pub mod psabi;
 pub mod smp;

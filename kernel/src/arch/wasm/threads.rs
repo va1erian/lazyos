@@ -81,13 +81,17 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     HOME.store(home, Ordering::Relaxed);
 }
 
-/// Let `next`, task `target`'s frame, run: wake the Worker parked at it, or
-/// start one for a context that never ran.
-fn run(target: usize, next: u64) {
+/// Let `next`, task `target`'s frame, run: wake the Worker parked at it
+/// (or, for a program the deadline timer took the CPU from that has not
+/// noticed, let it go on in its code: `preempt`), or start one for a
+/// context that never ran.
+pub(super) fn run(target: usize, next: u64) {
     let frame = offset(next);
     if slot_word(&PARKED, target).load(Ordering::SeqCst) == frame {
         slot_word(&PARKED, target).store(0, Ordering::SeqCst);
-        wake(target, frame);
+        if !super::preempt::resume_in_code(target) {
+            wake(target, frame);
+        }
         return;
     }
     // SAFETY: the scheduler returns only frames in the saved layout: one a
@@ -149,7 +153,41 @@ pub(super) fn retire(slot: usize) {
     slot_word(&PARKED, slot).store(0, Ordering::SeqCst);
     slot_word(&PROGRAM, slot).store(0, Ordering::SeqCst);
     host::notify(slot_word(&TURN, slot));
-    host::end_thread(slot);
+    // A program taken off the CPU in its own code never comes back to a
+    // wait to leave: the host ends its Worker.
+    host::end_thread(slot, super::preempt::forget(slot));
+}
+
+/// The deadline timer took the CPU from task `slot`'s program, in its code,
+/// at the user frame `base`: the scheduler's pick of `base` gives it back
+/// (`run`).
+pub(super) fn set_parked(slot: usize, base: u64) {
+    slot_word(&PARKED, slot).store(offset(base), Ordering::SeqCst);
+}
+
+/// The program of task `slot`, of slot generation `generation`, entered
+/// the kernel after the deadline timer took the CPU from it: wait for the
+/// turn of its user frame `frame`, then hold the CPU as its Worker. A
+/// Worker whose task was reaped meanwhile is stopped by the host there.
+pub(super) fn park_taken(slot: usize, frame: u32, generation: u32) {
+    park(slot, frame, generation);
+    HOME.store(slot, Ordering::Relaxed);
+}
+
+/// The Worker holding the CPU is now task `slot`'s (a program given the CPU
+/// back in its code, `preempt`).
+pub(super) fn set_home(slot: usize) {
+    HOME.store(slot, Ordering::Relaxed);
+}
+
+/// The generation of `slot` now (`retire` moves it on).
+pub(super) fn generation(slot: usize) -> u32 {
+    slot_word(&GENERATION, slot).load(Ordering::SeqCst)
+}
+
+/// Whether `slot`'s generation is no longer `generation`.
+pub(super) fn retired_since(slot: usize, generation: u32) -> bool {
+    self::generation(slot) != generation
 }
 
 /// Whether the host still runs a Worker for `slot`, or records a program
@@ -213,7 +251,7 @@ pub extern "C" fn lazyos_thread(slot: u32, frame: u32, generation: u32) {
     if saved.user != 0 {
         // A program's first context (`exec::new_context`): instantiate it
         // on this Worker and call `_start` (WA2b); never returns.
-        super::program::start(slot);
+        super::program::start(slot, generation);
     }
     super::irq::disable();
     // A fresh context is in no syscall (the word is the Worker's own).
