@@ -66,7 +66,7 @@ RE_SUMMARY = re.compile(r"^TEST:SUMMARY:PASS=(\d+) FAIL=(\d+)$")
 #: The fewest passes a whole run may have: a run that skips or loses
 #: cases wholesale (a broken skip list, a filter left in the build) fails
 #: rather than passing small. Raise it as cases come to run here.
-MIN_PASS = 830
+MIN_PASS = 850
 
 
 def find_node(given: str | None) -> str:

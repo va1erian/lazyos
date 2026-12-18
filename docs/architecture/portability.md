@@ -2231,8 +2231,9 @@ decision 3; this is what the code does.
   natively, and its identity is the boundary for both. The block and
   the open records go with the task (`forget_task_args`).
   `lazyos_sys::spawn::spawnv_preopens` is the caller's side.
-- **The host compiles at load and instantiates at start**
-  (`tools/wasm/host/program.mjs`). For a WASI module it makes the shared
+- **The host copies at load, and compiles and instantiates at start**
+  (`tools/wasm/host/program.mjs`; the compile moved to the start in the
+  architecture review, below). For a WASI module it makes the shared
   memory (`initial` and `maximum` from the module's import) and binds each
   import to its kernel export through `bindImports`; an import it cannot
   bind is left out, so instantiation fails and the start is refused
@@ -2301,6 +2302,13 @@ Left:
 5. Rights are reported, not enforced: a descriptor's access is its open
    flags, as on Linux. One exception: `path_open` with `TRUNC` and no
    write right is `NOTCAPABLE` (a read-only open would drop the truncate).
+6. Preopens are opened at the first WASI call. A program whose first
+   kernel entry is a native call that opens a descriptor would find its
+   preopens past 3, where wasi-libc stops looking; Rust's `_start` asks
+   for its arguments first, so this does not happen today. Opening them
+   at the first entry through either gate is the sturdier rule.
+7. `poll_oneoff` reports `nbytes` 0 for a ready descriptor (the libc
+   reads it as "some"); a hang-up sets `fd_readwrite_hangup`.
 8. `random_get` has no size cap (WASI has none): it fills 4 KiB at a
    time with a poll point between, and every 64 KiB it runs the work a
    syscall's return does (the expiry of the ticks its windows latched)
@@ -2311,10 +2319,12 @@ Left:
    them: a fill that lasts several ticks needs a memory larger than a
    suite should allocate. A large `fd_write` to ramfs still holds the
    CPU for its length.
-9. The suite's readdir cases fit one stream window, so the multi-window
-   path (a buffer over 512 KiB) is not exercised; a listing resumed from
-   a returned cookie, a cookie inside a record and one past the end are
-   (`wasm_wasi_readdir_resumes`).
+9. The suite's readdir cases cover the multi-window path: its kernel
+   looks 4 KiB of stream at a time, so a 300-entry listing takes several
+   looks, each written out before the next, and the suite checks no look
+   held more than one window's entries (`wasm_wasi_readdir_many_windows`);
+   a listing resumed from a returned cookie, a cookie inside a record and
+   one past the end are covered too (`wasm_wasi_readdir_resumes`).
 10. **A directory descriptor's capability is the path it records, not
     the directory's inode.** The VFS keeps an open directory as its path
     string (`cwd::dir_path_of_fd`), and a WASI path resolves under that
@@ -2325,13 +2335,69 @@ Left:
     preopen record whose descriptor no longer names its path (closed or
     replaced through a native call the record does not see) is dropped
     at its next use.
-6. Preopens are opened at the first WASI call. A program whose first
-   kernel entry is a native call that opens a descriptor would find its
-   preopens past 3, where wasi-libc stops looking; Rust's `_start` asks
-   for its arguments first, so this does not happen today. Opening them
-   at the first entry through either gate is the sturdier rule.
-7. `poll_oneoff` reports `nbytes` 0 for a ready descriptor (the libc
-   reads it as "some"); a hang-up sets `fd_readwrite_hangup`.
+
+## What the architecture review changed
+
+A broad review of the merged stack (A0 to WA4a) found holes in the
+backend's limits and in tests that could not fail. What changed in
+behaviour:
+
+- **The overrun limit.** The deadline timer never takes the CPU from a
+  program holding buffer copies (their bytes live in its memory, which
+  no other Worker reads), so such a program spinning in its code with no
+  call held the one CPU from every task, input and kill. Past
+  `OVERRUN_PERIODS` (200 periods, 2 s) the timer now ends it as
+  `SIGKILL`, its copies dropped unsynced, with a
+  `PROC:WASM:FAIL ... overran` trace; the host waits on the bell with
+  that timeout (`timer.mjs`). The timer's own stack has a canary like a
+  task's, checked at every take.
+- **The memory reservation.** A program grows its memory itself
+  (`memory.grow`, no syscall), so growth escaped the uid's quota. The
+  loader now charges the module's declared maximum when it loads it:
+  growing within it charges nothing more, and a load past the quota is
+  refused. A native program may declare at most 64 MiB
+  (`NATIVE_MEMORY_MAX`; `user/build.rs` links every program with
+  `--max-memory` at that), a larger one is refused; a WASI program's
+  maximum is clamped to 256 MiB (`WASI_MEMORY_MAX`, where `wasm-ld`
+  writes 1 GiB). A non-root uid's default quota (370 MiB) so holds one
+  WASI program at its full reservation. A WASI program's heap break
+  starts past its initial memory (it was 0), so a buffer it maps
+  through `lazyos.syscall` lands past what the program uses.
+- **The compile at start.** `load_program` only copies the module's
+  bytes (and makes a WASI program's memory); `start_program` compiles
+  and instantiates it once the program holds the CPU as a user task, so
+  the deadline timer can take the CPU during a long compile (it was done
+  inside the spawn call, with nothing else running; 7 ms for the 24 MB
+  kernel module, 0.5 ms for `pkgd`, measured in Node 24). A module that
+  does not compile ends its program (status 159, `SIGSYS`).
+- **The gate's exceptions.** A program's `catch_all` or `try_table`
+  catches any JavaScript exception thrown through it, a JavaScript
+  `RangeError` included; only an engine trap passes. The gate turns
+  every exception from a kernel export but its own `Leave` into a
+  genuine trap (`gateWith`), so a program cannot catch the kernel
+  failing and call it again. Exception handling in modules stays
+  allowed.
+- **Bounded work.** `wasmprog` looks a type or function up from 256
+  checkpoints per section rather than rescanning from entry 0 (64 imports
+  over 65,536 types took two million steps inside the spawn call);
+  `fd_readdir` writes each stream window out before the next look, so
+  the kernel holds one window's entries whatever buffer the program
+  gives; a buffer copy's record keeps its buffer's frames, so a handoff's
+  sync no longer scans every buffer per copy; `spawnv` refuses preopens
+  before reading their words where they are not allowed.
+
+The suite: WA4a's run was 828 pass, 0 fail, 1063 skipped; after the
+review it is 858 pass, 0 fail, 1046 skipped (16 new cases, 3 renamed, 17
+moved off the skip list: 15 cases that forked only for a task slot now
+use a parked kernel thread, and two `spawnv` cases whose real blocker
+was a raw-pointer poke into the kernel's memory, not a disk). New cases
+cover the overrun (native, WASI, soak), the reservation, the compile
+refusal, a WASI program mapping and exchanging a buffer, a WASI spinner
+taken and killed with its preopen, a WASI deep-call sweep with
+`path_open` and a 64 KiB `random_get` at the stack's edge, the readdir
+window bound, `spawnv`'s preopen words from user memory, and the WASI
+tag of interrupts-off spans. WA2d (parallel Workers) is folded into
+WA4b, which needs them for threads.
 
 ## Perf baseline
 
