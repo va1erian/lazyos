@@ -2006,7 +2006,10 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   controller's interrupt: at the tick (`tick_poll`), and when a Worker
   that sleeps for an interrupt (`arch::wasm::gates::sleep_to_tick`) is
   woken by the bell, which it waits on (`host wait32`) with the next tick
-  as its timeout. A lost record (a full ring, or a head more than a ring
+  as its timeout. A drain takes 256 records at most (`input::BATCH`), so
+  the mask is closed for a quarter of the ring at a time; the rest wait
+  for the next tick or wake, and a loss waits for the records before it.
+  A lost record (a full ring, or a head more than a ring
   ahead of the tail or behind it, whose slots are then not read) lets every
   held key go, as the i8042's FIFO overflow does, and is told as
   `WEB:INPUT:DROP` at most once a second (with `try_print`, as `PS2:DROP`:
@@ -2029,7 +2032,13 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
 - **The gate's stack reserve comes from the host** (`stack_reserve`). A
   page's Workers have less machine stack than Node's 4 MiB: with Node's
   2048 frames `init` overflowed in Chrome. A page spends 512; Node keeps
-  2048.
+  2048. Swept in Chrome 159 with `wasm_program_deep_call_soak` while the
+  driver typed and moved the pointer for the whole sweep (5,700 keys,
+  none dropped), so the tick's input drain, the bus publish and the wake
+  ran under programs at the stack's edge: the kernel stops with a 1-frame
+  reserve and passes with 8, 16, 32, 48, 64, 128, 256 and 512. 512 is 64
+  times the smallest that passed; a program then recurses about 6,000
+  frames deep, against 8,000 with a reserve of 128 or less.
 - **The page and its harness.** `tools/wasm/web/` is the page; it needs
   cross-origin isolation (COOP and COEP) for shared memory.
   `python tools/wasm/browser.py` builds the kernel with
@@ -2090,24 +2099,21 @@ Left:
 1. **WA3b, after WA4**: the login screen and a scripted login (above).
 2. **Safari and Firefox are untested** (only Chrome and Edge are on this
    host), so 5.6's "tested in Safari before WA3" is still open.
-3. A page's stack reserve, 512 frames, was not swept as Node's was: the
-   guarantee that a program's stack overflow is its own is unverified in
-   a browser.
-4. The `wasm.yml` browser step has not run on a Linux runner yet.
-5. Each pixel `write_pixel` or `blend_pixel` writes on this backend is an
+3. The `wasm.yml` browser step has not run on a Linux runner yet.
+4. Each pixel `write_pixel` or `blend_pixel` writes on this backend is an
    atomic read-modify-write of its row's damage word and a load of the
    pending word. The console reports a glyph's box once
    (`Framebuffer::{blend_unmarked, mark_written}`); `text.rs`'s surface
    path still reports each pixel. Neither cost was measured.
-6. The input-to-draw number is from a debug-profile build with two
+5. The input-to-draw number is from a debug-profile build with two
    samples, and is "to the next draw", not to the draw that shows the
    input.
-7. Keys are mapped by physical position (`KeyboardEvent.code`) with `inputd`'s
+6. Keys are mapped by physical position (`KeyboardEvent.code`) with `inputd`'s
    layout; keys with no set-1 code in the page's table (media keys, the
    Japanese and Korean extra keys) are dropped.
-8. The front-end wiring of 5.5 (`run_demo.py --arch wasm32` serving the
+7. The front-end wiring of 5.5 (`run_demo.py --arch wasm32` serving the
    page, a launcher control) is not done.
-9. The page sends canvas pixels (the whole framebuffer); the kernel moves
+8. The page sends canvas pixels (the whole framebuffer); the kernel moves
    them by the logical screen's offset (`mouse::set_origin`) and clamps
    them to its size. A scaled logical screen (HiDPI) is not mapped: on the
    page the scale is 1.

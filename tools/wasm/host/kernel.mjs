@@ -25,9 +25,10 @@ import { enterKernel } from "./enter.mjs";
 import { runTimer } from "./timer.mjs";
 
 /** Frames of the gate's stack probe (`kernel/src/arch/wasm/probe.rs`):
- * 2048 in Node, whose Workers have a 4 MiB machine stack (measured there);
- * fewer in a page, whose Workers have less (Chrome's overflowed in `init`
- * at 2048; 512 boots, not swept further). */
+ * 2048 in Node, whose Workers have a 4 MiB machine stack; fewer in a page,
+ * whose Workers have less (Chrome's overflowed in `init` at 2048). Both
+ * swept with `wasm_program_deep_call_soak` (a page while typed at: 8
+ * frames pass, 1 stops the kernel). */
 const STACK_RESERVE = inNode ? 2048 : 512;
 
 const {

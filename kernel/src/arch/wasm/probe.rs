@@ -34,9 +34,13 @@ static FRAMES: AtomicU32 = AtomicU32::new(0);
 /// not proven, as a deeper path than any measured could need more.
 ///
 /// **A page: 512** (stage WA3). A page's Workers have less machine stack:
-/// with 2048 frames `init` overflowed in Chrome. 512 frames are about
-/// 95 KiB, still thirty times the deepest path measured but only twice
-/// the kernel's shadow stack, and not swept as Node's was.
+/// with 2048 frames `init` overflowed in Chrome. Swept in Chrome 159 with
+/// the same soak while the page was typed at and the pointer moved for
+/// the whole sweep, so the tick's input drain, bus publish and wake ran
+/// in calls made at the stack's edge: the kernel stops with a reserve of
+/// 1 frame and passes with 8 and every size up to 512, which is 64 times
+/// the smallest that passed. It costs a quarter of a page's stack: a
+/// program recurses about 6,000 frames deep, 8,000 with 128 or less.
 ///
 /// The price is these calls on every syscall a program makes.
 fn frames() -> u32 {
