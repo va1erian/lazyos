@@ -277,11 +277,13 @@ fn close_impl(
 /// Close whichever handle in `slot` names buffer `object_id`, if any (issue
 /// #241). Device teardown knows its DMA buffers by object id, not by a handle
 /// number that may have been moved away or reused, so it closes by identity.
-/// Returns whether a handle was closed.
-pub fn close_owned_for_task(slot: usize, object_id: u64, unmap: bool) -> bool {
+/// Returns whether a handle was closed. `table` is the slot's address space
+/// as the caller knows it: a dying task's has already left the task table,
+/// and its mapping is found by it.
+pub fn close_owned_for_task(slot: usize, object_id: u64, unmap: bool, table: AddressSpace) -> bool {
     for (handle, entry) in handles::entries_for_task(slot) {
         if entry.kind == HandleKind::Buffer && entry.object_id == object_id {
-            let _ = close_for(slot, handle, unmap, None);
+            let _ = close_for(slot, handle, unmap, Some(table));
             return true;
         }
     }
