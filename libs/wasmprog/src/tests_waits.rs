@@ -291,3 +291,69 @@ fn the_rewrite_asks_for_its_memory_and_stays_in_its_bound() {
     assert!(asked >= routed.bytes.len());
     assert!(route(&module, NOP, |_| false).is_err());
 }
+
+/// A module of `functions` functions (the first with a notify, the rest
+/// empty) whose element segment holds `entries` times function 125: every
+/// entry's index takes one byte more once moved.
+fn many_elements(functions: u32, entries: u32) -> Vec<u8> {
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    section(1, &[1, 0x60, 0, 0], &mut module);
+    let mut types = Vec::new();
+    put_u32(functions, &mut types);
+    types.extend(core::iter::repeat_n(0, functions as usize));
+    section(3, &types, &mut module);
+    let mut element = vec![1, 0, 0x41, 0, 0x0b];
+    put_u32(entries, &mut element);
+    element.extend(core::iter::repeat_n(125, entries as usize));
+    section(9, &element, &mut module);
+    let mut bodies = Vec::new();
+    put_u32(functions, &mut bodies);
+    bodies.extend(body(&[0x41, 0, 0x41, 0, 0xfe, 0x00, 2, 0, 0x1a, 0x0b]));
+    for _ in 1..functions {
+        bodies.extend(body(&[0x0b]));
+    }
+    section(10, &bodies, &mut module);
+    module
+}
+
+#[test]
+fn moved_indices_stay_in_the_bound_asked_for() {
+    let module = many_elements(130, 50_000);
+    let mut asked = Vec::new();
+    let routed = route(&module, NOP, |bytes| {
+        asked.push(bytes);
+        true
+    })
+    .expect("routes")
+    .expect("has a notify");
+    // Asked before counting (twice the module), then for the output.
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0], module.len() * 2);
+    // Every entry grew by a byte: the output is near twice the module,
+    // and its buffer was never grown past what was asked.
+    assert!(routed.bytes.len() > module.len() + 49_000);
+    assert!(routed.bytes.capacity() <= asked[1]);
+    // Refused before counting: nothing is read.
+    assert_eq!(
+        route(&module, NOP, |_| false).unwrap_err(),
+        crate::waits::NO_MEMORY
+    );
+}
+
+#[test]
+fn many_custom_sections_are_paced() {
+    use core::sync::atomic::{AtomicU32, Ordering};
+    static PACED: AtomicU32 = AtomicU32::new(0);
+    let mut module = one_body(&[0x0b]);
+    for _ in 0..50_000 {
+        module.extend([0, 1, 0]);
+    }
+    let routed = route_all(&module, || {
+        PACED.fetch_add(1, Ordering::Relaxed);
+    })
+    .expect("routes")
+    .expect("has a notify");
+    assert!(routed.bytes.len() > 150_000);
+    // Two scans of 50,000 sections at least: twelve paces.
+    assert!(PACED.load(Ordering::Relaxed) >= 12);
+}

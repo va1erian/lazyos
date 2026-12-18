@@ -569,12 +569,12 @@ done, measured the neutral kernel of A9 and settled the second.
      the program's own code, which would hold the one CPU baton of 5.2
      until the deadline timer takes it, and forever if the program holds
      buffer copies. So the loader rewrites every `memory.atomic.wait32`,
-     `wait64` and `notify` into a call of a helper it appends, which calls
-     the kernel (`lazyos.atomic_*`, parked on the Linux futex queue keyed
+     `wait64` and `notify` into its offset and a call of one of three
+     helpers it appends, which calls the kernel (`lazyos.atomic_*`, parked on the Linux futex queue keyed
      by the space and address; the compare and the park are one step, the
      mask closed and one CPU in the kernel). Measured on the prebuilt
-     `std` and wasi-libc: `threadcheck` has 69 wait and notify sites in 7
-     functions, `stdcheck` 19 in 5; routing them makes each module about
+     `std` and wasi-libc: `threadcheck` has 69 wait and notify sites,
+     `stdcheck` 19; routing them makes each module about
      7 % smaller (the inline sequences become calls) and takes about
      1 ms. Parallel Workers (WA2d) were not chosen: the kernel's one CPU
      (`HOME`, the mask, the gate's turn words, `IN_GATE`) and the copy

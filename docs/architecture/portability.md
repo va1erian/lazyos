@@ -2342,16 +2342,22 @@ what the code does.
 - **The loader routes a WASI program's waits to the kernel**
   (`libs/wasmprog/src/waits.rs`, `code.rs`, `sections.rs`). It decodes
   every function body (the core set, bulk memory, SIMD, atomics) and
-  rewrites each `memory.atomic.wait32`, `wait64` and `notify` into a
-  call of a helper it appends: the helper adds the instruction's static
-  offset (in 64 bits, so no wrap), calls an added import
+  rewrites each `memory.atomic.wait32`, `wait64` and `notify` into an
+  `i32.const` of its static offset and a call of one of three helpers it
+  appends: the helper adds the offset to the address (in 64 bits, so no
+  wrap), calls an added import
   (`lazyos.atomic_wait32`, `atomic_wait64`, `atomic_notify`) and executes
   `unreachable` on a negative answer, so a wait the instruction would trap
   on still traps. Every function index past the imports shifts by three
   (calls, `ref.func`, exports, the start, element segments, global
   initialisers); the `name` section is dropped. A module with an opcode it
-  does not know (exception handling, GC, `call_ref`) or a misaligned wait
-  is refused, never half-rewritten. A module with no waits is loaded as
+  does not know (exception handling, GC, `call_ref`), a misaligned wait,
+  or a function or type index it does not have is refused, never
+  half-rewritten. The output has a bound once the sites are counted (twice
+  the module, as each moved index may take a byte more, and 8 bytes a
+  site); the heap is asked for twice the module before the count and for
+  the bound before the rewrite, which writes into one buffer of that size,
+  and every loop over the module is paced. A module with no waits is loaded as
   it was. The boot traces `PROC:WASM:WAITS sites= helpers= bytes= was=`.
 - **The kernel parks a wait** (`process/linux/wasi/atomic.rs`): it reads
   the word through the user-copy seam (`TRAP` when it is outside the
@@ -2405,8 +2411,8 @@ Measured (debug-profile kernel; fixtures release, `-Os`, LTO, stripped):
 
 | What | Value |
 |---|---|
-| `stdcheck.wasm`, routed by the loader | 118,820 to 110,599 bytes (19 sites, 5 helpers) |
-| `threadcheck.wasm`, routed | 105,364 to 98,203 bytes (69 sites, 7 helpers) |
+| `stdcheck.wasm`, routed by the loader | 118,820 to 110,603 bytes (19 sites, 3 helpers) |
+| `threadcheck.wasm`, routed | 105,364 to 98,254 bytes (69 sites, 3 helpers) |
 | The rewrite, on the host in release | about 0.9 ms a module |
 | `stdcheck`'s run, from its first line (Node, Chrome, Firefox) | 189, 212, 202 ms |
 | `threadcheck`'s run (Node, Chrome, Firefox) | 1100, 611, 613 ms |
@@ -2462,6 +2468,19 @@ Left:
 6. A routed module loses its `name` section, so a trap's stack shows
    function indices; the rewrite holds both modules in the kernel heap
    for a moment, refused when that would eat the heap's reserve.
+7. **Every thread of an app is unpreemptible while the app holds
+   copies**: the pin is per memory, so the deadline timer takes none of
+   its threads (item 2). A sibling thread the timer took *before* the
+   first copy existed is still running its code when the copy is placed
+   (a Worker cannot be paused, WA2c) and may touch that copy's bytes
+   unsynchronised until it next calls the kernel. A program's own threads
+   racing on its own buffers is its business, but the copy's bytes are
+   only exact once that thread has called in; WA2d's merge removes it.
+8. Handoffs between threads of one program skip the copy push (one
+   memory); the next handoff to another program or a kernel task pushes.
+9. No per-uid limit on threads beyond the task table and the memory
+   quota; a thread opens no preopens of its own (item 4), and a signal
+   that wakes a wait is answered as a wake (0), not as a trap.
 
 ## Perf baseline
 

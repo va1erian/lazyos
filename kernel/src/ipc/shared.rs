@@ -439,9 +439,14 @@ pub mod harness {
 
     /// Where task `slot` maps buffer `object_id`: its table and address.
     pub fn mapping_of(slot: usize, object_id: u64) -> Option<(AddressSpace, u64)> {
+        // Before the registry's lock, as `close_impl`.
+        let table = crate::task::aspace_of(slot)?.raw();
         let registry = REGISTRY.lock();
         let buffer = registry.buffers.iter().find(|b| b.object_id == object_id)?;
-        let mapping = buffer.mappings.iter().find(|m| m.slot == slot)?;
+        let mapping = buffer
+            .mappings
+            .iter()
+            .find(|m| m.slot == slot && m.table == table)?;
         Some((AddressSpace::from_raw(mapping.table), mapping.va))
     }
 

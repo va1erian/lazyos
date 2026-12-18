@@ -173,9 +173,9 @@ fn cap_memory(mut program: wasmprog::Program) -> Result<wasmprog::Program, &'sta
 /// A WASI program's module with its waits routed to the kernel
 /// (`wasmprog::waits`, stage WA4b): every `memory.atomic.wait` would hold
 /// the one CPU in the program's own code, so the module runs only routed.
-/// The rewrite holds both modules for a moment: once it has counted the
-/// sites it asks for its bound (the module, 8 bytes a site, twice), and is
-/// refused when the heap could not keep its reserve through that.
+/// The rewrite asks the heap before it holds anything that grows with the
+/// module (twice the module to count the sites, then the output's bound)
+/// and is refused when the heap could not keep its reserve through that.
 #[cfg(target_arch = "wasm32")]
 fn route_waits(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
     let routed = wasmprog::waits::route(

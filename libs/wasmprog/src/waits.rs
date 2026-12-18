@@ -25,17 +25,21 @@
 //! custom sections stay. Every site is routed or the module is refused
 //! (`code`): one left behind would block the CPU.
 //!
-//! **Cost.** Two passes over the module, a pace call every
-//! [`PACE_EVERY`] steps (an instruction, a `br_table` target, an element
-//! index). A site grows by at most [`GROWTH_PER_SITE`] bytes, so the
-//! output's size is bounded once the sites are counted, and `admit` is
-//! asked for that much (twice: a section is built, then copied) before any
-//! of it is written.
+//! **Cost.** Three passes over the module (its shape, the sites, the
+//! rewrite), a pace call every [`PACE_EVERY`] steps (a section, an
+//! instruction, a branch target, a local group, an entry, an index). The
+//! output has a bound once the sites are counted (`bound`), `admit` is
+//! asked for it, and the output is written in one buffer of that size,
+//! each length in place (`sized_end`): nothing else grows with the module
+//! but the count's copy of one instruction.
 
 use crate::code::{self, put_u32, Atomic, Flow};
 use crate::reader::Reader;
 use crate::sections;
+use added::{function_section, helper, import_section, type_section};
 use alloc::vec::Vec;
+
+mod added;
 
 /// Where the kernel's wait functions are imported from.
 pub const MODULE: &str = "lazyos";
@@ -62,9 +66,7 @@ const I64: u8 = 0x7e;
 /// Steps between two calls of the pace.
 const PACE_EVERY: u32 = 8_192;
 /// The most a site grows: an `i32.const` of the offset (6 bytes) and a
-/// `call` (6) replace an instruction of at least 4 bytes. A moved function
-/// index grows by at most one byte, which a `call` (2 bytes at least)
-/// covers twice over.
+/// `call` (6) replace an instruction of at least 4 bytes.
 const GROWTH_PER_SITE: usize = 8;
 /// What the added types, imports, functions and helpers take, at most.
 const GROWTH_FIXED: usize = 512;
@@ -143,91 +145,123 @@ impl code::Map for Moves {
     }
 }
 
-/// The sections of a module, in order: id and body.
-fn split(bytes: &[u8]) -> Result<Vec<(u8, &[u8])>, &'static str> {
+/// The sections of a module, in order: id and body. The header must be
+/// there; an error ends it.
+fn sections_of(bytes: &[u8]) -> impl Iterator<Item = Result<(u8, &[u8]), &'static str>> {
     let mut module = Reader::new(bytes);
-    module.take(8)?;
-    let mut out = Vec::new();
-    while !module.is_empty() {
-        let id = module.byte()?;
-        let len = module.u32()? as usize;
-        out.push((id, module.take(len)?));
-    }
-    Ok(out)
+    let mut failed = module.take(8).is_err();
+    let mut first = failed;
+    core::iter::from_fn(move || {
+        if first {
+            first = false;
+            return Some(Err("not a module"));
+        }
+        if failed || module.is_empty() {
+            return None;
+        }
+        let section = next_section(&mut module);
+        failed = section.is_err();
+        Some(section)
+    })
 }
 
-/// The leading count of section `id` (0 when there is none).
-fn count_of(split: &[(u8, &[u8])], id: u8) -> Result<u32, &'static str> {
-    match split.iter().find(|(at, _)| *at == id) {
-        Some((_, body)) => Reader::new(body).u32(),
-        None => Ok(0),
+fn next_section<'a>(module: &mut Reader<'a>) -> Result<(u8, &'a [u8]), &'static str> {
+    let id = module.byte()?;
+    let len = module.u32()? as usize;
+    Ok((id, module.take(len)?))
+}
+
+/// What the rewrite needs to know of a module before it starts.
+#[derive(Default)]
+struct Shape<'a> {
+    types: u32,
+    imported: u32,
+    defined: u32,
+    code: Option<&'a [u8]>,
+}
+
+/// One paced scan of the sections for the module's [`Shape`].
+fn shape<'a>(bytes: &'a [u8], moves: &mut Moves) -> Result<Shape<'a>, &'static str> {
+    let mut shape = Shape::default();
+    for section in sections_of(bytes) {
+        code::Map::step(moves);
+        let (id, body) = section?;
+        match id {
+            1 => shape.types = Reader::new(body).u32()?,
+            2 => shape.imported = sections::function_imports(body)?,
+            3 => shape.defined = Reader::new(body).u32()?,
+            10 => shape.code = Some(body),
+            _ => {}
+        }
     }
+    Ok(shape)
 }
 
 /// Route the waits of `bytes`, a module that passed [`crate::validate`] as
 /// a WASI program: `None` when it has none (it runs as it is). `pace` is
-/// called every few thousand steps; `admit(bytes)` is asked, once the
-/// sites are counted, whether the rewrite may hold `bytes` more (refused:
-/// an error, nothing written).
+/// called every few thousand steps. `admit(bytes)` is asked whether the
+/// rewrite may hold `bytes` more: before it counts the sites (one
+/// instruction's copy at a time, twice the module at most), then for the
+/// output's [`bound`] (refused: an error, nothing written).
 pub fn route(
     bytes: &[u8],
     pace: fn(),
-    admit: impl FnOnce(usize) -> bool,
+    mut admit: impl FnMut(usize) -> bool,
 ) -> Result<Option<Routed>, &'static str> {
-    let split = split(bytes)?;
-    let types = count_of(&split, 1)?;
-    let imported = match split.iter().find(|(id, _)| *id == 2) {
-        Some((_, body)) => sections::function_imports(body)?,
-        None => 0,
-    };
-    let defined = count_of(&split, 3)?;
-    let functions = imported.checked_add(defined).ok_or("too many functions")?;
-    // Room for the three imports and the three helpers.
-    let first_helper = functions
-        .checked_add(ADDED.len() as u32)
-        .filter(|first| first.checked_add(ADDED.len() as u32).is_some())
-        .ok_or("too many functions")?;
-    types.checked_add(6).ok_or("too many types")?;
+    if !admit(bytes.len().saturating_mul(2)) {
+        return Err(NO_MEMORY);
+    }
     let mut moves = Moves {
-        imported,
-        functions,
-        types,
-        first_helper,
+        imported: 0,
+        functions: 0,
+        types: 0,
+        first_helper: 0,
         counting: true,
         steps: 0,
         pace,
     };
-    let sites = match split.iter().find(|(id, _)| *id == 10) {
-        Some((_, body)) => bodies(body, None, 0, &mut moves)?,
+    let shape = shape(bytes, &mut moves)?;
+    let functions = shape
+        .imported
+        .checked_add(shape.defined)
+        .ok_or("too many functions")?;
+    // Room for the three imports and the three helpers.
+    moves.first_helper = functions
+        .checked_add(ADDED.len() as u32)
+        .filter(|first| first.checked_add(ADDED.len() as u32).is_some())
+        .ok_or("too many functions")?;
+    shape.types.checked_add(6).ok_or("too many types")?;
+    moves.imported = shape.imported;
+    moves.functions = functions;
+    moves.types = shape.types;
+    let sites = match shape.code {
+        Some(body) => bodies(body, None, 0, &mut moves)?,
         None => 0,
     };
     if sites == 0 {
         return Ok(None);
     }
-    let bound = (sites as usize)
-        .checked_mul(GROWTH_PER_SITE)
-        .and_then(|growth| growth.checked_add(GROWTH_FIXED))
-        .and_then(|growth| growth.checked_add(bytes.len()))
-        .ok_or("a module too large to route")?;
-    if !admit(bound.saturating_mul(2)) {
+    let bound = bound(bytes.len(), sites, shape.defined).ok_or("a module too large to route")?;
+    if !admit(bound) {
         return Err(NO_MEMORY);
     }
     moves.counting = false;
     let mut out = Vec::with_capacity(bound);
     out.extend_from_slice(&bytes[..8]);
-    let mut new = Vec::new();
-    for &(id, body) in &split {
-        new.clear();
-        if !section(id, body, &mut moves, &mut new)? {
-            continue;
-        }
+    for section in sections_of(bytes) {
+        code::Map::step(&mut moves);
+        let (id, body) = section?;
+        let at = out.len();
         out.push(id);
-        put_u32(
-            u32::try_from(new.len()).map_err(|_| "a section too large")?,
-            &mut out,
-        );
-        out.extend_from_slice(&new);
+        let start = sized_start(&mut out);
+        if section_into(id, body, &mut moves, &mut out)? {
+            sized_end(&mut out, start)?;
+        } else {
+            out.truncate(at);
+        }
     }
+    // Within its bound, so `out` was never reallocated.
+    debug_assert!(out.len() <= bound);
     Ok(Some(Routed {
         bytes: out,
         sites,
@@ -235,8 +269,50 @@ pub fn route(
     }))
 }
 
+/// The most the routed module ever takes: the module; one byte more for
+/// each byte that may hold a moved function index (every index is a byte
+/// at least and grows by one at most); [`GROWTH_PER_SITE`] a site; four
+/// for each body's length and each section's (a length is written in five
+/// bytes, then shrunk: [`sized_end`]); [`GROWTH_FIXED`] for what is added.
+fn bound(len: usize, sites: u32, defined: u32) -> Option<usize> {
+    len.checked_mul(2)?
+        .checked_add((sites as usize).checked_mul(GROWTH_PER_SITE)?)?
+        .checked_add((defined as usize).checked_add(16)?.checked_mul(4)?)?
+        .checked_add(GROWTH_FIXED)
+}
+
+/// Make room for a length (five bytes, the most a `u32` takes) before
+/// what is written next; where that starts.
+fn sized_start(out: &mut Vec<u8>) -> usize {
+    out.extend([0; 5]);
+    out.len()
+}
+
+/// Write the length of what was written since `start` in its room, in as
+/// few bytes as it takes, and move what follows down to it.
+fn sized_end(out: &mut Vec<u8>, start: usize) -> Result<(), &'static str> {
+    let len = u32::try_from(out.len() - start).map_err(|_| "a section too large")?;
+    let mut size = [0u8; 5];
+    let mut used = 0;
+    let mut rest = len;
+    loop {
+        let byte = (rest & 0x7f) as u8;
+        rest >>= 7;
+        size[used] = if rest == 0 { byte } else { byte | 0x80 };
+        used += 1;
+        if rest == 0 {
+            break;
+        }
+    }
+    let room = start - 5;
+    out[room..room + used].copy_from_slice(&size[..used]);
+    out.copy_within(start.., room + used);
+    out.truncate(out.len() - (5 - used));
+    Ok(())
+}
+
 /// Write section `id` rewritten to `out`; false for one that is dropped.
-fn section(
+fn section_into(
     id: u8,
     body: &[u8],
     moves: &mut Moves,
@@ -259,73 +335,6 @@ fn section(
         _ => out.extend_from_slice(body),
     }
     Ok(true)
-}
-
-/// The type section with the three imports' types, then the three
-/// helpers', appended at `types` on.
-fn type_section(
-    section: &mut Reader<'_>,
-    types: u32,
-    out: &mut Vec<u8>,
-) -> Result<(), &'static str> {
-    section.u32()?;
-    put_u32(types.checked_add(6).ok_or("too many types")?, out);
-    out.extend_from_slice(section.rest());
-    // The imports take the address as an `i64` (the offset added); in
-    // [`ADDED`]'s order.
-    out.extend([0x60, 3, I64, I32, I64, 1, I32]);
-    out.extend([0x60, 3, I64, I64, I64, 1, I32]);
-    out.extend([0x60, 2, I64, I32, 1, I32]);
-    // The helpers take the instruction's operands, then its offset.
-    out.extend([0x60, 4, I32, I32, I64, I32, 1, I32]);
-    out.extend([0x60, 4, I32, I64, I64, I32, 1, I32]);
-    out.extend([0x60, 3, I32, I32, I32, 1, I32]);
-    Ok(())
-}
-
-/// The import section with the kernel's three wait functions appended.
-fn import_section(
-    section: &mut Reader<'_>,
-    types: u32,
-    out: &mut Vec<u8>,
-) -> Result<(), &'static str> {
-    let count = section.u32()?;
-    put_u32(
-        count
-            .checked_add(ADDED.len() as u32)
-            .ok_or("too many imports")?,
-        out,
-    );
-    out.extend_from_slice(section.rest());
-    for (at, (name, _)) in ADDED.iter().enumerate() {
-        for text in [MODULE, name] {
-            put_u32(text.len() as u32, out);
-            out.extend_from_slice(text.as_bytes());
-        }
-        out.push(0);
-        put_u32(types + at as u32, out);
-    }
-    Ok(())
-}
-
-/// The function section with the three helpers, each of its type.
-fn function_section(
-    section: &mut Reader<'_>,
-    types: u32,
-    out: &mut Vec<u8>,
-) -> Result<(), &'static str> {
-    let count = section.u32()?;
-    put_u32(
-        count
-            .checked_add(ADDED.len() as u32)
-            .ok_or("too many functions")?,
-        out,
-    );
-    out.extend_from_slice(section.rest());
-    for (_, kind) in ADDED {
-        put_u32(types + 3 + slot(kind), out);
-    }
-    Ok(())
 }
 
 /// The code section: every body rewritten, then the helpers'.
@@ -354,26 +363,33 @@ fn bodies(
 ) -> Result<u32, &'static str> {
     let mut code = Reader::new(section);
     let count = code.u32()?;
+    let counting = out.is_none();
     if let Some(out) = out.as_deref_mut() {
         put_u32(count.checked_add(extra).ok_or("too many functions")?, out);
     }
     let mut sites = 0u32;
-    let mut new = Vec::new();
+    // Counting, one instruction's copy at a time is held here.
+    let mut scratch = Vec::new();
     for _ in 0..count {
         let len = code.u32()? as usize;
         let mut body = Reader::new(code.take(len)?);
-        new.clear();
-        locals(&mut body, &mut new)?;
+        let written = match out.as_deref_mut() {
+            Some(out) => out,
+            None => &mut scratch,
+        };
+        let start = sized_start(written);
+        locals(&mut body, written, moves)?;
         while !body.is_empty() {
-            code::instruction(&mut body, &mut new, moves, &mut sites)?;
+            code::instruction(&mut body, written, moves, &mut sites)?;
             code::Map::step(moves);
+            if counting {
+                written.truncate(start);
+            }
         }
-        if let Some(out) = out.as_deref_mut() {
-            put_u32(
-                u32::try_from(new.len()).map_err(|_| "a body too large")?,
-                out,
-            );
-            out.extend_from_slice(&new);
+        if counting {
+            written.clear();
+        } else {
+            sized_end(written, start)?;
         }
     }
     if !code.is_empty() {
@@ -383,10 +399,11 @@ fn bodies(
 }
 
 /// Copy a body's local declarations.
-fn locals(body: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> {
+fn locals(body: &mut Reader<'_>, out: &mut Vec<u8>, moves: &mut Moves) -> Result<(), &'static str> {
     let groups = body.u32()?;
     put_u32(groups, out);
     for _ in 0..groups {
+        code::Map::step(moves);
         put_u32(body.u32()?, out);
         let ty = body.byte()?;
         if !matches!(ty, 0x7f | 0x7e | 0x7d | 0x7c | 0x7b | 0x70 | 0x6f) {
@@ -395,29 +412,6 @@ fn locals(body: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> 
         out.push(ty);
     }
     Ok(())
-}
-
-/// A helper's body: add the offset (its last parameter) to the address,
-/// both as unsigned 64-bit numbers, call the kernel's `import`, and trap
-/// on a negative answer, as the instruction traps.
-fn helper(kind: Atomic, import: u32) -> Vec<u8> {
-    // Parameters: the address, the expected value or count, the timeout
-    // (not for a notify), the offset; then one `i32` local, the answer.
-    let offset: u8 = if kind == Atomic::Notify { 2 } else { 3 };
-    let answer = offset + 1;
-    let mut body = Vec::from([1, 1, I32]);
-    // local.get 0; i64.extend_i32_u; local.get offset; i64.extend_i32_u;
-    // i64.add
-    body.extend([0x20, 0, 0xad, 0x20, offset, 0xad, 0x7c]);
-    for param in 1..offset {
-        body.extend([0x20, param]);
-    }
-    body.push(0x10);
-    put_u32(import, &mut body);
-    // local.tee; i32.const 0; i32.lt_s; if; unreachable; end; local.get; end
-    body.extend([0x22, answer, 0x41, 0, 0x48, 0x04, 0x40, 0x00, 0x0b]);
-    body.extend([0x20, answer, 0x0b]);
-    body
 }
 
 /// Read a constant expression to its `end`, rewritten.
