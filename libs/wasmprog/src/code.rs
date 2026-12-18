@@ -314,22 +314,41 @@ fn atomic(
 }
 
 /// After `0xfc`: saturating truncation, bulk memory and table instructions.
+/// A memory index must be 0, as in [`copy_memarg`]: a WASI program has one
+/// memory.
 fn bulk(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> {
     let sub = copy_u32(code, out)?;
-    let immediates = match sub {
-        0..=7 => 0,
-        // `data.drop`, `memory.fill`, `elem.drop`, `table.grow`,
-        // `table.size`, `table.fill`.
-        9 | 11 | 13 | 15..=17 => 1,
-        // `memory.init`, `memory.copy`, `table.init`, `table.copy`.
-        8 | 10 | 12 | 14 => 2,
+    // The immediates: indices of other things, then of memories.
+    let (others, memories) = match sub {
+        0..=7 => (0, 0),
+        // `memory.init`: a data segment and a memory.
+        8 => (1, 1),
+        // `data.drop`, `elem.drop`, `table.grow`, `table.size`, `table.fill`.
+        9 | 13 | 15..=17 => (1, 0),
+        // `memory.copy`: two memories; `memory.fill`: one.
+        10 => (0, 2),
+        11 => (0, 1),
+        // `table.init`, `table.copy`.
+        12 | 14 => (2, 0),
         _ => return Err("a bulk instruction the wait routing does not know"),
     };
-    for _ in 0..immediates {
+    for _ in 0..others {
         copy_u32(code, out)?;
+    }
+    for _ in 0..memories {
+        if copy_u32(code, out)? != 0 {
+            return Err("an access to a memory the program does not have");
+        }
     }
     Ok(())
 }
+
+/// The fixed-width SIMD opcodes no instruction has (gaps the proposal
+/// left): refused rather than guessed immediate-free.
+const UNASSIGNED_SIMD: [u32; 20] = [
+    0x9a, 0xa2, 0xa5, 0xa6, 0xaf, 0xb0, 0xb2, 0xb3, 0xb4, 0xbb, 0xc2, 0xc5, 0xc6, 0xcf, 0xd0, 0xd2,
+    0xd3, 0xd4, 0xe2, 0xee,
+];
 
 /// After `0xfd`: fixed-width SIMD (0 to 255) and relaxed SIMD (256 to
 /// 275), by the immediates each takes.
@@ -349,7 +368,8 @@ fn simd(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> {
             copy_memarg(code, out)?;
             copy(code, 1, out)?;
         }
-        0..=275 => {}
+        // Every other assigned one takes no immediate.
+        0..=275 if !UNASSIGNED_SIMD.contains(&sub) => {}
         _ => return Err("a SIMD instruction the wait routing does not know"),
     }
     Ok(())

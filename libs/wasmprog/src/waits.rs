@@ -374,6 +374,8 @@ fn bodies(
     // Counting, one instruction's copy at a time is held here.
     let mut scratch = Vec::new();
     for _ in 0..count {
+        // A body may have no instruction (`01 00`): a step each.
+        code::Map::step(moves);
         let len = code.u32()? as usize;
         let mut body = Reader::new(code.take(len)?);
         let written = match out.as_deref_mut() {

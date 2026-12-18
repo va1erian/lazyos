@@ -381,3 +381,58 @@ fn exports_and_typed_selects_are_paced_or_refused() {
     let one = one_body(&[0x41, 0, 0x41, 0, 0x41, 0, 0x1c, 1, 0x7f, 0x1a, 0x0b]);
     assert!(route_all(&one, NOP).is_ok());
 }
+
+#[test]
+fn empty_bodies_are_paced() {
+    use core::sync::atomic::{AtomicU32, Ordering};
+    static PACED: AtomicU32 = AtomicU32::new(0);
+    const BODIES: u32 = 100_000;
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    section(1, &[1, 0x60, 0, 0], &mut module);
+    let mut functions = Vec::new();
+    put_u32(BODIES, &mut functions);
+    functions.extend(core::iter::repeat_n(0, BODIES as usize));
+    section(3, &functions, &mut module);
+    // Bodies of no instruction at all: `01 00`.
+    let mut bodies = Vec::new();
+    put_u32(BODIES, &mut bodies);
+    for _ in 0..BODIES {
+        bodies.extend([1, 0]);
+    }
+    section(10, &bodies, &mut module);
+    let routed = route_all(&module, || {
+        PACED.fetch_add(1, Ordering::Relaxed);
+    })
+    .expect("parses");
+    assert!(routed.is_none());
+    assert!(PACED.load(Ordering::Relaxed) >= 12);
+}
+
+#[test]
+fn unassigned_simd_and_other_memories_are_refused() {
+    let simd = |sub: u8| {
+        let mut code = vec![0x41, 0, 0xfd];
+        put_u32(u32::from(sub), &mut code);
+        code.extend([0x1a, 0x0b]);
+        code
+    };
+    // A gap in the fixed-width opcodes, and an assigned neighbour
+    // (`i32x4.all_true` after the gap at 0xa2) on a v128.
+    assert!(route_all(&one_body(&simd(0xa2)), NOP).is_err());
+    let all_true = [0xfd, 0x0c]
+        .iter()
+        .copied()
+        .chain([0; 16])
+        .chain([0xfd, 0xa3, 0x01, 0x1a, 0x0b]);
+    assert!(route_all(&one_body(&all_true.collect::<Vec<_>>()), NOP).is_ok());
+    // `memory.fill`, `memory.copy` and `memory.init` of memory 1.
+    for code in [
+        vec![0x41, 0, 0x41, 0, 0x41, 0, 0xfc, 11, 1, 0x0b],
+        vec![0x41, 0, 0x41, 0, 0x41, 0, 0xfc, 10, 0, 1, 0x0b],
+        vec![0x41, 0, 0x41, 0, 0x41, 0, 0xfc, 8, 0, 1, 0x0b],
+    ] {
+        assert!(route_all(&one_body(&code), NOP).is_err(), "{code:x?}");
+    }
+    let fill = [0x41, 0, 0x41, 0, 0x41, 0, 0xfc, 11, 0, 0x0b];
+    assert!(route_all(&one_body(&fill), NOP).is_ok());
+}
