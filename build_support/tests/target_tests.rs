@@ -29,12 +29,15 @@ fn a_row_without_a_backend_is_refused() {
 }
 
 #[test]
-fn wasm32_names_its_suite_and_the_stage_that_boots_it() {
+fn wasm32_names_where_it_runs_instead() {
     let error = buildable("wasm32").expect_err("no wasm32 image yet");
-    assert!(
-        error.contains("tools/wasm/run.py") && error.contains("WA2"),
-        "{error}"
-    );
+    for place in [
+        "tools/wasm/run.py",
+        "tools/wasm/boot.py",
+        "tools/wasm/browser.py",
+    ] {
+        assert!(error.contains(place), "{error}");
+    }
 }
 
 #[test]

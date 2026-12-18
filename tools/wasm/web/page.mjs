@@ -11,6 +11,7 @@
 
 import { epochNs, errorText } from "../host/port.mjs";
 import { PAGES, runKernel } from "../host/workers.mjs";
+import { ok } from "./fetched.mjs";
 import { Input } from "./input.mjs";
 import { keep, Screen } from "./screen.mjs";
 
@@ -72,8 +73,8 @@ function onNews(memory, news) {
 
 async function main() {
   const [module, volume] = await Promise.all([
-    WebAssembly.compileStreaming(fetch(query.get("kernel"))),
-    fetch(query.get("volume")).then((response) => response.arrayBuffer()),
+    WebAssembly.compileStreaming(fetch(query.get("kernel")).then((response) => ok(response, "the kernel"))),
+    fetch(query.get("volume")).then((response) => ok(response, "the boot volume").arrayBuffer()),
   ]);
   // On memory every Worker can read: the boot Worker copies it in.
   const ramdisk = new SharedArrayBuffer(volume.byteLength);

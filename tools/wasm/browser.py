@@ -132,10 +132,8 @@ def judge(run: Run) -> list[str]:
     if not run.log.is_file() or not run.report.is_file():
         # The driver says why it stopped early (a browser not found, one
         # that never answered) in the log.
-        told = run.log.read_text(encoding="utf-8", errors="replace").splitlines() if run.log.is_file() else []
-        return [f"the driver left no {run.log.name} or {run.report.name}"] + [
-            line for line in told if line.startswith("WASM:BROWSER:FAIL")
-        ]
+        told = run.log.read_text(encoding="utf-8", errors="replace") if run.log.is_file() else ""
+        return [f"the driver left no {run.log.name} or {run.report.name}"] + browser_judge.stop_lines(told)
     problems = browser_judge.judge_log(run.log.read_text(encoding="utf-8", errors="replace"))
     report = json.loads(run.report.read_text(encoding="utf-8"))
     problems += browser_judge.judge_report(report)

@@ -4,6 +4,7 @@ checks themselves run in CI's `arch-targets` job)."""
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -13,39 +14,67 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_targets  # noqa: E402
 
 
+def message(file: str, level: str, text: str, code: str = "") -> str:
+    """One `--message-format json-diagnostic-short` line."""
+    return json.dumps({
+        "reason": "compiler-message",
+        "message": {
+            "level": level,
+            "message": text,
+            "code": {"code": code} if code else None,
+            "spans": [{"file_name": file, "is_primary": True}],
+            "rendered": f"{file}:1:1: {level}: {text}\n",
+        },
+    })
+
+
+def output(*lines: str) -> str:
+    return "\n".join(lines) + "\n"
+
+
 class Verdict(unittest.TestCase):
     def test_errors_fail_wherever_they_are(self):
-        output = (
-            "kernel\\src\\mem\\mod.rs:50:5: error[E0432]: unresolved import `x86_64`\n"
-            "libs/ext2fs/src/lib.rs:3:1: error: something\n"
-            "error: could not compile `kernel` (bin \"kernel\") due to 2 previous errors\n"
+        out = output(
+            message("kernel\\src\\mem\\mod.rs", "error", "unresolved import `x86_64`", "E0432"),
+            message("libs/ext2fs/src/lib.rs", "error", "something"),
+            "error: could not compile `kernel` (bin \"kernel\") due to 2 previous errors",
         )
-        found, dead = check_targets.problems(output, "kernel")
+        found, dead = check_targets.problems(out, "kernel")
         self.assertEqual(len(found), 2)
         self.assertEqual(dead, 0)
 
     def test_dead_code_is_counted_not_failed(self):
-        output = (
-            "kernel\\src\\tty\\pty.rs:90:8: warning: static `PTYS` is never used\n"
-            "kernel/src/tty/pty.rs:67:5: warning: fields `index` and `owner` are never read\n"
-            "kernel/src/a.rs:1:1: warning: variant `B` is never constructed\n"
+        out = output(
+            message("kernel\\src\\tty\\pty.rs", "warning", "static `PTYS` is never used", "dead_code"),
+            message("kernel/src/tty/pty.rs", "warning", "fields `index` and `owner` are never read",
+                    "dead_code"),
+            message("kernel/src/a.rs", "warning", "variant `B` is never constructed", "dead_code"),
         )
-        self.assertEqual(check_targets.problems(output, "kernel"), ([], 3))
+        self.assertEqual(check_targets.problems(out, "kernel"), ([], 3))
+
+    def test_an_unused_assignment_is_not_dead_code(self):
+        # It says "never read" too: the lint code tells them apart.
+        out = output(message("kernel/src/a.rs", "warning", "value assigned to `x` is never read",
+                             "unused_assignments"))
+        found, dead = check_targets.problems(out, "kernel")
+        self.assertEqual((len(found), dead), (1, 0))
+        self.assertIn("never read", found[0])
 
     def test_another_kernel_warning_fails_and_a_dependency_s_does_not(self):
-        output = (
-            "kernel\\src\\fs\\mod.rs:78:34: warning: unused import: `vfs_locked`\n"
-            "libs/acpi/src/lib.rs:9:9: warning: unused import: `x`\n"
+        out = output(
+            message("kernel\\src\\fs\\mod.rs", "warning", "unused import: `vfs_locked`", "unused_imports"),
+            message("libs/acpi/src/lib.rs", "warning", "unused import: `x`", "unused_imports"),
         )
-        found, _ = check_targets.problems(output, "kernel")
-        self.assertEqual(found, ["kernel\\src\\fs\\mod.rs:78:34: warning: unused import: `vfs_locked`"])
+        found, _ = check_targets.problems(out, "kernel")
+        self.assertEqual(found, ["kernel\\src\\fs\\mod.rs:1:1: warning: unused import: `vfs_locked`"])
 
     def test_the_suite_s_build_fails_on_errors_only(self):
-        output = (
-            "kernel\\src\\tests\\a.rs:3:5: warning: unused import: `vec`\n"
-            "kernel\\src\\tests\\b.rs:9:1: error[E0425]: cannot find function `raw_entry` in this scope\n"
+        out = output(
+            message("kernel\\src\\tests\\a.rs", "warning", "unused import: `vec`", "unused_imports"),
+            message("kernel\\src\\tests\\b.rs", "error", "cannot find function `raw_entry` in this scope",
+                    "E0425"),
         )
-        found, _ = check_targets.problems(output, "kernel", errors_only=True)
+        found, _ = check_targets.problems(out, "kernel", errors_only=True)
         self.assertEqual(len(found), 1)
         self.assertIn("raw_entry", found[0])
         self.assertIn("tests", check_targets.ERRORS_ONLY)

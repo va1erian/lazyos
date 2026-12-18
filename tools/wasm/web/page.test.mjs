@@ -7,6 +7,15 @@ import { test } from "node:test";
 import { keyFor } from "../host/keys.mjs";
 import { Input, keyBytes, Outbox, packet, pointerRecord, record, Ring, SCANCODES } from "./input.mjs";
 import { bgrxToRgba, keep, takeRuns } from "./screen.mjs";
+import { ok } from "./fetched.mjs";
+
+test("a fetch that is not a success fails, named; a success passes", () => {
+  const good = { ok: true, status: 200, statusText: "OK" };
+  assert.equal(ok(good, "the kernel"), good);
+  assert.throws(() => ok({ ok: false, status: 404, statusText: "Not Found" }, "the boot volume"), {
+    message: "the boot volume: HTTP 404 Not Found",
+  });
+});
 
 test("a B, G, R, x pixel becomes an opaque R, G, B, A one", () => {
   const from = new Uint32Array([0x00112233, 0xff445566, 0x12000000]);
