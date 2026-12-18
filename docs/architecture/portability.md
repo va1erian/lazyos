@@ -2161,11 +2161,22 @@ decision 3; this is what the code does.
   Linux error becomes WASI's errno by table. `irqoff` records a WASI call
   under a tag of its own, and `IRQOFF:MAX`, `SCHED:STUCK`, the lock-wait
   report and `PERF:BLOCKED` name it `wasi`.
+- **The walk is POSIX's, not a lexical fold.** A `..` steps out of a
+  directory only (`file/..` is `NOTDIR`), a trailing `/`, `.` or `..`
+  means the name must be a directory (`path_open` adds `O_DIRECTORY`;
+  `path_unlink_file` of `dir/` is `ISDIR`, of `file/` `NOTDIR`),
+  `path_remove_directory` of a name ending in `.` is `INVAL` as Linux's
+  `rmdir` (`cwd::names_dot`), and a path reaching `PATH_MAX` under its
+  directory is `NAMETOOLONG`. `DSYNC`, `RSYNC` and `SYNC` are `NOTSUP`
+  (the volume is write-back; `fd_sync` syncs). `fd_renumber` moves the
+  preopen record once `dup2` succeeded, whatever the close of the old
+  number says.
 - **Preopens are the spawner's and are opened by the child.** `spawnv`
   takes a block of absolute paths in normal form (words 20 to 22 under
   `PERSONALITY_PREOPENS`; at most 8 and 1 KiB; only for a Linux spawn on
   wasm32, `EINVAL` elsewhere) and keeps it with the slot
-  (`process/preopens.rs`). At its first WASI call the child opens each
+  (`process/preopens.rs`) before the child can run
+  (`task::spawn_linux_child_preopens`, beside its argument blocks). At its first WASI call the child opens each
   as itself (its stamped credential and label decide), as descriptors 3
   and up; a path it may not open is left out with a trace
   (`PROC:WASI:FAIL:... preopen not opened`). WASI paths resolve relative
@@ -2212,8 +2223,10 @@ reserves 1 GiB of address space (not of RAM). Within the ceiling of 5.3
 item 1 that is fine on 64-bit hosts; a lower `--max-memory` for
 packaged apps is WA4b's to set.
 
-The suite gains seven wasm cases (`tests/wasm_wasi.rs` and
-`wasm_wasi_files.rs`, modules assembled by `wasm_wasi_modules.rs`): each
+The suite gains ten wasm cases (`tests/wasm_wasi.rs`,
+`wasm_wasi_files.rs` and `wasm_wasi_paths.rs`, modules assembled by
+`wasm_wasi_modules.rs`): the path walk, listings resumed from their
+cookies, `random_get`'s turns, each
 call family answers, every bad value a program can pass is an errno, the
 preopen's containment, files written and read back, a listing that fills
 its buffer, a preopen moved by `fd_renumber`, a rename between two
@@ -2246,13 +2259,29 @@ Left:
    flags, as on Linux. One exception: `path_open` with `TRUNC` and no
    write right is `NOTCAPABLE` (a read-only open would drop the truncate).
 8. `random_get` has no size cap (WASI has none): it fills 4 KiB at a
-   time with a poll point between, but a poll point never switches
-   tasks, so a call for most of a 1 GiB memory keeps the CPU for as long
-   as that takes, as a large `fd_write` to ramfs does. A yield between
-   chunks when a reschedule is due is the fix, for both.
-9. The suite's readdir case fits one stream window; the multi-window
-   path (a buffer over 512 KiB) and a listing resumed from a returned
-   cookie are not exercised yet.
+   time with a poll point between, and every 64 KiB it runs the work a
+   syscall's return does (the expiry of the ticks its windows latched)
+   and yields, as `sched_yield` does. Measured in the suite: 64 MiB less
+   one page in one call took about 7 ms and gave up the CPU 1022 times.
+   Whether a yield hands over is the scheduler's choice (its passes), so
+   the suite checks the turns offered, not another task's progress in
+   them: a fill that lasts several ticks needs a memory larger than a
+   suite should allocate. A large `fd_write` to ramfs still holds the
+   CPU for its length.
+9. The suite's readdir cases fit one stream window, so the multi-window
+   path (a buffer over 512 KiB) is not exercised; a listing resumed from
+   a returned cookie, a cookie inside a record and one past the end are
+   (`wasm_wasi_readdir_resumes`).
+10. **A directory descriptor's capability is the path it records, not
+    the directory's inode.** The VFS keeps an open directory as its path
+    string (`cwd::dir_path_of_fd`), and a WASI path resolves under that
+    string. If the preopened directory is renamed and another created
+    under its old name, the descriptor names the new one. That redirects
+    a program, never lets it escape: everything is still resolved under
+    the recorded path and checked against the program's identity. A
+    preopen record whose descriptor no longer names its path (closed or
+    replaced through a native call the record does not see) is dropped
+    at its next use.
 6. Preopens are opened at the first WASI call. A program whose first
    kernel entry is a native call that opens a descriptor would find its
    preopens past 3, where wasi-libc stops looking; Rust's `_start` asks
