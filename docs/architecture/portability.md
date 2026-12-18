@@ -1531,9 +1531,12 @@ services is WA2b (the list at the end).
   `wasm.yml`) builds every program in `user/` for the target table's
   `wasm32` row and checks each module in Node: it imports only
   `lazyos.syscall` and exports `_start` and its memory. The gate is
-  `lazyos-sys`'s `raw/wasm32.rs`, frozen as the `cpu wasm32` lines of
-  `syscalls.abi` (the number and six argument words as 64-bit parameters,
-  the result as the return value) and held to them by `abi_convention.rs`;
+  `lazyos-sys`'s `raw/wasm32.rs` (the number and six argument words as
+  64-bit parameters, the result as the return value). Its `cpu wasm32`
+  lines are not in `syscalls.abi` yet: they are frozen in WA2b with the
+  kernel's `syscall` export, once both halves exist, and until then
+  `abi_convention.rs` checks that the table has none and holds
+  `raw/wasm32.rs` to that shape;
   `page/wasm32.rs` is the kernel's 4 KiB unit. `user::entry!`'s one arm
   serves wasm32, `user::arch` has a wasm32 backend (the kernel's clock
   for `cycles`, `unreachable` for the faults, nothing privileged), and

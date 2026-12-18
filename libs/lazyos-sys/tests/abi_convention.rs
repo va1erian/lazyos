@@ -147,23 +147,25 @@ fn the_x86_64_gate_in_raw_rs_follows_the_frozen_registers() {
     }
 }
 
+/// wasm32's convention is pending until stage WA2b: its lines are frozen
+/// with the kernel's `syscall` export, once both halves exist. Until then
+/// the table has none, and `raw/wasm32.rs` keeps the shape they will
+/// freeze (the number and six argument words as 64-bit parameters, the
+/// result as an i64 return).
 #[test]
-fn the_wasm32_gate_in_raw_rs_follows_the_frozen_convention() {
+fn the_wasm32_gate_is_pending_until_wa2b() {
     let table = frozen();
-    assert_eq!(fact(&table, "wasm32", "trap"), ["call", "lazyos.syscall"]);
-    assert_eq!(fact(&table, "wasm32", "number"), ["param0"]);
-    let args: Vec<String> = (1..=6).map(|n| format!("param{n}")).collect();
-    assert_eq!(fact(&table, "wasm32", "args"), args);
-    assert_eq!(fact(&table, "wasm32", "result"), ["return"]);
-    assert_eq!(fact(&table, "wasm32", "clobbers"), ["none"]);
+    assert!(
+        !table.keys().any(|(cpu, _)| cpu == "wasm32"),
+        "cpu wasm32 lines are frozen: hold raw/wasm32.rs and the kernel's \
+         `syscall` export to them here, replacing this pending check (WA2b)"
+    );
     let file = read("src/raw/wasm32.rs");
     assert!(
         file.contains("#[link(wasm_import_module = \"lazyos\")]")
             && file.contains("#[link_name = \"syscall\"]"),
         "raw/wasm32.rs does not import lazyos.syscall"
     );
-    // The import's parameters: the number, then the six argument words, all
-    // 64-bit, and a 64-bit result.
     assert!(
         file.contains(
             "fn lazyos_syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64;"

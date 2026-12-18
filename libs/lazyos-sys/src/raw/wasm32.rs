@@ -1,7 +1,8 @@
 //! The WebAssembly gate: a call of the program module's `lazyos.syscall`
-//! import, which the kernel instance on the task's Worker exports (the
-//! `cpu wasm32` lines of `abi/syscalls.abi`; docs/arch-abstraction-plan.md
-//! 5.2). The number and six argument words are the call's parameters, the
+//! import, which the kernel instance on the task's Worker exports
+//! (docs/arch-abstraction-plan.md 5.2). The convention is not frozen yet:
+//! its `cpu wasm32` lines join `abi/syscalls.abi` in stage WA2b, with the
+//! kernel's `syscall` export. The number and six argument words are the call's parameters, the
 //! result its return value (a value, or a negative errno); nothing else is
 //! touched, since a WebAssembly call has no registers to clobber.
 

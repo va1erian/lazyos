@@ -18,25 +18,14 @@
 #   cpu <arch> result <register>        holds the result (a value or -errno)
 #   cpu <arch> clobbers <registers...>  not preserved; every other register is
 #
-# WebAssembly has no registers or trap instruction: a program calls its
-# `lazyos.syscall` import, the number and arguments are the call's
-# parameters (param0 to param6, 64-bit each) and the result its return
-# value.
-#
 # A CPU's lines are frozen like the numbers: never edited or deleted, a new
 # CPU adds its own. tests/abi_convention.rs holds them to the kernel's stub
-# and to `raw.rs` (wasm32's to `raw/wasm32.rs` only: the kernel's half, its
-# `syscall` export, comes with stage WA2b).
+# and to `raw.rs`.
 cpu x86_64 trap int 0x80
 cpu x86_64 number rax
 cpu x86_64 args rdi rsi rdx r10 r8 r9
 cpu x86_64 result rax
 cpu x86_64 clobbers rcx r11
-cpu wasm32 trap call lazyos.syscall
-cpu wasm32 number param0
-cpu wasm32 args param1 param2 param3 param4 param5 param6
-cpu wasm32 result return
-cpu wasm32 clobbers none
 device 0 LIST since 1
 device 1 CLAIM since 1
 device 2 MAP_BAR since 1
