@@ -50,6 +50,7 @@ pub(crate) fn indices(
     let count = section.u32()?;
     put_u32(count, out);
     for _ in 0..count {
+        moves.step();
         match id {
             4 => table(section, moves, out)?,
             6 => global(section, moves, out)?,

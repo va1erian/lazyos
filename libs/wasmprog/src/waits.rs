@@ -201,16 +201,14 @@ fn shape<'a>(bytes: &'a [u8], moves: &mut Moves) -> Result<Shape<'a>, &'static s
 /// a WASI program: `None` when it has none (it runs as it is). `pace` is
 /// called every few thousand steps. `admit(bytes)` is asked whether the
 /// rewrite may hold `bytes` more: before it counts the sites (one
-/// instruction's copy at a time, twice the module at most), then for the
-/// output's [`bound`] (refused: an error, nothing written).
+/// instruction's copy at a time, twice the code section at most), then for
+/// the output's [`bound`] (refused: an error, nothing written). A module
+/// with no code asks nothing.
 pub fn route(
     bytes: &[u8],
     pace: fn(),
     mut admit: impl FnMut(usize) -> bool,
 ) -> Result<Option<Routed>, &'static str> {
-    if !admit(bytes.len().saturating_mul(2)) {
-        return Err(NO_MEMORY);
-    }
     let mut moves = Moves {
         imported: 0,
         functions: 0,
@@ -234,10 +232,15 @@ pub fn route(
     moves.imported = shape.imported;
     moves.functions = functions;
     moves.types = shape.types;
-    let sites = match shape.code {
-        Some(body) => bodies(body, None, 0, &mut moves)?,
-        None => 0,
+    let Some(code) = shape.code else {
+        return Ok(None);
     };
+    // The count holds one instruction's copy at a time, no larger than its
+    // body (copied as it is), and the room for its length.
+    if !admit(code.len().saturating_add(5).saturating_mul(2)) {
+        return Err(NO_MEMORY);
+    }
+    let sites = bodies(code, None, 0, &mut moves)?;
     if sites == 0 {
         return Ok(None);
     }

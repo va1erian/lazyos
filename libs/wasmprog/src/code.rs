@@ -227,14 +227,15 @@ pub fn instruction(
             copy_u32(code, out)?;
         }
         0x1c => {
-            let count = copy_u32(code, out)?;
-            for _ in 0..count {
-                let ty = code.byte()?;
-                if !VALTYPES.contains(&ty) {
-                    return Err("a select of a type the routing does not know");
-                }
-                out.push(ty);
+            // A typed `select` names exactly one type.
+            if copy_u32(code, out)? != 1 {
+                return Err("a select of other than one type");
             }
+            let ty = code.byte()?;
+            if !VALTYPES.contains(&ty) {
+                return Err("a select of a type the routing does not know");
+            }
+            out.push(ty);
         }
         0x28..=0x3e => {
             copy_memarg(code, out)?;

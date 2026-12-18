@@ -326,9 +326,9 @@ fn moved_indices_stay_in_the_bound_asked_for() {
     })
     .expect("routes")
     .expect("has a notify");
-    // Asked before counting (twice the module), then for the output.
+    // Asked before counting (twice the code section), then for the output.
     assert_eq!(asked.len(), 2);
-    assert_eq!(asked[0], module.len() * 2);
+    assert!(asked[0] < module.len());
     // Every entry grew by a byte: the output is near twice the module,
     // and its buffer was never grown past what was asked.
     assert!(routed.bytes.len() > module.len() + 49_000);
@@ -356,4 +356,28 @@ fn many_custom_sections_are_paced() {
     assert!(routed.bytes.len() > 150_000);
     // Two scans of 50,000 sections at least: twelve paces.
     assert!(PACED.load(Ordering::Relaxed) >= 12);
+}
+
+#[test]
+fn exports_and_typed_selects_are_paced_or_refused() {
+    use core::sync::atomic::{AtomicU32, Ordering};
+    static PACED: AtomicU32 = AtomicU32::new(0);
+    let mut module = one_body(&[0x0b]);
+    let mut exports = Vec::new();
+    put_u32(100_000, &mut exports);
+    for _ in 0..100_000 {
+        exports.extend([0, 0, 0]);
+    }
+    section(7, &exports, &mut module);
+    route_all(&module, || {
+        PACED.fetch_add(1, Ordering::Relaxed);
+    })
+    .expect("routes")
+    .expect("has a notify");
+    assert!(PACED.load(Ordering::Relaxed) >= 12);
+    // A typed select of anything but one type is not WebAssembly.
+    let two = one_body(&[0x41, 0, 0x41, 0, 0x41, 0, 0x1c, 2, 0x7f, 0x7f, 0x1a, 0x0b]);
+    assert!(route_all(&two, NOP).is_err());
+    let one = one_body(&[0x41, 0, 0x41, 0, 0x41, 0, 0x1c, 1, 0x7f, 0x1a, 0x0b]);
+    assert!(route_all(&one, NOP).is_ok());
 }
