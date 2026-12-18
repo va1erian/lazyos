@@ -75,6 +75,9 @@ fn spawn_linux_in<I: Image + ?Sized>(
 ) -> Result<usize, &'static str> {
     let aspace = mem::new_user_table().ok_or("out of memory")?;
     let guard = mem::UserTableGuard::new(aspace);
+    // A WASI program has no start stack: it asks for its blocks (WA4a).
+    #[cfg(target_arch = "wasm32")]
+    let blocks = (argv.to_vec(), envp.to_vec());
     let argv = user_process::linux::nul_terminated(argv);
     let envp = user_process::linux::nul_terminated(envp);
     // A kernel-started program is root; a supervised child's auxiliary
@@ -141,6 +144,9 @@ fn spawn_linux_in<I: Image + ?Sized>(
         input: VecDeque::new(),
         guard: guard::State::new(),
     });
+    // Before the task can run: it reads them in its first calls.
+    #[cfg(target_arch = "wasm32")]
+    user_process::set_task_blocks(index, &blocks.0, &blocks.1);
     super::runq::sync(&tasks, index);
     // A CPU with nothing to do may start it now (S8.3c).
     super::kick::place(&tasks, index);

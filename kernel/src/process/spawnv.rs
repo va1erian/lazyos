@@ -15,12 +15,17 @@
 //! | 10..=14 | the credential block (`uid`, `gid`, `caps`, `label_id`, `session`), read for `AS`/`AS_LABELLED` |
 //! | 15, 16 | `label_ptr`, `label_len`, read for `AS_LABELLED` |
 //! | 17, 18, 19 | only with [`personality::STDIO`]: the caller's descriptors that become the child's 0, 1 and 2 ([`STDIO_TERMINAL`] keeps the terminal) |
+//! | 20, 21, 22 | only with [`personality::PREOPENS`]: `preopens_ptr`, `preopens_len`, `preopens_count`, the WASI child's directories ([`super::preopens`]) |
 //!
 //! Without [`personality::STDIO`] a child starts on the terminal, as always.
 //! With it, the block is [`REQ_WORDS_STDIO`] words and the child gets exactly
 //! those three descriptors of the caller (shared like `dup`), nothing else: an
 //! IDE keeps the pipes of a program it runs under a `dev:` label (issue
 //! #529). A descriptor that is out of range or closed is `-EBADF`.
+//! [`personality::PREOPENS`] makes the block [`REQ_WORDS_FULL`] words
+//! (17-19 are read, and used only with `STDIO`); it is only for a Linux
+//! child on WebAssembly, whose `std` personality is WASI (stage WA4a), and
+//! `-EINVAL` anywhere else.
 //!
 //! Everything is validated before anything is allocated or loaded: an
 //! overlong path is `-ENAMETOOLONG`; an overlong block or count `-E2BIG`; a
@@ -66,10 +71,17 @@ pub const ENVC_MAX: u64 = 64;
 pub const REQ_WORDS: usize = 17;
 /// Words in a request block with [`personality::STDIO`].
 pub const REQ_WORDS_STDIO: usize = 20;
+/// Words in a request block with [`personality::PREOPENS`].
+pub const REQ_WORDS_FULL: usize = 23;
 /// A stdio word that leaves the child's descriptor on the terminal.
 pub const STDIO_TERMINAL: u64 = u64::MAX;
 /// `EBADF`: a stdio word naming no open descriptor of the caller.
 pub const EBADF: i64 = 9;
+
+/// Whether a Linux-personality child finds its blocks on its start stack:
+/// not on WebAssembly, whose `std` personality is WASI (WA4a), where the
+/// child asks for them (`args_get`), so they are kept as a native child's.
+const LINUX_START_STACK: bool = !cfg!(target_arch = "wasm32");
 
 /// The `personality` word.
 pub mod personality {
@@ -79,6 +91,10 @@ pub mod personality {
     pub const LINUX: u64 = 1;
     /// Flag: the block carries the child's standard streams (words 17-19).
     pub const STDIO: u64 = 1 << 8;
+    /// Flag: the block carries a WASI child's preopens (words 20-22).
+    pub const PREOPENS: u64 = 1 << 9;
+    /// Every flag.
+    pub const FLAGS: u64 = STDIO | PREOPENS;
 }
 
 /// The `cred` word.
@@ -108,6 +124,8 @@ struct Request {
     /// The caller's descriptors for the child's 0, 1 and 2 (`None`: the
     /// terminal), when the request asked for them.
     stdio: Option<[Option<usize>; 3]>,
+    /// The WASI child's preopen block, validated (`super::preopens`).
+    preopens: Option<Vec<u8>>,
 }
 
 /// syscall 31: see the module docs.
@@ -138,17 +156,22 @@ fn spawnv(req_ptr: u64) -> Result<usize, u64> {
 
 /// Copy the request block out of user memory: [`REQ_WORDS`] words, or
 /// [`REQ_WORDS_STDIO`] when the personality word asks for stdio.
-fn read_words(req_ptr: u64) -> Result<[u64; REQ_WORDS_STDIO], u64> {
+fn read_words(req_ptr: u64) -> Result<Words, u64> {
     if req_ptr == 0 {
         return Err(syscall_error(EFAULT));
     }
-    let mut words = [STDIO_TERMINAL; REQ_WORDS_STDIO];
+    let mut words = [STDIO_TERMINAL; REQ_WORDS_FULL];
     read_into(req_ptr, &mut words[..REQ_WORDS])?;
-    if words[8] & personality::STDIO != 0 {
+    if words[8] & personality::PREOPENS != 0 {
         read_into(req_ptr, &mut words)?;
+    } else if words[8] & personality::STDIO != 0 {
+        read_into(req_ptr, &mut words[..REQ_WORDS_STDIO])?;
     }
     Ok(words)
 }
+
+/// A request block as read: unread words are [`STDIO_TERMINAL`].
+type Words = [u64; REQ_WORDS_FULL];
 
 /// Fill `words` from the user block at `ptr`.
 fn read_into(ptr: u64, words: &mut [u64]) -> Result<(), u64> {
@@ -160,12 +183,12 @@ fn read_into(ptr: u64, words: &mut [u64]) -> Result<(), u64> {
 
 /// The stdio words of a request: each a caller descriptor that is open, or
 /// [`STDIO_TERMINAL`]. `-EBADF` otherwise.
-fn read_stdio(words: &[u64; REQ_WORDS_STDIO]) -> Result<Option<[Option<usize>; 3]>, u64> {
+fn read_stdio(words: &Words) -> Result<Option<[Option<usize>; 3]>, u64> {
     if words[8] & personality::STDIO == 0 {
         return Ok(None);
     }
     let mut map = [None; 3];
-    for (slot, word) in map.iter_mut().zip(&words[REQ_WORDS..]) {
+    for (slot, word) in map.iter_mut().zip(&words[REQ_WORDS..REQ_WORDS_STDIO]) {
         if *word == STDIO_TERMINAL {
             continue;
         }
@@ -181,11 +204,11 @@ fn read_stdio(words: &[u64; REQ_WORDS_STDIO]) -> Result<Option<[Option<usize>; 3
 
 /// Validate the request words: every length and selector first (no copy, no
 /// allocation), then the strings themselves.
-fn read_request(words: &[u64; REQ_WORDS_STDIO]) -> Result<Request, u64> {
+fn read_request(words: &Words) -> Result<Request, u64> {
     let [path_ptr, path_len, argv_ptr, argv_len, argc, envp_ptr, envp_len, envc, personality, cred, ..] =
         *words;
     let fail = |code| Err(syscall_error(code));
-    let linux = match personality & !personality::STDIO {
+    let linux = match personality & !personality::FLAGS {
         personality::NATIVE => false,
         personality::LINUX => true,
         _ => return fail(EINVAL),
@@ -234,6 +257,7 @@ fn read_request(words: &[u64; REQ_WORDS_STDIO]) -> Result<Request, u64> {
     }
     let cred = read_cred_req(cred, words)?;
     let stdio = read_stdio(words)?;
+    let preopens = read_preopens(words, linux)?;
     Ok(Request {
         path,
         linux,
@@ -241,7 +265,28 @@ fn read_request(words: &[u64; REQ_WORDS_STDIO]) -> Result<Request, u64> {
         envp,
         cred,
         stdio,
+        preopens,
     })
+}
+
+/// The preopen words of a request: a block of absolute paths in normal
+/// form, for a WASI child only (a Linux child on WebAssembly).
+fn read_preopens(words: &Words, linux: bool) -> Result<Option<Vec<u8>>, u64> {
+    if words[8] & personality::PREOPENS == 0 {
+        return Ok(None);
+    }
+    let [ptr, len, count] = [words[20], words[21], words[22]];
+    if !linux || !cfg!(target_arch = "wasm32") {
+        return Err(syscall_error(EINVAL));
+    }
+    if count > super::preopens::COUNT_MAX || len > super::preopens::BLOCK_MAX {
+        return Err(syscall_error(E2BIG));
+    }
+    let block = copy_in(ptr, len)?;
+    if !super::preopens::valid(&block, count) {
+        return Err(syscall_error(EINVAL));
+    }
+    Ok(Some(block))
 }
 
 /// Copy `len` (already bounded) bytes of user memory.
@@ -273,7 +318,7 @@ fn entries(block: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 
 /// Read the credential half of the request.
-fn read_cred_req(mode: u64, words: &[u64; REQ_WORDS_STDIO]) -> Result<CredReq, u64> {
+fn read_cred_req(mode: u64, words: &Words) -> Result<CredReq, u64> {
     let cred = Cred::from_words([words[10], words[11], words[12], words[13], words[14]]);
     match mode {
         cred_mode::INHERIT => Ok(CredReq::Inherit),
@@ -377,11 +422,14 @@ fn start(request: &Request, elf: &VfsFile, stamp: Stamp) -> Result<usize, u64> {
         // in the gate), so the descriptors are still open.
         let _ = task::give_stdio(slot, map);
     }
-    if request.linux {
+    if request.linux && LINUX_START_STACK {
         // The start stack holds them; nothing for syscall 9 to keep.
         argstore::forget(slot);
     } else {
         argstore::set(slot, request.argv.clone(), request.envp.clone());
+    }
+    if let Some(block) = &request.preopens {
+        super::preopens::set(slot, block.clone());
     }
     Ok(slot)
 }

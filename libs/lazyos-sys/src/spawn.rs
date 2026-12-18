@@ -11,7 +11,10 @@ use crate::{nr, value};
 pub enum Personality {
     /// A native LazyOS program: it reads its arguments with syscall 9.
     Native,
-    /// A static Linux (musl) program: `argv`/`envp` arrive on its start stack.
+    /// A static Linux (musl) program: `argv`/`envp` arrive on its start
+    /// stack. On WebAssembly this is the `std` personality, WASI (stage
+    /// WA4a): a module built for `wasm32-wasip1-threads`, which asks for
+    /// its blocks (`args_get`) and reaches files through its preopens.
     Linux,
 }
 
@@ -47,10 +50,18 @@ pub const SPAWN_COUNT_MAX: usize = 64;
 const PERSONALITY_LINUX: u64 = 1;
 /// Flag in the `personality` word: words 17-19 carry the child's streams.
 const PERSONALITY_STDIO: u64 = 1 << 8;
+/// Flag in the `personality` word: words 20-22 carry a WASI child's
+/// preopens.
+const PERSONALITY_PREOPENS: u64 = 1 << 9;
 /// A stdio word that leaves the child's descriptor on the terminal.
 const STDIO_TERMINAL: u64 = u64::MAX;
-/// Words of a request with streams; one without stops at 17.
-pub const REQUEST_WORDS: usize = 20;
+/// Words of a request with preopens; one with streams only stops at 20,
+/// one without either at 17.
+pub const REQUEST_WORDS: usize = 23;
+/// Most preopens a WASI child gets, and the largest block of their paths
+/// (NULs included).
+pub const SPAWN_PREOPENS_MAX: usize = 8;
+pub const SPAWN_PREOPENS_BLOCK_MAX: usize = 1024;
 
 /// Each string followed by a NUL: the kernel's `argv`/`envp` block.
 pub fn block(items: &[&str]) -> Vec<u8> {
@@ -63,8 +74,9 @@ pub fn block(items: &[&str]) -> Vec<u8> {
 }
 
 /// The request block for `path` with the blocks of `argv` (`argv_count`
-/// strings) and `envp`. Every pointer in it borrows from the arguments, so
-/// it is only meaningful while they live.
+/// strings), `envp` and, for a WASI child, its preopens (absolute paths in
+/// normal form; empty: none). Every pointer in it borrows from the
+/// arguments, so it is only meaningful while they live.
 pub fn request(
     path: &str,
     (argv, argv_count): (&[u8], usize),
@@ -72,6 +84,7 @@ pub fn request(
     personality: Personality,
     cred: SpawnCred<'_>,
     stdio: Option<Stdio>,
+    (preopens, preopens_count): (&[u8], usize),
 ) -> [u64; REQUEST_WORDS] {
     let (mode, words, label) = match cred {
         SpawnCred::Inherit => (0, [0; 5], ""),
@@ -90,6 +103,9 @@ pub fn request(
         }
         None => [0; 3],
     };
+    if preopens_count > 0 {
+        kind |= PERSONALITY_PREOPENS;
+    }
     [
         path.as_ptr() as u64,
         path.len() as u64,
@@ -111,6 +127,9 @@ pub fn request(
         streams[0],
         streams[1],
         streams[2],
+        preopens.as_ptr() as u64,
+        preopens.len() as u64,
+        preopens_count as u64,
     ]
 }
 
@@ -128,8 +147,26 @@ pub fn spawnv_stdio(
     cred: SpawnCred<'_>,
     stdio: Option<Stdio>,
 ) -> Result<u64, i64> {
+    spawnv_preopens(path, argv, envp, personality, cred, stdio, &[])
+}
+
+/// [`spawnv_stdio`] for a WASI child (a [`Personality::Linux`] one on
+/// WebAssembly) that starts with the directories `preopens` (absolute
+/// paths in normal form, at most [`SPAWN_PREOPENS_MAX`]): opened as the
+/// child, with its own identity, at its first call. Anywhere else a
+/// preopen is `-EINVAL`.
+pub fn spawnv_preopens(
+    path: &str,
+    argv: &[&str],
+    envp: &[&str],
+    personality: Personality,
+    cred: SpawnCred<'_>,
+    stdio: Option<Stdio>,
+    preopens: &[&str],
+) -> Result<u64, i64> {
     let argv_block = block(argv);
     let envp_block = block(envp);
+    let preopen_block = block(preopens);
     let request = request(
         path,
         (&argv_block, argv.len()),
@@ -137,6 +174,7 @@ pub fn spawnv_stdio(
         personality,
         cred,
         stdio,
+        (&preopen_block, preopens.len()),
     );
     // SAFETY: the kernel reads the request and the path, blocks and label it
     // points at; all of them live on this frame until the call returns.
@@ -174,6 +212,7 @@ mod tests {
             Personality::Native,
             SpawnCred::Inherit,
             None,
+            (&[], 0),
         );
         assert_eq!(words[1], 13);
         assert_eq!((words[3], words[4]), (argv.len() as u64, 2));
@@ -193,12 +232,13 @@ mod tests {
             Personality::Linux,
             SpawnCred::AsLabelled(cred, "dev:demo"),
             Some([Some(4), None, Some(2)]),
+            (&[], 0),
         );
         assert_eq!(words[8], PERSONALITY_LINUX | PERSONALITY_STDIO);
         assert_eq!(words[9], 2);
         assert_eq!(&words[10..15], &cred.to_words());
         assert_eq!(words[16], 8);
-        assert_eq!(&words[17..], &[4, STDIO_TERMINAL, 2]);
+        assert_eq!(&words[17..20], &[4, STDIO_TERMINAL, 2]);
     }
 
     #[test]
@@ -211,8 +251,26 @@ mod tests {
             Personality::Native,
             SpawnCred::As(cred),
             None,
+            (&[], 0),
         );
         assert_eq!((words[9], words[16]), (1, 0));
         assert_eq!(&words[10..15], &cred.to_words());
+    }
+
+    #[test]
+    fn a_wasi_request_carries_its_preopens() {
+        let preopens = block(&["/tmp", "/home/user"]);
+        let words = request(
+            "p",
+            (&[], 0),
+            (&[], 0),
+            Personality::Linux,
+            SpawnCred::Inherit,
+            None,
+            (&preopens, 2),
+        );
+        assert_eq!(words[8], PERSONALITY_LINUX | PERSONALITY_PREOPENS);
+        assert_eq!(words[20], preopens.as_ptr() as u64);
+        assert_eq!((words[21], words[22]), (preopens.len() as u64, 2));
     }
 }

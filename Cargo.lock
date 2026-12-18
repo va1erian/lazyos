@@ -910,6 +910,7 @@ dependencies = [
  "uart_16550",
  "usbpolicy",
  "virtio",
+ "wasiabi",
  "wasmprog",
  "x86_64",
  "xmas-elf",

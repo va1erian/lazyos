@@ -115,3 +115,15 @@ pub const PREOPENTYPE_DIR: u8 = 0;
 /// advisory here (as in current runtimes); what a program may do is decided
 /// by the kernel's own checks on each call.
 pub const RIGHTS_ALL: u64 = (1 << 30) - 1;
+
+/// The rights a program's libc looks at.
+pub mod rights {
+    /// `fd_read`: the descriptor may be read (`path_open` asks for it).
+    pub const FD_READ: u64 = 1 << 1;
+    /// `fd_seek`: absent on a stream (`isatty` looks for its absence).
+    pub const FD_SEEK: u64 = 1 << 2;
+    /// `fd_tell`: absent on a stream.
+    pub const FD_TELL: u64 = 1 << 5;
+    /// `fd_write`: the descriptor may be written.
+    pub const FD_WRITE: u64 = 1 << 6;
+}

@@ -23,6 +23,7 @@ use crate::mem::{PhysAddr, UserAddr};
 use crate::platform::host;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use wasmprog::Program;
 
 /// The frame a program page reports: one past the kernel's memory, so a
 /// caller that took it for a frame of the kernel's memory and reached
@@ -30,11 +31,17 @@ use alloc::vec::Vec;
 /// Only the copy seams below touch program pages.
 const PROGRAM_FRAME: PhysAddr = PhysAddr::new(super::super::layout::MEMORY_BYTES);
 
-/// Make `space`, fresh and empty, the memory of the program `module` runs,
-/// whose first `charged` bytes (its initial pages) the loader charged;
-/// false when it is not a live, empty space.
-pub fn attach(space: AddressSpace, module: Arc<Vec<u8>>, charged: u64) -> bool {
-    SPACES.lock().set_module(space, module, charged)
+/// Make `space`, fresh and empty, the memory of the program `module` runs
+/// (the loader found it to be `program`), whose first `charged` bytes (its
+/// initial pages) the loader charged; false when it is not a live, empty
+/// space.
+pub fn attach(space: AddressSpace, module: Arc<Vec<u8>>, program: Program, charged: u64) -> bool {
+    SPACES.lock().set_module(space, module, program, charged)
+}
+
+/// The contract program `space`'s module passed, while the space lives.
+pub fn kind(space: AddressSpace) -> Option<wasmprog::Kind> {
+    SPACES.lock().program(space).map(|program| program.kind)
 }
 
 /// The module of the program whose memory `space` is.
@@ -43,8 +50,9 @@ pub fn module(space: AddressSpace) -> Option<Arc<Vec<u8>>> {
     SPACES.lock().module(space).cloned()
 }
 
-/// The module to run on `space`, for the first task that runs it only.
-pub fn start(space: AddressSpace) -> Option<Arc<Vec<u8>>> {
+/// The module to run on `space`, and what the loader found it to be, for
+/// the first task that runs it only.
+pub fn start(space: AddressSpace) -> Option<(Arc<Vec<u8>>, Program)> {
     SPACES.lock().start(space)
 }
 

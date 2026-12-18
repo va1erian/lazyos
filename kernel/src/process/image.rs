@@ -80,8 +80,10 @@ const MAX_PROGRAM_PAGES: u32 = 16_384;
 
 /// Load the WebAssembly program `image` into `aspace` (seam S9 on wasm32,
 /// stage WA2b): read the module whole, check it against the program
-/// contract (`wasmprog`: it imports only `lazyos.syscall`, exports `_start`
-/// and its memory, declares that memory's maximum), and make `aspace` the
+/// contract `want` names (`wasmprog`: a native program imports only
+/// `lazyos.syscall` and defines its memory; a WASI program, WA4a, imports
+/// its shared memory and the preview 1 functions; both export `_start` and
+/// that memory and declare its maximum), and make `aspace` the
 /// program's memory, run from those bytes, which the host compiles on the
 /// task's Worker. Returns where the heap's break starts: the end of the
 /// memory's initial size. Nothing of the module runs here.
@@ -95,6 +97,7 @@ pub(crate) fn load_module<I: Image + ?Sized>(
     aspace: AddressSpace,
     image: &I,
     uid: u32,
+    want: wasmprog::Kind,
 ) -> Result<u64, &'static str> {
     let len = usize::try_from(image.len())
         .ok()
@@ -119,10 +122,21 @@ pub(crate) fn load_module<I: Image + ?Sized>(
     // Up to 32 MiB scanned inside the spawn call: paced like any long loop
     // with interrupts off.
     let program = wasmprog::validate_paced(&bytes, limits, crate::latency::window::poll_point)?;
+    // The personality the spawn asked for is the one the module was built
+    // for: a native start of a WASI module (or the reverse) would bind
+    // imports the program never asked for.
+    if program.kind != want {
+        return Err("the module is not a program of the personality it was started under");
+    }
     let charge = program.initial_bytes().saturating_add(len as u64);
     crate::quota::charge_space(uid, aspace, charge).map_err(|_| super::loader::OUT_OF_MEMORY)?;
     // `Arc::new` moves the bytes in (a small header, no second copy).
-    if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes), program.initial_bytes()) {
+    if !crate::arch::aspace::attach_program(
+        aspace,
+        Arc::new(bytes),
+        program,
+        program.initial_bytes(),
+    ) {
         crate::quota::release_space(uid, aspace, charge);
         return Err("the program's address space is not fresh");
     }

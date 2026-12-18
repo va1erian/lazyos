@@ -4,6 +4,15 @@
 // it only through the `user_*` imports below, on this Worker. Every offset
 // and length from the kernel is checked against the memory as it is now (a
 // grow detaches the old buffer, so views are made per call).
+//
+// Two kinds of program (`libs/wasmprog`): a native one defines its memory
+// and imports `lazyos.syscall` only; a WASI one (stage WA4a) imports a
+// shared memory, made here with the limits the kernel read from it, and the
+// WASI preview 1 functions, each bound to the kernel's `wasi_<name>`
+// export. Every import is entered as the gate is: once this Worker holds
+// the CPU. Instantiation is program code (a WASI module's start function
+// runs then), so it happens in `start_program`, as the program, never in
+// `load_program`.
 
 import { Leave } from "./turn.mjs";
 
@@ -56,8 +65,47 @@ export function syncPages(pages, kernel, frames, count, offset, push) {
  * enters the kernel. Gives the `imports` and `live()`, whether a program's
  * frames are on this Worker's stack now.
  */
+/** The kernel export a WASI import is bound to, or null: the module the
+ * kernel checked imports nothing else (`libs/wasiabi`). */
+export function wasiExport(module, name) {
+  if (module === "wasi_snapshot_preview1") return `wasi_${name}`;
+  if (module === "wasi" && name === "thread-spawn") return "wasi_thread_spawn";
+  return null;
+}
+
+/**
+ * The import object of `module`: the gate and (WASI) the preview 1
+ * functions, each `gated` around the kernel's export, and the memory
+ * `shared`. An import the kernel does not export is left out, so the
+ * instance does not link.
+ */
+export function bindImports(module, exports, shared, gated) {
+  const imports = {};
+  const put = (from, name, value) => {
+    imports[from] ??= {};
+    imports[from][name] = value;
+  };
+  for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
+    if (kind === "memory" && from === "env" && name === "memory" && shared) {
+      put(from, name, shared);
+      continue;
+    }
+    if (kind !== "function") continue;
+    const target = from === "lazyos" && name === "syscall" ? "syscall" : wasiExport(from, name);
+    if (target !== null && typeof exports[target] === "function") {
+      put(from, name, gated(exports[target]));
+    }
+  }
+  return imports;
+}
+
 export function programImports(memory, kernel, note, enter) {
+  // The compiled module, until `drop_program`; its instance once it runs.
+  let compiled = null;
   let program = null;
+  // The program's memory: a WASI program's from `load_program` on, a
+  // native one's once it is instantiated.
+  let own = null;
   // The memory's size as the kernel's `sbrk` left it (or as it started):
   // a memory past it grew by the program's own `memory.grow`.
   let owned = 0;
@@ -69,53 +117,69 @@ export function programImports(memory, kernel, note, enter) {
   // return from `_start` does not wait for a CPU it already holds.
   let inCall = false;
   /** The program's memory bytes now, or null. */
-  const bytes = () => (program ? program.exports.memory.buffer : null);
+  const bytes = () => (own ? own.buffer : null);
+  /** `fn`, entered once this Worker holds the CPU. */
+  const gated = (fn) => (...args) => {
+    enter();
+    inCall = true;
+    const result = fn(...args);
+    inCall = false;
+    return result;
+  };
   /** Whether `[at, at + len)` is inside `buffer`. */
   const inside = (buffer, at, len) => buffer !== null && at + len <= buffer.byteLength;
 
   const imports = {
-    load_program(ptr, len) {
+    load_program(ptr, len, wasi, min, max) {
+      compiled = null;
       program = null;
+      own = null;
       // A copy: compiling from shared memory the kernel may reuse is unsafe.
       const code = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
       try {
-        const module = new WebAssembly.Module(code);
-        // The one import: the kernel instance's gate and nothing else of
-        // it, entered once this Worker holds the CPU.
-        const gate = kernel().exports.syscall;
-        program = new WebAssembly.Instance(module, {
-          lazyos: {
-            syscall(nr, a1, a2, a3, a4, a5, a6) {
-              enter();
-              inCall = true;
-              const result = gate(nr, a1, a2, a3, a4, a5, a6);
-              inCall = false;
-              return result;
-            },
-          },
-        });
-        owned = program.exports.memory.buffer.byteLength;
+        compiled = new WebAssembly.Module(code);
+        if (wasi !== 0) {
+          own = new WebAssembly.Memory({ initial: min >>> 0, maximum: max >>> 0, shared: true });
+          owned = own.buffer.byteLength;
+        }
         return 0;
       } catch (error) {
         if (passes(error)) throw error;
-        note(`wasm: the program did not instantiate: ${error}\n`);
+        compiled = null;
+        own = null;
+        note(`wasm: the program did not compile: ${error}\n`);
         return 1;
       }
     },
     start_program() {
-      if (!program) {
+      if (!compiled) {
         enter();
         return 1;
       }
       running = true;
       let ran;
+      let linked = false;
       try {
+        const imports = bindImports(compiled, kernel().exports, own, gated);
+        program = new WebAssembly.Instance(compiled, imports);
+        linked = true;
+        if (own === null) {
+          own = program.exports.memory;
+          owned = own.buffer.byteLength;
+        }
         program.exports._start();
         ran = 0;
       } catch (error) {
-        if (passes(error) || !trapped(error)) throw error;
-        note(`wasm: trap: ${String(error.message || error)}\n`);
-        ran = 2;
+        if (passes(error)) throw error;
+        if (!linked && (error instanceof WebAssembly.LinkError || error instanceof TypeError)) {
+          note(`wasm: the program did not instantiate: ${error}\n`);
+          ran = 1;
+        } else if (trapped(error)) {
+          note(`wasm: trap: ${String(error.message || error)}\n`);
+          ran = 2;
+        } else {
+          throw error;
+        }
       } finally {
         // Its frames are off the stack; the kernel still reads its memory
         // (the growth it made itself is charged) before `drop_program`.
@@ -130,10 +194,12 @@ export function programImports(memory, kernel, note, enter) {
     drop_program() {
       // However it ended: the memory goes now, and the Worker, recycled for
       // the next task (`workers.mjs`), cannot reach this program's memory.
+      compiled = null;
       program = null;
+      own = null;
       owned = 0;
     },
-    user_bytes: () => BigInt(program ? program.exports.memory.buffer.byteLength : 0),
+    user_bytes: () => BigInt(own ? own.buffer.byteLength : 0),
     user_read(dst, src, len) {
       const from = bytes();
       [src, len] = [src >>> 0, len >>> 0];
@@ -155,15 +221,15 @@ export function programImports(memory, kernel, note, enter) {
       return syncPages(new Int32Array(to, va, count * WORDS), memory.buffer, frames, count, offset, push !== 0);
     },
     user_grow(want) {
-      if (!program) return 1;
+      if (!own) return 1;
       const target = Number(BigInt.asUintN(64, want));
-      const have = program.exports.memory.buffer.byteLength;
+      const have = own.buffer.byteLength;
       // Grown by the program itself: the break cannot move over its bytes.
       if (have > owned) return 1;
       if (target <= have) return 0;
       try {
-        program.exports.memory.grow(Math.ceil((target - have) / 65536));
-        owned = program.exports.memory.buffer.byteLength;
+        own.grow(Math.ceil((target - have) / 65536));
+        owned = own.buffer.byteLength;
         return 0;
       } catch {
         // Past the module's declared maximum.

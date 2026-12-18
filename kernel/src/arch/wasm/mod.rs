@@ -36,6 +36,7 @@ pub mod time;
 pub mod timer;
 pub mod tls;
 pub mod trap;
+mod wasi;
 
 /// The tick rate the backend delivers (`time`): 100 Hz, as x86-64's.
 const TICK_HZ: u32 = 100;

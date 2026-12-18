@@ -10,6 +10,7 @@ use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
+use wasmprog::Program;
 
 /// One space's pages: page address to leaf.
 pub type Table = BTreeMap<u64, Leaf>;
@@ -99,6 +100,9 @@ struct Slot {
     generation: u64,
     table: Option<Table>,
     module: Option<Arc<Vec<u8>>>,
+    /// What the loader found the module to be (its contract and memory),
+    /// kept while the space lives: a WASI program's gate asks for it.
+    program: Option<Program>,
     /// Whether a task started the program: a space runs its program once
     /// (a second task on it, a thread, would run `_start` again on a fresh
     /// memory: refused until threads are, WA3).
@@ -132,6 +136,7 @@ impl Spaces {
                 generation: 0,
                 table: Some(Table::new()),
                 module: None,
+                program: None,
                 started: false,
                 charged: 0,
             });
@@ -150,6 +155,7 @@ impl Spaces {
                     generation: 0,
                     table: None,
                     module: None,
+                    program: None,
                     started: false,
                     charged: 0,
                 });
@@ -165,6 +171,7 @@ impl Spaces {
         slot.generation = generation;
         slot.table = Some(Table::new());
         slot.module = None;
+        slot.program = None;
         slot.started = false;
         slot.charged = 0;
         Some(AddressSpace(generation << 32 | id))
@@ -180,6 +187,7 @@ impl Spaces {
                 *table = None;
                 if let Some(slot) = space.slot().and_then(|index| self.slots.get_mut(index)) {
                     slot.module = None;
+                    slot.program = None;
                 }
                 true
             }
@@ -187,12 +195,19 @@ impl Spaces {
         }
     }
 
-    /// Make live `space` a program's memory, run from `module`, whose
-    /// first `charged` bytes the loader charged; false when the handle
+    /// Make live `space` a program's memory, run from `module` (which the
+    /// loader found to be `program`), whose first `charged` bytes the
+    /// loader charged; false when the handle
     /// names no live space other than the boot one, or the space has pages
     /// in its table or a module already (an `execve` gets a fresh space, so
     /// a second module is a caller's bug, refused).
-    pub fn set_module(&mut self, space: AddressSpace, module: Arc<Vec<u8>>, charged: u64) -> bool {
+    pub fn set_module(
+        &mut self,
+        space: AddressSpace,
+        module: Arc<Vec<u8>>,
+        program: Program,
+        charged: u64,
+    ) -> bool {
         if space == BOOT {
             return false;
         }
@@ -206,6 +221,7 @@ impl Spaces {
         match self.slots.get_mut(index) {
             Some(slot) if slot.module.is_none() && !slot.started => {
                 slot.module = Some(module);
+                slot.program = Some(program);
                 slot.charged = charged;
                 true
             }
@@ -216,11 +232,19 @@ impl Spaces {
     /// The module of the program whose memory live `space` is, the first
     /// time a task asks to run it; `None` after that. The space lets its
     /// bytes go: the host keeps its own copy once the program is loaded.
-    pub fn start(&mut self, space: AddressSpace) -> Option<Arc<Vec<u8>>> {
+    pub fn start(&mut self, space: AddressSpace) -> Option<(Arc<Vec<u8>>, Program)> {
         self.module(space)?;
         let slot = self.slots.get_mut(space.slot()?)?;
         slot.started = true;
-        slot.module.take()
+        Some((slot.module.take()?, slot.program?))
+    }
+
+    /// What the loader found live program `space`'s module to be.
+    pub fn program(&self, space: AddressSpace) -> Option<Program> {
+        if !self.is_program(space) {
+            return None;
+        }
+        self.slots.get(space.slot()?)?.program
     }
 
     /// Whether live `space` is a program's memory (its module may be gone

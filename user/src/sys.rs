@@ -18,8 +18,8 @@ pub use lazyos_sys::nr;
 pub use lazyos_sys::process::*;
 pub use lazyos_sys::random::*;
 pub use lazyos_sys::spawn::{
-    spawnv, spawnv_stdio, Personality, SpawnCred, Stdio, SPAWN_BLOCK_MAX, SPAWN_COUNT_MAX,
-    SPAWN_PATH_MAX,
+    spawnv, spawnv_preopens, spawnv_stdio, Personality, SpawnCred, Stdio, SPAWN_BLOCK_MAX,
+    SPAWN_COUNT_MAX, SPAWN_PATH_MAX,
 };
 pub use lazyos_sys::stats::*;
 pub use lazyos_sys::storage::*;

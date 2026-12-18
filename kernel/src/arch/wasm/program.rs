@@ -61,7 +61,7 @@ pub(super) fn start(slot: usize, generation: u32) -> ! {
     // A fork child or a thread finds no program to start: the space has
     // none, or its first task started it (forks and threads are not part
     // of WA2b).
-    let Some(module) = super::aspace::start_program(space) else {
+    let Some((module, program)) = super::aspace::start_program(space) else {
         crate::trace::fail!(
             Channel::Proc,
             "WASM",
@@ -74,17 +74,13 @@ pub(super) fn start(slot: usize, generation: u32) -> ! {
     slot_flag(slot).store(false, Ordering::SeqCst);
     // Where the host's way into the kernel finds the words it waits on.
     super::preempt::tell_host();
-    let loaded = host::load_program(&module);
+    let loaded = host::load_program(&module, program);
     // The host holds its own copy. Nothing on this stack may own memory
     // while the program runs: a program that ends inside a call never
     // returns here, and its Worker is ended without unwinding.
     drop(module);
     if !loaded {
-        crate::trace::fail!(
-            Channel::Proc,
-            "WASM",
-            "task={slot} module did not instantiate"
-        );
+        crate::trace::fail!(Channel::Proc, "WASM", "task={slot} module did not compile");
         end(REFUSED);
     }
     super::threads::set_program(slot, space);
@@ -160,6 +156,20 @@ fn slot_flag(slot: usize) -> &'static AtomicBool {
 /// that only has those bytes less of its kernel stack, freed with it.
 #[no_mangle]
 pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> u64 {
+    call(Gate::Native, nr, [a1, a2, a3, a4, a5, a6])
+}
+
+/// Which personality a call is of: the native gate (`syscall`), or a WASI
+/// function (`super::wasi`), whose `nr` is its index in `wasiabi::FUNCS`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Gate {
+    Native,
+    Wasi,
+}
+
+/// One call of a program into the kernel, by either gate: the same entry,
+/// frame, restart and return for both.
+pub(super) fn call(gate: Gate, nr: u64, args: [u64; 6]) -> u64 {
     // This Worker's task, from the host, which let the program in only
     // once the Worker holds the CPU (`preempt`, `enter.mjs`).
     let Some((slot, generation)) = host::self_task() else {
@@ -190,7 +200,7 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
     // only if this Worker gives the CPU away (`ipc::shared::copies`).
     let space = super::aspace::loaded();
     let base = top - FRAME_BYTES;
-    let mut ctx = UserContext::call(RESUME, nr, [a1, a2, a3, a4, a5, a6]);
+    let mut ctx = UserContext::call(RESUME, nr, args);
     let ret = loop {
         let frame = Frame {
             ctx,
@@ -205,7 +215,11 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
         super::trap::syscall::set_current(top);
         // SAFETY: the frame was written just above and stays live, at the
         // top of the task's own kernel stack, for the whole call.
-        super::gates::wasm_syscall_gate(unsafe { TrapFrame::saved(base) });
+        let saved = unsafe { TrapFrame::saved(base) };
+        match gate {
+            Gate::Native => super::gates::wasm_syscall_gate(saved),
+            Gate::Wasi => super::gates::wasm_wasi_gate(saved),
+        }
         // SAFETY: as above: the gate leaves the frame where it found it.
         let back = unsafe { frame_at(base).read() }.ctx;
         match back.pc() {

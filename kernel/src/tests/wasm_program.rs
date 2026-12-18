@@ -47,6 +47,12 @@ pub(super) const MODULE: [u8; 84] = [
 ];
 /// Where the module's heap starts: the end of its 17 initial pages.
 const INITIAL_BYTES: u64 = 17 * 65536;
+/// What the loader finds [`MODULE`] to be.
+const NATIVE: wasmprog::Program = wasmprog::Program {
+    kind: wasmprog::Kind::Native,
+    min_pages: 17,
+    max_pages: 16_384,
+};
 
 /// A fresh, empty space, or the case fails.
 pub(super) fn fresh() -> Result<AddressSpace, String> {
@@ -81,7 +87,8 @@ fn ensure(ok: bool, what: &str) -> Result<(), String> {
 fn loader_takes_a_program_module() -> Result<(), String> {
     let space = fresh()?;
     let before = crate::quota::usage(UID, crate::quota::Resource::UserMemory);
-    let heap = image::load_module(space, &MODULE[..], UID).map_err(String::from)?;
+    let heap = image::load_module(space, &MODULE[..], UID, wasmprog::Kind::Native)
+        .map_err(String::from)?;
     let charged = crate::quota::usage(UID, crate::quota::Resource::UserMemory) - before;
     ensure(
         charged == INITIAL_BYTES + MODULE.len() as u64,
@@ -95,7 +102,7 @@ fn loader_takes_a_program_module() -> Result<(), String> {
         aspace::program_module(space).is_some(),
         "the space lost its module",
     )?;
-    let again = image::load_module(space, &MODULE[..], UID);
+    let again = image::load_module(space, &MODULE[..], UID, wasmprog::Kind::Native);
     ensure(again.is_err(), "a second module loaded into one space")?;
     // The first task on the space starts its program; a second (a thread)
     // finds none.
@@ -108,7 +115,7 @@ fn loader_takes_a_program_module() -> Result<(), String> {
         "a space started its program twice",
     )?;
     ensure(
-        image::load_module(space, &MODULE[..], UID).is_err(),
+        image::load_module(space, &MODULE[..], UID, wasmprog::Kind::Native).is_err(),
         "a started space took another module",
     )?;
     release(space)?;
@@ -126,20 +133,20 @@ fn loader_refuses_hostile_bytes() -> Result<(), String> {
     // Every truncation: even the one ending before the code section lacks
     // `_start`'s body.
     for cut in 0..MODULE.len() {
-        if image::load_module(space, &MODULE[..cut], UID).is_ok() {
+        if image::load_module(space, &MODULE[..cut], UID, wasmprog::Kind::Native).is_ok() {
             return Err(alloc::format!("a module cut at {cut} loaded"));
         }
     }
     let mut renamed = MODULE;
     renamed[36] = b'X'; // `syscall` becomes `Xyscall`.
     ensure(
-        image::load_module(space, &renamed[..], UID).is_err(),
+        image::load_module(space, &renamed[..], UID, wasmprog::Kind::Native).is_err(),
         "a foreign import loaded",
     )?;
     let mut huge = MODULE;
     huge[56] = 0x02; // The maximum becomes 32768 pages, over the ceiling.
     ensure(
-        image::load_module(space, &huge[..], UID).is_err(),
+        image::load_module(space, &huge[..], UID, wasmprog::Kind::Native).is_err(),
         "a 2 GiB memory loaded",
     )?;
     ensure(
@@ -153,7 +160,7 @@ fn loader_refuses_hostile_bytes() -> Result<(), String> {
         let space = fresh()?;
         let mut bytes = MODULE;
         bytes[at] ^= 0xff;
-        let _ = image::load_module(space, &bytes[..], UID);
+        let _ = image::load_module(space, &bytes[..], UID, wasmprog::Kind::Native);
         release(space)?;
     }
     Ok(())
@@ -165,15 +172,15 @@ fn program_space_is_its_own() -> Result<(), String> {
     let space = fresh()?;
     let module = Arc::new(MODULE.to_vec());
     ensure(
-        aspace::attach_program(space, module.clone(), INITIAL_BYTES),
+        aspace::attach_program(space, module.clone(), NATIVE, INITIAL_BYTES),
         "attach refused",
     )?;
     ensure(
-        !aspace::attach_program(space, module.clone(), INITIAL_BYTES),
+        !aspace::attach_program(space, module.clone(), NATIVE, INITIAL_BYTES),
         "attached twice",
     )?;
     ensure(
-        !aspace::attach_program(aspace::loaded(), module, INITIAL_BYTES),
+        !aspace::attach_program(aspace::loaded(), module, NATIVE, INITIAL_BYTES),
         "the boot space took a module",
     )?;
     let prot = Prot {
@@ -216,7 +223,7 @@ fn program_space_soak() -> Result<(), String> {
     for round in 0..ROUNDS {
         let space = fresh()?;
         ensure(
-            aspace::attach_program(space, module.clone(), INITIAL_BYTES),
+            aspace::attach_program(space, module.clone(), NATIVE, INITIAL_BYTES),
             "attach refused",
         )?;
         // Hold a handful at a time, so slots are reused out of order.

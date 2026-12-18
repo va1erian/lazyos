@@ -89,6 +89,10 @@ mod w {
     pub const FILETYPE_REGULAR_FILE: Raw8 = Raw8(4);
     pub const FILETYPE_SOCKET_STREAM: Raw8 = Raw8(6);
     pub const RIGHTS_SOCK_ACCEPT: u64 = 1 << 29;
+    pub const RIGHTS_FD_READ: u64 = 1 << 1;
+    pub const RIGHTS_FD_SEEK: u64 = 1 << 2;
+    pub const RIGHTS_FD_TELL: u64 = 1 << 5;
+    pub const RIGHTS_FD_WRITE: u64 = 1 << 6;
 
     #[repr(C)]
     pub struct Fdstat {
@@ -259,6 +263,10 @@ fn flags_are_wasis() {
     );
     assert_eq!(filetype::SOCKET_STREAM, w::FILETYPE_SOCKET_STREAM.raw());
     assert_eq!(RIGHTS_ALL, (w::RIGHTS_SOCK_ACCEPT << 1) - 1);
+    assert_eq!(rights::FD_READ, w::RIGHTS_FD_READ);
+    assert_eq!(rights::FD_SEEK, w::RIGHTS_FD_SEEK);
+    assert_eq!(rights::FD_TELL, w::RIGHTS_FD_TELL);
+    assert_eq!(rights::FD_WRITE, w::RIGHTS_FD_WRITE);
 }
 
 #[test]

@@ -97,8 +97,12 @@ x86_64 = "0.15"
 # backend loads modules.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasmprog = { path = "../libs/wasmprog" }
+# The WASI preview 1 table (stage WA4a): the `std` personality on wasm32.
+wasiabi = { path = "../libs/wasiabi" }
 
 [build-dependencies]
+# The WASI exports the wasm32 link keeps (stage WA4a).
+wasiabi = { path = "../libs/wasiabi" }
 font-atlas = { path = "../font-atlas" }
 
 [[bin]]

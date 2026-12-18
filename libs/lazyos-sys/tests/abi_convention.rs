@@ -236,14 +236,20 @@ fn the_wasm32_kernel_export_reads_the_frozen_words() {
         .iter()
         .map(|word| params[param_index(word)].0.clone())
         .collect();
+    // The export hands its words, in the frozen order, to the gate both
+    // personalities share (the WASI exports enter it too, stage WA4a).
     let call = format!(
-        "UserContext::call(RESUME, {}, [{}])",
+        "call(Gate::Native, {}, [{}])",
         params[number].0,
         args.join(", ")
     );
     assert!(
         gate.contains(&call),
         "the export does not hand `{call}` to the gate"
+    );
+    assert!(
+        gate.contains("UserContext::call(RESUME, nr, args)"),
+        "the shared gate no longer frames the call's words as they came"
     );
     assert!(
         gate.contains("a6: u64) -> u64 {"),

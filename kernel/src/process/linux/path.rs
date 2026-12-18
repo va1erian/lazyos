@@ -376,7 +376,7 @@ fn confined_device_ok(path: &str, flags: u64) -> bool {
 /// Open a path through the ABI VFS (the copy-up overlay root and the shared
 /// `/tmp` ramfs), plus the synthetic device nodes and BusyBox applet aliases.
 /// Honours `O_CREAT`, `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`.
-fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
+pub(super) fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
     // A shared object looked up in a conventional library directory.
     // (Only to read: a create or write open of such a name is its own file.)
     let aliased = if flags & (O_ACCMODE | O_CREAT | O_TRUNC) == 0 {

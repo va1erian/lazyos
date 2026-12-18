@@ -159,6 +159,15 @@ pub(super) fn wasm_syscall_gate(frame: TrapFrame) {
     crate::sync::entry::leave(frame.user_mode());
 }
 
+/// A WASI call from user mode, by its frame (`wasi`, the exports a WASI
+/// program's preview 1 imports are bound to; stage WA4a).
+#[no_mangle]
+pub(super) fn wasm_wasi_gate(frame: TrapFrame) {
+    crate::sync::entry::enter(frame.user_mode(), frame.pc());
+    crate::process::linux::wasi::dispatch(&frame);
+    crate::sync::entry::leave(frame.user_mode());
+}
+
 /// A device interrupt on `line` (the page's doorbells, WA3).
 #[no_mangle]
 fn wasm_line(line: u8) {

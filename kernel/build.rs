@@ -366,7 +366,9 @@ fn emit_revision() {
 /// `__stack_pointer` at its task's kernel stack. Stage WA2b exports
 /// `syscall`, the gate a program module's one import (`lazyos.syscall`,
 /// the `cpu wasm32` lines of `libs/lazyos-sys/abi/syscalls.abi`) is bound
-/// to on the task's Worker (`arch::wasm::program`).
+/// to on the task's Worker (`arch::wasm::program`). Stage WA4a exports one
+/// `wasi_<name>` per WASI function (`libs/wasiabi`'s table, `-` spelled
+/// `_`), which a WASI program's imports are bound to (`arch::wasm::wasi`).
 fn wasm_link_args() {
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
         return;
@@ -383,5 +385,9 @@ fn wasm_link_args() {
         "-zstack-size=16777216",
     ] {
         println!("cargo:rustc-link-arg-bins={arg}");
+    }
+    for func in wasiabi::FUNCS {
+        let name = func.name.replace('-', "_");
+        println!("cargo:rustc-link-arg-bins=--export=wasi_{name}");
     }
 }

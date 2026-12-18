@@ -130,6 +130,7 @@ pub mod linux;
 pub mod loader;
 pub(crate) mod native;
 pub mod power;
+pub(crate) mod preopens;
 pub mod randsys;
 mod spawn;
 pub mod spawnv;
@@ -164,10 +165,21 @@ pub(crate) fn set_task_argv<A: AsRef<[u8]>>(slot: usize, argv: &[A]) {
     argstore::set(slot, argstore::block(argv), alloc::vec::Vec::new());
 }
 
+/// Record the `argv` and `envp` items (no NULs) of the task in `slot`: a
+/// program with no start stack reads them from here (a native one through
+/// syscall 9, a WASI one through `args_get` and `environ_get`, WA4a).
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn set_task_blocks<A: AsRef<[u8]>>(slot: usize, argv: &[A], envp: &[A]) {
+    argstore::set(slot, argstore::block(argv), argstore::block(envp));
+}
+
 /// Forget the argument blocks of the task in `slot`; the task table calls
 /// this when it frees the slot.
 pub(crate) fn forget_task_args(slot: usize) {
     argstore::forget(slot);
+    preopens::forget(slot);
+    #[cfg(target_arch = "wasm32")]
+    linux::wasi::forget_preopens(slot);
 }
 
 /// Test-harness view of how many task slots hold argument blocks.
@@ -394,7 +406,8 @@ pub fn load_image<I: image::Image + ?Sized>(
     // A WebAssembly program is a module on a memory of its own (WA2b): no
     // segments to map, and its stack is in that memory.
     #[cfg(target_arch = "wasm32")]
-    return image::load_module(table, image, uid).map(|heap| NativeStart { entry: 0, heap });
+    return image::load_module(table, image, uid, wasmprog::Kind::Native)
+        .map(|heap| NativeStart { entry: 0, heap });
     let loaded = load_segments(table, image, &layout::IMAGE_RESERVED, uid)?;
     map_range_kind(
         table,

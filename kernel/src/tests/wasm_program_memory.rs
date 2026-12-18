@@ -163,10 +163,10 @@ fn module_keeps_heap_reserve() -> Result<(), String> {
     }
     let reserved = !task::heap_keeps_reserve(BIG as usize);
     let (big, small) = (fresh()?, fresh()?);
-    let refused = image::load_module(big, &Unread(BIG), LOADER_UID);
-    let loaded = image::load_module(small, &MODULE[..], LOADER_UID);
+    let refused = image::load_module(big, &Unread(BIG), LOADER_UID, wasmprog::Kind::Native);
+    let loaded = image::load_module(small, &MODULE[..], LOADER_UID, wasmprog::Kind::Native);
     drop(held);
-    let read = image::load_module(big, &Unread(BIG), LOADER_UID);
+    let read = image::load_module(big, &Unread(BIG), LOADER_UID, wasmprog::Kind::Native);
     release(big)?;
     release(small)?;
     check!(reserved, "the heap never came down to its reserve");
