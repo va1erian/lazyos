@@ -334,3 +334,24 @@ pub fn pinned_spinner(spin: i64) -> Vec<u8> {
     body.word(COUNT).i64(0).op(&[0x52, 0x0d, 0x00, 0x0b]); // i64.ne, br_if 0, end
     body.module()
 }
+
+/// `_start` creates a 4 KiB buffer, writes `mine` in its first word, calls
+/// `CLOCK` until `ticks` pass, then writes `last` in its third word and
+/// calls `exit(0)` at once: that last write must reach the buffer.
+pub fn exiter(mine: i64, last: i64, ticks: i64) -> Vec<u8> {
+    let mut body = Body::default();
+    create(&mut body, 4096);
+    body.va().i64(mine).store(0);
+    body.i32(DEADLINE)
+        .call(CLOCK, &[])
+        .i64(ticks)
+        .op(&[0x7c])
+        .store(0); // i64.add
+    body.op(&[0x03, 0x40]); // loop
+    body.call(CLOCK, &[])
+        .word(DEADLINE)
+        .op(&[0x54, 0x0d, 0x00, 0x0b]); // i64.lt_u, br_if 0, end
+    body.va().i64(last).store(16);
+    body.exit(0);
+    body.module()
+}

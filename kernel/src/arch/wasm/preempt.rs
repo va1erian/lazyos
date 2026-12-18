@@ -242,6 +242,13 @@ pub extern "C" fn wasm_preempt() -> u64 {
         // It entered the kernel meanwhile, and takes the tick there.
         return 1;
     }
+    // It may have made a call between the look and the swap (the tag is
+    // the same across calls) and taken a copy in it: look again, holding
+    // the CPU now, and give it straight back if so.
+    if declines(user) {
+        USER.store(user, Ordering::SeqCst);
+        return wait_unless(held);
+    }
     take(user);
     super::time::until_overdue(GRACE_NS).max(1)
 }

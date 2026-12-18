@@ -31,6 +31,10 @@ pub const CASES: &[(&str, Test)] = &[
         "wasm_shared_buffer_refused_create_keeps_memory",
         refused_create_keeps_memory,
     ),
+    (
+        "wasm_shared_buffer_last_write_before_exit",
+        last_write_before_exit,
+    ),
 ];
 
 /// The writer's word and the reader's answer.
@@ -314,4 +318,40 @@ fn churn_varied_sizes() -> Result<(), String> {
 fn refused_create_keeps_memory() -> Result<(), String> {
     let most = shared::MAX_BUFFERS_PER_PROCESS as i64;
     run_flat("wasmshq", &modules::refused(most, 5)[..])
+}
+
+/// What the exiter writes just before `exit`.
+const LAST: i64 = 0x5eed_c0de_0003;
+
+/// A program's write just before it calls `exit` reaches the buffer, as
+/// on shared frames (the suite holds a handle, so the buffer outlives it).
+fn last_write_before_exit() -> Result<(), String> {
+    parent();
+    let before = held();
+    let child =
+        task::spawn_child("wasmshx", &modules::exiter(MINE, LAST, 50)[..]).map_err(String::from)?;
+    let mut object = None;
+    let seen = wait_for(2_000, || {
+        object = buffer_of(child);
+        object.is_some()
+    });
+    check!(seen, "the exiter never made its buffer");
+    let object = object.ok_or("no buffer")?;
+    let kept =
+        shared::harness::give(object, task::current()).map_err(|e| String::from(e.message()))?;
+    let status = reap(child, "exiter")?;
+    let last = shared::harness::word(object, 16);
+    shared::close(kept).map_err(|e| String::from(e.message()))?;
+    task::reclaim_pending();
+    check!(status == 0, "the exiter ended with {status}");
+    check!(
+        last == Some(LAST as u64),
+        "the buffer holds {last:x?} where the exiter wrote last"
+    );
+    let after = held();
+    check!(
+        after == before,
+        "buffers, mappings, copies: {before:?} became {after:?}"
+    );
+    Ok(())
 }
