@@ -12,7 +12,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::wasm_common::{parent, reap, KILLED, TRAPPED};
+use super::wasm_common::{parent, reap, reap_status, KILLED, TRAPPED};
 use super::wasm_modules::{module, sleb, CLOCK};
 use super::*;
 use crate::task::{self, signal, TaskState};
@@ -22,6 +22,10 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_preempt_taken_program_ends", taken_program_ends),
     ("wasm_preempt_soak", soak),
     ("wasm_preempt_pinned_program_waits", pinned_program_waits),
+    (
+        "wasm_preempt_uncompiled_program_refused",
+        uncompiled_program_refused,
+    ),
 ];
 
 /// Ticks the suite's task sleeps, one at a time, while the programs spin.
@@ -259,5 +263,30 @@ fn pinned_program_waits() -> Result<(), String> {
         "the timer stepped {steps} times in {elapsed_ms} ms of a spin it may not take"
     );
     crate::trace::test!("wasm_preempt_pinned_program_waits:INFO:steps={steps} ms={elapsed_ms}");
+    Ok(())
+}
+
+/// What a program that did not compile ends with (`arch::wasm::program`).
+const REFUSED: u64 = 128 + 31;
+
+/// A module the loader takes (its sections are in order) whose code the
+/// engine refuses: its compile happens in its own time, after the kernel
+/// put it in its code (`start_program`), and ends it refused, its Worker
+/// back to the CPU's baton and let go at the reap; the suite runs on.
+fn uncompiled_program_refused() -> Result<(), String> {
+    parent();
+    // `_start`'s body is the opcode 0xff, which no engine knows.
+    let module = module(&[1], &[alloc::vec![0xff]]);
+    let child = task::spawn_child("wasmbad", &module[..]).map_err(String::from)?;
+    let status = reap_status(child, "uncompiled program")?;
+    task::reclaim_pending();
+    check!(
+        status == REFUSED,
+        "an uncompiled program ended with {status}, not {REFUSED}"
+    );
+    check!(
+        !crate::arch::exec::worker_held(child),
+        "the reap left the refused program's Worker held"
+    );
     Ok(())
 }

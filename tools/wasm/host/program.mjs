@@ -10,9 +10,12 @@
 // shared memory, made here with the limits the kernel read from it, and the
 // WASI preview 1 functions, each bound to the kernel's `wasi_<name>`
 // export. Every import is entered as the gate is: once this Worker holds
-// the CPU. Instantiation is program code (a WASI module's start function
-// runs then), so it happens in `start_program`, as the program, never in
-// `load_program`.
+// the CPU. The compile and the instantiation happen in `start_program`,
+// after the kernel put the program in its code (`preempt::to_user`): the
+// compile of a large module is host work the deadline timer can take the
+// CPU across, as it can a program's own code, and instantiation is program
+// code (a WASI module's start function runs then). `load_program` only
+// copies the bytes (and makes a WASI program's memory), with the CPU held.
 
 import { Leave } from "./turn.mjs";
 
@@ -107,8 +110,9 @@ export function bindImports(module, exports, shared, gated) {
 }
 
 export function programImports(memory, kernel, note, enter) {
-  // The compiled module, until `drop_program`; its instance once it runs.
-  let compiled = null;
+  // The module's bytes from `load_program`, compiled in `start_program`,
+  // until `drop_program`; its instance once it runs.
+  let code = null;
   let program = null;
   // The program's memory: a WASI program's from `load_program` on, a
   // native one's once it is instantiated.
@@ -138,28 +142,27 @@ export function programImports(memory, kernel, note, enter) {
 
   const imports = {
     load_program(ptr, len, wasi, min, max) {
-      compiled = null;
+      code = null;
       program = null;
       own = null;
-      // A copy: compiling from shared memory the kernel may reuse is unsafe.
-      const code = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
+      // A copy: the kernel frees its bytes once this returns.
+      const bytes = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
       try {
-        compiled = new WebAssembly.Module(code);
         if (wasi !== 0) {
           own = new WebAssembly.Memory({ initial: min >>> 0, maximum: max >>> 0, shared: true });
           owned = own.buffer.byteLength;
         }
+        code = bytes;
         return 0;
       } catch (error) {
         if (passes(error)) throw error;
-        compiled = null;
         own = null;
-        note(`wasm: the program did not compile: ${error}\n`);
+        note(`wasm: the program's memory was refused: ${error}\n`);
         return 1;
       }
     },
     start_program() {
-      if (!compiled) {
+      if (!code) {
         enter();
         return 1;
       }
@@ -167,6 +170,10 @@ export function programImports(memory, kernel, note, enter) {
       let ran;
       let linked = false;
       try {
+        // Compiled here, in the program's time (the timer may take the
+        // CPU meanwhile), never in `load_program`'s (with the CPU held).
+        const compiled = new WebAssembly.Module(code);
+        code = null;
         const imports = bindImports(compiled, kernel().exports, own, gated);
         program = new WebAssembly.Instance(compiled, imports);
         linked = true;
@@ -178,7 +185,10 @@ export function programImports(memory, kernel, note, enter) {
         ran = 0;
       } catch (error) {
         if (passes(error)) throw error;
-        if (!linked && (error instanceof WebAssembly.LinkError || error instanceof TypeError)) {
+        if (!linked && error instanceof WebAssembly.CompileError) {
+          note(`wasm: the program did not compile: ${error}\n`);
+          ran = 1;
+        } else if (!linked && (error instanceof WebAssembly.LinkError || error instanceof TypeError)) {
           note(`wasm: the program did not instantiate: ${error}\n`);
           ran = 1;
         } else if (trapped(error)) {
@@ -201,7 +211,7 @@ export function programImports(memory, kernel, note, enter) {
     drop_program() {
       // However it ended: the memory goes now, and the Worker, recycled for
       // the next task (`workers.mjs`), cannot reach this program's memory.
-      compiled = null;
+      code = null;
       program = null;
       own = null;
       owned = 0;
