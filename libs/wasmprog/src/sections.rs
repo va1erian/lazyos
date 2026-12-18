@@ -44,7 +44,7 @@ pub(crate) fn indices(
 ) -> Result<(), &'static str> {
     if id == 8 {
         let start = section.u32()?;
-        put_u32(moves.func(start), out);
+        put_u32(moves.func(start)?, out);
         return done(section);
     }
     let count = section.u32()?;
@@ -139,7 +139,7 @@ fn export(
     let kind = section.byte()?;
     out.push(kind);
     let index = section.u32()?;
-    put_u32(if kind == 0 { moves.func(index) } else { index }, out);
+    put_u32(if kind == 0 { moves.func(index)? } else { index }, out);
     Ok(())
 }
 
@@ -176,11 +176,12 @@ fn element(
     let count = section.u32()?;
     put_u32(count, out);
     for _ in 0..count {
+        moves.step();
         if exprs {
             expr(section, out, moves)?;
         } else {
             let index = section.u32()?;
-            put_u32(moves.func(index), out);
+            put_u32(moves.func(index)?, out);
         }
     }
     Ok(())

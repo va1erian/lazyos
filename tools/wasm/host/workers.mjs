@@ -128,7 +128,9 @@ export function runKernel({
           threads += 1;
           const task = { slot: message.slot, frame: message.frame, generation: message.generation };
           // A thread of a program runs that program; any other task takes
-          // nothing (a share left by a thread that never started is gone).
+          // nothing (a thread that ended before it started had its share
+          // dropped by its "end", which the kernel posts for every reaped
+          // slot, hosted or not).
           const shared = shares.get(task.slot);
           shares.delete(task.slot);
           if (shared) task.shared = shared;

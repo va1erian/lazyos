@@ -41,16 +41,20 @@ impl Atomic {
     }
 }
 
-/// One wait site: the instruction and its static offset.
-pub type Site = (Atomic, u32);
-
 /// How indices move: function indices from `imported` on move up by
-/// `added`, and a site becomes a call of `helper(site)`.
+/// `added`, and a site becomes its offset and a call of `helper(kind)`.
 pub trait Map {
-    /// The new index of function `index`.
-    fn func(&self, index: u32) -> u32;
-    /// The helper function a site calls, or `None` while only counting.
-    fn helper(&mut self, site: Site) -> Option<u32>;
+    /// The new index of function `index`; an error for one the module
+    /// does not have.
+    fn func(&self, index: u32) -> Result<u32, &'static str>;
+    /// Whether type `index` is one of the module's.
+    fn ty(&self, index: u32) -> Result<(), &'static str>;
+    /// The helper function a site of `kind` calls, or `None` while only
+    /// counting.
+    fn helper(&mut self, kind: Atomic) -> Option<u32>;
+    /// One more step of work (an instruction, a branch target, an
+    /// index): the pace every few thousand.
+    fn step(&mut self);
 }
 
 /// Where a read instruction leaves the block structure.
@@ -109,8 +113,13 @@ fn copy_u32(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<u32, &'static st
 }
 
 /// A block type: empty, one value type, or a type index (a non-negative
-/// 33-bit signed number, whose one-byte forms are the value types).
-fn copy_block_type(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> {
+/// 33-bit signed number, whose one-byte forms are the value types), which
+/// must be one of the module's.
+fn copy_block_type(
+    code: &mut Reader<'_>,
+    out: &mut Vec<u8>,
+    map: &dyn Map,
+) -> Result<(), &'static str> {
     let first = *code
         .rest()
         .first()
@@ -121,7 +130,38 @@ fn copy_block_type(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'sta
     if (0x40..0x80).contains(&first) {
         return Err("a block of a type the routing does not know");
     }
-    copy_leb(code, MAX_LEB32, out)
+    let from = out.len();
+    copy_leb(code, MAX_LEB32, out)?;
+    map.ty(s33_index(&out[from..])?)
+}
+
+/// The type index a block type's LEB128 bytes name (non-negative, so the
+/// last byte's sign bit is clear).
+fn s33_index(bytes: &[u8]) -> Result<u32, &'static str> {
+    let mut value = 0u64;
+    for (at, byte) in bytes.iter().enumerate() {
+        value |= u64::from(byte & 0x7f) << (7 * at);
+    }
+    let last = bytes.last().copied().unwrap_or(0);
+    if last & 0x40 != 0 {
+        return Err("a block of a negative type index");
+    }
+    u32::try_from(value).map_err(|_| "a block type index past 32 bits")
+}
+
+/// Write `value` as signed LEB128 (an `i32.const` immediate).
+fn put_i32(value: i32, out: &mut Vec<u8>) {
+    let mut value = i64::from(value);
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        let done = (value == 0 && byte & 0x40 == 0) || (value == -1 && byte & 0x40 != 0);
+        if done {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
 }
 
 /// A memory argument: its alignment (with the memory-index flag) and
@@ -163,7 +203,7 @@ pub fn instruction(
     }
     match op {
         0x02..=0x04 => {
-            copy_block_type(code, out)?;
+            copy_block_type(code, out, map)?;
             return Ok(Flow::Open);
         }
         0x0b => return Ok(Flow::End),
@@ -175,14 +215,15 @@ pub fn instruction(
             let targets = copy_u32(code, out)?;
             for _ in 0..=targets {
                 copy_u32(code, out)?;
+                map.step();
             }
         }
         0x10 | 0x12 | 0xd2 => {
             let index = code.u32()?;
-            put_u32(map.func(index), out);
+            put_u32(map.func(index)?, out);
         }
         0x11 | 0x13 => {
-            copy_u32(code, out)?;
+            map.ty(copy_u32(code, out)?)?;
             copy_u32(code, out)?;
         }
         0x1c => {
@@ -235,9 +276,13 @@ fn atomic(
         if align != natural {
             return Err("a wait or notify that is not naturally aligned");
         }
-        *sites += 1;
-        match map.helper((kind, offset)) {
+        *sites = sites.checked_add(1).ok_or("too many waits")?;
+        match map.helper(kind) {
             Some(helper) => {
+                // The offset, as the helper's last argument (its bits:
+                // the helper takes it as unsigned).
+                out.push(0x41);
+                put_i32(offset as i32, out);
                 out.push(0x10);
                 put_u32(helper, out);
             }

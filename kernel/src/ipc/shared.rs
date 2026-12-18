@@ -204,13 +204,13 @@ fn over_limits(registry: &mut Registry, slot: usize, size: u64) -> Result<(), Er
 /// frames when the last reference (another task's handle, or an in-flight
 /// message) goes away.
 pub fn close(handle: u64) -> Result<(), Error> {
-    close_for(task::current(), handle, true)
+    close_for(task::current(), handle, true, None)
 }
 
 /// [`close`] for a DMA buffer the device was never told about (a failed
 /// `dma_alloc`): dropping the last reference then needs no device quiesce.
 pub fn close_unseen(handle: u64) -> Result<(), Error> {
-    close_impl(task::current(), handle, true, false)
+    close_impl(task::current(), handle, true, false, None)
 }
 
 /// [`close`] for a handle in `slot`'s table.
@@ -220,18 +220,32 @@ pub fn close_unseen(handle: u64) -> Result<(), Error> {
 /// `CLONE_VM` sibling): the mapping stays installed, and [`teardown_task`]
 /// removes it (without releasing any frame reference a second time -- this
 /// call already released the handle's own reference) once the last sharer
-/// goes.
-fn close_for(slot: usize, handle: u64, unmap: bool) -> Result<(), Error> {
-    close_impl(slot, handle, unmap, true)
+/// goes. `table` is the slot's address space when the caller knows it (task
+/// teardown, after the slot left the task table); else it is looked up.
+fn close_for(
+    slot: usize,
+    handle: u64,
+    unmap: bool,
+    table: Option<AddressSpace>,
+) -> Result<(), Error> {
+    close_impl(slot, handle, unmap, true, table)
 }
 
-fn close_impl(slot: usize, handle: u64, unmap: bool, seen: bool) -> Result<(), Error> {
+fn close_impl(
+    slot: usize,
+    handle: u64,
+    unmap: bool,
+    seen: bool,
+    table: Option<AddressSpace>,
+) -> Result<(), Error> {
     let entry = handles::get_for_task(slot, handle).map_err(from_handles)?;
     if entry.kind != HandleKind::Buffer {
         return Err(Error::WrongKind);
     }
     let object_id = entry.object_id;
     handles::close_for_task(slot, handle).map_err(from_handles)?;
+    // Taken before the registry's lock (the task table's is not nested in it).
+    let table = table.or_else(|| task::aspace_of(slot));
     let mut registry = REGISTRY.lock();
     let Some(index) = registry
         .buffers
@@ -241,11 +255,11 @@ fn close_impl(slot: usize, handle: u64, unmap: bool, seen: bool) -> Result<(), E
         return Ok(());
     };
     let quarantined = before_last_drop(&registry.buffers[index], Some(slot), seen);
-    if unmap {
+    if let (true, Some(table)) = (unmap, table) {
         let Registry {
             buffers, copies, ..
         } = &mut *registry;
-        unmap_slot(copies, &mut buffers[index], slot);
+        unmap_slot(copies, &mut buffers[index], slot, table.raw());
     }
     let buffer = &mut registry.buffers[index];
     // Drop this handle's references: its allocator reference per frame (kept
@@ -267,7 +281,7 @@ fn close_impl(slot: usize, handle: u64, unmap: bool, seen: bool) -> Result<(), E
 pub fn close_owned_for_task(slot: usize, object_id: u64, unmap: bool) -> bool {
     for (handle, entry) in handles::entries_for_task(slot) {
         if entry.kind == HandleKind::Buffer && entry.object_id == object_id {
-            let _ = close_for(slot, handle, unmap);
+            let _ = close_for(slot, handle, unmap, None);
             return true;
         }
     }
@@ -285,7 +299,7 @@ pub fn close_owned_for_task(slot: usize, object_id: u64, unmap: bool) -> bool {
 pub fn teardown_task(slot: usize, table: AddressSpace, table_shared: bool) {
     for (handle, entry) in handles::entries_for_task(slot) {
         if entry.kind == HandleKind::Buffer {
-            let _ = close_for(slot, handle, !table_shared);
+            let _ = close_for(slot, handle, !table_shared, Some(table));
         }
     }
     let mut registry = REGISTRY.lock();

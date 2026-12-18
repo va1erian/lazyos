@@ -251,8 +251,10 @@ pub fn append(space: AddressSpace, len: u64) -> Option<(u64, u64)> {
         crate::quota::release_for_slot(slot, crate::quota::Resource::UserMemory, bytes);
         return None;
     };
-    // Settled just above and no program code ran since (this task holds
-    // the one CPU in the kernel), so the charge moves by what was added.
+    // The charge moves by what was added. A sibling thread the deadline
+    // timer took in its own code may still be running it and growing the
+    // memory itself (WA2c: a Worker cannot be paused): what it added since
+    // the settle above is charged at the next settle, never twice.
     let mut spaces = SPACES.lock();
     let charged = spaces.charged(space).unwrap_or(0);
     spaces.set_charged(space, charged.saturating_add(bytes));

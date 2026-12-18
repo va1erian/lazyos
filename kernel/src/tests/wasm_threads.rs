@@ -365,8 +365,11 @@ fn program_end() -> Result<(), String> {
         let status = run(bytes, &ARGS, &ENV, &[])?;
         check!(status == *want, "ending {at}: status {status}, not {want}");
     }
-    settle_reclaim();
-    check!(task::free_slots() == free, "a thread outlived its program");
+    let now = settled(&free, task::free_slots);
+    check!(
+        now == free,
+        "a thread outlived its program: {now} free, not {free}"
+    );
     Ok(())
 }
 
@@ -377,6 +380,20 @@ fn settle_reclaim() {
         task::reclaim_pending();
         task::wait_sleep(task::ticks() + 1);
     }
+}
+
+/// What `now` measures once it equals `want`, or after 400 ticks of the
+/// reclaimer (a loaded host may take long to end the last Workers).
+fn settled<T: PartialEq>(want: &T, mut now: impl FnMut() -> T) -> T {
+    for _ in 0..400 {
+        task::reclaim_pending();
+        let value = now();
+        if value == *want {
+            return value;
+        }
+        task::wait_sleep(task::ticks() + 1);
+    }
+    now()
 }
 
 /// Rounds of the soak.
@@ -435,13 +452,14 @@ fn soak() -> Result<(), String> {
         each / 1000
     );
     check!(threads > task::MAX_TASKS as u64, "only {threads} threads");
-    settle_reclaim();
-    let after = (
-        task::free_slots(),
-        task::diag::live_kstacks(),
-        memory(),
-        held(),
-    );
+    let after = settled(&base, || {
+        (
+            task::free_slots(),
+            task::diag::live_kstacks(),
+            memory(),
+            held(),
+        )
+    });
     check!(after == base, "leaked: before {base:?}, after {after:?}");
     Ok(())
 }

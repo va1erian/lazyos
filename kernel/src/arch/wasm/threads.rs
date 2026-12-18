@@ -80,8 +80,11 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     // handoffs (`ipc::shared::copies`): what they hold, its own writes and
     // the kernel's into them in this call, is the buffers' before another
     // Worker runs, and what others changed is in them once it runs again.
+    // A thread of the same program runs on the same memory: its copies
+    // stay where they are, and whichever of its threads next hands the
+    // CPU to anything else pushes them (WA4b).
     let program = own_program();
-    if let Some(space) = program {
+    if let Some(space) = program.filter(|&space| program_of(target) != Some(space)) {
         crate::ipc::shared::sync_out(space);
     }
     run(target, next);
@@ -154,7 +157,14 @@ pub(super) fn retire(slot: usize) {
     let Some(hosted) = HOSTED.get(slot) else {
         return;
     };
-    if HOME.load(Ordering::Relaxed) == slot || !hosted.swap(false, Ordering::SeqCst) {
+    if HOME.load(Ordering::Relaxed) == slot {
+        return;
+    }
+    if !hosted.swap(false, Ordering::SeqCst) {
+        // No Worker, but perhaps a program shared for a thread that ended
+        // before it first ran (WA4b): the host lets go of it now, rather
+        // than hand it to this slot's next task.
+        host::end_thread(slot, false);
         return;
     }
     // Woken by the notify, the host sees the new generation and leaves the

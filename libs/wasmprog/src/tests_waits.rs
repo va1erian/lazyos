@@ -27,23 +27,28 @@ fn body(code: &[u8]) -> Vec<u8> {
 
 const NOP: fn() = || {};
 
+/// Route with every allocation admitted.
+fn route_all(bytes: &[u8], pace: fn()) -> Result<Option<crate::waits::Routed>, &'static str> {
+    route(bytes, pace, |_| true)
+}
+
 /// `_start` (function 1): a wait32 at offset 0, a notify at offset 8, a
 /// call of function 2, a wait64 at offset 16 and a `ref.func 2`.
 /// Function 2: a call of the import (0) and the same wait32 as `_start`.
 fn start_code(f2: u8, wait32: Option<u8>, notify: Option<u8>, wait64: Option<u8>) -> Vec<u8> {
     let mut code = vec![0x41, 0, 0x41, 0, 0x42, 0x7f];
     match wait32 {
-        Some(helper) => code.extend([0x10, helper]),
+        Some(helper) => code.extend([0x41, 0, 0x10, helper]),
         None => code.extend([0xfe, 0x01, 2, 0]),
     }
     code.extend([0x1a, 0x41, 4, 0x41, 1]);
     match notify {
-        Some(helper) => code.extend([0x10, helper]),
+        Some(helper) => code.extend([0x41, 8, 0x10, helper]),
         None => code.extend([0xfe, 0x00, 2, 8]),
     }
     code.extend([0x1a, 0x10, f2, 0x41, 0, 0x42, 0, 0x42, 0]);
     match wait64 {
-        Some(helper) => code.extend([0x10, helper]),
+        Some(helper) => code.extend([0x41, 16, 0x10, helper]),
         None => code.extend([0xfe, 0x02, 3, 16]),
     }
     code.extend([0x1a, 0xd2, f2, 0x1a, 0x0b]);
@@ -53,7 +58,7 @@ fn start_code(f2: u8, wait32: Option<u8>, notify: Option<u8>, wait64: Option<u8>
 fn second_code(wait32: Option<u8>) -> Vec<u8> {
     let mut code = vec![0x10, 0, 0x1a, 0x41, 0, 0x41, 0, 0x42, 0];
     match wait32 {
-        Some(helper) => code.extend([0x10, helper]),
+        Some(helper) => code.extend([0x41, 0, 0x10, helper]),
         None => code.extend([0xfe, 0x01, 2, 0]),
     }
     code.extend([0x1a, 0x0b]);
@@ -68,11 +73,12 @@ fn module(routed: bool) -> Vec<u8> {
     let mut types = vec![if routed { 8 } else { 2 }];
     types.extend([0x60, 0, 0, 0x60, 0, 1, 0x7f]);
     if routed {
-        for address in [0x7e, 0x7f] {
-            types.extend([0x60, 3, address, 0x7f, 0x7e, 1, 0x7f]);
-            types.extend([0x60, 3, address, 0x7e, 0x7e, 1, 0x7f]);
-            types.extend([0x60, 2, address, 0x7f, 1, 0x7f]);
-        }
+        types.extend([0x60, 3, 0x7e, 0x7f, 0x7e, 1, 0x7f]);
+        types.extend([0x60, 3, 0x7e, 0x7e, 0x7e, 1, 0x7f]);
+        types.extend([0x60, 2, 0x7e, 0x7f, 1, 0x7f]);
+        types.extend([0x60, 4, 0x7f, 0x7f, 0x7e, 0x7f, 1, 0x7f]);
+        types.extend([0x60, 4, 0x7f, 0x7e, 0x7e, 0x7f, 1, 0x7f]);
+        types.extend([0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f]);
     }
     section(1, &types, &mut out);
     let mut imports = vec![if routed { 5 } else { 2 }];
@@ -90,10 +96,9 @@ fn module(routed: bool) -> Vec<u8> {
         }
     }
     section(2, &imports, &mut out);
-    // Helpers, sorted by kind then offset: notify (type 7), wait32 (5),
-    // wait64 (6).
+    // Helpers in order: wait32 (type 5), wait64 (6), notify (7).
     let functions: &[u8] = if routed {
-        &[5, 0, 0, 7, 5, 6]
+        &[5, 0, 0, 5, 6, 7]
     } else {
         &[2, 0, 0]
     };
@@ -108,9 +113,10 @@ fn module(routed: bool) -> Vec<u8> {
     // An active segment of table 0 and a declarative one.
     section(9, &[2, 0, 0x41, 0, 0x0b, 1, f2, 3, 0, 1, f2], &mut out);
     let mut code = vec![if routed { 5 } else { 2 }];
+    // wait32 is function 6, wait64 7, notify 8.
     let helper = |n: u8| routed.then_some(6 + n);
-    code.extend(body(&start_code(f2, helper(1), helper(0), helper(2))));
-    code.extend(body(&second_code(helper(1))));
+    code.extend(body(&start_code(f2, helper(0), helper(2), helper(1))));
+    code.extend(body(&second_code(helper(0))));
     if routed {
         for helper in helpers() {
             put_u32(helper.len() as u32, &mut code);
@@ -125,24 +131,26 @@ fn module(routed: bool) -> Vec<u8> {
     out
 }
 
-/// The helpers the routed module ends with: notify at offset 8 (import
-/// 3), wait32 at 0 (import 1, no add), wait64 at 16 (import 2); each
-/// traps on a negative answer.
+/// The helpers the routed module ends with, each adding its last
+/// parameter (the offset) to the address and trapping on a negative
+/// answer: wait32 (import 1), wait64 (import 2), notify (import 3).
 fn helpers() -> [Vec<u8>; 3] {
     let tail = |answer: u8| {
         [
             0x22, answer, 0x41, 0, 0x48, 0x04, 0x40, 0x00, 0x0b, 0x20, answer, 0x0b,
         ]
     };
-    let mut notify = vec![1, 1, 0x7f, 0x20, 0, 0xad, 0x42, 8, 0x7c, 0x20, 1, 0x10, 3];
-    notify.extend(tail(2));
-    let mut wait32 = vec![1, 1, 0x7f, 0x20, 0, 0xad, 0x20, 1, 0x20, 2, 0x10, 1];
-    wait32.extend(tail(3));
-    let mut wait64 = vec![
-        1, 1, 0x7f, 0x20, 0, 0xad, 0x42, 16, 0x7c, 0x20, 1, 0x20, 2, 0x10, 2,
+    let wait = |import: u8| {
+        let mut body = vec![1, 1, 0x7f, 0x20, 0, 0xad, 0x20, 3, 0xad, 0x7c];
+        body.extend([0x20, 1, 0x20, 2, 0x10, import]);
+        body.extend(tail(4));
+        body
+    };
+    let mut notify = vec![
+        1, 1, 0x7f, 0x20, 0, 0xad, 0x20, 2, 0xad, 0x7c, 0x20, 1, 0x10, 3,
     ];
-    wait64.extend(tail(3));
-    [notify, wait32, wait64]
+    notify.extend(tail(3));
+    [wait(1), wait(2), notify]
 }
 
 #[test]
@@ -153,11 +161,13 @@ fn every_index_moves_and_every_site_is_routed() {
     name("name", &mut names);
     names.extend([1, 2, 1, 1, 1, b'f']);
     section(0, &names, &mut original);
-    let routed = route(&original, NOP).expect("routes").expect("has waits");
+    let routed = route_all(&original, NOP)
+        .expect("routes")
+        .expect("has waits");
     assert_eq!((routed.sites, routed.helpers), (4, 3));
     assert_eq!(routed.bytes, module(true));
     // Routing the routed module finds nothing left.
-    assert!(route(&routed.bytes, NOP).expect("parses").is_none());
+    assert!(route_all(&routed.bytes, NOP).expect("parses").is_none());
 }
 
 #[test]
@@ -167,7 +177,7 @@ fn a_module_without_waits_is_left_alone() {
     section(3, &[1, 0], &mut module);
     // No locals, `atomic.fence`, `end`: atomics, but no wait.
     section(10, &[1, 5, 0, 0xfe, 0x03, 0, 0x0b], &mut module);
-    assert!(route(&module, NOP).expect("parses").is_none());
+    assert!(route_all(&module, NOP).expect("parses").is_none());
 }
 
 #[test]
@@ -186,7 +196,7 @@ fn unknown_instructions_and_misaligned_waits_are_refused() {
         let mut bodies = vec![1];
         bodies.extend(body(&code));
         section(10, &bodies, &mut module);
-        assert!(route(&module, NOP).is_err(), "{code:x?}");
+        assert!(route_all(&module, NOP).is_err(), "{code:x?}");
     }
 }
 
@@ -194,13 +204,13 @@ fn unknown_instructions_and_misaligned_waits_are_refused() {
 fn truncated_and_flipped_modules_never_panic() {
     let original = module(false);
     for len in 0..original.len() {
-        let _ = route(&original[..len], NOP);
+        let _ = route_all(&original[..len], NOP);
     }
     for at in 8..original.len() {
         for bit in 0..8 {
             let mut flipped = original.clone();
             flipped[at] ^= 1 << bit;
-            let _ = route(&flipped, NOP);
+            let _ = route_all(&flipped, NOP);
         }
     }
 }
@@ -217,7 +227,7 @@ fn the_pace_is_called_on_long_bodies() {
     let mut bodies = vec![1];
     bodies.extend(body(&code));
     section(10, &bodies, &mut module);
-    let routed = route(&module, || {
+    let routed = route_all(&module, || {
         PACED.fetch_add(1, Ordering::Relaxed);
     })
     .expect("routes")
@@ -225,4 +235,59 @@ fn the_pace_is_called_on_long_bodies() {
     assert_eq!(routed.sites, 1);
     // Two passes over 20,006 instructions: four paces at least.
     assert!(PACED.load(Ordering::Relaxed) >= 4);
+}
+
+/// A module of one function whose body is `code` (no locals), with a
+/// notify so that it is routed.
+fn one_body(code: &[u8]) -> Vec<u8> {
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    section(1, &[1, 0x60, 0, 0], &mut module);
+    section(3, &[1, 0], &mut module);
+    let mut whole = vec![0x41, 0, 0x41, 0, 0xfe, 0x00, 2, 0, 0x1a];
+    whole.extend_from_slice(code);
+    let mut bodies = vec![1];
+    bodies.extend(body(&whole));
+    section(10, &bodies, &mut module);
+    module
+}
+
+#[test]
+fn an_index_the_module_does_not_have_is_refused() {
+    for code in [
+        vec![0x10, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x0b], // call 0xffffffff
+        vec![0x10, 0xfd, 0xff, 0xff, 0xff, 0x0f, 0x0b], // call u32::MAX - 2
+        vec![0x10, 1, 0x0b],                            // one past the last
+        vec![0xd2, 1, 0x1a, 0x0b],                      // ref.func past it
+        vec![0x41, 0, 0x11, 1, 0, 0x0b],                // call_indirect type 1
+        vec![0x02, 1, 0x0b, 0x0b],                      // a block of type 1
+    ] {
+        assert!(route_all(&one_body(&code), NOP).is_err(), "{code:x?}");
+    }
+    // The module's own function and type are fine.
+    assert!(route_all(&one_body(&[0x10, 0, 0x02, 0, 0x0b, 0x0b]), NOP).is_ok());
+}
+
+#[test]
+fn the_rewrite_asks_for_its_memory_and_stays_in_its_bound() {
+    // Many sites at many offsets: the helpers stay three, the module
+    // grows by at most 8 bytes a site.
+    let mut code = Vec::new();
+    for offset in (0u32..3000).rev() {
+        code.extend([0x41, 0, 0x41, 0, 0xfe, 0x00, 2]);
+        put_u32(offset * 4, &mut code);
+        code.push(0x1a);
+    }
+    code.push(0x0b);
+    let module = one_body(&code);
+    let mut asked = 0;
+    let routed = route(&module, NOP, |bytes| {
+        asked = bytes;
+        true
+    })
+    .expect("routes")
+    .expect("has waits");
+    assert_eq!((routed.sites, routed.helpers), (3001, 3));
+    assert!(routed.bytes.len() <= module.len() + 8 * 3001 + 512);
+    assert!(asked >= routed.bytes.len());
+    assert!(route(&module, NOP, |_| false).is_err());
 }
