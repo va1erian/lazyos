@@ -119,10 +119,11 @@ fn self_grow_reserved() -> Result<(), String> {
 /// it loads, before anything runs, and is charged nothing; with room for
 /// it, the same module loads.
 fn reserve_over_quota() -> Result<(), String> {
+    // The space first: a failed `fresh` leaves the limit as it was.
+    let space = fresh()?;
     let limit = quota::limit(UID, Resource::UserMemory);
     quota::set_limit(UID, Resource::UserMemory, usage() + MAX_BYTES / 2);
     let before = usage();
-    let space = fresh()?;
     let refused = image::load_module(space, &MODULE[..], UID, wasmprog::Kind::Native);
     let after = usage();
     quota::set_limit(UID, Resource::UserMemory, limit);

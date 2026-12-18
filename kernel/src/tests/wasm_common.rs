@@ -94,3 +94,20 @@ impl Drop for Child {
         let _ = reap(slot);
     }
 }
+
+/// The deadline timer's overrun limit set to `periods` while it lives,
+/// the default put back however the case returns.
+pub struct OverrunLimit;
+
+impl OverrunLimit {
+    pub fn set(periods: u64) -> OverrunLimit {
+        crate::arch::preempt_set_overrun_periods(periods);
+        OverrunLimit
+    }
+}
+
+impl Drop for OverrunLimit {
+    fn drop(&mut self) {
+        crate::arch::preempt_set_overrun_periods(crate::arch::PREEMPT_OVERRUN_PERIODS);
+    }
+}

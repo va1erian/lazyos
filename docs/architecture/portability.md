@@ -2349,8 +2349,12 @@ behaviour:
   `OVERRUN_PERIODS` (200 periods, 2 s) the timer now ends it as
   `SIGKILL`, its copies dropped unsynced, with a
   `PROC:WASM:FAIL ... overran` trace; the host waits on the bell with
-  that timeout (`timer.mjs`). The timer's own stack has a canary like a
-  task's, checked at every take.
+  that timeout (`timer.mjs`). Every app holds copies of its window
+  surfaces, so the limit binds apps too: 2 s of work with no call kills
+  one, its unsynced drawing lost. The copy merge parallel Workers need
+  (WA2d, folded into WA4b) is what can lift it; until then an app must
+  call the kernel within the limit. The timer's own stack has a canary
+  like a task's, checked at every take.
 - **The memory reservation.** A program grows its memory itself
   (`memory.grow`, no syscall), so growth escaped the uid's quota. The
   loader now charges the module's declared maximum when it loads it:
@@ -2359,8 +2363,11 @@ behaviour:
   (`NATIVE_MEMORY_MAX`; `user/build.rs` links every program with
   `--max-memory` at that), a larger one is refused; a WASI program's
   maximum is clamped to 256 MiB (`WASI_MEMORY_MAX`, where `wasm-ld`
-  writes 1 GiB). A non-root uid's default quota (370 MiB) so holds one
-  WASI program at its full reservation. A WASI program's heap break
+  writes 1 GiB). A non-root uid's quota on the web machine (384 MiB by default,
+  `limit.quota_user_memory`) so holds one WASI program at its full
+  reservation beside a native one or two: WA4c, which starts several
+  apps as one user, needs a smaller cap or a reservation per app (from
+  its manifest). A WASI program's heap break
   starts past its initial memory (it was 0), so a buffer it maps
   through `lazyos.syscall` lands past what the program uses.
 - **The compile at start.** `load_program` only copies the module's
@@ -2387,7 +2394,7 @@ behaviour:
   before reading their words where they are not allowed.
 
 The suite: WA4a's run was 828 pass, 0 fail, 1063 skipped; after the
-review it is 858 pass, 0 fail, 1046 skipped (16 new cases, 3 renamed, 17
+review it is 858 pass, 0 fail, 1046 skipped (13 new cases, 3 renamed, 17
 moved off the skip list: 15 cases that forked only for a task slot now
 use a parked kernel thread, and two `spawnv` cases whose real blocker
 was a raw-pointer poke into the kernel's memory, not a disk). New cases

@@ -372,6 +372,15 @@ fn overrun(user: u64, over: u64) -> u64 {
         // It entered the kernel meanwhile: no longer in its code.
         return 1;
     }
+    // It may have made a call and gone back to its code between the look
+    // and the swap (the tag is the same across calls): its clock started
+    // again, or it holds no copy now. Give the CPU straight back.
+    if BELL.load(Ordering::SeqCst) != PINNED_BELL.load(Ordering::Relaxed)
+        || !crate::ipc::shared::pins_to_gate(slot_of(user))
+    {
+        USER.store(user, Ordering::SeqCst);
+        return 1;
+    }
     PINNED.store(0, Ordering::Relaxed);
     take(user, Some(over));
     super::time::until_overdue(GRACE_NS).max(1)

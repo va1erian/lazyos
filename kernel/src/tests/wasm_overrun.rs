@@ -9,7 +9,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use super::wasm_common::{parent, reap, Child, KILLED};
+use super::wasm_common::{parent, reap, Child, OverrunLimit, KILLED};
 use super::wasm_shared_modules::pinned_forever;
 use super::*;
 use crate::task;
@@ -21,27 +21,10 @@ pub const CASES: &[(&str, Test)] = &[
 ];
 
 /// The limit the cases run under: 30 periods (300 ms), so a case takes
-/// well under a second; [`Limit`] puts the default back.
+/// well under a second; [`OverrunLimit`] puts the default back.
 const PERIODS: u64 = 30;
 /// Rounds of the soak, alternating native and WASI spinners.
 const ROUNDS: usize = 8;
-
-/// The overrun limit set to [`PERIODS`] while it lives, however the case
-/// returns.
-struct Limit;
-
-impl Limit {
-    fn short() -> Limit {
-        crate::arch::preempt_set_overrun_periods(PERIODS);
-        Limit
-    }
-}
-
-impl Drop for Limit {
-    fn drop(&mut self) {
-        crate::arch::preempt_set_overrun_periods(crate::arch::PREEMPT_OVERRUN_PERIODS);
-    }
-}
 
 /// One spinner that holds a copy, ended at the limit: how long it held the
 /// CPU, in milliseconds.
@@ -85,7 +68,7 @@ fn ended(wasi: bool) -> Result<u64, String> {
 
 fn native_spinner_ended() -> Result<(), String> {
     parent();
-    let _limit = Limit::short();
+    let _limit = OverrunLimit::set(PERIODS);
     let held = ended(false)?;
     task::reclaim_pending();
     crate::trace::test!("wasm_overrun_native_spinner_ended:INFO:held_ms={held}");
@@ -94,7 +77,7 @@ fn native_spinner_ended() -> Result<(), String> {
 
 fn wasi_spinner_ended() -> Result<(), String> {
     parent();
-    let _limit = Limit::short();
+    let _limit = OverrunLimit::set(PERIODS);
     let held = ended(true)?;
     task::reclaim_pending();
     crate::trace::test!("wasm_overrun_wasi_spinner_ended:INFO:held_ms={held}");
@@ -117,7 +100,7 @@ fn counts() -> (usize, usize, u64, u64, u64, (usize, usize)) {
 
 fn soak() -> Result<(), String> {
     parent();
-    let _limit = Limit::short();
+    let _limit = OverrunLimit::set(PERIODS);
     // One of each first: the pool's Workers are up after them.
     ended(false)?;
     ended(true)?;

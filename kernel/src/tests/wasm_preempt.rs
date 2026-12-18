@@ -12,7 +12,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::wasm_common::{parent, reap, reap_status, KILLED, TRAPPED};
+use super::wasm_common::{parent, reap, reap_status, Child, OverrunLimit, KILLED, TRAPPED};
 use super::wasm_modules::{module, sleb, wasi_module, CLOCK};
 use super::*;
 use crate::task::{self, signal, TaskState};
@@ -238,6 +238,9 @@ fn soak() -> Result<(), String> {
 /// one per 10 ms of the spin.
 fn pinned_program_waits() -> Result<(), String> {
     parent();
+    // Its spin is a fixed count (some hundreds of milliseconds here): a
+    // slow host must not reach the overrun limit, which is not this case's.
+    let _limit = OverrunLimit::set(100 * crate::arch::PREEMPT_OVERRUN_PERIODS);
     let (steps, takes) = (crate::arch::preempt_steps(), crate::arch::preempt_takes());
     let start = crate::arch::time::monotonic_ns();
     let module = super::wasm_shared_modules::pinned_spinner(3 * LONG_SPIN);
@@ -316,6 +319,7 @@ fn wasi_spinner_taken() -> Result<(), String> {
             b"/tmp\0".to_vec(),
         )
         .map_err(String::from)?;
+        let guard = Child::new(child);
         for _ in 0..SOAK_NAPS {
             task::wait_sleep(task::ticks() + 1);
         }
@@ -328,6 +332,7 @@ fn wasi_spinner_taken() -> Result<(), String> {
         )
         .map_err(|error| format!("kill {child}: {error:?}"))?;
         let status = reap(child)?;
+        guard.reaped();
         check!(alive, "the WASI spinner ended by itself");
         check!(
             status.is_none_or(|status| status == KILLED),

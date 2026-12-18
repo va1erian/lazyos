@@ -104,6 +104,17 @@ function catching(legacy) {
   return new WebAssembly.Module(new Uint8Array(bytes));
 }
 
+/** The forms this engine compiles: `try_table` (exnref) is on by default
+ * from V8 13 (Node 24) and behind a flag before it, where only the legacy
+ * form is tested. A program can only use what the engine compiles. */
+const FORMS = [true];
+try {
+  catching(false);
+  FORMS.push(false);
+} catch {
+  console.log("# try_table is not compiled by this engine: its cases are skipped");
+}
+
 /** An engine's own trap (`unreachable`), as a kernel that trapped raises
  * it: `trap()` throws it. */
 const { trap } = new WebAssembly.Instance(
@@ -134,7 +145,7 @@ function throughGate(legacy, kernel) {
   return { outcome, seen, marks };
 }
 
-for (const legacy of [true, false]) {
+for (const legacy of FORMS) {
   const form = legacy ? "try/catch_all" : "try_table";
   for (const [what, thrown] of [
     ["a TypeError", () => new TypeError("a host import failed under the kernel")],
@@ -167,7 +178,7 @@ for (const legacy of [true, false]) {
 
 test("without the gate, the same program catches a JavaScript error and goes on", () => {
   // What the gate is for: the module does catch what JavaScript throws.
-  for (const legacy of [true, false]) {
+  for (const legacy of FORMS) {
     const instance = new WebAssembly.Instance(catching(legacy), {
       m: {
         f: () => {
