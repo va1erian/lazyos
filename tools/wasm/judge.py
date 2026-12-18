@@ -29,6 +29,9 @@ STOPS = (
     # did not instantiate, or had no module.
     re.compile(r"^PROC:WASM:FAIL:"),
     re.compile(r"^wasm: the program did not instantiate: "),
+    # The host's own note of a program trap: the kernel's line above is
+    # rate-limited and can be masked.
+    re.compile(r"^wasm: trap: "),
 )
 
 

@@ -105,7 +105,8 @@ pub(crate) fn load_module<I: Image + ?Sized>(
         max_memory_pages: MAX_PROGRAM_PAGES,
     };
     let program = wasmprog::validate(&bytes, limits)?;
-    if !crate::arch::aspace::attach_program(aspace, Arc::from(bytes)) {
+    // `Arc::new` moves the bytes in (a small header, no second copy).
+    if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes)) {
         return Err("the program's address space is not fresh");
     }
     Ok(program.initial_bytes())

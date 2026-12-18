@@ -1621,8 +1621,17 @@ modules, each on a memory of its own, and each announces itself ready
 - **A program Worker.** `lazyos_thread` on a user frame instantiates the
   task's module (the host copies its bytes first, and gives it only
   `{lazyos: {syscall}}`), runs `_start` and ends the task with its outcome;
-  `exit` ends it from inside a call as before. Workers are recycled
-  (WA2's fix), so the host drops the program instance however it ends.
+  `exit` ends it from inside a call as before. The module is loaded
+  (`load_program`, the host's own copy) before `_start` runs
+  (`start_program`), so nothing on the kernel's stack owns memory while
+  the program runs. A space starts its program once: a thread or a fork
+  child on it finds none and ends (as `SIGSYS`).
+- **Workers that ran a program are ended, not recycled.** A task that
+  ended inside a call parks with its program's frames under the kernel's.
+  Unwinding them with `Leave` would let a program's `catch_all` catch it
+  and call the kernel without holding the CPU, so the host stops that
+  Worker in its wait (`dead`) and the runner ends it; Workers that ran no
+  program go back to the pool (WA2's fix).
 - **Per-program memories.** A program's `AddressSpace` is a handle with an
   empty table marked with its module (`aspace/program.rs`): it never maps
   a kernel frame, and its pages exist only on the program's own Worker,
@@ -1681,9 +1690,20 @@ Left for a later stage:
    subscription fails; the usermem calls that reach another task's memory
    also wait for it.
 2. A deadline timer, and 5.2's parallel Workers (`HOST_THREADS` true).
-3. Signal handlers in a program (a call cannot return to a handler) and
-   `fork`.
-4. The kernel suite's program cases start ELF images; they stay skipped
+3. Signal handlers in a program (a call cannot return to a handler),
+   `fork` and threads (refused as above, after the creating call
+   succeeded: an errno at the call is left).
+4. A program that never calls the kernel holds the one CPU: no tick
+   reaches it until the deadline timer (2). Its native stack is the
+   kernel's too: a program that recurses until nearly out and then calls
+   the kernel can overflow the kernel mid-call, which stops the kernel.
+   A program's own `memory.grow` and its initial pages are not charged
+   to the quota (only `sbrk` is).
+5. The gate has no kernel case of its own yet (the suite's cases run on
+   the boot Worker, with no program): restarts, the outcomes, a program
+   spawn and exit soak. The boot runs seven program tasks, the self-check
+   clients among them ending by `exit`.
+6. The kernel suite's program cases start ELF images; they stay skipped
    (60, `program`) until they have wasm twins.
 
 ## Perf baseline

@@ -24,8 +24,9 @@ const passes = (error) => error instanceof Exit || error instanceof Leave;
 const trapped = (error) => error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
 
 /**
- * The program imports of one kernel instance: `kernel()` returns that
- * instance, `note` writes a line to the console.
+ * The program side of one kernel instance: `kernel()` returns that
+ * instance, `note` writes a line to the console. Gives the `imports` and
+ * `live()`, whether a program's frames are on this Worker's stack now.
  */
 export function programImports(memory, kernel, note) {
   let program = null;
@@ -34,8 +35,9 @@ export function programImports(memory, kernel, note) {
   /** Whether `[at, at + len)` is inside `buffer`. */
   const inside = (buffer, at, len) => buffer !== null && at + len <= buffer.byteLength;
 
-  return {
-    run_program(ptr, len) {
+  const imports = {
+    load_program(ptr, len) {
+      program = null;
       // A copy: compiling from shared memory the kernel may reuse is unsafe.
       const code = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
       try {
@@ -45,11 +47,15 @@ export function programImports(memory, kernel, note) {
         program = new WebAssembly.Instance(module, {
           lazyos: { syscall: kernel().exports.syscall },
         });
+        return 0;
       } catch (error) {
         if (passes(error)) throw error;
         note(`wasm: the program did not instantiate: ${error}\n`);
         return 1;
       }
+    },
+    start_program() {
+      if (!program) return 1;
       try {
         program.exports._start();
         return 0;
@@ -92,4 +98,5 @@ export function programImports(memory, kernel, note) {
       }
     },
   };
+  return { imports, live: () => program !== null };
 }

@@ -54,13 +54,16 @@ extern "C" {
     /// Copy the boot volume's first `len` bytes to `dst`.
     #[link_name = "ramdisk_read"]
     fn host_ramdisk_read(dst: *mut u8, len: u32);
-    /// Compile the `len` module bytes at `module` (copied out first),
+    /// Compile the `len` module bytes at `module` (copied out first) and
     /// instantiate them on this Worker with `lazyos.syscall` bound to this
-    /// instance's `syscall` export and nothing else, and call `_start`.
-    /// Returns 0 when `_start` returned, 1 when the module did not compile
-    /// or instantiate, 2 when the program trapped.
-    #[link_name = "run_program"]
-    fn host_run_program(module: *const u8, len: u32) -> u32;
+    /// instance's `syscall` export and nothing else. Returns 0 when done, 1
+    /// when the module did not compile or instantiate.
+    #[link_name = "load_program"]
+    fn host_load_program(module: *const u8, len: u32) -> u32;
+    /// Call the loaded program's `_start`. Returns 0 when it returned, 1
+    /// when no program is loaded, 2 when the program trapped.
+    #[link_name = "start_program"]
+    fn host_start_program() -> u32;
     /// The bytes of this Worker's program memory now (0: no program).
     #[link_name = "user_bytes"]
     fn host_user_bytes() -> u64;
@@ -185,15 +188,24 @@ pub enum Ran {
     Trapped,
 }
 
-/// Run `module` as this Worker's program (see the import).
-pub fn run_program(module: &[u8]) -> Ran {
+/// Load `module` as this Worker's program (see the import); false when it
+/// did not compile or instantiate. The host keeps a copy: `module` may go
+/// before the program runs.
+pub fn load_program(module: &[u8]) -> bool {
     let Ok(len) = u32::try_from(module.len()) else {
-        return Ran::Refused;
+        return false;
     };
     // SAFETY: the import copies `len` bytes at `module`, which `module`
-    // holds, before it compiles them, and keeps no pointer into them. The
-    // program it calls enters the kernel only through the `syscall` export.
-    match unsafe { host_run_program(module.as_ptr(), len) } {
+    // holds, before it compiles them, and keeps no pointer into them. It
+    // runs no program code (a start section is refused by the loader).
+    unsafe { host_load_program(module.as_ptr(), len) == 0 }
+}
+
+/// Run the program `load_program` loaded on this Worker (see the import).
+pub fn start_program() -> Ran {
+    // SAFETY: the import calls the program's `_start`, which enters the
+    // kernel only through the `syscall` export; it takes no pointer.
+    match unsafe { host_start_program() } {
         0 => Ran::Returned,
         1 => Ran::Refused,
         _ => Ran::Trapped,

@@ -41,6 +41,10 @@ function post(message) {
 /** A word of the shared memory, by its byte address. */
 const index = (addr) => (addr >>> 0) >>> 2;
 
+// The program side of this Worker (WA2b): bound once the kernel instance
+// exists (its `syscall` export is the program's one import).
+const program = programImports(memory, () => instance, (text) => post({ op: "out", text }));
+
 const imports = {
   env: { memory },
   lazyos: {
@@ -67,7 +71,17 @@ const imports = {
     take_turn(turn, frame, generationWord, generation) {
       const gen = index(generationWord);
       const stale = () => Atomics.load(words, gen) !== (generation | 0);
-      takeTurn(words, index(turn), frame | 0, stale);
+      try {
+        takeTurn(words, index(turn), frame | 0, stale);
+      } catch (error) {
+        if (!(error instanceof Leave) || !program.live()) throw error;
+        // A retired task whose program's frames lie under this wait: `Leave`
+        // must not unwind through them (a program's `catch_all` could catch
+        // it and call the kernel without the CPU). The Worker stops here
+        // for good and the runner ends it.
+        parentPort.postMessage({ op: "dead", role, slot });
+        for (;;) Atomics.wait(idle, 0, 0);
+      }
     },
     notify32(addr) {
       Atomics.notify(words, index(addr));
@@ -83,9 +97,7 @@ const imports = {
       const take = Math.min(len >>> 0, ramdisk ? ramdisk.byteLength : 0);
       new Uint8Array(memory.buffer, dst >>> 0, take).set(new Uint8Array(ramdisk, 0, take));
     },
-    // The program's: bound once the kernel instance exists (its `syscall`
-    // export is the program's one import).
-    ...programImports(memory, () => instance, (text) => post({ op: "out", text })),
+    ...program.imports,
   },
 };
 

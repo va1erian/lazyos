@@ -45,21 +45,39 @@ const TRAPPED: u64 = 128 + 4;
 pub(super) fn start(slot: usize) -> ! {
     // The scheduler activated the task's space before it handed over.
     let space = super::aspace::loaded();
-    let Some(module) = super::aspace::program_module(space) else {
+    // A fork child or a thread finds no program to start: the space has
+    // none, or its first task started it (forks and threads are not part
+    // of WA2b).
+    let Some(module) = super::aspace::start_program(space) else {
         crate::trace::fail!(
             Channel::Proc,
             "WASM",
-            "task={slot} has a user context but no program"
+            "task={slot} has no program to start (a fork or a thread)"
         );
         end(REFUSED);
     };
+    // A program that ended inside a call (`exit`, a kill) left its slot's
+    // flag set: this one is in no call yet.
+    slot_flag(slot).store(false, Ordering::SeqCst);
+    let loaded = host::load_program(&module);
+    // The host holds its own copy. Nothing on this stack may own memory
+    // while the program runs: a program that ends inside a call never
+    // returns here, and its Worker is ended without unwinding.
+    drop(module);
+    if !loaded {
+        crate::trace::fail!(
+            Channel::Proc,
+            "WASM",
+            "task={slot} module did not instantiate"
+        );
+        end(REFUSED);
+    }
     super::threads::set_program(slot, space);
     super::trap::syscall::set_current(0);
     // A program runs with the mask open, as user mode does on a CPU (a tick
     // due now is taken first).
     super::irq::enable();
-    let ran = host::run_program(&module);
-    drop(module);
+    let ran = host::start_program();
     super::irq::disable();
     if slot_flag(slot).load(Ordering::SeqCst) {
         panic!("the kernel trapped inside a syscall of task {slot}");
@@ -67,11 +85,7 @@ pub(super) fn start(slot: usize) -> ! {
     match ran {
         Ran::Returned => end(0),
         Ran::Refused => {
-            crate::trace::fail!(
-                Channel::Proc,
-                "WASM",
-                "task={slot} module did not instantiate"
-            );
+            crate::trace::fail!(Channel::Proc, "WASM", "task={slot} program lost");
             end(REFUSED)
         }
         Ran::Trapped => {

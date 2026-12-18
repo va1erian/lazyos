@@ -85,6 +85,16 @@ fn loader_takes_a_program_module() -> Result<(), String> {
     )?;
     let again = image::load_module(space, &MODULE[..]);
     ensure(again.is_err(), "a second module loaded into one space")?;
+    // The first task on the space starts its program; a second (a thread)
+    // finds none.
+    ensure(
+        aspace::start_program(space).is_some(),
+        "the first start found no program",
+    )?;
+    ensure(
+        aspace::start_program(space).is_none(),
+        "a space started its program twice",
+    )?;
     release(space)
 }
 
@@ -133,7 +143,7 @@ fn loader_refuses_hostile_bytes() -> Result<(), String> {
 /// is not its program's (this one), and refuses a second module.
 fn program_space_is_its_own() -> Result<(), String> {
     let space = fresh()?;
-    let module: Arc<[u8]> = Arc::from(&MODULE[..]);
+    let module = Arc::new(MODULE.to_vec());
     ensure(
         aspace::attach_program(space, module.clone()),
         "attach refused",
@@ -181,7 +191,7 @@ fn program_space_is_its_own() -> Result<(), String> {
 /// the space table has every slot back.
 fn program_space_soak() -> Result<(), String> {
     const ROUNDS: usize = 4096;
-    let module: Arc<[u8]> = Arc::from(&MODULE[..]);
+    let module = Arc::new(MODULE.to_vec());
     let mut held = Vec::new();
     for round in 0..ROUNDS {
         let space = fresh()?;

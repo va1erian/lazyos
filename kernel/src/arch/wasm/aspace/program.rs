@@ -22,6 +22,7 @@ use crate::mem::aspace::{Kind, Leaf, Prot};
 use crate::mem::{PhysAddr, UserAddr};
 use crate::platform::host;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 /// The frame a program page reports: one past the kernel's memory, so a
 /// caller that took it for a frame of the kernel's memory and reached
@@ -31,13 +32,19 @@ const PROGRAM_FRAME: PhysAddr = PhysAddr::new(super::super::layout::MEMORY_BYTES
 
 /// Make `space`, fresh and empty, the memory of the program `module` runs;
 /// false when it is not a live, empty space.
-pub fn attach(space: AddressSpace, module: Arc<[u8]>) -> bool {
+pub fn attach(space: AddressSpace, module: Arc<Vec<u8>>) -> bool {
     SPACES.lock().set_module(space, module)
 }
 
 /// The module of the program whose memory `space` is.
-pub fn module(space: AddressSpace) -> Option<Arc<[u8]>> {
+#[cfg(lazyos_tests)]
+pub fn module(space: AddressSpace) -> Option<Arc<Vec<u8>>> {
     SPACES.lock().module(space).cloned()
+}
+
+/// The module to run on `space`, for the first task that runs it only.
+pub fn start(space: AddressSpace) -> Option<Arc<Vec<u8>>> {
+    SPACES.lock().start(space)
 }
 
 /// Whether `space` is a program's memory.

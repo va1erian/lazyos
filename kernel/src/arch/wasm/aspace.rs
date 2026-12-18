@@ -20,7 +20,9 @@ mod program;
 mod spaces;
 
 pub use copy::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_user, store_user};
-pub use program::{attach as attach_program, grow as grow_private, module as program_module};
+#[cfg(lazyos_tests)]
+pub use program::module as program_module;
+pub use program::{attach as attach_program, grow as grow_private, start as start_program};
 use spaces::{with_space, SPACES};
 
 use crate::mem::aspace::{Leaf, MapError, Mapped, Span, Targets, Visit};

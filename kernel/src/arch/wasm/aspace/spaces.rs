@@ -98,7 +98,11 @@ impl fmt::LowerHex for AddressSpace {
 struct Slot {
     generation: u64,
     table: Option<Table>,
-    module: Option<Arc<[u8]>>,
+    module: Option<Arc<Vec<u8>>>,
+    /// Whether a task started the program: a space runs its program once
+    /// (a second task on it, a thread, would run `_start` again on a fresh
+    /// memory: refused until threads are, WA3).
+    started: bool,
 }
 
 /// Every space's table.
@@ -125,6 +129,7 @@ impl Spaces {
                 generation: 0,
                 table: Some(Table::new()),
                 module: None,
+                started: false,
             });
         }
     }
@@ -141,6 +146,7 @@ impl Spaces {
                     generation: 0,
                     table: None,
                     module: None,
+                    started: false,
                 });
                 self.slots.len() - 1
             }
@@ -154,6 +160,7 @@ impl Spaces {
         slot.generation = generation;
         slot.table = Some(Table::new());
         slot.module = None;
+        slot.started = false;
         Some(AddressSpace(generation << 32 | id))
     }
 
@@ -178,7 +185,7 @@ impl Spaces {
     /// the handle names no live space other than the boot one, or the space
     /// has pages in its table or a module already (an `execve` gets a fresh
     /// space, so a second module is a caller's bug, refused).
-    pub fn set_module(&mut self, space: AddressSpace, module: Arc<[u8]>) -> bool {
+    pub fn set_module(&mut self, space: AddressSpace, module: Arc<Vec<u8>>) -> bool {
         if space == BOOT {
             return false;
         }
@@ -198,8 +205,19 @@ impl Spaces {
         }
     }
 
+    /// The module of the program whose memory live `space` is, the first
+    /// time a task asks to run it; `None` after that.
+    pub fn start(&mut self, space: AddressSpace) -> Option<Arc<Vec<u8>>> {
+        self.module(space)?;
+        let slot = self.slots.get_mut(space.slot()?)?;
+        if core::mem::replace(&mut slot.started, true) {
+            return None;
+        }
+        slot.module.clone()
+    }
+
     /// The module of the program whose memory live `space` is.
-    pub fn module(&self, space: AddressSpace) -> Option<&Arc<[u8]>> {
+    pub fn module(&self, space: AddressSpace) -> Option<&Arc<Vec<u8>>> {
         let slot = self.slots.get(space.slot()?)?;
         if slot.generation != space.generation() || slot.table.is_none() {
             return None;
