@@ -59,10 +59,14 @@ pub fn written(start: usize, end: usize) {
     // release orders the pixels just written before it, so a page that
     // takes the bit (an acquire) copies them; a plain load of a set bit
     // would let the page take the bit and copy the row before they land.
+    // Sequentially consistent, as the page's atomics are: its store of 0
+    // to the pending word and its swap of the map against this mark and
+    // this load, so either the page takes the mark or this sees the 0 and
+    // wakes it.
     for row in first..=last {
-        DIRTY[row / 32].fetch_or(1 << (row % 32), Ordering::Release);
+        DIRTY[row / 32].fetch_or(1 << (row % 32), Ordering::SeqCst);
     }
-    if PENDING.load(Ordering::Acquire) == 0 && PENDING.swap(1, Ordering::AcqRel) == 0 {
+    if PENDING.load(Ordering::SeqCst) == 0 && PENDING.swap(1, Ordering::SeqCst) == 0 {
         WAKES.fetch_add(1, Ordering::Relaxed);
         super::host::notify(&PENDING);
     }

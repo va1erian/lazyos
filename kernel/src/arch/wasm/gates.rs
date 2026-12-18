@@ -112,10 +112,11 @@ pub(super) fn window_tick_if_due() {
 ///
 /// The page's input bell wakes it early (stage WA3): what came is then
 /// taken as a device interrupt ([`device_interrupt`]) and the wait ends, as
-/// a CPU's `hlt` ends at any interrupt.
+/// a CPU's `hlt` ends at any interrupt, with a tick that fell due taken
+/// too (input faster than the tick must not starve it).
 pub(super) fn sleep_to_tick() {
     if device_interrupt() {
-        return;
+        return tick_if_due();
     }
     if !super::timer::tick_open() || super::time::cycles_per_tick() == 0 {
         crate::platform::input::sleep(super::time::PERIOD_NS);
@@ -125,7 +126,7 @@ pub(super) fn sleep_to_tick() {
     while super::timer::tick_open() && !super::time::period_due() {
         crate::platform::input::sleep(super::time::until_next_tick().max(1));
         if device_interrupt() {
-            return;
+            return tick_if_due();
         }
     }
     tick_if_due();

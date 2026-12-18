@@ -1,7 +1,7 @@
 //! PS/2 mouse driver (i8042 auxiliary port, IRQ12).
 
 use crate::platform::pio::{inb, outb};
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 /// Current mouse state in screen pixels.
@@ -264,19 +264,26 @@ pub fn push_byte(byte: u8) {
 pub fn place(x: i32, y: i32) {
     let (width, height) = *BOUNDS.lock();
     let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
-    let mut state = STATE.lock();
-    if (state.x, state.y) == (x, y) {
+    // The bus hears every new place, even one at the kernel's own position
+    // (its start, or one a relative packet reached): `inputd` keeps its own.
+    let placed = (x as u64) << 32 | y as u64;
+    if PLACED.swap(placed, Ordering::Relaxed) == placed {
         return;
     }
+    super::mouse_tap::place(x, y, width, height);
+    let mut state = STATE.lock();
+    let moved = (state.x, state.y) != (x, y);
     state.x = x;
     state.y = y;
-    state.moved = true;
+    state.moved |= moved;
     drop(state);
-    super::mouse_tap::place(x, y, width, height);
-    if crate::display::bound() {
+    if moved && crate::display::bound() {
         crate::display::push_pointer_move(x, y);
     }
 }
+
+/// The last position [`place`] published (`x << 32 | y`), none at first.
+static PLACED: AtomicU64 = AtomicU64::new(u64::MAX);
 
 /// The screen the pointer is clamped to, for the suite.
 #[cfg(lazyos_tests)]

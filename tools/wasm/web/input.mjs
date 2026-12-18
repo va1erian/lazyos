@@ -116,9 +116,10 @@ export class Input {
     this.buttons = 0;
     this.held = new Set();
     this.wheelPx = 0;
-    // Where the pointer was last sent, and whether a refused button change
-    // waits for the next frame.
+    // Where the pointer was last sent, the buttons last wanted, and whether
+    // a refused button change waits for the next frame.
     this.at = [0, 0];
+    this.wanted = 0;
     this.retrying = false;
     this.stats = { keys: 0, packets: 0, lastSentMs: 0 };
     window.addEventListener("keydown", (event) => this.key(event, true));
@@ -182,6 +183,7 @@ export class Input {
    * so a press lands where the pointer is. */
   pointer(x, y, buttons) {
     this.at = [x, y];
+    this.wanted = buttons;
     const records = [pointerRecord(x, y, ...this.size)];
     if (buttons !== this.buttons) records.push(...packet(buttons, 0));
     if (this.send(records)) {
@@ -190,12 +192,13 @@ export class Input {
     }
     // The ring is full: the kernel lets keys go after a loss, not the
     // buttons, so a change of buttons is sent again on the next frame
-    // (the kernel drains the ring at least once a tick).
+    // (the kernel drains the ring at least once a tick), as they are
+    // wanted then, not as they were.
     if (buttons !== this.buttons && !this.retrying) {
       this.retrying = true;
       requestAnimationFrame(() => {
         this.retrying = false;
-        this.pointer(...this.at, buttons);
+        this.pointer(...this.at, this.wanted);
       });
     }
   }
