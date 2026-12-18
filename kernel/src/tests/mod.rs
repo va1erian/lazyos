@@ -276,6 +276,8 @@ mod wasm_wasi;
 mod wasm_wasi_files;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi_modules;
+#[cfg(target_arch = "wasm32")]
+mod wasm_wasi_paths;
 #[cfg(target_arch = "x86_64")]
 #[path = "x86_64/mod.rs"]
 mod x86;

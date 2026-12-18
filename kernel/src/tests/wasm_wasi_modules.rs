@@ -40,6 +40,17 @@ fn params(name: &str) -> Vec<u8> {
 /// The module that imports `imports` (preview 1 names, or
 /// `thread-spawn`), holds `data` at its addresses and runs `steps`.
 pub fn module(imports: &[&'static str], data: &[(u32, &[u8])], steps: &[Step]) -> Vec<u8> {
+    // Shared, 17 pages growing to 32: small, as a test's should be.
+    module_pages((17, 32), imports, data, steps)
+}
+
+/// [`module`] with a memory of `pages` (initial, maximum).
+pub fn module_pages(
+    pages: (u32, u32),
+    imports: &[&'static str],
+    data: &[(u32, &[u8])],
+    steps: &[Step],
+) -> Vec<u8> {
     let mut out = b"\0asm\x01\0\0\0".to_vec();
     // Types: one per import, then `_start`'s `() -> ()`.
     let mut types = Vec::new();
@@ -58,8 +69,9 @@ pub fn module(imports: &[&'static str], data: &[(u32, &[u8])], steps: &[Step]) -
     uleb(imports.len() as u64 + 1, &mut section2);
     text("env", &mut section2);
     text("memory", &mut section2);
-    // Shared, 17 pages growing to 32: small, as a test's should be.
-    section2.extend_from_slice(&[0x02, 0x03, 17, 32]);
+    section2.extend_from_slice(&[0x02, 0x03]);
+    uleb(u64::from(pages.0), &mut section2);
+    uleb(u64::from(pages.1), &mut section2);
     for (index, name) in imports.iter().enumerate() {
         let module = if *name == "thread-spawn" {
             "wasi"
