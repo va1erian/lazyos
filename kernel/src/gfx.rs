@@ -95,6 +95,19 @@ impl Framebuffer {
                 unsafe { self.store(self.ptr_at(col, row), pixel) };
             }
         }
+        self.written(x.min(x_end), y.min(y_end), x_end, y_end);
+    }
+
+    /// Report the pixels `[x0, x1) x [y0, y1)` as written, clamped already
+    /// (`platform::framebuffer_written`: a page that shows the framebuffer
+    /// copies what changed; a real screen scans it out and is told nothing).
+    fn written(&self, x0: usize, y0: usize, x1: usize, y1: usize) {
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let start = self.ptr_at(x0, y0) as usize;
+        let end = self.ptr_at(x1 - 1, y1 - 1) as usize + self.info.bytes_per_pixel;
+        crate::platform::framebuffer_written(start, end);
     }
 
     /// The pixel's bytes in framebuffer order, packed little-endian. Firmware
@@ -160,6 +173,7 @@ impl Framebuffer {
         let pixel = self.encode(color.r, color.g, color.b);
         // Safety: bounds were checked; the framebuffer is a valid mapped region.
         unsafe { self.store(self.ptr_at(x, y), pixel) };
+        self.written(x, y, x + 1, y + 1);
     }
 
     /// Read a pixel back from the framebuffer.
@@ -275,6 +289,7 @@ impl Framebuffer {
             }
         }
         let width = self.width();
+        self.written(0, 0, width, height - lines);
         self.fill_rect(0, height - lines, width, lines, clear);
     }
 }

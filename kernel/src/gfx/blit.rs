@@ -138,6 +138,7 @@ impl Framebuffer {
                 unsafe { self.convert_row(source, layout, packing, dest) };
             }
         }
+        self.written(span.dx, span.dy, span.dx + span.w, span.dy + span.h);
     }
 
     /// Store `source` (whole pixels in `layout`) at `dest`, converting each

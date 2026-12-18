@@ -2,8 +2,8 @@
 //! frames and the kernel's share the Worker's machine stack: a program that
 //! recursed until that stack is nearly out, then called the kernel, would
 //! have the engine's stack overflow land in kernel code mid-call, which
-//! must stop the kernel. So the gate first spends [`RESERVE_FRAMES`] frames
-//! of that stack and gives them back: an overflow there is the program's
+//! must stop the kernel. So the gate first spends a reserve of frames
+//! ([`frames`]) of that stack and gives them back: an overflow there is the program's
 //! (no kernel state touched yet) and ends it as its trap, and a call that
 //! gets past it has room for the kernel's deepest path under it.
 //!
@@ -12,9 +12,9 @@
 //! its call live after it (the engine spills them), and nothing takes their
 //! address.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-/// Frames the probe goes down. Measured in Node 24 with the suite's
+/// The reserve: 2048 frames in Node (the host says, `kernel.mjs`). Measured in Node 24 with the suite's
 /// `wasm_program_deep_call_soak` (a Worker's machine stack is Node's
 /// default 4 MiB): a program recurses about 63,000 small frames deep with
 /// no reserve, 57,000 with these 2048 frames and 51,000 with 4096, so the
@@ -26,7 +26,24 @@ use core::sync::atomic::{AtomicU64, Ordering};
 /// times the kernel's whole shadow stack (`KSTACK_SIZE`): sized by margin,
 /// not proven, as a deeper path than any measured could need more. The
 /// price is these calls on every syscall a program makes.
-const RESERVE_FRAMES: u32 = 2048;
+///
+/// A page's Workers have a smaller machine stack than Node's (stage WA3:
+/// `init` overflowed it with Node's reserve in Chrome), so the host says
+/// how many frames to spend: fewer in a page.
+///
+/// The host's reserve, read once (0: not yet).
+static FRAMES: AtomicU32 = AtomicU32::new(0);
+
+/// Frames the probe goes down on this host.
+fn frames() -> u32 {
+    let known = FRAMES.load(Ordering::Relaxed);
+    if known != 0 {
+        return known;
+    }
+    let frames = crate::platform::host::stack_reserve().max(1);
+    FRAMES.store(frames, Ordering::Relaxed);
+    frames
+}
 
 /// Values each frame keeps live across its call.
 const WORDS: usize = 16;
@@ -43,7 +60,7 @@ static DOWN: fn(u32) -> u64 = down;
 /// Spend the reserve and come back.
 pub(super) fn reserve() {
     // The frames' stores into `SEED` keep the call; its sum is not needed.
-    let _ = deeper()(RESERVE_FRAMES);
+    let _ = deeper()(frames());
 }
 
 /// One frame of the probe: `WORDS` values, live across the call below.

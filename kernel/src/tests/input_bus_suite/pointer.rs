@@ -295,7 +295,7 @@ pub fn motion_flood_keeps_keys() -> Result<(), String> {
 pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
     fresh();
     TAP.lock().reset();
-    mouse::set_wheel_mode_for_test(true);
+    mouse::set_wheel_mode(true);
     let owner = consumer()?;
     // Move right 5 and *up* 3 (PS/2 Y is up-positive), press left, wheel up.
     for byte in [0x09, 5, 3, 0xFF] {
@@ -309,7 +309,7 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
     for byte in [0x18, 0xF6, 0, 0] {
         mouse::push_byte(byte);
     }
-    mouse::set_wheel_mode_for_test(false);
+    mouse::set_wheel_mode(false);
     let records = drain_all(owner, 16)?;
     use pointer::button::{LEFT, RIGHT};
     check!(

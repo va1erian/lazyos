@@ -19,9 +19,6 @@ extern "C" {
     /// 64 bits from the host's random generator.
     #[link_name = "random_u64"]
     fn host_random_u64() -> u64;
-    /// Sleep this Worker for up to `ns` nanoseconds (`Atomics.wait`).
-    #[link_name = "sleep"]
-    fn host_sleep(ns: u64);
     /// The run is over: `code` 0 passed, anything else failed.
     #[link_name = "exit"]
     fn host_exit(code: u32);
@@ -110,6 +107,32 @@ extern "C" {
     /// done) when the pages are not inside the program's memory.
     #[link_name = "user_sync"]
     fn host_user_sync(va: u32, frames: *const u64, count: u32, offset: u64, push: u32) -> u32;
+    /// Sleep this Worker until the word at `addr` no longer holds `value`
+    /// (a notify), or for up to `ns` nanoseconds (`Atomics.wait`).
+    #[link_name = "wait32"]
+    fn host_wait32(addr: *const u32, value: u32, ns: u64);
+    /// The screen (stage WA3): `width` x `height` pixels of 4 bytes at
+    /// `base`, rows `width * 4` apart; its damage map is `words` words at
+    /// `dirty` (bit `y % 32` of word `y / 32` per row), and the word at
+    /// `pending` is set to 1 and notified when damage waits.
+    #[link_name = "screen"]
+    fn host_screen(
+        base: u32,
+        width: u32,
+        height: u32,
+        dirty: *const u32,
+        words: u32,
+        pending: *const u32,
+    );
+    /// The input ring (stage WA3): four header words at `ring` (the head,
+    /// the tail, the lost flag, the bell), then `slots` record words.
+    #[link_name = "input_ring"]
+    fn host_input_ring(ring: *const u32, slots: u32);
+    /// Frames of the machine stack the gate spends before a program's call
+    /// enters the kernel (`arch::wasm::probe`): what this host's Workers
+    /// can spare.
+    #[link_name = "stack_reserve"]
+    fn host_stack_reserve() -> u32;
 }
 
 /// Write `bytes` to the host's console.
@@ -135,13 +158,6 @@ pub fn wall_clock() -> i64 {
 pub fn random() -> u64 {
     // SAFETY: as `now_ns`.
     unsafe { host_random_u64() }
-}
-
-/// Park this Worker for up to `ns` nanoseconds; the host wakes it early
-/// when something arrives for it (a doorbell, WA3).
-pub fn sleep_ns(ns: u64) {
-    // SAFETY: the import blocks and returns; it touches no memory.
-    unsafe { host_sleep(ns) }
 }
 
 /// End the run with `code`.
@@ -357,4 +373,52 @@ pub fn user_grow(bytes: u64) -> bool {
     // SAFETY: as `now_ns`: the import grows a memory the kernel's does not
     // share.
     unsafe { host_user_grow(bytes) == 0 }
+}
+
+/// Sleep this Worker until `word` moves from `value` or `ns` pass.
+pub fn wait32(word: &AtomicU32, value: u32, ns: u64) {
+    // SAFETY: the import waits on the word `word` names, a live static of
+    // the shared memory, with an atomic wait; it writes nothing.
+    unsafe { host_wait32(word.as_ptr(), value, ns) }
+}
+
+/// Tell the host where the screen and its damage words are (`screen`).
+pub fn screen(
+    base: usize,
+    width: usize,
+    height: usize,
+    dirty: &AtomicU32,
+    words: usize,
+    pending: &AtomicU32,
+) {
+    let narrow = |value: usize| u32::try_from(value).unwrap_or(0);
+    // SAFETY: the import records the addresses of statics that live for
+    // the whole run (`dirty` the first of `words` of them) and of the
+    // framebuffer the handoff laid out; the host reads and clears the words
+    // with atomics only and reads the framebuffer's bytes.
+    unsafe {
+        host_screen(
+            narrow(base),
+            narrow(width),
+            narrow(height),
+            dirty.as_ptr(),
+            narrow(words),
+            pending.as_ptr(),
+        )
+    }
+}
+
+/// Tell the host where the input ring is: its first header word, then
+/// `slots` records (`input::Ring`).
+pub fn input_ring(head: &AtomicU32, slots: usize) {
+    // SAFETY: `head` is the first word of the `#[repr(C)]` static ring,
+    // which lives for the whole run; the host writes its slots, head, lost
+    // flag and bell with atomics only.
+    unsafe { host_input_ring(head.as_ptr(), u32::try_from(slots).unwrap_or(0)) }
+}
+
+/// Frames the gate's stack probe spends on this host (`arch::wasm::probe`).
+pub fn stack_reserve() -> u32 {
+    // SAFETY: as `now_ns`.
+    unsafe { host_stack_reserve() }
 }

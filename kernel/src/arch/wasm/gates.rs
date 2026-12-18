@@ -109,15 +109,44 @@ pub(super) fn window_tick_if_due() {
 /// With no tick to come (held, or before calibration) it sleeps one period
 /// and returns: a CPU's `hlt` would wait for any interrupt, and a Worker
 /// has no other, so a caller's wait loop sleeps rather than spins.
+///
+/// The page's input bell wakes it early (stage WA3): what came is then
+/// taken as a device interrupt ([`device_interrupt`]) and the wait ends, as
+/// a CPU's `hlt` ends at any interrupt.
 pub(super) fn sleep_to_tick() {
+    if device_interrupt() {
+        return;
+    }
     if !super::timer::tick_open() || super::time::cycles_per_tick() == 0 {
-        crate::platform::host::sleep_ns(super::time::PERIOD_NS);
+        crate::platform::input::sleep(super::time::PERIOD_NS);
+        device_interrupt();
         return;
     }
     while super::timer::tick_open() && !super::time::period_due() {
-        crate::platform::host::sleep_ns(super::time::until_next_tick().max(1));
+        crate::platform::input::sleep(super::time::until_next_tick().max(1));
+        if device_interrupt() {
+            return;
+        }
     }
     tick_if_due();
+}
+
+/// Take the page's input as a CPU takes a device's interrupt: only with
+/// the mask open, then with it closed while the handler runs, through the
+/// entry lock as any gate. Whether there was any.
+fn device_interrupt() -> bool {
+    if !super::irq::enabled() || !crate::platform::input::pending() {
+        return false;
+    }
+    super::irq::disable();
+    super::stack::check_here();
+    crate::sync::entry::enter(false, 0);
+    crate::perf::irq_entry();
+    crate::platform::input::drain();
+    crate::perf::irq_exit();
+    crate::sync::entry::leave(false);
+    super::irq::reopen();
+    true
 }
 
 /// A syscall from user mode, by its frame (`program::syscall`, the export a

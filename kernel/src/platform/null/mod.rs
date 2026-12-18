@@ -27,6 +27,11 @@ pub fn wall_clock() -> Option<i64> {
     None
 }
 
+/// The framebuffer bytes `[start, end)` were written (`gfx`): the screen
+/// scans the framebuffer out itself, so nothing is told.
+#[inline(always)]
+pub fn framebuffer_written(_start: usize, _end: usize) {}
+
 /// Store `unix` seconds in the machine's wall clock, best effort.
 pub fn set_wall_clock(_unix: i64) {}
 

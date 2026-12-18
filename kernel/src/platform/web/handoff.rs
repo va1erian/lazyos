@@ -12,9 +12,13 @@ use crate::arch::layout::{
 use crate::boot_media::Media;
 use crate::gfx::{FrameBufferInfo, PixelFormat};
 
-/// The console's size, in pixels (4 bytes each).
-const WIDTH: usize = 1024;
-const HEIGHT: usize = 768;
+/// The console's size, in pixels (4 bytes each), and where it starts: the
+/// screen the page shows (`screen`).
+pub const SCREEN_WIDTH: usize = 1024;
+pub const SCREEN_HEIGHT: usize = 768;
+pub const SCREEN_BASE: usize = FRAMEBUFFER as usize;
+const WIDTH: usize = SCREEN_WIDTH;
+const HEIGHT: usize = SCREEN_HEIGHT;
 
 /// The bytes of a WebAssembly page, the unit `memory.grow` counts in.
 const WASM_PAGE: usize = 64 * 1024;
@@ -49,7 +53,7 @@ pub extern "C" fn lazyos_start() {
             usable: true,
         }]),
         framebuffer: Some(Framebuffer {
-            base: FRAMEBUFFER as usize,
+            base: SCREEN_BASE,
             info: FrameBufferInfo {
                 byte_len: WIDTH * HEIGHT * 4,
                 width: WIDTH,

@@ -1,27 +1,46 @@
 //! The page a WebAssembly kernel runs in (stage WA1b of
 //! docs/arch-abstraction-plan.md 5.2): the host's console, clocks and
 //! entropy (`host`), a memory map carved from the linear memory
-//! (`handoff`), and no devices: no interrupt lines, an empty bus, and of
-//! port I/O only the console's UART, which `pio` stands in for so the
-//! kernel's serial path runs unchanged. Built with `arch::wasm`.
+//! (`handoff`), the screen the page shows and the damage it reads
+//! (`screen`) and the page's keyboard and mouse (`input`, stage WA3); no
+//! other devices: no interrupt lines, an empty bus, and of port I/O only
+//! the console's UART, which `pio` stands in for so the kernel's serial
+//! path runs unchanged. Built with `arch::wasm`.
 
 pub mod bus;
 pub mod handoff;
 pub mod host;
+pub mod input;
 pub mod irq;
 pub mod pio;
 pub mod power;
+pub mod screen;
 
-/// Bring up the machine's own devices: there are none.
-pub fn init() {}
+/// Bring up the machine's own devices: tell the page where the screen and
+/// the input ring are. The page's mouse sends wheel packets.
+pub fn init() {
+    screen::announce();
+    input::announce();
+    crate::input::mouse::set_wheel_mode(true);
+}
 
 /// What a poll point drains even where no interrupt window may open.
 #[inline]
 pub fn window_poll() {}
 
-/// What the boot CPU's tick polls on the machine.
+/// What the boot CPU's tick polls on the machine: the page's input a busy
+/// CPU did not take when it came (`input`).
 #[inline]
-pub fn tick_poll() {}
+pub fn tick_poll() {
+    input::drain();
+}
+
+/// The framebuffer bytes `[start, end)` were written (`gfx`): the page
+/// shows those rows again.
+#[inline]
+pub fn framebuffer_written(start: usize, end: usize) {
+    screen::written(start, end);
+}
 
 /// S2: the host's wall clock, in Unix seconds (UTC).
 pub fn wall_clock() -> Option<i64> {

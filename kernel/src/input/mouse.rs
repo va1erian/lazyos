@@ -255,6 +255,29 @@ pub fn push_byte(byte: u8) {
     }
 }
 
+/// Put the pointer at `(x, y)`, screen pixels, clamped to the screen: an
+/// absolute pointing device, the page's (`platform::web::input`), whose
+/// position is the browser's and so needs no deltas, no acceleration and
+/// no guess at where the kernel's pointer is. Called where [`push_byte`]
+/// is (interrupt context); buttons and the wheel still come as packets.
+#[cfg_attr(not(any(lazyos_tests, target_arch = "wasm32")), allow(dead_code))]
+pub fn place(x: i32, y: i32) {
+    let (width, height) = *BOUNDS.lock();
+    let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
+    let mut state = STATE.lock();
+    if (state.x, state.y) == (x, y) {
+        return;
+    }
+    state.x = x;
+    state.y = y;
+    state.moved = true;
+    drop(state);
+    super::mouse_tap::place(x, y, width, height);
+    if crate::display::bound() {
+        crate::display::push_pointer_move(x, y);
+    }
+}
+
 /// A copy of the current mouse state (for the display grant's initial pointer
 /// seed and diagnostics).
 pub fn state() -> MouseState {
@@ -282,9 +305,11 @@ pub fn take_moved() -> Option<(i32, i32)> {
 }
 
 /// Put the driver in 3- or 4-byte packet mode and drop any half-received
-/// packet, for tests (the real switch happens in [`init`]).
-#[cfg(lazyos_tests)]
-pub fn set_wheel_mode_for_test(wheel: bool) {
+/// packet: for tests, and for a machine with no i8042 handshake whose
+/// mouse is known to send wheel packets (the page's, `platform::web`). The
+/// PC's switch happens in [`init`].
+#[cfg_attr(not(any(lazyos_tests, target_arch = "wasm32")), allow(dead_code))]
+pub fn set_wheel_mode(wheel: bool) {
     PACKET_LEN.store(if wheel { 4 } else { 3 }, Ordering::Relaxed);
     PACKET.lock().index = 0;
 }
