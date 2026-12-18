@@ -16,6 +16,39 @@ const passes = (error) => error instanceof Leave;
  * kernel's under it; the kernel tells them apart). */
 const trapped = (error) => error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
 
+/** A page, and its 32-bit words. */
+const PAGE = 4096;
+const WORDS = PAGE / 4;
+
+/**
+ * Sync a buffer copy (`kernel/src/ipc/shared/copies/sync.rs`): `pages` is
+ * the copy in the program's memory, `kernel` the kernel's memory, where
+ * the `count` frame addresses at byte `frames` each, plus `offset`, name
+ * one page of the buffer. A push copies each page that differs to its
+ * frame and returns 1 if one did (else 0); a pull copies every frame to
+ * its page and returns 0.
+ */
+export function syncPages(pages, kernel, frames, count, offset, push) {
+  const list = new BigUint64Array(kernel, frames >>> 0, count);
+  let changed = 0;
+  for (let page = 0; page < count; page++) {
+    const at = Number(BigInt.asUintN(32, list[page] + BigInt(offset)));
+    const frame = new Int32Array(kernel, at, WORDS);
+    const mine = pages.subarray(page * WORDS, (page + 1) * WORDS);
+    if (!push) {
+      mine.set(frame);
+      continue;
+    }
+    let word = 0;
+    while (word < WORDS && frame[word] === mine[word]) word++;
+    if (word < WORDS) {
+      frame.set(mine);
+      changed = 1;
+    }
+  }
+  return changed;
+}
+
 /**
  * The program side of one kernel instance: `kernel()` returns that
  * instance, `note` writes a line to the console. Gives the `imports` and
@@ -89,6 +122,12 @@ export function programImports(memory, kernel, note) {
       if (!inside(to, dst, len)) return 1;
       new Uint8Array(to, dst, len).set(new Uint8Array(memory.buffer, src >>> 0, len));
       return 0;
+    },
+    user_sync(va, frames, count, offset, push) {
+      const to = bytes();
+      [va, count] = [va >>> 0, count >>> 0];
+      if (!inside(to, va, count * PAGE) || va % PAGE !== 0) return 2;
+      return syncPages(new Int32Array(to, va, count * WORDS), memory.buffer, frames, count, offset, push !== 0);
     },
     user_grow(want) {
       if (!program) return 1;

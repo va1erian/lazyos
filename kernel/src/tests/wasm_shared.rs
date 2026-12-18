@@ -21,6 +21,16 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_shared_buffer_copy_per_mapper", copy_per_mapper),
     ("wasm_shared_buffer_churn_stays_flat", churn_stays_flat),
     ("wasm_shared_buffer_soak", soak),
+    ("wasm_shared_buffer_call_cost", call_cost),
+    (
+        "wasm_shared_buffer_kernel_write_in_parked_call",
+        kernel_write_in_parked_call,
+    ),
+    ("wasm_shared_buffer_churn_varied_sizes", churn_varied_sizes),
+    (
+        "wasm_shared_buffer_refused_create_keeps_memory",
+        refused_create_keeps_memory,
+    ),
 ];
 
 /// The writer's word and the reader's answer.
@@ -185,4 +195,123 @@ fn soak() -> Result<(), String> {
         "slots, stacks, memory, kernel memory, buffers: {start:?} became {end:?}"
     );
     Ok(())
+}
+
+/// Calls of the call-cost programs.
+const CALLS: i64 = 20_000;
+
+/// Nanoseconds from spawning `module` to reaping it, which must end with 0.
+fn run_timed(name: &'static str, module: &[u8]) -> Result<u64, String> {
+    let start = crate::arch::time::monotonic_ns();
+    let child = task::spawn_child(name, module).map_err(String::from)?;
+    let status = reap(child, name)?;
+    check!(status == 0, "{name} ended with {status}");
+    Ok(crate::arch::time::monotonic_ns() - start)
+}
+
+/// What a call costs a program that holds a 64 KiB copy, against one that
+/// holds none (an INFO line: the copies are kept exact at every call).
+fn call_cost() -> Result<(), String> {
+    parent();
+    let plain = run_timed("wasmcc0", &modules::caller(0, CALLS)[..])?;
+    let copy = run_timed("wasmcc1", &modules::caller(64 * 1024, CALLS)[..])?;
+    task::reclaim_pending();
+    let per = |ns: u64| ns / CALLS as u64;
+    crate::trace::test!(
+        "wasm_shared_buffer_call_cost:INFO:ns_per_call plain={} copy64k={}",
+        per(plain),
+        per(copy)
+    );
+    Ok(())
+}
+
+/// What the parker's copy holds at its result block before the call.
+const SENTINEL: i64 = 0x5eed_c0de_00ff;
+
+/// The kernel writes into a program's copy in a call that parks, while
+/// another mapper changes the buffer: both writes survive, in the
+/// program's copy and in the buffer's frames.
+fn kernel_write_in_parked_call() -> Result<(), String> {
+    parent();
+    let before = held();
+    let parker = task::spawn_child("wasmshp", &modules::parker(MINE, SENTINEL, ANSWER, 100)[..])
+        .map_err(String::from)?;
+    let mut object = None;
+    // The parker's word reaches the frames when its Worker parks.
+    let parked = wait_for(2_000, || {
+        object = buffer_of(parker);
+        object.and_then(|id| shared::harness::word(id, 0)) == Some(MINE as u64)
+    });
+    check!(
+        parked,
+        "the parker never parked with its word in the buffer"
+    );
+    let object = object.ok_or("no buffer")?;
+    // The suite's own handle keeps the buffer once the parker is gone.
+    let kept = crate::arch::irq::without(|| {
+        let reader = task::spawn_child("wasmshr", &modules::reader(0, MINE, ANSWER)[..])?;
+        let given = shared::harness::give(object, reader).map_err(|e| String::from(e.message()))?;
+        check!(given == 0, "the reader's handle is {given}, not 0");
+        let kept = shared::harness::give(object, task::current())
+            .map_err(|e| String::from(e.message()))?;
+        Ok::<_, String>((reader, kept))
+    });
+    let (reader, kept) = kept?;
+    let read = reap(reader, "reader")?;
+    check!(read == 0, "the reader ended with {read}");
+    let status = reap(parker, "parker")?;
+    let frames = (
+        shared::harness::word(object, modules::RESULT_IN_COPY),
+        shared::harness::word(object, 8),
+    );
+    shared::close(kept).map_err(|e| String::from(e.message()))?;
+    task::reclaim_pending();
+    check!(
+        status == 0,
+        "the parker ended with {status} ({} is a lost kernel write)",
+        modules::LOST_WRITE
+    );
+    check!(
+        frames.0 != Some(SENTINEL as u64) && frames.1 == Some(ANSWER as u64),
+        "the buffer holds {frames:x?}, not the kernel's result and the reader's answer"
+    );
+    let after = held();
+    check!(
+        after == before,
+        "buffers, mappings, copies: {before:?} became {after:?}"
+    );
+    Ok(())
+}
+
+/// Run `module` as a child to its end, which must be 0, with buffers,
+/// mappings and copies where they were.
+fn run_flat(name: &'static str, module: &[u8]) -> Result<(), String> {
+    parent();
+    let before = held();
+    let child = task::spawn_child(name, module).map_err(String::from)?;
+    let status = reap(child, name)?;
+    task::reclaim_pending();
+    check!(
+        status == 0,
+        "{name} ended with {status} (see `wasm_shared_modules`' statuses)"
+    );
+    let after = held();
+    check!(
+        after == before,
+        "buffers, mappings, copies: {before:?} became {after:?}"
+    );
+    Ok(())
+}
+
+/// Two buffers of sizes that go up and down, made and closed 300 times:
+/// the break grows by no more than the largest pair (24 pages) and a
+/// page of alignment.
+fn churn_varied_sizes() -> Result<(), String> {
+    run_flat("wasmshv", &modules::churn_varied(300, 25 * 4096)[..])
+}
+
+/// Creates refused by the per-process quota move no break.
+fn refused_create_keeps_memory() -> Result<(), String> {
+    let most = shared::MAX_BUFFERS_PER_PROCESS as i64;
+    run_flat("wasmshq", &modules::refused(most, 5)[..])
 }

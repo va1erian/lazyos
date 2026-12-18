@@ -233,7 +233,7 @@ fn take(user: u64) -> bool {
     let slot = (user & 0xffff_ffff) as usize - 1;
     let generation = (user >> 32) as u32;
     super::irq::disable();
-    if crate::ipc::shared::pins_to_gate(super::aspace::loaded()) {
+    if crate::ipc::shared::pins_to_gate(slot) {
         super::irq::reopen();
         USER.store(user, Ordering::SeqCst);
         return false;

@@ -95,6 +95,14 @@ extern "C" {
     /// Grow this Worker's program memory to at least `bytes`; 0 when done.
     #[link_name = "user_grow"]
     fn host_user_grow(bytes: u64) -> u32;
+    /// Sync the `count` pages at offset `va` of this Worker's program
+    /// memory with the frames listed at `frames` (`count` addresses, each
+    /// at its address plus `offset` in this memory): copy each page that
+    /// differs to its frame (`push` nonzero), or every frame to its page.
+    /// 0 when nothing differed, 1 when a page did (a push), 2 (nothing
+    /// done) when the pages are not inside the program's memory.
+    #[link_name = "user_sync"]
+    fn host_user_sync(va: u32, frames: *const u64, count: u32, offset: u64, push: u32) -> u32;
 }
 
 /// Write `bytes` to the host's console.
@@ -295,6 +303,31 @@ pub fn user_write(dst: u32, src: &[u8]) -> bool {
     // SAFETY: the import reads `len` bytes at `src`, which `src` holds; it
     // checks the program side's range itself.
     unsafe { host_user_write(dst, src.as_ptr(), len) == 0 }
+}
+
+/// Sync the copy at `va` of this Worker's program memory with `frames`,
+/// whose kernel views are each frame plus `offset` (see the import): a push
+/// (`push`) or a pull. Whether a pushed page differed; `None` (nothing
+/// done) when the copy is not inside the program's memory.
+pub fn user_sync(
+    va: u64,
+    frames: &[crate::mem::PhysAddr],
+    offset: u64,
+    push: bool,
+) -> Option<bool> {
+    let va = u32::try_from(va).ok()?;
+    let count = u32::try_from(frames.len()).ok()?;
+    // SAFETY: `PhysAddr` is a transparent `u64`, so the import reads
+    // `count` addresses from the slice; it reads and writes only the
+    // frames' pages, which the caller holds (a buffer it keeps under the
+    // registry's lock), and the program's pages, which it checks itself.
+    let done =
+        unsafe { host_user_sync(va, frames.as_ptr().cast(), count, offset, u32::from(push)) };
+    match done {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
 }
 
 /// Grow this Worker's program memory to at least `bytes`.

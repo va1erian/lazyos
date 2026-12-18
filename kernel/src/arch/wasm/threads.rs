@@ -76,9 +76,20 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     // Recorded before the wake: the woken Worker may hand the CPU straight
     // back, and must find this Worker parked at `base`.
     slot_word(&PARKED, me).store(mine, Ordering::SeqCst);
+    // The buffer copies of this Worker's program meet the frames at its
+    // handoffs (`ipc::shared::copies`): what they hold, its own writes and
+    // the kernel's into them in this call, is the buffers' before another
+    // Worker runs, and what others changed is in them once it runs again.
+    let program = own_program();
+    if let Some(space) = program {
+        crate::ipc::shared::sync_out(home, space);
+    }
     run(target, next);
     park(me, mine, generation);
     HOME.store(home, Ordering::Relaxed);
+    if let Some(space) = program {
+        crate::ipc::shared::sync_in(home, space);
+    }
 }
 
 /// Let `next`, task `target`'s frame, run: wake the Worker parked at it

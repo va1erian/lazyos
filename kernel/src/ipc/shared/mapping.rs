@@ -59,7 +59,7 @@ fn map_copy(table: AddressSpace, object_id: u64) -> Result<u64, Error> {
         table: table.raw(),
         va,
     });
-    registry.copies.add(object_id, table.raw(), va, size);
+    registry.copies.add(object_id, slot, table.raw(), va, size);
     Ok(va)
 }
 

@@ -24,7 +24,7 @@ pub use copy::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_u
 pub use program::module as program_module;
 pub use program::{
     attach as attach_program, charges_growth as charges_private_growth, grow as grow_private,
-    settle as settle_program, start as start_program,
+    is_here as runs_here, settle as settle_program, start as start_program,
 };
 
 use spaces::{with_space, SPACES};

@@ -58,7 +58,7 @@ mod types;
 #[cfg(lazyos_tests)]
 pub use copies::{counts as copy_counts, is_copy};
 #[cfg(target_arch = "wasm32")]
-pub use copies::{enter_program, leave_program, pins_to_gate};
+pub use copies::{pins_to_gate, sync_in, sync_out};
 pub use dma::{create_from_frames, is_live, DmaOwner};
 pub use mapping::map;
 use mapping::map_frames;
@@ -82,7 +82,10 @@ pub fn create(size: u64) -> Result<u64, Error> {
     if !copies::is_copy_space(table) {
         return create_in(table, size, None);
     }
-    // The creator's copy (`copies`): its range first, with no lock held.
+    // The creator's copy (`copies`): its range first, with no lock held,
+    // once the refusals that cost nothing to check have passed (a refused
+    // create must not grow the memory).
+    over_limits(&mut REGISTRY.lock(), task::current(), size)?;
     let va = copies::place(table, size).ok_or(Error::MapFailed)?;
     let made = create_in(table, size, Some(va));
     if made.is_err() {
@@ -99,17 +102,7 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
     let pages = size / PAGE_SIZE;
 
     let mut registry = REGISTRY.lock();
-    if registry.buffers.len() >= MAX_BUFFERS {
-        return Err(Error::RegistryFull);
-    }
-    {
-        let used = use_of(&mut registry, slot);
-        if used.buffers + 1 > MAX_BUFFERS_PER_PROCESS
-            || used.bytes.saturating_add(size) > max_bytes_per_process()
-        {
-            return Err(Error::Quota);
-        }
-    }
+    over_limits(&mut registry, slot, size)?;
     // Per-uid aggregate (issue #103): the frames are kernel memory charged to
     // the creator's user. Charge before reserving so a refusal has nothing to
     // unwind; every later failure path releases through `release_quota`.
@@ -157,7 +150,7 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
             // Undo the creator's mapping (if any), then the would-be registry
             // reference's allocator references.
             for mapping in &mappings {
-                unmap_mapping(&mut registry.copies, mapping, size);
+                unmap_mapping(&mut registry.copies, mapping, size, &frames);
             }
             free_frames(&frames);
             release_quota(&mut registry, slot, uid, size);
@@ -165,7 +158,7 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
         }
     };
     if copy.is_some() {
-        registry.copies.add(object_id, table.raw(), va, size);
+        registry.copies.add(object_id, slot, table.raw(), va, size);
         mappings.push(Mapping {
             slot,
             table: table.raw(),
@@ -184,6 +177,21 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
         dma: None,
     });
     Ok(handle)
+}
+
+/// Whether `slot` may hold one more buffer of `size` bytes: the registry
+/// and its own quota.
+fn over_limits(registry: &mut Registry, slot: usize, size: u64) -> Result<(), Error> {
+    if registry.buffers.len() >= MAX_BUFFERS {
+        return Err(Error::RegistryFull);
+    }
+    let used = use_of(registry, slot);
+    if used.buffers + 1 > MAX_BUFFERS_PER_PROCESS
+        || used.bytes.saturating_add(size) > max_bytes_per_process()
+    {
+        return Err(Error::Quota);
+    }
+    Ok(())
 }
 
 /// Close a buffer handle held by the calling task.
@@ -307,7 +315,7 @@ fn unmap_table(registry: &mut Registry, table: AddressSpace) {
     for buffer in buffers.iter_mut() {
         while let Some(at) = buffer.mappings.iter().position(|m| m.table == table.raw()) {
             let mapping = buffer.mappings.remove(at);
-            unmap_mapping(copies, &mapping, buffer.size);
+            unmap_mapping(copies, &mapping, buffer.size, &buffer.frames);
         }
     }
     if !mem::ALIASED_MAPPINGS {

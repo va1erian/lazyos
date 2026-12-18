@@ -53,8 +53,9 @@ pub(super) fn is_program(space: AddressSpace) -> bool {
     SPACES.lock().is_program(space)
 }
 
-/// Whether `space` is the memory of the program on the Worker running now.
-fn is_here(space: AddressSpace) -> bool {
+/// Whether `space` is the memory of the program on the Worker running now:
+/// the one memory the `user_*` imports reach.
+pub fn is_here(space: AddressSpace) -> bool {
     super::super::threads::own_program() == Some(space)
 }
 
