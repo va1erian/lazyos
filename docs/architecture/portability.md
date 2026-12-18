@@ -1597,6 +1597,95 @@ Left for WA2b, in the order the boot needs them:
    tick), which the two `timer` cases need; and 5.2's parallel Workers,
    a Worker per CPU under the SMP kernel, where `HOST_THREADS` is true.
 
+## What WA2b changed
+
+WA2b boots the services on the WebAssembly backend: `init` starts
+`messengerd`, `accountsd`, `keyd`, `confd` and `logd` as WebAssembly
+modules, each on a memory of its own, and each announces itself ready
+(`python tools/wasm/boot.py`, a step of `wasm.yml`).
+
+- **The gate.** The kernel exports `syscall` (`arch/wasm/program.rs`):
+  the program's one import, `lazyos.syscall`, is bound to it on the task's
+  Worker. A call writes the user frame at the top of the task's kernel
+  stack (the number and six words, a resume marker as its `pc`), enters
+  `wasm_syscall_gate` as a CPU's trap would, and returns the result word.
+  A restarted call (`pc` one below the marker) runs again; a frame the
+  kernel moved anywhere else (a signal handler) ends the task with
+  `SIGSYS`, since a call cannot return to another place. The mask is open
+  while the program runs, so the tick is taken on the way out of a call. A
+  trap while the kernel was inside a call is a kernel bug and panics; a
+  trap in the program's own code ends the task with `SIGILL`. The
+  convention is frozen as five `cpu wasm32` lines of `syscalls.abi`, and
+  `abi_convention.rs` holds both halves to them (`raw/wasm32.rs`'s import
+  and `syscall5`, the kernel's export and the link line).
+- **A program Worker.** `lazyos_thread` on a user frame instantiates the
+  task's module (the host copies its bytes first, and gives it only
+  `{lazyos: {syscall}}`), runs `_start` and ends the task with its outcome;
+  `exit` ends it from inside a call as before. Workers are recycled
+  (WA2's fix), so the host drops the program instance however it ends.
+- **Per-program memories.** A program's `AddressSpace` is a handle with an
+  empty table marked with its module (`aspace/program.rs`): it never maps
+  a kernel frame, and its pages exist only on the program's own Worker,
+  where the copy seams reach them through the host (`user_read`,
+  `user_write`), each range checked in 64 bits against the memory's size
+  before it is narrowed. On any other Worker the space has no pages, so a
+  user pointer into it is refused there. `sbrk` grows the memory
+  (`aspace::grow_private`, a no-op on x86-64); program memory is charged
+  to the quota by `sbrk` only, not for its initial pages. The usermem
+  calls that reach another task's memory refuse a program space for now.
+- **The loader.** `image::load_module` reads at most 32 MiB of a module
+  and checks it with `libs/wasmprog` before anything else sees it: the
+  section order, exactly one import (`lazyos.syscall`, seven `i64` in, one
+  out), exactly one memory with a maximum of at most 16384 pages (1 GiB),
+  `_start` and `memory` exported, no start section, one code body per
+  function; every count and length is bounded by the bytes left. A space
+  takes one module only. Host tests cut and corrupt a good module
+  at every byte and 200,000 times at random.
+- **The memory disk.** `build_support/wasm_volume.rs` (the `wasm-volume`
+  binary of `build-support-tests`) writes the USB RAM root's layout (an
+  MBR, a FAT `/boot` with `lazyos.cfg`, an ext2 OS volume) holding the
+  directories, the default account database and eight wasm programs (the
+  five services, `init`, and the `messengerctl` and `confctl` their
+  self-checks start);
+  `platform/web/handoff.rs` places it at the top of RAM as
+  `Handoff.ramdisk`, and the kernel mounts it as it mounts a disk.
+- **Kernel stack overflow.** There is no guard page on WebAssembly, so
+  the gate checks the stack pointer on the way in and out of every call
+  and stops the kernel within 4 KiB of the stack's bottom (`stack.rs`).
+- **The boot harness.** `tools/wasm/boot.py` builds a services kernel
+  (`LAZYOS_SERVICES=1`) for wasm32, the programs and the volume, runs
+  `host/boot.mjs` and judges the console (`judge.py`, self-tested by
+  `test_judge.py`): each service's `INIT:READY name=<service>` line, none
+  late, no panic, no stopped program, and a run that ended by seeing them
+  all. The console mirrors every program's trace line; the trace ring
+  itself is not read from the host.
+- **x86-64 is unchanged.** Built deterministically against the WA2a tip,
+  the default kernel has the same 2598 functions with the same sizes and
+  identical `.text`, `.rodata`, `.data` and `.bss`; `.data.rel.ro` differs
+  in 16 bytes, the line numbers of panic locations in the edited files, and
+  the debug information in its paths and lines. All 64 programs of `user/`
+  are byte for byte the same.
+
+The suite on WebAssembly: 778 pass, 0 fail, 1062 skipped (the five new
+`wasm_program` cases: the loader on a good module and on every truncation
+and byte flip, a program space's isolation, a 4096-round space soak, the
+stack guard), 22,461 tasks on at most 12 Workers. The boot: the five
+services ready by tick 17, seven tasks on at most eight Workers, in about
+a second of Node time after the build.
+
+Left for a later stage:
+
+1. Decision 1's copy per mapper for shared `Buffer`s: a mapping in the
+   shared-buffer window (`0x7f80_0000_0000`) is refused in a program
+   space (`map_page_in ... NoFrames` in the boot), so `logd`'s central
+   subscription fails; the usermem calls that reach another task's memory
+   also wait for it.
+2. A deadline timer, and 5.2's parallel Workers (`HOST_THREADS` true).
+3. Signal handlers in a program (a call cannot return to a handler) and
+   `fork`.
+4. The kernel suite's program cases start ELF images; they stay skipped
+   (60, `program`) until they have wasm twins.
+
 ## Perf baseline
 
 The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the
