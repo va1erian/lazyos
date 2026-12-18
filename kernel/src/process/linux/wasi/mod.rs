@@ -33,6 +33,8 @@ mod preopen;
 mod thread;
 mod user;
 
+#[cfg(lazyos_tests)]
+pub(crate) use atomic::parks as atomic_parks;
 pub(crate) use atomic::{
     NOTIFY as ATOMIC_NOTIFY, WAIT32 as ATOMIC_WAIT32, WAIT64 as ATOMIC_WAIT64,
 };

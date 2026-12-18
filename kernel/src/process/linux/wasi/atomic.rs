@@ -14,8 +14,21 @@
 
 use super::super::futex_queue::{self as queue, Key};
 use super::super::time::deadline_after_ns;
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use crate::task::WakeReason;
 use crate::user_ptr;
+
+/// Waits that parked, since boot: the suite's evidence that a program's
+/// waits reached the kernel (a wait left in the program's code never
+/// parks here).
+static PARKS: AtomicU64 = AtomicU64::new(0);
+
+/// How many waits parked here since boot.
+#[cfg(lazyos_tests)]
+pub(crate) fn parks() -> u64 {
+    PARKS.load(Ordering::Relaxed)
+}
 
 /// The routed calls' numbers in the WASI gate, past every preview 1
 /// function (`wasiabi::FUNCS`); the exports are `arch::wasm::waits`.
@@ -76,6 +89,7 @@ fn wait(addr: u64, width: u64, expected: u64, timeout: i64) -> u64 {
         Ok(ns) => Some(deadline_after_ns(ns)),
         Err(_) => None,
     };
+    PARKS.fetch_add(1, Ordering::Relaxed);
     match queue::wait(Key::current(addr), ALL, deadline) {
         WakeReason::TimedOut => TIMED_OUT,
         // A signal ends the wait early: "woken" makes the program's loop

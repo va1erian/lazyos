@@ -35,22 +35,15 @@ fn ok(what: &str, bytes: &[u8]) -> Result<(), String> {
     passed(what, run(bytes, &ARGS, &ENV, &[])?)
 }
 
-/// The deadline timer's takes a program may need: none of these spins in
-/// its code for a tick, so a take is a wait left in the program's code
-/// (unrouted, it holds the CPU until the timer takes it, and the case
-/// still passes, slowly). A few for a loaded host.
-const SPARE_TAKES: u64 = 3;
-
 /// Run `bytes`, require status 0, and require that its waits parked in
-/// the kernel rather than in its code.
+/// the kernel: a wait left in the program's code never parks there, so an
+/// unrouted program parks none (and still passes, the timer taking the CPU
+/// from each spinning wait).
 fn ok_in_kernel(what: &str, bytes: &[u8]) -> Result<(), String> {
-    let takes = crate::arch::preempt_takes();
+    let parks = crate::process::linux::wasi::atomic_parks();
     ok(what, bytes)?;
-    let taken = crate::arch::preempt_takes() - takes;
-    check!(
-        taken <= SPARE_TAKES,
-        "{what}: the timer took the CPU {taken} times: a wait ran in the program's code"
-    );
+    let parked = crate::process::linux::wasi::atomic_parks() - parks;
+    check!(parked > 0, "{what}: no wait parked in the kernel");
     Ok(())
 }
 
@@ -293,9 +286,16 @@ fn wait_traps() -> Result<(), String> {
     Ok(())
 }
 
-/// `_start` starts two threads that park for good (or trap, `trap`), waits
-/// until both said so, then ends by `end`.
-fn ending_module(trap: bool, end: impl FnOnce(&mut Asm)) -> Vec<u8> {
+/// `_start` starts two threads (arguments 0 and 1), waits until `ready`
+/// of them said they run, then ends by `end`. A thread says it runs, then
+/// does `tail` (its argument in local 1); with `trap_first` the first
+/// traps before saying it.
+fn ending_module(
+    trap_first: bool,
+    ready: i32,
+    end: impl FnOnce(&mut Asm),
+    tail: impl FnOnce(&mut Asm),
+) -> Vec<u8> {
     let mut start = Asm::default();
     start.repeat(0, 2, |a| {
         a.spawn(
@@ -306,42 +306,53 @@ fn ending_module(trap: bool, end: impl FnOnce(&mut Asm)) -> Vec<u8> {
         );
     });
     start.wait_for(STARTED, 1, |a| {
-        a.i32(if trap { 1 } else { 2 });
+        a.i32(ready);
     });
     end(&mut start);
     let mut thread = Asm::default();
-    if trap {
-        // The first thread traps; the second never gets this far.
+    if trap_first {
         thread.get(1).op(&[0x45, 0x04, 0x40, 0x00, 0x0b]);
     }
     thread.add(STARTED, |a| {
         a.i32(1);
     });
     thread.notify(STARTED, 1);
-    thread.i32(WORD).i32(0).i64(-1).wait32(0).op(&[0x1a]);
-    if !trap {
-        // Woken: never, the program ends under it.
-        thread.op(&[0x00]);
-    }
+    tail(&mut thread);
     module(&start, &thread)
 }
 
-/// The modules of [`program_end`]: `proc_exit(7)` with two threads parked,
-/// `_start` returning with them parked, and a thread's trap while
-/// `_start` and the other thread are parked.
-fn ending_modules() -> [(Vec<u8>, u64); 3] {
-    let park = |a: &mut Asm| {
-        a.i32(WORD).i32(0).i64(-1).wait32(0).op(&[0x1a]);
+/// Park for good on a word nobody notifies; woken, trap (the program ends
+/// under the wait, so it never is).
+fn park(a: &mut Asm) {
+    a.i32(WORD).i32(0).i64(-1).wait32(0).op(&[0x1a, 0x00]);
+}
+
+/// The modules of [`program_end`] and what each must end with:
+/// `proc_exit(7)` from `_start` with both threads parked; `_start`
+/// returning with them parked; a thread's trap while `_start` and the other
+/// are parked; `proc_exit(9)` from a thread while `_start` and the other
+/// are parked; and `proc_exit(5)` from `_start` while both threads spin in
+/// their own code (the timer takes the CPU from them; the exit ends them
+/// there).
+fn ending_modules() -> [(Vec<u8>, u64); 5] {
+    let exit = |code: i32| {
+        move |a: &mut Asm| {
+            a.i32(code).call(EXIT);
+        }
+    };
+    let second_exits = |a: &mut Asm| {
+        a.get(1).exit_if(9);
+        park(a);
+    };
+    let spin = |a: &mut Asm| {
+        a.op(&[0x03, 0x40, 0x0c, 0x00, 0x0b]);
     };
     [
-        (
-            ending_module(false, |a| {
-                a.i32(7).call(EXIT);
-            }),
-            7,
-        ),
-        (ending_module(false, |_| {}), 0),
-        (ending_module(true, park), TRAPPED),
+        (ending_module(false, 2, exit(7), park), 7),
+        (ending_module(false, 2, |_| {}, park), 0),
+        (ending_module(true, 1, park, park), TRAPPED),
+        (ending_module(false, 2, park, second_exits), 9),
+        (ending_module(false, 2, exit(5), spin), 5),
     ]
 }
 
@@ -369,10 +380,12 @@ fn settle_reclaim() {
 }
 
 /// Rounds of the soak.
-const ROUNDS: usize = 12;
+const ROUNDS: usize = 44;
 
-/// Every program above, round after round: the slots, kernel stacks, the
-/// program memory charge and the Workers held are where they started.
+/// Every program above, round after round (more threads than the task
+/// table has slots, so slots and Workers are reused): the slots, kernel
+/// stacks, the program memory charge and the Workers held are where they
+/// started.
 fn soak() -> Result<(), String> {
     parent();
     let uid = crate::ipc::credentials::of(task::current()).uid;
@@ -383,6 +396,7 @@ fn soak() -> Result<(), String> {
         ping_pong_module(60),
     );
     let ends = ending_modules();
+    let parks = crate::process::linux::wasi::atomic_parks();
     ok("warm-up", &churn)?;
     settle_reclaim();
     let held = || {
@@ -409,16 +423,18 @@ fn soak() -> Result<(), String> {
                 "round {round}, ending {at}: status {status}"
             );
         }
-        threads += 10 + 3 + 1 + 2 + 2 + 2;
-        if (round + 1) % 4 == 0 {
+        threads += 10 + 3 + 1 + 2 * ends.len() as u64;
+        if (round + 1) % 11 == 0 {
             crate::trace::test!("wasm_threads_soak:INFO:rounds={}", round + 1);
         }
     }
     let each = (crate::arch::time::monotonic_ns() - started) / threads;
+    let parked = crate::process::linux::wasi::atomic_parks() - parks;
     crate::trace::test!(
-        "wasm_threads_soak:INFO:threads={threads} us_per_thread={}",
+        "wasm_threads_soak:INFO:threads={threads} us_per_thread={} parks={parked}",
         each / 1000
     );
+    check!(threads > task::MAX_TASKS as u64, "only {threads} threads");
     settle_reclaim();
     let after = (
         task::free_slots(),

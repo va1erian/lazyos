@@ -156,16 +156,31 @@ fn confinement() {
     step("confined");
 }
 
-/// A thread starts and is joined (stage WA4b; `threadcheck` does more).
+/// A thread starts and is joined, and does I/O the main thread checks: it
+/// prints, and writes a file in the preopen the main thread reads back
+/// (stage WA4b: a thread's calls copy through the same program memory on
+/// its own Worker; `threadcheck` does the rest).
 fn threads() {
+    let path = format!("{}/stdcheck-thread", fhs::mount::TMP);
+    let theirs = path.clone();
     let joined = std::thread::Builder::new()
-        .spawn(|| 41 + 1)
+        .spawn(move || {
+            println!("WASI:STDCHECK:THREAD:says hello");
+            fs::write(&theirs, b"from a thread").is_ok()
+        })
         .map(|handle| handle.join());
     check(
         "threads",
-        matches!(joined, Ok(Ok(42))),
-        "a thread did not start or join",
+        matches!(joined, Ok(Ok(true))),
+        "a thread did not start, join or write",
     );
+    let read = fs::read(&path);
+    check(
+        "threads",
+        read.as_deref().ok() == Some(&b"from a thread"[..]),
+        "the thread's file did not read back",
+    );
+    check("threads", fs::remove_file(&path).is_ok(), "remove");
     step("threads");
 }
 
