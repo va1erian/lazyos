@@ -13,6 +13,7 @@ name = "Run with LazyVM"
 system_name = "os.lazy.jarrun"
 author = "LazyOS"
 version = "0.1.0"
+arch = "x86_64"
 description = "Run a .jar file on LazyVM, with a window and nothing more"
 category = "utilities"
 
