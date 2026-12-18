@@ -2118,6 +2118,121 @@ Left:
    them to its size. A scaled logical screen (HiDPI) is not mapped: on the
    page the scale is 1.
 
+## What WA4a changed
+
+WA4a gives the wasm kernel its WASI personality and starts the first
+`std` program in the boot. The choices and their reasons are in
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), 5.3,
+decision 3; this is what the code does.
+
+- **The table is a library.** `libs/wasiabi` lists every WASI preview 1
+  import (`wasi_snapshot_preview1.*` and `wasi.thread-spawn`) with its
+  exact parameter and result types, WASI's errnos and their Linux
+  counterparts, the byte layouts (`fdstat`, `filestat`, `prestat`,
+  `dirent`, `subscription`, `event`) and the rights bits the kernel
+  reports. The kernel, `libs/wasmprog` and the build read it; host tests
+  hold it to the `wasi` crate's constants.
+- **A WASI module has a contract of its own** (`wasmprog::Kind::Wasi`):
+  it imports a shared `env.memory` with a maximum, every function import
+  is one the table serves with exactly its type, it may import
+  `lazyos.syscall`, and it may have a start function and export
+  `wasi_thread_start`. A native module keeps WA2b's contract. A space
+  keeps its module's kind; a spawn whose personality does not match the
+  module's kind is refused (`image::load_module`), so a native program
+  never answers WASI calls and the reverse.
+- **One export per import, one gate.** `build.rs` exports
+  `wasi_<name>` for every table entry (`arch/wasm/wasi.rs`); each packs
+  its parameters into the six words of a syscall frame (two 32-bit halves
+  of a word where an import has more than six) and enters the program gate
+  through `program::call(Gate::Wasi, ...)`, which the native `syscall`
+  export shares. The gate runs `process::linux::wasi::dispatch` with the
+  entry and exit work of a native call (signals, the deadline, the copy
+  syncs). `proc_exit` never returns; `thread-spawn` answers `-EAGAIN`.
+- **The handlers are the Linux personality's** (`process/linux/wasi/`):
+  reads and writes go per iovec through `sys_read`/`sys_write`/`pread64`/
+  `pwrite64`, files through the same `open_path`, `stat`, `cwd` and VFS
+  calls, `poll_oneoff` through the poll scan and keyed wait (no polling),
+  `fd_readdir` through the directory stream. WASI's arguments are the
+  values the program passed: every pointer goes through the user-copy
+  seam (`FAULT` outside the memory), counts are bounded (1024 iovecs,
+  4096-byte paths, 1 MiB of `random_get`, filled 4 KiB at a time with a
+  poll point between), and a Linux error becomes WASI's errno by table.
+- **Preopens are the spawner's and are opened by the child.** `spawnv`
+  takes a block of absolute paths in normal form (words 20 to 22 under
+  `PERSONALITY_PREOPENS`; at most 8 and 1 KiB; only for a Linux spawn on
+  wasm32, `EINVAL` elsewhere) and keeps it with the slot
+  (`process/preopens.rs`). At its first WASI call the child opens each
+  as itself (its stamped credential and label decide), as descriptors 3
+  and up; a path it may not open is left out with a trace
+  (`PROC:WASI:FAIL:... preopen not opened`). WASI paths resolve relative
+  to a directory descriptor only: absolute paths and `..` past the base
+  are `NOTCAPABLE`; removing the base itself is `INVAL`. The block and
+  the open records go with the task (`forget_task_args`).
+  `lazyos_sys::spawn::spawnv_preopens` is the caller's side.
+- **The host compiles at load and instantiates at start**
+  (`tools/wasm/host/program.mjs`). For a WASI module it makes the shared
+  memory (`initial` and `maximum` from the module's import) and binds each
+  import to its kernel export through `bindImports`; an import it cannot
+  bind is left out, so instantiation fails and the start is refused
+  rather than run with a hole.
+- **The first `std` program.** `tools/wasm/fixtures` builds `stdcheck`
+  for `wasm32-wasip1-threads` with the prebuilt `std` (the target table's
+  wasm32 `linux` triple), and the wasm OS volume carries it. `init`
+  starts it as `user` with `/tmp` as its one preopen; it checks
+  arguments, environment, both clocks and a sleep, an 8 MiB heap, files
+  under `/tmp`, that `/system/etc/passwd`, a climb out of `/tmp` and a
+  write under `/system/bin` are refused, and that a thread is refused
+  cleanly. `judge.py` requires `INIT:WASI:SPAWN:PASS` and
+  `WASI:STDCHECK:PASS`.
+
+Measured (debug-profile kernel under Node, this host):
+
+| What | Value |
+|---|---|
+| `stdcheck.wasm`, release, `-Os`, LTO, stripped | 115,150 bytes |
+| Its run in the boot (`PROC:EXIT ... cpu_ms`) | 30 ms of CPU |
+| Its memory: the module's import | 17 pages (1.06 MiB) initial, 16,384 (1 GiB) maximum |
+| A small WASI program, spawn to reap (the suite's soak, 240 programs, two runs) | 20.0 and 20.2 ms each |
+
+The spawn-to-reap time is an upper bound: the soak's parent looks for
+the status once a tick, so most of it is the wait for the next tick, not
+the compile, the instance or the calls.
+
+The maximum is what `wasm-ld` writes for a shared memory by default; a
+shared memory reserves its maximum up front, so each WASI program
+reserves 1 GiB of address space (not of RAM). Within the ceiling of 5.3
+item 1 that is fine on 64-bit hosts; a lower `--max-memory` for
+packaged apps is WA4b's to set.
+
+The suite gains five wasm cases (`tests/wasm_wasi.rs`, modules assembled
+by `wasm_wasi_modules.rs`): each call family answers, every bad value a
+program can pass is an errno, the preopen's containment, the module kind
+a personality takes, and a soak of 240 programs (answering, with a
+preopen, exiting through `proc_exit`, trapping) after which the slots,
+kernel stacks, the memory charge and the preopen records are where they
+started. `program.test.mjs` tests the host's binding. x86-64 behaviour is
+unchanged: the spawn request grew three words the PC refuses to use.
+
+Left:
+
+1. **WA4b**: threads (`thread-spawn` on Workers that run beside each
+   other, WA2d, or a wait the kernel sees); buffer copies for a memory
+   the program grows itself (5.3 item 3); the 26 files of decision 3
+   ported to the native wait-set and present calls; `xui-app` and
+   `lrplay` built for `wasm32-wasip1-threads`; the first app reporting
+   `UP` in the page.
+2. **WA4c**: the core packages with `arch = "wasm32"`, `pkgd` and the
+   launcher deriving preopens from the manifest's `files` rules,
+   `core_apps.json` in the browser harness.
+3. **WA3b** after them: the greeter, the session shell and a scripted
+   login. What they need from WA4a is here: a WASI spawn with a stamped
+   credential, arguments, environment and preopens.
+4. `fd_fdstat_set_rights`, `fd_filestat_set_times`,
+   `path_filestat_set_times`, `path_link`, `path_symlink` and the
+   `sock_*` calls answer `NOTSUP`; the CPU-time clocks answer `NOTSUP`.
+5. Rights are reported, not enforced: a descriptor's access is its open
+   flags, as on Linux.
+
 ## Perf baseline
 
 The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the

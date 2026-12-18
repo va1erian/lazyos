@@ -94,7 +94,14 @@ once a frame, the page's keyboard and absolute pointer through a ring
 and a bell into the PC's decoders, and a headless-Chrome harness,
 `python tools/wasm/browser.py` in `wasm.yml`); the login screen and a
 scripted login (WA3b) need WA4's personality and follow it ("What WA3a
-changed"). The numbers in section 2 come from a
+changed"). WA4 is split too: WA4a gives the kernel its WASI personality
+(the preview 1 functions as kernel exports a WASI program's imports are
+bound to, the work done by the Linux personality's handlers, preopens a
+spawner names and the child opens as itself), and the boot starts its
+first `std` program, the fixture `stdcheck`, as `user` with `/tmp` as its
+preopen (`judge.py` requires its pass; decision 3 of 5.3, "What WA4a
+changed"); WA4b builds `xui-app` and `lrplay` for it and WA4c the core
+packages. The numbers in section 2 come from a
 survey of `main` at `68ad7e147`; they count files that mention a pattern, so
 read them as sizes of the job, not exact lists.
 
@@ -508,6 +515,61 @@ done, measured the neutral kernel of A9 and settled the second.
    architectures then share, and the `mmap` of surfaces becomes the present
    call of decision 1.
 
+   **WA4a settled what the decision left open** (each choice with its
+   reason; "What WA4a changed" in the portability page has the rest):
+   - **Preview 1, not the component model.** Rust's tier-2 `std` target
+     with threads is `wasm32-wasip1-threads`, browsers run core modules
+     only, and preview 2's resources would need a component runtime in the
+     page. The table is `libs/wasiabi` (every import with its exact type,
+     WASI's errnos, the byte layouts), held to the `wasi` crate by host
+     tests.
+   - **One kernel export per import, the same gate.** The host binds
+     `wasi_snapshot_preview1.<name>` to the kernel's `wasi_<name>` export
+     (true type, so a JS wrapper adds nothing but the CPU wait), which
+     packs the parameters into the six words of a syscall frame and enters
+     the gate `lazyos.syscall` uses: one entry, restart and return path,
+     one stack reserve, one set of interrupt rules.
+   - **No third personality number.** On wasm32 the `spawnv` personality
+     `LINUX` is the `std` personality, so it is WASI: every spawn path a
+     session uses (init's rows, `spawnv` with a stamped credential) starts
+     WASI programs unchanged. The module's contract must match: a native
+     spawn refuses a WASI module and the reverse (`wasmprog::Kind`, kept
+     with the space; the WASI gate refuses a task whose module is not
+     WASI).
+   - **Messenger through the native gate.** A WASI program may import
+     `lazyos.syscall` beside the WASI functions, as a Linux task on the PC
+     makes native calls: Messenger, wait sets and the present call reach
+     `std` programs through `lazyos-sys` unchanged, with no second
+     protocol. MIDL is untouched.
+   - **Preopens: none by default, named by the spawner, opened by the
+     child.** A WASI program reaches files through directory descriptors;
+     the kernel stamps none on its own (no root, no home). `spawnv` takes
+     a block of absolute paths in normal form (at most 8, 1 KiB), and the
+     child opens each at its first WASI call as itself, with its stamped
+     credential and label, so a preopen grants nothing its identity does
+     not hold; the identity stays the boundary, as for every program (a
+     WASI program that imports `lazyos.syscall` can name paths through
+     native calls). Inside WASI a path is relative to a directory
+     descriptor and never climbs out of it (`..` past it, or an absolute
+     path, is `NOTCAPABLE`; lexical folding is the real answer, the VFS
+     has no symbolic links). For packages (WA4c) `pkgd` and the launcher
+     derive the list from the manifest's `files` rules, `$HOME` expanded.
+   - **Threads wait for WA4b.** `wasi.thread-spawn` answers `-EAGAIN`, so
+     `std::thread::spawn` returns an error and nothing half-runs. A thread
+     is a Worker on the same memory, but WASI's blocking (`Mutex`,
+     `Condvar`, `join`) is `memory.atomic.wait` in the program's own code,
+     which holds the one CPU baton of 5.2: a waiting thread would hold the
+     CPU until the deadline timer takes it, and not at all if its task
+     holds buffer copies. Threads need Workers that run beside each other
+     (WA2d) or a wait the kernel sees.
+   - **Buffer copies in a self-grown memory (WA4b's design).** wasi-libc's
+     `malloc` grows the memory itself, so a WASI program never has the
+     unused tail a native one's `sbrk` leaves for the kernel's copies
+     (WA2c). The plan: for a WASI program the kernel places a copy by
+     growing the shared memory at its end (an atomic `memory.grow` on the
+     host), recording the range it took; `dlmalloc` tolerates a break that
+     is not contiguous.
+
 WA0b exited with the 32-bit and 64-bit error counts of the neutral kernel
 recorded (item 2) and the pointer width chosen.
 
@@ -534,7 +596,7 @@ recorded (item 2) and the pointer width chosen.
 | **WA1** Kernel in Node | **Done.** WA1a: the width fixes (323 casts to 294), the suite on every target, the two capabilities, `Headers` opaque. WA1b: `arch/wasm/` and `platform/web/` (one linear memory, the kernel half a fixed view of it, user spaces as software tables reached through the copy seams; 5.2's per-program memories wait for WA2), the suite in Node Workers with the trusted-pointer mode off: 700 pass, 0 fail, 1133 skipped by name with a reason (543 trusted pointers, 359 fork, 75 task switches, 65 Linux ABI, 60 programs, 31 hardware, disk and accounting); `HOST_THREADS` is true but one Worker runs everything, so a switch to another task panics (WA2); contract cases for both capabilities; the S6 soak at four million operations (forty with `--soak`); `LAZYOS_ARCH=wasm32` refused with where its suite runs. x86-64 code identical. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow (`wasm.yml`). |
 | **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. **WA2a done:** a Worker per task, one running at a time (`HOST_THREADS` false; 5.2's note), 71 of the 75 task-switch cases pass, plus two new switch cases (773 pass, 0 fail, 1062 skipped; four re-listed as `spin`, `device` and `timer`); every program in `user/` builds for wasm32 (`tools/wasm/programs.py`, in `wasm.yml`), the gate in `raw/wasm32.rs` (its `cpu wasm32` lines frozen in WA2b, with the kernel's export). x86-64 code identical. **WA2b done:** the kernel's `syscall` export and program Workers (the `cpu wasm32` lines frozen), per-program memories through the host, the module loader (`libs/wasmprog`), the memory disk, a kernel stack guard, the boot harness (`tools/wasm/boot.py`: the five services ready, judged by `judge.py`); the suite at 786 pass, 0 fail, 1062 skipped. x86-64 code identical. **WA2c done:** shared buffers as a copy per mapper, synced at their Worker's handoffs (5.3, decision 1; the boot's `LOGD:CENTRAL:READY` required by `judge.py`), and the deadline timer: a Worker of its own takes the CPU from a program in its code at the tick (not from one holding buffer copies, for which it waits on the bell), the host letting a program into the kernel only once it holds the CPU; the suite at 800 pass, 0 fail, 1062 skipped (fourteen new cases: two mappers, churns, a soak, a parked call's kernel write, refused creates, a write before exit, copies or frames, a self-grown program, and the call cost of copies; spinning programs, a taken program that ends, a pinned spinner, and a soak). x86-64 behaviour unchanged. **Left:** WA2d: parallel Workers (`HOST_THREADS` true) and the copy merge they need; signal handlers in programs; a copy sync is one host call per copy under the registry's lock, a stretch with interrupts off bounded by the bytes a Worker's copies hold (`portability.md`, Left 4). | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
 | **WA3** Pixels and input | The compositor on a canvas, the login screen, pointer and keyboard. **WA3a done:** the Worker runner in a page (`host/port.mjs`); the framebuffer's writers report their rows (`platform::framebuffer_written`, compiled away on the PC) and the page copies the damaged rows to a canvas on one animation frame, woken by `Atomics.waitAsync`; the page's keys (set-1 scancodes), buttons and wheel (PS/2 packets) and absolute pointer (`ABS_MOTION`) through a ring and a bell, drained at the tick and by a sleeping Worker's interrupt; the gate's stack reserve from the host; the harness `tools/wasm/browser.py` (headless Chrome or Edge over the DevTools protocol: `xuid` and two `xdemo` windows, a move, a click and typed keys reaching `inputd`, the canvas equal to the framebuffer, two PNGs through `pngstats.py`, judged by `browser_judge.py`; in `wasm.yml`); the suite at 817 pass, 0 fail, 1063 skipped (sixteen wasm cases and two neutral ones, one of which forks and is skipped here). x86-64 behaviour unchanged. **Left:** WA3b, the login screen and a scripted login, after WA4 (the greeter and the session shell are `std` xui-app programs, and the console login spawns a Linux-personality shell); Safari and Firefox untested; the page's stack reserve unswept; the `run_demo.py`/launcher wiring of 5.5 not done (`portability.md`, "What WA3a changed"). | A headless browser screenshot checked with `tools/screenshot/pngstats.py`, and a scripted login; the PNG is read, not assumed. |
-| **WA4** Apps | The WASI personality; `xui-app` and `lrplay` built for it; the core packages that need no fork (Settings, Docs, Paint, Picture Viewer, a LazyRAD form). Packages carry `arch = "wasm32"`. | `core_apps.json` adapted to the browser harness; every launched app reports `UP`. |
+| **WA4** Apps | The WASI personality; `xui-app` and `lrplay` built for it; the core packages that need no fork (Settings, Docs, Paint, Picture Viewer, a LazyRAD form). Packages carry `arch = "wasm32"`. **WA4a done:** the WASI preview 1 personality (`libs/wasiabi`; the kernel's `wasi_*` exports and `process/linux/wasi/`, on the Linux personality's handlers); `wasmprog`'s WASI contract (an imported shared memory, the served imports of their exact types, a start function); `spawnv` preopens (`process/preopens.rs`, `lazyos_sys::spawn::spawnv_preopens`); the target table's wasm32 `linux` triple, `wasm32-wasip1-threads`; the boot's first `std` program, `stdcheck` (`tools/wasm/fixtures`), started by `init` as `user` with `/tmp` and judged; five wasm cases (each call family, the refusals, the preopen's containment, the kind a personality takes, a spawn/exit soak) and host tests. x86-64 behaviour unchanged. **Left:** WA4b (threads on parallel Workers, buffer copies in a self-grown memory, the 26 files of decision 3 ported, `xui-app` and `lrplay` built, the first app `UP` in the page), WA4c (core packages with `arch = "wasm32"`, preopens from manifests, `core_apps.json` in the browser harness), then WA3b ("What WA4a changed"). | `core_apps.json` adapted to the browser harness; every launched app reports `UP`. |
 | **WA5** Measure and decide | Bundle size, time to login, frame time while dragging a window, against the QEMU-on-WebAssembly `/try/` bundle. | A table in `docs/perf/`, and a decision on what `/try/` serves. |
 
 New front-end wiring follows the existing rule: `LAZYOS_ARCH=wasm32`, a
