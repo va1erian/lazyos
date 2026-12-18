@@ -115,9 +115,9 @@ const UID: u32 = 0x5a5b;
 const MIB: i64 = 1 << 20;
 
 /// A program's memory never shrinks, so `sbrk` charges its high-water
-/// mark: a program that grew its break by 1 MiB and gave it back still
-/// holds that 1 MiB of quota until its space is freed (a refund on the
-/// shrink would leave the memory uncharged).
+/// mark: a program that grew its break by 1 MiB and asked to give it back
+/// (refused: native `sbrk` only grows) holds that 1 MiB of quota until its
+/// space is freed, and gets it all back then.
 fn sbrk_charges_high_water() -> Result<(), String> {
     parent();
     let module = wasm_modules::calls(&[(SBRK, MIB), (SBRK, -MIB), (EXIT, 0)]);

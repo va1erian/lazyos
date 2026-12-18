@@ -1490,9 +1490,9 @@ services is WA2b (the list at the end).
   named by the frame it parked at, not by its slot alone, because the
   suite can make a slot current on the boot Worker
   (`harness::switch_current`); a slot handed to a new task
-  (`exec::forget`, from `kstack::claim_slot`) retires the Worker its last
-  task left parked: the slot's generation moves on and its word is
-  notified, so that Worker leaves its wait without running kernel code
+  (`exec::forget`, from `kstack::claim_slot`), or whose task was reaped
+  (`exec::reaped`), retires the Worker its last task left parked: the
+  slot's generation moves on and its word is notified, so that Worker leaves its wait without running kernel code
   and the host gives it the next task it starts.
 - **`HOST_THREADS` is false on WebAssembly.** WA1b set it true for 5.2's
   model, where the host schedules parallel Workers; with the baton the
@@ -1655,8 +1655,16 @@ modules, each on a memory of its own, and each announces itself ready
   freed. A program's memory never shrinks, so its growth is charged as a
   high-water mark, in whole 64 KiB pages, by the backend's `grow_private`
   (`aspace::charges_private_growth`): `sbrk` then neither charges a
-  growth nor refunds a shrink, and `sbrk(+n); sbrk(-n)` keeps `n` charged
-  (`wasm_program_sbrk_charges_high_water`). The usermem calls that reach another
+  growth nor refunds a shrink (native `sbrk` only grows: a negative step
+  is refused, `wasm_program_sbrk_never_shrinks`). What a program grows by
+  itself is charged at its next call, before the call runs, and when it
+  ends (`aspace::settle_program`, against the bytes the space was charged
+  for); a program the quota refuses is killed by `SIGKILL`
+  (`wasm_program_self_grow_charged`, `wasm_program_self_grow_over_quota`).
+  The host lets a program's memory go as it ends (`drop_program`); one
+  that ended inside a call (`exit`, a kill) is on a Worker stopped under
+  its frames, which is retired when the task is reaped, as its quota is
+  refunded, not when the slot is next handed out. The usermem calls that reach another
   task's memory refuse a program space for now; the copies keep
   `access_range`'s errno (`ENOMEM` stays `ENOMEM`).
 - **The loader.** `image::load_module` reads at most 32 MiB of a module
@@ -1666,8 +1674,12 @@ modules, each on a memory of its own, and each announces itself ready
   `_start` and `memory` exported, no start section, one code body per
   function; every count and length is bounded by the bytes left. A space
   takes one module only. The module is read 64 KiB at a time and
-  validated with a pace (`validate_paced`), both calling `poll_point`. Host tests cut and corrupt a good module
-  at every byte and 200,000 times at random.
+  validated with a pace (`validate_paced`), both calling `poll_point`.
+  Its bytes stay on the kernel's heap until the program first runs, so
+  the loader asks for them only while the heap keeps the reserve its
+  infallible allocations need (`task::heap_keeps_reserve`, the test a
+  new kernel stack passes), and refuses the spawn otherwise. Host tests
+  cut and corrupt a good module at every byte and 200,000 times at random.
 - **The memory disk.** `build_support/wasm_volume.rs` (the `wasm-volume`
   binary of `build-support-tests`) writes the USB RAM root's layout (an
   MBR, a FAT `/boot` with `lazyos.cfg`, an ext2 OS volume) holding the
@@ -1698,17 +1710,20 @@ modules, each on a memory of its own, and each announces itself ready
   the debug information in its paths and lines. All 64 programs of `user/`
   are byte for byte the same.
 
-The suite on WebAssembly: 782 pass, 0 fail, 1062 skipped, 23,625 tasks
-on at most 13 Workers (the nine new cases: the loader on a
+The suite on WebAssembly: 786 pass, 0 fail, 1062 skipped, 23,724 tasks
+on at most 11 Workers (the thirteen new cases: the loader on a
 good module and on every truncation and byte flip, with its quota charge
 and refund, a program space's isolation, a 4096-round space soak, the
 stack guard and its canary, and `wasm_program_spawn_exit_soak`: 200
 rounds of a program that returns, one that calls `exit` and one that
 traps, each spawned and reaped, slots, kernel stacks and quota back where
-they started; a program whose `sbrk` shrinks keeps its high-water
-charge; and a sweep of a program's recursion depth across the engine's
-stack limit, a call into the kernel at the bottom). The boot: the five
-services ready by tick 17, seven tasks on at most eight Workers, in about
+they started; a program whose `sbrk` grew keeps its high-water
+charge; a sweep of a program's recursion depth across the engine's
+stack limit, a call into the kernel at the bottom; a program's own
+`memory.grow` charged at its next call and at its end, 50 rounds, and
+killed over its quota; `sbrk` refusing to come down; the loader's heap
+reserve test). The boot: the five
+services ready by tick 22 (17 to 22 over runs), seven tasks on at most eight Workers, in about
 a second of Node time after the build.
 
 Left for a later stage:
@@ -1724,14 +1739,17 @@ Left for a later stage:
    succeeded: an errno at the call is left).
 4. A program that never calls the kernel holds the one CPU: no tick
    reaches it until the deadline timer (2). Its machine stack is the
-   kernel's too: the gate first spends 2048 frames of it (`probe.rs`) so
-   that a program that recursed until nearly out traps as its own fault
-   before the kernel runs (`wasm_program_deep_call_soak`, which stops the
-   kernel without the probe). The reserve is sized, not proven: a kernel
-   path deeper than it could still overflow mid-call and stop the kernel.
-   A program's own `memory.grow` is not charged to the quota (it only
-   stops its `sbrk`); charging the declared maximum at load would cost
-   every program 1 GiB. Each
+   kernel's too: the gate first spends 2048 frames of it (`probe.rs`),
+   each holding 16 words live across its call, so that a program that
+   recursed until nearly out traps as its own fault before the kernel
+   runs. Measured with `wasm_program_deep_call_soak` (a program's depth
+   swept across the engine's limit, `CLOCK` and an `sbrk` at the bottom):
+   a program recurses about 63,000 frames deep with no reserve and 57,000
+   with it, so the reserve is about 390 KiB of the Worker's 4 MiB; the
+   swept path stops the kernel with no reserve and passes with 16 frames
+   (about 3 KiB). The reserve is that margin a hundred times over, sized,
+   not proven: a kernel path deeper than it could still overflow mid-call
+   and stop the kernel. Each
    program that ends by `exit` still costs a Worker end and start (the
    `dead` path); spares hide the start, not the churn.
 5. The gate's restart path has no case of its own (no program in the

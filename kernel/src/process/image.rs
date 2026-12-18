@@ -100,6 +100,12 @@ pub(crate) fn load_module<I: Image + ?Sized>(
         .ok()
         .filter(|&len| len <= MAX_MODULE_BYTES)
         .ok_or("the module is larger than the loader allows")?;
+    // Held on the heap until the program first runs (`aspace::start_program`):
+    // spawns of large modules before any runs must not eat the reserve the
+    // kernel's infallible allocations need.
+    if !crate::task::heap_keeps_reserve(len) {
+        return Err(super::loader::OUT_OF_MEMORY);
+    }
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(len)
@@ -116,7 +122,7 @@ pub(crate) fn load_module<I: Image + ?Sized>(
     let charge = program.initial_bytes().saturating_add(len as u64);
     crate::quota::charge_space(uid, aspace, charge).map_err(|_| super::loader::OUT_OF_MEMORY)?;
     // `Arc::new` moves the bytes in (a small header, no second copy).
-    if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes)) {
+    if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes), program.initial_bytes()) {
         crate::quota::release_space(uid, aspace, charge);
         return Err("the program's address space is not fresh");
     }

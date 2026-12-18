@@ -115,6 +115,10 @@ pub fn forget(_slot: usize) {
     unimplemented!()
 }
 
+/// `slot`'s task was reaped.
+#[inline(always)]
+pub fn reaped(_slot: usize) {}
+
 /// Enter the scheduler from task context; returns when the caller runs
 /// again.
 #[inline]

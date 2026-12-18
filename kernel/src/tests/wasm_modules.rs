@@ -49,8 +49,8 @@ fn name(text: &str, out: &mut Vec<u8>) {
     out.extend_from_slice(text.as_bytes());
 }
 
-/// `syscall(nr, a1, 0, 0, 0, 0, 0)`, its result dropped.
-fn call(nr: u64, a1: i64, out: &mut Vec<u8>) {
+/// `syscall(nr, a1, 0, 0, 0, 0, 0)`, its `i64` result left on the stack.
+fn call_keep(nr: u64, a1: i64, out: &mut Vec<u8>) {
     out.push(0x42);
     sleb(nr as i64, out);
     out.push(0x42);
@@ -58,7 +58,13 @@ fn call(nr: u64, a1: i64, out: &mut Vec<u8>) {
     for _ in 0..5 {
         out.extend_from_slice(&[0x42, 0x00]);
     }
-    out.extend_from_slice(&[0x10, 0x00, 0x1a]); // call 0, drop
+    out.extend_from_slice(&[0x10, 0x00]); // call 0
+}
+
+/// `syscall(nr, a1, 0, 0, 0, 0, 0)`, its result dropped.
+fn call(nr: u64, a1: i64, out: &mut Vec<u8>) {
+    call_keep(nr, a1, out);
+    out.push(0x1a); // drop
 }
 
 /// A module whose functions after the import have the types `functions`
@@ -108,16 +114,43 @@ pub fn calls(list: &[(u64, i64)]) -> Vec<u8> {
     module(&[1], &[body])
 }
 
-/// `_start` recurses `depth` frames deep, then calls `CLOCK` there and
+/// `_start` recurses `depth` frames deep, calls `CLOCK` there, then grows
+/// its break by a page (`sbrk`, a path through the host's memory), and
 /// returns all the way up.
 pub fn deep_call(depth: u32) -> Vec<u8> {
     let mut start = alloc::vec![0x41];
     sleb(i64::from(depth), &mut start);
     start.extend_from_slice(&[0x10, 0x02]); // call $down
-                                            // $down(n): if n { $down(n - 1) } else { syscall(CLOCK) }
+                                            // $down(n): if n { $down(n - 1) } else { CLOCK; SBRK(65536) }
     let mut down =
         alloc::vec![0x20, 0x00, 0x04, 0x40, 0x20, 0x00, 0x41, 0x01, 0x6b, 0x10, 0x02, 0x05];
     call(CLOCK, 0, &mut down);
+    call(SBRK, 65536, &mut down);
     down.push(0x0b); // end if
     module(&[1, 2], &[start, down])
+}
+
+/// `_start` grows its memory by `pages` itself (`memory.grow`, which no
+/// syscall sees), then makes the calls `(nr, a1)` in order and returns.
+pub fn grow_then_calls(pages: u32, list: &[(u64, i64)]) -> Vec<u8> {
+    let mut body = alloc::vec![0x41];
+    sleb(i64::from(pages), &mut body);
+    body.extend_from_slice(&[0x40, 0x00, 0x1a]); // memory.grow 0, drop
+    for &(nr, a1) in list {
+        call(nr, a1, &mut body);
+    }
+    module(&[1], &[body])
+}
+
+/// `_start` moves its break up a page, then asks to move it back down,
+/// and traps (`unreachable`) unless that is refused (`u64::MAX`): native
+/// `sbrk` only grows, so a program's memory never hands out a byte twice.
+pub fn sbrk_down() -> Vec<u8> {
+    const PAGE: i64 = 64 << 10;
+    let mut body = Vec::new();
+    call(SBRK, PAGE, &mut body);
+    call_keep(SBRK, -PAGE, &mut body);
+    // i64.const -1, i64.ne, if (not refused) unreachable end
+    body.extend_from_slice(&[0x42, 0x7f, 0x52, 0x04, 0x40, 0x00, 0x0b]);
+    module(&[1], &[body])
 }

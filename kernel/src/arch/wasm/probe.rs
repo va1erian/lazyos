@@ -14,30 +14,36 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-/// Frames the probe goes down: in Node 24 about an eighth of a Worker's
-/// machine stack (a program can recurse some 66,000 small frames deep;
-/// 1024 probe frames cost it about 4,000). Chosen, not proven: the suite's
-/// `wasm_program_deep_call_soak` sweeps a program's depth across the
-/// engine's limit with a short call under it, and stops the kernel without
-/// the probe; a deeper kernel path than any measured could still need more.
-/// The price is these calls on every syscall a program makes.
+/// Frames the probe goes down. Measured in Node 24 with the suite's
+/// `wasm_program_deep_call_soak` (a Worker's machine stack is Node's
+/// default 4 MiB): a program recurses about 63,000 small frames deep with
+/// no reserve, 57,000 with these 2048 frames and 51,000 with 4096, so the
+/// reserve costs about a tenth of the stack, some 390 KiB (190 bytes a
+/// frame). The kernel path the sweep calls at the stack's edge (`CLOCK`,
+/// then an `sbrk` that grows the memory through the host) stops the
+/// kernel with no reserve and passes with 16 frames (about 3 KiB), so the
+/// reserve is over a hundred times the deepest path measured, and eight
+/// times the kernel's whole shadow stack (`KSTACK_SIZE`): sized by margin,
+/// not proven, as a deeper path than any measured could need more. The
+/// price is these calls on every syscall a program makes.
 const RESERVE_FRAMES: u32 = 2048;
 
 /// Values each frame keeps live across its call.
 const WORDS: usize = 16;
 
-/// Words the probe reads: never written but by the probe's own sum, so the
-/// engine cannot fold them away.
+/// Words the probe reads before each call and mixes in after it: every
+/// frame stores its sum into one of them, so the compiler cannot treat
+/// them as constants and fold the loads away (with no store anywhere it
+/// did, leaving frames that held nothing).
 static SEED: [AtomicU64; WORDS] = [const { AtomicU64::new(0) }; WORDS];
-/// Where each frame leaves its sum: a store, so no frame's work is dead.
-static SINK: AtomicU64 = AtomicU64::new(0);
 /// [`down`], called through this word: the compiler cannot see the
 /// recursion, so it cannot turn it into a loop (which spends no stack).
 static DOWN: fn(u32) -> u64 = down;
 
 /// Spend the reserve and come back.
 pub(super) fn reserve() {
-    SINK.store(deeper()(RESERVE_FRAMES), Ordering::Relaxed);
+    // The frames' stores into `SEED` keep the call; its sum is not needed.
+    let _ = deeper()(RESERVE_FRAMES);
 }
 
 /// One frame of the probe: `WORDS` values, live across the call below.
@@ -54,13 +60,14 @@ fn down(depth: u32) -> u64 {
     let (w4, w5, w6, w7) = (load(4), load(5), load(6), load(7));
     let (w8, w9, w10, w11) = (load(8), load(9), load(10), load(11));
     let (w12, w13, w14, w15) = (load(12), load(13), load(14), load(15));
-    SINK.store(u64::from(depth), Ordering::Relaxed);
     let below = deeper()(depth - 1);
     let mix = |sum: u64, word: u64| sum.wrapping_add(word).rotate_left(1);
     let low = mix(mix(mix(mix(below, w0), w1), w2), w3);
     let low = mix(mix(mix(mix(low, w4), w5), w6), w7);
     let high = mix(mix(mix(mix(low, w8), w9), w10), w11);
-    mix(mix(mix(mix(high, w12), w13), w14), w15)
+    let sum = mix(mix(mix(mix(high, w12), w13), w14), w15);
+    SEED[depth as usize % WORDS].store(sum, Ordering::Relaxed);
+    sum
 }
 
 /// [`DOWN`], read as the machine reads it.

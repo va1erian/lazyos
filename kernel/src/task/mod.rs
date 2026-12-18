@@ -82,6 +82,8 @@ pub use snapshot::{
 pub mod switch;
 pub mod trace;
 pub mod wait;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use kstack::heap_keeps_reserve;
 #[cfg(lazyos_tests)]
 pub use linux_spawn::spawn_linux_child;
 pub use linux_spawn::{spawn_linux, spawn_linux_args, spawn_linux_child_env};

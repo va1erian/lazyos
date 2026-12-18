@@ -103,6 +103,9 @@ struct Slot {
     /// (a second task on it, a thread, would run `_start` again on a fresh
     /// memory: refused until threads are, WA3).
     started: bool,
+    /// Bytes of the program's memory its uid has been charged for, from
+    /// the loader's initial pages on (`program::settle`).
+    charged: u64,
 }
 
 /// Every space's table.
@@ -130,6 +133,7 @@ impl Spaces {
                 table: Some(Table::new()),
                 module: None,
                 started: false,
+                charged: 0,
             });
         }
     }
@@ -147,6 +151,7 @@ impl Spaces {
                     table: None,
                     module: None,
                     started: false,
+                    charged: 0,
                 });
                 self.slots.len() - 1
             }
@@ -161,6 +166,7 @@ impl Spaces {
         slot.table = Some(Table::new());
         slot.module = None;
         slot.started = false;
+        slot.charged = 0;
         Some(AddressSpace(generation << 32 | id))
     }
 
@@ -181,11 +187,12 @@ impl Spaces {
         }
     }
 
-    /// Make live `space` a program's memory, run from `module`; false when
-    /// the handle names no live space other than the boot one, or the space
-    /// has pages in its table or a module already (an `execve` gets a fresh
-    /// space, so a second module is a caller's bug, refused).
-    pub fn set_module(&mut self, space: AddressSpace, module: Arc<Vec<u8>>) -> bool {
+    /// Make live `space` a program's memory, run from `module`, whose
+    /// first `charged` bytes the loader charged; false when the handle
+    /// names no live space other than the boot one, or the space has pages
+    /// in its table or a module already (an `execve` gets a fresh space, so
+    /// a second module is a caller's bug, refused).
+    pub fn set_module(&mut self, space: AddressSpace, module: Arc<Vec<u8>>, charged: u64) -> bool {
         if space == BOOT {
             return false;
         }
@@ -199,6 +206,7 @@ impl Spaces {
         match self.slots.get_mut(index) {
             Some(slot) if slot.module.is_none() && !slot.started => {
                 slot.module = Some(module);
+                slot.charged = charged;
                 true
             }
             _ => false,
@@ -224,6 +232,25 @@ impl Spaces {
         slot.generation == space.generation()
             && slot.table.is_some()
             && (slot.module.is_some() || slot.started)
+    }
+
+    /// The bytes of program `space`'s memory its uid was charged for.
+    pub fn charged(&self, space: AddressSpace) -> Option<u64> {
+        if !self.is_program(space) {
+            return None;
+        }
+        self.slots.get(space.slot()?).map(|slot| slot.charged)
+    }
+
+    /// Record that program `space`'s uid is charged for `bytes` of its
+    /// memory (it only grows).
+    pub fn set_charged(&mut self, space: AddressSpace, bytes: u64) {
+        if !self.is_program(space) {
+            return;
+        }
+        if let Some(slot) = space.slot().and_then(|index| self.slots.get_mut(index)) {
+            slot.charged = slot.charged.max(bytes);
+        }
     }
 
     /// The module of the program whose memory live `space` is.

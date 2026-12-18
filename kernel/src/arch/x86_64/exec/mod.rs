@@ -241,3 +241,7 @@ pub fn inherit_cpu_state(slot: usize) {
 pub fn forget(slot: usize) {
     super::segs::forget(slot);
 }
+
+/// `slot`'s task was reaped: nothing of it is held here past that.
+#[inline(always)]
+pub fn reaped(_slot: usize) {}

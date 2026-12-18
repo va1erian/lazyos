@@ -165,15 +165,15 @@ fn program_space_is_its_own() -> Result<(), String> {
     let space = fresh()?;
     let module = Arc::new(MODULE.to_vec());
     ensure(
-        aspace::attach_program(space, module.clone()),
+        aspace::attach_program(space, module.clone(), INITIAL_BYTES),
         "attach refused",
     )?;
     ensure(
-        !aspace::attach_program(space, module.clone()),
+        !aspace::attach_program(space, module.clone(), INITIAL_BYTES),
         "attached twice",
     )?;
     ensure(
-        !aspace::attach_program(aspace::loaded(), module),
+        !aspace::attach_program(aspace::loaded(), module, INITIAL_BYTES),
         "the boot space took a module",
     )?;
     let prot = Prot {
@@ -216,7 +216,7 @@ fn program_space_soak() -> Result<(), String> {
     for round in 0..ROUNDS {
         let space = fresh()?;
         ensure(
-            aspace::attach_program(space, module.clone()),
+            aspace::attach_program(space, module.clone(), INITIAL_BYTES),
             "attach refused",
         )?;
         // Hold a handful at a time, so slots are reused out of order.

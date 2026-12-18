@@ -64,11 +64,16 @@ export function programImports(memory, kernel, note) {
         note(`wasm: trap: ${String(error.message || error)}\n`);
         return 2;
       } finally {
-        // However it ended: the Worker is recycled for the next task
-        // (`workers.mjs`), which must not reach this program's memory.
-        program = null;
+        // Its frames are off the stack; the kernel still reads its memory
+        // (the growth it made itself is charged) before `drop_program`.
         running = false;
       }
+    },
+    drop_program() {
+      // However it ended: the memory goes now, and the Worker, recycled for
+      // the next task (`workers.mjs`), cannot reach this program's memory.
+      program = null;
+      owned = 0;
     },
     user_bytes: () => BigInt(program ? program.exports.memory.buffer.byteLength : 0),
     user_read(dst, src, len) {

@@ -30,10 +30,11 @@ use alloc::vec::Vec;
 /// Only the copy seams below touch program pages.
 const PROGRAM_FRAME: PhysAddr = PhysAddr::new(super::super::layout::MEMORY_BYTES);
 
-/// Make `space`, fresh and empty, the memory of the program `module` runs;
+/// Make `space`, fresh and empty, the memory of the program `module` runs,
+/// whose first `charged` bytes (its initial pages) the loader charged;
 /// false when it is not a live, empty space.
-pub fn attach(space: AddressSpace, module: Arc<Vec<u8>>) -> bool {
-    SPACES.lock().set_module(space, module)
+pub fn attach(space: AddressSpace, module: Arc<Vec<u8>>, charged: u64) -> bool {
+    SPACES.lock().set_module(space, module, charged)
 }
 
 /// The module of the program whose memory `space` is.
@@ -135,21 +136,44 @@ pub(super) fn copy_out(dst: UserAddr, src: &[u8]) {
     );
 }
 
+/// Charge the uid of the task running now for the memory the program on
+/// this Worker grew by itself (`memory.grow`, which no syscall sees) since
+/// it was last charged: called at every gate entry and when the program
+/// ends. False when the quota refuses: the program must end.
+pub fn settle(space: AddressSpace) -> bool {
+    if !is_program(space) || !is_here(space) {
+        return true;
+    }
+    let have = host::user_bytes();
+    let charged = SPACES.lock().charged(space).unwrap_or(have);
+    let delta = have.saturating_sub(charged);
+    if delta == 0 {
+        return true;
+    }
+    let slot = crate::task::current();
+    if crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, delta).is_err() {
+        return false;
+    }
+    SPACES.lock().set_charged(space, have);
+    true
+}
+
 /// Make sure the memory of `space`, the program on this Worker, reaches
 /// `end`: the heap's break moved there (`sbrk`). True for a space that is
 /// not a program's (its table is filled on demand); false when the program
-/// is not this Worker's or the host refused (its declared maximum).
+/// is not this Worker's, the quota refused, or the host did (its declared
+/// maximum).
 pub fn grow(space: AddressSpace, end: u64) -> bool {
     if !is_program(space) {
         return true;
     }
-    if !is_here(space) {
+    if !is_here(space) || !settle(space) {
         return false;
     }
     // A program's memory never shrinks, so what it is charged is its
     // high-water mark: the bytes it grows by, in whole 64 KiB pages,
     // charged before the host grows it (`sbrk` charges nothing here,
-    // `charges_private_growth`).
+    // `charges_growth`). Settled just above, so it is charged for `have`.
     let have = host::user_bytes();
     let want = end.checked_next_multiple_of(WASM_PAGE).unwrap_or(u64::MAX);
     let delta = want.saturating_sub(have);
@@ -162,11 +186,14 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
     // Always asked of the host: it refuses a program that grew its memory
     // itself (those bytes are the program's, and a break moved over them
     // would hand them out twice).
-    let grown = host::user_grow(end);
-    if !grown && delta > 0 {
-        crate::quota::release_for_slot(slot, crate::quota::Resource::UserMemory, delta);
+    if !host::user_grow(end) {
+        if delta > 0 {
+            crate::quota::release_for_slot(slot, crate::quota::Resource::UserMemory, delta);
+        }
+        return false;
     }
-    grown
+    SPACES.lock().set_charged(space, have + delta);
+    true
 }
 
 /// A WebAssembly memory page.

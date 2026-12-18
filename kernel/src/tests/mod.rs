@@ -257,6 +257,8 @@ mod wasm_modules;
 #[cfg(target_arch = "wasm32")]
 mod wasm_program;
 #[cfg(target_arch = "wasm32")]
+mod wasm_program_memory;
+#[cfg(target_arch = "wasm32")]
 mod wasm_program_soak;
 #[cfg(target_arch = "x86_64")]
 #[path = "x86_64/mod.rs"]

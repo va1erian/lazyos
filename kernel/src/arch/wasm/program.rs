@@ -40,6 +40,9 @@ const RESUME: u64 = 0xffff_ffff_0000_0001;
 /// (`signal::terminate_current`), so `wait4` sees it signalled.
 const REFUSED: u64 = 128 + 31;
 const TRAPPED: u64 = 128 + 4;
+/// A program whose own `memory.grow` the quota refused ends killed by
+/// `SIGKILL`, as the kernel ends a task out of memory.
+const OVER_QUOTA: u64 = 128 + 9;
 
 /// Run the program of the current task on this Worker, the Worker its slot
 /// was started for, holding the CPU at the task's fresh user context.
@@ -84,6 +87,14 @@ pub(super) fn start(slot: usize) -> ! {
     if slot_flag(slot).load(Ordering::SeqCst) {
         panic!("the kernel trapped inside a syscall of task {slot}");
     }
+    // What it grew by itself since its last call is charged (it stays
+    // charged until its space is freed), then the host lets its memory go.
+    let settled = super::aspace::settle_program(space);
+    super::threads::set_program(slot, crate::mem::AddressSpace::NONE);
+    host::drop_program();
+    if !settled {
+        over_quota(slot);
+    }
     match ran {
         Ran::Returned => {
             crate::task::finish_current(0);
@@ -109,6 +120,16 @@ fn end(status: u64) -> ! {
     crate::task::exit_cpu()
 }
 
+/// End the program on `slot`, whose own growth the quota refused.
+fn over_quota(slot: usize) -> ! {
+    crate::trace::fail!(
+        Channel::Proc,
+        "WASM",
+        "task={slot} grew its memory past its quota"
+    );
+    end(OVER_QUOTA)
+}
+
 /// `IN_GATE[slot]`.
 fn slot_flag(slot: usize) -> &'static AtomicBool {
     match IN_GATE.get(slot) {
@@ -118,6 +139,12 @@ fn slot_flag(slot: usize) -> &'static AtomicBool {
 }
 
 /// The gate a program calls: native syscall `nr` with six argument words.
+///
+/// A trap under this export (the probe's overflow, or the kernel's own)
+/// skips its epilogue, so the shadow stack's `__stack_pointer` stays
+/// lowered by this frame's bytes when `start` goes on: harmless, as all
+/// `start` does then is end the task (or stop the kernel), a short path
+/// that only has those bytes less of its kernel stack, freed with it.
 #[no_mangle]
 pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> u64 {
     let Some(slot) = super::threads::home() else {
@@ -137,6 +164,12 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
     super::irq::disable();
     let top = super::exec::kernel_stack();
     super::stack::check(top);
+    // The memory the program grew by itself (`memory.grow`) since its last
+    // call is charged before the call runs.
+    if !super::aspace::settle_program(super::aspace::loaded()) {
+        flag.store(false, Ordering::SeqCst);
+        over_quota(slot);
+    }
     let base = top - FRAME_BYTES;
     let mut ctx = UserContext::call(RESUME, nr, [a1, a2, a3, a4, a5, a6]);
     let ret = loop {

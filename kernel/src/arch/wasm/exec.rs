@@ -183,6 +183,13 @@ pub fn forget(slot: usize) {
     super::threads::retire(slot);
 }
 
+/// `slot`'s task was reaped: the Worker it left parked is retired now, not
+/// when the slot is next handed out, so its program's memory (up to 1 GiB,
+/// on a Worker that ended inside a call) goes when its quota does.
+pub fn reaped(slot: usize) {
+    super::threads::retire(slot);
+}
+
 /// Enter the scheduler from task context: another task's Worker may run,
 /// and this returns when the caller is picked again, its mask as it was.
 #[inline]

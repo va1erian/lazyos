@@ -64,6 +64,9 @@ extern "C" {
     /// when no program is loaded, 2 when the program trapped.
     #[link_name = "start_program"]
     fn host_start_program() -> u32;
+    /// Let go of this Worker's program and its memory, once it has ended.
+    #[link_name = "drop_program"]
+    fn host_drop_program();
     /// The bytes of this Worker's program memory now (0: no program).
     #[link_name = "user_bytes"]
     fn host_user_bytes() -> u64;
@@ -211,6 +214,13 @@ pub fn start_program() -> Ran {
         1 => Ran::Refused,
         _ => Ran::Trapped,
     }
+}
+
+/// Let go of the program that ran on this Worker: its memory (up to
+/// 1 GiB) goes with it, now rather than when the Worker is next reused.
+pub fn drop_program() {
+    // SAFETY: as `now_ns`: the import takes and returns nothing.
+    unsafe { host_drop_program() }
 }
 
 /// The bytes of this Worker's program memory (0: none).
