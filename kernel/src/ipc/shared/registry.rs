@@ -139,14 +139,9 @@ pub(super) fn discard_range(table: AddressSpace, va: u64, mapped_end: u64, pages
 
 /// Unmap every page of `mapping`; each 4 KiB leaf loses its frame reference.
 /// A copy (`copies`) is only forgotten.
-pub(super) fn unmap_mapping(
-    copies: &mut Copies,
-    mapping: &Mapping,
-    size: u64,
-    frames: &[PhysAddr],
-) {
+pub(super) fn unmap_mapping(copies: &mut Copies, mapping: &Mapping, size: u64) {
     // A copy maps no frame: its range becomes a spare of its memory.
-    if !mem::ALIASED_MAPPINGS && copies.release(mapping.table, mapping.va, frames) {
+    if !mem::ALIASED_MAPPINGS && copies.release(mapping.table, mapping.va) {
         return;
     }
     discard_range(
@@ -161,7 +156,7 @@ pub(super) fn unmap_mapping(
 pub(super) fn unmap_slot(copies: &mut Copies, buffer: &mut Buffer, slot: usize) {
     if let Some(index) = buffer.mappings.iter().position(|m| m.slot == slot) {
         let mapping = buffer.mappings.remove(index);
-        unmap_mapping(copies, &mapping, buffer.size, &buffer.frames);
+        unmap_mapping(copies, &mapping, buffer.size);
     }
 }
 
@@ -203,7 +198,7 @@ pub(super) fn destroy_buffer(
 ) {
     let buffer = registry.buffers.remove(index);
     for mapping in &buffer.mappings {
-        unmap_mapping(&mut registry.copies, mapping, buffer.size, &buffer.frames);
+        unmap_mapping(&mut registry.copies, mapping, buffer.size);
     }
     if with_refs {
         for _ in 0..buffer.refs {

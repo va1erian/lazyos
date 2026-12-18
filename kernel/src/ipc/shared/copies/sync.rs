@@ -33,35 +33,25 @@ fn sync_pages(va: u64, frames: &[PhysAddr], push: bool) -> bool {
     }
 }
 
-/// Sync, in one pass under the registry's lock, every live copy `wanted`
-/// picks (it may update the record), pushing or pulling; a push that
-/// changed a page marks the buffer's other copies stale.
-fn sync_all(push: bool, wanted: impl Fn(&mut Replica) -> bool) {
+/// Sync, in one pass under the registry's lock, every live copy of memory
+/// `table` that `wanted` picks (it may update the record), pushing or
+/// pulling; a push that changed a page marks the buffer's other copies
+/// stale. A copy of another memory costs one compare; one of `table`'s
+/// its host call (its frames are in its record), and a buffer that
+/// changed a pass over the copies.
+fn sync_all(push: bool, table: u64, wanted: impl Fn(&mut Replica) -> bool) {
     let mut guard = REGISTRY.lock();
-    let Registry {
-        buffers, copies, ..
-    } = &mut *guard;
-    for index in 0..copies.live.len() {
-        let copy = &mut copies.live[index];
-        if !wanted(copy) {
+    let live = &mut guard.copies.live;
+    for index in 0..live.len() {
+        let copy = &mut live[index];
+        if copy.table != table || !wanted(copy) {
             continue;
         }
-        let (va, object) = (copy.va, copy.object);
-        let Some(frames) = frames_of(buffers, object) else {
-            continue;
-        };
-        if sync_pages(va, frames, push) && push {
-            mark_others(&mut copies.live, index, object);
+        if sync_pages(copy.va, &copy.frames, push) && push {
+            let object = copy.object;
+            mark_others(live, index, object);
         }
     }
-}
-
-/// The frames of buffer `object`.
-fn frames_of(buffers: &[Buffer], object: u64) -> Option<&[PhysAddr]> {
-    buffers
-        .iter()
-        .find(|buffer| buffer.object_id == object)
-        .map(|buffer| &buffer.frames[..])
 }
 
 /// Mark every copy of `object` but the one at `index` stale.
@@ -94,7 +84,7 @@ pub fn sync_out(slot: usize, space: AddressSpace) {
     }
     // A stale copy holds nothing its program wrote: it never took the
     // bytes it would overwrite.
-    sync_all(true, |copy| copy.table == space.raw() && !copy.stale);
+    sync_all(true, space.raw(), |copy| !copy.stale);
 }
 
 /// The Worker of task `slot` takes the CPU back, or its program returns to
@@ -106,8 +96,8 @@ pub fn sync_in(slot: usize, space: AddressSpace) {
         return;
     }
     flag.store(false, Ordering::Relaxed);
-    sync_all(false, |copy| {
-        let fill = copy.table == space.raw() && copy.stale;
+    sync_all(false, space.raw(), |copy| {
+        let fill = copy.stale;
         if fill {
             copy.stale = false;
         }
@@ -117,8 +107,8 @@ pub fn sync_in(slot: usize, space: AddressSpace) {
 
 /// The copy at `index` is closing (`Copies::release`, under the registry's
 /// lock): if its program runs on this Worker, what it holds is the
-/// buffer's (`frames`) now.
-pub(super) fn settle_closing(copies: &mut Copies, index: usize, frames: &[PhysAddr]) {
+/// buffer's now.
+pub(super) fn settle_closing(copies: &mut Copies, index: usize) {
     let copy = &copies.live[index];
     let space = AddressSpace::from_raw(copy.table);
     if copy.stale || !crate::arch::aspace::runs_here(space) {
@@ -129,7 +119,7 @@ pub(super) fn settle_closing(copies: &mut Copies, index: usize, frames: &[PhysAd
         !crate::arch::irq::enabled(),
         "a buffer copy closed with the mask open"
     );
-    if sync_pages(copy.va, frames, true) {
+    if sync_pages(copy.va, &copy.frames, true) {
         let object = copy.object;
         mark_others(&mut copies.live, index, object);
     }
