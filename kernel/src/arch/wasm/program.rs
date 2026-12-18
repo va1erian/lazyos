@@ -87,6 +87,9 @@ pub(super) fn start(slot: usize) -> ! {
     if slot_flag(slot).load(Ordering::SeqCst) {
         panic!("the kernel trapped inside a syscall of task {slot}");
     }
+    // What it wrote in its buffer copies since its last call is the
+    // buffers' now, as a call would have made it (`ipc::shared::copies`).
+    crate::ipc::shared::enter_program(space);
     // What it grew by itself since its last call is charged (it stays
     // charged until its space is freed), then the host lets its memory go.
     let settled = super::aspace::settle_program(space);
@@ -170,6 +173,11 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
         flag.store(false, Ordering::SeqCst);
         over_quota(slot);
     }
+    // What it wrote in its buffer copies is the buffers' bytes from here
+    // on; nothing else runs until it is back in the kernel
+    // (`ipc::shared::copies`).
+    let space = super::aspace::loaded();
+    crate::ipc::shared::enter_program(space);
     let base = top - FRAME_BYTES;
     let mut ctx = UserContext::call(RESUME, nr, [a1, a2, a3, a4, a5, a6]);
     let ret = loop {
@@ -218,6 +226,15 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
     // taken now, as a CPU takes it on its way back to user mode. Still in
     // the gate: a trap in that tick is the kernel's.
     super::irq::enable();
+    // Its copies take what other mappers changed while it was in here: the
+    // last step before its code runs, after any tick just taken, with the
+    // mask closed (the copies hold the buffer registry's lock, and a tick
+    // taken under it would hand the CPU to a Worker that wants it). The
+    // mask then opens without delivering: a tick due meanwhile waits for
+    // the next call, as one due while the program runs does.
+    super::irq::disable();
+    crate::ipc::shared::leave_program(space);
+    super::irq::reopen();
     flag.store(false, Ordering::SeqCst);
     ret
 }
