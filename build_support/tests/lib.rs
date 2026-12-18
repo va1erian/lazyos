@@ -125,6 +125,8 @@ mod usb_tests;
 #[cfg(test)]
 mod wallpapers_tests;
 #[cfg(test)]
+mod wasm_volume_tests;
+#[cfg(test)]
 mod webd_tests;
 #[cfg(test)]
 mod wifi_tests;
