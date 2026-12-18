@@ -94,12 +94,15 @@ pub fn finish(code: u32) {
 pub fn take_turn(turn: &AtomicU32, frame: u32, generation_word: &AtomicU32, generation: u32) {
     // SAFETY: the import reads and swaps the two words named, live statics
     // of the shared memory, with atomic operations, and blocks this Worker.
+    // When it leaves it throws through this frame and runs no Rust drop,
+    // which is sound because the caller (a parked Worker) holds nothing.
     unsafe { host_take_turn(turn.as_ptr(), frame, generation_word.as_ptr(), generation) }
 }
 
 /// Wake every Worker sleeping on `word`.
 pub fn notify(word: &AtomicU32) {
-    // SAFETY: as `wait`; the import only wakes the word's waiters.
+    // SAFETY: the import only wakes the waiters of the word `word` names,
+    // a live static of the shared memory; it writes nothing.
     unsafe { host_notify32(word.as_ptr()) }
 }
 
@@ -107,7 +110,9 @@ pub fn notify(word: &AtomicU32) {
 pub fn start_thread(slot: usize, frame: u32, generation: u32) {
     let slot = u32::try_from(slot).unwrap_or(u32::MAX);
     // SAFETY: the import only asks the host for a Worker; the new instance
-    // waits for its turn before it touches memory.
+    // waits for its turn before it touches memory, and instantiating it
+    // writes none (a shared memory's data segments are passive, laid once
+    // by the first instance's `__wasm_init_memory`).
     unsafe { host_start_thread(slot, frame, generation) }
 }
 

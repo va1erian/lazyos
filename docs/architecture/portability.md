@@ -1476,8 +1476,8 @@ services is WA2b (the list at the end).
   scheduler as x86-64's gates do; if it picks another frame, the Worker
   parked at that frame is woken, or, for a context no Worker ran yet (a
   frame marked fresh), the host starts one at `lazyos_thread`; then the
-  caller parks on its slot's turn word (`memory.atomic.wait`, through the
-  host's `wait32`) until a hand-over names its own frame. Only the Worker
+  caller parks on its slot's turn word (`Atomics.wait` in the host's
+  `take_turn`) until a hand-over names its own frame. Only the Worker
   holding the baton runs kernel code, so the single-CPU kernel's rules
   hold unchanged and `smp::count()` stays 1. What each context keeps
   across a park: its mask (x86-64 keeps it in the frame) and the syscall

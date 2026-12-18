@@ -71,14 +71,19 @@ const imports = {
       // not run kernel code on a stack that may be another task's now.
       const at = index(turn);
       const mine = frame | 0;
+      const gen = index(generationWord);
+      const stale = () => Atomics.load(words, gen) !== (generation | 0);
       for (;;) {
-        if (Atomics.load(words, index(generationWord)) !== (generation | 0)) {
-          throw new Leave("left");
-        }
+        if (stale()) throw new Leave("left");
         const now = Atomics.load(words, at);
         if (now === mine) {
-          if (Atomics.compareExchange(words, at, mine, 0) === mine) return;
-          continue;
+          if (Atomics.compareExchange(words, at, mine, 0) !== mine) continue;
+          // A turn taken just as the slot moved on was the new task's (its
+          // frame may sit where this one did): give it back and leave.
+          if (!stale()) return;
+          Atomics.compareExchange(words, at, 0, mine);
+          Atomics.notify(words, at);
+          throw new Leave("left");
         }
         // Returns at once if the word no longer holds `now`: no wake is lost.
         Atomics.wait(words, at, now);
@@ -112,7 +117,7 @@ try {
     post({ op: "exit", code: error.code });
   } else if (error instanceof Leave) {
     // Unordered: a Worker that leaves does not hold the CPU.
-    parentPort.postMessage({ op: "left", slot });
+    parentPort.postMessage({ op: "left", role, slot });
   } else {
     post({ op: "trap", error: String((error && error.stack) || error) });
   }

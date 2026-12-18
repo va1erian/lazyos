@@ -1,6 +1,6 @@
 name: wasm
 
-# Stage WA1b (docs/arch-abstraction-plan.md): the in-kernel suite on the
+# Stages WA1b and WA2 (docs/arch-abstraction-plan.md): the in-kernel suite on the
 # WebAssembly backend. `tools/wasm/run.py` builds the `LAZYOS_TESTS` kernel
 # for wasm32-unknown-unknown (`-Zbuild-std` needs only the `rust-src`
 # component rust-toolchain.toml installs) and runs it in Node, a Worker per

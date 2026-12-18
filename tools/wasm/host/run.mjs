@@ -114,7 +114,11 @@ function segment(first) {
 
     function accept(message) {
       if (over) return;
-      if (message.seq === undefined) return; // `left`: a retired Worker
+      if (message.seq === undefined) {
+        // `left`: a retired Worker. The boot Worker is never retired.
+        if (message.role === "boot") done({ op: "trap", error: "the boot Worker left" });
+        return;
+      }
       held.set(message.seq, message);
       while (held.has(next) && !over) {
         const ready = held.get(next);
