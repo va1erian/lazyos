@@ -32,7 +32,7 @@ pub mod installer;
 pub mod launch;
 pub use launch::app;
 // Over `platform::webd` (raw fds): LazyOS-only, see `platform`.
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "wasi"))]
 pub mod lightview;
 pub mod markdown;
 pub mod menuicon;

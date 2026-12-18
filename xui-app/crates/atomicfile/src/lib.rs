@@ -81,6 +81,7 @@ fn create_temp(target: &Path) -> io::Result<(PathBuf, fs::File)> {
         let temp = target.with_file_name(name);
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
+        // WASI has no modes: LazyOS creates a WASI program's files 0600.
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         match options.open(&temp) {
@@ -95,7 +96,7 @@ fn create_temp(target: &Path) -> io::Result<(PathBuf, fs::File)> {
 /// Syncs `path`'s directory so the rename survives a power cut. Best effort:
 /// a directory cannot be opened for this everywhere.
 fn sync_dir(path: &Path) {
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "wasi"))]
     {
         let dir = path
             .parent()
@@ -105,7 +106,7 @@ fn sync_dir(path: &Path) {
             let _ = dir.sync_all();
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, target_os = "wasi")))]
     let _ = path;
 }
 

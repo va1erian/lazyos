@@ -170,6 +170,21 @@ mod tests {
     }
 
     #[test]
+    fn the_version_is_the_proc_version_head() {
+        use crate::system::version_from_proc_version as version;
+        let line = "LazyOS version 0.1.0 (wasm32) Linux-compatible ABI image 20261012\n";
+        assert_eq!(version(line).as_deref(), Some("LazyOS 0.1.0 (wasm32)"));
+        assert_eq!(
+            version("LazyOS version 0.1.0 (x86_64)\n").as_deref(),
+            Some("LazyOS 0.1.0 (x86_64)")
+        );
+        assert_eq!(version("Linux version 6.1 (x86_64)"), None);
+        assert_eq!(version("LazyOS version 0.1.0 x86_64"), None);
+        assert_eq!(version("LazyOS version 0.1.0 ()"), None);
+        assert_eq!(version(""), None);
+    }
+
+    #[test]
     fn credits_name_lucide_and_its_licences() {
         let text = credits().join(" ");
         assert!(text.contains("Lucide Contributors"));
