@@ -23,9 +23,9 @@ pub use copy::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_u
 #[cfg(lazyos_tests)]
 pub use program::module as program_module;
 pub use program::{
-    attach as attach_program, charges_growth as charges_private_growth, grow as grow_private,
-    is_here as runs_here, kind as program_kind, settle as settle_program, start as start_program,
-    threads as program_threads,
+    append as append_private, attach as attach_program, charges_growth as charges_private_growth,
+    grow as grow_private, grows_itself, is_here as runs_here, kind as program_kind,
+    settle as settle_program, start as start_program, threads as program_threads,
 };
 
 use spaces::{with_space, SPACES};

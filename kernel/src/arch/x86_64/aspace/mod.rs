@@ -172,6 +172,20 @@ pub fn grow_private(_space: AddressSpace, _end: u64) -> bool {
     true
 }
 
+/// Whether `space`'s memory is grown by its program itself, so copies go
+/// at its end ([`append_private`]): never here, a page table has no end.
+#[inline(always)]
+pub fn grows_itself(_space: AddressSpace) -> bool {
+    false
+}
+
+/// Grow `space` at its end for a copy of `len` bytes: never here
+/// ([`grows_itself`] is false).
+#[inline(always)]
+pub fn append_private(_space: AddressSpace, _len: u64) -> Option<(u64, u64)> {
+    None
+}
+
 /// Whether a missing page of `space` may be filled from the kernel's frames
 /// on first touch: always here. A WebAssembly program's pages are its own
 /// memory's, never a kernel frame (`arch::wasm::aspace::program`).

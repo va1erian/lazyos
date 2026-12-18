@@ -263,6 +263,9 @@ pub(super) fn is_copy_space(space: AddressSpace) -> bool {
 /// lock held: it takes the registry's, then the task table's.
 pub(super) fn place(space: AddressSpace, len: u64) -> Option<u64> {
     let table = space.raw();
+    if crate::arch::aspace::grows_itself(space) {
+        return place_at_end(space, len);
+    }
     let brk = task::heap_break();
     let tail = {
         let mut registry = REGISTRY.lock();
@@ -290,6 +293,23 @@ pub(super) fn place(space: AddressSpace, len: u64) -> Option<u64> {
             None
         }
     }
+}
+
+/// [`place`] in a memory its program grows itself (a WASI program's): a
+/// spare range, else the memory grown at its end, the rest of the last
+/// WebAssembly page kept as a spare for the next copy. No heap break: the
+/// program's libc owns every byte below the end it grew to.
+fn place_at_end(space: AddressSpace, len: u64) -> Option<u64> {
+    let table = space.raw();
+    if let Some(va) = REGISTRY.lock().copies.take_spare(table, len) {
+        return Some(va);
+    }
+    let (start, grown) = crate::arch::aspace::append_private(space, len)?;
+    let end = start.checked_add(len)?;
+    if grown > len {
+        give_back(table, end, grown - len);
+    }
+    Some(start)
 }
 
 /// Give back a range [`place`] handed out, with no lock held.

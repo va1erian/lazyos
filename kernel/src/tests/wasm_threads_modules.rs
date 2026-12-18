@@ -1,8 +1,9 @@
 //! WASI program modules with threads (stage WA4b), assembled here as
 //! `wasm32-wasip1-threads` links one: a shared memory imported as
 //! `env.memory` (no data segments: every thread's instance would lay them
-//! again), `wasi.thread-spawn`, `proc_exit` and `sched_yield`, `_start`
-//! and `wasi_thread_start` exported. Their waits are the instructions
+//! again), `wasi.thread-spawn`, `proc_exit`, `sched_yield` and the native
+//! `lazyos.syscall` (Messenger's buffers), `_start` and
+//! `wasi_thread_start` exported. Their waits are the instructions
 //! themselves (`memory.atomic.wait32`, `wait64`, `notify`), which the
 //! loader routes to the kernel (`wasmprog::waits`), as it does a real
 //! program's.
@@ -15,6 +16,7 @@ use super::wasm_modules::{sleb, uleb};
 pub const SPAWN: u32 = 0;
 pub const EXIT: u32 = 1;
 pub const YIELD: u32 = 2;
+pub const SYSCALL: u32 = 3;
 
 /// Words of the program's memory the cases use (none is a data segment:
 /// the memory starts zeroed).
@@ -67,6 +69,21 @@ impl Asm {
         self.0.push(0x10);
         uleb(u64::from(func), &mut self.0);
         self
+    }
+
+    /// `syscall(nr, args...)` (the words left out are 0), its `i64`
+    /// result left on the stack.
+    pub fn syscall(&mut self, nr: u64, args: &[i64]) -> &mut Self {
+        self.i64(nr as i64);
+        for index in 0..6 {
+            self.i64(args.get(index).copied().unwrap_or(0));
+        }
+        self.call(SYSCALL)
+    }
+
+    /// `i64.load` of `addr`.
+    pub fn load64(&mut self, addr: i32) -> &mut Self {
+        self.i32(addr).op(&[0x29, 3, 0])
     }
 
     /// `i32.atomic.load` of `addr`.
@@ -156,21 +173,28 @@ impl Asm {
 
 /// The module whose `_start` is `start` and whose `wasi_thread_start(tid,
 /// arg)` is `thread` (each with four scratch `i32` locals after its
-/// parameters, and its final `end` added here).
+/// parameters, and its final `end` added here), on a memory of 17 to 32
+/// pages.
 pub fn module(start: &Asm, thread: &Asm) -> Vec<u8> {
+    module_sized(start, thread, 17, 32)
+}
+
+/// [`module`] on a memory of `min` to `max` pages.
+pub fn module_sized(start: &Asm, thread: &Asm, min: u32, max: u32) -> Vec<u8> {
     let mut out = b"\0asm\x01\0\0\0".to_vec();
     // Types: 0 `(i32) -> i32`, 1 `(i32) -> ()`, 2 `() -> i32`, 3 `() -> ()`,
-    // 4 `(i32, i32) -> ()`.
+    // 4 `(i32, i32) -> ()`, 5 `(i64 x 7) -> i64`.
     let types: &[u8] = &[
-        5, 0x60, 1, 0x7f, 1, 0x7f, 0x60, 1, 0x7f, 0, 0x60, 0, 1, 0x7f, 0x60, 0, 0, 0x60, 2, 0x7f,
-        0x7f, 0,
+        6, 0x60, 1, 0x7f, 1, 0x7f, 0x60, 1, 0x7f, 0, 0x60, 0, 1, 0x7f, 0x60, 0, 0, 0x60, 2, 0x7f,
+        0x7f, 0, 0x60, 7, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 1, 0x7e,
     ];
     section(1, types, &mut out);
-    let mut imports = Vec::from([4u8]);
+    let mut imports = Vec::from([5u8]);
     for (module, name, ty) in [
         ("wasi", "thread-spawn", 0u8),
         ("wasi_snapshot_preview1", "proc_exit", 1),
         ("wasi_snapshot_preview1", "sched_yield", 2),
+        ("lazyos", "syscall", 5),
     ] {
         text(module, &mut imports);
         text(name, &mut imports);
@@ -178,16 +202,18 @@ pub fn module(start: &Asm, thread: &Asm) -> Vec<u8> {
     }
     text("env", &mut imports);
     text("memory", &mut imports);
-    imports.extend_from_slice(&[0x02, 0x03, 17, 32]);
+    imports.extend_from_slice(&[0x02, 0x03]);
+    uleb(u64::from(min), &mut imports);
+    uleb(u64::from(max), &mut imports);
     section(2, &imports, &mut out);
     section(3, &[2, 3, 4], &mut out);
     let mut exports = Vec::from([3u8]);
     text("memory", &mut exports);
     exports.extend_from_slice(&[0x02, 0x00]);
     text("_start", &mut exports);
-    exports.extend_from_slice(&[0x00, 3]);
-    text("wasi_thread_start", &mut exports);
     exports.extend_from_slice(&[0x00, 4]);
+    text("wasi_thread_start", &mut exports);
+    exports.extend_from_slice(&[0x00, 5]);
     section(7, &exports, &mut out);
     let mut code = Vec::from([2u8]);
     for body in [start, thread] {

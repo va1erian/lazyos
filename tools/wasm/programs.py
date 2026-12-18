@@ -59,6 +59,10 @@ STD_PROGRAMS = ("stdcheck", "threadcheck")
 WASI_MODULES = ("wasi_snapshot_preview1",)
 WASI_THREADS = {"module": "wasi", "name": "thread-spawn", "kind": "function"}
 WASI_MEMORY = {"module": "env", "name": "memory", "kind": "memory"}
+#: The memory maximum a WASI fixture may declare: what an app gets
+#: (`kernel/src/limits.rs`, `WASI_MEMORY_MAX`), linked by the fixtures'
+#: `build.rs` (stage WA4b).
+WASI_MEMORY_MAX = 256 << 20
 #: The services the WA2 boot starts (docs/arch-abstraction-plan.md 5.5).
 SERVICES = ("init", "messengerd", "logd", "confd", "keyd", "accountsd")
 #: What a program module may import, and must export.
@@ -109,6 +113,60 @@ def wasi_import_ok(entry: dict) -> bool:
     return entry["kind"] == "function" and entry["module"] in WASI_MODULES
 
 
+def uleb(data: bytes, at: int) -> tuple[int, int]:
+    """The unsigned LEB128 at `at`, and where the next field starts."""
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if byte < 0x80:
+            return value, at
+
+
+def imported_memory(data: bytes) -> tuple[int, int | None] | None:
+    """The minimum and maximum pages of the memory a module imports, from
+    its import section (Node lists imports without their limits)."""
+    at = 8
+    while at < len(data):
+        section, at = data[at], at + 1
+        size, at = uleb(data, at)
+        end = at + size
+        if section == 2:
+            count, at = uleb(data, at)
+            for _ in range(count):
+                for _ in range(2):  # module and field names
+                    length, at = uleb(data, at)
+                    at += length
+                kind, at = data[at], at + 1
+                if kind == 2:
+                    flags, at = data[at], at + 1
+                    low, at = uleb(data, at)
+                    high = uleb(data, at)[0] if flags & 1 else None
+                    return low, high
+                if kind in (0, 4):
+                    at = uleb(data, at + (kind == 4))[1]
+                elif kind == 1:
+                    flags = data[at + 1]
+                    at = uleb(data, at + 2)[1]
+                    at = uleb(data, at)[1] if flags & 1 else at
+                else:  # a global: its type and mutability
+                    at += 2
+        at = end
+    return None
+
+
+def memory_problems(name: str, path: Path) -> list[str]:
+    """A WASI program declares a memory maximum no larger than an app's."""
+    limits = imported_memory(path.read_bytes())
+    if limits is None or limits[1] is None:
+        return [f"{name}: imports no memory with a maximum"]
+    if limits[1] * 65536 > WASI_MEMORY_MAX:
+        return [f"{name}: declares {limits[1] * 65536} bytes of memory, past {WASI_MEMORY_MAX}"]
+    return []
+
+
 def problems_of(module: dict) -> list[str]:
     """What is wrong with one module's imports and exports."""
     name = Path(module["path"]).stem
@@ -120,6 +178,7 @@ def problems_of(module: dict) -> list[str]:
         for entry in imports:
             if not wasi_import_ok(entry):
                 found.append(f"{name}: imports {entry}, not a WASI function")
+        found.extend(memory_problems(name, Path(module["path"])))
     elif module["imports"] != IMPORTS:
         found.append(f"{name}: imports {module['imports']}, not only lazyos.syscall")
     exports = {entry["name"]: entry["kind"] for entry in module["exports"]}

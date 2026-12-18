@@ -277,6 +277,8 @@ mod wasm_wake;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi;
 #[cfg(target_arch = "wasm32")]
+mod wasm_wasi_copies;
+#[cfg(target_arch = "wasm32")]
 mod wasm_wasi_files;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi_modules;

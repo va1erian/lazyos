@@ -192,7 +192,9 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
     if !is_program(space) {
         return true;
     }
-    if !is_here(space) || !settle(space) {
+    // A WASI program's libc grows the memory itself (`memory.grow`, from
+    // any of its threads): no break of the kernel's may move over it.
+    if grows_itself(space) || !is_here(space) || !settle(space) {
         return false;
     }
     // A program's memory never shrinks, so what it is charged is its
@@ -223,6 +225,39 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
 
 /// A WebAssembly memory page.
 const WASM_PAGE: u64 = 64 << 10;
+
+/// Whether `space` is the memory of a program that grows it itself, so
+/// that the kernel's copies go at its end ([`append`]) rather than at a
+/// heap break: a WASI program's (its libc's `malloc` calls `memory.grow`).
+pub fn grows_itself(space: AddressSpace) -> bool {
+    kind(space) == Some(wasmprog::Kind::Wasi)
+}
+
+/// Grow the memory of `space`, the program on this Worker, by `len` bytes
+/// at its end, in whole WebAssembly pages charged to the running task's
+/// uid first: where the new bytes start and how many there are (`len`
+/// rounded up to a page). One host `memory.grow`, atomic against the
+/// program's own, so the range is no one else's: the program's next
+/// `memory.grow` starts past it. `None` when the quota or the memory's
+/// maximum refuses (nothing charged).
+pub fn append(space: AddressSpace, len: u64) -> Option<(u64, u64)> {
+    if !is_program(space) || !is_here(space) || !settle(space) {
+        return None;
+    }
+    let bytes = len.checked_next_multiple_of(WASM_PAGE)?;
+    let slot = crate::task::current();
+    crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, bytes).ok()?;
+    let Some(start) = host::user_append(bytes) else {
+        crate::quota::release_for_slot(slot, crate::quota::Resource::UserMemory, bytes);
+        return None;
+    };
+    // Settled just above and no program code ran since (this task holds
+    // the one CPU in the kernel), so the charge moves by what was added.
+    let mut spaces = SPACES.lock();
+    let charged = spaces.charged(space).unwrap_or(0);
+    spaces.set_charged(space, charged.saturating_add(bytes));
+    Some((start, bytes))
+}
 
 /// Whether growing `space`'s memory charges the quota itself
 /// ([`grow`]): a program's memory does, its high-water mark; `sbrk` then

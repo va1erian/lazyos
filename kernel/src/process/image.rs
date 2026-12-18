@@ -128,6 +128,7 @@ pub(crate) fn load_module<I: Image + ?Sized>(
     if program.kind != want {
         return Err("the module is not a program of the personality it was started under");
     }
+    let program = cap_memory(program)?;
     let bytes = match program.kind {
         wasmprog::Kind::Wasi => route_waits(bytes)?,
         wasmprog::Kind::Native => bytes,
@@ -146,6 +147,27 @@ pub(crate) fn load_module<I: Image + ?Sized>(
         return Err("the program's address space is not fresh");
     }
     Ok(program.initial_bytes())
+}
+
+/// `program` with a WASI program's memory maximum lowered to what an app
+/// gets ([`crate::limits::WASI_MEMORY_MAX`]): the host makes the shared
+/// memory with that maximum, which the module's import accepts (a smaller
+/// maximum satisfies a declared one), and the program's own `memory.grow`
+/// fails past it as at any maximum. A program whose initial memory is
+/// already larger is refused. A native program keeps its own (its memory
+/// is unshared and reserved as it grows).
+#[cfg(target_arch = "wasm32")]
+fn cap_memory(mut program: wasmprog::Program) -> Result<wasmprog::Program, &'static str> {
+    if program.kind != wasmprog::Kind::Wasi {
+        return Ok(program);
+    }
+    let cap =
+        u32::try_from(crate::limits::WASI_MEMORY_MAX / wasmprog::PAGE_BYTES).unwrap_or(u32::MAX);
+    if program.min_pages > cap {
+        return Err("the program's initial memory is larger than an app may have");
+    }
+    program.max_pages = program.max_pages.min(cap);
+    Ok(program)
 }
 
 /// A WASI program's module with its waits routed to the kernel

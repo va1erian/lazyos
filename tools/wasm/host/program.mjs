@@ -35,6 +35,8 @@ export const trapped = (error) =>
 /** A page, and its 32-bit words. */
 const PAGE = 4096;
 const WORDS = PAGE / 4;
+// What `user_append` answers when the memory cannot grow (`u64::MAX`).
+const NONE = 0xffff_ffff_ffff_ffffn;
 
 /**
  * Sync a buffer copy (`kernel/src/ipc/shared/copies/sync.rs`): `pages` is
@@ -269,6 +271,21 @@ export function programImports(memory, kernel, note, enter, share = () => {}) {
       } catch {
         // Past the module's declared maximum.
         return 1;
+      }
+    },
+    user_append(want) {
+      // A copy at the end of a memory the program grows itself (WA4b):
+      // one `grow`, atomic against the program's own on any thread, whose
+      // old size is where the new bytes start. `owned` stays: these bytes
+      // are the kernel's, not a break's.
+      if (!own) return NONE;
+      const bytes = BigInt.asUintN(64, want);
+      if (bytes === 0n || bytes % 65536n !== 0n) return NONE;
+      try {
+        return BigInt(own.grow(Number(bytes / 65536n))) * 65536n;
+      } catch {
+        // Past the memory's maximum.
+        return NONE;
       }
     },
   };

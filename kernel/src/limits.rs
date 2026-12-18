@@ -253,6 +253,13 @@ pub const WAITSET_ITEMS: usize = 1024;
 /// Wait sets one task may hold (issue #1047): a UI thread needs one, an
 /// `epoll` program one per instance.
 pub const WAITSETS_PER_TASK: usize = 64;
+/// The largest memory a WASI program (an app on WebAssembly, stage WA4b)
+/// gets, whatever maximum it declares: wasm-ld declares 1 GiB for a
+/// `wasm32-wasip1-threads` program, and a shared memory cannot move, so a
+/// browser reserves its whole maximum when the program starts. 256 MiB
+/// holds an app's heap and its surfaces' copies at 1440p several times
+/// over.
+pub const WASI_MEMORY_MAX: u64 = 256 * MIB;
 
 /// Items one wait set may hold ([`WAITSET_ITEMS`]).
 pub fn waitset_items() -> usize {
