@@ -233,7 +233,8 @@ async function main() {
   const { port } = server.address();
   // The launch has its own deadline: the run's timer below starts after it.
   const browser = await Promise.race([
-    launch({ binary: browserBinary(), width: WIDTH, height: HEIGHT, scratch, sandbox }),
+    // A browser not found fails here too, into the log.
+    Promise.resolve().then(() => launch({ binary: browserBinary(), width: WIDTH, height: HEIGHT, scratch, sandbox })),
     new Promise((_, reject) => setTimeout(() => reject(new Error("the browser did not answer in 120 s")), 120_000).unref()),
   ]).catch((error) => {
     appendFileSync(logPath, `WASM:BROWSER:FAIL:${String(error.message || error)}\n`);

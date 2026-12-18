@@ -130,7 +130,12 @@ def drive(node: str, kind: str, binary: str | None, run: Run, sandbox: bool, sec
 def judge(run: Run) -> list[str]:
     """Every problem the console, the report and the screenshots show."""
     if not run.log.is_file() or not run.report.is_file():
-        return [f"the driver left no {run.log.name} or {run.report.name}"]
+        # The driver says why it stopped early (a browser not found, one
+        # that never answered) in the log.
+        told = run.log.read_text(encoding="utf-8", errors="replace").splitlines() if run.log.is_file() else []
+        return [f"the driver left no {run.log.name} or {run.report.name}"] + [
+            line for line in told if line.startswith("WASM:BROWSER:FAIL")
+        ]
     problems = browser_judge.judge_log(run.log.read_text(encoding="utf-8", errors="replace"))
     report = json.loads(run.report.read_text(encoding="utf-8"))
     problems += browser_judge.judge_report(report)
