@@ -2008,14 +2008,18 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   woken by the bell, which it waits on (`host wait32`) with the next tick
   as its timeout. A lost record (a full ring, or a head more than a ring
   ahead of the tail or behind it, whose slots are then not read) lets every
-  held key go, as the i8042's FIFO overflow does, and is counted (not
-  printed: the drain is an interrupt handler, and the code it stopped may
-  hold the serial port's lock; the page counts what it dropped, and the
-  harness judges that); a record of no port is counted and dropped. Every
+  held key go, as the i8042's FIFO overflow does, and is told as
+  `WEB:INPUT:DROP` at most once a second (with `try_print`, as `PS2:DROP`:
+  the drain is an interrupt handler, and the code it stopped may hold the
+  serial port's lock); a record of no port is counted and dropped. A loss
+  is ordered among the records: the page writes nothing more until the
+  kernel took it, then presses again the keys still down. Every
   place reaches the bus, even a repeat (`inputd` keeps its own position).
   The page lets its own keys and buttons go when it loses focus, captures
-  the pointer while a button is down, and sends a refused button change
-  again on the next frame.
+  the pointer while a button is down, and sends a refused pointer again
+  on a 16 ms timer (not an animation frame, which a hidden tab never
+  runs). A browser without `Atomics.waitAsync` is told so
+  (`WASM:PAGE:FAIL`).
 - **The gate's stack reserve comes from the host** (`stack_reserve`). A
   page's Workers have less machine stack than Node's 4 MiB: with Node's
   2048 frames `init` overflowed in Chrome. A page spends 512; Node keeps
@@ -2036,15 +2040,19 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   click changing at least half the clicked window, and both PNGs passing
   `pngstats.py`; `wasm.yml` runs it with the runner's Chrome
   (`--no-sandbox`).
-- **The suite**: twelve wasm cases (`tests/wasm_page.rs`: each writer's
-  rows, other buffers untouched, one wake, 3,000 random batches against
-  their union; keys and the pointer to the raw bus, refused records, a loss
-  releasing keys, a head ahead of the ring or behind it read as a loss, a
-  sleeper woken by records, a soak of
-  100,000 records) and two neutral ones (`input_pointer_place_*`: the
-  absolute record, and every pixel of every screen size to 4096 surviving
-  the rounding both ways); `tools/wasm/web/page.test.mjs` checks the
-  page's map, swizzle, ring and encodings in Node.
+- **The suite**: fifteen wasm cases. `tests/wasm_page.rs`: each writer's
+  rows (a glyph's box once), other buffers untouched, one wake, 3,000
+  random batches against their union; keys and the pointer to the raw
+  bus, refused records, a loss releasing the keys before it and not the
+  key after it, a head ahead of the ring or behind it read as a loss.
+  `tests/wasm_wake.rs`: a sleeping CPU's wake takes the records and
+  reopens the mask, takes a tick that fell due, 2,000 such wakes, a sleep
+  ended by records, and a soak of 100,000 records. Two neutral cases
+  (`input_pointer_place_*`: the absolute record, an inset logical screen,
+  and every pixel of every screen size to 4096 surviving the rounding
+  both ways); `tools/wasm/web/page.test.mjs` checks the page's map,
+  swizzle, ring, encodings and the keys pressed again after a loss in
+  Node.
 
 **The login screen needs WA4.** The greeter (`xui-app/src/bin/greeter.rs`)
 and the session shell are `std` xui-app programs, which need the WASI
@@ -2059,8 +2067,8 @@ over the harness runs of this stage (n is the samples in one run):
 
 | What | Median | Worst | n |
 |---|---|---|---|
-| A draw: copy and `putImageData` of the damaged rows | 0.32 to 0.44 ms | 3.4 to 168 ms (the first draw, all 768 rows, during boot; the rest of one run at most 1.9 ms) | 37 to 45 |
-| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 182 ms (during boot) | 36 to 44 |
+| A draw: copy and `putImageData` of the damaged rows | 0.32 to 0.44 ms | 3.4 to 168 ms (the first draw, all 768 rows, during boot; the rest of one run at most 1.9 ms) | 37 to 46 |
+| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 182 ms (during boot) | 36 to 45 |
 | An input sent to the end of the next draw | 1.5 to 12.9 ms | | 2 or 3 |
 
 The canvas matched the framebuffer exactly both times it was compared.
@@ -2078,11 +2086,11 @@ Left:
    guarantee that a program's stack overflow is its own is unverified in
    a browser.
 4. The `wasm.yml` browser step has not run on a Linux runner yet.
-5. Each pixel `write_pixel` writes on this backend is an atomic
-   read-modify-write of its row's damage word and a load of the pending
-   word (the write is what orders the pixel before the page's take); what
-   that costs the console's text, drawn a pixel at a time, was not
-   measured. Marking a glyph's rows once would cut it.
+5. Each pixel `write_pixel` or `blend_pixel` writes on this backend is an
+   atomic read-modify-write of its row's damage word and a load of the
+   pending word. The console reports a glyph's box once
+   (`Framebuffer::{blend_unmarked, mark_written}`); `text.rs`'s surface
+   path still reports each pixel. Neither cost was measured.
 6. The input-to-draw number is from a debug-profile build with two
    samples, and is "to the next draw", not to the draw that shows the
    input.

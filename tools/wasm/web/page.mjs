@@ -94,6 +94,9 @@ async function main() {
 
 if (!crossOriginIsolated) {
   onLine("WASM:PAGE:FAIL:not cross-origin isolated (serve with COOP/COEP)");
+} else if (typeof Atomics.waitAsync !== "function") {
+  // The screen waits for damage with it (`screen.mjs`).
+  onLine("WASM:PAGE:FAIL:this browser has no Atomics.waitAsync");
 } else {
   main().catch((error) => onLine(`WASM:PAGE:FAIL:${String((error && error.stack) || error)}`));
 }

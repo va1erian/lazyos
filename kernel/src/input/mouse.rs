@@ -184,8 +184,8 @@ fn enable_wheel() -> bool {
 pub fn set_bounds(width: i32, height: i32) {
     // `BOUNDS` and `STATE` are shared with the IRQ12 handler.
     crate::arch::irq::without(|| {
-        let mut bounds = BOUNDS.lock();
-        *bounds = (width.max(1), height.max(1));
+        let (width, height) = (width.max(1), height.max(1));
+        *BOUNDS.lock() = (width, height);
         let mut state = STATE.lock();
         state.x = state.x.clamp(0, width - 1);
         state.y = state.y.clamp(0, height - 1);

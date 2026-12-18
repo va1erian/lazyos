@@ -256,8 +256,18 @@ impl Framebuffer {
 
     /// Alpha-blend `fg` over the existing pixel using 8-bit coverage.
     pub fn blend_pixel(&mut self, x: usize, y: usize, fg: Color, coverage: u8) {
-        if coverage == 0 {
-            return;
+        if self.blend_unmarked(x, y, fg, coverage) {
+            self.written(x, y, x + 1, y + 1);
+        }
+    }
+
+    /// [`blend_pixel`](Self::blend_pixel) without reporting the pixel: a
+    /// caller drawing many (a glyph) reports their rectangle once with
+    /// [`mark_written`](Self::mark_written), as a page's damage map costs
+    /// an atomic per report. Whether a pixel was written.
+    pub fn blend_unmarked(&mut self, x: usize, y: usize, fg: Color, coverage: u8) -> bool {
+        if coverage == 0 || x >= self.width() || y >= self.height() {
+            return false;
         }
         let bg = self.read_pixel(x, y);
         let blend = |f: u8, b: u8| -> u8 {
@@ -266,7 +276,17 @@ impl Framebuffer {
             (b as i32 + diff * coverage as i32 / 255) as u8
         };
         let out = Color::rgb(blend(fg.r, bg.r), blend(fg.g, bg.g), blend(fg.b, bg.b));
-        self.write_pixel(x, y, out);
+        let pixel = self.encode(out.r, out.g, out.b);
+        // SAFETY: bounds were checked; the framebuffer is a valid mapped region.
+        unsafe { self.store(self.ptr_at(x, y), pixel) };
+        true
+    }
+
+    /// Report the pixels `[x0, x1) x [y0, y1)`, clipped to the screen, as
+    /// written by [`blend_unmarked`](Self::blend_unmarked).
+    pub fn mark_written(&self, x0: usize, y0: usize, x1: usize, y1: usize) {
+        let (x1, y1) = (x1.min(self.width()), y1.min(self.height()));
+        self.written(x0, y0, x1, y1);
     }
 
     /// Scroll the whole framebuffer up by `lines` text rows and clear the

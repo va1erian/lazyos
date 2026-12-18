@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keyFor } from "../host/keys.mjs";
-import { keyBytes, packet, pointerRecord, record, Ring, SCANCODES } from "./input.mjs";
+import { keyBytes, Keys, packet, pointerRecord, record, Ring, SCANCODES } from "./input.mjs";
 import { bgrxToRgba, keep, takeRuns } from "./screen.mjs";
 
 test("a B, G, R, x pixel becomes an opaque R, G, B, A one", () => {
@@ -156,4 +156,25 @@ test("the ring's indices wrap past 2^32", () => {
   assert.equal(words[base] >>> 0, 1);
   assert.equal(words[base + 4 + (0xffffffff % 4)], 9);
   assert.equal(words[base + 4 + 0], 10);
+});
+
+test("keys held across a loss are pressed again once the kernel took it", () => {
+  const { words, ring: r, base } = ring(3);
+  let retries = 0;
+  const keys = new Keys(r, () => (retries += 1));
+  keys.press("ShiftLeft"); // one slot
+  keys.press("ArrowUp"); // two more: the ring is full
+  keys.press("KeyA"); // refused: a loss, both held keys to press again
+  assert.equal(words[base + 2], 1, "the loss is told");
+  assert.deepEqual([...keys.downs].sort(), ["ArrowUp", "KeyA", "ShiftLeft"]);
+  assert.equal(retries, 1, "one retry asked for");
+  keys.release("ArrowUp"); // up before it was pressed again: forgotten
+  assert.equal(words[base], 3, "nothing sent for it");
+  words[base + 1] = words[base]; // the kernel drained,
+  words[base + 2] = 0; // let every key go and took the loss
+  keys.retry();
+  assert.deepEqual([...keys.held].sort(), ["KeyA", "ShiftLeft"]);
+  assert.equal(keys.downs.size, 0);
+  keys.release("KeyB"); // never down: nothing
+  assert.equal(words[base], 5);
 });

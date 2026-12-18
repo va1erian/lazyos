@@ -3,8 +3,8 @@
 //! page once, writes elsewhere mark nothing, and a random churn of writes
 //! marks the union of their rows; the input ring delivers keys and the
 //! pointer to the raw bus as the PS/2 path does, refuses a record of no
-//! port, lets every key go after a loss, survives a page that lies about
-//! its head, wakes a sleeper at once, and holds over a long soak.
+//! port, lets every key go after a loss, and survives a page that lies
+//! about its head (a sleeper's wake and the soak: `wasm_wake`).
 //!
 //! Each write and its take run with the mask closed: the tick would
 //! otherwise drain the ring, and the console draw, between them.
@@ -33,11 +33,6 @@ pub const CASES: &[(&str, Test)] = &[
         "wasm_page_input_lying_head_is_bounded",
         lying_head_is_bounded,
     ),
-    (
-        "wasm_page_input_sleep_wakes_on_records",
-        sleep_wakes_on_records,
-    ),
-    ("wasm_page_input_soak", input_soak),
 ];
 
 /// A framebuffer over the page's screen.
@@ -88,6 +83,15 @@ fn every_writer() -> Result<(), String> {
     check!(rows == [700], "write_pixel marked {rows:?}");
     let rows = rows_of(|| fb.blend_pixel(6, 701, RED, 128));
     check!(rows == [701], "blend_pixel marked {rows:?}");
+    // A glyph's pixels unreported, then its box once (clipped).
+    let rows = rows_of(|| {
+        fb.blend_unmarked(6, 702, RED, 128);
+    });
+    let boxed = rows_of(|| fb.mark_written(0, height - 1, 4, height + 9));
+    check!(
+        rows.is_empty() && boxed == [height - 1],
+        "{rows:?} {boxed:?}"
+    );
     let source = [0x40u8; 8 * 4 * 4];
     let rows = rows_of(|| fb.blit_region(&source, Layout::Bgra, 8, 4, 0, 0, 3, 40, 8, 2));
     check!(rows == span(40, 42), "blit_region marked {rows:?}");
@@ -215,7 +219,7 @@ fn damage_soak() -> Result<(), String> {
 
 /// Start from a clean keyboard, pointer and bus, the suite's task a
 /// consumer; returns its consumer id.
-fn fresh_input() -> Result<usize, String> {
+pub(super) fn fresh_input() -> Result<usize, String> {
     task::register_kernel();
     task::harness::switch_current(task::KERNEL_TASK);
     bus::reset();
@@ -228,7 +232,7 @@ fn fresh_input() -> Result<usize, String> {
 }
 
 /// Push `records` and drain them, the mask closed; then every bus record.
-fn feed(consumer: usize, records: &[u32]) -> Result<Vec<RawEvent>, String> {
+pub(super) fn feed(consumer: usize, records: &[u32]) -> Result<Vec<RawEvent>, String> {
     let pushed = irq::without(|| {
         let pushed = input::push_for_test(records);
         input::drain();
@@ -241,7 +245,7 @@ fn feed(consumer: usize, records: &[u32]) -> Result<Vec<RawEvent>, String> {
 }
 
 /// `(kind, code, value)` of the records of `kinds`.
-fn shape(records: &[RawEvent], kinds: &[u8]) -> Vec<(u8, u16, i32)> {
+pub(super) fn shape(records: &[RawEvent], kinds: &[u8]) -> Vec<(u8, u16, i32)> {
     records
         .iter()
         .filter(|r| kinds.contains(&r.kind))
@@ -249,7 +253,7 @@ fn shape(records: &[RawEvent], kinds: &[u8]) -> Vec<(u8, u16, i32)> {
         .collect()
 }
 
-fn key(byte: u32) -> u32 {
+pub(super) fn key(byte: u32) -> u32 {
     input::record(input::KEYBOARD, byte)
 }
 
@@ -257,11 +261,11 @@ fn mouse_byte(byte: u32) -> u32 {
     input::record(input::MOUSE, byte)
 }
 
-fn place(x: u32, y: u32) -> u32 {
+pub(super) fn place(x: u32, y: u32) -> u32 {
     input::record(input::POINTER, x | y << 12)
 }
 
-fn finish() {
+pub(super) fn finish() {
     bus::reset();
     keyboard::reset();
 }
@@ -435,65 +439,5 @@ fn lying_head_is_bounded() -> Result<(), String> {
     check!(!pending, "records still pending");
     let keys = shape(&out, &[kind::KEY]);
     check!(keys.is_empty(), "the lie delivered {} keys", keys.len());
-    Ok(())
-}
-
-fn sleep_wakes_on_records() -> Result<(), String> {
-    fresh_input()?;
-    let slept = irq::without(|| {
-        input::push_for_test(&[key(0)]);
-        let started = crate::arch::time::monotonic_ns();
-        input::sleep(10_000_000_000);
-        let slept = crate::arch::time::monotonic_ns() - started;
-        input::drain();
-        slept
-    });
-    let started = crate::arch::time::monotonic_ns();
-    input::sleep(2_000_000);
-    let idle = crate::arch::time::monotonic_ns() - started;
-    finish();
-    check!(
-        slept < 100_000_000,
-        "a sleep with records waiting took {slept} ns"
-    );
-    check!(idle >= 1_000_000, "an idle 2 ms sleep took {idle} ns");
-    Ok(())
-}
-
-/// 100,000 records in batches: every one taken, none lost, the keyboard
-/// balanced, the pointer where the last place put it.
-fn input_soak() -> Result<(), String> {
-    let consumer = fresh_input()?;
-    let (taken, _, losses) = input::counts_for_test();
-    let mut presses = 0usize;
-    let mut out = Vec::new();
-    for round in 0..1_000u32 {
-        let mut batch = Vec::with_capacity(100);
-        for step in 0..48 {
-            batch.push(key(if step % 2 == 0 { 0x1e } else { 0x9e }));
-        }
-        for step in 0..52 {
-            batch.push(place((round * 7 + step) % 1024, (round + step * 3) % 768));
-        }
-        out.extend(feed(consumer, &batch)?);
-        presses += shape(&out, &[kind::KEY])
-            .iter()
-            .filter(|k| k.2 == value::PRESS)
-            .count();
-        out.clear();
-    }
-    let (after, _, lost) = input::counts_for_test();
-    let state = mouse::state();
-    finish();
-    check!(after - taken == 100_000, "took {} records", after - taken);
-    check!(lost == losses, "{} losses", lost - losses);
-    check!(presses == 24_000, "{presses} presses on the bus");
-    let last = ((999 * 7 + 51) % 1024, (999 + 51 * 3) % 768);
-    check!(
-        (state.x, state.y) == last,
-        "pointer at ({}, {})",
-        state.x,
-        state.y
-    );
     Ok(())
 }

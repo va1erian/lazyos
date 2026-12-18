@@ -82,11 +82,8 @@ impl Console {
         let top = self
             .baseline
             .saturating_sub(font::ASCENDER.max(0) as usize * self.scale);
-        for y in top..top + self.line_height() {
-            for x in self.pen_x..self.pen_x + self.advance() {
-                self.fb.write_pixel(x, y, self.bg);
-            }
-        }
+        let (advance, height) = (self.advance(), self.line_height());
+        self.fb.fill_rect(self.pen_x, top, advance, height, self.bg);
     }
 
     fn draw_glyph(&mut self, ch: char) {
@@ -116,16 +113,23 @@ impl Console {
                 self.blend_block(x, y, alpha);
             }
         }
+        // The glyph's box reported once, not each pixel (a page's damage
+        // map pays an atomic per report).
+        let (x0, y0) = (origin_x.max(0) as usize, origin_y.max(0) as usize);
+        let x1 = (origin_x + gw as i32 * scale).max(0) as usize;
+        let y1 = (origin_y + gh as i32 * scale).max(0) as usize;
+        self.fb.mark_written(x0, y0, x1, y1);
     }
 
-    /// Blend one `scale x scale` block of glyph coverage, clipped.
+    /// Blend one `scale x scale` block of glyph coverage, clipped; the
+    /// caller reports it.
     fn blend_block(&mut self, x: i32, y: i32, alpha: u8) {
         let scale = self.scale as i32;
         let (width, height) = (self.fb.width() as i32, self.fb.height() as i32);
         for py in y.max(0)..(y + scale).min(height) {
             for px in x.max(0)..(x + scale).min(width) {
                 self.fb
-                    .blend_pixel(px as usize, py as usize, self.fg, alpha);
+                    .blend_unmarked(px as usize, py as usize, self.fg, alpha);
             }
         }
     }

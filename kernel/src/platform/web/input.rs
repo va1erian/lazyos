@@ -71,6 +71,8 @@ pub static RING: Ring = Ring {
 static TAKEN: AtomicU64 = AtomicU64::new(0);
 static REFUSED: AtomicU64 = AtomicU64::new(0);
 static LOSSES: AtomicU64 = AtomicU64::new(0);
+/// Losses not yet told on the console.
+static UNREPORTED: AtomicU64 = AtomicU64::new(0);
 
 /// Tell the host where the ring is.
 pub fn announce() {
@@ -129,17 +131,38 @@ pub fn drain() -> usize {
     if told {
         RING.lost.store(0, Ordering::Release);
     }
+    report();
     count
 }
 
 /// Records were lost: whatever release they carried will never come, so
-/// every held key goes. The loss is counted, not printed: this runs as an
-/// interrupt handler, and the code it stopped may hold the serial port's
-/// lock. The page counts what it dropped itself (`input.mjs`'s `dropped`,
-/// which the harness judges).
+/// every held key goes, and the loss is told ([`report`]).
 fn lose() {
     LOSSES.fetch_add(1, Ordering::Relaxed);
+    UNREPORTED.fetch_add(1, Ordering::Relaxed);
     crate::input::keyboard::release_all_after_loss();
+}
+
+/// Say how many losses came since the last line, at most once a second
+/// (a page that keeps losing is a line a second, not a flood), as the
+/// i8042's `PS2:DROP`. This runs as an interrupt handler and the code it
+/// stopped may hold the serial port's lock: the count then waits for a
+/// later drain rather than risk a deadlock.
+fn report() {
+    /// The tick of the last line.
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let unreported = UNREPORTED.load(Ordering::Relaxed);
+    let now = crate::task::ticks();
+    if unreported == 0 || now.saturating_sub(LAST.load(Ordering::Relaxed)) < 100 {
+        return;
+    }
+    let total = LOSSES.load(Ordering::Relaxed);
+    if crate::serial::try_print(format_args!(
+        "WEB:INPUT:DROP losses={unreported} total={total}\n"
+    )) {
+        UNREPORTED.fetch_sub(unreported, Ordering::Relaxed);
+        LAST.store(now, Ordering::Relaxed);
+    }
 }
 
 /// Hand one record to its port's decoder.

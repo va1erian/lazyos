@@ -114,21 +114,78 @@ export class Ring {
   }
 }
 
+/** The keys the kernel holds down, kept true to the page's across a full
+ * ring. A refused key batch is a loss: the kernel lets every key go at its
+ * next drain, so the keys still down here are pressed again once it took
+ * the loss (`retry`, run by `later`); a key refused going down is pressed
+ * once there is room, or forgotten if it comes up first. */
+export class Keys {
+  constructor(ring, later) {
+    this.ring = ring;
+    this.later = later;
+    this.held = new Set();
+    this.downs = new Set();
+  }
+
+  push(code, down) {
+    return this.ring.push(keyBytes(code, down).map((byte) => record(KEYBOARD, byte)));
+  }
+
+  /** A refused batch: everything held is to be pressed again. */
+  lost() {
+    for (const code of this.held) this.downs.add(code);
+    this.held.clear();
+    this.later();
+  }
+
+  press(code) {
+    if (this.downs.has(code)) return;
+    if (this.push(code, true)) this.held.add(code);
+    else {
+      this.downs.add(code);
+      this.lost();
+    }
+  }
+
+  release(code) {
+    if (this.downs.delete(code) || !this.held.has(code)) return;
+    this.held.delete(code);
+    if (!this.push(code, false)) this.lost();
+  }
+
+  /** Press again what a loss let go, while there is room. */
+  retry() {
+    for (const code of this.downs) {
+      if (!this.push(code, true)) return this.later();
+      this.downs.delete(code);
+      this.held.add(code);
+    }
+  }
+
+  /** Let every key go (the page lost the focus). */
+  letGo() {
+    for (const code of this.held) this.push(code, false);
+    this.held.clear();
+    this.downs.clear();
+  }
+}
+
 /** The page's keyboard and mouse, on `canvas`, for the screen `width` x
  * `height`; `news` is the kernel's `input_ring` announcement. */
 export class Input {
   constructor(canvas, memory, news, width, height) {
     this.ring = new Ring(new Int32Array(memory.buffer), news.ring, news.slots);
     this.size = [width, height];
-    // The buttons the kernel was last told of, the keys held down, and
-    // the wheel's travel not yet a notch.
+    // The buttons the kernel was last told of, the keys, and the wheel's
+    // travel not yet a notch.
     this.buttons = 0;
-    this.held = new Set();
+    this.keys = new Keys(this.ring, () => this.later());
     this.wheelPx = 0;
-    // Where the pointer was last sent, the buttons last wanted, and whether
-    // a refused button change waits for the next frame.
+    // Where the pointer was last sent, the buttons last wanted, whether a
+    // refused pointer waits, and whether a retry is due.
     this.at = [0, 0];
     this.wanted = 0;
+    this.moved = true;
     this.retrying = false;
     this.stats = { keys: 0, packets: 0, lastSentMs: 0 };
     window.addEventListener("keydown", (event) => this.key(event, true));
@@ -181,21 +238,30 @@ export class Input {
 
   /** Let every held key and button go. */
   letGo() {
-    for (const code of this.held) this.ring.push(keyBytes(code, false).map((byte) => record(KEYBOARD, byte)));
-    this.held.clear();
+    this.keys.letGo();
     if (this.buttons !== 0) this.pointer(...this.at, 0);
   }
 
   key(event, down) {
-    const bytes = keyBytes(event.code, down);
-    if (bytes === null) return;
+    if (keyBytes(event.code, down) === null) return;
     event.preventDefault();
     this.stats.keys += 1;
-    if (this.ring.push(bytes.map((byte) => record(KEYBOARD, byte)))) {
-      if (down) this.held.add(event.code);
-      else this.held.delete(event.code);
-    }
+    if (down) this.keys.press(event.code);
+    else this.keys.release(event.code);
     this.stats.lastSentMs = performance.now();
+  }
+
+  /** Try what the full ring refused again shortly: on a timer, not an
+   * animation frame, which a hidden tab never runs (the kernel drains the
+   * ring at least once a tick). */
+  later() {
+    if (this.retrying) return;
+    this.retrying = true;
+    setTimeout(() => {
+      this.retrying = false;
+      this.keys.retry();
+      if (!this.moved) this.pointer(...this.at, this.wanted);
+    }, 16);
   }
 
   /** Move to `x, y` with `buttons` held: the move first, then the buttons,
@@ -205,21 +271,12 @@ export class Input {
     this.wanted = buttons;
     const records = [pointerRecord(x, y, ...this.size)];
     if (buttons !== this.buttons) records.push(...packet(buttons, 0));
-    if (this.send(records)) {
-      this.buttons = buttons;
-      return;
-    }
+    this.moved = this.send(records);
+    if (this.moved) this.buttons = buttons;
     // The ring is full: the kernel lets keys go after a loss, not the
-    // buttons, so the pointer is sent again on the next frame (the kernel
-    // drains the ring at least once a tick), where it is and with the
-    // buttons as they are wanted then, not as they were.
-    if (!this.retrying) {
-      this.retrying = true;
-      requestAnimationFrame(() => {
-        this.retrying = false;
-        this.pointer(...this.at, this.wanted);
-      });
-    }
+    // buttons, so the pointer is sent again shortly, where it is then and
+    // with the buttons as they are wanted then, not as they were.
+    else this.later();
   }
 
   /** Send `records`: whether they were written. */
