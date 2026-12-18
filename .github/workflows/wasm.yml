@@ -11,6 +11,14 @@ name: wasm
 # exports. `tools/wasm/boot.py` (stage WA2b) boots the services kernel from
 # a memory disk and fails unless `init` announces `messengerd`, `keyd`,
 # `confd`, `accountsd` and `logd` ready (`tools/wasm/judge.py`).
+# `tools/wasm/browser.py` (stage WA3a) boots the compositor's kernel in the
+# runner's headless Chrome, a page with the framebuffer on a canvas, moves,
+# clicks and types into a demo window, and fails unless the input reached
+# `inputd`, the canvas equals the framebuffer and the screenshots show it
+# (`tools/wasm/browser_judge.py`, `tools/screenshot/pngstats.py`). The
+# runner's kernel refuses Chrome's sandbox (no unprivileged user
+# namespaces), hence `--no-sandbox`: the page is our own, served from the
+# checkout on 127.0.0.1.
 
 on:
   push:
@@ -23,6 +31,7 @@ on:
       - "tools/wasm/**"
       - "tools/test/protocol.py"
       - "tools/test/serialwatch.py"
+      - "tools/screenshot/pngstats.py"
       - "build_support/**"
       - ".github/workflows/wasm.yml"
       - "rust-toolchain.toml"
@@ -38,6 +47,7 @@ on:
       - "tools/wasm/**"
       - "tools/test/protocol.py"
       - "tools/test/serialwatch.py"
+      - "tools/screenshot/pngstats.py"
       - "build_support/**"
       - ".github/workflows/wasm.yml"
       - "rust-toolchain.toml"
@@ -72,17 +82,21 @@ jobs:
             . -> target/wasm
             . -> target/wasm-programs
             . -> target/wasm-boot
+            . -> target/wasm-page
       - run: python tools/test/test_protocol.py
       - run: python tools/wasm/test_programs.py
       - run: python tools/wasm/test_judge.py
+      - run: python tools/wasm/test_browser_judge.py
       - run: node --test tools/wasm/host/turn.test.mjs
       - run: node --test tools/wasm/host/timer.test.mjs
       - run: node --test tools/wasm/host/sync.test.mjs
       - run: node --test tools/wasm/host/enter.test.mjs
+      - run: node --test tools/wasm/web/page.test.mjs
       - run: cargo test -p wasmprog
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py
       - run: python tools/wasm/boot.py
+      - run: python tools/wasm/browser.py --no-sandbox
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -90,4 +104,7 @@ jobs:
           path: |
             target/wasm/suite.log
             target/wasm-boot/boot.log
+            target/wasm-page/browser.log
+            target/wasm-page/report.json
+            target/wasm-page/shots/
           if-no-files-found: ignore

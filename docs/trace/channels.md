@@ -50,7 +50,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `GREETER` | `Greeter` | `greeter` | user, xui-app | sessions, tools/tray | programs |
 | `HEALTH` | `Health` | `health` | user | tools/fuse | programs |
 | `INIT` | `Init` | `init` | kernel, kernel suite, other, user | sessions, tools/abi, tools/accounts, tools/boot, tools/crash, tools/dbg, tools/docs, tools/install, tools/lazysky, tools/lazyweb, tools/net, tools/playground, tools/print, tools/screenshot, tools/services, tools/shutdown, tools/storage, tools/tray, tools/usb, tools/wasm, tools/xui | programs |
-| `INPUTD` | `Inputd` | `inputd` | user | sessions, tools/input, tools/perf, tools/usb | programs |
+| `INPUTD` | `Inputd` | `inputd` | user | sessions, tools/input, tools/perf, tools/usb, tools/wasm | programs |
 | `INSTALLER` | `Installer` | `installer` | xui-app | sessions | programs |
 | `KEYD` | `Keyd` | `keyd` | user | tools/keyd | programs |
 | `LABEL` | `Label` | `label` | kernel, kernel suite, other | sessions, tools/devtool, tools/docs, tools/fuse, tools/input, tools/lazysky, tools/lazyweb, tools/mail, tools/nes, tools/playground, tools/storage, tools/webd, tools/webkit, tools/wifi | programs |
@@ -136,6 +136,6 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `WIFISIM` | `Wifisim` | `wifisim` | user | tools/wifi | programs |
 | `WLANMD` | `Wlanmd` | `wlanmd` | user | sessions, tools/wifi | programs |
 | `WRITER` | `Writer` | `writer` | xui-app | sessions, tools/print | programs |
-| `XDEMO` | `Xdemo` | `xdemo` | user | sessions, tools/bench, tools/services | programs |
+| `XDEMO` | `Xdemo` | `xdemo` | user | sessions, tools/bench, tools/services, tools/wasm | programs |
 | `XUIAPP` | `Xuiapp` | `xuiapp` | xui-app | sessions, tools/accounts | programs |
-| `XUID` | `Xuid` | `xuid` | user | sessions, tools/accounts, tools/bench, tools/input, tools/keyd, tools/lazyweb, tools/perf, tools/playground, tools/screenshot, tools/shutdown | programs |
+| `XUID` | `Xuid` | `xuid` | user | sessions, tools/accounts, tools/bench, tools/input, tools/keyd, tools/lazyweb, tools/perf, tools/playground, tools/screenshot, tools/shutdown, tools/wasm | programs |

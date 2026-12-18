@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Self-test of the page boot's judge (`browser_judge.py`): a good run
+passes, and each way a run can look good without being so fails."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from browser_judge import (  # noqa: E402
+    CLICKED, HEIGHT, REQUIRED, WIDTH, judge_log, judge_pixels, judge_report, summary,
+)
+
+GOOD_COMPARES = ["WASM:PAGE:COMPARE:desktop:differ=0", "WASM:PAGE:COMPARE:input:differ=0"]
+
+
+def log(*extra: str, drop: str | None = None) -> str:
+    lines = [line for line in REQUIRED if line != drop]
+    return "\n".join(["LazyOS: kernel entered", *lines, *GOOD_COMPARES, *extra])
+
+
+def report(**page) -> dict:
+    base = {
+        "screen": {"frames": 30, "rows": 8000, "drawMs": [0.4, 0.5], "wakeMs": [12.0, 14.0]},
+        "input": {"keys": 4, "packets": 3, "sent": 12, "dropped": 0},
+        "inputToPixelMs": [13.0],
+    }
+    base.update(page)
+    return {"ok": True, "page": base}
+
+
+def image(fill: tuple, box_fill: tuple | None = None, size=(WIDTH, HEIGHT)) -> tuple:
+    """A decoded RGB image of `fill`, with `CLICKED` painted `box_fill`."""
+    width, height = size
+    pixels = bytearray(bytes(fill) * (width * height))
+    if box_fill is not None:
+        x0, y0, x1, y1 = CLICKED
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                at = (y * width + x) * 3
+                pixels[at:at + 3] = bytes(box_fill)
+    return width, height, 3, bytes(pixels)
+
+
+class LogTest(unittest.TestCase):
+    def test_a_good_log_passes(self):
+        self.assertEqual(judge_log(log()), [])
+
+    def test_each_required_line_is_needed(self):
+        for line in REQUIRED:
+            with self.subTest(line=line):
+                problems = judge_log(log(drop=line))
+                self.assertTrue(any(line in problem for problem in problems), problems)
+
+    def test_fatal_lines_fail(self):
+        for line in [
+            "LazyOS PANIC: oops",
+            "wasm: trap: unreachable",
+            "PROC:WASM:FAIL:task=3 program trapped",
+            "WASM:PAGE:FAIL:not cross-origin isolated",
+            "WASM:PAGE:EXCEPTION:Uncaught TypeError",
+            "WASM:BROWSER:FAIL:Error: no line",
+            "WASM:BROWSER:TIMEOUT:300",
+        ]:
+            with self.subTest(line=line):
+                self.assertTrue(any("fatal" in p for p in judge_log(log(line))))
+
+    def test_a_canvas_apart_from_the_framebuffer_fails(self):
+        text = log().replace("COMPARE:input:differ=0", "COMPARE:input:differ=17")
+        self.assertTrue(any("17 pixels" in p for p in judge_log(text)))
+
+    def test_a_missing_comparison_fails(self):
+        text = log().replace("WASM:PAGE:COMPARE:desktop:differ=0", "")
+        self.assertTrue(any("no comparison" in p for p in judge_log(text)))
+
+    def test_a_pointer_elsewhere_fails(self):
+        text = log().replace("x=600 y=200 buttons=0x1", "x=601 y=200 buttons=0x1")
+        self.assertTrue(judge_log(text))
+
+
+class ReportTest(unittest.TestCase):
+    def test_a_good_report_passes(self):
+        self.assertEqual(judge_report(report()), [])
+
+    def test_a_failed_driver_fails(self):
+        self.assertTrue(judge_report({"ok": False, "error": "boom"}))
+
+    def test_a_page_that_never_redrew_fails(self):
+        self.assertTrue(judge_report(report(screen={"frames": 1})))
+        self.assertTrue(judge_report(report(screen=None)))
+
+    def test_dropped_or_absent_input_fails(self):
+        self.assertTrue(judge_report(report(input={"sent": 12, "dropped": 3})))
+        self.assertTrue(judge_report(report(input={"sent": 0, "dropped": 0})))
+        self.assertTrue(judge_report(report(input=None)))
+
+    def test_the_summary_reads_the_numbers(self):
+        numbers = summary(report())
+        self.assertEqual(numbers["frames"], 30)
+        self.assertIn("median", numbers["draw_ms"])
+        self.assertEqual(summary({"page": {}})["input_to_draw_ms"], "n/a")
+
+
+class PixelTest(unittest.TestCase):
+    def test_a_click_that_changed_the_window_passes(self):
+        self.assertEqual(judge_pixels(image((20, 20, 40), (200, 70, 70)),
+                                      image((20, 20, 40), (70, 170, 90))), [])
+
+    def test_a_click_that_changed_nothing_fails(self):
+        same = image((20, 20, 40), (200, 70, 70))
+        self.assertTrue(judge_pixels(same, same))
+
+    def test_a_change_outside_the_window_does_not_count(self):
+        before = image((20, 20, 40), (200, 70, 70))
+        after = image((90, 90, 90), (200, 70, 70))
+        self.assertTrue(judge_pixels(before, after))
+
+    def test_a_screenshot_of_another_size_fails(self):
+        small = image((0, 0, 0), size=(800, 800))
+        self.assertTrue(judge_pixels(small, small))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,7 +7,8 @@
 //! directories, the default account database (`accountsd`'s and `keyd`'s,
 //! as a services image seeds it) and the programs of the WA2 boot, built
 //! for wasm32 (`tools/wasm/programs.py`): `init` and the services it starts
-//! that the boot judges.
+//! that the boot judges. The page's volume (stage WA3, `tools/wasm/browser.py`)
+//! adds the compositor, its demo client and `inputd` ([`DISPLAY_PROGRAMS`]).
 
 use std::path::Path;
 
@@ -31,14 +32,36 @@ pub const PROGRAMS: [(&str, &str); 8] = [
     ("confctl", fhs::bin::CONFCTL),
 ];
 
+/// What the page's volume adds (stage WA3): the compositor and the demo
+/// client the kernel starts on an `LAZYOS_XUID=1` image, and `inputd`,
+/// which the compositor takes its pointer from.
+pub const DISPLAY_PROGRAMS: [(&str, &str); 3] = [
+    ("xuid", fhs::bin::XUID),
+    ("xdemo", fhs::bin::XDEMO),
+    ("inputd", fhs::bin::INPUTD),
+];
+
+/// Which programs a volume carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    /// The WA2 boot's services ([`PROGRAMS`]).
+    Services,
+    /// Those and the page's display programs ([`DISPLAY_PROGRAMS`]).
+    Display,
+}
+
 /// Room left free on the OS volume: the journals, the configuration store
 /// and the account database the services write at boot.
 const ROOT_FREE: u64 = 8 << 20;
 
 /// Write the boot volume to `out` from the modules in `programs`.
-pub fn write(out: &Path, programs: &Path) -> Result<Written, String> {
+pub fn write(out: &Path, programs: &Path, profile: Profile) -> Result<Written, String> {
     let mut files = OsFiles::default();
-    for (name, path) in PROGRAMS {
+    let display: &[(&str, &str)] = match profile {
+        Profile::Services => &[],
+        Profile::Display => &DISPLAY_PROGRAMS,
+    };
+    for &(name, path) in PROGRAMS.iter().chain(display) {
         let module = programs.join(format!("{name}.wasm"));
         if !module.is_file() {
             return Err(format!(

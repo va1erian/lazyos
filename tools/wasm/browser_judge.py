@@ -1,0 +1,156 @@
+"""The judge of the page's boot (stage WA3, `tools/wasm/browser.py`).
+
+It reads what one headless-browser run left: the console (`WASM:*` lines
+from the driver, and the kernel's), the driver's JSON report and the
+screenshots, and returns the problems. Pure functions over text, a dict and
+decoded pixels, so `test_browser_judge.py` checks it without a browser.
+
+What a pass means: the compositor came up with its demo clients; the
+pointer the page sent reached `inputd` at the pixel the page named, with
+the button press and release; the keys typed reached it as text; the
+canvas equals the kernel's framebuffer pixel for pixel; the screenshots
+show a desktop (`pngstats`) and the click changed the window clicked; and
+nothing panicked, trapped or was dropped.
+"""
+
+from __future__ import annotations
+
+import re
+
+# The script the harness runs, and what the judge expects of it: the
+# compositor and both demo windows up, a move to `POINT`, a click there (on
+# the second demo window), and `TYPED` typed into it.
+POINT = (600, 200)
+TYPED = "ab"
+SCRIPT = [
+    {"wait_for": "XDEMO:UP:PASS", "seconds": 240},
+    {"wait_for": "xuid: pointer from inputd", "seconds": 120},
+    {"compare": "desktop"},
+    {"shot": "desktop.png"},
+    {"move": list(POINT)},
+    {"wait_for": f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0", "seconds": 30},
+    {"click": list(POINT)},
+    {"wait_for": f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1", "seconds": 30},
+    {"type": TYPED},
+    {"wait_for": f"INPUTD:TEXT u+{ord(TYPED[-1]):x}", "seconds": 30},
+    {"wait": 500},
+    {"compare": "input"},
+    {"shot": "input.png"},
+]
+SHOTS = ("desktop.png", "input.png")
+
+# The second demo window's checkerboard (screen pixels, below its status
+# band): the click moves its palette on a step, so most of it changes.
+CLICKED = (436, 120, 786, 285)
+CLICKED_CHANGE = 0.5
+
+WIDTH, HEIGHT = 1024, 768
+
+RE_FATAL = [
+    re.compile(r"LazyOS PANIC"),
+    re.compile(r"^wasm: trap"),
+    re.compile(r"^PROC:WASM:FAIL"),
+    re.compile(r"^WASM:PAGE:(FAIL|EXCEPTION)"),
+    re.compile(r"^WASM:BROWSER:(FAIL|TIMEOUT)"),
+]
+RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
+
+REQUIRED = [
+    "XUID:UP:PASS",
+    "XDEMO:UP:PASS",
+    "INPUTD:READY",
+    "xuid: pointer from inputd",
+    f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0",
+    f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1",
+] + [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED] + ["WASM:BROWSER:END:ok"]
+
+
+def judge_log(text: str) -> list[str]:
+    """Problems in the console: a fatal line, a missing one, a comparison
+    that found the canvas and the framebuffer apart."""
+    problems = []
+    lines = text.splitlines()
+    for line in lines:
+        if any(pattern.search(line) for pattern in RE_FATAL):
+            problems.append(f"fatal line: {line}")
+    for wanted in REQUIRED:
+        if not any(wanted in line for line in lines):
+            problems.append(f"missing line: {wanted}")
+    compared = {}
+    for line in lines:
+        found = RE_COMPARE.match(line)
+        if found:
+            compared[found.group(1)] = int(found.group(2))
+    for name in ("desktop", "input"):
+        if name not in compared:
+            problems.append(f"no comparison of the canvas: {name}")
+        elif compared[name] != 0:
+            problems.append(f"canvas differs from the framebuffer at {name}: {compared[name]} pixels")
+    return problems
+
+
+def judge_report(report: dict) -> list[str]:
+    """Problems in the driver's report: a failed run, a page that drew
+    nothing, input the page dropped."""
+    problems = []
+    if not report.get("ok"):
+        problems.append(f"the driver failed: {report.get('error', 'no error given')}")
+        return problems
+    page = report.get("page") or {}
+    screen = page.get("screen")
+    if not screen or screen.get("frames", 0) < 2:
+        problems.append("the page drew no damage after its first frame")
+    sent = page.get("input")
+    if not sent or sent.get("sent", 0) == 0:
+        problems.append("the page sent no input")
+    elif sent.get("dropped", 0) != 0:
+        problems.append(f"the page dropped {sent['dropped']} input records")
+    return problems
+
+
+def changed(before: tuple, after: tuple, box: tuple) -> float:
+    """The share of pixels in `box` (x0, y0, x1, y1) that differ between two
+    decoded images (`pngstats.decode_png`: width, height, channels, bytes)."""
+    width, _, channels, first = before
+    _, _, _, second = after
+    x0, y0, x1, y1 = box
+    total = differ = 0
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            at = (y * width + x) * channels
+            total += 1
+            differ += first[at:at + 3] != second[at:at + 3]
+    return differ / total if total else 0.0
+
+
+def judge_pixels(before: tuple, after: tuple) -> list[str]:
+    """Problems in the two screenshots (decoded): a size that is not the
+    screen's, or a click that left the window it landed on as it was."""
+    for image in (before, after):
+        if image[:2] != (WIDTH, HEIGHT):
+            return [f"a screenshot is {image[0]}x{image[1]}, not {WIDTH}x{HEIGHT}"]
+    share = changed(before, after, CLICKED)
+    if share < CLICKED_CHANGE:
+        return [f"the click changed {share:.0%} of the clicked window, under {CLICKED_CHANGE:.0%}"]
+    return []
+
+
+def summary(report: dict) -> dict:
+    """The page's numbers, for the record: draw cost and wake-to-canvas
+    (median and worst, ms), input to the next draw, frames and rows."""
+    page = report.get("page") or {}
+    screen = page.get("screen") or {}
+
+    def spread(samples: list) -> str:
+        if not samples:
+            return "n/a"
+        ordered = sorted(samples)
+        return f"median {ordered[len(ordered) // 2]:.2f} max {ordered[-1]:.2f} (n={len(ordered)})"
+
+    return {
+        "frames": screen.get("frames", 0),
+        "rows": screen.get("rows", 0),
+        "draw_ms": spread(screen.get("drawMs", [])),
+        "wake_to_canvas_ms": spread(screen.get("wakeMs", [])),
+        "input_to_draw_ms": spread(page.get("inputToPixelMs", [])),
+    }
