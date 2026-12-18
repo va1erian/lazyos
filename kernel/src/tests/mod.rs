@@ -255,6 +255,8 @@ mod wasm;
 #[cfg(target_arch = "wasm32")]
 mod wasm_modules;
 #[cfg(target_arch = "wasm32")]
+mod wasm_preempt;
+#[cfg(target_arch = "wasm32")]
 mod wasm_program;
 #[cfg(target_arch = "wasm32")]
 mod wasm_program_memory;
