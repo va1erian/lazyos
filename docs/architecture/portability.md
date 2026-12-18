@@ -2038,23 +2038,46 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   ran under programs at the stack's edge: the kernel stops with a 1-frame
   reserve and passes with 8, 16, 32, 48, 64, 128, 256 and 512. 512 is 64
   times the smallest that passed; a program then recurses about 6,000
-  frames deep, against 8,000 with a reserve of 128 or less.
+  frames deep, against 8,000 with a reserve of 128 or less. Swept the same
+  way in Firefox 163 (about 4,900 keys taken before the suite ended):
+  the same edge, 1 frame stops the kernel and 8, 16, 64, 128, 256, 512,
+  1024 and 2048 pass, on a larger stack (a program recurses about 11,000
+  frames with 128 or less, 9,000 with 512, 3,000 with 2048). 512 stays
+  for every page.
+- **Firefox's stack overflow is an `InternalError`.** SpiderMonkey throws
+  `InternalError: too much recursion` where V8 throws a `RangeError`, so
+  until `host/program.mjs` read it as a trap (`trapped`, pinned in
+  `sync.test.mjs`), the probe's overflow stopped the kernel in Firefox
+  (`the kernel trapped inside a syscall`) instead of ending the program.
+  Firefox's `error.stack` holds only the frames, so a trap's text is now
+  the error and then its stack (`port.mjs`, `errorText`): that is how the
+  class showed.
 - **The page and its harness.** `tools/wasm/web/` is the page; it needs
   cross-origin isolation (COOP and COEP) for shared memory.
   `python tools/wasm/browser.py` builds the kernel with
   `LAZYOS_SERVICES=1 LAZYOS_XUID=1` (in `target/wasm-page`), a boot volume
   that adds `xuid`, `xdemo` and `inputd` (`wasm-volume --display`), serves
   the page on 127.0.0.1, drives Chrome or Edge headless over the DevTools
-  protocol with Node's built-ins (`host/cdp.mjs`, `host/browser.mjs`),
+  protocol (`host/cdp.mjs`) or Firefox over WebDriver BiDi
+  (`host/bidi.mjs`: Firefox has no DevTools protocol), both with Node's
+  built-ins and behind one page interface (`host/browser.mjs`;
+  `--browser chrome|edge|firefox` or a binary, each browser's output in
+  `target/wasm-page/<browser>/`), Firefox on a throwaway profile
+  (`-no-remote -profile`) whose processes alone are ever stopped,
   moves the pointer to a demo window, clicks it and types into it with the
   browser's own input events, and screenshots the canvas. The judge
   (`browser_judge.py`, self-test `test_browser_judge.py`) requires
   `XUID:UP:PASS`, `XDEMO:UP:PASS`, `inputd` reporting the pointer at the
   pixel the page named with the button down and up and the typed text, the
   canvas equal to the framebuffer pixel for pixel at both screenshots, the
-  click changing at least half the clicked window, and both PNGs passing
-  `pngstats.py`; `wasm.yml` runs it with the runner's Chrome
-  (`--no-sandbox`).
+  click changing at least half the clicked window, both PNGs passing
+  `pngstats.py`, and the page itself reporting `crossOriginIsolated` (the
+  COOP/COEP headers took in both browsers); `wasm.yml` runs it with the
+  runner's Chrome (`--no-sandbox`) and then its Firefox. Keys reach
+  Firefox as WebDriver values, from which it derives the `code`; both
+  browsers gave `inputd` the same 35 records for letters, shifted
+  characters and named keys once Enter was sent as WebDriver's Return
+  (`\uE007` is the keypad's Enter), which `host/keys.test.mjs` pins.
 - **The suite**: sixteen wasm cases. `tests/wasm_page.rs`: each writer's
   rows (a glyph's box once), other buffers untouched, one wake, 3,000
   random batches against their union; keys and the pointer to the raw
@@ -2088,7 +2111,21 @@ over the harness runs of this stage (n is the samples in one run):
 | The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 182 ms (during boot) | 36 to 45 |
 | An input sent to the end of the next draw | 1.5 to 12.9 ms | | 2 or 3 |
 
-The canvas matched the framebuffer exactly both times it was compared.
+The same in headless Firefox 163 (the same build, four runs):
+
+| What | Median | Worst | n |
+|---|---|---|---|
+| A draw: copy and `putImageData` of the damaged rows | 0.54 to 0.64 ms | 2.8 to 3.4 ms (the first draw, all 768 rows) | 40 to 50 |
+| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 2.1 to 2.8 ms | 4.7 to 5.3 ms | 39 to 49 |
+| An input sent to the end of the next draw | 2.7 to 4.1 ms | 4.1 to 6.8 ms | 4 or 5 |
+
+Firefox draws a little slower per row and has no boot stall of 150 ms
+before its first frames as Chrome does. Its `performance.now()` is
+coarser in an isolated page than Chrome's (5.6), so read its figures to
+a tenth of a millisecond at best.
+
+The canvas matched the framebuffer exactly every time it was compared,
+in both browsers.
 Copy syncs at handoffs (WA2c, Left 4), counted in the page for one run:
 the compositor's Worker made 580 syncs over 96,171 pages, 55 ms in all
 (0.1 ms each on average, 1.7 ms at worst; its 3 MiB copy took 0.34 ms
@@ -2097,9 +2134,11 @@ to compare when unchanged).
 Left:
 
 1. **WA3b, after WA4**: the login screen and a scripted login (above).
-2. **Safari and Firefox are untested** (only Chrome and Edge are on this
-   host), so 5.6's "tested in Safari before WA3" is still open.
-3. The `wasm.yml` browser step has not run on a Linux runner yet.
+2. **Safari is untested** (no Safari runs on the Windows host), so 5.6's
+   "tested in Safari before WA3" is still open. Firefox 163 passes the
+   harness and ran the WA0a spike (5.6).
+3. The `wasm.yml` browser steps (Chrome, then Firefox over BiDi) have
+   not run on a Linux runner yet.
 4. Each pixel `write_pixel` or `blend_pixel` writes on this backend is an
    atomic read-modify-write of its row's damage word and a load of the
    pending word. The console reports a glyph's box once
