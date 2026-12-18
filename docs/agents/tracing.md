@@ -56,6 +56,12 @@ if trace::enabled(Channel::Ui) { /* work that only feeds a trace */ }
   `EXCEPTION:`, `IRQOFF:`, `DBGD:AUDIT`, a panic, a command's result) is not
   evidence: it stays on `serial_println!`/`sys::write_str`, or
   `trace::print!` for a command's output. When in doubt it is a trace.
+- **A line from interrupt context in the kernel** that the code it
+  interrupted may hold the serial lock under (`PS2:DROP` from the i8042's
+  handler, `WEB:INPUT:DROP` from the page's input drain, the `IRQOFF:`
+  reports) goes through `serial::try_print`, never the trace API, whose sink
+  waits for that lock: a held lock keeps the count for a later line instead
+  of deadlocking. Keep such a line a count a harness can still judge.
 - **A tag that can fire in a loop** (a stall, a refusal) gets its own
   `Budget` (`trace::within`); a whole channel is never rate limited if it also
   carries evidence that must not be dropped (`UI:RECT`).
