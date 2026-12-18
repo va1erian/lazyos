@@ -67,6 +67,7 @@ EXCLUDED_PREFIXES = (
     "xui-app/src/trace.rs",
     "kernel/src/tests/",
     "tools/abi/fixtures/",
+    "tools/wasm/fixtures/",
 )
 
 # Class 2 (docs/tracing-plan.md section 3): diagnostics an operator needs in

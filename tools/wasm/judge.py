@@ -8,7 +8,10 @@ way. `INIT:READY:LATE` is init's timeout path (a service that never said it
 was ready, taken as ready after 5 s): it never counts, and it fails the
 boot. Since WA2c the boot also waits for `logd`'s central subscriptions
 (`LOGD:CENTRAL:READY`, their event rings shared with `messengerd` as a copy
-per mapper) and fails on a buffer that could not be mapped. The lines are the kernel's console, which mirrors every program's
+per mapper) and fails on a buffer that could not be mapped. Since WA4a
+it waits for the first `std` program: `init` starts the WASI fixture
+`stdcheck` as `user` with `/tmp` as its preopen (`INIT:WASI:SPAWN:PASS`),
+and the fixture passes every step (`WASI:STDCHECK:PASS`). The lines are the kernel's console, which mirrors every program's
 trace line (`user/src/trace.rs`), in the order the kernel wrote them.
 """
 
@@ -24,6 +27,8 @@ SERVICES = ("messengerd", "keyd", "confd", "accountsd", "logd")
 #: subscriptions to the central broker stand (stage WA2c).
 MILESTONES = {
     "LOGD:CENTRAL:READY": "logd's central subscriptions never stood",
+    "INIT:WASI:SPAWN:PASS": "init did not start the WASI fixture",
+    "WASI:STDCHECK:PASS": "the WASI fixture did not pass",
 }
 
 RE_READY = re.compile(r"^INIT:READY name=([a-z0-9_-]+) ticks=(\d+)$")
@@ -48,6 +53,12 @@ STOPS = (
     # missing milestone; `logd`'s `CENTRAL:RETRY` alone is a retry, not a
     # failure.
     re.compile(r"map_page_in 0x[0-9a-f]+ failed"),
+    # The WASI fixture's failed step, a spawn init could not make, or a
+    # preopen the kernel could not open for it (stage WA4a).
+    re.compile(r"WASI:STDCHECK:FAIL:"),
+    re.compile(r"^INIT:WASI:SPAWN:FAIL"),
+    re.compile(r"PROC:WASI:FAIL:"),
+    re.compile(r"wasm: the program did not compile: "),
 )
 
 

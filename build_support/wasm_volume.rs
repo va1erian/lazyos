@@ -18,10 +18,11 @@ use crate::os_layout;
 use crate::usb_ramdisk::{self, Settings, Written};
 
 /// The programs on the volume: each `<name>.wasm` of the programs' build
-/// directory, at its place in `/system/bin`. Beside the services, the two
+/// directory, at its place in `/system/bin`. Beside the services, the
 /// tools their boot checks start: `init`'s launch-cap self-test needs
-/// `messengerctl` installed, and `confd` starts `confctl` once.
-pub const PROGRAMS: [(&str, &str); 8] = [
+/// `messengerctl` installed, `confd` starts `confctl` once, and `init`'s
+/// WASI self-test starts `stdcheck`.
+pub const PROGRAMS: [(&str, &str); 9] = [
     ("init", fhs::bin::INIT),
     ("messengerd", fhs::bin::MESSENGERD),
     ("logd", fhs::bin::LOGD),
@@ -30,6 +31,10 @@ pub const PROGRAMS: [(&str, &str); 8] = [
     ("accountsd", fhs::bin::ACCOUNTSD),
     ("messengerctl", fhs::bin::MESSENGERCTL),
     ("confctl", fhs::bin::CONFCTL),
+    // The first `std` program (WA4a): a WASI fixture `init` starts as
+    // `user` (`tools/wasm/fixtures`, copied beside the others by
+    // `programs.py`).
+    ("stdcheck", fhs::bin::STDCHECK),
 ];
 
 /// What the page's volume adds (stage WA3): the compositor and the demo

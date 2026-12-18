@@ -131,6 +131,9 @@ mod stop;
 mod stop_order;
 #[path = "init/supervise.rs"]
 mod supervise;
+#[cfg(target_arch = "wasm32")]
+#[path = "init/wasi.rs"]
+mod wasi;
 
 use alloc::format;
 use alloc::vec::Vec;
@@ -221,6 +224,8 @@ fn run() -> messenger::Result<()> {
         selftest_shell_supervision();
         sys::write_str(sessions::selftest());
         stop_order::selftest_stop_order();
+        #[cfg(target_arch = "wasm32")]
+        wasi::selftest_wasi();
     }
     start_ready(&mut services, &mut broker);
     // One receive buffer for the whole life of the supervisor: the user bump

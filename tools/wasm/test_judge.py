@@ -88,6 +88,22 @@ class JudgeTest(unittest.TestCase):
         text = boot().replace("LOGD:CENTRAL:READY", "echo LOGD:CENTRAL:READY")
         self.assertTrue(judge(text)[1])
 
+    def test_the_wasi_fixture_must_pass(self):
+        for milestone in ("INIT:WASI:SPAWN:PASS", "WASI:STDCHECK:PASS"):
+            text = boot().replace(f"{milestone} feeds=2\n", "")
+            problems = judge(text)[1]
+            self.assertTrue(any(milestone in p for p in problems), problems)
+
+    def test_a_failed_wasi_step_or_spawn_fails(self):
+        for line in (
+            "WASI:STDCHECK:FAIL:files create Permission denied",
+            "INIT:WASI:SPAWN:FAIL errno=-2 stdcheck was refused",
+            "PROC:WASI:FAIL:task=9 preopen not opened errno=44 path=/tmp",
+            "wasm: the program did not compile: CompileError",
+        ):
+            problems = judge(boot(line))[1]
+            self.assertTrue(any("stopped" in p for p in problems), (line, problems))
+
     def test_the_run_must_end_by_seeing_everything(self):
         self.assertTrue(judge(boot(end=None))[1])
         self.assertTrue(judge(boot(end="WASM:BOOT:END:timeout:threads=6:peak=7"))[1])

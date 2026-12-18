@@ -85,6 +85,9 @@ jobs:
             . -> target/wasm-programs
             . -> target/wasm-boot
             . -> target/wasm-page
+      # The WASI fixtures' `std` (stage WA4a, tools/wasm/fixtures): the
+      # prebuilt standard library of the wasm32 row's `linux` triple.
+      - run: rustup target add wasm32-wasip1-threads
       - run: python tools/test/test_protocol.py
       - run: python tools/wasm/test_programs.py
       - run: python tools/wasm/test_judge.py
@@ -92,10 +95,12 @@ jobs:
       - run: node --test tools/wasm/host/turn.test.mjs
       - run: node --test tools/wasm/host/timer.test.mjs
       - run: node --test tools/wasm/host/sync.test.mjs
+      - run: node --test tools/wasm/host/program.test.mjs
       - run: node --test tools/wasm/host/enter.test.mjs
       - run: node --test tools/wasm/web/page.test.mjs
       - run: node --test tools/wasm/web/ring.test.mjs
       - run: cargo test -p wasmprog
+      - run: cargo test -p wasiabi
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py
       - run: python tools/wasm/boot.py

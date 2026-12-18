@@ -25,7 +25,8 @@ pub struct Target {
     /// The native programs' Rust triple (`user/`, the `lazyos-sys` personality).
     pub native: &'static str,
     /// The Rust triple of `std` programs run through the Linux personality
-    /// (xui apps, LazyRAD, ports); `None` where that personality is not built.
+    /// (xui apps, LazyRAD, ports; on WebAssembly the WASI personality, stage
+    /// WA4a); `None` where that personality is not built.
     pub linux: Option<&'static str>,
     /// zig's spelling of the same target, for C and C++ (`zig cc -target`).
     pub zig: Option<&'static str>,
@@ -82,7 +83,7 @@ pub const TARGETS: &[Target] = &[
         name: "wasm32",
         kernel: "wasm32-unknown-unknown",
         native: "wasm32-unknown-unknown",
-        linux: None,
+        linux: Some("wasm32-wasip1-threads"),
         zig: Some("wasm32-wasi"),
         qemu: None,
         c_flags: &[],

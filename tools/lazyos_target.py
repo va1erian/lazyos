@@ -29,7 +29,8 @@ class Target:
     kernel: str
     #: The native programs' Rust triple (`user/`).
     native: str
-    #: The Rust triple of `std` programs run through the Linux personality.
+    #: The Rust triple of `std` programs run through the Linux personality
+    #: (WASI on WebAssembly).
     linux: str | None
     #: zig's spelling of the same target, for C and C++.
     zig: str | None
@@ -82,7 +83,8 @@ TARGETS = (
         name="wasm32",
         kernel="wasm32-unknown-unknown",
         native="wasm32-unknown-unknown",
-        linux=None,
+        # The `std` personality on WebAssembly is WASI (stage WA4a).
+        linux="wasm32-wasip1-threads",
         zig="wasm32-wasi",
         qemu=None,
         c_flags=(),

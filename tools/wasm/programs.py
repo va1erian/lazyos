@@ -13,6 +13,14 @@ After the build, Node reads every module's imports and exports and the run
 fails if one imports or lacks anything else. The services the WA2 boot
 starts are checked by name, so a build that stopped making one fails too.
 
+The `std` programs of the boot (stage WA4a) are WASI fixtures
+(`tools/wasm/fixtures`, a workspace of its own), built for the row's
+`linux` triple (`wasm32-wasip1-threads`) and copied beside the native
+modules. A WASI module imports its memory (`env.memory`) and only WASI
+functions (`wasi_snapshot_preview1.*`, `wasi.thread-spawn`), besides the
+native gate; the kernel's loader checks each function's name and type
+(`libs/wasmprog`, `libs/wasiabi`).
+
 Usage
 -----
     python tools/wasm/programs.py                 # build every program + check
@@ -25,6 +33,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +48,17 @@ from run import check_node, find_node  # noqa: E402
 TARGET = lazyos_target.find("wasm32").native
 TARGET_DIR = ROOT / "target" / "wasm-programs"
 OUT = TARGET_DIR / TARGET / "debug"
+#: The WASI fixtures: their triple, workspace and build.
+STD_TARGET = lazyos_target.find("wasm32").linux
+FIXTURES = ROOT / "tools" / "wasm" / "fixtures"
+FIXTURES_DIR = ROOT / "target" / "wasm-fixtures"
+FIXTURES_OUT = FIXTURES_DIR / STD_TARGET / "release"
+#: The fixtures the boot runs (`build_support/wasm_volume.rs`).
+STD_PROGRAMS = ("stdcheck",)
+#: The modules a WASI module may import functions from.
+WASI_MODULES = ("wasi_snapshot_preview1",)
+WASI_THREADS = {"module": "wasi", "name": "thread-spawn", "kind": "function"}
+WASI_MEMORY = {"module": "env", "name": "memory", "kind": "memory"}
 #: The services the WA2 boot starts (docs/arch-abstraction-plan.md 5.5).
 SERVICES = ("init", "messengerd", "logd", "confd", "keyd", "accountsd")
 #: What a program module may import, and must export.
@@ -67,13 +87,40 @@ def build() -> None:
     ]
     print("building:", " ".join(command), flush=True)
     subprocess.run(command, cwd=ROOT, env=env, check=True)
+    build_fixtures(env)
+
+
+def build_fixtures(env: dict[str, str]) -> None:
+    """The WASI fixtures, copied beside the native modules."""
+    command = [
+        "cargo", "build", "--release", "--target", STD_TARGET,
+        "--manifest-path", str(FIXTURES / "Cargo.toml"), "--target-dir", str(FIXTURES_DIR),
+    ]
+    print("building:", " ".join(command), flush=True)
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    for name in STD_PROGRAMS:
+        shutil.copyfile(FIXTURES_OUT / f"{name}.wasm", OUT / f"{name}.wasm")
+
+
+def wasi_import_ok(entry: dict) -> bool:
+    """Whether one import is one a WASI program may have."""
+    if entry == WASI_MEMORY or entry == WASI_THREADS or entry in IMPORTS:
+        return True
+    return entry["kind"] == "function" and entry["module"] in WASI_MODULES
 
 
 def problems_of(module: dict) -> list[str]:
     """What is wrong with one module's imports and exports."""
     name = Path(module["path"]).stem
     found = []
-    if module["imports"] != IMPORTS:
+    if name in STD_PROGRAMS:
+        imports = module["imports"]
+        if WASI_MEMORY not in imports:
+            found.append(f"{name}: a WASI program that does not import env.memory")
+        for entry in imports:
+            if not wasi_import_ok(entry):
+                found.append(f"{name}: imports {entry}, not a WASI function")
+    elif module["imports"] != IMPORTS:
         found.append(f"{name}: imports {module['imports']}, not only lazyos.syscall")
     exports = {entry["name"]: entry["kind"] for entry in module["exports"]}
     for export, kind in EXPORTS.items():
@@ -85,7 +132,8 @@ def problems_of(module: dict) -> list[str]:
 def check(node: str) -> int:
     modules = sorted(OUT.glob("*.wasm"))
     names = {path.stem for path in modules}
-    problems = [f"{service}: not built" for service in SERVICES if service not in names]
+    wanted = SERVICES + STD_PROGRAMS
+    problems = [f"{program}: not built" for program in wanted if program not in names]
     if modules:
         listed = subprocess.run(
             [node, "-e", LISTER, *map(str, modules)],
