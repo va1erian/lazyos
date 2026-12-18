@@ -298,6 +298,13 @@ pub fn bounds_for_test() -> (i32, i32) {
     crate::arch::irq::without(|| *BOUNDS.lock())
 }
 
+/// Put back a state [`state`] copied, `moved` flag included: a case that
+/// moved the pointer leaves it as it found it.
+#[cfg(lazyos_tests)]
+pub fn restore_state_for_test(saved: MouseState) {
+    crate::arch::irq::without(|| *STATE.lock() = saved)
+}
+
 /// A copy of the current mouse state (for the display grant's initial pointer
 /// seed and diagnostics).
 pub fn state() -> MouseState {

@@ -338,11 +338,14 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
 /// clamps a pixel past the screen.
 pub fn place_publishes_absolute() -> Result<(), String> {
     // Framebuffer pixels are the bounds' own (origin 0) but where the case
-    // sets an inset; the boot's origin is put back on every path.
+    // sets an inset; the boot's origin and the pointer (where it is, and
+    // whether a move waits for the kernel mux) are put back on every path.
+    let saved = mouse::state();
     mouse::set_origin(0, 0);
     let result = place_at_origin();
     let logical = crate::display::logical();
     mouse::set_origin(logical.x as i32, logical.y as i32);
+    mouse::restore_state_for_test(saved);
     result
 }
 
