@@ -90,6 +90,13 @@ pub fn fills_on_demand(_space: AddressSpace) -> bool {
     true
 }
 
+/// Whether [`grow_private`] charges the quota itself: never here, `sbrk`
+/// charges the heap's growth and refunds a shrink.
+#[inline(always)]
+pub fn charges_private_growth(_space: AddressSpace) -> bool {
+    false
+}
+
 /// Whether [`flush`] drops only the space it names.
 pub const FLUSH_NAMES_SPACE: bool = false;
 

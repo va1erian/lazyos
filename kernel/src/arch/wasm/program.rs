@@ -44,6 +44,11 @@ const TRAPPED: u64 = 128 + 4;
 /// Run the program of the current task on this Worker, the Worker its slot
 /// was started for, holding the CPU at the task's fresh user context.
 pub(super) fn start(slot: usize) -> ! {
+    // In no call. The mask opens now, as user mode's does, before anything
+    // is held on this stack: a tick due is taken here, and the compile
+    // below (up to 32 MiB, in the host) runs with interrupts on.
+    super::trap::syscall::set_current(0);
+    super::irq::enable();
     // The scheduler activated the task's space before it handed over.
     let space = super::aspace::loaded();
     // A fork child or a thread finds no program to start: the space has
@@ -74,10 +79,6 @@ pub(super) fn start(slot: usize) -> ! {
         end(REFUSED);
     }
     super::threads::set_program(slot, space);
-    super::trap::syscall::set_current(0);
-    // A program runs with the mask open, as user mode does on a CPU (a tick
-    // due now is taken first).
-    super::irq::enable();
     let ran = host::start_program();
     super::irq::disable();
     if slot_flag(slot).load(Ordering::SeqCst) {
@@ -102,6 +103,8 @@ pub(super) fn start(slot: usize) -> ! {
 /// End the current task's process, killed with `status` (`128 + signal`),
 /// as a fault in user mode does on x86-64; never returns.
 fn end(status: u64) -> ! {
+    // Into the kernel's exit path with the mask closed, as a syscall's.
+    super::irq::disable();
     crate::task::signal::terminate_current(status);
     crate::task::exit_cpu()
 }
@@ -120,6 +123,9 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
     let Some(slot) = super::threads::home() else {
         panic!("a syscall on a Worker that runs no task");
     };
+    // Machine stack for the kernel's deepest path, before anything is
+    // touched: an overflow here is the program's trap (`probe.rs`).
+    super::probe::reserve();
     let flag = slot_flag(slot);
     // Clear at every entry (a program's start clears it, a call clears it
     // on its way out): set means a call never came back, its exception
@@ -154,9 +160,12 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
             RESUME => break back.ret(),
             pc if pc == RESUME - 1 => {
                 // A restart: the same call again, its words as the kernel
-                // left them.
+                // left them. The mask opens between the two as a CPU's
+                // does on its way back to user mode (a due tick is taken).
                 ctx = back;
                 ctx.set_pc(RESUME);
+                super::irq::enable();
+                super::irq::disable();
             }
             _ => {
                 crate::trace::fail!(

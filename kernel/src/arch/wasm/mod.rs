@@ -18,6 +18,7 @@ pub mod fpu;
 mod gates;
 pub mod irq;
 pub mod layout;
+mod probe;
 mod program;
 pub mod psabi;
 pub mod smp;

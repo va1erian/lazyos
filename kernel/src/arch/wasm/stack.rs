@@ -4,7 +4,7 @@
 //! put there and go on. There is no guard page to take, so:
 //!
 //! - a canary word sits at the bottom of every task's stack, written when
-//!   its first context starts ([`arm`]); a call that went deeper than the
+//!   the stack is made ([`arm`]); a call that went deeper than the
 //!   stack wrote over it, and the next check finds it changed;
 //! - the stack pointer is checked against the stack, a [`GUARD`] of
 //!   headroom kept.
@@ -33,16 +33,17 @@ fn bottom_of(top: u64) -> u64 {
     top.saturating_sub(KSTACK_SIZE as u64)
 }
 
-/// Write the canary of the task stack topping at `top`, before its first
-/// context runs on it.
+/// Write the canary of the task stack topping at `top`, as the stack is
+/// made (`task::kstack`, through `exec::arm_stack`).
 pub(super) fn arm(top: u64) {
     if top == 0 {
         return;
     }
     let bottom = bottom_of(top);
-    // SAFETY: `top` is a live task's kernel stack (`task::kstack_top`),
-    // `KSTACK_SIZE` bytes of the kernel's memory, 16-aligned; its lowest
-    // word is the backend's (`exec::STACK_RESERVED`), used by nothing else.
+    // SAFETY: `top` tops a kernel stack just made (`KernelStack::new`, or
+    // the suite's own buffer of that size): `KSTACK_SIZE` bytes of the
+    // kernel's memory, 16-aligned; its lowest word is the backend's
+    // (`exec::STACK_RESERVED`), used by nothing else.
     unsafe { core::ptr::write_volatile(bottom as *mut u64, canary(bottom)) };
 }
 

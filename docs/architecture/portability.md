@@ -1652,7 +1652,11 @@ modules, each on a memory of its own, and each announces itself ready
   memory itself (`memory.grow`) gets no more from `sbrk`, whose break
   would run over its bytes. The loader charges the initial pages and the
   module's bytes to the uid against the space, refunded when the space is
-  freed; `sbrk` charges its growth. The usermem calls that reach another
+  freed. A program's memory never shrinks, so its growth is charged as a
+  high-water mark, in whole 64 KiB pages, by the backend's `grow_private`
+  (`aspace::charges_private_growth`): `sbrk` then neither charges a
+  growth nor refunds a shrink, and `sbrk(+n); sbrk(-n)` keeps `n` charged
+  (`wasm_program_sbrk_charges_high_water`). The usermem calls that reach another
   task's memory refuse a program space for now; the copies keep
   `access_range`'s errno (`ENOMEM` stays `ENOMEM`).
 - **The loader.** `image::load_module` reads at most 32 MiB of a module
@@ -1674,7 +1678,8 @@ modules, each on a memory of its own, and each announces itself ready
   `Handoff.ramdisk`, and the kernel mounts it as it mounts a disk.
 - **Kernel stack overflow.** There is no guard page on WebAssembly, so
   a canary word sits at the bottom of every task's kernel stack, written
-  as its first context starts (`exec::STACK_RESERVED` keeps it out of
+  as the stack is made (`exec::arm_stack`, from `KernelStack::new`;
+  `exec::STACK_RESERVED` keeps it out of
   `kstack::high_water`); every hand-over, tick and interrupt window
   checks it, and the gate also checks the stack pointer (4 KiB of
   headroom) on its way in and out (`stack.rs`). An overflow stops the
@@ -1693,14 +1698,16 @@ modules, each on a memory of its own, and each announces itself ready
   the debug information in its paths and lines. All 64 programs of `user/`
   are byte for byte the same.
 
-The suite on WebAssembly: 780 pass, 0 fail, 1062 skipped, 23,062 tasks
-on at most 13 Workers (the seven new cases: the loader on a
+The suite on WebAssembly: 782 pass, 0 fail, 1062 skipped, 23,625 tasks
+on at most 13 Workers (the nine new cases: the loader on a
 good module and on every truncation and byte flip, with its quota charge
 and refund, a program space's isolation, a 4096-round space soak, the
 stack guard and its canary, and `wasm_program_spawn_exit_soak`: 200
 rounds of a program that returns, one that calls `exit` and one that
 traps, each spawned and reaped, slots, kernel stacks and quota back where
-they started). The boot: the five
+they started; a program whose `sbrk` shrinks keeps its high-water
+charge; and a sweep of a program's recursion depth across the engine's
+stack limit, a call into the kernel at the bottom). The boot: the five
 services ready by tick 17, seven tasks on at most eight Workers, in about
 a second of Node time after the build.
 
@@ -1716,10 +1723,15 @@ Left for a later stage:
    `fork` and threads (refused as above, after the creating call
    succeeded: an errno at the call is left).
 4. A program that never calls the kernel holds the one CPU: no tick
-   reaches it until the deadline timer (2). Its native stack is the
-   kernel's too: a program that recurses until nearly out and then calls
-   the kernel can overflow the kernel mid-call, which stops the kernel.
-   A program's own `memory.grow` is not charged to the quota. Each
+   reaches it until the deadline timer (2). Its machine stack is the
+   kernel's too: the gate first spends 2048 frames of it (`probe.rs`) so
+   that a program that recursed until nearly out traps as its own fault
+   before the kernel runs (`wasm_program_deep_call_soak`, which stops the
+   kernel without the probe). The reserve is sized, not proven: a kernel
+   path deeper than it could still overflow mid-call and stop the kernel.
+   A program's own `memory.grow` is not charged to the quota (it only
+   stops its `sbrk`); charging the declared maximum at load would cost
+   every program 1 GiB. Each
    program that ends by `exit` still costs a Worker end and start (the
    `dead` path); spares hide the start, not the churn.
 5. The gate's restart path has no case of its own (no program in the

@@ -107,8 +107,6 @@ fn run(target: usize, next: u64) {
         retire(target);
     }
     slot_word(&HOSTED, target).store(true, Ordering::SeqCst);
-    // Its first context: nothing ran on its stack yet.
-    super::stack::arm(crate::task::kstack_top(target));
     let generation = slot_word(&GENERATION, target).load(Ordering::SeqCst);
     slot_word(&TURN, target).store(frame, Ordering::SeqCst);
     host::start_thread(target, frame, generation);

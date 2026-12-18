@@ -294,12 +294,17 @@ fn sys_sbrk(increment: u64) -> u64 {
     if new_break > current && !mem::vma::find_range(table, current, new_break).is_empty() {
         return u64::MAX;
     }
+    // A WebAssembly program's memory never shrinks: its backend charges
+    // the high-water mark as it grows, and nothing comes back on a shrink.
+    let charged_here = !crate::arch::aspace::charges_private_growth(table);
     if new_break > current {
         // Per-uid user-memory quota (issue #103): charge the growth before the
         // VMA exists; a refusal returns the unchanged break like any other
         // size failure.
-        let delta = new_break - current;
-        if quota::charge_for_slot(task::current(), Resource::UserMemory, delta).is_err() {
+        let delta = if charged_here { new_break - current } else { 0 };
+        if delta > 0
+            && quota::charge_for_slot(task::current(), Resource::UserMemory, delta).is_err()
+        {
             return u64::MAX;
         }
         // Where a program's memory is not filled on demand (WebAssembly),
@@ -319,7 +324,9 @@ fn sys_sbrk(increment: u64) -> u64 {
         let delta = current - new_break;
         mem::vma::remove(table, new_break, current);
         mem::unmap_range(table, new_break, current);
-        quota::release_for_slot(task::current(), Resource::UserMemory, delta);
+        if charged_here {
+            quota::release_for_slot(task::current(), Resource::UserMemory, delta);
+        }
     }
     task::set_heap_break(new_break);
     current

@@ -146,8 +146,35 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
     if !is_here(space) {
         return false;
     }
+    // A program's memory never shrinks, so what it is charged is its
+    // high-water mark: the bytes it grows by, in whole 64 KiB pages,
+    // charged before the host grows it (`sbrk` charges nothing here,
+    // `charges_private_growth`).
+    let have = host::user_bytes();
+    let want = end.checked_next_multiple_of(WASM_PAGE).unwrap_or(u64::MAX);
+    let delta = want.saturating_sub(have);
+    let slot = crate::task::current();
+    if delta > 0
+        && crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, delta).is_err()
+    {
+        return false;
+    }
     // Always asked of the host: it refuses a program that grew its memory
     // itself (those bytes are the program's, and a break moved over them
     // would hand them out twice).
-    host::user_grow(end)
+    let grown = host::user_grow(end);
+    if !grown && delta > 0 {
+        crate::quota::release_for_slot(slot, crate::quota::Resource::UserMemory, delta);
+    }
+    grown
+}
+
+/// A WebAssembly memory page.
+const WASM_PAGE: u64 = 64 << 10;
+
+/// Whether growing `space`'s memory charges the quota itself
+/// ([`grow`]): a program's memory does, its high-water mark; `sbrk` then
+/// neither charges its growth nor refunds a shrink.
+pub fn charges_growth(space: AddressSpace) -> bool {
+    is_program(space)
 }

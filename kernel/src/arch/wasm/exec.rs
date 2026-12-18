@@ -23,6 +23,12 @@ pub const HOST_THREADS: bool = false;
 /// Bytes at the bottom of a kernel stack the backend keeps for itself: the
 /// overflow canary (`stack.rs`).
 pub const STACK_RESERVED: u64 = super::stack::CANARY_BYTES;
+
+/// Prepare a new kernel stack topping at `top` (`KSTACK_SIZE` bytes, from
+/// `task::kstack`): write its overflow canary before anything runs on it.
+pub fn arm_stack(top: u64) {
+    super::stack::arm(top);
+}
 /// Bytes a saved frame takes at the top of a fresh kernel stack.
 pub const FRAME_BYTES: u64 = 256;
 

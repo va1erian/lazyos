@@ -9,11 +9,21 @@
 
 use alloc::format;
 
+use super::wasm_modules::{self, EXIT, SBRK};
 use super::wasm_program::MODULE;
 use super::*;
-use crate::task;
+use crate::ipc::credentials::{self, Cred};
+use crate::quota::{self, Resource};
+use crate::task::{self, TaskState};
 
-pub const CASES: &[(&str, Test)] = &[("wasm_program_spawn_exit_soak", spawn_exit_soak)];
+pub const CASES: &[(&str, Test)] = &[
+    ("wasm_program_spawn_exit_soak", spawn_exit_soak),
+    (
+        "wasm_program_sbrk_charges_high_water",
+        sbrk_charges_high_water,
+    ),
+    ("wasm_program_deep_call_soak", deep_call_soak),
+];
 
 /// Rounds of the soak; each runs the three programs once.
 const ROUNDS: usize = 200;
@@ -61,10 +71,14 @@ fn run(round: usize, module: &[u8]) -> Result<u64, String> {
     Err(format!("round {round}: program {child} never ended"))
 }
 
-fn spawn_exit_soak() -> Result<(), String> {
-    // The suite's task is the programs' parent.
+/// The suite's task, made the programs' parent.
+fn parent() {
     task::register_kernel();
     task::harness::switch_current(task::KERNEL_TASK);
+}
+
+fn spawn_exit_soak() -> Result<(), String> {
+    parent();
     let uid = crate::ipc::credentials::of(task::current()).uid;
     let memory = || crate::quota::usage(uid, crate::quota::Resource::UserMemory);
     let (exits, traps) = (exiting(), trapping());
@@ -94,4 +108,79 @@ fn spawn_exit_soak() -> Result<(), String> {
         "the uid's program memory charge leaked"
     );
     Ok(())
+}
+
+/// A uid of the suite's own, so its quota shows only these programs.
+const UID: u32 = 0x5a5b;
+const MIB: i64 = 1 << 20;
+
+/// A program's memory never shrinks, so `sbrk` charges its high-water
+/// mark: a program that grew its break by 1 MiB and gave it back still
+/// holds that 1 MiB of quota until its space is freed (a refund on the
+/// shrink would leave the memory uncharged).
+fn sbrk_charges_high_water() -> Result<(), String> {
+    parent();
+    let module = wasm_modules::calls(&[(SBRK, MIB), (SBRK, -MIB), (EXIT, 0)]);
+    let memory = || quota::usage(UID, Resource::UserMemory);
+    let before = memory();
+    let child = task::spawn_child("wasmbrk", &module[..]).map_err(String::from)?;
+    // Its own uid, before it first runs: its `sbrk` charges that uid.
+    credentials::set(child, Cred::new(UID, UID, 0, 0, 0));
+    let mut done = false;
+    for _ in 0..2_000 {
+        if task::harness::state(child) == Some(TaskState::Done) {
+            done = true;
+            break;
+        }
+        task::wait_sleep(task::ticks() + 1);
+    }
+    check!(done, "the program never ended");
+    let held = memory() - before;
+    let status = task::reap_child_slot(child);
+    check!(status == Some(0), "the program ended with {status:?}");
+    check!(
+        held >= MIB as u64,
+        "after the shrink the uid holds {held} bytes"
+    );
+    check!(
+        memory() == before,
+        "freeing the space left {} bytes charged",
+        memory() - before
+    );
+    Ok(())
+}
+
+/// A program recurses ever deeper and calls the kernel at the bottom. A
+/// coarse sweep finds where the engine's stack runs out; a fine one then
+/// walks the last stretch below it a few frames at a time, so some run
+/// makes its call with almost no stack left, where only the gate's
+/// reserve (`arch/wasm/probe.rs`) keeps the overflow out of the kernel.
+/// Each run returns or traps as the program's own fault; none may stop
+/// the kernel inside a call (which ends the suite).
+fn deep_call_soak() -> Result<(), String> {
+    const COARSE: u32 = 1_000;
+    const FINE: u32 = 4;
+    const MAX: u32 = 600_000;
+    parent();
+    let mut limit = COARSE;
+    while deep_call(limit)? {
+        limit += COARSE;
+        check!(limit <= MAX, "the sweep never reached the stack's limit");
+    }
+    let mut depth = limit - 2 * COARSE;
+    while depth <= limit {
+        deep_call(depth)?;
+        depth += FINE;
+    }
+    crate::trace::test!("wasm_program_deep_call_soak:INFO:limit_near={limit}");
+    Ok(())
+}
+
+/// Run the deep caller at `depth`: whether it returned (false: it trapped).
+fn deep_call(depth: u32) -> Result<bool, String> {
+    match run(depth as usize, &wasm_modules::deep_call(depth))? {
+        0 => Ok(true),
+        TRAPPED => Ok(false),
+        other => Err(format!("depth {depth}: status {other}")),
+    }
 }

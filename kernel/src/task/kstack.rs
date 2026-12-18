@@ -61,6 +61,8 @@ impl KernelStack {
             return None;
         }
         let stack = KernelStack { slot, base };
+        // Before anything runs on it (wasm's overflow canary).
+        crate::arch::exec::arm_stack(stack.top());
         TOPS[slot].store(stack.top(), Ordering::Release);
         Some(stack)
     }
