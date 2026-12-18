@@ -340,13 +340,13 @@ pub fn place_publishes_absolute() -> Result<(), String> {
     let owner = consumer()?;
     let (width, height) = mouse::bounds_for_test();
     let (x, y) = ((width - 1) * 3 / 5, (height - 1) / 4);
-    mouse::place(0, 0);
+    place(0, 0);
     drain_all(owner, 16)?;
-    mouse::place(x, y);
+    place(x, y);
     let moved = drain_all(owner, 16)?;
-    mouse::place(x, y);
+    place(x, y);
     let still = drain_all(owner, 16)?;
-    mouse::place(width + 50, -3);
+    place(width + 50, -3);
     let clamped = drain_all(owner, 16)?;
     let state = mouse::state();
     bus::reset();
@@ -379,6 +379,12 @@ pub fn place_publishes_absolute() -> Result<(), String> {
         state.y
     );
     Ok(())
+}
+
+/// Place the pointer as the page's ring does: in interrupt context, where
+/// `mouse::place` takes the locks the IRQ12 handler takes.
+fn place(x: i32, y: i32) {
+    crate::arch::irq::without(|| mouse::place(x, y));
 }
 
 /// What `inputd` makes of an `ABS_MOTION` coordinate

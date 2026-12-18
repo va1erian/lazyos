@@ -401,24 +401,31 @@ fn loss_releases_keys() -> Result<(), String> {
 
 fn lying_head_is_bounded() -> Result<(), String> {
     let consumer = fresh_input()?;
-    // Slots of no key, so what the lie exposes delivers nothing.
-    feed(consumer, &alloc::vec![key(0); input::SLOTS])?;
+    // Slots of a key, so a drain that read them would show.
+    feed(consumer, &vec![key(0x1e); input::SLOTS])?;
+    feed(consumer, &[key(0x9e)])?;
     let (_, _, losses) = input::counts_for_test();
-    let takes: Vec<usize> = irq::without(|| {
+    let (ahead, behind) = irq::without(|| {
         input::bump_head_for_test(3 * input::SLOTS as u32);
-        (0..4).map(|_| input::drain()).collect()
+        let ahead = [input::drain(), input::drain()];
+        // A head behind the tail reads as billions waiting.
+        input::bump_head_for_test(u32::MAX);
+        (ahead, input::drain())
     });
     let (_, _, after) = input::counts_for_test();
     let pending = input::pending();
+    let mut out = Vec::new();
+    bus::drain(consumer, task::KERNEL_TASK, usize::MAX, &mut out).map_err(|e| format!("{e:?}"))?;
     finish();
-    // At most a ring a drain, a loss while the head is more than a ring
-    // ahead (twice), until the tail meets the head.
+    // Nothing read, a loss each, the tail at the head at once.
     check!(
-        takes == [input::SLOTS, input::SLOTS, input::SLOTS, 0],
-        "drains took {takes:?}"
+        ahead == [0, 0] && behind == 0,
+        "drains took {ahead:?} then {behind}"
     );
     check!(after == losses + 2, "losses went {losses} -> {after}");
     check!(!pending, "records still pending");
+    let keys = shape(&out, &[kind::KEY]);
+    check!(keys.is_empty(), "the lie delivered {} keys", keys.len());
     Ok(())
 }
 

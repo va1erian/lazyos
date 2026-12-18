@@ -21,10 +21,12 @@
 //!
 //! **Trust.** The ring is the page's, written by code outside the kernel:
 //! every index is reduced modulo its size, a head that claims more than the
-//! ring holds is taken as an overflow, and a record of an unknown port is
-//! counted and dropped. A lost record (the page found the ring full, or
-//! the head ran past) may be a key release, so every held key is let go,
-//! as the PS/2 path does after its FIFO overflowed.
+//! ring holds (or less than nothing) is a loss whose slots are not read,
+//! and a record of an unknown port or too wide a byte is counted and
+//! dropped. A lost record (the page found the ring full, or the head is
+//! not to be believed) may be a key release, so every held key is let go,
+//! as the PS/2 path does after its FIFO overflowed; the page lets the
+//! mouse buttons go itself, by sending them again.
 //!
 //! One consumer: drained only by the Worker holding the CPU (one at a time
 //! until WA2d's parallel Workers, which must serialise it).
@@ -96,15 +98,16 @@ pub fn sleep(ns: u64) {
 /// window). Returns the records taken.
 pub fn drain() -> usize {
     let tail = RING.tail.load(Ordering::Relaxed);
-    let mut head = RING.head.load(Ordering::Acquire);
+    let head = RING.head.load(Ordering::Acquire);
     let mut lost = RING.lost.swap(0, Ordering::AcqRel) != 0;
-    // A head more than a ring ahead was not written by a page that waits
-    // for room: what lies past one ring's worth is gone.
-    if head.wrapping_sub(tail) as usize > SLOTS {
+    let mut count = head.wrapping_sub(tail) as usize;
+    // A head more than a ring ahead (or behind the tail) was not written by
+    // a page that waits for room: the slots hold nothing that can be
+    // trusted as input, so none is read and the tail meets the head.
+    if count > SLOTS {
         lost = true;
-        head = tail.wrapping_add(SLOTS as u32);
+        count = 0;
     }
-    let count = head.wrapping_sub(tail) as usize;
     for step in 0..count {
         let at = tail.wrapping_add(step as u32) as usize % SLOTS;
         deliver(RING.slots[at].load(Ordering::Relaxed));
@@ -113,17 +116,31 @@ pub fn drain() -> usize {
     RING.tail.store(head, Ordering::Release);
     TAKEN.fetch_add(count as u64, Ordering::Relaxed);
     if lost {
-        LOSSES.fetch_add(1, Ordering::Relaxed);
-        crate::input::keyboard::release_all_after_loss();
-        // Delivered only where the mask opened, so no lock the trace path
-        // takes is held on this CPU (as the i8042's handler outside a window).
-        crate::trace::line!(
-            tracefmt::Channel::Dev,
-            "WEB:INPUT:DROP losses={}",
-            LOSSES.load(Ordering::Relaxed)
-        );
+        lose();
     }
     count
+}
+
+/// Records were lost: whatever release they carried will never come, so
+/// every held key goes, and the loss is told (a page that keeps losing is
+/// a few lines and a count, not a flood).
+fn lose() {
+    /// Drops in a burst are a few lines and a count.
+    static BUDGET: tracefmt::Budget = tracefmt::Budget::new(10, 1000);
+    let losses = LOSSES.fetch_add(1, Ordering::Relaxed) + 1;
+    crate::input::keyboard::release_all_after_loss();
+    // Called where the mask opened, so no lock the trace path takes is
+    // held on this CPU (as the i8042's handler outside a window).
+    match BUDGET.charge(crate::task::ticks()) {
+        tracefmt::Charge::Deny => {}
+        tracefmt::Charge::AllowAfter(n) => {
+            crate::trace::line!(tracefmt::Channel::Dev, "WEB:INPUT:DROP:SUPPRESSED n={n}");
+            crate::trace::line!(tracefmt::Channel::Dev, "WEB:INPUT:DROP losses={losses}");
+        }
+        tracefmt::Charge::Allow => {
+            crate::trace::line!(tracefmt::Channel::Dev, "WEB:INPUT:DROP losses={losses}");
+        }
+    }
 }
 
 /// Hand one record to its port's decoder.
