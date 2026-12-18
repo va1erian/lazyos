@@ -78,6 +78,11 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
     function replace(worker) {
       if (ended.has(worker)) return;
       ended.add(worker);
+      // A taken program's Worker whose `_start` returned after its task
+      // was reaped leaves its wait and reports `left`: it must not be
+      // handed a task.
+      const at = idle.indexOf(worker);
+      if (at >= 0) idle.splice(at, 1);
       worker.terminate();
       start({ role: "spare" });
     }
@@ -132,7 +137,9 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
         // Unordered news: a retired Worker, or a spare that came up. The
         // boot Worker is never retired.
         if (message.role === "boot") done({ op: "trap", error: "the boot Worker left" });
-        else if (message.op === "left" || message.op === "ready") idle.push(worker);
+        else if (message.op === "left" || message.op === "ready") {
+          if (!ended.has(worker)) idle.push(worker);
+        }
         else {
           // `dead`: a program's frames lie under its wait, so it was not
           // unwound (`kernel.mjs`) and is never reused. A spare takes its

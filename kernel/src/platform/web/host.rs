@@ -59,6 +59,9 @@ extern "C" {
     /// waiting on the word at `bell` when it says to wait for one.
     #[link_name = "start_timer"]
     fn host_start_timer(stack_top: u32, bell: *const u32);
+    /// Stop this Worker for good, never returning: the host ends it.
+    #[link_name = "stop_worker"]
+    fn host_stop_worker();
     /// The bytes of the boot volume the host holds for this run (0: none).
     #[link_name = "ramdisk_len"]
     fn host_ramdisk_len() -> u32;
@@ -178,6 +181,15 @@ pub fn self_task() -> Option<(usize, u32)> {
     // SAFETY: as `now_ns`.
     let word = unsafe { host_self_task() };
     (word != u64::MAX).then_some(((word & 0xffff_ffff) as usize, (word >> 32) as u32))
+}
+
+/// Stop this Worker for good (a program's Worker whose task was reaped
+/// while it ran its code); the host ends it.
+pub fn stop_worker() -> ! {
+    // SAFETY: the import blocks this Worker for good and touches no
+    // memory; nothing on this stack is used again.
+    unsafe { host_stop_worker() };
+    unreachable!("the host returned from stop_worker")
 }
 
 /// Start the deadline timer's Worker (see the import).

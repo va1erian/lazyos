@@ -114,6 +114,11 @@ const imports = {
       post({ op: "end", slot: slot >>> 0, kill: kill !== 0 });
     },
     self_task: () => me,
+    stop_worker() {
+      // Unordered: this Worker does not hold the CPU. Never unwound.
+      parentPort.postMessage({ op: "dead", role, slot: Number(me & 0xffffffffn) });
+      for (;;) Atomics.wait(idle, 0, 0);
+    },
     start_timer(top, bell) {
       post({ op: "timer", top: top >>> 0, bell: bell >>> 0 });
     },

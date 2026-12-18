@@ -20,7 +20,8 @@
 //! Worker before it touches anything global. A program picked again before
 //! it noticed is let go on in its code instead ([`resume_in_code`]). One
 //! taken and then killed never comes back: the host ends its Worker when
-//! its slot is reaped ([`forget`]).
+//! its slot is reaped ([`forget`]), and one that reaches the gate before
+//! the host has ended it stops there.
 //!
 //! A program whose space holds buffer copies is not taken: its copies are
 //! exact only because it leaves the CPU inside the kernel
@@ -108,13 +109,19 @@ pub(super) fn from_user(slot: usize, generation: u32) {
             Ordering::SeqCst,
             Ordering::SeqCst,
         );
-        if taken.is_ok() || super::threads::retired_since(slot, generation) {
-            // The frame `take` parked it at (a retired Worker never
-            // returns from the wait). Nothing on this path may panic or
-            // take a lock: this Worker does not hold the CPU.
+        if taken.is_ok() {
+            // The frame `take` parked it at (a Worker retired meanwhile
+            // never returns from the wait). Nothing on this path may panic
+            // or take a lock: this Worker does not hold the CPU.
             let frame = user_frame(crate::task::kstack_top(slot));
             super::threads::park_taken(slot, frame as u32, generation);
             return;
+        }
+        if super::threads::retired_since(slot, generation) {
+            // Taken, then reaped before it noticed: the host ends this
+            // Worker (`forget` told it to); it must never be handed a task
+            // first, as a Worker that left its wait would be.
+            host::stop_worker();
         }
         // The timer is between its swap and its mark: a few instructions.
         core::hint::spin_loop();
@@ -199,8 +206,13 @@ pub extern "C" fn wasm_preempt() -> u64 {
     }
     WAITING.store(false, Ordering::SeqCst);
     let wait = super::time::until_overdue(GRACE_NS);
-    if wait > 0 || !super::timer::tick_open() {
-        return wait.max(1);
+    if wait > 0 {
+        return wait;
+    }
+    // A tick held, or a program that may not be taken: no tick runs, so
+    // the next look is a period away, never at once (that would poll).
+    if !super::timer::tick_open() {
+        return super::time::PERIOD_NS;
     }
     if USER
         .compare_exchange(user, 0, Ordering::SeqCst, Ordering::SeqCst)
@@ -209,20 +221,22 @@ pub extern "C" fn wasm_preempt() -> u64 {
         // It entered the kernel meanwhile, and takes the tick there.
         return 1;
     }
-    take(user);
+    if !take(user) {
+        return super::time::PERIOD_NS;
+    }
     super::time::until_overdue(GRACE_NS).max(1)
 }
 
 /// The timer holds the CPU, taken from the program `user` names: run the
-/// tick for it, or give the CPU straight back.
-fn take(user: u64) {
+/// tick for it (true), or give the CPU straight back (false).
+fn take(user: u64) -> bool {
     let slot = (user & 0xffff_ffff) as usize - 1;
     let generation = (user >> 32) as u32;
     super::irq::disable();
     if crate::ipc::shared::pins_to_gate(super::aspace::loaded()) {
         super::irq::reopen();
         USER.store(user, Ordering::SeqCst);
-        return;
+        return false;
     }
     TAKES.fetch_add(1, Ordering::Relaxed);
     state(slot).store(tag(generation, TAKEN), Ordering::SeqCst);
@@ -233,4 +247,5 @@ fn take(user: u64) {
     // gives it the CPU back (`threads::run`), here too if it picked it now.
     super::threads::set_parked(slot, base);
     super::threads::run(crate::task::current(), next);
+    true
 }
