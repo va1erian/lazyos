@@ -1,0 +1,310 @@
+//! One instruction at a time, for the wait routing of [`crate::waits`]:
+//! each instruction of a body or a constant expression is read and written
+//! out again, unchanged but for three kinds. A function index (`call`,
+//! `return_call`, `ref.func`) moves past the imports the routing adds, and
+//! `memory.atomic.wait32`, `wait64` and `notify` become a call of the
+//! routing's helper for that instruction and its offset.
+//!
+//! The decoder knows the immediates of every instruction a
+//! `wasm32-wasip1-threads` program can hold: the core set with sign
+//! extension, saturating truncation, bulk memory, reference types, tail
+//! calls, multiple results, atomics and fixed and relaxed SIMD. Anything
+//! else (exception handling, typed function references, GC, an unknown
+//! prefix) is refused rather than guessed at: a guess that took the wrong
+//! length could step over a wait, and a wait the routing missed holds the
+//! one CPU in the program's own code.
+
+use crate::reader::Reader;
+use alloc::vec::Vec;
+
+/// What a wait or notify instruction is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Atomic {
+    /// `memory.atomic.notify`: `[i32 addr, i32 count] -> [i32]`.
+    Notify,
+    /// `memory.atomic.wait32`: `[i32 addr, i32 expected, i64 timeout] -> [i32]`.
+    Wait32,
+    /// `memory.atomic.wait64`: `[i32 addr, i64 expected, i64 timeout] -> [i32]`.
+    Wait64,
+}
+
+impl Atomic {
+    /// Its sub-opcode after the `0xfe` prefix, and the alignment (log2)
+    /// the specification requires of it.
+    fn of(sub: u32) -> Option<(Atomic, u32)> {
+        match sub {
+            0x00 => Some((Atomic::Notify, 2)),
+            0x01 => Some((Atomic::Wait32, 2)),
+            0x02 => Some((Atomic::Wait64, 3)),
+            _ => None,
+        }
+    }
+}
+
+/// One wait site: the instruction and its static offset.
+pub type Site = (Atomic, u32);
+
+/// How indices move: function indices from `imported` on move up by
+/// `added`, and a site becomes a call of `helper(site)`.
+pub trait Map {
+    /// The new index of function `index`.
+    fn func(&self, index: u32) -> u32;
+    /// The helper function a site calls, or `None` while only counting.
+    fn helper(&mut self, site: Site) -> Option<u32>;
+}
+
+/// Where a read instruction leaves the block structure.
+#[derive(PartialEq, Eq)]
+pub enum Flow {
+    /// `block`, `loop`, `if`: one level deeper.
+    Open,
+    /// `end`: one level out.
+    End,
+    /// Anything else.
+    Other,
+}
+
+const MAX_LEB32: usize = 5;
+const MAX_LEB64: usize = 10;
+/// Value types a block, `select` or `ref.null` may name in one byte:
+/// `i32`, `i64`, `f32`, `f64`, `v128`, `funcref`, `externref`.
+const VALTYPES: [u8; 7] = [0x7f, 0x7e, 0x7d, 0x7c, 0x7b, 0x70, 0x6f];
+
+/// Copy `len` bytes from the reader to `out`.
+fn copy(code: &mut Reader<'_>, len: usize, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    out.extend_from_slice(code.take(len)?);
+    Ok(())
+}
+
+/// Copy one LEB128 number of at most `max` bytes, unread.
+fn copy_leb(code: &mut Reader<'_>, max: usize, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    for _ in 0..max {
+        let byte = code.byte()?;
+        out.push(byte);
+        if byte & 0x80 == 0 {
+            return Ok(());
+        }
+    }
+    Err("a number longer than its type allows")
+}
+
+/// Write `value` as unsigned LEB128.
+pub fn put_u32(mut value: u32, out: &mut Vec<u8>) {
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+/// Copy a `u32` immediate.
+fn copy_u32(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<u32, &'static str> {
+    let value = code.u32()?;
+    put_u32(value, out);
+    Ok(value)
+}
+
+/// A block type: empty, one value type, or a type index (a non-negative
+/// 33-bit signed number, whose one-byte forms are the value types).
+fn copy_block_type(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    let first = *code
+        .rest()
+        .first()
+        .ok_or("the code ends inside a block type")?;
+    if first == 0x40 || VALTYPES.contains(&first) {
+        return copy(code, 1, out);
+    }
+    if (0x40..0x80).contains(&first) {
+        return Err("a block of a type the routing does not know");
+    }
+    copy_leb(code, MAX_LEB32, out)
+}
+
+/// A memory argument: its alignment (with the memory-index flag) and
+/// offset; returns both, the offset as a 32-bit memory's.
+fn copy_memarg(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(u32, u32), &'static str> {
+    let align = copy_u32(code, out)?;
+    if align & 0x40 != 0 {
+        // Multiple memories: a WASI program has one.
+        if copy_u32(code, out)? != 0 {
+            return Err("an access to a memory the program does not have");
+        }
+    }
+    let offset = copy_u32(code, out)?;
+    Ok((align & !0x40, offset))
+}
+
+/// Read one instruction from `code`, writing it (rewritten where `map`
+/// says) to `out`. `sites` counts the waits and notifies seen.
+pub fn instruction(
+    code: &mut Reader<'_>,
+    out: &mut Vec<u8>,
+    map: &mut dyn Map,
+    sites: &mut u32,
+) -> Result<Flow, &'static str> {
+    let op = code.byte()?;
+    match op {
+        0xfe => return atomic(code, out, map, sites),
+        0xfc => {
+            out.push(op);
+            bulk(code, out)?;
+            return Ok(Flow::Other);
+        }
+        0xfd => {
+            out.push(op);
+            simd(code, out)?;
+            return Ok(Flow::Other);
+        }
+        _ => out.push(op),
+    }
+    match op {
+        0x02..=0x04 => {
+            copy_block_type(code, out)?;
+            return Ok(Flow::Open);
+        }
+        0x0b => return Ok(Flow::End),
+        0x00 | 0x01 | 0x05 | 0x0f | 0x1a | 0x1b | 0x45..=0xc4 | 0xd1 => {}
+        0x0c | 0x0d | 0x20..=0x26 => {
+            copy_u32(code, out)?;
+        }
+        0x0e => {
+            let targets = copy_u32(code, out)?;
+            for _ in 0..=targets {
+                copy_u32(code, out)?;
+            }
+        }
+        0x10 | 0x12 | 0xd2 => {
+            let index = code.u32()?;
+            put_u32(map.func(index), out);
+        }
+        0x11 | 0x13 => {
+            copy_u32(code, out)?;
+            copy_u32(code, out)?;
+        }
+        0x1c => {
+            let count = copy_u32(code, out)?;
+            for _ in 0..count {
+                let ty = code.byte()?;
+                if !VALTYPES.contains(&ty) {
+                    return Err("a select of a type the routing does not know");
+                }
+                out.push(ty);
+            }
+        }
+        0x28..=0x3e => {
+            copy_memarg(code, out)?;
+        }
+        0x3f | 0x40 => {
+            if copy_u32(code, out)? != 0 {
+                return Err("an access to a memory the program does not have");
+            }
+        }
+        0x41 => copy_leb(code, MAX_LEB32, out)?,
+        0x42 => copy_leb(code, MAX_LEB64, out)?,
+        0x43 => copy(code, 4, out)?,
+        0x44 => copy(code, 8, out)?,
+        0xd0 => {
+            // `funcref` or `externref`.
+            let heap = code.byte()?;
+            if !VALTYPES[5..].contains(&heap) {
+                return Err("a null reference of a type the routing does not know");
+            }
+            out.push(heap);
+        }
+        _ => return Err("an instruction the wait routing does not know"),
+    }
+    Ok(Flow::Other)
+}
+
+/// After `0xfe`: a wait or notify becomes a call of its helper; every
+/// other atomic instruction is copied.
+fn atomic(
+    code: &mut Reader<'_>,
+    out: &mut Vec<u8>,
+    map: &mut dyn Map,
+    sites: &mut u32,
+) -> Result<Flow, &'static str> {
+    let sub = code.u32()?;
+    if let Some((kind, natural)) = Atomic::of(sub) {
+        let mut scratch = Vec::new();
+        let (align, offset) = copy_memarg(code, &mut scratch)?;
+        if align != natural {
+            return Err("a wait or notify that is not naturally aligned");
+        }
+        *sites += 1;
+        match map.helper((kind, offset)) {
+            Some(helper) => {
+                out.push(0x10);
+                put_u32(helper, out);
+            }
+            None => {
+                out.push(0xfe);
+                put_u32(sub, out);
+                out.extend_from_slice(&scratch);
+            }
+        }
+        return Ok(Flow::Other);
+    }
+    out.push(0xfe);
+    put_u32(sub, out);
+    match sub {
+        // `atomic.fence`: one reserved zero byte.
+        0x03 => {
+            if code.byte()? != 0 {
+                return Err("an atomic fence with a nonzero flag");
+            }
+            out.push(0);
+        }
+        0x10..=0x4e => {
+            copy_memarg(code, out)?;
+        }
+        _ => return Err("an atomic instruction the wait routing does not know"),
+    }
+    Ok(Flow::Other)
+}
+
+/// After `0xfc`: saturating truncation, bulk memory and table instructions.
+fn bulk(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    let sub = copy_u32(code, out)?;
+    let immediates = match sub {
+        0..=7 => 0,
+        // `data.drop`, `memory.fill`, `elem.drop`, `table.grow`,
+        // `table.size`, `table.fill`.
+        9 | 11 | 13 | 15..=17 => 1,
+        // `memory.init`, `memory.copy`, `table.init`, `table.copy`.
+        8 | 10 | 12 | 14 => 2,
+        _ => return Err("a bulk instruction the wait routing does not know"),
+    };
+    for _ in 0..immediates {
+        copy_u32(code, out)?;
+    }
+    Ok(())
+}
+
+/// After `0xfd`: fixed-width SIMD (0 to 255) and relaxed SIMD (256 to
+/// 275), by the immediates each takes.
+fn simd(code: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    let sub = copy_u32(code, out)?;
+    match sub {
+        // Loads and stores, `load32_zero` and `load64_zero`.
+        0..=11 | 92 | 93 => {
+            copy_memarg(code, out)?;
+        }
+        // `v128.const`, `i8x16.shuffle`: sixteen bytes.
+        12 | 13 => copy(code, 16, out)?,
+        // Lane extracts and replaces: a lane byte.
+        21..=34 => copy(code, 1, out)?,
+        // Lane loads and stores: a memory argument and a lane byte.
+        84..=91 => {
+            copy_memarg(code, out)?;
+            copy(code, 1, out)?;
+        }
+        0..=275 => {}
+        _ => return Err("a SIMD instruction the wait routing does not know"),
+    }
+    Ok(())
+}

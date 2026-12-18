@@ -52,6 +52,7 @@ const NATIVE: wasmprog::Program = wasmprog::Program {
     kind: wasmprog::Kind::Native,
     min_pages: 17,
     max_pages: 16_384,
+    threads: false,
 };
 
 /// A fresh, empty space, or the case fails.

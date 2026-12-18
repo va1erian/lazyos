@@ -29,20 +29,31 @@
 //! of it, and it reads every length against the bytes that are there, so a
 //! hostile module is refused, never followed out of bounds.
 //!
-//! `no_std`, no allocation: the kernel links it on wasm32, the host tests
+//! A WASI program's `memory.atomic.wait` and `notify` instructions are
+//! then routed to the kernel ([`waits`], stage WA4b): the one part of the
+//! loader that reads the code, and the one that allocates (the rewritten
+//! module).
+//!
+//! `no_std` with `alloc`: the kernel links it on wasm32, the host tests
 //! run it everywhere (`cargo test -p wasmprog`).
 
 #![no_std]
 
+extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod code;
 mod imports;
 mod reader;
+mod sections;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_waits;
+#[cfg(test)]
 mod tests_wasi;
+pub mod waits;
 
 use reader::Reader;
 
@@ -76,6 +87,8 @@ pub struct Program {
     pub min_pages: u32,
     /// The memory's declared maximum, in pages.
     pub max_pages: u32,
+    /// Whether it exports `wasi_thread_start`, the entry of its threads.
+    pub threads: bool,
 }
 
 impl Program {
@@ -224,6 +237,7 @@ impl Seen<'_> {
             kind,
             min_pages,
             max_pages,
+            threads: self.thread_entry.is_some(),
         })
     }
 
