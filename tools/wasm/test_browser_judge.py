@@ -69,6 +69,8 @@ class LogTest(unittest.TestCase):
             "WASM:PAGE:EXCEPTION:Uncaught TypeError",
             "WASM:BROWSER:FAIL:Error: no line",
             "WASM:BROWSER:TIMEOUT:300",
+            "WEB:INPUT:DROP losses=1 total=1",
+            "[  12.5] WEB:INPUT:DROP losses=3 total=4",
         ]:
             with self.subTest(line=line):
                 self.assertTrue(any("fatal" in p for p in judge_log(log(line))))

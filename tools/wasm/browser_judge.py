@@ -55,10 +55,12 @@ WIDTH, HEIGHT = 1024, 768
 # The boot judge's stops (a panic, a program that trapped or did not
 # start, a refused map), and the page's and the driver's own: a run that
 # ended at all (the machine never ends on its own), a page error, a driver
-# that failed or timed out.
+# that failed or timed out, and input the kernel was told was lost (the page
+# gave up on its queue: `platform::web::input`'s `WEB:INPUT:DROP`).
 RE_FATAL = [
     *STOPS,
     re.compile(r"LazyOS PANIC"),
+    re.compile(r"WEB:INPUT:DROP"),
     re.compile(r"WASM:PAGE:(FAIL|EXCEPTION|END)"),
     re.compile(r"WASM:BROWSER:(FAIL|TIMEOUT)"),
 ]
