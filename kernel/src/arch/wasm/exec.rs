@@ -190,6 +190,13 @@ pub fn reaped(slot: usize) {
     super::threads::retire(slot);
 }
 
+/// A buffer copy is about to be placed in `space`, the caller's program's
+/// memory: wait until no thread of the program runs its code off the CPU
+/// (`preempt::settle`).
+pub fn settle_program(space: crate::mem::AddressSpace) {
+    super::preempt::settle(space);
+}
+
 /// Whether `slot` still has a Worker (or a program on one) held for it.
 #[cfg(lazyos_tests)]
 pub fn worker_held(slot: usize) -> bool {

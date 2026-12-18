@@ -7,7 +7,8 @@
 //! `lazyos.syscall`; a status of 0 is every check in the program held.
 //! Correctness: copies interleaved with the program's own growth, never
 //! overlapping it, the rest of a grown page reused; a copy a thread writes
-//! while the creator stays parked, and a peer's answer it reads; the
+//! while the creator stays parked, and a peer's answer it reads; a copy
+//! that waits for a thread the timer took in its code; the
 //! memory's maximum (the cap, a copy refused at it, an initial memory past
 //! it). Stress: a soak of grow, create and close with the buffers, copies,
 //! spares and memory charge flat after it.
@@ -27,6 +28,7 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_wasi_copy_at_the_end", at_the_end),
     ("wasm_wasi_copy_across_threads", across_threads),
     ("wasm_wasi_copy_memory_cap", memory_cap),
+    ("wasm_wasi_copy_waits_for_a_taken_thread", taken_thread),
     ("wasm_wasi_copy_soak", soak),
 ];
 
@@ -234,6 +236,55 @@ fn across_threads() -> Result<(), String> {
     task::reclaim_pending();
     let after = held();
     check!(after == before, "held {before:?}, then {after:?}");
+    Ok(())
+}
+
+/// Iterations of the thread's spin: far past a tick and the timer's grace,
+/// so the timer takes it in its code.
+const SPIN: i32 = 60_000_000;
+
+/// `_start` starts a thread and waits until it said it runs; the thread
+/// spins in its own code (taken by the timer, its Worker running on),
+/// then sets [`WORD`] and calls `sched_yield`. `_start`, given the CPU
+/// once the thread was taken, creates a buffer: the copy must wait until
+/// the thread is back in the kernel, so the word is set by then (40
+/// otherwise).
+fn taken_module() -> Vec<u8> {
+    let mut start = Asm::default();
+    start.spawn(
+        |a| {
+            a.i32(0);
+        },
+        1,
+    );
+    start.wait_for(STARTED, 0, |a| {
+        a.i32(1);
+    });
+    create(&mut start, 4096, VA_AT, H1_AT, 31);
+    start.load(WORD).i32(1).op(&[0x47]).exit_if(40); // i32.ne
+    start.i32(0).call(EXIT);
+    let mut thread = Asm::default();
+    thread.add(STARTED, |a| {
+        a.i32(1);
+    });
+    thread.notify(STARTED, 1);
+    thread.repeat(2, SPIN, |_| {});
+    thread.store_with(WORD, |a| {
+        a.i32(1);
+    });
+    thread.call(YIELD).op(&[0x1a]);
+    module(&start, &thread)
+}
+
+/// A copy is not placed while a thread of its program runs its code off
+/// the CPU (`arch::wasm::preempt::settle`): that thread could write the
+/// copy beside its pushes and pulls. The timer must have taken the thread.
+fn taken_thread() -> Result<(), String> {
+    parent();
+    let takes = crate::arch::preempt_takes();
+    ok_and_flat("taken thread", &taken_module())?;
+    let taken = crate::arch::preempt_takes() - takes;
+    check!(taken > 0, "the timer never took the spinning thread");
     Ok(())
 }
 

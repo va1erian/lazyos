@@ -307,6 +307,8 @@ pub(super) fn place(space: AddressSpace, len: u64) -> Option<u64> {
 /// WebAssembly page kept as a spare for the next copy. No heap break: the
 /// program's libc owns every byte below the end it grew to.
 fn place_at_end(space: AddressSpace, len: u64) -> Option<u64> {
+    // Only a WASI program grows its memory itself, and only it has threads.
+    crate::arch::exec::settle_program(space);
     let table = space.raw();
     if let Some(va) = REGISTRY.lock().copies.take_spare(table, len) {
         return Some(va);

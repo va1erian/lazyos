@@ -101,6 +101,7 @@ jobs:
       - run: node --test tools/wasm/host/program.test.mjs
       - run: node --test tools/wasm/host/enter.test.mjs
       - run: node --test tools/wasm/host/keys.test.mjs
+      - run: node --test tools/wasm/host/workers.test.mjs
       - run: node --test tools/wasm/web/page.test.mjs
       - run: node --test tools/wasm/web/ring.test.mjs
       - run: cargo test -p wasmprog

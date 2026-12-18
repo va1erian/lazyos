@@ -13,6 +13,29 @@
 
 import { spawn } from "./port.mjs";
 
+/**
+ * Put messages back in the kernel's order: `handle` gets each in the
+ * order of its `seq`, the number every Worker takes from the run's one
+ * counter while it holds the CPU (`kernel.mjs` `post`), however the
+ * Workers' ports deliver them; until `stopped()`. A thread's `share` is
+ * numbered by its creator in the spawn call, before the thread can be
+ * scheduled, so its `start` (numbered by whichever Worker schedules it)
+ * is handled after it even when it arrives first.
+ */
+export function inOrder(handle, stopped = () => false) {
+  const held = new Map();
+  let next = 0;
+  return (message) => {
+    held.set(message.seq, message);
+    while (held.has(next) && !stopped()) {
+      const ready = held.get(next);
+      held.delete(next);
+      next += 1;
+      handle(ready);
+    }
+  };
+}
+
 /** The kernel's memory, in 64 KiB pages: 1 GiB (`arch::wasm::layout`). */
 export const PAGES = 16384;
 
@@ -47,7 +70,6 @@ export function runKernel({
   const all = new Set();
   // Task Workers that left their wait, free for the next task.
   const idle = [];
-  const held = new Map();
   // The Worker that runs each slot's task.
   const bySlot = new Map();
   // A program and its memory each new thread's Worker runs (WA4b), by
@@ -55,7 +77,6 @@ export function runKernel({
   const shares = new Map();
   // Workers ended on purpose: one is replaced once.
   const ended = new WeakSet();
-  let next = 0;
   let over = false;
   let pending = "";
   let lastOutput = Date.now();
@@ -184,14 +205,9 @@ export function runKernel({
         }
         return;
       }
-      held.set(message.seq, message);
-      while (held.has(next) && !over) {
-        const ready = held.get(next);
-        held.delete(next);
-        next += 1;
-        handle(ready);
-      }
+      ordered(message);
     }
+    const ordered = inOrder(handle, () => over);
 
     start({ role: "boot" });
   });

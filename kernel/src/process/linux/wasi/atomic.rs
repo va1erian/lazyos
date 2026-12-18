@@ -94,7 +94,12 @@ fn wait(addr: u64, width: u64, expected: u64, timeout: i64) -> u64 {
         WakeReason::TimedOut => TIMED_OUT,
         // A signal ends the wait early: "woken" makes the program's loop
         // look at its word again, as after any wake (the kill of a dying
-        // task is taken at the gate's exit).
+        // task is taken at the gate's exit). It cannot make that loop
+        // spin: a signal interrupts a wait once, when it is sent
+        // (`signal::control::wake_blocked_thread`), and parking again looks
+        // at no pending signal (`futex_queue::wait` checks only a kill), so
+        // a signal left pending (a WASI program installs no handler; a
+        // default-ignored one stays) wakes the next wait no more.
         WakeReason::Woken | WakeReason::Interrupted => WOKEN,
     }
 }

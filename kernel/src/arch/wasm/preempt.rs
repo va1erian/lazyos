@@ -36,7 +36,10 @@
 //! A program whose task holds buffer copies is not taken: its copies are
 //! exact only because it leaves the CPU inside the kernel
 //! (`ipc::shared::copies`), and a taken one would go on writing them while
-//! others run; merging them belongs with parallel Workers (WA2d). Such a
+//! others run; merging them belongs with parallel Workers (WA2d). The
+//! copies are per memory, so no thread of the program is taken, and a copy
+//! waits ([`settle`]) for any thread taken before it to be back in the
+//! kernel or holding the CPU. Such a
 //! program that spins keeps the CPU until its next call. The timer then
 //! does not look again on a period: it waits on [`BELL`], which moves when
 //! a program next returns to its code (its next call), as it waits with no
@@ -151,6 +154,30 @@ pub(super) fn resume_in_code(slot: usize) -> bool {
     true
 }
 
+/// Before a buffer copy is placed in `space`, the memory of the caller's
+/// program (WA4b): give the CPU away until no thread of that program is
+/// taken and still running its own code. Such a thread's Worker cannot be
+/// paused (it writes the memory beside whoever holds the CPU), and the
+/// copy's bytes are exact only when every Worker on the memory is in the
+/// kernel or holds the CPU. Each turn hands the CPU on, which a taken
+/// thread needs to be given back (`resume_in_code`) or to wait in the
+/// kernel once it called; no timer is involved. A thread that spins
+/// without a call keeps the caller here until it calls, as it would hold
+/// the CPU once copies existed (the timer takes no thread of a program
+/// with copies).
+pub(super) fn settle(space: crate::mem::AddressSpace) {
+    while (0..MAX_TASKS).any(|slot| taken_in(slot, space)) {
+        crate::task::switch::yield_now();
+    }
+}
+
+/// Whether `slot` runs a thread of `space`'s program that the timer took
+/// and that has not noticed yet: its Worker runs its code off the CPU.
+fn taken_in(slot: usize, space: crate::mem::AddressSpace) -> bool {
+    STATE[slot].load(Ordering::SeqCst) & 0xffff_ffff == u64::from(TAKEN)
+        && super::threads::program_of(slot) == Some(space)
+}
+
 /// `slot` is reaped: whether its program was taken off the CPU in its own
 /// code, where its Worker still runs (the host ends it).
 pub(super) fn forget(slot: usize) -> bool {
@@ -194,7 +221,10 @@ pub(super) fn start_timer() {
 
 /// Whether the timer may not take the CPU from the program `user` names:
 /// it holds buffer copies, or the tick is held. Neither changes while the
-/// program runs its code (only kernel code changes them, and none runs).
+/// program runs its code: only kernel code changes them, and a copy is
+/// never placed in a memory one of whose threads runs its code off the CPU
+/// ([`settle`]), so no thread taken before its program's first copy is
+/// still running beside it.
 fn declines(user: u64) -> bool {
     // Its memory is every thread's of its program: their copies pin it.
     super::threads::program_of(slot_of(user)).is_none_or(crate::ipc::shared::pins_to_gate)
