@@ -31,7 +31,9 @@ STOPS = (
     re.compile(r"^wasm: the program did not instantiate: "),
     # The host's own note of a program trap: the kernel's line above is
     # rate-limited and can be masked.
-    re.compile(r"^wasm: trap: "),
+    # Unanchored: posted straight from the host, it can land after a
+    # partial kernel line.
+    re.compile(r"wasm: trap: "),
 )
 
 
@@ -52,7 +54,7 @@ def judge(text: str) -> tuple[dict[str, int], list[str]]:
         elif match := RE_LATE.match(line):
             if match.group(1) in SERVICES:
                 problems.append(f"{match.group(1)} never announced itself (INIT:READY:LATE)")
-        elif any(stop.match(line) for stop in STOPS):
+        elif any(stop.search(line) for stop in STOPS):
             problems.append(f"stopped: {line}")
     for service in SERVICES:
         if service not in ready:

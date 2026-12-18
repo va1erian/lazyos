@@ -116,7 +116,12 @@ pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, 
         panic!("a syscall on a Worker that runs no task");
     };
     let flag = slot_flag(slot);
-    flag.store(true, Ordering::SeqCst);
+    // Clear at every entry (a program's start clears it, a call clears it
+    // on its way out): set means a call never came back, its exception
+    // caught by the program, with the kernel stopped mid-call. Stop.
+    if flag.swap(true, Ordering::SeqCst) {
+        panic!("task {slot} re-entered the gate after a call that never returned");
+    }
     // Into the kernel with the mask closed, as x86-64's gate.
     super::irq::disable();
     let top = super::exec::kernel_stack();
