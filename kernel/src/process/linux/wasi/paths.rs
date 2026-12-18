@@ -147,6 +147,15 @@ fn open_flags(oflag: u64, fdflag: u64, base: u64) -> Result<u64, u16> {
     Ok(flags)
 }
 
+/// The mode of a file a WASI program creates. WASI has no modes, so a
+/// program cannot ask for one; it gets its owner's alone, the mode the apps
+/// ask for on the PC where they care (`atomicfile`'s writes, LazyAgent's
+/// conversations, the print spool; stage WA4b2): a WASI build of them
+/// keeps that privacy rather than falling back to the umask's 0644.
+const FILE_MODE: u64 = 0o600;
+/// The mode of a directory a WASI program creates: its owner's alone.
+const DIR_MODE: u16 = 0o700;
+
 /// `path_open(fd, dirflags, path, len, oflags, rights_base,
 /// rights_inheriting, fdflags, out)`, packed as `[fd | dirflags << 32,
 /// path | len << 32, oflags | fdflags << 32, rights_base,
@@ -161,7 +170,7 @@ pub(super) fn open(a: [u64; 6]) -> Ret {
     if named.dir {
         flags |= O_DIRECTORY;
     }
-    let fd = linux(lpath::open_named(&named.full, flags, 0o666))?;
+    let fd = linux(lpath::open_named(&named.full, flags, FILE_MODE))?;
     let Ok(number) = u32::try_from(fd) else {
         let _ = lfd::sys_close(fd);
         return Err(errno::MFILE);
@@ -181,7 +190,7 @@ pub(super) fn filestat_get(dirfd: u64, ptr: u64, len: u64, out: u64) -> Ret {
 /// `path_create_directory(fd, path, len)`.
 pub(super) fn create_directory(dirfd: u64, ptr: u64, len: u64) -> Ret {
     let full = named(dirfd, ptr, len)?.full;
-    crate::fs::abi_mkdir(Id::current(), &full, 0o777)
+    crate::fs::abi_mkdir(Id::current(), &full, DIR_MODE)
         .map(drop)
         .map_err(vfs)
 }
