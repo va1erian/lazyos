@@ -1,6 +1,6 @@
 [
   {"wait_for": "TERM:UP:PASS", "timeout": 300},
-  {"wait_for": "xuid: pointer from inputd", "timeout": 300},
+  {"wait_for": "XUID:POINTER:INPUTD", "timeout": 300},
   {"wait_for": "XUIAPP:COUNTER:PASS", "timeout": 300},
   {"at": 3.0, "mouse_move": [-1500, -1500]},
   {"at": 4.0, "mouse_move": [44, 704], "note": "taskbar: Start"},
@@ -17,7 +17,7 @@
   {"at": 0.5, "type": "nimda"},
   {"at": 0.5, "key": "ret", "until": "xuid: pointer back on the kernel stream", "timeout": 120},
   {"wait_for": "init: started inputd (pid", "timeout": 120},
-  {"wait_for": "xuid: pointer from inputd", "timeout": 120},
+  {"wait_for": "XUID:POINTER:INPUTD", "timeout": 120},
   {"at": 3.0, "shot": "01_after_restart"},
   {"at": 4.0, "mouse_move": [-1500, -1500]},
   {"at": 5.0, "mouse_move": [336, 704]},
