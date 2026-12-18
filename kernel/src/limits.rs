@@ -259,6 +259,7 @@ pub const WAITSETS_PER_TASK: usize = 64;
 /// browser reserves its whole maximum when the program starts. 256 MiB
 /// holds an app's heap and its surfaces' copies at 1440p several times
 /// over.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub const WASI_MEMORY_MAX: u64 = 256 * MIB;
 
 /// Items one wait set may hold ([`WAITSET_ITEMS`]).
