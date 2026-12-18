@@ -18,7 +18,7 @@ pub fn spawn_linux<I: Image + ?Sized>(
     elf: &I,
     argv0: &str,
 ) -> Result<usize, &'static str> {
-    spawn_linux_in(name, elf, &[argv0.as_bytes()], &[], None)
+    spawn_linux_in(name, elf, &[argv0.as_bytes()], &[], None, None)
 }
 
 /// Create a kernel-started Linux task with a full `argv` (BusyBox's `sh -c`,
@@ -28,7 +28,7 @@ pub fn spawn_linux_args<I: Image + ?Sized>(
     elf: &I,
     argv: &[&str],
 ) -> Result<usize, &'static str> {
-    spawn_linux_in(name, elf, &as_bytes(argv), &[], None)
+    spawn_linux_in(name, elf, &as_bytes(argv), &[], None, None)
 }
 
 /// Create a Linux task that is a child of the calling task, with `argv`.
@@ -43,7 +43,7 @@ pub fn spawn_linux_child<I: Image + ?Sized>(
     elf: &I,
     argv: &[&str],
 ) -> Result<usize, &'static str> {
-    spawn_linux_in(name, elf, &as_bytes(argv), &[], Some(current()))
+    spawn_linux_in(name, elf, &as_bytes(argv), &[], Some(current()), None)
 }
 
 /// [`spawn_linux_child`] with byte-string `argv` and an environment (`spawnv`):
@@ -55,7 +55,20 @@ pub fn spawn_linux_child_env<I: Image + ?Sized>(
     argv: &[&[u8]],
     envp: &[&[u8]],
 ) -> Result<usize, &'static str> {
-    spawn_linux_in(name, elf, argv, envp, Some(current()))
+    spawn_linux_in(name, elf, argv, envp, Some(current()), None)
+}
+
+/// [`spawn_linux_child_env`] for a WASI child given `preopens`, a block
+/// `process::preopens::valid` accepted: kept for the child before it can
+/// run, as its argument blocks are.
+pub fn spawn_linux_child_preopens<I: Image + ?Sized>(
+    name: &'static str,
+    elf: &I,
+    argv: &[&[u8]],
+    envp: &[&[u8]],
+    preopens: Vec<u8>,
+) -> Result<usize, &'static str> {
+    spawn_linux_in(name, elf, argv, envp, Some(current()), Some(preopens))
 }
 
 /// The bytes of each `&str` item.
@@ -72,6 +85,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
     argv: &[&[u8]],
     envp: &[&[u8]],
     parent: Option<usize>,
+    preopens: Option<Vec<u8>>,
 ) -> Result<usize, &'static str> {
     let aspace = mem::new_user_table().ok_or("out of memory")?;
     let guard = mem::UserTableGuard::new(aspace);
@@ -147,6 +161,9 @@ fn spawn_linux_in<I: Image + ?Sized>(
     // Before the task can run: it reads them in its first calls.
     #[cfg(target_arch = "wasm32")]
     user_process::set_task_blocks(index, &blocks.0, &blocks.1);
+    if let Some(block) = preopens {
+        user_process::preopens::set(index, block);
+    }
     super::runq::sync(&tasks, index);
     // A CPU with nothing to do may start it now (S8.3c).
     super::kick::place(&tasks, index);

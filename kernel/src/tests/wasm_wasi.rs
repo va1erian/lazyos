@@ -43,7 +43,7 @@ const ARGBUF: u32 = 4100;
 /// Each path in `PATHS`, by its offset there.
 const P_UP: (i32, i32) = (PATHS as i32, 6); // "../etc"
 const P_ABS: (i32, i32) = (PATHS as i32 + 6, 4); // "/etc"
-const P_CLIMB: (i32, i32) = (PATHS as i32 + 10, 9); // "a/../../x"
+const P_CLIMB: (i32, i32) = (PATHS as i32 + 10, 9); // "a/../../x": a walk, and no `a`
 const P_DIR: (i32, i32) = (PATHS as i32 + 19, 9); // "wasisuite"
 const P_FILE: (i32, i32) = (PATHS as i32 + 19, 11); // "wasisuite/f"
 const P_DOT: (i32, i32) = (PATHS as i32 + 30, 1); // "."
@@ -110,12 +110,12 @@ pub(super) fn run(
     envp: &[&[u8]],
     preopens: &[u8],
 ) -> Result<u64, String> {
-    let child = task::spawn_linux_child_env("wasisuite", bytes, argv, envp)
-        .map_err(|error| format!("spawn: {error}"))?;
-    // Before it runs: the suite's task holds the CPU until it sleeps.
-    if !preopens.is_empty() {
-        crate::process::preopens::set(child, preopens.to_vec());
+    let child = if preopens.is_empty() {
+        task::spawn_linux_child_env("wasisuite", bytes, argv, envp)
+    } else {
+        task::spawn_linux_child_preopens("wasisuite", bytes, argv, envp, preopens.to_vec())
     }
+    .map_err(|error| format!("spawn: {error}"))?;
     for _ in 0..4_000 {
         if let Some(status) = task::reap_child_slot(child) {
             return Ok(status);
@@ -343,7 +343,7 @@ fn contained() -> Vec<u8> {
             call("fd_prestat_get", &[I32(4), I32(o)], e::BADF),
             open(3, P_UP, 0, read, e::NOTCAPABLE),
             open(3, P_ABS, 0, read, e::NOTCAPABLE),
-            open(3, P_CLIMB, 0, read, e::NOTCAPABLE),
+            open(3, P_CLIMB, 0, read, e::NOENT),
             call(
                 "path_create_directory",
                 &[I32(3), I32(P_DIR.0), I32(P_DIR.1)],

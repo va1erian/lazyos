@@ -398,7 +398,11 @@ fn start(request: &Request, elf: &VfsFile, stamp: Stamp) -> Result<usize, u64> {
     let started = if request.linux {
         let argv: Vec<&[u8]> = entries(&request.argv).collect();
         let envp: Vec<&[u8]> = entries(&request.envp).collect();
-        task::spawn_linux_child_env(name, elf, &argv, &envp)
+        match &request.preopens {
+            // Kept before the child can run, as its argument blocks are.
+            Some(block) => task::spawn_linux_child_preopens(name, elf, &argv, &envp, block.clone()),
+            None => task::spawn_linux_child_env(name, elf, &argv, &envp),
+        }
     } else {
         task::spawn_child(name, elf)
     };
@@ -427,9 +431,6 @@ fn start(request: &Request, elf: &VfsFile, stamp: Stamp) -> Result<usize, u64> {
         argstore::forget(slot);
     } else {
         argstore::set(slot, request.argv.clone(), request.envp.clone());
-    }
-    if let Some(block) = &request.preopens {
-        super::preopens::set(slot, block.clone());
     }
     Ok(slot)
 }

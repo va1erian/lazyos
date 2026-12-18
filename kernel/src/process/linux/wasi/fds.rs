@@ -164,7 +164,11 @@ pub(super) fn renumber(from: u64, to: u64) -> Ret {
         return Ok(());
     }
     linux(lfd::sys_dup2(from, to))?;
-    linux(lfd::sys_close(from))?;
+    // `to` is `from`'s description now: the move is done, whatever the
+    // close of the old number says (it was open a moment ago, so it
+    // cannot be refused as unknown; a close error would leave a second
+    // name, never a half move).
     super::preopen::renumbered(from, to);
+    let _ = lfd::sys_close(from);
     Ok(())
 }

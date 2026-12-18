@@ -47,13 +47,28 @@ pub(super) fn open_pending() {
     }
 }
 
-/// The path preopen `fd` stands for.
+/// The path preopen `fd` stands for. A record whose descriptor no longer
+/// names that directory (closed or replaced through a native call, which
+/// this table does not see) is dropped and is no preopen.
 fn path_of(fd: u64) -> Result<String, u16> {
-    let table = OPENED.lock();
-    let mine = table.get(task::current()).and_then(Option::as_ref);
-    mine.and_then(|list| list.iter().find(|(open, _)| *open == fd))
-        .map(|(_, path)| path.clone())
-        .ok_or(errno::BADF)
+    let recorded = {
+        let table = OPENED.lock();
+        let mine = table.get(task::current()).and_then(Option::as_ref);
+        mine.and_then(|list| list.iter().find(|(open, _)| *open == fd))
+            .map(|(_, path)| path.clone())
+            .ok_or(errno::BADF)?
+    };
+    // Asked with the table unlocked: the descriptor table has a lock of
+    // its own.
+    if crate::process::linux::cwd::dir_path_of_fd(fd)
+        .ok()
+        .as_deref()
+        != Some(recorded.as_str())
+    {
+        closed(fd);
+        return Err(errno::BADF);
+    }
+    Ok(recorded)
 }
 
 /// `fd_prestat_get(fd, out)`.

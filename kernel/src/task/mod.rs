@@ -86,6 +86,7 @@ pub mod wait;
 pub(crate) use kstack::heap_keeps_reserve;
 #[cfg(lazyos_tests)]
 pub use linux_spawn::spawn_linux_child;
+pub use linux_spawn::spawn_linux_child_preopens;
 pub use linux_spawn::{spawn_linux, spawn_linux_args, spawn_linux_child_env};
 
 mod console;
