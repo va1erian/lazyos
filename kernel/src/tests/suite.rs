@@ -194,6 +194,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     #[cfg(target_arch = "wasm32")]
     wasm_preempt::CASES,
     #[cfg(target_arch = "wasm32")]
+    wasm_overrun::CASES,
+    #[cfg(target_arch = "wasm32")]
     wasm_page::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_wake::CASES,

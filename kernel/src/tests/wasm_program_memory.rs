@@ -7,6 +7,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::wasm_common::KILLED;
 use super::wasm_modules::{self, CLOCK, EXIT};
 use super::wasm_program::{fresh, release, MODULE, UID as LOADER_UID};
 use super::*;
@@ -31,7 +32,6 @@ const UID: u32 = 0x5a5c;
 const GROW_PAGES: u32 = 16;
 const GROWN: u64 = GROW_PAGES as u64 * 65536;
 /// A program the quota refused: killed by `SIGKILL`.
-const KILLED: u64 = 128 + 9;
 /// Rounds of the self-grow soak.
 const ROUNDS: usize = 50;
 

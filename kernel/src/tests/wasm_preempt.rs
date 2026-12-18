@@ -12,6 +12,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::wasm_common::{parent, reap, KILLED, TRAPPED};
 use super::wasm_modules::{module, sleb, CLOCK};
 use super::*;
 use crate::task::{self, signal, TaskState};
@@ -32,10 +33,6 @@ const SOAK_NAPS: u64 = 6;
 /// milliseconds (past a tick, so it is taken mid-spin), and about one.
 const SPIN: i64 = 40_000_000;
 const SHORT_SPIN: i64 = 1_000_000;
-/// How a killed program ends: `128 + SIGKILL`.
-const KILLED: u64 = 128 + 9;
-/// How a trapped program ends: `128 + SIGILL`.
-const TRAPPED: u64 = 128 + 4;
 /// Steps of the programs that spin, then end: some hundreds of
 /// milliseconds, so the timer takes them first.
 const LONG_SPIN: i64 = 300_000_000;
@@ -105,30 +102,6 @@ fn spin_then(spin: i64, trap: bool) -> Vec<u8> {
         body.push(0x00); // unreachable
     }
     module(&[1], &[body])
-}
-
-/// The suite's task, made the programs' parent.
-fn parent() {
-    task::register_kernel();
-    task::harness::switch_current(task::KERNEL_TASK);
-}
-
-/// Wait for `child` to end and reap it: its status, or `None` when the
-/// kernel reclaimed it first. The suite's programs are children of slot 0,
-/// which the reclaimer takes for "no parent": a program the scheduler's
-/// sweep ended (as a killed program taken off the CPU in its code is) may
-/// be reclaimed before the case reaps it. A real parent is never slot 0.
-fn reap(child: usize) -> Result<Option<u64>, String> {
-    for _ in 0..4_000 {
-        if let Some(status) = task::reap_child_slot(child) {
-            return Ok(Some(status));
-        }
-        if task::harness::state(child).is_none() {
-            return Ok(None);
-        }
-        task::wait_sleep(task::ticks() + 1);
-    }
-    Err(format!("program {child} never ended"))
 }
 
 /// Start the spinners, sleep `naps` ticks one at a time, then kill and

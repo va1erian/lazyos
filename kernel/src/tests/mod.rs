@@ -253,7 +253,11 @@ mod wallclock_suite;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 #[cfg(target_arch = "wasm32")]
+mod wasm_common;
+#[cfg(target_arch = "wasm32")]
 mod wasm_modules;
+#[cfg(target_arch = "wasm32")]
+mod wasm_overrun;
 #[cfg(target_arch = "wasm32")]
 mod wasm_page;
 #[cfg(target_arch = "wasm32")]

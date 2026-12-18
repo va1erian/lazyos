@@ -9,6 +9,7 @@
 
 use alloc::format;
 
+use super::wasm_common::{parent, TRAPPED};
 use super::wasm_modules::{self, EXIT, SBRK};
 use super::wasm_program::MODULE;
 use super::*;
@@ -30,7 +31,6 @@ const ROUNDS: usize = 200;
 /// The status `exit` gives (`syscall 0`'s first word).
 const EXIT_CODE: u64 = 7;
 /// A trapped program's status: killed by `SIGILL` (`arch/wasm/program.rs`).
-const TRAPPED: u64 = 128 + 4;
 
 /// `MODULE` up to its code section (its last 6 bytes), then `code`.
 fn with_code(code: &[u8]) -> Vec<u8> {
@@ -75,12 +75,6 @@ fn run(round: usize, module: &[u8]) -> Result<u64, String> {
         task::wait_sleep(task::ticks() + 1);
     }
     Err(format!("round {round}: program {child} never ended"))
-}
-
-/// The suite's task, made the programs' parent.
-fn parent() {
-    task::register_kernel();
-    task::harness::switch_current(task::KERNEL_TASK);
 }
 
 fn spawn_exit_soak() -> Result<(), String> {

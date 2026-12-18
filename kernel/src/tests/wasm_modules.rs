@@ -4,9 +4,13 @@
 
 use alloc::vec::Vec;
 
-/// Native syscall numbers the modules call (`syscalls.abi`).
+/// Native syscall numbers the modules call: the routing table's
+/// (`process::gate::table`, whose literal arms `lazyos-sys`'s
+/// `kernel_tables` test pins against `lazyos_sys::nr`); the suite's one
+/// copy.
 pub const EXIT: u64 = 0;
 pub const SBRK: u64 = 4;
+pub const MESSENGER: u64 = 5;
 pub const CLOCK: u64 = 8;
 
 /// `value` as unsigned LEB128.
@@ -71,21 +75,41 @@ fn call(nr: u64, a1: i64, out: &mut Vec<u8>) {
 /// (indices into: 0 the gate, 1 `() -> ()`, 2 `(i32) -> ()`) and the
 /// bodies `bodies` (code, without locals or `end`); `_start` is the first.
 pub(super) fn module(functions: &[u8], bodies: &[Vec<u8>]) -> Vec<u8> {
+    module_with(functions, bodies, false)
+}
+
+/// [`module`] as a WASI program that makes native calls (stage WA4a): the
+/// same gate import and code, its memory imported as `env.memory`, shared,
+/// 17 pages growing to 16384, which the host makes and the program grows
+/// itself as `wasm32-wasip1-threads` code does.
+pub(super) fn wasi_module(functions: &[u8], bodies: &[Vec<u8>]) -> Vec<u8> {
+    module_with(functions, bodies, true)
+}
+
+fn module_with(functions: &[u8], bodies: &[Vec<u8>], wasi: bool) -> Vec<u8> {
     let mut out = b"\0asm\x01\0\0\0".to_vec();
     let mut types = alloc::vec![3, 0x60, 7];
     types.extend_from_slice(&[0x7e; 7]);
     types.extend_from_slice(&[1, 0x7e, 0x60, 0, 0, 0x60, 1, 0x7f, 0]);
     section(1, &types, &mut out);
-    let mut imports = alloc::vec![1];
+    let mut imports = alloc::vec![if wasi { 2 } else { 1 }];
     name("lazyos", &mut imports);
     name("syscall", &mut imports);
     imports.extend_from_slice(&[0, 0]);
+    if wasi {
+        // A memory import takes no function index: the gate stays 0.
+        name("env", &mut imports);
+        name("memory", &mut imports);
+        imports.extend_from_slice(&[2, 0x03, 17, 0x80, 0x80, 0x01]);
+    }
     section(2, &imports, &mut out);
     let mut funcs = Vec::new();
     uleb(functions.len() as u64, &mut funcs);
     funcs.extend_from_slice(functions);
     section(3, &funcs, &mut out);
-    section(5, &[1, 1, 17, 0x80, 0x80, 0x01], &mut out);
+    if !wasi {
+        section(5, &[1, 1, 17, 0x80, 0x80, 0x01], &mut out);
+    }
     let mut exports = alloc::vec![2];
     name("memory", &mut exports);
     exports.extend_from_slice(&[2, 0]);
