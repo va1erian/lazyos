@@ -36,7 +36,7 @@ impl Marks {
 
     /// Entry `index` starts at `offset` of the section's body.
     pub(crate) fn note(&mut self, index: u32, offset: usize) {
-        if index % self.stride == 0 {
+        if index.is_multiple_of(self.stride) {
             if let Some(slot) = self.at.get_mut((index / self.stride) as usize) {
                 *slot = u32::try_from(offset).unwrap_or(u32::MAX);
             }
