@@ -187,13 +187,13 @@ pub fn charge_many(uid: u32, charges: &[(Resource, u64)]) -> Result<(), QuotaErr
 /// Charge `delta` of `resource` to `uid` past its limit: for memory a task
 /// already holds and cannot give back now (a WebAssembly program killed
 /// over its quota keeps its memory until it is reaped), so the ledger shows
-/// it and the uid's next charge is refused. Counted as a denial.
+/// it and the uid's next charge is refused. Not a second denial: the
+/// refused charge before it already counted one.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn charge_over(uid: u32, resource: Resource, delta: u64) {
     let mut quotas = QUOTAS.lock();
     let entry = entry_for(&mut quotas, uid);
     let index = resource.index();
-    entry.denials += 1;
     entry.usage[index] = entry.usage[index].saturating_add(delta);
     entry.peak[index] = entry.peak[index].max(entry.usage[index]);
     entry.charges += 1;

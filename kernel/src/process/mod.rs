@@ -273,7 +273,7 @@ fn sys_read_file(name_ptr: u64, buf_ptr: u64, buf_len: u64) -> u64 {
 /// The new range is recorded as a `Heap` VMA and populated on first touch
 /// (demand-zero), so a large `sbrk` costs no frames until the program uses
 /// them. The break only grows: `increment` is unsigned, so a negative step
-/// overflows and is refused like any size failure.
+/// is refused as an oversize request.
 fn sys_sbrk(increment: u64) -> u64 {
     let current = task::heap_break();
     if increment == 0 {
