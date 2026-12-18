@@ -7,10 +7,13 @@
 #[cfg(target_arch = "wasm32")]
 use super::irq_window_suite::spin_us;
 use super::*;
-use crate::latency::irqoff::{self, abi_of, WASI};
+#[cfg(target_arch = "wasm32")]
+use crate::latency::irqoff;
+use crate::latency::irqoff::{abi_of, WASI};
 
 pub const CASES: &[(&str, Test)] = &[
     ("irqoff_abi_tags", abi_tags),
+    #[cfg(target_arch = "wasm32")]
     ("irqoff_wasi_span_is_recorded_as_wasi", wasi_span),
 ];
 
@@ -48,29 +51,27 @@ fn abi_tags() -> Result<(), String> {
 /// reads as in a native call tagged WASI, and the worst span is kept for
 /// that function (the last slot for one past the tracked), not a native
 /// or Linux number's. Only WebAssembly has WASI calls.
+#[cfg(target_arch = "wasm32")]
 fn wasi_span() -> Result<(), String> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        irqoff::reset();
-        irqoff::enter_wasi(FAR_WASI);
-        let inside = irqoff::task_syscall(crate::task::current());
-        spin_us(300, || {});
-        irqoff::exit();
-        let inside = inside.map(|(native, nr, _)| abi_of(native, nr));
-        check!(
-            inside == Some(("wasi", FAR_WASI)),
-            "the task read as {inside:?} inside the call"
-        );
-        let (wasi, last) = (irqoff::max_wasi_us(FAR_WASI), irqoff::max_wasi_us(63));
-        check!(wasi >= 200, "the WASI span was kept as {wasi} us");
-        check!(last == wasi, "the last slot holds {last} us, not {wasi}");
-        let native = irqoff::max_native_us(WASI | FAR_WASI);
-        let linux = irqoff::max_linux_us(WASI | FAR_WASI);
-        check!(
-            native == 0 && linux == 0,
-            "the span spilled: native {native} us, Linux {linux} us"
-        );
-        irqoff::reset();
-    }
+    irqoff::reset();
+    irqoff::enter_wasi(FAR_WASI);
+    let inside = irqoff::task_syscall(crate::task::current());
+    spin_us(300, || {});
+    irqoff::exit();
+    let inside = inside.map(|(native, nr, _)| abi_of(native, nr));
+    check!(
+        inside == Some(("wasi", FAR_WASI)),
+        "the task read as {inside:?} inside the call"
+    );
+    let (wasi, last) = (irqoff::max_wasi_us(FAR_WASI), irqoff::max_wasi_us(63));
+    check!(wasi >= 200, "the WASI span was kept as {wasi} us");
+    check!(last == wasi, "the last slot holds {last} us, not {wasi}");
+    let native = irqoff::max_native_us(WASI | FAR_WASI);
+    let linux = irqoff::max_linux_us(WASI | FAR_WASI);
+    check!(
+        native == 0 && linux == 0,
+        "the span spilled: native {native} us, Linux {linux} us"
+    );
+    irqoff::reset();
     Ok(())
 }

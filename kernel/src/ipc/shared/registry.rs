@@ -200,6 +200,12 @@ pub(super) fn destroy_buffer(
     for mapping in &buffer.mappings {
         unmap_mapping(&mut registry.copies, mapping, buffer.size);
     }
+    // A copy keeps its buffer's frames in its record (`copies`): none may
+    // outlive the buffer, whose frames go with its last reference.
+    debug_assert!(
+        !registry.copies.has_copy_of(buffer.object_id),
+        "a buffer copy outlived its buffer"
+    );
     if with_refs {
         for _ in 0..buffer.refs {
             free_frames(&buffer.frames);

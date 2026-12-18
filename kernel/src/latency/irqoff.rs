@@ -377,7 +377,7 @@ pub fn max_wasi_us(nr: u64) -> u64 {
 
 /// Worst span of Linux syscall `nr` (the last slot for one past them),
 /// read from the Linux table whatever bits `nr` has, for the suite.
-#[cfg(lazyos_tests)]
+#[cfg(all(lazyos_tests, target_arch = "wasm32"))]
 pub fn max_linux_us(nr: u64) -> u64 {
     let slot = usize::try_from(nr).map_or(LINUX_SLOTS - 1, |nr| nr.min(LINUX_SLOTS - 1));
     to_us(MAX_LINUX[slot].load(Ordering::Relaxed))
