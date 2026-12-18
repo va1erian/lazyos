@@ -14,7 +14,6 @@
 //! The library alias of Linux opens (`libpath`) is not applied.
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
 use super::fds::filestat_of;
 use super::user::{path, put, put_u32};
@@ -39,9 +38,25 @@ fn vfs(error: crate::fs::vfs::FsError) -> u16 {
     super::lerr(fs_err(error))
 }
 
-/// The absolute path `raw` names under directory descriptor `dirfd`, or
-/// `NOTCAPABLE` when it would leave that directory.
-pub(super) fn resolve(dirfd: u64, raw: &str) -> Result<String, u16> {
+/// A path resolved under a directory descriptor: the absolute path, and
+/// whether it must name a directory (it ends in `/`, `.` or `..`, as
+/// POSIX reads a trailing slash).
+pub(super) struct Named {
+    pub(super) full: String,
+    pub(super) dir: bool,
+}
+
+/// Whether `full` names a directory (`NOENT` when it names nothing).
+fn is_dir(full: &str) -> Result<bool, u16> {
+    let attrs = stat::path_attrs(full).map_err(super::lerr)?;
+    Ok(attrs.mode & 0o170000 == 0o040000)
+}
+
+/// The path `raw` names under directory descriptor `dirfd`, or
+/// `NOTCAPABLE` when it would leave that directory. A `..` steps out of
+/// a directory only: `file/..` is `NOTDIR`, as a walk of the tree says,
+/// not a lexical fold. The result stays below `PATH_MAX`.
+pub(super) fn resolve(dirfd: u64, raw: &str) -> Result<Named, u16> {
     if raw.is_empty() {
         return Err(errno::NOENT);
     }
@@ -49,28 +64,42 @@ pub(super) fn resolve(dirfd: u64, raw: &str) -> Result<String, u16> {
         return Err(errno::NOTCAPABLE);
     }
     let base = cwd::dir_path_of_fd(dirfd).map_err(super::lerr)?;
-    let mut parts: Vec<&str> = Vec::new();
+    let mut full: String = base.trim_end_matches('/').into();
+    let mut depth = 0usize;
     for part in raw.split('/') {
         match part {
             "" | "." => {}
             ".." => {
-                parts.pop().ok_or(errno::NOTCAPABLE)?;
+                depth = depth.checked_sub(1).ok_or(errno::NOTCAPABLE)?;
+                if !is_dir(&full)? {
+                    return Err(errno::NOTDIR);
+                }
+                let cut = full.rfind('/').unwrap_or(0);
+                full.truncate(cut);
             }
-            name => parts.push(name),
+            name => {
+                if full.len() + 1 + name.len() >= cwd::PATH_MAX {
+                    return Err(errno::NAMETOOLONG);
+                }
+                full.push('/');
+                full.push_str(name);
+                depth += 1;
+            }
         }
-    }
-    let mut full: String = base.trim_end_matches('/').into();
-    for part in parts {
-        full = alloc::format!("{full}/{part}");
     }
     if full.is_empty() {
         full = String::from("/");
     }
-    Ok(full)
+    let last = raw.rsplit('/').next().unwrap_or("");
+    let dir = matches!(last, "" | "." | "..");
+    if dir && !is_dir(&full).unwrap_or(true) {
+        return Err(errno::NOTDIR);
+    }
+    Ok(Named { full, dir })
 }
 
 /// The path of `(dirfd, ptr, len)`, resolved.
-fn named(dirfd: u64, ptr: u64, len: u64) -> Result<String, u16> {
+fn named(dirfd: u64, ptr: u64, len: u64) -> Result<Named, u16> {
     resolve(dirfd, &path(ptr, len)?)
 }
 
@@ -79,6 +108,12 @@ fn named(dirfd: u64, ptr: u64, len: u64) -> Result<String, u16> {
 fn open_flags(oflag: u64, fdflag: u64, base: u64) -> Result<u64, u16> {
     if oflag & !u64::from(oflags::ALL) != 0 || fdflag & !u64::from(fdflags::ALL) != 0 {
         return Err(errno::INVAL);
+    }
+    // Synchronous writes are not offered (the volume is write-back and
+    // syncs at `fd_sync`): refused rather than dropped.
+    let sync = fdflags::DSYNC | fdflags::RSYNC | fdflags::SYNC;
+    if fdflag & u64::from(sync) != 0 {
+        return Err(errno::NOTSUP);
     }
     let read = base & rights::FD_READ != 0;
     let write = base & rights::FD_WRITE != 0;
@@ -121,9 +156,12 @@ pub(super) fn open(a: [u64; 6]) -> Ret {
     let (dirfd, _) = halves(a[0]);
     let (ptr, len) = halves(a[1]);
     let (oflag, fdflag) = halves(a[2]);
-    let flags = open_flags(oflag, fdflag, a[3])?;
-    let full = named(dirfd, ptr, len)?;
-    let fd = linux(lpath::open_named(&full, flags, 0o666))?;
+    let mut flags = open_flags(oflag, fdflag, a[3])?;
+    let named = named(dirfd, ptr, len)?;
+    if named.dir {
+        flags |= O_DIRECTORY;
+    }
+    let fd = linux(lpath::open_named(&named.full, flags, 0o666))?;
     let Ok(number) = u32::try_from(fd) else {
         let _ = lfd::sys_close(fd);
         return Err(errno::MFILE);
@@ -135,27 +173,36 @@ pub(super) fn open(a: [u64; 6]) -> Ret {
 
 /// `path_filestat_get(fd, flags, path, len, out)`.
 pub(super) fn filestat_get(dirfd: u64, ptr: u64, len: u64, out: u64) -> Ret {
-    let full = named(dirfd, ptr, len)?;
+    let full = named(dirfd, ptr, len)?.full;
     let attrs = stat::path_attrs(&full).map_err(super::lerr)?;
     put(out, &filestat_of(&attrs).to_bytes())
 }
 
 /// `path_create_directory(fd, path, len)`.
 pub(super) fn create_directory(dirfd: u64, ptr: u64, len: u64) -> Ret {
-    let full = named(dirfd, ptr, len)?;
+    let full = named(dirfd, ptr, len)?.full;
     crate::fs::abi_mkdir(Id::current(), &full, 0o777)
         .map(drop)
         .map_err(vfs)
 }
 
 /// `path_remove_directory` (`directory`) and `path_unlink_file`. The
-/// descriptor's own directory is not removed through it.
+/// descriptor's own directory is not removed through it; a directory is
+/// not removed by a name ending in `.` (`INVAL`, as Linux's `rmdir`), and
+/// a name ending in `/` unlinks nothing (`ISDIR` or `NOTDIR`).
 pub(super) fn remove(dirfd: u64, ptr: u64, len: u64, directory: bool) -> Ret {
     let raw = path(ptr, len)?;
-    let full = resolve(dirfd, &raw)?;
+    let Named { full, dir } = resolve(dirfd, &raw)?;
     let base = cwd::dir_path_of_fd(dirfd).map_err(super::lerr)?;
-    if full == base {
+    if full == base || (directory && cwd::names_dot(&raw)) {
         return Err(errno::INVAL);
+    }
+    if !directory && dir {
+        return Err(if is_dir(&full)? {
+            errno::ISDIR
+        } else {
+            errno::NOTDIR
+        });
     }
     let result = if directory {
         crate::fs::abi_rmdir(Id::current(), &full)
@@ -169,13 +216,18 @@ pub(super) fn remove(dirfd: u64, ptr: u64, len: u64, directory: bool) -> Ret {
 pub(super) fn rename(a: [u64; 6]) -> Ret {
     let from = named(a[0], a[1], a[2])?;
     let to = named(a[3], a[4], a[5])?;
-    crate::fs::abi_rename(Id::current(), &from, &to).map_err(vfs)
+    // A trailing `/` on either name says "a directory": the source must
+    // be one (`resolve` checked a name that exists).
+    if to.dir && !from.dir && !is_dir(&from.full)? {
+        return Err(errno::NOTDIR);
+    }
+    crate::fs::abi_rename(Id::current(), &from.full, &to.full).map_err(vfs)
 }
 
 /// `path_readlink(fd, path, len, ...)`: there are no links, so a path
 /// that names something names no link.
 pub(super) fn readlink(dirfd: u64, ptr: u64, len: u64) -> Ret {
-    let full = named(dirfd, ptr, len)?;
+    let full = named(dirfd, ptr, len)?.full;
     stat::path_attrs(&full).map_err(super::lerr)?;
     Err(errno::INVAL)
 }
