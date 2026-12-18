@@ -212,6 +212,14 @@ pub fn overruns() -> u64 {
     OVERRUNS.load(Ordering::Relaxed)
 }
 
+/// Whether the timer's stack was made and its canary is whole, for the
+/// suite (the timer checks it itself at every take, `take`).
+#[cfg(lazyos_tests)]
+pub fn timer_canary_intact() -> bool {
+    let top = TIMER_TOP.load(Ordering::Relaxed);
+    top != 0 && super::stack::intact_for_test(top)
+}
+
 /// Set the overrun limit to `periods` (the suite's cases, which put
 /// [`OVERRUN_PERIODS`] back); the timer reads it at its next step.
 #[cfg(lazyos_tests)]

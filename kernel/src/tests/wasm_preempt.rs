@@ -13,7 +13,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::wasm_common::{parent, reap, reap_status, KILLED, TRAPPED};
-use super::wasm_modules::{module, sleb, CLOCK};
+use super::wasm_modules::{module, sleb, wasi_module, CLOCK};
 use super::*;
 use crate::task::{self, signal, TaskState};
 
@@ -26,6 +26,7 @@ pub const CASES: &[(&str, Test)] = &[
         "wasm_preempt_uncompiled_program_refused",
         uncompiled_program_refused,
     ),
+    ("wasm_preempt_wasi_spinner_taken", wasi_spinner_taken),
 ];
 
 /// Ticks the suite's task sleeps, one at a time, while the programs spin.
@@ -289,4 +290,68 @@ fn uncompiled_program_refused() -> Result<(), String> {
         "the reap left the refused program's Worker held"
     );
     Ok(())
+}
+
+/// A WASI program spinning in its own code, with a preopen: the timer
+/// takes the CPU from it as from a native one (its memory is its own,
+/// shared, and it holds no copy), a kill ends it, the reap lets its
+/// Worker go, and its preopen record goes with it.
+fn wasi_spinner_taken() -> Result<(), String> {
+    parent();
+    super::wasm_wasi::with_tmp(|| {
+        let records = || {
+            (
+                crate::process::preopens::live_count(),
+                crate::process::linux::wasi::preopens_open(),
+            )
+        };
+        let before = records();
+        let takes = crate::arch::preempt_takes();
+        let spinner = wasi_module(&[1], &[alloc::vec![0x03, 0x40, 0x0c, 0x00, 0x0b]]);
+        let child = task::spawn_linux_child_preopens(
+            "wasmwspn",
+            &spinner[..],
+            &[b"spin"],
+            &[],
+            b"/tmp\0".to_vec(),
+        )
+        .map_err(String::from)?;
+        for _ in 0..SOAK_NAPS {
+            task::wait_sleep(task::ticks() + 1);
+        }
+        let alive = task::harness::state(child).is_some_and(|state| state != TaskState::Done);
+        signal::send_to_slot(
+            task::KERNEL_TASK,
+            child,
+            signal::SIGKILL,
+            signal::SigInfo::kernel(),
+        )
+        .map_err(|error| format!("kill {child}: {error:?}"))?;
+        let status = reap(child)?;
+        check!(alive, "the WASI spinner ended by itself");
+        check!(
+            status.is_none_or(|status| status == KILLED),
+            "the WASI spinner ended with {status:?}"
+        );
+        check!(
+            crate::arch::preempt_takes() > takes,
+            "the timer never took the CPU from the WASI spinner"
+        );
+        // The takes ran on the timer's own stack: its canary is whole.
+        check!(
+            crate::arch::preempt_timer_canary_intact(),
+            "the deadline timer's stack canary is gone or was never armed"
+        );
+        check!(
+            !crate::arch::exec::worker_held(child),
+            "the reap left the WASI spinner's Worker held"
+        );
+        task::reclaim_pending();
+        check!(
+            records() == before,
+            "the WASI spinner left its preopen: {before:?} became {:?}",
+            records()
+        );
+        Ok(())
+    })
 }

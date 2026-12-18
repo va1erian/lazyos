@@ -23,7 +23,8 @@ mod probe;
 #[cfg(lazyos_tests)]
 pub use preempt::{
     overruns as preempt_overruns, set_overrun_periods as preempt_set_overrun_periods,
-    steps as preempt_steps, takes as preempt_takes, OVERRUN_PERIODS as PREEMPT_OVERRUN_PERIODS,
+    steps as preempt_steps, takes as preempt_takes,
+    timer_canary_intact as preempt_timer_canary_intact, OVERRUN_PERIODS as PREEMPT_OVERRUN_PERIODS,
 };
 mod program;
 pub mod psabi;

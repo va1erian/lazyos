@@ -17,7 +17,18 @@ use wasiabi::{errno, filetype};
 /// each written out before the next, so the kernel holds one window's
 /// entries at a time whatever `len` the program gives. The suite's kernel
 /// looks a page at a time, so its listings take several looks.
-const WINDOW_MAX: usize = if cfg!(lazyos_tests) { 4096 } else { 1 << 20 };
+pub(crate) const WINDOW_MAX: usize = if cfg!(lazyos_tests) { 4096 } else { 1 << 20 };
+
+/// The most entry bytes one look held, for the suite to check the kernel
+/// never holds a whole listing (`wasm_wasi_readdir_many_windows`).
+#[cfg(lazyos_tests)]
+static HELD_MAX: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// The most entry bytes one look held since the last call, and reset.
+#[cfg(lazyos_tests)]
+pub(crate) fn held_max_for_test() -> usize {
+    HELD_MAX.swap(0, core::sync::atomic::Ordering::Relaxed)
+}
 /// A `linux_dirent64` record: the header's length, where the name starts,
 /// the shortest record and the alignment.
 const NAME_AT: usize = 19;
@@ -88,6 +99,8 @@ pub(super) fn readdir(fd: u64, buf: u64, len: u64, cookie: u64, out: u64) -> Ret
         // out to the program before the next look.
         let mut bytes = Vec::new();
         let used = entries(&mut bytes, &window, at, missing);
+        #[cfg(lazyos_tests)]
+        HELD_MAX.fetch_max(bytes.len(), core::sync::atomic::Ordering::Relaxed);
         if used == 0 {
             break;
         }

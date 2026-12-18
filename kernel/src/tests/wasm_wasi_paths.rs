@@ -241,7 +241,19 @@ fn readdir_many_windows() -> Result<(), String> {
             let name = format!("/tmp/d/f{n:03}");
             crate::fs::abi_create(Id::ROOT, &name, 0o644).map_err(fail)?;
         }
-        passed("many", run(&many(), &ARGS, &ENV, b"/tmp\0")?)
+        let _ = crate::process::linux::wasi::readdir_held_max();
+        passed("many", run(&many(), &ARGS, &ENV, b"/tmp\0")?)?;
+        // One window's entries at most (a WASI entry is up to a quarter
+        // longer than its record: 24 header bytes against 19 and the
+        // record's padding), never the whole listing.
+        let held = crate::process::linux::wasi::readdir_held_max();
+        let window = crate::process::linux::wasi::READDIR_WINDOW;
+        let bound = window + window / 4;
+        check!(
+            held <= bound && bound < MANY_BYTES as usize,
+            "one look held {held} entry bytes, past one window ({bound}) of {MANY_BYTES}"
+        );
+        Ok(())
     })
 }
 
