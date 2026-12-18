@@ -152,3 +152,12 @@ pub fn event(userdata: u64, error: u16, eventtype: u8, nbytes: u64) -> [u8; EVEN
     put_u64(&mut out, 16, nbytes);
     out
 }
+
+/// `eventrwflags`' `fd_readwrite_hangup`: the peer hung up.
+pub const EVENTRWFLAGS_HANGUP: u16 = 1 << 0;
+
+/// Mark an fd `event` as a hang-up (`eventrwflags` at byte 24).
+pub fn hangup(mut event: [u8; EVENT_BYTES]) -> [u8; EVENT_BYTES] {
+    put_u16(&mut event, 24, EVENTRWFLAGS_HANGUP);
+    event
+}

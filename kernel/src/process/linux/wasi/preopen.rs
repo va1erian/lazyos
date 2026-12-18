@@ -29,7 +29,7 @@ pub(super) fn open_pending() {
     }
     let mut opened = Vec::new();
     for path in crate::process::preopens::take(me) {
-        let fd = lpath::open_path(&path, O_DIRECTORY, 0);
+        let fd = lpath::open_named(&path, O_DIRECTORY, 0);
         match super::linux(fd) {
             Ok(fd) => opened.push((fd, path)),
             Err(code) => crate::trace::fail!(
@@ -38,6 +38,9 @@ pub(super) fn open_pending() {
                 "task={me} preopen not opened errno={code} path={path}"
             ),
         }
+        // Each open snapshots a directory: take interrupts between them
+        // (no lock is held here).
+        crate::latency::window::poll_point();
     }
     if let Some(entry) = OPENED.lock().get_mut(me) {
         *entry = Some(opened);

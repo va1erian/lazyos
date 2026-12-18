@@ -43,16 +43,16 @@ use wasiabi::nr;
 /// A WASI function's outcome: its results written, or its errno.
 type Ret = Result<(), u16>;
 
-/// The tag [`crate::latency::irqoff`] records a WASI call under (its
-/// number stays below `wasiabi::FUNCS.len()`).
-const WASI_TAG: u64 = 1 << 62;
+/// The tag a WASI call is recorded under (`irqoff`, `LAST_SYSCALL`,
+/// perf); its number stays below `wasiabi::FUNCS.len()`.
+const WASI_TAG: u64 = crate::latency::irqoff::WASI;
 
 /// One WASI call, from the gate (`arch::wasm::gates::wasm_wasi_gate`), with
 /// the work every syscall does around it (`process::gate::dispatch`).
 pub(crate) fn dispatch(frame: &TrapFrame) {
     let probe = super::slow::begin();
     let nr = frame.syscall_nr();
-    crate::latency::irqoff::enter_linux(WASI_TAG | nr);
+    crate::latency::irqoff::enter_wasi(nr);
     task::reclaim_pending();
     crate::dev::intx::service();
     crate::latency::window::poll_point();

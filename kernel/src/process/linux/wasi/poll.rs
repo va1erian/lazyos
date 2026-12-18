@@ -93,7 +93,10 @@ fn scan(waits: &[(u64, Wait)]) -> Vec<[u8; EVENT_BYTES]> {
                 let revents = task::fd_poll(*fd as usize, *events).unwrap_or(POLLNVAL);
                 if revents & POLLNVAL != 0 {
                     ready.push(event(*userdata, errno::BADF, *kind, 0));
-                } else if revents & (*events | POLLERR | POLLHUP) != 0 {
+                } else if revents & POLLHUP != 0 {
+                    let hung = event(*userdata, errno::SUCCESS, *kind, 0);
+                    ready.push(wasiabi::layout::hangup(hung));
+                } else if revents & (*events | POLLERR) != 0 {
                     ready.push(event(*userdata, errno::SUCCESS, *kind, 0));
                 }
             }

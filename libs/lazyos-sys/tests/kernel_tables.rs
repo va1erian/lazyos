@@ -220,3 +220,36 @@ fn the_device_ops_match_the_kernel() {
     let op_count = table.keys().filter(|name| name.starts_with("OP_")).count();
     assert_eq!(op_count, 15, "a new kernel op needs a name in dev::op");
 }
+
+/// The value `const NAME: TYPE = VALUE;` gives in `source`.
+fn constant(source: &str, name: &str) -> u64 {
+    let at = source
+        .find(&format!("const {name}: "))
+        .unwrap_or_else(|| panic!("no constant {name}"));
+    let value = source[at..].split_once('=').expect("a value").1;
+    let value = value.split_once(';').expect("an end").0.trim();
+    match value.strip_prefix("1 << ") {
+        Some(shift) => 1 << shift.parse::<u32>().expect("a shift"),
+        None => value.parse().unwrap_or_else(|_| panic!("{name} = {value}")),
+    }
+}
+
+#[test]
+fn the_spawn_preopen_limits_match_the_kernel() {
+    use lazyos_sys::spawn;
+    let preopens = kernel("process/preopens.rs");
+    let spawnv = kernel("process/spawnv.rs");
+    assert_eq!(
+        constant(&preopens, "COUNT_MAX"),
+        spawn::SPAWN_PREOPENS_MAX as u64
+    );
+    assert_eq!(
+        constant(&preopens, "BLOCK_MAX"),
+        spawn::SPAWN_PREOPENS_BLOCK_MAX as u64
+    );
+    assert_eq!(
+        constant(&spawnv, "REQ_WORDS_FULL"),
+        spawn::REQUEST_WORDS as u64
+    );
+    assert_eq!(constant(&spawnv, "PREOPENS"), spawn::PERSONALITY_PREOPENS);
+}

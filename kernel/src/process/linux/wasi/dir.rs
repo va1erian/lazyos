@@ -12,8 +12,8 @@ use crate::task;
 use wasiabi::layout::{dirent, DIRENT_BYTES as DIRENT};
 use wasiabi::{errno, filetype};
 
-/// Most stream bytes one call looks at: a buffer this large is already
-/// far past what a libc asks for (`readdir` uses 32 KiB at most).
+/// Most stream bytes one look takes: a buffer larger than this (far past
+/// what a libc asks for; `readdir` uses 32 KiB at most) takes several.
 const WINDOW_MAX: usize = 1 << 20;
 /// A `linux_dirent64` record: the header's length, where the name starts,
 /// the shortest record and the alignment.
@@ -46,11 +46,9 @@ fn record(rest: &[u8]) -> Option<(usize, u64, u8, &[u8])> {
     Some((len, u64::from_le_bytes(ino), head[18], name))
 }
 
-/// The WASI entries of the stream `window`, which starts at `cookie`,
-/// cut at `len` bytes (a cut entry tells the libc to ask again with a
-/// larger buffer, as the call's contract says).
-fn entries(window: &[u8], cookie: u64, len: usize) -> Vec<u8> {
-    let mut out = Vec::new();
+/// Append to `out` the WASI entries of the stream `window`, which starts
+/// at `cookie`, until `out` holds `len` bytes; the stream bytes used.
+fn entries(out: &mut Vec<u8>, window: &[u8], cookie: u64, len: usize) -> usize {
     let mut at = 0;
     while out.len() < len {
         let Some((size, ino, d_type, name)) = record(&window[at..]) else {
@@ -61,22 +59,35 @@ fn entries(window: &[u8], cookie: u64, len: usize) -> Vec<u8> {
         out.extend_from_slice(&dirent(next, ino, name.len() as u32, kind(d_type)));
         out.extend_from_slice(name);
     }
-    out.truncate(len);
-    out
+    at
 }
 
-/// `fd_readdir(fd, buf, len, cookie, bufused)`.
+/// `fd_readdir(fd, buf, len, cookie, bufused)`. The buffer is filled
+/// whole while entries remain, a cut last entry included (that tells the
+/// libc to ask again with a larger buffer, as the call's contract says);
+/// a short `bufused` means the end of the directory.
 pub(super) fn readdir(fd: u64, buf: u64, len: u64, cookie: u64, out: u64) -> Ret {
     cwd::dir_path_of_fd(fd).map_err(super::lerr)?;
     let len = usize::try_from(len).map_err(|_| errno::INVAL)?;
-    // A record grows by at most its header when it is re-laid out, so
-    // twice the buffer and a record more is always enough stream.
-    let want = len
-        .saturating_mul(2)
-        .saturating_add(DIRENT + 280)
-        .min(WINDOW_MAX);
-    let window = task::fd_peek_at(fd as usize, cookie, want).ok_or(errno::BADF)?;
-    let bytes = entries(&window, cookie, len);
+    let mut bytes = Vec::new();
+    let mut at = cookie;
+    while bytes.len() < len {
+        // A WASI entry is at most a few bytes longer than its record (24
+        // header bytes against 19 and padding), so twice what is missing
+        // and a record more is always enough stream.
+        let want = (len - bytes.len())
+            .saturating_mul(2)
+            .saturating_add(DIRENT + 280)
+            .min(WINDOW_MAX);
+        let window = task::fd_peek_at(fd as usize, at, want).ok_or(errno::BADF)?;
+        let used = entries(&mut bytes, &window, at, len);
+        if used == 0 {
+            break;
+        }
+        at = at.saturating_add(used as u64);
+        crate::latency::window::poll_point();
+    }
+    bytes.truncate(len);
     put(buf, &bytes)?;
     put_u32(out, bytes.len() as u32)
 }

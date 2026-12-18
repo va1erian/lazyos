@@ -8,7 +8,10 @@
 //! directory (`NOTCAPABLE`), folding the rest lexically, which is the real
 //! answer here: the VFS has no symbolic links. What the program may then
 //! do with the path is its identity's question, asked by the same VFS
-//! checks as any open.
+//! checks as any open. This scopes WASI's path calls; it is no sandbox:
+//! a WASI program that imports `lazyos.syscall` names absolute paths
+//! through native calls, and its identity is the boundary there as here.
+//! The library alias of Linux opens (`libpath`) is not applied.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -22,7 +25,7 @@ use crate::process::linux::errno::fs_err;
 use crate::process::linux::{cwd, fd as lfd, path as lpath, stat};
 use wasiabi::{errno, fdflags, oflags, rights};
 
-/// Linux's open flags, as `open_path` takes them.
+/// Linux's open flags, as `open_named` takes them.
 const O_WRONLY: u64 = 0o1;
 const O_RDWR: u64 = 0o2;
 const O_CREAT: u64 = 0o100;
@@ -79,6 +82,11 @@ fn open_flags(oflag: u64, fdflag: u64, base: u64) -> Result<u64, u16> {
     }
     let read = base & rights::FD_READ != 0;
     let write = base & rights::FD_WRITE != 0;
+    // Truncating is writing: without the write right it is refused, not
+    // dropped by a read-only open.
+    if oflag & u64::from(oflags::TRUNC) != 0 && !write {
+        return Err(errno::NOTCAPABLE);
+    }
     let mut flags = match (read, write) {
         (true, true) => O_RDWR,
         (false, true) => O_WRONLY,
@@ -115,7 +123,7 @@ pub(super) fn open(a: [u64; 6]) -> Ret {
     let (oflag, fdflag) = halves(a[2]);
     let flags = open_flags(oflag, fdflag, a[3])?;
     let full = named(dirfd, ptr, len)?;
-    let fd = linux(lpath::open_path(&full, flags, 0o666))?;
+    let fd = linux(lpath::open_named(&full, flags, 0o666))?;
     let Ok(number) = u32::try_from(fd) else {
         let _ = lfd::sys_close(fd);
         return Err(errno::MFILE);

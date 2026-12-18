@@ -55,3 +55,18 @@ pub(crate) fn open_interpreter(path: &str) -> Result<VfsFile, FsError> {
     // readable and executable by the caller.
     VfsFile::abi_for(id, real, crate::fs::vfs::READ | crate::fs::vfs::EXECUTE)
 }
+
+/// [`super::path::open_named`], with a shared object looked up in a
+/// conventional library directory found in `/system/lib` (only to read: a
+/// create or write open of such a name is its own file). The WASI
+/// personality opens without it: a WASI path names what it says, never a
+/// file outside the directory descriptor it was resolved under.
+pub(super) fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
+    use super::path::{O_ACCMODE, O_CREAT, O_TRUNC};
+    let aliased = if flags & (O_ACCMODE | O_CREAT | O_TRUNC) == 0 {
+        alias(path)
+    } else {
+        None
+    };
+    super::path::open_named(aliased.as_deref().unwrap_or(path), flags, mode)
+}

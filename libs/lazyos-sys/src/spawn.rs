@@ -52,7 +52,7 @@ const PERSONALITY_LINUX: u64 = 1;
 const PERSONALITY_STDIO: u64 = 1 << 8;
 /// Flag in the `personality` word: words 20-22 carry a WASI child's
 /// preopens.
-const PERSONALITY_PREOPENS: u64 = 1 << 9;
+pub const PERSONALITY_PREOPENS: u64 = 1 << 9;
 /// A stdio word that leaves the child's descriptor on the terminal.
 const STDIO_TERMINAL: u64 = u64::MAX;
 /// Words of a request with preopens; one with streams only stops at 20,

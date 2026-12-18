@@ -107,6 +107,12 @@ pub(super) fn set_flags(fd: u64, flags: u64) -> Ret {
     if flags & !u64::from(fdflags::NONBLOCK | fdflags::APPEND) != 0 {
         return Err(errno::NOTSUP);
     }
+    // `APPEND` cannot change after the open: asking to is `NOTSUP`, not
+    // a success with no effect.
+    let append = task::fd_status(fd as usize).ok_or(errno::BADF)? & O_APPEND != 0;
+    if append != (flags & u64::from(fdflags::APPEND) != 0) {
+        return Err(errno::NOTSUP);
+    }
     let nonblock = flags & u64::from(fdflags::NONBLOCK) != 0;
     if task::fd_set_status(fd as usize, nonblock) {
         Ok(())

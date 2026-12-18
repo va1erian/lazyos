@@ -334,6 +334,9 @@ fn dirent_prestat_event_layouts() {
     assert_eq!(bytes[offset_of!(w::Event, type_)], 1);
     let at = offset_of!(w::Event, fd_readwrite) + offset_of!(w::EventFdReadwrite, nbytes);
     assert_eq!(bytes[at..at + 8], 99u64.to_le_bytes());
+    let bytes = layout::hangup(bytes);
+    let at = offset_of!(w::Event, fd_readwrite) + offset_of!(w::EventFdReadwrite, flags);
+    assert_eq!(bytes[at..at + 2], layout::EVENTRWFLAGS_HANGUP.to_le_bytes());
 }
 
 #[test]

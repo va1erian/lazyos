@@ -47,6 +47,11 @@ pub const LINUX_SLOTS: usize = 512;
 const NATIVE: u64 = 1 << 63;
 /// Tag for a kernel section ([`kernel_section`]).
 const KERNEL: u64 = 1 << 62;
+/// Tag for a WASI call (the wasm kernel's WASI personality, stage WA4a);
+/// also what `LAST_SYSCALL` and perf record it under.
+pub const WASI: u64 = 1 << 61;
+/// WASI functions tracked (preview 1 has 46); higher ones share the last.
+const WASI_SLOTS: usize = 64;
 /// Marks "no syscall" in [`Cpu::irqoff::nr`] (per CPU, `arch::cpu::local`).
 const NONE: u64 = u64::MAX;
 
@@ -55,6 +60,7 @@ type Site = Location<'static>;
 /// Worst span per syscall, in TSC cycles.
 static MAX_NATIVE: [AtomicU64; NATIVE_SLOTS] = [const { AtomicU64::new(0) }; NATIVE_SLOTS];
 static MAX_LINUX: [AtomicU64; LINUX_SLOTS] = [const { AtomicU64::new(0) }; LINUX_SLOTS];
+static MAX_WASI: [AtomicU64; WASI_SLOTS] = [const { AtomicU64::new(0) }; WASI_SLOTS];
 static MAX_KERNEL: AtomicU64 = AtomicU64::new(0);
 /// The syscall each task is in (tagged), [`NONE`] outside one.
 static TASK_NR: [AtomicU64; MAX_TASKS] = [const { AtomicU64::new(NONE) }; MAX_TASKS];
@@ -97,6 +103,13 @@ pub fn enter_linux(nr: u64) {
     enter(nr, Location::caller());
 }
 
+/// The gate entered WASI function `nr` (its index in `wasiabi::FUNCS`).
+#[cfg(target_arch = "wasm32")]
+#[track_caller]
+pub fn enter_wasi(nr: u64) {
+    enter(WASI | nr, Location::caller());
+}
+
 fn enter(tagged: u64, at: &'static Site) {
     let me = crate::task::current();
     TASK_NR[me].store(tagged, Ordering::Relaxed);
@@ -105,13 +118,18 @@ fn enter(tagged: u64, at: &'static Site) {
 }
 
 /// The syscall task `slot` is inside: `(native, number, tick entered)`, or
-/// `None` outside one (a kernel section is not a syscall).
+/// `None` outside one (a kernel section is not a syscall). A WASI call
+/// enters through the native gate's frame, so it reads as native, its
+/// number keeping the [`WASI`] tag.
 pub fn task_syscall(slot: usize) -> Option<(bool, u64, u64)> {
     let tagged = TASK_NR.get(slot)?.load(Ordering::Relaxed);
     if tagged == NONE || tagged & KERNEL != 0 {
         return None;
     }
     let entered = TASK_ENTER[slot].load(Ordering::Relaxed);
+    if tagged & WASI != 0 {
+        return Some((true, tagged, entered));
+    }
     Some((tagged & NATIVE != 0, tagged & !NATIVE, entered))
 }
 
@@ -299,6 +317,7 @@ fn slot_of(tagged: u64) -> &'static AtomicU64 {
     match split(tagged) {
         ("native", nr) => &MAX_NATIVE[(nr as usize).min(NATIVE_SLOTS - 1)],
         ("kernel", _) => &MAX_KERNEL,
+        ("wasi", nr) => &MAX_WASI[(nr as usize).min(WASI_SLOTS - 1)],
         (_, nr) => &MAX_LINUX[(nr as usize).min(LINUX_SLOTS - 1)],
     }
 }
@@ -308,6 +327,8 @@ fn split(tagged: u64) -> (&'static str, u64) {
         ("native", tagged & !NATIVE)
     } else if tagged & KERNEL != 0 {
         ("kernel", tagged & !KERNEL)
+    } else if tagged & WASI != 0 {
+        ("wasi", tagged & !WASI)
     } else {
         ("linux", tagged)
     }
@@ -337,7 +358,11 @@ pub fn over_bound() -> u64 {
 /// Test hook: forget every maximum.
 #[cfg(lazyos_tests)]
 pub fn reset() {
-    for slot in MAX_NATIVE.iter().chain(MAX_LINUX.iter()) {
+    for slot in MAX_NATIVE
+        .iter()
+        .chain(MAX_LINUX.iter())
+        .chain(MAX_WASI.iter())
+    {
         slot.store(0, Ordering::Relaxed);
     }
     MAX_KERNEL.store(0, Ordering::Relaxed);

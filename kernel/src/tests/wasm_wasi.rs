@@ -77,7 +77,7 @@ fn script(imports: &[&'static str], steps: &[Step]) -> Vec<u8> {
 
 /// `path_open(fd, 0, path, 0 oflags..., out = OUT)` with `oflags` and the
 /// base rights `rights`.
-fn open(fd: i32, path: (i32, i32), oflags: i32, rights: i64, expect: u16) -> Step {
+pub(super) fn open(fd: i32, path: (i32, i32), oflags: i32, rights: i64, expect: u16) -> Step {
     let args = alloc::vec![
         I32(fd),
         I32(0),
@@ -92,19 +92,24 @@ fn open(fd: i32, path: (i32, i32), oflags: i32, rights: i64, expect: u16) -> Ste
     Call("path_open", args, i32::from(expect))
 }
 
-fn call(name: &'static str, args: &[Arg], expect: u16) -> Step {
+pub(super) fn call(name: &'static str, args: &[Arg], expect: u16) -> Step {
     Call(name, args.to_vec(), i32::from(expect))
 }
 
 /// The suite's task, made the programs' parent.
-fn parent() {
+pub(super) fn parent() {
     task::register_kernel();
     task::harness::switch_current(task::KERNEL_TASK);
 }
 
 /// Spawn `bytes` as a WASI child with `argv`/`envp` and the preopen block
 /// `preopens` (empty: none), and wait for its status.
-fn run(bytes: &[u8], argv: &[&[u8]], envp: &[&[u8]], preopens: &[u8]) -> Result<u64, String> {
+pub(super) fn run(
+    bytes: &[u8],
+    argv: &[&[u8]],
+    envp: &[&[u8]],
+    preopens: &[u8],
+) -> Result<u64, String> {
     let child = task::spawn_linux_child_env("wasisuite", bytes, argv, envp)
         .map_err(|error| format!("spawn: {error}"))?;
     // Before it runs: the suite's task holds the CPU until it sleeps.
@@ -121,7 +126,7 @@ fn run(bytes: &[u8], argv: &[&[u8]], envp: &[&[u8]], preopens: &[u8]) -> Result<
 }
 
 /// Status 0, or which step failed and the low byte of what it got.
-fn passed(what: &str, status: u64) -> Result<(), String> {
+pub(super) fn passed(what: &str, status: u64) -> Result<(), String> {
     if status == 0 {
         Ok(())
     } else {
@@ -133,7 +138,7 @@ fn passed(what: &str, status: u64) -> Result<(), String> {
 /// Run `case` with a volume of its own as the programs' files: a ramfs at
 /// `/` and another at `/tmp`, the layout `fs::mounts` builds (the suite's
 /// kernel mounts none).
-fn with_tmp(case: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+pub(super) fn with_tmp(case: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     use crate::fs::ramfs::RamFs;
     use crate::fs::vfs::{MountFlags, Vfs};
     let vfs = Vfs::new();
@@ -151,8 +156,8 @@ fn with_tmp(case: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     outcome
 }
 
-const ARGS: [&[u8]; 2] = [b"wasi", b"a b"];
-const ENV: [&[u8]; 1] = [b"K=V"];
+pub(super) const ARGS: [&[u8]; 2] = [b"wasi", b"a b"];
+pub(super) const ENV: [&[u8]; 1] = [b"K=V"];
 
 /// The module of [`calls_answer`].
 fn answering() -> Vec<u8> {
@@ -276,7 +281,7 @@ fn refuses_bad_values() -> Result<(), String> {
                 &[I32(far), I32(EVENTS as i32), I32(1), I32(o)],
                 e::FAULT,
             ),
-            call("random_get", &[I32(BUF as i32), I32(2 << 20)], e::INVAL),
+            call("random_get", &[I32(BUF as i32), I32(2 << 20)], e::FAULT),
             open(99, P_DIR, 0, 0, e::BADF),
             open(1, P_DIR, 0, 0, e::NOTDIR),
             open(1, (PATHS as i32, 5000), 0, 0, e::NAMETOOLONG),

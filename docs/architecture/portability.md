@@ -2154,9 +2154,13 @@ decision 3; this is what the code does.
   calls, `poll_oneoff` through the poll scan and keyed wait (no polling),
   `fd_readdir` through the directory stream. WASI's arguments are the
   values the program passed: every pointer goes through the user-copy
-  seam (`FAULT` outside the memory), counts are bounded (1024 iovecs,
-  4096-byte paths, 1 MiB of `random_get`, filled 4 KiB at a time with a
-  poll point between), and a Linux error becomes WASI's errno by table.
+  seam (`FAULT` outside the memory), counts are bounded (1024 iovecs and
+  subscriptions, 4096-byte paths, a transfer's total within a `u32`),
+  long fills take interrupts between steps (`random_get` every 4 KiB,
+  `fd_readdir` every stream window, the preopens between opens), and a
+  Linux error becomes WASI's errno by table. `irqoff` records a WASI call
+  under a tag of its own (`wasi <nr>` in `IRQOFF:MAX`; `SCHED:STUCK` and
+  the lock-wait report see it as a call through the native gate).
 - **Preopens are the spawner's and are opened by the child.** `spawnv`
   takes a block of absolute paths in normal form (words 20 to 22 under
   `PERSONALITY_PREOPENS`; at most 8 and 1 KiB; only for a Linux spawn on
@@ -2166,7 +2170,11 @@ decision 3; this is what the code does.
   and up; a path it may not open is left out with a trace
   (`PROC:WASI:FAIL:... preopen not opened`). WASI paths resolve relative
   to a directory descriptor only: absolute paths and `..` past the base
-  are `NOTCAPABLE`; removing the base itself is `INVAL`. The block and
+  are `NOTCAPABLE`; removing the base itself is `INVAL`; the library
+  alias of Linux opens (`/lib/x` found in `/system/lib`) is not applied,
+  so a path names what it says. This scopes WASI's path calls and is no
+  sandbox: a program that imports `lazyos.syscall` names absolute paths
+  natively, and its identity is the boundary for both. The block and
   the open records go with the task (`forget_task_args`).
   `lazyos_sys::spawn::spawnv_preopens` is the caller's side.
 - **The host compiles at load and instantiates at start**
@@ -2204,10 +2212,14 @@ reserves 1 GiB of address space (not of RAM). Within the ceiling of 5.3
 item 1 that is fine on 64-bit hosts; a lower `--max-memory` for
 packaged apps is WA4b's to set.
 
-The suite gains five wasm cases (`tests/wasm_wasi.rs`, modules assembled
-by `wasm_wasi_modules.rs`): each call family answers, every bad value a
-program can pass is an errno, the preopen's containment, the module kind
-a personality takes, and a soak of 240 programs (answering, with a
+The suite gains seven wasm cases (`tests/wasm_wasi.rs` and
+`wasm_wasi_files.rs`, modules assembled by `wasm_wasi_modules.rs`): each
+call family answers, every bad value a program can pass is an errno, the
+preopen's containment, files written and read back, a listing that fills
+its buffer, a preopen moved by `fd_renumber`, a rename between two
+directory descriptors and none out of them, flags that cannot take
+effect refused, the spawner's preopen blocks checked, the module kind a
+personality takes, and a soak of 240 programs (answering, with a
 preopen, exiting through `proc_exit`, trapping) after which the slots,
 kernel stacks, the memory charge and the preopen records are where they
 started. `program.test.mjs` tests the host's binding. x86-64 behaviour is
@@ -2232,6 +2244,13 @@ Left:
    `sock_*` calls answer `NOTSUP`; the CPU-time clocks answer `NOTSUP`.
 5. Rights are reported, not enforced: a descriptor's access is its open
    flags, as on Linux.
+6. Preopens are opened at the first WASI call. A program whose first
+   kernel entry is a native call that opens a descriptor would find its
+   preopens past 3, where wasi-libc stops looking; Rust's `_start` asks
+   for its arguments first, so this does not happen today. Opening them
+   at the first entry through either gate is the sturdier rule.
+7. `poll_oneoff` reports `nbytes` 0 for a ready descriptor (the libc
+   reads it as "some"); a hang-up sets `fd_readwrite_hangup`.
 
 ## Perf baseline
 

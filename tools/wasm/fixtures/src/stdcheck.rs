@@ -135,7 +135,10 @@ fn files() {
 }
 
 /// What the program was not given stays out of reach: a directory no
-/// preopen covers, and a `..` out of the one it has (the kernel's refusal).
+/// preopen covers (wasi-libc refuses it before the kernel sees it, as it
+/// finds no preopen for the path) and a `..` out of the one it has (the
+/// kernel's `NOTCAPABLE`; the suite's `wasm_wasi_preopen_contains` checks
+/// the kernel's side directly).
 fn confinement() {
     check(
         "confined",

@@ -4,10 +4,6 @@ use super::user::{put, put_u64};
 use super::Ret;
 use wasiabi::{clock, errno};
 
-/// Most bytes one `random_get` fills (`getentropy` asks for 256 at most;
-/// a larger request is the program's mistake, not a reason to hold the
-/// CPU).
-const RANDOM_MAX: u64 = 1 << 20;
 /// Bytes filled between two interrupt windows.
 const RANDOM_CHUNK: usize = 4096;
 
@@ -47,13 +43,10 @@ pub(super) fn time_get(id: u64, out: u64) -> Ret {
 
 /// `random_get(buf, len)`: all `len` bytes, from the kernel's pool.
 pub(super) fn random_get(buf: u64, len: u64) -> Ret {
-    if len > RANDOM_MAX {
-        return Err(errno::INVAL);
-    }
     let mut chunk = [0u8; RANDOM_CHUNK];
     let mut done = 0u64;
     while done < len {
-        let n = ((len - done) as usize).min(RANDOM_CHUNK);
+        let n = (len - done).min(RANDOM_CHUNK as u64) as usize;
         crate::entropy::fill(&mut chunk[..n]);
         put(buf.checked_add(done).ok_or(errno::FAULT)?, &chunk[..n])?;
         done += n as u64;

@@ -6,7 +6,6 @@
 use super::user::{iovecs, put_u32};
 use super::{linux, Ret};
 use crate::process::linux::{filerw, io};
-use wasiabi::errno;
 
 /// Move the bytes of each iovec at `iovs` with `one(buffer, length,
 /// done)`, stopping at the first short transfer, and write the total at
@@ -15,6 +14,10 @@ use wasiabi::errno;
 fn each(iovs: u64, count: u64, out: u64, mut one: impl FnMut(u64, u64, u64) -> u64) -> Ret {
     let mut done = 0u64;
     for (buf, len) in iovecs(iovs, count)? {
+        // The total is a u32: never move more than it can count (as Linux
+        // clamps a vector to `SSIZE_MAX`), so a count the program reads
+        // is the bytes that moved.
+        let len = len.min(u64::from(u32::MAX) - done);
         if len == 0 {
             continue;
         }
@@ -29,7 +32,7 @@ fn each(iovs: u64, count: u64, out: u64, mut one: impl FnMut(u64, u64, u64) -> u
             Err(_) => break,
         }
     }
-    let done = u32::try_from(done).map_err(|_| errno::OVERFLOW)?;
+    let done = u32::try_from(done).unwrap_or(u32::MAX);
     put_u32(out, done)
 }
 
