@@ -34,3 +34,31 @@ export function keyFor(name) {
   if (name === "\n") return { code: "Enter", key: "Enter", text: "\r", shift: false };
   throw new Error(`no key types ${JSON.stringify(name)}`);
 }
+
+/** WebDriver's code points for named keys (the BiDi `value` of a key
+ * action, `bidi.mjs`), from which Firefox derives the `code` the DevTools
+ * path sets by hand. `Enter` is WebDriver's Return (\uE006): its Enter,
+ * \uE007, is the keypad's. */
+const WEBDRIVER = {
+  Enter: "\uE006", Tab: "\uE004", Backspace: "\uE003", Escape: "\uE00C", Space: " ",
+  ShiftLeft: "\uE008", ControlLeft: "\uE009", AltLeft: "\uE00A", Delete: "\uE017", Insert: "\uE016",
+  Home: "\uE011", End: "\uE010", PageUp: "\uE00E", PageDown: "\uE00F",
+  ArrowLeft: "\uE012", ArrowUp: "\uE013", ArrowRight: "\uE014", ArrowDown: "\uE015",
+};
+for (let n = 1; n <= 12; n++) WEBDRIVER[`F${n}`] = String.fromCharCode(0xe031 + n - 1);
+
+/** The BiDi key actions that type one character or press a named key
+ * (as `keyFor` names them): a shifted character holds Shift explicitly,
+ * as the DevTools path does, so the page sees ShiftLeft and the key. */
+export function webDriverKeys(name) {
+  const { code, shift } = keyFor(name);
+  const value = name.length > 1 || name === "\n" ? WEBDRIVER[code] : name;
+  if (value === undefined) throw new Error(`no WebDriver key for ${JSON.stringify(name)}`);
+  const press = [
+    { type: "keyDown", value },
+    { type: "keyUp", value },
+  ];
+  if (!shift) return press;
+  const held = WEBDRIVER.ShiftLeft;
+  return [{ type: "keyDown", value: held }, ...press, { type: "keyUp", value: held }];
+}

@@ -1,22 +1,12 @@
 // A headless Chrome (or Edge) driven over the DevTools protocol, with only
 // what Node has built in (`WebSocket`, `fetch`, `child_process`): stage WA3's
-// browser harness (`browser.mjs`). One browser, one page, closed at the end.
+// browser harness (`browser.mjs`; `bidi.mjs` is Firefox's, with a page of
+// the same methods). One browser, one page, closed at the end.
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-
-/** Where a Chrome or Edge is commonly installed, per platform. */
-export const BROWSERS = {
-  win32: [
-    "C:/Program Files/Google/Chrome/Application/chrome.exe",
-    "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-  ],
-  linux: ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"],
-  darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
-};
+import { keyFor } from "./keys.mjs";
 
 /** One DevTools session over a WebSocket: `send(method, params)` resolves
  * with the result; `on(method, handler)` gets events. */
@@ -61,6 +51,72 @@ class Session {
   on(method, handler) {
     if (!this.handlers.has(method)) this.handlers.set(method, []);
     this.handlers.get(method).push(handler);
+  }
+}
+
+/** The page the harness drives (`browser.mjs`): console lines, loading,
+ * evaluation, the browser's own input events and screenshots. */
+class CdpPage {
+  constructor(session, version) {
+    this.session = session;
+    this.version = version;
+  }
+
+  /** `line(text)` for every console call, `error(text)` for every
+   * uncaught exception; on before the page loads, so nothing is missed. */
+  async watch(line, error) {
+    this.session.on("Runtime.consoleAPICalled", (event) =>
+      line(event.args.map((arg) => (arg.value !== undefined ? String(arg.value) : arg.description || "")).join(" ")),
+    );
+    this.session.on("Runtime.exceptionThrown", (event) =>
+      error(`${event.exceptionDetails.text} ${event.exceptionDetails.exception?.description || ""}`),
+    );
+    await this.session.send("Runtime.enable");
+    await this.session.send("Page.enable");
+  }
+
+  async open(url, width, height) {
+    await this.session.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await this.session.send("Page.navigate", { url });
+  }
+
+  /** The value of `expression` (awaited). */
+  async evaluate(expression) {
+    const result = await this.session.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(`${expression}: ${result.exceptionDetails.text}`);
+    return result.result.value;
+  }
+
+  mouse(type, [x, y], extra = {}) {
+    return this.session.send("Input.dispatchMouseEvent", { type, x, y, button: "none", buttons: 0, ...extra });
+  }
+
+  move(at) {
+    return this.mouse("mouseMoved", at);
+  }
+
+  async click(at) {
+    await this.mouse("mouseMoved", at);
+    await this.mouse("mousePressed", at, { button: "left", buttons: 1, clickCount: 1 });
+    await this.mouse("mouseReleased", at, { button: "left", buttons: 0, clickCount: 1 });
+  }
+
+  async key(name) {
+    const { code, key, text, shift } = keyFor(name);
+    const modifiers = shift ? 8 : 0;
+    const send = (params) => this.session.send("Input.dispatchKeyEvent", params);
+    if (shift) await send({ type: "rawKeyDown", code: "ShiftLeft", key: "Shift", modifiers });
+    await send({ type: text ? "keyDown" : "rawKeyDown", code, key, text, modifiers });
+    await send({ type: "keyUp", code, key, modifiers });
+    if (shift) await send({ type: "keyUp", code: "ShiftLeft", key: "Shift" });
+  }
+
+  async screenshot(width, height) {
+    const shot = await this.session.send("Page.captureScreenshot", {
+      format: "png",
+      clip: { x: 0, y: 0, width, height, scale: 1 },
+    });
+    return Buffer.from(shot.data, "base64");
   }
 }
 
@@ -141,8 +197,9 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
     const targets = await (await fetch(`http://${base.host}/json/list`)).json();
     const tab = targets.find((target) => target.type === "page");
     if (!tab) throw new Error("the browser has no page");
-    page = new Session(await connect(tab.webSocketDebuggerUrl));
     browser = new Session(await connect(browserUrl));
+    const { product } = await browser.send("Browser.getVersion");
+    page = new CdpPage(new Session(await connect(tab.webSocketDebuggerUrl)), product);
   } catch (error) {
     kill();
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });

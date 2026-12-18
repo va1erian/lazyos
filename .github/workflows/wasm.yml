@@ -18,7 +18,10 @@ name: wasm
 # (`tools/wasm/browser_judge.py`, `tools/screenshot/pngstats.py`). The
 # runner's kernel refuses Chrome's sandbox (no unprivileged user
 # namespaces), hence `--no-sandbox`: the page is our own, served from the
-# checkout on 127.0.0.1.
+# checkout on 127.0.0.1. The same run then goes through the runner's
+# Firefox over WebDriver BiDi (`--browser firefox`, `host/bidi.mjs`), on
+# the page built for Chrome, with its profile under the runner's temp
+# directory (in the home directory, which a snap's Firefox can read).
 
 on:
   push:
@@ -69,8 +72,8 @@ jobs:
     # The suite runs about 12 minutes on a desktop host (soaks of timed waits
     # end at the tick; task_switch_spawn_exit_soak starts 20,000 Workers),
     # plus three -Zbuild-std kernel builds (the suite's, the boot's, the
-    # page's) and the browser run (at most 10 minutes): room for a slow
-    # runner.
+    # page's) and the two browser runs (at most 10 minutes each): room for
+    # a slow runner.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -97,6 +100,7 @@ jobs:
       - run: node --test tools/wasm/host/sync.test.mjs
       - run: node --test tools/wasm/host/program.test.mjs
       - run: node --test tools/wasm/host/enter.test.mjs
+      - run: node --test tools/wasm/host/keys.test.mjs
       - run: node --test tools/wasm/web/page.test.mjs
       - run: node --test tools/wasm/web/ring.test.mjs
       - run: cargo test -p wasmprog
@@ -105,6 +109,8 @@ jobs:
       - run: python tools/wasm/programs.py
       - run: python tools/wasm/boot.py
       - run: python tools/wasm/browser.py --no-sandbox
+      - if: ${{ !cancelled() }}
+        run: python tools/wasm/browser.py --no-build --browser firefox --scratch "${{ runner.temp }}"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -112,7 +118,7 @@ jobs:
           path: |
             target/wasm/suite.log
             target/wasm-boot/boot.log
-            target/wasm-page/browser.log
-            target/wasm-page/report.json
-            target/wasm-page/shots/
+            target/wasm-page/*/browser.log
+            target/wasm-page/*/report.json
+            target/wasm-page/*/shots/
           if-no-files-found: ignore

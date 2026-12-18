@@ -88,3 +88,13 @@ export function clockNs(epoch, last) {
     if (Atomics.compareExchange(last, 0, seen, now) === seen) return now;
   }
 }
+
+/** An error as one text: its name and message, then its stack. V8's stack
+ * starts with both; SpiderMonkey's (Firefox) is only the frames, which
+ * would hide what was thrown. */
+export function errorText(error) {
+  const head = String(error);
+  const stack = error && typeof error.stack === "string" ? error.stack : "";
+  if (!stack) return head;
+  return stack.startsWith(head) ? stack : `${head}\n${stack}`;
+}

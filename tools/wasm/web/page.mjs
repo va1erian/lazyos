@@ -9,7 +9,7 @@
 // `window.lazyos` is what a harness reads: the console lines, the screen's
 // and the input's counters, `settled()`, and how the run ended.
 
-import { epochNs } from "../host/port.mjs";
+import { epochNs, errorText } from "../host/port.mjs";
 import { PAGES, runKernel } from "../host/workers.mjs";
 import { Input } from "./input.mjs";
 import { keep, Screen } from "./screen.mjs";
@@ -98,5 +98,5 @@ if (!crossOriginIsolated) {
   // The screen waits for damage with it (`screen.mjs`).
   onLine("WASM:PAGE:FAIL:this browser has no Atomics.waitAsync");
 } else {
-  main().catch((error) => onLine(`WASM:PAGE:FAIL:${String((error && error.stack) || error)}`));
+  main().catch((error) => onLine(`WASM:PAGE:FAIL:${errorText(error)}`));
 }

@@ -34,7 +34,7 @@ def report(**page) -> dict:
         "inputToPixelMs": [13.0],
     }
     base.update(page)
-    return {"ok": True, "page": base}
+    return {"ok": True, "isolated": True, "browser": "firefox 163.0", "page": base}
 
 
 def image(fill: tuple, box_fill: tuple | None = None, size=(WIDTH, HEIGHT)) -> tuple:
@@ -107,6 +107,15 @@ class ReportTest(unittest.TestCase):
     def test_a_failed_driver_fails(self):
         self.assertTrue(judge_report({"ok": False, "error": "boom"}))
 
+    def test_a_page_not_cross_origin_isolated_fails(self):
+        for isolated in (False, None):
+            run = report()
+            run["isolated"] = isolated
+            self.assertEqual(judge_report(run), ["the page was not cross-origin isolated"])
+        run = report()
+        del run["isolated"]
+        self.assertTrue(judge_report(run))
+
     def test_a_page_that_never_redrew_fails(self):
         self.assertTrue(judge_report(report(screen={"frames": 1})))
         self.assertTrue(judge_report(report(screen=None)))
@@ -124,6 +133,7 @@ class ReportTest(unittest.TestCase):
     def test_the_summary_reads_the_numbers(self):
         numbers = summary(report())
         self.assertEqual(numbers["frames"], 30)
+        self.assertEqual(numbers["browser"], "firefox 163.0")
         self.assertIn("median", numbers["draw_ms"])
         self.assertEqual(summary({"page": {}})["input_to_draw_ms"], "n/a")
 

@@ -18,7 +18,7 @@
 // counter, taken while it holds the CPU, so the runner can put the console
 // lines of all Workers back in the order they were written.
 
-import { clockNs, inNode, parent as parentPort, workerData } from "./port.mjs";
+import { clockNs, errorText, inNode, parent as parentPort, workerData } from "./port.mjs";
 import { Leave, takeTurn } from "./turn.mjs";
 import { programImports } from "./program.mjs";
 import { enterKernel } from "./enter.mjs";
@@ -27,8 +27,8 @@ import { runTimer } from "./timer.mjs";
 /** Frames of the gate's stack probe (`kernel/src/arch/wasm/probe.rs`):
  * 2048 in Node, whose Workers have a 4 MiB machine stack; fewer in a page,
  * whose Workers have less (Chrome's overflowed in `init` at 2048). Both
- * swept with `wasm_program_deep_call_soak` (a page while typed at: 8
- * frames pass, 1 stops the kernel). */
+ * swept with `wasm_program_deep_call_soak`, a page in Chrome and in
+ * Firefox while typed at: 8 frames pass, 1 stops the kernel, in both. */
 const STACK_RESERVE = inNode ? 2048 : 512;
 
 const {
@@ -202,7 +202,7 @@ function guarded(enter, slot) {
       parentPort.postMessage({ op: "left", role, slot });
       return true;
     }
-    post({ op: "trap", error: String((error && error.stack) || error) });
+    post({ op: "trap", error: errorText(error) });
   }
   return false;
 }
@@ -228,7 +228,7 @@ try {
   instance = new WebAssembly.Instance(module, imports);
 } catch (error) {
   // A spare holds no task: one that failed is simply never ready.
-  if (role !== "spare") post({ op: "trap", error: String((error && error.stack) || error) });
+  if (role !== "spare") post({ op: "trap", error: errorText(error) });
 }
 /** The deadline timer (WA2c, `kernel/src/arch/wasm/preempt.rs`): step,
  * then sleep as the step says, for good. */
@@ -237,7 +237,7 @@ function timer() {
   try {
     runTimer(() => instance.exports.wasm_preempt(), words, index(bell), idle);
   } catch (error) {
-    post({ op: "trap", error: String((error && error.stack) || error) });
+    post({ op: "trap", error: errorText(error) });
   }
 }
 

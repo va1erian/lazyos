@@ -1,9 +1,10 @@
-// Self-test of the buffer copy sync (program.mjs `syncPages`):
+// Self-test of the buffer copy sync (program.mjs `syncPages`), and of what
+// program.mjs reads as a program's trap (`trapped`):
 // `node --test tools/wasm/host/sync.test.mjs` (a step of wasm.yml).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { syncPages } from "./program.mjs";
+import { syncPages, trapped } from "./program.mjs";
 
 const PAGE = 4096;
 
@@ -47,4 +48,16 @@ test("the offset may wrap, as the kernel's u64 comes back signed", () => {
   copy[1] = 5;
   assert.equal(syncPages(copy, kernel, 0, 2, offset, true), 1);
   assert.equal(frame(0)[1], 5);
+});
+
+test("a trap is any engine's: V8's RangeError, Firefox's InternalError", () => {
+  assert.ok(trapped(new WebAssembly.RuntimeError("unreachable")));
+  assert.ok(trapped(new RangeError("Maximum call stack size exceeded")));
+  // SpiderMonkey's class, as Firefox throws it for a stack overflow.
+  const recursion = new Error("too much recursion");
+  recursion.name = "InternalError";
+  assert.ok(trapped(recursion));
+  assert.ok(!trapped(new TypeError("x is not a function")));
+  assert.ok(!trapped(new Error("plain")));
+  assert.ok(!trapped({ name: "InternalError" }));
 });

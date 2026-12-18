@@ -51,7 +51,8 @@ WASM_RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
 NODE_FALLBACKS = [Path("C:/ProgramData/nvm/v24.15.0/node.exe")]
 #: Node 22.4 is the oldest with every API the host uses
 #: (`process.getBuiltinModule`, `host/port.mjs`; the global `WebSocket`
-#: the browser driver talks to Chrome with, `host/cdp.mjs`).
+#: the browser driver talks to Chrome and Firefox with, `host/cdp.mjs`
+#: and `host/bidi.mjs`).
 NODE_OLDEST = (22, 4)
 
 RE_STOPPED = re.compile(r"^WASM:STOPPED:case=(-?\d+):(.*)$")

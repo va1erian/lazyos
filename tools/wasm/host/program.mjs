@@ -22,8 +22,15 @@ import { Leave } from "./turn.mjs";
 const passes = (error) => error instanceof Leave;
 
 /** Whether `error` is a trap of WebAssembly code (the program's, or the
- * kernel's under it; the kernel tells them apart). */
-const trapped = (error) => error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
+ * kernel's under it; the kernel tells them apart). A stack overflow is a
+ * `RangeError` in V8 and an `InternalError` ("too much recursion") in
+ * SpiderMonkey (Firefox), a class of its own that only Firefox has: read
+ * as anything else, the gate probe's overflow (`probe.rs`) stopped the
+ * kernel there. */
+export const trapped = (error) =>
+  error instanceof WebAssembly.RuntimeError ||
+  error instanceof RangeError ||
+  (error instanceof Error && error.name === "InternalError");
 
 /** A page, and its 32-bit words. */
 const PAGE = 4096;

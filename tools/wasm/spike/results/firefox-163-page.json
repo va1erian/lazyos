@@ -1,0 +1,183 @@
+{
+ "multi_memory": true,
+ "correctness": {
+  "identity_is_per_instance": true,
+  "out_of_range_copy_refused": true,
+  "presented_bytes_arrive": true
+ },
+ "gate": {
+  "direct_ns": {
+   "median": 25.2,
+   "p99": 28,
+   "min": 24.6,
+   "batches": 180
+  },
+  "through_javascript_ns": {
+   "median": 86.4,
+   "p99": 89.8,
+   "min": 85.4,
+   "batches": 180
+  },
+  "without_entry_lock_ns": {
+   "median": 13.4,
+   "p99": 14.8,
+   "min": 13.2,
+   "batches": 180
+  },
+  "four_tasks_contending_ns": [
+   394.8,
+   396,
+   417.6,
+   398.8
+  ]
+ },
+ "wake": {
+  "round_trip_ns": {
+   "median": 600.6,
+   "p99": 999.8,
+   "min": 599.4,
+   "batches": 270
+  },
+  "server_killed": {
+   "caught": 2,
+   "ms": 0.099853515625
+  }
+ },
+ "copies": {
+  "64": {
+   "in_wasm_ns": 31,
+   "in_javascript_ns": 35,
+   "out_wasm_ns": 30,
+   "out_javascript_ns": 36
+  },
+  "4096": {
+   "in_wasm_ns": 82,
+   "in_javascript_ns": 92.1,
+   "out_wasm_ns": 81.9,
+   "out_javascript_ns": 92.1
+  },
+  "65536": {
+   "in_wasm_ns": 1474.8,
+   "in_javascript_ns": 1474.8,
+   "out_wasm_ns": 1474.8,
+   "out_javascript_ns": 1474.8
+  },
+  "1048576": {
+   "in_wasm_ns": 21997.1,
+   "in_javascript_ns": 21997.1,
+   "out_wasm_ns": 21997.1,
+   "out_javascript_ns": 21997.1
+  }
+ },
+ "surfaces": {
+  "1920x1080": {
+   "present_full": {
+    "median_ms": 0.292,
+    "p99_ms": 0.312
+   },
+   "present_400x300_rect": {
+    "median_ms": 0.013,
+    "p99_ms": 0.015
+   },
+   "compose_in_kernel": {
+    "median_ms": 0.284,
+    "p99_ms": 0.38
+   }
+  },
+  "2560x1440": {
+   "present_full": {
+    "median_ms": 0.996,
+    "p99_ms": 1.288
+   },
+   "present_400x300_rect": {
+    "median_ms": 0.013,
+    "p99_ms": 0.015
+   },
+   "compose_in_kernel": {
+    "median_ms": 0.864,
+    "p99_ms": 1.164
+   }
+  }
+ },
+ "kills": {
+  "spinning_in_program": {
+   "caught_in_program": 10,
+   "caught_in_kernel": 0,
+   "worker_not_ended_within_2s": 0,
+   "median_ms": 0.06,
+   "max_ms": 0.08
+  },
+  "blocked_in_receive": {
+   "caught_in_program": 0,
+   "caught_in_kernel": 10,
+   "worker_not_ended_within_2s": 0,
+   "median_ms": 0.06,
+   "max_ms": 0.06
+  },
+  "looping_on_syscalls": {
+   "caught_in_program": 1,
+   "caught_in_kernel": 9,
+   "worker_not_ended_within_2s": 0,
+   "median_ms": 0.04,
+   "max_ms": 0.06
+  },
+  "killed_task_stays_out": true,
+  "kernel_alive_after": true,
+  "reaped": 98
+ },
+ "scale": {
+  "asked": 128,
+  "spawn_ms_at": {
+   "64": 418,
+   "128": 855
+  },
+  "running": 128,
+  "ms_per_task": 6.68,
+  "mb_per_task": null,
+  "killed": 128,
+  "kernel_alive_after": true,
+  "note": "asked 128, not 512: nothing refused a task in this browser, and a first run that asked 512 was stopped with its content process at 8 GB and growing (host memory); each program's memory holds its 15 MB frame buffer"
+ },
+ "tasks_used": 229,
+ "canvas": {
+  "cross_origin_isolated": true,
+  "1920x1080": {
+   "image_data_accepts_shared_memory": false,
+   "refusal": "TypeError: ImageData constructor: Argument 1 can't be a SharedArrayBuffer or an ArrayBufferView backed by a Sh",
+   "copy_out_of_shared_ms": 0.32,
+   "put_image_data_ms": 0.54,
+   "copy_and_put_400x300_ms": 0.04
+  },
+  "2560x1440": {
+   "image_data_accepts_shared_memory": false,
+   "refusal": "TypeError: ImageData constructor: Argument 1 can't be a SharedArrayBuffer or an ArrayBufferView backed by a Sh",
+   "copy_out_of_shared_ms": 1,
+   "put_image_data_ms": 1.46,
+   "copy_and_put_400x300_ms": 0.04
+  }
+ },
+ "probes": {
+  "memories_before_refusal": {
+   "shared_max_1024_pages": 999,
+   "shared_max_16_pages": 999,
+   "private_max_1024_pages": 999,
+   "private_no_max": 999,
+   "shared_64bit": "2000 (the cap, none refused)",
+   "private_64bit": "2000 (the cap, none refused)"
+  },
+  "memories_refusal": "out of memory (at 999 for every 32-bit kind; none of 2000 64-bit refused)",
+  "empty_workers_started": {
+   "asked": 400,
+   "up": 400,
+   "ms": 287
+  }
+ },
+ "browser_memory_peak_mb": {
+  "value": 2902,
+  "note": "the browser's processes at peak over the bench run (1.1 GB before): about 14 MB a task, the program's frame buffer, so Firefox's own cost a task is not separated"
+ },
+ "runtime": "Firefox 163.0b5, headless, driven over WebDriver BiDi (tools/wasm/host/bidi.mjs), Windows x64",
+ "hardware_concurrency": 24,
+ "clock_note": "Firefox's performance.now() is coarser than Chromium's even when isolated: copies of 64 KiB and more read the same quantized figure for both paths",
+ "assembled_from": "three runs of one page: the bench (limit 128, the rows above probes), the memories probe (cap 2000) and the Workers probe (400)"
+}
