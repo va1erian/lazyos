@@ -83,8 +83,9 @@ function endpoint(child) {
 
 /**
  * Start `binary` headless with a `width` x `height` window at scale 1 and
- * a profile of its own under `scratch`; resolves with `{ page, close }`,
- * `page` a session on its first tab. `sandbox` false adds `--no-sandbox`
+ * a profile of its own under `scratch`; resolves with `{ page, close,
+ * kill }`, `page` a session on its first tab, `kill` the browser at once
+ * (also done when this process exits, and when the launch fails). `sandbox` false adds `--no-sandbox`
  * (a CI runner whose kernel refuses Chrome's sandbox).
  */
 export async function launch({ binary, width, height, scratch, sandbox = true }) {
@@ -106,13 +107,26 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
   ];
   if (!sandbox) args.unshift("--no-sandbox");
   const child = spawn(binary, args, { stdio: ["ignore", "ignore", "pipe"] });
-  const browserUrl = await endpoint(child);
-  const base = new URL(browserUrl);
-  const targets = await (await fetch(`http://${base.host}/json/list`)).json();
-  const tab = targets.find((target) => target.type === "page");
-  if (!tab) throw new Error("the browser has no page");
-  const page = new Session(await connect(tab.webSocketDebuggerUrl));
-  const browser = new Session(await connect(browserUrl));
+  // However this process ends, the browser ends with it.
+  const kill = () => {
+    if (child.exitCode === null) child.kill();
+  };
+  process.once("exit", kill);
+  let page;
+  let browser;
+  try {
+    const browserUrl = await endpoint(child);
+    const base = new URL(browserUrl);
+    const targets = await (await fetch(`http://${base.host}/json/list`)).json();
+    const tab = targets.find((target) => target.type === "page");
+    if (!tab) throw new Error("the browser has no page");
+    page = new Session(await connect(tab.webSocketDebuggerUrl));
+    browser = new Session(await connect(browserUrl));
+  } catch (error) {
+    kill();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    throw error;
+  }
   let closed = false;
   const close = async () => {
     if (closed) return;
@@ -124,7 +138,7 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
       // Closing is best effort; the kill below ends it either way.
     }
     await Promise.race([gone, new Promise((r) => setTimeout(r, 5000))]);
-    if (child.exitCode === null) child.kill();
+    kill();
     // Chrome's helpers may hold the profile a moment after it exits.
     for (let tries = 0; tries < 10; tries++) {
       try {
@@ -135,5 +149,5 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
       }
     }
   };
-  return { page, close };
+  return { page, close, kill };
 }

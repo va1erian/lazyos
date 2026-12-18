@@ -194,6 +194,7 @@ async function main() {
   const report = { ok: false };
   const overall = setTimeout(() => {
     appendFileSync(logPath, `WASM:BROWSER:TIMEOUT:${seconds}\n`);
+    browser.kill();
     process.exit(1);
   }, seconds * 1000 + 60_000);
   try {

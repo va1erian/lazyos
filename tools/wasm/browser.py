@@ -99,7 +99,9 @@ def drive(node: str, browser: str | None, sandbox: bool, seconds: int,
         if not sandbox:
             command.append("--no-sandbox")
         print("driving:", " ".join(command), flush=True)
-        subprocess.run(command, cwd=ROOT, check=False, timeout=seconds + 180)
+        # No timeout here: killing node would leave its browser running;
+        # the driver times itself out and ends the browser first.
+        subprocess.run(command, cwd=ROOT, check=False)
 
 
 def judge() -> list[str]:
@@ -136,8 +138,9 @@ def main() -> int:
     parser.add_argument("--no-sandbox", action="store_true",
                         help="start the browser without its sandbox (a CI runner)")
     parser.add_argument("--scratch", help="where the browser's profile goes (default: the temp dir)")
-    parser.add_argument("--seconds", type=int, default=300,
-                        help="give up on a step after this long (default 300)")
+    parser.add_argument("--seconds", type=int, default=600,
+                        help="give up on the run after this long (default 600; each"
+                             " step has its own limit in browser_judge.SCRIPT)")
     args = parser.parse_args()
     node = find_node(args.node)
     check_node(node)
