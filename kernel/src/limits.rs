@@ -259,11 +259,13 @@ pub const WAITSETS_PER_TASK: usize = 64;
 /// browser reserves its whole maximum when the program starts. 256 MiB
 /// holds an app's heap and its surfaces' copies at 1440p several times
 /// over.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub const WASI_MEMORY_MAX: u64 = 256 * MIB;
 /// The largest memory a native WebAssembly program may declare
 /// (`user/build.rs` links every program with it): its uid is charged that
 /// maximum when it loads, since the program grows its memory itself
 /// unseen (`memory.grow`) between its calls. The services take a few MiB.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub const NATIVE_MEMORY_MAX: u64 = 64 * MIB;
 
 /// Items one wait set may hold ([`WAITSET_ITEMS`]).
