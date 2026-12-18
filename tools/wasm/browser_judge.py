@@ -30,7 +30,7 @@ POINT = (600, 200)
 TYPED = "ab"
 SCRIPT = [
     {"wait_for": "XDEMO:UP:PASS", "seconds": 240},
-    {"wait_for": "xuid: pointer from inputd", "seconds": 120},
+    {"wait_for": "XUID:POINTER:INPUTD", "seconds": 120},
     {"compare": "desktop"},
     {"shot": "desktop.png"},
     {"move": list(POINT)},
@@ -70,7 +70,7 @@ REQUIRED = [
     "XUID:UP:PASS",
     "XDEMO:UP:PASS",
     "INPUTD:READY",
-    "xuid: pointer from inputd",
+    "XUID:POINTER:INPUTD",
     RELEASED,
     PRESSED,
 ] + [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED] + ["WASM:BROWSER:END:ok"]

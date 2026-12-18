@@ -202,7 +202,8 @@ async function main() {
     browser.close().finally(() => process.exit(1));
   }, seconds * 1000 + 60_000);
   try {
-    const url = `http://127.0.0.1:${port}/tools/wasm/web/index.html?kernel=${urlOf(kernel)}&volume=${urlOf(volume)}`;
+    const query = new URLSearchParams({ kernel: urlOf(kernel), volume: urlOf(volume) });
+    const url = `http://127.0.0.1:${port}/tools/wasm/web/index.html?${query}`;
     Object.assign(report, await drive(browser.page, url));
     report.ok = true;
   } catch (error) {

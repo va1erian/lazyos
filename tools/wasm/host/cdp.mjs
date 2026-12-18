@@ -92,6 +92,7 @@ function endpoint(child) {
     };
     child.stderr.on("data", listen);
     child.on("exit", (code) => reject(new Error(`the browser exited (${code}):\n${text}`)));
+    child.once("error", (error) => reject(new Error(`the browser did not start: ${error.message}`)));
   });
 }
 

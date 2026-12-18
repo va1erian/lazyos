@@ -143,9 +143,14 @@ export class Screen {
     return differ;
   }
 
-  /** Resolves once no damage waits and the last of it is on the canvas. */
-  settled() {
-    if (Atomics.load(this.words, this.pending) === 0) return Promise.resolve();
-    return new Promise((resolve) => this.waiters.push(resolve)).then(() => this.settled());
+  /** Resolves with true once no damage waits and the last of it is on
+   * the canvas, or with false after `ms` of a screen that keeps changing
+   * (an animation). */
+  settled(ms = 5000) {
+    const quiet = () => {
+      if (Atomics.load(this.words, this.pending) === 0) return Promise.resolve(true);
+      return new Promise((resolve) => this.waiters.push(resolve)).then(quiet);
+    };
+    return Promise.race([quiet(), new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
   }
 }

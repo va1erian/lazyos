@@ -116,6 +116,10 @@ export class Input {
     this.buttons = 0;
     this.held = new Set();
     this.wheelPx = 0;
+    // Where the pointer was last sent, and whether a refused button change
+    // waits for the next frame.
+    this.at = [0, 0];
+    this.retrying = false;
     this.stats = { keys: 0, packets: 0, lastSentMs: 0 };
     window.addEventListener("keydown", (event) => this.key(event, true));
     window.addEventListener("keyup", (event) => this.key(event, false));
@@ -142,17 +146,24 @@ export class Input {
     event.preventDefault();
     const scale = [1, 40, 800][event.deltaMode] ?? 1;
     this.wheelPx += event.deltaY * scale;
-    const notches = Math.trunc(this.wheelPx / 100);
+    // A packet carries -8..7 notches: a fling is several, and what does
+    // not fit stays in the travel for the next event.
+    const notches = Math.max(-8 * 16, Math.min(7 * 16, Math.trunc(this.wheelPx / 100)));
     if (notches === 0) return;
-    this.wheelPx -= notches * 100;
-    this.send(packet(this.buttons, notches));
+    const records = [];
+    for (let left = notches; left !== 0; ) {
+      const step = Math.max(-8, Math.min(7, left));
+      records.push(...packet(this.buttons, step));
+      left -= step;
+    }
+    if (this.send(records)) this.wheelPx -= notches * 100;
   }
 
   /** Let every held key and button go. */
   letGo() {
     for (const code of this.held) this.ring.push(keyBytes(code, false).map((byte) => record(KEYBOARD, byte)));
     this.held.clear();
-    if (this.buttons !== 0 && this.send(packet(0, 0))) this.buttons = 0;
+    if (this.buttons !== 0) this.pointer(...this.at, 0);
   }
 
   key(event, down) {
@@ -170,11 +181,23 @@ export class Input {
   /** Move to `x, y` with `buttons` held: the move first, then the buttons,
    * so a press lands where the pointer is. */
   pointer(x, y, buttons) {
+    this.at = [x, y];
     const records = [pointerRecord(x, y, ...this.size)];
     if (buttons !== this.buttons) records.push(...packet(buttons, 0));
-    // A batch that found no room is sent again with the next event: the
-    // kernel lets keys go after a loss, not the buttons.
-    if (this.send(records)) this.buttons = buttons;
+    if (this.send(records)) {
+      this.buttons = buttons;
+      return;
+    }
+    // The ring is full: the kernel lets keys go after a loss, not the
+    // buttons, so a change of buttons is sent again on the next frame
+    // (the kernel drains the ring at least once a tick).
+    if (buttons !== this.buttons && !this.retrying) {
+      this.retrying = true;
+      requestAnimationFrame(() => {
+        this.retrying = false;
+        this.pointer(...this.at, buttons);
+      });
+    }
   }
 
   /** Send `records`: whether they were written. */
