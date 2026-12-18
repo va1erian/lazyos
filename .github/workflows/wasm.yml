@@ -94,6 +94,7 @@ jobs:
       - run: node --test tools/wasm/host/sync.test.mjs
       - run: node --test tools/wasm/host/enter.test.mjs
       - run: node --test tools/wasm/web/page.test.mjs
+      - run: node --test tools/wasm/web/ring.test.mjs
       - run: cargo test -p wasmprog
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py
