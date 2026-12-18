@@ -43,7 +43,9 @@ struct Heap {
 /// A global allocator; `UnsafeCell` because allocation mutates it through `&self`.
 struct Allocator(UnsafeCell<Heap>);
 
-// Safety: LazyOS user programs are single-threaded.
+// SAFETY: a program built on `user` runs one thread (the crate starts
+// none, and the heap is not shared with a thread a program might start by
+// hand): nothing reaches the cell from two threads at once.
 unsafe impl Sync for Allocator {}
 
 #[global_allocator]
@@ -58,6 +60,10 @@ static ALLOCATOR: Allocator = Allocator(UnsafeCell::new(Heap {
 /// started: the measure of its own growth, for leak checks. The heap break
 /// is not one: where a shared buffer is a copy in the program's memory
 /// (WebAssembly), mapping a buffer moves the break too.
+///
+/// Single-threaded, as the allocator is: a read while another thread
+/// allocated would race the field. A program that starts threads must not
+/// rely on it (nor on this heap).
 pub fn taken() -> u64 {
     // SAFETY: LazyOS user programs are single-threaded (see `Sync` above),
     // and no allocation is in progress while this reads the field.
@@ -135,6 +141,10 @@ impl Heap {
     }
 }
 
+// SAFETY: every method hands the request to the one heap behind the cell,
+// which only this program's one thread reaches (see `Sync` above), so no
+// two calls overlap; `Heap` keeps `GlobalAlloc`'s contract (blocks of at
+// least the layout's size and alignment, each live until released).
 unsafe impl GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         (&mut *self.0.get()).allocate(layout)

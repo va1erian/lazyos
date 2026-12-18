@@ -132,7 +132,7 @@ pub fn is_loaded(space: AddressSpace) -> bool {
 /// reserved (and faults on every access) while `NXE` is off. Long mode on
 /// every CPU we target (and QEMU) supports no-execute.
 pub fn init_paging() {
-    // Safety: runs once at boot before any other CPU state depends on EFER.
+    // SAFETY: runs once at boot before any other CPU state depends on EFER.
     unsafe {
         use x86_64::registers::model_specific::{Efer, EferFlags};
         Efer::update(|flags| flags.insert(EferFlags::NO_EXECUTE_ENABLE));

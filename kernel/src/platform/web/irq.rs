@@ -1,5 +1,7 @@
-//! S10 on the page: no interrupt controller and no device lines (the
-//! page's doorbells are WA3's). Every line is absent and stays masked.
+//! S10 on the page: no interrupt controller and no device lines. The
+//! page's input is a ring and a bell (WA3, `input`), read at the tick or
+//! when the bell wakes a sleeping Worker, not a line. Every line is absent
+//! and stays masked.
 
 /// Lines `0..LINES` exist.
 pub const LINES: u8 = 0;

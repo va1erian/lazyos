@@ -4,8 +4,10 @@
 use crate::percpu::Cpu;
 use core::sync::atomic::Ordering;
 
-/// The most CPUs the kernel runs on: one Worker in WA1b (the SMP kernel on
-/// several Workers is WA2's, docs/arch-abstraction-plan.md 5.2).
+/// The most CPUs the kernel runs on: one. Since WA2a every task has a
+/// Worker of its own, but one at a time holds the CPU (the baton,
+/// `threads`); Workers that run in parallel (`HOST_THREADS` true) are WA4b's
+/// (docs/arch-abstraction-plan.md 5.2).
 pub const MAX_CPUS: usize = 1;
 
 /// The one CPU's state.

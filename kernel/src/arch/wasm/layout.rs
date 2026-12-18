@@ -23,8 +23,9 @@
 //!
 //! The user window keeps the neutral 47-bit shape: user pages are frames
 //! of this memory, kept by the backend's own table (`aspace`), and the
-//! kernel reaches them only through the copy seams. Fitting a program's
-//! 32-bit memory under it is the program loader's work (WA2).
+//! kernel reaches them only through the copy seams. A program's 32-bit
+//! memory is its own, outside this one (WA2b: `aspace/program.rs`), its
+//! addresses below 4 GiB, under the window.
 
 use core::ops::Range;
 
