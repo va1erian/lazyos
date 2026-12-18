@@ -119,13 +119,17 @@ fn text(comm: &[u8; 16]) -> &str {
 
 fn print(row: &Row, waiters: usize) {
     let (abi, nr) = match row.call {
-        Some((true, nr)) => ("native", nr as i64),
-        Some((false, nr)) => ("linux", nr as i64),
+        Some((native, nr)) => {
+            let (abi, nr) = crate::latency::irqoff::abi_of(native, nr);
+            (abi, nr as i64)
+        }
         None => ("-", -1),
     };
     let held_in = match row.holder_call {
-        Some((true, nr)) => alloc::format!("native:{nr}"),
-        Some((false, nr)) => alloc::format!("linux:{nr}"),
+        Some((native, nr)) => {
+            let (abi, nr) = crate::latency::irqoff::abi_of(native, nr);
+            alloc::format!("{abi}:{nr}")
+        }
         None => alloc::string::String::from("-"),
     };
     let holder = match row.holder {

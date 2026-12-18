@@ -31,7 +31,6 @@ const MAP_ANONYMOUS: u64 = 0x20;
 const SEEK_SET: u64 = 0;
 const SEEK_CUR: u64 = 1;
 const SEEK_END: u64 = 2;
-const PTE_SHARED: u64 = 1 << 52;
 const ENODEV: u64 = neg(19);
 const EFBIG: u64 = neg(27);
 const ENOMEM: u64 = neg(12);
@@ -117,8 +116,8 @@ impl Space {
         for (index, byte) in bytes.iter().enumerate() {
             let at = va + index as u64;
             let page = at & !(PAGE_SIZE - 1);
-            let entry = raw_entry(self.table, page).ok_or(format!("{page:#x} unmapped"))?;
-            if entry & PTE_WRITABLE == 0 {
+            let entry = leaf_at(self.table, page).ok_or(format!("{page:#x} unmapped"))?;
+            if !entry.prot.write {
                 check!(
                     mem::cow_fault(self.table, page),
                     "write fault refused at {at:#x}"
@@ -153,8 +152,8 @@ impl Space {
         Ok(PhysAddr::new(frame_of(self.table, va)?))
     }
 
-    fn entry(&self, va: u64) -> Result<u64, String> {
-        raw_entry(self.table, va).ok_or(format!("{va:#x} unmapped"))
+    fn entry(&self, va: u64) -> Result<crate::mem::aspace::Leaf, String> {
+        leaf_at(self.table, va).ok_or(format!("{va:#x} unmapped"))
     }
 }
 

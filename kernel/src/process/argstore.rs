@@ -93,6 +93,17 @@ pub(super) fn sys_args(buf_ptr: u64, buf_len: u64, selector: u64) -> u64 {
     block.len() as u64
 }
 
+/// The calling task's `argv` and `envp` blocks (empty when it has none):
+/// a WASI program's `args_get` and `environ_get` (stage WA4a).
+#[cfg(target_arch = "wasm32")]
+pub(super) fn current_blocks() -> (Vec<u8>, Vec<u8>) {
+    let blocks = BLOCKS.lock();
+    match blocks.get(task::current()).and_then(Option::as_ref) {
+        Some(entry) => (entry.argv.clone(), entry.envp.clone()),
+        None => (Vec::new(), Vec::new()),
+    }
+}
+
 /// How many slots hold blocks (the leak checks of the spawn suite).
 #[cfg(lazyos_tests)]
 pub fn live_count() -> usize {

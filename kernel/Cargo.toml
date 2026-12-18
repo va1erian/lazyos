@@ -30,7 +30,6 @@ gpt = { path = "../libs/gpt" }
 # same records and payload codecs the daemons link; the suite also serves the
 # library's in-memory tree through the real kernel path.
 fused = { path = "../libs/fused" }
-bootloader_api = "0.11.17"
 # ACPI table walker (docs/real-pc-boot-plan.md H2): the timer code reads the
 # FADT's PM timer, the MADT's local APIC and the HPET through it.
 acpi = { path = "../libs/acpi" }
@@ -82,11 +81,28 @@ libmessenger = { path = "../libs/messenger" }
 linked_list_allocator = "0.10"
 spin = "0.9"
 tiny-skia = { version = "0.12", default-features = false, features = ["no-std-float"] }
-uart_16550 = "0.3"
-x86_64 = "0.15"
 xmas-elf = "0.10"
 
+# The PC and x86-64 backends' own crates (`arch/x86_64/`, `platform/pc/`):
+# the loader's hand-off, the 16550 console UART and the CPU's registers and
+# tables. Another target builds the `null` backend and none of them, so a
+# neutral file that names one fails `tools/arch/check_targets.py`.
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+bootloader_api = "0.11.17"
+uart_16550 = "0.3"
+x86_64 = "0.15"
+
+# The WebAssembly program contract (stage WA2b): `process::image` checks a
+# program module with it before the host compiles it. Only the wasm32
+# backend loads modules.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasmprog = { path = "../libs/wasmprog" }
+# The WASI preview 1 table (stage WA4a): the `std` personality on wasm32.
+wasiabi = { path = "../libs/wasiabi" }
+
 [build-dependencies]
+# The WASI exports the wasm32 link keeps (stage WA4a).
+wasiabi = { path = "../libs/wasiabi" }
 font-atlas = { path = "../font-atlas" }
 
 [[bin]]

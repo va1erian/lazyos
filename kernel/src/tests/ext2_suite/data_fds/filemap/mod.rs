@@ -18,6 +18,8 @@ mod image;
 mod image_native;
 mod killed;
 mod lifecycle;
+// The table entries above a leaf are the x86-64 walk's (`tests::x86::pte`).
+#[cfg(target_arch = "x86_64")]
 mod parents;
 mod refresh;
 
@@ -113,7 +115,7 @@ impl Space {
     pub(super) fn touch(&self, va: u64, write: bool) -> Result<(), String> {
         let page = va & !(PAGE_SIZE - 1);
         for _ in 0..3 {
-            match raw_entry(self.table, page) {
+            match leaf_at(self.table, page) {
                 None => {
                     let mut error = Fault::NONE;
                     if write {
@@ -124,7 +126,7 @@ impl Space {
                         "demand fault refused at {va:#x}"
                     );
                 }
-                Some(entry) if write && entry & PTE_WRITABLE == 0 => {
+                Some(entry) if write && !entry.prot.write => {
                     check!(
                         mem::cow_fault(self.table, page),
                         "write fault refused at {va:#x}"
@@ -169,8 +171,8 @@ impl Space {
         Ok(())
     }
 
-    pub(super) fn entry(&self, va: u64) -> Option<u64> {
-        raw_entry(self.table, va)
+    pub(super) fn entry(&self, va: u64) -> Option<crate::mem::aspace::Leaf> {
+        leaf_at(self.table, va)
     }
 }
 
@@ -220,6 +222,7 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "linux_filemap_cache_body_fallocate",
         cache_body::fallocate_answers,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "linux_filemap_read_then_write_keeps_writable_parents",
         parents::read_then_write_keeps_writable_parents,

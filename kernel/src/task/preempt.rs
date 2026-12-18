@@ -234,6 +234,13 @@ fn point(place: fn()) {
     if crate::latency::window::is_open() {
         return;
     }
+    // Each task on a host thread of its own: the host schedules them, and
+    // there is no other task to switch this CPU to. What this CPU woke is
+    // not placed either (`task::kick`): such a backend's wake unparks the
+    // woken task's own thread.
+    if crate::arch::exec::HOST_THREADS {
+        return;
+    }
     // What this CPU woke and did not take goes elsewhere (`task::kick`).
     place();
     // An interrupt that stopped the idle context never switches from inside

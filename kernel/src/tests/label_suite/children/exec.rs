@@ -106,7 +106,7 @@ fn spawn_peer(cred: Cred) -> Result<usize, String> {
     // bytes and the frame is a page.
     unsafe { core::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len()) };
     check!(
-        task::harness::set_user_frame(slot, PEER_CODE, PEER_CODE + 4096),
+        task::harness::set_user_frame(slot, PEER_CODE, PEER_CODE + PAGE_SIZE),
         "could not point the peer at its program"
     );
     Ok(slot)

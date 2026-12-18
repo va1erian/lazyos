@@ -19,7 +19,7 @@ const SPACE: u64 = 0x0040_0000;
 
 /// Ten pages of blocks, then room for a whole fabric snapshot (`STATS_BUF` is the
 /// fifth page and `FabricStats::SIZE` grows with the task table).
-const SPACE_PAGES: u64 = 5 + (FabricStats::SIZE as u64).div_ceil(4096) + 1;
+const SPACE_PAGES: u64 = 5 + (FabricStats::SIZE as u64).div_ceil(PAGE_SIZE) + 1;
 
 /// Blocks inside the scratch space, one per page so page-crossing copies
 /// are not a factor in these tests.
@@ -72,7 +72,7 @@ fn failed(code: i64) -> u64 {
 fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
     let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
-    process::map_range(table, SPACE, SPACE + SPACE_PAGES * 4096).map_err(to_string)?;
+    process::map_range(table, SPACE, SPACE + SPACE_PAGES * PAGE_SIZE).map_err(to_string)?;
     mem::switch_to(table);
     let outcome = f();
     mem::switch_to(kernel);
@@ -116,17 +116,12 @@ fn string_field(bytes: &[u8]) -> Result<String, String> {
 
 /// Write bytes into the installed scratch space.
 fn write_bytes(va: u64, bytes: &[u8]) {
-    // Safety: the scratch pages are mapped writable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), va as *mut u8, bytes.len()) };
+    crate::tests::poke(va, bytes);
 }
 
 /// Read bytes from the installed scratch space.
 fn read_bytes(va: u64, len: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.resize(len, 0);
-    // Safety: the scratch pages are mapped readable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(va as *const u8, out.as_mut_ptr(), len) };
-    out
+    crate::tests::peek(va, len)
 }
 
 /// Run one op through the native gate with the args block at [`ARGS`] and

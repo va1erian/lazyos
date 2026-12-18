@@ -155,7 +155,7 @@ fn decoded(data: &[u8]) -> bool {
     }
     if let Ok(madt) = &platform.madt {
         check_sealed(&image, madt.table.phys, madt.table.length);
-        assert!(madt.lapic_address != 0 && madt.lapic_address % 4096 == 0);
+        assert!(madt.lapic_address != 0 && madt.lapic_address % crate::madt::LAPIC_BLOCK == 0);
         assert!(madt.ioapics.len() <= crate::madt::MAX_IOAPICS);
         assert!(madt.processors <= madt.table.length);
     }

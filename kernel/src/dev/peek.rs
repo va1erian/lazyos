@@ -262,7 +262,7 @@ pub fn mmio_read(slot: usize, bdf: u64, offset: u64, packed: u64, buf: u64) -> R
         return Err(ENXIO);
     }
     let bar_end = bar.base.checked_add(bar.len).ok_or(ENXIO)?;
-    if bar_end > mmio::phys_limit() || mmio::overlaps_ram(bar.base, bar_end) {
+    if bar_end > crate::arch::cpu::phys_limit() || mmio::overlaps_ram(bar.base, bar_end) {
         return Err(ENXIO);
     }
     // A gone function reads all-ones everywhere, command register

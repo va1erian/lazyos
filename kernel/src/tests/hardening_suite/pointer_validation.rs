@@ -63,9 +63,7 @@ pub fn valid_user_buffers_still_work() -> Result<(), String> {
         let block = SPACE + 0xFF8; // crosses the first page boundary
         let code = process::dispatch_for_test(10, cred_op::GET, u64::MAX, block);
         check!(code == 0, "creds get -> {code:#x}");
-        let mut words = [0u64; 5];
-        // Safety: the scratch pages are mapped readable while installed.
-        unsafe { core::ptr::copy_nonoverlapping(block as *const u64, words.as_mut_ptr(), 5) };
+        let words = crate::tests::peek_words::<5>(block);
         check!(
             Cred::from_words(words) == Cred::ROOT,
             "creds read back as {words:?}"
@@ -87,8 +85,7 @@ pub fn valid_user_buffers_still_work() -> Result<(), String> {
             code == crate::sysinfo::SIZE,
             "sysinfo snapshot -> {code:#x}"
         );
-        // Safety: mapped readable; the syscall just wrote the header word.
-        let version = unsafe { core::ptr::read((SPACE + 0x2000) as *const u64) };
+        let [version] = crate::tests::peek_words::<1>(SPACE + 0x2000);
         check!(
             version == crate::sysinfo::SYSTEM_STATS_VERSION,
             "sysinfo version word is {version}"
@@ -156,7 +153,7 @@ pub fn user_ptr_edge_cases() -> Result<(), String> {
         use crate::user_ptr::{
             try_access, try_copy_from, try_copy_to, try_cstr, try_read, try_write, CStrError, Fault,
         };
-        let end = SPACE + SPACE_PAGES * 4096;
+        let end = SPACE + SPACE_PAGES * PAGE_SIZE;
         check!(
             try_write::<u64>(SPACE + 4092, 0x0102_0304_0506_0708).is_ok(),
             "a write straddling two mapped pages failed"
@@ -227,9 +224,9 @@ pub fn unterminated_path_is_refused() -> Result<(), String> {
     fresh()?;
     let _strict = Strict::on();
     in_space(|| -> Result<(), String> {
-        // 4096 non-NUL bytes fill the whole native-string cap.
+        // Non-NUL bytes fill the whole native-string cap.
         check!(
-            crate::user_ptr::try_copy_to(SPACE, &[b'A'; 4096]).is_ok(),
+            crate::user_ptr::try_copy_to(SPACE, &[b'A'; process::USER_CSTR_MAX]).is_ok(),
             "failed to seed the unterminated path"
         );
         check!(

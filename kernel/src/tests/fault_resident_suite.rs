@@ -75,7 +75,7 @@ fn soak_reads() -> Result<(), String> {
             mem::frame_stats().free
         );
         check!(
-            raw_entry(table, base + PAGE_SIZE).is_none(),
+            leaf_at(table, base + PAGE_SIZE).is_none(),
             "a read materialized the second page"
         );
         Ok(())

@@ -336,7 +336,7 @@ python tools/trace/catalog.py --check            # channel catalogue current aft
 python tools/fhs/check_literals.py               # well-known paths come from libs/fhs, never literals
 python tools/sync/check_locks.py --ratchet       # no new raw `spin` lock in the kernel trees
 python tools/sync/check_polls.py --ratchet       # no new timer poll (wake on a wait set)
-python tools/arch/check_leaks.py --ratchet --summary # no new x86-64 leak outside arch/x86_64 and platform/pc
+python tools/arch/check_leaks.py --ratchet --summary # no x86-64 leak outside arch/x86_64 and platform/pc (zero since A9)
 python tools/devtool/check_interfaces.py         # every idl/ interface is denied or reviewed for developer tools
 ```
 

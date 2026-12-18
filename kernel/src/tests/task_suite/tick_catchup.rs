@@ -70,7 +70,7 @@ fn wait_for_tick(from: u64) -> bool {
         if task::ticks() != from {
             return true;
         }
-        core::hint::spin_loop();
+        crate::tests::suite::spin_for_interrupt();
     }
     false
 }

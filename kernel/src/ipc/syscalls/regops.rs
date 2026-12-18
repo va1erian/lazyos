@@ -215,7 +215,7 @@ pub(super) fn registry_list(args: &MsgArgs) -> Result<MsgResult, i64> {
     };
     let mut encoded = Vec::new();
     parcel.encode(&mut encoded).map_err(|_| errno::E2BIG)?;
-    if encoded.len() > args.buf_cap as usize {
+    if encoded.len() > args.cap() {
         return Err(errno::E2BIG);
     }
     copy_out(args.buf_ptr, &encoded)?;

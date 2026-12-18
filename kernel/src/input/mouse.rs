@@ -1,7 +1,7 @@
 //! PS/2 mouse driver (i8042 auxiliary port, IRQ12).
 
 use crate::platform::pio::{inb, outb};
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 /// Current mouse state in screen pixels.
@@ -24,6 +24,9 @@ static STATE: Mutex<MouseState> = Mutex::new(MouseState {
     moved: false,
 });
 static BOUNDS: Mutex<(i32, i32)> = Mutex::new((1280, 720));
+/// Where the bounds sit in the framebuffer (`x << 32 | y`): the logical
+/// screen's offset, which an absolute pointer's framebuffer pixels lose.
+static ORIGIN: AtomicU64 = AtomicU64::new(0);
 static PACKET: Mutex<Packet> = Mutex::new(Packet::new());
 
 /// Bytes per packet: 3 for a plain PS/2 mouse, 4 once the IntelliMouse wheel
@@ -181,12 +184,19 @@ fn enable_wheel() -> bool {
 pub fn set_bounds(width: i32, height: i32) {
     // `BOUNDS` and `STATE` are shared with the IRQ12 handler.
     crate::arch::irq::without(|| {
-        let mut bounds = BOUNDS.lock();
-        *bounds = (width.max(1), height.max(1));
+        let (width, height) = (width.max(1), height.max(1));
+        *BOUNDS.lock() = (width, height);
         let mut state = STATE.lock();
         state.x = state.x.clamp(0, width - 1);
         state.y = state.y.clamp(0, height - 1);
     })
+}
+
+/// Where the logical screen sits in the framebuffer: [`place`] takes
+/// framebuffer pixels (the page's canvas is the whole framebuffer) and
+/// moves them by this before clamping to the bounds.
+pub fn set_origin(x: i32, y: i32) {
+    ORIGIN.store((x.max(0) as u64) << 32 | y.max(0) as u64, Ordering::Relaxed);
 }
 
 /// Feed a byte from the auxiliary port (called from the IRQ12 handler).
@@ -255,6 +265,46 @@ pub fn push_byte(byte: u8) {
     }
 }
 
+/// Put the pointer at `(x, y)`, framebuffer pixels, clamped to the screen
+/// once moved by its origin ([`set_origin`]): an
+/// absolute pointing device, the page's (`platform::web::input`), whose
+/// position is the browser's and so needs no deltas, no acceleration and
+/// no guess at where the kernel's pointer is. Called where [`push_byte`]
+/// is (interrupt context); buttons and the wheel still come as packets.
+#[cfg_attr(not(any(lazyos_tests, target_arch = "wasm32")), allow(dead_code))]
+pub fn place(x: i32, y: i32) {
+    let (width, height) = *BOUNDS.lock();
+    let origin = ORIGIN.load(Ordering::Relaxed);
+    let (x, y) = (x - (origin >> 32) as i32, y - origin as u32 as i32);
+    let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
+    // The bus hears every place, even one where the pointer already is:
+    // `inputd` keeps a position of its own (it may have just restarted),
+    // and a repeat merges into the record before it.
+    super::mouse_tap::place(x, y, width, height);
+    let mut state = STATE.lock();
+    let moved = (state.x, state.y) != (x, y);
+    state.x = x;
+    state.y = y;
+    state.moved |= moved;
+    drop(state);
+    if moved && crate::display::bound() {
+        crate::display::push_pointer_move(x, y);
+    }
+}
+
+/// The screen the pointer is clamped to, for the suite.
+#[cfg(lazyos_tests)]
+pub fn bounds_for_test() -> (i32, i32) {
+    crate::arch::irq::without(|| *BOUNDS.lock())
+}
+
+/// Put back a state [`state`] copied, `moved` flag included: a case that
+/// moved the pointer leaves it as it found it.
+#[cfg(lazyos_tests)]
+pub fn restore_state_for_test(saved: MouseState) {
+    crate::arch::irq::without(|| *STATE.lock() = saved)
+}
+
 /// A copy of the current mouse state (for the display grant's initial pointer
 /// seed and diagnostics).
 pub fn state() -> MouseState {
@@ -282,9 +332,11 @@ pub fn take_moved() -> Option<(i32, i32)> {
 }
 
 /// Put the driver in 3- or 4-byte packet mode and drop any half-received
-/// packet, for tests (the real switch happens in [`init`]).
-#[cfg(lazyos_tests)]
-pub fn set_wheel_mode_for_test(wheel: bool) {
+/// packet: for tests, and for a machine with no i8042 handshake whose
+/// mouse is known to send wheel packets (the page's, `platform::web`). The
+/// PC's switch happens in [`init`].
+#[cfg_attr(not(any(lazyos_tests, target_arch = "wasm32")), allow(dead_code))]
+pub fn set_wheel_mode(wheel: bool) {
     PACKET_LEN.store(if wheel { 4 } else { 3 }, Ordering::Relaxed);
     PACKET.lock().index = 0;
 }

@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// `alloc_frame` hands out distinct, 4 KiB-aligned frames outside low memory.
+/// `alloc_frame` hands out distinct, page-aligned frames outside low memory.
 ///
 /// #54 replaces the bump allocator; keep this on the public API only, and
 /// add counter assertions (e.g. `allocated()`) in a new test here.
@@ -14,8 +14,8 @@ pub fn frames_distinct_aligned() -> Result<(), String> {
             .ok_or_else(|| format!("frame {index}: alloc_frame returned None"))?;
         let address = phys.as_u64();
         check!(
-            address & 0xfff == 0,
-            "frame {index} {address:#x} is not 4 KiB aligned"
+            address % crate::mem::PAGE_SIZE == 0,
+            "frame {index} {address:#x} is not page aligned"
         );
         check!(
             address >= 0x10_0000,
@@ -54,66 +54,12 @@ pub fn zeroed_frame_clear() -> Result<(), String> {
     Ok(())
 }
 
-/// A fresh user table shares every kernel-half PML4 entry and has an empty
-/// user half.
-pub fn user_table_shares_kernel_half() -> Result<(), String> {
-    let table = mem::new_user_table().ok_or("new_user_table returned None")?;
-    let kernel = mem::active_space();
-    // Safety: both are live PML4 frames mapped through the physical map.
-    let kernel_entries = unsafe {
-        core::slice::from_raw_parts(
-            mem::phys_view(
-                crate::arch::aspace::root_for_test(kernel),
-                crate::mem::PAGE_SIZE as usize,
-            )
-            .cast::<u64>(),
-            512,
-        )
-    };
-    // Safety: as above.
-    let user_entries = unsafe {
-        core::slice::from_raw_parts(
-            mem::phys_view(
-                crate::arch::aspace::root_for_test(table),
-                crate::mem::PAGE_SIZE as usize,
-            )
-            .cast::<u64>(),
-            512,
-        )
-    };
-    // The private user window starts empty; everything above it (the
-    // shared-buffer window and the kernel half) is the kernel's.
-    for index in 0..mem::USER_PML4_ENTRIES {
-        check!(
-            user_entries[index] & PTE_PRESENT == 0,
-            "new user table entry {index} is present: {:#x}",
-            user_entries[index]
-        );
-    }
-    for index in mem::USER_PML4_ENTRIES..512 {
-        check!(
-            user_entries[index] == kernel_entries[index],
-            "PML4 entry {index} differs: kernel {:#x}, new table {:#x}",
-            kernel_entries[index],
-            user_entries[index]
-        );
-    }
-    // The heap and the physical map live in the shared kernel half.
-    let heap = (mem::HEAP_START >> 39 & 0x1ff) as usize;
-    check!(
-        user_entries[heap] & PTE_PRESENT != 0,
-        "heap entry {heap} missing"
-    );
-    mem::free_user_table(table);
-    Ok(())
-}
-
 /// COW fork: clone marks both sides read-only; the first writer gets a
 /// private copy with the original contents, and the last one left keeps the
 /// shared frame, made writable in place (the refcount-1 shortcut, P6.6).
 pub fn cow_clone_copies_on_write() -> Result<(), String> {
     let parent = mem::new_user_table().ok_or("new_user_table failed")?;
-    let pages = process::map_range(parent, TEST_VA, TEST_VA + 2 * 4096).map_err(to_string)?;
+    let pages = process::map_range(parent, TEST_VA, TEST_VA + 2 * PAGE_SIZE).map_err(to_string)?;
     check!(
         pages.len() == 2,
         "map_range mapped {} pages, expected 2",
@@ -126,19 +72,19 @@ pub fn cow_clone_copies_on_write() -> Result<(), String> {
     let child = mem::clone_user_table(parent).ok_or("clone_user_table failed")?;
     for (index, (va, parent_phys)) in pages.iter().enumerate() {
         let parent_entry =
-            raw_entry(parent, *va).ok_or_else(|| format!("parent lost page {index}"))?;
+            leaf_at(parent, *va).ok_or_else(|| format!("parent lost page {index}"))?;
         let child_entry =
-            raw_entry(child, *va).ok_or_else(|| format!("child missing page {index}"))?;
+            leaf_at(child, *va).ok_or_else(|| format!("child missing page {index}"))?;
         check!(
-            parent_entry & PTE_WRITABLE == 0 && parent_entry & COW_BIT != 0,
-            "parent page {index} is not COW read-only after clone: {parent_entry:#x}"
+            !parent_entry.prot.write && parent_entry.kind == LeafKind::Cow,
+            "parent page {index} is not COW read-only after clone: {parent_entry:?}"
         );
         check!(
-            child_entry & PTE_WRITABLE == 0 && child_entry & COW_BIT != 0,
-            "child page {index} is not COW read-only after clone: {child_entry:#x}"
+            !child_entry.prot.write && child_entry.kind == LeafKind::Cow,
+            "child page {index} is not COW read-only after clone: {child_entry:?}"
         );
         check!(
-            child_entry & PTE_ADDR == *parent_phys,
+            child_entry.frame.as_u64() == *parent_phys,
             "child page {index} does not share the parent frame"
         );
     }
@@ -173,12 +119,12 @@ pub fn cow_clone_copies_on_write() -> Result<(), String> {
             "cow_fault failed on the parent, page {index}"
         );
         let parent_phys = frame_of(parent, *va)?;
-        let parent_entry = raw_entry(parent, *va).ok_or("parent lost the page")?;
+        let parent_entry = leaf_at(parent, *va).ok_or("parent lost the page")?;
         check!(
             parent_phys == *shared_phys
-                && parent_entry & PTE_WRITABLE != 0
-                && parent_entry & COW_BIT == 0,
-            "parent page {index}, the frame's last owner, was copied or left read-only: {parent_entry:#x}"
+                && parent_entry.prot.write
+                && parent_entry.kind != LeafKind::Cow,
+            "parent page {index}, the frame's last owner, was copied or left read-only: {parent_entry:?}"
         );
         check!(
             frame_matches(parent_phys, seed),
@@ -212,7 +158,7 @@ pub fn soak_cow_fork_churn() -> Result<(), String> {
     for iteration in 0..ITERATIONS {
         let parent = mem::new_user_table()
             .ok_or_else(|| format!("iteration {iteration}: new_user_table failed"))?;
-        let pages = process::map_range(parent, TEST_VA, TEST_VA + PAGES * 4096)
+        let pages = process::map_range(parent, TEST_VA, TEST_VA + PAGES * PAGE_SIZE)
             .map_err(|error| format!("iteration {iteration}: {error}"))?;
         for (index, (_, phys)) in pages.iter().enumerate() {
             fill_frame(*phys, page_seed(iteration, index));
@@ -279,7 +225,8 @@ pub fn cow_sole_owner_keeps_frame() -> Result<(), String> {
             free_before = mem::frame_stats().free;
         }
         let parent = mem::new_user_table().ok_or("new_user_table failed")?;
-        let pages = process::map_range(parent, TEST_VA, TEST_VA + 2 * 4096).map_err(to_string)?;
+        let pages =
+            process::map_range(parent, TEST_VA, TEST_VA + 2 * PAGE_SIZE).map_err(to_string)?;
         for (index, (_, phys)) in pages.iter().enumerate() {
             fill_frame(*phys, page_seed(iteration, index));
         }
@@ -299,10 +246,10 @@ pub fn cow_sole_owner_keeps_frame() -> Result<(), String> {
                 mem::frame_stats().allocated == allocated,
                 "iteration {iteration}: the sole owner's fault allocated a frame"
             );
-            let entry = raw_entry(parent, *va).ok_or("the page vanished")?;
+            let entry = leaf_at(parent, *va).ok_or("the page vanished")?;
             check!(
-                entry & PTE_ADDR == *phys && entry & PTE_WRITABLE != 0 && entry & COW_BIT == 0,
-                "iteration {iteration}: page {index} entry {entry:#x} after the fault"
+                entry.frame.as_u64() == *phys && entry.prot.write && entry.kind != LeafKind::Cow,
+                "iteration {iteration}: page {index} entry {entry:?} after the fault"
             );
             check!(
                 frame_matches(*phys, page_seed(iteration, index)),

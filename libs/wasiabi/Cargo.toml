@@ -1,0 +1,12 @@
+[package]
+name = "wasiabi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "WASI preview 1 as the wasm32 kernel's WASI personality serves it (docs/arch-abstraction-plan.md WA4a): the imports and their signatures, the errno numbers, the structure layouts; no_std, host-tested"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "wasiabi"
+path = "src/lib.rs"
+

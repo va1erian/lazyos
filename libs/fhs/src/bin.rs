@@ -46,6 +46,10 @@ programs! {
     LOGIND = "logind";
     /// `logd`, the log service.
     LOGD = "logd";
+    /// `stdcheck`, the WebAssembly boot's first `std` program: a WASI
+    /// fixture `init` starts as `user` (stage WA4a, `tools/wasm/fixtures`).
+    /// Only the wasm32 boot volume carries it.
+    STDCHECK = "stdcheck";
     /// `healthd`, the health monitor.
     HEALTHD = "healthd";
     /// `clipboardd`, the clipboard service.

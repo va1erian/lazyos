@@ -1,7 +1,7 @@
 //! File pages that are read before they are written, in a region nothing had touched (issue #853): the
 //! read maps the page read-only (`MAP_SHARED` waits for its first store, `MAP_PRIVATE` is copy-on-write),
 //! and the store that follows must find writable table entries above the leaf as well. See
-//! `mem_suite::table_parents` for the walk and the other paths.
+//! `tests::x86::table_parents` for the walk and the other paths.
 
 use super::*;
 use crate::mem::PAGE_SIZE;
@@ -32,7 +32,7 @@ fn read_then_write_on(dir: &str) -> Result<(), String> {
             // The read: a read-only leaf, the first in its region.
             space.touch(va, false)?;
             check!(
-                space.entry(va).ok_or("unmapped")? & PTE_WRITABLE == 0,
+                !space.entry(va).ok_or("unmapped")?.prot.write,
                 "{name} page {page}: the read mapped a writable page"
             );
             parents_writable(space.table, va)
@@ -40,7 +40,7 @@ fn read_then_write_on(dir: &str) -> Result<(), String> {
             // The store: the leaf becomes writable in place (or is copied); the walk must allow it.
             space.touch(va, true)?;
             check!(
-                space.entry(va).ok_or("unmapped")? & PTE_WRITABLE != 0,
+                space.entry(va).ok_or("unmapped")?.prot.write,
                 "{name} page {page}: the store left the page read-only"
             );
             parents_writable(space.table, va)

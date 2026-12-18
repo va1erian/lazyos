@@ -15,8 +15,7 @@ fn read_block(capacity: u64) -> Result<alloc::vec::Vec<u64>, String> {
         let words = code as usize / 8;
         let mut out = alloc::vec![0u64; words];
         for (index, word) in out.iter_mut().enumerate() {
-            // Safety: the scratch pages are mapped readable while installed.
-            *word = unsafe { core::ptr::read_volatile((SPACE as *const u64).add(index)) };
+            *word = super::sysinfo_suite::read_word(index)?;
         }
         Ok(out)
     })

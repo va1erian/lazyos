@@ -34,15 +34,11 @@ fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
 }
 
 fn write_bytes(va: u64, bytes: &[u8]) {
-    // SAFETY: the scratch pages are mapped writable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), va as *mut u8, bytes.len()) };
+    crate::tests::poke(va, bytes);
 }
 
 fn read_bytes(va: u64, len: usize) -> Vec<u8> {
-    let mut out = vec![0u8; len];
-    // SAFETY: the scratch pages are mapped readable while installed.
-    unsafe { core::ptr::copy_nonoverlapping(va as *const u8, out.as_mut_ptr(), len) };
-    out
+    crate::tests::peek(va, len)
 }
 
 /// One op; `Ok(result)` or `Err(errno)`.

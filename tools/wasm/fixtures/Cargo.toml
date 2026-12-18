@@ -1,0 +1,25 @@
+[package]
+name = "wasi-fixtures"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "LazyOS WASI personality fixtures (built for wasm32-wasip1-threads, stage WA4a)"
+
+# Standalone workspace: these are WASI programs, never part of the OS build.
+[workspace]
+
+[dependencies]
+# Well-known paths, as every program takes them.
+fhs = { path = "../../../libs/fhs" }
+
+[[bin]]
+name = "stdcheck"
+path = "src/stdcheck.rs"
+
+[profile.release]
+opt-level = "s"
+debug = false
+strip = true
+panic = "abort"
+codegen-units = 1
+lto = true

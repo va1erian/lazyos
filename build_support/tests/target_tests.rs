@@ -22,7 +22,19 @@ fn a_row_without_a_backend_is_refused() {
             "{error}"
         );
         assert!(error.contains(row.name), "{error}");
+        if let Some(why) = row.pending {
+            assert!(error.contains(why), "{error}");
+        }
     }
+}
+
+#[test]
+fn wasm32_names_its_suite_and_the_stage_that_boots_it() {
+    let error = buildable("wasm32").expect_err("no wasm32 image yet");
+    assert!(
+        error.contains("tools/wasm/run.py") && error.contains("WA2"),
+        "{error}"
+    );
 }
 
 #[test]

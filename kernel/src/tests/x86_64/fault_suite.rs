@@ -2,7 +2,6 @@
 //! pointer, privileged instruction or divide error ends that process with a
 //! `128 + signal` status and never takes the machine (or its siblings) down.
 
-use super::*;
 use crate::arch::fault::{self, Fault};
 use crate::arch::fault_report;
 use crate::mem::vma::{Kind, Prot};
@@ -10,6 +9,7 @@ use crate::mem::PAGE_SIZE;
 use crate::task::signal;
 use crate::task::TaskState;
 use crate::tests::x86::exception_frame::{exception_frame, rip_index, trap_frame};
+use crate::tests::*;
 
 const ALL_FAULTS: [Fault; 10] = [
     Fault::DivideError,
@@ -451,7 +451,7 @@ pub fn report_code_never_faults() -> Result<(), String> {
     outcome
 }
 
-pub(super) const CASES: &[(&str, Test)] = &[
+pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("fault_exception_enters_handler", exception_enters_handler),
     (
         "fault_exception_without_handler_falls_through",

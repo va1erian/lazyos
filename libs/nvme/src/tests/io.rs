@@ -262,7 +262,7 @@ fn media_error_fails_the_transfer_but_not_the_controller() {
             &model,
             Op::Read,
             0,
-            &[(buffer.virt, 4096)],
+            &[(buffer.virt, crate::PAGE as usize)],
             &translate,
             &mut wait_for(&model),
         )
@@ -312,7 +312,7 @@ fn a_hung_command_detaches_the_controller() {
         &model,
         Op::Read,
         0,
-        &[(buffer.virt, 4096)],
+        &[(buffer.virt, crate::PAGE as usize)],
         &translate,
         &mut wait_for(&model),
     );
@@ -327,7 +327,7 @@ fn a_hung_command_detaches_the_controller() {
         &model,
         Op::Read,
         0,
-        &[(buffer.virt, 4096)],
+        &[(buffer.virt, crate::PAGE as usize)],
         &translate,
         &mut wait_for(&model),
     );
@@ -346,7 +346,7 @@ fn bounds_and_partial_blocks_are_refused() {
             &model,
             Op::Read,
             12,
-            &[(buffer.virt, 4096)],
+            &[(buffer.virt, crate::PAGE as usize)],
             &translate,
             &mut wait
         ),

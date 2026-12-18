@@ -25,7 +25,7 @@ fn bound_with_wheel() -> Result<(), String> {
         process::dispatch_for_test(12, crate::display::op::BIND, info.as_mut_ptr() as u64, 0);
     check!(code == 0, "bind -> {code:#x}");
     drain()?;
-    mouse::set_wheel_mode_for_test(true);
+    mouse::set_wheel_mode(true);
     Ok(())
 }
 
@@ -47,7 +47,7 @@ fn drain() -> Result<(), String> {
 }
 
 fn finish() {
-    mouse::set_wheel_mode_for_test(false);
+    mouse::set_wheel_mode(false);
     process::dispatch_for_test(12, crate::display::op::UNBIND, 0, 0);
     task::harness::switch_current(task::KERNEL_TASK);
     crate::display::reset();
@@ -138,7 +138,7 @@ pub fn wheel_reaches_compositor() -> Result<(), String> {
 /// bit 3 clear resynchronises the packet stream instead of shifting it.
 pub fn plain_mouse_and_resync() -> Result<(), String> {
     bound_with_wheel()?;
-    mouse::set_wheel_mode_for_test(false);
+    mouse::set_wheel_mode(false);
     for byte in [0x08u8, 0, 0] {
         mouse::push_byte(byte);
     }
@@ -155,7 +155,7 @@ pub fn plain_mouse_and_resync() -> Result<(), String> {
     );
 
     // Back in wheel mode the stream is still aligned.
-    mouse::set_wheel_mode_for_test(true);
+    mouse::set_wheel_mode(true);
     push_packet(0, 0, 0, -1);
     let count = poll(&mut events);
     check!(

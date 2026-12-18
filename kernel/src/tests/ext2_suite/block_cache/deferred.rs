@@ -138,7 +138,8 @@ pub fn deferred_writeback_by_users() -> Result<(), String> {
         // miss, that would wait for the provider. The page stays dirty.
         let node = fs.open_node("/f").map_err(fs_error)?.ok_or("no node")?;
         check!(
-            fs.flush_page(node, 0, &data[..4096], false).is_none(),
+            fs.flush_page(node, 0, &data[..PAGE_SIZE as usize], false)
+                .is_none(),
             "the kernel task flushed a mapped page into a provider volume"
         );
         check!(
@@ -149,7 +150,8 @@ pub fn deferred_writeback_by_users() -> Result<(), String> {
         // A waiting caller (a user task's `msync`) does write it.
         task::harness::switch_current(user);
         check!(
-            matches!(fs.flush_page(node, 0, &data[..4096], true), Some(Ok(4096))),
+            fs.flush_page(node, 0, &data[..PAGE_SIZE as usize], true)
+                == Some(Ok(PAGE_SIZE as usize)),
             "a user task's mapped page did not reach the file"
         );
         // An interactive task waits a whole interval past the due tick.

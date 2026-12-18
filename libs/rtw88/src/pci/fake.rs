@@ -15,6 +15,7 @@ use std::vec::Vec;
 use crate::error::{Error, Result};
 
 use super::regs::*;
+use super::ring::PAGE;
 use super::{DmaAlloc, DmaBuf, Mmio};
 
 /// One register access, in order.
@@ -258,14 +259,14 @@ impl HeapDma {
 }
 
 // SAFETY: every block is a fresh zeroed heap allocation of `len` bytes,
-// 4096 aligned (unless `misalign` asks otherwise, which `Pci` refuses),
+// page aligned (unless `misalign` asks otherwise, which `Pci` refuses),
 // freed only when the allocator drops, after the `Pci` that owns it.
 unsafe impl DmaAlloc for HeapDma {
     fn alloc(&mut self, len: usize) -> Result<DmaBuf> {
         if self.blocks.len() >= self.limit {
             return Err(Error::NoMemory);
         }
-        let layout = Layout::from_size_align(len + 4096, 4096).map_err(|_| Error::NoMemory)?;
+        let layout = Layout::from_size_align(len + PAGE, PAGE).map_err(|_| Error::NoMemory)?;
         // SAFETY: `layout` has a non-zero size.
         let base = unsafe { alloc_zeroed(layout) };
         if base.is_null() {
@@ -273,12 +274,12 @@ unsafe impl DmaAlloc for HeapDma {
         }
         let skew = usize::from(self.misalign);
         let buf = DmaBuf {
-            // SAFETY: the allocation has 4096 spare bytes.
+            // SAFETY: the allocation has a page of spare bytes.
             virt: unsafe { base.add(skew) },
             phys: self.next_phys,
             len,
         };
-        self.next_phys += (len as u64).div_ceil(4096) * 4096 + 4096;
+        self.next_phys += (len.div_ceil(PAGE) * PAGE + PAGE) as u64;
         self.blocks.push(buf);
         Ok(buf)
     }
@@ -288,7 +289,7 @@ impl Drop for HeapDma {
     fn drop(&mut self) {
         let skew = usize::from(self.misalign);
         for b in &self.blocks {
-            let layout = Layout::from_size_align(b.len + 4096, 4096).unwrap();
+            let layout = Layout::from_size_align(b.len + PAGE, PAGE).unwrap();
             // SAFETY: allocated in `alloc` with this layout at `virt - skew`.
             unsafe { dealloc(b.virt.sub(skew), layout) };
         }

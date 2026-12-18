@@ -8,6 +8,7 @@ mod abi;
 mod aspace;
 mod aspace_map;
 mod bus;
+mod caps;
 mod cpu;
 mod flush;
 mod intc;
@@ -93,6 +94,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("arch_layout_page_helpers", layout::page_helpers),
     ("arch_layout_user_range_edges", layout::user_range_edges),
+    ("arch_layout_user_addr_steps", layout::user_addr_steps),
     (
         "arch_layout_validator_refuses_outside",
         layout::validator_refuses_outside,
@@ -166,6 +168,12 @@ pub(super) const CASES: &[(&str, Test)] = &[
         abi::native_frame_round_trips,
     ),
     ("arch_abi_native_soak", abi::native_soak),
+    ("arch_caps_aliased_mappings", caps::aliased_mappings),
+    (
+        "arch_caps_aliased_mappings_soak",
+        caps::aliased_mappings_soak,
+    ),
+    ("arch_caps_host_threads", caps::host_threads),
 ];
 
 /// The tick's hook into the suite (`task::harness::note_tick_locks`, the
@@ -199,7 +207,7 @@ fn wait_ticks(ticks: u64) -> bool {
         if crate::task::ticks().wrapping_sub(start) >= ticks {
             return true;
         }
-        core::hint::spin_loop();
+        crate::tests::suite::spin_for_interrupt();
     }
     false
 }

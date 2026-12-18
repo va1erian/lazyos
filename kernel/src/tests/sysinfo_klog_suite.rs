@@ -11,9 +11,7 @@ fn klog_read(capacity: u64) -> Result<(u64, alloc::vec::Vec<u8>), String> {
     in_space(|| {
         let code = process::dispatch_for_test(14, sysinfo::op::KLOG, SPACE, capacity);
         check!((code as i64) >= 8, "klog op returned {code:#x}");
-        let mut raw = alloc::vec![0u8; code as usize];
-        // Safety: the scratch pages are mapped readable while installed.
-        unsafe { core::ptr::copy_nonoverlapping(SPACE as *const u8, raw.as_mut_ptr(), raw.len()) };
+        let raw = crate::tests::peek(SPACE, code as usize);
         let total = u64::from_le_bytes(raw[..8].try_into().unwrap());
         Ok((total, raw[8..].to_vec()))
     })

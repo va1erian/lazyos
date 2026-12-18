@@ -23,6 +23,9 @@ pub const MAX_LAPIC_NMIS: usize = 16;
 pub const MAX_LAPICS: usize = 256;
 /// Entries examined at most (an 8 KiB MADT of 8-byte entries is 1024).
 const MAX_ENTRIES: u32 = 8192;
+/// The local APIC's register block: 4 KiB, aligned to its size (Intel SDM
+/// vol. 3, 11.4.1), so the MADT's base must be a multiple of it.
+pub const LAPIC_BLOCK: u64 = 4096;
 
 /// `Flags` bit: the machine also has dual 8259 PICs.
 pub const PCAT_COMPAT: u32 = 1;
@@ -111,7 +114,7 @@ impl Madt {
             madt.entry(mem, at, kind, len)?;
             offset += len;
         }
-        if madt.lapic_address == 0 || !madt.lapic_address.is_multiple_of(4096) {
+        if madt.lapic_address == 0 || !madt.lapic_address.is_multiple_of(LAPIC_BLOCK) {
             return Err(Error::Malformed);
         }
         Ok(madt)

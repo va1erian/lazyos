@@ -94,7 +94,7 @@ pub fn create_from_frames(
         Ok(handle) => handle,
         Err(error) => {
             for mapping in &mappings {
-                unmap_mapping(mapping, size);
+                unmap_mapping(&mut registry.copies, mapping, size, &frames);
             }
             free_frames(&frames);
             release_dma_accounting(&mut registry, slot);

@@ -117,7 +117,9 @@ pub trait Filesystem: Send + Sync {
             if offset >= meta.size {
                 return Ok(0);
             }
-            let keep = data.len().min((meta.size - offset) as usize);
+            let keep = data
+                .len()
+                .min(usize::try_from(meta.size - offset).unwrap_or(usize::MAX));
             self.write_node(node, offset, &data[..keep])
         }))
     }

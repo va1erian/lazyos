@@ -24,6 +24,8 @@ use core::sync::atomic::{fence, Ordering};
 /// Legacy virtio register offsets in the I/O BAR.
 const GUEST_FEATURES: u64 = 4;
 const QUEUE_ADDRESS: u64 = 8;
+/// The queue address register counts 4 KiB frames (virtio 1.0, 4.1.5.1.3.1).
+const QUEUE_PFN_SHIFT: u32 = 12;
 const QUEUE_SIZE: u64 = 12;
 const QUEUE_SELECT: u64 = 14;
 const QUEUE_NOTIFY: u64 = 16;
@@ -35,10 +37,10 @@ const TX_QUEUE: u64 = 1;
 /// Offset of the TX packet inside [`Region`].
 const PACKET_OFFSET: usize = 12288;
 
-/// One contiguous, page-aligned region of the kernel image: the legacy queue
-/// address register needs a physical page frame number, so the descriptor
-/// table, rings and packet must be physically contiguous.
-#[repr(C, align(4096))]
+/// One contiguous region of the kernel image, aligned as the legacy queue
+/// asks: the queue address register holds a 4 KiB frame number, so the
+/// descriptor table, rings and packet must be physically contiguous.
+#[repr(C, align(4096))] // arch-ok: the legacy queue's alignment (virtio 1.0, 2.4.2), a device unit
 struct Region(UnsafeCell<[u8; 16384]>);
 
 // SAFETY: the device is quiesced (reset) before the test returns, and the
@@ -75,7 +77,9 @@ impl Route {
     fn requested(self) -> bool {
         match self {
             Route::Line(line) => chip::requested(line),
-            Route::Vector(index) => crate::arch::lapic::requested(crate::dev::msi::vector(index)),
+            Route::Vector(index) => {
+                crate::platform::irq::msi_requested(crate::dev::msi::vector(index))
+            }
         }
     }
 
@@ -148,7 +152,7 @@ fn drive(
     // SAFETY: the region is 16 KiB of our own static memory, no device is
     // using it yet (it was just reset), and every offset below is inside it.
     unsafe { core::ptr::write_bytes(base, 0, 16384) };
-    let phys = crate::block::virt_to_phys(x86_64::VirtAddr::from_ptr(base as *const u8))
+    let phys = crate::block::virt_to_phys(base as u64)
         .ok_or("no physical address for the queue")?
         .as_u64();
     check!(
@@ -156,7 +160,7 @@ fn drive(
         "queue at {phys:#x} is above the legacy 32-bit PFN limit"
     );
     expect_ok(
-        io(QUEUE_ADDRESS, 4, true, (phys >> 12) as u32),
+        io(QUEUE_ADDRESS, 4, true, (phys >> QUEUE_PFN_SHIFT) as u32),
         "queue address",
     )?;
     expect_ok(io(STATUS, 1, true, 7), "driver ok")?;

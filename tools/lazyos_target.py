@@ -29,7 +29,8 @@ class Target:
     kernel: str
     #: The native programs' Rust triple (`user/`).
     native: str
-    #: The Rust triple of `std` programs run through the Linux personality.
+    #: The Rust triple of `std` programs run through the Linux personality
+    #: (WASI on WebAssembly).
     linux: str | None
     #: zig's spelling of the same target, for C and C++.
     zig: str | None
@@ -41,8 +42,12 @@ class Target:
     openssl: str | None
     #: Third-party recipes build their portable code (no assembly, no JIT).
     portable: bool
-    #: Whether the kernel has a backend for this CPU.
+    #: Whether an image builds for this CPU: a kernel backend and everything
+    #: an image boots.
     backend: bool
+    #: For a row with a kernel backend but no image yet, what it lacks: the
+    #: refusal names it in place of "no backend".
+    pending: str | None
 
 
 DEFAULT = "x86_64"
@@ -59,6 +64,7 @@ TARGETS = (
         openssl="linux-x86_64",
         portable=False,
         backend=True,
+        pending=None,
     ),
     Target(
         name="aarch64",
@@ -71,18 +77,24 @@ TARGETS = (
         openssl="linux-aarch64",
         portable=True,
         backend=False,
+        pending=None,
     ),
     Target(
         name="wasm32",
         kernel="wasm32-unknown-unknown",
         native="wasm32-unknown-unknown",
-        linux=None,
+        # The `std` personality on WebAssembly is WASI (stage WA4a).
+        linux="wasm32-wasip1-threads",
         zig="wasm32-wasi",
         qemu=None,
         c_flags=(),
         openssl=None,
         portable=True,
         backend=False,
+        pending=(
+            "the kernel backend runs its suite in Node (python tools/wasm/run.py); "
+            "booting userspace is stage WA2"
+        ),
     ),
 )
 
@@ -107,6 +119,11 @@ def buildable(name: str) -> Target:
     if row is None:
         raise TargetError(
             f"LAZYOS_ARCH={name}: no such CPU in the target table ({', '.join(names())})"
+        )
+    if not row.backend and row.pending:
+        raise TargetError(
+            f"LAZYOS_ARCH={name}: no {name} image builds yet: {row.pending} "
+            "(docs/arch-abstraction-plan.md)"
         )
     if not row.backend:
         raise TargetError(

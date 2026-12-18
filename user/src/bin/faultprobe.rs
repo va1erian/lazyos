@@ -47,10 +47,17 @@ fn null_read() {
     core::hint::black_box(value);
 }
 
+/// The kernel half's first byte on a 64-bit CPU. A 32-bit program (a
+/// WebAssembly module) cannot name it: it writes its memory's last word of
+/// a 4 GiB space instead, past what it was given, which traps.
+const KERNEL_ADDRESS: u64 = 0xffff_8000_0000_0000;
+
 fn kernel_write() {
+    let address = usize::try_from(KERNEL_ADDRESS).unwrap_or(usize::MAX & !7);
     // SAFETY: deliberately faults; the kernel half is supervisor-only, so a
-    // ring-3 write must be refused by the CPU.
-    unsafe { core::ptr::write_volatile(0xffff_8000_0000_0000 as *mut u64, 1) };
+    // ring-3 write must be refused by the CPU (a module's write past its
+    // memory traps).
+    unsafe { core::ptr::write_volatile(address as *mut u64, 1) };
 }
 
 #[panic_handler]

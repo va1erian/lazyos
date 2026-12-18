@@ -39,15 +39,61 @@ pub struct Phdr {
     pub memsz: u64,
 }
 
-/// The decoded headers of an executable.
+/// The decoded headers of an executable: what `image::validate` hands the
+/// loader (seam S9). Opaque outside the ELF code, since another program
+/// format (a WebAssembly module) has no program headers: the rest of the
+/// kernel asks the questions below.
 #[derive(Debug)]
 pub struct Headers {
-    /// `e_type`: [`ET_EXEC`] or [`ET_DYN`].
-    pub etype: u16,
-    pub entry: u64,
+    /// `e_type`: `ET_EXEC` or [`ET_DYN`].
+    etype: u16,
+    entry: u64,
     /// File offset of the program header table (for `AT_PHDR`).
-    pub phoff: u64,
-    pub phdrs: Vec<Phdr>,
+    phoff: u64,
+    phdrs: Vec<Phdr>,
+}
+
+impl Headers {
+    /// The entry point at the link addresses.
+    #[inline]
+    pub fn entry(&self) -> u64 {
+        self.entry
+    }
+
+    /// Whether the image may load at any address (a PIE or a shared object).
+    #[inline]
+    pub fn is_position_independent(&self) -> bool {
+        self.etype == ET_DYN
+    }
+
+    /// Whether the image names a program interpreter (`PT_INTERP`).
+    #[inline]
+    pub fn has_interpreter(&self) -> bool {
+        self.phdrs.iter().any(|header| header.kind == PT_INTERP)
+    }
+
+    /// The program headers, for the ELF loader.
+    #[inline]
+    pub(in crate::process) fn phdrs(&self) -> &[Phdr] {
+        &self.phdrs
+    }
+
+    /// Headers as given (the suite's hostile tables).
+    #[cfg(lazyos_tests)]
+    pub fn for_test(etype: u16, entry: u64, phoff: u64, phdrs: Vec<Phdr>) -> Headers {
+        Headers {
+            etype,
+            entry,
+            phoff,
+            phdrs,
+        }
+    }
+
+    /// The program headers, to corrupt (the suite).
+    #[cfg(lazyos_tests)]
+    pub fn phdrs_mut(&mut self) -> &mut Vec<Phdr> {
+        &mut self.phdrs
+    }
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> u16 {

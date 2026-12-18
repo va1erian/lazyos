@@ -8,4 +8,10 @@
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
 #[cfg(target_arch = "x86_64")]
-pub(crate) use x86_64::*; // arch-ok: the facade picks the one backend
+pub(crate) use self::x86_64::*;
+
+// Every other target: the `null` CPU's (stage A9), which runs nothing.
+#[cfg(not(target_arch = "x86_64"))]
+mod null;
+#[cfg(not(target_arch = "x86_64"))]
+pub(crate) use self::null::*;

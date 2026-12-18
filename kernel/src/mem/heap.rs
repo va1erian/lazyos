@@ -50,12 +50,9 @@ use spin::Mutex;
 use super::slab::{Class, CLASSES};
 use crate::mem::PAGE_SIZE;
 
-/// Virtual base of the kernel heap: PML4 entry 384, in the kernel half and
-/// outside the range the bootloader places its own mappings in
-/// (`kernel_main`'s `BootloaderConfig`).
-pub const HEAP_START: u64 = 0xffff_c000_0000_0000;
-/// Virtual span reserved for the heap: one PML4 entry (512 GiB).
-pub const HEAP_SPAN: u64 = 1 << 39;
+/// Virtual base of the kernel heap and the span reserved for it: the
+/// backend's layout places them (x86-64: PML4 entry 384, 512 GiB).
+pub use crate::arch::layout::{HEAP_SPAN, HEAP_START};
 /// Smallest growth step: big enough that a burst of small allocations does
 /// not map one page at a time.
 const GROW_STEP: u64 = 4 << 20;

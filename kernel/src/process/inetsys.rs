@@ -108,7 +108,7 @@ pub fn dispatch(op: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 }
 
 fn read(id: u32, buf: u64, len: u64) -> u64 {
-    let want = (len as usize).min(MAX_IO);
+    let want = usize::try_from(len).unwrap_or(usize::MAX).min(MAX_IO);
     if want == 0 {
         return fail(EINVAL);
     }
@@ -126,7 +126,7 @@ fn read(id: u32, buf: u64, len: u64) -> u64 {
 }
 
 fn write(id: u32, buf: u64, len: u64) -> u64 {
-    let want = (len as usize).min(MAX_IO);
+    let want = usize::try_from(len).unwrap_or(usize::MAX).min(MAX_IO);
     // `net_write` never blocks either: it reads the caller's bytes in place.
     let Ok(wrote) = user_ptr::with_user_bytes(buf, want, |bytes| inet::net_write(id, bytes)) else {
         return fail(EFAULT);

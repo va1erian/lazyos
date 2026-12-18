@@ -22,7 +22,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `AUDIO` | `Audio` | `audio` | other, user, xui-app | tools/sound | programs |
 | `AUDIOD` | `Audiod` | `audiod` | user | sessions, tools/sound | programs |
 | `BEEP` | `Beep` | `beep` | user | sessions, tools/sound | programs |
-| `BOOT` | `Boot` | `boot` | kernel, kernel suite, user | tools/accounts, tools/bench, tools/boot, tools/install | programs |
+| `BOOT` | `Boot` | `boot` | kernel, kernel suite, user | tools/accounts, tools/bench, tools/boot, tools/install, tools/wasm | programs |
 | `CALC` | `Calc` | `calc` | xui-app | sessions, tools/screenshot | programs |
 | `CLIP` | `Clip` | `clip` | user | tools/services | programs |
 | `CLIPBOARD` | `Clipboard` | `clipboard` | user | - | programs |
@@ -49,13 +49,13 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `GPU` | `Gpu` | `gpu` | user | - | programs |
 | `GREETER` | `Greeter` | `greeter` | user, xui-app | sessions, tools/tray | programs |
 | `HEALTH` | `Health` | `health` | user | tools/fuse | programs |
-| `INIT` | `Init` | `init` | kernel, kernel suite, other, user | sessions, tools/abi, tools/accounts, tools/boot, tools/crash, tools/dbg, tools/docs, tools/install, tools/lazysky, tools/lazyweb, tools/net, tools/playground, tools/print, tools/screenshot, tools/services, tools/shutdown, tools/storage, tools/tray, tools/usb, tools/xui | programs |
-| `INPUTD` | `Inputd` | `inputd` | user | sessions, tools/input, tools/perf, tools/usb | programs |
+| `INIT` | `Init` | `init` | kernel, kernel suite, other, user | sessions, tools/abi, tools/accounts, tools/boot, tools/crash, tools/dbg, tools/docs, tools/install, tools/lazysky, tools/lazyweb, tools/net, tools/playground, tools/print, tools/screenshot, tools/services, tools/shutdown, tools/storage, tools/tray, tools/usb, tools/wasm, tools/xui | programs |
+| `INPUTD` | `Inputd` | `inputd` | user | sessions, tools/input, tools/perf, tools/usb, tools/wasm | programs |
 | `INSTALLER` | `Installer` | `installer` | xui-app | sessions | programs |
 | `KEYD` | `Keyd` | `keyd` | user | tools/keyd | programs |
 | `LABEL` | `Label` | `label` | kernel, kernel suite, other | sessions, tools/devtool, tools/docs, tools/fuse, tools/input, tools/lazysky, tools/lazyweb, tools/mail, tools/nes, tools/playground, tools/storage, tools/webd, tools/webkit, tools/wifi | programs |
 | `LOCK` | `Lock` | `lock` | kernel, kernel suite | tools/lazyweb | programs |
-| `LOGD` | `Logd` | `logd` | user | tools/services, tools/shutdown | programs |
+| `LOGD` | `Logd` | `logd` | user | tools/services, tools/shutdown, tools/wasm | programs |
 | `LOGIN` | `Login` | `login` | user, xui-app | sessions, tools/accounts, tools/boot, tools/lazysky, tools/ntp, tools/storage, tools/tray, tools/wifi | programs |
 | `LRIDE` | `Lride` | `lride` | lazyrad-os, xui-app | sessions | programs |
 | `LRPLAY` | `Lrplay` | `lrplay` | lazyrad-os, xui-app | sessions, tools/lazyrad, tools/rhai | programs |
@@ -91,7 +91,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `PKGD` | `Pkgd` | `pkgd` | kernel suite, other, user | sessions, tools/accounts, tools/boot, tools/dbg, tools/devtool, tools/emusic, tools/fuse, tools/install, tools/lazyrad, tools/lazysky, tools/lazyweb, tools/playground, tools/screenshot, tools/services, tools/shutdown, tools/webd, tools/wifi | programs |
 | `PLAYGROUND` | `Playground` | `playground` | xui-app | sessions, tools/devtool, tools/playground | programs |
 | `PRINTD` | `Printd` | `printd` | xui-app | sessions, tools/print | programs |
-| `PROC` | `Proc` | `proc` | kernel, kernel suite | tools/lazyweb, tools/playground, tools/webd, tools/webkit | programs |
+| `PROC` | `Proc` | `proc` | kernel, kernel suite | tools/lazyweb, tools/playground, tools/wasm, tools/webd, tools/webkit | programs |
 | `QUAKE` | `Quake` | `quake` | quake | sessions | programs |
 | `REMOVABLE` | `Removable` | `removable` | xui-app | tools/storage | programs |
 | `RHAI` | `Rhai` | `rhai` | kernel suite | tools/rhai | programs |
@@ -111,7 +111,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `SYSMON` | `Sysmon` | `sysmon` | xui-app | sessions, tools/screenshot | programs |
 | `SYSMOND` | `Sysmond` | `sysmond` | user | - | programs |
 | `TERM` | `Term` | `term` | lazyrad-os, xui-app | sessions, tools/abi, tools/accounts, tools/bench, tools/emusic, tools/fuse, tools/install, tools/keyd, tools/lazygui, tools/lazysky, tools/lazyweb, tools/nes, tools/rhai, tools/run_demo.py, tools/screenshot, tools/shutdown, tools/storage, tools/tray, tools/webd | programs |
-| `TEST` | `Test` | `test` | kernel, kernel suite, other, xui-app | sessions, tools/test | programs |
+| `TEST` | `Test` | `test` | kernel, kernel suite, other, xui-app | sessions, tools/test, tools/wasm | programs |
 | `THEME` | `Theme` | `theme` | user, xui-app | sessions, tools/emusic | programs |
 | `TIMECTL` | `Timectl` | `timectl` | user | tools/services | programs |
 | `TIMED` | `Timed` | `timed` | user | tools/ntp, tools/services | programs |
@@ -136,6 +136,6 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `WIFISIM` | `Wifisim` | `wifisim` | user | tools/wifi | programs |
 | `WLANMD` | `Wlanmd` | `wlanmd` | user | sessions, tools/wifi | programs |
 | `WRITER` | `Writer` | `writer` | xui-app | sessions, tools/print | programs |
-| `XDEMO` | `Xdemo` | `xdemo` | user | sessions, tools/bench, tools/services | programs |
+| `XDEMO` | `Xdemo` | `xdemo` | user | sessions, tools/bench, tools/services, tools/wasm | programs |
 | `XUIAPP` | `Xuiapp` | `xuiapp` | xui-app | sessions, tools/accounts | programs |
-| `XUID` | `Xuid` | `xuid` | user | sessions, tools/accounts, tools/bench, tools/input, tools/keyd, tools/lazyweb, tools/perf, tools/playground, tools/screenshot, tools/shutdown | programs |
+| `XUID` | `Xuid` | `xuid` | user | sessions, tools/accounts, tools/bench, tools/input, tools/keyd, tools/lazyweb, tools/perf, tools/playground, tools/screenshot, tools/shutdown, tools/wasm | programs |

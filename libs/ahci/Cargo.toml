@@ -10,6 +10,11 @@ license = "GPL-3.0-or-later"
 name = "ahci"
 path = "src/lib.rs"
 
+[dependencies]
+# The CPU's page size (`lazyos_sys::page`): a buffer is contiguous only
+# within one page.
+lazyos-sys = { path = "../lazyos-sys" }
+
 [features]
 # Expose `fuzz::run`, the byte entry point shared by the in-tree seeded tests
 # and the cargo-fuzz target (`fuzz/fuzz_targets/ahci.rs`). Needs `std`.

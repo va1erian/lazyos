@@ -95,6 +95,20 @@ impl Framebuffer {
                 unsafe { self.store(self.ptr_at(col, row), pixel) };
             }
         }
+        self.written(x.min(x_end), y.min(y_end), x_end, y_end);
+    }
+
+    /// Report the pixels `[x0, x1) x [y0, y1)` as written, clamped already
+    /// (`platform::framebuffer_written`: a page that shows the framebuffer
+    /// copies what changed; a real screen scans it out and is told nothing).
+    #[inline(always)]
+    fn written(&self, x0: usize, y0: usize, x1: usize, y1: usize) {
+        if !crate::platform::FRAMEBUFFER_DAMAGE || x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let start = self.ptr_at(x0, y0) as usize;
+        let end = self.ptr_at(x1 - 1, y1 - 1) as usize + self.info.bytes_per_pixel;
+        crate::platform::framebuffer_written(start, end);
     }
 
     /// The pixel's bytes in framebuffer order, packed little-endian. Firmware
@@ -160,6 +174,7 @@ impl Framebuffer {
         let pixel = self.encode(color.r, color.g, color.b);
         // Safety: bounds were checked; the framebuffer is a valid mapped region.
         unsafe { self.store(self.ptr_at(x, y), pixel) };
+        self.written(x, y, x + 1, y + 1);
     }
 
     /// Read a pixel back from the framebuffer.
@@ -241,8 +256,18 @@ impl Framebuffer {
 
     /// Alpha-blend `fg` over the existing pixel using 8-bit coverage.
     pub fn blend_pixel(&mut self, x: usize, y: usize, fg: Color, coverage: u8) {
-        if coverage == 0 {
-            return;
+        if self.blend_unmarked(x, y, fg, coverage) {
+            self.written(x, y, x + 1, y + 1);
+        }
+    }
+
+    /// [`blend_pixel`](Self::blend_pixel) without reporting the pixel: a
+    /// caller drawing many (a glyph) reports their rectangle once with
+    /// [`mark_written`](Self::mark_written), as a page's damage map costs
+    /// an atomic per report. Whether a pixel was written.
+    pub fn blend_unmarked(&mut self, x: usize, y: usize, fg: Color, coverage: u8) -> bool {
+        if coverage == 0 || x >= self.width() || y >= self.height() {
+            return false;
         }
         let bg = self.read_pixel(x, y);
         let blend = |f: u8, b: u8| -> u8 {
@@ -251,7 +276,17 @@ impl Framebuffer {
             (b as i32 + diff * coverage as i32 / 255) as u8
         };
         let out = Color::rgb(blend(fg.r, bg.r), blend(fg.g, bg.g), blend(fg.b, bg.b));
-        self.write_pixel(x, y, out);
+        let pixel = self.encode(out.r, out.g, out.b);
+        // SAFETY: bounds were checked; the framebuffer is a valid mapped region.
+        unsafe { self.store(self.ptr_at(x, y), pixel) };
+        true
+    }
+
+    /// Report the pixels `[x0, x1) x [y0, y1)`, clipped to the screen, as
+    /// written by [`blend_unmarked`](Self::blend_unmarked).
+    pub fn mark_written(&self, x0: usize, y0: usize, x1: usize, y1: usize) {
+        let (x1, y1) = (x1.min(self.width()), y1.min(self.height()));
+        self.written(x0, y0, x1, y1);
     }
 
     /// Scroll the whole framebuffer up by `lines` text rows and clear the
@@ -275,6 +310,7 @@ impl Framebuffer {
             }
         }
         let width = self.width();
+        self.written(0, 0, width, height - lines);
         self.fill_rect(0, height - lines, width, lines, clear);
     }
 }

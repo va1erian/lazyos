@@ -98,7 +98,7 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
 
     mem::vma::insert(table, base, base + 2 * 4096, rw, Kind::Anon);
     check!(
-        raw_entry(table, base).is_none(),
+        leaf_at(table, base).is_none(),
         "a lazy VMA was mapped eagerly"
     );
 
@@ -106,16 +106,13 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
         mem::demand_fault(table, base, write_fault),
         "demand write fault was not resolved"
     );
-    let entry = raw_entry(table, base).ok_or("no mapping after the demand fault")?;
+    let entry = leaf_at(table, base).ok_or("no mapping after the demand fault")?;
+    check!(entry.prot.write, "demand page is not writable: {entry:?}");
     check!(
-        entry & PTE_WRITABLE != 0,
-        "demand page is not writable: {entry:#x}"
+        !entry.prot.exec,
+        "anonymous memory is executable: {entry:?}"
     );
-    check!(
-        entry & (1 << 63) != 0,
-        "anonymous memory is executable: {entry:#x}"
-    );
-    let phys = entry & PTE_ADDR;
+    let phys = entry.frame.as_u64();
     let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize);
     for i in (0..4096).step_by(64) {
         // Safety: the frame is mapped readable through the physical map.
@@ -135,7 +132,7 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
         "unmap_range did not clear the resident page"
     );
     check!(
-        raw_entry(table, base).is_none(),
+        leaf_at(table, base).is_none(),
         "page still mapped after munmap"
     );
     check!(
@@ -149,7 +146,7 @@ pub fn demand_zero_and_munmap() -> Result<(), String> {
         "demand read fault was not resolved"
     );
     check!(
-        raw_entry(table, base + 4096).is_some(),
+        leaf_at(table, base + 4096).is_some(),
         "second page missing after a read fault"
     );
 
@@ -201,14 +198,14 @@ pub fn vma_cow_mprotect() -> Result<(), String> {
         child_list == [copied],
         "fork did not copy the VMA list: {child_list:?}"
     );
-    let parent_entry = raw_entry(parent, base).ok_or("parent lost its page")?;
-    let child_entry = raw_entry(child, base).ok_or("child lost the shared page")?;
+    let parent_entry = leaf_at(parent, base).ok_or("parent lost its page")?;
+    let child_entry = leaf_at(child, base).ok_or("child lost the shared page")?;
     check!(
-        parent_entry & PTE_WRITABLE == 0 && parent_entry & COW_BIT != 0,
-        "parent is not COW read-only: {parent_entry:#x}"
+        !parent_entry.prot.write && parent_entry.kind == LeafKind::Cow,
+        "parent is not COW read-only: {parent_entry:?}"
     );
     check!(
-        child_entry & PTE_ADDR == shared,
+        child_entry.frame.as_u64() == shared,
         "child does not share the parent frame"
     );
 
@@ -222,14 +219,14 @@ pub fn vma_cow_mprotect() -> Result<(), String> {
         mem::vma::protect(parent, base, base + 4096, Prot::READ),
         "VMA protect missed the range"
     );
-    let parent_entry = raw_entry(parent, base).ok_or("parent page vanished")?;
+    let parent_entry = leaf_at(parent, base).ok_or("parent page vanished")?;
     check!(
-        parent_entry & PTE_ADDR == shared,
+        parent_entry.frame.as_u64() == shared,
         "mprotect(read) copied a page it only had to keep read-only"
     );
     check!(
-        parent_entry & PTE_WRITABLE == 0 && parent_entry & COW_BIT != 0,
-        "mprotect flags are {parent_entry:#x}"
+        !parent_entry.prot.write && parent_entry.kind == LeafKind::Cow,
+        "mprotect flags are {parent_entry:?}"
     );
     check!(
         mem::vma::find(parent, base).map(|vma| vma.prot) == Some(Prot::READ),
@@ -249,22 +246,22 @@ pub fn vma_cow_mprotect() -> Result<(), String> {
         "protect_range(rw) failed"
     );
     mem::vma::protect(parent, base, base + 4096, rw);
-    let parent_entry = raw_entry(parent, base).ok_or("parent page vanished")?;
+    let parent_entry = leaf_at(parent, base).ok_or("parent page vanished")?;
     check!(
-        parent_entry & PTE_ADDR == shared
-            && parent_entry & PTE_WRITABLE == 0
-            && parent_entry & COW_BIT != 0,
-        "mprotect(rw) privatised or exposed a shared page: {parent_entry:#x}"
+        parent_entry.frame.as_u64() == shared
+            && !parent_entry.prot.write
+            && parent_entry.kind == LeafKind::Cow,
+        "mprotect(rw) privatised or exposed a shared page: {parent_entry:?}"
     );
     check!(
         mem::cow_fault(parent, base),
         "the store after mprotect(rw) found no COW fault to take"
     );
-    let parent_entry = raw_entry(parent, base).ok_or("parent page vanished")?;
-    let private = parent_entry & PTE_ADDR;
+    let parent_entry = leaf_at(parent, base).ok_or("parent page vanished")?;
+    let private = parent_entry.frame.as_u64();
     check!(
-        private != shared && parent_entry & PTE_WRITABLE != 0 && parent_entry & COW_BIT == 0,
-        "the parent did not get a private writable copy: {parent_entry:#x}"
+        private != shared && parent_entry.prot.write && parent_entry.kind != LeafKind::Cow,
+        "the parent did not get a private writable copy: {parent_entry:?}"
     );
     check!(frame_matches(private, 0x5a), "privatized copy is corrupted");
     check!(
@@ -279,13 +276,13 @@ pub fn vma_cow_mprotect() -> Result<(), String> {
         "child cow_fault failed after the parent copied"
     );
     let child_phys = frame_of(child, base)?;
-    let child_entry = raw_entry(child, base).ok_or("child page vanished")?;
+    let child_entry = leaf_at(child, base).ok_or("child page vanished")?;
     check!(
         child_phys == shared
             && child_phys != private
-            && child_entry & PTE_WRITABLE != 0
-            && child_entry & COW_BIT == 0,
-        "the child, sole owner of the frame, was copied or left read-only: {child_entry:#x}"
+            && child_entry.prot.write
+            && child_entry.kind != LeafKind::Cow,
+        "the child, sole owner of the frame, was copied or left read-only: {child_entry:?}"
     );
     check!(frame_matches(child_phys, 0x5a), "child page is corrupted");
 

@@ -19,6 +19,8 @@ const MAP_NORESERVE: u64 = 0x4000;
 const MADV_DONTNEED: u64 = 4;
 const SYS_GETRANDOM: u64 = 318;
 const GIB: u64 = 1 << 30;
+/// Pages a reservation grows to when `mremap` has to move it.
+const GROWN: u64 = 4096;
 const ENOMEM: u64 = (-12i64) as u64;
 
 /// Page-table frames the touches of this test charged (they are not given back
@@ -267,7 +269,7 @@ pub fn mmap_reservation_follows_mremap() -> Result<(), String> {
         for index in 0..8 {
             check!(touch(region + index * PAGE_SIZE), "touch {index}");
         }
-        let moved = mremap(region, 64 * PAGE_SIZE, 4096 * PAGE_SIZE, MREMAP_MAYMOVE, 0);
+        let moved = mremap(region, 64 * PAGE_SIZE, GROWN * PAGE_SIZE, MREMAP_MAYMOVE, 0);
         check!(
             moved as i64 > 0 && moved != region,
             "mremap move: {moved:#x}"
@@ -277,11 +279,14 @@ pub fn mmap_reservation_follows_mremap() -> Result<(), String> {
             "{} bytes after moving",
             used()
         );
-        check!(resident(moved, 4096 * PAGE_SIZE) == 8, "pages did not move");
+        check!(
+            resident(moved, GROWN * PAGE_SIZE) == 8,
+            "pages did not move"
+        );
         check!(resident(region, 64 * PAGE_SIZE) == 0, "pages stayed behind");
 
         // A shrink in place drops the tail's four resident pages.
-        let shrunk = mremap(moved, 4096 * PAGE_SIZE, 4 * PAGE_SIZE, MREMAP_MAYMOVE, 0);
+        let shrunk = mremap(moved, GROWN * PAGE_SIZE, 4 * PAGE_SIZE, MREMAP_MAYMOVE, 0);
         check!(shrunk == moved, "mremap shrink: {shrunk:#x}");
         check!(
             used() == 4 * PAGE_SIZE + PAGE_SIZE + tables(),

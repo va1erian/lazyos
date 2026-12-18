@@ -208,8 +208,8 @@ compositor demo. Target toolkit design: [xui-plan.md](../xui-plan.md).
   and a press or release always happens where it happened. While attached it drops the pointer records of the
   display stream described above and keeps only its keys; if `inputd` dies it
   releases the buttons it held, uses the display stream again, and takes the
-  pointer back once `inputd` is restarted (`xuid: pointer from inputd` /
-  `xuid: pointer back on the kernel stream`; session
+  pointer back once `inputd` is restarted (`XUID:POINTER:INPUTD` /
+  `XUID:POINTER:KERNEL`; session
   `tools/screenshot/examples/xuid_pointer_restart.json`). The added hop costs
   at most one `inputd` bus poll (2 ticks) over the direct path.
 - **Keyboard focus routing** (issue #151) is mode-independent: a pointer press

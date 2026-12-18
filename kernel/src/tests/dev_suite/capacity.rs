@@ -231,7 +231,7 @@ fn high_bar(base: u64, len: u64) -> Bar {
 pub fn map_bar_above_4g() -> Result<(), String> {
     const BASE: u64 = 0x40_0000_0000; // 256 GiB: a typical 64-bit window
     let fx = Fixture::new()?;
-    let limit = crate::mem::mmio::phys_limit();
+    let limit = crate::arch::cpu::phys_limit();
     check!(limit >= 1 << 36, "phys limit {limit:#x}");
     let hostile =
         add_device(Spec::nic(None).with_bars(vec![high_bar(0xFFF0_0000_0000_0000, 0x1000)]))?;
@@ -258,15 +258,15 @@ pub fn map_bar_above_4g() -> Result<(), String> {
         let handle = expect_ok(claim_plain(dev), "claim")?;
         let va = expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map_bar above 4 GiB")?;
         for page in 0..4u64 {
-            let entry = raw_entry(table, va + page * 4096).ok_or("page not mapped")?;
+            let entry = leaf_at(table, va + page * PAGE_SIZE).ok_or("page not mapped")?;
             check!(
-                entry & PTE_ADDR == BASE + page * 4096,
-                "round {round} page {page}: leaf {entry:#x}"
+                entry.frame.as_u64() == BASE + page * PAGE_SIZE,
+                "round {round} page {page}: leaf {entry:?}"
             );
         }
         expect_ok(sys(OP_RELEASE, handle, 0, 0, 0), "release")?;
         check!(
-            raw_entry(table, va).is_none(),
+            leaf_at(table, va).is_none(),
             "round {round}: mapping survived release"
         );
     }

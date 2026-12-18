@@ -236,5 +236,5 @@ pub(super) fn writable_len(offset: u64, len: usize) -> Result<usize, Ext2Error> 
     if offset >= MAX_FILE_SIZE {
         return Err(Ext2Error::NoSpace);
     }
-    Ok(len.min((MAX_FILE_SIZE - offset) as usize))
+    Ok(len.min(usize::try_from(MAX_FILE_SIZE - offset).unwrap_or(usize::MAX)))
 }

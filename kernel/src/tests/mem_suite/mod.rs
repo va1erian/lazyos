@@ -9,24 +9,28 @@
 use super::*;
 
 mod accounting;
-mod fault_storm;
 mod frames_and_cow;
 mod layout;
 mod oom;
-mod table_parents;
 mod vma;
 
 pub(super) use accounting::*;
-pub(super) use fault_storm::*;
 pub(super) use frames_and_cow::*;
 pub(super) use layout::*;
 pub(super) use oom::*;
-pub(super) use table_parents::*;
 pub(super) use vma::*;
+// The x86-64 table layout's cases (`tests/x86_64`), run here in order.
+#[cfg(target_arch = "x86_64")]
+pub(super) use super::x86::fault_storm::*;
+#[cfg(target_arch = "x86_64")]
+pub(super) use super::x86::table_parents::*;
+#[cfg(target_arch = "x86_64")]
+pub(super) use super::x86::user_table::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("mem_frames_distinct_aligned", frames_distinct_aligned),
     ("mem_zeroed_frame_clear", zeroed_frame_clear),
+    #[cfg(target_arch = "x86_64")]
     (
         "mem_user_table_shares_kernel_half",
         user_table_shares_kernel_half,
@@ -37,26 +41,32 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("mem_vma_split_merge_protect", vma_split_merge_protect),
     ("mem_demand_zero_and_munmap", demand_zero_and_munmap),
     ("mem_vma_cow_mprotect", vma_cow_mprotect),
+    #[cfg(target_arch = "x86_64")]
     (
         "mem_fault_storm_reports_once_per_storm",
         fault_storm_reports_once_per_storm,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "mem_pte_chain_walks_to_the_leaf",
         pte_chain_walks_to_the_leaf,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "mem_remapped_cow_pages_keep_writable_parents",
         remapped_cow_pages_keep_writable_parents,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "mem_mprotect_over_a_fresh_region_keeps_writable_parents",
         mprotect_over_a_fresh_region_keeps_writable_parents,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "mem_writable_leaves_repair_read_only_parents",
         writable_leaves_repair_read_only_parents,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "mem_soak_remap_after_fork_keeps_writable_parents",
         soak_remap_after_fork_keeps_writable_parents,

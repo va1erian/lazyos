@@ -389,7 +389,7 @@ jobs:
           grep -q "INPUTD:SESSION:OPEN" shots/desktop/serial.log
           # So does the pointer (docs/usb-hid-plan.md, P2): one cursor for
           # every pointing device, kept by `inputd`.
-          grep -q "xuid: pointer from inputd" shots/desktop/serial.log
+          grep -q "XUID:POINTER:INPUTD" shots/desktop/serial.log
 
       # docs/usb-hid-plan.md, P2: restart `inputd` from the Terminal. A
       # session cannot signal a service (#623), so it asks `elevd`
@@ -414,9 +414,9 @@ jobs:
             --timeout 300 --script tools/screenshot/examples/xuid_pointer_restart.json \
             --fail-on "TERM:SPAWN:FAIL" --fail-on "INIT:AUTOSTART:FAIL"
           grep -q "ELEVD:REQUEST op=service.restart .*admin=admin outcome=granted" shots/pointer_restart/serial.log
-          grep -q "xuid: pointer back on the kernel stream" shots/pointer_restart/serial.log
+          grep -q "XUID:POINTER:KERNEL" shots/pointer_restart/serial.log
           grep -qE "init: started inputd \\(pid [0-9]+, attempt 2\\)" shots/pointer_restart/serial.log
-          test "$(grep -c "xuid: pointer from inputd" shots/pointer_restart/serial.log)" -ge 2
+          test "$(grep -c "XUID:POINTER:INPUTD" shots/pointer_restart/serial.log)" -ge 2
 
       # Issue #157: LazyShell, the desktop shell. The session captures the
       # desktop and taskbar, opens the start menu with Ctrl+Esc, launches System

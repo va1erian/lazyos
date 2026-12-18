@@ -197,7 +197,8 @@ impl Compositor {
         };
         self.input.owns_pointer = true;
         self.apply_pointer(&seed);
-        sys::write_str("xuid: pointer from inputd\n");
+        // Evidence: a harness moves the pointer only once this is seen.
+        user::trace::line!(user::trace::Channel::Xuid, "POINTER:INPUTD");
     }
 
     /// Apply queued `inputd` events. `false` when the link is dead.
@@ -382,7 +383,7 @@ impl Compositor {
         if self.input.owns_pointer {
             self.release_pointer();
             self.input.owns_pointer = false;
-            sys::write_str("xuid: pointer back on the kernel stream\n");
+            user::trace::line!(user::trace::Channel::Xuid, "POINTER:KERNEL");
         }
         self.input.next_try = sys::clock() + RETRY_TICKS;
         self.input.grab = None;

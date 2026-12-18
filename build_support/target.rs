@@ -25,7 +25,8 @@ pub struct Target {
     /// The native programs' Rust triple (`user/`, the `lazyos-sys` personality).
     pub native: &'static str,
     /// The Rust triple of `std` programs run through the Linux personality
-    /// (xui apps, LazyRAD, ports); `None` where that personality is not built.
+    /// (xui apps, LazyRAD, ports; on WebAssembly the WASI personality, stage
+    /// WA4a); `None` where that personality is not built.
     pub linux: Option<&'static str>,
     /// zig's spelling of the same target, for C and C++ (`zig cc -target`).
     pub zig: Option<&'static str>,
@@ -39,8 +40,12 @@ pub struct Target {
     /// Third-party recipes build their portable code: OpenSSL `no-asm`,
     /// JavaScriptCore's C loop (no JIT), simdutf's fallback.
     pub portable: bool,
-    /// Whether the kernel has a backend for this CPU (`kernel/src/arch/<cpu>/`).
+    /// Whether an image builds for this CPU: a kernel backend
+    /// (`kernel/src/arch/<cpu>/`) and everything an image boots.
     pub backend: bool,
+    /// For a row with a kernel backend but no image yet, what it lacks:
+    /// the refusal names it in place of "no backend".
+    pub pending: Option<&'static str>,
 }
 
 /// The default row's name.
@@ -59,6 +64,7 @@ pub const TARGETS: &[Target] = &[
         openssl: Some("linux-x86_64"),
         portable: false,
         backend: true,
+        pending: None,
     },
     Target {
         name: "aarch64",
@@ -71,18 +77,20 @@ pub const TARGETS: &[Target] = &[
         openssl: Some("linux-aarch64"),
         portable: true,
         backend: false,
+        pending: None,
     },
     Target {
         name: "wasm32",
         kernel: "wasm32-unknown-unknown",
         native: "wasm32-unknown-unknown",
-        linux: None,
+        linux: Some("wasm32-wasip1-threads"),
         zig: Some("wasm32-wasi"),
         qemu: None,
         c_flags: &[],
         openssl: None,
         portable: true,
         backend: false,
+        pending: Some("the kernel backend runs its suite in Node (python tools/wasm/run.py); booting userspace is stage WA2"),
     },
 ];
 
@@ -107,10 +115,15 @@ pub fn buildable(name: &str) -> Result<&'static Target, String> {
         )
     })?;
     if !target.backend {
-        return Err(format!(
-            "LAZYOS_ARCH={name}: the kernel has no {name} backend yet (only rows with a backend build; \
-             docs/arch-abstraction-plan.md)"
-        ));
+        return Err(match target.pending {
+            Some(why) => format!(
+                "LAZYOS_ARCH={name}: no {name} image builds yet: {why} (docs/arch-abstraction-plan.md)"
+            ),
+            None => format!(
+                "LAZYOS_ARCH={name}: the kernel has no {name} backend yet (only rows with a backend \
+                 build; docs/arch-abstraction-plan.md)"
+            ),
+        });
     }
     Ok(target)
 }

@@ -9,8 +9,7 @@ use super::smp_tlb_suite::{
     acks, advanced_by, enter_and_read, leave_all, online_aps, read_all, release, tag, user_leaf, VA,
 };
 use super::*;
-use crate::arch::{cpu, smp};
-use crate::mem::vma::Prot;
+use crate::arch::cpu;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
@@ -24,10 +23,12 @@ const TABLE_ROUNDS: u64 = if option_env!("LAZYOS_SMP_SOAK").is_some() {
     100
 };
 
-/// The AP's store probe: write a fresh value at `va`; 1 if it faulted.
+/// The AP's store probe: write a fresh value at `va`; 1 if it faulted. The
+/// probe recovers from the fault in ring 0, which is x86-64's (`arch::probe`).
+#[cfg(target_arch = "x86_64")]
 fn job_write(va: u64) -> u64 {
     let value = crate::arch::time::cycles();
-    u64::from(crate::arch::probe::write_faults(va, value))
+    u64::from(crate::tests::x86::pte::store_faults(va, value))
 }
 
 /// The word at the start of `frame`.
@@ -46,7 +47,7 @@ fn long_sparse_span_reaches_remote_tlbs() -> Result<(), String> {
     if aps.is_empty() {
         return Ok(());
     }
-    let ends = [VA, VA + SPAN * 4096];
+    let ends = [VA, VA + SPAN * PAGE_SIZE];
     let table = crate::mem::new_user_table().ok_or("new_user_table failed")?;
     let result = (|| {
         for (i, &va) in ends.iter().enumerate() {
@@ -70,7 +71,7 @@ fn long_sparse_span_reaches_remote_tlbs() -> Result<(), String> {
             fresh.push(frame);
         }
         let before = acks(&aps);
-        let cleared = crate::mem::unmap_range(table, VA, VA + (SPAN + 1) * 4096);
+        let cleared = crate::mem::unmap_range(table, VA, VA + (SPAN + 1) * PAGE_SIZE);
         let advanced = advanced_by(&aps, &before, 1, "unmap_range over a sparse 201-page span");
         if cleared != 2 || advanced.is_err() {
             for frame in fresh {
@@ -103,6 +104,7 @@ fn long_sparse_span_reaches_remote_tlbs() -> Result<(), String> {
 /// next store must fault, and the frame must keep its contents. The control
 /// clears the writable bit with no shootdown and logs how many APs could
 /// still store through the stale entry (the premise that lets this fail).
+#[cfg(target_arch = "x86_64")]
 fn protect_range_revokes_remote_writes() -> Result<(), String> {
     let aps = online_aps();
     if aps.is_empty() {
@@ -119,7 +121,7 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
         let stores = |what: &str| -> Result<Vec<bool>, String> {
             aps.iter()
                 .map(|&ap| {
-                    smp::run_on(ap, job_write, VA)
+                    crate::arch::smp::run_on(ap, job_write, VA)
                         .map(|faulted| faulted == 0)
                         .ok_or_else(|| format!("an AP never ran the store ({what})"))
                 })
@@ -129,21 +131,19 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
             stores("writable")?.iter().all(|&s| s),
             "an AP could not store to a writable page"
         );
-        // The control: the PTE loses its writable bit behind the TLB's back.
-        let entry = crate::mem::leaf_pte_for_test(table, VA).ok_or("no leaf")?;
-        // SAFETY: a leaf of the scratch table, which only this test uses.
-        unsafe {
-            entry.write_volatile(entry.read_volatile() & !crate::arch::aspace::entry::WRITABLE)
-        };
+        // The control: the leaf loses its write right behind the TLB's back
+        // (`aspace::set` rewrites it in place and flushes nothing).
+        let mut leaf = crate::arch::aspace::leaf(table, VA).ok_or("no leaf")?;
+        leaf.prot.write = false;
+        crate::arch::aspace::set(table, VA, &leaf).ok_or("no leaf")?;
         let stale = stores("control")?.iter().filter(|&&s| s).count();
         serial_println!(
             "TEST:smp_tlb control: {stale}/{} APs stored through a stale writable entry",
             aps.len()
         );
-        // SAFETY: as above; writable again, flushed everywhere, re-cached.
-        unsafe {
-            entry.write_volatile(entry.read_volatile() | crate::arch::aspace::entry::WRITABLE)
-        };
+        // Writable again, flushed everywhere, re-cached.
+        leaf.prot.write = true;
+        crate::arch::aspace::set(table, VA, &leaf).ok_or("no leaf")?;
         crate::mem::tlb::shootdown(table, VA, 1);
         check!(
             stores("re-armed")?.iter().all(|&s| s),
@@ -151,7 +151,7 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
         );
         let kept = word(frame.as_u64());
         check!(
-            crate::mem::protect_range(table, VA, VA + 4096, Prot::READ),
+            crate::mem::protect_range(table, VA, VA + PAGE_SIZE, crate::mem::vma::Prot::READ),
             "protect_range refused"
         );
         let after = stores("read-only")?;
@@ -190,7 +190,7 @@ fn dying_tables_have_no_cpu_on_them() -> Result<(), String> {
             free_before = crate::mem::frame_stats().free;
         }
         let table = crate::mem::new_user_table().ok_or("new_user_table failed")?;
-        crate::process::map_range(table, VA, VA + 4096)?;
+        crate::process::map_range(table, VA, VA + PAGE_SIZE)?;
         enter_and_read(&aps, table, VA)?;
         let on = crate::mem::tlb::others_on(table);
         let left = leave_all(&aps);
@@ -218,6 +218,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "smp_tlb_long_sparse_span_reaches_remote_tlbs",
         long_sparse_span_reaches_remote_tlbs,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "smp_tlb_protect_range_revokes_remote_writes",
         protect_range_revokes_remote_writes,

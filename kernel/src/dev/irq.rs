@@ -56,7 +56,8 @@ static RAISED: AtomicU64 = AtomicU64::new(0);
 
 const _: () = assert!(SOURCES as u32 <= u64::BITS, "one raised bit per source");
 /// Kernel drivers' `fn(u8)` handlers by line; 0 means none.
-static KERNEL_HANDLERS: [AtomicUsize; LINES as usize] = [const { AtomicUsize::new(0) }; 16];
+static KERNEL_HANDLERS: [AtomicUsize; LINES as usize] =
+    [const { AtomicUsize::new(0) }; LINES as usize];
 
 static SPURIOUS: AtomicU32 = AtomicU32::new(0);
 static STRAY: AtomicU32 = AtomicU32::new(0);

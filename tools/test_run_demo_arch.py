@@ -54,7 +54,10 @@ class ArchTests(test_run_demo.RunDemoCase):
 
     def test_an_inherited_switch_is_checked_too(self) -> None:
         with mock.patch.dict(os.environ, {"LAZYOS_ARCH": "wasm32"}):
-            self.assertIn("no wasm32 backend", self.refused())
+            message = self.refused()
+        # WA1b: the kernel backend exists, an image does not (WA2).
+        self.assertIn("no wasm32 image builds yet", message)
+        self.assertIn("tools/wasm/run.py", message)
 
     def test_an_unknown_cpu_is_refused(self) -> None:
         self.assertIn("invalid choice", self.refused("--arch", "sparc"))

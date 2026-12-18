@@ -3,6 +3,7 @@
 use std::vec;
 
 use super::model::{Ident, Kind, Model};
+use super::SECTOR_4K;
 use super::*;
 use crate::identify::Refusal;
 use crate::regs::{self, ghc};
@@ -158,7 +159,7 @@ fn a_512e_disk_is_served() {
     let model = Model::new(2048);
     model.port(0, |port| port.ident.physical_shift = 3);
     let port = open(&model).unwrap();
-    assert_eq!(port.disk.physical_bytes, 4096);
+    assert_eq!(port.disk.physical_bytes, SECTOR_4K);
 }
 
 #[test]

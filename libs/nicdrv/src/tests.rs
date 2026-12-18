@@ -74,7 +74,7 @@ fn layout_rules() {
     assert!(l.tx_queue >= 6670 && l.rx_slots > l.tx_queue && l.tx_slots == l.rx_slots + 256 * 2048);
     assert_eq!(l.total, l.tx_slots + 256 * 2048);
     for offset in [l.rx_queue, l.tx_queue, l.rx_slots, l.tx_slots] {
-        assert_eq!(offset % 4096, 0);
+        assert_eq!(offset % crate::queues::PAGE, 0);
     }
 }
 

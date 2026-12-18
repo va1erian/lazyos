@@ -6,7 +6,11 @@ use std::collections::HashMap;
 use std::vec;
 use std::vec::Vec;
 
+use crate::cmd::PAGE;
 use crate::{Hba, Platform, Port, Skip};
+
+/// A 4 KiB physical sector (Advanced Format), a disk's unit, not a page.
+pub(super) const SECTOR_4K: u32 = 4096;
 
 mod io;
 mod layout;
@@ -29,12 +33,12 @@ impl Buffer {
     /// pages map to model pages in reverse order, `first` pages in.
     pub(super) fn new(base: u64, offset: u64, len: usize, first: u64) -> Buffer {
         let virt = base + offset;
-        let pages = (offset as usize + len).div_ceil(4096) as u64;
+        let pages = (offset as usize + len).div_ceil(PAGE) as u64;
         let map = (0..pages)
             .map(|index| {
                 (
-                    base + index * 4096,
-                    BUFFER_BASE + (first + pages - 1 - index) * 4096,
+                    base + index * PAGE as u64,
+                    BUFFER_BASE + (first + pages - 1 - index) * PAGE as u64,
                 )
             })
             .collect();
@@ -42,7 +46,10 @@ impl Buffer {
     }
 
     pub(super) fn translate(&self, virt: u64) -> Option<u64> {
-        self.map.get(&(virt & !4095)).map(|phys| phys + virt % 4096)
+        let page = PAGE as u64;
+        self.map
+            .get(&(virt & !(page - 1)))
+            .map(|phys| phys + virt % page)
     }
 
     pub(super) fn fill(&self, model: &Model, data: &[u8]) {

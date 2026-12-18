@@ -149,7 +149,9 @@ fn check_block(buf: &DmaBuf, want: usize) -> Result<()> {
     if buf.len < want || end > 1 << 32 {
         return Err(Error::Unsupported("pci: DMA block above 4 GiB or short"));
     }
-    if !(buf.virt as usize).is_multiple_of(4096) || !buf.phys.is_multiple_of(4096) {
+    if !(buf.virt as usize).is_multiple_of(ring::PAGE)
+        || !buf.phys.is_multiple_of(ring::PAGE as u64)
+    {
         return Err(Error::Unsupported("pci: DMA block not page aligned"));
     }
     Ok(())

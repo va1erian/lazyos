@@ -18,7 +18,7 @@ use std::cell::Cell;
 use std::vec::Vec;
 
 use crate::cmd::{Completion, CQE_BYTES};
-use crate::identify::{ControllerInfo, Namespace, PAGE_BYTES};
+use crate::identify::{ControllerInfo, Namespace, IDENTIFY_BYTES};
 use crate::prp::{self, Cursor};
 use crate::{Controller, Op, Pages, Platform, MAX_INFLIGHT, PAGE};
 
@@ -37,7 +37,7 @@ pub fn run(data: &[u8]) {
 
 fn page_of(rest: &[u8]) -> Vec<u8> {
     let mut page = rest.to_vec();
-    page.resize(PAGE_BYTES, 0);
+    page.resize(IDENTIFY_BYTES, 0);
     page
 }
 
@@ -86,7 +86,7 @@ fn plan(rest: &[u8]) {
     let mut segments = Vec::new();
     let mut virt = 0x1000_0000u64;
     for _ in 0..(1 + next() % 8) {
-        let offset = u64::from(u16::from_le_bytes([next(), next()]) % 4096) & !3;
+        let offset = u64::from(u16::from_le_bytes([next(), next()]) % crate::PAGE as u16) & !3;
         let len = if next() & 1 == 0 {
             block * (1 + usize::from(next() % 16))
         } else {

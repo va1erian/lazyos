@@ -125,7 +125,10 @@ pub fn interpreter_parsing() -> Result<(), String> {
             == Ok(Some(String::from("/lib/ld-musl-x86_64.so.1"))),
         "a valid PT_INTERP was not read"
     );
-    check!(headers.etype == ET_DYN, "e_type {}", headers.etype);
+    check!(
+        headers.is_position_independent(),
+        "not position independent: {headers:?}"
+    );
     let none = image(ET_DYN, 0, 0x1000, None);
     let headers = crate::process::image::validate(&none[..]).map_err(String::from)?;
     check!(
@@ -148,21 +151,22 @@ pub fn interpreter_parsing() -> Result<(), String> {
     // A path longer than PATH_MAX and an offset outside the file.
     let mut long = image(ET_DYN, 0, 0x1000, Some(b"/x\0"));
     let mut headers = crate::process::image::validate(&long[..]).map_err(String::from)?;
-    headers.phdrs[0].filesz = 4097;
+    headers.phdrs_mut()[0].filesz = 4097;
     check!(
         elfhdr::interpreter(&long[..], &headers).is_err(),
         "a path over PATH_MAX was accepted"
     );
-    headers.phdrs[0].filesz = 8;
-    headers.phdrs[0].offset = long.len() as u64 - 4;
+    headers.phdrs_mut()[0].filesz = 8;
+    headers.phdrs_mut()[0].offset = long.len() as u64 - 4;
     check!(
         elfhdr::interpreter(&long[..], &headers).is_err(),
         "a path outside the file was accepted"
     );
     // Two PT_INTERP headers.
-    headers.phdrs.push(headers.phdrs[0]);
-    headers.phdrs[0].offset = 0x800;
-    headers.phdrs[0].filesz = 3;
+    let first = headers.phdrs_mut()[0];
+    headers.phdrs_mut().push(first);
+    headers.phdrs_mut()[0].offset = 0x800;
+    headers.phdrs_mut()[0].filesz = 3;
     long.truncate(0x2000);
     check!(
         elfhdr::interpreter(&long[..], &headers).is_err(),
@@ -208,10 +212,10 @@ pub fn pie_loads_beside_its_interpreter() -> Result<(), String> {
                 !vma.prot.has_write() && vma.prot.has_exec(),
                 "{what}: {vma:?}"
             );
-            check!(raw_entry(table, va).is_some(), "{what}: page not present");
+            check!(leaf_at(table, va).is_some(), "{what}: page not present");
         }
         check!(
-            raw_entry(table, 0).is_none(),
+            leaf_at(table, 0).is_none(),
             "page zero is mapped: a PIE must move off it"
         );
         Ok(())
@@ -255,7 +259,7 @@ pub fn static_images_are_unchanged() -> Result<(), String> {
             aux(&vector, AT_BASE) == Some(0),
             "AT_BASE of a static image"
         );
-        check!(raw_entry(table, 0).is_some(), "static-PIE not at zero");
+        check!(leaf_at(table, 0).is_some(), "static-PIE not at zero");
         Ok(())
     })
 }

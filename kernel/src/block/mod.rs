@@ -37,8 +37,6 @@ mod virtio_diag;
 use crate::mem::PhysAddr;
 use alloc::vec::Vec;
 use spin::Mutex;
-use x86_64::registers::control::Cr3;
-use x86_64::VirtAddr;
 
 /// Sector size every device in this tree speaks.
 pub const SECTOR_SIZE: usize = 512;
@@ -369,37 +367,9 @@ pub(crate) fn install_ahci(function: crate::dev::pci::Function, bar: u64, len: u
     disks.len()
 }
 
-/// Translate a kernel virtual address to its physical address by walking the
-/// active page table. DMA drivers need physical addresses, and the bootloader
-/// maps the kernel and the physical-memory window at unrelated dynamic
-/// offsets, so subtracting one from the other is not enough.
-pub(crate) fn virt_to_phys(virt: VirtAddr) -> Option<PhysAddr> {
-    const PRESENT: u64 = 1 << 0;
-    const HUGE: u64 = 1 << 7;
-    const ADDR: u64 = 0x000F_FFFF_FFFF_F000;
-
-    let mut table = Cr3::read().0.start_address().as_u64();
-    for shift in [39u64, 30, 21, 12] {
-        let pointer = crate::mem::phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize)
-            .cast::<u64>();
-        // Safety: `table` is a live page-table frame reachable through the
-        // physical-memory mapping.
-        let entry = unsafe {
-            pointer
-                .add(((virt.as_u64() >> shift) & 0x1FF) as usize)
-                .read_volatile()
-        };
-        if entry & PRESENT == 0 {
-            return None;
-        }
-        // A 1 GiB (PDPTE) or 2 MiB (PDE) huge mapping covers the range whole.
-        if (shift == 30 || shift == 21) && entry & HUGE != 0 {
-            let size = 1u64 << shift;
-            return Some(PhysAddr::new((entry & ADDR) | (virt.as_u64() & (size - 1))));
-        }
-        table = entry & ADDR;
-    }
-    Some(PhysAddr::new(
-        table | crate::mem::layout::page_offset(virt.as_u64()),
-    ))
+/// The physical address of the kernel virtual address `virt`, for a
+/// device's DMA: the address-space backend walks the active table
+/// (`arch::aspace::kernel_phys`). `None` where nothing maps it.
+pub(crate) fn virt_to_phys(virt: u64) -> Option<PhysAddr> {
+    crate::arch::aspace::kernel_phys(virt)
 }

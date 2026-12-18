@@ -24,12 +24,12 @@ use super::native::{BIN_DIRS, SYSTEM_BIN_DIR};
 use super::vfsfd::open_vfs_fd;
 
 /// `openat(2)` access mode mask.
-const O_ACCMODE: u64 = 0o3;
+pub(super) const O_ACCMODE: u64 = 0o3;
 const O_WRONLY: u64 = 0o1;
 /// `openat(2)` flag bits with the generic values (`O_DIRECTORY` is the CPU's).
-const O_CREAT: u64 = 0o100;
+pub(super) const O_CREAT: u64 = 0o100;
 const O_EXCL: u64 = 0o200;
-const O_TRUNC: u64 = 0o1000;
+pub(super) const O_TRUNC: u64 = 0o1000;
 const O_APPEND: u64 = 0o2000;
 
 /// How an `open` asked to use the file: the access mode plus `O_APPEND`.
@@ -373,19 +373,13 @@ fn confined_device_ok(path: &str, flags: u64) -> bool {
     crate::ipc::confine::check_path(id.label, path, access).is_ok()
 }
 
-/// Open a path through the ABI VFS (the copy-up overlay root and the shared
-/// `/tmp` ramfs), plus the synthetic device nodes and BusyBox applet aliases.
-/// Honours `O_CREAT`, `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`.
-fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
-    // A shared object looked up in a conventional library directory.
-    // (Only to read: a create or write open of such a name is its own file.)
-    let aliased = if flags & (O_ACCMODE | O_CREAT | O_TRUNC) == 0 {
-        super::libpath::alias(path)
-    } else {
-        None
-    };
-    let path = aliased.as_deref().unwrap_or(path);
+pub(super) use super::libpath::open_path;
 
+/// Open a path through the ABI VFS (the copy-up overlay root and the shared
+/// `/tmp` ramfs), plus the synthetic device nodes and BusyBox applet aliases,
+/// as named: [`open_path`] adds the library alias. Honours `O_CREAT`,
+/// `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`.
+pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
     // The device nodes below are named before the VFS is asked about
     // anything, so a confined label's rules are applied to them here.
     if path.starts_with("/dev/") && !confined_device_ok(path, flags) {

@@ -63,6 +63,18 @@ pub fn leaf_4k(va: u64) -> Result<*mut u64, &'static str> {
     Ok(entry)
 }
 
+/// Point the present 4 KiB kernel leaf at `va` at `leaf` in place (the
+/// framebuffer window's remap), or say why there is no such leaf; the
+/// caller flushes it.
+#[inline]
+pub fn set_kernel_leaf(va: u64, leaf: &crate::mem::aspace::Leaf) -> Result<(), &'static str> {
+    let entry = leaf_4k(va)?;
+    // SAFETY: a present 4 KiB leaf of the active table, just walked; the
+    // caller owns what maps there.
+    unsafe { entry.write_volatile(super::entry::encode(leaf)) };
+    Ok(())
+}
+
 /// Make `[va, va + len)` (the framebuffer) write-combining. Returns the pages
 /// remapped, or why nothing was changed: every leaf is checked before any is
 /// written, so a refusal leaves the mapping exactly as the bootloader made it.

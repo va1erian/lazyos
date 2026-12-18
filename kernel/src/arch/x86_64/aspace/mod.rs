@@ -26,11 +26,11 @@ use x86_64::structures::paging::PhysFrame;
 
 #[cfg(lazyos_tests)]
 pub use pat::is_write_combining;
-pub use pat::{drop_stale_lines, leaf_4k, write_combine};
+pub use pat::{drop_stale_lines, set_kernel_leaf, write_combine};
 pub use space::AddressSpace;
 pub use tree::{clone_private, count_leaves, destroy, reclaim_empty, walk_all};
 pub use user::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_user, store_user};
-pub use walk::{chain, kernel_span, missing_tables, next_populated, uncache_kernel};
+pub use walk::{chain, kernel_phys, kernel_span, missing_tables, next_populated, uncache_kernel};
 
 /// Linear-address shift of each level's index, PML4 first.
 const SHIFTS: [u64; 4] = [39, 30, 21, 12];
@@ -126,6 +126,19 @@ pub fn is_loaded(space: AddressSpace) -> bool {
     space.root() == active_root()
 }
 
+/// Prepare paging for the kernel's own mappings, once at boot before the
+/// first mapping a program asks for: x86-64 turns on `EFER.NXE`, since
+/// `mem::aspace::Prot` maps a non-executable page with the NX bit, which is
+/// reserved (and faults on every access) while `NXE` is off. Long mode on
+/// every CPU we target (and QEMU) supports no-execute.
+pub fn init_paging() {
+    // Safety: runs once at boot before any other CPU state depends on EFER.
+    unsafe {
+        use x86_64::registers::model_specific::{Efer, EferFlags};
+        Efer::update(|flags| flags.insert(EferFlags::NO_EXECUTE_ENABLE));
+    }
+}
+
 /// The root table loaded on this CPU (`mem::kernel_table`'s raw walkers).
 pub fn active_root() -> PhysAddr {
     Cr3::read().0.start_address().into()
@@ -143,12 +156,55 @@ fn invalidate_all() {
     x86_64::instructions::tlb::flush_all();
 }
 
+/// Whether one frame may be mapped at two places, in one space or in two
+/// (rule 2 of docs/arch-abstraction-plan.md): what a shared buffer, a
+/// copy-on-write `fork` and a shared file map are made of. Page tables
+/// can; a WebAssembly memory, where a byte lives at one address of one
+/// memory, cannot (5.3, item 1).
+pub const ALIASED_MAPPINGS: bool = true;
+
+/// Make sure `space`'s private memory reaches `end`, the heap's new break
+/// (`sbrk`): nothing to do where the pages are filled on first touch from
+/// the heap's VMA, as here. A WebAssembly program's memory must be grown
+/// by its host first (`arch::wasm::aspace::program`).
+#[inline(always)]
+pub fn grow_private(_space: AddressSpace, _end: u64) -> bool {
+    true
+}
+
+/// Whether a missing page of `space` may be filled from the kernel's frames
+/// on first touch: always here. A WebAssembly program's pages are its own
+/// memory's, never a kernel frame (`arch::wasm::aspace::program`).
+#[inline(always)]
+pub fn fills_on_demand(_space: AddressSpace) -> bool {
+    true
+}
+
+/// Whether [`grow_private`] charges the quota itself: never here, `sbrk`
+/// charges the heap's growth.
+#[inline(always)]
+pub fn charges_private_growth(_space: AddressSpace) -> bool {
+    false
+}
+
 /// Whether [`flush`] drops only the space it names. Without PCID it does
 /// not (a CPU caches only the space it runs, and a shootdown reaches it
 /// whatever it runs), so a caller changing several spaces may send one
 /// flush for all of them (`mem::filemap::write_protect`). A backend with
 /// ASIDs or PCIDs sets it and gets one flush per space.
 pub const FLUSH_NAMES_SPACE: bool = false;
+
+/// Whether kernel addresses are a fixed view of memory that nothing maps
+/// (WebAssembly's one linear memory). Here the kernel half is page tables,
+/// and `mem::map_kernel_range` maps fresh frames into it.
+pub const KERNEL_FIXED: bool = false;
+
+/// How many of `pages` pages at `start` a fixed kernel view backs: never
+/// called where [`KERNEL_FIXED`] is false.
+#[inline(always)]
+pub fn fixed_kernel_pages(_start: u64, _pages: u64) -> u64 {
+    0
+}
 
 /// S6's flush: drop `span` of `space` from the TLBs of `targets`. This CPU
 /// (`targets.here`) invalidates first, page by page or (past
@@ -259,15 +315,6 @@ pub fn leaf(space: AddressSpace, va: u64) -> Option<Leaf> {
     let slot = unsafe { walk::slot(root, va) }?;
     // SAFETY: `slot` is a present leaf entry of `root`.
     Some(entry::decode(unsafe { slot.read_volatile() }))
-}
-
-/// The entry of the present 4 KiB leaf at `va`, so the suite can change one
-/// behind the TLB's back (a stale-entry control).
-#[cfg(lazyos_tests)]
-pub fn leaf_slot_for_test(space: AddressSpace, va: u64) -> Option<*mut u64> {
-    let root = space.root();
-    // SAFETY: `slot` only walks present, non-huge levels of `root`.
-    unsafe { walk::slot(root, va) }
 }
 
 /// Replace the present 4 KiB leaf at `va` in place. Returns the old leaf,

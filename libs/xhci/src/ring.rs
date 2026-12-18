@@ -100,6 +100,8 @@ impl TrbMem for RawMem {
 /// The smallest ring accepted: one slot is the Link and one stays empty, so
 /// eight leave room for two control transfers (three TRBs each).
 pub const MIN_RING: usize = 8;
+/// The most TRBs an event ring segment holds (xHCI 1.2, 6.5: ERST size).
+const MAX_EVENT_TRBS: usize = 4096;
 
 /// A command or transfer ring the driver produces into.
 pub struct ProducerRing<M: TrbMem> {
@@ -254,7 +256,7 @@ pub fn erst_entry(segment: u64, trbs: u16) -> [u32; 4] {
 impl<M: TrbMem> EventRing<M> {
     /// A fresh event ring over zeroed `mem` (16..=4096 TRBs).
     pub fn new(mem: M) -> Result<EventRing<M>, Error> {
-        if !(16..=4096).contains(&mem.len()) || !mem.phys().is_multiple_of(64) {
+        if !(16..=MAX_EVENT_TRBS).contains(&mem.len()) || !mem.phys().is_multiple_of(64) {
             return Err(Error::BadBuffer);
         }
         Ok(EventRing {

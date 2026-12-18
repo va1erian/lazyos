@@ -13,6 +13,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", font_path.display());
     println!("cargo:rerun-if-changed=build.rs");
     emit_revision();
+    wasm_link_args();
 
     // Kernel test harness switch (issue #62): `LAZYOS_TESTS=1` compiles the
     // in-kernel suite and makes `kernel_main` run it before normal boot.
@@ -350,4 +351,43 @@ fn emit_revision() {
         .or_else(|| git(&["rev-parse", "HEAD"]))
         .unwrap_or_else(|| String::from("unknown"));
     println!("cargo:rustc-env=LAZYOS_REVISION={}", revision.trim());
+}
+
+/// The WebAssembly kernel (stage WA1b, `arch::wasm`) links as a module the
+/// host instantiates: no `main`, the entry `lazyos_start` exported, and a
+/// kernel-sized stack (the suite recurses deep; the layout keeps the image
+/// and stack below `arch::wasm::layout::FRAMEBUFFER`).
+///
+/// Stage WA2 runs a Worker per task, each an instance of this module on one
+/// shared memory the host makes (1 GiB, `arch::wasm::layout::MEMORY_BYTES`):
+/// the memory is imported and shared (the objects need the `atomics` and
+/// `bulk-memory` features, which `tools/wasm/run.py` turns on), a task's
+/// Worker enters at `lazyos_thread`, and the host points each instance's
+/// `__stack_pointer` at its task's kernel stack. Stage WA2b exports
+/// `syscall`, the gate a program module's one import (`lazyos.syscall`,
+/// the `cpu wasm32` lines of `libs/lazyos-sys/abi/syscalls.abi`) is bound
+/// to on the task's Worker (`arch::wasm::program`). Stage WA4a exports one
+/// `wasi_<name>` per WASI function (`libs/wasiabi`'s table, `-` spelled
+/// `_`), which a WASI program's imports are bound to (`arch::wasm::wasi`).
+fn wasm_link_args() {
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
+        return;
+    }
+    for arg in [
+        "--no-entry",
+        "--export=lazyos_start",
+        "--export=lazyos_thread",
+        "--export=syscall",
+        "--export=__stack_pointer",
+        "--import-memory",
+        "--shared-memory",
+        "--max-memory=1073741824",
+        "-zstack-size=16777216",
+    ] {
+        println!("cargo:rustc-link-arg-bins={arg}");
+    }
+    for func in wasiabi::FUNCS {
+        let name = func.name.replace('-', "_");
+        println!("cargo:rustc-link-arg-bins=--export=wasi_{name}");
+    }
 }

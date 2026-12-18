@@ -347,6 +347,12 @@ fn creator_context(creator: usize, top: u64) -> crate::arch::trap::UserContext {
 /// Shared [`spawn_fork`]/[`spawn_vfork`] body. `user_rsp` overrides the
 /// child's resume stack (`clone` provides one); `None` resumes on the parent's.
 pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static str> {
+    // A fork shares every private page copy-on-write: two mappings of one
+    // frame, which a machine without aliased mappings cannot make (`spawn`
+    // only, docs/arch-abstraction-plan.md 5.4).
+    if !crate::mem::ALIASED_MAPPINGS {
+        return Err("fork needs copy-on-write mappings, which this machine cannot make");
+    }
     let mut tasks = TASKS.lock();
     let parent_index = current();
     if signal::creator_killed(&tasks, parent_index) {

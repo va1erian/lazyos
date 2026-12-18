@@ -3,10 +3,15 @@
 //! (#230).
 
 use super::*;
+use crate::arch::psabi;
 use crate::ipc::credentials::{self, Cred, CAP_KILL};
 use crate::mem::USER_END;
 use crate::task::signal::harden;
 use crate::task::signal::SignalError;
+
+/// A handler and a restorer the frame names (never run).
+const HANDLER: u64 = 0x1000;
+const RESTORER: u64 = 0x2000;
 
 /// An unprivileged user: no capabilities.
 fn alice() -> Cred {
@@ -146,8 +151,18 @@ pub fn frame_arithmetic_is_checked() -> Result<(), String> {
         u64::MAX,
     ] {
         check!(
-            signal::build_linux_frame(top, &regs, signal::SIGUSR1, 0x1000, 0, 0x2000, 0, 0, &info)
-                .is_none(),
+            signal::build_linux_frame(
+                top,
+                &regs,
+                signal::SIGUSR1,
+                HANDLER,
+                0,
+                RESTORER,
+                0,
+                0,
+                &info
+            )
+            .is_none(),
             "linux frame accepted stack top {top:#x}"
         );
         check!(
@@ -216,7 +231,9 @@ pub fn soak_frame_validation() -> Result<(), String> {
         }
         if let Some(entry) = harden::handler_frame_below(top, 640) {
             check!(
-                entry % 16 == 8 && entry >= 0x1000 && entry + 640 <= top,
+                (entry + psabi::CALL_BIAS) % psabi::STACK_ALIGN == 0
+                    && entry >= 0x1000
+                    && entry + 640 <= top,
                 "handler_frame_below({top:#x}) -> {entry:#x}"
             );
         }

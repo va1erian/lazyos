@@ -5,17 +5,17 @@
 use crate::mem::PAGE_SIZE;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use super::execmem::{call, emit, mmap_prot, mprotect, unmap, NX, RW, RX};
+use super::execmem::{call, emit, mmap_prot, mprotect, unmap, RW, RX};
 use super::*;
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind};
 
 fn exec_bits(table: crate::mem::AddressSpace, va: u64) -> Result<(bool, bool, bool), String> {
-    let entry = raw_entry(table, va).ok_or("page vanished")?;
+    let entry = leaf_at(table, va).ok_or("page vanished")?;
     Ok((
-        entry & NX == 0,
-        entry & PTE_WRITABLE != 0,
-        entry & COW_BIT != 0,
+        entry.prot.exec,
+        entry.prot.write,
+        entry.kind == LeafKind::Cow,
     ))
 }
 
@@ -291,7 +291,7 @@ pub fn execmem_soak_wx_flips_with_second_thread() -> Result<(), String> {
         check!(mprotect(page, PAGE_SIZE, RW) == 0, "final mprotect(RW)");
         check!(unmap(page, PAGE_SIZE) == 0, "final munmap");
         check!(
-            raw_entry(mem::active_space(), page).is_none()
+            leaf_at(mem::active_space(), page).is_none()
                 && mem::vma::find(mem::active_space(), page).is_none(),
             "a stale mapping or VMA survived the munmap"
         );

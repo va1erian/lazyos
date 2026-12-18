@@ -1,5 +1,5 @@
 //! Synthetic exception frames in the layouts the x86-64 gates save, for the
-//! fault suite's delivery cases (`tests::fault_suite`).
+//! fault suite's delivery cases (`tests::x86::fault_suite`).
 
 use crate::arch::fault::Fault;
 use crate::arch::trap::TrapFrame;

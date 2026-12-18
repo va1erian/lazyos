@@ -45,6 +45,7 @@ pub mod input;
 pub mod kill;
 pub mod msg;
 pub mod nr;
+pub mod page;
 pub mod process;
 pub mod quota;
 pub mod random;

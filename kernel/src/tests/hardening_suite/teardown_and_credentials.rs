@@ -36,7 +36,7 @@ pub fn display_bad_pointers_leave_no_state() -> Result<(), String> {
     // anything is created (the gate validates the block first).
     bufops::in_space(|| {
         let mut out = canary(64);
-        let code = bufops::create_into_kernel(4096, out.as_mut_ptr() as u64);
+        let code = bufops::create_into_kernel(PAGE_SIZE, out.as_mut_ptr() as u64);
         check!(
             code == failed(EFAULT),
             "buffer_create into kernel memory -> {code:#x}"

@@ -14,6 +14,8 @@ pub const BIT_DBI_RFLAG: u32 = 1 << 17;
 pub const BIT_DBI_WFLAG: u32 = 1 << 16;
 /// `GENMASK(15, 12)`: the byte-enable nibble of a DBI write.
 pub const BITS_DBI_WREN: u16 = 0xF000;
+/// Where [`BITS_DBI_WREN`] starts: one write-enable bit per byte lane.
+pub const DBI_WREN_SHIFT: u32 = 12;
 /// `GENMASK(11, 2)`: the dword address of a DBI access.
 pub const BITS_DBI_ADDR_MASK: u16 = 0x0FFC;
 

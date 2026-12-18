@@ -90,7 +90,8 @@ pub(super) struct Dma {
 const MAX_BLOCKS: usize = 16;
 /// Largest block the kernel allocates.
 const MAX_BLOCK_BYTES: usize = 4 << 20;
-const PAGE: usize = 4096;
+/// DMA memory comes in the CPU's pages.
+const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 
 impl Dma {
     pub(super) fn new(device: u64) -> Dma {

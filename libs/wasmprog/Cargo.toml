@@ -1,0 +1,14 @@
+[package]
+name = "wasmprog"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The WebAssembly program check of the wasm32 kernel's loader (docs/arch-abstraction-plan.md WA2b): untrusted module bytes against the program contract, no_std, host-tested"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "wasmprog"
+path = "src/lib.rs"
+
+[dependencies]
+wasiabi = { path = "../wasiabi" }

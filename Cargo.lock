@@ -68,6 +68,7 @@ name = "ahci"
 version = "0.1.0"
 dependencies = [
  "fuzzkit",
+ "lazyos-sys",
 ]
 
 [[package]]
@@ -495,6 +496,7 @@ version = "0.1.0"
 dependencies = [
  "framering",
  "fuzzkit",
+ "lazyos-sys",
  "nicdrv",
 ]
 
@@ -908,6 +910,8 @@ dependencies = [
  "uart_16550",
  "usbpolicy",
  "virtio",
+ "wasiabi",
+ "wasmprog",
  "x86_64",
  "xmas-elf",
 ]
@@ -1096,6 +1100,9 @@ dependencies = [
 [[package]]
 name = "membook"
 version = "0.1.0"
+dependencies = [
+ "lazyos-sys",
+]
 
 [[package]]
 name = "memchr"
@@ -1152,6 +1159,7 @@ version = "0.1.0"
 dependencies = [
  "framering",
  "fuzzkit",
+ "lazyos-sys",
  "messenger-generated",
  "virtio",
  "virtio-net",
@@ -1226,6 +1234,7 @@ dependencies = [
  "filepolicy",
  "fuzzkit",
  "lazyos-crypto",
+ "lazyos-sys",
  "lazypkg",
  "messenger-generated",
  "miniz_oxide",
@@ -1289,6 +1298,7 @@ version = "0.1.0"
 dependencies = [
  "framering",
  "fuzzkit",
+ "lazyos-sys",
  "nicdrv",
 ]
 
@@ -1297,6 +1307,7 @@ name = "rtw88"
 version = "0.1.0"
 dependencies = [
  "fuzzkit",
+ "lazyos-sys",
 ]
 
 [[package]]
@@ -1892,6 +1903,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "442887c63f2c839b346c192d047a7c87e73d0689c9157b00b53dcc27dd5ea793"
 
 [[package]]
+name = "wasiabi"
+version = "0.1.0"
+
+[[package]]
 name = "wasm-bindgen"
 version = "0.2.129"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1934,6 +1949,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23f0c9c52aa7cd7d77769a4cfe2a9adb1b331f489a41d912ce14513d5ab995c6"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasmprog"
+version = "0.1.0"
+dependencies = [
+ "wasiabi",
 ]
 
 [[package]]

@@ -43,7 +43,7 @@ pub use identify::{ControllerInfo, Namespace};
 
 /// The memory page size the driver programs (`CC.MPS = 0`): PRP entries and
 /// queues are laid out in 4 KiB pages.
-pub const PAGE: u64 = 4096;
+pub const PAGE: u64 = 4096; // arch-ok: NVMe's memory page (CC.MPS = 0), a device unit
 
 /// What the driver needs from the machine: the controller's registers, the
 /// physical memory the controller reads and writes, and a clock.

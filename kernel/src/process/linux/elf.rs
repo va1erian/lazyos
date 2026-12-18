@@ -16,7 +16,7 @@ use crate::mem::PhysAddr;
 
 use crate::fs::vfs::FsError;
 use crate::mem::vma::{Kind, Prot};
-use crate::process::elfhdr::{self, Headers, ET_DYN, PT_INTERP};
+use crate::process::elfhdr::{self, Headers};
 use crate::process::image::{self, Image};
 use crate::process::layout::{IMAGE_RESERVED, MMAP_LIMIT, STACK_MAX, STACK_TOP};
 use crate::process::{loader, map_range_kind, page_phys, Loaded};
@@ -111,6 +111,14 @@ pub const INTERP_BASE: u64 = MMAP_LIMIT - (1 << 30);
 /// instead of the program, which it finds through `AT_PHDR`/`AT_ENTRY` and
 /// relocates; `AT_BASE` is where the interpreter itself sits. A PIE program
 /// is moved to [`PIE_BASE`]; a static one (or a static PIE) loads as before.
+///
+/// On WebAssembly the `std` personality is WASI (stage WA4a,
+/// docs/arch-abstraction-plan.md 5.3, decision 3): the image is a module
+/// built for `wasm32-wasip1-threads` on a memory of its own, with no
+/// segments and no start stack. Its arguments reach it through
+/// `args_get`/`environ_get`, from the blocks the spawn records
+/// (`process::set_task_blocks`).
+#[cfg_attr(target_arch = "wasm32", allow(unreachable_code, unused_variables))]
 pub fn load_image<I: Image + ?Sized>(
     table: crate::mem::AddressSpace,
     image: &I,
@@ -119,9 +127,17 @@ pub fn load_image<I: Image + ?Sized>(
     ids: (u32, u32),
     charge_uid: u32,
 ) -> Result<Started, LoadError> {
+    #[cfg(target_arch = "wasm32")]
+    return image::load_module(table, image, charge_uid, wasmprog::Kind::Wasi)
+        .map(|brk| Started {
+            entry: 0,
+            sp: 0,
+            brk,
+        })
+        .map_err(classify);
     let headers = image::validate(image).map_err(classify)?;
     let interp = elfhdr::interpreter(image, &headers).map_err(classify)?;
-    let bias = if interp.is_some() && headers.etype == ET_DYN {
+    let bias = if interp.is_some() && headers.is_position_independent() {
         PIE_BASE
     } else {
         0
@@ -177,12 +193,12 @@ fn load_interpreter(
         _ => LoadError::Io,
     })?;
     let headers: Headers = image::validate(&file).map_err(classify)?;
-    if headers.phdrs.iter().any(|header| header.kind == PT_INTERP) {
+    if headers.has_interpreter() {
         return Err(LoadError::BadImage("the interpreter has an interpreter"));
     }
     // A fixed-address interpreter could land in the program's heap range or
     // on its image; only a position-independent one is placed by the kernel.
-    if headers.etype != ET_DYN {
+    if !headers.is_position_independent() {
         return Err(LoadError::BadImage(
             "the interpreter is not position independent",
         ));

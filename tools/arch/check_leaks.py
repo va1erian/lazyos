@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Ratchet the x86-64 leaks: per-file counts may only go down.
+"""Keep x86-64 out of the neutral code: any leak fails.
 
 docs/arch-abstraction-plan.md section 3.3. The kernel, the services and the
-build are being uncoupled from x86-64; everything that knows the CPU belongs
+build are uncoupled from x86-64; everything that knows the CPU belongs
 under a directory named for it (`kernel/src/arch/x86_64/`,
-`kernel/src/tests/x86_64/`) and everything that knows the board under
-`kernel/src/platform/pc/`. This lint is the progress bar of that work: a new
-file with a leak fails, a file whose count rises fails, and a file that
-improves must lower its entry (`--update-baseline`), so saved headroom cannot
-be spent on a new leak. Stage A9 brings the baseline to zero and deletes it.
+`kernel/src/tests/x86_64/`, a `<cpu>.rs` beside its neutral module) and
+everything that knows the board under `kernel/src/platform/pc/`. Stages A0
+to A8 ratcheted per-file counts down against a saved baseline; stage A9
+brought it to zero and deleted it, so `--ratchet` now fails on any hit.
 
 A hit, in a Rust file of `kernel/`, `user/` or `libs/` outside those
 directories, is one of:
@@ -51,7 +50,6 @@ page size spelled another way, which is what the `null` backend of A9 is for.
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import subprocess
 import sys
@@ -60,12 +58,21 @@ from pathlib import Path
 import facade
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = Path(__file__).with_name("leak_baseline.json")
 
 # Names no other kernel item uses, so a bare call after a `use`, a glob or
 # an alias (`use crate::arch::aspace as backend`) is a hit as well.
 USERCOPY = r"(?:load_user|store_user|copy_user_in|copy_user_out|borrow_user(?:_mut)?)"
-USERCOPY_OWNER = "kernel/src/user_ptr.rs"
+# Who may name them: `user_ptr`, which calls them, and the `null` (stage
+# A9) and WebAssembly (stage WA1b) backends, which define them as every
+# backend does (the x86-64 one is under `x86_64/`, which no rule scans).
+USERCOPY_OWNERS = frozenset(
+    {
+        "kernel/src/user_ptr.rs",
+        "kernel/src/arch/null/aspace.rs",
+        "kernel/src/arch/wasm/aspace.rs",
+        "kernel/src/arch/wasm/aspace/copy.rs",
+    }
+)
 REGISTERS = (
     "rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|rip|rflags|eflags|r8|r9|r1[0-5]|cr2|cr3|cr4|fs_base|gs_base"
 )
@@ -79,9 +86,9 @@ RUST_RULES = (
     ("backend", re.compile(r"(?<!core::)\barch::x86_64::|\bplatform::pc::"), None),
     # The raw page-table entry layout (bits, encode/decode) behind the
     # address-space seam: outside the backend, a leaf is `mem::aspace::Leaf`.
-    ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|leaf_slot_for_test\b|root_for_test\b)"), None),
+    ("backend", re.compile(r"\barch::aspace::(?:entry\b|read\b|root_for_test\b)"), None),
     # The raw user-memory accessors behind S6: only `user_ptr`, which checks
-    # the range first, may call them (`USERCOPY_OWNER`).
+    # the range first, may call them (`USERCOPY_OWNERS`).
     ("usercopy", re.compile(r"(?<![\w])%s\b" % USERCOPY), None),
     ("register", re.compile(r"\.(?:%s)\b(?!\s*\()" % REGISTERS), None),
     # A context's registers by name (`arch::trap::UserRegisters`): an ABI
@@ -204,31 +211,20 @@ def scan(root: Path) -> dict[str, list[tuple[int, str]]]:
             python=path.endswith(".py"),
             through_facade=path.startswith("kernel/"),
         )
-        if path == USERCOPY_OWNER:
+        if path in USERCOPY_OWNERS:
             hits = [hit for hit in hits if hit[1] != "usercopy"]
         if hits:
             result[path] = hits
     return result
 
 
-def ratchet(found: dict[str, list], baseline: dict[str, int]) -> list[str]:
-    """What is wrong with the counts against the saved baseline: a file with
-    more hits than it had (or any hit in a file with none), and a file with
-    fewer that left its entry too high."""
-    problems = []
-    for path in sorted(set(found) | set(baseline)):
-        now, was = len(found.get(path, [])), baseline.get(path, 0)
-        if now > was:
-            problems.append(
-                f"{path}: {now} x86-64 leak(s), baseline {was}: CPU code goes under "
-                f"`arch/x86_64/`, board code under `platform/pc/` (`-v` lists the lines)"
-            )
-        elif now < was:
-            problems.append(
-                f"{path}: {now} x86-64 leak(s), baseline {was}: lower it with "
-                f"`python tools/arch/check_leaks.py --update-baseline`"
-            )
-    return problems
+def problems(found: dict[str, list]) -> list[str]:
+    """One line per file with a hit: there may be none."""
+    return [
+        f"{path}: {len(hits)} x86-64 leak(s): CPU code goes under `arch/x86_64/`, board "
+        f"code under `platform/pc/` (`-v` lists the lines)"
+        for path, hits in sorted(found.items())
+    ]
 
 
 def by_rule(found: dict[str, list[tuple[int, str]]]) -> dict[str, int]:
@@ -244,12 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ratchet",
         action="store_true",
-        help=f"fail when a file has more leaks than {BASELINE.name} (or fewer: lower it)",
+        help="fail on any leak (the per-file baseline reached zero at stage A9)",
     )
-    parser.add_argument(
-        "--update-baseline", action="store_true", help=f"rewrite {BASELINE.name} from the tree"
-    )
-    parser.add_argument("--baseline", type=Path, default=BASELINE, help=argparse.SUPPRESS)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--summary", action="store_true", help="print totals only, not every file")
     parser.add_argument("--verbose", "-v", action="store_true", help="list every hit line")
@@ -266,19 +258,11 @@ def main(argv: list[str] | None = None) -> int:
     rules = ", ".join(f"{rule} {count}" for rule, count in sorted(by_rule(found).items()))
     print(f"{total:4d}  total, {len(found)} files ({rules})")
 
-    if args.update_baseline:
-        counts = {path: len(found[path]) for path in sorted(found)}
-        args.baseline.write_text(json.dumps(counts, indent=1) + "\n", encoding="utf-8")
-        print(f"wrote {args.baseline.name}: {total} leaks in {len(counts)} files")
-        return 0
     if args.ratchet:
-        saved = (
-            json.loads(args.baseline.read_text(encoding="utf-8")) if args.baseline.is_file() else {}
-        )
-        problems = ratchet(found, saved)
-        for problem in problems:
-            print(f"RATCHET  {problem}", file=sys.stderr)
-        if problems:
+        found_problems = problems(found)
+        for problem in found_problems:
+            print(f"LEAK  {problem}", file=sys.stderr)
+        if found_problems:
             print(
                 "check_leaks: keep x86-64 behind the seams (docs/arch-abstraction-plan.md)",
                 file=sys.stderr,

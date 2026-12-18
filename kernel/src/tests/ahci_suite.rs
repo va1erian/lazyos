@@ -13,6 +13,8 @@ const SCRATCH_SECTORS: u64 = 32 * 1024;
 /// The soak's window: 2 MiB from sector 4096.
 const SOAK_START: u64 = 4096;
 const SOAK_SECTORS: u64 = 4096;
+/// Bytes left past a transfer, so a read that overruns lands in the buffer.
+const TAIL: usize = 4096;
 
 fn scratch(test: &str) -> Option<&'static dyn BlockDevice> {
     let found = block::devices().into_iter().find(|device| {
@@ -97,11 +99,11 @@ pub fn ahci_prp_shapes() -> Result<(), String> {
     for (turn, &(offset, sectors)) in shapes.iter().enumerate() {
         let bytes = sectors * SECTOR_SIZE;
         let generation = turn as u8;
-        let mut out = vec![0u8; offset + bytes + 4096];
+        let mut out = vec![0u8; offset + bytes + TAIL];
         fill(&mut out[offset..offset + bytes], lba, generation);
         disk.write_sectors(lba, &out[offset..offset + bytes])
             .map_err(|e| format!("write {offset}+{sectors}: {e:?}"))?;
-        let mut back = vec![0xEEu8; offset + bytes + 4096];
+        let mut back = vec![0xEEu8; offset + bytes + TAIL];
         disk.read_sectors(lba, &mut back[offset..offset + bytes])
             .map_err(|e| format!("read {offset}+{sectors}: {e:?}"))?;
         verify(&back[offset..offset + bytes], lba, generation, "shape")?;

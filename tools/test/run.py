@@ -43,13 +43,11 @@ REPORT_DIR = ROOT / "docs" / "test"
 
 sys.path.insert(0, str(ROOT / "tools" / "screenshot"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from serialwatch import RE_RESULT, follow_serial, running_test  # noqa: E402
+from protocol import dead_trusted, parse_serial, trusted_mismatch  # noqa: E402
+from serialwatch import follow_serial, running_test  # noqa: E402
 from qemu_qmp import (  # noqa: E402
     DEFAULT_MEMORY, Qmp, accel_args, build_qemu_command, find_qemu, free_port, smp_type,
 )
-
-RE_SUMMARY = re.compile(r"^TEST:SUMMARY:PASS=(\d+) FAIL=(\d+)\s*$")
-RE_INFO = re.compile(r"^TEST:([^:]+):(INFO|PROGRESS):(.*)$")
 
 TEST_BANNER = "kernel test mode"
 # Must match `SCRATCH_SECTORS` in kernel/src/tests/virtio_suite.rs.
@@ -80,33 +78,6 @@ def build_test_image(image: Path, soak: bool = False, chaos_seed: str | None = N
 
 # What ahci_suite prints when no scratch AHCI disk is attached.
 AHCI_SKIPPED = "no scratch AHCI disk; skipped"
-
-
-def parse_serial(text: str) -> dict:
-    """Parse TEST: lines into a report payload."""
-    results: list[dict] = []
-    info: list[str] = []
-    summary: dict | None = None
-    for line in text.splitlines():
-        line = line.strip()
-        match = RE_SUMMARY.match(line)
-        if match:
-            summary = {"pass": int(match.group(1)), "fail": int(match.group(2))}
-            continue
-        match = RE_RESULT.match(line)
-        if match:
-            name, status, detail = match.group(1), match.group(2), match.group(3) or ""
-            results.append(
-                {
-                    "name": name,
-                    "status": "pass" if status == "PASS" else "fail",
-                    "detail": detail.strip(),
-                }
-            )
-            continue
-        if RE_INFO.match(line):
-            info.append(line)
-    return {"tests": results, "info": info, "reported": summary}
 
 
 def stop_qemu(proc: subprocess.Popen, qmp: Qmp | None) -> None:
@@ -189,6 +160,31 @@ def write_report(payload: dict) -> Path:
     report_md = REPORT_DIR / "report.md"
     report_md.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return report_md
+
+
+def trusted_gap(payload: dict, filtered: bool) -> bool:
+    """Whether this run found a trusted-pointer case the WebAssembly skip
+    list does not hold (`tools/test/protocol.py`); say which, and note the
+    listed cases that used no trusted pointer this time."""
+    seen = {test["name"] for test in payload["tests"]}
+    unlisted, stale = trusted_mismatch(payload["info"], seen)
+    for name in unlisted:
+        print(
+            f"error: {name} hands the syscall surface kernel buffers: give it a "
+            "tests::UserBuf, or list it in kernel/src/tests/wasm_skip.txt as `trusted`",
+            file=sys.stderr,
+        )
+    # Only a note: whether a case reaches its kernel buffers can depend on
+    # the machine (a device the case skips without), so one run's silence
+    # does not prove the line stale.
+    for name in stale:
+        print(f"note: {name} used no trusted pointers here: if it never does, drop its "
+              "`trusted` line from kernel/src/tests/wasm_skip.txt", file=sys.stderr)
+    dead = [] if filtered else dead_trusted(seen)
+    for name in dead:
+        print(f"error: wasm_skip.txt lists {name} as `trusted`, and no such case ran",
+              file=sys.stderr)
+    return bool(unlisted or dead)
 
 
 def main() -> int:
@@ -293,8 +289,14 @@ def main() -> int:
     parser.add_argument(
         "--soak",
         action="store_true",
-        help="build with LAZYOS_SMP_SOAK=1: the SMP suite's long soaks (docs/smp-plan.md); "
-        "a no-op until they land",
+        help="build with LAZYOS_SMP_SOAK=1: the suite's long soaks (the SMP suite's, "
+        "docs/smp-plan.md, and the S6 page-table soak at forty million operations)",
+    )
+    parser.add_argument(
+        "--wasm-skips",
+        action="store_true",
+        help="fail on a trusted-pointer case kernel/src/tests/wasm_skip.txt does not list as "
+        "`trusted` (CI's default-machine leg: devices change which cases reach their buffers)",
     )
     parser.add_argument(
         "--chaos-seed",
@@ -476,6 +478,8 @@ def main() -> int:
             )
         return 1
     if failed:
+        return 1
+    if args.wasm_skips and trusted_gap(payload, bool(os.environ.get("LAZYOS_TEST_FILTER")) or args.no_build):
         return 1
     if payload["required_skipped"]:
         print(

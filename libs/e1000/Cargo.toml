@@ -12,6 +12,8 @@ path = "src/lib.rs"
 
 [dependencies]
 nicdrv = { path = "../nicdrv" }
+# The CPU's page (`lazyos_sys::page`): DMA memory comes in whole pages.
+lazyos-sys = { path = "../lazyos-sys" }
 
 [dev-dependencies]
 fuzzkit = { path = "../fuzzkit" }

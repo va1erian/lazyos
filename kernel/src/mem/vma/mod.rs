@@ -203,8 +203,8 @@ fn insert_in(vmas: &mut Vec<Vma>, new: Vma) {
     merge(kept, vmas);
 }
 
-/// Remove `[start, end)`, splitting partially covered VMAs. Returns the removed
-/// pieces (clipped to the range) so callers can report what was unmapped.
+/// [`remove_files`] without the files: the suite's cases check the pieces.
+#[cfg(lazyos_tests)]
 pub fn remove(aspace: AddressSpace, start: u64, end: u64) -> Vec<Vma> {
     remove_files(aspace, start, end)
         .into_iter()
@@ -212,7 +212,8 @@ pub fn remove(aspace: AddressSpace, start: u64, end: u64) -> Vec<Vma> {
         .collect()
 }
 
-/// [`remove`], each piece with the file it mapped. The caller unmaps the
+/// Remove `[start, end)`, splitting partially covered VMAs: the removed
+/// pieces (clipped to the range), each with the file it mapped. The caller unmaps the
 /// pages and then calls `mem::filemap::released` so the file's pages are
 /// written back and let go.
 pub fn remove_files(aspace: AddressSpace, start: u64, end: u64) -> Vec<Unmapped> {

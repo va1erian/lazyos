@@ -77,7 +77,7 @@ fn fresh() -> Result<(), String> {
 pub(in crate::tests) fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
     let kernel = mem::active_space();
     let table = mem::new_user_table().ok_or("new_user_table failed")?;
-    process::map_range(table, SPACE, SPACE + SPACE_PAGES * 4096).map_err(to_string)?;
+    process::map_range(table, SPACE, SPACE + SPACE_PAGES * PAGE_SIZE).map_err(to_string)?;
     mem::switch_to(table);
     let outcome = f();
     mem::switch_to(kernel);

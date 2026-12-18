@@ -183,7 +183,7 @@ pub fn keyboard_irq_through_pic() -> Result<(), String> {
 /// A mouse packet injected through the i8042 reaches the IRQ12 handler
 /// (slave PIC, through the cascade).
 pub fn mouse_irq_through_cascade() -> Result<(), String> {
-    mouse::set_wheel_mode_for_test(false);
+    mouse::set_wheel_mode(false);
     let _ = mouse::take_moved();
     let result = with_lines(&[12], || {
         // Buttons none (bit 3 always set), dx = 5, dy = 0.
@@ -191,6 +191,6 @@ pub fn mouse_irq_through_cascade() -> Result<(), String> {
         check!(mouse::take_moved().is_some(), "IRQ12 delivered no movement");
         Ok(())
     });
-    mouse::set_wheel_mode_for_test(false);
+    mouse::set_wheel_mode(false);
     result
 }

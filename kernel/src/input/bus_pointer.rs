@@ -42,7 +42,7 @@ pub fn unpack_rel(value: i32) -> (i16, i16) {
 }
 
 /// Pack an absolute position.
-#[allow(dead_code)] // no kernel producer: absolute devices are USB
+#[cfg_attr(not(any(lazyos_tests, target_arch = "wasm32")), allow(dead_code))] // the page's pointer
 pub fn pack_abs(x: u16, y: u16) -> i32 {
     (u32::from(x) | (u32::from(y) << 16)) as i32
 }

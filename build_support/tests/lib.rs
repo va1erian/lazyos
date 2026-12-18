@@ -59,6 +59,10 @@ mod usb_stick;
 mod webd_embed;
 #[path = "../wifi_embed.rs"]
 mod wifi_embed;
+// The WebAssembly kernel's boot volume (stage WA2b), written by the
+// `wasm-volume` binary of this crate for `tools/wasm/boot.py`.
+#[path = "../wasm_volume.rs"]
+pub mod wasm_volume;
 
 #[cfg(test)]
 mod accounts_tests;
@@ -120,6 +124,8 @@ mod usb_root_tests;
 mod usb_tests;
 #[cfg(test)]
 mod wallpapers_tests;
+#[cfg(test)]
+mod wasm_volume_tests;
 #[cfg(test)]
 mod webd_tests;
 #[cfg(test)]

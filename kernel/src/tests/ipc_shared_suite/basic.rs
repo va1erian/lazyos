@@ -29,13 +29,13 @@ pub fn buffer_create_write_read() -> Result<(), String> {
     );
     let mut frames = Vec::new();
     for page in 0..3u64 {
-        let pte = raw_entry(mem::active_space(), va + page * 4096)
+        let pte = leaf_at(mem::active_space(), va + page * PAGE_SIZE)
             .ok_or_else(|| format!("buffer page {page} is not mapped"))?;
         check!(
-            pte & PTE_WRITABLE != 0,
-            "buffer page {page} is not writable: {pte:#x}"
+            pte.prot.write,
+            "buffer page {page} is not writable: {pte:?}"
         );
-        frames.push(pte & PTE_ADDR);
+        frames.push(pte.frame.as_u64());
     }
     for offset in 0..size as usize {
         // Safety: the buffer is mapped read/write at `va` for `size` bytes.
@@ -67,7 +67,7 @@ pub fn buffer_create_write_read() -> Result<(), String> {
 
     shared::close(handle).map_err(buffer_reason)?;
     check!(
-        raw_entry(mem::active_space(), va).is_none(),
+        leaf_at(mem::active_space(), va).is_none(),
         "close left the mapping in place"
     );
     for (page, frame) in frames.iter().enumerate() {

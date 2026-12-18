@@ -1,0 +1,124 @@
+name: wasm
+
+# Stages WA1b and WA2 (docs/arch-abstraction-plan.md): the in-kernel suite on the
+# WebAssembly backend. `tools/wasm/run.py` builds the `LAZYOS_TESTS` kernel
+# for wasm32-unknown-unknown (`-Zbuild-std` needs only the `rust-src`
+# component rust-toolchain.toml installs) and runs it in Node, a Worker per
+# task (stage WA2). A case the backend cannot run yet is skipped by name
+# with its reason (kernel/src/tests/wasm_skip.txt); every other case must
+# pass. `tools/wasm/programs.py` builds the native programs (`user/`) for
+# the target table's wasm32 row and checks each module's imports and
+# exports. `tools/wasm/boot.py` (stage WA2b) boots the services kernel from
+# a memory disk and fails unless `init` announces `messengerd`, `keyd`,
+# `confd`, `accountsd` and `logd` ready (`tools/wasm/judge.py`).
+# `tools/wasm/browser.py` (stage WA3a) boots the compositor's kernel in the
+# runner's headless Chrome, a page with the framebuffer on a canvas, moves,
+# clicks and types into a demo window, and fails unless the input reached
+# `inputd`, the canvas equals the framebuffer and the screenshots show it
+# (`tools/wasm/browser_judge.py`, `tools/screenshot/pngstats.py`). The
+# runner's kernel refuses Chrome's sandbox (no unprivileged user
+# namespaces), hence `--no-sandbox`: the page is our own, served from the
+# checkout on 127.0.0.1. The same run then goes through the runner's
+# Firefox over WebDriver BiDi (`--browser firefox`, `host/bidi.mjs`), on
+# the page built for Chrome, with its profile under the runner's temp
+# directory (in the home directory, which a snap's Firefox can read).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kernel/**"
+      - "libs/**"
+      - "user/**"
+      - "tools/lazyos_target.py"
+      - "tools/wasm/**"
+      - "tools/test/protocol.py"
+      - "tools/test/serialwatch.py"
+      - "tools/screenshot/pngstats.py"
+      - "build_support/**"
+      - ".github/workflows/wasm.yml"
+      - "rust-toolchain.toml"
+      - "Cargo.toml"
+      - ".cargo/**"
+      - "Cargo.lock"
+  pull_request:
+    paths:
+      - "kernel/**"
+      - "libs/**"
+      - "user/**"
+      - "tools/lazyos_target.py"
+      - "tools/wasm/**"
+      - "tools/test/protocol.py"
+      - "tools/test/serialwatch.py"
+      - "tools/screenshot/pngstats.py"
+      - "build_support/**"
+      - ".github/workflows/wasm.yml"
+      - "rust-toolchain.toml"
+      - "Cargo.toml"
+      - ".cargo/**"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    # The suite runs about 12 minutes on a desktop host (soaks of timed waits
+    # end at the tick; task_switch_spawn_exit_soak starts 20,000 Workers),
+    # plus three -Zbuild-std kernel builds (the suite's, the boot's, the
+    # page's) and the two browser runs (at most 10 minutes each): room for
+    # a slow runner.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/rust-cache
+        with:
+          key: wasm-suite
+          workspaces: |
+            . -> target/wasm
+            . -> target/wasm-programs
+            . -> target/wasm-boot
+            . -> target/wasm-page
+      # The WASI fixtures' `std` (stage WA4a, tools/wasm/fixtures): the
+      # prebuilt standard library of the wasm32 row's `linux` triple.
+      - run: rustup target add wasm32-wasip1-threads
+      - run: python tools/test/test_protocol.py
+      - run: python tools/wasm/test_programs.py
+      - run: python tools/wasm/test_judge.py
+      - run: python tools/wasm/test_browser_judge.py
+      - run: node --test tools/wasm/host/turn.test.mjs
+      - run: node --test tools/wasm/host/timer.test.mjs
+      - run: node --test tools/wasm/host/sync.test.mjs
+      - run: node --test tools/wasm/host/program.test.mjs
+      - run: node --test tools/wasm/host/enter.test.mjs
+      - run: node --test tools/wasm/host/keys.test.mjs
+      - run: node --test tools/wasm/web/page.test.mjs
+      - run: node --test tools/wasm/web/ring.test.mjs
+      - run: cargo test -p wasmprog
+      - run: cargo test -p wasiabi
+      - run: python tools/wasm/run.py
+      - run: python tools/wasm/programs.py
+      - run: python tools/wasm/boot.py
+      - run: python tools/wasm/browser.py --no-sandbox
+      - if: ${{ !cancelled() }}
+        run: python tools/wasm/browser.py --no-build --browser firefox --scratch "${{ runner.temp }}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-suite-log
+          path: |
+            target/wasm/suite.log
+            target/wasm-boot/boot.log
+            target/wasm-page/*/browser.log
+            target/wasm-page/*/report.json
+            target/wasm-page/*/shots/
+          if-no-files-found: ignore

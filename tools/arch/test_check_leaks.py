@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Self-test of tools/arch/check_leaks.py: the scan finds what it should,
-ignores what it should, and `--ratchet` fails when it should."""
+ignores what it should, and `--ratchet` fails on any leak."""
 
 from __future__ import annotations
 
-import json
 import sys
 import tempfile
 import unittest
@@ -142,11 +141,18 @@ class Scope(unittest.TestCase):
         self.assertEqual(check_leaks.kind("kernel/src/process/linux/abi/x86_64.rs"), "abi")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for path in ("kernel/src/user_ptr.rs", "kernel/src/mem/a.rs"):
+            for path in (
+                "kernel/src/user_ptr.rs",
+                "kernel/src/arch/null/aspace.rs",
+                "kernel/src/arch/wasm/aspace/copy.rs",
+                "kernel/src/mem/a.rs",
+            ):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text("unsafe { aspace::copy_user_out(at, piece) };\n")
             found = check_leaks.scan(root)
             self.assertNotIn("kernel/src/user_ptr.rs", found)
+            self.assertNotIn("kernel/src/arch/null/aspace.rs", found)
+            self.assertNotIn("kernel/src/arch/wasm/aspace/copy.rs", found)
             self.assertEqual([r for _, r in found["kernel/src/mem/a.rs"]], ["usercopy"])
 
     def test_the_scanned_trees(self):
@@ -214,44 +220,54 @@ class Facade(unittest.TestCase):
         self.assertEqual(pc, set(facade.PLATFORM_MODULES))
         self.assertLessEqual(facade.ARCH_SEAMS, facade.ARCH_MODULES)
 
+    def test_the_null_backends_export_exactly_the_seams(self):
+        # Stage A9: the `null` backend is what another target builds, so it
+        # holds the seams and nothing else; a seam added to one list and not
+        # the other fails here or in `tools/arch/check_targets.py`.
+        # Stage WA1b: so does the WebAssembly pair, whose machine adds one
+        # module of its own, `host`: the imports the page or Node provides,
+        # which both halves of that backend call. Stage WA3a adds the page's
+        # `screen` (the damage map the page blits from) and `input` (the
+        # ring the page writes), which only that machine has.
+        web = {"host", "screen", "input"}
+        for cpu, board, extra in (("null", "null", set()), ("wasm", "web", web)):
+            arch = facade.backend_modules(check_leaks.ROOT / f"kernel/src/arch/{cpu}/mod.rs")
+            machine = facade.backend_modules(check_leaks.ROOT / f"kernel/src/platform/{board}/mod.rs")
+            self.assertEqual(arch, set(facade.ARCH_SEAMS), cpu)
+            self.assertEqual(machine, set(facade.PLATFORM_SEAMS) | extra, board)
 
-class Ratchet(unittest.TestCase):
-    def test_a_rise_and_a_new_file_fail(self):
-        found = {"a.rs": [(1, "asm"), (2, "asm")], "new.rs": [(1, "crate")]}
-        problems = check_leaks.ratchet(found, {"a.rs": 1})
+
+class Verdict(unittest.TestCase):
+    def test_every_file_with_a_hit_is_a_problem(self):
+        found = {"b.rs": [(1, "crate")], "a.rs": [(1, "asm"), (2, "asm")]}
+        problems = check_leaks.problems(found)
         self.assertEqual(len(problems), 2)
-        self.assertIn("a.rs: 2 x86-64 leak(s), baseline 1", problems[0])
-        self.assertIn("new.rs: 1 x86-64 leak(s), baseline 0", problems[1])
-
-    def test_an_unclaimed_improvement_fails_and_equal_counts_pass(self):
-        self.assertIn("lower it", check_leaks.ratchet({}, {"a.rs": 1})[0])
-        self.assertEqual(check_leaks.ratchet({"a.rs": [(1, "asm")]}, {"a.rs": 1}), [])
+        self.assertIn("a.rs: 2 x86-64 leak(s)", problems[0])
+        self.assertIn("b.rs: 1 x86-64 leak(s)", problems[1])
+        self.assertEqual(check_leaks.problems({}), [])
 
 
 class EndToEnd(unittest.TestCase):
-    def run_in(self, files: dict[str, str], baseline: dict[str, int]) -> int:
+    def run_in(self, files: dict[str, str]) -> int:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for path, text in files.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(text, encoding="utf-8")
-            saved = root / "baseline.json"
-            saved.write_text(json.dumps(baseline), encoding="utf-8")
-            argv = ["--root", str(root), "--baseline", str(saved), "--ratchet", "--summary"]
-            return check_leaks.main(argv)
+            return check_leaks.main(["--root", str(root), "--ratchet", "--summary"])
 
     def test_a_leak_outside_the_backend_fails_and_one_inside_passes(self):
         leak = 'use x86_64::VirtAddr;\n'
-        self.assertEqual(self.run_in({"kernel/src/mem/a.rs": leak}, {}), 1)
-        self.assertEqual(self.run_in({"kernel/src/mem/a.rs": leak}, {"kernel/src/mem/a.rs": 1}), 0)
-        self.assertEqual(self.run_in({"kernel/src/arch/x86_64/a.rs": leak}, {}), 0)
+        self.assertEqual(self.run_in({"kernel/src/mem/a.rs": leak}), 1)
+        self.assertEqual(self.run_in({"kernel/src/arch/x86_64/a.rs": leak}), 0)
+        self.assertEqual(self.run_in({"libs/x/src/rng/x86_64.rs": leak}), 0)
 
     def test_a_facade_reach_through_fails_in_the_kernel_only(self):
         reach = "crate::arch::lapic::eoi();\n"
-        self.assertEqual(self.run_in({"kernel/src/task/a.rs": reach}, {}), 1)
-        self.assertEqual(self.run_in({"user/src/a.rs": reach}, {}), 0)
+        self.assertEqual(self.run_in({"kernel/src/task/a.rs": reach}), 1)
+        self.assertEqual(self.run_in({"user/src/a.rs": reach}), 0)
 
-    def test_the_committed_baseline_matches_the_tree(self):
+    def test_the_tree_has_no_leak(self):
         self.assertEqual(check_leaks.main(["--ratchet", "--summary"]), 0)
 
 

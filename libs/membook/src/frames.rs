@@ -6,8 +6,9 @@
 //! are linked into a chain through their own first word. Both live in
 //! physical memory, which this module reaches only through [`FrameMemory`].
 
-/// Physical frame size: the unit of allocation and refcounting.
-pub const FRAME_SIZE: u64 = 4096;
+/// Physical frame size: the unit of allocation and refcounting, the CPU's
+/// page.
+pub const FRAME_SIZE: u64 = lazyos_sys::page::PAGE_SIZE as u64;
 /// Refcount of a frame the allocator must never hand out or free.
 pub const RESERVED: u32 = u32::MAX;
 /// The empty chain's head. Physical address 0 is never a usable frame, so it

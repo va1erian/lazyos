@@ -119,6 +119,9 @@ pub fn demand_resolve(space: AddressSpace, va: u64, fault: Fault) -> Resolve {
     if fault.present {
         return Resolve::Refused; // present but forbidden: not a missing page
     }
+    if !crate::arch::aspace::fills_on_demand(space) {
+        return Resolve::Refused; // no kernel frame can be this space's page
+    }
     let Some(vma) = vma::find(space, va) else {
         return Resolve::Refused;
     };

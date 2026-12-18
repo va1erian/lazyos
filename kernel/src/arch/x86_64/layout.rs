@@ -47,6 +47,19 @@ pub const SHARED_WINDOW: Range<u64> = USER_TOP..USER_END;
 pub const SHARED_WINDOW_INDEX: usize = USER_PML4_ENTRIES;
 /// The lowest kernel address: the start of the canonical upper half.
 pub const KERNEL_BASE: u64 = 0xffff_8000_0000_0000;
+/// The kernel address of `ptr`, a pointer to kernel memory: the pointer
+/// itself here (the suite's check that a kernel address is never a user one).
+#[cfg(lazyos_tests)]
+pub fn kernel_address(ptr: *const u8) -> u64 {
+    ptr as u64
+}
+
+/// Virtual base of the kernel heap (`mem::heap`): PML4 entry 384, in the
+/// kernel half and outside the range the bootloader places its own mappings
+/// in (`kernel_main`'s `BootloaderConfig`).
+pub const HEAP_START: u64 = 0xffff_c000_0000_0000;
+/// Virtual span reserved for the heap: one PML4 entry (512 GiB).
+pub const HEAP_SPAN: u64 = 1 << 39;
 
 /// Stop the boot if the kernel's own table maps anything in PML4 entries
 /// `1..=255`: an address space would not inherit it (entry 0 holds the

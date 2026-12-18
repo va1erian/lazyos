@@ -67,6 +67,94 @@ pub(crate) fn load<I: Image + ?Sized>(
     super::loader::load_planned(aspace, image, headers, reserved, uid, bias)
 }
 
+/// The largest program module the WebAssembly loader reads (its bytes stay
+/// in the kernel heap while the program runs: the host compiles them on the
+/// program's Worker).
+#[cfg(target_arch = "wasm32")]
+const MAX_MODULE_BYTES: usize = 32 << 20;
+
+/// The largest memory a WebAssembly program may declare: 1 GiB, in 64 KiB
+/// pages (`user/build.rs` links every program with this maximum).
+#[cfg(target_arch = "wasm32")]
+const MAX_PROGRAM_PAGES: u32 = 16_384;
+
+/// Load the WebAssembly program `image` into `aspace` (seam S9 on wasm32,
+/// stage WA2b): read the module whole, check it against the program
+/// contract `want` names (`wasmprog`: a native program imports only
+/// `lazyos.syscall` and defines its memory; a WASI program, WA4a, imports
+/// its shared memory and the preview 1 functions; both export `_start` and
+/// that memory and declare its maximum), and make `aspace` the
+/// program's memory, run from those bytes, which the host compiles on the
+/// task's Worker. Returns where the heap's break starts: the end of the
+/// memory's initial size. Nothing of the module runs here.
+///
+/// The memory's initial pages and the module's bytes (the host keeps a copy
+/// while the program runs) are charged to `uid` against `aspace`, refunded
+/// when the space is freed (`quota::forget_address_space`), as an ELF's
+/// segments are.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_module<I: Image + ?Sized>(
+    aspace: AddressSpace,
+    image: &I,
+    uid: u32,
+    want: wasmprog::Kind,
+) -> Result<u64, &'static str> {
+    let len = usize::try_from(image.len())
+        .ok()
+        .filter(|&len| len <= MAX_MODULE_BYTES)
+        .ok_or("the module is larger than the loader allows")?;
+    // Held on the heap until the program first runs (`aspace::start_program`):
+    // spawns of large modules before any runs must not eat the reserve the
+    // kernel's infallible allocations need.
+    if !crate::task::heap_keeps_reserve(len) {
+        return Err(super::loader::OUT_OF_MEMORY);
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(len)
+        .map_err(|_| super::loader::OUT_OF_MEMORY)?;
+    bytes.resize(len, 0);
+    read_paced(image, &mut bytes)?;
+    let limits = wasmprog::Limits {
+        max_module_bytes: MAX_MODULE_BYTES,
+        max_memory_pages: MAX_PROGRAM_PAGES,
+    };
+    // Up to 32 MiB scanned inside the spawn call: paced like any long loop
+    // with interrupts off.
+    let program = wasmprog::validate_paced(&bytes, limits, crate::latency::window::poll_point)?;
+    // The personality the spawn asked for is the one the module was built
+    // for: a native start of a WASI module (or the reverse) would bind
+    // imports the program never asked for.
+    if program.kind != want {
+        return Err("the module is not a program of the personality it was started under");
+    }
+    let charge = program.initial_bytes().saturating_add(len as u64);
+    crate::quota::charge_space(uid, aspace, charge).map_err(|_| super::loader::OUT_OF_MEMORY)?;
+    // `Arc::new` moves the bytes in (a small header, no second copy).
+    if !crate::arch::aspace::attach_program(
+        aspace,
+        Arc::new(bytes),
+        program,
+        program.initial_bytes(),
+    ) {
+        crate::quota::release_space(uid, aspace, charge);
+        return Err("the program's address space is not fresh");
+    }
+    Ok(program.initial_bytes())
+}
+
+/// Read `image` whole into `bytes`, a piece at a time with a poll point
+/// between (a module is up to 32 MiB, read with interrupts off).
+#[cfg(target_arch = "wasm32")]
+fn read_paced<I: Image + ?Sized>(image: &I, bytes: &mut [u8]) -> Result<(), &'static str> {
+    const PIECE: usize = 64 << 10;
+    for (index, piece) in bytes.chunks_mut(PIECE).enumerate() {
+        crate::latency::window::poll_point();
+        image.read_exact_at((index * PIECE) as u64, piece)?;
+    }
+    Ok(())
+}
+
 impl Image for [u8] {
     fn len(&self) -> u64 {
         <[u8]>::len(self) as u64

@@ -70,6 +70,8 @@ pub mod cpu;
 mod space;
 mod types;
 
+#[cfg(target_arch = "wasm32")]
+pub use space::force_charge_for_slot;
 #[cfg(lazyos_tests)]
 pub use space::space_records;
 pub use space::{
@@ -180,6 +182,21 @@ pub fn charge_many(uid: u32, charges: &[(Resource, u64)]) -> Result<(), QuotaErr
         entry.charges += 1;
     }
     Ok(())
+}
+
+/// Charge `delta` of `resource` to `uid` past its limit: for memory a task
+/// already holds and cannot give back now (a WebAssembly program killed
+/// over its quota keeps its memory until it is reaped), so the ledger shows
+/// it and the uid's next charge is refused. Not a second denial: the
+/// refused charge before it already counted one.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn charge_over(uid: u32, resource: Resource, delta: u64) {
+    let mut quotas = QUOTAS.lock();
+    let entry = entry_for(&mut quotas, uid);
+    let index = resource.index();
+    entry.usage[index] = entry.usage[index].saturating_add(delta);
+    entry.peak[index] = entry.peak[index].max(entry.usage[index]);
+    entry.charges += 1;
 }
 
 /// Release `delta` of `resource` from `uid`'s ledger, saturating at zero.

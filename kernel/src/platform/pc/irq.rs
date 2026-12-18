@@ -155,3 +155,11 @@ pub fn msi_message(target: MsiTarget, vector: u8) -> MsiMessage {
 pub fn msi_eoi() {
     lapic::eoi();
 }
+
+/// Whether message interrupt `vector` is pending at this CPU, delivered and
+/// not yet taken (interrupts off): the suite sees a device's interrupt
+/// arrive without servicing it.
+#[cfg(lazyos_tests)]
+pub fn msi_requested(vector: u8) -> bool {
+    lapic::requested(vector)
+}

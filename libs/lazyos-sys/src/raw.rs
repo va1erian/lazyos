@@ -2,10 +2,10 @@
 //!
 //! One backend per CPU issues the trap with that CPU's register convention
 //! (the `cpu` lines of `abi/syscalls.abi`): `raw/x86_64.rs` (`int 0x80`)
-//! today, a `raw/<cpu>.rs` beside it for another CPU. A build for a CPU
-//! without one gets `raw/none.rs`: every call returns `-ENOSYS` and [`exit`]
-//! spins. The choice is by CPU alone, so an x86-64 host build gets the real
-//! gate.
+//! and `raw/wasm32.rs` (a call of the `lazyos.syscall` import), a
+//! `raw/<cpu>.rs` beside them for another CPU. A build for a CPU without one gets
+//! `raw/none.rs`: every call returns `-ENOSYS` and [`exit`] spins. The
+//! choice is by CPU alone, so an x86-64 host build gets the real gate.
 //!
 //! Every function here is `unsafe`: an argument may be a pointer the kernel
 //! reads or writes, and only the typed wrappers know which. The kernel
@@ -13,8 +13,11 @@
 //! fails with `-EFAULT`, but a *valid* one the kernel writes through must not
 //! alias anything Rust holds a reference to.
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "wasm32")))]
 #[path = "raw/none.rs"]
+mod cpu;
+#[cfg(target_arch = "wasm32")]
+#[path = "raw/wasm32.rs"]
 mod cpu;
 #[cfg(target_arch = "x86_64")]
 #[path = "raw/x86_64.rs"]

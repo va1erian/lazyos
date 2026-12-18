@@ -44,11 +44,10 @@ pub fn map(phys: u64, len: u64, anchor: u64) -> Result<u64, &'static str> {
             Prot::KERNEL_DATA,
             Kind::Anon,
         );
-        match crate::arch::aspace::leaf_4k(va) {
-            Ok(entry) => {
-                // SAFETY: a present 4 KiB leaf of the window (only this module
-                // maps it); it is pointed at a page of the same framebuffer.
-                unsafe { entry.write_volatile(crate::arch::aspace::entry::encode(&leaf)) };
+        // A present 4 KiB leaf of the window (only this module maps it) is
+        // pointed at a page of the same framebuffer.
+        match crate::arch::aspace::set_kernel_leaf(va, &leaf) {
+            Ok(()) => {
                 super::tlb::shootdown(super::boot_space(), va, 1);
             }
             Err(_) => {

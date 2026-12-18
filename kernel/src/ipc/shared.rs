@@ -19,7 +19,10 @@
 //! task's mapping and drops its reference. Mappings never copy: every mapping
 //! of a buffer points at the same physical frames, which is what makes surface
 //! handoff and DMA rings copy-free (`stats().handoffs` counts deliveries done
-//! that way, and the zero-copy test checks frame identity directly).
+//! that way, and the zero-copy test checks frame identity directly). Where a
+//! frame cannot be mapped twice (`mem::ALIASED_MAPPINGS` false: a
+//! WebAssembly program's memory is its own), a mapping is instead a copy in
+//! the mapper's memory, synced with the frames at its Worker's handoffs ([`copies`]).
 //!
 //! A driver's `dma_alloc(SHARE_ONLY)` buffer ([`create_from_frames`]) is
 //! mapped for its creator only: the kernel refuses [`map`] for any other task,
@@ -45,12 +48,20 @@ use crate::mem::AddressSpace;
 use crate::quota::{self, Resource};
 use crate::task;
 
+mod copies;
 mod dma;
+mod mapping;
 mod registry;
 mod stats;
 mod types;
 
+#[cfg(lazyos_tests)]
+pub use copies::{counts as copy_counts, is_copy};
+#[cfg(target_arch = "wasm32")]
+pub use copies::{pins_to_gate, sync_in, sync_out};
 pub use dma::{create_from_frames, is_live, DmaOwner};
+pub use mapping::map;
+use mapping::map_frames;
 use registry::*;
 pub use stats::*;
 pub use types::*;
@@ -67,22 +78,35 @@ pub fn create(size: u64) -> Result<u64, Error> {
     let Some(size) = size else {
         return Err(Error::BadSize);
     };
+    let table = mem::active_space();
+    if !copies::is_copy_space(table) {
+        return create_in(table, size, None);
+    }
+    // The creator's copy (`copies`): its range first, with no lock held,
+    // once the refusals that cost nothing to check have passed (a refused
+    // create must not grow the memory).
+    over_limits(&mut REGISTRY.lock(), task::current(), size)?;
+    let uid = credentials::of(task::current()).uid;
+    if quota::check(uid, Resource::KernelMemory, size).is_err() {
+        return Err(Error::UserQuota);
+    }
+    let va = copies::place(table, size).ok_or(Error::MapFailed)?;
+    let made = create_in(table, size, Some(va));
+    if made.is_err() {
+        copies::give_back(table.raw(), va, size);
+    }
+    made
+}
+
+/// [`create`] of `size` bytes, a whole number of pages, mapped into `table`
+/// (the caller's), or copied into it at `copy`.
+fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, Error> {
     let slot = task::current();
     let uid = credentials::of(slot).uid;
     let pages = size / PAGE_SIZE;
 
     let mut registry = REGISTRY.lock();
-    if registry.buffers.len() >= MAX_BUFFERS {
-        return Err(Error::RegistryFull);
-    }
-    {
-        let used = use_of(&mut registry, slot);
-        if used.buffers + 1 > MAX_BUFFERS_PER_PROCESS
-            || used.bytes.saturating_add(size) > max_bytes_per_process()
-        {
-            return Err(Error::Quota);
-        }
-    }
+    over_limits(&mut registry, slot, size)?;
     // Per-uid aggregate (issue #103): the frames are kernel memory charged to
     // the creator's user. Charge before reserving so a refusal has nothing to
     // unwind; every later failure path releases through `release_quota`.
@@ -101,35 +125,27 @@ pub fn create(size: u64) -> Result<u64, Error> {
     };
 
     // Map the creator's view. Each mapping holds one allocator reference per
-    // frame, so the allocator refcount stays `refs + mappings`.
-    let table = mem::active_space();
+    // frame, so the allocator refcount stays `refs + mappings`. A copy holds
+    // none, and is recorded once the buffer has its id.
     let mut mappings = Vec::new();
-    let va = super::shared_va::alloc(pages);
-    for (index, frame) in frames.iter().enumerate() {
-        let at = va + index as u64 * PAGE_SIZE;
-        if !mem::share_frame(*frame) {
-            // Undo the mapped prefix's mapping references, then return every
-            // frame's allocation reference.
-            discard_range(table, va, at, pages);
-            free_frames(&frames);
-            release_quota(&mut registry, slot, uid, size);
-            return Err(Error::MapFailed);
+    let va = match copy {
+        Some(va) => va,
+        None => {
+            let va = super::shared_va::alloc(pages);
+            if !map_frames(table, va, &frames) {
+                // Every frame's allocation reference goes back.
+                free_frames(&frames);
+                release_quota(&mut registry, slot, uid, size);
+                return Err(Error::MapFailed);
+            }
+            mappings.push(Mapping {
+                slot,
+                table: table.raw(),
+                va,
+            });
+            va
         }
-        if !mem::map_page_in(table, at, map_leaf(*frame, mem::aspace::Kind::Anon)) {
-            // Undo this share and the mapped prefix, then return every
-            // frame's allocation reference.
-            mem::free_frame(*frame);
-            discard_range(table, va, at, pages);
-            free_frames(&frames);
-            release_quota(&mut registry, slot, uid, size);
-            return Err(Error::MapFailed);
-        }
-    }
-    mappings.push(Mapping {
-        slot,
-        table: table.raw(),
-        va,
-    });
+    };
 
     let object_id = NEXT_BUFFER_ID.fetch_add(1, Ordering::Relaxed);
     let handle = match handles::open(HandleKind::Buffer, rights::ALL, object_id) {
@@ -138,13 +154,21 @@ pub fn create(size: u64) -> Result<u64, Error> {
             // Undo the creator's mapping (if any), then the would-be registry
             // reference's allocator references.
             for mapping in &mappings {
-                unmap_mapping(mapping, size);
+                unmap_mapping(&mut registry.copies, mapping, size, &frames);
             }
             free_frames(&frames);
             release_quota(&mut registry, slot, uid, size);
             return Err(from_handles(error));
         }
     };
+    if copy.is_some() {
+        registry.copies.add(object_id, slot, table.raw(), va, size);
+        mappings.push(Mapping {
+            slot,
+            table: table.raw(),
+            va,
+        });
+    }
     registry.buffers.push(Buffer {
         object_id,
         owner: slot,
@@ -159,54 +183,19 @@ pub fn create(size: u64) -> Result<u64, Error> {
     Ok(handle)
 }
 
-/// Map the buffer `handle` names into the calling task and return its address.
-///
-/// The mapping is idempotent per task: a second call returns the recorded
-/// address. A share-only DMA buffer is refused for every task except the
-/// creator (whose mapping creation already installed), so a received handle
-/// can never be mapped by a client.
-pub fn map(handle: u64) -> Result<u64, Error> {
-    let object_id = object_of(handle, rights::CALL)?;
-    let slot = task::current();
-    let mut registry = REGISTRY.lock();
-    let Some(index) = registry
-        .buffers
-        .iter()
-        .position(|buffer| buffer.object_id == object_id)
-    else {
-        return Err(Error::NotFound);
-    };
-    let buffer = &mut registry.buffers[index];
-    if let Some(mapping) = buffer.mappings.iter().find(|mapping| mapping.slot == slot) {
-        return Ok(mapping.va);
+/// Whether `slot` may hold one more buffer of `size` bytes: the registry
+/// and its own quota.
+fn over_limits(registry: &mut Registry, slot: usize, size: u64) -> Result<(), Error> {
+    if registry.buffers.len() >= MAX_BUFFERS {
+        return Err(Error::RegistryFull);
     }
-    if buffer.share_only {
-        return Err(Error::ShareOnly);
+    let used = use_of(registry, slot);
+    if used.buffers + 1 > MAX_BUFFERS_PER_PROCESS
+        || used.bytes.saturating_add(size) > max_bytes_per_process()
+    {
+        return Err(Error::Quota);
     }
-    let table = mem::active_space();
-    let va = super::shared_va::alloc(buffer.size / PAGE_SIZE);
-    let mut mapped = 0u64;
-    for (index, frame) in buffer.frames.iter().enumerate() {
-        let at = va + index as u64 * PAGE_SIZE;
-        if !mem::share_frame(*frame) {
-            discard_range(table, va, at, buffer.size / PAGE_SIZE);
-            return Err(Error::MapFailed);
-        }
-        if !mem::map_page_in(table, at, map_leaf(*frame, mem::aspace::Kind::Anon)) {
-            // Undo this frame's share and the pages mapped before it.
-            mem::free_frame(*frame);
-            discard_range(table, va, at, buffer.size / PAGE_SIZE);
-            return Err(Error::MapFailed);
-        }
-        mapped += 1;
-    }
-    debug_assert_eq!(mapped, buffer.size / PAGE_SIZE);
-    buffer.mappings.push(Mapping {
-        slot,
-        table: table.raw(),
-        va,
-    });
-    Ok(va)
+    Ok(())
 }
 
 /// Close a buffer handle held by the calling task.
@@ -253,7 +242,10 @@ fn close_impl(slot: usize, handle: u64, unmap: bool, seen: bool) -> Result<(), E
     };
     let quarantined = before_last_drop(&registry.buffers[index], Some(slot), seen);
     if unmap {
-        unmap_slot(&mut registry.buffers[index], slot);
+        let Registry {
+            buffers, copies, ..
+        } = &mut *registry;
+        unmap_slot(copies, &mut buffers[index], slot);
     }
     let buffer = &mut registry.buffers[index];
     // Drop this handle's references: its allocator reference per frame (kept
@@ -321,12 +313,17 @@ pub fn forget_table(table: AddressSpace) {
 }
 
 fn unmap_table(registry: &mut Registry, table: AddressSpace) {
-    for index in 0..registry.buffers.len() {
-        let buffer = &mut registry.buffers[index];
+    let Registry {
+        buffers, copies, ..
+    } = registry;
+    for buffer in buffers.iter_mut() {
         while let Some(at) = buffer.mappings.iter().position(|m| m.table == table.raw()) {
             let mapping = buffer.mappings.remove(at);
-            unmap_mapping(&mapping, buffer.size);
+            unmap_mapping(copies, &mapping, buffer.size, &buffer.frames);
         }
+    }
+    if !mem::ALIASED_MAPPINGS {
+        copies.forget_space(table.raw());
     }
 }
 
@@ -424,5 +421,42 @@ pub mod harness {
             .find(|buffer| buffer.object_id == object_id)
             .map(|buffer| buffer.frames.clone())
             .ok_or(Error::NotFound)
+    }
+
+    /// Where task `slot` maps buffer `object_id`: its table and address.
+    pub fn mapping_of(slot: usize, object_id: u64) -> Option<(AddressSpace, u64)> {
+        let registry = REGISTRY.lock();
+        let buffer = registry.buffers.iter().find(|b| b.object_id == object_id)?;
+        let mapping = buffer.mappings.iter().find(|m| m.slot == slot)?;
+        Some((AddressSpace::from_raw(mapping.table), mapping.va))
+    }
+
+    /// The word at byte `offset` of buffer `object_id`'s own bytes (its
+    /// frames, whatever a mapper's copy holds).
+    pub fn word(object_id: u64, offset: u64) -> Option<u64> {
+        let registry = REGISTRY.lock();
+        let buffer = registry.buffers.iter().find(|b| b.object_id == object_id)?;
+        let frame = *buffer
+            .frames
+            .get(usize::try_from(offset / PAGE_SIZE).ok()?)?;
+        let within = offset % PAGE_SIZE;
+        if within > PAGE_SIZE - 8 {
+            return None;
+        }
+        let at = PhysAddr::new(frame.as_u64() + within);
+        // SAFETY: eight bytes inside a frame the buffer's references hold
+        // while `REGISTRY` is.
+        Some(unsafe { core::ptr::read_unaligned(mem::phys_view(at, 8).cast::<u64>()) })
+    }
+
+    /// Hand task `slot` a handle to buffer `object_id`, as a delivered
+    /// message would (a reference taken, then opened in its table).
+    pub fn give(object_id: u64, slot: usize) -> Result<u64, Error> {
+        retain(object_id)?;
+        let opened = handles::open_for_task(slot, HandleKind::Buffer, rights::ALL, object_id);
+        opened.map_err(|error| {
+            release(object_id);
+            from_handles(error)
+        })
     }
 }

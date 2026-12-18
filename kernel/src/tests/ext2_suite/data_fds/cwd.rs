@@ -49,14 +49,14 @@ pub(super) fn open_dir(path: &str) -> u64 {
 /// The raw `getcwd(buf, size)` return with a 4 KiB kernel buffer.
 fn getcwd_ret() -> u64 {
     let mut buf = [0u8; 4096];
-    syscall(SYS_GETCWD, buf.as_mut_ptr() as u64, 4096, 0, 0)
+    syscall(SYS_GETCWD, buf.as_mut_ptr() as u64, buf.len() as u64, 0, 0)
 }
 
 /// The working directory as `getcwd` reports it. The raw syscall returns the
 /// byte count including the NUL, which this checks against the string.
 pub(super) fn getcwd() -> Result<String, String> {
     let mut buf = vec![0xAAu8; 4096];
-    let ret = syscall(SYS_GETCWD, buf.as_mut_ptr() as u64, 4096, 0, 0);
+    let ret = syscall(SYS_GETCWD, buf.as_mut_ptr() as u64, buf.len() as u64, 0, 0);
     check!(ret <= 4096, "getcwd returned {ret:#x}");
     let text = &buf[..ret as usize];
     check!(text.last() == Some(&0), "getcwd is not NUL-terminated");

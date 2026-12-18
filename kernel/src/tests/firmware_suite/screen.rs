@@ -446,12 +446,12 @@ pub fn panic_report_renders() -> Result<(), String> {
 /// (`mem::wc::apply_policy`), so the suite does it itself.
 pub fn framebuffer_is_write_combining() -> Result<(), String> {
     let (base, len) = crate::console::framebuffer_span().ok_or("no framebuffer")?;
-    let pages = len.div_ceil(4096);
+    let pages = len.div_ceil(PAGE_SIZE);
     let mapped = crate::arch::aspace::write_combine(base, len).map_err(to_string)?;
     check!(mapped == pages, "remapped {mapped} of {pages}");
     for page in [0, pages / 2, pages - 1] {
         check!(
-            crate::arch::aspace::is_write_combining(base + page * 4096),
+            crate::arch::aspace::is_write_combining(base + page * PAGE_SIZE),
             "page {page} of {pages} is not write-combining"
         );
     }

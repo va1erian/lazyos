@@ -49,7 +49,9 @@ pub(super) fn sys_readlinkat(dirfd: u64, path: u64, buf: u64, size: u64) -> u64 
     };
     // Like Linux, a target longer than the buffer is silently truncated and
     // no terminator is written.
-    let n = (size as usize).min(target.len());
+    let n = usize::try_from(size)
+        .unwrap_or(usize::MAX)
+        .min(target.len());
     match user_ptr::try_copy_to(buf, &target.as_bytes()[..n]) {
         Ok(()) => n as u64,
         Err(_) => err(EFAULT),

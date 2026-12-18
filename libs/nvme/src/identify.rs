@@ -2,8 +2,8 @@
 //! (NVMe 1.4, figures 247 and 249): the few fields the driver uses, read
 //! from a 4096-byte page the controller wrote, so every value is checked.
 
-/// Bytes in an Identify page.
-pub const PAGE_BYTES: usize = 4096;
+/// Bytes in an Identify data structure.
+pub const IDENTIFY_BYTES: usize = 4096;
 
 fn u16_at(page: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([page[at], page[at + 1]])
@@ -78,7 +78,7 @@ pub struct ControllerInfo {
 
 impl ControllerInfo {
     pub fn parse(page: &[u8]) -> Option<ControllerInfo> {
-        if page.len() < PAGE_BYTES {
+        if page.len() < IDENTIFY_BYTES {
             return None;
         }
         Some(ControllerInfo {
@@ -134,7 +134,7 @@ pub struct Namespace {
 
 impl Namespace {
     pub fn parse(page: &[u8]) -> Result<Namespace, NamespaceError> {
-        if page.len() < PAGE_BYTES {
+        if page.len() < IDENTIFY_BYTES {
             return Err(NamespaceError::Empty);
         }
         let nsze = u64_at(page, 0);

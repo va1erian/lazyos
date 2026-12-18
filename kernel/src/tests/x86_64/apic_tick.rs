@@ -10,7 +10,8 @@ use crate::arch::tick_timer::{self, Mode};
 use crate::arch::{event_timer, lapic, time};
 use crate::task::WakeReason;
 use crate::tests::deadline_suite::live::{judge_row, measure, Lateness};
-use crate::tests::deadline_suite::{accelerated, hypervisor, kernel_only, soak, with_tick, Rng};
+use crate::tests::deadline_suite::{accelerated, kernel_only, soak, with_tick, Rng};
+use crate::tests::x86::hypervisor::hypervisor;
 use crate::tests::*;
 
 /// The pure rules: mode choice, the tick schedule, and the conversions.

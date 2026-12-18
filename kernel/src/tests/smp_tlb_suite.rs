@@ -58,10 +58,6 @@ pub(super) fn user_leaf(frame: PhysAddr) -> crate::mem::aspace::Leaf {
     )
 }
 
-pub(super) fn pte(table: crate::mem::AddressSpace, va: u64) -> Result<u64, String> {
-    raw_entry(table, va).ok_or_else(|| format!("{va:#x} is not mapped"))
-}
-
 /// Every online AP runs on `table` and has read `va` (so holds its
 /// translation); returns what they read.
 pub(super) fn enter_and_read(
@@ -150,7 +146,7 @@ fn unmap_range_reaches_remote_tlbs() -> Result<(), String> {
             "the AP did not see the first frame: {first:x?}"
         );
         check!(
-            crate::mem::unmap_range(table, VA, VA + 4096) == 1,
+            crate::mem::unmap_range(table, VA, VA + PAGE_SIZE) == 1,
             "unmap_range did not clear the page"
         );
         check!(
@@ -189,12 +185,11 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
             "map_page_in failed"
         );
         enter_and_read(&aps, table, VA)?;
-        let entry = crate::mem::leaf_pte_for_test(table, VA).ok_or("no leaf")?;
-        // SAFETY: a leaf of the scratch table, which only this test uses.
-        unsafe {
-            let flags = entry.read_volatile() & !crate::arch::aspace::entry::ADDR;
-            entry.write_volatile(new.as_u64() | flags);
-        }
+        // The leaf moves to `new` behind the TLB's back (`aspace::set`
+        // rewrites it in place and flushes nothing).
+        let mut leaf = crate::arch::aspace::leaf(table, VA).ok_or("no leaf")?;
+        leaf.frame = new;
+        crate::arch::aspace::set(table, VA, &leaf).ok_or("no leaf")?;
         let stale = read_all(&aps, VA)?
             .iter()
             .filter(|&&v| v == 0x0101_0101_0101_0101)
@@ -221,12 +216,9 @@ fn stale_entries_exist_without_a_shootdown() -> Result<(), String> {
             if round > 0 {
                 // Warm the translation again, then change it behind its back.
                 read_all(&aps, VA)?;
-                let entry = crate::mem::leaf_pte_for_test(table, VA).ok_or("no leaf")?;
-                // SAFETY: as above.
-                unsafe {
-                    let flags = entry.read_volatile() & !crate::arch::aspace::entry::ADDR;
-                    entry.write_volatile(fresh_frame.as_u64() | flags);
-                }
+                let mut leaf = crate::arch::aspace::leaf(table, VA).ok_or("no leaf")?;
+                leaf.frame = fresh_frame;
+                crate::arch::aspace::set(table, VA, &leaf).ok_or("no leaf")?;
             }
             cure(table);
             let seen = read_all(&aps, VA)?;
@@ -266,7 +258,7 @@ fn cow_copy_reaches_remote_tlbs() -> Result<(), String> {
     let parent = crate::mem::new_user_table().ok_or("new_user_table failed")?;
     let mut child = None;
     let result = (|| {
-        let pages = crate::process::map_range(parent, VA, VA + 4096)?;
+        let pages = crate::process::map_range(parent, VA, VA + PAGE_SIZE)?;
         tag(pages[0].1, 0xF0F0_F0F0_F0F0_F0F0);
         let before = acks(&aps);
         child = Some(crate::mem::clone_user_table(parent).ok_or("clone_user_table failed")?);
@@ -279,7 +271,10 @@ fn cow_copy_reaches_remote_tlbs() -> Result<(), String> {
         let before = acks(&aps);
         check!(crate::mem::cow_fault(parent, VA), "cow_fault failed");
         advanced_by(&aps, &before, 1, "the COW copy")?;
-        let copy = pte(parent, VA)? & crate::arch::aspace::entry::ADDR;
+        let copy = crate::arch::aspace::leaf(parent, VA)
+            .ok_or_else(|| format!("{VA:#x} is not mapped"))?
+            .frame
+            .as_u64();
         check!(copy != pages[0].1, "the page was not copied");
         tag(copy, 0x5A5A_5A5A_5A5A_5A5A);
         let after = read_all(&aps, VA)?;
@@ -307,10 +302,10 @@ fn batches_cost_one_round_trip_per_chunk() -> Result<(), String> {
     let table = crate::mem::new_user_table().ok_or("new_user_table failed")?;
     let result = (|| {
         const PAGES: u64 = 40;
-        crate::process::map_range(table, VA, VA + PAGES * 4096)?;
+        crate::process::map_range(table, VA, VA + PAGES * PAGE_SIZE)?;
         let before = acks(&aps);
         check!(
-            crate::mem::protect_range(table, VA, VA + PAGES * 4096, Prot::READ),
+            crate::mem::protect_range(table, VA, VA + PAGES * PAGE_SIZE, Prot::READ),
             "protect_range refused"
         );
         advanced_by(&aps, &before, 1, "protect_range over 40 pages")?;
@@ -321,7 +316,7 @@ fn batches_cost_one_round_trip_per_chunk() -> Result<(), String> {
         // unmap_range frees 32 frames per round trip: 40 pages are two.
         let before = acks(&aps);
         check!(
-            crate::mem::unmap_range(table, VA, VA + PAGES * 4096) == PAGES as usize,
+            crate::mem::unmap_range(table, VA, VA + PAGES * PAGE_SIZE) == PAGES as usize,
             "unmap_range cleared the wrong count"
         );
         advanced_by(&aps, &before, 2, "unmap_range over 40 pages")?;

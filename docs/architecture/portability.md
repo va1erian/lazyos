@@ -5,8 +5,14 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: A7 (CPUs)**, after the fixes of a review of A0 to A5
-(below, "Review of A0 to A5"). The x86-64 and PC code has a
+**Stage reached: WA0b (width); step 1 is done.** WA0b chose a 32-bit
+kernel for WebAssembly from measurements of the neutral kernel and put
+`UserAddr` in the copy seams (below, "What WA0b decided"). The neutral kernel builds
+for CPUs with no backend yet against a `null` backend, CI type-checks it
+for `aarch64-unknown-none` and `wasm32-unknown-unknown`, and the leak lint
+counts nothing (below, "What A9 changed in behaviour"). Before that, after
+the fixes of a review of A0 to A5 (below, "Review of A0 to A5"), the
+x86-64 and PC code got a
 home, a lint counts what is still outside it, and the interrupt mask, the
 cycle counter, CPU-local state, the hardware random source, the
 interrupt windows, the address-space layout, the kernel's address types,
@@ -42,7 +48,7 @@ costs. Neutral code names only these, never the instruction or the
 | S14 hardware random | `arch::cpu::hw_random() -> Option<u64>` | `RDSEED`, then `RDRAND`, `CPUID` asked once | the `CPUID`/`RDRAND`/`RDSEED` code in `entropy.rs` |
 | S4 windows | `kernel/src/latency/{window, irqoff}` (neutral); `platform::window_poll()`; `platform::tick_poll()`, what the boot CPU's tick polls before it locks the task table | the PC drains the i8042 (`input::ps2::service`; at the tick `collect` then `dispatch`); the window tick is `arch/x86_64/window_tick.rs` | `arch::irq_window`, `arch::irqoff`; the tick's own `ps2` calls (the review) |
 | S5 addresses and layout | `mem::layout::{PAGE_SIZE, PAGE_SHIFT, USER_TOP, SHARED_WINDOW, USER_END, KERNEL_BASE}` and `page_down`, `page_up`, `page_offset`, `is_page_aligned`, `is_user`, `is_user_range`; `mem::{PhysAddr, UserAddr}`; `mem::phys_view(addr, len) -> *mut u8` | `arch/x86_64/layout.rs` (4 KiB pages, PML4 entries 0..=254 private, 255 shared, the upper half from `0xffff_8000_0000_0000`); the bootloader's physical map; `arch/x86_64/addr.rs` converts to the `x86_64` crate's `PhysAddr` for its paging calls | the `x86_64` crate's `PhysAddr` outside the paging calls; `phys_to_virt` (75 calls); `FRAME_SIZE` and a dozen local `PAGE` constants; the five user limits (`usermem::USER_MAX`, `harden::USER_MAX`, `uspace::LOWER_HALF_END`, `loader::USER_LIMIT`, `fs_base::USER_FS_BASE_MAX`); `!0xfff`-style page arithmetic outside the page-table walkers, and since the review the `4096`/`0xfff` of `user_ptr::try_cstr`, the kill watch's stack scan and `tlb::Batch::finish` |
-| S6 address space | `mem::AddressSpace` (opaque, `Copy`; since A7 neutral code sees only `NONE`, `generation`, `same_tables`, `tables_id`, `is_none`, `raw`, `from_raw`, and its encoding, the root table with a generation in the bits below it, is the backend's `aspace/space.rs`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError, Span, Targets}`; the backend's `new_space`, `activate`, `loaded`, `flush(space, span, targets)`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`, every one taking the handle; `mem::tlb` owns the flush policy (`shootdown`, `shootdown_all`, `local`, `Batch`); `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup) reads the loaded table through `aspace::chain` since A7, so the backend has one walker; `flush` is `invlpg` per page (everything past 64 pages) here and the shootdown to `targets.others`, and ignores `space`: x86-64 without PCID has one TLB context, so a flush drops the address from whatever table is loaded | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
+| S6 address space | `mem::AddressSpace` (opaque, `Copy`; since A7 neutral code sees only `NONE`, `generation`, `same_tables`, `tables_id`, `is_none`, `raw`, `from_raw`, and its encoding, the root table with a generation in the bits below it, is the backend's `aspace/space.rs`); `mem::aspace::{Leaf, Prot, Kind, Cache, Fault, Visit, Mapped, MapError, Span, Targets}`; the backend's `new_space`, `activate`, `loaded`, `flush(space, span, targets)`, `map`, `query`, `leaf`, `set`, `clear`, `for_each_leaf`, `destroy`, `clone_private`, `count_leaves`, `reclaim_empty`, `walk_all`, every one taking the handle; `mem::tlb` owns the flush policy (`shootdown`, `shootdown_all`, `local`, `Batch`); `mem::active_space()`; user memory through `user_ptr`'s copies and `with_user_bytes`, which validate a range and pace long copies, then move the bytes with the backend's `arch::aspace::{copy_user_in, copy_user_out, load_user, store_user, borrow_user, borrow_user_mut}` (the plan's `copy_in`/`copy_out`: `unsafe`, `#[inline(always)]`, their contract a range `user_ptr` validated, handed over as a `mem::UserAddr` since WA0b) | `arch/x86_64/aspace/` (`entry.rs` encodes and decodes a PTE, software bits 9, 10, 11 and 52 for `Cow`, `Mmio`, `Dma` and `Shared`; `walk.rs` single-address walks; `tree.rs` the range and whole-tree walks; `user.rs` the user copies, plain loads, stores and `memcpy` at the user address); `idt.rs` turns the `#PF` error code into a `Fault`, which `signal::deliver_fault` takes whole; `arch/x86_64/pagewalk.rs` (the kernel fault report, the spurious-fault classifier, `string_io`'s fixup) reads the loaded table through `aspace::chain` since A7, so the backend has one walker; `flush` is `invlpg` per page (everything past 64 pages) here and the shootdown to `targets.others`, and ignores `space`: x86-64 without PCID has one TLB context, so a flush drops the address from whatever table is loaded | `Task.pml4: u64` and every `u64` PML4 key (VMA lists, bump pointers, quota charges, device and shared-buffer mappings); `mem/pte.rs`; `OffsetPageTable`, `Mapper`, `PageTableFlags` and `PageFaultErrorCode` outside the backend; the second walker of `usermem.rs`; `kernel_space()` built from `CR3`; `try_bytes`, `try_bytes_mut`, `try_resident_bytes` and `bytes` (plan rule 3) |
 | S7 traps and execution | `arch::trap::{TrapFrame, UserContext, sanitize_flags}`: a frame's `pc`, `sp`, `flags`, `user_mode`, `error_code`, `syscall_nr`, `arg(n)`, `set_ret`, `user_context`, `set_user_context`, `set_pc`; a context's `pc`, `sp`, `set_pc`, `set_sp`, `syscall_nr`, `arg(n)`, `ret`, `set_ret`, `restart_syscall`, `enter_handler`. `arch::exec::{new_context, new_thread_context, new_kernel_context, switch, resume, set_kernel_stack, save_user_state, load_user_state, inherit_cpu_state, forget, FRAME_BYTES}`; `arch::fpu` (`FpState`); `arch::tls::{get, set}`; for the `syscall` gate (since A7, was `arch::linux`) `arch::trap::syscall::{context, set_context, user_sp, set_entry}`, all on the task's own saved frame. Since the review: `enter_handler(pc, sp, ret, sig, rest)` takes the handler's return address (x86-64 ignores it: the restorer is already on the stack); the entry lock (`sync::entry`) takes whether a gate interrupted user mode, not a code segment; `arch::fault::Fault::delivery(pc)` maps an exception to the neutral `signal::deliver_exception(frame, sig, code, addr)`; `arch::trap::user_selectors()` and `arch::cpu::identity()` serve the ABI backend | `arch/x86_64/trap/` (`frame.rs`: three private layouts, the 15-register frame with and without an error code and the 7-register native one, read by word tables; `native.rs`: the `int 0x80` stub and `syscall_dispatch`), `arch/x86_64/exec/` (the 20-word first frames; `switch.rs`: `timer_isr`, `yield_isr`, `schedule_gate`), `fpu.rs`, `segs.rs`, `tls.rs` (`IA32_FS_BASE`), `trap/syscall/` (the `syscall` stub, and its frame as a `repr(C)` struct) | the three register structs (`Regs`, the 15-field per-CPU `UserContext`, `UserRegs`) and every word index of a saved frame outside the backend (`FRAME_RIP_INDEX`, `FAULT_RIP_INDEX`, `Exception::rip_index`, `frame_word`, `regs_from_frame`, `apply_regs_to_frame`); `task/{sys,fpu,segs,fs_base}.rs`; the stubs in `process/gate.rs` and `task/switch.rs`; `Task.rsp` and `Task.fs_base` (now `frame` and `tls`); `set_full_return`, `set_saved_register`, `set_user_return`, `saved_user_rsp`; since the review `signal::Exception` and the `signal::UserContext` re-export; since A7 `arch::linux` and the per-CPU `EntrySnapshot` `clone` read |
 | S8 user ABI | `process::linux::abi`: `dispatch(nr, [args; 6])`, `restartable(nr)`, `send_flags(nr, args)`, `syscall_name(nr)`, `FUTEX`; `fill_stat`, `read_epoll_event`, `write_epoll_events`; `MACHINE`, `cpuinfo()`, `O_DIRECTORY`; the signal frame's `encode`, `decode`, `fpstate_pointer`, `read_fpstate`, `fp_frame_size`, `FRAME_SIZE`, `SIGRETURN_SP_OFFSET` (its byte offsets, `lf`, are re-exported to the suite only); the CPU's own psABI, which the native personality shares, is `arch::psabi` (`ELF_MACHINE`, `FOREIGN_ELF`, `RED_ZONE`, `STACK_ALIGN`, `CALL_BIAS`, `MIN_SIGSTACK`) with `fpu::{IMAGE_ALIGN, MIN_IMAGE}`; the native calling convention as `cpu` lines of `libs/lazyos-sys/abi/syscalls.abi`; since A8 the native personality's own backend, `process::native::abi` (the native signal frame's `encode`, `decode`, `FRAME_SIZE`), and `arch::trap::UserRegisters` for the ABI backends only | `process/linux/abi/x86_64/` (`table.rs`: the `syscall_64.tbl` numbering and argument order; `names.rs`; `structs.rs`: the 144-byte `struct stat`, the packed 12-byte `epoll_event`; `machine.rs`: `x86_64`, `/proc/cpuinfo` from `arch::cpu::identity()`, `arch_prctl`; `arch/x86_64/psabi.rs`: `EM_X86_64`, the 128-byte red zone, 16-byte alignment with `rsp + 8` at entry, `MINSIGSTKSZ` 2048; `sigframe.rs`, `fpframe.rs`: `rt_sigframe`, `sigcontext`, `_fpstate` and its `FP_XSTATE` markers); `process/native/abi/x86_64/sigframe.rs`: the 20-word native frame; `cpu x86_64` lines: `int 0x80`, `rax`, `rdi rsi rdx r10 r8 r9`, `rax`, `rcx r11` clobbered | the two `match nr` tables of `linux_dispatch` and `extra::dispatch`, `restartable`, `raise_sigpipe`'s numbers, `sys_dup`'s `nr == 32` and `futex.rs`'s `note(202, ..)`; `fill_stat`'s and `epoll.rs`'s offsets; `misc::sys_arch_prctl`, `"x86_64"` in `uname` and `/proc/version`, `procinfo`'s `CPUID`; `0x3e` in `elfhdr.rs`; `task/signal/frames.rs`'s `lf` offsets and register writes, `harden.rs`'s frame reads, `task/signal/fpframe.rs`; `Started.rsp` (now `sp`) |
 | S10 interrupt controller | `platform::irq::{LINES, RESERVED, set_masked, is_masked, masked_keeps_request, requested, spurious_lines}`, `unsafe {eoi, spurious, reserved}` for the handler; for MSI `MsiTarget`, `MsiMessage { address, data }`, `msi_target()`, `msi_message(target, vector)`, `msi_eoi()` | `arch::irqchip` (the 8259 or, by default, the I/O APIC, issue #616), `pic`, the local APIC's ID and EOI, the `0xFEE0_0000` message window | `arch::irqchip`, `ioapic`, `pic` and `lapic` in `dev/{intx,irq,msi,msi_hw,throttle}.rs`, `input/i8042.rs` and their suites; `msi_hw::enable`'s raw address |
@@ -268,6 +274,7 @@ lines to the kernel's stub and to `raw.rs`.
 | `kernel/src/arch/x86_64/` | The CPU: descriptor tables, exceptions and interrupt stubs, the local APIC and I/O APIC, the tick and deadline timers, TSC clock, per-CPU state, SMP bring-up, the Linux `syscall` gate, port I/O, the psABI (`psabi`) and `CPUID`'s identity | `crate::arch::<module>` |
 | `kernel/src/process/linux/abi/x86_64/` | x86-64 Linux: the syscall table and names, `struct stat`, `epoll_event`, `O_DIRECTORY`, the signal frame and its FP image, `arch_prctl`, the machine name and `/proc/cpuinfo`; the CPU's ABI, not its instructions (the lint holds it to that) | `crate::process::linux::abi::<item>` |
 | `kernel/src/platform/pc/` | The board: the seams `irq`, `pio`, `bus` (mechanism 1 and ECAM), `power` (with `acpi_sleep`), `handoff` (the bootloader) and `init`; behind them the 8259 (`pic`), the 8254 as boot evidence (`pit`), the CMOS clock (`rtc`), the lock-free 16550 writer (`raw_serial`), the ACPI tables (`acpi_tables`), the ACPI PM timer and HPET (`refclock`) | `crate::platform::<module>` |
+| `kernel/src/arch/null/`, `kernel/src/platform/null/`, `process/{linux,native}/abi/null.rs` | Every seam with no CPU or board behind it (A9): `unimplemented!()` bodies, types of the shape neutral code needs, plausible constants. Built for every target but x86-64, so the neutral kernel type-checks there; a real backend starts from a copy | the same paths, on another target |
 
 `kernel/src/arch/mod.rs` and `kernel/src/platform/mod.rs` are facades: each
 builds one backend, chosen by `cfg(target_arch)`, and re-exports its modules.
@@ -296,17 +303,18 @@ says "line 0".
 ## The lint
 
 ```bash
-python tools/arch/check_leaks.py --ratchet --summary   # CI; fails on a new leak
+python tools/arch/check_leaks.py --ratchet --summary   # CI; fails on any leak
 python tools/arch/check_leaks.py -v                    # every file and line, with the rule
-python tools/arch/check_leaks.py --update-baseline     # after removing leaks
+python tools/arch/check_targets.py                     # CI; the neutral kernel for aarch64 and wasm32
 ```
 
 It scans the Rust of `kernel/`, `user/` and `libs/` outside any directory
 named `x86_64` and outside `platform/pc/`, and the build's own files
-(`tools/`, `build_support/`, `build.rs`). Per-file counts are in
-`tools/arch/leak_baseline.json` and may only go down. A line that looks like
-a leak and is not one (a 4096-byte buffer on a line that mentions an offset)
-ends with `// arch-ok: <why>`. The `page` rule is a heuristic: apart from
+(`tools/`, `build_support/`, `build.rs`). From A0 to A8 per-file counts
+were ratcheted down against a baseline; A9 brought them to zero and deleted
+it, so since A9 any hit fails. A line that looks like
+a leak and is not one ends with `// arch-ok: <why>` (five do, listed under
+"What A9 changed in behaviour"). The `page` rule is a heuristic: apart from
 `!0xfff`, it counts a literal only on a line that names a page, an address, a
 pointer or an offset, so that a driver's `1 << 12` flag or `0xfff` field mask
 is not a hit.
@@ -331,7 +339,7 @@ of A0 to A5):
 | `page` | A literal page size in address arithmetic (`!0xfff`; `0xfff`, `<< 12`, `4096` or `0x1000` on a line about pages or addresses) | 282 | 282 | 204 | 202 | 199 | 197 | 196 |
 | `corearch` | `core::arch::x86_64`, `core::arch::asm` | 115 | 74 | 74 | 74 | 40 | 21 | 19 |
 | `triple` | A target or tool name (`x86_64-unknown-none`, `qemu-system-x86_64`); not the build machine's own triple | 91 | 91 | 91 | 91 | 91 | 91 | 91 |
-| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, `leaf_slot_for_test`) | 0 | 0 | 0 | 11 | 11 | 11 | 7 |
+| `backend` | A backend's own path (`arch::x86_64::..`, `platform::pc::..`); since A3 also the page-table backend's raw entries (`arch::aspace::entry`, `read`, and `leaf_slot_for_test` until A9 deleted it) | 0 | 0 | 0 | 11 | 11 | 11 | 7 |
 | `asm` | `asm!`, `global_asm!` not already counted through `core::arch` | 8 | 8 | 8 | 8 | 6 | 6 | 6 |
 | `facade` | A backend module reached through the facade (`arch::msr`, `platform::pit`, `use crate::arch::{lapic, ..}`); kernel only | not counted | not counted | not counted | not counted | not counted | not counted | not counted |
 | | **Total** | **1122** in 364 files | **913** in 293 files | **786** in 246 files | **754** in 233 files | **462** in 206 files | **409** in 197 files | **387** in 195 files |
@@ -427,8 +435,9 @@ And by where they are:
 
 The lint cannot see a page size spelled another way, a `u64` that is really
 a virtual address, or a struct laid out for the x86-64 Linux ABI. The `null`
-backend of A9 (the neutral kernel type-checked for another target) is what
-finds those.
+backend of A9 (the neutral kernel type-checked for another target) finds
+what names an x86 item; what it found, and what neither sees, is under
+"What A9 changed in behaviour".
 
 ## The test tree
 
@@ -444,9 +453,10 @@ moves the suite.
 |---|---|---|
 | `arch_suite`, `gs_suite` | GDT and IST, `swapgs` | moved in A4 |
 | `string_io_suite`, `spurious_fault_suite` | The `rep insw` fixup and the classifier for page faults a hypervisor fabricates | moved in A6 |
-| `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `preempt_lock_suite`'s NMI report cases (`x86_64/nmi_report.rs`, still run from `preempt_lock_suite`) | Per-CPU areas, AP bring-up, IPIs, the NMI report | moved in A7; `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite` and `smp_space_suite` stay neutral (they run on `arch::smp` and `mem::tlb`; `smp_space_suite`'s store probe is WA1's, above) |
+| `percpu_suite`, `smp_suite`, `smp_ipi_suite`, `preempt_lock_suite`'s NMI report cases (`x86_64/nmi_report.rs`, still run from `preempt_lock_suite`) | Per-CPU areas, AP bring-up, IPIs, the NMI report | moved in A7; `smp_entry_suite`, `smp_idle_suite`, `smp_tlb_suite` and `smp_space_suite` stay neutral (they run on `arch::smp` and `mem::tlb`; `smp_space_suite`'s store-probe case is x86-only since WA1a) |
 | `timer_suite` (whole), `deadline_suite`'s `apic_tick.rs` and its `deadline_event_timer_boot` case, `dev_suite/irq_ioapic.rs`, the RTC register cases of `wallclock_suite` (`x86_64/rtc_decode.rs`), `boot_media_suite`'s cases (the loader's region kinds), `power_suite`'s ACPI plan cases (`x86_64/power_acpi.rs`), and the new ECAM comparison (`x86_64/pci_ecam.rs`) | PIT probe and window, APIC tick and TSC-deadline, I/O APIC routing, CMOS registers, `bootloader_api` maps, the FADT's S5 plan, mechanism 1 against ECAM | moved in A6; all but `timer_suite`, `string_io_suite` and `spurious_fault_suite` (listed in `suite.rs` under `cfg(target_arch)`) still run from their neutral suite's table, same names and order |
 | `task_suite/{fpu_state,avx_state}` (moved in A4), `signal_suite/{fpstate,xstate}` (moved in A5, as `x86_64/signal_{fpstate,xstate}.rs`, still run from `signal_suite`'s table) | `FXSAVE` and `XSAVE` images | moved |
+| `mem_suite/table_parents.rs` (as `x86_64/table_parents.rs`, still run from `mem_suite`'s table) and the file map's `parents` case | The R/W bits of the PML4, PDPT and PD entries above a leaf (issue #853) | moved in WA1a |
 
 **Neutral once rewritten on a seam**: they assert behaviour every backend
 must have and name x86 only to set it up (a `VirtAddr`, a 4096, a saved
@@ -661,7 +671,8 @@ Assigned to later stages (the plan's table says how):
   register dump in a backend (`process/native/abi/x86_64/`); `UserContext`'s
   fields private to `arch`, the ABI backends reaching them through
   `UserRegisters`.
-- WA0b: `UserAddr` in the seam signatures.
+- WA0b (done, "What WA0b decided"): `UserAddr` in the copy seams; the
+  seams left on a bare `u64` are listed there with the reason.
 - WA1: the capability constants of rule 2; the S6 soak at the plan's
   scale; an opaque S9 `Headers`.
 - A port (A6 and later): a backend whose user code writes its thread
@@ -990,6 +1001,1337 @@ platform and ELF machine check (`tools/abi/busybox.py`), the musl loader
 name of `tools/selfhost`, the netboot kernel name, `user::entry!` and
 `user::arch` (defined for x86-64 only) and `lazyos-sys`'s `raw/none.rs`: A9 (the `null` backend
 type-checks the neutral kernel) and WA2 (native userspace for the target).
+
+## What A9 changed in behaviour
+
+A9 is the proof of step 1: the neutral kernel built against a backend
+with nothing in it. x86-64 behaviour is unchanged but for one assertion:
+the default kernel, built deterministically (no incremental build, one
+codegen unit) at the A8 tip and after the null backend, differs in 15 of
+2594 functions, all on the paths moved behind seams below; the lint commit
+after it changes alignment padding only (10 functions, `int3` runs).
+
+- **The `null` backend.** `kernel/src/arch/null/` and
+  `kernel/src/platform/null/` implement every seam the facades export (S1
+  to S14, `arch::timer`, `platform::power`, the platform's free functions)
+  with `unimplemented!()` bodies (`loop {}` where a function never
+  returns); `arch/null/gates.rs` names, `#[no_mangle]`, the neutral entry
+  points a backend's gates call (syscall, scheduler, tick, lines,
+  messages, faults, the hang report, CPU start and stop), so the kernel
+  behind them is reachable on a target check. The two personalities have a
+  `null` ABI backend beside `abi/x86_64/`. The facades pick `x86_64`/`pc`
+  on `target_arch = "x86_64"` and `null` on any other target;
+  `tools/arch/test_check_leaks.py` holds the null backends to exactly the
+  seams (no extra module a neutral caller could lean on).
+- **x86 crates for x86 only.** `bootloader_api`, `uart_16550` and
+  `x86_64` are dependencies of the x86-64 target only, so a neutral file
+  that names one fails to build elsewhere. What that found moved behind
+  seams: block DMA's address walk (`arch::aspace::kernel_phys`), `EFER.NXE`
+  at boot (`arch::aspace::init_paging`), MAXPHYADDR
+  (`arch::cpu::phys_limit`), `mem::fbwindow`'s leaf rewrite
+  (`arch::aspace::set_kernel_leaf`), `dev::selfcheck`'s IDT read
+  (`arch::trap::vector_present`, `LINE_VECTOR_BASE`), the console UART
+  (`platform::console_uart`, `platform::ConsoleUart`), and `dev::irq`'s
+  table is sized by `LINES`. The behaviour difference:
+  `physical_offset()` is a `u64` and no longer re-asserts on every call
+  that the loader's offset is canonical (a compare and a panic path fewer
+  in `mmio`, `acpi_sleep` and `lapic::init`; `kernel_phys` keeps
+  `VirtAddr::new`'s assertion). `mem::init` checks the offset once instead,
+  and more strictly: it must lie in the kernel half (`KERNEL_BASE` and
+  up, which on x86-64 is canonical), as `phys_view` already required of every address it
+  hands out.
+- **The target check.** `python tools/arch/check_targets.py` (CI job
+  `arch-targets`) runs `cargo check -Zbuild-std=core,alloc` of the kernel
+  (default and `LAZYOS_SMP=1`) and of `lazyos-sys` for
+  `aarch64-unknown-none` and `wasm32-unknown-unknown`, in
+  `target/archcheck` with the shell's `LAZYOS_*` switches cleared. It
+  fails on an error and on a kernel warning other than dead code (an
+  unused import there is a `cfg` gap); the dead code (about 1100 warnings
+  a target) is the Linux handlers, which only an ABI backend's syscall
+  table names. Beyond what the null backend's commit moved the compiler
+  found nothing; wasm32's 32-bit `usize` passes.
+- **The lint at zero.** From 216 leaks in 107 files to none, and
+  `tools/arch/leak_baseline.json` is deleted: `--ratchet` fails on any
+  hit. Libraries and programs read the CPU's page from
+  `lazyos_sys::page::{PAGE_SIZE, PAGE_SHIFT}` (`page/x86_64.rs`,
+  `page/none.rs`): `membook`'s frame and slab size, `ahci`'s PRD split, the
+  NIC and Wi-Fi rings, the user drivers' DMA regions, the user heap's
+  alignment cap, `sysinfo`'s frame bytes. Device units stay device
+  constants (`IDENTIFY_BYTES`, `GTT_UNIT`, `LAPIC_BLOCK`,
+  `QUEUE_PFN_SHIFT`, ...); values that were never pages got names that say
+  what they are. `lazyos-crypto`'s TSC and RDRAND are `rng/x86_64.rs`
+  (`rng/none.rs` has no source). The suite cases that test x86-64 itself
+  moved to `tests/x86_64/` (`fault_suite`, the direction flag, the fault
+  storm, the PML4 kernel half, the hypervisor signature, the raw PTE
+  helpers `tests::x86::pte`), still run in the same order behind a per-case
+  `cfg`; the stale-TLB controls change a leaf through `arch::aspace::{leaf,
+  set}`, so `mem::leaf_pte_for_test` and `aspace::leaf_slot_for_test` are
+  gone; the MSI pending check is `platform::irq::msi_requested`.
+
+The lines marked `arch-ok`, each a value the lint's heuristic reads as a
+CPU page and is not:
+
+| Where | Why |
+|---|---|
+| `kernel/src/block/dma.rs`, `Page`'s `repr(align(4096))` | `align` takes a literal; a `const` assertion holds it equal to `mem::PAGE_SIZE` |
+| `kernel/src/block/virtio/queue.rs`, `repr(align(4096))` | The virtio legacy queue's alignment (virtio 1.0, 2.4.2), a device unit |
+| `kernel/src/tests/dev_suite/irq_real.rs`, `repr(align(4096))` | The same legacy queue, in the suite's own device |
+| `libs/nvme/src/lib.rs`, `PAGE` | NVMe's memory page (`CC.MPS = 0`), a device unit |
+| `tools/linuxapps/dashgen.py`, dash's `config.h` | One CPU's answers (x86-64 Linux) until WA2 builds Linux programs per CPU |
+
+What neither the lint nor the target check sees, and whose it is:
+
+| What | Where | Owner |
+|---|---|---|
+| ~~The suite on another target~~: done in WA1a ("What WA1a changed"); `check_targets.py` checks the suite's build too | `kernel/src/tests/` | WA1a |
+| A page size spelled another way: the PML4 index math (`<< 39`) in `mem/accounting.rs` and `mem/uspace.rs`, the usbd xHCI `PAGESIZE` read that assumes a 4 KiB `PAGE` | `kernel/src/mem/`, `user/src/bin/usbd/` | WA1 (a backend with other page tables finds them) |
+| Kernel windows walked as x86 tables: `mem::fbwindow::window()`, `mem::mmio::kernel_window()` | `kernel/src/mem/` | WA1 |
+| PC devices in the neutral tree: `serial`'s COM1 port, `dev::msi::VECTOR_BASE`, `input/{i8042,ps2}` | `kernel/src/` | the second machine's backend (WA1 for wasm32 has none of them) |
+| Code only a syscall table reaches: the Linux handlers type-check but are dead on a null target | `kernel/src/process/linux/` | WA2 (an ABI backend for the target) |
+| User programs: `user::entry!` and `user::arch` exist for x86-64 only, so `user`'s binaries do not build elsewhere (its library does) | `user/` | WA2 |
+
+## What WA0b decided
+
+WA0b is the plan's width stage (section 5.3, item 2): measure what a
+32-bit kernel costs, choose, and give the seams the user address type. x86-64
+behaviour and code are unchanged: the default kernel built
+deterministically (no incremental build, one codegen unit) before and after
+has the same 2632 functions at the same addresses and sizes, and the same
+disassembly once rip-relative displacements are masked; only those
+displacements differ, into `.data.rel.ro`, whose panic locations moved with
+the edited lines.
+
+**The measurement**, at the A9 tip. Every command clears the shell's
+`LAZYOS_*` switches, sets `CARGO_BUILD_JOBS=6`, and shares `--target-dir
+target/archcheck` with `check_targets.py`:
+
+| Target `T` | Width | Errors without the suite (`cargo check -p kernel --target T -Zbuild-std=core,alloc`) | With it (`LAZYOS_TESTS=1`, same command) |
+|---|---|---|---|
+| `T = wasm32-unknown-unknown` | 32-bit | 0 | 227 |
+| `T = aarch64-unknown-none` | 64-bit | 0 | 227 |
+| `T = wasm64-unknown-unknown` (tier 3; the pinned nightly builds its `core`) | 64-bit | 0 | 227 |
+
+The three sets of 227 are the same errors at the same places: 220
+unresolved names (`E0425`), 4 missing methods (`E0599`), 3 missing paths
+(`E0433`). By tree: `tests/mem_suite` 83, `tests/ext2_suite` 50,
+`tests/linux_compat_suite` 40, `tests/dev_suite` 20, `tests/loader_suite`
+9, `tests/ipc_shared_suite` 7, `tests/arch_contract` 5,
+`tests/smp_tlb_suite.rs` 5, `tests/smp_space_suite.rs` 2, one each in
+`tests/{display_suite, firmware_suite, smp_sched_suite,
+fault_resident_suite.rs, signal_suite}`, and `mem/mod.rs` (the test hook
+`backend::is_loaded`). All are names the null backend does not have (the
+x86 PTE helpers, `tests::x86`, `UserContext::pattern`,
+`FpState::{set_word, same_state}`); none is about width. Name errors
+stop rustc short of checking every body, so 227 is a floor for the suite,
+but the difference between the 32-bit and the 64-bit targets is zero.
+
+A clean compile says nothing about truncation, which is silent, so clippy
+counted it:
+
+```
+cargo clippy -p kernel --target wasm32-unknown-unknown -Zbuild-std=core,alloc \
+    --target-dir target/archcheck --message-format json -- \
+    -W clippy::cast_possible_truncation -W clippy::cast_possible_wrap
+```
+
+It exits 101, but the count is complete: the only errors are 7
+deny-level lints in `kernel/src/dev/` (`absurd_extreme_comparisons` and
+`reversed_empty_ranges`), because the null platform's `irq::LINES` is 0,
+and every warning is still emitted. In the neutral kernel (not
+`arch/x86_64`, `platform/pc` or the null backends) it reports 690 casts (`check_targets.py --casts`
+asks only for `cast_possible_truncation`, so it reproduces the 323 below,
+not the 690),
+of which **323 cast a 64-bit integer to `usize`** (319 `u64`, 4 `i64`);
+the rest narrow between fixed widths and mean the same on every target.
+The same run reports 50 more in the libraries the kernel links: 21 in
+`lazyos-sys`, 20 in `ext2fs`, 4 in `gpt`, 2 each in `fused` and `nvme`,
+1 in `ahci`. The lint fires on the cast whatever the target and cannot
+see a guard before it, so the 323 were sorted by what the value is (a
+pattern sort, then the sample below read by hand):
+
+| What is cast | About | Verdict |
+|---|---|---|
+| A constant (`PAGE_SIZE as usize`, `SIZE as usize`) | 60 | harmless |
+| A descriptor, process or thread id, signal or handle | 135 | harmless for descriptors, ids and signals, which Linux takes as `int`; a Messenger handle (`ipc/handles.rs:126,164,174`) is cast before the table lookup, so 4 GiB plus `n` names slot `n`: wrong but safe |
+| A CPU or task slot kept in a `u64` atomic | 6 | harmless |
+| A caller's length or buffer capacity | 55 | about half guarded; the rest wrong but safe on 32 bits |
+| A file or disk offset, a size, a difference of the two | 40 | mostly guarded; about ten real |
+| Other (display geometry, limits, ring indices) | 30 | harmless or guarded |
+
+What the lint does not see:
+
+- **A 64-bit quantity kept in a `usize`.** Searched: struct fields
+  declared at the start of a line and named offset, position, size,
+  length, address or similar, in the neutral kernel only (not its
+  libraries, not parameters or return types). That finds the descriptor
+  snapshot (`task/snapshot.rs`): its read/write position is a `usize`,
+  which `fd_seek` fills with `new as usize` from an `i64`, and its
+  functions (`fd_peek_at`, `fd_offset`, `prepare_fd_write`,
+  `fd_apply_write`, `fd_apply_pwrite`, `fd_set_len`) take and return file
+  offsets as `usize`. File offsets in the VFS, ext2, the page cache and
+  `memfd` are `u64`. Parameters, returns and the libraries are unsearched.
+- **An integer cast to a pointer.** 70 lines of the neutral kernel cast
+  to a raw pointer; at least 15 of them turn an address held in a `u64`
+  into one (MMIO register windows, DMA bounce pages, the memory disk), which
+  truncates silently on wasm32. Nearly all are driver code a wasm32 kernel
+  does not build; they were not sorted further.
+
+The sample, read by hand. Harmless, because a check before the cast bounds
+the value: `block/mem.rs:52,60` (`check_range`), `process/elfhdr.rs:153`
+(`INTERP_MAX`), `fs/ramfs/nodeio.rs:44,67` (the offset is below the data's
+length, or `usize::try_from` checked the end), `ipc/syscalls.rs:203`
+(`MAX_PARCEL_BYTES`), `process/linux/scm.rs:61` (`CONTROL_MAX`),
+`process/linux/select.rs:171` (`FD_SETSIZE`), `process/linux/io.rs:254`
+(the pipe capacity), `fs/fat/chain.rs:144` and `ext2fs`'s
+`read_run.rs:37` (the `min` comes before the cast), `klog.rs:41,63` and
+`ext2fs`'s `io.rs` (a remainder modulo a small number). Real 32-bit bugs,
+for WA1, none a memory-safety bug:
+
+| Where | What goes wrong on 32 bits |
+|---|---|
+| `fs/ext2/fsimpl.rs:174`, `fs/vfs/filesystem.rs:120`, `fs/openfile/mapping.rs:321`, `mem/memfd.rs:221`, `libs/ext2fs/src/indirect.rs:239` | `n.min((size - offset) as usize)`: a file with 4 GiB or more past the offset reads or writes a wrongly short length, or none |
+| `process/linux/filerw.rs:95,103,104,153`, `process/linux/mmapvfs.rs:175`, `task/snapshot.rs:246` | A file offset or a seek position past 4 GiB lands in the descriptor snapshot at the offset modulo 4 GiB |
+| `process/linux/links.rs:52`, `process/mod.rs:259`, `process/inetsys.rs:111,129`, `process/linux/filerw.rs:28,132,153`, `process/linux/epoll.rs:153` | A caller's length cast before a `min`: 4 GiB plus `n` counts as `n` (a short result) |
+| `ipc/syscalls.rs:174,233,303,376,400`, `ipc/syscalls/regops.rs:218`, `ipc/syscalls/waitop.rs:81` | `buf_cap as usize` before a compare: a huge capacity can count as a tiny one (a wrong `E2BIG`, or a short slice) |
+| `ipc/handles.rs:126,164,174` | A Messenger handle cast before the table lookup: 4 GiB plus `n` names slot `n` |
+
+The fix is the same everywhere and free on x86-64: `usize::try_from`, with
+`unwrap_or(usize::MAX)` where a `min` follows and an error where the value
+must fit.
+
+**The decision**: a 32-bit kernel, and why, is in the plan (section 5.3,
+item 2). In short, the compiler finds nothing; the hand-read sample found
+28 distinct real places in 16 files (the table above; `filerw.rs:153` is
+in two rows), and the buckets that hold
+them, about 100 casts, bound what a full reading could add; a 32-bit
+kernel keeps one memory type and Safari. `UserAddr`, `PhysAddr` and file offsets stay `u64`; the 32-bit
+work enters neutral code only as checked conversions.
+
+**`UserAddr` in the seams.** The copy seams took the user address as a
+bare `u64`:
+
+- **Changed**: `arch::aspace::{load_user, store_user, copy_user_in,
+  copy_user_out, borrow_user, borrow_user_mut}` take a `mem::UserAddr`, in
+  the x86-64 backend (`aspace/user.rs`, where it becomes a pointer) and the
+  null one. `user_ptr` is their only caller; its checks hand back the
+  address they proved (`validate`, `validate_resident`, inlined around the
+  unchanged `check`) through `UserAddr::validated`, a `pub(crate)`
+  constructor without a compare: the page walk behind it already refused
+  everything at or past `USER_END`. Its documentation names the two cases
+  that pass any address: an empty range, whose address reaches no seam,
+  and the suite's trusted-pointer mode, which hands kernel buffers to the
+  seams on purpose. Piece starts step with `UserAddr`'s `+` and
+  `wrapping_add`, the arithmetic they had. New contract case
+  `arch_layout_user_addr_steps`. `user_ptr`'s public functions still take
+  the raw `u64` of a syscall argument.
+- **Left, a register value rather than a checked address**: `UserContext`
+  and `TrapFrame`'s `pc` and `sp`, `UserContext::enter_handler`'s `pc`,
+  `sp` and `ret`, `arch::exec::new_context`'s entry and stack,
+  `new_thread_context`'s stack, `load_user_state`'s `tls`,
+  `outer_user_pc`, `arch::trap::syscall::{user_sp, set_entry,
+  set_parked_pc}`, `arch::tls`, and the fault address an exception
+  reports (`signal::deliver_exception`'s `addr`). They hold whatever the
+  program, the loader or the CPU put there (a stack pointer may equal
+  `USER_END`, a forged frame anything), and `harden` decides whether to
+  resume with them.
+- **Left, a raw syscall argument with no check above the seam**: the Linux
+  ABI backend's `fill_stat`, `read_epoll_event` and `write_epoll_events`.
+  They reach memory only through `user_ptr`, which checks every access; a
+  `UserAddr` here would need a new check on the path or an unchecked
+  constructor in every handler. WA1 types them with `user_ptr`'s own API
+  (about 250 calls in 60 files outside the suite).
+- **Left, a frame whose bound is not a `UserAddr` check**: the Linux
+  backend's `encode` (its `frame` and `fp_addr` come from `frame_base` and
+  `fp_state_below`, which bound them below a stack top no higher than
+  `USER_END`, not by a range check) and `fpstate_pointer` (its frame is not
+  checked first, and it returns a pointer read from user memory, possibly
+  0); the native backend's `encode` and `decode` likewise. Typing them
+  needs a new compare on the delivery path.
+- **Left, checked above but not free to type**: the Linux backend's
+  `decode` and `read_fpstate`. `harden::parse_frame` and
+  `restore_fpstate` run `is_user_range` on the address just before the
+  call, so a `UserAddr` fits; but both forms tried (`UserAddr::range` in
+  place of `is_user_range`, and `UserAddr::new` after it) change
+  `sys_rt_sigreturn`'s code (32 and 64 bytes shorter), which this stage's
+  identical-code rule does not allow. WA1 types them when it touches
+  `harden`.
+- **Left, ambiguous**: the page-table seams `arch::aspace::{map, query,
+  leaf, set, clear, for_each_leaf, count_leaves, reclaim_empty, walk_all,
+  next_populated, chain, missing_tables}` name any address of a space,
+  including the shared window and the device windows a driver is given,
+  and their callers carry the address from a VMA or a fault, not from a
+  `UserAddr`. A backend with two roots (aarch64) is the one that needs the
+  distinction, so the type comes with it or with the VMA layer.
+
+**What WA1 did with this**: see "What WA1a changed" and "What WA1b
+changed" below. `python tools/arch/check_targets.py --casts` prints the
+casts left (294) as information, not a failure, and CI does not run it.
+
+## What WA1a changed
+
+WA1a is the first half of stage WA1 (sub-steps 1 to 4 of the brief): what
+the neutral kernel and its suite needed before a WebAssembly backend can
+run them. The backend itself (`arch/wasm/`, `platform/web/`), the Node
+harness, the S6 soak's scale and the front ends are WA1b.
+
+- **The 28 width bugs WA0b listed are fixed**, with conversions that cost
+  nothing on x86-64: a file-size difference or a caller's length before a
+  `min` saturates (`usize::try_from(..).unwrap_or(usize::MAX)`), a
+  Messenger buffer capacity goes through `MsgArgs::cap` (saturated), a
+  handle that does not fit a `usize` names no slot (`Table::slot`), and
+  the descriptor snapshot (`task/snapshot.rs`) keeps its position and takes
+  its offsets as `u64`, converting to an index only where it touches its
+  in-memory data. `check_targets.py --casts` on wasm32: 323 before, 294
+  after. The default kernel built deterministically (no incremental build,
+  one codegen unit) has the same 3207 symbols, sizes and masked
+  disassembly before and after.
+- **The suite's own user memory.** `tests::UserBuf` maps scratch user
+  pages below 4 GiB in the space the CPU runs and reaches them only through
+  `user_ptr`'s copies. The trusted-pointer mode (validation off, kernel
+  buffers passed as user pointers) stays on by default: 547 of the 1978
+  cases rely on it, too many for this stage. The harness counts them
+  instead: `user_ptr::take_trusted_uses` counts the accesses the mode let
+  through at a kernel address, and a case with any prints
+  `TEST:<name>:INFO:trusted=<n>`. The contract suites are at zero (their
+  one such case, `arch_layout_user_addr_steps`, uses a `UserBuf`). The
+  count is an x86-64 measure: it sees a kernel address by its place above
+  `USER_END`, and on wasm32 a kernel pointer is a small linear-memory
+  offset, below it. Turning the mode off there therefore refuses nothing
+  by itself; WA1b converts or marks the counted cases before the
+  WebAssembly backend runs them.
+  The largest users are the Linux suites (`linux_*` 185 cases,
+  `linux_compat_*` 110), `dev_*` 52, `input_*` and `display_*` 25 each.
+- **The suite type-checks on every target.** The 227 errors of WA0b are
+  gone and the count was the whole of it: the neutral cases read a mapping
+  through `tests::leaves` (`leaf_at`, `frame_of`, over `arch::aspace::leaf`)
+  and test the `Leaf`'s `prot`, `kind`, `frame` and `cache` where they
+  tested x86 entry bits. The decode is not one to one (a lone PCD reads
+  as uncached, SHARED outranks COW), but it is for every entry
+  `entry::encode` writes, the only writer, so they check what they did. What is x86's own moved or is gated per case and still runs in
+  the same order: the table hierarchy above a leaf (issue #853,
+  `tests::x86::table_parents` and the file map's `parents` case), the
+  stale-TLB control's store probe, the x86 walk in `execmem_wx_cycle`, and
+  `execmem_sigsegv_siginfo_code`'s exception frame. The null backend has
+  the contract suite's hooks under `cfg(lazyos_tests)`
+  (`smp::{run_on, start_aps_for_test, flushes_served}`,
+  `aspace::{is_loaded, is_write_combining}`, `fpu::state_size`,
+  `FpState::{set_word, same_state}`, `UserContext::pattern`).
+  `check_targets.py` checks a third kernel build, `tests`
+  (`LAZYOS_TESTS=1`), on both targets, failing on errors only: the suite
+  is linted on no target, and its x86-64 build has unused imports of its
+  own. The `execmem` cases still call x86 machine code (`B8 imm32 C3`);
+  they compile everywhere and need per-CPU bytes to run elsewhere.
+- **Capabilities as constants.** `arch::aspace::ALIASED_MAPPINGS`
+  (`mem::ALIASED_MAPPINGS`) and `arch::exec::HOST_THREADS`, `true` and
+  `false` on x86-64 and in the null backend (a port with page tables and
+  a CPU). Neutral code tests them where 5.2 of the plan says it must:
+  `fork` refuses without aliased mappings (copy-on-write is two mappings of
+  a frame), `ipc::shared::map` refuses a second task's mapping (the copy
+  per mapper of decision 1 is WA2's), and a preemption point returns at
+  once where each task has a host thread. `yield_now`'s `switch` keeps its
+  contract: on such a backend it parks the calling thread until the task
+  is picked again. The constants fold, so x86-64 code is unchanged.
+- **S9's `Headers` is opaque.** Its fields are private to the ELF code;
+  the rest of the kernel asks `entry()`, `is_position_independent()` and
+  `has_interpreter()`, and the ELF loader alone reads `phdrs()`. This is
+  the one neutral change with a code difference: the default kernel's
+  `linux::elf::load_image::<VfsFile>` is 2 bytes longer (registers and two
+  stack slots allocated in another order); every other function has the
+  same name and size (the disassembly was compared whole only for the
+  width fixes, where it was identical).
+
+WA1b did the backend and its harness; see the next section.
+
+## What WA1b changed
+
+WA1b is the second half of stage WA1: the WebAssembly backend and the
+suite running on it in Node.
+
+- **`arch/wasm/` and `platform/web/`.** wasm32 builds a backend of its
+  own (null stays the backend of every other CPU without one): one CPU,
+  `ALIASED_MAPPINGS = false`, `HOST_THREADS = true`.
+  - *Memory.* One linear memory of 1 GiB: statics and the stack below
+    192 MiB, a 4 MiB framebuffer, a 256 MiB heap, then 512 MiB of frames.
+    The kernel half is a fixed view of it: `KERNEL_BASE`'s low 32 bits
+    are 0, so `phys_view`'s cast of `KERNEL_BASE + p` lands on offset
+    `p` for any `p` below 4 GiB (one at or past it would wrap onto low
+    memory; every caller today passes a frame the kernel allocated, and a
+    bound in the backend is left for WA2), and `mem::map_kernel_range` asks the new
+    `aspace::KERNEL_FIXED`/`fixed_kernel_pages` seam instead of mapping
+    (false and inert on x86-64 and null). The heap's base and span moved
+    from `mem::heap` to `arch::layout` for it.
+  - *Address spaces.* A space is a software table, a map of `Leaf`s per
+    handle (slot and generation, like x86-64's), and a user page is a
+    frame of the linear memory reached only through the copy seams. This
+    is a step short of 5.2's model, where each program has a memory of
+    its own and a helper module copies between them: that waits for WA2,
+    which has programs to put in them. Page tables cost no frames here.
+  - *Time and interrupts.* The counter is the host's monotonic
+    nanoseconds; the tick (100 Hz) is taken where the mask opens and
+    where a CPU would sleep for one (`irq::enable`, `wait`, `halt`), and
+    the host sleep is a deadline (`Atomics.wait`), never a poll. A late
+    host wake comes back as an extra period, not a lost one.
+  - *Machine.* The imports of module `lazyos` (console, clocks, random,
+    sleep, exit, the case to resume at), a COM1 stand-in that hands the
+    console a line at a time, and the isa-debug-exit port, which ends the
+    run with the suite's verdict.
+  `check_targets.py` and `check_leaks.py` treat the two trees as a
+  backend; wasm32's default and SMP builds have no warning but dead code.
+- **The suite runs in Node.** `python tools/wasm/run.py` builds the
+  `LAZYOS_TESTS` kernel for `wasm32-unknown-unknown` and runs it with
+  `tools/wasm/host/` (Node 22 or newer), parsing the same `TEST:` lines
+  as `tools/test/run.py` (shared in `tools/test/protocol.py`). A case
+  that stops the kernel is a FAIL and a fresh Worker resumes after it.
+  CI: `.github/workflows/wasm.yml`. Result: **700 pass, 0 fail, 1133
+  skipped**, of 1833 cases (x86-64 runs 1981; the rest are x86-only).
+  Some of the passes are vacuous: a case whose device is absent (PCI,
+  the Bochs display, a disk controller) returns early, as on a PC
+  without it.
+- **What is skipped, and why.** `kernel/src/tests/wasm_skip.txt` names
+  each case with a reason, and the kernel prints
+  `TEST:<name>:SKIP:<reason>` instead of running it:
+
+  | Reason | Cases | What it waits for |
+  |---|---|---|
+  | `trusted` | 543 | the case hands the syscall surface kernel buffers; 523 of them also need one of the reasons below (the line names it), 13 fail for the pointers alone, and 7 would pass only because their device is absent |
+  | `fork` | 359 | aliased mappings, or the copy-per-mapper model (WA2) |
+  | `threads` | 75 | a switch to another task: a Worker per task (WA2) |
+  | `linux-abi` | 65 | a WebAssembly ABI backend for the Linux personality (WA2) |
+  | `program` | 60 | an ELF program; WebAssembly programs are WA2 |
+  | `device` | 18 | PC hardware (PCI, ATA, i8042, IRQ lines) |
+  | `disk` | 8 | a file system on a disk |
+  | `native-abi`, `tables`, `heap` | 5 | the native ABI backend; page-table and heap frames, which x86-64 counts and this backend does not have |
+
+  The trusted-pointer mode is off on wasm32
+  (`user_ptr::set_trust_kernel_pointers` cannot turn it on), so a
+  trusted case that ran would get the fault a program would. The x86-64
+  run owns the `trusted` lines: with `--wasm-skips` (the default
+  machine's CI leg) it fails when a case prints `INFO:trusted=` and is
+  not listed (`tools/test/run.py`) or, unfiltered, on a `trusted` line
+  naming no case, and notes a listed one that used no trusted pointer.
+  Other machines are not held to it: a device can change
+  which cases reach their buffers. The WebAssembly run owns the
+  rest: a line naming no case fails it. Three cases were converted to
+  `UserBuf` (`chmod_*`: the path is user memory); what made 38 more
+  cases pass was the suite's
+  helpers that touched a case's scratch user pages through raw pointers
+  (the Messenger, registry, topics, label, credentials, sysinfo,
+  endpoint and wait-set suites), which now go through `user_ptr`
+  (`tests::{poke, peek}`); on wasm32 a raw pointer names the kernel's
+  memory, not the program's.
+- **Neutral fixes the run found.** Checks that named x86-64 numbers name
+  the backend's: the signal handler frame's alignment
+  (`psabi::CALL_BIAS`), the page-table count of a space, a 64-bit shift
+  in the damage test, a stack address as a kernel address
+  (`arch::layout::kernel_address`, test-only). The cases that spin for a
+  tick with interrupts on take it through
+  `tests::suite::spin_for_interrupt` (a spin on a CPU, a sleep to the
+  tick on a Worker). A period that came due before `time::resync` stays
+  owed to the tick, as a raised timer interrupt stays pending on a CPU
+  (`irqwin_closed_outside_syscall` found it). `execmem`'s cases that run their x86 program
+  (`B8 imm32 C3`) are gated to x86-64; the rest run everywhere.
+- **Contract cases for the capabilities.** `arch_caps_aliased_mappings`
+  (and a 20,000-round soak): with aliased mappings a word written through
+  one mapping of a frame reads back through the other; without, a fork is
+  refused before it takes a slot or a frame. `arch_caps_host_threads`: a
+  wake of a realtime thread asks for the CPU, and with host threads a
+  preemption point never switches away. Both pass on x86-64 and
+  WebAssembly.
+- **The S6 soak at millions.** `arch_aspace_map_soak` runs a million
+  map/query/protect/unmap rounds (four million operations, about 2.5 s
+  under TCG) and ten million with `--soak` (`LAZYOS_SMP_SOAK=1`, which
+  `tools/wasm/run.py` takes too).
+- **Front ends.** The target table's new `pending` field says what a row
+  with a kernel backend but no image lacks; `LAZYOS_ARCH=wasm32`,
+  `run_demo.py --arch wasm32` and the launcher's CPU box refuse with "the
+  kernel backend runs its suite in Node (python tools/wasm/run.py);
+  booting userspace is stage WA2".
+- **Ending a program.** `_start` returning ends the task with 0; a trap
+  or a refusal kills its process as x86-64's faults do
+  (`signal::terminate_current`, `128 + SIGILL` or `SIGSYS`), so `wait4`
+  sees it signalled. A Worker stopped on the `dead` path is replaced by a
+  spare the runner starts ahead, which joins the pool only once it is up.
+- **x86-64 is unchanged.** The default kernel built deterministically (no
+  incremental build, one codegen unit) has the same 2632 functions with
+  the same sizes and addresses, and identical `.text`, `.rodata` and
+  `.data`, before and after.
+
+Also not done in WA1b: `HOST_THREADS` is true but there is one Worker,
+so `exec::switch` panics (the 75 `threads` cases); the run has no
+second CPU. Left: the 543 `trusted` cases to convert to `UserBuf` (13
+need only that; the largest users are the Linux suites, which also need
+`linux-abi`);
+`check_targets.py --casts` still counts 294 casts, none of which the
+WebAssembly run showed to matter; the per-program memories of 5.2, a
+Worker per task, the ABI backends and booting userspace (WA2).
+
+## What WA2a changed
+
+WA2a is the first part of stage WA2 (native userspace): task switching on
+the WebAssembly backend and the native programs built for it. Booting the
+services is WA2b (the list at the end).
+
+- **A Worker per task, one at a time.** Each task runs on a Worker of its
+  own: an instance of the kernel module on the one shared memory (the
+  module imports it, `--shared-memory`, so the kernel is built with the
+  `atomics` and `bulk-memory` features, which `tools/wasm/run.py` turns
+  on), its `__stack_pointer` on the task's kernel stack below the frame
+  `exec::new_kernel_context` put at its top. The CPU is a baton
+  (`arch/wasm/threads.rs`): `exec::switch` and the tick run the
+  scheduler as x86-64's gates do; if it picks another frame, the Worker
+  parked at that frame is woken, or, for a context no Worker ran yet (a
+  frame marked fresh), the host starts one at `lazyos_thread`; then the
+  caller parks on its slot's turn word (`Atomics.wait` in the host's
+  `take_turn`) until a hand-over names its own frame. Only the Worker
+  holding the baton runs kernel code, so the single-CPU kernel's rules
+  hold unchanged and `smp::count()` stays 1. What each context keeps
+  across a park: its mask (x86-64 keeps it in the frame) and the syscall
+  in progress; the tick's own flag ends before the hand-over. A Worker is
+  named by the frame it parked at, not by its slot alone, because the
+  suite can make a slot current on the boot Worker
+  (`harness::switch_current`); a slot handed to a new task
+  (`exec::forget`, from `kstack::claim_slot`), or whose task was reaped
+  (`exec::reaped`), retires the Worker its last task left parked: the
+  slot's generation moves on and its word is notified, so that Worker leaves its wait without running kernel code
+  and the host gives it the next task it starts.
+- **`HOST_THREADS` is false on WebAssembly.** WA1b set it true for 5.2's
+  model, where the host schedules parallel Workers; with the baton the
+  kernel's scheduler picks which Worker runs, so a switch is a switch to
+  the neutral kernel and preemption points switch as on a PC. No backend
+  sets it true now; the parallel model would.
+- **The host** (`tools/wasm/host/`) makes a fresh 1 GiB shared memory per
+  run, runs a task on an idle Worker or starts one as the kernel asks
+  (`start_thread`; `end_thread` says a Worker was retired), and never ends
+  one mid-run: ending a Worker and starting another for every task, a
+  spawn and exit soak's thousands, now and then left a new Worker in Node
+  that never came up (it stopped CI's run in a skipped case, the console
+  some lines behind). It puts every Worker's messages back in order: each
+  carries a number from one counter, taken while the Worker holds the
+  CPU, so console lines, a trap and the run's end reach the judge in the
+  order the kernel produced them. A stopped run ends all its Workers and
+  drops their late messages, so a parked Worker of an old run cannot
+  print into the next. The parking loop runs in the host (`take_turn`):
+  a notify wakes every Worker waiting on a slot's word, and one woken for
+  another frame, or retired, waits again or leaves there without running
+  kernel code on a stack that may be another task's by now. The suite
+  runs 22,461 tasks (20,000 of them in `task_switch_spawn_exit_soak`) on
+  at most 12 Workers, idle ones reused (`WASM:THREADS` gives both); the
+  whole run takes under four minutes here, where starting a Worker per
+  task took several times as long. The default
+  stall is 300 s: a soak of timed waits (`ipc_completion_soak`, 6,000
+  rounds) takes about two minutes where a deadline ends at the tick.
+- **The suite: 773 pass, 0 fail, 1062 skipped** (WA1b: 700/0/1133), about
+  11 minutes on a desktop host. Of the
+  75 `threads` cases 71 pass; the other four are listed with their real
+  reason: `task_preempt_same_class_wake_bounded` spins with interrupts on
+  and never enters the kernel, which nothing can interrupt on a Worker
+  (`spin`, plan 5.4); `task_preempt_irq_wake_idle_latency` needs an IRQ
+  line (`device`); `ipc_waitset_ns_deadline` and
+  `vfs_unlock_soak_stalled_mount` need a deadline timer, which this
+  backend lacks (`timer`: a 2 ms wait ends at the tick, 23 and 34 ms in
+  two runs on a Windows host, and the soak's 100 µs naps last a tick, where a
+  strict call meets another mount's names lock). The Messenger and IPC
+  suites (`ipc_*`): 130 pass, 53 skipped (37 fork, 7 trusted pointers,
+  4 Linux ABI, 4 programs, 1 timer); `ipc_messenger_*` 13 of 14.
+  `ipc_messenger_syscall_timeout` had taken `ticks()` for a deadline in
+  the past, which holds only where the tick count trails the monotonic
+  clock (a PIT masked by `cli`), and was 1 (`POLL_DEADLINE`, the poll
+  path, not a timed park) whenever the count was still 0 or 1; it now uses
+  tick 2 and, if the clock has not passed it, sleeps until it has (at most
+  30 ms, interrupts on). It passes on x86-64 in the full suite, the SMP
+  suite and run alone.
+- **Tests of the switch.** Two neutral cases (`preempt_wake_suite/pingpong.rs`,
+  so x86-64 runs them too): `task_switch_ring_order_and_state`, three
+  Realtime threads taking turns round a ring through block, wake and
+  yield for 1000 rounds, each checking on resuming that its stack and turn
+  count are as it left them, and the kernel task checking the order; and
+  `task_switch_spawn_exit_soak`, 20,000 rounds of a thread that exits at
+  once (on a reused slot, so on WebAssembly a retired Worker and a fresh
+  one each round) beside a long-lived partner woken every round, with the
+  free slots and live kernel stacks back at their start. The host's
+  `take_turn` loop is `tools/wasm/host/turn.mjs`, with a Node self-test
+  (`turn.test.mjs`, a step of `wasm.yml`): a named turn is taken, a stale
+  Worker leaves, a turn taken as the slot moves on is given back, and a
+  wake for another frame does not end the wait.
+- **The programs build.** `python tools/wasm/programs.py` (a step of
+  `wasm.yml`) builds every program in `user/` for the target table's
+  `wasm32` row and checks each module in Node: it imports only
+  `lazyos.syscall` and exports `_start` and its memory. The gate is
+  `lazyos-sys`'s `raw/wasm32.rs` (the number and six argument words as
+  64-bit parameters, the result as the return value). Its `cpu wasm32`
+  lines are not in `syscalls.abi` yet: they are frozen in WA2b with the
+  kernel's `syscall` export, once both halves exist, and until then
+  `abi_convention.rs` checks that the table has none and holds
+  `raw/wasm32.rs` to that shape;
+  `page/wasm32.rs` is the kernel's 4 KiB unit. `user::entry!`'s one arm
+  serves wasm32, `user::arch` has a wasm32 backend (the kernel's clock
+  for `cycles`, `unreachable` for the faults, nothing privileged), and
+  `user/build.rs` links a module with no entry there.
+- **x86-64 is unchanged.** Built deterministically against the WA1b tip
+  (no incremental build, one codegen unit, the same revision string), the
+  default kernel has the same 2987 symbols with the same sizes and
+  identical `.text`, `.rodata` and `.data` (the files differ only in
+  their debug information's paths), and all 64 programs of `user/` are
+  byte for byte the same.
+
+Left for WA2b, in the order the boot needs them:
+
+1. The kernel's half of the gate: a `syscall` export that writes the
+   user frame at the top of the caller's kernel stack and enters
+   `wasm_syscall_gate`, and a program role for a task's Worker (the
+   kernel instance first, then the program module with `lazyos.syscall`
+   bound to that export, then `_start`), where `lazyos_thread` now
+   panics on a user frame.
+2. The per-program memories of 5.2: a program's `AddressSpace` is its
+   module's memory; the copy seams reach it through the host (or a
+   multi-memory helper) and only on the task's own Worker; mapping and
+   `sbrk` grow it; the paths that reach a foreign task's memory
+   (`ipc/syscalls/usermem.rs`) go through kernel buffers the receiver
+   copies out.
+3. Loading a module: `image::validate` and `image::load` for `\0asm`, the
+   kernel keeping the bytes for the host to compile.
+4. The memory disk: the image build writing the OS volume with the
+   table's `native` programs, handed to the kernel as `Handoff.ramdisk`
+   (`block::mem` registers it, `fs::mounts` takes it first).
+5. Decision 1's copy per mapper for shared `Buffer`s
+   (`ipc::shared::map` refuses a second mapper today).
+6. A boot mode in `tools/wasm/` that starts `init`, `messengerd`,
+   `logd`, `confd`, `keyd` and `accounts` and reads their ready markers
+   from the trace ring.
+7. A deadline timer (a host sleep to the next deadline as well as the
+   tick), which the two `timer` cases need; and 5.2's parallel Workers,
+   a Worker per CPU under the SMP kernel, where `HOST_THREADS` is true.
+
+## What WA2b changed
+
+WA2b boots the services on the WebAssembly backend: `init` starts
+`messengerd`, `accountsd`, `keyd`, `confd` and `logd` as WebAssembly
+modules, each on a memory of its own, and each announces itself ready
+(`python tools/wasm/boot.py`, a step of `wasm.yml`).
+
+- **The gate.** The kernel exports `syscall` (`arch/wasm/program.rs`):
+  the program's one import, `lazyos.syscall`, is bound to it on the task's
+  Worker. A call writes the user frame at the top of the task's kernel
+  stack (the number and six words, a resume marker as its `pc`), enters
+  `wasm_syscall_gate` as a CPU's trap would, and returns the result word.
+  A restarted call (`pc` one below the marker) runs again; a frame the
+  kernel moved anywhere else (a signal handler) ends the task with
+  `SIGSYS`, since a call cannot return to another place. The mask is open
+  while the program runs, so the tick is taken on the way out of a call. A
+  trap while the kernel was inside a call is a kernel bug and panics; a
+  trap in the program's own code ends the task with `SIGILL`. The
+  convention is frozen as five `cpu wasm32` lines of `syscalls.abi`, and
+  `abi_convention.rs` holds both halves to them (`raw/wasm32.rs`'s import
+  and `syscall5`, the kernel's export and the link line).
+- **A program Worker.** `lazyos_thread` on a user frame instantiates the
+  task's module (the host copies its bytes first, and gives it only
+  `{lazyos: {syscall}}`), runs `_start` and ends the task with its outcome;
+  `exit` ends it from inside a call as before. The module is loaded
+  (`load_program`, the host's own copy) before `_start` runs
+  (`start_program`), so nothing on the kernel's stack owns memory while
+  the program runs. A space starts its program once: a thread or a fork
+  child on it finds none and ends (as `SIGSYS`).
+- **No host exception unwinds a program's frames.** A task that ended
+  inside a call (`exit`, a kill) parks with its program's frames under
+  the kernel's. Unwinding them with `Leave` would let a program's
+  `catch_all` catch it and call the kernel without holding the CPU, so
+  the host stops that Worker in its wait (`dead`) and the runner ends it;
+  a Worker whose `_start` returned or trapped goes back to the pool (WA2's
+  fix). The run's end (`exit`, the kernel's panic and power-off) posts
+  its outcome and blocks the same way, never throwing.
+- **Per-program memories.** A program's `AddressSpace` is a handle with an
+  empty table marked with its module (`aspace/program.rs`): it never maps
+  a kernel frame, and its pages exist only on the program's own Worker,
+  where the copy seams reach them through the host (`user_read`,
+  `user_write`), each range checked in 64 bits against the memory's size
+  before it is narrowed. On any other Worker the space has no pages, so a
+  user pointer into it is refused there, and a missing page is never
+  filled from the kernel's frames (`aspace::fills_on_demand`, refused
+  before a frame is taken or quota charged). `sbrk` grows the memory
+  (`aspace::grow_private`, a no-op on x86-64); a program that grew its
+  memory itself (`memory.grow`) gets no more from `sbrk`, whose break
+  would run over its bytes. The loader charges the initial pages and the
+  module's bytes to the uid against the space, refunded when the space is
+  freed. A program's memory never shrinks, so its growth is charged as a
+  high-water mark, in whole 64 KiB pages, by the backend's `grow_private`
+  (`aspace::charges_private_growth`): `sbrk` then does not charge it.
+  Native `sbrk` only grows (its step is unsigned, so a negative one is
+  refused, `wasm_program_sbrk_never_shrinks`; the shrink branch it never
+  reached is gone). What a program grows by
+  itself is charged at its next call, before the call runs, and when it
+  ends (`aspace::settle_program`, against the bytes the space was charged
+  for); a program the quota refuses is killed by `SIGKILL`, and its
+  growth is charged past the limit all the same
+  (`quota::force_charge_for_slot`, refunded at the reap): its memory is
+  held until then, and a uid that leaves such programs unreaped is
+  refused its next charge (`wasm_program_self_grow_charged`, exactly once
+  per growth, `wasm_program_self_grow_over_quota`).
+  The host lets a program's memory go as it ends (`drop_program`); one
+  that ended inside a call (`exit`, a kill) is on a Worker stopped under
+  its frames, which is retired when the task is reaped (`exec::reaped`,
+  under the table's lock before the slot is free), as its quota is
+  refunded, not when the slot is next handed out; every program case
+  checks the Worker is let go at the reap (`exec::worker_held`). The
+  usermem calls that reach another task's memory refuse a program space for now; the copies keep
+  `access_range`'s errno (`ENOMEM` stays `ENOMEM`).
+- **The loader.** `image::load_module` reads at most 32 MiB of a module
+  and checks it with `libs/wasmprog` before anything else sees it: the
+  section order, exactly one import (`lazyos.syscall`, seven `i64` in, one
+  out), exactly one memory with a maximum of at most 16384 pages (1 GiB),
+  `_start` and `memory` exported, no start section, one code body per
+  function; every count and length is bounded by the bytes left. A space
+  takes one module only. The module is read 64 KiB at a time and
+  validated with a pace (`validate_paced`), both calling `poll_point`.
+  Its bytes stay on the kernel's heap until the program first runs, so
+  the loader asks for them only while the heap keeps the reserve its
+  infallible allocations need (`task::heap_keeps_reserve`, the test a
+  new kernel stack passes), and refuses the spawn otherwise. Host tests
+  cut and corrupt a good module at every byte and 200,000 times at random.
+- **The memory disk.** `build_support/wasm_volume.rs` (the `wasm-volume`
+  binary of `build-support-tests`) writes the USB RAM root's layout (an
+  MBR, a FAT `/boot` with `lazyos.cfg`, an ext2 OS volume) holding the
+  directories, the default account database and eight wasm programs (the
+  five services, `init`, and the `messengerctl` and `confctl` their
+  self-checks start);
+  `platform/web/handoff.rs` places it at the top of RAM as
+  `Handoff.ramdisk`, and the kernel mounts it as it mounts a disk.
+- **Kernel stack overflow.** There is no guard page on WebAssembly, so
+  a canary word sits at the bottom of every task's kernel stack, written
+  as the stack is made (`exec::arm_stack`, from `KernelStack::new`;
+  `exec::STACK_RESERVED` keeps it out of
+  `kstack::high_water`); every hand-over, tick and interrupt window
+  checks it, and the gate also checks the stack pointer (4 KiB of
+  headroom) on its way in and out (`stack.rs`). An overflow stops the
+  kernel at the next check, naming the stack.
+- **The boot harness.** `tools/wasm/boot.py` builds a services kernel
+  (`LAZYOS_SERVICES=1`) for wasm32, the programs and the volume, runs
+  `host/boot.mjs` and judges the console (`judge.py`, self-tested by
+  `test_judge.py`): each service's `INIT:READY name=<service>` line, none
+  late, no panic, no stopped program, and a run that ended by seeing them
+  all. The console mirrors every program's trace line; the trace ring
+  itself is not read from the host.
+- **x86-64 is unchanged.** Built deterministically against the WA2a tip,
+  the default kernel has the same 2598 functions with the same sizes and
+  identical `.text`, `.rodata`, `.data` and `.bss`; `.data.rel.ro` differs
+  in 16 bytes, the line numbers of panic locations in the edited files, and
+  the debug information in its paths and lines. All 64 programs of `user/`
+  are byte for byte the same. That comparison predates the review rounds,
+  which gave x86-64 inline no-op hooks (`exec::arm_stack`, `exec::reaped`,
+  `aspace::fills_on_demand`, `aspace::charges_private_growth`) and moved
+  the kernel-stack heap test into `task::heap_keeps_reserve`; it was not
+  repeated after them.
+
+The suite on WebAssembly: 786 pass, 0 fail, 1062 skipped, 23,724 tasks
+on at most 11 Workers (the thirteen new cases: the loader on a
+good module and on every truncation and byte flip, with its quota charge
+and refund, a program space's isolation, a 4096-round space soak, the
+stack guard and its canary, and `wasm_program_spawn_exit_soak`: 200
+rounds of a program that returns, one that calls `exit` and one that
+traps, each spawned and reaped, slots, kernel stacks and quota back where
+they started; a program whose `sbrk` grew keeps its high-water
+charge; a sweep of a program's recursion depth across the engine's
+stack limit, a call into the kernel at the bottom; a program's own
+`memory.grow` charged at its next call and at its end, 50 rounds, and
+killed over its quota; `sbrk` refusing to come down; and a module the
+loader refuses, before reading it, while the heap is held near its
+reserve). The boot: the five
+services ready by tick 22 (17 to 22 over runs), seven tasks on at most eight Workers, in about
+a second of Node time after the build.
+
+Left for a later stage:
+
+1. Decision 1's copy per mapper for shared `Buffer`s: a mapping in the
+   shared-buffer window (`0x7f80_0000_0000`) is refused in a program
+   space (`map_page_in ... NoFrames` in the boot), so `logd`'s central
+   subscription fails; the usermem calls that reach another task's memory
+   also wait for it.
+2. A deadline timer, and 5.2's parallel Workers (`HOST_THREADS` true).
+3. Signal handlers in a program (a call cannot return to a handler),
+   `fork` and threads (refused as above, after the creating call
+   succeeded: an errno at the call is left).
+4. A program that never calls the kernel holds the one CPU: no tick
+   reaches it until the deadline timer (2). Its machine stack is the
+   kernel's too: the gate first spends 2048 frames of it (`probe.rs`),
+   each holding 16 words live across its call, so that a program that
+   recursed until nearly out traps as its own fault before the kernel
+   runs. Measured with `wasm_program_deep_call_soak` (a program's depth
+   swept across the engine's limit, `CLOCK` and an `sbrk` at the bottom):
+   a program recurses about 63,000 frames deep with no reserve and 57,000
+   with it, so the reserve is about 390 KiB of the Worker's 4 MiB; the
+   swept path stops the kernel with no reserve and passes with 16 frames
+   (about 3 KiB). The reserve is that margin a hundred times over, sized,
+   not proven: a kernel path deeper than it could still overflow mid-call
+   and stop the kernel. Each
+   program that ends by `exit` still costs a Worker end and start (the
+   `dead` path); spares hide the start, not the churn.
+5. The gate's restart path has no case of its own (no program in the
+   suite makes a call that restarts).
+6. The kernel suite's program cases start ELF images; they stay skipped
+   (60, `program`) until they have wasm twins.
+
+## What WA2c changed
+
+WA2c gives programs on the WebAssembly backend shared buffers and a
+deadline timer. Parallel Workers (`HOST_THREADS` true) are left for WA2d:
+they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
+`IN_GATE`, the turn words) and the sync rule of the copies below.
+
+- **A shared `Buffer` is a copy per mapper** (decision 1 of the plan's 5.3,
+  `ipc/shared/copies.rs`). A program's memory is its own, so no kernel
+  frame can be one of its pages (`mem::ALIASED_MAPPINGS` false). A buffer
+  mapped into a program space (`aspace::fills_on_demand` false) is a copy
+  inside the program's memory: its range comes from the heap break, grown
+  and charged as `sbrk` grows it, or from a spare range a closed copy left
+  (a program's memory never shrinks). Closed copies' ranges are kept
+  sorted and merged, reused best fit, and one that ends at the break is
+  grown in place; `create` checks the registry and the per-process quota
+  before it places a range, so a refused create grows nothing. The
+  buffer's frames stay the canonical bytes, so references, quota, handle
+  transfer and the wire format are unchanged. The copies meet the frames
+  at their Worker's handoffs (`copies/sync.rs`). When the Worker gives the
+  CPU away (`threads::hand_over`, before the wake), when its program ends,
+  and when a copy is closed on its own Worker, the copies are pushed:
+  compared page by page, and changed pages written to the frames, which
+  marks every other mapper's copy stale. When the Worker takes the CPU
+  back (after its park), and at gate exit for a copy made in that call,
+  its stale copies are pulled, with the mask closed. So what the kernel
+  writes into a copy during a call (a receive's result block, say) is the
+  program's like its own writes, and a call that parks reads what others
+  wrote meanwhile. This is exact under one Worker at a time, because a
+  program that holds copies leaves the CPU only inside the kernel. A call
+  that never leaves the CPU costs nothing: per-slot counts (`HELD`,
+  `STALE`) let it pass without the registry's lock, and a sync is one
+  host call per copy (`user_sync`, compare and copy in JS). An event ring
+  both sides read without a call therefore behaves as on shared frames:
+  the consumer's arm-then-look-again and the producer's
+  write-then-look-at-armed each run while the other side is parked in the
+  kernel (5.3's open question 2, answered for this model). The copies are
+  kept in the buffer registry under its lock (no lock of their own: a
+  `sync::Lock` taken under the registry's spin lock would put the mask
+  back on its release, and a tick then would hand the CPU over with the
+  registry held). One rule stands: only copies write a buffer that has a
+  copy. No kernel code reads or writes a mapped buffer's frames on this
+  backend; a write made straight to them (a device's DMA) would mark no
+  copy stale, and the next push of a copy that lacks it would put the old
+  bytes back. WA3's devices must mark copies stale.
+- **The boot's central subscription stands.** Before WA2c the mapping of
+  `logd`'s central ring failed (`map_page_in ... NoFrames`, seven times)
+  and its central subscribe was refused. Now `logd` traces
+  `LOGD:CENTRAL:READY feeds=<n>` (the feeds attached) once both
+  subscriptions stand, and `judge.py` requires that line and fails a boot
+  that logs a `map_page_in ... failed` line. `logd`'s one-time retry
+  warning is a `LOGD:CENTRAL:RETRY` trace line, which fails nothing: a
+  boot that never recovers misses the milestone (`test_judge.py` covers
+  each). Leak checks that read the heap break (`messengerd`'s soak,
+  `pkgd`'s recycle) now read what the user heap took (`user::heap_taken`),
+  since a mapped buffer moves the break where it is a copy.
+- **The deadline timer** (`arch/wasm/preempt.rs`, 5.2's doorbell Worker).
+  The host runs one more Worker, the timer's: a kernel instance on a stack
+  of its own (started before the first program runs). While a program
+  holds the CPU in its own code, a word (`USER`) names it. The timer
+  sleeps until the tick is 2 ms past due, then takes the CPU from such a
+  program by one compare-and-swap on that word, writes the program's user
+  frame where its next call's frame goes, and runs the tick for it through
+  the scheduler gate (`gates::preempt_gate`), as a CPU's timer interrupt
+  runs on the interrupted task. If another task is picked, its Worker
+  runs; the program's Worker keeps running its code but no longer holds
+  the CPU. It notices only when it next makes for the kernel (a call, or
+  the end of `_start`), and the noticing is the host's, before any kernel
+  frame is pushed (`host/enter.mjs`): the program's import, and the
+  return from `_start`, swap the word back, or, when that fails, mark the
+  slot's state noticed and wait for the turn of the frame it was taken at
+  (`TAKEN_AT`), like any parked Worker. So the kernel is entered only by a
+  Worker holding the CPU, and a program taken and then reaped never runs
+  kernel code on its freed kernel stack: the host stops it there for good
+  (its slot's generation moved on), and, as the slot is reaped, the kernel
+  tells the host (`end_thread(slot, kill)`), which ends that Worker and
+  starts a spare. `preempt::entered` panics if a reaped task's Worker is
+  ever let in. A program picked again before it noticed simply goes on in
+  its code (`preempt::resume_in_code`, from `threads::run`). With no
+  program in its code the timer waits on a bell word with no timeout, so
+  an idle machine costs it no wake-up. A program whose task holds buffer
+  copies is not taken (its copies are exact only because it leaves the
+  CPU inside the kernel, and a taken one would go on writing them), nor
+  one while the tick is held; neither changes while the program runs its
+  code, so the timer then waits on the bell too, which every return to a
+  program's code moves on, rather than look again each period. Every boot
+  service maps a buffer (`logd`'s central ring), so for them the timer
+  changes nothing yet. A signal to a taken program waits for its next
+  call, as for any program in its code (`SIGKILL` ends it all the same).
+  The host's loop is `host/timer.mjs`; `timer.test.mjs`, `enter.test.mjs`
+  and `sync.test.mjs` are steps of `wasm.yml`.
+- **New cases.** `wasm_shared_buffer_copy_per_mapper` (a writer program
+  creates a buffer and writes a word; a reader given the handle maps it,
+  finds the word and answers; the writer sees the answer),
+  `wasm_shared_buffer_churn_stays_flat` (500 creates and closes of a
+  20 KiB buffer) and `wasm_shared_buffer_soak` (40 rounds of both, with
+  slots, kernel stacks, quota, buffers, mappings, copies and spares back
+  where they started). With the pull disabled, all three fail.
+  `wasm_preempt_spinning_programs`: three programs, one that never calls
+  the kernel and two that call it between spins of 40 million and of one
+  million steps, while the suite's task sleeps 40 ticks one at a time;
+  all are then killed, reaped and their Workers let go.
+  `wasm_preempt_taken_program_ends`: a program spins 300 million steps
+  with no call, then returns from `_start` (status 0) or traps (`SIGILL`),
+  so it comes back to the kernel from its code after the timer took the
+  CPU from it. `wasm_preempt_soak` runs twelve rounds of the first case, of six naps each, with slots,
+  kernel stacks and quota checked flat. With the timer's take removed,
+  the suite stops at the first of these (no output for 30 s). A Worker
+  the timer took the CPU from may still enter the gate after its task
+  was reaped, before the host ends it; its gate entry must then leave
+  without a panic (its stack is gone). With the host's end delayed by
+  300 ms, the old subtraction stopped the kernel ("subtract with
+  overflow") in two of three runs and the fix passed four of four. That
+  fix only hid the gate entry's frames on a freed stack; the host's
+  `enter.mjs` (above) removed them, and the preempt cases pass with the
+  same 300 ms delay.
+- **The review's cases.** `wasm_shared_buffer_kernel_write_in_parked_call`:
+  a program's receive times out with its result block inside its copy
+  while a reader writes the buffer; both writes must survive, in the
+  copy and in the frames (with the old gate-exit pull the result was
+  lost). `wasm_shared_buffer_churn_varied_sizes`: 300 rounds of two
+  buffers of 1 to 13 and 1 to 11 pages, the break grown by at most 25
+  pages. `wasm_shared_buffer_refused_create_keeps_memory`: 640 creates,
+  then refused ones, none moving the break. Both fail with the old
+  placement. `wasm_preempt_pinned_program_waits`: a copy holder spins
+  about 400 ms; the timer takes nothing and steps once or twice (23 times
+  with a look each period). `wasm_shared_buffer_call_cost` reports the
+  cost of 20,000 calls: before the review 42.6 us a call with no copy and
+  62.9 us holding a 64 KiB copy; now 42.1 and 42.2 us (the host's enter
+  is in both).
+- **A suite quirk.** The suite's programs are children of slot 0, which
+  the reclaimer takes for "no parent", so a program the scheduler's sweep
+  ended (as a killed program taken off the CPU is) may be reclaimed before
+  the case reaps it; the timer cases accept that. A real parent is never
+  slot 0.
+- **x86-64 is unchanged in behaviour.** The shared-buffer code takes its
+  copy path only where `ALIASED_MAPPINGS` is false; on x86-64 the new
+  branches are constant-false. The rest is under `arch/wasm/`,
+  `platform/web/` and the host. The x86-64 suite (`--wasm-skips`,
+  `LAZYOS_RESET_OS=1`, WHPX) passes 1983 of 1983 on the tree with the
+  copies (the timer's changes outside `arch/wasm` are under
+  `cfg(target_arch = "wasm32")`; x86-64 clippy was rerun after them). No
+  binary comparison of the x86-64 kernel was made this stage.
+
+The suite on WebAssembly: 800 pass, 0 fail, 1062 skipped after the
+two review rounds (792 before their eight cases; `wasm_shared_buffer_last_write_before_exit`
+checks a write just before `exit` reaches the buffer, through the close of
+the copy on its own Worker). The first full run after the host's
+enter stalled in `wasm_program_deep_call_soak`: the probe's overflow
+trap left the CPU held for a return from `_start` that waited for it;
+`program.mjs` now tracks a call in progress, and the next full run
+passed. The
+timer took the CPU 24 to 26 times in the 40 naps of
+`wasm_preempt_spinning_programs`, 8 to 10 times from the two programs
+that end, and 44 times in the soak (the two calling programs take most
+ticks themselves, at their gate exits). The boot: eight of eight pass,
+`LOGD:CENTRAL:READY feeds=2` in each, no `NoFrames`, the five services
+ready by tick 17 to 22, on at most nine Workers (the timer's is one).
+
+Left for a later stage:
+
+1. **WA2d: parallel Workers** (`HOST_THREADS` true), with the merge that
+   copies then need: a program that runs while another changes the
+   buffer. That merge is also what would let the timer take a program
+   that holds copies: every boot service maps `logd`'s central ring, so
+   a service that spins in its own code still holds the CPU.
+2. `deadline_available()` stays false. The timer delivers the tick only;
+   waits still end at a tick, so `ipc_waitset_ns_deadline` and
+   `vfs_unlock_soak_stalled_mount` stay skipped (`timer`), and
+   `task_preempt_same_class_wake_bounded` stays skipped (`spin`): its
+   spinners are kernel threads, which nothing can take the CPU from.
+3. A signal handler for a program the timer took is not run: the frame
+   it would get is lost when the program goes on in its code. Handlers
+   are not run in programs at all yet (from WA2b). A pending signal
+   other than `SIGKILL` reaches a taken program, or one given the CPU
+   back in its code, only at its next call.
+4. A copy sync (a handoff, a close on the copy's own Worker, a program's
+   exit) is one host call per copy under the registry's lock, with no
+   poll point: a stretch with interrupts off that grows with the bytes
+   the Worker's copies hold. A poll point would not shorten it: no
+   syscall's span is open at a handoff, and a web poll window takes no
+   interrupt.
+   A program that grew its memory itself (`memory.grow`) gets no new copy
+   past its break: the host moves no break over bytes the program took,
+   so its create or map is refused
+   (`wasm_shared_buffer_self_grown_gets_no_copy`). Where frames cannot be
+   mapped twice, a buffer is copies or frames, never both
+   (`wasm_shared_buffer_copies_or_frames`).
+5. The usermem calls that reach another task's memory still refuse a
+   program space. Signal handlers, `fork` and threads in programs, the
+   gate's restart path and the ELF cases' wasm twins are as WA2b left
+   them.
+
+## What WA3a changed
+
+WA3a puts the compositor on a canvas in a browser, with the page's
+keyboard and mouse as its input. The login screen is WA3b, after WA4
+(below).
+
+- **The Worker runner runs in a page as in Node.** `tools/wasm/host/port.mjs`
+  is the only file that knows which: Workers, the parent port, the clock
+  and the random source come from `node:worker_threads` and `process` or
+  from the page (a module Worker whose entry, `worker_page.mjs`, takes its
+  data before it imports the kernel's Worker module). A page's Workers
+  each read their own clock, so `now_ns` is kept monotonic across them
+  through a shared floor. `runKernel` takes a memory its caller made (the
+  page reads the screen from it), runs no watchdog for a page, and passes
+  `news` on: where the screen and the input ring are.
+- **The screen is the kernel's framebuffer, and the page copies what
+  changed** (`platform/web/screen.rs`, `tools/wasm/web/screen.mjs`). Every
+  `gfx::Framebuffer` writer (`fill_rect`, `write_pixel`, `blend_pixel`,
+  `blit_region`, `scroll_up`, and so `clear` and the views) reports the
+  bytes it wrote to `platform::framebuffer_written`; on the PC and the
+  null backend `FRAMEBUFFER_DAMAGE` is false and the call and its sums
+  compile away. The web backend marks the rows in a bitmap of 24 words and,
+  the first time after the page last looked, sets a pending word and
+  notifies it. The page waits on that word with `Atomics.waitAsync`, takes
+  the rows on its next animation frame (atomic swaps, so a row written
+  meanwhile is in this take or the next) and copies them, converted from
+  B, G, R, x to opaque R, G, B, A (`ImageData` refuses shared memory, so a
+  copy is needed anyway; 5.6), with one `putImageData` per run of rows. So
+  the page draws once a frame at most, at the display's rate, only rows
+  that changed, and never polls.
+- **Input is a ring in the kernel's memory and a bell**
+  (`platform/web/input.rs`, `tools/wasm/web/input.mjs`). A record is a
+  port (the top byte) and 24 bits: a set-1 scancode for a key, a byte of a
+  4-byte IntelliMouse packet for the buttons and the wheel, and the
+  pointer's pixel as `x | y << 12`. The kernel decodes keys and packets
+  with the PC's decoders (`input::keyboard`, `input::mouse`), so the raw
+  bus, `inputd` and a bound compositor see what an i8042 would give them.
+  The pointer is absolute (the browser's position): `input::mouse::place`
+  publishes it as a tablet's `ABS_MOTION`, rounded so `inputd`'s scaling
+  lands on the same pixel, with no acceleration and no guess at where the
+  kernel's pointer is. The ring is drained where a CPU would take the
+  controller's interrupt: at the tick (`tick_poll`), and when a Worker
+  that sleeps for an interrupt (`arch::wasm::gates::sleep_to_tick`) is
+  woken by the bell, which it waits on (`host wait32`) with the next tick
+  as its timeout. A drain takes 256 records at most (`input::BATCH`), so
+  the mask is closed for a quarter of the ring at a time; the rest wait
+  for the next tick or wake, and a loss waits for the records before it.
+  A lost record (a full ring, or a head more than a ring
+  ahead of the tail or behind it, whose slots are then not read) lets every
+  held key go, as the i8042's FIFO overflow does, and is told as
+  `WEB:INPUT:DROP` at most once a second (with `try_print`, as `PS2:DROP`:
+  the drain is an interrupt handler, and the code it stopped may hold the
+  serial port's lock); a record of no port is counted and dropped. A loss
+  is ordered among the records: the page writes nothing more until the
+  kernel took it. Every place reaches the bus, even a repeat (`inputd`
+  keeps its own position). The page sends all its input through one
+  queue in the order it happened (`Outbox`): a batch the full ring refused
+  holds back every later one, and goes once the kernel drained, which the
+  page waits for (`Atomics.waitAsync`) on the lost word; the kernel clears
+  that word after its drain and wakes the page (a host call made only
+  then). No timer, and no animation frame, which a hidden tab never runs.
+  A pointer move replaces a move still queued. Only past 4,096 queued
+  records (a stall of seconds) is input lost: the queue is dropped and the
+  kernel told, and it lets every key go, as the page forgets them. The page
+  lets its own keys and buttons go when it loses focus, and captures the
+  pointer while a button is down. A browser without `Atomics.waitAsync` is
+  told so (`WASM:PAGE:FAIL`).
+- **The gate's stack reserve comes from the host** (`stack_reserve`). A
+  page's Workers have less machine stack than Node's 4 MiB: with Node's
+  2048 frames `init` overflowed in Chrome. A page spends 512; Node keeps
+  2048. Swept in Chrome 159 with `wasm_program_deep_call_soak` while the
+  driver typed and moved the pointer for the whole sweep (5,700 keys,
+  none dropped), so the tick's input drain, the bus publish and the wake
+  ran under programs at the stack's edge: the kernel stops with a 1-frame
+  reserve and passes with 8, 16, 32, 48, 64, 128, 256 and 512. 512 is 64
+  times the smallest that passed; a program then recurses about 6,000
+  frames deep, against 8,000 with a reserve of 128 or less. Swept the same
+  way in Firefox 163 (about 4,900 keys taken before the suite ended):
+  the same edge, 1 frame stops the kernel and 8, 16, 64, 128, 256, 512,
+  1024 and 2048 pass, on a larger stack (a program recurses about 11,000
+  frames with 128 or less, 9,000 with 512, 3,000 with 2048). With 8 to
+  128 the fine walk made its calls at the stack's very edge (66 to 125
+  program traps in a sweep); from 256 up only the coarse step overflowed
+  (one trap, as in Chrome at 512), so a reserve of 8 is what was shown at
+  the edge, and 512 holds by its margin over it. 512 stays for every
+  page.
+- **Firefox's stack overflow is an `InternalError`.** SpiderMonkey throws
+  `InternalError: too much recursion` where V8 throws a `RangeError`, so
+  until `host/program.mjs` read it as a trap (`trapped`, pinned in
+  `sync.test.mjs`), the probe's overflow stopped the kernel in Firefox
+  (`the kernel trapped inside a syscall`) instead of ending the program.
+  Firefox's `error.stack` holds only the frames, so a trap's text is now
+  the error and then its stack (`port.mjs`, `errorText`): that is how the
+  class showed.
+- **The page and its harness.** `tools/wasm/web/` is the page; it needs
+  cross-origin isolation (COOP and COEP) for shared memory.
+  `python tools/wasm/browser.py` builds the kernel with
+  `LAZYOS_SERVICES=1 LAZYOS_XUID=1` (in `target/wasm-page`), a boot volume
+  that adds `xuid`, `xdemo` and `inputd` (`wasm-volume --display`), serves
+  the page on 127.0.0.1, drives Chrome or Edge headless over the DevTools
+  protocol (`host/cdp.mjs`) or Firefox over WebDriver BiDi
+  (`host/bidi.mjs`: Firefox has no DevTools protocol), both with Node's
+  built-ins and behind one page interface (`host/browser.mjs`;
+  `--browser chrome|edge|firefox` or a binary, each browser's output in
+  `target/wasm-page/<browser>/`), Firefox on a throwaway profile
+  (`-no-remote -profile`) whose processes alone are ever stopped,
+  moves the pointer to a demo window, clicks it and types into it with the
+  browser's own input events, and screenshots the canvas. The judge
+  (`browser_judge.py`, self-test `test_browser_judge.py`) requires
+  `XUID:UP:PASS`, `XDEMO:UP:PASS`, `inputd` reporting the pointer at the
+  pixel the page named with the button down and up and the typed text, the
+  canvas equal to the framebuffer pixel for pixel at both screenshots, the
+  click changing at least half the clicked window, both PNGs passing
+  `pngstats.py`, and the page itself reporting `crossOriginIsolated` (the
+  COOP/COEP headers took in both browsers); `wasm.yml` runs it with the
+  runner's Chrome (`--no-sandbox`) and then its Firefox. Keys reach
+  Firefox as WebDriver values, from which it derives the `code`; both
+  browsers gave `inputd` the same 35 records for letters, shifted
+  characters and named keys once Enter was sent as WebDriver's Return
+  (`\uE007` is the keypad's Enter), which `host/keys.test.mjs` pins.
+- **The suite**: sixteen wasm cases. `tests/wasm_page.rs`: each writer's
+  rows (a glyph's box once), other buffers untouched, one wake, 3,000
+  random batches against their union; keys and the pointer to the raw
+  bus, refused records, a loss releasing the keys before it and not the
+  key after it, a head ahead of the ring or behind it read as a loss.
+  `tests/wasm_wake.rs`: a sleeping CPU's wake takes the records and
+  reopens the mask, takes a tick that fell due, 2,000 such wakes, a page
+  that only waited for room let go of no key, a sleep ended by records,
+  and a soak of 100,000 records. Two neutral cases
+  (`input_pointer_place_*`: the absolute record, an inset logical screen,
+  and every pixel of every screen size to 4096 surviving the rounding
+  both ways); `tools/wasm/web/page.test.mjs` checks the page's map,
+  swizzle, ring, encodings and the outbox (order kept behind a refusal,
+  moves merged, a loss past its cap) in
+  Node.
+
+**The login screen needs WA4.** The greeter (`xui-app/src/bin/greeter.rs`)
+and the session shell are `std` xui-app programs, which need the WASI
+personality; `logind`'s console login starts the user's shell under the
+Linux personality (BusyBox), so on this backend a right password ends
+`LOGIN:DENIED reason=spawn-failed`. WA3b (the login screen and a scripted
+login) therefore follows WA4.
+
+Measured in headless Chrome 159 on Windows, the kernel and programs built
+in the dev profile (optimized, with debug info); each cell is the range
+over the harness runs of this stage (n is the samples in one run):
+
+| What | Median | Worst | n |
+|---|---|---|---|
+| A draw: copy and `putImageData` of the damaged rows | 0.32 to 0.44 ms | 3.4 to 168 ms (the first draw, all 768 rows, during boot; the rest of one run at most 1.9 ms) | 37 to 46 |
+| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 182 ms (during boot) | 36 to 45 |
+| An input sent to the end of the next draw | 1.5 to 12.9 ms | | 2 or 3 |
+
+The same in headless Firefox 163 (the same build, five runs):
+
+| What | Median | Worst | n |
+|---|---|---|---|
+| A draw: copy and `putImageData` of the damaged rows | 0.54 to 0.64 ms | 2.8 to 3.4 ms (the first draw, all 768 rows) | 32 to 50 |
+| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 2.1 to 2.8 ms | 4.7 to 7.3 ms | 31 to 49 |
+| An input sent to the end of the next draw | 2.7 to 4.1 ms | 4.1 to 6.8 ms | 3 to 5 |
+
+Firefox draws a little slower per row and has no boot stall of 150 ms
+before its first frames as Chrome does. Its `performance.now()` is
+coarser in an isolated page than Chrome's (5.6), so read its figures to
+a tenth of a millisecond at best.
+
+The canvas matched the framebuffer exactly every time it was compared,
+in both browsers.
+Copy syncs at handoffs (WA2c, Left 4), counted in the page for one run:
+the compositor's Worker made 580 syncs over 96,171 pages, 55 ms in all
+(0.1 ms each on average, 1.7 ms at worst; its 3 MiB copy took 0.34 ms
+to compare when unchanged).
+
+Left:
+
+1. **WA3b, after WA4**: the login screen and a scripted login (above).
+2. **Safari is untested** (no Safari runs on the Windows host), so 5.6's
+   "tested in Safari before WA3" is still open. Firefox 163 passes the
+   harness and ran the WA0a spike (5.6).
+3. The `wasm.yml` browser steps (Chrome, then Firefox over BiDi) have
+   not run on a Linux runner yet.
+4. Each pixel `write_pixel` or `blend_pixel` writes on this backend is an
+   atomic read-modify-write of its row's damage word and a load of the
+   pending word. The console reports a glyph's box once
+   (`Framebuffer::{blend_unmarked, mark_written}`); `text.rs`'s surface
+   path still reports each pixel. Neither cost was measured.
+5. The input-to-draw number is from a debug-profile build with two
+   samples, and is "to the next draw", not to the draw that shows the
+   input.
+6. Keys are mapped by physical position (`KeyboardEvent.code`) with `inputd`'s
+   layout; keys with no set-1 code in the page's table (media keys, the
+   Japanese and Korean extra keys) are dropped.
+7. The front-end wiring of 5.5 (`run_demo.py --arch wasm32` serving the
+   page, a launcher control) is not done.
+8. The page sends canvas pixels (the whole framebuffer); the kernel moves
+   them by the logical screen's offset (`mouse::set_origin`) and clamps
+   them to its size. A scaled logical screen (HiDPI) is not mapped: on the
+   page the scale is 1.
+
+## What WA4a changed
+
+WA4a gives the wasm kernel its WASI personality and starts the first
+`std` program in the boot. The choices and their reasons are in
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), 5.3,
+decision 3; this is what the code does.
+
+- **The table is a library.** `libs/wasiabi` lists every WASI preview 1
+  import (`wasi_snapshot_preview1.*` and `wasi.thread-spawn`) with its
+  exact parameter and result types, WASI's errnos and their Linux
+  counterparts, the byte layouts (`fdstat`, `filestat`, `prestat`,
+  `dirent`, `subscription`, `event`) and the rights bits the kernel
+  reports. The kernel, `libs/wasmprog` and the build read it; host tests
+  hold it to the `wasi` crate's constants.
+- **A WASI module has a contract of its own** (`wasmprog::Kind::Wasi`):
+  it imports a shared `env.memory` with a maximum, every function import
+  is one the table serves with exactly its type, it may import
+  `lazyos.syscall`, and it may have a start function and export
+  `wasi_thread_start`. A native module keeps WA2b's contract. A space
+  keeps its module's kind; a spawn whose personality does not match the
+  module's kind is refused (`image::load_module`), so a native program
+  never answers WASI calls and the reverse.
+- **One export per import, one gate.** `build.rs` exports
+  `wasi_<name>` for every table entry (`arch/wasm/wasi.rs`); each packs
+  its parameters into the six words of a syscall frame (two 32-bit halves
+  of a word where an import has more than six) and enters the program gate
+  through `program::call(Gate::Wasi, ...)`, which the native `syscall`
+  export shares. The gate runs `process::linux::wasi::dispatch` with the
+  entry and exit work of a native call (signals, the deadline, the copy
+  syncs). `proc_exit` never returns; `thread-spawn` answers `-EAGAIN`.
+- **The handlers are the Linux personality's** (`process/linux/wasi/`):
+  reads and writes go per iovec through `sys_read`/`sys_write`/`pread64`/
+  `pwrite64`, files through the same `open_path`, `stat`, `cwd` and VFS
+  calls, `poll_oneoff` through the poll scan and keyed wait (no polling),
+  `fd_readdir` through the directory stream. WASI's arguments are the
+  values the program passed: every pointer goes through the user-copy
+  seam (`FAULT` outside the memory), counts are bounded (1024 iovecs and
+  subscriptions, 4096-byte paths, a transfer's total within a `u32`),
+  long fills take interrupts between steps (`random_get` every 4 KiB,
+  `fd_readdir` every stream window, the preopens between opens), and a
+  Linux error becomes WASI's errno by table. `irqoff` records a WASI call
+  under a tag of its own, and `IRQOFF:MAX`, `SCHED:STUCK`, the lock-wait
+  report and `PERF:BLOCKED` name it `wasi`.
+- **The walk is POSIX's, not a lexical fold.** A `..` steps out of a
+  directory only (`file/..` is `NOTDIR`), a trailing `/`, `.` or `..`
+  means the name must be a directory (`path_open` adds `O_DIRECTORY`;
+  `path_unlink_file` of `dir/` is `ISDIR`, of `file/` `NOTDIR`),
+  `path_remove_directory` of a name ending in `.` is `INVAL` as Linux's
+  `rmdir` (`cwd::names_dot`), and a path reaching `PATH_MAX` under its
+  directory is `NAMETOOLONG`. `DSYNC`, `RSYNC` and `SYNC` are `NOTSUP`
+  (the volume is write-back; `fd_sync` syncs). `fd_renumber` moves the
+  preopen record once `dup2` succeeded, whatever the close of the old
+  number says.
+- **Preopens are the spawner's and are opened by the child.** `spawnv`
+  takes a block of absolute paths in normal form (words 20 to 22 under
+  `PERSONALITY_PREOPENS`; at most 8 and 1 KiB; only for a Linux spawn on
+  wasm32, `EINVAL` elsewhere) and keeps it with the slot
+  (`process/preopens.rs`) before the child can run
+  (`task::spawn_linux_child_preopens`, beside its argument blocks). At its first WASI call the child opens each
+  as itself (its stamped credential and label decide), as descriptors 3
+  and up; a path it may not open is left out with a trace
+  (`PROC:WASI:FAIL:... preopen not opened`). WASI paths resolve relative
+  to a directory descriptor only: absolute paths and `..` past the base
+  are `NOTCAPABLE`; removing the base itself is `INVAL`; the library
+  alias of Linux opens (`/lib/x` found in `/system/lib`) is not applied,
+  so a path names what it says. This scopes WASI's path calls and is no
+  sandbox: a program that imports `lazyos.syscall` names absolute paths
+  natively, and its identity is the boundary for both. The block and
+  the open records go with the task (`forget_task_args`).
+  `lazyos_sys::spawn::spawnv_preopens` is the caller's side.
+- **The host compiles at load and instantiates at start**
+  (`tools/wasm/host/program.mjs`). For a WASI module it makes the shared
+  memory (`initial` and `maximum` from the module's import) and binds each
+  import to its kernel export through `bindImports`; an import it cannot
+  bind is left out, so instantiation fails and the start is refused
+  rather than run with a hole.
+- **The first `std` program.** `tools/wasm/fixtures` builds `stdcheck`
+  for `wasm32-wasip1-threads` with the prebuilt `std` (the target table's
+  wasm32 `linux` triple), and the wasm OS volume carries it. `init`
+  starts it as `user` with `/tmp` as its one preopen; it checks
+  arguments, environment, both clocks and a sleep, an 8 MiB heap, files
+  under `/tmp`, that `/system/etc/passwd`, a climb out of `/tmp` and a
+  write under `/system/bin` are refused, and that a thread is refused
+  cleanly. `judge.py` requires `INIT:WASI:SPAWN:PASS` and
+  `WASI:STDCHECK:PASS`.
+
+Measured (debug-profile kernel under Node, this host):
+
+| What | Value |
+|---|---|
+| `stdcheck.wasm`, release, `-Os`, LTO, stripped | 115,150 bytes |
+| Its run in the boot (`PROC:EXIT ... cpu_ms`) | 30 ms of CPU |
+| Its memory: the module's import | 17 pages (1.06 MiB) initial, 16,384 (1 GiB) maximum |
+| A small WASI program, spawn to reap (the suite's soak, 240 programs, two runs) | 20.0 and 20.2 ms each |
+
+The spawn-to-reap time is an upper bound: the soak's parent looks for
+the status once a tick, so most of it is the wait for the next tick, not
+the compile, the instance or the calls.
+
+The maximum is what `wasm-ld` writes for a shared memory by default; a
+shared memory reserves its maximum up front, so each WASI program
+reserves 1 GiB of address space (not of RAM). Within the ceiling of 5.3
+item 1 that is fine on 64-bit hosts; a lower `--max-memory` for
+packaged apps is WA4b's to set.
+
+The suite gains ten wasm cases (`tests/wasm_wasi.rs`,
+`wasm_wasi_files.rs` and `wasm_wasi_paths.rs`, modules assembled by
+`wasm_wasi_modules.rs`): the path walk, listings resumed from their
+cookies, `random_get`'s turns, each
+call family answers, every bad value a program can pass is an errno, the
+preopen's containment, files written and read back, a listing that fills
+its buffer, a preopen moved by `fd_renumber`, a rename between two
+directory descriptors and none out of them, flags that cannot take
+effect refused, the spawner's preopen blocks checked, the module kind a
+personality takes, and a soak of 240 programs (answering, with a
+preopen, exiting through `proc_exit`, trapping) after which the slots,
+kernel stacks, the memory charge and the preopen records are where they
+started. `program.test.mjs` tests the host's binding. x86-64 behaviour is
+unchanged: the spawn request grew three words the PC refuses to use.
+
+Left:
+
+1. **WA4b**: threads (`thread-spawn` on Workers that run beside each
+   other, WA2d, or a wait the kernel sees); buffer copies for a memory
+   the program grows itself (5.3 item 3); the 26 files of decision 3
+   ported to the native wait-set and present calls; `xui-app` and
+   `lrplay` built for `wasm32-wasip1-threads`; the first app reporting
+   `UP` in the page.
+2. **WA4c**: the core packages with `arch = "wasm32"`, `pkgd` and the
+   launcher deriving preopens from the manifest's `files` rules,
+   `core_apps.json` in the browser harness.
+3. **WA3b** after them: the greeter, the session shell and a scripted
+   login. What they need from WA4a is here: a WASI spawn with a stamped
+   credential, arguments, environment and preopens.
+4. `fd_fdstat_set_rights`, `fd_filestat_set_times`,
+   `path_filestat_set_times`, `path_link`, `path_symlink` and the
+   `sock_*` calls answer `NOTSUP`; the CPU-time clocks answer `NOTSUP`.
+5. Rights are reported, not enforced: a descriptor's access is its open
+   flags, as on Linux. One exception: `path_open` with `TRUNC` and no
+   write right is `NOTCAPABLE` (a read-only open would drop the truncate).
+8. `random_get` has no size cap (WASI has none): it fills 4 KiB at a
+   time with a poll point between, and every 64 KiB it runs the work a
+   syscall's return does (the expiry of the ticks its windows latched)
+   and yields, as `sched_yield` does. Measured in the suite: 64 MiB less
+   one page in one call took about 7 ms and gave up the CPU 1022 times.
+   Whether a yield hands over is the scheduler's choice (its passes), so
+   the suite checks the turns offered, not another task's progress in
+   them: a fill that lasts several ticks needs a memory larger than a
+   suite should allocate. A large `fd_write` to ramfs still holds the
+   CPU for its length.
+9. The suite's readdir cases fit one stream window, so the multi-window
+   path (a buffer over 512 KiB) is not exercised; a listing resumed from
+   a returned cookie, a cookie inside a record and one past the end are
+   (`wasm_wasi_readdir_resumes`).
+10. **A directory descriptor's capability is the path it records, not
+    the directory's inode.** The VFS keeps an open directory as its path
+    string (`cwd::dir_path_of_fd`), and a WASI path resolves under that
+    string. If the preopened directory is renamed and another created
+    under its old name, the descriptor names the new one. That redirects
+    a program, never lets it escape: everything is still resolved under
+    the recorded path and checked against the program's identity. A
+    preopen record whose descriptor no longer names its path (closed or
+    replaced through a native call the record does not see) is dropped
+    at its next use.
+6. Preopens are opened at the first WASI call. A program whose first
+   kernel entry is a native call that opens a descriptor would find its
+   preopens past 3, where wasi-libc stops looking; Rust's `_start` asks
+   for its arguments first, so this does not happen today. Opening them
+   at the first entry through either gate is the sturdier rule.
+7. `poll_oneoff` reports `nbytes` 0 for a ready descriptor (the libc
+   reads it as "some"); a hang-up sets `fd_readwrite_hangup`.
 
 ## Perf baseline
 

@@ -17,7 +17,6 @@ use libmessenger::client::Deadline;
 use user::central;
 use user::messenger::waitset::WaitSet;
 use user::messenger::{self, services, topics_client};
-use user::sys;
 
 use crate::log::Log;
 use crate::payload;
@@ -131,6 +130,8 @@ pub(super) struct Feeds {
     events: Feed,
     health: Feed,
     central_warned: bool,
+    /// Whether the evidence line for every feed attached was written.
+    central_announced: bool,
     audit: Option<(u64, u64, u64)>,
     // Reused snapshot buffer for the fabric counters.
     stats_buffer: alloc::vec::Vec<u8>,
@@ -146,6 +147,7 @@ impl Feeds {
             events: Feed::new(String::from(EVENTS_FILTER), EVENTS_TOKEN),
             health: Feed::new(health, HEALTH_TOKEN),
             central_warned: false,
+            central_announced: false,
             audit: None,
             stats_buffer: alloc::vec![0u8; messenger::FabricStats::SIZE],
         }
@@ -161,7 +163,11 @@ impl Feeds {
             match central::Bus::connect() {
                 Ok(bus) => self.central = Some(bus),
                 Err(error) => {
-                    self.warn("logd: central broker unavailable: ", error.message());
+                    warn_once(
+                        &mut self.central_warned,
+                        "broker unavailable",
+                        error.message(),
+                    );
                     return false;
                 }
             }
@@ -178,16 +184,26 @@ impl Feeds {
                 // the broker restarted); drop it too so the next attempt
                 // resolves a fresh one instead of retrying a dead handle.
                 self.central = None;
-                if !self.central_warned {
-                    self.central_warned = true;
-                    sys::write_str("logd: central subscribe failed: ");
-                    sys::write_str(error.message());
-                    sys::write_str("\n");
-                }
+                warn_once(
+                    &mut self.central_warned,
+                    "subscribe failed",
+                    error.message(),
+                );
                 break;
             }
         }
-        self.attached()
+        let attached = self.attached();
+        if attached && !self.central_announced {
+            // Evidence that the central subscriptions stand (their event
+            // rings made and handed to the broker), for the boot harnesses.
+            self.central_announced = true;
+            let feeds = [&self.events, &self.health]
+                .into_iter()
+                .filter(|feed| feed.subscription.is_some())
+                .count();
+            user::trace::line!(user::trace::Channel::Logd, "CENTRAL:READY feeds={feeds}");
+        }
+        attached
     }
 
     /// The tick to read again for a refused kick, if one is owed.
@@ -217,16 +233,6 @@ impl Feeds {
 
     fn attached(&self) -> bool {
         self.events.subscription.is_some() && self.health.subscription.is_some()
-    }
-
-    /// Print one central-broker warning per run.
-    fn warn(&mut self, what: &str, message: &str) {
-        if !self.central_warned {
-            self.central_warned = true;
-            sys::write_str(what);
-            sys::write_str(message);
-            sys::write_str("\n");
-        }
     }
 
     /// Take into the log what the wait reported for the feed under `token`:
@@ -290,5 +296,17 @@ impl Feeds {
             log.append(logstore::source::DENIAL_TOPIC, &detail);
         }
         self.audit = Some(counter);
+    }
+}
+
+/// Say once (`warned`) that the central subscriptions wait: they are
+/// retried until they stand (`CENTRAL:READY`).
+fn warn_once(warned: &mut bool, what: &str, message: &str) {
+    if !*warned {
+        *warned = true;
+        user::trace::line!(
+            user::trace::Channel::Logd,
+            "CENTRAL:RETRY {what}: {message}"
+        );
     }
 }

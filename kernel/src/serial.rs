@@ -28,12 +28,11 @@ pub use report::report;
 pub use report::{dropped_total, report_dropped};
 use spin::Mutex;
 use stamp::Stamped;
-use uart_16550::SerialPort;
 
 /// COM1, initialised, with its transmit ring.
 struct Port {
     /// Owns the UART's configuration (set up by `init`).
-    _uart: SerialPort,
+    _uart: crate::platform::ConsoleUart,
     tx: tx::Tx,
 }
 
@@ -141,9 +140,8 @@ pub fn init() {
     let present = probe_on(&mut Com1);
     PRESENT.store(present, Ordering::Relaxed);
     if present {
-        // Safety: 0x3F8 is the standard COM1 base port, and a UART answers there.
-        let mut uart = unsafe { SerialPort::new(COM1) };
-        uart.init();
+        // SAFETY: 0x3F8 is the standard COM1 base port, and a UART answers there.
+        let uart = unsafe { crate::platform::console_uart(COM1) };
         *port() = Some(Port {
             _uart: uart,
             tx: tx::Tx::new(COM1),

@@ -328,7 +328,7 @@ pub fn unshareable_segments_are_copied() -> Result<(), String> {
                 ..segment(0x1000, PAYLOAD, PF_R)
             }],
         ),
-        ("misaligned", vec![segment(0x1000, PAYLOAD + 0x10, PF_R)]),
+        ("misaligned", vec![segment(PAGE_SIZE, PAYLOAD + 0x10, PF_R)]),
         ("writable", vec![segment(0x1000, PAYLOAD, PF_R | PF_W)]),
         (
             "shared boundary page",

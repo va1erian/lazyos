@@ -35,7 +35,7 @@ pub fn dirty_tracking_and_flusher() -> Result<(), String> {
     space.load(BASE, 8)?;
     space.load(BASE + PAGE_SIZE, 8)?;
     check!(
-        space.entry(BASE).ok_or("unmapped")? & PTE_WRITABLE == 0,
+        !space.entry(BASE).ok_or("unmapped")?.prot.write,
         "a read fault mapped a shared page writable"
     );
     check!(!file.has_dirty_pages(), "a read dirtied a page");
@@ -43,11 +43,11 @@ pub fn dirty_tracking_and_flusher() -> Result<(), String> {
     space.store(BASE + 20, b"flushed by the flusher")?;
     check!(file.has_dirty_pages(), "a store did not dirty the page");
     check!(
-        space.entry(BASE).ok_or("unmapped")? & PTE_WRITABLE != 0,
+        space.entry(BASE).ok_or("unmapped")?.prot.write,
         "the page is not writable after its store"
     );
     check!(
-        space.entry(BASE + PAGE_SIZE).ok_or("unmapped")? & PTE_WRITABLE == 0,
+        !space.entry(BASE + PAGE_SIZE).ok_or("unmapped")?.prot.write,
         "the untouched page became writable"
     );
     // The flusher's write-back: no waiting, so a node-backed file only.
@@ -57,7 +57,7 @@ pub fn dirty_tracking_and_flusher() -> Result<(), String> {
         "the write-back left the page dirty"
     );
     check!(
-        space.entry(BASE).ok_or("unmapped")? & PTE_WRITABLE == 0,
+        !space.entry(BASE).ok_or("unmapped")?.prot.write,
         "the mapping was not write-protected after the write-back"
     );
     let on_file = crate::fs::abi_read(Id::ROOT, path).map_err(|_| "read the file")?;
@@ -87,7 +87,7 @@ pub fn dirty_tracking_and_flusher() -> Result<(), String> {
     );
     check!(mprotect(BASE, 2 * PAGE_SIZE, RW) == 0, "mprotect write");
     check!(
-        space.entry(BASE).ok_or("unmapped")? & PTE_WRITABLE == 0,
+        !space.entry(BASE).ok_or("unmapped")?.prot.write,
         "mprotect made a clean shared file page writable"
     );
     check!(munmap(BASE, 2 * PAGE_SIZE) == 0, "munmap");
@@ -253,7 +253,7 @@ pub fn store_during_writeback_is_not_lost() -> Result<(), String> {
     fn store_second() {
         *crate::fs::openfile::BEFORE_FLUSH.lock() = None;
         let table = mem::active_space();
-        if raw_entry(table, BASE).is_some_and(|e| e & PTE_WRITABLE == 0) {
+        if leaf_at(table, BASE).is_some_and(|e| !e.prot.write) {
             assert!(mem::cow_fault(table, BASE), "write fault refused");
         }
         let frame = frame_of(table, BASE).unwrap();
@@ -307,14 +307,12 @@ pub fn fork_and_write_protect() -> Result<(), String> {
     let table = mem::clone_user_table(parent.table).ok_or("fork")?;
     let child = parent.child(table);
     check!(
-        parent.entry(BASE).ok_or("p")? & PTE_WRITABLE != 0
-            && child.entry(BASE).ok_or("c")? & PTE_WRITABLE != 0,
+        parent.entry(BASE).ok_or("p")?.prot.write && child.entry(BASE).ok_or("c")?.prot.write,
         "fork did not keep the dirty shared page writable in both"
     );
     crate::fs::openfile::writeback_all(true);
     check!(
-        parent.entry(BASE).ok_or("p")? & PTE_WRITABLE == 0
-            && child.entry(BASE).ok_or("c")? & PTE_WRITABLE == 0,
+        !parent.entry(BASE).ok_or("p")?.prot.write && !child.entry(BASE).ok_or("c")?.prot.write,
         "a write-back left one of the two mappings writable"
     );
     child.store(BASE + 40, b"child store")?;

@@ -171,7 +171,7 @@ fn op_call_drain(args: &MsgArgs) -> Result<MsgResult, i64> {
     // The queue can never hold more than `completion::CAPACITY` entries,
     // so this is the most the op ever fills (an untrusted `buf_cap`
     // allocates nothing larger).
-    let slice = (args.buf_cap as usize / 8).min(channels::completion::CAPACITY);
+    let slice = (args.cap() / 8).min(channels::completion::CAPACITY);
     // `access_range` on the caller's buffer first (the block's rule).
     access_range(args.buf_ptr, slice * 8, true)?;
     let mut ids = alloc::vec![0u64; slice];
@@ -230,7 +230,7 @@ fn authorize_parcel(parcel: &ParcelView<'_>) -> Result<(), i64> {
 /// The transaction has already completed at this point, so an over-large
 /// reply is dropped; a streaming/shared-buffer path is a follow-up.
 fn write_reply(args: &MsgArgs, reply: &[u8]) -> Result<MsgResult, i64> {
-    if reply.len() > args.buf_cap as usize {
+    if reply.len() > args.cap() {
         return Err(errno::E2BIG);
     }
     copy_out(args.buf_ptr, reply)?;
@@ -300,7 +300,7 @@ fn op_send(args: &MsgArgs) -> Result<MsgResult, i64> {
 fn op_recv(args: &MsgArgs) -> Result<MsgResult, i64> {
     // Everything the receive writes is checked before anything is taken off
     // the queue, so a bad block never costs the receiver its message.
-    let capacity = (args.buf_cap as usize).min(MAX_PARCEL_BYTES);
+    let capacity = args.cap().min(MAX_PARCEL_BYTES);
     access_range(args.buf_ptr, capacity, true)?;
     let sender_len = if args.flags == RECV_SENDER_ID {
         let len = channels::SenderId::block_len(args.parcel_len).ok_or(errno::EINVAL)?;
@@ -373,7 +373,7 @@ fn op_create_pair(_args: &MsgArgs) -> Result<MsgResult, i64> {
 fn op_stats(args: &MsgArgs) -> Result<MsgResult, i64> {
     use crate::ipc::stats::FabricStats;
 
-    if args.handle == 0 && args.buf_cap as usize >= FabricStats::SIZE {
+    if args.handle == 0 && args.cap() >= FabricStats::SIZE {
         let encoded = crate::ipc::stats::snapshot().to_bytes();
         copy_out(args.buf_ptr, &encoded)?;
         return Ok(MsgResult {
@@ -397,7 +397,7 @@ fn op_totals(args: &MsgArgs) -> Result<MsgResult, i64> {
 /// Copy a version 1 [`MsgStats`] block into the caller's buffer.
 fn write_msg_stats(args: &MsgArgs, stats: channels::Stats) -> Result<MsgResult, i64> {
     let encoded = MsgStats::from(stats).to_bytes();
-    if (args.buf_cap as usize) < encoded.len() {
+    if args.cap() < encoded.len() {
         return Err(errno::E2BIG);
     }
     copy_out(args.buf_ptr, &encoded)?;

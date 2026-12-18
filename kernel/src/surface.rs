@@ -77,6 +77,16 @@ impl Surface for Framebuffer {
     fn set(&mut self, x: usize, y: usize, color: Color) {
         self.write_pixel(x, y, color);
     }
+    /// The framebuffer's own fill: one damage report for the rectangle (a
+    /// page's damage map pays an atomic per report), not one a pixel.
+    fn fill_rect(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: Color) {
+        let (x0, y0) = (x0.max(0), y0.max(0));
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        Framebuffer::fill_rect(self, x0 as usize, y0 as usize, w, h, color);
+    }
     fn blit_rgba_region(
         &mut self,
         rgba: &[u8],

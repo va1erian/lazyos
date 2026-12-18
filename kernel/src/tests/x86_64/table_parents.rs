@@ -12,7 +12,7 @@
 
 use crate::mem::PAGE_SIZE;
 
-use super::*;
+use crate::tests::*;
 
 const TWO_MIB: u64 = 2 << 20;
 
@@ -55,21 +55,18 @@ pub fn remapped_cow_pages_keep_writable_parents() -> Result<(), String> {
     let (parent, child) = forked_and_moved(PAGES, dest)?;
     for index in 0..PAGES {
         let va = dest + index * PAGE_SIZE;
-        let leaf = raw_entry(child, va).ok_or("a moved page is not mapped")?;
+        let leaf = leaf_at(child, va).ok_or("a moved page is not mapped")?;
         check!(
-            leaf & PTE_WRITABLE == 0 && leaf & COW_BIT != 0,
-            "a moved COW page lost its COW mark: {leaf:#x}"
+            !leaf.prot.write && leaf.kind == LeafKind::Cow,
+            "a moved COW page lost its COW mark: {leaf:?}"
         );
         parents_writable(child, va)?;
         check!(
             mem::cow_fault(child, va),
             "the store's COW fault was refused"
         );
-        let leaf = raw_entry(child, va).ok_or("the page vanished")?;
-        check!(
-            leaf & PTE_WRITABLE != 0,
-            "the COW fault left the leaf read-only"
-        );
+        let leaf = leaf_at(child, va).ok_or("the page vanished")?;
+        check!(leaf.prot.write, "the COW fault left the leaf read-only");
         parents_writable(child, va)?;
         check!(
             frame_matches(frame_of(child, va)?, page_seed(7, index as usize)),
@@ -91,7 +88,7 @@ pub fn mprotect_over_a_fresh_region_keeps_writable_parents() -> Result<(), Strin
     check!(mem::map_page_in(table, va, read_only), "map_page_in failed");
     parents_writable(table, va)?;
     check!(
-        raw_entry(table, va).ok_or("unmapped")? & PTE_WRITABLE == 0,
+        !leaf_at(table, va).ok_or("unmapped")?.prot.write,
         "the leaf must be read-only"
     );
     check!(
@@ -99,7 +96,7 @@ pub fn mprotect_over_a_fresh_region_keeps_writable_parents() -> Result<(), Strin
         "protect_range refused"
     );
     check!(
-        raw_entry(table, va).ok_or("unmapped")? & PTE_WRITABLE != 0,
+        leaf_at(table, va).ok_or("unmapped")?.prot.write,
         "mprotect(RW) left the leaf read-only"
     );
     parents_writable(table, va)?;

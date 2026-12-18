@@ -121,11 +121,22 @@ fn implied_autologin(xui_autostart: &str, announce: bool) -> String {
 
 fn main() {
     let manifest = env::var("CARGO_MANIFEST_DIR").expect("manifest dir");
-    // Link the program as a static (non-PIE) ELF64 at a fixed base with our own
-    // entry point.
-    println!("cargo:rustc-link-arg=-T{manifest}/link.ld");
-    println!("cargo:rustc-link-arg=-no-pie");
-    println!("cargo:rustc-link-arg=-static");
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+        // A WebAssembly program (stage WA2): a module with no `main` whose
+        // `_start` the kernel's loader calls, on a memory of its own.
+        println!("cargo:rustc-link-arg-bins=--no-entry");
+        println!("cargo:rustc-link-arg-bins=--export=_start");
+        // The kernel's loader requires a declared maximum (1 GiB at most,
+        // `process::image::load_module`): it bounds what the program may
+        // grow its memory to, by `sbrk` or by itself.
+        println!("cargo:rustc-link-arg-bins=--max-memory=1073741824");
+    } else {
+        // Link the program as a static (non-PIE) ELF64 at a fixed base with
+        // our own entry point.
+        println!("cargo:rustc-link-arg=-T{manifest}/link.ld");
+        println!("cargo:rustc-link-arg=-no-pie");
+        println!("cargo:rustc-link-arg=-static");
+    }
     println!("cargo:rerun-if-changed=link.ld");
     println!("cargo:rerun-if-changed=build.rs");
     generate_typefaces(&manifest);

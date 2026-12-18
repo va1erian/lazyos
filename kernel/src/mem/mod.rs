@@ -30,6 +30,7 @@ pub mod untouched;
 mod uspace;
 pub mod vma;
 pub mod wc;
+pub use crate::arch::aspace::ALIASED_MAPPINGS;
 pub use addr::{PhysAddr, UserAddr};
 pub use aspace::AddressSpace;
 pub use cow::clone_user_table;
@@ -47,7 +48,6 @@ pub use uspace::*;
 use crate::platform::handoff::Handoff;
 use core::sync::atomic::{AtomicU64, Ordering};
 use spin::Mutex;
-use x86_64::VirtAddr;
 
 use crate::arch::aspace as backend;
 use crate::error::{kstop, KError};
@@ -164,21 +164,18 @@ pub fn active_space() -> AddressSpace {
 
 /// Initialise frame allocation and the kernel heap.
 pub fn init(handoff: &Handoff) {
+    // The map must lie in the kernel half (`phys_view` hands out pointers
+    // from it); checked once here so a bad hand-off stops at boot, not at
+    // the first access through the map.
     let offset = match handoff.phys_offset {
-        Some(offset) => VirtAddr::new(offset),
+        Some(offset) if offset >= layout::KERNEL_BASE => offset,
+        Some(offset) => panic!("physical map at {offset:#x} is below the kernel half"),
         None => panic!("bootloader did not map physical memory"),
     };
-    PHYS_OFFSET.store(offset.as_u64(), Ordering::Relaxed);
+    PHYS_OFFSET.store(offset, Ordering::Relaxed);
 
-    // Turn on EFER.NXE before building any VMA-derived mapping: `prot_flags`
-    // sets the NX bit for non-executable pages, and with NXE off that bit is
-    // reserved and would fault on every access. Long mode on every CPU we
-    // target (and QEMU) supports no-execute.
-    // Safety: runs once at boot before any other CPU state depends on EFER.
-    unsafe {
-        use x86_64::registers::model_specific::{Efer, EferFlags};
-        Efer::update(|flags| flags.insert(EferFlags::NO_EXECUTE_ENABLE));
-    }
+    // Before building any VMA-derived mapping (x86-64: no-execute on).
+    backend::init_paging();
 
     LOW_PAGE.store(
         low_page_kind(handoff.memory.regions().map(|r| (r.start, r.end, r.usable))),
@@ -308,6 +305,11 @@ pub fn init(handoff: &Handoff) {
 /// heap). Stops at the first failure and returns how many pages it mapped.
 /// The caller owns `[start, start + pages * 4 KiB)` and nothing else maps it.
 pub(crate) fn map_kernel_range(start: u64, pages: u64) -> u64 {
+    // A backend whose kernel addresses are a fixed view of its memory
+    // (WebAssembly) backs the range already: nothing is mapped.
+    if backend::KERNEL_FIXED {
+        return backend::fixed_kernel_pages(start, pages);
+    }
     let table = boot_space();
     for index in 0..pages {
         let Some(frame) = alloc_frame() else {

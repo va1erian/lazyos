@@ -11,7 +11,8 @@ use user::sys;
 
 use super::error::Error;
 
-const PAGE: usize = 4096;
+/// DMA memory comes in the CPU's pages.
+const PAGE: usize = lazyos_sys::page::PAGE_SIZE;
 
 pub(super) struct Region {
     va: *mut u8,

@@ -280,6 +280,12 @@ pub const RECV_SENDER_ID: u64 = 1;
 pub const ENDPOINT_FD_CLOEXEC: u64 = 1;
 
 impl MsgArgs {
+    /// `buf_cap` as a length, saturated: on a 32-bit kernel a capacity of
+    /// 4 GiB plus `n` is "more than any buffer", not `n`.
+    pub fn cap(&self) -> usize {
+        usize::try_from(self.buf_cap).unwrap_or(usize::MAX)
+    }
+
     /// Decode a little-endian block of exactly [`ARGS_SIZE`] bytes.
     pub fn from_bytes(bytes: &[u8]) -> Option<MsgArgs> {
         if bytes.len() != ARGS_SIZE {

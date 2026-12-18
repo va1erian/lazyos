@@ -14,7 +14,7 @@
 //! is detached for good.
 
 use crate::cmd::{cns, nvm, Command, Completion};
-use crate::identify::{ControllerInfo, Namespace, NamespaceError, PAGE_BYTES};
+use crate::identify::{ControllerInfo, Namespace, NamespaceError, IDENTIFY_BYTES};
 use crate::prp::{self, Cursor, PlanError, MAX_ENTRIES};
 use crate::queue::QueuePair;
 use crate::regs::{self, cc, csts, Cap};
@@ -166,7 +166,7 @@ impl Controller {
         let io_depth = IO_DEPTH.min(cap.mqes.min(u32::from(u16::MAX)) as u16);
         let mut controller = Controller {
             cap,
-            info: ControllerInfo::parse(&[0; PAGE_BYTES]).ok_or(Error::Fatal)?,
+            info: ControllerInfo::parse(&[0; IDENTIFY_BYTES]).ok_or(Error::Fatal)?,
             namespace: Namespace {
                 blocks: 0,
                 block_bytes: 512,
@@ -190,7 +190,7 @@ impl Controller {
 
     /// Identify, then create the I/O queue pair.
     fn bring_up(&mut self, platform: &dyn Platform) -> Result<(), Error> {
-        let mut page = [0u8; PAGE_BYTES];
+        let mut page = [0u8; IDENTIFY_BYTES];
         self.admin(
             platform,
             Command::identify(cns::CONTROLLER, 0, self.pages.identify),

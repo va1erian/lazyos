@@ -46,7 +46,7 @@ pub fn mode_switch_write_combining() -> Result<(), String> {
                 "round {round}: framebuffer at {base:#x}, not in a window beside {:#x}",
                 boot.0
             );
-            let pages = len.div_ceil(4096);
+            let pages = len.div_ceil(PAGE_SIZE);
             let mapped = crate::arch::aspace::write_combine(base, len)
                 .map_err(|reason| format!("round {round}: {reason}"))?;
             check!(
@@ -55,7 +55,7 @@ pub fn mode_switch_write_combining() -> Result<(), String> {
             );
             for page in [0, pages / 2, pages - 1] {
                 check!(
-                    crate::arch::aspace::is_write_combining(base + page * 4096),
+                    crate::arch::aspace::is_write_combining(base + page * PAGE_SIZE),
                     "round {round}: page {page} of {pages} is not write-combining"
                 );
             }

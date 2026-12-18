@@ -1,0 +1,282 @@
+//! A buffer as a copy per mapper (docs/arch-abstraction-plan.md 5.3,
+//! decision 1), where one frame cannot be mapped twice
+//! (`mem::ALIASED_MAPPINGS` false): a WebAssembly program's memory is its
+//! own, so no frame of the kernel's can be one of its pages. There a
+//! mapping is a copy of the buffer's bytes inside the program's memory, at
+//! a range taken from its heap break, and the buffer's frames stay the
+//! canonical bytes: references, quota, transfers and the wire are as on a
+//! machine that maps the frames.
+//!
+//! **When the copies meet.** One Worker runs at a time, and a program that
+//! holds a copy leaves the CPU only inside the kernel
+//! (`arch::wasm::preempt` never takes it in its code): while its Worker
+//! holds the CPU, nothing else reads or writes the buffer. So a copy is
+//! kept exact at the handoffs of its Worker ([`sync`]): what it holds (its
+//! program's writes, and the kernel's into it during a call) becomes the
+//! buffer's bytes when the Worker gives the CPU away or the copy is closed,
+//! and what any other mapper changed is in it when the Worker takes the
+//! CPU back, and before its program first runs on a new copy. A call that
+//! never leaves the CPU costs nothing. A ring both sides read without a
+//! call (`eventring`) then behaves as on shared frames: the consumer's
+//! arm-then-look-again and the producer's write-then-look-at-armed each run
+//! while the other side is parked in the kernel. Parallel Workers, or a
+//! program that keeps running while it lost the CPU, need a merge instead
+//! (plan 5.3, open question 2).
+//!
+//! Only copies write a buffer that has a copy: no kernel code reads or
+//! writes the frames of a buffer a program maps on this machine (a device's
+//! DMA would; WA3 brings devices), so the frames may lag a copy while its
+//! Worker holds the CPU.
+//!
+//! **Where copies go.** A copy's range is never given back to the heap (a
+//! program's memory never shrinks, and its allocator owns the break): a
+//! closed copy leaves a spare range, merged with its neighbours, that its
+//! space's next copy reuses, best fit, and one that ends at the break is
+//! grown in place rather than left behind. Only the program's own Worker
+//! touches its memory, so every copy is made in that task's calls.
+
+use super::*;
+use crate::task::MAX_TASKS;
+use core::sync::atomic::{AtomicBool, AtomicU32};
+
+#[cfg(target_arch = "wasm32")]
+mod sync;
+#[cfg(target_arch = "wasm32")]
+pub use sync::{pins_to_gate, sync_in, sync_out};
+
+/// One mapper's copy of buffer `object`: `len` bytes at `va` of the
+/// program memory `table` names, made by task `slot`.
+struct Replica {
+    object: u64,
+    slot: usize,
+    table: u64,
+    va: u64,
+    len: u64,
+    /// The buffer's bytes changed since this copy last took them (or it
+    /// never took them): fill it before its program runs again.
+    stale: bool,
+}
+
+/// A range closed copies left in their program's memory.
+struct Spare {
+    table: u64,
+    va: u64,
+    len: u64,
+}
+
+/// The copies and spare ranges, kept in the registry under its lock (no
+/// lock of their own: one taken under the registry's would put the mask
+/// back on its release, and a tick then taken would hand the CPU over with
+/// the registry held). Spares are sorted by memory and address, and no two
+/// touch.
+pub(super) struct Copies {
+    live: Vec<Replica>,
+    spare: Vec<Spare>,
+}
+
+impl Default for Copies {
+    fn default() -> Copies {
+        Copies::new()
+    }
+}
+
+/// Per slot: the copies the slot's task holds, so a task with none passes
+/// every sync without the registry's lock (and the deadline timer can ask
+/// without waiting for it).
+static HELD: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
+/// Per slot: whether one of its copies is to be filled.
+static STALE: [AtomicBool; MAX_TASKS] = [const { AtomicBool::new(false) }; MAX_TASKS];
+
+fn held(slot: usize) -> &'static AtomicU32 {
+    match HELD.get(slot) {
+        Some(word) => word,
+        None => panic!("task slot {slot} out of range"),
+    }
+}
+
+fn stale_flag(slot: usize) -> &'static AtomicBool {
+    match STALE.get(slot) {
+        Some(word) => word,
+        None => panic!("task slot {slot} out of range"),
+    }
+}
+
+impl Copies {
+    pub(super) const fn new() -> Copies {
+        Copies {
+            live: Vec::new(),
+            spare: Vec::new(),
+        }
+    }
+
+    /// The smallest of `table`'s spare ranges that holds `len` bytes, the
+    /// rest of it kept.
+    fn take_spare(&mut self, table: u64, len: u64) -> Option<u64> {
+        let index = (0..self.spare.len())
+            .filter(|&at| self.spare[at].table == table && self.spare[at].len >= len)
+            .min_by_key(|&at| self.spare[at].len)?;
+        let spare = &mut self.spare[index];
+        let va = spare.va;
+        spare.va += len;
+        spare.len -= len;
+        if spare.len == 0 {
+            self.spare.remove(index);
+        }
+        Some(va)
+    }
+
+    /// Take `table`'s spare range that ends at `end` (the heap break), if
+    /// there is one: its start.
+    fn take_tail(&mut self, table: u64, end: u64) -> Option<u64> {
+        let index = self
+            .spare
+            .iter()
+            .position(|spare| spare.table == table && spare.va + spare.len == end)?;
+        Some(self.spare.remove(index).va)
+    }
+
+    /// Give back a range of `table` no copy holds now, merged with the
+    /// spare ranges it touches.
+    pub(super) fn give_back(&mut self, table: u64, va: u64, len: u64) {
+        let at = self
+            .spare
+            .partition_point(|spare| (spare.table, spare.va) < (table, va));
+        let mut range = Spare { table, va, len };
+        if let Some(next) = self.spare.get(at) {
+            if next.table == table && va + len == next.va {
+                range.len += next.len;
+                self.spare.remove(at);
+            }
+        }
+        if let Some(previous) = at.checked_sub(1).map(|before| &mut self.spare[before]) {
+            if previous.table == table && previous.va + previous.len == va {
+                previous.len += range.len;
+                return;
+            }
+        }
+        self.spare.insert(at, range);
+    }
+
+    /// Record task `slot`'s copy of buffer `object` at `va` of `table`,
+    /// filled before its program next runs.
+    pub(super) fn add(&mut self, object: u64, slot: usize, table: u64, va: u64, len: u64) {
+        self.live.push(Replica {
+            object,
+            slot,
+            table,
+            va,
+            len,
+            stale: true,
+        });
+        held(slot).fetch_add(1, Ordering::Relaxed);
+        stale_flag(slot).store(true, Ordering::Relaxed);
+    }
+
+    /// Drop the copy at `va` of `table`, its range kept as a spare; false
+    /// when no copy is there (the mapping maps frames). On the Worker of
+    /// the copy's program, what it holds becomes the buffer's bytes first
+    /// (`frames`): a program's last writes before a close or an exit are
+    /// the buffer's, as on shared frames.
+    pub(super) fn release(&mut self, table: u64, va: u64, frames: &[PhysAddr]) -> bool {
+        let Some(index) = self
+            .live
+            .iter()
+            .position(|copy| copy.table == table && copy.va == va)
+        else {
+            return false;
+        };
+        #[cfg(target_arch = "wasm32")]
+        sync::settle_closing(self, index, frames);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = frames;
+        let copy = self.live.swap_remove(index);
+        held(copy.slot).fetch_sub(1, Ordering::Relaxed);
+        self.give_back(table, va, copy.len);
+        true
+    }
+
+    /// Whether buffer `object` has a copy anywhere.
+    pub(super) fn has_copy_of(&self, object: u64) -> bool {
+        self.live.iter().any(|copy| copy.object == object)
+    }
+
+    /// Whether the mapping at `va` of `table` is a copy.
+    pub(super) fn is_copy_at(&self, table: u64, va: u64) -> bool {
+        self.live
+            .iter()
+            .any(|copy| copy.table == table && copy.va == va)
+    }
+
+    /// `table` is going away: its spare ranges go with it (a space handle
+    /// made later may name another memory).
+    pub(super) fn forget_space(&mut self, table: u64) {
+        self.spare.retain(|spare| spare.table != table);
+    }
+}
+
+/// Whether a buffer mapped into `space` is a copy: where frames cannot be
+/// mapped twice, into a space whose pages are a memory of its own (one no
+/// kernel frame is put into). Always false where they can.
+#[inline(always)]
+pub(super) fn is_copy_space(space: AddressSpace) -> bool {
+    !mem::ALIASED_MAPPINGS && !crate::arch::aspace::fills_on_demand(space)
+}
+
+/// A range of `len` bytes for a copy in `space`, the running task's memory:
+/// a spare one; else the spare that ends at the heap break, or the break
+/// itself, with the break moved past it (the memory grown and charged as
+/// `sbrk` grows it). `None` when the memory cannot grow. Called with no
+/// lock held: it takes the registry's, then the task table's.
+pub(super) fn place(space: AddressSpace, len: u64) -> Option<u64> {
+    let table = space.raw();
+    let brk = task::heap_break();
+    let tail = {
+        let mut registry = REGISTRY.lock();
+        if let Some(va) = registry.copies.take_spare(table, len) {
+            return Some(va);
+        }
+        registry.copies.take_tail(table, brk)
+    };
+    let grown = tail
+        .or_else(|| brk.checked_next_multiple_of(PAGE_SIZE))
+        .and_then(|start| Some((start, start.checked_add(len)?)))
+        .filter(|&(_, end)| {
+            end <= crate::process::NATIVE_HEAP_LIMIT
+                && crate::arch::aspace::grow_private(space, end)
+        });
+    match grown {
+        Some((start, end)) => {
+            task::set_heap_break(end);
+            Some(start)
+        }
+        None => {
+            if let Some(start) = tail {
+                give_back(table, start, brk - start);
+            }
+            None
+        }
+    }
+}
+
+/// Give back a range [`place`] handed out, with no lock held.
+pub(super) fn give_back(table: u64, va: u64, len: u64) {
+    REGISTRY.lock().copies.give_back(table, va, len);
+}
+
+/// Whether `va` holds a copy in `table`, for the suite.
+#[cfg(lazyos_tests)]
+pub fn is_copy(table: AddressSpace, va: u64) -> bool {
+    REGISTRY
+        .lock()
+        .copies
+        .live
+        .iter()
+        .any(|copy| copy.table == table.raw() && copy.va == va)
+}
+
+/// Copies recorded now, and spare ranges kept, for the suite.
+#[cfg(lazyos_tests)]
+pub fn counts() -> (usize, usize) {
+    let registry = REGISTRY.lock();
+    (registry.copies.live.len(), registry.copies.spare.len())
+}

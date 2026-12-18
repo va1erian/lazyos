@@ -61,6 +61,8 @@ impl KernelStack {
             return None;
         }
         let stack = KernelStack { slot, base };
+        // Before anything runs on it (wasm's overflow canary).
+        crate::arch::exec::arm_stack(stack.top());
         TOPS[slot].store(stack.top(), Ordering::Release);
         Some(stack)
     }
@@ -98,9 +100,17 @@ const TASK_EXTRA: usize = 64 << 10;
 /// Whether the heap can take a stack and the rest of a task and still keep
 /// [`heap_reserve`] free: what it has free, plus what it may still grow by.
 fn heap_has_room() -> bool {
+    heap_keeps_reserve(KSTACK_SIZE + TASK_EXTRA)
+}
+
+/// Whether the heap can hand out `bytes` more and still keep
+/// [`heap_reserve`] free: the test for any large allocation a caller can
+/// ask for again and again (a stack, a program's module held until it
+/// starts), so a flood of them is refused before the heap runs dry.
+pub(crate) fn heap_keeps_reserve(bytes: usize) -> bool {
     let heap = crate::mem::heap_stats();
     let headroom = heap.max.saturating_sub(heap.total) + heap.free;
-    headroom >= heap_reserve(heap.max) + KSTACK_SIZE + TASK_EXTRA
+    headroom >= heap_reserve(heap.max).saturating_add(bytes)
 }
 
 /// Top of `slot`'s live kernel stack, or 0 when it has none (the kernel task,
@@ -126,7 +136,8 @@ pub fn high_water(slot: usize) -> u64 {
     if top == 0 {
         return 0;
     }
-    let mut addr = top - KSTACK_SIZE as u64;
+    // Past what the backend keeps at the bottom (wasm's canary).
+    let mut addr = top - KSTACK_SIZE as u64 + crate::arch::exec::STACK_RESERVED;
     while addr < top {
         // SAFETY: `addr` stays inside the live stack recorded for `slot`.
         if unsafe { core::ptr::read_volatile(addr as *const u64) } != 0 {

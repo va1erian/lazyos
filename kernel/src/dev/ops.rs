@@ -82,7 +82,7 @@ pub fn map_bar(r: &Resolved, index: u64) -> Result<u64, Errno> {
     let end = bar.base.checked_add(bar.len).ok_or(EINVAL)?;
     // A 64-bit BAR above 4 GiB is fine (the mapping path has no 32-bit
     // assumption); one past what the CPU can address is not.
-    if end > mmio::phys_limit() {
+    if end > crate::arch::cpu::phys_limit() {
         return Err(EINVAL);
     }
     if mmio::overlaps_ram(bar.base, end) {

@@ -43,8 +43,8 @@ fn private_mapping_on(dir: &str) -> Result<(), String> {
     );
     let entry = space.entry(BASE + PAGE_SIZE).ok_or("page 1 not mapped")?;
     check!(
-        entry & PTE_WRITABLE == 0 && entry & COW_BIT != 0,
-        "a read of a private page must be COW read-only: {entry:#x}"
+        !entry.prot.write && entry.kind == LeafKind::Cow,
+        "a read of a private page must be COW read-only: {entry:?}"
     );
     // A store copies; the file keeps its bytes.
     let shared = frame_of(space.table, BASE + PAGE_SIZE)?;
@@ -61,7 +61,7 @@ fn private_mapping_on(dir: &str) -> Result<(), String> {
     // A write to a page that was never read builds the copy directly.
     space.store(BASE + 2 * PAGE_SIZE + 1, b"direct")?;
     check!(
-        space.entry(BASE + 2 * PAGE_SIZE).ok_or("unmapped")? & COW_BIT == 0,
+        space.entry(BASE + 2 * PAGE_SIZE).ok_or("unmapped")?.kind != LeafKind::Cow,
         "a first-touch store left the page COW"
     );
     // The tail of the last page is zero past the end of the file.
@@ -147,8 +147,8 @@ fn shared_mapping_on(dir: &str) -> Result<(), String> {
     let entry = a.entry(BASE).ok_or("unmapped")?;
     // A read maps a shared page read-only; the first store makes it writable.
     check!(
-        entry & (1 << 52) != 0 && entry & PTE_WRITABLE == 0 && entry & COW_BIT == 0,
-        "not a read-only shared leaf after a read: {entry:#x}"
+        entry.kind == LeafKind::Shared && !entry.prot.write,
+        "not a read-only shared leaf after a read: {entry:?}"
     );
     check!(
         mem::vma::find(a.table, BASE).map(|vma| vma.kind) == Some(Kind::FileShared),
@@ -157,7 +157,7 @@ fn shared_mapping_on(dir: &str) -> Result<(), String> {
     // A's store is B's, and a read(2) sees it before any write-back.
     a.store(BASE + 100, b"stored by A")?;
     check!(
-        a.entry(BASE).ok_or("unmapped")? & PTE_WRITABLE != 0,
+        a.entry(BASE).ok_or("unmapped")?.prot.write,
         "a store left the shared page read-only"
     );
     check!(

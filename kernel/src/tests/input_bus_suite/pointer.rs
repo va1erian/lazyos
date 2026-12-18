@@ -295,7 +295,7 @@ pub fn motion_flood_keeps_keys() -> Result<(), String> {
 pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
     fresh();
     TAP.lock().reset();
-    mouse::set_wheel_mode_for_test(true);
+    mouse::set_wheel_mode(true);
     let owner = consumer()?;
     // Move right 5 and *up* 3 (PS/2 Y is up-positive), press left, wheel up.
     for byte in [0x09, 5, 3, 0xFF] {
@@ -309,7 +309,7 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
     for byte in [0x18, 0xF6, 0, 0] {
         mouse::push_byte(byte);
     }
-    mouse::set_wheel_mode_for_test(false);
+    mouse::set_wheel_mode(false);
     let records = drain_all(owner, 16)?;
     use pointer::button::{LEFT, RIGHT};
     check!(
@@ -329,6 +329,105 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
     check!(records.iter().all(|r| r.device == MOUSE), "wrong device id");
     TAP.lock().reset();
     bus::reset();
+    Ok(())
+}
+
+/// An absolute pointer (`mouse::place`, the page's) publishes one
+/// `ABS_MOTION` that `inputd`'s scaling turns back into the same pixel,
+/// again for the pixel it is at (`inputd` keeps its own position), and
+/// clamps a pixel past the screen.
+pub fn place_publishes_absolute() -> Result<(), String> {
+    // Framebuffer pixels are the bounds' own (origin 0) but where the case
+    // sets an inset; the boot's origin and the pointer (where it is, and
+    // whether a move waits for the kernel mux) are put back on every path.
+    let saved = mouse::state();
+    mouse::set_origin(0, 0);
+    let result = place_at_origin();
+    let logical = crate::display::logical();
+    mouse::set_origin(logical.x as i32, logical.y as i32);
+    mouse::restore_state_for_test(saved);
+    result
+}
+
+fn place_at_origin() -> Result<(), String> {
+    fresh();
+    let owner = consumer()?;
+    let (width, height) = mouse::bounds_for_test();
+    let (x, y) = ((width - 1) * 3 / 5, (height - 1) / 4);
+    place(0, 0);
+    drain_all(owner, 16)?;
+    place(x, y);
+    let moved = drain_all(owner, 16)?;
+    place(x, y);
+    let still = drain_all(owner, 16)?;
+    place(width + 50, -3);
+    let clamped = drain_all(owner, 16)?;
+    let state = mouse::state();
+    // A logical screen inset in the framebuffer: its pixels lose the inset.
+    mouse::set_origin(10, 20);
+    place(x + 10, y + 20);
+    let inset = drain_all(owner, 16)?;
+    bus::reset();
+    check!(
+        moved.len() == 1 && moved[0].kind == kind::ABS_MOTION && moved[0].device == MOUSE,
+        "a place gave {:x?}",
+        shape(&moved)
+    );
+    let (ax, ay) = pointer::unpack_abs(moved[0].value);
+    check!(
+        (pixel(ax, width), pixel(ay, height)) == (x, y),
+        "({x}, {y}) reads back as ({}, {})",
+        pixel(ax, width),
+        pixel(ay, height)
+    );
+    check!(
+        shape(&still) == shape(&moved),
+        "the same pixel again gave {:x?}",
+        shape(&still)
+    );
+    check!(
+        shape(&inset) == shape(&moved),
+        "an inset screen's pixel gave {:x?}",
+        shape(&inset)
+    );
+    check!(
+        clamped.len() == 1 && pointer::unpack_abs(clamped[0].value) == (0xFFFF, 0),
+        "a pixel past the screen gave {:x?}",
+        shape(&clamped)
+    );
+    check!(
+        (state.x, state.y) == (width - 1, 0),
+        "the pointer is at ({}, {})",
+        state.x,
+        state.y
+    );
+    Ok(())
+}
+
+/// Place the pointer as the page's ring does: in interrupt context, where
+/// `mouse::place` takes the locks the IRQ12 handler takes.
+fn place(x: i32, y: i32) {
+    crate::arch::irq::without(|| mouse::place(x, y));
+}
+
+/// What `inputd` makes of an `ABS_MOTION` coordinate
+/// (`inputmap::pointer::scale`).
+fn pixel(at: u16, pixels: i32) -> i32 {
+    (i64::from(at) * i64::from(pixels - 1) / 0xFFFF) as i32
+}
+
+/// Every pixel of every screen size up to 4096 survives the normalisation
+/// both ways.
+pub fn place_round_trips_every_pixel() -> Result<(), String> {
+    for pixels in (2..=4096).step_by(7).chain([1, 2, 3, 768, 1024, 4096]) {
+        for at in 0..pixels {
+            let back = pixel(crate::input::mouse_tap::normal(at, pixels), pixels.max(2));
+            check!(
+                back == at.min(pixels.max(2) - 1),
+                "pixel {at} of {pixels} reads back as {back}"
+            );
+        }
+    }
     Ok(())
 }
 

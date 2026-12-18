@@ -76,7 +76,7 @@ fn plan_all(segments: &[(u64, usize)], max_bytes: usize) -> Result<usize, String
 /// list whose pieces outnumber one request's descriptors.
 pub fn pieces_follow_the_rules() -> Result<(), String> {
     let aligned: Vec<(u64, usize)> = (0..128u64)
-        .map(|i| (0x10_0000 + i * PAGE_SIZE * 3, 4096))
+        .map(|i| (0x10_0000 + i * PAGE_SIZE * 3, PAGE_SIZE as usize))
         .collect();
     check!(
         plan_all(&aligned, 256 * 1024)? == 2,

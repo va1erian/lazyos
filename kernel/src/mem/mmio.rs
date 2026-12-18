@@ -80,25 +80,12 @@ pub fn unmap_mmio(space: AddressSpace, va: u64, phys: u64, pages: u64) -> u64 {
     cleared
 }
 
-/// One past the highest physical address this CPU can address (`MAXPHYADDR`
-/// from CPUID leaf 0x8000_0008, 36 bits when the leaf is missing). A 64-bit
-/// BAR is hostile input: a base above this would set reserved page-table bits
-/// (and above 52 bits `PhysAddr::new` panics), so `map_bar` refuses it.
-pub fn phys_limit() -> u64 {
-    let bits = if core::arch::x86_64::__cpuid(0x8000_0000).eax >= 0x8000_0008 {
-        core::arch::x86_64::__cpuid(0x8000_0008).eax & 0xFF
-    } else {
-        36
-    };
-    1u64 << bits.clamp(32, 52)
-}
-
 /// Whether every byte of physical `[phys, phys + len)` is reachable through
 /// the kernel's physical-memory mapping. Firmware tables can name any
 /// address; this is the check before reading one (the bootloader maps the
 /// memory map's extent and at least the first 4 GiB, nothing beyond).
 pub fn phys_mapped(phys: u64, len: u64) -> bool {
-    let offset = super::physical_offset().as_u64();
+    let offset = super::physical_offset();
     let Some(last) = phys.checked_add(len.max(1) - 1) else {
         return false;
     };
@@ -127,7 +114,7 @@ pub fn phys_mapped(phys: u64, len: u64) -> bool {
 /// this applies everywhere. Returns false, changing nothing, when `phys` is
 /// not mapped or its page (up to 2 MiB) also covers usable RAM.
 pub fn uncache_phys_map(phys: u64) -> bool {
-    let va = super::physical_offset().as_u64().wrapping_add(phys);
+    let va = super::physical_offset().wrapping_add(phys);
     let Some(size) = backend::kernel_span(va) else {
         return false;
     };
@@ -182,7 +169,7 @@ fn map_kernel_with(phys: u64, len: u64, writable: bool) -> Result<u64, &'static 
         return Err("unaligned device window");
     }
     let end = phys.checked_add(len).ok_or("device window wraps")?;
-    if end > phys_limit() {
+    if end > crate::arch::cpu::phys_limit() {
         return Err("device window beyond the physical address width");
     }
     if overlaps_ram(phys, end) {

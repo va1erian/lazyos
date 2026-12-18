@@ -178,3 +178,40 @@ pub fn uncache_kernel(va: u64) -> Option<u64> {
     unsafe { slot.write_volatile(slot.read_volatile() | PCD | PWT) };
     Some(size)
 }
+
+/// The physical address behind the kernel virtual address `va` in the
+/// active table (a DMA buffer's, for a device), or `None` where nothing maps
+/// it. The bootloader maps the kernel and the physical-memory window at
+/// unrelated dynamic offsets, so subtracting one from the other is not
+/// enough. `va` must be canonical (the walk asserts it, as it always has).
+pub fn kernel_phys(va: u64) -> Option<PhysAddr> {
+    const PRESENT: u64 = 1 << 0;
+    const HUGE: u64 = 1 << 7;
+    const ADDR: u64 = 0x000F_FFFF_FFFF_F000;
+
+    let virt = x86_64::VirtAddr::new(va);
+    let mut table = super::active_root().as_u64();
+    for shift in [39u64, 30, 21, 12] {
+        let pointer = crate::mem::phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize)
+            .cast::<u64>();
+        // Safety: `table` is a live page-table frame reachable through the
+        // physical-memory mapping.
+        let entry = unsafe {
+            pointer
+                .add(((virt.as_u64() >> shift) & 0x1FF) as usize)
+                .read_volatile()
+        };
+        if entry & PRESENT == 0 {
+            return None;
+        }
+        // A 1 GiB (PDPTE) or 2 MiB (PDE) huge mapping covers the range whole.
+        if (shift == 30 || shift == 21) && entry & HUGE != 0 {
+            let size = 1u64 << shift;
+            return Some(PhysAddr::new((entry & ADDR) | (virt.as_u64() & (size - 1))));
+        }
+        table = entry & ADDR;
+    }
+    Some(PhysAddr::new(
+        table | crate::mem::layout::page_offset(virt.as_u64()),
+    ))
+}

@@ -26,6 +26,15 @@ cpu x86_64 number rax
 cpu x86_64 args rdi rsi rdx r10 r8 r9
 cpu x86_64 result rax
 cpu x86_64 clobbers rcx r11
+# wasm32 (stage WA2b): a call of the program's one import, `lazyos.syscall`,
+# which the kernel instance on the task's Worker exports as `syscall`. Its
+# "registers" are the call's `i64` parameters, in order, and its return
+# value; a call clobbers nothing.
+cpu wasm32 trap call lazyos.syscall
+cpu wasm32 number param0
+cpu wasm32 args param1 param2 param3 param4 param5 param6
+cpu wasm32 result return
+cpu wasm32 clobbers none
 device 0 LIST since 1
 device 1 CLAIM since 1
 device 2 MAP_BAR since 1

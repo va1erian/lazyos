@@ -82,6 +82,70 @@ is not compiled. Test-only hooks live behind `cfg(lazyos_tests)`; add new tests
 under `kernel/src/tests/` (`mem_suite` is where allocator-specific tests go). CI
 is `.github/workflows/kernel-tests.yml`; see `tools/test/README.md`.
 
+A test of the x86-64 mechanism itself (a PTE bit, an exception vector, an
+`asm!` probe) goes under `kernel/src/tests/x86_64/` and keeps its place in
+its suite's table behind `#[cfg(target_arch = "x86_64")]`; a neutral case
+counts in `mem::PAGE_SIZE` and reaches the CPU through the `arch` seams.
+A neutral case checks a mapping with `leaf_at`/`frame_of` (the `Leaf` the
+seam reports), never an entry's bits, and hands a syscall real user memory
+(`tests::UserBuf`) rather than a kernel buffer: a case that passes a kernel
+buffer relies on the trusted-pointer mode, which exists only where kernel
+and user memory are one address space, and the run reports it as
+`TEST:<name>:INFO:trusted=<n>` (543 cases that WebAssembly also runs do
+today, and one x86-64 case; the contract suites none). Such a case must be
+listed as `trusted` in `kernel/src/tests/wasm_skip.txt` (`tools/test/run.py
+--wasm-skips`, which CI's default leg passes, fails otherwise); a case that reads or writes its scratch user pages does it with
+`tests::{poke, peek}`, through `user_ptr`, never a raw pointer.
+
+## The suite on WebAssembly
+
+wasm32 builds the WebAssembly backend (`kernel/src/arch/wasm/`,
+`kernel/src/platform/web/`, stage WA1b): one CPU, no aliased mappings,
+a host thread per task. Its suite runs in Node (22 or newer), no emulator:
+
+```bash
+python tools/wasm/run.py                 # build the LAZYOS_TESTS kernel for wasm32 and run it
+python tools/wasm/run.py --filter mem_   # only the cases whose name contains mem_
+python tools/wasm/run.py --no-build      # run the kernel built last
+python tools/wasm/run.py --node <path>   # a node not on PATH
+```
+
+It takes well under a minute and writes `target/wasm/suite.log`. A case
+that stops the kernel (a trap, a panic, a switch to another task) fails,
+and a fresh Worker resumes at the next case. A case the backend cannot run
+yet is listed in `kernel/src/tests/wasm_skip.txt` as `<name> <reason>
+<why>` and prints `TEST:<name>:SKIP:<reason>`; the runner prints the
+counts per reason and fails on any FAIL, on a stop between cases, on a
+case announced with no result, on a run with no `TEST:SUMMARY`, or on a
+non-`trusted` line naming no case (an unfiltered x86-64 run with
+`--wasm-skips` fails on a `trusted` line naming none).
+Today 700 cases pass and 1133 are skipped: 543 `trusted`, 359 `fork`,
+75 `threads`, 65 `linux-abi`, 60 `program`, and 31 more (PC hardware,
+a disk, the native ABI, x86-64's page-table and heap accounting). A neutral change that breaks a passing case there
+fails `.github/workflows/wasm.yml`. `LAZYOS_ARCH=wasm32` (and
+`run_demo.py --arch wasm32`) builds no image yet: booting userspace is
+WA2.
+
+## The neutral kernel on other CPUs
+
+Every other target but x86-64 builds the `null` backend
+(`kernel/src/arch/null/`, `kernel/src/platform/null/`): every seam, nothing
+behind it. A change to neutral kernel code must still type-check on aarch64
+and wasm32:
+
+```bash
+python tools/arch/check_targets.py   # kernel (default, smp, tests) and lazyos-sys for aarch64 and wasm32
+python tools/arch/check_leaks.py --ratchet --summary   # any x86-64 leak outside the backends fails
+```
+
+The first needs only the `rust-src` component (`-Zbuild-std`) and writes to
+`target/archcheck`. A new seam is added to every backend and to
+`tools/arch/facade.py`; an x86 item a neutral file needs means a seam is
+missing, not a `cfg`. The `tests` build (`LAZYOS_TESTS=1`) fails on errors
+only; a test hook the suite needs from a backend goes in the null and
+WebAssembly backends too, under `cfg(lazyos_tests)`. `--casts` prints how many 64-bit to `usize`
+casts the neutral kernel still has on wasm32 (294 after WA1a). Details: [`../architecture/portability.md`](../architecture/portability.md).
+
 ## ext2 library
 
 The ext2 driver is `libs/ext2fs` (`no_std` + `alloc`, depends only on `spin`), shared by

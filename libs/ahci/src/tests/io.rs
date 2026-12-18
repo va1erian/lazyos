@@ -220,7 +220,7 @@ fn a_hung_command_times_out_and_the_port_is_stopped() {
         &model,
         Op::Read,
         0,
-        &[(buffer.virt, 4096)],
+        &[(buffer.virt, PAGE)],
         &|virt| buffer.translate(virt),
         &mut *wait,
     );
@@ -245,7 +245,7 @@ fn a_port_that_cannot_be_stopped_is_dma_unsafe_and_detached_at_once() {
         &model,
         Op::Read,
         0,
-        &[(buffer.virt, 4096)],
+        &[(buffer.virt, PAGE)],
         &|virt| buffer.translate(virt),
         &mut *wait,
     );
@@ -374,7 +374,7 @@ fn a_second_port_does_not_disturb_the_first() {
         &model,
         Op::Write,
         5,
-        &[(buffer.virt, 4096)],
+        &[(buffer.virt, PAGE)],
         &|v| buffer.translate(v),
         &mut *wait,
     )

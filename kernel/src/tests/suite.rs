@@ -35,12 +35,14 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     linux_suite::CASES,
     linux_suite::mmap_reserve::CASES,
     linux_compat_suite::CASES,
+    linux_compat_suite::EXECMEM_CASES,
     loader_suite::CASES,
     loader_suite::dynamic::CASES,
     sched_suite::CASES,
     guard_suite::CASES,
     runq_suite::CASES,
     preempt_wake_suite::CASES,
+    preempt_wake_suite::SWITCH_CASES,
     relax_suite::CASES,
     poll_keys_suite::CASES,
     pty_echo_suite::CASES,
@@ -52,7 +54,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     #[cfg(target_arch = "x86_64")]
     x86::gs_suite::CASES,
     itimer_suite::CASES,
-    fault_suite::CASES,
+    #[cfg(target_arch = "x86_64")]
+    x86::fault_suite::CASES,
     fault_resident_suite::CASES,
     ipc_suite::CASES,
     ipc_channel_suite::CASES,
@@ -174,4 +177,39 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     #[cfg(target_arch = "x86_64")]
     x86::timer_suite::CASES,
     hardening_suite::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_program::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_program_soak::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_program_memory::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_wasi::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_wasi_files::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_wasi_paths::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_shared::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_preempt::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_page::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_wake::CASES,
 ];
+
+/// One turn of a loop that waits, interrupts on, for an interrupt (the
+/// tick) to change something. A CPU takes it in the middle of the spin; a
+/// WebAssembly Worker cannot be interrupted, so there the turn sleeps until
+/// the tick is due and takes it (`arch::wasm::irq::halt`). With interrupts
+/// off it only spins, as a CPU's would.
+#[inline(always)]
+pub(crate) fn spin_for_interrupt() {
+    #[cfg(target_arch = "wasm32")]
+    if crate::arch::irq::enabled() {
+        crate::arch::irq::halt();
+        return;
+    }
+    core::hint::spin_loop();
+}

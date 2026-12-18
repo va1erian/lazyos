@@ -10,7 +10,8 @@ fn attach_validates_everything() {
     }
     assert!(bed.engine.attached().is_none());
     // A buffer of the wrong size is refused; build one by hand.
-    let mut mem = framering::fuzz::Mem::with_len(framering::ring_bytes(16) * 2 + 4096);
+    let mut mem =
+        framering::fuzz::Mem::with_len(framering::ring_bytes(16) * 2 + crate::queues::PAGE);
     let base = mem.base();
     // SAFETY: inside `mem`.
     unsafe {

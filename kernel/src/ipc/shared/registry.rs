@@ -1,5 +1,6 @@
 //! The buffer registry and the helpers that account, map and free buffers.
 
+use super::copies::Copies;
 use super::*;
 use crate::mem::AddressSpace;
 use crate::mem::PAGE_SIZE;
@@ -56,12 +57,16 @@ pub(super) struct Registry {
     pub(super) buffers: Vec<Buffer>,
     pub(super) uses: Vec<Use>,
     pub(super) handoffs: u64,
+    /// The mappings that are copies (`copies`), where frames cannot be
+    /// mapped twice; empty elsewhere.
+    pub(super) copies: Copies,
 }
 
 pub(super) static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
     buffers: Vec::new(),
     uses: Vec::new(),
     handoffs: 0,
+    copies: Copies::new(),
 });
 /// Buffer ids start at 1 so no handle ever carries object id 0.
 pub(super) static NEXT_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
@@ -133,7 +138,17 @@ pub(super) fn discard_range(table: AddressSpace, va: u64, mapped_end: u64, pages
 }
 
 /// Unmap every page of `mapping`; each 4 KiB leaf loses its frame reference.
-pub(super) fn unmap_mapping(mapping: &Mapping, size: u64) {
+/// A copy (`copies`) is only forgotten.
+pub(super) fn unmap_mapping(
+    copies: &mut Copies,
+    mapping: &Mapping,
+    size: u64,
+    frames: &[PhysAddr],
+) {
+    // A copy maps no frame: its range becomes a spare of its memory.
+    if !mem::ALIASED_MAPPINGS && copies.release(mapping.table, mapping.va, frames) {
+        return;
+    }
     discard_range(
         AddressSpace::from_raw(mapping.table),
         mapping.va,
@@ -143,10 +158,10 @@ pub(super) fn unmap_mapping(mapping: &Mapping, size: u64) {
 }
 
 /// Drop the calling task's mapping for `buffer`, if it has one.
-pub(super) fn unmap_slot(buffer: &mut Buffer, slot: usize) {
+pub(super) fn unmap_slot(copies: &mut Copies, buffer: &mut Buffer, slot: usize) {
     if let Some(index) = buffer.mappings.iter().position(|m| m.slot == slot) {
         let mapping = buffer.mappings.remove(index);
-        unmap_mapping(&mapping, buffer.size);
+        unmap_mapping(copies, &mapping, buffer.size, &buffer.frames);
     }
 }
 
@@ -188,7 +203,7 @@ pub(super) fn destroy_buffer(
 ) {
     let buffer = registry.buffers.remove(index);
     for mapping in &buffer.mappings {
-        unmap_mapping(mapping, buffer.size);
+        unmap_mapping(&mut registry.copies, mapping, buffer.size, &buffer.frames);
     }
     if with_refs {
         for _ in 0..buffer.refs {

@@ -40,19 +40,19 @@ pub fn dma_layout_and_zeroing() -> Result<(), String> {
         "bus {bus:#x} != first frame {:#x}",
         frames[0]
     );
-    check!(bus & 0xfff == 0, "bus {bus:#x} is not page aligned");
+    check!(bus % PAGE_SIZE == 0, "bus {bus:#x} is not page aligned");
     check!(bus + len <= (1u64 << 32), "run crosses 4 GiB");
     for (index, frame) in frames.iter().enumerate() {
-        check!(frame & 0xfff == 0, "frame {index} misaligned");
+        check!(frame % PAGE_SIZE == 0, "frame {index} misaligned");
         if index > 0 {
             check!(
-                *frame == frames[index - 1] + 4096,
+                *frame == frames[index - 1] + PAGE_SIZE,
                 "frames {index} and {} are not contiguous",
                 index - 1
             );
         }
         let ptr = mem::phys_view(PhysAddr::new(*frame), crate::mem::PAGE_SIZE as usize);
-        for offset in (0..4096).step_by(97) {
+        for offset in (0..PAGE_SIZE as usize).step_by(97) {
             // Safety: a freshly allocated pool frame is mapped readable.
             let byte = unsafe { ptr.add(offset).read_volatile() };
             check!(
@@ -96,12 +96,12 @@ pub fn dma_alignment() -> Result<(), String> {
     for align in [1u64, 4, 16, 64] {
         let phys = mem::dma_alloc(3, align).ok_or("dma_alloc failed")?;
         check!(
-            phys.as_u64() % (align * 4096) == 0,
+            phys.as_u64() % (align * PAGE_SIZE) == 0,
             "alignment {align}: {:#x}",
             phys.as_u64()
         );
         for page in 0..3u64 {
-            mem::free_frame(PhysAddr::new(phys.as_u64() + page * 4096));
+            mem::free_frame(PhysAddr::new(phys.as_u64() + page * PAGE_SIZE));
         }
     }
     check!(
@@ -207,14 +207,14 @@ pub fn dma_copy_out_failure_undoes_everything() -> Result<(), String> {
     let ro = crate::ipc::shared::create(4096).map_err(|error| error.message().to_string())?;
     let va = crate::ipc::shared::map(ro).map_err(|error| error.message().to_string())?;
     check!(
-        crate::mem::protect_range(crate::mem::active_space(), va, va + 4096, Prot::READ),
+        crate::mem::protect_range(crate::mem::active_space(), va, va + PAGE_SIZE, Prot::READ),
         "the buffer page could not be made read-only"
     );
     let handles_mid = handles::count_for_task(slot);
     let strict = Strict::on();
     crate::mem::dma::order::reset();
     expect_errno(
-        sys(OP_DMA_ALLOC, handle, 4096, 0, va),
+        sys(OP_DMA_ALLOC, handle, PAGE_SIZE, 0, va),
         EFAULT,
         "read-only bus-address pointer",
     )?;
@@ -312,9 +312,12 @@ pub fn dma_quota() -> Result<(), String> {
     let dev = add_device(Spec::nic(None))?;
     let (_slot, handle) = driver_with(dev)?;
     let mut bus = 0u64;
-    let first = expect_ok(dma_alloc(handle, 4096, 0, &mut bus), "one page")?;
-    check!(usage(Resource::DmaMemory) == 4096, "usage after one page");
-    let second = expect_ok(dma_alloc(handle, 2 * 4096, 0, &mut bus), "two pages")?;
+    let first = expect_ok(dma_alloc(handle, PAGE_SIZE, 0, &mut bus), "one page")?;
+    check!(
+        usage(Resource::DmaMemory) == PAGE_SIZE,
+        "usage after one page"
+    );
+    let second = expect_ok(dma_alloc(handle, 2 * PAGE_SIZE, 0, &mut bus), "two pages")?;
     check!(
         usage(Resource::DmaMemory) == 3 * 4096,
         "usage {} != 3 pages",

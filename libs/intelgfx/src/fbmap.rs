@@ -1,6 +1,6 @@
 //! Where a framebuffer's pages are, from its GGTT entries (read-only, like the rest of `adopt`).
 
-use crate::adopt::{GGTT_ENTRIES, GGTT_OFFSET, MAX_FB_PAGES};
+use crate::adopt::{GGTT_ENTRIES, GGTT_OFFSET, GTT_SHIFT, GTT_UNIT, MAX_FB_PAGES};
 use crate::mmio::Mmio;
 
 /// Where a framebuffer's pages are, from its GGTT entries.
@@ -24,8 +24,10 @@ pub struct FbMap {
 /// decoded). Entries are read as two dwords; a surface outside the table
 /// reads nothing.
 pub fn read_fb_map(mmio: &mut impl Mmio, surf: u32, bytes: u64) -> FbMap {
-    let first_entry = surf >> 12;
-    let pages = bytes.div_ceil(4096).min(u64::from(MAX_FB_PAGES)) as u32;
+    let first_entry = surf >> GTT_SHIFT;
+    let pages = bytes
+        .div_ceil(u64::from(GTT_UNIT))
+        .min(u64::from(MAX_FB_PAGES)) as u32;
     let mut map = FbMap {
         pages,
         contiguous: pages > 0,
@@ -48,7 +50,7 @@ pub fn read_fb_map(mmio: &mut impl Mmio, surf: u32, bytes: u64) -> FbMap {
         let phys = entry & 0x7F_FFFF_F000;
         if map.present == 0 {
             map.first = phys;
-        } else if phys != previous + 4096 {
+        } else if phys != previous + u64::from(GTT_UNIT) {
             map.contiguous = false;
         }
         map.present += 1;

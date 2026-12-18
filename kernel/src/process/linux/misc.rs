@@ -42,7 +42,9 @@ pub(super) fn sys_ioctl(fd: u64, request: u64, arg: u64) -> u64 {
                 task::FdKind::Closed => return err(EBADF),
                 task::FdKind::File => task::fd_size(fd as usize)
                     .zip(task::fd_offset(fd as usize))
-                    .map_or(0, |(size, offset)| (size as usize).saturating_sub(offset)),
+                    .map_or(0, |(size, offset)| {
+                        usize::try_from(size.saturating_sub(offset)).unwrap_or(usize::MAX)
+                    }),
                 _ => match task::fd_stream_queued(fd as usize) {
                     Some(queued) => queued,
                     None => return err(ENOTTY),

@@ -45,10 +45,13 @@ fn c(text: &str) -> Vec<u8> {
 }
 
 /// `chmod(path, mode)` through the native gate, as the current task: `0` or
-/// `-errno`.
+/// `-errno`. The path is in user memory (`tests::UserBuf`), as a program's
+/// is; `i64::MIN` if no user buffer could be made.
 fn chmod(path: &str, mode: u64) -> i64 {
-    let path = c(path);
-    process::dispatch_for_test(SYS_CHMOD, path.as_ptr() as u64, mode, 0) as i64
+    let Ok(path) = crate::tests::UserBuf::with(&c(path)) else {
+        return i64::MIN;
+    };
+    process::dispatch_for_test(SYS_CHMOD, path.addr(), mode, 0) as i64
 }
 
 /// The permission bits of `path` as root sees them.

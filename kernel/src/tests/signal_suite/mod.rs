@@ -51,28 +51,43 @@ pub(super) use suspend::*;
 pub(super) use sweep_space::*;
 pub(super) use wait_interrupt::*;
 // The FP image cases are the backend's (`tests/x86_64`), run here in order.
+#[cfg(target_arch = "x86_64")]
 pub(super) use super::x86::signal_flags::*;
+#[cfg(target_arch = "x86_64")]
 pub(super) use super::x86::signal_fpstate::*;
+#[cfg(target_arch = "x86_64")]
 pub(super) use super::x86::signal_frame::sweep_fpstate_follows_task;
+#[cfg(target_arch = "x86_64")]
 pub(super) use super::x86::signal_xstate::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_fpstate_roundtrip", fpstate_frame_roundtrip),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_fpstate_null_resets", fpstate_null_resets),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_fpstate_forged", fpstate_forged_images),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_signal_fpstate_other_slot",
         fpstate_other_slot_uses_saved_area,
     ),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_fpstate_soak", fpstate_soak),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_xstate_frame_layout", xstate_frame_layout),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_signal_xstate_roundtrip_edit",
         xstate_roundtrip_and_edit,
     ),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_xstate_forged_areas", xstate_forged_areas),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_xstate_fxsave_frame", xstate_fxsave_frame),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_xstate_soak", xstate_soak),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_signal_fpstate_sweep_follows_task",
         sweep_fpstate_follows_task,
@@ -136,10 +151,12 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "task_signal_sigreturn_frame_is_sanitised",
         sigreturn_frame_is_sanitised,
     ),
+    #[cfg(target_arch = "x86_64")]
     (
         "task_signal_sigreturn_flags_are_sanitised",
         sigreturn_flags_are_sanitised,
     ),
+    #[cfg(target_arch = "x86_64")]
     ("task_signal_sanitize_flags_soak", sanitize_flags_soak),
     (
         "task_signal_frame_arithmetic_is_checked",

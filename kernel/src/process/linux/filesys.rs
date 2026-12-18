@@ -112,16 +112,18 @@ fn truncate_snapshot(fd: u64, length: u64) -> u64 {
     let (Some(path), true) = (meta.path, meta.writable) else {
         return err(EINVAL);
     };
-    let Ok(length) = usize::try_from(length) else {
+    // The snapshot is in kernel memory: a length no `usize` holds cannot be
+    // mirrored there.
+    let Ok(size) = usize::try_from(length) else {
         return err(EINVAL);
     };
     // Reserve first: once the file is cut, mirroring must not fail.
     if !task::prepare_fd_write(fd as usize, length, 0) {
         return err(ENOMEM);
     }
-    match crate::fs::abi_truncate(Id::current(), &path, length as u64) {
+    match crate::fs::abi_truncate(Id::current(), &path, length) {
         Ok(()) => {
-            task::fd_set_len(fd as usize, length);
+            task::fd_set_len(fd as usize, size);
             0
         }
         Err(error) => fs_err(error),

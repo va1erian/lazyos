@@ -2,7 +2,7 @@
 //! Linux's state: 2560x1440 at 70 Hz on DDI B, pipe A) and against
 //! hostile register values.
 
-use crate::adopt::{self, Display, GGTT_OFFSET};
+use crate::adopt::{self, Display, GGTT_OFFSET, GTT_SHIFT, GTT_UNIT};
 use crate::mmio::FakeMmio;
 use crate::regs::{plane_ctl, DdiMode};
 use alloc::vec::Vec;
@@ -116,7 +116,7 @@ fn a_framebuffer_in_the_ggtt_is_mapped_page_by_page() {
     let surf = 0x0110_0000u32;
     // 3 pages at stolen memory 0xBE000000, contiguous, present.
     for i in 0..3u64 {
-        let at = GGTT_OFFSET + (surf >> 12) * 8 + i as u32 * 8;
+        let at = GGTT_OFFSET + (surf >> GTT_SHIFT) * 8 + i as u32 * 8;
         mmio.regs.insert(at, (0xBE00_0000u64 + i * 4096) as u32 | 3);
     }
     let map = adopt::read_fb_map(&mut mmio, surf, 3 * 4096);
@@ -125,13 +125,14 @@ fn a_framebuffer_in_the_ggtt_is_mapped_page_by_page() {
     assert!(map.contiguous);
 
     // A hole in the middle: not contiguous, and counted as missing.
-    mmio.regs.remove(&(GGTT_OFFSET + (surf >> 12) * 8 + 8));
+    mmio.regs
+        .remove(&(GGTT_OFFSET + (surf >> GTT_SHIFT) * 8 + 8));
     let map = adopt::read_fb_map(&mut mmio, surf, 3 * 4096);
     assert_eq!(map.present, 2);
     assert!(!map.contiguous);
 
     // An entry above 4 GiB keeps its high dword (bits 38:12).
-    let at = GGTT_OFFSET + (surf >> 12) * 8;
+    let at = GGTT_OFFSET + (surf >> GTT_SHIFT) * 8;
     mmio.regs.insert(at, 0x0000_1003);
     mmio.regs.insert(at + 4, 0x7);
     let map = adopt::read_fb_map(&mut mmio, surf, 4096);
@@ -142,7 +143,7 @@ fn a_framebuffer_in_the_ggtt_is_mapped_page_by_page() {
 fn hostile_values_do_not_panic_or_overrun() {
     // Out of the table: nothing is read.
     let mut mmio = FakeMmio::default();
-    let map = adopt::read_fb_map(&mut mmio, !0xFFF, 1 << 40);
+    let map = adopt::read_fb_map(&mut mmio, !(GTT_UNIT - 1), 1 << 40);
     assert!(!map.contiguous && mmio.log.is_empty());
     let map = adopt::read_fb_map(&mut mmio, 0, 0);
     assert!(!map.contiguous && mmio.log.is_empty());

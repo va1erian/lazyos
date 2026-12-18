@@ -4,6 +4,9 @@ use alloc::vec::Vec;
 
 use super::*;
 
+/// A buffer's start in its object: any value round-trips.
+const START: u64 = 4096;
+
 /// A parcel of every field kind: two object fields, `events` (a channel at
 /// index 0) and `pixels` (a buffer at index 1), in that declared order.
 fn sample_parcel() -> Parcel {
@@ -36,7 +39,7 @@ fn sample_parcel() -> Parcel {
         16,
         &Buffer {
             handle: 7,
-            offset: 4096,
+            offset: START,
             len: 8192,
         },
         &mut objects,
@@ -164,7 +167,7 @@ fn every_kind_decodes() {
                     buffer,
                     Buffer {
                         handle: 4,
-                        offset: 4096,
+                        offset: START,
                         len: 8192
                     }
                 );
@@ -255,7 +258,7 @@ fn a_buffer_range_is_checked_against_the_mapped_size() {
     assert!(!Buffer::whole(1, 4097).fits(4096));
     assert!(Buffer {
         handle: 1,
-        offset: 4096,
+        offset: START,
         len: 0
     }
     .fits(4096));

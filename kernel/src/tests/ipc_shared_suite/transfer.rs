@@ -73,7 +73,7 @@ pub fn buffer_handle_transfer_rights() -> Result<(), String> {
     // The receiver owns a mapping of the very same frames.
     let receiver_va = shared::map(buffer_handle).map_err(buffer_reason)?;
     check!(
-        raw_entry(mem::active_space(), receiver_va).is_some(),
+        leaf_at(mem::active_space(), receiver_va).is_some(),
         "the receiver's mapping is missing"
     );
 
@@ -174,11 +174,11 @@ pub fn buffer_zero_copy_handoff() -> Result<(), String> {
     let mut creator_frames = Vec::new();
     for page in 0..2u64 {
         creator_frames.push(
-            frame_of(mem::active_space(), creator_va + page * 4096)
+            frame_of(mem::active_space(), creator_va + page * PAGE_SIZE)
                 .map_err(|error| format!("creator page {page}: {error}"))?,
         );
         for offset in 0..4096usize {
-            let at = creator_va + page * 4096 + offset as u64;
+            let at = creator_va + page * PAGE_SIZE + offset as u64;
             // Safety: the buffer is mapped read/write.
             unsafe { (at as *mut u8).write_volatile(pattern_byte(page as u8, offset)) };
         }
@@ -204,14 +204,14 @@ pub fn buffer_zero_copy_handoff() -> Result<(), String> {
     // The creator's mapping is gone, so its virtual range may be recycled
     // for the receiver; what matters is the frames.
     for (page, expected) in creator_frames.iter().enumerate() {
-        let actual = frame_of(mem::active_space(), receiver_va + page as u64 * 4096)
+        let actual = frame_of(mem::active_space(), receiver_va + page as u64 * PAGE_SIZE)
             .map_err(|error| format!("receiver page {page}: {error}"))?;
         check!(
             actual == *expected,
             "page {page} was copied: creator {expected:#x}, receiver {actual:#x}"
         );
         for offset in (0..4096usize).step_by(53) {
-            let at = receiver_va + page as u64 * 4096 + offset as u64;
+            let at = receiver_va + page as u64 * PAGE_SIZE + offset as u64;
             // Safety: the receiver's mapping is readable.
             let got = unsafe { (at as *const u8).read_volatile() };
             check!(

@@ -37,7 +37,6 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ahci::{Hba, Op, Platform, Port, PortPages, Skip, MAX_SLOTS};
 use alloc::vec::Vec;
-use x86_64::VirtAddr;
 
 use super::dma::{gather, scatter, Page};
 use super::iowait::{self, Expect};
@@ -334,7 +333,7 @@ fn spans(bufs: impl Iterator<Item = (*const u8, usize)>) -> Result<Vec<(u64, usi
 }
 
 fn translate(virt: u64) -> Option<u64> {
-    super::virt_to_phys(VirtAddr::new(virt)).map(|phys| phys.as_u64())
+    super::virt_to_phys(virt).map(|phys| phys.as_u64())
 }
 
 impl AhciDisk {

@@ -176,6 +176,7 @@ pub(crate) fn kernel_main(handoff: platform::handoff::Handoff) -> ! {
     // The logical screen: possibly a mode `display.mode` switched to.
     let screen = display::logical();
     input::mouse::set_bounds(screen.width as i32, screen.height as i32);
+    input::mouse::set_origin(screen.x as i32, screen.y as i32);
 
     // Register the kernel (multiplexer) task and spawn the demo programs, the
     // injected Linux fixture, or a BusyBox shell.
