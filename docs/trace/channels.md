@@ -55,7 +55,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `KEYD` | `Keyd` | `keyd` | user | tools/keyd | programs |
 | `LABEL` | `Label` | `label` | kernel, kernel suite, other | sessions, tools/devtool, tools/docs, tools/fuse, tools/input, tools/lazysky, tools/lazyweb, tools/mail, tools/nes, tools/playground, tools/storage, tools/webd, tools/webkit, tools/wifi | programs |
 | `LOCK` | `Lock` | `lock` | kernel, kernel suite | tools/lazyweb | programs |
-| `LOGD` | `Logd` | `logd` | user | tools/services, tools/shutdown | programs |
+| `LOGD` | `Logd` | `logd` | user | tools/services, tools/shutdown, tools/wasm | programs |
 | `LOGIN` | `Login` | `login` | user, xui-app | sessions, tools/accounts, tools/boot, tools/lazysky, tools/ntp, tools/storage, tools/tray, tools/wifi | programs |
 | `LRIDE` | `Lride` | `lride` | lazyrad-os, xui-app | sessions | programs |
 | `LRPLAY` | `Lrplay` | `lrplay` | lazyrad-os, xui-app | sessions, tools/lazyrad, tools/rhai | programs |
