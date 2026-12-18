@@ -46,4 +46,7 @@ pub mod task_snapshot;
 pub mod wifi;
 
 mod heap;
+/// Bytes this program's heap took from the kernel (`heap::taken`). Only
+/// for a single-threaded program: the allocator is single-threaded, and a
+/// read while another thread allocates races the count.
 pub use heap::taken as heap_taken;

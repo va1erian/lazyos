@@ -338,11 +338,13 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
 /// clamps a pixel past the screen.
 pub fn place_publishes_absolute() -> Result<(), String> {
     // Framebuffer pixels are the bounds' own (origin 0) but where the case
-    // sets an inset; the boot's origin and the pointer (where it is, and
-    // whether a move waits for the kernel mux) are put back on every path.
+    // sets an inset; the boot's origin, the pointer (where it is, and
+    // whether a move waits for the kernel mux) and the bus (its consumer
+    // and queue) are put back on every path, a failed drain's too.
     let saved = mouse::state();
     mouse::set_origin(0, 0);
     let result = place_at_origin();
+    bus::reset();
     let logical = crate::display::logical();
     mouse::set_origin(logical.x as i32, logical.y as i32);
     mouse::restore_state_for_test(saved);
@@ -367,7 +369,6 @@ fn place_at_origin() -> Result<(), String> {
     mouse::set_origin(10, 20);
     place(x + 10, y + 20);
     let inset = drain_all(owner, 16)?;
-    bus::reset();
     check!(
         moved.len() == 1 && moved[0].kind == kind::ABS_MOTION && moved[0].device == MOUSE,
         "a place gave {:x?}",
@@ -410,10 +411,9 @@ fn place(x: i32, y: i32) {
     crate::arch::irq::without(|| mouse::place(x, y));
 }
 
-/// What `inputd` makes of an `ABS_MOTION` coordinate
-/// (`inputmap::pointer::scale`).
+/// What `inputd` makes of an `ABS_MOTION` coordinate: its own function.
 fn pixel(at: u16, pixels: i32) -> i32 {
-    (i64::from(at) * i64::from(pixels - 1) / 0xFFFF) as i32
+    inputmap::pointer::scale(at, pixels)
 }
 
 /// Every pixel of every screen size up to 4096 survives the normalisation

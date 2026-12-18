@@ -87,6 +87,9 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     if let Some(space) = program {
         crate::ipc::shared::sync_out(home, space);
     }
+    // From `run` until `park` returns, another Worker holds the CPU: this
+    // one touches nothing of the kernel's but atomics (the rule the timer's
+    // Worker keeps too, `preempt`).
     run(target, next);
     park(me, mine, generation);
     HOME.store(home, Ordering::Relaxed);

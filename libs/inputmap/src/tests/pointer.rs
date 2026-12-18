@@ -3,7 +3,23 @@
 
 use alloc::vec::Vec;
 
-use crate::pointer::{buttons, raw, Pointer, PointerOut, RawPointer};
+use crate::pointer::{buttons, normal, raw, scale, Pointer, PointerOut, RawPointer};
+
+#[test]
+fn normal_and_scale_round_trip_every_pixel() {
+    for pixels in (2..=4096).step_by(7).chain([2, 3, 768, 1024, 4096]) {
+        for at in 0..pixels {
+            assert_eq!(
+                scale(normal(at, pixels), pixels),
+                at,
+                "pixel {at} of {pixels}"
+            );
+        }
+    }
+    // Off the screen: clamped to its edges.
+    assert_eq!(normal(-5, 100), 0);
+    assert_eq!(normal(500, 100), 0xFFFF);
+}
 
 const MOUSE: u8 = 2;
 const OTHER: u8 = 3;

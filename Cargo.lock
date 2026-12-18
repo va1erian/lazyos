@@ -889,6 +889,7 @@ dependencies = [
  "fused",
  "gpt 0.1.0",
  "gpupolicy",
+ "inputmap",
  "lazyos-crypto",
  "libm",
  "libmessenger",
