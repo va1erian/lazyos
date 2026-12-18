@@ -383,7 +383,7 @@ impl Compositor {
         if self.input.owns_pointer {
             self.release_pointer();
             self.input.owns_pointer = false;
-            sys::write_str("xuid: pointer back on the kernel stream\n");
+            user::trace::line!(user::trace::Channel::Xuid, "POINTER:KERNEL");
         }
         self.input.next_try = sys::clock() + RETRY_TICKS;
         self.input.grab = None;

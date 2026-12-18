@@ -414,7 +414,7 @@ jobs:
             --timeout 300 --script tools/screenshot/examples/xuid_pointer_restart.json \
             --fail-on "TERM:SPAWN:FAIL" --fail-on "INIT:AUTOSTART:FAIL"
           grep -q "ELEVD:REQUEST op=service.restart .*admin=admin outcome=granted" shots/pointer_restart/serial.log
-          grep -q "xuid: pointer back on the kernel stream" shots/pointer_restart/serial.log
+          grep -q "XUID:POINTER:KERNEL" shots/pointer_restart/serial.log
           grep -qE "init: started inputd \\(pid [0-9]+, attempt 2\\)" shots/pointer_restart/serial.log
           test "$(grep -c "XUID:POINTER:INPUTD" shots/pointer_restart/serial.log)" -ge 2
 

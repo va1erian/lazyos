@@ -63,8 +63,12 @@ pub fn written(start: usize, end: usize) {
     // to the pending word and its swap of the map against this mark and
     // this load, so either the page takes the mark or this sees the 0 and
     // wakes it.
-    for row in first..=last {
-        DIRTY[row / 32].fetch_or(1 << (row % 32), Ordering::SeqCst);
+    // One read-modify-write a word of 32 rows, not one a row.
+    for word in first / 32..=last / 32 {
+        let low = (word * 32).max(first) % 32;
+        let high = (word * 32 + 31).min(last) % 32;
+        let mask = (u32::MAX >> (31 - high)) & (u32::MAX << low);
+        DIRTY[word].fetch_or(mask, Ordering::SeqCst);
     }
     if PENDING.load(Ordering::SeqCst) == 0 && PENDING.swap(1, Ordering::SeqCst) == 0 {
         WAKES.fetch_add(1, Ordering::Relaxed);

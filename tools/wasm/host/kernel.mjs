@@ -105,7 +105,8 @@ const imports = {
     console_write(ptr, len) {
       // `slice` copies: the shared bytes may change once this returns.
       const bytes = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
-      post({ op: "out", text: decoder.decode(bytes) });
+      // Streamed: a character split across two writes stays whole.
+      post({ op: "out", text: decoder.decode(bytes, { stream: true }) });
     },
     now_ns: () => clockNs(epoch, lastNs),
     wall_seconds: () => BigInt(Math.floor(Date.now() / 1000)),

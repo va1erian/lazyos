@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keyFor } from "../host/keys.mjs";
-import { keyBytes, Keys, packet, pointerRecord, record, Ring, SCANCODES } from "./input.mjs";
+import { Input, keyBytes, Keys, packet, pointerRecord, record, Ring, SCANCODES } from "./input.mjs";
 import { bgrxToRgba, keep, takeRuns } from "./screen.mjs";
 
 test("a B, G, R, x pixel becomes an opaque R, G, B, A one", () => {
@@ -196,4 +196,25 @@ test("a press again refused is a loss again: all held are pressed once more", ()
   assert.equal(words[base + 2], 1, "a loss again");
   assert.equal(keys.held.size, 0, "the key pressed again is to be pressed once more");
   assert.equal(keys.downs.size, 4);
+});
+
+test("a click the full ring refused whole is sent as both its edges", async () => {
+  globalThis.window = { addEventListener() {} };
+  const canvas = { addEventListener() {}, setPointerCapture() {} };
+  const memory = { buffer: new SharedArrayBuffer((8 + 4 + 16) * 4) };
+  const input = new Input(canvas, memory, { ring: 8 * 4, slots: 16 }, 64, 64);
+  const words = new Int32Array(memory.buffer);
+  input.ring.push(new Array(16).fill(0)); // full
+  input.pointer(5, 5, 1); // the press, refused
+  input.pointer(5, 5, 0); // the release, refused
+  assert.deepEqual(input.edges, [1, 0]);
+  assert.equal(words[8 + 2], 2, "the page waits for room");
+  words[8 + 1] = words[8]; // the kernel drained,
+  Atomics.store(words, 8 + 2, 0); // cleared the word
+  Atomics.notify(words, 8 + 2); // and woke the page
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The retry: the pointer, then a press packet and a release packet.
+  assert.equal(words[8] - words[8 + 1], 1 + 4 + 4);
+  assert.deepEqual([input.buttons, input.edges.length], [0, 0]);
+  delete globalThis.window;
 });

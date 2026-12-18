@@ -198,10 +198,10 @@ export class Input {
     this.buttons = 0;
     this.keys = new Keys(this.ring, () => this.later());
     this.wheelPx = 0;
-    // Where the pointer was last sent, the buttons last wanted, whether a
-    // refused pointer waits, and whether a retry is due.
+    // Where the pointer was last sent, the button changes not yet sent,
+    // whether a refused pointer waits, and whether a retry is due.
     this.at = [0, 0];
-    this.wanted = 0;
+    this.edges = [];
     this.moved = true;
     this.retrying = false;
     this.stats = { keys: 0, packets: 0, lastSentMs: 0 };
@@ -225,7 +225,7 @@ export class Input {
     const cancel = () => this.pointer(...this.at, 0);
     canvas.addEventListener("pointercancel", cancel);
     canvas.addEventListener("lostpointercapture", (event) => {
-      if (event.buttons === 0 && this.buttons !== 0) cancel();
+      if (event.buttons === 0 && (this.buttons !== 0 || this.edges.length !== 0)) cancel();
     });
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("wheel", (event) => this.wheel(event), { passive: false });
@@ -237,8 +237,12 @@ export class Input {
     event.preventDefault();
     const scale = [1, 40, 800][event.deltaMode] ?? 1;
     this.wheelPx += event.deltaY * scale;
-    // A packet carries -8..7 notches: a fling is several, and what does
-    // not fit stays in the travel for the next event.
+    this.scroll();
+  }
+
+  /** Send the wheel's whole notches. A packet carries -8..7: a fling is
+   * several, and what does not fit stays in the travel. */
+  scroll() {
     const notches = Math.max(-8 * 16, Math.min(7 * 16, Math.trunc(this.wheelPx / 100)));
     if (notches === 0) return;
     const records = [];
@@ -248,15 +252,19 @@ export class Input {
       left -= step;
     }
     if (this.send(records)) this.wheelPx -= notches * 100;
-    // Refused: what waits is at most one packet's travel, so a backlog
-    // does not scroll on long after the wheel stopped.
-    else this.wheelPx = Math.max(-800, Math.min(700, this.wheelPx));
+    else {
+      // Refused: what waits is at most one packet's travel, so a backlog
+      // does not scroll on long after the wheel stopped; it goes once the
+      // kernel drained.
+      this.wheelPx = Math.max(-800, Math.min(700, this.wheelPx));
+      this.later();
+    }
   }
 
   /** Let every held key and button go. */
   letGo() {
     this.keys.letGo();
-    if (this.buttons !== 0) this.pointer(...this.at, 0);
+    if (this.buttons !== 0 || this.edges.length !== 0) this.pointer(...this.at, 0);
   }
 
   key(event, down) {
@@ -277,7 +285,8 @@ export class Input {
     this.ring.room().then(() => {
       this.retrying = false;
       this.keys.retry();
-      if (!this.moved) this.pointer(...this.at, this.wanted);
+      if (!this.moved) this.pointer(...this.at, this.edges.at(-1) ?? this.buttons);
+      this.scroll();
     });
   }
 
@@ -285,14 +294,18 @@ export class Input {
    * so a press lands where the pointer is. */
   pointer(x, y, buttons) {
     this.at = [x, y];
-    this.wanted = buttons;
+    if (buttons !== (this.edges.at(-1) ?? this.buttons)) this.edges.push(buttons);
+    // A click refused whole is kept as its two edges, not merged away; a
+    // backlog keeps its last few.
+    if (this.edges.length > 8) this.edges.splice(0, this.edges.length - 8);
     const records = [pointerRecord(x, y, ...this.size)];
-    if (buttons !== this.buttons) records.push(...packet(buttons, 0));
+    for (const edge of this.edges) records.push(...packet(edge, 0));
     this.moved = this.send(records);
-    if (this.moved) this.buttons = buttons;
+    if (this.moved && this.edges.length !== 0) this.buttons = this.edges.at(-1);
+    if (this.moved) this.edges = [];
     // The ring is full: the kernel lets keys go after a loss, not the
-    // buttons, so the pointer is sent again shortly, where it is then and
-    // with the buttons as they are wanted then, not as they were.
+    // buttons, so the pointer and the button changes not yet sent go once
+    // the kernel drained, where the pointer is then.
     else this.later();
   }
 

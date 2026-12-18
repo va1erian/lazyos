@@ -15,7 +15,7 @@
   {"at": 1.5, "type": "admin"},
   {"at": 0.5, "key": "tab"},
   {"at": 0.5, "type": "nimda"},
-  {"at": 0.5, "key": "ret", "until": "xuid: pointer back on the kernel stream", "timeout": 120},
+  {"at": 0.5, "key": "ret", "until": "XUID:POINTER:KERNEL", "timeout": 120},
   {"wait_for": "init: started inputd (pid", "timeout": 120},
   {"wait_for": "XUID:POINTER:INPUTD", "timeout": 120},
   {"at": 3.0, "shot": "01_after_restart"},
