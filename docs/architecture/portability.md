@@ -2042,8 +2042,12 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   way in Firefox 163 (about 4,900 keys taken before the suite ended):
   the same edge, 1 frame stops the kernel and 8, 16, 64, 128, 256, 512,
   1024 and 2048 pass, on a larger stack (a program recurses about 11,000
-  frames with 128 or less, 9,000 with 512, 3,000 with 2048). 512 stays
-  for every page.
+  frames with 128 or less, 9,000 with 512, 3,000 with 2048). With 8 to
+  128 the fine walk made its calls at the stack's very edge (66 to 125
+  program traps in a sweep); from 256 up only the coarse step overflowed
+  (one trap, as in Chrome at 512), so a reserve of 8 is what was shown at
+  the edge, and 512 holds by its margin over it. 512 stays for every
+  page.
 - **Firefox's stack overflow is an `InternalError`.** SpiderMonkey throws
   `InternalError: too much recursion` where V8 throws a `RangeError`, so
   until `host/program.mjs` read it as a trap (`trapped`, pinned in

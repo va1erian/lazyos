@@ -610,7 +610,7 @@ spike nor the page.)
 | WebAssembly memories a page may hold (probe) | not probed | **124** shared or private, any size; **61** if 64-bit | not probed | **999** of any 32-bit kind, then "out of memory"; 64-bit: 2000 asked, none refused |
 | Empty Workers started (probe) | 128 | 400 in 0.5 s | 128 | 400 in 0.3 s |
 | Resident memory per empty Worker | 12 MB | not measurable from the page | 28 MB | not measured |
-| Resident memory per task | 12 MB plus the program's own data | not measurable | not separated | about 14 MB (the browser's processes, 1.1 to 2.9 GB at peak over a run of 128 tasks) |
+| Resident memory per task | 12 MB plus the program's own data | not measurable | not separated | not separated: the browser's processes grew about 14 MB a task (1.1 to 2.9 GB at peak), the size of the spike program's 15 MB frame buffer |
 
 The per-task memory is the Worker itself: a task added about 0.4 MB to an
 empty Node Worker once the program's 15 MB test buffer was taken out. Twelve
@@ -625,10 +625,11 @@ are the tasks the kernel names `thread`):
 | Idle after login (LazyShell, the tray apps) | 30 | 27 | 3 |
 | Twelve apps open (Terminal, Files, Settings, Writer, Paint, Docs, Calculator, System Monitor, Editor, PDF, Archiver, About) | 49 | 40 | 9 |
 
-Firefox refuses no task for memories: it holds 999 32-bit memories, and
-its limit is the host's memory, about 14 MB a task (a first run that
-asked 512 tasks was stopped with the content process at 8 GB and
-growing).
+Firefox refuses no task for memories: it holds 999 32-bit memories, so
+what stops it first is the host's memory. A first run that asked 512
+spike tasks was stopped with the content process at 8 GB and growing:
+each spike program's memory holds its 15 MB frame buffer, so the run
+says little of Firefox's own cost a task.
 
 So a busy desktop is about a third of Chromium's 124 memories, and at 12 MB a
 Worker it would cost about 0.6 GB of Workers on Node's figure. Both limits

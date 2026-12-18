@@ -43,7 +43,9 @@ static FRAMES: AtomicU32 = AtomicU32::new(0);
 /// program recurses about 6,000 frames deep, 8,000 with 128 or less.
 /// Firefox 163, swept the same way, gives the same edge (1 frame stops
 /// the kernel, 8 to 2048 pass) on a larger stack: about 9,000 frames with
-/// 512, 11,000 with 128 or less. (Its overflow is an `InternalError`,
+/// 512, 11,000 with 128 or less. In both browsers the sweep's calls hit
+/// the stack's very edge with reserves up to 128; from 256 up it never
+/// did, so 512 rests on its margin over the 8 that was shown there. (Its overflow is an `InternalError`,
 /// which the host reads as the program's trap: `host/program.mjs`.)
 ///
 /// The price is these calls on every syscall a program makes.
