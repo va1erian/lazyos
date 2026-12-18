@@ -1,6 +1,7 @@
 //! Program modules the WebAssembly suite runs (stage WA2b), assembled
 //! here: each imports only `lazyos.syscall`, exports `_start` and a memory
-//! of 17 pages growing to 16384, as `user/build.rs` links real programs.
+//! of 17 pages growing to 1024 (64 MiB), as `user/build.rs` links real
+//! programs.
 
 use alloc::vec::Vec;
 
@@ -108,7 +109,8 @@ fn module_with(functions: &[u8], bodies: &[Vec<u8>], wasi: bool) -> Vec<u8> {
     funcs.extend_from_slice(functions);
     section(3, &funcs, &mut out);
     if !wasi {
-        section(5, &[1, 1, 17, 0x80, 0x80, 0x01], &mut out);
+        // 1024 pages, 64 MiB (`limits::NATIVE_MEMORY_MAX`).
+        section(5, &[1, 1, 17, 0x80, 0x08], &mut out);
     }
     let mut exports = alloc::vec![2];
     name("memory", &mut exports);

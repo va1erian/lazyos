@@ -19,10 +19,7 @@ use crate::task::{self, TaskState};
 
 pub const CASES: &[(&str, Test)] = &[
     ("wasm_program_spawn_exit_soak", spawn_exit_soak),
-    (
-        "wasm_program_sbrk_charges_high_water",
-        sbrk_charges_high_water,
-    ),
+    ("wasm_program_sbrk_within_reserve", sbrk_within_reserve),
     ("wasm_program_deep_call_soak", deep_call_soak),
 ];
 
@@ -114,11 +111,11 @@ fn spawn_exit_soak() -> Result<(), String> {
 const UID: u32 = 0x5a5b;
 const MIB: i64 = 1 << 20;
 
-/// A program's memory never shrinks, so `sbrk` charges its high-water
-/// mark: a program that grew its break by 1 MiB and asked to give it back
-/// (refused: native `sbrk` only grows) holds that 1 MiB of quota until its
-/// space is freed, and gets it all back then.
-fn sbrk_charges_high_water() -> Result<(), String> {
+/// A program's memory never shrinks, and its loader reserved its whole
+/// maximum: a program that grew its break by 1 MiB and asked to give it
+/// back (refused: native `sbrk` only grows) ends well with nothing charged
+/// past the reservation, and all of it comes back when its space is freed.
+fn sbrk_within_reserve() -> Result<(), String> {
     parent();
     let module = wasm_modules::calls(&[(SBRK, MIB), (SBRK, -MIB), (EXIT, 0)]);
     let memory = || quota::usage(UID, Resource::UserMemory);
@@ -139,8 +136,8 @@ fn sbrk_charges_high_water() -> Result<(), String> {
     let status = task::reap_child_slot(child);
     check!(status == Some(0), "the program ended with {status:?}");
     check!(
-        held >= MIB as u64,
-        "after the shrink the uid holds {held} bytes"
+        held == 0,
+        "the uid was charged {held} bytes past its program's reservation"
     );
     check!(
         memory() == before,
@@ -167,7 +164,11 @@ fn deep_call_soak() -> Result<(), String> {
         limit += COARSE;
         check!(limit <= MAX, "the sweep never reached the stack's limit");
     }
-    let mut depth = limit - 2 * COARSE;
+    check!(
+        limit > COARSE,
+        "the stack ran out within the first {COARSE} frames: no sweep below it"
+    );
+    let mut depth = limit.saturating_sub(2 * COARSE);
     while depth <= limit {
         deep_call(depth)?;
         depth += FINE;

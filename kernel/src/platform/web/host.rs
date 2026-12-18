@@ -325,7 +325,7 @@ pub fn start_program() -> Ran {
 }
 
 /// Let go of the program that ran on this Worker: its memory (up to
-/// 1 GiB) goes with it, now rather than when the Worker is next reused.
+/// 256 MiB) goes with it, now rather than when the Worker is next reused.
 pub fn drop_program() {
     // SAFETY: as `now_ns`: the import takes and returns nothing.
     unsafe { host_drop_program() }
