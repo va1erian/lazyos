@@ -112,7 +112,11 @@ impl Asm {
         self.load(addr).tee(local);
         want(self);
         self.op(&[0x46, 0x0d, 1]); // i32.eq; br_if out
-        self.i32(addr).get(local).i64(-1).wait32(0).op(&[0x1a, 0x0c, 0]);
+        self.i32(addr)
+            .get(local)
+            .i64(-1)
+            .wait32(0)
+            .op(&[0x1a, 0x0c, 0]);
         self.op(&[0x0b, 0x0b])
     }
 

@@ -190,6 +190,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     #[cfg(target_arch = "wasm32")]
     wasm_wasi_paths::CASES,
     #[cfg(target_arch = "wasm32")]
+    wasm_threads::CASES,
+    #[cfg(target_arch = "wasm32")]
     wasm_shared::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_preempt::CASES,

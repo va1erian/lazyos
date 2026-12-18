@@ -269,6 +269,10 @@ mod wasm_shared;
 #[cfg(target_arch = "wasm32")]
 mod wasm_shared_modules;
 #[cfg(target_arch = "wasm32")]
+mod wasm_threads;
+#[cfg(target_arch = "wasm32")]
+mod wasm_threads_modules;
+#[cfg(target_arch = "wasm32")]
 mod wasm_wake;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi;
