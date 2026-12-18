@@ -1962,6 +1962,141 @@ Left for a later stage:
    gate's restart path and the ELF cases' wasm twins are as WA2b left
    them.
 
+## What WA3a changed
+
+WA3a puts the compositor on a canvas in a browser, with the page's
+keyboard and mouse as its input. The login screen is WA3b, after WA4
+(below).
+
+- **The Worker runner runs in a page as in Node.** `tools/wasm/host/port.mjs`
+  is the only file that knows which: Workers, the parent port, the clock
+  and the random source come from `node:worker_threads` and `process` or
+  from the page (a module Worker whose entry, `worker_page.mjs`, takes its
+  data before it imports the kernel's Worker module). A page's Workers
+  each read their own clock, so `now_ns` is kept monotonic across them
+  through a shared floor. `runKernel` takes a memory its caller made (the
+  page reads the screen from it), runs no watchdog for a page, and passes
+  `news` on: where the screen and the input ring are.
+- **The screen is the kernel's framebuffer, and the page copies what
+  changed** (`platform/web/screen.rs`, `tools/wasm/web/screen.mjs`). Every
+  `gfx::Framebuffer` writer (`fill_rect`, `write_pixel`, `blend_pixel`,
+  `blit_region`, `scroll_up`, and so `clear` and the views) reports the
+  bytes it wrote to `platform::framebuffer_written`; on the PC and the
+  null backend `FRAMEBUFFER_DAMAGE` is false and the call and its sums
+  compile away. The web backend marks the rows in a bitmap of 24 words and,
+  the first time after the page last looked, sets a pending word and
+  notifies it. The page waits on that word with `Atomics.waitAsync`, takes
+  the rows on its next animation frame (atomic swaps, so a row written
+  meanwhile is in this take or the next) and copies them, converted from
+  B, G, R, x to opaque R, G, B, A (`ImageData` refuses shared memory, so a
+  copy is needed anyway; 5.6), with one `putImageData` per run of rows. So
+  the page draws once a frame at most, at the display's rate, only rows
+  that changed, and never polls.
+- **Input is a ring in the kernel's memory and a bell**
+  (`platform/web/input.rs`, `tools/wasm/web/input.mjs`). A record is a
+  port (the top byte) and 24 bits: a set-1 scancode for a key, a byte of a
+  4-byte IntelliMouse packet for the buttons and the wheel, and the
+  pointer's pixel as `x | y << 12`. The kernel decodes keys and packets
+  with the PC's decoders (`input::keyboard`, `input::mouse`), so the raw
+  bus, `inputd` and a bound compositor see what an i8042 would give them.
+  The pointer is absolute (the browser's position): `input::mouse::place`
+  publishes it as a tablet's `ABS_MOTION`, rounded so `inputd`'s scaling
+  lands on the same pixel, with no acceleration and no guess at where the
+  kernel's pointer is. The ring is drained where a CPU would take the
+  controller's interrupt: at the tick (`tick_poll`), and when a Worker
+  that sleeps for an interrupt (`arch::wasm::gates::sleep_to_tick`) is
+  woken by the bell, which it waits on (`host wait32`) with the next tick
+  as its timeout. A lost record (a full ring, or a head more than a ring
+  ahead of the tail or behind it, whose slots are then not read) lets every
+  held key go, as the i8042's FIFO overflow does, and is counted (not
+  printed: the drain is an interrupt handler, and the code it stopped may
+  hold the serial port's lock; the page counts what it dropped, and the
+  harness judges that); a record of no port is counted and dropped. Every
+  place reaches the bus, even a repeat (`inputd` keeps its own position).
+  The page lets its own keys and buttons go when it loses focus, captures
+  the pointer while a button is down, and sends a refused button change
+  again on the next frame.
+- **The gate's stack reserve comes from the host** (`stack_reserve`). A
+  page's Workers have less machine stack than Node's 4 MiB: with Node's
+  2048 frames `init` overflowed in Chrome. A page spends 512; Node keeps
+  2048.
+- **The page and its harness.** `tools/wasm/web/` is the page; it needs
+  cross-origin isolation (COOP and COEP) for shared memory.
+  `python tools/wasm/browser.py` builds the kernel with
+  `LAZYOS_SERVICES=1 LAZYOS_XUID=1` (in `target/wasm-page`), a boot volume
+  that adds `xuid`, `xdemo` and `inputd` (`wasm-volume --display`), serves
+  the page on 127.0.0.1, drives Chrome or Edge headless over the DevTools
+  protocol with Node's built-ins (`host/cdp.mjs`, `host/browser.mjs`),
+  moves the pointer to a demo window, clicks it and types into it with the
+  browser's own input events, and screenshots the canvas. The judge
+  (`browser_judge.py`, self-test `test_browser_judge.py`) requires
+  `XUID:UP:PASS`, `XDEMO:UP:PASS`, `inputd` reporting the pointer at the
+  pixel the page named with the button down and up and the typed text, the
+  canvas equal to the framebuffer pixel for pixel at both screenshots, the
+  click changing at least half the clicked window, and both PNGs passing
+  `pngstats.py`; `wasm.yml` runs it with the runner's Chrome
+  (`--no-sandbox`).
+- **The suite**: twelve wasm cases (`tests/wasm_page.rs`: each writer's
+  rows, other buffers untouched, one wake, 3,000 random batches against
+  their union; keys and the pointer to the raw bus, refused records, a loss
+  releasing keys, a head ahead of the ring or behind it read as a loss, a
+  sleeper woken by records, a soak of
+  100,000 records) and two neutral ones (`input_pointer_place_*`: the
+  absolute record, and every pixel of every screen size to 4096 surviving
+  the rounding both ways); `tools/wasm/web/page.test.mjs` checks the
+  page's map, swizzle, ring and encodings in Node.
+
+**The login screen needs WA4.** The greeter (`xui-app/src/bin/greeter.rs`)
+and the session shell are `std` xui-app programs, which need the WASI
+personality; `logind`'s console login starts the user's shell under the
+Linux personality (BusyBox), so on this backend a right password ends
+`LOGIN:DENIED reason=spawn-failed`. WA3b (the login screen and a scripted
+login) therefore follows WA4.
+
+Measured in headless Chrome 159 on Windows, the kernel and programs built
+in the dev profile (optimized, with debug info); each cell is the range
+over the harness runs of this stage (n is the samples in one run):
+
+| What | Median | Worst | n |
+|---|---|---|---|
+| A draw: copy and `putImageData` of the damaged rows | 0.32 to 0.44 ms | 3.4 to 168 ms (the first draw, all 768 rows, during boot; the rest of the last run at most 1.9 ms) | 38 to 45 |
+| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 180 ms (during boot) | 37 to 44 |
+| An input sent to the end of the next draw | 1.5 to 12.9 ms | | 2 or 3 |
+
+The canvas matched the framebuffer exactly both times it was compared.
+Copy syncs at handoffs (WA2c, Left 4), counted in the page for one run:
+the compositor's Worker made 580 syncs over 96,171 pages, 55 ms in all
+(0.1 ms each on average, 1.7 ms at worst; its 3 MiB copy took 0.34 ms
+to compare when unchanged).
+
+Left:
+
+1. **WA3b, after WA4**: the login screen and a scripted login (above).
+2. **Safari and Firefox are untested** (only Chrome and Edge are on this
+   host), so 5.6's "tested in Safari before WA3" is still open.
+3. A page's stack reserve, 512 frames, was not swept as Node's was: the
+   guarantee that a program's stack overflow is its own is unverified in
+   a browser.
+4. The `wasm.yml` browser step has not run on a Linux runner yet.
+5. Each pixel `write_pixel` writes on this backend is an atomic
+   read-modify-write of its row's damage word and a load of the pending
+   word (the write is what orders the pixel before the page's take); what
+   that costs the console's text, drawn a pixel at a time, was not
+   measured. Marking a glyph's rows once would cut it.
+6. The input-to-draw number is from a debug-profile build with two
+   samples, and is "to the next draw", not to the draw that shows the
+   input.
+7. Keys are mapped by physical position (`KeyboardEvent.code`) with `inputd`'s
+   layout; keys with no set-1 code in the page's table (the numeric keypad,
+   media keys) are dropped.
+8. The front-end wiring of 5.5 (`run_demo.py --arch wasm32` serving the
+   page, a launcher control) is not done.
+9. The page sends canvas pixels, and the kernel clamps them to its pointer
+   bounds, which become the logical screen once the display is up. On the
+   page that is the whole canvas (1024x768, scale 1); a capped, centred or
+   scaled logical screen (`display.max`, HiDPI) would need the page's
+   pixels mapped through its offset and scale.
+
 ## Perf baseline
 
 The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the
