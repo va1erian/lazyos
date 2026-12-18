@@ -1782,33 +1782,49 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   mapped into a program space (`aspace::fills_on_demand` false) is a copy
   inside the program's memory: its range comes from the heap break, grown
   and charged as `sbrk` grows it, or from a spare range a closed copy left
-  (a program's memory never shrinks). The buffer's frames stay the
-  canonical bytes, so references, quota, handle transfer and the wire
-  format are unchanged. The copies meet the frames at the gate. At gate
-  entry and at a program's end, the program's copies are pushed: compared
-  page by page, and changed pages written to the frames, which marks every
-  other mapper's copy stale. At gate exit, after the exit tick and with
-  the mask closed, the program's stale copies are pulled. This is exact
-  under one Worker at a time, because a program leaves the CPU only inside
-  the kernel. An event ring both sides read without a call therefore
-  behaves as on shared frames: the consumer's arm-then-look-again and the
-  producer's write-then-look-at-armed each run while the other side is in
-  the kernel (5.3's open question 2, answered for this model). The copies
-  are kept in the buffer registry under its lock (no lock of their own:
-  a `sync::Lock` taken under the registry's spin lock would put the mask
+  (a program's memory never shrinks). Closed copies' ranges are kept
+  sorted and merged, reused best fit, and one that ends at the break is
+  grown in place; `create` checks the registry and the per-process quota
+  before it places a range, so a refused create grows nothing. The
+  buffer's frames stay the canonical bytes, so references, quota, handle
+  transfer and the wire format are unchanged. The copies meet the frames
+  at their Worker's handoffs (`copies/sync.rs`). When the Worker gives the
+  CPU away (`threads::hand_over`, before the wake), when its program ends,
+  and when a copy is closed on its own Worker, the copies are pushed:
+  compared page by page, and changed pages written to the frames, which
+  marks every other mapper's copy stale. When the Worker takes the CPU
+  back (after its park), and at gate exit for a copy made in that call,
+  its stale copies are pulled, with the mask closed. So what the kernel
+  writes into a copy during a call (a receive's result block, say) is the
+  program's like its own writes, and a call that parks reads what others
+  wrote meanwhile. This is exact under one Worker at a time, because a
+  program that holds copies leaves the CPU only inside the kernel. A call
+  that never leaves the CPU costs nothing: per-slot counts (`HELD`,
+  `STALE`) let it pass without the registry's lock, and a sync is one
+  host call per copy (`user_sync`, compare and copy in JS). An event ring
+  both sides read without a call therefore behaves as on shared frames:
+  the consumer's arm-then-look-again and the producer's
+  write-then-look-at-armed each run while the other side is parked in the
+  kernel (5.3's open question 2, answered for this model). The copies are
+  kept in the buffer registry under its lock (no lock of their own: a
+  `sync::Lock` taken under the registry's spin lock would put the mask
   back on its release, and a tick then would hand the CPU over with the
   registry held). One rule stands: only copies write a buffer that has a
-  copy. A write made straight to the frames (a space with no program, a
-  device's DMA) marks no copy stale, and the next push of a copy that
-  lacks it would put the old bytes back. No such writer exists on this
-  backend yet; WA3's devices must mark copies stale.
+  copy. No kernel code reads or writes a mapped buffer's frames on this
+  backend; a write made straight to them (a device's DMA) would mark no
+  copy stale, and the next push of a copy that lacks it would put the old
+  bytes back. WA3's devices must mark copies stale.
 - **The boot's central subscription stands.** Before WA2c the mapping of
   `logd`'s central ring failed (`map_page_in ... NoFrames`, seven times)
   and its central subscribe was refused. Now `logd` traces
-  `LOGD:CENTRAL:READY feeds=2` once both subscriptions stand, and
-  `judge.py` requires that line and fails a boot that logs a
-  `map_page_in ... failed` or `central subscribe failed` line
-  (`test_judge.py` covers both).
+  `LOGD:CENTRAL:READY feeds=<n>` (the feeds attached) once both
+  subscriptions stand, and `judge.py` requires that line and fails a boot
+  that logs a `map_page_in ... failed` line. `logd`'s one-time retry
+  warning is a `LOGD:CENTRAL:RETRY` trace line, which fails nothing: a
+  boot that never recovers misses the milestone (`test_judge.py` covers
+  each). Leak checks that read the heap break (`messengerd`'s soak,
+  `pkgd`'s recycle) now read what the user heap took (`user::heap_taken`),
+  since a mapped buffer moves the break where it is a copy.
 - **The deadline timer** (`arch/wasm/preempt.rs`, 5.2's doorbell Worker).
   The host runs one more Worker, the timer's: a kernel instance on a stack
   of its own (started before the first program runs). While a program
@@ -1819,24 +1835,31 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   the scheduler gate (`gates::preempt_gate`), as a CPU's timer interrupt
   runs on the interrupted task. If another task is picked, its Worker
   runs; the program's Worker keeps running its code but no longer holds
-  the CPU. It notices only at its next gate entry (a call, or the end of
-  `_start`). There it identifies itself through the host (`self_task`,
-  since the global `HOME` may be another task's by then), fails to swap
-  the word back, and waits for its turn at that user frame like any
-  parked Worker. A program picked again before it noticed simply goes on
-  in its code (`preempt::resume_in_code`, from `threads::run`). A program
-  taken and then killed never comes back to a wait: when its slot is
-  reaped the kernel tells the host (`end_thread(slot, kill)`), which ends
-  that Worker and starts a spare; if it reaches the gate first, it stops
-  there for good (`stop_worker`) rather than leave its wait for the pool. With no program in its code the timer
-  waits on a bell word with no timeout, so an idle machine costs it no
-  wake-up. A program whose space holds buffer copies is not taken (its
-  copies are exact only because it leaves the CPU inside the kernel), and
-  neither is one while the buffer registry is held; the timer then looks
-  again a period later, as it does while the tick is held. Every boot service
-  maps a buffer (`logd`'s central ring), so for them the timer changes
-  nothing yet. The host's loop is `host/timer.mjs`, self-tested by
-  `timer.test.mjs` (a step of `wasm.yml`).
+  the CPU. It notices only when it next makes for the kernel (a call, or
+  the end of `_start`), and the noticing is the host's, before any kernel
+  frame is pushed (`host/enter.mjs`): the program's import, and the
+  return from `_start`, swap the word back, or, when that fails, mark the
+  slot's state noticed and wait for the turn of the frame it was taken at
+  (`TAKEN_AT`), like any parked Worker. So the kernel is entered only by a
+  Worker holding the CPU, and a program taken and then reaped never runs
+  kernel code on its freed kernel stack: the host stops it there for good
+  (its slot's generation moved on), and, as the slot is reaped, the kernel
+  tells the host (`end_thread(slot, kill)`), which ends that Worker and
+  starts a spare. `preempt::entered` panics if a reaped task's Worker is
+  ever let in. A program picked again before it noticed simply goes on in
+  its code (`preempt::resume_in_code`, from `threads::run`). With no
+  program in its code the timer waits on a bell word with no timeout, so
+  an idle machine costs it no wake-up. A program whose task holds buffer
+  copies is not taken (its copies are exact only because it leaves the
+  CPU inside the kernel, and a taken one would go on writing them), nor
+  one while the tick is held; neither changes while the program runs its
+  code, so the timer then waits on the bell too, which every return to a
+  program's code moves on, rather than look again each period. Every boot
+  service maps a buffer (`logd`'s central ring), so for them the timer
+  changes nothing yet. A signal to a taken program waits for its next
+  call, as for any program in its code (`SIGKILL` ends it all the same).
+  The host's loop is `host/timer.mjs`; `timer.test.mjs`, `enter.test.mjs`
+  and `sync.test.mjs` are steps of `wasm.yml`.
 - **New cases.** `wasm_shared_buffer_copy_per_mapper` (a writer program
   creates a buffer and writes a word; a reader given the handle maps it,
   finds the word and answers; the writer sees the answer),
@@ -1858,7 +1881,24 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   was reaped, before the host ends it; its gate entry must then leave
   without a panic (its stack is gone). With the host's end delayed by
   300 ms, the old subtraction stopped the kernel ("subtract with
-  overflow") in two of three runs and the fix passed four of four.
+  overflow") in two of three runs and the fix passed four of four. That
+  fix only hid the gate entry's frames on a freed stack; the host's
+  `enter.mjs` (above) removed them, and the preempt cases pass with the
+  same 300 ms delay.
+- **The review's cases.** `wasm_shared_buffer_kernel_write_in_parked_call`:
+  a program's receive times out with its result block inside its copy
+  while a reader writes the buffer; both writes must survive, in the
+  copy and in the frames (with the old gate-exit pull the result was
+  lost). `wasm_shared_buffer_churn_varied_sizes`: 300 rounds of two
+  buffers of 1 to 13 and 1 to 11 pages, the break grown by at most 25
+  pages. `wasm_shared_buffer_refused_create_keeps_memory`: 640 creates,
+  then refused ones, none moving the break. Both fail with the old
+  placement. `wasm_preempt_pinned_program_waits`: a copy holder spins
+  about 400 ms; the timer takes nothing and steps once or twice (23 times
+  with a look each period). `wasm_shared_buffer_call_cost` reports the
+  cost of 20,000 calls: before the review 42.6 us a call with no copy and
+  62.9 us holding a 64 KiB copy; now 42.1 and 42.2 us (the host's enter
+  is in both).
 - **A suite quirk.** The suite's programs are children of slot 0, which
   the reclaimer takes for "no parent", so a program the scheduler's sweep
   ended (as a killed program taken off the CPU is) may be reclaimed before
@@ -1873,9 +1913,12 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   `cfg(target_arch = "wasm32")`; x86-64 clippy was rerun after them). No
   binary comparison of the x86-64 kernel was made this stage.
 
-The suite on WebAssembly: 792 pass, 0 fail, 1062 skipped, in the last
-two full runs with no restart (791 in three runs before the case for a
-program that ends was added); 23,893 tasks on at most 13 Workers. The
+The suite on WebAssembly: 797 pass, 0 fail, 1062 skipped after the
+review (792 before its five cases). The first full run after the host's
+enter stalled in `wasm_program_deep_call_soak`: the probe's overflow
+trap left the CPU held for a return from `_start` that waited for it;
+`program.mjs` now tracks a call in progress, and the next full run
+passed. The
 timer took the CPU 24 to 26 times in the 40 naps of
 `wasm_preempt_spinning_programs`, 8 to 10 times from the two programs
 that end, and 44 times in the soak (the two calling programs take most
@@ -1897,7 +1940,9 @@ Left for a later stage:
    spinners are kernel threads, which nothing can take the CPU from.
 3. A signal handler for a program the timer took is not run: the frame
    it would get is lost when the program goes on in its code. Handlers
-   are not run in programs at all yet (from WA2b).
+   are not run in programs at all yet (from WA2b). A pending signal
+   other than `SIGKILL` reaches a taken program, or one given the CPU
+   back in its code, only at its next call.
 4. The usermem calls that reach another task's memory still refuse a
    program space. Signal handlers, `fork` and threads in programs, the
    gate's restart path and the ELF cases' wasm twins are as WA2b left
