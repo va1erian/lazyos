@@ -18,6 +18,7 @@ use crate::task::{self, signal, TaskState};
 
 pub const CASES: &[(&str, Test)] = &[
     ("wasm_preempt_spinning_programs", spinning_programs),
+    ("wasm_preempt_taken_program_ends", taken_program_ends),
     ("wasm_preempt_soak", soak),
 ];
 
@@ -32,6 +33,11 @@ const SPIN: i64 = 40_000_000;
 const SHORT_SPIN: i64 = 1_000_000;
 /// How a killed program ends: `128 + SIGKILL`.
 const KILLED: u64 = 128 + 9;
+/// How a trapped program ends: `128 + SIGILL`.
+const TRAPPED: u64 = 128 + 4;
+/// Steps of the programs that spin, then end: some hundreds of
+/// milliseconds, so the timer takes them first.
+const LONG_SPIN: i64 = 300_000_000;
 
 /// `loop br 0 end`: runs its code for good.
 fn spinner() -> Vec<u8> {
@@ -71,6 +77,32 @@ fn calling_spinner(spin: i64) -> Vec<u8> {
     }
     body.extend_from_slice(&[0x10, 0x00, 0x1a]); // call syscall, drop
     body.extend_from_slice(&[0x0c, 0x00, 0x0b]); // br 0, end (outer)
+    module(&[1], &[body])
+}
+
+/// Count the word at 0x100 down from `spin` with no call, then return
+/// from `_start`, or trap (`unreachable`).
+fn spin_then(spin: i64, trap: bool) -> Vec<u8> {
+    let mut body = Vec::new();
+    body.push(0x41);
+    sleb(0x100, &mut body);
+    body.push(0x42);
+    sleb(spin, &mut body);
+    body.extend_from_slice(&[0x37, 0x03, 0x00]); // i64.store
+    body.extend_from_slice(&[0x03, 0x40]); // loop
+    for _ in 0..2 {
+        body.push(0x41);
+        sleb(0x100, &mut body);
+    }
+    body.extend_from_slice(&[0x29, 0x03, 0x00, 0x42, 0x01, 0x7d]); // load, 1, sub
+    body.extend_from_slice(&[0x37, 0x03, 0x00]); // i64.store
+    body.push(0x41);
+    sleb(0x100, &mut body);
+    body.extend_from_slice(&[0x29, 0x03, 0x00, 0x42, 0x00, 0x52]); // load, 0, ne
+    body.extend_from_slice(&[0x0d, 0x00, 0x0b]); // br_if 0, end
+    if trap {
+        body.push(0x00); // unreachable
+    }
     module(&[1], &[body])
 }
 
@@ -154,6 +186,37 @@ fn spinning_programs() -> Result<(), String> {
     let taken = round(NAPS)?;
     task::reclaim_pending();
     crate::trace::test!("wasm_preempt_spinning_programs:INFO:naps={NAPS} takes={taken}");
+    Ok(())
+}
+
+/// A program the timer took the CPU from ends by itself: `_start` returns
+/// (status 0) or traps (`SIGILL`) after a long spin with no call, so it
+/// comes back to the kernel from its code not holding the CPU, and takes
+/// it again first.
+fn taken_program_ends() -> Result<(), String> {
+    parent();
+    let takes = crate::arch::preempt_takes();
+    let returns =
+        task::spawn_child("wasmspnr", &spin_then(LONG_SPIN, false)[..]).map_err(String::from)?;
+    let traps =
+        task::spawn_child("wasmspnt", &spin_then(LONG_SPIN, true)[..]).map_err(String::from)?;
+    for (child, want) in [(returns, 0), (traps, TRAPPED)] {
+        let status = reap(child)?;
+        check!(
+            status == Some(want),
+            "program {child} ended with {status:?}, not {want}"
+        );
+        check!(
+            !crate::arch::exec::worker_held(child),
+            "the reap left program {child}'s Worker held"
+        );
+    }
+    let taken = crate::arch::preempt_takes() - takes;
+    check!(
+        taken > 0,
+        "the timer never took the CPU from either program"
+    );
+    crate::trace::test!("wasm_preempt_taken_program_ends:INFO:takes={taken}");
     Ok(())
 }
 
