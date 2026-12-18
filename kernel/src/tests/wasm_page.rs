@@ -236,7 +236,8 @@ pub(super) fn fresh_input() -> Result<usize, String> {
 pub(super) fn feed(consumer: usize, records: &[u32]) -> Result<Vec<RawEvent>, String> {
     let pushed = irq::without(|| {
         let pushed = input::push_for_test(records);
-        input::drain();
+        // A drain takes a batch at most (`input::BATCH`): all of them.
+        while input::drain() > 0 {}
         pushed
     });
     check!(pushed, "{} records did not fit", records.len());

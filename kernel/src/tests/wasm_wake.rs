@@ -16,6 +16,7 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_wake_takes_a_due_tick", wake_takes_a_due_tick),
     ("wasm_wake_soak", wake_soak),
     ("wasm_wake_waiting_page_keeps_keys", waiting_page_keeps_keys),
+    ("wasm_wake_drain_is_bounded", drain_is_bounded),
     ("wasm_wake_sleep_wakes_on_records", sleep_wakes_on_records),
     ("wasm_wake_input_soak", input_soak),
 ];
@@ -136,6 +137,40 @@ fn waiting_page_keeps_keys() -> Result<(), String> {
     check!(word == (true, 0), "pending and the word after: {word:?}");
     check!(keys.is_empty(), "keys after a wait: {keys:?}");
     check!(after == losses, "losses went {losses} -> {after}");
+    Ok(())
+}
+
+/// A full ring takes several drains of a batch each (the mask is closed
+/// for a batch, not a ring), in order; a loss told behind it lets the key
+/// go only after the last batch, when its word is cleared.
+fn drain_is_bounded() -> Result<(), String> {
+    let consumer = fresh_input()?;
+    let mut records = alloc::vec![key(0x1e)];
+    // Records of no port: counted and dropped, nothing on the bus.
+    records.resize(input::SLOTS, input::record(3, 0));
+    irq::without(|| {
+        input::push_for_test(&records);
+        input::set_lost_for_test(input::LOSS);
+    });
+    // Each drain, what it took, the lost word after it and its keys.
+    let mut drains = alloc::vec::Vec::new();
+    loop {
+        let (taken, word) = irq::without(|| (input::drain(), input::lost_for_test()));
+        if taken == 0 {
+            break;
+        }
+        drains.push((taken, word, shape(&bus_records(consumer)?, &[kind::KEY])));
+    }
+    finish();
+    let a = |v| alloc::vec![(kind::KEY, 0x04, v)];
+    let (batch, none) = (input::BATCH, alloc::vec::Vec::new());
+    let wanted = [
+        (batch, 1, a(value::PRESS)),
+        (batch, 1, none.clone()),
+        (batch, 1, none),
+        (batch, 0, a(value::RELEASE)),
+    ];
+    check!(drains == wanted, "drains (taken, word, keys): {drains:?}");
     Ok(())
 }
 

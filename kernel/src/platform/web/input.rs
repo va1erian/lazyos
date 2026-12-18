@@ -101,43 +101,56 @@ pub fn sleep(ns: u64) {
     super::host::wait32(&RING.bell, seen, ns);
 }
 
-/// Take every record waiting and hand each byte to its decoder: interrupt
-/// context, as the i8042's handler (the mask closed, outside an interrupt
-/// window). Returns the records taken.
+/// Records one drain takes at most: a full ring (1,024) in one stretch
+/// with the mask closed is four of these; the rest wait for the next tick
+/// or wake, as `pending` still says.
+pub const BATCH: usize = 256;
+
+/// Take up to [`BATCH`] waiting records and hand each byte to its decoder:
+/// interrupt context, as the i8042's handler (the mask closed, outside an
+/// interrupt window). Returns the records taken.
 ///
 /// A loss is ordered among the records: the page writes nothing while the
-/// lost word is set, so a head read after a set word is seen is where the
-/// loss happened. What came before it is delivered, then every key goes,
-/// and only then is the word cleared: a key the page sends after the loss
-/// is never let go with the rest. A loss the page tells after the head was
-/// read waits for the next drain, after the records before it.
+/// lost word says [`LOSS`], so a head read after it is seen is where the
+/// loss happened. What came before it is delivered (over as many drains
+/// as it takes), then every key goes, and only then is the word cleared: a
+/// key the page sends after the loss is never let go with the rest. A loss
+/// the page tells after the head was read waits for the next drain, after
+/// the records before it.
 pub fn drain() -> usize {
     let tail = RING.tail.load(Ordering::Relaxed);
     let told = RING.lost.load(Ordering::Acquire);
     let head = RING.head.load(Ordering::Acquire);
-    let mut lost = told == LOSS;
-    let mut count = head.wrapping_sub(tail) as usize;
+    let waiting = head.wrapping_sub(tail) as usize;
     // A head more than a ring ahead (or behind the tail) was not written by
     // a page that waits for room: the slots hold nothing that can be
     // trusted as input, so none is read and the tail meets the head.
-    if count > SLOTS {
-        lost = true;
-        count = 0;
-    }
+    let lie = waiting > SLOTS;
+    let count = if lie { 0 } else { waiting.min(BATCH) };
     for step in 0..count {
         let at = tail.wrapping_add(step as u32) as usize % SLOTS;
         deliver(RING.slots[at].load(Ordering::Relaxed));
     }
     // The slots are the page's again only once they are read.
-    RING.tail.store(head, Ordering::Release);
+    let caught_up = lie || count == waiting;
+    RING.tail.store(
+        if lie {
+            head
+        } else {
+            tail.wrapping_add(count as u32)
+        },
+        Ordering::Release,
+    );
     TAKEN.fetch_add(count as u64, Ordering::Relaxed);
-    if lost {
+    if lie || (told == LOSS && caught_up) {
         lose();
     }
     // A page that waits is woken (a host call, so only then): it waits on
-    // the word rather than polling for room. A loss told after the load
-    // stays for the next drain.
+    // the word rather than polling for room. A loss is cleared only once
+    // the records before it are delivered; one told after the load stays
+    // for the next drain.
     if told != 0
+        && (caught_up || told == WAITS)
         && RING
             .lost
             .compare_exchange(told, 0, Ordering::AcqRel, Ordering::Relaxed)
