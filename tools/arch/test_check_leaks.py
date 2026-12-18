@@ -226,8 +226,11 @@ class Facade(unittest.TestCase):
         # the other fails here or in `tools/arch/check_targets.py`.
         # Stage WA1b: so does the WebAssembly pair, whose machine adds one
         # module of its own, `host`: the imports the page or Node provides,
-        # which both halves of that backend call.
-        for cpu, board, extra in (("null", "null", set()), ("wasm", "web", {"host"})):
+        # which both halves of that backend call. Stage WA3a adds the page's
+        # `screen` (the damage map the page blits from) and `input` (the
+        # ring the page writes), which only that machine has.
+        web = {"host", "screen", "input"}
+        for cpu, board, extra in (("null", "null", set()), ("wasm", "web", web)):
             arch = facade.backend_modules(check_leaks.ROOT / f"kernel/src/arch/{cpu}/mod.rs")
             machine = facade.backend_modules(check_leaks.ROOT / f"kernel/src/platform/{board}/mod.rs")
             self.assertEqual(arch, set(facade.ARCH_SEAMS), cpu)

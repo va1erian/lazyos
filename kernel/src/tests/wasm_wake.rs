@@ -184,9 +184,12 @@ fn sleep_wakes_on_records() -> Result<(), String> {
         input::drain();
         slept
     });
-    let started = crate::arch::time::monotonic_ns();
+    // Timed on the host's clock: `monotonic_ns` holds still at the end of
+    // a period while a tick is overdue (a slow host), so it can read a
+    // real 2 ms sleep as a few microseconds.
+    let started = crate::arch::time::cycles();
     input::sleep(2_000_000);
-    let idle = crate::arch::time::monotonic_ns() - started;
+    let idle = crate::arch::time::cycles().wrapping_sub(started);
     finish();
     check!(
         slept < 100_000_000,
