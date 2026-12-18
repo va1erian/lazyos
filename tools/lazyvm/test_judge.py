@@ -240,6 +240,16 @@ class WatchTests(unittest.TestCase):
         self.assertIsNone(watch.stalled(529.0))
         self.assertIn("no progress", watch.stalled(531.0))
 
+    def test_a_background_command_keeps_its_timeout_after_the_next_one_ends(self) -> None:
+        watch = boot.Watch(timeout=100, now=0.0, boot=100, idle=30)
+        watch.feed("LAZYVM:INIT:2\nLAZYVM:CMD:1:00\n", 1.0)
+        watch.feed("LAZYVM:CMD:2:00\n", 2.0)
+        watch.feed("LAZYVM:END:2:0:0:0:0:0:0\n", 7.0)
+        # Command 1 (a quiet service) still runs: its timeout counts, not the idle allowance.
+        self.assertIsNone(watch.stalled(1.0 + 100 + boot.GUEST_GRACE + 29))
+        watch.feed("LAZYVM:END:1:124:0:0:0:0:0\n", 1.0 + 100 + boot.GUEST_GRACE)
+        self.assertIsNotNone(watch.stalled(1.0 + 100 + boot.GUEST_GRACE + 31))
+
     def test_a_line_split_across_reads_counts_once_whole(self) -> None:
         watch = boot.Watch(timeout=10, now=0.0)
         watch.feed("LAZYVM:IN", 1.0)

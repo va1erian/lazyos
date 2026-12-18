@@ -38,7 +38,9 @@ class Watch:
         self.timeout, self.boot, self.idle = timeout, boot, idle
         self.start = self.last = now
         self.started = False
-        self.command_start: float | None = None
+        # When each running command started, by number: a background command (`&`) runs
+        # beside the ones after it, so more than one may be running at once.
+        self.running: dict[str, float] = {}
         self.partial = ""
         self.verdict: str | None = None
 
@@ -53,13 +55,14 @@ class Watch:
 
     def marker(self, rest: str, now: float) -> None:
         self.last = now
-        kind = rest.split(":", 1)[0]
+        kind, _, tail = rest.partition(":")
+        number = tail.split(":", 1)[0]
         if kind == "INIT":
             self.started = True
         elif kind == "CMD":
-            self.command_start = now
+            self.running[number] = now
         elif kind == "END":
-            self.command_start = None
+            self.running.pop(number, None)
         elif kind == "DONE":
             self.verdict = "done"
         elif kind == "FAIL" and self.verdict is None:
@@ -72,8 +75,9 @@ class Watch:
                 return f"the boot did not reach the fixture in {self.boot:.0f} s"
             return None
         deadline = self.last + self.idle
-        if self.command_start is not None:
-            deadline = max(deadline, self.command_start + self.timeout + GUEST_GRACE + self.idle)
+        if self.running:
+            latest = max(self.running.values())
+            deadline = max(deadline, latest + self.timeout + GUEST_GRACE + self.idle)
         if now > deadline:
             return f"no progress from the fixture for {now - self.last:.0f} s"
         return None

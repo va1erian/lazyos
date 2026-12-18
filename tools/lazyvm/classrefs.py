@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import struct
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -124,7 +125,8 @@ def jar_classes(path: Path) -> dict[str, bytes]:
                         raise ClassError(f"{path}: {info.filename} is too large")
                     out[info.filename[: -len(".class")]] = jar.read(info)
             return out
-    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError) as error:
+    except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, EOFError, NotImplementedError,
+            zlib.error) as error:
         raise ClassError(f"{path}: not a readable jar ({error})") from error
 
 
