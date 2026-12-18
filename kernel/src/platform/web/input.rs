@@ -96,10 +96,18 @@ pub fn sleep(ns: u64) {
 /// Take every record waiting and hand each byte to its decoder: interrupt
 /// context, as the i8042's handler (the mask closed, outside an interrupt
 /// window). Returns the records taken.
+///
+/// A loss is ordered among the records: the page writes nothing while the
+/// lost word is set, so a head read after a set word is seen is where the
+/// loss happened. What came before it is delivered, then every key goes,
+/// and only then is the word cleared: a key the page sends after the loss
+/// is never let go with the rest. A loss the page tells after the head was
+/// read waits for the next drain, after the records before it.
 pub fn drain() -> usize {
     let tail = RING.tail.load(Ordering::Relaxed);
+    let told = RING.lost.load(Ordering::Acquire) != 0;
     let head = RING.head.load(Ordering::Acquire);
-    let mut lost = RING.lost.swap(0, Ordering::AcqRel) != 0;
+    let mut lost = told;
     let mut count = head.wrapping_sub(tail) as usize;
     // A head more than a ring ahead (or behind the tail) was not written by
     // a page that waits for room: the slots hold nothing that can be
@@ -117,6 +125,9 @@ pub fn drain() -> usize {
     TAKEN.fetch_add(count as u64, Ordering::Relaxed);
     if lost {
         lose();
+    }
+    if told {
+        RING.lost.store(0, Ordering::Release);
     }
     count
 }
@@ -154,11 +165,15 @@ pub const fn record(port: u32, payload: u32) -> u32 {
 }
 
 /// The page's side, for the suite: write `records` and ring the bell, as
-/// `input.mjs` does; false (nothing written) when they do not fit.
+/// `input.mjs` does; false (nothing written) when they do not fit, or
+/// while a loss the kernel has not taken waits.
 #[cfg(lazyos_tests)]
 pub fn push_for_test(records: &[u32]) -> bool {
     let head = RING.head.load(Ordering::Relaxed);
     let tail = RING.tail.load(Ordering::Acquire);
+    if RING.lost.load(Ordering::Acquire) != 0 {
+        return false;
+    }
     if head.wrapping_sub(tail) as usize + records.len() > SLOTS {
         RING.lost.store(1, Ordering::Release);
         return false;

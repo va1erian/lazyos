@@ -40,8 +40,12 @@ export const SCANCODES = (() => {
     MetaRight: [0xe0, 0x5c], ArrowUp: [0xe0, 0x48], ArrowLeft: [0xe0, 0x4b],
     ArrowRight: [0xe0, 0x4d], ArrowDown: [0xe0, 0x50], Home: [0xe0, 0x47], End: [0xe0, 0x4f],
     PageUp: [0xe0, 0x49], PageDown: [0xe0, 0x51], Insert: [0xe0, 0x52], Delete: [0xe0, 0x53],
-    NumpadEnter: [0xe0, 0x1c],
+    NumpadEnter: [0xe0, 0x1c], IntlBackslash: 0x56, NumLock: 0x45, ScrollLock: 0x46,
+    NumpadMultiply: 0x37, NumpadSubtract: 0x4a, NumpadAdd: 0x4e, NumpadDecimal: 0x53,
+    NumpadDivide: [0xe0, 0x35], ContextMenu: [0xe0, 0x5d],
   };
+  // The keypad's digits, by their set-1 codes.
+  [0x52, 0x4f, 0x50, 0x51, 0x4b, 0x4c, 0x4d, 0x47, 0x48, 0x49].forEach((make, digit) => (table[`Numpad${digit}`] = make));
   "1234567890".split("").forEach((digit, at) => (table[`Digit${digit}`] = 0x02 + at));
   for (const [row, first] of [["QWERTYUIOP", 0x10], ["ASDFGHJKL", 0x1e], ["ZXCVBNM", 0x2c]]) {
     row.split("").forEach((letter, at) => (table[`Key${letter}`] = first + at));
@@ -206,10 +210,10 @@ export class Input {
       return;
     }
     // The ring is full: the kernel lets keys go after a loss, not the
-    // buttons, so a change of buttons is sent again on the next frame
-    // (the kernel drains the ring at least once a tick), as they are
-    // wanted then, not as they were.
-    if (buttons !== this.buttons && !this.retrying) {
+    // buttons, so the pointer is sent again on the next frame (the kernel
+    // drains the ring at least once a tick), where it is and with the
+    // buttons as they are wanted then, not as they were.
+    if (!this.retrying) {
       this.retrying = true;
       requestAnimationFrame(() => {
         this.retrying = false;

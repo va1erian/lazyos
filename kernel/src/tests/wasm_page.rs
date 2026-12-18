@@ -384,19 +384,25 @@ fn loss_releases_keys() -> Result<(), String> {
     feed(consumer, &[key(0x1e)])?;
     let (_, _, losses) = input::counts_for_test();
     let too_many = alloc::vec![key(0); input::SLOTS + 1];
-    let (fitted, taken) = irq::without(|| (input::push_for_test(&too_many), input::drain()));
+    // Nothing passes a loss the kernel has not taken; a key after it stays.
+    let (fitted, frozen, taken) = irq::without(|| {
+        let fitted = input::push_for_test(&too_many);
+        (fitted, input::push_for_test(&[key(0x30)]), input::drain())
+    });
     let mut out = Vec::new();
     bus::drain(consumer, task::KERNEL_TASK, usize::MAX, &mut out).map_err(|e| format!("{e:?}"))?;
+    out.extend(feed(consumer, &[key(0x30)])?);
     let (_, _, after) = input::counts_for_test();
     finish();
     check!(
-        !fitted && taken == 0,
-        "a batch past the ring fitted {fitted}, took {taken}"
+        !fitted && !frozen && taken == 0,
+        "past the ring: fitted {fitted}, then {frozen}, took {taken}"
     );
     check!(after == losses + 1, "losses went {losses} -> {after}");
     let keys = shape(&out, &[kind::KEY]);
+    let b_down = (kind::KEY, 0x05, value::PRESS);
     check!(
-        keys == [(kind::KEY, 0x04, value::RELEASE)],
+        keys == [(kind::KEY, 0x04, value::RELEASE), b_down],
         "after the loss: {keys:?}"
     );
     Ok(())
@@ -469,7 +475,7 @@ fn input_soak() -> Result<(), String> {
         for step in 0..52 {
             batch.push(place((round * 7 + step) % 1024, (round + step * 3) % 768));
         }
-        feed_into(consumer, &batch, &mut out)?;
+        out.extend(feed(consumer, &batch)?);
         presses += shape(&out, &[kind::KEY])
             .iter()
             .filter(|k| k.2 == value::PRESS)
@@ -489,10 +495,5 @@ fn input_soak() -> Result<(), String> {
         state.x,
         state.y
     );
-    Ok(())
-}
-
-fn feed_into(consumer: usize, records: &[u32], out: &mut Vec<RawEvent>) -> Result<(), String> {
-    out.extend(feed(consumer, records)?);
     Ok(())
 }

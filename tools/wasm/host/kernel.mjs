@@ -54,7 +54,9 @@ const lastNs = clock ? new BigInt64Array(clock) : null;
 // Console text is decoded from a private copy: a decoder refuses shared bytes.
 const decoder = new TextDecoder();
 // A private word to sleep on: nothing ever notifies it, so a wait lasts its
-// timeout (an idle CPU waiting for its next tick, never a poll).
+// timeout (a task parked for good, the deadline timer). An idle CPU waits
+// for its next tick on the input ring's bell instead (`wait32`), which the
+// page rings.
 const idle = new Int32Array(new SharedArrayBuffer(4));
 
 /** Send `message` in the run's order. */

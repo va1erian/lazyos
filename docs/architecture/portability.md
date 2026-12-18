@@ -2059,8 +2059,8 @@ over the harness runs of this stage (n is the samples in one run):
 
 | What | Median | Worst | n |
 |---|---|---|---|
-| A draw: copy and `putImageData` of the damaged rows | 0.32 to 0.44 ms | 3.4 to 168 ms (the first draw, all 768 rows, during boot; the rest of the last run at most 1.9 ms) | 38 to 45 |
-| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 180 ms (during boot) | 37 to 44 |
+| A draw: copy and `putImageData` of the damaged rows | 0.32 to 0.44 ms | 3.4 to 168 ms (the first draw, all 768 rows, during boot; the rest of one run at most 1.9 ms) | 37 to 45 |
+| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 182 ms (during boot) | 36 to 44 |
 | An input sent to the end of the next draw | 1.5 to 12.9 ms | | 2 or 3 |
 
 The canvas matched the framebuffer exactly both times it was compared.
@@ -2087,15 +2087,14 @@ Left:
    samples, and is "to the next draw", not to the draw that shows the
    input.
 7. Keys are mapped by physical position (`KeyboardEvent.code`) with `inputd`'s
-   layout; keys with no set-1 code in the page's table (the numeric keypad,
-   media keys) are dropped.
+   layout; keys with no set-1 code in the page's table (media keys, the
+   Japanese and Korean extra keys) are dropped.
 8. The front-end wiring of 5.5 (`run_demo.py --arch wasm32` serving the
    page, a launcher control) is not done.
-9. The page sends canvas pixels, and the kernel clamps them to its pointer
-   bounds, which become the logical screen once the display is up. On the
-   page that is the whole canvas (1024x768, scale 1); a capped, centred or
-   scaled logical screen (`display.max`, HiDPI) would need the page's
-   pixels mapped through its offset and scale.
+9. The page sends canvas pixels (the whole framebuffer); the kernel moves
+   them by the logical screen's offset (`mouse::set_origin`) and clamps
+   them to its size. A scaled logical screen (HiDPI) is not mapped: on the
+   page the scale is 1.
 
 ## Perf baseline
 

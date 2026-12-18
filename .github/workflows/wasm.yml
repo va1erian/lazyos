@@ -68,8 +68,10 @@ jobs:
     runs-on: ubuntu-latest
     # The suite runs about 12 minutes on a desktop host (soaks of timed waits
     # end at the tick; task_switch_spawn_exit_soak starts 20,000 Workers),
-    # plus two -Zbuild-std builds: room for a slow runner.
-    timeout-minutes: 60
+    # plus three -Zbuild-std kernel builds (the suite's, the boot's, the
+    # page's) and the browser run (at most 10 minutes): room for a slow
+    # runner.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

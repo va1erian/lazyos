@@ -1,7 +1,7 @@
 //! PS/2 mouse driver (i8042 auxiliary port, IRQ12).
 
 use crate::platform::pio::{inb, outb};
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
 /// Current mouse state in screen pixels.
@@ -24,6 +24,9 @@ static STATE: Mutex<MouseState> = Mutex::new(MouseState {
     moved: false,
 });
 static BOUNDS: Mutex<(i32, i32)> = Mutex::new((1280, 720));
+/// Where the bounds sit in the framebuffer (`x << 32 | y`): the logical
+/// screen's offset, which an absolute pointer's framebuffer pixels lose.
+static ORIGIN: AtomicU64 = AtomicU64::new(0);
 static PACKET: Mutex<Packet> = Mutex::new(Packet::new());
 
 /// Bytes per packet: 3 for a plain PS/2 mouse, 4 once the IntelliMouse wheel
@@ -189,6 +192,13 @@ pub fn set_bounds(width: i32, height: i32) {
     })
 }
 
+/// Where the logical screen sits in the framebuffer: [`place`] takes
+/// framebuffer pixels (the page's canvas is the whole framebuffer) and
+/// moves them by this before clamping to the bounds.
+pub fn set_origin(x: i32, y: i32) {
+    ORIGIN.store((x.max(0) as u64) << 32 | y.max(0) as u64, Ordering::Relaxed);
+}
+
 /// Feed a byte from the auxiliary port (called from the IRQ12 handler).
 pub fn push_byte(byte: u8) {
     let len = PACKET_LEN.load(Ordering::Relaxed);
@@ -255,7 +265,8 @@ pub fn push_byte(byte: u8) {
     }
 }
 
-/// Put the pointer at `(x, y)`, screen pixels, clamped to the screen: an
+/// Put the pointer at `(x, y)`, framebuffer pixels, clamped to the screen
+/// once moved by its origin ([`set_origin`]): an
 /// absolute pointing device, the page's (`platform::web::input`), whose
 /// position is the browser's and so needs no deltas, no acceleration and
 /// no guess at where the kernel's pointer is. Called where [`push_byte`]
@@ -263,6 +274,8 @@ pub fn push_byte(byte: u8) {
 #[cfg_attr(not(any(lazyos_tests, target_arch = "wasm32")), allow(dead_code))]
 pub fn place(x: i32, y: i32) {
     let (width, height) = *BOUNDS.lock();
+    let origin = ORIGIN.load(Ordering::Relaxed);
+    let (x, y) = (x - (origin >> 32) as i32, y - origin as u32 as i32);
     let (x, y) = (x.clamp(0, width - 1), y.clamp(0, height - 1));
     // The bus hears every place, even one where the pointer already is:
     // `inputd` keeps a position of its own (it may have just restarted),

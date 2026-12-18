@@ -350,6 +350,11 @@ pub fn place_publishes_absolute() -> Result<(), String> {
     place(width + 50, -3);
     let clamped = drain_all(owner, 16)?;
     let state = mouse::state();
+    // A logical screen inset in the framebuffer: its pixels lose the inset.
+    mouse::set_origin(10, 20);
+    place(x + 10, y + 20);
+    let inset = drain_all(owner, 16)?;
+    mouse::set_origin(0, 0);
     bus::reset();
     check!(
         moved.len() == 1 && moved[0].kind == kind::ABS_MOTION && moved[0].device == MOUSE,
@@ -367,6 +372,11 @@ pub fn place_publishes_absolute() -> Result<(), String> {
         shape(&still) == shape(&moved),
         "the same pixel again gave {:x?}",
         shape(&still)
+    );
+    check!(
+        shape(&inset) == shape(&moved),
+        "an inset screen's pixel gave {:x?}",
+        shape(&inset)
     );
     check!(
         clamped.len() == 1 && pointer::unpack_abs(clamped[0].value) == (0xFFFF, 0),
