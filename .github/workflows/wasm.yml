@@ -52,9 +52,10 @@ concurrency:
 jobs:
   suite:
     runs-on: ubuntu-latest
-    # The suite runs about 7 minutes on a desktop host (soaks of timed waits
-    # end at the tick), plus two -Zbuild-std builds: room for a slow runner.
-    timeout-minutes: 45
+    # The suite runs about 12 minutes on a desktop host (soaks of timed waits
+    # end at the tick; task_switch_spawn_exit_soak starts 20,000 Workers),
+    # plus two -Zbuild-std builds: room for a slow runner.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -68,6 +69,7 @@ jobs:
             . -> target/wasm-programs
       - run: python tools/test/test_protocol.py
       - run: python tools/wasm/test_programs.py
+      - run: node --test tools/wasm/host/turn.test.mjs
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py
       - if: always()

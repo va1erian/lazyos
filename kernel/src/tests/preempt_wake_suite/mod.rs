@@ -14,10 +14,12 @@ use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, TaskState, WaitKind};
 
 mod irq_latency;
+mod pingpong;
 mod runwait;
 mod same_class;
 
 pub(super) use irq_latency::*;
+pub(in crate::tests) use pingpong::CASES as SWITCH_CASES;
 use runwait::{runwait_ledger_rules, runwait_ledger_soak};
 use same_class::same_class_wake_bounded;
 

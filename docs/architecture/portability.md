@@ -1527,6 +1527,19 @@ services is WA2b (the list at the end).
   tick 2 and, if the clock has not passed it, sleeps until it has (at most
   30 ms, interrupts on). It passes on x86-64 in the full suite, the SMP
   suite and run alone.
+- **Tests of the switch.** Two neutral cases (`preempt_wake_suite/pingpong.rs`,
+  so x86-64 runs them too): `task_switch_ring_order_and_state`, three
+  Realtime threads taking turns round a ring through block, wake and
+  yield for 1000 rounds, each checking on resuming that its stack and turn
+  count are as it left them, and the kernel task checking the order; and
+  `task_switch_spawn_exit_soak`, 20,000 rounds of a thread that exits at
+  once (on a reused slot, so on WebAssembly a retired Worker and a fresh
+  one each round) beside a long-lived partner woken every round, with the
+  free slots and live kernel stacks back at their start. The host's
+  `take_turn` loop is `tools/wasm/host/turn.mjs`, with a Node self-test
+  (`turn.test.mjs`, a step of `wasm.yml`): a named turn is taken, a stale
+  Worker leaves, a turn taken as the slot moves on is given back, and a
+  wake for another frame does not end the wait.
 - **The programs build.** `python tools/wasm/programs.py` (a step of
   `wasm.yml`) builds every program in `user/` for the target table's
   `wasm32` row and checks each module in Node: it imports only

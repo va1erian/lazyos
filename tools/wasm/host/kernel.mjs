@@ -13,6 +13,7 @@
 
 import { parentPort, workerData } from "node:worker_threads";
 import { getRandomValues } from "node:crypto";
+import { Leave, takeTurn } from "./turn.mjs";
 
 const { module, memory, counter, epoch, role, slot, frame, generation, firstCase } = workerData;
 
@@ -24,8 +25,6 @@ class Exit extends Error {
   }
 }
 
-/** Thrown by `take_turn`: this Worker's task is gone. */
-class Leave extends Error {}
 
 const words = new Int32Array(memory.buffer);
 const sequence = new Int32Array(counter);
@@ -66,28 +65,9 @@ const imports = {
     },
     first_case: () => firstCase,
     take_turn(turn, frame, generationWord, generation) {
-      // In the host, not the kernel: a Worker woken for another frame (a
-      // notify wakes every waiter on the word) or retired meanwhile must
-      // not run kernel code on a stack that may be another task's now.
-      const at = index(turn);
-      const mine = frame | 0;
       const gen = index(generationWord);
       const stale = () => Atomics.load(words, gen) !== (generation | 0);
-      for (;;) {
-        if (stale()) throw new Leave("left");
-        const now = Atomics.load(words, at);
-        if (now === mine) {
-          if (Atomics.compareExchange(words, at, mine, 0) !== mine) continue;
-          // A turn taken just as the slot moved on was the new task's (its
-          // frame may sit where this one did): give it back and leave.
-          if (!stale()) return;
-          Atomics.compareExchange(words, at, 0, mine);
-          Atomics.notify(words, at);
-          throw new Leave("left");
-        }
-        // Returns at once if the word no longer holds `now`: no wake is lost.
-        Atomics.wait(words, at, now);
-      }
+      takeTurn(words, index(turn), frame | 0, stale);
     },
     notify32(addr) {
       Atomics.notify(words, index(addr));
