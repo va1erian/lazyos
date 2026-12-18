@@ -28,10 +28,10 @@ fn fresh() -> Result<(), String> {
     Ok(())
 }
 
-/// Spawn a fork child (which inherits the kernel's class) and put it in
+/// Spawn a parked task (which inherits the kernel's class) and put it in
 /// `class`.
 fn child(class: PriorityClass) -> Result<usize, String> {
-    let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+    let slot = crate::tests::parked::task()?;
     check!(
         task::set_priority(slot, class),
         "set_priority({slot}) failed"
@@ -312,7 +312,7 @@ pub fn priority_api_and_cpu_accounting() -> Result<(), String> {
         .ok_or("the child is missing from cpu_usage")?;
     check!(
         row.class == PriorityClass::Realtime
-            && row.name == "fork"
+            && row.name == "parked"
             && row.state == TaskState::Runnable
             && row.ticks == charged(&usage, slot),
         "cpu_usage row is {row:?}"

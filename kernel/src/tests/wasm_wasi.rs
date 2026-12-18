@@ -35,7 +35,7 @@ pub const CASES: &[(&str, Test)] = &[
 const MSG: (u32, &[u8]) = (1024, b"WASI suite\n");
 const IOV: u32 = 1040;
 const BAD_IOV: u32 = 1048;
-const OUT: u32 = 1100;
+pub(super) const OUT: u32 = 1100;
 const PATHS: u32 = 1200;
 const BUF: u32 = 2048;
 const SUB: u32 = 3000;
@@ -71,7 +71,7 @@ fn data() -> Vec<(u32, Vec<u8>)> {
 }
 
 /// The module of `imports` running `steps` over [`data`].
-fn script(imports: &[&'static str], steps: &[Step]) -> Vec<u8> {
+pub(super) fn script(imports: &[&'static str], steps: &[Step]) -> Vec<u8> {
     let data = data();
     let refs: Vec<(u32, &[u8])> = data.iter().map(|(at, bytes)| (*at, &bytes[..])).collect();
     module(imports, &refs, steps)

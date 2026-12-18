@@ -113,9 +113,9 @@ fn select() {
 /// never asks, and a selection clears the request.
 pub fn wake_rules() -> Result<(), String> {
     fresh();
-    let normal = task::spawn_fork().map_err(|e| format!("fork: {e}"))?;
-    let realtime = task::spawn_fork().map_err(|e| format!("fork: {e}"))?;
-    let peer = task::spawn_fork().map_err(|e| format!("fork: {e}"))?;
+    let normal = crate::tests::parked::task()?;
+    let realtime = crate::tests::parked::task()?;
+    let peer = crate::tests::parked::task()?;
     task::set_priority(normal, PriorityClass::Normal);
     task::set_priority(realtime, PriorityClass::Realtime);
     task::set_priority(peer, PriorityClass::Interactive);

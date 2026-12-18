@@ -180,7 +180,7 @@ fn runs_while_asleep() -> Result<(), String> {
 /// the CPU, and not reaped once finished.
 fn oncpu_mark_guards() -> Result<(), String> {
     fresh();
-    let a = task::spawn_fork().map_err(|e| format!("fork: {e}"))?;
+    let a = crate::tests::parked::task()?;
     let result = oncpu_mark_steps(a);
     // Whatever failed: a mark left naming another CPU would keep the slot
     // from ever being selected or reaped again.

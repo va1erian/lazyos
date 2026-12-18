@@ -203,6 +203,7 @@ mod native_exec_suite;
 mod notify_suite;
 mod nvme_suite;
 mod overlay_suite;
+mod parked;
 mod partition_suite;
 mod pipe_suite;
 mod poll_keys_epoll;
@@ -273,6 +274,8 @@ mod wasm_program_soak;
 mod wasm_shared;
 #[cfg(target_arch = "wasm32")]
 mod wasm_shared_modules;
+#[cfg(target_arch = "wasm32")]
+mod wasm_spawnv;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wake;
 #[cfg(target_arch = "wasm32")]

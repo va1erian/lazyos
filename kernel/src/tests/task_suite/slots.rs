@@ -61,7 +61,7 @@ pub fn kstack_lives_and_dies_with_its_task() -> Result<(), String> {
         task::kstack_top(task::KERNEL_TASK) == 0,
         "the kernel task has a task stack"
     );
-    let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
+    let leader = crate::tests::parked::task().map_err(|error| format!("leader: {error}"))?;
     let mut tops = Vec::new();
     for _ in 0..8 {
         task::harness::switch_current(leader);
@@ -127,7 +127,7 @@ pub fn threads_fill_the_ceiling() -> Result<(), String> {
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
     let baseline = diag::live_kstacks();
-    let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
+    let leader = crate::tests::parked::task().map_err(|error| format!("leader: {error}"))?;
     for generation in 0..3 {
         let (heap, frames) = (mem::heap_stats().used, mem::frame_stats().live());
         let (slots, reason) = fill_threads(leader)?;
@@ -200,7 +200,7 @@ pub fn threads_stop_before_the_heap_runs_out() -> Result<(), String> {
     task::register_kernel();
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
-    let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
+    let leader = crate::tests::parked::task().map_err(|error| format!("leader: {error}"))?;
     let failures = mem::heap_stats().grow_failures;
     limits::set_for_test(Id::HeapMax, 16 << 20);
     // Take the free list in 1 MiB pieces (it is fragmented: one big block
@@ -261,7 +261,7 @@ pub fn thread_ceiling_soak() -> Result<(), String> {
 
 fn thread_ceiling_generations(generations: usize) -> Result<(), String> {
     let baseline = diag::live_kstacks();
-    let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
+    let leader = crate::tests::parked::task().map_err(|error| format!("leader: {error}"))?;
     let mut steady = None;
     let mut first_slots = Vec::new();
     for generation in 0..generations {
