@@ -122,25 +122,13 @@ pub fn drain() -> usize {
 }
 
 /// Records were lost: whatever release they carried will never come, so
-/// every held key goes, and the loss is told (a page that keeps losing is
-/// a few lines and a count, not a flood).
+/// every held key goes. The loss is counted, not printed: this runs as an
+/// interrupt handler, and the code it stopped may hold the serial port's
+/// lock. The page counts what it dropped itself (`input.mjs`'s `dropped`,
+/// which the harness judges).
 fn lose() {
-    /// Drops in a burst are a few lines and a count.
-    static BUDGET: tracefmt::Budget = tracefmt::Budget::new(10, 1000);
-    let losses = LOSSES.fetch_add(1, Ordering::Relaxed) + 1;
+    LOSSES.fetch_add(1, Ordering::Relaxed);
     crate::input::keyboard::release_all_after_loss();
-    // Called where the mask opened, so no lock the trace path takes is
-    // held on this CPU (as the i8042's handler outside a window).
-    match BUDGET.charge(crate::task::ticks()) {
-        tracefmt::Charge::Deny => {}
-        tracefmt::Charge::AllowAfter(n) => {
-            crate::trace::line!(tracefmt::Channel::Dev, "WEB:INPUT:DROP:SUPPRESSED n={n}");
-            crate::trace::line!(tracefmt::Channel::Dev, "WEB:INPUT:DROP losses={losses}");
-        }
-        tracefmt::Charge::Allow => {
-            crate::trace::line!(tracefmt::Channel::Dev, "WEB:INPUT:DROP losses={losses}");
-        }
-    }
 }
 
 /// Hand one record to its port's decoder.

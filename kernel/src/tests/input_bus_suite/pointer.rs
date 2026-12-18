@@ -334,7 +334,8 @@ pub fn ps2_mouse_reaches_bus() -> Result<(), String> {
 
 /// An absolute pointer (`mouse::place`, the page's) publishes one
 /// `ABS_MOTION` that `inputd`'s scaling turns back into the same pixel,
-/// nothing for the pixel it is at, and clamps a pixel past the screen.
+/// again for the pixel it is at (`inputd` keeps its own position), and
+/// clamps a pixel past the screen.
 pub fn place_publishes_absolute() -> Result<(), String> {
     fresh();
     let owner = consumer()?;
@@ -363,7 +364,7 @@ pub fn place_publishes_absolute() -> Result<(), String> {
         pixel(ay, height)
     );
     check!(
-        still.is_empty(),
+        shape(&still) == shape(&moved),
         "the same pixel again gave {:x?}",
         shape(&still)
     );

@@ -31,6 +31,10 @@ const value = (name, fallback) => {
 const root = resolve(value("--root", "."));
 const kernel = resolve(value("--kernel"));
 const volume = resolve(value("--volume"));
+// The page fetches them by their path under the root it is served from.
+for (const path of [kernel, volume]) {
+  if (relative(root, path).startsWith("..")) throw new Error(`${path} is not under --root ${root}`);
+}
 const steps = JSON.parse(readFileSync(value("--script"), "utf8"));
 const out = resolve(value("--out"));
 const logPath = resolve(value("--log"));

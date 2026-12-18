@@ -19,9 +19,12 @@ pub mod screen;
 /// Bring up the machine's own devices: tell the page where the screen and
 /// the input ring are. The page's mouse sends wheel packets.
 pub fn init() {
+    // The pointer is clamped to the page's screen from the first record,
+    // before the display is up.
+    crate::input::mouse::set_bounds(handoff::SCREEN_WIDTH as i32, handoff::SCREEN_HEIGHT as i32);
+    crate::input::mouse::set_wheel_mode(true);
     screen::announce();
     input::announce();
-    crate::input::mouse::set_wheel_mode(true);
 }
 
 /// What a poll point drains even where no interrupt window may open.

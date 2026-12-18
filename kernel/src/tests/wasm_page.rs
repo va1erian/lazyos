@@ -334,10 +334,13 @@ fn pointer_is_absolute() -> Result<(), String> {
         shaped[1] == (kind::BUTTON, pointer::button::LEFT, value::PRESS),
         "{shaped:?}"
     );
-    // The same place again is no motion; the release is.
+    // The same place again, then the release.
     let shaped = shape(&more, &[kind::ABS_MOTION, kind::BUTTON]);
+    let again = shape(&records, &[kind::ABS_MOTION]);
     check!(
-        shaped == [(kind::BUTTON, pointer::button::LEFT, value::RELEASE)],
+        shaped.len() == 2
+            && shaped[0] == again[0]
+            && shaped[1] == (kind::BUTTON, pointer::button::LEFT, value::RELEASE),
         "{shaped:?}"
     );
     let shaped = shape(&corner, &[kind::ABS_MOTION]);

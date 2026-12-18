@@ -158,6 +158,9 @@ export class Input {
       left -= step;
     }
     if (this.send(records)) this.wheelPx -= notches * 100;
+    // Refused: what waits is at most one packet's travel, so a backlog
+    // does not scroll on long after the wheel stopped.
+    else this.wheelPx = Math.max(-800, Math.min(700, this.wheelPx));
   }
 
   /** Let every held key and button go. */
