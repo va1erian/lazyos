@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Self-test of the WebAssembly boot's judge (`judge.py`): a good boot
+passes, and each way a boot can look good without being so fails."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from judge import SERVICES, expected, judge  # noqa: E402
+
+END = "WASM:BOOT:END:seen:threads=6:peak=7"
+
+
+def boot(*lines: str, end: str | None = END) -> str:
+    ready = [f"INIT:READY name={service} ticks={10 + i}" for i, service in enumerate(SERVICES)]
+    return "\n".join(["LazyOS: spawned init as task 1", *ready, *lines] + ([end] if end else []))
+
+
+class JudgeTest(unittest.TestCase):
+    def test_a_good_boot_passes(self):
+        ready, problems = judge(boot())
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(ready), sorted(SERVICES))
+        self.assertEqual(ready["keyd"], 11)
+
+    def test_crlf_and_noise_are_fine(self):
+        text = boot("init: spawnv /system/bin/healthd failed: errno 2").replace("\n", "\r\n")
+        self.assertEqual(judge(text)[1], [])
+
+    def test_a_late_service_fails_even_with_its_line(self):
+        _, problems = judge(boot("INIT:READY:LATE name=logd"))
+        self.assertTrue(any("logd never announced" in p for p in problems), problems)
+
+    def test_a_late_line_alone_is_not_ready(self):
+        text = boot().replace("INIT:READY name=confd ticks=12", "INIT:READY:LATE name=confd")
+        _, problems = judge(text)
+        self.assertIn("no `INIT:READY name=confd` line", problems)
+
+    def test_a_missing_service_fails(self):
+        text = boot().replace("INIT:READY name=accountsd ticks=13\n", "")
+        self.assertIn("no `INIT:READY name=accountsd` line", judge(text)[1])
+
+    def test_a_ready_line_inside_other_text_does_not_count(self):
+        text = boot().replace(
+            "INIT:READY name=keyd ticks=11", "echo INIT:READY name=keyd ticks=11"
+        )
+        self.assertIn("no `INIT:READY name=keyd` line", judge(text)[1])
+
+    def test_a_panic_or_trap_fails(self):
+        for line in (
+            "LazyOS PANIC: panicked at kernel/src/x.rs:1:1: boom",
+            "WASM:BOOT:TRAP:RuntimeError: unreachable",
+            "PROC:WASM:FAIL:task=3 program trapped",
+            "PROC:WASM:FAIL:task=3 module did not instantiate",
+            "PROC:WASM:FAIL:task=4 cannot resume at another place",
+            "wasm: the program did not instantiate: CompileError: bad",
+        ):
+            self.assertTrue(judge(boot(line))[1], line)
+
+    def test_the_run_must_end_by_seeing_everything(self):
+        self.assertTrue(judge(boot(end=None))[1])
+        self.assertTrue(judge(boot(end="WASM:BOOT:END:timeout:threads=6:peak=7"))[1])
+        self.assertTrue(judge(boot(end="WASM:BOOT:END:exit=2:threads=1:peak=1"))[1])
+
+    def test_the_runner_waits_for_each_service(self):
+        self.assertEqual(len(expected()), len(SERVICES))
+        for text, service in zip(expected(), SERVICES):
+            self.assertEqual(text, f"INIT:READY name={service} ticks=")
+            # The late line never satisfies the runner's wait.
+            self.assertNotIn(text, f"INIT:READY:LATE name={service}")
+
+
+if __name__ == "__main__":
+    unittest.main()

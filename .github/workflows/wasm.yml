@@ -8,7 +8,9 @@ name: wasm
 # with its reason (kernel/src/tests/wasm_skip.txt); every other case must
 # pass. `tools/wasm/programs.py` builds the native programs (`user/`) for
 # the target table's wasm32 row and checks each module's imports and
-# exports.
+# exports. `tools/wasm/boot.py` (stage WA2b) boots the services kernel from
+# a memory disk and fails unless `init` announces `messengerd`, `keyd`,
+# `confd`, `accountsd` and `logd` ready (`tools/wasm/judge.py`).
 
 on:
   push:
@@ -21,6 +23,7 @@ on:
       - "tools/wasm/**"
       - "tools/test/protocol.py"
       - "tools/test/serialwatch.py"
+      - "build_support/**"
       - ".github/workflows/wasm.yml"
       - "rust-toolchain.toml"
       - "Cargo.toml"
@@ -35,6 +38,7 @@ on:
       - "tools/wasm/**"
       - "tools/test/protocol.py"
       - "tools/test/serialwatch.py"
+      - "build_support/**"
       - ".github/workflows/wasm.yml"
       - "rust-toolchain.toml"
       - "Cargo.toml"
@@ -67,14 +71,20 @@ jobs:
           workspaces: |
             . -> target/wasm
             . -> target/wasm-programs
+            . -> target/wasm-boot
       - run: python tools/test/test_protocol.py
       - run: python tools/wasm/test_programs.py
+      - run: python tools/wasm/test_judge.py
       - run: node --test tools/wasm/host/turn.test.mjs
+      - run: cargo test -p wasmprog
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py
+      - run: python tools/wasm/boot.py
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: wasm-suite-log
-          path: target/wasm/suite.log
+          path: |
+            target/wasm/suite.log
+            target/wasm-boot/boot.log
           if-no-files-found: ignore

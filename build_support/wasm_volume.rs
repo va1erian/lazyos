@@ -1,0 +1,60 @@
+//! The boot volume of the WebAssembly kernel (stage WA2b of
+//! docs/arch-abstraction-plan.md): the ramdisk `tools/wasm/boot.py` hands
+//! the kernel (`Handoff.ramdisk`), written by the same code as the USB
+//! stick's RAM root ([`usb_ramdisk::write`]: an MBR, a FAT `/boot` with
+//! `lazyos.cfg`, an ext2 OS volume), so the kernel mounts it through the
+//! configured layout as it mounts a disk. It carries the OS volume's
+//! directories, the default account database (`accountsd`'s and `keyd`'s,
+//! as a services image seeds it) and the programs of the WA2 boot, built
+//! for wasm32 (`tools/wasm/programs.py`): `init` and the services it starts
+//! that the boot judges.
+
+use std::path::Path;
+
+use crate::accounts_seed::{self, Seed};
+use crate::os_image::{self, OsFiles, Sink};
+use crate::os_layout;
+use crate::usb_ramdisk::{self, Settings, Written};
+
+/// The programs on the volume: each `<name>.wasm` of the programs' build
+/// directory, at its place in `/system/bin`. Beside the services, the two
+/// tools their boot checks start: `init`'s launch-cap self-test needs
+/// `messengerctl` installed, and `confd` starts `confctl` once.
+pub const PROGRAMS: [(&str, &str); 8] = [
+    ("init", fhs::bin::INIT),
+    ("messengerd", fhs::bin::MESSENGERD),
+    ("logd", fhs::bin::LOGD),
+    ("confd", fhs::bin::CONFD),
+    ("keyd", fhs::bin::KEYD),
+    ("accountsd", fhs::bin::ACCOUNTSD),
+    ("messengerctl", fhs::bin::MESSENGERCTL),
+    ("confctl", fhs::bin::CONFCTL),
+];
+
+/// Room left free on the OS volume: the journals, the configuration store
+/// and the account database the services write at boot.
+const ROOT_FREE: u64 = 8 << 20;
+
+/// Write the boot volume to `out` from the modules in `programs`.
+pub fn write(out: &Path, programs: &Path) -> Result<Written, String> {
+    let mut files = OsFiles::default();
+    for (name, path) in PROGRAMS {
+        let module = programs.join(format!("{name}.wasm"));
+        if !module.is_file() {
+            return Err(format!(
+                "{} is missing (run tools/wasm/programs.py)",
+                module.display()
+            ));
+        }
+        files.add_file(path, module);
+    }
+    let db = accounts_seed::database(Seed::Accounts);
+    accounts_seed::place(&mut files, &db);
+    let dirs = os_layout::dirs(&accounts_seed::homes(&db));
+    let settings = Settings {
+        uuid: os_image::new_uuid(),
+        root_free: ROOT_FREE,
+        image_id: None,
+    };
+    usb_ramdisk::write(out, &settings, &dirs, &files.files())
+}

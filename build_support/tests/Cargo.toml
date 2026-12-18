@@ -9,6 +9,12 @@ license = "GPL-3.0-or-later"
 [lib]
 path = "lib.rs"
 
+# The WebAssembly kernel's boot volume (`../wasm_volume.rs`, stage WA2b):
+# `tools/wasm/boot.py` runs it.
+[[bin]]
+name = "wasm-volume"
+path = "../wasm_volume_main.rs"
+
 [dependencies]
 # `fuzz` brings the in-memory device and the independent fsck-style checker.
 ext2fs = { path = "../../libs/ext2fs", features = ["fuzz"] }

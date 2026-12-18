@@ -1,0 +1,62 @@
+"""The verdict on a boot of the WebAssembly kernel (stage WA2b, `boot.py`).
+
+The boot passes when `init` announced every boot service ready in time:
+one `INIT:READY name=<service> ticks=<n>` line each (`user/src/bin/init/ready.rs`,
+written through the trace API), the runner ended because it had seen them
+all (`WASM:BOOT:END:seen`), and nothing stopped a task or the kernel on the
+way. `INIT:READY:LATE` is init's timeout path (a service that never said it
+was ready, taken as ready after 5 s): it never counts, and it fails the
+boot. The lines are the kernel's console, which mirrors every program's
+trace line (`user/src/trace.rs`), in the order the kernel wrote them.
+"""
+
+from __future__ import annotations
+
+import re
+
+#: The services the WA2 boot starts and judges (docs/arch-abstraction-plan.md,
+#: the WA2 row), each announced ready by `init`, which starts them.
+SERVICES = ("messengerd", "keyd", "confd", "accountsd", "logd")
+
+RE_READY = re.compile(r"^INIT:READY name=([a-z0-9_-]+) ticks=(\d+)$")
+RE_LATE = re.compile(r"^INIT:READY:LATE name=([a-z0-9_-]+)$")
+RE_END = re.compile(r"^WASM:BOOT:END:([^:]+):threads=(\d+):peak=(\d+)$")
+#: Lines that mean the kernel or a task stopped where it should not.
+STOPS = (
+    re.compile(r"^LazyOS PANIC: "),
+    re.compile(r"^WASM:BOOT:TRAP:"),
+    # A program the kernel stopped (`arch/wasm/program.rs`): it trapped,
+    # did not instantiate, or had no module.
+    re.compile(r"^PROC:WASM:FAIL:"),
+    re.compile(r"^wasm: the program did not instantiate: "),
+)
+
+
+def expected() -> list[str]:
+    """What the runner waits for (`boot.mjs --expect`): each service's
+    ready line up to its tick count."""
+    return [f"INIT:READY name={service} ticks=" for service in SERVICES]
+
+
+def judge(text: str) -> tuple[dict[str, int], list[str]]:
+    """Each service's ready tick, and every reason the boot fails."""
+    lines = [line.strip() for line in text.splitlines()]
+    ready: dict[str, int] = {}
+    problems = []
+    for line in lines:
+        if match := RE_READY.match(line):
+            ready.setdefault(match.group(1), int(match.group(2)))
+        elif match := RE_LATE.match(line):
+            if match.group(1) in SERVICES:
+                problems.append(f"{match.group(1)} never announced itself (INIT:READY:LATE)")
+        elif any(stop.match(line) for stop in STOPS):
+            problems.append(f"stopped: {line}")
+    for service in SERVICES:
+        if service not in ready:
+            problems.append(f"no `INIT:READY name={service}` line")
+    ends = [m for line in lines if (m := RE_END.match(line))]
+    if not ends:
+        problems.append("the runner never printed WASM:BOOT:END (it was killed?)")
+    elif ends[-1].group(1) != "seen":
+        problems.append(f"the boot ended without every ready line ({ends[-1].group(1)})")
+    return ready, problems
