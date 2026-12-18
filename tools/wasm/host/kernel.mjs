@@ -18,18 +18,24 @@
 // counter, taken while it holds the CPU, so the runner can put the console
 // lines of all Workers back in the order they were written.
 
-import { parentPort, workerData } from "node:worker_threads";
-import { getRandomValues } from "node:crypto";
+import { clockNs, inNode, parent as parentPort, workerData } from "./port.mjs";
 import { Leave, takeTurn } from "./turn.mjs";
 import { programImports } from "./program.mjs";
 import { enterKernel } from "./enter.mjs";
 import { runTimer } from "./timer.mjs";
+
+/** Frames of the gate's stack probe (`kernel/src/arch/wasm/probe.rs`):
+ * 2048 in Node, whose Workers have a 4 MiB machine stack (measured there);
+ * fewer in a page, whose Workers have less (Chrome's overflowed in `init`
+ * at 2048; 512 boots, not swept further). */
+const STACK_RESERVE = inNode ? 2048 : 512;
 
 const {
   module,
   memory,
   counter,
   epoch,
+  clock,
   role,
   slot,
   frame,
@@ -43,6 +49,10 @@ const {
 const words = new Int32Array(memory.buffer);
 const big = new BigInt64Array(memory.buffer);
 const sequence = new Int32Array(counter);
+// The run's clock floor (a page's Workers each read their own clock).
+const lastNs = clock ? new BigInt64Array(clock) : null;
+// Console text is decoded from a private copy: a decoder refuses shared bytes.
+const decoder = new TextDecoder();
 // A private word to sleep on: nothing ever notifies it, so a wait lasts its
 // timeout (an idle CPU waiting for its next tick, never a poll).
 const idle = new Int32Array(new SharedArrayBuffer(4));
@@ -91,20 +101,32 @@ const imports = {
   env: { memory },
   lazyos: {
     console_write(ptr, len) {
-      const bytes = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0);
-      // `Buffer.from` copies: the shared bytes may change once this returns.
-      post({ op: "out", text: Buffer.from(bytes).toString("utf8") });
+      // `slice` copies: the shared bytes may change once this returns.
+      const bytes = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
+      post({ op: "out", text: decoder.decode(bytes) });
     },
-    now_ns: () => process.hrtime.bigint() - epoch,
+    now_ns: () => clockNs(epoch, lastNs),
     wall_seconds: () => BigInt(Math.floor(Date.now() / 1000)),
     random_u64() {
       const word = new BigUint64Array(1);
-      getRandomValues(word);
+      globalThis.crypto.getRandomValues(word);
       return BigInt.asIntN(64, word[0]);
     },
-    sleep(ns) {
+    wait32(addr, value, ns) {
+      // Woken early by a notify of the word (the page's input bell).
       const ms = Number(ns) / 1e6;
-      if (ms > 0) Atomics.wait(idle, 0, 0, ms);
+      if (ms > 0) Atomics.wait(words, index(addr), value | 0, ms);
+    },
+    // Where the screen and its damage map are, for the page
+    // (`../web/screen.mjs`); in Node nobody looks.
+    screen(base, width, height, dirty, count, pending) {
+      const [at, map, flag] = [base >>> 0, dirty >>> 0, pending >>> 0];
+      post({ op: "news", kind: "screen", base: at, width, height, dirty: map, words: count, pending: flag });
+    },
+    stack_reserve: () => STACK_RESERVE,
+    // Where the input ring is, for the page (`../web/input.mjs`).
+    input_ring(ring, slots) {
+      post({ op: "news", kind: "input", ring: ring >>> 0, slots });
     },
     exit(code) {
       // The run ends here. Never unwound: a program's frames may be under

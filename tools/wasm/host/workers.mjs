@@ -11,7 +11,7 @@
 // counter, taken while the Worker holds the CPU). The suite runner
 // (`run.mjs`) and the boot runner (`boot.mjs`) both drive it.
 
-import { Worker } from "node:worker_threads";
+import { spawn } from "./port.mjs";
 
 /** The kernel's memory, in 64 KiB pages: 1 GiB (`arch::wasm::layout`). */
 export const PAGES = 16384;
@@ -25,12 +25,25 @@ export const PAGES = 16384;
  *
  * `firstCase` is what the `first_case` import returns (the suite's resume
  * point); `ramdisk`, a SharedArrayBuffer or null, the boot volume the
- * `ramdisk_*` imports hand over.
+ * `ramdisk_*` imports hand over. `stallSeconds` null runs no watchdog (a
+ * page). `onNews` gets what the machine's page must know (`news`
+ * messages: the screen, the input ring), and `memory` may be made by the
+ * caller, which then reads the screen from it.
  */
-export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallSeconds, onLine }) {
-  const memory = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES, shared: true });
+export function runKernel({
+  module,
+  epoch,
+  firstCase = 0,
+  ramdisk = null,
+  stallSeconds,
+  onLine,
+  onNews = () => {},
+  memory = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES, shared: true }),
+}) {
   const counter = new SharedArrayBuffer(4);
-  const common = { module, memory, counter, epoch, firstCase, ramdisk };
+  // The floor of the run's clock, which a page's Workers share (`port.mjs`).
+  const clock = new SharedArrayBuffer(8);
+  const common = { module, memory, counter, clock, epoch, firstCase, ramdisk };
   const all = new Set();
   // Task Workers that left their wait, free for the next task.
   const idle = [];
@@ -47,14 +60,18 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
   let peak = 0;
 
   return new Promise((resolve) => {
-    const watchdog = setInterval(() => {
-      if (Date.now() - lastOutput > stallSeconds * 1000) done({ op: "stall" });
-    }, 1000);
+    // No watchdog where nobody waits for the run to end (a page: `null`).
+    const watchdog =
+      stallSeconds === null
+        ? null
+        : setInterval(() => {
+            if (Date.now() - lastOutput > stallSeconds * 1000) done({ op: "stall" });
+          }, 1000);
 
     function done(outcome) {
       if (over) return;
       over = true;
-      clearInterval(watchdog);
+      if (watchdog !== null) clearInterval(watchdog);
       if (pending) onLine(pending);
       Promise.all([...all].map((worker) => worker.terminate())).then(() =>
         resolve({ outcome, threads, peak }),
@@ -62,14 +79,13 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
     }
 
     function start(data) {
-      const worker = new Worker(new URL("./kernel.mjs", import.meta.url), {
-        workerData: { ...common, ...data },
+      const worker = spawn(new URL("./kernel.mjs", import.meta.url), { ...common, ...data }, {
+        message: (message) => accept(message, worker),
+        error: (error) => done({ op: "trap", error }),
+        exit: () => all.delete(worker),
       });
       all.add(worker);
       peak = Math.max(peak, all.size);
-      worker.on("message", (message) => accept(message, worker));
-      worker.on("error", (error) => done({ op: "trap", error: String(error) }));
-      worker.on("exit", () => all.delete(worker));
       return worker;
     }
 
@@ -106,7 +122,7 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
           threads += 1;
           const task = { slot: message.slot, frame: message.frame, generation: message.generation };
           let worker = idle.pop();
-          if (worker) worker.postMessage(task);
+          if (worker) worker.post(task);
           else worker = start({ role: "thread", ...task });
           bySlot.set(task.slot, worker);
           return;
@@ -123,6 +139,10 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
         case "timer":
           start({ role: "timer", top: message.top, bell: message.bell });
           return;
+        case "news":
+          // What the machine's page needs to know (WA3: where the screen
+          // and the input ring are).
+          return onNews(message);
         case "returned":
           // The boot never returns, nor does a task's entry.
           return done({ op: "trap", error: `a Worker returned (slot ${message.slot})` });
@@ -137,6 +157,8 @@ export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallS
         // Unordered news: a retired Worker, or a spare that came up. The
         // boot Worker is never retired.
         if (message.role === "boot") done({ op: "trap", error: "the boot Worker left" });
+        // A page's Worker whose module did not load (`worker_page.mjs`).
+        else if (message.op === "trap") done(message);
         else if (message.op === "left" || message.op === "ready") {
           if (!ended.has(worker)) idle.push(worker);
         }
