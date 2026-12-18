@@ -2365,7 +2365,7 @@ behaviour:
   maximum is clamped to 256 MiB (`WASI_MEMORY_MAX`, where `wasm-ld`
   writes 1 GiB). A non-root uid's quota on the web machine (384 MiB by default,
   `limit.quota_user_memory`) so holds one WASI program at its full
-  reservation beside a native one or two: WA4c, which starts several
+  reservation beside one native program: WA4c, which starts several
   apps as one user, needs a smaller cap or a reservation per app (from
   its manifest). A WASI program's heap break
   starts past its initial memory (it was 0), so a buffer it maps

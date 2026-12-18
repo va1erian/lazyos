@@ -92,7 +92,7 @@ TARGETS = (
         portable=True,
         backend=False,
         pending=(
-            "the kernel runs its suite (python tools/wasm/run.py), boots its services "
+            "the kernel backend runs its suite (python tools/wasm/run.py), boots its services "
             "(tools/wasm/boot.py) and its desktop in a browser page (tools/wasm/browser.py), "
             "not from a disk image; packaged apps for it are stage WA4c"
         ),
