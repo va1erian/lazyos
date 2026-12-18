@@ -1504,11 +1504,13 @@ services is WA2b (the list at the end).
   a notify wakes every Worker waiting on a slot's word, and one woken for
   another frame, or retired, waits again or ends there without running
   kernel code on a stack that may be another task's by now. The suite
-  starts about 2,500 Workers, at most 11 alive at once (`WASM:THREADS`
+  starts 22,461 Workers (20,000 of them in
+  `task_switch_spawn_exit_soak`), at most 11 alive at once (`WASM:THREADS`
   gives both). The default
   stall is 300 s: a soak of timed waits (`ipc_completion_soak`, 6,000
   rounds) takes about two minutes where a deadline ends at the tick.
-- **The suite: 771 pass, 0 fail, 1062 skipped** (WA1b: 700/0/1133). Of the
+- **The suite: 773 pass, 0 fail, 1062 skipped** (WA1b: 700/0/1133), about
+  11 minutes on a desktop host. Of the
   75 `threads` cases 71 pass; the other four are listed with their real
   reason: `task_preempt_same_class_wake_bounded` spins with interrupts on
   and never enters the kernel, which nothing can interrupt on a Worker
