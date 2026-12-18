@@ -23,7 +23,7 @@ pub fn endpoint_fd(handle: u64, cloexec: bool) -> Result<i32, i64> {
     i32::try_from(result.value).map_err(|_| -crate::errno::EINVAL)
 }
 
-#[cfg(all(feature = "std", unix))]
+#[cfg(all(feature = "std", any(unix, target_os = "wasi")))]
 mod std_fd {
     use std::io;
     use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
@@ -78,5 +78,5 @@ mod std_fd {
     }
 }
 
-#[cfg(all(feature = "std", unix))]
+#[cfg(all(feature = "std", any(unix, target_os = "wasi")))]
 pub use std_fd::Pollable;

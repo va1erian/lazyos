@@ -40,11 +40,17 @@ mod bindings;
 pub mod bus;
 pub mod codec;
 pub mod events;
-#[cfg(all(feature = "lazyos", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "lazyos",
+    any(target_arch = "x86_64", target_arch = "wasm32")
+))]
 pub mod gate;
 mod idl;
 pub mod permissions;
-#[cfg(all(feature = "lazyos", target_arch = "x86_64"))]
+#[cfg(all(
+    feature = "lazyos",
+    any(target_arch = "x86_64", target_arch = "wasm32")
+))]
 mod ringstream;
 pub mod runloop;
 pub mod schema;
