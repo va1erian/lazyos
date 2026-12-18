@@ -17,7 +17,6 @@ use libmessenger::client::Deadline;
 use user::central;
 use user::messenger::waitset::WaitSet;
 use user::messenger::{self, services, topics_client};
-use user::sys;
 
 use crate::log::Log;
 use crate::payload;
@@ -164,7 +163,11 @@ impl Feeds {
             match central::Bus::connect() {
                 Ok(bus) => self.central = Some(bus),
                 Err(error) => {
-                    self.warn("broker unavailable", error.message());
+                    warn_once(
+                        &mut self.central_warned,
+                        "broker unavailable",
+                        error.message(),
+                    );
                     return false;
                 }
             }
@@ -181,7 +184,11 @@ impl Feeds {
                 // the broker restarted); drop it too so the next attempt
                 // resolves a fresh one instead of retrying a dead handle.
                 self.central = None;
-                self.warn("subscribe failed", error.message());
+                warn_once(
+                    &mut self.central_warned,
+                    "subscribe failed",
+                    error.message(),
+                );
                 break;
             }
         }
@@ -226,18 +233,6 @@ impl Feeds {
 
     fn attached(&self) -> bool {
         self.events.subscription.is_some() && self.health.subscription.is_some()
-    }
-
-    /// Say once that the central subscriptions wait (they are retried
-    /// until they stand: `CENTRAL:READY`).
-    fn warn(&mut self, what: &str, message: &str) {
-        if !self.central_warned {
-            self.central_warned = true;
-            user::trace::line!(
-                user::trace::Channel::Logd,
-                "CENTRAL:RETRY {what}: {message}"
-            );
-        }
     }
 
     /// Take into the log what the wait reported for the feed under `token`:
@@ -301,5 +296,17 @@ impl Feeds {
             log.append(logstore::source::DENIAL_TOPIC, &detail);
         }
         self.audit = Some(counter);
+    }
+}
+
+/// Say once (`warned`) that the central subscriptions wait: they are
+/// retried until they stand (`CENTRAL:READY`).
+fn warn_once(warned: &mut bool, what: &str, message: &str) {
+    if !*warned {
+        *warned = true;
+        user::trace::line!(
+            user::trace::Channel::Logd,
+            "CENTRAL:RETRY {what}: {message}"
+        );
     }
 }
