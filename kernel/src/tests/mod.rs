@@ -185,6 +185,7 @@ mod ipc_shared_suite;
 mod ipc_suite;
 mod irq_window_deadline;
 mod irq_window_suite;
+mod irqoff_tags;
 mod itimer_suite;
 mod keyboard_suite;
 mod label_suite;

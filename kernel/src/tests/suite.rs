@@ -27,6 +27,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     smp_sched_suite::CASES,
     preempt_lock_suite::CASES,
     irq_window_suite::CASES,
+    irqoff_tags::CASES,
     slab_suite::CASES,
     quota_suite::CASES,
     task_suite::CASES,

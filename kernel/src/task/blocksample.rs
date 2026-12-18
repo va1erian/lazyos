@@ -8,7 +8,7 @@
 //! fifty samples they took:
 //!
 //! ```text
-//! PERF:BLOCKED tgid=<n> slot=<n> nr=<linux:n, native:n or -> wait=<kind or run> n=<samples of 50> comm=<thread>
+//! PERF:BLOCKED tgid=<n> slot=<n> nr=<linux:n, native:n, wasi:n or -> wait=<kind or run> n=<samples of 50> comm=<thread>
 //! ```
 //!
 //! Only threads of processes named in [`WATCHED`] are counted (the browser's three processes).
@@ -195,9 +195,11 @@ fn short(native: bool, nr: u64) -> u16 {
     }
 }
 
-/// A sample's ABI name and number.
+/// A sample's ABI name and number. Only WebAssembly has WASI calls: a
+/// native number elsewhere is never read as one, whatever its bits.
 fn long(native: bool, nr: u16) -> (&'static str, u16) {
-    match (native, nr & WASI_NR != 0) {
+    let wasi = cfg!(target_arch = "wasm32") && nr & WASI_NR != 0;
+    match (native, wasi) {
         (true, true) => ("wasi", nr & !WASI_NR),
         (true, false) => ("native", nr),
         (false, _) => ("linux", nr),
