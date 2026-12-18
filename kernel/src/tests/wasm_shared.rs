@@ -216,13 +216,23 @@ fn soak() -> Result<(), String> {
 /// Calls of the call-cost programs.
 const CALLS: i64 = 20_000;
 
-/// Nanoseconds from spawning `module` to reaping it, which must end with 0.
+/// Runs of each call-cost program; the best counts.
+const RUNS: usize = 3;
+
+/// The best of [`RUNS`] runs' nanoseconds from spawning `module` to
+/// reaping it, which must end with 0. On the host's clock (`cycles`):
+/// `monotonic_ns` holds still while a tick is overdue, which a loaded host
+/// makes common. The best run is the one the host disturbed least.
 fn run_timed(name: &'static str, module: &[u8]) -> Result<u64, String> {
-    let start = crate::arch::time::monotonic_ns();
-    let child = task::spawn_child(name, module).map_err(String::from)?;
-    let status = reap_status(child, name)?;
-    check!(status == 0, "{name} ended with {status}");
-    Ok(crate::arch::time::monotonic_ns() - start)
+    let mut best = u64::MAX;
+    for _ in 0..RUNS {
+        let start = crate::arch::time::cycles();
+        let child = task::spawn_child(name, module).map_err(String::from)?;
+        let status = reap_status(child, name)?;
+        check!(status == 0, "{name} ended with {status}");
+        best = best.min(crate::arch::time::cycles().wrapping_sub(start));
+    }
+    Ok(best)
 }
 
 /// What a call costs a program that holds a 64 KiB copy, against one that
