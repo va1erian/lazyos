@@ -85,41 +85,47 @@ export class Ring {
     this.base = ring >>> 2;
     this.slots = slots;
     this.sent = 0;
-    this.dropped = 0;
   }
 
-  /** Write `records` whole, then ring the bell; on no room, nothing is
-   * written. Whether they were written.
-   *
-   * A refused key may be a release, so the kernel is told (the lost word
-   * at LOSS), and lets every key go at its next drain; until then nothing
-   * more is written, so no key pressed after the loss is let go with the
-   * rest. A refused pointer batch is no loss (the page sends it again): the
-   * word says only that the page waits for room (WAITS). Either way the
-   * kernel clears the word after its drain and wakes `room()`. */
+  /** Write `records` whole and ring the bell; nothing is written when they
+   * do not fit, or while a loss the kernel has not taken waits (so nothing
+   * passes it). Whether they were written. */
   push(records) {
     const { words, base, slots } = this;
     const head = Atomics.load(words, base + HEAD) >>> 0;
     const tail = Atomics.load(words, base + TAIL) >>> 0;
     const room = ((head - tail) >>> 0) + records.length <= slots;
-    const written = room && Atomics.load(words, base + LOST) !== LOSS;
-    if (!written) {
-      this.dropped += records.length;
-      if (records.some((record) => record >>> 24 === KEYBOARD)) Atomics.store(words, base + LOST, LOSS);
-      else Atomics.compareExchange(words, base + LOST, 0, WAITS);
-    } else {
-      records.forEach((record, step) => {
-        Atomics.store(words, base + SLOTS + ((head + step) % slots), record);
-      });
-      Atomics.store(words, base + HEAD, (head + records.length) | 0);
-      this.sent += records.length;
-    }
+    if (!room || Atomics.load(words, base + LOST) === LOSS) return false;
+    records.forEach((record, step) => {
+      Atomics.store(words, base + SLOTS + ((head + step) % slots), record);
+    });
+    Atomics.store(words, base + HEAD, (head + records.length) | 0);
+    this.sent += records.length;
     Atomics.add(words, base + BELL, 1);
     Atomics.notify(words, base + BELL);
-    return written;
+    return true;
   }
 
-  /** Resolves once the kernel drained after a refusal (it clears the lost
+  /** Tell the kernel the page waits for room (it clears the word after its
+   * next drain and wakes `room()`), unless a loss is told already. */
+  wait() {
+    Atomics.compareExchange(this.words, this.base + LOST, 0, WAITS);
+    this.ring();
+  }
+
+  /** Tell the kernel input was lost: it lets every key go at its next drain
+   * (a lost record may be a key's release). */
+  lose() {
+    Atomics.store(this.words, this.base + LOST, LOSS);
+    this.ring();
+  }
+
+  ring() {
+    Atomics.add(this.words, this.base + BELL, 1);
+    Atomics.notify(this.words, this.base + BELL);
+  }
+
+  /** Resolves once the kernel drained after `wait` or `lose` (it clears the
    * word and wakes its waiters), at once if it already has. */
   room() {
     const told = Atomics.load(this.words, this.base + LOST);
@@ -129,61 +135,68 @@ export class Ring {
   }
 }
 
-/** The keys the kernel holds down, kept true to the page's across a full
- * ring. A refused key batch is a loss: the kernel lets every key go at its
- * next drain, so the keys still down here are pressed again once it took
- * the loss (`retry`, run by `later`); a key refused going down is pressed
- * once there is room, or forgotten if it comes up first. */
-export class Keys {
-  constructor(ring, later) {
+/** Records the page holds while the ring is full: a stall of seconds. */
+const OUTBOX_CAP = 4096;
+
+/** All the page's input in one queue, in the order it happened: a batch
+ * goes to the ring only after every batch before it, so nothing overtakes
+ * what the full ring held back (a key typed after a refused click lands
+ * after the click). What does not fit waits for the kernel's drain (a
+ * wait on the lost word, no timer, and no animation frame, which a hidden
+ * tab never runs). A pointer move replaces a move still waiting. Past
+ * `cap` records the queue is dropped and the kernel told of a loss: the
+ * only loss, after which it lets every key go, as the page forgets them. */
+export class Outbox {
+  constructor(ring, cap = OUTBOX_CAP) {
     this.ring = ring;
-    this.later = later;
-    this.held = new Set();
-    this.downs = new Set();
+    this.cap = cap;
+    this.queue = [];
+    this.queued = 0;
+    this.dropped = 0;
+    this.retrying = false;
+    // Called after a loss, to forget what the kernel let go.
+    this.onLoss = () => {};
   }
 
-  push(code, down) {
-    return this.ring.push(keyBytes(code, down).map((byte) => record(KEYBOARD, byte)));
+  /** Queue `records` (a `move` replaces a move at the queue's end) and send
+   * what fits. */
+  send(records, move = false) {
+    const last = this.queue.at(-1);
+    if (move && last !== undefined && last.move) {
+      this.queue.pop();
+      this.queued -= last.records.length;
+    }
+    if (this.queued + records.length > this.cap) return this.overflow(records.length);
+    this.queue.push({ records, move });
+    this.queued += records.length;
+    this.flush();
   }
 
-  /** A refused batch: everything held is to be pressed again. */
-  lost() {
-    for (const code of this.held) this.downs.add(code);
-    this.held.clear();
+  /** Write whole batches from the front while they fit; wait for the rest. */
+  flush() {
+    while (this.queue.length !== 0 && this.ring.push(this.queue[0].records)) {
+      this.queued -= this.queue.shift().records.length;
+    }
+    if (this.queue.length === 0) return;
+    this.ring.wait();
     this.later();
   }
 
-  press(code) {
-    if (this.downs.has(code)) return;
-    if (this.push(code, true)) this.held.add(code);
-    else {
-      this.downs.add(code);
-      this.lost();
-    }
+  later() {
+    if (this.retrying) return;
+    this.retrying = true;
+    this.ring.room().then(() => {
+      this.retrying = false;
+      this.flush();
+    });
   }
 
-  release(code) {
-    if (this.downs.delete(code) || !this.held.has(code)) return;
-    this.held.delete(code);
-    if (!this.push(code, false)) this.lost();
-  }
-
-  /** Press again what a loss let go, while there is room. A press
-   * refused here is a loss too: the kernel lets go of the keys this pressed
-   * again, so they are to be pressed once more. */
-  retry() {
-    for (const code of this.downs) {
-      if (!this.push(code, true)) return this.lost();
-      this.downs.delete(code);
-      this.held.add(code);
-    }
-  }
-
-  /** Let every key go (the page lost the focus). */
-  letGo() {
-    for (const code of this.held) this.push(code, false);
-    this.held.clear();
-    this.downs.clear();
+  overflow(more) {
+    this.dropped += this.queued + more;
+    this.queue = [];
+    this.queued = 0;
+    this.ring.lose();
+    this.onLoss();
   }
 }
 
@@ -192,18 +205,20 @@ export class Keys {
 export class Input {
   constructor(canvas, memory, news, width, height) {
     this.ring = new Ring(new Int32Array(memory.buffer), news.ring, news.slots);
+    this.outbox = new Outbox(this.ring);
     this.size = [width, height];
-    // The buttons the kernel was last told of, the keys, and the wheel's
-    // travel not yet a notch.
+    // The buttons and keys the kernel was sent, where the pointer was, and
+    // the wheel's travel not yet a notch.
     this.buttons = 0;
-    this.keys = new Keys(this.ring, () => this.later());
-    this.wheelPx = 0;
-    // Where the pointer was last sent, the button changes not yet sent,
-    // whether a refused pointer waits, and whether a retry is due.
+    this.held = new Set();
     this.at = [0, 0];
-    this.edges = [];
-    this.moved = true;
-    this.retrying = false;
+    this.wheelPx = 0;
+    // After a loss the kernel holds no key: neither does the page. The
+    // buttons are sent again as they are.
+    this.outbox.onLoss = () => {
+      this.held.clear();
+      this.outbox.send([pointerRecord(...this.at, ...this.size), ...packet(this.buttons, 0)]);
+    };
     this.stats = { keys: 0, packets: 0, lastSentMs: 0 };
     window.addEventListener("keydown", (event) => this.key(event, true));
     window.addEventListener("keyup", (event) => this.key(event, false));
@@ -225,94 +240,66 @@ export class Input {
     const cancel = () => this.pointer(...this.at, 0);
     canvas.addEventListener("pointercancel", cancel);
     canvas.addEventListener("lostpointercapture", (event) => {
-      if (event.buttons === 0 && (this.buttons !== 0 || this.edges.length !== 0)) cancel();
+      if (event.buttons === 0 && this.buttons !== 0) cancel();
     });
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("wheel", (event) => this.wheel(event), { passive: false });
   }
 
   /** The wheel: its travel in pixels (a line is 40, a page 800), a notch
-   * for each 100. */
+   * for each 100; a packet carries -8..7 notches, so a fling is several. */
   wheel(event) {
     event.preventDefault();
     const scale = [1, 40, 800][event.deltaMode] ?? 1;
     this.wheelPx += event.deltaY * scale;
-    this.scroll();
-  }
-
-  /** Send the wheel's whole notches. A packet carries -8..7: a fling is
-   * several, and what does not fit stays in the travel. */
-  scroll() {
     const notches = Math.max(-8 * 16, Math.min(7 * 16, Math.trunc(this.wheelPx / 100)));
     if (notches === 0) return;
+    this.wheelPx -= notches * 100;
     const records = [];
     for (let left = notches; left !== 0; ) {
       const step = Math.max(-8, Math.min(7, left));
       records.push(...packet(this.buttons, step));
       left -= step;
     }
-    if (this.send(records)) this.wheelPx -= notches * 100;
-    else {
-      // Refused: what waits is at most one packet's travel, so a backlog
-      // does not scroll on long after the wheel stopped; it goes once the
-      // kernel drained.
-      this.wheelPx = Math.max(-800, Math.min(700, this.wheelPx));
-      this.later();
-    }
+    this.send(records);
   }
 
   /** Let every held key and button go. */
   letGo() {
-    this.keys.letGo();
-    if (this.buttons !== 0 || this.edges.length !== 0) this.pointer(...this.at, 0);
+    for (const code of this.held) this.send(keyRecords(code, false));
+    this.held.clear();
+    if (this.buttons !== 0) this.pointer(...this.at, 0);
   }
 
   key(event, down) {
-    if (keyBytes(event.code, down) === null) return;
+    const code = event.code;
+    if (keyBytes(code, down) === null) return;
     event.preventDefault();
     this.stats.keys += 1;
-    if (down) this.keys.press(event.code);
-    else this.keys.release(event.code);
-    this.stats.lastSentMs = performance.now();
-  }
-
-  /** Try what the full ring refused again once the kernel drained it: a
-   * wait on the ring's lost word, which the kernel clears and wakes (no
-   * timer, and no animation frame, which a hidden tab never runs). */
-  later() {
-    if (this.retrying) return;
-    this.retrying = true;
-    this.ring.room().then(() => {
-      this.retrying = false;
-      this.keys.retry();
-      if (!this.moved) this.pointer(...this.at, this.edges.at(-1) ?? this.buttons);
-      this.scroll();
-    });
+    // A release of a key the kernel was never told down (pressed before a
+    // loss) is not sent.
+    if (!down && !this.held.delete(code)) return;
+    if (down) this.held.add(code);
+    this.send(keyRecords(code, down));
   }
 
   /** Move to `x, y` with `buttons` held: the move first, then the buttons,
    * so a press lands where the pointer is. */
   pointer(x, y, buttons) {
     this.at = [x, y];
-    if (buttons !== (this.edges.at(-1) ?? this.buttons)) this.edges.push(buttons);
-    // A click refused whole is kept as its two edges, not merged away; a
-    // backlog keeps its last few.
-    if (this.edges.length > 8) this.edges.splice(0, this.edges.length - 8);
     const records = [pointerRecord(x, y, ...this.size)];
-    for (const edge of this.edges) records.push(...packet(edge, 0));
-    this.moved = this.send(records);
-    if (this.moved && this.edges.length !== 0) this.buttons = this.edges.at(-1);
-    if (this.moved) this.edges = [];
-    // The ring is full: the kernel lets keys go after a loss, not the
-    // buttons, so the pointer and the button changes not yet sent go once
-    // the kernel drained, where the pointer is then.
-    else this.later();
+    const move = buttons === this.buttons;
+    if (!move) records.push(...packet(buttons, 0));
+    this.buttons = buttons;
+    this.send(records, move);
   }
 
-  /** Send `records`: whether they were written. */
-  send(records) {
+  send(records, move = false) {
     this.stats.packets += 1;
     this.stats.lastSentMs = performance.now();
-    return this.ring.push(records);
+    this.outbox.send(records, move);
   }
 }
+
+/** The records of a key going down or up. */
+const keyRecords = (code, down) => keyBytes(code, down).map((byte) => record(KEYBOARD, byte));

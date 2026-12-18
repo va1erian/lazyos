@@ -18,7 +18,7 @@
 
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { BROWSERS, launch } from "./cdp.mjs";
 import { keyFor } from "./keys.mjs";
@@ -33,7 +33,8 @@ const kernel = resolve(value("--kernel"));
 const volume = resolve(value("--volume"));
 // The page fetches them by their path under the root it is served from.
 for (const path of [kernel, volume]) {
-  if (relative(root, path).startsWith("..")) throw new Error(`${path} is not under --root ${root}`);
+  const rel = relative(root, path);
+  if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`${path} is not under --root ${root}`);
 }
 const steps = JSON.parse(readFileSync(value("--script"), "utf8"));
 const out = resolve(value("--out"));
@@ -187,7 +188,7 @@ async function drive(page, url) {
     return {
       outcome: l.outcome,
       screen: l.screen ? l.screen.stats : null,
-      input: l.input ? { ...l.input.stats, sent: l.input.ring.sent, dropped: l.input.ring.dropped } : null,
+      input: l.input ? { ...l.input.stats, sent: l.input.ring.sent, dropped: l.input.outbox.dropped } : null,
       inputToPixelMs: l.inputToPixelMs,
     };
   })()`);

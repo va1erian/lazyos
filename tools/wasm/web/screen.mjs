@@ -143,13 +143,26 @@ export class Screen {
     return differ;
   }
 
+  /** Whether any row is marked in the damage map. */
+  marked() {
+    for (let word = 0; word < this.count; word++) {
+      if (Atomics.load(this.words, this.dirty + word) !== 0) return true;
+    }
+    return false;
+  }
+
   /** Resolves with true once no damage waits and the last of it is on
    * the canvas, or with false after `ms` of a screen that keeps changing
    * (an animation). */
   settled(ms = 5000) {
     const quiet = () => {
-      if (Atomics.load(this.words, this.pending) === 0) return Promise.resolve(true);
-      return new Promise((resolve) => this.waiters.push(resolve)).then(quiet);
+      if (Atomics.load(this.words, this.pending) !== 0) {
+        return new Promise((resolve) => this.waiters.push(resolve)).then(quiet);
+      }
+      if (!this.marked()) return Promise.resolve(true);
+      // A writer between its row marks and the pending word: it sets that
+      // word next, so look again a moment later (a harness's check only).
+      return new Promise((resolve) => setTimeout(resolve, 2)).then(quiet);
     };
     return Promise.race([quiet(), new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
   }

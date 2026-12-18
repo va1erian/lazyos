@@ -2013,15 +2013,19 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   the drain is an interrupt handler, and the code it stopped may hold the
   serial port's lock); a record of no port is counted and dropped. A loss
   is ordered among the records: the page writes nothing more until the
-  kernel took it, then presses again the keys still down. Every
-  place reaches the bus, even a repeat (`inputd` keeps its own position).
-  The page lets its own keys and buttons go when it loses focus, captures
-  the pointer while a button is down, and sends refused input again once
-  the kernel drained: it waits (`Atomics.waitAsync`) on the lost word,
-  which says a key was lost or only that the page waits for room, and
-  which the kernel clears after its drain and wakes (a host call made only
-  then). No timer, and no animation frame, which a hidden tab never runs. A browser without `Atomics.waitAsync` is told so
-  (`WASM:PAGE:FAIL`).
+  kernel took it. Every place reaches the bus, even a repeat (`inputd`
+  keeps its own position). The page sends all its input through one
+  queue in the order it happened (`Outbox`): a batch the full ring refused
+  holds back every later one, and goes once the kernel drained, which the
+  page waits for (`Atomics.waitAsync`) on the lost word; the kernel clears
+  that word after its drain and wakes the page (a host call made only
+  then). No timer, and no animation frame, which a hidden tab never runs.
+  A pointer move replaces a move still queued. Only past 4,096 queued
+  records (a stall of seconds) is input lost: the queue is dropped and the
+  kernel told, and it lets every key go, as the page forgets them. The page
+  lets its own keys and buttons go when it loses focus, and captures the
+  pointer while a button is down. A browser without `Atomics.waitAsync` is
+  told so (`WASM:PAGE:FAIL`).
 - **The gate's stack reserve comes from the host** (`stack_reserve`). A
   page's Workers have less machine stack than Node's 4 MiB: with Node's
   2048 frames `init` overflowed in Chrome. A page spends 512; Node keeps
@@ -2054,7 +2058,8 @@ keyboard and mouse as its input. The login screen is WA3b, after WA4
   (`input_pointer_place_*`: the absolute record, an inset logical screen,
   and every pixel of every screen size to 4096 surviving the rounding
   both ways); `tools/wasm/web/page.test.mjs` checks the page's map,
-  swizzle, ring, encodings and the keys pressed again after a loss in
+  swizzle, ring, encodings and the outbox (order kept behind a refusal,
+  moves merged, a loss past its cap) in
   Node.
 
 **The login screen needs WA4.** The greeter (`xui-app/src/bin/greeter.rs`)

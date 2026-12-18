@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keyFor } from "../host/keys.mjs";
-import { Input, keyBytes, Keys, packet, pointerRecord, record, Ring, SCANCODES } from "./input.mjs";
+import { Input, keyBytes, Outbox, packet, pointerRecord, record, Ring, SCANCODES } from "./input.mjs";
 import { bgrxToRgba, keep, takeRuns } from "./screen.mjs";
 
 test("a B, G, R, x pixel becomes an opaque R, G, B, A one", () => {
@@ -131,21 +131,19 @@ test("the ring wraps, rings the bell on each batch, and refuses what does not fi
   assert.equal(words[base], 6);
   assert.equal(r.push([7, 8]), false); // three held, one free
   assert.equal(words[base], 6, "nothing written");
-  assert.equal(words[base + 2], 1, "a key refused is a loss told");
-  assert.equal(words[base + 3], 3, "the bell rang anyway");
-  assert.deepEqual([r.sent, r.dropped], [6, 2]);
-  // Until the kernel took the loss, nothing more goes in, even what fits.
+  assert.equal(r.sent, 6);
+  // A loss told: nothing passes it, even what fits, until the kernel took it.
+  r.lose();
   assert.equal(r.push([9]), false);
   words[base + 2] = 0;
   assert.equal(r.push([9]), true);
   assert.equal(words[base], 7);
 });
 
-test("a refused pointer batch is no loss: the page only waits for room", async () => {
+test("a page waiting for room is woken when the kernel clears the word", async () => {
   const { words, ring: r, base } = ring(2);
-  assert.equal(r.push(packet(1, 0)), false);
+  r.wait();
   assert.equal(words[base + 2], 2, "waits");
-  assert.equal(r.push([pointerRecord(1, 1, 8, 8)]), true, "what fits still goes");
   const room = r.room();
   Atomics.store(words, base + 2, 0); // the kernel drained,
   Atomics.notify(words, base + 2); // and wakes the page
@@ -163,58 +161,88 @@ test("the ring's indices wrap past 2^32", () => {
   assert.equal(words[base + 4 + 0], 10);
 });
 
-test("keys held across a loss are pressed again once the kernel took it", () => {
-  const { words, ring: r, base } = ring(3);
-  let retries = 0;
-  const keys = new Keys(r, () => (retries += 1));
-  keys.press("ShiftLeft"); // one slot
-  keys.press("ArrowUp"); // two more: the ring is full
-  keys.press("KeyA"); // refused: a loss, both held keys to press again
-  assert.equal(words[base + 2], 1, "the loss is told");
-  assert.deepEqual([...keys.downs].sort(), ["ArrowUp", "KeyA", "ShiftLeft"]);
-  assert.equal(retries, 1, "one retry asked for");
-  keys.release("ArrowUp"); // up before it was pressed again: forgotten
-  assert.equal(words[base], 3, "nothing sent for it");
-  words[base + 1] = words[base]; // the kernel drained,
-  words[base + 2] = 0; // let every key go and took the loss
-  keys.retry();
-  assert.deepEqual([...keys.held].sort(), ["KeyA", "ShiftLeft"]);
-  assert.equal(keys.downs.size, 0);
-  keys.release("KeyB"); // never down: nothing
-  assert.equal(words[base], 5);
+/** An outbox on a ring of `slots`, and a drain as the kernel's: take
+ * every record, clear the lost word and wake the page; then let the
+ * page's promise callbacks run. */
+function outbox(slots, cap) {
+  const { words, ring: r, base } = ring(slots);
+  const taken = [];
+  const drain = async () => {
+    for (let at = words[base + 1] >>> 0; at !== words[base] >>> 0; at = (at + 1) >>> 0) {
+      taken.push(words[base + 4 + (at % slots)]);
+    }
+    words[base + 1] = words[base];
+    Atomics.store(words, base + 2, 0);
+    Atomics.notify(words, base + 2);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  return { words, base, box: new Outbox(r, cap), taken, drain };
+}
+
+test("nothing overtakes what the full ring held back", async () => {
+  const { box, taken, drain, words, base } = outbox(4);
+  box.send([1, 2, 3]);
+  box.send([10, 11]); // a click: refused, the page waits
+  box.send([20]); // a key typed after it fits, but waits behind it
+  assert.equal(words[base + 2], 2, "waits, no loss");
+  assert.deepEqual([box.queue.length, box.dropped], [2, 0]);
+  await drain();
+  await drain();
+  assert.deepEqual(taken, [1, 2, 3, 10, 11, 20]);
+  assert.equal(box.queue.length, 0);
 });
 
-test("a press again refused is a loss again: all held are pressed once more", () => {
-  const { words, ring: r, base } = ring(3);
-  const keys = new Keys(r, () => {});
-  for (const code of ["ShiftLeft", "KeyA", "KeyB"]) keys.press(code);
-  keys.press("KeyC"); // refused: all four to press again
-  words[base + 1] = words[base]; // the kernel drained and took the loss
-  words[base + 2] = 0;
-  r.push([0, 0]); // something else takes two of the three slots
-  keys.retry(); // one press fits, the next is refused
-  assert.equal(words[base + 2], 1, "a loss again");
-  assert.equal(keys.held.size, 0, "the key pressed again is to be pressed once more");
-  assert.equal(keys.downs.size, 4);
+test("a move waiting is replaced by the next move, not by a click", async () => {
+  const { box, taken, drain } = outbox(2);
+  box.send([1, 2]);
+  box.send([30], true);
+  box.send([31], true); // replaces 30
+  box.send([32, 40]); // a move and a press: kept
+  box.send([33], true); // after the press: queued
+  for (let round = 0; round < 4; round++) await drain();
+  assert.deepEqual(taken, [1, 2, 31, 32, 40, 33]);
 });
 
-test("a click the full ring refused whole is sent as both its edges", async () => {
+test("past the cap the queue is dropped and the kernel told of a loss", async () => {
+  const { box, words, base, drain, taken } = outbox(2, 4);
+  let losses = 0;
+  box.onLoss = () => (losses += 1);
+  box.send([1, 2]);
+  box.send([3, 4, 5]);
+  box.send([6, 7]); // 3 + 2 > 4
+  assert.equal(words[base + 2], 1, "a loss");
+  assert.deepEqual([box.dropped, box.queue.length, losses], [5, 0, 1]);
+  box.send([8]); // after the loss: waits for the kernel to take it
+  await drain();
+  assert.deepEqual(taken, [1, 2]);
+  await drain();
+  assert.deepEqual(taken, [1, 2, 8]);
+});
+
+test("the page's input: a refused click then a key, in order; a blur behind a press", async () => {
   globalThis.window = { addEventListener() {} };
   const canvas = { addEventListener() {}, setPointerCapture() {} };
   const memory = { buffer: new SharedArrayBuffer((8 + 4 + 16) * 4) };
   const input = new Input(canvas, memory, { ring: 8 * 4, slots: 16 }, 64, 64);
   const words = new Int32Array(memory.buffer);
   input.ring.push(new Array(16).fill(0)); // full
-  input.pointer(5, 5, 1); // the press, refused
-  input.pointer(5, 5, 0); // the release, refused
-  assert.deepEqual(input.edges, [1, 0]);
-  assert.equal(words[8 + 2], 2, "the page waits for room");
+  input.pointer(5, 5, 1); // the press
+  const shift = { code: "ShiftLeft", preventDefault() {} };
+  input.key(shift, true);
+  input.letGo(); // a blur: Shift up, the button up
+  assert.equal(input.outbox.queue.length, 4);
   words[8 + 1] = words[8]; // the kernel drained,
-  Atomics.store(words, 8 + 2, 0); // cleared the word
-  Atomics.notify(words, 8 + 2); // and woke the page
+  Atomics.store(words, 8 + 2, 0);
+  Atomics.notify(words, 8 + 2);
   await new Promise((resolve) => setTimeout(resolve, 10));
-  // The retry: the pointer, then a press packet and a release packet.
-  assert.equal(words[8] - words[8 + 1], 1 + 4 + 4);
-  assert.deepEqual([input.buttons, input.edges.length], [0, 0]);
+  const got = [];
+  for (let at = 16; at < words[8]; at++) got.push(words[8 + 4 + (at % 16)]);
+  const bytes = (rs) => rs.map((r) => r & 0xff);
+  // pointer + press packet, Shift down, Shift up, pointer + release packet
+  assert.equal(got.length, 5 + 1 + 1 + 5);
+  assert.deepEqual(bytes(got.slice(1, 2)), [0x09]);
+  assert.deepEqual(bytes(got.slice(5, 7)), [0x2a, 0xaa]);
+  assert.deepEqual(bytes(got.slice(8, 9)), [0x08]);
+  assert.equal(input.held.size, 0);
   delete globalThis.window;
 });
