@@ -31,9 +31,9 @@
 
 mod backdrop;
 mod background;
-#[cfg(target_os = "linux")]
+#[cfg(lazyos_os)]
 pub(crate) mod calls;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(lazyos_os))]
 #[path = "backend/calls_host.rs"]
 pub(crate) mod calls;
 mod coalesce;
@@ -56,9 +56,9 @@ mod pointer;
 mod popup_focus;
 mod render;
 mod session_input;
-#[cfg(target_os = "linux")]
+#[cfg(lazyos_os)]
 mod wakeup;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(lazyos_os))]
 #[path = "backend/wakeup_host.rs"]
 mod wakeup;
 mod wheel;
