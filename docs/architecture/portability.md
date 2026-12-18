@@ -2470,12 +2470,13 @@ Left:
    for a moment, refused when that would eat the heap's reserve.
 7. **Every thread of an app is unpreemptible while the app holds
    copies**: the pin is per memory, so the deadline timer takes none of
-   its threads (item 2). A sibling thread the timer took *before* the
-   first copy existed is still running its code when the copy is placed
-   (a Worker cannot be paused, WA2c) and may touch that copy's bytes
-   unsynchronised until it next calls the kernel. A program's own threads
-   racing on its own buffers is its business, but the copy's bytes are
-   only exact once that thread has called in; WA2d's merge removes it.
+   its threads (item 2). A thread the timer took *before* the first copy
+   still runs its code on its Worker (a Worker cannot be paused, WA2c), so
+   placing a copy gives the CPU away until no thread of the program is in
+   that state (`preempt::settle`, the suite's
+   `wasm_wasi_copy_waits_for_a_taken_thread`): a thread that spins
+   without a call holds the copy back until it calls, as it would hold
+   the CPU once copies existed. WA2d's merge lifts both.
 8. Handoffs between threads of one program skip the copy push (one
    memory); the next handoff to another program or a kernel task pushes.
 9. No per-uid limit on threads beyond the task table and the memory
