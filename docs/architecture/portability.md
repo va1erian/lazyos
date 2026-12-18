@@ -1913,8 +1913,10 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   `cfg(target_arch = "wasm32")`; x86-64 clippy was rerun after them). No
   binary comparison of the x86-64 kernel was made this stage.
 
-The suite on WebAssembly: 797 pass, 0 fail, 1062 skipped after the
-review (792 before its five cases). The first full run after the host's
+The suite on WebAssembly: 798 pass, 0 fail, 1062 skipped after the
+review (792 before its six cases; `wasm_shared_buffer_last_write_before_exit`
+checks a write just before `exit` reaches the buffer, through the close of
+the copy on its own Worker). The first full run after the host's
 enter stalled in `wasm_program_deep_call_soak`: the probe's overflow
 trap left the CPU held for a return from `_start` that waited for it;
 `program.mjs` now tracks a call in progress, and the next full run
