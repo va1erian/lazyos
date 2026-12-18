@@ -11,10 +11,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_judge import (  # noqa: E402
-    CLICKED, HEIGHT, REQUIRED, WIDTH, judge_log, judge_pixels, judge_report, summary,
+    CALC_DISPLAY, CLICKED, COMPARES, HEIGHT, REQUIRED, WIDTH, judge_log, judge_pixels,
+    judge_report, summary,
 )
 
-GOOD_COMPARES = ["WASM:PAGE:COMPARE:desktop:differ=0", "WASM:PAGE:COMPARE:input:differ=0"]
+GOOD_COMPARES = [f"WASM:PAGE:COMPARE:{name}:differ=0" for name in COMPARES]
 
 
 # The release after the click: a good run has it after the press.
@@ -37,16 +38,20 @@ def report(**page) -> dict:
     return {"ok": True, "isolated": True, "browser": "firefox 163.0", "page": base}
 
 
-def image(fill: tuple, box_fill: tuple | None = None, size=(WIDTH, HEIGHT)) -> tuple:
-    """A decoded RGB image of `fill`, with `CLICKED` painted `box_fill`."""
+def image(fill: tuple, box_fill: tuple | None = None, size=(WIDTH, HEIGHT),
+          display_fill: tuple | None = None) -> tuple:
+    """A decoded RGB image of `fill`, with `CLICKED` painted `box_fill` and
+    the Calculator's display `display_fill`."""
     width, height = size
     pixels = bytearray(bytes(fill) * (width * height))
-    if box_fill is not None:
-        x0, y0, x1, y1 = CLICKED
+    for box, colour in ((CLICKED, box_fill), (CALC_DISPLAY, display_fill)):
+        if colour is None:
+            continue
+        x0, y0, x1, y1 = box
         for y in range(y0, y1):
             for x in range(x0, x1):
                 at = (y * width + x) * 3
-                pixels[at:at + 3] = bytes(box_fill)
+                pixels[at:at + 3] = bytes(colour)
     return width, height, 3, bytes(pixels)
 
 
@@ -138,23 +143,38 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(summary({"page": {}})["input_to_draw_ms"], "n/a")
 
 
+BACK = (20, 20, 40)
+# The Calculator's display before its keys, and after: the sum shown.
+ZERO, SUM = (30, 30, 30), (220, 220, 220)
+
+
 class PixelTest(unittest.TestCase):
+    def shots(self, clicked_after=(70, 170, 90), shown=SUM):
+        desktop = image(BACK, (200, 70, 70), display_fill=ZERO)
+        typed = image(BACK, clicked_after, display_fill=ZERO)
+        app = image(BACK, clicked_after, display_fill=shown)
+        return desktop, typed, app
+
     def test_a_click_that_changed_the_window_passes(self):
-        self.assertEqual(judge_pixels(image((20, 20, 40), (200, 70, 70)),
-                                      image((20, 20, 40), (70, 170, 90))), [])
+        self.assertEqual(judge_pixels(*self.shots()), [])
 
     def test_a_click_that_changed_nothing_fails(self):
-        same = image((20, 20, 40), (200, 70, 70))
-        self.assertTrue(judge_pixels(same, same))
+        problems = judge_pixels(*self.shots(clicked_after=(200, 70, 70)))
+        self.assertTrue(any("clicked window" in p for p in problems), problems)
 
     def test_a_change_outside_the_window_does_not_count(self):
-        before = image((20, 20, 40), (200, 70, 70))
-        after = image((90, 90, 90), (200, 70, 70))
-        self.assertTrue(judge_pixels(before, after))
+        before = image(BACK, (200, 70, 70), display_fill=ZERO)
+        after = image((90, 90, 90), (200, 70, 70), display_fill=ZERO)
+        app = image((90, 90, 90), (200, 70, 70), display_fill=SUM)
+        self.assertTrue(judge_pixels(before, after, app))
+
+    def test_a_calculator_that_showed_nothing_fails(self):
+        problems = judge_pixels(*self.shots(shown=ZERO))
+        self.assertTrue(any("Calculator" in p for p in problems), problems)
 
     def test_a_screenshot_of_another_size_fails(self):
         small = image((0, 0, 0), size=(800, 800))
-        self.assertTrue(judge_pixels(small, small))
+        self.assertTrue(judge_pixels(small, small, small))
 
 
 if __name__ == "__main__":

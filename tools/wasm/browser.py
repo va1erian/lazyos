@@ -178,8 +178,8 @@ def main() -> int:
     check_node(node)
     if not args.no_build:
         build_kernel()
-        programs.build()
-        if programs.check(node):
+        programs.build(with_apps=True)
+        if programs.check(node, with_apps=True):
             return 1
         build_volume()
     for path in (KERNEL, VOLUME):
