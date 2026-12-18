@@ -82,16 +82,21 @@ export class Ring {
   }
 
   /** Write `records` whole, then ring the bell; on no room, nothing is
-   * written and the kernel is told a record was lost. Whether they were
-   * written. */
+   * written. Whether they were written.
+   *
+   * A refused key may be a release, so the kernel is told (the lost word),
+   * and lets every key go at its next drain; until then nothing more is
+   * written, so no key pressed after the loss is let go with the rest.
+   * A refused pointer batch is not a loss: the page sends buttons again. */
   push(records) {
     const { words, base, slots } = this;
     const head = Atomics.load(words, base + HEAD) >>> 0;
     const tail = Atomics.load(words, base + TAIL) >>> 0;
-    const written = ((head - tail) >>> 0) + records.length <= slots;
+    const room = ((head - tail) >>> 0) + records.length <= slots;
+    const written = room && Atomics.load(words, base + LOST) === 0;
     if (!written) {
       this.dropped += records.length;
-      Atomics.store(words, base + LOST, 1);
+      if (records.some((record) => record >>> 24 === KEYBOARD)) Atomics.store(words, base + LOST, 1);
     } else {
       records.forEach((record, step) => {
         Atomics.store(words, base + SLOTS + ((head + step) % slots), record);
@@ -137,6 +142,13 @@ export class Input {
       pointer(event);
     });
     canvas.addEventListener("pointerup", pointer);
+    // A touch the browser takes for a pan, or a capture lost, never comes
+    // up: the buttons go now.
+    const cancel = () => this.pointer(...this.at, 0);
+    canvas.addEventListener("pointercancel", cancel);
+    canvas.addEventListener("lostpointercapture", (event) => {
+      if (event.buttons === 0 && this.buttons !== 0) cancel();
+    });
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("wheel", (event) => this.wheel(event), { passive: false });
   }

@@ -129,11 +129,23 @@ test("the ring wraps, rings the bell on each batch, and refuses what does not fi
   r.push([4, 5, 6]);
   assert.deepEqual([...words.slice(base + 4, base + 8)], [5, 6, 3, 4]);
   assert.equal(words[base], 6);
-  r.push([7, 8]); // three held, one free
+  assert.equal(r.push([7, 8]), false); // three held, one free
   assert.equal(words[base], 6, "nothing written");
-  assert.equal(words[base + 2], 1, "the loss is told");
+  assert.equal(words[base + 2], 1, "a key refused is a loss told");
   assert.equal(words[base + 3], 3, "the bell rang anyway");
   assert.deepEqual([r.sent, r.dropped], [6, 2]);
+  // Until the kernel took the loss, nothing more goes in, even what fits.
+  assert.equal(r.push([9]), false);
+  words[base + 2] = 0;
+  assert.equal(r.push([9]), true);
+  assert.equal(words[base], 7);
+});
+
+test("a refused pointer batch is no loss", () => {
+  const { words, ring: r, base } = ring(2);
+  assert.equal(r.push(packet(1, 0)), false);
+  assert.equal(words[base + 2], 0);
+  assert.equal(r.push([pointerRecord(1, 1, 8, 8)]), true);
 });
 
 test("the ring's indices wrap past 2^32", () => {
