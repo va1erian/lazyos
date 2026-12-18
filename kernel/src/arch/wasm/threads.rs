@@ -28,9 +28,10 @@
 //! brought a new Worker up, which stopped the run.
 
 use super::trap::{frame_at, Frame};
+use crate::mem::AddressSpace;
 use crate::platform::host;
 use crate::task::MAX_TASKS;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// Per slot: the frame (its memory offset) whose Worker may run now; 0 for
 /// none. A woken Worker takes its turn back to 0.
@@ -42,6 +43,9 @@ static PARKED: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS]
 static GENERATION: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
 /// Per slot: whether the host runs a Worker it started for that slot.
 static HOSTED: [AtomicBool; MAX_TASKS] = [const { AtomicBool::new(false) }; MAX_TASKS];
+/// Per slot: the space (its raw handle) whose program the slot's Worker
+/// instantiated; 0 for none (WA2b, `program`).
+static PROGRAM: [AtomicU64; MAX_TASKS] = [const { AtomicU64::new(0) }; MAX_TASKS];
 /// The slot the Worker holding the CPU was started for; [`BOOT`] for the
 /// Worker the host booted the kernel on. Each Worker puts its own back
 /// when it wakes.
@@ -140,8 +144,29 @@ pub(super) fn retire(slot: usize) {
     // by now, and goes back to the host's pool.
     slot_word(&GENERATION, slot).fetch_add(1, Ordering::SeqCst);
     slot_word(&PARKED, slot).store(0, Ordering::SeqCst);
+    slot_word(&PROGRAM, slot).store(0, Ordering::SeqCst);
     host::notify(slot_word(&TURN, slot));
     host::end_thread(slot);
+}
+
+/// The space whose program runs on the Worker holding the CPU, if one does.
+pub(super) fn own_program() -> Option<AddressSpace> {
+    let home = HOME.load(Ordering::Relaxed);
+    let raw = PROGRAM.get(home)?.load(Ordering::SeqCst);
+    (raw != 0).then(|| AddressSpace::from_raw(raw))
+}
+
+/// The slot the Worker holding the CPU was started for; `None` on the boot
+/// Worker.
+pub(super) fn home() -> Option<usize> {
+    let home = HOME.load(Ordering::Relaxed);
+    (home != BOOT).then_some(home)
+}
+
+/// Record that the Worker of `slot`, holding the CPU, runs the program of
+/// `space` (0 when it ended).
+pub(super) fn set_program(slot: usize, space: AddressSpace) {
+    slot_word(&PROGRAM, slot).store(space.raw(), Ordering::SeqCst);
 }
 
 /// `words[slot]`; a slot past the table is a scheduler bug.
@@ -171,7 +196,9 @@ pub extern "C" fn lazyos_thread(slot: u32, frame: u32, generation: u32) {
         at.read()
     };
     if saved.user != 0 {
-        panic!("task {slot} starts in a program: WebAssembly programs are not loaded yet");
+        // A program's first context (`exec::new_context`): instantiate it
+        // on this Worker and call `_start` (WA2b); never returns.
+        super::program::start(slot);
     }
     super::irq::disable();
     // A fresh context is in no syscall (the word is the Worker's own).

@@ -1,0 +1,156 @@
+//! A program on its task's Worker (stage WA2b, docs/arch-abstraction-plan.md
+//! 5.2): the kernel instance starts first ([`super::threads`]), then, for a
+//! task whose first context is a user one, the host instantiates the
+//! program's module on the same Worker with its one import,
+//! `lazyos.syscall`, bound to this instance's [`syscall`] export, and calls
+//! `_start`. A syscall is that export, called by the program: no JavaScript
+//! between, the kernel running on the caller's thread on the task's kernel
+//! stack, as on x86-64. The task is the kernel's `task::current()`, never a
+//! value the program passed: the kernel-stamped identity rule holds with no
+//! privilege ring.
+//!
+//! The convention (frozen in `libs/lazyos-sys/abi/syscalls.abi`, `cpu
+//! wasm32`): the number and six argument words are the call's `i64`
+//! parameters, the result its `i64` return, a value or a negative errno;
+//! nothing else is clobbered, since a call has no registers.
+
+use super::exec::FRAME_BYTES;
+use super::trap::{frame_at, Frame, TrapFrame, UserContext};
+use crate::platform::host::{self, Ran};
+use crate::task::MAX_TASKS;
+use core::sync::atomic::{AtomicBool, Ordering};
+use tracefmt::Channel;
+
+/// Per slot: whether the slot's program is inside the gate now. A trap the
+/// host reports while it is set was the kernel's, mid-call, with whatever
+/// it held: that stops the kernel, as a fault in kernel mode does.
+static IN_GATE: [AtomicBool; MAX_TASKS] = [const { AtomicBool::new(false) }; MAX_TASKS];
+
+/// The place a syscall frame records for its return to the program. A
+/// program's place cannot be moved (WebAssembly has no program counter to
+/// set), so this is a marker: one less is a restart, which the gate runs
+/// again ([`UserContext::restart_syscall`]); anything else is a return to
+/// another place (a signal handler, a new image), which this backend does
+/// not do yet: the task ends as the signal's default would end it.
+const RESUME: u64 = 0xffff_ffff_0000_0001;
+
+/// How a program that could not go on ends: as if by `SIGSYS` (the module
+/// did not instantiate, or it asked for a return the gate cannot make) or
+/// `SIGILL` (it trapped).
+const REFUSED: u64 = 128 + 31;
+const TRAPPED: u64 = 128 + 4;
+
+/// Run the program of the current task on this Worker, the Worker its slot
+/// was started for, holding the CPU at the task's fresh user context.
+pub(super) fn start(slot: usize) -> ! {
+    // The scheduler activated the task's space before it handed over.
+    let space = super::aspace::loaded();
+    let Some(module) = super::aspace::program_module(space) else {
+        crate::trace::fail!(
+            Channel::Proc,
+            "WASM",
+            "task={slot} has a user context but no program"
+        );
+        end(REFUSED);
+    };
+    super::threads::set_program(slot, space);
+    super::trap::syscall::set_current(0);
+    // A program runs with the mask open, as user mode does on a CPU (a tick
+    // due now is taken first).
+    super::irq::enable();
+    let ran = host::run_program(&module);
+    drop(module);
+    super::irq::disable();
+    if slot_flag(slot).load(Ordering::SeqCst) {
+        panic!("the kernel trapped inside a syscall of task {slot}");
+    }
+    match ran {
+        Ran::Returned => end(0),
+        Ran::Refused => {
+            crate::trace::fail!(
+                Channel::Proc,
+                "WASM",
+                "task={slot} module did not instantiate"
+            );
+            end(REFUSED)
+        }
+        Ran::Trapped => {
+            crate::trace::fail!(Channel::Proc, "WASM", "task={slot} program trapped");
+            end(TRAPPED)
+        }
+    }
+}
+
+/// End the current task with `status`, as `exit` does; never returns.
+fn end(status: u64) -> ! {
+    crate::task::finish_current(status);
+    crate::task::exit_cpu()
+}
+
+/// `IN_GATE[slot]`.
+fn slot_flag(slot: usize) -> &'static AtomicBool {
+    match IN_GATE.get(slot) {
+        Some(flag) => flag,
+        None => panic!("task slot {slot} out of range"),
+    }
+}
+
+/// The gate a program calls: native syscall `nr` with six argument words.
+#[no_mangle]
+pub extern "C" fn syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> u64 {
+    let Some(slot) = super::threads::home() else {
+        panic!("a syscall on a Worker that runs no task");
+    };
+    let flag = slot_flag(slot);
+    flag.store(true, Ordering::SeqCst);
+    // Into the kernel with the mask closed, as x86-64's gate.
+    super::irq::disable();
+    let top = super::exec::kernel_stack();
+    super::stack::check(top);
+    let base = top - FRAME_BYTES;
+    let mut ctx = UserContext::call(RESUME, nr, [a1, a2, a3, a4, a5, a6]);
+    let ret = loop {
+        let frame = Frame {
+            ctx,
+            user: 1,
+            error: 0,
+            fresh: 0,
+        };
+        // SAFETY: `top` is the running task's kernel stack (the scheduler
+        // set it), whose top `FRAME_BYTES` hold its frame and nothing else:
+        // the Worker's own stack starts below them (`lazyos_thread`).
+        unsafe { frame_at(base).write(frame) };
+        super::trap::syscall::set_current(top);
+        // SAFETY: the frame was written just above and stays live, at the
+        // top of the task's own kernel stack, for the whole call.
+        super::gates::wasm_syscall_gate(unsafe { TrapFrame::saved(base) });
+        // SAFETY: as above: the gate leaves the frame where it found it.
+        let back = unsafe { frame_at(base).read() }.ctx;
+        match back.pc() {
+            RESUME => break back.ret(),
+            pc if pc == RESUME - 1 => {
+                // A restart: the same call again, its words as the kernel
+                // left them.
+                ctx = back;
+                ctx.set_pc(RESUME);
+            }
+            _ => {
+                crate::trace::fail!(
+                    Channel::Proc,
+                    "WASM",
+                    "task={slot} cannot resume at another place"
+                );
+                flag.store(false, Ordering::SeqCst);
+                super::trap::syscall::set_current(0);
+                end(REFUSED);
+            }
+        }
+    };
+    super::trap::syscall::set_current(0);
+    super::stack::check(top);
+    flag.store(false, Ordering::SeqCst);
+    // Back to the program: the mask opens, and a tick that came due is
+    // taken now, as a CPU takes it on its way back to user mode.
+    super::irq::enable();
+    ret
+}

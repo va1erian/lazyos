@@ -147,34 +147,107 @@ fn the_x86_64_gate_in_raw_rs_follows_the_frozen_registers() {
     }
 }
 
-/// wasm32's convention is pending until stage WA2b: its lines are frozen
-/// with the kernel's `syscall` export, once both halves exist. Until then
-/// the table has none, and `raw/wasm32.rs` keeps the shape they will
-/// freeze (the number and six argument words as 64-bit parameters, the
-/// result as an i64 return).
+/// The parameters of a wasm32 gate signature `fn <name>(<p0>: u64, ...)`,
+/// as `(name, type)` pairs, from the first line of `text` that declares it.
+fn wasm32_params(text: &str, decl: &str) -> Vec<(String, String)> {
+    let at = text
+        .find(decl)
+        .unwrap_or_else(|| panic!("no `{decl}` declaration"));
+    let open = at + decl.len();
+    let close = open + text[open..].find(')').expect("the parameter list ends");
+    text[open..close]
+        .split(',')
+        .filter(|param| !param.trim().is_empty())
+        .map(|param| {
+            let (name, ty) = param.split_once(':').expect("`name: type`");
+            (name.trim().to_string(), ty.trim().to_string())
+        })
+        .collect()
+}
+
+/// `paramN` of the frozen words, as an index.
+fn param_index(word: &str) -> usize {
+    word.strip_prefix("param")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("`{word}` is not a parameter word"))
+}
+
+/// The program's side: `raw/wasm32.rs` imports `lazyos.syscall` with the
+/// number and six arguments as 64-bit parameters in the frozen order, the
+/// result as the return value, and `syscall5` passes its words there.
 #[test]
-fn the_wasm32_gate_is_pending_until_wa2b() {
+fn the_wasm32_gate_in_raw_rs_follows_the_frozen_words() {
     let table = frozen();
-    assert!(
-        !table.keys().any(|(cpu, _)| cpu == "wasm32"),
-        "cpu wasm32 lines are frozen: hold raw/wasm32.rs and the kernel's \
-         `syscall` export to them here, replacing this pending check (WA2b)"
-    );
+    assert_eq!(fact(&table, "wasm32", "trap"), ["call", "lazyos.syscall"]);
+    assert_eq!(fact(&table, "wasm32", "result"), ["return"]);
+    assert_eq!(fact(&table, "wasm32", "clobbers"), ["none"]);
     let file = read("src/raw/wasm32.rs");
     assert!(
         file.contains("#[link(wasm_import_module = \"lazyos\")]")
             && file.contains("#[link_name = \"syscall\"]"),
         "raw/wasm32.rs does not import lazyos.syscall"
     );
+    let params = wasm32_params(&file, "fn lazyos_syscall(");
+    assert_eq!(params.len(), 7, "the number and six arguments");
+    assert!(params.iter().all(|(_, ty)| ty == "u64"), "{params:?}");
     assert!(
-        file.contains(
-            "fn lazyos_syscall(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64;"
-        ),
-        "raw/wasm32.rs declares the import with other parameters"
+        file.contains(") -> i64;"),
+        "raw/wasm32.rs's import does not return the result"
     );
+    let number = param_index(&fact(&table, "wasm32", "number")[0]);
+    assert_eq!(params[number].0, "nr");
+    let args = fact(&table, "wasm32", "args");
+    assert_eq!(args.len(), 6);
+    for (index, word) in args.iter().enumerate() {
+        assert_eq!(
+            params[param_index(word)].0,
+            format!("a{}", index + 1),
+            "{word}"
+        );
+    }
+    // `syscall5` hands its five words over in place, the sixth as 0.
     assert!(
         file.contains("lazyos_syscall(nr, a1, a2, a3, a4, a5, 0)"),
         "raw/wasm32.rs's syscall5 passes its words out of order"
+    );
+}
+
+/// The kernel's side: the WebAssembly backend exports `syscall` (the link
+/// line and the function), reads the number and the arguments from the
+/// frozen parameters and returns the result.
+#[test]
+fn the_wasm32_kernel_export_reads_the_frozen_words() {
+    let table = frozen();
+    let build = read("../../kernel/build.rs");
+    assert!(
+        build.contains("\"--export=syscall\""),
+        "kernel/build.rs no longer exports `syscall` on wasm32"
+    );
+    let gate = read("../../kernel/src/arch/wasm/program.rs");
+    assert!(
+        gate.contains("#[no_mangle]\npub extern \"C\" fn syscall("),
+        "the WebAssembly backend's `syscall` export is gone"
+    );
+    let params = wasm32_params(&gate, "pub extern \"C\" fn syscall(");
+    assert_eq!(params.len(), 7, "the number and six arguments");
+    assert!(params.iter().all(|(_, ty)| ty == "u64"), "{params:?}");
+    let number = param_index(&fact(&table, "wasm32", "number")[0]);
+    let args: Vec<String> = fact(&table, "wasm32", "args")
+        .iter()
+        .map(|word| params[param_index(word)].0.clone())
+        .collect();
+    let call = format!(
+        "UserContext::call(RESUME, {}, [{}])",
+        params[number].0,
+        args.join(", ")
+    );
+    assert!(
+        gate.contains(&call),
+        "the export does not hand `{call}` to the gate"
+    );
+    assert!(
+        gate.contains("a6: u64) -> u64 {"),
+        "the export does not return the result"
     );
 }
 

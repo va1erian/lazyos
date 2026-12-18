@@ -910,6 +910,7 @@ dependencies = [
  "uart_16550",
  "usbpolicy",
  "virtio",
+ "wasmprog",
  "x86_64",
  "xmas-elf",
 ]
@@ -1944,6 +1945,10 @@ checksum = "23f0c9c52aa7cd7d77769a4cfe2a9adb1b331f489a41d912ce14513d5ab995c6"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "wasmprog"
+version = "0.1.0"
 
 [[package]]
 name = "webpki-root-certs"

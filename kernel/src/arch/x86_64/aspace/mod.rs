@@ -163,6 +163,15 @@ fn invalidate_all() {
 /// memory, cannot (5.3, item 1).
 pub const ALIASED_MAPPINGS: bool = true;
 
+/// Make sure `space`'s private memory reaches `end`, the heap's new break
+/// (`sbrk`): nothing to do where the pages are filled on first touch from
+/// the heap's VMA, as here. A WebAssembly program's memory must be grown
+/// by its host first (`arch::wasm::aspace::program`).
+#[inline(always)]
+pub fn grow_private(_space: AddressSpace, _end: u64) -> bool {
+    true
+}
+
 /// Whether [`flush`] drops only the space it names. Without PCID it does
 /// not (a CPU caches only the space it runs, and a shootdown reaches it
 /// whatever it runs), so a caller changing several spaces may send one

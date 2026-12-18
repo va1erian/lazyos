@@ -2,10 +2,12 @@
 //! module and calls its `lazyos_start` export, which grows the linear memory
 //! to the layout's size (`arch::layout`) and hands `kernel_main` what a
 //! loader would: one usable region of frames, the physical map at the
-//! kernel base, and the console's framebuffer.
+//! kernel base, the console's framebuffer, and (stage WA2b) the boot volume
+//! the host holds for this run, laid at the top of the memory, out of the
+//! frames, as a loader lays a ramdisk.
 
 use crate::arch::layout::{
-    FRAMEBUFFER, FRAMEBUFFER_BYTES, HEAP_OFFSET, KERNEL_BASE, MEMORY_BYTES, RAM_START,
+    FRAMEBUFFER, FRAMEBUFFER_BYTES, HEAP_OFFSET, KERNEL_BASE, MEMORY_BYTES, RAM_BYTES, RAM_START,
 };
 use crate::boot_media::Media;
 use crate::gfx::{FrameBufferInfo, PixelFormat};
@@ -16,13 +18,6 @@ const HEIGHT: usize = 768;
 
 /// The bytes of a WebAssembly page, the unit `memory.grow` counts in.
 const WASM_PAGE: usize = 64 * 1024;
-
-/// The frames the kernel manages: everything above the heap.
-static REGIONS: [Region; 1] = [Region {
-    start: RAM_START,
-    end: MEMORY_BYTES,
-    usable: true,
-}];
 
 extern "C" {
     /// The end of the module's data and stack (`wasm-ld`'s symbol): the
@@ -43,8 +38,16 @@ pub extern "C" fn lazyos_start() {
     if have < want && core::arch::wasm32::memory_grow(0, (want - have) / WASM_PAGE) == usize::MAX {
         panic!("the host refused {want} bytes of linear memory");
     }
+    let ramdisk = load_ramdisk();
+    // The frames the kernel manages: everything above the heap, below the
+    // boot volume.
+    let ram_end = ramdisk.map_or(MEMORY_BYTES, |disk| disk.addr - KERNEL_BASE);
     let handoff = Handoff {
-        memory: MemoryMap(&REGIONS),
+        memory: MemoryMap([Region {
+            start: RAM_START,
+            end: ram_end,
+            usable: true,
+        }]),
         framebuffer: Some(Framebuffer {
             base: FRAMEBUFFER as usize,
             info: FrameBufferInfo {
@@ -58,7 +61,7 @@ pub extern "C" fn lazyos_start() {
         }),
         firmware: Firmware::None,
         boot_media: Media::Unknown,
-        ramdisk: None,
+        ramdisk,
         phys_offset: Some(KERNEL_BASE),
     };
     const _: () = assert!((WIDTH * HEIGHT * 4) as u64 <= FRAMEBUFFER_BYTES);
@@ -112,13 +115,40 @@ pub struct Region {
 }
 
 /// The loader's memory map.
-pub struct MemoryMap(&'static [Region]);
+pub struct MemoryMap([Region; 1]);
 
 impl MemoryMap {
     /// The map's ranges.
     pub fn regions(&self) -> impl Iterator<Item = Region> + '_ {
         self.0.iter().copied()
     }
+}
+
+/// At most half the frames may go to the boot volume.
+const MAX_RAMDISK: u64 = RAM_BYTES / 2;
+
+/// Copy the host's boot volume, if it holds one, to the top of the memory:
+/// the range the frames then stop below.
+fn load_ramdisk() -> Option<Ramdisk> {
+    let len = super::host::ramdisk_len() as u64;
+    if len == 0 {
+        return None;
+    }
+    let span = len.next_multiple_of(crate::arch::layout::PAGE_SIZE);
+    if span > MAX_RAMDISK {
+        panic!("the host's boot volume ({len} bytes) is larger than {MAX_RAMDISK}");
+    }
+    let offset = MEMORY_BYTES - span;
+    // SAFETY: `[offset, offset + len)` is inside the memory the boot just
+    // grew to `MEMORY_BYTES`, above the heap and below its end, and nothing
+    // owns it yet: the frames stop below it (the caller's map).
+    let bytes =
+        unsafe { core::slice::from_raw_parts_mut(offset as usize as *mut u8, len as usize) };
+    super::host::ramdisk_read(bytes);
+    Some(Ramdisk {
+        addr: KERNEL_BASE + offset,
+        len,
+    })
 }
 
 /// Take the firmware's description of the machine: there is none.

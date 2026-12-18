@@ -7,6 +7,7 @@
 use crate::mem::aspace::Leaf;
 use crate::sync::lock::Lock;
 use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -90,10 +91,14 @@ impl fmt::LowerHex for AddressSpace {
     }
 }
 
-/// One slot: the generation it is on, and its table while live.
+/// One slot: the generation it is on, its table while live, and the
+/// module of the program whose memory the space is, if it is one (WA2b:
+/// such a space maps nothing in its table; the program's own memory, on
+/// its Worker, holds its bytes).
 struct Slot {
     generation: u64,
     table: Option<Table>,
+    module: Option<Arc<[u8]>>,
 }
 
 /// Every space's table.
@@ -119,6 +124,7 @@ impl Spaces {
             self.slots.push(Slot {
                 generation: 0,
                 table: Some(Table::new()),
+                module: None,
             });
         }
     }
@@ -134,6 +140,7 @@ impl Spaces {
                 self.slots.push(Slot {
                     generation: 0,
                     table: None,
+                    module: None,
                 });
                 self.slots.len() - 1
             }
@@ -146,6 +153,7 @@ impl Spaces {
         let slot = &mut self.slots[index];
         slot.generation = generation;
         slot.table = Some(Table::new());
+        slot.module = None;
         Some(AddressSpace(generation << 32 | id))
     }
 
@@ -157,10 +165,46 @@ impl Spaces {
         match self.live_mut(space) {
             Some(table) => {
                 *table = None;
+                if let Some(slot) = space.slot().and_then(|index| self.slots.get_mut(index)) {
+                    slot.module = None;
+                }
                 true
             }
             None => false,
         }
+    }
+
+    /// Make live `space` a program's memory, run from `module`; false when
+    /// the handle names no live space other than the boot one, or the space
+    /// has pages in its table or a module already (an `execve` gets a fresh
+    /// space, so a second module is a caller's bug, refused).
+    pub fn set_module(&mut self, space: AddressSpace, module: Arc<[u8]>) -> bool {
+        if space == BOOT {
+            return false;
+        }
+        let Some(index) = space.slot() else {
+            return false;
+        };
+        match self.live_mut(space) {
+            Some(Some(table)) if table.is_empty() => {}
+            _ => return false,
+        }
+        match self.slots.get_mut(index) {
+            Some(slot) if slot.module.is_none() => {
+                slot.module = Some(module);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The module of the program whose memory live `space` is.
+    pub fn module(&self, space: AddressSpace) -> Option<&Arc<[u8]>> {
+        let slot = self.slots.get(space.slot()?)?;
+        if slot.generation != space.generation() || slot.table.is_none() {
+            return None;
+        }
+        slot.module.as_ref()
     }
 
     /// The live table `space` names (its generation must match).

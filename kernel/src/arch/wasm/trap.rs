@@ -49,6 +49,17 @@ impl UserContext {
         }
     }
 
+    /// The context of a program's call: syscall `nr` with `args`, resuming
+    /// at `pc` (`program::syscall`).
+    pub(super) fn call(pc: u64, nr: u64, args: [u64; 6]) -> Self {
+        Self {
+            pc,
+            nr,
+            args,
+            ..Self::default()
+        }
+    }
+
     /// Where the program resumes.
     #[inline]
     pub fn pc(&self) -> u64 {

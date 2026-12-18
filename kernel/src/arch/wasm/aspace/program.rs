@@ -1,0 +1,142 @@
+//! Program memories (stage WA2b, docs/arch-abstraction-plan.md 5.2).
+//!
+//! A program runs on its task's Worker with a WebAssembly memory of its
+//! own, which the kernel's memory does not contain: its address space is a
+//! handle whose table stays empty, marked with the module it runs
+//! ([`attach`]). A user address in such a space is an offset of that
+//! memory, and every byte the kernel reads or writes there goes through the
+//! host on the program's own Worker (`platform::host::user_read`,
+//! `user_write`): the kernel touches a task's memory only on that task's
+//! thread. On any other Worker (another task's, a kernel thread's) the
+//! space has no pages at all, so the user-pointer checks refuse the range
+//! there rather than reach the wrong memory.
+//!
+//! The memory's size is the host's to report, not a number the kernel keeps:
+//! the module may grow it itself, up to the maximum the loader allowed
+//! (`image::load_module`), and it never shrinks. Every check asks the host
+//! for the size, in 64 bits, before an offset is narrowed to 32.
+
+use super::spaces::SPACES;
+use super::AddressSpace;
+use crate::mem::aspace::{Kind, Leaf, Prot};
+use crate::mem::{PhysAddr, UserAddr};
+use crate::platform::host;
+use alloc::sync::Arc;
+
+/// The frame a program page reports: one past the kernel's memory, so a
+/// caller that took it for a frame of the kernel's memory and reached
+/// through it would trap at once rather than read another task's bytes.
+/// Only the copy seams below touch program pages.
+const PROGRAM_FRAME: PhysAddr = PhysAddr::new(super::super::layout::MEMORY_BYTES);
+
+/// Make `space`, fresh and empty, the memory of the program `module` runs;
+/// false when it is not a live, empty space.
+pub fn attach(space: AddressSpace, module: Arc<[u8]>) -> bool {
+    SPACES.lock().set_module(space, module)
+}
+
+/// The module of the program whose memory `space` is.
+pub fn module(space: AddressSpace) -> Option<Arc<[u8]>> {
+    SPACES.lock().module(space).cloned()
+}
+
+/// Whether `space` is a program's memory.
+pub(super) fn is_program(space: AddressSpace) -> bool {
+    SPACES.lock().module(space).is_some()
+}
+
+/// Whether `space` is the memory of the program on the Worker running now.
+fn is_here(space: AddressSpace) -> bool {
+    super::super::threads::own_program() == Some(space)
+}
+
+/// The page at `va` of `space`, if `space` is a program's memory: a
+/// read-write user page while `va` is inside the memory of the program on
+/// this Worker, none otherwise (including on any other Worker). `None` when
+/// `space` is not a program's memory (its table answers).
+pub(super) fn page(space: AddressSpace, va: u64) -> Option<Option<Leaf>> {
+    if !is_program(space) {
+        return None;
+    }
+    if !is_here(space) || va >= host::user_bytes() {
+        return Some(None);
+    }
+    let prot = Prot {
+        write: true,
+        exec: false,
+        user: true,
+    };
+    Some(Some(Leaf::new(PROGRAM_FRAME, prot, Kind::Anon)))
+}
+
+/// The 32-bit offset of `[addr, addr + len)` when the range is inside the
+/// memory of the program on this Worker (checked in 64 bits first).
+fn offset(addr: UserAddr, len: usize) -> Option<u32> {
+    let end = addr.as_u64().checked_add(len as u64)?;
+    if end > host::user_bytes() {
+        return None;
+    }
+    u32::try_from(addr.as_u64()).ok()
+}
+
+/// Whether the running space is the memory of this Worker's program; a
+/// program space of another Worker here is a kernel bug (its pages are
+/// refused before any copy, `page`).
+pub(super) fn loaded_here() -> bool {
+    let space = super::loaded();
+    if !is_program(space) {
+        return false;
+    }
+    assert!(
+        is_here(space),
+        "{space:?} is another Worker's program memory: its pages were refused"
+    );
+    true
+}
+
+/// Copy `len` bytes of this Worker's program memory at `src` to `dst`.
+///
+/// # Safety
+///
+/// `dst` holds `len` bytes; `user_ptr` checked the range.
+pub(super) unsafe fn copy_in(src: UserAddr, dst: *mut u8, len: usize) {
+    if len == 0 {
+        return;
+    }
+    // SAFETY: the caller's contract: `dst` holds `len` bytes.
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, len) };
+    let done = offset(src, len).is_some_and(|at| host::user_read(out, at));
+    assert!(
+        done,
+        "program memory {:#x}+{len} vanished after its check",
+        src.as_u64()
+    );
+}
+
+/// Copy `src` to this Worker's program memory at `dst`.
+pub(super) fn copy_out(dst: UserAddr, src: &[u8]) {
+    if src.is_empty() {
+        return;
+    }
+    let done = offset(dst, src.len()).is_some_and(|at| host::user_write(at, src));
+    assert!(
+        done,
+        "program memory {:#x}+{} vanished after its check",
+        dst.as_u64(),
+        src.len()
+    );
+}
+
+/// Make sure the memory of `space`, the program on this Worker, reaches
+/// `end`: the heap's break moved there (`sbrk`). True for a space that is
+/// not a program's (its table is filled on demand); false when the program
+/// is not this Worker's or the host refused (its declared maximum).
+pub fn grow(space: AddressSpace, end: u64) -> bool {
+    if !is_program(space) {
+        return true;
+    }
+    if !is_here(space) {
+        return false;
+    }
+    end <= host::user_bytes() || host::user_grow(end)
+}

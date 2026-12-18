@@ -1,0 +1,235 @@
+//! Programs on WebAssembly (stage WA2b): the loader's checks on module
+//! bytes, the program memory's handle, and the kernel stack's guard.
+//!
+//! A program memory is the host's, on the task's own Worker; the suite runs
+//! on the boot Worker, where no program is loaded, so these cases check
+//! what the kernel decides on its own: which bytes the loader takes, that a
+//! program space refuses kernel frames and shows no page off its Worker,
+//! and that a space gives its module back when it is freed (the soak counts
+//! the module's references to catch a leak). The end-to-end path, a module
+//! instantiated with `lazyos.syscall` bound to the kernel's export, is
+//! `tools/wasm/boot.py`'s boot.
+
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+
+use super::*;
+use crate::arch::aspace::{self, AddressSpace};
+use crate::mem::aspace::{Kind, Leaf, MapError, Prot};
+use crate::mem::{PhysAddr, PAGE_SIZE};
+use crate::process::image;
+
+pub const CASES: &[(&str, Test)] = &[
+    (
+        "wasm_loader_takes_a_program_module",
+        loader_takes_a_program_module,
+    ),
+    (
+        "wasm_loader_refuses_hostile_bytes",
+        loader_refuses_hostile_bytes,
+    ),
+    ("wasm_program_space_is_its_own", program_space_is_its_own),
+    ("wasm_program_space_soak", program_space_soak),
+    ("wasm_kernel_stack_guard", kernel_stack_guard),
+];
+
+/// The smallest program module: the `lazyos.syscall` import, a `_start`
+/// that returns, a memory of 17 pages growing to 16384, both exported
+/// (the fixture of `libs/wasmprog`'s tests, `Parts::good`).
+const MODULE: [u8; 84] = [
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x02, 0x60, 0x07, 0x7e, 0x7e, 0x7e,
+    0x7e, 0x7e, 0x7e, 0x7e, 0x01, 0x7e, 0x60, 0x00, 0x00, 0x02, 0x12, 0x01, 0x06, 0x6c, 0x61, 0x7a,
+    0x79, 0x6f, 0x73, 0x07, 0x73, 0x79, 0x73, 0x63, 0x61, 0x6c, 0x6c, 0x00, 0x00, 0x03, 0x02, 0x01,
+    0x01, 0x05, 0x06, 0x01, 0x01, 0x11, 0x80, 0x80, 0x01, 0x07, 0x13, 0x02, 0x06, 0x6d, 0x65, 0x6d,
+    0x6f, 0x72, 0x79, 0x02, 0x00, 0x06, 0x5f, 0x73, 0x74, 0x61, 0x72, 0x74, 0x00, 0x01, 0x0a, 0x04,
+    0x01, 0x02, 0x00, 0x0b,
+];
+/// Where the module's heap starts: the end of its 17 initial pages.
+const INITIAL_BYTES: u64 = 17 * 65536;
+
+/// A fresh, empty space, or the case fails.
+fn fresh() -> Result<AddressSpace, String> {
+    aspace::new_space(aspace::loaded()).ok_or_else(|| "no space left".into())
+}
+
+/// Give `space` back.
+fn release(space: AddressSpace) -> Result<(), String> {
+    // SAFETY: `space` is a space this case created; its table is empty (a
+    // program space never maps) and no Worker runs on it.
+    ensure(
+        unsafe { aspace::free_root(space) },
+        "the space was not live",
+    )
+}
+
+fn ensure(ok: bool, what: &str) -> Result<(), String> {
+    if ok {
+        Ok(())
+    } else {
+        Err(what.into())
+    }
+}
+
+/// A good module loads into a fresh space, once, and the heap starts at
+/// the end of its initial memory.
+fn loader_takes_a_program_module() -> Result<(), String> {
+    let space = fresh()?;
+    let heap = image::load_module(space, &MODULE[..]).map_err(String::from)?;
+    ensure(
+        heap == INITIAL_BYTES,
+        "the heap does not start at the memory's end",
+    )?;
+    ensure(
+        aspace::program_module(space).is_some(),
+        "the space lost its module",
+    )?;
+    let again = image::load_module(space, &MODULE[..]);
+    ensure(again.is_err(), "a second module loaded into one space")?;
+    release(space)
+}
+
+/// Bytes off the contract are refused before the space is touched: every
+/// truncation, a flipped byte in each section header, the wrong import,
+/// and a memory above the loader's ceiling.
+fn loader_refuses_hostile_bytes() -> Result<(), String> {
+    let space = fresh()?;
+    // Every truncation: even the one ending before the code section lacks
+    // `_start`'s body.
+    for cut in 0..MODULE.len() {
+        if image::load_module(space, &MODULE[..cut]).is_ok() {
+            return Err(alloc::format!("a module cut at {cut} loaded"));
+        }
+    }
+    let mut renamed = MODULE;
+    renamed[36] = b'X'; // `syscall` becomes `Xyscall`.
+    ensure(
+        image::load_module(space, &renamed[..]).is_err(),
+        "a foreign import loaded",
+    )?;
+    let mut huge = MODULE;
+    huge[56] = 0x02; // The maximum becomes 32768 pages, over the ceiling.
+    ensure(
+        image::load_module(space, &huge[..]).is_err(),
+        "a 2 GiB memory loaded",
+    )?;
+    ensure(
+        aspace::program_module(space).is_none(),
+        "a refused module stuck",
+    )?;
+    release(space)?;
+    // Every byte flipped, each on a fresh space: refused, or (a name byte
+    // that stays valid) taken; never a panic, and the space always frees.
+    for at in 0..MODULE.len() {
+        let space = fresh()?;
+        let mut bytes = MODULE;
+        bytes[at] ^= 0xff;
+        let _ = image::load_module(space, &bytes[..]);
+        release(space)?;
+    }
+    Ok(())
+}
+
+/// A program space takes no kernel frame, shows no page on a Worker that
+/// is not its program's (this one), and refuses a second module.
+fn program_space_is_its_own() -> Result<(), String> {
+    let space = fresh()?;
+    let module: Arc<[u8]> = Arc::from(&MODULE[..]);
+    ensure(
+        aspace::attach_program(space, module.clone()),
+        "attach refused",
+    )?;
+    ensure(
+        !aspace::attach_program(space, module.clone()),
+        "attached twice",
+    )?;
+    ensure(
+        !aspace::attach_program(aspace::loaded(), module),
+        "the boot space took a module",
+    )?;
+    let prot = Prot {
+        write: true,
+        exec: false,
+        user: true,
+    };
+    let leaf = Leaf::new(PhysAddr::new(0x2000_0000), prot, Kind::Anon);
+    ensure(
+        matches!(aspace::map(space, PAGE_SIZE, &leaf), Err(MapError::NoFrames)),
+        "a program space mapped a kernel frame",
+    )?;
+    for va in [0, PAGE_SIZE, INITIAL_BYTES - 1, u64::from(u32::MAX)] {
+        ensure(
+            aspace::leaf(space, va).is_none(),
+            "a program page showed on another Worker",
+        )?;
+        ensure(
+            aspace::query(space, va).is_none(),
+            "a program page answered a query",
+        )?;
+    }
+    ensure(
+        !aspace::grow_private(space, 1 << 20),
+        "another Worker grew the memory",
+    )?;
+    release(space)
+}
+
+/// Spaces created, given a module and freed many times: the module's last
+/// reference is the test's own at the end (the slot dropped its copy), and
+/// the space table has every slot back.
+fn program_space_soak() -> Result<(), String> {
+    const ROUNDS: usize = 4096;
+    let module: Arc<[u8]> = Arc::from(&MODULE[..]);
+    let mut held = Vec::new();
+    for round in 0..ROUNDS {
+        let space = fresh()?;
+        ensure(
+            aspace::attach_program(space, module.clone()),
+            "attach refused",
+        )?;
+        // Hold a handful at a time, so slots are reused out of order.
+        held.push(space);
+        if held.len() == 8 || round + 1 == ROUNDS {
+            while let Some(space) = held.pop() {
+                release(space)?;
+            }
+        }
+    }
+    ensure(
+        Arc::strong_count(&module) == 1,
+        "a freed space kept its module",
+    )?;
+    let space = fresh()?;
+    ensure(
+        aspace::program_module(space).is_none(),
+        "a reused slot kept a module",
+    )?;
+    release(space)
+}
+
+/// The guard's arithmetic: a stack pointer inside the stack and above the
+/// guard passes; one in the guard, below the bottom or at or above the top
+/// is an overflow; a stack near address 0 does not wrap.
+fn kernel_stack_guard() -> Result<(), String> {
+    use crate::arch::stack_overflowed_for_test as overflowed;
+    let guard = crate::arch::STACK_GUARD;
+    let (bottom, top) = (0x10_0000u64, 0x10_0000 + crate::task::KSTACK_SIZE as u64);
+    ensure(
+        !overflowed(top - 16, bottom, top),
+        "a shallow stack overflowed",
+    )?;
+    ensure(
+        !overflowed(bottom + guard, bottom, top),
+        "the guard's edge overflowed",
+    )?;
+    ensure(
+        overflowed(bottom + guard - 1, bottom, top),
+        "the guard passed",
+    )?;
+    ensure(
+        overflowed(bottom - 1, bottom, top),
+        "below the stack passed",
+    )?;
+    ensure(overflowed(top, bottom, top), "the top passed")?;
+    ensure(overflowed(u64::MAX, bottom, top), "a wild pointer passed")?;
+    ensure(overflowed(16, 0, 64 * 1024), "a stack at 0 wrapped")
+}

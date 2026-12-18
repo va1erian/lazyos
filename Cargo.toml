@@ -217,6 +217,10 @@ members = [
     # `no_std` + `alloc` over a `BlockIo` seam, shared by the kernel and the host
     # image build, with host tests, a soak and a fuzz entry point.
     "libs/ext2fs",
+    # The WebAssembly program contract (docs/arch-abstraction-plan.md WA2b):
+    # the wasm32 kernel's loader checks untrusted module bytes with it;
+    # `no_std`, host-tested with hostile bytes.
+    "libs/wasmprog",
     # Host tests of the image build (`build_support/os_*.rs`, docs_embed): the
     # layout table, the manifest diff, the 64 MiB guard and create-vs-update.
     "build_support/tests",

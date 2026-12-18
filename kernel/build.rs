@@ -363,7 +363,10 @@ fn emit_revision() {
 /// the memory is imported and shared (the objects need the `atomics` and
 /// `bulk-memory` features, which `tools/wasm/run.py` turns on), a task's
 /// Worker enters at `lazyos_thread`, and the host points each instance's
-/// `__stack_pointer` at its task's kernel stack.
+/// `__stack_pointer` at its task's kernel stack. Stage WA2b exports
+/// `syscall`, the gate a program module's one import (`lazyos.syscall`,
+/// the `cpu wasm32` lines of `libs/lazyos-sys/abi/syscalls.abi`) is bound
+/// to on the task's Worker (`arch::wasm::program`).
 fn wasm_link_args() {
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
         return;
@@ -372,6 +375,7 @@ fn wasm_link_args() {
         "--no-entry",
         "--export=lazyos_start",
         "--export=lazyos_thread",
+        "--export=syscall",
         "--export=__stack_pointer",
         "--import-memory",
         "--shared-memory",

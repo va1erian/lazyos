@@ -152,6 +152,11 @@ pub fn set_kernel_stack(top: u64) {
     KERNEL_STACK.store(top, Ordering::Relaxed);
 }
 
+/// The kernel stack a syscall from user mode lands on now (`program`).
+pub(super) fn kernel_stack() -> u64 {
+    KERNEL_STACK.load(Ordering::Relaxed)
+}
+
 /// `slot` leaves this CPU: its user state lives in its own Worker.
 pub fn save_user_state(_slot: usize) {}
 

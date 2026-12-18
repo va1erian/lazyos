@@ -1,5 +1,6 @@
 //! The copy seams: user memory of the running space, reached page by page
-//! through its table and copied to or from kernel memory. `user_ptr`
+//! through its table and copied to or from kernel memory, or, for a
+//! program's own memory, through the host (`program`). `user_ptr`
 //! checked every range first, so a page that is not there is a kernel bug
 //! and stops the kernel (a WebAssembly trap), never a stray access.
 
@@ -68,6 +69,10 @@ pub unsafe fn store_user<T: Pod>(addr: UserAddr, value: T) {
 ///
 /// As [`load_user`]; `dst` holds `len` bytes.
 pub unsafe fn copy_user_in(src: UserAddr, dst: *mut u8, len: usize) {
+    if super::program::loaded_here() {
+        // SAFETY: the caller's contract is the helper's.
+        return unsafe { super::program::copy_in(src, dst, len) };
+    }
     walk(src, len, |at, done, take| {
         // SAFETY: `at` is `take` bytes of a mapped frame (`piece`), and
         // `dst + done` is inside the caller's `len` bytes; a frame and a
@@ -82,6 +87,9 @@ pub unsafe fn copy_user_in(src: UserAddr, dst: *mut u8, len: usize) {
 ///
 /// As [`load_user`].
 pub unsafe fn copy_user_out(dst: UserAddr, src: &[u8]) {
+    if super::program::loaded_here() {
+        return super::program::copy_out(dst, src);
+    }
     walk(dst, src.len(), |at, done, take| {
         // SAFETY: as in `copy_user_in`, the other way round.
         unsafe { core::ptr::copy_nonoverlapping(src.as_ptr().add(done), at, take) };

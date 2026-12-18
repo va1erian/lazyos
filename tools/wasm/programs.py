@@ -5,9 +5,9 @@ The triple comes from the target table (`tools/lazyos_target.py`, the
 `wasm32` row's `native`), as every front end's does (stage A8 of
 docs/arch-abstraction-plan.md). Each program is a module on a memory of its
 own that imports one function, `lazyos.syscall` (lazyos-sys's
-`raw/wasm32.rs`; its `cpu wasm32` lines join `abi/syscalls.abi` in WA2b),
-and exports `_start` and its memory,
-which is what the kernel's program loader instantiates.
+`raw/wasm32.rs`, frozen as the `cpu wasm32` lines of `abi/syscalls.abi`),
+and exports `_start` and its memory, which is what the kernel's program
+loader checks (`libs/wasmprog`) and the host instantiates.
 
 After the build, Node reads every module's imports and exports and the run
 fails if one imports or lacks anything else. The services the WA2 boot

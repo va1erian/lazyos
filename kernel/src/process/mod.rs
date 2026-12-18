@@ -302,6 +302,12 @@ fn sys_sbrk(increment: u64) -> u64 {
         if quota::charge_for_slot(task::current(), Resource::UserMemory, delta).is_err() {
             return u64::MAX;
         }
+        // Where a program's memory is not filled on demand (WebAssembly),
+        // it must reach the new break before the break moves there.
+        if !crate::arch::aspace::grow_private(table, new_break) {
+            quota::release_for_slot(task::current(), Resource::UserMemory, delta);
+            return u64::MAX;
+        }
         mem::vma::insert(
             table,
             current,
@@ -378,11 +384,16 @@ pub struct NativeStart {
 
 /// Load a static ELF64 image (streamed from `image`) and map the native user
 /// stack. The segments are charged to `uid`, who will run it.
+#[cfg_attr(target_arch = "wasm32", allow(unreachable_code, unused_variables))]
 pub fn load_image<I: image::Image + ?Sized>(
     table: AddressSpace,
     image: &I,
     uid: u32,
 ) -> Result<NativeStart, &'static str> {
+    // A WebAssembly program is a module on a memory of its own (WA2b): no
+    // segments to map, and its stack is in that memory.
+    #[cfg(target_arch = "wasm32")]
+    return image::load_module(table, image).map(|heap| NativeStart { entry: 0, heap });
     let loaded = load_segments(table, image, &layout::IMAGE_RESERVED, uid)?;
     map_range_kind(
         table,

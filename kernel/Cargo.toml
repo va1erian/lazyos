@@ -92,6 +92,12 @@ bootloader_api = "0.11.17"
 uart_16550 = "0.3"
 x86_64 = "0.15"
 
+# The WebAssembly program contract (stage WA2b): `process::image` checks a
+# program module with it before the host compiles it. Only the wasm32
+# backend loads modules.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasmprog = { path = "../libs/wasmprog" }
+
 [build-dependencies]
 font-atlas = { path = "../font-atlas" }
 

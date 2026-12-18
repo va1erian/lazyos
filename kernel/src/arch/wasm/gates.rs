@@ -98,9 +98,10 @@ pub(super) fn sleep_to_tick() {
     tick_if_due();
 }
 
-/// A syscall from user mode, by its frame (the import gate of WA2).
+/// A syscall from user mode, by its frame (`program::syscall`, the export a
+/// program's `lazyos.syscall` import is bound to).
 #[no_mangle]
-fn wasm_syscall_gate(frame: TrapFrame) {
+pub(super) fn wasm_syscall_gate(frame: TrapFrame) {
     crate::sync::entry::enter(frame.user_mode(), frame.pc());
     crate::process::gate::dispatch(&frame);
     crate::sync::entry::leave(frame.user_mode());

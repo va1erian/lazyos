@@ -11,13 +11,16 @@
 //! of the linear memory ([`KERNEL_FIXED`]), so every kernel page is
 //! "mapped" from the start and nothing can remap one. A table costs heap,
 //! not frames, so [`destroy`] pools no table page and [`missing_tables`] is
-//! always 0. A program's own memory (WA2) will be a separate WebAssembly
-//! memory behind the same seams (docs/arch-abstraction-plan.md 5.2).
+//! always 0. A program's own memory (WA2b) is a separate WebAssembly
+//! memory behind the same seams (`program`, docs/arch-abstraction-plan.md
+//! 5.2): its space keeps an empty table, and its pages are the host's.
 
 mod copy;
+mod program;
 mod spaces;
 
 pub use copy::{borrow_user, borrow_user_mut, copy_user_in, copy_user_out, load_user, store_user};
+pub use program::{attach as attach_program, grow as grow_private, module as program_module};
 use spaces::{with_space, SPACES};
 
 use crate::mem::aspace::{Leaf, MapError, Mapped, Span, Targets, Visit};
@@ -123,6 +126,11 @@ pub fn map(space: AddressSpace, va: u64, leaf: &Leaf) -> Result<(), MapError> {
         va < crate::mem::USER_END,
         "map at kernel address {va:#x}: nothing maps the kernel half here"
     );
+    // A program's pages are its own memory's: no frame of the kernel's can
+    // be one of them (a fault there is refused, not filled).
+    if program::is_program(space) {
+        return Err(MapError::NoFrames);
+    }
     with_space(space, |table| {
         let page = va & !(PAGE_SIZE - 1);
         if table.contains_key(&page) {
@@ -144,6 +152,9 @@ pub fn query(space: AddressSpace, va: u64) -> Option<Mapped> {
 
 /// The present leaf at `va`.
 pub fn leaf(space: AddressSpace, va: u64) -> Option<Leaf> {
+    if let Some(page) = program::page(space, va) {
+        return page;
+    }
     with_space(space, |table| table.get(&(va & !(PAGE_SIZE - 1))).copied()).flatten()
 }
 

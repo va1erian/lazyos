@@ -67,6 +67,50 @@ pub(crate) fn load<I: Image + ?Sized>(
     super::loader::load_planned(aspace, image, headers, reserved, uid, bias)
 }
 
+/// The largest program module the WebAssembly loader reads (its bytes stay
+/// in the kernel heap while the program runs: the host compiles them on the
+/// program's Worker).
+#[cfg(target_arch = "wasm32")]
+const MAX_MODULE_BYTES: usize = 32 << 20;
+
+/// The largest memory a WebAssembly program may declare: 1 GiB, in 64 KiB
+/// pages (`user/build.rs` links every program with this maximum).
+#[cfg(target_arch = "wasm32")]
+const MAX_PROGRAM_PAGES: u32 = 16_384;
+
+/// Load the WebAssembly program `image` into `aspace` (seam S9 on wasm32,
+/// stage WA2b): read the module whole, check it against the program
+/// contract (`wasmprog`: it imports only `lazyos.syscall`, exports `_start`
+/// and its memory, declares that memory's maximum), and make `aspace` the
+/// program's memory, run from those bytes, which the host compiles on the
+/// task's Worker. Returns where the heap's break starts: the end of the
+/// memory's initial size. Nothing of the module runs here.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_module<I: Image + ?Sized>(
+    aspace: AddressSpace,
+    image: &I,
+) -> Result<u64, &'static str> {
+    let len = usize::try_from(image.len())
+        .ok()
+        .filter(|&len| len <= MAX_MODULE_BYTES)
+        .ok_or("the module is larger than the loader allows")?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(len)
+        .map_err(|_| super::loader::OUT_OF_MEMORY)?;
+    bytes.resize(len, 0);
+    image.read_exact_at(0, &mut bytes)?;
+    let limits = wasmprog::Limits {
+        max_module_bytes: MAX_MODULE_BYTES,
+        max_memory_pages: MAX_PROGRAM_PAGES,
+    };
+    let program = wasmprog::validate(&bytes, limits)?;
+    if !crate::arch::aspace::attach_program(aspace, Arc::from(bytes)) {
+        return Err("the program's address space is not fresh");
+    }
+    Ok(program.initial_bytes())
+}
+
 impl Image for [u8] {
     fn len(&self) -> u64 {
         <[u8]>::len(self) as u64

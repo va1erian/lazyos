@@ -1,0 +1,125 @@
+// One run of the WebAssembly kernel on a fresh shared memory: the boot
+// Worker first, then a Worker per task as the kernel asks for them
+// (`start_thread`, stage WA2): an idle one when there is one (a retired
+// task's Worker leaves its wait and waits for the next task), a new one
+// otherwise. Workers are never ended mid-run: thousands of Worker starts
+// and ends (a spawn and exit soak) now and then left a new Worker that never
+// came up in Node, which stalled the run. Every Worker's messages are put
+// back in the order
+// the kernel produced them (each carries a number from the run's one
+// counter, taken while the Worker holds the CPU). The suite runner
+// (`run.mjs`) and the boot runner (`boot.mjs`) both drive it.
+
+import { Worker } from "node:worker_threads";
+
+/** The kernel's memory, in 64 KiB pages: 1 GiB (`arch::wasm::layout`). */
+export const PAGES = 16384;
+
+/**
+ * Run the kernel `module` until it ends: resolves with how it ended (an
+ * `exit`, a `trap`, a `stall` with no output for `stallSeconds`, or `stop`
+ * when `onLine` returned true), the tasks it started on Workers and the
+ * most Workers alive at once. Every whole line the kernel writes goes to
+ * `onLine`, in order.
+ *
+ * `firstCase` is what the `first_case` import returns (the suite's resume
+ * point); `ramdisk`, a SharedArrayBuffer or null, the boot volume the
+ * `ramdisk_*` imports hand over.
+ */
+export function runKernel({ module, epoch, firstCase = 0, ramdisk = null, stallSeconds, onLine }) {
+  const memory = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES, shared: true });
+  const counter = new SharedArrayBuffer(4);
+  const common = { module, memory, counter, epoch, firstCase, ramdisk };
+  const all = new Set();
+  // Task Workers that left their wait, free for the next task.
+  const idle = [];
+  const held = new Map();
+  let next = 0;
+  let over = false;
+  let pending = "";
+  let lastOutput = Date.now();
+  let threads = 0;
+  let peak = 0;
+
+  return new Promise((resolve) => {
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastOutput > stallSeconds * 1000) done({ op: "stall" });
+    }, 1000);
+
+    function done(outcome) {
+      if (over) return;
+      over = true;
+      clearInterval(watchdog);
+      if (pending) onLine(pending);
+      Promise.all([...all].map((worker) => worker.terminate())).then(() =>
+        resolve({ outcome, threads, peak }),
+      );
+    }
+
+    function start(data) {
+      const worker = new Worker(new URL("./kernel.mjs", import.meta.url), {
+        workerData: { ...common, ...data },
+      });
+      all.add(worker);
+      peak = Math.max(peak, all.size);
+      worker.on("message", (message) => accept(message, worker));
+      worker.on("error", (error) => done({ op: "trap", error: String(error) }));
+      worker.on("exit", () => all.delete(worker));
+      return worker;
+    }
+
+    function out(text) {
+      lastOutput = Date.now();
+      pending += text;
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (onLine(line) && !over) done({ op: "stop" });
+      }
+    }
+
+    // A message in the kernel's order: what the Worker holding the CPU did.
+    function handle(message) {
+      switch (message.op) {
+        case "out":
+          return out(message.text);
+        case "start": {
+          threads += 1;
+          const task = { slot: message.slot, frame: message.frame, generation: message.generation };
+          const worker = idle.pop();
+          if (worker) worker.postMessage(task);
+          else start({ role: "thread", ...task });
+          return;
+        }
+        case "end":
+          // The retired Worker leaves its wait and reports `left`.
+          return;
+        case "returned":
+          // The boot never returns, nor does a task's entry.
+          return done({ op: "trap", error: `a Worker returned (slot ${message.slot})` });
+        default:
+          return done(message);
+      }
+    }
+
+    function accept(message, worker) {
+      if (over) return;
+      if (message.seq === undefined) {
+        // `left`: a retired Worker, free for the next task. The boot Worker
+        // is never retired.
+        if (message.role === "boot") done({ op: "trap", error: "the boot Worker left" });
+        else idle.push(worker);
+        return;
+      }
+      held.set(message.seq, message);
+      while (held.has(next) && !over) {
+        const ready = held.get(next);
+        held.delete(next);
+        next += 1;
+        handle(ready);
+      }
+    }
+
+    start({ role: "boot" });
+  });
+}

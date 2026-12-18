@@ -1,11 +1,12 @@
 // One Worker of the kernel: an instance of the kernel module on the run's
-// shared memory. The boot Worker calls `lazyos_start`, which boots to the
-// kernel suite; a task's Worker (stage WA2, a Worker per task) points its
-// stack at the task's kernel stack and calls `lazyos_thread`, which waits
-// for the task's turn. Only one Worker runs at a time: the others are parked
-// on a word of kernel memory (`kernel/src/arch/wasm/threads.rs`). The
-// module's `lazyos` imports are the machine
-// (`kernel/src/platform/web/host.rs`).
+// shared memory. The boot Worker calls `lazyos_start`, which boots (to the
+// kernel suite in a test kernel); a task's Worker (stage WA2, a Worker per
+// task) points its stack at the task's kernel stack and calls
+// `lazyos_thread`, which waits for the task's turn. Only one Worker runs at
+// a time: the others are parked on a word of kernel memory
+// (`kernel/src/arch/wasm/threads.rs`). The module's `lazyos` imports are the
+// machine (`kernel/src/platform/web/host.rs`); `program.mjs` adds the ones a
+// task's program needs (stage WA2b).
 //
 // A task's Worker is recycled: once its task is retired it leaves the wait
 // (`Leave`), tells the runner it is idle, and runs the next task the runner
@@ -20,17 +21,10 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { getRandomValues } from "node:crypto";
 import { Leave, takeTurn } from "./turn.mjs";
+import { Exit, programImports } from "./program.mjs";
 
-const { module, memory, counter, epoch, role, slot, frame, generation, firstCase } = workerData;
-
-/** Thrown by the `exit` import: unwinds the kernel and ends the run. */
-class Exit extends Error {
-  constructor(code) {
-    super(`exit ${code}`);
-    this.code = code;
-  }
-}
-
+const { module, memory, counter, epoch, role, slot, frame, generation, firstCase, ramdisk } =
+  workerData;
 
 const words = new Int32Array(memory.buffer);
 const sequence = new Int32Array(counter);
@@ -84,6 +78,14 @@ const imports = {
     end_thread(slot) {
       post({ op: "end", slot: slot >>> 0 });
     },
+    ramdisk_len: () => (ramdisk ? ramdisk.byteLength : 0),
+    ramdisk_read(dst, len) {
+      const take = Math.min(len >>> 0, ramdisk ? ramdisk.byteLength : 0);
+      new Uint8Array(memory.buffer, dst >>> 0, take).set(new Uint8Array(ramdisk, 0, take));
+    },
+    // The program's: bound once the kernel instance exists (its `syscall`
+    // export is the program's one import).
+    ...programImports(memory, () => instance, (text) => post({ op: "out", text })),
   },
 };
 

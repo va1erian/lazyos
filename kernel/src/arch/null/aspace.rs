@@ -73,6 +73,15 @@ pub struct Destroyed {
 /// with page tables has them, as x86-64 does.
 pub const ALIASED_MAPPINGS: bool = true;
 
+/// Make sure `space`'s private memory reaches `end`, the heap's new break
+/// (`sbrk`): nothing to do where the pages are filled on first touch from
+/// the heap's VMA. A WebAssembly program's memory must be grown
+/// by its host first (`arch::wasm::aspace::program`).
+#[inline(always)]
+pub fn grow_private(_space: AddressSpace, _end: u64) -> bool {
+    true
+}
+
 /// Whether [`flush`] drops only the space it names.
 pub const FLUSH_NAMES_SPACE: bool = false;
 

@@ -48,6 +48,33 @@ extern "C" {
     /// (the slot's word was notified) and the host may give it another task.
     #[link_name = "end_thread"]
     fn host_end_thread(slot: u32);
+    /// The bytes of the boot volume the host holds for this run (0: none).
+    #[link_name = "ramdisk_len"]
+    fn host_ramdisk_len() -> u32;
+    /// Copy the boot volume's first `len` bytes to `dst`.
+    #[link_name = "ramdisk_read"]
+    fn host_ramdisk_read(dst: *mut u8, len: u32);
+    /// Compile the `len` module bytes at `module` (copied out first),
+    /// instantiate them on this Worker with `lazyos.syscall` bound to this
+    /// instance's `syscall` export and nothing else, and call `_start`.
+    /// Returns 0 when `_start` returned, 1 when the module did not compile
+    /// or instantiate, 2 when the program trapped.
+    #[link_name = "run_program"]
+    fn host_run_program(module: *const u8, len: u32) -> u32;
+    /// The bytes of this Worker's program memory now (0: no program).
+    #[link_name = "user_bytes"]
+    fn host_user_bytes() -> u64;
+    /// Copy `len` bytes at offset `src` of this Worker's program memory to
+    /// `dst`; 0 when done, nonzero (nothing copied) when out of its bounds.
+    #[link_name = "user_read"]
+    fn host_user_read(dst: *mut u8, src: u32, len: u32) -> u32;
+    /// Copy `len` bytes at `src` to offset `dst` of this Worker's program
+    /// memory; as `user_read`.
+    #[link_name = "user_write"]
+    fn host_user_write(dst: u32, src: *const u8, len: u32) -> u32;
+    /// Grow this Worker's program memory to at least `bytes`; 0 when done.
+    #[link_name = "user_grow"]
+    fn host_user_grow(bytes: u64) -> u32;
 }
 
 /// Write `bytes` to the host's console.
@@ -131,4 +158,79 @@ pub fn end_thread(slot: usize) {
 pub fn resume_at() -> usize {
     // SAFETY: as `now_ns`.
     unsafe { host_first_case() as usize }
+}
+
+/// The bytes of the boot volume the host holds (0: none).
+pub fn ramdisk_len() -> usize {
+    // SAFETY: as `now_ns`.
+    unsafe { host_ramdisk_len() as usize }
+}
+
+/// Copy the boot volume into `dst` (its first `dst.len()` bytes).
+pub fn ramdisk_read(dst: &mut [u8]) {
+    let len = u32::try_from(dst.len()).unwrap_or(u32::MAX);
+    // SAFETY: the import writes at most `len` bytes at `dst`, which `dst`
+    // holds, and keeps nothing.
+    unsafe { host_ramdisk_read(dst.as_mut_ptr(), len) }
+}
+
+/// How a program the host ran on this Worker ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ran {
+    /// `_start` returned.
+    Returned,
+    /// The module did not compile or instantiate.
+    Refused,
+    /// The program trapped.
+    Trapped,
+}
+
+/// Run `module` as this Worker's program (see the import).
+pub fn run_program(module: &[u8]) -> Ran {
+    let Ok(len) = u32::try_from(module.len()) else {
+        return Ran::Refused;
+    };
+    // SAFETY: the import copies `len` bytes at `module`, which `module`
+    // holds, before it compiles them, and keeps no pointer into them. The
+    // program it calls enters the kernel only through the `syscall` export.
+    match unsafe { host_run_program(module.as_ptr(), len) } {
+        0 => Ran::Returned,
+        1 => Ran::Refused,
+        _ => Ran::Trapped,
+    }
+}
+
+/// The bytes of this Worker's program memory (0: none).
+pub fn user_bytes() -> u64 {
+    // SAFETY: as `now_ns`.
+    unsafe { host_user_bytes() }
+}
+
+/// Copy program memory at `src` into `dst`; false (nothing copied) when the
+/// range is not inside it.
+pub fn user_read(dst: &mut [u8], src: u32) -> bool {
+    let Ok(len) = u32::try_from(dst.len()) else {
+        return false;
+    };
+    // SAFETY: the import writes at most `len` bytes at `dst`, which `dst`
+    // holds; it checks the program side's range itself.
+    unsafe { host_user_read(dst.as_mut_ptr(), src, len) == 0 }
+}
+
+/// Copy `src` into program memory at `dst`; false (nothing copied) when the
+/// range is not inside it.
+pub fn user_write(dst: u32, src: &[u8]) -> bool {
+    let Ok(len) = u32::try_from(src.len()) else {
+        return false;
+    };
+    // SAFETY: the import reads `len` bytes at `src`, which `src` holds; it
+    // checks the program side's range itself.
+    unsafe { host_user_write(dst, src.as_ptr(), len) == 0 }
+}
+
+/// Grow this Worker's program memory to at least `bytes`.
+pub fn user_grow(bytes: u64) -> bool {
+    // SAFETY: as `now_ns`: the import grows a memory the kernel's does not
+    // share.
+    unsafe { host_user_grow(bytes) == 0 }
 }

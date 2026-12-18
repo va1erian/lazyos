@@ -149,8 +149,11 @@ pub(super) fn materialize(space: AddressSpace, va: u64, write: bool) -> Result<u
 /// tables once per page (P6.3): each page is translated (and materialized,
 /// as a fault would) right before its bytes are copied, so a bad page fails
 /// the copy with `-EFAULT` before anything of the result is visible.
+#[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
 pub(super) fn copy_in(ptr: u64, len: usize) -> Result<Vec<u8>, i64> {
     ptr.checked_add(len as u64).ok_or(errno::EFAULT)?;
+    #[cfg(target_arch = "wasm32")]
+    return seam::copy_in(ptr, len);
     let table = mem::active_space();
     let mut out: Vec<u8> = Vec::with_capacity(len);
     let mut done = 0usize;
@@ -175,8 +178,11 @@ pub(super) fn copy_in(ptr: u64, len: usize) -> Result<Vec<u8>, i64> {
 
 /// Copy a fixed-size user block (the syscall's argument block) onto the
 /// stack: no allocation, one page walk per page.
+#[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
 pub(super) fn copy_in_array<const N: usize>(ptr: u64) -> Result<[u8; N], i64> {
     ptr.checked_add(N as u64).ok_or(errno::EFAULT)?;
+    #[cfg(target_arch = "wasm32")]
+    return seam::copy_in_array(ptr);
     let table = mem::active_space();
     let mut out = [0u8; N];
     let mut done = 0usize;
@@ -199,7 +205,10 @@ pub(super) fn copy_in_array<const N: usize>(ptr: u64) -> Result<[u8; N], i64> {
 /// Shared with the read-only monitor syscalls (`sysinfo`, `sys_tasks`) so an
 /// unprivileged caller can never aim a kernel write at a kernel or unmapped
 /// address: the whole range is checked before a byte is written.
+#[cfg_attr(target_arch = "wasm32", allow(unreachable_code))]
 pub(crate) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
+    #[cfg(target_arch = "wasm32")]
+    return seam::copy_out(ptr, bytes);
     let table = mem::active_space();
     // The whole range is checked before a byte is written. Ranges of up to
     // `CACHED` pages (every argument block and nearly every parcel) keep the
@@ -242,4 +251,30 @@ pub(crate) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
         done += chunk;
     }
     Ok(())
+}
+
+/// The copies above through `user_ptr`, for a machine whose user pages are
+/// not all frames of the kernel's memory (WebAssembly, stage WA2b: a
+/// program's memory is its own, `arch::aspace::program`). `user_ptr`
+/// checks the whole range in the running space first, as the walks above
+/// check it page by page, and only then copies.
+#[cfg(target_arch = "wasm32")]
+mod seam {
+    use crate::user_ptr::{self, ReadVecError};
+    use super::errno;
+
+    pub(super) fn copy_in(ptr: u64, len: usize) -> Result<alloc::vec::Vec<u8>, i64> {
+        user_ptr::try_read_vec(ptr, len).map_err(|error| match error {
+            ReadVecError::Fault => errno::EFAULT,
+            ReadVecError::NoMemory => errno::ENOMEM,
+        })
+    }
+
+    pub(super) fn copy_in_array<const N: usize>(ptr: u64) -> Result<[u8; N], i64> {
+        user_ptr::try_read_array(ptr).map_err(|_| errno::EFAULT)
+    }
+
+    pub(super) fn copy_out(ptr: u64, bytes: &[u8]) -> Result<(), i64> {
+        user_ptr::try_copy_to(ptr, bytes).map_err(|_| errno::EFAULT)
+    }
 }

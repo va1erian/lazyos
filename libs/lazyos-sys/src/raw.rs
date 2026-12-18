@@ -2,9 +2,8 @@
 //!
 //! One backend per CPU issues the trap with that CPU's register convention
 //! (the `cpu` lines of `abi/syscalls.abi`): `raw/x86_64.rs` (`int 0x80`)
-//! and `raw/wasm32.rs` (the `lazyos.syscall` import, its lines pending
-//! until stage WA2b), a `raw/<cpu>.rs`
-//! beside them for another CPU. A build for a CPU without one gets
+//! and `raw/wasm32.rs` (a call of the `lazyos.syscall` import), a
+//! `raw/<cpu>.rs` beside them for another CPU. A build for a CPU without one gets
 //! `raw/none.rs`: every call returns `-ENOSYS` and [`exit`] spins. The
 //! choice is by CPU alone, so an x86-64 host build gets the real gate.
 //!

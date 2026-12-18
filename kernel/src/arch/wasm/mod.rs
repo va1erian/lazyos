@@ -7,7 +7,9 @@
 //! of a stack switch (`threads`, stage WA2: one Worker runs at a time, the
 //! one whose task the scheduler picked), and the host's clock and entropy.
 //! The machine around it is `platform::web`. The suite runs in Node
-//! (`tools/wasm/run.py`); programs and the page come later.
+//! (`tools/wasm/run.py`), and since WA2b runs programs, each a module on a
+//! memory of its own on its task's Worker (`program`, `aspace::program`);
+//! the page comes later.
 
 pub mod aspace;
 pub mod cpu;
@@ -16,8 +18,12 @@ pub mod fpu;
 mod gates;
 pub mod irq;
 pub mod layout;
+mod program;
 pub mod psabi;
 pub mod smp;
+mod stack;
+#[cfg(lazyos_tests)]
+pub use stack::{overflowed_for_test as stack_overflowed_for_test, GUARD as STACK_GUARD};
 mod threads;
 pub mod time;
 pub mod timer;
