@@ -69,11 +69,16 @@ class JudgeTest(unittest.TestCase):
             self.assertTrue(judge(boot(line))[1], line)
 
     def test_a_buffer_that_could_not_map_fails(self):
-        for line in (
-            "map_page_in 0x7f8000000000 failed: NoFrames",
-            "logd: central subscribe failed: the Messenger request is malformed",
-        ):
-            self.assertTrue(judge(boot(line))[1], line)
+        line = "map_page_in 0x7f8000000000 failed: NoFrames"
+        self.assertTrue(judge(boot(line))[1], line)
+
+    def test_a_central_retry_that_recovers_passes(self):
+        retry = "LOGD:CENTRAL:RETRY subscribe failed: the Messenger request is malformed"
+        text = boot().replace("LOGD:CENTRAL:READY", f"{retry}\nLOGD:CENTRAL:READY")
+        self.assertEqual(judge(text)[1], [])
+        # One that never recovers misses the milestone.
+        text = boot().replace("LOGD:CENTRAL:READY feeds=2", retry)
+        self.assertTrue(any("LOGD:CENTRAL:READY" in p for p in judge(text)[1]))
 
     def test_logd_central_subscriptions_must_stand(self):
         text = boot().replace("LOGD:CENTRAL:READY feeds=2\n", "")

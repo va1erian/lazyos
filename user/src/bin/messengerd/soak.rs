@@ -39,7 +39,9 @@ pub(super) struct Soak {
     pub(super) cycles_left: u64,
     /// Transaction of the self-call currently being served.
     pub(super) txn: Option<u64>,
-    /// Heap break before the soak began.
+    /// Heap bytes taken from the kernel before the soak began
+    /// (`user::heap_taken`: the break also moves for a mapped buffer where
+    /// that is a copy in the program's memory).
     baseline: u64,
     /// Do not wait past this tick for the real service topics to appear.
     hard_tick: u64,
@@ -56,7 +58,7 @@ impl Soak {
             cycles_total: cycles,
             cycles_left: cycles,
             txn: None,
-            baseline: sys::sbrk(0),
+            baseline: user::heap_taken(),
             hard_tick: sys::clock() + SOAK_TOPICS_TICKS,
             failed: false,
         }
@@ -86,7 +88,7 @@ impl Soak {
 
 /// Print the soak's memory verdict and the central broker's real counts.
 pub(super) fn finish_soak(broker: &Broker, soak: &Soak) {
-    let growth = sys::sbrk(0).saturating_sub(soak.baseline);
+    let growth = user::heap_taken().saturating_sub(soak.baseline);
     // Events the broker holds for a subscriber are data, not a leak, and the
     // heap's high-water mark keeps them: `messengerctl`'s `TOPIC:QUOTA` flood
     // (a platform task) can overlap the soak and hold up to one platform

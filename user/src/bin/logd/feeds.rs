@@ -164,7 +164,7 @@ impl Feeds {
             match central::Bus::connect() {
                 Ok(bus) => self.central = Some(bus),
                 Err(error) => {
-                    self.warn("logd: central broker unavailable: ", error.message());
+                    self.warn("broker unavailable", error.message());
                     return false;
                 }
             }
@@ -181,12 +181,7 @@ impl Feeds {
                 // the broker restarted); drop it too so the next attempt
                 // resolves a fresh one instead of retrying a dead handle.
                 self.central = None;
-                if !self.central_warned {
-                    self.central_warned = true;
-                    sys::write_str("logd: central subscribe failed: ");
-                    sys::write_str(error.message());
-                    sys::write_str("\n");
-                }
+                self.warn("subscribe failed", error.message());
                 break;
             }
         }
@@ -195,7 +190,11 @@ impl Feeds {
             // Evidence that the central subscriptions stand (their event
             // rings made and handed to the broker), for the boot harnesses.
             self.central_announced = true;
-            user::trace::line!(user::trace::Channel::Logd, "CENTRAL:READY feeds=2");
+            let feeds = [&self.events, &self.health]
+                .into_iter()
+                .filter(|feed| feed.subscription.is_some())
+                .count();
+            user::trace::line!(user::trace::Channel::Logd, "CENTRAL:READY feeds={feeds}");
         }
         attached
     }
@@ -229,13 +228,15 @@ impl Feeds {
         self.events.subscription.is_some() && self.health.subscription.is_some()
     }
 
-    /// Print one central-broker warning per run.
+    /// Say once that the central subscriptions wait (they are retried
+    /// until they stand: `CENTRAL:READY`).
     fn warn(&mut self, what: &str, message: &str) {
         if !self.central_warned {
             self.central_warned = true;
-            sys::write_str(what);
-            sys::write_str(message);
-            sys::write_str("\n");
+            user::trace::line!(
+                user::trace::Channel::Logd,
+                "CENTRAL:RETRY {what}: {message}"
+            );
         }
     }
 

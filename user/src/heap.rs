@@ -36,6 +36,8 @@ struct Heap {
     /// Per-class free-list heads (`0` = empty); each free block's first word
     /// holds the next block's address.
     free: [usize; CLASSES],
+    /// Bytes taken from the kernel since the program started.
+    taken: u64,
 }
 
 /// A global allocator; `UnsafeCell` because allocation mutates it through `&self`.
@@ -49,7 +51,18 @@ static ALLOCATOR: Allocator = Allocator(UnsafeCell::new(Heap {
     next: 0,
     end: 0,
     free: [0; CLASSES],
+    taken: 0,
 }));
+
+/// Bytes this program's heap took from the kernel (`sbrk`) since it
+/// started: the measure of its own growth, for leak checks. The heap break
+/// is not one: where a shared buffer is a copy in the program's memory
+/// (WebAssembly), mapping a buffer moves the break too.
+pub fn taken() -> u64 {
+    // SAFETY: LazyOS user programs are single-threaded (see `Sync` above),
+    // and no allocation is in progress while this reads the field.
+    unsafe { (*ALLOCATOR.0.get()).taken }
+}
 
 fn align_up(value: usize, align: usize) -> usize {
     (value + align - 1) & !(align - 1)
@@ -87,6 +100,7 @@ impl Heap {
             }
             self.next = base as usize;
             self.end = base as usize + need;
+            self.taken += need as u64;
             address = align_up(self.next, align);
         }
 

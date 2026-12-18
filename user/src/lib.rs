@@ -46,3 +46,4 @@ pub mod task_snapshot;
 pub mod wifi;
 
 mod heap;
+pub use heap::taken as heap_taken;

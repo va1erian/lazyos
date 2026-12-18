@@ -44,9 +44,10 @@ STOPS = (
     # partial kernel line.
     re.compile(r"wasm: trap: "),
     # A shared buffer the kernel could not map (WA2b's refusal in a
-    # program's space, or a copy with no room) and what it broke.
+    # program's space, or a copy with no room). What it broke shows as a
+    # missing milestone; `logd`'s `CENTRAL:RETRY` alone is a retry, not a
+    # failure.
     re.compile(r"map_page_in 0x[0-9a-f]+ failed"),
-    re.compile(r"central subscribe failed"),
 )
 
 

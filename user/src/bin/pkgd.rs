@@ -131,7 +131,9 @@ user::entry! {
 }
 
 fn run() -> messenger::Result<()> {
-    let start_break = sys::sbrk(0);
+    // The heap's own growth (`user::heap_taken`), not the break, which a
+    // mapped buffer moves where it is a copy in the program's memory.
+    let start_heap = user::heap_taken();
     let (published, server) = messenger::create_pair()?;
     names::register(
         pkgd::NAME,
@@ -204,7 +206,7 @@ fn run() -> messenger::Result<()> {
             // gone: a normal race, not a fatal error.
             let _ = server.reply(txn, &reply);
         }
-        let grown = sys::sbrk(0).saturating_sub(start_break);
+        let grown = user::heap_taken().saturating_sub(start_heap);
         if recycle::due(grown, state.buffer.capacity() as u64) {
             trace::line!(trace::Channel::Pkgd, "RECYCLE restarting to release memory");
             return Ok(());
