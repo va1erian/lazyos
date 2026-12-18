@@ -2,10 +2,10 @@
 //! frames and the kernel's share the Worker's machine stack: a program that
 //! recursed until that stack is nearly out, then called the kernel, would
 //! have the engine's stack overflow land in kernel code mid-call, which
-//! must stop the kernel. So the gate first spends a reserve of frames
-//! ([`frames`]) of that stack and gives them back: an overflow there is the program's
-//! (no kernel state touched yet) and ends it as its trap, and a call that
-//! gets past it has room for the kernel's deepest path under it.
+//! must stop the kernel. So the gate first spends a reserve of frames of
+//! that stack ([`frames`]) and gives them back: an overflow there is the
+//! program's (no kernel state touched yet) and ends it as its trap, and a
+//! call that gets past it has room for the kernel's deepest path under it.
 //!
 //! The frames hold their words on the machine stack, not the kernel's
 //! shadow stack in linear memory: each keeps [`WORDS`] values loaded before
@@ -14,27 +14,31 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-/// The reserve: 2048 frames in Node (the host says, `kernel.mjs`). Measured in Node 24 with the suite's
+/// The host's reserve, read once (0: not yet).
+static FRAMES: AtomicU32 = AtomicU32::new(0);
+
+/// Frames the probe goes down on this host: the host says
+/// (`stack_reserve`, `tools/wasm/host/kernel.mjs`), since its Workers'
+/// machine stack is its own.
+///
+/// **Node: 2048.** Measured in Node 24 with the suite's
 /// `wasm_program_deep_call_soak` (a Worker's machine stack is Node's
 /// default 4 MiB): a program recurses about 63,000 small frames deep with
-/// no reserve, 57,000 with these 2048 frames and 51,000 with 4096, so the
+/// no reserve, 57,000 with 2048 frames and 51,000 with 4096, so the
 /// reserve costs about a tenth of the stack, some 390 KiB (190 bytes a
 /// frame). The kernel path the sweep calls at the stack's edge (`CLOCK`,
 /// then an `sbrk` that grows the memory through the host) stops the
 /// kernel with no reserve and passes with 16 frames (about 3 KiB), so the
 /// reserve is over a hundred times the deepest path measured, and eight
 /// times the kernel's whole shadow stack (`KSTACK_SIZE`): sized by margin,
-/// not proven, as a deeper path than any measured could need more. The
-/// price is these calls on every syscall a program makes.
+/// not proven, as a deeper path than any measured could need more.
 ///
-/// A page's Workers have a smaller machine stack than Node's (stage WA3:
-/// `init` overflowed it with Node's reserve in Chrome), so the host says
-/// how many frames to spend: fewer in a page.
+/// **A page: 512** (stage WA3). A page's Workers have less machine stack:
+/// with 2048 frames `init` overflowed in Chrome. 512 frames are about
+/// 95 KiB, still thirty times the deepest path measured but only twice
+/// the kernel's shadow stack, and not swept as Node's was.
 ///
-/// The host's reserve, read once (0: not yet).
-static FRAMES: AtomicU32 = AtomicU32::new(0);
-
-/// Frames the probe goes down on this host.
+/// The price is these calls on every syscall a program makes.
 fn frames() -> u32 {
     let known = FRAMES.load(Ordering::Relaxed);
     if known != 0 {

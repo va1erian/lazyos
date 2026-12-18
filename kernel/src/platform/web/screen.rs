@@ -55,12 +55,12 @@ pub fn written(start: usize, end: usize) {
     let Some((first, last)) = rows(start, end) else {
         return;
     };
+    // Always the read-modify-write, even for a bit already set: its
+    // release orders the pixels just written before it, so a page that
+    // takes the bit (an acquire) copies them; a plain load of a set bit
+    // would let the page take the bit and copy the row before they land.
     for row in first..=last {
-        let bit = 1u32 << (row % 32);
-        let word = &DIRTY[row / 32];
-        if word.load(Ordering::Relaxed) & bit == 0 {
-            word.fetch_or(bit, Ordering::Release);
-        }
+        DIRTY[row / 32].fetch_or(1 << (row % 32), Ordering::Release);
     }
     if PENDING.load(Ordering::Acquire) == 0 && PENDING.swap(1, Ordering::AcqRel) == 0 {
         WAKES.fetch_add(1, Ordering::Relaxed);
