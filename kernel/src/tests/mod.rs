@@ -260,6 +260,10 @@ mod wasm_program;
 mod wasm_program_memory;
 #[cfg(target_arch = "wasm32")]
 mod wasm_program_soak;
+#[cfg(target_arch = "wasm32")]
+mod wasm_shared;
+#[cfg(target_arch = "wasm32")]
+mod wasm_shared_modules;
 #[cfg(target_arch = "x86_64")]
 #[path = "x86_64/mod.rs"]
 mod x86;

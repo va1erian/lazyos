@@ -10,7 +10,7 @@ pub const SBRK: u64 = 4;
 pub const CLOCK: u64 = 8;
 
 /// `value` as unsigned LEB128.
-fn uleb(mut value: u64, out: &mut Vec<u8>) {
+pub(super) fn uleb(mut value: u64, out: &mut Vec<u8>) {
     loop {
         let byte = (value & 0x7f) as u8;
         value >>= 7;
@@ -23,7 +23,7 @@ fn uleb(mut value: u64, out: &mut Vec<u8>) {
 }
 
 /// `value` as signed LEB128.
-fn sleb(mut value: i64, out: &mut Vec<u8>) {
+pub(super) fn sleb(mut value: i64, out: &mut Vec<u8>) {
     loop {
         let byte = (value & 0x7f) as u8;
         value >>= 7;
@@ -70,7 +70,7 @@ fn call(nr: u64, a1: i64, out: &mut Vec<u8>) {
 /// A module whose functions after the import have the types `functions`
 /// (indices into: 0 the gate, 1 `() -> ()`, 2 `(i32) -> ()`) and the
 /// bodies `bodies` (code, without locals or `end`); `_start` is the first.
-fn module(functions: &[u8], bodies: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn module(functions: &[u8], bodies: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"\0asm\x01\0\0\0".to_vec();
     let mut types = alloc::vec![3, 0x60, 7];
     types.extend_from_slice(&[0x7e; 7]);

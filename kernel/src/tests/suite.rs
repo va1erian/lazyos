@@ -183,6 +183,8 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     wasm_program_soak::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_program_memory::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_shared::CASES,
 ];
 
 /// One turn of a loop that waits, interrupts on, for an interrupt (the
