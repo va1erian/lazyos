@@ -89,7 +89,12 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(judge(text)[1])
 
     def test_the_wasi_fixture_must_pass(self):
-        for milestone in ("INIT:WASI:SPAWN:PASS", "WASI:STDCHECK:PASS"):
+        for milestone in (
+            "INIT:WASI:SPAWN:PASS",
+            "WASI:STDCHECK:PASS",
+            "INIT:WASI:THREADS:PASS",
+            "WASI:THREADCHECK:PASS",
+        ):
             text = boot().replace(f"{milestone} feeds=2\n", "")
             problems = judge(text)[1]
             self.assertTrue(any(milestone in p for p in problems), problems)
@@ -98,6 +103,8 @@ class JudgeTest(unittest.TestCase):
         for line in (
             "WASI:STDCHECK:FAIL:files create Permission denied",
             "INIT:WASI:SPAWN:FAIL errno=-2 stdcheck was refused",
+            "WASI:THREADCHECK:FAIL:mutex total 7999",
+            "INIT:WASI:THREADS:FAIL errno=-11 threadcheck was refused",
             "PROC:WASI:FAIL:task=9 preopen not opened errno=44 path=/tmp",
             "wasm: the program did not compile: CompileError",
         ):

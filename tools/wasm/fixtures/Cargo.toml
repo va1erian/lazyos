@@ -16,6 +16,10 @@ fhs = { path = "../../../libs/fhs" }
 name = "stdcheck"
 path = "src/stdcheck.rs"
 
+[[bin]]
+name = "threadcheck"
+path = "src/threadcheck.rs"
+
 [profile.release]
 opt-level = "s"
 debug = false

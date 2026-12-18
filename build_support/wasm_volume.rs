@@ -21,8 +21,8 @@ use crate::usb_ramdisk::{self, Settings, Written};
 /// directory, at its place in `/system/bin`. Beside the services, the
 /// tools their boot checks start: `init`'s launch-cap self-test needs
 /// `messengerctl` installed, `confd` starts `confctl` once, and `init`'s
-/// WASI self-test starts `stdcheck`.
-pub const PROGRAMS: [(&str, &str); 9] = [
+/// WASI self-test starts `stdcheck` and `threadcheck`.
+pub const PROGRAMS: [(&str, &str); 10] = [
     ("init", fhs::bin::INIT),
     ("messengerd", fhs::bin::MESSENGERD),
     ("logd", fhs::bin::LOGD),
@@ -35,6 +35,8 @@ pub const PROGRAMS: [(&str, &str); 9] = [
     // `user` (`tools/wasm/fixtures`, copied beside the others by
     // `programs.py`).
     ("stdcheck", fhs::bin::STDCHECK),
+    // Threads in a `std` program (WA4b): `Mutex`, `Condvar`, `join`.
+    ("threadcheck", fhs::bin::THREADCHECK),
 ];
 
 /// What the page's volume adds (stage WA3): the compositor and the demo

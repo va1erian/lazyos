@@ -54,7 +54,7 @@ FIXTURES = ROOT / "tools" / "wasm" / "fixtures"
 FIXTURES_DIR = ROOT / "target" / "wasm-fixtures"
 FIXTURES_OUT = FIXTURES_DIR / STD_TARGET / "release"
 #: The fixtures the boot runs (`build_support/wasm_volume.rs`).
-STD_PROGRAMS = ("stdcheck",)
+STD_PROGRAMS = ("stdcheck", "threadcheck")
 #: The modules a WASI module may import functions from.
 WASI_MODULES = ("wasi_snapshot_preview1",)
 WASI_THREADS = {"module": "wasi", "name": "thread-spawn", "kind": "function"}

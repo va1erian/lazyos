@@ -156,10 +156,16 @@ fn confinement() {
     step("confined");
 }
 
-/// A thread is refused cleanly until threads are (stage WA4b).
+/// A thread starts and is joined (stage WA4b; `threadcheck` does more).
 fn threads() {
-    let spawned = std::thread::Builder::new().spawn(|| 1);
-    check("threads", spawned.is_err(), "a thread started");
+    let joined = std::thread::Builder::new()
+        .spawn(|| 41 + 1)
+        .map(|handle| handle.join());
+    check(
+        "threads",
+        matches!(joined, Ok(Ok(42))),
+        "a thread did not start or join",
+    );
     step("threads");
 }
 
