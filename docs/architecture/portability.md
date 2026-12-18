@@ -1769,6 +1769,123 @@ Left for a later stage:
 6. The kernel suite's program cases start ELF images; they stay skipped
    (60, `program`) until they have wasm twins.
 
+## What WA2c changed
+
+WA2c gives programs on the WebAssembly backend shared buffers and a
+deadline timer. Parallel Workers (`HOST_THREADS` true) are left for WA2d:
+they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
+`IN_GATE`, the turn words) and the sync rule of the copies below.
+
+- **A shared `Buffer` is a copy per mapper** (decision 1 of the plan's 5.3,
+  `ipc/shared/copies.rs`). A program's memory is its own, so no kernel
+  frame can be one of its pages (`mem::ALIASED_MAPPINGS` false). A buffer
+  mapped into a program space (`aspace::fills_on_demand` false) is a copy
+  inside the program's memory: its range comes from the heap break, grown
+  and charged as `sbrk` grows it, or from a spare range a closed copy left
+  (a program's memory never shrinks). The buffer's frames stay the
+  canonical bytes, so references, quota, handle transfer and the wire
+  format are unchanged. The copies meet the frames at the gate. At gate
+  entry and at a program's end, the program's copies are pushed: compared
+  page by page, and changed pages written to the frames, which marks every
+  other mapper's copy stale. At gate exit, after the exit tick and with
+  the mask closed, the program's stale copies are pulled. This is exact
+  under one Worker at a time, because a program leaves the CPU only inside
+  the kernel. An event ring both sides read without a call therefore
+  behaves as on shared frames: the consumer's arm-then-look-again and the
+  producer's write-then-look-at-armed each run while the other side is in
+  the kernel (5.3's open question 2, answered for this model). The copies
+  are kept in the buffer registry under its lock (no lock of their own:
+  a `sync::Lock` taken under the registry's spin lock would put the mask
+  back on its release, and a tick then would hand the CPU over with the
+  registry held). One rule stands: only copies write a buffer that has a
+  copy. A write made straight to the frames (a space with no program, a
+  device's DMA) marks no copy stale, and the next push of a copy that
+  lacks it would put the old bytes back. No such writer exists on this
+  backend yet; WA3's devices must mark copies stale.
+- **The boot's central subscription stands.** Before WA2c the mapping of
+  `logd`'s central ring failed (`map_page_in ... NoFrames`, seven times)
+  and its central subscribe was refused. Now `logd` traces
+  `LOGD:CENTRAL:READY feeds=2` once both subscriptions stand, and
+  `judge.py` requires that line and fails a boot that logs a
+  `map_page_in ... failed` or `central subscribe failed` line
+  (`test_judge.py` covers both).
+- **The deadline timer** (`arch/wasm/preempt.rs`, 5.2's doorbell Worker).
+  The host runs one more Worker, the timer's: a kernel instance on a stack
+  of its own (started before the first program runs). While a program
+  holds the CPU in its own code, a word (`USER`) names it. The timer
+  sleeps until the tick is 2 ms past due, then takes the CPU from such a
+  program by one compare-and-swap on that word, writes the program's user
+  frame where its next call's frame goes, and runs the tick for it through
+  the scheduler gate (`gates::preempt_gate`), as a CPU's timer interrupt
+  runs on the interrupted task. If another task is picked, its Worker
+  runs; the program's Worker keeps running its code but no longer holds
+  the CPU. It notices only at its next gate entry (a call, or the end of
+  `_start`). There it identifies itself through the host (`self_task`,
+  since the global `HOME` may be another task's by then), fails to swap
+  the word back, and waits for its turn at that user frame like any
+  parked Worker. A program picked again before it noticed simply goes on
+  in its code (`preempt::resume_in_code`, from `threads::run`). A program
+  taken and then killed never comes back to a wait: when its slot is
+  reaped the kernel tells the host (`end_thread(slot, kill)`), which ends
+  that Worker and starts a spare. With no program in its code the timer
+  waits on a bell word with no timeout, so an idle machine costs it no
+  wake-up. A program whose space holds buffer copies is not taken (its
+  copies are exact only because it leaves the CPU inside the kernel), and
+  neither is one while the buffer registry is held. Every boot service
+  maps a buffer (`logd`'s central ring), so for them the timer changes
+  nothing yet. The host's loop is `host/timer.mjs`, self-tested by
+  `timer.test.mjs` (a step of `wasm.yml`).
+- **New cases.** `wasm_shared_buffer_copy_per_mapper` (a writer program
+  creates a buffer and writes a word; a reader given the handle maps it,
+  finds the word and answers; the writer sees the answer),
+  `wasm_shared_buffer_churn_stays_flat` (500 creates and closes of a
+  20 KiB buffer) and `wasm_shared_buffer_soak` (40 rounds of both, with
+  slots, kernel stacks, quota, buffers, mappings, copies and spares back
+  where they started). With the pull disabled, all three fail.
+  `wasm_preempt_spinning_programs`: three programs, one that never calls
+  the kernel and two that call it between spins of 40 million and of one
+  million steps, while the suite's task sleeps 40 ticks one at a time;
+  all are then killed, reaped and their Workers let go.
+  `wasm_preempt_soak` runs twelve such rounds of six naps, with slots,
+  kernel stacks and quota checked flat. With the timer's take removed,
+  the suite stops at the first of these (no output for 30 s). A Worker
+  the timer took the CPU from may still enter the gate after its task
+  was reaped, before the host ends it; its gate entry must then leave
+  without a panic (its stack is gone). With the host's end delayed by
+  300 ms, the old subtraction stopped the kernel ("subtract with
+  overflow") in two of three runs and the fix passed four of four.
+- **A suite quirk.** The suite's programs are children of slot 0, which
+  the reclaimer takes for "no parent", so a program the scheduler's sweep
+  ended (as a killed program taken off the CPU is) may be reclaimed before
+  the case reaps it; the timer cases accept that. A real parent is never
+  slot 0.
+- **x86-64 is unchanged in behaviour.** The shared-buffer code takes its
+  copy path only where `ALIASED_MAPPINGS` is false; on x86-64 the new
+  branches are constant-false. The rest is under `arch/wasm/`,
+  `platform/web/` and the host. The x86-64 suite (`--wasm-skips`,
+  `LAZYOS_RESET_OS=1`, WHPX) passes 1983 of 1983.
+
+The suite on WebAssembly: 791 pass, 0 fail, 1062 skipped, in three full runs with no restart; 23,891 tasks on at most 13 Workers. The timer took the CPU 24 to 25 times in the 40 naps of `wasm_preempt_spinning_programs` and 44 to 47 times in the soak (the two calling programs take most ticks themselves, at their gate exits). The boot: five of five pass, `LOGD:CENTRAL:READY feeds=2` in each, no `NoFrames`, the five services ready by tick 17 to 21, seven tasks on at most nine Workers (the timer's is the ninth).
+
+Left for a later stage:
+
+1. **WA2d: parallel Workers** (`HOST_THREADS` true), with the merge that
+   copies then need: a program that runs while another changes the
+   buffer. That merge is also what would let the timer take a program
+   that holds copies (the boot services, today).
+2. `deadline_available()` stays false. The timer delivers the tick only;
+   waits still end at a tick, so `ipc_waitset_ns_deadline` and
+   `vfs_unlock_soak_stalled_mount` stay skipped (`timer`), and
+   `task_preempt_same_class_wake_bounded` stays skipped (`spin`): its
+   spinners are kernel threads, which nothing can take the CPU from.
+3. A signal handler for a program the timer took is not run: the frame
+   it would get is lost when the program goes on in its code. Handlers
+   are not run in programs at all yet (from WA2b).
+4. The usermem calls that reach another task's memory still refuse a
+   program space. Signal handlers, `fork` and threads in programs, the
+   gate's restart path and the ELF cases' wasm twins are as WA2b left
+   them.
+
 ## Perf baseline
 
 The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the
