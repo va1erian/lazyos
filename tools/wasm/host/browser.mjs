@@ -200,7 +200,14 @@ async function main() {
   writeFileSync(logPath, "");
   const server = await serve();
   const { port } = server.address();
-  const browser = await launch({ binary: browserBinary(), width: WIDTH, height: HEIGHT, scratch, sandbox });
+  // The launch has its own deadline: the run's timer below starts after it.
+  const browser = await Promise.race([
+    launch({ binary: browserBinary(), width: WIDTH, height: HEIGHT, scratch, sandbox }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("the browser did not answer in 120 s")), 120_000).unref()),
+  ]).catch((error) => {
+    appendFileSync(logPath, `WASM:BROWSER:FAIL:${String(error.message || error)}\n`);
+    process.exit(1);
+  });
   const report = { ok: false };
   const overall = setTimeout(() => {
     appendFileSync(logPath, `WASM:BROWSER:TIMEOUT:${seconds}\n`);

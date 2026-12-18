@@ -152,7 +152,8 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
   const close = async () => {
     if (closed) return;
     closed = true;
-    const gone = new Promise((resolve) => child.once("exit", resolve));
+    const exited = child.exitCode !== null || child.signalCode !== null;
+    const gone = exited ? Promise.resolve() : new Promise((resolve) => child.once("exit", resolve));
     try {
       await Promise.race([browser.send("Browser.close"), new Promise((r) => setTimeout(r, 5000))]);
     } catch {
