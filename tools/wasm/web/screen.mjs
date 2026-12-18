@@ -161,8 +161,10 @@ export class Screen {
       }
       if (!this.marked()) return Promise.resolve(true);
       // A writer between its row marks and the pending word: it sets that
-      // word next, so look again a moment later (a harness's check only).
-      return new Promise((resolve) => setTimeout(resolve, 2)).then(quiet);
+      // word next and wakes its waiters, so wait for that (then for the
+      // frame that draws it, above), not on a timer.
+      const wait = Atomics.waitAsync(this.words, this.pending, 0);
+      return (wait.async ? wait.value : Promise.resolve()).then(quiet);
     };
     return Promise.race([quiet(), new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
   }
