@@ -108,12 +108,17 @@ def judge_log(text: str) -> list[str]:
 
 
 def judge_report(report: dict) -> list[str]:
-    """Problems in the driver's report: a failed run, a page that drew
-    nothing, input the page dropped."""
+    """Problems in the driver's report: a failed run, a page that was not
+    cross-origin isolated, a page that drew nothing, input the page
+    dropped."""
     problems = []
     if not report.get("ok"):
         problems.append(f"the driver failed: {report.get('error', 'no error given')}")
         return problems
+    # Shared memory needs COOP/COEP; the driver asks the page itself, in
+    # every browser, rather than trusting the headers it sent.
+    if report.get("isolated") is not True:
+        problems.append("the page was not cross-origin isolated")
     page = report.get("page") or {}
     if page.get("outcome") is not None:
         problems.append(f"the machine ended: {page['outcome']}")
@@ -158,7 +163,7 @@ def judge_pixels(before: tuple, after: tuple) -> list[str]:
 
 
 def summary(report: dict) -> dict:
-    """The page's numbers, for the record: draw cost and wake-to-canvas
+    """The page's numbers, for the record: the browser, draw cost and wake-to-canvas
     (median and worst, ms), input to the next draw, frames and rows."""
     page = report.get("page") or {}
     screen = page.get("screen") or {}
@@ -170,6 +175,7 @@ def summary(report: dict) -> dict:
         return f"median {ordered[len(ordered) // 2]:.2f} max {ordered[-1]:.2f} (n={len(ordered)})"
 
     return {
+        "browser": report.get("browser", "unknown"),
         "frames": screen.get("frames", 0),
         "rows": screen.get("rows", 0),
         "draw_ms": spread(screen.get("drawMs", [])),

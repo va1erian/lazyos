@@ -1,7 +1,8 @@
 // Boot the WebAssembly kernel in a headless browser and drive it (stage WA3,
 // `tools/wasm/browser.py` runs it): serve the page cross-origin isolated
 // (COOP/COEP, which SharedArrayBuffer needs) from this repository, open it
-// in Chrome or Edge over the DevTools protocol (`cdp.mjs`), and run a
+// in Chrome or Edge over the DevTools protocol (`cdp.mjs`) or in Firefox
+// over WebDriver BiDi (`bidi.mjs`), and run a
 // script of steps: wait for a console line, type, move and click through
 // the browser's own input events (so the page's DOM handlers run), and
 // take screenshots of the canvas. Every console line goes to `--log`; a
@@ -9,7 +10,8 @@
 //
 //   node browser.mjs --root <repo> --kernel <path> --volume <path>
 //       --script <steps.json> --out <dir> --log <file> --report <file>
-//       [--browser <exe>] [--scratch <dir>] [--no-sandbox] [--seconds N]
+//       [--kind chrome|edge|firefox] [--browser <exe>] [--scratch <dir>]
+//       [--no-sandbox] [--seconds N]
 //
 // Steps: {"wait_for": TEXT, "seconds": N}, {"settle": true},
 // {"compare": NAME} (the canvas against the framebuffer), {"shot": NAME},
@@ -20,8 +22,8 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
-import { BROWSERS, launch } from "./cdp.mjs";
-import { keyFor } from "./keys.mjs";
+import { launch as launchChrome } from "./cdp.mjs";
+import { launch as launchFirefox } from "./bidi.mjs";
 
 const args = process.argv.slice(2);
 const value = (name, fallback) => {
@@ -43,6 +45,8 @@ const reportPath = resolve(value("--report"));
 const scratch = resolve(value("--scratch", tmpdir()));
 const seconds = Number(value("--seconds", 600));
 const sandbox = !args.includes("--no-sandbox");
+const kind = value("--kind", "chrome");
+if (!(kind in { chrome: 1, edge: 1, firefox: 1 })) throw new Error(`--kind ${kind}: chrome, edge or firefox`);
 const WIDTH = 1024;
 const HEIGHT = 768;
 
@@ -92,42 +96,70 @@ function serve() {
 
 const urlOf = (path) => "/" + relative(root, path).split(sep).join("/");
 
-/** The browser to drive: `--browser`, else the first installed one. */
+/** Where each browser is commonly installed, per platform; `chrome` (the
+ * default) takes an Edge when no Chrome is found, as before. */
+const BROWSERS = {
+  chrome: {
+    win32: [
+      "C:/Program Files/Google/Chrome/Application/chrome.exe",
+      "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+    ],
+    linux: ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"],
+    darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
+  },
+  edge: {
+    win32: [
+      "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+      "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+    ],
+    linux: ["/usr/bin/microsoft-edge", "/usr/bin/microsoft-edge-stable"],
+    darwin: ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"],
+  },
+  firefox: {
+    win32: ["C:/Program Files/Mozilla Firefox/firefox.exe", "C:/Program Files (x86)/Mozilla Firefox/firefox.exe"],
+    linux: ["/usr/bin/firefox", "/usr/lib/firefox/firefox", "/snap/bin/firefox"],
+    darwin: ["/Applications/Firefox.app/Contents/MacOS/firefox"],
+  },
+};
+
+/** The browser to drive: `--browser`, else the first installed one of
+ * its kind. */
 function browserBinary() {
   const given = value("--browser");
   if (given) return given;
-  const found = (BROWSERS[process.platform] || []).find((path) => existsSync(path));
-  if (!found) throw new Error("no Chrome or Edge found: pass --browser");
+  const kinds = kind === "chrome" ? ["chrome", "edge"] : [kind];
+  const found = kinds.flatMap((name) => BROWSERS[name][process.platform] || []).find((path) => existsSync(path));
+  if (!found) throw new Error(`no ${kind} found: pass --browser`);
   return found;
+}
+
+/** Start the browser: Firefox over WebDriver BiDi, the others over the
+ * DevTools protocol; both give a page of the same methods. */
+function launch(options) {
+  return kind === "firefox" ? launchFirefox(options) : launchChrome(options);
 }
 
 /** Load `url` and run the script; returns the report. */
 async function drive(page, url) {
   const lines = [];
   const waiters = [];
-  page.on("Runtime.consoleAPICalled", (event) => {
-    const text = event.args.map((arg) => (arg.value !== undefined ? String(arg.value) : arg.description || "")).join(" ");
+  const onLine = (text) => {
     for (const line of text.split("\n")) {
       lines.push(line);
       appendFileSync(logPath, line + "\n");
       for (const waiter of waiters) waiter(line);
     }
-  });
-  page.on("Runtime.exceptionThrown", (event) => {
-    const line = `WASM:PAGE:EXCEPTION:${event.exceptionDetails.text} ${event.exceptionDetails.exception?.description || ""}`;
+  };
+  const onError = (text) => {
+    const line = `WASM:PAGE:EXCEPTION:${text}`;
     lines.push(line);
     appendFileSync(logPath, line.split("\n").join(" | ") + "\n");
-  });
-  await page.send("Runtime.enable");
-  await page.send("Page.enable");
-  await page.send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
-  // Every console line is caught from the start: the domains are on first.
-  await page.send("Page.navigate", { url });
-  const evaluate = async (expression) => {
-    const result = await page.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (result.exceptionDetails) throw new Error(`${expression}: ${result.exceptionDetails.text}`);
-    return result.result.value;
   };
+  // Every console line is caught from the start: the watch is on first.
+  await page.watch(onLine, onError);
+  appendFileSync(logPath, `WASM:BROWSER:VERSION:${page.version}\n`);
+  await page.open(url, WIDTH, HEIGHT);
+  const evaluate = (expression) => page.evaluate(expression);
   const waitFor = (text, limit) =>
     new Promise((done, fail) => {
       if (lines.some((line) => line.includes(text))) return done();
@@ -139,19 +171,14 @@ async function drive(page, url) {
         }
       });
     });
-  const mouse = (type, [x, y], extra = {}) =>
-    page.send("Input.dispatchMouseEvent", { type, x, y, button: "none", buttons: 0, ...extra });
-  const key = async (name) => {
-    const { code, key, text, shift } = keyFor(name);
-    const modifiers = shift ? 8 : 0;
-    const send = (params) => page.send("Input.dispatchKeyEvent", params);
-    if (shift) await send({ type: "rawKeyDown", code: "ShiftLeft", key: "Shift", modifiers });
-    await send({ type: text ? "keyDown" : "rawKeyDown", code, key, text, modifiers });
-    await send({ type: "keyUp", code, key, modifiers });
-    if (shift) await send({ type: "keyUp", code: "ShiftLeft", key: "Shift" });
-  };
 
-  const report = { steps: [], shots: [], compares: [] };
+  const report = { browser: page.version, steps: [], shots: [], compares: [] };
+  // Whether the page has what it needs: shared memory (COOP/COEP) and
+  // `Atomics.waitAsync`. The page refuses to run without them; this says
+  // which, in the log, for every browser.
+  const isolated = await waitForPage(evaluate);
+  report.isolated = isolated;
+  appendFileSync(logPath, `WASM:BROWSER:ISOLATED:${isolated}\n`);
   for (const step of steps) {
     const started = Date.now();
     if (step.wait_for !== undefined) await waitFor(step.wait_for, step.seconds || seconds);
@@ -164,22 +191,14 @@ async function drive(page, url) {
     }
     if (step.shot !== undefined) {
       await evaluate("window.lazyos.settled()");
-      const shot = await page.send("Page.captureScreenshot", {
-        format: "png",
-        clip: { x: 0, y: 0, width: WIDTH, height: HEIGHT, scale: 1 },
-      });
       const path = join(out, step.shot);
-      writeFileSync(path, Buffer.from(shot.data, "base64"));
+      writeFileSync(path, await page.screenshot(WIDTH, HEIGHT));
       report.shots.push(path);
     }
-    if (step.move !== undefined) await mouse("mouseMoved", step.move);
-    if (step.click !== undefined) {
-      await mouse("mouseMoved", step.click);
-      await mouse("mousePressed", step.click, { button: "left", buttons: 1, clickCount: 1 });
-      await mouse("mouseReleased", step.click, { button: "left", buttons: 0, clickCount: 1 });
-    }
-    if (step.type !== undefined) for (const char of step.type) await key(char);
-    if (step.key !== undefined) await key(step.key);
+    if (step.move !== undefined) await page.move(step.move);
+    if (step.click !== undefined) await page.click(step.click);
+    if (step.type !== undefined) for (const char of step.type) await page.key(char);
+    if (step.key !== undefined) await page.key(step.key);
     if (step.wait !== undefined) await new Promise((done) => setTimeout(done, step.wait));
     report.steps.push({ step, ms: Date.now() - started });
   }
@@ -193,6 +212,18 @@ async function drive(page, url) {
     };
   })()`);
   return report;
+}
+
+/** `crossOriginIsolated` once the page's document is up (a navigation
+ * that has not committed yet answers for `about:blank`). */
+async function waitForPage(evaluate) {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const state = await evaluate("({ href: location.href, isolated: globalThis.crossOriginIsolated === true, lazyos: Boolean(window.lazyos) })").catch(() => null);
+    if (state && state.lazyos) return state.isolated;
+    if (Date.now() > deadline) throw new Error("the page never loaded");
+    await new Promise((done) => setTimeout(done, 100));
+  }
 }
 
 async function main() {
