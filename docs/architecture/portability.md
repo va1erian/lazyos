@@ -1485,28 +1485,34 @@ services is WA2b (the list at the end).
   named by the frame it parked at, not by its slot alone, because the
   suite can make a slot current on the boot Worker
   (`harness::switch_current`); a slot handed to a new task
-  (`exec::forget`, from `kstack::claim_slot`) ends the Worker its last
-  task left parked, and the slot's generation moves on so that one, if
-  woken first, leaves instead of running.
+  (`exec::forget`, from `kstack::claim_slot`) retires the Worker its last
+  task left parked: the slot's generation moves on and its word is
+  notified, so that Worker leaves its wait without running kernel code
+  and the host gives it the next task it starts.
 - **`HOST_THREADS` is false on WebAssembly.** WA1b set it true for 5.2's
   model, where the host schedules parallel Workers; with the baton the
   kernel's scheduler picks which Worker runs, so a switch is a switch to
   the neutral kernel and preemption points switch as on a PC. No backend
   sets it true now; the parallel model would.
 - **The host** (`tools/wasm/host/`) makes a fresh 1 GiB shared memory per
-  run, starts and ends Workers as the kernel asks (`start_thread`,
-  `end_thread`), and puts every Worker's messages back in order: each
+  run, runs a task on an idle Worker or starts one as the kernel asks
+  (`start_thread`; `end_thread` says a Worker was retired), and never ends
+  one mid-run: ending a Worker and starting another for every task, a
+  spawn and exit soak's thousands, now and then left a new Worker in Node
+  that never came up (it stopped CI's run in a skipped case, the console
+  some lines behind). It puts every Worker's messages back in order: each
   carries a number from one counter, taken while the Worker holds the
   CPU, so console lines, a trap and the run's end reach the judge in the
   order the kernel produced them. A stopped run ends all its Workers and
   drops their late messages, so a parked Worker of an old run cannot
   print into the next. The parking loop runs in the host (`take_turn`):
   a notify wakes every Worker waiting on a slot's word, and one woken for
-  another frame, or retired, waits again or ends there without running
+  another frame, or retired, waits again or leaves there without running
   kernel code on a stack that may be another task's by now. The suite
-  starts 22,461 Workers (20,000 of them in
-  `task_switch_spawn_exit_soak`), at most 11 alive at once (`WASM:THREADS`
-  gives both). The default
+  runs 22,461 tasks (20,000 of them in `task_switch_spawn_exit_soak`) on
+  at most 12 Workers, idle ones reused (`WASM:THREADS` gives both); the
+  whole run takes under four minutes here, where starting a Worker per
+  task took several times as long. The default
   stall is 300 s: a soak of timed waits (`ipc_completion_soak`, 6,000
   rounds) takes about two minutes where a deadline ends at the tick.
 - **The suite: 773 pass, 0 fail, 1062 skipped** (WA1b: 700/0/1133), about

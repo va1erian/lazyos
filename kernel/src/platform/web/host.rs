@@ -39,11 +39,13 @@ extern "C" {
     /// Wake every Worker sleeping on the word at `addr` (`Atomics.notify`).
     #[link_name = "notify32"]
     fn host_notify32(addr: *const u32);
-    /// Start a Worker for task `slot`: an instance on this memory, its stack
-    /// below `frame`, entering `lazyos_thread(slot, frame, generation)`.
+    /// Run task `slot` on a Worker (a recycled one, or a new instance on this
+    /// memory): its stack below `frame`, entering
+    /// `lazyos_thread(slot, frame, generation)`.
     #[link_name = "start_thread"]
     fn host_start_thread(slot: u32, frame: u32, generation: u32);
-    /// End the Worker the host started for `slot` (it is parked).
+    /// The Worker the host runs for `slot` is retired: it leaves its wait
+    /// (the slot's word was notified) and the host may give it another task.
     #[link_name = "end_thread"]
     fn host_end_thread(slot: u32);
 }
@@ -116,11 +118,11 @@ pub fn start_thread(slot: usize, frame: u32, generation: u32) {
     unsafe { host_start_thread(slot, frame, generation) }
 }
 
-/// End the Worker the host started for `slot`.
+/// The Worker the host runs for `slot` is retired (`threads::retire`).
 pub fn end_thread(slot: usize) {
     let slot = u32::try_from(slot).unwrap_or(u32::MAX);
-    // SAFETY: the import only asks the host to end that Worker, which is
-    // parked holding nothing.
+    // SAFETY: the import only tells the host that Worker is retired; it
+    // holds nothing and runs no kernel code again for this slot.
     unsafe { host_end_thread(slot) }
 }
 

@@ -7,6 +7,12 @@
 // module's `lazyos` imports are the machine
 // (`kernel/src/platform/web/host.rs`).
 //
+// A task's Worker is recycled: once its task is retired it leaves the wait
+// (`Leave`), tells the runner it is idle, and runs the next task the runner
+// hands it (`run`), on the same instance. Ending a Worker and starting a new
+// one for every task (a spawn and exit soak starts thousands) now and then
+// never brought the new one up in Node, which stopped the run.
+//
 // Every message a running Worker sends carries a number from the run's one
 // counter, taken while it holds the CPU, so the runner can put the console
 // lines of all Workers back in the order they were written.
@@ -81,24 +87,46 @@ const imports = {
   },
 };
 
-try {
-  const instance = new WebAssembly.Instance(module, imports);
-  if (role === "boot") {
-    instance.exports.lazyos_start();
-  } else {
+let instance;
+
+/** Run `enter`; true when it left its wait (`Leave`), free for another task. */
+function guarded(enter, slot) {
+  try {
+    enter();
+    post({ op: "returned", slot });
+  } catch (error) {
+    if (error instanceof Leave) {
+      // Unordered: a Worker that leaves does not hold the CPU.
+      parentPort.postMessage({ op: "left", role, slot });
+      return true;
+    }
+    if (error instanceof Exit) {
+      post({ op: "exit", code: error.code });
+    } else {
+      post({ op: "trap", error: String((error && error.stack) || error) });
+    }
+  }
+  return false;
+}
+
+/** Run task `slot` from its fresh context at `frame`. */
+function thread(slot, frame, generation) {
+  return guarded(() => {
     // The task's stack grows down from its fresh frame (`exec`'s contexts
     // sit at the top of the kernel stack).
     instance.exports.__stack_pointer.value = frame;
     instance.exports.lazyos_thread(slot, frame, generation);
-  }
-  post({ op: "returned", slot });
+  }, slot);
+}
+
+try {
+  instance = new WebAssembly.Instance(module, imports);
 } catch (error) {
-  if (error instanceof Exit) {
-    post({ op: "exit", code: error.code });
-  } else if (error instanceof Leave) {
-    // Unordered: a Worker that leaves does not hold the CPU.
-    parentPort.postMessage({ op: "left", role, slot });
-  } else {
-    post({ op: "trap", error: String((error && error.stack) || error) });
-  }
+  post({ op: "trap", error: String((error && error.stack) || error) });
+}
+if (instance && role === "boot") {
+  guarded(() => instance.exports.lazyos_start(), slot);
+} else if (instance && thread(slot, frame, generation)) {
+  // Idle from here on: the runner hands this Worker each next task.
+  parentPort.on("message", (task) => thread(task.slot, task.frame, task.generation));
 }

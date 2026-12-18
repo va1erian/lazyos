@@ -64,3 +64,39 @@ test("a wake for another frame does not end the wait; its own does", async () =>
   assert.deepEqual(messages, ["waiting", 77]);
   assert.equal(Atomics.load(words, 0), 0);
 });
+
+test("a retired Worker woken by its slot's notify leaves and can wait again", async () => {
+  // Word 0 is the slot's turn, word 2 its generation (`threads::retire`
+  // moves it on and notifies the turn word). The Worker reports `left`,
+  // then waits for a new turn the way a recycled Worker does.
+  const words = new Int32Array(new SharedArrayBuffer(12));
+  const source = `
+    const { workerData, parentPort } = require("node:worker_threads");
+    import(workerData.turn).then(({ Leave, takeTurn }) => {
+      const words = new Int32Array(workerData.buffer);
+      const stale = (generation) => () => Atomics.load(words, 2) !== generation;
+      parentPort.postMessage("waiting");
+      try {
+        takeTurn(words, 0, 8192, stale(0));
+        parentPort.postMessage("ran");
+      } catch (error) {
+        parentPort.postMessage(error instanceof Leave ? "left" : String(error));
+      }
+      takeTurn(words, 0, 8192, stale(1));
+      parentPort.postMessage("ran again");
+    });`;
+  const worker = new Worker(source, {
+    eval: true,
+    workerData: { buffer: words.buffer, turn: new URL("./turn.mjs", import.meta.url).href },
+  });
+  const next = () => new Promise((resolve) => worker.once("message", resolve));
+  assert.equal(await next(), "waiting");
+  Atomics.add(words, 2, 1);
+  Atomics.notify(words, 0);
+  assert.equal(await next(), "left");
+  Atomics.store(words, 0, 8192);
+  Atomics.notify(words, 0);
+  assert.equal(await next(), "ran again");
+  await worker.terminate();
+  assert.equal(Atomics.load(words, 0), 0);
+});

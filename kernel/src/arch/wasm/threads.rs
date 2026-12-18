@@ -19,9 +19,13 @@
 //! the suite can make a slot current on the boot Worker
 //! (`task::harness::switch_current`), so two Workers may wait on one slot's
 //! word, and the wake names which one runs. A slot handed to a new task
-//! (`exec::forget`) retires the Worker its last task left parked: the host
-//! ends it, and the slot's generation moves on so that, should it wake
-//! before the host ends it, it leaves instead of running.
+//! (`exec::forget`) retires the Worker its last task left parked: the
+//! slot's generation moves on and the slot's word is notified, so that
+//! Worker wakes, sees it is stale and leaves its wait without running
+//! kernel code; the host then keeps it for the next task it starts. A
+//! Worker is recycled, never ended: Node's Worker start and teardown,
+//! thousands of times over (a spawn and exit soak), now and then never
+//! brought a new Worker up, which stopped the run.
 
 use super::trap::{frame_at, Frame};
 use crate::platform::host;
@@ -122,7 +126,7 @@ fn park(slot: usize, frame: u32, generation: u32) {
     );
 }
 
-/// `slot` is handed to a new task: end the Worker its last task left
+/// `slot` is handed to a new task: retire the Worker its last task left
 /// parked, if the host runs one for it (never the Worker running now).
 pub(super) fn retire(slot: usize) {
     let Some(hosted) = HOSTED.get(slot) else {
@@ -131,11 +135,12 @@ pub(super) fn retire(slot: usize) {
     if HOME.load(Ordering::Relaxed) == slot || !hosted.swap(false, Ordering::SeqCst) {
         return;
     }
-    // Should a notify of the slot's word reach it before the host ends it,
-    // the host sees the new generation and ends it inside its wait: it runs
-    // no kernel code, on a stack a new task may own by now.
+    // Woken by the notify, the host sees the new generation and leaves the
+    // wait: the Worker runs no kernel code, on a stack a new task may own
+    // by now, and goes back to the host's pool.
     slot_word(&GENERATION, slot).fetch_add(1, Ordering::SeqCst);
     slot_word(&PARKED, slot).store(0, Ordering::SeqCst);
+    host::notify(slot_word(&TURN, slot));
     host::end_thread(slot);
 }
 

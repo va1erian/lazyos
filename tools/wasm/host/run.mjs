@@ -1,7 +1,11 @@
 // Run the WebAssembly kernel's suite in Node (`tools/wasm/run.py` drives
 // it): compile the module once, then run it from the first case on a fresh
 // shared memory, the boot Worker first and a Worker per task as the kernel
-// asks for them (`start_thread`, stage WA2). A case that stops the kernel
+// asks for them (`start_thread`, stage WA2): an idle one when there is one
+// (a retired task's Worker leaves its wait and waits for the next task), a
+// new one otherwise. Workers are never ended mid-run: thousands of Worker
+// starts and ends (a spawn and exit soak) now and then left a new Worker
+// that never came up in Node, which stalled the run. A case that stops the kernel
 // (a trap, a panic, a stall with no output) cannot be recovered in place:
 // its locks are held for ever. Every Worker of that run is ended and a
 // fresh run on a fresh memory resumes at the next case, so one broken case
@@ -38,7 +42,8 @@ function segment(first) {
   const counter = new SharedArrayBuffer(4);
   const common = { module, memory, counter, epoch, firstCase: first };
   const all = new Set();
-  const bySlot = new Map();
+  // Task Workers that left their wait, free for the next task.
+  const idle = [];
   const held = new Map();
   let next = 0;
   let over = false;
@@ -69,7 +74,7 @@ function segment(first) {
       });
       all.add(worker);
       peak = Math.max(peak, all.size);
-      worker.on("message", accept);
+      worker.on("message", (message) => accept(message, worker));
       worker.on("error", (error) => done({ op: "trap", error: String(error) }));
       worker.on("exit", () => all.delete(worker));
       return worker;
@@ -93,17 +98,16 @@ function segment(first) {
         case "out":
           return out(message.text);
         case "start": {
-          bySlot.get(message.slot)?.terminate();
           threads += 1;
-          bySlot.set(message.slot, start({ role: "thread", ...message }));
+          const task = { slot: message.slot, frame: message.frame, generation: message.generation };
+          const worker = idle.pop();
+          if (worker) worker.postMessage(task);
+          else start({ role: "thread", ...task });
           return;
         }
-        case "end": {
-          const worker = bySlot.get(message.slot);
-          bySlot.delete(message.slot);
-          worker?.terminate();
+        case "end":
+          // The retired Worker leaves its wait and reports `left`.
           return;
-        }
         case "returned":
           // The suite's boot never returns, nor does a task's entry.
           return done({ op: "trap", error: `a Worker returned (slot ${message.slot})` });
@@ -112,11 +116,13 @@ function segment(first) {
       }
     }
 
-    function accept(message) {
+    function accept(message, worker) {
       if (over) return;
       if (message.seq === undefined) {
-        // `left`: a retired Worker. The boot Worker is never retired.
+        // `left`: a retired Worker, free for the next task. The boot Worker
+        // is never retired.
         if (message.role === "boot") done({ op: "trap", error: "the boot Worker left" });
+        else idle.push(worker);
         return;
       }
       held.set(message.seq, message);
@@ -141,7 +147,8 @@ for (;;) {
   peak = Math.max(peak, most);
   if (outcome.op === "exit" && outcome.code !== 2) {
     // The suite's own end (`tests::debug_exit`): 0 all passed, 1 not.
-    // Workers started, and the most alive at once (each is an isolate).
+    // Tasks started on Workers, and the most Workers alive at once (each
+    // is an isolate; idle ones are reused).
     console.log(`WASM:THREADS:${threads}:peak=${peak}`);
     console.log(`WASM:END:${outcome.code}:restarts=${restarts}`);
     process.exit(0);
