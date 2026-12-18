@@ -17,7 +17,7 @@
 // {"wait": MS}.
 
 import { createServer } from "node:http";
-import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { BROWSERS, launch } from "./cdp.mjs";
@@ -54,11 +54,16 @@ const MIME = {
 
 /** The file a request path names, or null when it is not one we serve. */
 function servable(urlPath) {
-  const wanted = resolve(root, "." + decodeURIComponent(urlPath));
+  let wanted;
+  try {
+    wanted = resolve(root, "." + decodeURIComponent(urlPath));
+  } catch {
+    return null; // not a path at all
+  }
   if (wanted === kernel || wanted === volume) return wanted;
   const rel = relative(root, wanted).split(sep).join("/");
   if (rel.startsWith("..") || !PREFIXES.some((prefix) => rel.startsWith(prefix))) return null;
-  return existsSync(wanted) ? wanted : null;
+  return existsSync(wanted) && statSync(wanted).isFile() ? wanted : null;
 }
 
 function serve() {
@@ -194,8 +199,7 @@ async function main() {
   const report = { ok: false };
   const overall = setTimeout(() => {
     appendFileSync(logPath, `WASM:BROWSER:TIMEOUT:${seconds}\n`);
-    browser.kill();
-    process.exit(1);
+    browser.close().finally(() => process.exit(1));
   }, seconds * 1000 + 60_000);
   try {
     const url = `http://127.0.0.1:${port}/tools/wasm/web/index.html?kernel=${urlOf(kernel)}&volume=${urlOf(volume)}`;

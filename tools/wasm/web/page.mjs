@@ -30,14 +30,27 @@ const lazyos = {
 };
 window.lazyos = lazyos;
 
+/** Lines the page keeps, in `lazyos.lines` and on screen. */
+const KEPT = 2000;
+/** Whether the log view is due to be redrawn: it is laid out once a
+ * frame, not once a line, so a chatty boot does not hold up the canvas. */
+let queued = false;
+
 function onLine(line) {
   lazyos.lines.push(line);
+  if (lazyos.lines.length > KEPT) lazyos.lines.splice(0, lazyos.lines.length - KEPT);
   console.log(line);
-  logView.textContent += line + "\n";
-  // The log keeps its tail: a long boot would make the page slow to lay out.
-  if (logView.textContent.length > 200_000) logView.textContent = logView.textContent.slice(-100_000);
-  logView.scrollTop = logView.scrollHeight;
+  if (!queued) {
+    queued = true;
+    requestAnimationFrame(showLines);
+  }
   return false;
+}
+
+function showLines() {
+  logView.textContent = lazyos.lines.slice(-200).join("\n");
+  logView.scrollTop = logView.scrollHeight;
+  queued = false;
 }
 
 /** The machine's news: where the screen and the input ring are. */

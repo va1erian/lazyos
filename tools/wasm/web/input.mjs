@@ -82,12 +82,14 @@ export class Ring {
   }
 
   /** Write `records` whole, then ring the bell; on no room, nothing is
-   * written and the kernel is told a record was lost. */
+   * written and the kernel is told a record was lost. Whether they were
+   * written. */
   push(records) {
     const { words, base, slots } = this;
     const head = Atomics.load(words, base + HEAD) >>> 0;
     const tail = Atomics.load(words, base + TAIL) >>> 0;
-    if (((head - tail) >>> 0) + records.length > slots) {
+    const written = ((head - tail) >>> 0) + records.length <= slots;
+    if (!written) {
       this.dropped += records.length;
       Atomics.store(words, base + LOST, 1);
     } else {
@@ -99,6 +101,7 @@ export class Ring {
     }
     Atomics.add(words, base + BELL, 1);
     Atomics.notify(words, base + BELL);
+    return written;
   }
 }
 
@@ -108,23 +111,48 @@ export class Input {
   constructor(canvas, memory, news, width, height) {
     this.ring = new Ring(new Int32Array(memory.buffer), news.ring, news.slots);
     this.size = [width, height];
+    // The buttons the kernel was last told of, the keys held down, and
+    // the wheel's travel not yet a notch.
     this.buttons = 0;
+    this.held = new Set();
+    this.wheelPx = 0;
     this.stats = { keys: 0, packets: 0, lastSentMs: 0 };
     window.addEventListener("keydown", (event) => this.key(event, true));
     window.addEventListener("keyup", (event) => this.key(event, false));
+    // A key or a button let go while the page had no focus never comes up.
+    window.addEventListener("blur", () => this.letGo());
     const pointer = (event) => {
       event.preventDefault();
       this.pointer(event.offsetX, event.offsetY, buttonBits(event.buttons));
     };
     canvas.addEventListener("pointermove", pointer);
-    canvas.addEventListener("pointerdown", pointer);
+    canvas.addEventListener("pointerdown", (event) => {
+      // The release comes here even when it happens off the canvas.
+      canvas.setPointerCapture(event.pointerId);
+      pointer(event);
+    });
     canvas.addEventListener("pointerup", pointer);
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
-    canvas.addEventListener("wheel", (event) => {
-      event.preventDefault();
-      const notches = Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(event.deltaY) / 100));
-      this.send(packet(this.buttons, notches));
-    }, { passive: false });
+    canvas.addEventListener("wheel", (event) => this.wheel(event), { passive: false });
+  }
+
+  /** The wheel: its travel in pixels (a line is 40, a page 800), a notch
+   * for each 100. */
+  wheel(event) {
+    event.preventDefault();
+    const scale = [1, 40, 800][event.deltaMode] ?? 1;
+    this.wheelPx += event.deltaY * scale;
+    const notches = Math.trunc(this.wheelPx / 100);
+    if (notches === 0) return;
+    this.wheelPx -= notches * 100;
+    this.send(packet(this.buttons, notches));
+  }
+
+  /** Let every held key and button go. */
+  letGo() {
+    for (const code of this.held) this.ring.push(keyBytes(code, false).map((byte) => record(KEYBOARD, byte)));
+    this.held.clear();
+    if (this.buttons !== 0 && this.send(packet(0, 0))) this.buttons = 0;
   }
 
   key(event, down) {
@@ -132,7 +160,10 @@ export class Input {
     if (bytes === null) return;
     event.preventDefault();
     this.stats.keys += 1;
-    this.ring.push(bytes.map((byte) => record(KEYBOARD, byte)));
+    if (this.ring.push(bytes.map((byte) => record(KEYBOARD, byte)))) {
+      if (down) this.held.add(event.code);
+      else this.held.delete(event.code);
+    }
     this.stats.lastSentMs = performance.now();
   }
 
@@ -141,13 +172,15 @@ export class Input {
   pointer(x, y, buttons) {
     const records = [pointerRecord(x, y, ...this.size)];
     if (buttons !== this.buttons) records.push(...packet(buttons, 0));
-    this.buttons = buttons;
-    this.send(records);
+    // A batch that found no room is sent again with the next event: the
+    // kernel lets keys go after a loss, not the buttons.
+    if (this.send(records)) this.buttons = buttons;
   }
 
+  /** Send `records`: whether they were written. */
   send(records) {
     this.stats.packets += 1;
-    this.ring.push(records);
     this.stats.lastSentMs = performance.now();
+    return this.ring.push(records);
   }
 }

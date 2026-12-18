@@ -16,6 +16,12 @@ nothing panicked, trapped or was dropped.
 from __future__ import annotations
 
 import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from judge import STOPS  # noqa: E402
 
 # The script the harness runs, and what the judge expects of it: the
 # compositor and both demo windows up, a move to `POINT`, a click there (on
@@ -46,22 +52,27 @@ CLICKED_CHANGE = 0.5
 
 WIDTH, HEIGHT = 1024, 768
 
+# The boot judge's stops (a panic, a program that trapped or did not
+# start, a refused map), and the page's and the driver's own: a run that
+# ended at all (the machine never ends on its own), a page error, a driver
+# that failed or timed out.
 RE_FATAL = [
+    *STOPS,
     re.compile(r"LazyOS PANIC"),
-    re.compile(r"^wasm: trap"),
-    re.compile(r"^PROC:WASM:FAIL"),
-    re.compile(r"^WASM:PAGE:(FAIL|EXCEPTION)"),
-    re.compile(r"^WASM:BROWSER:(FAIL|TIMEOUT)"),
+    re.compile(r"WASM:PAGE:(FAIL|EXCEPTION|END)"),
+    re.compile(r"WASM:BROWSER:(FAIL|TIMEOUT)"),
 ]
 RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
 
+PRESSED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1"
+RELEASED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0"
 REQUIRED = [
     "XUID:UP:PASS",
     "XDEMO:UP:PASS",
     "INPUTD:READY",
     "xuid: pointer from inputd",
-    f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0",
-    f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1",
+    RELEASED,
+    PRESSED,
 ] + [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED] + ["WASM:BROWSER:END:ok"]
 
 
@@ -76,6 +87,11 @@ def judge_log(text: str) -> list[str]:
     for wanted in REQUIRED:
         if not any(wanted in line for line in lines):
             problems.append(f"missing line: {wanted}")
+    # The move leaves a released line before the click: the release must
+    # come after the press.
+    pressed = [at for at, line in enumerate(lines) if PRESSED in line]
+    if pressed and not any(RELEASED in line for line in lines[pressed[0] + 1:]):
+        problems.append("the button was pressed and never released")
     compared = {}
     for line in lines:
         found = RE_COMPARE.match(line)
@@ -97,8 +113,12 @@ def judge_report(report: dict) -> list[str]:
         problems.append(f"the driver failed: {report.get('error', 'no error given')}")
         return problems
     page = report.get("page") or {}
+    if page.get("outcome") is not None:
+        problems.append(f"the machine ended: {page['outcome']}")
     screen = page.get("screen")
-    if not screen or screen.get("frames", 0) < 2:
+    # The first frame copies the whole screen; a page that copied no row
+    # after it drew no damage.
+    if not screen or screen.get("frames", 0) < 2 or screen.get("rows", 0) <= HEIGHT:
         problems.append("the page drew no damage after its first frame")
     sent = page.get("input")
     if not sent or sent.get("sent", 0) == 0:

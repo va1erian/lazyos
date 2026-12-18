@@ -122,7 +122,10 @@ export class Screen {
   /**
    * The pixels where the canvas differs from the framebuffer, once the
    * screen settled: 0 when the page shows exactly what the kernel drew.
-   * A comparison the kernel drew during is taken again (a few times).
+   * A writer marks its rows only after it wrote them, so a comparison
+   * made while the kernel draws can differ with nothing pending yet: a
+   * difference is looked at again on later frames (a few times) before
+   * it is believed.
    */
   async differing() {
     const size = this.width * this.height;
@@ -134,7 +137,8 @@ export class Screen {
       bgrxToRgba(this.pixels, wanted, size);
       differ = 0;
       for (let i = 0; i < size; i++) if (shown[i] !== wanted[i]) differ += 1;
-      if (differ === 0 || Atomics.load(this.words, this.pending) === 0) return differ;
+      if (differ === 0) return 0;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     }
     return differ;
   }

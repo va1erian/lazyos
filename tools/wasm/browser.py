@@ -121,6 +121,8 @@ def judge() -> list[str]:
         print(f"  {shot.name}: non-background {stats.get('nonbackground_ratio')}"
               f" colours {stats.get('distinct_colors_q4')}")
         problems += failures
+        if "error" in stats:
+            return problems
     problems += browser_judge.judge_pixels(*(pngstats.decode_png(shot) for shot in shots))
     for key, value in browser_judge.summary(report).items():
         print(f"  {key}: {value}")

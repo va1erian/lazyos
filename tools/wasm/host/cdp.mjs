@@ -27,6 +27,11 @@ class Session {
     this.calls = new Map();
     this.handlers = new Map();
     socket.addEventListener("message", (event) => this.receive(JSON.parse(event.data)));
+    // A call the browser can no longer answer fails rather than hangs.
+    socket.addEventListener("close", () => {
+      for (const call of this.calls.values()) call.reject(new Error(`${call.method}: the browser went away`));
+      this.calls.clear();
+    });
   }
 
   receive(message) {
@@ -44,6 +49,10 @@ class Session {
   send(method, params = {}) {
     const id = this.next++;
     return new Promise((resolve, reject) => {
+      if (this.socket.readyState !== WebSocket.OPEN) {
+        reject(new Error(`${method}: the browser went away`));
+        return;
+      }
       this.calls.set(id, { resolve, reject, method });
       this.socket.send(JSON.stringify({ id, method, params }));
     });
@@ -69,14 +78,19 @@ function endpoint(child) {
   return new Promise((resolve, reject) => {
     let text = "";
     const timer = setTimeout(() => reject(new Error(`the browser never listened:\n${text}`)), 30_000);
-    child.stderr.on("data", (chunk) => {
+    const listen = (chunk) => {
       text += chunk;
       const found = /DevTools listening on (ws:\/\/\S+)/.exec(text);
       if (found) {
         clearTimeout(timer);
+        // Nothing more is read from it, but it is drained so the browser
+        // never blocks on a full pipe.
+        child.stderr.off("data", listen);
+        child.stderr.resume();
         resolve(found[1]);
       }
-    });
+    };
+    child.stderr.on("data", listen);
     child.on("exit", (code) => reject(new Error(`the browser exited (${code}):\n${text}`)));
   });
 }
@@ -112,6 +126,12 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
     if (child.exitCode === null) child.kill();
   };
   process.once("exit", kill);
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.once(signal, () => {
+      kill();
+      process.exit(1);
+    });
+  }
   let page;
   let browser;
   try {

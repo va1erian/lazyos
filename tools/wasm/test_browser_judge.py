@@ -17,9 +17,14 @@ from browser_judge import (  # noqa: E402
 GOOD_COMPARES = ["WASM:PAGE:COMPARE:desktop:differ=0", "WASM:PAGE:COMPARE:input:differ=0"]
 
 
+# The release after the click: a good run has it after the press.
+RELEASE = "INPUTD:POINTER x=600 y=200 buttons=0x0 wheel=0,0"
+
+
 def log(*extra: str, drop: str | None = None) -> str:
     lines = [line for line in REQUIRED if line != drop]
-    return "\n".join(["LazyOS: kernel entered", *lines, *GOOD_COMPARES, *extra])
+    release = [] if drop is not None and drop in RELEASE else [RELEASE]
+    return "\n".join(["LazyOS: kernel entered", *lines, *release, *GOOD_COMPARES, *extra])
 
 
 def report(**page) -> dict:
@@ -76,6 +81,18 @@ class LogTest(unittest.TestCase):
         text = log().replace("WASM:PAGE:COMPARE:desktop:differ=0", "")
         self.assertTrue(any("no comparison" in p for p in judge_log(text)))
 
+    def test_a_trap_mid_line_fails(self):
+        self.assertTrue(any("fatal" in p for p in judge_log(log("INIT:spawn part wasm: trap: unreachable"))))
+
+    def test_a_machine_that_ended_fails(self):
+        self.assertTrue(any("fatal" in p for p in judge_log(log("WASM:PAGE:END:trap:boom"))))
+
+    def test_a_press_never_released_fails(self):
+        # The release line only before the press (the move's), none after.
+        lines = [line for line in log().splitlines() if line != RELEASE]
+        problems = judge_log("\n".join(lines))
+        self.assertTrue(any("never released" in p for p in problems), problems)
+
     def test_a_pointer_elsewhere_fails(self):
         text = log().replace("x=600 y=200 buttons=0x1", "x=601 y=200 buttons=0x1")
         self.assertTrue(judge_log(text))
@@ -91,6 +108,11 @@ class ReportTest(unittest.TestCase):
     def test_a_page_that_never_redrew_fails(self):
         self.assertTrue(judge_report(report(screen={"frames": 1})))
         self.assertTrue(judge_report(report(screen=None)))
+        # Frames, but no row past the first full copy.
+        self.assertTrue(judge_report(report(screen={"frames": 30, "rows": 768})))
+
+    def test_a_machine_that_ended_fails_the_report(self):
+        self.assertTrue(judge_report(report(outcome={"op": "trap", "error": "x"})))
 
     def test_dropped_or_absent_input_fails(self):
         self.assertTrue(judge_report(report(input={"sent": 12, "dropped": 3})))

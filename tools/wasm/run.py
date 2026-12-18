@@ -49,8 +49,9 @@ LOG = TARGET_DIR / "suite.log"
 WASM_RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
 #: Where Windows hosts often keep node when it is not on PATH (nvm).
 NODE_FALLBACKS = [Path("C:/ProgramData/nvm/v24.15.0/node.exe")]
-#: Node 22 is the oldest with every API the host uses.
-NODE_MAJOR = 22
+#: Node 22.3 is the oldest with every API the host uses
+#: (`process.getBuiltinModule`, `host/port.mjs`).
+NODE_OLDEST = (22, 3)
 
 RE_STOPPED = re.compile(r"^WASM:STOPPED:case=(-?\d+):(.*)$")
 RE_END = re.compile(r"^WASM:END:([^:]+):restarts=(\d+)$")
@@ -73,9 +74,10 @@ def find_node(given: str | None) -> str:
 
 def check_node(node: str) -> None:
     version = subprocess.run([node, "--version"], capture_output=True, text=True, check=True)
-    major = int(version.stdout.strip().lstrip("v").split(".")[0])
-    if major < NODE_MAJOR:
-        sys.exit(f"{node} is Node {major}; the host needs {NODE_MAJOR} or newer")
+    have = tuple(int(part) for part in version.stdout.strip().lstrip("v").split(".")[:2])
+    if have < NODE_OLDEST:
+        oldest = ".".join(map(str, NODE_OLDEST))
+        sys.exit(f"{node} is Node {'.'.join(map(str, have))}; the host needs {oldest} or newer")
 
 
 def build(filter_: str | None, soak: bool) -> None:
