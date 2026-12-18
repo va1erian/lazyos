@@ -178,3 +178,17 @@ test("keys held across a loss are pressed again once the kernel took it", () => 
   keys.release("KeyB"); // never down: nothing
   assert.equal(words[base], 5);
 });
+
+test("a press again refused is a loss again: all held are pressed once more", () => {
+  const { words, ring: r, base } = ring(3);
+  const keys = new Keys(r, () => {});
+  for (const code of ["ShiftLeft", "KeyA", "KeyB"]) keys.press(code);
+  keys.press("KeyC"); // refused: all four to press again
+  words[base + 1] = words[base]; // the kernel drained and took the loss
+  words[base + 2] = 0;
+  r.push([0, 0]); // something else takes two of the three slots
+  keys.retry(); // one press fits, the next is refused
+  assert.equal(words[base + 2], 1, "a loss again");
+  assert.equal(keys.held.size, 0, "the key pressed again is to be pressed once more");
+  assert.equal(keys.downs.size, 4);
+});

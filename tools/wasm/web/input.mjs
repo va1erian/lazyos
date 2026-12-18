@@ -153,10 +153,12 @@ export class Keys {
     if (!this.push(code, false)) this.lost();
   }
 
-  /** Press again what a loss let go, while there is room. */
+  /** Press again what a loss let go, while there is room. A press
+   * refused here is a loss too: the kernel lets go of the keys this pressed
+   * again, so they are to be pressed once more. */
   retry() {
     for (const code of this.downs) {
-      if (!this.push(code, true)) return this.later();
+      if (!this.push(code, true)) return this.lost();
       this.downs.delete(code);
       this.held.add(code);
     }

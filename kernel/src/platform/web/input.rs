@@ -149,11 +149,12 @@ fn lose() {
 /// stopped may hold the serial port's lock: the count then waits for a
 /// later drain rather than risk a deadlock.
 fn report() {
-    /// The tick of the last line.
-    static LAST: AtomicU64 = AtomicU64::new(0);
+    /// The tick of the last line (none yet: the first goes out at once).
+    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
     let unreported = UNREPORTED.load(Ordering::Relaxed);
     let now = crate::task::ticks();
-    if unreported == 0 || now.saturating_sub(LAST.load(Ordering::Relaxed)) < 100 {
+    let last = LAST.load(Ordering::Relaxed);
+    if unreported == 0 || (last != u64::MAX && now.saturating_sub(last) < 100) {
         return;
     }
     let total = LOSSES.load(Ordering::Relaxed);
