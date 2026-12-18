@@ -31,6 +31,8 @@ mod poll;
 mod preopen;
 mod user;
 
+#[cfg(lazyos_tests)]
+pub(crate) use clock::random_turns;
 pub(crate) use preopen::forget as forget_preopens;
 #[cfg(lazyos_tests)]
 pub(crate) use preopen::live_count as preopens_open;

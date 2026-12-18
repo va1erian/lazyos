@@ -6,6 +6,20 @@ use wasiabi::{clock, errno};
 
 /// Bytes filled between two interrupt windows.
 const RANDOM_CHUNK: usize = 4096;
+/// Bytes filled between two turns given to other tasks: a poll point
+/// never switches, and WASI puts no bound on one call (a program may ask
+/// for most of its memory), so the fill yields as `sched_yield` does.
+const RANDOM_TURN: u64 = 64 * 1024;
+
+/// Turns `random_get` has given up since boot (the suite's check).
+#[cfg(lazyos_tests)]
+static TURNS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Turns `random_get` has given up since boot.
+#[cfg(lazyos_tests)]
+pub(crate) fn random_turns() -> u64 {
+    TURNS.load(core::sync::atomic::Ordering::Relaxed)
+}
 
 /// The two clocks served: the wall clock and the monotonic one. The CPU
 /// time clocks are not kept per process here.
@@ -50,7 +64,17 @@ pub(super) fn random_get(buf: u64, len: u64) -> Ret {
         crate::entropy::fill(&mut chunk[..n]);
         put(buf.checked_add(done).ok_or(errno::FAULT)?, &chunk[..n])?;
         done += n as u64;
-        crate::latency::window::poll_point();
+        if done % RANDOM_TURN == 0 && done < len {
+            // The windows only latched the ticks since the last turn: their
+            // expiry wakes whoever slept (the work a syscall's return does),
+            // then they may run.
+            crate::task::irqwork::at_syscall_exit();
+            crate::task::switch::yield_now();
+            #[cfg(lazyos_tests)]
+            TURNS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        } else {
+            crate::latency::window::poll_point();
+        }
     }
     Ok(())
 }
