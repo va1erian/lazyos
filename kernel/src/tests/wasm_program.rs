@@ -49,16 +49,16 @@ pub(super) const MODULE: [u8; 84] = [
 const INITIAL_BYTES: u64 = 17 * 65536;
 
 /// A fresh, empty space, or the case fails.
-fn fresh() -> Result<AddressSpace, String> {
+pub(super) fn fresh() -> Result<AddressSpace, String> {
     aspace::new_space(aspace::loaded()).ok_or_else(|| "no space left".into())
 }
 
 /// The uid the cases charge programs to: nobody's, so a leak shows.
-const UID: u32 = 0x5a5a;
+pub(super) const UID: u32 = 0x5a5a;
 
 /// Give `space` back, with its quota charge (`mem::free_user_table` does
 /// both for a task's space).
-fn release(space: AddressSpace) -> Result<(), String> {
+pub(super) fn release(space: AddressSpace) -> Result<(), String> {
     crate::quota::forget_address_space(space);
     // SAFETY: `space` is a space this case created; its table is empty (a
     // program space never maps) and no Worker runs on it.

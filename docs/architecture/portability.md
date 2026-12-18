@@ -1708,7 +1708,11 @@ modules, each on a memory of its own, and each announces itself ready
   identical `.text`, `.rodata`, `.data` and `.bss`; `.data.rel.ro` differs
   in 16 bytes, the line numbers of panic locations in the edited files, and
   the debug information in its paths and lines. All 64 programs of `user/`
-  are byte for byte the same.
+  are byte for byte the same. That comparison predates the review rounds,
+  which gave x86-64 inline no-op hooks (`exec::arm_stack`, `exec::reaped`,
+  `aspace::fills_on_demand`, `aspace::charges_private_growth`) and moved
+  the kernel-stack heap test into `task::heap_keeps_reserve`; it was not
+  repeated after them.
 
 The suite on WebAssembly: 786 pass, 0 fail, 1062 skipped, 23,724 tasks
 on at most 11 Workers (the thirteen new cases: the loader on a
@@ -1721,8 +1725,9 @@ they started; a program whose `sbrk` grew keeps its high-water
 charge; a sweep of a program's recursion depth across the engine's
 stack limit, a call into the kernel at the bottom; a program's own
 `memory.grow` charged at its next call and at its end, 50 rounds, and
-killed over its quota; `sbrk` refusing to come down; the loader's heap
-reserve test). The boot: the five
+killed over its quota; `sbrk` refusing to come down; and a module the
+loader refuses, before reading it, while the heap is held near its
+reserve). The boot: the five
 services ready by tick 22 (17 to 22 over runs), seven tasks on at most eight Workers, in about
 a second of Node time after the build.
 

@@ -5,10 +5,13 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use super::wasm_modules::{self, CLOCK, EXIT};
+use super::wasm_program::{fresh, release, MODULE, UID as LOADER_UID};
 use super::*;
 use crate::ipc::credentials::{self, Cred};
+use crate::process::{image, loader};
 use crate::quota::{self, Resource};
 use crate::task::{self, TaskState};
 
@@ -112,13 +115,51 @@ fn sbrk_never_shrinks() -> Result<(), String> {
     Ok(())
 }
 
+/// A module image of `.0` bytes that is never read: a refusal must come
+/// before any byte is.
+struct Unread(u64);
+
+impl image::Image for Unread {
+    fn len(&self) -> u64 {
+        self.0
+    }
+    fn read_exact_at(&self, _offset: u64, _buf: &mut [u8]) -> Result<(), &'static str> {
+        Err(UNREAD)
+    }
+}
+
+const UNREAD: &str = "the image was read";
+/// The largest module the loader takes (`image::MAX_MODULE_BYTES`).
+const BIG: u64 = 32 << 20;
+
 /// The loader asks the heap for a module's bytes only while the heap keeps
-/// its reserve: a request it cannot meet is refused, not a panic.
+/// its reserve. With the heap held down to just under the reserve plus a
+/// big module, that module is refused before a byte is read, while a small
+/// one still loads; with the heap let go, the big one gets as far as its
+/// read.
 fn module_keeps_heap_reserve() -> Result<(), String> {
-    check!(task::heap_keeps_reserve(0), "an idle heap has no reserve");
+    let mut held: Vec<Vec<u8>> = Vec::new();
+    while task::heap_keeps_reserve(BIG as usize) && held.len() < 1024 {
+        let mut chunk = Vec::new();
+        if chunk.try_reserve_exact(1 << 20).is_err() {
+            break;
+        }
+        held.push(chunk);
+    }
+    let reserved = !task::heap_keeps_reserve(BIG as usize);
+    let (big, small) = (fresh()?, fresh()?);
+    let refused = image::load_module(big, &Unread(BIG), LOADER_UID);
+    let loaded = image::load_module(small, &MODULE[..], LOADER_UID);
+    drop(held);
+    let read = image::load_module(big, &Unread(BIG), LOADER_UID);
+    release(big)?;
+    release(small)?;
+    check!(reserved, "the heap never came down to its reserve");
     check!(
-        !task::heap_keeps_reserve(usize::MAX),
-        "the heap promised every byte"
+        refused == Err(loader::OUT_OF_MEMORY),
+        "a module past the reserve: {refused:?}"
     );
+    check!(loaded.is_ok(), "a small module was refused: {loaded:?}");
+    check!(read == Err(UNREAD), "with the heap back: {read:?}");
     Ok(())
 }
