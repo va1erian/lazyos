@@ -2111,13 +2111,13 @@ over the harness runs of this stage (n is the samples in one run):
 | The kernel's first damage to the end of its draw (the wait for the animation frame included) | 1.7 to 13 ms | 150 to 182 ms (during boot) | 36 to 45 |
 | An input sent to the end of the next draw | 1.5 to 12.9 ms | | 2 or 3 |
 
-The same in headless Firefox 163 (the same build, four runs):
+The same in headless Firefox 163 (the same build, five runs):
 
 | What | Median | Worst | n |
 |---|---|---|---|
-| A draw: copy and `putImageData` of the damaged rows | 0.54 to 0.64 ms | 2.8 to 3.4 ms (the first draw, all 768 rows) | 40 to 50 |
-| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 2.1 to 2.8 ms | 4.7 to 5.3 ms | 39 to 49 |
-| An input sent to the end of the next draw | 2.7 to 4.1 ms | 4.1 to 6.8 ms | 4 or 5 |
+| A draw: copy and `putImageData` of the damaged rows | 0.54 to 0.64 ms | 2.8 to 3.4 ms (the first draw, all 768 rows) | 32 to 50 |
+| The kernel's first damage to the end of its draw (the wait for the animation frame included) | 2.1 to 2.8 ms | 4.7 to 7.3 ms | 31 to 49 |
+| An input sent to the end of the next draw | 2.7 to 4.1 ms | 4.1 to 6.8 ms | 3 to 5 |
 
 Firefox draws a little slower per row and has no boot stall of 150 ms
 before its first frames as Chrome does. Its `performance.now()` is
