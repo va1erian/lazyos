@@ -1945,7 +1945,17 @@ Left for a later stage:
    are not run in programs at all yet (from WA2b). A pending signal
    other than `SIGKILL` reaches a taken program, or one given the CPU
    back in its code, only at its next call.
-4. The usermem calls that reach another task's memory still refuse a
+4. A copy closed on its own Worker (a close, or its program's exit) is
+   pushed whole under the registry's lock, with no poll point: a stretch
+   with interrupts off that grows with the buffer (the handoff syncs go
+   256 KiB at a time, the lock let go and a poll point passed between).
+   A program that grew its memory itself (`memory.grow`) gets no new copy
+   past its break: the host moves no break over bytes the program took,
+   so its create or map is refused
+   (`wasm_shared_buffer_self_grown_gets_no_copy`). Where frames cannot be
+   mapped twice, a buffer is copies or frames, never both
+   (`wasm_shared_buffer_copies_or_frames`).
+5. The usermem calls that reach another task's memory still refuse a
    program space. Signal handlers, `fork` and threads in programs, the
    gate's restart path and the ELF cases' wasm twins are as WA2b left
    them.

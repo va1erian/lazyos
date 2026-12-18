@@ -86,6 +86,10 @@ pub fn create(size: u64) -> Result<u64, Error> {
     // once the refusals that cost nothing to check have passed (a refused
     // create must not grow the memory).
     over_limits(&mut REGISTRY.lock(), task::current(), size)?;
+    let uid = credentials::of(task::current()).uid;
+    if quota::check(uid, Resource::KernelMemory, size).is_err() {
+        return Err(Error::UserQuota);
+    }
     let va = copies::place(table, size).ok_or(Error::MapFailed)?;
     let made = create_in(table, size, Some(va));
     if made.is_err() {

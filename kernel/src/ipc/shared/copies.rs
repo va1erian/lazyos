@@ -195,6 +195,18 @@ impl Copies {
         true
     }
 
+    /// Whether buffer `object` has a copy anywhere.
+    pub(super) fn has_copy_of(&self, object: u64) -> bool {
+        self.live.iter().any(|copy| copy.object == object)
+    }
+
+    /// Whether the mapping at `va` of `table` is a copy.
+    pub(super) fn is_copy_at(&self, table: u64, va: u64) -> bool {
+        self.live
+            .iter()
+            .any(|copy| copy.table == table && copy.va == va)
+    }
+
     /// `table` is going away: its spare ranges go with it (a space handle
     /// made later may name another memory).
     pub(super) fn forget_space(&mut self, table: u64) {

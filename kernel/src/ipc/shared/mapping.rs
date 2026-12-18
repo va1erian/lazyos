@@ -22,6 +22,12 @@ pub fn map(handle: u64) -> Result<u64, Error> {
         Ok(mapping) => return Ok(mapping.va),
         Err(size) => size,
     };
+    // Where frames cannot be mapped twice, a buffer is copies or frames,
+    // never both: a frame mapping beside copies would write the frames
+    // behind them (`copies`), and the next push would undo it.
+    if !mem::ALIASED_MAPPINGS && registry.copies.has_copy_of(object_id) {
+        return Err(Error::MapFailed);
+    }
     let Some(buffer) = find_mut(&mut registry, object_id) else {
         return Err(Error::NotFound);
     };
@@ -42,9 +48,17 @@ pub fn map(handle: u64) -> Result<u64, Error> {
 /// again.
 fn map_copy(table: AddressSpace, object_id: u64) -> Result<u64, Error> {
     let slot = task::current();
-    let size = match mappable(&mut REGISTRY.lock(), object_id, slot)? {
-        Ok(mapping) => return Ok(mapping.va),
-        Err(size) => size,
+    let size = {
+        let mut registry = REGISTRY.lock();
+        let size = match mappable(&mut registry, object_id, slot)? {
+            Ok(mapping) => return Ok(mapping.va),
+            Err(size) => size,
+        };
+        // Copies or frames, never both (see `map`).
+        if frames_mapped(&mut registry, object_id) {
+            return Err(Error::MapFailed);
+        }
+        size
     };
     let va = copies::place(table, size).ok_or(Error::MapFailed)?;
     let mut guard = REGISTRY.lock();
@@ -79,6 +93,23 @@ fn mappable(
         return Err(Error::ShareOnly);
     }
     Ok(Err(buffer.size))
+}
+
+/// Whether buffer `object_id` is mapped as frames anywhere (a mapping that
+/// is no copy).
+fn frames_mapped(registry: &mut Registry, object_id: u64) -> bool {
+    let Registry {
+        buffers, copies, ..
+    } = registry;
+    buffers
+        .iter()
+        .find(|buffer| buffer.object_id == object_id)
+        .is_some_and(|buffer| {
+            buffer
+                .mappings
+                .iter()
+                .any(|mapping| !copies.is_copy_at(mapping.table, mapping.va))
+        })
 }
 
 /// The registry's buffer `object_id`.

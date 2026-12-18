@@ -35,6 +35,11 @@ pub const CASES: &[(&str, Test)] = &[
         "wasm_shared_buffer_last_write_before_exit",
         last_write_before_exit,
     ),
+    ("wasm_shared_buffer_copies_or_frames", copies_or_frames),
+    (
+        "wasm_shared_buffer_self_grown_gets_no_copy",
+        self_grown_gets_no_copy,
+    ),
 ];
 
 /// The writer's word and the reader's answer.
@@ -226,6 +231,15 @@ fn call_cost() -> Result<(), String> {
         per(plain),
         per(copy)
     );
+    // A call that does not hand over touches no copy: holding one costs
+    // next to nothing (before the review a 64 KiB copy cost half again).
+    // Relative and generous, for a loaded host.
+    check!(
+        per(copy) <= per(plain) + per(plain) / 4 + 5_000,
+        "a call holding a 64 KiB copy costs {} ns, one holding none {} ns",
+        per(copy),
+        per(plain)
+    );
     Ok(())
 }
 
@@ -347,6 +361,77 @@ fn last_write_before_exit() -> Result<(), String> {
     check!(
         last == Some(LAST as u64),
         "the buffer holds {last:x?} where the exiter wrote last"
+    );
+    let after = held();
+    check!(
+        after == before,
+        "buffers, mappings, copies: {before:?} became {after:?}"
+    );
+    Ok(())
+}
+
+/// Where frames cannot be mapped twice, a buffer is copies or frames: a
+/// program may not copy a buffer the suite's task maps as frames, and the
+/// suite's task may not map one a program holds a copy of.
+fn copies_or_frames() -> Result<(), String> {
+    parent();
+    let before = held();
+    let mine = shared::create(4096).map_err(|e| String::from(e.message()))?;
+    let object = handles::get_for_task(task::current(), mine)
+        .map_err(|_| String::from("no entry for the suite's buffer"))?
+        .object_id;
+    let reader = crate::arch::irq::without(|| {
+        let reader = task::spawn_child("wasmshr", &modules::reader(0, MINE, ANSWER)[..])?;
+        shared::harness::give(object, reader).map_err(|e| String::from(e.message()))?;
+        Ok::<_, String>(reader)
+    })?;
+    let read = reap(reader, "reader")?;
+    shared::close(mine).map_err(|e| String::from(e.message()))?;
+    check!(
+        read == CALL_FAILED,
+        "the reader of a frame-mapped buffer ended with {read}, not {CALL_FAILED}"
+    );
+    // The writer waits 50 ticks for an answer no one gives, then ends.
+    let writer = task::spawn_child("wasmshw", &modules::writer(MINE, ANSWER, 50)[..])
+        .map_err(String::from)?;
+    let mut object = None;
+    let made = wait_for(2_000, || {
+        object = buffer_of(writer);
+        object.is_some()
+    });
+    check!(made, "the writer never made its buffer");
+    let object = object.ok_or("no buffer")?;
+    let kept =
+        shared::harness::give(object, task::current()).map_err(|e| String::from(e.message()))?;
+    let mapped = shared::map(kept);
+    shared::close(kept).map_err(|e| String::from(e.message()))?;
+    reap(writer, "writer")?;
+    task::reclaim_pending();
+    check!(
+        mapped.is_err(),
+        "the suite's task mapped frames of a buffer a program holds a copy of"
+    );
+    let after = held();
+    check!(
+        after == before,
+        "buffers, mappings, copies: {before:?} became {after:?}"
+    );
+    Ok(())
+}
+
+/// A program that grew its memory itself gets no copy: the host moves no
+/// break over bytes the program took (`aspace::grow`), so the create is
+/// refused rather than placed inside them.
+fn self_grown_gets_no_copy() -> Result<(), String> {
+    parent();
+    let before = held();
+    let child =
+        task::spawn_child("wasmshg", &modules::grown_then_create()[..]).map_err(String::from)?;
+    let status = reap(child, "grower")?;
+    task::reclaim_pending();
+    check!(
+        status == CALL_FAILED,
+        "the self-grown program ended with {status}, not {CALL_FAILED}"
     );
     let after = held();
     check!(

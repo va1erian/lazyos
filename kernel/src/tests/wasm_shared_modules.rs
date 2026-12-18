@@ -44,8 +44,11 @@ pub const NOT_ZEROED: u64 = 7;
 pub const LOST_WRITE: u64 = 8;
 pub const NEVER_REFUSED: u64 = 9;
 
-/// Where the parker's receive writes its result, inside its copy.
-pub const RESULT_IN_COPY: u64 = 0x100;
+/// Where the parker's receive writes its result, inside its copy: past
+/// its first 256 KiB, so in the second chunk of a sync (`copies/sync.rs`).
+pub const RESULT_IN_COPY: u64 = 0x4_0100;
+/// The parker's buffer: 512 KiB, two chunks.
+const PARKER_BYTES: i64 = 512 * 1024;
 /// A receive buffer outside the copy.
 const RECV_BUF: i32 = 0x4000;
 
@@ -201,7 +204,7 @@ pub fn caller(size: i64, calls: i64) -> Vec<u8> {
     body.module()
 }
 
-/// `_start` creates a 4 KiB buffer, writes `mine` in its first word and
+/// `_start` creates a 512 KiB buffer, writes `mine` in its first word and
 /// `sentinel` at [`RESULT_IN_COPY`], then receives on an endpoint of its
 /// own for `ticks` ticks (no one sends, so the call parks and times out),
 /// its result block at [`RESULT_IN_COPY`] of the copy. It then checks the
@@ -210,7 +213,7 @@ pub fn caller(size: i64, calls: i64) -> Vec<u8> {
 /// `exit(WRONG_BYTES)`), and returns.
 pub fn parker(mine: i64, sentinel: i64, answer: i64, ticks: i64) -> Vec<u8> {
     let mut body = Body::default();
-    create(&mut body, 4096);
+    create(&mut body, PARKER_BYTES);
     body.va().i64(mine).store(0);
     body.va().i64(sentinel).store(RESULT_IN_COPY);
     body.messenger(CREATE_PAIR, CALL_FAILED);
@@ -353,5 +356,14 @@ pub fn exiter(mine: i64, last: i64, ticks: i64) -> Vec<u8> {
         .op(&[0x54, 0x0d, 0x00, 0x0b]); // i64.lt_u, br_if 0, end
     body.va().i64(last).store(16);
     body.exit(0);
+    body.module()
+}
+
+/// `_start` grows its memory by a 64 KiB page itself (`memory.grow`), then
+/// creates a 4 KiB buffer (`exit(CALL_FAILED)` when refused) and returns.
+pub fn grown_then_create() -> Vec<u8> {
+    let mut body = Body::default();
+    body.i32(1).op(&[0x40, 0x00, 0x1a]); // memory.grow 1, drop
+    create(&mut body, 4096);
     body.module()
 }

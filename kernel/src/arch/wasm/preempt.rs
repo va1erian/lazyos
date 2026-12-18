@@ -224,6 +224,9 @@ pub extern "C" fn wasm_preempt() -> u64 {
         return wait_unless(|| USER.load(Ordering::SeqCst) == 0);
     }
     WAITING.store(false, Ordering::SeqCst);
+    // Calibrated: `arch::init` calibrates at boot, and the timer starts
+    // with the first program (`start_timer`), long after, so the
+    // uncalibrated answer (a period) never comes here.
     let wait = super::time::until_overdue(GRACE_NS);
     if wait > 0 {
         return wait;
