@@ -20,6 +20,7 @@ use Step::Load;
 pub const CASES: &[(&str, Test)] = &[
     ("wasm_wasi_paths_walk_the_tree", paths_walk_the_tree),
     ("wasm_wasi_readdir_resumes", readdir_resumes),
+    ("wasm_wasi_readdir_many_windows", readdir_many_windows),
     (
         "wasm_wasi_random_get_shares_the_cpu",
         random_get_shares_the_cpu,
@@ -187,6 +188,61 @@ fn listing() -> Vec<u8> {
 fn readdir_resumes() -> Result<(), String> {
     parent();
     with_tmp(|| passed("listing", run(&listing(), &ARGS, &ENV, b"/tmp\0")?))
+}
+
+/// Files in the large directory: `f000` to `f299`, 24-byte records each
+/// (7,248 stream bytes with `.` and `..`, past the suite kernel's 4 KiB
+/// window), and 28-byte WASI entries (8,451 bytes in all).
+const MANY: usize = 300;
+const MANY_BYTES: i32 = MANY as i32 * 28 + 25 + 26;
+
+/// `fd_readdir(4, BUF, len, 0)`, its `bufused` at `OUT + 4`.
+fn readdir_len(len: i32) -> Step {
+    let args = [
+        I32(4),
+        I32(BUF as i32),
+        I32(len),
+        I64(0),
+        I32(OUT as i32 + 4),
+    ];
+    call("fd_readdir", &args, e::SUCCESS)
+}
+
+/// The large directory `d` (made by the case) listed whole into 64 KiB,
+/// then into a buffer it fills.
+fn many() -> Vec<u8> {
+    let imports = ["path_open", "fd_readdir", "fd_close", "proc_exit"];
+    let read = rights::FD_READ as i64;
+    script(
+        &imports,
+        &[
+            open(3, P_D, i32::from(oflags::DIRECTORY), read, e::SUCCESS),
+            Load(OUT, 4),
+            readdir_len(65536),
+            Load(OUT + 4, MANY_BYTES),
+            readdir_len(5000),
+            Load(OUT + 4, 5000),
+            call("fd_close", &[I32(4)], e::SUCCESS),
+        ],
+    )
+}
+
+/// A listing longer than one look of the stream is written out a window
+/// at a time (the kernel never holds more than one window's entries, so
+/// a buffer of any size costs it no more): every entry arrives, and a
+/// buffer it fills is filled.
+fn readdir_many_windows() -> Result<(), String> {
+    use crate::fs::vfs::Id;
+    parent();
+    with_tmp(|| {
+        let fail = |error| format!("{error:?}");
+        crate::fs::abi_mkdir(Id::ROOT, "/tmp/d", 0o755).map_err(fail)?;
+        for n in 0..MANY {
+            let name = format!("/tmp/d/f{n:03}");
+            crate::fs::abi_create(Id::ROOT, &name, 0o644).map_err(fail)?;
+        }
+        passed("many", run(&many(), &ARGS, &ENV, b"/tmp\0")?)
+    })
 }
 
 /// The memory of the fill: 1024 pages (64 MiB), all but the first

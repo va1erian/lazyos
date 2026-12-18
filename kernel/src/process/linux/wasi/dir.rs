@@ -13,8 +13,11 @@ use wasiabi::layout::{dirent, DIRENT_BYTES as DIRENT};
 use wasiabi::{errno, filetype};
 
 /// Most stream bytes one look takes: a buffer larger than this (far past
-/// what a libc asks for; `readdir` uses 32 KiB at most) takes several.
-const WINDOW_MAX: usize = 1 << 20;
+/// what a libc asks for; `readdir` uses 32 KiB at most) takes several,
+/// each written out before the next, so the kernel holds one window's
+/// entries at a time whatever `len` the program gives. The suite's kernel
+/// looks a page at a time, so its listings take several looks.
+const WINDOW_MAX: usize = if cfg!(lazyos_tests) { 4096 } else { 1 << 20 };
 /// A `linux_dirent64` record: the header's length, where the name starts,
 /// the shortest record and the alignment.
 const NAME_AT: usize = 19;
@@ -69,25 +72,31 @@ fn entries(out: &mut Vec<u8>, window: &[u8], cookie: u64, len: usize) -> usize {
 pub(super) fn readdir(fd: u64, buf: u64, len: u64, cookie: u64, out: u64) -> Ret {
     cwd::dir_path_of_fd(fd).map_err(super::lerr)?;
     let len = usize::try_from(len).map_err(|_| errno::INVAL)?;
-    let mut bytes = Vec::new();
+    let mut written = 0;
     let mut at = cookie;
-    while bytes.len() < len {
+    while written < len {
+        let missing = len - written;
         // A WASI entry is at most a few bytes longer than its record (24
         // header bytes against 19 and padding), so twice what is missing
         // and a record more is always enough stream.
-        let want = (len - bytes.len())
+        let want = missing
             .saturating_mul(2)
             .saturating_add(DIRENT + 280)
             .min(WINDOW_MAX);
         let window = task::fd_peek_at(fd as usize, at, want).ok_or(errno::BADF)?;
-        let used = entries(&mut bytes, &window, at, len);
+        // This window's entries only (a few bytes more than the window):
+        // out to the program before the next look.
+        let mut bytes = Vec::new();
+        let used = entries(&mut bytes, &window, at, missing);
         if used == 0 {
             break;
         }
+        let take = bytes.len().min(missing);
+        let to = buf.checked_add(written as u64).ok_or(errno::FAULT)?;
+        put(to, &bytes[..take])?;
+        written += take;
         at = at.saturating_add(used as u64);
         crate::latency::window::poll_point();
     }
-    bytes.truncate(len);
-    put(buf, &bytes)?;
-    put_u32(out, bytes.len() as u32)
+    put_u32(out, written as u32)
 }
