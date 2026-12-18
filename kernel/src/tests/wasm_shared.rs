@@ -1,7 +1,7 @@
 //! Shared buffers between programs on WebAssembly (stage WA2c,
 //! docs/arch-abstraction-plan.md 5.3, decision 1): a program's memory is its
 //! own, so each mapper holds a copy of the buffer inside it, and the copies
-//! meet the buffer's frames at the gate (`ipc::shared::copies`). A writer
+//! meet the buffer's frames at their Worker's handoffs (`ipc::shared::copies`). A writer
 //! creates a buffer and writes a word; a reader given a handle maps it, finds
 //! the word and answers in the next; the writer sees the answer at its next
 //! call. A churn of creates and closes keeps its memory flat. The soak runs

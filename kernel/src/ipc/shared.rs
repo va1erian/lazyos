@@ -22,7 +22,7 @@
 //! that way, and the zero-copy test checks frame identity directly). Where a
 //! frame cannot be mapped twice (`mem::ALIASED_MAPPINGS` false: a
 //! WebAssembly program's memory is its own), a mapping is instead a copy in
-//! the mapper's memory, synced with the frames at the gate ([`copies`]).
+//! the mapper's memory, synced with the frames at its Worker's handoffs ([`copies`]).
 //!
 //! A driver's `dma_alloc(SHARE_ONLY)` buffer ([`create_from_frames`]) is
 //! mapped for its creator only: the kernel refuses [`map`] for any other task,
