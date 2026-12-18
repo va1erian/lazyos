@@ -63,6 +63,11 @@ export function programImports(memory, kernel, note, enter) {
   let owned = 0;
   // Whether the program's frames are on this Worker's stack (`_start` runs).
   let running = false;
+  // Whether this Worker holds the CPU for a call the program made: set once
+  // `enter` let it in, cleared when the kernel returns. A trap under the
+  // call (the probe's stack overflow, `probe.rs`) leaves it set, so the
+  // return from `_start` does not wait for a CPU it already holds.
+  let inCall = false;
   /** The program's memory bytes now, or null. */
   const bytes = () => (program ? program.exports.memory.buffer : null);
   /** Whether `[at, at + len)` is inside `buffer`. */
@@ -82,7 +87,10 @@ export function programImports(memory, kernel, note, enter) {
           lazyos: {
             syscall(nr, a1, a2, a3, a4, a5, a6) {
               enter();
-              return gate(nr, a1, a2, a3, a4, a5, a6);
+              inCall = true;
+              const result = gate(nr, a1, a2, a3, a4, a5, a6);
+              inCall = false;
+              return result;
             },
           },
         });
@@ -114,8 +122,9 @@ export function programImports(memory, kernel, note, enter) {
         running = false;
       }
       // Back into the kernel's frames, which only a Worker holding the CPU
-      // may run.
-      enter();
+      // may run (it still does if a call trapped under it).
+      if (!inCall) enter();
+      inCall = false;
       return ran;
     },
     drop_program() {
