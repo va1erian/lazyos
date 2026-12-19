@@ -90,6 +90,12 @@ def build(with_apps: bool = False) -> None:
     packages too when `with_apps` (`apps.py`, `packages.py`, stage WA4c)."""
     env = dict(os.environ)
     env.setdefault("CARGO_BUILD_JOBS", "6")
+    # The compositor's UI probe lines (`UI:RECT name=window:<title>`) are
+    # compiled in (`cfg(lazyos_ui_probe)`): the browser harness clicks the
+    # login screen by them (stage WA3b). Always on, so the boot's build and
+    # the page's are one; they print only on a volume whose marker and trace
+    # mask ask for them (`wasm-volume --display` under `LAZYOS_UI_PROBE=1`).
+    env["LAZYOS_UI_PROBE"] = "1"
     command = [
         "cargo", "build", "-p", "user", "--bins", "--target", TARGET,
         "-Zbuild-std=core,alloc", "--target-dir", str(TARGET_DIR),

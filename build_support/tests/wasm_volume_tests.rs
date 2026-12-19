@@ -1,9 +1,9 @@
 //! The WebAssembly kernel's boot volume (`../wasm_volume.rs`): the services
 //! profile needs only the WA2 boot's modules, the display profile (stage
-//! WA3, the page) the compositor's too and (WA4c) the core packages, and a
-//! missing module or package list is named.
+//! WA3, the page) the compositor's too, (WA4c) the core packages and (WA3b)
+//! the session programs, and a missing module or package list is named.
 
-use crate::wasm_volume::{write, Profile, DISPLAY_PROGRAMS, PROGRAMS};
+use crate::wasm_volume::{write, Profile, DISPLAY_PROGRAMS, PROGRAMS, SESSION_APPS};
 use std::path::{Path, PathBuf};
 
 /// A fresh directory for one test.
@@ -46,14 +46,23 @@ fn packages(dir: &Path) {
 fn the_display_profile_names_a_missing_display_module() {
     let dir = scratch("display-missing");
     let pkgs = dir.join("pkg");
+    let apps = dir.join("apps");
     std::fs::create_dir_all(&pkgs).unwrap();
+    std::fs::create_dir_all(&apps).unwrap();
+    let display = Profile::Display {
+        packages: &pkgs,
+        apps: &apps,
+    };
     modules(&dir, &PROGRAMS);
-    let error = write(&dir.join("volume.img"), &dir, Profile::Display(&pkgs)).unwrap_err();
+    let error = write(&dir.join("volume.img"), &dir, display).unwrap_err();
     assert!(error.contains("xuid.wasm is missing"), "{error}");
     modules(&dir, &DISPLAY_PROGRAMS);
-    let error = write(&dir.join("volume.img"), &dir, Profile::Display(&pkgs)).unwrap_err();
+    let error = write(&dir.join("volume.img"), &dir, display).unwrap_err();
+    assert!(error.contains("xui-greeter.wasm is missing"), "{error}");
+    modules(&apps, &SESSION_APPS);
+    let error = write(&dir.join("volume.img"), &dir, display).unwrap_err();
     assert!(error.contains("lists no packages"), "{error}");
     packages(&pkgs);
-    write(&dir.join("volume.img"), &dir, Profile::Display(&pkgs)).unwrap();
+    write(&dir.join("volume.img"), &dir, display).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
