@@ -1,0 +1,20 @@
+[package]
+name = "fdt"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A reader of flattened device trees for the aarch64 kernel's boot (docs/aarch64-port-plan.md AA1): untrusted bytes validated once, no_std, no alloc, host-tested"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "fdt"
+path = "src/lib.rs"
+
+[features]
+# Expose `fuzz::run` and `build::Builder`: the byte entry point the seeded
+# tests run (a cargo-fuzz target can call it too) and the test-tree writer.
+# Needs `std`.
+fuzz = []
+
+[dev-dependencies]
+fuzzkit = { path = "../fuzzkit" }
