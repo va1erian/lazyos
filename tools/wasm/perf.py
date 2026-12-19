@@ -75,6 +75,8 @@ def leb128(data: bytes, at: int) -> tuple[int, int]:
     """An unsigned LEB128 at `at`: its value and the offset after it."""
     value = shift = 0
     while True:
+        if at >= len(data):
+            raise ValueError("a size runs past the module's end")
         byte = data[at]
         at += 1
         value |= (byte & 0x7F) << shift
@@ -95,6 +97,8 @@ def without_custom(module: bytes) -> bytes:
         section = module[at]
         size, body = leb128(module, at + 1)
         at = body + size
+        if at > len(module):
+            raise ValueError("a section runs past the module's end")
         if section != 0:
             out += module[start:at]
     return bytes(out)

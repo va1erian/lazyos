@@ -49,7 +49,7 @@ class Script(unittest.TestCase):
         last_shot = max(i for i, step in enumerate(steps) if step.get("shot") in browser_judge.SHOTS)
         drag = next(i for i, step in enumerate(steps) if "drag" in step)
         self.assertGreater(drag, last_shot)
-        self.assertLessEqual(steps[drag]["frames"], 500)
+        self.assertGreaterEqual(steps[drag]["frames"] * steps[drag]["interval"], 10_000 + 1000)
         self.assertNotIn(perf_stats.DRAGGED_SHOT, browser_judge.SHOTS)
         self.assertEqual(steps[drag + 3], {"shot": perf_stats.DRAGGED_SHOT})
 
@@ -60,6 +60,10 @@ class Numbers(unittest.TestCase):
         got = perf_stats.spread(list(range(1, 101)))
         self.assertEqual((got["n"], got["p50"], got["p95"], got["max"]), (100, 50, 95, 100))
         self.assertEqual(perf_stats.spread([7])["p95"], 7)
+        # Nearest rank with an odd count: the median of 1..5 is 3, of 1..9 is 5.
+        self.assertEqual(perf_stats.spread([5, 1, 4, 2, 3])["p50"], 3)
+        self.assertEqual(perf_stats.spread(list(range(1, 10)))["p50"], 5)
+        self.assertEqual(perf_stats.spread(list(range(1, 31)))["p95"], 29)
 
     def test_intervals_only_inside_the_window(self) -> None:
         self.assertEqual(perf_stats.intervals([990, 1010, 1026, 1110], 1000, 1100), [16])
@@ -70,10 +74,12 @@ class Numbers(unittest.TestCase):
         self.assertEqual(got["repaints"], 100)
         self.assertAlmostEqual(got["compose_us_per_repaint"], 500)
         self.assertAlmostEqual(got["present_us_per_repaint"], 300)
-        # A line before a whole period passed (stale), or after the release.
+        # The first line's period began before the drag; a line after the
+        # release is not the drag's.
         early = [{"line": COMPOSE.format(3, 1, 1, 1, 1), "at": 12_000},
                  {"line": COMPOSE.format(3, 1, 1, 1, 1), "at": 17_000}]
         self.assertIsNone(perf_stats.compose_cost(early, 10_000, 6400))
+        self.assertIsNone(perf_stats.compose_cost(drag["lines"][:1], 10_000, 6400))
 
 
 class Drag(unittest.TestCase):
@@ -92,7 +98,7 @@ class Drag(unittest.TestCase):
 
 class Memory(unittest.TestCase):
     SAMPLE = {"name": "apps", "workers": {"alive": 40, "idle": 3, "peak": 41, "threads": 60},
-              "os": {"processes": 6, "resident": 300 << 20, "committed": 2 << 30,
+              "os": {"tree": 6, "processes": 6, "resident": 300 << 20, "committed": 2 << 30,
                      "largest": {"pid": 1, "name": "chrome", "resident": 250 << 20}}}
 
     def test_samples_in_mib(self) -> None:
@@ -114,7 +120,15 @@ class Memory(unittest.TestCase):
         found = perf_stats.problems(metrics)
         self.assertTrue(any("login" in problem for problem in found))
         self.assertTrue(any("desktop" in problem for problem in found))
-        self.assertEqual(perf_stats.problems({"drag": None, "memory": {}}), ["no drag was measured"])
+        self.assertIn("no drag was measured", perf_stats.problems({"drag": None, "memory": {}}))
+
+    def test_a_process_missed_or_a_draw_dropped_is_a_problem(self) -> None:
+        log = "\n".join([TITLE.format(208, 152), TITLE.format(168, 182)])
+        missed = {**self.SAMPLE, "os": {**self.SAMPLE["os"], "tree": 7}}
+        memory = perf_stats.memory_metrics([{**missed, "name": n} for n in ("login", "desktop", "apps", "dragged")])
+        found = perf_stats.problems({"drag": perf_stats.drag_metrics(a_drag(frames=9), log), "memory": memory})
+        self.assertTrue(any("kept 6 of the drag's 9 draws" in problem for problem in found))
+        self.assertEqual(sum("6 of the browser's 7 processes" in problem for problem in found), 4)
 
 
 class Strip(unittest.TestCase):
@@ -125,6 +139,10 @@ class Strip(unittest.TestCase):
         self.assertEqual(perf.without_custom(header + custom + typed + custom), header + typed)
         with self.assertRaises(ValueError):
             perf.without_custom(b"ELF")
+        # A section running past the end, a size cut short.
+        for cut in (header + bytes([1, 9, 1]), header + bytes([1, 0x80])):
+            with self.assertRaises(ValueError):
+                perf.without_custom(cut)
 
     def test_the_volumes_programs_come_from_its_source(self) -> None:
         names = perf.volume_programs()

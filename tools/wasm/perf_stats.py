@@ -10,6 +10,7 @@ the console, so `test_perf_stats.py` checks them without a browser.
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 from pathlib import Path
@@ -22,20 +23,19 @@ import browser_judge  # noqa: E402
 # bar, left of its centre (the buttons are on the right).
 DRAG_TITLE = "Settings"
 DRAG_OFFSET = (-200, 0)
-# 400 moves 16 ms apart: 6.4 s, past one 5 s period of `XUID:COMPOSE`
-# (`user/src/bin/xuid/meter.rs`), under the page's 512-sample rings.
+# 720 moves 16 ms apart: 11.5 s. `xuid` prints `XUID:COMPOSE` at its first
+# repaint 5 s or more after its last one (`user/src/bin/xuid/meter.rs`), so
+# a drag of over two periods holds two lines, the second of which covers a
+# period of drag repaints only, whatever repainted before the drag.
 DRAG = {
     "drag": {"target": f"title:{DRAG_TITLE}", "offset": list(DRAG_OFFSET)},
-    "frames": 400,
+    "frames": 720,
     "interval": 16,
     "amplitude": [160, 90],
     "period": 60,
     "seconds": 60,
 }
 DRAGGED_SHOT = "dragged.png"
-# How long the compositor's period is, and when after the drag began a
-# `XUID:COMPOSE` line covers drag repaints only.
-COMPOSE_PERIOD_MS = 5000
 
 RE_COMPOSE = re.compile(
     r"XUID:COMPOSE repaints=(\d+) kpx=(\d+) compose_us=(\d+) present_us=(\d+) .*worst_us=(\d+)"
@@ -63,13 +63,14 @@ def script() -> list:
 
 
 def spread(samples: list) -> dict | None:
-    """Count, median, 95th percentile and worst of `samples` (nearest rank)."""
+    """Count, median, 95th percentile and worst of `samples` (nearest rank:
+    the smallest sample with at least that share at or below it)."""
     if not samples:
         return None
     ordered = sorted(samples)
 
     def rank(share: float) -> float:
-        return ordered[min(len(ordered) - 1, max(0, int(round(share * len(ordered))) - 1))]
+        return ordered[min(len(ordered) - 1, max(0, math.ceil(share * len(ordered)) - 1))]
 
     return {"n": len(ordered), "p50": rank(0.5), "p95": rank(0.95), "max": ordered[-1]}
 
@@ -81,14 +82,15 @@ def intervals(drawn_at: list, since: float, until: float) -> list:
 
 
 def compose_cost(lines: list, started_at: int, sent_ms: int) -> dict | None:
-    """The compositor's cost per repaint over the drag, from the last
-    `XUID:COMPOSE` line printed at least one period after the drag began
-    and before it ended (so its period holds drag repaints only)."""
+    """The compositor's cost per repaint over the drag: from the last
+    `XUID:COMPOSE` line printed during it that is not the first (`lines`
+    are those since the drag began; the first line's period began before
+    the drag, every later one's began at a line within it)."""
     found = None
-    for entry in lines:
-        match = RE_COMPOSE.search(entry["line"])
-        if match and started_at + COMPOSE_PERIOD_MS <= entry["at"] <= started_at + sent_ms + 100:
-            found = [int(group) for group in match.groups()]
+    composes = [entry for entry in lines
+                if RE_COMPOSE.search(entry["line"]) and started_at <= entry["at"] <= started_at + sent_ms + 100]
+    for entry in composes[1:]:
+        found = [int(group) for group in RE_COMPOSE.search(entry["line"]).groups()]
     if found is None:
         return None
     repaints, kpx, compose_us, present_us, worst_us = found
@@ -127,6 +129,7 @@ def drag_metrics(drag: dict, log: str) -> dict:
         "sent_ms": drag.get("sentMs"),
         "late_ms": spread(drag.get("lateMs") or []),
         "frames": drag.get("frames"),
+        "frames_kept": len(drag.get("drawnAt") or []),
         "fps": drag.get("frames", 0) / seconds,
         "frame_ms": spread(frame_ms),
         "draw_ms": spread(drag.get("drawMs") or []),
@@ -150,6 +153,7 @@ def memory_metrics(samples: list) -> dict:
         largest = os_side.get("largest") or {}
         out[sample["name"]] = {
             "processes": os_side.get("processes"),
+            "tree": os_side.get("tree"),
             "resident_mib": os_side.get("resident", 0) / mib if "resident" in os_side else None,
             "committed_mib": os_side.get("committed", 0) / mib if "committed" in os_side else None,
             "largest_resident_mib": largest.get("resident", 0) / mib if largest else None,
@@ -179,7 +183,12 @@ def problems(metrics: dict) -> list[str]:
              for differ in [metrics.get("dragged_differ")] if differ not in (None, 0)]
     drag = metrics.get("drag")
     if drag is None:
-        return ["no drag was measured"]
+        found.append("no drag was measured")
+        drag = {"moved": True, "frame_ms": True, "compose": True, "frames": 0, "frames_kept": 0}
+    if drag["frames_kept"] < drag["frames"]:
+        found.append(f"the page kept {drag['frames_kept']} of the drag's {drag['frames']} draws")
+    if drag["compose"] is None:
+        found.append("no XUID:COMPOSE period of drag repaints only")
     if not drag["moved"]:
         found.append(f"the window did not end where the pointer did: {drag['window_before']}"
                      f" -> {drag['window_after']}")
@@ -189,4 +198,7 @@ def problems(metrics: dict) -> list[str]:
         sample = metrics["memory"].get(name)
         if sample is None or sample["resident_mib"] is None:
             found.append(f"no memory sample {name}: {sample and sample.get('error')}")
+        elif sample["tree"] != sample["processes"]:
+            found.append(f"memory sample {name} counted {sample['processes']} of the browser's"
+                         f" {sample['tree']} processes")
     return found

@@ -68,11 +68,12 @@ export class Screen {
     // What the harness reads (`window.lazyos.screen`): frames drawn, rows
     // copied, each draw's cost (its copies and `putImageData`s), and the
     // time from the kernel's wake to the end of the draw it caused (the
-    // wait for the animation frame included), and when each draw ended
-    // (`performance.now()`, the page's frame times, WA5): the last 512 of each.
-    this.stats = { frames: 0, rows: 0, drawMs: [], wakeMs: [], drawnAt: [] };
+    // wait for the animation frame included): the last 512 of each.
+    this.stats = { frames: 0, rows: 0, drawMs: [], wakeMs: [] };
     this.wokeAt = null;
-    // Called with the time each draw ended (`page.mjs` times input with it).
+    // Called with the time each draw ended, its cost and its wake-to-draw
+    // time (null without a wake): `page.mjs` times input with it, and a
+    // measuring window keeps every draw (`perf.mjs`, WA5).
     this.onDrawn = () => {};
     this.waiters = [];
     // The whole screen once: what the kernel drew before the page looked.
@@ -112,11 +113,11 @@ export class Screen {
     }
     const ended = performance.now();
     this.stats.frames += 1;
+    const wake = this.wokeAt === null ? null : ended - this.wokeAt;
     keep(this.stats.drawMs, ended - started);
-    keep(this.stats.drawnAt, ended);
-    if (this.wokeAt !== null) keep(this.stats.wakeMs, ended - this.wokeAt);
+    if (wake !== null) keep(this.stats.wakeMs, wake);
     this.wokeAt = null;
-    this.onDrawn(ended);
+    this.onDrawn(ended, ended - started, wake);
     const waiters = this.waiters.splice(0);
     for (const resolve of waiters) resolve();
   }

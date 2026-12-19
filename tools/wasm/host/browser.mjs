@@ -266,7 +266,7 @@ async function drive(browser, url) {
     }
     if (step.memory !== undefined) {
       const workers = await evaluate("window.lazyos.workers()");
-      const os = memorySample(browser.pid, browser.profile);
+      const os = await memorySample(browser.pid, browser.profile);
       report.memory.push({ name: step.memory, at: Date.now() - opened, workers, os });
     }
     if (step.move !== undefined) await page.move(step.move);

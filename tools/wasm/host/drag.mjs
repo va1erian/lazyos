@@ -25,12 +25,12 @@ export function path(from, frames, amplitude, period) {
   return points;
 }
 
-/** Checks a drag step's numbers: the page's rings keep 512 samples. */
+/** Checks a drag step's numbers. */
 export function check(step) {
   const { frames, interval, amplitude, period } = step;
   const whole = (n, low, high) => Number.isInteger(n) && n >= low && n <= high;
-  if (!whole(frames, 2, 500) || !whole(interval, 1, 1000) || !whole(period, 2, 10_000)) {
-    throw new Error(`drag: frames 2..500, interval 1..1000 ms, period 2.. moves: ${JSON.stringify(step)}`);
+  if (!whole(frames, 2, 5000) || !whole(interval, 1, 1000) || !whole(period, 2, 10_000)) {
+    throw new Error(`drag: frames 2..5000, interval 1..1000 ms, period 2.. moves: ${JSON.stringify(step)}`);
   }
   if (!(Array.isArray(amplitude) && amplitude.length === 2 && amplitude.every((n) => whole(n, 0, 2000)))) {
     throw new Error(`drag: amplitude is [dx, dy] pixels: ${JSON.stringify(step)}`);
@@ -51,15 +51,21 @@ export async function drag(page, evaluate, from, step) {
   // How late each move left against its schedule (the driver's own lag).
   const lateMs = [];
   const started = Date.now();
-  for (let i = 0; i < points.length; i++) {
-    const due = started + (i + 1) * step.interval;
-    const wait = due - Date.now();
-    if (wait > 0) await sleep(wait);
-    lateMs.push(Math.max(0, Date.now() - due));
-    await page.drag(points[i]);
+  // The button comes up where the pointer is, whatever stopped the moves.
+  let at = from;
+  try {
+    for (let i = 0; i < points.length; i++) {
+      const due = started + (i + 1) * step.interval;
+      const wait = due - Date.now();
+      if (wait > 0) await sleep(wait);
+      lateMs.push(Math.max(0, Date.now() - due));
+      await page.drag(points[i]);
+      at = points[i];
+    }
+  } finally {
+    await page.up(at);
   }
   const end = points[points.length - 1];
-  await page.up(end);
   const sentMs = Date.now() - started;
   await evaluate("window.lazyos.settled()");
   const samples = await evaluate("window.lazyos.perf.end()");

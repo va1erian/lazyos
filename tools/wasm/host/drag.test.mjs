@@ -22,7 +22,7 @@ test("a step's numbers are checked", () => {
   check(STEP);
   for (const bad of [
     { ...STEP, frames: 1 },
-    { ...STEP, frames: 501 },
+    { ...STEP, frames: 5001 },
     { ...STEP, interval: 0 },
     { ...STEP, period: 1.5 },
     { ...STEP, amplitude: [1] },
@@ -55,6 +55,22 @@ test("a drag presses, moves with the button held, releases, and returns the page
   // The window opens after the screen settled and closes after the release.
   assert.ok(asked.indexOf("window.lazyos.perf.begin()") > asked.indexOf("window.lazyos.settled()"));
   assert.equal(asked.at(-1), "window.lazyos.perf.end()");
+});
+
+test("a move that fails still lets the button go", async () => {
+  const sent = [];
+  const page = {
+    move: async () => {},
+    down: async () => {},
+    drag: async (at) => {
+      if (sent.length === 0) sent.push(["drag", at]);
+      else throw new Error("gone");
+    },
+    up: async (at) => sent.push(["up", at]),
+  };
+  await assert.rejects(drag(page, async () => null, [500, 200], STEP), /gone/);
+  assert.deepEqual(sent.map(([kind]) => kind), ["drag", "up"]);
+  assert.deepEqual(sent[1][1], sent[0][1]);
 });
 
 test("a bad step sends nothing", async () => {

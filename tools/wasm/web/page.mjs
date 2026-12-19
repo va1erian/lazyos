@@ -64,11 +64,13 @@ function onNews(memory, news) {
   if (news.kind === "screen") {
     lazyos.screen = new Screen(canvas, memory, news);
     let measured = 0;
-    lazyos.screen.onDrawn = (ended) => {
+    lazyos.screen.onDrawn = (ended, cost, wake) => {
+      lazyos.perf.drawn(ended, cost, wake);
       const sent = lazyos.input ? lazyos.input.stats.lastSentMs : 0;
       if (sent > measured) {
         measured = sent;
         keep(lazyos.inputToPixelMs, ended - sent);
+        lazyos.perf.answered(ended - sent);
       }
     };
   } else if (news.kind === "input") {
