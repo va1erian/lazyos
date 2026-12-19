@@ -5,17 +5,25 @@ from the driver, and the kernel's), the driver's JSON report and the
 screenshots, and returns the problems. Pure functions over text, a dict and
 decoded pixels, so `test_browser_judge.py` checks it without a browser.
 
-What a pass means: the compositor came up with its demo clients; the
-pointer the page sent reached `inputd` at the pixel the page named, with
-the button press and release; the keys typed reached it as text; the
-canvas equals the kernel's framebuffer pixel for pixel; the screenshots
-show a desktop (`pngstats`) and the click changed the window clicked; and
-nothing panicked, trapped or was dropped. Since WA4c the page's apps are
-packages: `pkgd` installs the wasm32 core packages, `init` starts the
-launcher once it has, and the launcher asks `init` to launch each, so each
-app comes up through `init.Launch` (its label stamped, its preopens derived
-from its manifest), reports `UP` and its memory, and draws; no label
-refusal, no preopen missing.
+What a pass means since WA3b: the page boots to the login screen, as a
+desktop image does (`logind` has `init` start the greeter as `_greeter`);
+the script types a name and a wrong password, which `logind` refuses
+(`bad-secret`) and the greeter says so, then the right one, which opens a
+session: `init` launches LazyShell into it as `user`, stops the greeter,
+and the shell comes up with its taskbar and Start menu. Every core package
+(`pkgd` installs the wasm32 ones) is then launched from that menu, as a
+person would, through `init.Launch` with its label and the preopens its
+manifest gives, and reports `UP` and its memory. The pointer the page sent
+reached `inputd` at the pixel named, with the button pressed and released,
+and the name typed reached it as text; the canvas equals the kernel's
+framebuffer at every shot; the shots pass `pngstats` and show the greeter
+give way to the desktop and the apps draw; nothing panicked, trapped, was
+dropped or refused by a label.
+
+The elements are found by name (`host/pointer.mjs`, the guest's `UI:`
+lines, as the QEMU sessions click them): the login window's centre plus
+the offsets of `tools/screenshot/examples/login_logout.json`, the start
+button and the menu rows.
 """
 
 from __future__ import annotations
@@ -28,64 +36,97 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from judge import STOPS  # noqa: E402
 
-# The script the harness runs, and what the judge expects of it: the
-# compositor and both demo windows up, every core package launched and up
-# (their windows cover the demo's), a click on the second demo window's
-# title bar at `RAISE` to raise it, a move to `POINT`, a click there (in its
-# checkerboard) and `TYPED` typed into it. `inputd` only takes the pointer
-# once the launcher runs, so the demo is clicked last.
-RAISE = (600, 58)
-POINT = (600, 200)
-TYPED = "ab"
-# The wasm32 core packages (`tools/wasm/packages.py`), each app's trace
-# channel and how many preopens its manifest gives it: the install
-# directory, and `/docs` for Docs, `/proc` for Settings.
+LOGIN = "Log in"
+# Inside the login window (its content's centre plus these), as on the PC.
+NAME_FIELD = (27, -63)
+PASSWORD_FIELD = (27, -25)
+LOGIN_BUTTON = (-43, 13)
+USER, WRONG, SECRET = "user", "wrong", "lazy"
+# The wasm32 core packages (`tools/wasm/packages.py`): each app's system
+# name, its Start-menu category and row, its trace channel and how many
+# preopens its manifest gives it (the install directory, and `/docs` for
+# Docs, `/proc` for Settings).
 APPS = (
-    ("os.lazy.calc", "CALC", 1),
-    ("os.lazy.docs", "DOCS", 2),
-    ("os.lazy.paint", "PAINT", 1),
-    ("os.lazy.pictures", "LRPLAY", 1),
-    ("os.lazy.settings", "SETTINGS", 2),
+    ("os.lazy.calc", "Accessories", "Calculator", "CALC", 1),
+    ("os.lazy.docs", "Office", "Docs", "DOCS", 2),
+    ("os.lazy.paint", "Graphics", "Paint", "PAINT", 1),
+    ("os.lazy.pictures", "Graphics", "Picture Viewer", "LRPLAY", 1),
+    ("os.lazy.settings", "System", "Settings", "SETTINGS", 2),
 )
-LAUNCHED = f"MSGCTL:LAUNCH:CORE:DONE launched={len(APPS)} failed=0"
+# LazyShell's preopens (`init/apps.rs`, `SHELL_DIRS`): the home, `/apps`,
+# `/system/share` and `/system/etc`.
+SHELL_PREOPENS = 4
+# The login's lines, refused before accepted.
+REFUSED = [f"LOGIN:DENIED:PASS user={USER} reason=bad-secret",
+           f"GREETER:LOGIN:FAIL user={USER} errno=13"]
+ACCEPTED = [f"GREETER:LOGIN:PASS user={USER} session=1",
+            f"LOGIN:OK:PASS user={USER} uid=1000 session=1"]
 # With the apps up no one colour (the desktop's) fills this much of the
-# screen; two demo windows alone leave it at about 80%.
+# screen.
 APPS_COMMON_MAX = 0.6
+
+
+def at(offset: tuple) -> dict:
+    """The login window's point `offset` from its centre."""
+    return {"window": LOGIN, "offset": list(offset)}
+
+
+def typed(text: str) -> list:
+    """Keys, then a pause: a click sent at once can reach the guest before
+    the last key (the page's keys and its pointer are two DOM streams)."""
+    return [{"type": text}, {"wait": 800}]
+
+
+def launch(category: str, row: str, package: str, channel: str) -> list:
+    """Open the Start menu, the category, and click the app's row."""
+    return [
+        {"click_at": {"target": "taskbar:start"}, "until": "SHELL:MENU:OPEN", "seconds": 60,
+         "retries": 2},
+        {"click_at": {"menu": category}, "until": f"SHELL:SUBMENU:OPEN category={category.lower()}",
+         "seconds": 60, "retries": 2},
+        {"click_at": {"menu": row}, "until": f"INIT:LAUNCH:PASS app={package}", "seconds": 60,
+         "retries": 1},
+        {"wait_for": f"{channel}:UP:PASS", "seconds": 240},
+        {"wait": 500},
+    ]
+
+
 SCRIPT = [
-    {"wait_for": "XDEMO:UP:PASS", "seconds": 400},
-    # The launches: the driver marks when each line was first seen
-    # (`summary`), whenever that was.
-    {"wait_for": "INIT:WASI:LAUNCHER:PASS", "seconds": 240},
-    {"wait_for": "MSGCTL:LAUNCH:CORE:DONE", "seconds": 240},
-    *({"wait_for": f"{channel}:UP:PASS", "seconds": 240} for _, channel, _ in APPS),
+    {"wait_for": "GREETER:UP:PASS", "seconds": 400},
     {"wait_for": "XUID:POINTER:INPUTD", "seconds": 120},
-    {"wait": 3000},
-    {"compare": "app"},
-    {"shot": "app.png"},
-    {"click": list(RAISE)},
-    {"wait_for": f"INPUTD:POINTER x={RAISE[0]} y={RAISE[1]} buttons=0x1", "seconds": 30},
+    {"wait": 1500},
+    {"compare": "login"},
+    {"shot": "login.png"},
+    {"click_at": at(NAME_FIELD)},
+    *typed(USER),
+    {"click_at": at(PASSWORD_FIELD)},
+    *typed(WRONG),
+    {"click_at": at(LOGIN_BUTTON), "until": "GREETER:LOGIN:FAIL", "seconds": 120},
     {"wait": 1000},
+    {"compare": "refused"},
+    {"shot": "refused.png"},
+    {"click_at": at(PASSWORD_FIELD)},
+    *typed(SECRET),
+    {"click_at": at(LOGIN_BUTTON), "until": "GREETER:LOGIN:PASS", "seconds": 120},
+    {"wait_for": "SHELL:UP:PASS", "seconds": 240},
+    {"wait_for": "SHELL:DESKTOP:PASS", "seconds": 120},
+    {"wait": 2000},
     {"compare": "desktop"},
     {"shot": "desktop.png"},
-    {"move": list(POINT)},
-    {"wait_for": f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0", "seconds": 30},
-    {"click": list(POINT)},
-    {"wait_for": f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1", "seconds": 30},
-    {"type": TYPED},
-    {"wait_for": f"INPUTD:TEXT u+{ord(TYPED[-1]):x}", "seconds": 30},
-    {"wait": 500},
-    {"compare": "input"},
-    {"shot": "input.png"},
+    *(step for package, category, row, channel, _ in APPS
+      for step in launch(category, row, package, channel)),
+    {"wait": 2000},
+    {"compare": "apps"},
+    {"shot": "apps.png"},
 ]
-SHOTS = ("desktop.png", "input.png", "app.png")
-COMPARES = ("desktop", "input", "app")
-
-# The second demo window's checkerboard (screen pixels, below its status
-# band): the click moves its palette on a step, so most of it changes.
-CLICKED = (436, 120, 786, 285)
-CLICKED_CHANGE = 0.5
+SHOTS = ("login.png", "refused.png", "desktop.png", "apps.png")
+COMPARES = ("login", "refused", "desktop", "apps")
 
 WIDTH, HEIGHT = 1024, 768
+# LazyShell's taskbar: the bottom rows of the screen.
+TASKBAR = (0, HEIGHT - 28, WIDTH, HEIGHT)
+# What a shot's region must change by to count as drawn anew.
+CHANGED_MIN = 0.5
 
 # The boot judge's stops (a panic, a program that trapped or did not
 # start, a refused map), and the page's and the driver's own: a run that
@@ -100,30 +141,45 @@ RE_FATAL = [
     re.compile(r"WASM:BROWSER:(FAIL|TIMEOUT)"),
     # A call a package's label refused (its manifest is short), a launch
     # whose preopens could not be derived or named a missing path, a
-    # launch the launcher saw fail, a provisioning pass that failed one.
+    # provisioning pass that failed one.
     re.compile(r"LABEL:DENY"),
     re.compile(r"INIT:LAUNCH:PREOPENS:FAIL"),
     re.compile(r"INIT:LAUNCH:PREOPEN:MISSING"),
-    re.compile(r"MSGCTL:LAUNCH:CORE:FAIL"),
     re.compile(r"PKGD:PROVISION:DONE .*failed=[1-9]"),
+    # A session that could not start, an automatic login (the page has
+    # none), a login screen or shell that failed a step.
+    re.compile(r"LOGIN:DENIED:PASS .*reason=(spawn-failed|no-accounts|slowed)"),
+    re.compile(r"LOGIN:(GRAPHICAL|AUTOLOGIN|LOGOUT):FAIL"),
+    re.compile(r"LOGIN:AUTOLOGIN"),
+    re.compile(r"GREETER:(BUILD|SETUP)"),
+    re.compile(r"SHELL:(?:[A-Z]+:)*FAIL\b"),
 ]
 RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
 RE_MEMORY = re.compile(r"\b([A-Z]+):WASM:MEM pages=(\d+) bytes=(\d+)")
+RE_WINDOW = re.compile(r"UI:RECT x=(-?\d+) y=(-?\d+) w=(\d+) h=(\d+) name=window:(.*)$")
 
-PRESSED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1"
-RELEASED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0"
 REQUIRED = [
     "XUID:UP:PASS",
-    "XDEMO:UP:PASS",
     "INPUTD:READY",
     "XUID:POINTER:INPUTD",
-    RELEASED,
-    PRESSED,
+    "PKGD:PROVISION:DONE",
+    "LOGIN:GREETER:PASS",
+    "INIT:LAUNCH:PASS app=greeter",
+    "GREETER:UP:PASS",
+    *REFUSED,
+    *ACCEPTED,
+    f"LOGIN:GRAPHICAL:PASS user={USER} session=1 app=lazyshell",
+    f"INIT:LAUNCH:PREOPENS app=lazyshell n={SHELL_PREOPENS}",
+    "INIT:LAUNCH:PASS app=lazyshell",
+    "INIT:STOP:PASS app=greeter",
+    "SHELL:UP:PASS",
+    "SHELL:DESKTOP:PASS",
+    "SHELL:MENU:OPEN",
+    *(f"INPUTD:TEXT u+{ord(char):x}" for char in USER),
 ]
-REQUIRED += [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED]
-REQUIRED += ["PKGD:PROVISION:DONE", "INIT:WASI:LAUNCHER:PASS", LAUNCHED]
-for _package, _channel, _preopens in APPS:
+for _package, _category, _row, _channel, _preopens in APPS:
     REQUIRED += [
+        f"SHELL:SUBMENU:OPEN category={_category.lower()}",
         f"INIT:LAUNCH:PREOPENS app={_package} n={_preopens}",
         f"INIT:LAUNCH:PASS app={_package}",
         f"PKGD:LAUNCH:LABEL app:{_package}",
@@ -151,11 +207,8 @@ def judge_log(text: str) -> list[str]:
     for wanted in REQUIRED:
         if not seen(wanted, lines):
             problems.append(f"missing line: {wanted}")
-    # The move leaves a released line before the click: the release must
-    # come after the press.
-    pressed = [at for at, line in enumerate(lines) if PRESSED in line]
-    if pressed and not any(RELEASED in line for line in lines[pressed[0] + 1:]):
-        problems.append("the button was pressed and never released")
+    problems += judge_pointer(lines)
+    problems += judge_order(lines)
     compared = {}
     for line in lines:
         found = RE_COMPARE.match(line)
@@ -167,6 +220,51 @@ def judge_log(text: str) -> list[str]:
         elif compared[name] != 0:
             problems.append(f"canvas differs from the framebuffer at {name}: {compared[name]} pixels")
     return problems
+
+
+def window_rect(lines: list[str], title: str) -> tuple | None:
+    """The newest screen rectangle (x0, y0, x1, y1) `xuid` gave the
+    window titled `title` (`UI:RECT name=window:<title>`)."""
+    found = None
+    for line in lines:
+        match = RE_WINDOW.search(line)
+        if match and match.group(5).strip() == title:
+            x, y, w, h = (int(n) for n in match.groups()[:4])
+            found = (x, y, x + w, y + h)
+    return found
+
+
+def judge_pointer(lines: list[str]) -> list[str]:
+    """The click on the name field reached `inputd` at the pixel the page
+    named (the login window's centre plus the offset), pressed and then
+    released."""
+    rect = window_rect(lines, LOGIN)
+    if rect is None:
+        return [f"no UI:RECT for the window {LOGIN!r}"]
+    x = (rect[0] + rect[2]) // 2 + NAME_FIELD[0]
+    y = (rect[1] + rect[3]) // 2 + NAME_FIELD[1]
+    pressed = f"INPUTD:POINTER x={x} y={y} buttons=0x1"
+    released = f"INPUTD:POINTER x={x} y={y} buttons=0x0"
+    first = next((at for at, line in enumerate(lines) if pressed in line), None)
+    if first is None:
+        return [f"missing line: {pressed}"]
+    if not any(released in line for line in lines[first + 1:]):
+        return ["the button was pressed and never released"]
+    return []
+
+
+def judge_order(lines: list[str]) -> list[str]:
+    """The wrong password was refused before the right one was taken."""
+    def first(wanted: str) -> int | None:
+        return next((at for at, line in enumerate(lines) if wanted in line), None)
+
+    refused = [first(line) for line in REFUSED]
+    accepted = [first(line) for line in ACCEPTED]
+    if None in refused or None in accepted:
+        return []  # a missing line is said as such
+    if max(refused) > min(accepted):
+        return ["the login was accepted before the wrong password was refused"]
+    return []
 
 
 def judge_report(report: dict) -> list[str]:
@@ -223,19 +321,26 @@ def most_common_share(image: tuple) -> float:
     return max(counts.values()) / (width * height)
 
 
-def judge_pixels(before: tuple, after: tuple, app: tuple) -> list[str]:
-    """Problems in the three screenshots (decoded): a size that is not the
-    screen's, a click that left the window it landed on as it was, or apps
-    that left the screen mostly desktop."""
-    for image in (before, after, app):
+def judge_pixels(login: tuple, refused: tuple, desktop: tuple, apps: tuple,
+                 window: tuple | None) -> list[str]:
+    """Problems in the four screenshots (decoded): a size that is not the
+    screen's, a login window (`window`, x0, y0, x1, y1) that did not show
+    the refusal or give way to the desktop, a desktop with no taskbar, or
+    apps that left the screen mostly desktop."""
+    for image in (login, refused, desktop, apps):
         if image[:2] != (WIDTH, HEIGHT):
             return [f"a screenshot is {image[0]}x{image[1]}, not {WIDTH}x{HEIGHT}"]
+    if window is None:
+        return [f"no UI:RECT for the window {LOGIN!r}"]
     problems = []
-    share = changed(before, after, CLICKED)
-    if share < CLICKED_CHANGE:
-        problems.append(f"the click changed {share:.0%} of the clicked window,"
-                        f" under {CLICKED_CHANGE:.0%}")
-    common = most_common_share(app)
+    # The typed name and the refusal's message: a few rows of the window.
+    if changed(login, refused, window) == 0:
+        problems.append("the login window did not change with the refusal")
+    for what, box in (("the login window", window), ("the taskbar", TASKBAR)):
+        share = changed(login, desktop, box)
+        if share < CHANGED_MIN:
+            problems.append(f"the desktop changed {share:.0%} of {what}, under {CHANGED_MIN:.0%}")
+    common = most_common_share(apps)
     if common > APPS_COMMON_MAX:
         problems.append(f"one colour fills {common:.0%} of the screen with the apps up,"
                         f" over {APPS_COMMON_MAX:.0%}")
@@ -253,9 +358,40 @@ def app_memory(text: str) -> dict:
     return found
 
 
+def clicked_at(report: dict, until: str) -> int | None:
+    """When the driver began the click that waited for `until` (ms from
+    the page's opening)."""
+    return next((step.get("at") for step in report.get("steps") or []
+                 if (step.get("step") or {}).get("until") == until), None)
+
+
+def timings(report: dict) -> dict:
+    """The session's times (ms), as the driver saw the lines: the page's
+    opening to the login screen, the right password's click to the
+    accepted login and to the desktop, and each app's menu click to its
+    `UP`."""
+    marks = report.get("marks") or {}
+
+    def span(start, end) -> int | str:
+        return end - start if start is not None and end is not None else "n/a"
+
+    login = clicked_at(report, "GREETER:LOGIN:PASS")
+    return {
+        "open_to_login_screen_ms": span(0, marks.get("GREETER:UP:PASS")),
+        "login_click_to_accepted_ms": span(login, marks.get("GREETER:LOGIN:PASS")),
+        "login_click_to_desktop_ms": span(login, marks.get("SHELL:UP:PASS")),
+        "menu_click_to_up_ms": {
+            channel: span(clicked_at(report, f"INIT:LAUNCH:PASS app={package}"),
+                          marks.get(f"{channel}:UP:PASS"))
+            for package, _, _, channel, _ in APPS
+        },
+    }
+
+
 def summary(report: dict) -> dict:
-    """The page's numbers, for the record: the browser, draw cost and wake-to-canvas
-    (median and worst, ms), input to the next draw, frames and rows."""
+    """The page's numbers, for the record: the browser, the session's
+    times, draw cost and wake-to-canvas (median and worst, ms), input to
+    the next draw, frames and rows."""
     page = report.get("page") or {}
     screen = page.get("screen") or {}
 
@@ -265,15 +401,9 @@ def summary(report: dict) -> dict:
         ordered = sorted(samples)
         return f"median {ordered[len(ordered) // 2]:.2f} max {ordered[-1]:.2f} (n={len(ordered)})"
 
-    marks = report.get("marks") or {}
-    started = marks.get("INIT:WASI:LAUNCHER:PASS")
-    ups = {channel: marks.get(f"{channel}:UP:PASS") for _, channel, _ in APPS}
     return {
         "browser": report.get("browser", "unknown"),
-        "launcher_to_up_ms": {
-            channel: up - started if started is not None and up is not None else "n/a"
-            for channel, up in ups.items()
-        },
+        **timings(report),
         "frames": screen.get("frames", 0),
         "rows": screen.get("rows", 0),
         "draw_ms": spread(screen.get("drawMs", [])),

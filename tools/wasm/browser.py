@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Boot the WebAssembly kernel's desktop in a headless browser (stage WA3).
 
-The verification of stage WA3a (docs/arch-abstraction-plan.md): the kernel
-built for `wasm32-unknown-unknown` with the compositor
-(`LAZYOS_SERVICES=1 LAZYOS_XUID=1`), from a boot volume that adds `xuid`,
-`xdemo` and `inputd` to the WA2 services (`wasm-volume --display`), runs
-in a page (`tools/wasm/web/`) that Chrome, Edge or Firefox opens headless
+The verification of stages WA3a and WA3b (docs/arch-abstraction-plan.md):
+the kernel built for `wasm32-unknown-unknown` as a desktop's
+(`LAZYOS_DESKTOP=1`: the services and the compositor, no demo clients),
+from a boot volume that adds `xuid`, `inputd`, `pkgd`, `mimed` and
+`logind`, the login screen and LazyShell built for WASI, and the core
+packages to the WA2 services (`wasm-volume --display`), runs in a page
+(`tools/wasm/web/`) that Chrome, Edge or Firefox opens headless
 (`tools/wasm/host/browser.mjs`: the DevTools protocol, `cdp.mjs`, or
-WebDriver BiDi for Firefox, `bidi.mjs`). The compositor
-draws to the framebuffer, the page copies its damage to a canvas, and the
-script moves the pointer, clicks a demo window and types into it through
-the browser's own input events. The judge (`browser_judge.py`) then reads
-the console, the driver's report and the screenshots (`pngstats.py`):
-the input reached `inputd`, the canvas equals the framebuffer, and the
-click changed the window it landed on.
+WebDriver BiDi for Firefox, `bidi.mjs`). The compositor draws to the
+framebuffer, the page copies its damage to a canvas, and the script logs
+in through the browser's own input events (a wrong password, then the
+right one) and launches every core app from LazyShell's Start menu,
+clicking by the names the guest prints (`UI:RECT`). The judge
+(`browser_judge.py`) then reads the console, the driver's report and the
+screenshots (`pngstats.py`).
 
 Usage
 -----
@@ -41,6 +43,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "wasm"))
 sys.path.insert(0, str(ROOT / "tools" / "screenshot"))
 
+import apps  # noqa: E402
 import browser_judge  # noqa: E402
 import pngstats  # noqa: E402
 import packages  # noqa: E402
@@ -56,8 +59,9 @@ DRIVER = ROOT / "tools" / "wasm" / "host" / "browser.mjs"
 def build_kernel() -> None:
     """The compositor's kernel for wasm32, in a target dir of its own."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("LAZYOS_")}
-    env["LAZYOS_SERVICES"] = "1"
-    env["LAZYOS_XUID"] = "1"
+    # A desktop's kernel (stage WA3b): the services and the compositor, and
+    # no demo clients, the login screen being the first window.
+    env["LAZYOS_DESKTOP"] = "1"
     env.setdefault("CARGO_BUILD_JOBS", "6")
     env["CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"] = WASM_RUSTFLAGS
     command = [
@@ -75,10 +79,13 @@ def build_volume() -> None:
     on (stage WA4c)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("LAZYOS_")}
     env["LAZYOS_LABEL_TRACE"] = "1"
+    # Where the windows, the start button and the menu rows are (stage
+    # WA3b): the steps click them by name.
+    env["LAZYOS_UI_PROBE"] = "1"
     env.setdefault("CARGO_BUILD_JOBS", "6")
     command = [
         "cargo", "run", "--quiet", "-p", "build-support-tests", "--bin", "wasm-volume", "--",
-        str(VOLUME), str(programs.OUT), "--display", str(packages.OUT),
+        str(VOLUME), str(programs.OUT), "--display", str(packages.OUT), str(apps.RELEASE),
     ]
     print("writing:", " ".join(command), flush=True)
     TARGET_DIR.mkdir(parents=True, exist_ok=True)
@@ -156,10 +163,12 @@ def judge(run: Run) -> list[str]:
         problems += failures
         if "error" in stats:
             return problems
-    problems += browser_judge.judge_pixels(*(pngstats.decode_png(shot) for shot in shots))
+    text = run.log.read_text(encoding="utf-8", errors="replace")
+    window = browser_judge.window_rect(text.splitlines(), browser_judge.LOGIN)
+    problems += browser_judge.judge_pixels(*(pngstats.decode_png(shot) for shot in shots), window)
     for key, value in browser_judge.summary(report).items():
         print(f"  {key}: {value}")
-    memory = browser_judge.app_memory(run.log.read_text(encoding="utf-8", errors="replace"))
+    memory = browser_judge.app_memory(text)
     for channel, value in memory.items():
         print(f"  memory {channel}: {value}")
     return problems

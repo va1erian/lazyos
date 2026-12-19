@@ -11,21 +11,26 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_judge import (  # noqa: E402
-    APPS, CLICKED, COMPARES, HEIGHT, LAUNCHED, REQUIRED, WIDTH, app_memory, judge_log,
-    judge_pixels, judge_report, summary,
+    ACCEPTED, APPS, COMPARES, HEIGHT, REFUSED, REQUIRED, SCRIPT, TASKBAR, WIDTH, app_memory,
+    judge_log, judge_pixels, judge_report, summary, timings,
 )
 
 GOOD_COMPARES = [f"WASM:PAGE:COMPARE:{name}:differ=0" for name in COMPARES]
-
-
-# The release after the click: a good run has it after the press.
-RELEASE = "INPUTD:POINTER x=600 y=200 buttons=0x0 wheel=0,0"
+# The login window as `xuid` printed it, and the name field's click in it
+# (its centre, 260x195, plus the offset 27,-63).
+WINDOW_LINE = "UI:RECT x=50 y=70 w=420 h=250 name=window:Log in"
+WINDOW = (50, 70, 470, 320)
+PRESS = "INPUTD:POINTER x=287 y=132 buttons=0x1 wheel=0,0"
+RELEASE = "INPUTD:POINTER x=287 y=132 buttons=0x0 wheel=0,0"
 
 
 def log(*extra: str, drop: str | None = None) -> str:
+    """A good console: the window, the click, then every required line in
+    order (refused before accepted, as `REQUIRED` lists them)."""
     lines = [line for line in REQUIRED if line != drop]
-    release = [] if drop is not None and drop in RELEASE else [RELEASE]
-    return "\n".join(["LazyOS: kernel entered", *lines, *release, *GOOD_COMPARES, *extra])
+    click = [line for line in (PRESS, RELEASE) if drop is None or drop not in line]
+    return "\n".join(["LazyOS: kernel entered", WINDOW_LINE, *click, *lines, *GOOD_COMPARES,
+                      *extra])
 
 
 def report(**page) -> dict:
@@ -38,20 +43,12 @@ def report(**page) -> dict:
     return {"ok": True, "isolated": True, "browser": "firefox 163.0", "page": base}
 
 
-# A box the apps' windows cover in their shot: half the screen.
-APPS_BOX = (0, HEIGHT // 2, WIDTH, HEIGHT)
-
-
-def image(fill: tuple, box_fill: tuple | None = None, size=(WIDTH, HEIGHT),
-          apps_fill: tuple | None = None) -> tuple:
-    """A decoded RGB image of `fill`, with `CLICKED` painted `box_fill` and
-    `APPS_BOX` `apps_fill`."""
+def image(fill: tuple, boxes: tuple = (), size=(WIDTH, HEIGHT)) -> tuple:
+    """A decoded RGB image of `fill`, each (box, colour) of `boxes`
+    painted."""
     width, height = size
     pixels = bytearray(bytes(fill) * (width * height))
-    for box, colour in ((APPS_BOX, apps_fill), (CLICKED, box_fill)):
-        if colour is None:
-            continue
-        x0, y0, x1, y1 = box
+    for (x0, y0, x1, y1), colour in boxes:
         for y in range(y0, y1):
             for x in range(x0, x1):
                 at = (y * width + x) * 3
@@ -85,15 +82,22 @@ class LogTest(unittest.TestCase):
             "INIT:LAUNCH:PREOPEN:MISSING app=os.lazy.docs n=1",
             # The child could not open a preopen init named for it.
             "PROC:WASI:FAIL:task=12 preopen not opened errno=44 path=/docs",
-            "MSGCTL:LAUNCH:CORE:FAIL app=os.lazy.paint EACCES",
             "PKGD:PROVISION:DONE installed=4 upgraded=0 kept=0 failed=1 free=1",
-            "INIT:WASI:LAUNCHER:FAIL errno=-13 the launcher was refused",
+            "LOGIN:DENIED:PASS user=user reason=spawn-failed",
+            "LOGIN:GRAPHICAL:FAIL session=1 reason=init-2",
+            "LOGIN:AUTOLOGIN:PASS user=user",
+            "GREETER:BUILD:FAIL no font",
+            "SHELL:LAUNCH:FAIL app=os.lazy.calc err=2",
+            "SHELL:UP:FAIL screen=0x0",
         ]:
             with self.subTest(line=line):
                 self.assertTrue(any("fatal" in p for p in judge_log(log(line))))
 
+    def test_the_shells_ordinary_lines_are_not_fatal(self):
+        self.assertEqual(judge_log(log("SHELL:FAILURES:SUBSCRIBED", "GREETER:LOGIN:FAIL user=x")), [])
+
     def test_a_canvas_apart_from_the_framebuffer_fails(self):
-        text = log().replace("COMPARE:input:differ=0", "COMPARE:input:differ=17")
+        text = log().replace("COMPARE:refused:differ=0", "COMPARE:refused:differ=17")
         self.assertTrue(any("17 pixels" in p for p in judge_log(text)))
 
     def test_a_missing_comparison_fails(self):
@@ -107,14 +111,22 @@ class LogTest(unittest.TestCase):
         self.assertTrue(any("fatal" in p for p in judge_log(log("WASM:PAGE:END:trap:boom"))))
 
     def test_a_press_never_released_fails(self):
-        # The release line only before the press (the move's), none after.
-        lines = [line for line in log().splitlines() if line != RELEASE]
-        problems = judge_log("\n".join(lines))
+        problems = judge_log(log(drop=RELEASE))
         self.assertTrue(any("never released" in p for p in problems), problems)
 
     def test_a_pointer_elsewhere_fails(self):
-        text = log().replace("x=600 y=200 buttons=0x1", "x=601 y=200 buttons=0x1")
-        self.assertTrue(judge_log(text))
+        text = log().replace("x=287 y=132 buttons=0x1", "x=288 y=132 buttons=0x1")
+        self.assertTrue(any("x=287 y=132" in p for p in judge_log(text)))
+
+    def test_a_login_window_never_printed_fails(self):
+        problems = judge_log(log().replace(WINDOW_LINE, ""))
+        self.assertTrue(any("no UI:RECT" in p for p in problems), problems)
+
+    def test_the_right_password_before_the_refusal_fails(self):
+        lines = [line for line in log().splitlines() if line not in REFUSED]
+        at = lines.index(ACCEPTED[-1]) + 1
+        problems = judge_log("\n".join(lines[:at] + REFUSED + lines[at:]))
+        self.assertTrue(any("before the wrong password" in p for p in problems), problems)
 
 
 class ReportTest(unittest.TestCase):
@@ -154,14 +166,21 @@ class ReportTest(unittest.TestCase):
         self.assertIn("median", numbers["draw_ms"])
         self.assertEqual(summary({"page": {}})["input_to_draw_ms"], "n/a")
 
-    def test_the_summary_reads_each_app_start_and_memory(self):
+    def test_the_summary_reads_the_session_times_and_memory(self):
         run = report()
-        run["marks"] = {"INIT:WASI:LAUNCHER:PASS": 1200, "CALC:UP:PASS": 2012}
-        starts = summary(run)["launcher_to_up_ms"]
-        self.assertEqual(starts["CALC"], 812)
-        self.assertEqual(starts["DOCS"], "n/a")
-        run["marks"] = {"CALC:UP:PASS": 2012}
-        self.assertEqual(summary(run)["launcher_to_up_ms"]["CALC"], "n/a")
+        run["marks"] = {"GREETER:UP:PASS": 1176, "GREETER:LOGIN:PASS": 6690,
+                        "SHELL:UP:PASS": 6808, "CALC:UP:PASS": 9500}
+        run["steps"] = [
+            {"step": {"click_at": {}, "until": "GREETER:LOGIN:PASS"}, "at": 6635, "ms": 113},
+            {"step": {"click_at": {}, "until": "INIT:LAUNCH:PASS app=os.lazy.calc"}, "at": 9000},
+        ]
+        times = timings(run)
+        self.assertEqual(times["open_to_login_screen_ms"], 1176)
+        self.assertEqual(times["login_click_to_accepted_ms"], 55)
+        self.assertEqual(times["login_click_to_desktop_ms"], 173)
+        self.assertEqual(times["menu_click_to_up_ms"]["CALC"], 500)
+        self.assertEqual(times["menu_click_to_up_ms"]["DOCS"], "n/a")
+        self.assertEqual(timings({})["login_click_to_desktop_ms"], "n/a")
         lines = ("[  3.1] CALC:WASM:MEM pages=160 bytes=10485760\n"
                  "DOCS:WASM:MEM pages=274 bytes=17956864\n"
                  "CALC:WASM:MEM pages=1 bytes=65536\n")
@@ -170,7 +189,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(app_memory("CALC:UP:PASS"), {})
 
     def test_required_lines_match_whole_words(self):
-        package, _, preopens = APPS[0]
+        package, _, _, _, preopens = APPS[0]
         wanted = f"INIT:LAUNCH:PREOPENS app={package} n={preopens}"
         for wrong in (f"{wanted}0", wanted.replace(package, package + "x")):
             text = log(drop=wanted) + "\n" + wrong
@@ -183,46 +202,57 @@ class ReportTest(unittest.TestCase):
         text = log(drop=wanted) + f"\n[  3.1] {wanted} extra"
         self.assertEqual(judge_log(text), [])
 
-    def test_every_core_package_is_required(self):
-        for package, channel, preopens in APPS:
+    def test_every_core_package_is_required_and_launched_from_the_menu(self):
+        clicked = {str((step.get("click_at") or {}).get("menu")) for step in SCRIPT}
+        for package, category, row, channel, preopens in APPS:
             self.assertIn(f"INIT:LAUNCH:PREOPENS app={package} n={preopens}", REQUIRED)
             self.assertIn(f"INIT:LAUNCH:PASS app={package}", REQUIRED)
             self.assertIn(f"{channel}:UP:PASS", REQUIRED)
-        self.assertIn(LAUNCHED, REQUIRED)
+            self.assertTrue({category, row} <= clicked, (category, row))
 
 
 BACK = (20, 20, 40)
-# The apps' windows, drawn by the last shot.
-APPS_DRAWN = (220, 220, 220)
+PANEL = (60, 60, 90)
+DRAWN = (220, 220, 220)
+# The apps' windows, drawn by the last shot: half the screen.
+APPS_BOX = (0, HEIGHT // 2, WIDTH, HEIGHT)
+# The refusal's message, a strip of the login window.
+MESSAGE = (60, 240, 300, 260)
 
 
 class PixelTest(unittest.TestCase):
-    def shots(self, clicked_after=(70, 170, 90), drawn=APPS_DRAWN):
-        desktop = image(BACK, (200, 70, 70))
-        typed = image(BACK, clicked_after)
-        app = image(BACK, clicked_after, apps_fill=drawn)
-        return desktop, typed, app
+    def shots(self, refused=DRAWN, desktop_window=BACK, taskbar=PANEL, apps=DRAWN):
+        login = image(BACK, ((WINDOW, PANEL),))
+        refusal = image(BACK, ((WINDOW, PANEL), (MESSAGE, refused)))
+        desktop = image(BACK, ((WINDOW, desktop_window), (TASKBAR, taskbar)))
+        shown = image(BACK, ((APPS_BOX, apps), (TASKBAR, taskbar)))
+        return login, refusal, desktop, shown
 
-    def test_a_click_that_changed_the_window_passes(self):
-        self.assertEqual(judge_pixels(*self.shots()), [])
+    def test_a_login_that_gave_way_to_the_desktop_passes(self):
+        self.assertEqual(judge_pixels(*self.shots(), WINDOW), [])
 
-    def test_a_click_that_changed_nothing_fails(self):
-        problems = judge_pixels(*self.shots(clicked_after=(200, 70, 70)))
-        self.assertTrue(any("clicked window" in p for p in problems), problems)
+    def test_a_refusal_that_drew_nothing_fails(self):
+        problems = judge_pixels(*self.shots(refused=PANEL), WINDOW)
+        self.assertTrue(any("refusal" in p for p in problems), problems)
 
-    def test_a_change_outside_the_window_does_not_count(self):
-        before = image(BACK, (200, 70, 70))
-        after = image((90, 90, 90), (200, 70, 70))
-        app = image((90, 90, 90), (200, 70, 70), apps_fill=APPS_DRAWN)
-        self.assertTrue(judge_pixels(before, after, app))
+    def test_a_login_window_left_on_the_desktop_fails(self):
+        problems = judge_pixels(*self.shots(desktop_window=PANEL), WINDOW)
+        self.assertTrue(any("login window" in p for p in problems), problems)
+
+    def test_a_desktop_with_no_taskbar_fails(self):
+        problems = judge_pixels(*self.shots(taskbar=BACK), WINDOW)
+        self.assertTrue(any("taskbar" in p for p in problems), problems)
 
     def test_apps_that_drew_nothing_fail(self):
-        problems = judge_pixels(*self.shots(drawn=BACK))
+        problems = judge_pixels(*self.shots(apps=BACK), WINDOW)
         self.assertTrue(any("one colour fills" in p for p in problems), problems)
+
+    def test_no_login_window_fails(self):
+        self.assertTrue(judge_pixels(*self.shots(), None))
 
     def test_a_screenshot_of_another_size_fails(self):
         small = image((0, 0, 0), size=(800, 800))
-        self.assertTrue(judge_pixels(small, small, small))
+        self.assertTrue(judge_pixels(small, small, small, small, WINDOW))
 
 
 if __name__ == "__main__":
