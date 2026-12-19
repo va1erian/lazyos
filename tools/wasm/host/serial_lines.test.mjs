@@ -44,6 +44,11 @@ test("a wrapped line the cursor is still on waits", () => {
   assert.deepEqual(finishedLines(buffer(rows, 2), 0, 100), { lines: ["x"], next: 1 });
 });
 
+test("a terminal that went back is an error, not lines skipped", () => {
+  const rows = [["a", false], ["", false]];
+  assert.match(finishedLines(buffer(rows, 1), 3, 100).error, /went back/);
+});
+
 test("blank rows are skipped, and a full terminal is an error", () => {
   const rows = [["a", false], ["", false], ["b", false], ["", false]];
   assert.deepEqual(finishedLines(buffer(rows, 3), 0, 100).lines, ["a", "b"]);

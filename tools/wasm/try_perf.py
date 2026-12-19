@@ -32,7 +32,9 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -181,24 +183,38 @@ def one_run(node: str, kind: str, index: int, args) -> dict:
     out = OUT / f"{args.name}-{kind}-{index}"
     # A run reads only what it wrote: no shot of an earlier one.
     shutil.rmtree(out, ignore_errors=True)
+    if out.exists():
+        return {"run": index, "dir": str(out), "problems": [f"{out} could not be emptied"]}
     out.mkdir(parents=True)
     steps, log, report_path = out / "steps.json", out / "serial.log", out / "report.json"
     steps.write_text(json.dumps(script(), indent=1), encoding="utf-8")
-    with tempfile.TemporaryDirectory(prefix="lazyos-try-", dir=args.scratch) as scratch:
+    stuck = []
+    with tempfile.TemporaryDirectory(prefix="lazyos-try-", dir=args.scratch, ignore_cleanup_errors=True) as scratch:
         command = [node, str(DRIVER), "--bundle", str(args.bundle), "--script", str(steps),
                    "--out", str(out), "--log", str(log), "--report", str(report_path),
                    "--scratch", scratch, "--seconds", str(args.seconds), "--kind", kind]
+        # The driver stops itself at --seconds; this is for a driver that
+        # cannot. Its browser goes with it: the whole tree is ended.
+        driver = subprocess.Popen(command, cwd=ROOT, start_new_session=sys.platform != "win32")
         try:
-            # The driver stops itself at --seconds; this is for a driver
-            # that cannot.
-            subprocess.run(command, cwd=ROOT, check=False, timeout=args.seconds + 180)
+            driver.wait(timeout=args.seconds + 180)
         except subprocess.TimeoutExpired:
-            return {"run": index, "dir": str(out), "problems": ["the driver did not stop"]}
+            stuck.append("the driver did not stop")
+            end_tree(driver)
     if not report_path.is_file():
-        return {"run": index, "dir": str(out), "problems": ["the driver left no report"]}
+        return {"run": index, "dir": str(out), "problems": stuck + ["the driver left no report"]}
     report = json.loads(report_path.read_text(encoding="utf-8"))
     metrics = run_metrics(report, out)
-    return {"run": index, "dir": str(out), "problems": problems(report, metrics), **metrics}
+    return {"run": index, "dir": str(out), "problems": stuck + problems(report, metrics), **metrics}
+
+
+def end_tree(process: subprocess.Popen) -> None:
+    """End `process` and everything it started (the browser's processes)."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+    else:
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 def ranges(runs: list) -> dict:

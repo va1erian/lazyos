@@ -38,6 +38,9 @@ export function finishedLines(buffer, from, rowsMax) {
   if (buffer.length >= rowsMax) return { error: "the page's terminal is full: lines would be missed" };
   let open = buffer.baseY + buffer.cursorY;
   while (open > 0 && buffer.getLine(open) && buffer.getLine(open).isWrapped) open--;
+  // A cursor above what was read (a clear, a reset, a new terminal) would
+  // make lines go unread without a word.
+  if (from > open || from > buffer.length) return { error: "the page's terminal went back" };
   const lines = [];
   let at = from;
   while (at < open) {

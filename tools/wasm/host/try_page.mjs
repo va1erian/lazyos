@@ -86,10 +86,21 @@ async function drive(browser, url, report) {
   let reading = Promise.resolve();
   let readError = null;
   let row = 0;
+  let answered = false;
+  let failedReads = 0;
   const readOnce = async () => {
-    // A read the page could not answer (it is loading) is tried again.
-    const got = await evaluate(`window.__lazySerial ? window.__lazySerial(${row}) : null`).catch(() => null);
+    // A read the page could not answer (it is loading) is tried again; once
+    // it has answered, 50 failures in a row (5 s) end the run with the cause.
+    let got;
+    try {
+      got = await evaluate(`window.__lazySerial ? window.__lazySerial(${row}) : null`);
+      failedReads = 0;
+    } catch (error) {
+      if (answered && ++failedReads >= 50) throw new Error(`the serial reader keeps failing: ${error.message}`);
+      return;
+    }
     if (got === null || typeof got !== "object") return;
+    answered = true;
     if (got.error) throw new Error(String(got.error));
     if (!Array.isArray(got.lines) || !Number.isInteger(got.next) || got.next < row) {
       throw new Error("the page's serial reader answered nonsense");
@@ -275,10 +286,12 @@ async function main() {
     process.exit(1);
   });
   const report = { ok: false };
+  let timedOut = false;
   const save = () => writeFileSync(reportPath, JSON.stringify(report, null, 1));
   const overall = setTimeout(() => {
     appendFileSync(logPath, `TRY:BROWSER:TIMEOUT:${seconds}\n`);
     report.error = `timeout after ${seconds} s`;
+    timedOut = true;
     save();
     // The browser goes with this process either way (`cdp.mjs`, `bidi.mjs`).
     Promise.race([browser.close(), sleep(15_000)]).finally(() => process.exit(1));
@@ -287,7 +300,8 @@ async function main() {
     await drive(browser, `http://127.0.0.1:${port}/index.html`, report);
     report.ok = true;
   } catch (error) {
-    report.error = String((error && error.stack) || error);
+    // A timeout's own reason stays: the closing browser fails the step too.
+    if (!timedOut) report.error = String((error && error.stack) || error);
     appendFileSync(logPath, `TRY:BROWSER:FAIL:${report.error.split("\n").join(" | ")}\n`);
   } finally {
     clearTimeout(overall);
