@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT / "tools" / "wasm"))
 
 import apps  # noqa: E402
 import browser  # noqa: E402
+import lazyos_target  # noqa: E402
 import packages  # noqa: E402
 import perf_stats  # noqa: E402
 import programs  # noqa: E402
@@ -51,6 +52,8 @@ RE_IMPORT = re.compile(r"""(?:from\s+|import\s*\(\s*|new URL\(\s*)["'](\.{1,2}/[
 FREE_GB_MIN = 8.0
 # The browsers a harness drives headless: another one running skews times.
 BROWSER_EXES = ("chrome.exe", "msedge.exe", "firefox.exe")
+# Every QEMU of the target table: a guest running beside the page skews it.
+QEMU_EXES = tuple(f"{row.qemu}.exe" for row in lazyos_target.TARGETS if row.qemu)
 
 
 def page_files() -> list[Path]:
@@ -166,10 +169,11 @@ def host_busy() -> str | None:
         if float(free.replace(",", ".")) < FREE_GB_MIN:
             return f"{free} GB free"
     except ValueError:
-        return None
+        pass  # No figure: the processes are still checked.
     names = ",".join(f"'{name}'" for name in BROWSER_EXES)
+    qemus = ",".join(f"'{name}'" for name in QEMU_EXES)
     others = powershell(
-        "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'qemu-system-x86_64.exe' -or "
+        f"Get-CimInstance Win32_Process | Where-Object {{ @({qemus}) -contains $_.Name -or "
         f"(@({names}) -contains $_.Name -and $_.CommandLine -and "
         "$_.CommandLine -match '(--headless|-headless)') } | ForEach-Object { $_.Name }"
     )
