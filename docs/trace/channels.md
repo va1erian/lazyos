@@ -16,14 +16,14 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `ABI` | `Abi` | `abi` | kernel, kernel suite, other | tools/abi | programs |
 | `ABOUT` | `About` | `about` | xui-app | sessions | programs |
 | `ACCOUNTS` | `Accounts` | `accounts` | user, xui-app | sessions, tools/devtool, tools/services | programs |
-| `APP` | `App` | `app` | user | sessions, tools/crash, tools/shutdown, tools/tray | programs |
+| `APP` | `App` | `app` | user | sessions, tools/crash, tools/shutdown, tools/tray, tools/wasm | programs |
 | `ARCHIVER` | `Archiver` | `archiver` | xui-app | sessions | programs |
 | `ASYNC` | `Async` | `async` | user | sessions | programs |
 | `AUDIO` | `Audio` | `audio` | other, user, xui-app | tools/sound | programs |
 | `AUDIOD` | `Audiod` | `audiod` | user | sessions, tools/sound | programs |
 | `BEEP` | `Beep` | `beep` | user | sessions, tools/sound | programs |
 | `BOOT` | `Boot` | `boot` | kernel, kernel suite, user | tools/accounts, tools/bench, tools/boot, tools/install, tools/wasm | programs |
-| `CALC` | `Calc` | `calc` | xui-app | sessions, tools/screenshot | programs |
+| `CALC` | `Calc` | `calc` | xui-app | sessions, tools/screenshot, tools/wasm | programs |
 | `CLIP` | `Clip` | `clip` | user | tools/services | programs |
 | `CLIPBOARD` | `Clipboard` | `clipboard` | user | - | programs |
 | `CONFD` | `Confd` | `confd` | user | sessions, tools/services, tools/shutdown | programs |

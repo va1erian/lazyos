@@ -41,6 +41,8 @@ CALC_DISPLAY = (160, 180, 392, 260)
 CALC_CHANGE = 0.005
 SCRIPT = [
     {"wait_for": "XDEMO:UP:PASS", "seconds": 240},
+    # The app's start: from init's spawn to its first frame (the step's time).
+    {"wait_for": "INIT:WASI:APP:PASS", "seconds": 240},
     {"wait_for": "CALC:UP:PASS", "seconds": 240},
     {"wait_for": "XUID:POINTER:INPUTD", "seconds": 120},
     {"compare": "desktop"},
@@ -83,6 +85,7 @@ RE_FATAL = [
     re.compile(r"WASM:BROWSER:(FAIL|TIMEOUT)"),
 ]
 RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
+RE_MEMORY = re.compile(r"CALC:WASM:MEM pages=(\d+) bytes=(\d+)")
 
 PRESSED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1"
 RELEASED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0"
@@ -192,6 +195,15 @@ def judge_pixels(before: tuple, after: tuple, app: tuple) -> list[str]:
     return problems
 
 
+def app_memory(text: str) -> str:
+    """The Calculator's memory at its first frame, as it reported it."""
+    for line in text.splitlines():
+        found = RE_MEMORY.search(line)
+        if found:
+            return f"{int(found.group(2)) / (1 << 20):.1f} MiB ({found.group(1)} pages)"
+    return "n/a"
+
+
 def summary(report: dict) -> dict:
     """The page's numbers, for the record: the browser, draw cost and wake-to-canvas
     (median and worst, ms), input to the next draw, frames and rows."""
@@ -204,8 +216,11 @@ def summary(report: dict) -> dict:
         ordered = sorted(samples)
         return f"median {ordered[len(ordered) // 2]:.2f} max {ordered[-1]:.2f} (n={len(ordered)})"
 
+    started = [entry.get("ms") for entry in report.get("steps", [])
+               if entry.get("step", {}).get("wait_for") == "CALC:UP:PASS"]
     return {
         "browser": report.get("browser", "unknown"),
+        "app_spawn_to_up_ms": started[0] if started else "n/a",
         "frames": screen.get("frames", 0),
         "rows": screen.get("rows", 0),
         "draw_ms": spread(screen.get("drawMs", [])),

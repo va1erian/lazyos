@@ -154,6 +154,7 @@ def judge(run: Run) -> list[str]:
     problems += browser_judge.judge_pixels(*(pngstats.decode_png(shot) for shot in shots))
     for key, value in browser_judge.summary(report).items():
         print(f"  {key}: {value}")
+    print(f"  app_memory: {browser_judge.app_memory(run.log.read_text(encoding='utf-8', errors='replace'))}")
     return problems
 
 
