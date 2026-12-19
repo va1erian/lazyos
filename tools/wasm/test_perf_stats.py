@@ -95,6 +95,15 @@ class Drag(unittest.TestCase):
         got = perf_stats.drag_metrics(a_drag(), TITLE.format(208, 152))
         self.assertFalse(got["moved"])
 
+    def test_a_drag_that_ends_where_it_began_proves_nothing(self) -> None:
+        got = perf_stats.drag_metrics(a_drag(to=[340, 163]), TITLE.format(208, 152))
+        self.assertFalse(got["moved"])
+
+    def test_the_scripts_drag_ends_away_from_its_start(self) -> None:
+        step = perf_stats.DRAG
+        cycles = step["frames"] / step["period"]
+        self.assertNotEqual(cycles % 1, 0)
+
 
 class Memory(unittest.TestCase):
     SAMPLE = {"name": "apps", "workers": {"alive": 40, "idle": 3, "peak": 41, "threads": 60},

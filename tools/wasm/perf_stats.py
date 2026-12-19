@@ -23,13 +23,15 @@ import browser_judge  # noqa: E402
 # bar, left of its centre (the buttons are on the right).
 DRAG_TITLE = "Settings"
 DRAG_OFFSET = (-200, 0)
-# 720 moves 16 ms apart: 11.5 s. `xuid` prints `XUID:COMPOSE` at its first
+# 750 moves 16 ms apart: 12 s. `xuid` prints `XUID:COMPOSE` at its first
 # repaint 5 s or more after its last one (`user/src/bin/xuid/meter.rs`), so
 # a drag of over two periods holds two lines, the second of which covers a
-# period of drag repaints only, whatever repainted before the drag.
+# period of drag repaints only, whatever repainted before the drag. The
+# path ends half a period out (160 left, 45 down), not where it began, so
+# the window's end tells it moved.
 DRAG = {
     "drag": {"target": f"title:{DRAG_TITLE}", "offset": list(DRAG_OFFSET)},
-    "frames": 720,
+    "frames": 750,
     "interval": 16,
     "amplitude": [160, 90],
     "period": 60,
@@ -136,7 +138,7 @@ def drag_metrics(drag: dict, log: str) -> dict:
         "wake_ms": spread(drag.get("wakeMs") or []),
         "input_to_next_draw_ms": spread(drag.get("inputToPixelMs") or []),
         "compose": compose_cost(drag.get("lines") or [], drag.get("startedAt", 0), drag.get("sentMs", 0)),
-        "moved": expected is not None and after == expected,
+        "moved": expected is not None and after == expected and after != tuple(before[:2]),
         "window_before": before[:2] if before else None,
         "window_after": after,
     }
