@@ -90,7 +90,7 @@ class LogTest(unittest.TestCase):
             "SHELL:LAUNCH:FAIL app=os.lazy.calc err=2",
             "SHELL:UP:FAIL screen=0x0",
             "SHELL:FAILURE app=os.lazy.paint status=1",
-            "SHELL:FAILURE app=os.lazy.calc status=- signal=11",
+            "SHELL:FAILURE app=os.lazy.calc status=139",
         ]:
             with self.subTest(line=line):
                 self.assertTrue(any("fatal" in p for p in judge_log(log(line))))

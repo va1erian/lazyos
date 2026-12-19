@@ -134,7 +134,7 @@ CHANGED_MIN = 0.5
 # Log in button, so neither the pointer on the button nor the cleared
 # password field reaches it. The message changes a few percent of it.
 MESSAGE_ROWS = (45, 85)
-MESSAGE_MIN = 0.01
+MESSAGE_MIN = 0.02
 
 # The boot judge's stops (a panic, a program that trapped or did not
 # start, a refused map), and the page's and the driver's own: a run that
@@ -161,8 +161,8 @@ RE_FATAL = [
     re.compile(r"LOGIN:AUTOLOGIN"),
     re.compile(r"GREETER:(BUILD|SETUP)"),
     re.compile(r"SHELL:(?:[A-Z]+:)*FAIL\b"),
-    # A core app that ended after its `UP` (LazyShell's failure notice;
-    # the system services the page does not ship are not packages).
+    # A core app that failed to start or kept failing (LazyShell's failure
+    # notice; the system services the page does not ship are not packages).
     re.compile(r"SHELL:FAILURE app=os\.lazy\."),
 ]
 RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
