@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT / "tools" / "screenshot"))
 
 import browser_judge  # noqa: E402
 import pngstats  # noqa: E402
+import packages  # noqa: E402
 import programs  # noqa: E402
 from run import TARGET, WASM_RUSTFLAGS, check_node, find_node  # noqa: E402
 
@@ -68,12 +69,16 @@ def build_kernel() -> None:
 
 
 def build_volume() -> None:
-    """The boot volume with the display programs."""
-    env = dict(os.environ)
+    """The boot volume with the display programs and the core packages,
+    its `lazyos.cfg` asking for the label channel: every call the kernel
+    refuses a labelled app is a `LABEL:DENY` line, which the judge fails
+    on (stage WA4c)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LAZYOS_")}
+    env["LAZYOS_LABEL_TRACE"] = "1"
     env.setdefault("CARGO_BUILD_JOBS", "6")
     command = [
         "cargo", "run", "--quiet", "-p", "build-support-tests", "--bin", "wasm-volume", "--",
-        str(VOLUME), str(programs.OUT), "--display",
+        str(VOLUME), str(programs.OUT), "--display", str(packages.OUT),
     ]
     print("writing:", " ".join(command), flush=True)
     TARGET_DIR.mkdir(parents=True, exist_ok=True)
@@ -154,7 +159,9 @@ def judge(run: Run) -> list[str]:
     problems += browser_judge.judge_pixels(*(pngstats.decode_png(shot) for shot in shots))
     for key, value in browser_judge.summary(report).items():
         print(f"  {key}: {value}")
-    print(f"  app_memory: {browser_judge.app_memory(run.log.read_text(encoding='utf-8', errors='replace'))}")
+    memory = browser_judge.app_memory(run.log.read_text(encoding="utf-8", errors="replace"))
+    for channel, value in memory.items():
+        print(f"  memory {channel}: {value}")
     return problems
 
 

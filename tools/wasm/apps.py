@@ -9,12 +9,13 @@ and the native gate (`lazyos.syscall`), through which it reaches Messenger,
 wait sets and the present call as it does on the PC. `xui-app`'s `build.rs`
 links it with the memory maximum an app gets (256 MiB).
 
-The page's volume carries one app, at `fhs::bin::XAPP` (`xapp.wasm` beside
-the native modules), which `init` starts as `user` (`user/src/bin/init/
-wasi.rs`); `programs.py --apps` builds it and checks it with the WASI rules.
+The page's volume carries the core apps as packages (stage WA4c): `--page`
+builds their programs (`PAGE`, `PAGE_RAD`), and `packages.py` packs them
+with `arch = "wasm32"`; `programs.py --apps` does both and checks the
+modules with the WASI rules.
 
-Run on its own, this builds every app bin of `xui-app` and `lrplay` (and
-the LazyRAD IDE) for the target, checks each module's imports the way
+Run on its own, this builds every app bin of `xui-app`, Docs (`xui-docs`)
+and `lrplay` (and the LazyRAD IDE) for the target, checks each module's imports the way
 `programs.py` checks the fixtures, and prints their sizes. Left out, with
 the reason: `xui-term` (a pty, `setsid` and job control: WASI has neither
 fork nor a terminal) and Mail (`tokio` sockets and SQLite's C build).
@@ -22,6 +23,7 @@ fork nor a terminal) and Mail (`tokio` sockets and SQLite's C build).
 Usage
 -----
     python tools/wasm/apps.py                 # build every app + lrplay, check, sizes
+    python tools/wasm/apps.py --page          # only the page's apps (packages.py packs them)
     python tools/wasm/apps.py --no-build      # check and size the modules built last
 """
 
@@ -29,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -41,10 +42,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 import lazyos_target  # noqa: E402
 
 TARGET = lazyos_target.find("wasm32").linux
-#: The xui app on the page's volume: its module name there, and the cargo
-#: package and bin it is built from. The Calculator: small, no files, no
-#: threads, the window and its keypad only.
-APP = ("xapp", "xui-app", "xui-calc")
+#: The page's apps (stage WA4c): `xui-app` bins and their cargo packages,
+#: and the LazyRAD player (the Picture Viewer's program). `packages.py`
+#: packs them.
+PAGE = (("xui-app", "xui-calc"), ("xui-app", "xui-settings"), ("xui-app", "xui-paint"),
+        ("xui-docs", "xui-docs"))
+PAGE_RAD = ("lrplay",)
 #: Where the apps are built.
 TARGET_DIR = ROOT / "target" / "wasm-xui"
 MANIFEST = ROOT / "xui-app" / "Cargo.toml"
@@ -52,23 +55,27 @@ MANIFEST = ROOT / "xui-app" / "Cargo.toml"
 LAZYRAD = ROOT / "lazyrad-os" / "Cargo.toml"
 LAZYRAD_DIR = ROOT / "target" / "wasm-lazyrad"
 LAZYRAD_BINS = ("lrplay", "lazyrad")
+#: Docs, a workspace member of its own (its cargo package and bin).
+DOCS = "xui-docs"
 #: `xui-app` bins a WASI build cannot have, with why.
 LEFT_OUT = {
     "xui-term": "a pty, setsid and job control: WASI has neither fork nor a terminal",
 }
 
 
-def names() -> tuple[str, ...]:
-    """The module names the apps take on the volume."""
-    return (APP[0],)
+def page_modules() -> list[Path]:
+    """The modules of the page's apps."""
+    xui = [TARGET_DIR / TARGET / "release" / f"{binary}.wasm" for _, binary in PAGE]
+    return xui + [LAZYRAD_DIR / TARGET / "release" / f"{name}.wasm" for name in PAGE_RAD]
 
 
-def build(env: dict[str, str], target: str, out: Path) -> None:
-    """The page's app, copied into `out` under its volume name."""
-    name, package, binary = APP
-    cargo(env, MANIFEST, TARGET_DIR, target, ["-p", package, "--bin", binary])
-    built = TARGET_DIR / target / "release" / f"{binary}.wasm"
-    shutil.copyfile(built, out / f"{name}.wasm")
+def build_page(env: dict[str, str]) -> None:
+    """The page's apps, for `packages.py`."""
+    packages = sorted({package for package, _ in PAGE})
+    select = [part for package in packages for part in ("-p", package)]
+    select += [part for _, binary in PAGE for part in ("--bin", binary)]
+    cargo(env, MANIFEST, TARGET_DIR, TARGET, select)
+    cargo(env, LAZYRAD, LAZYRAD_DIR, TARGET, [part for name in PAGE_RAD for part in ("--bin", name)])
 
 
 def cargo(env: dict[str, str], manifest: Path, target_dir: Path, target: str,
@@ -89,15 +96,15 @@ def xui_bins() -> list[str]:
 
 
 def modules() -> list[Path]:
-    """The built modules of every app and of LazyRAD."""
-    xui = [TARGET_DIR / TARGET / "release" / f"{name}.wasm" for name in xui_bins()]
+    """The built modules of every app, Docs and LazyRAD."""
+    xui = [TARGET_DIR / TARGET / "release" / f"{name}.wasm" for name in [*xui_bins(), DOCS]]
     rad = [LAZYRAD_DIR / TARGET / "release" / f"{name}.wasm" for name in LAZYRAD_BINS]
     return xui + rad
 
 
 def build_all(env: dict[str, str]) -> None:
-    select = [part for name in xui_bins() for part in ("--bin", name)]
-    cargo(env, MANIFEST, TARGET_DIR, TARGET, ["-p", "xui-app", *select])
+    select = [part for name in [*xui_bins(), DOCS] for part in ("--bin", name)]
+    cargo(env, MANIFEST, TARGET_DIR, TARGET, ["-p", "xui-app", "-p", DOCS, *select])
     cargo(env, LAZYRAD, LAZYRAD_DIR, TARGET, [part for name in LAZYRAD_BINS for part in ("--bin", name)])
 
 
@@ -107,6 +114,7 @@ def main() -> int:
     )
     parser.add_argument("--node", help="the node binary (default: PATH, then known places)")
     parser.add_argument("--no-build", action="store_true", help="check the modules built last")
+    parser.add_argument("--page", action="store_true", help="only the page's apps")
     args = parser.parse_args()
     sys.path.insert(0, str(ROOT / "tools" / "wasm"))
     import programs  # noqa: E402  (imports this module: late, to avoid a cycle)
@@ -117,10 +125,10 @@ def main() -> int:
     if not args.no_build:
         env = dict(os.environ)
         env.setdefault("CARGO_BUILD_JOBS", "6")
-        build_all(env)
+        build_page(env) if args.page else build_all(env)
     for name, why in LEFT_OUT.items():
         print(f"left out: {name}: {why}")
-    paths = modules()
+    paths = page_modules() if args.page else modules()
     missing = [path for path in paths if not path.is_file()]
     problems = [f"{path.name}: not built" for path in missing]
     problems += programs.wasi_problems(node, [path for path in paths if path.is_file()])
