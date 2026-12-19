@@ -2933,40 +2933,42 @@ from the start of the click):
 | What | Chrome 159 | Firefox 163 |
 |---|---|---|
 | Page opened to `GREETER:UP:PASS` (the login screen drawn) | 1,005 to 1,231 ms | 1,200 to 1,712 ms |
-| Log in clicked to the login accepted (`GREETER:LOGIN:PASS`) | 37 to 51 ms | 51 to 69 ms |
+| Log in clicked to the login accepted (`GREETER:LOGIN:PASS`) | 37 to 53 ms | 51 to 69 ms |
 | Log in clicked to `SHELL:UP:PASS` (the desktop drawn) | 142 to 178 ms | 159 to 173 ms |
-| Menu row clicked to the app's `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 118 to 124, 155 to 193, 174 to 221, 345 to 411, 356 to 401 ms | 110 to 144, 156 to 183, 185 to 222, 344 to 416, 333 to 406 ms |
+| Menu row clicked to the app's `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 118 to 127, 155 to 206, 174 to 235, 345 to 431, 356 to 419 ms | 110 to 144, 156 to 188, 185 to 222, 344 to 416, 333 to 406 ms |
 
 | Program | Module (routed by the loader) | Memory at first frame |
 |---|---|---|
-| Login screen (`xui-greeter`) | 2,709,965 B (2,607,841 B, 44 sites) | 67 pages (4.2 MiB) |
-| LazyShell (`xui-shell`) | 3,285,714 B (3,143,319 B, 88 sites) | 344 pages (21.5 MiB) |
+| Login screen (`xui-greeter`) | 2,710,469 B (2,608,606 B, 44 sites, 1 grow) | 67 pages (4.2 MiB) |
+| LazyShell (`xui-shell`) | 3,286,432 B (3,144,057 B, 88 sites, 1 grow) | 344 pages (21.5 MiB) |
 | `logind` (native) | 188,496 B | |
 
-The apps' memory is WA4c's (3.9 to 60 MiB). The five apps and the shell
-ran together within the default quotas on this branch: #1094's charge of
-each WASI program's declared maximum per uid is not here, and under it
-LazyShell and the five apps, all `user` and each declaring a 256 MiB
-maximum, would exceed the default quota after the first (as #1094's
-review states it: one such program per non-root uid).
+The apps' memory is WA4c's (3.9 to 60 MiB). Merged with #1094, a WASI
+program's uid is charged its routed module and its memory as it grows,
+not its declared maximum ("Merged with the review"), so LazyShell and the
+five apps, all `user` and each declaring a 256 MiB maximum, start together
+under the page's default quota (`quota_user_memory=343M`): charged, at
+each one's first frame, its memory plus its routed module, LazyShell
+24.5 MiB, Calculator 6.4, Docs 20.4, Paint 18.1, Picture Viewer 65.7 and
+Settings 14.7, about 150 MiB in all (the login screen 6.7 MiB). With the
+declared maximum charged, as #1094 alone had it, the second would have
+been refused.
 
 Left:
 
 1. The console login of an evidence boot (the session with no surface) is still traced in full, its password included: its session
    carries the shell's typed commands the input harnesses read, so it
    needs the console's own notion of a password prompt.
-2. #1094's per-uid charge of the declared maximum (above): to check when
-   it is merged into this stack.
-3. LazyShell seeds its Desktop folder with the PC's launchers (Files,
+2. LazyShell seeds its Desktop folder with the PC's launchers (Files,
    Terminal, Editor, System Monitor), which the page does not ship; only
    Settings and Paint resolve. The menu lists only what is installed.
-4. The desktop's other services are not on the page's volume (`timed`,
+3. The desktop's other services are not on the page's volume (`timed`,
    `elevd`, `healthd`, `clipboardd`, `sysmond`: `init` gives each up after
    five tries); so no elevation prompt, no clipboard and no clock zone.
-5. Logging out, a second login and the first-boot setup are not driven in
+4. Logging out, a second login and the first-boot setup are not driven in
    the page (they run on the PC, `login_logout.json`,
    `accounts_setup.json`).
-6. What a browser cannot have stays out: the console login and the
+5. What a browser cannot have stays out: the console login and the
    Terminal (a pty, a Linux-personality shell with fork).
 
 ## Perf baseline
