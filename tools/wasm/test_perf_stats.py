@@ -99,10 +99,18 @@ class Drag(unittest.TestCase):
         got = perf_stats.drag_metrics(a_drag(to=[340, 163]), TITLE.format(208, 152))
         self.assertFalse(got["moved"])
 
-    def test_the_scripts_drag_ends_away_from_its_start(self) -> None:
+    def test_the_scripts_drag_ends_half_a_period_out(self) -> None:
+        # `host/drag.mjs`'s `path`: the last move is at `frames / period`
+        # on a triangle wave from 0 up to 1 and back, y at half x's rate.
+        def triangle(phase: float) -> float:
+            part = phase % 1
+            return 2 * part if part < 0.5 else 2 - 2 * part
+
         step = perf_stats.DRAG
         cycles = step["frames"] / step["period"]
-        self.assertNotEqual(cycles % 1, 0)
+        dx, dy = step["amplitude"]
+        end = (-round(dx * triangle(cycles)), round(dy * triangle(cycles / 2)))
+        self.assertEqual(end, (-160, 45))
 
 
 class Memory(unittest.TestCase):

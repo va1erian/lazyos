@@ -53,6 +53,7 @@ export async function drag(page, evaluate, from, step) {
   const started = Date.now();
   // The button comes up where the pointer is, whatever stopped the moves.
   let at = from;
+  let failure = null;
   try {
     for (let i = 0; i < points.length; i++) {
       const due = started + (i + 1) * step.interval;
@@ -62,12 +63,21 @@ export async function drag(page, evaluate, from, step) {
       await page.drag(points[i]);
       at = points[i];
     }
-  } finally {
-    await page.up(at);
+  } catch (error) {
+    failure = error;
   }
+  // A release that fails after a failed move must not hide why the moves
+  // stopped.
+  try {
+    await page.up(at);
+  } catch (error) {
+    if (failure === null) throw error;
+  }
+  if (failure !== null) throw failure;
   const end = points[points.length - 1];
   const sentMs = Date.now() - started;
   await evaluate("window.lazyos.settled()");
   const samples = await evaluate("window.lazyos.perf.end()");
-  return { from, to: end, moves: points.length, sentMs, lateMs, ...samples };
+  // `pressedAt` (epoch ms) is when the button went down: the drag's start.
+  return { from, to: end, moves: points.length, pressedAt: started, sentMs, lateMs, ...samples };
 }

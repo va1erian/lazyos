@@ -251,10 +251,11 @@ async function drive(browser, url) {
     if (step.drag !== undefined) {
       const from = await pointAt(step.drag, step.seconds || 60);
       const before = lines.length;
-      const startedAt = Date.now() - opened;
       // Where the dragged thing was (`UI:RECT`), to tell it moved.
       const rectBefore = step.drag.target !== undefined ? rectOf(lines, String(step.drag.target)) : null;
-      const dragged = { startedAt, rectBefore, ...(await drag(page, evaluate, from, step)) };
+      const moved = await drag(page, evaluate, from, step);
+      // From the press, on the page's clock, as the lines' times are.
+      const dragged = { startedAt: moved.pressedAt - opened, rectBefore, ...moved };
       // The compositor's lines meanwhile (its `XUID:COMPOSE` costs, the
       // window's new `UI:RECT`), with when each came.
       dragged.lines = lines

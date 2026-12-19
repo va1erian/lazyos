@@ -73,6 +73,27 @@ test("a move that fails still lets the button go", async () => {
   assert.deepEqual(sent[1][1], sent[0][1]);
 });
 
+test("a release that fails after a failed move keeps the move's error", async () => {
+  const page = {
+    move: async () => {},
+    down: async () => {},
+    drag: async () => {
+      throw new Error("gone");
+    },
+    up: async () => {
+      throw new Error("closed");
+    },
+  };
+  await assert.rejects(drag(page, async () => null, [500, 200], STEP), /gone/);
+});
+
+test("a drag's start is the press", async () => {
+  const before = Date.now();
+  const page = { move: async () => {}, down: async () => {}, drag: async () => {}, up: async () => {} };
+  const result = await drag(page, async () => ({}), [500, 200], STEP);
+  assert.ok(result.pressedAt >= before && result.pressedAt <= before + result.sentMs + 1000);
+});
+
 test("a bad step sends nothing", async () => {
   const page = { move: async () => assert.fail("moved") };
   await assert.rejects(drag(page, async () => null, [0, 0], { ...STEP, frames: 0 }), /drag:/);

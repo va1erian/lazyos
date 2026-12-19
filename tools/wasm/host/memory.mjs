@@ -10,7 +10,8 @@
 // Windows reads the raw performance counters (`Win32_PerfRawData_PerfProc_Process`;
 // the formatted class is refreshed lazily and missed new processes), Linux
 // `/proc/<pid>/smaps_rollup`; elsewhere `null`. The sample says how many
-// processes the tree had and how many were counted. It runs as a child
+// processes the tree had and how many were counted. A process older than
+// the parent it names is left out: Windows reuses a dead parent's id. It runs as a child
 // process the harness awaits, so its event loop keeps serving the page.
 
 import { execFile } from "node:child_process";
@@ -23,9 +24,16 @@ $named = $env:LAZYOS_PROFILE
 $all = Get-CimInstance Win32_Process
 $ids = New-Object 'System.Collections.Generic.HashSet[int]'
 foreach ($p in $all) { if ($p.ProcessId -eq $root -or ($p.CommandLine -and $named -and $p.CommandLine.Contains($named))) { [void]$ids.Add([int]$p.ProcessId) } }
+$born = @{}
+foreach ($p in $all) { $born[[int]$p.ProcessId] = $p.CreationDate }
+# Windows keeps a dead parent's id, and may give it to a new process: a
+# "child" older than its parent is someone else's (the user's own browser).
 do {
   $grew = $false
-  foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $grew = $true } }
+  foreach ($p in $all) {
+    $parent = [int]$p.ParentProcessId
+    if ($ids.Contains($parent) -and $p.CreationDate -ge $born[$parent] -and $ids.Add([int]$p.ProcessId)) { $grew = $true }
+  }
 } while ($grew)
 $rows = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process |
   Where-Object { $ids.Contains([int]$_.IDProcess) } |
@@ -43,11 +51,20 @@ async function windowsProcesses(pid, profile) {
   });
   const parsed = JSON.parse(stdout.trim());
   const rows = parsed.rows === null || parsed.rows === undefined ? [] : parsed.rows;
-  return { tree: parsed.tree, processes: Array.isArray(rows) ? rows : [rows] };
+  const processes = Array.isArray(rows) ? rows : [rows];
+  if (!Number.isInteger(parsed.tree) || parsed.tree < 0) throw new Error(`memory: no process count: ${stdout.trim().slice(0, 200)}`);
+  for (const row of processes) {
+    const bytes = (n) => Number.isFinite(n) && n >= 0;
+    if (!(row && bytes(row.resident) && bytes(row.committed))) {
+      throw new Error(`memory: a process without its counters: ${JSON.stringify(row).slice(0, 200)}`);
+    }
+  }
+  return { tree: parsed.tree, processes };
 }
 
-/** The same on Linux, from `/proc` (a process gone meanwhile is left out
- * of both counts). */
+/** The same on Linux, from `/proc`. A process gone meanwhile is left out
+ * of both counts; one that cannot be read is counted in the tree only, so
+ * the sample says it was missed. */
 function linuxProcesses(pid, profile) {
   const parents = new Map();
   const named = new Set([pid]);
@@ -71,6 +88,7 @@ function linuxProcesses(pid, profile) {
     }
   }
   const field = (text, name) => Number((new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(text) || [0, 0])[1]) * 1024;
+  let gone = 0;
   const processes = [...named].flatMap((id) => {
     try {
       const rollup = readFileSync(`/proc/${id}/smaps_rollup`, "utf8");
@@ -81,11 +99,12 @@ function linuxProcesses(pid, profile) {
         resident: field(rollup, "Private_Clean") + field(rollup, "Private_Dirty"),
         committed: field(status, "VmData"),
       }];
-    } catch {
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ESRCH") gone += 1;
       return [];
     }
   });
-  return { tree: processes.length, processes };
+  return { tree: named.size - gone, processes };
 }
 
 /** The browser's processes and their totals, or null where not known. */
