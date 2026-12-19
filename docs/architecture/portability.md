@@ -2948,7 +2948,9 @@ program's uid is charged its routed module and its memory as it grows,
 not its declared maximum ("Merged with the review"), so LazyShell and the
 five apps, all `user` and each declaring a 256 MiB maximum, start together
 under the page's default quota (`quota_user_memory=343M`): charged, at
-each one's first frame, its memory plus its routed module, LazyShell
+each one's first frame, its memory plus its routed module (what
+`image::load_module` and `append` charge, summed from the `WASM:MEM` and
+`PROC:WASM:WAITS` lines; the kernel prints no per-uid total), LazyShell
 24.5 MiB, Calculator 6.4, Docs 20.4, Paint 18.1, Picture Viewer 65.7 and
 Settings 14.7, about 150 MiB in all (the login screen 6.7 MiB). With the
 declared maximum charged, as #1094 alone had it, the second would have
