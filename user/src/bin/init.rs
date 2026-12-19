@@ -99,6 +99,9 @@ mod lifecycle;
 mod logout;
 #[path = "init/notice.rs"]
 mod notice;
+#[cfg(target_arch = "wasm32")]
+#[path = "init/preopens.rs"]
+mod preopens;
 #[path = "init/protocol.rs"]
 mod protocol;
 #[path = "init/provisioning.rs"]
@@ -283,6 +286,9 @@ fn run() -> messenger::Result<()> {
             if home::ready() {
                 autostart.step(&mut services, &mut broker, &mut installed, now);
             }
+            // The page's launcher, once its packages are in (stage WA4c).
+            #[cfg(target_arch = "wasm32")]
+            wasi::step_launcher();
         }
         // A shutdown accepted in the last pass starts stepping in this one,
         // after a real park: it lets the requester run and see its reply
