@@ -173,11 +173,14 @@ def memory_problems(name: str, path: Path) -> list[str]:
     return []
 
 
-def problems_of(module: dict) -> list[str]:
-    """What is wrong with one module's imports and exports."""
+def problems_of(module: dict, wasi: bool | None = None) -> list[str]:
+    """What is wrong with one module's imports and exports; a WASI program's
+    by the WASI rules (by default the fixtures' and the page's app's)."""
     name = Path(module["path"]).stem
     found = []
-    if name in STD_PROGRAMS or name in apps.names():
+    if wasi is None:
+        wasi = name in STD_PROGRAMS or name in apps.names()
+    if wasi:
         imports = module["imports"]
         if WASI_MEMORY not in imports:
             found.append(f"{name}: a WASI program that does not import env.memory")
@@ -194,18 +197,28 @@ def problems_of(module: dict) -> list[str]:
     return found
 
 
+def listed(node: str, paths: list[Path]) -> list[dict]:
+    """Each module's imports and exports, as Node lists them."""
+    if not paths:
+        return []
+    out = subprocess.run(
+        [node, "-e", LISTER, *map(str, paths)], capture_output=True, text=True, check=True,
+    )
+    return [json.loads(line) for line in out.stdout.splitlines()]
+
+
+def wasi_problems(node: str, paths: list[Path]) -> list[str]:
+    """What is wrong with `paths`, every one a WASI program."""
+    return [problem for module in listed(node, paths) for problem in problems_of(module, True)]
+
+
 def check(node: str, with_apps: bool = False) -> int:
     modules = sorted(OUT.glob("*.wasm"))
     names = {path.stem for path in modules}
     wanted = SERVICES + STD_PROGRAMS + (apps.names() if with_apps else ())
     problems = [f"{program}: not built" for program in wanted if program not in names]
-    if modules:
-        listed = subprocess.run(
-            [node, "-e", LISTER, *map(str, modules)],
-            capture_output=True, text=True, check=True,
-        )
-        for line in listed.stdout.splitlines():
-            problems.extend(problems_of(json.loads(line)))
+    for module in listed(node, modules):
+        problems.extend(problems_of(module))
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     print(f"WASM programs: {len(modules)} modules for {TARGET} in {OUT}, {len(problems)} problems")
