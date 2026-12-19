@@ -19,6 +19,7 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use user::messenger::errno;
 use user::sys::{self, Cred, Personality, SpawnCred};
 use user::trace;
 
@@ -83,9 +84,16 @@ pub(super) fn step_launcher() {
     );
     match started {
         Ok(pid) => trace::line!(trace::Channel::Init, "WASI:LAUNCHER:PASS pid={pid}"),
-        Err(errno) => trace::line!(
-            trace::Channel::Init,
-            "WASI:LAUNCHER:FAIL errno={errno} the launcher was refused"
-        ),
+        Err(errno) => {
+            trace::line!(
+                trace::Channel::Init,
+                "WASI:LAUNCHER:FAIL errno={errno} the launcher was refused"
+            );
+            // No task slot or memory yet, while the apps' services come
+            // up: the next pass of the loop tries again.
+            if errno == -errno::EAGAIN || errno == -errno::ENOMEM {
+                LAUNCHER.store(false, Ordering::Relaxed);
+            }
+        }
     }
 }

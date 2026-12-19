@@ -253,7 +253,6 @@ fn launch_installed(
         }
     }
     let (path_arg, cred, session) = admit(services, request, caller, autostart)?;
-    retire_stopped(services, app.id);
     let mut row = Service::from_installed(app, path_arg, cred);
     row.env = sessions::env(session, cred.uid);
     // A WASI app reaches files through the directories its package names.
@@ -262,6 +261,7 @@ fn launch_installed(
         row.preopens = super::preopens::of(app, &row.env)
             .ok_or(messenger::Error::Errno(-messenger::errno::EINVAL))?;
     }
+    retire_stopped(services, app.id);
     // A resident app the session opens itself starts with its tray icon only
     // (issue #928); the row keeps the flag, so a restart stays windowless.
     let background = svcpolicy::starts_in_background(app.resident, autostart);

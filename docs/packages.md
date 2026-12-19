@@ -701,12 +701,14 @@ the consent screen and the enforcement come from the same data:
   check its children against them). On `wasm32` they are also the app's
   reach: a WASI program sees only the directories it is started with, so
   `init` derives them at each launch (`pkgstore::preopens`): the install
-  directory, then one directory per rule (a file rule gives its parent,
-  `$HOME` is the session's), at most 8 paths and 1 KiB; a rule whose path is
+  directory, then one directory per rule (a file rule gives its parent and
+  a file directly under `/` is refused, `$HOME` is the session's), at most
+  8 paths and 1 KiB; a rule whose path is
   missing is left out (`INIT:LAUNCH:PREOPEN:MISSING`), one that cannot be
   turned into preopens refuses the launch (`INIT:LAUNCH:PREOPENS:FAIL`). The
   child opens each as itself, under its label, so a preopen grants nothing
-  its identity lacks;
+  its identity lacks (a rule's `read:` or `write:` is not carried: under a
+  preopen the identity decides);
 * each `[processes.<name>]` table compiles to a child label of its own
   (`pkgstore::rules::children`, see "Process tables" in section 3): the same
   entries by the same functions, without the baseline, and its `files` and

@@ -37,14 +37,15 @@ from judge import STOPS  # noqa: E402
 RAISE = (600, 58)
 POINT = (600, 200)
 TYPED = "ab"
-# The wasm32 core packages (`tools/wasm/packages.py`) and each app's
-# trace channel.
+# The wasm32 core packages (`tools/wasm/packages.py`), each app's trace
+# channel and how many preopens its manifest gives it: the install
+# directory, and `/docs` for Docs, `/proc` for Settings.
 APPS = (
-    ("os.lazy.calc", "CALC"),
-    ("os.lazy.docs", "DOCS"),
-    ("os.lazy.paint", "PAINT"),
-    ("os.lazy.pictures", "LRPLAY"),
-    ("os.lazy.settings", "SETTINGS"),
+    ("os.lazy.calc", "CALC", 1),
+    ("os.lazy.docs", "DOCS", 2),
+    ("os.lazy.paint", "PAINT", 1),
+    ("os.lazy.pictures", "LRPLAY", 1),
+    ("os.lazy.settings", "SETTINGS", 2),
 )
 LAUNCHED = f"MSGCTL:LAUNCH:CORE:DONE launched={len(APPS)} failed=0"
 # With the apps up no one colour (the desktop's) fills this much of the
@@ -56,7 +57,7 @@ SCRIPT = [
     # (`summary`), whenever that was.
     {"wait_for": "INIT:WASI:LAUNCHER:PASS", "seconds": 240},
     {"wait_for": "MSGCTL:LAUNCH:CORE:DONE", "seconds": 240},
-    *({"wait_for": f"{channel}:UP:PASS", "seconds": 240} for _, channel in APPS),
+    *({"wait_for": f"{channel}:UP:PASS", "seconds": 240} for _, channel, _ in APPS),
     {"wait_for": "XUID:POINTER:INPUTD", "seconds": 120},
     {"wait": 3000},
     {"compare": "app"},
@@ -121,8 +122,9 @@ REQUIRED = [
 ]
 REQUIRED += [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED]
 REQUIRED += ["PKGD:PROVISION:DONE", "INIT:WASI:LAUNCHER:PASS", LAUNCHED]
-for _package, _channel in APPS:
+for _package, _channel, _preopens in APPS:
     REQUIRED += [
+        f"INIT:LAUNCH:PREOPENS app={_package} n={_preopens}",
         f"INIT:LAUNCH:PASS app={_package} ",
         f"PKGD:LAUNCH:LABEL app:{_package} ",
         f"{_channel}:UP:PASS",
@@ -258,7 +260,7 @@ def summary(report: dict) -> dict:
 
     marks = report.get("marks") or {}
     started = marks.get("INIT:WASI:LAUNCHER:PASS")
-    ups = {channel: marks.get(f"{channel}:UP:PASS") for _, channel in APPS}
+    ups = {channel: marks.get(f"{channel}:UP:PASS") for _, channel, _ in APPS}
     return {
         "browser": report.get("browser", "unknown"),
         "launcher_to_up_ms": {

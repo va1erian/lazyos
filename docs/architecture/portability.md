@@ -2609,10 +2609,15 @@ what the code does.
   derives them on `wasm32` at each launch from the manifest `pkgd` stored
   (`pkgstore::preopens::derive`): the install directory first, then one
   directory per `files` rule (a file rule gives its parent, `$HOME` is the
-  session's, a path inside one already listed is dropped), within the
-  spawn limits (8 paths, 1 KiB). A rule whose path is not there is left
-  out and said (`INIT:LAUNCH:PREOPEN:MISSING`); rules that cannot be made
-  into preopens refuse the launch (`INIT:LAUNCH:PREOPENS:FAIL`). The
+  session's; a file directly under `/` is refused, `/` is never
+  preopened), within the spawn limits (8 paths, 1 KiB). A rule whose path
+  is not there, or a `$HOME` rule with no home in the session, is left out
+  and said (`INIT:LAUNCH:PREOPEN:MISSING`), so such an app starts with
+  less; rules that cannot be made into preopens refuse the launch
+  (`INIT:LAUNCH:PREOPENS:FAIL`). A rule's `read:`/`write:` is not carried:
+  under a preopen the child may do what its identity and label allow, and
+  an app that calls `lazyos.syscall` names absolute paths natively anyway,
+  so preopens scope WASI's path calls and confine nothing. The
   Linux personality's synthetic `/proc` counts as there. Nothing is
   preopened at `/`, and the child opens each as itself, under its label:
   a preopen grants nothing its identity does not hold. Docs declares
@@ -2662,9 +2667,12 @@ Left:
 2. The rest of WA4b2's list: process spawning from an app (the IDE's
    player, the Playground, the explorer's opener), the modes a WASI
    program cannot set, Files' copies and moves.
-3. Settings' version is read through the `/proc` preopen; no harness
+3. A file handed to an app at launch (open with) gets no preopen, so on
+   `wasm32` Docs or Picture Viewer cannot open a file they are given
+   outside their rules.
+4. Settings' version is read through the `/proc` preopen; no harness
    step opens its About page, so the text itself is not judged.
-4. The demo window is raised by a click on its title bar at a fixed
+5. The demo window is raised by a click on its title bar at a fixed
    point: the compositor's grid places it before any app.
 
 ## Perf baseline

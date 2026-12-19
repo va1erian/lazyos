@@ -168,7 +168,8 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(app_memory("CALC:UP:PASS"), {})
 
     def test_every_core_package_is_required(self):
-        for package, channel in APPS:
+        for package, channel, preopens in APPS:
+            self.assertIn(f"INIT:LAUNCH:PREOPENS app={package} n={preopens}", REQUIRED)
             self.assertIn(f"INIT:LAUNCH:PASS app={package} ", REQUIRED)
             self.assertIn(f"{channel}:UP:PASS", REQUIRED)
         self.assertIn(LAUNCHED, REQUIRED)

@@ -85,6 +85,10 @@ def pack(short: str, module: Path, version: str, out_dir: Path) -> Path:
             archive = pkgbuild.build(tree, Path(scratch) / "dist")
         except pkgbuild.BuildError as error:
             raise PackError(f"{short}: {error}") from error
+        size = archive.stat().st_size
+        if size > core_packages.MAX_PACKAGE_FILE:
+            raise PackError(f"{short}: {archive.name} is {size} bytes, over pkgd's "
+                            f"{core_packages.MAX_PACKAGE_FILE}-byte package limit")
         out_dir.mkdir(parents=True, exist_ok=True)
         final = out_dir / archive.name
         copy_if_changed(archive, final)

@@ -13,9 +13,11 @@
 //!
 //! Serial: `INIT:LAUNCH:PREOPENS app=<id> n=<count>` per launch, a
 //! `INIT:LAUNCH:PREOPEN:MISSING app=<id> path=<path>` per rule whose path is
-//! not on the volume, and `INIT:LAUNCH:PREOPENS:FAIL app=<id> <why>` when
-//! the package's rules cannot be turned into preopens (the launch is
-//! refused: an app is never started with less than it declared, or more).
+//! not on the volume (or a `$HOME` rule with no home: the app starts with
+//! less than it declared, and said so), and
+//! `INIT:LAUNCH:PREOPENS:FAIL app=<id> <why>` when the package's rules
+//! cannot be turned into preopens (the launch is refused rather than
+//! started with more, or with a root).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -76,7 +78,7 @@ const SYNTHETIC_PROC: &str = "/proc";
 /// What `path` names for the child: the synthetic `/proc` and its files, or
 /// what is on the volume, as `init` sees it.
 fn node(path: &str) -> Node {
-    if path == SYNTHETIC_PROC {
+    if path == SYNTHETIC_PROC || path.strip_prefix(SYNTHETIC_PROC) == Some("/self") {
         return Node::Dir;
     }
     if path

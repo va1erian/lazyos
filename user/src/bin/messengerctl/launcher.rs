@@ -26,7 +26,9 @@ use user::trace;
 /// What the registry calls an app the image ships (`AppInfo.origin`).
 const CORE: &str = "core";
 
-/// Launch every installed core app and exit.
+/// Launch every installed core app and exit. Its lines are the command's
+/// result (`trace::print!`, as the rest of `messengerctl`'s): the page's
+/// judge reads them whatever the trace mask.
 pub(crate) fn launch_core() -> ! {
     let init = match InitClient::try_connect(Native) {
         Ok(init) => init,
