@@ -45,14 +45,17 @@ impl<'a> Fdt<'a> {
     }
 
     /// Every enabled node one of whose `compatible` strings is `name`.
-    pub fn compatible(&self, name: &'a str) -> impl Iterator<Item = Node<'a>> + 'a {
+    pub fn compatible<'n>(&self, name: &'n str) -> impl Iterator<Item = Node<'a>> + 'n
+    where
+        'a: 'n,
+    {
         self.nodes()
             .filter(move |node| node.is_compatible(name) && node.is_enabled())
     }
 
     /// The first enabled node compatible with any of `names`, tried in the
     /// order of `names`.
-    pub fn first_compatible(&self, names: &[&'a str]) -> Option<Node<'a>> {
+    pub fn first_compatible(&self, names: &[&str]) -> Option<Node<'a>> {
         names.iter().find_map(|name| self.compatible(name).next())
     }
 
@@ -84,14 +87,16 @@ impl<'a> Fdt<'a> {
         })
     }
 
-    /// The RAM the `memory` nodes under the root describe (those whose
-    /// `device_type` is `memory`), with the root's cells. Empty ranges and
-    /// ranges that wrap past the address space are left out.
+    /// The RAM the enabled `memory` nodes under the root describe (those
+    /// whose `device_type` is `memory`), with the root's cells, as Linux
+    /// reads them. Empty ranges and ranges that wrap past the address space
+    /// are left out.
     pub fn memory(&self) -> impl Iterator<Item = MemoryRegion> + 'a {
         self.root()
             .children()
             .filter(|node| {
                 node.prop("device_type").and_then(|prop| prop.as_str()) == Some("memory")
+                    && node.is_enabled()
             })
             .filter_map(|node| node.reg())
             .flatten()
@@ -99,7 +104,8 @@ impl<'a> Fdt<'a> {
             .map(|(base, size)| MemoryRegion { base, size })
     }
 
-    /// The header's memory reservation map, without its terminator.
+    /// The header's memory reservation map, without its terminator; entries
+    /// that wrap past the address space are left out.
     pub fn reserved_map(&self) -> impl Iterator<Item = MemoryRegion> + 'a {
         self.reservations()
             .as_chunks::<16>()
@@ -110,6 +116,7 @@ impl<'a> Fdt<'a> {
                 size: be64(entry, 8).unwrap_or(0),
             })
             .take_while(|region| region.base != 0 || region.size != 0)
+            .filter(|region| region.base.checked_add(region.size).is_some())
     }
 
     /// The `reg` ranges of `/reserved-memory`'s children.
@@ -119,7 +126,7 @@ impl<'a> Fdt<'a> {
             .flat_map(|parent| parent.children())
             .filter_map(|node| node.reg())
             .flatten()
-            .filter(|&(_, size)| size != 0)
+            .filter(|&(base, size)| size != 0 && base.checked_add(size).is_some())
             .map(|(base, size)| MemoryRegion { base, size })
     }
 }

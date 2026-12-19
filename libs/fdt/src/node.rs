@@ -135,11 +135,14 @@ impl<'a> Node<'a> {
         Reg::new(self.prop("reg")?.value, self.parent_cells)
     }
 
-    /// The `status` property says the device is usable (absent means yes).
+    /// The device is usable: no `status`, or one that says `okay` (or the
+    /// older `ok`). A `status` that is present but not one of those, or not
+    /// a string at all, means disabled, as in Linux.
     pub fn is_enabled(&self) -> bool {
-        self.prop("status")
-            .and_then(|prop| prop.as_str())
-            .is_none_or(|status| status == "okay" || status == "ok")
+        match self.prop("status") {
+            None => true,
+            Some(prop) => matches!(prop.as_str(), Some("okay" | "ok")),
+        }
     }
 }
 

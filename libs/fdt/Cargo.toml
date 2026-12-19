@@ -11,8 +11,9 @@ name = "fdt"
 path = "src/lib.rs"
 
 [features]
-# Expose `fuzz::run` and the tree `build::Builder`, the byte entry point and
-# the test-tree writer shared by the seeded tests. Needs `std`.
+# Expose `fuzz::run` and `build::Builder`: the byte entry point the seeded
+# tests run (a cargo-fuzz target can call it too) and the test-tree writer.
+# Needs `std`.
 fuzz = []
 
 [dev-dependencies]

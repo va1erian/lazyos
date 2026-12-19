@@ -12,9 +12,13 @@ use crate::{be32, Error};
 pub const MAGIC: u32 = 0xd00d_feed;
 /// The header's size in bytes (version 17).
 pub const SIZE: usize = 40;
-/// The version this reader writes and reads; it also reads any blob whose
-/// `last_comp_version` is 16 or 17 (the block layout is the same).
+/// The version this reader writes and reads; it also reads any later
+/// version whose `last_comp_version` is 16 or 17 (the block layout is the
+/// same).
 pub const VERSION: u32 = 17;
+/// The largest blob read: Linux arm64's `MAX_FDT_SIZE`. A hostile
+/// `totalsize` must not make the boot path map or scan gigabytes.
+pub const MAX_SIZE: usize = 2 * 1024 * 1024;
 
 /// The header's fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,14 +38,34 @@ pub struct Header {
 pub(crate) struct Blocks<'a> {
     pub structs: &'a [u8],
     pub strings: &'a [u8],
-    /// From the map's start to the end of the blob: the map has no size of
-    /// its own, only a terminating entry.
+    /// From the map's start to the next block (or the blob's end): the map
+    /// has no size of its own, only a terminating entry.
     pub reservations: &'a [u8],
 }
 
 impl Header {
-    /// Read and check the header at the start of `bytes`.
+    /// The blob's total size from its first [`SIZE`] bytes: what a boot
+    /// path that has only the tree's address reads before it builds the
+    /// slice [`crate::Fdt::new`] takes. The header is checked as
+    /// [`Header::read`] checks it, and the size is at least [`SIZE`] and at
+    /// most [`MAX_SIZE`].
+    pub fn total_size(prefix: &[u8]) -> Result<usize, Error> {
+        let header = Header::fields(prefix)?;
+        Ok(header.total_size as usize)
+    }
+
+    /// Read and check the header at the start of `bytes`, which must hold
+    /// the whole blob.
     pub fn read(bytes: &[u8]) -> Result<Header, Error> {
+        let header = Header::fields(bytes)?;
+        if header.total_size as usize > bytes.len() {
+            return Err(Error::Truncated);
+        }
+        Ok(header)
+    }
+
+    /// The header's fields, checked for magic, version and size bounds.
+    fn fields(bytes: &[u8]) -> Result<Header, Error> {
         let word = |index: usize| be32(bytes, index * 4).ok_or(Error::Truncated);
         if word(0)? != MAGIC {
             return Err(Error::BadMagic);
@@ -57,12 +81,20 @@ impl Header {
             strings_size: word(8)?,
             struct_size: word(9)?,
         };
-        if header.version < 16 || !(16..=VERSION).contains(&header.last_compatible_version) {
+        // Version 16 headers are 36 bytes (no structure block size): only
+        // 17 and later, and only those a version 17 reader may read.
+        if header.version < VERSION
+            || header.version < header.last_compatible_version
+            || !(16..=VERSION).contains(&header.last_compatible_version)
+        {
             return Err(Error::Version);
         }
         let total = header.total_size as usize;
-        if total < SIZE || total > bytes.len() {
+        if total < SIZE {
             return Err(Error::Truncated);
+        }
+        if total > MAX_SIZE {
+            return Err(Error::TooLarge);
         }
         Ok(header)
     }
@@ -89,7 +121,16 @@ impl Header {
         {
             return Err(Error::BadLayout);
         }
-        let reservations = &blob[reservations_start..];
+        // The map has no size of its own: it ends at whichever block follows
+        // it, or at the blob's end, so a map missing its terminator cannot
+        // read the structure or strings blocks as reservations.
+        let reservations_end = [self.struct_offset, self.strings_offset]
+            .into_iter()
+            .map(|offset| offset as usize)
+            .filter(|&offset| offset >= reservations_start)
+            .min()
+            .unwrap_or(blob.len());
+        let reservations = &blob[reservations_start..reservations_end];
         if !terminated(reservations) {
             return Err(Error::BadReservations);
         }

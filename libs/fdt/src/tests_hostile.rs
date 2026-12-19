@@ -61,6 +61,7 @@ fn header_lies_are_refused() {
     assert_eq!(lie(3, u32::MAX), Some(Error::BadLayout));
     assert_eq!(lie(4, 4), Some(Error::BadLayout)); // map inside the header
     assert_eq!(lie(5, 15), Some(Error::Version));
+    assert_eq!(lie(5, 16), Some(Error::Version));
     assert_eq!(lie(6, 18), Some(Error::Version));
     assert_eq!(lie(8, u32::MAX), Some(Error::BadLayout));
     assert_eq!(lie(9, u32::MAX), Some(Error::BadLayout));
@@ -202,4 +203,105 @@ fn seeded_fuzz() {
         data.extend(rng.bytes(len as usize));
         run(&data);
     });
+}
+
+#[test]
+fn versions_before_17_or_past_their_compatibility_are_refused() {
+    let good = rk3399();
+    for (version, last) in [(16, 16), (17, 18), (18, 18), (17, 15)] {
+        let mut blob = good.clone();
+        set_word(&mut blob, 5, version);
+        set_word(&mut blob, 6, last);
+        assert_eq!(
+            Fdt::new(&blob).err(),
+            Some(Error::Version),
+            "{version}/{last}"
+        );
+    }
+    // A later version that a 17 reader may still read.
+    let mut later = good.clone();
+    set_word(&mut later, 5, 18);
+    set_word(&mut later, 6, 16);
+    assert!(Fdt::new(&later).is_ok());
+}
+
+#[test]
+fn total_size_from_a_prefix_is_bounded() {
+    use crate::header::{Header, MAX_SIZE, SIZE};
+    let good = rk3399();
+    // The boot path knows only the tree's address: the first 40 bytes say
+    // how much to read.
+    assert_eq!(Header::total_size(&good[..SIZE]), Ok(good.len()));
+    assert_eq!(Header::total_size(&good[..SIZE - 1]), Err(Error::Truncated));
+    let mut huge = good.clone();
+    set_word(&mut huge, 1, 0xffff_fff0);
+    assert_eq!(Header::total_size(&huge[..SIZE]), Err(Error::TooLarge));
+    assert_eq!(Fdt::new(&huge).err(), Some(Error::TooLarge));
+    set_word(&mut huge, 1, (MAX_SIZE + 1) as u32);
+    assert_eq!(Header::total_size(&huge[..SIZE]), Err(Error::TooLarge));
+    set_word(&mut huge, 1, 12);
+    assert_eq!(Header::total_size(&huge[..SIZE]), Err(Error::Truncated));
+}
+
+#[test]
+fn disabled_or_malformed_status_hides_memory_and_devices() {
+    let tree = |status: &[u8]| {
+        Builder::new()
+            .begin("")
+            .cells("#address-cells", &[2])
+            .cells("#size-cells", &[2])
+            .begin("memory@0")
+            .strs("device_type", &["memory"])
+            .cells("reg", &[0, 0, 0, 0x1000_0000])
+            .end()
+            .begin("memory@80000000")
+            .strs("device_type", &["memory"])
+            .cells("reg", &[0, 0x8000_0000, 0, 0x1000_0000])
+            .prop("status", status)
+            .end()
+            .end()
+            .finish()
+    };
+    for (status, counted) in [
+        (&b"okay\0"[..], 2),
+        (b"ok\0", 2),
+        (b"disabled\0", 1),
+        (b"fail\0", 1),
+        // Not a single terminated string: disabled, as Linux reads it.
+        (b"okay", 1),
+        (b"", 1),
+        (b"okay\0okay\0", 1),
+    ] {
+        let blob = tree(status);
+        let fdt = Fdt::new(&blob).unwrap();
+        assert_eq!(fdt.memory().count(), counted, "{status:?}");
+    }
+}
+
+#[test]
+fn wrapping_reservations_are_left_out() {
+    let blob = Builder::new()
+        .reserve(u64::MAX - 1, 16)
+        .reserve(0x1000, 0x1000)
+        .begin("")
+        .end()
+        .finish();
+    let fdt = Fdt::new(&blob).unwrap();
+    let map: std::vec::Vec<_> = fdt.reserved_map().collect();
+    assert_eq!(
+        map,
+        [crate::MemoryRegion {
+            base: 0x1000,
+            size: 0x1000
+        }]
+    );
+}
+
+#[test]
+fn a_runtime_needle_needs_no_blob_lifetime() {
+    let blob = rk3399();
+    let fdt = Fdt::new(&blob).unwrap();
+    let needle = std::string::String::from("arm,gic-v3");
+    assert_eq!(fdt.compatible(&needle).count(), 1);
+    assert!(fdt.first_compatible(&[needle.as_str()]).is_some());
 }

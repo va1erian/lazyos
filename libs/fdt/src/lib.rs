@@ -6,7 +6,8 @@
 //! untrusted input. [`Fdt::new`] checks the header and walks the whole
 //! structure block once: every token in bounds and aligned, every name and
 //! string terminated inside its block, nodes balanced and at most
-//! [`MAX_DEPTH`] deep, a node's properties before its children, one root.
+//! [`MAX_DEPTH`] levels, a node's properties before its children, one root,
+//! and no more than [`header::MAX_SIZE`] bytes.
 //! What it accepts the queries then read without a further error; they
 //! still index with checked reads, so a broken promise ends an iteration
 //! early and never panics.
@@ -45,8 +46,9 @@ pub use query::{MemoryRegion, Stdout};
 
 use token::{Cursor, Token};
 
-/// The deepest a node may nest (the root is depth 0). Real trees stay under
-/// ten; the bound keeps [`query::Nodes`]'s stack fixed.
+/// How many levels of nodes a tree may have: the root is depth 0, so every
+/// node's [`Node::depth`] is below this. Real trees stay under ten levels;
+/// the bound keeps [`query::Nodes`]'s stack fixed.
 pub const MAX_DEPTH: usize = 32;
 
 /// Why a blob is not a device tree LazyOS reads.
@@ -56,7 +58,10 @@ pub enum Error {
     Truncated,
     /// Not `0xd00dfeed`.
     BadMagic,
-    /// A version this reader does not know (it reads 17, and 16-compatible).
+    /// Larger than [`header::MAX_SIZE`].
+    TooLarge,
+    /// A version this reader does not know: it reads version 17 and later
+    /// blobs that stay compatible with 16 or 17.
     Version,
     /// A block outside the blob, or overlapping the header.
     BadLayout,
@@ -68,7 +73,7 @@ pub enum Error {
     /// A node or property name not terminated, not UTF-8, or out of the
     /// strings block, at this offset in the structure block.
     BadName(usize),
-    /// Nodes nested deeper than [`MAX_DEPTH`].
+    /// More than [`MAX_DEPTH`] levels of nodes.
     TooDeep,
     /// A property after a child node of the same node, at this offset.
     PropertyAfterChild(usize),
