@@ -18,8 +18,11 @@ pub fn cycles_never_go_back() -> Result<(), String> {
 }
 
 /// Over five ticks the counter, converted with its calibration, measures
-/// what the monotonic clock does to within a tick either way (the clock is
-/// anchored to the ticks and capped inside the current one).
+/// what the monotonic clock does to within two ticks either way. The clock
+/// is anchored to the ticks and capped inside the current one, so it is a
+/// tick off at most on hardware; an emulated CPU (TCG on a loaded CI
+/// runner) delivers a tick late or two in a burst, which moves the clock a
+/// whole tick against the counter (seen: 40 ms of cycles for 50 ms of ticks).
 pub fn cycles_agree_with_ticks() -> Result<(), String> {
     if time::cycles_per_tick() == 0 {
         crate::trace::test!("arch_time_cycles_agree_with_ticks:INFO:uncalibrated; skipped");
@@ -32,9 +35,9 @@ pub fn cycles_agree_with_ticks() -> Result<(), String> {
     });
     check!(ticked, "five ticks did not come");
     let ns = time::cycles_to_ns(cycles).ok_or("calibrated, yet no conversion")?;
-    let tick = 10_000_000;
+    let slack = 2 * 10_000_000;
     check!(
-        ns + tick >= mono && ns <= mono + tick,
+        ns + slack >= mono && ns <= mono + slack,
         "{cycles} cycles are {ns} ns, the monotonic clock moved {mono} ns"
     );
     check!(
