@@ -161,6 +161,68 @@ pub fn dma_teardown_releases_all() -> Result<(), String> {
     Ok(())
 }
 
+/// A driver thread that dies while its leader lives on in the address
+/// space, and holds a handle to its DMA buffer too: the reap takes the
+/// thread's slot out of the task table before the claim is released, and
+/// the mapping it made still leaves the live table (the dying table is
+/// passed down, not looked up by the dead slot), though the buffer lives.
+pub fn dma_teardown_unmaps_from_a_live_group() -> Result<(), String> {
+    let fx = Fixture::new()?;
+    let base = idle_pool()?;
+    let dev = add_device(Spec::nic(None))?;
+    let leader = spawn_driver(driver_cred())?;
+    enter(leader)?;
+    let thread = task::spawn_thread("dma-thread", crate::process::USER_STACK_TOP, 0, 0)
+        .map_err(String::from)?;
+    crate::ipc::credentials::set(thread, driver_cred());
+    enter(thread)?;
+    let handle = expect_ok(claim_plain(dev), "claim")?;
+    let mut bus = 0u64;
+    let buffer = expect_ok(dma_alloc(handle, 2 * 4096, 0, &mut bus), "alloc")?;
+    let va = crate::ipc::shared::map(buffer).map_err(|error| error.message().to_string())?;
+    let table = task::harness::aspace(thread).ok_or("no table")?;
+    check!(
+        task::harness::aspace(leader) == Some(table),
+        "the thread does not share the leader's table"
+    );
+    check!(leaf_at(table, va).is_some(), "the buffer is not mapped");
+    let object = handles::get(buffer)
+        .map_err(|_| "no buffer entry")?
+        .object_id;
+    crate::ipc::shared::harness::give(object, leader).map_err(|error| error.message())?;
+    leave(&fx);
+
+    // Done with no exit bookkeeping, as the timer sweep leaves a task:
+    // its claim was not released at exit (`dev::release_exited`), so the
+    // reap releases it, the slot already out of the task table.
+    task::harness::set_state(thread, crate::task::TaskState::Done);
+    let reaped = task::reap_child().map(|reaped| reaped.0);
+    task::reclaim_pending();
+    check!(
+        task::harness::state(thread).is_none(),
+        "the thread was not reclaimed (reaped {reaped:?})"
+    );
+    for page in 0..2u64 {
+        check!(
+            leaf_at(table, va + page * PAGE_SIZE).is_none(),
+            "page {page} of the dead owner's DMA buffer is still mapped"
+        );
+    }
+    check!(CLAIMS.lock().len() == 0, "claims leaked");
+    check!(
+        crate::ipc::shared::harness::word(object, 0).is_some(),
+        "the leader's buffer went with the thread"
+    );
+    task::harness::finish(leader, 0);
+    check!(
+        task::reap_child().map(|reaped| reaped.0) == Some(leader),
+        "the leader was not reaped"
+    );
+    check!(pool() == base, "pool leaked: {:?} != {:?}", pool(), base);
+    check!(usage(Resource::DmaMemory) == 0, "quota leaked");
+    Ok(())
+}
+
 /// Bus mastering is cleared before any DMA frame returns to the pool, on the
 /// release path, the task-death path and the zombie-exit path.
 pub fn dma_busmaster_ordering() -> Result<(), String> {
@@ -389,5 +451,9 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("dev_dma_lifetime_transfer", dma_lifetime_transfer),
     ("dev_dma_share_only", dma_share_only),
     ("dev_dma_teardown_releases_all", dma_teardown_releases_all),
+    (
+        "dev_dma_teardown_unmaps_from_a_live_group",
+        dma_teardown_unmaps_from_a_live_group,
+    ),
     ("dev_dma_busmaster_ordering", dma_busmaster_ordering),
 ];

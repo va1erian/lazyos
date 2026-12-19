@@ -50,6 +50,10 @@ programs! {
     /// fixture `init` starts as `user` (stage WA4a, `tools/wasm/fixtures`).
     /// Only the wasm32 boot volume carries it.
     STDCHECK = "stdcheck";
+    /// `threadcheck`, the WebAssembly boot's `std` threads check: a WASI
+    /// fixture `init` starts as `user` after `stdcheck` (stage WA4b,
+    /// `tools/wasm/fixtures`). Only the wasm32 boot volume carries it.
+    THREADCHECK = "threadcheck";
     /// `healthd`, the health monitor.
     HEALTHD = "healthd";
     /// `clipboardd`, the clipboard service.

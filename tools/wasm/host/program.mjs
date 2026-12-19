@@ -82,6 +82,8 @@ export function gateWith(enter, mark, seen) {
 /** A page, and its 32-bit words. */
 const PAGE = 4096;
 const WORDS = PAGE / 4;
+// What `user_append` answers when the memory cannot grow (`u64::MAX`).
+const NONE = 0xffff_ffff_ffff_ffffn;
 
 /**
  * Sync a buffer copy (`kernel/src/ipc/shared/copies/sync.rs`): `pages` is
@@ -119,11 +121,17 @@ export function syncPages(pages, kernel, frames, count, offset, push) {
  * enters the kernel. Gives the `imports` and `live()`, whether a program's
  * frames are on this Worker's stack now.
  */
+/** The kernel functions the loader routed a WASI program's `memory.atomic`
+ * waits and its `memory.grow` to (`libs/wasmprog/src/waits.rs`, WA4b). */
+const ROUTED = new Set(["atomic_wait32", "atomic_wait64", "atomic_notify", "memory_grow"]);
+
 /** The kernel export a WASI import is bound to, or null: the module the
- * kernel checked imports nothing else (`libs/wasiabi`). */
+ * kernel checked imports nothing else (`libs/wasiabi`), and the loader
+ * added only its routed calls. */
 export function wasiExport(module, name) {
   if (module === "wasi_snapshot_preview1") return `wasi_${name}`;
   if (module === "wasi" && name === "thread-spawn") return "wasi_thread_spawn";
+  if (module === "lazyos" && ROUTED.has(name)) return `lazyos_${name}`;
   return null;
 }
 
@@ -153,10 +161,12 @@ export function bindImports(module, exports, shared, gated) {
   return imports;
 }
 
-export function programImports(memory, kernel, note, enter) {
-  // The module's bytes from `load_program`, compiled in `start_program`,
-  // until `drop_program`; its instance once it runs.
+export function programImports(memory, kernel, note, enter, share = () => {}) {
+  // The module's bytes from `load_program`, compiled in `start_program`;
+  // the compiled module (or a thread's, `adopt`) until `drop_program`;
+  // its instance once it runs.
   let code = null;
+  let compiled = null;
   let program = null;
   // The program's memory: a WASI program's from `load_program` on, a
   // native one's once it is instantiated.
@@ -181,9 +191,65 @@ export function programImports(memory, kernel, note, enter) {
   /** Whether `[at, at + len)` is inside `buffer`. */
   const inside = (buffer, at, len) => buffer !== null && at + len <= buffer.byteLength;
 
+  /**
+   * Run `body` (program code) on a new instance of the module on `own`,
+   * compiling `code` first if the module is not compiled yet (the first
+   * task's: in the program's time, where the timer may take the CPU,
+   * never in `load_program`'s with the CPU held): 0 when it returned, 1
+   * when it did not compile or instantiate, 2 when it trapped.
+   * Instantiating runs the module's start function, which for a thread of
+   * a WASI program finds its memory filled already.
+   */
+  function run(body) {
+    running = true;
+    let ran;
+    let linked = false;
+    try {
+      if (compiled === null) {
+        compiled = new WebAssembly.Module(code);
+        code = null;
+      }
+      const imports = bindImports(compiled, kernel().exports, own, gated);
+      program = new WebAssembly.Instance(compiled, imports);
+      linked = true;
+      if (own === null) {
+        own = program.exports.memory;
+        owned = own.buffer.byteLength;
+      }
+      body(program.exports);
+      ran = 0;
+    } catch (error) {
+      if (passes(error)) throw error;
+      if (!linked && error instanceof WebAssembly.CompileError) {
+        note(`wasm: the program did not compile: ${error}\n`);
+        ran = 1;
+      } else if (!linked && (error instanceof WebAssembly.LinkError || error instanceof TypeError)) {
+        note(`wasm: the program did not instantiate: ${error}\n`);
+        ran = 1;
+      } else if (trapped(error)) {
+        const first = thrown ?? error;
+        note(`wasm: trap: ${String(first.message || first)}\n`);
+        ran = 2;
+      } else {
+        throw error;
+      }
+    } finally {
+      thrown = null;
+      // Its frames are off the stack; the kernel still reads its memory
+      // (the growth it made itself is charged) before `drop_program`.
+      running = false;
+    }
+    // Back into the kernel's frames, which only a Worker holding the CPU
+    // may run (it still does if a call trapped under it).
+    if (!inCall) enter();
+    inCall = false;
+    return ran;
+  }
+
   const imports = {
     load_program(ptr, len, wasi, min, max) {
       code = null;
+      compiled = null;
       program = null;
       own = null;
       // A copy: the kernel frees its bytes once this returns.
@@ -207,54 +273,26 @@ export function programImports(memory, kernel, note, enter) {
         enter();
         return 1;
       }
-      running = true;
-      let ran;
-      let linked = false;
-      try {
-        // Compiled here, in the program's time (the timer may take the
-        // CPU meanwhile), never in `load_program`'s (with the CPU held).
-        const compiled = new WebAssembly.Module(code);
-        code = null;
-        const imports = bindImports(compiled, kernel().exports, own, gated);
-        program = new WebAssembly.Instance(compiled, imports);
-        linked = true;
-        if (own === null) {
-          own = program.exports.memory;
-          owned = own.buffer.byteLength;
-        }
-        program.exports._start();
-        ran = 0;
-      } catch (error) {
-        if (passes(error)) throw error;
-        if (!linked && error instanceof WebAssembly.CompileError) {
-          note(`wasm: the program did not compile: ${error}\n`);
-          ran = 1;
-        } else if (!linked && (error instanceof WebAssembly.LinkError || error instanceof TypeError)) {
-          note(`wasm: the program did not instantiate: ${error}\n`);
-          ran = 1;
-        } else if (trapped(error)) {
-          const first = thrown ?? error;
-          note(`wasm: trap: ${String(first.message || first)}\n`);
-          ran = 2;
-        } else {
-          throw error;
-        }
-      } finally {
-        thrown = null;
-        // Its frames are off the stack; the kernel still reads its memory
-        // (the growth it made itself is charged) before `drop_program`.
-        running = false;
+      return run((exports) => exports._start());
+    },
+    share_program(slot) {
+      // A thread of this program (WA4b): its Worker runs this module on
+      // this memory (`adopt`, through the runner, in the run's order).
+      // Asked from a call of the program's, so it was compiled.
+      if (compiled && own) share(slot >>> 0, compiled, own);
+    },
+    start_thread_program(tid, arg) {
+      if (!compiled || !own) {
+        enter();
+        return 1;
       }
-      // Back into the kernel's frames, which only a Worker holding the CPU
-      // may run (it still does if a call trapped under it).
-      if (!inCall) enter();
-      inCall = false;
-      return ran;
+      return run((exports) => exports.wasi_thread_start(tid | 0, arg | 0));
     },
     drop_program() {
       // However it ended: the memory goes now, and the Worker, recycled for
       // the next task (`workers.mjs`), cannot reach this program's memory.
       code = null;
+      compiled = null;
       program = null;
       own = null;
       owned = 0;
@@ -296,6 +334,30 @@ export function programImports(memory, kernel, note, enter) {
         return 1;
       }
     },
+    user_append(want) {
+      // A copy at the end of a memory the program grows itself (WA4b):
+      // one `grow`, atomic against the program's own on any thread, whose
+      // old size is where the new bytes start. `owned` stays: these bytes
+      // are the kernel's, not a break's.
+      if (!own) return NONE;
+      const bytes = BigInt.asUintN(64, want);
+      if (bytes === 0n || bytes % 65536n !== 0n) return NONE;
+      try {
+        return BigInt(own.grow(Number(bytes / 65536n))) * 65536n;
+      } catch {
+        // Past the memory's maximum.
+        return NONE;
+      }
+    },
   };
-  return { imports, live: () => running };
+  /** This Worker's next task is a thread of the program compiled as
+   * `module` on `memory`, shared by its creator's Worker. */
+  function adopt(module, memory) {
+    code = null;
+    compiled = module;
+    program = null;
+    own = memory;
+    owned = own.buffer.byteLength;
+  }
+  return { imports, live: () => running, adopt };
 }

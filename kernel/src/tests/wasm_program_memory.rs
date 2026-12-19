@@ -1,10 +1,12 @@
 //! A program's memory on WebAssembly (stage WA2b, the review's reservation):
-//! its uid is charged the memory's whole maximum when it loads, since what
-//! it grows by itself (`memory.grow`) no syscall sees, so that growth
-//! charges nothing more, and a uid whose quota cannot hold the maximum is
-//! refused the program; a native maximum past 64 MiB is refused and a WASI
-//! one capped at 256 MiB; its break never comes down; the loader keeps the
-//! heap's reserve.
+//! a native program's uid is charged the memory's whole maximum when it
+//! loads, since what it grows by itself (`memory.grow`) no syscall sees,
+//! so that growth charges nothing more, and a uid whose quota cannot hold
+//! the maximum is refused the program; a native maximum past 64 MiB is
+//! refused and a WASI one capped at 256 MiB, of which a WASI program is
+//! charged its initial memory (its growth is routed to the kernel and
+//! charged as it happens, `wasm_wasi_quota`); its break never comes down;
+//! the loader keeps the heap's reserve.
 
 use alloc::format;
 use alloc::string::String;
@@ -162,7 +164,7 @@ fn module_with_max(pages: u32) -> Vec<u8> {
 
 /// A native program may declare 64 MiB and no more (its memory is its
 /// module's, so it cannot be lowered); a WASI program declaring 1 GiB is
-/// given 256 MiB, and charged that.
+/// given 256 MiB, and charged its initial memory (17 pages) only.
 fn memory_caps() -> Result<(), String> {
     let cap_pages = (crate::limits::NATIVE_MEMORY_MAX / wasmprog::PAGE_BYTES) as u32;
     let before = usage();
@@ -187,7 +189,7 @@ fn memory_caps() -> Result<(), String> {
     let max = crate::arch::aspace::program_max_pages(space);
     release(space)?;
     check!(loaded.is_ok(), "the WASI module was refused: {loaded:?}");
-    let want = crate::limits::WASI_MEMORY_MAX + wasi.len() as u64;
+    let want = 17 * wasmprog::PAGE_BYTES + wasi.len() as u64;
     check!(
         charged == want,
         "a WASI program declaring 1 GiB was charged {charged}, not {want}"

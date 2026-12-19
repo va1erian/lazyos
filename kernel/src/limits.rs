@@ -258,7 +258,12 @@ pub const WAITSETS_PER_TASK: usize = 64;
 /// `wasm32-wasip1-threads` program, and a shared memory cannot move, so a
 /// browser reserves its whole maximum when the program starts. 256 MiB
 /// holds an app's heap and its surfaces' copies at 1440p several times
-/// over.
+/// over. Its uid is not charged this maximum: the loader routes the
+/// program's every `memory.grow` to the kernel (`wasmprog::waits`), so the
+/// load charges its initial memory and each growth, its own or a buffer
+/// copy's (`arch::wasm::aspace::append_private`), is charged before the
+/// memory grows. Apps that each declare it and use a few MiB so share one
+/// uid's quota.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub const WASI_MEMORY_MAX: u64 = 256 * MIB;
 /// The largest memory a native WebAssembly program may declare

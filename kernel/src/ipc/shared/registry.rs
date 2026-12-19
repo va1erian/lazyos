@@ -152,9 +152,17 @@ pub(super) fn unmap_mapping(copies: &mut Copies, mapping: &Mapping, size: u64) {
     );
 }
 
-/// Drop the calling task's mapping for `buffer`, if it has one.
-pub(super) fn unmap_slot(copies: &mut Copies, buffer: &mut Buffer, slot: usize) {
-    if let Some(index) = buffer.mappings.iter().position(|m| m.slot == slot) {
+/// Drop the mapping task `slot` made of `buffer` in `table`, its address
+/// space, if it has one. The table must match too: a thread that mapped a
+/// buffer and ended while its siblings live leaves its mapping recorded
+/// under its slot until the last sharer goes, and a new task in that slot
+/// (another process) must not unmap it.
+pub(super) fn unmap_slot(copies: &mut Copies, buffer: &mut Buffer, slot: usize, table: u64) {
+    if let Some(index) = buffer
+        .mappings
+        .iter()
+        .position(|m| m.slot == slot && m.table == table)
+    {
         let mapping = buffer.mappings.remove(index);
         unmap_mapping(copies, &mapping, buffer.size);
     }

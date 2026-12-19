@@ -332,6 +332,8 @@ with a heap that already exists), so they follow RAM alone:
 | Per-process live shared buffers | 640 | `ipc::shared::MAX_BUFFERS_PER_PROCESS`: the topics broker maps one event ring per subscription (512 at most); the bytes are configurable |
 | Linux `mmap` area | 96 TiB (`process::layout`) | Layout, not memory: quota and RAM bound use |
 | Wait-set items | 1024 per set (`limits::WAITSET_ITEMS`) | A watcher is allocated at `add`, never on the wake path; the bound caps one set's kernel memory ([event-rings-and-wait-sets.md](event-rings-and-wait-sets.md)) |
+| WASI program memory | 256 MiB (`limits::WASI_MEMORY_MAX`), whatever the module declares | A shared memory cannot move, so a browser reserves its whole maximum at start; wasm-ld declares 1 GiB. Not charged whole: the loader routes its every `memory.grow` to the kernel, so the uid is charged the initial memory at load and each growth (its own or a buffer copy's at the memory's end) when it happens. Past it the program's `memory.grow` fails and the kernel's copies are refused (WebAssembly only, stage WA4b) |
+| Native WebAssembly program memory | 64 MiB declared at most (`limits::NATIVE_MEMORY_MAX`) | `user/build.rs` links programs with it; a module declaring more is refused, and its maximum is charged to the uid at load (WebAssembly only) |
 | Wait sets | 64 per task (`limits::WAITSETS_PER_TASK`), `task_max * 64` in all | A UI thread needs one, an `epoll` program one per instance |
 | Notification objects | 16384 (`ipc::notify::MAX_OBJECTS`) | Each user end is also a handle; the cap bounds a task loop's kernel memory |
 

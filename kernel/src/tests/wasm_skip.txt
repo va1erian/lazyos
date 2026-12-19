@@ -645,6 +645,7 @@ dev_dma_records_are_recycled trusted hands the syscall surface kernel buffers, a
 dev_dma_lifetime_transfer trusted hands the syscall surface kernel buffers, and needs fork too
 dev_dma_share_only trusted hands the syscall surface kernel buffers, and needs fork too
 dev_dma_teardown_releases_all trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_teardown_unmaps_from_a_live_group trusted hands the syscall surface kernel buffers, and needs fork too
 dev_dma_busmaster_ordering trusted hands the syscall surface kernel buffers, and needs fork too
 dev_stress_dma_spawn_kill_soak trusted hands the syscall surface kernel buffers, and needs fork too
 dev_stress_irq_storm_queue_depth_one trusted hands the syscall surface kernel buffers, and needs fork too

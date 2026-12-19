@@ -11,7 +11,10 @@ boot. Since WA2c the boot also waits for `logd`'s central subscriptions
 per mapper) and fails on a buffer that could not be mapped. Since WA4a
 it waits for the first `std` program: `init` starts the WASI fixture
 `stdcheck` as `user` with `/tmp` as its preopen (`INIT:WASI:SPAWN:PASS`),
-and the fixture passes every step (`WASI:STDCHECK:PASS`). The lines are the kernel's console, which mirrors every program's
+and the fixture passes every step (`WASI:STDCHECK:PASS`). Since WA4b it
+waits for threads in a `std` program too: `init` starts `threadcheck`
+(`INIT:WASI:THREADS:PASS`), which passes every step
+(`WASI:THREADCHECK:PASS`). The lines are the kernel's console, which mirrors every program's
 trace line (`user/src/trace.rs`), in the order the kernel wrote them.
 """
 
@@ -29,6 +32,8 @@ MILESTONES = {
     "LOGD:CENTRAL:READY": "logd's central subscriptions never stood",
     "INIT:WASI:SPAWN:PASS": "init did not start the WASI fixture",
     "WASI:STDCHECK:PASS": "the WASI fixture did not pass",
+    "INIT:WASI:THREADS:PASS": "init did not start the WASI threads fixture",
+    "WASI:THREADCHECK:PASS": "the WASI threads fixture did not pass",
 }
 
 RE_READY = re.compile(r"^INIT:READY name=([a-z0-9_-]+) ticks=(\d+)$")
@@ -57,6 +62,9 @@ STOPS = (
     # preopen the kernel could not open for it (stage WA4a).
     re.compile(r"WASI:STDCHECK:FAIL:"),
     re.compile(r"^INIT:WASI:SPAWN:FAIL"),
+    # The threads fixture's failed step, or its spawn refused (WA4b).
+    re.compile(r"WASI:THREADCHECK:FAIL:"),
+    re.compile(r"^INIT:WASI:THREADS:FAIL"),
     re.compile(r"PROC:WASI:FAIL:"),
     re.compile(r"wasm: the program did not compile: "),
 )

@@ -245,3 +245,7 @@ pub fn forget(slot: usize) {
 /// `slot`'s task was reaped: nothing of it is held here past that.
 #[inline(always)]
 pub fn reaped(_slot: usize) {}
+
+/// A buffer copy is about to be placed: x86-64 maps buffers, it makes no
+/// copies.
+pub fn settle_program(_space: crate::mem::AddressSpace) {}

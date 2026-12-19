@@ -206,7 +206,8 @@ fn answering() -> Vec<u8> {
             ),
             Load(OUT, 1),
             Load(EVENTS, 7),
-            Call("thread-spawn", alloc::vec![I32(0)], -i32::from(e::AGAIN)),
+            // A module with no `wasi_thread_start` has nowhere to start one.
+            Call("thread-spawn", alloc::vec![I32(0)], -i32::from(e::NOSYS)),
             call("fd_prestat_get", &[I32(3), I32(o)], e::BADF),
             call("fd_fdstat_get", &[I32(1), I32(o)], e::SUCCESS),
             Load(OUT, i32::from(wasiabi::filetype::CHARACTER_DEVICE)),
