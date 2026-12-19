@@ -116,17 +116,22 @@ of them from the device tree at boot, never from a constant.
    is uncompressed. The entry accepts EL2 (U-Boot behind ARM Trusted
    Firmware) and EL1, and drops from EL2 to EL1. No UEFI: the stock
    U-Boot's support for it is unknown and extlinux needs none. A device
-   tree `libs/fdt` refuses stops the boot; its reason goes to an early
-   console given on the command line (`earlycon=uart8250,mmio32,0xff1a0000`
-   on the Ghost), since the tree that names the console is the one that
-   failed.
+   tree `libs/fdt` refuses stops the boot, and its reason goes to a
+   fallback UART each image is built with (a build switch: the DesignWare
+   UART at `0xff1a0000`, `mmio32`, `reg-shift` 2, for the Ghost; the PL011
+   at `0x0900_0000` for QEMU). The command line cannot name it: on arm64
+   it lives in the tree's own `/chosen/bootargs`, the tree that failed.
 3. **The kernel is position independent until it maps itself.** `booti`
    may move the image; the entry applies its own `R_AARCH64_RELATIVE`
    relocations, then builds an identity map (normal memory for the device
    tree's `memory` nodes in 2 MiB blocks, device memory for the rest of the
    first 4 GiB) and turns on the MMU and caches before any Rust code takes
    a lock: on a real Cortex-A, exclusive loads and stores need cacheable
-   memory. Moving the kernel to the high half is stage AA5's, with the
+   memory. `/reserved-memory` children marked `no-map` (ARM Trusted
+   Firmware's and OP-TEE's secure memory on real RK3399 firmware) stay out
+   of that map, as Linux leaves them out of its own: a speculative or
+   cacheable access to secure memory can raise an SError. QEMU has none, so
+   this is checked on the Ghost (AA7). Moving the kernel to the high half is stage AA5's, with the
    address space.
 4. **One machine for every device-tree board: `platform/dt`.** The console,
    the interrupt controller and the timer are picked by `compatible`, with
@@ -174,21 +179,25 @@ personality's aarch64 system-call table, and Wi-Fi.
 
 Before any LazyOS boot, from the stock system:
 
-1. Before any change, from a root shell on the stock system: save
-   `fw_printenv` (above all `bootcmd`, `shadow_bootcmd`, `kernel_addr_r`,
-   `fdt_addr_r`, `ramdisk_addr_r`), `/etc/fw_env.config` (where the
-   environment lives on the eMMC) and `dmesg`.
-2. Find the debug UART pins (uart2, 3.3 V, 1500000 baud, 8N1) and connect a
+1. Get a root shell on the stock system (the Shadow Codex instructions
+   call the vendor's unlock "God Mode"; it changes nothing permanent).
+   Save `fw_printenv` (above all `bootcmd`, `shadow_bootcmd`,
+   `kernel_addr_r`, `fdt_addr_r`, `ramdisk_addr_r`), `/etc/fw_env.config`
+   (where the environment lives on the eMMC) and `dmesg`.
+2. Back up the whole eMMC before anything writes to it: from that root
+   shell, `dd` every `mmcblk` device (the boot partitions too) to a USB
+   stick, or from maskrom with `rkdeveloptool`.
+3. Find the debug UART pins (uart2, 3.3 V, 1500000 baud, 8N1) and connect a
    3.3 V USB-to-serial adapter. Never a 5 V or RS-232 one.
-3. Interrupt U-Boot at power-on and save `version`, `bdinfo` and `help`
+4. Interrupt U-Boot at power-on and save `version`, `bdinfo` and `help`
    (does it have `booti`, `bootefi`, `sysboot`, FAT and ext4), and find
    which physical port is `usb 0`. Find how this board enters maskrom (the
    recovery mode in the SoC's ROM).
-4. Back up the whole eMMC (from maskrom with `rkdeveloptool`, or from a
-   Linux booted on USB) before anything writes to it.
-5. After the USB-boot change, boot a known Linux from the stick and save
-   `/sys/firmware/fdt`: the exact tree U-Boot hands a kernel, after its
-   fixups (`/memory`, `/chosen`, reservations). It becomes `libs/fdt`'s
+5. Only then make the USB-boot change of section 1 (its `fw_setenv`
+   calls), with step 1's output kept to undo it.
+6. Boot a known Linux from the stick and save `/sys/firmware/fdt`: the
+   exact tree U-Boot hands a kernel, after its fixups (`/memory`,
+   `/chosen`, reservations, `no-map` regions). It becomes `libs/fdt`'s
    Ghost fixture if its licence allows, and the reference for AA7.
 
 These answers fix AA7's USB stick layout and confirm or change decision 2.
@@ -197,8 +206,8 @@ These answers fix AA7's USB stick layout and confirm or change decision 2.
 
 | Risk | Mitigation |
 |---|---|
-| The stock U-Boot does not start an `Image` from USB as the Shadow Codex write-up suggests. | Step 4's `printenv` settles it on day one; a mainline U-Boot on a USB stick or in place of the vendor one (from maskrom, after the eMMC backup) is the fallback. |
-| The Ghost's device tree differs from mainline RK3399 boards (regulators, pins, which UART is the console). | Everything comes from the tree U-Boot passes; step 4 saves it, and a Ghost tree can ship on the USB stick. |
+| The stock U-Boot does not start an `Image` from USB as the Shadow Codex write-up suggests. | Steps 1 and 4 (`fw_printenv`, U-Boot's `printenv`) settle it on day one; a mainline U-Boot on a USB stick or in place of the vendor one (from maskrom, after the eMMC backup) is the fallback. |
+| The Ghost's device tree differs from mainline RK3399 boards (regulators, pins, which UART is the console). | Everything comes from the tree U-Boot passes; step 6 saves it, and a Ghost tree can ship on the USB stick. |
 | QEMU hides a hardware rule (cache and MMU state at entry, exclusives on device memory, a device's clock gated by the vendor kernel's choices). | Decision 3 turns the MMU on before the first lock; AA7 runs the suite on the board, not only on QEMU. |
 | USB on the board is more than "xHCI in the SoC": the Type-C and USB 2 PHYs, their clocks and GRF bits, the VBUS regulators (GPIO4_D1, GPIO1_A3), and the EHCI/OHCI ports `usbd` does not drive. | AA8 starts from whatever state U-Boot leaves the controller it booted from (`usb start`), and reads the PHYs and regulators from the tree; which physical ports are DWC3 is found on the box. |
 | 2 GiB is tight for the desktop with WebKit. | The kernel, the services and the small apps fit; the browser is measured when it gets there. |
