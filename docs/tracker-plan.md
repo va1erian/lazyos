@@ -3,7 +3,8 @@
 A small ProTracker `.mod` player whose job is to **demonstrate the LazyOS audio
 stack end to end**: file read from the VFS, in-process mixing, a paced stream to
 `sndd` over `os.lazy.audio.v1`, and a verdict from the sound harness. It is a
-demo, not a music app: 4-channel ProTracker only at first.
+demo, not a music app: 4-channel ProTracker only. The desktop player is a
+LazyRAD app over the same library ([`lazyrad-modplay.md`](lazyrad-modplay.md)).
 
 ## Why a tracker
 
@@ -14,28 +15,17 @@ demo, not a music app: 4-channel ProTracker only at first.
 - It needs exactly the things a real client needs: a stream, a ring, pacing,
   clean shutdown, a volume, and a data file. Each missing piece is a filed gap.
 
-## Current state (verified)
+## State
 
 | Piece | Status |
 |---|---|
-| `sndd` + `os.lazy.audio.v1` (`idl/audio.midl`): Open/AttachRing/Commit/Start/Stop/Drain/Position | works; `beep` is the only client |
-| Format | S16Le, 48 kHz stereo is what `beep` and its soak use; driver snaps params |
-| Mixing, volume, >1 stream per client | the system mixer `audiod` (docs/audio-plan.md): any number of streams, per-stream and master volume |
-| Client library | `libs/audioclient` `PlaybackStream` (#451); `modplay`'s sink is a thin wrapper over it |
-| Underrun/Drained events | declared, not published |
-| Data files on the boot volume | only `*.md` (`docs_embed`) |
-| Verification | `tools/sound/run.py` records QEMU's output; `analyze_wav.py` judges it |
-
-## Gaps (filed)
-
-| Issue | Gap | Needed for |
-|---|---|---|
-| #451 | `libs/audioclient`: shared `PlaybackStream` (open, blocking `write`, `position`, `drain`, RAII close), usable from native and musl | clean API; the GUI front end (M4) |
-| #452 | per-stream volume/mute in `os.lazy.audio.v1` | master volume without scaling samples in the client |
-| #453 | publish `system/audio/{card}/event` | underrun accounting; sleeping instead of polling |
-| #454 | embed binary assets (`/assets`) with a provenance manifest | shipping a `.mod` without `include_bytes!` |
-
-None of these block M0-M2; M3 is gated on #451 and #454, M4 on #451.
+| `sndd` + `os.lazy.audio.v1` (`idl/audio.midl`) | the hardware stream API |
+| Mixing, volume, many streams | the system mixer `audiod` ([audio-plan.md](audio-plan.md)): per-stream and master volume |
+| Client library | `libs/audioclient` `PlaybackStream`; `modplay`'s `Sink` (`user/src/bin/modplay/sink.rs`) wraps it |
+| Stream events | `system/audio/{card}/event` carries underruns (`AudioEvent`) |
+| `libs/modplay` | parser, mixer, effects, `Options { loops, separation }`, per-channel mute and levels; unit and seeded-fuzz tests, a `fuzz/` target |
+| `/system/bin/modplay` | `modplay <file.mod> [loops=<n>] [sep=<0-100>]` and the built-in `modplay selftest` melody |
+| Verification | `python tools/sound/run.py --modplay` records QEMU's output and `analyze_wav.py` checks the note sequence |
 
 ## Design
 
@@ -62,7 +52,7 @@ Decisions:
 
 - **Format scope:** `M.K.` / `M!K!` / `4CHN`, 31 samples. 6/8-channel and
   `FLT4` are rejected with a distinct error, not misplayed. Later extension.
-- **Effects (M0-M1):** arpeggio, slide up/down, tone portamento, vibrato, volume
+- **Effects:** arpeggio, slide up/down, tone portamento, vibrato, volume
   slide, set volume, position jump, pattern break, set speed/tempo, `E6` loop,
   `E9` retrigger, `EC` cut, `ED` delay, fine slides. Unsupported effects are
   ignored and counted, never an error.
@@ -93,18 +83,15 @@ serial markers: `MODPLAY:LOAD:<title>`, `MODPLAY:PLAY`, `MODPLAY:ROW:<order>:<ro
 (rate-limited), `MODPLAY:DONE:underruns=<n>`. Keep the stream busy: `sndd`
 reclaims a stream idle for 10 s, so the player must never stall mid-song.
 
-Until #451 lands the binary talks to `user::messenger::audio::Client` behind a
-tiny local `Sink` trait (`write(&[i16])`), so swapping to `PlaybackStream` is a
-one-file change.
+The `Sink` wraps `libs/audioclient`'s `PlaybackStream` (`write(&[i16])`).
 
 ### Demo content
 
 A real module file is not needed to prove the pipeline, and licensing is
-cleaner without one: `tools/sound/gen_mod.py` writes a tiny synthetic
-`demo.mod` (square/saw single-cycle samples, a bass line, arpeggio, slide and
-tempo change). A freely licensed (CC0) tune can be added later through the
-asset manifest from #454; its licence goes in the manifest, not in the
-commit message.
+cleaner without one: `libs/modplay/examples/gen_selftest.rs` generates the
+single-voice melody embedded as `user/src/bin/modplay/selftest.mod` (seven
+notes the harness checks). The player app's sample modules ship through the
+asset manifest with their licences.
 
 ## Verification
 
@@ -125,31 +112,20 @@ Per `AGENTS.md`, audio claims are judged by the recording, not serial markers.
    never panic or allocate unboundedly.
 5. **Soak:** render several hours of audio from looping modules in release;
    assert no panic, bounded memory and constant per-call work.
-6. **Guest, audible:** a `tools/sound/run.py --modplay` variant boots with
-   `LAZYOS_SOUND=1`, runs `modplay /assets/demo.mod`, records the WAV, and
-   `analyze_wav.py` is extended to check the note sequence (windowed dominant
-   frequency matches the song's notes in order), no long silence, and
-   `underruns=0`. `cargo test -p pcm -p virtio-snd` keeps passing.
-7. **Screenshot session** for M4 only: `qemu_session.py` script capturing the
-   pattern view mid-song.
+6. **Guest, audible:** `tools/sound/run.py --modplay` boots with
+   `LAZYOS_SOUND=1`, runs `modplay selftest`, records the WAV, and
+   `analyze_wav.py` checks the note sequence (windowed dominant frequency
+   matches the song's notes in order), no long silence, and `underruns=0`.
+   The desktop player has its own judge (`tools/lazyrad/modjudge.py`,
+   `modplayer_run.py`).
 
 ## Status
 
-- M0 done: `libs/modplay` (27 unit and seeded-fuzz tests, `fuzz/` target, host `render_wav` example).
-- M2 done: `modplay` guest program, `tools/sound/run.py --modplay` verifies the recorded note sequence in QEMU. Loading a module from the VFS (`modplay <path>`) is implemented but only the built-in self-test is covered by the harness until #454 ships a file.
-- M1, M3, M4 open.
-
-## Phases
-
-| Phase | Deliverable | Depends on |
-|---|---|---|
-| M0 | `libs/modplay`: parser, mixer, core effects, unit + golden + fuzz tests, host-side `render-to-wav` example | none |
-| M1 | Remaining effects, loop detection, soak, stereo separation option | M0 |
-| M2 | `modplay` native bin on the raw audio client behind `Sink`; `tools/sound/run.py --modplay` with the synthetic module (ELF embedded for the test only) | M0 |
-| M3 | Switch to `libs/audioclient` (#451); master volume via #452; module shipped from `/assets` (#454); count real underruns via #453 | #451 #452 #453 #454 |
-| M4 (optional) | `xui-app` front end: pattern view, VU meters, open dialog, play/pause. Musl app, uses `audioclient` | #451, M3 |
+The library and the guest player are built and verified as above. Not built:
+6/8-channel formats and the soak of several hours of looping audio (the
+fuzz and seeded tests cover bounds).
 
 ## Out of scope
 
-Multiple simultaneous streams or a system mixer (`audiod`), `.xm/.it/.s3m`,
-sample-accurate Amiga filter emulation, capture, and any kernel change.
+`.xm/.it/.s3m`, sample-accurate Amiga filter emulation, capture, and any
+kernel change.

@@ -167,10 +167,6 @@ the user's full authority; it is better served by saying so plainly (D7 of its
 plan) than by a wide, curated manifest. Nothing else in the tree is blocked by
 the 256-rule limit today. So the design is kept, the code is not started.
 
-Nothing was stashed or committed for this: the two implementation agents that
-were launched (midlc, and the tagging of `idl/*.midl`) were stopped before they
-had written anything into the tree.
-
 ## 8. What the survey found (so nobody repeats it)
 
 * **The kernel already has the right primitives.** `kernel/src/ipc/acl.rs`
@@ -229,7 +225,7 @@ three pieces above.
   user's uid could do over Messenger except `@protected`": one consent line,
   with kernel attribution, audit and revocation that an unlabelled app lacks.
   This is the natural successor to the Terminal exception and the strictest to
-  review. **Now planned, the small way** (default allow plus a reviewed deny
+  review. **Built the small way** (default allow plus a reviewed deny
   list, no tags or classes needed): [`devtool-packages-plan.md`](devtool-packages-plan.md).
 * **Expiring grants, a Permissions page in Settings, an audit line and a tray
   badge for broad-role apps.**

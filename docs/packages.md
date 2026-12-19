@@ -316,9 +316,9 @@ files   = ["write:$HOME/.apps/org.lazy.web"]
   naming a directory covers everything inside it, so
   `write:$HOME/.apps/<system_name>` grants the whole folder without a
   wildcard (there is no `**`). An absolute path under a home directory
-  (`/home/...`, or the legacy `/data/home/...`) is an error pointing at
-  `$HOME` (`REJECT_ABSOLUTE_HOME`, on in both `libs/lazypkg/src/files.rs` and
-  `tools/pkg/pkgmanifest.py` since F5; LazyRAD's packager writes
+  (`/home/...`) is an error pointing at
+  `$HOME` (`REJECT_ABSOLUTE_HOME`, in both `libs/lazypkg/src/files.rs` and
+  `tools/pkg/pkgmanifest.py`; LazyRAD's packager writes
   `$HOME/.apps/<id>`).
 * **`network`** — empty or exactly `["outbound"]`.
 * **`develop`** — absent or a boolean, default `false`, under `[permissions]`.
@@ -540,8 +540,7 @@ root. At startup `pkgd` probes that it can create and write in each (as `confd`
 probes `/conf`); when it cannot (a recovery boot with a read-only `/`) it still
 answers `Inspect` and `List` and refuses `Install` with "Applications cannot be
 installed: <why>" (`PKGD:STORE:ABSENT reason="<why>"` on serial). Nothing is
-written under `/data` any more; apps an F3 image installed in `/data/apps` are
-not listed until F7 migrates them.
+written under `/data`.
 
 The documentation is copied whole: on install `pkgd` writes it to
 `/docs/apps/<system_name>~new` together with the extraction, and only once the
@@ -872,8 +871,7 @@ with its `origin` (`core`, `user`, or `system` for a built-in program),
 `category`, `autostart`, `resident`, its MIME `verbs` from the manifest, and `hidden`, which
 `init` resolves for the *caller's* uid (`user/<uid>/menu/hidden/<id>`, else the
 machine's `sys/menu/hidden/<id>`, `deskmenu::hidden`). A core app also answers to
-its bare short id (`Launch("editor")` starts `os.lazy.editor`), so menus and
-launchers saved before F5 keep working.
+its bare short id (`Launch("editor")` starts `os.lazy.editor`).
 
 ### Core packages (issue #509)
 

@@ -1,6 +1,6 @@
-# LazyWriter printing to an HP DeskJet 3700 — exploration and plan (blue sky)
+# LazyWriter printing to an HP DeskJet 3700 — design and plan
 
-> **Status: revision 3 (2026-10-05). P0 to P6 are built**: `libs/ipp`,
+> **Status: P0 to P6 are built**: `libs/ipp`,
 > `libs/raster`, xui-rich-text's `Printout`, LazyWriter's print bar
 > (`Ctrl+P`) and the `printd` spooler (`os.lazy.print.v1`), checked end to
 > end against a fake printer in CI (`tools/print/run.py`, and `--quit` for a
@@ -39,9 +39,9 @@ QEMU), [architecture/usb.md](architecture/usb.md) and
    guest reaches the printer's LAN address through slirp's NAT. xui can already
    draw offscreen into an RGBA image (`xui-canvas` `OffscreenBackend`), and
    LazyWriter now has pages (page view, #548).
-3. **New work is four small pieces**, all host-testable: an IPP message codec
+3. **The work is four small pieces**, all host-testable: an IPP message codec
    (`libs/ipp`), a raster encoder (`libs/raster`), rendering a page at 300 dpi
-   in bands, and a print dialog. A `printd` spooler is optional and later.
+   in bands, and a print bar; the `printd` spooler (P6) lets other apps print.
 4. **USB is the fallback, not the plan.** The printer offers no IPP-over-USB
    (no 7/1/4 interface). Its 7/1/2 printer interface would need a new class
    driver in `usbd`, though its IEEE 1284 device ID suggests it takes the same
@@ -82,9 +82,7 @@ Hi-Speed, no Ethernet ([HP user guide](https://www.adorama.com/col/productManual
 On Linux, HPLIP drives it as `hp:/usb/…` with `hpcups` (PCL3GUI) and scans
 over eSCL ([HPLIP question 696166](https://answers.launchpad.net/hplip/+question/696166)).
 
-## 3. What LazyOS already has
-
-Checked against `main` at `aabf64d` (lazyos) and `c2552af` (xui).
+## 3. What LazyOS builds on
 
 | Piece | State | Where |
 |---|---|---|

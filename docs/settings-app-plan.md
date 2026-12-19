@@ -27,7 +27,7 @@ trusted prompt (docs/accounts-plan.md U2), one approval per write.
 | `sys/ui/mode` | string `dark` / `light` |
 | `sys/ui/bg`, `sys/ui/accent`, `sys/ui/title_active`, `sys/ui/title_inactive`, `sys/ui/taskbar` | u64 0xRRGGBB |
 | `sys/ui/anim` | bool |
-| `sys/ui/cursor/size` | u64: the mouse pointer's design size, one of 16, 24, 32, 48 (Small, Medium, Large, Extra large; absent: 16); followed live by `xuid`, which draws it at size x UI scale, see `docs/cursor-plan.md`. Not yet on the Appearance page (`docs/cursor-plan.md`, C7) |
+| `sys/ui/cursor/size` | u64: the mouse pointer's design size, one of 16, 24, 32, 48 (Small, Medium, Large, Extra large; absent: 16); followed live by `xuid`, which draws it at size x UI scale, see `docs/cursor-plan.md`. Not yet on the Appearance page (`docs/cursor-plan.md`, C7: set it by hand in `confd`) |
 | `sys/ui/wallpaper` | string: absolute path of a PNG or JPEG desktop picture (absent: the plain `sys/ui/bg` colour); read by LazyShell, see `docs/shell-plan.md` |
 | `sys/input/layout` | string `us` / `fr`: the machine default (login screen, console, accounts without their own); `user/<uid>/input/layout` overrides it for that account |
 | `sys/time/zone` | string (existing) |
@@ -69,15 +69,14 @@ directory and persistence (`Info`).
 (Appearance, Windows, Keyboard, Menu, Hidden apps, Time & Date, About,
 Accounts, Default apps). Color input is preset swatches plus RGB sliders. Registration: `xui-app/Cargo.toml`,
 `tools/xui/build.py`, `build.rs`, `user/src/bin/init/apps.rs` and the core
-package's menu `category` (the start menu is LazyShell's since issue #157; it
-was `user/src/bin/xuid/menu.rs`).
+package's menu `category` (the start menu is LazyShell's).
 
 ## Phases
 
 1. **Persistence** (done): confd stores in `/conf`, merges an F3 image's `/data/confd` in once, and falls back to `/transient/conf` (degraded) when `/conf` is not writable (`libs/confd/src/dir.rs`, host-tested; see Persistence above).
 2. **Runtime theme in xuid** (done): `libs/uitheme` + `xuid/themefeed.rs`; verified live by `tools/screenshot/examples/theme_live.json`. `GetTheme` reports `mode` and `accent` (done).
 3. **Keyboard** (done, UI only): `inputd` applies `sys/input/layout`, or the logged-in user's `user/<uid>/input/layout` as `xuid` names it.
-4. **App scaffold** (done): `xui-app/crates/settings` + `xui-settings` binary, `IconView` sidebar, registered in `tools/xui/build.py`, `build.rs`, `init/apps.rs`, `xuid/menu.rs`.
+4. **App scaffold** (done): `xui-app/crates/settings` + `xui-settings` binary, `IconView` sidebar, registered in `tools/xui/build.py`, `build.rs`, `init/apps.rs`.
 5. **Sections** (done): Appearance, Windows (full `ColorPanel`), Keyboard, Menu, Hidden apps, Time & Date, About. Hidden apps (issue #509) writes `user/<uid>/menu/hidden/<id>` per app over the machine default `sys/menu/hidden/<id>` (`libs/deskmenu/src/hidden.rs`); LazyShell leaves those apps out of the start menu, and they still launch and open files.
 6. **Polish** (done): animations toggle (`sys/ui/anim` gates `xuid`'s zoom), 12/24-hour and seconds, title contrast.
 7. **Per-user theme** (done, issue #407): for every account, administrators included, every theme key `sys/ui/<name>` (the desktop picture included) may be shadowed by `user/<uid>/ui/<name>` (`uitheme::user_key`); the user key wins when present. Settings edits the user's copy (`settings::user_theme::UserTheme`; Reset deletes the user's keys, and "Make this the default for everyone", `user_theme::make_default`, writes the keys that differ to `sys/ui/*` through `elevd`, one approval each, then drops the user's copy). `xuid` paints the chrome for the uid that runs the shell (`ThemeFeed::follow_user`, from the shell's `Subscribe`) and follows `user/<uid>/confd/changed/ui/#`; LazyShell overlays the same keys. confd announces `user/<uid>/` changes in the kernel's per-uid topic namespace (`kernel/src/ipc/topics/private.rs`: only that uid and root may subscribe).
@@ -85,8 +84,6 @@ was `user/src/bin/xuid/menu.rs`).
 9. **Open**: the system-stat dashboards (sysmon, fabricmon) and the Terminal still paint a fixed light palette.
 
 Verified by `tools/screenshot/examples/xui_settings.json` (serial markers `SETTINGS:UP:PASS`, `SETTINGS:MSG:*`, `THEME:APPLIED`, `SETTINGS:CLOSE:PASS`).
-
-**Toolkit dependency.** `ColorPicker` ignored clicks when not at its container's top-left (event coordinates are node-local, `Ui::bounds` is parent-relative). Fixed upstream in `va1erian/xui` (#248, `58c1a6e`, included in the current pin `71dc3b59`).
 
 ## Verification
 

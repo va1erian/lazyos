@@ -17,7 +17,7 @@ way every time. This is the "devtool role" of
 [`permission-classes-plan.md`](permission-classes-plan.md) (shelved) done the
 small way: it needs no IDL tags and no class tables.
 
-Status: **implemented**, committed as `af47caf0d` plus the review fixes of section 9 (T1 to T4 except the Settings group and revoke button; the Installer path and the first member, the Playground, included; T-later, the Terminal, in section 10). See the "As built" notes below and "Review findings" at the end. First member: the Messenger Playground
+Status: **implemented** (T1 to T4 and the review fixes of section 9; the Installer path and the first member, the Playground, included; the Terminal, section 10). Open: the Settings group and the revoke button of T4, and Devices as a tool. See the "As built" notes below and "Review findings". First member: the Messenger Playground
 ([`messenger-playground-plan.md`](messenger-playground-plan.md), D1 and D7).
 
 ---
@@ -231,7 +231,7 @@ markers, the app-specific risk rows) sits on top of this and stays in its plan.
 | T3 Services | `pkgd` loads `tool:` labels and refuses a tool package from a non-admin; `init` interns `tool:` and starts the app under it; `elevd` operation `pkg.install-devtool`; audit lines. | A session installs a test tool as `admin`; a non-admin is refused; `pkg.log` shows both. |
 | T4 UX and wiring | `xui_app::devtool`, Settings group and revoke, `LAZYOS_DEVTOOLS=1`, `run_demo.py --devtools`, GUI control, suite entry, `core_packages.py` knows the kind. | `tools/screenshot` session shows the strip, the title and the Settings group in both themes; `tools/lazygui/test_catalog.py`, `python tools/test_suites.py`. |
 | T5 First member | The Playground ships as a developer-tool package (its plan, P0 onwards). | Its P1 passes on this class. |
-| T-later | The Terminal as a developer tool, after auditing the "labelled means refused" sites (`pkgd` access, `powerctl`, `pkgctl`, `messengerctl`) and deciding whether a tool label should be treated like a session owner there. Then Devices if its kernel inspection can be named by a permission. | **Terminal done, section 10.** Devices is not: `os.kernel.dev` is still no permission. |
+| T-later | The Terminal as a developer tool (**done**, section 10). Devices if its kernel inspection can be named by a permission. | Devices is not done: `os.kernel.dev` is still no permission. |
 
 ### As built (wiring, T4)
 
@@ -325,9 +325,7 @@ carries secrets or authority is added to `devtool::DENY`.
    `init`, only for a tool whose recorded row says `shell` (the image's own
    Terminal); never for `elevd`'s standing approvals.
 4. `Kind::Tool` in `labels.rs` is the fifth form against a 256-label table;
-   that is room for about 30 core packages plus tools, but T0 counts.
-5. Naming: `tool:` and `kind = "developer-tool"` are proposals; the real
-   constraint is not reusing `dev:`.
+   that is room for about 30 core packages plus tools.
 
 ## 9. Review findings (independent review, 2026-10-21)
 

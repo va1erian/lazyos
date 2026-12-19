@@ -1,6 +1,6 @@
 # LazyOS Wi-Fi — exploration and plan (blue sky)
 
-> **Status: exploratory, revision 1 (2026-10-02). The MT7925 path described here is not built; the Wi-Fi that ships is a different chip, the RTL8822CE driver ([wifi-rtw88-plan.md](wifi-rtw88-plan.md)).**
+> **Status: exploratory (2026-10-02). The MT7925 path described here is not built; the Wi-Fi that ships is a different chip, the RTL8822CE driver ([wifi-rtw88-plan.md](wifi-rtw88-plan.md)). The non-driver stages (W0 groundwork, multi-NIC `netd`, `wlanmd`, `keyd` secrets, front ends) were done as [wifi-prerequisites-plan.md](wifi-prerequisites-plan.md); the stage table below lists only the MT7925-specific work as open.**
 > This answers one question: can LazyOS get Wi-Fi by extracting driver code
 > from the Linux kernel (or the BSDs), licence permitting, once networking is
 > fully working? The target device is a MediaTek **MT7925** (Wi-Fi 7, M.2
@@ -19,9 +19,9 @@ M.2 card needs a real PC), [security-model.md](security-model.md) §8 and
 [driver-config-plan.md](driver-config-plan.md) §1 (passphrases belong to
 `keyd`), [doom-port-plan.md](doom-port-plan.md) (the precedent for
 fetch-at-build third-party code and firmware-sized assets).
-Everything here that is not the chip driver is planned in
+Everything here that is not the chip driver is in
 [wifi-prerequisites-plan.md](wifi-prerequisites-plan.md) (WP0–WP6), which
-also corrects §3 for what has landed since.
+also supersedes §3 for what has landed since.
 
 ## 1. Question and short answer
 

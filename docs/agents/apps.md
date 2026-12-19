@@ -44,7 +44,7 @@ python tools/screenshot/qemu_session.py --image target/lazyos.img --out shots/te
 zig. **Markdown is shown with `xui-markdown`, never through a web view**: an app that shows Markdown (Docs,
 the Messenger Playground's doc pane) uses `MarkdownView` with `xui_app::markdown::style()` and
 `xui_app::markdown::RhaiCode` so pages look alike. The OS has **one web engine, WebKit in webd**, for HTML:
-there is no Blitz, no `webfonts` and no in-process HTML renderer; an app that wants to show HTML (Mail) asks
+an app that wants to show HTML (Mail) asks
 webd for a light view (a `LightView` in an xui window; one view for the life of the window, a new page
 with `set_html`, never a view per page) and declares `os.lazy.webd.light.v1` in its manifest. zig
 (`pip install ziglang==0.16.0`) is needed only for Mail's SQLite (`--mail`); without it the script skips Mail
@@ -92,7 +92,7 @@ in every desktop image: browse, extract, test, create, add, delete, for zip,
 tar, tar.gz/zst/xz, gz/zst/xz and 7z (xz and 7z read-only). Formats live in
 `xui-app/crates/archive` (`lazyarc`, host-tested and fuzzed, real 7-Zip/xz
 fixtures in `tests/fixtures`), the app in `xui-app/crates/archiver`; see
-[`docs/xui-archiver.md`](../xui-archiver.md). It added drag and drop for xui
+[`docs/xui-archiver.md`](../xui-archiver.md). It uses drag and drop for xui
 apps: `LazyOSBackend::on_drag_gesture`/`on_drag_event` over the compositor's
 `DragStart`/`Drop` and `clipboardd` tokens, carrying `text/uri-list`; Files
 is a source and a target. The `xui-app` lib tests are Linux-only: on Windows

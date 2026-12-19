@@ -1,27 +1,19 @@
 # A WebKit port — exploration and plan
 
-Status: **W0 to W6 built** (2026-10-13). The four kernel prerequisites
-landed (issues #771 to #774, §4); the C++ toolchain is proven and WebKit's
-`JSCOnly` shell runs on LazyOS both as the C-loop interpreter (`jsc`) and with
-the JIT (`jsc-jit`: LLInt, baseline, DFG), each passing 254 of 255 files of a
-fixed `JSTests/stress` subset, the dependency bundle (zlib to curl with
-OpenSSL, FreeType, HarfBuzz, Fontconfig, Skia) is built and used by a program
-on LazyOS, including an HTTPS fetch, and **WebCore and WebKit2 build as
-`PORT=LazyOS` and run on LazyOS as three real processes**: a headless UI process
-(`webkit-smoke`) launches a WebProcess and a NetworkProcess over the Unix IPC,
-loads `about:blank` and a `data:` URL, reads the title and paints the page into a
-bitmap that equals, pixel for pixel, the one the same programs paint on Linux
-(§5 W4), and **WebKit runs in a desktop window**: `os.lazy.webkit`, a core
-package that `LAZYOS_WEBKIT=1` images ship, whose C++ UI process on WebKit's C
-API has its window from a Rust xui static library. In QEMU it loads
-`http://example.com/` and `https://theoldnet.com/` with their pictures through
-the NetworkProcess, runs script in the page, follows a link with the mouse,
-takes typed text in a form, scrolls, goes Back and lays the page out again when
-the window is maximized (§5 W5). Decisions taken: WebKit2 is
-the engine (§2), the port is modeled on the PlayStation port with WebKit's C
-API as the seam to a Rust xui window (§5; the window is a static library linked
-into the C++ UI process, not the other way round), and the port files live out of
-tree like `games/doom/` and `games/quake/` (§7).
+Status: **W0 to W6 built.** The four kernel prerequisites landed (issues #771
+to #774, §4); the C++ toolchain is proven and WebKit's `JSCOnly` shell runs on
+LazyOS both as the C-loop interpreter (`jsc`) and with the JIT (`jsc-jit`:
+LLInt, baseline, DFG), each passing 254 of 255 files of a fixed
+`JSTests/stress` subset; the dependency bundle (zlib to curl with OpenSSL,
+FreeType, HarfBuzz, Fontconfig, Skia) is built and used by a program on LazyOS,
+including an HTTPS fetch; and **WebCore and WebKit2 build as `PORT=LazyOS` and
+run on LazyOS as three real processes** (a UI process, a WebProcess and a
+NetworkProcess over the Unix IPC) that paint pages pixel for pixel like the
+same programs on Linux (§5 W4). The browser is LazyWeb ([lazyweb.md](lazyweb.md)),
+a client of webd ([webd-plan.md](webd-plan.md)), which owns the engine's
+processes. Decisions taken: WebKit2 is the engine (§2), the port is modeled on
+the PlayStation port with WebKit's C API as the seam to a Rust xui window, and
+the port files live out of tree like `games/doom/` and `games/quake/` (§7).
 
 **W1/W2 results** (`tools/jsc/`, [README](../tools/jsc/README.md); `python
 tools/jsc/build.py` then `python tools/jsc/run.py`):
@@ -57,9 +49,7 @@ section 5.)
 
 Scope: what it would take to run a mainstream browser engine on LazyOS, and
 the shortest credible path to a page rendered by WebKit in a desktop window.
-LazyWeb, the Blitz browser with QuickJS, stayed the shipped browser while this
-was built; it was removed once LazyWeb ([lazyweb.md](lazyweb.md)) was
-complete, and LazyWeb is the browser now. Gecko and Blink are out of scope for the reasons in §2.
+Gecko and Blink are out of scope for the reasons in §2.
 
 Related: [lazyweb.md](lazyweb.md), [linux-abi-plan.md](linux-abi-plan.md),
 [architecture/limits.md](architecture/limits.md),
@@ -513,8 +503,8 @@ text, timings).
 ### W5. The window (built, then removed)
 
 > **Removed** (webd plan P1.0, [`webd-plan.md`](webd-plan.md) 9.1): `os.lazy.webkit`, `LAZYOS_WEBKIT`, `webkit-app`
-> and `tools/webkit/app_run.py` are gone; LazyWeb (W6) is the browser on this engine. What follows is the
-> record of how W5 was built and measured; names in it (`webkit-app`, `--webkit`, `app_run.py`) no longer exist.
+> and `tools/webkit/app_run.py` are gone; LazyWeb (W6) is the browser on this engine. This section keeps the
+> seam decision and what W5 established.
 
 **The seam, decided.** There were two routes. (A) A Rust `xui-app` binary that links the WebKit
 UI-process libraries through the C API, with zig as the final linker. (B) A C++ UI process (the
@@ -541,180 +531,30 @@ WebKit's needs the window's thread. They talk through a mailbox (the newest pain
 wake-up per burst, through xui's `Proxy`) and `WKRunLoopCallOnMainThread` (every `lzw_engine_*` call only
 queues work). 
 
-**What runs.** `os.lazy.webkit`, "WebKit" in the menu, a core package shipped only by `LAZYOS_WEBKIT=1` images
-(`run_demo.py --webkit`, the launcher's WebKit group; the build refuses it without `LAZYOS_DESKTOP=1` and
-`LAZYOS_NETD=1`, as LazyWeb's does): a window with Back, Forward, Reload/Stop, an address field (Ctrl+L,
-Enter, Esc), the page, a status line with the load progress, and the page title in the caption. The page's
-bitmap is blitted at the page view's size; a resize (maximize) lays the page out again; the mouse (move, press,
-release, drag, double click), the wheel and the keyboard (text, arrows, Home, End, Delete, Backspace, select
-all, copy, cut, paste, undo) go to the page. `python tools/webkit/app_run.py` builds the desktop image
-(`LAZYOS_WEBKIT=1`, the UI probe, `LAZYOS_LABEL_TRACE=1`, `LAZYOS_XUI_AUTOSTART=webkit`, the big-app limits),
-serves the stand-in sites from the host (`tools/webtest/sites.py`: `http://example.com/`,
-`https://theoldnet.com/` with its PNG, JPEG, GIF, animated GIF, tiled background and style sheet, a test
-CA, plus three pages of ours: a script, a link, a form with an echo), boots it in QEMU (WHPX, 4 GiB) and
-drives the window with QMP: it types addresses, clicks the link and the text field by page coordinates (the
-window prints `UI:WIDGET name=page_origin`), types into the form, submits it from the keyboard, turns the
-wheel over a tall page of static bands, goes Back, loads an address whose server hangs up (the window says so),
-loads a page that answers after 30 s and presses Stop, maximizes, and closes the window from its title bar.
-The judge reads three kinds of evidence: the markers
-(`WEBKIT:W5:UP`, `UI:UP`, `WEBPROCESS:UP:<pid>`, `NETWORKPROCESS:UP:<pid>`, then per page `LOAD:<url>` and
-`TITLE:<title>`, `JS:<document.title>` read back by running script in the page, `CLICK:<url>`, `INPUT:<title>`,
-and no `FAIL` but the one planned; `FAIL:provisional:<address>` with the window's `UI:ERROR`, `START` and
-`CANCELLED` for the stopped load, `CHILD:<name>:<pid>:GONE` for each child and `QUIT:PASS` at the end), the
-host's request log (every picture and style sheet, SNI matching the Host header, the form's query
-`?q=hello+lazyos`, a WebKit user agent, which must be present) and the screenshots (the page area is not
-blank, the retro page is colourful, the wheel moved the static bands by exactly 200 px, the maximized page
-is painted to its right edge). The markers that name a page (`LOAD`, `TITLE`, `JS`, `CLICK`, `INPUT`, `NAV`,
-`START`, `CANCELLED`, the URL in `FAIL`, the window's `UI:NAV`) and the readback of `document.title` after each
-load exist only in an image built with the UI probe (`LAZYOS_UI_PROBE=1`): a shipped browser does not log what
-its user visits or types. The close is observed from the UI process itself: it ends the WebProcess and the
-NetworkProcess (SIGTERM, SIGKILL after a grace period), waits for them and prints their ids as it sees
-them gone (`waitpid`, then `kill(pid, 0)` returning `ESRCH`); no Terminal is in the image to run `ps`, and the
-kernel prints no pid when a task ends.
+**What W5 established**, which webd and LazyWeb inherited:
 
-**W5 results** (`python tools/webkit/app.py`, `python tools/xui/build.py`, `python tools/webkit/app_run.py`):
-
-| | |
-|---|---|
-| Program | `webkit-app` **107.8 MiB** stripped static-PIE (112,985,656 bytes; W4's `webkit-smoke` is 104.4 MiB: the window adds 3.4 MiB). The package `os.lazy.webkit-0.1.0.lzp` is **44.6 MB** (deflate); first boot installs it in 4.1 s (`PKGD:PROVISION:INSTALL os.lazy.webkit ticks=408`). The window's static library is 134 MiB of archive. Each of `WebProcess` and `NetworkProcess` is 107.4 MiB |
-| Build | the window library, `cargo build -p xui-webkit --lib --release` for musl: 28 s when only it changed; the program, `port.py --only webkit-app`: 4 s after a changed source (zig and lld); a clean WebKit rebuild after a changed applied patch: ninja 299 s on 20 cores (531 s while another Docker build shared the VM) |
-| On LazyOS (WHPX, 4 GiB, desktop image with networking and the UI probe) | the whole `app_run.py` session passes: `WEBKIT:W5:HARNESS:PASS`, no `FAIL` line, no `LABEL:DENY`, no `ENOSYS`; the same image also ran W4's `port_run.py` (`WEBKIT:W4:HARNESS:PASS`) |
-| Cold start | the window's first layout 63 to 94 ms after the UI process started WebKit (the compositor was up); a WebProcess and a NetworkProcess answering **4.3 s** after the UI process created its view (two 107 MB programs read whole from ext2 and started: the cost W4 measured for its three) |
-| Pages (the host serves them over QEMU's user network, so the network is nearly free) | `http://example.com/`: load (navigation start to `didFinishNavigation`) 39 to 58 ms, first paint 46 to 67 ms after the navigation started (the WebProcess is already running); `https://theoldnet.com/` with six sub-resources (PNG, JPEG, GIF, animated GIF, tiled background, style sheet) over a verified TLS handshake: load 84 to 109 ms, first paint 47 to 75 ms; the script, link, form and echo pages 3 to 20 ms |
-| Memory | guest RAM 4019 MiB: **3476 MiB free** after the first page (the desktop, the UI process, one WebProcess and one NetworkProcess), 3405 MiB after seven pages (+71 MiB). The user's memory quota used to charge mapping *lengths*: at the big-app profile's 3G the three processes held 2989 MiB of 3072 after the first page and 3059 MiB after seven (99.6%); at 8G they held 6957 and 7027 MiB, because the engine takes what the quota lets it reserve. Reservations (`PROT_NONE`, `MAP_NORESERVE`) are charged by resident page now (`docs/architecture/limits.md`); the launchers still set 8G for this app |
-
-*What the screenshots show* (`shots/webkit`, `tools/webkit/app_run.py`): the window on the dark desktop with its
-toolbar and caption; `example.com` in its grey, centred layout with the link in blue; the retro `theoldnet.com`
-home page with a starfield tile, an orange-to-red logo, a sunset JPEG, the rainbow rule, the "under
-construction" GIF, bordered tables, hover colouring on the link under the pointer, and a scroll bar; the same
-tall page of static colour bands after the wheel, moved up exactly 200 px (five notches at WebKit's 40 px
-line step; the 23 px an earlier run measured on the retro page was, most likely, that page's whole scroll range: it is barely taller than the window); a green box with `script says 385 JAVA-SCRIPT-WORKS` and `js-on:385` in
-the caption (the title the page's script set); the form with the caret in the text field and, under it, the
-page's own log of its keydown, keypress, input and keyup events for `hello lazyos`; the echo page (`echo:hello
-lazyos`, the server's answer to `?q=hello+lazyos`); the form again after Back; the form still on show with
-"Could not load http://example.com:81/: Server returned nothing (no headers, no data)" in the status line
-after the address that hangs up; the same page with an ordinary status after Stop; and the page laid out and
-painted at 1276 x 602 when the window is maximized.
-
-
-*What had to be written.* The window crate (`xui-app/crates/webkit`: `app`, `chrome`, `view`, `keys`,
-`mailbox`, `engine`, `address`, `abi` (the pure parts of the C ABI), `ffi`; 35 host tests, nine of them an
-offscreen window driven against a recording engine; `lazyos_sys::quota` reads the user's memory charge); the UI
-process (`webkit/port/app/`: `main.cpp`, `engine.cpp` and its `clients.cpp`, `paint.cpp`, `log.cpp` over
-`engine.h`, `lazyos_ui.h`); the build (`tools/webkit/app.py`, the
-`webkit-app` target in `PlatformLazyOS.cmake`); the package (`xui-app/packages/webkit`); the switches
-(`LAZYOS_WEBKIT` is now the browser and needs the desktop; `LAZYOS_WEBKIT_PORT` is W4's console proof;
-`build_support/webkit_embed.rs`, `run_demo.py --webkit`/`--webkit-port`, the launcher's Simple "WebKit" group
-and Advanced checkboxes; a browser image's OS volume defaults to 1 GiB); the harness (`app_run.py`,
-`app_session.py`, `appjudge.py` with `test_app_judge.py`, the stand-in site's script, link, form and echo
-pages). **Three patches** to WebKit's PlayStation layer, found by running it (`webkit/README.md`): `0012`
-(the C API a UI process sends input through dropped the key's text, the modifiers, the event time and the
-held button, and sent a zero horizontal wheel step with every vertical one), `0013` (`WebPage::
-handleEditingKeyboardEvent` is `notImplemented()`, so a page got keydown, keypress and keyup but no text in any
-field: the hook now runs the editing command of a key down and inserts the text of a key press) and `0014`
-(`WKViewSetSize` stored the size without telling the drawing area, so a resized window kept the old bitmap).
-
-*Gaps found by running it.* No `ENOSYS` and no refused syscall except one: with the page's process
-swapped on a cross-site navigation (WebKit's default), the second WebProcess's `execve` failed with `ENOMEM`
-under the user's memory quota (`quota_user_memory=3G` in the big-app profile). The kernel charges the **length**
-of every `mmap` (`kernel/src/process/linux/mem.rs`), not the pages touched, so the reservations of a JIT and
-a collector count; one WebProcess and a NetworkProcess and the UI process fit, three WebProcesses' worth did
-not. The port turns process swapping, pre-warming and the process cache off
-(`WKContextConfigurationSetProcessSwapsOnNavigation(false)` and two more): one WebProcess serves every page,
-which is also what a 4 GiB machine wants. The kernel side is done: a `PROT_NONE` or `MAP_NORESERVE` mapping
-(the JIT pool, the structure heap, libpas's pages) is charged by the pages resident in it, not by its length
-(`docs/architecture/limits.md`), so a second process no longer starves for quota. (A response with
-`Cross-Origin-Opener-Policy: same-origin`, such as www.iana.org, starts a second WebProcess whatever
-`ProcessSwapsOnNavigation` says: it found the length-charged quota exhausted and crashed in `fastMalloc` with
-a 64 MiB structure heap.) Userspace, not the kernel: `pkgd`
-(core packages are provisioned at first boot) restarts itself once its heap has grown 32 MB past where it
-started, and sizes a buffer for the largest package first, so the 44 MB package made every fresh `pkgd` over
-the limit after one step; five rapid restarts exhaust `init`'s budget and provisioning stopped half way (`PKGD:
-(down)`, and `xuid` waits for provisioning before it serves a display). It now allows the buffer on top of the
-32 MB (`user/src/bin/pkgd.rs`). `webkit-app` also waits up to 15 minutes for the compositor (`WEBKIT:W5:UI:WAIT`)
-instead of the 6 s of `Client::connect`, as LazyShell does (`SHELL:CONNECT:RETRY`): an app that opens at login
-starts while the core apps are still being installed. File-backed `mmap` is unchanged (`ENODEV`); Skia's shim
-still covers it.
-
-*Failures.* A load that fails (`didFailProvisionalNavigation` and `didFailNavigation`) puts "Could not load
-<address>: <reason>" in the status line instead of "Done" and prints `WEBKIT:W5:FAIL`; a load the user stops
-(`kWKErrorCodeCancelled`, an interrupted frame load, or any failure after Stop) is neither. A dead WebProcess
-(`webProcessDidCrash`) blanks the page and says so; Reload starts it again. The window tests drive both states
-with a recording engine, and the session exercises the failed load and the Stop in QEMU; a real WebProcess crash
-or launch failure was not provoked.
-
-*Security: a confined label per engine process (issue #832).* The WebProcess runs whatever page the user opens
-and does it with JavaScriptCore's JIT on (memory it writes and then executes): the process a page's exploit
-lands in. W5 shipped it under the app's own label (the display, input and outbound network access, the user's
-uid and view of the file system, with only the process boundary and the IPC types between) and said so. It now
-runs sandboxed:
-
-| Process | Label | Holds | Refused |
-|---|---|---|---|
-| UI process (`webkit-app`) | `app:os.lazy.webkit` | the window (`os.lazy.display.v1`, `.cursor.v1`, `os.lazy.input.v1`), `write:$HOME/.apps/os.lazy.webkit`, spawning its two children | (an ordinary app label: its `files` and `network` are consent text) |
-| WebProcess, one for every page | `app:os.lazy.webkit/webprocess` | the IPC socket it inherits, `memfd` buffers, `read:` of the font directory, the font configuration and the font cache directory; threads, JIT memory | every other file (the user's home, `/system/bin`, `/conf`, `/tmp`), any `AF_INET` or named socket, every Messenger interface, `fork`/`execve`/`posix_spawn`, signals to any other process, descriptors the UI process left open |
-| NetworkProcess | `app:os.lazy.webkit/networkprocess` | outbound sockets, `read:` of `/etc/resolv.conf`, `/etc/hosts` and the CA bundle, `write:` of the profile folder (cookie jar, cache) | the display and input, the rest of `$HOME`, the system, spawning, signals |
-
-The mechanism is `docs/architecture/process-sandbox.md` (the kernel's gates) with the `[processes.<name>]`
-tables of `xui-app/packages/webkit/manifest.toml` (`docs/packages.md`; `pkgd` loads each as
-`app:os.lazy.webkit/<name>` and the kernel stamps the label when the UI process executes the table's
-`program`). Nothing in it is WebKit's own sandbox: the engine is unchanged, the port's launcher
-(`ProcessLauncherLazyOS.cpp`) still `fork`s and `execv`s with the client end of the socketpair, and it is the
-label that changes at the `execve`. The processes keep the user's uid: the audit of the Linux ABI found every path
-that reaches a file, a socket, a program or a process, and each is gated by the label, so a second uid (a
-`_webkit` account like a service's) would only have added mode bits under a label that already decides first,
-and the profile folder has to belong to the user. The JIT's W^X checks (#773) stay.
-
-*What persists.* The UI process makes `$HOME/.apps/os.lazy.webkit` (mode `0700`), puts a website data store
-there (`cache/`, `cookies/cookie.jar.db`, `storage/*`), names it in `LAZYOS_WEBKIT_PROFILE` and
-`CURL_COOKIE_JAR_PATH` for the children and starts them in it; patch `0015` points WebKit's own defaults
-(the directories the C API cannot set: HSTS, alternative services, ...) at it instead of `/app0`. Without a
-`$HOME` the browser keeps nothing (an ephemeral store), never a file in the working directory.
-
-*If an engine process crashes.* The UI process ignores `SIGPIPE`, so the dead process's socket cannot end the
-window, and `webProcessDidCrash` blanks the page and says so (Reload starts a new WebProcess). A page that
-exhausts the machine's memory ends the WebProcess with `SIGSEGV` today and with `SIGKILL` once #823 lands; either
-way only that process dies.
-
-*What this is not.* The UI process is unconfined (a bug in it, in the IPC types the WebProcess controls, or in
-the window crate is the way from a compromised page to the user's session); an ordinary app label's `files`
-and `network` stay consent text (`docs/architecture/process-sandbox.md`, *Residual gaps*); a confined process
-is still the user's uid, so a kernel bug in a syscall it can make is a way out (there is no syscall filter beyond
-"not implemented"); the processes are 107 MB each and share nothing with each other but the IPC.
-
-*Verified.* The kernel suite `confine_*` (every gate through the Linux ABI and the native calls, a soak),
-`cargo test -p filepolicy -p pkgstore` and `python tools/webkit/attack_run.py --kernel`, which runs a probe
-program as the page process and as the network process under labels loaded the way `pkgd` loads them and requires
-every attack to be refused with a `LABEL:DENY` line and the needed accesses to work.
-
-*The real engine under the tables (one experiment).* The tables were also tried on the real engine, with a
-stand-in for the package manager's child-label rule: a local, uncommitted change to `sys_execve` that stamped
-`app:os.lazy.sandbox-web` and `app:os.lazy.sandbox-net` (labels loaded with exactly the manifest's `files`, the
-attack driver's `WEB_FILES` and `NETWORK_FILES`, which `test_attack_judge.py` pins to the manifest) when the
-headless UI process (`webkit-smoke`, as `user`, in an image with `LAZYOS_LABEL_TRACE=1`) executed
-`/system/bin/webprocess` and `/system/bin/networkprocess`. The run painted the page: `WEBKIT:W4:PASS`, the title,
-the 800x600 paint and the ink all as in an unconfined run. The label trace printed seven lines, none of which
-stopped anything: the WebProcess's `stat` of `/etc/localtime`, `/etc` and `/usr/share/zoneinfo` (ICU's time zone
-lookup falls back to UTC), its `read` of `/build/webkit-deps/prefix/share/fontconfig/conf.avail` (a configuration
-directory baked in at build time, absent in the image) and the NetworkProcess's `stat` of `/etc/ssl/openssl.cnf`
-(OpenSSL's optional configuration). The tables therefore stay as they are: none of those is worth a rule.
-**Not yet verified on the real engine:** the launch through `pkgd` and the package manager's child-label support
-(`python tools/webkit/app_run.py --label-trace` must print `WEBKIT:W5:HARNESS:PASS` with no `LABEL:DENY` of
-`app:os.lazy.webkit/*` other than those lines; `python tools/webkit/attack_run.py --browser` needs the same),
-and the NetworkProcess on a real load (the experiment loaded `about:blank` and a `data:` URL: the resolver,
-the CA bundle and the cookie jar were never touched by the engine, only by the probe's stand-in).
-
-*Not verified.* HiDPI (the page is laid out in physical pixels at device scale 1, so text is small at 2x), a
-WebProcess crash or a failed launch in the guest (see *Failures*; the attack harness's stand-ins exit, they do
-not crash), pop-ups and `target=_blank` (dropped), downloads, the pasteboard beyond WebKit's own, IME,
-context menus and cursor shapes (the arrow only), any page that needs WebGL, video or WebAssembly, the
-sandbox's tables on a real HTTP(S) load and as a minimal set (see *Security* above), a real PC, and a second window.
+* A page needs one WebProcess and a NetworkProcess besides the UI process; the
+  port turns process swapping, pre-warming and the process cache off
+  (`WKContextConfigurationSetProcessSwapsOnNavigation(false)` and two more).
+  The kernel charges user memory by the pages resident in a `PROT_NONE` or
+  `MAP_NORESERVE` mapping, not by its length (`docs/architecture/limits.md`),
+  so a JIT's and a collector's reservations no longer starve a second process.
+* Each engine process runs under its own confined label from the package's
+  `[processes.*]` tables (issue #832; `process-sandbox.md`), with `execve`
+  gated by the label and a kernel suite (`confine_*`) behind the gates.
+* The UI process ignores `SIGPIPE` so a dead engine process cannot end it, and
+  a failed load shows "Could not load <address>: <reason>" in the status line.
+* Skia's shim covers file-backed `mmap`, which the kernel does not provide
+  (`ENODEV`).
+* Not verified in W5: HiDPI, pop-ups, downloads, IME, WebGL, video,
+  WebAssembly; later work covers most of these ([`lazyweb.md`](lazyweb.md),
+  [`webd-plan.md`](webd-plan.md)).
 
 ### W6. LazyWeb (built)
 
 `os.lazy.lazyweb` is a menu bar, toolbar, status bar, history and downloads on this engine
 ([`docs/lazyweb.md`](lazyweb.md), issue #835; `LAZYOS_LAZYWEB=1`, `run_demo.py --lazyweb`).
-Same route as W5 (a C++ UI process and a Rust static library) with one C++ source for both windows: the seam
+Built on W5's route (a C++ UI process and a Rust static library) with one C++ source for both windows: the seam
 moved into `xui-webkit` (`Engine`, the mailbox, the page view, the pure ABI helpers) and `xui-app/lazyweb` is
 the window (forked from LazyWeb's) on it. The ABI grew by features, progress and the committed URL, hover and cursor,
 a navigation policy that carries a user-gesture flag, downloads, JavaScript dialogs, new windows and a profile
@@ -725,13 +565,12 @@ navigation (docs/lazyweb.md, *Navigation policy*). `mimed` had no way to choose 
 `python tools/lazyweb/run.py` (two boots of one image: pages, dialogs, blocked launches, downloads, profile,
 cookie and history across the second boot; `LAZYWEB:HARNESS:PASS`). Its engine processes are sandboxed like
 W5's (the manifest's `[processes.*]` tables, the network process also writing `$HOME/Downloads`;
-`attack_run.py --browser --app lazyweb`: 60 probes as expected). *Since webd's P4 (2026-10-22) this is history:*
+`attack_run.py --browser --app lazyweb`: 60 probes as expected). *Since webd's P4 this is history:*
 LazyWeb is a plain xui app and a client of webd ([`webd-plan.md`](webd-plan.md), [`lazyweb.md`](lazyweb.md)); the
 UI process, the C ABI between it and the window and `lazyweb-app` are gone, and the engine processes and their
 labels are webd's. The harness found that **no cookie was
 ever stored**: WebKit opens its SQLite databases in WAL mode, whose index is a mapped file, and LazyOS has no
-file-backed `mmap` (`SQLITE_IOERR_SHMMAP`), so the bundle's SQLite is built with `SQLITE_OMIT_WAL`. The W5
-browser (`os.lazy.webkit`) is **not retired** by W6: see docs/lazyweb.md.
+file-backed `mmap` (`SQLITE_IOERR_SHMMAP`), so the bundle's SQLite is built with `SQLITE_OMIT_WAL`.
 
 ## 6. The problems that will surface
 
@@ -798,20 +637,20 @@ browser (`os.lazy.webkit`) is **not retired** by W6: see docs/lazyweb.md.
   revision, keep the port files out of tree (§7), and rebase on upstream
   only when something is needed.
 
-## 7. Where it would live
+## 7. Where it lives
 
-`webkit/` beside `games/doom/` and `games/quake/`: the port layer (`webkit/port`, with the
-UI process in `webkit/port/app`), the dependency and build scripts
-(`tools/webkit`), the Rust window (`xui-app/crates/webkit`), and the package
-`os.lazy.webkit` (`xui-app/packages/webkit`) built only by `LAZYOS_WEBKIT=1`
-(`run_demo.py --webkit`, a launcher group), and `os.lazy.lazyweb` (`xui-app/lazyweb`,
-`xui-app/packages/lazyweb`) by `LAZYOS_LAZYWEB=1` (`--lazyweb`; since P4 a client of webd that links
-no WebKit), with WebKit fetched at a pinned revision at build time and never vendored.
+`webkit/` beside `games/doom/` and `games/quake/`: the port layer (`webkit/port`),
+the dependency and build scripts (`tools/webkit`), and the Rust window crates
+(`xui-app/crates/webkit*`). The engine runs as webd's processes
+(`xui-app/packages/webd`, [`webd-plan.md`](webd-plan.md)); LazyWeb
+(`xui-app/lazyweb`, `xui-app/packages/lazyweb`, `LAZYOS_LAZYWEB=1`,
+`--lazyweb`) is a client of webd that links no WebKit. WebKit is fetched at a
+pinned revision at build time and never vendored.
 
 ## 8. Alternatives considered
 
-* **Keep extending Blitz plus QuickJS** (LazyWeb, since removed): the shipped browser
-  while this was built, and the right default for anything that did not need a full engine.
+* **Keep extending Blitz plus QuickJS**: the browser shipped while this was built;
+  it was removed once WebKit-based LazyWeb was complete.
 * **Ladybird's LibWeb**: a few hundred thousand lines, multi-process over
   the same Unix primitives as WebKit, written for a hobby OS. Worth a look
   before W4 if the WebKit dependency bundle (W3) turns out heavier than

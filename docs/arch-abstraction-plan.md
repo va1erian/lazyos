@@ -4,116 +4,24 @@ How the kernel, the system services and the apps stop assuming x86-64, and a
 WebAssembly port that proves the result. It has two steps:
 
 - **Step 1 (stages A0 to A9)** puts every x86-64 and PC assumption behind a
-  small set of interfaces, with the x86-64 kernel behaving exactly as it does
-  today after every stage.
+  small set of interfaces, with the x86-64 kernel behaving exactly as before
+  after every stage.
 - **Step 2 (stages WA0 to WA5)** exercises those interfaces with a second
   backend: the kernel and its native programs compiled to WebAssembly and
   running in a browser tab without an emulator.
 
-One piece of step 2 runs early: the feasibility spike WA0a needs no kernel
-change and must finish before stage A3, because the address-space and
-execution seams are shaped by what it finds.
-
-Status: step 1 is done (stages A0 to A9), and so are the spike WA0a and
-the width stage WA0b. A0 moved the x86-64
-code to `kernel/src/arch/x86_64/` and the PC's to `kernel/src/platform/pc/`
-behind two facades and added the leak lint; A1 put the interrupt mask, the
-cycle counter, CPU-local state, the hardware random source and the
-interrupt windows behind neutral seams (S1 to S4, S14) with their contract
-suite; A2 gave the kernel one layout, its own physical and user address
-types and `phys_view` (S5); A3 made the address space an opaque handle
-with one x86 page-table backend under it, and the kernel copies user memory
-rather than borrowing it (S6, rule 3); A4 (#1074) put the frames the
-scheduler, exception and native syscall gates save behind `TrapFrame` and
-one `UserContext`, and moved the entry stubs, the context switch, the FPU
-areas, the segment selectors and the thread pointer under `arch/x86_64/`
-(S7); A5 split the Linux personality into neutral handlers
-and an x86-64 ABI backend (`process/linux/abi/x86_64/`: the syscall
-numbers, `struct stat`, `epoll_event`, the signal frame, `arch_prctl`, the
-machine strings), gave program loading its `image::validate` and
-`image::load` (S8, S9), and added the native calling convention per CPU to
-`syscalls.abi`; A6 put the machine behind seams: the interrupt controller
-(`platform::irq`, S10), port I/O and PCI configuration with ECAM beside
-mechanism 1 (`platform::pio`, `platform::bus`, S11), the PAT in the x86
-backend, the boot hand-off (`platform::handoff`, S12), and the two seams
-the review added, the timers (`arch::timer`) and reset and power-off
-(`platform::power`); A7 put the CPUs behind `arch::smp` (S13: count,
-start, IPIs, stop; the x86 mechanism is the backend's `arch::mp`), moved
-the per-CPU state's neutral part to `crate::percpu::Cpu`, made
-`AddressSpace` opaque in fact with `flush(space, span, targets)` in the
-backend, folded the Linux `syscall` gate into `arch::trap::syscall`, which
-reads `clone`'s registers from the task's own frame (the per-CPU
-`EntrySnapshot` is gone), and rebuilt `pagewalk` on the backend's walk; A8
-gave the build one target table (`build_support/target.rs`,
-`tools/lazyos_target.py`, `LAZYOS_ARCH`, refused for a CPU without a
-kernel backend), `lazyos-sys` its `raw/x86_64.rs`, every program
-`user::entry!`, packages an `[app] arch` that `pkgd` checks, the
-third-party recipes a portable mode, `run_demo.py` and the launcher the
-switch, and moved the native signal frame into `process/native/abi/x86_64/`
-with `UserContext`'s fields private to `arch` (the ABI backends use
-`UserRegisters`); A9 added the `null` backend (`arch/null/`,
-`platform/null/`), which every target but x86-64 builds, checked the
-neutral kernel with it for `aarch64-unknown-none` and
-`wasm32-unknown-unknown` in CI (`tools/arch/check_targets.py`), moved what
-that check found behind seams, and took the leak lint to zero (no
-baseline: any leak fails). The as-built notes, the lint's history and the sort of the test
-suites are in [`architecture/portability.md`](architecture/portability.md). WA0a's
-prototype is `tools/wasm/spike/`, its results are in section 5.6, and they
-settled two of the three decisions of section 5.3; WA0b measured the third
-and chose a 32-bit kernel (5.3, item 2), and the copy seams now take a
-`UserAddr`. WA1 is done in two halves. WA1a fixed the 28 width bugs
-with checked conversions, type-checked the suite on every target with its
-trusted-pointer cases counted, added the capabilities
-`mem::ALIASED_MAPPINGS` and `exec::HOST_THREADS`, and made `Headers`
-opaque. WA1b added the WebAssembly backend (`arch/wasm/`,
-`platform/web/`) and runs the suite on it in Node (`python
-tools/wasm/run.py`, CI `wasm.yml`): 700 cases pass and 1133 are skipped
-by name with a reason, most for WA2's Workers, programs and ABI backends
-or for kernel buffers still handed in through the trusted-pointer mode
-(the portability page, "What WA1a changed" and "What WA1b changed").
-WA2 is under way: WA2a runs each task on a Worker of its own, one at a
-time (the CPU is a baton the scheduler hands over, so `HOST_THREADS` is
-false; section 5.2 notes it), which lets 71 of the 75 cases that switched
-tasks pass (773 pass with the two new switch cases, 1062 skipped), and builds every native program in
-`user/` for wasm32 through the target table (`tools/wasm/programs.py`),
-through `lazyos-sys`'s `raw/wasm32.rs` (its `cpu wasm32` lines in
-`syscalls.abi` were frozen with the kernel's export in WA2b). WA2b boots
-the services: the kernel exports the program gate (`syscall`, the
-`cpu wasm32` lines frozen), loads checked wasm modules (`libs/wasmprog`)
-onto memories of their own, mounts an ext2 OS volume from a memory disk,
-and `init` starts `messengerd`, `accountsd`, `keyd`, `confd` and `logd`,
-each announcing itself ready (`python tools/wasm/boot.py`, in
-`wasm.yml`). WA2c makes a shared buffer a copy per mapper, synced with
-its frames at its Worker's handoffs (decision 1 of 5.3; `logd`'s central subscription
-now stands in the boot, and `judge.py` requires it), and adds the
-deadline timer, a Worker of its own that takes the CPU from a program
-spinning in its code; parallel Workers, once WA2d, are folded into WA4b,
-which needs them for threads ("What WA2c changed").
-WA3 is split: WA3a puts the compositor on a canvas in a browser (the
-runner in a page, the framebuffer's damaged rows copied to the canvas
-once a frame, the page's keyboard and absolute pointer through a ring
-and a bell into the PC's decoders, and a headless-Chrome harness,
-`python tools/wasm/browser.py` in `wasm.yml`); the login screen and a
-scripted login (WA3b) need WA4's personality and follow it ("What WA3a
-changed"). WA4 is split too: WA4a gives the kernel its WASI personality
-(the preview 1 functions as kernel exports a WASI program's imports are
-bound to, the work done by the Linux personality's handlers, preopens a
-spawner names and the child opens as itself), and the boot starts its
-first `std` program, the fixture `stdcheck`, as `user` with `/tmp` as its
-preopen (`judge.py` requires its pass; decision 3 of 5.3, "What WA4a
-changed"). WA4b is split again: WA4b1 gives a WASI program threads, its
-waits parked in the kernel (the loader routes every `memory.atomic.wait`
-and `notify` to kernel calls), puts a buffer copy at the end of a memory
-the program grows itself and caps an app's memory at 256 MiB (the boot
-runs a second fixture, `threadcheck`; "What WA4b changed"); WA4b2 ports
-the 26 `unix`/`linux`-gated files and builds `xui-app` and `lrplay` for
-the target, the first app reporting `UP` in the page; WA4c the core
-packages. The numbers in section 2 come from a
-survey of `main` at `68ad7e147`; they count files that mention a pattern, so
-read them as sizes of the job, not exact lists.
-
-The non-goals of [`platform-plan.md`](platform-plan.md) (section 8) used to
-list "Portability beyond x86_64"; that line now points here.
+Status (2026-12): step 1 (A0 to A9) is merged (#1069 to #1080 and #1091,
+reviewed in #1076 and #1094), and so are the spike WA0a, the width stage
+WA0b, WA1, WA2 (a to c), WA3a, WA4a and WA4b1. Open: WA4b2 (port the 26
+`unix`/`linux`-gated files, build `xui-app` and `lrplay` for the target, the
+first app reporting `UP` in the page), WA4c (core packages), WA3b (the login
+screen and a scripted login), WA2d (parallel Workers, folded into WA4b) and
+WA5 (measure and decide). The as-built notes, the lint's history and the
+sort of the test suites are in
+[`architecture/portability.md`](architecture/portability.md). WA0a's prototype
+is `tools/wasm/spike/` and its results are in section 5.6. A real second CPU
+backend, aarch64, has its own plan:
+[`aarch64-port-plan.md`](aarch64-port-plan.md).
 
 ## 1. Goals and non-goals
 
@@ -137,64 +45,39 @@ Goals:
 
 Non-goals:
 
-- An aarch64 or riscv64 port. The plan makes one possible and stops there.
+- A real second CPU port. The plan makes one possible; the aarch64 port is
+  [`aarch64-port-plan.md`](aarch64-port-plan.md).
 - Running existing x86-64 binaries on another architecture. WebKit, `rustc`,
   BusyBox and every package built today stay x86-64 only until rebuilt.
-- Keeping any x86 name as an alias once its neutral replacement lands. Old
-  paths are deleted in the stage that replaces them.
+- Keeping any x86 name as an alias once its neutral replacement lands.
 - Replacing the `/try/` bundle (QEMU on WebAssembly booting the x86 image) on
   day one. WA5 measures the native port against it and only then decides.
 
-## 2. Where x86-64 leaks today
+## 2. What the seams replace
 
-`kernel/src/arch/` is 49 files and about 9,600 lines, a flat list of 35 x86
-modules behind an `init()`. It defines no neutral interface, and the kernel
-has no `cfg(target_arch)` at all. [`architecture/arch.md`](architecture/arch.md)
-describes it as "x86_64 bring-up and the two ring-3 entry gates". About 166 files outside `arch/` refer
-to `crate::arch::`, and about 100 non-test files use the `x86_64` crate
-directly.
+The leaks the abstraction closes are listed in the "Replaces" column of
+section 3.2: the interrupt mask, the TSC, the interrupt windows, physical
+addresses and the physical map, the address space named by its PML4, x86
+page table bits, literal page sizes and user limits, x86 register names on
+saved frames, entry stubs and switch code, per-CPU and SMP calls, port I/O,
+the boot hand-off, and the x86-64 numbers of the Linux personality. Outside
+the kernel:
 
-| Leak | Non-test files | Where it sits |
-|---|---|---|
-| Interrupt mask (`interrupts::disable`, `enable`, `without_interrupts`, `are_enabled`) | 45 | everywhere; the widest leak |
-| TSC clock (`arch::time`, `_rdtsc`) | 39 and 16 | `task`, `block`, `perf`, `serial`, `sync`, `entropy` |
-| Interrupt windows and accounting (`irq_window`, `irqoff`) | 35 and 13 | 36 `poll_point` call sites; the window drains the i8042 |
-| Physical addresses and the physical map (`PhysAddr`, `phys_to_virt`) | 60 and 26 | `mem`, `block`, `fs`, `ipc`, `process` |
-| Address space named by its PML4 (`Task.pml4`) | 40 (429 uses) | `task`, `mem`, `ipc`, `quota`, `block` |
-| x86 page table bits (`mem/pte.rs`, `PageTableFlags`) | 13 and 11 | `mem`, `ipc/shared`, `ipc/syscalls/usermem.rs`, `process/linux/mmap*` |
-| Page size as a literal (`4096`, `0x1000`) | 60 | everywhere |
-| User address limits | 5 constants | defined twice (`usermem.rs`, `signal/harden.rs`) plus `uspace.rs`, `fs_base.rs` |
-| x86 register names on saved frames | 32 | `task/signal`, `process/gate.rs`, `task/spawn.rs` |
-| Entry stubs and switch code outside `arch/` | 8 | `process/gate.rs`, `task/{switch,fpu,segs,fs_base}.rs`, `mem/{mmio,wc}.rs` |
-| Per-CPU and SMP calls | 18 and 9 | `task`, `mem/tlb.rs`, `sync/entry` |
-| Port I/O | 12 | `block/ata.rs`, `block/virtio/io.rs`, `dev/{pci,ops}.rs`, `input`, `serial`, `display/bochs.rs`, `process/power*.rs` |
-| Boot hand-off (`bootloader_api`) | 7 | `main.rs`, `mem/mod.rs`, `console.rs`, `gfx*`, `boot_media.rs` |
-| Linux personality | 62 files, 13,600 lines | `process/linux/`: a match on x86-64 syscall numbers, `e_machine == 0x3e`, `arch_prctl`, `ld-musl-x86_64.so.1`, CPUID in `/proc/cpuinfo` |
+- `libs/lazyos-sys` issues its syscalls from `raw/<cpu>.rs`, and every
+  program starts at `user::entry!`.
+- `xui-app/` is a `std` program for the Linux-musl triple; 89 of its files
+  use `std::thread`.
+- The triples live in one target table (A8).
+- Third-party builds pick x86 code on purpose (OpenSSL with its assembly, the
+  JavaScriptCore JIT, simdutf's AVX paths); their recipes have a portable
+  mode.
+- Kernel tests run in QEMU (`kernel/src/tests/`) and, since WA1, in Node.
 
-Outside the kernel:
-
-- `libs/lazyos-sys/src/raw.rs` issues `int 0x80` and is already gated on
-  `target_arch` with an `-ENOSYS` fallback. It is the only inline assembly in
-  `libs/`.
-- `user/` (426 files) has no `target_arch` and no assembly outside two test
-  programs. Each binary defines `_start` by hand (about 64 files), and
-  `user/link.ld` fixes the load address.
-- `xui-app/` (1,425 files) has no assembly and no intrinsics. It is a `std`
-  program for `x86_64-unknown-linux-musl`, and 89 of its files use
-  `std::thread`.
-- The triples are literals: `x86_64-unknown-none` 15 times, the musl triples
-  about 90 times, `qemu-system-x86_64` 37 times, across `Cargo.toml`,
-  `.cargo/config.toml`, `rust-toolchain.toml`, `tools/` and the workflows.
-- Third-party builds pick x86 code on purpose: OpenSSL with its assembly
-  (`tools/webkit/recipes_net.py`), the JavaScriptCore JIT, simdutf's AVX paths.
-- All kernel tests run in QEMU (`kernel/src/tests/`, 509 files). Nothing in
-  the kernel compiles for the host, while all 78 `libs/` crates do.
-
-Two things already point the right way. The kernel takes its hardware-free
+Two things already pointed the right way: the kernel takes its hardware-free
 logic from `libs/` crates (`ext2fs`, `gpt`, `membook`, `nvme`, `ahci`,
-`virtio`, `acpi`) through small seams such as `BlockIo::pace`. And the SMP
-work ([`smp-plan.md`](smp-plan.md)) has made the single-CPU assumptions
-explicit and moved per-CPU state into one struct.
+`virtio`, `acpi`) through small seams such as `BlockIo::pace`, and the SMP
+work ([`smp-plan.md`](smp-plan.md)) made the single-CPU assumptions explicit
+and moved per-CPU state into one struct.
 
 ## 3. The shape of the abstraction
 
@@ -202,9 +85,9 @@ explicit and moved per-CPU state into one struct.
 
 A CPU architecture and a machine are different things. An aarch64 port
 replaces the first and most of the second; a second x86 machine type would
-replace only the second. Today both are mixed in `arch/` and in the drivers.
+replace only the second.
 
-| Axis | Owns | x86-64 today |
+| Axis | Owns | x86-64 |
 |---|---|---|
 | **CPU** (`kernel/src/arch/<cpu>/`) | interrupt mask, saved frames, context switch, FPU state, thread pointer, address space format, syscall entry, cycle counter, CPU start and IPIs | GDT, IDT, MSRs, `swapgs`, XSAVE, 4-level tables, `int 0x80`, `syscall`, TSC, INIT/SIPI |
 | **Machine** (`kernel/src/platform/<machine>/`) | boot hand-off, interrupt controller, timers, wall clock, console, firmware tables, bus configuration access, power | `bootloader_api`, PIC and I/O APIC, PIT, HPET, CMOS, COM1, ACPI, PCI ports 0xCF8/0xCFC, i8042 |
@@ -219,7 +102,7 @@ the i8042 FIFO. The window becomes neutral code that calls
 
 ### 3.2 The seams
 
-`kernel/src/arch/mod.rs` becomes a facade: it selects one backend by
+`kernel/src/arch/mod.rs` is a facade: it selects one backend by
 `cfg(target_arch)` and re-exports the items below. A backend that lacks an
 item fails to compile, which is the contract check. Everything is a free
 function or a concrete type, so calls inline as they do now.
@@ -256,7 +139,7 @@ Three rules hold for all of them:
    `copy_in` and `copy_out`. Security review can read one validator for every
    architecture. The functions that hand out a slice of user memory
    (`try_bytes`, `try_bytes_mut`, `try_resident_bytes`, the legacy `bytes`)
-   are deleted in A3 and their callers copy instead: a borrowed view cannot
+   do not exist (A3 deleted them; callers copy instead): a borrowed view cannot
    exist on a backend where the program's memory is not the kernel's, and on
    x86 it is a reference into memory another thread of the task can change.
    A caller on a measured hot path gets `with_user_bytes(addr, len, f)`, which
@@ -281,21 +164,17 @@ by the review of A0 to A5) also counts neutral kernel code that reaches a
 backend module through the facade's re-export (`crate::arch::lapic`), and
 its `usercopy` rule keeps the raw user-memory accessors of S6 to
 `user_ptr`. A personality's ABI backend (`process/<p>/abi/<cpu>/`) may
-name the CPU's ABI but no instruction and no backend module. A0 recorded the baseline;
-each stage lowered it; A9 set it to zero and deleted the baseline file, so
-any leak fails. It is on the "before you push" list in `AGENTS.md`.
+name the CPU's ABI but no instruction and no backend module. There is no baseline: any
+leak fails. It is on the "before you push" list in `AGENTS.md`.
 
-The lint covers `kernel/src/tests/` too (509 files, more than half the
-kernel's lines), with one exemption: `kernel/src/tests/x86_64/`. A0 sorts
-every suite into neutral or x86-only, and each stage moves the tests of the
-code it touches: a test that asserts a neutral behaviour is rewritten on the
-seam, and a test of the x86 mechanism itself (a GDT selector, an XSAVE
-layout, a PTE bit) moves under `tests/x86_64/`. The stage sizes below count
-non-test files; expect about as many test files again.
+The lint covers `kernel/src/tests/` too, with one exemption:
+`kernel/src/tests/x86_64/`. A test that asserts a neutral behaviour is
+written on the seam, and a test of the x86 mechanism itself (a GDT selector,
+an XSAVE layout, a PTE bit) lives under `tests/x86_64/`.
 
 ## 4. Step 1: the abstraction layer
 
-Every stage keeps these gates: `cargo build`; the kernel suite
+All ten stages are merged. Every stage kept these gates: `cargo build`; the kernel suite
 (`python tools/test/run.py --accel none`) in full; a desktop boot with pixels
 read; and, for stages marked **perf**, `python tools/perf/run.py --label <stage>`
 on fresh OS volumes on both sides with no regression beyond run-to-run noise.
@@ -319,13 +198,6 @@ S7, frame accessors round-tripped through a real syscall and signal).
 | **A7** CPUs | S13. `mem/tlb.rs`, `sync/entry*` and `task/{idle,kick}.rs` call `smp::ipi` and `cpu::local()`. From the review: `AddressSpace` becomes opaque in fact (its encoding moves into the backend, backend calls take the handle, `root()` leaves the neutral API, and `flush(space, range, targets)` is the backend call); the per-CPU state types leave `arch/x86_64/percpu/state.rs` for a neutral home; `arch::linux` folds into a gate-neutral `arch::trap::syscall` that reads `clone`'s context from the task's own frame, which drops the per-CPU `EntrySnapshot` from the facade; `arch/x86_64/pagewalk.rs` is rebuilt on the backend's `aspace` walk. | Medium; follows the SMP plan's own gates (`-smp 2/4`, chaos sweep). **perf** |
 | **A8** Programs and build | One target table (`build_support/target.rs`, mirrored for Python in `tools/lazyos_target.py`) holding the kernel triple, the user triples, the QEMU binary and the C toolchain flags; `LAZYOS_ARCH` selects a row (default `x86_64`). `lazyos-sys` gets `raw/<cpu>.rs`. A `user::entry!` macro replaces the hand-written `_start` of each binary (about 64 files). Package manifests gain `arch`, and `pkgd` refuses a mismatch. Third-party recipes take a "portable" mode (OpenSSL `no-asm`, JavaScriptCore C loop, simdutf fallback). The GUI launcher and `run_demo.py` gain the switch. From the review: the native signal frame's register dump (`build_native_frame`, `parse_native_frame`) moves into a per-CPU backend of the native ABI, and `UserContext`'s fields become private to `arch` and the ABI backends. | Wide, shallow. |
 | **A9** Proof | A `null` backend whose functions are `unimplemented!()`, checked in CI with `cargo check -p kernel` for `aarch64-unknown-none` and `wasm32-unknown-unknown`. It proves the neutral kernel type-checks with no x86 item in scope. Lint baseline reaches zero. | Small, but it finds what the lint cannot see. |
-
-Order matters in three places. A1 goes first because it is mechanical and
-removes the noise from every later diff. The spike WA0a (section 5.3)
-finishes before A3 starts, so the address-space and execution seams are built
-once. A3 goes before A4 because the trap code needs `AddressSpace` and
-`Fault`. A5 to A8 are independent of each other
-once A4 is in and can run in parallel sessions on disjoint files.
 
 ## 5. Step 2: WebAssembly as the second backend
 
@@ -377,13 +249,12 @@ The model, as the WA0a spike confirmed it (section 5.6):
   capability `exec::HOST_THREADS` tells the scheduler that each task has its
   own thread, and the run queue reduces to accounting and wakeups. This seam
   exists only for WebAssembly, and section 6 says so.
-- **As built in WA2a: one Worker at a time.** Each task has its Worker,
-  but they do not run in parallel yet: the backend is one CPU, the
-  scheduler picks a frame, and `exec::switch` wakes the Worker parked at
-  it and parks the caller (`arch/wasm/threads.rs`). That keeps the
-  single-CPU kernel's rules unchanged and `HOST_THREADS` false; the model
-  above (a Worker per CPU under the SMP kernel, the host scheduling the
-  tasks) replaces it once programs run.
+- **As built: one Worker at a time.** Each task has its Worker, but they do
+  not run in parallel: the backend is one CPU, the scheduler picks a frame,
+  and `exec::switch` wakes the Worker parked at it and parks the caller
+  (`arch/wasm/threads.rs`). That keeps the single-CPU kernel's rules
+  unchanged and `HOST_THREADS` false. The model above (a Worker per CPU under
+  the SMP kernel, the host scheduling the tasks) is WA2d, still open.
 - **Interrupts are doorbells.** One kernel Worker with no program sleeps on a
   doorbell word with the next timer deadline as its timeout. The page's main
   thread writes input events to a shared ring and notifies it; that Worker
@@ -405,8 +276,7 @@ The model, as the WA0a spike confirmed it (section 5.6):
   program memory, so a syscall copies its own arguments and results and
   nothing else. Data for another task goes through a kernel buffer and is
   copied out by the receiver in its own syscall, which is how Messenger
-  already delivers. The x86 paths that walk a foreign task's table
-  (`ipc/syscalls/usermem.rs`) need this rework before WA2.
+  already delivers.
 - **Every user range is checked before it is copied.** A copy that ran off
   the end of a program's memory would trap inside the kernel with its locks
   held, which is a kernel panic here, not an `-EFAULT`. The neutral validator
@@ -427,10 +297,9 @@ The model, as the WA0a spike confirmed it (section 5.6):
 
 ### 5.3 Decisions
 
-Three choices decide the rest and could not be settled by reading, so stage
-WA0 is a feasibility spike. **WA0a**, a standalone prototype outside the
-kernel, is done and settled the first and third; it gated A3. **WA0b**,
-done, measured the neutral kernel of A9 and settled the second.
+Three choices decided the rest. **WA0a**, a standalone prototype outside the
+kernel, settled the first and third; **WA0b** measured the neutral kernel of
+A9 and settled the second.
 
 1. **Shared buffers: decided, per-task memories with copies, under a
    ceiling.** Messenger `Buffer` fields, surfaces and event rings are one
@@ -456,7 +325,7 @@ done, measured the neutral kernel of A9 and settled the second.
    `mem::ALIASED_MAPPINGS` is the seam the rest of the kernel sees. One
    consequence is not yet designed: a ring that both sides poll without a
    syscall cannot exist under (a), so event rings become syscall-driven on
-   this backend (open question 2).
+   this backend (open question 1).
 2. **Pointer width: decided, a 32-bit kernel (`wasm32`).** The kernel is
    64-bit in habit: `u64` addresses in structs and syscall arguments,
    `as usize` on file offsets. The 32-bit target is supported by every
@@ -466,7 +335,7 @@ done, measured the neutral kernel of A9 and settled the second.
    allows only 61 64-bit memories in a page, half the 32-bit count, so
    programs stay 32-bit. WA0b measured the kernel at the A9 tip
    ([`architecture/portability.md`](architecture/portability.md), "What WA0b
-   decided"):
+   decided"; WA1a fixed what it found):
    - **The compiler finds nothing about width.** `cargo check -p kernel`
      passes for `wasm32-unknown-unknown`, `aarch64-unknown-none` and
      `wasm64-unknown-unknown` alike. With the suite (`LAZYOS_TESTS=1`) each
@@ -479,13 +348,8 @@ done, measured the neutral kernel of A9 and settled the second.
      (`PAGE_SIZE as usize`), descriptors, process ids and slots, harmless;
      many of the rest are bounded by a check just before the cast. A sample
      read by hand found 28 real 32-bit bugs in 16 files, none a
-     memory-safety bug; the buckets that hold them have about 100 casts,
-     which bounds what a full reading could add: a file offset or a file-size
-     difference cast before it is bounded (a file past 4 GiB would read or
-     write the wrong length, or mirror a write at the wrong offset), and a
-     caller's length or buffer capacity cast before a `min` or a compare (a
-     length of 4 GiB plus `n` would count as `n`). They are WA1's work,
-     listed in the portability page.
+     memory-safety bug (a file offset or size difference cast before it is
+     bounded, a caller's length cast before a `min`). WA1a fixed them.
 
    So the kernel is 32-bit, as the programs are: one memory type for the
    whole page, Safari included, and the faster engine path. The 64-bit
@@ -599,9 +463,6 @@ done, measured the neutral kernel of A9 and settled the second.
      memory reserves its whole maximum when it is made, and wasm-ld
      declares 1 GiB.
 
-WA0b exited with the 32-bit and 64-bit error counts of the neutral kernel
-recorded (item 2) and the pointer width chosen.
-
 ### 5.4 What does not carry over
 
 | Feature | On WebAssembly |
@@ -620,12 +481,12 @@ recorded (item 2) and the pointer width chosen.
 
 | Stage | Result | Gate |
 |---|---|---|
-| **WA0a** Spike, before A3 | **Done.** The prototype (`tools/wasm/spike/`), the shared-buffer decision and the app target decision of 5.3. | Section 5.6. |
-| **WA0b** Width, after A9 | **Done.** A 32-bit kernel (5.3, item 2): no width error from the compiler on any target, 323 casts of a 64-bit integer to `usize`; a hand-read sample found 28 real bugs (at most about 100), listed for WA1. The copy seams (`arch::aspace::{load_user, store_user, copy_user_in, copy_user_out, borrow_user, borrow_user_mut}`) take a `UserAddr`; the seams left on a bare `u64`, and why, are in the portability page. x86-64 code unchanged. `check_targets.py --casts` reports the cast count. | The WA0b exit line in 5.3. |
-| **WA1** Kernel in Node | **Done.** WA1a: the width fixes (323 casts to 294), the suite on every target, the two capabilities, `Headers` opaque. WA1b: `arch/wasm/` and `platform/web/` (one linear memory, the kernel half a fixed view of it, user spaces as software tables reached through the copy seams; 5.2's per-program memories wait for WA2), the suite in Node Workers with the trusted-pointer mode off: 700 pass, 0 fail, 1133 skipped by name with a reason (543 trusted pointers, 359 fork, 75 task switches, 65 Linux ABI, 60 programs, 31 hardware, disk and accounting); `HOST_THREADS` is true but one Worker runs everything, so a switch to another task panics (WA2); contract cases for both capabilities; the S6 soak at four million operations (forty with `--soak`); `LAZYOS_ARCH=wasm32` refused with where its suite runs. x86-64 code identical. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol. A new CI workflow (`wasm.yml`). |
-| **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accounts` and the ext2 OS volume on a memory disk. **WA2a done:** a Worker per task, one running at a time (`HOST_THREADS` false; 5.2's note), 71 of the 75 task-switch cases pass, plus two new switch cases (773 pass, 0 fail, 1062 skipped; four re-listed as `spin`, `device` and `timer`); every program in `user/` builds for wasm32 (`tools/wasm/programs.py`, in `wasm.yml`), the gate in `raw/wasm32.rs` (its `cpu wasm32` lines frozen in WA2b, with the kernel's export). x86-64 code identical. **WA2b done:** the kernel's `syscall` export and program Workers (the `cpu wasm32` lines frozen), per-program memories through the host, the module loader (`libs/wasmprog`), the memory disk, a kernel stack guard, the boot harness (`tools/wasm/boot.py`: the five services ready, judged by `judge.py`); the suite at 786 pass, 0 fail, 1062 skipped. x86-64 code identical. **WA2c done:** shared buffers as a copy per mapper, synced at their Worker's handoffs (5.3, decision 1; the boot's `LOGD:CENTRAL:READY` required by `judge.py`), and the deadline timer: a Worker of its own takes the CPU from a program in its code at the tick (not from one holding buffer copies, for which it waits on the bell), the host letting a program into the kernel only once it holds the CPU; the suite at 800 pass, 0 fail, 1062 skipped (fourteen new cases: two mappers, churns, a soak, a parked call's kernel write, refused creates, a write before exit, copies or frames, a self-grown program, and the call cost of copies; spinning programs, a taken program that ends, a pinned spinner, and a soak). x86-64 behaviour unchanged. **Left:** WA2d, folded into WA4b: parallel Workers (`HOST_THREADS` true) and the copy merge they need; signal handlers in programs; a copy sync is one host call per copy under the registry's lock, a stretch with interrupts off bounded by the bytes a Worker's copies hold (`portability.md`, Left 4). | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
-| **WA3** Pixels and input | The compositor on a canvas, the login screen, pointer and keyboard. **WA3a done:** the Worker runner in a page (`host/port.mjs`); the framebuffer's writers report their rows (`platform::framebuffer_written`, compiled away on the PC) and the page copies the damaged rows to a canvas on one animation frame, woken by `Atomics.waitAsync`; the page's keys (set-1 scancodes), buttons and wheel (PS/2 packets) and absolute pointer (`ABS_MOTION`) through a ring and a bell, drained at the tick and by a sleeping Worker's interrupt; the gate's stack reserve from the host; the harness `tools/wasm/browser.py` (headless Chrome or Edge over the DevTools protocol, or Firefox over WebDriver BiDi: `xuid` and two `xdemo` windows, a move, a click and typed keys reaching `inputd`, the canvas equal to the framebuffer, two PNGs through `pngstats.py`, judged by `browser_judge.py`; in `wasm.yml` with the runner's Chrome and Firefox; passing in Chrome 159 and Firefox 163 on Windows, where Firefox needed its stack overflow, an `InternalError`, read as the program's trap); the page's stack reserve swept in both; the suite at 817 pass, 0 fail, 1063 skipped (sixteen wasm cases and two neutral ones, one of which forks and is skipped here). x86-64 behaviour unchanged. **Left:** WA3b, the login screen and a scripted login, after WA4 (the greeter and the session shell are `std` xui-app programs, and the console login spawns a Linux-personality shell); Safari untested (no Safari on the Windows host); the `wasm.yml` browser steps not yet run on a Linux runner; the `run_demo.py`/launcher wiring of 5.5 not done (`portability.md`, "What WA3a changed"). | A headless browser screenshot checked with `tools/screenshot/pngstats.py`, and a scripted login; the PNG is read, not assumed. |
-| **WA4** Apps | The WASI personality; `xui-app` and `lrplay` built for it; the core packages that need no fork (Settings, Docs, Paint, Picture Viewer, a LazyRAD form). Packages carry `arch = "wasm32"`. **WA4a done:** the WASI preview 1 personality (`libs/wasiabi`; the kernel's `wasi_*` exports and `process/linux/wasi/`, on the Linux personality's handlers); `wasmprog`'s WASI contract (an imported shared memory, the served imports of their exact types, a start function); `spawnv` preopens (`process/preopens.rs`, `lazyos_sys::spawn::spawnv_preopens`); the target table's wasm32 `linux` triple, `wasm32-wasip1-threads`; the boot's first `std` program, `stdcheck` (`tools/wasm/fixtures`), started by `init` as `user` with `/tmp` and judged; ten wasm cases (each call family, the refusals, the preopen's containment, files and directories, the path walk, resumed listings, `random_get`'s turns, the preopen blocks, the kind a personality takes, a spawn/exit soak) and host tests. x86-64 behaviour unchanged. **WA4b1 done:** threads of a WASI program (`wasi.thread-spawn` a task of its process whose Worker runs the program's module on its shared memory), their waits in the kernel (the loader routes every `memory.atomic.wait`/`notify` to `lazyos.atomic_*`, parked on the futex queue: 69 sites in `threadcheck`, 19 in `stdcheck`), buffer copies counted per program memory and put at the end of a memory the program grows itself, an app's memory capped at 256 MiB (`limits::WASI_MEMORY_MAX`); the boot runs `threadcheck` as `user` (judged; it passes in Node, Chrome and Firefox); eleven wasm cases (spawn and join, a contended lock, a ping-pong, a wait's answers and traps, five endings, a soak of 1056 threads; copies beside the program's growth, across threads, at the cap, a soak), the suite then at 839 pass, 0 fail, 1063 skipped. x86-64 behaviour unchanged. **Architecture review** (merged beside WA4b1): a program holding buffer copies that spins past 200 deadline periods (2 s) is killed by the timer when it is its program's only thread, and taken (its program left running, `PROC:WASM:OVERRUN`) when its program has other threads; a native program's load reserves its declared maximum memory against its uid's quota (at most 64 MiB, `user/build.rs` links with it), so growing it charges nothing more; merged with WA4b1, a WASI program's maximum is clamped to 256 MiB and not reserved: the loader routes its `memory.grow` to the kernel, which charges the initial memory at load and each growth (its own or a copy's at the memory's end) when it happens, so six apps declaring 256 MiB each start under a 64 MiB quota; the host compiles a module when it starts, not when it loads (a thread's Worker gets the compiled module from its creator); `spawnv` refuses preopens before reading their words where they are not allowed; the review alone took the suite to 858 pass, 0 fail, 1046 skipped (WA4a: 828 pass, 1063 skipped), with 13 new cases (and 3 renamed) and 17 cases moved off the skip list; with WA4b1 the suite is at 877 pass, 0 fail, 1047 skipped ("What the architecture review changed" and "Merged with the review" in `portability.md`). **Left:** WA4b2 (the 26 files of decision 3 ported, `xui-app` and `lrplay` built, the first app `UP` in the page), WA4c (core packages with `arch = "wasm32"`, preopens from manifests, `core_apps.json` in the browser harness), then WA3b ("What WA4a changed"). | `core_apps.json` adapted to the browser harness; every launched app reports `UP`. |
+| **WA0a** Spike | **Done.** The prototype (`tools/wasm/spike/`), the shared-buffer decision and the app target decision of 5.3. | Section 5.6. |
+| **WA0b** Width | **Done.** A 32-bit kernel (5.3, item 2). The copy seams (`arch::aspace::{load_user, store_user, copy_user_in, copy_user_out, borrow_user, borrow_user_mut}`) take a `UserAddr`; the seams left on a bare `u64`, and why, are in the portability page. `check_targets.py --casts` reports the cast count. | The exit line in 5.3, item 2. |
+| **WA1** Kernel in Node | **Done.** WA1a: the width fixes, the suite type-checked on every target, the capabilities `mem::ALIASED_MAPPINGS` and `exec::HOST_THREADS`, `Headers` opaque. WA1b: `arch/wasm/` and `platform/web/` and the suite in Node Workers (the portability page has the current counts of passed and skipped cases, each skip named with a reason), contract cases for both capabilities, the S6 soak. `LAZYOS_ARCH=wasm32` is refused with where its suite runs. | `python tools/wasm/run.py`: the neutral suite and the contract suites pass, same `TEST:` protocol; CI `wasm.yml`. |
+| **WA2** Native userspace | `user/` builds for the target through the A8 table. `init`, `messengerd`, `logd`, `confd`, `keyd`, `accountsd` and the ext2 OS volume on a memory disk. **WA2a done:** a Worker per task, one running at a time; every program in `user/` builds for wasm32 (`tools/wasm/programs.py`). **WA2b done:** the kernel's `syscall` export (the `cpu wasm32` lines of `syscalls.abi`), program Workers on per-program memories, the module loader (`libs/wasmprog`), the memory disk, the boot harness (`tools/wasm/boot.py`: the five services ready, judged by `judge.py`). **WA2c done:** shared buffers as a copy per mapper, synced at their Worker's handoffs (5.3, decision 1), and the deadline timer that takes the CPU from a program spinning in its code. **Left:** WA2d, folded into WA4b: parallel Workers (`HOST_THREADS` true) and the copy merge they need; signal handlers in programs. | The Messenger suites and a boot that reaches the service-ready markers, read from the trace ring. |
+| **WA3** Pixels and input | The compositor on a canvas, the login screen, pointer and keyboard. **WA3a done:** the Worker runner in a page (`host/port.mjs`); the framebuffer's damaged rows copied to a canvas once a frame; the page's keys, buttons, wheel and absolute pointer through a ring and a bell; the harness `tools/wasm/browser.py` (headless Chrome or Edge over the DevTools protocol, or Firefox over WebDriver BiDi: `xuid` and two `xdemo` windows, a move, a click and typed keys, the canvas equal to the framebuffer, judged by `browser_judge.py`; in `wasm.yml`). **Left:** WA3b, the login screen and a scripted login, after WA4 (the greeter and the session shell are `std` xui-app programs); Safari untested; the `run_demo.py`/launcher wiring of 5.5 is not done. | A headless browser screenshot checked with `tools/screenshot/pngstats.py`, and a scripted login; the PNG is read, not assumed. |
+| **WA4** Apps | The WASI personality; `xui-app` and `lrplay` built for it; the core packages that need no fork (Settings, Docs, Paint, Picture Viewer, a LazyRAD form). Packages carry `arch = "wasm32"`. **WA4a done:** the WASI preview 1 personality (`libs/wasiabi`; the kernel's `wasi_*` exports and `process/linux/wasi/`), `wasmprog`'s WASI contract, `spawnv` preopens, the target table's `wasm32-wasip1-threads`, and the boot's first `std` program, `stdcheck`. **WA4b1 done:** threads of a WASI program with their waits in the kernel, buffer copies at the end of a memory the program grows itself, an app's memory capped at 256 MiB (`limits::WASI_MEMORY_MAX`); the boot runs `threadcheck` too. The architecture review (#1094) added the overrun kill (`PROC:WASM:OVERRUN`) and per-uid memory charging ("What the architecture review changed" in `portability.md`). **Left:** WA4b2 (the 26 files of decision 3 ported, `xui-app` and `lrplay` built, the first app `UP` in the page), WA4c (core packages with `arch = "wasm32"`, preopens from manifests, `core_apps.json` in the browser harness), then WA3b. | `core_apps.json` adapted to the browser harness; every launched app reports `UP`. |
 | **WA5** Measure and decide | Bundle size, time to login, frame time while dragging a window, against the QEMU-on-WebAssembly `/try/` bundle. | A table in `docs/perf/`, and a decision on what `/try/` serves. |
 
 New front-end wiring follows the existing rule: `LAZYOS_ARCH=wasm32`, a
@@ -801,33 +662,22 @@ tightening x86 keeps. (WA2a's one-Worker-at-a-time backend leaves
 
 | Risk | Mitigation |
 |---|---|
-| A hot path gets slower through a seam (S1, S3, S6, S7). | Static dispatch only; disassembly checks in A1; the perf harness on fresh volumes for every **perf** stage; a stage that regresses does not merge. |
-| A3 breaks memory accounting or COW in a way a boot does not show. | Split per caller; the contract soak checks frame counts; the monkey and package-install sessions run before merge. |
-| The abstraction is shaped by WebAssembly's gaps and gets in the way of a real port. | Section 6; rule 2 keeps the odd cases as named capabilities, not as the default interface; the `null` backend is also checked for aarch64. |
-| The shared buffer decision (5.3, item 1) forces changes in Messenger or xui semantics. | Decided in WA0a; the capability is visible to `ipc/shared` only, and the Messenger wire format does not change. Event rings still need their design (open question 2). |
+| A hot path gets slower through a seam (S1, S3, S6, S7). | Static dispatch only; the perf harness on fresh volumes for any change to a seam; a change that regresses does not merge. |
+| The abstraction is shaped by WebAssembly's gaps and gets in the way of a real port. | Section 6; rule 2 keeps the odd cases as named capabilities, not as the default interface; the aarch64 port ([`aarch64-port-plan.md`](aarch64-port-plan.md)) is the test. |
+| The shared buffer decision (5.3, item 1) forces changes in Messenger or xui semantics. | Decided in WA0a; the capability is visible to `ipc/shared` only, and the Messenger wire format does not change. Event rings still need their design (open question 1). |
 | A desktop needs more processes than one page may hold memories for (about 124 in Chromium, 5.6). | A desktop with twelve apps open runs 40 processes (5.6), a third of the limit. Cap `task_max` near 100 so the kernel refuses a spawn cleanly before the engine does; option (b) of 5.3 stays in reserve. |
 | A Worker per thread costs about 12 MB on Node, and the page's figure is unknown (5.6). | The same desktop runs 49 tasks, about 0.6 GB on Node's figure. Cap thread pools in the xui runtime on this target; WA5 reports the page's memory. |
 | Safari behaves differently from what was tested: multi-memory, terminating a spinning Worker, memory limits. | The JavaScript copy fallback exists. Firefox 163 ran the spike and the WA3a page (5.6): multi-memory works, a spinning Worker ends, 999 memories; its one difference, a stack overflow thrown as `InternalError`, is handled. Safari, not available on the Windows host, is still to run both. |
-| A 32-bit kernel uncovers hundreds of width bugs. | Measured in WA0b: the compiler finds none, clippy finds 323 casts to `usize`; a hand-read sample found 28 real, none unsafe, and at most about 100 could be (5.3, item 2). WA1 fixes them with checked conversions and watches the count with `check_targets.py --casts`; the 64-bit memory kernel stays the fallback at the cost of Safari. |
-| Long-lived branches rot against a fast `main`. | Stages are small PRs behind the ratchet; A5 to A8 run in parallel on disjoint files; the lint stops new leaks landing during the work. |
-| The entry-lock kernel is not on `main` in the form WA1 needs, or later SMP stages add a path that assumes a real interrupt mask. | WA1 starts after S8.3 is complete; step 1 does not depend on it. From WA1 on, the WebAssembly suite runs in CI, so an SMP change that breaks the Worker model fails there. |
 | The apps need more of the Linux interface than a WASI personality gives (5.3, item 3). | Sized in WA0a: 44 of 45 packages type-check; the 26 files with LazyOS-only code are the known work of WA4. |
 
 ## 8. Open questions
 
-1. Should a host-thread backend (`std` threads on Linux, the same model as
-   Workers) come before WA1? It would give the kernel its first host run under
-   a thread sanitizer, which the SMP plan's G4 also wants, for little extra
-   code.
-2. Do `xuid` and the surfaces keep one code path under option (a) of 5.3, or
+1. Do `xuid` and the surfaces keep one code path under option (a) of 5.3, or
    does the compositor need a "copied surface" mode of its own? And what
    replaces an event ring that both sides read without a syscall: a
    syscall per batch, or a ring in kernel memory drained by copy?
-3. Which third-party C programs are worth a WASI build in WA4 (Doom is the
+2. Which third-party C programs are worth a WASI build in WA4 (Doom is the
    obvious candidate), given the zig toolchain already in use can target it?
-4. Is ECAM in A6 justified on its own, or
-   should the bus interface ship with one implementation until a port needs
-   the second?
 
 ## 9. Sources for the WebAssembly facts
 

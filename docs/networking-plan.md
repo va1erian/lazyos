@@ -1,13 +1,12 @@
 # LazyOS networking — exploration and plan
 
-Status: **N0-N5 built** (N0/N1 landed 2026-09-30, `netd`/the Linux `AF_INET`
-shim and several cards later): the NIC interface is real MIDL (`idl/net.midl`),
+Status: **N0-N5 built**: the NIC interface is real MIDL (`idl/net.midl`),
 `libs/framering`, `libs/virtio-net` and `libs/nicdrv` exist with host tests and
 fuzzing, the queue cap is resolved, and `netdrv` brings up a virtio-net card in
 QEMU with a packet-capture-judged harness; `netd` (smoltcp) serves DHCP,
 TCP/UDP/DNS and the tools below, and a machine can have several cards. Loopback
 (issue #1019) is built. Not built: IPv6, a firewall, service daemons, remote Messenger. See
-§10.1 for the state of each stage and §13 for what the plan got wrong. What is built is described in
+§10.1 for the state of each stage and §13 for the decisions taken. What is built is described in
 [architecture/networking.md](architecture/networking.md).
 Scope: the shortest credible path from "no network" to basic tools working
 (`ping`, a netcat equivalent, an FTP client, name lookups), and the three
@@ -36,9 +35,9 @@ Related: [driver-plan.md](driver-plan.md) (D5, the NIC driver),
 | First tools | Native `netctl`, `ping`, `nc`, `nslookup`, `ftp` against the Messenger API, so the goal is reachable **with no kernel change** |
 | Verification | A `tools/net/run.py` harness modelled on `tools/sound/run.py`: the verdict is the packet capture and what the host peer received, never serial markers alone |
 
-## 2. Where we are
+## 2. What it builds on
 
-| Piece | State today | Evidence |
+| Piece | State | Evidence |
 |---|---|---|
 | Network stack, `AF_INET` | done (N5): `AF_INET` and `AF_UNIX` sockets reach `netd`; anything else is `EAFNOSUPPORT` | `kernel/src/ipc/inet/`, `kernel/src/process/linux/socket.rs` |
 | Device core, `dev_*` syscall 23, INTx to userspace, DMA pool | done (D1–D4) | [architecture/devices.md](architecture/devices.md) |
@@ -50,9 +49,8 @@ Related: [driver-plan.md](driver-plan.md) (D5, the NIC driver),
 | Linux fd layer | `Fd` enum with pipes, `AF_UNIX` stream/seqpacket pairs, listeners, `poll`, `epoll` with edge generations | `kernel/src/task/fdtypes.rs`, `kernel/src/ipc/epoll.rs` |
 | BusyBox | `defconfig` static build already runs on the shim; its network applets are compiled in and simply fail at `socket()` | `tools/abi/busybox.py` |
 | Messenger features the design leans on | deferred replies with real deadlines, `begin_call`/`await_reply`, shared buffers, 1 MiB parcels, kernel-stamped credentials, `PeerDied` | [messenger.md](messenger.md) §2, §6, §7 |
-| Known Messenger gaps that matter here | replies cannot carry handles or buffers; per-connection channels exist (`Connect`, #483) but `netd` does not use them yet | [architecture/ipc-core.md](architecture/ipc-core.md) |
-| Time | 100 Hz PIT, 10 ms resolution everywhere | `kernel/src/process/linux/time.rs` |
-| Entropy | kernel ChaCha20 pool behind Linux `getrandom`; no native wrapper found in `user/src/sys.rs` | `kernel/src/entropy.rs` |
+| Time | a 100 Hz tick with nanosecond deadlines on a one-shot timer ([performance-plan.md](performance-plan.md) P2) | `kernel/src/arch/x86_64/event_timer.rs` |
+| Entropy | kernel ChaCha20 pool behind Linux `getrandom` and native syscall 26 | `kernel/src/entropy.rs` |
 
 ## 3. Reusable Rust network stacks
 
@@ -464,37 +462,23 @@ network) builds on the same interfaces.
 | N3 | **Built.** `os.lazy.net.socket.v1` (`idl/net.midl`) and `Resolve` on `stack.v1`; the socket layer in `libs/netstack` (table, TCP, UDP, DNS; 60 host tests, a 300-cycle connect/close soak, a seeded random-call fuzz); `netd` serving them with parked calls, per-owner and total limits, ownership by task slot (a spawn counter to tell slot reuse apart is future kernel work) and reclaim of dead owners; the client `user/src/messenger/netsock.rs` and `netstd.rs` (`TcpStream`, `TcpListener`, `UdpSocket`); `nc`, `nslookup`, `ping` with names; `netctl sockets`, `sockprobe=1` and `socksoak=<n>`; the `socket.v1` and `Resolve` rules in `libs/netpolicy` (loaded by the kernel test). Evidence (`tools/net/run.py --netd`): 42 TCP flows to the host echo server (215 618 bytes) whose streams reassemble from the capture to exactly what the server received, 41 UDP echo pairs, a DNS query for `localhost` that was answered, and a 150 000-byte stream the harness sent into the guest's `nc -l` through a port forward and got back unchanged; the checker has its own tests (`tools/net/test_sockets_pcap.py`) |
 | N4 | **Built.** `libs/ftpwire` (reply parser for multi-line replies in any chunking, strict `PASV`/`EPSV` parsing, injection-proof command builder, CRC-32, the `nc -g` pattern; 26 tests incl. a seeded random-stream fuzz), the `ftp` tool (`user/src/bin/ftp.rs`, `ftp/session.rs`): passive mode only, binary, `pwd cd ls size get put quit`, script-driven (`cmd ; cmd`) or a prompt. Native programs have no file-write syscall, so `get` writes to standard output (`get x - > /tmp/x`) or discards after checksumming (`get x !`), and `put` reads a file or generates a stream (`put -g N name`). The data connection always goes to the control peer, taking only the port from the `227` reply. Evidence (`tools/net/run.py --netd`): against a host FTP server (`hostpeers.FtpServer`) the capture shows one control connection whose commands equal the server's record, and five data connections (listing, two downloads, an upload of 150 000 generated bytes, a re-download of it) whose bytes equal the files byte for byte, each closed by a FIN from both sides, plus the client's printed CRC-32s; `tools/net/test_sockets_pcap.py` covers the checker |
 | N5 | **Built.** The kernel's `AF_INET` socket object (`kernel/src/ipc/inet/`, option **L2** of §7.2) over small-ring socket pairs; the Linux calls `socket`, `bind`, `connect`, `listen`, `accept`/`accept4`, `shutdown`, `getsockname`/`getpeername`, `sendto`/`recvfrom`, `setsockopt`/`getsockopt` plus `FIONBIO`/`FIOCLEX` on them; native syscall 27 as the pump `netd` serves (`netd/inet.rs`, `libs/lazyos-sys/src/inet.rs`); the `netfix` Linux fixture (`std::net` only). Evidence: 24 in-kernel tests (`LAZYOS_TEST_FILTER=inet`, with a fake `netd`: correctness, hostile input, bounds, and soaks of 3 000 connections, 5 000 datagrams, a megabyte each way, random call sequences) and `tools/net/run.py --netd`, where `netfix` echoes 200 000 bytes, completes a timed non-blocking connect, fails a connect to a closed port, exchanges 22 datagrams and accepts a connection the harness opens, all judged from the capture against the host servers' records. Gaps are listed in `docs/architecture/networking.md` |
-| N6 | Not built (out of scope for the current work) |
+| N6 | Partly: loopback (#1019), the e1000 card and the performance work of [performance-plan.md](performance-plan.md) P4 are built. Not built: per-profile socket-rule tightening, quotas, the shared-ring data plane, frame and request parser fuzz targets |
 | WP1 | **Built** (the multi-NIC stage of [wifi-prerequisites-plan.md](wifi-prerequisites-plan.md)). Cards are `os.lazy.net.nic/<ifname>` (`devd` names them `eth0`, `eth1`, ...; `NicInfo.kind`); `netd` has one interface per card under `netstack::Net` (a socket set per interface, because smoltcp cannot share one; replicas for wildcard sockets), default routes by metric (wired 100, wireless 600), resolvers and `resolv.conf` from the primary interface (or, when it has no resolver, from the usable interface of lowest metric that has one), DHCP restarted on link up, interfaces added and removed at run time, `system/net/interfaces`. Evidence: `python tools/net/run.py --nics 2`, `cargo test -p netstack net::` |
 
 ## 11. Risks and open questions
 
-1. **Peer-death signalling for sockets** (§7.1). Decides whether a socket is a
-   channel or an id. Needs an answer in N0, because it shapes the IDL.
-2. **Kernel-originated synchronous calls** (§7.2). Required by the Linux shim
-   under both options; does not exist today. Isolated to N5 so it cannot delay
-   the native tools.
-3. **10 ms clock.** `ping` will report RTTs of 0 or 10 ms, and a `netd` that
-   only wakes on ticks adds latency. Interrupt-driven wake-ups solve the
-   second; the first wants a TSC-backed monotonic clock exposed to native
-   programs. Worth doing in N6, not before.
-4. **Latency of three context switches per packet** (driver → `netd` → app) on
+1. **Latency of three context switches per packet** (driver → `netd` → app) on
    one CPU. Batch per wake, coalesce notifications, measure before optimising.
    Interactive tools will not notice; bulk transfer numbers go in N6.
-5. **Shared interrupt line 11** with the polled in-kernel virtio-blk. Covered
+2. **Shared interrupt line 11** with the polled in-kernel virtio-blk. Covered
    by the shared-INTx contract, but the ack deadline (100 ticks) means a busy
    `netdrv` must ack promptly; polling remains the fallback.
-6. **NIC IDL is unimplemented prose.** *Resolved in N0:* it is MIDL
-   (`idl/net.midl`), the wake-up is `Kick`/`Notify` plus an `armed` flag, and the
-   rings travel in the request (§5).
-7. **`MAX_QUEUE = 64`** in `libs/virtio` against a documented default of 256
-   ring entries. *Resolved in N0:* the cap is 256 (§5).
-8. **smoltcp TCP limits** (no SACK/timestamps, one connection per listening
+3. **smoltcp TCP limits** (no SACK/timestamps, one connection per listening
    socket). Acceptable for the goal; the fallback if it ever is not would be
    vendoring Netstack3's core, which is a large project.
-9. **Task and fd budgets.** Two more always-on services (driver, `netd`).
+4. **Task and fd budgets.** Two more always-on services (driver, `netd`).
    Fine now (`MAX_TASKS` is 1024, `limit.fd_max` 8192); revisit for servers.
-10. **Trusted DMA driver.** Unchanged from driver-plan D5; the split in §4.1
+5. **Trusted DMA driver.** Unchanged from driver-plan D5; the split in §4.1
     keeps the parser out of that trust domain.
 
 ## 12. Non-goals for this plan
@@ -538,13 +522,8 @@ Kept current as stages land; the reasoning for each is where it is used.
 - *Extra interface members.* `NicInfo.max_frame`, a wider `NicStats` (bytes,
   runts, oversize, ring errors, interrupts), a `LinkEvent` payload for the link
   topic, and `NotifyBit`/`RxMode` enums, none of which the draft had.
-- *One buffer, not two.* The first N0 draft sent the rings as `buffers[0]` and
-  `buffers[1]`. The kernel reports only the first transferred buffer to a
-  receiver (`recv` gives a first handle and a first buffer, and the parcel bytes
-  still carry the sender's handle numbers), so the second could never be used.
-  Both rings now share one buffer of `2 * ring_bytes(slots)`. Found while reading
-  `sndd`'s default-arm cleanup for N1 (gone since `messenger-core-plan.md`
-  M3: an unclaimed object closes with the `Message`).
+- *One buffer, not two.* Both rings share one buffer of `2 * ring_bytes(slots)`, because
+  the kernel reports only the first transferred buffer to a receiver.
 
 **N1**
 
@@ -591,10 +570,6 @@ Kept current as stages land; the reasoning for each is where it is used.
   ARP reply by polling before the kernel's interrupt message has been read, so
   it gives the message a few ticks before judging `NET:IRQ`. `delivered=1` after
   one exchange is normal: the kernel keeps one message outstanding per claim.
-- *Not done in N1:* `devd` (out of scope by the brief), MSI, offloads, jumbo
-  frames, a second driver, and a shared module for the PCI bring-up code that
-  `sndd` and `netdrv` now both carry (the two copies of `device.rs`/`dma.rs`
-  differ only in the error type and the device id).
 
 **N2**
 
@@ -627,13 +602,3 @@ Kept current as stages land; the reasoning for each is where it is used.
 - *`Notify` needs a rule.* The driver's wake-up is judged as a call from `_net`
   on `nic.v1`, so `NIC_CLIENT_RULES` allows `_net` exactly that method (and no
   other uid may send it).
-- *10 ms clock accepted* as the plan said: RTTs are 0 or 10 ms; the first ping
-  (ARP first) takes about 90 ms.
-- *Not done in N2:* DNS queries (resolvers are kept, not used), non-owner call
-  enforcement (no policy loader, so `Renew` and `Reattach` are open to anyone
-  until one exists), releasing a parked `Ping` whose caller cancelled or died
-  (the slot is held until the ping's own timeout, at most 60 s), the shared PCI
-  bring-up module, hosted CI (the workflow is written, not run on GitHub).
-  `sndd` leaving extra received handles open was closed by
-  `messenger-core-plan.md` M3 (an unclaimed object closes with the
-  `Message`).

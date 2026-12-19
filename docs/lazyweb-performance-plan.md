@@ -6,7 +6,7 @@
 > pieces (the damage plan, scroll-ahead, bands) are unchanged; the engine side is webd's. The numbers for the client are in
 > `webd-plan.md`, "P4 as built", "Measured".
 
-Status: **draft, 2026-10-13** (rebased on main at #851/#852). Scope: `os.lazy.lazyweb` ([`lazyweb.md`](lazyweb.md)) on the WebKit
+Status: a measurement log and plan, written 2026-10-13 and extended through section 14 (2026-11-16); sections 1-7 are the original in-process-browser plan, 8-14 what was built and measured since. Scope: `os.lazy.lazyweb` ([`lazyweb.md`](lazyweb.md)) on the WebKit
 port ([`webkit-port-plan.md`](webkit-port-plan.md)). Out of scope: a GPU or video path,
 WebAssembly, SMP. Method follows [`performance-plan.md`](performance-plan.md): measure first, and keep what was
 *measured* apart from what was only *read from the code*.
