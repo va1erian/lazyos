@@ -1,7 +1,8 @@
-//! `wasm-volume <out> <programs-dir> [--display]`: write the WebAssembly
-//! kernel's boot volume (`build_support/wasm_volume.rs`, stage WA2b).
-//! `tools/wasm/boot.py` runs it; `tools/wasm/browser.py` with `--display`,
-//! for the page's compositor (stage WA3).
+//! `wasm-volume <out> <programs-dir> [--display <packages-dir>]`: write the
+//! WebAssembly kernel's boot volume (`build_support/wasm_volume.rs`, stage
+//! WA2b). `tools/wasm/boot.py` runs it; `tools/wasm/browser.py` with
+//! `--display`, for the page's compositor (stage WA3) and its core packages
+//! (stage WA4c, `tools/wasm/packages.py`).
 
 use build_support_tests::wasm_volume::{self, Profile};
 
@@ -9,9 +10,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (out, programs, profile) = match args.as_slice() {
         [out, programs] => (out, programs, Profile::Services),
-        [out, programs, flag] if flag == "--display" => (out, programs, Profile::Display),
+        [out, programs, flag, packages] if flag == "--display" => {
+            (out, programs, Profile::Display(packages.as_ref()))
+        }
         _ => {
-            eprintln!("usage: wasm-volume <out> <programs-dir> [--display]");
+            eprintln!("usage: wasm-volume <out> <programs-dir> [--display <packages-dir>]");
             std::process::exit(2);
         }
     };

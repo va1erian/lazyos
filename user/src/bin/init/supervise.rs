@@ -181,7 +181,13 @@ pub(super) fn spawn_row(service: &Service, restarts: u64, cred: Option<sys::Cred
     };
     let env: Vec<&str> = service.env.iter().map(String::as_str).collect();
     let program = super::reload::program(service);
-    match sys::spawnv(program, &argv, &env, personality, stamp) {
+    let preopens: Vec<&str> = service.preopens.iter().map(String::as_str).collect();
+    let started = if preopens.is_empty() {
+        sys::spawnv(program, &argv, &env, personality, stamp)
+    } else {
+        sys::spawnv_preopens(program, &argv, &env, personality, stamp, None, &preopens)
+    };
+    match started {
         Ok(pid) => Some(pid),
         Err(code) => {
             sys::write_str(&alloc::format!(

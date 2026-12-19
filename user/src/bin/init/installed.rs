@@ -78,6 +78,9 @@ pub(super) struct InstalledApp {
     pub(super) name: String,
     /// `/apps/<install_dir>/<binary>`.
     pub(super) path: &'static str,
+    /// The install directory, relative to `/apps`: a WASI app's preopens.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(super) install_dir: &'static str,
     /// The kernel policy label, `app:<system_name>` (`tool:<system_name>` for
     /// a developer tool).
     pub(super) label: &'static str,
@@ -373,12 +376,14 @@ impl InstalledApps {
         let id = self.intern(&row.system_name);
         let (program, args) = program_of(&row);
         let path = self.intern(&program);
+        let install_dir = self.intern(&row.install_dir);
         let label = self.intern(&label_of(&row));
         let shell = is_shell(&row);
         InstalledApp {
             id,
             name: row.name,
             path,
+            install_dir,
             label,
             args,
             // `lazyvm-ui` is a static musl program, like a `linux` app.
@@ -408,7 +413,7 @@ impl InstalledApps {
 
 /// The manifest `pkgd` stored when it installed `install_dir`; `None` when it
 /// cannot be read or parsed.
-fn stored_manifest(install_dir: &str) -> Option<lazypkg::Manifest> {
+pub(super) fn stored_manifest(install_dir: &str) -> Option<lazypkg::Manifest> {
     let root = pkgstore::layout::install_path(install_dir).ok()?;
     let path = alloc::format!("{root}/{}", pkgstore::layout::MANIFEST_FILE);
     let bytes = user::files::read_up_to(&path, MAX_MANIFEST).ok()?;

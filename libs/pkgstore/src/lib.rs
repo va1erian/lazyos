@@ -62,6 +62,7 @@ pub mod fuzz;
 pub mod hash;
 pub mod inspect;
 pub mod layout;
+pub mod preopens;
 pub mod provision;
 pub mod recycle;
 pub mod reserved;

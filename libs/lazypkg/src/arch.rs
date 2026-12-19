@@ -39,6 +39,20 @@ pub const RUNNING: &str = "wasm32";
 )))]
 pub const RUNNING: &str = "unknown";
 
+/// The CPU whose programs are WebAssembly modules (stage WA4c).
+pub const WASM32: &str = "wasm32";
+
+/// The file ending a package's program has for `arch`: `.wasm` for a
+/// WebAssembly module, `.elf` for machine code. The kernel tells a program
+/// by its bytes; the name says what it is.
+pub fn program_suffix(arch: &str) -> &'static str {
+    if arch == WASM32 {
+        ".wasm"
+    } else {
+        ".elf"
+    }
+}
+
 /// Whether `name` is spelled as a CPU name: 1..=[`MAX_ARCH`] lowercase ASCII
 /// letters, digits and `_`, starting with a letter.
 pub fn valid_name(name: &str) -> bool {
@@ -69,9 +83,15 @@ mod tests {
     use alloc::string::ToString;
 
     fn manifest(arch_line: &str) -> Result<Manifest, crate::ManifestError> {
+        // A wasm32 package's program is a module (`program_suffix`).
+        let suffix = if arch_line.contains(WASM32) {
+            ".wasm"
+        } else {
+            ".elf"
+        };
         crate::parse_manifest(&format!(
             "[app]\nname = \"Demo\"\nsystem_name = \"org.lazy.demo\"\nauthor = \"T\"\n\
-             version = \"1.0.0\"\n{arch_line}\n[entry]\nbinary = \"bin/app.elf\"\n"
+             version = \"1.0.0\"\n{arch_line}\n[entry]\nbinary = \"bin/app{suffix}\"\n"
         ))
     }
 
@@ -120,6 +140,26 @@ mod tests {
         for good in ["x86_64", "aarch64", "riscv64", "wasm32"] {
             assert!(valid_name(good), "{good}");
         }
+    }
+
+    #[test]
+    fn a_wasm32_package_names_a_module_and_others_machine_code() {
+        assert_eq!(program_suffix(WASM32), ".wasm");
+        assert_eq!(program_suffix("x86_64"), ".elf");
+        assert_eq!(program_suffix("aarch64"), ".elf");
+        let files = |name: &'static str| [name].into_iter().collect();
+        let mut wasm = manifest("arch = \"wasm32\"").expect("valid");
+        assert_eq!(wasm.entry.binary, "bin/app.wasm");
+        assert!(crate::validate::validate(&wasm, &files("bin/app.wasm")).is_empty());
+        wasm.entry.binary = "bin/app.elf".into();
+        let problems = crate::validate::validate(&wasm, &files("bin/app.elf"));
+        assert!(problems
+            .iter()
+            .any(|p| p.message().contains("a .wasm file")));
+        let mut pc = manifest("arch = \"x86_64\"").expect("valid");
+        pc.entry.binary = "bin/app.wasm".into();
+        let problems = crate::validate::validate(&pc, &files("bin/app.wasm"));
+        assert!(problems.iter().any(|p| p.message().contains("a .elf file")));
     }
 
     #[test]

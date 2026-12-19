@@ -82,7 +82,7 @@ fn zip(members: &[(&str, Vec<u8>)]) -> Vec<u8> {
 
 /// A valid package `os.lazy.<short>` with a `binary`-byte program and one
 /// `doc`-byte document.
-fn package(short: &str, binary: usize, doc: usize) -> Vec<u8> {
+pub(crate) fn package(short: &str, binary: usize, doc: usize) -> Vec<u8> {
     let manifest = format!(
         "[app]\nname = \"T\"\nsystem_name = \"os.lazy.{short}\"\nauthor = \"T\"\nversion = \"1.0.0\"\n\n[entry]\nbinary = \"bin/{short}.elf\"\n"
     );

@@ -39,7 +39,8 @@ from pkgmanifest import Version, validate_manifest  # noqa: E402,F401
 # Top-level directories a package may contain, and the extension files inside
 # each must use (`resources/` is unconstrained).
 ALLOWED_DIRS = {
-    "bin": ".elf",
+    # Machine code, or a WebAssembly module (`lazypkg::arch::program_suffix`).
+    "bin": (".elf", ".wasm"),
     "icons": ".png",
     "idl": ".midl",
     "docs": ".md",
@@ -106,7 +107,8 @@ def validate_layout(files):
             continue
         extension = ALLOWED_DIRS[top]
         if extension is not None and not name.endswith(extension):
-            problems.append(f"entry {name!r} has the wrong file extension (expected {extension})")
+            expected = " or ".join(extension) if isinstance(extension, tuple) else extension
+            problems.append(f"entry {name!r} has the wrong file extension (expected {expected})")
     for icon in REQUIRED_ICONS:
         if icon not in files:
             problems.append(f"entry {icon!r} is missing")
@@ -118,7 +120,7 @@ def validate_layout(files):
 def _check_references(manifest, files, problems):
     entry = manifest.get("entry")
     binary = entry.get("binary") if isinstance(entry, dict) else None
-    if isinstance(binary, str) and binary.endswith((".elf", ".jar")) and binary not in files:
+    if isinstance(binary, str) and binary.endswith((".elf", ".wasm", ".jar")) and binary not in files:
         problems.append(f"entry.binary {binary!r} is missing from the package")
     mime = manifest.get("mime", [])
     if not isinstance(mime, list):
