@@ -389,8 +389,10 @@ tooling is reused for desktop sessions.
 - Real-time guarantees (priority classes only).
 - Ports to other CPU architectures as such. The kernel and apps are being
   uncoupled from x86_64, with WebAssembly as the proving backend
-  ([`arch-abstraction-plan.md`](arch-abstraction-plan.md)); an aarch64 or
-  riscv64 port stays out of scope.
+  ([`arch-abstraction-plan.md`](arch-abstraction-plan.md)). An aarch64
+  port to QEMU `virt` and one RK3399 board is planned separately
+  ([`aarch64-port-plan.md`](aarch64-port-plan.md)); riscv64 stays out of
+  scope.
 - Binary compatibility with Windows/macOS apps.
 
 ---
