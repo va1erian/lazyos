@@ -207,6 +207,13 @@ pub fn adopt_thread(slot: usize, space: crate::mem::AddressSpace) {
     super::threads::set_program(slot, space);
 }
 
+/// Whether `slot` still records a program memory (its program word), for
+/// the suite: never once its task was reaped.
+#[cfg(lazyos_tests)]
+pub fn program_recorded(slot: usize) -> bool {
+    super::threads::program_of(slot).is_some()
+}
+
 /// Whether `slot` still has a Worker (or a program on one) held for it.
 #[cfg(lazyos_tests)]
 pub fn worker_held(slot: usize) -> bool {

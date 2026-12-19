@@ -169,7 +169,10 @@ pub(super) fn retire(slot: usize) {
     if !hosted.swap(false, Ordering::SeqCst) {
         // No Worker, but perhaps a program shared for a thread that ended
         // before it first ran (WA4b): the host lets go of it now, rather
-        // than hand it to this slot's next task.
+        // than hand it to this slot's next task. Its program word was set
+        // at the spawn (`exec::adopt_thread`): cleared too, or the next
+        // task's first tick would sync a dead program's copies.
+        slot_word(&PROGRAM, slot).store(0, Ordering::SeqCst);
         host::end_thread(slot, false);
         return;
     }
