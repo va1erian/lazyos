@@ -267,6 +267,17 @@ fn side(pixels: u32) -> i32 {
 }
 
 /// `0..=0xFFFF` onto `0..pixels`, both ends inclusive of the screen edges.
-fn scale(coordinate: u16, pixels: i32) -> i32 {
+/// The kernel's absolute pointers ([`normal`]) are made to land back on
+/// their pixel through it.
+pub fn scale(coordinate: u16, pixels: i32) -> i32 {
     (i64::from(coordinate) * i64::from(pixels - 1) / ABS_SCALE) as i32
+}
+
+/// Pixel `at` of `pixels` as `0..=0xFFFF`, rounded up, so that [`scale`]
+/// (rounding down) lands on the same pixel: what a producer of absolute
+/// positions (the kernel's mouse tap for the web page) sends.
+pub fn normal(at: i32, pixels: i32) -> u16 {
+    let span = i64::from(pixels.max(2) - 1);
+    let scaled = (i64::from(at.max(0)) * ABS_SCALE + span - 1) / span;
+    scaled.min(ABS_SCALE) as u16
 }

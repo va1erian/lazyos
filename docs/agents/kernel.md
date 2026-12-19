@@ -91,8 +91,8 @@ seam reports), never an entry's bits, and hands a syscall real user memory
 (`tests::UserBuf`) rather than a kernel buffer: a case that passes a kernel
 buffer relies on the trusted-pointer mode, which exists only where kernel
 and user memory are one address space, and the run reports it as
-`TEST:<name>:INFO:trusted=<n>` (543 cases that WebAssembly also runs do
-today, and one x86-64 case; the contract suites none). Such a case must be
+`TEST:<name>:INFO:trusted=<n>` (over 500 cases that WebAssembly also
+runs do today, and one x86-64 case; the contract suites none). Such a case must be
 listed as `trusted` in `kernel/src/tests/wasm_skip.txt` (`tools/test/run.py
 --wasm-skips`, which CI's default leg passes, fails otherwise); a case that reads or writes its scratch user pages does it with
 `tests::{poke, peek}`, through `user_ptr`, never a raw pointer.
@@ -108,9 +108,12 @@ python tools/wasm/run.py                 # build the LAZYOS_TESTS kernel for was
 python tools/wasm/run.py --filter mem_   # only the cases whose name contains mem_
 python tools/wasm/run.py --no-build      # run the kernel built last
 python tools/wasm/run.py --node <path>   # a node not on PATH
+python tools/wasm/run.py --run-skipped   # also run the listed cases, and name the ones that pass
 ```
 
-It takes well under a minute and writes `target/wasm/suite.log`. A case
+The whole suite takes about 12 minutes (its soaks of timed waits end at
+the tick, and one starts 20,000 Workers) and writes
+`target/wasm/suite.log`. A case
 that stops the kernel (a trap, a panic, a switch to another task) fails,
 and a fresh Worker resumes at the next case. A case the backend cannot run
 yet is listed in `kernel/src/tests/wasm_skip.txt` as `<name> <reason>
@@ -118,13 +121,21 @@ yet is listed in `kernel/src/tests/wasm_skip.txt` as `<name> <reason>
 counts per reason and fails on any FAIL, on a stop between cases, on a
 case announced with no result, on a run with no `TEST:SUMMARY`, or on a
 non-`trusted` line naming no case (an unfiltered x86-64 run with
-`--wasm-skips` fails on a `trusted` line naming none).
-Today 700 cases pass and 1133 are skipped: 543 `trusted`, 359 `fork`,
-75 `threads`, 65 `linux-abi`, 60 `program`, and 31 more (PC hardware,
-a disk, the native ABI, x86-64's page-table and heap accounting). A neutral change that breaks a passing case there
-fails `.github/workflows/wasm.yml`. `LAZYOS_ARCH=wasm32` (and
-`run_demo.py --arch wasm32`) builds no image yet: booting userspace is
-WA2.
+`--wasm-skips` fails on a `trusted` line naming none). The runner also
+checks the kernel's own `TEST:SUMMARY` against the cases it parsed when no
+kernel restarted, and that a whole run passes at least `MIN_PASS` cases.
+Most skips are `trusted` (a kernel buffer handed to a syscall) and `fork`
+(no aliased mappings); a case that needs a task slot only to park, wake
+and reap uses `tests::parked::task`, a kernel thread, rather than a fork,
+and runs here. `--run-skipped` is how to find a line that can go: it
+builds the suite with `LAZYOS_WASM_RUN_SKIPPED=1`, runs every listed case
+(tagged `listed=`), and names those that pass; one that passes only
+because it returns early without its hardware stays listed. A neutral
+change that breaks a passing case there fails
+`.github/workflows/wasm.yml`. `LAZYOS_ARCH=wasm32` (and `run_demo.py
+--arch wasm32`) builds no image: the kernel boots its services in Node
+(`tools/wasm/boot.py`) and its desktop in a browser page
+(`tools/wasm/browser.py`), not from a disk image.
 
 ## The neutral kernel on other CPUs
 

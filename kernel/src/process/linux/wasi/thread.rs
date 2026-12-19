@@ -34,7 +34,9 @@ pub(super) fn spawn(start_arg: u64) -> u64 {
     task::reclaim_pending();
     match task::spawn_thread_sharing("wasi-thread", start_arg, 0, 0, share) {
         Ok(slot) => {
-            // Its Worker runs the module this one compiled, on this memory.
+            // Its Worker runs the module this one compiled, on this memory;
+            // a thread of the program from now, before it first runs.
+            crate::arch::exec::adopt_thread(slot, crate::arch::aspace::loaded());
             crate::platform::host::share_program(slot);
             slot as u64
         }

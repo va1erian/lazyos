@@ -194,7 +194,7 @@ pub fn kernel_phys(va: u64) -> Option<PhysAddr> {
     for shift in [39u64, 30, 21, 12] {
         let pointer = crate::mem::phys_view(PhysAddr::new(table), crate::mem::PAGE_SIZE as usize)
             .cast::<u64>();
-        // Safety: `table` is a live page-table frame reachable through the
+        // SAFETY: `table` is a live page-table frame reachable through the
         // physical-memory mapping.
         let entry = unsafe {
             pointer

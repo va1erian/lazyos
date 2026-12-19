@@ -54,7 +54,7 @@ fn cleanup(idle: u64) {
 fn children(count: usize) -> Result<Vec<usize>, String> {
     let mut slots = Vec::new();
     for _ in 0..count {
-        slots.push(task::spawn_fork().map_err(|error| format!("spawn: {error}"))?);
+        slots.push(crate::tests::parked::task()?);
     }
     Ok(slots)
 }
@@ -119,7 +119,7 @@ pub fn spawn_exit_soak() -> Result<(), String> {
         let mut live: Vec<usize> = Vec::new();
         for cycle in 0..3000 {
             if live.len() < 24 {
-                let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+                let slot = crate::tests::parked::task()?;
                 task::set_priority(slot, PriorityClass::ALL[rng.below(4)]);
                 live.push(slot);
             }

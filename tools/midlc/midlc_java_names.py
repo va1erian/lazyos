@@ -26,14 +26,14 @@ JAVA_KEYWORDS = {
 TAKEN_ARITIES = {
     "getClass": {0}, "hashCode": {0}, "equals": {1}, "toString": {0}, "notify": {0},
     "notifyAll": {0}, "wait": {0, 1, 2}, "clone": {0}, "finalize": {0},
-    "connect": {0, 1}, "within": {1}, "serve": {1, 2}, "close": {0}, "closed": {0},
-    "endpoint": {0},
+    "connect": {0, 1}, "within": {1}, "publish": {1, 2}, "close": {0}, "closed": {0},
+    "endpoint": {0}, "stopListening": {0}, "whenStopped": {0},
 }
 # Runtime classes the generated files import by name; a declared type may not
 # take one of these names.
 # (`java.util` types and `Client`, `Server` and `Topics` are always written in
 # full, so an interface may be named like them.)
-IMPORTED = {"CompletionStage", "Wire", "WireWriter", "WireReader", "Listeners", "TopicNames"}
+IMPORTED = {"CompletionStage", "Wire", "WireWriter", "WireReader", "Channels", "TopicNames", "TopicAccess"}
 # `java.lang` types the generated code names unqualified; a declared type or a
 # client class may not shadow them.
 JAVA_LANG = {
@@ -139,14 +139,10 @@ class Names:
 
     def java_type(self, ty: Type, boxed: bool = False) -> str:
         kind = object_kind_of(ty)
-        if kind == "rings":
-            raise MidlError(f"{self.interface.name}: the Java backend has no Ring type")
-        if kind == "notify":
-            raise MidlError(f"{self.interface.name}: the Java backend has no Notify type")
+        if kind in ("rings", "buffer", "notify"):
+            raise MidlError(f"{self.interface.name}: the Java backend has no {ty.name} type")
         if kind == "channel":
             return self.listener_of(ty.args[0].name)
-        if kind == "buffer":
-            return "lazy.msg.Buffer"
         if ty.enum or ty.name in self.enums:
             return ty.name
         if ty.name in SCALARS:
@@ -194,13 +190,14 @@ class Names:
         return name + "_" if name in LOCALS or re.fullmatch(r"[mxoe][0-9]+", name) else name
 
 
-def has_ring(ty: Type, interface: Interface, seen: frozenset = frozenset()) -> bool:
-    """Whether a value of `ty` holds a `Ring`, here or in a struct inside it."""
-    if object_kind_of(ty) == "rings":
+def has_shared(ty: Type, interface: Interface, seen: frozenset = frozenset()) -> bool:
+    """Whether a value of `ty` holds shared memory (a `Ring` or a `Buffer`) or a ring's `Notify`, here or in a
+    struct inside it: `lazy.msg` maps none, so the Java backend has no type for it."""
+    if object_kind_of(ty) in ("rings", "buffer", "notify"):
         return True
-    if any(has_ring(a, interface, seen) for a in ty.args):
+    if any(has_shared(a, interface, seen) for a in ty.args):
         return True
     struct = next((s for s in interface.structs if s.name == ty.name), None)
     if struct is None or struct.name in seen:
         return False
-    return any(has_ring(f.ty, interface, seen | {struct.name}) for f in struct.fields)
+    return any(has_shared(f.ty, interface, seen | {struct.name}) for f in struct.fields)

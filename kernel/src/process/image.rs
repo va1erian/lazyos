@@ -73,8 +73,9 @@ pub(crate) fn load<I: Image + ?Sized>(
 #[cfg(target_arch = "wasm32")]
 const MAX_MODULE_BYTES: usize = 32 << 20;
 
-/// The largest memory a WebAssembly program may declare: 1 GiB, in 64 KiB
-/// pages (`user/build.rs` links every program with this maximum).
+/// The largest memory a WebAssembly module may declare: 1 GiB, in 64 KiB
+/// pages (what wasm-ld declares for a `wasm32-wasip1-threads` program).
+/// What a program gets is less ([`cap_memory`]).
 #[cfg(target_arch = "wasm32")]
 const MAX_PROGRAM_PAGES: u32 = 16_384;
 
@@ -88,10 +89,11 @@ const MAX_PROGRAM_PAGES: u32 = 16_384;
 /// task's Worker. Returns where the heap's break starts: the end of the
 /// memory's initial size. Nothing of the module runs here.
 ///
-/// The memory's initial pages and the module's bytes (the host keeps a copy
-/// while the program runs) are charged to `uid` against `aspace`, refunded
-/// when the space is freed (`quota::forget_address_space`), as an ELF's
-/// segments are.
+/// The module's bytes (the host keeps a copy while the program runs) and
+/// the memory are charged to `uid` against `aspace`, refunded when the
+/// space is freed (`quota::forget_address_space`), as an ELF's segments
+/// are: a native program's whole maximum (capped, [`cap_memory`]), a WASI
+/// program's initial size ([`memory_charge`]).
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn load_module<I: Image + ?Sized>(
     aspace: AddressSpace,
@@ -134,19 +136,32 @@ pub(crate) fn load_module<I: Image + ?Sized>(
         wasmprog::Kind::Native => bytes,
     };
     let len = bytes.len();
-    let charge = program.initial_bytes().saturating_add(len as u64);
+    let memory = memory_charge(&program);
+    let charge = memory.saturating_add(len as u64);
     crate::quota::charge_space(uid, aspace, charge).map_err(|_| super::loader::OUT_OF_MEMORY)?;
     // `Arc::new` moves the bytes in (a small header, no second copy).
-    if !crate::arch::aspace::attach_program(
-        aspace,
-        Arc::new(bytes),
-        program,
-        program.initial_bytes(),
-    ) {
+    if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes), program, memory) {
         crate::quota::release_space(uid, aspace, charge);
         return Err("the program's address space is not fresh");
     }
     Ok(program.initial_bytes())
+}
+
+/// What a program's memory is charged when it loads. A native program
+/// grows it itself (`memory.grow`), which no call sees, so its whole
+/// maximum is reserved now: a charge at its next call would let one that
+/// never calls hold memory its quota refuses. A WASI program's every
+/// `memory.grow` was routed to the kernel ([`route_waits`]), which charges
+/// each growth before the host adds it (`arch::wasm::aspace::grow_program`,
+/// and `append_private` for the kernel's buffer copies), so only its
+/// initial size is charged now: apps that each declare 256 MiB and use a
+/// few share one uid's quota.
+#[cfg(target_arch = "wasm32")]
+fn memory_charge(program: &wasmprog::Program) -> u64 {
+    match program.kind {
+        wasmprog::Kind::Wasi => program.initial_bytes(),
+        wasmprog::Kind::Native => program.max_bytes(),
+    }
 }
 
 /// `program` with a WASI program's memory maximum lowered to what an app
@@ -154,11 +169,15 @@ pub(crate) fn load_module<I: Image + ?Sized>(
 /// memory with that maximum, which the module's import accepts (a smaller
 /// maximum satisfies a declared one), and the program's own `memory.grow`
 /// fails past it as at any maximum. A program whose initial memory is
-/// already larger is refused. A native program keeps its own (its memory
-/// is unshared and reserved as it grows).
+/// already larger is refused. A native program's memory is its module's
+/// own, so one declaring more than [`crate::limits::NATIVE_MEMORY_MAX`] is
+/// refused instead.
 #[cfg(target_arch = "wasm32")]
 fn cap_memory(mut program: wasmprog::Program) -> Result<wasmprog::Program, &'static str> {
     if program.kind != wasmprog::Kind::Wasi {
+        if program.max_bytes() > crate::limits::NATIVE_MEMORY_MAX {
+            return Err("the program's memory maximum is larger than a program may reserve");
+        }
         return Ok(program);
     }
     let cap =
@@ -170,9 +189,10 @@ fn cap_memory(mut program: wasmprog::Program) -> Result<wasmprog::Program, &'sta
     Ok(program)
 }
 
-/// A WASI program's module with its waits routed to the kernel
-/// (`wasmprog::waits`, stage WA4b): every `memory.atomic.wait` would hold
-/// the one CPU in the program's own code, so the module runs only routed.
+/// A WASI program's module with its waits and its `memory.grow` routed to
+/// the kernel (`wasmprog::waits`, stage WA4b): every `memory.atomic.wait`
+/// would hold the one CPU in the program's own code, and every grow would
+/// hold memory its uid was not charged, so the module runs only routed.
 /// The rewrite asks the heap before it holds anything that grows with the
 /// module (twice the module to count the sites, then the output's bound)
 /// and is refused when the heap could not keep its reserve through that.
@@ -197,6 +217,7 @@ fn route_waits(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
         tracefmt::Channel::Proc,
         "WASM:WAITS",
         sites = routed.sites,
+        grows = routed.grows,
         helpers = routed.helpers,
         bytes = routed.bytes.len(),
         was = bytes.len()

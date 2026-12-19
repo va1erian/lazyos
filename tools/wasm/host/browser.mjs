@@ -24,6 +24,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { launch as launchChrome } from "./cdp.mjs";
 import { launch as launchFirefox } from "./bidi.mjs";
+import { holds } from "./lines.mjs";
 
 const args = process.argv.slice(2);
 const value = (name, fallback) => {
@@ -170,10 +171,10 @@ async function drive(page, url) {
   const evaluate = (expression) => page.evaluate(expression);
   const waitFor = (text, limit) =>
     new Promise((done, fail) => {
-      if (lines.some((line) => line.includes(text))) return done();
+      if (lines.some((line) => holds(line, text))) return done();
       const timer = setTimeout(() => fail(new Error(`no line with ${JSON.stringify(text)} in ${limit} s`)), limit * 1000);
       waiters.push((line) => {
-        if (line.includes(text)) {
+        if (holds(line, text)) {
           clearTimeout(timer);
           done();
         }

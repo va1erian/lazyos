@@ -12,9 +12,17 @@
 //! there rather than reach the wrong memory.
 //!
 //! The memory's size is the host's to report, not a number the kernel keeps:
-//! the module may grow it itself, up to the maximum the loader allowed
-//! (`image::load_module`), and it never shrinks. Every check asks the host
-//! for the size, in 64 bits, before an offset is narrowed to 32.
+//! it grows up to the maximum the loader allowed (`image::load_module`),
+//! and it never shrinks. Every check asks the host for the size, in 64
+//! bits, before an offset is narrowed to 32.
+//!
+//! What its uid is charged ([`attach`], [`settle`]): a native program
+//! grows its memory itself (`memory.grow`, which no call sees), so the
+//! loader charged its whole maximum (64 MiB at most) and its growth is
+//! inside it. A WASI program's every `memory.grow` was routed to the
+//! kernel ([`grow_pages`]), so it is charged what its memory is: the
+//! initial size at load, then each growth, its own or a buffer copy's
+//! ([`append`]), before the host adds it.
 
 use super::spaces::SPACES;
 use super::AddressSpace;
@@ -32,9 +40,9 @@ use wasmprog::Program;
 const PROGRAM_FRAME: PhysAddr = PhysAddr::new(super::super::layout::MEMORY_BYTES);
 
 /// Make `space`, fresh and empty, the memory of the program `module` runs
-/// (the loader found it to be `program`), whose first `charged` bytes (its
-/// initial pages) the loader charged; false when it is not a live, empty
-/// space.
+/// (the loader found it to be `program`), for whose first `charged` bytes
+/// (a native program's maximum, a WASI program's initial size) the loader
+/// charged its uid; false when it is not a live, empty space.
 pub fn attach(space: AddressSpace, module: Arc<Vec<u8>>, program: Program, charged: u64) -> bool {
     SPACES.lock().set_module(space, module, program, charged)
 }
@@ -55,6 +63,16 @@ pub fn threads(space: AddressSpace) -> bool {
 #[cfg(lazyos_tests)]
 pub fn module(space: AddressSpace) -> Option<Arc<Vec<u8>>> {
     SPACES.lock().module(space).cloned()
+}
+
+/// The pages `space`'s program memory may grow to, as the loader capped
+/// them, for the suite.
+#[cfg(lazyos_tests)]
+pub fn max_pages(space: AddressSpace) -> Option<u32> {
+    SPACES
+        .lock()
+        .program(space)
+        .map(|program| program.max_pages)
 }
 
 /// The module to run on `space`, and what the loader found it to be, for
@@ -153,12 +171,16 @@ pub(super) fn copy_out(dst: UserAddr, src: &[u8]) {
 }
 
 /// Charge the uid of the task running now for the memory the program on
-/// this Worker grew by itself (`memory.grow`, which no syscall sees) since
-/// it was last charged: called at every gate entry and when the program
-/// ends. False when the quota refuses: the program must end, and the
-/// growth is charged past the limit all the same (the memory stays in the
-/// host until the task is reaped, which refunds it), so a uid that leaves
-/// such programs unreaped is refused its next charge.
+/// this Worker has past what it was charged: called at every gate entry
+/// and when the program ends. A native program's growth is inside the
+/// maximum the loader charged, and a WASI program's is charged as it
+/// grows ([`grow_pages`], [`append`]), so this charges nothing unless a
+/// memory grew past its charge unseen; kept as the check that none did.
+/// False when the quota refuses: the
+/// program must end, and the growth is charged past the limit all the
+/// same (the memory stays in the host until the task is reaped, which
+/// refunds it), so a uid that leaves such programs unreaped is refused its
+/// next charge.
 pub fn settle(space: AddressSpace) -> bool {
     // One lock on the path every syscall takes: `None` for a space that
     // is not a program's.
@@ -192,18 +214,22 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
     if !is_program(space) {
         return true;
     }
-    // A WASI program's libc grows the memory itself (`memory.grow`, from
-    // any of its threads): no break of the kernel's may move over it.
+    // A WASI program's libc grows the memory at its end (`memory.grow`,
+    // from any of its threads, through `grow_pages`): no break of the
+    // kernel's may move over what it holds.
     if grows_itself(space) || !is_here(space) || !settle(space) {
         return false;
     }
     // A program's memory never shrinks, so what it is charged is its
-    // high-water mark: the bytes it grows by, in whole 64 KiB pages,
-    // charged before the host grows it (`sbrk` charges nothing here,
-    // `charges_growth`). Settled just above, so it is charged for `have`.
+    // high-water mark (a native program's maximum from the start,
+    // `image::load_module`): only bytes past what it was charged are
+    // charged, before the host grows it (`sbrk` charges nothing here,
+    // `charges_growth`). Settled just above, so it is charged for `have`
+    // at least.
     let have = host::user_bytes();
+    let charged = SPACES.lock().charged(space).unwrap_or(have).max(have);
     let want = end.checked_next_multiple_of(WASM_PAGE).unwrap_or(u64::MAX);
-    let delta = want.saturating_sub(have);
+    let delta = want.saturating_sub(charged);
     let slot = crate::task::current();
     if delta > 0
         && crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, delta).is_err()
@@ -219,7 +245,7 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
         }
         return false;
     }
-    SPACES.lock().set_charged(space, have + delta);
+    SPACES.lock().set_charged(space, charged + delta);
     true
 }
 
@@ -234,31 +260,59 @@ pub fn grows_itself(space: AddressSpace) -> bool {
 }
 
 /// Grow the memory of `space`, the program on this Worker, by `len` bytes
-/// at its end, in whole WebAssembly pages charged to the running task's
-/// uid first: where the new bytes start and how many there are (`len`
-/// rounded up to a page). One host `memory.grow`, atomic against the
-/// program's own, so the range is no one else's: the program's next
-/// `memory.grow` starts past it. `None` when the quota or the memory's
-/// maximum refuses (nothing charged).
+/// at its end: where the new bytes start and how many there are (`len`
+/// rounded up to a WebAssembly page). One host `memory.grow`, atomic
+/// against the program's own, so the range is no one else's: the
+/// program's next `memory.grow` starts past it. `None` when the memory's
+/// maximum (or the quota) refuses, nothing charged.
+///
+/// Charged as [`grow`] charges: the bytes past what the space was charged,
+/// before the host grows it. A WASI program's memory was charged its
+/// size, grown only here ([`grow_pages`] goes through this too), so that
+/// is all `bytes`: a buffer copy and the program's own growth are charged
+/// alike, one rule for all growth of a program memory.
 pub fn append(space: AddressSpace, len: u64) -> Option<(u64, u64)> {
     if !is_program(space) || !is_here(space) || !settle(space) {
         return None;
     }
     let bytes = len.checked_next_multiple_of(WASM_PAGE)?;
+    let have = host::user_bytes();
+    let charged = SPACES.lock().charged(space).unwrap_or(have).max(have);
+    let delta = have.checked_add(bytes)?.saturating_sub(charged);
     let slot = crate::task::current();
-    crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, bytes).ok()?;
+    if delta > 0
+        && crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, delta).is_err()
+    {
+        return None;
+    }
     let Some(start) = host::user_append(bytes) else {
-        crate::quota::release_for_slot(slot, crate::quota::Resource::UserMemory, bytes);
+        if delta > 0 {
+            crate::quota::release_for_slot(slot, crate::quota::Resource::UserMemory, delta);
+        }
         return None;
     };
-    // The charge moves by what was added. A sibling thread the deadline
-    // timer took in its own code may still be running it and growing the
-    // memory itself (WA2c: a Worker cannot be paused): what it added since
-    // the settle above is charged at the next settle, never twice.
-    let mut spaces = SPACES.lock();
-    let charged = spaces.charged(space).unwrap_or(0);
-    spaces.set_charged(space, charged.saturating_add(bytes));
+    // A sibling thread the deadline timer took in its own code may still
+    // be running it, but it grows the memory only through the kernel
+    // (`grow_pages`), for which it waits for the CPU this call holds: the
+    // memory is `have + bytes` now.
+    SPACES.lock().set_charged(space, charged + delta);
     Some((start, bytes))
+}
+
+/// `memory.grow` of the WASI program on this Worker by `pages`, as the
+/// loader routed it (`wasmprog::waits::GROW`): the memory's old size in
+/// pages, or `None` (the instruction's -1) when the quota or its maximum
+/// refused, nothing charged. Grown at its end as a copy is ([`append`]),
+/// one `grow` atomic against its threads'; 0 pages answers the size.
+pub fn grow_pages(space: AddressSpace, pages: u32) -> Option<u32> {
+    if !grows_itself(space) || !is_here(space) {
+        return None;
+    }
+    if pages == 0 {
+        return u32::try_from(host::user_bytes() / WASM_PAGE).ok();
+    }
+    let (start, _) = append(space, u64::from(pages) * WASM_PAGE)?;
+    u32::try_from(start / WASM_PAGE).ok()
 }
 
 /// Whether growing `space`'s memory charges the quota itself

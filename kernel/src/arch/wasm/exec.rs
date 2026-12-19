@@ -184,7 +184,7 @@ pub fn forget(slot: usize) {
 }
 
 /// `slot`'s task was reaped: the Worker it left parked is retired now, not
-/// when the slot is next handed out, so its program's memory (up to 1 GiB,
+/// when the slot is next handed out, so its program's memory (up to 256 MiB,
 /// on a Worker that ended inside a call) goes when its quota does.
 pub fn reaped(slot: usize) {
     super::threads::retire(slot);
@@ -195,6 +195,16 @@ pub fn reaped(slot: usize) {
 /// (`preempt::settle`).
 pub fn settle_program(space: crate::mem::AddressSpace) {
     super::preempt::settle(space);
+}
+
+/// `slot` is a new thread of the program on `space`, the caller's, started
+/// but not yet run (`wasi.thread-spawn`): record it as that program's
+/// now, so the deadline timer counts it among its siblings from the start
+/// (`preempt::overrun`, a creator that overruns before its thread first
+/// ran is taken, not ended), and a handoff to it keeps the program's
+/// copies in their shared memory as one to any of its threads does.
+pub fn adopt_thread(slot: usize, space: crate::mem::AddressSpace) {
+    super::threads::set_program(slot, space);
 }
 
 /// Whether `slot` still has a Worker (or a program on one) held for it.

@@ -14,6 +14,32 @@ test("an answer is a time or a bell value", () => {
   assert.deepEqual(decode(WAIT | 7n), { bell: 7 });
   // The kernel's u64 comes back as a signed i64.
   assert.deepEqual(decode(BigInt.asIntN(64, WAIT | 0xffffffffn)), { bell: -1 });
+  // A bell wait with a timeout (an overrun limit, `preempt::pinned`).
+  assert.deepEqual(decode(WAIT | (2000n << 32n) | 5n), { bell: 5, ms: 2000 });
+  assert.deepEqual(decode(BigInt.asIntN(64, WAIT | (0x7fffffffn << 32n) | 1n)), {
+    bell: 1,
+    ms: 0x7fffffff,
+  });
+});
+
+test("a bell wait with a timeout ends at the timeout", () => {
+  const answers = [WAIT | (40n << 32n) | 0n];
+  const start = process.hrtime.bigint();
+  assert.throws(
+    () =>
+      runTimer(
+        () => {
+          if (!answers.length) throw new Stop();
+          return answers.shift();
+        },
+        word(),
+        0,
+        word(),
+      ),
+    Stop,
+  );
+  const took = process.hrtime.bigint() - start;
+  assert.ok(took >= 35_000_000n && took < 5_000_000_000n, `waited ${took} ns`);
 });
 
 test("a bell that moved on ends the wait at once", () => {

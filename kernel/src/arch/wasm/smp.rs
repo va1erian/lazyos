@@ -1,5 +1,6 @@
-//! S13 on WebAssembly: one CPU. A Worker is a CPU (5.2); WA1b runs the
-//! kernel on one, and the SMP kernel on several Workers is WA2's.
+//! S13 on WebAssembly: one CPU. Each task has a Worker of its own (WA2a),
+//! but one at a time holds the CPU (`threads`, the baton of 5.2); Workers
+//! in parallel, and so more than one CPU, are WA4b's.
 
 /// The prefix of the boot configuration's keys this seam reads.
 pub const PREFIX: &str = "smp.";

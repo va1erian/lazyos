@@ -679,6 +679,15 @@ the consent screen and the enforcement come from the same data:
   *resolution* of each name it is served under (the interface name, the name
   without `.vN`, and the service name where that differs, e.g.
   `os.lazy.accounts.v1` is served as `os.lazy.accountsd`);
+* **an app serving other apps:** an app may advertise only interfaces of its
+  own domain, `<system_name>.<name>.vN`, under its own name
+  `app.<system_name>.<name>` (`kernel/src/ipc/policy.rs`), so an `interfaces`
+  entry that no part of LazyOS declares, and whose domain could be an app's
+  (three labels or more before `<name>`), also allows resolving that `app.`
+  name: listing `org.example.watch.status.v1` reaches the app
+  `org.example.watch`'s `app.org.example.watch.status`. The consent screen
+  shows such an interface as unknown, and the serving app judges each
+  caller's label itself;
 * a `publish:`/`subscribe:` topic allows each *segment* of the pattern for that
   direction (the kernel authorizes a topic segment by segment, so segments
   granted for different topics combine), plus the topics broker's name and the

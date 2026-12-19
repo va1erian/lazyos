@@ -217,6 +217,13 @@ fn main() {
     let clipboardd = std::env::var_os("CARGO_BIN_FILE_USER_clipboardd")
         .expect("user clipboardd artifact not found");
     files.add_file(fhs::bin::CLIPBOARDD, PathBuf::from(clipboardd));
+    // The MIME database and open-with registry (issue #116), started by `init`
+    // or by LazyVM's test boot (the `lazyvm` fixture, for `lazy.os.Open`).
+    if services || linuxapps_embed::lazyvm::enabled() {
+        let mimed =
+            std::env::var_os("CARGO_BIN_FILE_USER_mimed").expect("user mimed artifact not found");
+        files.add_file(fhs::bin::MIMED, PathBuf::from(mimed));
+    }
 
     // The evidence-only programs, left out of the desktop profile.
     produced!(files, evidence_embed::embed, desktop);
@@ -270,13 +277,6 @@ fn main() {
         let powerctl = std::env::var_os("CARGO_BIN_FILE_USER_powerctl")
             .expect("user powerctl artifact not found");
         files.add_file(fhs::bin::POWERCTL, PathBuf::from(powerctl));
-
-        // The MIME database and open-with registry (issue #116). `init`
-        // starts it from its manifest. `mime.types` is the override file the
-        // service reads at boot.
-        let mimed =
-            std::env::var_os("CARGO_BIN_FILE_USER_mimed").expect("user mimed artifact not found");
-        files.add_file(fhs::bin::MIMED, PathBuf::from(mimed));
 
         // The application package manager (docs/packages.md phase 3). `init`
         // starts `pkgd` from its manifest (after `confd` and `mimed`); `pkgctl`

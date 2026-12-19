@@ -174,19 +174,21 @@ fn drain_is_bounded() -> Result<(), String> {
     Ok(())
 }
 
+/// A sleep with records waiting returns at once (well under its 10 s);
+/// an idle one sleeps its 2 ms. Both timed on the host's clock
+/// (`cycles`): `monotonic_ns` holds still at the end of a period while a
+/// tick is overdue (a slow host), so it could read a 10 s sleep as short
+/// and a real 2 ms one as a few microseconds.
 fn sleep_wakes_on_records() -> Result<(), String> {
     fresh_input()?;
     let slept = irq::without(|| {
         input::push_for_test(&[key(0)]);
-        let started = crate::arch::time::monotonic_ns();
+        let started = crate::arch::time::cycles();
         input::sleep(10_000_000_000);
-        let slept = crate::arch::time::monotonic_ns() - started;
+        let slept = crate::arch::time::cycles().wrapping_sub(started);
         input::drain();
         slept
     });
-    // Timed on the host's clock: `monotonic_ns` holds still at the end of
-    // a period while a tick is overdue (a slow host), so it can read a
-    // real 2 ms sleep as a few microseconds.
     let started = crate::arch::time::cycles();
     input::sleep(2_000_000);
     let idle = crate::arch::time::cycles().wrapping_sub(started);

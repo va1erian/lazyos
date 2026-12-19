@@ -1,6 +1,6 @@
-//! Waits the kernel sees (stage WA4b, docs/arch-abstraction-plan.md 5.3):
-//! the loader's rewrite of a WASI program's `memory.atomic.wait32`,
-//! `wait64` and `notify`.
+//! Waits and growth the kernel sees (stage WA4b,
+//! docs/arch-abstraction-plan.md 5.3): the loader's rewrite of a WASI
+//! program's `memory.atomic.wait32`, `wait64`, `notify` and `memory.grow`.
 //!
 //! WebAssembly blocks a thread only in `memory.atomic.wait`, an
 //! instruction of the program's own code, and the standard library and
@@ -16,8 +16,16 @@
 //! another. A helper traps (`unreachable`) when the kernel answers that the
 //! address was out of bounds or unaligned, as the instruction would have.
 //!
+//! A program's own `memory.grow` would grow its memory unseen by any
+//! call, so its uid could not be charged for it before it holds it. Each
+//! becomes a call of a fourth kernel import, [`GROW`] (`(i32) -> i32`, the
+//! instruction's own type, so no helper), which charges the growth and
+//! grows the memory, answering as the instruction does (the old size in
+//! pages, or -1). With every grow routed, a WASI program's memory is only
+//! ever grown by the kernel.
+//!
 //! The added imports come after the module's own, so every function index
-//! from the first defined function on moves up by three: in `call`,
+//! from the first defined function on moves up by four: in `call`,
 //! `return_call` and `ref.func`, exports, the start function, element
 //! segments, and global and table initialisers (`sections`). An index past
 //! the module's functions is refused rather than moved onto a helper. The
@@ -51,15 +59,22 @@ pub const WAIT64: &str = "atomic_wait64";
 /// `(i64 address, i32 count) -> i32`: the waiters woken, negative for a
 /// trap.
 pub const NOTIFY: &str = "atomic_notify";
+/// `(i32 pages) -> i32`: `memory.grow`'s answer, the old size in pages or
+/// -1 when the growth was refused (the quota or the memory's maximum).
+pub const GROW: &str = "memory_grow";
 
-/// The imports the rewrite adds, in order (their types follow the
-/// module's own, in the same order, then the helpers' three, and the
-/// helpers follow the module's functions in the same order too).
+/// The waits' imports and helpers the rewrite adds, in order (their types
+/// follow the module's own, then [`GROW`]'s, then the helpers' three, and
+/// the helpers follow the module's functions in the same order too).
 pub(crate) const ADDED: [(&str, Atomic); 3] = [
     (WAIT32, Atomic::Wait32),
     (WAIT64, Atomic::Wait64),
     (NOTIFY, Atomic::Notify),
 ];
+/// The imports the rewrite adds: the waits', then [`GROW`]'s.
+pub(crate) const IMPORTS: u32 = ADDED.len() as u32 + 1;
+/// [`GROW`]'s place among the added imports.
+const GROW_SLOT: u32 = ADDED.len() as u32;
 
 const I32: u8 = 0x7f;
 const I64: u8 = 0x7e;
@@ -70,6 +85,8 @@ const PACE_EVERY: u32 = 8_192;
 const GROWTH_PER_SITE: usize = 8;
 /// What the added types, imports, functions and helpers take, at most.
 const GROWTH_FIXED: usize = 512;
+/// The types the rewrite adds: one per added import, one per helper.
+pub(crate) const ADDED_TYPES: u32 = IMPORTS + ADDED.len() as u32;
 
 /// What [`route`] answers when `admit` refused its memory.
 pub const NO_MEMORY: &str = "no memory to route the module's waits";
@@ -81,6 +98,8 @@ pub struct Routed {
     pub bytes: Vec<u8>,
     /// Wait and notify instructions routed.
     pub sites: u32,
+    /// `memory.grow` instructions routed.
+    pub grows: u32,
     /// Helpers added.
     pub helpers: u32,
 }
@@ -107,6 +126,8 @@ pub(crate) struct Moves {
     /// The first helper's index, once counted.
     first_helper: u32,
     counting: bool,
+    /// `memory.grow` instructions seen while counting.
+    grows: u32,
     /// Steps taken, for the pace.
     steps: u32,
     pace: fn(),
@@ -120,8 +141,9 @@ impl code::Map for Moves {
         if self.counting || index < self.imported {
             Ok(index)
         } else {
-            // Below `functions`, which `route` checked leaves room for 3.
-            Ok(index + ADDED.len() as u32)
+            // Below `functions`, which `route` checked leaves room for
+            // the added imports.
+            Ok(index + IMPORTS)
         }
     }
 
@@ -135,6 +157,14 @@ impl code::Map for Moves {
 
     fn helper(&mut self, kind: Atomic) -> Option<u32> {
         (!self.counting).then(|| self.first_helper + slot(kind))
+    }
+
+    fn grow(&mut self) -> Result<Option<u32>, &'static str> {
+        if self.counting {
+            self.grows = self.grows.checked_add(1).ok_or("too many grows")?;
+            return Ok(None);
+        }
+        Ok(Some(self.imported + GROW_SLOT))
     }
 
     fn step(&mut self) {
@@ -197,8 +227,10 @@ fn shape<'a>(bytes: &'a [u8], moves: &mut Moves) -> Result<Shape<'a>, &'static s
     Ok(shape)
 }
 
-/// Route the waits of `bytes`, a module that passed [`crate::validate`] as
-/// a WASI program: `None` when it has none (it runs as it is). `pace` is
+/// Route the waits and grows of `bytes`, a module that passed
+/// [`crate::validate`] as a WASI program (so it has the type, import and
+/// function sections the added imports and helpers extend: it imports its
+/// memory): `None` when it has none (it runs as it is). `pace` is
 /// called every few thousand steps. `admit(bytes)` is asked whether the
 /// rewrite may hold `bytes` more: before it counts the sites (one
 /// instruction's copy at a time, twice the code section at most), then for
@@ -215,6 +247,7 @@ pub fn route(
         types: 0,
         first_helper: 0,
         counting: true,
+        grows: 0,
         steps: 0,
         pace,
     };
@@ -223,12 +256,15 @@ pub fn route(
         .imported
         .checked_add(shape.defined)
         .ok_or("too many functions")?;
-    // Room for the three imports and the three helpers.
+    // Room for the added imports and the three helpers.
     moves.first_helper = functions
-        .checked_add(ADDED.len() as u32)
+        .checked_add(IMPORTS)
         .filter(|first| first.checked_add(ADDED.len() as u32).is_some())
         .ok_or("too many functions")?;
-    shape.types.checked_add(6).ok_or("too many types")?;
+    shape
+        .types
+        .checked_add(ADDED_TYPES)
+        .ok_or("too many types")?;
     moves.imported = shape.imported;
     moves.functions = functions;
     moves.types = shape.types;
@@ -241,10 +277,12 @@ pub fn route(
         return Err(NO_MEMORY);
     }
     let sites = bodies(code, None, 0, &mut moves)?;
-    if sites == 0 {
+    let grows = moves.grows;
+    if sites == 0 && grows == 0 {
         return Ok(None);
     }
-    let bound = bound(bytes.len(), sites, shape.defined).ok_or("a module too large to route")?;
+    let bound = bound(bytes.len(), sites.saturating_add(grows), shape.defined)
+        .ok_or("a module too large to route")?;
     if !admit(bound) {
         return Err(NO_MEMORY);
     }
@@ -268,6 +306,7 @@ pub fn route(
     Ok(Some(Routed {
         bytes: out,
         sites,
+        grows,
         helpers: ADDED.len() as u32,
     }))
 }

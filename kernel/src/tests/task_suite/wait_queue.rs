@@ -76,9 +76,9 @@ pub fn wait_queue_deadline_timeout() -> Result<(), String> {
 /// `notify_one` wakes the oldest waiter first; `notify_all` drains the rest.
 pub fn wait_queue_notify_all_order() -> Result<(), String> {
     task::harness::reset();
-    let first = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-    let second = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
-    let third = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+    let first = crate::tests::parked::task()?;
+    let second = crate::tests::parked::task()?;
+    let third = crate::tests::parked::task()?;
     let queue = task::wait::WaitQueue::new(task::WaitKind::Sleep);
     queue.park(first, None);
     queue.park(second, None);
@@ -131,7 +131,7 @@ pub fn wait_queue_notify_all_order() -> Result<(), String> {
 /// after a wake.
 pub fn wait_queue_blocked_not_scheduled() -> Result<(), String> {
     task::harness::reset();
-    let child = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+    let child = crate::tests::parked::task()?;
     let queue = task::wait::WaitQueue::new(task::WaitKind::Sleep);
     queue.park(child, None);
     check!(

@@ -105,6 +105,19 @@ REQUIRED = [
 ]
 
 
+def has(line: str, wanted: str) -> bool:
+    """Whether `line` holds `wanted` as a whole value: followed by a space
+    or the line's end, so `buttons=0x1` is not found in `buttons=0x10`
+    (`browser.mjs`'s `waitFor` matches the same way)."""
+    return re.search(re.escape(wanted) + r"(?:\s|$)", line) is not None
+
+
+def stop_lines(text: str) -> list[str]:
+    """The driver's own lines saying why it stopped (a failure or its time
+    running out), for a run that left no report."""
+    return [line for line in text.splitlines() if re.match(r"WASM:BROWSER:(FAIL|TIMEOUT)", line)]
+
+
 def judge_log(text: str) -> list[str]:
     """Problems in the console: a fatal line, a missing one, a comparison
     that found the canvas and the framebuffer apart."""
@@ -114,12 +127,12 @@ def judge_log(text: str) -> list[str]:
         if any(pattern.search(line) for pattern in RE_FATAL):
             problems.append(f"fatal line: {line}")
     for wanted in REQUIRED:
-        if not any(wanted in line for line in lines):
+        if not any(has(line, wanted) for line in lines):
             problems.append(f"missing line: {wanted}")
     # The move leaves a released line before the click: the release must
     # come after the press.
-    pressed = [at for at, line in enumerate(lines) if PRESSED in line]
-    if pressed and not any(RELEASED in line for line in lines[pressed[0] + 1:]):
+    pressed = [at for at, line in enumerate(lines) if has(line, PRESSED)]
+    if pressed and not any(has(line, RELEASED) for line in lines[pressed[0] + 1:]):
         problems.append("the button was pressed and never released")
     compared = {}
     for line in lines:
