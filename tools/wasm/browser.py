@@ -104,10 +104,11 @@ def kind_of(browser: str | None) -> tuple[str, str | None]:
 
 
 class Run:
-    """Where one browser's run leaves its console, report, steps and shots."""
+    """Where one browser's run leaves its console, report, steps and shots
+    (`target/wasm-page/<name>/`, the browser's kind by default)."""
 
-    def __init__(self, kind: str) -> None:
-        self.dir = TARGET_DIR / kind
+    def __init__(self, name: str) -> None:
+        self.dir = TARGET_DIR / name
         self.out = self.dir / "shots"
         self.log = self.dir / "browser.log"
         self.report = self.dir / "report.json"
@@ -115,13 +116,15 @@ class Run:
 
 
 def drive(node: str, kind: str, binary: str | None, run: Run, sandbox: bool, seconds: int,
-          scratch_root: str | None) -> None:
-    """Run the script in the browser; its profile lives in a temporary
-    directory (under `scratch_root` when given) removed afterwards."""
+          scratch_root: str | None, script: list | None = None) -> None:
+    """Run `script` (the judge's by default) in the browser; its profile
+    lives in a temporary directory (under `scratch_root` when given)
+    removed afterwards."""
     run.out.mkdir(parents=True, exist_ok=True)
     for stale in [run.log, run.report, *(run.out / name for name in browser_judge.SHOTS)]:
         stale.unlink(missing_ok=True)
-    run.steps.write_text(json.dumps(browser_judge.SCRIPT, indent=1), encoding="utf-8")
+    steps = browser_judge.SCRIPT if script is None else script
+    run.steps.write_text(json.dumps(steps, indent=1), encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="lazyos-browser-", dir=scratch_root) as scratch:
         command = [
             node, str(DRIVER), "--root", str(ROOT), "--kernel", str(KERNEL),

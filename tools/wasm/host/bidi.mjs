@@ -170,6 +170,26 @@ class BidiPage {
     ]);
   }
 
+  /** The left button down at `at`, a move with it held, and up (a drag,
+   * WA5): the pointer's state lasts from one action list to the next. */
+  down([x, y]) {
+    return this.pointer([
+      { type: "pointerMove", x, y, duration: 0 },
+      { type: "pointerDown", button: 0 },
+    ]);
+  }
+
+  drag(at) {
+    return this.move(at);
+  }
+
+  up([x, y]) {
+    return this.pointer([
+      { type: "pointerMove", x, y, duration: 0 },
+      { type: "pointerUp", button: 0 },
+    ]);
+  }
+
   key(name) {
     return this.session.send("input.performActions", {
       context: this.context,
@@ -284,5 +304,5 @@ export async function launch({ binary, scratch, sandbox = true }) {
     kill();
     await removeProfile();
   };
-  return { page, close, kill };
+  return { page, close, kill, pid: child.pid, profile };
 }

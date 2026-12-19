@@ -101,6 +101,20 @@ class CdpPage {
     await this.mouse("mouseReleased", at, { button: "left", buttons: 0, clickCount: 1 });
   }
 
+  /** The left button down at `at`, a move with it held, and up (a drag,
+   * WA5). */
+  down(at) {
+    return this.mouse("mousePressed", at, { button: "left", buttons: 1, clickCount: 1 });
+  }
+
+  drag(at) {
+    return this.mouse("mouseMoved", at, { button: "left", buttons: 1 });
+  }
+
+  up(at) {
+    return this.mouse("mouseReleased", at, { button: "left", buttons: 0, clickCount: 1 });
+  }
+
   async key(name) {
     const { code, key, text, shift } = keyFor(name);
     const modifiers = shift ? 8 : 0;
@@ -228,5 +242,7 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
       }
     }
   };
-  return { page, close, kill };
+  // The browser's first process and its profile: where its process tree
+  // is found (`memory.mjs`).
+  return { page, close, kill, pid: child.pid, profile };
 }

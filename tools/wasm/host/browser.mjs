@@ -19,7 +19,10 @@
 // {"wait": MS}, and by name (`pointer.mjs`, the guest's `UI:` lines):
 // {"move_to": TARGET} and {"click_at": TARGET, "until": TEXT,
 // "retries": N} (the click again while no new line holds TEXT), each
-// waiting `seconds` for the name.
+// waiting `seconds` for the name. The measures of stage WA5
+// (`tools/wasm/perf.py`): {"drag": TARGET, "frames", "interval",
+// "amplitude", "period"} (`drag.mjs`) and {"memory": NAME} (the browser's
+// processes, `memory.mjs`, and the page's Workers).
 
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
@@ -28,7 +31,9 @@ import { tmpdir } from "node:os";
 import { launch as launchChrome } from "./cdp.mjs";
 import { launch as launchFirefox } from "./bidi.mjs";
 import { holds } from "./lines.mjs";
-import { resolve as resolveTarget } from "./pointer.mjs";
+import { rectOf, resolve as resolveTarget } from "./pointer.mjs";
+import { drag } from "./drag.mjs";
+import { sample as memorySample } from "./memory.mjs";
 
 const args = process.argv.slice(2);
 const value = (name, fallback) => {
@@ -144,9 +149,12 @@ function launch(options) {
   return kind === "firefox" ? launchFirefox(options) : launchChrome(options);
 }
 
-/** Load `url` and run the script; returns the report. */
-async function drive(page, url) {
+/** Load `url` in `browser`'s page and run the script; returns the report. */
+async function drive(browser, url) {
+  const page = browser.page;
   const lines = [];
+  // When each of `lines` came (ms since the watch began).
+  const seenAt = [];
   const waiters = [];
   // When each line a step waits for was first seen (ms since the watch
   // began), so a judge can time one line against another.
@@ -159,6 +167,7 @@ async function drive(page, url) {
         if (marks[wanted] === undefined && line.includes(wanted)) marks[wanted] = Date.now() - opened;
       }
       lines.push(line);
+      seenAt.push(Date.now() - opened);
       appendFileSync(logPath, line + "\n");
       for (const waiter of waiters) waiter(line);
     }
@@ -166,6 +175,7 @@ async function drive(page, url) {
   const onError = (text) => {
     const line = `WASM:PAGE:EXCEPTION:${text}`;
     lines.push(line);
+    seenAt.push(Date.now() - opened);
     appendFileSync(logPath, line.split("\n").join(" | ") + "\n");
   };
   // Every console line is caught from the start: the watch is on first.
@@ -210,7 +220,7 @@ async function drive(page, url) {
     }
   };
 
-  const report = { browser: page.version, steps: [], shots: [], compares: [], marks };
+  const report = { browser: page.version, steps: [], shots: [], compares: [], marks, drags: [], memory: [] };
   // Whether the page has what it needs: shared memory (COOP/COEP) and
   // `Atomics.waitAsync`. The page refuses to run without them; this says
   // which, in the log, for every browser.
@@ -237,6 +247,27 @@ async function drive(page, url) {
     if (step.click_at !== undefined) {
       const pixel = await pointAt(step.click_at, step.seconds || 60);
       await clickUntil(pixel, step.until, step.retries || 0, step.seconds || 60);
+    }
+    if (step.drag !== undefined) {
+      const from = await pointAt(step.drag, step.seconds || 60);
+      const before = lines.length;
+      const startedAt = Date.now() - opened;
+      // Where the dragged thing was (`UI:RECT`), to tell it moved.
+      const rectBefore = step.drag.target !== undefined ? rectOf(lines, String(step.drag.target)) : null;
+      const dragged = { startedAt, rectBefore, ...(await drag(page, evaluate, from, step)) };
+      // The compositor's lines meanwhile (its `XUID:COMPOSE` costs, the
+      // window's new `UI:RECT`), with when each came.
+      dragged.lines = lines
+        .map((line, at) => ({ line, at: seenAt[at] }))
+        .slice(before)
+        .filter(({ line }) => line.includes("XUID:COMPOSE") || line.includes("UI:RECT"));
+      dragged.at = Date.now() - opened;
+      report.drags.push(dragged);
+    }
+    if (step.memory !== undefined) {
+      const workers = await evaluate("window.lazyos.workers()");
+      const os = memorySample(browser.pid, browser.profile);
+      report.memory.push({ name: step.memory, at: Date.now() - opened, workers, os });
     }
     if (step.move !== undefined) await page.move(step.move);
     if (step.click !== undefined) await page.click(step.click);
@@ -291,7 +322,7 @@ async function main() {
   try {
     const query = new URLSearchParams({ kernel: urlOf(kernel), volume: urlOf(volume) });
     const url = `http://127.0.0.1:${port}/tools/wasm/web/index.html?${query}`;
-    Object.assign(report, await drive(browser.page, url));
+    Object.assign(report, await drive(browser, url));
     report.ok = true;
   } catch (error) {
     report.error = String((error && error.stack) || error);

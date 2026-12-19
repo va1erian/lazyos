@@ -103,6 +103,9 @@ jobs:
       - run: python tools/wasm/test_judge.py
       - run: python tools/wasm/test_browser_judge.py
       - run: python tools/wasm/test_run.py
+      # The WA5 measures' self-test; `perf.py` itself is run by hand (it
+      # times the page, which a shared runner cannot do meaningfully).
+      - run: python tools/wasm/test_perf_stats.py
       # Every host and page self-test, a new one included without a step.
       - run: node --test tools/wasm/host/*.test.mjs tools/wasm/web/*.test.mjs
       - run: cargo test -p wasmprog
