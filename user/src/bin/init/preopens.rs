@@ -9,12 +9,13 @@
 //! that declares no files reads its own files and nothing else. The child
 //! opens each as itself, stamped with its credential and label, so a
 //! preopen grants nothing its identity does not hold. The list is kept on
-//! the row: a restart gets the same directories.
+//! the row: a restart gets the same directories, and a directory created
+//! after the launch is reached only from the next `Launch`.
 //!
 //! Serial: `INIT:LAUNCH:PREOPENS app=<id> n=<count>` per launch, a
-//! `INIT:LAUNCH:PREOPEN:MISSING app=<id> path=<path>` per rule whose path is
-//! not on the volume (or a `$HOME` rule with no home: the app starts with
-//! less than it declared, and said so), and
+//! `INIT:LAUNCH:PREOPEN:MISSING app=<id> n=<count>` when rules name a path
+//! that is not on the volume (or a `$HOME` rule meets no home: the app
+//! starts with less than it declared, and said so), and
 //! `INIT:LAUNCH:PREOPENS:FAIL app=<id> <why>` when the package's rules
 //! cannot be turned into preopens (the launch is refused rather than
 //! started with more, or with a root).
@@ -54,11 +55,15 @@ pub(super) fn of(app: &InstalledApp, env: &[String]) -> Option<Vec<String>> {
             return None;
         }
     };
-    for path in &found.missing {
+    // A count, not the paths: `init` looks with its own privileges, so a
+    // path would tell a third-party package whether something exists
+    // where its own identity cannot see.
+    if !found.missing.is_empty() {
         trace::line!(
             trace::Channel::Init,
-            "LAUNCH:PREOPEN:MISSING app={} path={path}",
-            app.id
+            "LAUNCH:PREOPEN:MISSING app={} n={}",
+            app.id,
+            found.missing.len()
         );
     }
     trace::line!(

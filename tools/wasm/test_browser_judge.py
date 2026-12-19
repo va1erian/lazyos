@@ -82,7 +82,9 @@ class LogTest(unittest.TestCase):
             "[  12.5] WEB:INPUT:DROP losses=3 total=4",
             "LABEL:DENY label=app:os.lazy.docs iface=os.lazy.mimed",
             "INIT:LAUNCH:PREOPENS:FAIL app=os.lazy.docs too many preopens",
-            "INIT:LAUNCH:PREOPEN:MISSING app=os.lazy.docs path=/docs",
+            "INIT:LAUNCH:PREOPEN:MISSING app=os.lazy.docs n=1",
+            # The child could not open a preopen init named for it.
+            "PROC:WASI:FAIL:task=12 preopen not opened errno=44 path=/docs",
             "MSGCTL:LAUNCH:CORE:FAIL app=os.lazy.paint EACCES",
             "PKGD:PROVISION:DONE installed=4 upgraded=0 kept=0 failed=1 free=1",
             "INIT:WASI:LAUNCHER:FAIL errno=-13 the launcher was refused",
@@ -167,10 +169,24 @@ class ReportTest(unittest.TestCase):
                          {"CALC": "10.0 MiB (160 pages)", "DOCS": "17.1 MiB (274 pages)"})
         self.assertEqual(app_memory("CALC:UP:PASS"), {})
 
+    def test_required_lines_match_whole_words(self):
+        package, _, preopens = APPS[0]
+        wanted = f"INIT:LAUNCH:PREOPENS app={package} n={preopens}"
+        for wrong in (f"{wanted}0", wanted.replace(package, package + "x")):
+            text = log(drop=wanted) + "\n" + wrong
+            problems = judge_log(text)
+            self.assertTrue(any(wanted in p for p in problems), (wrong, problems))
+        launched = f"INIT:LAUNCH:PASS app={package}"
+        text = log(drop=launched) + f"\n{launched}.extra pid=4 session=0"
+        self.assertTrue(any(launched in p for p in judge_log(text)))
+        # A timestamp in front, or more after a space, still counts.
+        text = log(drop=wanted) + f"\n[  3.1] {wanted} extra"
+        self.assertEqual(judge_log(text), [])
+
     def test_every_core_package_is_required(self):
         for package, channel, preopens in APPS:
             self.assertIn(f"INIT:LAUNCH:PREOPENS app={package} n={preopens}", REQUIRED)
-            self.assertIn(f"INIT:LAUNCH:PASS app={package} ", REQUIRED)
+            self.assertIn(f"INIT:LAUNCH:PASS app={package}", REQUIRED)
             self.assertIn(f"{channel}:UP:PASS", REQUIRED)
         self.assertIn(LAUNCHED, REQUIRED)
 

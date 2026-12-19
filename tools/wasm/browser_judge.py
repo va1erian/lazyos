@@ -125,12 +125,19 @@ REQUIRED += ["PKGD:PROVISION:DONE", "INIT:WASI:LAUNCHER:PASS", LAUNCHED]
 for _package, _channel, _preopens in APPS:
     REQUIRED += [
         f"INIT:LAUNCH:PREOPENS app={_package} n={_preopens}",
-        f"INIT:LAUNCH:PASS app={_package} ",
-        f"PKGD:LAUNCH:LABEL app:{_package} ",
+        f"INIT:LAUNCH:PASS app={_package}",
+        f"PKGD:LAUNCH:LABEL app:{_package}",
         f"{_channel}:UP:PASS",
-        f"{_channel}:WASM:MEM ",
+        f"{_channel}:WASM:MEM",
     ]
 REQUIRED.append("WASM:BROWSER:END:ok")
+
+
+def seen(wanted: str, lines: list[str]) -> bool:
+    """Whether a line holds `wanted` as whole words: not inside a longer
+    token on either side (`n=1` is not `n=10`, an id not a longer id)."""
+    pattern = re.compile(r"(?<![A-Za-z0-9_.])" + re.escape(wanted) + r"(?=\s|$)")
+    return any(pattern.search(line) for line in lines)
 
 
 def judge_log(text: str) -> list[str]:
@@ -142,7 +149,7 @@ def judge_log(text: str) -> list[str]:
         if any(pattern.search(line) for pattern in RE_FATAL):
             problems.append(f"fatal line: {line}")
     for wanted in REQUIRED:
-        if not any(wanted in line for line in lines):
+        if not seen(wanted, lines):
             problems.append(f"missing line: {wanted}")
     # The move leaves a released line before the click: the release must
     # come after the press.

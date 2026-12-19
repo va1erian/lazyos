@@ -32,9 +32,9 @@
 //! typed afterward would run as the probe's uid. A disposable child can drop
 //! to the probe identity and exit; the console keeps its own credentials.
 //!
-//! Started with `launch-core` it opens every core app through `init`'s
-//! `Launch` and exits (`messengerctl/launcher.rs`): the WebAssembly page's
-//! launcher until it has a session shell (stage WA4c).
+//! On the WebAssembly build, started with `launch-core` it opens every core
+//! app through `init`'s `Launch` and exits (`messengerctl/launcher.rs`): the
+//! page's launcher until it has a session shell (stage WA4c).
 //!
 //! Boot it with `LAZYOS_MESSENGERCTL=1` (see the kernel build script): the
 //! demo then runs this program in the hello window, passing `selftest` so the
@@ -54,6 +54,7 @@ mod clients;
 mod commands;
 #[path = "messengerctl/depth_test.rs"]
 mod depth_test;
+#[cfg(target_arch = "wasm32")]
 #[path = "messengerctl/launcher.rs"]
 mod launcher;
 #[path = "messengerctl/names.rs"]
@@ -97,7 +98,9 @@ user::entry! {
     if service_arg_is("probe", "forbidden-publish") {
         run_forbidden_publish_probe();
     }
-    // The page's launcher (stage WA4c): open the core apps, then exit.
+    // The page's launcher (stage WA4c): open the core apps, then exit. Only
+    // the WebAssembly build has it: a PC session opens its own apps.
+    #[cfg(target_arch = "wasm32")]
     if has_arg("launch-core") {
         launcher::launch_core();
     }

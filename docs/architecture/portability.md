@@ -2622,7 +2622,11 @@ what the code does.
   preopened at `/`, and the child opens each as itself, under its label:
   a preopen grants nothing its identity does not hold. Docs declares
   `read:/docs` and Settings `read:/proc/version` (consent only on the PC,
-  as before). The row keeps the list, so a restart gets the same.
+  as before). The row keeps the list, so a restart gets the same (a
+  directory created after the launch is reached from the next `Launch`).
+  The missing line gives a count, not the paths: `init` looks with its own
+  privileges, and a path would tell a package what its identity cannot
+  see.
 - **Launched as on the PC.** `init` no longer starts an app itself: once
   `pkgd`'s pass is `done` it starts `messengerctl launch-core` as `user`
   (`INIT:WASI:LAUNCHER:PASS`), which lists the installed core apps and asks
@@ -2670,9 +2674,14 @@ Left:
 3. A file handed to an app at launch (open with) gets no preopen, so on
    `wasm32` Docs or Picture Viewer cannot open a file they are given
    outside their rules.
-4. Settings' version is read through the `/proc` preopen; no harness
+4. Paint and Picture Viewer declare no `files`, so on `wasm32` their Open
+   and Save dialogs reach only their own install directory, not `$HOME`.
+   Giving them `$HOME` rules is a manifest change to make with the x86
+   consent text in view (a core package's rules show nowhere today, but a
+   new rule should be read before it lands).
+5. Settings' version is read through the `/proc` preopen; no harness
    step opens its About page, so the text itself is not judged.
-5. The demo window is raised by a click on its title bar at a fixed
+6. The demo window is raised by a click on its title bar at a fixed
    point: the compositor's grid places it before any app.
 
 ## Perf baseline

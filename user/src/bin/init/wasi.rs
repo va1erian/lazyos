@@ -90,7 +90,9 @@ pub(super) fn step_launcher() {
                 "WASI:LAUNCHER:FAIL errno={errno} the launcher was refused"
             );
             // No task slot or memory yet, while the apps' services come
-            // up: the next pass of the loop tries again.
+            // up: the next pass of the loop tries again. Nothing is polled:
+            // a slot or memory comes back when a child exits, and a child's
+            // exit rings the loop's doorbell (`Doorbell::Child`).
             if errno == -errno::EAGAIN || errno == -errno::ENOMEM {
                 LAUNCHER.store(false, Ordering::Relaxed);
             }
