@@ -9,7 +9,7 @@
 //! The machine around it is `platform::web`. The suite runs in Node
 //! (`tools/wasm/run.py`), and since WA2b runs programs, each a module on a
 //! memory of its own on its task's Worker (`program`, `aspace::program`);
-//! the page comes later.
+//! since WA3a it also runs in a browser page (`tools/wasm/web`).
 
 pub mod aspace;
 pub mod cpu;
@@ -21,7 +21,11 @@ pub mod layout;
 mod preempt;
 mod probe;
 #[cfg(lazyos_tests)]
-pub use preempt::{steps as preempt_steps, takes as preempt_takes};
+pub use preempt::{
+    overruns as preempt_overruns, set_overrun_periods as preempt_set_overrun_periods,
+    steps as preempt_steps, takes as preempt_takes,
+    timer_canary_intact as preempt_timer_canary_intact, OVERRUN_PERIODS as PREEMPT_OVERRUN_PERIODS,
+};
 mod program;
 pub mod psabi;
 pub mod smp;

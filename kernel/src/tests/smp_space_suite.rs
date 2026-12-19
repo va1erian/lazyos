@@ -137,8 +137,8 @@ fn protect_range_revokes_remote_writes() -> Result<(), String> {
         leaf.prot.write = false;
         crate::arch::aspace::set(table, VA, &leaf).ok_or("no leaf")?;
         let stale = stores("control")?.iter().filter(|&&s| s).count();
-        serial_println!(
-            "TEST:smp_tlb control: {stale}/{} APs stored through a stale writable entry",
+        crate::trace::test!(
+            "smp_tlb_protect_range_revokes_remote_writes:INFO:control: {stale}/{} APs stored through a stale writable entry",
             aps.len()
         );
         // Writable again, flushed everywhere, re-cached.

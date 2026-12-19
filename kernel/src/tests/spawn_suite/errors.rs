@@ -170,12 +170,11 @@ pub fn malformed_requests_einval() -> Result<(), String> {
 }
 
 /// Copy at most `room` bytes of `bytes` into the installed scratch space at
-/// `va`.
+/// `va`, through the copy seam as a program's store would land: a raw
+/// pointer names the kernel's memory, not the space's, where the two
+/// differ (WebAssembly).
 fn poke(va: u64, bytes: &[u8], room: u64) {
-    let len = bytes.len().min(room as usize);
-    // SAFETY: `va..va + len` lies in one region of the scratch pages
-    // `in_space` mapped writable and installed (`room` is that region's size).
-    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), va as *mut u8, len) };
+    crate::tests::userbuf::poke(va, &bytes[..bytes.len().min(room as usize)]);
 }
 
 /// Run `f` with [`SPACE`] mapped in a fresh, installed address space and
@@ -196,6 +195,12 @@ pub(super) fn in_space<R>(f: impl FnOnce() -> Result<R, String>) -> Result<R, St
 /// Lay `request` out in user memory (inside [`in_space`]), apply `edit` to
 /// the request words, and call.
 pub(super) fn call_placed(request: &Req, edit: impl Fn(&mut [u64; REQ_WORDS])) -> u64 {
+    call_placed_at(REQ_AT, PATH_AT - REQ_AT, request, edit)
+}
+
+/// [`call_placed`] with the request block at `at`, `room` bytes before
+/// whatever follows it.
+fn call_placed_at(at: u64, room: u64, request: &Req, edit: impl Fn(&mut [u64; REQ_WORDS])) -> u64 {
     poke(PATH_AT, &request.path, LABEL_AT - PATH_AT);
     poke(LABEL_AT, &request.label, ENVP_AT - LABEL_AT);
     poke(ENVP_AT, &request.envp, ARGV_AT - ENVP_AT);
@@ -204,8 +209,38 @@ pub(super) fn call_placed(request: &Req, edit: impl Fn(&mut [u64; REQ_WORDS])) -
     (words[0], words[2], words[5], words[15]) = (PATH_AT, ARGV_AT, ENVP_AT, LABEL_AT);
     edit(&mut words);
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-    poke(REQ_AT, &bytes, PATH_AT - REQ_AT);
-    process::dispatch_for_test(SYS_SPAWNV, REQ_AT, 0, 0)
+    poke(at, &bytes, room);
+    process::dispatch_for_test(SYS_SPAWNV, at, 0, 0)
+}
+
+/// Preopens are a WASI child's, on WebAssembly only: a native child's
+/// request with them is `-EINVAL` everywhere, a Linux child's everywhere
+/// else, and nothing leaks. The refusal comes before the six words past
+/// the 17 are read: a 17-word block ending at the last mapped byte is
+/// `-EINVAL`, not `-EFAULT`.
+pub fn preopens_refused_before_the_copy() -> Result<(), String> {
+    fresh()?;
+    let before = usage();
+    in_space(|| -> Result<(), String> {
+        let with_preopens = |w: &mut [u64; REQ_WORDS]| w[8] |= personality::PREOPENS;
+        let linux = Req::new(LINUX, &[b"prog"], &[], true);
+        let mut cases = vec![("native", base())];
+        if !cfg!(target_arch = "wasm32") {
+            cases.push(("linux", linux));
+        }
+        let last = (REQ_WORDS * 8) as u64;
+        for (what, request) in cases {
+            let code = call_placed(&request, with_preopens);
+            check!(code == failed(EINVAL), "{what}: returned {code:#x}");
+            let code = call_placed_at(SPACE_END - last, last, &request, with_preopens);
+            check!(
+                code == failed(EINVAL),
+                "{what}, a 17-word block at the page's end: returned {code:#x}"
+            );
+        }
+        Ok(())
+    })?;
+    no_leak(before, usage(), 4096, "preopen refusals")
 }
 
 /// An unmapped or kernel pointer anywhere in the request is `-EFAULT`; the

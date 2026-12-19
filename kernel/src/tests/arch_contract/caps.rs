@@ -133,6 +133,11 @@ extern "C" fn waker() -> ! {
 /// host runs that task on its own thread. Without them the preemption
 /// suite (`task_preempt_*`) holds the switch; this case checks only that a
 /// wake of an outranking task asks for one.
+///
+/// Dormant half: no backend sets `HOST_THREADS` yet (every row says
+/// false, WebAssembly's included, its one CPU baton), so today this case
+/// checks only the reschedule request. The "never switches away" half
+/// runs once WA4b (which folds in WA2d's parallel Workers) turns it on.
 pub fn host_threads() -> Result<(), String> {
     task::register_kernel();
     task::harness::reset();

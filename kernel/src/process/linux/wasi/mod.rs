@@ -33,6 +33,8 @@ mod user;
 
 #[cfg(lazyos_tests)]
 pub(crate) use clock::random_turns;
+#[cfg(lazyos_tests)]
+pub(crate) use dir::{held_max_for_test as readdir_held_max, WINDOW_MAX as READDIR_WINDOW};
 pub(crate) use preopen::forget as forget_preopens;
 #[cfg(lazyos_tests)]
 pub(crate) use preopen::live_count as preopens_open;

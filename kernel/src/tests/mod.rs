@@ -185,6 +185,7 @@ mod ipc_shared_suite;
 mod ipc_suite;
 mod irq_window_deadline;
 mod irq_window_suite;
+mod irqoff_tags;
 mod itimer_suite;
 mod keyboard_suite;
 mod label_suite;
@@ -202,6 +203,7 @@ mod native_exec_suite;
 mod notify_suite;
 mod nvme_suite;
 mod overlay_suite;
+mod parked;
 mod partition_suite;
 mod pipe_suite;
 mod poll_keys_epoll;
@@ -253,7 +255,11 @@ mod wallclock_suite;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 #[cfg(target_arch = "wasm32")]
+mod wasm_common;
+#[cfg(target_arch = "wasm32")]
 mod wasm_modules;
+#[cfg(target_arch = "wasm32")]
+mod wasm_overrun;
 #[cfg(target_arch = "wasm32")]
 mod wasm_page;
 #[cfg(target_arch = "wasm32")]
@@ -269,9 +275,13 @@ mod wasm_shared;
 #[cfg(target_arch = "wasm32")]
 mod wasm_shared_modules;
 #[cfg(target_arch = "wasm32")]
+mod wasm_spawnv;
+#[cfg(target_arch = "wasm32")]
 mod wasm_wake;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi;
+#[cfg(target_arch = "wasm32")]
+mod wasm_wasi_deep;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi_files;
 #[cfg(target_arch = "wasm32")]

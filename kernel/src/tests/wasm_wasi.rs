@@ -10,6 +10,8 @@
 use alloc::format;
 use alloc::vec::Vec;
 
+pub(super) use super::wasm_common::parent;
+use super::wasm_common::TRAPPED;
 use super::wasm_wasi_modules::{module, Arg, Step};
 use super::*;
 use crate::task;
@@ -33,7 +35,7 @@ pub const CASES: &[(&str, Test)] = &[
 const MSG: (u32, &[u8]) = (1024, b"WASI suite\n");
 const IOV: u32 = 1040;
 const BAD_IOV: u32 = 1048;
-const OUT: u32 = 1100;
+pub(super) const OUT: u32 = 1100;
 const PATHS: u32 = 1200;
 const BUF: u32 = 2048;
 const SUB: u32 = 3000;
@@ -69,7 +71,7 @@ fn data() -> Vec<(u32, Vec<u8>)> {
 }
 
 /// The module of `imports` running `steps` over [`data`].
-fn script(imports: &[&'static str], steps: &[Step]) -> Vec<u8> {
+pub(super) fn script(imports: &[&'static str], steps: &[Step]) -> Vec<u8> {
     let data = data();
     let refs: Vec<(u32, &[u8])> = data.iter().map(|(at, bytes)| (*at, &bytes[..])).collect();
     module(imports, &refs, steps)
@@ -94,12 +96,6 @@ pub(super) fn open(fd: i32, path: (i32, i32), oflags: i32, rights: i64, expect: 
 
 pub(super) fn call(name: &'static str, args: &[Arg], expect: u16) -> Step {
     Call(name, args.to_vec(), i32::from(expect))
-}
-
-/// The suite's task, made the programs' parent.
-pub(super) fn parent() {
-    task::register_kernel();
-    task::harness::switch_current(task::KERNEL_TASK);
 }
 
 /// Spawn `bytes` as a WASI child with `argv`/`envp` and the preopen block
@@ -433,7 +429,6 @@ fn kind_matches_personality() -> Result<(), String> {
 /// Rounds of the soak; each runs three programs.
 const ROUNDS: usize = 60;
 /// A trapped program's status: killed by `SIGILL` (`arch/wasm/program.rs`).
-const TRAPPED: u64 = 128 + 4;
 
 /// Programs that answer, exit through `proc_exit` and trap, round after
 /// round, one with a preopen: the slots, kernel stacks, the program memory

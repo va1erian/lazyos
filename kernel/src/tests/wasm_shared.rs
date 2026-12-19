@@ -11,6 +11,7 @@
 use alloc::format;
 use alloc::string::String;
 
+use super::wasm_common::{parent, reap_status, wait_for, Child};
 use super::wasm_shared_modules::{self as modules, CALL_FAILED};
 use super::*;
 use crate::ipc::handles::{self, HandleKind};
@@ -19,6 +20,10 @@ use crate::task;
 
 pub const CASES: &[(&str, Test)] = &[
     ("wasm_shared_buffer_copy_per_mapper", copy_per_mapper),
+    (
+        "wasm_shared_buffer_wasi_copy_per_mapper",
+        wasi_copy_per_mapper,
+    ),
     ("wasm_shared_buffer_churn_stays_flat", churn_stays_flat),
     ("wasm_shared_buffer_soak", soak),
     ("wasm_shared_buffer_call_cost", call_cost),
@@ -52,33 +57,6 @@ const HEAP_START: u64 = 17 * 65536;
 /// Rounds of the soak.
 const ROUNDS: usize = 40;
 
-/// The suite's task, made the programs' parent.
-fn parent() {
-    task::register_kernel();
-    task::harness::switch_current(task::KERNEL_TASK);
-}
-
-/// Sleep a tick at a time until `done` holds, at most `ticks` times.
-fn wait_for(ticks: usize, mut done: impl FnMut() -> bool) -> bool {
-    for _ in 0..ticks {
-        if done() {
-            return true;
-        }
-        task::wait_sleep(task::ticks() + 1);
-    }
-    done()
-}
-
-/// Wait for program `child` to end and reap it: its status.
-fn reap(child: usize, what: &str) -> Result<u64, String> {
-    let mut status = None;
-    wait_for(4_000, || {
-        status = task::reap_child_slot(child);
-        status.is_some()
-    });
-    status.ok_or_else(|| format!("the {what} never ended"))
-}
-
 /// The buffer `slot`'s handle 0 names, once it has one.
 fn buffer_of(slot: usize) -> Option<u64> {
     let entry = handles::get_for_task(slot, 0).ok()?;
@@ -87,8 +65,20 @@ fn buffer_of(slot: usize) -> Option<u64> {
 
 /// One writer and one reader, the reader given the writer's buffer.
 fn exchange(round: usize) -> Result<(), String> {
-    let writer = task::spawn_child("wasmshw", &modules::writer(MINE, ANSWER, PATIENCE)[..])
-        .map_err(|error| format!("round {round}: spawn the writer: {error}"))?;
+    exchange_with(round, &modules::writer(MINE, ANSWER, PATIENCE), false)
+}
+
+/// [`exchange`] with the writer `writer` (native, or a WASI program that
+/// makes native calls, `wasi`: its copy in a shared memory). A check that fails
+/// kills and reaps the programs it started (`Child`).
+fn exchange_with(round: usize, writer: &[u8], wasi: bool) -> Result<(), String> {
+    let writer = if wasi {
+        task::spawn_linux_child_env("wasmshww", writer, &[], &[])
+    } else {
+        task::spawn_child("wasmshw", writer)
+    }
+    .map_err(|error| format!("round {round}: spawn the writer: {error}"))?;
+    let writer_guard = Child::new(writer);
     let mut object = None;
     // The writer's word reaches the buffer at its first `CLOCK` after it.
     let written = wait_for(2_000, || {
@@ -116,10 +106,12 @@ fn exchange(round: usize) -> Result<(), String> {
             Err(error) => Err(String::from(error.message())),
         }
     });
-    let reader = reader.map_err(|error| format!("round {round}: {error}"))?;
-    let read = reap(reader, "reader")?;
+    let reader = Child::new(reader.map_err(|error| format!("round {round}: {error}"))?);
+    let read = reap_status(reader.slot(), "reader")?;
+    reader.reaped();
     check!(read == 0, "round {round}: the reader ended with {read}");
-    let wrote = reap(writer, "writer")?;
+    let wrote = reap_status(writer_guard.slot(), "writer")?;
+    writer_guard.reaped();
     check!(wrote == 0, "round {round}: the writer ended with {wrote}");
     Ok(())
 }
@@ -143,11 +135,26 @@ fn copy_per_mapper() -> Result<(), String> {
     Ok(())
 }
 
+/// [`copy_per_mapper`] with a WASI writer that imports `lazyos.syscall`:
+/// its copy is in the shared memory the host made for it (stage WA4a).
+fn wasi_copy_per_mapper() -> Result<(), String> {
+    parent();
+    let before = held();
+    exchange_with(0, &modules::wasi_writer(MINE, ANSWER, PATIENCE), true)?;
+    task::reclaim_pending();
+    let after = held();
+    check!(
+        after == before,
+        "buffers, mappings, copies: {before:?} became {after:?}"
+    );
+    Ok(())
+}
+
 /// A program that creates and closes a 20 KiB buffer `rounds` times.
 fn churn(rounds: i64) -> Result<(), String> {
     let child = task::spawn_child("wasmshc", &modules::churn(rounds, 20 * 1024)[..])
         .map_err(String::from)?;
-    let status = reap(child, "churn")?;
+    let status = reap_status(child, "churn")?;
     check!(
         status == 0,
         "the churn ended with {status} ({} is a failed call)",
@@ -209,21 +216,34 @@ fn soak() -> Result<(), String> {
 /// Calls of the call-cost programs.
 const CALLS: i64 = 20_000;
 
-/// Nanoseconds from spawning `module` to reaping it, which must end with 0.
+/// Runs of each call-cost program, alternating; the best of each counts.
+const RUNS: usize = 3;
+
+/// Nanoseconds from spawning `module` to reaping it, which must end with
+/// 0. On the host's clock (`cycles`): `monotonic_ns` holds still while a
+/// tick is overdue, which a loaded host makes common.
 fn run_timed(name: &'static str, module: &[u8]) -> Result<u64, String> {
-    let start = crate::arch::time::monotonic_ns();
+    let start = crate::arch::time::cycles();
     let child = task::spawn_child(name, module).map_err(String::from)?;
-    let status = reap(child, name)?;
+    let status = reap_status(child, name)?;
     check!(status == 0, "{name} ended with {status}");
-    Ok(crate::arch::time::monotonic_ns() - start)
+    Ok(crate::arch::time::cycles().wrapping_sub(start))
 }
 
 /// What a call costs a program that holds a 64 KiB copy, against one that
 /// holds none (an INFO line: the copies are kept exact at every call).
 fn call_cost() -> Result<(), String> {
     parent();
-    let plain = run_timed("wasmcc0", &modules::caller(0, CALLS)[..])?;
-    let copy = run_timed("wasmcc1", &modules::caller(64 * 1024, CALLS)[..])?;
+    let (plain_module, copy_module) =
+        (modules::caller(0, CALLS), modules::caller(64 * 1024, CALLS));
+    // The two alternate, so a host that slows down partway (the full suite
+    // has seen either program's calls cost half again) slows both; the best
+    // run of each counts, the one the host disturbed least.
+    let (mut plain, mut copy) = (u64::MAX, u64::MAX);
+    for _ in 0..RUNS {
+        plain = plain.min(run_timed("wasmcc0", &plain_module[..])?);
+        copy = copy.min(run_timed("wasmcc1", &copy_module[..])?);
+    }
     task::reclaim_pending();
     let per = |ns: u64| ns / CALLS as u64;
     crate::trace::test!(
@@ -275,9 +295,9 @@ fn kernel_write_in_parked_call() -> Result<(), String> {
         Ok::<_, String>((reader, kept))
     });
     let (reader, kept) = kept?;
-    let read = reap(reader, "reader")?;
+    let read = reap_status(reader, "reader")?;
     check!(read == 0, "the reader ended with {read}");
-    let status = reap(parker, "parker")?;
+    let status = reap_status(parker, "parker")?;
     let frames = (
         shared::harness::word(object, modules::RESULT_IN_COPY),
         shared::harness::word(object, 8),
@@ -307,7 +327,7 @@ fn run_flat(name: &'static str, module: &[u8]) -> Result<(), String> {
     parent();
     let before = held();
     let child = task::spawn_child(name, module).map_err(String::from)?;
-    let status = reap(child, name)?;
+    let status = reap_status(child, name)?;
     task::reclaim_pending();
     check!(
         status == 0,
@@ -353,7 +373,7 @@ fn last_write_before_exit() -> Result<(), String> {
     let object = object.ok_or("no buffer")?;
     let kept =
         shared::harness::give(object, task::current()).map_err(|e| String::from(e.message()))?;
-    let status = reap(child, "exiter")?;
+    let status = reap_status(child, "exiter")?;
     let last = shared::harness::word(object, 16);
     shared::close(kept).map_err(|e| String::from(e.message()))?;
     task::reclaim_pending();
@@ -385,7 +405,7 @@ fn copies_or_frames() -> Result<(), String> {
         shared::harness::give(object, reader).map_err(|e| String::from(e.message()))?;
         Ok::<_, String>(reader)
     })?;
-    let read = reap(reader, "reader")?;
+    let read = reap_status(reader, "reader")?;
     shared::close(mine).map_err(|e| String::from(e.message()))?;
     check!(
         read == CALL_FAILED,
@@ -405,7 +425,7 @@ fn copies_or_frames() -> Result<(), String> {
         shared::harness::give(object, task::current()).map_err(|e| String::from(e.message()))?;
     let mapped = shared::map(kept);
     shared::close(kept).map_err(|e| String::from(e.message()))?;
-    reap(writer, "writer")?;
+    reap_status(writer, "writer")?;
     task::reclaim_pending();
     check!(
         mapped.is_err(),
@@ -427,7 +447,7 @@ fn self_grown_gets_no_copy() -> Result<(), String> {
     let before = held();
     let child =
         task::spawn_child("wasmshg", &modules::grown_then_create()[..]).map_err(String::from)?;
-    let status = reap(child, "grower")?;
+    let status = reap_status(child, "grower")?;
     task::reclaim_pending();
     check!(
         status == CALL_FAILED,

@@ -154,7 +154,7 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
             // Undo the creator's mapping (if any), then the would-be registry
             // reference's allocator references.
             for mapping in &mappings {
-                unmap_mapping(&mut registry.copies, mapping, size, &frames);
+                unmap_mapping(&mut registry.copies, mapping, size);
             }
             free_frames(&frames);
             release_quota(&mut registry, slot, uid, size);
@@ -162,7 +162,10 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
         }
     };
     if copy.is_some() {
-        registry.copies.add(object_id, slot, table.raw(), va, size);
+        let frames = frames.clone();
+        registry
+            .copies
+            .add(object_id, slot, table.raw(), va, size, frames);
         mappings.push(Mapping {
             slot,
             table: table.raw(),
@@ -319,7 +322,7 @@ fn unmap_table(registry: &mut Registry, table: AddressSpace) {
     for buffer in buffers.iter_mut() {
         while let Some(at) = buffer.mappings.iter().position(|m| m.table == table.raw()) {
             let mapping = buffer.mappings.remove(at);
-            unmap_mapping(copies, &mapping, buffer.size, &buffer.frames);
+            unmap_mapping(copies, &mapping, buffer.size);
         }
     }
     if !mem::ALIASED_MAPPINGS {

@@ -17,6 +17,8 @@ unused_dependencies = "allow"
 tracefmt = { path = "../libs/tracefmt" }
 # Well-known paths and boot-volume names (docs/filesystem-plan.md F0).
 fhs = { path = "../libs/fhs" }
+# The absolute pointer's scale, shared with `inputd` (`mouse_tap::normal`).
+inputmap = { path = "../libs/inputmap" }
 # The slab and frame allocators' bookkeeping (issue #485), host- and
 # Miri-tested; mem/slab.rs, mem/heap.rs and mem/frames.rs build on it.
 membook = { path = "../libs/membook" }

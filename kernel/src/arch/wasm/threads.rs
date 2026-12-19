@@ -54,6 +54,9 @@ static PROGRAM: [AtomicU64; MAX_TASKS] = [const { AtomicU64::new(0) }; MAX_TASKS
 static HOME: AtomicUsize = AtomicUsize::new(BOOT);
 /// [`HOME`] of the boot Worker, which no slot hosts.
 const BOOT: usize = usize::MAX;
+/// [`HOME`] while the deadline timer's Worker holds the CPU (`preempt`):
+/// no slot's either, so no program's memory is reachable from it.
+const TIMER: usize = usize::MAX - 1;
 
 /// A frame's memory offset: a kernel frame is a Rust pointer (a stack
 /// local, or the top of a heap-allocated kernel stack), below 4 GiB.
@@ -84,6 +87,9 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     if let Some(space) = program {
         crate::ipc::shared::sync_out(home, space);
     }
+    // From `run` until `park` returns, another Worker holds the CPU: this
+    // one touches nothing of the kernel's but atomics (the rule the timer's
+    // Worker keeps too, `preempt`).
     run(target, next);
     park(me, mine, generation);
     HOME.store(home, Ordering::Relaxed);
@@ -182,6 +188,14 @@ pub(super) fn set_home(slot: usize) {
     HOME.store(slot, Ordering::Relaxed);
 }
 
+/// The deadline timer's Worker holds the CPU, taken from a program in its
+/// code (`preempt::take`): until it hands the CPU on, kernel code runs on
+/// a Worker that hosts no slot, where no program's memory is reachable
+/// (`own_program` is `None`; the copies' syncs pass it by).
+pub(super) fn set_home_timer() {
+    HOME.store(TIMER, Ordering::Relaxed);
+}
+
 /// The generation of `slot` now (`retire` moves it on).
 pub(super) fn generation(slot: usize) -> u32 {
     slot_word(&GENERATION, slot).load(Ordering::SeqCst)
@@ -218,10 +232,10 @@ pub(super) fn own_program() -> Option<AddressSpace> {
 }
 
 /// The slot the Worker holding the CPU was started for; `None` on the boot
-/// Worker.
+/// Worker and the deadline timer's.
 pub(super) fn home() -> Option<usize> {
     let home = HOME.load(Ordering::Relaxed);
-    (home != BOOT).then_some(home)
+    (home != BOOT && home != TIMER).then_some(home)
 }
 
 /// Record that the Worker of `slot`, holding the CPU, runs the program of

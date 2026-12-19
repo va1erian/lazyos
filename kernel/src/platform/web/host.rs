@@ -72,10 +72,10 @@ extern "C" {
     /// Copy the boot volume's first `len` bytes to `dst`.
     #[link_name = "ramdisk_read"]
     fn host_ramdisk_read(dst: *mut u8, len: u32);
-    /// Compile the `len` module bytes at `module` (copied out first) for
-    /// this Worker, a program of `wasi` 0 (native) or 1 (WASI, its shared
-    /// memory of `min_pages` to `max_pages` made now). Returns 0 when done,
-    /// 1 when the module did not compile. Runs no program code.
+    /// Copy the `len` module bytes at `module` for this Worker's program,
+    /// of `wasi` 0 (native) or 1 (WASI, its shared memory of `min_pages` to
+    /// `max_pages` made now). Returns 0 when done, 1 when the memory was
+    /// refused. Neither compiles nor runs program code.
     #[link_name = "load_program"]
     fn host_load_program(
         module: *const u8,
@@ -84,12 +84,12 @@ extern "C" {
         min_pages: u32,
         max_pages: u32,
     ) -> u32;
-    /// Instantiate the loaded program (a native one's `lazyos.syscall`
+    /// Compile and instantiate the loaded program (a native one's `lazyos.syscall`
     /// bound to this instance's `syscall` export, a WASI one's imports to
     /// its `wasi_<name>` exports and that gate, nothing else), which runs
     /// its start function, then call its `_start`: all of it program code.
     /// Returns 0 when `_start` returned, 1 when no program is loaded or it
-    /// did not instantiate, 2 when the program trapped.
+    /// did not compile or instantiate, 2 when the program trapped.
     #[link_name = "start_program"]
     fn host_start_program() -> u32;
     /// Let go of this Worker's program and its memory, once it has ended.
@@ -289,17 +289,18 @@ pub enum Ran {
     Trapped,
 }
 
-/// Compile `module`, which the loader found to be `program`, as this
-/// Worker's program (see the import); false when it did not compile. The
-/// host keeps a copy: `module` may go before the program runs.
+/// Load `module`, which the loader found to be `program`, as this Worker's
+/// program (see the import); false when its memory was refused. The host
+/// keeps a copy, compiled when the program starts (`start_program`):
+/// `module` may go before then.
 pub fn load_program(module: &[u8], program: wasmprog::Program) -> bool {
     let Ok(len) = u32::try_from(module.len()) else {
         return false;
     };
     let wasi = u32::from(program.kind == wasmprog::Kind::Wasi);
     // SAFETY: the import copies `len` bytes at `module`, which `module`
-    // holds, before it compiles them, and keeps no pointer into them. It
-    // runs no program code: instantiation is `start_program`'s.
+    // holds, and keeps no pointer into them. It runs no program code: the
+    // compile and instantiation are `start_program`'s.
     unsafe {
         host_load_program(
             module.as_ptr(),
@@ -324,7 +325,7 @@ pub fn start_program() -> Ran {
 }
 
 /// Let go of the program that ran on this Worker: its memory (up to
-/// 1 GiB) goes with it, now rather than when the Worker is next reused.
+/// 256 MiB) goes with it, now rather than when the Worker is next reused.
 pub fn drop_program() {
     // SAFETY: as `now_ns`: the import takes and returns nothing.
     unsafe { host_drop_program() }

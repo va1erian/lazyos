@@ -36,7 +36,9 @@
 //! touches its memory, so every copy is made in that task's calls.
 
 use super::*;
+#[cfg(target_arch = "wasm32")]
 use crate::task::MAX_TASKS;
+#[cfg(target_arch = "wasm32")]
 use core::sync::atomic::{AtomicBool, AtomicU32};
 
 #[cfg(target_arch = "wasm32")]
@@ -45,13 +47,17 @@ mod sync;
 pub use sync::{pins_to_gate, sync_in, sync_out};
 
 /// One mapper's copy of buffer `object`: `len` bytes at `va` of the
-/// program memory `table` names, made by task `slot`.
+/// program memory `table` names, made by task `slot`, of the buffer's
+/// `frames` (a buffer's frames never change; kept here, a sync looks up no
+/// buffer).
 struct Replica {
     object: u64,
     slot: usize,
     table: u64,
     va: u64,
     len: u64,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    frames: Vec<PhysAddr>,
     /// The buffer's bytes changed since this copy last took them (or it
     /// never took them): fill it before its program runs again.
     stale: bool,
@@ -82,11 +88,15 @@ impl Default for Copies {
 
 /// Per slot: the copies the slot's task holds, so a task with none passes
 /// every sync without the registry's lock (and the deadline timer can ask
-/// without waiting for it).
+/// without waiting for it). Only where copies exist: elsewhere no copy is
+/// ever recorded (`is_copy_space` is false), and the words would be dead.
+#[cfg(target_arch = "wasm32")]
 static HELD: [AtomicU32; MAX_TASKS] = [const { AtomicU32::new(0) }; MAX_TASKS];
 /// Per slot: whether one of its copies is to be filled.
+#[cfg(target_arch = "wasm32")]
 static STALE: [AtomicBool; MAX_TASKS] = [const { AtomicBool::new(false) }; MAX_TASKS];
 
+#[cfg(target_arch = "wasm32")]
 fn held(slot: usize) -> &'static AtomicU32 {
     match HELD.get(slot) {
         Some(word) => word,
@@ -94,11 +104,26 @@ fn held(slot: usize) -> &'static AtomicU32 {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 fn stale_flag(slot: usize) -> &'static AtomicBool {
     match STALE.get(slot) {
         Some(word) => word,
         None => panic!("task slot {slot} out of range"),
     }
+}
+
+/// Count a copy task `slot` made (`made`) or dropped, and mark a new one
+/// to be filled. Nothing where no copy is made.
+fn count_copy(slot: usize, made: bool) {
+    #[cfg(target_arch = "wasm32")]
+    if made {
+        held(slot).fetch_add(1, Ordering::Relaxed);
+        stale_flag(slot).store(true, Ordering::Relaxed);
+    } else {
+        held(slot).fetch_sub(1, Ordering::Relaxed);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (slot, made);
 }
 
 impl Copies {
@@ -157,27 +182,35 @@ impl Copies {
         self.spare.insert(at, range);
     }
 
-    /// Record task `slot`'s copy of buffer `object` at `va` of `table`,
-    /// filled before its program next runs.
-    pub(super) fn add(&mut self, object: u64, slot: usize, table: u64, va: u64, len: u64) {
+    /// Record task `slot`'s copy of buffer `object` (its `frames`) at `va`
+    /// of `table`, filled before its program next runs.
+    pub(super) fn add(
+        &mut self,
+        object: u64,
+        slot: usize,
+        table: u64,
+        va: u64,
+        len: u64,
+        frames: Vec<PhysAddr>,
+    ) {
         self.live.push(Replica {
             object,
             slot,
             table,
             va,
             len,
+            frames,
             stale: true,
         });
-        held(slot).fetch_add(1, Ordering::Relaxed);
-        stale_flag(slot).store(true, Ordering::Relaxed);
+        count_copy(slot, true);
     }
 
     /// Drop the copy at `va` of `table`, its range kept as a spare; false
     /// when no copy is there (the mapping maps frames). On the Worker of
-    /// the copy's program, what it holds becomes the buffer's bytes first
-    /// (`frames`): a program's last writes before a close or an exit are
-    /// the buffer's, as on shared frames.
-    pub(super) fn release(&mut self, table: u64, va: u64, frames: &[PhysAddr]) -> bool {
+    /// the copy's program, what it holds becomes the buffer's bytes first:
+    /// a program's last writes before a close or an exit are the buffer's,
+    /// as on shared frames.
+    pub(super) fn release(&mut self, table: u64, va: u64) -> bool {
         let Some(index) = self
             .live
             .iter()
@@ -186,11 +219,9 @@ impl Copies {
             return false;
         };
         #[cfg(target_arch = "wasm32")]
-        sync::settle_closing(self, index, frames);
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = frames;
+        sync::settle_closing(self, index);
         let copy = self.live.swap_remove(index);
-        held(copy.slot).fetch_sub(1, Ordering::Relaxed);
+        count_copy(copy.slot, false);
         self.give_back(table, va, copy.len);
         true
     }

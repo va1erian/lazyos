@@ -21,6 +21,7 @@ Usage
     python tools/wasm/run.py --filter mem_       # only cases whose name contains mem_
     python tools/wasm/run.py --soak              # the long soaks too (LAZYOS_SMP_SOAK=1)
     python tools/wasm/run.py --no-build          # run the kernel built last
+    python tools/wasm/run.py --run-skipped       # run the listed cases too, name those that pass
     python tools/wasm/run.py --node <path>       # a node binary not on PATH
 """
 
@@ -47,8 +48,9 @@ RUNNER = ROOT / "tools" / "wasm" / "host" / "run.mjs"
 LOG = TARGET_DIR / "suite.log"
 #: The target features of a kernel whose Workers share one memory.
 WASM_RUSTFLAGS = "-C target-feature=+atomics,+bulk-memory,+mutable-globals"
-#: Where Windows hosts often keep node when it is not on PATH (nvm).
-NODE_FALLBACKS = [Path("C:/ProgramData/nvm/v24.15.0/node.exe")]
+#: Where nvm for Windows keeps its Node versions, `v<version>/node.exe`
+#: under it, when node is not on PATH.
+NVM_HOME = Path("C:/ProgramData/nvm")
 #: Node 22.4 is the oldest with every API the host uses
 #: (`process.getBuiltinModule`, `host/port.mjs`; the global `WebSocket`
 #: the browser driver talks to Chrome and Firefox with, `host/cdp.mjs`
@@ -59,6 +61,12 @@ RE_STOPPED = re.compile(r"^WASM:STOPPED:case=(-?\d+):(.*)$")
 RE_END = re.compile(r"^WASM:END:([^:]+):restarts=(\d+)$")
 RE_PANIC = re.compile(r"^LazyOS PANIC: (.*)$")
 RE_CASE = re.compile(r"^TEST:([^:]+):INFO:case=\d+$")
+RE_LISTED = re.compile(r"^TEST:([^:]+):INFO:listed=")
+RE_SUMMARY = re.compile(r"^TEST:SUMMARY:PASS=(\d+) FAIL=(\d+)$")
+#: The fewest passes a whole run may have: a run that skips or loses
+#: cases wholesale (a broken skip list, a filter left in the build) fails
+#: rather than passing small. Raise it as cases come to run here.
+MIN_PASS = 850
 
 
 def find_node(given: str | None) -> str:
@@ -68,10 +76,26 @@ def find_node(given: str | None) -> str:
     found = shutil.which("node")
     if found:
         return found
-    for path in NODE_FALLBACKS:
+    for path in node_fallbacks():
         if path.is_file():
             return str(path)
     sys.exit("node not found: install Node 22 or newer, or pass --node")
+
+
+def node_fallbacks(nvm: Path = NVM_HOME) -> list[Path]:
+    """nvm for Windows' current Node (`NVM_SYMLINK`), then every version it
+    installed, newest first."""
+    found = []
+    link = os.environ.get("NVM_SYMLINK")
+    if link:
+        found.append(Path(link) / "node.exe")
+
+    def version(path: Path) -> tuple[int, ...]:
+        digits = path.parent.name.lstrip("v").split(".")
+        return tuple(int(part) if part.isdigit() else -1 for part in digits)
+
+    found += sorted(nvm.glob("v*/node.exe"), key=version, reverse=True)
+    return found
 
 
 def check_node(node: str) -> None:
@@ -82,10 +106,14 @@ def check_node(node: str) -> None:
         sys.exit(f"{node} is Node {'.'.join(map(str, have))}; the host needs {oldest} or newer")
 
 
-def build(filter_: str | None, soak: bool) -> None:
+def build(filter_: str | None, soak: bool, run_skipped: bool = False) -> None:
     """The test kernel for wasm32, in a target dir of its own."""
     env = dict(os.environ)
     env["LAZYOS_TESTS"] = "1"
+    if run_skipped:
+        env["LAZYOS_WASM_RUN_SKIPPED"] = "1"
+    else:
+        env.pop("LAZYOS_WASM_RUN_SKIPPED", None)
     if soak:
         env["LAZYOS_SMP_SOAK"] = "1"
     else:
@@ -168,6 +196,7 @@ def judge(text: str, filtered: bool) -> tuple[list[dict], list[str]]:
     missing = missing_cases(text, tests)
     if missing:
         problems.append(f"cases announced with no result: {', '.join(missing)}")
+    problems += summary_problems(lines, ends, tests, filtered)
     if not filtered:
         # The `trusted` lines are the x86-64 run's to check (some name
         # x86-64-only cases); every other line must name a case run here.
@@ -176,10 +205,35 @@ def judge(text: str, filtered: bool) -> tuple[list[dict], list[str]]:
         stale = sorted(listed - seen)
         if stale:
             problems.append(f"wasm_skip.txt names cases that do not exist: {', '.join(stale)}")
-    passed_but_listed = [t["name"] for t in tests if t["status"] == "pass" and t["name"] in wasm_skips()]
-    if passed_but_listed:
-        problems.append(f"skipped cases ran and passed: {', '.join(passed_but_listed)}")
     return tests, problems
+
+
+def summary_problems(lines: list[str], ends: list, tests: list[dict], filtered: bool) -> list[str]:
+    """The kernel's own count against the parsed one, when one kernel ran
+    the whole suite (no restarts: a restarted kernel counts only its
+    part), and the pass floor of a whole run."""
+    problems = []
+    counts = Counter(test["status"] for test in tests)
+    summaries = [m for line in lines if (m := RE_SUMMARY.match(line))]
+    if ends and ends[-1].group(2) == "0" and summaries:
+        said = (int(summaries[-1].group(1)), int(summaries[-1].group(2)))
+        if said != (counts["pass"], counts["fail"]):
+            problems.append(f"the kernel counted PASS={said[0]} FAIL={said[1]}, "
+                            f"the log shows PASS={counts['pass']} FAIL={counts['fail']}")
+    if not filtered and counts["pass"] < MIN_PASS:
+        problems.append(f"only {counts['pass']} cases passed, fewer than the floor of {MIN_PASS}")
+    return problems
+
+
+def listed_outcomes(text: str, tests: list[dict]) -> dict[str, list[str]]:
+    """A `--run-skipped` run: the listed cases (announced `INFO:listed=`)
+    by what they did, `pass` or `fail`."""
+    listed = {m.group(1) for line in text.splitlines() if (m := RE_LISTED.match(line.strip()))}
+    outcomes: dict[str, list[str]] = {"pass": [], "fail": []}
+    for test in tests:
+        if test["name"] in listed and test["status"] in outcomes:
+            outcomes[test["status"]].append(test["name"])
+    return {status: sorted(names) for status, names in outcomes.items()}
 
 
 def report(tests: list[dict], problems: list[str]) -> int:
@@ -209,6 +263,11 @@ def main() -> int:
         help="build with LAZYOS_SMP_SOAK=1: the suite's long soaks, as tools/test/run.py --soak",
     )
     parser.add_argument(
+        "--run-skipped", action="store_true",
+        help="build with LAZYOS_WASM_RUN_SKIPPED=1: run the cases wasm_skip.txt lists too, and "
+        "name those that pass (their line can go) and those that fail (it stays); exits 0",
+    )
+    parser.add_argument(
         "--stall-seconds", type=int,
         help="a case silent this long is stopped and failed (default: 300, 900 with --soak, "
         "whose soaks print only when they end; a soak of timed waits takes minutes here, "
@@ -218,12 +277,24 @@ def main() -> int:
     node = find_node(args.node)
     check_node(node)
     if not args.no_build:
-        build(args.filter, args.soak)
+        build(args.filter, args.soak, args.run_skipped)
     elif not KERNEL.is_file():
         sys.exit(f"--no-build given but {KERNEL} does not exist")
     text = run(node, args.stall_seconds or (900 if args.soak else 300))
     tests, problems = judge(text, filtered=args.filter is not None or args.no_build)
+    if args.run_skipped:
+        return report_listed(listed_outcomes(text, tests))
     return report(tests, problems)
+
+
+def report_listed(outcomes: dict[str, list[str]]) -> int:
+    """What the listed cases did: a passing one's line may go (after a
+    look at why it was listed), a failing one's stays."""
+    for name in outcomes["pass"]:
+        print(f"LISTED PASS {name}")
+    print(f"\nWASM --run-skipped: {len(outcomes['pass'])} listed cases pass, "
+          f"{len(outcomes['fail'])} fail\nlog: {LOG}")
+    return 0
 
 
 if __name__ == "__main__":

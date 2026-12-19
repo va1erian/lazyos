@@ -3,7 +3,7 @@
 /// The TSC.
 #[inline]
 pub(super) fn cycles() -> Option<u64> {
-    // Safety: `rdtsc` is unprivileged and has no memory side effects.
+    // SAFETY: `rdtsc` is unprivileged and has no memory side effects.
     Some(unsafe { core::arch::x86_64::_rdtsc() })
 }
 
@@ -28,7 +28,7 @@ pub fn rdrand_words() -> Option<[u64; 16]> {
     let mut successes = 0usize;
     for word in words.iter_mut() {
         let mut value = 0u64;
-        // Safety: guarded by the CPUID check above; `rdrand` is a machine
+        // SAFETY: guarded by the CPUID check above; `rdrand` is a machine
         // instruction with no memory operands, and a failure leaves
         // `value` untouched and is retried by the caller path.
         let ok = unsafe { core::arch::x86_64::_rdrand64_step(&mut value) };

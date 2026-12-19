@@ -368,6 +368,21 @@ pub fn max_native_us(nr: u64) -> u64 {
     to_us(slot_of(NATIVE | nr).load(Ordering::Relaxed))
 }
 
+/// Worst span of WASI function `nr` (the last slot for one past it), for
+/// the suite.
+#[cfg(all(lazyos_tests, target_arch = "wasm32"))]
+pub fn max_wasi_us(nr: u64) -> u64 {
+    to_us(slot_of(WASI | nr).load(Ordering::Relaxed))
+}
+
+/// Worst span of Linux syscall `nr` (the last slot for one past them),
+/// read from the Linux table whatever bits `nr` has, for the suite.
+#[cfg(all(lazyos_tests, target_arch = "wasm32"))]
+pub fn max_linux_us(nr: u64) -> u64 {
+    let slot = usize::try_from(nr).map_or(LINUX_SLOTS - 1, |nr| nr.min(LINUX_SLOTS - 1));
+    to_us(MAX_LINUX[slot].load(Ordering::Relaxed))
+}
+
 /// Spans that reached [`REPORT_US`] since boot (or [`reset`]).
 #[cfg_attr(not(lazyos_tests), allow(dead_code))]
 pub fn over_bound() -> u64 {

@@ -32,9 +32,9 @@ use wasmprog::Program;
 const PROGRAM_FRAME: PhysAddr = PhysAddr::new(super::super::layout::MEMORY_BYTES);
 
 /// Make `space`, fresh and empty, the memory of the program `module` runs
-/// (the loader found it to be `program`), whose first `charged` bytes (its
-/// initial pages) the loader charged; false when it is not a live, empty
-/// space.
+/// (the loader found it to be `program`), for whose first `charged` bytes
+/// (its maximum) the loader charged its uid; false when it is not a live,
+/// empty space.
 pub fn attach(space: AddressSpace, module: Arc<Vec<u8>>, program: Program, charged: u64) -> bool {
     SPACES.lock().set_module(space, module, program, charged)
 }
@@ -48,6 +48,16 @@ pub fn kind(space: AddressSpace) -> Option<wasmprog::Kind> {
 #[cfg(lazyos_tests)]
 pub fn module(space: AddressSpace) -> Option<Arc<Vec<u8>>> {
     SPACES.lock().module(space).cloned()
+}
+
+/// The pages `space`'s program memory may grow to, as the loader capped
+/// them, for the suite.
+#[cfg(lazyos_tests)]
+pub fn max_pages(space: AddressSpace) -> Option<u32> {
+    SPACES
+        .lock()
+        .program(space)
+        .map(|program| program.max_pages)
 }
 
 /// The module to run on `space`, and what the loader found it to be, for
@@ -146,12 +156,15 @@ pub(super) fn copy_out(dst: UserAddr, src: &[u8]) {
 }
 
 /// Charge the uid of the task running now for the memory the program on
-/// this Worker grew by itself (`memory.grow`, which no syscall sees) since
-/// it was last charged: called at every gate entry and when the program
-/// ends. False when the quota refuses: the program must end, and the
-/// growth is charged past the limit all the same (the memory stays in the
-/// host until the task is reaped, which refunds it), so a uid that leaves
-/// such programs unreaped is refused its next charge.
+/// this Worker grew by itself (`memory.grow`, which no syscall sees) past
+/// what it was charged: called at every gate entry and when the program
+/// ends. The loader charged its whole maximum (`image::load_module`), so
+/// this charges nothing unless a program's memory were let past it; kept
+/// as the check that it was not. False when the quota refuses: the
+/// program must end, and the growth is charged past the limit all the
+/// same (the memory stays in the host until the task is reaped, which
+/// refunds it), so a uid that leaves such programs unreaped is refused its
+/// next charge.
 pub fn settle(space: AddressSpace) -> bool {
     // One lock on the path every syscall takes: `None` for a space that
     // is not a program's.
@@ -189,12 +202,14 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
         return false;
     }
     // A program's memory never shrinks, so what it is charged is its
-    // high-water mark: the bytes it grows by, in whole 64 KiB pages,
-    // charged before the host grows it (`sbrk` charges nothing here,
-    // `charges_growth`). Settled just above, so it is charged for `have`.
+    // high-water mark, its maximum from the start (`image::load_module`):
+    // only bytes past what it was charged are charged, before the host
+    // grows it (`sbrk` charges nothing here, `charges_growth`). Settled
+    // just above, so it is charged for `have` at least.
     let have = host::user_bytes();
+    let charged = SPACES.lock().charged(space).unwrap_or(have).max(have);
     let want = end.checked_next_multiple_of(WASM_PAGE).unwrap_or(u64::MAX);
-    let delta = want.saturating_sub(have);
+    let delta = want.saturating_sub(charged);
     let slot = crate::task::current();
     if delta > 0
         && crate::quota::charge_for_slot(slot, crate::quota::Resource::UserMemory, delta).is_err()
@@ -210,7 +225,7 @@ pub fn grow(space: AddressSpace, end: u64) -> bool {
         }
         return false;
     }
-    SPACES.lock().set_charged(space, have + delta);
+    SPACES.lock().set_charged(space, charged + delta);
     true
 }
 
