@@ -3003,7 +3003,8 @@ this section is the as-built part.
   process of the browser the harness started (its tree, and whatever names
   its profile), with private resident and committed bytes. It reads
   Windows' raw performance counters (and checks every process of the tree
-  was counted), or `/proc/<pid>/smaps_rollup` on Linux. Chrome's
+  was counted, leaving out a "child" older than its parent, since Windows
+  reuses a dead parent's id), or `/proc/<pid>/smaps_rollup` on Linux. Chrome's
   `performance.measureUserAgentSpecificMemory()` was tried and dropped: a
   headless Chrome did not answer it within 60 s (it waits for a garbage
   collection).
@@ -3023,13 +3024,13 @@ an Intel Core Ultra 7 270K Plus; ranges over the runs; a drag of 750 moves
 
 | What | Chrome 159 | Firefox 163 |
 |---|---|---|
-| The bundle, compressed (kernel stripped, volume, page) | 10,305,789 B brotli, 12,685,190 B gzip | (the same) |
+| The bundle, compressed (kernel stripped, volume, page) | 10,305,995 B brotli, 12,685,426 B gzip | (the same) |
 | Page opened to the login screen | 1,053 to 1,140 ms | 1,114 to 1,267 ms |
 | Log in clicked to the desktop | 163 to 168 ms | 155 to 169 ms |
 | Menu row to `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 124 to 140, 182 to 206, 228 to 242, 429 to 446, 351 to 410 ms | 115 to 130, 158 to 183, 204 to 220, 397 to 428, 350 to 396 ms |
 | Drag: compositor repaints per 5 s at 62.5 moves a second | 306 to 312 (compose 1.77 to 1.84 ms, present 0.61 to 0.74 ms each) | 307 to 314 (1.63 to 1.68 ms, 0.66 to 0.79 ms) |
 | Drag: input to the next canvas draw, p50 / p95 / max | 9.1 to 9.6 / 10.2 to 10.4 / 12.3 to 21.2 ms | 6.2 to 6.7 / 9.3 to 10.3 / 13.2 to 34.2 ms |
-| Browser memory, private resident: login screen, desktop, five apps | 572 to 590, 628 to 674, 858 to 926 MiB | 952 to 1,010, 844 to 860, 1,294 to 1,331 MiB |
+| Browser memory, private resident: login screen, desktop, five apps | 572 to 590, 627 to 674, 858 to 926 MiB | 952 to 1,010, 844 to 860, 1,294 to 1,331 MiB |
 | Browser memory, committed, five apps | 2,007 to 2,080 MiB | 2,576 to 2,612 MiB |
 | The page's Workers with five apps | 24 (79 threads started) | 24 |
 
@@ -3057,7 +3058,7 @@ Left:
    service worker for Pages, and `pages.yml` (the decision's next steps in
    the WA5 page). Nothing on the live site changed.
 3. Frame pacing in a visible tab: headless browsers draw the canvas
-   unpaced (73 to 123 draws a second here), so the page's frame times do
+   unpaced (72 to 123 draws a second here), so the page's frame times do
    not say what a display shows. Safari is still untested.
 4. A login race in LazyShell: it sets the taskbar geometry of the login
    window `xuid` has just reaped and reports the `ENOENT` as
