@@ -96,7 +96,9 @@ fn revision() -> Option<String> {
 
 /// The build's image id: the ` image <id>` the kernel appends to
 /// `/proc/version` when `lazyos.cfg` named one (`kernel/src/boot_image.rs`).
-#[cfg(target_os = "linux")]
+/// A WASI build reads it the same way, through the preopen its package's
+/// files rules give it (none: no id).
+#[cfg(lazyos_os)]
 fn image() -> Option<String> {
     let text = std::fs::read_to_string("/proc/version").ok()?;
     xui_settings::system::image_from_proc_version(&text)
@@ -129,18 +131,34 @@ fn uname_fields() -> Option<[String; 4]> {
 }
 
 /// Host builds (tests) have no LazyOS kernel to ask.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(lazyos_os))]
 fn uname() -> Option<String> {
     None
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(lazyos_os))]
 fn revision() -> Option<String> {
     None
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(lazyos_os))]
 fn image() -> Option<String> {
+    None
+}
+
+/// WASI has no `uname`: the version is `/proc/version`'s `LazyOS version
+/// <release> (<machine>)` head, read through the preopen its package's files
+/// rules give it, as `uname` reports it (`LazyOS <release> (<machine>)`).
+#[cfg(target_os = "wasi")]
+fn uname() -> Option<String> {
+    let text = std::fs::read_to_string("/proc/version").ok()?;
+    xui_settings::system::version_from_proc_version(&text)
+}
+
+/// The source revision is `uname`'s version field alone; `/proc/version`
+/// does not carry it.
+#[cfg(target_os = "wasi")]
+fn revision() -> Option<String> {
     None
 }
 

@@ -8,14 +8,22 @@ const UTS_FIELD: usize = 65;
 
 /// True on LazyOS. A Linux-ABI (musl) program asks the kernel's name through
 /// the Linux `uname` syscall, valid on both kernels; a native program
-/// (`target_os = "none"`) is on LazyOS by construction; anything else (a
-/// Windows or macOS host build) never is.
+/// (`target_os = "none"`) is on LazyOS by construction, and so is a WASI
+/// program for wasm32 (stage WA4b2 of docs/arch-abstraction-plan.md): it
+/// links the native gate as its `lazyos.syscall` import, which only the
+/// LazyOS kernel binds, so another WASI runtime refuses to instantiate it
+/// rather than run it here. Anything else (a Windows or macOS host build)
+/// never is.
 pub fn on_lazyos() -> bool {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     return sysname_is(b"LazyOS");
-    #[cfg(target_os = "none")]
+    #[cfg(any(target_os = "none", all(target_os = "wasi", target_arch = "wasm32")))]
     return true;
-    #[cfg(not(any(all(target_os = "linux", target_arch = "x86_64"), target_os = "none")))]
+    #[cfg(not(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        target_os = "none",
+        all(target_os = "wasi", target_arch = "wasm32")
+    )))]
     return false;
 }
 

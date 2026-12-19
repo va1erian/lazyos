@@ -10,7 +10,10 @@ pointer the page sent reached `inputd` at the pixel the page named, with
 the button press and release; the keys typed reached it as text; the
 canvas equals the kernel's framebuffer pixel for pixel; the screenshots
 show a desktop (`pngstats`) and the click changed the window clicked; and
-nothing panicked, trapped or was dropped.
+nothing panicked, trapped or was dropped. Since WA4b2 the first xui app,
+the Calculator (a WASI program `init` starts as `user`), comes up through
+the compositor too: its keypad is clicked to `7 + 2 =`, it reports the
+result, and its display changed.
 """
 
 from __future__ import annotations
@@ -24,12 +27,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from judge import STOPS  # noqa: E402
 
 # The script the harness runs, and what the judge expects of it: the
-# compositor and both demo windows up, a move to `POINT`, a click there (on
-# the second demo window), and `TYPED` typed into it.
+# compositor, both demo windows and the Calculator up, a move to `POINT`, a
+# click there (on the second demo window), `TYPED` typed into it, then the
+# Calculator's keys `CALC_KEYS` clicked.
 POINT = (600, 200)
 TYPED = "ab"
+# The Calculator's window opens third, cascaded below the first demo
+# window: its keys' centres on the screen, and the sum they make.
+CALC_KEYS = {"7": (185, 343), "+": (366, 441), "2": (245, 441), "=": (366, 490)}
+CALC_RESULT = "CALC:RESULT:9"
+# Its display (screen pixels): the sum replaces the 0 there.
+CALC_DISPLAY = (160, 180, 392, 260)
+CALC_CHANGE = 0.005
 SCRIPT = [
     {"wait_for": "XDEMO:UP:PASS", "seconds": 240},
+    # The app's start: the driver marks when init's spawn line and the
+    # app's first frame were seen (`summary`).
+    {"wait_for": "INIT:WASI:APP:PASS", "seconds": 240},
+    {"wait_for": "CALC:UP:PASS", "seconds": 240},
     {"wait_for": "XUID:POINTER:INPUTD", "seconds": 120},
     {"compare": "desktop"},
     {"shot": "desktop.png"},
@@ -42,8 +57,14 @@ SCRIPT = [
     {"wait": 500},
     {"compare": "input"},
     {"shot": "input.png"},
+    *({"click": list(at)} for at in CALC_KEYS.values()),
+    {"wait_for": CALC_RESULT, "seconds": 30},
+    {"wait": 500},
+    {"compare": "app"},
+    {"shot": "app.png"},
 ]
-SHOTS = ("desktop.png", "input.png")
+SHOTS = ("desktop.png", "input.png", "app.png")
+COMPARES = ("desktop", "input", "app")
 
 # The second demo window's checkerboard (screen pixels, below its status
 # band): the click moves its palette on a step, so most of it changes.
@@ -65,6 +86,7 @@ RE_FATAL = [
     re.compile(r"WASM:BROWSER:(FAIL|TIMEOUT)"),
 ]
 RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
+RE_MEMORY = re.compile(r"CALC:WASM:MEM pages=(\d+) bytes=(\d+)")
 
 PRESSED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1"
 RELEASED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0"
@@ -75,7 +97,12 @@ REQUIRED = [
     "XUID:POINTER:INPUTD",
     RELEASED,
     PRESSED,
-] + [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED] + ["WASM:BROWSER:END:ok"]
+] + [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED] + [
+    "INIT:WASI:APP:PASS",
+    "CALC:UP:PASS",
+    CALC_RESULT,
+    "WASM:BROWSER:END:ok",
+]
 
 
 def has(line: str, wanted: str) -> bool:
@@ -112,7 +139,7 @@ def judge_log(text: str) -> list[str]:
         found = RE_COMPARE.match(line)
         if found:
             compared[found.group(1)] = int(found.group(2))
-    for name in ("desktop", "input"):
+    for name in COMPARES:
         if name not in compared:
             problems.append(f"no comparison of the canvas: {name}")
         elif compared[name] != 0:
@@ -163,16 +190,32 @@ def changed(before: tuple, after: tuple, box: tuple) -> float:
     return differ / total if total else 0.0
 
 
-def judge_pixels(before: tuple, after: tuple) -> list[str]:
-    """Problems in the two screenshots (decoded): a size that is not the
-    screen's, or a click that left the window it landed on as it was."""
-    for image in (before, after):
+def judge_pixels(before: tuple, after: tuple, app: tuple) -> list[str]:
+    """Problems in the three screenshots (decoded): a size that is not the
+    screen's, a click that left the window it landed on as it was, or a sum
+    the Calculator's display did not show."""
+    for image in (before, after, app):
         if image[:2] != (WIDTH, HEIGHT):
             return [f"a screenshot is {image[0]}x{image[1]}, not {WIDTH}x{HEIGHT}"]
+    problems = []
     share = changed(before, after, CLICKED)
     if share < CLICKED_CHANGE:
-        return [f"the click changed {share:.0%} of the clicked window, under {CLICKED_CHANGE:.0%}"]
-    return []
+        problems.append(f"the click changed {share:.0%} of the clicked window,"
+                        f" under {CLICKED_CHANGE:.0%}")
+    shown = changed(after, app, CALC_DISPLAY)
+    if shown < CALC_CHANGE:
+        problems.append(f"the Calculator's keys changed {shown:.1%} of its display,"
+                        f" under {CALC_CHANGE:.1%}")
+    return problems
+
+
+def app_memory(text: str) -> str:
+    """The Calculator's memory at its first frame, as it reported it."""
+    for line in text.splitlines():
+        found = RE_MEMORY.search(line)
+        if found:
+            return f"{int(found.group(2)) / (1 << 20):.1f} MiB ({found.group(1)} pages)"
+    return "n/a"
 
 
 def summary(report: dict) -> dict:
@@ -187,8 +230,11 @@ def summary(report: dict) -> dict:
         ordered = sorted(samples)
         return f"median {ordered[len(ordered) // 2]:.2f} max {ordered[-1]:.2f} (n={len(ordered)})"
 
+    marks = report.get("marks") or {}
+    spawned, up = marks.get("INIT:WASI:APP:PASS"), marks.get("CALC:UP:PASS")
     return {
         "browser": report.get("browser", "unknown"),
+        "app_spawn_to_up_ms": up - spawned if spawned is not None and up is not None else "n/a",
         "frames": screen.get("frames", 0),
         "rows": screen.get("rows", 0),
         "draw_ms": spread(screen.get("drawMs", [])),

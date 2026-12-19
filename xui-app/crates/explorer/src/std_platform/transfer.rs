@@ -105,6 +105,8 @@ fn same_volume(source: &Path, dir: &Path) -> bool {
     }
 }
 
+/// Elsewhere, and in a WASI build (whose `dev` is behind the unstable
+/// `wasi_ext`), every drop is taken as a copy unless Shift asks for a move.
 #[cfg(not(unix))]
 fn same_volume(_source: &Path, _dir: &Path) -> bool {
     false
@@ -143,13 +145,15 @@ fn move_one(source: &Path, dir: &Path, dir_real: &Path) -> io::Result<()> {
 }
 
 /// Most names tried before a move gives up reserving one.
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "wasi"))]
 const RESERVE_TRIES: usize = 64;
 
 /// Claim a free name for a moved item at `wanted` (or `name (2)`, ...): an
 /// empty folder for a folder, an empty file otherwise, created exclusively,
-/// so nothing else can take the name before the rename replaces it.
-#[cfg(unix)]
+/// so nothing else can take the name before the rename replaces it. A WASI
+/// build on LazyOS renames as the PC does (the kernel's `path_rename` is
+/// Linux's `rename`), so it takes this path too.
+#[cfg(any(unix, target_os = "wasi"))]
 fn reserve(wanted: &Path, dir: bool) -> io::Result<PathBuf> {
     for _ in 0..RESERVE_TRIES {
         let candidate = unique(wanted);
@@ -176,8 +180,8 @@ fn reserve(wanted: &Path, dir: bool) -> io::Result<PathBuf> {
 }
 
 /// Elsewhere (the host tests on Windows) a rename cannot replace a folder,
-/// so the name is only checked; LazyOS takes the `unix` path above.
-#[cfg(not(unix))]
+/// so the name is only checked; LazyOS takes the path above.
+#[cfg(not(any(unix, target_os = "wasi")))]
 fn reserve(wanted: &Path, _dir: bool) -> io::Result<PathBuf> {
     Ok(unique(wanted))
 }

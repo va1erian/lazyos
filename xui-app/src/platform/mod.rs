@@ -27,5 +27,5 @@ pub mod topics;
 pub mod urilist;
 // Raw fds (`std::os::fd`): LazyOS-only, so the host build of `lazyrad-os`'s
 // `lzpack` packager (tools/lazyrad/package.py) still compiles on Windows.
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "wasi"))]
 pub mod webd;

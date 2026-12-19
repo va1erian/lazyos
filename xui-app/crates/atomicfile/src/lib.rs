@@ -50,7 +50,7 @@ fn write_with(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     };
     let (temp, mut file) = create_temp(path)?;
     let result = permissions
-        .map_or(Ok(()), |permissions| file.set_permissions(permissions))
+        .map_or(Ok(()), |permissions| keep_permissions(&file, permissions))
         .and_then(|()| file.write_all(bytes))
         .and_then(|()| file.flush())
         .and_then(|()| if durable { file.sync_all() } else { Ok(()) });
@@ -64,6 +64,18 @@ fn write_with(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
         sync_dir(path);
     }
     Ok(())
+}
+
+/// Gives the replacement the old file's permissions. WASI cannot set them
+/// (std answers `Unsupported`): there the replacement keeps the mode LazyOS
+/// creates a WASI program's files with, 0600, rather than failing the save.
+fn keep_permissions(file: &fs::File, permissions: fs::Permissions) -> io::Result<()> {
+    match file.set_permissions(permissions) {
+        Err(error) if cfg!(target_os = "wasi") && error.kind() == io::ErrorKind::Unsupported => {
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// A fresh temp file beside `target`. The name is only a guess at a free one:
@@ -81,6 +93,7 @@ fn create_temp(target: &Path) -> io::Result<(PathBuf, fs::File)> {
         let temp = target.with_file_name(name);
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
+        // WASI has no modes: LazyOS creates a WASI program's files 0600.
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         match options.open(&temp) {
@@ -95,7 +108,7 @@ fn create_temp(target: &Path) -> io::Result<(PathBuf, fs::File)> {
 /// Syncs `path`'s directory so the rename survives a power cut. Best effort:
 /// a directory cannot be opened for this everywhere.
 fn sync_dir(path: &Path) {
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "wasi"))]
     {
         let dir = path
             .parent()
@@ -105,7 +118,7 @@ fn sync_dir(path: &Path) {
             let _ = dir.sync_all();
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, target_os = "wasi")))]
     let _ = path;
 }
 

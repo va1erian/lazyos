@@ -25,6 +25,7 @@ Usage
 -----
     python tools/wasm/programs.py                 # build every program + check
     python tools/wasm/programs.py --no-build      # check the modules built last
+    python tools/wasm/programs.py --apps          # the page's xui app too (apps.py)
     python tools/wasm/programs.py --node <path>   # a node binary not on PATH
 """
 
@@ -42,6 +43,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "wasm"))
 
+import apps  # noqa: E402
 import lazyos_target  # noqa: E402
 from run import check_node, find_node  # noqa: E402
 
@@ -82,7 +84,9 @@ for (const path of process.argv.slice(1)) {
 """
 
 
-def build() -> None:
+def build(with_apps: bool = False) -> None:
+    """The native programs and the WASI fixtures; the page's xui app too
+    when `with_apps` (`apps.py`, stage WA4b2)."""
     env = dict(os.environ)
     env.setdefault("CARGO_BUILD_JOBS", "6")
     command = [
@@ -92,6 +96,8 @@ def build() -> None:
     print("building:", " ".join(command), flush=True)
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     build_fixtures(env)
+    if with_apps:
+        apps.build(env, STD_TARGET, OUT)
 
 
 def build_fixtures(env: dict[str, str]) -> None:
@@ -167,11 +173,14 @@ def memory_problems(name: str, path: Path) -> list[str]:
     return []
 
 
-def problems_of(module: dict) -> list[str]:
-    """What is wrong with one module's imports and exports."""
+def problems_of(module: dict, wasi: bool | None = None) -> list[str]:
+    """What is wrong with one module's imports and exports; a WASI program's
+    by the WASI rules (by default the fixtures' and the page's app's)."""
     name = Path(module["path"]).stem
     found = []
-    if name in STD_PROGRAMS:
+    if wasi is None:
+        wasi = name in STD_PROGRAMS or name in apps.names()
+    if wasi:
         imports = module["imports"]
         if WASI_MEMORY not in imports:
             found.append(f"{name}: a WASI program that does not import env.memory")
@@ -188,18 +197,28 @@ def problems_of(module: dict) -> list[str]:
     return found
 
 
-def check(node: str) -> int:
+def listed(node: str, paths: list[Path]) -> list[dict]:
+    """Each module's imports and exports, as Node lists them."""
+    if not paths:
+        return []
+    out = subprocess.run(
+        [node, "-e", LISTER, *map(str, paths)], capture_output=True, text=True, check=True,
+    )
+    return [json.loads(line) for line in out.stdout.splitlines()]
+
+
+def wasi_problems(node: str, paths: list[Path]) -> list[str]:
+    """What is wrong with `paths`, every one a WASI program."""
+    return [problem for module in listed(node, paths) for problem in problems_of(module, True)]
+
+
+def check(node: str, with_apps: bool = False) -> int:
     modules = sorted(OUT.glob("*.wasm"))
     names = {path.stem for path in modules}
-    wanted = SERVICES + STD_PROGRAMS
+    wanted = SERVICES + STD_PROGRAMS + (apps.names() if with_apps else ())
     problems = [f"{program}: not built" for program in wanted if program not in names]
-    if modules:
-        listed = subprocess.run(
-            [node, "-e", LISTER, *map(str, modules)],
-            capture_output=True, text=True, check=True,
-        )
-        for line in listed.stdout.splitlines():
-            problems.extend(problems_of(json.loads(line)))
+    for module in listed(node, modules):
+        problems.extend(problems_of(module))
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     print(f"WASM programs: {len(modules)} modules for {TARGET} in {OUT}, {len(problems)} problems")
@@ -212,12 +231,14 @@ def main() -> int:
     )
     parser.add_argument("--node", help="the node binary (default: PATH, then known places)")
     parser.add_argument("--no-build", action="store_true", help="check the modules built last")
+    parser.add_argument("--apps", action="store_true",
+                        help="build and check the page's xui app too (tools/wasm/apps.py)")
     args = parser.parse_args()
     node = find_node(args.node)
     check_node(node)
     if not args.no_build:
-        build()
-    return check(node)
+        build(args.apps)
+    return check(node, args.apps)
 
 
 if __name__ == "__main__":

@@ -152,6 +152,7 @@ def judge(run: Run) -> list[str]:
     problems += browser_judge.judge_pixels(*(pngstats.decode_png(shot) for shot in shots))
     for key, value in browser_judge.summary(report).items():
         print(f"  {key}: {value}")
+    print(f"  app_memory: {browser_judge.app_memory(run.log.read_text(encoding='utf-8', errors='replace'))}")
     return problems
 
 
@@ -176,8 +177,8 @@ def main() -> int:
     check_node(node)
     if not args.no_build:
         build_kernel()
-        programs.build()
-        if programs.check(node):
+        programs.build(with_apps=True)
+        if programs.check(node, with_apps=True):
             return 1
         build_volume()
     for path in (KERNEL, VOLUME):

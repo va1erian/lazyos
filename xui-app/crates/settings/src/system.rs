@@ -103,6 +103,20 @@ pub trait System {
 /// per thread); the same shape as [`crate::store::Detached`].
 pub type Detached = std::sync::Arc<dyn Fn() -> Box<dyn System> + Send + Sync>;
 
+/// `uname`'s `LazyOS <release> (<machine>)` from the head of `/proc/version`
+/// (`LazyOS version <release> (<machine>) ...`,
+/// `kernel/src/process/linux/procinfo.rs`): what a WASI build, which has no
+/// `uname`, shows (stage WA4b2).
+pub fn version_from_proc_version(text: &str) -> Option<String> {
+    let rest = text.strip_prefix("LazyOS version ")?;
+    let (release, rest) = rest.split_once(' ')?;
+    let machine = rest.strip_prefix('(')?.split_once(')')?.0;
+    let plain = |field: &str| {
+        !field.is_empty() && field.len() <= 64 && field.bytes().all(|b| b.is_ascii_graphic())
+    };
+    (plain(release) && plain(machine)).then(|| format!("LazyOS {release} ({machine})"))
+}
+
 /// The image id the kernel appends to `/proc/version` (` image <id>`,
 /// `kernel/src/process/linux/procinfo.rs`), when it names one: 1 to 64 of
 /// `[0-9A-Za-z._-]`, the kernel's own rule for the id.

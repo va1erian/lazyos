@@ -72,15 +72,19 @@ pub fn path_of(line: &str) -> Option<PathBuf> {
     path_from_bytes(out)
 }
 
-/// A decoded path's bytes as a path: any bytes on Unix (LazyOS), UTF-8
-/// elsewhere (the host tools that link this crate, such as the packager).
-#[cfg(unix)]
+/// A decoded path's bytes as a path: any bytes on Unix (LazyOS) and WASI,
+/// whose paths are bytes too, UTF-8 elsewhere (the host tools that link this
+/// crate, such as the packager).
+#[cfg(any(unix, target_os = "wasi"))]
 fn path_from_bytes(bytes: Vec<u8>) -> Option<PathBuf> {
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStringExt;
+    #[cfg(target_os = "wasi")]
+    use std::os::wasi::ffi::OsStringExt;
     Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "wasi")))]
 fn path_from_bytes(bytes: Vec<u8>) -> Option<PathBuf> {
     String::from_utf8(bytes).ok().map(PathBuf::from)
 }

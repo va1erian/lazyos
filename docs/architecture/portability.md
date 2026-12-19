@@ -2525,10 +2525,9 @@ gained (`grows_itself`, `append_private`) answer false and `None` there.
 
 Left:
 
-1. **WA4b2**: the 26 `unix`/`linux`-gated files ported to the native
-   wait-set and present calls, `xui-app` and `lrplay` built for
-   `wasm32-wasip1-threads`, the first app reporting `UP` in the page
-   through the compositor.
+1. **WA4b2** (done, "What WA4b2 changed"): the gated files ported,
+   `xui-app` and `lrplay` built for `wasm32-wasip1-threads`, the first app
+   reporting `UP` in the page through the compositor.
 2. **Threads of a program never run at once**, and a program that holds
    buffer copies (every app: its surfaces) is never taken by the deadline
    timer at its deadline, so one compute-bound thread holds the only CPU
@@ -2637,6 +2636,104 @@ rule holds for each:
   review's) under its memory, not its task.
 
 The wasm suite merged: 877 pass, 0 fail, 1047 skipped.
+
+## What WA4b2 changed
+
+WA4b2 is the second half of WA4b: the LazyOS code of the apps compiled in
+for WASI, every app built for `wasm32-wasip1-threads`, and the first app
+up in the page. The choices are in
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), 5.3; this is
+what the code does.
+
+- **A WASI program is on LazyOS.** `lazyos_sys::detect::on_lazyos` answers
+  true for `wasm32` WASI: such a program imports `lazyos.syscall`, which
+  only the LazyOS kernel binds, so another runtime refuses to instantiate
+  it rather than run it. That is the seam the apps and LazyRAD needed:
+  `rhai-lazy`'s Messenger `gate` and event-ring streams build for `wasm32`
+  beside `x86_64`, `lazyos-sys`'s `Pollable` for WASI (its `std` has
+  `std::os::fd`), and `xui-app`'s backend parks on the kernel's doorbells
+  and notifications through `lazyos-sys` unchanged. No new interface, no
+  MIDL change, no syscall.
+- **One cfg for the apps' kernel code.** `xui-app/build.rs` sets
+  `cfg(lazyos_os)` for the Linux triple and for WASI; the backend's call
+  lane and wake-up, `notify`'s `Watch` (an endpoint descriptor and
+  `poll`, which wasi-libc serves through `poll_oneoff`) and Settings'
+  version and image id use it. Code over descriptors (`platform::webd`,
+  `lightview`, `urilist`'s byte paths, `atomicfile`'s directory sync, the
+  explorer's name reservation before a move) is `any(unix, target_os =
+  "wasi")`. Settings reads its version from `/proc/version`
+  (`xui_settings::system::version_from_proc_version`), WASI having no
+  `uname`; that needs a preopen of `/proc`, which WA4c derives from the
+  manifest.
+- **What a WASI program creates is its owner's alone.** WASI cannot ask for
+  a mode, so `path_open` creates files 0600 and `path_create_directory`
+  directories 0700 (they were 0666 and 0777 less the umask): the private
+  modes the apps ask for on the PC (`atomicfile`, LazyAgent's store, the
+  print spool) hold in a WASI build. `wasm_wasi_creates_private` checks
+  both with the umask at 0.
+- **Every app is built.** `python tools/wasm/apps.py` builds every bin of
+  `xui-app` but `xui-term`, and `lrplay` and the LazyRAD IDE, through the
+  target table's wasm32 `linux` triple (release, `target/wasm-xui` and
+  `target/wasm-lazyrad`), checks each module with the WASI rules
+  (`programs.wasi_problems`: the imports, the exports, a maximum within
+  256 MiB, which both workspaces' `build.rs` link) and prints the sizes:
+  39 modules, 0 problems. All 39 also pass the kernel loader's checks and
+  its wait routing (`wasmprog::validate` and `waits::route`, run on the
+  host). The three webd demos build too; they need webd, which the page
+  does not have.
+- **The first app in the page.** `programs.py --apps` builds the
+  Calculator (`apps.APP`), the page's volume carries it at
+  `fhs::bin::XAPP`, and `init`'s WASI self-test starts it as `user` with
+  `--client` and no preopen, its manifest naming no files
+  (`INIT:WASI:APP:PASS`; the services volume has none:
+  `INIT:WASI:APP:NONE`). Its window waits for `xuid` in the kernel
+  (`WaitFor`), so the order of the starts does not matter. It runs
+  unlabelled, so its Messenger reach is that of an unconfined `user`
+  program, wider than its package's label (packages and their labels are
+  WA4c). The browser harness
+  waits for `CALC:UP:PASS`, clicks `7 + 2 =` on its keypad, and the judge
+  requires `CALC:RESULT:9`, the canvas equal to the framebuffer, and the
+  display changed (`app.png`). An xui app on `wasm32` reports its memory
+  at its first frame (`<CHANNEL>:WASM:MEM pages= bytes=`).
+
+Measured (debug-profile kernel; apps release, `opt-level = "z"`, fat
+LTO, stripped):
+
+| What | Value |
+|---|---|
+| `xui-calc.wasm`, routed by the loader | 2,704,898 to 2,603,516 bytes (44 sites, 3 helpers) |
+| The rewrite of it, on the host in release | about 13 ms |
+| Its start, from `init`'s spawn line to its `UP` line, as the driver saw both (Chrome, Firefox) | 219 ms, 383 ms |
+| Its memory at its first frame (surfaces included) | 63 pages (3.9 MiB) |
+| The other apps | 0.06 MB (`xui-m0`) to 7.2 MB (`xui-pdf`); most 2.5 to 3.3 MB; `lrplay` 6.2 MB, the IDE 7.7 MB |
+| The release build of all 39 | 3 min 46 s (`xui-app`) and 1 min 40 s (LazyRAD), `CARGO_BUILD_JOBS=6` |
+
+Left:
+
+1. **WA4c**: the core packages with `arch = "wasm32"`, preopens from the
+   manifests' `files` rules, the apps started through `init`'s launch
+   with their labels, `core_apps.json` in the browser harness.
+2. **Process spawning from an app**: `std::process::Command` is
+   `Unsupported` on WASI, so what spawns a child (the LazyRAD IDE's
+   player and its stderr tap, the Playground's `rhai`, the explorer's
+   opener) needs `spawnv` behind its seam; the Terminal (`xui-term`, a pty
+   and job control) stays out.
+3. A WASI program cannot set a mode (std answers `Unsupported`):
+   `atomicfile` takes that as done, so a file it replaces becomes 0600; an
+   archive's modes are not restored and `printd` cannot tighten a spool
+   directory it did not create. The explorer's copies and moves still fail
+   on WASI (they set the copy's permissions and `canonicalize`, which WASI's
+   std lacks) and every drop is taken as a copy (a volume's `dev` is
+   behind the unstable `wasi_ext`): Files is WA4c's to fix.
+4. Settings' version needs `/proc` preopened (item 1); its source
+   revision is `uname`'s alone and shows nothing in a WASI build.
+5. Mail (`tokio` sockets, SQLite's C) and webd stay out, as decided in
+   5.3.
+6. The Calculator's place in the page is the compositor's cascade, so the
+   harness clicks its keys at fixed points, as it does the demo window.
+7. Items 2 to 9 of WA4b's list stand: one CPU for every thread, and an
+   app with surfaces is never preempted at its deadline, only at the
+   overrun limit ("Merged with the review").
 
 ## Perf baseline
 
