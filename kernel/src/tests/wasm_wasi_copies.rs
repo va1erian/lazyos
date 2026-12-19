@@ -243,7 +243,8 @@ fn across_threads() -> Result<(), String> {
 /// so the timer takes it in its code.
 const SPIN: i32 = 60_000_000;
 
-/// `_start` starts a thread and waits until it said it runs; the thread
+/// `_start` starts a thread and spins in its own code until the thread is
+/// past its notify; the thread
 /// spins in its own code (taken by the timer, its Worker running on),
 /// then sets [`WORD`] and calls `sched_yield`. `_start`, given the CPU
 /// once the thread was taken, creates a buffer: the copy must wait until
@@ -257,9 +258,14 @@ fn taken_module() -> Vec<u8> {
         },
         1,
     );
-    start.wait_for(STARTED, 0, |a| {
-        a.i32(1);
-    });
+    // Spin in this thread's own code until the thread is past its notify
+    // (a wait in the kernel could be handed the CPU by that notify, the
+    // thread then parked in the kernel, which is safe beside a copy, so the
+    // copy would not wait): the timer takes this thread, the thread runs
+    // into its spin, and the timer takes it there.
+    start.op(&[0x02, 0x40, 0x03, 0x40]); // block, loop
+    start.load(STARTED).i32(2).op(&[0x46, 0x0d, 1, 0x0c, 0]); // i32.eq; br_if out; br loop
+    start.op(&[0x0b, 0x0b]);
     create(&mut start, 4096, VA_AT, H1_AT, 31);
     start.load(WORD).i32(1).op(&[0x47]).exit_if(40); // i32.ne
     start.i32(0).call(EXIT);
@@ -268,6 +274,9 @@ fn taken_module() -> Vec<u8> {
         a.i32(1);
     });
     thread.notify(STARTED, 1);
+    thread.add(STARTED, |a| {
+        a.i32(1);
+    });
     thread.repeat(2, SPIN, |_| {});
     thread.store_with(WORD, |a| {
         a.i32(1);
