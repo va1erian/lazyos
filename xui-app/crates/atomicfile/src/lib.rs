@@ -50,7 +50,7 @@ fn write_with(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     };
     let (temp, mut file) = create_temp(path)?;
     let result = permissions
-        .map_or(Ok(()), |permissions| file.set_permissions(permissions))
+        .map_or(Ok(()), |permissions| keep_permissions(&file, permissions))
         .and_then(|()| file.write_all(bytes))
         .and_then(|()| file.flush())
         .and_then(|()| if durable { file.sync_all() } else { Ok(()) });
@@ -64,6 +64,18 @@ fn write_with(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
         sync_dir(path);
     }
     Ok(())
+}
+
+/// Gives the replacement the old file's permissions. WASI cannot set them
+/// (std answers `Unsupported`): there the replacement keeps the mode LazyOS
+/// creates a WASI program's files with, 0600, rather than failing the save.
+fn keep_permissions(file: &fs::File, permissions: fs::Permissions) -> io::Result<()> {
+    match file.set_permissions(permissions) {
+        Err(error) if cfg!(target_os = "wasi") && error.kind() == io::ErrorKind::Unsupported => {
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// A fresh temp file beside `target`. The name is only a guess at a free one:
