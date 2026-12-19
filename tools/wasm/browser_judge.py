@@ -186,7 +186,6 @@ REQUIRED = [
     "SHELL:UP:PASS",
     "SHELL:DESKTOP:PASS",
     "SHELL:MENU:OPEN",
-    *(f"INPUTD:TEXT u+{ord(char):x}" for char in USER),
 ]
 for _package, _category, _row, _channel, _preopens in APPS:
     REQUIRED += [
@@ -198,6 +197,10 @@ for _package, _category, _row, _channel, _preopens in APPS:
         f"{_channel}:WASM:MEM",
     ]
 REQUIRED.append("WASM:BROWSER:END:ok")
+
+
+# An `inputd` trace line that names a character or a key's symbol.
+RE_INPUT_NAMED = re.compile(r"INPUTD:(?:TEXT u\+|KEY .*\bsym=0x)([0-9a-f]+)\b")
 
 
 def seen(wanted: str, lines: list[str]) -> bool:
@@ -220,6 +223,7 @@ def judge_log(text: str) -> list[str]:
             problems.append(f"missing line: {wanted}")
     problems += judge_pointer(lines)
     problems += judge_order(lines)
+    problems += judge_secrets(lines)
     compared = {}
     for line in lines:
         found = RE_COMPARE.match(line)
@@ -262,6 +266,25 @@ def judge_pointer(lines: list[str]) -> list[str]:
     if not any(released in line for line in lines[first + 1:]):
         return ["the button was pressed and never released"]
     return []
+
+
+def judge_secrets(lines: list[str]) -> list[str]:
+    """The keys typed into the login screen reached `inputd` and its trace
+    never named them: one `INPUTD:TEXT secret` line per character typed
+    (the name and both passwords), and no line naming a character of either
+    password as text (`u+<hex>`) or as a key (`sym=<hex>`)."""
+    problems = []
+    typed_count = len(USER) + len(WRONG) + len(SECRET)
+    hidden = sum(1 for line in lines if line.startswith("INPUTD:TEXT secret"))
+    if hidden < typed_count:
+        problems.append(f"{hidden} redacted INPUTD:TEXT lines for the {typed_count} keys typed"
+                        " into the login screen")
+    named = {f"{ord(char):x}" for char in WRONG + SECRET}
+    for line in lines:
+        found = RE_INPUT_NAMED.search(line)
+        if found and found.group(1) in named:
+            problems.append(f"a password's character on serial: {line}")
+    return problems
 
 
 def judge_order(lines: list[str]) -> list[str]:

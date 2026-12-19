@@ -2742,8 +2742,9 @@ user").
   stopped; then, from the Start menu, each core package (category, then
   row): its submenu, launch, label, preopens, `UP` and memory. The
   click on the name field must reach `inputd` at the pixel named (the
-  window's centre plus the offset), pressed then released, and the typed
-  name as text. Fatal besides the old stops: `LABEL:DENY`, a missing or
+  window's centre plus the offset), pressed then released, and each key
+  typed into the login screen must reach `inputd`'s trace unnamed (below).
+  Fatal besides the old stops: `LABEL:DENY`, a missing or
   refused preopen, a session that could not start (`spawn-failed`,
   `LOGIN:GRAPHICAL:FAIL`), any automatic login, a greeter build or setup
   line, any `SHELL:...:FAIL`, and a core app that failed to start or kept
@@ -2755,6 +2756,19 @@ user").
   window whatever the answer; the message changes about 4%), the desktop
   (the login window and the taskbar band each at least half changed) and the five apps (no one
   colour over 60%).
+- **No key typed into a password program is traced.** The page's `init`
+  is an evidence boot, so `inputd` runs with `trace=1`, and it printed
+  every key as `INPUTD:KEY code= sym=` and `INPUTD:TEXT u+`, the password
+  too. Now `inputd` notes the sessions opened by a program that takes
+  passwords, known by the uid the kernel stamped on its `Open` (`_greeter`,
+  `_elev`; `inputd/secret.rs`), and while one has the keyboard its lines
+  keep the key's state, tick and sequence number but not the key:
+  `INPUTD:KEY secret down t= seq=`, `INPUTD:TEXT secret`. The keys are
+  delivered as before. The judge requires one `INPUTD:TEXT secret` per
+  character typed into the login screen (13) and fails on any `u+` or
+  `sym=` of a password's character; its self-test has both. Other
+  sessions' lines are unchanged, and a desktop image runs `inputd` without
+  the trace.
 
 Measured (debug-profile kernel; apps release, `opt-level = "z"`, fat LTO,
 stripped; times as the driver saw the lines, from the page's opening and
@@ -2762,10 +2776,10 @@ from the start of the click):
 
 | What | Chrome 159 | Firefox 163 |
 |---|---|---|
-| Page opened to `GREETER:UP:PASS` (the login screen drawn) | 1,005 to 1,231 ms | 1,200 to 1,552 ms |
-| Log in clicked to the login accepted (`GREETER:LOGIN:PASS`) | 43 to 51 ms | 51 to 69 ms |
-| Log in clicked to `SHELL:UP:PASS` (the desktop drawn) | 142 to 178 ms | 169 to 173 ms |
-| Menu row clicked to the app's `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 118 to 124, 175 to 193, 210 to 221, 399 to 411, 356 to 401 ms | 115 to 144, 164 to 183, 193 to 222, 394 to 416, 361 to 406 ms |
+| Page opened to `GREETER:UP:PASS` (the login screen drawn) | 1,005 to 1,231 ms | 1,200 to 1,712 ms |
+| Log in clicked to the login accepted (`GREETER:LOGIN:PASS`) | 37 to 51 ms | 51 to 69 ms |
+| Log in clicked to `SHELL:UP:PASS` (the desktop drawn) | 142 to 178 ms | 159 to 173 ms |
+| Menu row clicked to the app's `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 118 to 124, 155 to 193, 174 to 221, 345 to 411, 356 to 401 ms | 110 to 144, 156 to 183, 185 to 222, 344 to 416, 333 to 406 ms |
 
 | Program | Module (routed by the loader) | Memory at first frame |
 |---|---|---|
@@ -2782,11 +2796,9 @@ review states it: one such program per non-root uid).
 
 Left:
 
-1. **The password is on the serial line.** The page's `init` is an
-   evidence boot, so `inputd` runs with `trace=1` and prints every key as
-   `INPUTD:TEXT`, the dev password `lazy` too. The judge requires only the
-   name's; a desktop build of the page's programs (no evidence) would not
-   print them, but would drop the lines the input check reads.
+1. The console login of an evidence boot (the session with no surface) is still traced in full, its password included: its session
+   carries the shell's typed commands the input harnesses read, so it
+   needs the console's own notion of a password prompt.
 2. #1094's per-uid charge of the declared maximum (above): to check when
    it is merged into this stack.
 3. LazyShell seeds its Desktop folder with the PC's launchers (Files,

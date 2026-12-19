@@ -11,7 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_judge import (  # noqa: E402
-    ACCEPTED, APPS, COMPARES, HEIGHT, REFUSED, REQUIRED, SCRIPT, TASKBAR, WIDTH, app_memory,
+    ACCEPTED, APPS, COMPARES, HEIGHT, REFUSED, REQUIRED, SCRIPT, SECRET, TASKBAR, USER, WIDTH,
+    WRONG, app_memory,
     judge_log, judge_pixels, judge_report, summary, timings,
 )
 
@@ -22,6 +23,9 @@ WINDOW_LINE = "UI:RECT x=50 y=70 w=420 h=250 name=window:Log in"
 WINDOW = (50, 70, 470, 320)
 PRESS = "INPUTD:POINTER x=287 y=132 buttons=0x1 wheel=0,0"
 RELEASE = "INPUTD:POINTER x=287 y=132 buttons=0x0 wheel=0,0"
+# The keys typed into the login screen, as `inputd` traces them there.
+TYPED = ["INPUTD:KEY secret down t=240 seq=10", "INPUTD:TEXT secret",
+         "INPUTD:KEY secret up t=240 seq=11"] * len(USER + WRONG + SECRET)
 
 
 def log(*extra: str, drop: str | None = None) -> str:
@@ -29,8 +33,8 @@ def log(*extra: str, drop: str | None = None) -> str:
     order (refused before accepted, as `REQUIRED` lists them)."""
     lines = [line for line in REQUIRED if line != drop]
     click = [line for line in (PRESS, RELEASE) if drop is None or drop not in line]
-    return "\n".join(["LazyOS: kernel entered", WINDOW_LINE, *click, *lines, *GOOD_COMPARES,
-                      *extra])
+    return "\n".join(["LazyOS: kernel entered", WINDOW_LINE, *click, *TYPED, *lines,
+                      *GOOD_COMPARES, *extra])
 
 
 def report(**page) -> dict:
@@ -59,6 +63,25 @@ def image(fill: tuple, boxes: tuple = (), size=(WIDTH, HEIGHT)) -> tuple:
 class LogTest(unittest.TestCase):
     def test_a_good_log_passes(self):
         self.assertEqual(judge_log(log()), [])
+
+    def test_a_password_character_on_serial_fails(self):
+        for char in sorted(set(WRONG + SECRET)):
+            for line in (f"INPUTD:TEXT u+{ord(char):x}",
+                         f"INPUTD:KEY code=0x26 sym={ord(char):#x} mods=0x40 down t=9 seq=3"):
+                with self.subTest(line=line):
+                    problems = judge_log(log(line))
+                    self.assertTrue(any("password" in p for p in problems), problems)
+
+    def test_other_characters_on_serial_pass(self):
+        # A key typed elsewhere ('q' is in neither password) is no secret.
+        self.assertEqual(judge_log(log("INPUTD:TEXT u+71",
+                                       "INPUTD:KEY code=0x10 sym=0x71 mods=0x40 down t=9 seq=3")),
+                         [])
+
+    def test_keys_the_trace_did_not_see_fail(self):
+        text = log().replace("INPUTD:TEXT secret\n", "", 2)
+        problems = judge_log(text)
+        self.assertTrue(any("redacted" in p for p in problems), problems)
 
     def test_each_required_line_is_needed(self):
         for line in REQUIRED:
