@@ -47,8 +47,12 @@ const TRAPPED: u64 = 128 + 4;
 const OVER_QUOTA: u64 = 128 + 9;
 
 /// Run the program of the current task on this Worker, the Worker its slot
-/// was started for, holding the CPU at the task's fresh user context.
-pub(super) fn start(slot: usize, generation: u32) -> ! {
+/// was started for, holding the CPU at the task's fresh user context: the
+/// program's `_start` for the first task of its space, or, for a thread of
+/// a WASI program (stage WA4b), `wasi_thread_start(tid, arg)` on the same
+/// memory, `arg` being the start block its context carries
+/// (`process::linux::wasi::thread`).
+pub(super) fn start(slot: usize, generation: u32, arg: u64) -> ! {
     // In no call. The mask opens now, as user mode's does, before anything
     // is held on this stack: a tick due is taken here.
     super::trap::syscall::set_current(0);
@@ -57,22 +61,78 @@ pub(super) fn start(slot: usize, generation: u32) -> ! {
     super::preempt::start_timer();
     // The scheduler activated the task's space before it handed over.
     let space = super::aspace::loaded();
-    // A fork child or a thread finds no program to start: the space has
-    // none, or its first task started it (forks and threads are not part
-    // of WA2b).
-    let Some((module, program)) = super::aspace::start_program(space) else {
-        crate::trace::fail!(
-            Channel::Proc,
-            "WASM",
-            "task={slot} has no program to start (a fork or a thread)"
-        );
-        end(REFUSED);
-    };
     // A program that ended inside a call (`exit`, a kill) left its slot's
     // flag set: this one is in no call yet.
     slot_flag(slot).store(false, Ordering::SeqCst);
     // Where the host's way into the kernel finds the words it waits on.
     super::preempt::tell_host();
+    // A fork child finds no program to start: forks are not part of this
+    // backend.
+    let (ran, thread) = match super::aspace::start_program(space) {
+        Some((module, program)) => (run_first(slot, space, module, program), false),
+        None if super::aspace::program_threads(space) => (run_thread(slot, space, arg), true),
+        None => {
+            crate::trace::fail!(
+                Channel::Proc,
+                "WASM",
+                "task={slot} has no program to start (a fork)"
+            );
+            end(REFUSED);
+        }
+    };
+    super::preempt::entered(slot, generation);
+    super::irq::disable();
+    if slot_flag(slot).load(Ordering::SeqCst) {
+        panic!("the kernel trapped inside a syscall of task {slot}");
+    }
+    // What its buffer copies hold is the buffers' bytes now: they are
+    // dropped with its memory (`ipc::shared::copies`).
+    crate::ipc::shared::sync_out(space);
+    // What it grew by itself since its last call is charged (it stays
+    // charged until its space is freed), then the host lets its memory go
+    // (the memory itself goes with the program's last Worker).
+    let settled = super::aspace::settle_program(space);
+    super::threads::set_program(slot, crate::mem::AddressSpace::NONE);
+    host::drop_program();
+    if !settled {
+        over_quota(slot);
+    }
+    match ran {
+        // A thread that returns ends alone.
+        Ran::Returned if thread => {
+            crate::task::finish_current(0);
+            crate::task::exit_cpu()
+        }
+        // `_start` returned: the program ends, every thread of it.
+        Ran::Returned => {
+            let _ = crate::task::exit_thread_group(0);
+            crate::task::exit_cpu()
+        }
+        // A module that did not compile or link (the first task's compile
+        // is in `start_program`), or a thread whose program was gone.
+        Ran::Refused => {
+            crate::trace::fail!(
+                Channel::Proc,
+                "WASM",
+                "task={slot} program did not compile or link"
+            );
+            end(REFUSED)
+        }
+        // A trap in any thread ends the whole program, as in wasi-threads.
+        Ran::Trapped => {
+            crate::trace::fail!(Channel::Proc, "WASM", "task={slot} program trapped");
+            end(TRAPPED)
+        }
+    }
+}
+
+/// Load, compile and run the program's module, its first task: `_start`.
+fn run_first(
+    slot: usize,
+    space: crate::mem::AddressSpace,
+    module: alloc::sync::Arc<alloc::vec::Vec<u8>>,
+    program: wasmprog::Program,
+) -> Ran {
     // The host copies the bytes (and makes a WASI program's memory); it
     // compiles them in `start_program`, below, once the program counts as
     // in its code: a compile is host work on up to 32 MiB that the
@@ -88,46 +148,25 @@ pub(super) fn start(slot: usize, generation: u32) -> ! {
         crate::trace::fail!(Channel::Proc, "WASM", "task={slot} module was not loaded");
         end(REFUSED);
     }
+    // The threads it starts run the module the host compiled for it, on
+    // its memory (`host::share_program`).
     super::threads::set_program(slot, space);
     // In its code (its compile first) the deadline timer may take the CPU
     // from it; back from it (an end, a trap, a module that did not compile
     // or link) the host waits until it holds the CPU again.
     super::preempt::to_user(slot);
-    let ran = host::start_program();
-    super::preempt::entered(slot, generation);
-    super::irq::disable();
-    if slot_flag(slot).load(Ordering::SeqCst) {
-        panic!("the kernel trapped inside a syscall of task {slot}");
-    }
-    // What its buffer copies hold is the buffers' bytes now: they are
-    // dropped with its memory (`ipc::shared::copies`).
-    crate::ipc::shared::sync_out(slot, space);
-    // What it grew by itself since its last call is charged (it stays
-    // charged until its space is freed), then the host lets its memory go.
-    let settled = super::aspace::settle_program(space);
-    super::threads::set_program(slot, crate::mem::AddressSpace::NONE);
-    host::drop_program();
-    if !settled {
-        over_quota(slot);
-    }
-    match ran {
-        Ran::Returned => {
-            crate::task::finish_current(0);
-            crate::task::exit_cpu()
-        }
-        Ran::Refused => {
-            crate::trace::fail!(
-                Channel::Proc,
-                "WASM",
-                "task={slot} program did not compile or link"
-            );
-            end(REFUSED)
-        }
-        Ran::Trapped => {
-            crate::trace::fail!(Channel::Proc, "WASM", "task={slot} program trapped");
-            end(TRAPPED)
-        }
-    }
+    host::start_program()
+}
+
+/// Run a thread of the program on `space`: the module its creator's Worker
+/// shared, on the same memory, from `wasi_thread_start(slot, arg)`.
+fn run_thread(slot: usize, space: crate::mem::AddressSpace, arg: u64) -> Ran {
+    let (Ok(tid), Ok(arg)) = (u32::try_from(slot), u32::try_from(arg)) else {
+        end(REFUSED);
+    };
+    super::threads::set_program(slot, space);
+    super::preempt::to_user(slot);
+    host::start_thread_program(tid, arg)
 }
 
 /// End the current task's process, killed with `status` (`128 + signal`),
@@ -268,7 +307,7 @@ pub(super) fn call(gate: Gate, nr: u64, args: [u64; 6]) -> u64 {
     // delivering: a tick due meanwhile waits for the next call, as one due
     // while the program runs does.
     super::irq::disable();
-    crate::ipc::shared::sync_in(slot, space);
+    crate::ipc::shared::sync_in(space);
     super::irq::reopen();
     flag.store(false, Ordering::SeqCst);
     super::preempt::to_user(slot);

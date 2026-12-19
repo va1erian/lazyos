@@ -277,9 +277,17 @@ mod wasm_shared_modules;
 #[cfg(target_arch = "wasm32")]
 mod wasm_spawnv;
 #[cfg(target_arch = "wasm32")]
+mod wasm_threads;
+#[cfg(target_arch = "wasm32")]
+mod wasm_threads_modules;
+#[cfg(target_arch = "wasm32")]
+mod wasm_threads_unrun;
+#[cfg(target_arch = "wasm32")]
 mod wasm_wake;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi;
+#[cfg(target_arch = "wasm32")]
+mod wasm_wasi_copies;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi_deep;
 #[cfg(target_arch = "wasm32")]
@@ -288,6 +296,8 @@ mod wasm_wasi_files;
 mod wasm_wasi_modules;
 #[cfg(target_arch = "wasm32")]
 mod wasm_wasi_paths;
+#[cfg(target_arch = "wasm32")]
+mod wasm_wasi_quota;
 #[cfg(target_arch = "x86_64")]
 #[path = "x86_64/mod.rs"]
 mod x86;

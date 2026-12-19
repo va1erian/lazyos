@@ -18,7 +18,7 @@ pub fn map(handle: u64) -> Result<u64, Error> {
     }
     let slot = task::current();
     let mut registry = REGISTRY.lock();
-    let size = match mappable(&mut registry, object_id, slot)? {
+    let size = match mappable(&mut registry, object_id, slot, table)? {
         Ok(mapping) => return Ok(mapping.va),
         Err(size) => size,
     };
@@ -50,7 +50,7 @@ fn map_copy(table: AddressSpace, object_id: u64) -> Result<u64, Error> {
     let slot = task::current();
     let size = {
         let mut registry = REGISTRY.lock();
-        let size = match mappable(&mut registry, object_id, slot)? {
+        let size = match mappable(&mut registry, object_id, slot, table)? {
             Ok(mapping) => return Ok(mapping.va),
             Err(size) => size,
         };
@@ -76,20 +76,24 @@ fn map_copy(table: AddressSpace, object_id: u64) -> Result<u64, Error> {
     let frames = buffer.frames.clone();
     registry
         .copies
-        .add(object_id, slot, table.raw(), va, size, frames);
+        .add(object_id, table.raw(), va, size, frames);
     Ok(va)
 }
 
-/// Whether `slot` may map buffer `object_id`: its mapping when it has one
-/// (mapping is idempotent per task), else `Err(size)`, the bytes a new one
-/// takes. A share-only DMA buffer is refused.
+/// Whether `slot` may map buffer `object_id` in `table`: its mapping when
+/// it has one (mapping is idempotent per task), else `Err(size)`, the bytes
+/// a new one takes. A share-only DMA buffer is refused. The table must
+/// match as well as the slot: a thread's mapping outlives it while its
+/// siblings live, and a new task in its slot (another process) maps anew.
 fn mappable(
     registry: &mut Registry,
     object_id: u64,
     slot: usize,
+    table: AddressSpace,
 ) -> Result<Result<Mapping, u64>, Error> {
     let buffer = find_mut(registry, object_id).ok_or(Error::NotFound)?;
-    if let Some(mapping) = buffer.mappings.iter().find(|mapping| mapping.slot == slot) {
+    let own = |mapping: &&Mapping| mapping.slot == slot && mapping.table == table.raw();
+    if let Some(mapping) = buffer.mappings.iter().find(own) {
         return Ok(Ok(*mapping));
     }
     if buffer.share_only {

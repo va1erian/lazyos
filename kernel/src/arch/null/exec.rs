@@ -119,6 +119,10 @@ pub fn forget(_slot: usize) {
 #[inline(always)]
 pub fn reaped(_slot: usize) {}
 
+/// A buffer copy is about to be placed: no program runs beside the kernel
+/// here.
+pub fn settle_program(_space: crate::mem::AddressSpace) {}
+
 /// Enter the scheduler from task context; returns when the caller runs
 /// again.
 #[inline]

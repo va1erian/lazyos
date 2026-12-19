@@ -37,29 +37,50 @@
 //! exact only because it leaves the CPU inside the kernel
 //! (`ipc::shared::copies`), and a taken one would go on writing them while
 //! others run; merging them belongs with parallel Workers (WA2d, folded
-//! into WA4b). Such a program that spins keeps the CPU until its next call,
-//! for [`OVERRUN_PERIODS`] at most: the timer then waits on [`BELL`],
-//! which moves when a program next returns to its code (its next call),
-//! with that limit as its timeout, rather than look again each period. A
+//! into WA4b). The copies are per memory, so no thread of the program is
+//! taken at its deadline, and a copy waits ([`settle`]) for any thread
+//! taken before it to be back in the kernel or holding the CPU. Such a
+//! program that spins keeps the CPU until its next call, for
+//! [`overrun::OVERRUN_PERIODS`] at most: the timer then waits on [`BELL`], which
+//! moves when a program next returns to its code (its next call), with
+//! that limit as its timeout, rather than look again each period. A
 //! program still in its code with the bell unmoved at the limit held the
-//! CPU from every other task, input and kill for that long: the timer
-//! ends it ([`overrun`]), its copies dropped unsynced (as a killed task's
-//! may be), and traces `PROC:WASM:FAIL ... overran`. With no program in its
-//! code the timer waits on the bell with no timeout: an idle machine costs
-//! it nothing.
+//! CPU from every other task, input and kill for that long ([`overrun`]):
+//!
+//! - its only thread is ended, its copies dropped unsynced (as a killed
+//!   task's may be), traced `PROC:WASM:FAIL ... overran`: alone it can
+//!   neither see its copies change nor be helped by a thread of its own;
+//! - one of several threads (stage WA4b) is taken as any thread is, its
+//!   program left running, traced `PROC:WASM:OVERRUN`: a worker thread's
+//!   long computation is honest work, and its siblings (the one that
+//!   draws, say) need the CPU. Until its next call the timer takes it at
+//!   its deadlines as any thread, rather than pin it for another limit
+//!   each time it gets the CPU back. Its Worker writes the memory off the CPU
+//!   until it calls, so what it writes into a copy meanwhile may reach the
+//!   buffer late or be replaced by a peer's bytes: its program's own loss
+//!   (only that memory's copies, which no one else writes), the price of
+//!   not ending it. A copy placed meanwhile still waits for it ([`settle`]).
+//!
+//! With no program in its code the timer waits on the bell with no
+//! timeout: an idle machine costs it nothing.
 //!
 //! Only atomics on the timer's Worker: once `run` hands the CPU to the
 //! scheduler's pick, the timer's Worker runs beside the one that holds the
 //! CPU, so it reads and writes nothing of the kernel's but the atomics
-//! here ([`USER`], [`BELL`], the overrun words) and the copies' `HELD`
-//! counts; kernel state it touches only while it holds the CPU, between a
-//! won swap of [`USER`] and that hand-over ([`take`]).
+//! here ([`USER`], [`BELL`], the overrun words), the threads' program words
+//! and the copies' `HELD` counts; kernel state it touches only while it
+//! holds the CPU, between a won swap of [`USER`] and that hand-over
+//! ([`take`]).
 
 use super::exec::FRAME_BYTES;
 use crate::platform::host;
 use crate::task::MAX_TASKS;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use tracefmt::Channel;
+
+mod overrun;
+use overrun::pinned;
+#[cfg(lazyos_tests)]
+pub use overrun::{overrun_takes, overruns, set_overrun_periods, OVERRUN_PERIODS};
 
 /// The program holding the CPU in its own code, `tag(generation, slot +
 /// 1)`; 0 while the CPU's holder is in the kernel.
@@ -84,26 +105,8 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 static TAKES: AtomicU64 = AtomicU64::new(0);
 /// The timer's steps since boot, for the suite.
 static STEPS: AtomicU64 = AtomicU64::new(0);
-/// The program the timer found overdue and pinned (it holds copies), the
-/// bell's value then, and when (host nanoseconds): the start of its
-/// overrun, which a call (the bell moving) or another program restarts.
-/// The timer's Worker alone touches them.
-static PINNED: AtomicU64 = AtomicU64::new(0);
-static PINNED_BELL: AtomicU32 = AtomicU32::new(0);
-static PINNED_SINCE: AtomicU64 = AtomicU64::new(0);
-/// Programs the timer ended for an overrun, since boot.
-static OVERRUNS: AtomicU64 = AtomicU64::new(0);
 /// The top of the timer's own stack (its canary armed, [`start_timer`]).
 static TIMER_TOP: AtomicU64 = AtomicU64::new(0);
-/// Tick periods a program that may not be taken may hold the CPU in its
-/// code, past its tick's deadline, before the timer ends it: 2 s, five
-/// times the longest pinned spin the suite runs, and long enough that no
-/// service's honest work between two calls comes near it.
-pub const OVERRUN_PERIODS: u64 = 200;
-/// [`OVERRUN_PERIODS`] in effect (the suite shortens it).
-static OVERRUN: AtomicU64 = AtomicU64::new(OVERRUN_PERIODS);
-/// How a program the timer ended ends: killed by `SIGKILL`.
-const KILLED: u64 = 128 + 9;
 
 /// How late past its period a tick may be before the timer takes it: a
 /// program that makes calls takes its ticks itself at the gate, sooner.
@@ -158,6 +161,8 @@ pub(super) fn entered(slot: usize, generation: u32) {
         panic!("a reaped task {slot}'s Worker entered the kernel");
     }
     super::threads::set_home(slot);
+    // In the kernel again: pinned again from its next return to its code.
+    overrun::called(slot);
 }
 
 /// The scheduler picked task `slot`'s user frame: if its program never
@@ -187,9 +192,34 @@ pub(super) fn resume_in_code(slot: usize) -> bool {
     true
 }
 
+/// Before a buffer copy is placed in `space`, the memory of the caller's
+/// program (WA4b): give the CPU away until no thread of that program is
+/// taken and still running its own code. Such a thread's Worker cannot be
+/// paused (it writes the memory beside whoever holds the CPU), and the
+/// copy's bytes are exact only when every Worker on the memory is in the
+/// kernel or holds the CPU. Each turn hands the CPU on, which a taken
+/// thread needs to be given back (`resume_in_code`) or to wait in the
+/// kernel once it called; no timer is involved. A thread that spins
+/// without a call keeps the caller here until it calls, as it would hold
+/// the CPU once copies existed (the timer takes no thread of a program
+/// with copies).
+pub(super) fn settle(space: crate::mem::AddressSpace) {
+    while (0..MAX_TASKS).any(|slot| taken_in(slot, space)) {
+        crate::task::switch::yield_now();
+    }
+}
+
+/// Whether `slot` runs a thread of `space`'s program that the timer took
+/// and that has not noticed yet: its Worker runs its code off the CPU.
+fn taken_in(slot: usize, space: crate::mem::AddressSpace) -> bool {
+    STATE[slot].load(Ordering::SeqCst) & 0xffff_ffff == u64::from(TAKEN)
+        && super::threads::program_of(slot) == Some(space)
+}
+
 /// `slot` is reaped: whether its program was taken off the CPU in its own
 /// code, where its Worker still runs (the host ends it).
 pub(super) fn forget(slot: usize) -> bool {
+    overrun::called(slot);
     let was = state(slot).swap(0, Ordering::SeqCst);
     was & 0xffff_ffff == u64::from(TAKEN)
 }
@@ -206,25 +236,12 @@ pub fn steps() -> u64 {
     STEPS.load(Ordering::Relaxed)
 }
 
-/// Programs the timer ended for an overrun since boot, for the suite.
-#[cfg(lazyos_tests)]
-pub fn overruns() -> u64 {
-    OVERRUNS.load(Ordering::Relaxed)
-}
-
 /// Whether the timer's stack was made and its canary is whole, for the
 /// suite (the timer checks it itself at every take, `take`).
 #[cfg(lazyos_tests)]
 pub fn timer_canary_intact() -> bool {
     let top = TIMER_TOP.load(Ordering::Relaxed);
     top != 0 && super::stack::intact_for_test(top)
-}
-
-/// Set the overrun limit to `periods` (the suite's cases, which put
-/// [`OVERRUN_PERIODS`] back); the timer reads it at its next step.
-#[cfg(lazyos_tests)]
-pub fn set_overrun_periods(periods: u64) {
-    OVERRUN.store(periods.max(1), Ordering::Relaxed);
 }
 
 /// A program went back to its code: move the bell on, and wake the timer
@@ -262,11 +279,17 @@ pub(super) fn start_timer() {
     host::start_timer(top, &BELL);
 }
 
-/// Whether the timer may not take the CPU from the program `user` names:
-/// it holds buffer copies, or the tick is held. Neither changes while the
-/// program runs its code (only kernel code changes them, and none runs).
+/// Whether the timer may not take the CPU from the program `user` names
+/// at its deadline: it holds buffer copies (and was not taken at an
+/// overrun since its last call, `overrun::pins`), or the tick is held.
+/// Neither changes while the program runs its code: only kernel code
+/// changes them, and a copy is never placed in a memory one of whose
+/// threads runs its code off the CPU ([`settle`]), so no thread taken
+/// before its program's first copy is still running beside it (one taken
+/// at an overrun is taken after, and taken at its deadlines until it
+/// calls).
 fn declines(user: u64) -> bool {
-    crate::ipc::shared::pins_to_gate(slot_of(user)) || !super::timer::tick_open()
+    overrun::pins(user) || !super::timer::tick_open()
 }
 
 /// Wait on the bell, unless `still` no longer holds once the timer says
@@ -333,68 +356,15 @@ pub extern "C" fn wasm_preempt() -> u64 {
     super::time::until_overdue(GRACE_NS).max(1)
 }
 
-/// The overdue program `user` names may not be taken: wait on the bell
-/// (`held` says whether that still holds). While the tick is held that wait
-/// has no timeout (only kernel code holds it). A program that holds copies
-/// waits out the rest of its overrun at most: one still in its code at the
-/// limit, the bell unmoved (no call since), is ended ([`overrun`]).
-fn pinned(user: u64, held: impl Fn() -> bool) -> u64 {
-    if !crate::ipc::shared::pins_to_gate(slot_of(user)) {
-        return wait_unless(held);
-    }
-    let bell = BELL.load(Ordering::SeqCst);
-    let now = super::time::cycles();
-    if PINNED.load(Ordering::Relaxed) != user || PINNED_BELL.load(Ordering::Relaxed) != bell {
-        PINNED.store(user, Ordering::Relaxed);
-        PINNED_BELL.store(bell, Ordering::Relaxed);
-        PINNED_SINCE.store(now, Ordering::Relaxed);
-    }
-    let limit = OVERRUN
-        .load(Ordering::Relaxed)
-        .saturating_mul(super::time::PERIOD_NS);
-    let over = now.saturating_sub(PINNED_SINCE.load(Ordering::Relaxed));
-    if over < limit {
-        return wait_unless_for(held, limit - over);
-    }
-    overrun(user, over)
-}
-
-/// The program `user` names held the CPU in its code for `over`
-/// nanoseconds past its tick, past the overrun limit, with copies the
-/// timer may not take it with: take the CPU from it and end it. Its copies
-/// are dropped as they are: what it wrote since its last call is lost, as
-/// a killed task's unsynced writes may be.
-fn overrun(user: u64, over: u64) -> u64 {
-    if USER
-        .compare_exchange(user, 0, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        // It entered the kernel meanwhile: no longer in its code.
-        return 1;
-    }
-    // It may have made a call and gone back to its code between the look
-    // and the swap (the tag is the same across calls): its clock started
-    // again, or it holds no copy now. Give the CPU straight back.
-    if BELL.load(Ordering::SeqCst) != PINNED_BELL.load(Ordering::Relaxed)
-        || !crate::ipc::shared::pins_to_gate(slot_of(user))
-    {
-        USER.store(user, Ordering::SeqCst);
-        return 1;
-    }
-    PINNED.store(0, Ordering::Relaxed);
-    take(user, Some(over));
-    super::time::until_overdue(GRACE_NS).max(1)
-}
-
 /// The timer holds the CPU, taken from the program `user` names (one it
-/// may take, [`declines`], or one it ends after an overrun of `overran`
-/// nanoseconds): run the tick for it. The tick runs on the timer's stack,
+/// may take, [`declines`], or one past its overrun, `overran`): run the
+/// tick for it. The tick runs on the timer's stack,
 /// whose canary is checked first, and on a Worker that hosts no slot: the
 /// taken program's memory is its own Worker's, unreachable here (a copy
 /// closed in this tick is not synced). Nothing runs before the mask is
 /// closed: a lock released with it open would take a due tick here, on
 /// the timer's Worker, and park it as the program's task.
-fn take(user: u64, overran: Option<u64>) {
+fn take(user: u64, overran: Option<overrun::Overran>) {
     let slot = slot_of(user);
     let generation = (user >> 32) as u32;
     super::irq::disable();
@@ -406,19 +376,8 @@ fn take(user: u64, overran: Option<u64>) {
     TAKEN_AT[slot].store(base as u32, Ordering::SeqCst);
     state(slot).store(tag(generation, TAKEN), Ordering::SeqCst);
     super::program::write_user_frame(base);
-    if let Some(over) = overran {
-        // Its process ends where it stands, as a fault in user mode ends
-        // it (the task is the current one: the timer runs its tick); the
-        // scheduler then never picks it, and its reap ends its Worker,
-        // still in its code (`threads::retire`, `forget`).
-        OVERRUNS.fetch_add(1, Ordering::Relaxed);
-        crate::trace::fail!(
-            Channel::Proc,
-            "WASM",
-            "task={slot} overran: {} ms in its code holding buffer copies, ended",
-            over / 1_000_000
-        );
-        crate::task::signal::terminate_current(KILLED);
+    if let Some(overran) = overran {
+        overrun::apply(user, overran);
     }
     let next = super::gates::preempt_gate(base);
     // The scheduler's pick runs; the program's frame, picked again later,

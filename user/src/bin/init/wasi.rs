@@ -5,6 +5,8 @@
 //! environment and `/tmp` as its one preopen. The fixture prints its own
 //! `WASI:STDCHECK:*` lines; this prints `INIT:WASI:SPAWN:PASS pid=<n>`
 //! once the kernel took the request. Its exit is reaped as any child's.
+//! Then `threadcheck` (stage WA4b), threads in a `std` program, started
+//! the same way with no preopen: `INIT:WASI:THREADS:PASS pid=<n>`.
 
 use user::sys::{self, Cred, Personality, SpawnCred};
 use user::trace;
@@ -30,6 +32,22 @@ pub(super) fn selftest_wasi() {
         Err(errno) => trace::line!(
             trace::Channel::Init,
             "WASI:SPAWN:FAIL errno={errno} stdcheck was refused"
+        ),
+    }
+    let started = sys::spawnv_preopens(
+        fhs::bin::THREADCHECK,
+        &["threadcheck"],
+        &[],
+        Personality::Linux,
+        SpawnCred::As(cred),
+        None,
+        &[],
+    );
+    match started {
+        Ok(pid) => trace::line!(trace::Channel::Init, "WASI:THREADS:PASS pid={pid}"),
+        Err(errno) => trace::line!(
+            trace::Channel::Init,
+            "WASI:THREADS:FAIL errno={errno} threadcheck was refused"
         ),
     }
 }

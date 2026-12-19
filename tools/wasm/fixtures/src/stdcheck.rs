@@ -7,7 +7,7 @@
 //!
 //! Lines (parsed by `tools/wasm/judge.py`):
 //!   `WASI:STDCHECK:STEP:<name>` per step passed,
-//!   `WASI:STDCHECK:PASS` at the end, or `WASI:STDCHECK:FAIL:<step> <why>`
+//!   `WASI:STDCHECK:PASS ms=<run> pages=<memory>` at the end, or `WASI:STDCHECK:FAIL:<step> <why>`
 //!   (exit 1). A fixture writes them itself: it runs on no LazyOS crate.
 
 use std::collections::HashMap;
@@ -156,14 +156,36 @@ fn confinement() {
     step("confined");
 }
 
-/// A thread is refused cleanly until threads are (stage WA4b).
+/// A thread starts and is joined, and does I/O the main thread checks: it
+/// prints, and writes a file in the preopen the main thread reads back
+/// (stage WA4b: a thread's calls copy through the same program memory on
+/// its own Worker; `threadcheck` does the rest).
 fn threads() {
-    let spawned = std::thread::Builder::new().spawn(|| 1);
-    check("threads", spawned.is_err(), "a thread started");
+    let path = format!("{}/stdcheck-thread", fhs::mount::TMP);
+    let theirs = path.clone();
+    let joined = std::thread::Builder::new()
+        .spawn(move || {
+            println!("WASI:STDCHECK:THREAD:says hello");
+            fs::write(&theirs, b"from a thread").is_ok()
+        })
+        .map(|handle| handle.join());
+    check(
+        "threads",
+        matches!(joined, Ok(Ok(true))),
+        "a thread did not start, join or write",
+    );
+    let read = fs::read(&path);
+    check(
+        "threads",
+        read.as_deref().ok() == Some(&b"from a thread"[..]),
+        "the thread's file did not read back",
+    );
+    check("threads", fs::remove_file(&path).is_ok(), "remove");
     step("threads");
 }
 
 fn main() {
+    let started = Instant::now();
     args_and_env();
     clocks();
     heap();
@@ -171,5 +193,10 @@ fn main() {
     confinement();
     threads();
     let _ = std::io::stdout().flush();
-    println!("WASI:STDCHECK:PASS");
+    // Its run and its memory in 64 KiB pages (`portability.md` reports them).
+    println!(
+        "WASI:STDCHECK:PASS ms={} pages={}",
+        started.elapsed().as_millis(),
+        core::arch::wasm32::memory_size(0)
+    );
 }

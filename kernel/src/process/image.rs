@@ -89,10 +89,11 @@ const MAX_PROGRAM_PAGES: u32 = 16_384;
 /// task's Worker. Returns where the heap's break starts: the end of the
 /// memory's initial size. Nothing of the module runs here.
 ///
-/// The memory's maximum (capped, [`cap_memory`]) and the module's bytes
-/// (the host keeps a copy while the program runs) are charged to `uid`
-/// against `aspace`, refunded when the space is freed
-/// (`quota::forget_address_space`), as an ELF's segments are.
+/// The module's bytes (the host keeps a copy while the program runs) and
+/// the memory are charged to `uid` against `aspace`, refunded when the
+/// space is freed (`quota::forget_address_space`), as an ELF's segments
+/// are: a native program's whole maximum (capped, [`cap_memory`]), a WASI
+/// program's initial size ([`memory_charge`]).
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn load_module<I: Image + ?Sized>(
     aspace: AddressSpace,
@@ -130,17 +131,37 @@ pub(crate) fn load_module<I: Image + ?Sized>(
         return Err("the module is not a program of the personality it was started under");
     }
     let program = cap_memory(program)?;
-    // The memory's whole maximum is reserved now: the program grows it
-    // itself (`memory.grow`), which no call sees, so a charge at its next
-    // call would let one that never calls hold memory its quota refuses.
-    let charge = program.max_bytes().saturating_add(len as u64);
+    let bytes = match program.kind {
+        wasmprog::Kind::Wasi => route_waits(bytes)?,
+        wasmprog::Kind::Native => bytes,
+    };
+    let len = bytes.len();
+    let memory = memory_charge(&program);
+    let charge = memory.saturating_add(len as u64);
     crate::quota::charge_space(uid, aspace, charge).map_err(|_| super::loader::OUT_OF_MEMORY)?;
     // `Arc::new` moves the bytes in (a small header, no second copy).
-    if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes), program, program.max_bytes()) {
+    if !crate::arch::aspace::attach_program(aspace, Arc::new(bytes), program, memory) {
         crate::quota::release_space(uid, aspace, charge);
         return Err("the program's address space is not fresh");
     }
     Ok(program.initial_bytes())
+}
+
+/// What a program's memory is charged when it loads. A native program
+/// grows it itself (`memory.grow`), which no call sees, so its whole
+/// maximum is reserved now: a charge at its next call would let one that
+/// never calls hold memory its quota refuses. A WASI program's every
+/// `memory.grow` was routed to the kernel ([`route_waits`]), which charges
+/// each growth before the host adds it (`arch::wasm::aspace::grow_program`,
+/// and `append_private` for the kernel's buffer copies), so only its
+/// initial size is charged now: apps that each declare 256 MiB and use a
+/// few share one uid's quota.
+#[cfg(target_arch = "wasm32")]
+fn memory_charge(program: &wasmprog::Program) -> u64 {
+    match program.kind {
+        wasmprog::Kind::Wasi => program.initial_bytes(),
+        wasmprog::Kind::Native => program.max_bytes(),
+    }
 }
 
 /// `program` with a WASI program's memory maximum lowered to what an app
@@ -166,6 +187,42 @@ fn cap_memory(mut program: wasmprog::Program) -> Result<wasmprog::Program, &'sta
     }
     program.max_pages = program.max_pages.min(cap);
     Ok(program)
+}
+
+/// A WASI program's module with its waits and its `memory.grow` routed to
+/// the kernel (`wasmprog::waits`, stage WA4b): every `memory.atomic.wait`
+/// would hold the one CPU in the program's own code, and every grow would
+/// hold memory its uid was not charged, so the module runs only routed.
+/// The rewrite asks the heap before it holds anything that grows with the
+/// module (twice the module to count the sites, then the output's bound)
+/// and is refused when the heap could not keep its reserve through that.
+#[cfg(target_arch = "wasm32")]
+fn route_waits(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
+    let routed = wasmprog::waits::route(
+        &bytes,
+        crate::latency::window::poll_point,
+        crate::task::heap_keeps_reserve,
+    )
+    .map_err(|why| {
+        if why == wasmprog::waits::NO_MEMORY {
+            super::loader::OUT_OF_MEMORY
+        } else {
+            why
+        }
+    })?;
+    let Some(routed) = routed else {
+        return Ok(bytes);
+    };
+    crate::trace::event!(
+        tracefmt::Channel::Proc,
+        "WASM:WAITS",
+        sites = routed.sites,
+        grows = routed.grows,
+        helpers = routed.helpers,
+        bytes = routed.bytes.len(),
+        was = bytes.len()
+    );
+    Ok(routed.bytes)
 }
 
 /// Read `image` whole into `bytes`, a piece at a time with a poll point

@@ -150,9 +150,11 @@ fn spawn_linux_in<I: Image + ?Sized>(
         sid,
         exit_status: 0,
         // On WebAssembly a WASI program's native break starts past its
-        // initial memory, as a native program's does (`started.brk`): its
-        // buffer copies (`ipc::shared::copies::place`) and a native `sbrk`
-        // grow the memory from there, never over its data at offset 0.
+        // initial memory, as a native program's does (`started.brk`), never
+        // over its data at offset 0: what `sbrk(0)` answers. Its libc grows
+        // the memory itself, so its buffer copies go at the memory's end
+        // (`ipc::shared::copies::place_at_end`) and a native `sbrk` that
+        // would move the break is refused (`arch::aspace::grow_private`).
         heap_break: if cfg!(target_arch = "wasm32") {
             started.brk
         } else {

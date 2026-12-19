@@ -83,9 +83,12 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     // handoffs (`ipc::shared::copies`): what they hold, its own writes and
     // the kernel's into them in this call, is the buffers' before another
     // Worker runs, and what others changed is in them once it runs again.
+    // A thread of the same program runs on the same memory: its copies
+    // stay where they are, and whichever of its threads next hands the
+    // CPU to anything else pushes them (WA4b).
     let program = own_program();
-    if let Some(space) = program {
-        crate::ipc::shared::sync_out(home, space);
+    if let Some(space) = program.filter(|&space| program_of(target) != Some(space)) {
+        crate::ipc::shared::sync_out(space);
     }
     // From `run` until `park` returns, another Worker holds the CPU: this
     // one touches nothing of the kernel's but atomics (the rule the timer's
@@ -94,7 +97,7 @@ pub(super) fn hand_over(me: usize, base: u64, target: usize, next: u64) {
     park(me, mine, generation);
     HOME.store(home, Ordering::Relaxed);
     if let Some(space) = program {
-        crate::ipc::shared::sync_in(home, space);
+        crate::ipc::shared::sync_in(space);
     }
 }
 
@@ -160,7 +163,17 @@ pub(super) fn retire(slot: usize) {
     let Some(hosted) = HOSTED.get(slot) else {
         return;
     };
-    if HOME.load(Ordering::Relaxed) == slot || !hosted.swap(false, Ordering::SeqCst) {
+    if HOME.load(Ordering::Relaxed) == slot {
+        return;
+    }
+    if !hosted.swap(false, Ordering::SeqCst) {
+        // No Worker, but perhaps a program shared for a thread that ended
+        // before it first ran (WA4b): the host lets go of it now, rather
+        // than hand it to this slot's next task. Its program word was set
+        // at the spawn (`exec::adopt_thread`): cleared too, or the next
+        // task's first tick would sync a dead program's copies.
+        slot_word(&PROGRAM, slot).store(0, Ordering::SeqCst);
+        host::end_thread(slot, false);
         return;
     }
     // Woken by the notify, the host sees the new generation and leaves the
@@ -224,6 +237,12 @@ pub(super) fn holds(slot: usize) -> bool {
             .is_some_and(|word| word.load(Ordering::SeqCst) != 0)
 }
 
+/// The space whose program the Worker of `slot` runs, if it runs one.
+pub(super) fn program_of(slot: usize) -> Option<AddressSpace> {
+    let raw = PROGRAM.get(slot)?.load(Ordering::SeqCst);
+    (raw != 0).then(|| AddressSpace::from_raw(raw))
+}
+
 /// The space whose program runs on the Worker holding the CPU, if one does.
 pub(super) fn own_program() -> Option<AddressSpace> {
     let home = HOME.load(Ordering::Relaxed);
@@ -238,8 +257,9 @@ pub(super) fn home() -> Option<usize> {
     (home != BOOT && home != TIMER).then_some(home)
 }
 
-/// Record that the Worker of `slot`, holding the CPU, runs the program of
-/// `space` (0 when it ended).
+/// Record that the Worker of `slot` runs the program of `space` (0 when
+/// it ended): set by that Worker holding the CPU, or by its creator before
+/// it first runs (`exec::adopt_thread`).
 pub(super) fn set_program(slot: usize, space: AddressSpace) {
     slot_word(&PROGRAM, slot).store(space.raw(), Ordering::SeqCst);
 }
@@ -272,8 +292,10 @@ pub extern "C" fn lazyos_thread(slot: u32, frame: u32, generation: u32) {
     };
     if saved.user != 0 {
         // A program's first context (`exec::new_context`): instantiate it
-        // on this Worker and call `_start` (WA2b); never returns.
-        super::program::start(slot, generation);
+        // on this Worker and call `_start` (WA2b), or a WASI program's
+        // thread (`exec::new_thread_context`, its start block in the stack
+        // word: WA4b); never returns.
+        super::program::start(slot, generation, saved.ctx.sp());
     }
     super::irq::disable();
     // A fresh context is in no syscall (the word is the Worker's own).

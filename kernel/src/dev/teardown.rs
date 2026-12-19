@@ -72,7 +72,12 @@ pub fn release_claim(id: DeviceId, actor: usize, why: u32, live_table: AddressSp
             }
             quota::release(claim.uid, Resource::DmaMemory, record.pages * PAGE_SIZE);
         } else {
-            crate::ipc::shared::close_owned_for_task(claim.owner, record.object_id, true);
+            crate::ipc::shared::close_owned_for_task(
+                claim.owner,
+                record.object_id,
+                true,
+                live_table,
+            );
         }
     }
     let bytes = unmap_all(&claim, live_table);

@@ -103,9 +103,9 @@ struct Slot {
     /// What the loader found the module to be (its contract and memory),
     /// kept while the space lives: a WASI program's gate asks for it.
     program: Option<Program>,
-    /// Whether a task started the program: a space runs its program once
-    /// (a second task on it, a thread, would run `_start` again on a fresh
-    /// memory: refused until threads are, WA3).
+    /// Whether a task started the program: a space runs its `_start` once;
+    /// a later task on it is a thread of a WASI program that has an entry
+    /// for one (WA4b), or is refused.
     started: bool,
     /// Bytes of the program's memory its uid has been charged for, from
     /// the loader's initial pages on (`program::settle`).
@@ -237,6 +237,19 @@ impl Spaces {
         let slot = self.slots.get_mut(space.slot()?)?;
         slot.started = true;
         Some((slot.module.take()?, slot.program?))
+    }
+
+    /// Whether live program `space` was started and is a WASI program
+    /// with an entry for its threads: a new task on it is a thread.
+    pub fn started_threads(&self, space: AddressSpace) -> bool {
+        let started = space
+            .slot()
+            .and_then(|index| self.slots.get(index))
+            .is_some_and(|slot| slot.started);
+        started
+            && self
+                .program(space)
+                .is_some_and(|p| p.kind == wasmprog::Kind::Wasi && p.threads)
     }
 
     /// What the loader found live program `space`'s module to be.
