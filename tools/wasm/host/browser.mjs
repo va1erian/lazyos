@@ -16,7 +16,10 @@
 // Steps: {"wait_for": TEXT, "seconds": N}, {"settle": true},
 // {"compare": NAME} (the canvas against the framebuffer), {"shot": NAME},
 // {"move": [X, Y]}, {"click": [X, Y]}, {"type": TEXT}, {"key": CODE},
-// {"wait": MS}.
+// {"wait": MS}, and by name (`pointer.mjs`, the guest's `UI:` lines):
+// {"move_to": TARGET} and {"click_at": TARGET, "until": TEXT,
+// "retries": N} (the click again while no new line holds TEXT), each
+// waiting `seconds` for the name.
 
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs";
@@ -24,6 +27,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { launch as launchChrome } from "./cdp.mjs";
 import { launch as launchFirefox } from "./bidi.mjs";
+import { resolve as resolveTarget } from "./pointer.mjs";
 
 const args = process.argv.slice(2);
 const value = (name, fallback) => {
@@ -147,7 +151,7 @@ async function drive(page, url) {
   // began), so a judge can time one line against another.
   const opened = Date.now();
   const marks = {};
-  const awaited = steps.map((step) => step.wait_for).filter((text) => text !== undefined);
+  const awaited = steps.flatMap((step) => [step.wait_for, step.until]).filter((text) => text !== undefined);
   const onLine = (text) => {
     for (const line of text.split("\n")) {
       for (const wanted of awaited) {
@@ -180,6 +184,31 @@ async function drive(page, url) {
       });
     });
 
+  // Where a named target is, once the guest printed it.
+  const pointAt = async (target, limit) => {
+    const deadline = Date.now() + limit * 1000;
+    for (;;) {
+      const pixel = resolveTarget(target, lines);
+      if (pixel !== null) return pixel;
+      if (Date.now() > deadline) throw new Error(`no UI: line for ${JSON.stringify(target)} in ${limit} s`);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
+  // A click, again while no line after it holds `until` (a click the guest
+  // was not ready for), up to `retries` more times.
+  const clickUntil = async (pixel, until, retries, limit) => {
+    for (let attempt = 0; ; attempt++) {
+      const before = lines.length;
+      await page.click(pixel);
+      if (until === undefined) return;
+      const seen = () => lines.slice(before).some((line) => line.includes(until));
+      const deadline = Date.now() + limit * 1000;
+      while (!seen() && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
+      if (seen()) return;
+      if (attempt >= retries) throw new Error(`no line with ${JSON.stringify(until)} after the click`);
+    }
+  };
+
   const report = { browser: page.version, steps: [], shots: [], compares: [], marks };
   // Whether the page has what it needs: shared memory (COOP/COEP) and
   // `Atomics.waitAsync`. The page refuses to run without them; this says
@@ -203,12 +232,17 @@ async function drive(page, url) {
       writeFileSync(path, await page.screenshot(WIDTH, HEIGHT));
       report.shots.push(path);
     }
+    if (step.move_to !== undefined) await page.move(await pointAt(step.move_to, step.seconds || 60));
+    if (step.click_at !== undefined) {
+      const pixel = await pointAt(step.click_at, step.seconds || 60);
+      await clickUntil(pixel, step.until, step.retries || 0, step.seconds || 60);
+    }
     if (step.move !== undefined) await page.move(step.move);
     if (step.click !== undefined) await page.click(step.click);
     if (step.type !== undefined) for (const char of step.type) await page.key(char);
     if (step.key !== undefined) await page.key(step.key);
     if (step.wait !== undefined) await new Promise((done) => setTimeout(done, step.wait));
-    report.steps.push({ step, ms: Date.now() - started });
+    report.steps.push({ step, at: started - opened, ms: Date.now() - started });
   }
   report.page = await evaluate(`(() => {
     const l = window.lazyos;
