@@ -2993,16 +2993,17 @@ this section is the as-built part.
   apart along a back-and-forth path, then the button up. The drivers gained
   `down`, `drag` and `up` (`cdp.mjs`, `bidi.mjs`; BiDi keeps the button's
   state from one action list to the next).
-- **The page's window** (`web/perf.mjs`): `begin()` empties the screen's
-  and the input's 512-sample rings, and `end()` returns the draws' end
-  times, their costs, the wake-to-draw and input-to-next-draw times and the
-  counts since. The screen now keeps each draw's end time
-  (`stats.drawnAt`), and the runner hands the page a count of its Workers
-  (`runKernel`'s `onCounts`, `window.lazyos.workers()`).
+- **The page's window** (`web/perf.mjs`): `begin()` opens a window that
+  keeps every canvas draw and every answered input until `end()` (capped at
+  100,000), and `end()` returns the draws' end times, their costs, the
+  wake-to-draw and input-to-next-draw times and the counts. The screen
+  hands each draw to it (`onDrawn`), and the runner hands the page a count
+  of its Workers (`runKernel`'s `onCounts`, `window.lazyos.workers()`).
 - **Memory** (`host/memory.mjs`) is the operating system's figure: every
   process of the browser the harness started (its tree, and whatever names
   its profile), with private resident and committed bytes. It reads
-  Windows' performance counters, or `/proc/<pid>/smaps_rollup` on Linux. Chrome's
+  Windows' raw performance counters (and checks every process of the tree
+  was counted), or `/proc/<pid>/smaps_rollup` on Linux. Chrome's
   `performance.measureUserAgentSpecificMemory()` was tried and dropped: a
   headless Chrome did not answer it within 60 s (it waits for a garbage
   collection).
@@ -3016,32 +3017,34 @@ this section is the as-built part.
   `web/perf.test.mjs` test the new parts. No kernel, program or app code
   changed.
 
-Measured (five runs per browser, Chrome 159 and Firefox 163, headless, on
-an Intel Core Ultra 7 270K Plus; ranges over the runs):
+Measured (five runs in Chrome 159, seven in Firefox 163, headless, on
+an Intel Core Ultra 7 270K Plus; ranges over the runs; a drag of 750 moves
+16 ms apart):
 
 | What | Chrome 159 | Firefox 163 |
 |---|---|---|
 | The bundle, compressed (kernel stripped, volume, page) | 10,305,789 B brotli, 12,685,190 B gzip | (the same) |
-| Page opened to the login screen | 1,054 to 1,123 ms | 1,188 to 1,475 ms |
-| Log in clicked to the desktop | 158 to 332 ms | 153 to 170 ms |
-| Menu row to `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 121 to 129, 175 to 196, 224 to 237, 418 to 459, 339 to 387 ms | 111 to 122, 170 to 183, 198 to 217, 374 to 420, 362 to 388 ms |
-| Drag: compositor repaints per 5 s at 62.5 moves a second | 312 to 314 (compose 1.70 to 1.79 ms, present 0.65 to 0.96 ms each) | 311 to 312 (1.60 to 1.67 ms, 0.65 to 0.76 ms) |
-| Drag: input to the next canvas draw, p50 / p95 / max | 9.4 to 9.8 / 10.3 to 10.6 / 12.3 to 17.5 ms | 6.2 to 6.4 / 9.3 to 9.6 / 11.5 to 13.0 ms |
-| Browser memory, private resident: login screen, desktop, five apps | 578 to 592, 613 to 643, 860 to 924 MiB | 940 to 1,022, 841 to 860, 1,314 to 1,330 MiB |
+| Page opened to the login screen | 1,053 to 1,140 ms | 1,114 to 1,267 ms |
+| Log in clicked to the desktop | 163 to 168 ms | 155 to 169 ms |
+| Menu row to `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 124 to 140, 182 to 206, 228 to 242, 429 to 446, 351 to 410 ms | 115 to 130, 158 to 183, 204 to 220, 397 to 428, 350 to 396 ms |
+| Drag: compositor repaints per 5 s at 62.5 moves a second | 306 to 312 (compose 1.77 to 1.84 ms, present 0.61 to 0.74 ms each) | 307 to 314 (1.63 to 1.68 ms, 0.66 to 0.79 ms) |
+| Drag: input to the next canvas draw, p50 / p95 / max | 9.1 to 9.6 / 10.2 to 10.4 / 12.3 to 21.2 ms | 6.2 to 6.7 / 9.3 to 10.3 / 13.2 to 34.2 ms |
+| Browser memory, private resident: login screen, desktop, five apps | 572 to 590, 628 to 674, 858 to 926 MiB | 952 to 1,010, 844 to 860, 1,294 to 1,331 MiB |
+| Browser memory, committed, five apps | 2,007 to 2,080 MiB | 2,576 to 2,612 MiB |
 | The page's Workers with five apps | 24 (79 threads started) | 24 |
 
 | Program | Module | Package | Memory at first frame | `UP` after its click |
 |---|---:|---:|---:|---|
-| Calculator (`xui-calc`) | 2,704,900 B | 1,051,433 B | 3.9 MiB | 111 to 129 ms |
-| Docs (`xui-docs`) | 3,559,021 B | 1,447,084 B | 17.1 MiB | 170 to 196 ms |
-| Paint (`xui-paint`) | 3,969,184 B | 1,621,315 B | 14.5 MiB | 198 to 237 ms |
-| Picture Viewer (`lrplay`) | 6,235,929 B | 2,687,748 B | 60.0 MiB | 374 to 459 ms |
-| Settings (`xui-settings`) | 3,099,777 B | 1,198,907 B | 11.9 MiB | 339 to 388 ms |
+| Calculator (`xui-calc`) | 2,704,900 B | 1,051,433 B | 3.9 MiB | 115 to 140 ms |
+| Docs (`xui-docs`) | 3,559,021 B | 1,447,084 B | 17.1 MiB | 158 to 206 ms |
+| Paint (`xui-paint`) | 3,969,184 B | 1,621,315 B | 14.5 MiB | 204 to 242 ms |
+| Picture Viewer (`lrplay`) | 6,235,929 B | 2,687,748 B | 60.0 MiB | 397 to 446 ms |
+| Settings (`xui-settings`) | 3,099,777 B | 1,198,907 B | 11.9 MiB | 350 to 410 ms |
 
-Opening the five took Chrome's resident memory up by about 292 MiB
-(medians): their 107 MiB of memory, plus about 37 MiB per app for its
+Opening the five took Chrome's resident memory up by about 227 MiB
+(medians): their 107 MiB of memory, plus about 24 MiB per app for its
 Worker, its compiled module and its copies. In Firefox the rise was about
-461 MiB, about 71 MiB per app beyond its memory.
+466 MiB, about 72 MiB per app beyond its memory.
 `/try/` was not re-measured: fetching its 105 MB bundle needed an approval
 this run did not get. Its column in the WA5 table comes from its records
 and is marked.
@@ -3054,9 +3057,13 @@ Left:
    service worker for Pages, and `pages.yml` (the decision's next steps in
    the WA5 page). Nothing on the live site changed.
 3. Frame pacing in a visible tab: headless browsers draw the canvas
-   unpaced (72 to 123 draws a second here), so the page's frame times do
+   unpaced (73 to 123 draws a second here), so the page's frame times do
    not say what a display shows. Safari is still untested.
-4. The page's gaps listed under WA3b, WA4b2 and WA4c stand: no Terminal or
+4. A login race in LazyShell: it sets the taskbar geometry of the login
+   window `xuid` has just reaped and reports the `ENOENT` as
+   `SHELL:ICONGEOM:FAIL`, which the judge treats as fatal (3 of 10 earlier
+   Firefox runs, none of Chrome's).
+5. The page's gaps listed under WA3b, WA4b2 and WA4c stand: no Terminal or
    fork, five apps, no network, missing desktop services, nothing
    persists across a reload.
 
