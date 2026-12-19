@@ -3,8 +3,8 @@
 // as its nginx and its service worker do), nothing outside it.
 
 import { createServer } from "node:http";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, relative, resolve, sep } from "node:path";
+import { createReadStream, existsSync, realpathSync, statSync } from "node:fs";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 
 // The page asks for these three; the bundle holds them gzipped, and its
 // nginx serves them with `Content-Encoding: gzip`, as this does.
@@ -12,12 +12,18 @@ const GZIPPED = new Set(["out.js", "qemu-system-x86_64.wasm", "qemu-system-x86_6
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json",
   ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm",
 };
 
+/** Whether `rel` (from `relative`) stays inside: on Windows a path on
+ * another drive comes back absolute. */
+const inside = (rel) => rel !== "" && !isAbsolute(rel) && !rel.startsWith("..") && !rel.split(sep).includes("..");
+
 /** The bundle's file a request path names, or null: nothing outside it,
- * through `..` or a link. */
+ * through `..`, another drive or a link. */
 export function servable(bundle, urlPath) {
   let wanted;
   try {
@@ -26,12 +32,11 @@ export function servable(bundle, urlPath) {
     return null;
   }
   const rel = relative(bundle, wanted);
-  if (rel === "" || rel.startsWith("..") || rel.split(sep).includes("..")) return null;
+  if (!inside(rel)) return null;
   const name = rel.split(sep).pop();
   const file = GZIPPED.has(name) ? `${wanted}.gz` : wanted;
   if (!existsSync(file) || !statSync(file).isFile()) return null;
-  const real = relative(realpathSync(bundle), realpathSync(file));
-  if (real.startsWith("..") || real.split(sep).includes("..")) return null;
+  if (!inside(relative(realpathSync(bundle), realpathSync(file)))) return null;
   return { file, gzipped: GZIPPED.has(name), name };
 }
 
@@ -51,7 +56,11 @@ export function serve(bundle) {
       "Cross-Origin-Resource-Policy": "same-origin",
       "Cache-Control": "no-store",
     });
-    response.end(readFileSync(found.file));
+    // Streamed: the disk image is hundreds of MB, and the driver's event
+    // loop times the page meanwhile.
+    createReadStream(found.file)
+      .on("error", () => response.destroy())
+      .pipe(response);
   });
   return new Promise((done) => server.listen(0, "127.0.0.1", () => done(server)));
 }

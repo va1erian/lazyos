@@ -32,8 +32,7 @@ def write_png(path: Path, width: int, height: int, paint) -> None:
 def a_report(**extra) -> dict:
     seen = [{"line": "INIT:SHELL:PASS", "at": 7000}, {"line": "SHELL:UP:PASS", "at": 30000},
             {"line": "CALC:UP:PASS", "at": 41000}]
-    clicks = [{"at": [297, 503], "clickedAt": 35000, "until": "INIT:LAUNCH:PASS app=os.lazy.calc"},
-              {"at": [297, 503], "clickedAt": 36000, "until": "INIT:LAUNCH:PASS app=os.lazy.calc"}]
+    clicks = [{"at": [297, 503], "clickedAt": 36000, "tries": 2, "until": "INIT:LAUNCH:PASS app=os.lazy.calc"}]
     return {"ok": True, "browser": "Chrome/1", "seen": seen, "clicks": clicks, "memory": [], **extra}
 
 
@@ -52,7 +51,7 @@ class Script(unittest.TestCase):
 
 
 class Metrics(unittest.TestCase):
-    def test_times_run_from_the_last_click_of_a_launch(self) -> None:
+    def test_times_run_from_a_launchs_first_press(self) -> None:
         got = try_perf.run_metrics(a_report(), Path("."))
         self.assertEqual(got["marks_ms"]["SHELL:UP:PASS"], 30000)
         self.assertEqual(got["menu_click_to_up_ms"]["CALC"], 5000)
@@ -62,6 +61,10 @@ class Metrics(unittest.TestCase):
         report = a_report()
         report["seen"][2]["at"] = 35500
         self.assertIsNone(try_perf.run_metrics(report, Path("."))["menu_click_to_up_ms"]["CALC"])
+
+    def test_a_drag_without_its_shots_is_a_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            self.assertIsNone(try_perf.title_moved(Path(scratch), {"from": [1, 1], "to": [2, 2]}))
 
     def test_problems_name_what_is_missing(self) -> None:
         report = a_report(ok=False, error="no DOCS:UP:PASS in 120 s")
@@ -77,7 +80,7 @@ class Metrics(unittest.TestCase):
                 {"problems": ["x"], "marks_ms": {"SHELL:UP:PASS": 99000}}]
         got = try_perf.ranges(runs)
         self.assertEqual(got["passed"], 2)
-        self.assertEqual(got["open_to_shell_up_ms"], {"min": 30000, "median": 32000.0, "max": 34000})
+        self.assertEqual(got["open_to_shell_up_pass_ms"], {"min": 30000, "median": 32000.0, "max": 34000})
 
 
 class TitleMoved(unittest.TestCase):

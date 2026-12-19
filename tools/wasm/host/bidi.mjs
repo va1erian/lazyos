@@ -130,6 +130,14 @@ class BidiPage {
     return this.session.send("session.subscribe", { events: ["log.entryAdded"] });
   }
 
+  /** Run `source` in the page before its own scripts, on every load. */
+  preload(source) {
+    return this.session.send("script.addPreloadScript", {
+      functionDeclaration: `() => {\n${source}\n}`,
+      contexts: [this.context],
+    });
+  }
+
   async open(url, width, height) {
     await this.session.send("browsingContext.setViewport", {
       context: this.context,

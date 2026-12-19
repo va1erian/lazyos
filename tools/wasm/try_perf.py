@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import shutil
 import statistics
 import subprocess
 import sys
@@ -79,6 +80,9 @@ def script() -> list:
         steps += [
             {"click": START, "until": "SHELL:MENU:OPEN", "seconds": 30, "retries": 3},
             {"click": category, "until": "SHELL:SUBMENU:OPEN", "seconds": 30, "retries": 2},
+            # Across into the submenu on the category's row, then down to
+            # the app's: a straight line would cross the next category.
+            {"move": [row[0], category[1]]},
             {"click": row, "until": f"INIT:LAUNCH:PASS app={package}", "seconds": 60, "retries": 1},
             {"wait_for": f"{channel}:UP:PASS", "seconds": 120},
             {"wait": 2000},
@@ -103,11 +107,15 @@ def pixel(image: tuple, at: list) -> bytes | None:
     return pixels[start:start + 3]
 
 
-def title_moved(out: Path, drag: dict) -> bool:
+def title_moved(out: Path, drag: dict) -> bool | None:
     """Whether Settings' title bar left the press point for where the
     pointer let it go: its colour under the press in `apps.png`, found at
     either side of the release point in `dragged.png` (the pointer itself
-    covers that point) and no longer under the press."""
+    covers that point) and no longer under the press. None without both
+    shots. Looser than the native page's `UI:RECT` check: it finds the bar
+    near the release point, not its exact place."""
+    if not (out / "apps.png").is_file() or not (out / "dragged.png").is_file():
+        return None
     before, after = decode_png(out / "apps.png"), decode_png(out / "dragged.png")
     start, end = drag["from"], drag["to"]
     title = pixel(before, start)
@@ -122,7 +130,9 @@ def run_metrics(report: dict, out: Path) -> dict:
     marks = {mark: first_at(seen, mark) for mark in MARKS}
     ups = {}
     for package, channel, _, _ in APPS:
-        clicked = [c["clickedAt"] for c in clicks if c.get("until") == f"INIT:LAUNCH:PASS app={package}"]
+        # From the row's first press, as `browser_judge.timings` counts.
+        clicked = [c["clickedAt"] for c in clicks
+                   if c.get("until") == f"INIT:LAUNCH:PASS app={package}" and c.get("clickedAt") is not None]
         up = first_at(seen, f"{channel}:UP:PASS", clicked[-1]) if clicked else None
         ups[channel] = up - clicked[-1] if up is not None else None
     drags = report.get("drags") or []
@@ -154,6 +164,8 @@ def problems(report: dict, metrics: dict) -> list[str]:
     found += [f"{ch} did not start" for ch, ms in metrics["menu_click_to_up_ms"].items() if ms is None]
     if not metrics["drag"] or metrics["drag"]["compose"] is None:
         found.append("no XUID:COMPOSE period of drag repaints only")
+    elif metrics["drag"]["moved"] is None:
+        found.append("no shot before or after the drag")
     elif not metrics["drag"]["moved"]:
         found.append("Settings' title bar is not where the drag ended")
     for name in ("desktop", "apps", "dragged"):
@@ -167,15 +179,21 @@ def problems(report: dict, metrics: dict) -> list[str]:
 
 def one_run(node: str, kind: str, index: int, args) -> dict:
     out = OUT / f"{args.name}-{kind}-{index}"
-    out.mkdir(parents=True, exist_ok=True)
+    # A run reads only what it wrote: no shot of an earlier one.
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
     steps, log, report_path = out / "steps.json", out / "serial.log", out / "report.json"
-    report_path.unlink(missing_ok=True)
     steps.write_text(json.dumps(script(), indent=1), encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="lazyos-try-", dir=args.scratch) as scratch:
         command = [node, str(DRIVER), "--bundle", str(args.bundle), "--script", str(steps),
                    "--out", str(out), "--log", str(log), "--report", str(report_path),
                    "--scratch", scratch, "--seconds", str(args.seconds), "--kind", kind]
-        subprocess.run(command, cwd=ROOT, check=False)
+        try:
+            # The driver stops itself at --seconds; this is for a driver
+            # that cannot.
+            subprocess.run(command, cwd=ROOT, check=False, timeout=args.seconds + 180)
+        except subprocess.TimeoutExpired:
+            return {"run": index, "dir": str(out), "problems": ["the driver did not stop"]}
     if not report_path.is_file():
         return {"run": index, "dir": str(out), "problems": ["the driver left no report"]}
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -196,12 +214,13 @@ def ranges(runs: list) -> dict:
         return run
 
     wanted = {
-        **{f"open_to_{mark.split(':')[0].lower()}_{mark.split(':')[1].lower()}_ms": ("marks_ms", mark)
+        **{"open_to_" + "_".join(filter(None, mark.lower().split(":"))) + "_ms": ("marks_ms", mark)
            for mark in MARKS},
         **{f"up_ms_{ch}": ("menu_click_to_up_ms", ch) for _, ch, _, _ in APPS},
         "drag_canvas_fps": ("drag", "canvas_fps"),
         "drag_guest_fps": ("drag", "guest_fps"),
         "drag_repaints": ("drag", "compose", "repaints"),
+        "drag_kpx_per_repaint": ("drag", "compose", "kpx_per_repaint"),
         "drag_compose_us": ("drag", "compose", "compose_us_per_repaint"),
         "drag_present_us": ("drag", "compose", "present_us_per_repaint"),
         "drag_worst_us": ("drag", "compose", "worst_us"),

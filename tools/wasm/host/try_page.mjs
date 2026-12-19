@@ -11,14 +11,16 @@
 //       [--browser <exe>] [--scratch <dir>] [--seconds N]
 //
 // The page has no console lines of its own: the guest's serial port goes to
-// a terminal in it, read here through its `window.serialText()`, and the
-// first time each line is seen is its time. The pointer is the emulator's
+// a terminal in it, whose finished lines are read every 100 ms
+// (`serial_lines.mjs`); the read that first returns a line gives its time.
+// The pointer is the emulator's
 // relative mouse (`window.lazy.push`, the page's own input ring); it is
 // first pushed into the top-left corner, so later moves land on pixels.
 //
-// Steps: {"wait_for": TEXT, "seconds": N}, {"wait": MS}, {"shot": NAME}
-// (the canvas, as PNG), {"memory": NAME} (`memory.mjs`), {"click": [X, Y],
-// "until": TEXT, "seconds": N, "retries": N}, {"double_click": [X, Y],
+// Steps: {"wait_for": TEXT, "seconds": N}, {"wait": MS}, {"move": [X, Y]},
+// {"shot": NAME} (the canvas, as PNG), {"memory": NAME} (`memory.mjs`),
+// {"click": [X, Y], "until": TEXT, "seconds": N, "retries": N},
+// {"double_click": [X, Y],
 // ...the same}, and {"drag": [X, Y], "frames", "interval", "amplitude",
 // "period"} (the path of `drag.mjs`).
 
@@ -30,7 +32,7 @@ import { launch as launchFirefox } from "./bidi.mjs";
 import { findBrowser } from "./browsers.mjs";
 import { check as checkDrag, path as dragPath } from "./drag.mjs";
 import { sample as memorySample } from "./memory.mjs";
-import { SerialLines } from "./serial_lines.mjs";
+import { preloadSource } from "./serial_lines.mjs";
 import { serve } from "./bundle_server.mjs";
 
 const args = process.argv.slice(2);
@@ -68,7 +70,6 @@ async function drive(browser, url, report) {
   const errors = [];
   Object.assign(report, { browser: page.version, clicks: [], shots: [], memory: [], drags: [], seen, errors });
   const evaluate = (expression) => page.evaluate(expression);
-  const serial = new SerialLines();
   // The page's own console (the emulator's warnings), for the record.
   const consoleLines = [];
   report.console = consoleLines;
@@ -76,26 +77,33 @@ async function drive(browser, url, report) {
     (text) => consoleLines.length < 2000 && consoleLines.push(String(text).slice(0, 500)),
     (text) => errors.push(text),
   );
+  await page.preload(preloadSource());
   const opened = Date.now();
   await page.open(url, WIDTH, HEIGHT);
   const now = () => Date.now() - opened;
-  // Every 100 ms: the serial lines finished since the last read.
-  // The serial text is read every 100 ms for the whole run, whatever the
+  // The serial lines are read every 100 ms for the whole run, whatever the
   // steps do, so a line's time is when it came (to 100 ms and a read).
   let reading = Promise.resolve();
   let readError = null;
+  let row = 0;
+  const readOnce = async () => {
+    // A read the page could not answer (it is loading) is tried again.
+    const got = await evaluate(`window.__lazySerial ? window.__lazySerial(${row}) : null`).catch(() => null);
+    if (got === null || typeof got !== "object") return;
+    if (got.error) throw new Error(String(got.error));
+    if (!Array.isArray(got.lines) || !Number.isInteger(got.next) || got.next < row) {
+      throw new Error("the page's serial reader answered nonsense");
+    }
+    const at = now();
+    for (const line of got.lines) {
+      appendFileSync(logPath, `${String(line)}\n`);
+      seen.push({ line: String(line), at });
+    }
+    row = got.next;
+  };
   const read = () => {
-    reading = reading.then(async () => {
-      const text = await evaluate("window.serialText ? window.serialText() : ''").catch(() => "");
-      const at = now();
-      try {
-        for (const line of serial.take(text)) {
-          appendFileSync(logPath, `${line}\n`);
-          seen.push({ line, at });
-        }
-      } catch (error) {
-        readError = readError || error;
-      }
+    reading = reading.then(readOnce).catch((error) => {
+      readError = readError || error;
     });
     return reading;
   };
@@ -139,18 +147,22 @@ async function drive(browser, url, report) {
     await sleep(50);
     await push(EV_BTN, 0, 0);
   };
+  // One record a click step: its first press (the time a launch counts
+  // from, as the native page's does) and how many it took.
   const clickUntil = async (step, twice) => {
     const at = step.double_click || step.click;
+    const record = { at, until: step.until, clickedAt: null, tries: 0 };
+    report.clicks.push(record);
     for (let tries = 0; ; tries++) {
       const from = seen.length;
       await moveTo(at);
-      const clickedAt = now();
+      if (record.clickedAt === null) record.clickedAt = now();
+      record.tries = tries + 1;
       await press();
       if (twice) {
         await sleep(120);
         await press();
       }
-      report.clicks.push({ at, clickedAt, until: step.until });
       if (step.until === undefined) return;
       try {
         await waitFor(step.until, step.seconds || 60, from);
@@ -173,6 +185,7 @@ async function runSteps(steps, { report, browser, evaluate, waitFor, clickUntil,
   for (const step of steps) {
     if (step.wait_for !== undefined) await waitFor(step.wait_for, step.seconds || 60);
     if (step.wait !== undefined) await sleep(step.wait);
+    if (step.move !== undefined) await moveTo(step.move);
     if (step.click !== undefined) await clickUntil(step, false);
     if (step.double_click !== undefined) await clickUntil(step, true);
     if (step.shot !== undefined) {
@@ -219,6 +232,8 @@ async function drag(step, { moveTo, push, evaluate, read, now, seen }) {
     failure = error;
   }
   try {
+    // The release a poll after the last move, so it cannot land first.
+    await sleep(60);
     await push(EV_BTN, 0, 0);
   } catch (error) {
     if (failure === null) throw error;
@@ -260,9 +275,13 @@ async function main() {
     process.exit(1);
   });
   const report = { ok: false };
+  const save = () => writeFileSync(reportPath, JSON.stringify(report, null, 1));
   const overall = setTimeout(() => {
     appendFileSync(logPath, `TRY:BROWSER:TIMEOUT:${seconds}\n`);
-    browser.close().finally(() => process.exit(1));
+    report.error = `timeout after ${seconds} s`;
+    save();
+    // The browser goes with this process either way (`cdp.mjs`, `bidi.mjs`).
+    Promise.race([browser.close(), sleep(15_000)]).finally(() => process.exit(1));
   }, seconds * 1000);
   try {
     await drive(browser, `http://127.0.0.1:${port}/index.html`, report);
@@ -272,10 +291,10 @@ async function main() {
     appendFileSync(logPath, `TRY:BROWSER:FAIL:${report.error.split("\n").join(" | ")}\n`);
   } finally {
     clearTimeout(overall);
-    await browser.close();
+    save();
+    await browser.close().catch(() => {});
     server.close();
   }
-  writeFileSync(reportPath, JSON.stringify(report, null, 1));
 }
 
 await main();

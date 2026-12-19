@@ -75,6 +75,11 @@ class CdpPage {
     await this.session.send("Page.enable");
   }
 
+  /** Run `source` in the page before its own scripts, on every load. */
+  preload(source) {
+    return this.session.send("Page.addScriptToEvaluateOnNewDocument", { source });
+  }
+
   async open(url, width, height) {
     await this.session.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await this.session.send("Page.navigate", { url });
