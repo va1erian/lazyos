@@ -125,10 +125,20 @@ fn malformed_rules_and_paths_are_refused() {
             derive::<&str>(bad, Some(HOME), &[], &any),
             Err(PreopenError::NotNormal(_))
         ));
-        assert!(matches!(
-            derive::<&str>(INSTALL, Some(bad), &[], &any),
-            Err(PreopenError::NotNormal(_))
-        ));
+    }
+}
+
+#[test]
+fn a_home_not_in_normal_form_is_no_home() {
+    let any = volume(&["/x"], &[]);
+    for bad in ["home/user", "/home/../x", "/home/user/", "/home//user", ""] {
+        // A package without a $HOME rule launches as before.
+        let found = derive::<&str>(INSTALL, Some(bad), &["read:/x"], &any).unwrap();
+        assert_eq!(paths(&found), [INSTALL, "/x"], "{bad:?}");
+        // A $HOME rule names nothing and is reported missing.
+        let found = derive(INSTALL, Some(bad), &["read:$HOME/x"], &any).unwrap();
+        assert_eq!(paths(&found), [INSTALL], "{bad:?}");
+        assert_eq!(found.missing, [String::from("read:$HOME/x")], "{bad:?}");
     }
 }
 

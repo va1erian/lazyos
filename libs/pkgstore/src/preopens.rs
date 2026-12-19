@@ -97,8 +97,8 @@ pub fn normal(path: &str) -> bool {
 }
 
 /// The preopens of an app installed at `install_dir` (absolute), started
-/// with `home` as its `$HOME` (absolute; `None` when the session has none,
-/// and a `$HOME` rule then names nothing), from its manifest's `files`
+/// with `home` as its `$HOME` (absolute; `None` when the session has none
+/// or it is not in normal form, and a `$HOME` rule then names nothing), from its manifest's `files`
 /// rules. `node` says what a path names on the volume.
 pub fn derive<S: AsRef<str>>(
     install_dir: &str,
@@ -109,9 +109,9 @@ pub fn derive<S: AsRef<str>>(
     if !normal(install_dir) {
         return Err(PreopenError::NotNormal(String::from(install_dir)));
     }
-    if let Some(home) = home.filter(|home| !normal(home)) {
-        return Err(PreopenError::NotNormal(String::from(home)));
-    }
+    // A home not in normal form is no home: a `$HOME` rule then names
+    // nothing (reported missing), and a package without one is unaffected.
+    let home = home.filter(|home| normal(home));
     let mut out = Preopens::default();
     add(&mut out.paths, String::from(install_dir));
     for rule in files {
