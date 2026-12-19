@@ -85,18 +85,26 @@ impl Trace {
         self.line(format_args!("INPUTD:LAYOUT {}", layout.name()));
     }
 
-    pub(super) fn outputs(&mut self, outputs: &[Output]) {
+    /// The keys a pass decoded. While a session that takes passwords has
+    /// the keyboard (`secret`, `secret.rs`) a key's line keeps its state,
+    /// tick and sequence number but not which key or character it was.
+    pub(super) fn outputs(&mut self, outputs: &[Output], secret: bool) {
         if !self.on {
             return;
         }
         for output in outputs {
             match output {
+                Output::Key(key) if secret => {
+                    let state = state_name(key.state);
+                    self.line(format_args!(
+                        "INPUTD:KEY secret {state} t={} seq={}",
+                        sys::clock(),
+                        key.seq
+                    ));
+                }
+                Output::Text(_) if secret => self.line(format_args!("INPUTD:TEXT secret")),
                 Output::Key(key) => {
-                    let state = match key.state {
-                        KeyState::Down => "down",
-                        KeyState::Up => "up",
-                        KeyState::Repeat => "repeat",
-                    };
+                    let state = state_name(key.state);
                     // `t=`: the tick it was decoded, to place a late key;
                     // `seq=`: the raw bus number, so a gap shows where a
                     // key was lost (before the bus or after it).
@@ -161,6 +169,15 @@ impl Trace {
                 )),
             }
         }
+    }
+}
+
+/// A key's state as its trace line spells it.
+fn state_name(state: KeyState) -> &'static str {
+    match state {
+        KeyState::Down => "down",
+        KeyState::Up => "up",
+        KeyState::Repeat => "repeat",
     }
 }
 

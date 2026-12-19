@@ -20,9 +20,12 @@ impl wire::Server for Hub {
     /// event endpoint it carried; every way out but success closes it.
     fn open(&mut self, cx: &Caller, surface: Option<u64>, events: u64) -> Result<u64, Fault> {
         let opened = self.open_session(cx.sender, surface, events);
-        if opened.is_err() {
+        match opened {
+            Ok(session) => self.secret.note(session, cx.uid),
             // Decoded, so the endpoint is ours to close.
-            let _ = Endpoint::from_raw(events).release();
+            Err(_) => {
+                let _ = Endpoint::from_raw(events).release();
+            }
         }
         opened
     }

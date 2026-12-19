@@ -25,6 +25,8 @@
 //! (`LAZYOS_DESKTOP=1`) is graphical and every other image keeps the console
 //! prompt; a desktop image whose login screen cannot start (built with
 //! `LAZYOS_SHELL=0`) falls back to the console too (`LOGIN:GRAPHICAL:FAIL`).
+//! The WebAssembly kernel's logins are graphical too (stage WA3b): its
+//! console login could start no shell.
 //!
 //! Serial: `LOGIN:GREETER:PASS pid=<p>`, `LOGIN:AUTOLOGIN:PASS user=<u>` or
 //! `LOGIN:AUTOLOGIN:FAIL user=<u> reason=<r>` (`unknown-user`,
@@ -90,7 +92,10 @@ pub fn requested() -> bool {
     match configured.as_deref() {
         Some(GRAPHICAL) => true,
         Some(CONSOLE) => false,
-        _ => cfg!(lazyos_desktop),
+        // The WebAssembly kernel has no console login to offer: the
+        // passwd shell is BusyBox, an x86-64 Linux program that a page's
+        // Linux personality (WASI modules only) cannot run.
+        _ => cfg!(lazyos_desktop) || cfg!(target_arch = "wasm32"),
     }
 }
 

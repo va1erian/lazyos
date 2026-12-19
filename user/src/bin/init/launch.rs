@@ -208,6 +208,12 @@ pub(super) fn launch_row(
     retire_stopped(services, app.id);
     let mut row = Service::from_app(app, path_arg, cred);
     row.env = sessions::env(session, cred.uid);
+    // A WASI program reaches files through the directories its row names.
+    #[cfg(target_arch = "wasm32")]
+    if app.linux && !app.dirs.is_empty() {
+        row.preopens = super::preopens::of_builtin(app, &row.env)
+            .ok_or(messenger::Error::Errno(-messenger::errno::EINVAL))?;
+    }
     let result = start_row(services, broker, row, &cred, session, autostart)?;
     // The desktop shell opening in a login session opens the session: its
     // autostart apps follow, as the session's user (issue #623).

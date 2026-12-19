@@ -22,6 +22,7 @@ use super::delivery::{Delivery, Reach};
 use super::gamepad::{Gamepads, Resyncer};
 use super::keypages::KeyPages;
 use super::pointer::Cursor;
+use super::secret::SecretSessions;
 use super::shellout::ShellBacklog;
 
 /// Most hotkey chords the compositor may register.
@@ -64,6 +65,8 @@ pub(super) struct Hub {
     pub(super) hold: KeyHold,
     /// The machine layout and the logged-in user's own (`layoutsel.rs`).
     pub(super) layouts: LayoutChoice,
+    /// The sessions whose keys the trace never names (`secret.rs`).
+    pub(super) secret: SecretSessions,
 }
 
 impl Hub {
@@ -80,6 +83,7 @@ impl Hub {
             barrier: Barrier::new(),
             hold: KeyHold::new(),
             layouts: LayoutChoice::new(layout),
+            secret: SecretSessions::default(),
         }
     }
 
@@ -317,6 +321,7 @@ impl Hub {
         self.key_pages.forget(session);
         self.gamepads.forget(session);
         self.grants_forget(session);
+        self.secret.forget(session);
     }
 
     /// A session's endpoint died: drop it and tell the compositor.

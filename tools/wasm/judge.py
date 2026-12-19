@@ -65,9 +65,6 @@ STOPS = (
     # The threads fixture's failed step, or its spawn refused (WA4b).
     re.compile(r"WASI:THREADCHECK:FAIL:"),
     re.compile(r"^INIT:WASI:THREADS:FAIL"),
-    # The page's launcher refused (WA4c): `init` starts it once `pkgd`
-    # provisioned the core packages, so the services volume never does.
-    re.compile(r"^INIT:WASI:LAUNCHER:FAIL"),
     re.compile(r"PROC:WASI:FAIL:"),
     re.compile(r"wasm: the program did not compile: "),
 )

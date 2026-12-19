@@ -2137,7 +2137,8 @@ to compare when unchanged).
 
 Left:
 
-1. **WA3b, after WA4**: the login screen and a scripted login (above).
+1. **WA3b** (done, "What WA3b changed"): the login screen and a scripted
+   login.
 2. **Safari is untested** (no Safari runs on the Windows host), so 5.6's
    "tested in Safari before WA3" is still open. Firefox 163 passes the
    harness and ran the WA0a spike (5.6).
@@ -2822,8 +2823,9 @@ broken down here.
 
 Left:
 
-1. **WA3b**: the greeter, the session shell and a scripted login; the
-   launcher above gives way to LazyShell's menu then.
+1. **WA3b** (done, "What WA3b changed"): the greeter, the session shell
+   and a scripted login; the launcher above is deleted, LazyShell's menu
+   launches the apps.
 2. The rest of WA4b2's list: process spawning from an app (the IDE's
    player, the Playground, the explorer's opener), the modes a WASI
    program cannot set, Files' copies and moves.
@@ -2839,6 +2841,137 @@ Left:
    step opens its About page, so the text itself is not judged.
 6. The demo window is raised by a click on its title bar at a fixed
    point: the compositor's grid places it before any app.
+
+## What WA3b changed
+
+WA3b gives the page a desktop's session: it boots to the login screen,
+the harness logs in with a wrong password and then the right one, and the
+apps are launched from LazyShell's Start menu. The programs and the flow
+are the PC's (`docs/agents/build-and-run.md`, "Login and the session
+user").
+
+- **The page's kernel is a desktop's.** `browser.py` builds it with
+  `LAZYOS_DESKTOP=1` (the services and `xuid`, no `xdemo` or `dragdemo`),
+  and the page's volume (`wasm-volume --display <packages> <apps>`) adds
+  `logind`, and the login screen (`xui-greeter`) and LazyShell
+  (`xui-shell`) built for WASI by `apps.py --page`, at `fhs::bin::GREETER`
+  and `fhs::bin::LAZYSHELL`. `xdemo` is no longer on it.
+- **Logins on this kernel are graphical.** Without `sys/session/mode`,
+  `logind` picks the graphical login on `wasm32` as on a desktop image:
+  the console login would start the passwd shell, BusyBox, an x86-64
+  Linux program the page's Linux personality (WASI modules only) cannot
+  run. So `logind` has `init` launch the greeter as `_greeter`, takes its
+  `Login`, checks the password through `accountsd`, and has `init` launch
+  LazyShell into the new session as `user` with no capability; `init`
+  stops the greeter. Nothing about the flow is specific to the page.
+- **A built-in program's preopens come from its row.** LazyShell is no
+  package, so `init`'s registry row names its directories
+  (`AppSpec::dirs`): the session's home (its Desktop folder, which it
+  seeds), `/apps` (the launchers' icons), `/system/share` (the wallpaper)
+  and `/system/etc` (the account view, the UI probe's marker).
+  `pkgstore::preopens::fixed` checks them as a package's are checked: a
+  directory not there is left out and counted
+  (`INIT:LAUNCH:PREOPEN:MISSING`), the root or a path out of normal form
+  refuses the launch, and so does a list past the spawn limits. The greeter
+  names none: it only calls `logind`. `init`'s self-test refuses a row
+  naming `/` or a row other than the shell naming any. On the PC the field
+  is not read.
+- **`messengerctl launch-core` is deleted**, with `init`'s start of it:
+  the Start menu launches the apps through the same `init.Launch`, with
+  each package's label and preopens.
+- **The harness clicks by name.** `host/pointer.mjs` resolves a step's
+  `{window, widget?}`, `{menu}` or `{target}` (with an offset) from the
+  guest's `UI:RECT`/`UI:WIDGET` lines, as `session_pointer.py` does for the
+  QEMU sessions; `click_at` and `move_to` wait for the name, and `until`
+  with `retries` clicks again while no new line says the click took. The
+  wasm programs are built with the compositor's probe lines
+  (`LAZYOS_UI_PROBE=1` in `programs.py`, harmless to the services boot,
+  which runs no compositor), and the page's volume writes the marker and
+  puts `ui` in the trace mask. The keys a step types are followed by a
+  pause before the next click: in the first runs a click reached the guest
+  before the last key, and the login it pressed never came.
+- **The script and the judge** (`browser_judge.py`): the greeter's name,
+  `wrong`, Log in (`LOGIN:DENIED:PASS ... reason=bad-secret`,
+  `GREETER:LOGIN:FAIL ... errno=13`), then `lazy` (`GREETER:LOGIN:PASS`,
+  `LOGIN:OK:PASS`, `LOGIN:GRAPHICAL:PASS`), refused before accepted;
+  LazyShell's preopens, `SHELL:UP:PASS`, its desktop and menu, the greeter
+  stopped; then, from the Start menu, each core package (category, then
+  row): its submenu, launch, label, preopens, `UP` and memory. The
+  click on the name field must reach `inputd` at the pixel named (the
+  window's centre plus the offset), pressed then released, and each key
+  typed into the login screen must reach `inputd`'s trace unnamed (below).
+  Fatal besides the old stops: `LABEL:DENY`, a missing or
+  refused preopen, a session that could not start (`spawn-failed`,
+  `LOGIN:GRAPHICAL:FAIL`), any automatic login, a greeter build or setup
+  line, any `SHELL:...:FAIL`, and a core app that failed to start or kept
+  failing (LazyShell's `SHELL:FAILURE app=os.lazy...`). Five shots, each compared
+  with the framebuffer and passed through `pngstats.py`: the login screen,
+  the wrong password typed, the refusal (at least 2% of the band under
+  the Log in button, where the message is drawn, changed from the shot
+  before: the cleared field and the pointer on the button change the
+  window whatever the answer; the message changes about 4%), the desktop
+  (the login window and the taskbar band each at least half changed) and the five apps (no one
+  colour over 60%).
+- **No key typed into a password program is traced.** The page's `init`
+  is an evidence boot, so `inputd` runs with `trace=1`, and it printed
+  every key as `INPUTD:KEY code= sym=` and `INPUTD:TEXT u+`, the password
+  too. Now `inputd` notes the sessions opened by a program that takes
+  passwords, known by the uid the kernel stamped on its `Open` (`_greeter`,
+  `_elev`; `inputd/secret.rs`), and while one has the keyboard its lines
+  keep the key's state, tick and sequence number but not the key:
+  `INPUTD:KEY secret down t= seq=`, `INPUTD:TEXT secret`. The keys are
+  delivered as before. The judge requires one `INPUTD:TEXT secret` per
+  character typed into the login screen (13) and fails on any `u+` or
+  `sym=` of a password's character; its self-test has both. Other
+  sessions' lines are unchanged, and a desktop image runs `inputd` without
+  the trace.
+
+Measured (debug-profile kernel; apps release, `opt-level = "z"`, fat LTO,
+stripped; times as the driver saw the lines, from the page's opening and
+from the start of the click):
+
+| What | Chrome 159 | Firefox 163 |
+|---|---|---|
+| Page opened to `GREETER:UP:PASS` (the login screen drawn) | 1,005 to 1,231 ms | 1,200 to 1,712 ms |
+| Log in clicked to the login accepted (`GREETER:LOGIN:PASS`) | 37 to 53 ms | 51 to 69 ms |
+| Log in clicked to `SHELL:UP:PASS` (the desktop drawn) | 142 to 178 ms | 159 to 173 ms |
+| Menu row clicked to the app's `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 118 to 127, 155 to 206, 174 to 235, 345 to 431, 356 to 419 ms | 110 to 144, 156 to 188, 185 to 222, 344 to 416, 333 to 406 ms |
+
+| Program | Module (routed by the loader) | Memory at first frame |
+|---|---|---|
+| Login screen (`xui-greeter`) | 2,710,469 B (2,608,606 B, 44 sites, 1 grow) | 67 pages (4.2 MiB) |
+| LazyShell (`xui-shell`) | 3,286,432 B (3,144,057 B, 88 sites, 1 grow) | 344 pages (21.5 MiB) |
+| `logind` (native) | 188,496 B | |
+
+The apps' memory is WA4c's (3.9 to 60 MiB). Merged with #1094, a WASI
+program's uid is charged its routed module and its memory as it grows,
+not its declared maximum ("Merged with the review"), so LazyShell and the
+five apps, all `user` and each declaring a 256 MiB maximum, start together
+under the page's default quota (`quota_user_memory=343M`): charged, at
+each one's first frame, its memory plus its routed module (what
+`image::load_module` and `append` charge, summed from the `WASM:MEM` and
+`PROC:WASM:WAITS` lines; the kernel prints no per-uid total), LazyShell
+24.5 MiB, Calculator 6.4, Docs 20.4, Paint 18.1, Picture Viewer 65.7 and
+Settings 14.7, about 150 MiB in all (the login screen 6.7 MiB). With the
+declared maximum charged, as #1094 alone had it, the second would have
+been refused.
+
+Left:
+
+1. The console login of an evidence boot (the session with no surface) is still traced in full, its password included: its session
+   carries the shell's typed commands the input harnesses read, so it
+   needs the console's own notion of a password prompt.
+2. LazyShell seeds its Desktop folder with the PC's launchers (Files,
+   Terminal, Editor, System Monitor), which the page does not ship; only
+   Settings and Paint resolve. The menu lists only what is installed.
+3. The desktop's other services are not on the page's volume (`timed`,
+   `elevd`, `healthd`, `clipboardd`, `sysmond`: `init` gives each up after
+   five tries); so no elevation prompt, no clipboard and no clock zone.
+4. Logging out, a second login and the first-boot setup are not driven in
+   the page (they run on the PC, `login_logout.json`,
+   `accounts_setup.json`).
+5. What a browser cannot have stays out: the console login and the
+   Terminal (a pty, a Linux-personality shell with fork).
 
 ## Perf baseline
 
