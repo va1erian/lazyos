@@ -264,12 +264,21 @@ fn identify_owner(ctx: &Ctx, call: &Caller, rows: &mut Rows) -> Result<String, F
         .get_or_insert_with(services::launched_labelled)
         .as_ref()
         .map_err(|code| (code.abs(), "init unreachable"))?;
-    let known = rows
+    // The sender's row: its task, or for another thread of a labelled app (a
+    // LazyVM app calls from its reactor thread) the running row with its label,
+    // as `identify` matches them.
+    let label = origin.label_id;
+    let row = rows
         .iter()
         .find(|(_, pid, _)| *pid == call.sender)
-        .is_some_and(|(app, ..)| ctx.tray.knows(app));
-    if !known && rows.iter().any(|(_, pid, _)| *pid == call.sender) {
-        // An app this shell has not seen yet: read the registry once more.
+        .or_else(|| {
+            rows.iter()
+                .find(|(_, pid, row_label)| label != 0 && *pid != 0 && *row_label == label)
+        });
+    if row.is_some_and(|(app, ..)| !ctx.tray.knows(app)) {
+        // An app this shell has not seen yet (installed since it read the
+        // registry): read the registry once more. Reading widens nothing:
+        // `identify` still takes only registry apps.
         ctx.tray.refresh_known(ctx);
     }
     let sender = Sender {

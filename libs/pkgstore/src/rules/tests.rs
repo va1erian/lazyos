@@ -450,3 +450,31 @@ fn a_tool_has_no_child_labels() {
                 [processes.helper]\nprogram = \"/system/bin/helper\"\n";
     assert!(lazypkg::parse_manifest(text).is_err());
 }
+
+#[test]
+fn an_apps_own_interface_resolves_the_app_serving_it() {
+    // An app serves `<id>.<name>.vN` under `app.<id>.<name>` (kernel/src/ipc/policy.rs).
+    assert_eq!(
+        service_names("org.example.watch.status.v1"),
+        [
+            "org.example.watch.status.v1",
+            "org.example.watch.status",
+            "app.org.example.watch.status"
+        ]
+    );
+    // The platform's interfaces keep their own names, an id of fewer than three labels is
+    // no app's, and an interface without a version is left alone.
+    assert_eq!(
+        service_names("os.lazy.display.cursor.v1"),
+        [
+            "os.lazy.display.cursor.v1",
+            "os.lazy.display.cursor",
+            "os.lazy.display.v1"
+        ]
+    );
+    assert_eq!(service_names("x.y.v1"), ["x.y.v1", "x.y"]);
+    assert_eq!(
+        service_names("org.example.watch.status"),
+        ["org.example.watch.status"]
+    );
+}

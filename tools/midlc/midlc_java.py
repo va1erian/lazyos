@@ -5,15 +5,19 @@ Java package named like the interface, the types LazyVM's `lazy.msg` runtime
 serves and calls (LazyVM's docs/msg.md, section 3):
 
 * `<Base>`: the client (`connect()`, `within(ms)`, one method per call
-  returning a `CompletionStage`) and `serve(...)`;
+  returning a `CompletionStage`) and `publish(...)`, which serves an
+  implementation and returns a `lazy.msg.Published`;
 * `<Base>Server`: what a service implements;
 * `<Base>Listener`: what a `Channel<I>` carries, both on the client that
-  receives its events and on the service that sends them;
+  receives its events and on the service that sends them, with
+  `stopListening()` and `whenStopped()` for the channel's life from either side;
 * `<Base>Error`/`<Base>Exception` for an `errors` block, `<Base>Topics` for
   topics, one class per struct and enum, `<M>Args`/`<M>Reply` records;
 * `<Base>Codec`: the wire code those use, public for the runtime only.
 
-Methods with a `Ring` parameter are left out: LazyVM has no ring runtime yet.
+Methods with a `Ring`, `Buffer` or `Notify` parameter are left out: `lazy.msg` maps no
+shared memory yet. No signature an author sees names a runtime type
+(`lazy.internal.*`); only the codec does.
 """
 
 from __future__ import annotations
@@ -30,7 +34,7 @@ from midlc_java_codec import (
     record_codec,
 )
 from midlc_java_decls import emit_error_enum, emit_exception, emit_topics, topic_codecs
-from midlc_java_names import IMPORTED, JAVA_LANG, Names, constant, has_ring, java_string, javadoc, member
+from midlc_java_names import IMPORTED, JAVA_LANG, Names, constant, has_shared, java_string, javadoc, member
 from midlc_model import Interface, Method, MidlError, Type
 
 
@@ -66,8 +70,14 @@ def channel_targets(interfaces: list[Interface]) -> set[str]:
     return found
 
 
+def kept_structs(interface: Interface) -> list:
+    """The structs the Java backend writes: not one holding shared memory, which only a left-out
+    method or another left-out struct can use."""
+    return [s for s in interface.structs if not any(has_shared(f.ty, interface) for f in s.fields)]
+
+
 def supported(names: Names) -> list[Method]:
-    return [m for m in names.interface.methods if not any(has_ring(p.ty, names.interface) for p in m.params)]
+    return [m for m in names.interface.methods if not any(has_shared(p.ty, names.interface) for p in m.params)]
 
 
 def interface_files(names: Names, channel_target: bool) -> dict[str, str]:
@@ -82,7 +92,7 @@ def interface_files(names: Names, channel_target: bool) -> dict[str, str]:
         listened = []
     check_names(names, methods, calls, listened)
     files: dict[str, str] = {}
-    for s in interface.structs:
+    for s in kept_structs(interface):
         files[s.name] = emit_record(names, s.name, s.fields, s.doc)
     for e in interface.enums:
         files[e.name] = java_file(names, [f"public enum {e.name} {{", "    " + ", ".join(constant(v) for v in e.variants), "}"])
@@ -118,9 +128,6 @@ def check_names(names: Names, methods: list[Method], calls: list[Method], listen
     for name in [s.name for s in names.interface.structs] + [e.name for e in names.interface.enums]:
         if name in generated or name in IMPORTED | JAVA_LANG:
             raise MidlError(f"{names.interface.name}: the type name {name!r} is taken by the Java backend")
-    for s in names.interface.structs:
-        if any(has_ring(f.ty, names.interface) for f in s.fields):
-            raise MidlError(f"{names.interface.name}: struct {s.name} holds a Ring, which the Java backend has no type for")
 
 
 def header_id(names: Names, method: Method) -> str:
@@ -190,15 +197,15 @@ def emit_client(names: Names, calls: list[Method]) -> str:
     ]
     if service:
         body += [
-            f"    /** Serves {{@code server}} as {service.name}. */",
-            f"    public static lazy.msg.Registration serve({base}Server server) {{",
-            "        return serve(SERVICE, server);",
+            f"    /** Publishes {{@code server}} as {service.name}, until it is stopped or the program (or Ui.run) ends. */",
+            f"    public static lazy.msg.Published publish({base}Server server) {{",
+            "        return publish(SERVICE, server);",
             "    }",
             "",
         ]
     body += [
-        "    /** Serves {@code server} under {@code name}; a name already served fails with EEXIST. */",
-        f"    public static lazy.msg.Registration serve(String name, {base}Server server) {{",
+        "    /** Publishes {@code server} under {@code name}; a name already served fails with EEXIST. */",
+        f"    public static lazy.msg.Published publish(String name, {base}Server server) {{",
         '        Wire.need(server, "server");',
         f"        return lazy.internal.msg.Server.serve(name, INTERFACE, {names.codec}.INTERFACE_ID,",
         f"                call -> {names.codec}.dispatch(server, call));",
@@ -244,7 +251,21 @@ def emit_listener(names: Names, methods: list[Method]) -> str:
         signature = f"void {jname}({param_list(names, m)})"
         body.append(f"    {signature};" if lone else f"    default {signature} {{}}")
         body.append("")
-    body.append("}")
+    body += [
+        "    /**",
+        "     * Closes this listener's channel: a client stops receiving, a service stops sending, and",
+        "     * the other side sees it go. Stopping twice does nothing.",
+        "     */",
+        "    default void stopListening() {",
+        "        lazy.internal.msg.Channels.link(this).close();",
+        "    }",
+        "",
+        "    /** Completes when this listener's channel closes, from either side. */",
+        "    default CompletionStage<Void> whenStopped() {",
+        "        return lazy.internal.msg.Channels.link(this).closed();",
+        "    }",
+        "}",
+    ]
     return java_file(names, body)
 
 
@@ -270,7 +291,7 @@ def emit_codec(names: Names, methods: list[Method], calls: list[Method], listene
         body.append("    public static final lazy.internal.msg.Client.Errors ERRORS = lazy.internal.msg.Client.ERRNO;")
     body += topic_codecs(names)
     body += ["", f"    private {codec}() {{}}", ""]
-    for s in interface.structs:
+    for s in kept_structs(interface):
         body += record_codec(names, s.name, s.name, s.fields)
     for m in methods:
         body += message_codecs(names, m)
@@ -322,13 +343,13 @@ def deliver(names: Names, methods: list[Method]) -> list[str]:
         "",
         "    /** The listener a service sees for a decoded channel end: its methods send the events. */",
         f"    public static {listener} remote(Object raw) {{",
-        "        return new Remote(Listeners.endpoint(raw));",
+        "        return new Remote(Channels.endpoint(raw));",
         "    }",
         "",
-        f"    private static final class Remote implements {listener}, lazy.msg.Peer, Listeners.Remote {{",
-        "        private final Listeners.Endpoint end;",
+        f"    private static final class Remote implements {listener}, Channels.Remote {{",
+        "        private final Channels.Endpoint end;",
         "",
-        "        Remote(Listeners.Endpoint end) {",
+        "        Remote(Channels.Endpoint end) {",
         "            this.end = end;",
         "        }",
     ]
@@ -346,17 +367,7 @@ def deliver(names: Names, methods: list[Method]) -> list[str]:
     out += [
         "",
         "        @Override",
-        "        public void close() {",
-        "            end.close();",
-        "        }",
-        "",
-        "        @Override",
-        "        public CompletionStage<Void> closed() {",
-        "            return end.closed();",
-        "        }",
-        "",
-        "        @Override",
-        "        public Listeners.Endpoint endpoint() {",
+        "        public Channels.Endpoint endpoint() {",
         "            return end;",
         "        }",
         "    }",

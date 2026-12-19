@@ -17,13 +17,19 @@ use std::path::{Path, PathBuf};
 use crate::os_image::{Sink, Source};
 
 /// The core packages of LazyVM's desktop apps (LOS-02): LazyWriter in Java
-/// (`xui-app/packages/writerj`) and Notes (`notesj`), which an image ships when it embeds
-/// LazyVM on the desktop ([`ui_apps`]).
-pub const APP_SHORTS: [&str; 2] = ["writerj", "notesj"];
+/// (`xui-app/packages/writerj`), Notes (`notesj`) and the runner that opens `.jar` files
+/// (`jarrun`, LOS-04), which an image ships when it embeds LazyVM on the desktop
+/// ([`ui_apps`]).
+pub const APP_SHORTS: [&str; 3] = ["writerj", "notesj", "jarrun"];
+
+/// Whether the image embeds LazyVM: `LAZYOS_LAZYVM=1`.
+pub fn enabled() -> bool {
+    std::env::var("LAZYOS_LAZYVM").as_deref() == Ok("1")
+}
 
 /// Whether the image ships LazyVM's desktop apps: `LAZYOS_LAZYVM=1` on a desktop image.
 pub fn ui_apps(desktop: bool) -> bool {
-    desktop && std::env::var("LAZYOS_LAZYVM").as_deref() == Ok("1")
+    desktop && enabled()
 }
 
 /// The build failure for a wanted but unbuilt LazyVM app package.
@@ -42,7 +48,7 @@ pub fn embed(sink: &mut dyn Sink, manifest_dir: &Path) {
     println!("cargo:rerun-if-env-changed=LAZYOS_LAZYVM");
     println!("cargo:rerun-if-env-changed=LAZYOS_LAZYVM_STAGE");
     println!("cargo:rerun-if-env-changed=LAZYOS_LAZYVM_COMMANDS");
-    if std::env::var("LAZYOS_LAZYVM").as_deref() != Ok("1") {
+    if !enabled() {
         return;
     }
     let stage = stage_dir(manifest_dir, std::env::var_os("LAZYOS_LAZYVM_STAGE"));
