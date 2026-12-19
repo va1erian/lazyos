@@ -12,20 +12,21 @@ serve.
 
 | | Native page (this branch) | `/try/` (QEMU on WebAssembly) |
 |---|---|---|
-| Bundle, compressed (what a visitor downloads) | **10.3 MB** brotli, 12.7 MB gzip | **105.1 MB** (the published `.tar.gz`) |
+| Bundle, compressed (what a visitor downloads) | **10.3 MB** brotli, 12.7 MB gzip | **105.1 MB** (the published `.tar.gz`; 106.0 MB served, 310.8 MB unpacked) |
 | Page opened to the login screen | **1.05 to 1.14 s** Chrome, 1.11 to 1.27 s Firefox | no login screen (automatic login) |
-| Page opened to the desktop | **about 1.3 s** plus typing (Log in clicked to the desktop: 155 to 169 ms) | 16 to 19 s (automatic login, a provisioned disk) [r] |
-| An app, from its click to its first frame | **115 to 446 ms** (five core apps, both browsers) | 8 to 45 s (Paint 8 s, Editor 12 to 13 s, Settings 15 s, System Monitor 14 to 45 s) [r] |
-| Dragging a window (750 moves at 62.5 a second) | one compositor repaint per move (306 to 314 in each 5 s period, 2.4 to 2.5 ms each); input to the next canvas draw p50 9.1 to 9.6 ms (Chrome), 6.2 to 6.7 ms (Firefox) | not measured. The idle desktop draws 0.4 frames a second, and a pointer move reaches the guest's framebuffer in a median 27 ms [r] |
-| Browser memory, desktop up | 627 to 674 MiB Chrome, 844 to 860 MiB Firefox | not measured at the desktop alone |
-| Browser memory, apps open | **858 to 926 MiB** Chrome with five apps (2,007 to 2,080 MiB committed); 1,294 to 1,331 MiB Firefox | **3,289 to 3,533 MiB** Chrome "tab private memory" with Settings and System Monitor [r] |
+| Page opened to the desktop | **about 1.3 s** plus typing (Log in clicked to the desktop: 155 to 169 ms) | 20.6 to 32.5 s Chrome (median 32.2 s), 34.1 to 41.7 s Firefox |
+| An app, from its click to its first frame | **115 to 446 ms** (five core apps, both browsers) | Chrome: Calculator 3.7 to 5.1 s, Docs 9.4 to 10.0 s, Paint 10.9 to 11.4 s, Settings 24.1 to 26.4 s. Firefox: Calculator 5.6 to 7.3 s, then the emulator runs out of memory |
+| Dragging a window (750 moves at 62.5 a second) | one compositor repaint per move (306 to 314 in each 5 s period, 2.4 to 2.5 ms each); input to the next canvas draw p50 9.1 to 9.6 ms (Chrome), 6.2 to 6.7 ms (Firefox) | one repaint per eight moves (35 to 39 in each 5 s period, about 125 ms each); the canvas drew 16.7 to 18.2 times a second (Chrome) |
+| Browser memory, desktop up | **627 to 674 MiB** Chrome, 844 to 860 MiB Firefox | 1,879 to 1,899 MiB Chrome, 2,385 to 2,394 MiB Firefox |
+| Browser memory, apps open | **858 to 926 MiB** Chrome with five apps (2,007 to 2,080 MiB committed); 1,294 to 1,331 MiB Firefox | 2,218 to 2,232 MiB Chrome with four apps (3,444 to 3,458 MiB committed); Firefox never had two open |
 | What runs | the session, LazyShell and five core apps (Calculator, Docs, Paint, Picture Viewer, Settings) | the whole x86-64 desktop: every core app, Terminal and BusyBox, the system services |
-| Browsers checked | Chrome 159, Firefox 163 | Chrome only |
+| Browsers checked | Chrome 159, Firefox 163 | Chrome 159 (5 runs, all passed); Firefox 163 (3 runs, all stopped at the second app) |
 
-[r] marks numbers that were recorded, not re-measured. They come from the
-bundle's own records (below, "The `/try/` numbers"). Fetching the 105 MB
-bundle needed an approval this run did not get. Re-measuring it with this
-harness is the first of the "Next steps".
+Both columns were measured on this host, the same way where the pages
+allow it: the native page with `tools/wasm/perf.py`, `/try/` with
+`tools/wasm/try_perf.py` on its pinned bundle (below, "The `/try/`
+numbers"). Memory is the same operating-system figure on both sides. The
+older `/try/` records are kept at the end of that section as history.
 
 **Decision: `/try/` serves both, with the native page as the default**,
 once the native page meets the publishing conditions in "Next steps". The
@@ -33,13 +34,16 @@ QEMU bundle stays one link away as "the full desktop". The native page
 wins on every measure:
 
 - It is a tenth of the download.
-- It shows its login screen in about a second; `/try/` takes 16 to 19 s
-  to reach its desktop.
-- Its apps start one to two orders of magnitude sooner.
-- It keeps up with a window drag move for move.
-- With five apps open, its browser memory (private resident) is about a
-  quarter of `/try/`'s figure with two (the two figures are not the same
-  metric; see "Memory").
+- It shows its login screen in about a second; `/try/` takes about 32 s
+  (Chrome) to 34 to 42 s (Firefox) to reach its desktop.
+- Its apps start 25 to 75 times sooner: 0.1 to 0.4 s against 3.7 to 26 s
+  for the same four apps.
+- It keeps up with a window drag move for move; `/try/` repaints once
+  every eight moves.
+- With five apps open it holds 0.4 times the browser memory (private
+  resident, the same method) that `/try/` holds with four.
+- It runs in Firefox, the browser many visitors use. In Firefox 163
+  `/try/` runs out of memory as soon as a second app starts, every time.
 
 What it cannot do is why the QEMU bundle stays: it runs five apps, not the
 desktop. It has no Terminal or shell (no fork, no pty), no Files, Editor,
@@ -241,34 +245,153 @@ The risk table said "a Worker per thread costs about 12 MB on Node, and the
 page's figure is unknown". It is now known: the desktop with five apps runs
 24 Workers in 858 to 926 MiB of Chrome and 1,294 to 1,331 MiB of Firefox.
 
-`/try/`'s figure is PR #1065's "tab private memory" in Chrome, with no
-method given. It most likely is Chrome's private memory footprint of the
-tab's renderer, which counts committed private memory. Set beside it, the
-native page's largest Chrome process holds 695 to 764 MiB resident, and the
-whole browser has 2,007 to 2,080 MiB committed. On either reading the
-native page uses less with five apps than `/try/` did with two.
+With the same method on `/try/` (below), the native page with five apps
+holds 0.38 to 0.42 times `/try/`'s Chrome resident memory with four, and
+0.58 to 0.60 times its committed memory. PR #1065's "tab private memory"
+(3,289 to 3,533 MiB with two apps) sits next to `/try/`'s committed figure
+(3,444 to 3,458 MiB with four), which fits the reading that it counted
+committed memory.
 
 ## The `/try/` numbers
 
-None of these numbers were taken in this run. Measuring `/try/` here needs
-its published bundle (`lazyos-web-try-dd7d547b866d.tar.gz`, 105,144,984
-bytes, in the `web-try` release, the asset `pages.yml` pins). The builds on
-this host are older than that bundle, and fetching it needed an approval
-this run did not get. The numbers come from these records:
+`/try/` was measured on its pinned bundle, `lazyos-web-try-dd7d547b866d.tar.gz`
+from the `web-try` release (the asset `pages.yml` pins). Its sha256 was
+checked against the pinned digest before it was unpacked.
+
+### How
+
+`python tools/wasm/try_perf.py` serves the unpacked bundle from 127.0.0.1
+(`host/bundle_server.mjs`) and drives it in a headless browser
+(`host/try_page.mjs`, over the same CDP and WebDriver BiDi drivers). The
+server sends COOP/COEP and `Cache-Control: no-store`, and serves the
+`.gz` files with `Content-Encoding: gzip`, as the bundle's own service
+worker does, so the times leave out any download, as on the native page.
+Where the two pages differ, the harness follows the native page's measure
+as closely as this page allows:
+
+- **Lines.** The emulator's serial port goes to the page's xterm.js
+  terminal. A script loaded before the page keeps that terminal, and the
+  driver reads its newly finished lines every 100 ms. A line's time is
+  therefore up to about 100 ms, plus one round trip to the browser, after
+  it was printed; the native page's times are console events.
+- **The desktop** is `SHELL:UP:PASS`. The guest logs `user` in by itself.
+  It prints `PKGD:PROVISION:DONE` about 13 s earlier, while its splash is
+  still up; the older records' 16 to 19 s timed that milestone (14.4 to
+  19.5 s here in Chrome, 20.8 to 21.2 s in Firefox).
+- **Apps** are launched from LazyShell's Start menu, as on the native
+  page, and timed from the first press on the app's row to its
+  `UP` line. The image's menu has Calculator, Docs, Paint and Settings but
+  no Picture Viewer, so four apps are compared, not five.
+- **The pointer.** The page takes relative moves, and the emulator adds up
+  the moves it has not yet taken. The driver pushes the pointer into the
+  top-left corner first, so its later moves land on known pixels. The
+  image prints no `UI:RECT` lines, so the coordinates are fixed ones read
+  from shots, and the drag check is looser than the native page's: the
+  title bar's colour must be found on both sides of the release point in
+  `dragged.png` and gone from the press point. The drag itself has the
+  native page's path (750 moves 16 ms apart), and its repaints come from
+  the same `XUID:COMPOSE` lines.
+- **Memory** is the same `host/memory.mjs` figure, sampled at the desktop,
+  with the four apps up and after the drag.
+- The page itself reads its whole terminal (up to 20,016 rows) every
+  500 ms for its status line. That main-thread cost is part of `/try/`,
+  not of the harness, and the native page has none like it.
+
+```bash
+python tools/wasm/try_perf.py --bundle <unpacked> --tarball <the .tar.gz> --runs 5 --browsers chrome --name try
+python tools/wasm/try_perf.py --bundle <unpacked> --tarball <the .tar.gz> --runs 3 --browsers firefox --name tryff
+```
+
+Chrome ran five times and Firefox three, one browser at a time, on the host
+described above, with no other QEMU or headless browser running.
+
+### Bundle
+
+| Part | Served (gzip) | Raw |
+|---|---:|---:|
+| `qemu-system-x86_64.wasm` (the emulator) | 14,665,453 | 41,388,383 |
+| `qemu-system-x86_64.data` (the disk) | 90,902,848 | 268,746,240 |
+| `out.js` and the rest of the page | 481,386 | 661,927 |
+| **Total** | **106,049,687** | **310,796,550** |
+
+The release asset (`.tar.gz`) is 105,144,984 bytes. The native page's
+equivalent figure is 12,685,426 bytes gzip (10,305,995 brotli): 8.4 times
+less.
+
+### Times
+
+| | Chrome 159 (5 runs) | Firefox 163 (3 runs) |
+|---|---|---|
+| Page opened to the kernel's first line (`INIT:`) | 5.3 to 6.6 s | 7.4 to 7.6 s |
+| Page opened to the automatic login | 12.8 to 17.5 s | 17.9 to 19.5 s |
+| Page opened to the desktop (`SHELL:UP:PASS`) | 20.6 to 32.5 s (median 32.2 s) | 34.1 to 41.7 s |
+| Menu row to `UP`: Calculator | 3.7 to 5.1 s | 5.6 to 7.3 s |
+| Docs | 9.4 to 10.0 s | did not start |
+| Paint | 10.9 to 11.4 s | not reached |
+| Settings | 24.1 to 26.4 s | not reached |
+
+One Chrome run reached the desktop 12 s before the other four, which all
+took 32.2 to 32.5 s; it was ahead at every mark (provisioning done at
+14.4 s against 18.7 to 19.5 s). The cause was not found.
+
+**Firefox fails at the second app.** In all three runs Calculator started,
+and as Docs started the page logged "out of memory" from the emulator's
+`instantiate_wasm`, under `tcg_qemu_tb_exec` (its code generator compiles
+each block of guest code into a small WebAssembly module), and a pthread
+Worker's error. The guest printed nothing more and Docs never came up.
+Two earlier runs with an older driver failed the same way.
+
+### Dragging a window
+
+Settings (about 660 by 560 pixels, as on the native page) was dragged over
+the other three apps, in Chrome:
+
+| | Chrome 159 (5 runs) | The native page, Chrome 159 |
+|---|---|---|
+| Compositor repaints in a 5 s period of drag | 35 to 39 | 306 to 312 |
+| Pixels per repaint | 394 to 405 thousand | 381 thousand |
+| Compose, per repaint | 81.0 to 82.8 ms | 1.77 to 1.84 ms |
+| Present, per repaint | 38.7 to 50.8 ms | 0.61 to 0.74 ms |
+| The worst repaint of the period | 155 to 190 ms | 6.3 to 7.1 ms |
+| Canvas draws during the drag | 202 to 220 (16.7 to 18.2 a second) | 871 to 947 (72 to 79 a second) |
+| How late the driver sent a move, p95 / max | 12 to 14 / 15 to 19 ms | 16 to 17 / 20 to 27 ms |
+
+The guest did the same work per repaint on both pages, and on `/try/` each
+repaint took about 45 times longer: emulated x86-64 code against native
+WebAssembly. With a repaint every 125 ms or so, the window followed the
+pointer in steps of eight moves. Every run passed the moved check, and one
+run's `dragged.png`, read, shows Settings moved with the pointer on its
+title bar. No drag ran in Firefox.
+
+### Memory
+
+| | Chrome 159 (5 runs) | Firefox 163 (3 runs) |
+|---|---|---|
+| The desktop, private resident | 1,879 to 1,899 MiB (8 processes; largest 1,767 to 1,790) | 2,385 to 2,394 MiB (12 processes; largest 1,936 to 1,965) |
+| The desktop, committed | 3,108 to 3,160 MiB | 4,548 to 4,601 MiB |
+| Four apps up, private resident | 2,218 to 2,232 MiB (largest 2,104 to 2,119) | not reached |
+| Four apps up, committed | 3,444 to 3,458 MiB | not reached |
+| After the drag, private resident | 2,220 to 2,241 MiB | not reached |
+
+Against the native page, on the same figure: at the desktop `/try/` holds
+2.8 to 3.0 times the Chrome memory and 2.8 times the Firefox memory; with
+apps open (four against five) it holds 2.4 to 2.6 times Chrome's.
+
+### Earlier records (history)
+
+These came before the measurement above and are kept as the history of the
+bundle:
 
 - **Size.**
-  - The asset's size comes from the release listing on 2026-12-19, so it
-    is a measurement.
-  - PR #1064 gives the rest: about 100 MiB per first visit, a 192 MiB OS
-    volume, and an 87 MiB compressed disk package (`.data.gz`).
+  - PR #1064 gives about 100 MiB per first visit, a 192 MiB OS volume, and
+    an 87 MiB compressed disk package (`.data.gz`).
   - The B0 spike (2026-12-03, `docs/browser-plan.md` section 13 of the
     in-browser tooling, outside this repository) found an emulator of
     41 MiB of WebAssembly built with `-g` (14 MiB gzipped) and a 256 MiB
-    disk (86 MiB gzipped).
-  - The published asset has the emulator rebuilt with PR #1065's patch, so
-    its size inside the bundle may differ.
-- **Times** run from page load to `PKGD:PROVISION:DONE` (the desktop
-  ready, logged in automatically) on a provisioned disk.
+    disk (86 MiB gzipped). The pinned bundle's are the same to within a
+    few percent.
+- **Times** from page load to `PKGD:PROVISION:DONE`, on a provisioned
+  disk:
   - 16.6 s on 2026-12-03 (Chromium, localhost, a single run).
   - 17 s on 2026-12-05 (the container).
   - 16.0 and 19.0 s on 2026-12-15 (headless Chrome, a local copy of the
@@ -279,13 +402,11 @@ this run did not get. The numbers come from these records:
     limits, Settings took 27 s and Paint did not start.
   - App starts on 2026-12-15: Editor 12.4 and 13.4 s, System Monitor 44.7
     and 22.6 s.
-  - All of these are double-clicks on desktop icons, not Start-menu rows,
-    and they cover a different set of apps.
+  - All of these are double-clicks on desktop icons, not Start-menu rows.
 - **Pointer.** A motion written into the emulator's ring reached the
   guest's framebuffer in a median 27 ms (9 to 36, twelve runs,
   2026-12-03), and "about 30 ms" on 2026-12-05. The idle desktop draws
-  0.4 frames a second and keeps about half the emulated CPU busy. No drag
-  was measured.
+  0.4 frames a second and keeps about half the emulated CPU busy.
 - **Memory.** Chrome's "tab private memory" was 3,289 MiB with Settings
   open and 3,533 MiB after System Monitor (PR #1065). The emulator reserves
   a fixed 2,300 MB heap. Its worst case, at the JIT's 50,000-block cap, is
@@ -322,49 +443,54 @@ Serve both: **the native page at `/try/` by default**, with a link to the
 QEMU bundle as "the full desktop (slower; Terminal and every app)".
 
 - A first visit downloads 10 MB instead of 105 MB. The login screen is up
-  in about a second instead of after a 16 to 19 s boot, which decides
-  whether people wait for the page or leave it.
-- The native page starts apps in 0.1 to 0.5 s against 8 to 45 s, and it
-  keeps up with a drag move for move.
+  in about a second instead of after a 32 s boot (34 to 42 s in Firefox),
+  which decides whether people wait for the page or leave it.
+- The native page starts apps in 0.1 to 0.4 s against 3.7 to 26 s, and
+  it keeps up with a drag move for move where `/try/` repaints eight times
+  a second.
 - With five apps open it holds under 1 GiB of Chrome resident (2 GiB
-  committed). The QEMU bundle was measured at 3.2 to 3.5 GiB with two,
-  which puts it at risk on an 8 GB machine.
+  committed). `/try/` holds 2.2 GiB resident and 3.4 GiB committed with
+  four, which puts it at risk on an 8 GB machine.
+- In Firefox 163 `/try/` cannot start a second app: its emulator runs out
+  of memory compiling code. The native page runs all five there.
 - The QEMU bundle stays because the native page demos five apps, not
   LazyOS. A curious visitor tries the Terminal, the shell, the other apps
-  and the network next. Offer the QEMU bundle beside the native page.
+  and the network next. Offer the QEMU bundle beside the native page, and
+  say on its link that it needs a Chromium browser for more than one app
+  until its Firefox failure is fixed.
 
-The default rests on two sources: the native page's own runs, and recorded
-`/try/` numbers taken at different milestones (automatic login, other
-apps, other dates). The gap is one to two orders of magnitude on every
-time and size measure, so re-measuring `/try/` is unlikely to change the
-decision. It is still the first next step.
+Re-measuring `/try/` did not change the decision; it widened the gap. The
+recorded 16 to 19 s timed an earlier milestone (provisioning done, splash
+still up), and measured on the same terms `/try/` is slower and larger
+than its records said, and fails in Firefox.
 
 ## Next steps
 
 Nothing on the live site changed in this stage. Before the native page can
 be the default:
 
-1. **Re-measure `/try/` with this harness.** Fetch the pinned asset (this
-   needs approval) and serve it on localhost. Then take the same memory
-   samples (`host/memory.mjs` works for any page) and drive the same drag
-   through the QEMU page's pointer events.
-2. **A publish build.** Use the stripped kernel (`perf.py --stripped`
+1. **A publish build.** Use the stripped kernel (`perf.py --stripped`
    passes) and build every program with trimmed paths
    (`CARGO_UNSTABLE_TRIM_PATHS=true`, `CARGO_PROFILE_*_TRIM_PATHS=all`).
    Without them, panic strings carry local build paths; `/try/`'s disk had
    to be scanned for them. A release-profile kernel is worth a try for size.
-3. **Headers on Pages.** GitHub Pages sends no COOP/COEP headers, and the
+2. **Headers on Pages.** GitHub Pages sends no COOP/COEP headers, and the
    page needs `SharedArrayBuffer`. So the page must carry a service worker
    like the QEMU bundle's `coi-sw.js`, which can also decompress
    pre-compressed files.
-4. **`pages.yml`.** Publish the native bundle from CI; unlike the QEMU
+3. **`pages.yml`.** Publish the native bundle from CI; unlike the QEMU
    bundle, it builds from this repository. Move the QEMU bundle to
    `/try/full/`, add the link to it, and keep its pinned digest.
-5. **Safari**, and a run of the drag in a visible tab (frame pacing to the
+4. **Safari**, and a run of the drag in a visible tab (frame pacing to the
    display), before switching the default.
-6. **The login race** above (`SHELL:ICONGEOM:FAIL` on a reaped login
+5. **The login race** above (`SHELL:ICONGEOM:FAIL` on a reaped login
    window). LazyShell should not report `ENOENT` for a window that is
    already gone.
-7. **The gaps that matter most to a visitor**, in this order: the missing
+6. **The gaps that matter most to a visitor**, in this order: the missing
    desktop services on the volume (clipboard, clock), Files, and
    persistence of the volume across reloads (OPFS or IndexedDB).
+7. **`/try/` in Firefox.** Its emulator's code generator fails with "out
+   of memory" when it instantiates a block's module after the second app
+   starts (`instantiate_wasm` under `tcg_qemu_tb_exec`, in a pthread
+   Worker). Until that is fixed, the "full desktop" link is for Chromium
+   browsers.
