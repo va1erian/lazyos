@@ -31,7 +31,7 @@ pub(in crate::tests) fn raw_entry(table: crate::mem::AddressSpace, va: u64) -> O
     let mut entry = 0u64;
     for shift in [39u64, 30, 21, 12] {
         let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
-        // Safety: `phys` is a live page table reachable through the physical map.
+        // SAFETY: `phys` is a live page table reachable through the physical map.
         entry = unsafe { ptr.add(((va >> shift) & 0x1ff) as usize).read_volatile() };
         if entry & PTE_PRESENT == 0 {
             return None;
@@ -73,15 +73,17 @@ pub(in crate::tests) fn make_parent_read_only(
     let mut phys = crate::arch::aspace::root_for_test(table).as_u64();
     for (depth, shift) in [39u64, 30, 21].into_iter().enumerate() {
         let ptr = mem::phys_view(PhysAddr::new(phys), crate::mem::PAGE_SIZE as usize).cast::<u64>();
-        // Safety: `phys` is a live page table reachable through the physical map.
+        // SAFETY: `phys` is a live page table reachable through the physical map.
         let slot = unsafe { ptr.add(((va >> shift) & 0x1ff) as usize) };
+        // SAFETY: `slot` is one of the table's 512 entries (the index is
+        // masked to 9 bits), aligned, in the frame mapped just above.
         let entry = unsafe { slot.read_volatile() };
         check!(
             entry & PTE_PRESENT != 0,
             "no table at level {depth} for {va:#x}"
         );
         if depth == level {
-            // Safety: as above; nothing else uses this scratch table.
+            // SAFETY: as above; nothing else uses this scratch table.
             unsafe { slot.write_volatile(entry & !PTE_WRITABLE) };
             return Ok(());
         }

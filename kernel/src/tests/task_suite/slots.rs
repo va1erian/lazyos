@@ -61,7 +61,7 @@ pub fn kstack_lives_and_dies_with_its_task() -> Result<(), String> {
         task::kstack_top(task::KERNEL_TASK) == 0,
         "the kernel task has a task stack"
     );
-    let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
+    let leader = crate::tests::parked::task().map_err(|error| format!("leader: {error}"))?;
     let mut tops = Vec::new();
     for _ in 0..8 {
         task::harness::switch_current(leader);

@@ -10,9 +10,12 @@
 // shared memory, made here with the limits the kernel read from it, and the
 // WASI preview 1 functions, each bound to the kernel's `wasi_<name>`
 // export. Every import is entered as the gate is: once this Worker holds
-// the CPU. Instantiation is program code (a WASI module's start function
-// runs then), so it happens in `start_program`, as the program, never in
-// `load_program`.
+// the CPU. The compile and the instantiation happen in `start_program`,
+// after the kernel put the program in its code (`preempt::to_user`): the
+// compile of a large module is host work the deadline timer can take the
+// CPU across, as it can a program's own code, and instantiation is program
+// code (a WASI module's start function runs then). `load_program` only
+// copies the bytes (and makes a WASI program's memory), with the CPU held.
 
 import { Leave } from "./turn.mjs";
 
@@ -31,6 +34,50 @@ export const trapped = (error) =>
   error instanceof WebAssembly.RuntimeError ||
   error instanceof RangeError ||
   (error instanceof Error && error.name === "InternalError");
+
+/** A WebAssembly trap of the host's own (`unreachable`): an engine's trap
+ * is one no program's `catch_all` or `try_table` catches, unlike any
+ * exception JavaScript throws, whatever its class. */
+const raiseTrap = new WebAssembly.Instance(
+  new WebAssembly.Module(
+    new Uint8Array([
+      ...[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00],
+      ...[0x01, 0x04, 0x01, 0x60, 0x00, 0x00], // type () -> ()
+      ...[0x03, 0x02, 0x01, 0x00], // one function
+      ...[0x07, 0x08, 0x01, 0x04, 0x74, 0x72, 0x61, 0x70, 0x00, 0x00], // export "trap"
+      ...[0x0a, 0x05, 0x01, 0x03, 0x00, 0x00, 0x0b], // unreachable
+    ]),
+  ),
+).exports.trap;
+
+/**
+ * The gate around a kernel export a program calls: `fn` runs once `enter`
+ * gave this Worker the CPU, with `mark(true)` until it returns. Whatever
+ * leaves `fn` by an exception (but `Leave`) leaves the program's frames
+ * as an engine's trap, which none of them can catch: a JavaScript error
+ * from a host import under the kernel (a `TypeError`, or a `RangeError`
+ * a typed array threw) would otherwise be caught by a program's
+ * `catch_all`, which would go on in its code holding the CPU, or call a
+ * kernel stopped mid-call. `start_program` then reports `seen(error)`'s
+ * error, and the kernel, which finds its call never returned, stops.
+ */
+export function gateWith(enter, mark, seen) {
+  return (fn) =>
+    (...args) => {
+      enter();
+      mark(true);
+      let result;
+      try {
+        result = fn(...args);
+      } catch (error) {
+        if (passes(error)) throw error;
+        seen(error);
+        raiseTrap();
+      }
+      mark(false);
+      return result;
+    };
+}
 
 /** A page, and its 32-bit words. */
 const PAGE = 4096;
@@ -74,17 +121,17 @@ export function syncPages(pages, kernel, frames, count, offset, push) {
  * enters the kernel. Gives the `imports` and `live()`, whether a program's
  * frames are on this Worker's stack now.
  */
-/** The kernel waits the loader routed a WASI program's `memory.atomic`
- * instructions to (`libs/wasmprog/src/waits.rs`, stage WA4b). */
-const WAITS = new Set(["atomic_wait32", "atomic_wait64", "atomic_notify"]);
+/** The kernel functions the loader routed a WASI program's `memory.atomic`
+ * waits and its `memory.grow` to (`libs/wasmprog/src/waits.rs`, WA4b). */
+const ROUTED = new Set(["atomic_wait32", "atomic_wait64", "atomic_notify", "memory_grow"]);
 
 /** The kernel export a WASI import is bound to, or null: the module the
  * kernel checked imports nothing else (`libs/wasiabi`), and the loader
- * added only its waits. */
+ * added only its routed calls. */
 export function wasiExport(module, name) {
   if (module === "wasi_snapshot_preview1") return `wasi_${name}`;
   if (module === "wasi" && name === "thread-spawn") return "wasi_thread_spawn";
-  if (module === "lazyos" && WAITS.has(name)) return `lazyos_${name}`;
+  if (module === "lazyos" && ROUTED.has(name)) return `lazyos_${name}`;
   return null;
 }
 
@@ -115,7 +162,10 @@ export function bindImports(module, exports, shared, gated) {
 }
 
 export function programImports(memory, kernel, note, enter, share = () => {}) {
-  // The compiled module, until `drop_program`; its instance once it runs.
+  // The module's bytes from `load_program`, compiled in `start_program`;
+  // the compiled module (or a thread's, `adopt`) until `drop_program`;
+  // its instance once it runs.
+  let code = null;
   let compiled = null;
   let program = null;
   // The program's memory: a WASI program's from `load_program` on, a
@@ -133,28 +183,32 @@ export function programImports(memory, kernel, note, enter, share = () => {}) {
   let inCall = false;
   /** The program's memory bytes now, or null. */
   const bytes = () => (own ? own.buffer : null);
-  /** `fn`, entered once this Worker holds the CPU. */
-  const gated = (fn) => (...args) => {
-    enter();
-    inCall = true;
-    const result = fn(...args);
-    inCall = false;
-    return result;
-  };
+  // What left a kernel export by an exception, its own trap or not
+  // (`gateWith` raises a trap of its own in its place).
+  let thrown = null;
+  /** `fn`, entered once this Worker holds the CPU ([`gateWith`]). */
+  const gated = gateWith(enter, (on) => (inCall = on), (error) => (thrown = error));
   /** Whether `[at, at + len)` is inside `buffer`. */
   const inside = (buffer, at, len) => buffer !== null && at + len <= buffer.byteLength;
 
   /**
-   * Run `body` (program code) on a new instance of the compiled module on
-   * `own`: 0 when it returned, 1 when it did not instantiate, 2 when it
-   * trapped. Instantiating runs the module's start function, which for a
-   * thread of a WASI program finds its memory filled already.
+   * Run `body` (program code) on a new instance of the module on `own`,
+   * compiling `code` first if the module is not compiled yet (the first
+   * task's: in the program's time, where the timer may take the CPU,
+   * never in `load_program`'s with the CPU held): 0 when it returned, 1
+   * when it did not compile or instantiate, 2 when it trapped.
+   * Instantiating runs the module's start function, which for a thread of
+   * a WASI program finds its memory filled already.
    */
   function run(body) {
     running = true;
     let ran;
     let linked = false;
     try {
+      if (compiled === null) {
+        compiled = new WebAssembly.Module(code);
+        code = null;
+      }
       const imports = bindImports(compiled, kernel().exports, own, gated);
       program = new WebAssembly.Instance(compiled, imports);
       linked = true;
@@ -166,16 +220,21 @@ export function programImports(memory, kernel, note, enter, share = () => {}) {
       ran = 0;
     } catch (error) {
       if (passes(error)) throw error;
-      if (!linked && (error instanceof WebAssembly.LinkError || error instanceof TypeError)) {
+      if (!linked && error instanceof WebAssembly.CompileError) {
+        note(`wasm: the program did not compile: ${error}\n`);
+        ran = 1;
+      } else if (!linked && (error instanceof WebAssembly.LinkError || error instanceof TypeError)) {
         note(`wasm: the program did not instantiate: ${error}\n`);
         ran = 1;
       } else if (trapped(error)) {
-        note(`wasm: trap: ${String(error.message || error)}\n`);
+        const first = thrown ?? error;
+        note(`wasm: trap: ${String(first.message || first)}\n`);
         ran = 2;
       } else {
         throw error;
       }
     } finally {
+      thrown = null;
       // Its frames are off the stack; the kernel still reads its memory
       // (the growth it made itself is charged) before `drop_program`.
       running = false;
@@ -189,28 +248,28 @@ export function programImports(memory, kernel, note, enter, share = () => {}) {
 
   const imports = {
     load_program(ptr, len, wasi, min, max) {
+      code = null;
       compiled = null;
       program = null;
       own = null;
-      // A copy: compiling from shared memory the kernel may reuse is unsafe.
-      const code = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
+      // A copy: the kernel frees its bytes once this returns.
+      const bytes = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice();
       try {
-        compiled = new WebAssembly.Module(code);
         if (wasi !== 0) {
           own = new WebAssembly.Memory({ initial: min >>> 0, maximum: max >>> 0, shared: true });
           owned = own.buffer.byteLength;
         }
+        code = bytes;
         return 0;
       } catch (error) {
         if (passes(error)) throw error;
-        compiled = null;
         own = null;
-        note(`wasm: the program did not compile: ${error}\n`);
+        note(`wasm: the program's memory was refused: ${error}\n`);
         return 1;
       }
     },
     start_program() {
-      if (!compiled) {
+      if (!code) {
         enter();
         return 1;
       }
@@ -219,6 +278,7 @@ export function programImports(memory, kernel, note, enter, share = () => {}) {
     share_program(slot) {
       // A thread of this program (WA4b): its Worker runs this module on
       // this memory (`adopt`, through the runner, in the run's order).
+      // Asked from a call of the program's, so it was compiled.
       if (compiled && own) share(slot >>> 0, compiled, own);
     },
     start_thread_program(tid, arg) {
@@ -231,6 +291,7 @@ export function programImports(memory, kernel, note, enter, share = () => {}) {
     drop_program() {
       // However it ended: the memory goes now, and the Worker, recycled for
       // the next task (`workers.mjs`), cannot reach this program's memory.
+      code = null;
       compiled = null;
       program = null;
       own = null;
@@ -292,6 +353,7 @@ export function programImports(memory, kernel, note, enter, share = () => {}) {
   /** This Worker's next task is a thread of the program compiled as
    * `module` on `memory`, shared by its creator's Worker. */
   function adopt(module, memory) {
+    code = null;
     compiled = module;
     program = null;
     own = memory;

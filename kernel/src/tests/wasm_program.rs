@@ -35,23 +35,27 @@ pub const CASES: &[(&str, Test)] = &[
 ];
 
 /// The smallest program module: the `lazyos.syscall` import, a `_start`
-/// that returns, a memory of 17 pages growing to 16384, both exported
-/// (the fixture of `libs/wasmprog`'s tests, `Parts::good`).
+/// that returns, a memory of 17 pages growing to 1024 (64 MiB, the most a
+/// native program may declare; the maximum's LEB128 padded to the three
+/// bytes of `libs/wasmprog`'s fixture, `Parts::good`, whose 16384 it
+/// replaces), both exported.
 pub(super) const MODULE: [u8; 84] = [
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x02, 0x60, 0x07, 0x7e, 0x7e, 0x7e,
     0x7e, 0x7e, 0x7e, 0x7e, 0x01, 0x7e, 0x60, 0x00, 0x00, 0x02, 0x12, 0x01, 0x06, 0x6c, 0x61, 0x7a,
     0x79, 0x6f, 0x73, 0x07, 0x73, 0x79, 0x73, 0x63, 0x61, 0x6c, 0x6c, 0x00, 0x00, 0x03, 0x02, 0x01,
-    0x01, 0x05, 0x06, 0x01, 0x01, 0x11, 0x80, 0x80, 0x01, 0x07, 0x13, 0x02, 0x06, 0x6d, 0x65, 0x6d,
+    0x01, 0x05, 0x06, 0x01, 0x01, 0x11, 0x80, 0x88, 0x00, 0x07, 0x13, 0x02, 0x06, 0x6d, 0x65, 0x6d,
     0x6f, 0x72, 0x79, 0x02, 0x00, 0x06, 0x5f, 0x73, 0x74, 0x61, 0x72, 0x74, 0x00, 0x01, 0x0a, 0x04,
     0x01, 0x02, 0x00, 0x0b,
 ];
 /// Where the module's heap starts: the end of its 17 initial pages.
 const INITIAL_BYTES: u64 = 17 * 65536;
+/// What loading [`MODULE`] reserves of its uid's quota: its maximum.
+pub(super) const MAX_BYTES: u64 = 1024 * 65536;
 /// What the loader finds [`MODULE`] to be.
 const NATIVE: wasmprog::Program = wasmprog::Program {
     kind: wasmprog::Kind::Native,
     min_pages: 17,
-    max_pages: 16_384,
+    max_pages: 1024,
     threads: false,
 };
 
@@ -83,8 +87,9 @@ fn ensure(ok: bool, what: &str) -> Result<(), String> {
     }
 }
 
-/// A good module loads into a fresh space, once, and the heap starts at
-/// the end of its initial memory.
+/// A good module loads into a fresh space, once, its uid charged its
+/// memory's maximum and its bytes, and the heap starts at the end of its
+/// initial memory.
 fn loader_takes_a_program_module() -> Result<(), String> {
     let space = fresh()?;
     let before = crate::quota::usage(UID, crate::quota::Resource::UserMemory);
@@ -92,8 +97,8 @@ fn loader_takes_a_program_module() -> Result<(), String> {
         .map_err(String::from)?;
     let charged = crate::quota::usage(UID, crate::quota::Resource::UserMemory) - before;
     ensure(
-        charged == INITIAL_BYTES + MODULE.len() as u64,
-        "the program's memory and module were not charged",
+        charged == MAX_BYTES + MODULE.len() as u64,
+        "the program's memory maximum and module were not charged",
     )?;
     ensure(
         heap == INITIAL_BYTES,

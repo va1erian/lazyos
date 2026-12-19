@@ -1,9 +1,10 @@
 //! One instruction at a time, for the wait routing of [`crate::waits`]:
 //! each instruction of a body or a constant expression is read and written
-//! out again, unchanged but for three kinds. A function index (`call`,
-//! `return_call`, `ref.func`) moves past the imports the routing adds, and
+//! out again, unchanged but for four kinds. A function index (`call`,
+//! `return_call`, `ref.func`) moves past the imports the routing adds,
 //! `memory.atomic.wait32`, `wait64` and `notify` become a call of the
-//! routing's helper for that instruction and its offset.
+//! routing's helper for that instruction and its offset, and
+//! `memory.grow` a call of the kernel's grow.
 //!
 //! The decoder knows the immediates of every instruction a
 //! `wasm32-wasip1-threads` program can hold: the core set with sign
@@ -52,6 +53,9 @@ pub trait Map {
     /// The helper function a site of `kind` calls, or `None` while only
     /// counting.
     fn helper(&mut self, kind: Atomic) -> Option<u32>;
+    /// The function a `memory.grow` calls, or `None` while only counting
+    /// (which counts it).
+    fn grow(&mut self) -> Result<Option<u32>, &'static str>;
     /// One more step of work (an instruction, a branch target, an
     /// index): the pace every few thousand.
     fn step(&mut self);
@@ -189,6 +193,7 @@ pub fn instruction(
     let op = code.byte()?;
     match op {
         0xfe => return atomic(code, out, map, sites),
+        0x40 => return grow(code, out, map),
         0xfc => {
             out.push(op);
             bulk(code, out)?;
@@ -240,7 +245,7 @@ pub fn instruction(
         0x28..=0x3e => {
             copy_memarg(code, out)?;
         }
-        0x3f | 0x40 => {
+        0x3f => {
             if copy_u32(code, out)? != 0 {
                 return Err("an access to a memory the program does not have");
             }
@@ -258,6 +263,22 @@ pub fn instruction(
             out.push(heap);
         }
         _ => return Err("an instruction the wait routing does not know"),
+    }
+    Ok(Flow::Other)
+}
+
+/// `memory.grow`: a call of the kernel's grow, whose type is the
+/// instruction's (`[i32 pages] -> [i32]`); copied as it is while counting.
+fn grow(code: &mut Reader<'_>, out: &mut Vec<u8>, map: &mut dyn Map) -> Result<Flow, &'static str> {
+    if code.u32()? != 0 {
+        return Err("an access to a memory the program does not have");
+    }
+    match map.grow()? {
+        Some(function) => {
+            out.push(0x10);
+            put_u32(function, out);
+        }
+        None => out.extend([0x40, 0x00]),
     }
     Ok(Flow::Other)
 }

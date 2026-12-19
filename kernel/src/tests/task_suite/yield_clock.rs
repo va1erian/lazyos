@@ -162,7 +162,7 @@ pub fn voluntary_park_expires_deadline() -> Result<(), String> {
 /// that timed out does not steal the CPU from the yielding task.
 pub fn voluntary_entry_sweeps_other_deadlines() -> Result<(), String> {
     fresh();
-    let child = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+    let child = crate::tests::parked::task()?;
     check!(
         task::set_priority(child, PriorityClass::Background),
         "set_priority failed"
@@ -170,7 +170,7 @@ pub fn voluntary_entry_sweeps_other_deadlines() -> Result<(), String> {
     let queue = task::wait::WaitQueue::new(WaitKind::Sleep);
     let now = task::ticks();
     queue.park(child, Some(now));
-    let far = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
+    let far = crate::tests::parked::task()?;
     queue.park(far, Some(now + 1_000_000));
     with_irqs_off(task::switch::yield_now);
     check!(

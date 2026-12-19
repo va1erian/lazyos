@@ -2,7 +2,7 @@
 //! place a function index lives, and hostile bytes.
 
 use crate::code::put_u32;
-use crate::waits::{route, NOTIFY, WAIT32, WAIT64};
+use crate::waits::{route, GROW, NOTIFY, WAIT32, WAIT64};
 use std::vec;
 use std::vec::Vec;
 
@@ -55,8 +55,12 @@ fn start_code(f2: u8, wait32: Option<u8>, notify: Option<u8>, wait64: Option<u8>
     code
 }
 
-fn second_code(wait32: Option<u8>) -> Vec<u8> {
-    let mut code = vec![0x10, 0, 0x1a, 0x41, 0, 0x41, 0, 0x42, 0];
+/// Function 2 also grows the memory a page: `memory.grow`, or (routed) a
+/// call of the kernel's grow, import 4.
+fn second_code(wait32: Option<u8>, routed: bool) -> Vec<u8> {
+    let mut code = vec![0x10, 0, 0x1a, 0x41, 1];
+    code.extend(if routed { [0x10, 4] } else { [0x40, 0] });
+    code.extend([0x1a, 0x41, 0, 0x41, 0, 0x42, 0]);
     match wait32 {
         Some(helper) => code.extend([0x41, 0, 0x10, helper]),
         None => code.extend([0xfe, 0x01, 2, 0]),
@@ -68,20 +72,21 @@ fn second_code(wait32: Option<u8>) -> Vec<u8> {
 /// The module, with the code given (original or as routed) and its
 /// function indices: `_start`, function 2 and their types section.
 fn module(routed: bool) -> Vec<u8> {
-    let (f1, f2) = if routed { (4, 5) } else { (1, 2) };
+    let (f1, f2) = if routed { (5, 6) } else { (1, 2) };
     let mut out = b"\0asm\x01\0\0\0".to_vec();
-    let mut types = vec![if routed { 8 } else { 2 }];
+    let mut types = vec![if routed { 9 } else { 2 }];
     types.extend([0x60, 0, 0, 0x60, 0, 1, 0x7f]);
     if routed {
         types.extend([0x60, 3, 0x7e, 0x7f, 0x7e, 1, 0x7f]);
         types.extend([0x60, 3, 0x7e, 0x7e, 0x7e, 1, 0x7f]);
         types.extend([0x60, 2, 0x7e, 0x7f, 1, 0x7f]);
+        types.extend([0x60, 1, 0x7f, 1, 0x7f]);
         types.extend([0x60, 4, 0x7f, 0x7f, 0x7e, 0x7f, 1, 0x7f]);
         types.extend([0x60, 4, 0x7f, 0x7e, 0x7e, 0x7f, 1, 0x7f]);
         types.extend([0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f]);
     }
     section(1, &types, &mut out);
-    let mut imports = vec![if routed { 5 } else { 2 }];
+    let mut imports = vec![if routed { 6 } else { 2 }];
     name("env", &mut imports);
     name("memory", &mut imports);
     imports.extend([0x02, 0x03, 1, 2]);
@@ -89,16 +94,16 @@ fn module(routed: bool) -> Vec<u8> {
     name("sched_yield", &mut imports);
     imports.extend([0, 1]);
     if routed {
-        for (at, field) in [WAIT32, WAIT64, NOTIFY].iter().enumerate() {
+        for (at, field) in [WAIT32, WAIT64, NOTIFY, GROW].iter().enumerate() {
             name("lazyos", &mut imports);
             name(field, &mut imports);
             imports.extend([0, 2 + at as u8]);
         }
     }
     section(2, &imports, &mut out);
-    // Helpers in order: wait32 (type 5), wait64 (6), notify (7).
+    // Helpers in order: wait32 (type 6), wait64 (7), notify (8).
     let functions: &[u8] = if routed {
-        &[5, 0, 0, 5, 6, 7]
+        &[5, 0, 0, 6, 7, 8]
     } else {
         &[2, 0, 0]
     };
@@ -113,10 +118,10 @@ fn module(routed: bool) -> Vec<u8> {
     // An active segment of table 0 and a declarative one.
     section(9, &[2, 0, 0x41, 0, 0x0b, 1, f2, 3, 0, 1, f2], &mut out);
     let mut code = vec![if routed { 5 } else { 2 }];
-    // wait32 is function 6, wait64 7, notify 8.
-    let helper = |n: u8| routed.then_some(6 + n);
+    // wait32 is function 7, wait64 8, notify 9.
+    let helper = |n: u8| routed.then_some(7 + n);
     code.extend(body(&start_code(f2, helper(0), helper(2), helper(1))));
-    code.extend(body(&second_code(helper(0))));
+    code.extend(body(&second_code(helper(0), routed)));
     if routed {
         for helper in helpers() {
             put_u32(helper.len() as u32, &mut code);
@@ -164,7 +169,7 @@ fn every_index_moves_and_every_site_is_routed() {
     let routed = route_all(&original, NOP)
         .expect("routes")
         .expect("has waits");
-    assert_eq!((routed.sites, routed.helpers), (4, 3));
+    assert_eq!((routed.sites, routed.grows, routed.helpers), (4, 1, 3));
     assert_eq!(routed.bytes, module(true));
     // Routing the routed module finds nothing left.
     assert!(route_all(&routed.bytes, NOP).expect("parses").is_none());
@@ -178,6 +183,44 @@ fn a_module_without_waits_is_left_alone() {
     // No locals, `atomic.fence`, `end`: atomics, but no wait.
     section(10, &[1, 5, 0, 0xfe, 0x03, 0, 0x0b], &mut module);
     assert!(route_all(&module, NOP).expect("parses").is_none());
+}
+
+/// A module importing its memory whose one function grows it a page:
+/// `memory.grow` with memory index `memory`.
+fn grow_module(memory: u8) -> Vec<u8> {
+    let mut module = b"\0asm\x01\0\0\0".to_vec();
+    section(1, &[1, 0x60, 0, 0], &mut module);
+    let mut imports = vec![1];
+    name("env", &mut imports);
+    name("memory", &mut imports);
+    imports.extend([0x02, 0x03, 1, 2]);
+    section(2, &imports, &mut module);
+    section(3, &[1, 0], &mut module);
+    // No locals; `memory.grow` of a page, dropped; `end`.
+    section(
+        10,
+        &[1, 7, 0, 0x41, 1, 0x40, memory, 0x1a, 0x0b],
+        &mut module,
+    );
+    module
+}
+
+#[test]
+fn a_module_that_only_grows_is_routed() {
+    let routed = route_all(&grow_module(0), NOP)
+        .expect("routes")
+        .expect("has a grow");
+    assert_eq!((routed.sites, routed.grows), (0, 1));
+    // The grow is a call of the fourth added import (the memory is no
+    // function import), the imports four more, the types seven more.
+    let call = [0x41, 1, 0x10, 3, 0x1a, 0x0b];
+    assert!(routed.bytes.windows(call.len()).any(|w| w == call));
+    let grow = [6, b'l', b'a', b'z', b'y', b'o', b's', 11];
+    assert!(routed.bytes.windows(grow.len()).any(|w| w == grow));
+    // No grow is left behind: routing the routed module finds nothing.
+    assert!(route_all(&routed.bytes, NOP).expect("parses").is_none());
+    // A grow of another memory is refused.
+    assert!(route_all(&grow_module(1), NOP).is_err());
 }
 
 #[test]

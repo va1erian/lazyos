@@ -27,6 +27,7 @@ mod clock;
 mod dir;
 mod fdio;
 mod fds;
+mod grow;
 mod paths;
 mod poll;
 mod preopen;
@@ -40,6 +41,9 @@ pub(crate) use atomic::{
 };
 #[cfg(lazyos_tests)]
 pub(crate) use clock::random_turns;
+#[cfg(lazyos_tests)]
+pub(crate) use dir::{held_max_for_test as readdir_held_max, WINDOW_MAX as READDIR_WINDOW};
+pub(crate) use grow::GROW as MEMORY_GROW;
 pub(crate) use preopen::forget as forget_preopens;
 #[cfg(lazyos_tests)]
 pub(crate) use preopen::live_count as preopens_open;
@@ -110,6 +114,9 @@ fn call(nr: u64, a: [u64; 6]) -> u64 {
     }
     if atomic::is_atomic(nr) {
         return atomic::call(nr, a);
+    }
+    if nr == grow::GROW {
+        return grow::call(a[0]);
     }
     let ret = table(nr, a);
     u64::from(match ret {

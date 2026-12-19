@@ -11,8 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_judge import (  # noqa: E402
-    APPS, CLICKED, COMPARES, HEIGHT, LAUNCHED, REQUIRED, WIDTH, app_memory, judge_log,
-    judge_pixels, judge_report, summary,
+    APPS, CLICKED, COMPARES, HEIGHT, LAUNCHED, PRESSED, REQUIRED, WIDTH, app_memory, has, judge_log,
+    judge_pixels, judge_report, stop_lines, summary,
 )
 
 GOOD_COMPARES = [f"WASM:PAGE:COMPARE:{name}:differ=0" for name in COMPARES]
@@ -91,6 +91,20 @@ class LogTest(unittest.TestCase):
         ]:
             with self.subTest(line=line):
                 self.assertTrue(any("fatal" in p for p in judge_log(log(line))))
+
+    def test_a_value_is_matched_whole(self):
+        # A pressed button 0x10 is not the left button, 0x1.
+        text = log().replace("buttons=0x1", "buttons=0x10")
+        self.assertTrue(any(PRESSED in p for p in judge_log(text)), judge_log(text))
+        self.assertTrue(has("x buttons=0x1 wheel=0", "buttons=0x1"))
+        self.assertTrue(has("x buttons=0x1", "buttons=0x1"))
+        self.assertFalse(has("x buttons=0x10", "buttons=0x1"))
+
+    def test_a_run_with_no_report_keeps_why_the_driver_stopped(self):
+        told = "WASM:BROWSER:VERSION:x\nWASM:BROWSER:TIMEOUT:600\nWASM:BROWSER:FAIL:Error: no line\n"
+        self.assertEqual(
+            stop_lines(told), ["WASM:BROWSER:TIMEOUT:600", "WASM:BROWSER:FAIL:Error: no line"]
+        )
 
     def test_a_canvas_apart_from_the_framebuffer_fails(self):
         text = log().replace("COMPARE:input:differ=0", "COMPARE:input:differ=17")

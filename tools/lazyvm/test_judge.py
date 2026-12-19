@@ -36,6 +36,21 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(bytes.fromhex(LINE.split(" ")[3]), b"a b")
         self.assertEqual(LINE.split(" ")[4], "")
 
+    def test_a_last_ampersand_marks_the_timeout_and_is_not_an_argument(self) -> None:
+        line = judge.encode(30, ["/x/lazyvm", "A", "&"])
+        self.assertEqual(line, f"30& {b'/x/lazyvm'.hex()} {b'A'.hex()}")
+        self.assertEqual(judge.encode(30, ["/x/echo", "&", "b"]).split(" ")[0], "30")
+
+    def test_background_output_interleaved_with_the_next_command_is_kept_apart(self) -> None:
+        parsed = judge.parse(serial(
+            "LAZYVM:INIT:2", "LAZYVM:CMD:1:00", "LAZYVM:CMD:2:00",
+            data(1, "out", 0, b"serving\n"), data(2, "out", 0, b"called\n"),
+            "LAZYVM:END:2:0:7:0:0:0:0", data(1, "out", 1, b"stopped\n"),
+            "LAZYVM:END:1:0:16:0:0:0:0", "LAZYVM:DONE"))
+        self.assertEqual(parsed.errors, [])
+        self.assertEqual(parsed.results[1].stdout, b"serving\nstopped\n")
+        self.assertEqual(parsed.results[2].stdout, b"called\n")
+
     def test_output_comes_back_byte_exact_from_chunks_in_order(self) -> None:
         out = b"line one\n\ttab\r\nno newline"
         log = serial("LAZYVM:INIT:1", f"LAZYVM:CMD:1:{LINE.encode().hex()}",
@@ -98,6 +113,12 @@ class ResultFileTests(unittest.TestCase):
         path = self.dir / "commands.txt"
         path.write_text("# comment\n\n/x/lazyvm -cp /t \"a b\" ''\n", encoding="utf-8")
         self.assertEqual(run.read_commands(path), [["/x/lazyvm", "-cp", "/t", "a b", ""]])
+
+    def test_an_ampersand_alone_names_its_line(self) -> None:
+        path = self.dir / "commands.txt"
+        path.write_text("/x/lazyvm A &\n&\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"commands.txt:2: no program"):
+            run.read_commands(path)
 
     def test_an_unbalanced_quote_names_its_line(self) -> None:
         path = self.dir / "commands.txt"
@@ -218,6 +239,16 @@ class WatchTests(unittest.TestCase):
         watch.feed("LAZYVM:DATA:1:out:0:41\n", 500.0)
         self.assertIsNone(watch.stalled(529.0))
         self.assertIn("no progress", watch.stalled(531.0))
+
+    def test_a_background_command_keeps_its_timeout_after_the_next_one_ends(self) -> None:
+        watch = boot.Watch(timeout=100, now=0.0, boot=100, idle=30)
+        watch.feed("LAZYVM:INIT:2\nLAZYVM:CMD:1:00\n", 1.0)
+        watch.feed("LAZYVM:CMD:2:00\n", 2.0)
+        watch.feed("LAZYVM:END:2:0:0:0:0:0:0\n", 7.0)
+        # Command 1 (a quiet service) still runs: its timeout counts, not the idle allowance.
+        self.assertIsNone(watch.stalled(1.0 + 100 + boot.GUEST_GRACE + 29))
+        watch.feed("LAZYVM:END:1:124:0:0:0:0:0\n", 1.0 + 100 + boot.GUEST_GRACE)
+        self.assertIsNotNone(watch.stalled(1.0 + 100 + boot.GUEST_GRACE + 31))
 
     def test_a_line_split_across_reads_counts_once_whole(self) -> None:
         watch = boot.Watch(timeout=10, now=0.0)

@@ -2231,8 +2231,9 @@ decision 3; this is what the code does.
   natively, and its identity is the boundary for both. The block and
   the open records go with the task (`forget_task_args`).
   `lazyos_sys::spawn::spawnv_preopens` is the caller's side.
-- **The host compiles at load and instantiates at start**
-  (`tools/wasm/host/program.mjs`). For a WASI module it makes the shared
+- **The host copies at load, and compiles and instantiates at start**
+  (`tools/wasm/host/program.mjs`; the compile moved to the start in the
+  architecture review, below). For a WASI module it makes the shared
   memory (`initial` and `maximum` from the module's import) and binds each
   import to its kernel export through `bindImports`; an import it cannot
   bind is left out, so instantiation fails and the start is refused
@@ -2298,6 +2299,13 @@ Left:
 5. Rights are reported, not enforced: a descriptor's access is its open
    flags, as on Linux. One exception: `path_open` with `TRUNC` and no
    write right is `NOTCAPABLE` (a read-only open would drop the truncate).
+6. Preopens are opened at the first WASI call. A program whose first
+   kernel entry is a native call that opens a descriptor would find its
+   preopens past 3, where wasi-libc stops looking; Rust's `_start` asks
+   for its arguments first, so this does not happen today. Opening them
+   at the first entry through either gate is the sturdier rule.
+7. `poll_oneoff` reports `nbytes` 0 for a ready descriptor (the libc
+   reads it as "some"); a hang-up sets `fd_readwrite_hangup`.
 8. `random_get` has no size cap (WASI has none): it fills 4 KiB at a
    time with a poll point between, and every 64 KiB it runs the work a
    syscall's return does (the expiry of the ticks its windows latched)
@@ -2308,10 +2316,12 @@ Left:
    them: a fill that lasts several ticks needs a memory larger than a
    suite should allocate. A large `fd_write` to ramfs still holds the
    CPU for its length.
-9. The suite's readdir cases fit one stream window, so the multi-window
-   path (a buffer over 512 KiB) is not exercised; a listing resumed from
-   a returned cookie, a cookie inside a record and one past the end are
-   (`wasm_wasi_readdir_resumes`).
+9. The suite's readdir cases cover the multi-window path: its kernel
+   looks 4 KiB of stream at a time, so a 300-entry listing takes several
+   looks, each written out before the next, and the suite checks no look
+   held more than one window's entries (`wasm_wasi_readdir_many_windows`);
+   a listing resumed from a returned cookie, a cookie inside a record and
+   one past the end are covered too (`wasm_wasi_readdir_resumes`).
 10. **A directory descriptor's capability is the path it records, not
     the directory's inode.** The VFS keeps an open directory as its path
     string (`cwd::dir_path_of_fd`), and a WASI path resolves under that
@@ -2322,13 +2332,78 @@ Left:
     preopen record whose descriptor no longer names its path (closed or
     replaced through a native call the record does not see) is dropped
     at its next use.
-6. Preopens are opened at the first WASI call. A program whose first
-   kernel entry is a native call that opens a descriptor would find its
-   preopens past 3, where wasi-libc stops looking; Rust's `_start` asks
-   for its arguments first, so this does not happen today. Opening them
-   at the first entry through either gate is the sturdier rule.
-7. `poll_oneoff` reports `nbytes` 0 for a ready descriptor (the libc
-   reads it as "some"); a hang-up sets `fd_readwrite_hangup`.
+
+## What the architecture review changed
+
+A broad review of the merged stack (A0 to WA4a) found holes in the
+backend's limits and in tests that could not fail. What changed in
+behaviour:
+
+- **The overrun limit.** The deadline timer never takes the CPU from a
+  program holding buffer copies (their bytes live in its memory, which
+  no other Worker reads), so such a program spinning in its code with no
+  call held the one CPU from every task, input and kill. Past
+  `OVERRUN_PERIODS` (200 periods, 2 s) the timer now ends it as
+  `SIGKILL`, its copies dropped unsynced, with a
+  `PROC:WASM:FAIL ... overran` trace; the host waits on the bell with
+  that timeout (`timer.mjs`). Every app holds copies of its window
+  surfaces, so the limit binds apps too: 2 s of work with no call kills
+  one, its unsynced drawing lost. The copy merge parallel Workers need
+  (WA2d, folded into WA4b) is what can lift it; until then an app must
+  call the kernel within the limit. With WA4b1's threads this holds for
+  a program's only thread; one of several is taken instead (see "Merged
+  with the review" under "What WA4b changed"). The timer's own stack has a canary
+  like a task's, checked at every take.
+- **The memory reservation.** A program grows its memory itself
+  (`memory.grow`, no syscall), so growth escaped the uid's quota. The
+  loader now charges the module's declared maximum when it loads it:
+  growing within it charges nothing more, and a load past the quota is
+  refused. A native program may declare at most 64 MiB
+  (`NATIVE_MEMORY_MAX`; `user/build.rs` links every program with
+  `--max-memory` at that), a larger one is refused; a WASI program's
+  maximum is clamped to 256 MiB (`WASI_MEMORY_MAX`, where `wasm-ld`
+  writes 1 GiB). Merged with WA4b1, a WASI program is no longer charged
+  its maximum: its `memory.grow` is routed to the kernel and charged as
+  it happens (see "Merged with the review" under "What WA4b changed"), so
+  several apps fit one uid's quota. A WASI program's heap break
+  starts past its initial memory (it was 0), what `sbrk(0)` answers; its
+  buffer copies go at the memory's end and its `sbrk` is refused (WA4b1,
+  below), so no copy lands on what the program uses.
+- **The compile at start.** `load_program` only copies the module's
+  bytes (and makes a WASI program's memory); `start_program` compiles
+  and instantiates it once the program holds the CPU as a user task, so
+  the deadline timer can take the CPU during a long compile (it was done
+  inside the spawn call, with nothing else running; 7 ms for the 24 MB
+  kernel module, 0.5 ms for `pkgd`, measured in Node 24). A module that
+  does not compile ends its program (status 159, `SIGSYS`).
+- **The gate's exceptions.** A program's `catch_all` or `try_table`
+  catches any JavaScript exception thrown through it, a JavaScript
+  `RangeError` included; only an engine trap passes. The gate turns
+  every exception from a kernel export but its own `Leave` into a
+  genuine trap (`gateWith`), so a program cannot catch the kernel
+  failing and call it again. Exception handling in modules stays
+  allowed.
+- **Bounded work.** `wasmprog` looks a type or function up from 256
+  checkpoints per section rather than rescanning from entry 0 (64 imports
+  over 65,536 types took two million steps inside the spawn call);
+  `fd_readdir` writes each stream window out before the next look, so
+  the kernel holds one window's entries whatever buffer the program
+  gives; a buffer copy's record keeps its buffer's frames, so a handoff's
+  sync no longer scans every buffer per copy; `spawnv` refuses preopens
+  before reading their words where they are not allowed.
+
+The suite: WA4a's run was 828 pass, 0 fail, 1063 skipped; after the
+review it is 858 pass, 0 fail, 1046 skipped (13 new cases, 3 renamed, 17
+moved off the skip list: 15 cases that forked only for a task slot now
+use a parked kernel thread, and two `spawnv` cases whose real blocker
+was a raw-pointer poke into the kernel's memory, not a disk). New cases
+cover the overrun (native, WASI, soak), the reservation, the compile
+refusal, a WASI program mapping and exchanging a buffer, a WASI spinner
+taken and killed with its preopen, a WASI deep-call sweep with
+`path_open` and a 64 KiB `random_get` at the stack's edge, the readdir
+window bound, `spawnv`'s preopen words from user memory, and the WASI
+tag of interrupts-off spans. WA2d (parallel Workers) is folded into
+WA4b, which needs them for threads.
 
 ## What WA4b changed
 
@@ -2358,7 +2433,7 @@ what the code does.
   site); the heap is asked for twice the module before the count and for
   the bound before the rewrite, which writes into one buffer of that size,
   and every loop over the module is paced. A module with no waits is loaded as
-  it was. The boot traces `PROC:WASM:WAITS sites= helpers= bytes= was=`.
+  it was. The boot traces `PROC:WASM:WAITS sites= grows= helpers= bytes= was=`.
 - **The kernel parks a wait** (`process/linux/wasi/atomic.rs`): it reads
   the word through the user-copy seam (`TRAP` when it is outside the
   memory or not aligned), answers 1 when it differs, 2 for a timeout of
@@ -2390,7 +2465,9 @@ what the code does.
   `user_append`). For a WASI program the kernel reuses a spare range, or
   grows the shared memory by whole 64 KiB pages with one `memory.grow`
   (atomic against the program's own, so the range is no one else's),
-  charged to the uid first; the rest of the last page stays a spare. Its
+  charged to its uid as the program's own growth is (see "Merged with
+  the review" below); the rest of the last page
+  stays a spare. Its
   `sbrk` is refused: the break would walk over the libc's bytes, and a
   thread's Worker cannot know how far the libc grew.
 - **An app's memory has a ceiling of its own**: a WASI program's maximum
@@ -2453,9 +2530,10 @@ Left:
    reporting `UP` in the page through the compositor.
 2. **Threads of a program never run at once**, and a program that holds
    buffer copies (every app: its surfaces) is never taken by the deadline
-   timer, so one compute-bound thread holds the only CPU until its next
-   call. A worker thread that decodes or lays out must make calls (a
-   yield, a wait) as it goes. Parallel Workers (WA2d) lift both.
+   timer at its deadline, so one compute-bound thread holds the only CPU
+   until its next call, or until the overrun limit (2 s) takes it. A
+   worker thread that decodes or lays out should make calls (a yield, a
+   wait) as it goes. Parallel Workers (WA2d) lift both.
 3. A spawn refused for want of a slot (`AGAIN`) is not a suite case:
    filling the 1024 slots would start as many Workers.
 4. A thread's Messenger handles are its own (the table is per task slot,
@@ -2467,9 +2545,9 @@ Left:
 6. A routed module loses its `name` section, so a trap's stack shows
    function indices; the rewrite holds both modules in the kernel heap
    for a moment, refused when that would eat the heap's reserve.
-7. **Every thread of an app is unpreemptible while the app holds
-   copies**: the pin is per memory, so the deadline timer takes none of
-   its threads (item 2). A thread the timer took *before* the first copy
+7. **Every thread of an app is unpreemptible at its deadline while the
+   app holds copies**: the pin is per memory, so the deadline timer takes
+   none of its threads (item 2) before the overrun limit. A thread the timer took *before* the first copy
    still runs its code on its Worker (a Worker cannot be paused, WA2c), so
    placing a copy gives the CPU away until no thread of the program is in
    that state (`preempt::settle`, the suite's
@@ -2481,6 +2559,80 @@ Left:
 9. No per-uid limit on threads beyond the task table and the memory
    quota; a thread opens no preopens of its own (item 4), and a signal
    that wakes a wait is answered as a wake (0), not as a trap.
+
+### Merged with the review
+
+WA4b1 and the architecture review changed the same seams; merged, one
+rule holds for each:
+
+- **Memory is charged for what it is, never grown unseen.** The review
+  reserved a program's declared maximum at load because the program's
+  own `memory.grow` escaped the quota; WA4b1 grows a WASI memory at its
+  end for the kernel's copies. Kept as it was, every WASI app (wasm-ld
+  declares 1 GiB, capped to 256 MiB) would reserve 256 MiB, and a
+  session of a shell, a greeter and five apps as one user would not fit
+  a non-root uid's default quota (370 MiB in the Node boot, a few
+  hundred MiB in a page). Merged, the
+  loader routes a WASI program's every `memory.grow` to the kernel as it
+  routes its waits (`wasmprog::waits`: a call of a fourth added import,
+  `lazyos.memory_grow`, of the instruction's own type, so no helper;
+  `PROC:WASM:WAITS ... grows=`), and `aspace::program::grow_pages` grows
+  the memory at its end through the same `append` a copy uses, charging
+  the pages first; refused by the quota or the maximum, it answers -1 and
+  charges nothing. So a WASI program's uid is charged its initial memory
+  and module at load and each growth, its own or a copy's, before it
+  happens: no growth is unseen, so #1094's bypass stays closed with no
+  window, from any thread (a thread the timer took in its own code waits
+  for the CPU to grow). A native program is not rewritten and keeps the
+  review's rule: its declared maximum, at most 64 MiB, is charged at
+  load. `settle` stays the check that no memory passed its charge. The
+  cases: `wasm_wasi_quota_six_programs_start` (six programs of one uid,
+  each declaring 1 GiB and growing 3 MiB, start under a 64 MiB limit,
+  charged 17 pages and the module each at load and the 3 MiB as they
+  grow, four rounds flat; with the maximum charged the first is refused),
+  `wasm_wasi_quota_growth_refused` (a growth past the quota answers -1,
+  the next that fits starts where the memory ended; with the growth left
+  uncharged, `settle` kills the program instead) and
+  `wasm_wasi_copy_charged` (a 64 KiB copy moves the charge by its page)
+  and `wasm_wasi_quota_thread_grows` (a thread's eight grows beside a
+  `_start` holding a copy are charged page by page, in rounds).
+  The fixtures each have one grow site (the libc's `sbrk`): routed,
+  `stdcheck` goes from 118,820 to 110,634 bytes and `threadcheck` from
+  105,364 to 98,283 (31 and 29 bytes more than with the waits alone),
+  and both pass as `user` in the boot, `stdcheck` after its 8 MiB heap
+  step.
+- **The overrun limit and threads.** A copy holder's threads are never
+  taken at their deadline, so a worker thread computing for more than 2 s
+  while its app holds a surface would have had the whole app killed.
+  At the limit the timer now ends a program only when the overrunning
+  thread is its only one (`PROC:WASM:FAIL ... overran`, as the review
+  had it): alone it can neither see its copies change nor be helped by
+  a thread of its own. One of several threads is taken as any thread is,
+  its program left running (`PROC:WASM:OVERRUN task=.. ms=.. action=taken`):
+  its siblings get the CPU, and it is given the CPU back in its code when
+  picked. Its Worker writes the memory off the CPU until it calls, so
+  what it writes into a copy meanwhile may reach the buffer late, or be
+  replaced when a peer's change is pulled into the memory: its program's
+  own loss, in buffers only its program and its peers map; a copy
+  placed meanwhile still waits for it (`preempt::settle`). The case
+  `wasm_overrun_thread_taken` runs a thread that spins with no call
+  while `_start` holds a copy and sleeps: the thread is taken at the
+  limit, `_start` sets the word that releases it, and the program ends
+  with 0 (with the old rule, 137), 8 rounds with slots, stacks, memory,
+  buffers and copies flat. A new thread counts from its spawn, before it
+  first runs (`exec::adopt_thread` sets its program word): in
+  `wasm_overrun_creator_taken` `_start` spawns and at once spins until
+  the thread sets a word, and is taken, not ended (137 without it).
+- **The compile at start and threads.** `start_program` compiles the
+  module in the program's time; a thread's Worker gets that compiled
+  module from its creator (`share_program`, asked only from a call of
+  the program's, so after the compile).
+- **Copy counters per memory, wasm only.** The review's `HELD`/`STALE`
+  words exist only on WebAssembly; WA4b1 keys them by program memory
+  (`tables_id() - 1`), and a copy's record keeps its frames (the
+  review's) under its memory, not its task.
+
+The wasm suite merged: 876 pass, 0 fail, 1047 skipped.
 
 ## What WA4b2 changed
 
@@ -2578,7 +2730,8 @@ Left:
 6. The Calculator's place in the page is the compositor's cascade, so the
    harness clicks its keys at fixed points, as it does the demo window.
 7. Items 2 to 9 of WA4b's list stand: one CPU for every thread, and an
-   app with surfaces is never preempted.
+   app with surfaces is never preempted at its deadline, only at the
+   overrun limit ("Merged with the review").
 
 ## What WA4c changed
 

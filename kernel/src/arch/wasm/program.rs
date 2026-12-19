@@ -54,8 +54,7 @@ const OVER_QUOTA: u64 = 128 + 9;
 /// (`process::linux::wasi::thread`).
 pub(super) fn start(slot: usize, generation: u32, arg: u64) -> ! {
     // In no call. The mask opens now, as user mode's does, before anything
-    // is held on this stack: a tick due is taken here, and the compile
-    // below (up to 32 MiB, in the host) runs with interrupts on.
+    // is held on this stack: a tick due is taken here.
     super::trap::syscall::set_current(0);
     super::irq::enable();
     // The deadline timer, before the first program runs its code.
@@ -109,8 +108,14 @@ pub(super) fn start(slot: usize, generation: u32, arg: u64) -> ! {
             let _ = crate::task::exit_thread_group(0);
             crate::task::exit_cpu()
         }
+        // A module that did not compile or link (the first task's compile
+        // is in `start_program`), or a thread whose program was gone.
         Ran::Refused => {
-            crate::trace::fail!(Channel::Proc, "WASM", "task={slot} program lost");
+            crate::trace::fail!(
+                Channel::Proc,
+                "WASM",
+                "task={slot} program did not compile or link"
+            );
             end(REFUSED)
         }
         // A trap in any thread ends the whole program, as in wasi-threads.
@@ -121,27 +126,34 @@ pub(super) fn start(slot: usize, generation: u32, arg: u64) -> ! {
     }
 }
 
-/// Compile and run the program's module, its first task: `_start`.
+/// Load, compile and run the program's module, its first task: `_start`.
 fn run_first(
     slot: usize,
     space: crate::mem::AddressSpace,
     module: alloc::sync::Arc<alloc::vec::Vec<u8>>,
     program: wasmprog::Program,
 ) -> Ran {
+    // The host copies the bytes (and makes a WASI program's memory); it
+    // compiles them in `start_program`, below, once the program counts as
+    // in its code: a compile is host work on up to 32 MiB that the
+    // deadline timer can take the CPU across, which it cannot while the
+    // kernel holds it. (Node compiles a 24 MB module in about 7 ms, V8
+    // compiling lazily; an eager engine takes longer.)
     let loaded = host::load_program(&module, program);
     // The host holds its own copy. Nothing on this stack may own memory
     // while the program runs: a program that ends inside a call never
     // returns here, and its Worker is ended without unwinding.
     drop(module);
     if !loaded {
-        crate::trace::fail!(Channel::Proc, "WASM", "task={slot} module did not compile");
+        crate::trace::fail!(Channel::Proc, "WASM", "task={slot} module was not loaded");
         end(REFUSED);
     }
     // The threads it starts run the module the host compiled for it, on
     // its memory (`host::share_program`).
     super::threads::set_program(slot, space);
-    // In its code the deadline timer may take the CPU from it; back from
-    // it (an end or a trap) the host waits until it holds the CPU again.
+    // In its code (its compile first) the deadline timer may take the CPU
+    // from it; back from it (an end, a trap, a module that did not compile
+    // or link) the host waits until it holds the CPU again.
     super::preempt::to_user(slot);
     host::start_program()
 }
