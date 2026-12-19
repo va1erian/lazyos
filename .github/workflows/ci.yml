@@ -220,6 +220,12 @@ jobs:
           FUZZ_CASES: "5000"
       - name: Clippy (gpt, tests and fuzz entry point)
         run: cargo clippy -p gpt --all-targets --features fuzz -- -D warnings -D clippy::undocumented_unsafe_blocks
+      - name: Device tree reader (QEMU virt and RK3399 trees, hostile blobs, seeded fuzz; docs/aarch64-port-plan.md AA1)
+        run: cargo test -p fdt
+        env:
+          FUZZ_CASES: "20000"
+      - name: Clippy (fdt, tests and fuzz entry point)
+        run: cargo clippy -p fdt --all-targets --features fuzz -- -D warnings -D clippy::undocumented_unsafe_blocks
       - name: intelgfx (EDID, CEA, ELD, VBT parsers, HDMI N/CTS, adopt decoders, seeded fuzz) and gpupolicy
         run: cargo test -p intelgfx -p gpupolicy
         env:
