@@ -1,6 +1,7 @@
 # Video Player plan
 
-Status: V0 built (this document's first PR); V1-V6 are the plan.
+Status: V0 is built (AVI demux and Motion JPEG only: `lazyvideo` has `avi.rs` and
+`mjpeg.rs`); V1-V6 are the plan.
 
 The goal is a basic YouTube-style player on LazyOS at **720p**: HTTPS in,
 H.264 and AAC decoded in software on the single CPU, drawn in an xui window.
@@ -12,9 +13,9 @@ real and verified before a bigger decoder is added.
 
 ## 1. Feasibility
 
-LazyOS draws to a framebuffer with no GPU, runs on one CPU (no SMP) and
-enables SSE2 only (no XSAVE, so no AVX). Figures below were measured on a
-modern desktop core; user code runs at near native speed under WHPX/KVM, so
+LazyOS draws to a framebuffer with no GPU, and a default image runs tasks on
+one CPU (`LAZYOS_SMP=1` runs on every CPU, [smp-plan.md](smp-plan.md)).
+Figures below were measured on a modern desktop core; user code runs at near native speed under WHPX/KVM, so
 they bound what the guest can do, but **no number here has been taken inside
 the guest yet** (V1 does that).
 
@@ -47,7 +48,8 @@ SIMD disabled** (`-cpuflags 0`), synthetic content at YouTube-like bitrates:
 | 1080p30, ~5 Mbit | 5.4 ms | ~16% |
 
 Real footage may cost 1.5-2x more; 720p30 keeps a 5x margin. This is the
-configuration LazyOS can run (a C decoder built by zig, no assembly).
+configuration the plan assumes (a C decoder built by zig, no assembly; the
+kernel saves AVX state, so SIMD paths are possible later).
 Motion JPEG is far heavier per bit: a noisy 720p30 file at ~32 Mbit decodes
 at 17.6 ms per frame even with `zune-jpeg`'s AVX paths, so MJPEG proves the
 pipeline and is not the end goal (`cargo run --release -p lazyvideo
@@ -68,9 +70,9 @@ pipeline and is not the end goal (`cargo run --release -p lazyvideo
 
 ### Limits that remain
 
-* One CPU: demux, decode, audio mixing and the compositor share it; threads
-  add no parallelism. 1080p, or heavier than High-profile 720p, needs AVX2
-  (XSAVE in `kernel/src/task/fpu.rs`) and then SMP.
+* One CPU by default: demux, decode, audio mixing and the compositor share
+  it; threads add no parallelism. 1080p, or heavier than High-profile 720p,
+  needs SIMD decode (AVX state is saved, `kernel/src/task/fpu.rs`) and SMP.
 * No vsync or scanout control, so tearing is possible; QEMU's own window
   refresh (about 30 Hz) caps what a person sees. Judge by `FrameDone`
   counts in the guest, not by eye.
@@ -123,8 +125,7 @@ pipeline and is not the end goal (`cargo run --release -p lazyvideo
 | **V5** | Network. A `Read + Seek` over HTTPS range requests (`nettls`), read-ahead on a thread, a buffering state in the window. | A host-served 720p file plays from `http`/`https` URLs; stalls show "Buffering" and recover |
 | **V6** | YouTube. A separate resolver (innertube request, signature and `n` through an embedded JS engine, or a host-side helper), choosing `avc1` + `mp4a` at 720p. | Opening a watch URL plays it; the resolver can break without touching the player |
 
-Later, if more is wanted: XSAVE and AVX2 in the kernel (roughly 1.5-2.5x on
-decode), then SMP. Zero-copy scanout (performance-plan P3.3) saves one copy
+Later, if more is wanted: AVX2 decode paths (roughly 1.5-2.5x), then SMP. Zero-copy scanout (performance-plan P3.3) saves one copy
 and does not matter here.
 
 ## 4. Risks and decisions

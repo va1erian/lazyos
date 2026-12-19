@@ -2,7 +2,7 @@
 
 > GPU, HDMI audio and hardware decode for this box: [kabylake-gpu-plan.md](kabylake-gpu-plan.md).
 >
-> **Status: draft, revision 1 (2026-10-09). The platform pieces it surveys are built, and this box boots to the desktop on real hardware ([`compat/hardware.md`](compat/hardware.md)); its RTL8822CE Wi-Fi works natively.**
+> **Status: this box boots to the desktop on real hardware ([`compat/hardware.md`](compat/hardware.md)) and its RTL8822CE Wi-Fi works natively. The AHCI driver (A1-A3) and the RTL8168 back end (R1-R2) are built; the on-box acceptance of both, the "unsupported" exit (3.3) and the install to the SSD ([`grub-install-plan.md`](grub-install-plan.md), I4) are open.**
 > The mini PC meant to be an Intel N150 with an I226-V
 > ([n150-driver-plan.md](n150-driver-plan.md), [i226-driver-plan.md](i226-driver-plan.md))
 > arrived as a 7th-generation Core i3 box with Realtek networking and a SATA
@@ -14,20 +14,21 @@
 
 ## 1. Short answer
 
-1. **Two drivers, then the install.** The box should boot LazyOS from the USB
-   stick with what exists today (UEFI, framebuffer, xHCI, LAPIC timer, ACPI
-   S5, all built for the N150 plan and since run on this box; see
+1. **Two drivers, then the install.** The box boots LazyOS from the USB
+   stick with UEFI, framebuffer, xHCI, LAPIC timer and ACPI S5 (see
    [`compat/kabylake/boot-1/`](compat/kabylake/boot-1/NOTES.md)). To *live*
    on the box it needs an **AHCI** driver (its only disk is a SATA SSD behind
    the PCH's AHCI controller; there is no NVMe) and an **RTL8111H** Ethernet
-   back end for `netdrv`. The install path is the NVMe install plan's N2–N4
-   with the disk named `ahci0` instead of `nvme0`.
+   back end for `netdrv`. The install path is
+   [`grub-install-plan.md`](grub-install-plan.md) (beside the existing Linux) or
+   the NVMe install plan's N2–N4 with the disk named `ahci0`.
 2. **AHCI first.** QEMU models AHCI, so it is built and tested in CI without
    the box; it is also what turns the box from "boots a stick" into "boots
    itself". The Realtek driver has no QEMU model and is tested on the box.
-3. **No audio for now.** The only HDA codec Linux found is "Intel Kabylake
-   HDMI": no analog codec answered. HDMI audio needs a GPU driver, so the
-   box is silent in v1 unless it turns out to have an analog jack whose codec
+3. **No audio yet.** The only HDA codec Linux found is "Intel Kabylake
+   HDMI": no analog codec answered. HDMI audio needs a GPU driver
+   ([kabylake-gpu-plan.md](kabylake-gpu-plan.md)), so the
+   box is silent unless it turns out to have an analog jack whose codec
    Linux missed (§4, question 2).
 4. **One small cross-cutting fix:** a driver that finds a device it cannot
    drive (an RTL8168 revision other than the one supported, an HDA controller

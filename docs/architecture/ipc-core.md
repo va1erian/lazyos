@@ -90,8 +90,7 @@ userspace never names another task's handles.
   the call-completion queue. `init` parks on its endpoint and its children's
   exits this way, so a request is served at once and an idle supervisor does
   not wake; the desktop Terminal parks on its pty master as a descriptor
-  item. The one-shot bitmask op `wait` (19, `wait_any`) was removed in issue
-  #1047 E5; its number is reserved ([wait-any.md](wait-any.md)).
+  item. Op 19 is reserved (the old one-shot bitmask wait is gone).
 - **Poll calls.** A call with deadline `POLL_DEADLINE` (1, the user library's
   `EXPIRED_DEADLINE`) is not dead on arrival. `begin_call` gives its
   transaction a short real deadline (`POLL_GRACE_TICKS` = 3 ticks, so a callee
@@ -105,10 +104,7 @@ userspace never names another task's handles.
   ends every still-`Pending` poll as `TimedOut` and wakes its caller. The
   callee therefore gets its whole service turn to reply (the reply is accepted
   and returned), while a request it deferred (a parked long-poll) is reported
-  as "nothing ready" the moment it is done, not after a timeout. Before this, a
-  literal expired deadline expired the call inside `await_reply` before the
-  callee ran, so every reply was refused and the broker's event was never
-  committed. Plain `recv` with `EXPIRED_DEADLINE` (no transaction) is unchanged.
+  as "nothing ready" the moment it is done, not after a timeout. Plain `recv` with `EXPIRED_DEADLINE` (no transaction) is unchanged.
   Tests: `ipc_channel_poll_*` in `tests/ipc_channel_suite/poll.rs`, including a
   20,000-round soak.
 - **Objects** (`channels/support.rs`, `recv.rs`; messenger.md section 3):
@@ -138,8 +134,7 @@ userspace never names another task's handles.
   `OP_BUFFER_CREATE = 22` (`parcel_len` is the size; `value` the handle, `aux`
   the address, `bytes` the size), `OP_BUFFER_MAP = 23` (`value` the address,
   `aux` the size) and `OP_BUFFER_CLOSE = 24` (`EBUSY` for the bound
-  compositor's screen buffer). The display syscall's former ops 4 to 6 are
-  gone. Userspace: `lazyos_sys::msg::{buffer_create, buffer_map,
+  compositor's screen buffer). Userspace: `lazyos_sys::msg::{buffer_create, buffer_map,
   buffer_close}`. Tests: `display_close_buffer_*`, `tests/bufops.rs`.
 - **Declared objects** (issue #516, `channels/declared.rs`): a request
   carries exactly what its `.midl` method declares. `send`/`begin_call`
@@ -180,8 +175,8 @@ in between registration and the first wait.
 
 **Performance** (WHPX, dev profile; `tools/perf/run.py`, `msgbench`): a
 cross-process `Ping` round trip between two user processes is 4 to 5 µs at
-the median (5.6 µs before P6) and one channel carries about 0.8 to 1 million
-one-way messages per second (523k before). The in-kernel echo (`ipc_rt`, no
+the median and one channel carries about 0.8 to 1 million
+one-way messages per second. The in-kernel echo (`ipc_rt`, no
 switch) is 0.3 to 0.5 µs; the rest of a round trip is two syscalls and two
 context switches. Tests: `ipc_channel_suite::indexed` (slot reuse, a million
 calls with exact quota and heap accounting, callers ended mid-call).

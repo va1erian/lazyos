@@ -53,7 +53,7 @@ syscall surface (including the bootstrap channel).
 
 - `FABRIC_STATS_VERSION = 7`; `FabricStats::SIZE` is 19 scalar words, a
   `MAX_TASKS` (1024) slot handle table, 8 ACL/audit words, then 1024 seven-word
-  per-slot rows (version 6 had 256 of each, version 3 had 64, version 2 had 16). Every call ends
+  per-slot rows. Every call ends
   in a reply, a `timeouts` tick (a real deadline missed, or a callee that
   wedged mid-request), a `polls` tick (a non-blocking `EXPIRED_DEADLINE` call
   nobody answered: routine background traffic, issue #702), a cancel or a
@@ -70,7 +70,12 @@ syscall surface (including the bootstrap channel).
 Ops: 1-7 `CALL`, `REPLY`, `SEND`, `RECV`, `CANCEL`, `CLOSE_ENDPOINT`,
 `CREATE_PAIR`; 8-12 `STATS` (v7/v1), `BOOTSTRAP`, `CALL_BEGIN`, `CALL_AWAIT`,
 `TOTALS` (v1); 13-17 `REGISTER`, `RESOLVE`, `UNREGISTER`, `LIST`,
-`AUTHORIZE_TOPIC`; 18 `ACL_LOAD` (see [ipc-security.md](ipc-security.md)).
+`AUTHORIZE_TOPIC`; 18 `ACL_LOAD` (see [ipc-security.md](ipc-security.md));
+19 reserved; 20 `CONNECT`; 21 `ENDPOINT_FD` ([endpoint-fd.md](endpoint-fd.md));
+22-24 buffers; 25-26 `CALL_CHECK`, `CALL_DRAIN`; 27 `WAIT_FOR`; 28-31
+notifications and `DOORBELL`; 32-34 wait sets; 35 `CLOSE_HANDLE`
+([event-rings-and-wait-sets.md](event-rings-and-wait-sets.md)). The table is
+`libs/lazyos-sys/src/msg/abi.rs`.
 
 - `CLOSE_ENDPOINT` takes a flags word. `CLOSE_RELEASE` (1) makes it a *release*:
   the handle is dropped and the side closes only if no other handle names it
@@ -86,7 +91,7 @@ Ops: 1-7 `CALL`, `REPLY`, `SEND`, `RECV`, `CANCEL`, `CLOSE_ENDPOINT`,
   little-endian `u64` words (40 bytes), stamped from the sender's credentials
   when the message was *queued* (`channels::SenderId`, the same stamp the
   per-uid queue quota is charged to). A receiver offering 32 to 39 bytes gets
-  the first four words only (the block before issue #446); less is `EINVAL`
+  the first four words only; less is `EINVAL`
   and an unwritable block `EFAULT`, both before anything is dequeued. This is
   how a service authorizes callers by uid, label or capability without
   `CAP_SETUID` (which `creds` `GET` on another task needs) and without racing

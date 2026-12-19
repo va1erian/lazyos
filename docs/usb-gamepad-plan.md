@@ -1,32 +1,28 @@
 # Plan: USB gamepads (HID gamepad and X-input) into the input pipeline
 
-> **Status: draft proposal (2026-10-18); G0, G1, G2 and G3 are implemented**
-> (the phase table marks what landed; G4-G7 are ahead). G0: `libs/usbhid` (the
-> `report/` split, the gamepad layout and decoder, `xinput.rs`, golden
-> descriptors, fuzz entry and seeds). G1: the kernel (`kind::AXIS`/
-> `kind::DEVICE`, the `Gamepad` source class with 32 buttons, `bus_axis.rs`,
-> and the extended source tests). G2: `usbd` binds a report-protocol pad
-> (`has_pad_collection` probe, `usbhid::busrec` glue; host-tested only until G7).
-> G3: the kernel's `SOURCE` record and source-table query, `inputmap`'s gamepad
-> engine, router and page, the `os.lazy.input.v1` additions and `inputd`'s
-> delivery (see "As built" under `inputd` and `libs/inputmap`). Builds on
-> [usb-hid-plan.md](usb-hid-plan.md) (U0-U5: `libs/xhci`, `libs/usbhid`, `usbd`,
-> the raw bus sources, the one cursor) and [input-plan.md](input-plan.md) (the
+> **Status: G0 to G3 are built; G4 to G7 (the client library, Doom, X-input
+> and the scripted-pad harness) are not.** G0: `libs/usbhid` (the `report/`
+> split, the gamepad layout and decoder, `xinput.rs`, golden descriptors, fuzz
+> entry and seeds). G1: the kernel (`kind::AXIS`/`kind::DEVICE`, the `Gamepad`
+> source class with 32 buttons, `bus_axis.rs`, and the extended source tests).
+> G2: `usbd` binds a report-protocol pad (`has_pad_collection` probe,
+> `usbhid::busrec` glue; host-tested only until G7). G3: the kernel's `SOURCE`
+> record and source-table query, `inputmap`'s gamepad engine, router and page,
+> the `os.lazy.input.v1` additions and `inputd`'s delivery (see "As built"
+> under `inputd` and `libs/inputmap`). Builds on
+> [usb-hid-plan.md](usb-hid-plan.md) (`libs/xhci`, `libs/usbhid`, `usbd`, the
+> raw bus sources, the one cursor) and [input-plan.md](input-plan.md) (the
 > kernel raw bus, `inputd`, sessions, focus, the key-state page). This plan adds
 > a *second kind of device* to the same pipeline: a gamepad. Nothing here
 > changes the keyboard or pointer rules, and no new kernel authority appears.
 >
-> Two facts were verified on the development box before writing this (see
-> [Verification harness](#verification-harness-toolsusb)):
-> QEMU 10.2.50 speaks the plain usbredir protocol over a socket
-> (`usb-redir` + `-chardev socket`), and a minimal server that advertises the
-> right capabilities gets a **fake device attached to the emulated xHCI bus**
-> (`info usb`: `Device 0.1, Port 1, Speed 12 Mb/s`), with the guest's USB
-> stack issuing the standard device-descriptor control transfer — so a
-> scripted fake gamepad is possible in CI. Separately, `usb-host` passes a
-> real 8BitDo Ultimate 2 (VID `2dc8`, PID `310b`) through to the emulated xHCI
-> bus on Windows, so the pipeline can be exercised against real hardware in
-> QEMU too.
+> The harness rests on two verified facts (see
+> [Verification harness](#verification-harness-toolsusb)): QEMU speaks the
+> plain usbredir protocol over a socket (`usb-redir` + `-chardev socket`), and
+> a minimal server that advertises the right capabilities gets a **fake device
+> attached to the emulated xHCI bus**, so a scripted fake gamepad is possible in
+> CI; and `usb-host` passes a real 8BitDo Ultimate 2 (VID `2dc8`, PID `310b`)
+> through to the emulated xHCI bus on Windows.
 
 ## Goal and scope
 
@@ -53,18 +49,18 @@ these are left open, and the plan says where.
 
 ## What exists, what is missing
 
-| Piece | State today | Needed |
-|---|---|---|
-| xHCI, enumeration, hot-plug | Done (`usbd`, U2-U5; hubs, full speed, two controllers) | none for gamepads |
-| HID report descriptors | `libs/usbhid::report` parses a *pointer* layout (X, Y, wheel, ≤8 buttons) | axes (Z/Rx/Ry/Rz/Slider/Dial/Hat), buttons 1..=32, the gamepad application collection |
-| HID decoding | `boot.rs` (keyboard, mouse) diffs reports to edges; `report::Decoder` does the same for a pointer | a gamepad decoder: changed axes out, button edges out, hat normalized |
-| Bus vocabulary | `KEY`, `REL_MOTION`, `ABS_MOTION`, `BUTTON` (1..=5), `SCROLL`, `SYNC`, `DROPPED` | an `AXIS` kind; `BUTTON` up to usage 32 for gamepads |
-| Source classes | `Keyboard`, `Pointer`, `Tablet` (`kernel/src/input/sources.rs`) | a `Gamepad` class with its own permitted kinds and 32-button release tracking |
-| `inputd` | key engine, cursor (`inputmap::Pointer`), focus routing, delivery, key-state page | a gamepad engine (`inputmap::Gamepad`), delivery, a pad-state page |
-| Client API | `os.lazy.input.v1`: `KeyEvent`, `TextInput`, `AttachKeyState`, ... | gamepad events and `AttachGamepadState` |
-| Client library | `xui_app::input` (`Session`, `KeyStatePage`), games read keys | decode the gamepad events, a `GamepadStatePage`, a standard mapping helper |
-| Consumer | Doom, Quake, SRB2Kart read keys (SRB2Kart's `I_NumJoys` returns 0) | one game driven by a pad |
-| Test device | QEMU has `usb-kbd`, `usb-mouse`, `usb-tablet` — **no gamepad** | a scripted device (`usb-redir`) for CI, `usb-host` for a real pad |
+Built (G0 to G3): the report-descriptor and decoder library (`libs/usbhid`,
+gamepad layout with axes Z/Rx/Ry/Rz/Slider/Dial/Hat and buttons 1..=32, and
+the X-input decoder), the `AXIS` bus kind and the `Gamepad` source class,
+`usbd`'s HID pad binding, `inputmap::Gamepad`, and `inputd`'s gamepad delivery
+and pad-state page with the `os.lazy.input.v1` additions. Missing:
+
+| Piece | Needed |
+|---|---|
+| Client library | `xui_app::input` decoding the gamepad events, a `GamepadStatePage`, a standard mapping helper (G4) |
+| Consumer | Doom driven by a pad (G5); Quake and SRB2Kart read keys only (SRB2Kart's `I_NumJoys` returns 0) |
+| X-input | `usbd` binding `FF/5D/01` (G6) |
+| Harness | the fake usbredir pad and judge (G7) |
 
 ## Key decisions
 
@@ -317,10 +313,10 @@ stress tests and must pass `python tools/test/run.py --accel none`.
 
 | Phase | Deliverable | Tests |
 |---|---|---|
-| **G0** Libraries **(landed)** | `libs/usbhid`: `report/` split, gamepad layout, `Gamepad` decoder, `xinput.rs`; `MAX_BUTTONS` per layout | `cargo test -p usbhid`: golden descriptors (generic pad, four-way hat, report-id pad, X-input reports), hat and range normalization, change-only output, `release_all`; seeded fuzz + `python fuzz/gen_corpus.py --check` |
-| **G1** Kernel **(landed)** | `kind::AXIS`/`kind::DEVICE`, the `Gamepad` source class, `u32` button tracking, axis rest tracking, `bus_axis.rs`, merge rules | `input_bus_suite`: class gate, ranges, `DEVICE` from every class, release-on-close (32 buttons and deflected axes), merge/replace, the million-record stress with two gamepads |
-| **G2** `usbd` HID gamepad **(landed)** | Second-pass binding accepts a gamepad layout (trying `parse_gamepad` first, and never falling back to the pointer layout for an interface that declares a pad collection — the library gains a `has_pad_collection` probe, or a dedicated error, so the driver can tell "not a pad" from "a pad it cannot place"); `Hid` gains the gamepad decoder; publishes `AXIS`/`BUTTON`/`DEVICE`; detach releases buttons and centres axes; marker `USBD:HID:PAD vendor= product= interface= dci=` (an unplaceable pad: `USBD:HID:PAD:UNPLACED`, left unbound). As built: a `has_pad_collection` probe, not an error variant (`parse_gamepad`'s contract is unchanged); risk 6 is unchanged (the second pass still binds the first interface that yields a function) | Host-tested glue in `libs/usbhid`; the G7 harness drives it end to end; `tools/usb/judge.py --gamepad` |
-| **G3** `inputd` **(landed)** | Kernel: `kind::SOURCE` (published by `register` and `release()`; refused from drivers) and the source-table query. `inputmap::Gamepad`, `inputd/gamepad.rs`, the page, the IDL additions, regenerated stubs and rhai schema, delivery to the focused session, routing by `SOURCE` class so a pad's buttons never reach the pointer engine and a slot reused by a mouse is a mouse again | `input_bus_suite`: `SOURCE` on register/close/teardown/dead-slot reclaim, after the releases, never from a driver, the table query (and its capability gate), existing tests updated for the extra records; `cargo test -p inputmap -p messenger-generated`: deadzone, hat→d-pad, two pads, `Dropped` resync (buttons released, axes centred), page seqlock, malformed records dropped, a pad's buttons leave the cursor alone, a pad's slot reused by a pointer, and the same with its `SOURCE` records lost in a `Dropped` gap (routing recovered from the table); a pad pressed and unplugged, or a slot reused by a mouse, while the table is read ahead of the queued records (no stale pad record reaches the cursor); a refused fifth pad that gets a slot when another leaves; a seeded fuzz entry whose ring lags so the table runs ahead of the stream |
+| **G0** Libraries (built) | `libs/usbhid`: `report/` split, gamepad layout, `Gamepad` decoder, `xinput.rs`; `MAX_BUTTONS` per layout | `cargo test -p usbhid`: golden descriptors (generic pad, four-way hat, report-id pad, X-input reports), hat and range normalization, change-only output, `release_all`; seeded fuzz + `python fuzz/gen_corpus.py --check` |
+| **G1** Kernel (built) | `kind::AXIS`/`kind::DEVICE`, the `Gamepad` source class, `u32` button tracking, axis rest tracking, `bus_axis.rs`, merge rules | `input_bus_suite`: class gate, ranges, `DEVICE` from every class, release-on-close (32 buttons and deflected axes), merge/replace, the million-record stress with two gamepads |
+| **G2** `usbd` HID gamepad (built) | Second-pass binding accepts a gamepad layout (trying `parse_gamepad` first, and never falling back to the pointer layout for an interface that declares a pad collection — the library gains a `has_pad_collection` probe, or a dedicated error, so the driver can tell "not a pad" from "a pad it cannot place"); `Hid` gains the gamepad decoder; publishes `AXIS`/`BUTTON`/`DEVICE`; detach releases buttons and centres axes; marker `USBD:HID:PAD vendor= product= interface= dci=` (an unplaceable pad: `USBD:HID:PAD:UNPLACED`, left unbound). As built: a `has_pad_collection` probe, not an error variant (`parse_gamepad`'s contract is unchanged); risk 6 is unchanged (the second pass still binds the first interface that yields a function) | Host-tested glue in `libs/usbhid`; the G7 harness drives it end to end; `tools/usb/judge.py --gamepad` |
+| **G3** `inputd` (built) | Kernel: `kind::SOURCE` (published by `register` and `release()`; refused from drivers) and the source-table query. `inputmap::Gamepad`, `inputd/gamepad.rs`, the page, the IDL additions, regenerated stubs and rhai schema, delivery to the focused session, routing by `SOURCE` class so a pad's buttons never reach the pointer engine and a slot reused by a mouse is a mouse again | `input_bus_suite`: `SOURCE` on register/close/teardown/dead-slot reclaim, after the releases, never from a driver, the table query (and its capability gate), existing tests updated for the extra records; `cargo test -p inputmap -p messenger-generated`: deadzone, hat→d-pad, two pads, `Dropped` resync (buttons released, axes centred), page seqlock, malformed records dropped, a pad's buttons leave the cursor alone, a pad's slot reused by a pointer, and the same with its `SOURCE` records lost in a `Dropped` gap (routing recovered from the table); a pad pressed and unplugged, or a slot reused by a mouse, while the table is read ahead of the queued records (no stale pad record reaches the cursor); a refused fifth pad that gets a slot when another leaves; a seeded fuzz entry whose ring lags so the table runs ahead of the stream |
 | **G4** Client library | `xui_app::input` events + `GamepadStatePage`, `xui_app::gamepad::Standard` | `cargo test --manifest-path xui-app/Cargo.toml -p xui-app` (Linux/WSL, the crate's lib tests are Linux-only) |
 | **G5** Doom | `lazydoom::pad`: the page read each frame, canonical state to Doom keys (left stick move/strafe, right stick turn, d-pad menu, A fire, B use, Y map, Start menu), markers `DOOM:PAD:*`; session `tools/screenshot/examples/doom_pad.json` | The session script drives the Doom menu with the fake pad (G7) and judges markers + screenshots |
 | **G6** X-input | `usbd` binds `FF/5D/01`, decodes the fixed report, same records; marker `USBD:HID:XINPUT`; unplug releases | `libs/usbhid` golden reports; the fake X-input device in the harness; the real 8BitDo over `usb-host` |
@@ -456,10 +452,6 @@ The verdict is what the guest *did*, as with keyboard, mouse and tablet.
 
 ## Suggested order of work
 
-G0 and G1 are libraries and kernel only and prove themselves with host tests
-and `tools/test/run.py`. G2 + G3 + G7 (fake device) make the pipeline
-verifiable end to end before any game changes. G6 is what makes the *real*
-8BitDo work in QEMU over its cable and is independent of G5, so it can land
-right after G3 if the hardware is the priority; G5 (Doom) is the first
-user-visible win. A plausible first PR is G0 + G1, mirroring `usb-hid-plan`'s
-P0 + P1: both are testable without touching a USB register or a game.
+G7 (the fake device) makes the pipeline verifiable end to end before any game
+changes. G6 is what makes the real 8BitDo work in QEMU over its cable and is
+independent of G5; G5 (Doom) is the first user-visible win.

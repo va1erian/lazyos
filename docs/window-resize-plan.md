@@ -28,28 +28,15 @@ libraries (`user/src/messenger/display/`, `xui-app/src/display.rs`,
 - Snapping/tiling, keyboard-driven move/resize, app-requested maximize.
 - Multi-monitor or screen-mode changes.
 
-## Current state (what the code does today)
+## The model
 
-- `Surface` (`surface.rs`) holds `x, y` (window top-left) and `w, h` (content
-  size). `window()`, `title_bar()`, `content()`, `close_button()` and
-  `minimize_button()` derive the chrome from them with `BORDER`/`TITLE_H`.
-- `event.rs::move_dragged_window` clamps the dragged window **wholly** on
-  screen above the taskbar: `x in [0, screen_w - window.w]`,
-  `y in [0, screen_h - TASKBAR_H - window.h]`.
-- `layout.rs::clamp_on_screen` (placement) already allows a too-big window to
-  keep only `visible` pixels on screen.
-- Buffers: `present.rs::try_attach` requires a buffer of at least
-  `surface.w * surface.h * 4` bytes and records `Mapping { va, bytes, handle }`
-  per slot; `render.rs::draw_surface` blits `surface.pixels` using
-  `surface.w`/`surface.h` as the buffer's dimensions.
-- `anim.rs` has `zoom(from, to)` (private), `outline()` and `lerp()`; minimize
-  hides the window via `minimized = true` while the wireframe flies.
-- The protocol has no way to tell a client its size changed.
-
-Changing `w`/`h` of a live surface today would make `draw_surface` read the
-old buffer with the new stride — an out-of-bounds read. **The buffer's
-dimensions must be decoupled from the window's content size** before any
-resize lands (step 1 below).
+`Surface` (`surface.rs`) holds `x, y` (window top-left) and `w, h` (content
+size); `window()`, `title_bar()`, `content()` and the button rectangles derive
+the chrome from them with `BORDER`/`TITLE_H`. The buffer's dimensions are
+decoupled from the content size (design step 1), so a resize can never make
+`draw_surface` read a buffer with the wrong stride. `anim.rs` provides
+`zoom(from, to)` and `outline()`, shared by minimize, maximize and the resize
+outline.
 
 ## Design
 
@@ -72,12 +59,10 @@ resize lands (step 1 below).
   configured `w`/`h`. A client that attaches an old-size buffer after a
   resize gets `EINVAL` and must process its pending `Configure` first.
 
-This step alone is behaviour-neutral and should land first (own commit).
-
 ### 2. Protocol additions (`idl/display.midl`, append-only)
 
 All via MIDL + `midlc` regeneration — no hand-written constants
-(AGENTS.md). Method ids continue from 31 (`PointerWheel`, added on main meanwhile):
+(AGENTS.md). Method ids continue from 31 (`PointerWheel`):
 
 ```
 /// Declare `surface` resizable within these content-size bounds (pixels).
@@ -146,8 +131,7 @@ route into the new modules):
   `finish_resize`, `cancel_resize`.
 - `maximize.rs` — `toggle_maximize(id)`, `maximize(id)`, `unmaximize(id)`,
   `reflow_maximized()` (re-fit maximized windows when the work area changes:
-  the shell's `SetWorkArea`, or the shell going away; issue #157 removed the
-  fallback taskbar this plan was written against).
+  the shell's `SetWorkArea`, or the shell going away).
 
 Constants go in `theme.rs`: `RESIZE_GRIP`, `CORNER_GRIP`, `MIN_CONTENT_W`
 (enough for the three buttons plus some title: ~120), `MIN_CONTENT_H` (~40),
@@ -249,8 +233,7 @@ Audit everything that assumed windows are on screen, and fix what breaks:
     keep the old buffer and wait for the next event.
   - `backend.rs`/`input.rs`: on `Configure`, reconfigure the window, update
     the backend `Window`'s `width`/`height`, tell `xui-core` the window was
-    resized (find the resize/relayout hook in `xui-core` rev `35c818f`; if
-    there is none, re-run layout with the new size and invalidate the whole
+    resized (re-run layout with the new size and invalidate the whole
     window), then paint and commit a full frame.
   - Opt in: Paint, Files (explorer) and Editor windows call
     `set_size_hints` after `CreateSurface` with sensible minimums. Keep
@@ -298,20 +281,10 @@ Audit everything that assumed windows are on screen, and fix what breaks:
    if any kernel file is touched, `python tools/test/run.py --accel none` must
    pass.
 
-## Suggested commit order
-
-1. Buffer dimensions per mapping (behaviour-neutral).
-2. `geometry.rs` + self-test; off-screen movement + clipping audit.
-3. MIDL additions + regenerated bindings + client-library helpers.
-4. Interactive outline resize + `Configure`.
-5. Maximize button, double-click, zoom animation, `reflow_maximized`.
-6. xui-app `Configure` handling and opt-in for Paint/Files/Editor.
-7. Docs + session script.
-
 ## Risks
 
-- **Stride mismatch reads** if any path still assumes `buffer == content`
-  size — step 1 must cover `draw_surface`, `present` damage clipping and any
+- **Stride mismatch reads** if any path assumes `buffer == content`
+  size — step 1 covers `draw_surface`, `present` damage clipping and any
   other `surface.w/h` use on pixel data (grep for `surface.pixels`).
 - **Races** between `Configure` and a client's in-flight attach/present: the
   per-mapping dimensions make any mix safe to draw. A stale smaller attach
@@ -322,7 +295,7 @@ Audit everything that assumed windows are on screen, and fix what breaks:
 - **File size**: `event.rs`, `render.rs` (396 lines) and `surface.rs` must stay
   under 500 lines — put new logic in the new modules.
 
-## Implementation notes (what turned out different)
+## Implementation notes (where the build differs from the design above)
 
 - **`Configure` decoding.** `xui-app/src/display.rs` gained a
   `Event::Configure` variant handled in the backend's `route_client_event`;

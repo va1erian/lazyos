@@ -153,8 +153,7 @@ How to read it:
   at the first touch of a page with no frame behind it. See "Running out of
   memory" below: the process is ended with `SIGKILL`, as Linux's OOM killer
   does, and its address space is reclaimed; nothing else is hurt.
-* **Descriptors** stop at `fd_max` (`EMFILE`; `dup` used to answer `EBADF`
-  for a full table, it answers `EMFILE` since #774). The per-uid quota is
+* **Descriptors** stop at `fd_max` (`EMFILE`, also from `dup`). The per-uid quota is
   `4 * fd_max`. A table slot is 32 bytes and the table doubles as it grows: 52 bytes of
   heap per open descriptor measured at 5000 (`bytes_per_descriptor` in
   `linux_fd_table_copies_skip_the_closed_tail`), allocated when a descriptor
@@ -300,14 +299,13 @@ launcher has no checkbox for it: type the memory in the Machine settings and
 "Kernel limits".
 
 **The WebKit browser** (`run_demo.py --lazyweb`, docs/lazyweb.md) adds `quota_user_memory=8G`
-(`lazygui.limits.WEBKIT_LIMITS`; `--limit` still wins). The quota used to charge the *length* of every
-`mmap`, and the three WebKit processes (the UI process, one WebProcess, the NetworkProcess) took what it let
-them: 2989 MiB of the profile's 3072 after the first page and 3059 after seven, 6957 and 7027 MiB of 8192 at
-8G, while 3405 of 4019 MiB of RAM stayed free (each process's JIT pool and structure heap are
-`MAP_NORESERVE` reservations, and the structure heap halves its request until it fits). A second WebProcess
-(a page with `Cross-Origin-Opener-Policy`, such as www.iana.org, starts one whatever
-`ProcessSwapsOnNavigation` says) got a 64 MiB structure heap, ran out and crashed in `fastMalloc`. Reservations
-are charged by resident page now (above), so a process costs what it touches and the headroom stays.
+(`lazygui.limits.WEBKIT_LIMITS`; `--limit` still wins). The quota charges resident pages, not the
+*length* of an `mmap`, so a process costs what it touches. The three WebKit processes (the UI process, one
+WebProcess, the NetworkProcess) reserve large `MAP_NORESERVE` regions (each process's JIT pool and
+structure heap, which halves its request until it fits); charged by length they used nearly all of the
+quota while most RAM stayed free, and a second WebProcess (a page with `Cross-Origin-Opener-Policy`, such
+as www.iana.org, starts one whatever `ProcessSwapsOnNavigation` says) got a 64 MiB structure heap and
+crashed in `fastMalloc`.
 
 ## Derived only
 

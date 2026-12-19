@@ -6,17 +6,19 @@
 
 Investigation, not an implementation. Question: can LazyOS change what the
 monitor shows (resolution) without rebuilding the kernel and without a full
-GPU driver, on the two machines in [`compat/`](compat/hardware.md)?
+GPU driver? The one machine in the fleet is the Kaby Lake box; the Alder
+Lake mini PC was sold in 2026-12 and keeps a row under "Retired machines" in
+[`compat/hardware.md`](compat/hardware.md).
 
-## The two machines
+## The machines
 
-| | A: Kaby Lake mini PC (`compat/kabylake/`) | B: Alder Lake mini PC (retired; `libs/intelgfx/testdata/alderlake/`) |
+| | A: Kaby Lake mini PC (`compat/kabylake/`) | B: Alder Lake mini PC (retired 2026-12) |
 |---|---|---|
 | CPU / GPU | i3-7100U, HD 620 `8086:5916` (Gen9.5 display) | i3-1220P, UHD `8086:46b3` (Alder Lake-UP3 GT1, display version 13) |
 | Output | HDMI-A-1, monitor lists 2560x1440 first, 1920x1200, 1920x1080... | HDMI-A-1 at 2560x1440 (the same monitor model); DP-1, DP-2, HDMI-A-2 and HDMI-A-3 disconnected |
 | Firmware | AMI 5.12, UEFI, Secure Boot **off** | AMI `DB19C0.19`, UEFI, Secure Boot **off** |
 | Registers | BAR0 `0xde000000` 16 MiB (MMIO + GTT), BAR2 `0xc0000000` 256 MiB (aperture) | BAR0 `0x6000000000` 16 MiB (MMIO), BAR2 `0x4000000000` 256 MiB (aperture) |
-| Boot today | GOP default 800x600; loader takes the largest GOP mode (2560x1440); kernel caps logical screen to 1080p centred | **not booted yet** (Linux survey only): the GOP mode list and the firmware's register state are *to confirm* |
+| Boot today | GOP default 800x600; loader takes the largest GOP mode (2560x1440); kernel caps logical screen to 1080p centred | the GOP mode list and the firmware's display and scanout registers were captured with `dbgd` (`libs/intelgfx/testdata/alderlake/`) |
 
 Note: the two folders under `compat/kabylake/` (`hw-survey`, `grub-survey`)
 are the same box surveyed twice (same board, CPU, GPU, monitor).
@@ -58,9 +60,8 @@ host tested) and logs every mode as `HW:GOP:<index>:<w>x<h>` (`*` = chosen);
 [`compat/hardware.md`](compat/hardware.md) "Retired machines" has the record.
 The modes a GOP offers are the only ones this option can reach: on the retired
 box the smaller ones were 4:3, so 16:9 1080p/720p still needs option 2 or 3;
-neither current box's GOP list has been captured yet (*to confirm*). The
-loader is unsigned, so Secure Boot had to be turned off on the retired box to
-boot LazyOS (#734) and is off on both current boxes; unrelated to the mode.
+the Kaby Lake box's GOP list is *to confirm*. The loader is unsigned, so
+Secure Boot has to be off to boot LazyOS (#734); unrelated to the mode.
 
 ### 2. Scale in software at `present` (works everywhere, live)
 
@@ -87,10 +88,9 @@ read from memory and how it is scaled. No clocks, no EDID, no DDI.
   firmware's watermarks/DDB do not cover the scaler, plane format limits.
   Offsets are from memory of Linux `i915`; **to confirm** against a dump.
 - **B (Intel display 13, Alder Lake)**: the same idea, but not the same
-  registers as Gen9; nothing is written for it and its firmware state is not
-  captured yet. It stays on option 2 until a dump exists. (The retired AMD
-  NUC's DCN 1.0 path went with the machine; there is no AMD box in the fleet
-  now.)
+  registers as Gen9; nothing is written for it, and with the machine sold it
+  stays on option 2 (its capture is a parser fixture only). There is no AMD
+  box in the fleet either.
 
 These are "mode setting without a driver" in the sense of poking a few
 registers, but they are per-GPU-generation code with no QEMU model to test
@@ -106,19 +106,17 @@ watermarks. Not recommended.
 
 1. **Probe first, write nothing**: a read-only `hwreport`/`dbgd` addition
    that dumps the loader's GOP mode list and the display engine's registers
-   (Kaby Lake: pipe/plane/scaler; the Alder Lake box: the same kind of dump,
-   once it boots) as the firmware left them. That settles every "to confirm"
-   above, safely, on both boxes.
+   (Kaby Lake: pipe/plane/scaler) as the firmware left them. That settles every
+   "to confirm" above, safely.
 2. **Ship option 2** as the portable answer to "change resolution at
    runtime": an output scale in `present`, configured by `display.*` in
    `lazyos.cfg` (no rebuild) and changed live through the compositor.
 3. **Add option 1** for a true native mode on reboot (exact mode in the
    loader), if the GOP lists show the monitor modes people want.
 4. **Option 3 on the Kaby Lake box only**, as an optimisation of 2 (scanout
-   scaling for free) once the dump confirms the plane/scaler state; the
-   Alder Lake box stays on option 2.
+   scaling for free) once the dump confirms the plane/scaler state.
 
 Open questions for the maintainer: is a reboot acceptable for a native
 mode change, and is a softly scaled 1080p/720p picture acceptable on a
-1440p panel? If both are yes, options 1 and 2 cover both machines with no
+1440p panel? If both are yes, options 1 and 2 cover every machine with no
 GPU code at all.

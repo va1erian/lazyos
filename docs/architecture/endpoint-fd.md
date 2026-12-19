@@ -10,14 +10,13 @@ and, under `std`, `lazyos_sys::msg::Pollable` (`AsRawFd`/`AsFd`). Tests:
 
 ## The problem
 
-`wait_any` ([wait-any.md](wait-any.md), since replaced by wait sets) parked
-on up to eight endpoints and **one** Linux descriptor (`WAIT_FD`). The other
-direction did not exist:
-`poll`, `select` and `epoll` could not watch an endpoint, so a `std` program
-could not put Messenger into an ordinary event loop (`mio`, tokio, calloop,
-a hand-written `epoll` loop), and an app with sockets *and* Messenger work
-(a browser, Mail, Net Tools, `netd` clients) had to pick one primitive and poll
-the other.
+Wait sets ([event-rings-and-wait-sets.md](event-rings-and-wait-sets.md)) park
+a task on Messenger endpoints and kernel doorbells, but `poll`, `select` and
+`epoll` cannot watch an endpoint by themselves, so a `std` program could not
+put Messenger into an ordinary event loop (`mio`, tokio, calloop, a
+hand-written `epoll` loop), and an app with sockets *and* Messenger work (a
+browser, Mail, Net Tools, `netd` clients) would have to pick one primitive and
+poll the other. The endpoint descriptor below closes that gap.
 
 ## The decision: an fd for an endpoint
 

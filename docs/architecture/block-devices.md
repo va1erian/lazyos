@@ -10,13 +10,13 @@ trait, a fixed registry with a selected boot device, and four drivers.
 | `kernel/src/block/mod.rs` | `BlockDevice`, registry, boot device, probe order, `virt_to_phys` |
 | `kernel/src/block/ata.rs` | ATA PIO primary-master driver (read path) |
 | `kernel/src/block/mem.rs` | `MemDisk` over a memory region; the bootloader ramdisk registers as `ram0` (#5) |
-| `kernel/src/dev/pci.rs` | PCI config-space access (0xCF8/0xCFC); moved here from `block/pci.rs` by the device core (#239) |
+| `kernel/src/dev/pci.rs` | PCI configuration access over `platform::bus` (device core, #239) |
 | `kernel/src/block/virtio.rs` (+ `virtio/plan.rs`, `ring.rs`, `queue.rs`, `io.rs`, `modern.rs`, `regs.rs`) | virtio-blk driver, read/write; one instance per PCI function, through the modern (1.x) transport when the function has one, the legacy (0.9.5) I/O window otherwise (issue #497, [drivers.md](drivers.md)) |
 | `kernel/src/block/ahci.rs` (+ `libs/ahci`) | AHCI (SATA) driver (docs/ahci-plan.md A2): one block device per port with an ATA disk, polled READ/WRITE DMA EXT with up to 8 slots in flight, flush and standby at power-off |
 | `kernel/src/block/nvme.rs` (+ `libs/nvme`) | NVMe driver (docs/nvme-install-plan.md N1): one polled I/O queue pair per controller, namespace 1, read/write/flush, shutdown notification |
 | `kernel/src/block/iowait.rs` | How a request waits: park on deadlines (`Wait::MaySleep`) or spin (`Wait::Spin`); `breathe` for long CPU stretches |
 
-**`BlockDevice` trait** (`mod.rs:86`)
+**`BlockDevice` trait** (`mod.rs`)
 
 | Method | Contract |
 |---|---|
@@ -82,8 +82,8 @@ trait, a fixed registry with a selected boot device, and four drivers.
   `virtio/plan.rs`, `virtio/ring.rs`, `virtio/io.rs` (ports, attach, reset)
   and `virtio/queue.rs` (ring memory and descriptors).
 - Waiting (`block/iowait.rs`): syscalls run with interrupts off, and the
-  driver used to busy-wait inside them, stopping the machine for every request
-  (a 1.6 s stretch in one `write`). A caller passing `Wait::MaySleep` parks
+  driver does not busy-wait inside them (a spin stops the machine for the whole
+  request). A caller passing `Wait::MaySleep` parks
   instead when the scheduler runs and `task::relax::can_block` holds: first
   at about 3/4 of the device's usual answer time (a running average per
   device and direction), then in slices of 20 to 250 µs on the P2 one-shot
@@ -188,13 +188,12 @@ BPB. Tests: `block_memdisk_*`, `block_ramdisk_*` in `tests/ramdisk_suite.rs`,
 - Bench/test doubles register through the same `register()` API (tests use a
   fake device name pattern).
 
-**Drivers as device-core drivers (#239).** ATA and legacy virtio-blk are also
+**Drivers as device-core drivers (#239).** ATA and virtio-blk are also
 registered in the kernel device core's static `Driver` table
 ([`devices.md`](devices.md)): `dev::init` seeds the ISA ATA controller as a
 platform device, enumerates PCI, then runs the table, which calls the same
-`ata::probe`/`virtio::probe` and registers them through the block registry
-exactly as before. `block::init` is now a thin idempotent wrapper over
-`dev::init`, so all probe paths (boot, `fs::init`, kernel tests) behave the
+`ata::probe`/`virtio::probe` and registers them through the block registry.
+`block::init` is a thin idempotent wrapper over `dev::init`, so all probe paths (boot, `fs::init`, kernel tests) behave the
 same.
 
 **NVMe (`block/nvme.rs`, docs/nvme-install-plan.md N1).** The protocol is

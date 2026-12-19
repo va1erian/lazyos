@@ -30,18 +30,18 @@ launch/supervision through `init` and `mimed`.
 (S4, `xuid`/XUI); the signed-bundle install manager (S7); networking and remote
 sessions (S6); GPU acceleration (S8).
 
-## 2. Where we are today (honest baseline)
+## 2. Where we are
 
-| Area | Today | Gap to target |
-|---|---|---|
-| Compositor | `xuid` binds the display grant, composites client surfaces with rectangle damage, and paints chrome; WM #143 adds drag, z-order, close/minimize, a taskbar, and `Tab` focus; #167 adds the desktop role, a shell subscriber, `GetWorkArea`/`GetTheme` and modifier-aware global hotkeys (Alt+Tab overlay, Ctrl+Esc/Super, Alt+F4) (`user/src/bin/xuid.rs`) | per-session theme, maximize/snap, a real shell consuming the events |
-| Display protocol | `os.lazy.display.v1` methods 1-24: surfaces/buffers/commit, `Pointer*`/`Key*`, `WindowClose` (10), drag & drop (11-17), shell protocol (18-24: `ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SurfaceChanged`, `FocusChanged`, `StartMenu`) in `user/src/messenger/` (`display` module), defined in `idl/display.midl` | theme *write* path, resize |
-| XUI apps | `xui-app/` M0-M2 run the Counter on the display grant (#114); client mode runs xui apps in `xuid` windows with keyboard focus routing (#168, #151); `sysmon`/`fabricmon` viewers (#153) | LazyShell and the S5 apps themselves, timers/resize/DPI |
-| Session | `logind` console login spawns the user's shell with kernel-stamped uid/gid/session; `SESSION_CAPS` is empty; `os.lazy.logind` exposes the session table (`user/src/bin/logind.rs`) | per-session compositor/clipboard/topic grants, graphical session bundle, session end reaping |
-| Services | `messengerd` (#89, #92, #169 central broker), `init`/`logd`/`healthd` (#93), `keyd`/`accountsd`/`logind` (#101, #102), `clipboardd` (#115), `mimed` (#116), `confd` (#260), `timed` (#369), `inputd`, `pkgd`, `sysmond` (#144); `init` app registry + `os.lazy.init.Launch`/`Stop` with session-owner check and supervision (#158) | `mimed.Open` still only publishes `system/events/open/<app>` |
-| Shell/apps | native `sh` + BusyBox; `xuid` paints no desktop UI since issue #157 (background, windows, Alt+Tab); `shellprobe` proves the shell protocol; no desktop, start menu, Files, Settings | all of S5's user-visible surface |
-| Theme | xuid hard-codes its palette; the vendored XUI backend has a `set_theme` seam | one theme format, Win95 + dark, live selection |
-| Evidence | `qemu_shot`/`qemu_session` + `pngstats.py`; the kernel test harness | scripted desktop sessions, golden captures, theme pairs |
+LazyShell is built and is the desktop of every desktop image: `xuid` owns the
+display grant, window chrome, z-order, focus and the global hotkeys, and paints
+no desktop UI; the shell protocol (`os.lazy.display.v1` methods 18-24 and
+later: `ListSurfaces`, `GetWorkArea`, `Subscribe`, `GetTheme`, `SurfaceChanged`,
+`FocusChanged`, `StartMenu`, ...) is defined in `idl/display.midl`. Apps run as
+xui clients in `xuid` windows; `init` holds the app registry and
+`os.lazy.init.Launch`/`Stop` with the session-owner check and supervision;
+themes are live through `confd` (section 7). Section 10 has the per-stage
+state. Not done: the session capability set (`SESSION_CAPS` is empty), an
+`os.lazy.fs` service, and the items listed in section 10's S5.3 row.
 
 ## 3. Desktop model
 
@@ -68,13 +68,11 @@ sessions (S6); GPU acceleration (S8).
   drag-to-move, click-to-raise, z-order, and focus are compositor policy
   (#143) and remain there: one implementation, every client. LazyShell does not
   paint decorations, so a theme applied to chrome cannot drift per app.
-- **Taskbar.** S5.0 moves the window list from xuid's interim bar into a
-  shell-owned pinned surface at the bottom: start button, one entry per
-  surface, clock, tray. `os.lazy.display.v1` gains append-only methods/events
+- **Taskbar.** The window list is a shell-owned pinned surface at the bottom: start button, one entry per
+  surface, clock, tray. `os.lazy.display.v1` carries append-only methods/events
   for a window list and focus changes (for example `ListSurfaces`,
   `SurfaceChanged`, `FocusChanged`) so the shell renders and switches windows
-  without owning the surface table. The xuid built-in bar stays as the
-  no-shell fallback.
+  without owning the surface table. xuid has no built-in bar (issue #157 removed it).
 - **Start menu.** A shell-owned popup surface (pinned above windows): Programs,
   Files, Settings, About, Log out, Restart. Its entries come from the app
   registry and MIME/open-with registrations (section 9), not a hard-coded menu.
@@ -95,9 +93,9 @@ sessions (S6); GPU acceleration (S8).
   bottom. The desktop is a drop target (a `text/uri-list` is copied into the
   folder, moved with Shift; `SHELL:DESKTOP:DROP:<copied>:<moved>:<failed>`)
   and its icons can be dragged out onto a Files window.
-- **Affordances.** Minimize/restore/close already flow through xuid events
-  (`WindowClose`); maximize/snap and the Alt+Tab overlay land in S5.3 on the
-  same chrome.
+- **Affordances.** Minimize/restore/close flow through xuid events
+  (`WindowClose`); maximize/snap and the Alt+Tab overlay are on the same
+  chrome (S5.3).
 
 ## 4. Session lifecycle
 
@@ -130,15 +128,15 @@ The shell owns no device grants; it is one more policy-checked Messenger client.
 
 | Need | Interface | State |
 |---|---|---|
-| Desktop/taskbar/menu surfaces, input events, close/raise | `os.lazy.display.v1` (`display` in `user/src/messenger/`) | exists; S5 adds desktop role, window-list/focus events, hotkeys |
+| Desktop/taskbar/menu surfaces, input events, close/raise | `os.lazy.display.v1` | landed (desktop role, window-list/focus events, hotkeys) |
 | Copy/paste | `os.lazy.clipboard` + `os.lazy.clipboard.write.v1`/`.read.v1` | landed (#115) |
 | Open with / resolve an app | `os.lazy.mimed` (`Guess`, `Lookup`, `Verbs`, `Open`, `Register`) | landed (#116); `Open` publishes `system/events/open/<app>` |
 | Launch/supervise apps | `os.lazy.init` (`Services`, `ListApps`, `Launch`, `Stop`) | landed (#158) |
-| Session/account info | `os.lazy.logind`, `os.lazy.accountsd` | queries exist |
-| Health, log, audit panels | `os.lazy.healthd`, `os.lazy.logd`, `os.lazy.audit.v1`, `system/health/*` | health topics and `logd` queries exist, `sysmon`'s Services tab shows health (#489); `os.lazy.audit.v1` is spec |
+| Session/account info | `os.lazy.logind`, `os.lazy.accountsd` | landed |
+| Health, log, audit panels | `os.lazy.healthd`, `os.lazy.logd`, `system/health/*` | landed; `sysmon`'s Services tab shows health (#489); an audit interface is spec |
 | Task Manager numbers | `os.lazy.sysmond`, `system/stats/{memory,tasks}` | landed (#144) |
-| Discovery/introspection | `os.lazy.messenger.registry`, `os.lazy.messenger.topics` | S1/S2 |
-| File content for Files/Editor | native `read_file` plus the Linux ABI fd layer (`getdents64`) today; an `os.lazy.fs` reader/writer service is the target | no fs service yet |
+| Discovery/introspection | `os.lazy.messenger.registry`, `os.lazy.messenger.topics` | landed |
+| File content for Files/Editor | native `read_file` plus the Linux ABI fd layer (`getdents64`); an `os.lazy.fs` reader/writer service is the target | no fs service |
 
 ## 6. Apps
 
@@ -219,11 +217,7 @@ Each stage ends with evidence in CI; sizes are rough (S/M/L).
 | S5.0 bring-up | #157 (LazyShell), #167 (display protocol, done), #158 (`init` `Launch`, done), #168 (xui client mode and focus routing, done) | `SHELL:DESKTOP`, `SHELL:LAUNCH`, `XUID:SHELL` | landed: LazyShell (desktop, taskbar, start menu) moved out of `xuid` (#157, PR #505); since #623 `logind` opens it in the user's login session (login screen or `LAZYOS_AUTOLOGIN`), with a "Log out..." row in the start menu |
 | S5.1 Files + start menu | #159 | `FILES:*` | largely landed: the Files app (PRs #383, #391) and LazyShell's start menu (PR #505) |
 | S5.2 session/Settings/themes | #160 | `THEME:*`, session-grant assertions | partly: Settings with live themes through `confd` (PRs #408, #502), per-user themes and an Accounts page; log out ends every task of the session ([`accounts-plan.md`](accounts-plan.md) U0-U2, PRs #645, #659); the session capability set is not done (`SESSION_CAPS` is empty) |
-| S5.3 polish + core apps | #161 (icons, notifications, window affordances), #162 (Editor, Terminal, Paint, Task Manager, Help) | `APP:*`, one session per affordance | core apps landed: Editor, Paint, Files (PR #383), Terminal, Task Manager (`sysmon`, Services tab in PR #500), Help as the Docs app (PR #402); window affordances (#161): snap to a half (Super+Left/Right, or a title-bar drop on a screen edge), Super+Up/Down maximize/restore/minimize, `XUID:WM:*` markers for every window-manager action, the sessions `wm_snap.json`, `wm_alttab.json` and the generated create/close soak `wm_soak.json` (`tools/screenshot/wm_soak.py`); the keyboard reaches the start menu and tray menus (#648); notifications, the window menu, 16 px icons and a Files-to-Editor drag are not done |
-
-The split follows the task issues as filed (#159 Files, #160 session/themes,
-#161/#162 polish and apps), which is why Files precedes session/themes and apps
-land last; #154's original wording listed the order differently.
+| S5.3 polish + core apps | #161 (icons, notifications, window affordances), #162 (Editor, Terminal, Paint, Task Manager, Help) | `APP:*`, one session per affordance | core apps landed: Editor, Paint, Files (PR #383), Terminal, Task Manager (`sysmon`, Services tab in PR #500), Help as the Docs app (PR #402); window affordances (#161): snap to a half (Super+Left/Right, or a title-bar drop on a screen edge), Super+Up/Down maximize/restore/minimize, `XUID:WM:*` markers for every window-manager action, the sessions `wm_snap.json`, `wm_alttab.json` and the generated create/close soak `wm_soak.json` (`tools/screenshot/wm_soak.py`); the keyboard reaches the start menu and tray menus (#648); notifications are built ([`notify-plan.md`](notify-plan.md)); the window menu, 16 px icons and a Files-to-Editor drag are not done |
 
 The stage acceptance is the platform-plan S5 acceptance: a user logs in and,
 using only the GUI, edits a file, copies it between apps, browses the
@@ -245,15 +239,7 @@ taskbar, clicks Start, launches an app, and captures both windows
 (`SHELL:DESKTOP:PASS`, `SHELL:LAUNCH:PASS`) with `pngstats.py`; kernel
 correctness + soak tests only if the display-grant surface changes (new
 `display.rs` ops in `kernel/src/tests/display_suite/`).
-**Status (2026-09-28; see the stage table above for what landed since):** the protocol half landed: shell protocol + desktop
-role + hotkeys (#167, PR #170), `init` `Launch` and app registry (#158, PR
-#171), xui client mode and focus routing (#168, PR #172), each with an evidence
-client (`shellprobe`, `apps_demo.json`, `xui_client.json`). Not started: the
-LazyShell process (#157), the `logind` session bundle, and the CodeRabbit
-follow-ups #175/#177/#178. Update: a desktop boot now runs several apps side by
-side and can open a shell window (#215/#216): `LAZYOS_XUI_APPS` + `init`
-autostart, and the `xui-term` Terminal client (a pipe-pair front end for
-BusyBox `sh`, issue #254).
+**Status:** landed (see the stage table above).
 
 ### S5.1 — Files and start menu (M)
 **Goal:** browse and open files from the GUI.
@@ -313,11 +299,7 @@ Same policy as `platform-plan.md` section 6 and `AGENTS.md`:
 
 | Risk | Mitigation |
 |---|---|
-| Shell and xuid both grow taskbar/chrome and drift | one owner per concern: chrome/z-order/focus in xuid, window list/start/tray in the shell; issue #157 deleted the xuid bar, clock and menu |
-| The shell needs surface events the protocol lacks | land the append-only display-protocol additions before the taskbar, and test both with and without a shell |
-| No app launch path (`init` has no launch method) | resolved: `os.lazy.init.Launch` with the session-owner check landed (#158) |
-| XUI keyboard focus gap (#151) | resolved: focus routing landed with client mode (#168); the scripted session types into an `Edit` |
-| The task table filling up | resolved: `MAX_TASKS` is 1024 (#204 and later; raised from 256 by #774), so the services, `xuid` and the desktop apps fit together |
+| Shell and xuid both grow taskbar/chrome and drift | one owner per concern: chrome/z-order/focus in xuid, window list/start/tray in the shell; the xuid bar, clock and menu are gone |
 | Heavy `std`/xui binaries and slow TCG boot | keep LazyShell lean (no app code linked in), measure boot in CI, use late capture timestamps |
 | Session grants too broad or a session leak | default deny, an explicit tested session set, and a logout test that proves child reaping |
 | Theme/DPI divergence | one theme format, fixed 96 DPI in S5; scaling is best-effort in S5.3 |

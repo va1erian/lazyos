@@ -1,7 +1,8 @@
 # NTP in `timed`
 
-Status: N0 to N3 are built (see "As built" at the end); the Settings page is
-rendered offscreen and has no QEMU session of its own.
+Status: N0 to N3 are built (section 8 records the deviations from the design
+below); the Settings page is rendered offscreen and has no QEMU session of
+its own. N4 (kernel slew and more) is not started.
 Implements the SNTP half of
 [`tls-plan.md`](tls-plan.md) section 5.3 and stage T5 (the `keyd` password
 and Rhai `http` items of T5 are unrelated and stay there).
@@ -19,7 +20,7 @@ unauthenticated).
 Non-goals for v1: clock slewing, NTS, running as an NTP *server*, leap-second
 smearing, hardware timestamping, sub-10 ms accuracy.
 
-## 2. What exists today (as read from the tree)
+## 2. What it builds on
 
 | Piece | Where | Relevance |
 |---|---|---|
@@ -27,7 +28,7 @@ smearing, hardware timestamping, sub-10 ms accuracy.
 | State and `confd`/broker links | `user/src/bin/timed/state.rs` | Lazy links dropped on first failure and re-resolved; the confd watch + doorbell pattern is what the new config and network watches reuse. |
 | `SetTime` | `user/src/bin/timed/handler.rs`, `idl/timed.midl` | Whole seconds, `EPERM` unless `CAP_SYS_TIME` or `elevd`; calls `sys::wall_set`, then `next_tick = 0` so the retained `time/tick` is republished. The NTP step goes through the same internal function. |
 | Clock syscall | `kernel/src/process/wallsys.rs`, `kernel/src/wallclock.rs`, `libs/lazyos-sys/src/time.rs` | Syscall 24: `get` in centiseconds, `set` in **whole seconds** (`wallclock::set(secs, 0)`, which also writes the RTC). The clock is `PIT ticks + OFFSET_CS`, 10 ms resolution. Sleepers on absolute realtime deadlines keep their monotonic deadline across a step. |
-| Credentials | `user/src/bin/init/supervise.rs` (`manifest_cred`) | A manifest service inherits `init`'s identity minus the input/USB caps, so `timed` already holds `CAP_SYS_TIME` (that is how `SetTime` works). `tls-plan.md` 5.3 saying it does not is stale. **Verify with `cred_get` at implementation and fix that doc.** |
+| Credentials | `user/src/bin/init/supervise.rs` (`manifest_cred`) | A manifest service inherits `init`'s identity minus the input/USB caps, so `timed` holds `CAP_SYS_TIME` (that is how `SetTime` works). |
 | Network up signal | `idl/net.midl` | `system/events/network/up` (`AddressEvent`, **not retained**), retained `system/net/<if>/addr`, retained `system/net/interfaces`. A service that starts after `netd` has an address misses the event, so it also needs the retained topic or a poll. |
 | Sockets and DNS | `user/src/messenger/netstd.rs` (`UdpSocket`), `netsock.rs`, `netstack.rs` (`resolve`) | `os.lazy.net.socket.v1` is allowed for any actor (`libs/netpolicy`). `recv_from` takes a timeout, 0 never parks. `Resolve` **parks** up to `timeout_ms` (10..60000). |
 | Config | `confd` `sys/time/zone`, `sys/time/clock24`, `sys/time/show_seconds` | `sys/**` is written only through `elevd` (`libs/elevpolicy`, `conf.set`). The Time page already works this way (`xui-app/crates/settings/src/time_ops.rs`). |
@@ -66,7 +67,7 @@ keeps seeds current).
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `sys/time/ntp/enabled` | bool | **true on images that ship `netd`** (see 7, decision 1) | Machine setting; written through `elevd`. |
+| `sys/time/ntp/enabled` | bool | **true on images that ship `netd`** (section 7) | Machine setting; written through `elevd`. |
 | `sys/time/ntp/servers` | string | `pool.ntp.org` | Space-separated `host[:port]`. |
 
 `timed` watches `sys/time/ntp/*` with the same watch + doorbell as the zone
@@ -106,7 +107,7 @@ the exchange to a thread, behind the same state machine.
 
 The kernel can only step, so the policy is deliberately narrow:
 
-* **Floor.** `timed` has a build-epoch constant (see 7, open item B). At
+* **Floor.** `timed` has a clock-floor constant (`sntp::CLOCK_FLOOR_UNIX`, section 8). At
   start, a wall clock earlier than it is stepped up to it before any network
   exists (this alone fixes a dead RTC for "not yet valid" without a server).
   An NTP result earlier than the floor is refused, as is one at or above
@@ -123,20 +124,18 @@ The kernel can only step, so the policy is deliberately narrow:
 
 ### 3.5 Kernel and syscall: centisecond step
 
-Today `set` has whole-second granularity, so the sub-second part of every
-NTP offset would be dropped. Make syscall 24's `set` take **centiseconds**
-(`wallclock::set(secs, centis)` already exists), change `lazyos_sys::wall_set`
-to match and `SetTime` to multiply by 100. No parallel op and no alias, per
-the repo's no-backward-compat preference. The RTC write stays once per step;
-with the policy above that is a handful per day.
+Syscall 24's `set` takes **centiseconds**, the unit `get` returns
+(`lazyos_sys::wall_set_centis`; `SetTime` multiplies whole seconds by 100), so
+the sub-second part of an NTP offset is kept. The RTC write stays once per
+step; with the policy above that is a handful per day.
 
-Per `AGENTS.md`, a kernel-facing change ships correctness tests (range,
+The kernel tests cover range, the
 `CAP_SYS_TIME` check still ahead of the argument, centisecond round trip,
-`read_unix` after set) and a soak (many alternating forward/back steps with
+`read_unix` after set, and a soak (many alternating forward/back steps with
 readers, no wrap or negative remainder) in `kernel/src/tests/timed_suite.rs`
 and `wallclock_suite.rs`.
 
-### 3.6 Interface additions (`idl/timed.midl`, regenerated with `midlc`)
+### 3.6 Interface (`idl/timed.midl`)
 
 * `method NtpStatus() -> (enabled, state, server, stratum, offset_ms,
   delay_ms, last_sync_unix, next_sync_unix)`; `state` an ordinal
@@ -144,10 +143,6 @@ and `wallclock_suite.rs`.
 * `method SyncNow() -> ()`: unprivileged (it only triggers a query whose
   result is bounded by 3.4) but rate-limited like the schedule, so a local app
   cannot make the machine spam a server or its own clock.
-
-Regenerate `libs/generated`, `docs/idl/os.lazy.timed.v1.md`, the Rhai API
-and `libs/rhai-lazy/src/msg/idl.rs` (`python tools/midlc/midlc.py --schema
-libs/rhai-lazy/src/msg/idl.rs --rhai-api libs/rhai-lazy/api idl/*.midl`).
 
 ### 3.7 CLI and Settings
 
@@ -182,8 +177,7 @@ libs/rhai-lazy/src/msg/idl.rs --rhai-api libs/rhai-lazy/api idl/*.midl`).
 
 ## 5. Verification
 
-Per `AGENTS.md`, "it builds" is not "it works": the clock is judged from the
-guest and the wire.
+The clock is judged from the guest and the wire.
 
 1. **Host:** `cargo test -p sntp -p timezone`, the seeded fuzz,
    `python fuzz/gen_corpus.py --check`, the `libs/rhai-lazy` bindings test,
@@ -201,87 +195,60 @@ guest and the wire.
    request log (request count within the rate limit, one per back-off step,
    originate echoed), and a late-link case (`set_link` down at boot, up
    later: no query before the link, one soon after).
-4. **Settings screenshot session** `settings_time_ntp.json` (Read the PNGs;
-   `pngstats.py` assertions), built with the launcher flags in 6.
+4. **Settings:** the offscreen snapshots (no QEMU session yet).
 5. Whole kernel suite and `python tools/services/` evidence unchanged on a
    no-network image (timed's NTP code must print nothing there).
 
 ## 6. Staging
 
-| Stage | Content | Kernel tests | Done when |
-|---|---|---|---|
-| **N0** | Floor at start; centisecond `set` (3.5); verify and correct the stale `CAP_SYS_TIME` note; `timectl` already covers `set`. | **yes** | A boot with a pre-floor RTC lands on the floor; suite green. |
-| **N1** | `libs/sntp`: codec, maths, policy, fuzz target and seeds. | none | Host tests and fuzz green. |
-| **N2** | `timed` engine, config keys, triggers, `NtpStatus`/`SyncNow`, `timectl ntp`, `LAZYOS_TIMED_ARGS`, `fake_ntpd.py`, `tools/ntp/run.py` and judge, attack-harness row. | none | `tools/ntp/run.py` passes every scenario. |
-| **N3** | Settings Time & Date controls and a screenshot session; docs (`tls-plan.md` 5.3/T5, `topics-catalog.md`, `build-switches.md`, `AGENTS.md` time section). No launcher flag: automatic time is a runtime setting on by default in every image that has a network stack, and the only build hook, `LAZYOS_TIMED_ARGS`, is a harness switch like `LAZYOS_NETD_ARGS` (no GUI field; `run_demo.py` and the launcher already pass the environment through). | none | Screenshot session reviewed; `check_file_length.py`, `check_literals.py` clean. |
-| **N4** (later) | Kernel slew (`adjtime`-style) so small drifts are corrected without steps; DHCP option 42 as a server source; several servers with real selection; NTS. | yes | Separate plan. |
+| Stage | Content | Status |
+|---|---|---|
+| **N0** | Floor at start; centisecond `set` (3.5); kernel tests. | built |
+| **N1** | `libs/sntp`: codec, maths, policy, fuzz target and seeds. | built |
+| **N2** | `timed` engine, config keys, triggers, `NtpStatus`/`SyncNow`, `timectl ntp`, `LAZYOS_TIMED_ARGS`, `fake_ntpd.py`, `tools/ntp/run.py` and judge. | built; the attack-harness row is open (8.1) |
+| **N3** | Settings Time & Date controls; docs. No launcher flag: automatic time is a runtime setting on by default in every image that has a network stack, and the only build hook, `LAZYOS_TIMED_ARGS`, is a harness switch like `LAZYOS_NETD_ARGS`. | built; no QEMU screenshot session |
+| **N4** (later) | Kernel slew (`adjtime`-style) so small drifts are corrected without steps; DHCP option 42 as a server source; several servers with real selection; NTS. | not started; a separate plan |
 
-Every stage ends with the required pre-PR review by a separate agent
-(`AGENTS.md`, "Pre-PR review").
+## 7. Decisions
 
-## 7. Decisions and open items
-
-**Decisions for the owner (recommendation first):**
-
-1. **Default.** On for images that ship `netd`, off otherwise, because the
-   request is "when network is available" and a dead RTC is exactly the
-   unattended case. `tls-plan.md` 5.3 said "off by default"; this reverses
-   it, so say so there.
-2. **Sub-second `set`.** Change syscall 24's `set` to centiseconds (no
-   alias), vs a new op beside it. Recommended: change it.
-3. **Step-only in v1** (3.4's bounds) vs wait for a kernel slew. Recommended:
-   step-only; the bounds make it safe enough and N4 closes the gap.
+1. **Default.** On for images that ship `netd`, off otherwise: a dead RTC is
+   exactly the unattended case.
+2. **Sub-second `set`.** Syscall 24's `set` takes centiseconds (no parallel op).
+3. **Step-only** within 3.4's bounds, until a kernel slew (N4).
 4. **Server list.** `pool.ntp.org` unadorned (the pool asks vendors to
    register a vendor zone before shipping a product widely; fine for this
    project, worth knowing).
 
-**Open items to verify while implementing:**
-
-* A. `timed`'s effective capabilities and uid at runtime (3.4 and section 2).
-* B. Where the build date comes from: `SOURCE_DATE_EPOCH`, the commit time,
-  or a stamp `build_support` already writes. A reproducible-build-friendly
-  constant is wanted; check before adding one.
-* C. Whether the elevd `conf.set` allowlist already covers
-  `sys/time/ntp/*` (the clock-format keys pass today under `sys/time/`).
-* D. Whether `netd`'s ephemeral UDP source ports are unpredictable (the
-  originate echo covers most of off-path spoofing; a predictable port makes
-  it cheaper). If not, that is a `netd` fix, not an NTP one.
-* E. Exact subscription syntax for the two network topics through
-  `user::central` (confd's `name_system_confd_changed` is the model).
-
 ## 8. As built
 
-What differs from the plan above, and what the open items turned out to be.
+What differs from the design above.
 
-* **Open item A (credentials).** `timed` is started by `init` with its own
+* **Credentials.** `timed` is started by `init` with its own
   identity minus the input and USB capabilities (`manifest_cred`), so it
-  holds `CAP_SYS_TIME`; `SetTime` already depended on it. The stale sentence
-  in `tls-plan.md` is corrected. A dedicated uid stays a follow-up.
-* **Open item B (build date).** Nothing stamps one, and a build-time stamp
+  holds `CAP_SYS_TIME`; `SetTime` depends on it. A dedicated uid stays a
+  follow-up.
+* **Build date.** Nothing stamps one, and a build-time stamp
   would make every build differ, so the floor is the checked-in constant
   `sntp::CLOCK_FLOOR_UNIX`, 2026-01-01: the kernel's own fallback for a
-  missing RTC, so a reset RTC is treated like an absent one. (A first choice
-  of the build month made the accounts harness's `time.set 1767225600`
-  fall under it.) `SetTime` refuses anything below it with `EINVAL`, so what
+  missing RTC, so a reset RTC is treated like an absent one. `SetTime` refuses anything below it with `EINVAL`, so what
   is accepted is what survives the next start.
-* **Open item C (`elevd`).** `conf.set` covers all of `sys/**`: the Settings
+* **`elevd`.** `conf.set` covers all of `sys/**`: the Settings
   page writes `sys/time/ntp/*` through `elevd` with no policy change.
-* **Open item E (subscriptions).** `timed` subscribes `system/net/+/addr`
+* **Subscriptions.** `timed` subscribes `system/net/+/addr`
   (retained, an all-zero address when a lease is lost) and rings the
   service loop through a doorbell, as it does for `confd`; the network is
   confirmed with `Addresses`. The single `confd` watch is widened to
   `system/confd/changed/sys/time/#`.
 * **Harness hook.** `LAZYOS_TIMED_ARGS` (default `demo=1`) is passed to
   `timed`; `ntp.server=HOST[:PORT]` forces the client on and at that server.
-* **Syscall.** Native `wall_time` op 1 (`set`) now takes centiseconds, the
-  unit `get` returns; `lazyos_sys::wall_set` became `wall_set_centis`.
-* **Not as planned.** The `Resolve` call still parks the service for up to
+* **Syscall.** Native `wall_time` op 1 (`set`) takes centiseconds, the unit
+  `get` returns (`lazyos_sys::wall_set_centis`).
+* **Resolve.** The `Resolve` call still parks the service for up to
   1.5 s when DNS is failing (section 3.3); the exchange itself is polled in
   one-tick slices. `SyncNow` also answers `EAGAIN` while a query is in
   flight.
-* **`timectl` from a shell.** A program a shell may run is on the kernel's
-  `NATIVE` list (`kernel/src/process/linux/native.rs`); `timectl` was not, and
-  ran as a Linux program (it died at its first allocation). It is on it now.
+* **`timectl` from a shell.** A program a shell may run must be on the
+  kernel's `NATIVE` list (`kernel/src/process/linux/native.rs`); `timectl` is.
 
 ### 8.1 The harness as built (`tools/ntp`)
 
@@ -294,7 +261,7 @@ later answer 2 h away is refused and the clock stays), `rate` (one request,
 then silence), `silent` (retries back off, never under 15 s apart) and
 `hostile` (forged nonce, alarm, stratum 16, zero timestamps, garbage, a reply
 from another port, and 1970: nothing is believed). All seven pass under WHPX
-(`--accel auto`); the guest behaved the same in the earlier runs under TCG.
+(`--accel auto`).
 
 Not covered there, and why:
 
@@ -317,7 +284,7 @@ is why the harness never asks for a particular offset from a second
 exchange, and it is a fair argument for the scheduled sync (the clock is
 corrected again each hour) and for the later-sync bound of 1000 s.
 
-### 8.2 Changes after the pre-PR review
+### 8.2 Behaviour details
 
 * **Switching the client off** drops the address subscription (an unread
   doorbell in the wait set made the service spin).
@@ -339,7 +306,7 @@ corrected again each hour) and for the later-sync bound of 1000 s.
 * **Address subscription retries** are spaced 30 s apart, and the network
   time settings are read whenever the zone was, watch or no watch.
 
-### 8.3 Changes after the second review (a fresh-context Sonnet agent)
+### 8.3 Further behaviour details
 
 * **The reply window starts after the lookups**, not before: a slow
   resolver no longer eats the time the servers get to answer.
@@ -354,13 +321,11 @@ corrected again each hour) and for the later-sync bound of 1000 s.
 * **`elevd`'s `time.set`** refuses a time below the floor, as `timed` does,
   so an administrator is not asked for a password for a change that must
   fail (`libs/elevpolicy` now shares `sntp::CLOCK_FLOOR_UNIX`).
-* **The bound is honestly weaker than first written.** One lying answer
+* **The bound.** One lying answer
   cannot move a running clock by more than 1000 s; an on-path attacker who
   answers every query the same way gets there after ten minutes through
-  `Persistence`. Plain SNTP offers no defence against that; NTS would. The
-  documents that said "cannot wander" are corrected.
-* **Harness:** every scenario also asserts `timed` announced itself once
-  (a crash and restart would otherwise be invisible), a `deny` scenario
-  exists, and `silent` really requires a growing retry delay.
+  `Persistence`. Plain SNTP offers no defence against that; NTS would.
+* **Harness:** every scenario asserts `timed` announced itself once
+  (a crash and restart would otherwise be invisible), a `deny` scenario exists, and `silent` really requires a growing retry delay.
 * **Open:** `SyncNow` from any local app can still trigger a query every
   15 s and does not wait out a failure back-off.

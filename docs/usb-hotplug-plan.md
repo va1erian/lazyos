@@ -1,21 +1,23 @@
 # Plan: USB hot-plug for HID devices and storage
 
-> **Status: scope settled (2026-10-10); the FAT path, its eject and the tray
-> applet are implemented (2026-10-14), the rest is not.** Builds on
+> **Status: the FAT path (FAT12/16/32 automount through `fatfuse`), its
+> eject, disk lifecycle generations and the tray applet are built; exFAT, ext2
+> data-stick automount, the inventory/events interface (P3), `usbd`'s
+> interruptible waits (P1) and the real-hardware pass (P9) are not.** Builds on
 > [usb-hid-plan.md](usb-hid-plan.md) (`usbd`, HID, U3 hot-plug),
 > [architecture/usb.md](architecture/usb.md) and
 > [architecture/usb-storage.md](architecture/usb-storage.md) (syscall 33, the
 > late `/home` mount). See "As built" below for what exists and how it
 > differs from the design.
 >
-> Decisions taken: read-write **FAT32 and exFAT are in scope** (a stock stick
-> must work); `/home` moves into `storaged` and `fs/late.rs` is deleted;
-> volumes **automount** with a notice from a **tray applet**; the
-> real-hardware target is the **Alder Lake mini PC**
-> (sold 2026-12; see "Retired machines" in [compat/hardware.md](compat/hardware.md)).
-> P9 below needs a replacement box.
+> Decisions: read-write **FAT32 and exFAT are in scope** (a stock stick must
+> work); volumes **automount** with a notice from a **tray applet**. The design
+> sections below describe the target; "As built" lists where the build took a
+> shorter path (`/home` and `fs/late.rs` are untouched; there is no
+> `storaged`). P9 needs a real box: the Alder Lake mini PC it was written for
+> was sold (see "Retired machines" in [compat/hardware.md](compat/hardware.md)).
 
-## As built (2026-10-13): FAT sticks mount themselves
+## As built: FAT sticks mount themselves
 
 A FAT12/16/32 stick (long names, read-write) plugged in while someone is
 logged in appears at `/media/<label>`, owned by the session user, and is gone
@@ -59,13 +61,15 @@ in a defined state:
   applet gives a notice when something arrives or leaves and offers Open and
   Eject.
 
-## What exists, and what is actually missing
+## Gaps
 
 HID hot-plug is **done and tested** (usb-hid-plan U3: port-status-change
 events, detach releases keys and buttons, Disable Slot, per-slot DMA reuse,
-`tools/usb/run.py --hotplug 200`, `--hub`). Storage *unplug* is handled (the
-stick's disk dies, its I/O fails, nothing hangs). Everything else a user would
-call hot-plug for storage is not there:
+`tools/usb/run.py --hotplug 200`, `--hub`). Storage unplug is handled (the
+stick's disk dies, its I/O fails, nothing hangs). The gaps below are the
+problem statement; "As built" says which are closed: S1, S2, S3 and S5 for
+FAT sticks. S4, the ext2 part of S2 and S3, exFAT, H1 (no inventory) and H2-H4
+remain.
 
 | # | Gap | Evidence | Effect |
 |---|---|---|---|
@@ -79,8 +83,8 @@ call hot-plug for storage is not there:
 | H3 | **Paths QEMU cannot exercise** are proven by host tests only: high-speed hubs and transaction translators, SuperSpeed hubs, low-speed devices, cable bounce and debounce, over-current, a port the controller disabled. `--hotplug` covers root-port keyboard and mouse only, never a hub-attached device, a tablet or a stick being re-plugged. | usb.md "Not done"; `tools/usb/run.py` | Real-PC hot-plug is unproven. |
 | H4 | Keyboard LEDs are not driven, so a re-plugged keyboard cannot have its state restored. | usb.md "Not done" | Cosmetic until `inputd` drives LEDs. |
 
-S1 and S4 are the two that make today's behaviour wrong rather than merely
-incomplete; they come first.
+S1 and S4 are the two that make behaviour wrong rather than merely
+incomplete; S1 is closed, S4 is not.
 
 ## Key decisions
 

@@ -12,17 +12,12 @@ services in reverse dependency order, and only then calls the kernel's
 `power()` syscall, which syncs the filesystems and stops or resets the machine.
 Reboot and power-off are the same sequence until that last call.
 
-## 1. Before this work
+## 1. The kernel power path
 
-- **Kernel power path.** Syscall 21 (`power(op)`, `kernel/src/process/power.rs`)
-  required `CAP_SYS_ADMIN`, ran `fs::sync_all()` (which marks ext2 clean),
-  disabled interrupts and reset through the 8042 or wrote QEMU's ACPI ports,
-  falling back to `halt()`.
-- **Nothing above it.** No userspace program called `power()`; the shell's
-  `reboot`/`poweroff` were BusyBox applets that signal a pid 1 LazyOS does not
-  have, and Linux `reboot(2)` was accepted and ignored. `init` had no stop
-  phase: an exiting service was restarted, `confd` could be cut mid-write and
-  apps got no notice.
+Syscall 21 (`power(op)`, `kernel/src/process/power.rs`) requires
+`CAP_SYS_ADMIN`, runs `fs::sync_all()` (which marks ext2 clean), then resets
+or powers off the machine (section 3, phase 6). Everything above it is
+`init`'s sequence.
 
 ## 2. Design principles
 
@@ -48,10 +43,10 @@ Reboot and power-off are the same sequence until that last call.
 | 0. Request | caller -> `init` | `init.Shutdown(mode, reason, force)` replies at once with the phase. | - |
 | 1. Freeze | `init` | `stopping()` is set: no restart, no autostart, `Launch` is `EBUSY`. Rows waiting to start or restart are retired. The kernel watchdog is armed (`power(ARM_WATCHDOG, op)`). Phase `stopping` is published. | - |
 | 2. Apps | `init` | Every launched app is stopped by the one rule `Stop` and logout share (phase `apps`, issue #651, `svcpolicy::stop_mode`): `Quit(grace)` on its lifecycle channel when it watches one or is resident (the Volume applet prints `VOLUME:QUIT:PASS`), `SIGTERM` otherwise; LazyShell included: its `Restart::Always` row is retired like any other, never restarted. `INIT:SHUTDOWN:APPS asked=<n> quit=<n> term=<n>`. `xuid` paints the shutting-down overlay as soon as it sees the topic. | 3 s from the stage's start, then `SIGKILL` |
-| 3. Services | `init` | The manifest services in [`stop_order`](../user/src/bin/init/stop_order.rs) order (phase `services`): a row is stopped once no live row depends on it and no lower-tier row is live. A service that serves `os.lazy.lifecycle.v1` (`confd`, `logd`, `pkgd`) gets its `Shutdown` message; any other gets `SIGTERM`. `pkgd` (an ordinary tier, depending on `confd` and `mimed`) fsyncs `/logs/pkg.log`, the tail of its audit chain, and prints `PKGD:STOP sync=<ok|none|errno>` before `confd` is asked to stop. Independent rows stop together. | 3 s each, then `SIGKILL` |
+| 3. Services | `init` | The manifest services in [`stop_order`](../user/src/bin/init/stop_order.rs) order (phase `services`): a row is stopped once no live row depends on it and no lower-tier row is live. A service that serves `os.lazy.lifecycle.v1` (`confd`, `logd`, `pkgd`, `mountd`) gets its `Shutdown` message; any other gets `SIGTERM`. `pkgd` (an ordinary tier, depending on `confd` and `mimed`) fsyncs `/logs/pkg.log`, the tail of its audit chain, and prints `PKGD:STOP sync=<ok|none|errno>` before `confd` is asked to stop. Independent rows stop together. | 3 s each, then `SIGKILL` |
 | 4. Persist | `confd`, `logd` | `confd` flushes its store's volume (`CONFD:STOP dir=/conf sync=ok`; the harness requires `/conf` on a desktop boot); its writes are synchronous, so none is in flight. `logd` drains its feeds, flushes and fsyncs its journals in `/logs`, and verifies its chain (`LOGD:STOP records=<n> verified=<bool> persisted=<n>`; the harness requires `persisted>0` on a desktop boot). Both are in the persist tier, so they stop after every ordinary service. | (phase 3's) |
 | 5. Quiesced | `init` | Every row is reaped; `init: userspace quiesced (killed=N)`. Phase `power` is published. | - |
-| 6. Kernel | `init` -> `power()` | `sync_all` (ext2 clean bit), then a power-off through ACPI S5 (`kernel/src/platform/pc/acpi_sleep.rs`, behind `platform::power`: the FADT's PM1a/PM1b control blocks, or the sleep control register of a hardware-reduced platform, and the `\_S5` sleep type found by a bounded scan of the DSDT; the boot log prints `power: ACPI S5 slp_typ=...` or `power: no ACPI S5: <why>`) or, for a reboot, the 8042 reset and a triple fault if the 8042 ignored it; QEMU's fixed ports and `halt()` are the last resort of a power-off. A board whose firmware has no usable `\_S5` stops at "safe to turn the machine off" (it never powered off before this: only QEMU's ports were written). | - |
+| 6. Kernel | `init` -> `power()` | `sync_all` (ext2 clean bit), then a power-off through ACPI S5 (`kernel/src/platform/pc/acpi_sleep.rs`, behind `platform::power`: the FADT's PM1a/PM1b control blocks, or the sleep control register of a hardware-reduced platform, and the `\_S5` sleep type found by a bounded scan of the DSDT; the boot log prints `power: ACPI S5 slp_typ=...` or `power: no ACPI S5: <why>`) or, for a reboot, the 8042 reset and a triple fault if the 8042 ignored it; QEMU's fixed ports and `halt()` are the last resort of a power-off. A board whose firmware has no usable `\_S5` stops at "safe to turn the machine off". | - |
 
 The whole sequence is bounded by `init`'s global deadline (20 s), after which
 everything left is killed and phase 5 runs; the kernel watchdog (30 s) covers
@@ -81,10 +76,7 @@ now exits on `SIGTERM`; the whole stop takes about half a second under WHPX.
 
 The same rule covers the daemons that wait for a request in the kernel: a
 filesystem daemon in `fuse::next` (`ftpfuse`, `smbfuse`, `fatfuse`) and a disk
-provider in `provider::next` (`usbd`). Both used to leave that wait for
-`SIGKILL` alone, so a `SIGTERM` woke the daemon, which parked again until the
-wait's own deadline (1 s) and could take a request it then died holding.
-`task::signal::must_unwind` (a kill, or a default-fatal signal the syscall
+provider in `provider::next` (`usbd`). `task::signal::must_unwind` (a kill, or a default-fatal signal the syscall
 return would act on) now ends the wait first and the daemon takes no request on
 its way out. A stick's `fatfuse` is not ended by a signal at all (`mountd`
 asks it to stop, docs/architecture/usb-storage.md); the signal is the fallback.
@@ -229,7 +221,7 @@ had the VM not stopped, which the judge rejects.
 | S-a lifecycle plumbing | `Stopping` phase and freeze in `init`, `Shutdown` MIDL method, ordered stop with deadlines, `powerctl` and the shell commands | built |
 | S-b service cooperation | `os.lazy.lifecycle.v1`; `confd` flushes and `logd` drains on stop; `system/power/state` | built |
 | S-c GUI | start menu "Restart..." / "Shut down..." with a confirmation (in `xuid`'s menu at first, LazyShell's since #157), the shutting-down overlay, input ignored under it | built |
-| S-d kernel hardening | watchdog, triple-fault reboot fallback, live-task warning at sync, `SIGTERM` delivery to native tasks at syscall return | built; FADT ACPI deferred (section 8) |
+| S-d kernel hardening | watchdog, triple-fault reboot fallback, live-task warning at sync, `SIGTERM` delivery to native tasks at syscall return | built; the FADT reset register deferred (section 8) |
 | S-e docs | this page, `architecture/processes.md`, `architecture/userland.md`, `platform-plan.md` | built |
 
 ## 8. Decisions, deviations and deferred items
@@ -241,8 +233,7 @@ had the VM not stopped, which the judge rejects.
 - **The lifecycle contract is opt-in.** The plan wanted the
   `messenger_async` `shutdown { method }` clause wired into every daemon. The
   real daemons are hand-written loops, not `service!` users, and most hold no
-  state worth saving, so only `confd`, `logd` and `pkgd` (since F4, issue
-  #508) serve `os.lazy.lifecycle.v1`; everything else gets `SIGTERM`. Adding a service to
+  state worth saving, so only `confd`, `logd`, `pkgd` and `mountd` serve `os.lazy.lifecycle.v1`; everything else gets `SIGTERM`. Adding a service to
   `shutdown::GRACEFUL` and registering the interface is all it takes.
 - **Exit, not reply.** `Shutdown` is one-way: the service's exit is the
   acknowledgement, which `init` already reaps, so `init` never blocks on a
@@ -251,13 +242,12 @@ had the VM not stopped, which the judge rejects.
   is stopped in phase 3; a login in the second before that is ended with it.
 - **Open writers are warned about, not refused.** The kernel reports how many
   task slots are still in use at sync instead of tracking write handles.
-- **ACPI from the FADT** (real hardware power-off and the FADT reset register)
-  is [`real-pc-boot-plan.md`](real-pc-boot-plan.md) H4; until then power-off
-  uses QEMU's ports and halts with "it is now safe to turn the machine off"
-  elsewhere.
-- **Linux `reboot(2)`** is still accepted and ignored: the kernel cannot run
-  `init`'s sequence for a Linux caller, and the shell commands no longer reach
-  BusyBox's applets.
+- **The FADT reset register** is not used: a reboot is the 8042 reset, then
+  a triple fault ([`real-pc-boot-plan.md`](real-pc-boot-plan.md) H4). A
+  board with no usable ACPI S5 halts with "it is now safe to turn the
+  machine off".
+- **Linux `reboot(2)`** is accepted and ignored: the kernel cannot run
+  `init`'s sequence for a Linux caller.
 - **Who may shut down:** a system service (`CAP_SETUID`) or any
   login-session caller, for now (above). A tighter
   policy (console session only, or a `confd` setting) can come later without

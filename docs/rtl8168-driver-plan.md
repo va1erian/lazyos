@@ -1,10 +1,10 @@
 # Realtek RTL8111H / RTL8168H NIC driver — plan
 
-> **Status: revision 2 (2026-10-09). R1 and R2 are built and host-tested
+> **Status: R1 and R2 are built and host-tested
 > (`libs/rtl8168`, the `netdrv` back end, the `devmatch` row); the diagnosis
 > tools for R0 and the VFIO script for R3 exist. Nothing has run on the chip:
-> R0, R3 and R4 need the box.** See "As built" at the end for what differs
-> from the draft.
+> R0, R3 and R4 need the box.** See "As built" at the end for what the
+> code does beyond the design.
 > The wired Ethernet for the Kaby Lake box ([kabylake-box-plan.md](kabylake-box-plan.md)):
 > a fourth back end of `netdrv` serving `os.lazy.net.nic.v1` unchanged, so
 > `netd`, sockets and every tool keep working. It copies the shape of the
@@ -257,15 +257,14 @@ speed on Messenger (shared with the I226 plan's I5), hardware counters into
 5. **Wake and power states.** The function supports D3 and PME; v1 never
    leaves D0 and never arms wake.
 
-## 8. As built (revision 2)
+## 8. As built
 
-What the code does that the draft above did not say, or does differently:
+What the code does that the design above did not say, or does differently:
 
 - **Receive filter.** The chip is programmed to accept every unicast, multicast
   and broadcast frame (`MAR` all ones, `AcceptAllPhys`) and the engine filters,
   as the 8254x back end does, so `SetRxMode` works without reprogramming the
-  chip. The draft's "no promiscuous" would have made the engine's promiscuous
-  mode a lie.
+  chip.
 - **Register widths.** `Regs` has 8, 16 and 32-bit accessors: `IntrMask` and
   `IntrStatus` are neighbours and the status is write-one-to-clear, so a 32-bit
   write meant for the mask would acknowledge causes.

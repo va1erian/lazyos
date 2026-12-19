@@ -1,25 +1,21 @@
 # AHCI (SATA) block driver — plan
 
-> **Status: revision 2 (2026-10-09). A1 (`libs/ahci`: model HBA tests, fuzz,
-> clippy) and the code of A2/A3 (kernel adapter, `--ahci`, `--media ahci`,
-> `--disk ahci`, flush and standby in the power path, CI jobs) are written.
-> The kernel suite and the CI jobs have not run yet (no QEMU where this was
-> written), and A0 (checking offsets against the specification) and A4 (the
-> box) are open: the *to confirm* marks stand.**
->
-> Deviations from revision 1: `run_demo.py` already had `--disk
-> {virtio,ata}`, so AHCI is a third value of it (`--disk ahci`), not a new
-> `--disk-bus`; the AHCI test disk sits on its own `-device ahci` rather
-> than q35's built-in controller, so it works on every machine type.
-> The disk driver for the Kaby Lake box ([kabylake-box-plan.md](kabylake-box-plan.md):
-> a 512 GB SATA SSD on a Sunrise Point-LP AHCI controller, `8086:9d03`, no
-> NVMe), and for any PC whose SATA runs in AHCI mode. It follows NVMe N1
-> ([nvme-install-plan.md](nvme-install-plan.md)) piece for piece: a
-> host-tested `no_std` protocol crate, a thin kernel adapter, polled
-> completions, the same block-layer face. Facts about the AHCI and ATA
-> standards come from the public AHCI 1.3.1 specification and ATA/ATAPI-8
-> (ACS); register offsets and bits are checked against them in A0 and marked
-> *to confirm* until then.
+> **Status (2026-12): A1 to A3 are merged (#697): `libs/ahci` with its model
+> HBA tests and fuzz entry, the kernel adapter, `ahci_suite`, `--ahci` in
+> `tools/test/run.py`, `--disk ahci` in `run_demo.py` and the launcher, flush
+> and standby in the power path, and the `kernel-tests (ahci)` and
+> `ahci-boot` CI jobs. A0 (checking offsets against the specification) and
+> A4 (the box) are open: the *to confirm* marks stand.**
+
+The disk driver for the Kaby Lake box ([kabylake-box-plan.md](kabylake-box-plan.md):
+a 512 GB SATA SSD on a Sunrise Point-LP AHCI controller, `8086:9d03`, no
+NVMe), and for any PC whose SATA runs in AHCI mode. It follows NVMe N1
+([nvme-install-plan.md](nvme-install-plan.md)) piece for piece: a
+host-tested `no_std` protocol crate, a thin kernel adapter, polled
+completions, the same block-layer face. Facts about the AHCI and ATA
+standards come from the public AHCI 1.3.1 specification and ATA/ATAPI-8
+(ACS); register offsets and bits are checked against them in A0 and marked
+*to confirm* until then.
 
 Related: [architecture/block-devices.md](architecture/block-devices.md) (the
 `BlockDevice` trait, registry, partitions, `iowait`),
@@ -62,7 +58,7 @@ H4 (AHCI was a named seam), [architecture/block-cache.md](architecture/block-cac
 | power path (where NVMe sets `CC.SHN`) | after the final sync: `FLUSH CACHE EXT`, then `STANDBY IMMEDIATE`, per port |
 | `kernel/src/tests/ahci_suite.rs` (new) | §4 |
 | `tools/test/run.py`, `.github/workflows/kernel-tests.yml` | `--ahci` (a blank scratch disk on the AHCI bus, like `--nvme`), a `kernel-tests (ahci)` matrix row, an `ahci-boot` job beside `nvme-boot` |
-| `tools/run_demo.py`, `tools/lazygui/` (+ tests) | a new `--disk-bus ahci` (boot the image from QEMU's AHCI on q35) and the same choice on the launcher's Advanced tab, tested in `test_catalog.py`. Neither front end has a disk-bus option today (NVMe shipped without one); this is for trying the driver by hand, not a build switch, since the driver is in every kernel |
+| `tools/run_demo.py`, `tools/lazygui/` (+ tests) | `--disk ahci` (boot the image from QEMU's AHCI) and the same choice on the launcher's Advanced tab, tested in `test_catalog.py`. For trying the driver by hand, not a build switch, since the driver is in every kernel |
 | `docs/architecture/block-devices.md` | the driver row and its notes |
 
 ## 3. Design
@@ -183,7 +179,7 @@ block the power-off.
   cost nothing but a log line, and the probe's total wait on an empty
   controller stays under 10 ms. A q35 run that attaches an IDE drive
   (`if=ide`) puts it on this AHCI controller, where the legacy ATA PIO driver
-  never saw it: such a disk now appears as `ahci0`. Root selection is by
+  never saw it: such a disk appears as `ahci0`. Root selection is by
   UUID (`lazyos.cfg`), so nothing changes which volume mounts.
 - **Order:** virtio, then NVMe, then AHCI in `DRIVERS`; AHCI takes the boot
   slot only when nothing else did.
@@ -192,7 +188,7 @@ block the power-off.
 
 ## 4. Testing
 
-Every row is a planned acceptance criterion; none has run.
+Acceptance criteria; the host, kernel and boot rows run in CI, the box row is open.
 
 | Layer | What | Where |
 |---|---|---|
@@ -224,7 +220,7 @@ Every row is a planned acceptance criterion; none has run.
 | **A0** Facts | AHCI 1.3.1 and ACS register and command tables into `libs/ahci` docs with section references, every *to confirm* here settled; Sunrise Point's `PCS` and handoff behaviour from its datasheet or from Linux's view on the box (`lspci -vvv -s 00:17.0`, read only) | review |
 | **A1** Library | `libs/ahci` with the fake, unit tests, fuzz, clippy in CI | host tests |
 | **A2** Kernel read/write | the adapter, `DRIVERS` row, `ahci_suite` correctness and soak, `--ahci` in `tools/test/run.py`, `kernel-tests (ahci)` | `python tools/test/run.py --machine q35 --ahci --accel none` and the whole suite |
-| **A3** Boot and power | the boot slot rule, flush and standby in the power path, `ahci-boot` CI job, `--disk-bus ahci` in `run_demo.py` and the launcher | the CI job; a shutdown run whose log shows the standby |
+| **A3** Boot and power | the boot slot rule, flush and standby in the power path, `ahci-boot` CI job, `--disk ahci` in `run_demo.py` and the launcher | the CI job; a shutdown run whose log shows the standby |
 | **A4** The box | §5 | the compat row |
 
 A5 and later, each optional: NCQ, TRIM (needs a discard path from ext2),

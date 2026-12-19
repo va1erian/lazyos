@@ -1,6 +1,8 @@
 # Cursor plan: antialiased, resizable, HiDPI cursors with a shape API
 
-Status: C1-C8 landed on `claude/high-dpi-cursor-api-aeff76`, except the xui revision bump (see Status). Owner branch: `claude/high-dpi-cursor-api-aeff76`.
+Status: built, except C7 (the Settings size control; see "Status and
+deviations"). The vector shape editor on top of it is
+[`cursor-editor-plan.md`](cursor-editor-plan.md).
 
 ## Goal
 
@@ -15,35 +17,17 @@ Status: C1-C8 landed on `claude/high-dpi-cursor-api-aeff76`, except the xui revi
 5. **Settings** gets a Cursor group: size (and a preview).
 6. The compositor itself shows resize cursors over window borders.
 
-## Today (research summary)
+## Starting points
 
-- xuid draws the cursor in software: `user/src/messenger/display/font5x7.rs:13`
-  (8x8 1-bit `CURSOR`), raster `canvas.rs:405-490` (`cursor_scaled`,
-  `cursor_masks`: body + dilated outline, opaque, nearest-neighbour `scale`).
-- Overlay with save-under: `user/src/bin/xuid/cursor.rs` (fixed
-  `SAVE_BYTES = 11*4*11*4*4`, `lift`/`stamp`/`move_cursor`, self-test
-  `XUID:CURSOR:PASS` at 142-185). Sprite rect: `layout.rs:79-84`
-  (`cursor_rect`, 11*scale square, hotspot implicit at `(scale, scale)`), also
-  used by `drag.rs`. Lift/stamp callers: `render.rs:42-56`, `resize.rs:79-84`,
-  `anim.rs:107-129`, `event.rs:70`.
-- Kernel `kernel/src/cursor.rs` is only the mux fallback (no compositor). Out
-  of scope, except fixing its inverted doc comment if touched.
-- `idl/display.midl`: next free method id is **44**. No cursor method.
-- xui (`va1erian/xui`, pinned `c0007e4…` at planning time, now `93592fd`, local clone `E:\repos\xui`) already
-  has `xui_core::backend::Cursor { Default, Hand, Text, SizeHorizontal,
-  SizeVertical, SizeNwSe, SizeNeSw }` and `Backend::set_cursor(id, cursor)`;
-  widgets (hyperlink, edit, split, litehtml links…) call it. **LazyOSBackend
-  does not implement it** (`xui-app/src/backend/handlers.rs`). No Busy variant.
-- NetSurf glue (`xui-netsurf/src/sys/host.rs:142-147`, `host_win_pointer`) is a
-  no-op upstream.
-- Package permissions are per interface (`libs/pkgstore/src/rules.rs`): every
-  desktop app already holds all of `os.lazy.display.v1`. Per-method gating uses
-  a **pseudo-interface scope** like `os.lazy.clipboard.write.v1`
-  (`user/src/messenger/clipboard/mod.rs:39-48`, `xui-app/src/platform/clipboard.rs`,
-  `rules.rs:103-113`, consent text in `libs/pkgstore/src/explain.rs`).
-- Settings: `xui-app/crates/settings/src/` (`sections.rs`, `app.rs` 453 lines,
-  `appearance_page.rs`, `theme_ops.rs`). xuid follows `sys/ui/#` in
-  `user/src/bin/xuid/themefeed.rs` (`reload` reads `uitheme::ALL_KEYS`).
+- xui (`va1erian/xui`) has `xui_core::backend::Cursor { Default, Hand, Text,
+  SizeHorizontal, SizeVertical, SizeNwSe, SizeNeSw, Busy }` and
+  `Backend::set_cursor(id, cursor)`; widgets (hyperlink, edit, split, links)
+  call it.
+- Package permissions are per interface (`libs/pkgstore/src/rules.rs`).
+  Per-method gating uses a **pseudo-interface scope** like
+  `os.lazy.clipboard.write.v1` (`xui-app/src/platform/clipboard.rs`, consent
+  text in `libs/pkgstore/src/explain`).
+- xuid follows `sys/ui/#` in `user/src/bin/xuid/themefeed.rs`.
 
 ## Design
 
@@ -196,36 +180,21 @@ clipboard write scope exactly:
   hover over a hyperlink node sends Hand once; moving within it sends nothing;
   leaving sends Default; ancestor fallback; refusal stops further sends.
 
-### D7. Upstream xui changes (`E:\repos\xui`, `va1erian/xui`)
+### D7. Upstream xui changes
 
-Work on a branch in a separate worktree of `E:\repos\xui` (its main checkout
-has other work in progress; do not touch it).
+`va1erian/xui` carries `Cursor::Busy` (winit `CursorIcon::Wait`) and the
+NetSurf glue: `host_win_pointer` sends `Output::Pointer(shape)`, and
+`NetSurfWidget::drain` maps NetSurf's pointer shapes to `Cursor` (POINT to
+Hand, CARET to Text, WAIT/PROGRESS to Busy, the four resize pairs to their
+`Size*`, else Default) and calls `ui.set_cursor` only on change. One xui
+revision must stay in every dependency graph (`cargo tree -d`; LazyRAD pins
+xui too).
 
-1. `xui-core/src/backend/cursor.rs`: add `Cursor::Busy` (keep the enum
-   `#[non_exhaustive]`-friendly; update winit backend mapping to
-   `CursorIcon::Wait`).
-2. `xui-netsurf`: `host_win_pointer(ctx, win, shape)` sends
-   `Output::Pointer(shape)` through `WinState`; `NetSurfWidget::drain` maps
-   NetSurf `gui_pointer_shape` to `Cursor` (POINT→Hand, CARET→Text,
-   WAIT/PROGRESS→Busy, LEFT/RIGHT→SizeHorizontal, UP/DOWN→SizeVertical,
-   LU/RD→SizeNwSe, RU/LD→SizeNeSw, else Default) and calls
-   `ui.set_cursor(control.id(), cursor)` only on change. Test the mapping.
-3. Push the branch and open a PR on `va1erian/xui`; **ask the user before
-   merging**. Then bump the pinned rev everywhere it appears (`grep -rn
-   8ac63a0a769726f2d66b758cce9092587292e9f7` over `*.toml`, `docs/xui-plan.md`);
-   LazyRAD (`lazyrad-os`) pins `va1erian/lazyrad` which pins xui too — keep one
-   xui revision in every graph (`cargo tree -d` shows duplicates) or LazyRAD
-   must be bumped as well (see #602). Until merged, a temporary `[patch]` is
-   acceptable for local verification only, never committed.
+### D8. Web views
 
-### D8. LazyWeb
-
-With D6 + D7 nothing LazyWeb-specific is needed beyond the rev bump: the
-`NetSurfView`'s control is the hit node under the pointer. Verify: hovering a
-link on the example.com stand-in shows the hand. Add a `WEB:CURSOR:HAND` evidence
-line? No — the verdict is the screenshot (QEMU screendumps include the
-software cursor). (The LazyWeb harness this extended, `tools/web`, was removed with
-LazyWeb; LazyWeb+'s is `tools/lazyweb`.)
+A web view's control is the hit node under the pointer, so hovering a link
+shows the hand with nothing view-specific; the verdict is a screenshot (QEMU
+screendumps include the software cursor).
 
 ### D9. Settings: Cursor group
 
@@ -243,35 +212,10 @@ LazyWeb; LazyWeb+'s is `tools/lazyweb`.)
   that choosing Large writes `sys/ui/cursor/size=32` to the fake store and
   reset clears it.
 
-### D10. Docs
-
-- This file → status per phase as it lands.
-- `docs/hidpi-plan.md`: cursor row now "AA vector sprite rendered at
-  size x scale".
-- `docs/architecture/display.md`: overlay section (sprite cache, hotspot,
-  shape resolution order, busy tick).
-- `docs/window-resize-plan.md`: resize cursors done.
-- `docs/packages.md` / consent list: the new scope.
-- `docs/settings-app-plan.md`: the new key.
-- AGENTS.md: one short paragraph under HiDPI pointing here.
-
-## Phases (each a commit, each verified)
-
-| # | What | Verify |
-|---|------|--------|
-| C1 | `libs/cursorgfx` + tests | `cargo test -p cursorgfx` |
-| C2 | xuid draws AA Default arrow from cursorgfx, dynamic save-under, size key | build desktop, `cursor_fast.json`, `cursor_hidpi.json` sessions; zoom-crop the PNG around the pointer and Read it: smooth edges, same silhouette, sharp at 2x |
-| C3 | Compositor-native resize cursors over borders and during resize | `window_resize.json` + a new `cursor_shapes.json` session hovering each border |
-| C4 | MIDL `SetCursor` + scope + xuid handler + pkgstore + manifests | `cargo test -p messenger-generated -p pkgstore`, midlc CI command clean diff, `core_apps.json` under `LAZYOS_LABEL_TRACE=1` shows no `LABEL:DENY` |
-| C5 | xui-app backend `set_cursor` + busy helper + host tests | `cargo test --manifest-path xui-app/Cargo.toml` (lib tests via WSL/musl per AGENTS.md); session hovering a hyperlink/edit in an app (e.g. Settings or Docs) shows Hand/I-beam |
-| C6 | xui upstream (Busy, NetSurf pointer) + rev bump | xui tests; the LazyWeb harness (since removed) and a screenshot with the hand over a link |
-| C7 | Settings Pointer group | settings crate tests; `xui_settings.json`-style session changing size, screenshot shows a bigger cursor live |
-| C8 | Docs | — |
-
-Global checks before finishing: `python tools/check_file_length.py`,
-`python tools/fhs/check_literals.py`, `python tools/test/run.py --accel none`
-(kernel untouched, but the suite must still pass), HiDPI build
-(`LAZYOS_DISPLAY_MODE=2560x1440`) screenshots of every shape at 1x and 2x.
+Global checks: `python tools/check_file_length.py`,
+`python tools/fhs/check_literals.py`, and a HiDPI build
+(`LAZYOS_DISPLAY_MODE=2560x1440`) with screenshots of every shape at 1x
+and 2x.
 
 ## Non-goals
 
@@ -288,9 +232,9 @@ the kernel mux cursor.
 | C3 | done | `cursor_shapes.json` (every border and corner, a resize in progress), `window_resize.json` |
 | C4 | done | `core_apps.json` under `LAZYOS_LABEL_TRACE=1`: no `LABEL:DENY`; `cargo test -p messenger-generated -p pkgstore` |
 | C5 | done | `cursor_docs.json` (hand over a link, I-beam over text, arrow over a button); `cursor_xdemo.json` (all eight shapes through `SetCursor`, busy animating); host tests in `xui-app/src/backend/cursor/tests.rs` |
-| C6 | done | `va1erian/xui#279` (`Cursor::Busy`, NetSurf pointer shapes) is in the pinned xui (`93592fd`, which contains `8ac63a0`); `wire_shape` maps `Cursor::Busy`. The LazyWeb harness (since removed) passed and `shot_hover_link.png` showed the hand |
-| C7 | not landed | The Mouse pointer group on the Appearance page and the `cursor_size.json` session. They were written against `sys/ui/*` keys that Settings edited directly; Appearance is now each account's own `user/<uid>/ui/*` copy (`user_theme`), so the size key needs a `user_key` mapping and a Make-default path first. Until then the size is `sys/ui/cursor/size` set by hand (`confd`) |
-| C8 | done | this file, `docs/architecture/display.md`, `docs/hidpi-plan.md`, `docs/window-resize-plan.md`, `docs/packages.md`, `docs/settings-app-plan.md`, `docs/lazyweb.md` (since removed), `AGENTS.md` |
+| C6 | done | `va1erian/xui#279` (`Cursor::Busy`, NetSurf pointer shapes) is in the pinned xui; `wire_shape` maps `Cursor::Busy`. A hover screenshot showed the hand over a link |
+| C7 | not landed | The Pointer group on the Appearance page and a `cursor_size.json` session. Appearance edits each account's own `user/<uid>/ui/*` copy (`user_theme`), so the size key needs a `user_key` mapping and a Make-default path first. Until then the size is `sys/ui/cursor/size` set by hand (`confd`) |
+| C8 | done | this file, `docs/architecture/display.md`, `docs/hidpi-plan.md`, `docs/window-resize-plan.md`, `docs/packages.md`, `docs/settings-app-plan.md`, `AGENTS.md` |
 
 Deviations from the design above:
 
@@ -310,5 +254,3 @@ Deviations from the design above:
 - **Limit**: a window only gets pointer moves while it is focused (`xuid`
   forwards moves to the focused surface), so shapes over an unfocused window's
   content appear after it is focused, like hover highlights.
-- `pkgstore`'s explanation table lacked `os.lazy.messenger.topics.bell.v1`
-  (a pre-existing failing test once `idl/manifest.json` listed it): added.
