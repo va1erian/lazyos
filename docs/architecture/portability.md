@@ -2973,6 +2973,93 @@ Left:
 5. What a browser cannot have stays out: the console login and the
    Terminal (a pty, a Linux-personality shell with fork).
 
+## What WA5 measured
+
+WA5 measures the page against `/try/`, the x86-64 image under QEMU on
+WebAssembly, and decides what `/try/` serves. The table, the method and
+the decision are in [`../perf/wasm-vs-try.md`](../perf/wasm-vs-try.md);
+this section is the as-built part.
+
+- **`tools/wasm/perf.py`** runs the browser harness's script
+  (`browser_judge.SCRIPT`, judged in full) several times per browser, with
+  the measures where the judge does not look (`perf_stats.script`). It
+  samples memory at the login screen, the desktop and with the five apps
+  up. After the last judged shot it drags Settings by its title bar and
+  then samples again; a shot after the drag (`dragged.png`) is compared with
+  the framebuffer but not judged. It waits for a quiet host before each run
+  (8 GB free, no QEMU and no other headless browser).
+- **The drag** (`host/drag.mjs`) is the left button down on the
+  `UI:RECT name=title:<window>` line's point, `frames` moves `interval` ms
+  apart along a back-and-forth path, then the button up. The drivers gained
+  `down`, `drag` and `up` (`cdp.mjs`, `bidi.mjs`; BiDi keeps the button's
+  state from one action list to the next).
+- **The page's window** (`web/perf.mjs`): `begin()` empties the screen's
+  and the input's 512-sample rings, and `end()` returns the draws' end
+  times, their costs, the wake-to-draw and input-to-next-draw times and the
+  counts since. The screen now keeps each draw's end time
+  (`stats.drawnAt`), and the runner hands the page a count of its Workers
+  (`runKernel`'s `onCounts`, `window.lazyos.workers()`).
+- **Memory** (`host/memory.mjs`) is the operating system's figure: every
+  process of the browser the harness started (its tree, and whatever names
+  its profile), with private resident and committed bytes. It reads
+  Windows' performance counters, or `/proc/<pid>/smaps_rollup` on Linux. Chrome's
+  `performance.measureUserAgentSpecificMemory()` was tried and dropped: a
+  headless Chrome did not answer it within 60 s (it waits for a garbage
+  collection).
+- **The bundle**: `perf.py` sizes the kernel with and without its custom
+  sections, the volume, and the page with every module it loads (followed
+  from `page.mjs`'s imports and Worker scripts), raw, gzip and brotli.
+  `--stripped` runs the kernel without its custom sections. It passes the
+  gate in both browsers, so a host can serve 4.9 MB of kernel instead of
+  25.6 MB.
+- `test_perf_stats.py` (in `wasm.yml`), `host/drag.test.mjs` and
+  `web/perf.test.mjs` test the new parts. No kernel, program or app code
+  changed.
+
+Measured (five runs per browser, Chrome 159 and Firefox 163, headless, on
+an Intel Core Ultra 7 270K Plus; ranges over the runs):
+
+| What | Chrome 159 | Firefox 163 |
+|---|---|---|
+| The bundle, compressed (kernel stripped, volume, page) | 10,305,789 B brotli, 12,685,190 B gzip | (the same) |
+| Page opened to the login screen | 1,054 to 1,123 ms | 1,188 to 1,475 ms |
+| Log in clicked to the desktop | 158 to 332 ms | 153 to 170 ms |
+| Menu row to `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 121 to 129, 175 to 196, 224 to 237, 418 to 459, 339 to 387 ms | 111 to 122, 170 to 183, 198 to 217, 374 to 420, 362 to 388 ms |
+| Drag: compositor repaints per 5 s at 62.5 moves a second | 312 to 314 (compose 1.70 to 1.79 ms, present 0.65 to 0.96 ms each) | 311 to 312 (1.60 to 1.67 ms, 0.65 to 0.76 ms) |
+| Drag: input to the next canvas draw, p50 / p95 / max | 9.4 to 9.8 / 10.3 to 10.6 / 12.3 to 17.5 ms | 6.2 to 6.4 / 9.3 to 9.6 / 11.5 to 13.0 ms |
+| Browser memory, private resident: login screen, desktop, five apps | 578 to 592, 613 to 643, 860 to 924 MiB | 940 to 1,022, 841 to 860, 1,314 to 1,330 MiB |
+| The page's Workers with five apps | 24 (79 threads started) | 24 |
+
+| Program | Module | Package | Memory at first frame | `UP` after its click |
+|---|---:|---:|---:|---|
+| Calculator (`xui-calc`) | 2,704,900 B | 1,051,433 B | 3.9 MiB | 111 to 129 ms |
+| Docs (`xui-docs`) | 3,559,021 B | 1,447,084 B | 17.1 MiB | 170 to 196 ms |
+| Paint (`xui-paint`) | 3,969,184 B | 1,621,315 B | 14.5 MiB | 198 to 237 ms |
+| Picture Viewer (`lrplay`) | 6,235,929 B | 2,687,748 B | 60.0 MiB | 374 to 459 ms |
+| Settings (`xui-settings`) | 3,099,777 B | 1,198,907 B | 11.9 MiB | 339 to 388 ms |
+
+Opening the five took Chrome's resident memory up by about 292 MiB
+(medians): their 107 MiB of memory, plus about 37 MiB per app for its
+Worker, its compiled module and its copies. In Firefox the rise was about
+461 MiB, about 71 MiB per app beyond its memory.
+`/try/` was not re-measured: fetching its 105 MB bundle needed an approval
+this run did not get. Its column in the WA5 table comes from its records
+and is marked.
+
+Left:
+
+1. Re-measure `/try/` with this harness, on its pinned bundle served
+   locally.
+2. Publishing the native page: a build with trimmed paths, a COOP/COEP
+   service worker for Pages, and `pages.yml` (the decision's next steps in
+   the WA5 page). Nothing on the live site changed.
+3. Frame pacing in a visible tab: headless browsers draw the canvas
+   unpaced (72 to 123 draws a second here), so the page's frame times do
+   not say what a display shows. Safari is still untested.
+4. The page's gaps listed under WA3b, WA4b2 and WA4c stand: no Terminal or
+   fork, five apps, no network, missing desktop services, nothing
+   persists across a reload.
+
 ## Perf baseline
 
 The row `arch A0 ground` in [`../perf/history.md`](../perf/history.md) is the
