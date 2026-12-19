@@ -12,13 +12,17 @@
 //!    `/apps` is root's, so the directory grants no write;
 //! 2. one directory for each `files` rule of the manifest, `$HOME` expanded
 //!    to the session's home: the rule's path when it is a directory, its
-//!    parent when it names a file (WASI preopens are directories), left out
-//!    when it does not exist (the kernel would refuse to open it anyway).
+//!    parent when it names a file (WASI preopens are directories; a file
+//!    directly under `/` is refused, `/` is never preopened), left out when
+//!    it does not exist (the kernel would refuse to open it anyway).
 //!
 //! A preopen grants nothing the app's identity does not hold: the child
 //! opens each as itself, with its credential and label
 //! (`kernel/src/process/preopens.rs`). It scopes what WASI's path calls
-//! reach; the identity stays the boundary. On x86-64 the same rules are
+//! reach; the identity stays the boundary. A rule's `read:` or `write:` is
+//! not carried: what the child may do under a preopen is what its identity
+//! and label allow, as for any program on LazyOS (and an app that imports
+//! `lazyos.syscall` can name absolute paths natively anyway). On x86-64 the same rules are
 //! consent only (`crate::rules`), so the list is derived only where it is
 //! used.
 
@@ -59,6 +63,8 @@ pub enum PreopenError {
     Rule(String),
     /// More directories than [`COUNT_MAX`], or a block past [`BLOCK_MAX`].
     TooMany,
+    /// A file rule whose directory is `/`: its preopen would be the root.
+    Root(String),
 }
 
 impl core::fmt::Display for PreopenError {
@@ -66,6 +72,9 @@ impl core::fmt::Display for PreopenError {
         match self {
             PreopenError::NotNormal(path) => write!(f, "{path:?} is not an absolute normal path"),
             PreopenError::Rule(rule) => write!(f, "files entry {rule:?} is malformed"),
+            PreopenError::Root(path) => {
+                write!(f, "{path:?} is a file under / (no root preopen)")
+            }
             PreopenError::TooMany => write!(
                 f,
                 "more than {COUNT_MAX} directories or {BLOCK_MAX} bytes of paths"
@@ -124,7 +133,10 @@ pub fn derive<S: AsRef<str>>(
         }
         match node(&path) {
             Node::Dir => add(&mut out.paths, path),
-            Node::File => add(&mut out.paths, parent(&path)),
+            Node::File => match parent(&path) {
+                Some(dir) => add(&mut out.paths, dir),
+                None => return Err(PreopenError::Root(path)),
+            },
             Node::Missing => out.missing.push(path),
         }
     }
@@ -135,32 +147,22 @@ pub fn derive<S: AsRef<str>>(
     Ok(out)
 }
 
-/// The directory holding `path` (absolute, normal, not `/`).
-fn parent(path: &str) -> String {
+/// The directory holding `path` (absolute, normal); `None` when that is
+/// `/`, which is never preopened.
+fn parent(path: &str) -> Option<String> {
     match path.rfind('/') {
-        Some(0) | None => String::from("/"),
-        Some(at) => String::from(&path[..at]),
+        Some(0) | None => None,
+        Some(at) => Some(String::from(&path[..at])),
     }
 }
 
-/// Whether `inner` is `outer` or below it.
-fn within(inner: &str, outer: &str) -> bool {
-    outer == "/"
-        || inner == outer
-        || inner
-            .strip_prefix(outer)
-            .is_some_and(|rest| rest.starts_with('/'))
-}
-
-/// Add `path` unless a listed directory already covers it, dropping the
-/// listed ones it covers: a WASI libc resolves a path through the longest
-/// preopen that holds it, so a nested one only costs a descriptor.
+/// Add `path` unless it is listed. A directory nested in a listed one is
+/// kept: the child opens each as itself, and an outer one it may not open
+/// must not take an inner one it may with it.
 fn add(paths: &mut Vec<String>, path: String) {
-    if paths.iter().any(|listed| within(&path, listed)) {
-        return;
+    if !paths.contains(&path) {
+        paths.push(path);
     }
-    paths.retain(|listed| !within(listed, &path));
-    paths.push(path);
 }
 
 #[cfg(test)]

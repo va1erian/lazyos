@@ -69,7 +69,7 @@ fn a_home_rule_without_a_home_names_nothing() {
 }
 
 #[test]
-fn nested_and_repeated_directories_collapse_to_the_outer_one() {
+fn repeated_directories_are_listed_once_and_nested_ones_kept() {
     let rules = [
         "read:/docs/os",
         "read:/docs",
@@ -78,8 +78,9 @@ fn nested_and_repeated_directories_collapse_to_the_outer_one() {
     ];
     let dirs = ["/docs", "/docs/os", "/docs/apps"];
     let found = derive(INSTALL, Some(HOME), &rules, volume(&dirs, &[])).unwrap();
-    assert_eq!(paths(&found), [INSTALL, "/docs"]);
-    // A rule over the whole of /apps covers the install directory too.
+    assert_eq!(paths(&found), [INSTALL, "/docs/os", "/docs", "/docs/apps"]);
+    // A rule over the whole of /apps keeps the install directory: the
+    // child may open it and not /apps.
     let found = derive(
         INSTALL,
         Some(HOME),
@@ -87,7 +88,7 @@ fn nested_and_repeated_directories_collapse_to_the_outer_one() {
         volume(&["/apps"], &[]),
     )
     .unwrap();
-    assert_eq!(paths(&found), ["/apps"]);
+    assert_eq!(paths(&found), [INSTALL, "/apps"]);
 }
 
 #[test]
@@ -180,7 +181,7 @@ fn the_limits_are_the_kernel_interface_s() {
 #[test]
 fn many_rules_soak() {
     // Every combination of a few rules over a small volume stays within
-    // the limits or is refused, and never lists a covered directory.
+    // the limits or is refused, and never lists a directory twice.
     let pool = [
         "read:/a",
         "read:/a/b",
@@ -198,7 +199,7 @@ fn many_rules_soak() {
         let found = derive(INSTALL, Some(HOME), &rules, volume(&dirs, &[])).unwrap();
         for (i, outer) in found.paths.iter().enumerate() {
             for (j, inner) in found.paths.iter().enumerate() {
-                assert!(i == j || !within(inner, outer), "{inner} under {outer}");
+                assert!(i == j || inner != outer, "{inner} twice");
             }
         }
         assert_eq!(
@@ -206,6 +207,15 @@ fn many_rules_soak() {
             rules.contains(&"read:/f")
         );
     }
+}
+
+#[test]
+fn a_file_directly_under_the_root_is_refused() {
+    let refused = derive(INSTALL, Some(HOME), &["read:/f"], volume(&[], &["/f"]));
+    assert_eq!(refused, Err(PreopenError::Root(String::from("/f"))));
+    // A home at / makes $HOME/f the same file.
+    let refused = derive(INSTALL, Some("/"), &["read:$HOME/f"], volume(&[], &["/f"]));
+    assert_eq!(refused, Err(PreopenError::Root(String::from("/f"))));
 }
 
 #[test]
