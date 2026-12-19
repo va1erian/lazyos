@@ -197,6 +197,16 @@ pub fn settle_program(space: crate::mem::AddressSpace) {
     super::preempt::settle(space);
 }
 
+/// `slot` is a new thread of the program on `space`, the caller's, started
+/// but not yet run (`wasi.thread-spawn`): record it as that program's
+/// now, so the deadline timer counts it among its siblings from the start
+/// (`preempt::overrun`, a creator that overruns before its thread first
+/// ran is taken, not ended), and a handoff to it keeps the program's
+/// copies in their shared memory as one to any of its threads does.
+pub fn adopt_thread(slot: usize, space: crate::mem::AddressSpace) {
+    super::threads::set_program(slot, space);
+}
+
 /// Whether `slot` still has a Worker (or a program on one) held for it.
 #[cfg(lazyos_tests)]
 pub fn worker_held(slot: usize) -> bool {

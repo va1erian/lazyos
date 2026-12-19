@@ -227,8 +227,10 @@ fn shape<'a>(bytes: &'a [u8], moves: &mut Moves) -> Result<Shape<'a>, &'static s
     Ok(shape)
 }
 
-/// Route the waits of `bytes`, a module that passed [`crate::validate`] as
-/// a WASI program: `None` when it has none (it runs as it is). `pace` is
+/// Route the waits and grows of `bytes`, a module that passed
+/// [`crate::validate`] as a WASI program (so it has the type, import and
+/// function sections the added imports and helpers extend: it imports its
+/// memory): `None` when it has none (it runs as it is). `pace` is
 /// called every few thousand steps. `admit(bytes)` is asked whether the
 /// rewrite may hold `bytes` more: before it counts the sites (one
 /// instruction's copy at a time, twice the code section at most), then for

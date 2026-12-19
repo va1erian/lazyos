@@ -109,7 +109,7 @@ pub fn load_program(module: &[u8], program: wasmprog::Program) -> bool {
 pub fn start_program() -> Ran {
     // SAFETY: the import compiles and instantiates the program and calls
     // its `_start`, which enter the kernel only through the `syscall`,
-    // `wasi_*` and `lazyos_atomic_*` exports; it takes no pointer.
+    // `wasi_*`, `lazyos_atomic_*` and `lazyos_memory_grow` exports; it takes no pointer.
     ran(unsafe { host_start_program() })
 }
 

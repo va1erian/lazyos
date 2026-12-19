@@ -254,8 +254,9 @@ pub(super) fn home() -> Option<usize> {
     (home != BOOT && home != TIMER).then_some(home)
 }
 
-/// Record that the Worker of `slot`, holding the CPU, runs the program of
-/// `space` (0 when it ended).
+/// Record that the Worker of `slot` runs the program of `space` (0 when
+/// it ended): set by that Worker holding the CPU, or by its creator before
+/// it first runs (`exec::adopt_thread`).
 pub(super) fn set_program(slot: usize, space: AddressSpace) {
     slot_word(&PROGRAM, slot).store(space.raw(), Ordering::SeqCst);
 }

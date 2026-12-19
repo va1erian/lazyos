@@ -2572,7 +2572,8 @@ rule holds for each:
   end for the kernel's copies. Kept as it was, every WASI app (wasm-ld
   declares 1 GiB, capped to 256 MiB) would reserve 256 MiB, and a
   session of a shell, a greeter and five apps as one user would not fit
-  a non-root uid's quota (755 MiB on the web machine). Merged, the
+  a non-root uid's default quota (370 MiB in the Node boot, a few
+  hundred MiB in a page). Merged, the
   loader routes a WASI program's every `memory.grow` to the kernel as it
   routes its waits (`wasmprog::waits`: a call of a fourth added import,
   `lazyos.memory_grow`, of the instruction's own type, so no helper;
@@ -2593,7 +2594,9 @@ rule holds for each:
   `wasm_wasi_quota_growth_refused` (a growth past the quota answers -1,
   the next that fits starts where the memory ended; with the growth left
   uncharged, `settle` kills the program instead) and
-  `wasm_wasi_copy_charged` (a 64 KiB copy moves the charge by its page).
+  `wasm_wasi_copy_charged` (a 64 KiB copy moves the charge by its page)
+  and `wasm_wasi_quota_thread_grows` (a thread's eight grows beside a
+  `_start` holding a copy are charged page by page, in rounds).
   The fixtures each have one grow site (the libc's `sbrk`): routed,
   `stdcheck` goes from 118,820 to 110,634 bytes and `threadcheck` from
   105,364 to 98,283 (31 and 29 bytes more than with the waits alone),
@@ -2617,7 +2620,10 @@ rule holds for each:
   while `_start` holds a copy and sleeps: the thread is taken at the
   limit, `_start` sets the word that releases it, and the program ends
   with 0 (with the old rule, 137), 8 rounds with slots, stacks, memory,
-  buffers and copies flat.
+  buffers and copies flat. A new thread counts from its spawn, before it
+  first runs (`exec::adopt_thread` sets its program word): in
+  `wasm_overrun_creator_taken` `_start` spawns and at once spins until
+  the thread sets a word, and is taken, not ended (137 without it).
 - **The compile at start and threads.** `start_program` compiles the
   module in the program's time; a thread's Worker gets that compiled
   module from its creator (`share_program`, asked only from a call of
@@ -2627,7 +2633,7 @@ rule holds for each:
   (`tables_id() - 1`), and a copy's record keeps its frames (the
   review's) under its memory, not its task.
 
-The wasm suite merged: 874 pass, 0 fail, 1047 skipped.
+The wasm suite merged: 876 pass, 0 fail, 1047 skipped.
 
 ## Perf baseline
 

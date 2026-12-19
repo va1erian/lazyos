@@ -5,8 +5,9 @@
 //! six programs of one uid, each declaring 256 MiB but using a few, all
 //! start under a quota that could not hold one maximum, and are charged
 //! what they use; a growth past the quota is refused (`memory.grow`
-//! answers -1) and the program goes on. Stress: rounds of the six, the
-//! charge back to where it was after each.
+//! answers -1) and the program goes on; a thread grows beside a `_start`
+//! that holds a copy, each page charged. Stress: rounds of each, the
+//! charge back to where it was after every one.
 
 use alloc::format;
 use alloc::string::String;
@@ -15,6 +16,7 @@ use alloc::vec::Vec;
 use super::wasm_common::{parent, reap_status, wait_for, Child};
 use super::wasm_threads_modules::*;
 use super::wasm_wasi::{ARGS, ENV};
+use super::wasm_wasi_copies::{create, H1_AT, VA_AT};
 use super::*;
 use crate::ipc::credentials::{self, Cred};
 use crate::quota::{self, Resource};
@@ -23,6 +25,7 @@ use crate::task;
 pub const CASES: &[(&str, Test)] = &[
     ("wasm_wasi_quota_six_programs_start", six_programs_start),
     ("wasm_wasi_quota_growth_refused", growth_refused),
+    ("wasm_wasi_quota_thread_grows", thread_grows),
 ];
 
 /// A uid of these cases' own, so its quota shows only their programs.
@@ -147,17 +150,84 @@ fn six_programs_start() -> Result<(), String> {
 /// program goes on, and its next growth that fits starts where its memory
 /// ended. Everything comes back at the reap.
 fn growth_refused() -> Result<(), String> {
-    let as_uid = AsUid::new(LIMIT);
-    let before = usage();
-    let child = start(&refused_grower(), 1)?.remove(0);
-    // Room for 16 pages past the load, not 48: set before the program
-    // first runs (the suite's task holds the CPU until it sleeps).
-    let loaded = usage();
-    quota::set_limit(UID, Resource::UserMemory, loaded + 16 * PAGE);
-    let status = reap_status(child.reaped(), "refused grower")?;
-    drop(as_uid);
-    task::reclaim_pending();
-    check!(status == 0, "the refused growth: status {status}");
-    check!(usage() == before, "the reap left a charge");
+    let module = refused_grower();
+    for round in 0..ROUNDS {
+        let as_uid = AsUid::new(LIMIT);
+        let before = usage();
+        let child = start(&module, 1)?.remove(0);
+        // Room for 16 pages past the load, not 48: set before the program
+        // first runs (the suite's task holds the CPU until it sleeps).
+        let loaded = usage();
+        quota::set_limit(UID, Resource::UserMemory, loaded + 16 * PAGE);
+        let status = reap_status(child.reaped(), "refused grower")?;
+        drop(as_uid);
+        task::reclaim_pending();
+        check!(
+            status == 0,
+            "round {round}: the refused growth: status {status}"
+        );
+        check!(usage() == before, "round {round}: the reap left a charge");
+    }
+    Ok(())
+}
+
+/// Pages the thread of [`thread_grower`] grows, one at a time.
+const THREAD_GROWS: i32 = 8;
+
+/// `_start` maps a 4 KiB copy (a page appended to its memory) and starts a
+/// thread, then waits for its [`FIN`] and parks for good; the thread grows
+/// the memory a page [`THREAD_GROWS`] times (ending the program with 50
+/// when one was refused), then sets [`FIN`].
+fn thread_grower() -> Vec<u8> {
+    let mut a = Asm::default();
+    create(&mut a, 4096, VA_AT, H1_AT, 31);
+    a.spawn(
+        |a| {
+            a.i32(0);
+        },
+        1,
+    );
+    a.wait_for(FIN, 0, |a| {
+        a.i32(1);
+    });
+    a.i32(WORD).i32(0).i64(-1).wait32(0).op(&[0x1a]);
+    a.i32(0).call(EXIT);
+    let mut thread = Asm::default();
+    thread.repeat(2, THREAD_GROWS, |a| {
+        a.i32(1).op(&[0x40, 0]).i32(-1).op(&[0x46]).exit_if(50);
+    });
+    thread.store_with(FIN, |a| {
+        a.i32(1);
+    });
+    thread.notify(FIN, 1);
+    module_sized(&a, &thread, INITIAL, DECLARED)
+}
+
+/// A thread's growth is charged as `_start`'s is, beside a copy `_start`
+/// holds: the copy's page and the thread's eight, each before the memory
+/// grows; all of it comes back at the reap, round after round.
+fn thread_grows() -> Result<(), String> {
+    let module = thread_grower();
+    for round in 0..ROUNDS {
+        let as_uid = AsUid::new(LIMIT);
+        let before = usage();
+        let children = start(&module, 1)?;
+        let loaded = usage();
+        let want = loaded + (1 + THREAD_GROWS as u64) * PAGE;
+        let grown = wait_for(4_000, || usage() == want);
+        check!(
+            grown,
+            "round {round}: charged {} past the load, not the copy's page and {THREAD_GROWS} grown",
+            usage() - loaded
+        );
+        drop(children);
+        drop(as_uid);
+        task::reclaim_pending();
+        check!(
+            usage() == before,
+            "round {round}: the reap left {} bytes charged",
+            usage().saturating_sub(before)
+        );
+    }
     Ok(())
 }

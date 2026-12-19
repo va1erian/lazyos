@@ -185,29 +185,42 @@ fn a_module_without_waits_is_left_alone() {
     assert!(route_all(&module, NOP).expect("parses").is_none());
 }
 
-#[test]
-fn a_module_that_only_grows_is_routed() {
+/// A module importing its memory whose one function grows it a page:
+/// `memory.grow` with memory index `memory`.
+fn grow_module(memory: u8) -> Vec<u8> {
     let mut module = b"\0asm\x01\0\0\0".to_vec();
     section(1, &[1, 0x60, 0, 0], &mut module);
+    let mut imports = vec![1];
+    name("env", &mut imports);
+    name("memory", &mut imports);
+    imports.extend([0x02, 0x03, 1, 2]);
+    section(2, &imports, &mut module);
     section(3, &[1, 0], &mut module);
     // No locals; `memory.grow` of a page, dropped; `end`.
-    section(10, &[1, 7, 0, 0x41, 1, 0x40, 0, 0x1a, 0x0b], &mut module);
-    let routed = route_all(&module, NOP)
+    section(
+        10,
+        &[1, 7, 0, 0x41, 1, 0x40, memory, 0x1a, 0x0b],
+        &mut module,
+    );
+    module
+}
+
+#[test]
+fn a_module_that_only_grows_is_routed() {
+    let routed = route_all(&grow_module(0), NOP)
         .expect("routes")
         .expect("has a grow");
     assert_eq!((routed.sites, routed.grows), (0, 1));
-    // The grow is a call of the fourth added import (no import before it),
-    // and the function's index moved past the four.
+    // The grow is a call of the fourth added import (the memory is no
+    // function import), the imports four more, the types seven more.
     let call = [0x41, 1, 0x10, 3, 0x1a, 0x0b];
     assert!(routed.bytes.windows(call.len()).any(|w| w == call));
+    let grow = [6, b'l', b'a', b'z', b'y', b'o', b's', 11];
+    assert!(routed.bytes.windows(grow.len()).any(|w| w == grow));
     // No grow is left behind: routing the routed module finds nothing.
     assert!(route_all(&routed.bytes, NOP).expect("parses").is_none());
     // A grow of another memory is refused.
-    let mut other = b"\0asm\x01\0\0\0".to_vec();
-    section(1, &[1, 0x60, 0, 0], &mut other);
-    section(3, &[1, 0], &mut other);
-    section(10, &[1, 7, 0, 0x41, 1, 0x40, 1, 0x1a, 0x0b], &mut other);
-    assert!(route_all(&other, NOP).is_err());
+    assert!(route_all(&grow_module(1), NOP).is_err());
 }
 
 #[test]

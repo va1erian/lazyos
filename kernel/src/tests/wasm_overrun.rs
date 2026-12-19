@@ -8,7 +8,8 @@
 //! copies back where they started. One of several threads (stage WA4b) is
 //! taken instead, its program left running: a thread that computes past
 //! the limit while its program holds a copy, its sibling given the CPU,
-//! the program ending well, in rounds with everything flat after them.
+//! the program ending well, in rounds with everything flat after them; a
+//! creator that spins before its new thread first ran is taken too.
 
 use alloc::format;
 use alloc::string::String;
@@ -26,6 +27,7 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_overrun_wasi_spinner_ended", wasi_spinner_ended),
     ("wasm_overrun_soak", soak),
     ("wasm_overrun_thread_taken", thread_taken),
+    ("wasm_overrun_creator_taken", creator_taken),
 ];
 
 /// The limit the cases run under: 30 periods (300 ms), so a case takes
@@ -192,6 +194,13 @@ fn threaded_spinner() -> alloc::vec::Vec<u8> {
 /// thread once, the deadline takes it from then on (as any thread), and
 /// no program is ended. How long it ran, in milliseconds.
 fn taken_once(bytes: &[u8]) -> Result<u64, String> {
+    run_taken(bytes, true)
+}
+
+/// [`taken_once`]; `paced` says whether the deadline must take the thread
+/// after its overrun too (a creator that calls at once once its thread
+/// ran need not be).
+fn run_taken(bytes: &[u8], paced: bool) -> Result<u64, String> {
     let (ended, overrun, takes) = (
         crate::arch::preempt_overruns(),
         crate::arch::preempt_overrun_takes(),
@@ -217,7 +226,7 @@ fn taken_once(bytes: &[u8]) -> Result<u64, String> {
         "{overrun} overruns took the spinning thread, not 1 (pinned again after a take?)"
     );
     check!(
-        takes > overrun,
+        !paced || takes > overrun,
         "the deadline never took the thread after its overrun ({takes} takes)"
     );
     // One limit, then the waits at the deadlines' pace: far below the
@@ -247,5 +256,59 @@ fn thread_taken() -> Result<(), String> {
         "slots, stacks, memory, buffers, mappings, copies: {start:?} became {end:?}"
     );
     crate::trace::test!("wasm_overrun_thread_taken:INFO:rounds={ROUNDS} first_ms={first}");
+    Ok(())
+}
+
+/// `_start` maps a copy, starts a thread and at once spins in its own code
+/// until [`WORD`] is 1, which only the thread sets: the thread has not run
+/// yet, so the overrun must count it as a sibling (its program word is
+/// set at the spawn), take `_start` and give the thread the CPU. Ended
+/// instead, the program ends killed.
+fn creator_spinner() -> alloc::vec::Vec<u8> {
+    let mut start = Asm::default();
+    create(&mut start, 4096, VA_AT, H1_AT, 31);
+    start.spawn(
+        |a| {
+            a.i32(0);
+        },
+        1,
+    );
+    // block, loop: out once WORD is 1, else around, with no call.
+    start.op(&[0x02, 0x40, 0x03, 0x40]);
+    start
+        .load(WORD)
+        .i32(1)
+        .op(&[0x46, 0x0d, 1, 0x0c, 0, 0x0b, 0x0b]);
+    start.wait_for(FIN, 0, |a| {
+        a.i32(1);
+    });
+    start.i32(0).call(EXIT);
+    let mut thread = Asm::default();
+    thread.store_with(WORD, |a| {
+        a.i32(1);
+    });
+    thread.store_with(FIN, |a| {
+        a.i32(1);
+    });
+    thread.notify(FIN, 1);
+    module(&start, &thread)
+}
+
+fn creator_taken() -> Result<(), String> {
+    parent();
+    let _limit = OverrunLimit::set(PERIODS);
+    let bytes = creator_spinner();
+    run_taken(&bytes, false)?;
+    task::reclaim_pending();
+    let start = counts();
+    for round in 0..ROUNDS {
+        run_taken(&bytes, false).map_err(|error| format!("round {round}: {error}"))?;
+    }
+    task::reclaim_pending();
+    let end = counts();
+    check!(
+        end == start,
+        "slots, stacks, memory, buffers, mappings, copies: {start:?} became {end:?}"
+    );
     Ok(())
 }
