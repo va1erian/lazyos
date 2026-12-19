@@ -8,14 +8,16 @@
 //! Then `threadcheck` (stage WA4b), threads in a `std` program, started
 //! the same way with no preopen: `INIT:WASI:THREADS:PASS pid=<n>`.
 //!
-//! On the page's volume (stage WA4b2) the first app follows: the xui app
-//! at `fhs::bin::XAPP`, a WASI program built from `xui-app`, started as
-//! `user` with `--client` (a compositor client, as a desktop session
-//! starts an app) and no preopen, since its package's manifest declares
-//! no files (`INIT:WASI:APP:PASS pid=<n>`). Its window waits for `xuid` in
-//! the kernel (the registry's `WaitFor`), so the order of the two starts
-//! does not matter. The services volume carries no app: the spawn's
-//! `ENOENT` is told as `INIT:WASI:APP:NONE`, not as a failure.
+//! On the page's volume the apps are packages (stage WA4c): `pkgd`
+//! installs the core packages the volume ships (`arch = "wasm32"`), and
+//! once its pass is over this starts the launcher, `messengerctl
+//! launch-core`, as `user` (`INIT:WASI:LAUNCHER:PASS pid=<n>`). It asks
+//! this supervisor's `Launch` for every core app, the call the start menu
+//! makes, so each is started through the launch path with its package's
+//! label and preopens (`launch.rs`, `preopens.rs`). The services volume
+//! has no `pkgd`, so its pass never ends and no launcher starts.
+
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use user::sys::{self, Cred, Personality, SpawnCred};
 use user::trace;
@@ -59,29 +61,31 @@ pub(super) fn selftest_wasi() {
             "WASI:THREADS:FAIL errno={errno} threadcheck was refused"
         ),
     }
-    start_app(cred);
 }
 
-/// Start the page volume's xui app as `user`, if the volume carries one.
-fn start_app(cred: Cred) {
-    let started = sys::spawnv_preopens(
-        fhs::bin::XAPP,
-        &[fhs::bin::name(fhs::bin::XAPP), "--client"],
+/// Whether the launcher was started (once per boot).
+static LAUNCHER: AtomicBool = AtomicBool::new(false);
+
+/// Start the launcher as `user` once `pkgd` provisioned the core packages.
+/// Called on every pass of the supervision loop; `pkgd`'s `done`
+/// announcement wakes it.
+pub(super) fn step_launcher() {
+    if !super::provisioning::done() || LAUNCHER.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let cred = Cred::new(USER_UID, USER_GID, 0, 0, 0);
+    let started = sys::spawnv(
+        fhs::bin::MESSENGERCTL,
+        &[fhs::bin::name(fhs::bin::MESSENGERCTL), "launch-core"],
         &[],
-        Personality::Linux,
+        Personality::Native,
         SpawnCred::As(cred),
-        None,
-        &[],
     );
     match started {
-        Ok(pid) => trace::line!(trace::Channel::Init, "WASI:APP:PASS pid={pid}"),
-        Err(errno) if errno == -lazyos_sys::errno::ENOENT => trace::line!(
-            trace::Channel::Init,
-            "WASI:APP:NONE this volume carries no app"
-        ),
+        Ok(pid) => trace::line!(trace::Channel::Init, "WASI:LAUNCHER:PASS pid={pid}"),
         Err(errno) => trace::line!(
             trace::Channel::Init,
-            "WASI:APP:FAIL errno={errno} the app was refused"
+            "WASI:LAUNCHER:FAIL errno={errno} the launcher was refused"
         ),
     }
 }
