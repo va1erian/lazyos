@@ -29,10 +29,10 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,8 +83,8 @@ def cargo(env: dict[str, str], manifest: Path, target_dir: Path, target: str,
 
 def xui_bins() -> list[str]:
     """Every `[[bin]]` of `xui-app`'s manifest but those left out."""
-    text = MANIFEST.read_text(encoding="utf-8")
-    found = re.findall(r'^\[\[bin\]\]\s*\nname = "([^"]+)"', text, flags=re.M)
+    with MANIFEST.open("rb") as manifest:
+        found = [entry["name"] for entry in tomllib.load(manifest).get("bin", [])]
     return [name for name in found if name not in LEFT_OUT]
 
 

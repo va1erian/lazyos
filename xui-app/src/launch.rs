@@ -168,7 +168,8 @@ impl Setup {
 #[cfg(target_arch = "wasm32")]
 fn wasm_memory(channel: Channel) {
     let pages = core::arch::wasm32::memory_size(0);
-    trace::line!(channel, "WASM:MEM pages={pages} bytes={}", pages * 65536);
+    let bytes = pages as u64 * 65536;
+    trace::line!(channel, "WASM:MEM pages={pages} bytes={bytes}");
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -2533,7 +2533,9 @@ what the code does.
   (`INIT:WASI:APP:PASS`; the services volume has none:
   `INIT:WASI:APP:NONE`). Its window waits for `xuid` in the kernel
   (`WaitFor`), so the order of the starts does not matter. It runs
-  unlabelled (packages and their labels are WA4c). The browser harness
+  unlabelled, so its Messenger reach is that of an unconfined `user`
+  program, wider than its package's label (packages and their labels are
+  WA4c). The browser harness
   waits for `CALC:UP:PASS`, clicks `7 + 2 =` on its keypad, and the judge
   requires `CALC:RESULT:9`, the canvas equal to the framebuffer, and the
   display changed (`app.png`). An xui app on `wasm32` reports its memory
@@ -2546,7 +2548,7 @@ LTO, stripped):
 |---|---|
 | `xui-calc.wasm`, routed by the loader | 2,704,898 to 2,603,516 bytes (44 sites, 3 helpers) |
 | The rewrite of it, on the host in release | about 13 ms |
-| Its start, from `init`'s spawn line to its first frame (Chrome, Firefox) | 192 ms, 425 ms |
+| Its start, from `init`'s spawn line to its `UP` line, as the driver saw both (Chrome, Firefox) | 219 ms, 383 ms |
 | Its memory at its first frame (surfaces included) | 63 pages (3.9 MiB) |
 | The other apps | 0.06 MB (`xui-m0`) to 7.2 MB (`xui-pdf`); most 2.5 to 3.3 MB; `lrplay` 6.2 MB, the IDE 7.7 MB |
 | The release build of all 39 | 3 min 46 s (`xui-app`) and 1 min 40 s (LazyRAD), `CARGO_BUILD_JOBS=6` |
@@ -2561,10 +2563,13 @@ Left:
    player and its stderr tap, the Playground's `rhai`, the explorer's
    opener) needs `spawnv` behind its seam; the Terminal (`xui-term`, a pty
    and job control) stays out.
-3. A WASI program cannot set a mode: an archive's modes are not restored
-   and `printd` cannot tighten a spool directory it did not create; the
-   explorer takes every drop as a copy (a volume's `dev` is behind the
-   unstable `wasi_ext`).
+3. A WASI program cannot set a mode (std answers `Unsupported`):
+   `atomicfile` takes that as done, so a file it replaces becomes 0600; an
+   archive's modes are not restored and `printd` cannot tighten a spool
+   directory it did not create. The explorer's copies and moves still fail
+   on WASI (they set the copy's permissions and `canonicalize`, which WASI's
+   std lacks) and every drop is taken as a copy (a volume's `dev` is
+   behind the unstable `wasi_ext`): Files is WA4c's to fix.
 4. Settings' version needs `/proc` preopened (item 1); its source
    revision is `uname`'s alone and shows nothing in a WASI build.
 5. Mail (`tokio` sockets, SQLite's C) and webd stay out, as decided in

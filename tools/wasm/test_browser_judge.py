@@ -144,8 +144,10 @@ class ReportTest(unittest.TestCase):
 
     def test_the_summary_reads_the_app_start_and_memory(self):
         run = report()
-        run["steps"] = [{"step": {"wait_for": "CALC:UP:PASS"}, "ms": 812}]
+        run["marks"] = {"INIT:WASI:APP:PASS": 1200, "CALC:UP:PASS": 2012}
         self.assertEqual(summary(run)["app_spawn_to_up_ms"], 812)
+        run["marks"] = {"CALC:UP:PASS": 2012}
+        self.assertEqual(summary(run)["app_spawn_to_up_ms"], "n/a")
         self.assertEqual(summary(report())["app_spawn_to_up_ms"], "n/a")
         line = "[  3.1] CALC:WASM:MEM pages=160 bytes=10485760"
         self.assertEqual(app_memory(f"x\n{line}\n"), "10.0 MiB (160 pages)")

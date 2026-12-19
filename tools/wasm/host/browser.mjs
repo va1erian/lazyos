@@ -143,8 +143,16 @@ function launch(options) {
 async function drive(page, url) {
   const lines = [];
   const waiters = [];
+  // When each line a step waits for was first seen (ms since the watch
+  // began), so a judge can time one line against another.
+  const opened = Date.now();
+  const marks = {};
+  const awaited = steps.map((step) => step.wait_for).filter((text) => text !== undefined);
   const onLine = (text) => {
     for (const line of text.split("\n")) {
+      for (const wanted of awaited) {
+        if (marks[wanted] === undefined && line.includes(wanted)) marks[wanted] = Date.now() - opened;
+      }
       lines.push(line);
       appendFileSync(logPath, line + "\n");
       for (const waiter of waiters) waiter(line);
@@ -172,7 +180,7 @@ async function drive(page, url) {
       });
     });
 
-  const report = { browser: page.version, steps: [], shots: [], compares: [] };
+  const report = { browser: page.version, steps: [], shots: [], compares: [], marks };
   // Whether the page has what it needs: shared memory (COOP/COEP) and
   // `Atomics.waitAsync`. The page refuses to run without them; this says
   // which, in the log, for every browser.

@@ -41,7 +41,8 @@ CALC_DISPLAY = (160, 180, 392, 260)
 CALC_CHANGE = 0.005
 SCRIPT = [
     {"wait_for": "XDEMO:UP:PASS", "seconds": 240},
-    # The app's start: from init's spawn to its first frame (the step's time).
+    # The app's start: the driver marks when init's spawn line and the
+    # app's first frame were seen (`summary`).
     {"wait_for": "INIT:WASI:APP:PASS", "seconds": 240},
     {"wait_for": "CALC:UP:PASS", "seconds": 240},
     {"wait_for": "XUID:POINTER:INPUTD", "seconds": 120},
@@ -216,11 +217,11 @@ def summary(report: dict) -> dict:
         ordered = sorted(samples)
         return f"median {ordered[len(ordered) // 2]:.2f} max {ordered[-1]:.2f} (n={len(ordered)})"
 
-    started = [entry.get("ms") for entry in report.get("steps", [])
-               if entry.get("step", {}).get("wait_for") == "CALC:UP:PASS"]
+    marks = report.get("marks") or {}
+    spawned, up = marks.get("INIT:WASI:APP:PASS"), marks.get("CALC:UP:PASS")
     return {
         "browser": report.get("browser", "unknown"),
-        "app_spawn_to_up_ms": started[0] if started else "n/a",
+        "app_spawn_to_up_ms": up - spawned if spawned is not None and up is not None else "n/a",
         "frames": screen.get("frames", 0),
         "rows": screen.get("rows", 0),
         "draw_ms": spread(screen.get("drawMs", [])),

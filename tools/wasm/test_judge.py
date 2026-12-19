@@ -105,11 +105,15 @@ class JudgeTest(unittest.TestCase):
             "INIT:WASI:SPAWN:FAIL errno=-2 stdcheck was refused",
             "WASI:THREADCHECK:FAIL:mutex total 7999",
             "INIT:WASI:THREADS:FAIL errno=-11 threadcheck was refused",
+            "INIT:WASI:APP:FAIL errno=-13 the app was refused",
             "PROC:WASI:FAIL:task=9 preopen not opened errno=44 path=/tmp",
             "wasm: the program did not compile: CompileError",
         ):
             problems = judge(boot(line))[1]
             self.assertTrue(any("stopped" in p for p in problems), (line, problems))
+
+    def test_a_volume_without_the_app_passes(self):
+        self.assertEqual(judge(boot("INIT:WASI:APP:NONE this volume carries no app"))[1], [])
 
     def test_the_run_must_end_by_seeing_everything(self):
         self.assertTrue(judge(boot(end=None))[1])

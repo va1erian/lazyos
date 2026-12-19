@@ -74,8 +74,10 @@ pub fn write(out: &Path, programs: &Path, profile: Profile) -> Result<Written, S
     for &(name, path) in PROGRAMS.iter().chain(display) {
         let module = programs.join(format!("{name}.wasm"));
         if !module.is_file() {
+            // The page's app is built only on request (`--apps`).
+            let flag = if name == "xapp" { " --apps" } else { "" };
             return Err(format!(
-                "{} is missing (run tools/wasm/programs.py)",
+                "{} is missing (run tools/wasm/programs.py{flag})",
                 module.display()
             ));
         }
