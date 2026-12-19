@@ -13,6 +13,7 @@ import { epochNs, errorText } from "../host/port.mjs";
 import { PAGES, runKernel } from "../host/workers.mjs";
 import { ok } from "./fetched.mjs";
 import { Input } from "./input.mjs";
+import { Perf } from "./perf.mjs";
 import { keep, Screen } from "./screen.mjs";
 
 const query = new URLSearchParams(location.search);
@@ -28,7 +29,11 @@ const lazyos = {
   inputToPixelMs: [],
   /** Resolves once the screen shows everything the kernel drew. */
   settled: () => (lazyos.screen ? lazyos.screen.settled() : Promise.resolve()),
+  // The Workers alive and idle now, the most at once, the threads started.
+  workers: () => null,
 };
+// A window of the page's samples a harness measures over (WA5).
+lazyos.perf = new Perf(lazyos);
 window.lazyos = lazyos;
 
 /** Lines the page keeps, in `lazyos.lines` and on screen. */
@@ -59,11 +64,13 @@ function onNews(memory, news) {
   if (news.kind === "screen") {
     lazyos.screen = new Screen(canvas, memory, news);
     let measured = 0;
-    lazyos.screen.onDrawn = (ended) => {
+    lazyos.screen.onDrawn = (ended, cost, wake) => {
+      lazyos.perf.drawn(ended, cost, wake);
       const sent = lazyos.input ? lazyos.input.stats.lastSentMs : 0;
       if (sent > measured) {
         measured = sent;
         keep(lazyos.inputToPixelMs, ended - sent);
+        lazyos.perf.answered(ended - sent);
       }
     };
   } else if (news.kind === "input") {
@@ -88,6 +95,7 @@ async function main() {
     stallSeconds: null,
     onLine,
     onNews: (news) => onNews(memory, news),
+    onCounts: (counts) => (lazyos.workers = counts),
   });
   lazyos.outcome = ran.outcome;
   onLine(`WASM:PAGE:END:${ran.outcome.op}:${String(ran.outcome.error || ran.outcome.code || "")}`);
