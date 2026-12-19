@@ -136,8 +136,9 @@ impl<'a> Node<'a> {
     }
 
     /// The device is usable: no `status`, or one that says `okay` (or the
-    /// older `ok`). A `status` that is present but not one of those, or not
-    /// a string at all, means disabled, as in Linux.
+    /// older `ok`). A `status` that is present but not exactly one of those
+    /// (one terminated string) means disabled. Linux compares only up to the
+    /// first NUL; this is stricter, never looser.
     pub fn is_enabled(&self) -> bool {
         match self.prop("status") {
             None => true,

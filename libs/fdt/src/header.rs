@@ -127,7 +127,7 @@ impl Header {
         let reservations_end = [self.struct_offset, self.strings_offset]
             .into_iter()
             .map(|offset| offset as usize)
-            .filter(|&offset| offset >= reservations_start)
+            .filter(|&offset| offset > reservations_start)
             .min()
             .unwrap_or(blob.len());
         let reservations = &blob[reservations_start..reservations_end];

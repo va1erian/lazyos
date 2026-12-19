@@ -90,7 +90,8 @@ impl<'a> Fdt<'a> {
     /// The RAM the enabled `memory` nodes under the root describe (those
     /// whose `device_type` is `memory`), with the root's cells, as Linux
     /// reads them. Empty ranges and ranges that wrap past the address space
-    /// are left out.
+    /// are left out (here and in the reservations: so is one that ends
+    /// exactly at 2^64, which no real board has).
     pub fn memory(&self) -> impl Iterator<Item = MemoryRegion> + 'a {
         self.root()
             .children()
@@ -119,11 +120,25 @@ impl<'a> Fdt<'a> {
             .filter(|region| region.base.checked_add(region.size).is_some())
     }
 
-    /// The `reg` ranges of `/reserved-memory`'s children.
+    /// The `reg` ranges of `/reserved-memory`'s enabled children.
     pub fn reserved_nodes(&self) -> impl Iterator<Item = MemoryRegion> + 'a {
+        self.reserved(false)
+    }
+
+    /// The ranges of `/reserved-memory`'s enabled children marked `no-map`:
+    /// memory the kernel must not map at all, not even cacheable (secure
+    /// firmware's on real boards; an access can raise an SError).
+    pub fn no_map(&self) -> impl Iterator<Item = MemoryRegion> + 'a {
+        self.reserved(true)
+    }
+
+    fn reserved(&self, no_map_only: bool) -> impl Iterator<Item = MemoryRegion> + 'a {
         self.find_path("/reserved-memory")
             .into_iter()
             .flat_map(|parent| parent.children())
+            .filter(move |node| {
+                node.is_enabled() && (!no_map_only || node.prop("no-map").is_some())
+            })
             .filter_map(|node| node.reg())
             .flatten()
             .filter(|&(base, size)| size != 0 && base.checked_add(size).is_some())

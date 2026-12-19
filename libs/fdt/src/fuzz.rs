@@ -70,7 +70,7 @@ pub fn exercise(fdt: &Fdt<'_>, blob_len: usize) {
         assert!(region.size != 0 && region.base.checked_add(region.size).is_some());
     }
     assert!(fdt.reserved_map().count() <= blob_len / 16);
-    let _ = fdt.reserved_nodes().count();
+    let _ = (fdt.reserved_nodes().count(), fdt.no_map().count());
     let _ = (fdt.stdout(), fdt.find_path("/chosen"), fdt.alias("serial0"));
     let _ = fdt.first_compatible(&["arm,pl011", "snps,dw-apb-uart"]);
 }

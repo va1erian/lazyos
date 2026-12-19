@@ -220,7 +220,7 @@ jobs:
           FUZZ_CASES: "5000"
       - name: Clippy (gpt, tests and fuzz entry point)
         run: cargo clippy -p gpt --all-targets --features fuzz -- -D warnings -D clippy::undocumented_unsafe_blocks
-      - name: Device tree reader (QEMU virt and RK3399 trees, hostile blobs, seeded fuzz; docs/aarch64-port-plan.md AA1)
+      - name: Device tree reader (QEMU virt tree, hand-built RK3399 tree, hostile blobs, seeded fuzz; docs/aarch64-port-plan.md AA1)
         run: cargo test -p fdt
         env:
           FUZZ_CASES: "20000"

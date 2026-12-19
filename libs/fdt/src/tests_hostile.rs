@@ -267,7 +267,7 @@ fn disabled_or_malformed_status_hides_memory_and_devices() {
         (b"ok\0", 2),
         (b"disabled\0", 1),
         (b"fail\0", 1),
-        // Not a single terminated string: disabled, as Linux reads it.
+        // Not exactly one terminated string: disabled (stricter than Linux).
         (b"okay", 1),
         (b"", 1),
         (b"okay\0okay\0", 1),
@@ -304,4 +304,83 @@ fn a_runtime_needle_needs_no_blob_lifetime() {
     let needle = std::string::String::from("arm,gic-v3");
     assert_eq!(fdt.compatible(&needle).count(), 1);
     assert!(fdt.first_compatible(&[needle.as_str()]).is_some());
+}
+
+#[test]
+fn the_reservation_map_ends_at_the_block_after_it() {
+    // A map of one entry at 40, its terminator (56..72) overwritten; the
+    // structure block at 72 holds 32 zero bytes, so a 16-byte zero chunk
+    // lies on the map's alignment past its end. Reading into the
+    // structure block would take it for the terminator.
+    let mut blob = Builder::new()
+        .reserve(0x1000, 0x1000)
+        .begin("")
+        .prop("zeros", &[0u8; 32])
+        .end()
+        .finish();
+    let word = |blob: &[u8], index: usize| {
+        u32::from_be_bytes(blob[index * 4..index * 4 + 4].try_into().unwrap()) as usize
+    };
+    assert_eq!((word(&blob, 4), word(&blob, 2)), (40, 72));
+    blob[56..72].fill(0xaa);
+    assert_eq!(Fdt::new(&blob).err(), Some(Error::BadReservations));
+}
+
+#[test]
+fn a_map_after_both_blocks_is_read() {
+    // Struct and (empty) strings first, then the map at the blob's end:
+    // an empty block at the map's own offset does not end it.
+    let mut blob = Builder::new().begin("").end().finish();
+    let at = blob.len().next_multiple_of(8);
+    blob.resize(at, 0);
+    for word in [0x8000u64, 0x100, 0, 0] {
+        blob.extend_from_slice(&word.to_be_bytes());
+    }
+    let total = blob.len() as u32;
+    set_word(&mut blob, 1, total);
+    set_word(&mut blob, 4, at as u32);
+    let fdt = Fdt::new(&blob).unwrap();
+    let map: std::vec::Vec<_> = fdt.reserved_map().collect();
+    assert_eq!(
+        map,
+        [crate::MemoryRegion {
+            base: 0x8000,
+            size: 0x100
+        }]
+    );
+}
+
+#[test]
+fn reserved_memory_no_map_and_disabled_children() {
+    let blob = Builder::new()
+        .begin("")
+        .cells("#address-cells", &[2])
+        .cells("#size-cells", &[2])
+        .begin("reserved-memory")
+        .cells("#address-cells", &[2])
+        .cells("#size-cells", &[2])
+        .begin("tfa@40000")
+        .cells("reg", &[0, 0x4_0000, 0, 0x2_0000])
+        .prop("no-map", &[])
+        .end()
+        .begin("ramoops@110000")
+        .cells("reg", &[0, 0x11_0000, 0, 0xf_0000])
+        .end()
+        .begin("old@800000")
+        .cells("reg", &[0, 0x80_0000, 0, 0x1000])
+        .prop("no-map", &[])
+        .strs("status", &["disabled"])
+        .end()
+        .end()
+        .end()
+        .finish();
+    let fdt = Fdt::new(&blob).unwrap();
+    let region = |base, size| crate::MemoryRegion { base, size };
+    let no_map: std::vec::Vec<_> = fdt.no_map().collect();
+    assert_eq!(no_map, [region(0x4_0000, 0x2_0000)]);
+    let all: std::vec::Vec<_> = fdt.reserved_nodes().collect();
+    assert_eq!(
+        all,
+        [region(0x4_0000, 0x2_0000), region(0x11_0000, 0xf_0000)]
+    );
 }
