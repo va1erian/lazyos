@@ -2749,9 +2749,11 @@ user").
   line, any `SHELL:...:FAIL`, and a core app ending after its `UP`
   (LazyShell's `SHELL:FAILURE app=os.lazy...`). Five shots, each compared
   with the framebuffer and passed through `pngstats.py`: the login screen,
-  the wrong password typed, the refusal (the login window changed from the
-  shot before), the desktop (the login window and
-  the taskbar band each at least half changed) and the five apps (no one
+  the wrong password typed, the refusal (at least 1% of the band under
+  the Log in button, where the message is drawn, changed from the shot
+  before: the cleared field and the pointer on the button change the
+  window whatever the answer; the message changes about 4%), the desktop
+  (the login window and the taskbar band each at least half changed) and the five apps (no one
   colour over 60%).
 
 Measured (debug-profile kernel; apps release, `opt-level = "z"`, fat LTO,
@@ -2760,9 +2762,9 @@ from the start of the click):
 
 | What | Chrome 159 | Firefox 163 |
 |---|---|---|
-| Page opened to `GREETER:UP:PASS` (the login screen drawn) | 1,103 to 1,231 ms | 1,200 to 1,552 ms |
+| Page opened to `GREETER:UP:PASS` (the login screen drawn) | 1,005 to 1,231 ms | 1,200 to 1,552 ms |
 | Log in clicked to the login accepted (`GREETER:LOGIN:PASS`) | 43 to 51 ms | 51 to 69 ms |
-| Log in clicked to `SHELL:UP:PASS` (the desktop drawn) | 166 to 178 ms | 169 to 173 ms |
+| Log in clicked to `SHELL:UP:PASS` (the desktop drawn) | 142 to 178 ms | 169 to 173 ms |
 | Menu row clicked to the app's `UP`: Calculator, Docs, Paint, Picture Viewer, Settings | 118 to 124, 175 to 193, 210 to 221, 399 to 411, 356 to 401 ms | 115 to 144, 164 to 183, 193 to 222, 394 to 416, 361 to 406 ms |
 
 | Program | Module (routed by the loader) | Memory at first frame |

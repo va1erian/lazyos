@@ -129,6 +129,12 @@ WIDTH, HEIGHT = 1024, 768
 TASKBAR = (0, HEIGHT - 28, WIDTH, HEIGHT)
 # What a shot's region must change by to count as drawn anew.
 CHANGED_MIN = 0.5
+# The band of the login window the refusal's message is drawn in, from the
+# window's centre (rows 62 to 73 below it in Chrome and Firefox): under the
+# Log in button, so neither the pointer on the button nor the cleared
+# password field reaches it. The message changes a few percent of it.
+MESSAGE_ROWS = (45, 85)
+MESSAGE_MIN = 0.01
 
 # The boot judge's stops (a panic, a program that trapped or did not
 # start, a refused map), and the page's and the driver's own: a run that
@@ -326,6 +332,15 @@ def most_common_share(image: tuple) -> float:
     return max(counts.values()) / (width * height)
 
 
+def message_band(window: tuple) -> tuple:
+    """The rows of the login window (x0, y0, x1, y1) that hold the
+    refusal's message, clipped to the window."""
+    x0, y0, x1, y1 = window
+    centre = (y0 + y1) // 2
+    top, bottom = MESSAGE_ROWS
+    return x0, max(y0, centre + top), x1, min(y1, centre + bottom)
+
+
 def judge_pixels(login: tuple, typed: tuple, refused: tuple, desktop: tuple, apps: tuple,
                  window: tuple | None) -> list[str]:
     """Problems in the five screenshots (decoded): a size that is not the
@@ -339,10 +354,13 @@ def judge_pixels(login: tuple, typed: tuple, refused: tuple, desktop: tuple, app
     if window is None:
         return [f"no UI:RECT for the window {LOGIN!r}"]
     problems = []
-    # The password cleared and the refusal's message: a few rows of the
-    # window, nothing else in it changes.
-    if changed(typed, refused, window) == 0:
-        problems.append("the login window did not change with the refusal")
+    # Only the message's band: the password field clears and the pointer
+    # moves to the button between the two shots whatever the answer.
+    band = message_band(window)
+    share = changed(typed, refused, band)
+    if share < MESSAGE_MIN:
+        problems.append(f"the refusal changed {share:.1%} of the login window's message band,"
+                        f" under {MESSAGE_MIN:.0%}")
     for what, box in (("the login window", window), ("the taskbar", TASKBAR)):
         share = changed(login, desktop, box)
         if share < CHANGED_MIN:

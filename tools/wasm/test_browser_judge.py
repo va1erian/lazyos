@@ -221,8 +221,9 @@ DRAWN = (220, 220, 220)
 APPS_BOX = (0, HEIGHT // 2, WIDTH, HEIGHT)
 # The refusal's message, a strip of the login window.
 MESSAGE = (60, 240, 300, 260)
-# The name and password fields.
+# The name and password fields, and the Log in button with the pointer.
 FIELDS = (160, 120, 400, 180)
+BUTTON = (160, 190, 260, 225)
 
 
 class PixelTest(unittest.TestCase):
@@ -241,6 +242,13 @@ class PixelTest(unittest.TestCase):
 
     def test_a_refusal_that_drew_nothing_fails(self):
         problems = judge_pixels(*self.shots(refused=PANEL), WINDOW)
+        self.assertTrue(any("refusal" in p for p in problems), problems)
+
+    def test_a_cleared_field_and_a_moved_pointer_are_no_refusal(self):
+        login, typed, _, desktop, shown = self.shots()
+        # The field cleared and the pointer over the button, no message.
+        moved = image(BACK, ((WINDOW, PANEL), (FIELDS, PANEL), (BUTTON, DRAWN)))
+        problems = judge_pixels(login, typed, moved, desktop, shown, WINDOW)
         self.assertTrue(any("refusal" in p for p in problems), problems)
 
     def test_a_login_window_left_on_the_desktop_fails(self):
