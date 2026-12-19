@@ -89,12 +89,15 @@ class LogTest(unittest.TestCase):
             "GREETER:BUILD:FAIL no font",
             "SHELL:LAUNCH:FAIL app=os.lazy.calc err=2",
             "SHELL:UP:FAIL screen=0x0",
+            "SHELL:FAILURE app=os.lazy.paint status=1",
+            "SHELL:FAILURE app=os.lazy.calc status=- signal=11",
         ]:
             with self.subTest(line=line):
                 self.assertTrue(any("fatal" in p for p in judge_log(log(line))))
 
     def test_the_shells_ordinary_lines_are_not_fatal(self):
-        self.assertEqual(judge_log(log("SHELL:FAILURES:SUBSCRIBED", "GREETER:LOGIN:FAIL user=x")), [])
+        self.assertEqual(judge_log(log("SHELL:FAILURES:SUBSCRIBED", "GREETER:LOGIN:FAIL user=x",
+                                       "SHELL:FAILURE app=timed status=1")), [])
 
     def test_a_canvas_apart_from_the_framebuffer_fails(self):
         text = log().replace("COMPARE:refused:differ=0", "COMPARE:refused:differ=17")
@@ -218,15 +221,20 @@ DRAWN = (220, 220, 220)
 APPS_BOX = (0, HEIGHT // 2, WIDTH, HEIGHT)
 # The refusal's message, a strip of the login window.
 MESSAGE = (60, 240, 300, 260)
+# The name and password fields.
+FIELDS = (160, 120, 400, 180)
 
 
 class PixelTest(unittest.TestCase):
     def shots(self, refused=DRAWN, desktop_window=BACK, taskbar=PANEL, apps=DRAWN):
         login = image(BACK, ((WINDOW, PANEL),))
-        refusal = image(BACK, ((WINDOW, PANEL), (MESSAGE, refused)))
+        # The name and the password typed: the fields changed, as in the
+        # refusal's shot, so only the message tells the two apart.
+        typed = image(BACK, ((WINDOW, PANEL), (FIELDS, DRAWN)))
+        refusal = image(BACK, ((WINDOW, PANEL), (FIELDS, DRAWN), (MESSAGE, refused)))
         desktop = image(BACK, ((WINDOW, desktop_window), (TASKBAR, taskbar)))
         shown = image(BACK, ((APPS_BOX, apps), (TASKBAR, taskbar)))
-        return login, refusal, desktop, shown
+        return login, typed, refusal, desktop, shown
 
     def test_a_login_that_gave_way_to_the_desktop_passes(self):
         self.assertEqual(judge_pixels(*self.shots(), WINDOW), [])
@@ -252,7 +260,7 @@ class PixelTest(unittest.TestCase):
 
     def test_a_screenshot_of_another_size_fails(self):
         small = image((0, 0, 0), size=(800, 800))
-        self.assertTrue(judge_pixels(small, small, small, small, WINDOW))
+        self.assertTrue(judge_pixels(small, small, small, small, small, WINDOW))
 
 
 if __name__ == "__main__":

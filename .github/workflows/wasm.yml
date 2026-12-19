@@ -11,10 +11,12 @@ name: wasm
 # exports. `tools/wasm/boot.py` (stage WA2b) boots the services kernel from
 # a memory disk and fails unless `init` announces `messengerd`, `keyd`,
 # `confd`, `accountsd` and `logd` ready (`tools/wasm/judge.py`).
-# `tools/wasm/browser.py` (stage WA3a) boots the compositor's kernel in the
-# runner's headless Chrome, a page with the framebuffer on a canvas, moves,
-# clicks and types into a demo window, and fails unless the input reached
-# `inputd`, the canvas equals the framebuffer and the screenshots show it
+# `tools/wasm/browser.py` (stages WA3a, WA3b) boots the desktop's kernel in
+# the runner's headless Chrome, a page with the framebuffer on a canvas,
+# logs in at the login screen (a wrong password, then the right one) and
+# launches the core apps from LazyShell's Start menu, and fails unless the
+# input reached `inputd`, the session and every app came up, the canvas
+# equals the framebuffer and the screenshots show it
 # (`tools/wasm/browser_judge.py`, `tools/screenshot/pngstats.py`). The
 # runner's kernel refuses Chrome's sandbox (no unprivileged user
 # namespaces), hence `--no-sandbox`: the page is our own, served from the
@@ -30,6 +32,8 @@ on:
       - "kernel/**"
       - "libs/**"
       - "user/**"
+      - "xui-app/**"
+      - "lazyrad-os/**"
       - "tools/lazyos_target.py"
       - "tools/wasm/**"
       - "tools/test/protocol.py"
@@ -46,6 +50,8 @@ on:
       - "kernel/**"
       - "libs/**"
       - "user/**"
+      - "xui-app/**"
+      - "lazyrad-os/**"
       - "tools/lazyos_target.py"
       - "tools/wasm/**"
       - "tools/test/protocol.py"
@@ -101,6 +107,7 @@ jobs:
       - run: node --test tools/wasm/host/program.test.mjs
       - run: node --test tools/wasm/host/enter.test.mjs
       - run: node --test tools/wasm/host/keys.test.mjs
+      - run: node --test tools/wasm/host/pointer.test.mjs
       - run: node --test tools/wasm/host/workers.test.mjs
       - run: node --test tools/wasm/web/page.test.mjs
       - run: node --test tools/wasm/web/ring.test.mjs

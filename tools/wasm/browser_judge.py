@@ -101,6 +101,8 @@ SCRIPT = [
     *typed(USER),
     {"click_at": at(PASSWORD_FIELD)},
     *typed(WRONG),
+    {"compare": "typed"},
+    {"shot": "typed.png"},
     {"click_at": at(LOGIN_BUTTON), "until": "GREETER:LOGIN:FAIL", "seconds": 120},
     {"wait": 1000},
     {"compare": "refused"},
@@ -119,8 +121,8 @@ SCRIPT = [
     {"compare": "apps"},
     {"shot": "apps.png"},
 ]
-SHOTS = ("login.png", "refused.png", "desktop.png", "apps.png")
-COMPARES = ("login", "refused", "desktop", "apps")
+SHOTS = ("login.png", "typed.png", "refused.png", "desktop.png", "apps.png")
+COMPARES = ("login", "typed", "refused", "desktop", "apps")
 
 WIDTH, HEIGHT = 1024, 768
 # LazyShell's taskbar: the bottom rows of the screen.
@@ -153,6 +155,9 @@ RE_FATAL = [
     re.compile(r"LOGIN:AUTOLOGIN"),
     re.compile(r"GREETER:(BUILD|SETUP)"),
     re.compile(r"SHELL:(?:[A-Z]+:)*FAIL\b"),
+    # A core app that ended after its `UP` (LazyShell's failure notice;
+    # the system services the page does not ship are not packages).
+    re.compile(r"SHELL:FAILURE app=os\.lazy\."),
 ]
 RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
 RE_MEMORY = re.compile(r"\b([A-Z]+):WASM:MEM pages=(\d+) bytes=(\d+)")
@@ -321,20 +326,22 @@ def most_common_share(image: tuple) -> float:
     return max(counts.values()) / (width * height)
 
 
-def judge_pixels(login: tuple, refused: tuple, desktop: tuple, apps: tuple,
+def judge_pixels(login: tuple, typed: tuple, refused: tuple, desktop: tuple, apps: tuple,
                  window: tuple | None) -> list[str]:
-    """Problems in the four screenshots (decoded): a size that is not the
+    """Problems in the five screenshots (decoded): a size that is not the
     screen's, a login window (`window`, x0, y0, x1, y1) that did not show
-    the refusal or give way to the desktop, a desktop with no taskbar, or
-    apps that left the screen mostly desktop."""
-    for image in (login, refused, desktop, apps):
+    the refusal (against the shot just before Log in was clicked) or give
+    way to the desktop, a desktop with no taskbar, or apps that left the
+    screen mostly desktop."""
+    for image in (login, typed, refused, desktop, apps):
         if image[:2] != (WIDTH, HEIGHT):
             return [f"a screenshot is {image[0]}x{image[1]}, not {WIDTH}x{HEIGHT}"]
     if window is None:
         return [f"no UI:RECT for the window {LOGIN!r}"]
     problems = []
-    # The typed name and the refusal's message: a few rows of the window.
-    if changed(login, refused, window) == 0:
+    # The password cleared and the refusal's message: a few rows of the
+    # window, nothing else in it changes.
+    if changed(typed, refused, window) == 0:
         problems.append("the login window did not change with the refusal")
     for what, box in (("the login window", window), ("the taskbar", TASKBAR)):
         share = changed(login, desktop, box)

@@ -89,10 +89,10 @@ pub fn write(out: &Path, programs: &Path, profile: Profile) -> Result<Written, S
         Profile::Services => &[],
         Profile::Display { .. } => &DISPLAY_PROGRAMS,
     };
-    add_modules(&mut files, programs, &PROGRAMS)?;
-    add_modules(&mut files, programs, display)?;
+    add_modules(&mut files, programs, &PROGRAMS, PROGRAMS_HINT)?;
+    add_modules(&mut files, programs, display, PROGRAMS_HINT)?;
     if let Profile::Display { packages, apps } = profile {
-        add_modules(&mut files, apps, &SESSION_APPS)?;
+        add_modules(&mut files, apps, &SESSION_APPS, APPS_HINT)?;
         ui_probe(&mut files);
         let built = core_packages::built(packages);
         if built.is_empty() {
@@ -114,15 +114,22 @@ pub fn write(out: &Path, programs: &Path, profile: Profile) -> Result<Written, S
     usb_ramdisk::write(out, &settings, &dirs, &files.files())
 }
 
-/// Put each `<name>.wasm` of `dir` at its path.
-fn add_modules(files: &mut OsFiles, dir: &Path, modules: &[(&str, &str)]) -> Result<(), String> {
+/// What builds the native programs, and the page's session programs.
+const PROGRAMS_HINT: &str = "run tools/wasm/programs.py";
+const APPS_HINT: &str = "run tools/wasm/programs.py --apps";
+
+/// Put each `<name>.wasm` of `dir` at its path; `hint` says what builds a
+/// missing one.
+fn add_modules(
+    files: &mut OsFiles,
+    dir: &Path,
+    modules: &[(&str, &str)],
+    hint: &str,
+) -> Result<(), String> {
     for &(name, path) in modules {
         let module = dir.join(format!("{name}.wasm"));
         if !module.is_file() {
-            return Err(format!(
-                "{} is missing (run tools/wasm/programs.py)",
-                module.display()
-            ));
+            return Err(format!("{} is missing ({hint})", module.display()));
         }
         files.add_file(path, module);
     }

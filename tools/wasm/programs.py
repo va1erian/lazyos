@@ -93,8 +93,9 @@ def build(with_apps: bool = False) -> None:
     # The compositor's UI probe lines (`UI:RECT name=window:<title>`) are
     # compiled in (`cfg(lazyos_ui_probe)`): the browser harness clicks the
     # login screen by them (stage WA3b). Always on, so the boot's build and
-    # the page's are one; they print only on a volume whose marker and trace
-    # mask ask for them (`wasm-volume --display` under `LAZYOS_UI_PROBE=1`).
+    # the page's are one; they print only where a compositor runs and the
+    # volume's trace mask has `ui` (`wasm-volume --display` under
+    # `LAZYOS_UI_PROBE=1`), which the services boot has neither of.
     env["LAZYOS_UI_PROBE"] = "1"
     command = [
         "cargo", "build", "-p", "user", "--bins", "--target", TARGET,

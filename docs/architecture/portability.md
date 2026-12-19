@@ -2746,9 +2746,11 @@ user").
   name as text. Fatal besides the old stops: `LABEL:DENY`, a missing or
   refused preopen, a session that could not start (`spawn-failed`,
   `LOGIN:GRAPHICAL:FAIL`), any automatic login, a greeter build or setup
-  line, and any `SHELL:...:FAIL`. Four shots, each compared with the
-  framebuffer and passed through `pngstats.py`: the login screen, the
-  refusal (the login window changed), the desktop (the login window and
+  line, any `SHELL:...:FAIL`, and a core app ending after its `UP`
+  (LazyShell's `SHELL:FAILURE app=os.lazy...`). Five shots, each compared
+  with the framebuffer and passed through `pngstats.py`: the login screen,
+  the wrong password typed, the refusal (the login window changed from the
+  shot before), the desktop (the login window and
   the taskbar band each at least half changed) and the five apps (no one
   colour over 60%).
 

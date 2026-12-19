@@ -59,6 +59,7 @@ fn the_display_profile_names_a_missing_display_module() {
     modules(&dir, &DISPLAY_PROGRAMS);
     let error = write(&dir.join("volume.img"), &dir, display).unwrap_err();
     assert!(error.contains("xui-greeter.wasm is missing"), "{error}");
+    assert!(error.contains("programs.py --apps"), "{error}");
     modules(&apps, &SESSION_APPS);
     let error = write(&dir.join("volume.img"), &dir, display).unwrap_err();
     assert!(error.contains("lists no packages"), "{error}");
