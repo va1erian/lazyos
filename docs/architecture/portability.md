@@ -2622,7 +2622,10 @@ rule holds for each:
   buffers and copies flat. A new thread counts from its spawn, before it
   first runs (`exec::adopt_thread` sets its program word): in
   `wasm_overrun_creator_taken` `_start` spawns and at once spins until
-  the thread sets a word, and is taken, not ended (137 without it).
+  the thread sets a word, and is taken, not ended (137 without it). A
+  thread reaped before it ever ran has that word cleared at its reap
+  (`threads::retire`), or the slot's next task would sync a dead
+  program's copies at its first tick (`wasm_threads_unrun_reaped`).
 - **The compile at start and threads.** `start_program` compiles the
   module in the program's time; a thread's Worker gets that compiled
   module from its creator (`share_program`, asked only from a call of
@@ -2632,7 +2635,7 @@ rule holds for each:
   (`tables_id() - 1`), and a copy's record keeps its frames (the
   review's) under its memory, not its task.
 
-The wasm suite merged: 876 pass, 0 fail, 1047 skipped.
+The wasm suite merged: 877 pass, 0 fail, 1047 skipped.
 
 ## What WA4b2 changed
 
