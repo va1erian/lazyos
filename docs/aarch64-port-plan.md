@@ -36,12 +36,51 @@ non-standard PCIe root and a VL805 bridge).
 Sources: [Shadow Ghost technical specifications](https://support.shadow.tech/articles/shadow-ghost/shadow-ghost-technical-specifications/64e48e906593fd01eb5e8e05),
 [Shadow Codex: Shadow Ghost](https://shadow-codex.com/shadow-ghost/) (Feb 2026).
 
-The Shadow Codex author boots a mainline Linux 7.3 kernel with his own
-device tree **from a USB stick, without opening the box**: the stock
-U-Boot on the eMMC already looks for a system on USB. He used a serial
-console during bring-up, so the board has UART pins; where they are is not
-published. His device tree and image are behind a paid area and this plan
-does not depend on them.
+The Shadow Codex author boots a mainline Linux kernel with their own
+device tree from a USB stick, and used a serial console during bring-up,
+so the board has UART pins; where they are is not published.
+
+### What the Shadow Codex image shows
+
+A read-only look at the author's Debian image
+(`shadowghost-debian-trixie-shadowdesktop-arm64-20260819-2347-gpt.img.xz`,
+sha256 checked against the published one) settles how a USB stick boots:
+
+- **The boot loader is the Ghost's own U-Boot on the eMMC.** Nothing on the
+  stick runs before it: the RK3399's ROM does not boot from USB. (The
+  stick's gap holds a Radxa Rock 5B idbloader and U-Boot, RK3588 code left
+  over from the image tooling; the Ghost never runs them.)
+- **A one-time change to U-Boot's environment makes it look at USB.**
+  `set_ghost_usbboot.sh`, run as root on the stock eMMC system, only calls
+  `fw_setenv`: `fdtfile=rockchip/rk3399-shadow-ghost.dtb`, a `check_ninja`
+  script (`usb start`, then `/boot/extlinux/extlinux.conf` or
+  `/extlinux/extlinux.conf` on `usb 0:1`), a `ninja_boot` script that runs
+  the distro `boot_extlinux` on it, and `bootcmd` set to try that first and
+  fall back to `shadow_bootcmd` (the stock boot, which the script assumes
+  exists). No boot loader, partition or flag is written. It is undone by
+  restoring `bootcmd` and removing the added variables, so `fw_printenv`
+  is saved before it runs.
+- **The stick is plain extlinux.** Partition 1 (ext4 in that image; FAT is
+  not verified) holds `extlinux/extlinux.conf` with `kernel` (an
+  uncompressed arm64 `Image`: header flags 0xa, placed anywhere in RAM),
+  `initrd`, `devicetreedir` (no `fdt` line, so U-Boot appends `fdtfile`)
+  and `append ... console=ttyS2,1500000n8`. U-Boot then `booti`s it with
+  the device tree in `x0`.
+- **The Ghost's device tree is a modified Radxa Rock Pi 4B tree**:
+  `model = "Shadow Ghost"`, `compatible = "shadow,ghost",
+  "rockchip,rk3399"`; console uart2 at `0xff1a0000`; both DWC3 controllers
+  `dr_mode = "host"` with their Type-C PHYs in USB 3 mode, plus two
+  EHCI/OHCI pairs; USB power from `vcc5v0_host` (GPIO4_D1) and
+  `vcc5v0_hub` (GPIO1_A3, an onboard hub); SD card and PCIe disabled; eMMC,
+  SDIO Wi-Fi, GMAC (RGMII, PHY address 1), HDMI and both VOPs enabled. It
+  has no `memory` node: U-Boot adds it. `libs/fdt` reads this tree (484
+  nodes) and finds its console and GIC; the file is the author's and is
+  not committed here.
+
+Not known yet, and read on the box (section 4): the stock U-Boot's
+version, its load addresses (`kernel_addr_r`, `fdt_addr_r`), where its
+environment lives on the eMMC, whether `shadow_bootcmd` exists, which
+physical port is `usb 0`, and whether it reads FAT.
 
 Addresses below come from mainline Linux
 `arch/arm64/boot/dts/rockchip/rk3399-base.dtsi`; the code takes every one
@@ -73,9 +112,14 @@ of them from the device tree at boot, never from a constant.
    (`ARM\x64` magic at 0x38, `text_offset`, `image_size`, flags) in front
    of the kernel, the device tree's physical address in `x0`, the MMU off.
    QEMU's `-kernel` and U-Boot's `booti` (what an `extlinux.conf` on the
-   Ghost's USB stick reaches) both load that format. The entry accepts EL2
-   (U-Boot behind ARM Trusted Firmware) and EL1, and drops from EL2 to
-   EL1. No UEFI: nobody has seen whether the Ghost's U-Boot offers it.
+   Ghost's USB stick reaches, section 1) both load that format; the image
+   is uncompressed. The entry accepts EL2 (U-Boot behind ARM Trusted
+   Firmware) and EL1, and drops from EL2 to EL1. No UEFI: the stock
+   U-Boot's support for it is unknown and extlinux needs none. A device
+   tree `libs/fdt` refuses stops the boot; its reason goes to an early
+   console given on the command line (`earlycon=uart8250,mmio32,0xff1a0000`
+   on the Ghost), since the tree that names the console is the one that
+   failed.
 3. **The kernel is position independent until it maps itself.** `booti`
    may move the image; the entry applies its own `R_AARCH64_RELATIVE`
    relocations, then builds an identity map (normal memory for the device
@@ -99,8 +143,9 @@ of them from the device tree at boot, never from a constant.
    aarch64 backend would end that proof silently. AA2 moves the null check
    to riscv64 in the same change, with its tests and docs.
 7. **The framebuffer.** `kernel_main` halts without one, before the suite
-   hook. On QEMU the machine gets `ramfb` (a framebuffer the firmware
-   configuration interface sets up); on the Ghost the first boots have no
+   hook. On QEMU the machine gets `ramfb`: with `-kernel` there is no
+   firmware, so the kernel itself writes the `etc/ramfb` file through
+   QEMU's fw_cfg DMA interface (AA4 work); on the Ghost the first boots have no
    screen, so AA4 decides between a memory framebuffer that only the serial
    console reports and keeping U-Boot's own screen. Any neutral change
    there leaves x86-64 identical.
@@ -119,7 +164,7 @@ after every stage (codegen compared as in step 1).
 | **AA4** Suite | GICv3, the ARM generic timer, the cycle counter (`CNTVCT_EL0` with `CNTFRQ_EL0`), `TPIDR_EL1` CPU-local state, the framebuffer of decision 7, memory from the device tree. The kernel suite runs on QEMU with a skip list (`kernel/src/tests/aarch64_skip.txt`) like wasm's. | The suite on QEMU, judged like `tools/wasm/run.py`; skips named with reasons. |
 | **AA5** Address space and tasks | Page tables (two roots: `TTBR0_EL1` for user, `TTBR1_EL1` for the kernel, moved to the high half), `TLBI` flushes, the saved frame, the context switch, FP/SIMD state. | The address-space contract suite and the task-switch cases; skips fall. |
 | **AA6** Programs | `svc` gates, `raw/aarch64.rs` in `lazyos-sys` with its `cpu aarch64` lines frozen in `syscalls.abi`, `user/` built for aarch64, ELF loading. | The program cases of the suite; `init` and the services on QEMU, judged as `tools/wasm/boot.py` judges them. |
-| **AA7** The Ghost | The USB stick layout (`extlinux.conf`, `Image`, the device tree) from `tools/aarch64/usbkey.py`; the first boot on the board over its serial pins. | `LazyOS: kernel entered` on the Ghost's serial console; the suite on the board. |
+| **AA7** The Ghost | The USB stick layout of section 1 (partition 1 with `extlinux/extlinux.conf`, the `Image`, the device tree by `fdt` line) from `tools/aarch64/usbkey.py`; the first boot on the board over its serial pins. | `LazyOS: kernel entered` on the Ghost's serial console; the suite on the board. |
 | **AA8** Devices | DWC3 into `usbd` (keyboard, mouse, USB storage), then the eMMC (SDHCI), Ethernet (GMAC), display (VOP and HDMI). Each its own stage, ordered by what the board needs first. | Each device's existing harness or a new one; pixels read for the display. |
 
 Later and out of this plan: SMP through PSCI (the six cores), the Linux
@@ -129,19 +174,22 @@ personality's aarch64 system-call table, and Wi-Fi.
 
 Before any LazyOS boot, from the stock system:
 
-1. Find the debug UART pins (uart2, 3.3 V, 1500000 baud, 8N1) and connect a
+1. Before any change, from a root shell on the stock system: save
+   `fw_printenv` (above all `bootcmd`, `shadow_bootcmd`, `kernel_addr_r`,
+   `fdt_addr_r`, `ramdisk_addr_r`), `/etc/fw_env.config` (where the
+   environment lives on the eMMC) and `dmesg`.
+2. Find the debug UART pins (uart2, 3.3 V, 1500000 baud, 8N1) and connect a
    3.3 V USB-to-serial adapter. Never a 5 V or RS-232 one.
-2. Interrupt U-Boot at power-on and save the output of `version`,
-   `printenv` (above all `boot_targets`, `bootcmd`, `fdtfile`,
-   `kernel_addr_r`, `fdt_addr_r`) and `bdinfo`.
-3. Find whether U-Boot has `booti`, `bootefi`, `usb` and `extlinux`
-   support (`help`), and how it is entered into maskrom (the recovery mode
-   in the SoC's ROM) on this board.
-4. Save the device tree U-Boot hands over (`fdt addr $fdtcontroladdr; fdt
-   print`), and the stock Linux's `/proc/device-tree` and `dmesg` if the
-   stock system gives a shell.
-5. Back up the whole eMMC (from maskrom with `rkdeveloptool`, or from a
+3. Interrupt U-Boot at power-on and save `version`, `bdinfo` and `help`
+   (does it have `booti`, `bootefi`, `sysboot`, FAT and ext4), and find
+   which physical port is `usb 0`. Find how this board enters maskrom (the
+   recovery mode in the SoC's ROM).
+4. Back up the whole eMMC (from maskrom with `rkdeveloptool`, or from a
    Linux booted on USB) before anything writes to it.
+5. After the USB-boot change, boot a known Linux from the stick and save
+   `/sys/firmware/fdt`: the exact tree U-Boot hands a kernel, after its
+   fixups (`/memory`, `/chosen`, reservations). It becomes `libs/fdt`'s
+   Ghost fixture if its licence allows, and the reference for AA7.
 
 These answers fix AA7's USB stick layout and confirm or change decision 2.
 
@@ -152,5 +200,6 @@ These answers fix AA7's USB stick layout and confirm or change decision 2.
 | The stock U-Boot does not start an `Image` from USB as the Shadow Codex write-up suggests. | Step 4's `printenv` settles it on day one; a mainline U-Boot on a USB stick or in place of the vendor one (from maskrom, after the eMMC backup) is the fallback. |
 | The Ghost's device tree differs from mainline RK3399 boards (regulators, pins, which UART is the console). | Everything comes from the tree U-Boot passes; step 4 saves it, and a Ghost tree can ship on the USB stick. |
 | QEMU hides a hardware rule (cache and MMU state at entry, exclusives on device memory, a device's clock gated by the vendor kernel's choices). | Decision 3 turns the MMU on before the first lock; AA7 runs the suite on the board, not only on QEMU. |
+| USB on the board is more than "xHCI in the SoC": the Type-C and USB 2 PHYs, their clocks and GRF bits, the VBUS regulators (GPIO4_D1, GPIO1_A3), and the EHCI/OHCI ports `usbd` does not drive. | AA8 starts from whatever state U-Boot leaves the controller it booted from (`usb start`), and reads the PHYs and regulators from the tree; which physical ports are DWC3 is found on the box. |
 | 2 GiB is tight for the desktop with WebKit. | The kernel, the services and the small apps fit; the browser is measured when it gets there. |
 | An aarch64 seam turns out x86-shaped. | Section 6 of the abstraction plan already checks each seam against aarch64; a stage that needs a seam changed changes it for x86 too, with x86 codegen compared. |
