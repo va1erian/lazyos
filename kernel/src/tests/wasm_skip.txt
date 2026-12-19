@@ -10,31 +10,24 @@ arch_bus_write_past_space_is_dropped device needs PC hardware the web machine ha
 arch_bus_soak device needs PC hardware the web machine has none of
 arch_aspace_fork_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 arch_aspace_fork_failure_leaks_nothing tables page tables are frames on x86-64; WebAssembly keeps them on the heap, so no copy runs out of frames
-arch_abi_frame_round_trips linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-arch_abi_restartable_calls_are_named linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-arch_abi_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-arch_abi_native_frame_round_trips native-abi the native personality has no WebAssembly ABI backend (WA2)
-arch_abi_native_soak native-abi the native personality has no WebAssembly ABI backend (WA2)
-smp_idle_oncpu_mark_guards_a_task fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-irqwin_exit_runs_deferred_work fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-irqwin_soak_exit_runs_deferred_work fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-quota_syscall_introspection trusted hands the syscall surface 1 kernel buffers
+arch_abi_frame_round_trips linux-abi the Linux personality has no WebAssembly ABI backend
+arch_abi_restartable_calls_are_named linux-abi the Linux personality has no WebAssembly ABI backend
+arch_abi_soak linux-abi the Linux personality has no WebAssembly ABI backend
+arch_abi_native_frame_round_trips native-abi the native personality has no WebAssembly ABI backend
+arch_abi_native_soak native-abi the native personality has no WebAssembly ABI backend
+quota_syscall_introspection trusted hands the syscall surface kernel buffers
 task_fork_reap_churn fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_thread_exit_reclaim fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_slots_fill_table fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_slots_soak_recycle fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_thread_churn_generations fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_soak_thread_exit_generations fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_kstack_lives_and_dies_with_its_task fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_threads_fill_the_ceiling fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_threads_stop_before_the_heap_runs_out fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_thread_ceiling_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_reclaim_wakes_pipe_peer fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_reclaim_pipe_close_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_futex_wait_mismatch trusted hands the syscall surface 1 kernel buffers, and needs linux-abi too
-task_wait_queue_notify_all_order fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_wait_queue_blocked_not_scheduled fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_voluntary_entry_sweeps_other_deadlines fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_futex_wait_mismatch trusted hands the syscall surface kernel buffers, and needs linux-abi too
 task_process_tree_fork fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_pgid_sid_inherit fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_setsid_new_session fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -52,261 +45,257 @@ quota_fds_fork_charges_the_copy fork forks, which needs aliased mappings (mem::A
 quota_cpu_capped_uid_gets_fewer_ticks fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 quota_cpu_uncapped_peers_split_evenly fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 quota_cpu_soak_booking fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-pipe_syscalls_create_and_io trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-pipe_dup_fork_cloexec trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-pipe_vfork_clone_child trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-pipe_eof_on_unreaped_exit trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-pipe_eof_on_killed_writer trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-pipe_exit_drops_epoll_interest trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-pipe_epoll_child_close_keeps_parent_interest trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-pipe_epoll_unowned_interest_leaves trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-pipe_socketpair_edge_equal_counter_steps trusted hands the syscall surface 13 kernel buffers, and needs linux-abi too
-pipe_soak_epoll_fork_close trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-pipe_soak_unreaped_exit trusted hands the syscall surface 2000 kernel buffers, and needs linux-abi too
-pipe_seqpacket_pollout_room_for_a_frame trusted hands the syscall surface 299 kernel buffers, and needs linux-abi too
+pipe_syscalls_create_and_io trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_dup_fork_cloexec trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_vfork_clone_child trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_eof_on_unreaped_exit trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_eof_on_killed_writer trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_exit_drops_epoll_interest trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_epoll_child_close_keeps_parent_interest trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_epoll_unowned_interest_leaves trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_socketpair_edge_equal_counter_steps trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_soak_epoll_fork_close trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_soak_unreaped_exit trusted hands the syscall surface kernel buffers, and needs linux-abi too
+pipe_seqpacket_pollout_room_for_a_frame trusted hands the syscall surface kernel buffers, and needs linux-abi too
 pipe_seqpacket_poller_wakes fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-pipe_soak_seqpacket_poll_then_sendto trusted hands the syscall surface 82088 kernel buffers, and needs linux-abi too
+pipe_soak_seqpacket_poll_then_sendto trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_console_read_ignores_default_sigchld fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-linux_console_read_sigchld_restart linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
+linux_console_read_sigchld_restart linux-abi the Linux personality has no WebAssembly ABI backend
 linux_console_read_sigchld_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-linux_inet_pump_moves_bytes trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_inet_net_error trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_inet_pump_hostile_input trusted hands the syscall surface 23 kernel buffers
-linux_inet_bad_pointers linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_inet_socket_creation linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_inet_argument_checks trusted hands the syscall surface 9 kernel buffers, and needs linux-abi too
-linux_inet_tcp_client trusted hands the syscall surface 23 kernel buffers, and needs linux-abi too
-linux_inet_nonblocking_connect trusted hands the syscall surface 29 kernel buffers, and needs linux-abi too
-linux_inet_listen_accept trusted hands the syscall surface 18 kernel buffers, and needs linux-abi too
-linux_inet_accept_queue_bounded trusted hands the syscall surface 1 kernel buffers, and needs linux-abi too
-linux_inet_udp_messages trusted hands the syscall surface 17 kernel buffers, and needs linux-abi too
-linux_inet_poll_and_epoll trusted hands the syscall surface 11 kernel buffers, and needs linux-abi too
-linux_inet_socket_options trusted hands the syscall surface 18 kernel buffers, and needs linux-abi too
-linux_inet_dup_keeps_the_socket trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-linux_inet_socket_table_bounded linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_inet_connection_soak trusted hands the syscall surface 9000 kernel buffers, and needs linux-abi too
-linux_inet_datagram_soak trusted hands the syscall surface 29994 kernel buffers, and needs linux-abi too
-linux_inet_bulk_transfer trusted hands the syscall surface 386 kernel buffers, and needs linux-abi too
-linux_inet_close_after_write trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-linux_inet_netd_restart trusted hands the syscall surface 7 kernel buffers, and needs linux-abi too
-linux_inet_random_calls trusted hands the syscall surface 6808 kernel buffers, and needs linux-abi too
-linux_inet_timeout_options trusted hands the syscall surface 218 kernel buffers, and needs linux-abi too
-linux_inet_recv_timeout trusted hands the syscall surface 5 kernel buffers, and needs linux-abi too
-linux_inet_udp_recv_timeout trusted hands the syscall surface 8 kernel buffers, and needs linux-abi too
-linux_inet_zero_timeout_waits trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_inet_timeout_wait_interrupted trusted hands the syscall surface 69 kernel buffers, and needs linux-abi too
-linux_inet_send_timeout trusted hands the syscall surface 70 kernel buffers, and needs linux-abi too
-linux_inet_accept_timeout trusted hands the syscall surface 5 kernel buffers, and needs linux-abi too
-linux_inet_connect_timeout trusted hands the syscall surface 21 kernel buffers, and needs linux-abi too
-linux_inet_timeout_soak trusted hands the syscall surface 9600 kernel buffers, and needs linux-abi too
-linux_inet_bell_rings_for_the_application trusted hands the syscall surface 7 kernel buffers, and needs linux-abi too
-linux_inet_bell_slow_reader_soak trusted hands the syscall surface 11183 kernel buffers, and needs linux-abi too
-linux_inet_large_stream_calls trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_getuid_family_reports_credentials linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_setuid_unprivileged_refused linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_setuid_privileged_drop_is_irreversible linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_setres_partial_and_unchanged linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_setuid_soak_never_widens linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_getrandom_unique_within_tick trusted hands the syscall surface 1004 kernel buffers, and needs linux-abi too
-linux_getrandom_statistics trusted hands the syscall surface 256 kernel buffers, and needs linux-abi too
-linux_entropy_reseeds trusted hands the syscall surface 301 kernel buffers, and needs linux-abi too
-linux_getrandom_soak trusted hands the syscall surface 28016 kernel buffers, and needs linux-abi too
-linux_fd_table_grows_to_the_limit linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_fd_table_open_close_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_quota_exhaustion_is_enomem linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_quota_exhaustion_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
+linux_inet_pump_moves_bytes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_net_error trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_pump_hostile_input trusted hands the syscall surface kernel buffers
+linux_inet_bad_pointers linux-abi the Linux personality has no WebAssembly ABI backend
+linux_inet_socket_creation linux-abi the Linux personality has no WebAssembly ABI backend
+linux_inet_argument_checks trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_tcp_client trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_nonblocking_connect trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_listen_accept trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_accept_queue_bounded trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_udp_messages trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_poll_and_epoll trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_socket_options trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_dup_keeps_the_socket trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_socket_table_bounded linux-abi the Linux personality has no WebAssembly ABI backend
+linux_inet_connection_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_datagram_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_bulk_transfer trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_close_after_write trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_netd_restart trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_random_calls trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_timeout_options trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_recv_timeout trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_udp_recv_timeout trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_zero_timeout_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_timeout_wait_interrupted trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_send_timeout trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_accept_timeout trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_connect_timeout trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_timeout_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_bell_rings_for_the_application trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_bell_slow_reader_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_inet_large_stream_calls trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_getuid_family_reports_credentials linux-abi the Linux personality has no WebAssembly ABI backend
+linux_setuid_unprivileged_refused linux-abi the Linux personality has no WebAssembly ABI backend
+linux_setuid_privileged_drop_is_irreversible linux-abi the Linux personality has no WebAssembly ABI backend
+linux_setres_partial_and_unchanged linux-abi the Linux personality has no WebAssembly ABI backend
+linux_setuid_soak_never_widens linux-abi the Linux personality has no WebAssembly ABI backend
+linux_getrandom_unique_within_tick trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_getrandom_statistics trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_entropy_reseeds trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_getrandom_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_table_grows_to_the_limit linux-abi the Linux personality has no WebAssembly ABI backend
+linux_fd_table_open_close_soak linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_quota_exhaustion_is_enomem linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_quota_exhaustion_soak linux-abi the Linux personality has no WebAssembly ABI backend
 linux_mmap_quota_returns_when_the_process_exits fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-linux_overcommit_refuses_what_could_never_fit linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_overcommit_refusals_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_quota_release_matches_charge linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_quota_release_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_nofile_soft_limit_is_enforced trusted hands the syscall surface 22 kernel buffers, and needs linux-abi too
-linux_nofile_limit_covers_the_thread_group trusted hands the syscall surface 2 kernel buffers, and needs fork too
-linux_brk_stops_below_the_stack linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_brk_stops_at_the_layout_ceiling linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_brk_stack_boundary_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_reuses_freed_range linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_skips_a_large_mapping linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_munmap_soak_does_not_exhaust_region linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mremap_grow_shrink_move linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mremap_soak_churn linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_eventfd_semantics trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-linux_epoll_level_edge_hangup trusted hands the syscall surface 23 kernel buffers, and needs linux-abi too
-linux_epoll_edge_over_maxevents trusted hands the syscall surface 21 kernel buffers, and needs linux-abi too
-linux_epoll_level_does_not_starve trusted hands the syscall surface 27 kernel buffers, and needs linux-abi too
-linux_epoll_soak_add_wait_cycles trusted hands the syscall surface 80042 kernel buffers, and needs linux-abi too
-linux_seqpacket_boundaries trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_seqpacket_soak_messages trusted hands the syscall surface 40002 kernel buffers, and needs linux-abi too
-linux_unix_pair_eof_shutdown trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_unix_pathname_bind_connect_accept trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_unix_write_before_accept trusted hands the syscall surface 8 kernel buffers, and needs linux-abi too
-linux_unix_pathname_soak trusted hands the syscall surface 1200 kernel buffers, and needs linux-abi too
-linux_nanosleep_relative_duration trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-linux_clock_nanosleep_absolute_past_returns_immediately trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_clock_nanosleep_absolute_future_waits_until_deadline trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_clock_nanosleep_bad_clock_and_flags trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-linux_clock_nanosleep_soak_absolute trusted hands the syscall surface 160 kernel buffers, and needs linux-abi too
-linux_sendfile_pipe_to_pipe_copies_and_accounts trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-linux_sendfile_rejects_positional_and_bad_descriptors trusted hands the syscall surface 5 kernel buffers, and needs linux-abi too
-linux_sendfile_refuses_nonblocking_stream_destination trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-linux_sendfile_soak_cycles_no_leaks trusted hands the syscall surface 384 kernel buffers, and needs linux-abi too
-linux_sched_getaffinity_reports_one_cpu trusted hands the syscall surface 1 kernel buffers, and needs linux-abi too
-linux_sched_getaffinity_short_buffers trusted hands the syscall surface 1 kernel buffers, and needs linux-abi too
-linux_sched_getaffinity_soak_bounds trusted hands the syscall surface 5000 kernel buffers, and needs linux-abi too
-linux_shebang_recursion_limit trusted hands the syscall surface 27 kernel buffers, and needs linux-abi too
-linux_shebang_execve_errors trusted hands the syscall surface 82 kernel buffers, and needs linux-abi too
-linux_shebang_permissions_every_hop trusted hands the syscall surface 73 kernel buffers, and needs linux-abi too
-linux_shebang_soak trusted hands the syscall surface 64032 kernel buffers, and needs linux-abi too
-linux_stat_missing_paths_are_enoent trusted hands the syscall surface 72 kernel buffers, and needs linux-abi too
-linux_stat_applet_alias_only_in_path_dirs trusted hands the syscall surface 228 kernel buffers, and needs linux-abi too
-linux_stat_miss_soak trusted hands the syscall surface 62031 kernel buffers, and needs linux-abi too
-linux_mmap_reservation_is_charged_by_resident_pages linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_reservation_at_the_quota_refuses_the_touch linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_reservation_follows_mremap linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_reservation_beside_counted_memory linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_reservation_is_charged_by_syscall_writes linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-linux_mmap_reservation_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_futex_wake_counts_and_bitsets linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_futex_requeue_and_cmp_requeue trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-compat_futex_wake_op trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-compat_futex_keys_per_address_space linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_futex_timeouts_and_errors trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-compat_futex_unknown_ops_enosys linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_futex_soak linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_futex_wait_of_a_killed_task trusted hands the syscall surface 200 kernel buffers, and needs fork too
-compat_futex_hashed_buckets linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_wait4_pid_selection trusted hands the syscall surface 4 kernel buffers, and needs fork too
-compat_wait4_signal_status trusted hands the syscall surface 3 kernel buffers, and needs fork too
-compat_waitid_reports_exit trusted hands the syscall surface 1 kernel buffers, and needs fork too
-compat_waitid_nowait trusted hands the syscall surface 8 kernel buffers, and needs fork too
-compat_waitid_nowait_echild trusted hands the syscall surface 1 kernel buffers, and needs fork too
-compat_waitid_nowait_soak trusted hands the syscall surface 2700 kernel buffers, and needs fork too
-compat_wait4_soak trusted hands the syscall surface 1200 kernel buffers, and needs fork too
-compat_clone_files_shares_table trusted hands the syscall surface 4 kernel buffers, and needs fork too
-compat_clone_without_files_copies trusted hands the syscall surface 2 kernel buffers, and needs fork too
-compat_clone_fs_shares_cwd trusted hands the syscall surface 1 kernel buffers, and needs fork too
-compat_fdshare_soak trusted hands the syscall surface 1200 kernel buffers, and needs fork too
-compat_msg_peek_and_dontwait trusted hands the syscall surface 16 kernel buffers, and needs linux-abi too
-compat_msg_sendmsg_recvmsg trusted hands the syscall surface 32 kernel buffers, and needs linux-abi too
-compat_msg_bad_flags trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-compat_msg_recvmsg_scatters trusted hands the syscall surface 89 kernel buffers, and needs linux-abi too
-compat_msg_soak trusted hands the syscall surface 9002 kernel buffers, and needs linux-abi too
-compat_msg_recvmsg_soak trusted hands the syscall surface 35036 kernel buffers, and needs linux-abi too
-compat_msg_seqpacket_gathers_one_record trusted hands the syscall surface 36 kernel buffers, and needs linux-abi too
-compat_msg_seqpacket_gather_soak trusted hands the syscall surface 38898 kernel buffers, and needs linux-abi too
-compat_msg_gather_carries_rights trusted hands the syscall surface 34 kernel buffers, and needs linux-abi too
-compat_msg_gather_refusals_keep_rights trusted hands the syscall surface 20 kernel buffers, and needs linux-abi too
-compat_msg_writev_gather_errors trusted hands the syscall surface 13 kernel buffers, and needs linux-abi too
-compat_msg_gather_segment_limit trusted hands the syscall surface 6160 kernel buffers, and needs linux-abi too
-compat_msg_gather_near_capacity trusted hands the syscall surface 46 kernel buffers, and needs linux-abi too
-compat_msg_gather_dontwait_full_queue trusted hands the syscall surface 90 kernel buffers, and needs linux-abi too
-compat_msg_gather_large_soak trusted hands the syscall surface 18438 kernel buffers, and needs linux-abi too
-compat_scmrights_round_trip trusted hands the syscall surface 30 kernel buffers, and needs fork too
-compat_scmrights_cloexec trusted hands the syscall surface 28 kernel buffers, and needs fork too
-compat_scmrights_ctrunc trusted hands the syscall surface 49 kernel buffers, and needs fork too
-compat_scmrights_refusals trusted hands the syscall surface 93 kernel buffers, and needs fork too
-compat_scmrights_dropped_message_closes trusted hands the syscall surface 26 kernel buffers, and needs fork too
-compat_scmrights_receiver_exit_releases trusted hands the syscall surface 16 kernel buffers, and needs fork too
-compat_scmrights_peek trusted hands the syscall surface 40 kernel buffers, and needs fork too
-compat_scmrights_stream_boundaries trusted hands the syscall surface 81 kernel buffers, and needs fork too
-compat_scmrights_seqpacket trusted hands the syscall surface 70 kernel buffers, and needs fork too
-compat_scmrights_read_stops_before_rights trusted hands the syscall surface 91 kernel buffers, and needs fork too
-compat_scmrights_empty_message_with_rights trusted hands the syscall surface 114 kernel buffers, and needs fork too
-compat_scmrights_in_flight_limits trusted hands the syscall surface 1322 kernel buffers, and needs fork too
-compat_scmrights_cycles_refused trusted hands the syscall surface 144 kernel buffers, and needs fork too
-compat_scmrights_epoll_never_travels trusted hands the syscall surface 28 kernel buffers, and needs fork too
-compat_scmrights_epoll_cycle_soak trusted hands the syscall surface 2106 kernel buffers, and needs fork too
-compat_scmrights_listener_pending_connection trusted hands the syscall surface 84 kernel buffers, and needs fork too
-compat_scmrights_listener_cycle_soak trusted hands the syscall surface 2106 kernel buffers, and needs fork too
-compat_scmrights_listener_sent_then_connected trusted hands the syscall surface 4606 kernel buffers, and needs fork too
-compat_scmrights_soak trusted hands the syscall surface 78032 kernel buffers, and needs fork too
-compat_scmrights_carrying_pair_travels trusted hands the syscall surface 172 kernel buffers, and needs fork too
-compat_scmrights_carrying_pair_soak trusted hands the syscall surface 23406 kernel buffers, and needs fork too
-compat_scmrights_random_graph_soak trusted hands the syscall surface 37310 kernel buffers, and needs fork too
-compat_scmrights_walk_bound trusted hands the syscall surface 12518 kernel buffers, and needs fork too
-compat_memfd_file_operations trusted hands the syscall surface 25 kernel buffers, and needs linux-abi too
-compat_memfd_shared_between_spaces trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-compat_memfd_shared_survives_fork trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-compat_memfd_private_mapping_copies_on_write trusted hands the syscall surface 5 kernel buffers, and needs linux-abi too
-compat_memfd_mmap_refusals trusted hands the syscall surface 5 kernel buffers, and needs linux-abi too
-compat_memfd_mprotect_mremap_madvise trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-compat_memfd_accounting trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-compat_memfd_sparse_costs_no_heap trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-compat_memfd_soak trusted hands the syscall surface 6000 kernel buffers, and needs linux-abi too
-compat_select_and_ppoll trusted hands the syscall surface 46 kernel buffers, and needs linux-abi too
-compat_select_timeout_and_ebadf trusted hands the syscall surface 29 kernel buffers, and needs linux-abi too
-compat_select_soak trusted hands the syscall surface 25607 kernel buffers, and needs linux-abi too
-compat_flock_and_record_locks trusted hands the syscall surface 36 kernel buffers, and needs fork too
-compat_lock_range_overflow trusted hands the syscall surface 38 kernel buffers, and needs fork too
-compat_locks_soak trusted hands the syscall surface 17154 kernel buffers, and needs fork too
-compat_rlimits_honest trusted hands the syscall surface 20 kernel buffers, and needs linux-abi too
-compat_sysinfo_times_rusage trusted hands the syscall surface 5 kernel buffers, and needs linux-abi too
-compat_prctl_and_madvise trusted hands the syscall surface 17 kernel buffers, and needs linux-abi too
-compat_robust_list_owner_died trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-compat_resources_soak trusted hands the syscall surface 20002 kernel buffers, and needs linux-abi too
-compat_links_and_readlink trusted hands the syscall surface 19 kernel buffers, and needs linux-abi too
-compat_etc_files trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-compat_proc_files linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_dup3_renameat2_faccessat trusted hands the syscall surface 11 kernel buffers, and needs linux-abi too
-compat_files_soak trusted hands the syscall surface 6000 kernel buffers, and needs linux-abi too
-compat_etc_backed_files trusted hands the syscall surface 61 kernel buffers, and needs linux-abi too
-compat_etc_backed_files_missing trusted hands the syscall surface 8 kernel buffers, and needs linux-abi too
-compat_etc_backed_files_soak trusted hands the syscall surface 7824 kernel buffers, and needs linux-abi too
-compat_tls_client_names trusted hands the syscall surface 156 kernel buffers, and needs linux-abi too
-compat_termios_roundtrip trusted hands the syscall surface 23 kernel buffers, and needs linux-abi too
-compat_termios_soak trusted hands the syscall surface 5100 kernel buffers, and needs linux-abi too
-compat_pty_flow_raw trusted hands the syscall surface 18 kernel buffers, and needs linux-abi too
-compat_pty_flow_canonical trusted hands the syscall surface 211 kernel buffers, and needs linux-abi too
-compat_pty_flow_soak trusted hands the syscall surface 49750 kernel buffers, and needs linux-abi too
-compat_pty_slave_owner trusted hands the syscall surface 31 kernel buffers, and needs fork too
-compat_ctty_job_control trusted hands the syscall surface 18 kernel buffers, and needs fork too
-compat_ctty_soak trusted hands the syscall surface 1800 kernel buffers, and needs fork too
+linux_overcommit_refuses_what_could_never_fit linux-abi the Linux personality has no WebAssembly ABI backend
+linux_overcommit_refusals_soak linux-abi the Linux personality has no WebAssembly ABI backend
+linux_quota_release_matches_charge linux-abi the Linux personality has no WebAssembly ABI backend
+linux_quota_release_soak linux-abi the Linux personality has no WebAssembly ABI backend
+linux_nofile_soft_limit_is_enforced trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_nofile_limit_covers_the_thread_group trusted hands the syscall surface kernel buffers, and needs fork too
+linux_brk_stops_below_the_stack linux-abi the Linux personality has no WebAssembly ABI backend
+linux_brk_stops_at_the_layout_ceiling linux-abi the Linux personality has no WebAssembly ABI backend
+linux_brk_stack_boundary_soak linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_reuses_freed_range linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_skips_a_large_mapping linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_munmap_soak_does_not_exhaust_region linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mremap_grow_shrink_move linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mremap_soak_churn linux-abi the Linux personality has no WebAssembly ABI backend
+linux_eventfd_semantics trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_epoll_level_edge_hangup trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_epoll_edge_over_maxevents trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_epoll_level_does_not_starve trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_epoll_soak_add_wait_cycles trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_seqpacket_boundaries trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_seqpacket_soak_messages trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_unix_pair_eof_shutdown trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_unix_pathname_bind_connect_accept trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_unix_write_before_accept trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_unix_pathname_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_nanosleep_relative_duration trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_clock_nanosleep_absolute_past_returns_immediately trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_clock_nanosleep_absolute_future_waits_until_deadline trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_clock_nanosleep_bad_clock_and_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_clock_nanosleep_soak_absolute trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_pipe_to_pipe_copies_and_accounts trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_rejects_positional_and_bad_descriptors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_refuses_nonblocking_stream_destination trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_soak_cycles_no_leaks trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sched_getaffinity_reports_one_cpu trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sched_getaffinity_short_buffers trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sched_getaffinity_soak_bounds trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shebang_recursion_limit trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shebang_execve_errors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shebang_permissions_every_hop trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shebang_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_stat_missing_paths_are_enoent trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_stat_applet_alias_only_in_path_dirs trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_stat_miss_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mmap_reservation_is_charged_by_resident_pages linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_reservation_at_the_quota_refuses_the_touch linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_reservation_follows_mremap linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_reservation_beside_counted_memory linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_reservation_is_charged_by_syscall_writes linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mmap_reservation_soak linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_wake_counts_and_bitsets linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_requeue_and_cmp_requeue trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_futex_wake_op trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_futex_keys_per_address_space linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_timeouts_and_errors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_futex_unknown_ops_enosys linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_soak linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_wait_of_a_killed_task trusted hands the syscall surface kernel buffers, and needs fork too
+compat_futex_hashed_buckets linux-abi the Linux personality has no WebAssembly ABI backend
+compat_wait4_pid_selection trusted hands the syscall surface kernel buffers, and needs fork too
+compat_wait4_signal_status trusted hands the syscall surface kernel buffers, and needs fork too
+compat_waitid_reports_exit trusted hands the syscall surface kernel buffers, and needs fork too
+compat_waitid_nowait trusted hands the syscall surface kernel buffers, and needs fork too
+compat_waitid_nowait_echild trusted hands the syscall surface kernel buffers, and needs fork too
+compat_waitid_nowait_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_wait4_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_clone_files_shares_table trusted hands the syscall surface kernel buffers, and needs fork too
+compat_clone_without_files_copies trusted hands the syscall surface kernel buffers, and needs fork too
+compat_clone_fs_shares_cwd trusted hands the syscall surface kernel buffers, and needs fork too
+compat_fdshare_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_msg_peek_and_dontwait trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_sendmsg_recvmsg trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_bad_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_recvmsg_scatters trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_recvmsg_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_seqpacket_gathers_one_record trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_seqpacket_gather_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_gather_carries_rights trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_gather_refusals_keep_rights trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_writev_gather_errors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_gather_segment_limit trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_gather_near_capacity trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_gather_dontwait_full_queue trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_msg_gather_large_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_scmrights_round_trip trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_cloexec trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_ctrunc trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_refusals trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_dropped_message_closes trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_receiver_exit_releases trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_peek trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_stream_boundaries trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_seqpacket trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_read_stops_before_rights trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_empty_message_with_rights trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_in_flight_limits trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_cycles_refused trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_epoll_never_travels trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_epoll_cycle_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_listener_pending_connection trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_listener_cycle_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_listener_sent_then_connected trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_carrying_pair_travels trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_carrying_pair_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_random_graph_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_scmrights_walk_bound trusted hands the syscall surface kernel buffers, and needs fork too
+compat_memfd_file_operations trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_shared_between_spaces trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_shared_survives_fork trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_private_mapping_copies_on_write trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_mmap_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_mprotect_mremap_madvise trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_accounting trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_sparse_costs_no_heap trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_memfd_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_select_and_ppoll trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_select_timeout_and_ebadf trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_select_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_flock_and_record_locks trusted hands the syscall surface kernel buffers, and needs fork too
+compat_lock_range_overflow trusted hands the syscall surface kernel buffers, and needs fork too
+compat_locks_soak trusted hands the syscall surface kernel buffers, and needs fork too
+compat_rlimits_honest trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_sysinfo_times_rusage trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_prctl_and_madvise trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_robust_list_owner_died trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_resources_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_links_and_readlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_etc_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_proc_files linux-abi the Linux personality has no WebAssembly ABI backend
+compat_dup3_renameat2_faccessat trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_files_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_etc_backed_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_etc_backed_files_missing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_etc_backed_files_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_tls_client_names trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_termios_roundtrip trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_termios_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_pty_flow_raw trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_pty_flow_canonical trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_pty_flow_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_pty_slave_owner trusted hands the syscall surface kernel buffers, and needs fork too
+compat_ctty_job_control trusted hands the syscall surface kernel buffers, and needs fork too
+compat_ctty_soak trusted hands the syscall surface kernel buffers, and needs fork too
 compat_terminal_signal_stays_in_session fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_terminal_signal_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-compat_threadsig_masks_belong_to_threads trusted hands the syscall surface 11 kernel buffers, and needs fork too
+compat_threadsig_masks_belong_to_threads trusted hands the syscall surface kernel buffers, and needs fork too
 compat_threadsig_tgkill_targets_one_thread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_kill_lands_on_unblocked_thread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_wakes_only_the_target fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-compat_threadsig_sigpending_is_the_union trusted hands the syscall surface 1 kernel buffers, and needs fork too
+compat_threadsig_sigpending_is_the_union trusted hands the syscall surface kernel buffers, and needs fork too
 compat_threadsig_fault_uses_the_faulting_threads_mask fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_fatal_default_ends_the_group fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-compat_threadsig_recycled_slot_starts_clean trusted hands the syscall surface 3 kernel buffers, and needs fork too
+compat_threadsig_recycled_slot_starts_clean trusted hands the syscall surface kernel buffers, and needs fork too
 compat_threadsig_sibling_takes_the_signal_without_interrupting fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_counts_sent_signals fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_threadsig_count_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-compat_ramfs_opens_read_through trusted hands the syscall surface 7 kernel buffers, and needs linux-abi too
-compat_ramfs_open_soak_copies_nothing trusted hands the syscall surface 106 kernel buffers, and needs linux-abi too
-compat_schedattr_set_and_get_back trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-compat_schedattr_nice_maps_to_weight trusted hands the syscall surface 20 kernel buffers, and needs linux-abi too
-compat_schedattr_realtime_refused trusted hands the syscall surface 32 kernel buffers, and needs linux-abi too
-compat_schedattr_argument_errors trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-compat_schedattr_size_rules trusted hands the syscall surface 15 kernel buffers, and needs linux-abi too
-compat_schedattr_privilege_rules trusted hands the syscall surface 38 kernel buffers, and needs linux-abi too
-compat_schedattr_keep_flags trusted hands the syscall surface 8 kernel buffers, and needs linux-abi too
-compat_schedattr_idle_ignores_nice trusted hands the syscall surface 18 kernel buffers, and needs linux-abi too
-compat_schedattr_getattr_end_of_mapping linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-compat_schedattr_children_inherit trusted hands the syscall surface 8 kernel buffers, and needs linux-abi too
-compat_schedattr_soak trusted hands the syscall surface 36000 kernel buffers, and needs linux-abi too
-compat_schedattr_two_thread_soak trusted hands the syscall surface 30000 kernel buffers, and needs linux-abi too
-compat_schedattr_pid_is_checked_whole trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-compat_schedattr_dead_slot_is_esrch trusted hands the syscall surface 14 kernel buffers, and needs fork too
-compat_schedattr_unprivileged_needs_same_process trusted hands the syscall surface 20 kernel buffers, and needs fork too
-compat_schedattr_other_setters_not_offered trusted hands the syscall surface 1 kernel buffers, and needs linux-abi too
-compat_schedattr_applies_after_guard_demotion trusted hands the syscall surface 8 kernel buffers, and needs fork too
-execmem_mprotect_zero_length linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-execmem_prot_bits_map_to_pte linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
+compat_ramfs_opens_read_through trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_ramfs_open_soak_copies_nothing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_set_and_get_back trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_nice_maps_to_weight trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_realtime_refused trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_argument_errors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_size_rules trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_privilege_rules trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_keep_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_idle_ignores_nice trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_getattr_end_of_mapping linux-abi the Linux personality has no WebAssembly ABI backend
+compat_schedattr_children_inherit trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_two_thread_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_pid_is_checked_whole trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_dead_slot_is_esrch trusted hands the syscall surface kernel buffers, and needs fork too
+compat_schedattr_unprivileged_needs_same_process trusted hands the syscall surface kernel buffers, and needs fork too
+compat_schedattr_other_setters_not_offered trusted hands the syscall surface kernel buffers, and needs linux-abi too
+compat_schedattr_applies_after_guard_demotion trusted hands the syscall surface kernel buffers, and needs fork too
+execmem_mprotect_zero_length linux-abi the Linux personality has no WebAssembly ABI backend
+execmem_prot_bits_map_to_pte linux-abi the Linux personality has no WebAssembly ABI backend
 loader_interpreter_parsing program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_pie_loads_beside_its_interpreter program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_static_images_are_unchanged program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_interpreter_failures program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
-loader_lib_directories_are_served_from_system_lib trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
+loader_lib_directories_are_served_from_system_lib trusted hands the syscall surface kernel buffers, and needs linux-abi too
 loader_dynamic_load_soak program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 task_sched_idle_wake_keeps_virtual_time fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_sched_strict_classes_no_starvation fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_sched_weighted_share_within_class fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_sched_skips_blocked_and_done fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_sched_priority_api_and_cpu_accounting fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_hog_cannot_starve_normal fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_class_is_restored_each_window fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_light_interactive_tasks_are_not_demoted fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -318,10 +307,6 @@ task_guard_lone_normal_hog_keeps_the_cpu fork forks, which needs aliased mapping
 task_guard_weight_survives_a_demotion fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_child_inherits_assigned_class fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_soak_mixed_classes fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-runq_pick_matches_full_scan fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-runq_spawn_exit_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-runq_weighted_share_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_preempt_wake_rules fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 poll_keyed_rules fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 poll_keyed_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 poll_keyed_epoll fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -331,7 +316,7 @@ poll_keyed_epoll_listener fork forks, which needs aliased mappings (mem::ALIASED
 poll_keyed_epoll_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_block_unblock fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_kill_wakes_sleeper fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_signal_kill_uncatchable trusted hands the syscall surface 17 kernel buffers, and needs linux-abi too
+task_signal_kill_uncatchable trusted hands the syscall surface kernel buffers, and needs linux-abi too
 task_signal_kill_defers_tasks_parked_in_kernel fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_soak_kill_parked fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_exit_group_spares_threads_in_kernel fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -346,12 +331,12 @@ task_signal_kill_slow_names_stuck_thread fork forks, which needs aliased mapping
 task_signal_kill_slow_zombie_budget_exec fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_soak_kill_every_state fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_sigchld_child_exit fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_signal_handler_frame_roundtrip linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-task_signal_linux_sigprocmask_boundary trusted hands the syscall surface 13 kernel buffers, and needs linux-abi too
-task_signal_linux_sigset_soak trusted hands the syscall surface 1500000 kernel buffers, and needs linux-abi too
+task_signal_handler_frame_roundtrip linux-abi the Linux personality has no WebAssembly ABI backend
+task_signal_linux_sigprocmask_boundary trusted hands the syscall surface kernel buffers, and needs linux-abi too
+task_signal_linux_sigset_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 task_signal_stop_continue fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-task_signal_sigreturn_frame_is_sanitised linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-task_signal_frame_arithmetic_is_checked linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
+task_signal_sigreturn_frame_is_sanitised linux-abi the Linux personality has no WebAssembly ABI backend
+task_signal_frame_arithmetic_is_checked linux-abi the Linux personality has no WebAssembly ABI backend
 task_signal_kill_needs_uid_or_capability fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_sigcont_within_session fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_kill_all_spares_init fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -371,47 +356,47 @@ task_signal_exec_wakes_siblings_parked_elsewhere fork forks, which needs aliased
 task_signal_exec_waits_for_unwinding_threads fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_exec_loses_to_a_kill_while_waiting fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_soak_exec_dethread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-child_bell_rings_sibling_thread trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_blocking_wait4_on_sibling trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_blocking_waitid_nowait_on_sibling trusted hands the syscall surface 3 kernel buffers, and needs fork too
+child_bell_rings_sibling_thread trusted hands the syscall surface kernel buffers, and needs fork too
+child_blocking_wait4_on_sibling trusted hands the syscall surface kernel buffers, and needs fork too
+child_blocking_waitid_nowait_on_sibling trusted hands the syscall surface kernel buffers, and needs fork too
 child_pdeathsig_timer_sweep fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 child_pdeathsig_chain_no_recursion fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-child_leader_exits_first trusted hands the syscall surface 4 kernel buffers, and needs fork too
-child_last_thread_notifies_parent trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_sigkill_thread_in_kernel trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_group_exit_status_zombie_leader trusted hands the syscall surface 2 kernel buffers, and needs fork too
-child_exec_from_last_thread trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_kill_group_zombie_leader trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_exit_group_status_zombie_leader trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_wait4_from_sibling_thread trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_outlives_forking_thread trusted hands the syscall surface 1 kernel buffers, and needs fork too
-child_soak_cross_thread_fork_reap trusted hands the syscall surface 1000 kernel buffers, and needs fork too
-child_pdeathsig_on_parent_exit trusted hands the syscall surface 3 kernel buffers, and needs fork too
+child_leader_exits_first trusted hands the syscall surface kernel buffers, and needs fork too
+child_last_thread_notifies_parent trusted hands the syscall surface kernel buffers, and needs fork too
+child_sigkill_thread_in_kernel trusted hands the syscall surface kernel buffers, and needs fork too
+child_group_exit_status_zombie_leader trusted hands the syscall surface kernel buffers, and needs fork too
+child_exec_from_last_thread trusted hands the syscall surface kernel buffers, and needs fork too
+child_kill_group_zombie_leader trusted hands the syscall surface kernel buffers, and needs fork too
+child_exit_group_status_zombie_leader trusted hands the syscall surface kernel buffers, and needs fork too
+child_wait4_from_sibling_thread trusted hands the syscall surface kernel buffers, and needs fork too
+child_outlives_forking_thread trusted hands the syscall surface kernel buffers, and needs fork too
+child_soak_cross_thread_fork_reap trusted hands the syscall surface kernel buffers, and needs fork too
+child_pdeathsig_on_parent_exit trusted hands the syscall surface kernel buffers, and needs fork too
 child_pdeathsig_parent_killed fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 child_soak_pdeathsig fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-child_socket_peer_gone_readable trusted hands the syscall surface 27 kernel buffers, and needs linux-abi too
-itimer_alarm_remaining_and_cancel trusted hands the syscall surface 8 kernel buffers, and needs fork too
-itimer_alarm_fires_once trusted hands the syscall surface 4 kernel buffers, and needs fork too
-itimer_setitimer_validation trusted hands the syscall surface 38 kernel buffers, and needs fork too
-itimer_interval_reloads_and_skips trusted hands the syscall surface 8 kernel buffers, and needs fork too
-itimer_cpu_timers_count_ticks trusted hands the syscall surface 16 kernel buffers, and needs fork too
-itimer_not_inherited_by_fork trusted hands the syscall surface 8 kernel buffers, and needs fork too
-itimer_expire_due_fires_due trusted hands the syscall surface 5 kernel buffers, and needs fork too
-itimer_posix_create_and_siginfo trusted hands the syscall surface 35 kernel buffers, and needs fork too
-itimer_posix_settime_gettime_overrun trusted hands the syscall surface 37 kernel buffers, and needs fork too
-itimer_posix_absolute_and_clocks trusted hands the syscall surface 40 kernel buffers, and needs fork too
-itimer_posix_argument_validation trusted hands the syscall surface 39 kernel buffers, and needs fork too
-itimer_posix_limit_and_delete trusted hands the syscall surface 73 kernel buffers, and needs fork too
-itimer_flood_pending_signal_is_cheap trusted hands the syscall surface 580 kernel buffers, and needs fork too
-itimer_flood_ignored_and_floors trusted hands the syscall surface 31 kernel buffers, and needs fork too
-itimer_pools_do_not_starve_intervals trusted hands the syscall surface 12 kernel buffers, and needs fork too
-itimer_signo_validated_as_int trusted hands the syscall surface 38 kernel buffers, and needs fork too
+child_socket_peer_gone_readable trusted hands the syscall surface kernel buffers, and needs linux-abi too
+itimer_alarm_remaining_and_cancel trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_alarm_fires_once trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_setitimer_validation trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_interval_reloads_and_skips trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_cpu_timers_count_ticks trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_not_inherited_by_fork trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_expire_due_fires_due trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_posix_create_and_siginfo trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_posix_settime_gettime_overrun trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_posix_absolute_and_clocks trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_posix_argument_validation trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_posix_limit_and_delete trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_flood_pending_signal_is_cheap trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_flood_ignored_and_floors trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_pools_do_not_starve_intervals trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_signo_validated_as_int trusted hands the syscall surface kernel buffers, and needs fork too
 itimer_thread_generation_guards_slot fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-itimer_setitimer_null_and_si_pid trusted hands the syscall surface 12 kernel buffers, and needs fork too
-itimer_exec_in_threaded_process trusted hands the syscall surface 9 kernel buffers, and needs fork too
-itimer_decide_fires_on_yield trusted hands the syscall surface 5 kernel buffers, and needs fork too
-itimer_soak_interval_many_ticks trusted hands the syscall surface 8 kernel buffers, and needs fork too
-itimer_soak_fork_exit_churn trusted hands the syscall surface 6900 kernel buffers, and needs fork too
+itimer_setitimer_null_and_si_pid trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_exec_in_threaded_process trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_decide_fires_on_yield trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_soak_interval_many_ticks trusted hands the syscall surface kernel buffers, and needs fork too
+itimer_soak_fork_exit_churn trusted hands the syscall surface kernel buffers, and needs fork too
 ipc_channel_reply_refuses_non_receivers fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_receiver_death_ends_its_calls fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_receiver_without_a_handle_replies fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -427,18 +412,18 @@ ipc_channel_dropped_message_releases_objects fork forks, which needs aliased map
 ipc_channel_reclaim_on_task_teardown fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_uncollected_outcomes_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_quota_connect_charges_the_client fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_waitset_fd_wake trusted hands the syscall surface 7 kernel buffers
-ipc_waitset_fd_soak trusted hands the syscall surface 13336 kernel buffers
-ipc_endpoint_fd_op_abi linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-ipc_endpoint_fd_readiness linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-ipc_endpoint_fd_hangs_up_with_its_handle linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-ipc_endpoint_fd_close_ordering trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-ipc_endpoint_fd_epoll_edge_rearm trusted hands the syscall surface 22 kernel buffers, and needs linux-abi too
-ipc_endpoint_fd_rejects_io linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
+ipc_waitset_fd_wake trusted hands the syscall surface kernel buffers
+ipc_waitset_fd_soak trusted hands the syscall surface kernel buffers
+ipc_endpoint_fd_op_abi linux-abi the Linux personality has no WebAssembly ABI backend
+ipc_endpoint_fd_readiness linux-abi the Linux personality has no WebAssembly ABI backend
+ipc_endpoint_fd_hangs_up_with_its_handle linux-abi the Linux personality has no WebAssembly ABI backend
+ipc_endpoint_fd_close_ordering trusted hands the syscall surface kernel buffers, and needs linux-abi too
+ipc_endpoint_fd_epoll_edge_rearm trusted hands the syscall surface kernel buffers, and needs linux-abi too
+ipc_endpoint_fd_rejects_io linux-abi the Linux personality has no WebAssembly ABI backend
 ipc_endpoint_fd_keyed_wakeups fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-ipc_endpoint_fd_epoll_wait_wakes trusted hands the syscall surface 6 kernel buffers
-ipc_endpoint_fd_epoll_soak trusted hands the syscall surface 635836 kernel buffers, and needs linux-abi too
-ipc_endpoint_fd_blocking_soak trusted hands the syscall surface 3516 kernel buffers
+ipc_endpoint_fd_epoll_wait_wakes trusted hands the syscall surface kernel buffers
+ipc_endpoint_fd_epoll_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+ipc_endpoint_fd_blocking_soak trusted hands the syscall surface kernel buffers
 ipc_credentials_spawn_stamp_fails_closed program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 ipc_credentials_spawn_stamp_failure_soak program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 ipc_credentials_transition_requires_cap program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
@@ -467,7 +452,7 @@ label_soak_register_load_cycles program starts an ELF program; the WebAssembly l
 label_child_calls_are_the_intersection program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_entered_only_by_its_program program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_stamp_is_narrow program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
-label_child_may_not_start_programs linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
+label_child_may_not_start_programs linux-abi the Linux personality has no WebAssembly ABI backend
 label_child_not_entered_with_handles program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_soak program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_real_execve fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -508,12 +493,12 @@ input_raw_typematic_suppressed fork forks, which needs aliased mappings (mem::AL
 input_raw_stale_repress_releases_first fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_raw_stale_boundary_and_normal_release fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_raw_stress_lost_releases_balance fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_raw_ps2_reaches_bus trusted hands the syscall surface 4 kernel buffers, and needs fork too
+input_raw_ps2_reaches_bus trusted hands the syscall surface kernel buffers, and needs fork too
 input_raw_capability_gate fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_raw_drop_caps_only_removes_the_named_bits fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_raw_poll_bounds_and_faults trusted hands the syscall surface 4 kernel buffers, and needs fork too
-input_raw_display_owner_reports_the_compositor trusted hands the syscall surface 2 kernel buffers, and needs fork too
-input_raw_legacy_display_path_unchanged trusted hands the syscall surface 6 kernel buffers, and needs fork too
+input_raw_poll_bounds_and_faults trusted hands the syscall surface kernel buffers, and needs fork too
+input_raw_display_owner_reports_the_compositor trusted hands the syscall surface kernel buffers, and needs fork too
+input_raw_legacy_display_path_unchanged trusted hands the syscall surface kernel buffers, and needs fork too
 input_console_capability_gate fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_console_claim_lifecycle fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_console_stale_holders_hold_nothing fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -537,33 +522,33 @@ input_pointer_tap_edges_only fork forks, which needs aliased mappings (mem::ALIA
 input_pointer_place_publishes_absolute fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_pointer_stress_mixed_producers fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_source_capability_gate fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_source_device_ids_are_stamped trusted hands the syscall surface 2 kernel buffers, and needs fork too
-input_source_class_and_ranges_enforced trusted hands the syscall surface 2 kernel buffers, and needs fork too
-input_source_ownership_and_stale_ids trusted hands the syscall surface 6 kernel buffers, and needs fork too
-input_source_close_releases_held trusted hands the syscall surface 2 kernel buffers, and needs fork too
-input_source_task_death_releases_held trusted hands the syscall surface 2 kernel buffers, and needs fork too
+input_source_device_ids_are_stamped trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_class_and_ranges_enforced trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_ownership_and_stale_ids trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_close_releases_held trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_task_death_releases_held trusted hands the syscall surface kernel buffers, and needs fork too
 input_source_table_bound_and_reclaim fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_source_rate_limited trusted hands the syscall surface 11 kernel buffers, and needs fork too
-input_gamepad_class_and_ranges trusted hands the syscall surface 1 kernel buffers, and needs fork too
-input_gamepad_device_record_from_every_class trusted hands the syscall surface 2 kernel buffers, and needs fork too
-input_gamepad_close_releases_all_32_buttons trusted hands the syscall surface 2 kernel buffers, and needs fork too
-input_gamepad_close_centres_held_axes trusted hands the syscall surface 3 kernel buffers, and needs fork too
-input_gamepad_axis_tail_merges_by_replacing trusted hands the syscall surface 2 kernel buffers, and needs fork too
+input_source_rate_limited trusted hands the syscall surface kernel buffers, and needs fork too
+input_gamepad_class_and_ranges trusted hands the syscall surface kernel buffers, and needs fork too
+input_gamepad_device_record_from_every_class trusted hands the syscall surface kernel buffers, and needs fork too
+input_gamepad_close_releases_all_32_buttons trusted hands the syscall surface kernel buffers, and needs fork too
+input_gamepad_close_centres_held_axes trusted hands the syscall surface kernel buffers, and needs fork too
+input_gamepad_axis_tail_merges_by_replacing trusted hands the syscall surface kernel buffers, and needs fork too
 input_source_register_raises_driver fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 input_source_closing_one_source_keeps_the_input_share fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_source_register_and_close_announce trusted hands the syscall surface 2 kernel buffers, and needs fork too
-input_source_task_teardown_announces trusted hands the syscall surface 1 kernel buffers, and needs fork too
+input_source_register_and_close_announce trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_task_teardown_announces trusted hands the syscall surface kernel buffers, and needs fork too
 input_source_dead_owner_reclaim_announces fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_source_driver_cannot_forge_source trusted hands the syscall surface 4 kernel buffers, and needs fork too
+input_source_driver_cannot_forge_source trusted hands the syscall surface kernel buffers, and needs fork too
 input_source_records_never_merge fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_source_table_capability_gate trusted hands the syscall surface 1 kernel buffers, and needs fork too
-input_source_table_contents trusted hands the syscall surface 4 kernel buffers, and needs fork too
-input_source_table_dead_owner_listed_until_released trusted hands the syscall surface 1 kernel buffers, and needs fork too
-input_source_table_header_cuts_the_stream trusted hands the syscall surface 3 kernel buffers, and needs fork too
-input_source_table_bounds_and_faults trusted hands the syscall surface 7 kernel buffers, and needs fork too
+input_source_table_capability_gate trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_table_contents trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_table_dead_owner_listed_until_released trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_table_header_cuts_the_stream trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_table_bounds_and_faults trusted hands the syscall surface kernel buffers, and needs fork too
 input_source_priority_stress_generations fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-input_source_stress_generations trusted hands the syscall surface 39999 kernel buffers, and needs fork too
-input_source_stress_many_producers trusted hands the syscall surface 30648 kernel buffers, and needs fork too
+input_source_stress_generations trusted hands the syscall surface kernel buffers, and needs fork too
+input_source_stress_many_producers trusted hands the syscall surface kernel buffers, and needs fork too
 ipc_registry_register_resolve_roundtrip fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_owner_death_releases fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_registry_list_reflects_state fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -584,41 +569,41 @@ boot_io_ata_run_bounds device needs PC hardware the web machine has none of
 boot_io_fat_boot_volume_whole_vs_windows device needs PC hardware the web machine has none of
 boot_io_pci_enumeration device needs PC hardware the web machine has none of
 fw_i8042_probe_cases device needs PC hardware the web machine has none of
-fw_syslog_reads_the_ring trusted hands the syscall surface 200 kernel buffers, and needs linux-abi too
+fw_syslog_reads_the_ring trusted hands the syscall surface kernel buffers, and needs linux-abi too
 fw_framebuffer_is_write_combining device needs PC hardware the web machine has none of
 dev_pci_enumeration device needs PC hardware the web machine has none of
 dev_pci_bar_size_probe device needs PC hardware the web machine has none of
 dev_pci_capability_walk device needs PC hardware the web machine has none of
-dev_irq_raise_ack_ordering trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_irq_exclusive_line_ebusy trusted hands the syscall surface 8 kernel buffers, and needs fork too
-dev_irq_shared_needs_all_opt_in trusted hands the syscall surface 6 kernel buffers, and needs fork too
-dev_irq_unclaimed_line_safe trusted hands the syscall surface 2 kernel buffers, and needs device too
-dev_irq_shared_one_message_per_armed_claimant trusted hands the syscall surface 6 kernel buffers, and needs fork too
-dev_irq_shared_deadline_drops_laggard trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_irq_shared_late_ack_recovery trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_irq_shared_late_ack_without_miss trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_irq_shared_all_laggards_release_line trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_irq_shared_arm_during_round trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_irq_kernel_handler trusted hands the syscall surface 2 kernel buffers, and needs device too
-dev_irq_polling_fallback trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_irq_dead_endpoint trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_irq_queue_full_retry trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_msi_raise_ack_ordering trusted hands the syscall surface 2 kernel buffers
-dev_msi_storm_queue_depth_one trusted hands the syscall surface 2 kernel buffers
-dev_msi_teardown_vector_in_flight trusted hands the syscall surface 4 kernel buffers
-dev_msi_falls_back_to_intx trusted hands the syscall surface 68 kernel buffers, and needs fork too
-dev_msi_soak trusted hands the syscall surface 4000 kernel buffers
-dev_irq_prompt_idle_claimant trusted hands the syscall surface 2 kernel buffers, and needs device too
-dev_irq_prompt_storm_slow_claimant trusted hands the syscall surface 2 kernel buffers, and needs device too
-dev_irq_prompt_laggard_stays_masked_in_interrupt trusted hands the syscall surface 2 kernel buffers, and needs fork too
+dev_irq_raise_ack_ordering trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_exclusive_line_ebusy trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_shared_needs_all_opt_in trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_unclaimed_line_safe trusted hands the syscall surface kernel buffers, and needs device too
+dev_irq_shared_one_message_per_armed_claimant trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_shared_deadline_drops_laggard trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_shared_late_ack_recovery trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_shared_late_ack_without_miss trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_shared_all_laggards_release_line trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_shared_arm_during_round trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_kernel_handler trusted hands the syscall surface kernel buffers, and needs device too
+dev_irq_polling_fallback trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_dead_endpoint trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_queue_full_retry trusted hands the syscall surface kernel buffers, and needs fork too
+dev_msi_raise_ack_ordering trusted hands the syscall surface kernel buffers
+dev_msi_storm_queue_depth_one trusted hands the syscall surface kernel buffers
+dev_msi_teardown_vector_in_flight trusted hands the syscall surface kernel buffers
+dev_msi_falls_back_to_intx trusted hands the syscall surface kernel buffers, and needs fork too
+dev_msi_soak trusted hands the syscall surface kernel buffers
+dev_irq_prompt_idle_claimant trusted hands the syscall surface kernel buffers, and needs device too
+dev_irq_prompt_storm_slow_claimant trusted hands the syscall surface kernel buffers, and needs device too
+dev_irq_prompt_laggard_stays_masked_in_interrupt trusted hands the syscall surface kernel buffers, and needs fork too
 dev_irq_channel_caller_side_refused fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_irq_channel_receive_only trusted hands the syscall surface 2 kernel buffers, and needs fork too
+dev_irq_channel_receive_only trusted hands the syscall surface kernel buffers, and needs fork too
 dev_irq_channel_bad_out_pointer_leaves_nothing fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_irq_channel_release_ends_it trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_irq_channel_soak_no_leaks trusted hands the syscall surface 600 kernel buffers, and needs fork too
-dev_irq_rate_holds_a_storm trusted hands the syscall surface 2 kernel buffers
-dev_irq_rate_spares_a_busy_line trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_irq_rate_soak_storms trusted hands the syscall surface 6 kernel buffers
+dev_irq_channel_release_ends_it trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_channel_soak_no_leaks trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_rate_holds_a_storm trusted hands the syscall surface kernel buffers
+dev_irq_rate_spares_a_busy_line trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_rate_soak_storms trusted hands the syscall surface kernel buffers
 dev_sys_claim_release_roundtrip fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_claim_refusals_are_atomic fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_acl_is_class_specific fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -637,184 +622,184 @@ sys_gpu_driver_policy_is_exactly_the_class_rules fork forks, which needs aliased
 sys_gpu_policy_stress_generations fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_boot_policy_confines_each_driver_to_its_class fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_boot_policy_stress_claim_release fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_sys_inspect_reports_owners_rules_and_denials trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_sys_inspect_stress_during_claims trusted hands the syscall surface 2000 kernel buffers, and needs fork too
+dev_sys_inspect_reports_owners_rules_and_denials trusted hands the syscall surface kernel buffers, and needs fork too
+dev_sys_inspect_stress_during_claims trusted hands the syscall surface kernel buffers, and needs fork too
 dev_sys_cfg_bounds_and_mask fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_cfg_bus_master_needs_dma fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_cfg_needs_config_right fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_sys_list_rows_and_gates trusted hands the syscall surface 3 kernel buffers, and needs fork too
+dev_sys_list_rows_and_gates trusted hands the syscall surface kernel buffers, and needs fork too
 dev_sys_small_ops fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_teardown_releases_everything trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_zombie_holds_no_claim trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_teardown_leaves_shared_rounds trusted hands the syscall surface 6 kernel buffers, and needs fork too
+dev_teardown_releases_everything trusted hands the syscall surface kernel buffers, and needs fork too
+dev_zombie_holds_no_claim trusted hands the syscall surface kernel buffers, and needs fork too
+dev_teardown_leaves_shared_rounds trusted hands the syscall surface kernel buffers, and needs fork too
 dev_teardown_unmaps_live_space fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_dma_copy_out_failure_undoes_everything fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_dma_layout_and_zeroing trusted hands the syscall surface 4 kernel buffers, and needs fork too
+dev_dma_layout_and_zeroing trusted hands the syscall surface kernel buffers, and needs fork too
 dev_dma_hostile_input fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_dma_fragmentation trusted hands the syscall surface 20 kernel buffers, and needs fork too
-dev_dma_quota trusted hands the syscall surface 7 kernel buffers, and needs fork too
-dev_dma_client_last_close_quarantines trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_dma_early_close_quiesces trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_dma_general_allocator_skips_live_pool trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_dma_records_are_recycled trusted hands the syscall surface 128 kernel buffers, and needs fork too
-dev_dma_lifetime_transfer trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_dma_share_only trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_dma_teardown_releases_all trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_dma_teardown_unmaps_from_a_live_group trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_dma_busmaster_ordering trusted hands the syscall surface 6 kernel buffers, and needs fork too
-dev_stress_dma_spawn_kill_soak trusted hands the syscall surface 816 kernel buffers, and needs fork too
-dev_stress_irq_storm_queue_depth_one trusted hands the syscall surface 2 kernel buffers, and needs fork too
-dev_stress_irq_shared_storm_with_laggard trusted hands the syscall surface 4 kernel buffers, and needs fork too
-dev_stress_claim_kill_soak_10k trusted hands the syscall surface 20000 kernel buffers, and needs fork too
+dev_dma_fragmentation trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_quota trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_client_last_close_quarantines trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_early_close_quiesces trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_general_allocator_skips_live_pool trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_records_are_recycled trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_lifetime_transfer trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_share_only trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_teardown_releases_all trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_teardown_unmaps_from_a_live_group trusted hands the syscall surface kernel buffers, and needs fork too
+dev_dma_busmaster_ordering trusted hands the syscall surface kernel buffers, and needs fork too
+dev_stress_dma_spawn_kill_soak trusted hands the syscall surface kernel buffers, and needs fork too
+dev_stress_irq_storm_queue_depth_one trusted hands the syscall surface kernel buffers, and needs fork too
+dev_stress_irq_shared_storm_with_laggard trusted hands the syscall surface kernel buffers, and needs fork too
+dev_stress_claim_kill_soak_10k trusted hands the syscall surface kernel buffers, and needs fork too
 dev_stress_claim_release_syscall_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-dev_fuzz_syscall_arguments trusted hands the syscall surface 1221 kernel buffers, and needs fork too
-dev_fuzz_lifecycle_soak trusted hands the syscall surface 9560 kernel buffers, and needs fork too
-dev_irq_delivery_high_device_ids trusted hands the syscall surface 4 kernel buffers, and needs fork too
+dev_fuzz_syscall_arguments trusted hands the syscall surface kernel buffers, and needs fork too
+dev_fuzz_lifecycle_soak trusted hands the syscall surface kernel buffers, and needs fork too
+dev_irq_delivery_high_device_ids trusted hands the syscall surface kernel buffers, and needs fork too
 dev_map_bar_above_4g device needs PC hardware the web machine has none of
 fs_alias_holders_use_canonical_names fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fs_fat_read_only_erofs device needs PC hardware the web machine has none of
-fs_getdents64_ramfs_directory trusted hands the syscall surface 14 kernel buffers, and needs disk too
-fs_fat_volume_uses_its_own_device disk needs a file system on a disk, which the web machine has none of (WA2)
-fsops_append_file_semantics trusted hands the syscall surface 33 kernel buffers, and needs disk too
-fsops_write_file_owner_replaces trusted hands the syscall surface 17 kernel buffers, and needs disk too
-fsops_soak_owner_rewrites trusted hands the syscall surface 4001 kernel buffers, and needs disk too
-fsops_abi_sees_native_rewrites trusted hands the syscall surface 6 kernel buffers, and needs disk too
-fsops_abi_sees_native_attributes disk needs a file system on a disk, which the web machine has none of (WA2)
-fsops_abi_sees_native_directories disk needs a file system on a disk, which the web machine has none of (WA2)
-fsops_native_sees_abi_mutations disk needs a file system on a disk, which the web machine has none of (WA2)
-fsops_soak_cross_table_coherence disk needs a file system on a disk, which the web machine has none of (WA2)
-fsops_soak_append_churn trusted hands the syscall surface 4126 kernel buffers, and needs disk too
-fsops_read_at_semantics trusted hands the syscall surface 57 kernel buffers, and needs disk too
-fsops_soak_read_at_stream trusted hands the syscall surface 7300 kernel buffers, and needs disk too
-fsops_stat_fs_semantics trusted hands the syscall surface 20 kernel buffers, and needs disk too
-fsops_soak_stat_fs trusted hands the syscall surface 2805 kernel buffers, and needs disk too
-fsops_shell_file_lifecycle trusted hands the syscall surface 27 kernel buffers, and needs disk too
-fsops_errors_are_reported trusted hands the syscall surface 17 kernel buffers, and needs disk too
-fsops_readdir_line_boundaries trusted hands the syscall surface 90 kernel buffers, and needs disk too
-fsops_kernel_pointers_refused trusted hands the syscall surface 5 kernel buffers, and needs disk too
-fsops_soak_file_churn trusted hands the syscall surface 20995 kernel buffers, and needs disk too
-fs_abi_mkdir_rename_rmdir trusted hands the syscall surface 10 kernel buffers, and needs disk too
-fs_abi_unlink_while_open trusted hands the syscall surface 17 kernel buffers, and needs disk too
-fs_ext2_mount_device_wiring disk needs a file system on a disk, which the web machine has none of (WA2)
-linux_data_roundtrip_and_persist trusted hands the syscall surface 24 kernel buffers, and needs linux-abi too
-linux_data_open_flags trusted hands the syscall surface 26 kernel buffers, and needs linux-abi too
-linux_data_seek_bounds trusted hands the syscall surface 19 kernel buffers, and needs linux-abi too
-linux_data_positional_io trusted hands the syscall surface 26 kernel buffers, and needs linux-abi too
-linux_data_positional_io_bad_inputs trusted hands the syscall surface 9 kernel buffers, and needs linux-abi too
-linux_data_snapshot_positional_io trusted hands the syscall surface 9 kernel buffers, and needs linux-abi too
-linux_data_bad_user_buffers trusted hands the syscall surface 18 kernel buffers, and needs linux-abi too
-linux_data_write_beyond_one_piece trusted hands the syscall surface 12201 kernel buffers, and needs linux-abi too
-linux_data_ftruncate_truncate trusted hands the syscall surface 34 kernel buffers, and needs linux-abi too
-linux_data_truncate_bad_inputs trusted hands the syscall surface 11 kernel buffers, and needs linux-abi too
-linux_data_fsync_sync_are_durable trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-linux_data_statfs trusted hands the syscall surface 11 kernel buffers, and needs linux-abi too
-linux_data_unlink_while_open trusted hands the syscall surface 27 kernel buffers, and needs linux-abi too
-linux_data_rename_while_open trusted hands the syscall surface 23 kernel buffers, and needs linux-abi too
-linux_data_rename_over_open_file trusted hands the syscall surface 22 kernel buffers, and needs linux-abi too
-linux_data_names_changed_behind_the_registry trusted hands the syscall surface 20 kernel buffers, and needs linux-abi too
-linux_data_permission_denials trusted hands the syscall surface 16 kernel buffers, and needs linux-abi too
-linux_data_create_no_read_bit trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_data_read_only_volume trusted hands the syscall surface 27 kernel buffers, and needs linux-abi too
-linux_rmdir_open_unlinked trusted hands the syscall surface 44 kernel buffers, and needs linux-abi too
-linux_rmdir_parked_nested trusted hands the syscall surface 36 kernel buffers, and needs linux-abi too
-linux_rmdir_parked_refused trusted hands the syscall surface 18 kernel buffers, and needs linux-abi too
-linux_rmdir_parked_transient_holder trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_rmdir_parked_soak trusted hands the syscall surface 3588 kernel buffers, and needs linux-abi too
-linux_data_reserved_prefix_is_refused trusted hands the syscall surface 24 kernel buffers, and needs linux-abi too
-linux_data_soak_create_write_unlink trusted hands the syscall surface 3372 kernel buffers, and needs linux-abi too
-linux_data_soak_fd_table_churn trusted hands the syscall surface 4924 kernel buffers, and needs linux-abi too
-linux_data_soak_fill_and_free trusted hands the syscall surface 556 kernel buffers, and needs linux-abi too
-linux_proc_mounts_lists_the_table trusted hands the syscall surface 66 kernel buffers, and needs linux-abi too
-linux_proc_mounts_read_only_volume trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-linux_getdents_matches_getdents64 trusted hands the syscall surface 13 kernel buffers, and needs linux-abi too
-linux_getdents_whole_records trusted hands the syscall surface 24 kernel buffers, and needs linux-abi too
-linux_getdents_bad_descriptors trusted hands the syscall surface 8 kernel buffers, and needs linux-abi too
-linux_getdents_bad_buffer trusted hands the syscall surface 9 kernel buffers, and needs linux-abi too
-linux_statx_fields trusted hands the syscall surface 35 kernel buffers, and needs linux-abi too
-linux_stat_family_owner trusted hands the syscall surface 236 kernel buffers, and needs linux-abi too
-linux_statx_empty_path_and_dirfd trusted hands the syscall surface 23 kernel buffers, and needs linux-abi too
-linux_statx_flags_mask_and_errors trusted hands the syscall surface 44 kernel buffers, and needs linux-abi too
-linux_statx_bad_pointers trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_vectored_positional_roundtrip trusted hands the syscall surface 58 kernel buffers, and needs linux-abi too
-linux_vectored_readv_writev_walk trusted hands the syscall surface 17 kernel buffers, and needs linux-abi too
-linux_vectored_bad_inputs trusted hands the syscall surface 21 kernel buffers, and needs linux-abi too
-linux_vectored_v2_flags trusted hands the syscall surface 53 kernel buffers, and needs linux-abi too
-linux_vectored_read_only_volume trusted hands the syscall surface 17 kernel buffers, and needs linux-abi too
-linux_vectored_snapshot_io trusted hands the syscall surface 24 kernel buffers, and needs linux-abi too
-linux_vectored_soak trusted hands the syscall surface 6300 kernel buffers, and needs linux-abi too
-linux_data_chmod_matrix trusted hands the syscall surface 98 kernel buffers, and needs linux-abi too
-linux_data_attr_descriptor_forms trusted hands the syscall surface 87 kernel buffers, and needs linux-abi too
-linux_data_chown_rules trusted hands the syscall surface 110 kernel buffers, and needs linux-abi too
-linux_data_utimes_rules trusted hands the syscall surface 157 kernel buffers, and needs linux-abi too
-linux_data_attrs_read_only trusted hands the syscall surface 34 kernel buffers, and needs linux-abi too
-linux_data_attrs_survive_remount trusted hands the syscall surface 37 kernel buffers, and needs linux-abi too
-linux_data_soak_attr_churn trusted hands the syscall surface 6975 kernel buffers, and needs linux-abi too
-linux_cwd_roundtrip trusted hands the syscall surface 25 kernel buffers, and needs linux-abi too
-linux_cwd_dot_and_dotdot trusted hands the syscall surface 22 kernel buffers, and needs linux-abi too
-linux_cwd_chdir_errors trusted hands the syscall surface 57 kernel buffers, and needs linux-abi too
-linux_cwd_search_permission trusted hands the syscall surface 20 kernel buffers, and needs linux-abi too
-linux_cwd_fchdir trusted hands the syscall surface 26 kernel buffers, and needs linux-abi too
-linux_cwd_getcwd_bounds_and_pointers trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-linux_cwd_removed trusted hands the syscall surface 13 kernel buffers, and needs linux-abi too
-linux_cwd_proc_self_cwd trusted hands the syscall surface 11 kernel buffers, and needs linux-abi too
-linux_cwd_relative_paths_both_mounts trusted hands the syscall surface 204 kernel buffers, and needs linux-abi too
-linux_cwd_dirfd_ignores_cwd trusted hands the syscall surface 63 kernel buffers, and needs linux-abi too
-linux_cwd_fork_inherits trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_cwd_execve_relative trusted hands the syscall surface 102 kernel buffers, and needs linux-abi too
-linux_cwd_soak_fork_chdir_io trusted hands the syscall surface 2803 kernel buffers, and needs linux-abi too
-linux_fd_dups_share_offset trusted hands the syscall surface 105 kernel buffers, and needs linux-abi too
-linux_fd_fork_exec_inherit_redirect trusted hands the syscall surface 34 kernel buffers, and needs linux-abi too
-linux_fd_soak_inherited_redirects trusted hands the syscall surface 20800 kernel buffers, and needs linux-abi too
-linux_fd_fork_inherit_stdin_ext2 trusted hands the syscall surface 27 kernel buffers, and needs linux-abi too
-linux_fd_soak_inherited_stdin trusted hands the syscall surface 1350 kernel buffers, and needs linux-abi too
-linux_fd_forked_child_reopens_stdio_null trusted hands the syscall surface 40 kernel buffers, and needs linux-abi too
-linux_fd_soak_forked_null_stdio trusted hands the syscall surface 12000 kernel buffers, and needs fork too
-linux_filemap_cache_body_write_path trusted hands the syscall surface 314 kernel buffers, and needs linux-abi too
-linux_filemap_cache_body_soak trusted hands the syscall surface 3339 kernel buffers, and needs linux-abi too
-linux_filemap_cache_body_fallocate trusted hands the syscall surface 46 kernel buffers, and needs linux-abi too
-linux_filemap_handler_frame_not_read_in_the_sweep trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-linux_image_instances_share_text trusted hands the syscall surface 104 kernel buffers, and needs linux-abi too
-linux_image_running_program_is_protected trusted hands the syscall surface 119 kernel buffers, and needs linux-abi too
-linux_image_open_for_writing_is_copied trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_image_unshareable_segments_are_copied trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-linux_image_native_table_protects_a_running_program trusted hands the syscall surface 7 kernel buffers, and needs linux-abi too
-linux_image_native_rename_keeps_protection trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_image_text_quota_follows_write_access trusted hands the syscall surface 104 kernel buffers, and needs linux-abi too
-linux_image_soak trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_filemap_private trusted hands the syscall surface 50 kernel buffers, and needs linux-abi too
-linux_filemap_shared trusted hands the syscall surface 66 kernel buffers, and needs linux-abi too
-linux_filemap_shared_survives_exit_and_remount trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_filemap_refusals_and_protection trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-linux_filemap_fork trusted hands the syscall surface 32 kernel buffers, and needs linux-abi too
-linux_filemap_truncate_and_unlink trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_filemap_partial_unmap_and_mremap trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
-linux_filemap_soak trusted hands the syscall surface 220 kernel buffers, and needs linux-abi too
-linux_filemap_dirty_tracking_and_flusher trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_filemap_parked_fault_stale_translation trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_filemap_lost_fault_race_no_extra_reference trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_filemap_store_during_writeback trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_filemap_killed_writeback_stops_waiting trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_filemap_fork_write_protect trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_filemap_reaped_dirty_page_defers_the_write trusted hands the syscall surface 7 kernel buffers, and needs linux-abi too
-linux_filemap_truncate_down_and_up trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_filemap_parked_fault_soak trusted hands the syscall surface 4 kernel buffers, and needs linux-abi too
-linux_filemap_refresh_keeps_a_stored_page trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_filemap_change_behind_the_cache trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
-linux_link_names_share_a_file trusted hands the syscall surface 198 kernel buffers, and needs linux-abi too
-linux_link_refusals trusted hands the syscall surface 92 kernel buffers, and needs linux-abi too
-linux_link_protected_hardlinks trusted hands the syscall surface 72 kernel buffers, and needs linux-abi too
-linux_link_read_only_volume trusted hands the syscall surface 17 kernel buffers, and needs linux-abi too
-linux_link_survives_remount trusted hands the syscall surface 39 kernel buffers, and needs linux-abi too
-linux_link_unlink_while_open trusted hands the syscall surface 98 kernel buffers, and needs linux-abi too
-linux_link_renames trusted hands the syscall surface 122 kernel buffers, and needs linux-abi too
-linux_link_one_registry_entry trusted hands the syscall surface 20 kernel buffers, and needs linux-abi too
-linux_link_locks_shared trusted hands the syscall surface 16 kernel buffers, and needs linux-abi too
-linux_link_stale_entry_does_not_hide_open_file trusted hands the syscall surface 32 kernel buffers, and needs linux-abi too
-linux_link_shared_mapping trusted hands the syscall surface 46 kernel buffers, and needs linux-abi too
-fs_ramfs_dir_link_counts trusted hands the syscall surface 222 kernel buffers, and needs linux-abi too
-linux_filemap_cache_body_blob_links trusted hands the syscall surface 417 kernel buffers, and needs linux-abi too
-linux_link_soak_cycles trusted hands the syscall surface 10560 kernel buffers, and needs linux-abi too
-linux_link_soak_mapping trusted hands the syscall surface 1120 kernel buffers, and needs linux-abi too
+fs_getdents64_ramfs_directory trusted hands the syscall surface kernel buffers, and needs disk too
+fs_fat_volume_uses_its_own_device disk needs the boot volume mounted as the root of the native and Linux tables, which the web machine's suite mounts none of
+fsops_append_file_semantics trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_write_file_owner_replaces trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_soak_owner_rewrites trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_abi_sees_native_rewrites trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_abi_sees_native_attributes disk needs the boot volume mounted as the root of the native and Linux tables, which the web machine's suite mounts none of
+fsops_abi_sees_native_directories disk needs the boot volume mounted as the root of the native and Linux tables, which the web machine's suite mounts none of
+fsops_native_sees_abi_mutations disk needs the boot volume mounted as the root of the native and Linux tables, which the web machine's suite mounts none of
+fsops_soak_cross_table_coherence disk needs the boot volume mounted as the root of the native and Linux tables, which the web machine's suite mounts none of
+fsops_soak_append_churn trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_read_at_semantics trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_soak_read_at_stream trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_stat_fs_semantics trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_soak_stat_fs trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_shell_file_lifecycle trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_errors_are_reported trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_readdir_line_boundaries trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_kernel_pointers_refused trusted hands the syscall surface kernel buffers, and needs disk too
+fsops_soak_file_churn trusted hands the syscall surface kernel buffers, and needs disk too
+fs_abi_mkdir_rename_rmdir trusted hands the syscall surface kernel buffers, and needs disk too
+fs_abi_unlink_while_open trusted hands the syscall surface kernel buffers, and needs disk too
+fs_ext2_mount_device_wiring disk needs the boot volume mounted as the root of the native and Linux tables, which the web machine's suite mounts none of
+linux_data_roundtrip_and_persist trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_open_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_seek_bounds trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_positional_io trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_positional_io_bad_inputs trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_snapshot_positional_io trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_bad_user_buffers trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_write_beyond_one_piece trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_ftruncate_truncate trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_truncate_bad_inputs trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_fsync_sync_are_durable trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_statfs trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_unlink_while_open trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_rename_while_open trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_rename_over_open_file trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_names_changed_behind_the_registry trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_permission_denials trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_create_no_read_bit trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_read_only_volume trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_rmdir_open_unlinked trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_rmdir_parked_nested trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_rmdir_parked_refused trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_rmdir_parked_transient_holder trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_rmdir_parked_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_reserved_prefix_is_refused trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_soak_create_write_unlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_soak_fd_table_churn trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_soak_fill_and_free trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_proc_mounts_lists_the_table trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_proc_mounts_read_only_volume trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_getdents_matches_getdents64 trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_getdents_whole_records trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_getdents_bad_descriptors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_getdents_bad_buffer trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_statx_fields trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_stat_family_owner trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_statx_empty_path_and_dirfd trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_statx_flags_mask_and_errors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_statx_bad_pointers trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_vectored_positional_roundtrip trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_vectored_readv_writev_walk trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_vectored_bad_inputs trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_vectored_v2_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_vectored_read_only_volume trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_vectored_snapshot_io trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_vectored_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_chmod_matrix trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_attr_descriptor_forms trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_chown_rules trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_utimes_rules trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_attrs_read_only trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_attrs_survive_remount trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_data_soak_attr_churn trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_roundtrip trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_dot_and_dotdot trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_chdir_errors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_search_permission trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_fchdir trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_getcwd_bounds_and_pointers trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_removed trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_proc_self_cwd trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_relative_paths_both_mounts trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_dirfd_ignores_cwd trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_fork_inherits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_execve_relative trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_cwd_soak_fork_chdir_io trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_dups_share_offset trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_fork_exec_inherit_redirect trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_soak_inherited_redirects trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_fork_inherit_stdin_ext2 trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_soak_inherited_stdin trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_forked_child_reopens_stdio_null trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fd_soak_forked_null_stdio trusted hands the syscall surface kernel buffers, and needs fork too
+linux_filemap_cache_body_write_path trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_cache_body_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_cache_body_fallocate trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_handler_frame_not_read_in_the_sweep trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_instances_share_text trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_running_program_is_protected trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_open_for_writing_is_copied trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_unshareable_segments_are_copied trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_native_table_protects_a_running_program trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_native_rename_keeps_protection trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_text_quota_follows_write_access trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_image_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_private trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_shared trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_shared_survives_exit_and_remount trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_refusals_and_protection trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_fork trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_truncate_and_unlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_partial_unmap_and_mremap trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_dirty_tracking_and_flusher trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_parked_fault_stale_translation trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_lost_fault_race_no_extra_reference trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_store_during_writeback trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_killed_writeback_stops_waiting trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_fork_write_protect trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_reaped_dirty_page_defers_the_write trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_truncate_down_and_up trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_parked_fault_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_refresh_keeps_a_stored_page trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_change_behind_the_cache trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_names_share_a_file trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_protected_hardlinks trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_read_only_volume trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_survives_remount trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_unlink_while_open trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_renames trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_one_registry_entry trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_locks_shared trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_stale_entry_does_not_hide_open_file trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_shared_mapping trusted hands the syscall surface kernel buffers, and needs linux-abi too
+fs_ramfs_dir_link_counts trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_cache_body_blob_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_soak_cycles trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_link_soak_mapping trusted hands the syscall surface kernel buffers, and needs linux-abi too
 bcache_deferred_rule fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 bcache_deferred_writeback_by_users fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 bcache_soak_deferred_writeback fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -839,8 +824,8 @@ provider_queued_behind_another_disk fork forks, which needs aliased mappings (me
 provider_deferral_is_bounded fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_soak_slow_requests fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_kill_mid_request_releases_slot fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-provider_never_waits_for_the_vfs trusted hands the syscall surface 4 kernel buffers, and needs fork too
-provider_soak_vfs_refusals trusted hands the syscall surface 4000 kernel buffers, and needs fork too
+provider_never_waits_for_the_vfs trusted hands the syscall surface kernel buffers, and needs fork too
+provider_soak_vfs_refusals trusted hands the syscall surface kernel buffers, and needs fork too
 provider_watchdog_spares_the_provider fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_watchdog_sync_reaches_a_deferred_volume fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_never_writes_back_a_deferred_volume fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -857,15 +842,15 @@ provider_vectored_soak fork forks, which needs aliased mappings (mem::ALIASED_MA
 provider_signal_term_ends_the_providers_wait fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_signal_term_takes_no_request fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_signal_soak_term_unwinds_the_provider fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-provider_sys_gate trusted hands the syscall surface 49 kernel buffers, and needs fork too
-provider_sys_request_cycle trusted hands the syscall surface 9 kernel buffers, and needs fork too
-provider_sys_hostile_lengths trusted hands the syscall surface 12 kernel buffers, and needs fork too
+provider_sys_gate trusted hands the syscall surface kernel buffers, and needs fork too
+provider_sys_request_cycle trusted hands the syscall surface kernel buffers, and needs fork too
+provider_sys_hostile_lengths trusted hands the syscall surface kernel buffers, and needs fork too
 provider_dead_slot_is_reused fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_live_scanned_and_claimed_slots_are_kept fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_stale_generation_never_reaches_a_new_disk fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_claim_cycle fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_claim_dies_with_its_task fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-provider_raw_syscalls_are_gated_and_checked trusted hands the syscall surface 9 kernel buffers, and needs fork too
+provider_raw_syscalls_are_gated_and_checked trusted hands the syscall surface kernel buffers, and needs fork too
 provider_kernel_mounted_disk_is_pinned fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_stale_provider_handle_is_refused fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 provider_churn_one_slot_400_times fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -896,106 +881,104 @@ fuse_endless_directory fork forks, which needs aliased mappings (mem::ALIASED_MA
 fuse_signal_term_ends_the_daemons_wait fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_signal_term_takes_no_request fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_signal_soak_term_unwinds_the_daemon fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-fuse_sys_gate trusted hands the syscall surface 18 kernel buffers, and needs fork too
-fuse_sys_request_cycle trusted hands the syscall surface 198 kernel buffers, and needs fork too
-fuse_sys_hostile_buffers trusted hands the syscall surface 258 kernel buffers, and needs fork too
+fuse_sys_gate trusted hands the syscall surface kernel buffers, and needs fork too
+fuse_sys_request_cycle trusted hands the syscall surface kernel buffers, and needs fork too
+fuse_sys_hostile_buffers trusted hands the syscall surface kernel buffers, and needs fork too
 fuse_eject_list_and_stop fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_eject_busy_names_holders fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_eject_queued_request_answered_first fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-fuse_eject_syscalls trusted hands the syscall surface 6 kernel buffers, and needs fork too
+fuse_eject_syscalls trusted hands the syscall surface kernel buffers, and needs fork too
 fuse_eject_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 fuse_daemon_served_with_tables_free fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 service_spawn_child_parent_and_wait program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
-service_spawn_unknown_file_fails trusted hands the syscall surface 19 kernel buffers
+service_spawn_unknown_file_fails trusted hands the syscall surface kernel buffers
 service_spawn_linux_child_is_supervised program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
-service_spawn_linux_unknown_file_fails trusted hands the syscall surface 19 kernel buffers
+service_spawn_linux_unknown_file_fails trusted hands the syscall surface kernel buffers
 service_soak_spawn_linux_child_generations program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
-spawn_native_argv_env_reach_child trusted hands the syscall surface 23 kernel buffers, and needs disk too
-spawn_linux_argv_env_reach_child trusted hands the syscall surface 20 kernel buffers, and needs disk too
-spawn_path_with_space_spawns trusted hands the syscall surface 57 kernel buffers, and needs disk too
-spawn_cred_stamps_child trusted hands the syscall surface 39 kernel buffers, and needs disk too
-spawn_boot_spawn_argv_is_a_vector trusted hands the syscall surface 20 kernel buffers, and needs disk too
-spawn_limit_errors_leak_nothing trusted hands the syscall surface 105 kernel buffers, and needs disk too
-spawn_malformed_requests_einval trusted hands the syscall surface 304 kernel buffers, and needs disk too
-spawn_unmapped_memory_efault disk needs a file system on a disk, which the web machine has none of (WA2)
-spawn_cred_without_capability_eperm trusted hands the syscall surface 61 kernel buffers, and needs disk too
-spawn_soak_spawnv_exit_cycles trusted hands the syscall surface 209521 kernel buffers, and needs disk too
-spawn_soak_denied_spawns disk needs a file system on a disk, which the web machine has none of (WA2)
-spawn_dev_label_refusals trusted hands the syscall surface 315 kernel buffers, and needs disk too
-spawn_dev_label_stamps_child trusted hands the syscall surface 63 kernel buffers, and needs disk too
-spawn_dev_label_namespace trusted hands the syscall surface 19 kernel buffers, and needs disk too
-spawn_stdio_hands_descriptors trusted hands the syscall surface 177 kernel buffers, and needs disk too
-spawn_soak_dev_label_cycles trusted hands the syscall surface 145780 kernel buffers, and needs disk too
-native_exec_argv_with_spaces_reaches_program trusted hands the syscall surface 1 kernel buffers, and needs program too
-native_exec_spawn_inherits_fds_args_and_reports_status trusted hands the syscall surface 5 kernel buffers, and needs program too
+spawn_native_argv_env_reach_child trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_linux_argv_env_reach_child trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_path_with_space_spawns trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_cred_stamps_child trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_boot_spawn_argv_is_a_vector trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_limit_errors_leak_nothing trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_malformed_requests_einval trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_cred_without_capability_eperm trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_soak_spawnv_exit_cycles trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_dev_label_refusals trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_dev_label_stamps_child trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_dev_label_namespace trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_stdio_hands_descriptors trusted hands the syscall surface kernel buffers, and needs disk too
+spawn_soak_dev_label_cycles trusted hands the syscall surface kernel buffers, and needs disk too
+native_exec_argv_with_spaces_reaches_program trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_spawn_inherits_fds_args_and_reports_status trusted hands the syscall surface kernel buffers, and needs program too
 native_exec_reap_is_specific_to_the_child program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
-native_exec_failures_report_errno_without_leaking trusted hands the syscall surface 10 kernel buffers, and needs program too
-native_exec_background_program_is_reaped_through_the_shell trusted hands the syscall surface 1 kernel buffers, and needs program too
-native_exec_read_char_follows_redirected_stdin trusted hands the syscall surface 3 kernel buffers, and needs program too
-native_exec_read_char_leaves_seqpacket_messages_intact trusted hands the syscall surface 4 kernel buffers, and needs program too
-native_exec_soak_spawn_exit_cycles trusted hands the syscall surface 385 kernel buffers, and needs program too
-exec_perm_spawn_matrix trusted hands the syscall surface 456 kernel buffers
-exec_perm_execve_matrix trusted hands the syscall surface 166 kernel buffers, and needs linux-abi too
-exec_perm_root_needs_one_x_bit trusted hands the syscall surface 114 kernel buffers
-exec_perm_soak_denied trusted hands the syscall surface 190342 kernel buffers
-exec_perm_soak_allowed trusted hands the syscall surface 190152 kernel buffers
-exec_perm_program_recorded trusted hands the syscall surface 38 kernel buffers
-exec_perm_program_alias trusted hands the syscall surface 19 kernel buffers
-exec_perm_program_soak trusted hands the syscall surface 95057 kernel buffers
-confine_files_matrix trusted hands the syscall surface 35 kernel buffers, and needs linux-abi too
-confine_creation_and_change trusted hands the syscall surface 42 kernel buffers, and needs linux-abi too
-confine_ancestors_are_only_visible trusted hands the syscall surface 191 kernel buffers, and needs linux-abi too
-confine_dot_dot_and_dirfds trusted hands the syscall surface 22 kernel buffers, and needs linux-abi too
-confine_fabricated_entries trusted hands the syscall surface 33 kernel buffers, and needs linux-abi too
-confine_execve_and_native_programs trusted hands the syscall surface 23 kernel buffers, and needs linux-abi too
-confine_native_filesystem_calls trusted hands the syscall surface 26 kernel buffers
-confine_unconfined_are_untouched trusted hands the syscall surface 8 kernel buffers, and needs linux-abi too
-confine_sockets trusted hands the syscall surface 30 kernel buffers, and needs linux-abi too
-confine_no_process_creation trusted hands the syscall surface 38 kernel buffers
-confine_inherited_descriptors_are_scrubbed trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-confine_terminal_reads_are_eof trusted hands the syscall surface 3 kernel buffers, and needs linux-abi too
+native_exec_failures_report_errno_without_leaking trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_background_program_is_reaped_through_the_shell trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_read_char_follows_redirected_stdin trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_read_char_leaves_seqpacket_messages_intact trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_soak_spawn_exit_cycles trusted hands the syscall surface kernel buffers, and needs program too
+exec_perm_spawn_matrix trusted hands the syscall surface kernel buffers
+exec_perm_execve_matrix trusted hands the syscall surface kernel buffers, and needs linux-abi too
+exec_perm_root_needs_one_x_bit trusted hands the syscall surface kernel buffers
+exec_perm_soak_denied trusted hands the syscall surface kernel buffers
+exec_perm_soak_allowed trusted hands the syscall surface kernel buffers
+exec_perm_program_recorded trusted hands the syscall surface kernel buffers
+exec_perm_program_alias trusted hands the syscall surface kernel buffers
+exec_perm_program_soak trusted hands the syscall surface kernel buffers
+confine_files_matrix trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_creation_and_change trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_ancestors_are_only_visible trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_dot_dot_and_dirfds trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_fabricated_entries trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_native_filesystem_calls trusted hands the syscall surface kernel buffers
+confine_unconfined_are_untouched trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_sockets trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_no_process_creation trusted hands the syscall surface kernel buffers
+confine_inherited_descriptors_are_scrubbed trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_terminal_reads_are_eof trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_signals_stay_in_the_process fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-confine_dangerous_calls_stay_unimplemented linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-confine_reload_revoke_and_sticky trusted hands the syscall surface 14 kernel buffers, and needs linux-abi too
-confine_wildcard_rules_grant_nothing trusted hands the syscall surface 5 kernel buffers, and needs linux-abi too
-confine_refusals_are_audited trusted hands the syscall surface 11 kernel buffers, and needs linux-abi too
-confine_soak trusted hands the syscall surface 65168 kernel buffers, and needs linux-abi too
-display_bind_input_present_roundtrip trusted hands the syscall surface 5 kernel buffers, and needs fork too
-display_modifier_keys_reach_compositor trusted hands the syscall surface 4 kernel buffers, and needs fork too
-display_modifier_hotkey_soak trusted hands the syscall surface 2003 kernel buffers, and needs fork too
-display_modifier_per_key_transitions trusted hands the syscall surface 7 kernel buffers, and needs fork too
-display_modifier_per_key_soak trusted hands the syscall surface 3003 kernel buffers, and needs fork too
-display_nav_and_function_keys trusted hands the syscall surface 4 kernel buffers, and needs fork too
-display_ctrl_letter_is_letter trusted hands the syscall surface 4 kernel buffers, and needs fork too
-display_key_decode_soak trusted hands the syscall surface 3075 kernel buffers, and needs fork too
+confine_dangerous_calls_stay_unimplemented linux-abi the Linux personality has no WebAssembly ABI backend
+confine_reload_revoke_and_sticky trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_wildcard_rules_grant_nothing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_refusals_are_audited trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+display_bind_input_present_roundtrip trusted hands the syscall surface kernel buffers, and needs fork too
+display_modifier_keys_reach_compositor trusted hands the syscall surface kernel buffers, and needs fork too
+display_modifier_hotkey_soak trusted hands the syscall surface kernel buffers, and needs fork too
+display_modifier_per_key_transitions trusted hands the syscall surface kernel buffers, and needs fork too
+display_modifier_per_key_soak trusted hands the syscall surface kernel buffers, and needs fork too
+display_nav_and_function_keys trusted hands the syscall surface kernel buffers, and needs fork too
+display_ctrl_letter_is_letter trusted hands the syscall surface kernel buffers, and needs fork too
+display_key_decode_soak trusted hands the syscall surface kernel buffers, and needs fork too
 display_close_buffer_releases fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-display_close_buffer_refuses_screen trusted hands the syscall surface 2 kernel buffers, and needs fork too
+display_close_buffer_refuses_screen trusted hands the syscall surface kernel buffers, and needs fork too
 display_close_buffer_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-display_present_damage_pixels trusted hands the syscall surface 2 kernel buffers, and needs fork too
-display_present_one_pixel trusted hands the syscall surface 2 kernel buffers, and needs fork too
-display_present_partial_unmap trusted hands the syscall surface 2 kernel buffers, and needs fork too
-display_present_small_soak trusted hands the syscall surface 2 kernel buffers, and needs fork too
-display_fast_present_layout_ops trusted hands the syscall surface 4 kernel buffers, and needs fork too
-display_fast_present_full_screen_chunks trusted hands the syscall surface 2 kernel buffers, and needs fork too
-display_fast_present_chunks_revalidate trusted hands the syscall surface 4 kernel buffers, and needs fork too
-display_fast_present_full_screen_soak trusted hands the syscall surface 2 kernel buffers, and needs fork too
-display_wheel_reaches_compositor trusted hands the syscall surface 4 kernel buffers, and needs fork too
-display_plain_mouse_and_resync trusted hands the syscall surface 5 kernel buffers, and needs fork too
-display_wheel_soak_bounded_queue trusted hands the syscall surface 5 kernel buffers, and needs fork too
-display_logical_bind_sizes trusted hands the syscall surface 10 kernel buffers, and needs fork too
-display_logical_bind_sizes_configured_cap trusted hands the syscall surface 10 kernel buffers, and needs fork too
-display_logical_present_offsets_and_clips trusted hands the syscall surface 2 kernel buffers, and needs fork too
-display_large_screens_fit_the_budgets trusted hands the syscall surface 4 kernel buffers, and needs fork too
-display_mode_switch_refusals trusted hands the syscall surface 2 kernel buffers
+display_present_damage_pixels trusted hands the syscall surface kernel buffers, and needs fork too
+display_present_one_pixel trusted hands the syscall surface kernel buffers, and needs fork too
+display_present_partial_unmap trusted hands the syscall surface kernel buffers, and needs fork too
+display_present_small_soak trusted hands the syscall surface kernel buffers, and needs fork too
+display_fast_present_layout_ops trusted hands the syscall surface kernel buffers, and needs fork too
+display_fast_present_full_screen_chunks trusted hands the syscall surface kernel buffers, and needs fork too
+display_fast_present_chunks_revalidate trusted hands the syscall surface kernel buffers, and needs fork too
+display_fast_present_full_screen_soak trusted hands the syscall surface kernel buffers, and needs fork too
+display_wheel_reaches_compositor trusted hands the syscall surface kernel buffers, and needs fork too
+display_plain_mouse_and_resync trusted hands the syscall surface kernel buffers, and needs fork too
+display_wheel_soak_bounded_queue trusted hands the syscall surface kernel buffers, and needs fork too
+display_logical_bind_sizes trusted hands the syscall surface kernel buffers, and needs fork too
+display_logical_bind_sizes_configured_cap trusted hands the syscall surface kernel buffers, and needs fork too
+display_logical_present_offsets_and_clips trusted hands the syscall surface kernel buffers, and needs fork too
+display_large_screens_fit_the_budgets trusted hands the syscall surface kernel buffers, and needs fork too
+display_mode_switch_refusals trusted hands the syscall surface kernel buffers
 sysinfo_snapshot_fields_sane heap the kernel heap is a fixed part of the linear memory, not frames the allocator counts
 sysinfo_snapshot_reflects_spawned_task fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 sysinfo_soak_snapshot_task_churn fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-wallclock_reads_sane_time trusted hands the syscall surface 2 kernel buffers, and needs linux-abi too
-wallclock_clock_settime_contract trusted hands the syscall surface 18 kernel buffers, and needs linux-abi too
-wallclock_soak_monotone_and_settable trusted hands the syscall surface 202004 kernel buffers, and needs linux-abi too
-wallclock_monotonic_clock_is_fine_and_bounded trusted hands the syscall surface 6 kernel buffers, and needs linux-abi too
+wallclock_reads_sane_time trusted hands the syscall surface kernel buffers, and needs linux-abi too
+wallclock_clock_settime_contract trusted hands the syscall surface kernel buffers, and needs linux-abi too
+wallclock_soak_monotone_and_settable trusted hands the syscall surface kernel buffers, and needs linux-abi too
+wallclock_monotonic_clock_is_fine_and_bounded trusted hands the syscall surface kernel buffers, and needs linux-abi too
 serial_mirror_returns_to_a_killed_caller fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-serial_enosys_repeats_are_counted linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
+serial_enosys_repeats_are_counted linux-abi the Linux personality has no WebAssembly ABI backend
 forensics_exec_sets_the_comm fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 forensics_exit_line_names_the_process fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 forensics_exit_line_waits_for_the_last_thread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -1035,31 +1018,31 @@ task_guard_window_kernel_task_replay_is_charged_to_nobody fork forks, which need
 task_guard_window_release_clears_the_booking fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_window_report_scales_with_many_threads fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_window_threads_come_and_go_mid_window fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-hardening_linux_abi_kernel_pointers_are_refused linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_display_bad_pointers_leave_no_state trusted hands the syscall surface 3 kernel buffers, and needs fork too
-hardening_display_bind_requires_capability trusted hands the syscall surface 2 kernel buffers, and needs fork too
+hardening_linux_abi_kernel_pointers_are_refused linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_display_bad_pointers_leave_no_state trusted hands the syscall surface kernel buffers, and needs fork too
+hardening_display_bind_requires_capability trusted hands the syscall surface kernel buffers, and needs fork too
 hardening_children_inherit_credentials fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 hardening_teardown_releases_fabric_state fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 hardening_soak_teardown_generations fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 hardening_user_memory_quota_released_on_exit fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 hardening_concurrent_clients_are_not_a_deadlock fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
-hardening_noncanonical_fs_base_is_rejected linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_execve_failure_releases_address_space trusted hands the syscall surface 281 kernel buffers, and needs linux-abi too
+hardening_noncanonical_fs_base_is_rejected linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_execve_failure_releases_address_space trusted hands the syscall surface kernel buffers, and needs linux-abi too
 hardening_out_of_range_segment_is_refused_without_leaking program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
-hardening_vectored_io_and_poll_reject_hostile_counts linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_getrandom_is_bounded_and_checks_the_buffer linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_vectored_io_within_limits_still_works linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_soak_bounded_user_counts linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_lseek_overflow_and_past_eof linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_user_pointer_field_offsets_do_not_overflow linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_huge_memory_ranges_return_fast linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_mremap_is_bounded_by_the_mmap_area linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_soak_sparse_huge_ranges linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_mmap_family_rejects_overflowing_lengths linux-abi the Linux personality has no WebAssembly ABI backend (WA2)
-hardening_epoll_rejects_self_and_cyclic_registration trusted hands the syscall surface 12 kernel buffers, and needs linux-abi too
-hardening_epoll_rejects_bottom_up_growth trusted hands the syscall surface 10 kernel buffers, and needs linux-abi too
-linux_filemap_read_then_write_keeps_writable_parents trusted hands the syscall surface 6 kernel buffers
+hardening_vectored_io_and_poll_reject_hostile_counts linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_getrandom_is_bounded_and_checks_the_buffer linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_vectored_io_within_limits_still_works linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_soak_bounded_user_counts linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_lseek_overflow_and_past_eof linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_user_pointer_field_offsets_do_not_overflow linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_huge_memory_ranges_return_fast linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_mremap_is_bounded_by_the_mmap_area linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_soak_sparse_huge_ranges linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_mmap_family_rejects_overflowing_lengths linux-abi the Linux personality has no WebAssembly ABI backend
+hardening_epoll_rejects_self_and_cyclic_registration trusted hands the syscall surface kernel buffers, and needs linux-abi too
+hardening_epoll_rejects_bottom_up_growth trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_read_then_write_keeps_writable_parents trusted hands the syscall surface kernel buffers
 task_preempt_same_class_wake_bounded spin its threads spin with interrupts on and never enter the kernel; nothing can interrupt a Worker (plan 5.4)
 task_preempt_irq_wake_idle_latency device needs PC hardware the web machine has none of
-ipc_waitset_ns_deadline timer no deadline timer: a wait ends at the tick, and the host's sleep may overshoot it
-vfs_unlock_soak_stalled_mount timer its naps last a tick here (no deadline timer), a hundred times what it is tuned for, and a strict call on /w then meets a names lock another mount holds (Io)
+ipc_waitset_ns_deadline timer no one-shot high-resolution timer: a wait ends at the next tick, and the host's sleep may overshoot it
+vfs_unlock_soak_stalled_mount timer no one-shot high-resolution timer: its naps last a tick, a hundred times what it is tuned for, and a strict call on /w can then meet a names lock another mount holds (Io)

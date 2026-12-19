@@ -43,7 +43,9 @@
 //! every copy is made in the calls of one of its tasks.
 
 use super::*;
+#[cfg(target_arch = "wasm32")]
 use crate::task::MAX_TASKS;
+#[cfg(target_arch = "wasm32")]
 use core::sync::atomic::{AtomicBool, AtomicU32};
 
 #[cfg(target_arch = "wasm32")]
@@ -52,12 +54,15 @@ mod sync;
 pub use sync::{pins_to_gate, sync_in, sync_out};
 
 /// One mapper's copy of buffer `object`: `len` bytes at `va` of the
-/// program memory `table` names.
+/// program memory `table` names, of the buffer's `frames` (a buffer's
+/// frames never change; kept here, a sync looks up no buffer).
 struct Replica {
     object: u64,
     table: u64,
     va: u64,
     len: u64,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    frames: Vec<PhysAddr>,
     /// The buffer's bytes changed since this copy last took them (or it
     /// never took them): fill it before its program runs again.
     stale: bool,
@@ -89,18 +94,23 @@ impl Default for Copies {
 /// Words kept per program memory, by its space's slot (`tables_id() - 1`):
 /// one per task and the boot space's, and one spare. A memory is every
 /// thread's of its program (stage WA4b), so its copies are kept exact at
-/// the handoffs of any of them.
+/// the handoffs of any of them. Only where copies exist: elsewhere no copy
+/// is ever recorded (`is_copy_space` is false), and the words would be dead.
+#[cfg(target_arch = "wasm32")]
 const SPACE_WORDS: usize = MAX_TASKS + 2;
 /// Per program memory: the copies in it, so a task whose memory holds none
 /// passes every sync without the registry's lock (and the deadline timer
 /// can ask without waiting for it).
+#[cfg(target_arch = "wasm32")]
 static HELD: [AtomicU32; SPACE_WORDS] = [const { AtomicU32::new(0) }; SPACE_WORDS];
 /// Per program memory: whether one of its copies is to be filled.
+#[cfg(target_arch = "wasm32")]
 static STALE: [AtomicBool; SPACE_WORDS] = [const { AtomicBool::new(false) }; SPACE_WORDS];
 
 /// The word index of the memory `table` names; `None` past the words, a
 /// memory every check then treats as holding copies, stale ones too (the
 /// slow path, always right).
+#[cfg(target_arch = "wasm32")]
 fn word_of(table: u64) -> Option<usize> {
     let id = AddressSpace::from_raw(table).tables_id().checked_sub(1)?;
     usize::try_from(id)
@@ -108,23 +118,14 @@ fn word_of(table: u64) -> Option<usize> {
         .filter(|&index| index < SPACE_WORDS)
 }
 
-/// Count one copy more (`up`) or less in `table`'s memory.
-fn count_held(table: u64, up: bool) {
-    if let Some(index) = word_of(table) {
-        if up {
-            HELD[index].fetch_add(1, Ordering::Relaxed);
-        } else {
-            HELD[index].fetch_sub(1, Ordering::Relaxed);
-        }
-    }
-}
-
 /// Whether `table`'s memory may hold a copy.
+#[cfg(target_arch = "wasm32")]
 fn may_hold(table: u64) -> bool {
     word_of(table).is_none_or(|index| HELD[index].load(Ordering::Relaxed) != 0)
 }
 
 /// Mark `table`'s memory as holding a copy to fill.
+#[cfg(target_arch = "wasm32")]
 fn mark_stale(table: u64) {
     if let Some(index) = word_of(table) {
         STALE[index].store(true, Ordering::Relaxed);
@@ -132,15 +133,33 @@ fn mark_stale(table: u64) {
 }
 
 /// Whether `table`'s memory may hold a copy to fill.
+#[cfg(target_arch = "wasm32")]
 fn is_stale(table: u64) -> bool {
     word_of(table).is_none_or(|index| STALE[index].load(Ordering::Relaxed))
 }
 
 /// Its copies are being filled: clear the mark.
+#[cfg(target_arch = "wasm32")]
 fn clear_stale(table: u64) {
     if let Some(index) = word_of(table) {
         STALE[index].store(false, Ordering::Relaxed);
     }
+}
+
+/// Count a copy made (`made`) or dropped in `table`'s memory, and mark a
+/// new one to be filled. Nothing where no copy is made.
+fn count_copy(table: u64, made: bool) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(index) = word_of(table) {
+        if made {
+            HELD[index].fetch_add(1, Ordering::Relaxed);
+            STALE[index].store(true, Ordering::Relaxed);
+        } else {
+            HELD[index].fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (table, made);
 }
 
 impl Copies {
@@ -199,26 +218,33 @@ impl Copies {
         self.spare.insert(at, range);
     }
 
-    /// Record a copy of buffer `object` at `va` of `table`, filled before
-    /// its program next runs.
-    pub(super) fn add(&mut self, object: u64, table: u64, va: u64, len: u64) {
+    /// Record a copy of buffer `object` (its `frames`) at `va` of `table`,
+    /// filled before its program next runs.
+    pub(super) fn add(
+        &mut self,
+        object: u64,
+        table: u64,
+        va: u64,
+        len: u64,
+        frames: Vec<PhysAddr>,
+    ) {
         self.live.push(Replica {
             object,
             table,
             va,
             len,
+            frames,
             stale: true,
         });
-        count_held(table, true);
-        mark_stale(table);
+        count_copy(table, true);
     }
 
     /// Drop the copy at `va` of `table`, its range kept as a spare; false
     /// when no copy is there (the mapping maps frames). On the Worker of
-    /// the copy's program, what it holds becomes the buffer's bytes first
-    /// (`frames`): a program's last writes before a close or an exit are
-    /// the buffer's, as on shared frames.
-    pub(super) fn release(&mut self, table: u64, va: u64, frames: &[PhysAddr]) -> bool {
+    /// the copy's program, what it holds becomes the buffer's bytes first:
+    /// a program's last writes before a close or an exit are the buffer's,
+    /// as on shared frames.
+    pub(super) fn release(&mut self, table: u64, va: u64) -> bool {
         let Some(index) = self
             .live
             .iter()
@@ -227,11 +253,9 @@ impl Copies {
             return false;
         };
         #[cfg(target_arch = "wasm32")]
-        sync::settle_closing(self, index, frames);
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = frames;
+        sync::settle_closing(self, index);
         let copy = self.live.swap_remove(index);
-        count_held(copy.table, false);
+        count_copy(copy.table, false);
         self.give_back(table, va, copy.len);
         true
     }

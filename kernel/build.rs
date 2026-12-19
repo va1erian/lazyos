@@ -383,6 +383,7 @@ fn wasm_link_args() {
         "--export=lazyos_atomic_wait32",
         "--export=lazyos_atomic_wait64",
         "--export=lazyos_atomic_notify",
+        "--export=lazyos_memory_grow",
         "--export=__stack_pointer",
         "--import-memory",
         "--shared-memory",

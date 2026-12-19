@@ -6,15 +6,16 @@
 
 use alloc::vec::Vec;
 
-use super::wasm_modules::{module, sleb, uleb, CLOCK, EXIT, SBRK};
+use super::wasm_modules::{module, sleb, uleb, wasi_module, CLOCK, EXIT, MESSENGER, SBRK};
+use crate::ipc::syscalls::{self as abi, MsgArgs, MsgResult};
+use core::mem::offset_of;
 
-/// The Messenger syscall and its buffer ops (`lazyos_sys::msg::op`).
-const MESSENGER: u64 = 5;
-const BUFFER_CREATE: i64 = 22;
-const BUFFER_MAP: i64 = 23;
-const BUFFER_CLOSE: i64 = 24;
-const CREATE_PAIR: i64 = 7;
-const RECV: i64 = 4;
+/// The Messenger ops the modules make (`ipc::syscalls::abi`).
+const BUFFER_CREATE: i64 = abi::OP_BUFFER_CREATE as i64;
+const BUFFER_MAP: i64 = abi::OP_BUFFER_MAP as i64;
+const BUFFER_CLOSE: i64 = abi::OP_BUFFER_CLOSE as i64;
+const CREATE_PAIR: i64 = abi::OP_CREATE_PAIR as i64;
+const RECV: i64 = abi::OP_RECV as i64;
 
 /// Where the modules keep their words.
 const ARGS: i32 = 0x1000;
@@ -26,14 +27,14 @@ const COUNT: i32 = 0x3018;
 const FIRST: i32 = 0x3020;
 const SECOND: i32 = 0x3028;
 const BREAK: i32 = 0x3030;
-/// Fields of `MsgArgs` and `MsgResult` (`lazyos_sys::msg::abi`).
-const ARG_HANDLE: u64 = 0;
-const ARG_SIZE: u64 = 24;
-const ARG_BUF: u64 = 32;
-const ARG_CAP: u64 = 40;
-const ARG_DEADLINE: u64 = 48;
-const RESULT_VALUE: u64 = 8;
-const RESULT_AUX: u64 = 16;
+/// Fields of `MsgArgs` and `MsgResult` (`ipc::syscalls::abi`).
+const ARG_HANDLE: u64 = offset_of!(MsgArgs, handle) as u64;
+const ARG_SIZE: u64 = offset_of!(MsgArgs, parcel_len) as u64;
+const ARG_BUF: u64 = offset_of!(MsgArgs, buf_ptr) as u64;
+const ARG_CAP: u64 = offset_of!(MsgArgs, buf_cap) as u64;
+const ARG_DEADLINE: u64 = offset_of!(MsgArgs, deadline) as u64;
+const RESULT_VALUE: u64 = offset_of!(MsgResult, value) as u64;
+const RESULT_AUX: u64 = offset_of!(MsgResult, aux) as u64;
 
 /// Exit statuses the modules give when a check fails.
 pub const CALL_FAILED: u64 = 2;
@@ -117,6 +118,10 @@ impl Body {
     fn module(&self) -> Vec<u8> {
         module(&[1], &[self.0.clone()])
     }
+    /// The same code as a WASI program's (`wasm_modules::wasi_module`).
+    fn wasi_module(&self) -> Vec<u8> {
+        wasi_module(&[1], &[self.0.clone()])
+    }
 }
 
 /// Create a `size`-byte buffer and keep its address at [`VA`].
@@ -130,6 +135,16 @@ fn create(body: &mut Body, size: i64) {
 /// `mine` in its first word, then calls `CLOCK` until the second word
 /// holds `answer` (returning) or `ticks` pass (`exit(TIMED_OUT)`).
 pub fn writer(mine: i64, answer: i64, ticks: i64) -> Vec<u8> {
+    writer_body(mine, answer, ticks).module()
+}
+
+/// [`writer`] as a WASI program that makes native calls: its copy is in a
+/// shared memory the host made (stage WA4a).
+pub fn wasi_writer(mine: i64, answer: i64, ticks: i64) -> Vec<u8> {
+    writer_body(mine, answer, ticks).wasi_module()
+}
+
+fn writer_body(mine: i64, answer: i64, ticks: i64) -> Body {
     let mut body = Body::default();
     create(&mut body, 4096);
     body.va().i64(mine).store(0);
@@ -143,7 +158,7 @@ pub fn writer(mine: i64, answer: i64, ticks: i64) -> Vec<u8> {
     body.call(CLOCK, &[]).word(DEADLINE).op(&[0x56]); // i64.gt_u
     body.exit_if(TIMED_OUT);
     body.op(&[0x0c, 0x00, 0x0b, 0x0b]); // br 0, end loop, end block
-    body.module()
+    body
 }
 
 /// `_start` maps buffer `handle`, checks its first word holds `expect`
@@ -336,6 +351,21 @@ pub fn pinned_spinner(spin: i64) -> Vec<u8> {
     body.i32(COUNT).word(COUNT).i64(1).op(&[0x7d]).store(0); // i64.sub
     body.word(COUNT).i64(0).op(&[0x52, 0x0d, 0x00, 0x0b]); // i64.ne, br_if 0, end
     body.module()
+}
+
+/// `_start` creates a 4 KiB buffer, so its task holds a copy, then spins
+/// for good with no call: a program that holds the CPU until the deadline
+/// timer's overrun limit ends it. Native, or WASI (`wasi`): a copy in a
+/// shared memory.
+pub fn pinned_forever(wasi: bool) -> Vec<u8> {
+    let mut body = Body::default();
+    create(&mut body, 4096);
+    body.op(&[0x03, 0x40, 0x0c, 0x00, 0x0b]); // loop, br 0, end
+    if wasi {
+        body.wasi_module()
+    } else {
+        body.module()
+    }
 }
 
 /// `_start` creates a 4 KiB buffer, writes `mine` in its first word, calls

@@ -36,20 +36,51 @@
 //! A program whose task holds buffer copies is not taken: its copies are
 //! exact only because it leaves the CPU inside the kernel
 //! (`ipc::shared::copies`), and a taken one would go on writing them while
-//! others run; merging them belongs with parallel Workers (WA2d). The
-//! copies are per memory, so no thread of the program is taken, and a copy
-//! waits ([`settle`]) for any thread taken before it to be back in the
-//! kernel or holding the CPU. Such a
-//! program that spins keeps the CPU until its next call. The timer then
-//! does not look again on a period: it waits on [`BELL`], which moves when
-//! a program next returns to its code (its next call), as it waits with no
-//! timeout while nothing runs a program's code. An idle machine, or one
-//! held by a program it may not take, costs it nothing.
+//! others run; merging them belongs with parallel Workers (WA2d, folded
+//! into WA4b). The copies are per memory, so no thread of the program is
+//! taken at its deadline, and a copy waits ([`settle`]) for any thread
+//! taken before it to be back in the kernel or holding the CPU. Such a
+//! program that spins keeps the CPU until its next call, for
+//! [`overrun::OVERRUN_PERIODS`] at most: the timer then waits on [`BELL`], which
+//! moves when a program next returns to its code (its next call), with
+//! that limit as its timeout, rather than look again each period. A
+//! program still in its code with the bell unmoved at the limit held the
+//! CPU from every other task, input and kill for that long ([`overrun`]):
+//!
+//! - its only thread is ended, its copies dropped unsynced (as a killed
+//!   task's may be), traced `PROC:WASM:FAIL ... overran`: alone it can
+//!   neither see its copies change nor be helped by a thread of its own;
+//! - one of several threads (stage WA4b) is taken as any thread is, its
+//!   program left running, traced `PROC:WASM:OVERRUN`: a worker thread's
+//!   long computation is honest work, and its siblings (the one that
+//!   draws, say) need the CPU. Until its next call the timer takes it at
+//!   its deadlines as any thread, rather than pin it for another limit
+//!   each time it gets the CPU back. Its Worker writes the memory off the CPU
+//!   until it calls, so what it writes into a copy meanwhile may reach the
+//!   buffer late or be replaced by a peer's bytes: its program's own loss
+//!   (only that memory's copies, which no one else writes), the price of
+//!   not ending it. A copy placed meanwhile still waits for it ([`settle`]).
+//!
+//! With no program in its code the timer waits on the bell with no
+//! timeout: an idle machine costs it nothing.
+//!
+//! Only atomics on the timer's Worker: once `run` hands the CPU to the
+//! scheduler's pick, the timer's Worker runs beside the one that holds the
+//! CPU, so it reads and writes nothing of the kernel's but the atomics
+//! here ([`USER`], [`BELL`], the overrun words), the threads' program words
+//! and the copies' `HELD` counts; kernel state it touches only while it
+//! holds the CPU, between a won swap of [`USER`] and that hand-over
+//! ([`take`]).
 
 use super::exec::FRAME_BYTES;
 use crate::platform::host;
 use crate::task::MAX_TASKS;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+mod overrun;
+use overrun::pinned;
+#[cfg(lazyos_tests)]
+pub use overrun::{overrun_takes, overruns, set_overrun_periods, OVERRUN_PERIODS};
 
 /// The program holding the CPU in its own code, `tag(generation, slot +
 /// 1)`; 0 while the CPU's holder is in the kernel.
@@ -74,13 +105,18 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 static TAKES: AtomicU64 = AtomicU64::new(0);
 /// The timer's steps since boot, for the suite.
 static STEPS: AtomicU64 = AtomicU64::new(0);
+/// The top of the timer's own stack (its canary armed, [`start_timer`]).
+static TIMER_TOP: AtomicU64 = AtomicU64::new(0);
 
 /// How late past its period a tick may be before the timer takes it: a
 /// program that makes calls takes its ticks itself at the gate, sooner.
 const GRACE_NS: u64 = 2_000_000;
 /// [`wasm_preempt`]'s answer "wait on the bell", or'ed with the bell's
-/// value it saw.
+/// value it saw (the low word) and a timeout in milliseconds (bits 32 to
+/// 62; 0 for none).
 const WAIT: u64 = 1 << 63;
+/// The largest timeout a [`WAIT`] answer carries, in milliseconds.
+const WAIT_MS_MAX: u64 = (1 << 31) - 1;
 
 fn tag(generation: u32, low: u32) -> u64 {
     (u64::from(generation) << 32) | u64::from(low)
@@ -125,6 +161,8 @@ pub(super) fn entered(slot: usize, generation: u32) {
         panic!("a reaped task {slot}'s Worker entered the kernel");
     }
     super::threads::set_home(slot);
+    // In the kernel again: pinned again from its next return to its code.
+    overrun::called(slot);
 }
 
 /// The scheduler picked task `slot`'s user frame: if its program never
@@ -181,6 +219,7 @@ fn taken_in(slot: usize, space: crate::mem::AddressSpace) -> bool {
 /// `slot` is reaped: whether its program was taken off the CPU in its own
 /// code, where its Worker still runs (the host ends it).
 pub(super) fn forget(slot: usize) -> bool {
+    overrun::called(slot);
     let was = state(slot).swap(0, Ordering::SeqCst);
     was & 0xffff_ffff == u64::from(TAKEN)
 }
@@ -195,6 +234,14 @@ pub fn takes() -> u64 {
 #[cfg(lazyos_tests)]
 pub fn steps() -> u64 {
     STEPS.load(Ordering::Relaxed)
+}
+
+/// Whether the timer's stack was made and its canary is whole, for the
+/// suite (the timer checks it itself at every take, `take`).
+#[cfg(lazyos_tests)]
+pub fn timer_canary_intact() -> bool {
+    let top = TIMER_TOP.load(Ordering::Relaxed);
+    top != 0 && super::stack::intact_for_test(top)
 }
 
 /// A program went back to its code: move the bell on, and wake the timer
@@ -213,32 +260,53 @@ pub(super) fn start_timer() {
     if STARTED.swap(true, Ordering::Relaxed) {
         return;
     }
-    // A stack of a task's size, the timer's for the whole run.
-    let stack = alloc::vec![0u8; crate::task::KSTACK_SIZE].leak();
-    let top = stack.as_ptr() as u64 + stack.len() as u64;
-    host::start_timer(top & !15, &BELL);
+    // A stack of a task's size, 16-aligned, the timer's for the whole run,
+    // with a task stack's canary at its bottom (`stack::arm`), checked at
+    // every take: no guard page lies under it either.
+    let layout = match core::alloc::Layout::from_size_align(crate::task::KSTACK_SIZE, 16) {
+        Ok(layout) => layout,
+        Err(_) => panic!("the timer's stack layout"),
+    };
+    // SAFETY: `layout` has a nonzero size; the bytes are leaked for the
+    // whole run, the timer Worker's stack and nothing else's.
+    let bottom = unsafe { alloc::alloc::alloc_zeroed(layout) };
+    if bottom.is_null() {
+        panic!("no memory for the deadline timer's stack");
+    }
+    let top = bottom as u64 + crate::task::KSTACK_SIZE as u64;
+    super::stack::arm(top);
+    TIMER_TOP.store(top, Ordering::Relaxed);
+    host::start_timer(top, &BELL);
 }
 
-/// Whether the timer may not take the CPU from the program `user` names:
-/// it holds buffer copies, or the tick is held. Neither changes while the
-/// program runs its code: only kernel code changes them, and a copy is
-/// never placed in a memory one of whose threads runs its code off the CPU
-/// ([`settle`]), so no thread taken before its program's first copy is
-/// still running beside it.
+/// Whether the timer may not take the CPU from the program `user` names
+/// at its deadline: it holds buffer copies (and was not taken at an
+/// overrun since its last call, `overrun::pins`), or the tick is held.
+/// Neither changes while the program runs its code: only kernel code
+/// changes them, and a copy is never placed in a memory one of whose
+/// threads runs its code off the CPU ([`settle`]), so no thread taken
+/// before its program's first copy is still running beside it (one taken
+/// at an overrun is taken after, and taken at its deadlines until it
+/// calls).
 fn declines(user: u64) -> bool {
-    // Its memory is every thread's of its program: their copies pin it.
-    super::threads::program_of(slot_of(user)).is_none_or(crate::ipc::shared::pins_to_gate)
-        || !super::timer::tick_open()
+    overrun::pins(user) || !super::timer::tick_open()
 }
 
 /// Wait on the bell, unless `still` no longer holds once the timer says
 /// it waits (then step again at once): the answer for a state only a
 /// program's return to its code can change.
 fn wait_unless(still: impl Fn() -> bool) -> u64 {
+    wait_unless_for(still, 0)
+}
+
+/// [`wait_unless`], waking after `ns` at most (0: no timeout; rounded up
+/// to the host's milliseconds).
+fn wait_unless_for(still: impl Fn() -> bool, ns: u64) -> u64 {
     WAITING.store(true, Ordering::SeqCst);
     let bell = BELL.load(Ordering::SeqCst);
     if still() {
-        return WAIT | u64::from(bell);
+        let ms = ns.div_ceil(1_000_000).min(WAIT_MS_MAX);
+        return WAIT | (ms << 32) | u64::from(bell);
     }
     WAITING.store(false, Ordering::SeqCst);
     0
@@ -268,7 +336,7 @@ pub extern "C" fn wasm_preempt() -> u64 {
     // would poll).
     let held = || USER.load(Ordering::SeqCst) == user && declines(user);
     if declines(user) {
-        return wait_unless(held);
+        return pinned(user, held);
     }
     if USER
         .compare_exchange(user, 0, Ordering::SeqCst, Ordering::SeqCst)
@@ -282,24 +350,35 @@ pub extern "C" fn wasm_preempt() -> u64 {
     // the CPU now, and give it straight back if so.
     if declines(user) {
         USER.store(user, Ordering::SeqCst);
-        return wait_unless(held);
+        return pinned(user, held);
     }
-    take(user);
+    take(user, None);
     super::time::until_overdue(GRACE_NS).max(1)
 }
 
 /// The timer holds the CPU, taken from the program `user` names (one it
-/// may take, [`declines`]): run the tick for it.
-fn take(user: u64) {
+/// may take, [`declines`], or one past its overrun, `overran`): run the
+/// tick for it. The tick runs on the timer's stack,
+/// whose canary is checked first, and on a Worker that hosts no slot: the
+/// taken program's memory is its own Worker's, unreachable here (a copy
+/// closed in this tick is not synced). Nothing runs before the mask is
+/// closed: a lock released with it open would take a due tick here, on
+/// the timer's Worker, and park it as the program's task.
+fn take(user: u64, overran: Option<overrun::Overran>) {
     let slot = slot_of(user);
     let generation = (user >> 32) as u32;
     super::irq::disable();
+    super::threads::set_home_timer();
+    super::stack::check(TIMER_TOP.load(Ordering::Relaxed));
     TAKES.fetch_add(1, Ordering::Relaxed);
     let base = crate::task::kstack_top(slot) - FRAME_BYTES;
     // The frame first: the host reads it once it sees the state.
     TAKEN_AT[slot].store(base as u32, Ordering::SeqCst);
     state(slot).store(tag(generation, TAKEN), Ordering::SeqCst);
     super::program::write_user_frame(base);
+    if let Some(overran) = overran {
+        overrun::apply(user, overran);
+    }
     let next = super::gates::preempt_gate(base);
     // The scheduler's pick runs; the program's frame, picked again later,
     // gives it the CPU back (`threads::run`), here too if it picked it now.

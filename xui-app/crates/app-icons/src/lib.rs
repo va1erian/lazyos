@@ -74,6 +74,7 @@ pub const PACKAGES: &[(&str, &str)] = &[
     // Notes and LazyWriter on LazyVM (LOS-02).
     ("xui-app/packages/notesj", "accessories-text-editor"),
     ("xui-app/packages/writerj", "x-office-document"),
+    ("xui-app/packages/jarrun", "application-x-executable"),
     ("xui-app/packages/cursored", "input-mouse"),
 ];
 

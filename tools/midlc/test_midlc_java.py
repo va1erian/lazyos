@@ -10,6 +10,7 @@ Run: python tools/midlc/test_midlc_java.py
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from midlc_decls import attach_services  # noqa: E402
 from midlc_java import generate_java  # noqa: E402
-from midlc_java_names import base_name, lower_camel, member  # noqa: E402
+from midlc_java_names import IMPORTED, base_name, lower_camel, member  # noqa: E402
 from midlc_lexer import lex  # noqa: E402
 from midlc_model import MidlError  # noqa: E402
 from midlc_parser import Parser  # noqa: E402
@@ -126,17 +127,45 @@ class JavaBackendTest(unittest.TestCase):
         self.assertNotIn("lit(", card)
         self.assertNotIn("lit(", self.file("os/lazy/demo/card/v1/CardServer.java"))
 
-    def test_rings_left_out(self):
+    def test_shared_memory_left_out(self):
         client = self.file("os/lazy/demo/v1/Demo.java")
         self.assertNotIn("attach(", client)
+        self.assertNotIn("hand(", client)
+        self.assertNotIn("hand(", self.file("os/lazy/demo/v1/DemoServer.java"))
         self.assertIn("notify(long ring)", client)
 
     def test_listener_shapes(self):
         lone = self.file("os/lazy/demo/plain/v1/PlainListener.java")
         self.assertIn("@FunctionalInterface", lone)
         self.assertIn("    void ping();", lone)
-        server = self.file("os/lazy/demo/v1/DemoServer.java")
-        self.assertIn("hand(lazy.msg.Buffer data, os.lazy.demo.plain.v1.PlainListener ch)", server)
+        self.assertIn("    default void stopListening() {", lone)
+        self.assertIn("    default CompletionStage<Void> whenStopped() {", lone)
+
+    def test_publish(self):
+        client = self.file("os/lazy/demo/v1/Demo.java")
+        self.assertIn("public static lazy.msg.Published publish(DemoServer server) {", client)
+        self.assertIn("public static lazy.msg.Published publish(String name, DemoServer server) {", client)
+
+    def test_no_runtime_type_in_what_authors_see(self):
+        # Only a codec's public members name lazy.internal types; a client, server, listener,
+        # record, error or topics class keeps them in its bodies and private fields.
+        runtime = sorted(IMPORTED - {"CompletionStage"})
+        hidden = re.compile(r"\blazy\.internal\b|\b(" + "|".join(runtime) + r")\b")
+        for name, text in sorted(self.files.items()):
+            if name.endswith("Codec.java"):
+                continue
+            lines = text.splitlines()
+            # In an interface a member needs no modifier to be public: every declaration at
+            # the body's indent (the generated code is laid out regularly).
+            interface = any(line.startswith("public interface ") for line in lines)
+            for i, line in enumerate(lines):
+                body = interface and line.startswith("    ") and not line.startswith(("     ", "    }"))
+                member = line.lstrip().startswith(("public ", "protected ")) or (
+                    body and not line.lstrip().startswith(("/", "*", "@")))
+                override = i > 0 and lines[i - 1].strip() == "@Override"
+                signature = re.split(r"[{=]", line, maxsplit=1)[0]
+                if member and not override:
+                    self.assertIsNone(hidden.search(signature), f"{name}: {line.strip()}")
 
     def test_errors_and_topics(self):
         errors = self.file("os/lazy/demo/v1/DemoError.java")
@@ -148,6 +177,8 @@ class JavaBackendTest(unittest.TestCase):
         self.assertIn("lazy.msg.Topic<Mode> demoMode()", topics)
         self.assertNotIn("demoModeFilter", topics)
         self.assertIn("lazy.msg.Qos.LATEST, true", topics)
+        self.assertIn("return TopicAccess.topic(", topics)
+        self.assertNotIn("new lazy.msg.Topic", topics)
 
     def test_enum_and_record(self):
         self.assertIn("    OFF, ON_AIR", self.file("os/lazy/demo/v1/Mode.java"))

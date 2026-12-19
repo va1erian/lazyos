@@ -92,8 +92,9 @@ TARGETS = (
         portable=True,
         backend=False,
         pending=(
-            "the kernel backend runs its suite in Node (python tools/wasm/run.py); "
-            "booting userspace is stage WA2"
+            "the kernel backend runs its suite (python tools/wasm/run.py), boots its services "
+            "(tools/wasm/boot.py) and its desktop in a browser page (tools/wasm/browser.py), "
+            "not from a disk image; packaged apps for it are stage WA4c"
         ),
     ),
 )

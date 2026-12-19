@@ -10,12 +10,13 @@
 //! while the creator stays parked, and a peer's answer it reads; a copy
 //! that waits for a thread the timer took in its code; the
 //! memory's maximum (the cap, a copy refused at it, an initial memory past
-//! it). Stress: a soak of grow, create and close with the buffers, copies,
-//! spares and memory charge flat after it.
+//! it); the load charges the initial memory, not the maximum, and a copy
+//! charges its pages on top, given back at the reap. Stress: a soak of grow, create and
+//! close with the buffers, copies, spares and memory charge flat after it.
 
 use alloc::vec::Vec;
 
-use super::wasm_modules::CLOCK;
+use super::wasm_modules::{CLOCK, SBRK};
 use super::wasm_shared_modules as native;
 use super::wasm_threads_modules::*;
 use super::wasm_wasi::{parent, passed, run, ARGS, ENV};
@@ -28,6 +29,7 @@ pub const CASES: &[(&str, Test)] = &[
     ("wasm_wasi_copy_at_the_end", at_the_end),
     ("wasm_wasi_copy_across_threads", across_threads),
     ("wasm_wasi_copy_memory_cap", memory_cap),
+    ("wasm_wasi_copy_charged", copy_charged),
     ("wasm_wasi_copy_waits_for_a_taken_thread", taken_thread),
     ("wasm_wasi_copy_soak", soak),
 ];
@@ -46,10 +48,10 @@ const RESULT_AUX: u8 = 16;
 /// slots for addresses and handles.
 const MSG_ARGS: i32 = 0x2000;
 const MSG_RESULT: i32 = 0x3000;
-const VA_AT: i32 = 0x3100;
+pub(super) const VA_AT: i32 = 0x3100;
 const VA2_AT: i32 = 0x3108;
 const VA3_AT: i32 = 0x3110;
-const H1_AT: i32 = 0x3118;
+pub(super) const H1_AT: i32 = 0x3118;
 const H2_AT: i32 = 0x3120;
 const H3_AT: i32 = 0x3128;
 const DEADLINE_AT: i32 = 0x3130;
@@ -62,7 +64,7 @@ const PAGE: i64 = 65_536;
 
 /// Create a `size`-byte buffer, its address at `va` and handle at
 /// `handle`; the program ends with `code` when refused.
-fn create(a: &mut Asm, size: i64, va: i32, handle: i32, code: i32) {
+pub(super) fn create(a: &mut Asm, size: i64, va: i32, handle: i32, code: i32) {
     a.i32(MSG_ARGS).i64(size).op(&[0x37, 3, ARG_SIZE]);
     messenger(a, BUFFER_CREATE, code);
     a.i32(va)
@@ -352,6 +354,63 @@ fn memory_cap() -> Result<(), String> {
     let big = module_sized(&Asm::default(), &Asm::default(), cap as u32 + 1, 16_384);
     let refused = task::spawn_linux_child_env("wasicap", &big, &ARGS, &ENV);
     check!(refused.is_err(), "a memory past the cap was started");
+    Ok(())
+}
+
+/// `_start` checks its native break (it starts where its 17 initial
+/// pages end, and `sbrk` may not move it: the libc grows the memory
+/// itself), maps a 64 KiB copy (a page appended to its memory), then
+/// parks for good.
+fn reserve_module() -> Vec<u8> {
+    let mut a = Asm::default();
+    a.syscall(SBRK, &[0]).i64(17 * PAGE).op(&[0x52]).exit_if(32); // i64.ne
+    a.syscall(SBRK, &[4096]).i64(-1).op(&[0x52]).exit_if(33);
+    create(&mut a, PAGE, VA_AT, H1_AT, 31);
+    a.i32(WORD).i32(0).i64(-1).wait32(0).op(&[0x1a]);
+    a.i32(0).call(EXIT);
+    module(&a, &Asm::default())
+}
+
+/// The loader charges a WASI program's initial memory, not its maximum; a
+/// copy appended at the memory's end is charged its page on top (one rule
+/// for all growth, `arch::wasm::aspace::append_private`, the program's
+/// own `memory.grow` included), and all of it comes back. Its native
+/// break starts past its initial memory, and its `sbrk` is refused.
+fn copy_charged() -> Result<(), String> {
+    parent();
+    task::reclaim_pending();
+    let before = held();
+    let uid = crate::ipc::credentials::of(task::current()).uid;
+    let memory = || crate::quota::usage(uid, crate::quota::Resource::UserMemory);
+    let child = task::spawn_linux_child_env("wasicres", &reserve_module(), &ARGS, &ENV)
+        .map_err(|error| format!("spawn: {error}"))?;
+    let guard = super::wasm_common::Child::new(child);
+    let loaded = memory();
+    let reserved = loaded - before.3;
+    // `module` starts at 17 pages and declares 32: the 17 charged, with
+    // the module (a few KiB).
+    check!(
+        reserved > 17 * PAGE as u64 && reserved < 18 * PAGE as u64,
+        "the load charged {reserved} bytes, not the 17 initial pages"
+    );
+    let copied = wait_for(2_000, || {
+        handles::get_for_task(child, 0).is_ok_and(|entry| entry.kind == HandleKind::Buffer)
+            && shared::copy_counts().0 > before.2 .0
+    });
+    check!(
+        copied,
+        "the program never mapped its copy (ended: {:?})",
+        task::reap_child_slot(child)
+    );
+    let after = memory();
+    check!(
+        after == loaded + PAGE as u64,
+        "the appended copy moved the charge from {loaded} to {after}, not by its page"
+    );
+    drop(guard);
+    task::reclaim_pending();
+    let end = held();
+    check!(end == before, "held {before:?}, then {end:?}");
     Ok(())
 }
 

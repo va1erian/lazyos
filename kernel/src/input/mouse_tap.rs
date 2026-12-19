@@ -76,14 +76,12 @@ pub fn place(x: i32, y: i32, width: i32, height: i32) {
     emit(kind::ABS_MOTION, 0, value);
 }
 
-/// Pixel `at` of `pixels` as `0..=0xFFFF`, rounded up, so `inputd`'s
-/// scaling back (`coordinate * (pixels - 1) / 0xFFFF`, rounded down) lands
-/// on the same pixel.
+/// Pixel `at` of `pixels` as `0..=0xFFFF`, so `inputd`'s scaling back
+/// (`inputmap::pointer::scale`) lands on the same pixel: the pair lives in
+/// one place, `inputmap::pointer`.
 #[cfg_attr(not(any(lazyos_tests, target_arch = "wasm32")), allow(dead_code))]
 pub fn normal(at: i32, pixels: i32) -> u16 {
-    let span = i64::from(pixels.max(2) - 1);
-    let scaled = (i64::from(at.max(0)) * 0xFFFF + span - 1) / span;
-    scaled.min(0xFFFF) as u16
+    inputmap::pointer::normal(at, pixels)
 }
 
 fn emit(kind: u8, code: u16, value: i32) {

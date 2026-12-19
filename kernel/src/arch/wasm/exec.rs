@@ -184,7 +184,7 @@ pub fn forget(slot: usize) {
 }
 
 /// `slot`'s task was reaped: the Worker it left parked is retired now, not
-/// when the slot is next handed out, so its program's memory (up to 1 GiB,
+/// when the slot is next handed out, so its program's memory (up to 256 MiB,
 /// on a Worker that ended inside a call) goes when its quota does.
 pub fn reaped(slot: usize) {
     super::threads::retire(slot);

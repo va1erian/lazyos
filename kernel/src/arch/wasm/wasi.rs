@@ -15,7 +15,7 @@
 //! (`process::linux::wasi`) reads them back.
 
 use super::program::{self, Gate};
-use crate::process::linux::wasi::{ATOMIC_NOTIFY, ATOMIC_WAIT32, ATOMIC_WAIT64};
+use crate::process::linux::wasi::{ATOMIC_NOTIFY, ATOMIC_WAIT32, ATOMIC_WAIT64, MEMORY_GROW};
 use wasiabi::nr;
 
 /// Enter the kernel with WASI function `nr`; its errno.
@@ -242,4 +242,12 @@ pub extern "C" fn lazyos_atomic_wait64(addr: u64, expected: u64, timeout: u64) -
 #[no_mangle]
 pub extern "C" fn lazyos_atomic_notify(addr: u64, count: u32) -> u32 {
     program::call(Gate::Wasi, ATOMIC_NOTIFY, six(&[addr, count.into()])) as u32
+}
+
+/// `memory.grow` as the loader routed it (`wasmprog::waits::GROW`): the
+/// pages to add; the memory's old size in pages, or -1 when the growth
+/// was refused (`process::linux::wasi::grow`).
+#[no_mangle]
+pub extern "C" fn lazyos_memory_grow(pages: u32) -> u32 {
+    program::call(Gate::Wasi, MEMORY_GROW, six(&[pages.into()])) as u32
 }

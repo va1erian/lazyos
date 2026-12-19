@@ -147,6 +147,13 @@ CORE_APPS: dict[str, CoreApp] = {
         optional=True,
         built_by="LazyVM: python tools/lazyos_demo.py --lazyos <this checkout>",
     ),
+    # The runner that opens `.jar` files on LazyVM (LazyVM's `samples/jarrun`).
+    "jarrun": CoreApp(
+        {"jarrun.jar": "resources/jarrun.jar"},
+        build_dir="lazyvm",
+        optional=True,
+        built_by="LazyVM: python tools/lazyos_demo.py --lazyos <this checkout>",
+    ),
     # The IDE and its player, built by `tools/lazyrad/build.py`.
     "lazyrad": CoreApp(
         {"lazyrad.elf": "bin/lazyrad.elf", "lrplay.elf": "bin/lrplay.elf"},

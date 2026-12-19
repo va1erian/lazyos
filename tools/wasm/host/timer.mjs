@@ -4,14 +4,20 @@
 // `timer.test.mjs` is its self-test.
 
 /** The answer's flag for "wait on the bell"; its low word is the bell's
- * value the kernel saw. */
+ * value the kernel saw, bits 32 to 62 a timeout in milliseconds (0: none,
+ * the wait of an overrun limit, `preempt::pinned`). */
 export const WAIT = 1n << 63n;
 
 /** What `wasm_preempt` answered: `{ bell }`, wait while the bell word holds
- * it, or `{ ms }`, sleep that long. */
+ * it, `{ bell, ms }`, the same for `ms` at most, or `{ ms }`, sleep that
+ * long. */
 export function decode(next) {
   const word = BigInt.asUintN(64, BigInt(next));
-  if (word & WAIT) return { bell: Number(word & 0xffffffffn) | 0 };
+  if (word & WAIT) {
+    const bell = Number(word & 0xffffffffn) | 0;
+    const ms = Number((word >> 32n) & 0x7fffffffn);
+    return ms ? { bell, ms } : { bell };
+  }
   return { ms: Number(word) / 1e6 };
 }
 
@@ -19,12 +25,12 @@ export function decode(next) {
  * Run the timer: `step()`, then sleep as it says, until `step` throws.
  * `words[at]` is the bell; `idle` a word nothing notifies, slept on for a
  * time. Never a poll: with no program in its code it waits on the bell
- * with no timeout.
+ * with no timeout, and on a pinned one's with its overrun limit's.
  */
 export function runTimer(step, words, at, idle) {
   for (;;) {
     const next = decode(step());
-    if ("bell" in next) Atomics.wait(words, at, next.bell);
+    if ("bell" in next) Atomics.wait(words, at, next.bell, next.ms ?? Infinity);
     else Atomics.wait(idle, 0, 0, next.ms);
   }
 }
