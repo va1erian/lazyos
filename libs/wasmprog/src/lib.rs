@@ -45,16 +45,20 @@ extern crate std;
 
 mod code;
 mod imports;
+mod marks;
 mod reader;
 mod sections;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_marks;
 #[cfg(test)]
 mod tests_waits;
 #[cfg(test)]
 mod tests_wasi;
 pub mod waits;
 
+use marks::Marks;
 use reader::Reader;
 
 /// The bytes of a WebAssembly page.
@@ -183,11 +187,13 @@ pub(crate) struct Seen<'a> {
     /// The type section, to read a function's type by index.
     types: Option<&'a [u8]>,
     type_count: u32,
+    type_marks: Marks,
     /// The imports so far ([`imports`]).
     imports: imports::Imported,
     /// The function section: the type index of each defined function.
     functions: Option<&'a [u8]>,
     function_count: u32,
+    function_marks: Marks,
     /// The code section's body count (0 without one): one per defined
     /// function, or the engine refuses the module.
     code_count: u32,
@@ -274,9 +280,14 @@ impl Seen<'_> {
         if index >= self.type_count {
             return Err("a type index past the type section");
         }
-        let mut types = Reader::new(self.types.ok_or("no type section")?);
-        types.u32()?;
-        for at in 0..index {
+        let section = self.types.ok_or("no type section")?;
+        let (from, offset) = self.type_marks.before(index);
+        let mut types = Reader::new(
+            section
+                .get(offset..)
+                .ok_or("a type mark past its section")?,
+        );
+        for at in from..index {
             self.pace(at);
             skip_type(&mut types)?;
         }
@@ -288,9 +299,14 @@ impl Seen<'_> {
         if index >= self.function_count {
             return Err("an entry point names no function");
         }
-        let mut functions = Reader::new(self.functions.ok_or("no function section")?);
-        functions.u32()?;
-        for at in 0..index {
+        let section = self.functions.ok_or("no function section")?;
+        let (from, offset) = self.function_marks.before(index);
+        let mut functions = Reader::new(
+            section
+                .get(offset..)
+                .ok_or("a function mark past its section")?,
+        );
+        for at in from..index {
             self.pace(at);
             functions.u32()?;
         }
@@ -337,21 +353,32 @@ fn section<'a>(
 }
 
 fn types<'a>(body: &mut Reader<'a>, seen: &mut Seen<'a>) -> Result<(), &'static str> {
-    seen.types = Some(body.rest());
+    let section = body.rest();
+    seen.types = Some(section);
     let count = body.u32()?;
     if count > MAX_TYPES {
         return Err("too many types");
     }
+    seen.type_marks = Marks::new(count);
     for at in 0..count {
         seen.pace(at);
+        seen.type_marks.note(at, section.len() - body.rest().len());
         skip_type(body)?;
     }
     seen.type_count = count;
     Ok(())
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// Types this thread stepped over, for the host tests.
+    pub(crate) static SKIPS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
 /// Step over one function type, checking its shape.
 fn skip_type(types: &mut Reader<'_>) -> Result<(), &'static str> {
+    #[cfg(test)]
+    SKIPS.with(|skips| skips.set(skips.get() + 1));
     if types.byte()? != 0x60 {
         return Err("a type that is not a function type");
     }
@@ -394,10 +421,14 @@ fn is_nullary(mut ty: Reader<'_>) -> Result<bool, &'static str> {
 }
 
 fn functions<'a>(body: &mut Reader<'a>, seen: &mut Seen<'a>) -> Result<(), &'static str> {
-    seen.functions = Some(body.rest());
+    let section = body.rest();
+    seen.functions = Some(section);
     let count = body.u32()?;
+    seen.function_marks = Marks::new(count);
     for at in 0..count {
         seen.pace(at);
+        seen.function_marks
+            .note(at, section.len() - body.rest().len());
         if body.u32()? >= seen.type_count {
             return Err("a function of a type past the type section");
         }

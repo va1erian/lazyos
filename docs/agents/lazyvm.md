@@ -52,7 +52,10 @@ the guest's port 47773 until it has been served.
 `cmds.txt` has one command per line, with LazyOS paths (`/system/lazyvm/bin/lazyvm
 -Xbootclasspath:/system/lazyvm/lib/lazyrt -cp /system/lazyvm/tests s1.Hello`),
 split like a POSIX shell (`shlex`; blank lines and `#` comments skipped; an
-unbalanced quote is an error naming its line). The tool builds the `lazyvm`
+unbalanced quote is an error naming its line). A last word `&` starts the
+command in the background, as a shell does: the next line starts at once, the
+two run together (LazyVM's two-process Messenger test: a service and its
+client), and the boot ends only after every command did. The tool builds the `lazyvm`
 ABI fixture (`tools/abi/fixtures/src/lazyvm.rs`) and an image whose boot is
 that fixture, with the stage and the command list (`LAZYOS_LAZYVM_COMMANDS`,
 at `fhs::LAZYVM_COMMANDS`) on a fresh 256 MiB OS volume, and copies it to
@@ -135,6 +138,52 @@ python tools/screenshot/qemu_session.py --image target/lazyos.img --out shots/wr
 ```
 
 LazyVM's `docs/ui-writer.md` compares it with LazyWriter: size and start-up.
+
+## Packaging a LazyVM app (LOS-04)
+
+`tools/lazyvm/package.py` makes an `.lzp` from a jar, Java or Siesta, for
+`abi = "lazyvm"`. Its grants come from the jar: `grants.py` reads which
+generated Messenger classes the app calls, directly or through LazyVM's
+`lazy.os` in `lazy-api.jar` (`classrefs.py` follows the app's references
+into that library, never into generated code), and names them with midlc's
+own Java naming:
+
+- `connect` on an interface's class grants the interface;
+- `publish` on it grants nothing (an app serves under its own
+  `app.<system_name>.<name>` names), but the interface must be one of the
+  app's own, `<system_name>.<name>.vN`, as the kernel requires
+  (`kernel/src/ipc/policy.rs`; anything else is refused when packaging), and
+  its topics are then the app's to publish;
+- a topic factory is `subscribe:<pattern>`, or `publish:<pattern>` for an
+  interface the app serves; its own `app/<system_name>/` needs no rule;
+- any `lazy.ui` class adds the display, cursor, input and clipboard
+  interfaces a window uses.
+
+```bash
+python tools/lazyvm/package.py --jar notes.jar --system-name os.lazy.notesj \
+    --name "Notes (LazyVM)" --out target/pkg/notes.lzp     # --idl app.midl for its own services
+python tools/lazyvm/package.py --jar notes.jar --system-name os.lazy.notesj --grants
+python tools/lazyvm/test_package.py                        # hand-made class files, no JDK
+```
+
+`lazy-api.jar` is read from the LazyVM stage (`--api`). LazyVM's
+`tools/package_test.py` checks the grants of a real Java and Siesta jar.
+
+### Opening a `.jar` file
+
+`mimed` types `*.jar` as `application/java-archive`, which the core package
+`os.lazy.jarrun` (`xui-app/packages/jarrun`, "Run with LazyVM") opens. Its
+jar is LazyVM's `samples/jarrun`, whose manifest says `LazyVM-Run: argument`:
+`lazyvm-ui` then runs the `.jar` file named by its first argument instead of
+itself (LazyVM `crates/launcher/src/jarfile.rs`). `init` needs nothing new:
+it starts the runner like any LazyVM app, under the runner's own label, and
+appends the opened file. So an opened jar gets the runner's grants (a window,
+the pointer and the keyboard) and nothing more; a program that needs a service
+is packaged with `package.py`. A runner never runs another runner, and started
+from the menu (no jar) the runner shows a window that says how it is used.
+
+The S10 desktop session is `tools/screenshot/examples/lazyvm_s10.json`; its
+first step's note gives the build and the `--fail-on` patterns.
 
 <!-- lazyvm-rules:begin -->
 ## Shared rules for LazyVM work

@@ -155,7 +155,8 @@ fn spawnv(req_ptr: u64) -> Result<usize, u64> {
 }
 
 /// Copy the request block out of user memory: [`REQ_WORDS`] words, or
-/// [`REQ_WORDS_STDIO`] when the personality word asks for stdio.
+/// [`REQ_WORDS_STDIO`] when the personality word asks for stdio, or
+/// [`REQ_WORDS_FULL`] for preopens where they are allowed.
 fn read_words(req_ptr: u64) -> Result<Words, u64> {
     if req_ptr == 0 {
         return Err(syscall_error(EFAULT));
@@ -163,6 +164,12 @@ fn read_words(req_ptr: u64) -> Result<Words, u64> {
     let mut words = [STDIO_TERMINAL; REQ_WORDS_FULL];
     read_into(req_ptr, &mut words[..REQ_WORDS])?;
     if words[8] & personality::PREOPENS != 0 {
+        // Refused before the longer copy: where preopens are not allowed
+        // the six words past the 17 are never read, so a short block at the
+        // end of a page is `-EINVAL`, not `-EFAULT`.
+        if !preopens_allowed(words[8]) {
+            return Err(syscall_error(EINVAL));
+        }
         read_into(req_ptr, &mut words)?;
     } else if words[8] & personality::STDIO != 0 {
         read_into(req_ptr, &mut words[..REQ_WORDS_STDIO])?;
@@ -269,6 +276,12 @@ fn read_request(words: &Words) -> Result<Request, u64> {
     })
 }
 
+/// Whether a request with `personality` may carry preopens: only a Linux
+/// child on WebAssembly, whose `std` personality is WASI.
+fn preopens_allowed(personality: u64) -> bool {
+    cfg!(target_arch = "wasm32") && personality & !personality::FLAGS == personality::LINUX
+}
+
 /// The preopen words of a request: a block of absolute paths in normal
 /// form, for a WASI child only (a Linux child on WebAssembly).
 fn read_preopens(words: &Words, linux: bool) -> Result<Option<Vec<u8>>, u64> {
@@ -276,7 +289,7 @@ fn read_preopens(words: &Words, linux: bool) -> Result<Option<Vec<u8>>, u64> {
         return Ok(None);
     }
     let [ptr, len, count] = [words[20], words[21], words[22]];
-    if !linux || !cfg!(target_arch = "wasm32") {
+    if !linux || !preopens_allowed(words[8]) {
         return Err(syscall_error(EINVAL));
     }
     if count > super::preopens::COUNT_MAX || len > super::preopens::BLOCK_MAX {

@@ -160,7 +160,9 @@ const imports = {
         // must not unwind through them (a program's `catch_all` could catch
         // it and call the kernel without the CPU). The Worker stops here
         // for good and the runner ends it.
-        parentPort.postMessage({ op: "dead", role, slot });
+        // The slot of the task it runs now (`me`), not the one it started
+        // with: a recycled Worker serves another slot by then.
+        parentPort.postMessage({ op: "dead", role, slot: Number(me & 0xffffffffn) });
         for (;;) Atomics.wait(idle, 0, 0);
       }
     },

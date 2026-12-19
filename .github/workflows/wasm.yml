@@ -78,8 +78,9 @@ jobs:
     # The suite runs about 12 minutes on a desktop host (soaks of timed waits
     # end at the tick; task_switch_spawn_exit_soak starts 20,000 Workers),
     # plus three -Zbuild-std kernel builds (the suite's, the boot's, the
-    # page's) and the two browser runs (at most 10 minutes each): room for
-    # a slow runner.
+    # page's) and the two browser runs (each ends itself after 11 minutes:
+    # its 600 s, then a minute to close the browser): room for a slow
+    # runner.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -101,23 +102,20 @@ jobs:
       - run: python tools/wasm/test_programs.py
       - run: python tools/wasm/test_judge.py
       - run: python tools/wasm/test_browser_judge.py
-      - run: node --test tools/wasm/host/turn.test.mjs
-      - run: node --test tools/wasm/host/timer.test.mjs
-      - run: node --test tools/wasm/host/sync.test.mjs
-      - run: node --test tools/wasm/host/program.test.mjs
-      - run: node --test tools/wasm/host/enter.test.mjs
-      - run: node --test tools/wasm/host/keys.test.mjs
-      - run: node --test tools/wasm/host/pointer.test.mjs
-      - run: node --test tools/wasm/host/workers.test.mjs
-      - run: node --test tools/wasm/web/page.test.mjs
-      - run: node --test tools/wasm/web/ring.test.mjs
+      - run: python tools/wasm/test_run.py
+      # Every host and page self-test, a new one included without a step.
+      - run: node --test tools/wasm/host/*.test.mjs tools/wasm/web/*.test.mjs
       - run: cargo test -p wasmprog
       - run: cargo test -p wasiabi
       - run: python tools/wasm/run.py
       - run: python tools/wasm/programs.py
       - run: python tools/wasm/boot.py
-      - run: python tools/wasm/browser.py --no-sandbox
-      - if: ${{ !cancelled() }}
+      - id: chrome
+        run: python tools/wasm/browser.py --no-sandbox
+      # Firefox runs what the Chrome step built, so only once that step ran
+      # (it builds first: a failed Chrome run still leaves a build); after
+      # an earlier failure it would run a stale or missing build.
+      - if: ${{ !cancelled() && steps.chrome.outcome != 'skipped' }}
         run: python tools/wasm/browser.py --no-build --browser firefox --scratch "${{ runner.temp }}"
       - if: always()
         uses: actions/upload-artifact@v4

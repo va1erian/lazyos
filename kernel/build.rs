@@ -370,7 +370,8 @@ fn emit_revision() {
 /// `wasi_<name>` per WASI function (`libs/wasiabi`'s table, `-` spelled
 /// `_`), which a WASI program's imports are bound to (`arch::wasm::wasi`).
 /// Stage WA4b exports `lazyos_atomic_wait32`, `_wait64` and `_notify`,
-/// which the loader routes a WASI program's waits to (`wasmprog::waits`).
+/// and `lazyos_memory_grow`, which the loader routes a WASI program's
+/// waits and grows to (`wasmprog::waits`).
 fn wasm_link_args() {
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
         return;
@@ -383,6 +384,7 @@ fn wasm_link_args() {
         "--export=lazyos_atomic_wait32",
         "--export=lazyos_atomic_wait64",
         "--export=lazyos_atomic_notify",
+        "--export=lazyos_memory_grow",
         "--export=__stack_pointer",
         "--import-memory",
         "--shared-memory",

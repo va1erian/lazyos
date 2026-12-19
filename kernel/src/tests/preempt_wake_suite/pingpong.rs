@@ -187,12 +187,30 @@ extern "C" fn quitter() -> ! {
 /// reaped with its status, the partner counts every wake, and the live
 /// slots and kernel stacks come back to where they started.
 pub fn spawn_exit_soak() -> Result<(), String> {
-    const ROUNDS: u64 = 20_000;
     super::fresh();
     EXITS.store(0, Ordering::SeqCst);
     let free = task::free_slots();
     let stacks = task::diag::live_kstacks();
     let partner = super::start_thread(super::counter, PriorityClass::Realtime)?;
+    // The partner is stopped whatever the rounds found: a failed round
+    // must not leave a parked realtime thread to the cases after it.
+    let outcome = spawn_exit_rounds(partner);
+    let stopped = super::stop_thread(partner);
+    outcome?;
+    stopped?;
+    check!(
+        task::free_slots() == free,
+        "free slots {free} -> {}",
+        task::free_slots()
+    );
+    let now = task::diag::live_kstacks();
+    check!(now == stacks, "live kernel stacks {stacks} -> {now}");
+    Ok(())
+}
+
+/// `spawn_exit_soak`'s rounds beside `partner`.
+fn spawn_exit_rounds(partner: usize) -> Result<(), String> {
+    const ROUNDS: u64 = 20_000;
     let base = super::RUNS.load(Ordering::SeqCst);
     let mut last = usize::MAX;
     let mut reused = 0u64;
@@ -238,14 +256,6 @@ pub fn spawn_exit_soak() -> Result<(), String> {
         reused >= ROUNDS / 2,
         "only {reused} of {ROUNDS} spawns reused the last slot"
     );
-    super::stop_thread(partner)?;
-    check!(
-        task::free_slots() == free,
-        "free slots {free} -> {}",
-        task::free_slots()
-    );
-    let now = task::diag::live_kstacks();
-    check!(now == stacks, "live kernel stacks {stacks} -> {now}");
     Ok(())
 }
 

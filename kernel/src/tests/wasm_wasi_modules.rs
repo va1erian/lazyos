@@ -51,10 +51,34 @@ pub fn module_pages(
     data: &[(u32, &[u8])],
     steps: &[Step],
 ) -> Vec<u8> {
+    build(pages, imports, data, steps, None)
+}
+
+/// [`module`] whose `_start` first recurses `depth` frames deep
+/// (`$down(n)`: `n` ? `$down(n - 1)` : the steps), so the steps' calls are
+/// made with that much of the engine's stack used.
+pub fn deep_module(
+    depth: u32,
+    imports: &[&'static str],
+    data: &[(u32, &[u8])],
+    steps: &[Step],
+) -> Vec<u8> {
+    build((17, 32), imports, data, steps, Some(depth))
+}
+
+/// The module: `_start` is the steps, or with `depth` a call down to them.
+fn build(
+    pages: (u32, u32),
+    imports: &[&'static str],
+    data: &[(u32, &[u8])],
+    steps: &[Step],
+    depth: Option<u32>,
+) -> Vec<u8> {
+    let n = imports.len() as u64;
     let mut out = b"\0asm\x01\0\0\0".to_vec();
     // Types: one per import, then `_start`'s `() -> ()`.
     let mut types = Vec::new();
-    uleb(imports.len() as u64 + 1, &mut types);
+    uleb(n + 1 + u64::from(depth.is_some()), &mut types);
     for name in imports {
         let ps = params(name);
         types.push(0x60);
@@ -64,6 +88,10 @@ pub fn module_pages(
         types.extend_from_slice(if returns { &[1, 0x7f] } else { &[0] });
     }
     types.extend_from_slice(&[0x60, 0, 0]);
+    if depth.is_some() {
+        // `$down`'s `(i32) -> ()`, one more type.
+        types.extend_from_slice(&[0x60, 1, 0x7f, 0]);
+    }
     section(1, &types, &mut out);
     let mut section2 = Vec::new();
     uleb(imports.len() as u64 + 1, &mut section2);
@@ -84,9 +112,18 @@ pub fn module_pages(
         uleb(index as u64, &mut section2);
     }
     section(2, &section2, &mut out);
+    // `_start` (type n), then with a depth `$down` (n + 1) and the steps'
+    // function (n).
     let mut funcs = Vec::new();
-    uleb(1, &mut funcs);
-    uleb(imports.len() as u64, &mut funcs);
+    if depth.is_some() {
+        funcs.push(3);
+        for kind in [n, n + 1, n] {
+            uleb(kind, &mut funcs);
+        }
+    } else {
+        uleb(1, &mut funcs);
+        uleb(n, &mut funcs);
+    }
     section(3, &funcs, &mut out);
     let mut exports = alloc::vec![2];
     text("memory", &mut exports);
@@ -100,9 +137,30 @@ pub fn module_pages(
         emit(imports, index as i32 + 1, step, &mut body);
     }
     body.push(0x0b);
-    let mut code = alloc::vec![1];
-    uleb(body.len() as u64, &mut code);
-    code.extend_from_slice(&body);
+    let mut bodies = Vec::new();
+    if let Some(depth) = depth {
+        let mut start = alloc::vec![0x00, 0x41]; // no locals, i32.const
+        sleb(i64::from(depth), &mut start);
+        start.push(0x10);
+        uleb(n + 1, &mut start);
+        start.push(0x0b);
+        // local.get 0, if, local.get 0, 1, sub, call $down, else, call
+        // the steps, end.
+        let mut down =
+            alloc::vec![0x00, 0x20, 0x00, 0x04, 0x40, 0x20, 0x00, 0x41, 0x01, 0x6b, 0x10];
+        uleb(n + 1, &mut down);
+        down.extend_from_slice(&[0x05, 0x10]);
+        uleb(n + 2, &mut down);
+        down.extend_from_slice(&[0x0b, 0x0b]);
+        bodies.extend([start, down]);
+    }
+    bodies.push(body);
+    let mut code = Vec::new();
+    uleb(bodies.len() as u64, &mut code);
+    for body in &bodies {
+        uleb(body.len() as u64, &mut code);
+        code.extend_from_slice(body);
+    }
     section(10, &code, &mut out);
     let mut segments = Vec::new();
     uleb(data.len() as u64, &mut segments);

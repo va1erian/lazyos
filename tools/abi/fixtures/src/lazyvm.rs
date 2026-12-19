@@ -4,7 +4,10 @@
 //! The image (`LAZYOS_LAZYVM=1`, `LAZYOS_LAZYVM_COMMANDS`) holds LazyVM's stage
 //! under `fhs::LAZYVM` and the list at `fhs::LAZYVM_COMMANDS`: one command per
 //! line, `<timeout seconds> <argv[0] hex> <argv[1] hex> ...` (hex, so no
-//! argument needs quoting). Each command runs in order with stdin closed, its
+//! argument needs quoting). A timeout written `<seconds>&` starts the command
+//! in the background, as a shell's `&` does: the next line starts at once, and
+//! `DONE` waits for it (a service and its client, two processes at once; the
+//! lines of each are told apart by their number). Each command runs in order with stdin closed, its
 //! stdout and stderr on separate pipes, in a process group of its own; the
 //! group is killed when the program outlives its timeout, and when its pipes
 //! stay open [`GRACE`] after it exited (a grandchild holding them). Output is
@@ -24,9 +27,10 @@
 //!   missing);
 //! - `LAZYVM:DONE` after the last, or `LAZYVM:FAIL:<reason>`.
 //!
-//! This fixture is the boot program, so nothing else starts `messengerd`; it
-//! starts it first, as `init` does, so a program's topics reach the broker
-//! (`lazy.msg` on LazyOS). An image without it runs the commands without one.
+//! This fixture is the boot program, so nothing else starts the services; it
+//! starts `messengerd`, `clipboardd` and `mimed` first, as `init` does, so a
+//! program's topics reach the broker and `lazy.os` reaches the clipboard and
+//! the file-type registry. An image without one runs the commands without it.
 
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -83,57 +87,73 @@ fn main() {
         }
     };
     let lines: Vec<&str> = list.lines().filter(|line| !line.is_empty()).collect();
-    start_broker();
+    start_services();
     println!("LAZYVM:INIT:{}", lines.len());
+    let mut background = Vec::new();
     for (index, line) in lines.iter().enumerate() {
         let n = index + 1;
         println!("LAZYVM:CMD:{n}:{}", hex(line.as_bytes()));
         match parse(line) {
-            Ok((timeout, argv)) => run(n, timeout, &argv),
+            Ok((timeout, argv, true)) => {
+                background.push(thread::spawn(move || run(n, timeout, &argv)));
+            }
+            Ok((timeout, argv, false)) => run(n, timeout, &argv),
             Err(reason) => {
                 println!("LAZYVM:FAIL:command {n}: {reason}");
                 std::process::exit(1);
             }
         }
     }
+    // Each `run` ends by its own timeout, so the joins end too.
+    for command in background {
+        let _ = command.join();
+    }
     println!("LAZYVM:DONE");
 }
 
-/// Starts `messengerd`, which runs for the rest of the boot: a native
-/// program, so through LazyOS's own spawn, as `init` starts it (a Linux
-/// `execve` leaves it without its heap). Its streams go to `/dev/null`: a
-/// line of its own in the middle of a marker on the console would corrupt
-/// it. A program that needs it waits in the kernel for its names to register
-/// (`lazy.msg` resolves with a bound), so nothing waits here.
-fn start_broker() {
+/// The services a boot without `init` still gives LazyVM's programs, which
+/// need no session: the topics broker, the clipboard and the file-type
+/// registry (`lazy.msg` and `lazy.os` on LazyOS).
+const SERVICES: [&str; 3] = [fhs::bin::MESSENGERD, fhs::bin::CLIPBOARDD, fhs::bin::MIMED];
+
+/// Starts [`SERVICES`], which run for the rest of the boot: native programs,
+/// so through LazyOS's own spawn, as `init` starts them (a Linux `execve`
+/// leaves them without their heap). Their streams go to `/dev/null`: a line of
+/// their own in the middle of a marker on the console would corrupt it. Each
+/// registers its name within milliseconds, long before a VM has started.
+fn start_services() {
     let null = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open("/dev/null");
     let Ok(null) = null else {
-        println!("lazyvm: no /dev/null: topics have no broker");
+        println!("lazyvm: no /dev/null: no services started");
         return;
     };
     let stdio = [Some(null.as_raw_fd()); 3];
-    let path = fhs::bin::MESSENGERD;
-    let cred = SpawnCred::Inherit;
-    if let Err(code) = spawnv_stdio(path, &[path], &[], Personality::Native, cred, Some(stdio)) {
-        println!("lazyvm: no messengerd ({code}): topics have no broker");
+    for path in SERVICES {
+        let cred = SpawnCred::Inherit;
+        if let Err(code) = spawnv_stdio(path, &[path], &[], Personality::Native, cred, Some(stdio))
+        {
+            println!("lazyvm: no {path} ({code})");
+        }
     }
 }
 
-/// A list line: the timeout and the decoded arguments.
-fn parse(line: &str) -> Result<(Duration, Vec<Vec<u8>>), String> {
+/// A list line: the timeout, the decoded arguments, and whether it runs in the background.
+fn parse(line: &str) -> Result<(Duration, Vec<Vec<u8>>, bool), String> {
     let mut words = line.split(' ');
-    let seconds: u64 = words
-        .next()
-        .and_then(|word| word.parse().ok())
-        .ok_or("no timeout")?;
+    let first = words.next().ok_or("no timeout")?;
+    let (first, background) = match first.strip_suffix('&') {
+        Some(seconds) => (seconds, true),
+        None => (first, false),
+    };
+    let seconds: u64 = first.parse().map_err(|_| "no timeout")?;
     let argv = words.map(unhex).collect::<Result<Vec<_>, _>>()?;
     if argv.is_empty() {
         return Err("no program".into());
     }
-    Ok((Duration::from_secs(seconds), argv))
+    Ok((Duration::from_secs(seconds), argv, background))
 }
 
 /// Run one command and print its markers.

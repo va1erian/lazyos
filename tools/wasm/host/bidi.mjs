@@ -49,7 +49,10 @@ async function connect(port, child) {
   const url = `ws://127.0.0.1:${port}/session`;
   const deadline = Date.now() + 60_000;
   for (;;) {
-    if (child.exitCode !== null && child.exitCode !== 0) throw new Error(`the browser exited (${child.exitCode})`);
+    // Any exit, a clean one or a signal too: no socket can come after it.
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`the browser exited (${child.exitCode ?? child.signalCode})`);
+    }
     try {
       return await new Promise((resolve, reject) => {
         const socket = new WebSocket(url);

@@ -56,12 +56,47 @@ fn fresh() -> Result<(), String> {
     let id = crate::fs::vfs::Id::ROOT;
     let _ = crate::fs::vfs_mkdir(id, DIR, 0o755);
     let elf = service_suite::minimal_elf();
-    for path in [NATIVE, LINUX] {
+    for (path, program) in [(NATIVE, native_program()), (LINUX, elf)] {
         // Present from an earlier test is fine; the write must succeed.
         let _ = crate::fs::vfs_create(id, path, 0o755);
-        crate::fs::vfs_write(id, path, 0, &elf).map_err(|e| format!("{path}: {}", e.message()))?;
+        crate::fs::vfs_write(id, path, 0, &program)
+            .map_err(|e| format!("{path}: {}", e.message()))?;
     }
     Ok(())
+}
+
+/// The native program the suite spawns: the minimal service ELF, or on
+/// WebAssembly (whose loader takes modules) the suite's minimal module.
+fn native_program() -> Vec<u8> {
+    #[cfg(target_arch = "wasm32")]
+    return super::wasm_program::MODULE.to_vec();
+    #[cfg(not(target_arch = "wasm32"))]
+    service_suite::minimal_elf()
+}
+
+/// Run `case` over the boot volumes where they are mounted, else (the web
+/// machine's suite mounts no disk) over a ramfs `/` and `/tmp` of its own,
+/// the layout `fs::mounts` builds: what the cases that run there need.
+fn on_root(case: fn() -> Result<(), String>) -> Result<(), String> {
+    use crate::fs::ramfs::RamFs;
+    use crate::fs::vfs::{MountFlags, Vfs};
+    if crate::fs::init() {
+        return case();
+    }
+    let table = Vfs::new();
+    for point in [fhs::mount::ROOT, fhs::mount::TMP] {
+        table
+            .mount(
+                point,
+                alloc::sync::Arc::new(RamFs::new()),
+                MountFlags::default(),
+            )
+            .map_err(|error| format!("mount {point}: {error:?}"))?;
+    }
+    let previous = crate::fs::install_native_for_test(table);
+    let outcome = case();
+    crate::fs::restore_native_for_test(previous);
+    outcome
 }
 
 /// One `spawnv` request, held as kernel buffers (the harness trusts kernel
@@ -280,13 +315,18 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("spawn_limit_errors_leak_nothing", limit_errors_leak_nothing),
     ("spawn_malformed_requests_einval", malformed_requests_einval),
-    ("spawn_unmapped_memory_efault", unmapped_memory_efault),
+    ("spawn_unmapped_memory_efault", || {
+        on_root(unmapped_memory_efault)
+    }),
+    ("spawn_preopens_refused_before_the_copy", || {
+        on_root(preopens_refused_before_the_copy)
+    }),
     (
         "spawn_cred_without_capability_eperm",
         cred_without_capability_eperm,
     ),
     ("spawn_soak_spawnv_exit_cycles", soak_spawnv_exit_cycles),
-    ("spawn_soak_denied_spawns", soak_denied_spawns),
+    ("spawn_soak_denied_spawns", || on_root(soak_denied_spawns)),
     ("spawn_dev_label_refusals", dev_label_refusals),
     ("spawn_dev_label_stamps_child", dev_label_stamps_child),
     ("spawn_dev_label_namespace", dev_label_namespace),

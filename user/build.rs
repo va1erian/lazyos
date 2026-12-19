@@ -126,10 +126,11 @@ fn main() {
         // `_start` the kernel's loader calls, on a memory of its own.
         println!("cargo:rustc-link-arg-bins=--no-entry");
         println!("cargo:rustc-link-arg-bins=--export=_start");
-        // The kernel's loader requires a declared maximum (1 GiB at most,
-        // `process::image::load_module`): it bounds what the program may
-        // grow its memory to, by `sbrk` or by itself.
-        println!("cargo:rustc-link-arg-bins=--max-memory=1073741824");
+        // The kernel's loader requires a declared maximum (64 MiB at most,
+        // `limits::NATIVE_MEMORY_MAX`), which it charges the program's uid
+        // when it loads: it bounds what the program may grow its memory
+        // to, by `sbrk` or by itself.
+        println!("cargo:rustc-link-arg-bins=--max-memory=67108864");
     } else {
         // Link the program as a static (non-PIE) ELF64 at a fixed base with
         // our own entry point.

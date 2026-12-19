@@ -210,6 +210,19 @@ def seen(wanted: str, lines: list[str]) -> bool:
     return any(pattern.search(line) for line in lines)
 
 
+def has(line: str, wanted: str) -> bool:
+    """Whether `line` holds `wanted` as a whole value: followed by a space
+    or the line's end, so `buttons=0x1` is not found in `buttons=0x10`
+    (`browser.mjs`'s `waitFor` matches the same way)."""
+    return re.search(re.escape(wanted) + r"(?:\s|$)", line) is not None
+
+
+def stop_lines(text: str) -> list[str]:
+    """The driver's own lines saying why it stopped (a failure or its time
+    running out), for a run that left no report."""
+    return [line for line in text.splitlines() if re.match(r"WASM:BROWSER:(FAIL|TIMEOUT)", line)]
+
+
 def judge_log(text: str) -> list[str]:
     """Problems in the console: a fatal line, a missing one, a comparison
     that found the canvas and the framebuffer apart."""
@@ -260,10 +273,10 @@ def judge_pointer(lines: list[str]) -> list[str]:
     y = (rect[1] + rect[3]) // 2 + NAME_FIELD[1]
     pressed = f"INPUTD:POINTER x={x} y={y} buttons=0x1"
     released = f"INPUTD:POINTER x={x} y={y} buttons=0x0"
-    first = next((at for at, line in enumerate(lines) if pressed in line), None)
+    first = next((at for at, line in enumerate(lines) if has(line, pressed)), None)
     if first is None:
         return [f"missing line: {pressed}"]
-    if not any(released in line for line in lines[first + 1:]):
+    if not any(has(line, released) for line in lines[first + 1:]):
         return ["the button was pressed and never released"]
     return []
 

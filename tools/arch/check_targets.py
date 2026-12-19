@@ -62,8 +62,10 @@ KERNEL_CONFIGS = {
 }
 # The builds whose warnings do not fail the check (errors still do).
 ERRORS_ONLY = frozenset({"tests"})
-# A dead-code warning (`never used`, `never read`, `never constructed`).
-DEAD_CODE = re.compile(r"\bis never (?:used|read|constructed)\b|\bare never (?:used|read|constructed)\b")
+# The lint of a dead-code warning (`never used`, `never read`, `never
+# constructed`), by its code: `unused_assignments` says "never read" too
+# and is not dead code.
+DEAD_CODE = "dead_code"
 # A cast clippy says may truncate on a 32-bit target, and the trees that
 # are a backend rather than neutral code.
 WIDE_CAST = re.compile(r"casting `[iu]64` to `[iu]size`")
@@ -75,30 +77,48 @@ BACKEND_TREES = (
     "kernel/src/arch/wasm/",
     "kernel/src/platform/web/",
 )
-DIAGNOSTIC = re.compile(r"^(?P<file>[^\s:][^:]*):\d+:\d+: (?P<level>error|warning)(?:\[\w+\])?: (?P<text>.*)$")
+
+
+def diagnostics(output: str) -> list[dict]:
+    """The compiler's messages in `cargo --message-format
+    json-diagnostic-short` output: level, lint or error code, file of the
+    primary span (empty for none) and the one-line rendering."""
+    found = []
+    for line in output.splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        message = record.get("message") if record.get("reason") == "compiler-message" else None
+        if not message:
+            continue
+        spans = [span for span in message.get("spans") or [] if span.get("is_primary")]
+        found.append({
+            "level": message.get("level", ""),
+            "code": (message.get("code") or {}).get("code", ""),
+            "file": spans[0]["file_name"].replace("\\", "/") if spans else "",
+            "text": (message.get("rendered") or message.get("message", "")).strip(),
+        })
+    return found
 
 
 def problems(output: str, package_dir: str, errors_only: bool = False) -> tuple[list[str], int]:
-    """The diagnostics that fail a check in `cargo --message-format short`
-    output (every error; unless `errors_only`, a warning in `package_dir`
-    that is not dead code), and how many dead-code warnings there were."""
+    """The diagnostics that fail a check in `cargo --message-format
+    json-diagnostic-short` output (every error but the closing "could not
+    compile"; unless `errors_only`, a warning in `package_dir` that is not
+    the `dead_code` lint), and how many dead-code warnings there were."""
     found, dead = [], 0
     prefix = package_dir.replace("\\", "/").rstrip("/") + "/"
-    for line in output.splitlines():
-        if line.startswith("error"):
-            # `error: could not compile ...` and other summary errors.
-            if not line.startswith("error: could not compile"):
-                found.append(line)
+    for diagnostic in diagnostics(output):
+        if diagnostic["level"] == "error":
+            if not diagnostic["text"].startswith("error: could not compile"):
+                found.append(diagnostic["text"])
+        elif diagnostic["level"] != "warning":
             continue
-        match = DIAGNOSTIC.match(line)
-        if match is None:
-            continue
-        if match["level"] == "error":
-            found.append(line)
-        elif DEAD_CODE.search(match["text"]):
+        elif diagnostic["code"] == DEAD_CODE:
             dead += 1
-        elif not errors_only and match["file"].replace("\\", "/").startswith(prefix):
-            found.append(line)
+        elif not errors_only and diagnostic["file"].startswith(prefix):
+            found.append(diagnostic["text"])
     return found, dead
 
 
@@ -118,7 +138,7 @@ def check(
     command = [
         "cargo", "check", "-p", package, "--target", target,
         "-Zbuild-std=core,alloc", "--target-dir", str(TARGET_DIR),
-        "--message-format", "short",
+        "--message-format", "json-diagnostic-short",
     ]
     run = subprocess.run(
         command, cwd=ROOT, env=clean_env(extra), capture_output=True, text=True,

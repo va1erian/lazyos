@@ -27,6 +27,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     smp_sched_suite::CASES,
     preempt_lock_suite::CASES,
     irq_window_suite::CASES,
+    irqoff_tags::CASES,
     slab_suite::CASES,
     quota_suite::CASES,
     task_suite::CASES,
@@ -190,13 +191,21 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     #[cfg(target_arch = "wasm32")]
     wasm_wasi_paths::CASES,
     #[cfg(target_arch = "wasm32")]
+    wasm_spawnv::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_wasi_deep::CASES,
+    #[cfg(target_arch = "wasm32")]
     wasm_threads::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_wasi_copies::CASES,
     #[cfg(target_arch = "wasm32")]
+    wasm_wasi_quota::CASES,
+    #[cfg(target_arch = "wasm32")]
     wasm_shared::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_preempt::CASES,
+    #[cfg(target_arch = "wasm32")]
+    wasm_overrun::CASES,
     #[cfg(target_arch = "wasm32")]
     wasm_page::CASES,
     #[cfg(target_arch = "wasm32")]

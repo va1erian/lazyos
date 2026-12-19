@@ -40,7 +40,7 @@ pub fn deadline_timer_defers_in_window() -> Result<(), String> {
     );
     // Deferred, not lost: a waiter whose deadline passed inside the window
     // is still blocked afterwards, then timed out by the ordinary expiry.
-    let waiter = task::spawn_fork().map_err(|e| format!("spawn: {e}"))?;
+    let waiter = crate::tests::parked::task()?;
     let queue = crate::task::wait::WaitQueue::new(crate::task::WaitKind::Sleep);
     let deadline = time::monotonic_ns() + 2_000_000;
     queue.park_ns(waiter, Some(deadline));
@@ -71,7 +71,7 @@ pub fn deadline_timer_defers_in_window() -> Result<(), String> {
 
 /// Park a fresh waiter on `queue` until `deadline` (monotonic ns).
 fn parked_waiter(queue: &crate::task::wait::WaitQueue, deadline: u64) -> Result<usize, String> {
-    let waiter = task::spawn_fork().map_err(|e| format!("spawn: {e}"))?;
+    let waiter = crate::tests::parked::task()?;
     queue.park_ns(waiter, Some(deadline));
     Ok(waiter)
 }

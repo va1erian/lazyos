@@ -45,8 +45,15 @@ class Run:
 
 
 def encode(timeout: int, argv: list[str]) -> str:
-    """One line of the command list the fixture reads: the timeout, then each argument in hex."""
-    return " ".join([str(timeout), *(arg.encode("utf-8").hex() for arg in argv)])
+    """One line of the command list the fixture reads: the timeout, then each argument in hex.
+
+    A last argument `&` runs the command in the background, as in a shell: the fixture starts
+    it and goes on to the next line (the timeout is written `<seconds>&`)."""
+    if argv and argv[-1] == "&":
+        argv, timeout_field = argv[:-1], f"{timeout}&"
+    else:
+        timeout_field = str(timeout)
+    return " ".join([timeout_field, *(arg.encode("utf-8").hex() for arg in argv)])
 
 
 def parse(serial: str) -> Run:
