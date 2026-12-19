@@ -120,11 +120,13 @@ fn check_app(manifest: &Manifest, problems: &mut Vec<Problem>) {
 
 fn check_entry(manifest: &Manifest, files: Option<&BTreeSet<&str>>, problems: &mut Vec<Problem>) {
     let binary = &manifest.entry.binary;
-    // A LazyVM app is a jar the shared `lazyvm-ui` runs; anything else is a program.
+    // A LazyVM app is a jar the shared `lazyvm-ui` runs; anything else is a
+    // program for the package's CPU (a `.wasm` module on wasm32).
     let (suffix, what) = if manifest.entry.is_lazyvm() {
-        (".jar", "a .jar file (abi \"lazyvm\")")
+        (".jar", String::from("a .jar file (abi \"lazyvm\")"))
     } else {
-        (".elf", "a .elf file")
+        let suffix = crate::arch::program_suffix(manifest.app.arch());
+        (suffix, format!("a {suffix} file"))
     };
     if !binary.ends_with(suffix) {
         problems.push(Problem::new(format!(
