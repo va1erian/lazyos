@@ -19,13 +19,16 @@ serve.
 | Dragging a window (750 moves at 62.5 a second) | one compositor repaint per move (306 to 314 in each 5 s period, 2.4 to 2.5 ms each); input to the next canvas draw p50 9.1 to 9.6 ms (Chrome), 6.2 to 6.7 ms (Firefox) | one repaint per eight moves (35 to 39 in each 5 s period, about 125 ms each); the canvas drew 16.7 to 18.2 times a second (Chrome) |
 | Browser memory, desktop up | **627 to 674 MiB** Chrome, 844 to 860 MiB Firefox | 1,879 to 1,899 MiB Chrome, 2,385 to 2,394 MiB Firefox |
 | Browser memory, apps open | **858 to 926 MiB** Chrome with five apps (2,007 to 2,080 MiB committed); 1,294 to 1,331 MiB Firefox | 2,218 to 2,232 MiB Chrome with four apps (3,444 to 3,458 MiB committed); Firefox never had two open |
-| What runs | the session, LazyShell and five core apps (Calculator, Docs, Paint, Picture Viewer, Settings) | the whole x86-64 desktop: every core app, Terminal and BusyBox, the system services |
-| Browsers checked | Chrome 159, Firefox 163 | Chrome 159 (5 runs, all passed); Firefox 163 (3 runs, all stopped at the second app) |
+| What runs | the session, LazyShell and five core apps (Calculator, Docs, Paint, Picture Viewer, Settings) | the whole x86-64 desktop: every app on its menu, Terminal and BusyBox, the system services |
+| Browsers checked | Chrome 159, Firefox 163 | Chrome 159 (5 runs, all passed); Firefox 163 (3 runs, all stopped while Docs, the second app, started) |
 
 Both columns were measured on this host, the same way where the pages
 allow it: the native page with `tools/wasm/perf.py`, `/try/` with
 `tools/wasm/try_perf.py` on its pinned bundle (below, "The `/try/`
-numbers"). Memory is the same operating-system figure on both sides. The
+numbers"). Memory is the same operating-system figure on both sides.
+The measured runs used the driver of commit 7a809adec; the later fixes
+(stopping a stuck driver, a terminal that goes back, a failing reader)
+passed one Chrome run. The
 older `/try/` records are kept at the end of that section as history.
 
 **Decision: `/try/` serves both, with the native page as the default**,
@@ -34,16 +37,18 @@ QEMU bundle stays one link away as "the full desktop". The native page
 wins on every measure:
 
 - It is a tenth of the download.
-- It shows its login screen in about a second; `/try/` takes about 32 s
-  (Chrome) to 34 to 42 s (Firefox) to reach its desktop.
+- It shows its login screen in about a second; `/try/` takes 21 to 32 s
+  (Chrome; four of five runs about 32 s) to 34 to 42 s (Firefox) to reach
+  its desktop.
 - Its apps start 25 to 75 times sooner: 0.1 to 0.4 s against 3.7 to 26 s
   for the same four apps.
 - It keeps up with a window drag move for move; `/try/` repaints once
   every eight moves.
 - With five apps open it holds 0.4 times the browser memory (private
   resident, the same method) that `/try/` holds with four.
-- It runs in Firefox, the browser many visitors use. In Firefox 163
-  `/try/` runs out of memory as soon as a second app starts, every time.
+- It runs in Firefox, the browser many visitors use. In Firefox 163,
+  in this script, `/try/`'s emulator ran out of memory while Docs (the
+  second app) started, in 3 of 3 runs.
 
 What it cannot do is why the QEMU bundle stays: it runs five apps, not the
 desktop. It has no Terminal or shell (no fork, no pty), no Files, Editor,
@@ -248,7 +253,7 @@ page's figure is unknown". It is now known: the desktop with five apps runs
 With the same method on `/try/` (below), the native page with five apps
 holds 0.38 to 0.42 times `/try/`'s Chrome resident memory with four, and
 0.58 to 0.60 times its committed memory. PR #1065's "tab private memory"
-(3,289 to 3,533 MiB with two apps) sits next to `/try/`'s committed figure
+(3,289 MiB with one app, then 3,533 MiB with two) sits next to `/try/`'s committed figure
 (3,444 to 3,458 MiB with four), which fits the reading that it counted
 committed memory.
 
@@ -275,7 +280,8 @@ as closely as this page allows:
   therefore up to about 100 ms, plus one round trip to the browser, after
   it was printed; the native page's times are console events.
 - **The desktop** is `SHELL:UP:PASS`. The guest logs `user` in by itself.
-  It prints `PKGD:PROVISION:DONE` about 13 s earlier, while its splash is
+  It prints `PKGD:PROVISION:DONE` 6 to 21 s earlier (about 13 s in four
+  of the five Chrome runs), while its splash is
   still up; the older records' 16 to 19 s timed that milestone (14.4 to
   19.5 s here in Chrome, 20.8 to 21.2 s in Firefox).
 - **Apps** are launched from LazyShell's Start menu, as on the native
@@ -334,12 +340,16 @@ One Chrome run reached the desktop 12 s before the other four, which all
 took 32.2 to 32.5 s; it was ahead at every mark (provisioning done at
 14.4 s against 18.7 to 19.5 s). The cause was not found.
 
-**Firefox fails at the second app.** In all three runs Calculator started,
-and as Docs started the page logged "out of memory" from the emulator's
+**Firefox fails while the second app starts.** In all three runs
+Calculator started. Docs' row was clicked, its window opened and the guest
+went on printing for 12 to 13 s; then it went silent, and Docs never
+printed `DOCS:UP:PASS`. During that time the page logged "out of memory" from the emulator's
 `instantiate_wasm`, under `tcg_qemu_tb_exec` (its code generator compiles
 each block of guest code into a small WebAssembly module), and a pthread
-Worker's error. The guest printed nothing more and Docs never came up.
-Two earlier runs with an older driver failed the same way.
+Worker's error (the harness does not place it among the guest's lines).
+Whether a second app, the time elapsed or the amount of code compiled
+sets it off is not known. Two earlier runs with an older driver failed
+the same way.
 
 ### Dragging a window
 
@@ -356,8 +366,9 @@ the other three apps, in Chrome:
 | Canvas draws during the drag | 202 to 220 (16.7 to 18.2 a second) | 871 to 947 (72 to 79 a second) |
 | How late the driver sent a move, p95 / max | 12 to 14 / 15 to 19 ms | 16 to 17 / 20 to 27 ms |
 
-The guest did the same work per repaint on both pages, and on `/try/` each
-repaint took about 45 times longer: emulated x86-64 code against native
+The guest did about the same work per repaint on both pages, and on
+`/try/` each repaint took about 50 times longer (compose alone about 45):
+emulated x86-64 code against native
 WebAssembly. With a repaint every 125 ms or so, the window followed the
 pointer in steps of eight moves. Every run passed the moved check, and one
 run's `dragged.png`, read, shows Settings moved with the pointer on its
@@ -367,7 +378,7 @@ title bar. No drag ran in Firefox.
 
 | | Chrome 159 (5 runs) | Firefox 163 (3 runs) |
 |---|---|---|
-| The desktop, private resident | 1,879 to 1,899 MiB (8 processes; largest 1,767 to 1,790) | 2,385 to 2,394 MiB (12 processes; largest 1,936 to 1,965) |
+| The desktop, private resident | 1,879 to 1,899 MiB (8 to 11 processes; largest 1,767 to 1,790) | 2,385 to 2,394 MiB (12 processes; largest 1,936 to 1,965) |
 | The desktop, committed | 3,108 to 3,160 MiB | 4,548 to 4,601 MiB |
 | Four apps up, private resident | 2,218 to 2,232 MiB (largest 2,104 to 2,119) | not reached |
 | Four apps up, committed | 3,444 to 3,458 MiB | not reached |
@@ -443,21 +454,22 @@ Serve both: **the native page at `/try/` by default**, with a link to the
 QEMU bundle as "the full desktop (slower; Terminal and every app)".
 
 - A first visit downloads 10 MB instead of 105 MB. The login screen is up
-  in about a second instead of after a 32 s boot (34 to 42 s in Firefox),
+  in about a second instead of after a 21 to 32 s boot (34 to 42 s in
+  Firefox),
   which decides whether people wait for the page or leave it.
 - The native page starts apps in 0.1 to 0.4 s against 3.7 to 26 s, and
-  it keeps up with a drag move for move where `/try/` repaints eight times
-  a second.
+  it keeps up with a drag move for move where `/try/` repaints seven to
+  eight times a second.
 - With five apps open it holds under 1 GiB of Chrome resident (2 GiB
   committed). `/try/` holds 2.2 GiB resident and 3.4 GiB committed with
   four, which puts it at risk on an 8 GB machine.
-- In Firefox 163 `/try/` cannot start a second app: its emulator runs out
-  of memory compiling code. The native page runs all five there.
+- In Firefox 163 `/try/` did not get a second app up in 3 of 3 runs: its
+  emulator ran out of memory compiling code. The native page runs all five there.
 - The QEMU bundle stays because the native page demos five apps, not
   LazyOS. A curious visitor tries the Terminal, the shell, the other apps
   and the network next. Offer the QEMU bundle beside the native page, and
-  say on its link that it needs a Chromium browser for more than one app
-  until its Firefox failure is fixed.
+  say on its link that it may fail in Firefox until that failure is
+  understood and fixed.
 
 Re-measuring `/try/` did not change the decision; it widened the gap. The
 recorded 16 to 19 s timed an earlier milestone (provisioning done, splash
@@ -490,7 +502,7 @@ be the default:
    desktop services on the volume (clipboard, clock), Files, and
    persistence of the volume across reloads (OPFS or IndexedDB).
 7. **`/try/` in Firefox.** Its emulator's code generator fails with "out
-   of memory" when it instantiates a block's module after the second app
-   starts (`instantiate_wasm` under `tcg_qemu_tb_exec`, in a pthread
-   Worker). Until that is fixed, the "full desktop" link is for Chromium
-   browsers.
+   of memory" when it instantiates a block's module, about 12 s into
+   starting the second app (`instantiate_wasm` under `tcg_qemu_tb_exec`, in a pthread
+   Worker). Find what sets it off; until it is fixed, the "full desktop"
+   link warns Firefox users.

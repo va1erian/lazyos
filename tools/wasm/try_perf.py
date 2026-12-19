@@ -32,9 +32,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
-import os
 import shutil
-import signal
 import statistics
 import subprocess
 import sys
@@ -194,16 +192,24 @@ def one_run(node: str, kind: str, index: int, args) -> dict:
                    "--out", str(out), "--log", str(log), "--report", str(report_path),
                    "--scratch", scratch, "--seconds", str(args.seconds), "--kind", kind]
         # The driver stops itself at --seconds; this is for a driver that
-        # cannot. Its browser goes with it: the whole tree is ended.
-        driver = subprocess.Popen(command, cwd=ROOT, start_new_session=sys.platform != "win32")
+        # cannot, or a harness interrupted. Its browser goes with it: the
+        # whole tree is ended. (The driver keeps the terminal's process
+        # group, so Ctrl-C reaches it and its browser as before.)
+        driver = subprocess.Popen(command, cwd=ROOT)
         try:
             driver.wait(timeout=args.seconds + 180)
         except subprocess.TimeoutExpired:
             stuck.append("the driver did not stop")
-            end_tree(driver)
+        finally:
+            if driver.poll() is None:
+                end_tree(driver)
     if not report_path.is_file():
         return {"run": index, "dir": str(out), "problems": stuck + ["the driver left no report"]}
-    report = json.loads(report_path.read_text(encoding="utf-8"))
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        # A driver ended while it wrote its report.
+        return {"run": index, "dir": str(out), "problems": stuck + ["the driver's report is cut short"]}
     metrics = run_metrics(report, out)
     return {"run": index, "dir": str(out), "problems": stuck + problems(report, metrics), **metrics}
 
@@ -211,10 +217,16 @@ def one_run(node: str, kind: str, index: int, args) -> dict:
 def end_tree(process: subprocess.Popen) -> None:
     """End `process` and everything it started (the browser's processes)."""
     if sys.platform == "win32":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                       capture_output=True, check=False, timeout=30)
     else:
-        os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
+        # The browser is the driver's child; its helpers end with it.
+        subprocess.run(["pkill", "-KILL", "-P", str(process.pid)], check=False, timeout=30)
+        process.kill()
+    try:
+        process.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def ranges(runs: list) -> dict:

@@ -3055,7 +3055,7 @@ BiDi drivers: a script loaded before the page keeps its xterm.js terminal
 (`host/serial_lines.mjs`) and the driver reads the newly finished serial
 lines every 100 ms; the pointer is pushed into a corner, then moved in
 pixels through the page's input ring; it launches four apps from the
-Start menu (the image has no Picture Viewer), drags Settings with
+Start menu (its menu has no Picture Viewer), drags Settings with
 `drag.mjs`'s path and samples memory with `memory.mjs`. The image prints
 no `UI:RECT`, so the drag check reads the title bar's colour in the shots.
 `test_try_perf.py` (in `wasm.yml`), `host/serial_lines.test.mjs` and
@@ -3066,13 +3066,13 @@ three in Firefox 163):
 |---|---|---|
 | The bundle, served (gzip) | 106,049,687 B (release asset 105,144,984 B) | (the same) |
 | Page opened to the desktop (`SHELL:UP:PASS`) | 20.6 to 32.5 s (median 32.2 s) | 34.1 to 41.7 s |
-| Menu row to `UP`: Calculator, Docs, Paint, Settings | 3.7 to 5.1, 9.4 to 10.0, 10.9 to 11.4, 24.1 to 26.4 s | 5.6 to 7.3 s, then out of memory |
+| Menu row to `UP`: Calculator, Docs, Paint, Settings | 3.7 to 5.1, 9.4 to 10.0, 10.9 to 11.4, 24.1 to 26.4 s | 5.6 to 7.3 s, then out of memory during Docs |
 | Drag: compositor repaints per 5 s at 62.5 moves a second | 35 to 39 (compose 81 to 83 ms, present 39 to 51 ms each) | not reached |
 | Browser memory, private resident: desktop, four apps | 1,879 to 1,899, 2,218 to 2,232 MiB | 2,385 to 2,394 MiB, not reached |
 | Browser memory, committed: desktop, four apps | 3,108 to 3,160, 3,444 to 3,458 MiB | 4,548 to 4,601 MiB, not reached |
 
-In Firefox the emulator's code generator fails with "out of memory" when
-the second app starts, in all three runs.
+In Firefox the emulator's code generator failed with "out of memory"
+while the second app started, in all three runs.
 
 Left:
 
