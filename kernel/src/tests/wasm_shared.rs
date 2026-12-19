@@ -216,31 +216,34 @@ fn soak() -> Result<(), String> {
 /// Calls of the call-cost programs.
 const CALLS: i64 = 20_000;
 
-/// Runs of each call-cost program; the best counts.
+/// Runs of each call-cost program, alternating; the best of each counts.
 const RUNS: usize = 3;
 
-/// The best of [`RUNS`] runs' nanoseconds from spawning `module` to
-/// reaping it, which must end with 0. On the host's clock (`cycles`):
-/// `monotonic_ns` holds still while a tick is overdue, which a loaded host
-/// makes common. The best run is the one the host disturbed least.
+/// Nanoseconds from spawning `module` to reaping it, which must end with
+/// 0. On the host's clock (`cycles`): `monotonic_ns` holds still while a
+/// tick is overdue, which a loaded host makes common.
 fn run_timed(name: &'static str, module: &[u8]) -> Result<u64, String> {
-    let mut best = u64::MAX;
-    for _ in 0..RUNS {
-        let start = crate::arch::time::cycles();
-        let child = task::spawn_child(name, module).map_err(String::from)?;
-        let status = reap_status(child, name)?;
-        check!(status == 0, "{name} ended with {status}");
-        best = best.min(crate::arch::time::cycles().wrapping_sub(start));
-    }
-    Ok(best)
+    let start = crate::arch::time::cycles();
+    let child = task::spawn_child(name, module).map_err(String::from)?;
+    let status = reap_status(child, name)?;
+    check!(status == 0, "{name} ended with {status}");
+    Ok(crate::arch::time::cycles().wrapping_sub(start))
 }
 
 /// What a call costs a program that holds a 64 KiB copy, against one that
 /// holds none (an INFO line: the copies are kept exact at every call).
 fn call_cost() -> Result<(), String> {
     parent();
-    let plain = run_timed("wasmcc0", &modules::caller(0, CALLS)[..])?;
-    let copy = run_timed("wasmcc1", &modules::caller(64 * 1024, CALLS)[..])?;
+    let (plain_module, copy_module) =
+        (modules::caller(0, CALLS), modules::caller(64 * 1024, CALLS));
+    // The two alternate, so a host that slows down partway (the full suite
+    // has seen either program's calls cost half again) slows both; the best
+    // run of each counts, the one the host disturbed least.
+    let (mut plain, mut copy) = (u64::MAX, u64::MAX);
+    for _ in 0..RUNS {
+        plain = plain.min(run_timed("wasmcc0", &plain_module[..])?);
+        copy = copy.min(run_timed("wasmcc1", &copy_module[..])?);
+    }
     task::reclaim_pending();
     let per = |ns: u64| ns / CALLS as u64;
     crate::trace::test!(
