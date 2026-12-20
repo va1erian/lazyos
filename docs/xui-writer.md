@@ -28,9 +28,9 @@ keys, pointer --> LazyOSBackend --> Ui --> RichTextEditor<Msg> --exec(Command)--
   (`RichTextEditor<Msg>`). LazyWriter is a port of that crate's `wordpad`
   example (`examples/wordpad/`) onto `xui_app::backend::LazyOSBackend`, with
   the Editor app's skeleton (`xui-app/src/bin/editor.rs`): `main()` binds the
-  backend, opens a 960x600 window titled `LazyWriter` (minimum 480x320; the
-  issue's 960x680 is taller than the 1280x720 desktop leaves above the
-  taskbar once `xuid` adds its title bar, which hid the status bar), prints
+  backend, opens a 960x600 window titled `LazyWriter` (minimum 480x320; taller
+  would push the status bar behind the taskbar on a 1280x720 desktop once
+  `xuid` adds its title bar), prints
   `WRITER:UP:PASS` on the first frame, and opens the path given on the
   command line (`writer --client <path>`, read with
   `xui_app::platform::argv::file_arg`). The app itself (state, commands,
@@ -120,7 +120,7 @@ and the `.lzw` format carry them unchanged.
 
 | Format | Direction | What |
 |---|---|---|
-| `.lzw` (`application/x-lazywriter`) | open, save | xui-rich-text's versioned JSON (`format::to_json` / `from_json`, crate feature `serde`) with every picture embedded as PNG, the page setup, page breaks and tables. Files from before page view open on A4. |
+| `.lzw` (`application/x-lazywriter`) | open, save | xui-rich-text's versioned JSON (`format::to_json` / `from_json`, crate feature `serde`) with every picture embedded as PNG, the page setup, page breaks and tables. |
 | `.md` | export only | GitHub Flavored Markdown (`format::to_markdown`). A document with pictures also gets `<name>_images/1.png`, `2.png`, ... beside the `.md`; the folder is created only when there is a picture. |
 | `.txt` | open only | Plain text (`Document::from_plain_text`), from the Open dialog. Save on a document opened from `.txt` never writes JSON over it: it opens Save As, suggesting `<name>.lzw`. |
 

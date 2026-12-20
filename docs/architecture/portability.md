@@ -5,7 +5,7 @@ design, the seams and the stage order are in
 [`../arch-abstraction-plan.md`](../arch-abstraction-plan.md); this page says
 what the tree looks like now and is updated by each stage.
 
-**Stage reached: WA0b (width); step 1 is done.** WA0b chose a 32-bit
+**Stage reached: WA4b1 (WASI threads in the browser page); step 1 is done.** The WebAssembly backend runs WASI programs through WA4a and WA4b1 (the last two sections); WA4b2 is next. WA0b chose a 32-bit
 kernel for WebAssembly from measurements of the neutral kernel and put
 `UserAddr` in the copy seams (below, "What WA0b decided"). The neutral kernel builds
 for CPUs with no backend yet against a `null` backend, CI type-checks it
@@ -2618,7 +2618,7 @@ rule holds for each:
   `wasm_overrun_thread_taken` runs a thread that spins with no call
   while `_start` holds a copy and sleeps: the thread is taken at the
   limit, `_start` sets the word that releases it, and the program ends
-  with 0 (with the old rule, 137), 8 rounds with slots, stacks, memory,
+  with 0 (an overrun ended it with 137 before), 8 rounds with slots, stacks, memory,
   buffers and copies flat. A new thread counts from its spawn, before it
   first runs (`exec::adopt_thread` sets its program word): in
   `wasm_overrun_creator_taken` `_start` spawns and at once spins until

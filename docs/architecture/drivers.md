@@ -22,7 +22,7 @@ the device syscall. The kernel device core underneath is
 | `libs/rtl8168` | The RTL8111H (XID 541): width-exact registers, reset, PHY, descriptor rings with the FCS trimmed, watchdog |
 | `user/src/bin/netdrv/{device,card,virtio_card,e1000_card,rtl8168_card,rings}.rs` | `netdrv`'s card front and its three back ends |
 | `libs/hda` | HDA: controller, CORB/RIRB, codec walk, path programming, stream, cursor |
-| `user/src/bin/sndd/{card,device,virtio_card,hda_card}.rs` | `sndd`'s card front and its two back ends |
+| `user/src/bin/sndd/{card,device,virtio_card,hda_card,usb_card}.rs` | `sndd`'s card front and its three back ends (virtio, HDA, a USB device behind `usbd`) |
 | `kernel/src/block/virtio/{regs,modern,io}.rs` | virtio-blk's legacy and modern transports |
 | `kernel/src/tests/dev_suite/fuzz*.rs` | The `dev_*` argument fuzz and the lifecycle soak |
 
@@ -61,22 +61,21 @@ its driver lets go becomes `released`. Every change is logged
 crashed driver is restarted by `init` (its row's policy), not by `devd`.
 `devctl drivers` prints `Devices()`.
 
-The broker used to let only uid 0 publish under `system/` (`logd` treats that
-namespace as authentic), which also silently dropped `netdrv`'s
-`system/net/<nic>/link`. A dedicated system uid may now publish its own
+Only uid 0 and dedicated system uids may publish under `system/` (`logd` treats that
+namespace as authentic). A system uid may publish its own
 subtree and nothing else (`messengerd/filter.rs`: `_devd` `system/devices/`,
 `_net` `system/net/`; also `_elev` `system/events/elevd/`, its audit trail).
 
 **Switch.** With a sound or network driver in the image, `init` starts `devd`
 instead of the static rows; `LAZYOS_DEVD=0` (`run_demo.py --no-devd`, the
-launcher's Drivers group) keeps the old behaviour, where `init` starts
+launcher's Drivers group) makes `init` start
 `netdrv`/`sndd` at boot and each takes the first card it knows. A kernel booting
 a driver directly (no `init`) is unchanged.
 
 ## The second NIC: Intel 8254x
 
 `nicdrv::Engine` (client rings, frame policy, receive filter, statistics) is
-now generic over `NicRings`: poll completed receive frames, send one frame,
+generic over `NicRings`: poll completed receive frames, send one frame,
 reap transmits. virtio-net's `Queues` and `e1000::Rings` implement it.
 `libs/e1000` is the 8254x's legacy descriptor rings over one DMA block: every
 descriptor owns a 2048-byte slot; a completion's length, status and errors are
@@ -87,11 +86,11 @@ the doorbell. Bring-up is `CTRL.RST`, the station address from `RAL0/RAH0` or
 the EEPROM, link from `STATUS.LU`, interrupt causes from `ICR` (read to clear,
 which deasserts the line before `irq_ack`).
 
-`netdrv` drives either card: `device.rs` finds and claims (or takes `devd`'s
+`netdrv` drives each card: `device.rs` finds and claims (or takes `devd`'s
 `dev=<id>`), `virtio_card.rs` and `e1000_card.rs` bring the card up, and
 `card.rs` is the front the service and self-test use. Settings come from
 `sys/dev/net/virtio-net/*` or `sys/dev/net/e1000/*`. The ops it uses are the
-ones virtio-net used: claim, `cfg_write` (decode, bus master, INTx),
+same for every card: claim, `cfg_write` (decode, bus master, INTx),
 `map_bar`, `dma_alloc`, `irq_enable`/`irq_ack`.
 
 ## The third NIC: Realtek RTL8111H
@@ -166,11 +165,6 @@ valid sequences (claim with and without an interrupt endpoint, arm, map, port
 I/O, DMA, interrupts taken and acknowledged, release, crash) for 30 000 steps,
 twice with the same seed: the second run must give back every frame.
 
-The soak found a frame leak: every address space that mapped a shared buffer
-kept its shared-window PDPT after exit, and a spawned child inherited its
-parent's window with every buffer in it. The window is now each address
-space's own ([physical-memory.md](physical-memory.md), teardown invariants).
-
 ## The Intel GPU: `gpud` (G1, read-only)
 
 `LAZYOS_INTELGFX=1` adds `gpud`, which `devd` starts for `8086:5916` or `8086:46b3`
@@ -213,8 +207,8 @@ python tools/screenshot/qemu_session.py --image target/lazyos.img --out shots/de
 ## Not done
 
 An IOMMU (a driver with `DMA` is still trusted like the kernel): issue #615.
-MSI/MSI-X and the I/O APIC landed with #616 ([interrupts.md](interrupts.md)):
-`netdrv` and `sndd` take MSI-X on virtio, `sndd` MSI on HDA. `devd` does not apply the `confd` device policy of
+Interrupt routing is in [interrupts.md](interrupts.md) (MSI-X on virtio, MSI on
+HDA). `devd` does not apply the `confd` device policy of
 [driver-config-plan.md](../driver-config-plan.md) (enable/disable, binding
 overrides) and does not watch for hot-plug; one device per driver row, except
 that every network card gets its own `netdrv` named `eth0`, `eth1`, ... (WP1,

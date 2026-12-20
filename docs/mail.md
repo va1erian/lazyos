@@ -44,8 +44,8 @@ journal: WAL needs shared file mappings, which LazyOS does not have yet.
   esMail's sanitiser already removes scripts, frames, forms and `<meta refresh>` before
   the page leaves Mail, and the view runs with scripts off: a hostile message
   (`tools/mail/hostile.py`) must leave the harness's listener with no connection.
-  A remote-content toggle would need a full web view (`os.lazy.webd.view.v1`, a later
-  interface) with a policy of its own. A clicked link comes back as `LinkClicked`
+  A remote-content toggle would need a full web view (`os.lazy.webd.net.v1` scope of
+  `os.lazy.webd.view.v1`) with a policy of its own. A clicked link comes back as `LinkClicked`
   (Mail's `Msg::Link`) and is handed to `mimed` (`MAIL:LINK:OPEN`), so `http:` and `https:`
   links open in the web browser (LazyWeb); a `mailto:` link opens a new message here.
   Nothing is ever followed in the pane.

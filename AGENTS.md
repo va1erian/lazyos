@@ -16,13 +16,13 @@ says which file to open. Read the matching file before you touch that area.
    secrets or authority is denied to developer tools.
 2. **Messenger is the fabric.** LazyOS is a kernel-mediated, capability-based
    IPC/pub-sub system (`messengerd`, `init`, `logd`, `healthd`, `keyd`,
-   `accounts`, `clipboardd`, the `xuid` compositor, ...) over a preemptive
+   `accountsd`, `clipboardd`, the `xuid` compositor, ...) over a preemptive
    multitasking kernel with a VFS (ext2 read/write OS volume at `/`, read-only
    FAT `/boot`, ramfs `/transient` and `/tmp`, optional ext2 home volume).
    Every interface is a `.midl` file under `idl/` with generated code. An
    object field (`Channel<I>` moves, `Buffer` is shared) is declared like any
    other field, its index is its position in the method's declared order, and
-   `midlc` refuses the old `transfers (...)` clause. Read
+   `midlc` refuses a `transfers (...)` clause. Read
    [`docs/messenger.md`](docs/messenger.md) (sections 1 and 5) before touching
    IPC. The architecture and roadmap are
    [`docs/platform-plan.md`](docs/platform-plan.md) and
@@ -245,7 +245,7 @@ regressions, not kernel-internal correctness or resource leaks.
 ## Project conventions
 
 - The OS is `no_std`; target `x86_64-unknown-none`; built via the root crate's
-  `build.rs` + artifact dependency (see the roadmap issues).
+  `build.rs` + artifact dependency.
 - Do not commit generated screenshots (`shots/` is git-ignored); CI publishes
   them to the dedicated `screenshots` branch.
 - Code quality bar: security first (validate all untrusted input, no ambient
@@ -254,21 +254,16 @@ regressions, not kernel-internal correctness or resource leaks.
   See the "Code standards" section of `README.md`.
 - Well-known paths and program paths come from `libs/fhs`; never write
   one as a literal (`python tools/fhs/check_literals.py` enforces it).
-- **Evidence markers go through the `trace` API, never a print.** A desktop
-  (xui) app, or any code in `xui-app/`, `lazyrad-os/`, `games/doom/`, `emusic/`,
-  `games/quake/`, `games/srb2kart/`, writes `UP`/`QUIT`/`PASS`/`FAIL` lines, probe
-  rectangles and stalls with `xui_app::trace::{pass!, fail!, event!, line!}`
-  on a `Channel` from `libs/tracefmt`, starts with
-  `xui_app::app(Channel::X, ...)` (it reports `UP` and `QUIT`), and never `println!("X:UP:PASS")`; services
-  use `user::trace`, the kernel `kernel/src/trace.rs`. A new app is started
-  with `tools/xui/new_app.py`, which writes the calls and the channel.
+- **Evidence markers go through the `trace` API, never a print** (see
+  "Tracing"). A new desktop app is started with `tools/xui/new_app.py`, which
+  writes the `xui_app::app(Channel::X, ...)` call and the channel.
   `python tools/trace/check_adhoc.py --ratchet` is a CI step: a new file with a
   marker print, or a file with more of them than
-  `tools/trace/adhoc_baseline.json` records, fails (see "Tracing"). A portable
-  crate under `xui-app/crates/` that `xui-app` itself depends on (`writer`,
-  `settings`, `confd-editor`, `pdfview`) cannot call `xui_app::trace` (a
-  cycle): it reports through an event its host bin turns into a trace, and its
-  markers do not grow; ask for that seam before adding one.
+  `tools/trace/adhoc_baseline.json` records, fails. A portable crate under
+  `xui-app/crates/` that `xui-app` itself depends on (`writer`, `settings`,
+  `confd-editor`, `pdfview`) cannot call `xui_app::trace` (a cycle): it reports
+  through an event its host bin turns into a trace, and its markers do not
+  grow; ask for that seam before adding one.
 - Keep source files **under 500 lines**; split by responsibility instead of
   growing a file past it. `python tools/check_file_length.py` (a CI step)
   enforces it for every tracked `.rs`/`.py` file except `@generated` output;
@@ -441,4 +436,4 @@ Open the guide before changing the area; each is a section-per-subsystem file.
 - [WebKit, webd and the browser](docs/agents/web.md): JavaScriptCore, the WebKit dependency bundle and port, LazyWeb and webd.
 - [Networking, TLS, SMB and Wi-Fi](docs/agents/networking.md): HTTPS clients, networking in a boot, network drives, SMB, network time, Wi-Fi and the network tooling.
 - [Display, drivers and hardware](docs/agents/hardware.md): HiDPI, the Intel GPU service, devd, interrupt routing, USB, sound, FAT sticks and installing beside Linux.
-- [LazyVM (Java 8 bytecode VM)](docs/agents/lazyvm.md): The LazyOS side of LazyVM: the `LAZYOS_LAZYVM` build switch, running LazyVM tests in a LazyOS boot (the display grant, `midlc` Java backend and packaging come later, LOS-02 to LOS-04), and the clean-room rules (no JDK or other class-library source may be read or copied) that bind all LazyVM work.
+- [LazyVM (Java 8 bytecode VM)](docs/agents/lazyvm.md): The LazyOS side of LazyVM: the `LAZYOS_LAZYVM` build switch, running LazyVM tests in a LazyOS boot, desktop apps on LazyVM, packaging a LazyVM app (`.jar` files open with LazyVM), and the clean-room rules (no JDK or other class-library source may be read or copied) that bind all LazyVM work.

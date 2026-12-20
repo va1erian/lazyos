@@ -7,8 +7,8 @@ supposed to be discharged. Each stage checks its rows off; a row may only
 change disposition in the PR that implements it. After S8.0, a new
 single-CPU assumption landing without a row here is a review failure.
 
-**Why the kernel is single-CPU-correct today.** One invariant carries
-everything: at most one CPU executes kernel code, because syscalls and
+**Why the kernel is single-CPU-correct.** One invariant carries
+everything (in a `LAZYOS_SMP=1` kernel the entry lock keeps it true across CPUs, [`smp.md`](smp.md)): at most one CPU executes kernel code, because syscalls and
 handlers run with interrupts off (an interrupt gate for `int 0x80`,
 `IA32_FMASK=0x700` for the Linux `syscall`, `without_interrupts` around driver
 critical sections) and the scheduler only ever runs on the CPU that took the
@@ -34,12 +34,7 @@ invalidating it all at once.
 `arch/x86_64/percpu.rs`'s areas, addressed through `%gs`, with the **`swapgs`
 discipline** of `arch/x86_64/gsgate.rs`: in ring 0 `IA32_GS_BASE` is the CPU's
 area, in ring 3 `IA32_KERNEL_GS_BASE` holds it, and one `swapgs` crosses
-each boundary. The first S8.1 build ran every privilege level on one GS base
-and never swapped ("user code never touches `%gs`"); that was wrong in a way
-that mattered: ring 3 can load any DPL-3 selector into `%gs`, zeroing its
-base, and the next `syscall` then saved the user context through `gs:` into
-low *user* memory and loaded its stack pointer from there (found in the
-2026-10-21 review, regression test `gs_suite`). Two rules keep the
+each boundary. User code never has the kernel's GS base: ring 3 can load any DPL-3 selector into `%gs`, zeroing its base, so a `syscall` that trusted the live base would save the user context into low *user* memory (regression test `gs_suite`). Two rules keep the
 discipline sound: **`CR4.FSGSBASE` is never enabled** (ring 3's
 `wrgsbase`/`rdgsbase` would forge or read the base — every user GS base is
 then a descriptor's, 0, which is what lets the paranoid gates recognize the

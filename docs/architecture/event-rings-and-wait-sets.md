@@ -1,35 +1,30 @@
 # Event rings and wait sets: delivery without polling
 
-Design note for issue #1047. Status: **all stages built** (notification
-objects, the MIDL `Notify` field, wait sets, the kernel's doorbells as
-notifications: `kernel/src/ipc/notify.rs`, `kernel/src/ipc/waitset/`,
-`libs/lazyos-sys/src/msg/waitset.rs`; event rings: `libs/eventring`, the
-broker's `libs/topicsbroker` and `messengerd/sink.rs`, and every subscriber
-runtime: `user::central`, xui's `fabric`, Rhai's `msg::subscribe`; the
-loops on wait sets: `xui_app::park` under every window loop, `xuid`'s
-`sources.rs`, `inputd`). The topic doorbell, `NextEvent`, the drain polls
-and the feeds' timers are gone, and so is `wait_any` (op 19, removed in E5;
-the number stays reserved). `epoll_wait` parks keyed to its own
-descriptors (E2, built as keys rather than a set per instance: see Piece 4).
-LazyRAD's
+Design note for issue #1047. Status: **built**. The kernel side is
+`kernel/src/ipc/notify.rs`, `kernel/src/ipc/waitset/` and
+`libs/lazyos-sys/src/msg/waitset.rs`; event rings are `libs/eventring`, the
+broker's `libs/topicsbroker` and `messengerd/sink.rs`, with every subscriber
+runtime on them (`user::central`, xui's `fabric`, Rhai's `msg::subscribe`);
+the loops park on wait sets (`xui_app::park` under every window loop,
+`xuid`'s `sources.rs`, `inputd`). `epoll_wait` parks keyed to its own
+descriptors rather than on a set per instance (Piece 4). LazyRAD's
 `EventSource` (in va1erian/lazyrad) still paces a form's subscriptions at
 50 ms until its trait can hand the player a notification to park on.
-It replaces the topic doorbell (`Bell`, [`../messenger.md`](../messenger.md)
-section 7.2.1), the one-shot `wait_any` op ([wait-any.md](wait-any.md)) and
-the system-wide `epoll` wake ([wait-signals.md](wait-signals.md)) with three
-pieces: a kernel **notification** object, a persistent kernel **wait set**,
-and per-subscription **event rings** between `messengerd` and each subscriber.
-The performance sweep of 2026-12-06 (`docs/perf/sweep-2026-12-06/ipc.md`,
-`scheduler.md`, `apps.md`) is the evidence for the problems in the first
-section.
+
+Three pieces replace the old topic doorbell, the one-shot `wait_any` op
+(removed; Messenger op 19 stays reserved) and the system-wide `epoll` wake
+([wait-signals.md](wait-signals.md)): a kernel **notification** object, a
+persistent kernel **wait set**, and per-subscription **event rings** between
+`messengerd` and each subscriber. The performance sweep of 2026-12-06
+(`docs/perf/sweep-2026-12-06/ipc.md`, `scheduler.md`, `apps.md`) is the
+evidence for the problems in the first section.
 
 ## The problem
 
-Messenger already avoids polling on its own paths: a call parks on the
-`MESSENGER` queue and is woken by task (`notify_task`), handoff gives the CPU
-to the woken peer, `wait_any` parks on up to eight items, call completions
-ring one doorbell, and a topic subscription can have a bell. What remains is
-structural, and each piece shows up as a user-visible poll or stall:
+Messenger parks on its own paths (a call parks on the `MESSENGER` queue and
+is woken by task, handoff gives the CPU to the woken peer, call completions
+ring one doorbell). The problems below were what remained, each a
+user-visible poll or stall; the pieces that follow remove them:
 
 1. **The bell is edge-triggered and its re-arm can be lost.** The broker rings
    once and re-arms only when the owner's `NextEvent` finds the queue empty
@@ -53,7 +48,7 @@ structural, and each piece shows up as a user-visible poll or stall:
    display keys, `AF_INET`, child exit, one descriptor, call completions) are
    a fixed bitmask in the ABI, so each new source costs an ABI bit.
 4. **`epoll` wakes everyone.** `epoll_wait` parks with no recorded interest
-   (`kernel/src/task/pollwait.rs`, `wait_any_ns`), so every pipe, socket,
+   (`kernel/src/task/pollwait.rs`), so every pipe, socket,
    pty or eventfd event in the system wakes every `epoll` waiter, each of
    which re-polls its whole interest list. WebKit, webd and every
    `ENDPOINT_FD` user pay it.
@@ -187,11 +182,9 @@ source lock), then retakes it to park. A wake between release and park finds
 the token re-added and the waiter not yet parked; the park re-checks the
 ready list under the lock, so it is not lost.
 
-**What it replaces.** `wait_any` (op 19): every caller moved to a set, then
-the op was removed in E5 with its per-doorbell arming (`arm`/`disarm` of the
-raw bus, the display keys, the `AF_INET` bell and the child bell) and the
-descriptor-watcher bitmap; its op number stays reserved (`removed 3` in
-`libs/lazyos-sys/abi/syscalls.abi`). A takeover of the `AF_INET` table
+**What it replaced.** `wait_any` (op 19) is gone, with its per-doorbell
+arming and the descriptor-watcher bitmap; its op number stays reserved
+(`removed 3` in `libs/lazyos-sys/abi/syscalls.abi`). A takeover of the `AF_INET` table
 (another task attaching as `netd`) releases the old owner's `Inet` doorbell,
 so the old `netd`'s set reports the item hung up. Interrupt-off cost drops from "register
 every item every call" to "copy out the ready list".
@@ -261,31 +254,20 @@ and `NextEvent`. Clients reach the
 broker for control calls only (subscribe, unsubscribe, publish, `Kick`), so
 the shared 64-deep channel stops being on the delivery path (problem 2).
 
-## Piece 4: `epoll` on the wait set
+## Piece 4: keyed `epoll` wakes
 
-A Linux `epoll` instance becomes a wait set whose items are descriptors.
-`epoll_ctl` maps to `add`/`modify`/`remove`, `epoll_wait` to `waitset_wait`,
-and the descriptor's existing poll hooks register watchers instead of the
-unkeyed `notify_poll()` calls on the shared `POLL` queue (eventfd, unix
-sockets, inet sockets; `kernel/src/ipc/{eventfd,unix}.rs`,
-`ipc/inet/sock.rs`). `EPOLLET` is "report a token once per transition":
-the set clears the token after reporting it and only the next 0-to-ready
-transition re-adds it. `EPOLLONESHOT` disables the item after one report.
-Plain `poll` and `select` keep the keyed `POLL` queue they use today.
-This fixes problem 4 for every Linux program without touching them.
-
-As built, E2 reaches the same wake count with less machinery: `epoll_wait`
-joins `poll` and `select` on the keyed `POLL` queue
-(`kernel/src/task/pollwait.rs`) instead of becoming a wait set. Its empty
+`epoll_wait` joins `poll` and `select` on the keyed `POLL` queue
+(`kernel/src/task/pollwait.rs`) rather than becoming a wait set. Its empty
 scan records the keys of each interest's objects plus its own instance's
 (for `epoll_ctl`), and the kinds that used to wake every waiter now notify
 under their own key: an eventfd, a unix listener, an inet socket (itself and,
 once connected, its pair's two pipes; `Fd::poll_keys` carries three keys).
 Only the terminal, files and a nested epoll stay unkeyed, and an interest
-list that meets one, or holds more than 16 keys, wakes on everything as
-before. `EPOLLET` keeps its freshness counters, which already report an edge
-once per change. Tests: `poll_keyed_epoll` and its soak
-(`kernel/src/tests/poll_keys_epoll.rs`).
+list that meets one, or holds more than 16 keys, wakes on everything. `EPOLLET`
+keeps its freshness counters, which report an edge once per change. This
+fixes problem 4 for every Linux program without touching them. Tests:
+`poll_keyed_epoll` and its soak (`kernel/src/tests/poll_keys_epoll.rs`).
+
 
 ## Piece 5: frameworks and the rule
 
@@ -348,34 +330,25 @@ Kernel (correctness and stress, per AGENTS.md):
 
 Userspace:
 
-- `libs/framering` (or the generalised ring crate): the `events` layout under
-  the existing fuzz harness, hostile header values, oversize slots.
+- `libs/eventring`: the `events` layout under
+  the fuzz harness, hostile header values, oversize slots.
 - `topicsbroker` host tests: ring delivery under each QoS, full ring and
   `stalled`/`Kick`, reaping on `EPIPE`.
 - Boot: the `messengerctl` topic conformance self-test passes on rings.
 
 ## Stages
 
-| Stage | Content | Removes |
-|---|---|---|
-| E0 | notification object, MIDL `Notify` field type, kernel tests | |
-| E1 | wait set, kernel sources as notifications, `wait_any` as a library shim | the doorbell bitmask in new code |
-| E2 | `epoll` on the wait set | the system-wide `POLL` wake for `epoll` |
-| E3 | `events` ring layout, broker delivery, `Feed`/`Follow` on rings | `Bell`, `rung`, drain polls |
-| E4 | xui backend, LazyRAD, shell, `xuid` feeds, `inputd`, terminal on the set; poll lint | the timer polls of problem 5 |
-| E5 | delete `wait_any` and the bell interface | the old paths (op numbers stay reserved) |
-
-E0 to E2 are kernel work and get the stronger review AGENTS.md asks for (lock
-order, interrupts-off stretches, user pointer validation, resource
-exhaustion). E3 and E4 can proceed in parallel once E1 exists.
+Built in stages E0 (notification object, MIDL `Notify` field), E1 (wait set,
+kernel sources as notifications), E2 (keyed `epoll`), E3 (event rings,
+`Feed`/`Follow` on rings), E4 (xui backend, shell, `xuid` feeds, `inputd`,
+terminal on the set, the poll lint) and E5 (`wait_any` and the bell interface
+deleted).
 
 ## Open questions
 
 - Should a notification carry more than one bit of meaning? The design uses
   bits only as a hint; a subscriber with several rings could use one object
   and one bit per ring, which saves wait-set items.
-- Is a `stream` (byte) layout worth it for topics with very uneven event
-  sizes, instead of fixed slots plus the oversize fetch?
 - SMP: should the wake go to the CPU the waiter last ran on through the
   existing kick, and should the set record it?
 - Can `ENDPOINT_FD` be retired once every Linux event loop that needs

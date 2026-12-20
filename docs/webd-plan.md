@@ -1,9 +1,12 @@
 # webd: one daemon that owns WebKit, and a small API for everyone else
 
-Status: P0 spike (a), P1.0 (webkit-app removal), P1 (Host/View), P2 slices 1 and 2 (webd, light views) and **P3 (Blitz and LazyWeb removed, Docs and Mail on light views)** done 2026-10-21; **P2 slice 3 (the full interface `os.lazy.webd.view.v1`, its scopes, profiles, frames with damage) done 2026-10-22** (see "P2 slice 3 as built"); **P4 (LazyWeb+ as a thin client of webd) done 2026-10-22** (see "P4 as built"); **P5 (hardening:
-the parked-view pool, memory-pressure gate, the malicious-client and page-process attack harnesses)
-done 2026-10-22** (see "P5 as built"). Builds on W4/W5/W6 of
-[`webkit-port-plan.md`](webkit-port-plan.md), [`lazyweb.md`](lazyweb.md) and
+Status: **P0 to P5 are done** (2026-10-21/22): the spike, `webkit-app` removal (P1.0), the multi-view
+engine (P1), webd with light views (P2) and the full interface `os.lazy.webd.view.v1` with its scopes,
+profiles and frames with damage, Blitz and the Blitz-based LazyWeb removed with Docs and Mail on light
+views (P3), LazyWeb as a thin client of webd (P4), and hardening (the parked-view pool, the
+memory-pressure gate, the malicious-client and page-process attack harnesses; P5). P6 is optional and
+open. The "as built" sections record what each phase did differently from the design. Builds on
+W4/W5/W6 of [`webkit-port-plan.md`](webkit-port-plan.md), [`lazyweb.md`](lazyweb.md) and
 [`../webkit/README.md`](../webkit/README.md). Figures marked *est.* are estimates, not measurements.
 
 ## 0. The proposal in one page
@@ -12,7 +15,7 @@ done 2026-10-22** (see "P5 as built"). Builds on W4/W5/W6 of
 process. It owns the web engine's processes, the profiles (cookies, cache, storage), the ad-block lists, downloads,
 notifications and the navigation policy. Any app asks it for a **view** over Messenger and gets back a stream of
 frames in shared memory plus page events; the app forwards input. A client is a few hundred lines and links no
-WebKit: LazyWeb+ shrinks to chrome, Mail can show an HTML message with scripts and network off, a LazyRAD form gets
+WebKit: LazyWeb shrinks to chrome, Mail can show an HTML message with scripts and network off, a LazyRAD form gets
 a `WebView` control, a package can be "just a URL".
 
 Recommendations, each argued below:
@@ -24,10 +27,12 @@ Recommendations, each argued below:
 | D3 | The C++ engine becomes **multi-view first** (`Engine E` global to `View` objects), with the two existing browsers running on a one-view adapter until they move | it is the bulk of the risk, it is useful alone (tabs), and it can land before any daemon code |
 | D4 | **Profile = caller's label** by default; a shared `browser` profile needs a manifest scope; web processes are never shared across profiles; one NetworkProcess for all, with per-profile cookie jars at first | memory is the scarce resource (107 MiB per process, no text sharing); isolation of cookies and storage is the property worth paying for |
 | D5 | Navigation/handoff/download policy is **declared per view** and enforced inside webd; questions that need the app come back as asynchronous events with a deny-on-timeout | `lzw_ui_navigate` is a synchronous call today and cannot cross a process boundary |
-| D6 | **One web view, not two: remove `webkit-app` (W5) first, before the multi-view refactor**, then remove **Blitz** (LazyWeb, Docs' and Mail's `BlitzView`) once webd carries their views (section 9) | LazyWeb+ is a superset of W5, so the refactor has one consumer of the C ABI instead of two; after Blitz is gone there is one web renderer and one font path |
+| D6 | **One web view, not two: remove `webkit-app` (W5) first, before the multi-view refactor**, then remove **Blitz** (the Blitz LazyWeb, Docs' and Mail's `BlitzView`) once webd carries their views (section 9) | LazyWeb is a superset of W5, so the refactor has one consumer of the C ABI instead of two; after Blitz is gone there is one web renderer and one font path |
 | D7 | **Light views**: a second, smaller interface (`os.lazy.webd.light.v1`) for callers that need HTML/CSS rendering only: no network at all, scripts off by default, no storage, none of a browser's client machinery (3.6) | most callers (Mail, Docs, help, forms) are not browsers; separate interfaces make "cannot reach the internet" a kernel-enforced property and make Blitz removable before the browser moves |
 
-## 1. Why now: what the code says
+## 1. Why now: what the code said
+
+The starting situation, kept as the rationale; P1 to P4 resolved it.
 
 * **Every browser carried its own engine host** (the situation the plan started from; P1.0 and P4 removed both). `lazyweb-app` and `webkit-app` were each a 108 MiB static
   program (`webkit/README.md`); LazyOS loads a static ELF whole into RAM with no text sharing
@@ -39,7 +44,7 @@ Recommendations, each argued below:
 * **The seam already exists.** `xui-webkit`'s `Engine` trait is "what a window asks of the engine", the `Mailbox`
   is "what the engine tells the window", and the whole window is host-tested against a recording engine.
   A remote engine is a third implementation of the same trait.
-* **Heavier consumers use a weaker engine.** Mail's reading pane, Docs and LazyWeb are Blitz views (no script,
+* **Heavier consumers use a weaker engine.** Mail's reading pane, Docs and the Blitz LazyWeb are Blitz views (no script,
   partial CSS). LazySky-style sign-in flows and HTML mail have no engine to use.
 * **Shared state is currently per-app by accident.** The ad-block store compiles EasyList in the UI process
   (391 MiB peak in the host measurement, 4.3 s in the guest) once per browser; the cookie jar and HTTP cache
@@ -52,7 +57,7 @@ Recommendations, each argued below:
 
 Goals: one owner of WebKit; a view API small enough for a Rhai script; shared network process, cache, blocker,
 fonts and one UI process; per-app isolation of cookies and storage; clients that link no WebKit (a licence and a
-size firewall); a path for LazyWeb+ to become chrome only.
+size firewall); a path for LazyWeb to become chrome only.
 
 Non-goals (first cut): GPU compositing; a compositor subsurface (phase P6); webd-owned top-level windows and
 web apps (P4); multi-user simultaneous sessions beyond what the display supports; WebGL, media, WebAssembly
@@ -61,7 +66,7 @@ web apps (P4); multi-user simultaneous sessions beyond what the display supports
 ## 3. Architecture
 
 ```
- LazyWeb+ (chrome)   Mail (HTML pane)   LazyRAD WebView    any xui app
+ LazyWeb (chrome)   Mail (HTML pane)   LazyRAD WebView    any xui app
         \                  |                  |                /
          `----- os.lazy.webd.view.v1 (Messenger: calls, oneway events, Buffer slots) ----'
                                    |
@@ -124,7 +129,7 @@ web apps (P4); multi-user simultaneous sessions beyond what the display supports
 * A profile is a `WebsiteDataStore`. Default key = the caller's label, so `app:os.lazy.mail` and
   `app:os.lazy.lazyweb` never see each other's cookies. A caller may name `profile = "browser"`; that needs the
   scope `os.lazy.webd.browser.v1` (consent: "Browse the web and keep your cookies and history"), granted to
-  LazyWeb+ and later browsers, so two browsers share a session. `profile = ""` + `ephemeral` is an in-memory store
+  LazyWeb and later browsers, so two browsers share a session. `profile = ""` + `ephemeral` is an in-memory store
   (`WKWebsiteDataStoreCreateNonPersistentDataStore`), the Mail case.
 * WebKit keys web processes by data store, so views of different profiles never share a WebProcess. Within a
   profile, `engine.cpp` today turns process swapping, pre-warming and the process cache off (quota, patch notes in
@@ -190,7 +195,7 @@ webd has two classes of view, and the second is a strict subset of the first:
 | Script | **off by default** (`scripts = false`); an explicit `scripts = true` is allowed (still no network, no storage) | per `ViewConfig` |
 | Storage, cookies, cache | none: a non-persistent data store, no profile directory, no `$HOME` access | per profile |
 | Navigation | locked: a link click, form submit or `meta refresh` becomes `LinkClicked(href)`; nothing loads | back/forward/reload, policy, hand-off |
-| Browser features not installed | UI client (hover, cursor shape, `window.open`), JavaScript dialogs, downloads, notifications and their permission store, content blocking, navigation policy and `mimed` hand-off, responsiveness bar, history, the address and state events beyond title/load-finished | all of it, as in LazyWeb+ |
+| Browser features not installed | UI client (hover, cursor shape, `window.open`), JavaScript dialogs, downloads, notifications and their permission store, content blocking, navigation policy and `mimed` hand-off, responsiveness bar, history, the address and state events beyond title/load-finished | all of it, as in LazyWeb |
 | Events the client gets | `Frame`, `Band`, `State(title, loaded)`, `LinkClicked`, `ClipboardWrite(text)` (Copy), `ViewLost` | the full list of section 4 |
 | Calls the client may make | `CreateView`, `LoadHtml`, `Resize`, `SetVisible`, input, `Find`, `Zoom`, `Scroll`, `Destroy` | those plus navigation, dialogs, downloads, notifications |
 | Permission a package asks | `os.lazy.webd.light.v1` only (LOW: "Show formatted text and pictures that you give it", nothing about the internet) | `os.lazy.webd.view.v1`, plus `os.lazy.webd.net.v1` and `os.lazy.webd.browser.v1` scopes when it needs them |
@@ -277,7 +282,7 @@ interface os.lazy.webd.view.v1 {
 Client surface, in the order of effort:
 
 * **`xui-app/crates/webview`** as planned: `WebView` xui widget plus `RemoteEngine: xui_webkit::Engine`. `WebView::new(opts)`;
-  `.load(url)`, `.load_html(html, base)`, events as xui messages. LazyWeb+'s window changes the engine it is
+  `.load(url)`, `.load_html(html, base)`, events as xui messages. LazyWeb's window changes the engine it is
   constructed with and nothing else. **As built (P3, P4):** the light widget is `xui_app::lightview::LightView`
   over `xui_webd_client::Pane`, and the remote engine is `RemoteEngine` in `xui-app/crates/webkit-remote`
   (`xui-webkit-remote`) over `xui_webd_client::FullWebView`; no `webview` crate exists.
@@ -302,7 +307,7 @@ webd -> user (same uid as clients; the label, not ownership, is the barrier).
 | Compromised page process | Unchanged: confined labels, no interface, fonts only. The UI-process side gains a per-view identity check on every `lzw_ui_*` coming from WebKit |
 | Compromised network process | Can write all profiles (section 3.3). Stated, not hidden |
 | Client lies about input to defeat gestures | A client can already act as the user in its own window; the gesture lock only bounds what **page script** can do, which still needs real forwarded input per hand-off |
-| Local files | webd's children read no user file. Apps pass content with `LoadHtml`; `file:` browsing in LazyWeb+ becomes "client reads, passes bytes + base URL" (open question 5) |
+| Local files | webd's children read no user file. Apps pass content with `LoadHtml`; `file:` browsing in LazyWeb becomes "client reads, passes bytes + base URL" (open question 5) |
 
 ## 6. What is shared and what is not
 
@@ -332,16 +337,13 @@ profile's**: webd groups by (client label, profile), never across clients.
 
 ### Phase table
 
-Order changed by the light view (3.6): Mail and Docs need only light views, so **Blitz can go before the full
-browser moves onto webd**.
-
 | Phase | Deliverable | Exit criteria | Size *est.* |
 |---|---|---|---|
 | **P1.0 remove webkit-app** (done) | Section 9.1: delete `os.lazy.webkit`, its window feature, its harness; fold what only `app_run.py` checked into `tools/lazyweb/run.py` | `lazyweb/run.py`, `notify_run.py`, `hang_run.py`, `attack_run.py --browser --app lazyweb` and `--kernel` pass (run 2026-10-21 on the merged branch); `python tools/test_suites.py`, `test_catalog*.py`, `cargo test -p build-support-tests` pass | 2-3 days |
 | **P1 multi-view engine** (done) | `Host`/`View` split in `webkit/port/app` behind a `ViewSink` and a `HostEnv`; the C ABI of `lazyos_ui.h` becomes `legacy.cpp` over view 1 (**it did not grow view ids**: webd implements the same two interfaces over Messenger in P2); `webkit/port/views` (`webkit-views`) runs a light view, two views and a cycle of twelve in the build container | `port.py --only WebProcess NetworkProcess webkit-views --run-views` passes (done, ten runs in a row); `lazyweb/run.py`, `notify_run.py`, `hang_run.py` and the attack harness judge unchanged (run on the merged branch) | 1.5-2.5 weeks |
 | **P2 webd, light first** (done: slices 1 and 2 light, 3 the full interface) | `idl/webd_light.midl` then `idl/webd.midl` (+ `explain` rows), `xui-app/crates/webd`, `webd` bin, package `xui-app/packages/webd` (resident, autostart), `LAZYOS_WEBD=1`, `run_demo.py --webd`, GUI control, `tools/webd/run.py`, a demo client | two apps with light views painting, no request in the host log, no network process (if L1 allows), `ViewLost` after killing a web process, hop latency measured; then the full interface: two profiles, cookies isolated | 2-3 weeks |
-| **P3 Blitz out** (done) | Section 9.2: Mail's pane, then Docs, then `xui-blitz`/`webfonts` from those; **LazyWeb deleted with them** (the owner's call: LazyWeb+ is the browser, so it did not wait for P4); every desktop ships webd | `tools/docs/run.py`, `tools/mail/run.py` (with a hostile message: empty request log), `tools/webd/run.py` pass; see "P3 as built" | 1 week |
-| **P4 LazyWeb+ thin client** (done) | `xui-lazyweb` on `RemoteEngine` (`xui-webkit-remote`); downloads, dialogs, notification bar and blocker UI keep their code, their engine halves move; tabs possible (LazyWeb itself went in P3) | `lazyweb/run.py`, `notify_run.py`, `hang_run.py` pass against webd; the 108 MiB engine host leaves the package; see "P4 as built" | 1.5-2.5 weeks |
+| **P3 Blitz out** (done) | Section 9.2: Mail's pane, then Docs, then `xui-blitz`/`webfonts` from those; **the Blitz LazyWeb deleted with them** (the owner's call: LazyWeb is the browser, so it did not wait for P4); every desktop ships webd | `tools/docs/run.py`, `tools/mail/run.py` (with a hostile message: empty request log), `tools/webd/run.py` pass; see "P3 as built" | 1 week |
+| **P4 LazyWeb thin client** (done) | `xui-lazyweb` on `RemoteEngine` (`xui-webkit-remote`); downloads, dialogs, notification bar and blocker UI keep their code, their engine halves move; tabs possible (LazyWeb itself went in P3) | `lazyweb/run.py`, `notify_run.py`, `hang_run.py` pass against webd; the 108 MiB engine host leaves the package; see "P4 as built" | 1.5-2.5 weeks |
 | **P5 hardening** (done, see "P5 as built") | the parked-view reuse pool for light views (their create/destroy loops flat; full views and related pages still park), the user-memory-pressure gate on a new web process, the malicious-client and malicious-page-process attack harnesses run in QEMU, the reconnect protocol (host-tested + login case in QEMU); the seeded fuzzers of the slot/band model, the full request decode and the service predate P5 and were reviewed, not extended. Not done: cross-view fairness scheduler, overscan-without-nudge patch, shared-group hang recovery, tabs | the attack harnesses pass (no `LABEL:DENY` beyond the documented optional ones; the client's only denials are the two scopes it was not granted); the light-view proxy pool is flat over thousands of create/destroy cycles | 2 weeks |
 | **P6 optional** | compositor subsurface; PDF/print and snapshot API; LazyRAD `WebView` (light by default); web-app package kind | measured | open |
 
@@ -446,7 +448,7 @@ switch. As built and measured: [`webd.md`](webd.md). What it found:
   is the engine's 33 ms paint pacer, so the plan's hop-latency criterion (3.4) still wants a probe that does not
   paint.
 * **Permissions derived** ([`webd.md`](webd.md) "Permissions"): `os.lazy.webd.light.v1` and one writable folder;
-  no `LABEL:DENY` for webd's own label in any run, and for its children only the optional ones LazyWeb+
+  no `LABEL:DENY` for webd's own label in any run, and for its children only the optional ones LazyWeb
   documents. The NetworkProcess runs with no socket and no file (`network = []`, `files = []`).
 * **Lifecycle**: `init`'s `Quit` and `SIGTERM` both end it cleanly (`WEBD:QUIT:PASS`, exit status 0, no engine
   process left); started again, the name registers again; the shell's tray item follows it.
@@ -479,7 +481,7 @@ The client side of the light interface and its proof; the program, package and `
   demo's recovery (`tools/webd/README.md`). The judge, session and listener are tested on canned logs
   (`test_judge.py`); the end-to-end run needs the program of the other half.
 
-### P3 as built (2026-10-21): Blitz, `webfonts` and LazyWeb out
+### P3 as built (2026-10-21): Blitz, `webfonts` and the Blitz LazyWeb out
 
 * **Client side, shared.** `xui-app/crates/webd-client` gained `Pane` (`pane.rs`: waits for webd, creates the view at the
   first size, loads the newest page into **one view for every page**, follows resizes, turns events into
@@ -510,11 +512,11 @@ The client side of the light interface and its proof; the program, package and `
   network process and the view); Docs on the desktop without webd (not running screen) 34,317 (134 MiB). Image file: **576 MiB without, 1,088 MiB with**
   (the OS volume goes from 512 MiB to 1 GiB: after provisioning 380 MiB free without and 635 MiB free with, so webd's three programs and
   package take about 257 MiB of it).
-* **Deleted:** `xui-app/web` (LazyWeb) and `xui-app/packages/lazyweb`, `LAZYOS_LAZYWEB`, `--lazyweb` and its launcher controls, the LazyWeb
-  harness (`tools/web/run.py` and friends; what LazyWeb+'s harness borrowed moved to `tools/webtest/`), `docs/lazyweb.md`,
+* **Deleted:** `xui-app/web` (the Blitz LazyWeb) and `xui-app/packages/lazyweb`, `LAZYOS_LAZYWEB`, `--lazyweb` and its launcher controls, the Blitz LazyWeb
+  harness (`tools/web/run.py` and friends; what LazyWeb's harness borrowed moved to `tools/webtest/`), `docs/lazyweb.md`,
   `xui-app/crates/webfonts`, the `xui-blitz` dependency. `xui-app/Cargo.lock` lost **95 packages (739 to 644)**: `blitz-*`,
-  `stylo*`, `parley`, `rayon` and what only they pulled in (the ammonia pin below also moved a few small crates). LazyWeb+ is the only browser and the default
-  `http`, `https` and HTML handler (`deskmenu::defaults::BROWSERS`). The GPL-2.0-only firewall of LazyWeb (and issue #649)
+  `stylo*`, `parley`, `rayon` and what only they pulled in (the ammonia pin below also moved a few small crates). LazyWeb is the only browser and the default
+  `http`, `https` and HTML handler (`deskmenu::defaults::BROWSERS`). The GPL-2.0-only firewall of the Blitz LazyWeb (and issue #649)
   is moot; `nettls`' GPLv2-compatibility check stays for the HTTPS stack.
 * **Harnesses.** `python tools/docs/run.py` (two sessions, markers, pictures, label trace; `test_judge.py`),
   `python tools/mail/run.py` (hostile message appended to the INBOX over IMAP, the listener on port 18080 with a control request
@@ -530,7 +532,7 @@ The client side of the light interface and its proof; the program, package and `
   Docs and Mail say so instead of leaving the old page under the new header; both list `os.lazy.clipboard.v1` (Ctrl+C was not exercised in a
   session: the grant is by reading, not by a run); Docs refuses launch targets with spaces or control characters and Mail opens only `http(s)`
   and `mailto:`; the pane debounces resizes (48 ms), retries a service lost while the view is made, and does not take a still-loading page's
-  finish for the next page's; an unset `LAZYOS_WEBD` needs the engine processes too, and the LazyWeb+ and attack harnesses set `LAZYOS_WEBD=0`;
+  finish for the next page's; an unset `LAZYOS_WEBD` needs the engine processes too, and the LazyWeb and attack harnesses set `LAZYOS_WEBD=0`;
   the launcher starts no Docker build for a plain desktop (only `run_demo --desktop` does, softly); `suites.py` and the stick maker size the volume for
   a desktop's webd.
 * **Not done / known limits.** No `Find`, text `Zoom` or jump-to-anchor in a light view. No *Start* button when webd is not running
@@ -574,7 +576,7 @@ The client side of the light interface and its proof; the program, package and `
 * **Memory-only and persistent owners cannot share a NetworkProcess's curl jar.** A `memoryOnly` view (#940) sets
   `CURL_COOKIE_JAR_PATH=:memory:` and the children's folder for the whole process; a persistent profile exports its
   own once. With both in one host the children's environment depends on which view was made first, and a running
-  NetworkProcess has read it already. For LazyWeb+'s single view this equals the old behaviour. For webd it needs
+  NetworkProcess has read it already. For LazyWeb's single view this equals the old behaviour. For webd it needs
   the children's environment decided once at host start (or a second NetworkProcess for memory-only owners): P2.
 * **Reserve the webd names.** `pkgstore` lets a client resolve `app.os.lazy.webd.*` to whoever holds the label
   `app:os.lazy.webd`, and nothing yet stops a user package from being named `os.lazy.webd` on an image that does
@@ -587,7 +589,7 @@ The client side of the light interface and its proof; the program, package and `
   `setCookieDatabase(cookiePersistentStorageFile)`) and an ephemeral session uses `:memory:`; only the default
   session read the variable. webd fixes the children's environment once at start (`webd_engine_start_host`: the
   profiles' root, `CURL_COOKIE_JAR_PATH=:memory:`), and `webd-abi-test profiles` and `tools/webd/full_run.py` prove
-  two profiles keep their cookies apart. LazyWeb+'s single page keeps the old behaviour.
+  two profiles keep their cookies apart. LazyWeb's single page keeps the old behaviour.
 
 ### P2 slice 3 as built (2026-10-22): the full interface
 
@@ -610,17 +612,17 @@ The client side of the light interface and its proof; the program, package and `
   (client, profile) pairs, 4 per user, refused at `CreateView` (`EDQUOT`) rather than as `ViewLost`. A full view
   without the network scope carries the light views' lock list (navigations alone would leave sub-resources
   open; `webd-abi-test nonet`).
-* **Engine** (`webkit/port/app`, opt-in, LazyWeb+ unchanged): held navigations (`WEBD_VERDICT_ASK`, the listener
+* **Engine** (`webkit/port/app`, opt-in, LazyWeb unchanged): held navigations (`WEBD_VERDICT_ASK`, the listener
   kept until an answer or a newer navigation), per-view notification permission settling, a fixed children's
   environment, full-view config (`fullview.cpp`: scripts, font size, user style, a user agent suffix set as the
-  custom agent with site quirks off, the lock), store code split into `profile.cpp`; two fixes LazyWeb+ also gets:
+  custom agent with site quirks off, the lock), store code split into `profile.cpp`; two fixes LazyWeb also gets:
   curl downloads reported no totals (counted now) and a cancelled download never reported its end. webd's half:
   `abi_full.cpp`, `sink_full.cpp`; `webd-abi-test` modes `full profiles ask dialog download popup deltas blocking
   notify nonet` beside the light ones (`webkit/README.md`).
 * **Service** (`xui-app/crates/webd`): `fullconfig.rs` (scopes), `policy.rs`, `events/{rules,pictures,full}.rs`
   (the decisions WebKit's thread makes on the spot, the pictures in order, the full callbacks),
   `service/{create,full,deliver,notify}.rs`, `outside.rs` (`mimed` and the toasts, `xui-app/webd/src/outside.rs`
-  on LazyOS). Two crates moved out of LazyWeb+'s so both share one set of rules: `lazydamage` (the paint plan) and
+  on LazyOS). Two crates moved out of LazyWeb's so both share one set of rules: `lazydamage` (the paint plan) and
   `lazydownloads` (download names, `.part`). 60 new host tests and two seeded fuzzers (`full_fuzz`,
   `full_garbage`) found two bugs, fixed: an address with a backslash (`https://evil.test\@example.com/`) was read
   as the listed origin; a full `State` with four 48 KiB texts overran the client's 100 KiB buffer (each is cut
@@ -632,13 +634,13 @@ The client side of the light interface and its proof; the program, package and `
   downloaded file on the OS volume, the label trace, a screenshot). Found on the way: with two 1024-row band
   slots, view A and its window left no room for a second view under the **per-process shared-buffer cap** (16 MiB
   at 1280x720, `limit.shared_buffer_max`, charged to the buffer's creator); a band slot is now the view's height
-  of rows. **P4 must budget its slots against that cap**: a maximized LazyWeb+ at 2560x1440 has a 44 MiB cap and a
+  of rows. **P4 must budget its slots against that cap**: a maximized LazyWeb at 2560x1440 has a 44 MiB cap and a
   frame is 14.7 MB, so three frame slots and two bands do not fit (two frame slots and one band, or a raised limit).
-* **Latency** (the plan's criterion: within 10% of LazyWeb+ on the Ars Technica repro): **not measured against
-  that repro** (no live site in the harness; LazyWeb+ is not a webd client until P4). Measured on a local page
+* **Latency** (the plan's criterion: within 10% of LazyWeb on the Ars Technica repro): **not measured against
+  that repro** (no live site in the harness; LazyWeb is not a webd client until P4). Measured on a local page
   at 800x578 through webd: wheel turn to the first frame after it at most one 8 ms poll of the client (20 of 20),
   `Refresh` to frame the same, a page `Load` to its first frame 17-32 ms; the engine's own wheel-to-damage 2.0 ms on
-  average. The hop is below the client's poll resolution; P4 measures it on the repro with LazyWeb+ as the client.
+  average. The hop is below the client's poll resolution; P4 measures it on the repro with LazyWeb as the client.
 * **Review of 2026-10-22 (six findings, all confirmed, fixed).** (1) A client's own profile and its private
   windows were both "in memory, no folder, the client's one group", which is all the engine's `groupMate` compared,
   so a private window was a related page of the client's own view and shared its cookies and storage:
@@ -646,7 +648,7 @@ The client side of the light interface and its proof; the program, package and `
   store` (it sent the own cookie to the private window before). (2) The event queue dropped an older undelivered
   `Held` of a view although the engine drops its held navigations only for a true main-frame navigation: a
   replaced one is now a `Superseded` the service answers no. (3) Toasts: the title/body rules and the per-site
-  limits left LazyWeb+ for `lazywebnotify` and webd uses them, with a share per client of the shell's allowance for
+  limits left LazyWeb for `lazywebnotify` and webd uses them, with a share per client of the shell's allowance for
   its one sender (5 on screen, a burst of 3, one per 2 s). (4) The NetworkProcess writes `profiles/` and
   Downloads, not the app folder (`rules/` is the lock store). (5) `lazydownloads` counts downloads under way
   (256, 32 per client), not every one ever. (6) A `LoadHtml` base is `about:`/`data:`/`http(s):` only, never
@@ -658,9 +660,9 @@ The client side of the light interface and its proof; the program, package and `
   `notify` mode); bands never appeared (patch 0030 painted none for short scrolls); `Origins` limits navigations,
   not sub-resources.
 
-### P4 as built (2026-10-22): LazyWeb+ on webd
+### P4 as built (2026-10-22): LazyWeb on webd
 
-LazyWeb+ ([`lazyweb.md`](lazyweb.md)) is a plain xui app, the binary `xui-lazyweb` (crate
+LazyWeb ([`lazyweb.md`](lazyweb.md)) is a plain xui app, the binary `xui-lazyweb` (crate
 `xui-app/lazyweb`, built by `python tools/xui/build.py` into `target/xui/xui-lazyweb.elf`). It links no
 WebKit, no curl and no OpenSSL. Its page is **one full view** of webd (`os.lazy.webd.view.v1`) made through the
 browser scope (`os.lazy.webd.browser.v1`) in webd's `browser` profile
@@ -674,12 +676,12 @@ notification bar, blocker UI, internal pages) is unchanged in shape.
 endpoint descriptor (`watch_fd`), so it reads the view the moment webd writes. Pointer moves are merged in the
 client: at most one every 8 ms (issue #890's merging, in the client's own process, as section 3.4 planned).
 
-**Deleted:** the C++ engine host for LazyWeb+ (`webkit/port/app/main.cpp`, `legacy.cpp`, `legacy.h`;
+**Deleted:** the C++ engine host for LazyWeb (`webkit/port/app/main.cpp`, `legacy.cpp`, `legacy.h`;
 `lazyos_ui.h` now holds only the engine's shared constants), `tools/webkit/app.py` (its helpers moved to
 `tools/webkit/uilink.py`, used by `webd.py`), the `lazyweb-app` cmake target,
 `build_support/lazyweb_embed.rs`, `xui-webkit`'s C ABI (`ffi.rs`, `ffi_paint.rs`, `taskstat.rs`) and the
 window's heartbeat (webd's watchdog covers WebKit's thread). The `WebProcess` and `NetworkProcess` are webd's
-(`app:os.lazy.webd/webprocess|networkprocess`). LazyWeb+'s package keeps only `[processes.listupdate]`: the
+(`app:os.lazy.webd/webprocess|networkprocess`). LazyWeb's package keeps only `[processes.listupdate]`: the
 ad-block list download with `curl` (the lists are the client's; webd compiles what it is given,
 `BlockingCompile`).
 
@@ -745,7 +747,7 @@ working).
 `NotifyCancel` = 124, `NotifyGone` = 125, and `ViewConfig.notify_in_client` = 14. The C ABI
 (`webkit/port/webd/webd_abi.h`) gained `webd_engine_recover` and `webd_engine_notify_forget`.
 
-**Harnesses.** `tools/lazyweb/run.py`, `notify_run.py`, `hang_run.py` and the blocker boots judge LazyWeb+ as a
+**Harnesses.** `tools/lazyweb/run.py`, `notify_run.py`, `hang_run.py` and the blocker boots judge LazyWeb as a
 client of webd: the engine's markers are `WEBD:NOTE:<line>`, the client's stay `LAZYWEB:`.
 
 **Known limits.**
@@ -766,9 +768,9 @@ client of webd: the engine's markers are `WEBD:NOTE:<line>`, the client's stay `
 
 #### Measured
 
-`python tools/lazyweb/frame_run.py --perf` (2560x1440, LazyWeb+ maximized at the 1280x720 layout times two, the
+`python tools/lazyweb/frame_run.py --perf` (2560x1440, LazyWeb maximized at the 1280x720 layout times two, the
 stand-in server's tall page, the wheel turned for 20 s at 3 notches every 50 ms; QEMU with WHPX, 4 GiB) on this
-branch and on its parent (02f0b8317: the in-process LazyWeb+, the same WebKit build, an image with no webd), same
+branch and on its parent (02f0b8317: the in-process LazyWeb, the same WebKit build, an image with no webd), same
 machine, one after the other; another session's kernel tests were running on the host during the runs. One run per
 side of the final build, plus one of this branch before the band fix below.
 
@@ -888,7 +890,7 @@ each with real evidence; the rest is recorded below as still open.
     `ATTACK:HARNESS:PASS 66 probes, every one as expected` in both modes.** The judge now pairs each
     denial with its own probe (a denial printed between the role's previous probe line and its own), so
     one refusal cannot stand in for `fork`, `exec_busybox` and `exec_native` at once. In the `--browser`
-    boot the only other denial is LazyWeb+'s `listupdate` helper's optional stat of `/etc/busybox.conf`.
+    boot the only other denial is LazyWeb's `listupdate` helper's optional stat of `/etc/busybox.conf`.
   * **Found by the page-process harness's first `--browser` run (a harness bug):** the network process's
     `write_downloads` was refused. The probe made `~/Downloads` itself, which needs a write grant on the
     home that no engine process has (`mkdir` is judged on the parent). In real use the folder is made by
@@ -913,7 +915,7 @@ each with real evidence; the rest is recorded below as still open.
     one channel; `MAX_QUEUE_DEPTH` 64), and oneway sends are not counted per sender
     (`MAX_PENDING_PER_SENDER` covers calls only). After the probe's 1000 oneway mouse moves, its next
     calls (`LoadHtml`, `CreateView`) all came back `EAGAIN` (the kernel's `QueueFull`, before webd saw
-    them) — and so would another app's: Docs, Mail and LazyWeb+ took that `EAGAIN` as a refusal (LazyWeb+
+    them) — and so would another app's: Docs, Mail and LazyWeb took that `EAGAIN` as a refusal (LazyWeb
     backs a refused view off by ten seconds). webd itself never answers `EAGAIN`, so the client transport
     (`xui_app::platform::webd`, every webd client) now retries a call the full inbox refused, sleeping 4 ms
     between tries (so webd runs and drains on one CPU) and giving up after 50 (0.2 s). The general fix —
@@ -999,12 +1001,12 @@ each with real evidence; the rest is recorded below as still open.
 **Done** in this branch. What differed from the inventory below: no check had to be folded into
 `tools/lazyweb/run.py` (it already covered HTTPS pages with SNI, the typed form and Back, script, the wheel,
 resize and maximize, and the reaping of both children); `--plus` is gone from `tools/webkit/app.py` (it builds
-LazyWeb+ only), so `LAZYOS_WEBKIT_APP_ID` and `LAZYOS_APP_DATA_DIR` left the C++ build and `engine.cpp` has no
+LazyWeb only), so `LAZYOS_WEBKIT_APP_ID` and `LAZYOS_APP_DATA_DIR` left the C++ build and `engine.cpp` has no
 default profile (a window that asks for none gets an ephemeral store); `build_support/webkit_embed.rs` went and
 `engine_source` moved to `lazyweb_embed.rs`; the page-view tests that drove the W5 window now run in a rig of
 their own (`xui-app/crates/webkit/tests/support`), and `tests/window.rs` (chrome only) was deleted; the kernel,
 `filepolicy` and `pkgstore` fixtures named `os.lazy.webkit` became `os.lazy.lazyweb`; the sandbox attack
-harness attacks LazyWeb+'s labels only, and the kernel-only driver now creates `~/Downloads` because the network
+harness attacks LazyWeb's labels only, and the kernel-only driver now creates `~/Downloads` because the network
 process's table includes it. Patch `0015` still names `os.lazy.webkit` in a comment: editing an applied patch
 rebuilds all of WebKit, so it is left.
 
@@ -1014,7 +1016,7 @@ already had `os.lazy.webkit` keeps it in `/apps` and the menu until it is uninst
 (`--reset-os`). That is existing behaviour for every retired core app; say so in the PR rather than add a
 one-off retire step.
 
-Why first: W5 is LazyWeb+ minus chrome, `lazyweb.md` already says the retirement was held back only for
+Why first: W5 is LazyWeb minus chrome, `lazyweb.md` already says the retirement was held back only for
 lack of a page-for-page harness run, and the multi-view refactor would otherwise port two windows to the new ABI.
 
 Inventory (from `git grep`; delete or shrink, nothing else depends on it):
@@ -1041,18 +1043,18 @@ Blitz is `xui-blitz` (a git dependency of `va1erian/xui`, pinned at one revision
 |---|---|---|
 | **Mail** reading pane (`xui-app/mail/src/app/reader.rs`) | a **light view** with scripts off (the defaults of 3.6): `LoadHtml` of the message after Mail rewrites `cid:` parts to `data:` URLs, links reported as `LinkClicked(href)` and never followed, `ClipboardWrite(text)` for Copy, light/dark `color_scheme`. Mail already refuses remote content, which a light view cannot load anyway | 1st: smallest, the hardest sanitising rules |
 | **Docs** (`xui-app/docs`) | a light view: `LoadHtml` of the Markdown page `docs/src/lib.rs` already produces, the same link and clipboard events, `Find`, text zoom; the Markdown converter stays | 2nd |
-| **LazyWeb** (`xui-app/web`, `LAZYOS_LAZYWEB=1`) | nothing: it is deleted. LazyWeb+ already has its menus, history, downloads and keys and becomes the default `mimed` handler | after P4, since it is the only consumer of Blitz's fetcher |
+| **Blitz LazyWeb** (`xui-app/web`, `LAZYOS_LAZYWEB=1`) | nothing: it is deleted. LazyWeb already has its menus, history, downloads and keys and becomes the default `mimed` handler | after P4, since it is the only consumer of Blitz's fetcher |
 | `webfonts`, `xui-blitz` dependency | none | last |
 
-Mail and Docs need no full view, no profile and no network scope, so **P3 does not wait for LazyWeb+ to move**.
+Mail and Docs need no full view, no profile and no network scope, so **P3 does not wait for LazyWeb to move**.
 
-Deleting LazyWeb also takes care of what `tools/lazyweb` borrows from it: `tools/web/judge.py` (loaded by
-`tools/lazyweb/judge.py`), `tools/web/sites.py`, `tools/web/certs.py` and `tools/web/fixtures/` are LazyWeb+'s
+Deleting the Blitz LazyWeb also takes care of what `tools/lazyweb` borrows from it: `tools/web/judge.py` (loaded by
+`tools/lazyweb/judge.py`), `tools/web/sites.py`, `tools/web/certs.py` and `tools/web/fixtures/` are LazyWeb's
 harness inputs too and must move (to `tools/lazyweb` or a shared `tools/webtest`) before `tools/web/run.py` goes.
 
 Per-step exit criteria: Mail: `python tools/mail/run.py` judges the same card/body checks with the web view (pixels
 and `cid:` image), and a hostile message (script, remote image, `<meta refresh>`, form post) produces no request in
-the host log; Docs: `xui_docs.json` and `xui_docs_open.json` pass (markers kept); LazyWeb: `python tools/web/run.py`
+the host log; Docs: `xui_docs.json` and `xui_docs_open.json` pass (markers kept); the Blitz LazyWeb: `python tools/web/run.py`
 is replaced by `lazyweb/run.py` (its fixtures stay, `tools/web/sites.py` is shared); `lazyweb.json` session,
 `--lazyweb`, `LAZYOS_LAZYWEB`, `xui-app/packages/lazyweb`, `docs/lazyweb.md`, the `mimed` registrations and the
 Settings > Default apps entries go; `xui-app/Cargo.lock` loses the git dependency; `webfonts` and
@@ -1060,15 +1062,15 @@ Settings > Default apps entries go; `xui-app/Cargo.lock` loses the git dependenc
 
 What this costs, stated plainly:
 
-* **Weight.** LazyWeb, Docs and Mail's pane run in about 12 MB each today. After this change they need webd
+* **Weight.** The Blitz LazyWeb, Docs and Mail's pane run in about 12 MB each today. After this change they need webd
   (about 108 MiB always resident) and, when a view exists, a web process (+107 MiB); a light view adds a network
   process only if L1 (3.6) fails. Mitigations, in the order to try them: the lazy WebKit context (in the plan), L1,
   file-backed `mmap` with shared text (the kernel item that matters most), a split of webd into a small broker and
   an engine host that exits when idle.
 * **Failure coupling.** A webd crash blanks the reading pane and Docs. Hence the reconnect path (section 8) is P2,
   not P5.
-* **Licences.** LazyWeb is `GPL-2.0-only`; its rules (`nettls/licenses.py` GPLv2 checks, the AGENTS.md "never link
-  any of it into LazyWeb" sentence) disappear with it; the other side of the firewall (clients link no WebKit)
+* **Licences.** The Blitz LazyWeb is `GPL-2.0-only`; its rules (`nettls/licenses.py` GPLv2 checks, the AGENTS.md "never link
+  any of it into the Blitz LazyWeb" sentence) disappear with it; the other side of the firewall (clients link no WebKit)
   stays.
 * **Fonts.** Blitz needed `webfonts`; webd's children use Fontconfig and the Liberation fonts already in the image.
 

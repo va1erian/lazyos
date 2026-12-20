@@ -1,101 +1,31 @@
 # Performance and responsiveness plan
 
-Status: draft, 2026-10-03. P0 (the harness, `tools/perf/run.py`) and P1
-(the kernel wake path) are built; their measurements, so far on the dev
-profile under WHPX, are in [`perf/report.md`](perf/report.md) and
-[`perf/history.md`](perf/history.md). P2 (timekeeping) is built: nanosecond
-deadlines on a timer queue, a one-shot local APIC deadline timer beside the
-100 Hz PIT tick (not the 1000 Hz PIT step, and not yet with the APIC as the
-tick itself), exact Linux timeouts and a native nanosecond sleep; a 1 ms
-sleep went from 10.0 ms to 1.04 ms (p50, WHPX, dev profile). P3 has the
-cursor overlay (P3.1), the chunked row-copy present with ops 7/8 (P3.2;
-write-combining through PAT already existed, bare metal only), pointer
-coalescing and damage-only click repaints (P3.4, P3.5), one-way `inputd`
-notes (P3.6), parked `xui-app` clients (P3.8) and the 200 Hz PS/2 rate
-(P3.9); the P3 follow-ups (`perf/p3b-display-input`) add interrupt-driven
-`usbd` (P3.7), the Terminal on pty readiness with row repaints, time-paced
-60 Hz animation frames and nanosecond client timers (P3.8), and WC for a
-switched mode's framebuffer; not done: zero-copy scanout (P3.3). P4
-(network) steps 0-5 are built and measured in
-[`perf/network.md`](perf/network.md) (`tools/net/bulk.py`): the exit target is
-met under WHPX (Linux sockets about 70 MB/s out and 130-190 MB/s in,
-`connect` 0.5-1 ms); steps 6 and 7 are not done. P2, P3 and P4 are merged on
-`perf/integration`. P5 (storage) steps 1, 2, 3 and 5 are built on
-`perf/p5-storage` (measured in [`perf/disk.md`](perf/disk.md),
-`tools/perf/disk.py`): the worst interrupts-off stretch of a storage syscall
-went from 1.0-1.6 s (disk bench) and 483 ms (desktop package install) to
-about 1 ms; sequential read is 3.5-4x and exec 1.6-3x the baseline, short of
-the 5x target (see P5). Step 4 (page cache) is not done. P6 (scheduler, IPC
-and memory cost) is built on `perf/p6-sched-ipc`: run queues, same-class
-wake preemption with a bounded minimum slice, direct handoff, one-copy
-parcels with indexed channels, slab small allocations, keyed poll wakeups and
-a hashed futex table, and COW without the zero-then-copy; a cross-process
-Messenger round trip is 4-6 µs at the median (WHPX, dev profile), see "As
-built" under P6. P7 (userspace sweep) is built on `perf/p7-userspace`,
-measured by `tools/perf/idle.py` ([`perf/idle.md`](perf/idle.md)): an idle
-desktop went from 401 to 70 context switches a second (WHPX, dev profile),
-`init` and the services park on events (a child-exit doorbell, topic
-doorbells), dependencies wait for `init.Ready`, and the desktop's apps open
-on readiness (Terminal up 1.87 s to 0.86 s after QEMU start). The exit
-target (under 10) is not met: about 50 of the 70 are LazyShell, `xuid` and
-the Terminal (P3's area), the rest is listed in the P7 section.
+Status: P0 to P7 are built; the open items are listed per stage ("Not
+done"). Measurements are on the dev profile under WHPX, in
+[`perf/report.md`](perf/report.md), [`perf/history.md`](perf/history.md),
+[`perf/network.md`](perf/network.md), [`perf/disk.md`](perf/disk.md) and
+[`perf/idle.md`](perf/idle.md); `python tools/perf/run.py` regenerates the
+report (`tools/perf/README.md`).
 
-This plan covers the whole system, kernel first. It comes from a code audit, so
-every latency and throughput figure below is **derived from the code, not
-measured**. Stage P0 exists to replace them with measurements before anything
-else is changed.
-
-Building the kernel optimized (release profile, LTO, no debug assertions)
-was done separately (#553) and is not a work item here. All baselines in P0 must be
-taken on that optimized build, so P0 depends on it.
+| Stage | State | Result |
+|---|---|---|
+| P0 measurement | built | `tools/perf/run.py`, `PERF:` lines from the kernel |
+| P1 wake path | built | wake preempts, IRQs delivered on return, input doorbell, wait sets |
+| P2 timekeeping | built | nanosecond deadlines on a timer queue and a one-shot LAPIC deadline timer beside the 100 Hz tick; a 1 ms sleep went from 10.0 ms to 1.04 ms (p50) |
+| P3 cursor and display | built except zero-copy scanout (P3.3) | overlay cursor, row-copy present, pointer coalescing, parked clients, interrupt-driven `usbd` |
+| P4 network | steps 1-5 built | Linux sockets about 70 MB/s out and 130-190 MB/s in, `connect` 0.5-1 ms |
+| P5 storage | steps 1, 2, 3, 5 built; page cache (4) not done | worst interrupts-off storage stretch from 1.0-1.6 s to about 1 ms; sequential read 3.5-4x, short of the 5x target |
+| P6 scheduler, IPC, memory | built | cross-process Messenger round trip 4-6 us (p50) |
+| P7 userspace sweep | built; exit target not met | idle desktop from 401 to 70 context switches a second (target under 10) |
 
 ## 1. The core problem
 
-Almost nothing in LazyOS is woken by the event it is waiting for. Work happens
-when a 100 Hz tick comes round, and several of those waits are stacked on the
-hot paths:
-
-| Gap | Where | Cost |
-|---|---|---|
-| The timer is a periodic 100 Hz PIT; every sleep, timeout and deadline is in 10 ms ticks, rounded up | `arch/idt.rs:89`, `process/linux/time.rs:21` | A 1 ms sleep takes 10 to 20 ms; smoltcp's clock is 10 ms; animations run at one frame per tick |
-| A wake does not preempt. A woken task runs at the next scheduler entry; on an idle CPU the halted task re-halts and the woken one waits for the next tick | `task/wait.rs:99-112`, `task/waiting.rs:62-76` | Up to 10 ms added to every IRQ-driven wake on an idle machine |
-| Device IRQs for userspace drivers are delivered by a bottom half that runs only on native syscall entry and in the kernel mux loop (every 2 ticks). Not on the timer tick, not on Linux syscalls | `dev/irq.rs:94-105`, `process/gate.rs:87`, `mux.rs:45` | Up to 20 ms before a driver is even told about its interrupt |
-| The raw input bus has no doorbell; `inputd` polls it every 2 ticks | `user/src/bin/inputd.rs:46` | Up to 20 ms per input event |
-| `xuid` parks on its request endpoint for 2 ticks; a pointer event arriving on its other endpoint does not wake it | `user/src/bin/xuid.rs:271` | Up to 20 ms more per input event |
-| Nothing wakes `netd` when an app reads or writes a socket; it moves one 16 KiB chunk per socket per direction per pass | `user/src/bin/netd.rs:290-302`, `netd/inet/flow.rs` | TCP capped near 1.6 MB/s (`docs/tls-plan.md:56` already states this) |
-| Every syscall runs with interrupts off, and block I/O busy-waits inside it | `arch/linux.rs:292`, `block/virtio.rs:139-165` | The machine freezes for the length of each disk request; 50 to 120 ms stalls during installs (`input/ps2.rs:6-10`) |
-
-Derived worst cases today: PS/2 mouse to cursor pixels about 40 ms (two stacked
-2-tick polls), USB mouse about 50 ms (three timer-paced hops), TCP about
-1.6 MB/s.
-
-Secondary costs, in rough order of weight:
-
-- **Present path.** The kernel copies each damage rect to the framebuffer one
-  byte at a time, with interrupts off, under the console lock
-  (`gfx.rs:116-167`, `console.rs:139-143`). The framebuffer is not mapped
-  write-combining (no PAT or MTRR code exists).
-- **Cursor damage.** A cursor move recomposes the bounding box of the old and
-  new positions through every layer (`xuid/event.rs:57`), so a fast move
-  redraws a large part of the screen. A click on a window does a full-screen
-  repaint.
-- **Scheduler cost.** Each scheduler entry makes several linear passes over
-  all 256 task slots with interrupts off; there is no run queue and no timer
-  queue (`task/sched.rs:218-274`).
-- **Messenger cost.** A call copies the parcel 4 to 5 times each way and makes
-  about 15 kernel heap allocations on a first-fit linked-list allocator; there
-  is no direct handoff to the callee.
-- **Network path.** About 7 copies per frame, a 16 KiB window with no scaling,
-  no congestion control, no virtio offloads or interrupt suppression.
-- **Storage.** virtio-blk is polled with one request in flight and a 64 KiB
-  bounce buffer; an open file holds a path, so every read re-resolves it from
-  the root; there is no page cache and exec copies every page.
-- **Serial mirror.** Every terminal write is copied to the polled UART a byte
-  at a time under a lock (`process/linux/io.rs:114-115`). Under a hypervisor
-  each byte is a VM exit.
-- **Userspace polling.** Every xui client wakes at 100 Hz; most services poll
-  every 2 to 5 ticks; the Terminal reads its pty on a 100 ms timer; `init`
-  staggers autostart apps with fixed 500 ms and 400 ms delays.
+Almost nothing in LazyOS used to be woken by the event it was waiting for:
+work happened when a 100 Hz tick came round, with several such waits stacked
+on the hot paths (timers rounded to 10 ms ticks, wakes that did not preempt,
+device IRQs delivered late, input and network paths that polled). The stages
+below remove those waits first and optimise the code after them; each stage's
+"As built" records what changed and what is still open.
 
 ## 2. Principles
 
@@ -116,9 +46,6 @@ on; P3 (cursor) and P4 (network) are the user-visible payoffs.
 
 ### P0. Measurement
 
-Nothing to compare against exists today except boot time
-(`docs/perf/boot-time.md`) and informational IPC cycle counts.
-
 - `tools/perf/run.py`, one command, writes `docs/perf/report.md`:
   - **Wake latency:** TSC at IRQ top half to TSC when the claimant task runs.
     Kernel histogram, printed as `PERF:` serial lines.
@@ -137,8 +64,7 @@ Nothing to compare against exists today except boot time
     existing `PS2:GAP` record.
   - **Disk:** sequential read MB/s of a large file; exec time of a large
     binary.
-- Exit: a baseline report committed, and the derived figures in section 1
-  confirmed or corrected.
+- Exit: a baseline report committed.
 
 ### P1. Kernel wake path
 
@@ -325,7 +251,7 @@ the 10 ms clock still governs delayed ACKs and retransmission until P2.
 Exit: worst interrupts-off stretch under 1 ms during a package install (from
 50 to 120 ms); sequential read and exec time at least 5x the P0 baseline.
 
-**As built** (branch `perf/p5-storage`; details in
+**As built** (details in
 `docs/architecture/block-devices.md`, `block-cache.md`, `filesystem.md`,
 `tasks.md` and `boot.md`; harness `python tools/perf/disk.py`, history in
 [`perf/disk.md`](perf/disk.md)):
@@ -345,11 +271,11 @@ Exit: worst interrupts-off stretch under 1 ms during a package install (from
   suite's own task spin as before. The wait is a deadline, not the interrupt:
   the legacy virtio-blk INTx line is shared with the NIC's user-space driver
   (line 11 on QEMU's machine), so the driver polls the used ring at deadlines
-  (3/4 of the usual answer time, then 20-250 Âµs slices on the P2 one-shot
+  (3/4 of the usual answer time, then 20-250 µs slices on the P2 one-shot
   timer) with interrupts asked off. Up to 8 requests of 256 KiB are in
   flight, DMA straight to and from the caller's buffers (no bounce copy);
   a request stuck 10 s resets the device. Long CPU stretches breathe at most
-  every 50 Âµs (ext2 pieces and library pause points, loader chunks, staged
+  every 50 µs (ext2 pieces and library pause points, loader chunks, staged
   user copies); user bytes are staged before any breath.
 - Step 5 (P5.3): COM1 output goes through a 16 KiB ring, queued whole (order
   and atomicity kept) and drained 16 bytes per status poll; program output
@@ -392,7 +318,7 @@ kernel staging buffer; writes by the host.
 Exit: Messenger round trip p50 under 10 µs (the target `docs/messenger.md`
 already sets), with the benchmark gated in CI.
 
-**As built** (branch `perf/p6-sched-ipc`; details in
+**As built** (details in
 `docs/architecture/tasks.md`, `ipc-core.md`, `allocators.md`):
 
 0. Measurement: `msgbench` (`user/src/bin/msgbench/main.rs`) is a real two-process
@@ -448,7 +374,7 @@ kernel pages, fault-around, the vDSO clock.
 
 Exit: an idle desktop makes fewer than 10 context switches per second.
 
-**Built** (`perf/p7-userspace`; `python tools/perf/idle.py`, WHPX, dev
+**Built** (`python tools/perf/idle.py`, WHPX, dev
 profile, 30 s window after 30 s of boot):
 
 | Step | What changed | Idle switches/s |
@@ -487,21 +413,7 @@ Out of scope here. P2 step 3 (APIC) and P6 step 1 (run queues) were its
 prerequisites; both have landed. The SMP work itself is planned in
 [`smp-plan.md`](smp-plan.md).
 
-## 4. Quick wins
-
-Small, independent, and worth doing right after P0, ahead of their stages:
-
-| Change | Stage | Expected effect |
-|---|---|---|
-| Yield from the `nap` loop when another task is runnable | P1.1 | Removes up to 10 ms from every wake on an idle CPU |
-| Call `intx::service()` from the timer tick and Linux syscall entry | P1.2 | Halves worst-case driver IRQ delivery before the real fix |
-| `exit` yields instead of halting to the next tick | P1.5 | Up to 10 ms per process exit; faster shell pipelines and boot |
-| `netd` pump drains instead of one chunk per pass; 256 KiB TCP buffers | P4.2, P4.3 | Lifts the 1.6 MB/s cap several-fold on its own |
-| Two-rect cursor damage | P3.1 | Fast cursor moves stop recomposing large areas |
-| Row-wise present copy | P3.2 | Several times less time with interrupts off per present |
-| PIT at 1000 Hz with the tick ABI derived | P2.2 | Sleeps and timeouts given in finer units round to 1 ms; tick-ABI waits stay at 10 ms until callers migrate |
-
-## 5. Risks
+## 4. Risks
 
 - **Preemption on wake exposes races** that the "runs until it blocks"
   behaviour hides today. Mitigation: the soak suite, and landing P1.1 alone

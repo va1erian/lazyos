@@ -1,11 +1,11 @@
 # Plan: a system-wide input subsystem
 
-> **Status: I0-I2 implemented (first cut); I3 implemented (issue #397,
-> [key-state page, grabs and the escape chord](#i3-key-state-page-keyboard-grabs-and-the-escape-chord));
-> the I5 console login landed (issue #396, [sessionless Open](#the-login-console-sessionless-open));
-> I4 and the rest of I5 proposed.** See
+> **Status: I0-I3 are built, and so is the I5 console login (issue #396,
+> [sessionless Open](#the-login-console-sessionless-open)). I4 (evdev nodes for
+> the Linux ABI) is not built; the rest of I5 (removing the kernel layout code
+> and the legacy `display_input_poll` stream) is open.** See
 > [Implementation status](#implementation-status-first-cut) for what landed and
-> where it deviates from the sketch below. Original note: draft proposal (2026-09-30). Motivated by the Doom port
+> where it deviates from the sketch below. Motivated by the Doom port
 > ([doom-port-plan.md](doom-port-plan.md) D3), but designed for every consumer:
 > the compositor, xui apps, Linux-ABI programs, the login console and games.
 
@@ -221,7 +221,7 @@ capability is required for the raw, unfocused device (console/login only).
 | Phase | Deliverable | Tests (per the kernel testing rule) |
 |---|---|---|
 | **I0** | Kernel raw event bus + HID translation table + `Dropped` marker; PS/2 driver emits both old and new streams. `display_input_poll` unchanged. | Correctness: table round-trips for every scancode incl. E0, Pause, PrintScreen; release/press pairing; ring wraparound and overflow marker. Stress: millions of events across producers, no loss without a marker |
-| **I1** | `idl/input.midl` + `inputd` skeleton: consumes raw events, ports `layout.rs` (US, FR) to data files, generates repeat, reports modifiers. Runs beside the old path behind `LAZYOS_INPUTD=1`. | Host-run keymap unit tests; QEMU `send-key` scripts via `qemu_qmp.py` typing all printable keys on both layouts |
+| **I1** | `idl/input.midl` + `inputd` skeleton: consumes raw events, ports `layout.rs` (US, FR) to data files, generates repeat, reports modifiers. Runs beside the old path. | Host-run keymap unit tests; QEMU `send-key` scripts via `qemu_qmp.py` typing all printable keys on both layouts |
 | **I2** | `idl/input.midl` (`os.lazy.input.v1`, `os.lazy.input.shell.v1`) is generated with `midlc`; `xuid` becomes a shell client (focus, surface registration, hotkeys) and stops carrying keystrokes; apps `Open` a session and receive `KeyEvent`/`TextInput`/`KeyboardEnter/Leave` directly from `inputd`; `KeyDown/KeyUp` are synthesised for legacy surfaces only. xui backend migrated to `TextInput` for text widgets. | Existing display suite (`kernel/src/tests/display_suite/`) must still pass unchanged; new focus-change, stuck-key and grab tests |
 | **I3** | Poll bitmap buffer; keyboard grab + escape chord; Doom (`lazydoom`) adopts `KeyEvent` + bitmap. | Screenshot session driving WASD, fire, automap in the Doom title/demos; grab/escape scenario |
 | **I4** | `/dev/input/event*` on the Linux shim; `input` ABI fixture (`ABI:input:PASS`). | Fixture: open, `EVIOCG*` ioctls, read events under injected QMP keys, focus-gated reads, `EVIOCGRAB` |

@@ -369,7 +369,7 @@ service's endpoint (`os.lazy.net.stack`, registered with both interface ids); `n
 tells them apart by id. The receive buffer is 20 KiB so a full 16 KiB `Send` and its
 framing fit; a request too large for it (no legal one is) is dropped by the kernel
 (`EMSGSIZE`) and its caller is told at once (`EPIPE`); `Endpoint::recv_into` goes on to
-the next request. The probe found this: `netd` used to exit on it.
+the next request.
 
 **Ownership is the sender's task slot.** Messenger stamps a request with the sender's
 slot. The owner id is `pid << 16 | slot`, with the pid read from the scheduler's task

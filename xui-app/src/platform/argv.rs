@@ -37,8 +37,7 @@ pub fn path_arg(arg: Option<OsString>) -> Option<PathBuf> {
 /// `init`'s launch line is `<app> [--client] <path> attempt=N`, so the program
 /// name and any `-flag` or `attempt=` token are skipped and the first remaining
 /// token is validated as a path. A path with spaces is a known limitation of
-/// the kernel's space-split launch line (see
-/// `docs/xui-apps-migration-status.md`).
+/// the kernel's space-split launch line.
 pub fn file_arg<I: IntoIterator<Item = OsString>>(args: I) -> Option<PathBuf> {
     args.into_iter()
         .skip(1)

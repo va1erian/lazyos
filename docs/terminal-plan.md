@@ -15,37 +15,21 @@ the small platform pieces it leans on (`clipboardd`, fonts, terminfo).
    title, bell, links, find, a context menu, new windows, and a preferences
    dialog.
 
-Non-goals for this plan: tabs and split panes (section 9),
+Non-goals for this plan: tabs and split panes (section 8),
 ligatures, a GPU renderer, sixel/kitty images, serial-line use.
 
-## 2. Where it stands today
+## 2. Where it stands
 
-`xui-term` is ~430 lines plus `term/` (grid 350, view 183, pty 96, perf 92):
-
-- **Process side is solid.** A real pty (`term/pty.rs`), `busybox sh -i` as
-  session leader, the kernel's line discipline, `TIOCSWINSZ` set once at
-  spawn. The kernel already sends `SIGWINCH` to the foreground group on a size
-  change (`kernel/src/process/linux/tty.rs`), so resizing is a userspace job.
-- **The grid is minimal.** A fixed `80 x 24` `Vec<Vec<char>>`: no attributes
-  (no colour, bold, inverse), no wide characters, no scroll regions, no
-  insert/delete line, no wrap flag. Rows that scroll off are dropped
-  (`line_feed` does `cells.remove(0)`). `TERM=vt100`.
-- **Rendering**: one `draw_text` per row in JetBrains Mono at a hard-coded
-  15 px, a cell width guessed as `0.6 em`, a 20 px line, a 3 px underline
-  cursor; the palette is two constants (dark, light). Damage tracking
-  (`term/view.rs`) repaints only changed rows.
-- **Input**: characters, arrows/Home/End/PgUp/PgDn/Ins/Del, Ctrl+letter. No
-  mouse handling at all, no Alt, no function keys, no modified arrows.
-- **The window is not resizable** (no `set_size_hints`), and the pty is always
-  80 columns wide because a narrower tty wrapped long commands and broke the
-  one-`TERM:OUT`-per-command evidence (the comment in `main`).
-- **Platform pieces that exist**: `clipboardd` and `Ui::clipboard_text` /
-  `set_clipboard_text` (8 KiB cap, `xui-app/src/platform/clipboard.rs`);
-  per-user settings under `user/<uid>/**` in `confd` with a live
-  `user/<uid>/confd/changed/<path>` topic; xui mouse events (down, up, move,
-  double-click, wheel), `Cursor::Text`, popup nodes; `text/uri-list` drag and
-  drop (the Archiver work); resizable windows (`docs/window-resize-plan.md`);
-  `mimed` for opening URLs; `os.lazy.notify` toasts.
+The engine is `lazyterm` (`xui-app/crates/term`, host-tested and fuzzed); the
+bin (`xui-app/src/bin/term.rs` and `term/`) owns the pty, the backend, `confd`
+settings and the evidence markers. The kernel sends `SIGWINCH` to the
+foreground group on a size change (`kernel/src/process/linux/tty.rs`); the
+Terminal sets `TIOCSWINSZ` on every resize. The platform pieces it leans on:
+`clipboardd` and `Ui::clipboard_text` / `set_clipboard_text`; per-user settings
+under `user/<uid>/**` in `confd` with a live `user/<uid>/confd/changed/<path>`
+topic; xui mouse events, `Cursor::Text`, `text/uri-list` drag and drop,
+resizable windows ([`window-resize-plan.md`](window-resize-plan.md)), `mimed`
+for opening URLs and `os.lazy.notify` toasts.
 
 ## 3. Architecture
 
@@ -113,7 +97,7 @@ Zoom (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`) is per window and not stored.
 
 ## 4. Phases
 
-Each phase is shippable on its own and keeps the existing sessions green
+The phases are all built; each kept the existing sessions green
 (`TERM:UP|CMD|OUT|EXIT`).
 
 ### T0. Extract the engine (no visible change)
@@ -199,7 +183,7 @@ Each phase is shippable on its own and keeps the existing sessions green
   `/system/share/fonts` and `~/.local/share/fonts` (paths in `libs/fhs`).
   A family is offered only if its `i` and `M` advances match. Add JetBrains
   Mono Bold and Italic to `assets/` (OFL-1.1, manifest lines) so bold is a
-  real face; until then bold is drawn with a 1-px offset.
+  real face.
 - **Painting runs**: one `draw_text` per run of equal attributes, background
   rectangles first, then text, then underline/strike, then the cursor;
   inverse and selection swap colours; dim halves alpha. Box-drawing and block
@@ -249,10 +233,6 @@ BusyBox `vi` re-reads the window size on its next key, not on `SIGWINCH`
 (`FEATURE_EDITING_WINCH`, `tools/abi/busybox.py`). Evidence:
 `TERM:RESIZE:<cols>x<rows>`. Sessions: `term_resize.json`,
 `term_window_size.json`.
-
-Sessions that must not inherit a size: the remembered `window/last_size`
-survives on a non-reset OS volume, so build the image with
-`LAZYOS_RESET_OS=1` or give the session an explicit `window/size`.
 
 ### T5. `TERM`, keys and the rest of xterm's core
 
@@ -360,8 +340,7 @@ carry modifiers (Ctrl+click, Shift+right click). Evidence: `TERM:MENU:<item>`,
 
 Known gaps: BusyBox `vi` does not follow SIGWINCH; keypad and non-US layout
 handling is basic; the kernel pty has no back-pressure past the line
-discipline's 4096-byte input window (a separate task). Bold and italic faces
-are no longer a gap (JetBrains Mono Bold, Italic, BoldItalic ship).
+discipline's 4096-byte input window (a separate task).
 
 ## 5. Security notes
 
@@ -402,8 +381,7 @@ Headless first, QEMU last.
   - `term_colors.json`: a 256-colour and true-colour test pattern.
   - `term_menu.json`: context menu, Find, Preferences, a link `Ctrl+click`.
 - **Existing sessions** that type into the Terminal (`doom.json`,
-  `rhai_msg*.json`, `pkg_install.json`, ...) must still pass unchanged after
-  every phase; they are the regression suite for the evidence markers.
+  `rhai_msg*.json`, `pkg_install.json`, ...) must still pass unchanged; they are the regression suite for the evidence markers.
 - **Performance**: `TERM:PERF` must not regress (key-to-paint and output
   throughput: `cat` of a 1 MiB file); idle costs zero frames with the cursor
   blink stopped.
@@ -417,18 +395,13 @@ through `assets/manifest.txt` and `/system/.image-manifest` as usual.
 **It is a core package** (`os.lazy.terminal`, `xui-app/packages/terminal/`): a
 developer tool that is the user's shell (`kind = "developer-tool"`, `shell =
 true`, category `system`), shipped by every desktop image (`Tool.always` in
-`build_support/devtools_embed.rs`). It used to be a built-in program in
-`/system/bin` that `init` ran unlabelled, because a child inherits its parent's
-label and a packaged Terminal would have run `pkgctl` and `powerctl` as a
-sandboxed app. The shell, and every command typed in it, now run under
+`build_support/devtools_embed.rs`). The shell, and every command typed in it, run under
 `tool:os.lazy.terminal` (default-allow Messenger rules minus a short deny list,
 `libs/devtool`), and `pkgd` and `init` treat that label as the session's owner
 because the app's recorded row says `shell` (only an image's own package can):
 `docs/devtool-packages-plan.md` section 10 has the audit and the decisions.
-What a user sees: nothing changes in the window, the title, the `TERM:*`
-markers or the probe names. What changed around it: the app id is
-`os.lazy.terminal` (the bare `terminal` still launches it), so a session waits
-for `INIT:AUTOSTART:PASS app=os.lazy.terminal`; the Terminal does not show the
+The app id is `os.lazy.terminal` (the bare `terminal` also launches it), so a
+session waits for `INIT:AUTOSTART:PASS app=os.lazy.terminal`; the Terminal does not show the
 developer-tool strip or title suffix (decision 2 of that section); Messenger
 calls to the label policy loader, a wildcard-leading topic filter
 (`messengerctl tail '#'`) and publishing under `system/` are refused to it and
@@ -436,21 +409,7 @@ to everything run in it. Unlike the Playground, a shell tool is not denied the
 key, secret and account services: it acts as the session user and those
 services stay the authority. Session: `term_devtool.json`.
 
-## 8. Order and size
-
-| Phase | Depends on | Size |
-|---|---|---|
-| T0 engine | - | L |
-| T1 scrollback | T0 | M |
-| T2 selection/clipboard | T0, T1 (clipboard IDL change separable) | M |
-| T3 fonts/appearance | T0 | M |
-| T4 resize | T0 (reflow), T3 (metrics) | M |
-| T5 TERM/keys | T0, T3 (colours) | M |
-| T6 convenience | T2, T3 | M |
-
-T1, T2 and T3 can proceed in parallel once T0 lands.
-
-## 9. Decisions
+## 8. Decisions
 
 1. **No tabs**: windows only (New Window, LazyShell's taskbar groups them).
 2. **Preferences**: the in-app dialog (`Ctrl+,`), not a Settings page.

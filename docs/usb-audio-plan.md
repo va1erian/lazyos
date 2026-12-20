@@ -1,9 +1,9 @@
 # Plan: USB audio playback (UAC1 and UAC2) on `usbd` + `sndd`
 
-> **Status: A0-A4 implemented (2026-10-22): QEMU's `usb-audio` plays
-> through it (`tools/sound/usb_run.py`, the recording judged), with output
-> switching and hot-plug; awaiting hardware validation on the Kaby Lake and
-> Alder Lake boxes (A5).** Opt-in with `LAZYOS_USB_AUDIO=1`
+> **Status: A0-A4 implemented: QEMU's `usb-audio` plays through it
+> (`tools/sound/usb_run.py`, the recording judged), with output switching and
+> hot-plug; awaiting hardware validation on the Kaby Lake box (A5; the Alder
+> Lake box was sold, see [compat/hardware.md](compat/hardware.md)).** Opt-in with `LAZYOS_USB_AUDIO=1`
 > (`run_demo.py --usb-audio`, the launcher's *USB audio* checkbox). Builds on
 > [usb-hid-plan.md](usb-hid-plan.md) (`usbd`, `libs/xhci`),
 > [audio-plan.md](audio-plan.md) (`sndd`, `audiod`, `os.lazy.audio.v1`) and
@@ -11,11 +11,12 @@
 
 ## Goal and scope
 
-Plug a USB headset, a USB DAC or a USB speaker into either test box and hear
+Plug a USB headset, a USB DAC or a USB speaker into a real box and hear
 everything LazyOS plays (`beep`, `modplay`, the NES Player, LazyWeb) on it.
-The Alder Lake box has no working sound today (its HDA controller is in DSP
-mode, class `04:01`, and nothing drives it); on the Kaby Lake box the USB
-device wins over the built-in HDA codec while it is plugged in.
+On the Kaby Lake box the USB device wins over the built-in HDA codec while it
+is plugged in. A machine whose HDA controller is in DSP mode (class `04:01`,
+as on the retired Alder Lake box) has no other output, so USB audio is its
+only sound.
 
 **In:** USB Audio Class 1.0 (full-speed headsets, most cheap dongles) and 2.0
 (high-speed DACs); playback; PCM type I with 16-, 24- and 32-bit subslots;
@@ -164,7 +165,7 @@ Reap() -> (progress: Progress)                  periods played since Configure, 
 | A2 | `libs/xhci` isochronous context and TRB; `usbd` audio binding, alternate switching, isochronous ring, the `os.lazy.usb.audio.v1` server | `cargo test -p xhci`; `USBD:AUDIO:*` lines in QEMU |
 | A3 | `sndd usb=1` (`UsbCard`), the `sndd-usb` init row; card names `os.lazy.audio.card/<id>`, `audiod`'s outputs (`audiomix::outputs`, `ListOutputs`/`SelectOutput`), the Volume applet's Output menu, `mixer outputs` | `python tools/sound/usb_run.py`: the driver's 440 Hz and `beep`'s 880 Hz recorded from QEMU's `usb-audio` and judged; `--both` (a virtio card too: two outputs, two recordings) and `--hotplug` (unplug: the mixer falls back to virtio; replug: back to USB); `cargo test -p audiomix` |
 | A4 | `LAZYOS_USB_AUDIO=1`, `run_demo.py --usb-audio`, launcher control, docs | `tools/lazygui/test_catalog.py`; `cargo test -p build-support-tests` |
-| A5 | Hardware: a UAC1 headset and a UAC2 DAC on the Kaby Lake and Alder Lake boxes | `dbgctl log --source programs` shows `USBD:AUDIO:UP` and `SNDD:CARD model=usb-audio`; the user hears `beep` and a module |
+| A5 | Hardware: a UAC1 headset and a UAC2 DAC on the Kaby Lake box | `dbgctl log --source programs` shows `USBD:AUDIO:UP` and `SNDD:CARD model=usb-audio`; the user hears `beep` and a module |
 
 ## Validating on the boxes (A5)
 
@@ -188,7 +189,7 @@ device (its descriptors), the `USBD:AUDIO:*` lines and any `USBD:DIAG`.
   [kabylake-gpu-plan.md](kabylake-gpu-plan.md) G2; once it is served as
   `os.lazy.audio.card/intel-hda0-hdmi` it is a third row with nothing to change
   here (`audiomix::outputs` already ranks HDMI above the analog codec).
-* **Alder Lake box.** Its HDA controller is in DSP mode (`04:01`) and has no
+* **A DSP-mode HDA machine (the retired Alder Lake box).** Its controller (`04:01`) has no
   driver, so the USB device is the only output (`AUDIOD:OUTPUTS usb-audio0`);
   the menu then has no Output section (there is no choice to make).
 * Both: try a UAC 1.0 headset (full speed, `uac=1`, usually adaptive) and a
@@ -226,4 +227,4 @@ device (its descriptors), the `USBD:AUDIO:*` lines and any `USBD:DIAG`.
 4. **One audio device.** A second is ignored until the first goes.
 5. **usbd is the keyboard driver.** A panic in the audio code takes the
    keyboard with it until `init` restarts `usbd`; hence the opt-in switch until
-   A5 passes on both boxes.
+   A5 passes on hardware.

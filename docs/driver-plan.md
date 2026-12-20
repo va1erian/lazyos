@@ -11,25 +11,15 @@ Related: [platform-plan.md](platform-plan.md) §4.2 ("Driver model"),
 [security-model.md](security-model.md), [messenger.md](messenger.md),
 [architecture/block-devices.md](architecture/block-devices.md).
 
-## 1. Where we started (before D0; [architecture/drivers.md](architecture/drivers.md) is what is built now)
+## 1. What the model rests on
 
-- Drivers then were three **in-kernel singletons** (`kernel/src/block/`: ATA
-  PIO, legacy virtio-blk, config-mechanism-1 PCI). No shared driver
-  abstraction beyond `BlockDevice`; the block registry is a fixed array.
-- PCI: enumerate + read BAR only. No BAR sizing/mapping, no command-register
-  control, no capability list, no MSI. Modern (memory-BAR) virtio is detected
-  but not driven (`1af4:1042`).
-- Interrupts: 8259 PIC only; handlers exist for timer, IRQ1, IRQ12. All other
-  drivers poll. No generic IRQ registration.
-- DMA: one static 4 KiB bounce page; `virt_to_phys` by page-table walk. No
-  contiguous allocator, no pinned user buffers.
-- Messenger has `Endpoint/Channel/Object/Buffer` handles, shared buffers
-  (page-aligned frames mapped into several spaces), kernel-stamped
-  credentials, a default-deny ACL with audit, per-uid quotas, and
-  `teardown_task` cleanup. `CAP_SYS_ADMIN` is documented as "driver grants";
-  `CAP_DEV_CLAIM` (issue #240) is the one device capability.
-- `init` supervises userspace services from a static manifest with restart and
-  health topics.
+The block drivers are in-kernel (the filesystem needs them before `init`);
+every other driver is an unprivileged userspace service. Messenger supplies
+the pieces they share: `Endpoint/Channel/Object/Buffer` handles, shared
+buffers, kernel-stamped credentials, a default-deny ACL with audit, per-uid
+quotas and `teardown_task` cleanup. `CAP_DEV_CLAIM` is the one device
+capability, and `init` supervises drivers from a static manifest with restart
+and health topics.
 
 ## 2. Design decisions
 
@@ -48,7 +38,7 @@ path uses shared-buffer rings, so this is acceptable for a NIC and audio.
 
 The existing block drivers stay in-kernel and are ported onto the shared
 **device core** (§3.1) and PCI/virtio transport code, not rewritten as
-userspace services (D1 registers them; D7 moves block to modern virtio).
+userspace services (D1 registers them; D7 moved block to modern virtio).
 
 ### D2. Kernel provides mechanism, not device knowledge
 
@@ -276,8 +266,7 @@ manifest** (`libs/devmatch`: PCI vendor/device/class → driver row), asks
 `init` to start the driver, and publishes the retained topic
 `system/devices/<id>` (class, state, driver, owner). It never touches device
 memory itself. Hot-plug is explicitly not built, but the topic shape supports
-it. (The original plan gave `devd` `CAP_DEV_CLAIM` and the `list` right and had
-it publish `system/health/<driver>` too; neither was built.)
+it.
 
 ### 3.7 Configuration
 
@@ -323,9 +312,7 @@ Shared piece: a **modern virtio-PCI transport** library (capability parse,
 common/notify/ISR/device configs in memory BARs, feature negotiation incl.
 `VIRTIO_F_VERSION_1`, split virtqueues). It works from a userspace `Device`
 handle and from the in-kernel `Driver` tier, and finally lets the block driver
-move off legacy 0.9.5. Interim: QEMU `disable-modern=on` lets the current
-legacy code path run virtio-net for a spike, but the deliverable is the modern
-transport.
+move off legacy 0.9.5.
 
 Headless verification uses QEMU only:
 - NIC: `-netdev user,id=n0 -device virtio-net-pci,netdev=n0` plus
@@ -446,10 +433,8 @@ them. IOMMU (VT-d) and MSI/IOAPIC are issues #615 and #616. Details:
 
 ## 8. Explicit non-goals
 
-Hot-load/unload modules, ACPI namespace/power management, USB (beyond HID:
-[usb-hid-plan.md](usb-hid-plan.md) adds `usbd`, an xHCI driver for keyboards,
-mice and tablets, under the `os.kernel.dev.usb` class; mass storage, hubs and
-everything else on the bus stay out), GPU, SMP interrupt routing, MSI-X,
-IOMMU implementation, any protocol above the NIC link layer, audio
-mixing/resampling, and Linux ABI device nodes (`/dev/*`, ioctl) — the Linux
-ABI can later front these class interfaces.
+Hot-load/unload modules, ACPI namespace/power management, IOMMU
+implementation, any protocol above the NIC link layer, and Linux ABI device
+nodes (`/dev/*`, ioctl). USB, GPU and audio mixing are built on this core by
+their own plans ([usb-hid-plan.md](usb-hid-plan.md),
+[kabylake-gpu-plan.md](kabylake-gpu-plan.md), [audio-plan.md](audio-plan.md)).

@@ -7,41 +7,15 @@ long case-sensitive names and persistent storage. Companion to
 [`architecture/block-devices.md`](architecture/block-devices.md) and
 [`packages.md`](packages.md).
 
-**Status (2026-10-03):** F0-F5 done (#478, #506, #525). F6 holds in the
-configured layout: the Linux ABI mounts the same volumes as native tasks, with
-no overlay, and `/tmp` is the `/transient` ramfs (`configured` in
-`kernel/src/fs/mounts.rs`); the copy-up overlay and `/data` remain only in the
-`legacy` layout, the fallback when there is no `lazyos.cfg` or its root
-volume is not found. F7 is not started.
+**Status:** F0-F6 are done (#478, #506, #525). In the configured layout the
+Linux ABI mounts the same volumes as native tasks, with no overlay, and `/tmp`
+is the `/transient` ramfs (`configured` in `kernel/src/fs/mounts.rs`). F7 (drop
+the `legacy` layout) is open: `legacy` is still the fallback when there is no
+`lazyos.cfg` or its root volume is not found, and it alone keeps the copy-up
+overlay, `/data` and the `--data-disk` flag. No `/data` migration tool was
+written.
 
-## 1. Where it started
-
-History: the layout before F0. F2 replaced the FAT root with the ext2 OS
-volume, and F3 moved every program to `/system/bin` under its real name
-(`/system/bin/init`, `/system/bin/busybox`, ...), `PASSWD` to
-`/system/etc/passwd`, `MIME.TYP` to `/system/share/mime.types`, the samples to
-`/system/share/samples` and the docs to `/docs/os`; see
-[`architecture/filesystem.md`](architecture/filesystem.md) for the current
-state.
-
-- `bootloader 0.11` `DiskImageBuilder` makes an MBR with one FAT partition that
-  holds the kernel and ~60 flat files (`SUPER.ELF`, `XTERM.ELF`, `PASSWD`,
-  `XAPPS.LST`, `MIME.TYP`, ...); the only directories are `docs/` and `LAZYRAD/`.
-- `fs::init` mounts the first FAT volume at `/`, ramfs at `/tmp`, and the first
-  ext2 volume on another disk at `/data`. No partition table parsing, no mount
-  table or flags, and `readdir` omits mount points (xui apps inject
-  `ROOT_MOUNTS`).
-- Programs are spawned by uppercase 8.3 name (init `MANIFEST`,
-  `process/linux/native.rs`, `root_elf_path`); the spawn command line is split
-  on spaces; task-name interning assumes a case-insensitive filesystem.
-- State lives under `/data` (`/data/confd`, `/data/apps`, `/data/log`, lazyrad's
-  `/data/...`); `logd` is memory-only; `accountsd` reads `PASSWD` from FAT.
-- No app is lzp-installed: xui apps are FAT `X*.ELF` files listed in `XAPPS.LST`.
-- The Linux ABI root is a copy-up overlay (FAT lower, ramfs upper): nothing
-  persists. (Today only the `legacy` layout in `kernel/src/fs/mounts.rs` still
-  builds this overlay.)
-
-## 2. Target tree
+## 1. The tree
 
 The OS is **one unit**: one ext2 volume that apps are installed over. Home
 directories are a **separate volume**.
@@ -66,17 +40,17 @@ directories are a **separate volume**.
   `/bin` (mapped to `/system/bin`); its `/tmp` is the `/transient` ramfs.
 - `/data` and every 8.3 name disappear.
 
-## 3. Decisions
+## 2. Decisions
 
 | Topic | Decision |
 |---|---|
 | Storage driver | **virtio-blk** is the only writable disk, everywhere (demo, screenshot tools, kernel tests, CI). ATA stays a read-only fallback; an OS volume found on ATA mounts read-only with a log line. AHCI/NVMe are a later real-hardware track. |
-| Accounts | Two hardcoded accounts, no account management: `admin` (uid 0, home `/home/admin`) and `user` (uid 1000, home `/home/user`). They replace `root` and `alice`. Defaults in `/system/etc/passwd`; `CreateUser` stays out of scope. (Superseded by [`accounts-plan.md`](accounts-plan.md) U1: the account database `/accounts/db`, with `passwd` and `group` as views; `admin` is uid 1001 in the `admin` group; accounts are created and deleted at runtime.) |
+| Accounts | Two hardcoded accounts, no account management: `admin` (uid 0, home `/home/admin`) and `user` (uid 1000, home `/home/user`). They replace `root` and `alice`. Defaults in `/system/etc/passwd`; `CreateUser` stays out of scope. Superseded by [`accounts-plan.md`](accounts-plan.md) U1: the account database `/accounts/db`, with `passwd` and `group` as views; `admin` is uid 1001 in the `admin` group; accounts are created and deleted at runtime. |
 | Core apps | Shipped as lzp in `/system/packages`, installed by `pkgd` into `/apps` with `origin = core`. They **cannot be removed** (`pkgd` refuses and audits; the installer shows no Remove button) but can be **hidden from the menu**: per-user confd key `user/<uid>/menu/hidden/<system_name>`, machine default under `sys/menu/hidden/`. Hiding affects only the menu: MIME "open with" and launch-by-name still work. A user may install a newer version of a core app over it. |
 | Rebuilds | The image is created on first build or `--reset-os`; later builds **update it offline** (rewrite `/boot`, `/system`, `/docs/os`), keeping `/apps`, `/conf`, `/logs` and `/docs/apps`. `pkgd` upgrades core packages at the next boot. `home.img` is created once and erased only by `--reset-home`. CI always uses a fresh image and no home disk. |
 | Deferred to the next iteration | Real account management (since done: accounts-plan U1), crash safety in the kernel (a journal now exists as an opt-in, `LAZYOS_JOURNAL=1`, docs/architecture/journal.md; boot-time fsck; the image build already repairs what a crash leaves, offline, see section 5), symlinks, quotas, AHCI/NVMe. |
 
-## 4. Phases
+## 3. Phases
 
 Every kernel phase ships correctness **and** soak tests in `kernel/src/tests/`
 and passes `python tools/test/run.py --accel none` (see `AGENTS.md`).
@@ -106,7 +80,7 @@ and passes `python tools/test/run.py --accel none` (see `AGENTS.md`).
 - Extract `kernel/src/fs/ext2/*` into `libs/ext2fs` (`no_std` + `alloc`,
   generic over a block trait), used by the kernel and by `build.rs` on the host.
 - `build.rs` writes `target/lazyos.img`: MBR, FAT `/boot`, ext2 `/` populated
-  with files, modes and owners. Offline update of an existing image (section 3).
+  with files, modes and owners. Offline update of an existing image (section 2).
 - `tools/mkdisk` creates `home.img` (`/home/admin`, `/home/user`) and stays the
   independent checker next to `e2fsck -fn` in CI.
 
@@ -145,7 +119,7 @@ and passes `python tools/test/run.py --accel none` (see `AGENTS.md`).
   `/system/packages/`.
 - `pkgd` provisions on first boot and after each update: install a missing core
   package, upgrade an older one, record `origin = core`.
-- Core apps are non-removable and hideable (section 3); Settings gets a
+- Core apps are non-removable and hideable (section 2); Settings gets a
   "Hidden apps" list.
 - Manifest additions: `autostart`, menu `category`, `$HOME`-relative `files`
   permissions (replacing `/data/home/*/...`).
@@ -157,31 +131,18 @@ and passes `python tools/test/run.py --accel none` (see `AGENTS.md`).
   `/dev`, `/proc`, `/etc`, `/bin`; `/tmp` is `/transient`. Writes persist under
   normal permissions.
 
-### F7: migration and cleanup
+### F7: remove the legacy layout (open)
 
-- One-shot migration of an existing `data.img`: `/data/home` to `home.img`,
-  `/data/confd` to `/conf`, `/data/apps` to `/apps`, `/data/log` to `/logs`.
-  Home directories map by account, not by name:
-  - `/data/home/alice` (uid/gid 1000) becomes `user/` on the home volume.
-    `user` keeps uid/gid 1000, so files keep their owner as stored, and
-    nothing is re-chowned.
-  - Any other `/data/home/<name>` (no such account exists after the rename)
-    goes to `admin/migrated/<name>/`, owners unchanged.
-  - The seeded `data.img` has no `/data/home/root`; do not assume one exists.
-  - Collisions never overwrite: if the target already has an entry of that
-    name, the source entry lands in `<target>/migrated-<unix time>/` instead
-    and the tool reports it.
-  - The source volume is only read, so a failed migration can be re-run.
-- Remove `/data`, the short-name code paths, and `--data-disk`; FAT shrinks to
-  a read-only driver for `/boot`.
+- Remove `/data`, the `legacy` mount layout and its copy-up overlay, the
+  short-name code paths and `--data-disk`; FAT shrinks to a read-only driver
+  for `/boot`. A volume with no `lazyos.cfg` then fails to mount instead of
+  falling back.
 - Update `architecture/filesystem.md`, `packages.md`, `AGENTS.md` and the tools'
   READMEs.
 
-## 5. Next iteration
+## 4. Next iteration
 
-Account management (`CreateUser`, password changes, persistent account
-database), crash safety (boot-time consistency check, then a journal), ext2
-symlinks, quotas on `/home` and `/logs`, and AHCI/NVMe for real hardware.
+Ext2 symlinks, quotas on `/home` and `/logs`, a boot-time consistency check, and AHCI/NVMe for real hardware.
 
 **Block cache: done** ([`architecture/block-cache.md`](architecture/block-cache.md)).
 A write-back cache inside `libs/ext2fs`, used by every kernel ext2 mount and
@@ -192,8 +153,7 @@ operation needs an order the phases cannot give (renames, orphan deletes,
 unaligned truncates), and a periodic flusher bounding the loss window to about
 5 s. First-boot provisioning went from 139.6 s to about 4 s under WHPX. A crash
 between syncs now leaves a wider (documented) set of repairable
-inconsistencies, still flagged by `s_state`. The kernel has no fsck or journal
-(deferred); the image build repairs that damage offline when it next updates
+inconsistencies, still flagged by `s_state`. The kernel has no fsck (the journal is opt-in); the image build repairs that damage offline when it next updates
 the volume (`Ext2::recover` and `Ext2::repair`, #512 and #525; see
 [`architecture/filesystem.md`](architecture/filesystem.md)). Next for the block layer: DMA into the cache's frames (no bounce
 copy) and several requests in flight.

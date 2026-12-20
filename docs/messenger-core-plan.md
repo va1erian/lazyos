@@ -117,10 +117,8 @@ Object list: object_count x 16 bytes
   u64 handle (sender's number; the receiver ignores it)
 ```
 
-`body_crc32c`, `handle_count`, `buffer_count` and the buffer descriptor went
-(the header keeps its 48 bytes: `object_count` and `body_len` take the room).
-`MAX_OBJECTS = 8` replaced `MAX_HANDLES = 64` and `MAX_BUFFERS = 64`. This
-is the Fuchsia FIDL shape: handles in the body are presence markers, the
+The header is 48 bytes and has no body checksum or separate handle and buffer
+counts. `MAX_OBJECTS = 8`. This is the Fuchsia FIDL shape: handles in the body are presence markers, the
 kernel moves a flat list it never has to find.
 
 ### 3.2 Rust types (`libs/messenger`)
@@ -136,9 +134,7 @@ field; the decoder takes the installed handle at that index, and refuses a
 field whose index is not its declared position (a repeated index, a skipped
 one, or one past the list are all `Error::BadObjectIndex`). The kernel
 resolves each list entry to `Resolved { kind, rights, object_id }` and
-delivery installs them with one loop and one rollback. `Transfer`,
-`BufferTransfer`, `BufferDesc`, `retain_descriptor` and the three
-`kind == Buffer` branches went.
+delivery installs them with one loop and one rollback.
 
 ### 3.3 Receive ABI
 
@@ -148,20 +144,17 @@ block itself (13 words, 104 bytes: `status`, `value`, `aux`, `bytes`,
 `object_count`, `objects[8]`; `docs/messenger.md` section 10). `Message`
 keeps them until the generated decoder claims each one; an object no decoder
 claimed is closed when the `Message` drops, so a server that ignores one
-cannot leak it. Before this, each server closed `first_buffer` by hand in its
-default arm (`audiod`, `sndd`, `netdrv`, `inputd`, `xuid`).
+cannot leak it.
 
 ### 3.4 Buffer syscalls
 
 `buffer_create`, `buffer_map`, `buffer_close` are `msg` ops
-(`op::BUFFER_CREATE = 22`, `BUFFER_MAP = 23`, `BUFFER_CLOSE = 24`; 21 went
-to `ENDPOINT_FD`, issue #667, before this landed); `map` returns the address
-and the size. The display ops `CREATE_BUFFER`, `MAP_BUFFER`, `CLOSE_BUFFER`
-are gone. `create` takes a size and nothing else.
+(`op::BUFFER_CREATE = 22`, `BUFFER_MAP = 23`, `BUFFER_CLOSE = 24`); `map`
+returns the address and the size. `create` takes a size and nothing else.
 
 ### 3.5 MIDL
 
-The `transfers (...)` clause is gone (`midlc` refuses it with its own
+There is no `transfers (...)` clause (`midlc` refuses it with its own
 message). `Channel<I>` and `Buffer` are parameter types, legal in a
 request's parameters and inside a `struct` (nested structs included),
 illegal inside `Option<T>` or `Array<T>`, in a reply and in a topic (`midlc`
@@ -281,20 +274,7 @@ The one stage where everything rebuilt together.
 * The ACL hook, labels, audit, credentials, topics, the registry, `wait_any`.
 * Objects in topics: a published event carries none, as before.
 
-## 6. Size
-
-Rough counts from the tree before M1, checked at each stage:
-
-| Area | Removed | Added |
-|---|---|---|
-| `kernel/src/ipc/shared` (fences, flags, errors, descriptors) | about 280 lines | 0 |
-| `kernel/src/ipc/channels` (two vectors, Buffer branches) | about 160 lines | about 50 (one loop) |
-| `libs/messenger` (descriptors, two counts) | about 60 lines | about 40 (`Object`, index fields) |
-| `midlc` (transfers clause, `<Method>Transfers`, `carries`) | about 200 lines | about 80 (type walk) |
-| Userspace senders and receivers (pair returns, hand closing, `carries`) | about 200 lines | 0 |
-| Stats viewers | about 40 lines | 0 |
-
-## 7. Acceptance
+## 6. Acceptance
 
 * The thirteen `.midl` methods lost their clause and gained the same names as
   parameters; nothing else in `idl/` changed.

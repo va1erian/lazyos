@@ -153,7 +153,7 @@ reference and the shared window's leaves hold none. So the program text ten proc
 Frames that are not allocator frames (an `MMIO` leaf, a leaf whose count is zero) are not counted, and a `DMA` leaf is skipped too (the device owns it); scratch memory for the
 shared leaves is bounded (`MAX_SHARED_LEAVES`, past it a leaf is divided by its reference count). Tests:
 `mem_suite/accounting.rs` and `sysinfo_procmem_suite.rs`.
-**SMP:** the design assumes one CPU. The fault epoch (a
+**SMP:** the design assumes one CPU at a time in the kernel (the entry lock, [smp.md](smp.md)). The fault epoch (a
 validation is correct only while no other task ran), the write-protection of
 other spaces' page tables without a shootdown (`filemap::write_protect`,
 `unmap_from`: another CPU's TLB would keep a writable or stale entry) and the

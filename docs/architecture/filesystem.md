@@ -101,7 +101,7 @@ backend's fresh `Meta` is cached.
 Backends: ramfs stores the fields as given (a write or truncate moves `mtime`
 and `ctime`); the overlay copies the node up first, a directory with its
 subtree as for any write, and a copy-up keeps the lower node's mode, owner and
-times; FAT answers `ReadOnly`; ext2 (`ext2/attr.rs`) validates the whole change
+times; FAT answers `ReadOnly`; ext2 (`libs/ext2fs/src/attr.rs`) validates the whole change
 (ids must fit the 16-bit `i_uid`/`i_gid`, else `Invalid`), then rewrites the
 one inode through `write_inode`, so the volume is marked dirty before the
 inode reaches the disk and a stop leaves the old or the new attributes, never
@@ -176,7 +176,7 @@ ext2 OS volume at `/docs/os/<relative path>` (`build_support/docs_embed.rs`,
 `/docs/os/README.md`. The Docs app and the Editor read them through the VFS;
 names keep their case (ext2 is case-sensitive) and the tree is kept as written.
 
-**Durability** (`fs::sync_all`, `ext2/state.rs`)
+**Durability** (`fs::sync_all`, `libs/ext2fs/src/state.rs`)
 
 `fs::sync_all()` flushes every mounted filesystem (`Vfs::sync_all`; one failing
 mount does not stop the rest). The power path (`process/power.rs`) calls it for
@@ -219,7 +219,7 @@ sync). The loss window after a crash and the inconsistencies an interrupted
 writeback can leave are documented there; a failed writeback is reported by
 the next `fsync`/`sync` and leaves the error bit in `s_state`.
 
-**Truncate and large files** (`ext2/truncate.rs`, `ext2/indirect.rs`)
+**Truncate and large files** (`libs/ext2fs/src/{truncate,indirect}.rs`)
 
 `Filesystem::truncate` grows sparsely (no allocation) and shrinks by *detach,
 then free*: the inode (or parent table) is rewritten without the pointers before
@@ -391,9 +391,8 @@ back to the walk does an unrelated change restart it. `stat`, `access` and
 only if no covering change happened during it. A filesystem that did not opt
 in is still called with the table held, but the walk takes the table per
 component and the call takes it again, so another task can act between
-them whenever one of those takes parks on a contended table. Before the
-walk and the call were split into separate takes of the table, nothing could;
-the names lock below closes that gap for every filesystem.
+them whenever one of those takes parks on a contended table. The
+names lock below closes that gap for every filesystem.
 
 **The names lock** (`vfs/nameslock.rs`, `Filesystem::names`). Each ext2,
 ramfs and FUSE instance, and the legacy layout's writable copy-up overlay
@@ -464,7 +463,7 @@ daemon that touches its own mount while it serves a request already
 deadlocks on the provider's one request slot, so the names lock adds no new
 deadlock. Such a wait ends at the request's timeout.
 
-**Queued FUSE requests.** Path operations on one FUSE mount now queue on
+**Queued FUSE requests.** Path operations on one FUSE mount queue on
 its provider's request slot, not on the table. They queue first come
 first: each takes a ticket, and only the front one takes the slot. A
 request's reply budget (10 s, 45 s for a stick's reads, writes and
@@ -497,12 +496,11 @@ a walk and its call. An ABI open waiting on the volume could also register
 after an ABI unlink decided nothing was open. The names lock above closes
 both, and ext2 already holds it, so returning true from its
 `calls_unlocked` should be sound. The flip still needs its own
-measurement. An earlier attempt (reverted) moved the waits from the table to
-the ext2 gate instead of removing them, and a held shared names lock makes
-an unlink on the volume wait for every call in flight on it.
+measurement. A held shared names lock makes an unlink on the volume wait for every call
+in flight on it, which is what that measurement must weigh.
 
 The block-provider guard of issue #704 (`fs::any_vfs_locked`, a provider's
-native fs call answers `EAGAIN` while a requester may be waiting for it) now
+native fs call answers `EAGAIN` while a requester may be waiting for it)
 also counts calls in flight, since a requester parked in a provider holds no
 table any more. Waits for a table or an ext2 gate of 1 ms or more print
 `FS:WAIT lock=vfs|abi-vfs|ext2 us=.. task=.. holder=..` (budgeted), and
@@ -668,7 +666,7 @@ block, inode, descriptor and registry entry.
 - ext2 is **case-sensitive**: a lookup must spell a name exactly as the image
   build stored it, so callers take names from `libs/fhs` (`fhs::bin::BUSYBOX`
   is `/system/bin/busybox`, `fhs::docs::README` is `/docs/os/README.md`)
-  instead of relying on the case folding FAT gave. Since F3 nothing folds case:
+  instead of relying on the case folding FAT gave. Nothing folds case:
   the Linux loader maps an applet-shaped name to `/system/bin/<name>` as typed
   (`process/linux/path.rs`), and native `execve` (`process/linux/native.rs`)
   compares names byte for byte, so `TOP` and `top.elf` are not found.
@@ -692,12 +690,12 @@ selection logic and only its sink changed, to an OS file list
 (`OsFile { path, source, mode }`; the mode follows the directory: 0755 under
 `/system/bin`, 0644 everywhere else, all root-owned).
 `build_support/os_layout.rs` is the declarative directory table, and an update
-applies each directory's mode and owner again so an older image converges to it:
+applies each directory's mode and owner again so an image converges to it:
 
 | Path | Mode, owner | What |
 |---|---|---|
 | `/boot`, `/home`, `/transient` | 0755 root | mount points |
-| `/system` (`bin`, `etc`, `share`, `packages`) | 0755 root | the build's files; `packages` empty until F5 |
+| `/system` (`bin`, `etc`, `share`, `packages`) | 0755 root | the build's files; `packages` holds the core packages |
 | `/conf` | 0700 root | `confd`'s store (`fhs::state::CONF_ROOT`); only `confd` reads it |
 | `/accounts` | 0700 `_accounts` (908) | the account database `/accounts/db` (`fhs::state::ACCOUNTS_DIR`, `libs/accountdb`); only `accountsd` reads it ([accounts-plan.md](../accounts-plan.md) U1) |
 | `/conf/svc` | 0700 root | non-key/value service state, `<service>/` each, made by its owner |
@@ -776,8 +774,7 @@ and `--reset-home` (confirmation prompt unless `--yes`), and `--reset-os` sets
 `LAZYOS_RESET_OS=1` for the build. `qemu_shot.py`/`qemu_session.py` accept
 `--home-disk PATH` (off by default so CI stays hermetic), and the launcher GUI
 has a "Home volume" group. Without a home disk `/home` is a directory on `/`.
-The legacy `--data-disk` still attaches a second ext2 volume (mounted only in the
-legacy layout; F7 migrates it).
+`--data-disk` attaches a second ext2 volume (mounted only in the legacy layout).
 
 *Persistence rule.* The OS volume and the home volume survive runs and
 rebuilds: a rebuild updates the OS volume in place and launchers create
@@ -793,10 +790,10 @@ large files, synced on shutdown, and Linux descriptors that read and write it in
 place (`pread64`/`pwrite64`/`ftruncate`/`fsync`/`sync`/`statfs`). The in-kernel
 suite (`fs_ext2_*` over a `FakeDisk`, plus the `libs/ext2fs`-built root mounted
 from a `lazyos.cfg`) holds the correctness, crash-ordering and soak coverage.
-F4 (issue #508) put the services on the tree: `confd` in `/conf` (seeded once
+The services live on the tree: `confd` in `/conf` (seeded once
 from `/data/confd`), `logd` journals and `pkg.log` in `/logs`, `pkgd` in `/apps`
 and `/docs/apps`, `lazyrad` in the user's home (`$HOME/projects`,
 `$HOME/.apps/lazyrad`, an installed app's `$HOME/.apps/<system_name>`). Open:
-symlinks, cross-mount rename, resizing an existing OS image, the
-rest of F4 (the `admin`/`user` accounts, `$HOME`) and F5 to F7 (packages, the ABI overlay, migrating and
-removing `/data`).
+symlinks, cross-mount rename, resizing an existing OS image, and F7
+([filesystem-plan.md](../filesystem-plan.md)): removing `/data`, the legacy
+layout and its copy-up overlay.

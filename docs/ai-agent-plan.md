@@ -1,13 +1,12 @@
 # LazyAgent: an AI chat and diagnostics agent for LazyOS
 
-**Status:** draft, revision 3 (2026-10-19). P0 is done and its findings are
-in §10; P1 is in progress (the shared `lazyhttps` crate, the provider, the
-store and the host CLI). Revision 2
-took in two rounds of pre-PR review: a one-time elevation that grants in
-diagd, honest risk ratings, system-only program output,
-in-memory keys until keyd can keep an app secret, the kernel ring scope,
-issue-body exfiltration, stream timeouts, and redaction gaps. §12 lists the
-facts the survey established; §13 lists the questions P0 had to answer.
+**Status (2026-12):** P0 (spikes, findings in §10), P1 (the shared
+`xui-app/crates/https`, the headless `agent-core`: provider, SSE parser,
+store, compaction, host CLI `agent_cli`) and P2b (keyd app secrets) are
+merged. The window and package (P2), `diagd` (P3, P4) and everything after
+are open: there is no `lazyagent-ui`, `diagd` or `idl/diag.midl` yet. §12
+lists the facts the survey established; §13 lists the questions P0 had to
+answer.
 
 LazyAgent (`os.lazy.agent`, binary `xui-agent.elf`, menu name **AI Agent**)
 is a desktop chat client for a large language model reached over HTTPS. v1
@@ -71,14 +70,12 @@ Read §3 (the trust model) and §11 (rules) before writing code.
   the diagnosis model and issue renderer, and the GitHub client. It has no
   xui type and no LazyOS crate. Everything OS-specific is behind a
   `Platform` trait, as in lazysky-core §2.2: `DiagSource` (diagd today,
-  dbgd in P8), `Secrets` (memory today, keyd app secrets later, §5.3),
+  dbgd in P8), `Secrets` (keyd app secrets, §5.3),
   `Docs` (a file tree), `Clock`, and `app_data_dir`.
-* **`xui-app/crates/https`** (new, extracted in P1): lazysky-core's
-  `net/{tls,roots,http,resolve}.rs` moved into one crate that both apps use.
-  It is not a third copy. LazySky's copies of LazyWeb's `tls`/`roots`
-  exist because LazyWeb is GPL-2.0-only and cannot be linked into a
-  GPL-3.0-or-later program. This crate is GPL-3.0-or-later like
-  lazysky-core, so LazySky and LazyAgent can share it.
+* **`xui-app/crates/https`** (`lazyhttps`): the TLS, roots, HTTP and
+  resolver code, one crate that LazySky and LazyAgent share. It is
+  GPL-3.0-or-later like lazysky-core (LazyWeb's own `tls`/`roots` were
+  GPL-2.0-only and could not be linked into such a program).
 * **`xui-app/crates/agent-ui`** (`lazyagent-ui`): the window. It has a
   `desktop` example for Windows and Linux, like lazysky-ui.
 * **`xui-app/src/bin/agent.rs`**: launches the UI with the LazyOS
@@ -112,7 +109,7 @@ These are the same rules as lazysky-plan §7.1.
     elevated one also takes `elevd`'s prompt.
   * **the app talks to two hosts only, over HTTPS only.** The core's HTTP
     layer refuses every other host, any `http://` URL, and every redirect
-    (`max_redirects(0)`; lazysky's `get_following` is not carried over).
+    (`max_redirects(0)`).
     The URLs are constants in v1, not settings. No tool fetches a URL. This
     allowlist is enforced **in the app**: the manifest's
     `network = ["outbound"]` lets the label reach any host, so the
@@ -236,7 +233,7 @@ docs warn they may be invalid or carry unlisted fields).
   reads of at most 16 KiB. It handles events split across reads, `\r\n`,
   comments, a missing final new line and a cap of 1 MiB per event. It is
   pure, host-tested and fuzzed (`fuzz::run(&[u8])`, shared with a
-  cargo-fuzz target). Nothing in the tree parses SSE today.
+  cargo-fuzz target).
 * **Reads, stalls and Stop.** lazysky's `Http::send` uses ureq's
   `timeout_recv_body`, which bounds the whole body, not the gap between
   reads. That would cut a long reply short, and with no bound a stalled
@@ -264,31 +261,23 @@ docs warn they may be invalid or carry unlisted fields).
 
 ### 5.3 Keys
 
-keyd has nothing that fits today, so **v1 keeps both keys in memory only**:
-* `StoreSecret` never returns a secret; only `wlanmd` reads one back.
-* `Generate("wrap")` keys live in keyd's memory (`user/src/bin/keyd/state.rs`,
-  `keys: Vec<KeyEntry>`), so a blob sealed with one is unreadable after a
-  keyd restart or a reboot. They are also scoped by uid only, so any program
-  of the same uid with a keyd grant could `Unwrap` it, which adds little
-  over a 0700 file.
-* `os.lazy.keyd.v1` is HIGH.
+The key is entered in an `Edit::password` field and handed to the `llm`
+thread once. The GitHub token is handled the same way and asked for only
+when filing. By default both stay in memory for the session (Mail's model,
+`secrets.rs`); "Remember key" stores them through keyd's app secrets (P2b
+below), which are sealed on disk and scoped to the app's label. keyd's other
+interfaces do not fit: `StoreSecret` never returns a secret, and
+`Generate("wrap")` keys live in keyd's memory and are scoped by uid only.
 
-v1 asks for the key once per session (Mail's model, `secrets.rs`). The key
-is entered in an `Edit::password` field, handed to the `llm` thread once,
-and never written anywhere. The GitHub token is handled the same way and
-asked for only when filing.
-
-**P2b: keyd app secrets.** A new interface, `os.lazy.keyd.appsecret.v1`
+**P2b: keyd app secrets.** An interface, `os.lazy.keyd.appsecret.v1`
 (MIDL, rated MEDIUM, "Keep this app's own passwords and keys"), adds
 `Put(name, secret)`, `Get(name)` and `Delete(name)`. Each secret is scoped
 to the caller's kernel-stamped **uid and label**; an unlabelled caller is
 refused. Secrets are sealed under the machine key in `/conf/svc/keyd`
 beside the named secrets, with limits: names of 1..=64 characters, secrets
 of at most 1 KiB, and 16 per label.
-* **Format.** `libs/secretstore` keys by uid (`Owner`) today, so app
-  secrets go in a separate, versioned file (`appsecrets`, with a version
-  header), and the existing `secrets` file stays as it is. No migration is
-  needed, and a future format bumps the version.
+* **Format.** `libs/secretstore` keys the named secrets by uid (`Owner`),
+  so app secrets go in a separate, versioned file (`appsecrets`).
 * **Cleanup.** No new pkgd-to-keyd call. At start, and once an hour, keyd
   sweeps out secrets whose label pkgd's `Installed` no longer lists. pkgd's
   interface is already readable, and the sweep only deletes.
@@ -297,11 +286,11 @@ of at most 1 KiB, and 16 per label.
   app's secrets. That is intended: a project under development, or a
   sandboxed child, never sees the installed app's keys.
 
-This is a keyd change, so it ships host tests in `libs/secretstore` and a
+It shipped with host tests in `libs/secretstore` and a
 `tools/keyd/run.py` boot (a secret survives a reboot, another label is
 refused, a removed package's secrets are swept), plus attack-harness rows.
-With it, "Remember key" appears in settings. **P2b is required before P5's
-live use**, so a diagnosis session does not ask for the key on every boot.
+With it, "Remember key" appears in settings, so a diagnosis session does not
+ask for the key on every boot.
 
 * **As built (P2b).** `idl/keyd_appsecret.midl` has `Put`, `Get`, `Delete`
   and `List` (names only). keyd serves it on its own endpoint, also
@@ -317,11 +306,11 @@ live use**, so a diagnosis session does not ask for the key on every boot.
   whole defence. The client for xui apps is
   `xui_app::platform::appsecret`; Mail uses it for "Remember this password"
   (`xui-app/mail/src/secrets.rs`, `docs/mail.md`).
-* **LazyAgent (TODO for P5).** `xui-app/crates/agent-core` has no `Secrets`
-  platform trait yet (`platform.rs` only plans it), so nothing is wired. When
-  P5 adds it, back it with `xui_app::platform::appsecret` (one name per key,
+* **LazyAgent (open, with the window).** `xui-app/crates/agent-core` has no
+  `Secrets` platform trait wired yet (`platform.rs` only plans it). The window
+  backs it with `xui_app::platform::appsecret` (one name per key,
   e.g. `agent:fireworks`), list `os.lazy.keyd.appsecret.v1` in the package's
-  manifest, and add the "Remember key" checkbox that deletes the stored key
+  manifest, and adds the "Remember key" checkbox that deletes the stored key
   when unticked, as Mail does.
 
 ## 6. Diagnostics: `diagd` and `os.lazy.diag.v1`
@@ -734,7 +723,7 @@ produced them is `xui-app/crates/agent-core` (`agent_cli`) and
    TLS transport (`lazyhttps`, `Watch`) rather than in ureq's body reader,
    so ureq never sees a timeout and is never resumed after an error. The Stop
    flag is looked at before **every** read of the socket, not only after a
-   timeout (the first version missed Stop on a stream that kept sending), so
+   timeout, so
    Stop ends a stream within one poll whether it is stalled, busy, a record
    is trickling in, the head has not come, or an error body stalls
    (`tests/provider_stop.rs`). A stopped read fails with a dedicated error,
@@ -929,21 +918,20 @@ No marker carries message text, log content, a key or a token.
 ## 12. Known facts from the survey (2026-10-18)
 
 * **HTTPS.**
-  * lazysky-core uses `ureq =3.4.2` (no default features), `rustls
+  * `lazyhttps` uses `ureq =3.4.2` (no default features), `rustls
     =0.23.45` (`std`, `tls12`) and `nettls-crypto`. The provider is
     installed with `CryptoProvider::install_default(nettls_crypto::provider())`
     before any thread starts.
   * `Http::send` reads whole bodies under `timeout_recv_body` (8 MiB cap,
-    10 s connect, 30 s for the body). It accepts `http://` and has
-    `get_following`.
-  * LazyWeb's fetch `Sink` is the only chunked delivery in the tree.
+    10 s connect, 30 s for the body); the streaming path is `post_stream`.
+  * LazyWeb's fetch `Sink` was the model for the provider's `Sink`.
 * **keyd.**
   * `StoreSecret` never returns a secret.
   * `Generate("wrap")`, `Wrap` and `Unwrap` are open to any caller, scoped
-    by uid only, with 8 KiB payloads.
-  * The wrap keys live only in memory (`keyd/state.rs`), at most 8 per
-    owner and 32 in all.
-  * `os.lazy.keyd.v1` is rated HIGH.
+    by uid only, with 8 KiB payloads; the wrap keys live only in memory
+    (`keyd/state.rs`).
+  * `os.lazy.keyd.v1` is rated HIGH; `os.lazy.keyd.appsecret.v1` (P2b) is
+    MEDIUM.
 * **logd.**
   * `Tail` reads a ring of 64 records (`RING_CAPACITY`).
   * `TailFile(source, count)` and `Sources` are uid 0 only

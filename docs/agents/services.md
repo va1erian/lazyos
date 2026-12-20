@@ -110,7 +110,7 @@ runs end to end in `label_child_real_execve`.
 
 ## App failures (the "stopped unexpectedly" notice)
 
-`init` restarts services and the desktop shell as before, but a launched app
+`init` restarts services and the desktop shell, but a launched app
 that fails while starting (or keeps crashing) is not restarted: `init`
 publishes `system/events/app/<id>` on the central broker and LazyShell shows
 one toast (an Error with *Restart* and *Close*, until dismissed) with the
