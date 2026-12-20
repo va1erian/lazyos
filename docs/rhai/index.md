@@ -34,7 +34,7 @@ what the app's manifest lists, and nothing is root.
 | [API reference](api/index.md) | one page per `sys::` module, listing every function with its arguments, reply and documentation |
 | [Cookbook](cookbook.md) | about seventy worked recipes: settings, notifications, apps and files, logs, system and network information, accounts and elevation, topics, services, discovery, error handling, command-line tools, long-running scripts |
 | [LazyRAD](../lazyrad/index.md) and [its scripting](../lazyrad/scripting.md) | forms and the controls a script drives |
-| [Rhai plan](../rhai-plan.md) | the design and the history of how Rhai came to LazyOS |
+| [Rhai plan](../rhai-plan.md) | the design and the open work (a Rhai shell, services under `init`) |
 
 New to Rhai: read the first half of the language tour, then run the first script
 below, then pick recipes from the cookbook. Looking for one call: start from the

@@ -1,8 +1,7 @@
 # User accounts and app permissions plan
 
-Status: U0 done (#623, PR #645); U1 (#624) and U2 (#625) done (PR #659,
-review fixes #660 and #661; sections 3.1-3.3; U2's system-wide install
-gate is still open); U3 next, then U4 and U5. Builds on [`security-hardening-plan.md`](security-hardening-plan.md)
+Status: U0 (#623), U1 (#624) and U2 (#625) are done (sections 3.1-3.3); U2's
+system-wide install gate is still open. U3 is next, then U4 and U5. Builds on [`security-hardening-plan.md`](security-hardening-plan.md)
 (phases 0-3, #446, #447) and [`security-model.md`](security-model.md); where
 the two overlap, this plan says *what the user gets*, the hardening plan says
 *how the plumbing is closed*.
@@ -34,29 +33,21 @@ Decisions (2026-10-06):
   app updates are admin-only through `elevd`.
 - **Sessions:** one graphical session at a time; fast user switching later.
 
-## 2. Where we start (survey, 2026-10-06)
+## 2. What is still open
 
-- The desktop runs as **uid 0**: `init` autostarts LazyShell with a hardcoded
-  root caller (`user/src/bin/init/autostart.rs`), `target_cred` keeps that uid
-  for the Terminal's `sh` and every app (`user/src/bin/init/launch.rs`), and
-  root skips mode bits (`kernel/src/fs/vfs/meta.rs`). `xuid` is spawned by the
-  kernel with every capability; most services inherit init's root identity.
-- Two accounts are fixed in `build_support/passwd`, with plaintext secrets in
-  a 0644 `/system/etc/passwd`; logind prints them. `accounts.Create` is
-  `ENOSYS`; no password change, groups or logout. Graphical login exists only
-  behind an unshipped `sys/session/mode` key.
-- Services authorize by `uid == 0` (keyd `Provision`, confd `sys/**`, xuid's
-  shell role), so any root app can plant a verifier and log in as anyone.
+U0 to U2 closed the root desktop, the plaintext accounts and the
+`uid == 0` service checks. What remains is U3 to U5's work:
+
 - App labels confine **Messenger only**. A manifest's `files` compiles to no
   rule; Linux `AF_INET` ignores `network`; the Terminal, Installer, Devices and
-  LazyShell are unlabelled, so everything typed in a shell is unconfined.
+  LazyShell are unlabelled (the Terminal runs under a developer-tool label),
+  so everything typed in a shell is unconfined.
 - Consent is all-or-nothing, at install, for every user, and not recorded; the
   only revocation is Remove (impossible for core apps). No first-use prompts.
   The file dialog is an in-process widget that grants nothing.
-- Brick paths for a logged-in non-root user: install a package with
-  `autostart` (init runs it **as uid 0 at every boot**), install a broken
-  higher-versioned core app, exhaust the global 256-task table. Recovery is
-  host-side only (rebuild the image).
+- A user session can still exhaust the global 256-task table; recovery from
+  that is host-side only (rebuild the image).
+- A session still installs into `/apps` with no prompt (section 3, U2).
 
 ## 3. Phases
 
@@ -89,15 +80,14 @@ Absorbs the open parts of #447 and phase 3 of the hardening plan.
   `LAZYOS_AUTOLOGIN=<name>` (a `run_demo.py --autologin` flag and a GUI
   control) logs straight in for development and the screenshot sessions,
   through the same session path as a typed password.
-- LazyShell, the Terminal and every app run as the session's uid with caps 0.
-  `autostart.rs` loses its root caller: autostart runs at login, in the
-  user's session, as the user.
+- LazyShell, the Terminal and every app run as the session's uid with caps 0;
+  autostart runs at login, in the user's session, as the user.
 - `xuid` starts from init's single credential table under its own `_xui`
   account (with #447); services authorize the shell role by label or
   capability, never `uid == 0`. Same for keyd `Provision` and confd `sys/**`.
 - Hashed passwords in a 0600 `/system/etc/shadow`, no plaintext fallback, no
-  printed passwords outside test images (#447). (U1 replaced the shadow file
-  with the account database `/accounts/db`; section 3.1.)
+  printed passwords outside test images (#447). (The verifiers live in
+  the account database `/accounts/db`; section 3.1.)
 - Done when: Terminal `id` prints uid 1000, `rm /system/bin/init` is
   `EACCES`, every existing screenshot session passes under autologin, and the
   kernel suite passes.
@@ -142,7 +132,7 @@ What exists, and the decisions taken on the way:
   below) and writes the database atomically
   (`db.new`, fsync, rename). `/system/etc/passwd` and `/system/etc/group`
   are generated views owned by `_accounts`. **Decision:** there is no
-  `/system/etc/shadow` view any more: `keyd` reads the verifiers from the
+  `/system/etc/shadow` view: `keyd` reads the verifiers from the
   database itself, and a second copy of them had no reader. The image build
   seeds the database once (`build_support/accounts_seed.rs`, a seed an
   update never replaces) from `passwd`, `groups` and `passwords`.
@@ -162,8 +152,7 @@ What exists, and the decisions taken on the way:
   `user`), which every session script and CI job uses. **Decision (review of
   #659):** a setup image never logs anyone in: `user/build.rs` drops any
   autologin, explicit or implied by `LAZYOS_XUI_AUTOSTART`, and the seed
-  ignores `LAZYOS_AUTOLOGIN`, each with a cargo warning (before, an
-  autostart image seeded no account yet logged `user` in). The setup is the
+  ignores `LAZYOS_AUTOLOGIN`, each with a cargo warning. The setup is the
   desktop login screen's, so `run_demo.py --setup` implies `--desktop` and
   the GUI's setup checkbox sets `LAZYOS_DESKTOP=1`.
 - **The brake:** three free failures, then 1 s doubling to 60 s, refused
@@ -285,11 +274,10 @@ and this surface is the compositor's.
 `inputd` has confirmed, with a two-way `SetFocus` (retried for up to 1 s),
 that its surface has the keyboard, so no client window does; otherwise
 `xuid` refuses it (`EAGAIN`, `XUID:PROMPT:REFUSED`) and `elevd` refuses the
-request (audited `nokeys`). The focus used to travel as a one-way note on
-`inputd`'s shared endpoint, which any client can fill: a full queue only
-postponed it, and a failed registration fell back to the kernel stream while
-`inputd` still fed the previous window, so an app could have read the
-password. Now the compositor makes every call after `Attach` on the channel
+request (audited `nokeys`). The focus is not a one-way note on
+`inputd`'s shared endpoint (any client can fill it, and a failed registration
+would leave `inputd` feeding the previous window, so an app could read the
+password): the compositor makes every call after `Attach` on the channel
 it handed `inputd`, which no client holds and which `inputd` serves first
 (`user/src/bin/inputd/shellchan.rs`). Only when `inputd` is not running at
 all does the prompt read the kernel's PS/2 key stream (US layout): then no
@@ -299,20 +287,19 @@ during a prompt (`input_flood`) and raises prompts back to back
 
 ### 3.2 Review fixes (PR #659, services and apps)
 
-- **The database left `/conf` (H1).** `/conf` had become 0711 so
-  `_accounts` could reach `/conf/accounts`, which let any user read confd's
-  0644 store by name. **Decision:** the database lives in its own top-level
+- **The database left `/conf` (H1).** Keeping the database under `/conf`
+  would need `/conf` 0711, which lets any user read confd's store by name.
+  **Decision:** the database lives in its own top-level
   directory, `/accounts` (`fhs::state::ACCOUNTS_DIR`, 0700 `_accounts`), and
-  `/conf` is 0700 root again. The next in-place update moves a database
-  from `/conf/accounts` (`build_support/os_state.rs`) and makes every file
-  in `/conf` 0600; confd creates its files 0600 and repairs its directory
-  and files at every start. Gate: `read_conf_store` in the attack harness.
+  `/conf` is 0700 root. Every file in `/conf` is 0600 (the image build
+  enforces it in `build_support/os_state.rs`); confd creates its files 0600
+  and repairs its directory and files at every start. Gate: `read_conf_store` in the attack harness.
 - **`keyd.Verify` is `accountsd`'s alone (H2)**, like `Provision`,
   `Forget` and the new `Restore`: a direct `Verify` went around the brake.
   Gate: `keyd_verify`.
 - **No session can lock an account out (H5).** See "The brake" above
   (`ratelimit::Attempt`). **Decision:** `Authenticate` stays open (a user's
-  own password change needs it); only the counting changed. Gate:
+  own password change needs it); only the counting is per name and per caller. Gate:
   `admin_lockout` (a session floods `Authenticate("admin")` while admin's
   right password approves an `elevd` request).
 - **Homes belong to their accounts (H6).** Homes are seed directories of
@@ -320,8 +307,7 @@ during a prompt (`input_flood`) and raises prompts back to back
   update. `init.Home` `create` keeps a home its account owns, hands over a
   root-owned one (`chown -hR`), and archives one another uid owns
   (`/home/.archived/<name>-<uid>`) before making it afresh. **Decision:**
-  the migration of pre-U1 volumes (admin moved from uid 0 to 1001) runs at
-  boot: `accountsd` asks `create` for every account at start, which covers
+  `accountsd` asks `create` for every account at start, which covers
   the OS volume and the home volume alike (the build never sees the home
   volume, and `tools/mkdisk` only formats new ones). `run_demo.py --setup`
   (and the GUI's setup) formats the home volume with no home on it.

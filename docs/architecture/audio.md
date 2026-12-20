@@ -16,10 +16,6 @@ audio: it provides buses, BARs, DMA and IRQs, exactly as `docs/driver-plan.md`
 D2 promises. The staged plan for mixing and the client API is
 [`audio-plan.md`](../audio-plan.md).
 
-This is stage D6 of the driver plan, together with the part of D5 it needs (the
-modern virtio transport). The NIC driver, `devd` and the second driver classes
-are still open.
-
 **Key files**
 
 | Path | Role |
@@ -28,7 +24,7 @@ are still open.
 | `libs/virtio-snd/` | virtio-sound wire protocol (`wire.rs`) and the mapping from an audio request to stream parameters (`params.rs`) |
 | `libs/pcm/` | Fixed-point sine generator (`tone.rs`); user programs are soft-float |
 | `idl/audio.midl`, `idl/audio_mixer.midl` | The stream interface and the mixer's control panel, compiled by `midlc` into `libs/generated` and `docs/idl/` |
-| `user/src/bin/sndd.rs`, `sndd/` | The driver: `device.rs` claim + BAR mapping, `card.rs` queues and control/transmit paths, `stream.rs` slots and DMA staging, `session.rs` ownership/ring/commit/volume logic, `service.rs` request dispatch |
+| `user/src/bin/sndd.rs`, `sndd/` | The driver: `device.rs`/`virtio_device.rs` claim + BAR mapping, `card.rs` the card trait with `virtio_card.rs`, `hda_card.rs` and `usb_card.rs` behind it (queues, control and transmit paths), `dma.rs` and `stream.rs` slots and DMA staging, `session.rs` ownership/ring/commit/volume logic, `service.rs` request dispatch |
 | `libs/audiomix/` | The mixer's engine (`mixer.rs`, `stream.rs`: stream table, contract checks, marks), `resample.rs`, `gain.rs`, `grant.rs`, and `service.rs`, the wire layer `audiod` and the host tests share |
 | `user/src/bin/audiod.rs`, `audiod/` | The mixer: `card.rs` paces the card, `server.rs` handles requests and deferred drains and picks the output (`audiomix::outputs`: the cards registered under `os.lazy.audio.card/<id>`, `ListOutputs`/`SelectOutput`), `ring.rs` maps client rings, `demo.rs` runs the evidence clients |
 | `user/src/bin/sndd/usb_card.rs`, `usbd/audio*.rs`, `libs/usbaudio` | USB audio (`LAZYOS_USB_AUDIO=1`): `sndd usb=1`'s card over `os.lazy.usb.audio.v1`, `usbd`'s isochronous stream, the class descriptors and pacing ([`usb-audio-plan.md`](../usb-audio-plan.md)) |
@@ -150,19 +146,19 @@ let played = out.finish()?;    // drain, then close (Drop closes too)
 ## A lesson worth keeping: never free a DMA buffer while the device runs
 
 The kernel treats a driver freeing its own DMA buffer as an explicit stop of the
-device (`dev::dma_buffer_freed`: bus mastering and decode off). The first
-version of `sndd` freed each stream's staging on close and the next control
-request never completed. `sndd` now allocates its DMA (queues and 64 KiB of
+device (`dev::dma_buffer_freed`: bus mastering and decode off). Freeing a
+stream's staging on close would leave the next control request never
+completing, so `sndd` allocates its DMA (queues and 64 KiB of
 staging) once and lends the staging to one stream at a time; regions live until
-the driver exits. Any future driver should do the same or re-enable bus
+the driver exits. Any driver should do the same or re-enable bus
 mastering after a free.
 
 ## Testing
 
 | Layer | What | Run |
 |---|---|---|
-| Host unit | `virtio` (20): capability parsing incl. looping/hostile lists, negotiation, queue setup bounds, split-queue chains, exhaustion, index wraparound over 70k round trips, hostile used entries. `virtio-snd` (15): request layouts, `PCM_INFO` parsing, every rate/format/channel/period policy case. `pcm` (6): sine accuracy against libm, pitch, amplitude, degenerate arguments | `cargo test -p virtio -p virtio-snd -p pcm` |
-| Mixer and client | `audiomix` (44): stream contract, ownership, limits, mixing/saturation/gain/mute/master, mono, resampled pitch, ring wrap, underruns, hostile ring rewrites, the wire layer's errnos and ring adoption, seeded call scripts. `audioclient` (8): `PlaybackStream` against the real engine, exact output, volume, two streams, stalls, seeded write patterns | `cargo test -p audiomix -p audioclient` |
+| Host unit | `virtio`: capability parsing incl. looping/hostile lists, negotiation, queue setup bounds, split-queue chains, exhaustion, index wraparound over 70k round trips, hostile used entries. `virtio-snd`: request layouts, `PCM_INFO` parsing, every rate/format/channel/period policy case. `pcm`: sine accuracy against libm, pitch, amplitude, degenerate arguments | `cargo test -p virtio -p virtio-snd -p pcm` |
+| Mixer and client | `audiomix`: stream contract, ownership, limits, mixing/saturation/gain/mute/master, mono, resampled pitch, ring wrap, underruns, hostile ring rewrites, the wire layer's errnos and ring adoption, seeded call scripts. `audioclient`: `PlaybackStream` against the real engine, exact output, volume, two streams, stalls, seeded write patterns | `cargo test -p audiomix -p audioclient` |
 | Harness unit | The WAV detector and the chord/level detector must fail when they should | `python tools/sound/test_analyze_wav.py`, `python tools/sound/test_mixcheck.py` |
 | End to end | QEMU with `-audiodev wav`: the driver's own tone (440 Hz) and `beep`'s through the mixer (880 Hz) must both be in the recording, in order, and an armed interrupt line must have delivered interrupts (`SND:IRQ:PASS delivered=N`); plus `beep probe=1` (malformed/hostile checks and an intruder task), `beep soak=40` (40 open/play/close cycles) and `mixer probe` (the control panel) | `python tools/sound/run.py` |
 | Mixing | Two clients at once must sound as one chord at unity level, and a stream at `volume=50` at half the amplitude | `python tools/sound/run.py --mix` |

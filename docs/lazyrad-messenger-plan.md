@@ -17,20 +17,14 @@ fn form_load() {
 }
 ```
 
-This plan builds on [`rhai-plan.md`](rhai-plan.md) (R3: the `msg` module) and
-[`lazyrad-plan.md`](lazyrad-plan.md) (P6: LazyOS modules in the LazyRAD runtime).
+This plan builds on [`rhai-plan.md`](rhai-plan.md) (the `msg` module) and
+[`lazyrad-plan.md`](lazyrad-plan.md) (LazyOS modules in the LazyRAD runtime).
 
-## 1. Where things stood (before this plan)
+## 1. Scope
 
-| Piece | State |
-|---|---|
-| `msg` R3a: `msg::connect`, method sugar, `invoke`, describe | on `main` (`libs/rhai-lazy/src/msg`) |
-| `msg` R3b: topics (`subscribe`, `publish`, `on`), `serve`, `run` | **stranded**: PR #456 merged into its stacked base *after* that base was squash-merged, so it never reached `main` |
-| `msg` in LazyRAD form scripts (`lazyrad-os/src/messenger.rs`) | **stranded** the same way (PR #458) |
-| LazyRAD seam: `lazyrad_runtime::extensions::add` | upstream since va1erian/lazyrad#82, in the pinned rev |
-| Events while a form is open | missing: `msg::run()` blocks, and a form must keep painting |
-| Convenient, documented per-interface API | missing: scripts spell interface names and method names as strings |
-| Permissions of a packaged app | missing: the packager declares only `os.lazy.display.v1`, so an installed app's kernel rules refuse every other service |
+Three pieces: the `msg` module in form scripts, a generated `sys::*` API per
+interface, and permissions derived from the scripts for a packaged app. A form
+must keep painting, so events reach scripts from the window's own timer (2.2).
 
 ## 2. Design
 
@@ -132,40 +126,30 @@ declare what its scripts use:
 
 - Methods that transfer channels, buffers or rings.
 - Serving from an *installed* app: the manifest grammar has no permission to
-  register a name, so `msg::serve` works for a run from an unlabelled IDE or the
-  Terminal and is refused under an installed app's rules. Once the IDE is a
+  register a name outside `app.<system_name>.*`, so `msg::serve` of other names
+  works for a run from an unlabelled shell and is refused under an installed
+  app's rules. Because the IDE is a
   package, Play runs the project under `dev:<system_name>` with exactly the
-  derived permissions the installed app would get (issue #529,
-  `docs/lazyrad-package-plan.md` section 3), so Play then refuses what the
-  installed app would refuse, `msg::serve` of a name outside
+  derived permissions the installed app would get
+  ([`lazyrad-package-plan.md`](lazyrad-package-plan.md) section 3), so Play
+  refuses what the installed app would refuse, `msg::serve` of a name outside
   `app.<system_name>.*` included.
 - Completion in the IDE's code editor (LazyRAD has none yet). The generated
   `.rhai` modules and `libs/rhai-lazy/api/README.md` are the reference.
 
-## 3. Phases
-
-| # | Deliverable | Verified by |
-|---|---|---|
-| M0 | Land R3b and the lrplay extension on `main` (rebased onto the current `msg`, transfers included) | `cargo test --manifest-path libs/rhai-lazy/Cargo.toml`; `python tools/rhai/run.py --msg-only` (`RHAI:msg:6`, `RHAI:msg2:4`) |
-| M1 | `midlc --rhai-api`, generated `sys::*` modules, shared compile, `libs/rhai-lazy/api/README.md` | `tools/midlc/test_midlc.py`; host tests calling generated functions against the in-memory fabric; `--check` in CI |
-| M2 | Owned sources and `Fabric::pump`; LazyRAD `add_scoped` and `EventSource`; lrplay wiring | host tests (pump, ownership, release, errors); LazyRAD runtime tests on the offscreen backend |
-| M3 | `permissions::derive`; LazyRAD `Platform::script_permissions` and `PackageRequest::permissions` | host tests; LazyRAD packager tests (manifest content) |
-| M4 | Sample project and guest session: a form reads confd, reacts to a confd change event published by another process, and answers a call from a `rhai` script | `tools/screenshot/examples/lazyrad_msg.json` serial markers and screenshot |
-
-## 4. Risks
+## 3. Risks
 
 | Risk | Mitigation |
 |---|---|
 | Parsing ~25 generated modules slows player start-up under TCG | Compiled once per process and shared; measured on the host in a test, which fails above a budget |
 | Polling many subscriptions each tick costs syscalls | Timer runs only while the form has sources; one poll call per source per tick |
 | A topic handler that fails on every event floods message boxes | The pump reports a source's error once per form and handler, then counts repeats on stderr |
-| Two repos move together (LazyRAD seam + LazyOS) | LazyRAD changes are additive; `lazyrad-os` pins the branch head until the upstream PR merges, then the merge commit |
+| Two repos move together (LazyRAD seam + LazyOS) | LazyRAD changes are additive; `lazyrad-os` pins a LazyRAD commit |
 
-## 5. Implementation status
+## 4. Where it lives
 
-All phases are implemented. The LazyRAD half is va1erian/lazyrad branch
-`lazyos-msg`, merged upstream as va1erian/lazyrad#88; `lazyrad-os/Cargo.toml`
-pins that merge.
+Implemented. The LazyRAD half is merged upstream (va1erian/lazyrad#88);
+`lazyrad-os/Cargo.toml` pins it.
 
 | # | Where | Verified |
 |---|---|---|
@@ -175,13 +159,10 @@ pins that merge.
 | M3 | `src/msg/permissions.rs`, `LazyOsPlatform::script_permissions`; LazyRAD `HostPermissions`, `Platform::script_permissions` | `src/tests/msg_permissions_tests.rs`; LazyRAD packager tests; `lazyrad-os/tests/lzp_conformance.rs` (`derived_messenger_permissions_pass_the_lazyos_reader`) |
 | M4 | `lazyrad-os/samples/messenger`, `tools/screenshot/examples/lazyrad_msg.json`, `tools/rhai/run.py --lazyrad` | `python tools/rhai/run.py --lazyrad` passes under WHPX: `LRPLAY:MSG:PASS`, `LRPLAY:UP:PASS`, `LRPLAY:MSGEVENT:PASS`, `TERM:OUT:RHAI:lrpoke:poked:hihi`; the window shows the confd info, the change event and the served call |
 
-Findings while building it:
+Notes:
 
-- `lazyrad-os` did not build on `main` before this work: #522 moved LazyOS to
-  xui `4c2a4fb` while the pinned LazyRAD still used `7e31d5d`, so two
-  `xui-core` crates met in one graph. The LazyRAD branch moves to `4c2a4fb`.
 - The kernel's poll deadline (`EXPIRED_DEADLINE`, `kernel/src/ipc/channels.rs`)
   is what makes a non-blocking topic pull possible: `NextEvent` is answered if
   `messengerd` can do so in its current turn, else `ETIMEDOUT` at once.
-- `lrplay.elf` grows by about 0.5 MiB (5.3 to 5.8 MiB): the schema table, the
-  `msg` module and the generated module sources.
+- The `msg` module, the schema table and the generated module sources add about
+  0.5 MiB to `lrplay.elf`.

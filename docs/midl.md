@@ -6,10 +6,9 @@ grammar, the versioning rules and the code generator are described in
 [`tools/midlc/README.md`](../tools/midlc/README.md). This page adds the
 **topic** declaration introduced for issue #307.
 
-A topic used to live only in prose: its name pattern, payload type, QoS default,
-retained flag and the `publish:`/`subscribe:` permissions were restated by hand
-at every call site, and some payloads were hand-encoded. A `topic` declaration
-puts all of that in the interface that owns the topic.
+A `topic` declaration puts a topic's name pattern, payload type, QoS default,
+retained flag and `publish:`/`subscribe:` permissions in the interface that
+owns the topic, so no call site restates them.
 
 ## Grammar
 
@@ -376,8 +375,8 @@ is checked at bind time (`docs/messenger.md` section 11).
 
 ## Services, errors, scopes and deadlines
 
-Four declarations state protocol facts that used to live in prose or in
-constants copied between crates (`docs/client-api-plan.md` 3.1). Each is
+Four declarations state protocol facts once, in the `.midl` file
+(`docs/client-api-plan.md` 3.1). Each is
 generated, so a client or a server never spells one.
 
 ### `service`

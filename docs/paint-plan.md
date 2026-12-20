@@ -1,42 +1,28 @@
-# Plan: Paint becomes an image editor (a light Paint.NET)
+# Plan: Paint as an image editor (a light Paint.NET)
 
+Status: **v1 (phases P0-P6) is built and verified in QEMU** (section 5).
 Paint (`os.lazy.paint`, crate `xui-app/crates/paint`, binary
-`xui-app/src/bin/paint.rs`) is today an MS-Paint doodler: one white RGBA
-bitmap up to 1024x1024, eight tools, 16 swatches, whole-bitmap undo snapshots
-capped at 8 MiB, PNG only, no keyboard, no menu. This plan turns it into a
-general-purpose image editor modelled on Paint.NET, minus its heaviest parts.
+`xui-app/src/bin/paint.rs`) is a general-purpose image editor modelled on
+Paint.NET, minus its heaviest parts: a menu bar and shortcuts, selection tools
+with cut/copy/paste, layers with opacity and real alpha, drawing tools
+including Text, image operations and adjustments, and a layered file format.
+**v2** (section 6) is the hard part and is not started: effects with live
+preview, free transform, blend modes, tiled large-image storage and the rest.
 
-**v1** (this plan's phases P0-P6) is what is easy or medium: a menu bar and
-shortcuts, the usual selection tools with cut/copy/paste, layers with opacity
-and real alpha, a proper set of drawing tools including Text, simple image
-operations and adjustments, and a layered file format. **v2** (section 6) is
-the hard part: effects with live preview, free transform, blend modes,
-tiled large-image storage, cross-app image clipboard and the rest.
+## 1. Toolkit notes
 
-## 1. Where we start
+Paint's own state is described in sections 3-5. What it needs from xui:
 
-| Area | Today | Notes |
-|---|---|---|
-| Model | `Model { bitmap, history, tool, size, primary, secondary, preview, drag }` | `model/` is pure and host-tested; keep that split |
-| Pixels | one straight RGBA8 `Bitmap`, sides clamped to `1..=1024` | eraser paints secondary/white, alpha is never edited |
-| Raster | Bresenham lines, rect/ellipse outlines, round brush stamps, scanline flood fill | aliased only |
-| History | a full `Bitmap` clone per action, 8 MiB cap | 4 MiB per snapshot at 1024x1024: two undo steps |
-| View | custom `Control` nodes: canvas (1:1, scroll offset), tool strip, palette, status | mouse-only (GAPS G6), no zoom (G5) |
-| Files | PNG through `Storage` + xui `FileDialog`; JPEG decodes (`Image::decode`) | MIME `image/png` only |
-| Tests | `tests/{model,view,snapshots,files,resize,pick,no_io,selftest,deps}.rs`, session `tools/screenshot/examples/xui_paint.json` | markers `PAINT:UP/OPEN/SAVE:PASS` |
+* **Menus and shortcuts**: `xui_core::arrange::menu_bar` and `ui.on_key`
+  (Writer's `shortcut`, `crates/writer/src/app.rs`, is the pattern).
+* **Widgets**: `widget::colorpanel`, `Slider`, `NumberField`, `ComboBox`,
+  `CheckBox`, `Tabs`, `ListView`, `Dialog`; custom `Control` nodes for the
+  canvas, tool strip and palette (`crates/paint/GAPS.md`).
+* **Cursors**: `Cursor::{Default, Hand, Text, Size*, Busy}`; no crosshair yet
+  (GAPS G4), so the canvas paints its brush ring.
 
-What xui gives us now that `GAPS.md` predates:
-
-* **Menus**: `xui_core::arrange::menu_bar` with `submenu`/`item`/`MenuId`, as
-  the Editor uses (`xui-app/src/bin/editor/ui.rs`).
-* **Shortcuts**: `ui.on_key(|key, modifiers| ...)`, a window-level key hook
-  (Writer's `shortcut`, `crates/writer/src/app.rs`). G6 is closed.
-* **Colour picking**: `widget::colorpanel` (hue/field/text entry), `Slider`,
-  `NumberField`, `ComboBox`, `CheckBox`, `Tabs`, `ListView`, `Dialog`.
-* **Cursors**: `Cursor::{Default, Hand, Text, Size*, Busy}`; no crosshair yet.
-
-Still open: `draw_image` always filters bilinearly (G5) and dirty rects are
-ignored by the software backends. Both are handled in-app (P0).
+`draw_image` always filters bilinearly (G5) and dirty rects are ignored by
+the software backends; both are handled in-app (P0).
 
 ## 2. Principles
 
@@ -193,7 +179,7 @@ F bucket, G gradient, K picker, T text, O shapes/line, `[`/`]` brush size.
 
 * **`Selection`**: a bounding rectangle plus an optional 8-bit `Mask`
   (`None` = the rectangle exactly, the common case, kept cheap). v1 masks are
-  hard-edged (0/255); the 8-bit type leaves room for v2 feathering.
+  hard-edged (0/255); the 8-bit type leaves room for feathering (v2).
 * **Tools**: Rectangle Select, Ellipse Select, Lasso (polygon from the drag,
   filled even-odd by tiny-skia), Magic Wand (flood fill with a tolerance on
   the active layer or the image, contiguous or global; reuses `fill.rs`).
@@ -213,9 +199,9 @@ F bucket, G gradient, K picker, T text, O shapes/line, `[`/`]` brush size.
   slot; Paste creates a floating selection at the top-left of the view
   (Paint.NET's "expand canvas?" prompt when it is larger), Paste into New
   Layer / New Image as in the menu.
-* **Clipboard, cross-app**: `clipboardd` offers bytes inline up to 8 KiB
-  until it carries `Buffer` objects, so v1 also offers `image/png` there only
-  when it fits, and always the in-app slot. A real image clipboard is v2.
+* **Clipboard, cross-app**: Cut/Copy also offer the selection as `image/png`
+  through `clipboardd` (`SystemClipboard`, up to the client's 16 MiB cap), and
+  Paste reads the newest offer; without the service the in-app slot is used.
 
 ### P3 - Layers and alpha (M)
 
@@ -268,8 +254,8 @@ fonts compiled into the xui apps), so host tests use the
 repository's TTFs and see the same glyphs as the guest. Editable text
 *layers* (re-open text after commit) are v2.
 
-A crosshair and a move cursor are added to `libs/cursorgfx` and xui's
-`Cursor` (closing GAPS G4); until then the canvas paints its brush ring.
+A crosshair and a move cursor in `libs/cursorgfx` and xui's `Cursor` would
+close GAPS G4; until then the canvas paints its brush ring.
 
 ### P5 - Image operations and adjustments (M)
 
@@ -310,15 +296,7 @@ A crosshair and a move cursor are added to `libs/cursorgfx` and xui's
   `PAINT:OPEN:PASS:<path>:<w>x<h>:<layers>`, `PAINT:SAVE:PASS:<path>:<format>`,
   `PAINT:LAYERS:<n>`, `PAINT:SELECTION:<x>,<y>,<w>,<h>`. Each run under
   `LAZYOS_UI_PROBE=1` so steps click widgets by name.
-* Docs: this plan's status table, `crates/paint/README.md` (tools, keys,
-  formats), `GAPS.md` entries closed (G4, G6) or updated (G5).
-
-**Status of P5/P6.** Done. The model and the UI are host-tested (the Image and
-Adjustments dialogs in `view/dialogs/`, the formats, Save As by extension, the
-"Flatten image?" question, the unsaved-changes guard and the title, the
-`PAINT:OPEN`/`PAINT:SAVE` markers, the package MIME rows), and the QEMU pass
-below ran on a desktop image built with `LAZYOS_UI_PROBE=1
-LAZYOS_LABEL_TRACE=1` (WHPX).
+* Docs: `crates/paint/README.md` (tools, keys, formats) and `GAPS.md`.
 
 ### Status of v1
 
@@ -354,29 +332,18 @@ LAZYOS_LABEL_TRACE=1` (WHPX).
   `/system/share/fonts/liberation`) are filesystem reads that need no
   Messenger permission.
 
-**What the pass found.**
+**Notes from the pass.**
 
-* The UI probe printed the control rectangles eight times in the first four
-  seconds, so a control that appears later (the colour editor's OK, Layer
-  Properties, the Resize dialog) was never named and `click_at` failed. The
-  binary now keeps the probe ticking and prints only the rectangles that
-  changed.
-* `offset` and `button` placement in a session step: `offset` belongs inside
-  the `click_at`/`move_to` target, `button` beside it. `xui_paint.json` had put
-  `offset` outside, where it is ignored, so its first stroke started at the
-  canvas centre. Fixed.
 * Layer probe names count from the bottom: `layer:0` is the Background.
 * A selection clips the Text tool like every tool, so the session deselects
-  (Ctrl+D) before typing. Not a bug; recorded because it looks like one.
+  (Ctrl+D) before typing.
 * The "Save changes?" and "Flatten image?" cards have no probe names, so the
-  session clicks their buttons by pixel. A follow-up could name them.
-* JPEG and BMP: Paint and the Picture Viewer both named `open`, and `mimed`'s
-  last registration wins, so the result depended on install order. Paint now
-  keeps only `edit` for those two types; `mimed` seeds the Picture Viewer for
-  `open` (and `view`) with Paint as the fallback, used when an image does not
-  ship the viewer (`LAZYOS_PICTURES=1`); the boot self-test prints
-  `MIME:PICTURES:PASS`. PNG is unchanged (both claim `open`; the seed names
-  Paint). Not run end to end with the viewer installed.
+  session clicks their buttons by pixel.
+* JPEG and BMP: Paint keeps only the `edit` verb for those two types and
+  `mimed` seeds the Picture Viewer for `open` and `view`, with Paint as the
+  fallback when an image does not ship the viewer (`LAZYOS_PICTURES=1`); the
+  boot self-test prints `MIME:PICTURES:PASS`. PNG: both claim `open`, the seed
+  names Paint.
 
 ### v1 order and exit criteria
 
@@ -396,7 +363,7 @@ its layers.
 | **Free transform**: scale/rotate/skew selected pixels with handles, arbitrary-angle rotate, bicubic resampling | a transform overlay with handles, resampling quality, the floating selection becoming a transformed one |
 | **Blend modes** (Multiply, Screen, Overlay, Additive, Difference, ...) | per-pixel formulas are easy, but every cache, thumbnail, merge and the ORA `composite-op` must agree |
 | **Tiled layer storage** | copy-on-write tiles (e.g. 256x256) so history, undo and huge images cost what changed; history spilled to `/tmp` or disk; needed past roughly 8k x 8k |
-| **Cross-app image clipboard and drag and drop** | `clipboardd` carrying `Buffer` objects (MIDL change, size and lifetime policy), `image/png` offers to and from other apps, `DragStart`/`Drop` with images |
+| **Image drag and drop** | `DragStart`/`Drop` with images between apps (the `image/png` clipboard exists) |
 | **Feathered and antialiased selections**, select by colour globally on the image, Quick Mask | the 8-bit mask becomes soft everywhere: blend, ants (contour tracing of a soft mask), move, crop |
 | **Editable shapes and text** (re-open a committed shape or text) | an object layer kind beside pixel layers, its own file representation |
 | **Bezier curve tool** | handle editing UI on the canvas |
@@ -404,7 +371,7 @@ its layers.
 | **Pen pressure** | xui has no pen/pressure events (GAPS G11) |
 | **More formats**: JPEG save with quality, GIF, WebP, TIFF, ICO; PSD/PDN import | encoders and parsers, each fuzzed |
 | **Scripting**: Rhai effects and macros over the `model/ops` API | an API surface to keep stable, sandboxing of the script |
-| **Printing** through `printd` | small, reuses Writer's path; listed here only to keep v1 tight |
+| **Printing** through `printd` | small, reuses Writer's path |
 | **Screen capture** ("Acquire from screen" through `xuid`) | a new display permission and its policy |
 
 ## 7. Risks

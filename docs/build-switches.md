@@ -105,6 +105,7 @@ or an option must be in the suite file's `test_only` list
 | `LAZYOS_DBGD_KEY` | 32 to 128 hex characters; unset generates a key into `target/dbgd.key`. | - |
 | `LAZYOS_DBGD_PORT` | TCP port, 1..65535. | - |
 | `LAZYOS_DBGD_PEER` | The one peer address (`a.b.c.d`) allowed to connect. | - |
+| `LAZYOS_DBGD_MMIO` | `1`: `dbgd` may read allowlisted device registers (`diag.dbg.mmio=1`; a read can wedge hardware, so a switch of its own). `LAZYOS_DBGD_MMIO_CLAIMED=1` also allows a device a driver holds; `LAZYOS_DBGD_MMIO_ALLOW=VVVV:DDDD:BAR:START-END[,...]` adds hex ranges. Both need `LAZYOS_DBGD_MMIO=1`. | `--dbgd-mmio`, `--dbgd-mmio-claimed`, `--dbgd-mmio-allow` |
 | `LAZYOS_DBGD_CONTROL` | `1`: `dbgd`'s control tier (`diag.dbg.control=1`): restart and hot-reload services remotely (docs/dbgd-plan.md, v2). | `--dbgd-control` (implies `--dbgd`) |
 
 ## Accounts and login
@@ -113,6 +114,7 @@ or an option must be in the suite file's `test_only` list
 | --- | --- | --- |
 | `LAZYOS_AUTOLOGIN` | Account to log in straight away; `none` always shows the login screen. | `--autologin NAME` |
 | `LAZYOS_SETUP` | First-boot setup: no account, the login screen creates the owner. | `--setup` |
+| `LAZYOS_OWNER_STRICT` | `1` (CI): a file-ownership collision in the OS volume build fails instead of warning. | - |
 | `LAZYOS_OMIT_PASSWD` | Build with no account database (no login can succeed). Test only. | - |
 
 ## Disk image and filesystem
@@ -152,6 +154,10 @@ or an option must be in the suite file's `test_only` list
 | `LAZYOS_DEV_FUZZ_SEED` | Seed for the dev-suite fuzz test. | - |
 | `LAZYOS_BUSYBOX_TEST` | Boot BusyBox with `sh -c "echo ABI:busybox:PASS"` instead of an interactive shell (the ABI bench). | - |
 | `LAZYOS_PERF` | Latency hooks and `PERF:` lines (`tools/perf/run.py`). | - |
+| `LAZYOS_TRACE` | `0` compiles the trace macros out. `LAZYOS_LABEL_TRACE=1`, `LAZYOS_USB_TRACE=1` and `LAZYOS_UI_PROBE=1` imply `1` and add their channel to the mask ([agents/tracing.md](agents/tracing.md)). | - |
+| `LAZYOS_TRACE_MASK` | Channel mask written to `lazyos.cfg` as `trace.mask=` (`init,pkgd,-shell`); a misspelt channel fails the build. | - |
+| `LAZYOS_USB_AUDIO` | Set by `run_demo.py` for `--usb-audio` (USB audio card on the QEMU command line). | `--usb-audio` |
+| `LAZYOS_DYNLINK` | `1`: embed the dynamic-linking check built by `tools/abi/dynlink.py`. | - |
 | `LAZYOS_LABEL_TRACE` | One `LABEL:DENY` serial line per refused label-policy call. | - |
 | `LAZYOS_FORCE_PANIC` | Panic after boot to prove the on-screen panic report. | - |
 | `LAZYOS_TIMER` | `lapic` forces the local APIC timer where the PIT ticks. | `--timer` |

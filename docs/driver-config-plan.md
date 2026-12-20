@@ -1,9 +1,11 @@
 # Driver and device configuration through `confd`
 
-Status: **proposal**, written with stage D3 (issue #240). Scope: what device and
-driver configuration belongs in the `confd` registry, how it is named and read,
-how it stays safe, and what each driver ticket picks up. It changes no code in
-`confd`.
+Status: the `net/<drv>/*` keys are built (`user/src/bin/netdrv/config.rs`, clamped
+by `libs/virtio-net/src/settings.rs`; `<drv>` is `virtio-net`, `e1000` or
+`rtl8168`); the `policy/*` and `pci/*` keys (`devd`) and the `audio/<drv>/*`
+keys (`sndd`) are not read by anything yet. Scope: what device and driver
+configuration belongs in the `confd` registry, how it is named and read, and
+how it stays safe. It changes no code in `confd`.
 
 Related: [driver-plan.md](driver-plan.md), [confd-plan.md](confd-plan.md),
 [security-model.md](security-model.md), [architecture/devices.md](architecture/devices.md).
@@ -23,7 +25,7 @@ the split.
 | Who may claim what (ACL rules, `CAP_DEV_CLAIM`, quotas) | Kernel ACL/credentials, loaded by `messengerd`/`init` | The authority. `confd` holds preferences only |
 | Runtime **state** (link up, negotiated rate, claimed-by, health, generation) | Messenger topics (`system/devices/<id>`, `system/health/<driver>`) and the driver's class `Info()` call | Changes constantly, is written by unprivileged services (section 3) |
 | Secrets (keys, Wi-Fi passphrases; see [wifi-plan.md](wifi-plan.md) §5.1) | `keyd` | `sys/**` is world-readable |
-| Per-user audio preferences (default volume, preferred output) | `confd` `user/<uid>/audio/...`, read by a future `audiod`, not by the driver | Owned by the user; a driver serves the whole machine |
+| Per-user audio preferences (default volume, preferred output) | `confd` `user/<uid>/audio/...`, read by the mixer's clients (the `volume` applet keeps `user/<uid>/audio/output`), not by the driver | Owned by the user; a driver serves the whole machine |
 
 **What the kernel can never read.** `confd` is a userspace process behind
 Messenger; the kernel has no client, it starts before `confd`, and reaching up
@@ -42,9 +44,7 @@ mistyped or out of range. It then subscribes to
 `system/confd/changed/sys/dev/<its subtree>/#`. `confd` announces `sys/`
 changes there (and a user's own `user/<uid>/` changes on that uid's private
 `user/<uid>/confd/changed/...`), best-effort, with the payload `(path, deleted)` and never the value, so
-the handler re-`Get`s the named key. (`confd-plan.md` writes the topic
-as `confd/changed/<path>`; the implementation, `user/src/messenger/confd.rs`, uses
-the `system/` prefix.) Driver configuration therefore lives under `sys/`, not
+the handler re-`Get`s the named key. Driver configuration therefore lives under `sys/`, not
 `user/`, so that changes are announced.
 
 ## 2. Namespace
@@ -73,7 +73,7 @@ are `sys/dev/...`; values use the `confd` types (`bool`, `i64`, `u64`,
 | `audio/<drv>/period_bytes`, `periods` | u64 | 4096, 4 | period power of two 256..65536; count 2..16 | restart | admin | driver |
 | `audio/<drv>/volume_pct` | u64 | 100 | clamp 0..100 | live | admin | driver |
 
-**Networking (N0) narrows two ranges**, because the code behind them has fixed
+**The net keys narrow two ranges**, because the code behind them has fixed
 sizes: `rx_ring_entries`/`tx_ring_entries` clamp to 16..=256 (the virtio queue
 cap, also the default) and `net/<drv>/mtu` to 576..=1500 (a frame slot is 2048
 bytes). The clamping is `libs/virtio-net/src/settings.rs`; see
@@ -89,16 +89,16 @@ driver's program stem (`virtio-net`, `virtio-snd`, `e1000`).
 
 ## 3. The permission problem
 
-v1 lets only uid 0 write `sys/**`, and drivers run as unprivileged uids
-(`_net`, `_snd`). For *configuration* this is not a problem: every service can
-read `sys/**`, and the administrator writing it is root. The problem is
+Only a system service or `elevd` may write `sys/**`, and drivers run as
+unprivileged uids (`_net`, `_snd`). For *configuration* this is not a problem:
+every service can read `sys/**`, and an administrator writes it through `elevd`. The problem is
 **runtime state**: `devd` should publish "device 3 claimed by `_net`, link up",
 and an unprivileged `devd` cannot write `sys/dev/state/**`. Options:
 
 | Option | Result | Verdict |
 |---|---|---|
-| A. `devd` runs as uid 0 with no other capabilities | Works with today's `confd` | Rejected. uid 0 is ambient authority: `devd` could rewrite `sys/dev/policy/**` and every other `sys/` key, and root bypasses VFS checks. A device-matching service must not be the most privileged process on the system |
-| B. `confd` grows a static per-subtree write grant, keyed by a dedicated uid (`_devd`) | Precise, default deny | Sound but needs a `confd` change and a real `_devd` account; every service still runs as root today, so it protects nothing yet. Keying it on `CAP_DEV_CLAIM` is worse: every driver holds that capability, so any driver could forge any device's state, and the capability's meaning ("may claim") would be stretched |
+| A. `devd` holds `CAP_SETUID` (a system service) | Works with today's `confd` | Rejected. That is ambient authority: `devd` could rewrite `sys/dev/policy/**` and every other `sys/` key. A device-matching service must not be the most privileged process on the system |
+| B. `confd` grows a static per-subtree write grant, keyed by a dedicated uid (`_devd`) | Precise, default deny | Sound but needs a `confd` change and a `_devd` account. Keying it on `CAP_DEV_CLAIM` is worse: every driver holds that capability, so any driver could forge any device's state, and the capability's meaning ("may claim") would be stretched |
 | C. Publish state on Messenger topics only | No `confd` change, no new writer; kernel topic policy and audit already apply; retained topics serve late subscribers | **Recommended** |
 | D. Keep state out of `confd` entirely | Same as C for state, plus the driver's own `Info()` | Part of the recommendation |
 
@@ -133,7 +133,7 @@ the resolve from its main loop, applying keys when `confd` appears.
 | `confd` not up yet | Defaults; retry resolve; no device is ever blocked |
 | `confd` restarts | Re-resolve, re-`Get` known keys (change topics are best-effort and stateless) |
 | Store corrupt | `confd` starts empty and keeps `store.corrupt` (registry plan 5); every key reads as absent, so defaults apply, including `enabled = true` |
-| Store not persistent | The shipped image's `confd` falls back to `/tmp/confd` (ramfs) and reports degraded; config written at runtime is lost at reboot until `/system` is writable, so defaults must be good values and the image should seed any non-default |
+| Store not persistent | `confd` falls back to `/transient/conf` (ramfs) and reports degraded; config written at runtime is lost at reboot, so defaults must be good values |
 | Key absent, wrong type, out of range | Documented default (or clamp, section 2); log once per key; never panic |
 | Hostile value (huge string, non-numeric MAC, ring size `2^60`) | Validated and clamped **by the driver** before use: parse, check the table's rule, clamp; nothing is allocated from an unclamped value |
 | Change while running | **live** keys apply on the change topic. A **restart** key applies only when its *effective* (clamped) value differs: the driver logs it, drains, exits 0 and `init`'s restart policy respawns it. A value that clamps to the current setting never triggers an exit, so garbage cannot start a crash loop |
@@ -149,34 +149,23 @@ a MAC override renames a link. Losing or corrupting `confd` never widens access
 compromised administrator key cannot make `devd` spawn an arbitrary program as
 `_net`.
 
-## 5. Checklist per ticket
+## 5. What each driver picks up
 
-- **#239 (device core, done):** nothing to change. Stable ids in `DeviceInfo`
-  (vendor, device, class, bus address) are what `devd` turns into
-  `pci/<vvvv>-<dddd>` and `pci/<bb>-<dd>-<f>` keys.
-- **#240 (this ticket):** no `confd` code and no kernel read of `confd`. Hooks
-  added so drivers and `devd` need nothing from `confd` to start:
-  `list` rows carry `owned` and `generation` (the kernel cannot publish topics,
-  so `devd` derives claim state and respawn events from them), the Interrupt Line
-  and an `IRQ_ROUTABLE` flag (`irq_mode=auto` needs no kernel round trip), and BAR
-  sizes and kinds but never physical bases; `irq_enable` returns `ENOSYS` for an
-  unroutable line, which is the polling signal; every claim, release, denial and
-  ack timeout is audited with the device id as `txn_id` (`dev::report`); the
-  boot log prints one `dev: irq route` line per PCI function; `user/src/dev.rs`
-  decodes `list` rows.
-- **#241 (DMA, virtio, virtio-net):** add a small shared config helper
-  (`user/src/devcfg.rs`, over `user::messenger::confd`) with typed getters that
-  take `(path, default, min, max)` or an allowed set and return the clamped
-  value, plus the MAC validator; unit-test it on the host with garbage input.
-  The `virtio-net` driver reads the `net/virtio-net/*` keys of section 2 and
-  ignores anything else. Add `devd` with its static binding table and a
-  `sys/dev/policy/**` filter; add the `_net` manifest row with
-  `deps: ["messengerd", "devd"]` and a per-row identity (`init` already keeps a
-  `spawnv` (`SpawnCred::As`) credential per launched service; the manifest needs the field).
-  Publish `system/devices/<id>` from `devd`.
-- **#242 (virtio-snd and hardening):** read the `audio/<drv>/*` keys through the
-  same helper; live-apply `volume_pct`, restart on period or format change with
-  the clamped-value rule of section 4; fuzz the config parsers and the `dev_*`
-  syscall together; revisit a `devd` state mirror once registry v2 per-path ACLs
-  exist; keep the e1000 and HDA drivers on the same key shapes to prove the
-  namespace is not virtio-shaped.
+- **Device core:** stable ids in `DeviceInfo` (vendor, device, class, bus
+  address) are what `devd` turns into `pci/<vvvv>-<dddd>` and
+  `pci/<bb>-<dd>-<f>` keys. `list` rows carry `owned` and `generation` (the
+  kernel cannot publish topics, so `devd` derives claim state and respawn
+  events from them), the Interrupt Line and an `IRQ_ROUTABLE` flag
+  (`irq_mode=auto` needs no kernel round trip), and BAR sizes and kinds but
+  never physical bases; `irq_enable` returns `ENOSYS` for an unroutable line,
+  which is the polling signal; every claim, release, denial and ack timeout
+  is audited with the device id as `txn_id` (`dev::report`).
+- **Network drivers (built):** the typed, clamped getters over
+  `user::messenger::confd` (`netdrv/config.rs`, `virtio_net::settings`) read
+  the `net/<drv>/*` keys of section 2 and ignore anything else; `confd` is a
+  soft dependency (section 4).
+- **`devd` (open):** the `sys/dev/policy/**` filter and the `pci/*/driver`
+  override among its static candidates; publish `system/devices/<id>`.
+- **Sound (open):** `audio/<drv>/*` through the same getters, `volume_pct`
+  live, a restart on a period or format change with the clamped-value rule of
+  section 4; fuzz the config parsers.

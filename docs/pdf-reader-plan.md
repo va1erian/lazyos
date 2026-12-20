@@ -84,10 +84,8 @@ shading patterns. Writing one is not the goal; picking one is.
 **Decision: hayro**, confirmed by the P0 spike (below). It keeps the
 viewer pure Rust (ships in every desktop image, like the Archiver, without
 zig), shares font crates we already link, and keeps hostile-input parsing in
-memory-safe code. **Fallback: MuPDF** built with zig like the Docs app, behind
-a `LAZYOS_PDF_MUPDF=1` switch, only if P0 finds hayro unusable for common
-documents. The library crate (below) hides the renderer behind its own API so
-the switch would not touch the app.
+memory-safe code. The library crate (below) hides the renderer behind its own
+API.
 
 The project is GPL-3.0-or-later, so both licences are compatible, but the
 AGPL's network clause would apply to the MuPDF build; another reason to prefer
@@ -164,7 +162,7 @@ A PDF is untrusted input, and PDF is a rich format for attacks.
   and outline, with a corpus of real and mutated files; `FUZZ_CASES=… cargo
   test -p lazypdf --release seeded` runs it, CI runs a short soak.
 
-## P0 findings (2026-10-06)
+## P0 findings
 
 hayro 0.8.0 was measured against MuPDF 1.29 (PyMuPDF) on a corpus of real
 and generated files: the LazyOS sample (all six pages) and its AES-256 and
@@ -212,41 +210,13 @@ password shows as it is typed).
 
 AGENTS.md asks for Rhai first for small apps. A PDF viewer is the "heavy data
 or threads" case: a tile renderer on worker threads, a custom painter and a
-large parser. It starts from `python tools/xui/new_app.py pdf --name "PDF
-Viewer" --description "Read, search and print PDF documents"`.
+large parser.
 
 ## Phases
 
-**P0. Spike: does hayro do the job?** A host-only throwaway
-(`xui-app/crates/pdf/examples/render.rs`) renders a corpus to PNG and times it:
-the LazyOS sample, the PDF 2.0 and ISO 32000 examples, a scanned document
-(JBIG2/CCITT), a JPX-heavy file, a large technical manual, arXiv papers (Type 1
-and CFF fonts, many pages), a form with appearance streams, a slide deck with
-transparency and shading, a file with non-embedded standard 14 fonts, an
-encrypted file. Compare against `mutool draw`/`pdftoppm` output (a pixel diff
-score). Check: the text-extraction surface (glyph positions and Unicode), the
-standard-14 fallback fonts (bundled substitutes, or map them to Droid
-Sans/Serif and JetBrains Mono), cancellation hooks, `unsafe` use, the
-dependency tree's licences, and that it builds for `x86_64-unknown-linux-musl`
-with `tools/xui/build.py`'s settings. **Exit:** a short report in
-`docs/pdf-reader-plan.md` with the decision (hayro, or the MuPDF fallback) and
-the per-page timings on the guest.
-
-**P1. `lazypdf` library.** Open, page count and boxes, `render` to an RGBA tile,
-metadata, encryption with password, budgets and cancellation, the fuzz entry
-point. Host tests render the sample and compare to checked-in golden PNGs with
-a tolerance; seeded fuzz.
-
-**P2. Viewer MVP.** `new_app.py` scaffolding (a core package in every desktop image,
-`run_demo.py`/GUI wiring through `tools/xui/core_packages.py` and
-`tools/lazygui/catalog.py`, icons), `mimed` mapping, open from argv and
-`Ctrl+O`, continuous scroll, zoom and fit modes, page box, tile cache, worker
-pool, progressive display, error page for files that do not open. Evidence:
-`PDF:UP:PASS`, `PDF:OPEN:PASS:<path>:<pages>`, `PDF:PAGE:DRAWN:<n>`,
-`PDF:OPEN:FAIL:<path>:<reason>`. Session
-`tools/screenshot/examples/xui_pdf.json` (`LAZYOS_XUI_AUTOSTART=pdf`): open the
-sample, scroll, zoom, check pixels with `pngstats.py`. Permissions from a
-traced run of `core_apps.json`.
+P0 (the hayro spike), P1 (`lazypdf`) and P2 (the viewer MVP: continuous scroll,
+zoom and fit modes, tile cache, worker pool, progressive display, error page,
+`PDF:*` evidence, the core package) are built; see "What P1-P2 built" above.
 
 **P3. Navigation.** Outline sidebar, thumbnails (rendered at low priority),
 internal links, external links through `mimed` with confirmation, Back/Forward,
@@ -283,18 +253,14 @@ python tools/screenshot/pngstats.py shots/pdf/*.png --min-nonblack 0.01 --min-co
 ```
 
 Neither crate links LazyOS code, so both test suites run on any host
-(Windows included). `make_sample.py` needs PyMuPDF and Pillow. P5 adds
-`tools/print/run.py --app pdf`.
+(Windows included). `make_sample.py` needs PyMuPDF and Pillow.
 
 ## Risks and open questions
 
-* **Fidelity and speed of hayro** on the guest under TCG and WHPX/KVM: P0
-  answers it. Interpretation is single-threaded per page; the pool parallelises
-  across tiles and pages, not within one.
-* **Text extraction** may need work in or around hayro (a device that records
-  glyphs). If it is missing upstream, contribute it rather than fork.
-* **Standard 14 fonts.** Closed by P0: hayro's `embed-fonts` substitutes are
-  metric-compatible.
+* **Speed.** Interpretation is single-threaded per page; the pool
+  parallelises across tiles and pages, not within one.
+* **Text extraction** is the start of P4 (`lazypdf`'s `text.rs`, a device
+  that records glyphs); gaps upstream are contributed, not forked.
 * **The password shows as it is typed** until xui's prompt dialog gains a
   masked mode.
 * **CJK and right-to-left text** in PDFs is drawn from embedded glyphs, so it

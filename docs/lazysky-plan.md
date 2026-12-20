@@ -4,8 +4,7 @@
 verified: host tests, the paint bench, and the QEMU harness
 (`python tools/lazysky/run.py`, passing on WHPX with and without
 `LAZYOS_LABEL_TRACE=1`). Not done: P9 (stay signed in with `keyd`, optional)
-and the Windows packaging step (optional); `tools/xui/build.py` has no
-`--no-lazysky` (the crates are small and build with the other apps).
+and the Windows packaging step (optional).
 
 LazySky (`os.lazy.lazysky`, binary `xui-lazysky.elf`) is a desktop Bluesky
 client on xui, ported from **redsky**
@@ -328,9 +327,8 @@ through R3.
 | `save` (on demand) | Its own `ureq::Agent` | Save Image / bulk download; `*.part` then rename |
 | `layout` (UI crate, 1) | The `TextShaper` | `Post` + width → `Prepared` |
 
-**Socket rule.** On LazyOS each thread has its own descriptor table
-(`docs/tls-plan.md` §4.2), so a socket must stay on the thread that opened it.
-Never share an `Agent` across threads and never move a connection.
+**Socket rule.** Each worker owns its own `ureq::Agent`; never share an
+`Agent` across threads and never move a connection between them.
 
 **Provider.** The binary installs
 `rustls::crypto::CryptoProvider::install_default(nettls_crypto::provider())`
@@ -496,7 +494,7 @@ The bin is built by the existing `xui-app` build (a `[[bin]]` plus
 Each phase is one change and ends with `cargo fmt`, clippy `-D warnings`, the
 host tests, and every file under 500 lines (`python tools/check_file_length.py`).
 
-**P0: spike and skeleton (this is what starts next).**
+**P0: spike and skeleton.**
 1. Create `lazysky-core` and `lazysky-ui`, add them to the `xui-app`
    workspace, and the thin `src/bin/lazysky.rs` that prints `SKY:UP:PASS`.
 2. Core: `Platform`, `Roots`, and `net/{tls,roots,http}.rs`; a host test
@@ -526,14 +524,12 @@ QEMU spike prints its marker (or the fallback decision is written down).
   thread from `ui.text_shaper()` draws correctly with `Canvas::draw_layout` on
   the offscreen backend (`lazysky-ui/tests/window.rs`, light and dark
   snapshots) and under xui's winit backend on Windows (`desktop` example). The
-  LazyOS backend (`SKY:SPIKE:SHAPE:PASS`) is not yet run: the bin is built
-  (musl, release) but is not packaged until P8, so item 5 stays open. Until it
-  is run, §6.1's fallback (shape on the UI thread inside R5) is the plan B.
+  LazyOS backend runs the same path in the full QEMU harness (P8); the
+  throwaway `--spike` argument of item 5 was not kept.
 * **The offscreen backend has no timers.** A view that polls a worker from a
   timer returns `Msg::Poll`; a test emits it itself after waiting for the
   worker (`stage.emit(Msg::Poll)`).
-* **xui pin.** The workspace is at rev `93592fdc` (not `e50e69d` of §12).
-  Every new crate uses the workspace's rev.
+* **xui pin.** Every crate uses the `xui-app` workspace's rev.
 * **No `rustls` in the bin.** `lazysky_core::install_tls_provider()` installs
   `nettls-crypto`, so the root `xui-app` package gains no TLS dependency.
 * **The core's TLS config names its provider explicitly**, so the core works
@@ -667,7 +663,8 @@ AGENTS.md are the copy now):
   `LAZYOS_DESKTOP=1` and `LAZYOS_NETD=1` (the CA bundle is in every image);
   add to the requested table in `xui_embed.rs` and `core_packages.rs`; tests
   in `build_support/tests/lazysky_tests.rs`.
-* `tools/xui/build.py` builds `target/xui/xui-lazysky.elf` (`--no-lazysky`);
+* `tools/xui/build.py` builds `target/xui/xui-lazysky.elf` (only when
+  `LAZYOS_LAZYSKY=1`; there is no `--no-lazysky`);
   `tools/xui/core_packages.py` entry with `optional=True`.
 * `tools/demo_args.py` `--lazysky` implies `--desktop` and `--net`; wire
   `tools/demo_builds.py` and `tools/run_demo.py`.

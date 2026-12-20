@@ -8,12 +8,12 @@ bound), `kernel/src/ipc/syscalls.rs` (`CALL_CHECK` and
 futures). Tests: `kernel/src/tests/completion_suite.rs` (correctness and
 soak, including cancel and peer death).
 
-The state before (#716's compromise): `user/src/messenger_async.rs` was
-async-shaped but every leaf future parked the task in the kernel
-(`OP_CALL_AWAIT`), so several calls could be *in flight* but a loop could not
-stay responsive while one was pending; a UI solved it with workers and a
-cross-thread waker (`xui-app/src/backend/wakeup.rs`), which works but costs a
-thread, a `Send` copy of the state and a per-thread service handle table.
+Why: a leaf future that parks the task in the kernel (`CALL_AWAIT`) lets
+several calls be *in flight*, but a loop cannot stay responsive while one is
+pending; a UI then needs a worker and a cross-thread waker
+(`xui-app/src/backend/wakeup.rs`), which costs a thread, a `Send` copy of the
+state and a per-thread service handle table. The completion queue lets one
+loop wait on every call at once.
 
 ## The pieces
 
@@ -32,8 +32,7 @@ the task holds as one wait-set item; `record` signals it beside its direct
 wake of a task parked in `await_reply`. The whole point of the shape: a
 loop's set holds its window endpoints, its descriptors and this one item,
 and *every* call in flight rides along — no per-call item, no
-overflow-to-poll strategy. (Until issue #1047 E5 this was the `WAIT_CALLS`
-flag of the removed `wait_any` op.)
+overflow-to-poll strategy.
 
 **Two ops.**
 
@@ -67,12 +66,12 @@ process, so any number of calls in flight cost one item. `Selector` parks
 on one set holding its receives' endpoints and the same doorbell, and a
 ready call's poll resolves instead of parking.
 
-The same doorbell is what lets a UI loop drop the worker for a quick call:
-`park_client` adds the call-completion doorbell beside its epoll set, begins calls with
-`CALL_BEGIN`, and drains completed transactions (`CALL_DRAIN` + `CALL_CHECK`)
-on the tick the wake reports. That integration is the staged follow-up
-(the workers stay for the genuinely long operations: prompts, installs,
-pastes); the pieces it needs are all here.
+The same doorbell lets a UI loop drop the worker for a quick call:
+`park_client` (`xui-app/src/backend/park.rs`) adds the call-completion doorbell
+beside its window endpoints while a call is in flight; the app begins calls
+with `CALL_BEGIN` (`backend/calls.rs`) and the loop drains completed
+transactions (`CALL_DRAIN` + `CALL_CHECK`) on the tick the wake reports. The
+workers stay for the genuinely long operations: prompts, installs, pastes.
 
 ## Not done here
 

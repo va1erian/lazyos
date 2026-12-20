@@ -31,6 +31,10 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
 | `CAP_KILL` | signal tasks of another uid (`kill`/`tkill`/`tgkill`); otherwise only same-uid targets (and `SIGCONT` within a session) |
 | `CAP_DEV_CLAIM` | list and claim devices through syscall 23 (the coarse gate; the class ACL rule `os.kernel.dev.<class>` and the `Device` handle rights bound what a claim can do) |
 | `CAP_INPUT_RAW` | drain the raw input event bus through syscall 25 (`kernel/src/input/rawsys.rs`; every keystroke passes through it, so `init` stamps it onto `inputd` alone; see [../input-plan.md](../input-plan.md)) |
+| `CAP_INPUT_SOURCE` | publish onto the raw input bus as a registered source (syscall 25 ops 4-6; `usbd`); grants no reading |
+| `CAP_BLOCK_PROVIDER` | serve a block device to the kernel from user space (syscall 33; `usbd`) |
+| `CAP_FS_PROVIDER` | serve a directory tree to the VFS and mount it under `/mnt` (syscall 35) |
+| `CAP_INPUT_CONSOLE` | claim the login console's keyboard (syscall 25 ops 7-8; `logind`) |
 
 - `Cred { uid, gid, caps, label_id, session }`; a program the kernel starts is
   `Cred::ROOT` (uid 0, all caps), and every task another task creates (`spawn`,
@@ -56,8 +60,7 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
   an identity) may already belong to a new task. The kernel's own posts carry
   `Cred::ROOT`. `keyd`, `confd`, `clipboardd`, `xuid`, `init`, `messengerd`,
   `logd`, `mimed`, `pkgd`, `timed` and the lifecycle `Shutdown` check all
-  authorize from it (the old `caller_uid`/`actor` helpers read `cred_get` of
-  the sender slot). `messengerd`'s topic ACL query (`AUTHORIZE_TOPIC`) still
+  authorize from it (not `cred_get` of the sender slot). `messengerd`'s topic ACL query (`AUTHORIZE_TOPIC`) still
   names the slot, which the kernel judges at the time of the call.
 - **`spawnv` fails closed** (issue #446). The credential stamp of a new child
   is checked before the task exists and applied before it can run; if the
@@ -184,7 +187,7 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
   (`DEFAULT_DENY`). `load`, `is_loaded`, `rule_count`, `evaluate`,
   `evaluate_verdict` (with machine-readable reason).
 - `authorize(actor_slot, interface_id, method, txn_id)`
-  (`kernel/src/ipc/mod.rs:43`) reads kernel-stamped credentials, evaluates the
+  (`kernel/src/ipc/mod.rs`) reads kernel-stamped credentials, evaluates the
   policy, and records an audit event on denial (and on allows while tracing).
   A task with a label is judged by its label's rules (`policy::evaluate_labelled`),
   never its uid; unlabelled tasks keep the uid rules and the bootstrap window.
@@ -262,14 +265,15 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
 
 | Resource | Default limit | Enforced at |
 |---|---|---|
-| `KernelMemory` | 32 MiB | shared buffers (frames) |
-| `UserMemory` | 256 MiB | `sbrk`/`mmap` VMA growth, and a program's ELF segments at load (charged to the uid that runs it, refunded when the space is freed; #265) |
+| `KernelMemory` | `limit.quota_kernel_memory` (32 MiB at least; [limits.md](limits.md)) | shared buffers (frames) |
+| `UserMemory` | `limit.quota_user_memory` (256 MiB at least; [limits.md](limits.md)) | `sbrk`/`mmap` VMA growth, and a program's ELF segments at load (charged to the uid that runs it, refunded when the space is freed; #265) |
 | `Handles` | 1024 | handle open/duplicate |
-| `Fds` | `4 * fd_max` | every open descriptor slot (open, dup, dup2, fork, spawn copies); `EMFILE` at the cap (#483) |
+| `Fds` | `4 * limit.fd_max` | every open descriptor slot (open, dup, dup2, fork, spawn copies); `EMFILE` at the cap (#483) |
 | `QueueBytes` / `QueueDepth` | 4 MiB / 1024 messages | channel enqueue, charged to sender uid |
 | `CpuTicks` | 2^32 | every timer tick, booked to the running task's uid; past the limit its tasks pay 8x the stride (#483) |
 | `DeviceClaims` | 8 | `dev::claim` |
-| `DmaMemory` | 8 MiB | `dev::dma_alloc` contiguous pool bytes |
+| `Channels` | a quarter of `MAX_CHANNELS` | channel create / connect |
+| `DmaMemory` | half the DMA pool, at least 8 MiB | `dev::dma_alloc` contiguous pool bytes |
 
 - `DEFAULT_LIMITS` applies to regular uids; uid 0 gets `ROOT_LIMITS`. Limits are
   kernel policy (`set_limit`); syscall 11 (`process::sys_quota`) is read-only and
@@ -294,8 +298,9 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
   the slot starts with nothing.
 
 **Status.** Working: stamped identity, audited transitions, default-deny policy,
-hash-chained audit, quotas on handles/buffers/queues/user memory. Open: policy
-compiler/hot reload, fd/CPU quota call sites, withholding uid 0 by default.
+hash-chained audit, quotas on handles, buffers, queues, descriptors, channels
+and user memory. Open: policy compiler/hot reload, withholding uid 0 by
+default.
 
 **Device claims** (`kernel/src/dev/`, issue #240). `dev_*` authorizes `claim`
 against the class-specific id `os.kernel.dev.<class>` (`dev/class.rs`), so a

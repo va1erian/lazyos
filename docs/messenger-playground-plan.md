@@ -24,10 +24,10 @@ capture or per-transaction tracing (`docs/messenger.md` section 13 says those
 do not exist and are not planned). Not an IDE: LazyRAD stays the place for
 apps with forms.
 
-Status: **implemented in this worktree, uncommitted** (see "As built" at the end); verified in a QEMU guest by `python tools/playground/run.py`. D1 is decided: the Terminal's authority, as
+Status: **built** (see "As built" at the end): P0 to P3 and the P5 pieces listed there, verified in a QEMU guest by `python tools/playground/run.py`; the Gallery (P4) loads examples from the Explorer, and P6 is open. D1 is decided: the Terminal's authority, as
 a **developer-tool package**, the class defined in
 [`devtool-packages-plan.md`](devtool-packages-plan.md), with its risks stated
-(D1, D7). Issue: TBD.
+(D1, D7).
 
 ---
 

@@ -7,12 +7,12 @@ Registry / ODM idea reduced to what LazyOS needs today.
 
 Companion to [`messenger.md`](messenger.md),
 [`security-model.md`](security-model.md), and
-[`platform-plan.md`](platform-plan.md). It assumes Messenger sync calls and
-the writable ext2 + VFS already exist.
+[`platform-plan.md`](platform-plan.md); how it is built is in
+[`confd-v1-implementation.md`](confd-v1-implementation.md).
 
-**Scope split.** §1–§5 describe **v1**, which is deliberately minimal. Every
-feature we considered and cut is collected in **§6 (v2)** so nothing is lost;
-v1 must not grow into it.
+**Scope split.** §1–§5 describe **v1**, which is built and deliberately
+minimal. Every feature considered and cut is collected in **§6 (v2)**, none
+built; v1 must not grow into it.
 
 ---
 
@@ -41,7 +41,7 @@ per-path ACLs, audit trail, compaction, queries, quotas, `keyd` delegation.
 | Persistence | The whole tree in memory; on every write, serialize to `<dir>/store.tmp` (`/conf`, see §5), fsync, rename over `<dir>/store`. Rename is atomic, so a crash leaves the old or the new store, never a torn one. Config is small; this is fast enough. |
 | Access | Messenger interface `os.lazy.confd.v1` only. `confd` alone holds a handle to its store directory. |
 | Notification | One Messenger topic per changed path. |
-| Access control | Two fixed rules using the kernel-stamped `uid` (see §4). |
+| Access control | Fixed rules on the kernel-stamped caller (see §4). |
 
 ---
 
@@ -51,24 +51,27 @@ per-path ACLs, audit trail, compaction, queries, quotas, `keyd` delegation.
 
 ```
 interface os.lazy.confd.v1 {
-  Get(path)              -> (value);          // NOT_FOUND if absent
+  Get(path)              -> (value?);         // an absent path has no value
   Set(path, value)       -> ();               // creates or overwrites
   Delete(path)           -> ();               // deleting an absent path is OK
-  List(path_prefix)      -> (stream of path); // all paths under the prefix
+  List(prefix)           -> (paths);          // sorted, only what the caller may read
+  Info()                 -> (store_dir, persistent);
 }
 
-// Pub/sub
-//   topic "confd/changed/<path>"   payload: (path, new_value | deleted)
-//   topic "confd/changed/<subtree>/#"   wildcard for a whole subtree
+// Pub/sub (payload: path, deleted; never the value, so re-read it)
+//   topic "system/confd/changed/<path>"          for sys/** changes
+//   topic "user/<uid>/confd/changed/<path>"      for user/<uid>/** changes
+//   a subtree is watched with a trailing "/#"
 ```
 
 - `Set` and `Delete` are applied and persisted before the call returns; the
-  change topic is published after the persist succeeds.
+  change topic is published after the persist succeeds. Change topics are
+  best-effort events, not retained.
 - `List` returns only paths the caller is allowed to read (§4).
 - Limits, to keep `confd` bounded: path ≤ 256 bytes, value ≤ 4 KiB, total
-  store ≤ 1 MiB. Exceeding a limit returns `CONFD_TOO_LARGE`.
+  store ≤ 1 MiB. Exceeding a limit returns `TooLarge`.
 - Path validation: segments are `[a-z0-9_.-]+`, separated by `/`, no empty
-  segments, no `..`. Anything else returns `CONFD_BAD_PATH`.
+  segments, no `..`. Anything else returns `BadPath`.
 - Writes are last-writer-wins. Callers that need read-modify-write must
   tolerate that in v1 (see §6 for CAS).
 
@@ -79,32 +82,30 @@ Messenger client.
 
 ## 4. Access control (v1)
 
-Just two rules, checked against the `uid` Messenger already stamps on each
-call:
+Two rules, checked against the caller Messenger stamps on each call:
 
-- `sys/**` — anyone can read, only uid 0 can write.
-- `user/<uid>/**` — only that user (and uid 0) can read or write.
-- Any other top-level path is rejected (`CONFD_BAD_PATH`).
+- `sys/**` — anyone can read; only a system service can write.
+- `user/<uid>/**` — only that user (and a system service) can read or write.
+- Any other top-level path is rejected (`BadPath`).
 
-*Since U0 and U2 of [`accounts-plan.md`](accounts-plan.md) (#623, #625),
-"uid 0" above reads "a system service": a caller holding `CAP_SETUID`, or
-`elevd` by its kernel-stamped identity after an administrator approved the
-change on the trusted prompt. A login session, whatever its uid, never is.*
+"A system service" is a caller holding `CAP_SETUID` (which `init` never
+stamps on a login session), or `elevd` by its kernel-stamped identity after
+an administrator approved the change on the trusted prompt
+([`accounts-plan.md`](accounts-plan.md)). A uid is never enough: a login
+session never writes `sys/**`. The Wi-Fi station manager has one extra
+right, to the Wi-Fi profile keys.
 
-The store lives in `/conf`, 0700 root: only `confd` reads the raw store. (The
-plan's "unprivileged with only its own grant" waits for per-service uids,
-#446/#447; `confd` runs as uid 0 today.) Secrets do not go in `confd` in v1;
-use `keyd` directly.
+The store lives in `/conf`, 0700 root: only `confd` reads the raw store.
+Secrets do not go in `confd`; use `keyd` directly.
 
 `/conf/svc/<service>/` (`fhs::state::CONF_SVC`, 0700 root) is the documented
-home of service state that is not key/value (`keyd`'s verifiers, once
-planned here, live in the account database `/accounts/db`,
-accounts-plan U1): each service creates and owns its own directory there. `confd` creates
+home of service state that is not key/value (`keyd`'s own state, for
+one): each service creates and owns its own directory there. `confd` creates
 nothing under it and never reads it.
 
 ---
 
-## 5. Failure modes, rollout, testing
+## 5. Failure modes and testing
 
 **Failure modes**
 
@@ -116,8 +117,8 @@ nothing under it and never reads it.
   after reconnecting, since change topics are best-effort.
 - *Corrupt store file:* `confd` starts empty, logs to `logd`, and keeps the bad
   file as `store.corrupt` for inspection.
-- *Where the store lives:* `/conf` on the ext2 OS volume (F4,
-  docs/filesystem-plan.md). `/system` is written only by image updates and is
+- *Where the store lives:* `/conf` on the ext2 OS volume
+  (docs/filesystem-plan.md). `/system` is written only by image updates and is
   never a store. If `/conf` cannot be created or written (a recovery boot with
   a read-only `/`), `confd` logs why and falls back to `/transient/conf`
   (ramfs, reported *degraded*): settings then last until the next boot. The
@@ -133,32 +134,17 @@ nothing under it and never reads it.
   never resurrected. Entries that do not fit the limits are skipped (and the
   source kept) rather than dropped. Changed `sys/` paths are announced;
   `CONFD:SEED`/`CONFD:MIGRATED` serial lines record it.
-- *An image updated from F3 or earlier:* its settings are in `/data/confd`
-  (`fhs::state::LEGACY_DATA_CONFD`). The first start on `/conf` merges them in
-  the same way (`Confd::seed_once`, `CONFD:SEED:ONCE from=/data/confd ...`),
-  then writes `/conf/.seeded-from-data` and never reads `/data/confd` again,
-  so a setting deleted after the migration does not come back. `/data/confd`
-  is only read, never written or renamed; F7 removes it. A corrupt legacy
-  store contributes nothing; an unreadable one is retried at the next start.
-
-**Rollout**
-
-1. `confd` in-memory with `Get`/`Set`/`Delete`/`List` and change topics.
-2. Persistence (atomic-rename store) and the uid rules from §4.
-3. `confctl` CLI, then migrate existing ad hoc config (network, xuid/display,
-   accounts prefs) onto `confd`.
 
 **Testing** (per AGENTS.md, even though `confd` is userspace): correctness
 tests for path validation, limits, permission rules, and persist/reload;
 a soak test with many rapid `Set`s and induced crashes between write and
-rename to confirm the store never tears.
+rename to confirm the store never tears (`libs/confd` host tests).
 
 ---
 
 ## 6. v2 and later (deferred from v1)
 
-Everything below was in the earlier draft of this plan and is intentionally
-**not** in v1. Ordering is roughly by expected value; each item is
+Everything below is intentionally **not** in v1. Ordering is roughly by expected value; each item is
 independent unless noted.
 
 ### 6.1 Schemas (ODM-style object classes)

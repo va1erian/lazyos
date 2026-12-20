@@ -8,7 +8,7 @@ status. Design rationale is not repeated here; the plan docs own it:
 - [Messenger specification](messenger.md) - wire format, handles, topics, policy.
 - [Security model](security-model.md) - trust rules, sandbox profiles, secrets.
 - [Accounts plan](accounts-plan.md) - user accounts, login, `elevd` and the
-  trusted prompt (U0-U2 landed, U3-U5 next).
+  trusted prompt (U0-U2 landed, U3-U5 open).
 - [Linux ABI plan](linux-abi-plan.md) - compatibility bridge.
 - [XUI plan](xui-plan.md) - userspace toolkit target.
 - [Shell plan](shell-plan.md) - S5 desktop shell (LazyShell) on XUI.
@@ -26,6 +26,8 @@ used only where the line is a stable anchor.
 | Portability (the CPU and board backends, the leak lint) | [portability.md](architecture/portability.md) | `kernel/src/arch/mod.rs`, `kernel/src/platform/mod.rs`, `tools/arch/check_leaks.py` | arch plan, A0 |
 | Physical memory & paging | [physical-memory.md](architecture/physical-memory.md) | `kernel/src/mem/mod.rs` | #54, #55, S0 |
 | Virtual memory (VMA/COW/mmap) | [virtual-memory.md](architecture/virtual-memory.md) | `kernel/src/mem/vma/`, `kernel/src/process/linux/mem.rs` | #55, S0 |
+| Locking rules and lock order | [locking.md](architecture/locking.md) | `kernel/src/sync/`, `tools/sync/` | S8 |
+| SMP as built (S8.0-S8.4a) and its audit | [smp.md](architecture/smp.md), [smp-audit.md](architecture/smp-audit.md) | `kernel/src/arch/x86_64/smp.rs`, `kernel/src/sync/` | [SMP plan](smp-plan.md), S8 |
 | Resource limits (derived defaults, `lazyos.cfg` keys) | [limits.md](architecture/limits.md) | `kernel/src/limits.rs`, `build_support/limits_cfg.rs` | real-PC limits |
 | Allocators (heap/slab/user) | [allocators.md](architecture/allocators.md) | `kernel/src/mem/{heap,slab}.rs`, `user/src/heap.rs` | #61, S0 |
 | Tasks & scheduler | [tasks.md](architecture/tasks.md) | `kernel/src/task/mod.rs`, `kernel/src/task/schedule.rs` | #58, S0 |
@@ -33,11 +35,14 @@ used only where the line is a stable anchor.
 | Processes, supervision & Linux ABI | [processes.md](architecture/processes.md) | `kernel/src/task/process.rs`, `kernel/src/process/{mod,gate}.rs`, `kernel/src/process/linux/` | #59, #93, #101, S0/S2 |
 | Messenger core (handles/channels/buffers) | [ipc-core.md](architecture/ipc-core.md) | `kernel/src/ipc/{handles,channels,shared}.rs`, `libs/messenger` | #64-#67, S1 |
 | Messenger security (creds/ACL/audit/quota) | [ipc-security.md](architecture/ipc-security.md) | `kernel/src/ipc/{credentials,acl,audit}.rs`, `kernel/src/quota.rs` | #68, #103, S1/S3 |
+| Call completions, pollable endpoints, event rings and wait sets (delivery without polling) | [call-completion.md](architecture/call-completion.md), [endpoint-fd.md](architecture/endpoint-fd.md), [event-rings-and-wait-sets.md](architecture/event-rings-and-wait-sets.md) | `kernel/src/ipc/{channels,waitset,endpointfd}*` | #725, #667, #1047 |
 | Messenger fabric (registry/topics/stats/syscalls) | [ipc-fabric.md](architecture/ipc-fabric.md) | `kernel/src/ipc/{registry,topics,stats,syscalls}.rs` | #69, #70, #89, #92, S1/S2 |
 | Filesystem (VFS/ramfs/FAT/ext2, ext2 OS volume at `/`) | [filesystem.md](architecture/filesystem.md) | `kernel/src/fs/{mod,vfs,ramfs,ext2,mounts}.rs`, `kernel/src/fs/fat/`, `libs/ext2fs`, `libs/fhs` | #98, #99, S3, [filesystem plan](filesystem-plan.md) F0-F5 |
 | Block devices (ATA/virtio) | [block-devices.md](architecture/block-devices.md) | `kernel/src/block/{mod,ata,virtio,stats}.rs` | #100, S3 |
 | Block cache (ext2 write-back, crash ordering, periodic flusher) | [block-cache.md](architecture/block-cache.md) | `libs/ext2fs/src/{cache/,commit.rs}`, `kernel/src/fs/{ext2/cache,flusher}.rs` | filesystem plan section 5 |
+| ext2 journal (JBD2) | [journal.md](architecture/journal.md) | `libs/ext2fs/` | filesystem plan |
 | Device core (enumeration/resources/drivers) | [devices.md](architecture/devices.md) | `kernel/src/dev/{mod,pci,bus,table,driver,resources}.rs` | #239, D1 |
+| Drivers (devd, driver table) | [drivers.md](architecture/drivers.md) | `user/src/bin/devd*`, `kernel/src/dev/` | D5, D7 |
 | Interrupt routing (I/O APIC, MSI/MSI-X) | [interrupts.md](architecture/interrupts.md) | `kernel/src/arch/x86_64/{irqchip,ioapic,msi_stubs}.rs`, `kernel/src/dev/{msi,msi_hw}.rs` | #616, K1 |
 | Audio (virtio-sound driver, `audiod` mixer, `os.lazy.audio.v1`) | [audio.md](architecture/audio.md) | `libs/{virtio,virtio-snd,pcm,audiomix,audioclient}`, `user/src/bin/{sndd,audiod,beep,mixer}*`, `idl/audio*.midl`, `tools/sound/` | D5/D6, [audio-plan](audio-plan.md) |
 | Networking (NIC interface, `netdrv`, `netd` on smoltcp, sockets/DNS, `nc`/`nslookup`/`ftp`, Linux `AF_INET`) | [networking.md](architecture/networking.md) | `libs/{framering,virtio-net,nicdrv,netstack,ftpwire,netpolicy}`, `user/src/bin/{netdrv,netd}*`, `kernel/src/ipc/inet/`, `idl/net.midl`, `tools/net/` | N0-N5, S6, [networking plan](networking-plan.md) |
@@ -48,7 +53,7 @@ used only where the line is a stable anchor.
 
 ## Cross-cutting invariants
 
-- Single CPU, no SMP; many registries are indexed by task slot (0 = kernel task).
+- The kernel runs one CPU's worth of kernel code at a time: syscalls and handlers run with interrupts off, and an `LAZYOS_SMP=1` kernel serializes entry with the entry lock while every CPU runs tasks ([smp.md](architecture/smp.md)). Many registries are indexed by task slot (0 = kernel task).
 - Kernel and user programs are `no_std`; shared crates (`libs/messenger`,
   `libs/crypto`) build for both `x86_64-unknown-none` and the host.
 - Every userspace-reachable operation returns negative errno-style codes
