@@ -155,9 +155,25 @@ impl Setup {
                 }
             });
         }
-        backend.on_first_frame(move || trace::pass!(channel, "UP"));
+        backend.on_first_frame(move || {
+            trace::pass!(channel, "UP");
+            wasm_memory(channel);
+        });
     }
 }
+
+/// On WebAssembly, the app's memory when its first frame is up
+/// (`<CHANNEL>:WASM:MEM pages=<n> bytes=<n>`, stage WA4b2): the browser
+/// harness records it, as a WASI program's memory is its whole footprint.
+#[cfg(target_arch = "wasm32")]
+fn wasm_memory(channel: Channel) {
+    let pages = core::arch::wasm32::memory_size(0);
+    let bytes = pages as u64 * 65536;
+    trace::line!(channel, "WASM:MEM pages={pages} bytes={bytes}");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn wasm_memory(_channel: Channel) {}
 
 /// Describes a desktop app; see [`app`].
 pub struct AppBuilder<F = NoFiles> {

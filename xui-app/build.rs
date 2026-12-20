@@ -10,6 +10,7 @@ use std::ffi::OsStr;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    lazyos_os();
     println!("cargo:rerun-if-env-changed=LAZYOS_TRACE");
     println!("cargo:rustc-check-cfg=cfg(lazyos_trace)");
     let on = |name: &str| {
@@ -20,5 +21,26 @@ fn main() {
     let trace_off = env::var_os("LAZYOS_TRACE").as_deref() == Some(OsStr::new("0"));
     if aliased.contains(&true) || !trace_off {
         println!("cargo:rustc-cfg=lazyos_trace");
+    }
+}
+
+/// `cfg(lazyos_os)`: the targets a LazyOS app is built for, where the code
+/// that talks to the kernel (the native gate, Messenger, wait sets) is
+/// compiled in: the Linux triple of the PC (static musl on the Linux
+/// personality) and the wasm32 one (`wasm32-wasip1-threads` on the WASI
+/// personality, stage WA4b2 of docs/arch-abstraction-plan.md). A Windows or
+/// macOS host build (the `lzpack` packager) gets the fallbacks.
+fn lazyos_os() {
+    println!("cargo:rustc-check-cfg=cfg(lazyos_os)");
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if os == "linux" || os == "wasi" {
+        println!("cargo:rustc-cfg=lazyos_os");
+    }
+    // An app's memory on the wasm kernel is capped at 256 MiB
+    // (`kernel/src/limits.rs`, `WASI_MEMORY_MAX`): link that maximum rather
+    // than wasm-ld's 1 GiB, so the module says what it gets
+    // (`tools/wasm/programs.py` checks it, as for the fixtures).
+    if os == "wasi" {
+        println!("cargo:rustc-link-arg-bins=--max-memory=268435456");
     }
 }

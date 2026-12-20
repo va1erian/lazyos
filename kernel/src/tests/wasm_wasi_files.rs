@@ -3,6 +3,7 @@
 //! preopen moved by `fd_renumber` stays one, a rename between two
 //! directory descriptors never climbs out of either, flags that cannot
 //! take effect are refused, and the spawner's preopen blocks are checked.
+//! What a program creates is its owner's alone (stage WA4b2).
 
 use alloc::vec::Vec;
 
@@ -18,6 +19,7 @@ use Step::Load;
 pub const CASES: &[(&str, Test)] = &[
     ("wasm_wasi_files_round_trip", files_round_trip),
     ("wasm_wasi_preopen_blocks_checked", preopen_blocks_checked),
+    ("wasm_wasi_creates_private", creates_private),
 ];
 
 const MSG: (u32, &[u8]) = (1024, b"WASI files\n");
@@ -170,6 +172,44 @@ fn script() -> Vec<u8> {
 fn files_round_trip() -> Result<(), String> {
     parent();
     with_tmp(|| passed("files", run(&script(), &ARGS, &ENV, b"/tmp\0")?))
+}
+
+/// A file and a directory a WASI program creates are its owner's alone
+/// (0600 and 0700, whatever the umask lets through): WASI cannot ask for a
+/// mode, and the apps that ask for one on the PC ask for these.
+fn creates_private() -> Result<(), String> {
+    use crate::fs::vfs::Id;
+    let imports = [
+        "path_create_directory",
+        "path_open",
+        "fd_close",
+        "proc_exit",
+    ];
+    let rw = (rights::FD_READ | rights::FD_WRITE) as i64;
+    let steps = [
+        path("path_create_directory", 3, P_D, e::SUCCESS),
+        open(3, P_G, i32::from(oflags::CREAT), rw, e::SUCCESS),
+        Load(OUT, 4),
+        call("fd_close", &[I32(4)], e::SUCCESS),
+    ];
+    let data = data();
+    let refs: Vec<(u32, &[u8])> = data.iter().map(|(at, bytes)| (*at, &bytes[..])).collect();
+    parent();
+    with_tmp(|| {
+        let previous = crate::fs::abi_set_umask(0);
+        let status = run(&module(&imports, &refs, &steps), &ARGS, &ENV, b"/tmp\0");
+        crate::fs::abi_set_umask(previous);
+        passed("creates", status?)?;
+        for (path, want) in [("/tmp/d", 0o700), ("/tmp/g", 0o600)] {
+            let meta = crate::fs::abi_stat(Id::ROOT, path).map_err(|e| format!("{path}: {e:?}"))?;
+            check!(
+                meta.mode & 0o7777 == want,
+                "{path} has mode {:o}",
+                meta.mode
+            );
+        }
+        Ok(())
+    })
 }
 
 /// The spawner's preopen blocks: plain absolute paths in normal form, as

@@ -8,7 +8,8 @@
 //! as a services image seeds it) and the programs of the WA2 boot, built
 //! for wasm32 (`tools/wasm/programs.py`): `init` and the services it starts
 //! that the boot judges. The page's volume (stage WA3, `tools/wasm/browser.py`)
-//! adds the compositor, its demo client and `inputd` ([`DISPLAY_PROGRAMS`]).
+//! adds the compositor, its demo client, `inputd` and an xui app
+//! ([`DISPLAY_PROGRAMS`]).
 
 use std::path::Path;
 
@@ -41,11 +42,13 @@ pub const PROGRAMS: [(&str, &str); 10] = [
 
 /// What the page's volume adds (stage WA3): the compositor and the demo
 /// client the kernel starts on an `LAZYOS_XUID=1` image, and `inputd`,
-/// which the compositor takes its pointer from.
-pub const DISPLAY_PROGRAMS: [(&str, &str); 3] = [
+/// which the compositor takes its pointer from. Since WA4b2 also the first
+/// xui app, a WASI program `init` starts as `user` (`tools/wasm/apps.py`).
+pub const DISPLAY_PROGRAMS: [(&str, &str); 4] = [
     ("xuid", fhs::bin::XUID),
     ("xdemo", fhs::bin::XDEMO),
     ("inputd", fhs::bin::INPUTD),
+    ("xapp", fhs::bin::XAPP),
 ];
 
 /// Which programs a volume carries.
@@ -71,8 +74,10 @@ pub fn write(out: &Path, programs: &Path, profile: Profile) -> Result<Written, S
     for &(name, path) in PROGRAMS.iter().chain(display) {
         let module = programs.join(format!("{name}.wasm"));
         if !module.is_file() {
+            // The page's app is built only on request (`--apps`).
+            let flag = if name == "xapp" { " --apps" } else { "" };
             return Err(format!(
-                "{} is missing (run tools/wasm/programs.py)",
+                "{} is missing (run tools/wasm/programs.py{flag})",
                 module.display()
             ));
         }

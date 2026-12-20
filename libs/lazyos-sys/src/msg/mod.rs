@@ -26,7 +26,7 @@ pub use fabric::fabric_stats_into;
 pub use fabric::{FabricStats, TaskUsage, FABRIC_TASKS};
 pub use handle::{AsRawHandle, OwnedHandle};
 pub use pollfd::endpoint_fd;
-#[cfg(all(feature = "std", unix))]
+#[cfg(all(feature = "std", any(unix, target_os = "wasi")))]
 pub use pollfd::Pollable;
 pub use waitset::{
     close_handle, doorbell, notify_create, notify_peek, notify_signal, notify_take, waitset_add,

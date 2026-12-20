@@ -242,7 +242,7 @@ impl Listener {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(lazyos_os)]
 impl Listener {
     /// A descriptor that becomes readable when an event is queued on this channel (or it hangs up),
     /// for another thread to wait on: a handle is its thread's own, a descriptor is the process's
@@ -265,9 +265,9 @@ impl Drop for Listener {
 }
 
 /// A [`Listener`]'s readiness, which any thread may wait on. Once the shell's end is closed (it
-/// restarted) or the listener is dropped, it reads [`Readiness::Hangup`]. Linux only: a host
-/// build (`lzpack`) has no descriptors to wait on.
-#[cfg(target_os = "linux")]
+/// restarted) or the listener is dropped, it reads [`Readiness::Hangup`]. LazyOS only (the PC's
+/// Linux triple or a WASI build): a host build (`lzpack`) has no descriptors to wait on.
+#[cfg(lazyos_os)]
 pub struct Watch {
     fd: std::os::fd::OwnedFd,
 }
@@ -285,7 +285,7 @@ pub enum Readiness {
     Idle,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(lazyos_os)]
 impl Watch {
     /// Parks the calling thread until an event is waiting, the channel hangs up, or `timeout`
     /// passes. Level-triggered: a queued event stays [`Readiness::Ready`] until it is received.

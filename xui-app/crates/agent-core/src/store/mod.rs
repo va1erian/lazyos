@@ -84,6 +84,7 @@ impl Store {
             };
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
+            // WASI has no modes: LazyOS creates a WASI program's files 0600.
             #[cfg(unix)]
             std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
             match options.open(self.path(&id)?) {
@@ -264,6 +265,7 @@ impl Store {
 fn private_dir(dir: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
+    // WASI has no modes: LazyOS creates a WASI program's directories 0700.
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(dir)

@@ -89,11 +89,11 @@ impl Drop for Pages {
     }
 }
 
-/// The descriptor watching a channel's peer; only a LazyOS (unix) build has descriptors, so a host
+/// The descriptor watching a channel's peer; only a LazyOS (unix or WASI) build has descriptors, so a host
 /// build of this crate (Windows tooling) never watches and treats an empty queue as nothing yet.
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "wasi"))]
 type HangupFd = OwnedFd;
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "wasi")))]
 type HangupFd = ();
 
 /// The transport: the registered name it calls and the interface of its calls and events.
@@ -140,12 +140,12 @@ impl WebdTransport {
     /// for events for good: the descriptor stayed readable, the window's loop spun on it, and the
     /// view was never made again. Asked with a zero-timeout `poll` on a descriptor of our own (a
     /// blocking wait would park the UI thread until the next tick on every empty poll).
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, target_os = "wasi")))]
     fn peer_gone(&mut self, _channel: u64) -> Result<Option<RawEvent>, i64> {
         Ok(None)
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "wasi"))]
     fn peer_gone(&mut self, channel: u64) -> Result<Option<RawEvent>, i64> {
         let fd = match &self.hangup {
             Some((handle, fd)) if *handle == channel => fd.as_raw_fd(),

@@ -40,7 +40,8 @@ pub struct Store {
 }
 
 impl Store {
-    /// The store in `dir`, created (0700 on Unix) when missing.
+    /// The store in `dir`, created (0700 on Unix, and on LazyOS for a WASI
+    /// build, whose directories the kernel creates 0700) when missing.
     pub fn open(dir: &Path) -> io::Result<Store> {
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
