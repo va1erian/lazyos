@@ -32,7 +32,7 @@ one browser-class program ([`docs/architecture/limits.md`](../architecture/limit
 ## Linux ABI conformance bench
 
 Compatibility with Linux (`x86_64-unknown-linux-musl`) binaries is tracked by a
-bench that runs from day one, before any ABI support exists:
+bench:
 
 ```bash
 python tools/abi/build.py            # build the static musl fixtures
@@ -155,7 +155,7 @@ The first needs only the `rust-src` component (`-Zbuild-std`) and writes to
 missing, not a `cfg`. The `tests` build (`LAZYOS_TESTS=1`) fails on errors
 only; a test hook the suite needs from a backend goes in the null and
 WebAssembly backends too, under `cfg(lazyos_tests)`. `--casts` prints how many 64-bit to `usize`
-casts the neutral kernel still has on wasm32 (294 after WA1a). Details: [`../architecture/portability.md`](../architecture/portability.md).
+casts the neutral kernel still has on wasm32. Details: [`../architecture/portability.md`](../architecture/portability.md).
 
 ## ext2 library
 
@@ -173,7 +173,7 @@ FUZZ_SEED=0x<seed> cargo test -p ext2fs <test>   # replay a printed failing seed
 python fuzz/gen_corpus.py --check                # the checked-in seeds are current
 ```
 
-The kernel's `ext2_suite` still runs unchanged against the adapter, and
+The kernel's `ext2_suite` runs against the adapter, and
 `mount_library_formatted_root` mounts a library-made image at `/` through `lazyos.cfg`.
 
 Real mounts (and the host build) go through the library's write-back block cache

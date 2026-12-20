@@ -16,7 +16,7 @@ interface (see [`docs/driver-plan.md`](../driver-plan.md)). The device manager
 |---|---|
 | `kernel/src/dev/mod.rs` | core types (`DeviceId`, `DeviceInfo`, `BusId`), boot enumeration, `DEV:ENUM` line |
 | `kernel/src/dev/resources.rs` | typed resources: `Bar { index, kind, base, len, is_64, prefetchable }`, `Irq { line }` |
-| `kernel/src/dev/pci.rs` | PCI config mechanism 1 (0xCF8/0xCFC): enumerate, BAR decode + write-ones sizing, command register, capability walk, interrupt line |
+| `kernel/src/dev/pci.rs` | PCI configuration over `platform::bus` (mechanism 1, ECAM above 0x100): enumerate, BAR decode + write-ones sizing, command register, capability walk, interrupt line |
 | `kernel/src/dev/bus.rs` | `Bus` trait + `PciBus`, builds `DeviceInfo` rows from bus enumeration |
 | `kernel/src/dev/table.rs` | fixed `MAX_DEVICES = 128` table; `owner: Option<TaskSlot>` + `generation` |
 | `kernel/src/dev/driver.rs` | `Driver` trait (`matches` / `attach` / `detach`) and the static `DRIVERS` table |
@@ -54,8 +54,7 @@ enumeration leaves the device as it found it; an I/O BAR that implements only
 16 address bits is sized correctly; the pair of registers that a 64-bit BAR occupies is sized as one
 window. A BAR that reads 0 is *unassigned*, not absent: it is sized as a
 32-bit memory BAR and reported with base 0 and its length (a BAR whose sizing
-finds no window is skipped). The `Irq`/`Msi` seam is what later interrupt work (D2) and MMCONFIG hang
-off.
+finds no window is skipped).
 
 **In-kernel drivers.** `DRIVERS` is a static `&[&'static dyn Driver]`; nothing
 is hot-loaded. At boot `dev::init` seeds the platform (ISA) devices, enumerates
@@ -63,16 +62,16 @@ PCI into the table, and runs the table: the first driver whose `matches` accepts
 a device gets to `attach` it (claims it for the kernel owner) or is rolled back.
 The table lock is never held across `attach`, so a driver may call back into the
 core and a failed attach (for example the seeded ATA controller on a machine
-with no IDE disk) releases its claim without deadlocking. Each legacy
+with no IDE disk) releases its claim without deadlocking. Each
 virtio-blk function is its own block device (up to four, `virtio0`..`virtio3`;
 see [block-devices.md](block-devices.md)).
-The legacy block drivers (ATA PIO, legacy virtio-blk) are registered this way
-with no behavior change; their `attach` still calls the same probe code, so the
-block registry, boot-device selection and logs are identical.
+The block drivers (ATA PIO, virtio-blk, AHCI, NVMe) are registered this way;
+their `attach` calls the probe code that fills the block registry and picks the
+boot device.
 
-**Interrupts (D2).** Since issue #616 the lines below sit on the I/O APIC by
-default and a function with MSI or MSI-X gets a vector of its own; the
-contract is unchanged and [interrupts.md](interrupts.md) has the details.
+**Interrupts (D2).** The lines below sit on the I/O APIC by default (issue
+#616) and a function with MSI or MSI-X gets a vector of its own;
+[interrupts.md](interrupts.md) has the details.
 PIC lines 3-11 and 13-15 (and the cascade) have IDT stubs
 (`arch/x86_64/irq_stubs.rs`); the timer, keyboard and mouse keep their own handlers and
 can never be claimed. `irq::dispatch(line)` runs in interrupt context on one CPU,
@@ -95,7 +94,7 @@ sharing, one outstanding message per (claim, line), unmask after the last ack,
 `docs/driver-plan.md` section 3.3, implemented in `intx.rs`.
 
 **Rate limit (#496).** A level-triggered line whose device nobody quiets
-re-asserts the moment its round ends, which used to cost an interrupt per
+re-asserts the moment its round ends, which would cost an interrupt per
 bottom-half pass (every syscall). Each legacy line may start at most
 `throttle::ROUNDS_PER_TICK` (64) delivery rounds per timer tick; past that,
 the round's end leaves it masked (*held*, counted by `throttle::holds`), and
@@ -114,7 +113,8 @@ recorded when empty), then takes ownership, the `DeviceClaims` charge and the
 handle, undoing each on failure, and finally quiesces the PCI function (decode
 and bus-master off, INTx disabled). Every later op resolves the handle against
 the device table (owner, generation) and the claim table. MMIO maps into
-`0x30_0000_0000..0x38_0000_0000`, inside PML4 entry 0, so a mapping exists only
+`process::layout::MMIO_BASE..MMIO_END` (32 GiB at `0x7000_0000_0000`, below the
+stack), so a mapping exists only
 in the claimant's own page tables (the shared-buffer range is one page-table
 subtree shared by every address space); its leaves are `Kind::Mmio` (the x86 backend
 keeps it in software PTE bit 10), which `unmap_range`, `free_user_table` and `fork` honour, so a
@@ -135,7 +135,7 @@ finds nothing left (`dev_zombie_holds_no_claim`).
 **Driver class rules (#481).** Each driver's device-class rules are data in
 its own crate (`libs/netpolicy`, `libs/usbpolicy`, `libs/sndpolicy`: claim,
 map and DMA on its one class). `dev::policy::install_boot_policy` compiles
-them in and installs them right after enumeration (`DEV:POLICY rules=9`),
+them in and installs them right after enumeration (`DEV:POLICY rules=<n>`),
 before `init` can start a driver. The set is separate from the Messenger uid
 policy, which is still in its bootstrap window: loading the driver rules there
 would default-deny every other Messenger call. `claim` must pass both; once
@@ -214,7 +214,8 @@ that found more functions than the 128-entry table holds prints
 
 Three more boot lines come from `dev::selfcheck` after the IDT is loaded:
 `DEV:IRQ:PASS:16 vectors installed, <r>/<w> INTx-wired PCI functions on routable
-lines` (each of the 16 PIC vectors has a present gate),
+lines; <n> MSI vectors (on|off), <c> message-capable functions` (each of the 16
+PIC vectors and each MSI vector has a handler),
 `DEV:SYSCALL:PASS:syscall 23 gates refuse, 0 claims` (unknown op, kernel-task
 claim and a bad handle all refuse cleanly), and
 `DEV:DMA:PASS:<pages> pages, largest run <n>` for the boot-time DMA pool
@@ -252,7 +253,7 @@ interrupt dispatch and the shared-INTx contract (D2); the `dev_*` syscall, MMIO
 mappings, grant rule, class ACL, audit, quota and teardown (D3); the DMA pool
 and `dma_alloc` (D4, #241); the I/O APIC and MSI/MSI-X (#616,
 [interrupts.md](interrupts.md)). Not done: function-level reset (teardown
-clears the command register enables instead), MMCONFIG, ACPI/platform
+clears the command register enables instead), ACPI/platform
 enumeration beyond the single ATA seed, and an IOMMU.
 
 **DMA and the device's lifetime.** Bus mastering is always off before a DMA

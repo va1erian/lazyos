@@ -40,6 +40,7 @@ hand-written method ids or TLV encoders).
 | `tree.rs` | pure flat-paths → folder-tree projection, expand state keyed by full path, filter + flattened rows |
 | `value_edit.rs` | pure per-kind parse/format/preview; the 4 KiB limit is enforced in **bytes** |
 | `sections/mod.rs` (tests in `sections/tests.rs`) | the right-pane state machines: `KeyEditor` (lazy load, dirty, two-step delete, external-change) and `NewKeyEditor` (validated create, two-step overwrite) |
+| `view.rs` | widget construction for the two panes |
 | `app.rs` | the ~720×500 window: left `ListView` tree + filter, right kind/value/buttons |
 
 **Selection is path-tied.** The edit buffer is only ever loaded for the selected
@@ -55,12 +56,10 @@ unsaved buffer it flags "changed externally" and leaves the edits alone until
 
 ## Live refresh
 
-`confd` announces committed `sys/` changes on the
-`system/confd/changed/sys/#` topic, but the xui event loop has no topic
-subscription path (the app is request/reply only), so this round implements
-**manual Refresh only**; it does not half-wire a subscription. A future round
-could add a broker-backed receive loop and feed the same `KeyEditor::refresh`
-path.
+`confd` announces committed changes on topics (`system/confd/changed/sys/#`,
+and `user/<uid>/confd/changed/#` for the caller's own keys), but the app is
+request/reply only and does not subscribe: it refreshes **manually**. A
+subscription would feed the same `KeyEditor::refresh` path.
 
 ## Registration
 
@@ -69,7 +68,7 @@ dependency), `tools/xui/build.py` (`xui-confd.elf`), `build_support/xui_embed.rs
 (`xui-confd.elf` in `DOCUMENT_XUI_APPS`, so it ships with the desktop), and the
 core package `os.lazy.confd` (`xui-app/packages/confd/`, listed in
 `tools/xui/core_packages.py`): `pkgd` installs it, and its manifest's menu row
-is what the desktop shows (`deskmenu::defaults()` returns no built-in rows).
+is what the desktop shows (the shell's `defaults()` in `xui-app/crates/shell/src/desktop.rs` lists no built-in rows for it).
 
 ## Verification
 
@@ -78,7 +77,6 @@ is what the desktop shows (`deskmenu::defaults()` returns no built-in rows).
   overflow/hex/odd-length hex/byte-vs-char limits/non-UTF-8, kind-change keep,
   apply/delete failure atomicity, read-only `DENIED`, external change vs dirty,
   new-key validation/clobber, delete cancel, list-error tree retention).
-- Kernel/confd: `cargo test -p confd` is unaffected (no `libs/confd` change).
 - Visual: `tools/screenshot/examples/xui_confd.json` (an image built with
   `LAZYOS_DESKTOP=1 LAZYOS_AUTOLOGIN=user LAZYOS_UI_PROBE=1` and no app at
   boot) — opens Config from the desktop menu (by name, `UI:RECT` probes),
@@ -91,11 +89,10 @@ is what the desktop shows (`deskmenu::defaults()` returns no built-in rows).
   `CONFDED:UP:PASS`, `CONFDED:MSG:<Msg>`, `CONFDED:ELEVATE:PASS`,
   `CONFDED:CLOSE:PASS`, `ELEVD:REQUEST op=conf.* ... outcome=granted`. Its
   window offsets assume Config is the only open window.
-- CI: clippy `-D warnings`, `cargo fmt`.
 
 ## Open risks
 
-- No topic subscription yet (see above), so an external change is only noticed
+- No topic subscription (see above), so an external change is only noticed
   on Refresh.
 - The create pane is a single path field; it does not pre-fill from the current
   selection, and there is no inline validation feedback beyond the status line.

@@ -5,9 +5,9 @@
 > the 13 fixtures in `tools/abi/fixtures` pass in CI and BusyBox `sh` runs. The
 > shim now also covers `mremap`, epoll/eventfd, `AF_UNIX` stream and seqpacket
 > sockets and a writable root: since filesystem F2-F5 (#506, #525) the ABI
-root in the configured layout is the ext2 OS volume itself, with no overlay,
-and the copy-up overlay and `/data` remain only in the `legacy` fallback
-layout (`kernel/src/fs/mounts.rs`). The sections below are kept as the
+> root in the configured layout is the ext2 OS volume itself, with no overlay
+> (the copy-up overlay and `/data` exist only in the `legacy` fallback layout,
+> `kernel/src/fs/mounts.rs`). The sections below are kept as the
 > design record; the current state of the code is described in
 > [`architecture/processes.md`](architecture/processes.md),
 > [`architecture/arch.md`](architecture/arch.md) and
@@ -33,8 +33,8 @@ layout (`kernel/src/fs/mounts.rs`). The sections below are kept as the
 > * **processes**: `wait4` honours its pid argument (one child, any, own group,
 >   `-pgid`) and reports `WIFSIGNALED`/`WCOREDUMP`; `waitid`; `vfork` (as a
 >   copy-on-write fork); `clone` refuses unknown flags, does process-style
->   clones, writes `pid_t`-sized tids, and implements `CLONE_FILES`/`CLONE_FS`
->   (a thread used to get a *fresh* descriptor table); `getpid` of a thread is
+>   clones, writes `pid_t`-sized tids, and implements `CLONE_FILES`/`CLONE_FS`;
+>   `getpid` of a thread is
 >   its group leader; `/proc/self/exe` names the running program.
 > * **signals**: `SA_RESTART` restarts interrupted transfers, waits and lock
 >   calls; `pause`; `ppoll`/`pselect6`/`epoll_pwait` install their mask like
@@ -52,8 +52,8 @@ layout (`kernel/src/fs/mounts.rs`). The sections below are kept as the
 >   `TCGETS`/`TCSETS*`, canonical editing and echo, `VMIN`/`VTIME`, `ISIG`
 >   to the foreground group (`TIOCSPGRP`), window size; pseudo-terminals
 >   (`/dev/ptmx`, `/dev/pts/N`, `TIOCGPTN`/`TIOCSPTLCK`/`TIOCSCTTY`), which the
->   desktop Terminal now hosts its shell on. Pipes are no longer reported as
->   terminals (`ioctl` and `fstat` used to lie for descriptors 0-2).
+>   desktop Terminal now hosts its shell on. Pipes are not reported as
+>   terminals.
 > * **new syscalls**: `select`, `pselect6`, `ppoll`, `sched_yield`,
 >   `sched_getparam`/`getscheduler`/`get_priority_*`, `flock` and `fcntl`
 >   record locks (`F_GETLK`/`F_SETLK`/`F_SETLKW`, OFD forms), `sendmsg`/
@@ -76,14 +76,11 @@ layout (`kernel/src/fs/mounts.rs`). The sections below are kept as the
 >   behave, `/dev/random`/`/dev/urandom` exist; `readlink` of a plain file is
 >   `EINVAL` (what `realpath` needs).
 >
-> Still missing, by how much software it blocks: (dynamic linking and
-> file-backed `mmap` landed afterwards, issue #535, see the note at the end of
-> this section); `rt_sigtimedwait`/`sigqueue` payloads;
+> Still missing, by how much software it blocks: `rt_sigtimedwait`/`sigqueue` payloads;
 > `timerfd`/`signalfd`/`inotify`; `SIGTTIN`/`SIGTTOU`
 > job-control stops; symlinks in the filesystems (hard links landed in #871); record locks
 > are not dropped when *one* descriptor of the file closes (only at unlock or
-> exit); memfd seals (`F_ADD_SEALS`) and `MAP_SHARED` of regular files (round
-> 4 below). The kernel test suite for all of this is
+> exit); memfd seals (`F_ADD_SEALS`). The kernel test suite for all of this is
 > `kernel/src/tests/linux_compat_suite/`.
 >
 > **Round 4 (issue #771): descriptor passing and shared memory**, the two
@@ -148,15 +145,12 @@ layout (`kernel/src/fs/mounts.rs`). The sections below are kept as the
 >
 > * `sendmsg` and `writev` of several segments on an `AF_UNIX`
 >   `SOCK_SEQPACKET` socket send **one record**, built from the segments
->   (WebKit sends a header and a body); `sendmsg` used to answer `EOPNOTSUPP`
->   and `writev` made one record per segment. A scattered datagram on `AF_INET`
+>   (WebKit sends a header and a body). A scattered datagram on `AF_INET`
 >   is still refused. (`io::send_gathered`; `compat_msg_seqpacket_gathers_one_record`
 >   and its soak.)
-> * `recvmsg`/`recvfrom` accept `MSG_NOSIGNAL` (ignored, as on Linux); they
->   answered `EINVAL`. (`compat_msg_bad_flags`.)
-> * Still missing and met again: file-backed `mmap` (Skia's font manager,
->   W3's shim; supported since issue #535) and `fadvise64` (221, `ENOSYS`,
->   harmless).
+> * `recvmsg`/`recvfrom` accept `MSG_NOSIGNAL` (ignored, as on Linux).
+>   (`compat_msg_bad_flags`.)
+> * `fadvise64` (221) answers `ENOSYS`, harmless.
 >
 > **Issue #535, gaps 7 and 1.** File-backed `mmap` (`MAP_PRIVATE` copy-on-write
 > and `MAP_SHARED` coherent with `read`/`write`, written back at `msync`,
@@ -240,7 +234,7 @@ Two things are structural, not incremental:
 - **Entry uses `syscall`/`sysret`, not `int 0x80`.** x86_64 musl issues
   `syscall`; args in `rdi,rsi,rdx,r10,r8,r9`, number in `rax`, result in `rax`.
   This needs MSRs (`IA32_LSTAR`, `IA32_STAR`, `IA32_FMASK`) and a kernel-stack
-  switch on entry (`swapgs` + per-CPU kernel stack), since `syscall` does not
+  switch on entry (a kernel stack for the task, see `architecture/arch.md`, "Linux entry decisions"), since `syscall` does not
   switch stacks.
 - **GDT selector layout must match `syscall`/`sysret`.** `SYSCALL` loads
   `CS = STAR[47:32]`, `SS = CS+8`; `SYSRET` loads `CS = STAR[63:48]+16`,
@@ -271,8 +265,8 @@ Two things are structural, not incremental:
 ## Phases
 
 ### L0 — Boot a static "hello world" (the proving ground)
-Deliverables: `syscall`/`sysret` gate (MSR setup, per-task kernel stack via
-`swapgs`); Linux ELF loader (reuse `process::load_image`, add start stack);
+Deliverables: `syscall`/`sysret` gate (MSR setup, per-task kernel stack through a
+global updated on every context switch); Linux ELF loader (reuse `process::load_image`, add start stack);
 minimal VM (anonymous `mmap`, `brk`, `munmap`, `mprotect`); syscall dispatch.
 
 Syscalls: `write`(1) `exit`(60) `exit_group`(231) `brk`(12) `mmap`(9)
@@ -295,20 +289,12 @@ Syscalls: `openat`(257) `close`(3) `read`(0) `write`(1) `lseek`(8)
 `getcwd`(79) `clock_getres`(229) `nanosleep`(35). Map fds 0/1/2 to the task's
 terminal; map `open`/`read`/`getdents` onto the FAT reader (read-only first).
 
-Status (#136, historical; now the `legacy` layout only): the ABI root was a copy-up overlay over the read-only FAT volume
-(upper layer in ramfs, whiteouts for deletes), so `O_CREAT`/`mkdir`/`rename`/
-`unlink`/`rmdir` and descriptor writes work without a writable FAT driver; see
-[architecture/filesystem.md](architecture/filesystem.md).
-
-Status (#334, historical): files under `/data` (the ext2 data volume) became VFS-backed
-descriptors rather than snapshots, with `pread64`/`pwrite64`/`truncate`/
-`ftruncate`/`fsync`/`fdatasync`/`syncfs`/`sync`/`statfs`/`fstatfs`, POSIX
-unlink-while-open, and the two-boot `persist` fixture proving a file survives a
-reboot. `chmod`/`chown`/`utimensat` and `link`/`symlink` remain
-`ENOSYS` (the VFS trait has no attribute setter or link nodes yet). Today every
-ext2 mount is VFS-backed this way (`fs::abi_persistent`), which in the
-configured layout includes `/` and `/home`; `/data` exists only in the legacy
-layout.
+In the configured layout the ABI sees the real tree: every ext2 mount is
+VFS-backed (`fs::abi_persistent`: in-place I/O, `pread64`/`pwrite64`,
+truncate, `fsync`, `statfs`, POSIX unlink-while-open), writes persist, and the
+`persist` fixture proves a file survives a reboot; see
+[architecture/filesystem.md](architecture/filesystem.md). Symbolic links
+answer `EPERM`.
 
 ### L3 — Threads and synchronization
 Syscalls: `clone`(56) `futex`(202, at least `WAIT`/`WAKE`/`REQUEUE`/`CMP_REQUEUE`)
@@ -335,8 +321,9 @@ real `rt_sigaction` + `rt_sigreturn`(15) delivery, `pipe2`(293). Enables
 - **`stat`/`statx` layouts** must match x86_64 exactly, or `std::fs` breaks.
 - **`ERESTARTSYS`/`EINTR`:** blocking syscalls must return restartable errors
   like the kernel does, or musl misbehaves on signals.
-- **`swapgs` discipline:** user GS vs kernel GS must be swapped correctly on
-  `syscall` entry and `sysret` exit.
+- **Kernel stack on entry:** `syscall` does not switch stacks; the entry stub
+  loads the task's kernel stack from a global the context switch updates (no
+  `swapgs`).
 
 ## Testing strategy
 
@@ -355,7 +342,7 @@ real `rt_sigaction` + `rt_sigreturn`(15) delivery, `pipe2`(293). Enables
 | Risk | Mitigation |
 |---|---|
 | VM subsystem is a large refactor | Land `mmap`/`brk` with a simple VMA list first; file mappings can start read-only |
-| `syscall`/`sysret` + `swapgs` bring-up is delicate | Prove with a hand-written asm test returning a constant before wiring musl |
+| `syscall`/`sysret` bring-up is delicate | Prove with a hand-written asm test returning a constant before wiring musl |
 | SIGSEGV handler at startup (stack-overflow reporting) | Store handlers and never deliver initially; document it |
 | musl version drift | Pin a musl/std version in the fixture; ABI is stable and documented |
 | Two ABI families in one kernel | Isolate per task kind (`Native` vs `Linux`); share VM/scheduler |

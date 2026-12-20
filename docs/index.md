@@ -63,8 +63,8 @@ installable app. You rarely need to write Rust.
 
 | Area | Pages |
 |---|---|
-| Kernel | [Boot](architecture/boot.md), [tasks](architecture/tasks.md), [memory](architecture/virtual-memory.md), [syscall gates](architecture/arch.md), [limits](architecture/limits.md) |
-| Messenger | [Core](architecture/ipc-core.md), [fabric](architecture/ipc-fabric.md), [security](architecture/ipc-security.md) |
+| Kernel | [Boot](architecture/boot.md), [tasks](architecture/tasks.md), [memory](architecture/virtual-memory.md), [syscall gates](architecture/arch.md), [limits](architecture/limits.md), [locking](architecture/locking.md), [SMP](architecture/smp.md), [interrupts](architecture/interrupts.md), [portability](architecture/portability.md) |
+| Messenger | [Core](architecture/ipc-core.md), [fabric](architecture/ipc-fabric.md), [security](architecture/ipc-security.md), [wait sets](architecture/event-rings-and-wait-sets.md), [call completions](architecture/call-completion.md), [pollable endpoints](architecture/endpoint-fd.md) |
 | Storage | [Filesystem](architecture/filesystem.md), [block cache](architecture/block-cache.md), [journal](architecture/journal.md), [USB storage](architecture/usb-storage.md) |
 | Devices | [Devices](architecture/devices.md), [drivers](architecture/drivers.md), [USB](architecture/usb.md), [audio](architecture/audio.md), [networking](architecture/networking.md), [Wi-Fi](architecture/wifi.md) |
 | Userland | [Userland](architecture/userland.md), [processes](architecture/processes.md), [display](architecture/display.md), [sandboxing](architecture/process-sandbox.md) |

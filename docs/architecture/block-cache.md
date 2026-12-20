@@ -44,14 +44,14 @@ implementation also serves the kernel, the host image build and the host
 tests. The kernel's part is small: memory, the flusher, and vectored virtio
 requests.
 
-FAT `/boot` and the read-only ATA fallback are unchanged (FAT is read-only and
+FAT `/boot` and the read-only ATA fallback bypass the write path (FAT is read-only and
 small; an ext2 volume on ATA mounts read-only and uses the cache for reads).
 
 ## How it works
 
 - **Pages.** Each cached block owns one 4 KiB page from the host's
   `CacheMemory`. The kernel hands out whole physical frames, reached through
-  the physical-memory window (the 16 MiB heap only holds a 16-byte handle per
+  the physical-memory window (the kernel heap only holds a 16-byte handle per
   page and the index). A failed page allocation is not an error: the cache
   recycles one of its own.
 - **Size.** Kernel default: 1/32 of RAM per volume, clamped to 1-32 MiB (about
@@ -96,11 +96,11 @@ small; an ext2 volume on ATA mounts read-only and uses the cache for reads).
   phase, and a subset writeback adds the fresh blocks of every inode it
   writes (below). A streaming writer therefore does not meet the dirty limit
   (one write larger than about three quarters of it still does), and the 5 s
-  commit finds about a quarter of it in new blocks. Before, `pkgd` unpacking
-  a package met it once per half a cache and wrote 4096 blocks (16 MiB, 70
-  to 90 requests on a 1 GiB guest) inside one append: about 0.11 s of the
-  volume's gate held on an NVMe host (0.6 s with the image on a SATA disk),
-  with logd, the greeter and busybox waiting behind it. Nothing is trickled
+  commit finds about a quarter of it in new blocks. Without the trickle, `pkgd`
+  unpacking a package would meet the limit once per half a cache and write
+  4096 blocks (16 MiB, 70 to 90 requests on a 1 GiB guest) inside one append:
+  about 0.11 s of the volume's gate held on an NVMe host (0.6 s with the image
+  on a SATA disk), with logd, the greeter and busybox waiting behind it. Nothing is trickled
   while a piecewise snapshot is pending (its pieces write the versions it
   saw), nor ever on a provider disk, whose writers leave the writeback to
   the deferred commit (below); a failed request keeps its blocks dirty and
@@ -183,9 +183,9 @@ Uncached, `barrier` does nothing. A barrier inside an operation scope
 (`Ext2::op_scope`, taken by `rename`, the orphan delete and truncate) writes
 only the blocks and inodes that operation changed since the scope began or
 its last barrier, plus what they depend on (below), not everything other
-programs left dirty. Before this, every barrier was a whole writeback, held
-under the VFS lock: a rename beside a few MiB of someone's unsynced data
-stalled every file call for as long as writing it took.
+programs left dirty: a whole writeback per barrier, held under the VFS lock,
+would stall every file call behind a rename for as long as writing someone's
+unsynced data took.
 
 ### Writing a subset (`cache/targeted.rs`)
 
@@ -231,26 +231,26 @@ journaled or uncached volume commits as a whole.
 |---|---|
 | `fsync` of a regular file | `Ext2::sync_file_written` under the volume's gate (that file's blocks and inode and their dependencies), then the device flush with the gate released (on a USB stick the flush is most of an `fsync`; issue #940; `FS:FSYNC write_us=.. flush_us=..` reports one of 20 ms or more); a volume with a journal or no cache commits and flushes as a whole under the gate instead, and a read-only one flushes nothing; the volume stays flagged dirty |
 | `fsync` of a directory, `syncfs`, `sync`, `Vfs::sync_all` | `Ext2::flush`: commit, then the clean marker (written back and flushed last) |
-| orderly power-off / reboot | `power` (syscall 21) -> `fs::sync_all` -> the same `Ext2::flush` on every mount; the power path itself is unchanged |
+| orderly power-off / reboot | `power` (syscall 21) -> `fs::sync_all` -> the same `Ext2::flush` on every mount |
 | every 5 s | `fs::flusher::service` (kernel task loop): commit every mount, volume stays flagged dirty; skipped (retried in 0.1 s) while the VFS is busy. A volume on a provider disk (a USB stick) is skipped: see below |
 | 5 s after a provider volume first needed a writeback | the next user task to return from a syscall commits it (`fs::flusher::deferred_service`, `fs/ext2/deferred.rs`, issue #940): no mount table held; never the kernel task or a provider; an interactive task only 5 s later still |
 | memory pressure | the flusher, with fewer than 1/16 of frames free: commit, then every clean page is given back (a provider volume only gives its clean pages back) |
 | a quarter of the dirty limit dirty | a bounded trickle at the end of a file write: fresh blocks on a plain volume, file data on a journaled one (see "Trickle" above) |
 | dirty limit / cache full | a writeback inside the operation that needed room |
-| unmount (`Ext2` dropped) | commit, `s_state` untouched (as before the cache) |
+| unmount (`Ext2` dropped) | commit, `s_state` untouched |
 
 ### Volumes on a provider disk
 
 A volume on a disk served from user space (`/home` on the boot stick, served
-by `usbd`) is cached like any other (`Ext2::open_deferred`). It used to be
-mounted uncached, because the flusher runs on the kernel task and the kernel
-task must never wait for `usbd`. But uncached, every write held the volume's
+by `usbd`) is cached like any other (`Ext2::open_deferred`). The flusher runs on the kernel task and the kernel
+task must never wait for `usbd`, which is why the commit is
+handed to user tasks (below). Mounted uncached instead, every write held the volume's
 gate for a round trip to the stick per block (data, inode, bitmaps, directory,
 counters), so every reader and writer of `/home` waited for the stick: on a
 real PC LazyWeb's cache writes froze its network process, and so the page,
 for 0.5 to 2.7 s at a time (issue #940).
 
-Now only *who* commits differs. The kernel task never does: the flusher skips
+Only *who* commits differs from other volumes. The kernel task never does: the flusher skips
 the writeback (it still gives clean pages back under pressure, which needs no
 I/O) and pushes no mapped page into such a volume, which past the dirty limit
 or on a cache miss would wait for the provider. Every hold of the volume's
@@ -304,15 +304,15 @@ the semantics of a volume without one.)
 ext2 has no journal here, so this is what a power cut can leave, and what the
 repair after it does ([below](#recovery-what-is-repaired-and-how)). The
 volume's `s_state` is marked dirty, durably, before the first change of a
-session reaches the cache (unchanged: "dirty first"), and is only marked clean
+session reaches the cache ("dirty first"), and is only marked clean
 by a sync after everything is on disk ("clean last"); so any image a crash
 leaves between two syncs mounts as *not cleanly unmounted*, and is logged.
 
 - **Loss window.** Changes since the last commit are lost: at most about 5 s
   of work (the flusher), less for an overwriting writer (the dirty limit;
   a streaming writer trickles its new blocks instead, and its metadata waits
-  for the 5 s commit). Before the cache every write was synchronous, so a
-  crash lost at most the operation in flight. A completed `fsync`/`sync` loses nothing.
+  for the 5 s commit). An uncached mount writes synchronously and loses at
+  most the operation in flight. A completed `fsync`/`sync` loses nothing.
 - **What an interrupted writeback can leave** (the phases bound it): leaked
   blocks and inodes (marked used, unreachable); free counters in the group
   descriptors and superblock that disagree with the bitmaps; link counts and
@@ -320,7 +320,7 @@ leaves between two syncs mounts as *not cleanly unmounted*, and is logged.
   directory entry naming an inode whose initialisation did not land (it reads
   as an unsupported type), or whose deletion landed ahead of the entry's
   removal (no links, a deletion time); a renamed file under both names (link
-  count two, exactly as without the cache); a moved directory under both
+  count two, exactly as on an uncached mount); a moved directory under both
   names, or under its new name with `..` still naming the old parent; a
   file whose size covers unsynced data that did not land (zeros, or a hole
   whose blocks leaked), when a block of it was written back while it was
@@ -342,12 +342,12 @@ leaves between two syncs mounts as *not cleanly unmounted*, and is logged.
   two `create`s) can land in either order. Where an operation needs an order
   it uses a barrier (above).
 
-Compared with the direct driver, a crash now loses more work (the window) and
-can show the inconsistencies above for changes that were in flight together;
-the direct driver's per-operation orderings ("zero, then link", "detach, then
-free", the rename and orphan orders) are kept by the phases, the deferred frees
-and the barriers rather than by synchronous writes. Nothing changes for a
-cleanly stopped system.
+Compared with the uncached (direct) driver, a crash loses more work (the
+window) and can show the inconsistencies above for changes that were in flight
+together; the direct driver's per-operation orderings ("zero, then link",
+"detach, then free", the rename and orphan orders) are kept by the phases, the
+deferred frees and the barriers rather than by synchronous writes. Nothing
+changes for a cleanly stopped system.
 
 ### Recovery: what is repaired, and how
 
@@ -380,10 +380,10 @@ leaves a volume the next repair accepts. Every repair is reported
 kind); its `Display` is the one-line summary the build prints as
 `cargo:warning=... re-certified it after repairing ...`.
 
-Host tests: `tests/repair.rs` builds each class by hand (repaired, checker
+Host tests (`libs/ext2fs/src/tests/`): `repair.rs` builds each class by hand (repaired, checker
 clean, every reachable file's bytes unchanged by inode number) and each
 refused class (refused, nothing written, volume stays flagged);
-`tests/repair_crash.rs` cuts random workloads and every write of a rename
+`repair_crash.rs` cuts random workloads and every write of a rename
 sequence through the cache (unflushed dirty blocks lost), recovers, and also
 cuts the repair's own writes and recovers again; the fuzz entry point runs
 the repair on corrupted images (never panics or loops) and on every finished
@@ -421,17 +421,17 @@ of what they wrote keep working from the cache.
 
 ## Tests
 
-- Host (`cargo test -p ext2fs`): `tests/cache_ops.rs` (cached images
+- Host (`cargo test -p ext2fs`, sources in `libs/ext2fs/src/tests/`): `cache_ops.rs` (cached images
   byte-identical to direct ones with deferred frees, over tiny and roomy
   caches and random flush points; read-your-writes; a refused writeback
   reported and retried; a dead disk failing the writer; frees; read-ahead;
-  shrink), `tests/cache_crash.rs` (the crash semantics above at every prefix
+  shrink), `cache_crash.rs` (the crash semantics above at every prefix
   of the cache's writes, renames never losing a file or directory, a parked
   delete always resumable; each fails if its phase, deferral or barrier is
   taken away), the fuzz model
   mode through an 8-block cache when bit 2 of its first byte is set, and the
-  benchmark (`tests/bench.rs`). `FUZZ_CASES=<n>` scales the seeded ones.
-- Host (`tests/narrow.rs`): `fsync` of a file writes a fraction of what is
+  benchmark (`bench.rs`). `FUZZ_CASES=<n>` scales the seeded ones.
+- Host (`narrow.rs`): `fsync` of a file writes a fraction of what is
   dirty and the synced bytes are on the disk; a neighbour in the same inode
   table block never shows stale bytes; a crash at every write over a random
   workload with `sync_file` calls mixed in (the synced file is on the disk at
@@ -439,7 +439,7 @@ of what they wrote keep working from the cache.
   large unsynced file is narrow and still never loses the file or directory;
   a renamed, never-synced file never shows the bytes of the file that owned
   its blocks (fails if the fresh-block dependency is removed).
-- Kernel (`ext2_suite::block_cache`, `bcache_*`; `narrow.rs`): a node's
+- Kernel (`ext2_suite::block_cache`, `bcache_*`): a node's
   `fsync` and a rename leave other files dirty and the volume flagged dirty, a
   700-round soak of file syncs beside writers with a power-cut copy checked
   every 50 rounds, and `bcache_virtio_fsync_beside_dirty_data`, which prints

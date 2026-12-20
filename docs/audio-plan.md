@@ -51,11 +51,11 @@ hardened, single-client pipe. This is the `audiod` that
 | A0 | `sndd`, `os.lazy.audio.v1`, `beep`, the recording harness, `modplay` | done (D6, #455) |
 | A1 | `libs/audiomix`: the engine (stream table, contract checks, resampler, gain, mixing, positions by card marks) and its wire layer, host-tested with a seeded script fuzz | **done** |
 | A2 | IDL: `SetVolume`/`SetMute` in `os.lazy.audio.v1` (#452); `os.lazy.audio.mixer.v1` (`idl/audio_mixer.midl`) | **done** |
-| A3 | `audiod`: the service, card pacing, deferred `Drain` replies, reclaim, `_audio` identity; `sndd` moves to `os.lazy.audio.card` and applies volume to its own copy | **done** |
+| A3 | `audiod`: the service, card pacing, deferred `Drain` replies, reclaim, `_audio` identity; `sndd` serves `os.lazy.audio.card` and applies volume to its own copy | **done** |
 | A4 | `libs/audioclient` (#451): the generated `Client`/`MixerControl` and the blocking `PlaybackStream` over a `libmessenger` `Transport` and an `audioclient::Runtime` (rings, clock); `user::audio` is the native runtime; `beep` and `modplay` use it | **done** |
 | A5 | `mixer` shell command; harness `--mix` (chord + half-volume, judged by `tools/sound/mixcheck.py`); `mixer probe` and the reworked `beep probe` as boot evidence | **done** |
-| A6 | Events (#453): publish `system/audio/{card}/event` with per-stream underrun/drained/period (**done**, `audiomix::events`, `tools/sound/run.py --starve`); a client `write()` that sleeps on the topic instead of polling; tickless `audiod` and `sndd` loops | in progress |
-| A7 | Persisted volumes (`confd` `user/<uid>/audio/...`, `driver-config-plan.md`), a Sound page in Settings on `MixerControl`, a std/musl `Transport` so xui apps get `PlaybackStream` | next |
+| A6 | Events (#453): publish `system/audio/{card}/event` with per-stream underrun/drained/period (**done**, `audiomix::events`, `tools/sound/run.py --starve`); open: a client `write()` that sleeps on the topic instead of polling, and tickless `audiod` and `sndd` loops | partly done |
+| A7 | The std/musl runtime (`xui_app::platform::audio`) so xui apps get `PlaybackStream` (**done**); the `volume` tray applet on `MixerControl`, remembering the output per user in `confd` `user/<uid>/audio/output` (**done**); persisted volumes (`confd` `user/<uid>/audio/...`, `driver-config-plan.md`) and a Sound page in Settings | partly done |
 | A8 | Capture streams, `Float32`/`S24Le` clients, a better resampler (polyphase), per-session stream policy, MSI-X | later |
 
 ## How a period is made (A1, A3)

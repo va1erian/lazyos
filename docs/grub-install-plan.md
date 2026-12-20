@@ -272,9 +272,7 @@ Each ends shippable. Kernel phases ship correctness **and** stress tests under
 | **I3** End-to-end harness | `tools/install/run.py`: builds a target disk image with `sgdisk` (ESP FAT32, ext4 stand-in root with `/boot/grub`, two ext2 placeholders), installs real GRUB (`grub-install --target=x86_64-efi --removable`) with a Debian-shaped `/etc/grub.d`, mounts it through loop devices (root; skipped with a clear message otherwise), runs `lazyos-install` from the stick image's FAT, then boots the disk alone under OVMF on QEMU `-device ahci` (no stick) and judges: GRUB menu holds both entries (`grub-mkconfig` output read back), `FS:ROOT:ahci0p<system>`, `INIT:HOME mounted` for the home UUID, the desktop (`pngstats.py`, read the PNG), `USBD:HID:KBD` irrelevant. Then the persistence run modelled on `tools/boot/persist.py`: a note in `/home` and `/conf`, poweroff, second boot reads both, `e2fsck -fn` and the checker on both partitions, and the Linux entry's files (kernel, initrd, `grub.cfg` before/after) byte-identical apart from `grub.cfg`'s new entry. A `test_judge.py` proving the judge fails when it should | CI job in `.github/workflows` (privileged runner step, uploaded `shots/`) |
 | **I4** The box | Run it for real: I0's survey first, install, `grub-reboot` trial, a normal boot, power-off and a cold boot, `hwreport` into `docs/compat/hardware.md`. Write `docs/installing-beside-linux.md` (the user guide: what the Linux install must provide, firmware settings, the three commands, recovery by `efibootmgr`/`grub-reboot`/the stick) | photos, `hwreport`, the compat row |
 
-**Suggested order:** I0 now (one evening, read-only). K2 is the critical
-path and is shared; I2's pure `plan` module and I3's harness can be built
-against QEMU while K2 lands. I4 last.
+**Order:** I0 to I3 are done; I4 (the real box) is last.
 
 ## Updates and recovery
 
@@ -303,14 +301,9 @@ against QEMU while K2 lands. I4 last.
    NVMe plan is needed *and* a FAT32 writer in user space, an ext4-capable
    write path to GRUB's config or a manual step, and `CAP_BLOCK_RAW`. Worth
    deciding before I2.
-2. **GPT is a hard dependency.** A UEFI Linux install is GPT; until K2 lands
-   the kernel sees no partition on the box's disk. If K2 slips, the fallback
-   is a hybrid or MBR disk layout, which the Linux installer would have to be
-   told to make (unusual on UEFI).
-3. **Fixed loader file names.** If the `bootloader` UEFI stage only reads the
-   volume root, `kernel-x86_64` and `ramdisk` sit at the ESP root, visible to
-   every EFI tool and to the distro's own `\EFI\BOOT` fallback if a name ever
-   clashes. K4 prefers a patch to read `\EFI\lazyos\`.
+2. **GPT is a hard dependency.** A UEFI Linux install is GPT, so the kernel
+   needs `libs/gpt` (K2, landed) to see a partition on the box's disk.
+3. **Fixed loader file names.** K4 settled on the loader patch: the `bootloader` UEFI stage reads its files from its own directory (`\EFI\lazyos\`) when the kernel is there, so nothing sits at the ESP root.
 4. **A small ESP.** Some installers make a 100 MiB ESP already holding two
    distros' shims. The installer checks free space before writing and refuses
    rather than evicting anything.

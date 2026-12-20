@@ -1,24 +1,22 @@
 # Plan: USB boot and the minimal feature set for a real PC
 
-> **Status: draft proposal, revision 1 (2026-10-01).** Builds on
-> [`architecture/boot.md`](architecture/boot.md) (the image pipeline),
-> [`architecture/block-devices.md`](architecture/block-devices.md) (the ramdisk
-> fallback from issue #5), [`driver-plan.md`](driver-plan.md) (the device core),
-> [`usb-hid-plan.md`](usb-hid-plan.md) (USB keyboards and mice, QEMU only) and
-> the S9 "release images" line of [`platform-plan.md`](platform-plan.md).
-> No earlier plan or tracking issue covers booting outside QEMU; the USB HID
-> plan names "real-hardware BIOS handoff" as an explicit non-goal, and
-> `build.rs` only emits a BIOS image today (the README's old "boots under
-> UEFI" was aspirational and now says so). This plan is the missing piece.
-
-> **H0 status:** landed as one hybrid MBR image instead of two images and a
-> FAT16 payload: `target/lazyos-usb.img` (`LAZYOS_USB_IMAGE=1`) boots under
-> OVMF and SeaBIOS from `usb-storage` only, its ramdisk is a whole disk (FAT
+> **Status: H0 to H3 are built; H4 (power and the long tail) is partly
+> built.** Builds on [`architecture/boot.md`](architecture/boot.md) (the image
+> pipeline), [`architecture/block-devices.md`](architecture/block-devices.md),
+> [`driver-plan.md`](driver-plan.md) (the device core),
+> [`usb-hid-plan.md`](usb-hid-plan.md) (USB keyboards and mice) and the S9
+> "release images" line of [`platform-plan.md`](platform-plan.md).
+>
+> **H0 landed** as one hybrid MBR image instead of two images and a FAT16
+> payload: `target/lazyos-usb.img` (`LAZYOS_USB_IMAGE=1`) boots under OVMF and
+> SeaBIOS from `usb-storage` only, its ramdisk is a whole disk (FAT
 > `lazyos.cfg` plus the ext2 OS volume) and `ram0` wins root selection; its
 > `lazyhome` partition is `/home`, mounted late through `usbd` and kept across
-> power-offs (`tools/boot/persist.py`); see
-> [`usb-stick.md`](usb-stick.md) for the layout, the measured sizes and boot
-> times, and `tools/boot/`.
+> power-offs (`tools/boot/persist.py`); see [`usb-stick.md`](usb-stick.md) for
+> the layout, the measured sizes and boot times, and `tools/boot/`. The
+> sections below keep the original reasoning; where they describe a separate
+> BIOS and UEFI image or a payload volume, the hybrid stick image is what was
+> built.
 
 ## Goal and scope
 
@@ -47,33 +45,31 @@ no serial port.
 7. **Evidence without serial:** on-screen panics, a boot log you can read and
    photograph, a hardware report, and a compatibility matrix.
 
-**Out (v1):** persistence to the stick or to internal disks (AHCI, NVMe, USB
-mass storage; [nvme-install-plan.md](nvme-install-plan.md) explores installing on an internal NVMe SSD), networking and sound on real controllers (e1000e, Intel HDA),
-SMP (S8), ACPI power management beyond S5, Secure Boot signing, laptop
-specifics (I2C-HID touchpads, backlight, lid), Wi-Fi ([wifi-plan.md](wifi-plan.md)
-explores it, with the M.2 card as its last stage), GPU drivers. Each has a
-seam named in the phases; none is needed to boot.
+**Out of this plan** (several exist since, each in its own plan): persistence
+to the stick (`/home`, [`usb-stick.md`](usb-stick.md)) and to internal disks
+(AHCI and NVMe drivers, [`nvme-install-plan.md`](nvme-install-plan.md),
+[`installing-beside-linux.md`](installing-beside-linux.md)), networking, sound
+and Wi-Fi drivers, SMP ([`smp-plan.md`](smp-plan.md)), ACPI power management
+beyond S5, Secure Boot signing, laptop specifics (I2C-HID touchpads,
+backlight, lid), GPU drivers. None is needed to boot.
 
-## What exists, what is missing
+## What was missing, and what still is
 
-| Piece | State today | Needed |
+Built by H0 to H3 and the stick work: a RAM-resident root volume, a UEFI path,
+a coalescing memory map (128 regions) and a 128-function PCI table, an ATA
+probe that rejects a floating bus, bounded i8042 and absent-COM1 handling, the
+logical screen (at most 1920x1080, centred), write-combining for the
+framebuffer on bare metal, `libs/acpi` (RSDP, XSDT, FADT, MADT, HPET) with a
+LAPIC-timer tick when the PIT is gated, ACPI S5 shutdown, USB HID through
+`usbd` with the xHCI handoff and hubs, and the `tools/boot/` harness.
+
+Still true:
+
+| Piece | State | Note |
 |---|---|---|
-| Image builder | `bootloader` 0.11.17 `DiskImageBuilder`; `build.rs` calls only `create_bios_image` (MBR + FAT, INT 13h LBA loads). The same builder offers `create_uefi_image` (GPT + ESP with `EFI/BOOT/BOOTX64.EFI`) | emit both; later a hybrid image |
-| Kernel reads its files | from the boot FAT partition through the ATA driver | a RAM-resident copy of the same file set |
-| Ramdisk (#5) | `LAZYOS_RAMDISK=<fat image>` is loaded by the bootloader and registered as `ram0` *after* ATA/virtio; `fs::init` falls through to it; `Fat16::open` accepts a bare image | build the ramdisk from the build's own file table instead of an external file; make `ram0` the normal root on real hardware |
-| FAT | FAT12/16 read-only, long names (`fs/fat/lfn.rs`); FAT32 refused (#248) | force FAT16 when formatting the payload volume so a large image never silently becomes FAT32 |
-| Memory map | `mem::init` sorts, coalesces and page-aligns the firmware map into at most `MAX_REGIONS = 128` usable regions, dropping (and counting) the smallest past that | done: adjacent regions coalesce and the cap is 128 |
-| PCI | config mechanism 1, bridge walk, device table `MAX_DEVICES = 128`; overflow prints `DEV:ENUM:FAIL:device table full` | done: the table holds 128 functions (ECAM is a later track) |
-| ATA probe | polled `wait_not_busy`/`wait_for_data` loops bounded at 1 M reads; a status of 0 bails early | treat a status of `0xFF` (floating bus, no IDE controller in AHCI mode) as "absent" before any wait; see #449 |
-| i8042 | `mouse::init` waits are bounded (100 k polls) so a missing controller cannot hang boot; no controller self-test | detect absence once, skip mouse init, log it |
-| Serial | `uart_16550` on COM1 unconditionally; an absent port reads `0xFF`, so `send` does not block | detect absence (scratch-register test), keep logging into a RAM ring regardless |
-| Framebuffer | bootloader GOP/VBE mode, `Rgb`/`Bgr`, stride honoured (`gfx.rs`); the display grant's `bind` allocates one screen-sized RGBA shared buffer (`width * height * 4`, `display.rs`) under the per-process shared-buffer allowance, which `kernel/src/limits.rs` now derives from the screen (three surfaces, at least 16 MiB), and the kernel heap grows on demand (docs/architecture/limits.md), so a 4K mode (31.6 MiB per surface) binds given the RAM; it used to be an 8 MiB cap and a fixed 16 MiB heap, on which a 4K `bind` failed. `BootConfig.frame_buffer` (via `DiskImageBuilder::set_boot_config`; the `BootloaderConfig.frame_buffer` field is deprecated since 0.11.1) sets only *minimum* width and height; 0.11.17 has no maximum, so the image cannot cap the mode | a kernel-side **logical screen**: at most 1920x1080 (7.9 MiB RGBA, inside both budgets) centred in whatever mode firmware chose, the rest black; every screen buffer sized from the logical screen, not the mode; the chosen mode checked against the budgets at boot with the verdict on screen; a bootloader maximum-mode patch as a later improvement; measure uncached writes |
-| Timer | PIT channel 0 at 100 Hz, PIC only | local APIC timer calibrated from ACPI, PIT kept for QEMU and old boards |
-| ACPI | not parsed; `BootInfo.rsdp_addr` is available from the bootloader | a small hostile-input table walker (RSDP, XSDT, FADT, MADT, HPET) |
-| Power | reboot via 8042 `0xFE`; shutdown: ACPI S5 (PM1 control + `\_S5`, `libs/acpi/src/s5.rs`; found missing on an Alder Lake PC, which halted instead of powering off), QEMU's `0x604`/`0xB004` as the fallback | FADT reset register, ACPI S5 via PM1a control and `\_S5` |
-| Panic | `serial_println!` then halt; nothing on screen | render the panic and the last log lines on the framebuffer |
-| Input on legacy-free PCs | PS/2 only; USB HID is planned for QEMU `qemu-xhci` | the HID plan plus BIOS handoff, hubs, port timing |
-| Test rig | `qemu_shot.py`/`qemu_session.py` boot a raw image on IDE; no OVMF, no USB media | `--firmware uefi`, `--media usb`, `--no-serial`, `--no-i8042` variants and a CI matrix |
+| FAT | FAT12/16 read-only in the kernel, long names; FAT32 refused (#248) | any volume the kernel must read at boot is formatted FAT16 |
+| `bootloader` | 0.11 `DiskImageBuilder`; `BootConfig.frame_buffer` sets only *minimum* width and height, no maximum | the logical screen is the cap |
+| Evidence without serial | a live box is read over its network card through `dbgd` ([`dbgd.md`](dbgd.md)); hardware rows go in `docs/compat/hardware.md` | H1's `dmesg` and `hwreport` commands were not built; `dbgd` (boot log, PCI, `devd`, USB state) is how a box is read |
 
 ## Key decisions
 

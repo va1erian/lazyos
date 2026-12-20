@@ -1,15 +1,11 @@
 # Running Rust's `std` on LazyOS — what it takes
 
-_Assessment written 2026-09-27. Goal: `std`-linked Rust programs (not
-`#![no_std]`) running on LazyOS._
+_Goal: `std`-linked Rust programs (not `#![no_std]`) running on LazyOS._
 
-> **Outcome:** Route B was chosen and implemented; see
-> [`linux-abi-plan.md`](linux-abi-plan.md) and
-> [`architecture/processes.md`](architecture/processes.md). The "Where LazyOS
-> stands today" section below describes the kernel *before* that work and is
-> kept only as the record of the decision; every item in its "missing" list has
-> since landed (`mmap`/`brk`, TLS via `arch_prctl`, futex with blocked tasks,
-> `clone` threads, clocks, `getrandom`, argv/envp).
+> **Outcome:** Route B was chosen and implemented: `std`-linked programs run
+> through the Linux syscall ABI; see [`linux-abi-plan.md`](linux-abi-plan.md)
+> and [`architecture/processes.md`](architecture/processes.md). Route A below
+> is the possible later endpoint (a first-class target triple).
 
 ## The core fact
 
@@ -92,44 +88,3 @@ The catch: these are a *lot* of small, precisely-defined interfaces, and the
 struct layouts must match exactly (e.g. `stat`, `iovec`, `sockaddr`). But it's
 a fixed, documented surface — and once it works, the whole musl/std ecosystem
 runs with zero Rust-side maintenance.
-
-## Where LazyOS stands today
-
-Already in place (from the roadmap work):
-
-- ring 3 + per-task address spaces, a syscall gate, preemptive scheduling;
-- a global frame allocator and a user heap (`sbrk`) — the allocator half;
-- a FAT12/16 filesystem, PS/2 input, a timer.
-
-Missing for either route:
-
-- `mmap`/`brk` semantics distinct from our bump `sbrk` (and guard pages);
-- **TLS setup** (ELF `PT_TLS` + `%fs` per thread) in the loader/scheduler;
-- **futex** + a real blocked-task state (we currently spin, relying on the
-  timer to preempt);
-- per-thread kernel/user stacks and `clone`-style thread creation;
-- a monotonic/wall clock syscall; a randomness source;
-- argv/envp passing to new processes;
-- either a forked `std` (Route A) or a Linux syscall layer (Route B).
-
-## Effort
-
-- **Route B to "runs a real musl static binary that prints and allocates"**:
-  no Rust changes; implement ~10 syscalls (`mmap`, but ideally `brk`, `write`,
-  `exit`, `arch_prctl`, `getrandom`, `clock_gettime`, `futex`, `clone` for
-  threads). Weeks, mostly debugging ABI details.
-- **Route B to "threads + HashMap + std::fs + time"**: the full list above;
-  weeks more.
-- **Route A (native PAL)**: weeks to get a minimal PAL booting, months to be
-  broadly correct, plus ongoing sync with `std`.
-
-Recommendation: if the goal is "run ordinary Rust programs", **Route B** gives
-the most capability per unit effort and requires touching no Rust sources. If
-the goal is a *first-class* Rust platform with its own target triple, **Route A**
-is the destination — and Hermit/Xous are good templates to copy structure from.
-
-## Smallest credible first step
-
-Whichever route: implement **`mmap`/`brk` with a blocked-task state and TLS**.
-Those three unlock real runtimes far more than any other single piece; a
-`std`-linked binary cannot even reach `main` without a thread pointer.

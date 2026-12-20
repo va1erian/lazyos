@@ -557,9 +557,8 @@ An existing OS volume that had the in-process browser keeps its files in `$HOME/
 
 * **Kept** (they are the client's): `history.tsv`, `notify.tsv` (the notification choices), the ad blocker's
   lists and its settings (`confd`), and the Downloads folder.
-* **Lost**: the cookies, the HTTP cache and the site storage the old engine kept in that folder. They are not
-  migrated: webd's label cannot read that folder and the client cannot write webd's. Sites need a new sign-in.
-  The old engine's files stay in the folder, unused.
+* **Not shared**: the cookies, the HTTP cache and the site storage live in webd's own folder, which the client's
+  label cannot read or write.
 
 ## Known limits
 
@@ -619,9 +618,8 @@ navigation lines (`LOAD`, `TITLE`, `NAV`, `FAIL`, `POPUP`, `LAUNCH:<url>:OK|FAIL
 `BLOCK:*` and `NOTIFY:*`. The engine's lines (`PROCESS:*`, `WEBPROCESS:*`, `NETWORKPROCESS:*`, `CHILD:web|network`,
 `INFO:PAINT`, `STALL:*`, `CRASH:*`) are webd's and arrive as `WEBD:NOTE:<line>` in webd's console output
 (`docs/webd.md`, "Markers"); webd prints the repeating ones (`INFO:*`, a hung page's pings) under a budget of its
-own, 120 per ten seconds, apart from the 20 per ten seconds it allows for lines a client can cause. The heartbeat
-thread, `HEARTBEAT:*`, `INFO:CPU:*` and the UI process's crash line belonged to the old in-process host and are
-gone; webd's watchdog covers WebKit's thread.
+own, 120 per ten seconds, apart from the 20 per ten seconds it allows for lines a client can cause. webd's watchdog
+covers WebKit's thread.
 
 **Page not responding.** When the page's process does not answer WebKit's ping, webd reports `Responsive(false)`
 and a bar above the page says so (`HANG:SHOW`) with **Wait** (hide it until the page answers and then stops
@@ -657,22 +655,12 @@ network process may write the Downloads folder (the probe `write_downloads`).
 
 ## Not verified
 
-* The numbers of the in-process browser (a 108 MiB program, 17 navigations in 1 to 262 ms) belong to the old
-  design. The numbers of the client are in [`webd-plan.md`](webd-plan.md), "P4 as built", "Measured".
-* **Download progress while a download runs.** The status bar showed "0 bytes of 200.0 KB" four seconds into a
-  ten-second download in the old design: the engine's `didWriteData` did not arrive before the end on a slow
-  attachment. webd now counts the bytes itself (docs/webd-plan.md, P2 slice 3); the slow-download case was not
+* The numbers of the client are in [`webd-plan.md`](webd-plan.md), "P4 as built", "Measured".
+* **Download progress while a download runs.** The engine's `didWriteData` did not arrive before the end of a slow
+  attachment; webd counts the bytes itself (docs/webd-plan.md, P2 slice 3), but the slow-download case was not
   rerun.
 * **Notifications** were verified by `tools/lazyweb/notify_run.py`; a service worker's `showNotification`, the
   page's `icon` and `image`, actions, sound and a system-wide list of sites are not done.
 * Not tried: HiDPI, IME, the pasteboard, Settings > Default apps by a session (the preference is covered by
   `deskmenu` host tests and `mimed`'s boot self-test), a real PC.
 * The harness's stand-in sites are `tools/webtest/sites.py`'s: nothing was loaded from the internet.
-
-## `os.lazy.webkit` is retired
-
-LazyWeb was the same engine with a fuller window than W5's bare browser, and its harness covers what W5's
-`app_run.py` checked, so the W5 browser was removed (webd plan P1.0, [`webd-plan.md`](webd-plan.md) 9.1): the
-package `os.lazy.webkit`, `LAZYOS_WEBKIT`, `run_demo.py --webkit`, the launcher's WebKit group,
-`tools/webkit/app_run.py` with its judge and session. The engine processes, `webkit-smoke` and
-`LAZYOS_WEBKIT_PORT` stay.

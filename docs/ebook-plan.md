@@ -16,9 +16,8 @@ Status: plan only. Nothing under `book/` exists yet.
 **Goals**
 
 1. **True to the code on `main`.** The source of truth is the code, not the
-   plan documents. The plans in `docs/` drift: `platform-plan.md` §11 still
-   says LazyWeb runs on NetSurf, but #655 moved it to Blitz (both since removed: LazyWeb+ on WebKit is the browser, docs/webd-plan.md P3). Every chapter is
-   written from the source and checked against it (§5).
+   plan documents. The plans in `docs/` drift. Every chapter is written from the source and
+   checked against it (§5).
 2. **Pleasant to read.** Each chapter is a story about one problem, not a
    tour of a directory listing. Short code excerpts, a diagram where the
    mechanism is spatial, a screenshot where the result is visual, and an
@@ -65,12 +64,12 @@ there to keep the space roughly proportional to the substance.
 | 0 Front matter | Preface, how to read, building the book and the OS | 10 | |
 | I The machine | 1-4 | 50 | `kernel/` ~72k lines (+74k of tests) |
 | II Running Linux programs | 5 | 18 | `kernel/src/process/linux/` ~10.7k |
-| III Messenger | 6-9 | 56 | `kernel/src/ipc/` ~11k, `libs/messenger`, `idl/` (46 interfaces in 33 `.midl` files), `tools/midlc` |
+| III Messenger | 6-9 | 56 | `kernel/src/ipc/`, `libs/messenger`, `idl/` (the `.midl` files), `tools/midlc` |
 | IV Services | 10 | 14 | `user/src/bin/` ~63k |
 | V Pixels | 11-12 | 34 | `user/src/bin/xuid/` (37 files), `xui-app/src/backend/` |
 | VI The desktop | 13 | 16 | `xui-app/crates/shell`, `xui-app/src/shell` |
 | VII Scripting | 14 | 14 | `rhai-host/`, `libs/rhai-lazy/` |
-| VIII Two applications | 15-16 | 34 | `lazyrad-os/`, `kernel/src/ipc/devspawn.rs`, `xui-app/web` (removed), `nettls/` |
+| VIII Two applications | 15-16 | 34 | `lazyrad-os/`, `kernel/src/ipc/devspawn.rs`, `xui-app/lazyweb`, `xui-app/webd`, `nettls/` |
 | Back matter | Epilogue, glossary, path index, colophon | 10 | |
 
 ### Front matter
@@ -241,7 +240,7 @@ this chapter is about the seam. The `LazyOSBackend`
 (`xui-app/src/backend/`): event loop, painter on tiny-skia, focus, pointer,
 z-order, drag gestures. Apps as static-musl ELFs in their own workspace.
 Writing one: `tools/xui/new_app.py` and the evidence markers (`UP`, `QUIT`).
-Light views of `webd` (`xui_app::lightview`) as the bridge to HTML/CSS content (Blitz and `webfonts`, the earlier bridge, are gone).
+Light views of `webd` (`xui_app::lightview`) as the bridge to HTML/CSS content.
 
 ### Part VI: The desktop
 
@@ -299,14 +298,17 @@ grant anything:
   player (`lazyrad-os/src/tracker`, `libs/modplay`, sound through `audiod`)
   as the showcase of what a form app can do, judged by its recording.
 
-**16. LazyWeb, a browser in userspace** (16 pp.; LazyWeb was removed in webd's P3, so this chapter becomes LazyWeb+ on WebKit, or a history chapter)
-Blitz for layout and paint, the fetcher with its cookie jar, HTTPS on the
-in-tree stack (`nettls/`: rustls, a pure-Rust provider, the GPLv2
-constraint), sockets through `netd` and smoltcp, the virtio-net driver at
-the bottom. `mimed` starting the browser from a URL and handing `mailto:`
-back to the OS. The harness that serves stand-in sites and judges the
-requests and the screenshots (`tools/lazyweb/run.py` today; the book's harness was `tools/web/run.py`, removed with LazyWeb). The chapter that crosses
-the whole stack, from a click to a packet capture and back to pixels.
+**16. LazyWeb+, a browser in userspace** (16 pp.)
+WebKit in its own sandboxed engine process (`webd`) behind MIDL interfaces,
+and the xui browser (`xui-app/lazyweb`) that drives it: the label and
+quota policy that confine hostile pages, HTTPS on the in-tree stack
+(`nettls/`: rustls, a pure-Rust provider), sockets through `netd` and
+smoltcp, the virtio-net driver at the bottom. `mimed` starting the browser
+from a URL and handing `mailto:` back to the OS. The harness that serves
+stand-in sites and judges the requests and the screenshots
+(`tools/lazyweb/run.py`). The chapter that crosses the whole stack, from a
+click to a packet capture and back to pixels. Sources: `docs/webd-plan.md`,
+`docs/agents/web.md`.
 
 Other apps (LazyWriter and printing, the PDF Viewer, the Archiver) appear as
 short sidebars where they illustrate a mechanism: drag and drop, worker
@@ -314,8 +316,8 @@ threads, the print spooler.
 
 ### Back matter
 
-- **Epilogue: where LazyOS goes next.** One page per open front (SMP, a real
-  session security model, a uid policy, real hardware), each pointing at
+- **Epilogue: where LazyOS goes next.** One page per open front (SMP, the
+  permission phases U3 to U5 of the accounts plan, more real hardware), each pointing at
   the plan doc that owns it.
 - **Glossary** (Messenger, label, capability, core package, resident app ...).
 - **Path index**: every `path` cited, with the pages that cite it,
@@ -491,10 +493,9 @@ works there, it works everywhere.
 
 ## 7. Decisions
 
-1. **The two apps are LazyRAD and LazyWeb** (Part VIII). LazyRAD for how a
-   confined app produces and runs other confined apps; LazyWeb for the
-   whole network stack. LazyWeb just changed engine (#655), so its chapter
-   is written last.
+1. **The two apps are LazyRAD and LazyWeb+** (Part VIII). LazyRAD for how a
+   confined app produces and runs other confined apps; LazyWeb+ for the
+   whole network stack. Its chapter is written last.
 2. **Licence:** the prose and figures are CC BY-SA 4.0; code excerpts keep
    the repository's licence, stated in the colophon.
 3. **PDF only** for now, built for tablet reading (§4, navigation). EPUB or

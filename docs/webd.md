@@ -48,7 +48,7 @@ Web View Test on full views ("Full views", below). The interfaces are
 ## Warm start
 
 WebKit starts the NetworkProcess and a WebProcess only for a view, so the first window of LazyWeb (or Mail, or
-Docs) used to wait for both programs to load and come up. On a 1-CPU WHPX guest with the desktop settled, that
+Docs) would wait for both programs to load and come up. On a 1-CPU WHPX guest with the desktop settled, that
 was about 1.25 s of the 2.05 s from LazyWeb's launch to its start page; the start page itself loads in about
 0.2 s. Four seconds after its run loop turns (`kWarmDelayMs`, `webkit/port/webd/main.cpp`: by then the session's
 own programs have started), webd starts both ahead of any view (`webkit/port/webd/warm.cpp`):
@@ -351,8 +351,7 @@ whose page is one full view made through the browser scope, in the `browser` pro
 window's loop reads the view's event channel through an endpoint descriptor the moment webd writes. It uses
 `Recover`, `NotifyForget`, `notify_in_client` and `SetBlocking`/`BlockingCompile` as described above, holds the
 real-input lock for hand-offs itself (`Handoff.Ask`), and keeps its history, notification choices and ad-block
-lists in its own folder. What moved from the old in-process browser, what is lost on upgrade and what is still
-missing (tabs, `file:`): [`webd-plan.md`](webd-plan.md), "P4 as built". A client with a full view attaches three
+lists in its own folder. What is still missing: [`webd-plan.md`](webd-plan.md), "P4 as built". A client with a full view attaches three
 frame slots and two band slots (`SlotPlan`), fewer when the process's shared-buffer limit (`limit.shared_buffer_max`,
 eight screens) cannot hold them.
 
@@ -368,8 +367,7 @@ until the engine paints a whole frame, which the view asks for when a slot is fr
 **Whole frames go straight into a slot** (`events/canvas.rs`, `service/canvas.rs`; finding 2 of
 [`perf/sweep-2026-12-06/web.md`](perf/sweep-2026-12-06/web.md)). The service lends one free frame slot of each
 visible view to WebKit's thread, and `webd_ui_frame` converts WebKit's BGRA into it as opaque RGBA, under the event
-queue's lock: one read and one write per pixel, where the frame used to be converted into the engine's buffer and
-copied twice more (into the queue, then into the slot). The service takes the slot back (`EventQueue::reclaim`,
+queue's lock: one read and one write per pixel, with no intermediate copy through the engine's buffer or the queue. The service takes the slot back (`EventQueue::reclaim`,
 which takes the same lock, so no write is under way once it returns) before anything could unmap it: `Resize`,
 `DetachSlots`, `SetVisible(false)`, a lost or destroyed view, and an `AttachSlot` over it. A client cannot release
 or attach over a lent slot, and the service's own copies never pick it, so nothing else writes it while it is
@@ -500,7 +498,7 @@ line, AGENTS.md):
   rather than evicting a background one (hidden views already get no paints); the ceiling of 16 web processes per
   user is the coarser bound for full views. Off when the host cannot read the charge.
 * **A view destroyed mid-launch (P5).** `destroyView` also ends a process that is still launching (a load was
-  asked for and WebKit has no process id yet), which used to run on for nobody behind the parked proxy.
+  asked for and WebKit has no process id yet), so it does not run on for nobody behind the parked proxy.
 * **Attack harness (P5).** Two halves run in QEMU: the malicious client (`tools/webd/attack_run.py`,
   `os.lazy.webdattack`: reaches scopes it was not granted, floods input, exhausts the view cap) and the malicious
   page process (`tools/webkit/attack_run.py`, a compromised engine process under webd's child labels). The

@@ -117,7 +117,7 @@ new is checked into `target/`.
 - [ ] Mouse look (as with Doom's D6; pointer events for clients are the
       platform-level prerequisite).
 - [ ] The registered game and mission packs, from the player's own
-      `pak1.pak` beside the shareware one (the engine already layer it;
+      `pak1.pak` beside the shareware one (the engine already layers it;
       the package's resources just need the files, D3).
 
 ## Checks

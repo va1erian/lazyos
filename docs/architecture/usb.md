@@ -180,5 +180,5 @@ crash-test build that exits while holding a key.
   once per millisecond, which bounds what a flooding device costs. Under TCG
   keys can still come late or repeat; KVM is the reference
   ([usb-hid-plan.md](../usb-hid-plan.md) risk 10).
-- `usbctl` and `idl/usb.midl` (a read-only device list): optional in the plan,
-  not built yet; the serial markers are the only device listing.
+- `usbctl` and a `usb.midl` interface (a read-only device list) are optional in
+  the plan and not built; the serial markers are the only device listing.

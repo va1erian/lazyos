@@ -1,13 +1,14 @@
 # Locking rules and lock order
 
-**What it is.** The kernel's mutual exclusion, in one place. Today it rests
-on one machine-wide invariant — *at most one CPU executes kernel code,
-because syscalls and handlers run with interrupts off* — plus the spin locks
-below, whose orders are documented where they are declared and consolidated
-here. The SMP plan ([`smp-plan.md`](../smp-plan.md)) keeps every rule on this
-page true while it replaces the invariant's mechanism: per-CPU state first
-(S8.1, `arch::percpu`), then a kernel entry lock (S8.3), then one subsystem
-at a time.
+**What it is.** The kernel's mutual exclusion, in one place. It rests
+on one machine-wide invariant, *at most one CPU executes kernel code,
+because syscalls and handlers run with interrupts off* (on a multi-CPU
+kernel the entry lock of S8.3 keeps it true across CPUs, see
+[`smp.md`](smp.md)), plus the spin locks below, whose orders are documented
+where they are declared and consolidated here. The SMP plan
+([`smp-plan.md`](../smp-plan.md)) moves one subsystem at a time from the
+entry lock to finer locks and keeps every rule on this page true while it
+does.
 
 **Key files**
 
@@ -37,7 +38,7 @@ at a time.
 3. **Every spin lock's holder makes progress**: a contender never spins
    forever on a holder that needs the CPU back. This is what the
    interrupts-off convention (1) and the YieldMutex's park strategy give the
-   single CPU; the SMP plan's entry lock (S8.3) and `sync::Lock` watchdog
+   single CPU; the entry lock (S8.3) and `sync::Lock` watchdog
    preserve it per subsystem as the kernel goes multicore.
 
 ## The orders

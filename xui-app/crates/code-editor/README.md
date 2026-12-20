@@ -55,7 +55,7 @@ This copy is the library only. The upstream Notepad example became the
 runs on LazyOS's own backend (`xui-app/src/backend*`) over the `xuid`
 compositor, opens an optional absolute path passed as the first argument (as
 Files' open-with does), and titles its window after the document. Build it with
-`python tools/xui/build.py`; see `docs/xui-apps-track-a.md` for how it is
+`python tools/xui/build.py`; see `docs/xui-apps-integration.md` for how it is
 launched. The file dialogs are xui's portable `FileDialog`, listing through
 LazyOS's filesystem.
 

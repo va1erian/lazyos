@@ -1,23 +1,24 @@
 # Plan: updating an installed LazyOS
 
-> **Status: draft proposal, revision 3 (2026-10-21).** Nothing here is built
-> beyond what "What exists" says. **Revision 3 makes the whole OS (kernel,
-> low-level services, data, core apps) a set of versioned system packages,
-> managed with an apt/dnf-style `updatectl`** (decisions 16-27, the Package
-> track in "Phases"), while keeping revision 2's atomic release directories,
-> trial boots and fallback as the activation mechanism: packages for identity
-> and download, generations for switching and rollback (the ostree/Nix model,
-> not in-place apt). Revision 2 consolidated revision 1 (#565,
-> signed A/B partition slots for a whole-disk NVMe install) with the install
-> that actually exists: **LazyOS beside Linux, behind the distro's GRUB**
+> **Status: proposal, partly built.** Built: the software suites on the build
+> side (`tools/suites.toml`, `tools/suites.py`, `run_demo.py --suite`, the
+> launcher's and stick maker's *Software: Base / Full* control,
+> `tools/test_suites.py`) and the U2a GRUB spike (boot counting through
+> `grubenv`, `tools/install/grubenv*.py`). Not built: `/releases/`, bundles
+> and `lzupdate`, `bootctl` and the slot-aware loader, `updated`/`updatectl`,
+> the feed, app rollback and the package track. "What exists" lists the rest.
+>
+> **Design.** The whole OS (kernel, low-level services, data, core apps) is a
+> set of versioned system packages, managed with an apt/dnf-style `updatectl`
+> (decisions 16-27, the Package track in "Phases"). Atomic release directories
+> on the one system volume, trial boots and fallback are the activation
+> mechanism: packages for identity and download, generations for switching and
+> rollback (the ostree/Nix model, not in-place apt). The target install is
+> **LazyOS beside Linux, behind the distro's GRUB**
 > ([`installing-beside-linux.md`](installing-beside-linux.md), design in
-> [`grub-install-plan.md`](grub-install-plan.md)). That install has exactly
-> two LazyOS partitions and a static GRUB entry, so revision 1's spare slot
-> partition, `lazyboot` partition and `state` volume do not exist there.
-> Revision 2 keeps revision 1's bundle, signing, release pipeline, trial-boot
-> and settings rules, and replaces partition slots with **release
-> directories on the one system volume**. The same scheme serves a
-> whole-disk install later (see "Other installs").
+> [`grub-install-plan.md`](grub-install-plan.md)): exactly two LazyOS
+> partitions and a static GRUB entry, so there is no spare slot partition; a
+> whole-disk install can use the same scheme later (see "Other installs").
 > Target: the Kaby Lake box ([`kabylake-box-plan.md`](kabylake-box-plan.md)),
 > and any UEFI PC installed with `lazyos-install`.
 
@@ -47,7 +48,7 @@ On the PC's Linux, with Linux's own tools (details:
   | `full` (every optional app, WebKit browsers included) | about 1 GiB | 12 GiB or more |
   | `full` + SRB2Kart | about 1.5 GiB | 16 GiB or more |
 
-### 2. Make the stick (today for `base`; `--suite` from U1b)
+### 2. Make the stick (today)
 
 The **base** suite is the desktop:
 
@@ -69,9 +70,6 @@ your machine at build time and must never be shared, so keep that stick to
 yourself. The stick maker (`tools/boot/stick_gui.py`) and the launcher's
 Simple tab have the same *Software: Base / Full* choice. Write
 `target/lazyos-usb.img` to a USB stick ([`usb-stick.md`](usb-stick.md)).
-Before U1b, a full stick is the long list of flags that
-`python tools/run_demo.py --help` shows (`--lazyrad --pictures
---lazyweb --mail --lazysky --games --doom --quake ...`).
 
 ### 3. Install (today, plus U0 and U2 for the update-ready layout)
 
@@ -236,7 +234,7 @@ new one. Double-clicking an `.lzp` in Files opens the Installer, which says
 
 ### 7. Everyday package commands (the Linux-like part)
 
-From revision 3 every file under `/system`, and the kernel, belongs to one
+Every file under `/system`, and the kernel, belongs to one
 **system package**, and `updatectl` is LazyOS's `apt`/`dnf`. Same habits, with
 one difference you will notice: changes are atomic generations, so an
 `upgrade` that goes wrong falls back by itself instead of leaving a
@@ -323,7 +321,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
 | Boot target after a restart | GRUB's default is usually Linux and the menu hidden; LazyOS cannot run `grub-reboot` (grubenv is on Linux's ext4) | a GRUB env block on *our* ext2 volume that the snippet reads (U2) |
 | VFS | mounts take any `Arc<dyn Filesystem>`; one filesystem may be mounted twice (`/tmp`, `/transient`); `ro`/`nosuid` flags exist | a subtree mount (a directory of a mounted volume as `/system`) |
 | Packages | `pkgd` installs beside, switches, deletes the old directory; provisioning upgrades core apps up only (`pkgstore::provision`) | down after fallback; keep one previous version for rollback |
-| Software suites | every optional app has a build switch, a `run_demo.py` flag that runs its prerequisite build and a launcher control; `osvolume.py` sizes the OS volume for WebKit and SRB2Kart; no named set of them | `tools/suites.toml` and `--suite` everywhere (decision 14); release limits in the release; external entries for SRB2Kart data (decision 15) |
+| Software suites | `tools/suites.toml` names `base` and `full`; `run_demo.py --suite`, the launcher and the stick maker take it; `osvolume.py` sizes the OS volume | `tools/update/build.py --suite`, the suite recorded in `RELEASE`, release limits in the release, external entries for SRB2Kart data (decision 15) |
 | Integrity | SHA-256 (`libs/crypto`); `ed25519-dalek` in `nettls-crypto`; netboot's Ed25519 manifest signing (`tools/netboot/`) | the same signature over the bundle manifest |
 | Health | `healthd` summary, `SHELL:DESKTOP:PASS` | a "this boot is good" decision |
 | Panic | `panic_screen` halts | reboot after 10 s on a trial boot |
@@ -339,7 +337,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
 
 1. **In place, as today.** Simple; a power cut mixes releases and there is
    nothing to fall back to. Kept only as the pre-U0 path.
-2. **A/B partitions (revision 1).** The robust classic, but the GRUB install
+2. **A/B partitions.** The robust classic, but the GRUB install
    has no spare partitions, the person made the partitions with Linux tools,
    and asking for three more (slot B, control, state) to update is a big
    ask. It also needs raw partition writes from user space.
@@ -352,7 +350,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
    The weakness against A/B: one filesystem, so a corrupted volume takes all
    releases with it. That is the risk the ESP's rescue kernel and the stick
    (step 4c) cover.
-4. **Packages on top of release directories (revision 3). Chosen, together
+4. **Packages on top of release directories. Chosen, together
    with 3.** Distributions split three ways: in-place transactional packages
    (apt, dnf: small downloads, `needrestart`, but partial upgrades, scripts run
    as root on the live system and no free rollback), whole images (ChromeOS,
@@ -448,7 +446,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
    is one more than the tries: 4.
 
    The kernel mounts `/releases/<id>/system`, where `<id>` is the `release=`
-   the loader passes in the boot info (revision 3, decision 22: a kernel file
+   the loader passes in the boot info (decision 22: a kernel file
    shared by two releases is one hard-linked inode and so cannot embed a
    release id). Only the **rescue kernel** carries a built-in id, the base
    release it pins, so it still finds its tree when `bootctl` could not be
@@ -504,7 +502,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
    distro's GRUB is the first thing U2 proves (U2a); the whole
    return-to-LazyOS path depends on it, and the fallback without it is the
    menu, as the guide says.
-7. **"Good" means the session came up** (revision 1, unchanged). `updated`
+7. **"Good" means the session came up.** `updated`
    marks the running kernel's own built-in release id `good` (never
    `bootctl.booted`, which a rescue boot leaves stale; when the two differ it
    marks nothing and reports the rescue boot) once `healthd`'s summary is `ok` and the
@@ -525,7 +523,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
    - the loader it needs (`requires_loader`);
    - a `security_floor`;
    - an `expires` time for feed metadata;
-   - every package, with version, size and SHA-256 (revision 3). Each
+   - every package, with version, size and SHA-256. Each
      package's own manifest lists its files with mode, owner, size and
      SHA-256, so a bundle that carries the packages is still verified file by
      file, and a package is trusted only through the signed snapshot.
@@ -637,7 +635,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
     `lazyos-install` prints the recommendation and refuses less than one
     release plus 1 GiB. On a partition between the two, the install works and
     a later update may be refused with the numbers.
-14. **Software suites: one list, read by every script.** *(Revision 3: the
+14. **Software suites: one list, read by every script.** *(The
     list is also compiled into the meta-packages `lazyos-base`, `lazyos-full`
     and one per option, so changing suite is `updatectl install`/`remove` of a
     meta-package and an option's external data is a package whose payload is
@@ -724,7 +722,7 @@ dependency solver with alternatives, Linux-side changes of any kind.
     per file before the first release that ships it; failing that, it uses
     external entries too.
 
-### Packages (revision 3)
+### Packages
 
 16. **Two package kinds, one container.**
     - `.lzp` (exists): an *application*. Sandboxed label, permissions,
@@ -1016,14 +1014,14 @@ once U2 has landed.
 - **The USB stick** runs from its RAM root and is not updated; a new stick is
   its update.
 - **A whole-disk install** ([`nvme-install-plan.md`](nvme-install-plan.md))
-  uses this same scheme on its system volume and needs neither revision 1's
-  second slot partition nor its `lazyboot` and `state` partitions; that plan's
-  layout table should shrink accordingly. With no GRUB in front, the loader is
+  uses this same scheme on its system volume and needs no
+  second slot partition, `lazyboot` or `state` partition; that plan's layout
+  table should shrink accordingly. With no GRUB in front, the loader is
   the firmware's boot entry and decision 6's grubenv is simply unused.
 
 ## Release pipeline
 
-As revision 1 (decided 2026-10-04): `.github/workflows/release.yml`
+`.github/workflows/release.yml`
 builds every `v*` tag. From U1 it also builds one `.lzu` per suite (`base`, `full`; never with SRB2Kart data, decision 15; the `full` build reuses the WebKit Docker volume between runs); a separate `sign`
 job, in the `release` GitHub environment (tag refs `v*` only, maintainer
 approval), downloads the bundle, signs `manifest.toml`, uploads
@@ -1046,8 +1044,8 @@ under 500 lines. The harness is `tools/update/run.py`, built on
 |---|---|---|
 | **U0** Layout and migration | `/releases/<id>/` layout written by the image build (the `dev` release, replace by rename) and by `lazyos-install` (fresh install, and conversion of an existing volume by rename); `SubtreeFs` and the `ro,nosuid` `/system` mount; the kernel mounts its own built-in release id's tree; `/docs/os` to `/system/docs`; new `libs/fhs` constants; mutable `/system/etc` files moved to `/conf`; `python tools/fhs/check_literals.py` green | `fs` suite: subtree mount reads, `EROFS` on every write path, a missing tree refused by name, a soak of mount and unmount; `cargo test -p lazyos-install -p build-support-tests`: conversion keeps `/conf`, `/apps`, `/logs` byte-identical, a rebuild never writes into an inode with two links; harness: install an old-layout volume, convert, boot, the desktop and a confd key are there |
 | **U1** Bundles and staging | `libs/lzupdate` (manifest, container via `lazypkg`'s reader, Ed25519 verify with the signature format written down, staging with links, `.partial` reclaim, space check, floor), shared by the build, `lazyos-install` and `updated`; `tools/update/build.py`, `keygen.py`; `LAZYOS_UPDATE_KEY` makes `cargo build` write the `.lzu` (`run_demo.py --update-key`, the launcher's Advanced tab through `tools/lazygui/catalog.py` and `test_catalog.py`); the `sign` job; `lazyos-install update` stages instead of overwriting; `lazyos-install check [--repair]` | `cargo test -p lzupdate`: wrong key, a flipped byte per file, unknown manifest field, downgrade, below the floor, expired feed, path escape, zip64, oversize, setuid refused, mode or owner mismatch never linked; a power cut at every write of staging (ext2fs crash prefixes) leaves the running release bootable, never a link count too low, and the next start reclaims; fuzz on manifest and container |
-| **U1b** Suites | `tools/suites.toml` and `tools/suites.py`; `run_demo.py --suite NAME [--with OPT]` setting the existing per-feature flags (so their prerequisite builds run) and the OS size; the *Software: Base / Full* control on the launcher's Simple tab and in the stick maker, through `catalog.py` (`build_env`, `build_plan`); `tools/update/build.py --suite`; the suite and switches recorded in `RELEASE`; release limits in `/system/etc/limits.cfg` read by the kernel after the `/system` mount; external manifest entries and the SRB2Kart fetch in `lzupdate`; `lazyos-install` sizing advice from the stick's suite; `release.yml` building `base` and `full` | `python tools/test_suites.py`: every switch a suite names exists in `build-switches.md` and has a `run_demo.py` flag, no test switch is in a suite, `full` includes every app switch not marked test-only (a new app must choose), the OS size matches `osvolume.py`; `tools/lazygui/test_catalog.py` for the control; `cargo test -p lzupdate`: an external entry linked, fetched (digest checked) or refused offline, a bundle carrying external bytes refused by the build; kernel `mount_suite`: release limits applied, an ESP line wins, an early key in `limits.cfg` refused, the older release's limits after a fallback; `tools/update/run.py --suite full` (nightly, heavy): install `base`, update to `full`, LazyWeb and Doom open, fall back to `base` with `/conf` restored |
-| **U2a** GRUB spike | the snippet against real GRUB: Ubuntu 2.14 on the box and `grub-mkstandalone` in `tools/install/run.py --via grub`; `load_env` and `save_env` on the ext2 partition, `default` and `timeout` overriding `00_header` and `recordfail`, both the `40_lazyos` and the `custom.cfg` placement | the countdown 4, 3, 2, 1, 0 read back from `grubenv` across five boots, then the default again; a corrupt `grubenv` leaves the default alone. Blocks U2's GRUB half, not the loader |
+| **U1b** Suites (the build-side half is built: `tools/suites.toml`, `tools/suites.py`, `run_demo.py --suite NAME [--with OPT]`, the *Software: Base / Full* control through `catalog.py`, `python tools/test_suites.py`) | what is left: `tools/update/build.py --suite`; the suite and switches recorded in `RELEASE`; release limits in `/system/etc/limits.cfg` read by the kernel after the `/system` mount; external manifest entries and the SRB2Kart fetch in `lzupdate`; `lazyos-install` sizing advice from the stick's suite; `release.yml` building `base` and `full` | `python tools/test_suites.py`: every switch a suite names exists in `build-switches.md` and has a `run_demo.py` flag, no test switch is in a suite, `full` includes every app switch not marked test-only (a new app must choose), the OS size matches `osvolume.py`; `tools/lazygui/test_catalog.py` for the control; `cargo test -p lzupdate`: an external entry linked, fetched (digest checked) or refused offline, a bundle carrying external bytes refused by the build; kernel `mount_suite`: release limits applied, an ESP line wins, an early key in `limits.cfg` refused, the older release's limits after a fallback; `tools/update/run.py --suite full` (nightly, heavy): install `base`, update to `full`, LazyWeb and Doom open, fall back to `base` with `/conf` restored |
+| **U2a** GRUB spike (built: `tools/install/grubenv_run.py`) | the snippet against real GRUB: Ubuntu 2.14 on the box and `grub-mkstandalone` in `tools/install/run.py --via grub`; `load_env` and `save_env` on the ext2 partition, `default` and `timeout` overriding `00_header` and `recordfail`, both the `40_lazyos` and the `custom.cfg` placement | the countdown 4, 3, 2, 1, 0 read back from `grubenv` across five boots, then the default again; a corrupt `grubenv` leaves the default alone. Blocks U2's GRUB half, not the loader |
 | **U2** Loader, control, GRUB | `libs/bootctl`; the loader's ext2 read, rules, in-place write and `FlushBlocks` (`vendor/bootloader/uefi`); `system.id`; the rescue path; the snippet in `40_lazyos.in` and `custom.cfg` and `grubenv`, written by `lazyos-install` (and removed by `uninstall` with `system.id`); the trial-boot panic reboot | `cargo test -p bootctl`: torn copies, CRC, sequence wrap, every rule, a seeded soak of random power cuts over the loader's `BlockIO` shim under the ext2 checker; harness under OVMF through real GRUB: a release whose kernel panics is booted three times, then the previous one boots with `UPDATE:FALLBACK` and `grubenv` back at 0; when every release fails, `lazyos_boots` ends in Linux; a wiped `bootctl` boots the rescue kernel on its own tree; Linux's entry and files byte-identical |
 | **U3** `updated`, `updatectl`, Settings | `idl/update.midl`, the service, `_update` and its file policy, `elevd` actions `update.install`/`rollback`/`restart`, the `/conf` snapshot and restore in `init`, `pkgd` two-way core reconcile, Settings > Updates (file install, status, rollback, restart), the `UPDATE` trace channel, `updatectl` on the native execve list, `run_demo.py --update-dev-key` and its launcher control | harness: install N+1 from `/home`, restart, `UPDATE:GOOD`, `/system` is N+1, core apps upgraded, settings kept; kill QEMU mid-staging, N still boots and `updatectl status` explains; staging after an unclean stop works, pruning waits; rollback returns to N with core apps and `/conf` restored; account attack harness: the session cannot write `/releases` or call `Install` without the prompt; screenshot of the Settings page read |
 | **U4** Feed and push | the feed client (rustls, system CA bundle), channels, a daily check and a notification, `tools/update/push.py` and the `dbgd` path for the dev loop | a local HTTPS server under the test CA (as `tools/net/tls_run.py`): found, downloaded, installed, booted; truncated download, wrong digest, stale feed refused and explained |
@@ -1059,7 +1057,7 @@ and U2 together make the first `lazyos-install update` from Linux the last
 mandatory one; U1 and U3 give updates from a file
 with fallback; U1b gives the full suite and suite changes; U4 gives one click; U5 is independent and can go first.
 
-### Package track (revision 3)
+### Package track
 
 These phases make the units of U1-U4 packages instead of one tree. P0-P2 do not
 touch boot and run beside U0-U2; P3 joins them to U1/U3, so **U1's `lzupdate`
@@ -1211,7 +1209,7 @@ then P6 and P7.
     switch choose `full`, an option or test-only, so the suite cannot drift
     from the app list silently; the choice itself is a review question.
 
-Revision 3 adds:
+Package-model risks:
 
 11. **Reproducibility may be expensive.** Rust embeds paths and sometimes
     hashes, and the kernel is built through an artifact dependency. A package

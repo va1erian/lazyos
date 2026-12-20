@@ -5,11 +5,14 @@
 
 **Layout.** `kernel/src/arch/mod.rs` is a facade: it builds one CPU backend,
 picked by the target, and re-exports its modules, so nothing outside the
-backend writes `crate::arch::x86_64::..`. The one real backend is
-`kernel/src/arch/x86_64/`; every other target builds `kernel/src/arch/null/`
+backend writes `crate::arch::x86_64::..`. `x86_64` builds
+`kernel/src/arch/x86_64/` with `platform/pc/`; `wasm32` builds
+`kernel/src/arch/wasm/` with `platform/web/` (the kernel in one linear memory,
+run by a host page or Node); every other target builds `kernel/src/arch/null/`
 (and `platform/null/`), which has every seam and nothing behind it, so
 `python tools/arch/check_targets.py` (CI) can type-check the neutral kernel
-for `aarch64-unknown-none` and `wasm32-unknown-unknown`. Neutral code reaches the CPU only through the
+for `aarch64-unknown-none` and `wasm32-unknown-unknown`. The rest of this page
+is the x86-64 backend. Neutral code reaches the CPU only through the
 seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
 `arch::cpu`, `arch::smp`, `arch::trap` (with the syscall gate,
 `arch::trap::syscall`), `arch::exec`, `arch::fpu`, `arch::tls`,
@@ -18,14 +21,14 @@ seams of [portability.md](portability.md) (`arch::irq`, `arch::time`,
 as `arch::lapic`. The backend's other modules are still reachable as
 `crate::arch::<module>` from the backend and from `kernel/src/tests/x86_64/`;
 the leak lint's `facade` rule fails any other use, and since A9 a
-neutral file that needs one does not build for another target. Since A6 the timers (`arch::timer`), the PAT
-(`arch::aspace::write_combine`) and the clock reading of the perf build
-(`arch::cpu::clock_interval`) have theirs; since A7 the CPUs do
+neutral file that needs one does not build for another target. The timers
+(`arch::timer`), the PAT (`arch::aspace::write_combine`) and the clock reading
+of the perf build (`arch::cpu::clock_interval`) have seams; so do the CPUs
 (`arch::smp`: count, start, IPIs, stop; its x86 mechanism is the backend's
-`arch::mp`, with `percpu`, `nmi`, `gdt` and `lapic` behind it), the
+`arch::mp`, with `percpu`, `nmi`, `gdt` and `lapic` behind it); the
 `syscall` gate is `arch::trap::syscall` and `pagewalk` reads the
 backend's own walk. The fault probes only the suite uses (`fault`,
-`fault_report`, `fault_storm`, `probe`) need no seam: since A9 the cases
+`fault_report`, `fault_storm`, `probe`) need no seam: the cases
 that use them are in `kernel/src/tests/x86_64/`. The board around the CPU has the
 same shape: `kernel/src/platform/mod.rs` re-exports
 `kernel/src/platform/pc/`, whose seams are `platform::irq` (the interrupt
@@ -44,9 +47,9 @@ x86-64 outside those two directories is counted by
 |---|---|
 | `kernel/src/arch/mod.rs`, `kernel/src/platform/mod.rs` | The facades (above) |
 | `kernel/src/arch/x86_64/mod.rs` | `init()` order: `cpu` -> `gdt` -> `idt::init_hardware` -> `linux`; `main.rs`'s `init_hardware` then runs `platform::init` (the i8042 and the PS/2 mouse) and `arch::cpu::report_clock` (`HW:CPU:CLOCK`), for a normal boot and the test kernel alike |
-| `kernel/src/platform/pc/handoff.rs` | S12: the bootloader's config and entry point; `BootInfo` becomes a `Handoff` (memory map, framebuffer, ACPI RSDP, UEFI or BIOS, ramdisk, physical offset) before `kernel_main` runs |
-| `kernel/src/platform/pc/irq.rs` | S10: the interrupt controller as the kernel sees it (mask, EOI, spurious lines, the MSI message), over `irqchip`, `pic` and `lapic` |
-| `kernel/src/platform/pc/pio.rs`, `platform/pc/bus/` | S11: port I/O (`AVAILABLE`, `inb`..`outl`, `insw_bytes`); PCI configuration (`cfg_read`/`cfg_write`: mechanism 1 below 0x100, ECAM from the MCFG above) |
+| `kernel/src/platform/pc/handoff.rs` | the bootloader's config and entry point; `BootInfo` becomes a `Handoff` (memory map, framebuffer, ACPI RSDP, UEFI or BIOS, ramdisk, physical offset) before `kernel_main` runs |
+| `kernel/src/platform/pc/irq.rs` | the interrupt controller as the kernel sees it (mask, EOI, spurious lines, the MSI message), over `irqchip`, `pic` and `lapic` |
+| `kernel/src/platform/pc/pio.rs`, `platform/pc/bus/` | port I/O (`AVAILABLE`, `inb`..`outl`, `insw_bytes`); PCI configuration (`cfg_read`/`cfg_write`: mechanism 1 below 0x100, ECAM from the MCFG above) |
 | `kernel/src/platform/pc/power.rs`, `acpi_sleep.rs` | Reset (the 8042, then a triple fault) and power-off (ACPI S5 from the FADT and `\_S5`, then QEMU's ports, then a halt) |
 | `kernel/src/arch/x86_64/timer.rs` | The timer seam: `program_deadline`, `end_of_tick`, `stale_tick`, `set_local_tick`, `tick_held`/`set_tick_held` (the tick's line at the interrupt controller) |
 | `kernel/src/arch/x86_64/aspace/pat.rs` | PAT entry 7 as write-combining for the framebuffer (`write_combine`, `this_cpu` at AP start), `wbinvd` after a memory-type change |
@@ -64,22 +67,22 @@ x86-64 outside those two directories is counted by
 | `kernel/src/platform/pc/pit.rs` | The 8254 as boot evidence: the channel-0 probe (does it count, does IRQ0 arrive) and the channel-2 window the APIC timer is calibrated against |
 | `kernel/src/platform/pc/rtc.rs`, `raw_serial.rs` | The CMOS clock; a lock-free 16550 writer for NMI and panic paths |
 | `kernel/src/platform/pc/acpi_tables.rs` | `libs/acpi` over the physical map: RSDP -> XSDT/RSDT -> FADT, MADT, HPET, MCFG, DSDT (`HW:ACPI:` line) |
-| `kernel/src/arch/x86_64/cpu.rs` | S3: `cpu::local()`, `cpu::id()`, `cpu::area(i)` over the per-CPU areas of `percpu.rs`; FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
-| `kernel/src/arch/x86_64/fpu.rs` | S7: per-task register areas (`FpState`) and the `XSAVE`/`FXSAVE` calls; the scheduler reaches them through `exec::save_user_state`/`load_user_state`, signal frames through `arch::fpu` |
-| `kernel/src/arch/x86_64/trap/` | S7: `TrapFrame` (the saved frame of every gate, its layout private), `UserContext` (a user register set), `sanitize_flags`, and the native `int 0x80` stub (`native.rs`) |
-| `kernel/src/arch/x86_64/exec/` | S7: first frames (`new_context`, `new_thread_context`, `new_kernel_context`), the timer/yield stubs and `schedule_gate` (`switch.rs`), `switch`, `resume`, and the per-task CPU state the scheduler swaps (`save_user_state`, `load_user_state`, `set_kernel_stack`) |
-| `kernel/src/arch/x86_64/segs.rs`, `tls.rs` | S7: the user's `%fs`/`%gs` selectors per task; the thread pointer (`tls::set`, `IA32_FS_BASE`) |
+| `kernel/src/arch/x86_64/cpu.rs` | `cpu::local()`, `cpu::id()`, `cpu::area(i)` over the per-CPU areas of `percpu.rs`; FPU/SSE enable (clear `CR0.EM`, set `CR4.OSFXSR`), and AVX state when the CPU has it (`CR4.OSXSAVE`, `XCR0`; below) |
+| `kernel/src/arch/x86_64/fpu.rs` | per-task register areas (`FpState`) and the `XSAVE`/`FXSAVE` calls; the scheduler reaches them through `exec::save_user_state`/`load_user_state`, signal frames through `arch::fpu` |
+| `kernel/src/arch/x86_64/trap/` | `TrapFrame` (the saved frame of every gate, its layout private), `UserContext` (a user register set), `sanitize_flags`, and the native `int 0x80` stub (`native.rs`) |
+| `kernel/src/arch/x86_64/exec/` | first frames (`new_context`, `new_thread_context`, `new_kernel_context`), the timer/yield stubs and `schedule_gate` (`switch.rs`), `switch`, `resume`, and the per-task CPU state the scheduler swaps (`save_user_state`, `load_user_state`, `set_kernel_stack`) |
+| `kernel/src/arch/x86_64/segs.rs`, `tls.rs` | the user's `%fs`/`%gs` selectors per task; the thread pointer (`tls::set`, `IA32_FS_BASE`) |
 | `kernel/src/arch/x86_64/msr.rs` | `IA32_EFER/STAR/LSTAR/FMASK/FS_BASE` read/write wrappers |
-| `kernel/src/arch/x86_64/trap/syscall/` | S7, the `syscall` gate: `entry.rs` is `linux_syscall_entry` and its MSRs; `mod.rs` reads and rewrites the in-progress syscall's frame on the task's kernel stack as a `UserContext` (`context`, `set_context`, `user_sp`, `set_entry`) |
+| `kernel/src/arch/x86_64/trap/syscall/` | The `syscall` gate: `entry.rs` is `linux_syscall_entry` and its MSRs; `mod.rs` reads and rewrites the in-progress syscall's frame on the task's kernel stack as a `UserContext` (`context`, `set_context`, `user_sp`, `set_entry`) |
 | `kernel/src/process/gate.rs` | The native dispatcher (`dispatch(&TrapFrame)`): entry and exit work and the routing table |
 | `kernel/src/latency/window.rs` | Interrupt windows: bounded interrupts-off stretches inside syscalls |
 | `kernel/src/latency/irqoff.rs` | Worst interrupts-off stretch per syscall, `IRQOFF:MAX` reports |
-| `kernel/src/arch/x86_64/time.rs` | S2: the cycle counter (`time::cycles`, the TSC), its calibration, tick catch-up, `missed_ticks`, `monotonic_ns` |
-| `kernel/src/arch/x86_64/irq.rs` | S1: the interrupt mask (`irq::disable`, `enable`, `enabled`, `without`, `save`/`restore`, `wait`, `take_pending`) |
+| `kernel/src/arch/x86_64/time.rs` | the cycle counter (`time::cycles`, the TSC), its calibration, tick catch-up, `missed_ticks`, `monotonic_ns` |
+| `kernel/src/arch/x86_64/irq.rs` | the interrupt mask (`irq::disable`, `enable`, `enabled`, `without`, `save`/`restore`, `wait`, `take_pending`) |
 | `kernel/src/arch/x86_64/window_tick.rs` | The tick inside an interrupt window, which `timer_isr` calls instead of `schedule` |
-| `kernel/src/arch/x86_64/hwrand.rs` | S14: `cpu::hw_random` (`RDSEED`, then `RDRAND`) |
-| `kernel/src/arch/x86_64/layout.rs` | S5: the x86-64 virtual layout (`PAGE_SIZE`, `USER_TOP`, `SHARED_WINDOW`, `USER_END`, `KERNEL_BASE`, the PML4 indices) and `check_kernel_table`; neutral code reads it as `mem::layout` |
-| `kernel/src/arch/x86_64/addr.rs` | S5: conversions between `mem::PhysAddr` and the `x86_64` crate's, for its paging and `CR3` calls |
+| `kernel/src/arch/x86_64/hwrand.rs` | `cpu::hw_random` (`RDSEED`, then `RDRAND`) |
+| `kernel/src/arch/x86_64/layout.rs` | the x86-64 virtual layout (`PAGE_SIZE`, `USER_TOP`, `SHARED_WINDOW`, `USER_END`, `KERNEL_BASE`, the PML4 indices) and `check_kernel_table`; neutral code reads it as `mem::layout` |
+| `kernel/src/arch/x86_64/addr.rs` | conversions between `mem::PhysAddr` and the `x86_64` crate's, for its paging and `CR3` calls |
 
 **FPU, SSE and AVX state** (`cpu.rs`, `arch/x86_64/fpu.rs`, issues #373, #822).
 `CPUID` reports AVX whatever the OS did, but a VEX instruction raises `#UD`
@@ -90,11 +93,11 @@ SSE | AVX (`0x7`), nothing else. AVX-512, MPX, PKRU and the rest stay off
 because nothing saves their state, so `XGETBV` shows user code exactly what
 the kernel handles. The boot prints `HW:CPU:fpu xsave_mask=<xcr0> area=<bytes>
 mxcsr_mask=<mask>`. Without `XSAVE`/`AVX` (QEMU's default `qemu64` model) the
-kernel keeps `FXSAVE` and `OSXSAVE` stays clear, as before.
+kernel keeps `FXSAVE` and `OSXSAVE` stays clear.
 
 Each task slot owns one static 64-byte-aligned area of `fpu::AREA_SIZE` = 832
 bytes (`FXSAVE` image, `XSAVE` header, `YMM_Hi128`; the static array is 1024
-slots, about 850 KiB); only the first 512 are used on an `FXSAVE` CPU. The
+slots, 832 KiB); only the first 512 are used on an `FXSAVE` CPU. The
 scheduler `XSAVE`s the outgoing task into its area and `XRSTOR`s the incoming
 one's (plain `XSAVE`, with the full `XCR0` mask: not `XSAVEOPT`/`XSAVEC`, so the
 header's reserved words stay zero in every area and a signal frame can carry
@@ -109,7 +112,7 @@ own `MXCSR_MASK` (not the image's), `XSTATE_BV` is cut to `XCR0`, and the
 compaction bit and reserved header words are cleared, since any of them would
 raise `#GP` in ring 0.
 
-**GDT layout** (`gdt.rs:39`) - order matters for `sysret`, which loads
+**GDT layout** (`gdt.rs`) - order matters for `sysret`, which loads
 `CS = base+16`, `SS = base+8`:
 
 | Selector | Descriptor |
@@ -124,7 +127,7 @@ raise `#GP` in ring 0.
   `gdt::set_kernel_stack` from the scheduler; IST index 0 is the double-fault
   stack (`DOUBLE_FAULT_IST`).
 
-**IDT** (`idt.rs:16`) - vectors in use:
+**IDT** (`idt.rs`) - vectors in use:
 
 | Vector | Handler | Notes |
 |---|---|---|
@@ -159,14 +162,13 @@ per-task thread pointer, restored on every context switch.
 - `context` and `user_sp` read the task's own kernel-stack frame, so a
   blocked task cannot observe another task's state. `clone` and `fork`
   build the child's first frame from the same frame, read below the
-  creator's own stack top (`context_below`); until A7 they read
-  a per-CPU copy the stub also wrote (`EntrySnapshot`), which a sibling's
-  syscall on the same CPU could overwrite while the creator was blocked.
+  creator's own stack top (`context_below`), never from a per-CPU copy a
+  sibling's syscall on the same CPU could overwrite.
 
 **Native entry decisions** (`arch/x86_64/trap/native.rs`, `process/gate.rs`)
 
 - `dispatch(&frame)` sees `frame.syscall_nr()` (`rax`); `0` exits, 1-5 and 7-35 are
-  dispatched (6, the old command-line spawn, is retired) (see [processes.md](processes.md), [ipc-fabric.md](ipc-fabric.md),
+  dispatched (6 is retired) (see [processes.md](processes.md), [ipc-fabric.md](ipc-fabric.md),
   [display.md](display.md)); unknown numbers return `u64::MAX`.
 - Every user pointer, native or Linux, is validated against the caller's page
   tables before the kernel touches it (`user_ptr::try_*`, backed by
@@ -238,12 +240,11 @@ per-task thread pointer, restored on every context switch.
 **Status.** Working: preemptive demo boot, Linux `syscall` shim, native gate,
 page-fault COW/demand-zero/`SIGSEGV`. SMP is built behind `LAZYOS_SMP=1`
 (per-CPU areas, AP bring-up, IPIs and TLB shootdown under `arch/x86_64/mp/` and
-`arch/x86_64/percpu.rs`, reached through `arch::smp` since A7; as built: [smp.md](smp.md), plan:
+`arch/x86_64/percpu.rs`, reached through `arch::smp`; as built: [smp.md](smp.md), plan:
 [`../smp-plan.md`](../smp-plan.md)); the interrupt-window contract covers the
-window-safe IPI handlers too. The backend sits behind the facade but its interface is still x86-64's own:
-the seams that make it neutral are in
-[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), and what has
-been done is in [portability.md](portability.md). The legacy lines go through the
+window-safe IPI handlers too. The seams that make the kernel neutral, the plan behind them and what is
+done are in [portability.md](portability.md) and
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md). The legacy lines go through the
 I/O APIC when the MADT names one (the 8259 and the local APIC's LINT0 are then
 masked; `LAZYOS_IRQCHIP=pic` keeps the 8259 in virtual wire), and userspace
 drivers take MSI/MSI-X vectors ([interrupts.md](interrupts.md), issue #616).
