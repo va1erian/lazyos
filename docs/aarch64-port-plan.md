@@ -7,8 +7,9 @@ box built on the Rockchip RK3399. It builds on the seams of
 to A9) and follows the order the WebAssembly backend took (step 2, WA1 to
 WA5): suite first, then programs, then services, then the desktop.
 
-Status: plan only (stage AA0). No aarch64 code runs yet; the `null`
-backend type-checks the neutral kernel for `aarch64-unknown-none` in CI
+Status: AA0 (this plan) and AA1 (`libs/fdt`, the device tree reader) are
+done. No aarch64 kernel code runs yet; the `null` backend type-checks the
+neutral kernel for `aarch64-unknown-none` in CI
 (`tools/arch/check_targets.py`).
 
 ## 1. Why this board, and what is known about it
@@ -163,7 +164,7 @@ after every stage (codegen compared as in step 1).
 | Stage | What | Verification |
 |---|---|---|
 | **AA0** Plan | This page. | Review. |
-| **AA1** Device tree | `libs/fdt`: a `no_std` reader of flattened device trees (header, structure and strings blocks, nodes by path, `compatible`, `reg` with `#address-cells`/`#size-cells`, `memory` nodes, `chosen/stdout-path`, aliases). Untrusted bytes: every offset and length checked, no panic on any input. | Host tests on QEMU's `virt` blob and a hand-built RK3399 tree; a soak over every truncation and every byte flip, as `libs/wasmprog` has. |
+| **AA1** Device tree (done) | `libs/fdt`: a `no_std` reader of flattened device trees (header, structure and strings blocks, nodes by path, `compatible`, `reg` with `#address-cells`/`#size-cells`, `memory` nodes, `chosen/stdout-path`, aliases). Untrusted bytes: every offset and length checked, no panic on any input. | Host tests on QEMU's `virt` blob and a hand-built RK3399 tree; a soak over every truncation and every byte flip, as `libs/wasmprog` has. |
 | **AA2** Backend skeleton | `arch/aarch64` and `platform/dt` with the facade wiring; the target tables move the kernel to the softfloat triple; the `null` check moves to riscv64. Functions not yet written are `unimplemented!()` as in `null`. | `check_targets.py` for aarch64 (the real backend) and riscv64 (`null`); the leak lint; x86 codegen identical. |
 | **AA3** First boot | The `Image` header, the entry (EL2 to EL1, relocations, identity map, MMU on), the exception vectors (a fault prints `ESR_EL1`, `FAR_EL1`, `ELR_EL1` and stops), the hand-off from the device tree, PL011 and DesignWare UART consoles. `tools/aarch64/build.py` builds the `Image`; `tools/aarch64/run.py` boots it on QEMU; a judge reads serial. | `LazyOS: kernel entered` on QEMU at EL1 and at EL2; the UART drivers against fakes; a CI step. |
 | **AA4** Suite | GICv3, the ARM generic timer, the cycle counter (`CNTVCT_EL0` with `CNTFRQ_EL0`), `TPIDR_EL1` CPU-local state, the framebuffer of decision 7, memory from the device tree. The kernel suite runs on QEMU with a skip list (`kernel/src/tests/aarch64_skip.txt`) like wasm's. | The suite on QEMU, judged like `tools/wasm/run.py`; skips named with reasons. |

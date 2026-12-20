@@ -610,6 +610,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fdt"
+version = "0.1.0"
+dependencies = [
+ "fuzzkit",
+]
+
+[[package]]
 name = "fhs"
 version = "0.1.0"
 dependencies = [
