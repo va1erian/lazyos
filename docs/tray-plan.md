@@ -1,11 +1,16 @@
 # Tray icons and resident apps (plan)
 
-Status: **T0-T3 implemented** (interfaces, icons, menus, resident apps and
-the Volume and Network Status applets); T4 (flyouts) and T5 (overflow
-panel, settings, Rhai) remain. Covers the "tray" that `shell-plan.md` (S5.3) and
-`platform-plan.md` promise for LazyShell's taskbar, and the app lifecycle
-it needs: a *resident* app that keeps running with no window and shows itself
-through a taskbar icon, a tooltip, a menu and, on a click, a small flyout.
+Status: **T0-T3 implemented** (interfaces, icons, menus, resident apps and the
+Volume and Network Status applets). T4 (flyouts) is half built: `xuid` serves
+`Role::Popup` and `AllowPopup`, but the shell sends `popup: 0` in `Activate`
+and no app draws a flyout (Volume has no slider). T5 is open: the layout shows
+an overflow chevron and the model reads `user/<uid>/tray/order` and
+`tray/hidden/<app>`, but there is no overflow panel, no Settings pane that
+writes them and no Rhai tray binding. Covers the "tray" that `shell-plan.md`
+(S5.3) and `platform-plan.md` promise for LazyShell's taskbar, and the app
+lifecycle it needs: a *resident* app that keeps running with no window and
+shows itself through a taskbar icon, a tooltip, a menu and, on a click, a small
+flyout.
 
 Related: [`shell-plan.md`](shell-plan.md) (LazyShell, one owner per concern),
 [`packages.md`](packages.md) (manifests, labels, consent, `autostart`, icons),
@@ -91,14 +96,14 @@ Related: [`shell-plan.md`](shell-plan.md) (LazyShell, one owner per concern),
 
 New file `idl/tray.midl`, served by LazyShell under `os.lazy.shell.tray`
 (generated stubs through `midlc`, `idl/manifest.json` updated, Rhai API
-regenerated). Sketch; the final definitions are `idl/tray.midl` and
-`idl/init_app.midl` (T0), which differ from it in four places: `midlc`
-does not nest `Option<Array<...>>`, so `Icon.pixels` is a plain array
-(empty for none) and `Update` takes `menu: Option<Menu>`, a struct holding
-the rows; and Rhai reserves `package` and `default`, so those fields are
-`Icon.file` and `MenuItem.is_default`. The resident-apps topic is declared
-in `idl/init.midl` (its publisher's interface), the tray generation topic in
-`idl/tray.midl`.
+regenerated). The sketch below is the shape; the definitions are `idl/tray.midl` and
+`idl/init_app.midl`, which differ from it in four places: `midlc` does not
+nest `Option<Array<...>>`, so `Icon.pixels` is a plain array (empty for none)
+and `Update` takes `menu: Option<Menu>`, a struct holding the rows; Rhai
+reserves `package` and `default`, so those fields are `Icon.file` and
+`MenuItem.is_default`; and event methods are declared `event`, not `oneway`.
+The resident-apps topic is declared in `idl/init.midl` (its publisher's
+interface), the tray generation topic in `idl/tray.midl`.
 
 ```idl
 /// The taskbar tray (docs/tray-plan.md), served by LazyShell. One item per
@@ -183,9 +188,8 @@ Append-only additions elsewhere:
 
 - `os.lazy.display.v1`: `Role::Popup` and `AllowPopup(task: U64, token: U64,
   x, y, w, h)` (shell-only) for flyouts (§7.3).
-- `os.lazy.init.v1`: `AppInfo.resident`; the `Launch` reply gains
-  `existing: Bool`; `Stop`'s contract changes to "replies after every
-  target has exited" (§5), same signature.
+- `os.lazy.init.v1`: `AppInfo.resident`; the `Launch` reply carries
+  `existing: Bool`; `Stop` replies after every target has exited (§5).
 - `os.lazy.shell.v1` `Status()` gains `tray: Array<TrayEntry>` (app, tooltip,
   status, custom or default, visible) so tests and scripts can read the tray.
 - Topic `session/{session}/apps/resident` (retained, published by `init`):
@@ -261,16 +265,15 @@ resident = true       # new: may run with no window; single instance; always in 
   `Quit` at once with the time left; if not, the app is killed when the
   grace ends, the same bounded outcome as an app that ignores `Quit`.
   **`Stop` replies only once every target has exited**, whether it quit on
-  its own or was killed after the grace (today's `Stop` sends `SIGKILL` and
-  answers at once, while a target parked in the kernel may still be
-  running). `init` is one task, so it does not block: it keeps the
+  its own or was killed after the grace (a target parked in the kernel may
+  still be running after a `SIGKILL`). `init` is one task, so it does not block: it keeps the
   transaction and answers it from the reap of the last target (or the
   grace timer's kill and its reap). `pkgd` therefore revokes the policy and
   deletes the files only after nothing runs on them. A resident app with durable
-  state still serves `os.lazy.lifecycle.v1` for shutdown as today.
+  state still serves `os.lazy.lifecycle.v1` for shutdown.
 - **Restart policy** through `libs/svcpolicy`: a resident app that crashes
   after it ran past the start-up window is restarted with backoff (bounded
-  like services); one that fails while starting keeps today's "stopped
+  like services); one that fails while starting gets the "stopped
   unexpectedly" notice and is not restarted. A `Quit`-requested exit is never
   a crash.
 - **Publication.** `init` keeps `session/{session}/apps/resident` current on
@@ -293,11 +296,9 @@ choices one line each, but the app owns them:
 | `Quit(grace)` | save, exit before the grace runs out |
 | tray generation changed | `Set` again (the library does this) |
 
-**xui runtime.** `xui_app::launch` gains a resident entry point: the event
-loop runs with zero windows, woken by the tray and lifecycle channels and
-topic bells; windows open and close on demand. Whether
-`xui_core::app::run_app` can idle with no surface, or needs a small
-"no window" backend mode, is the first thing T3 checks.
+**xui runtime.** `xui_app::resident` runs the event loop with zero windows,
+woken by the tray and lifecycle channels and topic bells; windows open and
+close on demand.
 
 ## 6. Icons
 
@@ -373,7 +374,7 @@ and the Rhai bindings.
 
 - `Tray` holds at most one item per app, in display order: first appearance,
   then the order the user set (`user/<uid>/tray/order`, and
-  `user/<uid>/tray/hidden/<app>` in `confd`; Settings writes them, §9 T5).
+  `user/<uid>/tray/hidden/<app>` in `confd`; the Settings pane that writes them is T5).
 - Layout: the tray sits between the window entries and the clock.
   `taskbar::entry_rects(count, screen_w, right_reserved)` takes the clock
   plus the tray width; tray cells are 24 dp with 16 dp icons (32 px at 2x).
@@ -390,10 +391,9 @@ and the Rhai bindings.
 - Split by responsibility (each file under 500 lines): `service.rs` (decode,
   authorize, apply), `resident.rs` (the resident-apps topic, default items),
   `icon.rs` (source resolution and fallback, Lucide names through
-  `lazyicons`), `paint.rs`,
-  `menu.rs` (the declarative menu as a shell `Panel`, reusing the start
-  menu's look), `tooltip.rs`, `overflow.rs`,
-  `liveness.rs`.
+  `lazyicons`), `paint.rs`, `menu.rs` (the declarative menu as a shell
+  `Panel`, reusing the start menu's look), `tooltip.rs`, `input.rs`,
+  `generation.rs`, `liveness.rs`.
 - Input: left click per the item's `activate` (`Event` -> `Activate`,
   `Menu` -> open the menu, `DefaultItem` -> the default row); right click
   always opens the menu, since every menu ends with the shell's Quit row
@@ -406,6 +406,9 @@ and the Rhai bindings.
   (`tray:<app>`), so sessions click by name.
 
 ### 7.3 Flyouts (anchored popups)
+
+The `xuid` side (`AllowPopup`, `Role::Popup`) is built; the shell side (a
+minted token in `Activate`) and the app side are T4.
 
 A flyout is an app-drawn surface (a volume slider, a network list) next to its
 icon. To keep apps from opening chromeless overlays at will:
@@ -476,8 +479,7 @@ checks; no `LABEL:DENY` under the trace.
 
 ### T2 - Menus (S)
 Declarative menus rendered by the shell (checks, radios, separators, one
-submenu level), the unremovable Quit row (stopping through `init.Stop` as
-it is until T3 adds `Quit`). Keyboard navigation landed with issue #648:
+submenu level), the unremovable Quit row (`init.Stop`). Keyboard navigation (issue #648):
 shell panels never take keyboard focus, so while a panel menu (or the tray,
 reached with **Win+B**) is open LazyShell holds the compositor's panel-key
 grab (`GrabPanelKeys`, `PanelKey` and `TrayKeys` in `os.lazy.display.v1`)
@@ -516,14 +518,14 @@ exit, an app ignoring `Quit` is killed after the grace
 start-up shows the notice; `tools/shutdown/run.py` still green; Volume's
 wheel changes the level and `tools/sound/run.py` hears it.
 
-### T4 - Flyouts (M)
+### T4 - Flyouts (M; `xuid` side built)
 `Role::Popup` and `AllowPopup` in xuid; the flyout API in `xui_app::tray`;
 Volume's slider flyout.
 **Evidence:** session opening, using and dismissing the flyout (outside
 click, Esc, second click); a popup without a token is refused
 (`XUID:POPUP:DENY`); a replayed token is refused.
 
-### T5 - Overflow, settings, Rhai (M)
+### T5 - Overflow, settings, Rhai (M; not built)
 Overflow panel; Settings -> Taskbar pane (per-app show/hide/order, persisted
 under `user/<uid>/tray/*`); Rhai `sys::tray` and lifecycle bindings and a
 resident mode for `lrplay` (a form with no window, events from the tray and

@@ -2,7 +2,7 @@
 
 > **Re-scoped 2026-10-17: the goal is the whole OS at 60 fps at 1440p, LazyWeb first (§11, with a measured baseline). Read §11 before §4: it changes the order.**
 >
-> **Status: draft, revision 4 (2026-10-13). The Linux-side G0 survey ran on the box and settled most of §2 (§2.1); the hardware-independent prep is built (survey script, `libs/intelgfx` parsers, now also tested against the box's real EDID and VBT; §10). No kernel, `user/` or `idl/` code yet.**
+> **Status: draft, revision 4 (2026-10-13), implementation notes to 2026-10-19. The Linux-side G0 survey ran on the box and settled most of §2 (§2.1); the hardware-independent prep is built (survey script, `libs/intelgfx` parsers, now also tested against the box's real EDID and VBT; §10). `gpud` G1 (read-only adoption, `idl/gpu.midl`, the beam) is built (§10, §11.4) and has not run on the box; nothing writes to the display yet.**
 > Goals: (1) mode setting, (2) audio over HDMI, (3) richer video,
 > (4) hardware graphics acceleration where achievable, all on the i3-7100U
 > mini PC ([kabylake-box-plan.md](kabylake-box-plan.md)).

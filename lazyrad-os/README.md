@@ -101,7 +101,7 @@ another reboot `lazyrad_home_reboot.json` finds
 The IDE's debugger (F9 breakpoints, F5 runs under it when one is set,
 F8 / Shift+F8 / Ctrl+Shift+F8 step, Locals, Call Stack and Immediate tabs) works
 here through the launcher seam, with no thread on either side
-([`docs/lazyrad-plan.md`](../docs/lazyrad-plan.md) section 8):
+([`docs/lazyrad-plan.md`](../docs/lazyrad-plan.md) section 4):
 
 | Piece | Where |
 |---|---|

@@ -7,8 +7,7 @@ doubles as a syntax tour. The page is drawn in the app by **`xui-markdown`**, xu
 view: it parses CommonMark with the GFM tables, strike-through and task lists, lays out the blocks on screen
 first and the rest in slices on a timer, and paints from cached layouts, so a long document opens at once and
 scrolls without shaping text. Docs needs no other service to show a page.
-(Until this change the page was HTML drawn by a light view of [`webd`](webd.md), WebKit; before that by Blitz
-and litehtml. The OS still has one web engine; a Markdown page does not need one.)
+The OS has one web engine ([`webd`](webd.md)); a Markdown page does not need it.
 
 ## How it works
 
@@ -26,9 +25,10 @@ file --worker thread: read (1 MiB at most) + xui_markdown::Document::parse--> Ar
 * **`xui-app/docs/src/links.rs`** says what a click on a link does (below).
 * **`xui-app/docs/src/app.rs`** is the window: a toolbar and one `MarkdownView` that fills the rest, laid out
   by xui (`column`, `fill(1)`), so it follows the window's size. `main.rs` only starts the platform.
-* **The UI thread does no I/O.** Opening a document starts a worker thread that reads and parses it and hands
-  the `Document` back through the window's proxy; a slower earlier load that finishes after a newer one is
-  dropped. The built-in welcome page is parsed in place.
+* **The UI thread does no I/O.** `xui-app/docs/src/loader.rs` is one worker thread for the life of the
+  window: it reads and parses documents and hands the `Document` back through the window's proxy; a request
+  overtaken by a newer one before it starts is skipped, and a slower earlier load that finishes after a newer
+  one is dropped. The built-in welcome page is parsed in place.
 * **Styling** comes from `xui_app::markdown`, shared with the Messenger Playground's doc pane: the UI face for
   text, JetBrains Mono for code, and ```` ```rhai ```` blocks coloured by the code editor's Rhai lexer
   (`xui_app::markdown::RhaiCode`). A code line wider than the page wraps onto more rows. Colours follow the
@@ -86,6 +86,5 @@ picture check on every change.
 * Images show as their alt text (the view does not load pictures); relative links to files other than
   Markdown go to `mimed`.
 * `mimed` registers Docs for the `open` and `view` verbs of `text/markdown`.
-  Docs is an optional app, so `open` names the Editor as a fallback: an
-  image without Docs opens Markdown in the Editor, which is also the `edit`
-  verb.
+  An image without Docs falls back to the Editor for `open`; the Editor is
+  also the `edit` verb.

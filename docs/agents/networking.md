@@ -9,7 +9,7 @@ program that runs as `fetch`, `curl` or `wget` by its name: rustls with
 certificates verified against `/etc/ssl/certs/ca-certificates.crt` (the
 Mozilla roots, written by the image build), `ureq` for HTTP/1.1, and an
 in-tree pure-Rust crypto provider (`nettls/crypto`, MIT). Every linked crate
-must have a GPLv2-compatible licence (a NetSurf port will link this stack):
+must have a GPLv2-compatible licence (GPLv2-only code may link this stack):
 `python tools/nettls/licenses.py` enforces it, so never add `ring`, `aws-lc`
 or an Apache-2.0-only crate. `-k`/`--no-check-certificate` do not exist. The
 plan and its decisions are [`docs/tls-plan.md`](../tls-plan.md).

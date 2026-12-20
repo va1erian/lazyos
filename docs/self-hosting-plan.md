@@ -2,7 +2,7 @@
 
 The goal: **LazyOS builds LazyOS.** Rust code is written, compiled and run on a
 LazyOS machine, and in the end the kernel, its services and the compiler
-itself are built there. This plan restarts that work from the toolchain end:
+itself are built there. This plan works from the toolchain end:
 first a working `rustc` on LazyOS, then the pieces a real build needs around it.
 
 Status: **SH0 and SH1 are built.** `tools/selfhost/build.py` cross-compiles
@@ -26,7 +26,7 @@ on it.
 developer's Linux, Windows or macOS box, in Docker) for the LazyOS host, the
 way Rust's own CI builds its dist compilers.
 
-## 2. SH0: the prototype (built)
+## 2. SH0: the compiler (built)
 
 ### The cross build (`tools/selfhost/`)
 
@@ -66,8 +66,9 @@ tree is several hundred MiB, so the switch adds 1 GiB to the default OS volume
 
 ### Compiling on LazyOS
 
-There is no `cc` on LazyOS, so rustc calls `rust-lld` directly. SH0's
-compiler needed the flags below; since SH1 they are its default:
+There is no `cc` on LazyOS, so rustc calls `rust-lld` directly. The patched
+compiler does that by default (SH1); the official `--upstream` compiler needs
+the flags:
 
 ```sh
 rustc -C linker=/system/lib/rustlib/x86_64-unknown-linux-musl/bin/rust-lld \
@@ -89,7 +90,7 @@ python tools/screenshot/qemu_session.py --image target/lazyos.img --memory 4G \
     --out shots/rustc --script tools/screenshot/examples/rustc_console.json
 ```
 
-### Results (2026-10-25, WHPX, 4 GiB guest)
+### Results (WHPX, 4 GiB guest)
 
 | Compiler | Staged tree | `rustc -vV` | Compile `hello.rs` | `hello` | Output |
 |---|---|---|---|---|---|
@@ -103,16 +104,13 @@ size because its LLVM has one target and its standard library no debug info
 was not measured; Rust's CI builds its compilers with more optimisation
 settings than `bootstrap.toml` sets.
 
-The first boot of our build failed with exit 127: unlike the official one,
-its driver library needs `libz.so.1` (Alpine's LLVM build found the system
-zlib) and names musl's libc `libc.musl-x86_64.so.1`, Alpine's name for it.
-Staging now ships both and checks every `DT_NEEDED` of `rustc`, the driver and
-`rust-lld` before the image is built.
+Unlike the official build, ours needs `libz.so.1` (Alpine's LLVM build finds
+the system zlib) and names musl's libc `libc.musl-x86_64.so.1`. Staging ships
+both and checks every `DT_NEEDED` of `rustc`, the driver and `rust-lld` before
+the image is built.
 
-What the prototype found missing in the kernel: only `membarrier` (324)
-returns `ENOSYS`, which rustc's runtime tolerates. Threads, futexes, `mmap` of
-the 200+ MiB driver library, `posix_spawn` of the linker, `/proc/self/exe` and
-the temporary directory all worked as they are.
+The kernel needed nothing for it: only `membarrier` (324) returns `ENOSYS`,
+which rustc's runtime tolerates.
 
 ## 3. SH1: cargo and a default linker (built)
 
@@ -172,7 +170,7 @@ python tools/screenshot/qemu_session.py --image target/lazyos.img --memory 4G \
     --out shots/cargo --script tools/screenshot/examples/cargo_console.json
 ```
 
-### Results (2026-10-25, WHPX, 4 GiB guest)
+### Results (WHPX, 4 GiB guest)
 
 | Step on LazyOS | Time |
 |---|---|
@@ -184,18 +182,12 @@ The staged tree is 399 MiB (cargo 36 MB, rustdoc 12 MB). The cross build of all
 three took 32 minutes from clean on 12 of 24 cores; adding rustdoc to a built
 tree took 2.5 minutes.
 
-### Found: `execve` leaves the other threads running
+### Kernel: `execve` ends the other threads
 
 `cargo run` replaces cargo with the program by `execve` while cargo still has
-helper threads. Linux ends every other thread of the process first. LazyOS's
-`sys_execve` (`kernel/src/process/linux/procctl.rs`) switches only the calling
-thread to the new image; the others keep running the old program in the old
-address space. Each `cargo run` leaves one such thread, which the console
-multiplexer shows as a stray `thread` pane, and which holds a task slot. Running
-the program directly, `cargo build`, `cargo test` and `rustdoc --test` leave
-none. The fix is the kernel's own task (Linux's de-thread step, with
-correctness and stress tests); until then the session passes but the leak is
-visible in its screenshots.
+helper threads. As on Linux, `sys_execve` first ends every other thread of the
+process (`kernel/src/task/dethread.rs`), so no stray thread keeps the old
+program in the old address space.
 
 ## 4. What follows
 

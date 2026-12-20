@@ -418,8 +418,7 @@ services|health|log` reads them back.
   name once and gets a handle with the requested rights (policy-checked);
   calls then go straight through the kernel to the service, the broker is
   not in the call path. Services dispatch by `(interface_id, method)`;
-  unknown method is `ERR_NO_METHOD`. A service may implement v1 and v2 of
-  an interface at once during a migration.
+  unknown method is `ERR_NO_METHOD`.
 - **Waiting for a name** (`WaitFor`, op `WAIT_FOR` 27, `idl/registry.midl`,
   `kernel/src/ipc/registry/wait.rs`): a program that starts before its service
   does not poll `Resolve`. `WaitFor(name)` is a `Resolve` whose caller sleeps
@@ -630,15 +629,11 @@ is the shape.
   `CALL_DRAIN` 26 (section 7.1), `WAIT_FOR` 27 (section 8), and the
   notification and wait-set ops `NOTIFY_CREATE` 28 to `CLOSE_HANDLE` 35
   ([architecture/event-rings-and-wait-sets.md](architecture/event-rings-and-wait-sets.md)).
-  19 was `WAIT` (`wait_any`), removed in issue #1047 E5 for wait sets; the
-  number is reserved ([architecture/wait-any.md](architecture/wait-any.md)
-  is the historical note).
+  Op 19 is unused (kept reserved).
 - **Service supervision calls:** beside the Messenger family, `init` has
   `spawn`/`spawnv`, `wait`, `clock` and `args` (mechanism only: restart
   policy, dependencies and health live in `init`;
   [`architecture/processes.md`](architecture/processes.md)).
-
----
 
 ---
 

@@ -1,11 +1,13 @@
 # Wi-Fi on the Kaby Lake box: the RTL8822CE driver
 
-> **Status: in progress, revision 2 (2026-10-18).** The driver half of
+> **Status: R0 to R5 are built and verified on the Kaby Lake box (a WPA2
+> join on 5 GHz with DHCP and ping over `wlan0`, section 5.6); the dynamic
+> PHY mechanisms listed in section 6 are the open work.** The driver half of
 > Wi-Fi. The card lives in the Kaby Lake box
 > ([compat/kabylake](compat/kabylake/README.md)); the AMD NUC this plan was
 > first written for has been retired ([compat/hardware.md](compat/hardware.md),
 > "Retired machines"). Builds on
-> [wifi-prerequisites-plan.md](wifi-prerequisites-plan.md) (WP0-WP3 built:
+> [wifi-prerequisites-plan.md](wifi-prerequisites-plan.md) (WP0-WP4 built:
 > crypto, multi-NIC `netd`, `keyd` secrets, `libs/ieee80211`, `libs/eapol`)
 > and replaces [wifi-plan.md](wifi-plan.md)'s chip choice for this machine.
 

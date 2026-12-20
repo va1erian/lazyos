@@ -28,8 +28,8 @@ field and refused in a reply, a topic, an `Option` or an `Array`. The index
 rule and fixed cardinality apply: an object field's index is its position in
 the method's declared order, the kernel refuses a request whose object list
 is not exactly the declared kinds, and the generated `decode_<m>_args`
-refuses any other index. `midlc` refuses the old `transfers (...)` clause;
-there is no other way to carry a handle.
+refuses any other index. `midlc` refuses a `transfers (...)` clause; an object field is the only way
+to carry a handle.
 
 Boot it with one command:
 
@@ -40,8 +40,9 @@ python tools/run_demo.py
 QEMU hardware acceleration (WHPX on Windows, KVM on Linux) is auto-detected and
 makes rendering several times faster than TCG; force it off with `--accel none`.
 `run_demo.py` builds `target/lazyos.img` if needed (`--no-build`, `--headless`,
-`-- --cpu max` are supported; `--smp N` boots with N vCPUs, whose APs stay
-parked in firmware until the kernel's SMP bring-up — docs/smp-plan.md). It also
+`-- --cpu max` are supported; `--smp N` boots with N vCPUs, which run tasks only
+with `--smp-kernel` (`LAZYOS_SMP=1`); otherwise the APs come up and idle —
+docs/smp-plan.md). It also
 creates `target/home.img` (the `/home`
 volume, label `lazyhome`) when missing and attaches it as a second virtio-blk
 disk (`--home-disk PATH`, `--no-home-disk`, `--reset-home`; `--reset-os` rebuilds
@@ -126,12 +127,10 @@ default `512M`, minimum `128M`) that holds every other file: programs at their
 real names in `/system/bin` (`/system/bin/init`, `/system/bin/busybox`), data in
 `/system/etc` and `/system/share` (`/system/etc/passwd`), the docs in `/docs/os`,
 and each service's state at its place in the tree (F4): `confd`'s store in
-`/conf` (0700 root; an F3 image's `/data/confd` is merged in once), `logd`'s
+`/conf` (0700 root), `logd`'s
 journals and `pkgd`'s `pkg.log` in `/logs` (0750 root), installed apps in
 `/apps` and their docs in `/docs/apps`, and a 0700 home per passwd account in
-`/home/<name>` (hidden by the home volume when one is mounted). Nothing new is
-written under `/data`; no regular file sits at the root (docs/filesystem-plan.md
-F3). Binary data (samples, wallpapers, a demo's module files) goes in
+`/home/<name>` (hidden by the home volume when one is mounted). No regular file sits at the root (docs/filesystem-plan.md). Binary data (samples, wallpapers, a demo's module files) goes in
 `assets/` with one `path | licence | install | provenance` line per file in
 `assets/manifest.txt` and lands at `/system/share/<path>`; `LAZYOS_ASSETS=<dir>`
 (`run_demo.py --assets DIR`, the GUI's *Asset dirs*) adds a tree of your own
@@ -169,8 +168,7 @@ everywhere. ext2 is case-sensitive: look names up exactly as stored, through
 ## Documentation site (GitHub Pages)
 
 The docs are published as a website, `https://va1erian.github.io/lazyos/`, built
-from `docs/**/*.md`, `README.md` and `CONTRIBUTING.md` by `tools/site/build.py`
-(the GitHub wiki is retired: do not write to it). Keep writing docs for GitHub's
+from `docs/**/*.md`, `README.md` and `CONTRIBUTING.md` by `tools/site/build.py`. Keep writing docs for GitHub's
 file browser: relative links between `.md` files and `#fragments` are rewritten
 for the site, a link to code outside `docs/` becomes a GitHub link, and the first
 `# heading` is the page title. A new doc needs no registration (a top-level

@@ -20,7 +20,7 @@ kernel), [driver-config-plan.md](driver-config-plan.md) (`sys/dev/net/*`),
 
 ## 1. Short answer
 
-1. **Shape: a third `netdrv` back end, no new kernel op.** `libs/igc`
+1. **Shape: a fourth `netdrv` back end, no new kernel op.** `libs/igc`
    (host-tested `no_std`: registers, reset, PHY, advanced descriptor rings as
    a `nicdrv::NicRings`) plus `user/src/bin/netdrv/igc_card.rs`, one
    `devmatch` row and one settings prefix. The kernel already has everything

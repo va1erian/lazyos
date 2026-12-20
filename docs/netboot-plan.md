@@ -102,16 +102,16 @@
 | A kernel that boots on the box from an ESP | the stick's loader and kernel (boot-1); the ESP of the NVMe install plan's layout is FAT16, which the kernel reads | nothing |
 | Wi-Fi | `wifid` (RTL8822CE, `libs/rtw88`), `wlanmd` (station, `libs/wlansta`), `netd` interface `wlan0` with metric 600; a **system** profile (`sys/net/wifi/networks/<id>` in `confd`, its passphrase sealed in `keyd`, stored only through `elevd`'s `net.wifi.system`) is auto-connected before any login; verified on the box: WPA2, 5 GHz, DHCP (#776) | the boot OS needs that profile and secret available with no desktop and, before K1/K2, no disk (§8.5); the cold-boot time to `connected` *to measure* (§13) |
 | Wired fallback | RTL8168 `netdrv` on the box | nothing; `netd` prefers the cable (metric 100) when one is plugged in |
-| Loader files and the RAM root | `build_support/usb_image.rs` writes `kernel-x86_64`, `boot.json`, `ramdisk` and the UEFI stage into the stick's FAT; `ram0` wins root selection; `FS:ROOT:ram0p2`; `/home` by `LABEL=lazyhome` | the same files as loose files in `target/netboot/` with `manifest.json` (N1) |
-| Build identity | `LAZYOS_REVISION` in `uname` and About (#754) | `image.id=` in `lazyos.cfg`, logged as `BOOT:IMAGE:<id>`, shown in About (N1) |
+| Loader files and the RAM root | `build_support/usb_image.rs` writes `kernel-x86_64`, `boot.json`, `ramdisk` and the UEFI stage into the stick's FAT; `ram0` wins root selection; `FS:ROOT:ram0p2`; `/home` by `LABEL=lazyhome` | built (N1): the same files as loose files in `target/netboot/` with `manifest.json` (`build_support/netboot.rs`) |
+| Build identity | `LAZYOS_REVISION` in `uname` and About (#754) | built (N1): `image.id=` in `lazyos.cfg` (`kernel/src/fs/bootcfg.rs`), logged as `BOOT:IMAGE:<id>`, shown in About |
 | Starting a second kernel | none; `power` (syscall 21) knows off and reboot, only `init` calls it | **kexec** (B1, §8.2) |
 | HTTP from a program | `fetch`/`curl` (`nettls`, plain HTTP too) over `netd` | the picker fetches in-process into a shared buffer, or spawns `fetch` into `/tmp` and maps the file; B2 decides |
 | A window and a keyboard without a session | `xuid` and a single client (`LAZYOS_XUI_APP` images); `usbd`, `inputd` | the boot profile's manifest (§8.3) and `netpicker` |
-| The box's disk | AHCI driver written, not run on the box (ahci-plan A4); GPT refused (`block/partition.rs`) | grub-install-plan K1/K2, shared, not duplicated here |
+| The box's disk | AHCI driver built, not yet accepted on the box (ahci-plan A4); GPT read by `libs/gpt` (grub-install-plan K2) | nothing here; the box's home partition is grub-install-plan's |
 | State | `/apps`, `/conf`, `/logs` on the root (RAM on a stick or netboot); `pkgd` unpacks every core package at every boot | update-plan U0: a `state` volume as `/`, the OS volume read-only at `/system` (N5) |
 | Writing the ESP from LazyOS | FAT is read-only in the kernel; nothing in user space writes FAT | the boot OS must be updatable from the running system (§8.4) |
 | Remote reboot | `dbgd`'s control tier restarts and hot-reloads services | `power.reboot`, asking `init` (N4) |
-| Registry, push, picker | nothing; `tools/net/*peers.py` are the model for a stdlib host server; `tools/netboot/spike/serve.py` already serves the payload with a per-request MB/s log | `tools/netboot/registry.py`, `push.py`, `install_box.py`, `run.py`, tests (N2, N3); `netpicker` (B2) |
+| Registry, push, picker | the registry, `push.py`, signing and their tests are built (`tools/netboot/`, N2); `tools/netboot/spike/serve.py` serves the payload with a per-request MB/s log | `install_box.py`, `run.py` (N3); `netpicker` (B2) |
 
 ## 4. Decisions
 

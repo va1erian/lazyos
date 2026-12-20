@@ -75,7 +75,7 @@ Errors: `-32700` parse, `-32600` invalid request, `-32601` unknown method,
 | `mmio.read {bdf, bar, offset, len}` | read-only 32-bit register reads of **allowlisted ranges** of a memory BAR, at most 4096 bytes; off unless `diag.dbg.mmio=1` ([Hardware reads](#hardware-reads-pciconfig-and-mmioread)) |
 | `usb.dump` | `usbd`'s last snapshot: `USBD:DUMP:HC` (USBCMD, USBSTS, CRCR, DCBAAP, CONFIG, command and event ring pointers), `USBD:DUMP:PORT` (PORTSC fields), `USBD:DUMP:DEV` (slot state and address, endpoint 0 state and dequeue pointer, ids) |
 | `msg.registry`, `msg.services`, `msg.topics`, `msg.topic {topic}` | Messenger: registered names with owners and interfaces; `init`'s supervised services; the broker's topics; one exact topic's retained value |
-| `fs.read {path, offset, len}` | a file under `/transient`, `/tmp`, `/logs`, `/system/etc`, `/system/share`, `/docs` (never the shadow file, `/conf`, `/accounts` or `lazyos.cfg`); at most 32 KiB; a directory lists its names |
+| `fs.read {path, offset, len}` | a file under `/transient`, `/tmp`, `/logs`, `/system/etc`, `/system/share`, `/docs` (never `/conf`, `/accounts` or `lazyos.cfg`); at most 32 KiB; a directory lists its names |
 | `hwreport` | the `HW:*` verdict lines of the boot log, as fields |
 
 `usb.dump` carries the registers `usbd` itself owns; `pci.config` and
@@ -182,8 +182,8 @@ different threat model; G0 reads the OpRegion some other way.
 
 The boot log (`klog`) holds only what the *kernel* prints. Programs'
 output (`sys::write_str`) is mirrored to the serial port and the console
-panes but was never kept: the `USBD:DIAG` line of the bring-up existed only
-on a screen. A `LAZYOS_DBGD=1` kernel keeps it in a second 64 KiB ring
+panes but not kept, so a line like `USBD:DIAG` would exist only on a screen.
+A `LAZYOS_DBGD=1` kernel keeps it in a second 64 KiB ring
 (`kernel/src/klog.rs`, written by `serial::mirror`, read by op 3), kept
 apart so a chatty program cannot push the boot out of the boot log. Op 3 is
 refused (`EPERM`) to every uid but root and `dbgd`'s (914): service output can
@@ -247,7 +247,7 @@ cd tools/lazygui && python -m unittest test_catalog_dbgd
 
 ## v2: control and service hot reload
 
-Stages 1 (restart only) and 2 of the issue. On a real box the loop becomes:
+Restart and hot reload (stages 1 and 2 of issue #701). On a real box the loop becomes:
 change a driver, `cargo build` with the box's switches, then
 
 ```bash
@@ -351,7 +351,7 @@ the document it was opened on, so it comes back from the new install with
 its label and policy. There is no trial: `pkgd` refuses an invalid package,
 and a broken build is replaced by installing the previous `.lzp`.
 
-### Not done (stage 3 and the rest of stage 1)
+### Not done (stage 3)
 
 `fs.write` to a scratch area, spawning a program with captured output,
 register writes, and the whole-OS reload (a kexec-style handoff with the PCH
