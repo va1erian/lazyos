@@ -1,14 +1,12 @@
 # Network directories and SMB — exploration and plan
 
-Status: **F0 reviewed, F1 (the FUSE mechanism) built**: syscall 35,
-`kernel/src/fs/fuse/`, `libs/fused`, `memfuse`, `fuse_suite` and
-`tools/fuse/run.py` (§3.1 records what the review changed). **F2 (the SMB
-client) built**: `libs/smbwire`, the `smb` command (`LAZYOS_SMB=1`,
-`run_demo.py --smb`), `tools/smb/run.py` and a real-Samba interop check
-(§4.6 records what F2 decided). **F3 (the share as a directory) built**:
-`libs/smbfs`, the `smbfuse` daemon, SMB mounts through `mountd` and
-Network Drives, a cache lifetime for FUSE mounts in the VFS, the provider
-uid rule, and `tools/smb/fuse_run.py` (§4.7). F4 onwards is not started. It is built
+Status: **F1 to F3 are built**: the FUSE mechanism (syscall 35,
+`kernel/src/fs/fuse/`, `libs/fused`, `memfuse`, `fuse_suite`,
+`tools/fuse/run.py`; §3.1), the SMB client (`libs/smbwire`, the `smb` command,
+`LAZYOS_SMB=1`, `run_demo.py --smb`, `tools/smb/run.py`, a real-Samba interop
+check; §4.6) and the share as a directory (`libs/smbfs`, the `smbfuse` daemon,
+SMB mounts through `mountd` and Network Drives, `tools/smb/fuse_run.py`;
+§4.7). F4 onwards is not started. The work is built
 inside-out from a **FUSE mechanism** — a user-space filesystem framework whose
 kernel side is as thin and generic as we can make it — so that every
 filesystem behaviour, including SMB, lives in userspace. SMB is then just one
@@ -68,20 +66,19 @@ Related: [networking-plan.md](networking-plan.md),
 | Tools | `smb` (direct transfer and protocol evidence) and `net mount`/`net ls` (through the mounted directory) |
 | Verification | A toy file daemon proves the **mechanism**; SMB is judged from the server's own file record and the pcap, plus negatives; `--live` against `chatonnas` |
 
-## 2. Where we are
+## 2. What it builds on
 
-| Piece | State today | Evidence |
+| Piece | State | Evidence |
 |---|---|---|
-| User-space **block** provider | built: a ring-3 driver registers a whole disk; the kernel posts requests through a 64 KiB bounce buffer, parks the caller in 10-tick slices with a 10 s deadline, and treats two timeouts or provider death as a dead disk | `kernel/src/block/provider.rs`; [architecture/block-devices.md](architecture/block-devices.md) |
-| A user-space **file**-level seam | none: no FUSE/9p/virtiofs, and no `mount()` syscall | [architecture/filesystem.md](architecture/filesystem.md) §"Mounting" |
+| User-space **block** provider | a ring-3 driver registers a whole disk; the kernel posts requests through a 64 KiB bounce buffer, parks the caller in 10-tick slices with a 10 s deadline, and treats two timeouts or provider death as a dead disk; the FUSE provider copies this design | `kernel/src/block/provider.rs`; [architecture/block-devices.md](architecture/block-devices.md) |
+| User-space **file**-level seam | the FUSE mechanism of §3 (built, F1) | `kernel/src/fs/fuse/` |
 | The kernel `Filesystem` trait | synchronous, `Send + Sync`, object-safe: `lookup/stat/read/write/truncate/setattr/create/mkdir/unlink/rmdir/rename/readdir/flush/writeback/statfs` | `kernel/src/fs/vfs/filesystem.rs` |
-| Mount tables and flags | `FS` (native) and `ABI_FS`, both `Vfs`; mounts from `lazyos.cfg` at boot, plus the late USB `/home`; `readdir` appends mount points | `kernel/src/fs/mod.rs`, `kernel/src/fs/mounts.rs`, `kernel/src/fs/vfs.rs` |
-| Errors | `FsError` has no `Io`/`Timeout`/unreachable variant; device failure folds into `Invalid` | `kernel/src/fs/vfs/meta.rs` |
-| TCP for native tools | built (N3): `netd` over smoltcp, parked calls, 16 KiB parcels | `user/src/messenger/netsock.rs`, `user/src/messenger/netstd.rs` |
-| A blocking native client precedent | built: `ftp` (passive TCP, host-tested `libs/ftpwire`, judged from the server record and the pcap) | `user/src/bin/ftp/`, `tools/net/run.py` |
-| Crypto in the OS workspace | `libs/crypto`: SHA-256, HMAC-SHA256, HKDF, Argon2id. **No MD4/MD5/AES**; the AES crates fail codegen on `x86_64-unknown-none` | `libs/crypto/`, `docs/tls-plan.md` §2 |
+| Mount tables and flags | `FS` (native) and `ABI_FS`, both `Vfs`; mounts from `lazyos.cfg` at boot, late USB mounts, FUSE mounts; `readdir` appends mount points | `kernel/src/fs/mod.rs`, `kernel/src/fs/mounts.rs`, `kernel/src/fs/vfs.rs` |
+| TCP for native tools | `netd` over smoltcp, parked calls, 16 KiB parcels | `user/src/messenger/netsock.rs`, `user/src/messenger/netstd.rs` |
+| A blocking native client precedent | `ftp` (passive TCP, host-tested `libs/ftpwire`, judged from the server record and the pcap) | `user/src/bin/ftp/`, `tools/net/run.py` |
+| Crypto in the OS workspace | `libs/crypto`: SHA-256, HMAC-SHA256, HKDF, Argon2id; `libs/smbwire` adds RustCrypto MD4/MD5 (pure Rust); the AES crates fail codegen on `x86_64-unknown-none` | `libs/crypto/`, `libs/smbwire/Cargo.toml`, `docs/tls-plan.md` §2 |
 | Native randomness | syscall 26, `random(buf, len)`, open to every task | `docs/networking-plan.md` §13 (N2) |
-| The named target | `chatonnas`, a Samba server; login `chaton`; the live password is supplied at run time; SMB on the usual port 445 | this brief |
+| The named target | `chatonnas`, a Samba server; login `chaton`; the live password is supplied at run time; SMB on port 445 | this brief |
 
 ## 3. The FUSE mechanism (the foundation)
 
@@ -442,8 +439,7 @@ demands it, SMB3 (F6) is the answer, not RC4 in 2.1.
 
 **Licence.** Every crate linked into the OS or a tool must have a
 GPLv2-compatible licence; `md-4`/`md-5`/`hmac`/`sha2` are `MIT OR Apache-2.0`,
-which passes under the MIT choice. Reuse the `tools/nettls/licenses.py` gate (or
-a sibling) so a later link into a GPL-2.0-only NetSurf port stays clean.
+which passes under the MIT choice. The licence gate is `tools/smb/licenses.py`.
 
 ## 6. Credentials
 
@@ -491,10 +487,10 @@ harness (`--live` is the opt-in bridge run).
 | TCP with deadlines | built | `netsock` parked calls with explicit ms timeouts; the `ftp` pattern |
 | Provider registration + parking | built for blocks | the FUSE provider copies `kernel/src/block/provider.rs`'s design |
 | `readdir`/`stat`/`open` for ABI programs | built | the FUSE mount lands in the ABI table too, so `cat`/`cp` work |
-| File writes from the client | unnecessary | unlike the earlier draft, the mount does local I/O; the daemon never writes the local filesystem |
+| File writes from the client | unnecessary | the mount does local I/O; the daemon never writes the local filesystem |
 | Wall clock | RTC read at boot; `timed` steps it from SNTP when the network is up ([ntp-plan.md](ntp-plan.md)) | NTLMv2 timestamp and SMB2 `SystemTime`; a wrong clock is reported as such |
 | Entropy | syscall 26 | client challenge and `ClientGuid` |
-| 16 KiB per socket call | built | one SMB2 `READ`/`WRITE` per round trip; a several-MiB file is many round trips at ~1.6 MB/s |
+| 16 KiB per socket call | built | one SMB2 `READ`/`WRITE` per round trip; a several-MiB file is many round trips |
 
 ## 9. Verification
 
@@ -577,15 +573,12 @@ model as `socket.v1` ([security-model.md](security-model.md) §5).
 5. **Signing policy.** Samba's default does not require signing; some hardened
    shares do. HMAC-SHA256 signing is in F2, so "required" is handled;
    "encryption required" is refused with a clear message until F6.
-6. **Clock.** A dead RTC makes NTLMv2 fail as a wrong password; the client must
-   detect and say so. An SNTP step (tls-plan T5) helps both.
-7. **Native crypto build.** `md-4`/`md-5`/`hmac`/`sha2` are pure Rust and are
-   expected to build for `x86_64-unknown-none`; verify in F2. If one fails, the
-   crypto moves behind a small in-tree implementation rather than a musl
-   workspace, since the mount removes the old reason for a musl client.
-8. **Async-only SMB crates.** Published Rust SMB clients assume tokio and
+6. **Clock.** A dead RTC makes NTLMv2 fail as a wrong password; the client
+   detects and says so (§4.6). `timed`'s SNTP step ([ntp-plan.md](ntp-plan.md))
+   helps.
+7. **Async-only SMB crates.** Published Rust SMB clients assume tokio and
    threads; hand-writing is the decision, and F2 is the bulk of the work.
-9. **Remote vs. cached coherence.** A network tree changes under the VFS cache;
+8. **Remote vs. cached coherence.** A network tree changes under the VFS cache;
    F5's attribute timeouts and invalidation are what keep `ls` honest.
 
 ## 12. Non-goals

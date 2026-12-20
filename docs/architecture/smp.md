@@ -642,7 +642,7 @@ suite running under the lock (`LAZYOS_SMP=1 python tools/test/run.py --accel
 none --smp 4`) is the check of the gates' discipline: a gate that enters or
 leaves wrongly panics the run.
 
-S8.3b's cases (`tests/smp_idle_suite.rs`): the idle slots are reserved and
+S8.3b's cases (`tests/smp_idle_suite/`): the idle slots are reserved and
 empty in the table; the only task sleeping, the CPU runs its idle context on
 the boot table with the kernel task current nowhere, and the sleep ends on
 time; a task marked current on another CPU is never selected (the idle

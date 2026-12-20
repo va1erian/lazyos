@@ -5,14 +5,10 @@ the code `midlc` generates, and the `xui-app` layer desktop apps build on),
 with a plan to make apps smaller, make every client behave the same way, and
 make the IDL the only place a protocol is written.
 
-Status: in progress (2026-11-11). Built: C1 (the client runtime, section
-3.4), C2a (the `service`, `errors`, `scope` and `deadline` syntax, their
-generated constants and the per-interface crate layout, sections 3.1 and
-3.6) and C2b (the generated Rust client, section 3.2; `user::messenger::timed`
-and the xui `platform/notify.rs` already use it) and X1 (`xui_app::app(..)`,
-section 4.1: `.opens` takes a path-to-message function and `.drops` a
-paths-to-message one, since the MIME types an app opens live in its
-manifest; `lrplay` still starts lazily on its own) and the resend and deadline policy (`retry=`, `deadline=never`, `default`, section 3.2). The rest is not.
+Status: built and merged (#1026, with the follow-up `webd` server migration in
+#1058). Every stage of section 5 is done; section 6 has the measured result
+and its open follow-ups. Section 1 describes the code the plan started from,
+so its counts are the starting figures.
 
 Related: [messenger.md](messenger.md) (sections 11 and 15),
 [midl.md](midl.md), [lazyrad-messenger-plan.md](lazyrad-messenger-plan.md)
@@ -490,9 +486,10 @@ wifi hw events, the registry's `Connected`, and the webd view and light events
 (ids 100 and up). `topics.Ready` is left as `oneway`.
 
 Not migrated, and why: `audiod` and `libs/audiomix` (the pure `Outcome` layer its host
-tests drive decodes bodies itself; it moves with its 479 lines of tests) and
-`webd` (the quota and slot checks sit between decode and act; a generated
-dispatch must not move them).
+tests drive decodes bodies itself; it moves with its 479 lines of tests).
+`webd`'s four interfaces are served through the generated `dispatch` on a
+per-request adapter that keeps the quota and slot checks between decode and
+act (#1058).
 
 ### 3.4 One transport, one connection, one error type
 
@@ -905,9 +902,9 @@ leaves `main` green.
 | C1b (built) | Kernel registry: `WaitFor` parks a resolve until the name registers, with kernel correctness and stress tests (`ipc_registry_wait_*`); both transports block on it | the resolve sleep loops |
 | C2a | midlc: `service`, `errors`, `scope`, `deadline` syntax and their generated constants; per-interface modules and features | service-name literals, `fnv1a64` copies, confd/clipboard constant copies |
 | C2b | **Built.** Rust client generation over C1's `Transport` (blocking forms; `_begin` waits for an asynchronous transport call); host tests through `Mock` (`libs/generated/tests/client.rs`); `timed` and `notify` migrated as proof | (enables C3) |
-| C3 | Migrate clients interface by interface (confd, init, topics, clipboard first: the most duplicated); `user::messenger::*` and `xui_app::platform::*` keep only domain adapters. **Native half built for** confd, mimed, pkgd, accountsd, keyd, logind, mountd, devd, gpud, usb audio, init, healthd, logd, sysmond and the clipboard (`user/src/messenger/<svc>.rs` is `pub type Client = wire::Client<Native>` plus domain meaning; slow calls keep `Deadline::Never`, `Nested` carries the clipboard's `ALLOW_NESTED`). **Also built:** `net` (NIC), `netstack`, `netsock`/`netstd`, `wifi`, `display`, `input`, `logind`'s console session, and the `audioclient`/`trayclient` seams (see the "as built (C3, the rest)" note). Left: `webd`, `audio_events` (a topic publisher, C5) and the hostile-input probes | per-module `fn header`/`fn parcel`/`error_code`, `Service::call_*` |
+| C3 | Migrate clients interface by interface (confd, init, topics, clipboard first: the most duplicated); `user::messenger::*` and `xui_app::platform::*` keep only domain adapters. **Native half built for** confd, mimed, pkgd, accountsd, keyd, logind, mountd, devd, gpud, usb audio, init, healthd, logd, sysmond and the clipboard (`user/src/messenger/<svc>.rs` is `pub type Client = wire::Client<Native>` plus domain meaning; slow calls keep `Deadline::Never`, `Nested` carries the clipboard's `ALLOW_NESTED`). **Also built:** `net` (NIC), `netstack`, `netsock`/`netstd`, `wifi`, `display`, `input`, `logind`'s console session, and the `audioclient`/`trayclient` seams (see the "as built (C3, the rest)" note). Left: the `webd` client seam, `audio_events` (a topic publisher, C5) and the hostile-input probes | per-module `fn header`/`fn parcel`/`error_code`, `Service::call_*` |
 | C5 | **Built.** Typed bell subscriptions (generated `subscribe_<topic>` returns a decoding stream; `central::Feed` natively, `fabric::Follow` and its per-thread hub in xui); `init`, `healthd` and their readers moved off the interim router; the undeclared topics declared or named | `topic_feed`, `router` (422 + 132 lines), `Roster`/`Sink` (588), the shell failures poller, the handoff poller |
-| C4 | **Generator and 28 servers built** (section 3.3 lists what is migrated and what is not): `Server` and `dispatch` per interface over `libmessenger::server`, every method required; `audiod` and `webd` still hand-write theirs | dispatch arms 469 to 347 (the rest are event decoders and the unmigrated servers), `error_reply` helpers, `xui-app`'s `reply_parcel`/`error_parcel` |
+| C4 | **Generator and 28 servers built** (section 3.3 lists what is migrated and what is not): `Server` and `dispatch` per interface over `libmessenger::server`, every method required; `audiod` still hand-writes its own | dispatch arms 469 to 347 (the rest are event decoders and the unmigrated servers), `error_reply` helpers, `xui-app`'s `reply_parcel`/`error_parcel` |
 | C6 | **Built.** `tools/midlc/check_handrolled.py --ratchet` in CI (the `trace` job; baseline `handrolled_baseline.json`, self-test `test_check_handrolled.py`); baseline 355 hits in 86 files at C6, 250 in 71 after C4c | (keeps it from coming back) |
 | X1 | `xui_app::app(..)` builder, `.opens`, panic hook, `finish`; new template; migrate every bin | `themed.rs`, outboxes, seven launch paths |
 | X2 | **Built** (section 4.2, "As built"); LazySky's TOML and four more dialog chains wait | four `Host` structs, `format!` confd keys, `$HOME` lookups |
@@ -1036,12 +1033,6 @@ A fresh-context review of the runtime, the generator and `messengerd` found:
   user's has been written, so setting it back to the default is saved.
 * `user::messenger::client::Held` fails with `EPIPE` once evicted and released.
 
-Follow-up: `messengerd` keys subscription ownership on `Caller::sender`, a
-reusable task slot. The kernel Caller block carries no pid or generation, so
-a task reusing a dead owner's slot could touch (and a dead owner's
-subscriptions linger until unsubscribed). Keying on a stable task identity
-needs a kernel change (a generation in the stamp) and is not done here.
-
 ### Result at the end of the plan (measured)
 
 `main` (`9ca7681e6`) against the integration branch after every stage and
@@ -1077,10 +1068,11 @@ Follow-ups this plan leaves open:
 
 * A task-exit notice for `messengerd` (a peer-death message, or a generation
   in the caller stamp) so subscriptions of dead tasks are reaped without a
-  bell, and ownership is not keyed on a reusable slot.
-* Migrate the servers still hand-written: `audiod`/`libs/audiomix` and webd
-  (quota and slot checks sit between decode and act), and the event decoders
-  in `display/events.rs` and `webd-client`.
+  bell, and ownership is not keyed on `Caller::sender`, a reusable task slot
+  (the kernel's Caller block carries no pid or generation; this is audit
+  pattern P1).
+* Migrate the server still hand-written, `audiod`/`libs/audiomix`, and the
+  event decoders in `display/events.rs` and `webd-client`.
 * Paint/Writer saves still run on the UI thread (their save flow is a
   synchronous state machine); `Settings` does not follow confd's change topic
   (the last writer of a field wins); Terminal keeps its own confd follower.

@@ -3,20 +3,10 @@
 **Goal.** A 2560x1440 framebuffer is used as a 1280x720 desktop at scale 2.
 Every pixel of text, chrome and widgets is drawn natively at 2x, never
 upscaled from 720p. On a 4K monitor the QEMU window then looks sharp.
-Today LazyOS draws everything at 96 DPI in physical pixels, so a 1440p
-screen shows half-size UI (`docs/xui-plan.md`: "DPI fixed 96").
-
-## Where things stand
-
-| Layer | Today | Blocker for scale 2 |
-|---|---|---|
-| Mode | BIOS stage 2 of `bootloader` 0.11.17 caps VESA at 1280x720 (`bios-stage-2/src/main.rs:131`); QEMU's default std VGA (Bochs DISPI, 16 MiB VRAM) can do 2560x1600 | no 1440p mode at all |
-| Kernel console | JetBrains Mono 20 px atlas, 12x16 cursor sprite | tiny at 1440p |
-| Limits | already derived from the screen (`limits/derive.rs`); 4K binds (#537) | none, if re-derived after a mode change |
-| `xuid` | every metric a px `const` (`theme.rs`), 13 px Droid atlases (`user/build.rs`), 10 px cursor | no scale concept (cursor: now an antialiased vector sprite rendered at `size x scale`, [`cursor-plan.md`](cursor-plan.md)) |
-| Protocol | `os.lazy.display.v1`: sizes, damage, pointer all physical px | clients cannot learn the scale |
-| xui | every Dip goes through `to_px(dpi)`, text shaped at `size.to_px(dpi)`; `Event::DpiChanged` exists | `LazyOSBackend` pins `DEFAULT_DPI = 96` |
-| xui-app | Terminal, dashboard family, LazyShell, desktop icons use raw px constants next to Dip text | text doubles, geometry does not |
+The wire stays at physical pixels and `xuid` decides an integer scale once
+(Design, below). Mode: BIOS stage 2 of `bootloader` 0.11.17 caps VESA at
+1280x720, so the kernel switches QEMU's std VGA (Bochs DISPI) to 2560x1440
+after boot; a UEFI PC uses the firmware's GOP mode.
 
 ## Design
 
@@ -72,7 +62,7 @@ screen shows half-size UI (`docs/xui-plan.md`: "DPI fixed 96").
 
 ## Status
 
-D1 to D4 landed together.
+D1 to D4 are built.
 - `python tools/run_demo.py --desktop --hidpi` boots a 2560x1440 screen with
   the desktop at scale 2. Serial shows `display: mode 2560x1440`, then
   `display: console scale 2` and `XUID:SCALE:2 setting=auto
@@ -83,10 +73,8 @@ D1 to D4 landed together.
 - `display_suite` (`display_mode_*`) covers the parser, the scale rule,
   the adapter checks, real switches and a 200-switch soak.
 
-- The window animation used to recompose and present the whole trail's
-  bounding box every frame, and that box has four times the pixels at 2x.
-  Large windows took 24 to 97 ticks per phase instead of the paced 12. It
-  now restores and presents only the outline strips, so every phase takes
+- The window animation restores and presents only the outline strips, not
+  the trail's bounding box (four times the pixels at 2x), so every phase takes
   12 ticks at either scale.
 
 How code reaches 2x:
@@ -128,8 +116,7 @@ How the scale reaches the desktop: `LAZYOS_DISPLAY_SCALE` becomes
 in `confd` (a set `sys/ui/scale`) wins over the image's default. The result
 is logged as `XUID:SCALE:<n> setting=<auto|1|2> screen=<w>x<h>`; clients then
 get it from `GetOutput` and run at 96 DPI, the cursor is drawn at 1x and the
-13 px Droid atlases are used. Before this, `LAZYOS_DISPLAY_SCALE` only reached
-the kernel console, so a 2560x1440 mode always resolved to scale 2 in `xuid`.
+13 px Droid atlases are used.
 
 Verify with `tools/screenshot/examples/hires_apps.json` (`pngstats --expect-width
 2560 --expect-height 1440`; the serial log has `XUID:SCALE:1 setting=1
@@ -146,4 +133,3 @@ and the apps open at their normal 1x sizes in the large screen.
   display before the mux paints).
 - Cosmetic 1-2 px constants inside upstream `xui-core` widgets (corner radii,
   separator widths), which belong upstream in `va1erian/xui`.
-- Real-hardware high-resolution modes (UEFI GOP, `real-pc-boot-plan.md` H1).

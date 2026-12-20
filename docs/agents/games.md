@@ -78,7 +78,7 @@ python tools/screenshot/qemu_session.py --image target/lazyos.img --out shots/do
 
 The Terminal reports one `TERM:OUT` per command, and a command that wraps past
 80 columns reports its own tail instead: keep typed commands short (`doom.json`
-sets `PS1='# '` first). Shell command substitution (`$(...)`) works since #518
+sets `PS1='# '` first). Shell command substitution (`$(...)`) works
 (`cmdsubst_console.json`, `cmdsubst_desktop.json`).
 
 ## emusic (an installable `.lzp` package, `LAZYOS_EMUSIC=1`)

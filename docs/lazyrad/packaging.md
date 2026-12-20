@@ -311,9 +311,6 @@ If `$HOME` is not set (a program started outside a session), LazyRAD falls back
 to `/transient/lazyrad`, a RAM file system, and says so with
 `LRPLAY:HOME:WARN` or `LRIDE:HOME:WARN`: nothing is kept across a reboot.
 
-The first time the IDE starts after an upgrade it moves an old
-`~/.apps/lazyrad` folder to `~/.apps/os.lazy.lazyrad`.
-
 ## Development runs
 
 When you press F5 in the packaged IDE, the project does not run with the IDE's

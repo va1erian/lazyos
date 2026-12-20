@@ -1,6 +1,6 @@
 # Drivers for Intel N150 mini PCs — exploration and plan
 
-> **Status: exploratory, revision 1 (2026-10-04). The platform pieces it surveys are built, and other machines have booted on real hardware; the N150 has no row yet.**
+> **Status: exploratory; the N150 has no row in `docs/compat/hardware.md` yet. Built since it was written: MSI/MSI-X, the I/O APIC, ECAM, `devd`, the in-kernel AHCI driver (K5), `libs/hda` (K3), and an RTL8168 back end for the Kaby Lake box. Not built: the I226 back end ([i226-driver-plan.md](i226-driver-plan.md)), the ACPI power button, MWAIT idle and the iTCO watchdog (K4).**
 > The box bought for it turned out to be a Kaby Lake i3-7100U; its plan is
 > [kabylake-box-plan.md](kabylake-box-plan.md). This plan still applies to a
 > real N150.
@@ -26,9 +26,8 @@ PC), [usb-stick.md](usb-stick.md), [networking-plan.md](networking-plan.md),
    UEFI boot, the GOP framebuffer (write-combined, logical screen), the LAPIC
    timer with ACPI calibration (the PIT is clock-gated on Intel parts this
    recent), the xHCI controller with keyboards, mice, hubs and USB storage,
-   and ACPI S5 shutdown are all built (real-PC plan H0-H4). Two machines now
-   have rows in `docs/compat/hardware.md`, neither the N150; the N150
-   box would be the first N150 row, which is step K0 below.
+   and ACPI S5 shutdown are all built (real-PC plan H0-H4). Other machines have rows in
+   `docs/compat/hardware.md`, none an N150; the first N150 row is step K0 below.
 2. **The missing drivers, in the order a full-time box needs them:**
    internal storage (NVMe, owned by the install work; AHCI as a fallback),
    **MSI interrupts** (so PCIe devices stop being polled), **one wired
@@ -43,8 +42,7 @@ PC), [usb-stick.md](usb-stick.md), [networking-plan.md](networking-plan.md),
    `os.kernel.dev` at all (packages.md, core packages). So the package is a
    set of userspace drivers in the image plus match rules, started only when
    their device is present, and delivered to an installed box by the update
-   mechanism. That needs `devd`, which landed with issue #497
-   ([architecture/drivers.md](architecture/drivers.md)).
+   mechanism. That is `devd` ([architecture/drivers.md](architecture/drivers.md)).
 4. **First action is a survey, not code.** Mini PCs with the same CPU ship
    different NICs, M.2 wiring and Wi-Fi modules. Boot the stick on the box,
    run `devctl` and `dmesg`, and the vendor:device list decides which NIC
@@ -78,52 +76,21 @@ PC), [usb-stick.md](usb-stick.md), [networking-plan.md](networking-plan.md),
 
 ### P0 — Platform
 
-> **Built (issue #616):** MSI and MSI-X for userspace drivers and the I/O
-> APIC for the legacy lines, [architecture/interrupts.md](architecture/interrupts.md).
-> MSI-X came with it because virtio has nothing else; the I/O APIC is the
-> default controller, PCI INTx on it follows the firmware's ISA routing
-> (no `_PRT`). The paragraphs below are the plan as written.
-
-**MSI through the local APIC.** Today every interrupt arrives through the 8259
-in virtual-wire mode, and a PCI function whose Interrupt Line is unroutable
-falls back to polling (driver-plan §3.3). Under UEFI-only firmware the
-Interrupt Line of a PCIe device is often not a usable PIC line (*inferred*:
-CSM-era firmware programmed PIRQ routing; native UEFI need not), so on the N150
-every new driver would likely poll. Polling works, but costs latency (the tick
-is 100 Hz) and keeps a core awake.
-
-MSI is the shortest fix and needs no IOAPIC: an MSI is a memory write to the
-LAPIC (`0xFEE0_0000 | dest`, data = vector), and H2 already enables the LAPIC.
-The work is: an `Irq::Msi` resource (the seam in `dev/resources.rs` exists),
-a block of IDT vectors above the PIC range whose stubs reuse
-`dev::irq::dispatch`'s raised-bit and bottom-half path, programming the MSI
-capability through `cfg_*` (kernel-side: userspace still never writes an
-address register), and LAPIC EOI instead of PIC EOI on those vectors. The
-driver-facing contract (`irq_enable`, the one-way message, `irq_ack`) does not
-change. MSI-X (NVMe and `igc` prefer it, both accept MSI) follows the same
-path with a table in a BAR the kernel maps itself. IOAPIC routing stays an S8
-item.
-
-**ECAM (MMCONFIG) from the ACPI MCFG table.** Not required by any driver
-below (MSI, MSI-X, BARs and the PCIe capability all sit in the first 256
-bytes), so it is P2: it unlocks extended capabilities (ASPM/L1 substates,
-LTR) that matter for idle power, and is a small `libs/acpi` table plus a
-second config accessor.
-
-**`devd`.** Matches devices to drivers and asks `init` to start them
-(driver-plan §3.6). With one virtio NIC and one virtio sound card, `init`
-could start every driver unconditionally; with three NIC families and two
-audio paths it cannot sensibly. `devd` is also what makes "the N150 package"
-a list of manifest rows rather than a build flag (real-PC decision 4: one
-image boots everywhere).
+**Built:** MSI and MSI-X for userspace drivers and the I/O APIC for the legacy
+lines (issue #616, [architecture/interrupts.md](architecture/interrupts.md)),
+ECAM config access, and `devd` (issue #497,
+[architecture/drivers.md](architecture/drivers.md)), which matches devices to
+driver rows and asks `init` to start them, so "the N150 package" is a list of
+manifest rows rather than a build flag (real-PC decision 4: one image boots
+everywhere). MSI-X came with it because virtio has nothing else; PCI INTx on
+the I/O APIC follows the firmware's ISA routing (no `_PRT`).
 
 ### P0 — Storage (dependency, not owned here)
 
 The NVMe controller driver is part of the NVMe-install work
 ([nvme-install-plan.md](nvme-install-plan.md), PR #564, phase N1: polled, one
 queue pair, 512-byte LBAs): the root volume must be readable before `init`,
-so it is an in-kernel block driver (driver-plan D1). It moves to MSI once K1
-lands. Because N1 serves 512-byte LBAs only, the box is listed as
+so it is an in-kernel block driver (driver-plan D1). It uses MSI. Because N1 serves 512-byte LBAs only, the box is listed as
 NVMe-compatible only once its namespace's active LBA format is recorded in
 its compat row and is 512 bytes (some drives ship formatted 4096): N1 can log
 it at probe, and until then `nvme id-ns -H` from a Linux live stick shows it.

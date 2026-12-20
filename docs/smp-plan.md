@@ -8,11 +8,12 @@ interrupts off* — so we first make that invariant explicit and machine-checked
 then bring up the other CPUs **inside** it, and only afterwards relax it
 subsystem by subsystem, each relaxation behind its own soak.
 
-Status: S8.0, S8.1 and S8.2 are built, and so are the prerequisites the S8.2
-review set for S8.3 (shared per-CPU references, concurrent shootdown senders,
-NMI hardening, the dying-table rule) and S8.3's first step, S8.3a (the entry
-lock in every gate, uncontended while only the boot CPU runs tasks; as-built
-notes: [`architecture/smp.md`](architecture/smp.md)); S8.3b onward is plan. Prerequisites from
+Status: S8.0 to S8.3 are built (the entry lock is the enabled milestone:
+`LAZYOS_SMP=1` images run user tasks on every CPU) and so is S8.4a, the
+partner grace. S8.4 proper (per-CPU run queues) and S8.5 to S8.7 are plan, and
+may always be declined. The as-built description is
+[`architecture/smp.md`](architecture/smp.md); the per-CPU inventory is
+[`architecture/smp-audit.md`](architecture/smp-audit.md). Prerequisites from
 `docs/performance-plan.md` (LAPIC/I-O-APIC/MSI, per-class run queues) have
 landed.
 
@@ -93,12 +94,12 @@ and S8.4+ keep it green at `-smp 2/4` with the stage's own stress cases.
 Status: the audit and the raw-lock ratchet landed in S8.0; the per-CPU areas
 in S8.1; the entry lock's owner tracking, spin watchdog and
 `serve_pending` spin in S8.3a. The `sync::Lock<T>` type below lands **with
-its first user — the S8.4 scheduler lock** — so it is never dead code, and
-every lock the kernel adds from S8.4 on is born under lockdep. (The plan
-first put it in S8.3, with the entry lock as that user; but the entry lock is
-taken by one context and dropped by another, across task switches, so a
-guard cannot model it, and it is always the outermost lock, so it gives
-lockdep no order to check. It is a raw CPU-owned lock, `sync::entry`.)
+its first user, the S8.4 scheduler lock**, so it is never dead code, and
+every lock the kernel adds from S8.4 on is born under lockdep. The entry lock
+is not a `sync::Lock`: it is taken by one context and dropped by another,
+across task switches, so a guard cannot model it, and it is always the
+outermost lock, so it gives lockdep no order to check. It is a raw CPU-owned
+lock, `sync::entry`.
 
 These are the tools that make "no weird bugs later" a testable claim rather
 than a hope. They exist before any second CPU runs.
@@ -206,18 +207,15 @@ than a hope. They exist before any second CPU runs.
 ### S8.1 — Per-CPU foundations (still one active CPU) — **done**
 
 Mechanism: **per-CPU areas addressed via `%gs`, with `swapgs` at every
-ring 3 boundary** (`arch/gsgate.rs`). The S8.1 build first tried running
-every privilege level on one GS base and never swapping, on the argument
-that user `%gs` is unused; the S8 review (2026-10-21) found that ring 3 can
-still *load* `%gs` (`mov gs, ax` with any DPL-3 selector sets its base to
-the descriptor's, 0), after which the `syscall` stub saved the user context
-through `gs:` at low user addresses and took its stack pointer from there.
-So the plan's original discipline is back: in ring 0 `IA32_GS_BASE` is the
-CPU's area, in ring 3 `IA32_KERNEL_GS_BASE` holds it, and each entry from
-and exit to ring 3 executes one `swapgs`. Per-CPU (not per-task) GS state
+ring 3 boundary** (`arch/gsgate.rs`). Not swapping is unsafe: ring 3 can
+*load* `%gs` (`mov gs, ax` with any DPL-3 selector sets its base to the
+descriptor's, 0), after which the `syscall` stub would save the user context
+through `gs:` at low user addresses and take its stack pointer from there. So
+in ring 0 `IA32_GS_BASE` is the CPU's area, in ring 3 `IA32_KERNEL_GS_BASE`
+holds it, and each entry from and exit to ring 3 executes one `swapgs`
+([`smp-s82-handoff.md`](smp-s82-handoff.md) keeps the bring-up lessons). Per-CPU (not per-task) GS state
 stays block-invariant: a task that parks in a syscall and resumes elsewhere
-re-enters through that CPU's gate. The fallback considered and rejected is
-unchanged: indexing by `lapic::id()` read on entry (one MSR read in x2APIC,
+re-enters through that CPU's gate. The alternative, rejected: indexing by `lapic::id()` read on entry (one MSR read in x2APIC,
 but an uncached MMIO read in xAPIC mode on the hot syscall path, and no help
 for the IRQ-stack pointer the stub needs before any read).
 
@@ -273,19 +271,16 @@ for the IRQ-stack pointer the stub needs before any read).
 - **Trampoline**: a position-independent real-mode blob (16-bit: set up
   segments, switch to protected/long mode using tables the kernel prepares,
   jump to a per-CPU Rust entry) assembled with **`global_asm!` and LLVM's
-  integrated assembler (`.code16`)** from `kernel/src/arch/x86_64/smp/trampoline.S`
-  — the kernel already builds naked asm this way (`linux.rs`, `switch.rs`,
-  `idt.rs`), and this keeps zig out of every kernel build and the
-  kernel-tests CI job (zig stays Mail-only per AGENTS.md). Two boot facts the
-  first draft got wrong: the bootloader (0.11.17) maps physical memory at a
-  **dynamic offset and identity-maps nothing low**, so the kernel builds a
-  small dedicated AP page table (identity-mapped low page + the shared kernel
-  half) at boot. The trampoline page (`0x8000`, mailbox and stack inside it)
-  needs no reservation: the frame allocator never hands out anything below
-  1 MiB; the bring-up instead refuses SMP unless the boot memory map calls
-  the page usable RAM (as built; the first draft planned a reservation).
-  Host test: the blob links at two addresses to identical bytes (position
-  independence) — not built yet.
+  integrated assembler (`.code16`)** (`kernel/src/arch/x86_64/smp/trampoline.rs`)
+  — the kernel already builds naked asm this way, and this keeps zig out of
+  every kernel build (zig stays Mail-only per AGENTS.md). The bootloader
+  maps physical memory at a **dynamic offset and identity-maps nothing low**,
+  so the kernel builds a small dedicated AP page table (identity-mapped low
+  page + the shared kernel half) at boot. The trampoline page (`0x8000`,
+  mailbox and stack inside it) needs no reservation: the frame allocator never
+  hands out anything below 1 MiB; the bring-up refuses SMP unless the boot
+  memory map calls the page usable RAM. Not built: a host test that the blob
+  links at two addresses to identical bytes (position independence).
 - **LAPIC ICR** (`arch/lapic.rs`): `send_init`, `send_sipi`, `send_fixed`,
   `send_nmi` for xAPIC MMIO (0x300/0x310, delivery-status polling) and x2APIC
   MSR (0x83F/0x830... per SDM; one write in x2APIC). Bring-up sequence per AP:
@@ -293,7 +288,7 @@ for the IRQ-stack pointer the stub needs before any read).
   bounded timeout; a failed AP is logged (`HW:SMP:CPU<n> apic=<id> FAIL`) and
   left offline — boot continues with the CPUs that came up (stability: a
   flaky core is degraded performance, never a dead machine).
-- **AP init** (`arch/smp/ap_entry.rs`): EFER.NXE+SCE, CR0/CR4/XCR0 exactly as
+- **AP init** (`ap_entry` in `arch/x86_64/smp.rs`): EFER.NXE+SCE, CR0/CR4/XCR0 exactly as
   `cpu::init` sets them on the BSP, `IA32_PAT`, per-CPU GDT/IDT/TSS load,
   syscall MSRs (`STAR/LSTAR/FMASK` — note `FMASK` clears IF, keeping the
   entry-serialized model intact), GS base → its `Cpu`, LAPIC SVR/LVTs/timer
@@ -403,10 +398,8 @@ for the IRQ-stack pointer the stub needs before any read).
 
 The keystone. One global lock — the **entry lock** (`sync::entry`) — held
 by a CPU whenever it executes kernel code. **The hold belongs to the CPU,
-not to a task** (revised 2026-10-23, S8.3a; the first wording released the
-lock at every park and preemptive switch, "before `install`", which left a
-window in which a second CPU could resume the leaving task while its stack
-was still in use here):
+not to a task** (releasing at a switch would leave a window in which a second CPU
+could resume the leaving task while its stack was still in use here):
 
 - A CPU **takes** the lock when it enters the kernel from ring 3 (native
   `int 0x80`, Linux `syscall`, an IRQ or exception arriving from user mode)
@@ -489,14 +482,11 @@ S8.3 lands in four steps, each mergeable with the suite green:
   in CI's kernel tests. Two gates are left to the owner of the hardware and
   the CI minutes: the 24 h soak on a real box and the 50-seed sweep.
 
-Scheduler changes (minimal in this stage): run queue and `decide` stay global
-under the entry lock; `CURRENT`/preempt state are already per-CPU (S8.1);
-each CPU gets an **idle task** (S8.3b: the parked-kernel-task-per-CPU that
-`hlt`s, replacing the "no idle task" note in `preempt.rs`) so a CPU with
-nothing runnable never halts holding the lock; wakeups that should preempt a
-*remote* CPU's current task send `RESCHED_VECTOR` (S8.3c; today `note_wake`
-only sets the local flag — the audit's most subtle row: a wake on CPU A of a
-task that belongs on CPU B must IPI B).
+Scheduler changes in this stage were minimal: the run queue and `decide` stay
+global under the entry lock; `CURRENT`/preempt state are per-CPU (S8.1); each
+CPU has an **idle context** (S8.3b) so a CPU with nothing runnable never halts
+holding the lock; a wake of a task that belongs on another CPU kicks it by IPI
+(S8.3c, `KICK_VECTOR`).
 
 - `arch/event_timer.rs`'s `ARMED`/`RATE` become per-CPU **here** (S8.3c), not in
   S8.4: the one-shot deadline timer programs the *arming CPU's* LAPIC timer,
@@ -688,7 +678,7 @@ Replace "global runq under the entry lock" with per-CPU run queues + a
 | `SPAN_*` | `arch/irqoff.rs` | per-CPU — **done (S8.1)** |
 | `IRQ_WINDOW_OPEN`, `LAST/OPENED/WINDOW_TICKS/UNCHARGED` | `arch/irq_window.rs` | per-CPU — **done (S8.1)** |
 | `LAST_TSC`, `MISSED` catch-up state | `arch/clock.rs` | timekeeper CPU only (S8.2) |
-| `ARMED`, `RATE` event timer | `arch/event_timer.rs` | per-CPU (S8.4) |
+| `ARMED`, `RATE` event timer | `arch/event_timer.rs` | the boot CPU's; an AP forwards an earlier deadline by IPI (S8.3c) |
 | `RUNNABLE`, `DONE` | `task/runq.rs` | per-CPU (S8.4) |
 | `VIRTUAL_CLOCK` | `task/sched.rs` | global under sched lock (S8.4) |
 | `FOCUS`, `NEEDS_REDRAW`, `IDLE_TICKS` | `task/mod.rs` | global, entry-lock era; revisit S8.4 |
@@ -759,49 +749,8 @@ shrinks the serialized region by one measured, lockdep-covered, soak-covered
 subsystem at a time, and each can stop there permanently without leaving the
 kernel in a half-parallel state.
 
-## 9. Review record
+## 9. Verdict
 
-The plan was reviewed before adoption by a fresh-context agent that did not
-write it: it verified every file:line claim against the tree, probed the
-build machine's QEMU live, and walked the entry-lock rule against the
-park/nap/mux/handoff paths. Findings and what changed in response:
-
-- **Blockers.** (1) The entry-lock rule is now keyed on the *interrupted
-  context's ring*: ring-0-origin interrupts inherit the hold instead of
-  acquiring, and release also happens at preemptive switches — the original
-  "every IRQ acquires" wording deadlocked on the kernel's own idle paths
-  (napping tasks, `exit_cpu`'s hlt loop, the mux with IRQs on). (2) The TSC
-  gate is split into coherence (always) vs invariance (wall-clock only, with
-  a `cfg(lazyos_tests)` override) — QEMU TCG refuses `invtsc`, so the
-  original gate would have silently disarmed every TCG-based SMP test. (3)
-  `mem/cow.rs` fork downgrades joined the S8.2 shootdown list, derived
-  mechanically from a `tlb::flush` grep rather than from memory.
-- **Majors.** NMI gets an IST + paranoid entry and every ring-3 entry path a
-  naked CS-test wrapper in S8.1 (most handlers are Rust `x86-interrupt`
-  functions with no stub today); the trampoline builds with `global_asm!` /
-  `.code16` instead of zig (zig must stay Mail-only) and needs a dedicated AP
-  page table because the bootloader maps physical memory at a dynamic offset
-  with nothing identity-mapped low; the SMP suite is split by harness
-  (`tests::run()` pre-scheduler cases vs a `qemu_session.py`-driven system
-  harness) with a `smp::bring_up(n)` hook; `event_timer` per-CPU arming
-  moved up to S8.3; the "kernel-half changes stay local" claim was replaced
-  by the boot-time-only + monotonic-MMIO argument with a tripwire test;
-  `tools/test/run.py` gains `--smp`/`--soak`; trace-channel decisions are
-  pinned (a new `Smp` row, the existing `Lock` channel, no stray `LOCKDEP:`
-  prefix).
-- **S8.3a (2026-10-23).** The hold model was revised before any code: the
-  hold belongs to the CPU and a switch carries it (the "release before
-  `install`" wording let a second CPU resume a task whose stack was live),
-  and the rule is keyed on "does this CPU hold it" as well as the ring (an
-  interrupt in the idle loop). The built lock was reviewed twice (the
-  `/code-review` skill at high effort, then a fresh-context agent given only
-  the diff and the risks): fixes were a release that masks interrupts before
-  the stub's exit tail, fault gates that keep the fault's own report when
-  the CPU does not hold, one ticket-lock type for the entry and shootdown
-  locks, `tools/sync/check_entry.py` hardened to see every exit shape, a stub
-  calling the wrong callee and unlisted opt-outs, and suite cases that cannot
-  leave an AP queued behind the suite's hold or pass vacuously when filtered.
-- **Verdict recorded:** the staged entry-lock approach is the right
-  stability-first strategy for this kernel; strict single-CPU remains a
-  legitimate permanent alternative, which the plan's "S8.4+ may always be
-  declined" framing preserves.
+The staged entry-lock approach is the stability-first strategy for this
+kernel; strict single-CPU remains a legitimate permanent alternative, which
+the plan's "S8.4+ may always be declined" framing preserves.

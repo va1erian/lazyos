@@ -1,7 +1,7 @@
 # emusic: native look and a working Add folder
 
-Status: phases 0, 1 and 2 are done, phase 3 is done except the items under
-"Open" in it; phase 4 (wiring) is mostly covered by the sessions.
+Status: phases 0 to 2 and 4 are done; phase 3 is done except the items under
+"Open" in it.
 Context: [`media-plan.md`](media-plan.md), [`../emusic/README.md`](../emusic/README.md).
 
 ## Findings
@@ -13,19 +13,19 @@ Context: [`media-plan.md`](media-plan.md), [`../emusic/README.md`](../emusic/REA
    xui's `FileDialog` (at the pinned revision) has no folder mode, and it is a
    widget that lives on the UI thread, while the seam is a blocking call from
    a worker thread: a `FilePicker` impl in `lazyemusic` cannot just show it.
-2. **It used the old dark mode.** emusic's portable frontend built its theme
+2. **It ignored the desktop theme.** emusic's portable frontend built its theme
    from `xui_core::Theme::dark()`/`light()` and its own accent, ignoring
    `Backend::system_theme()` (the desktop's mode and accent, which every other
    LazyOS app takes through `run_themed`). Result: a green desktop frame around
    grey content, and an orange accent.
-3. **Glitches seen in a screenshot** (to confirm in a live run, phase 3):
+3. **Glitches seen in a screenshot** (fixed in phase 3):
    tofu box where the album art placeholder is; status bar with an orange dot,
    "Ready" floating mid-bar and empty segments; the Settings pane narrower than
    the window with Now Playing butted against it; the track table header clipped
    at the right edge; disabled buttons styled differently from enabled ones.
 4. **The manifest declares `read:$HOME/Music` and `read:$HOME/Downloads`.**
-   Today file permissions are not enforced (docs/packages.md, "file
-   permissions are not enforced"), so a track opened from Files or `mimed`
+   An ordinary app's `files` rules are consent only (docs/packages.md, "an
+   app's own `files` rules are consent only"), so a track opened from Files or `mimed`
    plays from any directory, and a folder chosen elsewhere would scan too. The
    manifest is what the consent screen shows, and enforcement may arrive, so
    the picker steers people to the declared folders.
@@ -36,8 +36,8 @@ Context: [`media-plan.md`](media-plan.md), [`../emusic/README.md`](../emusic/REA
   follows it.
 - **Follow system is the default**, with Dark and Light as overrides.
 - The manifest keeps its directories. A single track opens from anywhere:
-  `mimed`/Files hand the path to the app, and nothing enforces file
-  permissions today (finding 4). If enforcement arrives, opening a document
+  `mimed`/Files hand the path to the app, and nothing enforces an
+  ordinary app's file rules (finding 4). If enforcement arrives, opening a document
   must grant its path (as `lrplay` does for its document's folder).
 
 ## Phases
@@ -137,5 +137,5 @@ Open:
 `emusic.json`/`emusic_theme.json` click `Add folder` by name through the
 `UI:WIDGET` probe, pick `~/Music` and assert new markers
 (`EMUSIC:LIBRARY:FOLDER:<path>`, `EMUSIC:SCAN:DONE:<n>`); a light-theme
-session; `tools/emusic/run.py --app` still passes its sound judge; docs and
-README lose the "no file dialogs" caveat.
+session; `tools/emusic/run.py --app` still passes its sound judge. The README no
+longer carries the "no file dialogs" caveat.

@@ -1,30 +1,26 @@
 # Plan: basic USB HID support (keyboard, mouse, tablet) with pointer handling in `inputd`
 
-> **Status: implemented, revision 2 (2026-10-01).** P0 (pointer records and
-> tail merging on the raw bus, the PS/2 mouse tap), P1 (`inputmap::Pointer`,
-> `inputd` pointer glue, `SetBounds`/`GetPointer`/`PointerEvent`), P2 (`xuid`
-> takes the pointer from `inputd`, falling back to the kernel stream while
-> `inputd` is away), U0 (`libs/usbhid`, `libs/xhci`), U1 (input sources on
-> syscall 25, `CAP_INPUT_SOURCE`), U2 (`usbd`: boot keyboards and mice on
-> `qemu-xhci`, `tools/usb/run.py`) and U3 (hot-plug: port-status-change
-> events, detach with Disable Slot, per-slot DMA reuse, `run.py --hotplug`),
-> U4 (`libs/usbhid::report`: report descriptors, `usb-tablet` as
-> `ABS_MOTION`, `run.py --tablet`) and U5 (the `os.kernel.dev.usb` class and
+> **Status: implemented.** P0 (pointer records and tail merging on the raw bus,
+> the PS/2 mouse tap), P1 (`inputmap::Pointer`, `inputd` pointer glue,
+> `SetBounds`/`GetPointer`/`PointerEvent`), P2 (`xuid` takes the pointer from
+> `inputd`, falling back to the kernel stream while `inputd` is away), U0
+> (`libs/usbhid`, `libs/xhci`), U1 (input sources on syscall 25,
+> `CAP_INPUT_SOURCE`), U2 (`usbd`: boot keyboards and mice on `qemu-xhci`,
+> `tools/usb/run.py`), U3 (hot-plug: port-status-change events, detach with
+> Disable Slot, per-slot DMA reuse, `run.py --hotplug`), U4
+> (`libs/usbhid::report`: report descriptors, `usb-tablet` as `ABS_MOTION`,
+> `run.py --tablet`) and U5 (the `os.kernel.dev.usb` class and
 > `libs/usbpolicy`, `run.py --restart`, q35 variant, `USBD:CRED`,
-> [architecture/usb.md](architecture/usb.md)) are implemented. Left out: the
-> optional `usbctl`/`idl/usb.midl`. U4 checks the cursor on `inputd`'s
-> default 1280x720 screen; other sizes are the `inputmap` scaling its host
-> tests cover. The plan's `usb-hid.yml` is `.github/workflows/usb.yml`. Builds on
+> [architecture/usb.md](architecture/usb.md)). Left out: the optional
+> `usbctl`/`idl/usb.midl`. The CI workflow is `.github/workflows/usb.yml`.
+> U4 checks the cursor on `inputd`'s default 1280x720 screen; other sizes are
+> the `inputmap` scaling its host tests cover. Builds on
 > [input-plan.md](input-plan.md) (the raw event bus, `inputd`) and
-> [driver-plan.md](driver-plan.md) (the device core, userspace drivers). It
-> lists USB as a non-goal of the driver plan; this plan lifts that for HID only.
->
-> Revision 2 folds **mouse handling into `inputd`**. Revision 1 injected USB
-> pointer events into the kernel's `mouse.rs`; that would have deepened the
-> kernel pointer path that `input-plan.md` already wants to retire. Pointer
-> policy now lives in `inputd` beside keyboard policy, and the kernel only
-> carries raw pointer records. This reverses the "pointer path is not migrated"
-> row in `input-plan.md` (Decisions), which the phases below update.
+> [driver-plan.md](driver-plan.md) (the device core, userspace drivers).
+> Pointer policy lives in `inputd` beside keyboard policy; the kernel only
+> carries raw pointer records. Later USB work builds on this plan:
+> [usb-hotplug-plan.md](usb-hotplug-plan.md), [usb-gamepad-plan.md](usb-gamepad-plan.md),
+> [usb-audio-plan.md](usb-audio-plan.md).
 
 ## Goal and scope
 
@@ -39,22 +35,19 @@ button stuck.
 mouse re-fed through the bus; xHCI host controller, root-port enumeration, HID
 boot-protocol keyboard and mouse, then report-protocol for absolute pointers
 (`usb-tablet`); hot-plug and hot-unplug.
-**Out (v1):** hubs, mass storage and every non-HID class, isochronous
+**Out (of this plan):** hubs, every non-HID class (storage and audio have their own plans), isochronous
 transfers, USB 3 streams, suspend/resume, MSI/MSI-X, pointer acceleration
 curves and per-device settings, touch and multi-touch, real-hardware BIOS
 handoff (see Risks). The seams for all of these are left open.
 
-## What exists, what is missing
+## Starting point
 
-| Piece | State today | Needed |
-|---|---|---|
-| Key vocabulary | The raw bus already speaks USB HID usages (page 0x07), so a USB keyboard needs **no translation table** | none |
-| Raw bus producers | `bus::publish` is kernel-internal and hard-wired to the PS/2 tap (`device::PS2_KEYBOARD`); syscall 25 is consumer-only (`open`/`poll`/`close`) | a way for an **unprivileged driver** to publish with a kernel-stamped device id |
-| Pointer state | PS/2 IRQ12 -> `kernel/src/input/mouse.rs` decodes packets, keeps the cursor position and buttons, clamps to the screen bounds (`set_bounds`), and pushes `PointerMove`/button/wheel records into the display grant's queue; `xuid` drains them with `display_input_poll` and seeds its cursor from the bind event | state, clamping and button tracking move to `inputd`; the kernel keeps only the IRQ and packet decode |
-| Pointer on the bus | `RelMotion`/`AbsMotion`/`Button`/`Scroll` kinds are reserved but have no producer and no defined encoding | an encoding, a producer for PS/2, and `inputd` as the consumer |
-| Compositor input | `xuid` gets keys through `inputd` (shell client) but pointer through the kernel | `xuid` receives pointer from `inputd` too; it still owns hit-testing, focus and routing to windows |
-| PCI/DMA/IRQ for drivers | Done: syscall 23 `claim`/`map_bar`/`dma_alloc`/`irq_*`, contiguous DMA pool, INTx via the PIC, polling fallback (`sndd` and `netdrv` are the models) | verify the PCI class mapping covers xHCI (`0C0330`) |
-| Test rig | `qemu_qmp.py` already types, clicks and moves; `--tablet` attaches `usb-tablet` | `-device qemu-xhci` in the harness |
+The raw bus already speaks USB HID usages (page 0x07), so a USB keyboard needs
+no translation table. The PS/2 mouse used to be decoded and clamped in the
+kernel (`kernel/src/input/mouse.rs`); P0 to P2 move cursor state to `inputd`
+and re-feed the PS/2 mouse through the bus. PCI/DMA/IRQ for drivers is syscall
+23 (`claim`/`map_bar`/`dma_alloc`/`irq_*`, `sndd` and `netdrv` are the models);
+the harness is `qemu_qmp.py` plus `-device qemu-xhci`.
 
 ## Key decisions
 
@@ -278,9 +271,10 @@ the guest *did*, not that a marker printed:
 ## Risks and open questions
 
 1. **QEMU is forgiving; real xHCI is not.** Real controllers need the USB
-   legacy-support handoff (xHCI extended capability), correct port power and
+   legacy-support handoff (`libs/xhci/src/extcap.rs`), correct port power and
    reset timing, and a USB-legacy i8042 emulation that can double-deliver keys.
-   v1 targets QEMU only; real hardware is a named follow-up, not a promise.
+   The harness is QEMU; real-hardware behaviour is read through `dbgd`
+   ([usb-hotplug-plan.md](usb-hotplug-plan.md)).
 2. **An extra hop for the cursor.** Pointer now goes kernel -> `inputd` ->
    `xuid` instead of kernel -> `xuid`. `inputd` coalesces motion per drain and
    `xuid` already coalesces runs of moves, so the cost should be small, but P2
@@ -333,16 +327,3 @@ the guest *did*, not that a marker printed:
     once per millisecond (`xhci::regs::MIN_INTERRUPT_INTERVAL`), and every
     source is rate-limited by the kernel. A driver class with a CPU budget,
     or an interrupt-driven `usbd`, remains the better long-term answer.
-11. **Naming.** `input.source` vs a per-class split is a judgement call to
-    settle with the security-model owner before U1 lands.
-
-## Suggested order of work
-
-P0 to P2 are the PS/2 mouse moving onto `inputd`; they are useful by
-themselves, change no hardware, and prove the pointer pipeline under the
-existing desktop screenshot sessions. U0 and U1 are independent of them and
-can proceed in parallel. U2 is the first user-visible USB milestone (a USB
-keyboard typing into the desktop); U3 and U4 each add one device class and, by
-then, only have to publish records the pipeline already understands; U5 makes
-it production-shaped. A plausible first PR is P0 + P1, since both are testable
-without touching a single USB register.

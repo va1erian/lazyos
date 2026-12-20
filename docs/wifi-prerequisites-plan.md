@@ -1,6 +1,6 @@
 # Wi-Fi prerequisites (everything but the driver)
 
-> **Status: draft, revision 1 (2026-10-09). WP0-WP3 are built; WP4 (the station half) and WP5 are partly built and WP6 is partly built (`libs/fwload` and the firmware fetch tool; the USB device interface is not). See section 4.**
+> **Status: WP0 to WP4 are built (WP4: the station half and the simulator, `tools/wifi/sim_run.py`); WP5 (front ends) and WP6 (the firmware path and `libs/fwload` are built, the USB device interface is not) are partly built. The RTL8822CE driver that plugs into this stack is [wifi-rtw88-plan.md](wifi-rtw88-plan.md). See section 4.**
 > [wifi-plan.md](wifi-plan.md) answers whether LazyOS can get Wi-Fi from
 > the MT7925 driver (yes) and stages the whole job (W0–W6). This plan takes
 > everything in that job that is **not the chip driver** (`wifid`'s
@@ -41,7 +41,10 @@ from the air, and the process that parses the air holds no capabilities.
 ## 2. Where things are (checked 2026-10-09)
 
 Several facts in wifi-plan §3 (2026-10-02) have moved. This table replaces it
-for the non-driver rows.
+for the non-driver rows. It is the baseline the stages started from (2026-10-09):
+WP1 to WP4 built the rows for `netd`, NIC naming, crypto, `keyd` secrets, the
+test radio and the uids; WP5 and WP6 are the rows still open (UI polish,
+firmware files, USB device access).
 
 | Piece | State today | Gap for Wi-Fi |
 |---|---|---|
@@ -434,13 +437,13 @@ after WP6 and plug into what WP4 proved.
 
 | Stage | Deliverable | Depends on | Evidence |
 |---|---|---|---|
-| **WP0 Groundwork** (done, see below) | Licence decision recorded, `THIRD_PARTY.md`; §3.2 crypto with KATs; fresh uids allocated; `idl/wifi.midl` drafted and reviewed | nothing | `cargo test -p lazyos-crypto` (Annex J, RFC 3394, RFC 4493); `midlc` output |
+| **WP0 Groundwork** (**built**) | Licence decision recorded, `THIRD_PARTY.md`; §3.2 crypto with KATs; fresh uids allocated; `idl/wifi.midl` drafted and reviewed | nothing | `cargo test -p lazyos-crypto` (Annex J, RFC 3394, RFC 4493); `midlc` output |
 | **WP1 Multi-NIC `netd`** (**built**) | §3.1: per-interface registry names and `kind`, `devd` naming, N interfaces, metrics, DNS choice, DHCP restart on link up (no INIT-REBOOT in smoltcp), runtime attach/detach; `netctl`, Network app and applet list interfaces | nothing | `tools/net/run.py --nics 2`: DHCP on both cards (pcap per card); the wired default route wins; link of `eth0` set down over QMP (`set_link`) moves traffic and DNS to `eth1` and back, with the re-DHCP visible; `netd` is never restarted. `device_del` is not honoured by the guest (see §3.1), so detach is covered by host tests; existing `--netd` run unchanged |
-| **WP2 Secrets** | §3.3: named secrets, persistence under `/conf`, `WifiPmk`, scope rules, `elevd` action `net.wifi.system` | WP0 | `keyd` host tests; a session stores a secret, reboots, and a `WifiPmk` from `wlanmd`'s label matches the Annex J PMK while the same call from the Terminal gets `EPERM`; the accounts attack harness gains "read another user's Wi-Fi secret" as `blocked` |
+| **WP2 Secrets** (**built**) | §3.3: named secrets, persistence under `/conf`, `WifiPmk`, scope rules, `elevd` action `net.wifi.system` | WP0 | `keyd` host tests; a session stores a secret, reboots, and a `WifiPmk` from `wlanmd`'s label matches the Annex J PMK while the same call from the Terminal gets `EPERM`; the accounts attack harness gains "read another user's Wi-Fi secret" as `blocked` |
 | **WP3 Protocol libraries** (**built**) | §3.4: `libs/ieee80211`, `libs/eapol`, fuzz targets and seeds | WP0 | `cargo test -p ieee80211 -p eapol`; seeded fuzz soak; `python fuzz/gen_corpus.py --check` |
-| **WP4 Station stack on the simulator** | §3.5 + §3.6: `wlanmd`, `wifisim`, `fake_ap.py`, `wifictl`; `netd` gets `wlan0` | WP1–WP3 | `tools/wifi/sim_run.py`: scan lists the fake SSIDs with channel and RSSI; open and WPA2-PSK joins; DHCP and echo over `wlan0`; the AP-side pcap shows EAPOL 1–4 and CCMP data the independent Python side decrypted; wrong passphrase, deauth, beacon loss and group rekey scenarios each end in the expected state; `wlanmd` killed mid-handshake is restarted by `init` and reconnects. `test_judge.py` fails when it should. CI |
+| **WP4 Station stack on the simulator** (**built**) | §3.5 + §3.6: `wlanmd`, `wifisim`, `fake_ap.py`, `wifictl`; `netd` gets `wlan0` | WP1–WP3 | `tools/wifi/sim_run.py`: scan lists the fake SSIDs with channel and RSSI; open and WPA2-PSK joins; DHCP and echo over `wlan0`; the AP-side pcap shows EAPOL 1–4 and CCMP data the independent Python side decrypted; wrong passphrase, deauth, beacon loss and group rekey scenarios each end in the expected state; `wlanmd` killed mid-handshake is restarted by `init` and reconnects. `test_judge.py` fails when it should. CI |
 | **WP5 Profiles and front ends** (**partly built**) | §3.7 + §3.10: profiles, auto-connect at boot and login, country, Network app page, tray icon and menu, Settings, `rhai`, launchers and GUI, core package permissions | WP4 | a session script against the simulator: connect from the Network app with the password dialog, reboot, auto-connect before login for a system network, a user network dropped at logout; screenshots judged by `pngstats.py`; no `LABEL:DENY` in the traced run; `test_catalog.py` |
-| **WP6 Driver landing pad** | §3.8 + §3.9: firmware path, fetch tool, `libs/fwload`; `os.lazy.usb.device.v1`; USB rows in `devd` | WP0 | a test class driver over the device interface passes its harness (storage or `usb-serial`); `tools/usb/run.py` and `tools/storage/run.py` still green; the fetched firmware lands at its `fhs` path with its licence, and an in-place update replaces it |
+| **WP6 Driver landing pad** (**partly built**) | §3.8 + §3.9: firmware path, fetch tool, `libs/fwload`; `os.lazy.usb.device.v1`; USB rows in `devd` | WP0 | a test class driver over the device interface passes its harness (storage or `usb-serial`); `tools/usb/run.py` and `tools/storage/run.py` still green; the fetched firmware lands at its `fhs` path with its licence, and an in-place update replaces it |
 
 **WP2 status (done).** `libs/secretstore` holds everything testable on the
 host: the name and size rules (names 1-64 of `[A-Za-z0-9._:-]`, secrets 1-256

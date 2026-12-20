@@ -187,8 +187,8 @@ ISR that performs context switches.
 - Minimum slice (P6.2): a selected task keeps the CPU against same-class
   wakes for 1 ms (`MIN_SLICE_NS`); a deserving wake inside it is deferred to
   its end, armed on the deadline timer. This guarantees progress (a task
-  resumed with an interrupt pending used to be preempted before running an
-  instruction, forever: `dev_irq_prompt_storm_slow_claimant` hung) and bounds
+  resumed with an interrupt pending could be preempted before running an
+  instruction, forever, without it: `dev_irq_prompt_storm_slow_claimant` hung) and bounds
   same-class wake preemptions to one per millisecond of CPU; with the tenth
   minimum charge, a waker can preempt a CPU-bound peer at most ten times per
   peer quantum. `preempt_wake_suite::same_class` runs a 5 kHz waker against
@@ -437,6 +437,6 @@ rewrite the saved frame; it must go through the same word indices above.
 
 **Status.** Working: preemptive RR-with-priorities demo, native/Linux spawn,
 fork/threads, CPU accounting (`cpu_usage`), per-task fds, per-class run
-queues. Not yet: SMP, per-CPU run queues (the plan and its staged approach:
+queues. SMP is in ([`smp.md`](smp.md)); not yet: per-CPU run queues (S8.4, the plan:
 [`../smp-plan.md`](../smp-plan.md)), Linux nice mapping, keyed wakeups
 for eventfds, sockets, listeners and `epoll`.

@@ -1,7 +1,9 @@
 # LazyGolf gameplay plan
 
-Status: draft. Scope: turn the free-flying LazyGolf viewer into a golf game
-(play 18 generated holes, keep score) in the style of the mid-90s 3D golf
+Status: G0-G4 are built (section 9, build notes in 10a): a playable
+prototype with the shot camera, meter, flight, putting and 18 holes to the cup.
+G5-G7 (rules and scorecard, flyover and replay, hot-seat) are open. Scope: a golf game
+on top of the free-flying LazyGolf viewer (play 18 generated holes, keep score) in the style of the mid-90s 3D golf
 games, with a **camera that is always well placed to watch the shot**.
 This continues milestones 8-9 of [`golf-course-generator.md`](golf-course-generator.md)
 (section 10 "The shot sequence" is the sketch this plan expands).
@@ -42,9 +44,8 @@ a modelled golfer mesh (a sprite is enough), career mode.
 - `Flyer` (free camera), `Game`/`Running` (tick, scale adaptation, present),
   `hud.rs` (bevel panel, map), `Minimap`, Report markers.
 
-Missing: a ball, a swing, rules, score, a shot camera. `game.rs` is 460
-lines, so gameplay lives in a new `play/` module and `Running` is split
-(section 8) rather than growing past the 500-line limit.
+The gameplay lives in `src/play/` (ball, meter, shot, caddy, `cam/`); the
+parts of the plan still missing are listed in 10a ("Known gaps") and G5-G7.
 
 ## 3. Game flow
 
@@ -55,7 +56,7 @@ Preview -> Address -> Swing -> Flight -> Rest -+-> Address (next stroke)
  skip                                                              \-> Scorecard (after 18)
 ```
 
-`Free` (today's flyer) stays as a **practice/spectator camera**: `F` toggles
+`Free` (the flyer) stays as a **practice/spectator camera**: `F` toggles
 it from any Address state; the ball and state freeze while it is on.
 
 Each state owns: its camera shot (section 4), the inputs it accepts, and
@@ -269,6 +270,8 @@ Controls (defaults):
 | R | replay last shot from a different camera |
 
 ## 8. Code layout (every file under 500 lines)
+
+The target layout; what is built differs in detail (`play/{shot,solve,plan,turn,terrain}.rs`, `game/playing.rs`, `hud_play.rs`, and `Running` holds `play` and `free` fields instead of a `Rig` enum, see 10a). `state.rs`, `lie.rs`, `wind.rs`, `rules.rs`, `score.rs`, `ai.rs` and the `hud/` split are not built yet.
 
 ```
 xui-app/crates/golf/src/

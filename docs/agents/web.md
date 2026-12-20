@@ -56,7 +56,7 @@ tables, with lld `--icf=safe` and `-Os` for cold targets: `webkit/README.md`, "S
 sources, laid over the pinned WebKitGTK 2.54.1 tarball), `patches/`,
 `port/upstream.txt` (files of WebKit's git the tarball lacks, fetched by blob
 digest), `port/smoke` (the headless UI process, WebKit's C API) and
-`port/fonts.conf.in`. `python tools/webkit/port.py` (after `deps.py`, which now
+`port/fonts.conf.in`. `python tools/webkit/port.py` (after `deps.py`, which
 also builds libwpe and the EGL/GLESv2 stand-ins) builds the three programs in
 the `jsc` Docker container; a rebuild is incremental. `LAZYOS_WEBKIT_PORT=1`
 (`run_demo.py --webkit-port`, which implies networking and `--big-app`; a GUI
@@ -92,7 +92,6 @@ and no OpenSSL. Its page is **one full view** of webd (`os.lazy.webd.view.v1`) m
 cache, site storage, the content-blocking store). `xui-app/crates/webkit-remote` (`RemoteEngine`) implements the
 `xui-webkit` seam's `Engine` (`xui-app/crates/webkit`: engine trait, mailbox, page view, host-tested against a
 recording engine) over `xui_webd_client::FullWebView`; frames go from webd's slots straight into the mailbox. The
-C++ engine host that LazyWeb used to be (`lazyweb-app`, `tools/webkit/app.py`, the seam's C ABI) is gone: the
 engine, its processes and their sandbox are webd's (`app:os.lazy.webd/webprocess|networkprocess`), and LazyWeb's
 package keeps only `[processes.listupdate]` (`curl` fetching the ad-block lists). Navigation policy is the
 client's (**a page's script can never start another program or run a browser command: only a user gesture can**,
@@ -109,9 +108,7 @@ with `python tools/webd/attack_run.py` (`os.lazy.webdattack`, which reaches for 
 input and exhausts the view cap: docs/webd-plan.md "P5 as built"). The bundle's SQLite is built without WAL (no file-backed `mmap`: the cookie jar never opened
 otherwise). The window crates are declared `GPL-2.0-only OR GPL-3.0-or-later` and the program is distributed as
 GPL-3.0-or-later (it links `xui-webkit-remote` and `xui-webd-client`); only link GPLv2-compatible crates into the
-window: `python tools/nettls/licenses.py --lazyweb` and `python tools/webkit/licenses.py`. Upgrading from the
-in-process browser keeps `history.tsv`, `notify.tsv` and the ad-block lists; the old engine's cookies, cache and
-site storage are not migrated. Tabs (`xui-app/lazyweb/src/tabs.rs`, `strip.rs`, `switch.rs`, `app/tabs.rs`, `platform/engines.rs`; [`docs/lazyweb.md`](../lazyweb.md) "Tabs"): one view of webd per tab, the front tab's slots only, Ctrl+T/W/Shift+T/Tab/1-9, a middle or Ctrl+click opens a background tab. Known limits: `file:` URLs do not open, one window, and the tab boot of the plan (2.6) has not been run.
+window: `python tools/nettls/licenses.py --lazyweb` and `python tools/webkit/licenses.py`. Tabs (`xui-app/lazyweb/src/tabs.rs`, `strip.rs`, `switch.rs`, `app/tabs.rs`, `platform/engines.rs`; [`docs/lazyweb.md`](../lazyweb.md) "Tabs"): one view of webd per tab, the front tab's slots only, Ctrl+T/W/Shift+T/Tab/1-9, a middle or Ctrl+click opens a background tab. Known limits: `file:` URLs do not open, one window, and the tab boot of the plan (2.6) has not been run.
 `python tools/lazyweb/run.py` builds the image, boots it (the second boot finds the first's history and cookie)
 and judges the browser's markers (`LAZYWEB:*`), the engine's (`WEBD:NOTE:<line>`), the host's request log, the OS
 volume and the screenshots; `--label-trace` fails on any `LABEL:DENY` beyond the nine optional ones of #836.

@@ -15,9 +15,8 @@ python tools/lazyrad/package.py                     # just target/pkg/modplayer.
 
 In the desktop Terminal, with the player of the LazyRAD core package:
 `$(echo /apps/os.lazy.lazyrad/*/bin/lrplay.elf) --client /system/share/lazyrad/modplayer &`,
-or `cp /system/share/samples/modplayer.lzp ~/ && pkgctl install ~/modplayer.lzp` and then **ModPlayer**
-from the Start menu. The
-GUI launcher has the same choice under Simple → Extras and Advanced (the
+or `cp /system/share/samples/modplayer.lzp ~/ && pkgctl install ~/modplayer.lzp`
+and then **ModPlayer** from the Start menu. The GUI launcher has the same choice under Simple → Extras and Advanced (the
 `LAZYOS_MODPLAYER` switch).
 
 ## What is Rhai and what is native
@@ -124,11 +123,11 @@ press **Rescan**.
 | the sample itself | `lazyrad-os/tests/modplayer.rs` runs the real form on xui's offscreen backend, clicks through it, plays the song to the end, and fails if any handler raised an error |
 | on LazyOS, by ear | `python tools/lazyrad/modplayer_run.py`: the Terminal session (`lazyrad_modplayer.json`: play, mute, pause, resume, end) and the installed-app session (`lazyrad_modplayer_installed.json`: copy to the home, `pkgctl install`, Start menu, label `app:org.lazy.modplayer`). Each recording must be the whole song (`modjudge.py`, mono, against a host render; `test_modjudge.py` shows it fails on a 62 ms skip or repeat, silence, truncation or another song) |
 
-Found while building it, fixed:
+Script gotchas:
 
 - In a form script, a helper function named like a method you call inside it
   (`fn mute(channel, on) { deck.mute(...) }`) recurses until Rhai reports
   "Stack overflow". The sample names it `set_channel`.
 - Debug-build Rhai needs more than a 2 MiB test thread for a handler a few
-  script calls deep. The offscreen tests run on a 64 MiB thread. Release
+  script calls deep, so the offscreen tests run on a 64 MiB thread. Release
   builds (the player) are fine.

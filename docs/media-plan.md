@@ -73,7 +73,7 @@ Choices, each reversible:
 | **P4** | lazyos | `tools/emusic/run.py`: boot, play a fixture of known tones (A4 2 s then C5 2 s), record with `-audiodev wav`, judge frequency and timing, a seek lands on the second tone, pause records silence, volume 0.5 is -6 dB; `test_judge.py` proves the judge can fail. | Judge passes under WHPX/KVM |
 | **Later** | | Extract the seam into `libs/mediaplay` (+ `Format` registry, `play` shell command, rhai module, gapless via LAME delay/padding, other formats), when a second consumer asks. | n/a |
 
-## Status (2026-10-08)
+## Status
 
 P1a to P4 are implemented: emusic's branch `feat/lazyos-port` (pinned in
 `emusic/Cargo.toml`) and this tree's `emusic/`, `tools/emusic/`,
@@ -83,7 +83,7 @@ following what played, and the recorded sound check passes the judge.
 
 How it differs from the plan above:
 
-- **P1a** bumps `xui` to the revision LazyOS pins (`6d7bb7c`) without
+- **P1a** bumps `xui` to the revision LazyOS pins without
   rewriting the views as layouts: `make(ui, builder)` (frontend-portable
   `make.rs`) realises one `arrange` builder through a throwaway mount, so the
   hand-placed views keep their code; the Settings `FormPage` places its rows
@@ -123,11 +123,13 @@ Found while bringing it up:
 - QEMU's WAV recorder drops the time no stream plays, so a recording cannot
   show a pause as silence; the judge splits phases by pitch.
 
-Still open: merging emusic's branch (va1erian/emusic#536; the pin names
-its commit, `--emusic-src <clone>` builds a local one), a LazyOS `FilePicker` (Settings -> Add
-folder answers "cancelled"), automatic CI triggers for
-`.github/workflows/emusic.yml` (it runs on manual dispatch only, like
-`doom.yml`), and the "Later" row.
+Add folder works through emusic's own folder browser, see
+[`emusic-native-styling-plan.md`](emusic-native-styling-plan.md). Still open:
+merging emusic's branch (va1erian/emusic#536; the pin names its commit,
+`--emusic-src <clone>` builds a local one), the other `rfd` dialogs (MIDI, SID,
+presets) which answer "cancelled", automatic CI triggers for
+`.github/workflows/emusic.yml` (manual dispatch only, like `doom.yml`), and the
+"Later" row.
 
 ## Verification
 
@@ -211,4 +213,3 @@ host. Even a 50x emulation slowdown leaves 40x margin.
 | xui bump + `frontend-portable` migration (P1a) | **large** | 37 files, builder API; independent of LazyOS, benefits the Windows build too |
 | `rfd`, SID, BASS gating | small | feature flags and one picker trait |
 | LazyOS entry/packaging (P3) | medium | follows the Doom pattern; `LazyOSBackend`, permissions from a label trace |
-| Not yet looked at | unknown | file-system layout (`dirs` crate on LazyOS), `notify` (inotify) at run time, SQLite on ext2, fonts/icons in the image, and anything else that only fails when run, not when type-checked |
