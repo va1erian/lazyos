@@ -75,6 +75,11 @@ class CdpPage {
     await this.session.send("Page.enable");
   }
 
+  /** Run `source` in the page before its own scripts, on every load. */
+  preload(source) {
+    return this.session.send("Page.addScriptToEvaluateOnNewDocument", { source });
+  }
+
   async open(url, width, height) {
     await this.session.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await this.session.send("Page.navigate", { url });
@@ -99,6 +104,20 @@ class CdpPage {
     await this.mouse("mouseMoved", at);
     await this.mouse("mousePressed", at, { button: "left", buttons: 1, clickCount: 1 });
     await this.mouse("mouseReleased", at, { button: "left", buttons: 0, clickCount: 1 });
+  }
+
+  /** The left button down at `at`, a move with it held, and up (a drag,
+   * WA5). */
+  down(at) {
+    return this.mouse("mousePressed", at, { button: "left", buttons: 1, clickCount: 1 });
+  }
+
+  drag(at) {
+    return this.mouse("mouseMoved", at, { button: "left", buttons: 1 });
+  }
+
+  up(at) {
+    return this.mouse("mouseReleased", at, { button: "left", buttons: 0, clickCount: 1 });
   }
 
   async key(name) {
@@ -228,5 +247,7 @@ export async function launch({ binary, width, height, scratch, sandbox = true })
       }
     }
   };
-  return { page, close, kill };
+  // The browser's first process and its profile: where its process tree
+  // is found (`memory.mjs`).
+  return { page, close, kill, pid: child.pid, profile };
 }

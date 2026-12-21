@@ -130,6 +130,14 @@ class BidiPage {
     return this.session.send("session.subscribe", { events: ["log.entryAdded"] });
   }
 
+  /** Run `source` in the page before its own scripts, on every load. */
+  preload(source) {
+    return this.session.send("script.addPreloadScript", {
+      functionDeclaration: `() => {\n${source}\n}`,
+      contexts: [this.context],
+    });
+  }
+
   async open(url, width, height) {
     await this.session.send("browsingContext.setViewport", {
       context: this.context,
@@ -166,6 +174,26 @@ class BidiPage {
     return this.pointer([
       { type: "pointerMove", x, y, duration: 0 },
       { type: "pointerDown", button: 0 },
+      { type: "pointerUp", button: 0 },
+    ]);
+  }
+
+  /** The left button down at `at`, a move with it held, and up (a drag,
+   * WA5): the pointer's state lasts from one action list to the next. */
+  down([x, y]) {
+    return this.pointer([
+      { type: "pointerMove", x, y, duration: 0 },
+      { type: "pointerDown", button: 0 },
+    ]);
+  }
+
+  drag(at) {
+    return this.move(at);
+  }
+
+  up([x, y]) {
+    return this.pointer([
+      { type: "pointerMove", x, y, duration: 0 },
       { type: "pointerUp", button: 0 },
     ]);
   }
@@ -284,5 +312,5 @@ export async function launch({ binary, scratch, sandbox = true }) {
     kill();
     await removeProfile();
   };
-  return { page, close, kill };
+  return { page, close, kill, pid: child.pid, profile };
 }

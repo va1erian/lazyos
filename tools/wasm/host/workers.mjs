@@ -51,7 +51,9 @@ export const PAGES = 16384;
  * `ramdisk_*` imports hand over. `stallSeconds` null runs no watchdog (a
  * page). `onNews` gets what the machine's page must know (`news`
  * messages: the screen, the input ring), and `memory` may be made by the
- * caller, which then reads the screen from it.
+ * caller, which then reads the screen from it. `onCounts` is handed, once,
+ * a function that says how many Workers are alive and idle now, the most
+ * alive at once and the threads started (a page reports them, WA5).
  */
 export function runKernel({
   module,
@@ -61,6 +63,7 @@ export function runKernel({
   stallSeconds,
   onLine,
   onNews = () => {},
+  onCounts = () => {},
   memory = new WebAssembly.Memory({ initial: PAGES, maximum: PAGES, shared: true }),
 }) {
   const counter = new SharedArrayBuffer(4);
@@ -82,6 +85,7 @@ export function runKernel({
   let lastOutput = Date.now();
   let threads = 0;
   let peak = 0;
+  onCounts(() => ({ alive: all.size, idle: idle.length, peak, threads }));
 
   return new Promise((resolve) => {
     // No watchdog where nobody waits for the run to end (a page: `null`).
