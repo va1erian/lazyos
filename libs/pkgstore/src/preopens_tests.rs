@@ -233,3 +233,61 @@ fn display_names_the_problem() {
     assert!(format!("{}", PreopenError::TooMany).contains("8"));
     assert!(format!("{}", PreopenError::Rule(String::from("x"))).contains("\"x\""));
 }
+
+#[test]
+fn a_builtin_gets_the_directories_its_row_names_that_exist() {
+    let node = volume(&[HOME, "/apps", "/system/etc"], &["/system/etc/passwd"]);
+    let dirs = [
+        Some(HOME),
+        Some("/apps"),
+        Some("/system/share"),
+        Some("/system/etc"),
+    ];
+    let found = fixed(dirs, &node).unwrap();
+    assert_eq!(paths(&found), [HOME, "/apps", "/system/etc"]);
+    assert_eq!(found.missing, ["/system/share"]);
+    // No home in the session: said, not guessed; a file is no directory.
+    let found = fixed([None, Some("/system/etc/passwd"), Some("/apps")], &node).unwrap();
+    assert_eq!(paths(&found), ["/apps"]);
+    assert_eq!(found.missing, ["$HOME", "/system/etc/passwd"]);
+    // A directory named twice is opened once.
+    let found = fixed([Some("/apps"), Some("/apps")], &node).unwrap();
+    assert_eq!(paths(&found), ["/apps"]);
+}
+
+#[test]
+fn a_builtin_never_gets_the_root_or_a_path_out_of_normal_form() {
+    let node = volume(&["/", "/apps", "/apps/../system"], &[]);
+    assert_eq!(
+        fixed([Some("/")], &node),
+        Err(PreopenError::Root(String::from("/")))
+    );
+    for bad in [
+        "apps",
+        "/apps/",
+        "/apps/../system",
+        "/apps//x",
+        "/./apps",
+        "",
+    ] {
+        assert!(
+            matches!(fixed([Some(bad)], &node), Err(PreopenError::NotNormal(_))),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn a_builtin_past_the_spawn_limits_is_refused() {
+    let many: Vec<String> = (0..=COUNT_MAX).map(|n| format!("/d{n}")).collect();
+    let found = fixed(many.iter().map(|path| Some(path.as_str())), |_| Node::Dir);
+    assert_eq!(found, Err(PreopenError::TooMany));
+    let long = format!("/{}", "x".repeat(BLOCK_MAX));
+    assert_eq!(
+        fixed([Some(long.as_str())], |_| Node::Dir),
+        Err(PreopenError::TooMany)
+    );
+    let fit: Vec<String> = (0..COUNT_MAX).map(|n| format!("/d{n}")).collect();
+    let found = fixed(fit.iter().map(|path| Some(path.as_str())), |_| Node::Dir).unwrap();
+    assert_eq!(found.paths.len(), COUNT_MAX);
+}

@@ -79,6 +79,20 @@ pub struct AppSpec {
     /// a `CAP_SETUID` holder may launch it (`launch.rs`). `None` for every
     /// session program.
     pub system_uid: Option<u32>,
+    /// The directories the program reaches through files: on the
+    /// WebAssembly kernel the preopens a WASI program starts with
+    /// (`preopens.rs`); on the PC nothing reads them.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub dirs: &'static [Dir],
+}
+
+/// A directory a built-in program reaches (see [`AppSpec::dirs`]).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub enum Dir {
+    /// The session's home (`HOME=` of the launch's environment).
+    Home,
+    /// A fixed directory of the volume (an `fhs` path).
+    At(&'static str),
 }
 
 /// An xui program that is not a package: Linux ABI, `xuid` client.
@@ -99,6 +113,7 @@ const fn xui_app(
         listed: true,
         category: "system",
         system_uid: None,
+        dirs: &[],
     }
 }
 
@@ -121,6 +136,7 @@ const fn native_app(
         listed: true,
         category: "",
         system_uid: None,
+        dirs: &[],
     }
 }
 
@@ -130,6 +146,18 @@ pub const SHELL_APP_ID: &str = "lazyshell";
 pub const GREETER_APP_ID: &str = "greeter";
 /// The Installer started for the `develop` verb (issue #529).
 pub const DEVELOP_APP_ID: &str = "installer-develop";
+
+/// What LazyShell reaches through files: the session's home (the Desktop
+/// folder it lists and seeds), the installed apps (their launcher icons,
+/// `fhs::icon_path`), the shipped data (the wallpaper `sys/ui/wallpaper`
+/// names) and `/system/etc` (the account view it warms, and the UI probe's
+/// marker). The login screen needs no file: it only calls `logind`.
+const SHELL_DIRS: &[Dir] = &[
+    Dir::Home,
+    Dir::At(fhs::state::APPS_ROOT),
+    Dir::At(fhs::SYSTEM_SHARE),
+    Dir::At(fhs::SYSTEM_ETC),
+];
 
 /// The built-in registry.
 ///
@@ -142,6 +170,7 @@ pub static APPS: &[AppSpec] = &[
     AppSpec {
         restart: Restart::Always,
         listed: false,
+        dirs: SHELL_DIRS,
         ..xui_app(SHELL_APP_ID, "LazyShell", fhs::bin::LAZYSHELL, &[])
     },
     // The login screen (issue #623): `logind` asks for it while no desktop
@@ -335,10 +364,18 @@ pub fn selftest_builtins() -> bool {
     let no_packaged = ["editor", "files", "paint", "settings", "sysmon", "terminal"]
         .iter()
         .all(|id| find_app(id).is_none());
+    // A built-in's directories are absolute and never the root, and only
+    // the desktop shell names any (`preopens.rs` checks them again).
+    let dirs_ok = APPS.iter().all(|app| {
+        app.dirs.iter().all(|dir| match dir {
+            Dir::Home => true,
+            Dir::At(path) => path.starts_with('/') && *path != "/",
+        }) && (app.dirs.is_empty() || app.id == SHELL_APP_ID)
+    });
     let has_top = APPS
         .iter()
         .any(|app| app.id == "top" && app.path == fhs::bin::TOP);
-    rows_ok && clients_ok && shell_ok && greeter_ok && no_packaged && has_top
+    rows_ok && clients_ok && shell_ok && greeter_ok && no_packaged && dirs_ok && has_top
 }
 
 /// How many built-in rows this image can launch.

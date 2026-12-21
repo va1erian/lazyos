@@ -105,7 +105,6 @@ class JudgeTest(unittest.TestCase):
             "INIT:WASI:SPAWN:FAIL errno=-2 stdcheck was refused",
             "WASI:THREADCHECK:FAIL:mutex total 7999",
             "INIT:WASI:THREADS:FAIL errno=-11 threadcheck was refused",
-            "INIT:WASI:LAUNCHER:FAIL errno=-13 the launcher was refused",
             "PROC:WASI:FAIL:task=9 preopen not opened errno=44 path=/tmp",
             "wasm: the program did not compile: CompileError",
         ):

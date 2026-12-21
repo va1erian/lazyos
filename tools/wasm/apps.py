@@ -12,7 +12,8 @@ links it with the memory maximum an app gets (256 MiB).
 The page's volume carries the core apps as packages (stage WA4c): `--page`
 builds their programs (`PAGE`, `PAGE_RAD`), and `packages.py` packs them
 with `arch = "wasm32"`; `programs.py --apps` does both and checks the
-modules with the WASI rules.
+modules with the WASI rules. `--page` also builds the login screen and
+LazyShell (stage WA3b), which the volume carries as programs.
 
 Run on its own, this builds every app bin of `xui-app`, Docs (`xui-docs`)
 and `lrplay` (and the LazyRAD IDE) for the target, checks each module's imports the way
@@ -44,12 +45,16 @@ import lazyos_target  # noqa: E402
 TARGET = lazyos_target.find("wasm32").linux
 #: The page's apps (stage WA4c): `xui-app` bins and their cargo packages,
 #: and the LazyRAD player (the Picture Viewer's program). `packages.py`
-#: packs them.
+#: packs the core apps among them; the login screen and LazyShell (stage
+#: WA3b) are not packages, and the page's volume takes them from
+#: `RELEASE` (`wasm-volume --display`).
 PAGE = (("xui-app", "xui-calc"), ("xui-app", "xui-settings"), ("xui-app", "xui-paint"),
-        ("xui-docs", "xui-docs"))
+        ("xui-docs", "xui-docs"), ("xui-app", "xui-greeter"), ("xui-app", "xui-shell"))
 PAGE_RAD = ("lrplay",)
 #: Where the apps are built.
 TARGET_DIR = ROOT / "target" / "wasm-xui"
+#: Where the release modules of `xui-app` land.
+RELEASE = TARGET_DIR / TARGET / "release"
 MANIFEST = ROOT / "xui-app" / "Cargo.toml"
 #: The LazyRAD player and IDE, a workspace of their own.
 LAZYRAD = ROOT / "lazyrad-os" / "Cargo.toml"

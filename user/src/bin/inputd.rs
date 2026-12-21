@@ -52,6 +52,8 @@ mod keypages;
 mod layoutsel;
 #[path = "inputd/pointer.rs"]
 mod pointer;
+#[path = "inputd/secret.rs"]
+mod secret;
 #[path = "inputd/settle.rs"]
 mod settle;
 #[path = "inputd/shellchan.rs"]
@@ -175,7 +177,7 @@ fn run() -> Result<(), &'static str> {
         trace.pads(&hub.gamepads.out);
         hub.deliver_pads();
         hub.engine.tick(now, &mut outputs);
-        trace.outputs(&outputs);
+        trace.outputs(&outputs, hub.secret.holds(hub.router.focused_session()));
         // Backlogs first, so this pass's keys queue behind older ones.
         hub.flush();
         hub.deliver_keys(&mut outputs, now);

@@ -147,6 +147,40 @@ pub fn derive<S: AsRef<str>>(
     Ok(out)
 }
 
+/// The preopens of a built-in program, which has no package (stage WA3b:
+/// LazyShell): the directories its registry row names, in order, a `None`
+/// standing for the session's home when the session has none. A directory
+/// not on the volume (or not a directory) is left out and listed as
+/// missing; `/` and a path not in normal form refuse the launch, as does a
+/// list past the spawn limits.
+pub fn fixed<'a>(
+    dirs: impl IntoIterator<Item = Option<&'a str>>,
+    node: impl Fn(&str) -> Node,
+) -> Result<Preopens, PreopenError> {
+    let mut out = Preopens::default();
+    for dir in dirs {
+        let Some(dir) = dir else {
+            out.missing.push(String::from("$HOME"));
+            continue;
+        };
+        if dir == "/" {
+            return Err(PreopenError::Root(String::from(dir)));
+        }
+        if !normal(dir) {
+            return Err(PreopenError::NotNormal(String::from(dir)));
+        }
+        match node(dir) {
+            Node::Dir => add(&mut out.paths, String::from(dir)),
+            Node::File | Node::Missing => out.missing.push(String::from(dir)),
+        }
+    }
+    let block: usize = out.paths.iter().map(|path| path.len() + 1).sum();
+    if out.paths.len() > COUNT_MAX || block > BLOCK_MAX {
+        return Err(PreopenError::TooMany);
+    }
+    Ok(out)
+}
+
 /// The directory holding `path` (absolute, normal); `None` when that is
 /// `/`, which is never preopened.
 fn parent(path: &str) -> Option<String> {
