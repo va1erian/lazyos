@@ -16,7 +16,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `ABI` | `Abi` | `abi` | kernel, kernel suite, other | tools/abi | programs |
 | `ABOUT` | `About` | `about` | xui-app | sessions | programs |
 | `ACCOUNTS` | `Accounts` | `accounts` | user, xui-app | sessions, tools/devtool, tools/services | programs |
-| `APP` | `App` | `app` | user | sessions, tools/crash, tools/shutdown, tools/tray, tools/wasm | programs |
+| `APP` | `App` | `app` | user | sessions, tools/crash, tools/shutdown, tools/tray | programs |
 | `ARCHIVER` | `Archiver` | `archiver` | xui-app | sessions | programs |
 | `ASYNC` | `Async` | `async` | user | sessions | programs |
 | `AUDIO` | `Audio` | `audio` | other, user, xui-app | tools/sound | programs |
@@ -33,7 +33,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `DEVD` | `Devd` | `devd` | user | sessions, tools/net, tools/sound | programs |
 | `DEVICES` | `Devices` | `devices` | xui-app | sessions | programs |
 | `DND` | `Dnd` | `dnd` | user | - | programs |
-| `DOCS` | `Docs` | `docs` | user, xui-app | sessions, tools/docs | programs |
+| `DOCS` | `Docs` | `docs` | user, xui-app | sessions, tools/docs, tools/wasm | programs |
 | `DOOM` | `Doom` | `doom` | doom | sessions, tools/input | programs |
 | `EDITOR` | `Editor` | `editor` | xui-app | sessions, tools/screenshot | programs |
 | `ELEVD` | `Elevd` | `elevd` | other, user | sessions, tools/accounts, tools/playground, tools/screenshot | programs |
@@ -53,7 +53,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `INPUTD` | `Inputd` | `inputd` | user | sessions, tools/input, tools/perf, tools/usb, tools/wasm | programs |
 | `INSTALLER` | `Installer` | `installer` | xui-app | sessions | programs |
 | `KEYD` | `Keyd` | `keyd` | user | tools/keyd | programs |
-| `LABEL` | `Label` | `label` | kernel, kernel suite, other | sessions, tools/devtool, tools/docs, tools/fuse, tools/input, tools/lazysky, tools/lazyweb, tools/mail, tools/nes, tools/playground, tools/storage, tools/webd, tools/webkit, tools/wifi | programs |
+| `LABEL` | `Label` | `label` | kernel, kernel suite, other | sessions, tools/devtool, tools/docs, tools/fuse, tools/input, tools/lazysky, tools/lazyweb, tools/mail, tools/nes, tools/playground, tools/storage, tools/wasm, tools/webd, tools/webkit, tools/wifi | programs |
 | `LOCK` | `Lock` | `lock` | kernel, kernel suite | tools/lazyweb | programs |
 | `LOGD` | `Logd` | `logd` | user | tools/services, tools/shutdown, tools/wasm | programs |
 | `LOGIN` | `Login` | `login` | user, xui-app | sessions, tools/accounts, tools/boot, tools/lazysky, tools/ntp, tools/storage, tools/tray, tools/wifi | programs |
@@ -68,7 +68,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `MOUNTD` | `Mountd` | `mountd` | user | sessions, tools/devtool, tools/fuse, tools/storage | programs |
 | `MSG` | `Msg` | `msg` | kernel, kernel suite, lazyrad-os, user, xui-app | sessions, tools/rhai | programs |
 | `MSGBENCH` | `Msgbench` | `msgbench` | user | tools/perf | programs |
-| `MSGCTL` | `Msgctl` | `msgctl` | user | tools/services | programs |
+| `MSGCTL` | `Msgctl` | `msgctl` | user | tools/services, tools/wasm | programs |
 | `MSGRD` | `Msgrd` | `msgrd` | user | - | programs |
 | `NC` | `Nc` | `nc` | other, user | tools/net | programs |
 | `NES` | `Nes` | `nes` | xui-app | sessions, tools/nes | programs |
@@ -88,7 +88,7 @@ channel, *Judged by* the harnesses and session scripts that mention it, and
 | `PERF` | `Perf` | `perf` | kernel, kernel suite, user, xui-app | tools/lazyweb | programs |
 | `PING` | `Ping` | `ping` | user, xui-app | sessions, tools/net, tools/wifi | programs |
 | `PKGCTL` | `Pkgctl` | `pkgctl` | user | sessions, tools/emusic | programs |
-| `PKGD` | `Pkgd` | `pkgd` | kernel suite, other, user | sessions, tools/accounts, tools/boot, tools/dbg, tools/devtool, tools/emusic, tools/fuse, tools/install, tools/lazyrad, tools/lazysky, tools/lazyweb, tools/playground, tools/screenshot, tools/services, tools/shutdown, tools/webd, tools/wifi | programs |
+| `PKGD` | `Pkgd` | `pkgd` | kernel suite, other, user | sessions, tools/accounts, tools/boot, tools/dbg, tools/devtool, tools/emusic, tools/fuse, tools/install, tools/lazyrad, tools/lazysky, tools/lazyweb, tools/playground, tools/screenshot, tools/services, tools/shutdown, tools/wasm, tools/webd, tools/wifi | programs |
 | `PLAYGROUND` | `Playground` | `playground` | xui-app | sessions, tools/devtool, tools/playground | programs |
 | `PRINTD` | `Printd` | `printd` | xui-app | sessions, tools/print | programs |
 | `PROC` | `Proc` | `proc` | kernel, kernel suite | tools/lazyweb, tools/playground, tools/wasm, tools/webd, tools/webkit | programs |

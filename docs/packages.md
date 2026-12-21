@@ -19,7 +19,7 @@ and touches no syscall, Messenger interface or filesystem.
 
 ```text
 manifest.toml            required
-bin/<name>.elf           one or more binaries, referenced from the manifest
+bin/<name>.elf           one or more binaries, referenced from the manifest (.wasm for wasm32)
 icons/app-16.png         required
 icons/app-32.png         required
 icons/app-128.png        required
@@ -29,7 +29,9 @@ docs/*.md                optional, Markdown documentation (docs/README.md is the
 resources/**             optional, arbitrary app files
 ```
 
-Any other top-level path is rejected. Files under `bin/` must end in `.elf`,
+Any other top-level path is rejected. Files under `bin/` must end in `.elf`
+(or `.wasm`; the entry `binary` of a package with `arch = "wasm32"` names a
+`.wasm` module, every other arch's an `.elf`),
 under `icons/` in `.png`, under `idl/` in `.midl`, under `docs/` in `.md`;
 `resources/` is unconstrained. The three `app-*.png` icons must start with the
 8-byte PNG signature (`89 50 4E 47 0D 0A 1A 0A`); the reader does not decode
@@ -704,7 +706,17 @@ the consent screen and the enforcement come from the same data:
 * an app's own `files` rules are **consent only**: an ordinary app is not
   confined, so they are recorded and shown, and compile to no rule of its own
   (an app that declares process tables holds their ids so the kernel can
-  check its children against them);
+  check its children against them). On `wasm32` they are also the app's
+  reach: a WASI program sees only the directories it is started with, so
+  `init` derives them at each launch (`pkgstore::preopens`): the install
+  directory, then one directory per rule (a file rule gives its parent and
+  a file directly under `/` is refused, `$HOME` is the session's), at most
+  8 paths and 1 KiB; a rule whose path is
+  missing is left out (`INIT:LAUNCH:PREOPEN:MISSING`), one that cannot be
+  turned into preopens refuses the launch (`INIT:LAUNCH:PREOPENS:FAIL`). The
+  child opens each as itself, under its label, so a preopen grants nothing
+  its identity lacks (a rule's `read:` or `write:` is not carried: under a
+  preopen the identity decides);
 * each `[processes.<name>]` table compiles to a child label of its own
   (`pkgstore::rules::children`, see "Process tables" in section 3): the same
   entries by the same functions, without the baseline, and its `files` and

@@ -39,6 +39,7 @@ use lazyrad_os::marker::{self, Markers};
 use lazyrad_os::platform::{data_root, player_policy, Home, LazyOsPlatform};
 use lazyrad_player::{run_with_backend, EXIT_OK};
 use xui_app::backend::LazyOSBackend;
+use xui_app::trace::Channel;
 use xui_core::backend::Backend;
 
 const MARK: Markers = marker::PLAYER;
@@ -117,7 +118,10 @@ fn main() -> ExitCode {
             MARK.fail("BIND", &format!("code {code}"));
             format!("cannot reach the display (error {code})")
         })?;
-        backend.on_first_frame(|| MARK.pass("UP"));
+        backend.on_first_frame(|| {
+            MARK.pass("UP");
+            xui_app::launch::wasm_memory(Channel::Lrplay);
+        });
         lazyrad_os::desktop_mode::set_theme(backend.desktop_theme());
         if let Some(runtime) = runtime {
             lazyrad_os::probe::print_startup_form(runtime, backend.scale() as i32);

@@ -278,11 +278,13 @@ def _check_app(app, problems):
         problems.append(f"app.shell is only for a package with kind = {DEVELOPER_TOOL!r}")
 
 
-def _check_entry(entry, problems):
+def _check_entry(entry, arch, problems):
     binary = entry.get("binary")
     abi = entry.get("abi")
-    # A LazyVM app is a jar the shared lazyvm-ui runs; anything else is a program.
-    suffix, what = (".jar", 'a .jar file (abi "lazyvm")') if abi == "lazyvm" else (".elf", "a .elf file")
+    # A LazyVM app is a jar the shared lazyvm-ui runs; anything else is a program
+    # for the package's CPU, a module on wasm32 (`lazypkg::arch::program_suffix`).
+    program = ".wasm" if arch == "wasm32" else ".elf"
+    suffix, what = (".jar", 'a .jar file (abi "lazyvm")') if abi == "lazyvm" else (program, f"a {program} file")
     if not isinstance(binary, str) or not binary.endswith(suffix):
         problems.append(f"entry.binary {binary!r} must name {what}")
     if abi is not None and abi not in ("native", "linux", "lazyvm"):
@@ -453,7 +455,7 @@ def validate_manifest(manifest):
     _check_keys(entry, {"binary", "args", "abi", "autostart", "resident"}, "entry", problems)
     if not isinstance(entry, dict):
         return problems + ["entry must be a table"]
-    _check_entry(entry, problems)
+    _check_entry(entry, app.get("arch"), problems)
     _check_mime(manifest.get("mime", []), problems)
     _check_permissions(manifest.get("permissions", {}), problems)
     _check_processes(manifest.get("processes", {}), manifest.get("permissions", {}), problems)

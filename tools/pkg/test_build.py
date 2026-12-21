@@ -71,6 +71,23 @@ class BuildTests(unittest.TestCase):
                 )
                 self.assertTrue(zf.read("icons/app-128.png").startswith(PNG))
 
+    def test_a_wasm32_package_carries_a_module(self):
+        # Stage WA4c: a wasm32 package's program is `bin/<name>.wasm`, and
+        # only a wasm32 package may name one.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "src"
+            make_tree(root)
+            (root / "bin" / "app.elf").rename(root / "bin" / "app.wasm")
+            text = MANIFEST.replace('version = "1.0.0"', 'version = "1.0.0"' + NL + 'arch = "wasm32"')
+            (root / "manifest.toml").write_text(text.replace("app.elf", "app.wasm"), encoding="utf-8")
+            archive = build.build(root, Path(tmp) / "dist")
+            with zipfile.ZipFile(archive) as zf:
+                self.assertIn("bin/app.wasm", zf.namelist())
+            (root / "manifest.toml").write_text(MANIFEST.replace("app.elf", "app.wasm"), encoding="utf-8")
+            with self.assertRaises(build.BuildError) as caught:
+                build.build(root, Path(tmp) / "dist")
+            self.assertIn("a .elf file", str(caught.exception))
+
     def test_a_missing_icon_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "src"

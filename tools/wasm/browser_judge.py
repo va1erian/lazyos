@@ -10,10 +10,12 @@ pointer the page sent reached `inputd` at the pixel the page named, with
 the button press and release; the keys typed reached it as text; the
 canvas equals the kernel's framebuffer pixel for pixel; the screenshots
 show a desktop (`pngstats`) and the click changed the window clicked; and
-nothing panicked, trapped or was dropped. Since WA4b2 the first xui app,
-the Calculator (a WASI program `init` starts as `user`), comes up through
-the compositor too: its keypad is clicked to `7 + 2 =`, it reports the
-result, and its display changed.
+nothing panicked, trapped or was dropped. Since WA4c the page's apps are
+packages: `pkgd` installs the wasm32 core packages, `init` starts the
+launcher once it has, and the launcher asks `init` to launch each, so each
+app comes up through `init.Launch` (its label stamped, its preopens derived
+from its manifest), reports `UP` and its memory, and draws; no label
+refusal, no preopen missing.
 """
 
 from __future__ import annotations
@@ -27,25 +29,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from judge import STOPS  # noqa: E402
 
 # The script the harness runs, and what the judge expects of it: the
-# compositor, both demo windows and the Calculator up, a move to `POINT`, a
-# click there (on the second demo window), `TYPED` typed into it, then the
-# Calculator's keys `CALC_KEYS` clicked.
+# compositor and both demo windows up, every core package launched and up
+# (their windows cover the demo's), a click on the second demo window's
+# title bar at `RAISE` to raise it, a move to `POINT`, a click there (in its
+# checkerboard) and `TYPED` typed into it. `inputd` only takes the pointer
+# once the launcher runs, so the demo is clicked last.
+RAISE = (600, 58)
 POINT = (600, 200)
 TYPED = "ab"
-# The Calculator's window opens third, cascaded below the first demo
-# window: its keys' centres on the screen, and the sum they make.
-CALC_KEYS = {"7": (185, 343), "+": (366, 441), "2": (245, 441), "=": (366, 490)}
-CALC_RESULT = "CALC:RESULT:9"
-# Its display (screen pixels): the sum replaces the 0 there.
-CALC_DISPLAY = (160, 180, 392, 260)
-CALC_CHANGE = 0.005
+# The wasm32 core packages (`tools/wasm/packages.py`), each app's trace
+# channel and how many preopens its manifest gives it: the install
+# directory, and `/docs` for Docs, `/proc` for Settings.
+APPS = (
+    ("os.lazy.calc", "CALC", 1),
+    ("os.lazy.docs", "DOCS", 2),
+    ("os.lazy.paint", "PAINT", 1),
+    ("os.lazy.pictures", "LRPLAY", 1),
+    ("os.lazy.settings", "SETTINGS", 2),
+)
+LAUNCHED = f"MSGCTL:LAUNCH:CORE:DONE launched={len(APPS)} failed=0"
+# With the apps up no one colour (the desktop's) fills this much of the
+# screen; two demo windows alone leave it at about 80%.
+APPS_COMMON_MAX = 0.6
 SCRIPT = [
-    {"wait_for": "XDEMO:UP:PASS", "seconds": 240},
-    # The app's start: the driver marks when init's spawn line and the
-    # app's first frame were seen (`summary`).
-    {"wait_for": "INIT:WASI:APP:PASS", "seconds": 240},
-    {"wait_for": "CALC:UP:PASS", "seconds": 240},
+    {"wait_for": "XDEMO:UP:PASS", "seconds": 400},
+    # The launches: the driver marks when each line was first seen
+    # (`summary`), whenever that was.
+    {"wait_for": "INIT:WASI:LAUNCHER:PASS", "seconds": 240},
+    {"wait_for": "MSGCTL:LAUNCH:CORE:DONE", "seconds": 240},
+    *({"wait_for": f"{channel}:UP:PASS", "seconds": 240} for _, channel, _ in APPS),
     {"wait_for": "XUID:POINTER:INPUTD", "seconds": 120},
+    {"wait": 3000},
+    {"compare": "app"},
+    {"shot": "app.png"},
+    {"click": list(RAISE)},
+    {"wait_for": f"INPUTD:POINTER x={RAISE[0]} y={RAISE[1]} buttons=0x1", "seconds": 30},
+    {"wait": 1000},
     {"compare": "desktop"},
     {"shot": "desktop.png"},
     {"move": list(POINT)},
@@ -57,11 +76,6 @@ SCRIPT = [
     {"wait": 500},
     {"compare": "input"},
     {"shot": "input.png"},
-    *({"click": list(at)} for at in CALC_KEYS.values()),
-    {"wait_for": CALC_RESULT, "seconds": 30},
-    {"wait": 500},
-    {"compare": "app"},
-    {"shot": "app.png"},
 ]
 SHOTS = ("desktop.png", "input.png", "app.png")
 COMPARES = ("desktop", "input", "app")
@@ -84,9 +98,17 @@ RE_FATAL = [
     re.compile(r"WEB:INPUT:DROP"),
     re.compile(r"WASM:PAGE:(FAIL|EXCEPTION|END)"),
     re.compile(r"WASM:BROWSER:(FAIL|TIMEOUT)"),
+    # A call a package's label refused (its manifest is short), a launch
+    # whose preopens could not be derived or named a missing path, a
+    # launch the launcher saw fail, a provisioning pass that failed one.
+    re.compile(r"LABEL:DENY"),
+    re.compile(r"INIT:LAUNCH:PREOPENS:FAIL"),
+    re.compile(r"INIT:LAUNCH:PREOPEN:MISSING"),
+    re.compile(r"MSGCTL:LAUNCH:CORE:FAIL"),
+    re.compile(r"PKGD:PROVISION:DONE .*failed=[1-9]"),
 ]
 RE_COMPARE = re.compile(r"^WASM:PAGE:COMPARE:([^:]+):differ=(-?\d+)$")
-RE_MEMORY = re.compile(r"CALC:WASM:MEM pages=(\d+) bytes=(\d+)")
+RE_MEMORY = re.compile(r"\b([A-Z]+):WASM:MEM pages=(\d+) bytes=(\d+)")
 
 PRESSED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x1"
 RELEASED = f"INPUTD:POINTER x={POINT[0]} y={POINT[1]} buttons=0x0"
@@ -97,12 +119,25 @@ REQUIRED = [
     "XUID:POINTER:INPUTD",
     RELEASED,
     PRESSED,
-] + [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED] + [
-    "INIT:WASI:APP:PASS",
-    "CALC:UP:PASS",
-    CALC_RESULT,
-    "WASM:BROWSER:END:ok",
 ]
+REQUIRED += [f"INPUTD:TEXT u+{ord(char):x}" for char in TYPED]
+REQUIRED += ["PKGD:PROVISION:DONE", "INIT:WASI:LAUNCHER:PASS", LAUNCHED]
+for _package, _channel, _preopens in APPS:
+    REQUIRED += [
+        f"INIT:LAUNCH:PREOPENS app={_package} n={_preopens}",
+        f"INIT:LAUNCH:PASS app={_package}",
+        f"PKGD:LAUNCH:LABEL app:{_package}",
+        f"{_channel}:UP:PASS",
+        f"{_channel}:WASM:MEM",
+    ]
+REQUIRED.append("WASM:BROWSER:END:ok")
+
+
+def seen(wanted: str, lines: list[str]) -> bool:
+    """Whether a line holds `wanted` as whole words: not inside a longer
+    token on either side (`n=1` is not `n=10`, an id not a longer id)."""
+    pattern = re.compile(r"(?<![A-Za-z0-9_.])" + re.escape(wanted) + r"(?=\s|$)")
+    return any(pattern.search(line) for line in lines)
 
 
 def has(line: str, wanted: str) -> bool:
@@ -127,7 +162,7 @@ def judge_log(text: str) -> list[str]:
         if any(pattern.search(line) for pattern in RE_FATAL):
             problems.append(f"fatal line: {line}")
     for wanted in REQUIRED:
-        if not any(has(line, wanted) for line in lines):
+        if not seen(wanted, lines):
             problems.append(f"missing line: {wanted}")
     # The move leaves a released line before the click: the release must
     # come after the press.
@@ -190,10 +225,21 @@ def changed(before: tuple, after: tuple, box: tuple) -> float:
     return differ / total if total else 0.0
 
 
+def most_common_share(image: tuple) -> float:
+    """The share of the screen the most common colour of a decoded image
+    fills."""
+    width, height, channels, data = image
+    counts: dict = {}
+    for at in range(0, width * height * channels, channels):
+        colour = data[at:at + 3]
+        counts[colour] = counts.get(colour, 0) + 1
+    return max(counts.values()) / (width * height)
+
+
 def judge_pixels(before: tuple, after: tuple, app: tuple) -> list[str]:
     """Problems in the three screenshots (decoded): a size that is not the
-    screen's, a click that left the window it landed on as it was, or a sum
-    the Calculator's display did not show."""
+    screen's, a click that left the window it landed on as it was, or apps
+    that left the screen mostly desktop."""
     for image in (before, after, app):
         if image[:2] != (WIDTH, HEIGHT):
             return [f"a screenshot is {image[0]}x{image[1]}, not {WIDTH}x{HEIGHT}"]
@@ -202,20 +248,22 @@ def judge_pixels(before: tuple, after: tuple, app: tuple) -> list[str]:
     if share < CLICKED_CHANGE:
         problems.append(f"the click changed {share:.0%} of the clicked window,"
                         f" under {CLICKED_CHANGE:.0%}")
-    shown = changed(after, app, CALC_DISPLAY)
-    if shown < CALC_CHANGE:
-        problems.append(f"the Calculator's keys changed {shown:.1%} of its display,"
-                        f" under {CALC_CHANGE:.1%}")
+    common = most_common_share(app)
+    if common > APPS_COMMON_MAX:
+        problems.append(f"one colour fills {common:.0%} of the screen with the apps up,"
+                        f" over {APPS_COMMON_MAX:.0%}")
     return problems
 
 
-def app_memory(text: str) -> str:
-    """The Calculator's memory at its first frame, as it reported it."""
+def app_memory(text: str) -> dict:
+    """Each app's memory at its first frame, as it reported it, by channel."""
+    found = {}
     for line in text.splitlines():
-        found = RE_MEMORY.search(line)
-        if found:
-            return f"{int(found.group(2)) / (1 << 20):.1f} MiB ({found.group(1)} pages)"
-    return "n/a"
+        match = RE_MEMORY.search(line)
+        if match and match.group(1) not in found:
+            mib = int(match.group(3)) / (1 << 20)
+            found[match.group(1)] = f"{mib:.1f} MiB ({match.group(2)} pages)"
+    return found
 
 
 def summary(report: dict) -> dict:
@@ -231,10 +279,14 @@ def summary(report: dict) -> dict:
         return f"median {ordered[len(ordered) // 2]:.2f} max {ordered[-1]:.2f} (n={len(ordered)})"
 
     marks = report.get("marks") or {}
-    spawned, up = marks.get("INIT:WASI:APP:PASS"), marks.get("CALC:UP:PASS")
+    started = marks.get("INIT:WASI:LAUNCHER:PASS")
+    ups = {channel: marks.get(f"{channel}:UP:PASS") for _, channel, _ in APPS}
     return {
         "browser": report.get("browser", "unknown"),
-        "app_spawn_to_up_ms": up - spawned if spawned is not None and up is not None else "n/a",
+        "launcher_to_up_ms": {
+            channel: up - started if started is not None and up is not None else "n/a"
+            for channel, up in ups.items()
+        },
         "frames": screen.get("frames", 0),
         "rows": screen.get("rows", 0),
         "draw_ms": spread(screen.get("drawMs", [])),

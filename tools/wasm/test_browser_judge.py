@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from browser_judge import (  # noqa: E402
-    CALC_DISPLAY, CLICKED, COMPARES, HEIGHT, PRESSED, REQUIRED, WIDTH, app_memory, has, judge_log,
+    APPS, CLICKED, COMPARES, HEIGHT, LAUNCHED, PRESSED, REQUIRED, WIDTH, app_memory, has, judge_log,
     judge_pixels, judge_report, stop_lines, summary,
 )
 
@@ -38,13 +38,17 @@ def report(**page) -> dict:
     return {"ok": True, "isolated": True, "browser": "firefox 163.0", "page": base}
 
 
+# A box the apps' windows cover in their shot: half the screen.
+APPS_BOX = (0, HEIGHT // 2, WIDTH, HEIGHT)
+
+
 def image(fill: tuple, box_fill: tuple | None = None, size=(WIDTH, HEIGHT),
-          display_fill: tuple | None = None) -> tuple:
+          apps_fill: tuple | None = None) -> tuple:
     """A decoded RGB image of `fill`, with `CLICKED` painted `box_fill` and
-    the Calculator's display `display_fill`."""
+    `APPS_BOX` `apps_fill`."""
     width, height = size
     pixels = bytearray(bytes(fill) * (width * height))
-    for box, colour in ((CLICKED, box_fill), (CALC_DISPLAY, display_fill)):
+    for box, colour in ((APPS_BOX, apps_fill), (CLICKED, box_fill)):
         if colour is None:
             continue
         x0, y0, x1, y1 = box
@@ -76,6 +80,14 @@ class LogTest(unittest.TestCase):
             "WASM:BROWSER:TIMEOUT:300",
             "WEB:INPUT:DROP losses=1 total=1",
             "[  12.5] WEB:INPUT:DROP losses=3 total=4",
+            "LABEL:DENY label=app:os.lazy.docs iface=os.lazy.mimed",
+            "INIT:LAUNCH:PREOPENS:FAIL app=os.lazy.docs too many preopens",
+            "INIT:LAUNCH:PREOPEN:MISSING app=os.lazy.docs n=1",
+            # The child could not open a preopen init named for it.
+            "PROC:WASI:FAIL:task=12 preopen not opened errno=44 path=/docs",
+            "MSGCTL:LAUNCH:CORE:FAIL app=os.lazy.paint EACCES",
+            "PKGD:PROVISION:DONE installed=4 upgraded=0 kept=0 failed=1 free=1",
+            "INIT:WASI:LAUNCHER:FAIL errno=-13 the launcher was refused",
         ]:
             with self.subTest(line=line):
                 self.assertTrue(any("fatal" in p for p in judge_log(log(line))))
@@ -156,28 +168,53 @@ class ReportTest(unittest.TestCase):
         self.assertIn("median", numbers["draw_ms"])
         self.assertEqual(summary({"page": {}})["input_to_draw_ms"], "n/a")
 
-    def test_the_summary_reads_the_app_start_and_memory(self):
+    def test_the_summary_reads_each_app_start_and_memory(self):
         run = report()
-        run["marks"] = {"INIT:WASI:APP:PASS": 1200, "CALC:UP:PASS": 2012}
-        self.assertEqual(summary(run)["app_spawn_to_up_ms"], 812)
+        run["marks"] = {"INIT:WASI:LAUNCHER:PASS": 1200, "CALC:UP:PASS": 2012}
+        starts = summary(run)["launcher_to_up_ms"]
+        self.assertEqual(starts["CALC"], 812)
+        self.assertEqual(starts["DOCS"], "n/a")
         run["marks"] = {"CALC:UP:PASS": 2012}
-        self.assertEqual(summary(run)["app_spawn_to_up_ms"], "n/a")
-        self.assertEqual(summary(report())["app_spawn_to_up_ms"], "n/a")
-        line = "[  3.1] CALC:WASM:MEM pages=160 bytes=10485760"
-        self.assertEqual(app_memory(f"x\n{line}\n"), "10.0 MiB (160 pages)")
-        self.assertEqual(app_memory("CALC:UP:PASS"), "n/a")
+        self.assertEqual(summary(run)["launcher_to_up_ms"]["CALC"], "n/a")
+        lines = ("[  3.1] CALC:WASM:MEM pages=160 bytes=10485760\n"
+                 "DOCS:WASM:MEM pages=274 bytes=17956864\n"
+                 "CALC:WASM:MEM pages=1 bytes=65536\n")
+        self.assertEqual(app_memory(f"x\n{lines}"),
+                         {"CALC": "10.0 MiB (160 pages)", "DOCS": "17.1 MiB (274 pages)"})
+        self.assertEqual(app_memory("CALC:UP:PASS"), {})
+
+    def test_required_lines_match_whole_words(self):
+        package, _, preopens = APPS[0]
+        wanted = f"INIT:LAUNCH:PREOPENS app={package} n={preopens}"
+        for wrong in (f"{wanted}0", wanted.replace(package, package + "x")):
+            text = log(drop=wanted) + "\n" + wrong
+            problems = judge_log(text)
+            self.assertTrue(any(wanted in p for p in problems), (wrong, problems))
+        launched = f"INIT:LAUNCH:PASS app={package}"
+        text = log(drop=launched) + f"\n{launched}.extra pid=4 session=0"
+        self.assertTrue(any(launched in p for p in judge_log(text)))
+        # A timestamp in front, or more after a space, still counts.
+        text = log(drop=wanted) + f"\n[  3.1] {wanted} extra"
+        self.assertEqual(judge_log(text), [])
+
+    def test_every_core_package_is_required(self):
+        for package, channel, preopens in APPS:
+            self.assertIn(f"INIT:LAUNCH:PREOPENS app={package} n={preopens}", REQUIRED)
+            self.assertIn(f"INIT:LAUNCH:PASS app={package}", REQUIRED)
+            self.assertIn(f"{channel}:UP:PASS", REQUIRED)
+        self.assertIn(LAUNCHED, REQUIRED)
 
 
 BACK = (20, 20, 40)
-# The Calculator's display before its keys, and after: the sum shown.
-ZERO, SUM = (30, 30, 30), (220, 220, 220)
+# The apps' windows, drawn by the last shot.
+APPS_DRAWN = (220, 220, 220)
 
 
 class PixelTest(unittest.TestCase):
-    def shots(self, clicked_after=(70, 170, 90), shown=SUM):
-        desktop = image(BACK, (200, 70, 70), display_fill=ZERO)
-        typed = image(BACK, clicked_after, display_fill=ZERO)
-        app = image(BACK, clicked_after, display_fill=shown)
+    def shots(self, clicked_after=(70, 170, 90), drawn=APPS_DRAWN):
+        desktop = image(BACK, (200, 70, 70))
+        typed = image(BACK, clicked_after)
+        app = image(BACK, clicked_after, apps_fill=drawn)
         return desktop, typed, app
 
     def test_a_click_that_changed_the_window_passes(self):
@@ -188,14 +225,14 @@ class PixelTest(unittest.TestCase):
         self.assertTrue(any("clicked window" in p for p in problems), problems)
 
     def test_a_change_outside_the_window_does_not_count(self):
-        before = image(BACK, (200, 70, 70), display_fill=ZERO)
-        after = image((90, 90, 90), (200, 70, 70), display_fill=ZERO)
-        app = image((90, 90, 90), (200, 70, 70), display_fill=SUM)
+        before = image(BACK, (200, 70, 70))
+        after = image((90, 90, 90), (200, 70, 70))
+        app = image((90, 90, 90), (200, 70, 70), apps_fill=APPS_DRAWN)
         self.assertTrue(judge_pixels(before, after, app))
 
-    def test_a_calculator_that_showed_nothing_fails(self):
-        problems = judge_pixels(*self.shots(shown=ZERO))
-        self.assertTrue(any("Calculator" in p for p in problems), problems)
+    def test_apps_that_drew_nothing_fail(self):
+        problems = judge_pixels(*self.shots(drawn=BACK))
+        self.assertTrue(any("one colour fills" in p for p in problems), problems)
 
     def test_a_screenshot_of_another_size_fails(self):
         small = image((0, 0, 0), size=(800, 800))

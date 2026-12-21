@@ -35,7 +35,8 @@ pub(crate) fn validate<'a>(entries: &[ZipEntry<'a>]) -> Result<BTreeSet<&'a str>
         }
         let top = name.split('/').next().unwrap_or("");
         let extension_ok = match top {
-            "bin" => name.ends_with(".elf"),
+            // Machine code, or a WebAssembly module (`arch::program_suffix`).
+            "bin" => name.ends_with(".elf") || name.ends_with(".wasm"),
             "icons" => name.ends_with(".png"),
             "idl" => name.ends_with(".midl"),
             "docs" => name.ends_with(".md"),

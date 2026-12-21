@@ -2710,9 +2710,10 @@ LTO, stripped):
 
 Left:
 
-1. **WA4c**: the core packages with `arch = "wasm32"`, preopens from the
-   manifests' `files` rules, the apps started through `init`'s launch
-   with their labels, `core_apps.json` in the browser harness.
+1. **WA4c** (done, "What WA4c changed"): the core packages with
+   `arch = "wasm32"`, preopens from the manifests' `files` rules, the apps
+   started through `init`'s launch with their labels, the core apps in the
+   browser harness.
 2. **Process spawning from an app**: `std::process::Command` is
    `Unsupported` on WASI, so what spawns a child (the LazyRAD IDE's
    player and its stderr tap, the Playground's `rhai`, the explorer's
@@ -2725,7 +2726,7 @@ Left:
    on WASI (they set the copy's permissions and `canonicalize`, which WASI's
    std lacks) and every drop is taken as a copy (a volume's `dev` is
    behind the unstable `wasi_ext`): Files is WA4c's to fix.
-4. Settings' version needs `/proc` preopened (item 1); its source
+4. Settings' version needs `/proc` preopened (WA4c derives it); its source
    revision is `uname`'s alone and shows nothing in a WASI build.
 5. Mail (`tokio` sockets, SQLite's C) and webd stay out, as decided in
    5.3.
@@ -2734,6 +2735,110 @@ Left:
 7. Items 2 to 9 of WA4b's list stand: one CPU for every thread, and an
    app with surfaces is never preempted at its deadline, only at the
    overrun limit ("Merged with the review").
+
+## What WA4c changed
+
+WA4c makes the page's apps packages: built for `wasm32`, installed by
+`pkgd` at boot, launched through `init` with their labels and with the
+directories their manifests name. The choices are in
+[`../arch-abstraction-plan.md`](../arch-abstraction-plan.md), 5.3; this is
+what the code does.
+
+- **A package for `wasm32` carries a module.** Its entry `binary` is
+  `bin/<short>.wasm`; `lazypkg`'s validator, `pkgbuild` and `pkgmanifest`
+  require that suffix for `arch = "wasm32"` and `.elf` for every other
+  arch, so a package cannot name the other CPU's program kind.
+  `tools/wasm/packages.py` packs the page's core packages from the same
+  trees as the PC's (`tools/xui/core_packages.py` renders the manifest with
+  the arch): Calculator, Docs, Paint, Picture Viewer (a LazyRAD form on
+  `lrplay`, its project in `resources/`) and Settings, written to
+  `target/wasm-pkg/core` beside a `core.lst`, so the PC's set is never
+  touched. `programs.py --apps` builds the five modules and packs them.
+- **`pkgd` installs them in the page.** The page's volume
+  (`build_support/wasm_volume.rs`, `--display <packages>`) embeds the
+  packages and their list as the PC's image does, and carries `pkgd` and
+  `mimed` instead of the WA4b2 Calculator binary. `pkgd` provisions them at
+  boot on the wasm volume (`arch::RUNNING` is `wasm32`), loads each
+  `app:<id>` label and announces the pass `done`.
+- **Preopens come from the manifest.** A WASI program reaches files only
+  through the directories it starts with. `init`'s `launch_installed`
+  derives them on `wasm32` at each launch from the manifest `pkgd` stored
+  (`pkgstore::preopens::derive`): the install directory first, then one
+  directory per `files` rule (a file rule gives its parent, `$HOME` is the
+  session's; a file directly under `/` is refused, `/` is never
+  preopened), within the spawn limits (8 paths, 1 KiB). A rule whose path
+  is not there, or a `$HOME` rule with no home in the session, is left out
+  and said (`INIT:LAUNCH:PREOPEN:MISSING`), so such an app starts with
+  less; rules that cannot be made into preopens refuse the launch
+  (`INIT:LAUNCH:PREOPENS:FAIL`). A rule's `read:`/`write:` is not carried:
+  under a preopen the child may do what its identity and label allow, and
+  an app that calls `lazyos.syscall` names absolute paths natively anyway,
+  so preopens scope WASI's path calls and confine nothing. The
+  Linux personality's synthetic `/proc` counts as there. Nothing is
+  preopened at `/`, and the child opens each as itself, under its label:
+  a preopen grants nothing its identity does not hold. Docs declares
+  `read:/docs` and Settings `read:/proc/version` (consent only on the PC,
+  as before). The row keeps the list, so a restart gets the same (a
+  directory created after the launch is reached from the next `Launch`).
+  The missing line gives a count, not the paths: `init` looks with its own
+  privileges, and a path would tell a package what its identity cannot
+  see.
+- **Launched as on the PC.** `init` no longer starts an app itself: once
+  `pkgd`'s pass is `done` it starts `messengerctl launch-core` as `user`
+  (`INIT:WASI:LAUNCHER:PASS`), which lists the installed core apps and asks
+  `init.Launch` for each over Messenger, the call the Start menu makes. The
+  launch authorizes the caller, stamps the package's label
+  (`PKGD:LAUNCH:LABEL`) and passes the preopens; the launcher reports each
+  (`MSGCTL:LAUNCH:CORE:PASS app= pid=`) and a total
+  (`MSGCTL:LAUNCH:CORE:DONE launched= failed=`). It stands in for the shell
+  until WA3b brings LazyShell to the page. The page's volume turns the
+  label trace on (`LAZYOS_LABEL_TRACE=1`), so a call a package's label
+  refuses prints `LABEL:DENY`.
+- **The browser harness runs the core apps.** `browser_judge.py` waits for
+  the launcher, each app's `INIT:LAUNCH:PASS`, label and `UP`, and its
+  memory line, and fails on `LABEL:DENY`, a preopen missing or refused, a
+  failed launch or a failed provisioning. `inputd` takes the pointer only
+  once the launcher runs, so the demo window is clicked last: its title
+  bar raises it over the apps, then the click and the keys reach it as
+  before, and the canvas equals the framebuffer at every shot. `lrplay`
+  reports `UP` and its memory at its first frame like an xui app.
+
+Measured (debug-profile kernel; apps release, `opt-level = "z"`, fat LTO,
+stripped; start is from the launcher's spawn line to the app's `UP`, as
+the driver saw both, the launches being one after the other):
+
+| App | Module | Package | Start (Chrome, Firefox) | Memory at first frame |
+|---|---|---|---|---|
+| Calculator | 2,704,900 B | 1,051,426 B | 194 ms, 118 ms | 63 pages (3.9 MiB) |
+| Docs | 3,559,021 B | 1,447,104 B | 325 ms, 242 ms | 274 pages (17.1 MiB) |
+| Paint | 3,969,200 B | 1,621,322 B | 489 ms, 489 ms | 232 pages (14.5 MiB) |
+| Picture Viewer (`lrplay`) | 6,235,700 B | 2,687,871 B | 958 ms, 665 ms | 960 pages (60.0 MiB) |
+| Settings | 3,099,777 B | 1,198,918 B | 1094 ms, 940 ms | 190 pages (11.9 MiB) |
+
+`pkgd` installed the five in 40 to 150 ms each (4 to 15 ticks; Picture
+Viewer, with its wallpapers, the longest), leaving 13.4 MB of the volume
+free. Picture Viewer opens a 2560x1440 JPEG at start; its 60 MiB is not
+broken down here.
+
+Left:
+
+1. **WA3b**: the greeter, the session shell and a scripted login; the
+   launcher above gives way to LazyShell's menu then.
+2. The rest of WA4b2's list: process spawning from an app (the IDE's
+   player, the Playground, the explorer's opener), the modes a WASI
+   program cannot set, Files' copies and moves.
+3. A file handed to an app at launch (open with) gets no preopen, so on
+   `wasm32` Docs or Picture Viewer cannot open a file they are given
+   outside their rules.
+4. Paint and Picture Viewer declare no `files`, so on `wasm32` their Open
+   and Save dialogs reach only their own install directory, not `$HOME`.
+   Giving them `$HOME` rules is a manifest change to make with the x86
+   consent text in view (a core package's rules show nowhere today, but a
+   new rule should be read before it lands).
+5. Settings' version is read through the `/proc` preopen; no harness
+   step opens its About page, so the text itself is not judged.
+6. The demo window is raised by a click on its title bar at a fixed
+   point: the compositor's grid places it before any app.
 
 ## Perf baseline
 

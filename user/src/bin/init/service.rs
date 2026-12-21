@@ -119,6 +119,9 @@ pub(super) struct Service {
     pub(super) launch_arg: Option<String>,
     /// A hot reload's binary, trial and outcome (`reload.rs`).
     pub(super) hot: Hot,
+    /// The directories a WASI app starts with, on every respawn too
+    /// (`preopens.rs`); empty for everything else.
+    pub(super) preopens: Vec<String>,
 }
 
 impl Service {
@@ -158,6 +161,7 @@ impl Service {
             reason: None,
             life: Lifecycle::default(),
             hot: Hot::default(),
+            preopens: Vec::new(),
             launch_arg: None,
         }
     }
@@ -196,6 +200,7 @@ impl Service {
             reason: None,
             life: Lifecycle::default(),
             hot: Hot::default(),
+            preopens: Vec::new(),
             launch_arg: path,
         }
     }
@@ -235,6 +240,7 @@ impl Service {
             reason: None,
             life: Lifecycle::resident(app.resident),
             hot: Hot::default(),
+            preopens: Vec::new(),
             launch_arg: path,
         }
     }

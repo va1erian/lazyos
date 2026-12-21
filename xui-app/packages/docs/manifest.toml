@@ -37,3 +37,5 @@ interfaces = [
     "os.lazy.clipboard.v1",
     "os.lazy.mimed.v1",
 ]
+# The documentation tree it lists and reads (the OS's and each app's).
+files = ["read:/docs"]

@@ -36,3 +36,6 @@ interfaces = [
     "os.lazy.accounts.v1",
     "os.lazy.elevd.v1",
 ]
+# About shows the system's version, which it reads from the kernel: a WASI
+# build reaches the file only through a preopen derived from this rule.
+files = ["read:/proc/version"]
