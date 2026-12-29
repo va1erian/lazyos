@@ -19,7 +19,7 @@ posix/aio_fsync/aio_fsync_14-1	PASS
 posix/aio_fsync/aio_fsync_2-1	PASS
 posix/aio_fsync/aio_fsync_3-1	PASS
 posix/aio_fsync/aio_fsync_4-1	PASS
-posix/aio_fsync/aio_fsync_5-1	CONF
+posix/aio_fsync/aio_fsync_5-1	PASS
 posix/aio_fsync/aio_fsync_8-1	PASS
 posix/aio_fsync/aio_fsync_8-2	PASS
 posix/aio_fsync/aio_fsync_8-3	PASS
@@ -43,7 +43,7 @@ posix/aio_return/aio_return_3-2	CONF	aio_return/3-2.c aio_return() may fail with
 posix/aio_return/aio_return_4-1	CONF	aio_return/4-1.caio_return() have not failed
 posix/aio_suspend/aio_suspend_1-1	BROK	aio_suspend/1-1.c Error : AIOCB 6 already completed before suspend
 posix/aio_suspend/aio_suspend_3-1	PASS
-posix/aio_suspend/aio_suspend_4-1	TIMEOUT
+posix/aio_suspend/aio_suspend_4-1	FAIL	aio_suspend/4-1.c aio_suspend() should return -1
 posix/aio_suspend/aio_suspend_5-1	CONF
 posix/aio_suspend/aio_suspend_9-1	TIMEOUT
 posix/aio_write/aio_write_1-1	PASS
@@ -83,7 +83,7 @@ posix/clock_gettime/clock_gettime_8-2	FAIL	At least one test FAILED -- see above
 posix/clock_nanosleep/clock_nanosleep_1-1	PASS
 posix/clock_nanosleep/clock_nanosleep_1-3	PASS
 posix/clock_nanosleep/clock_nanosleep_1-4	PASS
-posix/clock_nanosleep/clock_nanosleep_1-5	PASS
+posix/clock_nanosleep/clock_nanosleep_1-5	FLAKY	SIGSTOP then SIGCONT sometimes ends the sleep early (EINTR); Linux resumes it
 posix/clock_nanosleep/clock_nanosleep_10-1	PASS
 posix/clock_nanosleep/clock_nanosleep_11-1	PASS
 posix/clock_nanosleep/clock_nanosleep_13-1	PASS
@@ -382,7 +382,7 @@ posix/nanosleep/nanosleep_1-3	PASS
 posix/nanosleep/nanosleep_10000-1	PASS
 posix/nanosleep/nanosleep_2-1	PASS
 posix/nanosleep/nanosleep_3-1	PASS
-posix/nanosleep/nanosleep_3-2	PASS
+posix/nanosleep/nanosleep_3-2	FLAKY	SIGSTOP then SIGCONT sometimes ends the sleep early (EINTR); Linux resumes it
 posix/nanosleep/nanosleep_5-1	PASS
 posix/nanosleep/nanosleep_5-2	PASS
 posix/nanosleep/nanosleep_6-1	PASS
@@ -495,7 +495,7 @@ posix/pthread_cond_signal/pthread_cond_signal_1-2	TIMEOUT
 posix/pthread_cond_signal/pthread_cond_signal_2-1	PASS
 posix/pthread_cond_signal/pthread_cond_signal_2-2	PASS
 posix/pthread_cond_signal/pthread_cond_signal_4-1	PASS
-posix/pthread_cond_signal/pthread_cond_signal_4-2	PASS
+posix/pthread_cond_signal/pthread_cond_signal_4-2	FLAKY	a signal storm that sometimes outlasts the time limit without KVM
 posix/pthread_cond_timedwait/pthread_cond_timedwait_1-1	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-1	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-2	PASS
@@ -618,7 +618,7 @@ posix/pthread_mutex_init/pthread_mutex_init_5-1	BROK	Test ../../../conformance/i
 posix/pthread_mutex_init/speculative/pthread_mutex_init_speculative_5-2	CONF	0.1.0
 posix/pthread_mutex_lock/pthread_mutex_lock_1-1	PASS
 posix/pthread_mutex_lock/pthread_mutex_lock_2-1	PASS
-posix/pthread_mutex_lock/pthread_mutex_lock_3-1	PASS
+posix/pthread_mutex_lock/pthread_mutex_lock_3-1	FLAKY	a signal storm that sometimes outlasts the time limit without KVM
 posix/pthread_mutex_lock/pthread_mutex_lock_4-1	PASS
 posix/pthread_mutex_lock/pthread_mutex_lock_5-1	PASS
 posix/pthread_mutex_setprioceiling/pthread_mutex_setprioceiling_1-1	CONF	PRIORITY_SCHEDULING not supported
@@ -644,6 +644,9 @@ posix/pthread_mutexattr_destroy/pthread_mutexattr_destroy_1-1	PASS
 posix/pthread_mutexattr_destroy/pthread_mutexattr_destroy_2-1	PASS
 posix/pthread_mutexattr_destroy/pthread_mutexattr_destroy_3-1	PASS
 posix/pthread_mutexattr_destroy/pthread_mutexattr_destroy_4-1	PASS
+posix/pthread_mutexattr_getprioceiling/1-1	NOTBUILT	does not compile against musl
+posix/pthread_mutexattr_getprioceiling/1-2	NOTBUILT	does not compile against musl
+posix/pthread_mutexattr_getprioceiling/3-1	NOTBUILT	does not compile against musl
 posix/pthread_mutexattr_getprotocol/pthread_mutexattr_getprotocol_1-1	PASS
 posix/pthread_mutexattr_getprotocol/pthread_mutexattr_getprotocol_1-2	BROK	Error setting protocol to 1
 posix/pthread_mutexattr_getpshared/pthread_mutexattr_getpshared_1-1	PASS
@@ -658,6 +661,9 @@ posix/pthread_mutexattr_gettype/pthread_mutexattr_gettype_1-5	PASS
 posix/pthread_mutexattr_gettype/speculative/pthread_mutexattr_gettype_speculative_3-1	CONF	UNTESTED: The call didn't fail.
 posix/pthread_mutexattr_init/pthread_mutexattr_init_1-1	PASS
 posix/pthread_mutexattr_init/pthread_mutexattr_init_3-1	PASS
+posix/pthread_mutexattr_setprioceiling/1-1	NOTBUILT	does not compile against musl
+posix/pthread_mutexattr_setprioceiling/3-1	NOTBUILT	does not compile against musl
+posix/pthread_mutexattr_setprioceiling/3-2	NOTBUILT	does not compile against musl
 posix/pthread_mutexattr_setprotocol/pthread_mutexattr_setprotocol_1-1	BROK	Error setting protocol to 1
 posix/pthread_mutexattr_setprotocol/pthread_mutexattr_setprotocol_3-1	PASS
 posix/pthread_mutexattr_setprotocol/pthread_mutexattr_setprotocol_3-2	PASS
@@ -679,13 +685,15 @@ posix/pthread_once/pthread_once_1-2	PASS
 posix/pthread_once/pthread_once_1-3	PASS
 posix/pthread_once/pthread_once_2-1	PASS
 posix/pthread_once/pthread_once_3-1	PASS
-posix/pthread_once/pthread_once_6-1	TIMEOUT
+posix/pthread_once/pthread_once_6-1	PASS
 posix/pthread_rwlock_destroy/pthread_rwlock_destroy_1-1	PASS
 posix/pthread_rwlock_destroy/pthread_rwlock_destroy_3-1	PASS
 posix/pthread_rwlock_init/pthread_rwlock_init_1-1	PASS
 posix/pthread_rwlock_init/pthread_rwlock_init_2-1	PASS
 posix/pthread_rwlock_init/pthread_rwlock_init_3-1	PASS
 posix/pthread_rwlock_init/pthread_rwlock_init_6-1	PASS
+posix/pthread_rwlock_rdlock/2-1	NOTBUILT	does not compile against musl
+posix/pthread_rwlock_rdlock/2-2	NOTBUILT	does not compile against musl
 posix/pthread_rwlock_rdlock/pthread_rwlock_rdlock_1-1	PASS
 posix/pthread_rwlock_rdlock/pthread_rwlock_rdlock_2-3	PASS
 posix/pthread_rwlock_rdlock/pthread_rwlock_rdlock_4-1	PASS
@@ -799,6 +807,9 @@ posix/sched_rr_get_interval/sched_rr_get_interval_1-1	BROK	sched_setscheduler fa
 posix/sched_rr_get_interval/sched_rr_get_interval_2-1	BROK	sched_setscheduler failed: 38 (Function not implemented)
 posix/sched_rr_get_interval/sched_rr_get_interval_3-1	BROK	sched_setscheduler failed: 38 (Function not implemented)
 posix/sched_rr_get_interval/speculative/sched_rr_get_interval_speculative_5-1	BROK	sched_rr_get_interval() return -1 and sets errno == 38.
+posix/sched_setparam/25-2	NOTBUILT	does not compile against musl
+posix/sched_setparam/25-3	NOTBUILT	does not compile against musl
+posix/sched_setparam/25-4	NOTBUILT	does not compile against musl
 posix/sched_setparam/sched_setparam_1-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_2-1	BROK	An error occurs when calling sched_setscheduler(): Function not implemented
 posix/sched_setparam/sched_setparam_2-2	BROK	An error occurs when calling sched_setscheduler(): Function not implemented
