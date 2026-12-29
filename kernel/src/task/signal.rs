@@ -97,34 +97,16 @@ pub use types::*;
 #[cfg(lazyos_tests)]
 pub use registry::harness;
 
-/// Bit for `sig` in a 64-bit set.
-const fn bit(sig: u8) -> u64 {
-    1u64 << sig
-}
-
-/// Translate a Linux `sigset_t` into the kernel's internal mask.
-///
-/// Linux numbers the bit of signal `sig` as `1 << (sig - 1)`, while this
-/// module indexes its `u64` mask directly by signal number (`1 << sig`, see
-/// [`bit`]). Signal 64 (`SIGRTMAX`) would need bit 64, which does not fit in
-/// the `u64`: it is dropped rather than shifted out of range. Bits above the
-/// kernel's 1..=63 range likewise cannot be represented and vanish.
-pub const fn linux_sigset_to_kernel(linux: u64) -> u64 {
-    linux << 1
-}
-
-/// Translate the kernel's internal mask into a Linux `sigset_t` bit order.
-///
-/// The inverse of [`linux_sigset_to_kernel`]: kernel bit `sig` becomes Linux
-/// bit `sig - 1`. Bit 0 (signal 0, "no signal") has no Linux slot and is
-/// dropped; Linux bit 63 (`SIGRTMAX`) can never be produced because the
-/// kernel mask has no bit 64.
-pub const fn kernel_to_linux_sigset(kernel: u64) -> u64 {
-    kernel >> 1
+/// The bit of signal `sig` in a 64-bit set, numbered as Linux's `sigset_t`
+/// numbers it (`1 << (sig - 1)`): every signal 1..=64 has one, and a set
+/// crosses the Linux ABI unchanged. Signal 0 means "no signal" and has no bit;
+/// callers reject it (or return, for a probe) before they come here.
+pub const fn bit(sig: u8) -> u64 {
+    1u64 << (sig - 1)
 }
 
 /// All signals that can never be blocked or caught.
-const UNCATCHABLE: u64 = bit(SIGKILL) | bit(SIGSTOP);
+pub const UNCATCHABLE: u64 = bit(SIGKILL) | bit(SIGSTOP);
 
 /// A fixed-capacity slot list. Signal paths run in IRQ and scheduler context,
 /// where the heap lock may be held by the preempted task, so they must not
@@ -174,15 +156,9 @@ const fn clean_mask(mask: u64) -> u64 {
     mask & !UNCATCHABLE
 }
 
-/// Lowest numbered signal set in `mask`, ignoring bit 0 (signal 0 is "no
-/// signal").
+/// Lowest numbered signal set in `mask`: the inverse of [`bit`].
 fn lowest_signal(mask: u64) -> Option<u8> {
-    let set = mask & !1;
-    if set == 0 {
-        None
-    } else {
-        Some(set.trailing_zeros() as u8)
-    }
+    (mask != 0).then(|| mask.trailing_zeros() as u8 + 1)
 }
 
 /// The `(aspace, kind)` of a live slot.

@@ -132,12 +132,10 @@ delivery.
   `ppoll`/`pselect6`, `epoll_wait`, `pause`) check `wait_interrupted` and wait
   on. `rt_sigreturn` clears `on_altstack` (`returned_to`) once the restored
   `rsp` is outside the alternate stack, so every `SA_ONSTACK` signal enters it.
-- Kernel signal sets use bit `1 << sig`; Linux `sigset_t` uses bit `sig - 1`.
-  `linux_sigset_to_kernel`/`kernel_to_linux_sigset` translate at every Linux
-  ABI boundary (`rt_sigaction` `sa_mask`, `rt_sigprocmask` set/oldset, and the
-  `ucontext.uc_sigmask` of `build_linux_frame`/`parse_linux_frame`). Signal 64
-  (`SIGRTMAX`) has no kernel `u64` bit and is dropped safely; the native
-  (`int 0x80`) path never translates.
+- Kernel signal sets are Linux `sigset_t`s: signal `sig` is bit `sig - 1`
+  (`signal::bit`), so all of 1..=64 fit and masks cross the ABI untranslated
+  (`rt_sigaction` `sa_mask`, `rt_sigprocmask`, `ppoll`, `ucontext.uc_sigmask`).
+  Signal 0 only probes: it has no bit, and every sender returns before `bit`.
 - Signal paths run in IRQ/scheduler context and therefore do not allocate
   (`SlotList` is a fixed stack array).
 - Lock order is task table -> signal registry, always.

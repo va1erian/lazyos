@@ -40,7 +40,7 @@ fn reap_as(parent: usize) -> Option<(usize, u64, u8)> {
 }
 
 fn sigchld_pending(slot: usize) -> bool {
-    signal::pending(slot) & (1 << signal::SIGCHLD) != 0
+    signal::pending(slot) & signal::bit(signal::SIGCHLD) != 0
 }
 
 /// Free the scheduler's finished threads, as its next entries would.
@@ -100,7 +100,7 @@ pub fn exec_ends_the_other_threads() -> Result<(), String> {
         signal::killed(leader)
     );
     check!(
-        signal::pending(leader) & (1 << signal::SIGKILL) == 0,
+        signal::pending(leader) & signal::bit(signal::SIGKILL) == 0,
         "the exec'ing thread has a kill pending"
     );
     check!(

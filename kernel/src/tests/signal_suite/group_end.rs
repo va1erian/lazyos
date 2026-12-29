@@ -273,12 +273,12 @@ pub fn stop_leaves_threads_inside_the_kernel_alone() -> Result<(), String> {
         "the thread inside the kernel was not woken to reach its boundary"
     );
     check!(
-        signal::pending(leader) & (1 << signal::SIGSTOP) != 0,
+        signal::pending(leader) & signal::bit(signal::SIGSTOP) != 0,
         "the stop is not pending for the process"
     );
     send(leader, signal::SIGCONT)?;
     check!(
-        signal::pending(leader) & (1 << signal::SIGSTOP) == 0,
+        signal::pending(leader) & signal::bit(signal::SIGSTOP) == 0,
         "SIGCONT left the stop pending"
     );
     check!(
@@ -289,11 +289,11 @@ pub fn stop_leaves_threads_inside_the_kernel_alone() -> Result<(), String> {
     // A catchable stop reaches a thread that blocks it, too: the thread inside
     // the kernel gets the unblockable marker for its boundary. 300 rounds.
     for round in 0..300 {
-        signal::set_blocked(thread, 1 << signal::SIGTSTP);
+        signal::set_blocked(thread, signal::bit(signal::SIGTSTP));
         queue.park(thread, Some(u64::MAX / 2));
         send(leader, signal::SIGTSTP)?;
         check!(
-            signal::pending_thread(thread) & (1 << signal::SIGSTOP) != 0,
+            signal::pending_thread(thread) & signal::bit(signal::SIGSTOP) != 0,
             "round {round}: a thread blocking SIGTSTP would run on through the stop"
         );
         check!(
@@ -306,7 +306,7 @@ pub fn stop_leaves_threads_inside_the_kernel_alone() -> Result<(), String> {
         queue.notify_task(thread);
         send(leader, signal::SIGCONT)?;
         check!(
-            signal::pending_thread(thread) & (1 << signal::SIGSTOP) == 0 && !stopped(leader),
+            signal::pending_thread(thread) & signal::bit(signal::SIGSTOP) == 0 && !stopped(leader),
             "round {round}: SIGCONT left the stop behind"
         );
     }
@@ -356,7 +356,7 @@ pub fn stop_reaches_the_native_boundary() -> Result<(), String> {
         );
         check!(
             task::harness::state(slot) == Some(TaskState::Runnable)
-                && signal::pending(slot) & (1 << signal::SIGSTOP) == 0,
+                && signal::pending(slot) & signal::bit(signal::SIGSTOP) == 0,
             "round {round}: still stopped or still pending after the continue"
         );
         task::harness::switch_current(task::KERNEL_TASK);

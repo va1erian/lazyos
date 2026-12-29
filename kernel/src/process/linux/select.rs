@@ -72,7 +72,7 @@ pub(super) fn begin_sigmask(set: u64, size: u64) -> Result<(), u64> {
         return Err(err(EINVAL));
     }
     let mask = user_ptr::try_read::<u64>(set).map_err(|_| err(EFAULT))?;
-    signal::suspend_begin(task::current(), signal::linux_sigset_to_kernel(mask));
+    signal::suspend_begin(task::current(), mask);
     Ok(())
 }
 

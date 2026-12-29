@@ -12,7 +12,7 @@ use crate::task::signal;
 /// a real kernel stack, and the tests only count the sends.
 fn block_all(g: &Group) {
     for slot in g.members() {
-        signal::set_blocked(slot, kbit(USR1) | kbit(USR2));
+        signal::set_blocked(slot, bit(USR1) | bit(USR2));
     }
 }
 

@@ -265,16 +265,16 @@ pub fn pdeathsig_on_parent_exit() -> Result<(), String> {
     let grandchild = fork_as(child)?;
     check!(get_pdeathsig(grandchild) == 0, "fork inherited the signal");
     // Hold the signal back so it stays visible as pending.
-    signal::set_blocked(child, 1 << signal::SIGUSR1);
+    signal::set_blocked(child, signal::bit(signal::SIGUSR1));
 
     task::harness::finish(threads[0], 0);
     check!(
-        signal::pending(child) & (1 << signal::SIGUSR1) == 0,
+        signal::pending(child) & signal::bit(signal::SIGUSR1) == 0,
         "a thread's exit signalled the child"
     );
     task::harness::finish(parent, 0);
     check!(
-        signal::pending(child) & (1 << signal::SIGUSR1) != 0,
+        signal::pending(child) & signal::bit(signal::SIGUSR1) != 0,
         "the parent's exit did not signal the child"
     );
     check!(
@@ -342,7 +342,7 @@ pub fn soak_pdeathsig() -> Result<(), String> {
         );
         signal::set_action(child, signal::SIGUSR1, Disposition::Default)
             .map_err(|error| format!("round {round}: {error:?}"))?;
-        signal::set_blocked(child, 1 << signal::SIGUSR1);
+        signal::set_blocked(child, signal::bit(signal::SIGUSR1));
         for thread in threads {
             task::harness::finish(thread, 0);
         }
@@ -352,7 +352,7 @@ pub fn soak_pdeathsig() -> Result<(), String> {
         );
         task::harness::finish(parent, 0);
         check!(
-            signal::pending(child) & (1 << signal::SIGUSR1) != 0,
+            signal::pending(child) & signal::bit(signal::SIGUSR1) != 0,
             "round {round}: the parent's exit did not signal the child"
         );
         task::harness::finish(child, 0);

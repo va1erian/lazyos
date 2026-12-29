@@ -177,9 +177,9 @@ pub fn pdeathsig_through_the_timer_sweep() -> Result<(), String> {
         prctl_as(child, PR_SET_PDEATHSIG, signal::SIGUSR1 as u64) == 0,
         "prctl"
     );
-    signal::set_blocked(child, 1 << signal::SIGUSR1);
+    signal::set_blocked(child, signal::bit(signal::SIGUSR1));
     // SIGTERM held back, then released: only the sweep can act on it.
-    signal::set_blocked(parent, 1 << signal::SIGTERM);
+    signal::set_blocked(parent, signal::bit(signal::SIGTERM));
     send_as_kernel(parent, signal::SIGTERM)?;
     check!(
         task::harness::state(parent) == Some(TaskState::Runnable),
@@ -193,7 +193,7 @@ pub fn pdeathsig_through_the_timer_sweep() -> Result<(), String> {
         task::harness::state(parent)
     );
     check!(
-        signal::pending(child) & (1 << signal::SIGUSR1) != 0,
+        signal::pending(child) & signal::bit(signal::SIGUSR1) != 0,
         "the sweep's finish path did not send the parent-death signal"
     );
     task::harness::reset();
@@ -298,10 +298,10 @@ pub fn leader_exits_first() -> Result<(), String> {
         "a new thread did not carry the signal"
     );
     task::harness::finish(child_process, 0);
-    signal::set_blocked(sibling, 1 << signal::SIGUSR1);
+    signal::set_blocked(sibling, signal::bit(signal::SIGUSR1));
     task::harness::finish(parent, 0);
     check!(
-        signal::pending(sibling) & (1 << signal::SIGUSR1) != 0,
+        signal::pending(sibling) & signal::bit(signal::SIGUSR1) != 0,
         "the live thread of a zombie-led child was not signalled"
     );
 

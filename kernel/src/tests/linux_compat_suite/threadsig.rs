@@ -27,7 +27,7 @@ pub(crate) use waitfor::WAITFOR_CASES;
 pub fn threadsig_masks_belong_to_threads() -> Result<(), String> {
     let g = group(2)?;
     let (a, b) = (g.threads[0], g.threads[1]);
-    let set = lbit(USR1);
+    let set = bit(USR1);
     let block = |slot: usize, how: u64, set: &u64| {
         as_thread(slot, SIGPROCMASK, &[how, set as *const u64 as u64, 0, 8])
     };
@@ -36,7 +36,7 @@ pub fn threadsig_masks_belong_to_threads() -> Result<(), String> {
         "rt_sigprocmask(BLOCK)"
     );
     check!(
-        blocked_of(a) == lbit(USR1),
+        blocked_of(a) == bit(USR1),
         "A's mask is {:#x}",
         blocked_of(a)
     );
@@ -47,11 +47,11 @@ pub fn threadsig_masks_belong_to_threads() -> Result<(), String> {
         blocked_of(g.leader)
     );
     // The other `how`s go through the same per-thread state.
-    let both = lbit(USR2) | lbit(USR1);
+    let both = bit(USR2) | bit(USR1);
     check!(block(b, signal::SIG_SETMASK, &both) == 0, "SETMASK");
     check!(block(b, signal::SIG_UNBLOCK, &set) == 0, "UNBLOCK");
     check!(
-        blocked_of(b) == lbit(USR2) && blocked_of(a) == lbit(USR1),
+        blocked_of(b) == bit(USR2) && blocked_of(a) == bit(USR1),
         "B {:#x}, A {:#x}",
         blocked_of(b),
         blocked_of(a)
@@ -64,7 +64,7 @@ pub fn threadsig_masks_belong_to_threads() -> Result<(), String> {
     task::harness::switch_current(g.leader);
     let from_leader = thread()?;
     check!(
-        signal::blocked(from_a) == kbit(USR1) && signal::blocked(child) == kbit(USR1),
+        signal::blocked(from_a) == bit(USR1) && signal::blocked(child) == bit(USR1),
         "a thread of A starts with {:#x}, A's fork with {:#x}",
         signal::blocked(from_a),
         signal::blocked(child)
@@ -77,12 +77,12 @@ pub fn threadsig_masks_belong_to_threads() -> Result<(), String> {
     // `ppoll`/`pselect6`/`epoll_pwait` swap the caller's mask for the wait.
     signal::suspend_begin(b, 0);
     check!(
-        signal::blocked(b) == 0 && signal::blocked(a) == kbit(USR1),
+        signal::blocked(b) == 0 && signal::blocked(a) == bit(USR1),
         "a temporary mask reached another thread"
     );
     signal::suspend_end(b);
     check!(
-        signal::blocked(b) == kbit(USR2),
+        signal::blocked(b) == bit(USR2),
         "the replaced mask did not come back"
     );
 
@@ -112,8 +112,8 @@ pub fn threadsig_masks_belong_to_threads() -> Result<(), String> {
     check!(tgkill(&g, g.leader, b, USR2) == 0, "tgkill");
     signal::exec_thread(b);
     check!(
-        signal::blocked(b) == kbit(USR2)
-            && signal::pending_thread(b) == kbit(USR2)
+        signal::blocked(b) == bit(USR2)
+            && signal::pending_thread(b) == bit(USR2)
             && !signal::altstack(b).enabled,
         "exec: mask {:#x}, pending {:#x}, alternate stack {}",
         signal::blocked(b),
@@ -137,16 +137,16 @@ pub fn threadsig_masks_belong_to_threads() -> Result<(), String> {
 pub fn threadsig_tgkill_targets_one_thread() -> Result<(), String> {
     let g = group(3)?;
     let (a, b, c) = (g.threads[0], g.threads[1], g.threads[2]);
-    signal::set_blocked(a, kbit(USR1));
-    signal::set_blocked(c, kbit(USR1));
+    signal::set_blocked(a, bit(USR1));
+    signal::set_blocked(c, bit(USR1));
     check!(tgkill(&g, g.leader, b, USR1) == 0, "tgkill B");
     check!(
-        signal::pending_thread(b) == kbit(USR1) && g.thread_pending() == kbit(USR1),
+        signal::pending_thread(b) == bit(USR1) && g.thread_pending() == bit(USR1),
         "the signal is not queued on B alone: {:#x}",
         g.thread_pending()
     );
     check!(
-        signal::pending(g.leader) & kbit(USR1) == 0,
+        signal::pending(g.leader) & bit(USR1) == 0,
         "a thread-directed signal reached the process"
     );
     g.sweep();
@@ -162,7 +162,7 @@ pub fn threadsig_tgkill_targets_one_thread() -> Result<(), String> {
         regs.arg(0)
     );
     check!(
-        signal::blocked(b) & kbit(USR1) != 0,
+        signal::blocked(b) & bit(USR1) != 0,
         "the signal is not blocked while its handler runs"
     );
     g.return_from_handler(b, 0);
@@ -180,7 +180,7 @@ pub fn threadsig_tgkill_targets_one_thread() -> Result<(), String> {
         g.entered_members()
     );
     check!(
-        signal::pending_thread(a) == kbit(USR1),
+        signal::pending_thread(a) == bit(USR1),
         "A lost the signal while blocking it"
     );
     signal::set_blocked(a, 0);
@@ -221,11 +221,11 @@ pub fn threadsig_kill_lands_on_unblocked_thread() -> Result<(), String> {
     let g = group(2)?;
     let (a, b) = (g.threads[0], g.threads[1]);
     let pid = g.leader as u64;
-    signal::set_blocked(g.leader, kbit(USR1));
-    signal::set_blocked(a, kbit(USR1));
+    signal::set_blocked(g.leader, bit(USR1));
+    signal::set_blocked(a, bit(USR1));
     check!(as_thread(a, KILL, &[pid, USR1 as u64]) == 0, "kill");
     check!(
-        signal::pending(g.leader) == kbit(USR1) && g.thread_pending() == 0,
+        signal::pending(g.leader) == bit(USR1) && g.thread_pending() == 0,
         "a process-directed signal queued on a thread"
     );
     g.sweep();
@@ -241,14 +241,14 @@ pub fn threadsig_kill_lands_on_unblocked_thread() -> Result<(), String> {
     g.return_from_handler(b, 0);
 
     // Everyone blocks it: nothing is lost, the next thread to unblock takes it.
-    signal::set_blocked(b, kbit(USR1));
+    signal::set_blocked(b, bit(USR1));
     check!(
         as_thread(a, KILL, &[pid, USR1 as u64]) == 0,
         "kill (all blocked)"
     );
     g.sweep();
     check!(
-        g.entered_members().is_empty() && signal::pending(a) == kbit(USR1),
+        g.entered_members().is_empty() && signal::pending(a) == bit(USR1),
         "a blocked process signal was delivered or lost: {:?} {:#x}",
         g.entered_members(),
         signal::pending(a)
@@ -294,7 +294,7 @@ pub fn threadsig_kill_lands_on_unblocked_thread() -> Result<(), String> {
     task::harness::take_wake_reason(a);
     task::harness::take_wake_reason(b);
     park_all();
-    signal::set_blocked(g.leader, kbit(USR2));
+    signal::set_blocked(g.leader, bit(USR2));
     check!(
         as_thread(task::KERNEL_TASK, KILL, &[pid, USR2 as u64]) == 0,
         "kill (target blocks)"
@@ -340,11 +340,11 @@ pub fn threadsig_wakes_only_the_target() -> Result<(), String> {
     );
 
     // A blocked target is left asleep, with the signal waiting on it.
-    signal::set_blocked(a, kbit(USR2));
+    signal::set_blocked(a, bit(USR2));
     check!(tgkill(&g, g.leader, a, USR2) == 0, "tgkill (blocked)");
     check!(is_blocked(a), "a blocked target was woken");
     check!(
-        signal::pending_thread(a) == kbit(USR2) && !signal::wait_interrupted(a),
+        signal::pending_thread(a) == bit(USR2) && !signal::wait_interrupted(a),
         "the blocked signal was not kept quietly"
     );
     for queue in &queues {
@@ -358,7 +358,7 @@ pub fn threadsig_wakes_only_the_target() -> Result<(), String> {
 pub fn threadsig_sigpending_is_the_union() -> Result<(), String> {
     let g = group(2)?;
     let (a, b) = (g.threads[0], g.threads[1]);
-    signal::set_blocked(a, kbit(USR1) | kbit(USR2));
+    signal::set_blocked(a, bit(USR1) | bit(USR2));
     check!(tgkill(&g, g.leader, a, USR1) == 0, "tgkill");
     check!(
         as_thread(task::KERNEL_TASK, KILL, &[g.leader as u64, USR2 as u64]) == 0,
@@ -370,7 +370,7 @@ pub fn threadsig_sigpending_is_the_union() -> Result<(), String> {
         (ret, set)
     };
     check!(
-        pending_of(a) == (0, lbit(USR1) | lbit(USR2)),
+        pending_of(a) == (0, bit(USR1) | bit(USR2)),
         "A reports {:#x?}",
         pending_of(a)
     );
@@ -402,7 +402,7 @@ pub fn threadsig_fault_uses_the_faulting_threads_mask() -> Result<(), String> {
         mask: 0,
     };
     signal::set_action(g.leader, signal::SIGSEGV, handler).map_err(|e| format!("{e:?}"))?;
-    signal::set_blocked(a, kbit(signal::SIGSEGV));
+    signal::set_blocked(a, bit(signal::SIGSEGV));
     check!(
         !g.fault(a, 0xdead_0000)?,
         "a fault on a thread that blocks SIGSEGV was delivered"
@@ -459,7 +459,7 @@ pub fn threadsig_fatal_default_ends_the_group() -> Result<(), String> {
 pub fn threadsig_recycled_slot_starts_clean() -> Result<(), String> {
     let mut g = group(1)?;
     let a = g.threads[0];
-    signal::set_blocked(a, kbit(USR1));
+    signal::set_blocked(a, bit(USR1));
     check!(tgkill(&g, g.leader, a, USR1) == 0, "tgkill");
     let stack = [STACKS, 0, SPAN];
     check!(

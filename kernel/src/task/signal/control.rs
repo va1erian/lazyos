@@ -74,7 +74,7 @@ pub fn timer_gate(
     sig: u8,
     thread_directed: bool,
 ) -> TimerGate {
-    if sig as usize >= NSIG {
+    if sig == 0 || sig as usize >= NSIG {
         return TimerGate::Ignored;
     }
     peek(|procs, threads| {
@@ -383,8 +383,7 @@ pub(super) fn stop_process(aspace: AddressSpace) {
 /// Resume every task sharing `aspace` that a stop signal parked. Pending stop
 /// signals are discarded: a `SIGCONT` cancels them, like Linux.
 pub(super) fn continue_process(aspace: AddressSpace) {
-    const STOPS: u64 =
-        (1 << SIGSTOP) | (1 << SIGTSTP) | (1 << SIGTTIN) | (1 << SIGTTOU) | (1 << SIGCONT);
+    const STOPS: u64 = bit(SIGSTOP) | bit(SIGTSTP) | bit(SIGTTIN) | bit(SIGTTOU) | bit(SIGCONT);
     with_signals(aspace, |state| state.pending &= !STOPS);
     let mut stopped = SlotList::new();
     let mut threads = SlotList::new();

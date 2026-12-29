@@ -8,15 +8,15 @@ use super::*;
 pub fn block_unblock_pending() -> Result<(), String> {
     fresh()?;
     let me = task::current();
-    signal::set_blocked(me, 1 << signal::SIGINT);
+    signal::set_blocked(me, signal::bit(signal::SIGINT));
     send(me, signal::SIGINT)?;
     check!(
-        signal::pending(me) & (1 << signal::SIGINT) != 0,
+        signal::pending(me) & signal::bit(signal::SIGINT) != 0,
         "a blocked signal was not queued: {:#x}",
         signal::pending(me)
     );
     check!(
-        signal::blocked(me) & (1 << signal::SIGINT) != 0,
+        signal::blocked(me) & signal::bit(signal::SIGINT) != 0,
         "SIGINT did not stay blocked"
     );
 
@@ -26,23 +26,23 @@ pub fn block_unblock_pending() -> Result<(), String> {
         .map_err(|error| format!("set_action: {error:?}"))?;
     send(me, signal::SIGUSR1)?;
     check!(
-        signal::pending(me) & (1 << signal::SIGUSR1) == 0,
+        signal::pending(me) & signal::bit(signal::SIGUSR1) == 0,
         "an ignored signal was queued"
     );
 
     // The mask filter drops the uncatchable bits.
     signal::set_blocked(me, u64::MAX);
     check!(
-        signal::blocked(me) & (1 << signal::SIGKILL) == 0,
+        signal::blocked(me) & signal::bit(signal::SIGKILL) == 0,
         "SIGKILL entered the blocked mask"
     );
     check!(
-        signal::blocked(me) & (1 << signal::SIGSTOP) == 0,
+        signal::blocked(me) & signal::bit(signal::SIGSTOP) == 0,
         "SIGSTOP entered the blocked mask"
     );
     signal::set_blocked(me, 0);
     check!(
-        signal::pending(me) & (1 << signal::SIGINT) != 0,
+        signal::pending(me) & signal::bit(signal::SIGINT) != 0,
         "unblocking dropped the pending signal"
     );
 
@@ -71,7 +71,7 @@ pub fn kill_wakes_blocked() -> Result<(), String> {
         "sleeper wake reason is not Interrupted"
     );
     check!(
-        signal::pending(sleeper) & (1 << signal::SIGTERM) != 0,
+        signal::pending(sleeper) & signal::bit(signal::SIGTERM) != 0,
         "SIGTERM was not left pending"
     );
 
@@ -163,13 +163,13 @@ pub fn sigkill_uncatchable() -> Result<(), String> {
     );
     check!(e == 0, "rt_sigprocmask returned {e:#x}");
     check!(
-        signal::blocked(me) & (1 << signal::SIGKILL) == 0
-            && signal::blocked(me) & (1 << signal::SIGSTOP) == 0,
+        signal::blocked(me) & signal::bit(signal::SIGKILL) == 0
+            && signal::blocked(me) & signal::bit(signal::SIGSTOP) == 0,
         "rt_sigprocmask blocked an uncatchable signal: {:#x}",
         signal::blocked(me)
     );
     check!(
-        signal::blocked(me) & (1 << signal::SIGTERM) != 0,
+        signal::blocked(me) & signal::bit(signal::SIGTERM) != 0,
         "rt_sigprocmask did not block SIGTERM"
     );
     signal::set_blocked(me, 0);
@@ -185,12 +185,12 @@ pub fn sigchld_on_child_exit() -> Result<(), String> {
     task::harness::switch_current(root);
     let child = task::spawn_fork().map_err(|error| format!("spawn child: {error}"))?;
     check!(
-        signal::pending(root) & (1 << signal::SIGCHLD) == 0,
+        signal::pending(root) & signal::bit(signal::SIGCHLD) == 0,
         "SIGCHLD was pending before any exit"
     );
     task::harness::finish(child, 7);
     check!(
-        signal::pending(root) & (1 << signal::SIGCHLD) != 0,
+        signal::pending(root) & signal::bit(signal::SIGCHLD) != 0,
         "child exit did not post SIGCHLD: {:#x}",
         signal::pending(root)
     );

@@ -25,7 +25,7 @@ pub fn threadsig_sibling_takes_the_signal_without_interrupting() -> Result<(), S
         process::linux::restartable_for_test(READ),
         "read is not restartable"
     );
-    signal::set_blocked(g.leader, kbit(USR1));
+    signal::set_blocked(g.leader, bit(USR1));
     let queue = WaitQueue::new(WaitKind::Sleep);
     queue.park(a, None);
     let was_user = task::harness::set_kernel_frame(a).ok_or("no frame")?;

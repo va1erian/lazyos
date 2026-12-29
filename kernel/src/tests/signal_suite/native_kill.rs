@@ -193,7 +193,7 @@ pub fn native_sigterm_fatal_at_syscall_return() -> Result<(), String> {
         "SIGCHLD was treated as fatal"
     );
     check!(
-        signal::pending(child) & (1 << signal::SIGCHLD) == 0,
+        signal::pending(child) & signal::bit(signal::SIGCHLD) == 0,
         "an ignored SIGCHLD stayed pending"
     );
     signal::send_to_slot(

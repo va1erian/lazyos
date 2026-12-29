@@ -264,7 +264,7 @@ fn catch_usr1(slot: usize) -> Result<(), String> {
 }
 
 fn has_usr1(slot: usize) -> bool {
-    signal::pending(slot) & (1 << signal::SIGUSR1) != 0
+    signal::pending(slot) & signal::bit(signal::SIGUSR1) != 0
 }
 
 /// A terminal's signal (the kernel's, past every credential check) reaches

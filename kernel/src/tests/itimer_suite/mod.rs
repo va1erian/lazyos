@@ -136,11 +136,9 @@ pub(super) fn now() -> u64 {
     crate::arch::time::monotonic_ns()
 }
 
-pub(super) fn bit(sig: u8) -> u64 {
-    1u64 << sig
-}
+pub(super) use signal::bit;
 
-/// Signals pending for `slot` (kernel bit order).
+/// Signals pending for `slot`.
 pub(super) fn pending(slot: usize) -> u64 {
     signal::pending(slot)
 }

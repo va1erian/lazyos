@@ -88,7 +88,7 @@ fn placement(top: u64) -> (u64, u64) {
     (frame, fp)
 }
 
-/// What the frame for `regs`, `info` and the two masks (kernel order) must
+/// What the frame for `regs`, `info` and the two masks must
 /// look like, from the frame to `top`.
 fn expected(
     top: u64,
@@ -138,10 +138,10 @@ fn expected(
     want.u16(mc + 150, USER_SS); // ss
     want.u64(mc + 152, 0); // err
     want.u64(mc + 160, 0); // trapno
-    want.u64(mc + 168, masks.0 >> 1); // oldmask, Linux bit order (sig - 1)
+    want.u64(mc + 168, masks.0); // oldmask
     want.u64(mc + 176, 0); // cr2
     want.u64(mc + 184, fp_addr); // fpstate
-    want.u64(frame + SIGMASK, masks.1 >> 1); // uc_sigmask
+    want.u64(frame + SIGMASK, masks.1); // uc_sigmask
     let si = frame + SIGINFO;
     want.u32(si, u32::from(sig)); // si_signo
     want.u32(si + 4, 0); // si_errno
@@ -181,8 +181,8 @@ fn build_and_compare(sig: u8, info: SigInfo, what: &str) -> Result<(), String> {
     fill_sentinel(top - 8192, 8192)?;
     let regs = registers(top, u64::from(sig));
     let masks = (
-        (1u64 << signal::SIGUSR2) | (1 << signal::SIGTERM),
-        (1u64 << signal::SIGUSR1) | (1 << 40),
+        signal::bit(signal::SIGUSR2) | signal::bit(signal::SIGTERM),
+        signal::bit(signal::SIGUSR1) | (1 << 40),
     );
     let fp = fixed_fp();
     let result = signal::build_linux_frame_fp(
@@ -242,7 +242,7 @@ pub fn parse() -> Result<(), String> {
     let top = stack.top();
     fill_sentinel(top - 8192, 8192)?;
     let regs = registers(top, 0x77);
-    let saved = (1u64 << signal::SIGINT) | (1 << signal::SIGCHLD) | (1 << 63);
+    let saved = signal::bit(signal::SIGINT) | signal::bit(signal::SIGCHLD) | (1 << 63);
     let info = SigInfo::kernel();
     let image = expected(top, &regs, signal::SIGUSR1, &info, (0, saved), &fixed_fp());
     crate::user_ptr::try_copy_to(image.base, &image.bytes)

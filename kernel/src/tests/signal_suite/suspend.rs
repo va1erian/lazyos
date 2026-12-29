@@ -12,7 +12,7 @@ use super::*;
 pub fn suspend_swaps_and_restores_the_mask() -> Result<(), String> {
     fresh()?;
     let me = task::current();
-    let original = (1 << signal::SIGCHLD) | (1 << signal::SIGUSR1);
+    let original = signal::bit(signal::SIGCHLD) | signal::bit(signal::SIGUSR1);
     // A real handler, so the pending signal is one `rt_sigsuspend` must wake for.
     signal::set_action(
         me,
@@ -43,7 +43,7 @@ pub fn suspend_swaps_and_restores_the_mask() -> Result<(), String> {
     );
 
     // A second suspend before the first ends keeps the outermost mask.
-    signal::suspend_begin(me, 1 << signal::SIGUSR2);
+    signal::suspend_begin(me, signal::bit(signal::SIGUSR2));
     signal::suspend_end(me);
     check!(
         signal::blocked(me) == original,
@@ -65,7 +65,7 @@ pub fn suspend_swaps_and_restores_the_mask() -> Result<(), String> {
 pub fn soak_suspend_cycles() -> Result<(), String> {
     fresh()?;
     let me = task::current();
-    let original = 1 << signal::SIGINT;
+    let original = signal::bit(signal::SIGINT);
     signal::set_blocked(me, original);
     for round in 0..2000u64 {
         signal::suspend_begin(me, round & 0xffff);
@@ -84,7 +84,7 @@ pub fn soak_suspend_cycles() -> Result<(), String> {
 pub fn suspend_ignores_ignored_signals_and_is_per_task() -> Result<(), String> {
     fresh()?;
     let me = task::current();
-    let original = 1 << signal::SIGCHLD;
+    let original = signal::bit(signal::SIGCHLD);
     signal::set_blocked(me, original);
     // SIGCHLD's default action is ignore; a record of it is still queued.
     send(me, signal::SIGCHLD)?;
@@ -94,7 +94,7 @@ pub fn suspend_ignores_ignored_signals_and_is_per_task() -> Result<(), String> {
         "an ignored pending signal woke the suspend"
     );
     check!(
-        signal::pending(me) & (1 << signal::SIGCHLD) == 0,
+        signal::pending(me) & signal::bit(signal::SIGCHLD) == 0,
         "the ignored signal was left pending"
     );
 

@@ -334,6 +334,11 @@ task_signal_sigchld_child_exit fork forks, which needs aliased mappings (mem::AL
 task_signal_handler_frame_roundtrip linux-abi the Linux personality has no WebAssembly ABI backend
 task_signal_linux_sigprocmask_boundary trusted hands the syscall surface kernel buffers, and needs linux-abi too
 task_signal_linux_sigset_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+task_signal_rtmax_sent_blocked_and_pending trusted hands the syscall surface kernel buffers, and needs linux-abi too
+task_signal_number_range fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_rtmax_runs_its_handler fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_rtmax_default_ends fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_soak_every_signal fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_stop_continue fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_sigreturn_frame_is_sanitised linux-abi the Linux personality has no WebAssembly ABI backend
 task_signal_frame_arithmetic_is_checked linux-abi the Linux personality has no WebAssembly ABI backend

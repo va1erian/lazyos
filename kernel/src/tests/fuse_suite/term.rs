@@ -63,7 +63,7 @@ pub fn term_ends_the_daemons_wait() -> Result<(), String> {
             .map_err(|error| format!("default: {error:?}"))?;
 
         // Blocked: pending, but its default action cannot run yet.
-        signal::set_blocked(owner, 1 << signal::SIGTERM);
+        signal::set_blocked(owner, signal::bit(signal::SIGTERM));
         raise(owner, signal::SIGTERM)?;
         test_hook::set_parkless(true);
         check!(

@@ -54,18 +54,13 @@ pub(super) fn sys_rt_sigaction(sig: u64, act: u64, oldact: u64, sigsetsize: u64)
         write_u64(oldact, handler);
         write_u64(user_ptr::at(oldact, 8), flags);
         write_u64(user_ptr::at(oldact, 16), restorer);
-        // The kernel stores `sa_mask` in its internal bit order.
-        write_u64(
-            user_ptr::at(oldact, 24),
-            signal::kernel_to_linux_sigset(mask),
-        );
+        write_u64(user_ptr::at(oldact, 24), mask);
     }
     if act != 0 {
         let handler = read_u64(act);
         let flags = read_u64(user_ptr::at(act, 8));
         let restorer = read_u64(user_ptr::at(act, 16));
-        // User space passes a Linux `sigset_t` (bit `sig - 1`).
-        let mask = signal::linux_sigset_to_kernel(read_u64(user_ptr::at(act, 24)));
+        let mask = read_u64(user_ptr::at(act, 24));
         let disposition = match handler {
             signal::SIG_DFL => Disposition::Default,
             signal::SIG_IGN => Disposition::Ignore,
@@ -75,7 +70,7 @@ pub(super) fn sys_rt_sigaction(sig: u64, act: u64, oldact: u64, sigsetsize: u64)
                 restorer,
                 // `SIGKILL`/`SIGSTOP` are never blockable, so they can never
                 // be part of a handler mask either.
-                mask: mask & !(1 << signal::SIGKILL | 1 << signal::SIGSTOP),
+                mask: mask & !signal::UNCATCHABLE,
             },
         };
         if let Err(error) = signal::set_action(me, sig, disposition) {
@@ -92,12 +87,10 @@ pub(super) fn sys_rt_sigprocmask(how: u64, set: u64, oldset: u64, sigsetsize: u6
         return err(EINVAL);
     }
     let me = task::current();
-    // The kernel keeps its blocked set in internal bit order; user space
-    // passes and reads Linux `sigset_t` (bit `sig - 1`).
     let current = signal::blocked(me);
     if set == 0 {
         if oldset != 0 {
-            write_u64(oldset, signal::kernel_to_linux_sigset(current));
+            write_u64(oldset, current);
         }
         return 0;
     }
@@ -105,9 +98,9 @@ pub(super) fn sys_rt_sigprocmask(how: u64, set: u64, oldset: u64, sigsetsize: u6
         return err(EINVAL);
     }
     if oldset != 0 {
-        write_u64(oldset, signal::kernel_to_linux_sigset(current));
+        write_u64(oldset, current);
     }
-    let requested = signal::linux_sigset_to_kernel(read_u64(set));
+    let requested = read_u64(set);
     let next = match how {
         signal::SIG_BLOCK => current | requested,
         signal::SIG_UNBLOCK => current & !requested,
@@ -124,7 +117,7 @@ pub(super) fn sys_rt_sigpending(set: u64, sigsetsize: u64) -> u64 {
     if sigsetsize != 8 {
         return err(EINVAL);
     }
-    let pending = signal::kernel_to_linux_sigset(signal::pending_blocked(task::current()));
+    let pending = signal::pending_blocked(task::current());
     if crate::user_ptr::try_write::<u64>(set, pending).is_err() {
         return err(EFAULT);
     }
@@ -145,8 +138,7 @@ pub(super) fn sys_rt_sigsuspend(set: u64, sigsetsize: u64) -> u64 {
     let Ok(mask) = crate::user_ptr::try_read::<u64>(set) else {
         return err(EFAULT);
     };
-    let temp = signal::linux_sigset_to_kernel(mask);
-    signal::suspend_begin(me, temp);
+    signal::suspend_begin(me, mask);
     // The syscall runs with interrupts off, so a signal cannot slip in between
     // this check and the park: a pending one is seen here, a later one wakes
     // the park with `Interrupted`.
@@ -220,12 +212,23 @@ pub(super) fn sys_sigaltstack(ss: u64, old_ss: u64) -> u64 {
     0
 }
 
+/// The signal number of a `kill`-family argument, a C `int`: 0 (a probe) or a
+/// real signal. Narrowing it unchecked would turn 256 + 9 into `SIGKILL`.
+fn signal_number(sig: u64) -> Option<u8> {
+    u8::try_from(sig as u32)
+        .ok()
+        .filter(|&sig| usize::from(sig) < signal::NSIG)
+}
+
 /// `kill(pid, sig)`: pid > 0 targets one process, 0 the caller's process
 /// group, -1 everyone but init, and pid < -1 the group `-pid`.
 pub(super) fn sys_kill(pid: u64, sig: u64) -> u64 {
+    let Some(sig) = signal_number(sig) else {
+        return err(EINVAL);
+    };
     let me = task::current();
     let info = signal::SigInfo::user(me, signal::SI_USER);
-    match signal::kill(me, pid as i64, sig as u8, info) {
+    match signal::kill(me, pid as i64, sig, info) {
         Ok(()) => 0,
         Err(error) => signal_err(error),
     }
@@ -233,9 +236,12 @@ pub(super) fn sys_kill(pid: u64, sig: u64) -> u64 {
 
 /// `tkill(tid, sig)`: send to one thread; it alone takes the signal.
 pub(super) fn sys_tkill(tid: u64, sig: u64) -> u64 {
+    let Some(sig) = signal_number(sig) else {
+        return err(EINVAL);
+    };
     let me = task::current();
     let info = signal::SigInfo::user(me, signal::SI_TKILL);
-    match signal::send_tid(me, tid as usize, sig as u8, info) {
+    match signal::send_tid(me, tid as usize, sig, info) {
         Ok(()) => {
             // Signal 0 only probes the thread; it sends nothing.
             if sig != 0 {

@@ -129,7 +129,7 @@ pub fn user_fault_kills_only_the_faulter() -> Result<(), String> {
         task::harness::state(bystander)
     );
     check!(
-        signal::pending(parent) & (1 << signal::SIGCHLD) != 0,
+        signal::pending(parent) & signal::bit(signal::SIGCHLD) != 0,
         "the parent never saw SIGCHLD"
     );
     let (slot, status) = task::reap_child().ok_or("the parent could not reap the victim")?;
@@ -236,7 +236,7 @@ pub fn exception_enters_handler() -> Result<(), String> {
             frame[rip + 1]
         );
         check!(
-            signal::blocked(task::current()) & (1 << sig) != 0,
+            signal::blocked(task::current()) & signal::bit(sig) != 0,
             "{sig} is not blocked while its handler runs"
         );
     }

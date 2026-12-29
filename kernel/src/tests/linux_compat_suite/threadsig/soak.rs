@@ -43,13 +43,12 @@ pub fn threadsig_soak() -> Result<(), String> {
                     None
                 };
                 if mode == 2 {
-                    signal::set_blocked(target, kbit(USR1));
+                    signal::set_blocked(target, bit(USR1));
                 }
                 let sent = tgkill(&g, task::KERNEL_TASK, target, USR1);
                 check!(sent == 0, "round {round}: tgkill returned {sent:#x}");
                 check!(
-                    signal::pending_thread(target) == kbit(USR1)
-                        && g.thread_pending() == kbit(USR1),
+                    signal::pending_thread(target) == bit(USR1) && g.thread_pending() == bit(USR1),
                     "round {round}: queued on {:#x}",
                     g.thread_pending()
                 );
@@ -83,7 +82,7 @@ pub fn threadsig_soak() -> Result<(), String> {
             }
             // Process-directed; in mode 3 the leader blocks it.
             _ => {
-                let leader_mask = if mode == 3 { kbit(USR1) } else { 0 };
+                let leader_mask = if mode == 3 { bit(USR1) } else { 0 };
                 signal::set_blocked(g.leader, leader_mask);
                 let pid = g.leader as u64;
                 let sent = as_thread(task::KERNEL_TASK, KILL, &[pid, USR1 as u64]);
