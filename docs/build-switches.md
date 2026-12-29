@@ -158,6 +158,7 @@ or an option must be in the suite file's `test_only` list
 | `LAZYOS_TRACE_MASK` | Channel mask written to `lazyos.cfg` as `trace.mask=` (`init,pkgd,-shell`); a misspelt channel fails the build. | - |
 | `LAZYOS_USB_AUDIO` | Set by `run_demo.py` for `--usb-audio` (USB audio card on the QEMU command line). | `--usb-audio` |
 | `LAZYOS_DYNLINK` | `1`: embed the dynamic-linking check built by `tools/abi/dynlink.py`. | - |
+| `LAZYOS_LTP` | `1`: embed the Linux Test Project staged by `tools/ltp/build.py`; needs a larger `LAZYOS_OS_SIZE` (`tools/ltp/run.py` sets both). | - |
 | `LAZYOS_LABEL_TRACE` | One `LABEL:DENY` serial line per refused label-policy call. | - |
 | `LAZYOS_FORCE_PANIC` | Panic after boot to prove the on-screen panic report. | - |
 | `LAZYOS_TIMER` | `lapic` forces the local APIC timer where the PIT ticks. | `--timer` |

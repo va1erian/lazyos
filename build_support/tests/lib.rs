@@ -25,6 +25,8 @@ mod intelgfx_embed;
 mod lazysky_embed;
 #[path = "../linuxapps_embed.rs"]
 mod linuxapps_embed;
+#[path = "../ltp_embed.rs"]
+mod ltp_embed;
 #[path = "../netboot.rs"]
 mod netboot;
 #[path = "../os_disk.rs"]
@@ -92,6 +94,8 @@ mod lazysky_tests;
 mod lazyvm_tests;
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod ltp_tests;
 #[cfg(test)]
 mod netboot_tests;
 #[cfg(test)]

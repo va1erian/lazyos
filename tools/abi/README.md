@@ -5,6 +5,9 @@ Tooling that measures how far LazyOS is from running prebuilt
 [`docs/linux-abi-plan.md`](../../docs/linux-abi-plan.md); the latest matrix and syscall coverage are on the
 docs site under *Hardware & ABI compatibility*.
 
+For per-call depth (error codes, corner cases) see the Linux Test Project
+harness, `tools/ltp/README.md`.
+
 ## Pieces
 
 | File | Purpose |

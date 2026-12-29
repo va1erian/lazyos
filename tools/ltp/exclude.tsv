@@ -1,0 +1,5 @@
+# LTP sources that do not build against musl: path<TAB>reason. Their tests are
+# recorded as NOTBUILT.
+testcases/kernel/syscalls/fmtmsg/fmtmsg01.c	addseverity() is a glibc extension
+testcases/kernel/syscalls/timer_create/timer_create01.c	uses glibc's private sigevent member _sigev_un
+testcases/kernel/syscalls/timer_create/timer_create03.c	uses glibc's private sigevent member _sigev_un

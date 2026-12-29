@@ -196,6 +196,11 @@ path = "src/diskbench.rs"
 name = "sandboxprobe"
 path = "src/sandboxprobe.rs"
 
+# Runs the Linux Test Project's tests, one process each (tools/ltp/run.py).
+[[bin]]
+name = "ltprun"
+path = "src/ltprun.rs"
+
 [dependencies]
 # Well-known paths (`lazyvm`'s command list).
 fhs = { path = "../../../libs/fhs" }

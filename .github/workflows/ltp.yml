@@ -1,0 +1,80 @@
+name: ltp
+
+# The Linux Test Project on LazyOS (tools/ltp/README.md): on a pull request that
+# touches the kernel, the tests expected to pass must still pass; weekly and on
+# demand, every test runs, so a new crash or hang shows too.
+
+on:
+  pull_request:
+    paths:
+      - "kernel/**"
+      - "libs/ext2fs/**"
+      - "libs/lazyos-sys/**"
+      - "tools/ltp/**"
+      - "tools/abi/fixtures/src/ltprun.rs"
+      - "build_support/ltp_embed.rs"
+      - ".github/workflows/ltp.yml"
+  schedule:
+    - cron: "23 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ltp-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LAZYOS_RESET_OS: "1"
+
+jobs:
+  ltp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/qemu
+        with:
+          packages: qemu-system-x86 musl-tools bison flex
+
+      - uses: ./.github/actions/rust-cache
+        with:
+          key: ltp
+          workspaces: |
+            . -> target
+            tools/abi/fixtures -> target
+
+      # LTP's shell tests run on the image's BusyBox.
+      - uses: ./.github/actions/busybox
+
+      - name: Host-side tests
+        run: python tools/ltp/test_ltp.py
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/ltp/root
+            target/ltp/stage.stamp
+          key: ltp-root-${{ hashFiles('tools/ltp/build.py', 'tools/ltp/build-ltp.sh', 'tools/ltp/exclude.tsv', 'tools/lazyos_target.py') }}
+
+      - name: Build LTP
+        run: python tools/ltp/build.py --jobs 4
+
+      - name: Run the tests
+        run: python tools/ltp/run.py --jobs 3 ${{ github.event_name == 'pull_request' && '--smoke' || '' }}
+
+      - name: Summary
+        if: always()
+        run: cat target/ltp/report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ltp
+          path: |
+            target/ltp/results.tsv
+            target/ltp/report.md
+            target/ltp/logs/**/*.log
+          if-no-files-found: warn

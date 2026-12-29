@@ -57,6 +57,17 @@ libraries with zig and reads musl's `ld-musl-x86_64.so.1` out of the
 `alpine:3.20` Docker image (`--interpreter FILE` or `LAZYOS_LD_MUSL` name
 another); `LAZYOS_DYNLINK=1` embeds them (`tools/abi/run.py` does).
 
+## Linux Test Project (`LAZYOS_LTP=1`)
+
+`python tools/ltp/run.py` runs LTP's `syscalls` tests and the Open POSIX Test
+Suite (about 3,000 programs) in headless guests and compares each with
+`tools/ltp/expected.tsv`; it fails when a test that passed no longer does, or
+when a new one takes the guest down. After changing a Linux system call, run its
+tests (`--only 'syscalls/pipe*'`), and record what now passes with `--update` in
+the same change. `--smoke` runs only what is expected to pass, which is what
+`.github/workflows/ltp.yml` does on a kernel pull request. See
+[`tools/ltp/README.md`](../../tools/ltp/README.md).
+
 ## Kernel test harness
 
 The in-kernel unit/soak suite (issue #62) runs instead of the normal boot when
