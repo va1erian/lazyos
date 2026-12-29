@@ -167,7 +167,8 @@ pub(super) fn layout(qsize: u16) -> Option<(usize, usize)> {
 }
 
 /// Zero `slot`'s queue memory and ask for no interrupts; returns its
-/// physical address.
+/// physical address, or `None` (the device is not driven) if it is not one
+/// physical run.
 ///
 /// # Safety
 /// The device must be reset (it touches no guest memory) and nothing else may
@@ -182,7 +183,7 @@ pub(super) unsafe fn clear_queue(slot: &Slot, avail_off: usize) -> Option<u64> {
         // shared INTx line is not raised for every completion.
         (base.add(avail_off) as *mut u16).write_volatile(AVAIL_NO_INTERRUPT);
     }
-    crate::block::virt_to_phys(base as u64).map(|phys| phys.as_u64())
+    crate::block::phys_run(base as u64, QUEUE_BYTES).map(|phys| phys.as_u64())
 }
 
 /// Reset the legacy device, pick queue 0, point it at the slot's zeroed

@@ -373,3 +373,24 @@ pub(crate) fn install_ahci(function: crate::dev::pci::Function, bar: u64, len: u
 pub(crate) fn virt_to_phys(virt: u64) -> Option<PhysAddr> {
     crate::arch::aspace::kernel_phys(virt)
 }
+
+/// The physical address of `[virt, virt + len)` when it is one contiguous
+/// run, for a device that is given only a base; `None` where a page is
+/// unmapped or out of line. Adjacent kernel pages need not be adjacent
+/// frames, not even in a `static`: the bootloader hands `.bss` a frame at a
+/// time, and in each new 2 MiB of virtual space the page table's frame comes
+/// after the first page's. A device that ran past that gap would write into a
+/// live page table. No alignment avoids it, so check.
+pub(crate) fn phys_run(virt: u64, len: usize) -> Option<PhysAddr> {
+    const PAGE: u64 = crate::mem::PAGE_SIZE;
+    let base = virt_to_phys(virt)?;
+    let last = virt.checked_add((len as u64).checked_sub(1)?)?;
+    let mut page = crate::mem::layout::page_down(virt);
+    while let Some(next) = page.checked_add(PAGE).filter(|next| *next <= last) {
+        if virt_to_phys(next)?.as_u64() != base.as_u64() + (next - virt) {
+            return None;
+        }
+        page = next;
+    }
+    Some(base)
+}

@@ -81,6 +81,11 @@ trait, a fixed registry with a selected boot device, and four drivers.
   The driver is split into `virtio.rs` (transfers and the device),
   `virtio/plan.rs`, `virtio/ring.rs`, `virtio/io.rs` (ports, attach, reset)
   and `virtio/queue.rs` (ring memory and descriptors).
+  A device that is given only a base address needs one physical run, and a
+  `static` is not always one: in `.bss` the bootloader takes a page-table
+  frame after the first page of every 2 MiB of virtual space. The queues are
+  in `.data`, which is mapped straight from the image file, and
+  `block::phys_run` refuses a base whose pages are not adjacent frames.
 - Waiting (`block/iowait.rs`): syscalls run with interrupts off, and the
   driver does not busy-wait inside them (a spin stops the machine for the whole
   request). A caller passing `Wait::MaySleep` parks

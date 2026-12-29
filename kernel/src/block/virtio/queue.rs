@@ -9,9 +9,11 @@ const MAX_USED_OFF: usize = 8192;
 const MAX_USED_BYTES: usize = 6 + MAX_QUEUE * 8;
 pub(super) const QUEUE_BYTES: usize = MAX_USED_OFF + MAX_USED_BYTES;
 
-/// The split virtqueue and rings. `static` memory is one contiguous region of
-/// the loaded kernel image, which is what the legacy queue-address register
-/// (a physical page frame number) requires.
+/// The split virtqueue and rings. The legacy queue-address register (a
+/// physical page frame number) requires one contiguous run. The slots hold
+/// non-zero fields, so they are in `.data`, which the loader maps straight
+/// from the image file; `.bss` has gaps (`block::phys_run`), so
+/// `io::clear_queue` checks instead of trusting the section.
 #[repr(C, align(4096))] // arch-ok: the legacy queue's alignment (virtio 1.0, 2.4.2), a device unit
 pub(super) struct Queue(pub(super) UnsafeCell<[u8; QUEUE_BYTES]>);
 
