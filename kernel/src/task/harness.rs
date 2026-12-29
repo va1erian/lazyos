@@ -33,8 +33,8 @@ pub fn take_critical_stats() -> (u64, u64) {
 /// a preempted holder that a syscall could then spin on forever (issue #382).
 static TICKS_IN_KERNEL: AtomicU64 = AtomicU64::new(0);
 static PREEMPTED_HOLDERS: AtomicU64 = AtomicU64::new(0);
-/// Ticks that interrupted a holder of the task table itself: the scheduler
-/// would spin on it next, forever (`diag::tick_finds_table_held`).
+/// Timer interrupts that stopped a holder of the task table itself: their
+/// handler would spin on it, forever (`diag::interrupt_finds_table_held`).
 static TABLE_HOLDERS: AtomicU64 = AtomicU64::new(0);
 
 /// Called by the scheduler on every timer tick (test builds only).
@@ -49,14 +49,14 @@ pub fn note_tick_locks() {
     }
 }
 
-/// A tick found the task table held by the context it interrupted.
-pub fn note_table_held_tick() {
+/// A timer interrupt found the task table held by the context it stopped.
+pub fn note_table_held_interrupt() {
     TABLE_HOLDERS.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Ticks since the last call that found the task table held by the context
-/// they interrupted; resets the count.
-pub fn take_table_holder_ticks() -> u64 {
+/// Timer interrupts since the last call that found the task table held by the
+/// context they stopped; resets the count.
+pub fn take_table_holder_interrupts() -> u64 {
     TABLE_HOLDERS.swap(0, Ordering::Relaxed)
 }
 
@@ -460,6 +460,7 @@ pub fn resume_delivery(slot: usize) -> bool {
 
 mod adopt;
 mod naphook;
+pub use super::table::audit::take_unmasked as take_unmasked_table_lock;
 pub use adopt::{adopt, recorded_leader};
 pub(crate) use naphook::run_nap_hook;
 pub use naphook::{nap_hook_owner, set_nap_hook};

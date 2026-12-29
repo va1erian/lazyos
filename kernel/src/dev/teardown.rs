@@ -186,6 +186,12 @@ pub fn release_exited() {
     if !RELEASE.any() {
         return;
     }
+    // As in `silence_exited`: the mux calls this with interrupts on, and it
+    // takes the task table, which the timer's interrupts take too.
+    crate::arch::irq::without(release_exited_locked);
+}
+
+fn release_exited_locked() {
     for slot in RELEASE.take().iter() {
         // An empty slot was already reaped, and its teardown released all.
         let Some(table) = crate::task::aspace_of(slot) else {

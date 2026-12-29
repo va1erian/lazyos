@@ -55,9 +55,21 @@ pub(in crate::tests) fn finish_thread() -> ! {
     }
 }
 
-/// Spawn `threads`, then run `watch` from the kernel task (interrupts on,
-/// only the tick unmasked) until it answers true and all threads finished,
-/// or `limit_ns`; then end and reap them.
+/// Park the kernel task for 200 us, with only the tick unmasked: the threads
+/// run meanwhile. Interrupts are off again on return (`idle_ns` leaves them
+/// on, as the mux wants): what the caller does between two naps may wake a
+/// thread (`Stall::release`), which takes the queue's lock and the task
+/// table, and a timer interrupt that stopped it there would spin on the
+/// table forever (the #382 rule).
+fn let_threads_run() {
+    task::idle_ns(monotonic_ns() + 200_000);
+    crate::arch::irq::disable();
+}
+
+/// Spawn `threads`, then run `watch` from the kernel task (interrupts off,
+/// as a syscall's work) until it answers true and all threads finished, or
+/// `limit_ns`; then end and reap them. Fails if anything meanwhile locked
+/// the task table with interrupts on, whether or not that hung.
 pub(in crate::tests) fn run(
     threads: &[extern "C" fn() -> !],
     limit_ns: u64,
@@ -70,6 +82,7 @@ pub(in crate::tests) fn run(
     task::set_blocked(false);
     DONE.store(0, Ordering::Relaxed);
     NEXT.store(0, Ordering::Relaxed);
+    let _ = task::harness::take_unmasked_table_lock();
     *FAILED.lock() = None;
     let mut slots = Vec::new();
     for &entry in threads {
@@ -94,12 +107,11 @@ pub(in crate::tests) fn run(
             timed_out = true;
             break;
         }
-        task::idle_ns(monotonic_ns() + 200_000);
+        let_threads_run();
     }
     if timed_out {
         drain(threads.len());
     }
-    crate::arch::irq::disable();
     task::set_priority(task::KERNEL_TASK, PriorityClass::Interactive);
     task::relax::set_test_park(false);
     for (line, masked) in saved.into_iter().enumerate() {
@@ -124,6 +136,9 @@ pub(in crate::tests) fn run(
     if let Some(failure) = FAILED.lock().take() {
         return Err(failure);
     }
+    if let Some(at) = task::harness::take_unmasked_table_lock() {
+        return Err(format!("{at} locked the task table with interrupts on"));
+    }
     Ok(())
 }
 
@@ -137,7 +152,7 @@ fn drain(threads: usize) {
     CHURN.store(0, Ordering::Release);
     let until = monotonic_ns() + 2_000_000_000;
     while DONE.load(Ordering::Relaxed) < threads && monotonic_ns() < until {
-        task::idle_ns(monotonic_ns() + 200_000);
+        let_threads_run();
     }
 }
 

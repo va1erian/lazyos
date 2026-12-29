@@ -2,8 +2,7 @@
 //!
 //! The timer ISR (`arch::exec::timer_isr`) pushes the general-purpose registers,
 //! calls [`schedule`], and resumes whatever `schedule` returns. Each task has
-//! its own address space (PML4), kernel stack, and terminal (output buffer +
-//! input queue).
+//! its own address space (PML4), kernel stack, and terminal (output, input).
 //!
 //! # Priority classes and fair share (issue #58)
 //!
@@ -53,9 +52,8 @@ use crate::ipc::inet::InetSock;
 use crate::ipc::pipe::{self, End, Pipe, Side, SocketPair};
 use crate::ipc::unix::Listener;
 use crate::mem;
-// `process` in this module is the process tree (`task::process`); the ELF
-// loader and syscall shim live in `crate::process`, aliased here to keep the
-// two apart.
+// `process` here is the process tree (`task::process`); the ELF loader and
+// syscall shim live in `crate::process`, aliased to keep the two apart.
 use crate::mem::AddressSpace;
 use crate::process as user_process;
 
@@ -136,6 +134,7 @@ mod schedupdate;
 pub mod slotmask;
 mod spawn;
 mod stats;
+mod table;
 pub mod timerq;
 mod waiting;
 
@@ -355,7 +354,8 @@ pub struct Task {
     pub guard: guard::State,
 }
 
-static TASKS: Mutex<[Option<Task>; MAX_TASKS]> = Mutex::new([const { None }; MAX_TASKS]);
+type TableLock = Mutex<[Option<Task>; MAX_TASKS]>;
+static TASKS: table::TaskTable = table::TaskTable::new();
 /// Linux `brk`/`mmap` bump state, keyed by PML4 so threads share it.
 #[derive(Clone, Copy)]
 struct Bump {

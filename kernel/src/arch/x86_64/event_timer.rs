@@ -220,7 +220,7 @@ fn forward(target: u64) {
 /// the timer is re-armed for the next tick boundary first, on every path
 /// ([`tick_timer::deadline_fired`]).
 /// Its IDT entry is `event_timer_gate` (`arch::gsgate`).
-extern "C" fn handler(_stack: &InterruptStackFrameValue) {
+extern "C" fn handler(stack: &InterruptStackFrameValue) {
     // The timer is idle now; whatever expiry decides re-arms it.
     ARMED.store(u64::MAX, Ordering::Relaxed);
     lapic::eoi();
@@ -230,6 +230,13 @@ extern "C" fn handler(_stack: &InterruptStackFrameValue) {
         tick_timer::deadline_fired();
     }
     if super::irqchip::is_masked(0) || crate::latency::window::is_open() {
+        return;
+    }
+    // Expiry and the preemption point both take the task table. Interrupted
+    // code that holds it broke the #382 rule: say so, do not hang.
+    let from_user = super::fault::from_user(stack.code_segment.0 as u64);
+    let pc = stack.instruction_pointer.as_u64();
+    if crate::task::diag::interrupt_finds_table_held(from_user, pc) {
         return;
     }
     crate::task::expire_due();

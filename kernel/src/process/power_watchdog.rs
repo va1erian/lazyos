@@ -82,13 +82,16 @@ pub fn take_expired(now: u64) -> Option<u64> {
         .map(|_| op)
 }
 
-/// Called by the kernel task every frame: force the stop once the deadline
-/// passed.
+/// Called by the kernel task every frame, with interrupts on: force the stop
+/// once the deadline passed.
 pub fn service() {
     let Some(op) = take_expired(task::ticks()) else {
         return;
     };
-    crate::serial_println!("power: watchdog expired; forcing {}", name(op));
+    // The port's lock, like the table's, is never held with interrupts on.
+    crate::arch::irq::without(|| {
+        crate::serial_println!("power: watchdog expired; forcing {}", name(op));
+    });
     #[cfg(not(lazyos_tests))]
     force(op);
 }
@@ -98,11 +101,14 @@ pub fn service() {
 const SETTLE_TICKS: u64 = 10;
 
 /// Kill every user task, give the scheduler a moment to reap them, then sync
-/// and stop. Runs on the kernel task, which may sleep.
+/// and stop. Runs on the kernel task, which may sleep. The stop runs with
+/// interrupts off, as `power`'s does in its syscall: the sync takes the locks
+/// syscalls take, and the task table (`idle` returns with interrupts on).
 #[cfg(not(lazyos_tests))]
 fn force(op: u64) -> ! {
     kill_userspace();
     task::idle(task::ticks() + SETTLE_TICKS);
+    crate::arch::irq::disable();
     // The sync reaches the sticks through their surviving providers; a
     // provider that stopped answering is given up on by its request
     // deadlines (`block::provider`), so this ends either way.
@@ -112,8 +118,13 @@ fn force(op: u64) -> ! {
 /// `SIGKILL` every user task so nothing writes while the filesystems sync,
 /// except the processes serving a block provider disk, whose dirty volumes
 /// are written through them by that sync. `-ESRCH` (no user task left) is
-/// fine.
+/// fine. Interrupts are off throughout: the kill walks and wakes in the task
+/// table, which the timer's interrupts take too.
 pub fn kill_userspace() {
+    crate::arch::irq::without(kill_userspace_locked);
+}
+
+fn kill_userspace_locked() {
     use crate::task::signal::{self, SigInfo};
     let providers = crate::block::provider::owners();
     if !providers.is_empty() {
