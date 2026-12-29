@@ -77,6 +77,11 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(guest.missing_result(judge.Boot(), False).status, "CRASH")
 
 
+    def test_neighbours_go_to_different_boots(self):
+        self.assertEqual(guest.spread([1, 2, 3, 4, 5], 2), [[1, 4], [2, 5], [3]])
+        self.assertEqual(guest.spread([7], 100), [[7]])
+
+
 class CompareTest(unittest.TestCase):
     expected = {"s/a": Result("PASS"), "s/b": Result("FAIL", "old"), "s/c": Result("FLAKY", "why"),
                 "s/d": Result("PASS"), "s/e": Result("HANG")}
@@ -89,6 +94,10 @@ class CompareTest(unittest.TestCase):
     def test_the_kernel_going_down_is_always_new_damage(self):
         actual = {"s/b": Result("CRASH"), "s/new": Result("HANG")}
         self.assertEqual(judge.regressions(self.expected, actual), ["s/b", "s/new"])
+
+    def test_a_test_that_is_no_longer_built_is_noticed(self):
+        expected = self.expected | {"s/f": Result("NOTBUILT")}
+        self.assertEqual(judge.absent(expected, ["s/a", "s/b", "s/c", "s/e"]), ["s/d"])
 
     def test_improvements(self):
         actual = {name: Result("PASS") for name in self.expected}

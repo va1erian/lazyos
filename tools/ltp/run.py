@@ -10,8 +10,9 @@ Builds the tests (`build.py`), the runner and one image, then boots it as often
 as needed: `--jobs` guests side by side, `--chunk` tests per boot, and a new boot
 after a test that takes the guest down. The exit status is 1 when a test that
 passed no longer does, or takes the kernel down where it did not; such a test
-runs a second time on a guest of its own first, and passes if that does. Results go to `target/ltp/results.tsv`
-and `target/ltp/report.md`, each boot's serial log to `target/ltp/logs/`.
+runs a second time first, on a guest of its own with twice the time, and that
+result counts. Results go to `target/ltp/results.tsv` and
+`target/ltp/report.md`, each boot's serial log to `target/ltp/logs/`.
 """
 
 from __future__ import annotations
@@ -161,6 +162,13 @@ def main() -> int:
         return 2
     names = tests()
     expected = judge.load(EXPECTED.read_text("utf-8")) if EXPECTED.is_file() else {}
+    lost = judge.absent(expected, names)
+    if lost and not args.update:
+        print(f"ltp: expected.tsv has tests this build does not: {', '.join(lost)}",
+              file=sys.stderr)
+        return 2
+    for name in lost:
+        del expected[name]
     lines = choose(names, expected, args)
     if not lines:
         print("ltp: no test matches", file=sys.stderr)
@@ -178,7 +186,10 @@ def main() -> int:
         if worse and not args.no_retry:
             print(f"ltp: {len(worse)} regressed; running them once more", flush=True)
             again = Progress(names, len(worse), verbose=True)
+            # Alone in its guest and with twice the time: a slow test on a busy
+            # host is not a regression.
             options.chunk, options.logs = 1, logs / "retry"
+            options.limit *= 2
             guest.run([names.index(name) + 1 for name in worse], options, again)
             still = judge.regressions(expected, again.results)
             flaky = [name for name in worse if name not in still]

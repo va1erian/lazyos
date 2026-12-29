@@ -87,9 +87,12 @@ def build_docker(tarball: Path, jobs: int) -> bool:
     OUT.mkdir(parents=True, exist_ok=True)
     command = ["docker", "run", "--rm", "--platform", "linux/amd64", "-e", "LTP_CONTAINER=1"]
     # A proxied host (CI, a cloud session) needs its proxy inside too.
-    for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
-        if name in os.environ:
-            command += ["-e", name, "--network", "host"]
+    proxies = [name for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")
+               if name in os.environ]
+    if proxies:
+        command += ["--network", "host"]
+    for name in proxies:
+        command += ["-e", name]
     # Built inside the container's own disk (/work), not on the bind mount: thousands
     # of small files on a Windows or macOS mount are many times slower.
     inner = ('tr -d "\\r" </cfg/build-ltp.sh >/tmp/build.sh && '

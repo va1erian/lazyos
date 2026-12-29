@@ -137,14 +137,21 @@ class Worker:
             time.sleep(LOOK)
 
 
+def spread(lines: list[int], size: int) -> list[list[int]]:
+    """`lines` dealt into chunks of at most `size`. Neighbours go to different
+    chunks: a family that runs into the time limit together shares the wait."""
+    count = -(-len(lines) // size)
+    return [lines[first::count] for first in range(count)]
+
+
 def run(lines: list[int], options: Options, report: Report) -> None:
     """Run the tests on `options.jobs` guests; `report` gets each result, from
     any thread. Raises `GuestError` when a guest cannot run tests at all."""
     options.logs.mkdir(parents=True, exist_ok=True)
     chunks: queue.SimpleQueue[list[int]] = queue.SimpleQueue()
     count = 0
-    for start in range(0, len(lines), options.chunk):
-        chunks.put(lines[start:start + options.chunk])
+    for chunk in spread(lines, options.chunk):
+        chunks.put(chunk)
         count += 1
 
     def work(index: int) -> None:

@@ -72,6 +72,7 @@ _NOISE = (
     # `--update` rewrite notes that did not change.
     (re.compile(r"0x[0-9a-fA-F]{5,}"), "0x.."),
     (re.compile(r"LTP_(\w{3})\w{6}\b"), r"LTP_\1.."),
+    (re.compile(r"\[\d\d:\d\d:\d\d\]"), ""),
     (re.compile(r"\bpid[ =:(]*\d+"), "pid .."),
     (re.compile(r"\s+"), " "),
     # Some programs name their source with the build's whole path.
@@ -156,6 +157,13 @@ def regressions(expected: dict[str, Result], actual: dict[str, Result]) -> list[
         if was == PASS or result.status in KERNEL_FAILURES:
             out.append(name)
     return out
+
+
+def absent(expected: dict[str, Result], names: list[str]) -> list[str]:
+    """The tests that have a result on record but were not built this time."""
+    built = set(names)
+    return [name for name, result in sorted(expected.items())
+            if result.status != NOTBUILT and name not in built]
 
 
 def improvements(expected: dict[str, Result], actual: dict[str, Result]) -> list[str]:

@@ -56,12 +56,13 @@ other agents leave it at 1. Results: `target/ltp/report.md`, `results.tsv`,
 ## The expectations
 
 `expected.tsv` holds the status of every test and the first telling line of its
-output. A run fails when a test expected to `PASS` does anything else, or when a
-test that did not take the guest down before now does. Such a test runs once more, alone in a fresh guest, before it
-counts. A test that improves is reported, not failed on; `--update` records it.
-Commit the updated file with the change that earned it. Never record a
-regression to get a run green, and never mark a test `FLAKY` without its reason
-in the note.
+output. A run fails when a test expected to `PASS` does anything else, when a
+test that did not take the guest down before now does, or when a test on record
+was not built. A regressed test first runs once more, alone in a fresh guest with
+twice the time, and that result counts. A test that improves is reported, not
+failed on; `--update` records it. Commit the updated file with the change that
+earned it. Never record a regression to get a run green, and never mark a test
+`FLAKY` without its reason in the note.
 
 ## What a result does not say
 

@@ -22,7 +22,7 @@ if ! command -v musl-gcc >/dev/null || ! command -v make >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends \
-        musl-tools linux-libc-dev make xz-utils bison flex m4 >/dev/null
+        gcc musl-tools linux-libc-dev make xz-utils bison flex m4 pkg-config >/dev/null
 fi
 
 rm -rf "$work" "$stage"
@@ -34,10 +34,15 @@ tr -d '\r' <"$exclude" | while IFS=$'\t' read -r path _; do
     rm "$work/$path"
 done
 
-# musl has no kernel headers of its own; -idirafter lets the host's serve
-# <linux/*.h> without shadowing any of musl's. No pkg-config and no libcrypto:
-# what the host happens to have installed must not change which tests exist.
-headers="-idirafter /usr/include -idirafter /usr/include/$(uname -m)-linux-gnu"
+# musl has no kernel headers of its own. Only the kernel's directories are
+# offered, after musl's: with all of /usr/include in reach, the libraries a host
+# happens to have installed would decide which tests exist.
+headers=$work/.kernel-headers
+mkdir "$headers"
+for dir in linux asm-generic mtd rdma misc scsi sound video drm; do
+    [ ! -d "/usr/include/$dir" ] || ln -s "/usr/include/$dir" "$headers/$dir"
+done
+ln -s "/usr/include/$(uname -m)-linux-gnu/asm" "$headers/asm"
 cd "$work"
 # LTP asks uname which kernel's features to test. LazyOS answers with its own
 # version (0.1.0), older than anything LTP runs on, so the library is told the
@@ -47,7 +52,7 @@ sed -i "s/^\tuname(&uval);/\tuname(\&uval); strcpy(uval.release, \"$kernel\");/"
 grep -q "\"$kernel\"" lib/tst_kvercmp.c || { echo "ltp: tst_kvercmp.c changed" >&2; exit 1; }
 PKG_CONFIG_LIBDIR=/nonexistent ./configure CC=musl-gcc --prefix=/ \
     --with-open-posix-testsuite --without-modules --without-tirpc \
-    CFLAGS="-O2 -g0 -w $* $headers" LDFLAGS=-static \
+    CFLAGS="-O2 -g0 -w $* -idirafter $headers" LDFLAGS=-static \
     ac_cv_lib_crypto_SHA1_Init=no >configure.log 2>&1 ||
     { tail -20 configure.log >&2; exit 1; }
 
