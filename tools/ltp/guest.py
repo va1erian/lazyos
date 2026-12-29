@@ -70,8 +70,12 @@ class Worker:
         self.index = index
         self.boots = 0
         self.image = options.logs / f"guest{index}.img"
-        shutil.copyfile(options.image, self.image)
-        self.offset = runcfg.find(self.image)
+        self.offset = runcfg.find(options.image)
+        try:
+            shutil.copyfile(options.image, self.image)
+        except OSError as error:
+            self.close()
+            raise GuestError(f"no copy of the image: {error}") from error
         self.qemu = qemu_qmp.find_qemu(None)
         self.accel = qemu_qmp.accel_args(options.accel, self.qemu)
 
@@ -84,6 +88,8 @@ class Worker:
         failed_boots = 0
         while left and not self.stop.is_set():
             boot, waited_out = self.boot(left)
+            if self.stop.is_set():
+                return
             if not boot.ready:
                 failed_boots += 1
                 if failed_boots == BOOT_TRIES:
@@ -137,7 +143,7 @@ class Worker:
                     if line not in reported:
                         reported.add(line)
                         self.report(line, result)
-            if boot.done or boot.stuck or boot.panic or boot.error or ended:
+            if boot.done or boot.stuck or boot.panic or boot.error or ended or self.stop.is_set():
                 return boot, False
             patience = self.options.limit + GRACE_SECONDS if boot.ready else BOOT_SECONDS
             if time.monotonic() - changed > patience:
@@ -155,7 +161,7 @@ def spread(lines: list[int], size: int) -> list[list[int]]:
 def run(lines: list[int], options: Options, report: Report) -> None:
     """Run the tests on `options.jobs` guests; `report` gets each result, from
     any thread. Raises `GuestError` when a guest cannot run tests at all, which
-    also ends the others after the boot they are in."""
+    also ends the others, as an interrupt does."""
     options.logs.mkdir(parents=True, exist_ok=True)
     chunks: queue.SimpleQueue[list[int]] = queue.SimpleQueue()
     count = 0
@@ -168,19 +174,19 @@ def run(lines: list[int], options: Options, report: Report) -> None:
     def work(index: int) -> None:
         worker = Worker(index, options, report, stop)
         try:
-            while True:
-                try:
-                    chunk = chunks.get_nowait()
-                except queue.Empty:
-                    return
-                worker.run(chunk)
-        except BaseException:
-            stop.set()
-            raise
+            while not stop.is_set():
+                worker.run(chunks.get_nowait())
+        except queue.Empty:
+            pass
         finally:
             worker.close()
 
     jobs = max(1, min(options.jobs, count))
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        for future in [pool.submit(work, index) for index in range(jobs)]:
-            future.result()
+        try:
+            for future in concurrent.futures.as_completed(
+                    [pool.submit(work, index) for index in range(jobs)]):
+                future.result()
+        except BaseException:
+            stop.set()
+            raise

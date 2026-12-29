@@ -43,6 +43,9 @@ LIST = OUT / "lazyos-ltp.list"
 RUNNER = ROOT / "target" / "abi" / "fixtures" / "ltprun.elf"
 BUSYBOX = ("tools/abi/busybox", "target/abi/busybox/busybox")
 
+#: The line numbers of a chunk must fit the image's one-block configuration.
+MAX_CHUNK = 500
+
 HEADER = """\
 # What every LTP test does on LazyOS: test<TAB>status[<TAB>what it said].
 # Written by `python tools/ltp/run.py --update`; statuses and rules: README.md.
@@ -185,7 +188,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--update", action="store_true",
                         help="write the results into expected.tsv")
     parser.add_argument("--jobs", type=int, default=1, help="guests side by side (default 1)")
-    parser.add_argument("--chunk", type=int, default=100, help="tests per boot (default 100)")
+    parser.add_argument("--chunk", type=int, default=100, choices=range(1, MAX_CHUNK + 1),
+                        metavar="N", help=f"tests per boot (default 100, at most {MAX_CHUNK})")
     parser.add_argument("--limit", type=int, default=30, help="seconds per test (default 30)")
     parser.add_argument("--memory", default="1G", help="RAM per guest (default 1G)")
     parser.add_argument("--accel", default="auto", choices=["auto", "none", "tcg", "whpx", "kvm"])
@@ -206,8 +210,9 @@ def main() -> int:
         return 2
     names = tests()
     expected = judge.load(EXPECTED.read_text("utf-8")) if EXPECTED.is_file() else {}
-    lost = judge.absent(expected, names)
-    if lost and not args.update:
+    # A few tests say nothing about the rest, so only a whole update drops rows.
+    lost = [] if args.only else judge.absent(expected, names)
+    if lost and (args.smoke or not args.update):
         print(f"ltp: expected.tsv has tests this build does not: {', '.join(lost)}",
               file=sys.stderr)
         return 2

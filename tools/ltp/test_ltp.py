@@ -169,6 +169,49 @@ class WorkerTest(unittest.TestCase):
                 FakeWorker(logs).run([1])
 
 
+class RunTest(unittest.TestCase):
+    """`guest.run` with stand-ins for its workers."""
+
+    def run_workers(self, act):
+        done = []
+
+        class Stub:
+            def __init__(self, index, _options, _report, stop):
+                self.index, self.stop = index, stop
+
+            def run(self, lines):
+                act(self, lines)
+                done.append(lines)
+
+            def close(self):
+                pass
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(guest, "Worker", Stub):
+            options = guest.Options(Path("i"), Path(folder), jobs=2, chunk=1)
+            try:
+                guest.run(list(range(1, 101)), options, None)
+            except (guest.GuestError, KeyboardInterrupt) as error:
+                return done, error
+        return done, None
+
+    def test_every_chunk_runs(self):
+        done, error = self.run_workers(lambda worker, lines: None)
+        self.assertEqual((sorted(done), error), ([[n] for n in range(1, 101)], None))
+
+    def test_one_failure_ends_the_others(self):
+        for kind in (guest.GuestError, KeyboardInterrupt):
+            def act(worker, _lines, kind=kind):
+                if worker.index == 0:
+                    raise kind("no boot")
+                worker.stop.wait(10)
+            done, error = self.run_workers(act)
+            self.assertIsInstance(error, kind)
+            self.assertLess(len(done), 3)
+
+    def test_the_largest_chunk_fits_its_block(self):
+        lines = guest.spread(list(range(1, 9999)), run.MAX_CHUNK)
+        self.assertLessEqual(len(runcfg.block(lines[0], 999)), runcfg.BLOCK)
+
+
 class ExecuteTest(unittest.TestCase):
     """`run.execute` over a stand-in for the guests."""
 

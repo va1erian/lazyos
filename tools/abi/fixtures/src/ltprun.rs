@@ -130,19 +130,20 @@ fn wait_until(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
 }
 
 /// Kill and reap what the test left behind, until nothing is left or [`REAP`]
-/// passes. Killing cannot wait for a child to show up here: LazyOS hands an
+/// passes, and say whether nothing is. Killing cannot wait for a child to show up here: LazyOS hands an
 /// orphan to the kernel, not to this process.
-fn clear_strays() {
+fn clear_strays() -> bool {
     let started = Instant::now();
     while started.elapsed() < REAP {
         let killed = kill_everything();
         // SAFETY: a null status pointer is allowed; WNOHANG never blocks.
         while unsafe { waitpid(-1, std::ptr::null_mut(), WNOHANG) } > 0 {}
         if !killed {
-            return;
+            return true;
         }
         std::thread::sleep(Duration::from_millis(2));
     }
+    false
 }
 
 /// Give the next test an empty, world-writable directory (LTP tests drop to
@@ -232,8 +233,8 @@ fn run_one(number: usize, entry: &str, limit: Duration) -> bool {
     }
     let ms = started.elapsed().as_millis();
     // Also after a normal end: a child the test forgot would run into the next.
-    clear_strays();
-    let Some(status) = status else {
+    let clean = clear_strays();
+    let (Some(status), true) = (status, clean) else {
         say(&format!("LTP:STUCK:{number}:{id}"));
         return false;
     };

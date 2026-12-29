@@ -19,7 +19,7 @@ posix/aio_fsync/aio_fsync_14-1	PASS
 posix/aio_fsync/aio_fsync_2-1	PASS
 posix/aio_fsync/aio_fsync_3-1	PASS
 posix/aio_fsync/aio_fsync_4-1	PASS
-posix/aio_fsync/aio_fsync_5-1	PASS
+posix/aio_fsync/aio_fsync_5-1	FLAKY	passes only if it looks before the sync is done; UNTESTED otherwise
 posix/aio_fsync/aio_fsync_8-1	PASS
 posix/aio_fsync/aio_fsync_8-2	PASS
 posix/aio_fsync/aio_fsync_8-3	PASS
@@ -393,7 +393,7 @@ posix/pthread_atfork/pthread_atfork_1-2	PASS
 posix/pthread_atfork/pthread_atfork_2-1	PASS
 posix/pthread_atfork/pthread_atfork_2-2	PASS
 posix/pthread_atfork/pthread_atfork_3-2	PASS
-posix/pthread_atfork/pthread_atfork_3-3	PASS
+posix/pthread_atfork/pthread_atfork_3-3	FLAKY	passes in a second or hangs with its threads asleep, under a stream of signals; cause unknown
 posix/pthread_atfork/pthread_atfork_4-1	PASS
 posix/pthread_attr_destroy/pthread_attr_destroy_1-1	PASS
 posix/pthread_attr_destroy/pthread_attr_destroy_2-1	PASS
@@ -495,7 +495,7 @@ posix/pthread_cond_signal/pthread_cond_signal_1-2	TIMEOUT
 posix/pthread_cond_signal/pthread_cond_signal_2-1	PASS
 posix/pthread_cond_signal/pthread_cond_signal_2-2	PASS
 posix/pthread_cond_signal/pthread_cond_signal_4-1	PASS
-posix/pthread_cond_signal/pthread_cond_signal_4-2	FLAKY	a signal storm that sometimes outlasts the time limit without KVM
+posix/pthread_cond_signal/pthread_cond_signal_4-2	FLAKY	passes in a second or hangs with its threads asleep, under a stream of signals; cause unknown
 posix/pthread_cond_timedwait/pthread_cond_timedwait_1-1	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-1	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-2	PASS
@@ -618,7 +618,7 @@ posix/pthread_mutex_init/pthread_mutex_init_5-1	BROK	Test ../../../conformance/i
 posix/pthread_mutex_init/speculative/pthread_mutex_init_speculative_5-2	CONF	0.1.0
 posix/pthread_mutex_lock/pthread_mutex_lock_1-1	PASS
 posix/pthread_mutex_lock/pthread_mutex_lock_2-1	PASS
-posix/pthread_mutex_lock/pthread_mutex_lock_3-1	FLAKY	a signal storm that sometimes outlasts the time limit without KVM
+posix/pthread_mutex_lock/pthread_mutex_lock_3-1	FLAKY	passes in a second or hangs with its threads asleep, under a stream of signals; cause unknown
 posix/pthread_mutex_lock/pthread_mutex_lock_4-1	PASS
 posix/pthread_mutex_lock/pthread_mutex_lock_5-1	PASS
 posix/pthread_mutex_setprioceiling/pthread_mutex_setprioceiling_1-1	CONF	PRIORITY_SCHEDULING not supported
@@ -634,7 +634,7 @@ posix/pthread_mutex_trylock/pthread_mutex_trylock_2-1	PASS
 posix/pthread_mutex_trylock/pthread_mutex_trylock_3-1	PASS
 posix/pthread_mutex_trylock/pthread_mutex_trylock_4-1	PASS
 posix/pthread_mutex_trylock/pthread_mutex_trylock_4-2	PASS
-posix/pthread_mutex_trylock/pthread_mutex_trylock_4-3	PASS
+posix/pthread_mutex_trylock/pthread_mutex_trylock_4-3	FLAKY	passes in a second or hangs with its threads asleep, under a stream of signals; cause unknown
 posix/pthread_mutex_unlock/pthread_mutex_unlock_1-1	PASS
 posix/pthread_mutex_unlock/pthread_mutex_unlock_2-1	PASS
 posix/pthread_mutex_unlock/pthread_mutex_unlock_3-1	PASS
@@ -1718,7 +1718,7 @@ syscalls/clock_getres01	FAIL	clock_getres01.c:77: TFAIL: clock_getres(-1, ...) f
 syscalls/clock_gettime01	PASS
 syscalls/clock_gettime02	FAIL	clock_gettime02.c:137: TFAIL: clock_gettime(2): clock INVALID/UNKNOWN CLOCK passed unexpectedly
 syscalls/clock_gettime03	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
-syscalls/clock_gettime04	PASS
+syscalls/clock_gettime04	FLAKY	allows 50 ms between two readings; an emulated CPU can take longer
 syscalls/clock_nanosleep01	FAIL	clock_nanosleep01.c:212: TFAIL: returned -1, expected -1, expected errno: EOPNOTSUPP (95): EINVAL (22)
 syscalls/clock_nanosleep02	PASS
 syscalls/clock_nanosleep03	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
