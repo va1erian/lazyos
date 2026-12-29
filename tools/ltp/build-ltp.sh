@@ -3,8 +3,8 @@
 #
 #   build-ltp.sh TARBALL WORK STAGE JOBS EXCLUDE CFLAGS...
 #
-# Runs on a Linux host with musl-gcc and the kernel headers, or in the Ubuntu
-# container tools/ltp/build.py starts, which is the same toolchain. TARBALL is
+# Runs in the Ubuntu container tools/ltp/build.py starts, or on a Linux host with
+# musl-gcc and the kernel headers. TARBALL is
 # already checked against its pin. WORK is wiped. STAGE receives an LTPROOT:
 # testcases/bin, testcases/data, testcases/open_posix_testsuite and
 # runtest/syscalls. EXCLUDE names the sources left out, one `path<TAB>reason`
@@ -73,6 +73,10 @@ for dir in testcases/kernel/syscalls testcases/lib tools/apicmds testcases/kerne
     step "${dir//\//-}-install.log" -C "$dir" install DESTDIR="$stage"
 done
 step posix.log -j"$jobs" -C testcases/open_posix_testsuite
+# Unlike the rest of LTP, this suite's makefiles skip a test that does not
+# compile and succeed; the names go to build.py, which lists them as not built.
+sed -n 's/ compile FAILED; SKIPPING$//p' posix.log \
+    >"$stage/posix-failed.txt"
 
 install -D -m 644 runtest/syscalls "$stage/runtest/syscalls"
 posix=testcases/open_posix_testsuite

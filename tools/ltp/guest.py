@@ -8,6 +8,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,7 +63,8 @@ def missing_result(boot: judge.Boot, waited_out: bool) -> judge.Result:
 class Worker:
     """One guest at a time, on a private copy of the image."""
 
-    def __init__(self, index: int, options: Options, report: Report):
+    def __init__(self, index: int, options: Options, report: Report, stop: threading.Event):
+        self.stop = stop
         self.options = options
         self.report = report
         self.index = index
@@ -80,7 +82,7 @@ class Worker:
         """Run every test of `lines`, over as many boots as that takes."""
         left = list(lines)
         failed_boots = 0
-        while left:
+        while left and not self.stop.is_set():
             boot, waited_out = self.boot(left)
             if not boot.ready:
                 failed_boots += 1
@@ -89,11 +91,13 @@ class Worker:
                 continue
             failed_boots = 0
             finished = set(boot.results)
-            if boot.running is not None:
-                self.report(boot.running, missing_result(boot, waited_out))
-                finished.add(boot.running)
-            elif not finished:
+            blamed = boot.running if boot.running is not None else boot.last
+            if boot.error or blamed is None:
                 raise GuestError(boot.error or "the guest ran no test")
+            if not boot.done:
+                # Between two tests it is the one just ended: its clean-up was going on.
+                self.report(blamed, missing_result(boot, waited_out))
+                finished.add(blamed)
             left = [line for line in left if line not in finished]
 
     def boot(self, lines: list[int]) -> tuple[judge.Boot, bool]:
@@ -123,12 +127,16 @@ class Worker:
             ended = guest.poll() is not None
             now = serial.stat().st_size if serial.is_file() else 0
             if now != size:
+                size, before = now, boot
                 boot = judge.parse(serial.read_text("utf-8", errors="replace"))
+                # Only the runner's lines count: the kernel goes on printing
+                # its own while no test can.
+                if boot.progress() != before.progress():
+                    changed = time.monotonic()
                 for line, result in boot.results.items():
                     if line not in reported:
                         reported.add(line)
                         self.report(line, result)
-                size, changed = now, time.monotonic()
             if boot.done or boot.stuck or boot.panic or boot.error or ended:
                 return boot, False
             patience = self.options.limit + GRACE_SECONDS if boot.ready else BOOT_SECONDS
@@ -146,7 +154,8 @@ def spread(lines: list[int], size: int) -> list[list[int]]:
 
 def run(lines: list[int], options: Options, report: Report) -> None:
     """Run the tests on `options.jobs` guests; `report` gets each result, from
-    any thread. Raises `GuestError` when a guest cannot run tests at all."""
+    any thread. Raises `GuestError` when a guest cannot run tests at all, which
+    also ends the others after the boot they are in."""
     options.logs.mkdir(parents=True, exist_ok=True)
     chunks: queue.SimpleQueue[list[int]] = queue.SimpleQueue()
     count = 0
@@ -154,8 +163,10 @@ def run(lines: list[int], options: Options, report: Report) -> None:
         chunks.put(chunk)
         count += 1
 
+    stop = threading.Event()
+
     def work(index: int) -> None:
-        worker = Worker(index, options, report)
+        worker = Worker(index, options, report, stop)
         try:
             while True:
                 try:
@@ -163,6 +174,9 @@ def run(lines: list[int], options: Options, report: Report) -> None:
                 except queue.Empty:
                     return
                 worker.run(chunk)
+        except BaseException:
+            stop.set()
+            raise
         finally:
             worker.close()
 

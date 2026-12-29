@@ -34,11 +34,12 @@ pub fn embed(sink: &mut dyn Sink, manifest_dir: &Path) {
         return;
     }
     let staged = manifest_dir.join(STAGED);
-    // The list is written last, so watching it covers a rebuilt tree without
-    // naming thousands of files to cargo.
+    // `build.py` touches the list when it rebuilt the programs, so watching it
+    // covers them without naming thousands of files to cargo.
     let list = staged.join("tests.list");
     crate::os_image::rerun_if_changed(&list);
     crate::os_image::rerun_if_changed(&staged.join("run.cfg"));
+    crate::os_image::rerun_if_changed(&staged.join("kconfig"));
     if !list.is_file() {
         println!(
             "cargo:warning=LAZYOS_LTP: {} not staged, no tests (run tools/ltp/build.py)",

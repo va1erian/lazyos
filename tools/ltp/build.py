@@ -7,11 +7,12 @@ release, as static musl programs (`build-ltp.sh`), staged with the test list in
 
     python tools/ltp/build.py             # build when the inputs changed, then stage
     python tools/ltp/build.py --rebuild   # build again
-    python tools/ltp/build.py --docker    # in the container even if this host could
+    python tools/ltp/build.py --native    # with this host's musl-gcc
 
-It builds on a Linux host with `musl-gcc` (Debian and Ubuntu: `musl-tools`), else
-in a pinned Ubuntu container, which has the same compiler. About five minutes on
-four cores, once. LTP is GPL-2.0-or-later; nothing of it is committed or shipped.
+It builds in a pinned Ubuntu container: another GCC or musl compiles other tests
+and answers some differently, and `expected.tsv` was recorded with this one. A
+Linux host without Docker uses its own `musl-gcc` (Debian and Ubuntu:
+`musl-tools`) and says so. About five minutes on four cores, once. LTP is GPL-2.0-or-later; nothing of it is committed or shipped.
 """
 
 from __future__ import annotations
@@ -57,13 +58,20 @@ def log(message: str) -> None:
     print(f"ltp: {message}", file=sys.stderr, flush=True)
 
 
-def inputs_stamp() -> str:
+def inputs_stamp(native: bool) -> str:
     """A digest of what decides the compiled programs."""
     digest = hashlib.sha256(SHA256.encode())
+    digest.update(b"native" if native else DOCKER_IMAGE.encode())
     digest.update(" ".join(lazyos_target.current().c_flags).encode())
     for path in (SCRIPT, EXCLUDE):
         digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()
+
+
+def docker_runs() -> bool:
+    """Whether there is a Docker daemon to build with."""
+    return shutil.which("docker") is not None and subprocess.run(
+        ["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def native_host() -> bool:
@@ -81,9 +89,6 @@ def build_native(tarball: Path, jobs: int) -> bool:
 
 
 def build_docker(tarball: Path, jobs: int) -> bool:
-    if shutil.which("docker") is None:
-        log("no musl-gcc on this host and no docker: install musl-tools or start Docker")
-        return False
     OUT.mkdir(parents=True, exist_ok=True)
     command = ["docker", "run", "--rm", "--platform", "linux/amd64", "-e", "LTP_CONTAINER=1"]
     # A proxied host (CI, a cloud session) needs its proxy inside too.
@@ -119,9 +124,13 @@ def stage_lists() -> int:
     return len(tests)
 
 
-def ensure(rebuild: bool = False, docker: bool = False, jobs: int = 6) -> bool:
+def ensure(rebuild: bool = False, native: bool = False, jobs: int = 6) -> bool:
     """Build (unless current) and stage; whether the stage is usable."""
-    stamp = inputs_stamp()
+    if not native and not docker_runs():
+        log("Docker does not run: building with this host's musl-gcc, whose results "
+            "may differ from expected.tsv")
+        native = True
+    stamp = inputs_stamp(native)
     current = STAMP.is_file() and STAMP.read_text() == stamp and STAGE.is_dir()
     if rebuild or not current:
         STAMP.unlink(missing_ok=True)
@@ -129,10 +138,15 @@ def ensure(rebuild: bool = False, docker: bool = False, jobs: int = 6) -> bool:
         if not fetch.download(URL, tarball, SHA256, log=log):
             return False
         log(f"building LTP {VERSION} (about five minutes)")
-        native = native_host() and not docker
+        if native and not native_host():
+            log("this host cannot build it: start Docker, or install musl-tools and "
+                "linux-libc-dev on Linux")
+            return False
         if not (build_native if native else build_docker)(tarball, jobs):
             log("the build failed")
             return False
+        # A new date on the list tells the image build about the new programs.
+        (STAGE / "tests.list").unlink(missing_ok=True)
         STAMP.write_text(stamp)
     log(f"{stage_lists()} tests staged in {STAGE}")
     return True
@@ -142,10 +156,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rebuild", action="store_true", help="build even if up to date")
-    parser.add_argument("--docker", action="store_true", help="build in the container")
+    parser.add_argument("--native", action="store_true",
+                        help="build with this host's musl-gcc, not in the container")
     parser.add_argument("--jobs", type=int, default=6, help="compiler processes (default 6)")
     args = parser.parse_args()
-    return 0 if ensure(args.rebuild, args.docker, args.jobs) else 1
+    return 0 if ensure(args.rebuild, args.native, args.jobs) else 1
 
 
 if __name__ == "__main__":

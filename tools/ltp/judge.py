@@ -40,11 +40,17 @@ class Boot:
     results: dict[int, Result] = field(default_factory=dict)
     #: The test begun and not ended.
     running: int | None = None
+    #: The last test that ended: what the guest was cleaning up after.
+    last: int | None = None
     ready: bool = False
     done: bool = False
     stuck: bool = False
     panic: str = ""
     error: str = ""
+
+    def progress(self) -> tuple[bool, int | None, int]:
+        """What changes whenever the runner gets anywhere."""
+        return self.ready, self.running, len(self.results)
 
 
 def status_of(name: str, rc: int, sig: int, timeout: bool) -> str:
@@ -109,7 +115,7 @@ def parse(text: str) -> Boot:
             if status == SIGNAL:
                 note = f"signal {sig}" + (f"; {note}" if note else "")
             boot.results[number] = Result(status, note, int(match[6]))
-            boot.running = None
+            boot.running, boot.last = None, number
         elif _STUCK.search(line):
             boot.stuck = True
         elif "LTP:DONE" in line:

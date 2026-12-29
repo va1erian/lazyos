@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
@@ -69,6 +71,11 @@ class ParseTest(unittest.TestCase):
         boot = judge.parse("LTP:BEGIN:1:syscalls/a\nLTP:END:1:syscalls/a:rc=0:si")
         self.assertEqual((boot.results, boot.running), ({}, 1))
 
+    def test_kernel_chatter_is_no_progress(self):
+        self.assertEqual(judge.parse(LOG).progress(),
+                         judge.parse(LOG + "SCHED:GUARD:SUMMARY tgid=0\n").progress())
+        self.assertNotEqual(judge.parse(LOG).progress(), judge.parse("LTP:READY\n").progress())
+
     def test_why_a_guest_did_not_finish(self):
         self.assertEqual(guest.missing_result(judge.Boot(panic="oops"), False),
                          Result("CRASH", "oops"))
@@ -119,7 +126,79 @@ class CompareTest(unittest.TestCase):
 
     def test_the_report_names_a_new_kernel_failure(self):
         results = {"s/new": Result("CRASH", "oops")}
-        self.assertIn("`s/new`: new -> CRASH oops", run.report(results, ["s/new"], [], [], {}))
+        self.assertIn("`s/new`: new -> CRASH oops", run.report(run.Outcome(results, ["s/new"]), [], {}))
+
+
+class FakeWorker(guest.Worker):
+    """A worker whose boots are read from `boots` instead of run."""
+
+    def __init__(self, boots):
+        self.boots, self.reports, self.asked = list(boots), {}, []
+        self.stop, self.report = threading.Event(), self.reports.__setitem__
+
+    def boot(self, lines):
+        self.asked.append(lines)
+        boot = judge.parse(self.boots.pop(0))
+        for line, result in boot.results.items():
+            self.report(line, result)
+        return boot, False
+
+
+READY = "LTP:READY\n"
+END = "LTP:BEGIN:{0}:s/t\nLTP:END:{0}:s/t:rc=0:sig=0:timeout=0:ms=1\n"
+
+
+class WorkerTest(unittest.TestCase):
+    def test_it_goes_on_behind_a_crash(self):
+        worker = FakeWorker([READY + END.format(1) + "LTP:BEGIN:2:s/t\nLazyOS PANIC: oops\n",
+                             READY + END.format(3) + "LTP:DONE\n"])
+        worker.run([1, 2, 3])
+        self.assertEqual(worker.asked, [[1, 2, 3], [3]])
+        self.assertEqual([worker.reports[n].status for n in (1, 2, 3)], ["PASS", "CRASH", "PASS"])
+
+    def test_a_panic_between_tests_is_the_last_ones(self):
+        worker = FakeWorker([READY + END.format(1) + "LazyOS PANIC: oops\n",
+                             READY + END.format(2) + "LTP:DONE\n"])
+        worker.run([1, 2])
+        self.assertEqual(worker.reports[1], Result("CRASH", "oops"))
+        self.assertEqual(worker.reports[2].status, "PASS")
+
+    def test_a_guest_that_runs_nothing_is_an_error(self):
+        for logs in ([""] * guest.BOOT_TRIES, [READY], [READY + "LTP:ERROR:no list\n"]):
+            with self.assertRaises(guest.GuestError):
+                FakeWorker(logs).run([1])
+
+
+class ExecuteTest(unittest.TestCase):
+    """`run.execute` over a stand-in for the guests."""
+
+    def execute(self, *runs):
+        runs = list(runs)
+
+        def fake(lines, options, report):
+            for line, status in runs.pop(0).items():
+                if status == "ERROR":
+                    raise guest.GuestError("no boot")
+                self.assertIn(line, lines)
+                report(line, Result(status))
+        options = guest.Options(Path("i"), Path("l"))
+        expected = {"s/a": Result("PASS"), "s/b": Result("FAIL")}
+        with mock.patch.object(guest, "run", fake), mock.patch("builtins.print"):
+            return run.execute(["s/a", "s/b"], [1, 2], options, expected, retry=True)
+
+    def test_a_pass_the_second_time_is_flaky(self):
+        outcome = self.execute({1: "FAIL", 2: "FAIL"}, {1: "PASS"})
+        self.assertEqual((outcome.worse, outcome.flaky), ([], ["s/a"]))
+        self.assertEqual(outcome.results["s/a"].status, "PASS")
+
+    def test_a_crash_stays_one(self):
+        outcome = self.execute({1: "FAIL", 2: "CRASH"}, {1: "PASS"})
+        self.assertEqual((outcome.worse, outcome.flaky), (["s/b"], ["s/a"]))
+        self.assertEqual(outcome.results["s/b"].status, "CRASH")
+
+    def test_results_so_far_survive_a_guest_error(self):
+        outcome = self.execute({1: "PASS", 2: "ERROR"})
+        self.assertEqual((outcome.error, list(outcome.results)), ("no boot", ["s/a"]))
 
 
 class RunCfgTest(unittest.TestCase):
@@ -163,6 +242,7 @@ class TestListTest(unittest.TestCase):
                 path.write_text("")
             (stage / "runtest" / "syscalls").write_text(
                 "# a comment\nabort01 abort01\n\npipeio_1 pipeio -c 5\nfmtmsg01\tfmtmsg01\ngone\tgone\n")
+            (stage / "posix-failed.txt").write_text("conformance/interfaces/abort/9-1\n")
             tests, missing = testlist.collect(stage, {"fmtmsg01": "glibc only"})
         posix = "testcases/open_posix_testsuite"
         self.assertEqual(tests, [
@@ -170,7 +250,8 @@ class TestListTest(unittest.TestCase):
             ("posix/abort/1-1", f"{posix}/conformance/interfaces/abort/1-1.run-test"),
             ("posix/functional/mqueues/send", f"{posix}/functional/mqueues/send.run-test")])
         self.assertEqual(missing, [("syscalls/fmtmsg01", "glibc only"),
-                                   ("syscalls/gone", "gone is not built")])
+                                   ("syscalls/gone", "gone is not built"),
+                                   ("posix/abort/9-1", "does not compile against musl")])
 
     def test_the_committed_exclusions_give_reasons(self):
         reasons = testlist.excluded(build.EXCLUDE.read_text("utf-8"))

@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,6 +38,8 @@ import judge  # noqa: E402
 EXPECTED = HERE / "expected.tsv"
 OUT = ROOT / "target" / "ltp"
 IMAGE = OUT / "lazyos-ltp.img"
+#: The image's own test list: the staged one may have been rebuilt since.
+LIST = OUT / "lazyos-ltp.list"
 RUNNER = ROOT / "target" / "abi" / "fixtures" / "ltprun.elf"
 BUSYBOX = ("tools/abi/busybox", "target/abi/busybox/busybox")
 
@@ -48,11 +51,13 @@ HEADER = """\
 
 def tests() -> list[str]:
     """The staged tests' names, in the runner's line order."""
-    text = (build.STAGE / "tests.list").read_text("utf-8")
+    text = LIST.read_text("utf-8")
     return [line.partition("\t")[0] for line in text.splitlines()]
 
 
 def build_runner() -> bool:
+    # A build that fails must not leave an earlier runner to be taken for it.
+    RUNNER.unlink(missing_ok=True)
     subprocess.run([sys.executable, str(ROOT / "tools" / "abi" / "build.py")],
                    cwd=ROOT, stdout=subprocess.DEVNULL)
     return RUNNER.is_file()
@@ -76,6 +81,7 @@ def build_image() -> bool:
     if subprocess.run(["cargo", "build"], cwd=ROOT, env=env).returncode != 0:
         return False
     shutil.copyfile(ROOT / "target" / "lazyos.img", IMAGE)
+    shutil.copyfile(build.STAGE / "tests.list", LIST)
     return True
 
 
@@ -112,17 +118,55 @@ class Progress:
                 print(f"ltp: {len(self.results)}/{self.total} in {spent:.0f} s", flush=True)
 
 
-def report(results: dict[str, judge.Result], worse: list[str], better: list[str],
-           flaky: list[str], expected: dict[str, judge.Result]) -> str:
+@dataclass
+class Outcome:
+    """A run's results; `error` when a guest could not run tests and ended it."""
+
+    results: dict[str, judge.Result]
+    worse: list[str] = field(default_factory=list)
+    flaky: list[str] = field(default_factory=list)
+    error: str = ""
+
+
+def execute(names: list[str], lines: list[int], options: guest.Options,
+            expected: dict[str, judge.Result], retry: bool) -> Outcome:
+    """Run the tests, then the regressed ones once more."""
+    progress = Progress(names, len(lines), verbose=len(lines) <= 200)
+    outcome = Outcome(progress.results)
+    try:
+        guest.run(lines, options, progress)
+        outcome.worse = judge.regressions(expected, progress.results)
+        # A guest that went down did go down, whatever a second run says.
+        again = [name for name in outcome.worse
+                 if progress.results[name].status not in judge.KERNEL_FAILURES]
+        if not again or not retry:
+            return outcome
+        print(f"ltp: {len(again)} regressed; running them once more", flush=True)
+        second = Progress(names, len(again), verbose=True)
+        # Alone in its guest and with twice the time: a slow test on a busy
+        # host is not a regression.
+        alone = replace(options, chunk=1, limit=2 * options.limit, logs=options.logs / "retry")
+        guest.run([names.index(name) + 1 for name in again], alone, second)
+        still = judge.regressions(expected, second.results)
+        outcome.flaky = [name for name in again if name not in still]
+        outcome.worse = [name for name in outcome.worse if name not in outcome.flaky]
+        outcome.results.update(second.results)
+    except guest.GuestError as error:
+        outcome.error = str(error)
+    return outcome
+
+
+def report(outcome: Outcome, better: list[str], expected: dict[str, judge.Result]) -> str:
     """The run as Markdown."""
+    results = outcome.results
     totals = judge.counts(results)
     statuses = [s for s in judge.STATUSES if any(s in suite for suite in totals.values())]
     out = ["# LTP on LazyOS", "", "| Suite | " + " | ".join(statuses) + " |",
            "|---|" + "---|" * len(statuses)]
     out += [f"| {suite} | " + " | ".join(str(count.get(s, 0)) for s in statuses) + " |"
             for suite, count in sorted(totals.items())]
-    for title, names in (("Regressions", worse), ("Now passing (run --update)", better),
-                         ("Failed once, passed on a second guest", flaky)):
+    for title, names in (("Regressions", outcome.worse), ("Now passing (run --update)", better),
+                         ("Failed once, passed on a second guest", outcome.flaky)):
         if names:
             out += ["", f"## {title}", ""]
             for name in names:
@@ -177,45 +221,29 @@ def main() -> int:
     shutil.rmtree(logs, ignore_errors=True)
     options = guest.Options(IMAGE, logs, args.limit, args.jobs, args.chunk, args.accel,
                             args.memory)
-    progress = Progress(names, len(lines), verbose=len(lines) <= 200)
-    try:
-        guest.run(lines, options, progress)
-        results = dict(progress.results)
-        flaky: list[str] = []
-        worse = judge.regressions(expected, results)
-        if worse and not args.no_retry:
-            print(f"ltp: {len(worse)} regressed; running them once more", flush=True)
-            again = Progress(names, len(worse), verbose=True)
-            # Alone in its guest and with twice the time: a slow test on a busy
-            # host is not a regression.
-            options.chunk, options.logs = 1, logs / "retry"
-            options.limit *= 2
-            guest.run([names.index(name) + 1 for name in worse], options, again)
-            still = judge.regressions(expected, again.results)
-            flaky = [name for name in worse if name not in still]
-            results |= again.results
-            worse = still
-    except guest.GuestError as error:
-        print(f"ltp: the guest cannot run tests: {error} (see {logs})", file=sys.stderr)
-        return 2
-    if not args.only and not args.smoke and build.NOT_BUILT.is_file():
+    outcome = execute(names, lines, options, expected, retry=not args.no_retry)
+    results = outcome.results
+    if not args.only and not args.smoke and not outcome.error and build.NOT_BUILT.is_file():
         for line in build.NOT_BUILT.read_text("utf-8").splitlines():
             name, _, why = line.partition("\t")
-            results[name] = judge.Result(judge.NOTBUILT, why)
+            results.setdefault(name, judge.Result(judge.NOTBUILT, why))
     better = judge.improvements(expected, results)
     (OUT / "results.tsv").write_text(judge.dump(results), "utf-8")
     (OUT / "times.tsv").write_text(
         "".join(f"{r.ms}\t{name}\n" for name, r in
                 sorted(results.items(), key=lambda item: -item[1].ms)), "utf-8")
-    text = report(results, worse, better, flaky, expected)
+    text = report(outcome, better, expected)
     (OUT / "report.md").write_text(text, "utf-8")
     print(text)
+    if outcome.error:
+        print(f"ltp: a guest cannot run tests: {outcome.error} (see {logs})", file=sys.stderr)
+        return 2
     if args.update:
         EXPECTED.write_text(judge.dump(judge.updated(expected, results), HEADER), "utf-8",
                             newline="\n")
         print(f"ltp: {EXPECTED.relative_to(ROOT)} updated")
         return 0
-    return 1 if worse else 0
+    return 1 if outcome.worse else 0
 
 
 if __name__ == "__main__":

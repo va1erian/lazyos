@@ -30,6 +30,10 @@ def parse_runtest(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def _posix_name(path: str) -> str:
+    return f"{POSIX}/{path.removeprefix('conformance/interfaces/')}"
+
+
 def collect(stage: Path, reasons: dict[str, str]
             ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """`(tests, not built)`: `(name, command)` and `(name, reason)` pairs.
@@ -44,8 +48,10 @@ def collect(stage: Path, reasons: dict[str, str]
         else:
             missing.append((f"{SYSCALLS}/{name}", reasons.get(program, f"{program} is not built")))
     root = stage / _POSIX_DIR
+    failed = stage / "posix-failed.txt"
+    for name in failed.read_text("utf-8").split() if failed.is_file() else ():
+        missing.append((_posix_name(name), "does not compile against musl"))
     for path in sorted(root.rglob(f"*{_SUFFIX}")):
         relative = path.relative_to(root).as_posix()
-        name = relative.removesuffix(_SUFFIX).removeprefix("conformance/interfaces/")
-        tests.append((f"{POSIX}/{name}", f"{_POSIX_DIR}/{relative}"))
+        tests.append((_posix_name(relative.removesuffix(_SUFFIX)), f"{_POSIX_DIR}/{relative}"))
     return tests, missing

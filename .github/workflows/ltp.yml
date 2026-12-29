@@ -37,7 +37,7 @@ jobs:
 
       - uses: ./.github/actions/qemu
         with:
-          packages: qemu-system-x86 musl-tools bison flex
+          packages: qemu-system-x86 musl-tools
 
       - uses: ./.github/actions/rust-cache
         with:

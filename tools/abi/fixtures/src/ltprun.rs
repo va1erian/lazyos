@@ -109,9 +109,10 @@ fn start(program: &str, args: &[&str], limit: Duration) -> std::io::Result<Child
 
 /// Kill every process but this one: what a test started may have left its
 /// process group, and as the image's first program the runner has no neighbours.
-fn kill_everything() {
+/// `false` when nothing was left to kill.
+fn kill_everything() -> bool {
     // SAFETY: `kill` takes no pointers; -1 spares the caller.
-    unsafe { kill(-1, SIGKILL) };
+    unsafe { kill(-1, SIGKILL) == 0 }
 }
 
 /// Poll until the child ends or `limit` passes.
@@ -128,20 +129,19 @@ fn wait_until(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
     }
 }
 
-/// Kill and reap what the test left behind, until no child is left (a killed
-/// parent hands its own children on to this process) or [`REAP`] passes.
+/// Kill and reap what the test left behind, until nothing is left or [`REAP`]
+/// passes. Killing cannot wait for a child to show up here: LazyOS hands an
+/// orphan to the kernel, not to this process.
 fn clear_strays() {
     let started = Instant::now();
     while started.elapsed() < REAP {
+        let killed = kill_everything();
         // SAFETY: a null status pointer is allowed; WNOHANG never blocks.
-        match unsafe { waitpid(-1, std::ptr::null_mut(), WNOHANG) } {
-            0 => {
-                kill_everything();
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            reaped if reaped > 0 => {}
-            _ => return,
+        while unsafe { waitpid(-1, std::ptr::null_mut(), WNOHANG) } > 0 {}
+        if !killed {
+            return;
         }
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 

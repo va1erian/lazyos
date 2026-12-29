@@ -22,8 +22,8 @@ other agents leave it at 1. Results: `target/ltp/report.md`, `results.tsv`,
 ## How it works
 
 1. `build.py` downloads the pinned release, builds it as static musl programs
-   (`build-ltp.sh`; natively where `musl-gcc` is installed, else in a pinned
-   Ubuntu container) and stages them in `target/ltp/root` with `tests.list`, one
+   (`build-ltp.sh`, in a pinned Ubuntu container, since another GCC or musl gives
+   other tests; `musl-gcc` on a Linux host without Docker) and stages them in `target/ltp/root` with `tests.list`, one
    test per line. LTP is GPL-2.0-or-later; it is fetched, never committed.
 2. `LAZYOS_LTP=1` puts the tree on the image at `/system/share/ltp`
    (`build_support/ltp_embed.rs`), with an account file that has the `nobody`
