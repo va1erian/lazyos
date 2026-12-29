@@ -34,6 +34,7 @@ mod kill_parked;
 mod killwatch;
 mod linux_abi;
 mod native_kill;
+mod rtmax;
 mod suspend;
 pub(in crate::tests) mod sweep_space;
 mod wait_interrupt;
@@ -47,6 +48,7 @@ pub(super) use kill_parked::*;
 pub(super) use killwatch::*;
 pub(super) use linux_abi::*;
 pub(super) use native_kill::*;
+pub(super) use rtmax::*;
 pub(super) use suspend::*;
 pub(super) use sweep_space::*;
 pub(super) use wait_interrupt::*;
@@ -140,12 +142,21 @@ pub(super) const CASES: &[(&str, Test)] = &[
         "task_signal_handler_frame_roundtrip",
         handler_frame_roundtrip,
     ),
-    ("task_signal_linux_sigset_roundtrip", linux_sigset_roundtrip),
+    ("task_signal_sigset_numbering", sigset_numbering),
     (
         "task_signal_linux_sigprocmask_boundary",
         linux_sigprocmask_sigset_boundary,
     ),
-    ("task_signal_linux_sigset_soak", linux_sigset_translate_soak),
+    ("task_signal_linux_sigset_soak", linux_sigset_soak),
+    (
+        "task_signal_rtmax_sent_blocked_and_pending",
+        rtmax_sent_blocked_and_pending,
+    ),
+    ("task_signal_number_range", signal_number_range),
+    ("task_signal_rtmax_runs_its_handler", rtmax_runs_its_handler),
+    ("task_signal_rtmax_default_ends", rtmax_default_ends),
+    ("task_signal_rtmax_ends_a_suspend", rtmax_ends_a_suspend),
+    ("task_signal_soak_every_signal", soak_every_signal),
     ("task_signal_stop_continue", stop_continue),
     (
         "task_signal_sigreturn_frame_is_sanitised",

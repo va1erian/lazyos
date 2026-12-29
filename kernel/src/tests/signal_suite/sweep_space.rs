@@ -117,7 +117,7 @@ pub(in crate::tests) fn sweep_with_active(active: &Victim) {
 /// no frame at all.
 pub(in crate::tests) fn check_frame(v: &Victim, name: &str) -> Result<bool, String> {
     let regs = task::harness::frame_regs(v.slot).ok_or("victim vanished")?;
-    let pending = signal::pending(v.slot) & (1 << signal::SIGUSR1) != 0;
+    let pending = signal::pending(v.slot) & signal::bit(signal::SIGUSR1) != 0;
     if regs.pc() != HANDLER {
         check!(
             regs.pc() == PREEMPTED_PC && regs.sp() == v.sp && pending,
@@ -207,7 +207,7 @@ pub fn sweep_frame_in_target_space() -> Result<(), String> {
     send(a.slot, signal::SIGUSR1)?;
     sweep_with_active(&a);
     check!(
-        signal::pending(a.slot) & (1 << signal::SIGUSR1) == 0 && frames_in(a.page) == 2,
+        signal::pending(a.slot) & signal::bit(signal::SIGUSR1) == 0 && frames_in(a.page) == 2,
         "a tick in A's own space did not deliver to A: pending={:#x}, {} frames in its page",
         signal::pending(a.slot),
         frames_in(a.page)

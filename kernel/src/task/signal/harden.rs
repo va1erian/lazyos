@@ -17,9 +17,7 @@ use crate::mem::USER_END;
 
 use crate::process::linux::abi;
 
-use super::{
-    current, halt_forever, linux_sigset_to_kernel, terminate_current, UserContext, SIGSEGV,
-};
+use super::{current, halt_forever, terminate_current, UserContext, SIGSEGV};
 
 /// Page 0 is never user memory, so a frame cannot legitimately start below it.
 pub(crate) const MIN_FRAME_ADDR: u64 = crate::mem::PAGE_SIZE;
@@ -77,8 +75,7 @@ pub fn parse_frame(user_rsp: u64) -> Option<(UserContext, u64)> {
     if frame < MIN_FRAME_ADDR || !crate::mem::layout::is_user_range(frame, abi::FRAME_SIZE) {
         return None;
     }
-    let (regs, mask) = abi::decode(frame)?;
-    Some((regs, linux_sigset_to_kernel(mask)))
+    abi::decode(frame)
 }
 
 /// The registers and mask `rt_sigreturn` may resume with, or `None` for a

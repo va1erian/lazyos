@@ -44,8 +44,8 @@ pub enum Disposition {
     /// Explicitly dropped (`SIG_IGN`).
     Ignore,
     /// A user handler: address, `sa_flags`, the restorer (musl's `__restore_rt`),
-    /// and the `sa_mask` applied while the handler runs. The mask is stored in
-    /// the kernel's internal bit order (`1 << sig`), not Linux's `sigset_t`.
+    /// and the `sa_mask` applied while the handler runs. The mask is a
+    /// Linux `sigset_t` ([`bit`](super::bit)).
     Handler {
         handler: u64,
         flags: u64,

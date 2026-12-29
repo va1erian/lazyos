@@ -20,7 +20,7 @@ pub fn threadsig_stale_deferred_mark_is_cleared() -> Result<(), String> {
         "a mark with no signal behind it"
     );
     // A signal pending in the process, but A blocks it.
-    signal::set_blocked(a, kbit(USR1));
+    signal::set_blocked(a, bit(USR1));
     signal::send_to_slot(
         task::KERNEL_TASK,
         g.leader,
@@ -64,7 +64,7 @@ pub fn threadsig_deferred_frame_is_delivered_on_resume() -> Result<(), String> {
     check!(!g.resume(a), "the delivery ended the thread");
     check!(g.entered(a), "the handler frame was not laid out");
     check!(
-        signal::blocked(a) & kbit(USR1) != 0,
+        signal::blocked(a) & bit(USR1) != 0,
         "the handler runs without its signal masked"
     );
     check!(!signal::frame_deferred(a), "the mark outlived the delivery");

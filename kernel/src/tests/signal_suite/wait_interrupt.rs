@@ -42,7 +42,7 @@ pub fn wait_interrupted_by_linux_signals() -> Result<(), String> {
         !signal::wait_interrupted(linux),
         "a Linux task with nothing pending would leave its wait"
     );
-    signal::set_blocked(linux, 1 << signal::SIGTERM);
+    signal::set_blocked(linux, signal::bit(signal::SIGTERM));
     send(linux, signal::SIGTERM)?;
     check!(
         !signal::wait_interrupted(linux),

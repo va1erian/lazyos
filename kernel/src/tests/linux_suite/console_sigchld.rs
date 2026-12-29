@@ -84,7 +84,7 @@ pub fn console_read_ignores_default_sigchld() -> Result<(), String> {
         );
     }
     check!(
-        signal::pending(reader) & (1 << signal::SIGCHLD) != 0,
+        signal::pending(reader) & signal::bit(signal::SIGCHLD) != 0,
         "the child exits were not recorded"
     );
     end_read(reader);

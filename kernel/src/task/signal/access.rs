@@ -17,7 +17,7 @@ pub fn action(slot: usize, sig: u8) -> Disposition {
 }
 
 pub fn set_action(slot: usize, sig: u8, disposition: Disposition) -> Result<(), SignalError> {
-    if sig as usize >= NSIG {
+    if sig == 0 || sig as usize >= NSIG {
         return Err(SignalError::Invalid);
     }
     if sig == SIGKILL || sig == SIGSTOP {

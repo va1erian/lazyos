@@ -132,7 +132,7 @@ fn print_stack(rsp: u64) {
     }
 }
 
-/// Pending and blocked masks (kernel bit order, `1 << sig`) and every signal
+/// Pending and blocked masks (`sigset_t` order, `1 << (sig - 1)`) and every signal
 /// whose disposition is not the default.
 fn print_signals(slot: usize) {
     crate::serial_println!(

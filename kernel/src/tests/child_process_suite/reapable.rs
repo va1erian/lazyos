@@ -9,7 +9,7 @@ use crate::task::WaitKind;
 
 /// `SIGCHLD` is pending for `slot`'s process.
 fn sigchld_pending(slot: usize) -> bool {
-    signal::pending(slot) & (1 << signal::SIGCHLD) != 0
+    signal::pending(slot) & signal::bit(signal::SIGCHLD) != 0
 }
 
 /// The leader exits first: nobody is told (the parent could not reap it, and

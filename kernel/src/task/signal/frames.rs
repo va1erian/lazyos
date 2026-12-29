@@ -74,10 +74,8 @@ pub fn fp_state_below(stack_top: u64) -> Option<u64> {
 /// restorer pointer, `ucontext_t` (with the interrupted registers and the
 /// pre-handler mask) and `siginfo_t`, and returns the handler's entry context.
 /// The action's `sa_mask` composition is done by the caller before it calls
-/// this: `saved_mask` is what `rt_sigreturn` will restore. `mask` and
-/// `saved_mask` are in kernel bit order; both are translated to Linux
-/// `sigset_t` bit order as they are written into the frame. `None` when the
-/// frame does not fit below `stack_top`.
+/// this: `saved_mask` is what `rt_sigreturn` will restore. `None` when
+/// the frame does not fit below `stack_top`.
 #[cfg(lazyos_tests)]
 #[allow(clippy::too_many_arguments)] // each field is independently meaningful ABI-frame state
 pub fn build_linux_frame(
@@ -115,11 +113,7 @@ pub fn build_linux_frame_fp(
 ) -> Option<FrameResult> {
     let fp_addr = fp_state_below(stack_top)?;
     let frame = frame_base(stack_top)?;
-    let masks = (
-        kernel_to_linux_sigset(mask),
-        kernel_to_linux_sigset(saved_mask),
-    );
-    let encoded = abi::encode(frame, fp_addr, regs, restorer, masks, fp);
+    let encoded = abi::encode(frame, fp_addr, regs, restorer, (mask, saved_mask), fp);
     // siginfo_t.
     let si = encoded.info;
     write_i32(si, sig as i32);

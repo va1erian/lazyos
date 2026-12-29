@@ -60,7 +60,7 @@ pub fn term_ends_the_providers_wait() -> Result<(), String> {
         signal::set_action(owner, signal::SIGTERM, Disposition::Default)
             .map_err(|error| format!("default: {error:?}"))?;
 
-        signal::set_blocked(owner, 1 << signal::SIGTERM);
+        signal::set_blocked(owner, signal::bit(signal::SIGTERM));
         raise(owner, signal::SIGTERM)?;
         test_clock::set_parkless(true);
         check!(

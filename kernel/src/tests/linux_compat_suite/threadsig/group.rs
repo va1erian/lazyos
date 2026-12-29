@@ -30,15 +30,7 @@ pub(super) const SPAN: u64 = 0x2000;
 pub(super) const USR1: u8 = signal::SIGUSR1;
 pub(super) const USR2: u8 = signal::SIGUSR2;
 
-/// A signal's bit in the kernel's internal mask order.
-pub(super) const fn kbit(sig: u8) -> u64 {
-    1 << sig
-}
-
-/// A signal's bit in a Linux `sigset_t`.
-pub(super) const fn lbit(sig: u8) -> u64 {
-    1 << (sig - 1)
-}
+pub(super) use signal::bit;
 
 /// One process: a leader and its threads, all in one address space.
 pub(super) struct Group {

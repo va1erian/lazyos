@@ -1,6 +1,6 @@
 //! The Linux `rt_sigframe`/`sigset_t` ABI: handler-frame round-trip,
-//! sigset bit order, `rt_sigprocmask`/`rt_sigaction` boundary checks,
-//! a translation soak, and stop/continue.
+//! signal numbering, `rt_sigprocmask`/`rt_sigaction` boundary checks,
+//! a mask soak, and stop/continue.
 
 use super::*;
 use crate::arch::psabi;
@@ -31,9 +31,8 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     regs.set_pc(0x0040_1000);
     regs.set_sp(top - 0x80);
     regs.set_flags(0x202);
-    // Both masks are in kernel bit order when building the frame.
-    let sa_mask = 1u64 << signal::SIGUSR2;
-    let saved_mask = (1u64 << signal::SIGUSR1) | (1u64 << signal::SIGTERM);
+    let sa_mask = signal::bit(signal::SIGUSR2);
+    let saved_mask = signal::bit(signal::SIGUSR1) | signal::bit(signal::SIGTERM);
     let info = SigInfo::fault(signal::SEGV_ACCERR, 0xdead_beef);
     let result = signal::build_linux_frame(
         top,
@@ -61,21 +60,17 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     );
     let signo = unsafe { core::ptr::read_volatile(result.info as *const i32) };
     check!(signo == signal::SIGSEGV as i32, "siginfo signo is {signo}");
-    // The frame itself carries the masks in Linux `sigset_t` bit order.
+    // The frame itself carries the masks.
     let raw = frame_sigmask(result.sp)?;
     check!(
-        raw == signal::kernel_to_linux_sigset(saved_mask),
+        raw == saved_mask,
         "uc_sigmask is {raw:#x}, expected {:#x}",
-        signal::kernel_to_linux_sigset(saved_mask)
+        saved_mask
     );
     // What only this CPU's frame has: `pretcode` (the restorer, popped by
     // the handler's `ret`) and the handler's own mask in `sigcontext`.
     #[cfg(target_arch = "x86_64")]
-    crate::tests::x86::signal_frame::check_layout(
-        result.sp,
-        0x0040_3000,
-        signal::kernel_to_linux_sigset(sa_mask),
-    )?;
+    crate::tests::x86::signal_frame::check_layout(result.sp, 0x0040_3000, sa_mask)?;
     let (restored, mask) = signal::harden::parse_frame(result.sp + abi::SIGRETURN_SP_OFFSET)
         .ok_or("frame unreadable")?;
     check!(mask == saved_mask, "saved mask is {mask:#x}");
@@ -125,73 +120,35 @@ pub fn handler_frame_roundtrip() -> Result<(), String> {
     Ok(())
 }
 
-/// The Linux `sigset_t` bit order (`1 << (sig - 1)`) round-trips through
-/// the kernel's internal order (`1 << sig`) for every representable
-/// signal; `SIGRTMAX` has no kernel bit and must not shift out of range.
-pub fn linux_sigset_roundtrip() -> Result<(), String> {
-    fresh()?;
-
+/// Signals are numbered as in Linux's `sigset_t`: 1..=64 are bits 0..=63,
+/// each its own, and together they fill the set.
+pub fn sigset_numbering() -> Result<(), String> {
     check!(
-        signal::linux_sigset_to_kernel(0) == 0 && signal::kernel_to_linux_sigset(0) == 0,
-        "the empty set did not translate to 0"
+        signal::bit(signal::SIGHUP) == 1 && signal::bit(64) == 1 << 63,
+        "SIGHUP is {:#x}, signal 64 is {:#x}",
+        signal::bit(signal::SIGHUP),
+        signal::bit(64)
     );
-    // Signal 1 is Linux bit 0 and kernel bit 1.
-    check!(
-        signal::linux_sigset_to_kernel(1) == 1 << signal::SIGHUP,
-        "SIGHUP translated to {:#x}",
-        signal::linux_sigset_to_kernel(1)
-    );
-    // Signal 32 is Linux bit 31 and kernel bit 32.
-    check!(
-        signal::linux_sigset_to_kernel(1 << 31) == 1 << 32,
-        "signal 32 translated to {:#x}",
-        signal::linux_sigset_to_kernel(1 << 31)
-    );
-    // Signal 64 (`SIGRTMAX`) is Linux bit 63: it has no kernel bit, so it
-    // is dropped rather than shifted out of range.
-    check!(
-        signal::linux_sigset_to_kernel(1 << 63) == 0,
-        "SIGRTMAX translated to {:#x}",
-        signal::linux_sigset_to_kernel(1 << 63)
-    );
-    // Kernel bit 0 is "no signal" and has no Linux bit.
-    check!(
-        signal::kernel_to_linux_sigset(1) == 0,
-        "the kernel's bit 0 leaked into a sigset"
-    );
-    // Every representable signal round-trips exactly.
-    for sig in 1..=63u8 {
-        let linux = 1u64 << (sig - 1);
-        let kernel = signal::linux_sigset_to_kernel(linux);
+    let mut all = 0u64;
+    for sig in 1..signal::NSIG as u8 {
+        let bit = signal::bit(sig);
         check!(
-            kernel == 1u64 << sig,
-            "signal {sig} translated to {kernel:#x}"
+            bit.trailing_zeros() == u32::from(sig) - 1 && all & bit == 0,
+            "signal {sig} is {bit:#x}"
         );
-        check!(
-            signal::kernel_to_linux_sigset(kernel) == linux,
-            "signal {sig} did not round-trip"
-        );
+        all |= bit;
     }
-    // Uncatchable bits still translate; the mask filter drops them later.
-    let uncatchable = (1u64 << (signal::SIGKILL - 1)) | (1u64 << (signal::SIGSTOP - 1));
-    check!(
-        signal::linux_sigset_to_kernel(uncatchable)
-            == (1u64 << signal::SIGKILL) | (1u64 << signal::SIGSTOP),
-        "the uncatchable pair translated to {:#x}",
-        signal::linux_sigset_to_kernel(uncatchable)
-    );
-    signal::harness::reset();
+    check!(all == u64::MAX, "the 64 signals fill only {all:#x}");
     Ok(())
 }
 
-/// `rt_sigprocmask` and `rt_sigaction` cross the Linux ABI boundary with
-/// translated masks: a Linux `sigset_t` goes in, the kernel's bit order is
-/// stored, and a Linux `sigset_t` comes back out.
+/// `rt_sigprocmask` and `rt_sigaction` take a Linux `sigset_t`, store it less
+/// the uncatchable pair, and report the same set back.
 pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
     fresh()?;
     let me = task::current();
 
-    // SIGUSR2 = 12: Linux bit 11, kernel bit 12.
+    // SIGUSR2 = 12: bit 11.
     let block = 1u64 << (signal::SIGUSR2 - 1);
     let e = process::linux::dispatch_for_test(
         14,
@@ -201,7 +158,7 @@ pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
     );
     check!(e == 0, "rt_sigprocmask(SIG_BLOCK) returned {e:#x}");
     check!(
-        signal::blocked(me) == 1 << signal::SIGUSR2,
+        signal::blocked(me) == signal::bit(signal::SIGUSR2),
         "kernel blocked mask is {:#x}",
         signal::blocked(me)
     );
@@ -212,7 +169,7 @@ pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
         "oldset is {old:#x} (ret {e:#x}), expected {block:#x}"
     );
 
-    // SIGKILL/SIGSTOP (Linux bits 8/18) are dropped, never stored raw.
+    // SIGKILL/SIGSTOP (bits 8/18) are dropped, never stored raw.
     let uncatchable = (1u64 << (signal::SIGKILL - 1)) | (1u64 << (signal::SIGSTOP - 1));
     let e = process::linux::dispatch_for_test(
         14,
@@ -222,12 +179,12 @@ pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
     );
     check!(e == 0, "blocking SIGKILL/SIGSTOP returned {e:#x}");
     check!(
-        signal::blocked(me) & ((1 << signal::SIGKILL) | (1 << signal::SIGSTOP)) == 0,
+        signal::blocked(me) & (signal::bit(signal::SIGKILL) | signal::bit(signal::SIGSTOP)) == 0,
         "uncatchable bits entered the kernel mask: {:#x}",
         signal::blocked(me)
     );
 
-    // Unblocking in Linux order clears exactly the requested bit.
+    // Unblocking clears exactly the requested bit.
     let e = process::linux::dispatch_for_test(
         14,
         signal::SIG_UNBLOCK,
@@ -241,7 +198,7 @@ pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
         signal::blocked(me)
     );
 
-    // SIG_SETMASK with SIGHUP and SIGRTMAX: only SIGHUP is representable.
+    // SIG_SETMASK with the lowest and the highest signal keeps both.
     let set = 1u64 | (1u64 << 63);
     let e = process::linux::dispatch_for_test(
         14,
@@ -251,13 +208,13 @@ pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
     );
     check!(e == 0, "rt_sigprocmask(SIG_SETMASK) returned {e:#x}");
     check!(
-        signal::blocked(me) == 1 << signal::SIGHUP,
+        signal::blocked(me) == set,
         "SIG_SETMASK stored {:#x}",
         signal::blocked(me)
     );
 
-    // `rt_sigaction`: `sa_mask` is stored in kernel order (uncatchable bits
-    // filtered) and reported back in Linux order.
+    // `rt_sigaction`: `sa_mask` is stored and reported back with the
+    // uncatchable bits filtered.
     let mut action = [0u64; 4];
     action[0] = 0x40_1000;
     action[2] = 0x40_2000;
@@ -271,7 +228,7 @@ pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
                 handler: 0x40_1000,
                 flags: 0,
                 restorer: 0x40_2000,
-                mask: 1 << signal::SIGUSR2,
+                mask: signal::bit(signal::SIGUSR2),
             },
         "stored action is {:?}",
         signal::action(me, signal::SIGTERM)
@@ -290,34 +247,22 @@ pub fn linux_sigprocmask_sigset_boundary() -> Result<(), String> {
     Ok(())
 }
 
-/// Soak: hundreds of thousands of Linux sets through the translation and
-/// the `rt_sigprocmask` handler, then thousands through the frame builder
+/// Soak: hundreds of thousands of Linux sets through the `rt_sigprocmask`
+/// handler, then thousands through the frame builder
 /// and parser, asserting after every cycle that no bit drifted.
-pub fn linux_sigset_translate_soak() -> Result<(), String> {
+pub fn linux_sigset_soak() -> Result<(), String> {
     fresh()?;
     let me = task::current();
     const ROUNDS: u32 = 500_000;
     let mut seed: u64 = 0x243f_6a88_85a3_08d3;
-    let uncatchable = (1u64 << signal::SIGKILL) | (1u64 << signal::SIGSTOP);
+    let uncatchable = signal::bit(signal::SIGKILL) | signal::bit(signal::SIGSTOP);
     for round in 0..ROUNDS {
         seed = seed
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
-        let linux = seed;
-        let kernel = signal::linux_sigset_to_kernel(linux);
-        let back = signal::kernel_to_linux_sigset(kernel);
-        // Linux bit 63 (`SIGRTMAX`) has no kernel bit and is dropped.
-        let representable = linux & !(1u64 << 63);
-        if back != representable {
-            return Err(format!(
-                "round {round}: {linux:#018x} -> {kernel:#018x} -> {back:#018x}, expected {representable:#018x}"
-            ));
-        }
-
-        // The same set through the syscall boundary: block, query back,
-        // then clear. The kernel mask must be exactly the translated set
-        // minus the uncatchable bits.
-        let set = linux;
+        // Block, query back, then clear. The kernel mask must be exactly the
+        // set minus the uncatchable bits.
+        let set = seed;
         let e = process::linux::dispatch_for_test(
             14,
             signal::SIG_BLOCK,
@@ -327,7 +272,7 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
         if e != 0 {
             return Err(format!("round {round}: rt_sigprocmask returned {e:#x}"));
         }
-        let expected = kernel & !uncatchable;
+        let expected = set & !uncatchable;
         let observed = signal::blocked(me);
         if observed != expected {
             return Err(format!(
@@ -336,10 +281,10 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
         }
         let mut old = 0u64;
         let e = process::linux::dispatch_for_test(14, 0, 0, core::ptr::addr_of_mut!(old) as u64);
-        if e != 0 || old != signal::kernel_to_linux_sigset(expected) {
+        if e != 0 || old != expected {
             return Err(format!(
                 "round {round}: oldset {old:#018x}, expected {:#018x}",
-                signal::kernel_to_linux_sigset(expected)
+                expected
             ));
         }
         let clear = 0u64;
@@ -366,7 +311,7 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
         seed = seed
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
-        let saved = signal::linux_sigset_to_kernel(seed);
+        let saved = seed;
         let result = signal::build_linux_frame(
             top,
             &regs,
@@ -382,7 +327,7 @@ pub fn linux_sigset_translate_soak() -> Result<(), String> {
         let (_, parsed) = signal::harden::parse_frame(result.sp + abi::SIGRETURN_SP_OFFSET)
             .ok_or("frame unreadable")?;
         let raw = frame_sigmask(result.sp)?;
-        if parsed != saved || raw != signal::kernel_to_linux_sigset(saved) {
+        if parsed != saved || raw != saved {
             return Err(format!(
                 "frame round {round}: saved {saved:#018x}, parsed {parsed:#018x}, uc_sigmask {raw:#018x}"
             ));

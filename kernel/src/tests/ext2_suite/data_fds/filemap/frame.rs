@@ -106,7 +106,7 @@ fn frame_case(dir: &str) -> Result<(), String> {
         "a handler frame was written onto an unread file page"
     );
     check!(
-        signal::pending(first.task) & (1 << signal::SIGUSR1) != 0,
+        signal::pending(first.task) & signal::bit(signal::SIGUSR1) != 0,
         "the deferred signal is no longer pending"
     );
     // The thread must not go to sleep with the handler undelivered: its next

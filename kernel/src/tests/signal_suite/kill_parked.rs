@@ -43,7 +43,7 @@ pub fn kill_defers_tasks_parked_in_kernel() -> Result<(), String> {
         "the parked victim was not woken with Interrupted"
     );
     check!(
-        signal::killed(victim) && signal::pending(victim) & (1 << signal::SIGKILL) != 0,
+        signal::killed(victim) && signal::pending(victim) & signal::bit(signal::SIGKILL) != 0,
         "SIGKILL is not pending for the victim: {:#x}",
         signal::pending(victim)
     );
