@@ -73,7 +73,7 @@ class ParseTest(unittest.TestCase):
 
     def test_kernel_chatter_is_no_progress(self):
         self.assertEqual(judge.parse(LOG).progress(),
-                         judge.parse(LOG + "SCHED:GUARD:SUMMARY tgid=0\n").progress())
+                         judge.parse(LOG + "mem: reaped task 2\n").progress())
         self.assertNotEqual(judge.parse(LOG).progress(), judge.parse("LTP:READY\n").progress())
 
     def test_why_a_guest_did_not_finish(self):
