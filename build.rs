@@ -38,6 +38,8 @@ mod lazyrad_embed;
 mod lazysky_embed;
 #[path = "build_support/linuxapps_embed.rs"]
 mod linuxapps_embed;
+#[path = "build_support/ltp_embed.rs"]
+mod ltp_embed;
 #[path = "build_support/modplayer_embed.rs"]
 mod modplayer_embed;
 #[path = "build_support/netboot.rs"]
@@ -431,6 +433,7 @@ fn main() {
     produced!(files, ca_bundle::embed, roots.map(|der| der.as_ref()));
     produced!(files, tls_embed::embed, &manifest_dir);
     produced!(files, linuxapps_embed::embed, &manifest_dir);
+    produced!(files, ltp_embed::embed, &manifest_dir);
     // The Rust compiler (`LAZYOS_RUSTC=1`).
     produced!(files, rustc_embed::embed, &manifest_dir);
     // The docs tree (`docs/**/*.md`, `README.md`) at `/docs/os/...` (Docs, Editor).

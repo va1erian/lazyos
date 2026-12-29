@@ -73,6 +73,8 @@ NAMES = [
     "diskbench",
     # The browser sandbox's attack stand-in: run by `tools/webkit/attack_run.py`.
     "sandboxprobe",
+    # The Linux Test Project's runner: run by `tools/ltp/run.py`.
+    "ltprun",
 ]
 
 

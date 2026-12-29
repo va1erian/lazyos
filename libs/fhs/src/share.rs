@@ -4,6 +4,11 @@
 /// `index.txt`, which the `jsc` fixture runs (`LAZYOS_JSC=1` images).
 pub const JSC_TESTS: &str = "/system/share/jsc-tests";
 
+/// The Linux Test Project's programs, its test list and the run's
+/// configuration (`tools/ltp`), which the `ltprun` fixture runs
+/// (`LAZYOS_LTP=1` images).
+pub const LTP: &str = "/system/share/ltp";
+
 /// The MIME type overrides (`/etc/mime.types` syntax: `<mime> <ext>...`), read
 /// by `mimed` at boot. Written by the image build.
 pub const MIME_TYPES: &str = "/system/share/mime.types";
