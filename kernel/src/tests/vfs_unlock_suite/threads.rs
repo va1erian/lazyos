@@ -127,6 +127,11 @@ pub(in crate::tests) fn run(
     NAPS.notify_all();
     while task::reap_child().is_some() {}
     task::harness::reset();
+    // Before the timeout, which it can cause: a deadline interrupt that finds
+    // the table held is skipped in a test kernel.
+    if let Some(at) = task::harness::take_unmasked_table_lock() {
+        return Err(format!("{at} locked the task table with interrupts on"));
+    }
     check!(
         !timed_out,
         "{done} of {} threads finished in {} ms",
@@ -135,9 +140,6 @@ pub(in crate::tests) fn run(
     );
     if let Some(failure) = FAILED.lock().take() {
         return Err(failure);
-    }
-    if let Some(at) = task::harness::take_unmasked_table_lock() {
-        return Err(format!("{at} locked the task table with interrupts on"));
     }
     Ok(())
 }

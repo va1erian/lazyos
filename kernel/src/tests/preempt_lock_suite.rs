@@ -169,10 +169,12 @@ pub fn mux_table_work_masks_interrupts() -> Result<(), String> {
     })
 }
 
-/// Arm the deadline timer `ns` from now, whatever the caller's `IF`.
-fn arm_deadline_in(ns: u64) {
+/// Arm the deadline timer `ns` from now, whatever the caller's `IF`; returns
+/// the deadline.
+fn arm_deadline_in(ns: u64) -> u64 {
     let now = crate::arch::time::monotonic_ns();
     crate::arch::irq::without(|| crate::arch::timer::program_deadline(Some(now + ns), now));
+    now + ns
 }
 
 /// Soak: a second of ticks, and a deadline interrupt every 50 us or so, land
@@ -182,10 +184,14 @@ pub fn soak_timers_never_find_table_held() -> Result<(), String> {
     let _ = harness::take_table_holder_interrupts();
     let _ = harness::take_unmasked_table_lock();
     let start = task::ticks();
-    let mut rounds = 0u64;
+    let (mut rounds, mut deadline) = (0u64, 0u64);
     with_irqs_on(true, || {
         while task::ticks() < start + SOAK_TICKS && rounds < SOAK_MAX_ROUNDS {
-            arm_deadline_in(50_000);
+            // Only once the last one passed: arming again sooner would put it
+            // off for ever.
+            if crate::arch::time::monotonic_ns() > deadline {
+                deadline = arm_deadline_in(50_000);
+            }
             mux_table_work();
             rounds += 1;
         }
@@ -221,22 +227,24 @@ pub fn deadline_reports_table_holder() -> Result<(), String> {
     kernel_task_only();
     let _ = harness::take_table_holder_interrupts();
     let (start, until) = (task::ticks(), monotonic_ns() + 2_000_000_000);
-    let mut found = 0;
+    // Ticks are read before the interrupts found, so one that lands between
+    // the two reads only helps.
+    let (mut found, mut ticks) = (0, 0);
     with_irqs_on(true, || {
         harness::with_table_locked(|| {
-            while found < task::ticks() - start + 10 && monotonic_ns() < until {
+            while found < ticks + 10 && monotonic_ns() < until {
                 arm_deadline_in(200_000);
                 let next = monotonic_ns() + 1_000_000;
                 while monotonic_ns() < next {
                     core::hint::spin_loop();
                 }
+                ticks = task::ticks() - start;
                 found += harness::take_table_holder_interrupts();
             }
         });
         Ok(())
     })?;
     let _ = harness::take_unmasked_table_lock();
-    let ticks = task::ticks() - start;
     check!(
         found >= ticks + 10,
         "{found} timer interrupts found the held table over {ticks} ticks"
