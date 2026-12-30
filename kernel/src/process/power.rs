@@ -87,9 +87,10 @@ pub(crate) fn stop(op: u64) -> ! {
 
 /// Flush every filesystem before the machine stops, so a clean shutdown leaves
 /// a consistent volume (the ext2 data volume is marked clean here). Runs with
-/// interrupts still on: the block drivers and the mount lock expect to be
-/// scheduled normally. A failure is logged, never fatal -- the stop proceeds,
-/// and the volume stays dirty so the next mount knows.
+/// interrupts off, as any syscall's work: the block drivers and the mount
+/// lock park while they wait, so other tasks still run. A failure is logged,
+/// never fatal -- the stop proceeds, and the volume stays dirty so the next
+/// mount knows.
 #[cfg_attr(lazyos_tests, allow(dead_code))] // the suite proves the gate only
 fn sync_filesystems() {
     // Everything but the kernel task and the caller should be gone by now:

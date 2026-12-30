@@ -365,6 +365,14 @@ fn by_name(name: &str) -> Option<&'static VirtioBlk> {
         .find(|device| NAMES[device.index] == name)
 }
 
+/// Address and length of every slot's queue memory, for the kernel suite.
+#[cfg(lazyos_tests)]
+pub fn queue_memory() -> impl Iterator<Item = (u64, usize)> {
+    SLOTS
+        .iter()
+        .map(|slot| (slot.queue.0.get() as u64, QUEUE_BYTES))
+}
+
 /// How the device `name` is driven (`"modern"`, `"legacy io 0x..."`), for the
 /// kernel suite (issue #497).
 #[cfg(lazyos_tests)]

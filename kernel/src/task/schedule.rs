@@ -78,7 +78,8 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
         return current_rsp;
     }
     // SAFETY: `current_rsp` is the frame the gate saved for the interrupted context.
-    let from_user = unsafe { signal::saved_frame(current_rsp) }.user_mode();
+    let interrupted = unsafe { signal::saved_frame(current_rsp) };
+    let (from_user, pc) = (interrupted.user_mode(), interrupted.pc());
     let quiet = preempt::interrupted_quiet_context(from_user);
     let boot_cpu = crate::arch::cpu::id() == 0;
     // Timer periods this entry stands for, for the interval timers' CPU
@@ -100,7 +101,7 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
         #[cfg(lazyos_tests)]
         harness::note_tick_locks();
     }
-    if tick && diag::tick_finds_table_held(from_user, current_rsp) {
+    if tick && diag::interrupt_finds_table_held(from_user, pc) {
         return current_rsp;
     }
     if tick {

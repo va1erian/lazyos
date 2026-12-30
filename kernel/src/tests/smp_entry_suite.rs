@@ -66,7 +66,7 @@ fn tick_never_finds_table_held() -> Result<(), String> {
     use crate::task::{harness, introspect::TaskSnapshot};
     kernel_task_only();
     let _ = harness::take_tick_lock_stats();
-    let _ = harness::take_table_holder_ticks();
+    let _ = harness::take_table_holder_interrupts();
     let start = task::ticks();
     let mut rounds = 0u64;
     with_irqs_on(true, || {
@@ -77,7 +77,7 @@ fn tick_never_finds_table_held() -> Result<(), String> {
         Ok(())
     })?;
     let (in_kernel, _) = harness::take_tick_lock_stats();
-    let held = harness::take_table_holder_ticks();
+    let held = harness::take_table_holder_interrupts();
     let elapsed = task::ticks() - start;
     check!(
         elapsed >= SOAK_TICKS,

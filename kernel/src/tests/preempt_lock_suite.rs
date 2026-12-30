@@ -139,6 +139,119 @@ pub fn soak_ticks_never_preempt_lock_holders() -> Result<(), String> {
     Ok(())
 }
 
+/// The kernel task's work that reaches the task table: a dead driver's claims
+/// released by the mux's bottom half, and the shutdown watchdog's kill.
+/// Slot 5 is empty here, so the release only looks it up.
+fn mux_table_work() {
+    crate::dev::note_task_exited(5);
+    crate::dev::intx::service();
+    crate::process::power::watchdog::kill_userspace();
+}
+
+/// The kernel task's own calls into the task table mask interrupts, though
+/// the mux makes them with `IF=1`, and hand `IF=1` back. The first pass
+/// proves the check sees a table locked with interrupts on.
+pub fn mux_table_work_masks_interrupts() -> Result<(), String> {
+    kernel_task_only();
+    let _ = harness::take_unmasked_table_lock();
+    with_irqs_on(false, || {
+        harness::with_table_locked(|| ());
+        check!(
+            harness::take_unmasked_table_lock().is_some(),
+            "a table locked with interrupts on went unnoticed"
+        );
+        mux_table_work();
+        check!(crate::arch::irq::enabled(), "the caller's IF=1 was lost");
+        match harness::take_unmasked_table_lock() {
+            Some(at) => Err(format!("{at} locked the task table with interrupts on")),
+            None => Ok(()),
+        }
+    })
+}
+
+/// Arm the deadline timer `ns` from now, whatever the caller's `IF`; returns
+/// the deadline.
+fn arm_deadline_in(ns: u64) -> u64 {
+    let now = crate::arch::time::monotonic_ns();
+    crate::arch::irq::without(|| crate::arch::timer::program_deadline(Some(now + ns), now));
+    now + ns
+}
+
+/// Soak: a second of ticks, and a deadline interrupt every 50 us or so, land
+/// on the kernel task's table work. None may find the table held.
+pub fn soak_timers_never_find_table_held() -> Result<(), String> {
+    kernel_task_only();
+    let _ = harness::take_table_holder_interrupts();
+    let _ = harness::take_unmasked_table_lock();
+    let start = task::ticks();
+    let (mut rounds, mut deadline) = (0u64, 0u64);
+    with_irqs_on(true, || {
+        while task::ticks() < start + SOAK_TICKS && rounds < SOAK_MAX_ROUNDS {
+            // Only once the last one passed: arming again sooner would put it
+            // off for ever.
+            if crate::arch::time::monotonic_ns() > deadline {
+                deadline = arm_deadline_in(50_000);
+            }
+            mux_table_work();
+            rounds += 1;
+        }
+        Ok(())
+    })?;
+    let held = harness::take_table_holder_interrupts();
+    let elapsed = task::ticks() - start;
+    check!(
+        elapsed >= SOAK_TICKS,
+        "only {elapsed} ticks in {rounds} rounds: the timer did not run"
+    );
+    check!(
+        held == 0,
+        "{held} timer interrupts found the task table held ({rounds} rounds)"
+    );
+    if let Some(at) = harness::take_unmasked_table_lock() {
+        return Err(format!("{at} locked the task table with interrupts on"));
+    }
+    Ok(())
+}
+
+/// A deadline interrupt that stops a holder of the task table is reported,
+/// as a tick is, instead of spinning on the table forever: here the table is
+/// held with interrupts on, against the rule, while deadlines pass. More
+/// interrupts than ticks proves the deadline timer's own were seen.
+#[cfg(target_arch = "x86_64")]
+pub fn deadline_reports_table_holder() -> Result<(), String> {
+    use crate::arch::time::monotonic_ns;
+    if !crate::arch::timer::deadline_available() {
+        crate::trace::test!("preempt_deadline_reports_table_holder:INFO:no deadline timer");
+        return Ok(());
+    }
+    kernel_task_only();
+    let _ = harness::take_table_holder_interrupts();
+    let (start, until) = (task::ticks(), monotonic_ns() + 2_000_000_000);
+    // Ticks are read before the interrupts found, so one that lands between
+    // the two reads only helps.
+    let (mut found, mut ticks) = (0, 0);
+    with_irqs_on(true, || {
+        harness::with_table_locked(|| {
+            while found < ticks + 10 && monotonic_ns() < until {
+                arm_deadline_in(200_000);
+                let next = monotonic_ns() + 1_000_000;
+                while monotonic_ns() < next {
+                    core::hint::spin_loop();
+                }
+                ticks = task::ticks() - start;
+                found += harness::take_table_holder_interrupts();
+            }
+        });
+        Ok(())
+    })?;
+    let _ = harness::take_unmasked_table_lock();
+    check!(
+        found >= ticks + 10,
+        "{found} timer interrupts found the held table over {ticks} ticks"
+    );
+    Ok(())
+}
+
 /// Run `f` with the PIT line unmasked but `IF` left as the caller has it
 /// (off, like a syscall), restoring the mask afterwards.
 fn with_timer_unmasked<R>(f: impl FnOnce() -> R) -> R {
@@ -221,6 +334,19 @@ pub(super) const CASES: &[(&str, Test)] = &[
     (
         "preempt_soak_ticks_never_preempt_lock_holders",
         soak_ticks_never_preempt_lock_holders,
+    ),
+    (
+        "preempt_mux_table_work_masks_interrupts",
+        mux_table_work_masks_interrupts,
+    ),
+    (
+        "preempt_soak_timers_never_find_table_held",
+        soak_timers_never_find_table_held,
+    ),
+    #[cfg(target_arch = "x86_64")]
+    (
+        "preempt_deadline_reports_table_holder",
+        deadline_reports_table_holder,
     ),
     (
         "preempt_poll_until_masks_every_attempt",

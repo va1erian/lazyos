@@ -37,17 +37,35 @@ const TX_QUEUE: u64 = 1;
 /// Offset of the TX packet inside [`Region`].
 const PACKET_OFFSET: usize = 12288;
 
-/// One contiguous region of the kernel image, aligned as the legacy queue
-/// asks: the queue address register holds a 4 KiB frame number, so the
-/// descriptor table, rings and packet must be physically contiguous.
+/// Bytes the device is given: descriptor table, rings and packet.
+const QUEUE_BYTES: usize = 16384;
+
+/// Kernel memory, aligned as the legacy queue asks, to take the queue from.
+/// The queue address register holds a 4 KiB frame number, so the queue must be
+/// physically contiguous, which `.bss` is not everywhere (`block::phys_run`).
+/// Its gaps are 2 MiB apart, so one side of a gap in twice the size holds it.
 #[repr(C, align(4096))] // arch-ok: the legacy queue's alignment (virtio 1.0, 2.4.2), a device unit
-struct Region(UnsafeCell<[u8; 16384]>);
+struct Region(UnsafeCell<[u8; 2 * QUEUE_BYTES]>);
+
+impl Region {
+    /// The first physically contiguous [`QUEUE_BYTES`] of the region.
+    fn run(&self) -> Option<(*mut u8, u64)> {
+        let start = self.0.get() as *mut u8;
+        (0..=QUEUE_BYTES)
+            .step_by(1 << QUEUE_PFN_SHIFT)
+            .map(|offset| start.wrapping_add(offset))
+            .find_map(|base| {
+                let phys = crate::block::phys_run(base as u64, QUEUE_BYTES)?;
+                Some((base, phys.as_u64()))
+            })
+    }
+}
 
 // SAFETY: the device is quiesced (reset) before the test returns, and the
 // region is only touched by the single test that owns it.
 unsafe impl Sync for Region {}
 
-static REGION: Region = Region(UnsafeCell::new([0; 16384]));
+static REGION: Region = Region(UnsafeCell::new([0; 2 * QUEUE_BYTES]));
 
 fn info(msg: &str) {
     crate::trace::test!("dev_irq_real_device_end_to_end:INFO:{msg}");
@@ -148,13 +166,10 @@ fn drive(
     let size = expect_ok(io(QUEUE_SIZE, 2, false, 0), "queue size")? as usize;
     check!((1..=256).contains(&size), "unexpected queue size {size}");
 
-    let base = REGION.0.get() as *mut u8;
-    // SAFETY: the region is 16 KiB of our own static memory, no device is
+    let (base, phys) = REGION.run().ok_or("no contiguous run for the queue")?;
+    // SAFETY: the run is `QUEUE_BYTES` of our own static memory, no device is
     // using it yet (it was just reset), and every offset below is inside it.
-    unsafe { core::ptr::write_bytes(base, 0, 16384) };
-    let phys = crate::block::virt_to_phys(base as u64)
-        .ok_or("no physical address for the queue")?
-        .as_u64();
+    unsafe { core::ptr::write_bytes(base, 0, QUEUE_BYTES) };
     check!(
         phys < 1 << 32,
         "queue at {phys:#x} is above the legacy 32-bit PFN limit"

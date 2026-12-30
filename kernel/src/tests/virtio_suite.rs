@@ -173,7 +173,64 @@ pub fn virtio_read_throughput() -> Result<(), String> {
     Ok(())
 }
 
+/// Every slot's queue is one physical run: the device is given only its base.
+fn virtio_queues_are_contiguous() -> Result<(), String> {
+    for (index, (virt, len)) in block::virtio::queue_memory().enumerate() {
+        check!(
+            block::phys_run(virt, len).is_some(),
+            "slot {index}'s queue at {virt:#x} is not one physical run"
+        );
+    }
+    Ok(())
+}
+
+/// `phys_run` against the kernel image as the loader laid it out: 16 MiB of
+/// pages around the queues, each two-page run accepted exactly when its
+/// frames are adjacent, and an empty or wrapping one never.
+fn virtio_phys_run_refuses_gaps() -> Result<(), String> {
+    const PAGE: u64 = crate::mem::PAGE_SIZE;
+    /// Pages looked at, half on either side.
+    const SPAN: u64 = 1 << 12;
+    let (virt, _) = block::virtio::queue_memory().next().ok_or("no slot")?;
+    let first = virt.saturating_sub(SPAN / 2 * PAGE);
+    let (mut runs, mut gaps) = (0u32, 0u32);
+    for page in 0..SPAN {
+        let at = first + page * PAGE;
+        let next = at + PAGE;
+        let (Some(low), Some(high)) = (block::virt_to_phys(at), block::virt_to_phys(next)) else {
+            continue;
+        };
+        let adjacent = high.as_u64() == low.as_u64() + PAGE;
+        // Two pages whole, and two bytes either side of the page boundary.
+        for (start, len) in [(at, 2 * PAGE as usize), (next - 1, 2)] {
+            check!(
+                block::phys_run(start, len).is_some() == adjacent,
+                "{len} bytes at {start:#x}: frames {low:?}, {high:?}"
+            );
+        }
+        check!(
+            block::phys_run(at, PAGE as usize) == Some(low),
+            "one page at {at:#x} is always a run"
+        );
+        if adjacent {
+            runs += 1;
+        } else {
+            gaps += 1;
+        }
+    }
+    crate::trace::test!("virtio_phys_run_refuses_gaps:INFO:{runs} adjacent pages, {gaps} gaps");
+    check!(runs > 0, "nothing mapped around {virt:#x}");
+    check!(block::phys_run(virt, 0).is_none(), "an empty run");
+    check!(
+        block::phys_run(virt, usize::MAX).is_none(),
+        "a wrapping run"
+    );
+    Ok(())
+}
+
 pub(super) const CASES: &[(&str, Test)] = &[
+    ("virtio_queues_are_contiguous", virtio_queues_are_contiguous),
+    ("virtio_phys_run_refuses_gaps", virtio_phys_run_refuses_gaps),
     ("virtio_roundtrip_unaligned", virtio_roundtrip_unaligned),
     ("virtio_read_throughput", virtio_read_throughput),
 ];

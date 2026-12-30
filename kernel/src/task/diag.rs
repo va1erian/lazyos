@@ -57,34 +57,33 @@ pub fn table_locked() -> bool {
     TASKS.is_locked()
 }
 
-/// Whether a tick that interrupted the kernel context saved at `rsp` (from
-/// user code when `from_user`) finds the task table held. That context is the holder
-/// (this CPU holds the entry lock, so no other CPU runs kernel code), and
-/// the scheduler would spin on the table forever: a kernel path took it
-/// with interrupts on, against the #382 rule. Test kernels count the tick
-/// and skip it (`harness::take_table_holder_ticks`), so a case fails
-/// instead of hanging; any other kernel panics with the interrupted `rip`.
-pub fn tick_finds_table_held(from_user: bool, rsp: u64) -> bool {
+/// Whether a timer interrupt (the tick, or the deadline timer's) that
+/// stopped code at `pc` (user code when `from_user`) finds the task table
+/// held. That context is the holder (this CPU holds the entry lock, so no
+/// other CPU runs kernel code), and the handler would spin on the table
+/// forever: a kernel path took it with interrupts on, against the #382 rule.
+/// Test kernels count the interrupt and skip it
+/// (`harness::take_table_holder_interrupts`), so a case fails instead of
+/// hanging; any other kernel panics with the interrupted `pc`.
+pub fn interrupt_finds_table_held(from_user: bool, pc: u64) -> bool {
     if from_user || !TASKS.is_locked() {
         return false;
     }
     #[cfg(lazyos_tests)]
     {
-        let _ = rsp;
-        super::harness::note_table_held_tick();
+        let _ = pc;
+        super::harness::note_table_held_interrupt();
         true
     }
     #[cfg(not(lazyos_tests))]
-    table_held_at_tick(rsp)
+    table_held(pc)
 }
 
 #[cfg(not(lazyos_tests))]
 #[cold]
-fn table_held_at_tick(rsp: u64) -> ! {
-    // SAFETY: `rsp` is the frame the gate saved for the interrupted context.
-    let rip = unsafe { saved_frame(rsp) }.pc();
+fn table_held(pc: u64) -> ! {
     panic!(
-        "tick: CPU{} interrupted rip {rip:#x} holding the task table (taken with interrupts on)",
+        "timer: CPU{} interrupted pc {pc:#x} holding the task table (taken with interrupts on)",
         crate::arch::cpu::id()
     )
 }
