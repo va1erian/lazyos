@@ -213,7 +213,7 @@ signal to another process
 it does *not* do: the app's own `files` stay consent text, a confined process
 is still the user's uid (the label, not ownership, protects the user's
 files), and the gaps listed on that page (no per-process `/proc`, a shared
-audit ring, a path-based gate for a symlink-free filesystem) apply.
+audit ring, a path-based gate) apply.
 
 ---
 

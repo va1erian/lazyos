@@ -153,8 +153,8 @@ fn sweep(
                     let _ = volume.rmdir(&path);
                 }
             }
-            FileKind::File if keep.contains(&path) => {}
-            FileKind::File => {
+            FileKind::File | FileKind::Symlink if keep.contains(&path) => {}
+            FileKind::File | FileKind::Symlink => {
                 let size = volume.lookup(&path).map_or(0, |meta| meta.size);
                 match volume.unlink(&path) {
                     Ok(()) => {

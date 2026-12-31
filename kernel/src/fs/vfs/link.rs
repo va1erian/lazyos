@@ -1,4 +1,4 @@
-//! `link`: a further name for a regular file (issue #871).
+//! `link`: a further name for a regular file or a symbolic link (issue #871).
 //!
 //! The rules are Linux's, `fs.protected_hardlinks` included:
 //!
@@ -13,6 +13,9 @@
 //!   read *and* write it (`EPERM` otherwise). Without that a user could pin a
 //!   file another user is about to delete, or plant a name for a privileged
 //!   program's file in a directory they control;
+//! * nobody but its owner and root may link a symbolic link: who owns a link
+//!   decides who follows it (`follow.rs`), and a borrowed one would be
+//!   trusted for its owner's sake in a place of the borrower's choosing;
 //! * a confined label ([`crate::ipc::confine`]) must be allowed to *write*
 //!   the existing name, the most any name of a file can give it: a link never
 //!   reaches through a new path what the rules refuse through the old one.
@@ -30,7 +33,7 @@ use super::{
 };
 
 impl Vfs {
-    /// Give the regular file at `existing` the name `new`, as `id`.
+    /// Give the file or symbolic link at `existing` the name `new`, as `id`.
     pub fn link(&self, id: Id, existing: &str, new: &str) -> Result<(), FsError> {
         let old = Path::parse(existing);
         let new = Path::parse(new);
@@ -84,6 +87,9 @@ impl Vfs {
 fn may_link(id: Id, file: &Meta) -> Result<(), FsError> {
     if id.is_root() || id.uid == file.uid {
         return Ok(());
+    }
+    if file.kind == FileKind::Symlink {
+        return Err(FsError::NotPermitted);
     }
     let setgid_exec = file.mode & S_ISGID != 0 && file.mode & 0o010 != 0;
     if file.mode & S_ISUID != 0 || setgid_exec {

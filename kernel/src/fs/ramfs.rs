@@ -323,6 +323,18 @@ impl Filesystem for RamFs {
         self.link_names(existing, new, caller)
     }
 
+    fn has_symlinks(&self) -> bool {
+        true
+    }
+
+    fn symlink(&self, path: &str, target: &str, owner: Id) -> Result<Meta, FsError> {
+        self.make_symlink(path, target, owner)
+    }
+
+    fn read_link(&self, path: &str) -> Result<String, FsError> {
+        self.link_text(path)
+    }
+
     fn unlink(&self, path: &str) -> Result<(), FsError> {
         let mut inner = self.inner.lock();
         let (parent, name) = Self::resolve_parent(&inner, path)?;

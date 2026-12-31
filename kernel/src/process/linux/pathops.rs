@@ -4,9 +4,11 @@
 //! resolution and `open`/`openat`) purely to stay under the file size limit;
 //! the two are one responsibility and share its helpers freely.
 
-use crate::fs::vfs::{self, FsError, Id};
+use crate::fs::vfs::{self, FileKind, FsError, Id, Last};
 
-use super::cwd::{names_dot, read_path, resolve_at, user_path, AT_FDCWD};
+use super::cwd::{
+    last_of, names_dot, read_path, resolve_at, user_path, AT_FDCWD, AT_SYMLINK_NOFOLLOW,
+};
 use super::errno::{err, fs_err, EINVAL};
 use super::path::synthetic_meta;
 
@@ -20,7 +22,7 @@ pub(super) fn sys_mkdir(path: u64, mode: u64) -> u64 {
 
 /// `mkdirat(dirfd, path, mode)`.
 pub(super) fn sys_mkdirat(dirfd: u64, path: u64, mode: u64) -> u64 {
-    match user_path(dirfd, path) {
+    match user_path(dirfd, path, Last::New) {
         Ok(path) => mkdir_path(&path, mode),
         Err(code) => code,
     }
@@ -63,7 +65,7 @@ fn unlink_at(dirfd: u64, path: u64, directory: bool) -> u64 {
     if directory && names_dot(&raw) {
         return err(EINVAL);
     }
-    let path = match resolve_at(dirfd, &raw) {
+    let path = match resolve_at(dirfd, &raw, Last::Entry) {
         Ok(path) => path,
         Err(code) => return code,
     };
@@ -85,7 +87,10 @@ pub(super) fn sys_rename(from: u64, to: u64) -> u64 {
 
 /// `renameat(olddirfd, oldpath, newdirfd, newpath)`.
 pub(super) fn sys_renameat(from_dirfd: u64, from: u64, to_dirfd: u64, to: u64) -> u64 {
-    match (user_path(from_dirfd, from), user_path(to_dirfd, to)) {
+    match (
+        user_path(from_dirfd, from, Last::Entry),
+        user_path(to_dirfd, to, Last::Entry),
+    ) {
         (Ok(from), Ok(to)) => rename_paths(&from, &to),
         (Err(code), _) | (_, Err(code)) => code,
     }
@@ -99,7 +104,10 @@ pub(super) fn sys_renameat2(from_dirfd: u64, from: u64, to_dirfd: u64, to: u64, 
     if flags & !RENAME_NOREPLACE != 0 {
         return err(EINVAL);
     }
-    match (user_path(from_dirfd, from), user_path(to_dirfd, to)) {
+    match (
+        user_path(from_dirfd, from, Last::Entry),
+        user_path(to_dirfd, to, Last::Entry),
+    ) {
         (Ok(from), Ok(to)) => {
             // Checked just before the rename: another process could create
             // the target only if the rename itself blocked on the disk first.
@@ -140,16 +148,36 @@ pub(super) fn sys_access(path: u64, mode: u64) -> u64 {
     sys_faccessat(AT_FDCWD, path, mode)
 }
 
-/// `faccessat(dirfd, path, mode)` (and `faccessat2`, whose flags only choose
-/// effective ids or no symlink-following: the checks already use the one id a
-/// task has, and there are no symlinks).
+/// `faccessat(dirfd, path, mode)`.
 pub(super) fn sys_faccessat(dirfd: u64, path: u64, mode: u64) -> u64 {
-    match user_path(dirfd, path) {
-        Ok(path) => match check_path(&path, (mode & 0o7) as u8) {
-            Ok(()) => 0,
-            Err(error) => fs_err(error),
-        },
-        Err(code) => code,
+    access_at(dirfd, path, mode, 0)
+}
+
+/// `faccessat2(dirfd, path, mode, flags)`. `AT_EACCESS` changes nothing (a
+/// task has one id); `AT_SYMLINK_NOFOLLOW` asks about a link itself, whose
+/// mode refuses nobody.
+pub(super) fn sys_faccessat2(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
+    const AT_EACCESS: u64 = 0x200;
+    const AT_EMPTY_PATH: u64 = 0x1000;
+    if mode & !0o7 != 0 || flags & !(AT_SYMLINK_NOFOLLOW | AT_EACCESS | AT_EMPTY_PATH) != 0 {
+        return err(EINVAL);
+    }
+    access_at(dirfd, path, mode, flags)
+}
+
+fn access_at(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
+    let last = last_of(flags);
+    let path = match user_path(dirfd, path, last) {
+        Ok(path) => path,
+        Err(code) => return code,
+    };
+    let kept_link = last == Last::Keep
+        && crate::fs::abi_stat(Id::current(), &path)
+            .is_ok_and(|meta| meta.kind == FileKind::Symlink);
+    let mask = if kept_link { 0 } else { (mode & 0o7) as u8 };
+    match check_path(&path, mask) {
+        Ok(()) => 0,
+        Err(error) => fs_err(error),
     }
 }
 

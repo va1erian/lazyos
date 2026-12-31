@@ -21,7 +21,6 @@ use user::sys;
 use crate::ring::Record;
 
 const ENOENT: i64 = 2;
-const EISDIR: i64 = 21;
 const EFBIG: i64 = 27;
 /// Largest journal `TailFile` reads. `logd`'s own files stay under
 /// [`logstore::FILE_CAP`]; a bigger one (`pkg.log`) is refused with `EFBIG`.
@@ -69,8 +68,10 @@ impl JournalFs for LogsDir {
     fn read(&mut self, name: &str, out: &mut Vec<u8>) -> Result<bool, i64> {
         let path = path(name);
         let size = match files::stat(&path) {
-            Ok((_, Kind::Dir)) => return Err(EISDIR),
-            Ok((size, Kind::File)) => size as usize,
+            Ok((size, kind)) => {
+                kind.need_file()?;
+                size as usize
+            }
             Err(ENOENT) => return Ok(false),
             Err(errno) => return Err(errno),
         };

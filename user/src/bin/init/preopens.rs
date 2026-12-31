@@ -129,6 +129,7 @@ fn node(path: &str) -> Node {
     match files::stat(path) {
         Ok((_, Kind::Dir)) => Node::Dir,
         Ok((_, Kind::File)) => Node::File,
-        Err(_) => Node::Missing,
+        // A WASI program goes through no link, so one opens nothing for it.
+        Ok((_, Kind::Link)) | Err(_) => Node::Missing,
     }
 }

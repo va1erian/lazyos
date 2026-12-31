@@ -8,7 +8,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use user::files::{self, Kind};
+use user::files;
 
 use super::trace;
 
@@ -17,10 +17,9 @@ struct Files;
 
 impl fwload::Reader for Files {
     fn size(&mut self, path: &str) -> Result<u64, i64> {
-        match files::stat(path)? {
-            (_, Kind::Dir) => Err(21), // EISDIR
-            (size, Kind::File) => Ok(size),
-        }
+        let (size, kind) = files::stat(path)?;
+        kind.need_file()?;
+        Ok(size)
     }
 
     fn read(&mut self, path: &str, max: usize, out: &mut Vec<u8>) -> Result<(), i64> {

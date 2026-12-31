@@ -7,7 +7,8 @@
 //!
 //! **Model mode** (low bit clear). The script is a list of four-byte
 //! operations (mkdir, create, write, truncate, unlink, rmdir, rename, read,
-//! and a hard link when the kind byte is 8 modulo 16) applied to a freshly
+//! a hard link when the kind byte is 8 modulo 16, and a symbolic link when it
+//! is 9 modulo 32) applied to a freshly
 //! formatted volume and to a plain `BTreeMap` model of the tree, where the
 //! names of one file share its contents. Every result must agree with the model (success versus failure,
 //! file contents), and at the end the whole tree must match the model, the
@@ -48,17 +49,30 @@ enum Node {
     Dir,
     /// One file's contents, shared by every name of it (hard links).
     File(Rc<RefCell<Vec<u8>>>),
+    /// A symbolic link's target, shared like a file's contents.
+    Symlink(Rc<String>),
 }
 
 impl Node {
     fn file(bytes: Vec<u8>) -> Node {
         Node::File(Rc::new(RefCell::new(bytes)))
     }
+
+    /// Whether two names lead to this one node.
+    fn is(&self, other: &Node) -> bool {
+        match (self, other) {
+            (Node::File(a), Node::File(b)) => Rc::ptr_eq(a, b),
+            (Node::Symlink(a), Node::Symlink(b)) => Rc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
 }
 
 /// The operation kind of a script word: 0 to 7 as always, and 8 (modulo 16)
 /// a hard link, so the checked-in seeds keep their meaning.
 const LINK: u8 = 8;
+/// A symbolic link, 9 modulo 32 (the other half of 9 modulo 16 stays a create).
+const SYMLINK: u8 = 9;
 
 type Model = BTreeMap<String, Node>;
 
@@ -134,7 +148,11 @@ fn model_mode(io: &MemIo, script: &[u8], cached: bool) {
 
 /// Apply one operation to the volume and the model; `false` on `NoSpace`.
 fn step(fs: &Ext2, model: &mut Model, op: &[u8]) -> bool {
-    let kind = if op[0] % 16 == LINK { LINK } else { op[0] % 8 };
+    let kind = match op[0] {
+        k if k % 16 == LINK => LINK,
+        k if k % 32 == SYMLINK => SYMLINK,
+        k => k % 8,
+    };
     let (a, b, c) = (op[1], op[2], op[3]);
     let tag = std::format!("op {op:?}");
     let dir = path_of(a, None);
@@ -175,7 +193,7 @@ fn step(fs: &Ext2, model: &mut Model, op: &[u8]) -> bool {
             })
         }
         4 => {
-            let ok = matches!(model.get(&file), Some(Node::File(_)));
+            let ok = matches!(model.get(&file), Some(Node::File(_) | Node::Symlink(_)));
             check(&tag, fs.unlink(&file), ok, || {
                 model.remove(&file);
             })
@@ -191,6 +209,18 @@ fn step(fs: &Ext2, model: &mut Model, op: &[u8]) -> bool {
             })
         }
         6 => rename_op(fs, model, &file, &path_of(c, Some(b))),
+        SYMLINK => {
+            // Up to 1276 bytes: in the inode, in a block, and too long for a
+            // 1 KiB one.
+            let target = "/t".repeat(1 + usize::from(c) * 5 / 2);
+            let ok = parent_ok
+                && !model.contains_key(&file)
+                && target.len() < fs.statfs().map_or(0, |s| s.block_size as usize);
+            let made = fs.symlink(&file, &target, Owner::ROOT).map(drop);
+            check(&tag, made, ok, || {
+                model.insert(file, Node::Symlink(Rc::new(target)));
+            })
+        }
         LINK => link_op(fs, model, &file, &path_of(c, Some(b / 4))),
         _ => {
             let want = match model.get(&file) {
@@ -258,7 +288,7 @@ fn write_op(
 
 fn rename_op(fs: &Ext2, model: &mut Model, from: &str, to: &str) -> Result<(), Ext2Error> {
     let to_dir = to.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let source_is_file = matches!(model.get(from), Some(Node::File(_)));
+    let source_is_file = matches!(model.get(from), Some(Node::File(_) | Node::Symlink(_)));
     let dest_ok = to_dir.is_empty() || matches!(model.get(to_dir), Some(Node::Dir));
     let dest_free_or_file = !matches!(model.get(to), Some(Node::Dir));
     // Renaming a path onto itself is a no-op that succeeds even when it names
@@ -267,7 +297,7 @@ fn rename_op(fs: &Ext2, model: &mut Model, from: &str, to: &str) -> Result<(), E
     // Two names of one file: POSIX makes the rename a no-op that keeps both.
     let same_file = matches!(
         (model.get(from), model.get(to)),
-        (Some(Node::File(a)), Some(Node::File(b))) if Rc::ptr_eq(a, b)
+        (Some(a), Some(b)) if a.is(b)
     );
     check(
         &std::format!("rename {from} {to}"),
@@ -288,7 +318,7 @@ fn rename_op(fs: &Ext2, model: &mut Model, from: &str, to: &str) -> Result<(), E
 fn link_op(fs: &Ext2, model: &mut Model, from: &str, to: &str) -> Result<(), Ext2Error> {
     let to_dir = to.rsplit_once('/').map_or("", |(dir, _)| dir);
     let source = match model.get(from) {
-        Some(node @ Node::File(_)) => Some(node.clone()),
+        Some(node @ (Node::File(_) | Node::Symlink(_))) => Some(node.clone()),
         _ => None,
     };
     let dest_ok = to_dir.is_empty() || matches!(model.get(to_dir), Some(Node::Dir));
@@ -316,19 +346,25 @@ fn compare_tree(fs: &Ext2, model: &Model) {
             (Node::Dir, Some(Node::Dir)) => {}
             (Node::File(want), Some(Node::File(got))) => {
                 assert_eq!(*got.borrow(), *want.borrow(), "contents of {path}");
-                let names = model
-                    .values()
-                    .filter(|other| matches!(other, Node::File(o) if Rc::ptr_eq(o, want)))
-                    .count();
-                assert_eq!(
-                    fs.lookup(path).map(|meta| meta.nlink),
-                    Ok(names as u32),
-                    "link count of {path}"
-                );
+                check_names(fs, model, path, node);
+            }
+            (Node::Symlink(want), Some(Node::Symlink(got))) => {
+                assert_eq!(got, want, "target of {path}");
+                check_names(fs, model, path, node);
             }
             _ => panic!("{path} differs from the model"),
         }
     }
+}
+
+/// `path`'s link count is the number of names the model gives its node.
+fn check_names(fs: &Ext2, model: &Model, path: &str, node: &Node) {
+    let names = model.values().filter(|other| other.is(node)).count();
+    assert_eq!(
+        fs.lookup(path).map(|meta| meta.nlink),
+        Ok(names as u32),
+        "link count of {path}"
+    );
 }
 
 fn walk(fs: &Ext2, dir: &str, out: &mut Model) {
@@ -348,6 +384,10 @@ fn walk(fs: &Ext2, dir: &str, out: &mut Model) {
             FileKind::File => {
                 out.insert(path.clone(), Node::file(fs.read_file(&path).expect("read")));
             }
+            FileKind::Symlink => {
+                let target = fs.read_link(&path).expect("read_link");
+                out.insert(path, Node::Symlink(Rc::new(target)));
+            }
         }
     }
 }
@@ -362,6 +402,10 @@ fn corruption_mode(io: &MemIo, script: &[u8]) {
         for (path, size) in [("/a", 100usize), ("/d0/b", 5000), ("/d0/sub/c", 40_000)] {
             fs.write_file(path, &std::vec![7u8; size], 0o644, 0, 0, 5)
                 .expect("seed");
+        }
+        for (path, len) in [("/d0/fast", 9), ("/d1/slow", 300)] {
+            fs.symlink(path, &"x".repeat(len), Owner::ROOT)
+                .expect("symlink");
         }
         fs.flush().expect("flush");
     }
@@ -381,6 +425,8 @@ fn corruption_mode(io: &MemIo, script: &[u8]) {
     let _ = fs.write_file("/new/x", &[1u8; 3000], 0o600, 1, 2, 9);
     let _ = fs.rename("/a", "/new/a");
     let _ = fs.truncate("/new/x", 10);
+    let _ = fs.rename("/d0/fast", "/new/fast");
+    let _ = fs.unlink("/d1/slow");
     let _ = fs.reclaim_orphans(".unlinked-");
     // The crash repair must refuse or repair, never panic or loop; what it
     // leaves must still be usable.
@@ -416,6 +462,9 @@ fn exercise(fs: &Ext2, dir: &str, depth: usize, budget: &mut usize) {
             }
             FileKind::Dir if depth < 6 => exercise(fs, &path, depth + 1, budget),
             FileKind::Dir => {}
+            FileKind::Symlink => {
+                let _ = fs.read_link(&path);
+            }
         }
     }
 }

@@ -185,7 +185,7 @@ pub fn resolve(mut path: String, mut name: Vec<u8>, mut argv: Vec<Vec<u8>>) -> R
         next.extend(argv.drain(..).skip(1));
         argv = next;
         name = interp.path.as_bytes().to_vec();
-        path = resolve_at(AT_FDCWD, interp.path)?;
+        path = resolve_at(AT_FDCWD, interp.path, vfs::Last::Follow)?;
     }
     Err(err(ELOOP))
 }

@@ -1,9 +1,9 @@
-//! The `stat` family: `stat`/`lstat` (both alias to the same handler; LazyOS
-//! has no symlinks), `fstat`, and `newfstatat`. They all gather an [`Attrs`]
+//! The `stat` family: `stat`, `lstat` (of a symbolic link itself), `fstat`,
+//! and `newfstatat`. They all gather an [`Attrs`]
 //! ([`fd_attrs`] or [`path_attrs`], which [`super::statx`] reuses) and write
 //! them in the CPU's `struct stat` layout (`abi::fill_stat`).
 
-use crate::fs::vfs::{Id, Meta, Times};
+use crate::fs::vfs::{Id, Last, Meta, Times};
 use crate::task::{self, FdKind};
 
 use super::cwd::{user_path, AT_FDCWD};
@@ -132,8 +132,18 @@ pub(super) fn sys_fstat(fd: u64, buf: u64) -> u64 {
     reply(fd_attrs(fd), buf)
 }
 
+/// `stat(path, buf)`.
 pub(super) fn sys_stat_path(path: u64, buf: u64) -> u64 {
-    match user_path(AT_FDCWD, path) {
+    stat_named(path, buf, Last::Follow)
+}
+
+/// `lstat(path, buf)`.
+pub(super) fn sys_lstat(path: u64, buf: u64) -> u64 {
+    stat_named(path, buf, Last::Keep)
+}
+
+fn stat_named(path: u64, buf: u64, last: Last) -> u64 {
+    match user_path(AT_FDCWD, path, last) {
         Ok(path) => reply(path_attrs(&path), buf),
         Err(code) => code,
     }

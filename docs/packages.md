@@ -660,7 +660,8 @@ identity, never a uid: a *system* caller is a service holding `CAP_SETUID`
   ```
 
   `caller_home` is the caller's home from `accountsd`'s `Lookup`. The path is
-  normalised first (`//`, `.` and `..` folded; ext2 has no symlinks) and that
+  normalised first (`//`, `.` and `..` folded; a symbolic link is refused, never
+  followed) and that
   normalised path is the one read, so `/home/user/../admin/x.lzp` is judged as
   `/home/admin/x.lzp`. Anything else is refused with "packages can only be
   installed from /transient, /system/share or your home folder". `elevd`

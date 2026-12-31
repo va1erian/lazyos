@@ -20,7 +20,7 @@ use std::format;
 use std::string::{String, ToString};
 use std::vec::Vec;
 
-use crate::{S_IFDIR, S_IFMT, S_IFREG};
+use crate::{S_IFDIR, S_IFLNK, S_IFMT, S_IFREG};
 
 fn le16(d: &[u8], at: usize) -> u32 {
     u32::from(u16::from_le_bytes([d[at], d[at + 1]]))
@@ -210,6 +210,10 @@ impl<'a> Checker<'a> {
             }
             let inode = self.inode(ino);
             let kind = le16(inode, 0) & u32::from(S_IFMT);
+            if kind == u32::from(S_IFLNK) {
+                self.check_symlink(ino, inode);
+                continue;
+            }
             let blocks = self.claim_blocks(ino, inode);
             if kind == u32::from(S_IFREG) {
                 continue;
@@ -231,6 +235,24 @@ impl<'a> Checker<'a> {
             }
         }
         links
+    }
+
+    /// A symbolic link: a target under 60 bytes sits in the block slots of an
+    /// inode that owns no block; a longer one fills one data block, less its
+    /// terminator.
+    fn check_symlink(&mut self, ino: u32, inode: &'a [u8]) {
+        let len = le32(inode, 4) as usize;
+        let target = if le32(inode, 0x1C) == 0 {
+            &inode[0x28..0x28 + 60]
+        } else {
+            match self.claim_blocks(ino, inode)[..] {
+                [block] => self.block(block),
+                _ => return self.problem(format!("symlink {ino} does not own one block")),
+            }
+        };
+        if len == 0 || len >= target.len() || target[..len].contains(&0) {
+            self.problem(format!("symlink {ino} has a bad target of {len} bytes"));
+        }
     }
 
     /// The live entries of one directory block.

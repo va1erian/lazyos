@@ -9,7 +9,7 @@
 //! [`Filesystem::setattr`]: super::Filesystem::setattr
 
 use super::attr::{now, AttrRequest, SetAttr, Stamp};
-use super::{check_access, FileKind, FsError, Id, Meta, Path, Vfs, S_ISGID, S_ISUID, WRITE};
+use super::{FileKind, FsError, Id, Meta, Path, Vfs, S_ISGID, S_ISUID, WRITE};
 
 impl Vfs {
     /// Change an attribute of `path` (`chmod`/`chown`/`utimensat`). Every
@@ -101,6 +101,10 @@ fn owns(meta: &Meta, id: Id) -> bool {
 /// set setgid on it (the bit would hand out that group's rights); like Linux,
 /// the bit is dropped silently rather than failing the whole call.
 fn chmod_change(meta: &Meta, id: Id, mode: u16, now: i64) -> Result<SetAttr, FsError> {
+    // A link's mode means nothing: whoever asks meant its target.
+    if meta.kind == FileKind::Symlink {
+        return Err(FsError::Loop);
+    }
     if !owns(meta, id) {
         return Err(FsError::NotPermitted);
     }
@@ -173,7 +177,7 @@ fn utimes_change(
         if !touch {
             return Err(FsError::NotPermitted);
         }
-        check_access(meta, id, WRITE)?;
+        super::check_final(meta, id, WRITE)?;
     }
     let resolve = |stamp: Stamp| match stamp {
         Stamp::Now => now,

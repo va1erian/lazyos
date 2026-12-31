@@ -2810,6 +2810,49 @@
     ]
   },
   {
+    "interface": "os.lazy.vfs.v1",
+    "interface_id": "0x13d8f946bc2d9a45",
+    "methods": [
+      {
+        "name": "Symlink",
+        "id": 453641460,
+        "oneway": false,
+        "deadline_ms": 30000
+      },
+      {
+        "name": "ReadLink",
+        "id": 938309737,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "Stat",
+        "id": 1399291575,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "RealPath",
+        "id": 670631710,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "SetOwner",
+        "id": 1182499510,
+        "oneway": false,
+        "deadline_ms": 30000
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.vfs"
+    ]
+  },
+  {
     "interface": "os.lazy.webd.view.v1",
     "interface_id": "0x4fe4e35a0bc7bd89",
     "methods": [

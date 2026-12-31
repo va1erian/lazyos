@@ -1,0 +1,106 @@
+//! Symbolic links under a confined label (docs/architecture/symlinks.md,
+//! rules 4 and 5): the label's rules are asked about the link and about where
+//! it leads, and it cannot make one, by a Linux call or through Messenger.
+
+use super::*;
+use crate::ipc::acl::ANY_INTERFACE;
+use crate::tests::vfs_client::{code, with_services};
+use messenger_generated::os_lazy_vfs_v1 as wire;
+
+const PROFILE: &str = "/home/user/.apps/os.lazy.lazyweb";
+
+fn symlink(target: &str, path: &str) -> i64 {
+    let (target, path) = (c(target), c(path));
+    process::linux::dispatch_for_test(88, target.as_ptr() as u64, path.as_ptr() as u64, 0) as i64
+}
+
+/// Links the user left in the sandbox's own directory, to a place it may read
+/// and to places it may not.
+fn plant() -> Result<(), String> {
+    as_plain_user();
+    for (name, target) in [
+        (
+            "font",
+            "/system/share/fonts/liberation/LiberationSans-Regular.ttf",
+        ),
+        ("key", "/home/user/.ssh/id_rsa"),
+        ("home", "../.."),
+        ("own", "cookie.jar.db"),
+    ] {
+        let ret = symlink(target, &format!("{PROFILE}/{name}"));
+        check!(ret == 0, "planting {name}: {ret}");
+    }
+    check!(opens(&format!("{PROFILE}/key"), O_RDONLY), "the plain user");
+    Ok(())
+}
+
+pub fn links() -> Result<(), String> {
+    with_world(|| {
+        plant()?;
+        // A link outside the sandbox, into it.
+        check!(symlink(PROFILE, "/home/user/way-in") == 0, "way-in");
+        confine_as_user(RULES, &[])?;
+        for name in ["font", "own"] {
+            check!(opens(&format!("{PROFILE}/{name}"), O_RDONLY), "{name}");
+        }
+        for path in [
+            format!("{PROFILE}/key"),
+            format!("{PROFILE}/home/notes.txt"),
+            format!("{PROFILE}/home/.ssh/id_rsa"),
+            String::from("/home/user/way-in/cookie.jar.db"),
+        ] {
+            let got = openat(&path, O_RDONLY);
+            check!(got == EPERM, "the sandbox opened {path}: {got}");
+        }
+        check!(
+            !opens(&format!("{PROFILE}/font"), O_WRONLY),
+            "a read rule wrote through a link"
+        );
+        for target in ["cookie.jar.db", "/home/user/.ssh/id_rsa"] {
+            let got = symlink(target, &format!("{PROFILE}/new"));
+            check!(got == EPERM, "the sandbox made a link: {got}");
+        }
+        check!(unlink(&format!("{PROFILE}/key")) == 0, "removing a link");
+        Ok(())
+    })
+}
+
+/// The Messenger service asks the same rules, and its interface is refused to
+/// a label no rule gives it.
+pub fn vfs_service() -> Result<(), String> {
+    const REFUSED: u64 = EPERM.unsigned_abs();
+    with_world(|| {
+        plant()?;
+        with_services(|client| {
+            check!(
+                code(client.read_link(&format!("{PROFILE}/key"))) == 0,
+                "user"
+            );
+            confine_as_user(RULES, &[])?;
+            let (interface, method) = (wire::INTERFACE_ID, wire::METHOD_STAT);
+            check!(
+                crate::ipc::authorize(task::current(), interface, method, 0).denied(),
+                "a label with no rule for the interface may call it"
+            );
+            confine_as_user(RULES, &[interface])?;
+            check!(
+                !crate::ipc::authorize(task::current(), interface, method, 0).denied(),
+                "the rule does not reach the interface"
+            );
+            check!(interface != ANY_INTERFACE, "an id of its own");
+            let at = |name: &str| format!("{PROFILE}/{name}");
+            check!(code(client.real_path(&at("own"))) == 0, "its own file");
+            check!(code(client.real_path(&at("font"))) == 0, "a font");
+            let refused = [
+                ("a link", code(client.symlink("own", &at("new")))),
+                ("the key", code(client.stat(&at("key"), true))),
+                ("the key's path", code(client.real_path(&at("key")))),
+                ("home", code(client.stat("/home/user/notes.txt", false))),
+            ];
+            for (what, got) in refused {
+                check!(got == REFUSED, "{what} gave {got}");
+            }
+            Ok(())
+        })
+    })
+}

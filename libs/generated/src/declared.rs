@@ -675,6 +675,11 @@ pub static DECLARED_SERVICES: &[services::ServiceDecl] = &[
         interfaces: &[services::Served { name: "os.lazy.usb.audio.v1", id: 0xd48ce91568d0be08 }],
     },
     services::ServiceDecl {
+        name: "os.lazy.vfs",
+        instanced: false,
+        interfaces: &[services::Served { name: "os.lazy.vfs.v1", id: 0x13d8f946bc2d9a45 }],
+    },
+    services::ServiceDecl {
         name: "app.os.lazy.webd.view",
         instanced: false,
         interfaces: &[services::Served { name: "os.lazy.webd.view.v1", id: 0x4fe4e35a0bc7bd89 }, services::Served { name: "os.lazy.webd.net.v1", id: 0xf313574271ceba59 }, services::Served { name: "os.lazy.webd.browser.v1", id: 0x2c352157f6ab1380 }],

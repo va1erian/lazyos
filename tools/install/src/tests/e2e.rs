@@ -266,6 +266,13 @@ fn keeps_an_existing_home_and_copies_one() {
         v.mkdir_p("/user/docs", 0o700, 1000, 1000).unwrap();
         v.write_file("/user/docs/a.txt", b"from the stick", 0o644, 1000, 1000, 0)
             .unwrap();
+        // A link is copied as a link, and never read through: this one leads
+        // out of the home.
+        let owner = ext2fs::Owner {
+            uid: 1000,
+            gid: 1000,
+        };
+        v.symlink("/user/link", "../../etc/passwd", owner).unwrap();
         v.flush().unwrap();
     }
     let into = found.home_extent.clone();
@@ -276,6 +283,8 @@ fn keeps_an_existing_home_and_copies_one() {
         home.read_file("/user/docs/a.txt").unwrap(),
         b"from the stick"
     );
+    assert_eq!(home.read_link("/user/link").unwrap(), "../../etc/passwd");
+    assert_eq!(home.lookup("/user/link").unwrap().uid, 1000);
     assert_eq!(home.lookup("/admin").unwrap().uid, 1001);
     assert!(
         home.lookup("/user/kept.txt").is_err(),

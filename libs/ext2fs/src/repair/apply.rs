@@ -93,8 +93,9 @@ impl Ext2 {
         }
         for &(ino, is_dir) in &scan.orphans {
             let name = self.free_name(lost_found, ino)?;
-            let file_type = if is_dir { FT_DIRECTORY } else { FT_REGULAR };
-            self.add_entry(lost_found, &mut dir, &name, ino, file_type)
+            let kind = live_kind(&self.read_inode(ino)?)
+                .ok_or_else(|| refuse(format!("orphan {ino} died under the repair")))?;
+            self.add_entry(lost_found, &mut dir, &name, ino, entry_type(kind))
                 .map_err(|error| match error {
                     Ext2Error::NoSpace => refuse("/lost+found is full"),
                     error => RepairError::Fs(error),

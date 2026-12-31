@@ -76,5 +76,6 @@ pub(super) fn fs_err(error: FsError) -> u64 {
         FsError::TextBusy => ETXTBSY,
         FsError::TooManyLinks => EMLINK,
         FsError::CrossDevice => EXDEV,
+        FsError::Loop => ELOOP,
     })
 }

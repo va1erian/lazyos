@@ -12,11 +12,11 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Meta};
+use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Last, Meta};
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
-use super::abi::O_DIRECTORY;
+use super::abi::{O_DIRECTORY, O_NOFOLLOW};
 use super::cwd::user_path;
 use super::errno::{err, fs_err, EEXIST, EISDIR, ENOENT, ENOTDIR, EPERM, EROFS};
 use super::fd::{file_meta, open_device_fd, open_snapshot};
@@ -271,36 +271,6 @@ pub(super) fn open_executable(path: &str) -> Result<VfsFile, FsError> {
     }
 }
 
-/// The file [`load_executable`] reads for `path`, as an absolute path: the
-/// file itself, the `/system/bin` program an applet-shaped name stands for, or
-/// BusyBox for an applet alias. This is what `/proc/self/exe` names.
-pub(super) fn real_exe_path(path: &str) -> String {
-    let absolute = format!("/{}", path.trim_start_matches('/'));
-    let exists = |candidate: &str| crate::fs::abi_stat(Id::current(), candidate).is_ok();
-    if exists(&absolute) {
-        return absolute;
-    }
-    let base = absolute.rsplit('/').next().unwrap_or("");
-    for candidate in [system_bin_path(&absolute), system_bin_path(base)]
-        .into_iter()
-        .flatten()
-    {
-        if exists(&candidate) {
-            return candidate;
-        }
-    }
-    String::from(fhs::bin::BUSYBOX)
-}
-
-/// `/proc/self/exe` of the caller: the program `execve` recorded, or BusyBox
-/// for a task the kernel started without one (the shell).
-pub(super) fn self_exe() -> String {
-    match task::linuxstate::exe() {
-        Some(path) => String::from(&*path),
-        None => String::from(fhs::bin::BUSYBOX),
-    }
-}
-
 /// Refuse a write-mode open of a fabricated entry (a synthetic directory or a
 /// BusyBox applet alias): check the mount's write permission first (so a
 /// denial is `EACCES`), then answer `EROFS` because there is no backing node.
@@ -373,6 +343,7 @@ fn confined_device_ok(path: &str, flags: u64) -> bool {
     crate::ipc::confine::check_path(id.label, path, access).is_ok()
 }
 
+pub(super) use super::exepath::{real_exe_path, self_exe};
 pub(super) use super::libpath::open_path;
 
 /// Open a path through the ABI VFS (the copy-up overlay root and the shared
@@ -444,6 +415,10 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
         if directory && meta.kind != FileKind::Dir {
             return err(ENOTDIR);
         }
+        // Kept by `O_NOFOLLOW`, or swapped in since the path was resolved.
+        if meta.kind == FileKind::Symlink {
+            return fs_err(FsError::Loop);
+        }
         if meta.kind == FileKind::Dir {
             if write_access || truncate {
                 return err(EISDIR);
@@ -482,12 +457,15 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
 }
 
 pub(super) fn sys_openat(dirfd: u64, path: u64, flags: u64, mode: u64) -> u64 {
-    match user_path(dirfd, path) {
+    let last = if flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL {
+        Last::New // a link that is there is `EEXIST`, wherever it leads
+    } else if flags & O_NOFOLLOW != 0 {
+        Last::Keep
+    } else {
+        Last::Follow
+    };
+    match user_path(dirfd, path, last) {
         Ok(path) => open_path(&path, flags, mode),
         Err(code) => code,
     }
 }
-
-// `mkdir`/`rmdir`/`unlink`/`rename`/`access`/`umask`/`readlink` live in
-// `pathops`, split out purely to stay under the file size limit; relative
-// paths are resolved by `cwd::resolve_at` before any of them see a name.

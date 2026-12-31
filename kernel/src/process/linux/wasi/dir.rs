@@ -39,6 +39,7 @@ fn kind(d_type: u8) -> u8 {
     match d_type {
         4 => filetype::DIRECTORY,
         8 => filetype::REGULAR_FILE,
+        10 => filetype::SYMBOLIC_LINK,
         2 => filetype::CHARACTER_DEVICE,
         12 => filetype::SOCKET_STREAM,
         _ => filetype::UNKNOWN,

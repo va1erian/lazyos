@@ -8,6 +8,8 @@ use crate::task::process::GroupError;
 use crate::task::{self, ThreadShare};
 use crate::user_ptr;
 
+use crate::fs::vfs::Last;
+
 use super::cwd::{read_path, resolve_at, AT_FDCWD};
 use super::elf::load_image;
 use super::errno::{err, EAGAIN, EINVAL, ENOMEM, ENOSYS, EPERM, ESRCH};
@@ -219,7 +221,7 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     };
     // A relative program path is relative to the caller's working directory;
     // the cwd itself carries over into the new image.
-    let path = match resolve_at(AT_FDCWD, &raw) {
+    let path = match resolve_at(AT_FDCWD, &raw, Last::Follow) {
         Ok(path) => path,
         Err(code) => return code,
     };

@@ -1,13 +1,11 @@
 //! Links: `readlink`/`readlinkat`, the hard-link calls `link`/`linkat`, and
 //! the symbolic ones `symlink`/`symlinkat`.
 //!
-//! Hard links live on ext2 and the ramfs (issue #871; the rules are
-//! `Vfs::link`'s): a filesystem that cannot hold them (FAT, the copy-up
-//! root, a user-space filesystem) answers `EPERM`, as Linux does, and two
-//! mounts `EXDEV`. No filesystem stores *symbolic* links, so `symlink` and
-//! `symlinkat` answer `EPERM` the same way: `ln -s` then prints "Operation
-//! not permitted" rather than "Function not implemented". The only symbolic
-//! links that exist are the kernel's own `/proc` ones:
+//! Both kinds live on ext2 and the ramfs (issue #871; the rules are
+//! `Vfs::link`'s and docs/architecture/symlinks.md): a filesystem that cannot
+//! hold them (FAT, the copy-up root, a user-space filesystem) answers
+//! `EPERM`, as Linux does, and a hard link across two mounts `EXDEV`. The
+//! kernel's own `/proc` links are answered here and are in no filesystem:
 //!
 //! * `/proc/self/exe`: the program the caller runs (the file `execve` loaded);
 //! * `/proc/self/cwd`: the working directory;
@@ -25,9 +23,9 @@ use crate::task::{self, Fd};
 use crate::user_ptr;
 
 use super::cwd::{read_path, resolve_at, user_path, AT_FDCWD};
-use super::errno::{err, fs_err, EFAULT, EINVAL, ENOENT, EPERM};
-use super::path::{resolve, self_exe};
-use crate::fs::vfs::Id;
+use super::errno::{err, fs_err, EFAULT, EINVAL, ENOENT};
+use super::path::{resolve, self_exe, synthetic_meta};
+use crate::fs::vfs::{FsError, Id, Last};
 
 /// `readlink(path, buf, size)`.
 pub(super) fn sys_readlink(path: u64, buf: u64, size: u64) -> u64 {
@@ -39,7 +37,7 @@ pub(super) fn sys_readlinkat(dirfd: u64, path: u64, buf: u64, size: u64) -> u64 
     if (size as i64) <= 0 {
         return err(EINVAL);
     }
-    let path = match user_path(dirfd, path) {
+    let path = match user_path(dirfd, path, Last::Keep) {
         Ok(path) => path,
         Err(code) => return code,
     };
@@ -70,9 +68,10 @@ pub(super) fn link_target(path: &str) -> Result<String, u64> {
         let fd: usize = number.parse().map_err(|_| err(ENOENT))?;
         return fd_target(fd).ok_or_else(|| err(ENOENT));
     }
-    match resolve(&path) {
-        Ok(_) => Err(err(EINVAL)),
-        Err(error) => Err(fs_err(error)),
+    match crate::fs::abi_read_link(Id::current(), &path) {
+        // Nothing on a mount: a name the kernel makes up is no link.
+        Err(FsError::NotFound) if synthetic_meta(&path).is_some() => Err(err(EINVAL)),
+        other => other.map_err(fs_err),
     }
 }
 
@@ -115,22 +114,32 @@ fn fd_tag(entry: &Fd) -> u64 {
     (address >> 4) & 0xff_ffff
 }
 
-/// `symlink(target, path)` / `symlinkat(target, dirfd, path)`: no
-/// filesystem here stores symbolic links. The paths are still validated
-/// first so a bad pointer is `EFAULT`, as on Linux.
+/// `symlink(target, path)` / `symlinkat(target, dirfd, path)`: a link at
+/// `path` holding `target` as given, which need not name anything.
 pub(super) fn sys_symlink(target: u64, dirfd: u64, path: u64) -> u64 {
-    const PATH_MAX: usize = 4096;
-    if user_ptr::try_cstr(target, PATH_MAX).is_err() {
-        return err(EFAULT);
+    let (target, raw) = match (read_path(target), read_path(path)) {
+        (Ok(target), Ok(raw)) => (target, raw),
+        (Err(code), _) | (_, Err(code)) => return code,
+    };
+    if raw.is_empty() {
+        return err(ENOENT);
     }
-    match user_path(dirfd, path) {
-        Ok(_) => err(EPERM),
-        Err(code) => code,
+    let path = match resolve_at(dirfd, &raw, Last::New) {
+        Ok(path) => path,
+        Err(code) => return code,
+    };
+    // `name/` asks for a directory, which a new link is not.
+    if raw.ends_with('/') && resolve(&path).is_err() {
+        return err(ENOENT);
+    }
+    match crate::fs::abi_symlink(Id::current(), &target, &path) {
+        Ok(_) => 0,
+        Err(error) => fs_err(error),
     }
 }
 
-/// `linkat`: follow a symbolic link in the old path. There are none (the
-/// `/proc` ones name no file a link could be made to), so it changes nothing.
+/// `linkat`: follow a symbolic link in the last place of the old path,
+/// instead of giving the link itself another name.
 const AT_SYMLINK_FOLLOW: u64 = 0x400;
 /// `linkat`: link the file `olddirfd` refers to. Linux allows it only with
 /// `CAP_DAC_READ_SEARCH` and answers `ENOENT` without it; here it is
@@ -145,7 +154,7 @@ pub(super) fn sys_link(old: u64, new: u64) -> u64 {
 }
 
 /// `linkat(olddirfd, old, newdirfd, new, flags)`: a further name for a
-/// regular file.
+/// regular file or a symbolic link.
 pub(super) fn sys_linkat(old_dirfd: u64, old: u64, new_dirfd: u64, new: u64, flags: u64) -> u64 {
     if flags & !(AT_SYMLINK_FOLLOW | AT_EMPTY_PATH) != 0 {
         return err(EINVAL);
@@ -154,7 +163,7 @@ pub(super) fn sys_linkat(old_dirfd: u64, old: u64, new_dirfd: u64, new: u64, fla
         Ok(raw) => raw,
         Err(code) => return code,
     };
-    let new = match user_path(new_dirfd, new) {
+    let new = match user_path(new_dirfd, new, Last::New) {
         Ok(new) => new,
         Err(code) => return code,
     };
@@ -163,7 +172,12 @@ pub(super) fn sys_linkat(old_dirfd: u64, old: u64, new_dirfd: u64, new: u64, fla
     if raw.is_empty() || flags & AT_EMPTY_PATH != 0 {
         return err(ENOENT);
     }
-    let old = match resolve_at(old_dirfd, &raw) {
+    let last = if flags & AT_SYMLINK_FOLLOW != 0 {
+        Last::Follow
+    } else {
+        Last::Keep
+    };
+    let old = match resolve_at(old_dirfd, &raw, last) {
         Ok(old) => old,
         Err(code) => return code,
     };

@@ -8,7 +8,7 @@
 //! install/upgrade/remove cycles runs the code `pkgd` runs. Every path is
 //! composed through [`crate::layout`] and [`crate::docs`], and every removal
 //! is confined to strictly below `/apps` or `/docs/apps` ([`deletable`]); the
-//! ext2 volume has no symlinks, so a lexically safe path is a physically safe
+//! native file calls follow no symlinks, so a lexically safe path is a physically safe
 //! one.
 
 use alloc::format;

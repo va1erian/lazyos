@@ -1,9 +1,12 @@
-//! Names through the Linux ABI mount table: hard links (issue #871) and
+//! Names through the Linux ABI mount table: hard links (issue #871), symbolic
+//! links and
 //! `unlink`, kept beside the other `abi_*` helpers in `mod.rs` to hold that
 //! file under the size limit.
 
+use alloc::string::String;
+
 use super::coherence::{abi_changed, Change};
-use super::vfs::{FsError, Id};
+use super::vfs::{FsError, Id, Last, Meta};
 use super::{abi_with, hidden, openfile};
 
 /// `link(existing, new)` as `id` ([`Vfs::link`](super::vfs::Vfs::link) has
@@ -30,7 +33,28 @@ pub fn abi_link(id: Id, existing: &str, new: &str) -> Result<(), FsError> {
     linked
 }
 
-/// Remove a regular file through the Linux ABI VFS. A file that a descriptor
+/// `symlink(target, path)` as `id` ([`Vfs::symlink`](super::vfs::Vfs::symlink)).
+/// The reserved namespace stays the kernel's, as for `create`.
+pub fn abi_symlink(id: Id, target: &str, path: &str) -> Result<Meta, FsError> {
+    hidden::refuse_reserved(path)?;
+    let made = abi_with(|vfs| vfs.symlink(id, target, path)).unwrap_or(Err(FsError::NotFound));
+    abi_changed(path, Change::Name, &made);
+    made
+}
+
+/// The target of the symbolic link at `path` (`readlink`).
+pub fn abi_read_link(id: Id, path: &str) -> Result<String, FsError> {
+    abi_with(|vfs| vfs.read_link(id, path)).unwrap_or(Err(FsError::NotFound))
+}
+
+/// The link-free path `raw` names from the link-free `base`
+/// ([`Vfs::follow`](super::vfs::Vfs::follow)): the only way a link is ever
+/// followed, for the Linux path calls alone.
+pub fn abi_follow(id: Id, base: &str, raw: &str, last: Last) -> Result<String, FsError> {
+    abi_with(|vfs| vfs.follow(id, base, raw, last)).unwrap_or(Err(FsError::NotFound))
+}
+
+/// Remove a regular file or a symbolic link through the Linux ABI VFS. A file that a descriptor
 /// still has open loses its name but keeps its data until the last close
 /// ([`openfile`]).
 pub fn abi_unlink(id: Id, path: &str) -> Result<(), FsError> {

@@ -50,7 +50,6 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
 const SYS_STAT: u64 = 4;
 const SYS_FLOCK: u64 = 73;
 const SYS_LINK: u64 = 86;
-const SYS_SYMLINK: u64 = 88;
 const SYS_RMDIR: u64 = 84;
 const SYS_CHMOD: u64 = 90;
 const SYS_LINKAT: u64 = 265;

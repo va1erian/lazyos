@@ -72,6 +72,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::shell_tray`](#sysshell_tray) | `os.lazy.shell.tray.v1` |
 | [`sys::shell_tray_events`](#sysshell_tray_events) | `os.lazy.shell.tray.events.v1` |
 | [`sys::usb_audio`](#sysusb_audio) | `os.lazy.usb.audio.v1` |
+| [`sys::vfs`](#sysvfs) | `os.lazy.vfs.v1` |
 | [`sys::webd_view`](#syswebd_view) | `os.lazy.webd.view.v1` |
 | [`sys::webd_net`](#syswebd_net) | `os.lazy.webd.net.v1` |
 | [`sys::webd_browser`](#syswebd_browser) | `os.lazy.webd.browser.v1` |
@@ -920,6 +921,23 @@ A USB audio playback function, as `usbd` drives it
 Not callable from a script (the request carries a kernel object): `Attach`.
 
 - `SYNC` = the `Sync` variants; `SYNC_NONE`, `SYNC_ASYNC`, `SYNC_ADAPTIVE`, `SYNC_SYNCHRONOUS`
+
+## `sys::vfs`
+
+Interface `os.lazy.vfs.v1`, source [`vfs.rhai`](vfs.rhai).
+
+Files by path, for what the native file calls do not cover
+
+| Function | IDL | About |
+|---|---|---|
+| `symlink(target, path)` | `Symlink(target: String, path: String) -> ()` | A `NodeKind` ordinal. |
+| `read_link(path)` | `ReadLink(path: String) -> (target: String)` | The target of the symbolic link at `path`, as stored. `EINVAL` for a |
+| `stat(path, follow)` | `Stat(path: String, follow: Bool) -> (info: NodeInfo)` | What `path` is. A link in the last place is reported itself, unless |
+| `real_path(path)` | `RealPath(path: String) -> (real: String)` | The path `path` leads to, with every link followed: the name to give a |
+| `set_owner(path, uid, gid)` | `SetOwner(path: String, uid: Option<U32>, gid: Option<U32>) -> ()` | Change the owner and the group of `path`, of a link itself. An absent |
+| `new_node_info()` | struct `NodeInfo` | a `NodeInfo` at its zero value |
+
+- `NODE_KIND` = the `NodeKind` variants; `NODE_KIND_FILE`, `NODE_KIND_DIRECTORY`, `NODE_KIND_SYMLINK`
 
 ## `sys::webd_view`
 

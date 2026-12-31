@@ -23,7 +23,7 @@
 //!
 //! * superblock and group descriptors, with the free counters kept in sync;
 //! * inode and directory operations: `lookup`, `create`, `mkdir`, `link`
-//!   (hard links), `unlink`, `rename`, `readdir`, and `stat` (through
+//!   (hard links), `symlink`, `read_link`, `unlink`, `rename`, `readdir`, and `stat` (through
 //!   `lookup`, with the link count);
 //! * block allocation from the group bitmaps with per-group accounting;
 //! * reads and writes through the direct, single-, double- and triple-indirect
@@ -110,6 +110,7 @@ mod rename_file;
 mod repair;
 mod rmdir;
 mod state;
+mod symlink;
 mod truncate;
 mod types;
 
@@ -150,7 +151,8 @@ pub const ORPHAN_PREFIX: &str = ".unlinked-";
 /// to raise.
 pub const MAX_LINKS: u16 = 32_000;
 pub use types::{
-    AttrChange, DirEntry, FileKind, FsStats, InodeMeta, Owner, Times, S_IFDIR, S_IFMT, S_IFREG,
+    AttrChange, DirEntry, FileKind, FsStats, InodeMeta, Owner, Times, S_IFDIR, S_IFLNK, S_IFMT,
+    S_IFREG,
 };
 
 use layout::*;

@@ -39,6 +39,7 @@ pub(super) const DE_FILE_TYPE: usize = 7;
 /// File-type byte values in a directory entry.
 pub(super) const FT_REGULAR: u8 = 1;
 pub(super) const FT_DIRECTORY: u8 = 2;
+pub(super) const FT_SYMLINK: u8 = 7;
 /// The longest ext2 name (and the VFS's own limit).
 pub(super) const MAX_NAME: usize = 255;
 /// Incompat feature: directory entries carry a file-type byte.
@@ -104,6 +105,8 @@ pub(super) const INO_BLOCKS: usize = 0x1C;
 pub(super) const INO_FLAGS: usize = 0x20;
 pub(super) const INO_BLOCK: usize = 0x28;
 pub(super) const INO_GENERATION: usize = 0x64;
+/// `i_file_acl`: an extended-attribute block the block map does not name.
+pub(super) const INO_FILE_ACL: usize = 0x68;
 pub(super) const INO_DIR_ACL: usize = 0x6C;
 
 // Group descriptor byte offsets (32 bytes each in the descriptor table).
@@ -147,12 +150,33 @@ pub(super) fn io_error(error: IoError) -> Ext2Error {
 }
 
 /// The node kind an ext2 `i_mode` denotes, or `None` for node types the VFS
-/// cannot represent yet (symlinks, device nodes, sockets, FIFOs).
+/// cannot represent (device nodes, sockets, FIFOs).
 pub(super) fn kind_from_mode(mode: u16) -> Option<FileKind> {
     match mode & S_IFMT {
         S_IFREG => Some(FileKind::File),
         S_IFDIR => Some(FileKind::Dir),
+        S_IFLNK => Some(FileKind::Symlink),
         _ => None,
+    }
+}
+
+/// The kind a directory entry's file-type byte denotes; `None` as for
+/// [`kind_from_mode`].
+pub(super) fn kind_from_entry(file_type: u8) -> Option<FileKind> {
+    match file_type {
+        FT_REGULAR => Some(FileKind::File),
+        FT_DIRECTORY => Some(FileKind::Dir),
+        FT_SYMLINK => Some(FileKind::Symlink),
+        _ => None,
+    }
+}
+
+/// The file-type byte of an entry naming a node of `kind`.
+pub(super) fn entry_type(kind: FileKind) -> u8 {
+    match kind {
+        FileKind::File => FT_REGULAR,
+        FileKind::Dir => FT_DIRECTORY,
+        FileKind::Symlink => FT_SYMLINK,
     }
 }
 

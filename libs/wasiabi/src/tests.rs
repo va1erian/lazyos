@@ -87,6 +87,7 @@ mod w {
     pub const FILETYPE_CHARACTER_DEVICE: Raw8 = Raw8(2);
     pub const FILETYPE_DIRECTORY: Raw8 = Raw8(3);
     pub const FILETYPE_REGULAR_FILE: Raw8 = Raw8(4);
+    pub const FILETYPE_SYMBOLIC_LINK: Raw8 = Raw8(7);
     pub const FILETYPE_SOCKET_STREAM: Raw8 = Raw8(6);
     pub const RIGHTS_SOCK_ACCEPT: u64 = 1 << 29;
     pub const RIGHTS_FD_READ: u64 = 1 << 1;
@@ -257,6 +258,7 @@ fn flags_are_wasis() {
     assert_eq!(PREOPENTYPE_DIR, w::PREOPENTYPE_DIR.raw());
     assert_eq!(filetype::DIRECTORY, w::FILETYPE_DIRECTORY.raw());
     assert_eq!(filetype::REGULAR_FILE, w::FILETYPE_REGULAR_FILE.raw());
+    assert_eq!(filetype::SYMBOLIC_LINK, w::FILETYPE_SYMBOLIC_LINK.raw());
     assert_eq!(
         filetype::CHARACTER_DEVICE,
         w::FILETYPE_CHARACTER_DEVICE.raw()

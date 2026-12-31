@@ -93,6 +93,8 @@ pub fn tree(source: &Arc<Ext2>) -> Result<(Vec<DirSpec>, Vec<OsFile>), String> {
                     }
                     pending.push(path);
                 }
+                // The build places none, and its table has no way to say one.
+                FileKind::Symlink => eprintln!("note: the symbolic link {path} is not copied"),
                 FileKind::File => {
                     let placement = match listed {
                         Some(Kind::File) => Placement::owned(meta.uid, meta.gid),
@@ -273,6 +275,25 @@ fn copy_tree(source: &Ext2, target: &Ext2, dir: &str) -> Result<(), String> {
                     .setattr(&path, &change)
                     .map_err(|e| os_image::volume_error(&format!("chmod {path}"), e))?;
                 copy_tree(source, target, &path)?;
+            }
+            FileKind::Symlink => {
+                let link = source
+                    .read_link(&path)
+                    .map_err(|e| format!("read the link {path}: {e:?}"))?;
+                let owner = ext2fs::Owner {
+                    uid: meta.uid,
+                    gid: meta.gid,
+                };
+                // A second run over a copy that stopped part-way replaces it.
+                match target.unlink(&path) {
+                    Ok(()) | Err(ext2fs::Ext2Error::NotFound) => {}
+                    Err(e) => {
+                        return Err(os_image::volume_error(&format!("replace {path}"), e));
+                    }
+                }
+                target
+                    .symlink(&path, &link, owner)
+                    .map_err(|e| os_image::volume_error(&format!("link {path}"), e))?;
             }
             FileKind::File => {
                 let bytes = source

@@ -63,6 +63,7 @@ mod cache;
 mod data;
 mod filesystem;
 mod flags;
+mod follow;
 mod link;
 mod meta;
 mod mountops;
@@ -84,6 +85,9 @@ pub use attr::{now, AttrRequest, SetAttr, Stamp, Times};
 pub use cache::CacheStats;
 pub use filesystem::Filesystem;
 pub use flags::MountFlags;
+#[cfg_attr(not(lazyos_tests), allow(unused_imports))]
+// the rule and the bounds, for unit tests
+pub use follow::{may_follow, Last, MAX_LINKS_FOLLOWED, PATH_MAX};
 pub use meta::*;
 pub use mountops::{flush_all, writeback};
 #[cfg(lazyos_tests)]
@@ -196,17 +200,23 @@ impl Vfs {
         }
         for ancestor in path.ancestors() {
             let meta = self.stat_path(&ancestor)?;
-            if meta.kind != FileKind::Dir {
-                return Err(FsError::NotDir);
-            }
+            meta.kind.need_dir()?;
             check_access(&meta, id, EXECUTE)?;
         }
         let meta = self.stat_path(path)?;
-        if mask != 0 {
-            check_access(&meta, id, mask)?;
-        }
+        check_final(&meta, id, mask)?;
         Ok(meta)
     }
+}
+
+/// [`check_access`] on the node a path ends at. A symbolic link has no
+/// permission bits to use (its mode is `0777` whatever it leads to), so asking
+/// for any is a caller that meant its target.
+fn check_final(meta: &Meta, id: Id, mask: u8) -> Result<(), FsError> {
+    if mask != 0 && meta.kind == FileKind::Symlink {
+        return Err(FsError::Loop);
+    }
+    check_access(meta, id, mask)
 }
 
 impl Default for Vfs {

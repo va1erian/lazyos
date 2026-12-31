@@ -19,8 +19,14 @@ struct BlockPath {
 }
 
 impl Ext2 {
-    /// The block pointer in direct slot `index`.
-    pub(super) fn direct_ptr(inode: &[u8; INODE_CORE_SIZE], index: u32) -> u32 {
+    /// The block pointer in inode slot `index`, or 0 (no block) for a fast
+    /// symbolic link, whose slots hold its target's text (`symlink.rs`). The
+    /// one place the slots are read as pointers, so nothing frees or claims a
+    /// block a target happens to spell.
+    pub(super) fn direct_ptr(&self, inode: &[u8; INODE_CORE_SIZE], index: u32) -> u32 {
+        if symlink::is_fast(inode, self.block_size) {
+            return 0;
+        }
         le32(inode, INO_BLOCK + index as usize * 4)
     }
 
@@ -74,7 +80,7 @@ impl Ext2 {
         let path = self.locate(index).map_err(|_| Ext2Error::NotSupported)?;
         let size = self.block_size as usize;
         let mut table = [0u8; MAX_BLOCK_SIZE];
-        let mut block = Self::direct_ptr(inode, path.slot);
+        let mut block = self.direct_ptr(inode, path.slot);
         for &offset in &path.offsets[..path.depth] {
             if block == 0 {
                 return Ok(0); // a hole anywhere on the path is a hole
@@ -98,7 +104,7 @@ impl Ext2 {
     ) -> Result<u32, Ext2Error> {
         let path = self.locate(index).map_err(|_| Ext2Error::NotSupported)?;
         if path.depth == 0 {
-            return Ok(Self::direct_ptr(inode, path.slot));
+            return Ok(self.direct_ptr(inode, path.slot));
         }
         let size = self.block_size as usize;
         let last = path.offsets[path.depth - 1] as usize * 4;
@@ -112,7 +118,7 @@ impl Ext2 {
         // The table is about to be overwritten: forget whose it was, so a
         // hole or a failed read part-way never leaves it answering for a key.
         memo.key = None;
-        let mut block = Self::direct_ptr(inode, path.slot);
+        let mut block = self.direct_ptr(inode, path.slot);
         for &offset in &path.offsets[..path.depth - 1] {
             if block == 0 {
                 return Ok(0); // a hole anywhere on the path is a hole
@@ -170,7 +176,7 @@ impl Ext2 {
             return Err(Ext2Error::ReadOnly);
         }
         let path = self.locate(index)?;
-        let mut block = Self::direct_ptr(inode, path.slot);
+        let mut block = self.direct_ptr(inode, path.slot);
         let mut fresh = block == 0;
         if fresh {
             block = self.alloc_zeroed()?;

@@ -10,7 +10,7 @@
 //! caller's own home directory. A system service may name any absolute path.
 //! Privilege is a capability, never a uid (issue #623): a root *login session*
 //! holds none and is confined like any other user. The path is
-//! normalised first (`//`, `.` and `..` folded; the volume has no symlinks, so
+//! normalised first (`//`, `.` and `..` folded; the native calls follow no symlink, so
 //! that is the file that will be read) and `pkgd` reads the normalised path.
 
 use alloc::string::String;
@@ -148,7 +148,7 @@ pub const SOURCE_RULE: &str =
 /// `path` folded lexically: repeated `/` and `.` components dropped, `..`
 /// removing the component before it. `None` when it is not absolute, climbs
 /// above `/`, holds a control character or the result is not
-/// [`well_formed`]. ext2 has no symlinks, so this is the file a read opens.
+/// [`well_formed`]. The native calls follow no symlink (`ELOOP`), so this is the file a read opens.
 pub fn normalise(path: &str) -> Option<String> {
     if !path.starts_with('/')
         || path.len() > MAX_PATH

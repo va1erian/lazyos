@@ -8,25 +8,23 @@
 //! in the VFS (`fs/vfs/setattr.rs`), so every shape gets exactly the same
 //! answer.
 //!
-//! There are no symlinks yet, so `lchown` is `chown` and
-//! `AT_SYMLINK_NOFOLLOW` is accepted and changes nothing: every path already
-//! names the node itself. Timestamps are whole seconds (the fraction is
+//! `lchown` and `AT_SYMLINK_NOFOLLOW` name a symbolic link itself; every other
+//! shape names its target. A link has no mode to change (`ELOOP`). Timestamps are whole seconds (the fraction is
 //! validated, then dropped: no backend stores it).
 
 use alloc::string::String;
 
-use crate::fs::vfs::{AttrRequest, FsError, Id, Stamp};
+use crate::fs::vfs::{AttrRequest, FsError, Id, Last, Stamp};
 use crate::task::{self, FdKind};
 use crate::user_ptr;
 
-use super::cwd::{read_path, resolve_at, AT_FDCWD};
+use super::cwd::{last_of, read_path, resolve_at, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
 use super::errno::{err, fs_err, EBADF, EFAULT, EINVAL, ENOENT, EROFS};
 use super::fd::fd_meta_get;
 use super::path::synthetic_meta;
 use super::vfsfd;
 
-/// `*at` flags this family accepts.
-const AT_SYMLINK_NOFOLLOW: u64 = 0x100;
+/// The other `*at` flag this family accepts.
 const AT_EMPTY_PATH: u64 = 0x1000;
 /// `utimensat` nanosecond sentinels.
 const UTIME_NOW: i64 = (1 << 30) - 1;
@@ -56,9 +54,14 @@ pub(super) fn sys_fchmodat(dirfd: u64, path: u64, mode: u64) -> u64 {
     at(dirfd, path, 0, mode_request(mode))
 }
 
-/// `chown(path, uid, gid)`, and `lchown` (no symlinks, see the module docs).
+/// `chown(path, uid, gid)`.
 pub(super) fn sys_chown(path: u64, uid: u64, gid: u64) -> u64 {
     at(AT_FDCWD, path, 0, owner_request(uid, gid))
+}
+
+/// `lchown(path, uid, gid)`: of a symbolic link itself.
+pub(super) fn sys_lchown(path: u64, uid: u64, gid: u64) -> u64 {
+    at(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, owner_request(uid, gid))
 }
 
 /// `fchown(fd, uid, gid)`.
@@ -136,11 +139,11 @@ fn node_at(dirfd: u64, path: u64, flags: u64) -> Result<Node, u64> {
     if path.is_empty() {
         return match (flags & AT_EMPTY_PATH != 0, dirfd == AT_FDCWD) {
             (false, _) => Err(err(ENOENT)),
-            (true, true) => resolve_at(AT_FDCWD, "").map(Node::Path), // the cwd
+            (true, true) => resolve_at(AT_FDCWD, "", Last::Follow).map(Node::Path), // the cwd
             (true, false) => Ok(Node::Fd(dirfd)),
         };
     }
-    resolve_at(dirfd, &path).map(Node::Path)
+    resolve_at(dirfd, &path, last_of(flags)).map(Node::Path)
 }
 
 /// Apply `request` to `node` as the calling task; `0` or `-errno`.
