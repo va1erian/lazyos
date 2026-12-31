@@ -4,10 +4,9 @@
 //! file under the size limit.
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
 use super::coherence::{abi_changed, Change};
-use super::vfs::{FsError, Id, Last, Meta};
+use super::vfs::{Followed, FsError, Id, Last, Meta};
 use super::{abi_with, hidden, openfile};
 
 /// `link(existing, new)` as `id` ([`Vfs::link`](super::vfs::Vfs::link) has
@@ -55,10 +54,10 @@ pub fn abi_follow(id: Id, base: &str, raw: &str, last: Last) -> Result<String, F
     abi_with(|vfs| vfs.follow(id, base, raw, last)).unwrap_or(Err(FsError::NotFound))
 }
 
-/// [`abi_follow`] from `base` to the end, with what the path was called at
-/// every link ([`Vfs::follow_noting`](super::vfs::Vfs::follow_noting)).
-pub fn abi_follow_noting(id: Id, base: &str, raw: &str) -> Result<(String, Vec<String>), FsError> {
-    abi_with(|vfs| vfs.follow_noting(id, base, raw, Last::Follow)).unwrap_or(Err(FsError::NotFound))
+/// [`abi_follow`], with what was learned on the way
+/// ([`Vfs::follow_noting`](super::vfs::Vfs::follow_noting)).
+pub fn abi_follow_noting(id: Id, base: &str, raw: &str, last: Last) -> Result<Followed, FsError> {
+    abi_with(|vfs| vfs.follow_noting(id, base, raw, last)).unwrap_or(Err(FsError::NotFound))
 }
 
 /// Remove a regular file or a symbolic link through the Linux ABI VFS. A file that a descriptor

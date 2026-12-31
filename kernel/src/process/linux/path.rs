@@ -204,7 +204,9 @@ pub(super) fn resolve(path: &str) -> Result<Target, FsError> {
 /// Whether `path` is a name the kernel makes up that is no directory: the VFS,
 /// which refuses `name/` for its own files, does not know it.
 pub(super) fn is_made_up_file(path: &str) -> bool {
-    matches!(resolve(path), Ok(Target::Synthetic(meta)) if meta.kind != FileKind::Dir)
+    // The VFS last: it records a refusal, which the operation will do itself.
+    synthetic_meta(path).is_some_and(|meta| meta.kind != FileKind::Dir)
+        && matches!(resolve(path), Ok(Target::Synthetic(_)))
 }
 
 /// Load a file's bytes through the ABI VFS as `id`, with the BusyBox applet

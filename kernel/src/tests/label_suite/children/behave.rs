@@ -89,6 +89,7 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
     use crate::fs::vfs::{Id, MountFlags, Vfs};
     use crate::process::linux::shebang;
     const REAL: &str = "/opt/helper";
+    const OTHER_REAL: &str = "/opt/sub/helper";
     let error = |e: crate::fs::vfs::FsError| String::from(e.message());
     fresh_children()?;
     let table = Vfs::new();
@@ -97,11 +98,21 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
         .mount("/", ramfs, MountFlags::default())
         .map_err(error)?;
     let id = Id::ROOT;
-    for dir in ["/system", "/system/bin", "/opt", "/opt/sub"] {
+    for dir in [
+        "/system",
+        "/system/bin",
+        "/opt",
+        "/opt/sub",
+        "/opt/sub/inner",
+    ] {
         table.mkdir(id, dir, 0o755).map_err(error)?;
     }
     let script = format!("#!{WEB_PATH}\n");
-    for (path, data) in [(REAL, "an ELF"), ("/opt/script", script.as_str())] {
+    for (path, data) in [
+        (REAL, "an ELF"),
+        (OTHER_REAL, "another"),
+        ("/opt/script", script.as_str()),
+    ] {
         table.create(id, path, 0o755).map_err(error)?;
         table.write(id, path, 0, data.as_bytes()).map_err(error)?;
     }
@@ -118,6 +129,7 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
         ("/data/web/helper", "/opt/chained"),
         ("/data/web", "/alias"),
         ("/system/bin", "/data/deep"),
+        ("/opt/sub/inner", "/opt/away"),
     ] {
         table.symlink(id, target, path).map_err(error)?;
     }
@@ -144,6 +156,8 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
             ("/alias/helper", Some(deep)),
             // A `..` that stays below the link folds as it reads.
             ("/data/web/sub/../helper", Some(deep)),
+            // Not when what it removes is a link: another file, no such name.
+            ("/data/web/away/../helper", None),
             // `..` after a link leaves the link's target: the name as spelled
             // is no name of the file.
             ("/data/deep/../../opt/helper", None),
@@ -151,7 +165,12 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
         ] {
             let image =
                 shebang::start(called, Vec::new()).map_err(|e| format!("{called}: {e:#x}"))?;
-            check!(image.path == REAL, "{called} runs {}", image.path);
+            let real = if called.contains("away") {
+                OTHER_REAL
+            } else {
+                REAL
+            };
+            check!(image.path == real, "{called} runs {}", image.path);
             let slot = task_of(app)?;
             check!(
                 children::enters(slot, image.names.iter().map(|n| n.as_str())) == want.is_some(),

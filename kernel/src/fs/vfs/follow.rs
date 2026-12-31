@@ -68,10 +68,31 @@ struct Walk {
     /// How many links were gone through.
     links: usize,
     /// What the whole path was called at each of them.
-    names: Vec<String>,
+    names: Vec<Name>,
     /// Whether the path must be a directory ([`asks_dir`]): the caller's own
     /// text says so, or that of a link in the last place.
     slash: bool,
+}
+
+/// What a path was called at a link on its way.
+struct Name {
+    path: String,
+    /// Where in `Walk::todo` the components are that a later `..` removed from
+    /// `path`: the name is wrong if one of them turns out to be a link.
+    folded: Vec<usize>,
+}
+
+/// Where a path leads, with what the walk there learned.
+pub struct Followed {
+    /// The link-free path.
+    pub path: String,
+    /// What the whole path was called at every link gone through, in order: the
+    /// path walked so far and all that was still to come. A name whose `..`
+    /// leaves a link is left out: it leaves the link's target, so the text is
+    /// no name of the file.
+    pub names: Vec<String>,
+    /// Whether the path must be a directory ([`asks_dir`]).
+    pub asks_dir: bool,
 }
 
 /// Whether `raw` ends in `/` or `/.`, which asks for the directory it names, a
@@ -135,18 +156,28 @@ impl Walk {
 
     /// Record what the path is called here, at a link.
     fn note_name(&mut self) {
-        let mut name = self.done.clone();
-        let link = name.parts.len();
-        for part in self.todo.iter().rev() {
+        let at = self.todo.len();
+        // `x/..` was folded away in a name as if `x` were no link. It is one.
+        self.names.retain(|name| !name.folded.contains(&at));
+        for name in &mut self.names {
+            name.folded.retain(|place| *place < at);
+        }
+        let mut path = self.done.clone();
+        let mut below: Vec<usize> = Vec::new();
+        let mut folded = Vec::new();
+        for (place, part) in self.todo.iter().enumerate().rev() {
             if part != ".." {
-                name.parts.push(part.clone());
-            } else if name.parts.len() > link {
-                name.parts.pop();
+                path.parts.push(part.clone());
+                below.push(place);
+            } else if let Some(gone) = below.pop() {
+                path.parts.pop();
+                folded.push(gone);
             } else {
                 return;
             }
         }
-        self.names.push(name.to_path_string());
+        let path = path.to_path_string();
+        self.names.push(Name { path, folded });
     }
 
     fn climbs(&self) -> bool {
@@ -164,20 +195,17 @@ impl Vfs {
     /// may not reach or follow, or too many of them) or a path too long.
     pub fn follow(&self, id: Id, base: &str, raw: &str, last: Last) -> Result<String, FsError> {
         self.follow_noting(id, base, raw, last)
-            .map(|(path, _)| path)
+            .map(|followed| followed.path)
     }
 
-    /// [`Vfs::follow`], with what the whole path was called at every link gone
-    /// through, in order: the path walked so far and all that was still to
-    /// come. A name whose `..` leaves the link itself is left out: it leaves
-    /// the link's target, so the text is no name of the file.
+    /// [`Vfs::follow`], with what was learned on the way.
     pub fn follow_noting(
         &self,
         id: Id,
         base: &str,
         raw: &str,
         last: Last,
-    ) -> Result<(String, Vec<String>), FsError> {
+    ) -> Result<Followed, FsError> {
         if raw.len() >= PATH_MAX {
             return Err(FsError::NameTooLong);
         }
@@ -200,7 +228,11 @@ impl Vfs {
         if last != Last::New && walk.slash {
             self.need_real_dir(id, &walk.done)?;
         }
-        Ok((walk.done.to_path_string(), walk.names))
+        Ok(Followed {
+            path: walk.done.to_path_string(),
+            names: walk.names.into_iter().map(|name| name.path).collect(),
+            asks_dir: walk.slash,
+        })
     }
 
     fn walk_links(&self, id: Id, walk: &mut Walk, follow_last: bool) -> Result<(), FsError> {

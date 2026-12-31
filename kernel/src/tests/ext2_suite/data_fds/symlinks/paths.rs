@@ -138,10 +138,12 @@ pub fn trailing_slash() -> Result<(), String> {
             "{base}: a link to `f/`"
         );
         unlink(&at("sl"))?;
-        check!(
-            open_error("/dev/null/", O_RDONLY) == errno(ENOTDIR),
-            "/dev/null/"
-        );
+        make("/dev/null/", &at("sl"))?;
+        for name in ["/dev/null/", &at("sl")] {
+            let got = open_error(name, O_RDONLY);
+            check!(got == errno(ENOTDIR), "{base}: {name}: {got:#x}");
+        }
+        unlink(&at("sl"))?;
         for name in ["f/", "fl/"] {
             let got = open_error(&at(name), O_RDONLY);
             check!(got == errno(ENOTDIR), "{base}: open {name}: {got:#x}");

@@ -95,6 +95,30 @@ pub fn a_short_name_is_judged_by_its_file() -> Result<(), String> {
                 "{spelled} runs {runs:x?}"
             );
         }
+        // Behind any other link: the program of that name, then the applet, and
+        // neither for a name that `..` only seems to lead to.
+        for dir in ["/usr", "/usr/local"] {
+            crate::fs::vfs_mkdir(Id::ROOT, dir, 0o755).map_err(fs_error)?;
+        }
+        for (target, link) in [
+            ("/opt/gone", "/usr/local/bin"),
+            ("/opt/deep/share", "/usr/share"),
+        ] {
+            crate::fs::abi_symlink(Id::ROOT, target, link).map_err(fs_error)?;
+        }
+        for (spelled, want) in [
+            ("/usr/local/bin/good", Ok(RUN)),
+            ("/usr/local/bin/ls", Ok(fhs::bin::BUSYBOX)),
+            ("/usr/share/../bin/ls", Err(-ENOENT as u64)),
+            ("/usr/share/ls", Err(-ENOENT as u64)),
+        ] {
+            let image = shebang::start(spelled, vec![c(spelled)]);
+            let runs = image.map(|image| image.path);
+            check!(
+                runs.as_deref().map_err(|e| *e) == want,
+                "{spelled} runs {runs:x?}"
+            );
+        }
         Ok(())
     })
 }

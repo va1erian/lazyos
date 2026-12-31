@@ -59,45 +59,53 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
     } else {
         task::cwd()
     };
-    let (path, mut names) = crate::fs::abi_follow_noting(id, &base, raw).map_err(fs_err)?;
-    names.push(path.clone());
-    if vfs::asks_dir(raw) && super::path::is_made_up_file(&path) {
+    let follow = |base: &str, raw: &str| {
+        crate::fs::abi_follow_noting(id, base, raw, vfs::Last::Follow).map_err(fs_err)
+    };
+    let found = follow(&base, raw)?;
+    let (path, mut names) = (found.path, found.names);
+    if found.asks_dir && super::path::is_made_up_file(&path) {
         return Err(err(ENOTDIR));
     }
+    names.push(path.clone());
     if crate::fs::abi_stat(id, &path) != Err(FsError::NotFound) {
         return Ok(Program { path, names });
     }
-    // Behind a link, only a name the kernel makes up (`/x/sh` to `/bin/sh`) can
-    // still be a program; the applet is of the name called, not of the target.
-    let called = Path::parse(&format!("{base}/{raw}")).to_path_string();
-    if called != path && system_bin_name(&path).is_none() {
-        if system_bin_name(&called).is_none() {
-            return Err(err(ENOENT));
-        }
-        return Ok(Program {
-            path: String::from(fhs::bin::BUSYBOX),
-            names,
-        });
-    }
+    let linked = Path::parse(&format!("{base}/{raw}")).to_path_string() != path;
     let short = path.rsplit('/').next().unwrap_or("");
-    let places = match system_bin_name(&path) {
-        Some(program) => [Some(program), None],
-        None => [Some(format!("/{short}")), system_bin_name(short)],
+    let places: Vec<String> = if linked {
+        // Behind a link, only what the path was called in a program directory
+        // counts, never the last name of the link's missing target.
+        names
+            .iter()
+            .filter_map(|name| system_bin_name(name))
+            .collect()
+    } else if let Some(program) = system_bin_name(&path) {
+        Vec::from([program])
+    } else {
+        let root = Some(format!("/{short}"));
+        root.into_iter().chain(system_bin_name(short)).collect()
     };
     let mut broken = false;
-    for place in places.into_iter().flatten() {
-        let (real, met) = crate::fs::abi_follow_noting(id, "", &place).map_err(fs_err)?;
-        if there(&real) {
-            names.push(place);
-            names.extend(met);
-            names.push(real.clone());
-            return Ok(Program { path: real, names });
+    for place in &places {
+        let real = follow("", place)?;
+        if there(&real.path) {
+            names.push(place.clone());
+            names.extend(real.names);
+            names.push(real.path.clone());
+            return Ok(Program {
+                path: real.path,
+                names,
+            });
         }
-        broken |= there(&place);
+        broken |= there(place);
+    }
+    if linked && places.is_empty() {
+        return Err(err(ENOENT));
     }
     // A link that leads nowhere is no program: the applet, as if it were not
     // there.
-    let path = if broken {
+    let path = if broken || linked {
         String::from(fhs::bin::BUSYBOX)
     } else {
         path

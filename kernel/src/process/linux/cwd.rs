@@ -77,11 +77,12 @@ pub(super) fn resolve_at(dirfd: u64, path: &str, last: Last) -> Result<String, u
     } else {
         dir_path_of_fd(dirfd)?
     };
-    let real = crate::fs::abi_follow(Id::current(), &base, path, last).map_err(fs_err)?;
-    if last != Last::New && vfs::asks_dir(path) && super::path::is_made_up_file(&real) {
+    let id = Id::current();
+    let real = crate::fs::abi_follow_noting(id, &base, path, last).map_err(fs_err)?;
+    if last != Last::New && real.asks_dir && super::path::is_made_up_file(&real.path) {
         return Err(err(ENOTDIR));
     }
-    Ok(real)
+    Ok(real.path)
 }
 
 /// Read the user path at `ptr`: unreadable memory is `-EFAULT`, a path with no
