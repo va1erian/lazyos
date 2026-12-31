@@ -51,11 +51,8 @@ pub(super) fn alias(path: &str) -> Option<String> {
 /// `/system/lib` counterpart.
 pub(crate) fn open_interpreter(path: &str) -> Result<VfsFile, FsError> {
     let id = Id::current();
-    let target = alias(path);
-    let real = match target {
-        Some(target) => target,
-        None => crate::fs::abi_follow(id, "/", path, Last::Follow)?,
-    };
+    let path = crate::fs::abi_follow(id, "/", path, Last::Follow)?;
+    let real = alias(&path).unwrap_or(path);
     // Like `execve` of the program itself: the interpreter must be
     // readable and executable by the caller.
     VfsFile::abi_for(id, &real, crate::fs::vfs::READ | crate::fs::vfs::EXECUTE)

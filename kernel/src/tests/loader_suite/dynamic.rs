@@ -377,9 +377,12 @@ pub fn interpreter_behind_links() -> Result<(), String> {
     link(fhs::SYSTEM_LIB, "/tools")?;
     link("real.so", &format!("{}/ld.so", fhs::SYSTEM_LIB))?;
     link("nowhere", "/broken")?;
+    // To a name that is only `/system/lib`'s.
+    link("/lib/real.so", "/made-up")?;
     for (interp, works) in [
         (b"/tools/ld.so\0".as_slice(), true),
         (b"/lib/ld.so\0", true),
+        (b"/made-up\0", true),
         (b"/broken\0", false),
     ] {
         let main = image(ET_DYN, 0, 0x1100, Some(interp));

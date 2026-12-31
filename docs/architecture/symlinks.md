@@ -81,9 +81,9 @@ where they live. Neither may be fooled by a second path to the same file.
     link-free paths. If somebody replaces one of their components with a link
     later, relative paths fail with `ELOOP`.
 11. **A helper keeps its label.** A program a package binds to a child label
-    (`ipc::children`) takes that label for the name it was started by, before
-    any link is followed, so a link put at the bound path does not lose it the
-    label and it does not matter where the link leads. One that leads to a
+    (`ipc::children`) takes that label for any name it was called by on the way
+    to its file, the first one first, so neither a link put at the bound path
+    nor one that leads there loses it the label. One that leads to a
     native program is refused: that would run with the app's label.
 12. **Messenger gives no second set of rights.** `os.lazy.vfs.v1` makes, reads
     and resolves links with the same resolver and the same VFS operations as

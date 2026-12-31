@@ -154,12 +154,7 @@ fn execve(path: &str) -> i64 {
 
 /// Whether `execve` would load `path` (everything short of replacing the image).
 fn execve_resolves(path: &str) -> bool {
-    shebang::resolve(
-        String::from(path),
-        Vec::from(path.as_bytes()),
-        vec![c(path)],
-    )
-    .is_ok()
+    shebang::start(path, vec![c(path)]).is_ok()
 }
 
 /// What each identity gets for each file: `(path, as user, as root)`.
@@ -276,5 +271,9 @@ pub(super) const CASES: &[(&str, Test)] = &[
         program::spawns_record_the_program,
     ),
     ("exec_perm_program_alias", program::an_alias_records_busybox),
+    (
+        "exec_perm_short_name_link",
+        program::a_short_name_is_judged_by_its_file,
+    ),
     ("exec_perm_program_soak", program::recording_soak),
 ];

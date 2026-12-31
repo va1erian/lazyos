@@ -239,7 +239,7 @@ pub(super) fn system_bin_name(path: &str) -> Option<String> {
 ///
 /// 1. the file at `path` itself;
 /// 2. for an applet-shaped name (`rhai`, `/bin/rhai`), the program of that
-///    name in `/system/bin` ([`system_bin_path`]) — this must precede the
+///    name in `/system/bin` ([`system_bin_name`]) — this must precede the
 ///    BusyBox alias, which would otherwise claim every plain name in a `bin`
 ///    directory;
 /// 3. the BusyBox applet alias, and — when a `$PATH` lookup names a
@@ -258,7 +258,9 @@ pub(super) fn open_executable(path: &str) -> Result<VfsFile, FsError> {
         Err(FsError::NotFound) => {}
         Err(error) => return Err(error),
     }
-    if let Some(program) = system_bin_path(path) {
+    // As it stands: `execve` has followed links already, before it checked the
+    // file (`exepath::find`), and a native spawn follows none.
+    if let Some(program) = system_bin_name(path) {
         match VfsFile::abi(id, &program) {
             Ok(file) => return Ok(file),
             Err(FsError::NotFound) => {}

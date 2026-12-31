@@ -28,8 +28,8 @@ use alloc::vec::Vec;
 use crate::fs::vfs::{self, FsError, Id};
 use crate::process::image::{Image as _, VfsFile};
 
-use super::cwd::{resolve_at, AT_FDCWD};
 use super::errno::{err, fs_err, ELOOP, ENOENT, ENOEXEC};
+use super::exepath::{self, Program};
 use super::path::open_executable;
 
 /// Longest `#!` line, `#!` included (Linux's `BINPRM_BUF_SIZE`).
@@ -53,7 +53,7 @@ pub struct Image {
     pub argv: Vec<Vec<u8>>,
     /// The file the ELF came from (`/proc/self/exe` of the new image).
     pub path: String,
-    /// What each hop was called, first to last ([`super::exepath::named`]).
+    /// What each hop was called, first to last ([`Program::names`]).
     pub names: Vec<String>,
 }
 
@@ -158,16 +158,22 @@ fn head(file: &VfsFile) -> Result<Vec<u8>, u64> {
     Ok(bytes)
 }
 
-/// Follow `path` through any `#!` lines to the ELF that will run, rewriting
+/// What `execve(raw, argv)` runs.
+#[cfg(lazyos_tests)]
+pub fn start(raw: &str, argv: Vec<Vec<u8>>) -> Result<Image, u64> {
+    resolve(exepath::find(raw)?, Vec::from(raw.as_bytes()), argv)
+}
+
+/// Follow `program` through any `#!` lines to the ELF that will run, rewriting
 /// argv at each hop. `name` is the program as the caller spelled it, which is
 /// what the interpreter receives as the script argument (so `$0` reads
 /// `./s.sh`, like Linux). Errors are `-errno`, ready to return.
-pub fn resolve(mut path: String, mut name: Vec<u8>, mut argv: Vec<Vec<u8>>) -> Result<Image, u64> {
-    let mut names = Vec::new();
+pub fn resolve(program: Program, mut name: Vec<u8>, mut argv: Vec<Vec<u8>>) -> Result<Image, u64> {
+    let Program {
+        mut path,
+        mut names,
+    } = program;
     for depth in 0..=MAX_DEPTH {
-        if let Ok(name) = core::str::from_utf8(&name) {
-            names.extend(super::exepath::named(name));
-        }
         let target = exe_target(&path);
         let file = open_checked(&target)?;
         let bytes = head(&file)?;
@@ -196,7 +202,9 @@ pub fn resolve(mut path: String, mut name: Vec<u8>, mut argv: Vec<Vec<u8>>) -> R
         next.extend(argv.drain(..).skip(1));
         argv = next;
         name = interp.path.as_bytes().to_vec();
-        path = resolve_at(AT_FDCWD, interp.path, vfs::Last::Follow)?;
+        let next = exepath::find(interp.path)?;
+        path = next.path;
+        names.extend(next.names);
     }
     Err(err(ELOOP))
 }

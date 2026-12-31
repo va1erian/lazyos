@@ -86,7 +86,7 @@ pub fn child_calls_are_the_intersection() -> Result<(), String> {
 /// under its own child label, by its path, by its short name and as a script's
 /// interpreter, whatever the links lead to.
 pub fn child_entered_through_a_link() -> Result<(), String> {
-    use crate::fs::vfs::{Id, Last, MountFlags, Vfs};
+    use crate::fs::vfs::{Id, MountFlags, Vfs};
     use crate::process::linux::shebang;
     const REAL: &str = "/opt/helper";
     let error = |e: crate::fs::vfs::FsError| String::from(e.message());
@@ -108,6 +108,9 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
     for bound in [WEB_PATH, NET_PATH] {
         table.symlink(id, REAL, bound).map_err(error)?;
     }
+    // Another link to a bound path, and a directory that is one.
+    table.symlink(id, NET_PATH, "/opt/run").map_err(error)?;
+    table.symlink(id, "system/bin", "/sys").map_err(error)?;
     let previous = crate::fs::install_abi_for_test(table);
     let result = in_space(|| -> Result<(), String> {
         let app = load_app()?;
@@ -116,13 +119,14 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
             (WEB_PATH, Some(web)),
             (NET_PATH, Some(net)),
             ("/opt/../system/bin/networkprocess", Some(net)),
-            ("/bin/networkprocess", Some(net)),
+            ("/bin/webprocess", Some(web)),
             ("/opt/script", Some(web)),
+            ("/opt/run", Some(net)),
+            ("/sys/webprocess", Some(web)),
             (REAL, None),
         ] {
-            let path = crate::fs::abi_follow(id, "/", called, Last::Follow).map_err(error)?;
-            let image = shebang::resolve(path, Vec::from(called.as_bytes()), Vec::new())
-                .map_err(|e| format!("{called}: {e:#x}"))?;
+            let image =
+                shebang::start(called, Vec::new()).map_err(|e| format!("{called}: {e:#x}"))?;
             check!(image.path == REAL, "{called} runs {}", image.path);
             let slot = task_of(app)?;
             check!(

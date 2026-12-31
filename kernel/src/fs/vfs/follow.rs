@@ -65,6 +65,8 @@ struct Walk {
     todo_bytes: usize,
     /// How many of `todo` are `..`.
     climbs: usize,
+    /// The links gone through, each as its link-free path.
+    met: Vec<String>,
 }
 
 impl Walk {
@@ -134,12 +136,26 @@ impl Vfs {
     /// made, or something no mount holds. An error is about a link (one `id`
     /// may not reach or follow, or too many of them) or a path too long.
     pub fn follow(&self, id: Id, base: &str, raw: &str, last: Last) -> Result<String, FsError> {
+        self.follow_noting(id, base, raw, last)
+            .map(|(path, _)| path)
+    }
+
+    /// [`Vfs::follow`], with the link-free path of every link gone through, in
+    /// order.
+    pub fn follow_noting(
+        &self,
+        id: Id,
+        base: &str,
+        raw: &str,
+        last: Last,
+    ) -> Result<(String, Vec<String>), FsError> {
         let mut walk = Walk {
             done: Path::parse(if raw.starts_with('/') { "/" } else { base }),
             todo: Vec::new(),
             done_bytes: 0,
             todo_bytes: 0,
             climbs: 0,
+            met: Vec::new(),
         };
         walk.done_bytes = walk.done.parts.iter().map(|part| part.len() + 1).sum();
         walk.push(raw)?;
@@ -152,11 +168,11 @@ impl Vfs {
         if last == Last::Entry && slash {
             self.need_real_dir(id, &walk.done)?;
         }
-        Ok(walk.done.to_path_string())
+        Ok((walk.done.to_path_string(), walk.met))
     }
 
     fn walk_links(&self, id: Id, walk: &mut Walk, follow_last: bool) -> Result<(), FsError> {
-        let (mut links, mut looked) = (0, 0);
+        let mut looked = 0;
         while let Some(part) = walk.next() {
             crate::latency::window::poll_point();
             if part == ".." {
@@ -187,8 +203,8 @@ impl Vfs {
             let Some(target) = self.follow_one(id, &walk.done)? else {
                 continue; // no longer a link: the operation decides
             };
-            links += 1;
-            if links > MAX_LINKS_FOLLOWED {
+            walk.met.push(walk.done.to_path_string());
+            if walk.met.len() > MAX_LINKS_FOLLOWED {
                 return Err(FsError::Loop);
             }
             if target.starts_with('/') {

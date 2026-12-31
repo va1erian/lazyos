@@ -68,7 +68,9 @@ use alloc::vec::Vec;
 use crate::block;
 pub use abi_attr::{abi_setattr, abi_setattr_open, vfs_setattr};
 use abi_link::abi_unlink_raw;
-pub use abi_link::{abi_follow, abi_link, abi_read_link, abi_symlink, abi_unlink};
+pub use abi_link::{
+    abi_follow, abi_follow_noting, abi_link, abi_read_link, abi_symlink, abi_unlink,
+};
 pub use abi_rename::abi_rename;
 pub(crate) use abi_rename::abi_rename_raw;
 use coherence::{abi_changed, native_changed, Change};

@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use crate::fs::vfs::{FsError, Id, Path};
 use crate::task;
 
+use super::errno::fs_err;
 use super::path::{system_bin_name, system_bin_path};
 
 /// The file [`super::path::open_executable`] reads for `path`, as an absolute path: the
@@ -31,23 +32,47 @@ pub(super) fn real_exe_path(path: &str) -> String {
     String::from(fhs::bin::BUSYBOX)
 }
 
-/// What a program is called by whoever starts it as `raw`: the absolute path
-/// as spelled, with no link followed, and the `/system/bin` name it stands for
-/// when nothing is there. A package binds a helper to its label under such a
-/// name (`ipc::children`), and a link put in the helper's place must not lose
-/// it the label, whatever file the link leads to.
-pub(super) fn named(raw: &str) -> Vec<String> {
+/// A program as `execve` finds it.
+pub struct Program {
+    /// Where it is, with every link followed and a short name (`/bin/rhai`)
+    /// turned into the `/system/bin` file it stands for: the path every check
+    /// and the open are made on.
+    pub path: String,
+    /// What it was called on the way there, first to last: the absolute path as
+    /// spelled, every link gone through, and `path`. A package binds a helper
+    /// to its label by path (`ipc::children`), and a link put in the helper's
+    /// place, or leading to it, must not lose it the label.
+    pub names: Vec<String>,
+}
+
+/// Find the program that `raw` names for the caller. One that is not there is
+/// left as spelled for the open to report, or to give to a BusyBox applet.
+pub(super) fn find(raw: &str) -> Result<Program, u64> {
+    let id = Id::current();
     let base = if raw.starts_with('/') {
         String::new()
     } else {
         task::cwd()
     };
-    let spelled = Path::parse(&format!("{base}/{raw}")).to_path_string();
-    let missing = crate::fs::abi_stat(Id::current(), &spelled) == Err(FsError::NotFound);
-    let alias = system_bin_name(&spelled).filter(|_| missing);
-    let mut names = Vec::from([spelled]);
-    names.extend(alias);
-    names
+    let mut names = Vec::from([Path::parse(&format!("{base}/{raw}")).to_path_string()]);
+    let (mut path, met) = crate::fs::abi_follow_noting(id, &base, raw).map_err(fs_err)?;
+    names.extend(met);
+    names.push(path.clone());
+    if crate::fs::abi_stat(id, &path) == Err(FsError::NotFound) {
+        let short = path.rsplit('/').next().unwrap_or("");
+        let programs = [system_bin_name(&path), system_bin_name(short)];
+        for program in programs.into_iter().flatten() {
+            let (real, met) = crate::fs::abi_follow_noting(id, "", &program).map_err(fs_err)?;
+            if crate::fs::abi_stat(id, &real).is_ok() {
+                names.push(program);
+                names.extend(met);
+                names.push(real.clone());
+                path = real;
+                break;
+            }
+        }
+    }
+    Ok(Program { path, names })
 }
 
 /// `/proc/self/exe` of the caller: the program `execve` recorded, or BusyBox

@@ -68,6 +68,23 @@ pub fn an_alias_records_busybox() -> Result<(), String> {
     })
 }
 
+/// A short name that leads through a `/system/bin` link is judged as the file
+/// it leads to: its execute bit and its mount's `noexec` hold.
+pub fn a_short_name_is_judged_by_its_file() -> Result<(), String> {
+    with_tables(|| {
+        install_busybox()?;
+        for (name, target, runs) in [("good", RUN, true), ("bad", PLAIN, false)] {
+            let link = format!("{}/{name}", fhs::SYSTEM_BIN);
+            crate::fs::abi_symlink(Id::ROOT, target, &link).map_err(fs_error)?;
+            for spelled in [link, format!("/bin/{name}"), format!("/usr/bin/{name}")] {
+                let got = execve_resolves(&spelled);
+                check!(got == runs, "{spelled} to {target} runs: {got}");
+            }
+        }
+        Ok(())
+    })
+}
+
 /// Thousands of Linux and native spawns, each checked: the record never
 /// goes stale or crosses slots, and frames, heap, slab and task slots
 /// come back.
