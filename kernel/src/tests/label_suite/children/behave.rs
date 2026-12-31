@@ -97,7 +97,7 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
         .mount("/", ramfs, MountFlags::default())
         .map_err(error)?;
     let id = Id::ROOT;
-    for dir in ["/system", "/system/bin", "/opt"] {
+    for dir in ["/system", "/system/bin", "/opt", "/opt/sub"] {
         table.mkdir(id, dir, 0o755).map_err(error)?;
     }
     let script = format!("#!{WEB_PATH}\n");
@@ -142,6 +142,8 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
             // `/data/web/helper` is bound here, `/data/web` being a link.
             ("/opt/chained", Some(deep)),
             ("/alias/helper", Some(deep)),
+            // A `..` that stays below the link folds as it reads.
+            ("/data/web/sub/../helper", Some(deep)),
             // `..` after a link leaves the link's target: the name as spelled
             // is no name of the file.
             ("/data/deep/../../opt/helper", None),

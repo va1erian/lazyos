@@ -329,12 +329,20 @@ fn the_manifest_is_never_left_empty_or_beside_a_second_copy() {
 fn a_link_at_a_state_directory_stays() {
     let dir = Scratch::new();
     build(&dir, &first_files(), &settings()).unwrap();
+    let owner = ext2fs::Owner::ROOT;
+    let moved = ["/logs", "/conf", "/accounts", "/apps", "/data"];
     {
         let volume = open_rw(&dir.image());
-        let owner = ext2fs::Owner::ROOT;
         volume.mkdir("/big", 0o700, owner).unwrap();
-        volume.rmdir("/logs").unwrap();
-        volume.symlink("/logs", "/big", owner).unwrap();
+        volume.mkdir_p("/accounts/db", 0o700, 0, 0).unwrap();
+        volume.lookup("/home/user").expect("a seeded home");
+        volume.remove_tree("/home/user").unwrap();
+        for state in moved {
+            let place = format!("/big{state}");
+            let _ = volume.mkdir(state, 0o755, owner);
+            volume.rename(state, &place).unwrap();
+            volume.symlink(state, &place, owner).unwrap();
+        }
         volume
             .symlink("/system/.image-manifest.new", "/big/m", owner)
             .unwrap();
@@ -342,8 +350,14 @@ fn a_link_at_a_state_directory_stays() {
     }
     build(&dir, &first_files(), &settings()).unwrap();
     let volume = open_rw(&dir.image());
-    assert_eq!(volume.read_link("/logs").unwrap(), "/big");
-    assert_eq!(volume.lookup("/big").unwrap().mode & 0o7777, 0o700);
+    for state in moved {
+        let place = format!("/big{state}");
+        assert_eq!(volume.read_link(state).unwrap(), place);
+    }
+    assert!(
+        volume.lookup("/home/user").is_err(),
+        "a deleted home was seeded again"
+    );
     assert!(
         volume.lookup("/big/m").is_err(),
         "the manifest left /system"

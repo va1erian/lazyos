@@ -5,10 +5,10 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{FsError, Id};
+use crate::fs::vfs::{self, FsError, Id, Path};
 use crate::task;
 
-use super::errno::{err, fs_err, ENOENT};
+use super::errno::{err, fs_err, ENOENT, ENOTDIR};
 use super::path::{system_bin_name, system_bin_path};
 
 /// The file [`super::path::open_executable`] reads for `path`, as an absolute path: the
@@ -61,8 +61,23 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
     };
     let (path, mut names) = crate::fs::abi_follow_noting(id, &base, raw).map_err(fs_err)?;
     names.push(path.clone());
+    if vfs::asks_dir(raw) && super::path::is_made_up_file(&path) {
+        return Err(err(ENOTDIR));
+    }
     if crate::fs::abi_stat(id, &path) != Err(FsError::NotFound) {
         return Ok(Program { path, names });
+    }
+    // Behind a link, only a name the kernel makes up (`/x/sh` to `/bin/sh`) can
+    // still be a program; the applet is of the name called, not of the target.
+    let called = Path::parse(&format!("{base}/{raw}")).to_path_string();
+    if called != path && system_bin_name(&path).is_none() {
+        if system_bin_name(&called).is_none() {
+            return Err(err(ENOENT));
+        }
+        return Ok(Program {
+            path: String::from(fhs::bin::BUSYBOX),
+            names,
+        });
     }
     let short = path.rsplit('/').next().unwrap_or("");
     let places = match system_bin_name(&path) {

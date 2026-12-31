@@ -69,6 +69,15 @@ struct Walk {
     links: usize,
     /// What the whole path was called at each of them.
     names: Vec<String>,
+    /// Whether the path must be a directory ([`asks_dir`]): the caller's own
+    /// text says so, or that of a link in the last place.
+    slash: bool,
+}
+
+/// Whether `raw` ends in `/` or `/.`, which asks for the directory it names, a
+/// link in the last place followed.
+pub fn asks_dir(raw: &str) -> bool {
+    raw.ends_with('/') || raw.ends_with("/.")
 }
 
 impl Walk {
@@ -126,11 +135,18 @@ impl Walk {
 
     /// Record what the path is called here, at a link.
     fn note_name(&mut self) {
-        if !self.climbs() {
-            let mut name = self.done.clone();
-            name.parts.extend(self.todo.iter().rev().cloned());
-            self.names.push(name.to_path_string());
+        let mut name = self.done.clone();
+        let link = name.parts.len();
+        for part in self.todo.iter().rev() {
+            if part != ".." {
+                name.parts.push(part.clone());
+            } else if name.parts.len() > link {
+                name.parts.pop();
+            } else {
+                return;
+            }
         }
+        self.names.push(name.to_path_string());
     }
 
     fn climbs(&self) -> bool {
@@ -153,8 +169,8 @@ impl Vfs {
 
     /// [`Vfs::follow`], with what the whole path was called at every link gone
     /// through, in order: the path walked so far and all that was still to
-    /// come. A name with a `..` in what was to come is left out, for the links
-    /// before the `..` decide what it means.
+    /// come. A name whose `..` leaves the link itself is left out: it leaves
+    /// the link's target, so the text is no name of the file.
     pub fn follow_noting(
         &self,
         id: Id,
@@ -173,16 +189,15 @@ impl Vfs {
             climbs: 0,
             links: 0,
             names: Vec::new(),
+            slash: asks_dir(raw),
         };
         walk.done_bytes = walk.done.parts.iter().map(|part| part.len() + 1).sum();
         walk.push(raw)?;
-        // A trailing `/` (or `/.`) asks for what the name leads to.
-        let slash = raw.ends_with('/') || raw.ends_with("/.");
-        let follow_last = last == Last::Follow || (last == Last::Keep && slash);
+        let follow_last = last == Last::Follow || (last == Last::Keep && walk.slash);
         let known = self.known_free(&walk);
         walk.advance(known)?;
         self.walk_links(id, &mut walk, follow_last)?;
-        if last != Last::New && slash {
+        if last != Last::New && walk.slash {
             self.need_real_dir(id, &walk.done)?;
         }
         Ok((walk.done.to_path_string(), walk.names))
@@ -230,6 +245,7 @@ impl Vfs {
             } else {
                 walk.step_back();
             }
+            walk.slash |= walk.todo.is_empty() && asks_dir(&target);
             walk.push(&target)?;
         }
         Ok(())

@@ -12,6 +12,7 @@
 //! an older build already left that way.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use ext2fs::{AttrChange, Ext2, Ext2Error, FileKind};
 
@@ -206,15 +207,14 @@ pub(super) fn dirs_to_make<'a>(
         .filter(|dir| !dir.seed && !is_moved_state(volume, &dir.path))
 }
 
-/// Whether an administrator put a link at `path`, a directory outside the trees
-/// the build owns (`/logs` moved to another volume): it is theirs and stays.
+/// Whether an administrator put a link at `path`, a directory the build only
+/// provides for the running system (`/logs` moved elsewhere): it is theirs and
+/// stays. The build puts its own files in all of `/system` and in its docs.
 fn is_moved_state(volume: &Ext2, path: &str) -> bool {
-    let owned = |root: &&str| {
-        path.strip_prefix(*root)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            || root.starts_with(&format!("{path}/"))
-    };
-    !build_owned_roots().iter().any(owned) && first_link(volume, path).is_some()
+    let docs = fhs::docs::OS_DOCS;
+    let below = |root: &str| Path::new(path).starts_with(root);
+    let owned = below(fhs::SYSTEM) || below(docs) || Path::new(docs).starts_with(path);
+    !owned && first_link(volume, path).is_some()
 }
 
 /// Every path an update may leave alone: both manifests' files and every file

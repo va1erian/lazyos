@@ -17,7 +17,7 @@ use messenger_generated::os_lazy_vfs_v1 as wire;
 
 use super::{encode, Request};
 use crate::fs;
-use crate::fs::vfs::{AttrRequest, FileKind, FsError, Id, Last, Meta};
+use crate::fs::vfs::{self, AttrRequest, FileKind, FsError, Id, Last, Meta};
 use crate::process::fsops;
 
 /// The registry name.
@@ -44,7 +44,7 @@ impl wire::Server for Files {
         let id = caller()?;
         let place = follow(id, &path, Last::New)?;
         // `name/` asks for a directory, which a new link is not.
-        if path.ends_with('/') {
+        if vfs::asks_dir(&path) {
             fs::abi_stat(id, &place).map_err(fault)?;
         }
         fs::abi_symlink(id, &target, &place)

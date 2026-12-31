@@ -211,9 +211,16 @@ fn access_at(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let kept_link = last == Last::Keep
-        && crate::fs::abi_stat(Id::current(), &path)
-            .is_ok_and(|meta| meta.kind == FileKind::Symlink);
+    let mut kept_link = false;
+    if last == Last::Keep {
+        match crate::fs::abi_stat(Id::current(), &path) {
+            Ok(meta) => kept_link = meta.kind == FileKind::Symlink,
+            // Made up, or missing: `check_path` tells.
+            Err(FsError::NotFound) => {}
+            // Asking again would record a label's refusal twice.
+            Err(error) => return fs_err(error),
+        }
+    }
     let mask = if kept_link { 0 } else { (mode & 0o7) as u8 };
     match check_path(&path, mask) {
         Ok(()) => 0,

@@ -89,7 +89,7 @@ pub use filesystem::Filesystem;
 pub use flags::MountFlags;
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))]
 // the rule and the bounds, for unit tests
-pub use follow::{may_follow, Last, MAX_LINKS_FOLLOWED, PATH_MAX};
+pub use follow::{asks_dir, may_follow, Last, MAX_LINKS_FOLLOWED, PATH_MAX};
 pub use meta::*;
 pub use mountops::{flush_all, writeback};
 #[cfg(lazyos_tests)]

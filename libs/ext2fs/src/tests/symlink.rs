@@ -396,3 +396,45 @@ fn a_refused_write_leaves_no_name_on_a_free_inode() {
         assert!(refused >= 3, "{what} made only {refused} writes");
     }
 }
+
+/// A name refused for want of space leaks no block, also when the directory
+/// had just got its first pointer table.
+#[test]
+fn no_space_for_a_name_leaks_nothing() {
+    type Make = fn(&Ext2) -> Result<(), Ext2Error>;
+    let makes: [Make; 3] = [
+        |fs| fs.create("/d/new", 0o644, OWNER).map(drop),
+        |fs| fs.mkdir("/d/new", 0o755, OWNER).map(drop),
+        |fs| fs.symlink("/d/new", &target(100), OWNER).map(drop),
+    ];
+    for (free, make) in (0..6).flat_map(|free| makes.map(|make| (free, make))) {
+        let (io, fs) = fresh(4 << 20, 1024);
+        fs.mkdir("/d", 0o755, OWNER).unwrap();
+        // Twelve full blocks: four names in the first with its dots, and in
+        // each of the others, whose 32 bytes left take a short one.
+        for n in 0..48 {
+            let name = format!("/d/{n:02}{}", "x".repeat(238));
+            fs.create(&name, 0o644, OWNER).unwrap();
+        }
+        for n in 0..11 {
+            let name = format!("/d/{n:02}{}", "y".repeat(22));
+            fs.create(&name, 0o644, OWNER).unwrap();
+        }
+        assert_eq!(fs.lookup("/d").unwrap().size, 12 * 1024);
+        fs.create("/fill", 0o644, OWNER).unwrap();
+        fs.create("/spare", 0o644, OWNER).unwrap();
+        fs.write("/spare", 0, &[1; 1024 * 6][..free * 1024])
+            .unwrap();
+        let mut offset = 0;
+        while let Ok(n) = fs.write("/fill", offset, &[7; 1024]) {
+            offset += n as u64;
+        }
+        fs.unlink("/spare").unwrap();
+        let made = make(&fs);
+        assert_eq!(fs.lookup("/d/new").is_ok(), made.is_ok(), "{free} free");
+        fs.flush().unwrap();
+        drop(fs);
+        let problems = fsck(&io.snapshot());
+        assert!(problems.is_empty(), "{free} free: {made:?}: {problems:#?}");
+    }
+}

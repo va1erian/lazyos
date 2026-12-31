@@ -132,7 +132,8 @@ are not links in a filesystem. They answer `readlink` as before.
 | `New` | kept | `mkdir`, `symlink`, the new name of `link`, `open` with `O_CREAT` and `O_EXCL` |
 
 Except with `New`, a path that ends in `/` and names something that is not a
-directory is `ENOTDIR`.
+directory is `ENOTDIR`, and so is a link in the last place whose target ends
+that way. One that names nothing yet is made without the slash, as before.
 
 `open(O_CREAT)` through a link whose target does not exist creates the target,
 as on Linux, under the same follow rules.

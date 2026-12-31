@@ -84,7 +84,10 @@ pub fn a_short_name_is_judged_by_its_file() -> Result<(), String> {
         // One that leads nowhere is as good as absent: the applet runs.
         let link = format!("{}/ls", fhs::SYSTEM_BIN);
         crate::fs::abi_symlink(Id::ROOT, "/opt/gone/ls", &link).map_err(fs_error)?;
-        for spelled in ["/bin/ls", &link] {
+        // The applet is of the name called, not of the target.
+        let renamed = format!("{}/awk", fhs::SYSTEM_BIN);
+        crate::fs::abi_symlink(Id::ROOT, "/opt/gone/good", &renamed).map_err(fs_error)?;
+        for spelled in ["/bin/ls", &link, "/bin/awk", &renamed] {
             let image = shebang::start(spelled, vec![c(spelled)]);
             let runs = image.map(|image| image.path);
             check!(

@@ -132,6 +132,16 @@ pub fn trailing_slash() -> Result<(), String> {
             lstat(&at("fl/")) == Err(errno(ENOTDIR)),
             "{base}: lstat of filelink/"
         );
+        make("f/", &at("sl"))?;
+        check!(
+            open_error(&at("sl"), O_RDONLY) == errno(ENOTDIR),
+            "{base}: a link to `f/`"
+        );
+        unlink(&at("sl"))?;
+        check!(
+            open_error("/dev/null/", O_RDONLY) == errno(ENOTDIR),
+            "/dev/null/"
+        );
         for name in ["f/", "fl/"] {
             let got = open_error(&at(name), O_RDONLY);
             check!(got == errno(ENOTDIR), "{base}: open {name}: {got:#x}");

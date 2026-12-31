@@ -25,7 +25,7 @@ use crate::user_ptr;
 use super::cwd::{read_path, resolve_at, user_path, AT_FDCWD};
 use super::errno::{err, fs_err, EFAULT, EINVAL, ENOENT};
 use super::path::{resolve, self_exe, synthetic_meta};
-use crate::fs::vfs::{FsError, Id, Last};
+use crate::fs::vfs::{self, FsError, Id, Last};
 
 /// `readlink(path, buf, size)`.
 pub(super) fn sys_readlink(path: u64, buf: u64, size: u64) -> u64 {
@@ -58,19 +58,22 @@ pub(super) fn sys_readlinkat(dirfd: u64, path: u64, buf: u64, size: u64) -> u64 
 
 /// What the link at `path` points to, or the errno for a path that is not one.
 pub(super) fn link_target(path: &str) -> Result<String, u64> {
-    let path = path.replace("/proc/thread-self/", "/proc/self/");
-    match path.as_str() {
+    let own = match path.strip_prefix("/proc/thread-self/") {
+        Some(rest) => format!("/proc/self/{rest}"),
+        None => String::from(path),
+    };
+    match own.as_str() {
         "/proc/self/exe" => return Ok(self_exe()),
         "/proc/self/cwd" => return Ok(task::cwd()),
         _ => {}
     }
-    if let Some(number) = path.strip_prefix("/proc/self/fd/") {
+    if let Some(number) = own.strip_prefix("/proc/self/fd/") {
         let fd: usize = number.parse().map_err(|_| err(ENOENT))?;
         return fd_target(fd).ok_or_else(|| err(ENOENT));
     }
-    match crate::fs::abi_read_link(Id::current(), &path) {
+    match crate::fs::abi_read_link(Id::current(), path) {
         // Nothing on a mount: a name the kernel makes up is no link.
-        Err(FsError::NotFound) if synthetic_meta(&path).is_some() => Err(err(EINVAL)),
+        Err(FsError::NotFound) if synthetic_meta(path).is_some() => Err(err(EINVAL)),
         other => other.map_err(fs_err),
     }
 }
@@ -129,7 +132,7 @@ pub(super) fn sys_symlink(target: u64, dirfd: u64, path: u64) -> u64 {
         Err(code) => return code,
     };
     // `name/` asks for a directory, which a new link is not.
-    if raw.ends_with('/') {
+    if vfs::asks_dir(&raw) {
         if let Err(error) = resolve(&path) {
             return fs_err(error);
         }

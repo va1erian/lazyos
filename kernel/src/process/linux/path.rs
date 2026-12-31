@@ -201,6 +201,12 @@ pub(super) fn resolve(path: &str) -> Result<Target, FsError> {
         .ok_or(FsError::NotFound)
 }
 
+/// Whether `path` is a name the kernel makes up that is no directory: the VFS,
+/// which refuses `name/` for its own files, does not know it.
+pub(super) fn is_made_up_file(path: &str) -> bool {
+    matches!(resolve(path), Ok(Target::Synthetic(meta)) if meta.kind != FileKind::Dir)
+}
+
 /// Load a file's bytes through the ABI VFS as `id`, with the BusyBox applet
 /// alias (used by `open_path` for snapshot opens).
 fn load_file_as(id: Id, path: &str) -> Result<Vec<u8>, FsError> {
