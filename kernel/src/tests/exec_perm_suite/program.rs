@@ -133,12 +133,18 @@ pub fn links_to_made_up_programs() -> Result<(), String> {
         crate::fs::vfs_create(root, fhs::bin::MESSENGERCTL, 0o755).map_err(fs_error)?;
         crate::fs::vfs_mkdir(root, "/private", 0o700).map_err(fs_error)?;
         crate::fs::vfs_create(root, "/private/ls", 0o755).map_err(fs_error)?;
+        for dir in ["/usr", "/usr/local", "/usr/local/bin"] {
+            crate::fs::vfs_mkdir(root, dir, 0o755).map_err(fs_error)?;
+        }
         let locked = format!("{}/ls", fhs::SYSTEM_BIN);
         for (target, link) in [
             ("/bin/msgctl", "/m"),
             (fhs::SYSTEM_BIN, "/bins"),
             ("/proc/self/exe", "/me"),
             ("/private/ls", &locked),
+            // The link's target decides, not a program of the link's name.
+            ("/bin/msgctl", "/system/bin/m"),
+            ("/bin/busybox", "/usr/local/bin/messengerctl"),
         ] {
             crate::fs::abi_symlink(root, target, link).map_err(fs_error)?;
         }
@@ -146,12 +152,18 @@ pub fn links_to_made_up_programs() -> Result<(), String> {
         for (spelled, want) in [
             ("/m", "/bin/msgctl"),
             ("/bins/msgctl", "/system/bin/msgctl"),
+            ("/system/bin/m", "/bin/msgctl"),
+            ("/usr/local/bin/messengerctl", fhs::bin::BUSYBOX),
             ("/me", "/proc/self/exe"),
             ("/bin/ls", "/private/ls"),
         ] {
             let got = shebang::place(spelled);
             check!(got.as_deref() == Ok(want), "{spelled} is {got:x?}");
         }
+        check!(
+            shebang::place("/proc/self/exe/").is_err(),
+            "a trailing slash found the running program"
+        );
         check!(execve("/bin/ls") == -EACCES, "a program out of reach ran");
         Ok(())
     })

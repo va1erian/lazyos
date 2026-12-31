@@ -70,7 +70,8 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
     }
     names.push(path.clone());
     // The kernel's own name for the program that runs, which is opened as such.
-    if !missing(&path) || path == "/proc/self/exe" {
+    let own = path == "/proc/self/exe" && !found.asks_dir;
+    if own || !missing(&path) {
         return Ok(Program { path, names });
     }
     if found.asks_dir {
@@ -78,15 +79,15 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
     }
     let linked = Path::parse(&format!("{base}/{raw}")).to_path_string() != path;
     let short = path.rsplit('/').next().unwrap_or("");
-    let places: Vec<String> = if linked {
-        // Behind a link, only what the path was called in a program directory
-        // counts, never the last name of the link's missing target.
+    let places: Vec<String> = if let Some(program) = system_bin_name(&path) {
+        Vec::from([program])
+    } else if linked {
+        // Behind a link that leads nowhere, only what the path was called in a
+        // program directory counts, never the last name of the missing target.
         names
             .iter()
             .filter_map(|name| system_bin_name(name))
             .collect()
-    } else if let Some(program) = system_bin_name(&path) {
-        Vec::from([program])
     } else {
         let root = Some(format!("/{short}"));
         root.into_iter().chain(system_bin_name(short)).collect()

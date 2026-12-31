@@ -13,6 +13,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Last, Meta};
+use crate::ipc::confine;
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
@@ -204,9 +205,11 @@ pub(super) fn resolve(path: &str) -> Result<Target, FsError> {
 /// Whether `path` is a name the kernel makes up that is no directory: the VFS,
 /// which refuses `name/` for its own files, does not know it.
 pub(super) fn is_made_up_file(path: &str) -> bool {
-    // The VFS last: it records a refusal, which the operation will do itself.
-    synthetic_meta(path).is_some_and(|meta| meta.kind != FileKind::Dir)
-        && matches!(resolve(path), Ok(Target::Synthetic(_)))
+    // Not asked for a name out of the caller's sight: that would record a
+    // refusal, which the operation does itself.
+    let label = Id::current().label;
+    (!confine::confined(label) || confine::sees(label, path))
+        && matches!(resolve(path), Ok(Target::Synthetic(meta)) if meta.kind != FileKind::Dir)
 }
 
 /// Load a file's bytes through the ABI VFS as `id`, with the BusyBox applet

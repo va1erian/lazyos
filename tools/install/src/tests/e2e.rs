@@ -292,10 +292,10 @@ fn keeps_an_existing_home_and_copies_one() {
     );
 }
 
-/// State an administrator moved behind a link is not copied, and the installed
-/// system still gets the directories it needs.
+/// A stick whose state directory was moved behind a link is refused before
+/// anything is formatted; a user's own link is only left out.
 #[test]
-fn moved_state_directories_start_empty() {
+fn a_stick_with_a_moved_state_directory_is_refused() {
     let rig = fixture::rig("moved", &fixture::files(&[]), &fixture::kernel(1, 4096));
     let path = rig.dir.join("moved.img");
     std::fs::write(&path, vec![0u8; 64 << 20]).unwrap();
@@ -307,20 +307,15 @@ fn moved_state_directories_start_empty() {
     let accounts = crate::os_layout::parse_passwd(fixture::PASSWD);
     let table = crate::os_layout::dirs(&accounts);
     populate::install_system(&extent, [0x55; 16], &table, &fixture::files(&[])).unwrap();
-    let source = os_image::open_cached(extent.io(true).unwrap()).unwrap();
-    source.mkdir("/big", 0o700, ext2fs::Owner::ROOT).unwrap();
-    for state in ["/logs", "/conf"] {
-        let place = format!("/big{state}");
-        source.rename(state, &place).unwrap();
-        source.symlink(state, &place, ext2fs::Owner::ROOT).unwrap();
-    }
-    let (dirs, _) = populate::tree(&std::sync::Arc::new(source)).unwrap();
-    for state in ["/logs", "/conf"] {
-        let want = table.iter().find(|dir| dir.path == state).unwrap();
-        let got = dirs.iter().find(|dir| dir.path == state).unwrap();
-        assert_eq!(
-            (got.mode, got.uid, got.gid),
-            (want.mode, want.uid, want.gid)
-        );
-    }
+    let source = std::sync::Arc::new(os_image::open_cached(extent.io(true).unwrap()).unwrap());
+    let root = ext2fs::Owner::ROOT;
+    source.symlink("/mine", "/system", root).unwrap();
+    populate::tree(&source).unwrap();
+    source.mkdir("/big", 0o700, root).unwrap();
+    source.rename("/logs", "/big/logs").unwrap();
+    source.symlink("/logs", "/big/logs", root).unwrap();
+    let Err(refused) = populate::tree(&source) else {
+        panic!("a moved /logs was accepted")
+    };
+    assert!(refused.starts_with("/logs on the stick"), "{refused}");
 }
