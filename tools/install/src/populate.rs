@@ -94,7 +94,15 @@ pub fn tree(source: &Arc<Ext2>) -> Result<(Vec<DirSpec>, Vec<OsFile>), String> {
                     pending.push(path);
                 }
                 // The build places none, and its table has no way to say one.
-                FileKind::Symlink => eprintln!("note: the symbolic link {path} is not copied"),
+                // A directory the system needs, moved behind one, starts empty.
+                FileKind::Symlink => {
+                    eprintln!("note: the symbolic link {path} is not copied");
+                    let moved = os_layout::dirs(&accounts).into_iter().filter(|dir| {
+                        Path::new(&dir.path).starts_with(&path)
+                            && manifest.entries.get(&dir.path) == Some(&Kind::Dir)
+                    });
+                    dirs.extend(moved);
+                }
                 FileKind::File => {
                     let placement = match listed {
                         Some(Kind::File) => Placement::owned(meta.uid, meta.gid),

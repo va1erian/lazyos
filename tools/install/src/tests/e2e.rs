@@ -291,3 +291,36 @@ fn keeps_an_existing_home_and_copies_one() {
         "the old home was not reformatted"
     );
 }
+
+/// State an administrator moved behind a link is not copied, and the installed
+/// system still gets the directories it needs.
+#[test]
+fn moved_state_directories_start_empty() {
+    let rig = fixture::rig("moved", &fixture::files(&[]), &fixture::kernel(1, 4096));
+    let path = rig.dir.join("moved.img");
+    std::fs::write(&path, vec![0u8; 64 << 20]).unwrap();
+    let extent = Extent {
+        path,
+        start_lba: 0,
+        sectors: (64 << 20) / 512,
+    };
+    let accounts = crate::os_layout::parse_passwd(fixture::PASSWD);
+    let table = crate::os_layout::dirs(&accounts);
+    populate::install_system(&extent, [0x55; 16], &table, &fixture::files(&[])).unwrap();
+    let source = os_image::open_cached(extent.io(true).unwrap()).unwrap();
+    source.mkdir("/big", 0o700, ext2fs::Owner::ROOT).unwrap();
+    for state in ["/logs", "/conf"] {
+        let place = format!("/big{state}");
+        source.rename(state, &place).unwrap();
+        source.symlink(state, &place, ext2fs::Owner::ROOT).unwrap();
+    }
+    let (dirs, _) = populate::tree(&std::sync::Arc::new(source)).unwrap();
+    for state in ["/logs", "/conf"] {
+        let want = table.iter().find(|dir| dir.path == state).unwrap();
+        let got = dirs.iter().find(|dir| dir.path == state).unwrap();
+        assert_eq!(
+            (got.mode, got.uid, got.gid),
+            (want.mode, want.uid, want.gid)
+        );
+    }
+}

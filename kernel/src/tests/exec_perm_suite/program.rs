@@ -110,6 +110,7 @@ pub fn a_short_name_is_judged_by_its_file() -> Result<(), String> {
             ("/usr/local/bin/good", Ok(RUN)),
             ("/usr/local/bin/ls", Ok(fhs::bin::BUSYBOX)),
             ("/usr/share/../bin/ls", Err(-ENOENT as u64)),
+            ("/usr/local/bin/good/", Err(-ENOENT as u64)),
             ("/usr/share/ls", Err(-ENOENT as u64)),
         ] {
             let image = shebang::start(spelled, vec![c(spelled)]);
@@ -119,6 +120,39 @@ pub fn a_short_name_is_judged_by_its_file() -> Result<(), String> {
                 "{spelled} runs {runs:x?}"
             );
         }
+        Ok(())
+    })
+}
+
+/// Links to names without a file: a native program's other name, the program
+/// that runs, and a target the caller may not reach.
+pub fn links_to_made_up_programs() -> Result<(), String> {
+    with_tables(|| {
+        install_busybox()?;
+        let root = Id::ROOT;
+        crate::fs::vfs_create(root, fhs::bin::MESSENGERCTL, 0o755).map_err(fs_error)?;
+        crate::fs::vfs_mkdir(root, "/private", 0o700).map_err(fs_error)?;
+        crate::fs::vfs_create(root, "/private/ls", 0o755).map_err(fs_error)?;
+        let locked = format!("{}/ls", fhs::SYSTEM_BIN);
+        for (target, link) in [
+            ("/bin/msgctl", "/m"),
+            (fhs::SYSTEM_BIN, "/bins"),
+            ("/proc/self/exe", "/me"),
+            ("/private/ls", &locked),
+        ] {
+            crate::fs::abi_symlink(root, target, link).map_err(fs_error)?;
+        }
+        credentials::set(task::KERNEL_TASK, USER);
+        for (spelled, want) in [
+            ("/m", "/bin/msgctl"),
+            ("/bins/msgctl", "/system/bin/msgctl"),
+            ("/me", "/proc/self/exe"),
+            ("/bin/ls", "/private/ls"),
+        ] {
+            let got = shebang::place(spelled);
+            check!(got.as_deref() == Ok(want), "{spelled} is {got:x?}");
+        }
+        check!(execve("/bin/ls") == -EACCES, "a program out of reach ran");
         Ok(())
     })
 }

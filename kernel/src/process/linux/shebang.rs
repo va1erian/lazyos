@@ -164,6 +164,12 @@ pub fn start(raw: &str, argv: Vec<Vec<u8>>) -> Result<Image, u64> {
     resolve(exepath::find(raw)?, Vec::from(raw.as_bytes()), argv)
 }
 
+/// Where `execve` finds the program `raw` names.
+#[cfg(lazyos_tests)]
+pub fn place(raw: &str) -> Result<String, u64> {
+    exepath::find(raw).map(|program| program.path)
+}
+
 /// Follow `program` through any `#!` lines to the ELF that will run, rewriting
 /// argv at each hop. `name` is the program as the caller spelled it, which is
 /// what the interpreter receives as the script argument (so `$0` reads

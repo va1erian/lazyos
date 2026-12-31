@@ -959,6 +959,7 @@ native_exec_soak_spawn_exit_cycles trusted hands the syscall surface kernel buff
 exec_perm_spawn_matrix trusted hands the syscall surface kernel buffers
 exec_perm_execve_matrix trusted hands the syscall surface kernel buffers, and needs linux-abi too
 exec_perm_short_name_link linux-abi the Linux personality has no WebAssembly ABI backend
+exec_perm_made_up_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
 exec_perm_root_needs_one_x_bit trusted hands the syscall surface kernel buffers
 exec_perm_soak_denied trusted hands the syscall surface kernel buffers
 exec_perm_soak_allowed trusted hands the syscall surface kernel buffers

@@ -272,6 +272,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("exec_perm_program_alias", program::an_alias_records_busybox),
     (
+        "exec_perm_made_up_links",
+        program::links_to_made_up_programs,
+    ),
+    (
         "exec_perm_short_name_link",
         program::a_short_name_is_judged_by_its_file,
     ),

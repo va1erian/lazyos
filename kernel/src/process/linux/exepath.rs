@@ -53,7 +53,8 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
         return Err(err(ENOENT));
     }
     let id = Id::current();
-    let there = |path: &str| crate::fs::abi_stat(id, path).is_ok();
+    // Any other refusal is for the open to report.
+    let missing = |path: &str| crate::fs::abi_stat(id, path) == Err(FsError::NotFound);
     let base = if raw.starts_with('/') {
         String::new()
     } else {
@@ -68,8 +69,12 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
         return Err(err(ENOTDIR));
     }
     names.push(path.clone());
-    if crate::fs::abi_stat(id, &path) != Err(FsError::NotFound) {
+    // The kernel's own name for the program that runs, which is opened as such.
+    if !missing(&path) || path == "/proc/self/exe" {
         return Ok(Program { path, names });
+    }
+    if found.asks_dir {
+        return Err(err(ENOENT));
     }
     let linked = Path::parse(&format!("{base}/{raw}")).to_path_string() != path;
     let short = path.rsplit('/').next().unwrap_or("");
@@ -89,7 +94,7 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
     let mut broken = false;
     for place in &places {
         let real = follow("", place)?;
-        if there(&real.path) {
+        if !missing(&real.path) {
             names.push(place.clone());
             names.extend(real.names);
             names.push(real.path.clone());
@@ -98,14 +103,19 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
                 names,
             });
         }
-        broken |= there(place);
+        broken |= !missing(place);
     }
     if linked && places.is_empty() {
         return Err(err(ENOENT));
     }
     // A link that leads nowhere is no program: the applet, as if it were not
-    // there.
-    let path = if broken || linked {
+    // there. A native program's other name (`reboot`) has no file either.
+    let native = names
+        .iter()
+        .find(|name| super::native::lookup(name).is_some());
+    let path = if let (false, true, Some(name)) = (broken, linked, native) {
+        name.clone()
+    } else if broken || linked {
         String::from(fhs::bin::BUSYBOX)
     } else {
         path
