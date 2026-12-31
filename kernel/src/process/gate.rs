@@ -44,6 +44,9 @@ pub(crate) fn dispatch(frame: &TrapFrame) {
     crate::latency::window::poll_point();
     LAST_SYSCALL.store(NATIVE_SYSCALL | nr, Ordering::Relaxed);
     crate::perf::syscall_entry(NATIVE_SYSCALL | nr);
+    // A fatal signal or a stop sent since this task's last delivery point
+    // comes before a call that might sleep on it.
+    task::signal::deliver_native_before_call();
     if nr == 0 {
         exit(frame.arg(0) as u32);
     }

@@ -22,7 +22,8 @@
 //!   the observable record of the child event, and parents that installed a
 //!   handler are woken for it.
 //!
-//! Delivery happens at the two boundaries back to ring 3:
+//! Delivery happens at the two boundaries back to ring 3, and at a syscall's
+//! entry for a signal that slipped past both ([`noted`]):
 //!
 //! * `deliver_linux` runs at the end of `process::linux::linux_dispatch`, on
 //!   the way out of every Linux syscall. It rebuilds the signal frame from the
@@ -64,6 +65,7 @@ mod groupend;
 pub mod harden;
 pub mod killwatch;
 mod native;
+mod noted;
 mod registry;
 mod send;
 mod sweep;
@@ -78,6 +80,8 @@ pub use sweep::{deliver_on_resume, finish_sweep, sweep, wait_interrupted};
 
 pub use harden::{die_with_segv, restore_frame};
 pub use native::{deliver_native, fatal_pending, must_unwind, native_fatal_pending};
+use noted::{begin_delivery, note};
+pub use noted::{deliver_before_call, deliver_native_before_call};
 pub use send::{kill, kill_all_but, kill_terminal_group, send_tid};
 
 pub use access::*;

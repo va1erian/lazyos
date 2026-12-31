@@ -88,8 +88,23 @@ delivery.
 | Native syscall return | `deliver_native` (`signal/native.rs`) | native `int 0x80` tasks: a pending default-fatal signal (term/core) ends the task before it returns to user mode, and a Messenger `recv` woken by one returns instead of parking again, so a service blocked in `recv` dies on `SIGTERM` (the orderly shutdown, [../shutdown.md](../shutdown.md)) rather than waiting for a tick to catch it in user mode |
 | Scheduler sweep | `sweep` (`signal/sweep.rs`) | native `int 0x80` tasks and Linux tasks preempted in user mode: default actions for all of them, handler frames only for the interrupted task's own process (the installed page table is the only one the frame can be written through) |
 | Scheduler resume | `deliver_on_resume` (`signal/sweep.rs`) | the task the scheduler switches to, once its table is installed: handler frames the sweep had to leave pending (#375) |
+| Syscall entry | `deliver_before_call`, `deliver_native_before_call` (`signal/noted.rs`) | a signal sent after the thread's last delivery point, while it was on its way back to user mode or running on another CPU |
 | Page fault | `deliver_fault` (`signal/fault.rs`) | `SIGSEGV` with `SEGV_MAPERR`/`SEGV_ACCERR` |
 
+- **Why syscall entry is one.** A gate's last step is a preemption point,
+  after the syscall's delivery, and an interrupt taken in user mode has only
+  that step. A thread switched out there has a kernel frame saved, which the
+  sweep and `deliver_on_resume` leave alone, so a signal sent meanwhile is
+  still pending when the thread is back in user mode. If its next call was a
+  `futex` wait it slept on that signal for good, and if it was a
+  `rt_sigprocmask` (an exiting thread's first step) the signal was blocked for
+  good; a program whose threads wait for each other's handlers then stopped.
+  The sender therefore notes the thread it chose (`note`, one bit per slot),
+  and a noted thread delivers before its next call runs. A handler entered
+  there returns to the `syscall` instruction, so the call is issued once,
+  after the handler, whatever `SA_RESTART` says. Every other call pays one
+  atomic load. The native gate can only end or stop a thread; a Linux
+  program's handler signal keeps its note for the next Linux call.
 - Linux frames follow the CPU's `struct rt_sigframe`: restorer pointer,
   `ucontext_t` (with `sigcontext`), `siginfo_t`. The bytes are the ABI
   backend's (`process/linux/abi/x86_64/sigframe.rs`: `encode`, and `decode`

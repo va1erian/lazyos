@@ -40,25 +40,39 @@ pub fn soak() -> Result<(), String> {
 }
 
 /// A forked task running the program from ring 3, with `SIGUSR1` handled.
-struct Runner {
-    slot: usize,
+pub(in crate::tests) struct Runner {
+    pub(in crate::tests) slot: usize,
     page: *mut u8,
 }
 
 impl Runner {
-    fn result(&self) -> u32 {
+    /// The word at `offset` of the program's page.
+    pub(in crate::tests) fn word(&self, offset: usize) -> u32 {
         // SAFETY: `page` is the task's code frame through the physical map,
-        // alive until the task is ended; `RESULT` is inside it, 4-aligned.
+        // alive until the task is ended, and `at` is a word inside it.
         // Volatile: ring 3 writes it.
-        unsafe { (self.page.add(RESULT) as *const u32).read_volatile() }
+        unsafe { self.at(offset).read_volatile() }
+    }
+
+    /// Set the word at `offset`, which only the test writes.
+    pub(in crate::tests) fn set_word(&self, offset: usize, value: u32) {
+        // SAFETY: as `word`.
+        unsafe { self.at(offset).write_volatile(value) }
+    }
+
+    fn at(&self, offset: usize) -> *mut u32 {
+        assert!(offset.is_multiple_of(4) && offset < PAGE_SIZE as usize);
+        self.page.wrapping_add(offset).cast()
+    }
+
+    fn result(&self) -> u32 {
+        self.word(RESULT)
     }
 
     /// Let the program finish once the timer sweep has entered its handler.
     fn release_after_a_sweep(&self) {
         if crate::task::trace::paths::deliveries(self.slot).1 > 0 {
-            // SAFETY: as `result`; `RELEASE` is inside the page, 4-aligned,
-            // and only the test writes it.
-            unsafe { (self.page.add(RELEASE) as *mut u32).write_volatile(1) }
+            self.set_word(RELEASE, 1);
         }
     }
 }
@@ -124,18 +138,27 @@ fn prepare(slot: usize, aspace: mem::AddressSpace, program: &Program) -> Result<
 /// Run `count` tasks until each took `entries` handler entries and passed,
 /// sending each a `SIGUSR1` every tick.
 fn run(count: usize, entries: u32) -> Result<(), String> {
+    with_tasks(&Program::with_entries(entries), count, wait)
+}
+
+/// Run `body` over `count` tasks that run `program` from ring 3 with
+/// `SIGUSR1` handled, then end and reap them.
+pub(in crate::tests) fn with_tasks(
+    program: &Program,
+    count: usize,
+    body: impl FnOnce(&[Runner]) -> Result<(), String>,
+) -> Result<(), String> {
     task::register_kernel();
     task::harness::reset();
     task::harness::switch_current(task::KERNEL_TASK);
     task::set_blocked(false);
-    let program = Program::with_entries(entries);
     // These are ring-3 tasks: check their pointers for real, from before the
     // first can run.
     let trusted = crate::user_ptr::set_trust_kernel_pointers(false);
     let mut runners = Vec::new();
     let mut outcome = Ok(());
     for _ in 0..count {
-        match spawn(&program) {
+        match spawn(program) {
             Ok(runner) => runners.push(runner),
             Err(error) => {
                 outcome = Err(error);
@@ -144,7 +167,7 @@ fn run(count: usize, entries: u32) -> Result<(), String> {
         }
     }
     if outcome.is_ok() {
-        outcome = wait(&runners);
+        outcome = body(&runners);
     }
     for runner in &runners {
         if let Some(aspace) = task::harness::aspace(runner.slot) {

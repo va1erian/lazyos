@@ -300,11 +300,26 @@ extern "C" fn linux_dispatch(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u6
     crate::perf::syscall_entry(nr);
     trace_syscall(nr);
     let probe = slow::begin();
-    let args = [a1, a2, a3, a4, a5, a6];
+    // A signal sent since this thread last left the kernel's delivery points
+    // comes before the call, which might block it or sleep until its handler
+    // has run. A handler entered here returns to the `syscall` instruction.
+    let result = match task::signal::deliver_before_call(nr) {
+        Some(entered) => entered,
+        None => run_call(nr, [a1, a2, a3, a4, a5, a6]),
+    };
+    crate::latency::irqoff::exit();
+    crate::perf::syscall_exit();
+    slow::end(probe, "linux", nr, [a1, a2, a3]);
+    result
+}
+
+/// One call and its return work: deferred interrupt work, then signals.
+/// Returns what the gate returns with.
+fn run_call(nr: u64, args: [u64; 6]) -> u64 {
     let result = abi::dispatch(nr, args);
     // Kept for the fatal-fault report (issue #375): the last few syscalls tell
     // a wild jump's story better than the faulting `rip` alone.
-    task::trace::record_syscall(task::current(), nr, a1, result);
+    task::trace::record_syscall(task::current(), nr, args[0], result);
     // Deliver pending unblocked signals on the way back to ring 3. The result
     // recorded in the signal frame is `rax` after `rt_sigreturn`, so an
     // interrupted syscall resumes as `-EINTR`, or is issued again when the
@@ -318,11 +333,7 @@ extern "C" fn linux_dispatch(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u6
     task::irqwork::at_syscall_exit();
     extra::raise_sigpipe(nr, args, result);
     let restart = abi::restartable(nr).then_some(nr);
-    let result = task::signal::deliver_linux_restartable(result, restart);
-    crate::latency::irqoff::exit();
-    crate::perf::syscall_exit();
-    slow::end(probe, "linux", nr, [a1, a2, a3]);
-    result
+    task::signal::deliver_linux_restartable(result, restart)
 }
 
 /// [`abi::restartable`], for the console-read signal tests.

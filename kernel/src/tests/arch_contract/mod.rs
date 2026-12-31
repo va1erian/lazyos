@@ -16,7 +16,7 @@ mod irq;
 mod layout;
 mod power;
 #[cfg(target_arch = "x86_64")]
-mod round_trip;
+pub(super) mod round_trip;
 mod smp;
 mod time;
 mod timer;
