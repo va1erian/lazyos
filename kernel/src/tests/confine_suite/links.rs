@@ -9,9 +9,18 @@ use messenger_generated::os_lazy_vfs_v1 as wire;
 
 const PROFILE: &str = "/home/user/.apps/os.lazy.lazyweb";
 
+const RENAME: u64 = 82;
+const LINK: u64 = 86;
+const SYMLINK: u64 = 88;
+
+/// A call on two paths.
+fn two(nr: u64, first: &str, second: &str) -> i64 {
+    let (first, second) = (c(first), c(second));
+    process::linux::dispatch_for_test(nr, first.as_ptr() as u64, second.as_ptr() as u64, 0) as i64
+}
+
 fn symlink(target: &str, path: &str) -> i64 {
-    let (target, path) = (c(target), c(path));
-    process::linux::dispatch_for_test(88, target.as_ptr() as u64, path.as_ptr() as u64, 0) as i64
+    two(SYMLINK, target, path)
 }
 
 /// Links the user left in the sandbox's own directory, to a place it may read
@@ -59,6 +68,17 @@ pub fn links() -> Result<(), String> {
         for target in ["cookie.jar.db", "/home/user/.ssh/id_rsa"] {
             let got = symlink(target, &format!("{PROFILE}/new"));
             check!(got == EPERM, "the sandbox made a link: {got}");
+        }
+        // One that is there stays under its name, and a name `..` takes away
+        // again folds alike for a link and for nothing.
+        let (own, new) = (format!("{PROFILE}/own"), format!("{PROFILE}/new"));
+        for nr in [RENAME, LINK] {
+            let got = two(nr, &own, &new);
+            check!(got == EPERM, "the sandbox gave a link a name ({nr}): {got}");
+        }
+        for name in ["way-in", "nothing"] {
+            let back = format!("/home/user/{name}/../.apps/os.lazy.lazyweb/cookie.jar.db");
+            check!(opens(&back, O_RDONLY), "{name} and back");
         }
         check!(unlink(&format!("{PROFILE}/key")) == 0, "removing a link");
         Ok(())

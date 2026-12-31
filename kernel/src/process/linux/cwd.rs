@@ -48,6 +48,13 @@ pub(super) fn last_of(flags: u64) -> Last {
     }
 }
 
+/// A directory descriptor argument as Linux takes it, an `int`: the upper half
+/// of the register is not the program's to set, and compilers leave it zero for
+/// `AT_FDCWD` as often as they extend the sign.
+pub(super) fn dirfd_arg(raw: u64) -> u64 {
+    i64::from(raw as i32) as u64
+}
+
 /// Resolve a `(dirfd, path)` pair into an absolute ABI path with no link in
 /// it, except the last component where `last` keeps one.
 ///
@@ -62,6 +69,7 @@ pub(super) fn last_of(flags: u64) -> Last {
 /// at again: one whose name became a link since fails (`ELOOP`) rather than
 /// lead elsewhere.
 pub(super) fn resolve_at(dirfd: u64, path: &str, last: Last) -> Result<String, u64> {
+    let dirfd = dirfd_arg(dirfd);
     let base = if path.starts_with('/') {
         String::new()
     } else if dirfd == AT_FDCWD {

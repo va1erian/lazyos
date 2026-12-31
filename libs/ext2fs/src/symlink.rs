@@ -91,7 +91,7 @@ impl Ext2 {
         };
         let added = self
             .write_inode(ino, &inode)
-            .and_then(|()| self.add_entry(parent_ino, &mut parent, name, ino, FT_SYMLINK));
+            .and_then(|()| self.commit_entry(parent_ino, &mut parent, name, ino, FT_SYMLINK));
         if let Err(error) = added {
             // The inode goes dead before its block is free for another owner.
             self.abandon_inode(ino, &inode, false);

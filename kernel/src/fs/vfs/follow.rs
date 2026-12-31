@@ -10,7 +10,12 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::{confine_gate, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE, S_ISVTX, WRITE};
+use crate::ipc::confine::Access;
+use crate::task;
+
+use super::{
+    check_access, confine_gate, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE, S_ISVTX, WRITE,
+};
 
 /// Most links one path may go through (Linux's `MAXSYMLINKS`).
 pub const MAX_LINKS_FOLLOWED: usize = 40;
@@ -42,6 +47,14 @@ pub enum Last {
 /// left, so this bounds the memory one hostile chain of links can take.
 const MAX_PENDING: usize = 2 * PATH_MAX;
 
+/// Most components one call looks up: twice what the longest path holds. The
+/// limit on links alone would let 40 of them ask for 80,000, each of which may
+/// scan a whole directory.
+const MAX_LOOKUPS: usize = PATH_MAX;
+
+/// Components looked up between two offers of the CPU to other tasks.
+const LOOKUPS_PER_TURN: usize = 64;
+
 /// A walk in progress: the link-free path reached so far, and the components
 /// still to look at, last one first.
 struct Walk {
@@ -50,6 +63,8 @@ struct Walk {
     /// Bytes of each, a `/` per component included.
     done_bytes: usize,
     todo_bytes: usize,
+    /// How many of `todo` are `..`.
+    climbs: usize,
 }
 
 impl Walk {
@@ -60,6 +75,7 @@ impl Walk {
         }
         for part in path.rsplit('/').filter(|part| !matches!(*part, "" | ".")) {
             self.todo_bytes += part.len() + 1;
+            self.climbs += usize::from(part == "..");
             self.todo.push(String::from(part));
         }
         Ok(())
@@ -69,6 +85,7 @@ impl Walk {
     fn next(&mut self) -> Option<String> {
         let part = self.todo.pop()?;
         self.todo_bytes -= part.len() + 1;
+        self.climbs -= usize::from(part == "..");
         Some(part)
     }
 
@@ -104,7 +121,7 @@ impl Walk {
     }
 
     fn climbs(&self) -> bool {
-        self.todo.iter().any(|part| part == "..")
+        self.climbs > 0
     }
 }
 
@@ -122,6 +139,7 @@ impl Vfs {
             todo: Vec::new(),
             done_bytes: 0,
             todo_bytes: 0,
+            climbs: 0,
         };
         walk.done_bytes = walk.done.parts.iter().map(|part| part.len() + 1).sum();
         walk.push(raw)?;
@@ -138,7 +156,7 @@ impl Vfs {
     }
 
     fn walk_links(&self, id: Id, walk: &mut Walk, follow_last: bool) -> Result<(), FsError> {
-        let mut links = 0;
+        let (mut links, mut looked) = (0, 0);
         while let Some(part) = walk.next() {
             crate::latency::window::poll_point();
             if part == ".." {
@@ -148,6 +166,16 @@ impl Vfs {
             walk.enter(part)?;
             if walk.todo.is_empty() && !follow_last {
                 return Ok(());
+            }
+            looked += 1;
+            if looked > MAX_LOOKUPS {
+                return Err(FsError::Loop);
+            }
+            if looked % LOOKUPS_PER_TURN == 0 {
+                give_way()?;
+            }
+            if walk.climbs() && !self.may_look(id, &walk.done)? {
+                continue;
             }
             match self.kind_of(&walk.done) {
                 Some(FileKind::Symlink) => {}
@@ -171,6 +199,23 @@ impl Vfs {
             walk.push(&target)?;
         }
         Ok(())
+    }
+
+    /// Whether to look at `path`, a name that a later `..` takes away again: no
+    /// operation will judge it, and what the walk does next tells whether it is
+    /// a link. In a directory `id` may not search the walk ends here, as on
+    /// Linux. A name out of a confined label's sight is passed over unseen, so
+    /// the label is judged on the path it folds to, link or not. A directory
+    /// that is not there, or is none, holds no name to keep from anybody.
+    fn may_look(&self, id: Id, path: &Path) -> Result<bool, FsError> {
+        if confine_gate(id, path, Access::Stat).is_err() {
+            return Ok(false);
+        }
+        match self.stat_path(&path.parent()) {
+            Ok(dir) if dir.kind == FileKind::Dir => check_access(&dir, id, EXECUTE)?,
+            _ => {}
+        }
+        Ok(true)
     }
 
     /// How many of `walk`'s next components the caches know to be no links. A
@@ -210,6 +255,7 @@ impl Vfs {
     /// The target of the link at `path`, if `id` may go through it; `None`
     /// when it is not a link (any more).
     fn follow_one(&self, id: Id, path: &Path) -> Result<Option<String>, FsError> {
+        confine_gate(id, path, Access::Read)?;
         let dir = self.stat_path(&path.parent())?;
         let Some((link, target)) = self.link_at(id, path)? else {
             return Ok(None);
@@ -222,7 +268,7 @@ impl Vfs {
     /// when it is not a link.
     pub fn read_link(&self, id: Id, path: &str) -> Result<String, FsError> {
         let path = Path::parse(path);
-        confine_gate(id, &path, crate::ipc::confine::Access::Read)?;
+        confine_gate(id, &path, Access::Read)?;
         self.link_at(id, &path)?
             .map(|(_, target)| target)
             .ok_or(FsError::Invalid)
@@ -290,6 +336,19 @@ impl Vfs {
         self.lock().settle_insert(&path, &pin, Some(meta), true);
         Ok(meta)
     }
+}
+
+/// Let other tasks run in a long walk, which holds nothing, and end it for a
+/// task that is being killed (nobody is left to read the error).
+fn give_way() -> Result<(), FsError> {
+    if !task::scheduling() || !task::relax::can_block() {
+        return Ok(());
+    }
+    if task::signal::fatal_pending() {
+        return Err(FsError::Io);
+    }
+    task::switch::yield_now();
+    Ok(())
 }
 
 /// Whether `id` may go through `link`, found in directory `dir`.

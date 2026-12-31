@@ -2,6 +2,7 @@
 //! renaming, linking and removing one does, hostile images, the crash repair,
 //! and power cuts at every write.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use fuzzkit::{for_seeds, Rng};
@@ -12,7 +13,7 @@ use super::link_crash::{classify, Verdict};
 use super::workload;
 use super::*;
 use crate::layout::*;
-use crate::{CacheConfig, Ext2Error, FileKind, Owner, RepairReport, S_IFLNK};
+use crate::{BlockIo, CacheConfig, Ext2Error, FileKind, IoError, Owner, RepairReport, S_IFLNK};
 
 const OWNER: Owner = Owner { uid: 7, gid: 8 };
 
@@ -305,5 +306,86 @@ fn check_targets(fs: &Ext2, what: &str) {
                 .unwrap_or_else(|e| panic!("{what}: {path}: {e:?}"));
             assert_eq!(text, target(text.len()), "{what}: {path}");
         }
+    }
+}
+
+/// A disk whose write number `fail` (counted from 1) is refused, once.
+struct Refusing {
+    io: MemIo,
+    left: Arc<AtomicUsize>,
+}
+
+impl BlockIo for Refusing {
+    fn sector_count(&self) -> u64 {
+        self.io.sector_count()
+    }
+    fn read_sectors(&self, lba: u64, buf: &mut [u8]) -> Result<(), IoError> {
+        self.io.read_sectors(lba, buf)
+    }
+    fn write_sectors(&self, lba: u64, buf: &[u8]) -> Result<(), IoError> {
+        match self.left.load(Ordering::Relaxed) {
+            0 => {}
+            1 => {
+                self.left.store(0, Ordering::Relaxed);
+                return Err(IoError::Failed);
+            }
+            left => self.left.store(left - 1, Ordering::Relaxed),
+        }
+        self.io.write_sectors(lba, buf)
+    }
+    fn flush(&self) -> Result<(), IoError> {
+        self.io.flush()
+    }
+    fn is_writable(&self) -> bool {
+        self.io.is_writable()
+    }
+}
+
+/// Whichever single write of making a name fails, no name is left on an inode
+/// that was given back: the name is there and works, or it is not there.
+#[test]
+fn a_refused_write_leaves_no_name_on_a_free_inode() {
+    type Make = fn(&Ext2) -> Result<(), Ext2Error>;
+    let makes: [(&str, Make); 4] = [
+        ("symlink", |fs| {
+            fs.symlink("/d/new", &target(100), OWNER).map(drop)
+        }),
+        ("create", |fs| fs.create("/d/new", 0o644, OWNER).map(drop)),
+        ("mkdir", |fs| fs.mkdir("/d/new", 0o755, OWNER).map(drop)),
+        ("link", |fs| fs.link("/old", "/d/new")),
+    ];
+    for (what, make) in makes {
+        let mut refused = 0;
+        for fail in 1.. {
+            let (io, fs) = fresh(4 << 20, 1024);
+            fs.mkdir("/d", 0o755, OWNER).unwrap();
+            fs.create("/old", 0o644, OWNER).unwrap();
+            drop(fs);
+            let left = Arc::new(AtomicUsize::new(0));
+            let device = Refusing {
+                io: io.clone(),
+                left: left.clone(),
+            };
+            let fs = Ext2::open(Box::new(device), clock).unwrap();
+            left.store(fail, Ordering::Relaxed);
+            let made = make(&fs);
+            if left.swap(0, Ordering::Relaxed) != 0 {
+                assert!(made.is_ok(), "{what}: failed with no write refused");
+                break;
+            }
+            refused += 1;
+            assert_eq!(
+                fs.lookup("/d/new").is_ok(),
+                made.is_ok(),
+                "{what}, write {fail}: {made:?}"
+            );
+            drop(fs);
+            let bad: Vec<_> = fsck(&io.snapshot())
+                .into_iter()
+                .filter(|problem| FORBIDDEN.iter().any(|text| problem.contains(text)))
+                .collect();
+            assert!(bad.is_empty(), "{what}, write {fail}: {bad:#?}");
+        }
+        assert!(refused >= 3, "{what} made only {refused} writes");
     }
 }

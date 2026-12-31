@@ -10,7 +10,7 @@
 use crate::fs::vfs::Last;
 use crate::user_ptr;
 
-use super::cwd::{last_of, read_path, resolve_at, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
+use super::cwd::{dirfd_arg, last_of, read_path, resolve_at, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
 use super::errno::{err, EFAULT, EINVAL, ENOENT};
 use super::stat::{fd_attrs, path_attrs, Attrs};
 
@@ -78,6 +78,7 @@ pub(super) fn sys_statx(dirfd: u64, path: u64, flags: u64, mask: u64, buf: u64) 
 /// when `AT_EMPTY_PATH` is set (and the working directory for
 /// `AT_FDCWD`).
 pub(super) fn lookup(dirfd: u64, path: u64, flags: u64) -> Result<Attrs, u64> {
+    let dirfd = dirfd_arg(dirfd);
     let path = read_path(path)?;
     if path.is_empty() {
         if flags & AT_EMPTY_PATH == 0 {

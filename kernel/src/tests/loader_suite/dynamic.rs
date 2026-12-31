@@ -351,6 +351,46 @@ pub fn lib_directories_are_served_from_system_lib() -> Result<(), String> {
         read("/lib/libx.so").as_deref() == Some(b"the real one".as_slice()),
         "the alias shadowed a real file"
     );
+    // A versioned library behind its short name.
+    crate::fs::abi_symlink(root, "libx.so", &format!("{}/liby.so", fhs::SYSTEM_LIB))
+        .map_err(|_| "link liby.so")?;
+    check!(
+        read("/usr/lib/liby.so").as_deref() == Some(b"from system lib".as_slice()),
+        "a link in {} is not followed",
+        fhs::SYSTEM_LIB
+    );
+    Ok(())
+}
+
+/// The interpreter is found through links, as in a toolchain unpacked with
+/// its own loader (`ld-musl-x86_64.so.1` to `libc.so`), and a link that leads
+/// nowhere is a missing interpreter.
+pub fn interpreter_behind_links() -> Result<(), String> {
+    setup_ramfs();
+    let root = Id::ROOT;
+    install_lib("real.so", &image(ET_DYN, 0, 0x1200, None))?;
+    let link = |target: &str, path: &str| {
+        crate::fs::abi_symlink(root, target, path)
+            .map(drop)
+            .map_err(|e| format!("link {path}: {}", e.message()))
+    };
+    link(fhs::SYSTEM_LIB, "/tools")?;
+    link("real.so", &format!("{}/ld.so", fhs::SYSTEM_LIB))?;
+    link("nowhere", "/broken")?;
+    for (interp, works) in [
+        (b"/tools/ld.so\0".as_slice(), true),
+        (b"/lib/ld.so\0", true),
+        (b"/broken\0", false),
+    ] {
+        let main = image(ET_DYN, 0, 0x1100, Some(interp));
+        let started =
+            with_table(|table| start(table, &main).map(drop).map_err(|e| format!("{e:?}")));
+        check!(
+            started.is_ok() == works,
+            "{:?}: {started:?}",
+            core::str::from_utf8(interp)
+        );
+    }
     Ok(())
 }
 
@@ -400,5 +440,6 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "loader_lib_directories_are_served_from_system_lib",
         lib_directories_are_served_from_system_lib,
     ),
+    ("loader_interpreter_behind_links", interpreter_behind_links),
     ("loader_dynamic_load_soak", dynamic_load_soak),
 ];

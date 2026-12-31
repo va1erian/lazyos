@@ -170,6 +170,31 @@ fn sweep(
     Ok(())
 }
 
+/// The first part of `path` that is a symbolic link on the volume.
+pub(super) fn first_link(volume: &Ext2, path: &str) -> Option<String> {
+    let ends = path.match_indices('/').map(|(at, _)| at).skip(1);
+    ends.chain([path.len()])
+        .map(|end| &path[..end])
+        .take_while(|part| volume.lookup(part).is_ok())
+        .find(|part| {
+            volume
+                .lookup(part)
+                .is_ok_and(|meta| meta.kind == FileKind::Symlink)
+        })
+        .map(String::from)
+}
+
+/// Remove the symbolic links somebody put at `path`, which the build owns, or
+/// at a directory above it. Only the link goes; what it led to stays.
+pub(super) fn clear_links(volume: &Ext2, path: &str) -> Result<(), String> {
+    while let Some(link) = first_link(volume, path) {
+        volume
+            .unlink(&link)
+            .map_err(|e| volume_error(&format!("remove the link {link}"), e))?;
+    }
+    Ok(())
+}
+
 /// Every path an update may leave alone: both manifests' files and every file
 /// of the build (seeds included, which no manifest lists).
 pub(super) fn keep_set(old: &Manifest, new: &Manifest, files: &[OsFile]) -> BTreeSet<String> {

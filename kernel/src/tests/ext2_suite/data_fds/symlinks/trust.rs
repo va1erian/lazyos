@@ -222,3 +222,63 @@ pub fn swap_fails_closed() -> Result<(), String> {
     }
     data.check_clean()
 }
+
+/// A name that `..` takes away again gives the same answer whether it is a
+/// link, a file or nothing, when its directory is out of the caller's reach.
+pub fn dot_dot_tells_nothing() -> Result<(), String> {
+    let data = Data::new(0)?;
+    for base in BASES {
+        let at = |name: &str| format!("{base}/{name}");
+        mkdir(&at("private"))?;
+        put(&at("private/file"), b"f")?;
+        make("file", &at("private/link"))?;
+        check!(path_call(SYS_CHMOD, &at("private"), 0o700) == 0, "chmod");
+        for (who, want) in [(attrs::BOB, errno(EACCES)), (Cred::ROOT, 0)] {
+            as_user(who);
+            for name in ["file", "link", "missing"] {
+                let got = path_call(SYS_STAT, &at(&format!("private/{name}/../..")), {
+                    &mut [0u64; 18] as *mut _ as u64
+                });
+                check!(got == want, "{base}: uid {}, {name}: {got:#x}", who.uid);
+            }
+        }
+        unlink(&at("private/link"))?;
+        unlink(&at("private/file"))?;
+        rmdir(&at("private"))?;
+    }
+    data.check_clean()
+}
+
+/// A trusted link stays where its owner put it: another user who may write
+/// the directory can remove it, and not rename it.
+pub fn renaming_is_the_owners() -> Result<(), String> {
+    let data = Data::new(0)?;
+    for base in BASES {
+        let dir = format!("{base}/open");
+        let at = |name: &str| format!("{dir}/{name}");
+        shared_dir(&dir, 0o777)?;
+        make("t", &at("root"))?;
+        put(&at("file"), b"f")?;
+        as_user(attrs::ALICE);
+        make("t", &at("alice"))?;
+        as_user(attrs::BOB);
+        for name in ["root", "alice"] {
+            let got = two(SYS_RENAME, &at(name), &at("moved"));
+            check!(got == errno(EPERM), "{base}: bob moved {name}: {got:#x}");
+        }
+        check!(
+            two(SYS_RENAME, &at("file"), &at("f2")) == 0,
+            "{base}: a file"
+        );
+        // Taking its place is a removal.
+        check!(two(SYS_RENAME, &at("f2"), &at("root")) == 0, "{base}: over");
+        as_user(attrs::ALICE);
+        check!(two(SYS_RENAME, &at("alice"), &at("a2")) == 0, "{base}: own");
+        as_user(Cred::ROOT);
+        check!(two(SYS_RENAME, &at("a2"), &at("a3")) == 0, "{base}: root");
+        unlink(&at("a3"))?;
+        unlink(&at("root"))?;
+        rmdir(&dir)?;
+    }
+    data.check_clean()
+}

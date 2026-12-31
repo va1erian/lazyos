@@ -83,13 +83,27 @@ impl Vfs {
     }
 }
 
-/// `fs.protected_hardlinks`: whether `id` may make a new name for `file`.
-fn may_link(id: Id, file: &Meta) -> Result<(), FsError> {
-    if id.is_root() || id.uid == file.uid {
+/// Whether `id` may give `file` a new name, by linking or renaming it, if it
+/// is a symbolic link: only its owner or root. Root and the services follow
+/// root's links, so another user must not choose where one stands. A confined
+/// label may not: it would place a link it cannot make.
+pub(super) fn may_name(id: Id, file: &Meta) -> Result<(), FsError> {
+    if file.kind != FileKind::Symlink {
         return Ok(());
     }
-    if file.kind == FileKind::Symlink {
-        return Err(FsError::NotPermitted);
+    let own = id.is_root() || id.uid == file.uid;
+    if own && !crate::ipc::confine::confined(id.label) {
+        Ok(())
+    } else {
+        Err(FsError::NotPermitted)
+    }
+}
+
+/// `fs.protected_hardlinks`: whether `id` may make a new name for `file`.
+fn may_link(id: Id, file: &Meta) -> Result<(), FsError> {
+    may_name(id, file)?;
+    if id.is_root() || id.uid == file.uid {
+        return Ok(());
     }
     let setgid_exec = file.mode & S_ISGID != 0 && file.mode & 0o010 != 0;
     if file.mode & S_ISUID != 0 || setgid_exec {

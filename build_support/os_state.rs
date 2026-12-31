@@ -15,7 +15,7 @@
 
 use ext2fs::{AttrChange, Ext2, Ext2Error, FileKind};
 
-use super::volume_error;
+use super::{os_update, volume_error};
 use crate::os_layout::DirSpec;
 
 /// Move a database kept in `/conf/accounts` to [`fhs::state::ACCOUNTS_DB`]
@@ -87,7 +87,7 @@ pub(super) fn seed_dirs(volume: &Ext2, dirs: &[DirSpec], seeding: bool) -> Resul
         return Ok(());
     }
     for dir in dirs.iter().filter(|dir| dir.seed) {
-        if volume.lookup(&dir.path).is_ok() {
+        if volume.lookup(&dir.path).is_ok() || os_update::first_link(volume, &dir.path).is_some() {
             continue;
         }
         volume

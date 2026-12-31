@@ -37,14 +37,19 @@ where they live. Neither may be fooled by a second path to the same file.
    link it does not follow and answers `ELOOP`.
 4. **Permission bits and label rules are judged on both ends.** Following a
    link needs search permission on the directories leading to the link and, for
-   a confined label, a rule that lets it look at the link. The target is then
+   a confined label, a rule that lets it read the link. A name that a later
+   `..` takes away again gives one answer whether it is a link or not, so a
+   path cannot be used to ask what a private directory holds: `EACCES` where
+   the caller may not search, and for a name out of a label's sight the path
+   as it folds. The target is then
    judged by the operation, under its own path. So a link gives no access its
    reader did not have: a sandboxed app that is allowed `/home/a/Downloads`
    and finds a link there to `/home/a/.ssh/id` is refused, because
    `/home/a/.ssh/id` is what its rules are asked about.
 5. **A confined label cannot make a link** (`EPERM`). It could gain nothing
    itself, but a user's unconfined programs would follow a link left in the
-   one directory the sandbox may write.
+   one directory the sandbox may write. For the same reason it cannot rename
+   or hard link one that is there; it may remove it.
 6. **Whose links are followed.** Two rules, both `EACCES` when refused:
    * In a sticky, world-writable directory (`/tmp`), a link is followed only
      when the follower owns it or the directory's owner does. This is Linux's
@@ -54,6 +59,12 @@ where they live. Neither may be fooled by a second path to the same file.
      is stricter than Linux. It is what keeps a root helper that works in a
      user's home (`init` archiving or removing one) from being steered out of
      it by a link swapped in half way.
+   * So that nobody borrows a trusted link, only its owner or root may rename
+     or hard link one (`EPERM`), even where the directory's permissions would
+     allow it. Linux restricts only the hard link. A *directory* with somebody
+     else's link in it can still be moved by whoever may rename the directory:
+     a relative link that leads up out of it then leads elsewhere. Root should
+     leave absolute links in directories others can write.
 7. **Native calls never follow.** The services written for LazyOS (`pkgd`,
    `confd`, `accountsd`, `logd`, ...) use the native file calls, which go
    straight to the VFS, so rule 1 is all they get. `stat` reports a link as
@@ -96,7 +107,8 @@ are not links in a filesystem. They answer `readlink` as before.
   `..` after a link therefore leaves the *target's* directory, as POSIX says.
 * A component that is a link is replaced by its target (an absolute target
   starts again at `/`). The 41st link is `ELOOP`; a path of `PATH_MAX` bytes
-  or more is `ENAMETOOLONG`.
+  or more is `ENAMETOOLONG`. A call looks up at most 4,096 components,
+  whatever the links add (`ELOOP` beyond), and lets other tasks run every 64.
 * A component that does not exist is kept as it is, and the operation reports
   it. Names the kernel makes up (`/bin/ls`, `/etc/passwd`, `/proc/...`) are
   such components, so a link may point at them.

@@ -34,7 +34,8 @@ pub(super) fn sys_readlink(path: u64, buf: u64, size: u64) -> u64 {
 
 /// `readlinkat(dirfd, path, buf, size)`.
 pub(super) fn sys_readlinkat(dirfd: u64, path: u64, buf: u64, size: u64) -> u64 {
-    if (size as i64) <= 0 {
+    // The size is an `int` too.
+    if (size as i32) <= 0 {
         return err(EINVAL);
     }
     let path = match user_path(dirfd, path, Last::Keep) {

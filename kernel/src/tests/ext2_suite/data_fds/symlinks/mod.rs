@@ -36,6 +36,13 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "linux_symlink_both_ends_judged",
         trust::both_ends_are_judged,
     ),
+    (
+        "linux_symlink_dot_dot_tells_nothing",
+        trust::dot_dot_tells_nothing,
+    ),
+    ("linux_symlink_renaming", trust::renaming_is_the_owners),
+    ("linux_symlink_work_is_bounded", paths::work_is_bounded),
+    ("linux_symlink_dirfd_is_an_int", paths::dirfd_is_an_int),
     ("linux_symlink_swap_fails_closed", trust::swap_fails_closed),
     ("native_symlink_never_followed", native::never_followed),
     ("fs_vfs_never_follows", native::vfs_never_follows),

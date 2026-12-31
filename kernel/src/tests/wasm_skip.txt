@@ -294,6 +294,7 @@ loader_pie_loads_beside_its_interpreter program starts an ELF program; the WebAs
 loader_static_images_are_unchanged program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_interpreter_failures program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_lib_directories_are_served_from_system_lib trusted hands the syscall surface kernel buffers, and needs linux-abi too
+loader_interpreter_behind_links program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_dynamic_load_soak program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 task_sched_idle_wake_keeps_virtual_time fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_hog_cannot_starve_normal fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -825,6 +826,10 @@ linux_symlink_sticky_directory trusted hands the syscall surface kernel buffers,
 linux_symlink_system_identities trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_both_ends_judged trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_swap_fails_closed trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_dot_dot_tells_nothing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_renaming trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_work_is_bounded trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_dirfd_is_an_int trusted hands the syscall surface kernel buffers, and needs linux-abi too
 native_symlink_never_followed trusted hands the syscall surface kernel buffers
 vfs_service_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
 vfs_service_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too

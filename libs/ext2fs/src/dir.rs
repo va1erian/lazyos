@@ -134,6 +134,25 @@ impl Ext2 {
         Ok(true)
     }
 
+    /// [`Ext2::add_entry`] for a caller that gives `child_ino` back, or lowers
+    /// its link count, when it fails. The entry's block write is the commit:
+    /// if only the write of the directory's times after it failed, the name is
+    /// on the disk and names the inode, so it has been added.
+    pub(super) fn commit_entry(
+        &self,
+        dir_ino: u32,
+        dir: &mut [u8; INODE_CORE_SIZE],
+        name: &str,
+        child_ino: u32,
+        file_type: u8,
+    ) -> Result<(), Ext2Error> {
+        self.add_entry(dir_ino, dir, name, child_ino, file_type)
+            .or_else(|error| match self.find_entry(dir_ino, name) {
+                Ok((found, _)) if found == child_ino => Ok(()),
+                _ => Err(error),
+            })
+    }
+
     /// Add `name` -> `child_ino` to directory `dir_ino`, splitting a free
     /// record or appending a fresh block. `dir` is the caller's in-memory
     /// inode; it is written back with a fresh `ctime`/`mtime`.

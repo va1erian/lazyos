@@ -277,3 +277,49 @@ pub fn linkat_follows_on_request() -> Result<(), String> {
     }
     data.check_clean()
 }
+
+/// Links may not multiply the work of one call: thirty that each add two
+/// hundred names are fewer than the links allowed, and too much to look up.
+pub fn work_is_bounded() -> Result<(), String> {
+    const CHAIN: usize = 30;
+    let data = Data::new(0)?;
+    let long = "a/../".repeat(200);
+    for base in BASES {
+        let at = |name: &str| format!("{base}/{name}");
+        put(&at(&format!("w{CHAIN}")), b"end")?;
+        for link in 0..CHAIN {
+            make(&format!("{long}w{}", link + 1), &at(&format!("w{link}")))?;
+        }
+        let near = at(&format!("w{}", CHAIN - 8));
+        check!(slurp(&near)? == b"end", "{base}: eight links");
+        let got = stat(&at("w0"));
+        check!(got == Err(errno(ELOOP)), "{base}: 6,000 names: {got:?}");
+        for link in 0..=CHAIN {
+            unlink(&at(&format!("w{link}")))?;
+        }
+    }
+    data.check_clean()
+}
+
+/// `AT_FDCWD` is an `int`: the same with the register's upper half clear.
+pub fn dirfd_is_an_int() -> Result<(), String> {
+    const FSTATAT: u64 = 262;
+    const FACCESSAT2: u64 = 439;
+    const NOFOLLOW: u64 = 0x100;
+    let data = Data::new(0)?;
+    make("nowhere", "/data/l")?;
+    check!(path_call(SYS_CHDIR, "/data", 0) == 0, "chdir");
+    let text = cstr("l");
+    let name = text.as_ptr() as u64;
+    let mut buf = [0u64; 18];
+    let out = buf.as_mut_ptr() as u64;
+    for dirfd in [0xFFFF_FF9C, u64::MAX - 99] {
+        let got = syscall(FSTATAT, dirfd, name, out, NOFOLLOW);
+        check!(got == 0, "fstatat({dirfd:#x}): {got:#x}");
+        let got = syscall(FACCESSAT2, dirfd, name, 0, NOFOLLOW);
+        check!(got == 0, "faccessat2({dirfd:#x}): {got:#x}");
+    }
+    check!(path_call(SYS_CHDIR, "/", 0) == 0, "chdir back");
+    unlink("/data/l")?;
+    data.check_clean()
+}

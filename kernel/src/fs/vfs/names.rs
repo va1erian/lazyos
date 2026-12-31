@@ -5,6 +5,7 @@
 
 use alloc::string::String;
 
+use super::link::may_name;
 use super::table::Pin;
 use super::{check_sticky, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE, WRITE};
 
@@ -134,6 +135,7 @@ impl Vfs {
             return Err(FsError::Invalid); // would orphan the subtree
         }
         check_sticky(&from_dir, &target, id)?;
+        may_name(id, &target)?;
         if let Ok(existing) = self.stat_path(to) {
             check_sticky(&to_dir, &existing, id)?;
         }

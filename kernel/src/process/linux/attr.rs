@@ -18,7 +18,7 @@ use crate::fs::vfs::{AttrRequest, FsError, Id, Last, Stamp};
 use crate::task::{self, FdKind};
 use crate::user_ptr;
 
-use super::cwd::{last_of, read_path, resolve_at, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
+use super::cwd::{dirfd_arg, last_of, read_path, resolve_at, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
 use super::errno::{err, fs_err, EBADF, EFAULT, EINVAL, ENOENT, EROFS};
 use super::fd::fd_meta_get;
 use super::path::synthetic_meta;
@@ -113,6 +113,7 @@ pub(super) fn sys_utimensat(dirfd: u64, path: u64, times: u64, flags: u64) -> u6
         Err(code) => return code,
     };
     if path == 0 {
+        let dirfd = dirfd_arg(dirfd);
         if dirfd == AT_FDCWD {
             return err(EFAULT); // no path and no descriptor
         }
@@ -132,6 +133,7 @@ fn at(dirfd: u64, path: u64, flags: u64, request: AttrRequest) -> u64 {
 /// The node a `(dirfd, path, flags)` triple names. An empty path is `ENOENT`
 /// unless `AT_EMPTY_PATH` asks for `dirfd` itself.
 fn node_at(dirfd: u64, path: u64, flags: u64) -> Result<Node, u64> {
+    let dirfd = dirfd_arg(dirfd);
     if flags & !(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH) != 0 {
         return Err(err(EINVAL));
     }

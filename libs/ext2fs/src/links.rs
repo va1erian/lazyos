@@ -31,10 +31,10 @@ impl Ext2 {
             let _ = self.free_inode(ino, false);
             return Err(error);
         }
-        match self.add_entry(parent_ino, &mut parent, name, ino, FT_REGULAR) {
+        match self.commit_entry(parent_ino, &mut parent, name, ino, FT_REGULAR) {
             Ok(()) => self.meta_of(ino),
             Err(error) => {
-                // Roll the fresh inode back; the parent was not written.
+                // Roll the fresh inode back; no name reached the disk.
                 self.abandon_inode(ino, &inode, false);
                 Err(error)
             }
@@ -135,7 +135,7 @@ impl Ext2 {
             self.abandon_inode(ino, &inode, true);
             return Err(error);
         }
-        match self.add_entry(parent_ino, &mut parent, name, ino, FT_DIRECTORY) {
+        match self.commit_entry(parent_ino, &mut parent, name, ino, FT_DIRECTORY) {
             Ok(()) => self.meta_of(ino),
             Err(error) => {
                 put16(&mut parent, INO_LINKS, parent_before);
@@ -193,7 +193,7 @@ impl Ext2 {
             self.barrier()
         };
         let added = ordered
-            .and_then(|()| self.add_entry(parent_ino, &mut parent, name, ino, entry_type(kind)));
+            .and_then(|()| self.commit_entry(parent_ino, &mut parent, name, ino, entry_type(kind)));
         if let Err(error) = added {
             put16(&mut inode, INO_LINKS, links);
             let _ = self.write_inode(ino, &inode);
