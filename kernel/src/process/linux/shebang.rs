@@ -53,6 +53,8 @@ pub struct Image {
     pub argv: Vec<Vec<u8>>,
     /// The file the ELF came from (`/proc/self/exe` of the new image).
     pub path: String,
+    /// What each hop was called, first to last ([`super::exepath::named`]).
+    pub names: Vec<String>,
 }
 
 fn is_blank(byte: u8) -> bool {
@@ -161,7 +163,11 @@ fn head(file: &VfsFile) -> Result<Vec<u8>, u64> {
 /// what the interpreter receives as the script argument (so `$0` reads
 /// `./s.sh`, like Linux). Errors are `-errno`, ready to return.
 pub fn resolve(mut path: String, mut name: Vec<u8>, mut argv: Vec<Vec<u8>>) -> Result<Image, u64> {
+    let mut names = Vec::new();
     for depth in 0..=MAX_DEPTH {
+        if let Ok(name) = core::str::from_utf8(&name) {
+            names.extend(super::exepath::named(name));
+        }
         let target = exe_target(&path);
         let file = open_checked(&target)?;
         let bytes = head(&file)?;
@@ -169,7 +175,12 @@ pub fn resolve(mut path: String, mut name: Vec<u8>, mut argv: Vec<Vec<u8>>) -> R
             Ok(Some(interp)) => interp,
             Ok(None) => {
                 let path = super::path::real_exe_path(&target);
-                return Ok(Image { file, argv, path });
+                return Ok(Image {
+                    file,
+                    argv,
+                    path,
+                    names,
+                });
             }
             Err(code) => return Err(err(code)),
         };

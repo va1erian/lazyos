@@ -3,11 +3,12 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
-use crate::fs::vfs::Id;
+use crate::fs::vfs::{FsError, Id, Path};
 use crate::task;
 
-use super::path::system_bin_path;
+use super::path::{system_bin_name, system_bin_path};
 
 /// The file [`super::path::open_executable`] reads for `path`, as an absolute path: the
 /// file itself, the `/system/bin` program an applet-shaped name stands for, or
@@ -28,6 +29,25 @@ pub(super) fn real_exe_path(path: &str) -> String {
         }
     }
     String::from(fhs::bin::BUSYBOX)
+}
+
+/// What a program is called by whoever starts it as `raw`: the absolute path
+/// as spelled, with no link followed, and the `/system/bin` name it stands for
+/// when nothing is there. A package binds a helper to its label under such a
+/// name (`ipc::children`), and a link put in the helper's place must not lose
+/// it the label, whatever file the link leads to.
+pub(super) fn named(raw: &str) -> Vec<String> {
+    let base = if raw.starts_with('/') {
+        String::new()
+    } else {
+        task::cwd()
+    };
+    let spelled = Path::parse(&format!("{base}/{raw}")).to_path_string();
+    let missing = crate::fs::abi_stat(Id::current(), &spelled) == Err(FsError::NotFound);
+    let alias = system_bin_name(&spelled).filter(|_| missing);
+    let mut names = Vec::from([spelled]);
+    names.extend(alias);
+    names
 }
 
 /// `/proc/self/exe` of the caller: the program `execve` recorded, or BusyBox

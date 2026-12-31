@@ -82,11 +82,13 @@ pub fn child_calls_are_the_intersection() -> Result<(), String> {
     reap(child)
 }
 
-/// A bound program replaced by a link still starts under its child label: the
-/// file that runs is the one the bound path leads to.
+/// Bound programs replaced by links, both to one file: each still starts
+/// under its own child label, by its path, by its short name and as a script's
+/// interpreter, whatever the links lead to.
 pub fn child_entered_through_a_link() -> Result<(), String> {
-    use crate::fs::vfs::{Id, MountFlags, Vfs};
-    const REAL: &str = "/opt/webprocess";
+    use crate::fs::vfs::{Id, Last, MountFlags, Vfs};
+    use crate::process::linux::shebang;
+    const REAL: &str = "/opt/helper";
     let error = |e: crate::fs::vfs::FsError| String::from(e.message());
     fresh_children()?;
     let table = Vfs::new();
@@ -94,24 +96,45 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
     table
         .mount("/", ramfs, MountFlags::default())
         .map_err(error)?;
+    let id = Id::ROOT;
     for dir in ["/system", "/system/bin", "/opt"] {
-        table.mkdir(Id::ROOT, dir, 0o755).map_err(error)?;
+        table.mkdir(id, dir, 0o755).map_err(error)?;
     }
-    table.create(Id::ROOT, REAL, 0o755).map_err(error)?;
-    table.symlink(Id::ROOT, REAL, WEB_PATH).map_err(error)?;
+    let script = format!("#!{WEB_PATH}\n");
+    for (path, data) in [(REAL, "an ELF"), ("/opt/script", script.as_str())] {
+        table.create(id, path, 0o755).map_err(error)?;
+        table.write(id, path, 0, data.as_bytes()).map_err(error)?;
+    }
+    for bound in [WEB_PATH, NET_PATH] {
+        table.symlink(id, REAL, bound).map_err(error)?;
+    }
     let previous = crate::fs::install_abi_for_test(table);
     let result = in_space(|| -> Result<(), String> {
         let app = load_app()?;
-        let (web, _) = load_children()?;
-        let cred = Cred::new(UID, UID, CAPS, app, SESSION);
-        check!(
-            children::label_for_exec(&cred, REAL) == Some(web),
-            "the program behind the link would keep its app's label"
-        );
-        check!(
-            children::label_for_exec(&cred, "/opt/other").is_none(),
-            "an unbound program was given a child label"
-        );
+        let (web, net) = load_children()?;
+        for (called, want) in [
+            (WEB_PATH, Some(web)),
+            (NET_PATH, Some(net)),
+            ("/opt/../system/bin/networkprocess", Some(net)),
+            ("/bin/networkprocess", Some(net)),
+            ("/opt/script", Some(web)),
+            (REAL, None),
+        ] {
+            let path = crate::fs::abi_follow(id, "/", called, Last::Follow).map_err(error)?;
+            let image = shebang::resolve(path, Vec::from(called.as_bytes()), Vec::new())
+                .map_err(|e| format!("{called}: {e:#x}"))?;
+            check!(image.path == REAL, "{called} runs {}", image.path);
+            let slot = task_of(app)?;
+            check!(
+                children::enters(slot, &image.names) == want.is_some(),
+                "{called}: {:?}",
+                image.names
+            );
+            let names: Vec<&str> = image.names.iter().map(String::as_str).collect();
+            let entered = children::enter_on_exec(slot, &names);
+            check!(entered == Ok(want), "{called} entered {entered:?}");
+            reap(slot)?;
+        }
         Ok(())
     });
     crate::fs::restore_abi_for_test(previous);

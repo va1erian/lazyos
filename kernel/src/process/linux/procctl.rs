@@ -232,7 +232,15 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     let envp = read_str_ptr_array(envp_ptr);
 
     // A native LazyOS program (`top`, `confctl`, ...) is run as a child rather
-    // than loaded over this image (issue #315).
+    // than loaded over this image (issue #315). It would keep the caller's
+    // label, so a helper with a label of its own is not run that way.
+    let mut names = super::exepath::named(&raw);
+    names.push(path.clone());
+    if super::native::lookup(&path).is_some()
+        && crate::ipc::children::enters(task::current(), &names)
+    {
+        return err(EPERM);
+    }
     if let Some(code) = super::native::try_exec(&path, &argv) {
         return code;
     }
@@ -259,10 +267,12 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     };
 
     // A helper program of a labelled app takes its child label here (issue
-    // #832), matched on the file that runs or the path as spelled (a bound
-    // script): the image is loaded and nothing below can fail, so a refusal is
+    // #832), matched on what it was called, before any link was followed (its
+    // interpreters after it, for a script), then on the file that runs: the
+    // image is loaded and nothing below can fail, so a refusal is
     // still a failed `execve` and the process never runs wider than intended.
-    let matches = [image.path.as_str(), spelled.as_str()];
+    let called = image.names.iter().map(|name| name.as_str());
+    let matches: Vec<&str> = called.chain([&*image.path, &*spelled]).collect();
     if crate::ipc::children::enter_on_exec(task::current(), &matches).is_err() {
         return err(EPERM);
     }

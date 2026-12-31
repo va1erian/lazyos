@@ -12,7 +12,7 @@
 //! ```
 //!
 //! `tree` prints one line per node below `PATH`, sorted by name:
-//! `<d|f> <mode> <uid> <gid> <size> <mtime> <fnv1a64 of the content> <path>`
+//! `<d|f|l> <mode> <uid> <gid> <size> <mtime> <fnv1a64 of the content or link target> <path>`
 //! (the hash and mtime are `-` for a directory). `tools/accounts/` diffs two
 //! of them to prove an attack changed nothing outside the user's own files.
 //!

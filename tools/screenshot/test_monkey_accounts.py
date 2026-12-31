@@ -172,6 +172,12 @@ class Audit(unittest.TestCase):
                                    "/system/bin/init": "modified:mode,uid,hash"})
         self.assertEqual(au.diff_trees(before, before), [])
 
+    def test_links_are_nodes(self):
+        before = au.parse_tree("l 777 0 0 9 1 aaaa /system/bin/python")
+        after = au.parse_tree("l 777 0 0 9 1 bbbb /system/bin/python\nl 777 0 0 3 1 cccc /system/bin/evil")
+        self.assertEqual([(c["path"], c["change"]) for c in au.diff_trees(before, after)],
+                         [("/system/bin/evil", "added"), ("/system/bin/python", "modified:hash")])
+
     def test_findings_respect_allowed_trees(self):
         prefixes = au.allowed_prefixes("user")
         changes = [{"path": p, "change": "added", "new": ()} for p in

@@ -220,7 +220,17 @@ fn load_file_as(id: Id, path: &str) -> Result<Vec<u8>, FsError> {
 ///
 /// The volume is ext2, which is case-sensitive, and the name is used as typed:
 /// `RHAI` is `/system/bin/RHAI`, which does not exist.
+///
+/// Where that name leads, if it is a link; one that may not be followed stays
+/// as it is, for its use to report.
 pub(super) fn system_bin_path(path: &str) -> Option<String> {
+    let program = system_bin_name(path)?;
+    let real = crate::fs::abi_follow(Id::current(), "/", &program, vfs::Last::Follow);
+    Some(real.unwrap_or(program))
+}
+
+/// [`system_bin_path`] before any link is followed.
+pub(super) fn system_bin_name(path: &str) -> Option<String> {
     let base = applet_name(path)?;
     Some(format!("{}/{base}", fhs::SYSTEM_BIN))
 }

@@ -46,8 +46,6 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use spin::Mutex;
 
-use crate::fs::vfs::{Id, Last};
-
 use super::acl::reason;
 use super::audit::{self, AuditEvent};
 use super::credentials::{self, Cred, LabelStamp, TransitionError};
@@ -181,31 +179,19 @@ pub fn count() -> usize {
 /// The child label a task with `actor`'s credentials takes by `execve`ing
 /// `path`: bound to `path`, and a child of the actor's own label. `None` for
 /// an unlabelled actor, a path nothing is bound to, and another app's child.
-///
-/// `path` is the file that runs, with every link followed. A bound path may
-/// have become a link since the package was installed, so the file it leads to
-/// counts as bound too: the helper must not run with its app's wider label.
 pub fn label_for_exec(actor: &Cred, path: &str) -> Option<u32> {
     if actor.label_id == 0 {
         return None;
     }
-    let mut own: Vec<(String, u32)> = BINDINGS
+    let candidates: Vec<u32> = BINDINGS
         .lock()
         .iter()
-        .map(|binding| (binding.program.clone(), binding.child))
+        .filter(|binding| binding.program == path)
+        .map(|binding| binding.child)
         .collect();
-    own.retain(|(_, child)| labels::parent_of(*child) == Some(actor.label_id));
-    let spelled = own.iter().find(|(program, _)| program == path);
-    spelled
-        .or_else(|| own.iter().find(|(program, _)| leads_to(program, path)))
-        .map(|(_, child)| *child)
-}
-
-/// Whether the bound `program` is a link to `path`, for the caller: one that
-/// got to `path` through the link gets there again here.
-fn leads_to(program: &str, path: &str) -> bool {
-    let end = crate::fs::abi_follow(Id::current(), "/", program, Last::Follow);
-    end.is_ok_and(|end| end != program && end == path)
+    candidates
+        .into_iter()
+        .find(|child| labels::parent_of(*child) == Some(actor.label_id))
 }
 
 /// Re-check a child stamp at the moment it is applied: `requested` is the
@@ -256,6 +242,15 @@ pub fn enter_on_exec(slot: usize, paths: &[&str]) -> Result<Option<u32>, Transit
     credentials::transition_with(slot, slot, requested, LabelStamp::Child)?;
     super::label_trace::entered(slot, child, path);
     Ok(Some(child))
+}
+
+/// Whether an `execve` of one of `paths` by the task in `slot` would enter a
+/// child label.
+pub fn enters(slot: usize, paths: &[String]) -> bool {
+    let actor = credentials::of(slot);
+    paths
+        .iter()
+        .any(|path| label_for_exec(&actor, path).is_some())
 }
 
 /// Whether the task in `slot` is in a child label.
