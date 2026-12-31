@@ -930,7 +930,7 @@ Files by path, for what the native file calls do not cover
 
 | Function | IDL | About |
 |---|---|---|
-| `symlink(target, path)` | `Symlink(target: String, path: String) -> ()` | A `NodeKind` ordinal. |
+| `symlink(target, path)` | `Symlink(target: String, path: String) -> ()` | Make a symbolic link at `path` holding `target`, which is stored as |
 | `read_link(path)` | `ReadLink(path: String) -> (target: String)` | The target of the symbolic link at `path`, as stored. `EINVAL` for a |
 | `stat(path, follow)` | `Stat(path: String, follow: Bool) -> (info: NodeInfo)` | What `path` is. A link in the last place is reported itself, unless |
 | `real_path(path)` | `RealPath(path: String) -> (real: String)` | The path `path` leads to, with every link followed: the name to give a |

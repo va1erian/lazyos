@@ -127,9 +127,12 @@ are not links in a filesystem. They answer `readlink` as before.
 | `last` | A final link | Used by |
 | --- | --- | --- |
 | `Follow` | followed | `open`, `stat`, `access`, `chmod`, `chown`, `chdir`, `execve`, `truncate`, `statfs`, `linkat` with `AT_SYMLINK_FOLLOW` |
-| `Keep` | kept, unless the path ends in `/` | `lstat`, `lchown`, `readlink`, `AT_SYMLINK_NOFOLLOW`, `O_NOFOLLOW`, `O_CREAT` with `O_EXCL`, `linkat` |
-| `Entry` | kept; `ENOTDIR` if the path ends in `/` and it is not a directory | `unlink`, `rmdir`, `rename` |
-| `New` | kept | `mkdir`, `symlink`, the new name of `link` |
+| `Keep` | kept, unless the path ends in `/` | `lstat`, `lchown`, `readlink`, `AT_SYMLINK_NOFOLLOW`, `O_NOFOLLOW`, `linkat` |
+| `Entry` | kept, whatever the path ends in | `unlink`, `rmdir`, `rename` |
+| `New` | kept | `mkdir`, `symlink`, the new name of `link`, `open` with `O_CREAT` and `O_EXCL` |
+
+Except with `New`, a path that ends in `/` and names something that is not a
+directory is `ENOTDIR`.
 
 `open(O_CREAT)` through a link whose target does not exist creates the target,
 as on Linux, under the same follow rules.
@@ -160,6 +163,9 @@ owner like a file's.
 | `Stat(path, follow)` | `lstat`, or `stat` with `follow` |
 | `RealPath(path)` | libc's `realpath` |
 | `SetOwner(path, uid, gid)` | `lchown` |
+
+A Unix socket's `sun_path` is a name the kernel compares, not a file it looks
+up, so `bind` and `connect` follow no link in it.
 
 `unlink` and `rename` are native calls already and act on the link. Paths are
 absolute, and refusals carry the Linux errno. `idl/vfs.midl` is the interface.

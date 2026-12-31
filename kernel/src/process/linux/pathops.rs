@@ -6,10 +6,11 @@
 
 use crate::fs::vfs::{self, FileKind, FsError, Id, Last};
 
+use super::attr::AT_EMPTY_PATH;
 use super::cwd::{
-    last_of, names_dot, read_path, resolve_at, user_path, AT_FDCWD, AT_SYMLINK_NOFOLLOW,
+    dirfd_arg, last_of, names_dot, read_path, resolve_at, user_path, AT_FDCWD, AT_SYMLINK_NOFOLLOW,
 };
-use super::errno::{err, fs_err, EINVAL};
+use super::errno::{err, fs_err, EINVAL, ENOENT};
 use super::path::synthetic_meta;
 
 /// `unlinkat(2)` flag: remove a directory instead of a file.
@@ -64,6 +65,9 @@ fn unlink_at(dirfd: u64, path: u64, directory: bool) -> u64 {
     // `rmdir(".")` is refused, not resolved: see `names_dot`.
     if directory && names_dot(&raw) {
         return err(EINVAL);
+    }
+    if raw.is_empty() {
+        return err(ENOENT);
     }
     let path = match resolve_at(dirfd, &raw, Last::Entry) {
         Ok(path) => path,
@@ -158,11 +162,47 @@ pub(super) fn sys_faccessat(dirfd: u64, path: u64, mode: u64) -> u64 {
 /// mode refuses nobody.
 pub(super) fn sys_faccessat2(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
     const AT_EACCESS: u64 = 0x200;
-    const AT_EMPTY_PATH: u64 = 0x1000;
     if mode & !0o7 != 0 || flags & !(AT_SYMLINK_NOFOLLOW | AT_EACCESS | AT_EMPTY_PATH) != 0 {
         return err(EINVAL);
     }
+    if flags & AT_EMPTY_PATH != 0 && read_path(path).is_ok_and(|path| path.is_empty()) {
+        return access_fd(dirfd, (mode & 0o7) as u8);
+    }
     access_at(dirfd, path, mode, flags)
+}
+
+/// `faccessat2` with `AT_EMPTY_PATH`: what the descriptor itself is open on.
+fn access_fd(dirfd: u64, mask: u8) -> u64 {
+    let dirfd = dirfd_arg(dirfd);
+    if dirfd == AT_FDCWD {
+        return match check_path(&crate::task::cwd(), mask) {
+            Ok(()) => 0,
+            Err(error) => fs_err(error),
+        };
+    }
+    let attrs = match super::stat::fd_attrs(dirfd) {
+        Ok(attrs) => attrs,
+        Err(code) => return code,
+    };
+    let is_dir = attrs.mode & u32::from(vfs::S_IFMT) == u32::from(vfs::S_IFDIR);
+    let meta = vfs::Meta {
+        kind: if is_dir {
+            FileKind::Dir
+        } else {
+            FileKind::File
+        },
+        size: attrs.size,
+        mode: attrs.mode as u16 & 0o7777,
+        uid: attrs.uid,
+        gid: attrs.gid,
+        nlink: attrs.nlink,
+        times: attrs.times,
+        ino: attrs.ino,
+    };
+    match vfs::check_access(&meta, Id::current(), mask) {
+        Ok(()) => 0,
+        Err(error) => fs_err(error),
+    }
 }
 
 fn access_at(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {

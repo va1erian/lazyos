@@ -819,6 +819,7 @@ linux_symlink_create_through trusted hands the syscall surface kernel buffers, a
 linux_symlink_directories trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_dot_dot trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_trailing_slash trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_empty_path trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_loops trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_long_paths trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_across_mounts trusted hands the syscall surface kernel buffers, and needs linux-abi too

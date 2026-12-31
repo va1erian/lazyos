@@ -326,6 +326,32 @@ fn the_manifest_is_never_left_empty_or_beside_a_second_copy() {
 }
 
 #[test]
+fn a_link_at_a_state_directory_stays() {
+    let dir = Scratch::new();
+    build(&dir, &first_files(), &settings()).unwrap();
+    {
+        let volume = open_rw(&dir.image());
+        let owner = ext2fs::Owner::ROOT;
+        volume.mkdir("/big", 0o700, owner).unwrap();
+        volume.rmdir("/logs").unwrap();
+        volume.symlink("/logs", "/big", owner).unwrap();
+        volume
+            .symlink("/system/.image-manifest.new", "/big/m", owner)
+            .unwrap();
+        volume.flush().unwrap();
+    }
+    build(&dir, &first_files(), &settings()).unwrap();
+    let volume = open_rw(&dir.image());
+    assert_eq!(volume.read_link("/logs").unwrap(), "/big");
+    assert_eq!(volume.lookup("/big").unwrap().mode & 0o7777, 0o700);
+    assert!(
+        volume.lookup("/big/m").is_err(),
+        "the manifest left /system"
+    );
+    assert_fsck_clean(&dir.image());
+}
+
+#[test]
 fn a_link_at_a_path_the_build_owns_is_replaced_and_its_target_kept() {
     let dir = Scratch::new();
     let seed = || OsFile {

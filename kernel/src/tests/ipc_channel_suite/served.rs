@@ -7,13 +7,18 @@ use crate::ipc::channels::harness::live_transactions;
 use crate::ipc::credentials::{self, Cred};
 use crate::ipc::{connect, registry};
 use crate::quota::{self, Resource};
+use core::sync::atomic::{AtomicU64, Ordering};
 use libmessenger::ParcelView;
 
 const NAME: &str = "os.example.served";
 const USER: u32 = 48_410;
 
+/// How often [`serve`] ran.
+static SERVED: AtomicU64 = AtomicU64::new(0);
+
 /// Echo the request, with the caller's uid as the method.
 fn serve(request: &ParcelView<'_>) -> Vec<u8> {
+    SERVED.fetch_add(1, Ordering::Relaxed);
     let mut decoder = Decoder::new(request.body());
     let text = match decoder.next() {
         Ok(Some(field)) => field.as_str().unwrap_or(""),
@@ -100,6 +105,27 @@ pub fn served_calls_answer_at_once() -> Result<(), String> {
             (stats.calls, stats.replies, stats.outstanding) == (4, 4, 0),
             "counted {stats:?}"
         );
+        Ok(())
+    })
+}
+
+/// A caller with no room for the reply is refused before the service runs.
+pub fn served_quota_comes_first() -> Result<(), String> {
+    with_served(|handle| {
+        as_user();
+        let request = parcel(1, 0, "x")?;
+        quota::set_limit(USER, Resource::QueueBytes, 1024);
+        let before = SERVED.load(Ordering::Relaxed);
+        let refused = channels::begin_call(handle, 1, &request, None);
+        check!(
+            refused == Err(ChannelError::QuotaExceeded),
+            "without room: {refused:?}"
+        );
+        check!(
+            SERVED.load(Ordering::Relaxed) == before,
+            "the service ran for a refused call"
+        );
+        check!(quota::usage(USER, Resource::QueueBytes) == 0, "a charge");
         Ok(())
     })
 }

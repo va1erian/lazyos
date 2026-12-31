@@ -55,8 +55,8 @@ pub fn abi_follow(id: Id, base: &str, raw: &str, last: Last) -> Result<String, F
     abi_with(|vfs| vfs.follow(id, base, raw, last)).unwrap_or(Err(FsError::NotFound))
 }
 
-/// [`abi_follow`] from `base` to the end, with the path of every link gone
-/// through ([`Vfs::follow_noting`](super::vfs::Vfs::follow_noting)).
+/// [`abi_follow`] from `base` to the end, with what the path was called at
+/// every link ([`Vfs::follow_noting`](super::vfs::Vfs::follow_noting)).
 pub fn abi_follow_noting(id: Id, base: &str, raw: &str) -> Result<(String, Vec<String>), FsError> {
     abi_with(|vfs| vfs.follow_noting(id, base, raw, Last::Follow)).unwrap_or(Err(FsError::NotFound))
 }

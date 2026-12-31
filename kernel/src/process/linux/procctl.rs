@@ -232,10 +232,11 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     // A native LazyOS program (`top`, `confctl`, ...) is run as a child rather
     // than loaded over this image (issue #315). It would keep the caller's
     // label, so a helper with a label of its own is not run that way.
-    if super::native::lookup(&program.path).is_some()
-        && crate::ipc::children::enters(task::current(), &program.names)
-    {
-        return err(EPERM);
+    if let Some(file) = super::native::lookup(&program.path) {
+        let names = program.names.iter().map(|name| name.as_str());
+        if crate::ipc::children::enters(task::current(), names.chain([file])) {
+            return err(EPERM);
+        }
     }
     if let Some(code) = super::native::try_exec(&program.path, &argv) {
         return code;

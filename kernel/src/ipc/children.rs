@@ -12,7 +12,8 @@
 //! The kernel rule, in full:
 //!
 //! * **Entering.** When a task labelled `app:<id>` `execve`s a program whose
-//!   path equals the `program` bound to one of that label's children, the new
+//!   path equals the `program` bound to one of that label's children (or did
+//!   at a symbolic link on the way to the file, see [`enter_on_exec`]), the new
 //!   image takes the child's label (same uid, gid, capabilities and session).
 //!   Nothing else gives a task a child label: no other path, no other app's
 //!   child (the lookup is keyed by the caller's own label), and a task already
@@ -214,11 +215,12 @@ pub fn recheck(actor: &Cred, requested: &Cred) -> Result<(), TransitionError> {
 
 /// What `execve`ing a program does to the label of the task in `slot`: it
 /// takes the child label bound to the first of `paths` that has one. The
-/// caller passes the file that runs (the end of a `#!` chain, which an
-/// interpreter's binding matches) and the path as spelled (a bound script).
-/// `Ok(None)` when no path is a child's program; an `Err` must fail the
-/// `execve` (the process would
-/// otherwise run with the wider label its app holds). The stamp goes through
+/// caller passes every name the program had on the way to the file that runs,
+/// in that order: as spelled, at each symbolic link, then the same for the
+/// interpreters of a `#!` chain, and that file last. The order matters, for two
+/// bound names may lead to one file. `Ok(None)` when no path is a child's
+/// program; an `Err` must fail the `execve` (the process would otherwise run
+/// with the wider label its app holds). The stamp goes through
 /// the credential gate, so it is audited like every other transition.
 pub fn enter_on_exec(slot: usize, paths: &[&str]) -> Result<Option<u32>, TransitionError> {
     let actor = credentials::of(slot);
@@ -246,11 +248,9 @@ pub fn enter_on_exec(slot: usize, paths: &[&str]) -> Result<Option<u32>, Transit
 
 /// Whether an `execve` of one of `paths` by the task in `slot` would enter a
 /// child label.
-pub fn enters(slot: usize, paths: &[String]) -> bool {
+pub fn enters<'a>(slot: usize, mut paths: impl Iterator<Item = &'a str>) -> bool {
     let actor = credentials::of(slot);
-    paths
-        .iter()
-        .any(|path| label_for_exec(&actor, path).is_some())
+    paths.any(|path| label_for_exec(&actor, path).is_some())
 }
 
 /// Whether the task in `slot` is in a child label.

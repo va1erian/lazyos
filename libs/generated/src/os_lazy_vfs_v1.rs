@@ -131,14 +131,6 @@ pub const METHOD_SETOWNER_DEADLINE: libmessenger::client::Deadline = libmessenge
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_SETOWNER_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 
-/// A `NodeKind` ordinal.
-/// Size in bytes; for a link, the length of its target.
-/// Permission bits, `0o7777` at most.
-/// The owner.
-/// The owning group.
-/// How many names the node has.
-/// Last modified, in UTC seconds; 0 where the filesystem keeps none.
-/// The node's number, unique within its filesystem.
 /// Make a symbolic link at `path` holding `target`, which is stored as
 /// given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
 /// in use; `EPERM` on a filesystem without links and for a task with a
@@ -276,7 +268,8 @@ pub fn decode_stat_reply(body: &[u8]) -> Result<StatReply, Error> {
 /// The path `path` leads to, with every link followed: the name to give a
 /// native file call, which follows none. `ENOENT` when nothing is there.
 /// Somebody may change a link afterwards; a native call then fails with
-/// `ELOOP` instead of going elsewhere.
+/// `ELOOP` instead of going elsewhere. Native file calls take at most 1024
+/// bytes of path, so a longer answer is of no use to them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RealPathArgs {
     pub path: alloc::string::String,
@@ -437,14 +430,6 @@ impl<T: libmessenger::client::Transport> Client<T> {
         &self.conn
     }
 
-    /// A `NodeKind` ordinal.
-    /// Size in bytes; for a link, the length of its target.
-    /// Permission bits, `0o7777` at most.
-    /// The owner.
-    /// The owning group.
-    /// How many names the node has.
-    /// Last modified, in UTC seconds; 0 where the filesystem keeps none.
-    /// The node's number, unique within its filesystem.
     /// Make a symbolic link at `path` holding `target`, which is stored as
     /// given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
     /// in use; `EPERM` on a filesystem without links and for a task with a
@@ -509,7 +494,8 @@ impl<T: libmessenger::client::Transport> Client<T> {
     /// The path `path` leads to, with every link followed: the name to give a
     /// native file call, which follows none. `ENOENT` when nothing is there.
     /// Somebody may change a link afterwards; a native call then fails with
-    /// `ELOOP` instead of going elsewhere.
+    /// `ELOOP` instead of going elsewhere. Native file calls take at most 1024
+    /// bytes of path, so a longer answer is of no use to them.
     ///
     /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
     pub fn real_path(&self, path: &str) -> Result<alloc::string::String, ClientError> {
@@ -556,14 +542,6 @@ impl<T: libmessenger::client::Transport> Client<T> {
 /// says so by answering it with a refusal. [`dispatch`] does the framing, so a body only decides.
 #[allow(clippy::too_many_arguments)]
 pub trait Server {
-    /// A `NodeKind` ordinal.
-    /// Size in bytes; for a link, the length of its target.
-    /// Permission bits, `0o7777` at most.
-    /// The owner.
-    /// The owning group.
-    /// How many names the node has.
-    /// Last modified, in UTC seconds; 0 where the filesystem keeps none.
-    /// The node's number, unique within its filesystem.
     /// Make a symbolic link at `path` holding `target`, which is stored as
     /// given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
     /// in use; `EPERM` on a filesystem without links and for a task with a
@@ -581,7 +559,8 @@ pub trait Server {
     /// The path `path` leads to, with every link followed: the name to give a
     /// native file call, which follows none. `ENOENT` when nothing is there.
     /// Somebody may change a link afterwards; a native call then fails with
-    /// `ELOOP` instead of going elsewhere.
+    /// `ELOOP` instead of going elsewhere. Native file calls take at most 1024
+    /// bytes of path, so a longer answer is of no use to them.
     fn real_path(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String) -> Result<alloc::string::String, libmessenger::server::Fault>;
 
     /// Change the owner and the group of `path`, of a link itself. An absent

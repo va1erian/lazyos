@@ -65,8 +65,10 @@ struct Walk {
     todo_bytes: usize,
     /// How many of `todo` are `..`.
     climbs: usize,
-    /// The links gone through, each as its link-free path.
-    met: Vec<String>,
+    /// How many links were gone through.
+    links: usize,
+    /// What the whole path was called at each of them.
+    names: Vec<String>,
 }
 
 impl Walk {
@@ -122,6 +124,15 @@ impl Walk {
         Ok(())
     }
 
+    /// Record what the path is called here, at a link.
+    fn note_name(&mut self) {
+        if !self.climbs() {
+            let mut name = self.done.clone();
+            name.parts.extend(self.todo.iter().rev().cloned());
+            self.names.push(name.to_path_string());
+        }
+    }
+
     fn climbs(&self) -> bool {
         self.climbs > 0
     }
@@ -140,8 +151,10 @@ impl Vfs {
             .map(|(path, _)| path)
     }
 
-    /// [`Vfs::follow`], with the link-free path of every link gone through, in
-    /// order.
+    /// [`Vfs::follow`], with what the whole path was called at every link gone
+    /// through, in order: the path walked so far and all that was still to
+    /// come. A name with a `..` in what was to come is left out, for the links
+    /// before the `..` decide what it means.
     pub fn follow_noting(
         &self,
         id: Id,
@@ -149,13 +162,17 @@ impl Vfs {
         raw: &str,
         last: Last,
     ) -> Result<(String, Vec<String>), FsError> {
+        if raw.len() >= PATH_MAX {
+            return Err(FsError::NameTooLong);
+        }
         let mut walk = Walk {
             done: Path::parse(if raw.starts_with('/') { "/" } else { base }),
             todo: Vec::new(),
             done_bytes: 0,
             todo_bytes: 0,
             climbs: 0,
-            met: Vec::new(),
+            links: 0,
+            names: Vec::new(),
         };
         walk.done_bytes = walk.done.parts.iter().map(|part| part.len() + 1).sum();
         walk.push(raw)?;
@@ -165,10 +182,10 @@ impl Vfs {
         let known = self.known_free(&walk);
         walk.advance(known)?;
         self.walk_links(id, &mut walk, follow_last)?;
-        if last == Last::Entry && slash {
+        if last != Last::New && slash {
             self.need_real_dir(id, &walk.done)?;
         }
-        Ok((walk.done.to_path_string(), walk.met))
+        Ok((walk.done.to_path_string(), walk.names))
     }
 
     fn walk_links(&self, id: Id, walk: &mut Walk, follow_last: bool) -> Result<(), FsError> {
@@ -203,8 +220,9 @@ impl Vfs {
             let Some(target) = self.follow_one(id, &walk.done)? else {
                 continue; // no longer a link: the operation decides
             };
-            walk.met.push(walk.done.to_path_string());
-            if walk.met.len() > MAX_LINKS_FOLLOWED {
+            walk.note_name();
+            walk.links += 1;
+            if walk.links > MAX_LINKS_FOLLOWED {
                 return Err(FsError::Loop);
             }
             if target.starts_with('/') {
@@ -314,9 +332,13 @@ impl Vfs {
         Ok(link)
     }
 
-    /// `Entry`'s rule for a path that ends in `/`. A name that is missing or
+    /// The rule for a path that ends in `/`. A name that is missing or
     /// out of `id`'s reach is the operation's to report.
     fn need_real_dir(&self, id: Id, path: &Path) -> Result<(), FsError> {
+        // Asked, not checked: the operation records a refusal, once.
+        if confined(id.label) && !confine::sees(id.label, &path.to_path_string()) {
+            return Ok(());
+        }
         match self.check_path(id, path, 0) {
             Ok(meta) if meta.kind != FileKind::Dir => Err(FsError::NotDir),
             _ => Ok(()),

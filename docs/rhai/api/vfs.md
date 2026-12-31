@@ -27,14 +27,6 @@ filesystem waits for a disk.
 
 `Symlink(target: String, path: String) -> ()`
 
-A `NodeKind` ordinal.
-Size in bytes; for a link, the length of its target.
-Permission bits, `0o7777` at most.
-The owner.
-The owning group.
-How many names the node has.
-Last modified, in UTC seconds; 0 where the filesystem keeps none.
-The node's number, unique within its filesystem.
 Make a symbolic link at `path` holding `target`, which is stored as
 given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
 in use; `EPERM` on a filesystem without links and for a task with a
@@ -99,7 +91,8 @@ let result = sys::vfs::stat(path, follow);
 The path `path` leads to, with every link followed: the name to give a
 native file call, which follows none. `ENOENT` when nothing is there.
 Somebody may change a link afterwards; a native call then fails with
-`ELOOP` instead of going elsewhere.
+`ELOOP` instead of going elsewhere. Native file calls take at most 1024
+bytes of path, so a longer answer is of no use to them.
 
 Arguments:
 

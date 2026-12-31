@@ -111,10 +111,26 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
     // Another link to a bound path, and a directory that is one.
     table.symlink(id, NET_PATH, "/opt/run").map_err(error)?;
     table.symlink(id, "system/bin", "/sys").map_err(error)?;
+    // A bound path whose own directory is a link, reached through a link.
+    table.mkdir(id, "/data", 0o755).map_err(error)?;
+    for (target, path) in [
+        ("/opt", "/data/web"),
+        ("/data/web/helper", "/opt/chained"),
+        ("/data/web", "/alias"),
+        ("/system/bin", "/data/deep"),
+    ] {
+        table.symlink(id, target, path).map_err(error)?;
+    }
     let previous = crate::fs::install_abi_for_test(table);
     let result = in_space(|| -> Result<(), String> {
         let app = load_app()?;
         let (web, net) = load_children()?;
+        const DEEP: &str = "app:org.test.browser/deep";
+        check!(
+            load_with_program(DEEP, &[], Some("/data/web/helper"))? == 0,
+            "the deep child"
+        );
+        let deep = labels::lookup(DEEP).ok_or("deep")?;
         for (called, want) in [
             (WEB_PATH, Some(web)),
             (NET_PATH, Some(net)),
@@ -123,6 +139,12 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
             ("/opt/script", Some(web)),
             ("/opt/run", Some(net)),
             ("/sys/webprocess", Some(web)),
+            // `/data/web/helper` is bound here, `/data/web` being a link.
+            ("/opt/chained", Some(deep)),
+            ("/alias/helper", Some(deep)),
+            // `..` after a link leaves the link's target: the name as spelled
+            // is no name of the file.
+            ("/data/deep/../../opt/helper", None),
             (REAL, None),
         ] {
             let image =
@@ -130,7 +152,7 @@ pub fn child_entered_through_a_link() -> Result<(), String> {
             check!(image.path == REAL, "{called} runs {}", image.path);
             let slot = task_of(app)?;
             check!(
-                children::enters(slot, &image.names) == want.is_some(),
+                children::enters(slot, image.names.iter().map(|n| n.as_str())) == want.is_some(),
                 "{called}: {:?}",
                 image.names
             );

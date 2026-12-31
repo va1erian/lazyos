@@ -3,10 +3,12 @@
 //!
 //! # Resolution semantics
 //!
-//! Resolution is deliberately **symlink-free**: the trait has no symlink node
-//! type yet, so a path is just a sequence of directory entries. This is the
-//! "symlink-free first" slice from issue #98; symlinks land with a follow-up
-//! and will add a resolution loop here (and a link-follow flag on the ops).
+//! Operations are deliberately **symlink-free**: each takes a path that is just
+//! a sequence of directory entries, and answers [`FsError::Loop`] for a
+//! symbolic link in the way. Only [`Vfs::follow`] goes through links; a caller
+//! that wants that asks it for the link-free path first
+//! (`docs/architecture/symlinks.md`, rules 1 and 2). No operation may follow
+//! one itself: native services count on being refused.
 //!
 //! [`Path`] folds `.` and `..` lexically before any lookup and clamps `..` at
 //! the root, so `/..` and `/a/../..` both resolve to `/`. Kernel tasks have no

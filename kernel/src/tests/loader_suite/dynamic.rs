@@ -379,11 +379,13 @@ pub fn interpreter_behind_links() -> Result<(), String> {
     link("nowhere", "/broken")?;
     // To a name that is only `/system/lib`'s.
     link("/lib/real.so", "/made-up")?;
+    link("/loop", "/loop")?;
     for (interp, works) in [
         (b"/tools/ld.so\0".as_slice(), true),
         (b"/lib/ld.so\0", true),
         (b"/made-up\0", true),
         (b"/broken\0", false),
+        (b"/loop\0", false),
     ] {
         let main = image(ET_DYN, 0, 0x1100, Some(interp));
         let started =
@@ -393,6 +395,12 @@ pub fn interpreter_behind_links() -> Result<(), String> {
             "{:?}: {started:?}",
             core::str::from_utf8(interp)
         );
+        if interp == b"/loop\0" {
+            check!(
+                started == Err(String::from("InterpreterLoop")),
+                "a loop is {started:?}"
+            );
+        }
     }
     Ok(())
 }

@@ -26,21 +26,21 @@ interface os.lazy.vfs.v1 {
 
     /// What a name refers to.
     struct NodeInfo {
-        /// A `NodeKind` ordinal.
+        // A `NodeKind` ordinal.
         kind: U32 = 1,
-        /// Size in bytes; for a link, the length of its target.
+        // Size in bytes; for a link, the length of its target.
         size: U64 = 2,
-        /// Permission bits, `0o7777` at most.
+        // Permission bits, `0o7777` at most.
         mode: U32 = 3,
-        /// The owner.
+        // The owner.
         uid: U32 = 4,
-        /// The owning group.
+        // The owning group.
         gid: U32 = 5,
-        /// How many names the node has.
+        // How many names the node has.
         links: U32 = 6,
-        /// Last modified, in UTC seconds; 0 where the filesystem keeps none.
+        // Last modified, in UTC seconds; 0 where the filesystem keeps none.
         modified_unix: U64 = 7,
-        /// The node's number, unique within its filesystem.
+        // The node's number, unique within its filesystem.
         ino: U64 = 8
     }
 
@@ -61,7 +61,8 @@ interface os.lazy.vfs.v1 {
     /// The path `path` leads to, with every link followed: the name to give a
     /// native file call, which follows none. `ENOENT` when nothing is there.
     /// Somebody may change a link afterwards; a native call then fails with
-    /// `ELOOP` instead of going elsewhere.
+    /// `ELOOP` instead of going elsewhere. Native file calls take at most 1024
+    /// bytes of path, so a longer answer is of no use to them.
     method RealPath(path: String = 1) -> (real: String = 1) deadline=30s retry=safe;
 
     /// Change the owner and the group of `path`, of a link itself. An absent

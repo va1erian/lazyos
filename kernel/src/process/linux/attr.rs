@@ -25,7 +25,7 @@ use super::path::synthetic_meta;
 use super::vfsfd;
 
 /// The other `*at` flag this family accepts.
-const AT_EMPTY_PATH: u64 = 0x1000;
+pub(super) const AT_EMPTY_PATH: u64 = 0x1000;
 /// `utimensat` nanosecond sentinels.
 const UTIME_NOW: i64 = (1 << 30) - 1;
 const UTIME_OMIT: i64 = (1 << 30) - 2;

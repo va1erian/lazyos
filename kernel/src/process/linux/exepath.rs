@@ -5,10 +5,10 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{FsError, Id, Path};
+use crate::fs::vfs::{FsError, Id};
 use crate::task;
 
-use super::errno::fs_err;
+use super::errno::{err, fs_err, ENOENT};
 use super::path::{system_bin_name, system_bin_path};
 
 /// The file [`super::path::open_executable`] reads for `path`, as an absolute path: the
@@ -38,40 +38,55 @@ pub struct Program {
     /// turned into the `/system/bin` file it stands for: the path every check
     /// and the open are made on.
     pub path: String,
-    /// What it was called on the way there, first to last: the absolute path as
-    /// spelled, every link gone through, and `path`. A package binds a helper
-    /// to its label by path (`ipc::children`), and a link put in the helper's
-    /// place, or leading to it, must not lose it the label.
+    /// What it was called on the way there, first to last: the whole path at
+    /// every link gone through, and `path`. A package binds a helper to its
+    /// label by path (`ipc::children`), and a link put in the helper's place,
+    /// or leading to it, must not lose it the label.
     pub names: Vec<String>,
 }
 
 /// Find the program that `raw` names for the caller. One that is not there is
-/// left as spelled for the open to report, or to give to a BusyBox applet.
+/// left for the open to report, or to give to a BusyBox applet. The places are
+/// [`super::path::open_executable`]'s, in its order.
 pub(super) fn find(raw: &str) -> Result<Program, u64> {
+    if raw.is_empty() {
+        return Err(err(ENOENT));
+    }
     let id = Id::current();
+    let there = |path: &str| crate::fs::abi_stat(id, path).is_ok();
     let base = if raw.starts_with('/') {
         String::new()
     } else {
         task::cwd()
     };
-    let mut names = Vec::from([Path::parse(&format!("{base}/{raw}")).to_path_string()]);
-    let (mut path, met) = crate::fs::abi_follow_noting(id, &base, raw).map_err(fs_err)?;
-    names.extend(met);
+    let (path, mut names) = crate::fs::abi_follow_noting(id, &base, raw).map_err(fs_err)?;
     names.push(path.clone());
-    if crate::fs::abi_stat(id, &path) == Err(FsError::NotFound) {
-        let short = path.rsplit('/').next().unwrap_or("");
-        let programs = [system_bin_name(&path), system_bin_name(short)];
-        for program in programs.into_iter().flatten() {
-            let (real, met) = crate::fs::abi_follow_noting(id, "", &program).map_err(fs_err)?;
-            if crate::fs::abi_stat(id, &real).is_ok() {
-                names.push(program);
-                names.extend(met);
-                names.push(real.clone());
-                path = real;
-                break;
-            }
-        }
+    if crate::fs::abi_stat(id, &path) != Err(FsError::NotFound) {
+        return Ok(Program { path, names });
     }
+    let short = path.rsplit('/').next().unwrap_or("");
+    let places = match system_bin_name(&path) {
+        Some(program) => [Some(program), None],
+        None => [Some(format!("/{short}")), system_bin_name(short)],
+    };
+    let mut broken = false;
+    for place in places.into_iter().flatten() {
+        let (real, met) = crate::fs::abi_follow_noting(id, "", &place).map_err(fs_err)?;
+        if there(&real) {
+            names.push(place);
+            names.extend(met);
+            names.push(real.clone());
+            return Ok(Program { path: real, names });
+        }
+        broken |= there(&place);
+    }
+    // A link that leads nowhere is no program: the applet, as if it were not
+    // there.
+    let path = if broken {
+        String::from(fhs::bin::BUSYBOX)
+    } else {
+        path
+    };
     Ok(Program { path, names })
 }
 

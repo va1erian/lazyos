@@ -2,6 +2,7 @@
 //! renaming, linking and removing one does, hostile images, the crash repair,
 //! and power cuts at every write.
 
+use std::format;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -354,12 +355,18 @@ fn a_refused_write_leaves_no_name_on_a_free_inode() {
         ("mkdir", |fs| fs.mkdir("/d/new", 0o755, OWNER).map(drop)),
         ("link", |fs| fs.link("/old", "/d/new")),
     ];
-    for (what, make) in makes {
+    // With room in the directory's block, and with none: the entry then goes
+    // in a new block, which the directory's inode publishes.
+    for ((what, make), full) in makes.iter().flat_map(|make| [(make, false), (make, true)]) {
         let mut refused = 0;
         for fail in 1.. {
             let (io, fs) = fresh(4 << 20, 1024);
             fs.mkdir("/d", 0o755, OWNER).unwrap();
             fs.create("/old", 0o644, OWNER).unwrap();
+            for n in 0..if full { 4 } else { 0 } {
+                let name = format!("/d/{n}{}", "x".repeat(239));
+                fs.create(&name, 0o644, OWNER).unwrap();
+            }
             drop(fs);
             let left = Arc::new(AtomicUsize::new(0));
             let device = Refusing {

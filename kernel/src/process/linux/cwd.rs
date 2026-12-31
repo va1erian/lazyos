@@ -91,9 +91,14 @@ pub(super) fn read_path(ptr: u64) -> Result<String, u64> {
     }
 }
 
-/// Read a user path and resolve it against `dirfd`.
+/// Read a user path and resolve it against `dirfd`. The empty path names
+/// nothing (`ENOENT`); a call that knows `AT_EMPTY_PATH` handles it before.
 pub(super) fn user_path(dirfd: u64, ptr: u64, last: Last) -> Result<String, u64> {
-    resolve_at(dirfd, &read_path(ptr)?, last)
+    let path = read_path(ptr)?;
+    if path.is_empty() {
+        return Err(err(ENOENT));
+    }
+    resolve_at(dirfd, &path, last)
 }
 
 /// The directory an open descriptor stands for. `EBADF` when there is no such
@@ -158,12 +163,12 @@ fn enter(path: &str) -> u64 {
 }
 
 /// Whether the directory `cwd` no longer exists as a directory. Only a
-/// vanished name counts: a lost search bit on an ancestor does not stop a
+/// vanished name counts, or one a link took the place of: a lost search bit on an ancestor does not stop a
 /// process from knowing where it is.
 fn is_removed(cwd: &str) -> bool {
     match resolve(cwd) {
         Ok(Target::Node(meta)) | Ok(Target::Synthetic(meta)) => meta.kind != FileKind::Dir,
-        Err(error) => matches!(error, FsError::NotFound | FsError::NotDir),
+        Err(error) => matches!(error, FsError::NotFound | FsError::NotDir | FsError::Loop),
     }
 }
 

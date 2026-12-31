@@ -21,6 +21,10 @@ use super::*;
 /// in the calling task, with no lock held, and may park.
 pub type Serve = fn(&ParcelView<'_>) -> Vec<u8>;
 
+/// The largest reply a kernel service gives: a path of `PATH_MAX` bytes and
+/// what goes around it.
+const REPLY_ROOM: u64 = 8 * 1024;
+
 /// The side of a served channel its clients hold; the kernel has the other.
 const CLIENT_SIDE: usize = 0;
 
@@ -68,27 +72,30 @@ pub(super) fn answer(
         return Err(Error::UnsupportedTransfer);
     }
     let me = task::current();
+    let uid = credentials::of(me).uid;
+    // Room for any reply is taken before the service runs: a call refused for
+    // its quota must not have done its work.
+    quota::charge(uid, Resource::QueueBytes, REPLY_ROOM).map_err(|_| Error::QuotaExceeded)?;
     let reply = serve(parcel);
+    let bytes = reply.len() as u64;
+    if bytes > REPLY_ROOM {
+        quota::release(uid, Resource::QueueBytes, REPLY_ROOM);
+        return Err(Error::QuotaExceeded);
+    }
+    quota::release(uid, Resource::QueueBytes, REPLY_ROOM - bytes);
     {
         let mut channels = CHANNELS.lock();
         // The service may have parked: another thread can have closed the
         // channel meanwhile.
-        let channel = channels.get_mut(channel_id).ok_or(Error::PeerDied)?;
-        // Charged to the caller until collected, as in `reply_owned`.
-        let uid = credentials::of(me).uid;
-        let bytes = reply.len() as u64;
-        let charged = quota::charge(uid, Resource::QueueBytes, bytes).is_ok();
+        let Some(channel) = channels.get_mut(channel_id) else {
+            quota::release(uid, Resource::QueueBytes, bytes);
+            return Err(Error::PeerDied);
+        };
         channel.calls += 1;
         let sender = meter(channel, me);
         sender.sent += 1;
         sender.calls += 1;
-        if charged {
-            channel.replies += 1;
-        } else {
-            channel.drops += 1;
-            channel.timeouts += 1;
-            meter(channel, me).timeouts += 1;
-        }
+        channel.replies += 1;
         channel.txns.push(Transaction {
             id: txn_id,
             caller: me,
@@ -98,13 +105,10 @@ pub(super) fn answer(
             poll: false,
             served: false,
             receiver: None,
-            state: if charged {
-                TxnState::Replied
-            } else {
-                TxnState::TimedOut
-            },
-            reply: if charged { reply } else { Vec::new() },
-            charge: charged.then_some((uid, bytes)),
+            state: TxnState::Replied,
+            reply,
+            // The caller's until collected, as in `reply_owned`.
+            charge: Some((uid, bytes)),
         });
     }
     completion::record(me, txn_id);

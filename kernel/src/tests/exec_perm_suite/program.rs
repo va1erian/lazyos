@@ -81,6 +81,17 @@ pub fn a_short_name_is_judged_by_its_file() -> Result<(), String> {
                 check!(got == runs, "{spelled} to {target} runs: {got}");
             }
         }
+        // One that leads nowhere is as good as absent: the applet runs.
+        let link = format!("{}/ls", fhs::SYSTEM_BIN);
+        crate::fs::abi_symlink(Id::ROOT, "/opt/gone/ls", &link).map_err(fs_error)?;
+        for spelled in ["/bin/ls", &link] {
+            let image = shebang::start(spelled, vec![c(spelled)]);
+            let runs = image.map(|image| image.path);
+            check!(
+                runs.as_deref() == Ok(fhs::bin::BUSYBOX),
+                "{spelled} runs {runs:x?}"
+            );
+        }
         Ok(())
     })
 }

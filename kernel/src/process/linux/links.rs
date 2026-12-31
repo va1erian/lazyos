@@ -35,9 +35,10 @@ pub(super) fn sys_readlink(path: u64, buf: u64, size: u64) -> u64 {
 /// `readlinkat(dirfd, path, buf, size)`.
 pub(super) fn sys_readlinkat(dirfd: u64, path: u64, buf: u64, size: u64) -> u64 {
     // The size is an `int` too.
-    if (size as i32) <= 0 {
-        return err(EINVAL);
-    }
+    let size = match usize::try_from(size as i32) {
+        Ok(size) if size > 0 => size,
+        _ => return err(EINVAL),
+    };
     let path = match user_path(dirfd, path, Last::Keep) {
         Ok(path) => path,
         Err(code) => return code,
@@ -48,9 +49,7 @@ pub(super) fn sys_readlinkat(dirfd: u64, path: u64, buf: u64, size: u64) -> u64 
     };
     // Like Linux, a target longer than the buffer is silently truncated and
     // no terminator is written.
-    let n = usize::try_from(size)
-        .unwrap_or(usize::MAX)
-        .min(target.len());
+    let n = size.min(target.len());
     match user_ptr::try_copy_to(buf, &target.as_bytes()[..n]) {
         Ok(()) => n as u64,
         Err(_) => err(EFAULT),
@@ -130,8 +129,10 @@ pub(super) fn sys_symlink(target: u64, dirfd: u64, path: u64) -> u64 {
         Err(code) => return code,
     };
     // `name/` asks for a directory, which a new link is not.
-    if raw.ends_with('/') && resolve(&path).is_err() {
-        return err(ENOENT);
+    if raw.ends_with('/') {
+        if let Err(error) = resolve(&path) {
+            return fs_err(error);
+        }
     }
     match crate::fs::abi_symlink(Id::current(), &target, &path) {
         Ok(_) => 0,

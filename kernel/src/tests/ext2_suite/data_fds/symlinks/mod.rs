@@ -43,6 +43,7 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("linux_symlink_renaming", trust::renaming_is_the_owners),
     ("linux_symlink_work_is_bounded", paths::work_is_bounded),
     ("linux_symlink_dirfd_is_an_int", paths::dirfd_is_an_int),
+    ("linux_symlink_empty_path", paths::the_empty_path),
     ("linux_symlink_swap_fails_closed", trust::swap_fails_closed),
     ("native_symlink_never_followed", native::never_followed),
     ("fs_vfs_never_follows", native::vfs_never_follows),
@@ -70,6 +71,7 @@ const SYS_CHMOD: u64 = 90;
 const SYS_CHOWN: u64 = 92;
 const SYS_LCHOWN: u64 = 94;
 const SYS_LINKAT: u64 = 265;
+const SYS_FACCESSAT2: u64 = 439;
 
 const EPERM: u64 = 1;
 const ENOTDIR: u64 = 20;

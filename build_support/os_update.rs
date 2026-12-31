@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use ext2fs::{AttrChange, Ext2, Ext2Error, FileKind};
 
 use super::{volume_error, OsFile};
-use crate::os_layout::MANIFEST_PATH;
+use crate::os_layout::{DirSpec, MANIFEST_PATH};
 use crate::os_manifest::Manifest;
 
 /// The trees only the image build writes: a session cannot write `/system`
@@ -55,6 +55,7 @@ pub(super) fn with_new(old: &Manifest, new: &Manifest) -> Manifest {
 /// a valid build that placed nothing).
 pub(super) fn write_manifest(volume: &Ext2, manifest: &Manifest, stamp: i64) -> Result<(), String> {
     let next = format!("{MANIFEST_PATH}.new");
+    clear_links(volume, &next)?;
     volume
         .write_file(&next, manifest.to_text().as_bytes(), 0o644, 0, 0, stamp)
         .map_err(|e| volume_error("write the manifest", e))?;
@@ -193,6 +194,27 @@ pub(super) fn clear_links(volume: &Ext2, path: &str) -> Result<(), String> {
             .map_err(|e| volume_error(&format!("remove the link {link}"), e))?;
     }
     Ok(())
+}
+
+/// The directories of the table the build makes and sets the mode of: no seed,
+/// and none that is [`is_moved_state`].
+pub(super) fn dirs_to_make<'a>(
+    volume: &'a Ext2,
+    dirs: &'a [DirSpec],
+) -> impl Iterator<Item = &'a DirSpec> {
+    dirs.iter()
+        .filter(|dir| !dir.seed && !is_moved_state(volume, &dir.path))
+}
+
+/// Whether an administrator put a link at `path`, a directory outside the trees
+/// the build owns (`/logs` moved to another volume): it is theirs and stays.
+fn is_moved_state(volume: &Ext2, path: &str) -> bool {
+    let owned = |root: &&str| {
+        path.strip_prefix(*root)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            || root.starts_with(&format!("{path}/"))
+    };
+    !build_owned_roots().iter().any(owned) && first_link(volume, path).is_some()
 }
 
 /// Every path an update may leave alone: both manifests' files and every file

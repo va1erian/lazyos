@@ -127,6 +127,16 @@ pub fn trailing_slash() -> Result<(), String> {
             readlink(&at("dl/")) == Err(errno(EINVAL)),
             "{base}: readlink of link/"
         );
+        make("f", &at("fl"))?;
+        check!(
+            lstat(&at("fl/")) == Err(errno(ENOTDIR)),
+            "{base}: lstat of filelink/"
+        );
+        for name in ["f/", "fl/"] {
+            let got = open_error(&at(name), O_RDONLY);
+            check!(got == errno(ENOTDIR), "{base}: open {name}: {got:#x}");
+        }
+        unlink(&at("fl"))?;
         for name in ["dl/", "f/"] {
             let got = path_call(SYS_UNLINK, &at(name), 0);
             check!(got == errno(ENOTDIR), "{base}: unlink {name}: {got:#x}");
@@ -321,5 +331,39 @@ pub fn dirfd_is_an_int() -> Result<(), String> {
     }
     check!(path_call(SYS_CHDIR, "/", 0) == 0, "chdir back");
     unlink("/data/l")?;
+    data.check_clean()
+}
+
+/// The empty path names nothing, not the working directory: it can neither be
+/// removed nor renamed by it. `faccessat2` asks about a descriptor with it.
+pub fn the_empty_path() -> Result<(), String> {
+    const AT_EMPTY_PATH: u64 = 0x1000;
+    let data = Data::new(0)?;
+    mkdir("/data/d")?;
+    put("/data/f", b"f")?;
+    check!(path_call(SYS_CHDIR, "/data/d", 0) == 0, "chdir");
+    let calls = [
+        ("rmdir", path_call(SYS_RMDIR, "", 0)),
+        ("unlink", path_call(SYS_UNLINK, "", 0)),
+        ("chdir", path_call(SYS_CHDIR, "", 0)),
+        ("open", open_error("", O_RDONLY)),
+        ("rename from", two(SYS_RENAME, "", "/data/x")),
+        ("rename to", two(SYS_RENAME, "/data/f", "")),
+        ("symlink", symlink("f", "")),
+    ];
+    for (what, got) in calls {
+        check!(got == errno(ENOENT), "{what}(\"\") gave {got:#x}");
+    }
+    check!(stat("/data/d").is_ok(), "the working directory went");
+    let empty = cstr("");
+    let access = |fd: u64, flags: u64| syscall(SYS_FACCESSAT2, fd, empty.as_ptr() as u64, 4, flags);
+    let name = cstr("/data/f");
+    let fd = syscall(SYS_OPENAT, u64::MAX - 99, name.as_ptr() as u64, O_RDONLY, 0);
+    let got = (access(fd, AT_EMPTY_PATH), access(fd, 0));
+    syscall(SYS_CLOSE, fd, 0, 0, 0);
+    check!(got == (0, errno(ENOENT)), "faccessat2: {got:#x?}");
+    check!(path_call(SYS_CHDIR, "/", 0) == 0, "chdir back");
+    rmdir("/data/d")?;
+    unlink("/data/f")?;
     data.check_clean()
 }

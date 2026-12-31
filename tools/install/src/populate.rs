@@ -285,7 +285,12 @@ fn copy_tree(source: &Ext2, target: &Ext2, dir: &str) -> Result<(), String> {
                     gid: meta.gid,
                 };
                 // A second run over a copy that stopped part-way replaces it.
-                match target.unlink(&path) {
+                // `install_home` has made a home as an empty directory.
+                let cleared = match target.unlink(&path) {
+                    Err(ext2fs::Ext2Error::IsDir) => target.rmdir(&path),
+                    other => other,
+                };
+                match cleared {
                     Ok(()) | Err(ext2fs::Ext2Error::NotFound) => {}
                     Err(e) => {
                         return Err(os_image::volume_error(&format!("replace {path}"), e));

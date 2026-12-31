@@ -406,7 +406,7 @@ pub fn write_volume(
     if let Some(old) = old {
         os_update::write_manifest(volume, &os_update::with_new(old, &manifest), stamp)?;
     }
-    for dir in dirs.iter().filter(|dir| !dir.seed) {
+    for dir in os_update::dirs_to_make(volume, dirs) {
         os_update::clear_links(volume, &dir.path)?;
         volume
             .mkdir_p(&dir.path, dir.mode, dir.uid, dir.gid)

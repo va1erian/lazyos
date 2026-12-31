@@ -135,11 +135,15 @@ impl Ext2 {
             self.abandon_inode(ino, &inode, true);
             return Err(error);
         }
+        // What the parent was: a refused entry may have grown it in memory, and
+        // writing that back would publish the block that holds the entry.
+        let mut before = parent;
         match self.commit_entry(parent_ino, &mut parent, name, ino, FT_DIRECTORY) {
             Ok(()) => self.meta_of(ino),
             Err(error) => {
-                put16(&mut parent, INO_LINKS, parent_before);
-                let _ = self.write_inode(parent_ino, &parent);
+                let parent = &mut before;
+                put16(parent, INO_LINKS, parent_before);
+                let _ = self.write_inode(parent_ino, parent);
                 let _ = self.free_block(block);
                 self.abandon_inode(ino, &inode, true);
                 Err(error)

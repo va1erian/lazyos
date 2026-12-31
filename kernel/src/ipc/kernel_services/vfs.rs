@@ -44,8 +44,8 @@ impl wire::Server for Files {
         let id = caller()?;
         let place = follow(id, &path, Last::New)?;
         // `name/` asks for a directory, which a new link is not.
-        if path.ends_with('/') && fs::abi_stat(id, &place).is_err() {
-            return Err(fault(FsError::NotFound));
+        if path.ends_with('/') {
+            fs::abi_stat(id, &place).map_err(fault)?;
         }
         fs::abi_symlink(id, &target, &place)
             .map(|_| ())
