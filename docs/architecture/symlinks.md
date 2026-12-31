@@ -29,7 +29,7 @@ where they live. Neither may be fooled by a second path to the same file.
    `truncate`, `readdir`, any permission check of the link's own bits).
 2. **One place follows links:** the resolver in front of the Linux calls
    (`Vfs::follow`, reached only through `cwd::resolve_at`) and of
-   `os.lazy.vfs.v1` (rule 11). It turns a path
+   `os.lazy.vfs.v1` (rule 12). It turns a path
    into one with no links in it, and the VFS operation then walks *that* path
    again with every check it always made.
 3. **A race fails, it does not redirect.** Between the resolver and the
@@ -80,7 +80,10 @@ where they live. Neither may be fooled by a second path to the same file.
     again.** The working directory and a directory descriptor are kept as
     link-free paths. If somebody replaces one of their components with a link
     later, relative paths fail with `ELOOP`.
-11. **Messenger gives no second set of rights.** `os.lazy.vfs.v1` makes, reads
+11. **A helper keeps its label.** A program a package binds to a child label
+    (`ipc::children`) takes that label when its path has become a link, too:
+    the file that runs is compared with where the bound path leads.
+12. **Messenger gives no second set of rights.** `os.lazy.vfs.v1` makes, reads
     and resolves links with the same resolver and the same VFS operations as
     the Linux calls, in the task that calls: its user, its groups, its label.
     No service does it on anybody's behalf ([kernel-services.md](kernel-services.md)).

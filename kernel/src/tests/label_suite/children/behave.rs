@@ -82,6 +82,42 @@ pub fn child_calls_are_the_intersection() -> Result<(), String> {
     reap(child)
 }
 
+/// A bound program replaced by a link still starts under its child label: the
+/// file that runs is the one the bound path leads to.
+pub fn child_entered_through_a_link() -> Result<(), String> {
+    use crate::fs::vfs::{Id, MountFlags, Vfs};
+    const REAL: &str = "/opt/webprocess";
+    let error = |e: crate::fs::vfs::FsError| String::from(e.message());
+    fresh_children()?;
+    let table = Vfs::new();
+    let ramfs = alloc::sync::Arc::new(crate::fs::ramfs::RamFs::new());
+    table
+        .mount("/", ramfs, MountFlags::default())
+        .map_err(error)?;
+    for dir in ["/system", "/system/bin", "/opt"] {
+        table.mkdir(Id::ROOT, dir, 0o755).map_err(error)?;
+    }
+    table.create(Id::ROOT, REAL, 0o755).map_err(error)?;
+    table.symlink(Id::ROOT, REAL, WEB_PATH).map_err(error)?;
+    let previous = crate::fs::install_abi_for_test(table);
+    let result = in_space(|| -> Result<(), String> {
+        let app = load_app()?;
+        let (web, _) = load_children()?;
+        let cred = Cred::new(UID, UID, CAPS, app, SESSION);
+        check!(
+            children::label_for_exec(&cred, REAL) == Some(web),
+            "the program behind the link would keep its app's label"
+        );
+        check!(
+            children::label_for_exec(&cred, "/opt/other").is_none(),
+            "an unbound program was given a child label"
+        );
+        Ok(())
+    });
+    crate::fs::restore_abi_for_test(previous);
+    result
+}
+
 /// Only an `execve` of a child's program by a task of the app's own label
 /// enters the child: not another path, not another app, not an unlabelled
 /// task, not a child.

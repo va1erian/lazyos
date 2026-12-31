@@ -457,6 +457,7 @@ label_wifi_names_soak program starts an ELF program; the WebAssembly loader take
 label_soak_register_load_cycles program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_calls_are_the_intersection program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_entered_only_by_its_program program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
+label_child_entered_through_a_link program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_stamp_is_narrow program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_may_not_start_programs linux-abi the Linux personality has no WebAssembly ABI backend
 label_child_not_entered_with_handles program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
