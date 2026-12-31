@@ -10,7 +10,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::ipc::confine::Access;
+use crate::ipc::confine::{self, confined, Access};
 use crate::task;
 
 use super::{
@@ -208,7 +208,7 @@ impl Vfs {
     /// the label is judged on the path it folds to, link or not. A directory
     /// that is not there, or is none, holds no name to keep from anybody.
     fn may_look(&self, id: Id, path: &Path) -> Result<bool, FsError> {
-        if confine_gate(id, path, Access::Stat).is_err() {
+        if confined(id.label) && !confine::sees(id.label, &path.to_path_string()) {
             return Ok(false);
         }
         match self.stat_path(&path.parent()) {
@@ -255,7 +255,6 @@ impl Vfs {
     /// The target of the link at `path`, if `id` may go through it; `None`
     /// when it is not a link (any more).
     fn follow_one(&self, id: Id, path: &Path) -> Result<Option<String>, FsError> {
-        confine_gate(id, path, Access::Read)?;
         let dir = self.stat_path(&path.parent())?;
         let Some((link, target)) = self.link_at(id, path)? else {
             return Ok(None);
@@ -268,7 +267,6 @@ impl Vfs {
     /// when it is not a link.
     pub fn read_link(&self, id: Id, path: &str) -> Result<String, FsError> {
         let path = Path::parse(path);
-        confine_gate(id, &path, Access::Read)?;
         self.link_at(id, &path)?
             .map(|(_, target)| target)
             .ok_or(FsError::Invalid)
@@ -278,18 +276,26 @@ impl Vfs {
     /// Both come from the filesystem in one hold of its names, never from the
     /// cache, so they are of one link: a name change in between would pair a
     /// trusted link's owner with another link's target.
+    ///
+    /// A confined label needs `Read` for a link and only `Stat` to be told
+    /// that a name is none: libc's `realpath` asks that of every directory
+    /// above a file, of which the label may see no more than the name.
     fn link_at(&self, id: Id, path: &Path) -> Result<Option<(Meta, String)>, FsError> {
         let (pin, _names) = self.guarded_hold(path, |layout| {
             self.check_path(id, path, 0)?;
             self.pin_in(path, layout, false)
         })?;
-        self.call(&pin.fs, |fs| {
+        let link: Option<(Meta, String)> = self.call(&pin.fs, |fs| {
             let meta = fs.stat(&pin.rel)?;
             if meta.kind != FileKind::Symlink {
                 return Ok(None);
             }
-            Ok(Some((meta, fs.read_link(&pin.rel)?)))
-        })
+            Ok::<_, FsError>(Some((meta, fs.read_link(&pin.rel)?)))
+        })?;
+        if link.is_some() {
+            confine_gate(id, path, Access::Read)?;
+        }
+        Ok(link)
     }
 
     /// `Entry`'s rule for a path that ends in `/`. A name that is missing or
@@ -339,9 +345,14 @@ impl Vfs {
 }
 
 /// Let other tasks run in a long walk, which holds nothing, and end it for a
-/// task that is being killed (nobody is left to read the error).
+/// task that is being killed (nobody is left to read the error). A task that
+/// serves a disk goes on: it was let in because nobody was waiting in a
+/// filesystem (`fsops::provider_would_wait`), which is true until it gives way.
 fn give_way() -> Result<(), FsError> {
     if !task::scheduling() || !task::relax::can_block() {
+        return Ok(());
+    }
+    if crate::block::provider::serves_disk(task::current()) {
         return Ok(());
     }
     if task::signal::fatal_pending() {

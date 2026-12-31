@@ -164,6 +164,13 @@ pub fn slot_confined(slot: usize) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Denied;
 
+/// Whether the rules of `label_id` let it look at the absolute, normalised
+/// `path`: a question that refuses nothing, so it leaves no record.
+pub fn sees(label_id: u32, path: &str) -> bool {
+    let snap = snapshot(label_id);
+    !snap.confined || filepolicy::allows(path, Access::Stat, &|id| snap.holds(id))
+}
+
 /// Judge `access` to the absolute, normalised `path` for a task labelled
 /// `label_id`. `Ok` for every label that is not confined.
 pub fn check_path(label_id: u32, path: &str, access: Access) -> Result<(), Denied> {

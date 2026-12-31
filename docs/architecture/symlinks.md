@@ -49,7 +49,9 @@ where they live. Neither may be fooled by a second path to the same file.
 5. **A confined label cannot make a link** (`EPERM`). It could gain nothing
    itself, but a user's unconfined programs would follow a link left in the
    one directory the sandbox may write. For the same reason it cannot rename
-   or hard link one that is there; it may remove it.
+   or hard link one that is there; it may remove it. It can still move a
+   directory of its own with the user's relative link inside, which then leads
+   somewhere else: the last part of rule 6 holds here too.
 6. **Whose links are followed.** Two rules, both `EACCES` when refused:
    * In a sticky, world-writable directory (`/tmp`), a link is followed only
      when the follower owns it or the directory's owner does. This is Linux's

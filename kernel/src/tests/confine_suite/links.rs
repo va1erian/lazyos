@@ -12,6 +12,14 @@ const PROFILE: &str = "/home/user/.apps/os.lazy.lazyweb";
 const RENAME: u64 = 82;
 const LINK: u64 = 86;
 const SYMLINK: u64 = 88;
+const READLINK: u64 = 89;
+const EINVAL: i64 = -22;
+
+fn readlink(path: &str) -> i64 {
+    let (path, mut buf) = (c(path), [0u8; 64]);
+    let out = buf.as_mut_ptr() as u64;
+    process::linux::dispatch_for_test(READLINK, path.as_ptr() as u64, out, 64) as i64
+}
 
 /// A call on two paths.
 fn two(nr: u64, first: &str, second: &str) -> i64 {
@@ -78,7 +86,15 @@ pub fn links() -> Result<(), String> {
         }
         for name in ["way-in", "nothing"] {
             let back = format!("/home/user/{name}/../.apps/os.lazy.lazyweb/cookie.jar.db");
+            audit::reset();
             check!(opens(&back, O_RDONLY), "{name} and back");
+            let records = audit::recent(8);
+            check!(records.is_empty(), "an allowed open left {records:?}");
+        }
+        // What `realpath` asks on its way down to a granted file.
+        for above in ["/home", "/home/user", "/home/user/.apps", PROFILE] {
+            let got = readlink(above);
+            check!(got == EINVAL, "readlink of {above}: {got}");
         }
         check!(unlink(&format!("{PROFILE}/key")) == 0, "removing a link");
         Ok(())
