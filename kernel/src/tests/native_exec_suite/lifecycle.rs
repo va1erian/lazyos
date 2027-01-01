@@ -2,7 +2,9 @@
 //! lifecycle of `execve`d native programs (see the parent module).
 
 use super::*;
-use crate::ipc::pipe;
+use crate::ipc::credentials::{self, Cred};
+use crate::ipc::{audit, pipe};
+use crate::task::signal;
 use crate::task::FdKind;
 
 const SYS_READ: u64 = 0;
@@ -127,6 +129,64 @@ pub fn spawn_inherits_fds_args_and_reports_status() -> Result<(), String> {
         "{} pipes leaked",
         pipe::Pipe::live()
     );
+    Ok(())
+}
+
+/// A lowered process that execs a native program waits under its pid as the
+/// lowered user for good: no thread has a way back up, that user may signal the
+/// pid, and the change is recorded once. A launch that fails changes nothing.
+pub fn a_lowered_caller_stays_lowered() -> Result<(), String> {
+    use crate::ipc::credentials::{change_ids, ids_of, payer_of, reason, Change, Whose};
+    fresh();
+    let leader = shell()?;
+    let thread = task::spawn_thread("exec", process::USER_STACK_TOP, 0, 0).map_err(String::from)?;
+    let to = Change::Each(None, Some(1000), None);
+    for round in 0..32 {
+        for slot in [leader, thread] {
+            credentials::set(slot, Cred::ROOT);
+            change_ids(slot, Whose::User, to).map_err(|error| format!("lower: {error:?}"))?;
+        }
+        task::harness::switch_current(thread);
+        check!(
+            native::launch(fhs::bin::TOP, b"no ELF image", &["top"]) == Err(ENOEXEC),
+            "a corrupt image started"
+        );
+        check!(payer_of(thread) == 0, "a failed launch took the way back");
+        audit::reset();
+        let child = native::launch(fhs::bin::TOP, &service_suite::minimal_elf(), &["top"])
+            .map_err(|errno| format!("launch errno {errno}"))?;
+        for slot in [leader, thread, child] {
+            let ids = ids_of(slot, Whose::User);
+            check!(
+                (ids.real, ids.effective, ids.saved, payer_of(slot)) == (1000, 1000, 1000, 1000),
+                "round {round}: slot {slot} has {ids:?}"
+            );
+        }
+        let about = |slot: usize| {
+            let events = audit::recent(8);
+            let gave_up = |event: &&audit::AuditEvent| {
+                event.reason_code == reason::IDS_GAVE_UP_ROOT && event.txn_id == slot as u64
+            };
+            events.iter().filter(gave_up).count()
+        };
+        check!(
+            (about(child), about(thread), about(leader)) == (1, 0, 1),
+            "round {round}: {:?}",
+            audit::recent(8)
+        );
+        task::harness::finish(child, 0);
+        check!(
+            task::reap_child_slot(child) == Some(0),
+            "the child's status"
+        );
+    }
+    task::harness::switch_current(task::KERNEL_TASK);
+    let other = task::spawn_child("other", &service_suite::minimal_elf()).map_err(to_string)?;
+    credentials::set(other, Cred::new(1000, 1000, 0, 0, 0));
+    let info = signal::SigInfo::user(other, signal::SI_USER);
+    let probe = signal::kill(other, leader as i64, 0, info);
+    check!(probe.is_ok(), "the user may not signal the pid: {probe:?}");
+    fresh();
     Ok(())
 }
 

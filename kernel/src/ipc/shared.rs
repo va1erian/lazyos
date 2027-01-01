@@ -175,7 +175,7 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
     registry.buffers.push(Buffer {
         object_id,
         owner: slot,
-        owner_uid: uid,
+        payer: uid,
         size,
         share_only: false,
         frames,

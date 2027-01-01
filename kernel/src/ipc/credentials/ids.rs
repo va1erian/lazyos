@@ -3,8 +3,9 @@
 //!
 //! [`Cred`] stays the one identity everything judges: its `uid` and `gid` are
 //! the *effective* ids. Beside it each slot holds the ids and the capability
-//! bits the task may come back to. They give nothing while they are held, and
-//! only these calls read them:
+//! bits the task may come back to. Files and services never ask for them;
+//! `access`, signals ([`same_user`]) and quotas ([`super::payer_of`]) do. The
+//! rules:
 //!
 //! * a change may always pick among the ids the task has, and needs
 //!   [`CAP_SETUID`] for any other. Uid 0 is never among the others: only a
@@ -259,16 +260,37 @@ pub fn same_user(sender: usize, victim: usize) -> bool {
 /// it starts (`execve`) must not find a way up that the program before it kept
 /// for itself: Linux would leave it the real id.
 pub fn settle(slot: usize) {
+    if let Some((before, after)) = let_go(slot) {
+        record_settled(slot, slot, &before, &after);
+    }
+}
+
+/// [`settle`] for a process whose calling thread `slot` started a program as a
+/// child and only waits for it from here on, under the program's pid. The
+/// child's record ([`inherit_program`]) stands for the caller's.
+pub fn settle_process(slot: usize) {
+    for thread in crate::task::family::threads_of(slot) {
+        if thread == slot {
+            let_go(slot);
+        } else {
+            settle(thread);
+        }
+    }
+}
+
+/// Drop what `slot` could come back to; its entry before and after.
+fn let_go(slot: usize) -> Option<((Cred, Held), (Cred, Held))> {
     let (before, after) = {
         let mut table = CREDS.lock();
-        let Some(entry) = table.get_mut(slot) else {
-            return;
-        };
+        let entry = table.get_mut(slot)?;
         let before = *entry;
         entry.1 = Held::nothing(&entry.0);
         (before, *entry)
     };
-    record_settled(slot, slot, &before, &after);
+    if before.1.payer() != after.1.payer() {
+        crate::quota::cpu::forget_slot(slot);
+    }
+    Some((before, after))
 }
 
 /// [`super::inherit`] for a child that starts as a program of its own rather
@@ -284,9 +306,6 @@ pub fn inherit_program(parent_slot: usize, child_slot: usize) {
 fn record_settled(actor: usize, target: usize, before: &(Cred, Held), after: &(Cred, Held)) {
     let (code, everyday) = judged(before, after);
     if !everyday {
-        if actor == target {
-            crate::quota::cpu::forget_slot(target);
-        }
         record_stamp(actor, target, &before.0, true, code);
     }
 }

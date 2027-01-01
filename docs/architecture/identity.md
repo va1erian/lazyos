@@ -23,7 +23,8 @@ nothing else. Its user and group are what Unix calls the *effective* ids.
 Beside it the kernel keeps, per task, the real and the saved ids and the
 capability bits the task put away. They are only ids it may come back to. Only
 three things look at them: `access` asks about the real user, as on Linux, a
-signal is judged by the real and saved user of the task it is sent to, and quotas
+signal is judged by the sender's real or effective and the target's real or saved
+user (so a service lowered from root can still signal root's tasks), and quotas
 by the user the task started as ("Home", below).
 
 ## Rules
@@ -64,10 +65,12 @@ ring. So the ring does not say as whom a service acted in between.
 A changed effective id clears the parent-death signal, as on Linux.
 
 The home user pays for the task: memory, descriptors, handles,
-channels, queued messages, timers, device claims and CPU time count against that user's quotas (`credentials::payer_of`), also while the
-task is lowered. A service that lowers itself to a user for one file does not use
-up that user's quota, cannot be starved by it, and leaves nobody with another's
-bill.
+channels, queued messages, timers, device claims and CPU time count against that
+user's quotas (`credentials::payer_of`), also while the task is lowered. A service
+that lowers itself to a user for one file does not use up those quotas of that
+user, cannot be starved by them, and leaves nobody with another's bill. Files are
+different: what `/tmp` and `/transient` hold counts against the file's owner,
+which is the effective user.
 
 An app label changes nothing here: a labelled app holds no capability and has one
 user, so it has nowhere to go.

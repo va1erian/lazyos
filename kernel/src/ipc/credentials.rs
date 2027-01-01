@@ -67,7 +67,9 @@ mod ids;
 mod refusal;
 
 use ids::Held;
-pub use ids::{change_ids, ids_of, inherit_program, same_user, settle, Change, Ids, Whose};
+pub use ids::{
+    change_ids, ids_of, inherit_program, same_user, settle, settle_process, Change, Ids, Whose,
+};
 pub use refusal::{reason, TransitionError};
 
 /// Bind ports below 1024 (see `docs/security-model.md` section 4.2).
@@ -90,7 +92,7 @@ pub const CAP_IPC_CONTROL: u32 = 1 << 5;
 /// mint root or capabilities it lacks.
 pub const CAP_SETUID: u32 = 1 << 6;
 /// Send signals to tasks running under a different uid (`kill`/`tkill`/
-/// `tgkill`); without it a sender may only signal its own uid's tasks.
+/// `tgkill`); without it, only its own user's tasks ([`same_user`]).
 pub const CAP_KILL: u32 = 1 << 7;
 /// Attempt to claim or list devices at all (`dev_*`, issue #240). Coarse on
 /// purpose: it is only the gate; authority over a specific device is the

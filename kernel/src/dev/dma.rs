@@ -118,7 +118,7 @@ pub fn dma_alloc(r: &Resolved, len: u64, flags: u64, out: u64) -> Result<u64, Er
     let owner = DmaOwner {
         device: r.id.0,
         generation: r.claim.generation,
-        uid,
+        payer: uid,
     };
     let handle = match shared::create_from_frames(frames, share_only, uid, owner) {
         Ok(handle) => handle,

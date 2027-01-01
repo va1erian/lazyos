@@ -4,6 +4,7 @@
 //! children (`wait4`, the child bell, `setpgid`) asks whether the child's
 //! parent is in the asker's process. Also `PR_SET_PDEATHSIG`.
 
+use alloc::vec::Vec;
 #[cfg(lazyos_tests)]
 use core::sync::atomic::AtomicU32;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -157,6 +158,15 @@ pub(super) fn same_process(tasks: &[Option<Task>; MAX_TASKS], a: usize, b: usize
         && tasks[KERNEL_TASK]
             .as_ref()
             .is_none_or(|kernel| kernel.aspace != x.aspace)
+}
+
+/// Every slot of `slot`'s process, finished threads included: the leader keeps
+/// the pid after it exits.
+pub(crate) fn threads_of(slot: usize) -> Vec<usize> {
+    let tasks = super::TASKS.lock();
+    (0..MAX_TASKS)
+        .filter(|&other| same_process(&tasks, slot, other))
+        .collect()
 }
 
 /// Whether `child` was forked by the process that `me` is a thread of. A

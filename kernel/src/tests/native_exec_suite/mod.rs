@@ -333,6 +333,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
         spawn_inherits_fds_args_and_reports_status,
     ),
     (
+        "native_exec_a_lowered_caller_stays_lowered",
+        a_lowered_caller_stays_lowered,
+    ),
+    (
         "native_exec_reap_is_specific_to_the_child",
         reap_is_specific_to_the_child,
     ),

@@ -11,7 +11,8 @@ pub const SIG_TERM: u64 = 15;
 pub const SIG_KILL: u64 = 9;
 
 /// Send `sig` (0, [`SIG_TERM`] or [`SIG_KILL`]) to the task in `slot`, the pid
-/// `spawn` returned. The caller must share the target's uid or hold `CAP_KILL`.
+/// `spawn` returned. The caller's real or effective uid must be the target's real or
+/// saved one, or the caller hold `CAP_KILL`.
 /// The error is the negative errno (`-ESRCH`, `-EPERM`, `-EINVAL`).
 pub fn kill(slot: u64, sig: u64) -> Result<(), i64> {
     // SAFETY: syscall 29 takes no pointer.

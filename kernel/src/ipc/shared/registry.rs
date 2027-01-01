@@ -23,10 +23,10 @@ pub(super) struct Buffer {
     pub(super) object_id: u64,
     /// Slot that created the buffer and whose quota it is charged against.
     pub(super) owner: usize,
-    /// Creator's uid *at creation time* (issue #103): the per-uid kernel-memory
-    /// charge is released against this uid even if the creator later
-    /// transitions identity.
-    pub(super) owner_uid: u32,
+    /// Who paid at creation time (issue #103, `credentials::payer_of`): the
+    /// kernel-memory charge is released against this uid whoever pays for the
+    /// creator by then.
+    pub(super) payer: u32,
     /// Page-rounded length in bytes.
     pub(super) size: u64,
     /// Mapped only into its creator: `map` refuses every other task. Set by a
@@ -228,10 +228,10 @@ pub(super) fn destroy_buffer(
             used.buffers = used.buffers.saturating_sub(1);
             // A quarantined run keeps its charge until the claim is released.
             if !quarantined {
-                quota::release(owner.uid, Resource::DmaMemory, buffer.size);
+                quota::release(owner.payer, Resource::DmaMemory, buffer.size);
             }
         }
-        None => release_quota(registry, buffer.owner, buffer.owner_uid, buffer.size),
+        None => release_quota(registry, buffer.owner, buffer.payer, buffer.size),
     }
 }
 
