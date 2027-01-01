@@ -11,8 +11,9 @@ service "os.lazy.shm" implements os.lazy.shm.v1;
 /// The mode of an object says who may read and write it, and only its owner
 /// removes it.
 ///
-/// A name is 1 to 255 bytes with no `/` and no NUL, and is not `.` or `..`:
-/// what `shm_open` is given, without the leading slash. Objects live in memory
+/// A name is 1 to 255 bytes with no `/` and no NUL, is not `.` or `..`, and
+/// does not start with `.unlinked-`, which is the kernel's: what `shm_open` is
+/// given, without the leading slash. Objects live in memory
 /// until they are removed or the system stops, and their bytes count towards
 /// their owner's share.
 ///
@@ -21,7 +22,7 @@ service "os.lazy.shm" implements os.lazy.shm.v1;
 /// guess.
 ///
 /// Refusals are the standard error field with a Linux errno: `EINVAL` for a bad
-/// name or length, `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOSPC` when the
+/// name, mode or length, `ENAMETOOLONG`, `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOSPC` when the
 /// owner or the system holds too much.
 interface os.lazy.shm.v1 {
     default deadline=10s;
@@ -39,12 +40,15 @@ interface os.lazy.shm.v1 {
     }
 
     /// Make the empty object `name`, owned by the caller. `mode` is its
-    /// permission bits (`0o777` at most), less the caller's umask. `EEXIST`
-    /// when there is one.
+    /// permission bits (`0o777` at most), less the umask, which
+    /// Linux programs set and which is one for the whole system (`0o022` from
+    /// boot on); `SetMode` takes the bits as they are. `EEXIST` when there is
+    /// one.
     method Create(name: String = 1, mode: U32 = 2) -> ();
 
-    /// The names after `after` in byte order, at most 1024 of them; an empty
-    /// `after` starts from the first. An empty answer is the end.
+    /// The first names after `after` in byte order; an empty `after` starts from
+    /// the first of all. One answer holds 16 KiB of names, so ask again with the
+    /// last one it has until an answer is empty.
     method List(after: String = 1) -> (names: Array<String> = 1) retry=safe;
 
     /// What the object is.
@@ -53,10 +57,10 @@ interface os.lazy.shm.v1 {
     /// Set the size. New bytes read as zero.
     method Resize(name: String = 1, size: U64 = 2) -> ();
 
-    /// Up to `length` bytes (at most 524288) from `offset`; fewer at the end.
+    /// Up to `length` bytes (at most 16384) from `offset`; fewer at the end.
     method Read(name: String = 1, offset: U64 = 2, length: U32 = 3) -> (data: Bytes = 1) retry=safe;
 
-    /// Put `data` (at most 524288 bytes) at `offset`, growing the object when it
+    /// Put `data` (at most 16384 bytes) at `offset`, growing the object when it
     /// ends past the size. The answer is how many bytes fitted.
     method Write(name: String = 1, offset: U64 = 2, data: Bytes = 3) -> (written: U32 = 1);
 

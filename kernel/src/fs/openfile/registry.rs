@@ -12,12 +12,15 @@
 
 use alloc::string::String;
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use super::image::{self, Role};
 use super::pagecache::PageCache;
 use super::{canonical, mapping, Inode, Names, OPEN};
 use crate::fs::vfs::{FileKind, FsError, Id, Node};
+
+/// The next [`OpenFile::serial`](super::OpenFile::serial).
+static NEXT_SERIAL: AtomicU64 = AtomicU64::new(1);
 
 /// Run between an open's checks and its registration, with the names it
 /// opened under still held, where an unlink must wait (the suite; given the
@@ -74,6 +77,7 @@ pub(super) fn share_inode(
     }
     open.try_reserve(1).map_err(|_| FsError::NoSpace)?;
     let inode = Arc::new(Inode {
+        serial: NEXT_SERIAL.fetch_add(1, Ordering::Relaxed),
         names: Names::locked(path, shown),
         orphan: AtomicBool::new(false),
         node,

@@ -126,8 +126,10 @@ pub const METHOD_REMOVE_DEADLINE: libmessenger::client::Deadline = libmessenger:
 pub const METHOD_REMOVE_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 
 /// Make the empty object `name`, owned by the caller. `mode` is its
-/// permission bits (`0o777` at most), less the caller's umask. `EEXIST`
-/// when there is one.
+/// permission bits (`0o777` at most), less the umask, which
+/// Linux programs set and which is one for the whole system (`0o022` from
+/// boot on); `SetMode` takes the bits as they are. `EEXIST` when there is
+/// one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreateArgs {
     pub name: alloc::string::String,
@@ -158,8 +160,9 @@ pub fn decode_create_args(body: &[u8]) -> Result<CreateArgs, Error> {
     Ok(out)
 }
 
-/// The names after `after` in byte order, at most 1024 of them; an empty
-/// `after` starts from the first. An empty answer is the end.
+/// The first names after `after` in byte order; an empty `after` starts from
+/// the first of all. One answer holds 16 KiB of names, so ask again with the
+/// last one it has until an answer is empty.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListArgs {
     pub after: alloc::string::String,
@@ -287,7 +290,7 @@ pub fn decode_resize_args(body: &[u8]) -> Result<ResizeArgs, Error> {
     Ok(out)
 }
 
-/// Up to `length` bytes (at most 524288) from `offset`; fewer at the end.
+/// Up to `length` bytes (at most 16384) from `offset`; fewer at the end.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReadArgs {
     pub name: alloc::string::String,
@@ -345,7 +348,7 @@ pub fn decode_read_reply(body: &[u8]) -> Result<ReadReply, Error> {
     Ok(out)
 }
 
-/// Put `data` (at most 524288 bytes) at `offset`, growing the object when it
+/// Put `data` (at most 16384 bytes) at `offset`, growing the object when it
 /// ends past the size. The answer is how many bytes fitted.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WriteArgs {
@@ -508,8 +511,10 @@ impl<T: libmessenger::client::Transport> Client<T> {
     }
 
     /// Make the empty object `name`, owned by the caller. `mode` is its
-    /// permission bits (`0o777` at most), less the caller's umask. `EEXIST`
-    /// when there is one.
+    /// permission bits (`0o777` at most), less the umask, which
+    /// Linux programs set and which is one for the whole system (`0o022` from
+    /// boot on); `SetMode` takes the bits as they are. `EEXIST` when there is
+    /// one.
     ///
     /// Waits for the reply at most 10000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
     pub fn create(&self, name: &str, mode: u32) -> Result<(), ClientError> {
@@ -527,8 +532,9 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(())
     }
 
-    /// The names after `after` in byte order, at most 1024 of them; an empty
-    /// `after` starts from the first. An empty answer is the end.
+    /// The first names after `after` in byte order; an empty `after` starts from
+    /// the first of all. One answer holds 16 KiB of names, so ask again with the
+    /// last one it has until an answer is empty.
     ///
     /// Waits for the reply at most 10000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
     pub fn list(&self, after: &str) -> Result<alloc::vec::Vec<alloc::string::String>, ClientError> {
@@ -584,7 +590,7 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(())
     }
 
-    /// Up to `length` bytes (at most 524288) from `offset`; fewer at the end.
+    /// Up to `length` bytes (at most 16384) from `offset`; fewer at the end.
     ///
     /// Waits for the reply at most 10000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
     pub fn read(&self, name: &str, offset: u64, length: u32) -> Result<alloc::vec::Vec<u8>, ClientError> {
@@ -603,7 +609,7 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(reply.data)
     }
 
-    /// Put `data` (at most 524288 bytes) at `offset`, growing the object when it
+    /// Put `data` (at most 16384 bytes) at `offset`, growing the object when it
     /// ends past the size. The answer is how many bytes fitted.
     ///
     /// Waits for the reply at most 10000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
@@ -669,12 +675,15 @@ impl<T: libmessenger::client::Transport> Client<T> {
 #[allow(clippy::too_many_arguments)]
 pub trait Server {
     /// Make the empty object `name`, owned by the caller. `mode` is its
-    /// permission bits (`0o777` at most), less the caller's umask. `EEXIST`
-    /// when there is one.
+    /// permission bits (`0o777` at most), less the umask, which
+    /// Linux programs set and which is one for the whole system (`0o022` from
+    /// boot on); `SetMode` takes the bits as they are. `EEXIST` when there is
+    /// one.
     fn create(&mut self, cx: &libmessenger::server::Caller, name: alloc::string::String, mode: u32) -> Result<(), libmessenger::server::Fault>;
 
-    /// The names after `after` in byte order, at most 1024 of them; an empty
-    /// `after` starts from the first. An empty answer is the end.
+    /// The first names after `after` in byte order; an empty `after` starts from
+    /// the first of all. One answer holds 16 KiB of names, so ask again with the
+    /// last one it has until an answer is empty.
     fn list(&mut self, cx: &libmessenger::server::Caller, after: alloc::string::String) -> Result<alloc::vec::Vec<alloc::string::String>, libmessenger::server::Fault>;
 
     /// What the object is.
@@ -683,10 +692,10 @@ pub trait Server {
     /// Set the size. New bytes read as zero.
     fn resize(&mut self, cx: &libmessenger::server::Caller, name: alloc::string::String, size: u64) -> Result<(), libmessenger::server::Fault>;
 
-    /// Up to `length` bytes (at most 524288) from `offset`; fewer at the end.
+    /// Up to `length` bytes (at most 16384) from `offset`; fewer at the end.
     fn read(&mut self, cx: &libmessenger::server::Caller, name: alloc::string::String, offset: u64, length: u32) -> Result<alloc::vec::Vec<u8>, libmessenger::server::Fault>;
 
-    /// Put `data` (at most 524288 bytes) at `offset`, growing the object when it
+    /// Put `data` (at most 16384 bytes) at `offset`, growing the object when it
     /// ends past the size. The answer is how many bytes fitted.
     fn write(&mut self, cx: &libmessenger::server::Caller, name: alloc::string::String, offset: u64, data: alloc::vec::Vec<u8>) -> Result<u32, libmessenger::server::Fault>;
 

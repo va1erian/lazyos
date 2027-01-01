@@ -13,8 +13,9 @@ and a call may do exactly what the same file call may do from that task.
 The mode of an object says who may read and write it, and only its owner
 removes it.
 
-A name is 1 to 255 bytes with no `/` and no NUL, and is not `.` or `..`:
-what `shm_open` is given, without the leading slash. Objects live in memory
+A name is 1 to 255 bytes with no `/` and no NUL, is not `.` or `..`, and
+does not start with `.unlinked-`, which is the kernel's: what `shm_open` is
+given, without the leading slash. Objects live in memory
 until they are removed or the system stops, and their bytes count towards
 their owner's share.
 
@@ -23,7 +24,7 @@ message need none of this: a `Buffer` is mapped by both and has no name to
 guess.
 
 Refusals are the standard error field with a Linux errno: `EINVAL` for a bad
-name or length, `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOSPC` when the
+name, mode or length, `ENAMETOOLONG`, `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOSPC` when the
 owner or the system holds too much.
 
 ## Methods

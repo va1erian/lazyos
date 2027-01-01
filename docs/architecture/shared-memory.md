@@ -31,9 +31,19 @@ else. Names, modes, owners, links, hard links and locks are the filesystem's.
 * **Waiting on it.** A futex in shared memory is one word for every process that
   maps it (`futex_queue.rs`), so `sem_open`, `sem_init` with `pshared` and
   process-shared mutexes, condition variables and barriers work across
-  processes. `sem_open` keeps its semaphores here, as `sem.<name>`.
-* **How much.** `/dev/shm` holds half of `limit.scratch_max`, apart from
-  `/tmp`, so neither can fill the other. One user has at most half of that.
+  processes. The word is the file and the offset in it, so a waiter is found
+  again after another process empties the object and fills it anew, and a file
+  that is gone never lends its waiters to a new one.
+* **An owner that dies.** A robust mutex (`set_robust_list`) in shared memory is
+  marked and its next waiter woken however the process ends: by itself, by a
+  signal, from another process, or by running another program
+  (`process/linux/robust.rs`).
+* **Semaphores are objects.** `sem_open` keeps its semaphores here: musl, which
+  LazyOS programs are built with, under the very name, so `sem_open("/x")` and
+  `shm_open("/x")` are one file; glibc as `sem.x`.
+* **How much.** `/dev/shm` holds a quarter of `limit.scratch_max`, on top of what is in
+  `/tmp`, so neither can fill the other, and full they take half the kernel's
+  heap at most (but for a machine with the smallest heap). One user has at most half of that.
   Over it, `ftruncate` and `write` answer `ENOSPC`. An object is not sparse:
   `ftruncate` takes the whole size from the budget, and pages that are mapped
   are held a second time while they are (`memfd_create` has neither cost).
@@ -48,14 +58,22 @@ file calls would refuse. It is for a native program that shares bytes with a
 Linux one. It hands out no mapping: native programs that want common memory
 send each other a `Buffer`, which needs no name.
 
+`Read` and `Write` move 16 KiB at most and a `List` answer holds as much of
+names, because that is what every client library has room for. An object that was
+removed while a program has it open is not listed and cannot be named here. In
+the directory it stays, as `.unlinked-<n>`, with the mode it had; that is how
+every filesystem of the system keeps such a file.
+
 A confined label sees nothing of `/dev/shm`, by path or through the interface,
 unless its file rules name it, and the fixed baseline does not.
 
-## Not there
-
-System V shared memory (`shmget`) does not exist.
+## A mount without a directory
 
 The volumes hold no `/dev` of their own. A path may still go through it, because
 a directory that only leads to a mount counts as one that anybody may search
 (`Vfs::leads_to_mount`). It cannot be listed or changed there; the Linux layer
 makes up what a listing of `/dev` shows.
+
+## Not there
+
+System V shared memory (`shmget`) does not exist.

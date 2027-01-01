@@ -110,13 +110,19 @@ pub(super) const DEVICES: &[&str] = &[
     "/dev/urandom",
 ];
 
+/// The terminal nodes with a fixed name.
+pub(super) const TERMINALS: &[&str] = &[
+    "/dev/tty",
+    "/dev/console",
+    "/dev/tty0",
+    "/dev/tty1",
+    "/dev/ptmx",
+];
+
 /// Whether `path` is a fabricated character device node.
 fn device_node(path: &str) -> bool {
     DEVICES.contains(&path)
-        || matches!(
-            path,
-            "/dev/tty" | "/dev/console" | "/dev/tty0" | "/dev/tty1" | "/dev/ptmx"
-        )
+        || TERMINALS.contains(&path)
         || path
             .strip_prefix("/dev/pts/")
             .and_then(|n| n.parse::<u32>().ok())

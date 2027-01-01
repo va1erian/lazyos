@@ -230,7 +230,7 @@ pub fn robust_list_owner_died() -> Result<(), String> {
         got_head == head && got_len == 24,
         "get_robust_list {got_head:#x}/{got_len}"
     );
-    process::linux::robust_exit_for_test(task::current());
+    process::linux::robust_exit_for_test();
     // SAFETY: `memory` is live; the kernel wrote it through a raw pointer.
     let (word1, word2) = unsafe {
         (

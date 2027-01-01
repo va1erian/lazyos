@@ -39,9 +39,9 @@ it does for the Linux call beside it, and both go through the same functions.
    asked), like the Linux call.
 3. The reply is left in the caller's transaction, already ended. `await_reply`,
    the completion queue, the cap on uncollected replies and their quota charge
-   are those of every call. The caller must have room for 8 KiB before the
-   service runs; a longer reply is charged when it is there, so only a method
-   that changes nothing may give one. `CallBegin` therefore returns after the work is
+   are those of every call. The caller must have room for 20 KiB before the
+   service runs, and no reply is longer: it is what every client library
+   receives. `CallBegin` therefore returns after the work is
    done: the call is not asynchronous, and a deadline does not cut it short.
 
 A one-way message and a message with objects are refused. A refusal by the

@@ -91,6 +91,8 @@ impl Owners {
 
 /// Bytes copied between interrupt windows when a shrink moves a file.
 const COPY_CHUNK: usize = 1 << 20;
+/// Bytes one step of [`grow_data`] fills.
+const ZERO_CHUNK: usize = 64 * 1024;
 
 /// The allocation a file of `new_len` bytes keeps when it held `held`: its
 /// length when it grows (an exact reservation) or falls under half of what
@@ -125,6 +127,31 @@ pub(super) fn shrink_data(data: &mut Vec<u8>, len: usize) {
         crate::latency::window::poll_point();
     }
     *data = kept;
+}
+
+/// Grow `data` to `len` bytes, the new ones zero, in an allocation of `held`.
+/// In pieces like [`shrink_data`], and smaller ones: these pages are touched
+/// for the first time, which costs more than a copy.
+fn grow_data(data: &mut Vec<u8>, len: usize, held: usize) -> Result<(), FsError> {
+    if held > data.capacity() && data.len() > ZERO_CHUNK {
+        let mut moved = Vec::new();
+        moved
+            .try_reserve_exact(held)
+            .map_err(|_| FsError::NoSpace)?;
+        for chunk in data.chunks(ZERO_CHUNK) {
+            moved.extend_from_slice(chunk);
+            crate::latency::window::poll_point();
+        }
+        *data = moved;
+    } else {
+        data.try_reserve_exact(held - data.len())
+            .map_err(|_| FsError::NoSpace)?;
+    }
+    while data.len() < len {
+        data.resize(len.min(data.len() + ZERO_CHUNK), 0);
+        crate::latency::window::poll_point();
+    }
+    Ok(())
 }
 
 impl RamFs {
@@ -224,11 +251,7 @@ impl RamFs {
         }
         let node = Self::node_mut(inner, ino);
         if new_len > old_len {
-            // Relative to the length: room for `new_held` bytes in all.
-            node.data
-                .try_reserve_exact(new_held.max(new_len) - old_len)
-                .map_err(|_| FsError::NoSpace)?;
-            node.data.resize(new_len, 0); // zero-fills a sparse gap
+            grow_data(&mut node.data, new_len, new_held.max(new_len))?;
         } else if new_held < old_held {
             shrink_data(&mut node.data, new_len);
         } else {

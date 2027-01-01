@@ -21,7 +21,7 @@ python tools/run_demo.py --limit heap_max=768M --limit stack_size=16M
 Keys: `heap_max` (kernel heap ceiling; the heap grows on demand), `fd_max`
 (descriptors per task, 8192), `stack_size` (Linux main stack, 8 MiB,
 demand-zero), `quota_user_memory`, `quota_kernel_memory`, `shared_buffer_max`,
-`scratch_max` (`/transient` and `/tmp`, one ramfs in the kernel heap; 1 GiB, at most half of
+`scratch_max` (`/transient` and `/tmp`, one ramfs in the kernel heap; 1 GiB, at most two fifths of
 `heap_max`; a LazyRAD `.lzp` staged there is several MiB), `task_max` (task
 slots in use, RAM in MiB between 256 and the table's 1024). The boot log prints
 the table (`limits: ...`). `task::MAX_TASKS` (1024, the table's capacity) stays a

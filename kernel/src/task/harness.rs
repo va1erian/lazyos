@@ -344,6 +344,14 @@ pub fn on_entry(tick: bool) {
     super::schedule::on_entry(&mut tasks, super::current(), tick);
 }
 
+/// Say that the task in `slot` runs in `space`, and nothing else: unlike
+/// `set_aspace` this lets go of no address space.
+pub fn lend_aspace(slot: usize, space: AddressSpace) {
+    if let Some(task) = TASKS.lock()[slot].as_mut() {
+        task.aspace = space;
+    }
+}
+
 /// The PML4 physical address of task `index`.
 pub fn aspace(index: usize) -> Option<AddressSpace> {
     TASKS.lock()[index].as_ref().map(|task| task.aspace)

@@ -3,6 +3,7 @@
 
 use super::service::{say, with_client};
 use super::*;
+use crate::ipc::kernel_services::shm::TRANSFER_MAX;
 
 const ROUNDS: u32 = 300;
 
@@ -51,14 +52,15 @@ pub fn service_soak() -> Result<(), String> {
     let data = Data::new(0)?;
     with_client(|client| {
         credentials::set(task::current(), USER);
-        let piece = alloc::vec![0x5A; 64 * 1024];
+        let piece = alloc::vec![0x5A; TRANSFER_MAX];
+        let step = TRANSFER_MAX as u64;
         for round in 0..ROUNDS {
             client.create("s", 0o600).map_err(say)?;
             for part in 0..4 {
-                let wrote = client.write("s", part * 65536, &piece).map_err(say)?;
+                let wrote = client.write("s", part * step, &piece).map_err(say)?;
                 check!(wrote as usize == piece.len(), "round {round}: {wrote}");
             }
-            let back = client.read("s", 65536, 65536).map_err(say)?;
+            let back = client.read("s", step, TRANSFER_MAX as u32).map_err(say)?;
             check!(back == piece, "round {round}: other bytes");
             client.resize("s", 1).map_err(say)?;
             check!(client.stat("s").map_err(say)?.size == 1, "size");

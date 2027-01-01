@@ -804,11 +804,11 @@ POSIX shared memory by name (`docs/architecture/shared-memory.md`). The
 | Function | IDL | About |
 |---|---|---|
 | `create(name, mode)` | `Create(name: String, mode: U32) -> ()` | Make the empty object `name`, owned by the caller. `mode` is its |
-| `list(after)` | `List(after: String) -> (names: Array<String>)` | The names after `after` in byte order, at most 1024 of them; an empty |
+| `list(after)` | `List(after: String) -> (names: Array<String>)` | The first names after `after` in byte order; an empty `after` starts from |
 | `stat(name)` | `Stat(name: String) -> (info: ObjectInfo)` | What the object is. |
 | `resize(name, size)` | `Resize(name: String, size: U64) -> ()` | Set the size. New bytes read as zero. |
-| `read(name, offset, length)` | `Read(name: String, offset: U64, length: U32) -> (data: Bytes)` | Up to `length` bytes (at most 524288) from `offset`; fewer at the end. |
-| `write(name, offset, data)` | `Write(name: String, offset: U64, data: Bytes) -> (written: U32)` | Put `data` (at most 524288 bytes) at `offset`, growing the object when it |
+| `read(name, offset, length)` | `Read(name: String, offset: U64, length: U32) -> (data: Bytes)` | Up to `length` bytes (at most 16384) from `offset`; fewer at the end. |
+| `write(name, offset, data)` | `Write(name: String, offset: U64, data: Bytes) -> (written: U32)` | Put `data` (at most 16384 bytes) at `offset`, growing the object when it |
 | `set_mode(name, mode)` | `SetMode(name: String, mode: U32) -> ()` | Change the permission bits; the owner's to do. |
 | `remove(name)` | `Remove(name: String) -> ()` | Take the name away. Programs that have the object open or mapped keep |
 | `new_object_info()` | struct `ObjectInfo` | a `ObjectInfo` at its zero value |

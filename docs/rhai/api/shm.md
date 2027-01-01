@@ -13,8 +13,9 @@ and a call may do exactly what the same file call may do from that task.
 The mode of an object says who may read and write it, and only its owner
 removes it.
 
-A name is 1 to 255 bytes with no `/` and no NUL, and is not `.` or `..`:
-what `shm_open` is given, without the leading slash. Objects live in memory
+A name is 1 to 255 bytes with no `/` and no NUL, is not `.` or `..`, and
+does not start with `.unlinked-`, which is the kernel's: what `shm_open` is
+given, without the leading slash. Objects live in memory
 until they are removed or the system stops, and their bytes count towards
 their owner's share.
 
@@ -23,7 +24,7 @@ message need none of this: a `Buffer` is mapped by both and has no name to
 guess.
 
 Refusals are the standard error field with a Linux errno: `EINVAL` for a bad
-name or length, `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOSPC` when the
+name, mode or length, `ENAMETOOLONG`, `ENOENT`, `EEXIST`, `EACCES`, `EPERM`, `ENOSPC` when the
 owner or the system holds too much.
 
 ## Functions
@@ -33,8 +34,10 @@ owner or the system holds too much.
 `Create(name: String, mode: U32) -> ()`
 
 Make the empty object `name`, owned by the caller. `mode` is its
-permission bits (`0o777` at most), less the caller's umask. `EEXIST`
-when there is one.
+permission bits (`0o777` at most), less the umask, which
+Linux programs set and which is one for the whole system (`0o022` from
+boot on); `SetMode` takes the bits as they are. `EEXIST` when there is
+one.
 
 Arguments:
 
@@ -53,8 +56,9 @@ let result = sys::shm::create(name, mode);
 
 `List(after: String) -> (names: Array<String>)`
 
-The names after `after` in byte order, at most 1024 of them; an empty
-`after` starts from the first. An empty answer is the end.
+The first names after `after` in byte order; an empty `after` starts from
+the first of all. One answer holds 16 KiB of names, so ask again with the
+last one it has until an answer is empty.
 
 Arguments:
 
@@ -109,7 +113,7 @@ let result = sys::shm::resize(name, size);
 
 `Read(name: String, offset: U64, length: U32) -> (data: Bytes)`
 
-Up to `length` bytes (at most 524288) from `offset`; fewer at the end.
+Up to `length` bytes (at most 16384) from `offset`; fewer at the end.
 
 Arguments:
 
@@ -129,7 +133,7 @@ let result = sys::shm::read(name, offset, length);
 
 `Write(name: String, offset: U64, data: Bytes) -> (written: U32)`
 
-Put `data` (at most 524288 bytes) at `offset`, growing the object when it
+Put `data` (at most 16384 bytes) at `offset`, growing the object when it
 ends past the size. The answer is how many bytes fitted.
 
 Arguments:

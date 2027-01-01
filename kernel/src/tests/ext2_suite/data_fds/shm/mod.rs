@@ -7,6 +7,7 @@ use super::*;
 use crate::mem::PAGE_SIZE;
 
 mod futex;
+mod lifetime;
 mod service;
 mod soak;
 
@@ -28,6 +29,11 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("linux_shm_futex_wakes_across", futex::wakes_across),
     ("linux_shm_futex_requeue", futex::requeue_across),
     ("linux_shm_futex_bad_address", futex::bad_address),
+    ("linux_shm_futex_really_waits", lifetime::really_waits),
+    ("linux_shm_futex_wake_op", lifetime::wake_op),
+    ("linux_shm_futex_replaced_page", lifetime::replaced_page),
+    ("linux_shm_futex_stale_waiter", lifetime::stale_waiter),
+    ("linux_shm_robust_death", lifetime::robust_death),
     ("linux_shm_futex_soak", futex::soak),
     ("linux_shm_soak", soak::objects_come_and_go),
     ("linux_shm_service_soak", soak::service_soak),
@@ -252,6 +258,16 @@ fn apart_from_tmp() -> Result<(), String> {
     );
     check!(fstat_size(fd)? == PAGE_SIZE, "a refusal changed the size");
     check!(ftruncate(fd, cap / 4) == 0, "a quarter of it");
+    // Grown in pieces around what is there.
+    check!(pwrite(fd, b"kept", 0) == 4, "pwrite");
+    check!(ftruncate(fd, cap / 3) == 0, "a third of it");
+    let ends = [(0, *b"kept"), (cap / 4 - 2, [0; 4]), (cap / 3 - 4, [0; 4])];
+    for (offset, want) in ends {
+        check!(
+            pread(fd, 4, offset).as_deref() == Ok(&want[..]),
+            "at {offset}"
+        );
+    }
     put("/tmp/beside", b"fits")?;
     check!(path_call(SYS_UNLINK, "/tmp/beside", 0) == 0, "unlink");
     close(fd);

@@ -259,13 +259,13 @@ pub fn derived_defaults_scale() -> Result<(), String> {
     for ram in rams {
         let limits = Limits::for_machine(ram, 0);
         check!(
-            limits.scratch_max <= limits.heap_max / 2 || limits.scratch_max == 32 * MIB,
-            "scratch_max {} over half of heap_max {} at {ram}",
+            limits.scratch_max <= limits.heap_max / 5 * 2 || limits.scratch_max == 32 * MIB,
+            "scratch_max {} over two fifths of heap_max {} at {ram}",
             limits.scratch_max,
             limits.heap_max
         );
         check!(
-            ram < 4 * GIB || limits.scratch_max == GIB,
+            ram < 8 * GIB || limits.scratch_max == GIB,
             "scratch_max {} below 1 GiB at {ram}",
             limits.scratch_max
         );

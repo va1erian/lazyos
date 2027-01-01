@@ -136,6 +136,8 @@ impl Names {
 
 /// One file that has at least one open description; shared by all of them.
 struct Inode {
+    /// A number no other file ever has ([`OpenFile::serial`]).
+    serial: u64,
     /// The file's names, behind one lock.
     names: NamesLock,
     /// The name was unlinked while open: `path` is the hidden entry, to be

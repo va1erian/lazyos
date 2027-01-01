@@ -10,7 +10,7 @@ use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, filerw, filesys, futex, io, iov, links, locks,
     mem, memfd, misc, mmapvfs, mremap, msgio, path, pathops, pipes, procattr, procctl, resources,
-    schedattr, select, sendfile, sig, socket, stat, statx, time, timers, wait,
+    robust, schedattr, select, sendfile, sig, socket, stat, statx, time, timers, wait,
 };
 use crate::task;
 
@@ -223,8 +223,8 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
         439 => pathops::sys_faccessat2(a1, a2, a3, a4),
         270 => select::sys_pselect6(a1, [a2, a3, a4], a5, a6),
         271 => select::sys_ppoll(a1, a2, a3, a4, a5),
-        273 => procattr::sys_set_robust_list(a1, a2),
-        274 => procattr::sys_get_robust_list(a1, a2, a3),
+        273 => robust::sys_set_robust_list(a1, a2),
+        274 => robust::sys_get_robust_list(a1, a2, a3),
         281 => epoll::sys_epoll_pwait(a1, a2, a3, a4, (a5, a6)),
         284 => epoll::sys_eventfd2(a1, 0), // eventfd(initval)
         292 => fd::sys_dup3(a1, a2, a3),

@@ -89,7 +89,7 @@ impl RamFs {
         RamFs::build(bytes, DEFAULT_MAX_NODES, 0o1777)
     }
 
-    /// The filesystem behind `/dev/shm`: half of `limit.scratch_max`, apart from
+    /// The filesystem behind `/dev/shm`: a quarter of `limit.scratch_max`, apart from
     /// `/tmp` so that neither can fill the other, and the same sticky root.
     pub fn shared_memory() -> RamFs {
         let bytes = usize::try_from(crate::limits::shared_memory_max()).unwrap_or(usize::MAX);

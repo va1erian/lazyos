@@ -78,10 +78,10 @@ impl Limits {
                 .min(down(ram / 4).max(base.shared_buffer_max)),
             // A package staged in `/transient` is the largest thing the
             // scratch area holds (the LazyRAD player alone is 7 MiB), and
-            // the files live in the kernel heap: 1 GiB, but never more than
-            // half the heap ceiling, so a full `/tmp` leaves the kernel
-            // room for its own objects.
-            scratch_max: GIB.min(down(heap_max / 2)).max(base.scratch_max),
+            // the files live in the kernel heap: 1 GiB, but with a full
+            // `/dev/shm` (a quarter as much again) never more than half the
+            // heap ceiling, so the kernel has room for its own objects.
+            scratch_max: GIB.min(down(heap_max / 5 * 2)).max(base.scratch_max),
             // One slot per MiB of RAM: a task costs a 48 KiB kernel stack
             // and its page tables, so 256 on the smallest machine, the
             // ceiling of task slots (`task::idle::TASK_SLOTS`) from 1 GiB.

@@ -151,6 +151,14 @@ impl Pty {
         Some(pty)
     }
 
+    /// The numbers of the terminals [`Pty::find_slave`] finds, in order.
+    pub fn slaves() -> Vec<u32> {
+        let mut numbers: Vec<u32> = PTYS.lock().iter().map(|(index, _)| *index).collect();
+        numbers.retain(|&index| Pty::find_slave(index).is_some());
+        numbers.sort_unstable();
+        numbers
+    }
+
     /// The pty behind `/dev/pts/<index>`, if it exists and is unlocked.
     pub fn find_slave(index: u32) -> Option<Arc<Pty>> {
         let table = PTYS.lock();

@@ -5,31 +5,31 @@ use super::super::filemap::{sys6, MAP_PRIVATE};
 use super::*;
 use crate::process::linux::futex::test_hooks as hooks;
 
-const FUTEX: u64 = 202;
-const WAKE: u64 = 1;
+pub(super) const FUTEX: u64 = 202;
+pub(super) const WAKE: u64 = 1;
 const CMP_REQUEUE: u64 = 4;
-const PRIVATE: u64 = 128;
+pub(super) const PRIVATE: u64 = 128;
 const SYS_MEMFD_CREATE: u64 = 319;
 const MAP_ANONYMOUS: u64 = 0x20;
 const ALL: u64 = i32::MAX as u64;
 /// Where the second process maps the object.
-const ELSEWHERE: u64 = BASE + 0x40_0000;
+pub(super) const ELSEWHERE: u64 = BASE + 0x40_0000;
 
-fn wake(uaddr: u64, flags: u64) -> u64 {
+pub(super) fn wake(uaddr: u64, flags: u64) -> u64 {
     sys6(FUTEX, [uaddr, WAKE | flags, ALL, 0, 0, 0])
 }
 
-fn memfd(name: &str) -> u64 {
+pub(super) fn memfd(name: &str) -> u64 {
     path_call(SYS_MEMFD_CREATE, name, 0)
 }
 
 /// A task that only ever waits.
-fn sleeper() -> Result<usize, String> {
+pub(super) fn sleeper() -> Result<usize, String> {
     task::spawn_thread("futex", process::USER_STACK_TOP, 0, 0)
         .map_err(|error| format!("spawn: {error}"))
 }
 
-fn map(space: &Space, at: u64, flags: u64, fd: u64) -> Result<(), String> {
+pub(super) fn map(space: &Space, at: u64, flags: u64, fd: u64) -> Result<(), String> {
     space.enter();
     let got = mmap(at, PAGE_SIZE, RW, flags | MAP_FIXED, fd, 0);
     check!(got == at, "mmap returned {got:#x}");

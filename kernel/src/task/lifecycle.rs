@@ -222,6 +222,7 @@ pub fn reclaim_pending() {
 /// pipe write end open and its reader would never see end-of-file.
 pub fn close_exited_fds() {
     for slot in PENDING_CLOSE.take().iter() {
+        release_robust(slot);
         let (fds, orphaned) = {
             let mut tasks = TASKS.lock();
             let fds = match tasks[slot].as_mut() {
@@ -237,6 +238,19 @@ pub fn close_exited_fds() {
         drop(orphaned);
         drop(fds);
     }
+}
+
+/// Give up the mutexes the finished task in `slot` held, if it has not done so
+/// itself. Its address space is there until the slot is reaped, which comes
+/// after this ([`close_exited_fds`] runs before every reap).
+fn release_robust(slot: usize) {
+    let held = match TASKS.lock()[slot].as_mut() {
+        Some(task) if task.state == TaskState::Done && task.linux.robust_head != 0 => {
+            (task.aspace, core::mem::take(&mut task.linux.robust_head))
+        }
+        _ => return,
+    };
+    crate::process::linux::robust::release_dead(held.0, slot, held.1);
 }
 
 /// The interests of the epoll instances in an exited task's table `dead` that

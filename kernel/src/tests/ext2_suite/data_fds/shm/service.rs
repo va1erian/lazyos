@@ -2,7 +2,7 @@
 //! caller.
 
 use super::*;
-use crate::ipc::kernel_services::shm::{LIST_MAX, TRANSFER_MAX};
+use crate::ipc::kernel_services::shm::TRANSFER_MAX;
 use crate::tests::vfs_client::{code, published, Direct};
 use messenger_generated::os_lazy_shm_v1 as wire;
 
@@ -64,6 +64,9 @@ pub fn mapped() -> Result<(), String> {
         client.write("both", 8, b"parcel").map_err(say)?;
         check!(space.load(BASE + 8, 6)? == b"parcel", "the mapping");
         client.remove("both").map_err(say)?;
+        // It is still there for who has it, and for nobody else.
+        check!(names(fhs::mount::SHM)?.len() == 3, "not parked");
+        check!(client.list("").map_err(say)?.is_empty(), "a removed object");
         check!(
             space.load(BASE + 8, 6)? == b"parcel",
             "removed while mapped"
@@ -93,6 +96,7 @@ pub fn refusals() -> Result<(), String> {
             ("a slash", code(client.stat("/there")), EINVAL),
             ("a NUL", code(client.stat("there\0")), EINVAL),
             ("too long", code(client.create(&long, 0o600)), ENAMETOOLONG),
+            ("the kernel's", code(client.stat(".unlinked-1")), EINVAL),
             ("taken", code(client.create("there", 0o600)), EEXIST),
             ("a set-id mode", code(client.create("x", 0o4700)), EINVAL),
             (
@@ -160,23 +164,34 @@ pub fn acts_as_its_caller() -> Result<(), String> {
     data.check_clean()
 }
 
-/// More names than one answer holds.
+/// More names than one answer holds; none is so long that no answer does.
 pub fn lists_in_pages() -> Result<(), String> {
-    const OBJECTS: usize = LIST_MAX + 50;
+    const OBJECTS: usize = 1200;
     let data = Data::new(0)?;
     with_client(|client| {
+        let long = "z".repeat(255);
         for index in 0..OBJECTS {
             client.create(&format!("o{index:05}"), 0o600).map_err(say)?;
         }
-        let first = client.list("").map_err(say)?;
-        check!(first.len() == LIST_MAX, "{} names", first.len());
-        let last = first.last().ok_or("no names")?;
-        let rest = client.list(last).map_err(say)?;
-        check!(rest.len() == OBJECTS - LIST_MAX, "{} more", rest.len());
-        for (index, name) in first.iter().chain(&rest).enumerate() {
+        client.create(&long, 0o600).map_err(say)?;
+        let mut seen: Vec<String> = Vec::new();
+        let mut pages = 0;
+        loop {
+            let after = seen.last().cloned().unwrap_or_default();
+            let page = client.list(&after).map_err(say)?;
+            if page.is_empty() {
+                break;
+            }
+            pages += 1;
+            seen.extend(page);
+        }
+        check!(seen.len() == OBJECTS + 1 && pages > 1, "{}", seen.len());
+        check!(seen.pop() == Some(long.clone()), "the long name");
+        for (index, name) in seen.iter().enumerate() {
             check!(*name == format!("o{index:05}"), "{name} at {index}");
             client.remove(name).map_err(say)?;
         }
+        client.remove(&long).map_err(say)?;
         check!(client.list("").map_err(say)?.is_empty(), "the end");
         Ok(())
     })?;

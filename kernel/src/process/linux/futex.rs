@@ -99,14 +99,23 @@ fn read_word(uaddr: u64) -> Result<u32, u64> {
     user_ptr::try_read::<u32>(uaddr).map_err(|_| err(EFAULT))
 }
 
-/// The key of the word at `uaddr`, which a process-shared call reads first: the
-/// page must be there to say whose it is, and a bad address is `EFAULT`.
-fn key_of(uaddr: u64, private: bool) -> Result<Key, u64> {
+/// The key of the word at `uaddr`. Nothing may sleep between this and its use,
+/// so every word a call reads is read first.
+fn key_of(uaddr: u64, private: bool) -> Key {
     if private {
-        return Ok(Key::current(uaddr));
+        Key::current(uaddr)
+    } else {
+        Key::shared(crate::mem::active_space(), uaddr)
     }
-    read_word(uaddr)?;
-    Ok(Key::shared(uaddr))
+}
+
+/// A process-shared call refuses a word that is not there (`EFAULT`), as on
+/// Linux, where it must ask the page whose it is.
+fn probe(uaddr: u64, private: bool) -> Result<(), u64> {
+    if private {
+        return Ok(());
+    }
+    read_word(uaddr).map(|_| ())
 }
 
 /// A `struct timespec` at `ptr` as `(sec, nsec)`, validated like Linux
@@ -152,11 +161,7 @@ fn futex_wait(uaddr: u64, private: bool, expected: u32, bitset: u32, deadline: O
         Ok(value) => value,
         Err(code) => return code,
     };
-    let key = if private {
-        Key::current(uaddr)
-    } else {
-        Key::shared(uaddr)
-    };
+    let key = key_of(uaddr, private);
     if current != expected {
         return err(EAGAIN);
     }
@@ -179,8 +184,8 @@ fn count_arg(value: u64) -> Result<usize, u64> {
 }
 
 fn wake_count(uaddr: u64, private: bool, bitset: u32, count: u64) -> u64 {
-    match (count_arg(count), key_of(uaddr, private)) {
-        (Ok(count), Ok(key)) => queue::wake(key, bitset, count) as u64,
+    match (count_arg(count), probe(uaddr, private)) {
+        (Ok(count), Ok(())) => queue::wake(key_of(uaddr, private), bitset, count) as u64,
         (Err(code), _) | (_, Err(code)) => code,
     }
 }
@@ -197,16 +202,11 @@ fn requeue(args: &Args, private: bool, compare: Option<u32>) -> u64 {
     if !args.uaddr2.is_multiple_of(4) {
         return err(EINVAL);
     }
-    // The target first: reading either word may sleep, and the comparison must
-    // be the last that does.
-    let to = match key_of(args.uaddr2, private) {
-        Ok(key) => key,
-        Err(code) => return code,
-    };
-    let from = match key_of(args.uaddr, private) {
-        Ok(key) => key,
-        Err(code) => return code,
-    };
+    // The comparison is the last thing that may sleep, and the keys follow it.
+    let probed = probe(args.uaddr2, private).and_then(|()| probe(args.uaddr, private));
+    if let Err(code) = probed {
+        return code;
+    }
     if let Some(expected) = compare {
         match read_word(args.uaddr) {
             Ok(value) if value == expected => {}
@@ -214,6 +214,7 @@ fn requeue(args: &Args, private: bool, compare: Option<u32>) -> u64 {
             Err(code) => return code,
         }
     }
+    let (from, to) = (key_of(args.uaddr, private), key_of(args.uaddr2, private));
     let (woken, requeued) = queue::requeue(from, to, wake, moved);
     if compare.is_some() {
         (woken + requeued) as u64
@@ -237,11 +238,9 @@ fn wake_op(args: &Args, private: bool) -> u64 {
     let Some(encoded) = WakeOp::decode(args.val3 as u32) else {
         return err(ENOSYS);
     };
-    let keys = (key_of(args.uaddr, private), key_of(args.uaddr2, private));
-    let (first, second) = match keys {
-        (Ok(first), Ok(second)) => (first, second),
-        (Err(code), _) | (_, Err(code)) => return code,
-    };
+    if let Err(code) = probe(args.uaddr, private) {
+        return code;
+    }
     let old = match read_word(args.uaddr2) {
         Ok(old) => old,
         Err(code) => return code,
@@ -249,6 +248,7 @@ fn wake_op(args: &Args, private: bool) -> u64 {
     if user_ptr::try_write::<u32>(args.uaddr2, encoded.apply(old)).is_err() {
         return err(EFAULT);
     }
+    let (first, second) = (key_of(args.uaddr, private), key_of(args.uaddr2, private));
     let mut woken = queue::wake(first, u32::MAX, wake1);
     if encoded.compare(old) {
         woken += queue::wake(second, u32::MAX, wake2);
@@ -314,12 +314,18 @@ impl WakeOp {
     }
 }
 
-/// Wake up to `count` waiters on the futex at `uaddr` in the caller's address
-/// space. [`super::procctl`]'s thread-exit path uses it to wake a joiner after
+/// Wake up to `count` waiters on the futex at `uaddr` of the caller, whoever
+/// they are. [`super::procctl`]'s thread-exit path uses it to wake a joiner after
 /// clearing `clear_child_tid`, and the robust list's for a mutex that other
 /// processes may wait on.
 pub(super) fn futex_wake(uaddr: u64, count: u64) -> u64 {
     wake_count(uaddr, false, u32::MAX, count)
+}
+
+/// Wake one waiter on the process-shared word at `uaddr` of `space`, which
+/// need not be loaded: its process is dead. Never sleeps.
+pub(super) fn wake_one_in(space: crate::mem::AddressSpace, uaddr: u64) {
+    queue::wake(Key::shared(space, uaddr), u32::MAX, 1);
 }
 
 /// Test hooks over the waiter table (`linux_compat_suite`).
@@ -350,7 +356,7 @@ pub mod test_hooks {
     /// Park `slot` on `uaddr` as a process-shared wait of the current address
     /// space does.
     pub fn park_shared(slot: usize, uaddr: u64) {
-        queue::park_for_test(slot, Key::shared(uaddr), u32::MAX);
+        queue::park_for_test(slot, key_of(uaddr, false), u32::MAX);
     }
 
     pub fn forget(slot: usize) {

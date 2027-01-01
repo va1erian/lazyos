@@ -20,18 +20,23 @@ use messenger_generated::os_lazy_shm_v1 as wire;
 use super::vfs::{caller, fault};
 use super::{encode, Request};
 use crate::fs;
+use crate::fs::hidden::is_reserved;
 use crate::fs::openfile::OpenFile;
 use crate::fs::vfs::{self, AttrRequest, FileKind, FsError};
+use crate::latency::window::poll_point;
 
 /// The registry name.
 pub const NAME: &str = wire::SERVICE_NAME;
 /// The interface id.
 pub const INTERFACE: u64 = wire::INTERFACE_ID;
 
-/// Most bytes one `Read` or `Write` moves: half a parcel.
-pub const TRANSFER_MAX: usize = 512 * 1024;
-/// Most names one `List` answers.
-pub const LIST_MAX: usize = 1024;
+/// Most bytes one `Read` or `Write` moves: what fits the reply buffer of every
+/// client library.
+pub const TRANSFER_MAX: usize = 16 * 1024;
+/// Most bytes the names of one `List` answer take, each counted with
+/// [`NAME_COST`] for what goes around it.
+const LIST_BYTES: usize = TRANSFER_MAX;
+const NAME_COST: usize = 16;
 /// Longest object name, as for any file.
 const NAME_MAX: usize = 255;
 
@@ -56,13 +61,23 @@ impl wire::Server for Objects {
 
     fn list(&mut self, _cx: &Caller, after: String) -> Result<Vec<String>, Fault> {
         let entries = fs::abi_readdir(caller()?, fhs::mount::SHM).map_err(fault)?;
+        poll_point();
         let mut names: Vec<String> = entries
             .into_iter()
             .filter(|entry| entry.kind == FileKind::File && entry.name > after)
             .map(|entry| entry.name)
+            .filter(|name| !is_reserved(name))
             .collect();
         names.sort_unstable();
-        names.truncate(LIST_MAX);
+        poll_point();
+        let mut room = LIST_BYTES;
+        let fits = names.iter().take_while(|name| {
+            let cost = name.len() + NAME_COST;
+            let fits = cost <= room;
+            room = room.saturating_sub(cost);
+            fits
+        });
+        names.truncate(fits.count());
         Ok(names)
     }
 
@@ -133,9 +148,11 @@ impl wire::Server for Objects {
 }
 
 /// The file behind `name`. One component, so nothing outside `/dev/shm` can
-/// be meant.
+/// be meant, and not an object somebody removed, which stays under a reserved
+/// name while a program has it open.
 fn path_of(name: &str) -> Result<String, Fault> {
-    let plain = !matches!(name, "" | "." | "..") && !name.contains(['/', '\0']);
+    let plain =
+        !matches!(name, "" | "." | "..") && !name.contains(['/', '\0']) && !is_reserved(name);
     if !plain {
         return Err(Fault::refuse(Errno::INVAL, "not an object name"));
     }

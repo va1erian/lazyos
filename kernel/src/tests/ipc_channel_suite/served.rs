@@ -130,28 +130,27 @@ pub fn served_quota_comes_first() -> Result<(), String> {
     })
 }
 
-/// A reply past the room taken beforehand is charged in full until it is
-/// collected, and a caller without room for it gets none and owes nothing.
+/// 16 KiB of payload come back, charged in full until collected; a longer
+/// reply is no reply, and its caller owes nothing.
 pub fn served_large_reply() -> Result<(), String> {
     with_served(|handle| {
         as_user();
-        let text = "x".repeat(64 * 1024);
+        let text = "x".repeat(16 * 1024);
         let request = parcel(1, 0, &text)?;
+        let too_long = parcel(1, 0, &"x".repeat(20 * 1024))?;
         for _ in 0..200 {
             let txn = channels::begin_call(handle, 1, &request, None).map_err(reason)?;
             let held = quota::usage(USER, Resource::QueueBytes);
             let reply = channels::await_reply(txn).map_err(reason)?;
             check!(held == reply.len() as u64, "{held} charged");
             check!(payload(&reply)? == text, "another reply");
+            let refused = channels::begin_call(handle, 1, &too_long, None);
+            check!(
+                refused == Err(ChannelError::QuotaExceeded),
+                "too long: {refused:?}"
+            );
             check!(quota::usage(USER, Resource::QueueBytes) == 0, "a charge");
         }
-        quota::set_limit(USER, Resource::QueueBytes, 32 * 1024);
-        let refused = channels::begin_call(handle, 1, &request, None);
-        check!(
-            refused == Err(ChannelError::QuotaExceeded),
-            "without room: {refused:?}"
-        );
-        check!(quota::usage(USER, Resource::QueueBytes) == 0, "a charge");
         check!(live_transactions() == 0, "a transaction was left");
         Ok(())
     })
