@@ -91,6 +91,9 @@ fn table() -> Result<Vfs, String> {
     let mut vfs = Vfs::new();
     vfs.mount("/", Arc::new(RamFs::new()), MountFlags::default())
         .map_err(fs_error)?;
+    let shm = Arc::new(RamFs::shared_memory());
+    vfs.mount(fhs::mount::SHM, shm, MountFlags::default())
+        .map_err(fs_error)?;
     vfs.set_umask(0);
     let root = Id::ROOT;
     // The program files are text, so that an `execve` that gets past the gate

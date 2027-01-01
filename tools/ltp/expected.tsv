@@ -205,13 +205,13 @@ posix/mlockall/mlockall_3-7	BROK	An error occurs when calling mlockall(): Functi
 posix/mlockall/mlockall_8-1	BROK	Unexpected error: Function not implemented
 posix/mlockall/speculative/mlockall_speculative_15-1	CONF	Failed at setrlimit() return -1
 posix/mmap/mmap_1-1	PASS
-posix/mmap/mmap_1-2	BROK	Error at shm_open(): No such file or directory
+posix/mmap/mmap_1-2	PASS
 posix/mmap/mmap_10-1	PASS
 posix/mmap/mmap_11-1	PASS
 posix/mmap/mmap_11-2	SIGNAL	signal 11
-posix/mmap/mmap_11-3	BROK	Error at shm_open(): No such file or directory
+posix/mmap/mmap_11-3	SIGNAL	signal 11
 posix/mmap/mmap_11-4	PASS
-posix/mmap/mmap_11-5	BROK	Error at shm_open(): No such file or directory
+posix/mmap/mmap_11-5	PASS
 posix/mmap/mmap_11-6	PASS
 posix/mmap/mmap_12-1	PASS
 posix/mmap/mmap_13-1	FAIL	Test FAILED: st_atime was not updated properly
@@ -220,8 +220,8 @@ posix/mmap/mmap_18-1	BROK	Error at mlockall(): Function not implemented
 posix/mmap/mmap_19-1	PASS
 posix/mmap/mmap_21-1	FAIL	Test FAILED
 posix/mmap/mmap_23-1	PASS
-posix/mmap/mmap_24-1	BROK	Error at shm_open(): No such file or directory
-posix/mmap/mmap_24-2	BROK	Error at shm_open(): No such file or directory
+posix/mmap/mmap_24-1	TIMEOUT
+posix/mmap/mmap_24-2	PASS
 posix/mmap/mmap_27-1	PASS
 posix/mmap/mmap_3-1	PASS
 posix/mmap/mmap_31-1	CONF	UNSUPPORTED: Cannot be tested on 64 bit architecture
@@ -235,8 +235,8 @@ posix/mmap/mmap_6-5	PASS
 posix/mmap/mmap_6-6	PASS
 posix/mmap/mmap_7-1	PASS
 posix/mmap/mmap_7-2	PASS
-posix/mmap/mmap_7-3	BROK	Error at shm_open(): No such file or directory
-posix/mmap/mmap_7-4	BROK	Error at shm_open(): No such file or directory
+posix/mmap/mmap_7-3	PASS
+posix/mmap/mmap_7-4	PASS
 posix/mmap/mmap_9-1	PASS
 posix/mq_close/mq_close_1-1	BROK	mq_open() did not return success: Function not implemented
 posix/mq_close/mq_close_2-1	BROK	unexpected error: mq_close 2-1: mq_open: Function not implemented
@@ -454,7 +454,7 @@ posix/pthread_barrier_wait/pthread_barrier_wait_3-1	PASS
 posix/pthread_barrier_wait/pthread_barrier_wait_3-2	PASS
 posix/pthread_barrierattr_destroy/pthread_barrierattr_destroy_1-1	PASS
 posix/pthread_barrierattr_getpshared/pthread_barrierattr_getpshared_1-1	PASS
-posix/pthread_barrierattr_getpshared/pthread_barrierattr_getpshared_2-1	BROK	Error at shm_open(): No such file or directory
+posix/pthread_barrierattr_getpshared/pthread_barrierattr_getpshared_2-1	PASS
 posix/pthread_barrierattr_init/pthread_barrierattr_init_1-1	PASS
 posix/pthread_barrierattr_init/pthread_barrierattr_init_2-1	PASS
 posix/pthread_barrierattr_setpshared/pthread_barrierattr_setpshared_1-1	PASS
@@ -724,7 +724,7 @@ posix/pthread_rwlock_wrlock/pthread_rwlock_wrlock_3-1	TIMEOUT	main: attempt writ
 posix/pthread_rwlockattr_destroy/pthread_rwlockattr_destroy_1-1	PASS
 posix/pthread_rwlockattr_destroy/pthread_rwlockattr_destroy_2-1	PASS
 posix/pthread_rwlockattr_getpshared/pthread_rwlockattr_getpshared_1-1	PASS
-posix/pthread_rwlockattr_getpshared/pthread_rwlockattr_getpshared_2-1	BROK	Error at shm_open(): No such file or directory
+posix/pthread_rwlockattr_getpshared/pthread_rwlockattr_getpshared_2-1	PASS
 posix/pthread_rwlockattr_getpshared/pthread_rwlockattr_getpshared_4-1	PASS
 posix/pthread_rwlockattr_init/pthread_rwlockattr_init_1-1	PASS
 posix/pthread_rwlockattr_init/pthread_rwlockattr_init_2-1	PASS
@@ -761,8 +761,8 @@ posix/pthread_sigmask/pthread_sigmask_9-1	PASS
 posix/pthread_spin_destroy/pthread_spin_destroy_1-1	PASS
 posix/pthread_spin_destroy/pthread_spin_destroy_3-1	PASS
 posix/pthread_spin_init/pthread_spin_init_1-1	PASS
-posix/pthread_spin_init/pthread_spin_init_2-1	BROK	Error at shm_open(): No such file or directory
-posix/pthread_spin_init/pthread_spin_init_2-2	BROK	Error at shm_open(): No such file or directory
+posix/pthread_spin_init/pthread_spin_init_2-1	PASS
+posix/pthread_spin_init/pthread_spin_init_2-2	PASS
 posix/pthread_spin_init/pthread_spin_init_4-1	PASS
 posix/pthread_spin_lock/pthread_spin_lock_1-1	PASS
 posix/pthread_spin_lock/pthread_spin_lock_1-2	PASS
@@ -852,50 +852,50 @@ posix/sched_setscheduler/sched_setscheduler_22-2	PASS
 posix/sched_setscheduler/sched_setscheduler_4-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_yield/sched_yield_1-1	BROK	Failed: sched_setscheduler rc: -1 errno: Function not implemented
 posix/sched_yield/sched_yield_2-1	PASS
-posix/sem_close/sem_close_1-1	BROK	unexpected error: sem_close 1-1: sem_open: No such file or directory
-posix/sem_close/sem_close_2-1	BROK	unexpected error: sem_close 2-1: sem_open: No such file or directory
-posix/sem_close/sem_close_3-1	BROK	unexpected error: sem_close 3-1: sem_open: No such file or directory
-posix/sem_close/sem_close_3-2	BROK
+posix/sem_close/sem_close_1-1	PASS
+posix/sem_close/sem_close_2-1	PASS
+posix/sem_close/sem_close_3-1	PASS
+posix/sem_close/sem_close_3-2	PASS
 posix/sem_destroy/sem_destroy_3-1	PASS
 posix/sem_destroy/sem_destroy_4-1	PASS
-posix/sem_getvalue/sem_getvalue_1-1	BROK	unexpected error: sem_getvalue 1-1: sem_open: No such file or directory
-posix/sem_getvalue/sem_getvalue_2-1	BROK	unexpected error: sem_getvalue 2-1: sem_open: No such file or directory
+posix/sem_getvalue/sem_getvalue_1-1	PASS
+posix/sem_getvalue/sem_getvalue_2-1	PASS
 posix/sem_getvalue/sem_getvalue_2-2	PASS
-posix/sem_getvalue/sem_getvalue_4-1	BROK	unexpected error: sem_getvalue 4-1: sem_open: No such file or directory
-posix/sem_getvalue/sem_getvalue_5-1	BROK	unexpected error: sem_getvalue 5-1: sem_open: No such file or directory
+posix/sem_getvalue/sem_getvalue_4-1	PASS
+posix/sem_getvalue/sem_getvalue_5-1	PASS
 posix/sem_init/sem_init_1-1	PASS
 posix/sem_init/sem_init_2-1	PASS
 posix/sem_init/sem_init_2-2	PASS
 posix/sem_init/sem_init_3-1	PASS
-posix/sem_init/sem_init_3-2	BROK
-posix/sem_init/sem_init_3-3	BROK
+posix/sem_init/sem_init_3-2	PASS
+posix/sem_init/sem_init_3-3	PASS
 posix/sem_init/sem_init_5-1	PASS
 posix/sem_init/sem_init_5-2	PASS
 posix/sem_init/sem_init_6-1	PASS
 posix/sem_init/sem_init_7-1	FAIL	Test ../../../conformance/interfaces/sem_init/7-1.c FAILED: We were able to sem_init more than SEM_NSEMS_MAX semaphores
-posix/sem_open/sem_open_1-1	FAIL	TEST FAILED
-posix/sem_open/sem_open_1-2	FAIL	TEST FAILED
-posix/sem_open/sem_open_1-3	BROK	unexpected error: sem_open 1-3: sem_open: No such file or directory
-posix/sem_open/sem_open_1-4	BROK	unexpected error: sem_open 1-4: sem_open: No such file or directory
-posix/sem_open/sem_open_10-1	BROK	unexpected error: sem_open 10-1: sem_open: No such file or directory
-posix/sem_open/sem_open_15-1	BROK
-posix/sem_open/sem_open_2-1	BROK	unexpected error: sem_open 2-1: sem_open: No such file or directory
-posix/sem_open/sem_open_2-2	BROK	unexpected error: sem_open 2-2: sem_open: No such file or directory
+posix/sem_open/sem_open_1-1	PASS
+posix/sem_open/sem_open_1-2	PASS
+posix/sem_open/sem_open_1-3	PASS
+posix/sem_open/sem_open_1-4	PASS
+posix/sem_open/sem_open_10-1	PASS
+posix/sem_open/sem_open_15-1	PASS
+posix/sem_open/sem_open_2-1	PASS
+posix/sem_open/sem_open_2-2	PASS
 posix/sem_open/sem_open_3-1	CONF	You don't have permission to change your UID.
-posix/sem_open/sem_open_4-1	FAIL	TEST FAILED
+posix/sem_open/sem_open_4-1	PASS
 posix/sem_open/sem_open_5-1	PASS
 posix/sem_open/sem_open_6-1	PASS
-posix/sem_post/sem_post_1-1	BROK	unexpected error: sem_post 1-1: sem_open: No such file or directory
-posix/sem_post/sem_post_1-2	BROK	unexpected error: sem_post 1-2: sem_open: No such file or directory
-posix/sem_post/sem_post_2-1	BROK	unexpected error: sem_post 2-1: sem_open: No such file or directory
-posix/sem_post/sem_post_4-1	BROK	unexpected error: sem_post 4-1: sem_open: No such file or directory
-posix/sem_post/sem_post_5-1	BROK	unexpected error: sem_post 5-1: sem_open: No such file or directory
-posix/sem_post/sem_post_6-1	BROK	unexpected error: sem_post 6-1: sem_open: No such file or directory
+posix/sem_post/sem_post_1-1	PASS
+posix/sem_post/sem_post_1-2	PASS
+posix/sem_post/sem_post_2-1	PASS
+posix/sem_post/sem_post_4-1	PASS
+posix/sem_post/sem_post_5-1	PASS
+posix/sem_post/sem_post_6-1	PASS
 posix/sem_post/sem_post_8-1	CONF	_POSIX_PRIORITY_SCHEDULING not defined
 posix/sem_timedwait/sem_timedwait_1-1	PASS
 posix/sem_timedwait/sem_timedwait_10-1	PASS
 posix/sem_timedwait/sem_timedwait_11-1	PASS
-posix/sem_timedwait/sem_timedwait_2-1	BROK	unexpected error: sem_timedwait 2-1: shm_open(): No such file or directory
+posix/sem_timedwait/sem_timedwait_2-1	PASS
 posix/sem_timedwait/sem_timedwait_2-2	PASS
 posix/sem_timedwait/sem_timedwait_3-1	PASS
 posix/sem_timedwait/sem_timedwait_4-1	PASS
@@ -903,61 +903,61 @@ posix/sem_timedwait/sem_timedwait_6-1	PASS
 posix/sem_timedwait/sem_timedwait_6-2	PASS
 posix/sem_timedwait/sem_timedwait_7-1	PASS
 posix/sem_timedwait/sem_timedwait_9-1	PASS
-posix/sem_unlink/sem_unlink_1-1	BROK	unexpected error: sem_unlink 1-1: sem_open: No such file or directory
-posix/sem_unlink/sem_unlink_2-1	BROK	unexpected error: sem_unlink 2-1: sem_open: No such file or directory
+posix/sem_unlink/sem_unlink_1-1	PASS
+posix/sem_unlink/sem_unlink_2-1	PASS
 posix/sem_unlink/sem_unlink_2-2	BROK
 posix/sem_unlink/sem_unlink_3-1	BROK
 posix/sem_unlink/sem_unlink_4-1	FAIL	TEST FAILED: semaphore does exist
 posix/sem_unlink/sem_unlink_4-2	PASS
-posix/sem_unlink/sem_unlink_5-1	PASS
-posix/sem_unlink/sem_unlink_6-1	BROK
-posix/sem_unlink/sem_unlink_7-1	BROK
-posix/sem_unlink/sem_unlink_9-1	BROK
-posix/sem_wait/sem_wait_1-1	BROK	unexpected error: sem_wait 1-1: sem_open: No such file or directory
-posix/sem_wait/sem_wait_1-2	BROK	unexpected error: sem_wait 1-2: sem_open: No such file or directory
-posix/sem_wait/sem_wait_11-1	BROK	unexpected error: sem_trywait 11-1: sem_open: No such file or directory
-posix/sem_wait/sem_wait_12-1	BROK	unexpected error: sem_trywait 12-1: sem_open: No such file or directory
+posix/sem_unlink/sem_unlink_5-1	FAIL	Creation of the semaphore failed with error 36: Filename too long
+posix/sem_unlink/sem_unlink_6-1	PASS
+posix/sem_unlink/sem_unlink_7-1	PASS
+posix/sem_unlink/sem_unlink_9-1	PASS
+posix/sem_wait/sem_wait_1-1	PASS
+posix/sem_wait/sem_wait_1-2	PASS
+posix/sem_wait/sem_wait_11-1	PASS
+posix/sem_wait/sem_wait_12-1	PASS
 posix/sem_wait/sem_wait_13-1	PASS
-posix/sem_wait/sem_wait_3-1	BROK	unexpected error: sem_wait 3-1: sem_open: No such file or directory
-posix/sem_wait/sem_wait_5-1	BROK	unexpected errno: sem_trywait 5-1: sem_open: No such file or directory
-posix/sem_wait/sem_wait_7-1	BROK	unexpected error: sem_wait 7-1: sem_open: No such file or directory
-posix/shm_open/shm_open_1-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_11-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_13-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_14-2	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_15-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_16-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_17-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_18-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_20-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_20-2	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_20-3	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_21-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_22-1	BROK	An error occurs when calling shm_open(): No such file or directory
+posix/sem_wait/sem_wait_3-1	PASS
+posix/sem_wait/sem_wait_5-1	PASS
+posix/sem_wait/sem_wait_7-1	PASS
+posix/shm_open/shm_open_1-1	PASS
+posix/shm_open/shm_open_11-1	PASS
+posix/shm_open/shm_open_13-1	PASS
+posix/shm_open/shm_open_14-2	PASS
+posix/shm_open/shm_open_15-1	PASS
+posix/shm_open/shm_open_16-1	PASS
+posix/shm_open/shm_open_17-1	PASS
+posix/shm_open/shm_open_18-1	PASS
+posix/shm_open/shm_open_20-1	PASS
+posix/shm_open/shm_open_20-2	PASS
+posix/shm_open/shm_open_20-3	PASS
+posix/shm_open/shm_open_21-1	PASS
+posix/shm_open/shm_open_22-1	PASS
 posix/shm_open/shm_open_23-1	BROK	error at sem_open: No such file or directory
-posix/shm_open/shm_open_25-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_26-1	BROK	An error occurs when calling shm_open(): No such file or directory
+posix/shm_open/shm_open_25-1	PASS
+posix/shm_open/shm_open_26-1	PASS
 posix/shm_open/shm_open_26-2	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_28-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_28-2	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_28-3	BROK	An error occurs when calling shm_open(): No such file or directory
+posix/shm_open/shm_open_28-1	PASS
+posix/shm_open/shm_open_28-2	PASS
+posix/shm_open/shm_open_28-3	PASS
 posix/shm_open/shm_open_32-1	CONF	You don't have permission to change your UID.
 posix/shm_open/shm_open_34-1	CONF	You don't have permission to change your UID.
 posix/shm_open/shm_open_37-1	FAIL	Unexpected error: No such file or directory
-posix/shm_open/shm_open_38-1	FAIL	shm_open: No such file or directory
+posix/shm_open/shm_open_38-1	PASS
 posix/shm_open/shm_open_39-1	PASS
 posix/shm_open/shm_open_39-2	CONF	UNTESTED: shm_open() did not fail with ENAMETOLONG
 posix/shm_open/shm_open_41-1	PASS
-posix/shm_open/shm_open_5-1	SIGNAL	signal 10; An error occurs when calling shm_open(): No such file or directory
-posix/shm_open/shm_open_8-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_unlink/shm_unlink_1-1	BROK	An error occurs when calling shm_open(): No such file or directory
+posix/shm_open/shm_open_5-1	PASS
+posix/shm_open/shm_open_8-1	PASS
+posix/shm_unlink/shm_unlink_1-1	PASS
 posix/shm_unlink/shm_unlink_10-1	PASS
 posix/shm_unlink/shm_unlink_10-2	CONF	UNTESTED: shm_open() did not fail with ENAMETOLONG
 posix/shm_unlink/shm_unlink_11-1	PASS
-posix/shm_unlink/shm_unlink_2-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_unlink/shm_unlink_3-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_unlink/shm_unlink_5-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_unlink/shm_unlink_6-1	BROK	An error occurs when calling shm_open(): No such file or directory
+posix/shm_unlink/shm_unlink_2-1	PASS
+posix/shm_unlink/shm_unlink_3-1	PASS
+posix/shm_unlink/shm_unlink_5-1	PASS
+posix/shm_unlink/shm_unlink_6-1	PASS
 posix/shm_unlink/shm_unlink_8-1	BROK	An error occurs when calling shm_open(): No such file or directory
 posix/shm_unlink/shm_unlink_9-1	BROK	An error occurs when calling shm_open(): No such file or directory
 posix/sigaction/sigaction_1-1	PASS
@@ -1679,7 +1679,7 @@ syscalls/brk01	FAIL	brk01.c:59: TFAIL: brk() failed to set address have 0x.. exp
 syscalls/brk02	PASS
 syscalls/cacheflush01	CONF	tst_test.c:1429: TCONF: system doesn't support cacheflush()
 syscalls/cachestat01	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/cachestat02	BROK	cachestat02.c:37: TBROK: shm_open error: ENOENT (2)
+syscalls/cachestat02	CONF	mman.h:44: TCONF: syscall(451) __NR_cachestat not supported on your arch
 syscalls/cachestat03	CONF	tst_hugepage.c:34: TCONF: hugetlbfs is not supported
 syscalls/cachestat04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/capget01	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
@@ -2050,7 +2050,7 @@ syscalls/ftruncate04	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable ker
 syscalls/ftruncate04_64	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/futex_cmp_requeue01	BROK	futex_cmp_requeue01.c:103: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
 syscalls/futex_cmp_requeue02	PASS
-syscalls/futex_cmp_requeue03	FAIL	futex_cmp_requeue03.c:71: TFAIL: uaddr2 unmapped succeeded
+syscalls/futex_cmp_requeue03	PASS
 syscalls/futex_wait01	PASS
 syscalls/futex_wait02	BROK	futex_wait02.c:35: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
 syscalls/futex_wait03	BROK	futex_wait03.c:33: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
@@ -2066,7 +2066,7 @@ syscalls/futex_wake01	PASS
 syscalls/futex_wake02	BROK	futex_utils.h:46: TBROK: opendir(/proc/4/task/) failed: ENOENT (2)
 syscalls/futex_wake03	BROK	futex_wake03.c:80: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
 syscalls/futex_wake04	CONF	tst_hugepage.c:34: TCONF: hugetlbfs is not supported
-syscalls/futex_wake05	FAIL	futex_wake05.c:67: TFAIL: uaddr unmapped succeeded
+syscalls/futex_wake05	PASS
 syscalls/futimesat01	FAIL	futimesat01 5 TFAIL : futimesat01.c:85: futimesat() failed: TEST_ERRNO=EBADF(9): Bad file descriptor
 syscalls/get_mempolicy01	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
 syscalls/get_mempolicy02	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
