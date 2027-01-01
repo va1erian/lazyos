@@ -1565,7 +1565,7 @@ posix/sigwait/sigwait_3-1	BROK	Error in sigwait
 posix/sigwait/sigwait_4-1	BROK	Error in sigwait()
 posix/sigwait/sigwait_6-1	BROK	Test ../../../conformance/interfaces/sigwait/6-1.c unresolved: got -1 (No error information) on line 99 (failed to wait for signal in thread)
 posix/sigwait/sigwait_6-2	BROK	Test ../../../conformance/interfaces/sigwait/6-2.c unresolved: got -1 (No error information) on line 99 (failed to wait for signal in thread)
-posix/sigwait/sigwait_7-1	CRASH	panicked at kernel/src/task/signal.rs:102:5:
+posix/sigwait/sigwait_7-1	BROK	Test ../../../conformance/interfaces/sigwait/7-1.c unresolved: got -1 (No error information) on line 153 (Failed to sigwait for RT signal)
 posix/sigwait/sigwait_8-1	FAIL	Error in sigwait()
 posix/sigwaitinfo/sigwaitinfo_1-1	BROK	Call to sigwaitinfo() failed
 posix/sigwaitinfo/sigwaitinfo_2-1	BROK	Test UNRESOLVED: call to sigqueue did not return success
@@ -2976,7 +2976,7 @@ syscalls/signalfd4_01	CONF	signalfd4_01 1 TCONF : signalfd4_01.c:139: syscall(28
 syscalls/signalfd4_02	CONF	signalfd4_02 1 TCONF : signalfd4_02.c:135: syscall(289) __NR_signalfd4 not supported on your arch
 syscalls/sigpending02	PASS
 syscalls/sigprocmask01	PASS
-syscalls/sigrelse01	CRASH	panicked at kernel/src/task/signal.rs:102:5:
+syscalls/sigrelse01	PASS
 syscalls/sigsuspend01	PASS
 syscalls/sigsuspend02	PASS
 syscalls/sigtimedwait01	FAIL	tse_sigwait.c:29: TFAIL: Expected error number EINTR, got: ENOSYS (38)
