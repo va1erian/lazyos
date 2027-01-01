@@ -22,6 +22,7 @@ pub(super) struct Bump {
     pub(super) robust_left: usize,
 }
 
+/// Taken after the task table or alone, never before it; only the heap after it.
 static BUMPS: Lock<Vec<Bump>> = Lock::new("process bumps", Vec::new());
 
 /// Register the shared bump state for a new address space whose break starts

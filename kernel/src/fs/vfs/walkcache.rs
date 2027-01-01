@@ -77,7 +77,8 @@ impl Vfs {
             if table.known_bare(&path.parts) {
                 return Ok(None);
             }
-            (table.leads_to_mount(path), table.pin(path, false).ok())
+            let leads = table.leads_to_mount(path);
+            (leads, leads.then(|| table.pin(path, false).ok()).flatten())
         };
         match self.stat_path(path) {
             Err(FsError::NotFound) if leads => {}
@@ -99,11 +100,12 @@ impl Vfs {
         f: impl FnOnce(&dyn Filesystem) -> Result<R, FsError>,
     ) -> Result<R, FsError> {
         let result = self.call(&pin.fs, f);
-        if result.is_err() {
+        if result.is_err() && crate::fs::coherence::may_have_changed(&result) {
             let mut table = self.lock();
-            table.bare.clear();
             for mount in 0..table.mounts.len() {
                 if Arc::ptr_eq(&table.mounts[mount].fs, &pin.fs) {
+                    let key = table.cache_key(mount);
+                    table.bare.retain(|(bare, _)| *bare != key);
                     table.bump(mount);
                 }
             }

@@ -59,7 +59,7 @@ pub(super) fn abi_changed<T>(path: &str, change: Change, result: &Result<T, FsEr
 /// directory does not drop the other table's cache of everything below it;
 /// anything else (success, `NoSpace` or `Io` partway, an unexpected error)
 /// is treated as a change.
-fn may_have_changed<T>(result: &Result<T, FsError>) -> bool {
+pub(super) fn may_have_changed<T>(result: &Result<T, FsError>) -> bool {
     !matches!(
         result,
         Err(FsError::NotFound
