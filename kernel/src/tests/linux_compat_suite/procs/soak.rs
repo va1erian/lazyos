@@ -57,6 +57,60 @@ pub fn soak() -> Result<(), String> {
     Ok(())
 }
 
+/// Hundreds of processes whose threads run new programs, one after another: the
+/// pid, name, ids and time stay the process's, the zombie is the last program's,
+/// and no slot, table or count is left for who comes next.
+pub fn execs() -> Result<(), String> {
+    const ROUNDS: usize = 300;
+    fresh()?;
+    let live = || task::process::process_list().len();
+    let (slots, frames) = (live(), crate::mem::frame_stats().live());
+    for round in 0..ROUNDS {
+        let g = group_kept(1 + round % 3)?;
+        let pid = g.leader;
+        let (mut all, mut time) = (g.threads.clone(), 0);
+        for (nth, &slot) in g.members().iter().enumerate() {
+            task::harness::set_cpu_ticks(slot, nth as u64 + 1);
+            time += nth + 1;
+        }
+        let mut execer = g.threads[round % g.threads.len()];
+        for nth in 0..1 + round % 4 {
+            threads::exec_as(execer, format!("r{round}.{nth}").as_bytes())?;
+            check!(
+                task::linuxstate::tgid() == pid && task::family::led_by(execer) == Some(pid),
+                "round {round}.{nth}: the pid changed"
+            );
+            threads::goes_on(pid, execer, &format!("r{round}.{nth}"), &format!("{time}"))?;
+            let uid = (1000 + round) as u64;
+            check!(nth > 0 || sys(105, &[uid]) == 0, "round {round}: setuid");
+            if nth < round % 4 {
+                execer = thread()?;
+                all.push(execer);
+            }
+        }
+        task::harness::finish(execer, 0);
+        task::harness::switch_current(task::KERNEL_TASK);
+        let (_, _, fields) = stat_fields(&format!("/proc/{pid}/stat"))?;
+        check!(
+            fields[0] == "Z" && fields[11] == format!("{time}"),
+            "round {round}: the zombie {fields:?}"
+        );
+        check!(
+            crate::ipc::credentials::of(pid).uid == (1000 + round) as u32,
+            "round {round}: the zombie's user"
+        );
+        reclaim_threads(&all);
+        gone(pid)?;
+    }
+    check!(
+        live() == slots && crate::mem::frame_stats().live() <= frames,
+        "{slots} slots and {frames} frames became {} and {}",
+        live(),
+        crate::mem::frame_stats().live()
+    );
+    Ok(())
+}
+
 /// A process with `n` threads, made without resetting the harness.
 fn group_kept(n: usize) -> Result<Group, String> {
     let leader = task::spawn_fork().map_err(to_string)?;

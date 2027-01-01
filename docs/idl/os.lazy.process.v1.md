@@ -55,7 +55,7 @@ gone, so an answer is about the process that has the number at that moment.
 - `parent: U32`
 - `group: U32`
 - `session: U32`
-- `state: U32`
+- `state: RunState`
 - `threads: U32`
 - `nice: I32`
 - `cpu_ticks: U64`

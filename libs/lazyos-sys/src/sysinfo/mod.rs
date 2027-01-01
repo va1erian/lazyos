@@ -186,6 +186,10 @@ pub enum WaitKind {
     Signal,
     /// A free task slot (`clone` pressure).
     Slot,
+    /// A connection on an `AF_UNIX` listener.
+    Accept,
+    /// A disk, or work for a program that serves one.
+    Disk,
     /// A code this client does not know.
     Unknown,
 }
@@ -203,6 +207,8 @@ impl WaitKind {
             6 => WaitKind::Poll,
             7 => WaitKind::Signal,
             8 => WaitKind::Slot,
+            9 => WaitKind::Accept,
+            10 => WaitKind::Disk,
             _ => WaitKind::Unknown,
         }
     }
@@ -219,6 +225,8 @@ impl WaitKind {
             WaitKind::Poll => "poll",
             WaitKind::Signal => "sig",
             WaitKind::Slot => "slot",
+            WaitKind::Accept => "accept",
+            WaitKind::Disk => "disk",
             WaitKind::Unknown => "?",
         }
     }

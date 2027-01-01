@@ -26,8 +26,8 @@ four things look at them: `access` asks about the real user, as on Linux, a
 signal is judged by the sender's real or effective and the target's real or saved
 user (so a service lowered from root can still signal root's tasks), and quotas
 by the user the task started as ("Home", below). The fourth is what others see
-of a process ([procfs.md](procfs.md)): the ids are shown to those who could
-signal it.
+of a process ([procfs.md](procfs.md)): the ids are shown to the user
+whose signals it would take. `CAP_KILL` does not count there.
 
 ## Rules
 

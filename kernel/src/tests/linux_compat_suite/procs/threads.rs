@@ -42,8 +42,21 @@ pub fn cpu_time_never_falls() -> Result<(), String> {
     Ok(())
 }
 
+/// Put `g` in its parent's group and session, as a fork of a program is (one of
+/// the kernel's leads its own).
+fn join_kernel_session(g: &Group) {
+    let parent = task::KERNEL_TASK;
+    let (pgid, sid) = (
+        task::process::pgid_of(parent),
+        task::process::sid_of(parent),
+    );
+    for slot in g.members() {
+        task::harness::set_group(slot, pgid, sid);
+    }
+}
+
 /// Let thread `execer` do what `execve` does up to the new image, called `name`.
-fn exec_as(execer: usize, name: &[u8]) -> Result<(), String> {
+pub(super) fn exec_as(execer: usize, name: &[u8]) -> Result<(), String> {
     task::harness::switch_current(execer);
     check!(task::dethread().is_ok(), "dethread refused");
     task::set_aspace(mem::new_user_table().ok_or("no table")?);
@@ -53,7 +66,7 @@ fn exec_as(execer: usize, name: &[u8]) -> Result<(), String> {
 
 /// Process `pid` is the running program `name`, its one thread `tid`, with
 /// `time` used.
-fn goes_on(pid: usize, tid: usize, name: &str, time: &str) -> Result<(), String> {
+pub(super) fn goes_on(pid: usize, tid: usize, name: &str, time: &str) -> Result<(), String> {
     for path in ["/proc/self", &format!("/proc/{pid}")] {
         let (shown, called, fields) = stat_fields(&format!("{path}/stat"))?;
         check!(
@@ -67,12 +80,18 @@ fn goes_on(pid: usize, tid: usize, name: &str, time: &str) -> Result<(), String>
     Ok(())
 }
 
-/// What its user reads of process `pid`, which ended as the program `newer`.
-fn zombie_of(pid: usize, session: &str) -> Result<(), String> {
+/// What its user reads of process `pid`, which ended as the program `newer`, at
+/// nice 7 and leading its own session.
+fn zombie_of(pid: usize) -> Result<(), String> {
     let (_, called, zombie) = stat_fields(&format!("/proc/{pid}/stat"))?;
+    let own = format!("{pid}");
     check!(
-        called == "newer" && zombie[0] == "Z" && zombie[3] == session && zombie[11] == "543",
+        called == "newer" && zombie[0] == "Z" && zombie[2] == own && zombie[3] == own,
         "the zombie: {called} {zombie:?}"
+    );
+    check!(
+        zombie[11] == "543" && zombie[16] == "7",
+        "the zombie's time and nice value: {zombie:?}"
     );
     check!(
         row(&format!("/proc/{pid}/status"), "Uid")? == "1000\t1000\t1000\t1000",
@@ -91,15 +110,8 @@ pub fn exec_from_a_thread() -> Result<(), String> {
         task::harness::set_cpu_ticks(slot, ticks);
     }
     call_it(pid, b"old");
-    // The leader moved to a group and a session of its own after it made the
-    // thread, whose slot did not hear of it.
-    task::harness::set_group(execer, task::KERNEL_TASK, task::KERNEL_TASK);
+    join_kernel_session(&g);
     exec_as(execer, b"new")?;
-    let (_, _, fields) = stat_fields("/proc/self/stat")?;
-    check!(
-        fields[2] == format!("{pid}") && fields[3] == fields[2],
-        "the program left its process's group: {fields:?}"
-    );
     check!(task::linuxstate::tgid() == pid, "the pid changed");
     goes_on(pid, execer, "new", "543")?;
     let hidden = || -> Result<(), String> {
@@ -140,11 +152,20 @@ pub fn exec_from_a_thread() -> Result<(), String> {
     let second = thread()?;
     exec_as(second, b"newer")?;
     goes_on(pid, second, "newer", "543")?;
+    // `struct sched_attr`: its size, `SCHED_OTHER`, no flags, nice 7.
+    let mut attr = [0u32; 12];
+    (attr[0], attr[4]) = (48, 7);
+    check!(
+        sys(314, &[0, attr.as_ptr() as u64, 0]) == 0,
+        "sched_setattr"
+    );
 
     // It ends while the first program's thread is still in its slot: the exit
     // report counts nobody twice. The zombie is the last program's, not the
     // first one's.
     task::harness::switch_current(task::KERNEL_TASK);
+    // Earlier tests' exits may fill the table.
+    task::procexit::reset_for_test();
     let report = crate::tests::forensics_suite::captured(|| {
         task::harness::finish(second, 0);
         task::procexit::report();
@@ -155,11 +176,86 @@ pub fn exec_from_a_thread() -> Result<(), String> {
     );
     let as_user = |uid| credentials::set(task::KERNEL_TASK, Cred::new(uid, uid, 0, 0, 0));
     as_user(1000);
-    let seen = zombie_of(pid, &fields[3]);
+    let seen = zombie_of(pid);
     credentials::set(task::KERNEL_TASK, Cred::ROOT);
     seen?;
     reclaim_threads(&[second]);
     gone(pid)?;
+    fresh()
+}
+
+/// A process's group, session and terminal are its threads' too, whichever of
+/// them changes it, and an `execve` from any thread keeps them.
+pub fn group_is_the_process() -> Result<(), String> {
+    let g = group(2)?;
+    let (pid, worker, sibling) = (g.leader, g.threads[0], g.threads[1]);
+    join_kernel_session(&g);
+    let all = |what: &str| -> Result<(), String> {
+        for slot in [pid, worker, sibling] {
+            let found = (task::process::pgid_of(slot), task::process::sid_of(slot));
+            check!(found == (pid, pid), "{what}: {slot} is in {found:?}");
+        }
+        Ok(())
+    };
+    task::harness::switch_current(worker);
+    let pty = crate::tty::pty::Pty::open_master((0, 0)).ok_or("no pty")?;
+    task::linuxstate::set_ctty(Some(pty));
+    task::harness::switch_current(sibling);
+    check!(
+        task::linuxstate::ctty().is_some(),
+        "a thread has no terminal"
+    );
+    task::harness::switch_current(worker);
+    check!(sys(112, &[]) == pid as u64, "setsid from a thread");
+    all("setsid")?;
+    for slot in [pid, worker, sibling] {
+        task::harness::switch_current(slot);
+        check!(
+            task::linuxstate::ctty().is_none(),
+            "{slot} kept the old session's terminal"
+        );
+        check!(sys(112, &[]) == EPERM, "{slot}: setsid as a leader");
+    }
+    // A thread's number is no process.
+    task::harness::switch_current(pid);
+    check!(
+        sys(109, &[worker as u64, 0]) == EINVAL,
+        "setpgid of a thread"
+    );
+    exec_as(worker, b"daemon")?;
+    let (_, _, fields) = stat_fields("/proc/self/stat")?;
+    let own = format!("{pid}");
+    check!(
+        fields[2] == own && fields[3] == own,
+        "execve left the session: {fields:?}"
+    );
+    check!(task::linuxstate::ctty().is_none(), "the terminal came back");
+    // The parent moves another one, whose leader has ended, by its number.
+    let g = group(1)?;
+    join_kernel_session(&g);
+    exec_as(g.threads[0], b"moved")?;
+    task::harness::switch_current(task::KERNEL_TASK);
+    task::process::setpgid(task::KERNEL_TASK, g.leader as i64, 0)
+        .map_err(|e| format!("setpgid of a child: {e:?}"))?;
+    check!(
+        task::process::pgid_of(g.threads[0]) == g.leader,
+        "the running thread did not move"
+    );
+    fresh()
+}
+
+/// A stamp the running thread puts on itself, as a native program does, is the
+/// finished leader's too: a signal to the pid is judged by that one.
+pub fn stamps_reach_the_leader() -> Result<(), String> {
+    let g = group(1)?;
+    exec_as(g.threads[0], b"service")?;
+    let me = task::current();
+    credentials::transition(me, me, Cred::new(1000, 1000, 0, 0, 0))
+        .map_err(|e| format!("stamp: {e:?}"))?;
+    check!(
+        credentials::of(g.leader).uid == 1000,
+        "the leader kept root's ids"
+    );
     fresh()
 }
 

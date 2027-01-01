@@ -81,7 +81,7 @@ fn new_owner_ids() {
 ///
 /// One process, or one thread of it.
 fn new_process_info() {
-    #{ pid: 0, tid: 0, parent: 0, group: 0, session: 0, state: 0, threads: 0, nice: 0, cpu_ticks: 0, name: "", user: (), owner_group: () }
+    #{ pid: 0, tid: 0, parent: 0, group: 0, session: 0, state: "Running", threads: 0, nice: 0, cpu_ticks: 0, name: "", user: (), owner_group: () }
 }
 
 /// A `SystemInfo` with every field at its zero value.

@@ -11,7 +11,7 @@
 use alloc::vec::Vec;
 
 use crate::ipc::credentials::{self, Ids};
-use crate::task::family::{self, first_thread, leader_of};
+use crate::task::family::{self, first_thread};
 use crate::task::{linuxstate, Task, TaskState, MAX_TASKS, TASKS};
 
 /// One process, or one thread of it.
@@ -48,20 +48,14 @@ fn is_process(tasks: &Table, slot: usize) -> bool {
     task.is_some_and(|task| task.linux.tgid == 0)
 }
 
-/// Every task of process `pid`, finished ones included.
-fn members(tasks: &Table, pid: usize) -> impl Iterator<Item = (usize, &Task)> + '_ {
-    let all = tasks.iter().enumerate();
-    all.filter_map(|(slot, task)| Some((slot, task.as_ref()?)))
-        .filter(move |(slot, _)| leader_of(tasks, *slot) == pid)
-}
-
 /// The threads of process `pid`, lowest first: the first one, and every other
 /// that has not finished.
 fn threads_of(tasks: &Table, pid: usize) -> impl Iterator<Item = usize> + '_ {
     let first = first_thread(tasks, pid);
-    members(tasks, pid)
-        .filter(move |(slot, task)| *slot == first || task.state != TaskState::Done)
-        .map(|(slot, _)| slot)
+    family::members(tasks, pid).filter(move |&slot| {
+        let live = |task: &Task| task.state != TaskState::Done;
+        slot == first || tasks[slot].as_ref().is_some_and(live)
+    })
 }
 
 /// Every process with a pid above `after`, lowest first, `most` at most. The
@@ -101,8 +95,8 @@ pub fn view(pid: usize, tid: Option<usize>) -> Option<ProcView> {
     let leader = tasks[pid].as_ref()?;
     // A thread that ends leaves its time to the process, which must never seem
     // to have run for less than it had before.
-    let all = members(&tasks, pid).fold(leader.linux.gone.ticks, |sum, (_, task)| {
-        sum.saturating_add(task.cpu_ticks)
+    let all = family::members(&tasks, pid).fold(leader.linux.gone.ticks, |sum, slot| {
+        sum.saturating_add(tasks[slot].as_ref().map_or(0, |task| task.cpu_ticks))
     });
     let (users, groups, own) = credentials::seen_by(me, slot);
     Some(ProcView {

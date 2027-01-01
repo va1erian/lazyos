@@ -21,6 +21,11 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("proc_files_of_threads", files::of_threads),
     ("proc_cpu_time_never_falls", threads::cpu_time_never_falls),
     ("proc_exec_from_a_thread", threads::exec_from_a_thread),
+    ("proc_group_is_the_process", threads::group_is_the_process),
+    (
+        "proc_stamps_reach_the_leader",
+        threads::stamps_reach_the_leader,
+    ),
     (
         "proc_native_exec_from_a_thread",
         threads::native_exec_from_a_thread,
@@ -33,6 +38,7 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("proc_service_methods", service::methods),
     ("proc_service_pages", service::pages),
     ("proc_soak", soak::soak),
+    ("proc_exec_soak", soak::execs),
 ];
 
 const ENOENT: u64 = neg(2);

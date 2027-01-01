@@ -3662,7 +3662,7 @@ pub static INTERFACES: &[Interface] = &[
             Struct {
                 name: "ProcessInfo",
                 doc: "One process, or one thread of it.",
-                fields: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "tid", id: 2, ty: Ty::U32 }, Field { name: "parent", id: 3, ty: Ty::U32 }, Field { name: "group", id: 4, ty: Ty::U32 }, Field { name: "session", id: 5, ty: Ty::U32 }, Field { name: "state", id: 6, ty: Ty::U32 }, Field { name: "threads", id: 7, ty: Ty::U32 }, Field { name: "nice", id: 8, ty: Ty::I32 }, Field { name: "cpu_ticks", id: 9, ty: Ty::U64 }, Field { name: "name", id: 10, ty: Ty::String }, Field { name: "user", id: 11, ty: Ty::Option(&Ty::Struct("OwnerIds")) }, Field { name: "owner_group", id: 12, ty: Ty::Option(&Ty::Struct("OwnerIds")) }],
+                fields: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "tid", id: 2, ty: Ty::U32 }, Field { name: "parent", id: 3, ty: Ty::U32 }, Field { name: "group", id: 4, ty: Ty::U32 }, Field { name: "session", id: 5, ty: Ty::U32 }, Field { name: "state", id: 6, ty: Ty::Enum("RunState") }, Field { name: "threads", id: 7, ty: Ty::U32 }, Field { name: "nice", id: 8, ty: Ty::I32 }, Field { name: "cpu_ticks", id: 9, ty: Ty::U64 }, Field { name: "name", id: 10, ty: Ty::String }, Field { name: "user", id: 11, ty: Ty::Option(&Ty::Struct("OwnerIds")) }, Field { name: "owner_group", id: 12, ty: Ty::Option(&Ty::Struct("OwnerIds")) }],
             },
             Struct {
                 name: "SystemInfo",

@@ -48,8 +48,8 @@ interface os.lazy.process.v1 {
         // The process group and the session, each named by its leader's pid.
         group: U32 = 4,
         session: U32 = 5,
-        // A `RunState` ordinal; of a process, its first thread's.
-        state: U32 = 6,
+        // Of a process, its first thread's.
+        state: RunState = 6,
         // How many threads the process has, the first one included.
         threads: U32 = 7,
         // -20 (most CPU) to 19 (least).

@@ -235,12 +235,16 @@ pub fn change_ids(slot: usize, whose: Whose, change: Change) -> Result<(), Trans
     if (before.0.uid, before.0.gid) != (after.0.uid, after.0.gid) {
         landed(slot);
     }
-    // A thread that goes on for its finished leader: a signal to the pid is
-    // judged by that one's ids.
+    hand_on(slot);
+    Ok(())
+}
+
+/// The task in `slot` got other ids. If it goes on for its finished leader, that
+/// one gets them too: a signal to the pid is judged by the leader's.
+pub(super) fn hand_on(slot: usize) {
     if let Some(leader) = crate::task::family::led_by(slot) {
         super::inherit(slot, leader);
     }
-    Ok(())
 }
 
 /// The ids of the task in `slot`.

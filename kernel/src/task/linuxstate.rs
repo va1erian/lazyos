@@ -232,11 +232,22 @@ pub fn ctty() -> Option<Arc<crate::tty::pty::Pty>> {
         .and_then(|task| task.linux.ctty.clone())
 }
 
-/// Set (or clear) the calling task's controlling pseudo-terminal.
+/// Set (or clear) the controlling pseudo-terminal of the calling task's process.
+/// It goes with the session, so every thread's slot has the same one.
 pub fn set_ctty(pty: Option<Arc<crate::tty::pty::Pty>>) {
-    let old = TASKS.lock()[current()]
-        .as_mut()
-        .map(|task| core::mem::replace(&mut task.linux.ctty, pty));
+    let mut tasks = TASKS.lock();
+    let me = current();
+    // Held until the table is let go: the last one frees the terminal.
+    let old = tasks[me].as_ref().and_then(|task| task.linux.ctty.clone());
+    for slot in 1..MAX_TASKS {
+        if !super::family::same_process(&tasks, slot, me) {
+            continue;
+        }
+        if let Some(task) = tasks[slot].as_mut() {
+            task.linux.ctty.clone_from(&pty);
+        }
+    }
+    drop(tasks);
     drop(old);
 }
 

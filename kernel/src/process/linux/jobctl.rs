@@ -31,7 +31,7 @@ use super::errno::{err, EACCES, EINVAL, ENOTTY, EPERM, ESRCH};
 /// The caller's pid and session.
 fn caller() -> (usize, usize) {
     let slot = task::current();
-    (task::process::pid_of(slot), task::process::sid_of(slot))
+    (task::linuxstate::tgid(), task::process::sid_of(slot))
 }
 
 /// Whether the caller may open `pty`'s slave: its owner, or root.

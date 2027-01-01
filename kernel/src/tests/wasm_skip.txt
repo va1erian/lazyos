@@ -104,6 +104,8 @@ proc_files_of_a_process fork forks, which needs aliased mappings (mem::ALIASED_M
 proc_files_of_threads fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_cpu_time_never_falls fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_exec_from_a_thread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_group_is_the_process fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_stamps_reach_the_leader fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_native_exec_from_a_thread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_thread_pages fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_states fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -113,6 +115,7 @@ proc_system_files trusted hands the syscall surface kernel buffers, and needs li
 proc_service_methods fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_service_pages trusted hands the syscall surface kernel buffers, and needs linux-abi too
 proc_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_exec_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 linux_ids_lower_and_return linux-abi the Linux personality has no WebAssembly ABI backend
 linux_ids_rules linux-abi the Linux personality has no WebAssembly ABI backend
 linux_ids_of_others fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)

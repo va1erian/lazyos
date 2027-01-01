@@ -18,7 +18,6 @@ pub use messenger_generated::os_lazy_process_v1 as wire;
 use super::{encode, Request};
 use crate::ipc::confine;
 use crate::ipc::credentials::{self, Ids};
-use crate::limits;
 use crate::process::linux::{HOST_NAME, OS_TYPE, RELEASE};
 use crate::task::process::view::{self, ProcView};
 use crate::task::{self, TaskState, WaitKind};
@@ -179,7 +178,7 @@ fn state(state: TaskState) -> u32 {
 pub fn system() -> wire::SystemInfo {
     wire::SystemInfo {
         pid_max: task::MAX_TASKS as u32,
-        threads_max: limits::task_max().min(task::idle::TASK_SLOTS) as u32,
+        threads_max: task::kstack::usable_slots().len() as u32,
         tainted: 0,
         command_line: String::new(),
         os_type: String::from(OS_TYPE),

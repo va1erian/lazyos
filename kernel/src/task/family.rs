@@ -47,21 +47,31 @@ pub(super) fn first_thread(tasks: &[Option<Task>; MAX_TASKS], pid: usize) -> usi
         .unwrap_or(pid)
 }
 
-/// The process of the finished `leader` goes on as its thread in `slot`
-/// (`execve`): in the group and the session it is in, which are the leader's.
-pub(super) fn take_over(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize, leader: usize) {
-    let place = tasks[leader].as_ref().map(|task| (task.pgid, task.sid));
-    if let (Some(task), Some((pgid, sid))) = (tasks[slot].as_mut(), place) {
-        task.linux.leads = true;
-        task.pgid = pgid;
-        task.sid = sid;
+/// The calling task's `execve` has ended the other threads, or is about to: the
+/// process goes on as this one, if it is not the leader.
+pub(super) fn take_over() {
+    let mut tasks = super::TASKS.lock();
+    let me = super::current();
+    let leader = leader_of(&tasks, me);
+    for slot in 1..MAX_TASKS {
+        if leader_of(&tasks, slot) != leader {
+            continue;
+        }
+        // Nobody else does any more: one that an earlier `execve` put in
+        // the leader's place may still be ending.
+        if let Some(task) = tasks[slot].as_mut() {
+            task.linux.leads = slot == me && me != leader;
+        }
     }
 }
 
-/// [`take_over`] by the calling task, which stays in its address space and waits
-/// for a native program.
-pub fn take_over_to_wait(leader: usize) {
-    take_over(&mut super::TASKS.lock(), super::current(), leader);
+/// Every task of `slot`'s process, finished ones included.
+pub(super) fn members(
+    tasks: &[Option<Task>; MAX_TASKS],
+    slot: usize,
+) -> impl Iterator<Item = usize> + '_ {
+    let leader = leader_of(tasks, slot);
+    (1..MAX_TASKS).filter(move |&other| tasks[other].is_some() && leader_of(tasks, other) == leader)
 }
 
 /// The finished leader the task in `slot` goes on for, if it does.
@@ -73,23 +83,22 @@ pub fn led_by(slot: usize) -> Option<usize> {
 }
 
 /// `slot` just finished. If the process went on as this thread, its finished
-/// leader is what is left to be seen and waited for: it takes the name, the
-/// group and the session the process had last. (Ids were kept in step:
-/// `credentials::change_ids`.)
+/// leader is what is left to be seen and waited for: it takes the name and the
+/// nice value the process had last. (Its ids were kept in step, `credentials`;
+/// its group and session are every thread's, `setpgid`.)
 pub(super) fn leave_to_leader(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize) {
     let leader = leader_of(tasks, slot);
     let last = tasks[slot].as_ref().filter(|task| task.linux.leads);
-    let Some((comm, sched, pgid, sid)) = last.map(|task| {
+    let Some((comm, sched)) = last.map(|task| {
         let (comm, _) = super::linuxstate::comm_of(task);
-        (comm, task.linux.sched, task.pgid, task.sid)
+        (comm, task.linux.sched)
     }) else {
         return;
     };
-    if let Some(task) = tasks[leader].as_mut().filter(|_| leader != slot) {
+    let over = tasks[leader].as_mut().filter(|_| leader != slot);
+    if let Some(task) = over.filter(|task| task.state == TaskState::Done) {
         task.linux.comm = comm;
         task.linux.sched = sched;
-        task.pgid = pgid;
-        task.sid = sid;
     }
 }
 

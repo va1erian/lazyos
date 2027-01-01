@@ -136,7 +136,7 @@ One process, or one thread of it.
 | `parent` | `U32` | int |
 | `group` | `U32` | int |
 | `session` | `U32` | int |
-| `state` | `U32` | int |
+| `state` | `RunState` | string (`RunState` variant) |
 | `threads` | `U32` | int |
 | `nice` | `I32` | int |
 | `cpu_ticks` | `U64` | int |

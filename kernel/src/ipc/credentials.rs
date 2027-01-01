@@ -446,6 +446,7 @@ pub fn transition_with(
     if before.uid != requested.uid || before.gid != requested.gid {
         landed(target_slot);
     }
+    ids::hand_on(target_slot);
     Ok(requested)
 }
 

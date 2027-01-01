@@ -111,7 +111,7 @@ pub mod irqwork;
 pub mod itimer;
 mod kernel_task;
 pub(crate) mod kick;
-mod kstack;
+pub(crate) mod kstack;
 #[cfg(lazyos_tests)]
 pub mod kthread;
 mod lifecycle;

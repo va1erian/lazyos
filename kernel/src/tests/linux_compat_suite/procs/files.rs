@@ -314,7 +314,8 @@ pub fn other_users() -> Result<(), String> {
 /// The files about the system: their values, and that they are only read.
 pub fn system_files() -> Result<(), String> {
     fresh()?;
-    let most = crate::limits::task_max().min(task::idle::TASK_SLOTS);
+    // The table is empty but for the kernel.
+    let most = task::free_slots();
     for (path, want) in [
         ("/proc/cmdline", String::from("\n")),
         ("/proc/sys/kernel/pid_max", format!("{}\n", task::MAX_TASKS)),

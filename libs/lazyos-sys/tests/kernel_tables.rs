@@ -17,6 +17,25 @@ fn kernel(path: &str) -> String {
         .replace("\r\n", "\n")
 }
 
+/// Every wait code the kernel's snapshot can carry (`kernel/src/sysinfo.rs`) is
+/// one `lazyos_sys::sysinfo` can name.
+#[test]
+fn every_wait_code_has_a_name() {
+    use lazyos_sys::sysinfo::WaitKind;
+    let source = kernel("sysinfo.rs");
+    let codes = source.split("pub mod wait {").nth(1).expect("the codes");
+    let codes: Vec<u64> = codes[..codes.find("\n}").expect("their end")]
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("pub const "))
+        .filter_map(|line| line.split(" = ").nth(1))
+        .map(|value| value.trim_end_matches(';').parse().expect("a code"))
+        .collect();
+    assert!(codes.len() >= 11, "{codes:?}");
+    for code in codes {
+        assert_ne!(WaitKind::from_code(code), WaitKind::Unknown, "code {code}");
+    }
+}
+
 /// The arms of the native routing table (`table`'s `match nr`): number -> the handler
 /// text up to the next arm (comments dropped).
 fn native_arms() -> BTreeMap<u64, String> {

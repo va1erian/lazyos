@@ -277,13 +277,26 @@ fn drop_timers_if_last(tasks: &[Option<Task>; MAX_TASKS], slot: usize) {
 /// its children's. The target must be in the caller's session, must not be a
 /// session leader, and `pgid` (0 means "the target's pid", forming a new group)
 /// must name an existing process in that session. Zombies cannot be re-grouped.
+///
+/// Group and session are the process's: whichever thread asks, its leader is
+/// meant and every thread's slot is written ([`regroup`]).
 pub(crate) fn setpgid(caller: usize, pid: i64, pgid: i64) -> Result<(), GroupError> {
     if pgid < 0 {
         return Err(GroupError::Invalid);
     }
     let mut tasks = TASKS.lock();
+    let caller = family::leader_of(&tasks, caller);
     let target = resolve_pid_locked(&tasks, caller, pid)?;
-    let (target_pid, target_sid, target_pgid, target_parent, target_done, caller_sid) = {
+    if family::leader_of(&tasks, target) != target {
+        return Err(GroupError::Invalid);
+    }
+    let over = |slot: usize| {
+        tasks[slot]
+            .as_ref()
+            .is_some_and(|t| t.state == TaskState::Done)
+    };
+    let ended = family::members(&tasks, target).all(over);
+    let (target_pid, target_sid, target_pgid, target_parent, caller_sid) = {
         let Some(target_task) = tasks[target].as_ref() else {
             return Err(GroupError::NoSuchProcess);
         };
@@ -295,11 +308,10 @@ pub(crate) fn setpgid(caller: usize, pid: i64, pgid: i64) -> Result<(), GroupErr
             target_task.sid,
             target_task.pgid,
             target_task.parent,
-            target_task.state == TaskState::Done,
             caller_task.sid,
         )
     };
-    if target_done {
+    if ended {
         return Err(GroupError::NoSuchProcess);
     }
     if target != caller && !same_process(&tasks, target_parent, caller) {
@@ -330,10 +342,21 @@ pub(crate) fn setpgid(caller: usize, pid: i64, pgid: i64) -> Result<(), GroupErr
     {
         return Err(GroupError::NoSuchProcess);
     }
-    if let Some(task) = tasks[target].as_mut() {
-        task.pgid = new_pgid;
-    }
+    regroup(&mut tasks, target, new_pgid, target_sid);
     Ok(())
+}
+
+/// Put the process of `leader` in group `pgid` of session `sid`.
+fn regroup(tasks: &mut [Option<Task>; MAX_TASKS], leader: usize, pgid: usize, sid: usize) {
+    for slot in 1..MAX_TASKS {
+        if family::leader_of(tasks, slot) != leader {
+            continue;
+        }
+        if let Some(task) = tasks[slot].as_mut() {
+            task.pgid = pgid;
+            task.sid = sid;
+        }
+    }
 }
 
 /// Whether a task outside `slot`'s process has `number` as its process group
@@ -374,12 +397,14 @@ fn descends_from(tasks: &[Option<Task>; MAX_TASKS], slot: usize, ancestor: usize
     false
 }
 
-/// `setsid()`: make `caller` a session and group leader, returning the new sid.
+/// `setsid()`: make `caller`'s process a session and group leader, returning the
+/// new sid.
 ///
 /// Fails with [`GroupError::NotPermitted`] while the caller is already a group
 /// leader (`pgid == pid`), exactly like Linux's `EPERM`.
 pub(crate) fn setsid(caller: usize) -> Result<usize, GroupError> {
     let mut tasks = TASKS.lock();
+    let caller = family::leader_of(&tasks, caller);
     let pid = pid_of(caller);
     let Some(task) = tasks[caller].as_ref() else {
         return Err(GroupError::NoSuchProcess);
@@ -387,10 +412,7 @@ pub(crate) fn setsid(caller: usize) -> Result<usize, GroupError> {
     if task.pgid == pid || number_in_use_outside(&tasks, caller, pid, false) {
         return Err(GroupError::NotPermitted);
     }
-    if let Some(task) = tasks[caller].as_mut() {
-        task.pgid = pid;
-        task.sid = pid;
-    }
+    regroup(&mut tasks, caller, pid, pid);
     Ok(pid)
 }
 
