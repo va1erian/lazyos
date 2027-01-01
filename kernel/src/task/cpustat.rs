@@ -101,6 +101,16 @@ pub(super) fn retire(tasks: &[Option<Task>; super::MAX_TASKS], slot: usize, task
     });
 }
 
+/// The reaped threads' ticks of process `tgid`, which stay. Takes the lock
+/// [`retire`] does, so the task table may be held.
+pub(super) fn retired(tgid: usize) -> u64 {
+    crate::arch::irq::without(|| {
+        let retired = RETIRED.lock();
+        let entry = retired.iter().flatten().find(|e| e.0 == tgid);
+        entry.map_or(0, |e| e.1)
+    })
+}
+
 /// The reaped threads' ticks of process `tgid`, forgotten (the process ended).
 pub(super) fn take_retired(tgid: usize) -> u64 {
     crate::arch::irq::without(|| {
@@ -293,12 +303,5 @@ pub const CAPACITY: usize = PROCESSES;
 /// Ticks kept for reaped threads of process `tgid` (the suite).
 #[cfg(lazyos_tests)]
 pub fn retired_for_test(tgid: usize) -> u64 {
-    crate::arch::irq::without(|| {
-        RETIRED
-            .lock()
-            .iter()
-            .flatten()
-            .find(|e| e.0 == tgid)
-            .map_or(0, |e| e.1)
-    })
+    retired(tgid)
 }

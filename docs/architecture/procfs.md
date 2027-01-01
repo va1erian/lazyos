@@ -28,7 +28,14 @@ are doing. Native programs ask the kernel through Messenger; Linux programs read
 | `/proc/cmdline`, `/proc/sys/kernel/{pid_max,threads-max,tainted,ostype,osrelease,hostname}` | `System` | the system about itself |
 
 `/proc/self` is the caller's process and `/proc/thread-self` the calling thread.
+`exe`, `cwd`, `fd/<n>`, `mounts` and `mountinfo` are there for the caller's own
+process only, under `self` or its number.
 Nothing under `/proc` can be written.
+
+CPU time is that of every thread the process had, so it never falls. After an
+`execve` from a thread other than the first, the process is described by that
+thread, as it is the one that goes on under the pid. A thread is found under its
+process's `task/` only: Linux also answers for `/proc/<tid>`, unlisted.
 
 Values the kernel does not keep are not invented. In `stat`, whose fields go by
 position, they are 0: the terminal, the faults, the start time, every memory
@@ -43,17 +50,24 @@ module can be loaded.
 ## Who is told what
 
 1. **Anybody sees that a process is there**, its parent, group, session, state,
-   threads, nice value and CPU time. Native syscalls 13 and 14 have always told
-   every task that, for `top`.
-2. **Ids and the program's name go to its own user.** "Own user" is the rule for
-   signals ([identity.md](identity.md), rule 7), so a service that lowered
-   itself to a user is not that user's. For anybody else `user` and
-   `owner_group` are absent and the name is the kernel's own for the task.
+   threads, nice value and CPU time. Native syscalls 13 and 14 tell every task
+   most of that, for `top`. New to other users are the nice value and which
+   tasks are threads of which process; neither says what a program works on, so
+   both are open.
+2. **Ids, and the name a program gave itself, go to its own user.** "Own user" is
+   the rule for signals ([identity.md](identity.md), rule 7), so a service that
+   lowered itself to a user is not that user's. For anybody else `user` and
+   `owner_group` are absent and the name is the kernel's for the task, which
+   syscalls 13 and 14 tell everybody: the file name of a program the system or a
+   shell started as a native one, a fixed word for others. So which native
+   program another user runs is no secret here.
    `/proc` has no way to say "absent" and shows 65534 (`nobody`), as Linux does
    for an id it cannot show.
 3. **A confined task sees its own process only**
    ([process-sandbox.md](process-sandbox.md)). Any other pid is `ENOENT`, or
-   `ESRCH`, as if it were free.
+   `ESRCH`, as if it were free. That goes for `/proc` and this interface;
+   syscalls 13 and 14 still list every task to it
+   ([process-sandbox.md](process-sandbox.md), residual gaps).
 4. **Arguments, environment, memory map, open files and the program's path of
    another process are not there at all.** They can carry secrets and
    addresses. `/proc/self/exe`, `cwd` and `fd` remain the caller's own.
@@ -61,7 +75,7 @@ module can be loaded.
 ## Races
 
 A pid is a slot of the task table and is used again. Each answer is taken under
-one lock, so it never mixes two processes, but the next answer may be about a
+one hold of the task table, the ids included, so it never mixes two processes, but the next answer may be about a
 new process with the same number. A file is written when it is opened: reading it
 later, or from the start again, gives the same text, so a program that watches a
 process must open the file each time.

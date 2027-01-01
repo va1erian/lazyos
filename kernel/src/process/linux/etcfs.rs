@@ -146,7 +146,7 @@ pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
     let text = match path {
         "/etc/passwd" => render_passwd(&account_source()),
         "/etc/group" => render_group(&account_source(), &group_source()),
-        "/etc/hostname" => String::from("lazyos\n"),
+        "/etc/hostname" => alloc::format!("{}\n", super::HOST_NAME),
         "/etc/os-release" => {
             String::from("NAME=LazyOS\nID=lazyos\nPRETTY_NAME=\"LazyOS\"\nVERSION_ID=0.1\n")
         }

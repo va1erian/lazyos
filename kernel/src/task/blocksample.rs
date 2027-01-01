@@ -66,7 +66,7 @@ fn wait_code(wait: WaitKind) -> u8 {
         WaitKind::Poll => 6,
         WaitKind::Signal => 7,
         WaitKind::Slot => 8,
-        WaitKind::Block => 9,
+        WaitKind::Block | WaitKind::Work => 9,
     }
 }
 

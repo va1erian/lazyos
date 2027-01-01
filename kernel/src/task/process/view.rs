@@ -2,15 +2,17 @@
 //! (`ipc::kernel_services::process`) answers and the files under `/proc` are
 //! written from (docs/architecture/procfs.md).
 //!
-//! A process is its thread-group leader's slot. Each function reads the task
-//! table once, so an answer is of one moment; the next one may find the pid
-//! gone or another process's. Nothing here decides what the caller may be told:
-//! the service does.
+//! A process is its thread-group leader's slot. Each function holds the task
+//! table once, for everything it reads (the credentials too, whose lock comes
+//! after the table's), so an answer is of one moment and one process; the next
+//! one may find the pid gone or another process's. Nothing here decides what the
+//! caller may be told: the service does.
 
 use alloc::vec::Vec;
 
+use crate::ipc::credentials::{self, Ids, Whose};
 use crate::task::family::{self, leader_of};
-use crate::task::{linuxstate, Task, TaskState, MAX_TASKS, TASKS};
+use crate::task::{cpustat, linuxstate, Task, TaskState, MAX_TASKS, TASKS};
 
 /// One process, or one thread of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,12 +27,16 @@ pub struct ProcView {
     /// Threads that still run, and the leader whether it does or not.
     pub threads: usize,
     pub nice: i8,
-    /// 100 Hz ticks: the thread's, or those of every thread still there.
+    /// 100 Hz ticks: the thread's, or those of every thread the process had.
     pub cpu_ticks: u64,
     /// The name the program runs under, and its length.
     pub comm: ([u8; 16], usize),
     /// The name the kernel gave the task.
     pub kernel_name: &'static str,
+    pub users: Ids,
+    pub groups: Ids,
+    /// Whether the current task is of the same user, as for a signal.
+    pub own: bool,
 }
 
 type Table = [Option<Task>; MAX_TASKS];
@@ -40,17 +46,27 @@ fn is_process(tasks: &Table, slot: usize) -> bool {
     tasks.get(slot).is_some_and(|task| task.is_some()) && leader_of(tasks, slot) == slot
 }
 
-/// The threads of process `pid`, lowest first: its leader, and every other one
+/// Every task of process `pid`, finished ones included.
+fn members(tasks: &Table, pid: usize) -> impl Iterator<Item = (usize, &Task)> + '_ {
+    let all = tasks.iter().enumerate();
+    all.filter_map(|(slot, task)| Some((slot, task.as_ref()?)))
+        .filter(move |(slot, _)| leader_of(tasks, *slot) == pid)
+}
+
+/// The thread process `pid` is described by: its leader, or the thread whose
+/// `execve` ended that one and goes on under its pid.
+fn first_thread(tasks: &Table, pid: usize) -> usize {
+    members(tasks, pid)
+        .find(|(_, task)| task.linux.leads && task.state != TaskState::Done)
+        .map_or(pid, |(slot, _)| slot)
+}
+
+/// The threads of process `pid`, lowest first: the first one, and every other
 /// that has not finished.
 fn threads_of(tasks: &Table, pid: usize) -> impl Iterator<Item = usize> + '_ {
-    tasks
-        .iter()
-        .enumerate()
-        .filter(move |(slot, task)| {
-            task.as_ref().is_some_and(|task| {
-                *slot == pid || (task.state != TaskState::Done && leader_of(tasks, *slot) == pid)
-            })
-        })
+    let first = first_thread(tasks, pid);
+    members(tasks, pid)
+        .filter(move |(slot, task)| *slot == first || task.state != TaskState::Done)
         .map(|(slot, _)| slot)
 }
 
@@ -78,29 +94,36 @@ pub fn threads(pid: usize, after: usize, most: usize) -> Option<Vec<usize>> {
 
 /// Process `pid`, or only its thread `tid`.
 pub fn view(pid: usize, tid: Option<usize>) -> Option<ProcView> {
+    let me = crate::task::current();
     let tasks = TASKS.lock();
     if !is_process(&tasks, pid) {
         return None;
     }
-    let (mut count, mut ticks, mut found) = (0, 0u64, tid.is_none());
-    for slot in threads_of(&tasks, pid) {
-        count += 1;
-        ticks = ticks.saturating_add(tasks[slot].as_ref().map_or(0, |task| task.cpu_ticks));
-        found |= tid == Some(slot);
-    }
-    let slot = tid.unwrap_or(pid);
-    let task = tasks.get(slot)?.as_ref().filter(|_| found)?;
+    let slot = match tid {
+        None => first_thread(&tasks, pid),
+        Some(tid) => threads_of(&tasks, pid).find(|&slot| slot == tid)?,
+    };
+    let task = tasks[slot].as_ref()?;
+    let leader = tasks[pid].as_ref()?;
+    // A thread that ends leaves its time to the process, which must never seem
+    // to have run for less than it had before.
+    let all = members(&tasks, pid).fold(cpustat::retired(pid), |sum, (_, task)| {
+        sum.saturating_add(task.cpu_ticks)
+    });
     Some(ProcView {
         pid,
-        tid: slot,
+        tid: tid.unwrap_or(pid),
         ppid: family::ppid(&tasks, pid),
-        pgid: task.pgid,
-        sid: task.sid,
+        pgid: leader.pgid,
+        sid: leader.sid,
         state: task.state,
-        threads: count,
+        threads: threads_of(&tasks, pid).count(),
         nice: task.linux.sched.nice,
-        cpu_ticks: if tid.is_some() { task.cpu_ticks } else { ticks },
+        cpu_ticks: if tid.is_some() { task.cpu_ticks } else { all },
         comm: linuxstate::comm_of(task),
         kernel_name: task.name,
+        users: credentials::ids_of(slot, Whose::User),
+        groups: credentials::ids_of(slot, Whose::Group),
+        own: credentials::same_user(me, slot),
     })
 }

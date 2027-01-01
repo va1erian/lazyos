@@ -7,8 +7,9 @@ service "os.lazy.process" implements os.lazy.process.v1;
 ///
 /// Anybody may ask which processes there are, whose children they are, what
 /// state they are in and how much they have run: `top` shows as much. Who a
-/// process belongs to and the name it runs under are told to its own user
-/// only; of another user's the ids are absent and the name is the kernel's own.
+/// process belongs to and the name it gave itself are told to its own user only;
+/// of another user's the ids are absent and the name is the one the kernel has
+/// for the task, which every task may read anyway.
 /// Nothing here says where a process keeps its memory, which files it has open
 /// or what its arguments are.
 ///
@@ -53,8 +54,8 @@ interface os.lazy.process.v1 {
         threads: U32 = 7,
         // -20 (most CPU) to 19 (least).
         nice: I32 = 8,
-        // CPU time used, in hundredths of a second; of a process, all its
-        // running threads'.
+        // CPU time used, in hundredths of a second; of a process, that of
+        // every thread it had.
         cpu_ticks: U64 = 9,
         // At most 15 bytes.
         name: String = 10,

@@ -66,6 +66,10 @@ pub fn methods() -> Result<(), String> {
         ] {
             check!(got == 3, "{what} gave {got}, not ESRCH");
         }
+        // At most 15 bytes, whatever the program calls itself.
+        call_it(g.leader, &[0xff; 15]);
+        let name = client.describe(pid).map_err(said)?.name;
+        check!(name.len() == 15, "a name of {} bytes", name.len());
         // 0 is the caller's own, from a thread too.
         task::harness::switch_current(g.threads[0]);
         let own = Client::try_connect(Direct)

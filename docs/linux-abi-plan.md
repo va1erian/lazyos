@@ -302,7 +302,7 @@ capability to change them, except that `execve` keeps only the effective one; se
 
 `/proc` has every process (`stat`, `status`, `comm`, `task/<tid>`), `cmdline` and
 the system's own values in `sys/kernel`. Another user's process shows neither
-its ids nor its program's name; see
+its ids nor the name it gave itself; see
 [architecture/procfs.md](architecture/procfs.md).
 
 ### L3 — Threads and synchronization

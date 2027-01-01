@@ -12,12 +12,16 @@ use messenger_generated::os_lazy_process_v1 as wire;
 mod files;
 mod service;
 mod soak;
+mod threads;
 
 type Client = wire::Client<Direct>;
 
 pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("proc_files_of_a_process", files::of_a_process),
     ("proc_files_of_threads", files::of_threads),
+    ("proc_cpu_time_never_falls", threads::cpu_time_never_falls),
+    ("proc_exec_from_a_thread", threads::exec_from_a_thread),
+    ("proc_thread_pages", threads::pages),
     ("proc_states", files::states),
     ("proc_names", files::names),
     ("proc_other_users", files::other_users),

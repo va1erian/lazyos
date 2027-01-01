@@ -4,8 +4,8 @@
 //! is decided here, once, for both (docs/architecture/procfs.md):
 //!
 //! * a confined task sees its own process and no other;
-//! * anybody else sees every process, as `top` does, but the ids and the
-//!   program name of its own user's only.
+//! * anybody else sees every process, as `top` does, but the ids and the name a
+//!   program gave itself of its own user's only.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -17,7 +17,7 @@ pub use messenger_generated::os_lazy_process_v1 as wire;
 
 use super::{encode, Request};
 use crate::ipc::confine;
-use crate::ipc::credentials::{self, Whose};
+use crate::ipc::credentials::{self, Ids};
 use crate::process::linux::{HOST_NAME, OS_TYPE, RELEASE};
 use crate::task::process::view::{self, ProcView};
 use crate::task::{self, TaskState, WaitKind};
@@ -27,6 +27,8 @@ pub const NAME: &str = wire::SERVICE_NAME;
 /// The interface id.
 pub const INTERFACE: u64 = wire::INTERFACE_ID;
 
+/// Most bytes in a name.
+const NAME_MAX: usize = 15;
 /// Most ids in one answer.
 const PAGE: usize = 256;
 
@@ -117,7 +119,7 @@ pub fn threads(pid: usize, after: usize) -> Option<Vec<usize>> {
 /// `None` when it knows of none.
 pub fn describe(pid: usize, tid: Option<usize>) -> Option<wire::ProcessInfo> {
     let seen = in_sight(pid).then(|| view::view(pid, tid))??;
-    let own = pid == task::linuxstate::tgid() || credentials::same_user(task::current(), seen.tid);
+    let own = pid == task::linuxstate::tgid() || seen.own;
     Some(wire::ProcessInfo {
         pid: seen.pid as u32,
         tid: seen.tid as u32,
@@ -129,23 +131,29 @@ pub fn describe(pid: usize, tid: Option<usize>) -> Option<wire::ProcessInfo> {
         nice: i32::from(seen.nice),
         cpu_ticks: seen.cpu_ticks,
         name: name(&seen, own),
-        user: own.then(|| owner(seen.tid, Whose::User)),
-        owner_group: own.then(|| owner(seen.tid, Whose::Group)),
+        user: own.then(|| owner(seen.users)),
+        owner_group: own.then(|| owner(seen.groups)),
     })
 }
 
-/// The program's name for its own user, the kernel's name for the task for
-/// anybody else.
+/// The name the program goes by for its own user, the kernel's name for the
+/// task (what syscalls 13 and 14 tell everybody) for anybody else.
 fn name(view: &ProcView, own: bool) -> String {
+    let (bytes, len) = &view.comm;
     if own {
-        let (bytes, len) = &view.comm;
-        return String::from_utf8_lossy(&bytes[..*len]).into_owned();
+        short(&String::from_utf8_lossy(&bytes[..*len]))
+    } else {
+        short(view.kernel_name)
     }
-    view.kernel_name.chars().take(15).collect()
 }
 
-fn owner(slot: usize, whose: Whose) -> wire::OwnerIds {
-    let ids = credentials::ids_of(slot, whose);
+/// As much of `name` as the interface promises at most, in whole characters.
+fn short(name: &str) -> String {
+    let end = name.floor_char_boundary(NAME_MAX);
+    String::from(&name[..end])
+}
+
+fn owner(ids: Ids) -> wire::OwnerIds {
     wire::OwnerIds {
         real: ids.real,
         effective: ids.effective,

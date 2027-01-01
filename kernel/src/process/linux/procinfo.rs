@@ -16,6 +16,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::{OS_TYPE, RELEASE};
 use crate::ipc::kernel_services::process::system;
 use crate::task;
 
@@ -88,7 +89,7 @@ fn stat() -> String {
 fn version() -> String {
     let image = crate::fs::boot_image::get().map_or_else(String::new, |id| format!(" image {id}"));
     let machine = super::abi::MACHINE;
-    format!("LazyOS version 0.1.0 ({machine}) Linux-compatible ABI{image}\n")
+    format!("{OS_TYPE} version {RELEASE} ({machine}) Linux-compatible ABI{image}\n")
 }
 
 fn filesystems() -> String {

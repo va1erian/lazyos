@@ -215,7 +215,8 @@ signal to another process
 it does *not* do: the app's own `files` stay consent text, a confined process
 is still the user's uid (the label, not ownership, protects the user's
 files), and the gaps listed on that page (a shared audit ring, a path-based gate)
-apply. Under `/proc` it finds only its own process
+apply. Under `/proc` it finds only its own process, though native
+syscalls 13 and 14 still list every task
 ([`architecture/procfs.md`](architecture/procfs.md)).
 
 ---

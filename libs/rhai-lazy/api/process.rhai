@@ -11,8 +11,9 @@
 //
 // Anybody may ask which processes there are, whose children they are, what
 // state they are in and how much they have run: `top` shows as much. Who a
-// process belongs to and the name it runs under are told to its own user
-// only; of another user's the ids are absent and the name is the kernel's own.
+// process belongs to and the name it gave itself are told to its own user only;
+// of another user's the ids are absent and the name is the one the kernel has
+// for the task, which every task may read anyway.
 // Nothing here says where a process keeps its memory, which files it has open
 // or what its arguments are.
 //

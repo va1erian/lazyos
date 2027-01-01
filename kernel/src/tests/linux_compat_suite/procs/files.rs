@@ -43,8 +43,23 @@ pub fn of_a_process() -> Result<(), String> {
 
     // The process itself: by number, and as `self`.
     task::harness::switch_current(pid);
-    let (own, by_number) = (text("/proc/self/stat")?, text(&format!("{dir}/stat"))?);
-    check!(own == by_number, "{own:?} and {by_number:?}");
+    for file in ["stat", "status", "mounts", "mountinfo"] {
+        let (own, number) = (format!("/proc/self/{file}"), format!("{dir}/{file}"));
+        check!(text(&own)? == text(&number)?, "{file} by number");
+    }
+    check!(list(&dir) == list("/proc/self"), "{:?}", list(&dir));
+    for link in ["exe", "cwd"] {
+        let target = |base: &str| {
+            let (name, mut buf) = (cpath(&format!("{base}/{link}")), [0u8; 64]);
+            let n = sys(89, &[name.as_ptr() as u64, buf.as_mut_ptr() as u64, 64]);
+            (n, buf)
+        };
+        let own = target("/proc/self");
+        check!(
+            (own.0 as i64) > 0 && target(&dir) == own,
+            "{link} by number"
+        );
+    }
     task::harness::switch_current(task::KERNEL_TASK);
 
     let free = (1..task::MAX_TASKS)
@@ -66,6 +81,10 @@ pub fn of_a_process() -> Result<(), String> {
         format!("{dir}/task/{pid}/task"),
         format!("{dir}/task/{pid}/stat/x"),
     ];
+    check!(
+        read(&format!("{dir}/mounts")) == Err(ENOENT),
+        "another process's mount table"
+    );
     for path in &wrong {
         check!(read(path) == Err(ENOENT), "{path}: {:?}", read(path));
         check!(owner(path) == Err(ENOENT), "{path}: {:?}", owner(path));
@@ -170,6 +189,7 @@ pub fn states() -> Result<(), String> {
         .collect();
     cases.push((blocked(WaitKind::Signal), "T (stopped)"));
     cases.push((blocked(WaitKind::Block), "D (disk sleep)"));
+    cases.push((blocked(WaitKind::Work), "S (sleeping)"));
     cases.push((TaskState::Runnable, "R (running)"));
     for (state, words) in cases {
         task::harness::set_state(pid, state);
@@ -211,7 +231,7 @@ pub fn names() -> Result<(), String> {
         let want = shown.replace('\\', "\\\\").replace('\n', "\\n");
         check!(row(&status, "Name")? == want, "{name:?}: Name");
         check!(
-            text(&status)?.lines().count() == 9,
+            text(&status)?.lines().count() == 8,
             "{name:?}: {:?}",
             text(&status)
         );
@@ -233,6 +253,10 @@ pub fn other_users() -> Result<(), String> {
     let result = (|| {
         as_user(1000);
         check!(row(&status, "Name")? == "diary", "its own user");
+        check!(
+            !text(&status)?.contains("ThreadSignals"),
+            "the count is the process's own"
+        );
         check!(
             row(&status, "Uid")? == "1000\t1000\t1000\t1000",
             "its own user"

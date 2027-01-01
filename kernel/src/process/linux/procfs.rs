@@ -30,7 +30,7 @@ enum Kind {
 
 impl Kind {
     fn at(path: &str) -> Option<Kind> {
-        match path {
+        match &*super::procpid::as_self(path) {
             "/proc/mounts" | "/proc/self/mounts" => Some(Kind::Mounts),
             "/proc/self/mountinfo" => Some(Kind::MountInfo),
             _ => None,
@@ -220,7 +220,7 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
             }
             files("/proc/", &mut names);
         }
-        "/proc/self" => {
+        _ if super::procpid::as_self(dir) == "/proc/self" => {
             names.extend(super::procpid::children(dir)?);
             files("/proc/self/", &mut names);
         }

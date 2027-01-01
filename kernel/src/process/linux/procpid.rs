@@ -11,12 +11,14 @@
 //! What the kernel does not keep (memory sizes, the start time, the faults) is
 //! zero in `stat` and left out of `status`.
 
+use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 
 use crate::fs::vfs::{self, FileKind, Meta};
 use crate::ipc::kernel_services::process::{self, wire};
+use crate::latency::window::poll_point;
 use crate::task;
 
 /// Who an entry belongs to when the caller may not be told.
@@ -60,6 +62,20 @@ struct Place {
 fn number(text: &str) -> Option<usize> {
     let plain = text.bytes().all(|byte| byte.is_ascii_digit()) && !text.starts_with('0');
     plain.then(|| text.parse().ok())?
+}
+
+/// `path` with the caller's own pid written `self`, for the entries a process
+/// is only shown of itself (`exe`, `cwd`, `fd`, the mount tables).
+pub(super) fn as_self(path: &str) -> Cow<'_, str> {
+    let own = path.strip_prefix("/proc/").and_then(|rest| {
+        let (pid, entry) = rest.split_once('/').unwrap_or((rest, ""));
+        (number(pid)? == task::linuxstate::tgid()).then_some(entry)
+    });
+    match own {
+        None => Cow::Borrowed(path),
+        Some("") => Cow::Borrowed("/proc/self"),
+        Some(entry) => Cow::Owned(format!("/proc/self/{entry}")),
+    }
 }
 
 impl Place {
@@ -154,8 +170,8 @@ fn status(info: &wire::ProcessInfo) -> String {
         id_row(&info.owner_group),
         info.threads,
     );
-    if info.user.is_some() {
-        let sent = task::linuxstate::thread_signals(info.pid as usize);
+    if info.pid as usize == task::linuxstate::tgid() {
+        let sent = task::linuxstate::thread_signals();
         text.push_str(&format!("LazyOS_ThreadSignals:\t{sent}\n"));
     }
     text
@@ -226,6 +242,7 @@ pub(super) fn children(path: &str) -> Option<Vec<(String, bool)>> {
                 };
                 names.extend(page.iter().map(|tid| (tid.to_string(), true)));
                 after = last;
+                poll_point();
             }
         }
         Node::Dir => {
@@ -248,5 +265,6 @@ pub(super) fn pids() -> Vec<String> {
         };
         names.extend(page.iter().map(|pid| pid.to_string()));
         after = last;
+        poll_point();
     }
 }

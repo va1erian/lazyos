@@ -51,6 +51,9 @@ pub struct LinuxExtras {
     /// per-thread signal path is used (JavaScriptCore's collector suspends a
     /// parked mutator with one).
     pub thread_signals: u64,
+    /// A thread whose `execve` ended the leader: the process goes on as this
+    /// one, under the leader's pid (`memstate::carry_leader`).
+    pub leads: bool,
     /// `prctl(PR_SET_PDEATHSIG)`: the signal sent to this process when its
     /// parent process exits (0: none). Kept on the thread-group leader, which
     /// is the task the parent's `fork` created; a fork clears it.
@@ -153,6 +156,7 @@ pub(super) fn for_thread(parent: &mut Task, leader: usize, share: ThreadShare) -
         ctty: parent.linux.ctty.clone(),
         sched: parent.linux.sched.for_child(),
         thread_signals: 0,
+        leads: false,
         pdeathsig: parent.linux.pdeathsig,
     }
 }
@@ -184,9 +188,9 @@ pub fn note_thread_signal() {
     });
 }
 
-/// How many thread-directed signals process `pid` has sent.
-pub fn thread_signals(pid: usize) -> u64 {
-    with_extras_of(pid, |extras| extras.thread_signals).unwrap_or(0)
+/// How many thread-directed signals the calling task's process has sent.
+pub fn thread_signals() -> u64 {
+    with_extras_of(tgid(), |extras| extras.thread_signals).unwrap_or(0)
 }
 
 /// The signal that ended `slot` (0 for a normal exit; tests and diagnostics).

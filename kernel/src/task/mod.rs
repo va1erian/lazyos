@@ -252,14 +252,14 @@ pub enum WaitKind {
     UnixAccept,
     /// Waiting for one of a `poll` set to become ready.
     Poll,
-    /// Parked by a stop signal (`SIGSTOP`/`SIGTSTP`/...). Only `SIGCONT`
-    /// wakes a task in this state; other signals leave it stopped.
+    /// Parked by a stop signal (`SIGSTOP`, ...): only `SIGCONT` wakes it.
     Signal,
     /// Waiting for a task slot to become free (`clone` under table pressure).
     Slot,
-    /// Waiting for a user-space block provider (`usbd`) to finish a request
-    /// (`block::provider`), or the provider waiting for work.
+    /// Waiting for a user-space provider to finish a request (`block::provider`).
     Block,
+    /// A user-space provider waiting for a request.
+    Work,
 }
 
 /// How a blocked task's wait ended. The wake path records it, the wait loop

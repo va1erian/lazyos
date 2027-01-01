@@ -489,3 +489,10 @@ pub fn set_group(slot: usize, pgid: usize, sid: usize) {
         task.sid = sid;
     }
 }
+
+/// Let `slot` have run for `ticks`.
+pub fn set_cpu_ticks(slot: usize, ticks: u64) {
+    if let Some(task) = TASKS.lock()[slot].as_mut() {
+        task.cpu_ticks = ticks;
+    }
+}
