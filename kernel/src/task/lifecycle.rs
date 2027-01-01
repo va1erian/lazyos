@@ -110,6 +110,7 @@ pub(super) fn release_address_space(aspace: AddressSpace) -> usize {
     forget_bumps(aspace);
     signal::forget(aspace);
     super::itimer::forget(aspace);
+    crate::ipc::mqueue::forget(aspace);
     super::guard::forget(aspace);
     mem::free_user_table(aspace)
 }

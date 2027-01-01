@@ -42,7 +42,8 @@ pub fn send_to_thread(
 /// `thread_directed`. The timer is its own sender, so no credential check
 /// applies; a signal that is ignored or blocked is handled by the usual
 /// rules. `SIGKILL` and `SIGSTOP` are refused when a timer is created, never
-/// reached here.
+/// reached here. An `mq_notify` is sent the same way, for the same reason:
+/// its process asked for it.
 pub fn send_timer(target: usize, sig: u8, info: SigInfo, thread_directed: bool) {
     let scope = if thread_directed {
         Scope::Thread

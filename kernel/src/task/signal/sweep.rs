@@ -128,6 +128,11 @@ pub(super) fn has_deliverable(aspace: AddressSpace, slot: usize) -> bool {
 /// syscall return, as Linux interrupts a blocking call). Without it a task
 /// parked in a long wait (an idle desktop client, P7) keeps a `SIGTERM`, and
 /// even the `SIGKILL` that follows it, waiting until its own deadline.
+///
+/// A wait that is awake to look at the clock asks this too, before it parks
+/// again: a signal that came meanwhile woke nobody. An ignored one (a child's
+/// end) ends no wait: [`native_fatal_pending`](super::native_fatal_pending)
+/// drops it.
 pub fn wait_interrupted(slot: usize) -> bool {
     if super::killed(slot) || super::native_fatal_pending(slot).is_some() {
         return true;

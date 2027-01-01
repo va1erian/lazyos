@@ -123,6 +123,7 @@ pub(super) fn sys_lseek(fd: u64, offset: u64, whence: u64) -> u64 {
         | FdKind::Pipe
         | FdKind::Socket
         | FdKind::EventFd
+        | FdKind::Queue
         | FdKind::Epoll
         | FdKind::Listener
         | FdKind::Endpoint

@@ -115,6 +115,7 @@ pub fn set_aspace(value: AddressSpace) {
         // `execve` starts a fresh signal disposition table (Linux keeps SIG_IGN
         // but resets handlers; a fresh table means ignored ones reset too).
         signal::forget(old);
+        crate::ipc::mqueue::forget(old);
         // The old image's shared file pages go to their files now, in the
         // exec'ing task's own context.
         mem::filemap::flush_table(old);

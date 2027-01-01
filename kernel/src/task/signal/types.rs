@@ -101,6 +101,17 @@ impl SigInfo {
         }
     }
 
+    /// A message queue's `mq_notify`: the sender of the message, and the
+    /// `sigev_value` in `addr`.
+    pub const fn message_queue(pid: usize, uid: u32, value: u64) -> Self {
+        SigInfo {
+            code: SI_MESGQ,
+            pid,
+            uid,
+            addr: value,
+        }
+    }
+
     /// A synchronous fault reported by the kernel.
     pub const fn fault(code: i32, addr: u64) -> Self {
         SigInfo {

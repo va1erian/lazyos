@@ -22,6 +22,7 @@ pub fn fd_kind_at(slot: usize, fd: usize) -> FdKind {
             Fd::Inet { .. } => FdKind::Inet,
             Fd::Endpoint { .. } => FdKind::Endpoint,
             Fd::Memfd { .. } => FdKind::Memfd,
+            Fd::Queue { .. } => FdKind::Queue,
         },
         _ => FdKind::Closed,
     }

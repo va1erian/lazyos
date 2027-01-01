@@ -140,6 +140,7 @@ pub fn fd_close(fd: usize) -> bool {
     };
     drop(junk);
     if let Some(file) = &old {
+        file.closed_by_owner();
         for epoll in &orphaned {
             Epoll::drop_fd_if(epoll, fd, file);
         }
@@ -174,6 +175,7 @@ pub fn fd_kind(fd: usize) -> FdKind {
             Fd::Pty { .. } => FdKind::Pty,
             Fd::Endpoint { .. } => FdKind::Endpoint,
             Fd::Memfd { .. } => FdKind::Memfd,
+            Fd::Queue { .. } => FdKind::Queue,
         },
         _ => FdKind::Closed,
     }
@@ -284,6 +286,14 @@ pub fn fd_status(fd: usize) -> Option<u64> {
         Fd::Inet { sock } => Some(2 | (u64::from(sock.nonblock()) * O_NONBLOCK)),
         Fd::Pty { pty, master } => Some(2 | (u64::from(pty.nonblock(*master)) * O_NONBLOCK)),
         Fd::Memfd { .. } => Some(2), // O_RDWR
+        Fd::Queue { file } => {
+            let access = match (file.readable(), file.writable()) {
+                (true, true) => 2,
+                (false, true) => 1,
+                _ => 0,
+            };
+            Some(access | (u64::from(file.nonblock()) * O_NONBLOCK))
+        }
     }
 }
 
@@ -320,6 +330,10 @@ pub fn fd_set_status(fd: usize, nonblock: bool) -> bool {
         }
         Fd::Event { event } => {
             event.set_nonblock(nonblock);
+            true
+        }
+        Fd::Queue { file } => {
+            file.set_nonblock(nonblock);
             true
         }
         Fd::Epoll { epoll } => {

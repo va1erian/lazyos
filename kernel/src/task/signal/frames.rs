@@ -125,7 +125,7 @@ pub fn build_linux_frame_fp(
     } else {
         write_u32(si + 16, info.pid as u32);
         write_u32(si + 20, info.uid);
-        if info.code == SI_TIMER {
+        if matches!(info.code, SI_TIMER | SI_MESGQ) {
             write_u64(si + 24, info.addr);
         }
     }

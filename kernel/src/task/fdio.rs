@@ -267,6 +267,9 @@ pub fn fd_dup2(old: usize, new: usize) -> Option<usize> {
             Err(refused) => (refused, None),
         }
     };
+    if result.is_some() {
+        replaced.closed_by_owner();
+    }
     // The replaced (or refused) descriptor may be a pipe end; drop it unlocked.
     drop(replaced);
     drop(junk);

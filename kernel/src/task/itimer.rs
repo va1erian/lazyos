@@ -491,7 +491,7 @@ pub fn exec(old: AddressSpace, new: AddressSpace) {
 
 mod fire;
 mod posix;
-pub use fire::{charge_cpu, fire_due_now};
+pub use fire::{charge_cpu, fire_due_now, live_thread};
 pub use posix::{clock_of, create, delete, gettime, overrun, settime};
 
 #[cfg(lazyos_tests)]

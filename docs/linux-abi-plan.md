@@ -175,6 +175,12 @@
 > objects through Messenger:
 > [`architecture/shared-memory.md`](architecture/shared-memory.md).
 
+> **POSIX message queues.** `mq_open` to `mq_getsetattr` (240 to 245) are
+> supported, and `os.lazy.mqueue.v1` reaches the same queues through Messenger:
+> [`architecture/message-queues.md`](architecture/message-queues.md). Gaps:
+> `mq_notify` with `SIGEV_THREAD`, which a C library does through a netlink
+> socket, and the `mqueue` filesystem that lists queues as files.
+
 > **`sched_setattr`/`sched_getattr` (314, 315): supported (W2).** The plain
 > policies (`SCHED_OTHER`, `SCHED_BATCH`, `SCHED_IDLE`) with a nice value are
 > accepted, kept per thread, read back by `sched_getattr` and

@@ -127,6 +127,8 @@ pub(super) fn sys_write(fd: u64, ptr: u64, len: u64) -> u64 {
         FdKind::Closed | FdKind::Epoll | FdKind::Listener => err(EBADF),
         // Readiness only: messages are taken with the Messenger `recv`.
         FdKind::Endpoint => err(EINVAL),
+        // Messages go through `mq_timedsend` and `mq_timedreceive`.
+        FdKind::Queue => err(EINVAL),
     }
 }
 
@@ -327,6 +329,8 @@ pub(super) fn sys_read(fd: u64, ptr: u64, len: u64) -> u64 {
         FdKind::Closed | FdKind::Epoll | FdKind::Listener => err(EBADF),
         // Readiness only: messages are taken with the Messenger `recv`.
         FdKind::Endpoint => err(EINVAL),
+        // Messages go through `mq_timedsend` and `mq_timedreceive`.
+        FdKind::Queue => err(EINVAL),
     }
 }
 

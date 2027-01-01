@@ -88,7 +88,9 @@ pub fn served_calls_answer_at_once() -> Result<(), String> {
             method_of(&polled.map_err(reason)?)? == USER,
             "not the caller"
         );
-        // Out of order, and through the check that never parks.
+        // Out of order, and through the check that never parks. Calls nobody
+        // drained left their ends in this task's queue.
+        channels::completion::forget(task::current());
         let first = channels::begin_call(handle, 1, &request, None).map_err(reason)?;
         let second = channels::begin_call(handle, 1, &request, None).map_err(reason)?;
         channels::await_reply_now(second).map_err(reason)?;

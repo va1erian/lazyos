@@ -4,9 +4,10 @@
 caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path:
 symbolic links and what goes with them, and [FIFOs](fifos.md)),
 `os.lazy.identity.v1` (the caller's own ids, [identity.md](identity.md)),
-`os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)) and
+`os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)),
 `os.lazy.shm.v1` (shared memory objects by name,
-[shared-memory.md](shared-memory.md)).
+[shared-memory.md](shared-memory.md)) and `os.lazy.mqueue.v1` (message queues by
+name, [message-queues.md](message-queues.md)).
 
 **Key files**
 
@@ -19,6 +20,7 @@ symbolic links and what goes with them, and [FIFOs](fifos.md)),
 | `kernel/src/ipc/kernel_services/identity.rs` | The methods: one `credentials::change_ids` call each |
 | `kernel/src/ipc/kernel_services/process.rs` | The methods, and what a caller may be told |
 | `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | The same for the files of `/dev/shm` |
+| `kernel/src/ipc/kernel_services/mqueue.rs`, `idl/mqueue.midl` | POSIX message queues: one `ipc::mqueue` call each |
 | `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
 | `kernel/src/tests/ipc_channel_suite/served.rs` | The channel's tests and soak |
 | `kernel/src/tests/ext2_suite/data_fds/{symlinks,fifos}/service.rs` | The interface's tests |

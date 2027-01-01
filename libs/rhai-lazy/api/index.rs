@@ -169,6 +169,12 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[],
     },
     ApiModule {
+        alias: "mqueue",
+        interface: "os.lazy.mqueue.v1",
+        source: include_str!("mqueue.rhai"),
+        topics: &[],
+    },
+    ApiModule {
         alias: "net_nic",
         interface: "os.lazy.net.nic.v1",
         source: include_str!("net_nic.rhai"),

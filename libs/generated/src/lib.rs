@@ -167,6 +167,11 @@ pub mod os_lazy_mimed_v1;
 #[rustfmt::skip]
 pub mod os_lazy_mount_v1;
 
+#[cfg(feature = "mqueue_v1")]
+/// `os.lazy.mqueue.v1` (interface id `0x8be23a24503aae6a`).
+#[rustfmt::skip]
+pub mod os_lazy_mqueue_v1;
+
 #[cfg(feature = "net_nic_v1")]
 /// `os.lazy.net.nic.v1` (interface id `0x6748c83c2024715b`).
 #[rustfmt::skip]

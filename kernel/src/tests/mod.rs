@@ -198,6 +198,7 @@ mod loader_suite;
 mod mem_suite;
 mod messenger_suite;
 mod mount_suite;
+mod mqueue_suite;
 mod mux_suite;
 mod native_exec_suite;
 mod notify_suite;

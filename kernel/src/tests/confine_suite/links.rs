@@ -201,3 +201,42 @@ pub fn shared_memory() -> Result<(), String> {
         })
     })
 }
+
+/// Message queues go by the same rules, as files of `/dev/mqueue`.
+pub fn message_queues() -> Result<(), String> {
+    use messenger_generated::os_lazy_mqueue_v1 as mqueue;
+    const REFUSED: u64 = EPERM.unsigned_abs();
+    const MQ_OPEN: u64 = 240;
+    with_world(|| {
+        published(|| {
+            let client = mqueue::Client::try_connect(Direct).map_err(|_| "connect")?;
+            as_plain_user();
+            let made = code(client.create("theirs", 0o666, 1, 8));
+            check!(made == 0, "the plain user: {made}");
+            confine_as_user(RULES, &[mqueue::INTERFACE_ID])?;
+            let refused = [
+                ("create", code(client.create("new", 0o600, 1, 8))),
+                ("send", code(client.send("theirs", 0, b"x", 0))),
+                ("receive", code(client.receive("theirs", 0))),
+                ("stat", code(client.stat("theirs"))),
+                ("list", code(client.list(""))),
+                ("remove", code(client.remove("theirs"))),
+            ];
+            for (what, got) in refused {
+                check!(got == REFUSED, "{what} gave {got}");
+            }
+            let name = c("theirs");
+            let got = process::linux::dispatch_args_for_test(
+                MQ_OPEN,
+                name.as_ptr() as u64,
+                O_RDONLY,
+                0,
+                0,
+            ) as i64;
+            check!(got == EPERM, "the sandbox opened a queue: {got}");
+            as_plain_user();
+            check!(code(client.remove("theirs")) == 0, "remove");
+            Ok(())
+        })
+    })
+}

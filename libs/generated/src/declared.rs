@@ -620,6 +620,11 @@ pub static DECLARED_SERVICES: &[services::ServiceDecl] = &[
         interfaces: &[services::Served { name: "os.lazy.mount.v1", id: 0x9d456629506ac305 }],
     },
     services::ServiceDecl {
+        name: "os.lazy.mqueue",
+        instanced: false,
+        interfaces: &[services::Served { name: "os.lazy.mqueue.v1", id: 0x8be23a24503aae6a }],
+    },
+    services::ServiceDecl {
         name: "os.lazy.net.nic/",
         instanced: true,
         interfaces: &[services::Served { name: "os.lazy.net.nic.v1", id: 0x6748c83c2024715b }],

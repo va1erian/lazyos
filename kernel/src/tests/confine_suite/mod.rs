@@ -346,6 +346,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("confine_fifos", links::fifos),
     ("confine_vfs_service", links::vfs_service),
     ("confine_shared_memory", links::shared_memory),
+    ("confine_message_queues", links::message_queues),
     ("confine_execve_and_native_programs", entry::execve_refused),
     ("confine_native_filesystem_calls", entry::native_calls),
     (

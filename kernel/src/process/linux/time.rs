@@ -193,7 +193,7 @@ const REALTIME_RECHECK_NS: u64 = NS_PER_SEC;
 
 /// Sleep until the wall clock reaches `(sec, nsec)`, following any
 /// `clock_settime` step in either direction within `REALTIME_RECHECK_NS`.
-fn sleep_until_realtime(sec: u64, nsec: u64) -> u64 {
+pub(super) fn sleep_until_realtime(sec: u64, nsec: u64) -> u64 {
     loop {
         let target = clock_deadline_ns(CLOCK_REALTIME, sec, nsec);
         let now = now_ns();
@@ -201,11 +201,12 @@ fn sleep_until_realtime(sec: u64, nsec: u64) -> u64 {
             return 0;
         }
         let step = target.min(now.saturating_add(REALTIME_RECHECK_NS));
-        if let WakeReason::Interrupted = task::wait_sleep_ns(step) {
-            if task::signal::wait_interrupted(task::current()) {
-                return err(EINTR);
-            }
+        // Asked before each sleep and not by what ended the last: a signal that
+        // came while the task was awake to look at the clock woke nobody.
+        if task::signal::wait_interrupted(task::current()) {
+            return err(EINTR);
         }
+        task::wait_sleep_ns(step);
     }
 }
 

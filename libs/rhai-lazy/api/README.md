@@ -58,6 +58,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::logind`](#syslogind) | `os.lazy.logind.v1` |
 | [`sys::mimed`](#sysmimed) | `os.lazy.mimed.v1` |
 | [`sys::mount`](#sysmount) | `os.lazy.mount.v1` |
+| [`sys::mqueue`](#sysmqueue) | `os.lazy.mqueue.v1` |
 | [`sys::net_nic`](#sysnet_nic) | `os.lazy.net.nic.v1` |
 | [`sys::net_stack`](#sysnet_stack) | `os.lazy.net.stack.v1` |
 | [`sys::net_socket`](#sysnet_socket) | `os.lazy.net.socket.v1` |
@@ -607,6 +608,22 @@ The network mount service (docs/smb-plan.md §3.4): `mountd` starts and
 | `eject(disk, force)` | `Eject(disk: String, force: Bool) -> (state: String, detail: String)` | Eject the volume on `disk` (`usb<n>`): flush, close and unmount it, |
 | `new_mount_info()` | struct `MountInfo` | a `MountInfo` at its zero value |
 | `new_volume_info()` | struct `VolumeInfo` | a `VolumeInfo` at its zero value |
+
+## `sys::mqueue`
+
+Interface `os.lazy.mqueue.v1`, source [`mqueue.rhai`](mqueue.rhai).
+
+POSIX message queues by name (`docs/architecture/message-queues.md`): the
+
+| Function | IDL | About |
+|---|---|---|
+| `create(name, mode, capacity, message_size)` | `Create(name: String, mode: U32, capacity: U32, message_size: U32) -> ()` | Make the queue `name`, owned by the caller, for `capacity` messages (1 to |
+| `list(after)` | `List(after: String) -> (names: Array<String>)` | The first names after `after` in byte order; an empty `after` starts from |
+| `stat(name)` | `Stat(name: String) -> (info: QueueInfo)` | What the queue is. |
+| `send(name, priority, data, wait_ms)` | `Send(name: String, priority: U32, data: Bytes, wait_ms: U32) -> ()` | Put a message in the queue. Higher priorities (at most 32767) are received |
+| `receive(name, wait_ms)` | `Receive(name: String, wait_ms: U32) -> (priority: U32, data: Bytes)` | Take the oldest message of the highest priority. While there is none the |
+| `remove(name)` | `Remove(name: String) -> ()` | Take the name away. Programs that have the queue open keep it until they |
+| `new_queue_info()` | struct `QueueInfo` | a `QueueInfo` at its zero value |
 
 ## `sys::net_nic`
 
