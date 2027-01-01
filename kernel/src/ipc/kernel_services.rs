@@ -7,6 +7,7 @@
 //! it like any service; what differs is who does the work: the caller, with
 //! its own user, groups and label.
 //!
+//! * [`mqueue`]: `os.lazy.mqueue.v1`, POSIX message queues by name.
 //! * [`shm`]: `os.lazy.shm.v1`, POSIX shared memory objects by name.
 //! * [`vfs`]: `os.lazy.vfs.v1`, files by path.
 

@@ -25,8 +25,10 @@
 // Refusals are the standard error field with a Linux errno: `ENOENT`,
 // `EEXIST`, `EACCES`, `EPERM`, `EINVAL`, `ENAMETOOLONG`, `EAGAIN` and
 // `ETIMEDOUT` as said below, `EMSGSIZE` for a message that is too long,
-// `EMFILE` when the owner's queues take too much, `ENOSPC` when the system has
-// 256.
+// `EMFILE` when the owner's queues take too much or are 64, `ENOSPC` when the
+// system has 256. A call that waits answers `EINTR` when a signal ends the wait,
+// and `Create` answers `EAGAIN` to a disk driver that calls while a filesystem
+// waits for a disk.
 
 // The interface every function of this module calls.
 export const INTERFACE = "os.lazy.mqueue.v1";

@@ -138,6 +138,29 @@ pub fn wait_interrupted(slot: usize) -> bool {
     kind == super::Kind::Linux && has_deliverable(aspace, slot)
 }
 
+/// Whether the awake task `slot` must not go to sleep in an interruptible wait:
+/// a signal came that nothing woke it for. Unlike [`wait_interrupted`], which
+/// explains a wake, this sees signals that wake nobody because they are
+/// ignored (a child's end), and passes over them.
+pub fn wait_forestalled(slot: usize) -> bool {
+    if super::killed(slot) || super::native_fatal_pending(slot).is_some() {
+        return true;
+    }
+    let Some((aspace, super::Kind::Linux)) = super::slot_info(slot) else {
+        return false;
+    };
+    peek(|procs, threads| {
+        let Some(state) = procs.iter().find(|state| state.aspace == aspace) else {
+            return false;
+        };
+        let thread = &threads[slot];
+        let ready = (thread.pending | state.pending) & !clean_mask(thread.blocked);
+        (1..super::NSIG as u8)
+            .filter(|&sig| ready & super::bit(sig) != 0)
+            .any(|sig| !state.actions[sig as usize].ignores(sig))
+    })
+}
+
 /// Deliver to the task the scheduler is about to resume, whose address space
 /// is installed. Returns the termination when delivery ended the task (a
 /// frame that cannot be built), which the caller must honour by picking

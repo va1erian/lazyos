@@ -183,6 +183,13 @@ impl Queue {
         let me = task::current();
         let mut interrupted = false;
         loop {
+            if interrupted && task::signal::killed(me) {
+                // It would take a message along into its grave.
+                if receiving {
+                    self.leave_behind();
+                }
+                return Err(Error::Interrupted);
+            }
             // Also after a signal: a message may have come to a receiver since,
             // and its sender told nobody else of it.
             let done = attempt(&mut self.state.lock());
@@ -193,7 +200,7 @@ impl Queue {
             let deadline = until.next_step().ok_or(Error::TimedOut)?;
             // A signal that came while this task was awake, to look at the
             // clock or for a message somebody else took, woke nobody.
-            if interrupted || task::signal::wait_interrupted(me) {
+            if interrupted || task::signal::wait_forestalled(me) {
                 return Err(Error::Interrupted);
             }
             // Interrupts are off, so nothing comes between the attempt and the
@@ -205,6 +212,23 @@ impl Queue {
             if receiving {
                 self.state.lock().receiver_is_back();
             }
+        }
+    }
+
+    /// A receiver goes without the message that may have come for it. If no
+    /// other is there to take it, it is news after all.
+    fn leave_behind(&self) {
+        let news = {
+            let mut state = self.state.lock();
+            let taken = state.receivers > 0 || state.promised >= state.messages.len();
+            if taken {
+                None
+            } else {
+                state.registration.take()
+            }
+        };
+        if let Some(registration) = news {
+            registration.fire();
         }
     }
 

@@ -54,6 +54,20 @@ pub enum Disposition {
     },
 }
 
+impl Disposition {
+    /// Whether `sig`, handled this way, does nothing to a process that runs.
+    pub fn ignores(self, sig: u8) -> bool {
+        match self {
+            Disposition::Ignore => true,
+            Disposition::Default => matches!(
+                default_action(sig),
+                DefaultAction::Ignore | DefaultAction::Cont
+            ),
+            Disposition::Handler { .. } => false,
+        }
+    }
+}
+
 /// The alternate signal stack of a process (`sigaltstack`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AltStack {

@@ -354,7 +354,7 @@ posix/mq_timedsend/mq_timedsend_4-1	PASS
 posix/mq_timedsend/mq_timedsend_4-2	PASS
 posix/mq_timedsend/mq_timedsend_4-3	PASS
 posix/mq_timedsend/mq_timedsend_5-1	PASS
-posix/mq_timedsend/mq_timedsend_5-2	TIMEOUT
+posix/mq_timedsend/mq_timedsend_5-2	PASS
 posix/mq_timedsend/mq_timedsend_5-3	PASS
 posix/mq_timedsend/mq_timedsend_7-1	PASS
 posix/mq_timedsend/mq_timedsend_8-1	PASS

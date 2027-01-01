@@ -207,7 +207,7 @@ pub fn sender_wakes() -> Result<(), String> {
 /// wakes nobody: the wait must see it before it parks again. Here it is there
 /// from the start, which is the same place in the loop.
 pub fn signal_before_the_park() -> Result<(), String> {
-    use crate::task::signal::{self, Disposition, SigInfo, SIGUSR1};
+    use crate::task::signal::{self, bit, Disposition, SigInfo, SIGCHLD, SIGUSR1};
     world(|| {
         let me = super::notify::process()?;
         make("q", 1, 8)?;
@@ -230,6 +230,16 @@ pub fn signal_before_the_park() -> Result<(), String> {
             priority: 0,
             data: b"a".to_vec(),
         };
+        // A child's end is no reason to stop, unless a handler is there for it.
+        signal::kill(me, me as i64, SIGCHLD, info).map_err(|error| format!("{error:?}"))?;
+        let bits = bit(SIGCHLD) | bit(SIGUSR1);
+        check!(signal::pending(me) & bits == bits, "not pending");
+        signal::set_blocked(me, bit(SIGUSR1));
+        check!(!signal::wait_forestalled(me), "SIGCHLD ends a wait");
+        signal::set_action(me, SIGCHLD, handler).map_err(|error| format!("{error:?}"))?;
+        check!(signal::wait_forestalled(me), "a handled one does not");
+        signal::set_action(me, SIGCHLD, Disposition::Default)
+            .map_err(|error| format!("{error:?}"))?;
         // Blocked, it ends nothing.
         let blocked = queue.receive(Some(Until::At(0))).map(drop);
         signal::set_blocked(me, 0);

@@ -74,7 +74,7 @@ pub use fault::segv_code;
 pub use fault::{deliver_exception, deliver_fault};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the filemap suite checks the limit
 pub use sweep::FRAME_DEFER_LIMIT;
-pub use sweep::{deliver_on_resume, finish_sweep, sweep, wait_interrupted};
+pub use sweep::{deliver_on_resume, finish_sweep, sweep, wait_forestalled, wait_interrupted};
 
 pub use harden::{die_with_segv, restore_frame};
 pub use native::{deliver_native, fatal_pending, must_unwind, native_fatal_pending};
