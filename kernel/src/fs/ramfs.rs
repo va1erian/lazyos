@@ -23,6 +23,7 @@ use super::vfs::{
 };
 
 mod capacity;
+mod fifo;
 mod links;
 mod node;
 mod nodeio;
@@ -317,6 +318,18 @@ impl Filesystem for RamFs {
         }
         Self::check_node_room(&mut inner, owner.uid)?;
         Self::insert(&mut inner, parent, name, FileKind::Dir, mode, owner)
+    }
+
+    fn mkfifo(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {
+        self.make_fifo(path, mode, owner)
+    }
+
+    fn open_fifo(&self, path: &str) -> Result<(NodeId, Meta), FsError> {
+        self.fifo_node(path)
+    }
+
+    fn stat_fifo(&self, node: NodeId) -> Result<Meta, FsError> {
+        self.fifo_meta(node)
     }
 
     fn link(&self, existing: &str, new: &str, caller: Id) -> Result<(), FsError> {

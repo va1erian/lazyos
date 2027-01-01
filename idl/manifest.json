@@ -2919,6 +2919,36 @@
         "id": 1182499510,
         "oneway": false,
         "deadline_ms": 30000
+      },
+      {
+        "name": "MakeFifo",
+        "id": 1927905725,
+        "oneway": false,
+        "deadline_ms": 30000
+      },
+      {
+        "name": "OpenFifo",
+        "id": 215489299,
+        "oneway": false,
+        "deadline_ms": 30000
+      },
+      {
+        "name": "ReadFifo",
+        "id": 1055862551,
+        "oneway": false,
+        "deadline_ms": 30000
+      },
+      {
+        "name": "WriteFifo",
+        "id": 351853666,
+        "oneway": false,
+        "deadline_ms": 30000
+      },
+      {
+        "name": "CloseFifo",
+        "id": 306294713,
+        "oneway": false,
+        "deadline_ms": 30000
       }
     ],
     "topics": [],

@@ -87,10 +87,10 @@ const S_IFLNK: u32 = 0o120000;
 const S_IFREG: u32 = 0o100000;
 
 /// The two kinds of filesystem that hold links.
-const BASES: [&str; 2] = ["/data", "/tmp"];
+pub(super) const BASES: [&str; 2] = ["/data", "/tmp"];
 
 /// A call taking two paths.
-fn two(nr: u64, first: &str, second: &str) -> u64 {
+pub(super) fn two(nr: u64, first: &str, second: &str) -> u64 {
     let (first, second) = (cstr(first), cstr(second));
     syscall(nr, first.as_ptr() as u64, second.as_ptr() as u64, 0, 0)
 }
@@ -100,25 +100,25 @@ fn symlink(target: &str, path: &str) -> u64 {
 }
 
 /// Make a link that must work.
-fn make(target: &str, path: &str) -> Result<(), String> {
+pub(super) fn make(target: &str, path: &str) -> Result<(), String> {
     let ret = symlink(target, path);
     check!(ret == 0, "symlink({target}, {path}) returned {ret:#x}");
     Ok(())
 }
 
-fn unlink(path: &str) -> Result<(), String> {
+pub(super) fn unlink(path: &str) -> Result<(), String> {
     let ret = path_call(SYS_UNLINK, path, 0);
     check!(ret == 0, "unlink({path}) returned {ret:#x}");
     Ok(())
 }
 
-fn mkdir(path: &str) -> Result<(), String> {
+pub(super) fn mkdir(path: &str) -> Result<(), String> {
     let ret = path_call(SYS_MKDIR, path, 0o755);
     check!(ret == 0, "mkdir({path}) returned {ret:#x}");
     Ok(())
 }
 
-fn rmdir(path: &str) -> Result<(), String> {
+pub(super) fn rmdir(path: &str) -> Result<(), String> {
     let ret = path_call(SYS_RMDIR, path, 0);
     check!(ret == 0, "rmdir({path}) returned {ret:#x}");
     Ok(())
@@ -144,11 +144,11 @@ fn readlink(path: &str) -> Result<String, u64> {
 
 /// What the stat family says of a path.
 #[derive(Debug, PartialEq)]
-struct Node {
-    ino: u64,
-    mode: u32,
-    uid: u32,
-    size: u64,
+pub(super) struct Node {
+    pub(super) ino: u64,
+    pub(super) mode: u32,
+    pub(super) uid: u32,
+    pub(super) size: u64,
 }
 
 fn stat_call(nr: u64, path: &str) -> Result<Node, u64> {
@@ -170,7 +170,7 @@ fn stat_call(nr: u64, path: &str) -> Result<Node, u64> {
     })
 }
 
-fn stat(path: &str) -> Result<Node, u64> {
+pub(super) fn stat(path: &str) -> Result<Node, u64> {
     stat_call(SYS_STAT, path)
 }
 
@@ -179,7 +179,7 @@ fn lstat(path: &str) -> Result<Node, u64> {
 }
 
 /// The failure of `open`, after closing a descriptor it should not have given.
-fn open_error(path: &str, flags: u64) -> u64 {
+pub(super) fn open_error(path: &str, flags: u64) -> u64 {
     let fd = open(path, flags);
     if fd < 64 {
         close(fd);
@@ -188,12 +188,12 @@ fn open_error(path: &str, flags: u64) -> u64 {
     fd
 }
 
-fn as_user(cred: Cred) {
+pub(super) fn as_user(cred: Cred) {
     credentials::set(task::current(), cred);
 }
 
 /// A directory anybody may write, sticky or not.
-fn shared_dir(path: &str, mode: u64) -> Result<(), String> {
+pub(super) fn shared_dir(path: &str, mode: u64) -> Result<(), String> {
     mkdir(path)?;
     let ret = path_call(SYS_CHMOD, path, mode);
     check!(ret == 0, "chmod({path}) returned {ret:#x}");
@@ -201,7 +201,7 @@ fn shared_dir(path: &str, mode: u64) -> Result<(), String> {
 }
 
 /// Free nodes and blocks of the `/tmp` ramfs.
-fn tmp_usage() -> Result<(u64, u64), String> {
+pub(super) fn tmp_usage() -> Result<(u64, u64), String> {
     let stat = crate::fs::abi_statfs(Id::ROOT, "/tmp").map_err(fs_error)?;
     Ok((stat.files_free, stat.blocks_free))
 }

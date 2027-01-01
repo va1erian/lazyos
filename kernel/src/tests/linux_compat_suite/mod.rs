@@ -193,6 +193,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("compat_waitid_nowait_soak", waitid_nowait_soak),
     ("compat_wait4_soak", wait4_soak),
     ("compat_clone_files_shares_table", clone_files_shares_table),
+    ("compat_fd_fulfil_respects_group", fulfil_respects_the_group),
     (
         "compat_clone_without_files_copies",
         clone_without_files_copies,

@@ -21,12 +21,13 @@ use super::abi::{O_DIRECTORY, O_NOFOLLOW};
 use super::cwd::user_path;
 use super::errno::{err, fs_err, EEXIST, EISDIR, ENOENT, ENOTDIR, EPERM, EROFS};
 use super::fd::{file_meta, open_device_fd, open_snapshot};
+use super::fifos;
 use super::native::{BIN_DIRS, SYSTEM_BIN_DIR};
 use super::vfsfd::open_vfs_fd;
 
 /// `openat(2)` access mode mask.
 pub(super) const O_ACCMODE: u64 = 0o3;
-const O_WRONLY: u64 = 0o1;
+pub(super) const O_WRONLY: u64 = 0o1;
 /// `openat(2)` flag bits with the generic values (`O_DIRECTORY` is the CPU's).
 pub(super) const O_CREAT: u64 = 0o100;
 const O_EXCL: u64 = 0o200;
@@ -373,8 +374,8 @@ pub(super) use super::libpath::open_path;
 /// Open a path through the ABI VFS (the copy-up overlay root and the shared
 /// `/tmp` ramfs), plus the synthetic device nodes and BusyBox applet aliases,
 /// as named: [`open_path`] adds the library alias. Honours `O_CREAT`,
-/// `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`.
-pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
+/// `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`. A FIFO is `fifo`'s.
+pub(super) fn open_named(path: &str, flags: u64, mode: u64, fifo: fifos::Opener) -> u64 {
     // The device nodes below are named before the VFS is asked about
     // anything, so a confined label's rules are applied to them here.
     if path.starts_with("/dev/") && !confined_device_ok(path, flags) {
@@ -448,6 +449,9 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
                 return err(EISDIR);
             }
             return open_dir_fd(path, meta);
+        }
+        if meta.kind == FileKind::Fifo {
+            return fifo(id, path, flags);
         }
         if write_access {
             if let Err(error) = crate::fs::abi_check(id, path, vfs::WRITE) {

@@ -71,7 +71,9 @@ fn ensure_directory() -> Result<(), String> {
     let dir = directory();
     match files::stat(dir) {
         Ok((_, Kind::Dir)) => {}
-        Ok((_, Kind::File | Kind::Link)) => return Err(format!("{dir} is not a directory")),
+        Ok((_, Kind::File | Kind::Link | Kind::Fifo)) => {
+            return Err(format!("{dir} is not a directory"))
+        }
         Err(_) => files::mkdir(dir).map_err(|errno| format!("mkdir {dir}: errno {errno}"))?,
     }
     // Only the owner may change the mode: a directory another user planted

@@ -117,6 +117,9 @@ pub fn refusals() -> Result<(), String> {
     put("/data/m", b"m")?;
     put("/tmp/m", b"m")?;
     check!(link("/data/m", "/tmp/m2") == errno(EXDEV), "ext2 to ramfs");
+    // So is a file the kernel makes up.
+    let made_up = link("/proc/cpuinfo", "/data/m2");
+    check!(made_up == errno(EXDEV), "from /proc: {made_up:#x}");
     check!(link("/tmp/m", "/data/m2") == errno(EXDEV), "ramfs to ext2");
     // A parked orphan gets no name back, even made behind the ABI's back.
     data.fs

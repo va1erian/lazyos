@@ -45,6 +45,7 @@ errnos! {
     SRCH = ESRCH, "no such task";
     INTR = EINTR, "interrupted by a signal";
     IO = EIO, "input/output error";
+    NXIO = ENXIO, "nobody at the other end";
     TOOBIG = E2BIG, "too large for the buffer";
     BADF = EBADF, "bad descriptor";
     AGAIN = EAGAIN, "try again later";
@@ -55,6 +56,7 @@ errnos! {
     EXIST = EEXIST, "already exists";
     NODEV = ENODEV, "no such device";
     INVAL = EINVAL, "invalid argument";
+    NFILE = ENFILE, "the system has too many open files";
     MFILE = EMFILE, "too many open handles";
     NOSPC = ENOSPC, "no space left";
     PIPE = EPIPE, "the service is gone";

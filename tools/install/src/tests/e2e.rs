@@ -273,6 +273,7 @@ fn keeps_an_existing_home_and_copies_one() {
             gid: 1000,
         };
         v.symlink("/user/link", "../../etc/passwd", owner).unwrap();
+        v.mkfifo("/user/pipe", 0o620, owner).unwrap();
         v.flush().unwrap();
     }
     let into = found.home_extent.clone();
@@ -285,6 +286,9 @@ fn keeps_an_existing_home_and_copies_one() {
     );
     assert_eq!(home.read_link("/user/link").unwrap(), "../../etc/passwd");
     assert_eq!(home.lookup("/user/link").unwrap().uid, 1000);
+    let pipe = home.lookup("/user/pipe").unwrap();
+    assert_eq!(pipe.kind, ext2fs::FileKind::Fifo);
+    assert_eq!((pipe.mode & 0o7777, pipe.uid), (0o620, 1000));
     assert_eq!(home.lookup("/admin").unwrap().uid, 1001);
     assert!(
         home.lookup("/user/kept.txt").is_err(),
@@ -310,6 +314,7 @@ fn a_stick_with_a_moved_state_directory_is_refused() {
     let source = std::sync::Arc::new(os_image::open_cached(extent.io(true).unwrap()).unwrap());
     let root = ext2fs::Owner::ROOT;
     source.symlink("/mine", "/system", root).unwrap();
+    source.mkfifo("/pipe", 0o600, root).unwrap();
     populate::tree(&source).unwrap();
     source.mkdir("/big", 0o700, root).unwrap();
     source.rename("/logs", "/big/logs").unwrap();

@@ -29,6 +29,8 @@ pub enum Kind {
     Dir,
     /// A symbolic link (its target is not resolved).
     Symlink,
+    /// A FIFO, device or socket. Never opened: that may wait for ever.
+    Special,
 }
 
 impl Kind {
@@ -43,6 +45,7 @@ impl Kind {
             Kind::File => "File",
             Kind::Dir => "Folder",
             Kind::Symlink => "Symlink",
+            Kind::Special => "Special file",
         }
     }
 }

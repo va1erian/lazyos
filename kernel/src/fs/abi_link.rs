@@ -1,12 +1,11 @@
 //! Names through the Linux ABI mount table: hard links (issue #871), symbolic
-//! links and
-//! `unlink`, kept beside the other `abi_*` helpers in `mod.rs` to hold that
+//! links, FIFOs and `unlink`, kept beside the other `abi_*` helpers in `mod.rs` to hold that
 //! file under the size limit.
 
 use alloc::string::String;
 
 use super::coherence::{abi_changed, Change};
-use super::vfs::{Followed, FsError, Id, Last, Meta};
+use super::vfs::{FifoNode, Followed, FsError, Id, Last, Meta};
 use super::{abi_with, hidden, openfile};
 
 /// `link(existing, new)` as `id` ([`Vfs::link`](super::vfs::Vfs::link) has
@@ -40,6 +39,24 @@ pub fn abi_symlink(id: Id, target: &str, path: &str) -> Result<Meta, FsError> {
     let made = abi_with(|vfs| vfs.symlink(id, target, path)).unwrap_or(Err(FsError::NotFound));
     abi_changed(path, Change::Name, &made);
     made
+}
+
+/// Make a FIFO at `path` (`mkfifo`).
+pub fn abi_mkfifo(id: Id, path: &str, mode: u16) -> Result<Meta, FsError> {
+    hidden::refuse_reserved(path)?;
+    let made = abi_with(|vfs| vfs.mkfifo(id, path, mode)).unwrap_or(Err(FsError::NotFound));
+    abi_changed(path, Change::Name, &made);
+    made
+}
+
+/// Open the FIFO at `path` ([`Vfs::open_fifo`](super::vfs::Vfs::open_fifo)).
+pub fn abi_open_fifo(
+    id: Id,
+    path: &str,
+    mask: u8,
+    may_create: bool,
+) -> Result<(FifoNode, Meta), FsError> {
+    abi_with(|vfs| vfs.open_fifo(id, path, mask, may_create)).unwrap_or(Err(FsError::NotFound))
 }
 
 /// The target of the symbolic link at `path` (`readlink`).

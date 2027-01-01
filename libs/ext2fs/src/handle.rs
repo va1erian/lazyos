@@ -55,6 +55,33 @@ impl Ext2 {
         })
     }
 
+    /// The FIFO at `path`, as a name for it that outlives this one and that no
+    /// later inode of its number shares; [`Ext2Error::Invalid`] for any other
+    /// node. There is nothing to read or write through it.
+    pub fn open_fifo(&self, path: &str) -> Result<(FileHandle, InodeMeta), Ext2Error> {
+        let _guard = self.lock.lock();
+        let ino = self.resolve(path)?;
+        let meta = self.meta_of(ino)?;
+        if meta.kind != FileKind::Fifo {
+            return Err(Ext2Error::Invalid);
+        }
+        let generation = le32(&self.read_inode(ino)?, INO_GENERATION);
+        Ok((FileHandle { ino, generation }, meta))
+    }
+
+    /// The metadata of the FIFO behind `handle`; [`Ext2Error::NotFound`] once
+    /// its last name is gone.
+    pub fn stat_fifo(&self, handle: FileHandle) -> Result<InodeMeta, Ext2Error> {
+        let _guard = self.lock.lock();
+        let inode = self.read_inode(handle.ino)?;
+        let linked = le16(&inode, INO_LINKS) != 0;
+        let fifo = kind_from_mode(le16(&inode, INO_MODE)) == Some(FileKind::Fifo);
+        if !linked || !fifo || le32(&inode, INO_GENERATION) != handle.generation {
+            return Err(Ext2Error::NotFound);
+        }
+        self.meta_of(handle.ino)
+    }
+
     /// [`Ext2::read`] through a handle.
     pub fn read_handle(
         &self,

@@ -201,6 +201,11 @@ impl Wallpaper {
 /// Read, check and decode `path`, then fit it to `screen`; also the size of
 /// the picture as stored.
 fn load(path: &str, screen: (i32, i32)) -> Result<(Image, (u32, u32)), String> {
+    // Opening a FIFO would wait for its writer, and every later choice with it.
+    let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    if !meta.is_file() {
+        return Err(String::from("not a regular file"));
+    }
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)

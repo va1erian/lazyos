@@ -39,8 +39,11 @@ mod peek;
 mod poll;
 mod reach;
 mod rights;
+mod ring;
 mod small;
 mod socketpair;
+
+use ring::Ring;
 
 pub use reach::{note_refusal, Refusal};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the tests watch the in-flight count
@@ -58,11 +61,18 @@ pub const MAX_PIPES: usize = 64;
 /// the framing bookkeeping when many zero-length messages are sent.
 pub const MAX_FRAMES: usize = 1024;
 
-/// Framing of a one-way stream: a byte stream, or discrete messages
-/// (`SOCK_SEQPACKET`, where each write is one record).
+/// A write of up to this many bytes into a [`Mode::Pipe`] is never split
+/// (POSIX `PIPE_BUF`, Linux's value).
+pub const PIPE_BUF: usize = 4096;
+
+/// Framing of a one-way stream: a byte stream, a pipe's (a byte stream whose
+/// writes of up to [`PIPE_BUF`] bytes go in whole, so several writers' lines
+/// do not mix), or discrete messages (`SOCK_SEQPACKET`, where each write is
+/// one record).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Stream,
+    Pipe,
     Seqpacket,
 }
 
@@ -111,75 +121,6 @@ pub const POLLHUP: u16 = 0x0010;
 /// The peer of a socket shut down its writing half (Linux `EPOLLRDHUP`).
 pub const POLLRDHUP: u16 = 0x2000;
 
-/// The byte ring. `len` bytes starting at `head` are valid; the free space is
-/// the rest, so the buffer wraps without a growable deque. In seqpacket mode
-/// `frames` records the byte length of each queued message, oldest first.
-struct Ring {
-    buf: Vec<u8>,
-    head: usize,
-    len: usize,
-    mode: Mode,
-    frames: VecDeque<usize>,
-    /// Bytes ever stored / ever taken out, so a message's descriptors can be
-    /// matched to the bytes they were sent beside (`rights.rs`).
-    total_in: u64,
-    total_out: u64,
-    /// Seqpacket messages ever queued / ever taken, numbering the frames so a
-    /// record names its message even when that has no bytes.
-    frames_in: u64,
-    frames_out: u64,
-    /// Descriptors in flight, oldest first, each tied to its message's bytes.
-    records: VecDeque<rights::Record>,
-}
-
-impl Ring {
-    fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// Whether a read would make progress: any bytes, or (seqpacket) any
-    /// message including a zero-length one.
-    fn has_data(&self) -> bool {
-        self.len > 0 || !self.frames.is_empty()
-    }
-
-    /// Copy the oldest `min(len, dst.len())` bytes out, advancing the head.
-    fn drain_into(&mut self, dst: &mut [u8]) -> usize {
-        let n = self.len.min(dst.len());
-        let first = (self.buf.len() - self.head).min(n);
-        dst[..first].copy_from_slice(&self.buf[self.head..self.head + first]);
-        if n > first {
-            dst[first..n].copy_from_slice(&self.buf[..n - first]);
-        }
-        self.head = (self.head + n) % self.buf.len();
-        self.len -= n;
-        self.total_out += n as u64;
-        n
-    }
-
-    /// Drop `n` oldest bytes without copying them out (seqpacket truncation).
-    fn discard(&mut self, n: usize) {
-        debug_assert!(n <= self.len);
-        self.head = (self.head + n) % self.buf.len();
-        self.len -= n;
-        self.total_out += n as u64;
-    }
-
-    /// Copy `min(src.len(), free space)` bytes in after the current tail.
-    fn fill_from(&mut self, src: &[u8]) -> usize {
-        let n = src.len().min(self.buf.len() - self.len);
-        let tail = (self.head + self.len) % self.buf.len();
-        let first = (self.buf.len() - tail).min(n);
-        self.buf[tail..tail + first].copy_from_slice(&src[..first]);
-        if n > first {
-            self.buf[..n - first].copy_from_slice(&src[first..n]);
-        }
-        self.len += n;
-        self.total_in += n as u64;
-        n
-    }
-}
-
 /// A one-way byte pipe: readers at one end, writers at the other.
 pub struct Pipe {
     state: Mutex<Ring>,
@@ -209,10 +150,10 @@ pub struct Pipe {
 }
 
 impl Pipe {
-    /// Allocate a byte-stream pipe with a zeroed ring, or `None` at the
+    /// Allocate a `pipe(2)` or FIFO with a zeroed ring, or `None` at the
     /// live-pipe cap or on kernel-heap exhaustion.
     pub fn new() -> Option<Arc<Pipe>> {
-        Self::new_with(Mode::Stream)
+        Self::new_with(Mode::Pipe)
     }
 
     /// Allocate a message-preserving (`SOCK_SEQPACKET`) pipe.
@@ -293,6 +234,20 @@ impl Pipe {
         counter.fetch_add(1, Ordering::AcqRel);
     }
 
+    /// [`Pipe::acquire`] on a pipe that is in use already (a FIFO's): when
+    /// `end` had nobody, pollers of the other end look again.
+    pub fn join(&self, end: End) {
+        self.acquire(end);
+        let (count, events) = match end {
+            End::Read => (self.readers(), &self.write_events),
+            End::Write => (self.writers(), &self.read_events),
+        };
+        if count == 1 {
+            events.fetch_add(1, Ordering::AcqRel);
+            crate::task::notify_poll_key(self as *const Self as u64);
+        }
+    }
+
     /// Drop one reference on `end`. The last writer wakes readers with EOF;
     /// the last reader wakes writers with `-EPIPE`; either can make `poll` on
     /// the other end newly interesting (and counts as an edge).
@@ -346,7 +301,8 @@ impl Pipe {
     }
 
     /// The readiness rule for `POLLOUT`. A byte stream is writable while any
-    /// byte fits (a write makes partial progress). A `SOCK_SEQPACKET` send is
+    /// byte fits (a write makes partial progress), a pipe while every write it
+    /// takes whole fits. A `SOCK_SEQPACKET` send is
     /// all-or-nothing, so "one byte fits" would send a poller straight back
     /// into `-EAGAIN`, and a loop of `sendmsg`, `poll`, `sendmsg` would spin
     /// (issue #863). It is writable only while a frame of [`Pipe::max_frame`]
@@ -357,6 +313,7 @@ impl Pipe {
     fn space_to_write(&self, ring: &Ring) -> bool {
         match ring.mode {
             Mode::Stream => self.space_for(ring, 1),
+            Mode::Pipe => self.space_for(ring, PIPE_BUF),
             Mode::Seqpacket => self.space_for(ring, Self::max_frame(ring)),
         }
     }
@@ -376,6 +333,7 @@ impl Pipe {
     fn space_for(&self, ring: &Ring, len: usize) -> bool {
         match ring.mode {
             Mode::Stream => ring.len < ring.buf.len(),
+            Mode::Pipe => len.min(PIPE_BUF) <= ring.buf.len() - ring.len,
             Mode::Seqpacket => {
                 ring.frames.len() < MAX_FRAMES
                     && len <= ring.buf.len()
