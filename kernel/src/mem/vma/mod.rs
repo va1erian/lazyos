@@ -20,10 +20,12 @@ use crate::fs::openfile::OpenFile;
 use crate::mem::PAGE_SIZE;
 
 mod lifecycle;
+mod lock;
 mod types;
 #[cfg(lazyos_tests)]
 pub use lifecycle::space_count;
 pub use lifecycle::{clone_space, forget, register};
+pub use lock::{locked_bytes, next_in, set_future, set_keep, Keep};
 pub use types::{Kind, Prot, Unmapped, Vma};
 
 /// The VMAs of one address space, keyed by its handle.
@@ -34,6 +36,8 @@ struct Space {
     files: Vec<(u32, Arc<OpenFile>)>,
     /// The id the next file mapping gets.
     next_file: u32,
+    /// Whether the ranges made from now on are to stay in memory.
+    future: Keep,
 }
 
 impl Space {
@@ -43,6 +47,7 @@ impl Space {
             vmas: Vec::new(),
             files: Vec::new(),
             next_file: 1,
+            future: Keep::Plain,
         }
     }
 
@@ -113,7 +118,7 @@ pub fn insert_reserve(aspace: AddressSpace, start: u64, end: u64, prot: Prot, ki
 }
 
 /// [`insert`] a range that is `template` moved or grown: the same protection,
-/// purpose and charging (`mremap`). A file mapping is [`insert_file`]'s.
+/// purpose, charging and locking (`mremap`). A file mapping is [`insert_file`]'s.
 pub fn insert_like(aspace: AddressSpace, start: u64, end: u64, template: &Vma) {
     insert_mapped(
         aspace,
@@ -124,6 +129,7 @@ pub fn insert_like(aspace: AddressSpace, start: u64, end: u64, template: &Vma) {
         template.reserve,
         None,
     );
+    set_keep(aspace, start, end, template.keep);
 }
 
 /// [`insert`] for a file mapping: `file` is the open file, mapped from
@@ -176,6 +182,7 @@ fn insert_mapped(
                 file: id,
                 file_off,
                 reserve,
+                keep: space.future,
             },
         );
         space.prune()
@@ -361,10 +368,16 @@ pub fn find_range(aspace: AddressSpace, start: u64, end: u64) -> Vec<Vma> {
     found
 }
 
-/// Set `prot` on every VMA intersecting `[start, end)`, splitting at the range
-/// boundaries and re-merging what the new protection makes adjacent. Returns
-/// whether the range covered at least one existing VMA.
+/// Set `prot` on every VMA intersecting `[start, end)`. Returns whether the
+/// range covered at least one existing VMA.
 pub fn protect(aspace: AddressSpace, start: u64, end: u64, prot: Prot) -> bool {
+    change(aspace, start, end, |vma| vma.prot = prot)
+}
+
+/// Do `change` to what lies in `[start, end)`, splitting at the range
+/// boundaries and re-merging what becomes equal. Returns whether the range
+/// covered at least one existing VMA.
+fn change(aspace: AddressSpace, start: u64, end: u64, change: impl Fn(&mut Vma)) -> bool {
     let start = align_down(start);
     let end = align_up(end);
     if end <= start {
@@ -376,12 +389,12 @@ pub fn protect(aspace: AddressSpace, start: u64, end: u64, prot: Prot) -> bool {
     };
     let vmas = &mut space.vmas;
     let covered = vmas.iter().any(|vma| vma.intersects(start, end));
-    // Split boundary VMAs so exactly the covered parts get the new protection.
+    // Split boundary VMAs so exactly the covered parts change.
     split_at(vmas, start);
     split_at(vmas, end);
     for vma in vmas.iter_mut() {
         if vma.start >= start && vma.end <= end {
-            vma.prot = prot;
+            change(vma);
         }
     }
     let merged = core::mem::take(vmas);
@@ -440,6 +453,7 @@ fn merge(vmas: Vec<Vma>, out: &mut Vec<Vma>) {
                     // A reservation is charged by its pages, anything else by
                     // its length: the two never become one range.
                     && last.reserve == vma.reserve
+                    && last.keep == vma.keep
                     && last.file == vma.file
                     // The same file only merges where the offsets continue.
                     && (last.file == 0 || last.offset_at(last.end) == vma.file_off) =>

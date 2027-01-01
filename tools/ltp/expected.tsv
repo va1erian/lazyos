@@ -192,18 +192,18 @@ posix/lio_listio/lio_listio_8-1	PASS
 posix/lio_listio/lio_listio_9-1	PASS
 posix/localtime/localtime_1-1	PASS
 posix/mktime/mktime_1-1	PASS
-posix/mlock/mlock_10-1	BROK	Unexpected error: Function not implemented
-posix/mlock/mlock_12-1	CONF	Failed at setrlimit() return -1
-posix/mlock/mlock_5-1	BROK	Unexpected error: Function not implemented
-posix/mlock/mlock_8-1	BROK	Unexpected error: Function not implemented
-posix/mlock/speculative/mlock_speculative_12-1	CONF	Failed at setrlimit() return -1
-posix/mlockall/mlockall_13-1	FAIL	Unexpected error: Function not implemented
-posix/mlockall/mlockall_13-2	FAIL	Unexpected error: Function not implemented
-posix/mlockall/mlockall_15-1	CONF	Failed at setrlimit() return -1
-posix/mlockall/mlockall_3-6	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/mlockall/mlockall_3-7	BROK	An error occurs when calling mlockall(): Function not implemented
-posix/mlockall/mlockall_8-1	BROK	Unexpected error: Function not implemented
-posix/mlockall/speculative/mlockall_speculative_15-1	CONF	Failed at setrlimit() return -1
+posix/mlock/mlock_10-1	PASS
+posix/mlock/mlock_12-1	FAIL	Failed at setrlimit() return -1
+posix/mlock/mlock_5-1	PASS
+posix/mlock/mlock_8-1	PASS
+posix/mlock/speculative/mlock_speculative_12-1	FAIL	Failed at setrlimit() return -1
+posix/mlockall/mlockall_13-1	PASS
+posix/mlockall/mlockall_13-2	PASS
+posix/mlockall/mlockall_15-1	BROK	Failed at setrlimit() return -1
+posix/mlockall/mlockall_3-6	PASS
+posix/mlockall/mlockall_3-7	PASS
+posix/mlockall/mlockall_8-1	PASS
+posix/mlockall/speculative/mlockall_speculative_15-1	BROK	Failed at setrlimit() return -1
 posix/mmap/mmap_1-1	PASS
 posix/mmap/mmap_1-2	PASS
 posix/mmap/mmap_10-1	PASS
@@ -365,10 +365,10 @@ posix/mq_unlink/mq_unlink_2-1	PASS
 posix/mq_unlink/mq_unlink_2-2	PASS
 posix/mq_unlink/mq_unlink_7-1	PASS
 posix/mq_unlink/speculative/mq_unlink_speculative_7-2	PASS
-posix/munlock/munlock_10-1	BROK	Unexpected error: Function not implemented
-posix/munlock/munlock_11-1	BROK	Unexpected error: Function not implemented
-posix/munlock/munlock_7-1	BROK	An error occurs when calling mlock(): Function not implemented
-posix/munlockall/munlockall_5-1	FAIL	munlockall() returns -1 instead of zero.
+posix/munlock/munlock_10-1	PASS
+posix/munlock/munlock_11-1	PASS
+posix/munlock/munlock_7-1	PASS
+posix/munlockall/munlockall_5-1	PASS
 posix/munmap/munmap_1-1	PASS
 posix/munmap/munmap_1-2	PASS
 posix/munmap/munmap_2-1	PASS
@@ -2333,7 +2333,7 @@ syscalls/lstat02_64	PASS
 syscalls/lstat03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/lstat03_64	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/madvise01	BROK	madvise01.c:67: TBROK: mount(tmp_madvise, tmp_madvise, tmpfs, 0, 0) failed: ENOSYS (38)
-syscalls/madvise02	BROK	madvise02.c:94: TBROK: mlock failed: ENOSYS (38)
+syscalls/madvise02	FAIL	madvise02.c:177: TFAIL: madvise succeeded unexpectedly
 syscalls/madvise03	PASS
 syscalls/madvise05	PASS
 syscalls/madvise06	CONF	tst_test.c:1520: TCONF: Test needs at least 800MB MemAvailable
@@ -2362,9 +2362,9 @@ syscalls/migrate_pages01	CONF	migrate_pages01 1 TCONF : migrate_pages01.c:250: t
 syscalls/migrate_pages02	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
 syscalls/migrate_pages03	CONF	tst_test.c:1429: TCONF: require libnuma >= 2 and it's development packages
 syscalls/mincore01	BROK	mincore01 2 TBROK : mincore01.c:124: setrlimit failed: errno=EPERM(1): Operation not permitted
-syscalls/mincore02	BROK	mincore02.c:49: TBROK: mlock() failed: ENOSYS (38)
-syscalls/mincore03	BROK	mincore03.c:59: TBROK: mincore failed: ENOSYS (38)
-syscalls/mincore04	BROK	mincore04.c:58: TBROK: mlock() failed: ENOSYS (38)
+syscalls/mincore02	PASS
+syscalls/mincore03	PASS
+syscalls/mincore04	FAIL	mincore04.c:102: TFAIL: mincore reports 0 pages resident but 3 pages locked by child process
 syscalls/mkdir02	FAIL	mkdir02.c:32: TFAIL: New dir FAILED to inherit GID: has 65534, expected 4
 syscalls/mkdir03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/mkdir04	PASS
@@ -2383,15 +2383,15 @@ syscalls/mknod08	PASS
 syscalls/mknod09	PASS
 syscalls/mknodat01	PASS
 syscalls/mknodat02	BROK	mknodat 1 TBROK : tst_device.c:450: Failed to acquire device
-syscalls/mlock01	FAIL	mlock01.c:34: TFAIL: mlock(0x.., 1) failed: ENOSYS (38)
+syscalls/mlock01	PASS
 syscalls/mlock02	BROK	mlock02.c:51: TBROK: setrlimit(8,0x..) failed: EPERM (1)
 syscalls/mlock03	BROK	mlock03.c:39: TBROK: fopen(/proc/self/maps,r) failed: ENOENT (2)
-syscalls/mlock04	BROK	mlock04.c:38: TBROK: munlock() failed: ENOSYS (38)
-syscalls/mlock05	BROK	mlock05.c:95: TBROK: mlock() failed: ENOSYS (38)
-syscalls/mlock201	BROK	mlock201.c:101: TBROK: Expected 1 conversions got 0 FILE '/proc/self/status'
-syscalls/mlock202	CONF	mlock202.c:63: TCONF: syscall(325) __NR_mlock2 not supported on your arch
-syscalls/mlock203	BROK	mlock203.c:31: TBROK: Expected 1 conversions got 0 FILE '/proc/self/status'
-syscalls/mlockall01	FAIL	mlockall01 1 TFAIL : mlockall01.c:110: mlockall(MCL_CURRENT) Failed with return=-1: TEST_ERRNO=ENOSYS(38): Function not implemented
+syscalls/mlock04	PASS
+syscalls/mlock05	BROK	mlock05.c:30: TBROK: fopen(/proc/self/smaps,r) failed: ENOENT (2)
+syscalls/mlock201	FAIL	mlock201.c:124: TFAIL: mlock2(0) locked 8 pages, expected 1
+syscalls/mlock202	BROK	mlock202.c:59: TBROK: setrlimit(8,0x..) failed: EPERM (1)
+syscalls/mlock203	PASS
+syscalls/mlockall01	PASS
 syscalls/mlockall02	FAIL	mlockall02 1 TFAIL : mlockall02.c:118: mlockall() Failed while setup for checking error Process exceeds max locked pages
 syscalls/mlockall03	CONF	mlockall03 1 TCONF : mlockall03.c:126: In Linux 2.6.8 and earlier this test will not run.
 syscalls/mmap01	PASS
@@ -2404,7 +2404,7 @@ syscalls/mmap08	FAIL	mmap08.c:28: TFAIL: mmap(NULL, page_sz, PROT_WRITE, MAP_FIL
 syscalls/mmap09	PASS
 syscalls/mmap12	FAIL	mmap12.c:47: TFAIL: pen dev pagemap failed: ENOENT (2)
 syscalls/mmap13	BROK	tst_test.c:1973: TBROK: Test killed by SIGSEGV!
-syscalls/mmap14	FAIL	mmap14.c:63: TFAIL: Expected 1024K locked, get 0K locked
+syscalls/mmap14	PASS
 syscalls/mmap15	PASS
 syscalls/mmap16	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/mmap17	FAIL	mmap17.c:59: TFAIL: mmap failed, with unexpected error code, expected EEXIST: ENOENT (2)
@@ -2491,11 +2491,11 @@ syscalls/msgsnd06	BROK	msgsnd06.c:39: TBROK: msgget(1627390000, 780) failed: ENO
 syscalls/msgstress01	BROK	msgstress01.c:256: TBROK: Failed to open FILE '/proc/sys/kernel/msgmni' for reading: ENOENT (2)
 syscalls/msync01	PASS
 syscalls/msync02	PASS
-syscalls/msync03	FAIL	msync03 1 TFAIL : msync03.c:141: msync succeeded unexpectedly
+syscalls/msync03	PASS
 syscalls/msync04	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/munlock01	BROK	munlock01.c:32: TBROK: mlock() failed: ENOSYS (38)
-syscalls/munlock02	BROK	munlock02.c:34: TBROK: mlock() failed: ENOSYS (38)
-syscalls/munlockall01	BROK	munlockall01.c:19: TBROK: Expected 1 conversions got 0 FILE '/proc/self/status'
+syscalls/munlock01	PASS
+syscalls/munlock02	PASS
+syscalls/munlockall01	PASS
 syscalls/munmap01	PASS
 syscalls/munmap03	BROK	tst_test.c:1973: TBROK: Test killed by SIGSEGV!
 syscalls/munmap04	BROK	tst_test.c:1973: TBROK: Test killed by SIGSEGV!

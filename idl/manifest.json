@@ -1772,6 +1772,58 @@
     ]
   },
   {
+    "interface": "os.lazy.memory.v1",
+    "interface_id": "0x9888b6c15c411311",
+    "methods": [
+      {
+        "name": "Lock",
+        "id": 1907633506,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "Unlock",
+        "id": 477731189,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "LockAll",
+        "id": 263114617,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "UnlockAll",
+        "id": 2114641460,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "Locked",
+        "id": 1080712883,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "Resident",
+        "id": 642995585,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.memory"
+    ]
+  },
+  {
     "interface": "os.lazy.mimed.v1",
     "interface_id": "0x69d01278f9971fe6",
     "methods": [

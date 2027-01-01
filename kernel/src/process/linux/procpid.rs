@@ -177,6 +177,8 @@ fn status(info: &wire::ProcessInfo) -> String {
     if info.pid as usize == task::linuxstate::tgid() {
         let sent = task::linuxstate::thread_signals();
         text.push_str(&format!("LazyOS_ThreadSignals:\t{sent}\n"));
+        let locked = crate::mem::vma::locked_bytes(crate::mem::active_space()) / 1024;
+        text.push_str(&format!("VmLck:\t{locked:8} kB\n"));
     }
     text
 }

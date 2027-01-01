@@ -10,9 +10,9 @@ use crate::process::linux::cwd::{self, AT_FDCWD};
 use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, fifos, filerw, filesys, futex, inotify, io, iov,
-    libpath, links, locks, mem, memfd, misc, mmapvfs, mqueue, mremap, msgio, pathops, pipes,
-    procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile, sig, socket,
-    stat, statx, time, timers, wait,
+    libpath, links, locks, mem, memfd, memlock, misc, mmapvfs, mqueue, mremap, msgio, pathops,
+    pipes, procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile, sig,
+    socket, stat, statx, time, timers, wait,
 };
 use crate::task;
 
@@ -195,7 +195,13 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
     Some(match nr {
         23 => select::sys_select(a1, a2, a3, a4, a5),
         24 => procattr::sys_sched_yield(),
+        27 => memlock::sys_mincore(a1, a2, a3),
         28 => procattr::sys_madvise(a1, a2, a3),
+        149 => memlock::sys_mlock(a1, a2, 0),
+        150 => memlock::sys_munlock(a1, a2),
+        151 => memlock::sys_mlockall(a1),
+        152 => memlock::sys_munlockall(),
+        325 => memlock::sys_mlock(a1, a2, a3),
         34 => extra::sys_pause(),
         39 => task::linuxstate::tgid() as u64, // getpid: the thread group
         186 => task::current() as u64,         // gettid

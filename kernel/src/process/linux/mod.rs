@@ -61,6 +61,7 @@ mod links;
 mod locks;
 mod mem;
 mod memfd;
+mod memlock;
 mod misc;
 mod mmapfile;
 mod mmapvfs;

@@ -296,6 +296,28 @@ compat_threadsig_counts_sent_signals fork forks, which needs aliased mappings (m
 compat_threadsig_count_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_ramfs_opens_read_through trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_ramfs_open_soak_copies_nothing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_brings_pages_in trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_follows_the_mapping trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlockall trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_of_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mincore_arguments trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_quota linux-abi the Linux personality has no WebAssembly ABI backend
+linux_memory_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_of_memory_opened_later trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_leaves_unlocked_growth trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_native_heap trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_text_made_writable trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_leaves_memory_free trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_needs_no_memory trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_many_ranges trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_changed_meanwhile linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mlock_read_meanwhile trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlockall_without_memory linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mlockall_past_the_quota linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mlock_copy_without_quota linux-abi the Linux personality has no WebAssembly ABI backend
+linux_mincore_tells_owners trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_mlock_soak linux-abi the Linux personality has no WebAssembly ABI backend
 compat_schedattr_set_and_get_back trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_schedattr_nice_maps_to_weight trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_schedattr_realtime_refused trusted hands the syscall surface kernel buffers, and needs linux-abi too

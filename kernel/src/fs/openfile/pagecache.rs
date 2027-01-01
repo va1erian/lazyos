@@ -95,6 +95,11 @@ impl PageCache {
         self.pages.lock().values().any(|page| page.dirty)
     }
 
+    /// Whether page `index` is here.
+    pub fn holds(&self, index: u64) -> bool {
+        self.pages.lock().contains_key(&index)
+    }
+
     /// Page `index`'s frame with one reference taken for the caller.
     pub fn lookup(&self, index: u64) -> Option<PhysAddr> {
         let pages = self.pages.lock();
