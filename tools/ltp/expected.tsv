@@ -2866,7 +2866,7 @@ syscalls/setpgid02	FAIL	setpgid02.c:52: TFAIL: setpgid(2, 3) expected ESRCH: EPE
 syscalls/setpgid03	BROK	setpgid03.c:41: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/setpgrp01	PASS
 syscalls/setpgrp02	PASS
-syscalls/setpriority01	PASS
+syscalls/setpriority01	BROK	setpriority01.c:125: TBROK: Useradd failed (127)
 syscalls/setpriority02	PASS
 syscalls/setregid01	PASS
 syscalls/setregid01_16	CONF	compat_tst_16.h:128: TCONF: 16-bit version of setregid() is not supported on your platform
