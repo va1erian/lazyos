@@ -150,7 +150,9 @@ pub fn live() -> usize {
 /// One open of a FIFO: what `dup` and `fork` share. Dropping the last
 /// reference gives the ends back.
 pub struct OpenFifo {
-    fifo: Arc<Fifo>,
+    /// `None` for an open with neither end: it holds no pipe, nor the bytes in
+    /// one, so nobody at the FIFO can tell that it is there.
+    fifo: Option<Arc<Fifo>>,
     node: FifoNode,
     /// As the node was when it was opened, for after its last name is gone.
     opened: Meta,
@@ -174,40 +176,45 @@ impl OpenFifo {
         ends: Ends,
         nonblock: bool,
     ) -> Result<Arc<OpenFifo>, Error> {
-        let fifo = if nonblock && ends.write && !ends.read {
-            // Nobody has it open: no pipe is made to find that out.
-            let known = find(&OPEN.lock(), &node.key());
-            known
-                .filter(|fifo| fifo.present(End::Read))
-                .ok_or(Error::NoReader)?
-        } else {
-            Fifo::of(&node)?
-        };
-        let reads = fifo.read_opens.load(Ordering::Acquire);
-        let writes = fifo.write_opens.load(Ordering::Acquire);
-        let unwritten = (!ends.write && !fifo.present(End::Write)).then_some(writes);
-        // The ends belong to the description at once, so an open that gives
-        // up returns them by dropping it.
-        let file = Arc::new(OpenFifo {
-            fifo,
+        let mut file = OpenFifo {
+            fifo: None,
             node,
             opened,
             path,
             ends,
             nonblock: AtomicBool::new(nonblock),
-            unwritten,
-        });
+            unwritten: None,
+        };
+        if !ends.read && !ends.write {
+            return Ok(Arc::new(file));
+        }
+        let fifo = if nonblock && ends.write && !ends.read {
+            // Nobody has it open: no pipe is made to find that out.
+            let known = find(&OPEN.lock(), &file.node.key());
+            known
+                .filter(|fifo| fifo.present(End::Read))
+                .ok_or(Error::NoReader)?
+        } else {
+            Fifo::of(&file.node)?
+        };
+        let reads = fifo.read_opens.load(Ordering::Acquire);
+        let writes = fifo.write_opens.load(Ordering::Acquire);
+        file.unwritten = (!ends.write && !fifo.present(End::Write)).then_some(writes);
+        // The ends belong to the description at once, so an open that gives
+        // up returns them by dropping it.
+        file.fifo = Some(Arc::clone(&fifo));
+        let file = Arc::new(file);
         if ends.read {
-            file.fifo.join(End::Read);
+            fifo.join(End::Read);
         }
         if ends.write {
-            file.fifo.join(End::Write);
+            fifo.join(End::Write);
         }
         if !nonblock && ends.read != ends.write {
             if ends.read {
-                file.fifo.wait_for(End::Write, writes)?;
+                fifo.wait_for(End::Write, writes)?;
             } else {
-                file.fifo.wait_for(End::Read, reads)?;
+                fifo.wait_for(End::Read, reads)?;
             }
         }
         Ok(file)
@@ -219,7 +226,8 @@ impl OpenFifo {
             End::Read => self.ends.read,
             End::Write => self.ends.write,
         };
-        may.then(|| Arc::clone(&self.fifo.pipe))
+        let fifo = self.fifo.as_ref().filter(|_| may)?;
+        Some(Arc::clone(&fifo.pipe))
     }
 
     pub fn ends(&self) -> Ends {
@@ -250,22 +258,27 @@ impl OpenFifo {
         }
     }
 
-    /// The key `poll` waiters are woken by.
+    /// The key `poll` waiters are woken by; 0, which is none, without a pipe.
     pub fn poll_key(&self) -> u64 {
-        Arc::as_ptr(&self.fifo.pipe) as u64
+        self.fifo
+            .as_ref()
+            .map_or(0, |fifo| Arc::as_ptr(&fifo.pipe) as u64)
     }
 
     /// `poll` revents and the freshness counter for `epoll`'s edges.
     pub fn poll_gen(&self, events: u16) -> (u16, u64) {
         let (mut revents, mut fresh) = (0, 0u64);
+        let Some(fifo) = &self.fifo else {
+            return (revents, fresh);
+        };
         for (wanted, end) in [(self.ends.read, End::Read), (self.ends.write, End::Write)] {
             if wanted {
-                let (found, events) = self.fifo.pipe.poll_gen(end, events);
+                let (found, events) = fifo.pipe.poll_gen(end, events);
                 revents |= found;
                 fresh = fresh.wrapping_add(events);
             }
         }
-        if self.unwritten == Some(self.fifo.write_opens.load(Ordering::Acquire)) {
+        if self.unwritten == Some(fifo.write_opens.load(Ordering::Acquire)) {
             revents &= !POLLHUP;
         }
         (revents, fresh)
@@ -286,11 +299,12 @@ impl OpenFifo {
 
 impl Drop for OpenFifo {
     fn drop(&mut self) {
+        let Some(fifo) = &self.fifo else { return };
         if self.ends.read {
-            self.fifo.pipe.release(End::Read);
+            fifo.pipe.release(End::Read);
         }
         if self.ends.write {
-            self.fifo.pipe.release(End::Write);
+            fifo.pipe.release(End::Write);
         }
     }
 }

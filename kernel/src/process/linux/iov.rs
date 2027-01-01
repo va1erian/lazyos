@@ -9,8 +9,7 @@ use crate::user_ptr;
 
 use super::errno::{err, EBADF, EFAULT, EINVAL, EOPNOTSUPP, ESPIPE};
 use super::filerw::{sys_pread64, sys_pwrite64};
-use super::io::{sys_read, sys_write};
-use crate::ipc::pipe::PIPE_BUF;
+use super::io::{is_atomic, send_gathered, sys_read, sys_write};
 
 /// Most `iovec` entries one vectored call may name (Linux `UIO_MAXIOV`).
 const UIO_MAXIOV: u64 = 1024;
@@ -96,9 +95,10 @@ fn run_vector(iov: u64, count: u64, mut transfer: impl FnMut(u64, u64, u64) -> u
 /// `writev(fd, iov, iovcnt)`: `struct iovec { void *base; size_t len; }`.
 pub(super) fn sys_writev(fd: u64, iov: u64, count: u64) -> u64 {
     // On a seqpacket socket the whole vector is one message, not one per
-    // segment; on a pipe it goes in whole if `PIPE_BUF` holds it.
+    // segment; a pipe takes a short one whole.
+    let seqpacket = task::fd_seqpacket(fd as usize);
     let pipe = task::fd_kind(fd as usize) == FdKind::Pipe;
-    if count > 1 && count <= UIO_MAXIOV && (pipe || task::fd_seqpacket(fd as usize)) {
+    if count > 1 && count <= UIO_MAXIOV && (pipe || seqpacket) {
         let mut parts = alloc::vec::Vec::new();
         for index in 0..count {
             match iovec_at(iov, index) {
@@ -107,11 +107,8 @@ pub(super) fn sys_writev(fd: u64, iov: u64, count: u64) -> u64 {
                 Err(code) => return code,
             }
         }
-        let total = parts
-            .iter()
-            .fold(0u64, |sum, part| sum.saturating_add(part.1));
-        if !pipe || total <= PIPE_BUF as u64 {
-            return super::io::send_gathered(fd, &parts, false, &mut None);
+        if seqpacket || is_atomic(fd, &parts) {
+            return send_gathered(fd, &parts, false, &mut None);
         }
     }
     run_vector(iov, count, |base, len, _| sys_write(fd, base, len))

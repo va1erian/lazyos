@@ -517,7 +517,8 @@ pub fn decode_open_fifo_reply(body: &[u8]) -> Result<OpenFifoReply, Error> {
     Ok(out)
 }
 
-/// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+/// Take up to `max` bytes (4096 at most) out of a FIFO in the caller's
+/// descriptor table.
 /// Empty data means that nobody has it open for writing; `EAGAIN` that
 /// nothing is there yet.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -572,8 +573,8 @@ pub fn decode_read_fifo_reply(body: &[u8]) -> Result<ReadFifoReply, Error> {
     Ok(out)
 }
 
-/// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
-/// task opened: all of it, never mixed with another writer's, or nothing.
+/// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in
+/// the caller's descriptor table: all of it, never mixed with another writer's, or nothing.
 /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WriteFifoArgs {
@@ -605,7 +606,8 @@ pub fn decode_write_fifo_args(body: &[u8]) -> Result<WriteFifoArgs, Error> {
     Ok(out)
 }
 
-/// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+/// Close a FIFO in the caller's descriptor table, however it was opened.
+/// `EBADF` for a descriptor of any other kind.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CloseFifoArgs {
     pub fd: u32,
@@ -824,7 +826,8 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(reply.fd)
     }
 
-    /// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+    /// Take up to `max` bytes (4096 at most) out of a FIFO in the caller's
+    /// descriptor table.
     /// Empty data means that nobody has it open for writing; `EAGAIN` that
     /// nothing is there yet.
     ///
@@ -845,8 +848,8 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(reply.data)
     }
 
-    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
-    /// task opened: all of it, never mixed with another writer's, or nothing.
+    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in
+    /// the caller's descriptor table: all of it, never mixed with another writer's, or nothing.
     /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
     ///
     /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
@@ -865,7 +868,8 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(())
     }
 
-    /// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+    /// Close a FIFO in the caller's descriptor table, however it was opened.
+    /// `EBADF` for a descriptor of any other kind.
     ///
     /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
     pub fn close_fifo(&self, fd: u32) -> Result<(), ClientError> {
@@ -930,17 +934,19 @@ pub trait Server {
     /// there first), and `EINVAL` says `path` is no FIFO.
     fn open_fifo(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, access: u32) -> Result<u32, libmessenger::server::Fault>;
 
-    /// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+    /// Take up to `max` bytes (4096 at most) out of a FIFO in the caller's
+    /// descriptor table.
     /// Empty data means that nobody has it open for writing; `EAGAIN` that
     /// nothing is there yet.
     fn read_fifo(&mut self, cx: &libmessenger::server::Caller, fd: u32, max: u32) -> Result<alloc::vec::Vec<u8>, libmessenger::server::Fault>;
 
-    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
-    /// task opened: all of it, never mixed with another writer's, or nothing.
+    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in
+    /// the caller's descriptor table: all of it, never mixed with another writer's, or nothing.
     /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
     fn write_fifo(&mut self, cx: &libmessenger::server::Caller, fd: u32, data: alloc::vec::Vec<u8>) -> Result<(), libmessenger::server::Fault>;
 
-    /// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+    /// Close a FIFO in the caller's descriptor table, however it was opened.
+    /// `EBADF` for a descriptor of any other kind.
     fn close_fifo(&mut self, cx: &libmessenger::server::Caller, fd: u32) -> Result<(), libmessenger::server::Fault>;
 }
 

@@ -84,18 +84,20 @@ interface os.lazy.vfs.v1 {
     /// caller starts. Nothing here ever waits: opening for `Write` while
     /// nobody has the FIFO open for reading is `ENXIO` (open for `Both` to be
     /// there first), and `EINVAL` says `path` is no FIFO.
-    method OpenFifo(path: String = 1, access: U32 = 2) -> (fd: U32 = 1) deadline=30s;
+    method OpenFifo(path: String = 1, access: FifoAccess = 2) -> (fd: U32 = 1) deadline=30s;
 
-    /// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+    /// Take up to `max` bytes (4096 at most) out of a FIFO in the caller's
+    /// descriptor table.
     /// Empty data means that nobody has it open for writing; `EAGAIN` that
     /// nothing is there yet.
     method ReadFifo(fd: U32 = 1, max: U32 = 2) -> (data: Bytes = 1) deadline=30s;
 
-    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
-    /// task opened: all of it, never mixed with another writer's, or nothing.
+    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in
+    /// the caller's descriptor table: all of it, never mixed with another writer's, or nothing.
     /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
     method WriteFifo(fd: U32 = 1, data: Bytes = 2) -> () deadline=30s;
 
-    /// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+    /// Close a FIFO in the caller's descriptor table, however it was opened.
+    /// `EBADF` for a descriptor of any other kind.
     method CloseFifo(fd: U32 = 1) -> () deadline=30s;
 }

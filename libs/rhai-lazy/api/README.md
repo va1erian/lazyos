@@ -936,10 +936,10 @@ Files by path, for what the native file calls do not cover
 | `real_path(path)` | `RealPath(path: String) -> (real: String)` | The path `path` leads to, with every link followed: the name to give a |
 | `set_owner(path, uid, gid)` | `SetOwner(path: String, uid: Option<U32>, gid: Option<U32>) -> ()` | Change the owner and the group of `path`, of a link itself. An absent |
 | `make_fifo(path, mode)` | `MakeFifo(path: String, mode: U32) -> ()` | Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with |
-| `open_fifo(path, access)` | `OpenFifo(path: String, access: U32) -> (fd: U32)` | Open the FIFO at `path`, following a link, for a `FifoAccess`. The |
-| `read_fifo(fd, max)` | `ReadFifo(fd: U32, max: U32) -> (data: Bytes)` | Take up to `max` bytes (4096 at most) out of a FIFO this task opened. |
-| `write_fifo(fd, data)` | `WriteFifo(fd: U32, data: Bytes) -> ()` | Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this |
-| `close_fifo(fd)` | `CloseFifo(fd: U32) -> ()` | Close a descriptor `OpenFifo` gave. `EBADF` for any other. |
+| `open_fifo(path, access)` | `OpenFifo(path: String, access: FifoAccess) -> (fd: U32)` | Open the FIFO at `path`, following a link, for a `FifoAccess`. The |
+| `read_fifo(fd, max)` | `ReadFifo(fd: U32, max: U32) -> (data: Bytes)` | Take up to `max` bytes (4096 at most) out of a FIFO in the caller's |
+| `write_fifo(fd, data)` | `WriteFifo(fd: U32, data: Bytes) -> ()` | Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in |
+| `close_fifo(fd)` | `CloseFifo(fd: U32) -> ()` | Close a FIFO in the caller's descriptor table, however it was opened. |
 | `new_node_info()` | struct `NodeInfo` | a `NodeInfo` at its zero value |
 
 - `NODE_KIND` = the `NodeKind` variants; `NODE_KIND_FILE`, `NODE_KIND_DIRECTORY`, `NODE_KIND_SYMLINK`, `NODE_KIND_FIFO`

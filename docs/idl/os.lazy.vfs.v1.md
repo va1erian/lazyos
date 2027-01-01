@@ -31,7 +31,7 @@ filesystem waits for a disk.
 | RealPath | 670631710 | sync | `(path: String) -> (real: String)` |
 | SetOwner | 1182499510 | sync | `(path: String, uid: Option<U32>, gid: Option<U32>) -> ()` |
 | MakeFifo | 1927905725 | sync | `(path: String, mode: U32) -> ()` |
-| OpenFifo | 215489299 | sync | `(path: String, access: U32) -> (fd: U32)` |
+| OpenFifo | 215489299 | sync | `(path: String, access: FifoAccess) -> (fd: U32)` |
 | ReadFifo | 1055862551 | sync | `(fd: U32, max: U32) -> (data: Bytes)` |
 | WriteFifo | 351853666 | sync | `(fd: U32, data: Bytes) -> ()` |
 | CloseFifo | 306294713 | sync | `(fd: U32) -> ()` |

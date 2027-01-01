@@ -4,7 +4,9 @@ use super::*;
 use crate::sync::lock::Lock;
 use crate::task::wait::WaitQueue;
 use crate::task::{Fd, PriorityClass, WaitKind};
+use crate::tests::vfs_client::{code, with_services};
 use core::sync::atomic::{AtomicU64, Ordering};
+use messenger_generated::os_lazy_vfs_v1 as wire;
 
 /// What the thread opens, and with which flags.
 static JOB: Lock<Option<(String, u64)>> = Lock::new("tests::fifos::JOB", None);
@@ -145,6 +147,11 @@ pub fn signal_loses_no_data() -> Result<(), String> {
     data.check_clean()
 }
 
+/// Take every descriptor there is.
+fn fill() -> Vec<usize> {
+    core::iter::from_fn(|| task::fd_open(Fd::Terminal)).collect()
+}
+
 /// An open that has no descriptor to give does not join: the writer that
 /// waits goes on waiting for a reader that stays.
 pub fn full_table() -> Result<(), String> {
@@ -152,16 +159,21 @@ pub fn full_table() -> Result<(), String> {
     let data = Data::new(0)?;
     fifo("/tmp/p")?;
     let thread = waiting("/tmp/p", O_WRONLY)?;
-    let mut taken = Vec::new();
-    while let Some(fd) = task::fd_open(Fd::Terminal) {
-        taken.push(fd);
-    }
+    let served = with_services(|client| {
+        let taken = fill();
+        let got = code(client.open_fifo("/tmp/p", wire::FIFO_ACCESS_READ));
+        taken.into_iter().for_each(|fd| drop(task::fd_close(fd)));
+        check!(got == EMFILE, "the service: {got}");
+        Ok(())
+    });
+    let taken = fill();
     let got = open("/tmp/p", O_RDONLY);
     task::switch::yield_now();
     let still = OPENED.load(Ordering::Acquire) == WAITING;
     for fd in taken {
         task::fd_close(fd);
     }
+    served?;
     check!(got == errno(EMFILE), "a full table: {got:#x}");
     check!(still, "the writer was let through");
     let reader = end("/tmp/p", O_RDONLY)?;

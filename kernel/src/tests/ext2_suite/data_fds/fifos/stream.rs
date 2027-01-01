@@ -217,7 +217,12 @@ pub fn cloexec_and_o_path() -> Result<(), String> {
     check!(flag(kept) == 1 && flag(plain) == 0, "close on exec");
     close(kept);
     close(plain);
+    let writer = end("/tmp/p", O_RDWR)?;
+    check!(write(writer, b"stale") == 5, "write");
     let look = end("/tmp/p", O_PATH | O_CLOEXEC)?;
+    // What was in the FIFO went with the last end, whoever looks on.
+    close(writer);
+    nothing_open()?;
     check!(
         open_error("/tmp/p", O_WRONLY | O_NONBLOCK) == errno(ENXIO),
         "O_PATH counts as a reader"

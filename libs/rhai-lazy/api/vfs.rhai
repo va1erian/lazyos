@@ -90,7 +90,7 @@ fn make_fifo(path, mode) {
     msg::connect("os.lazy.vfs.v1").invoke("MakeFifo", [path, mode])
 }
 
-/// `OpenFifo(path: String, access: U32) -> (fd: U32)`
+/// `OpenFifo(path: String, access: FifoAccess) -> (fd: U32)`
 ///
 /// Open the FIFO at `path`, following a link, for a `FifoAccess`. The
 /// answer is a descriptor in the caller's own table, which a wait set
@@ -104,7 +104,8 @@ fn open_fifo(path, access) {
 
 /// `ReadFifo(fd: U32, max: U32) -> (data: Bytes)`
 ///
-/// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+/// Take up to `max` bytes (4096 at most) out of a FIFO in the caller's
+/// descriptor table.
 /// Empty data means that nobody has it open for writing; `EAGAIN` that
 /// nothing is there yet.
 fn read_fifo(fd, max) {
@@ -113,8 +114,8 @@ fn read_fifo(fd, max) {
 
 /// `WriteFifo(fd: U32, data: Bytes) -> ()`
 ///
-/// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
-/// task opened: all of it, never mixed with another writer's, or nothing.
+/// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in
+/// the caller's descriptor table: all of it, never mixed with another writer's, or nothing.
 /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
 fn write_fifo(fd, data) {
     msg::connect("os.lazy.vfs.v1").invoke("WriteFifo", [fd, data])
@@ -122,7 +123,8 @@ fn write_fifo(fd, data) {
 
 /// `CloseFifo(fd: U32) -> ()`
 ///
-/// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+/// Close a FIFO in the caller's descriptor table, however it was opened.
+/// `EBADF` for a descriptor of any other kind.
 fn close_fifo(fd) {
     msg::connect("os.lazy.vfs.v1").invoke("CloseFifo", [fd])
 }

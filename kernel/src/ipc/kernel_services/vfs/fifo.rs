@@ -42,6 +42,10 @@ pub(super) fn open(path: &str, access: u32) -> Result<u32, Fault> {
     let id = caller()?;
     let place = follow(id, path, Last::Follow)?;
     let (node, meta) = fs::abi_open_fifo(id, &place, mask, false).map_err(fault)?;
+    // Before anybody at the other side is let through by a call that fails.
+    if !task::fd_has_room() {
+        return Err(Fault::errno(Errno::MFILE));
+    }
     let file = OpenFifo::open(node, meta, place, ends, true).map_err(|error| {
         Fault::errno(match error {
             Error::NoReader => Errno::NXIO,

@@ -29,8 +29,8 @@ methods of `os.lazy.vfs.v1` ([kernel-services.md](kernel-services.md)).
    pipe.
 3. **Access is the file's.** Opening to read needs read permission on the node,
    opening to write needs write, checked on the node that was opened. A confined
-   label needs its file rule for the path, `Read` or `Write`, and `Create` to
-   make one. A FIFO therefore connects exactly the programs a file there would.
+   label needs its file rule for the path, `Read` or `Write`, and `Write` on the
+   directory to make one, as for a file. A FIFO therefore connects exactly the programs a file there would.
 4. **Nothing opens a FIFO by accident.** An open can wait for ever for the other
    side. A user could otherwise stop a service by putting a FIFO where it reads
    a file. So every VFS operation on file contents refuses a FIFO, and with it
