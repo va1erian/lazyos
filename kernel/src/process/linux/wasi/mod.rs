@@ -72,6 +72,7 @@ pub(crate) fn dispatch(frame: &TrapFrame) {
     crate::latency::window::poll_point();
     crate::process::gate::LAST_SYSCALL.store(WASI_TAG | nr, core::sync::atomic::Ordering::Relaxed);
     crate::perf::syscall_entry(WASI_TAG | nr);
+    task::signal::deliver_native_before_call();
     let a = [
         frame.arg(0),
         frame.arg(1),

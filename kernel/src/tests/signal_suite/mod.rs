@@ -37,6 +37,8 @@ mod native_kill;
 mod rtmax;
 mod suspend;
 pub(in crate::tests) mod sweep_space;
+#[cfg(target_arch = "x86_64")]
+mod user_return;
 mod wait_interrupt;
 
 pub(super) use delivery::*;
@@ -51,6 +53,8 @@ pub(super) use native_kill::*;
 pub(super) use rtmax::*;
 pub(super) use suspend::*;
 pub(super) use sweep_space::*;
+#[cfg(target_arch = "x86_64")]
+pub(super) use user_return::*;
 pub(super) use wait_interrupt::*;
 // The FP image cases are the backend's (`tests/x86_64`), run here in order.
 #[cfg(target_arch = "x86_64")]
@@ -213,6 +217,18 @@ pub(super) const CASES: &[(&str, Test)] = &[
         wait_interrupted_by_linux_signals,
     ),
     ("task_signal_soak_wait_interrupted", soak_wait_interrupted),
+    #[cfg(target_arch = "x86_64")]
+    (
+        "task_signal_before_a_call_is_not_lost",
+        signal_before_a_call_is_not_lost,
+    ),
+    #[cfg(target_arch = "x86_64")]
+    ("task_signal_soak_before_a_call", soak_signal_before_a_call),
+    #[cfg(target_arch = "x86_64")]
+    (
+        "task_signal_sigterm_before_a_native_call",
+        sigterm_before_a_native_call_is_not_lost,
+    ),
     (
         "task_signal_exec_ends_the_other_threads",
         exec_ends_the_other_threads,

@@ -232,6 +232,8 @@ pub(super) fn send_checked(
     // Only a handler (or a term/core default) can run user code, so only those
     // interrupt a blocking syscall. `SIGCHLD` with default ignore stays quiet.
     if !ignored {
+        // It may be on its way back to user mode, past its delivery point.
+        note(taker);
         wake_blocked_thread(taker);
     }
     Ok(())
@@ -376,6 +378,7 @@ pub(super) fn stop_process(aspace: AddressSpace) {
     // masked, so it is the marker that makes the thread stop at its boundary.
     for slot in inside.iter() {
         with_thread(slot, |thread| thread.pending |= bit(SIGSTOP));
+        note(slot);
         wake_blocked_thread(slot);
     }
 }

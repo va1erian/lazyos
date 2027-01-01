@@ -29,6 +29,7 @@ pub(super) mod rtc_decode;
 pub(super) mod signal_flags;
 pub(super) mod signal_fpstate;
 pub(super) mod signal_frame;
+pub(super) mod signal_program;
 pub(super) mod signal_xstate;
 pub(super) mod smp_ipi_suite;
 pub(super) mod smp_suite;

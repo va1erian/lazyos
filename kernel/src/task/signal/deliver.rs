@@ -273,36 +273,19 @@ pub fn deliver_linux(result: u64) {
 /// the caller sees `EINTR`. When the call was interrupted but no handler ran,
 /// it is re-issued whatever the flags. Returns the value `rax` should hold now.
 pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
-    let Some((slot, aspace)) = current_info() else {
+    let Some((slot, aspace)) = linux_caller() else {
         return result;
     };
-    let is_linux = {
-        let tasks = TASKS.lock();
-        tasks[slot]
-            .as_ref()
-            .is_some_and(|task| task.kind == Kind::Linux && task.kstack_top != 0)
-    };
-    if !is_linux {
-        return result;
-    }
+    begin_delivery(slot);
     // The saved registers are read only once a handler needs a frame: a
     // pending signal whose action is to ignore it needs none.
     let mut regs: Option<UserContext> = None;
     let mut restart = restart_plan(result, restart);
-    while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
-        if default_action(sig) == DefaultAction::Stop && disposition == Disposition::Default {
-            stop_process(aspace);
-            wait_continued();
-            continue;
-        }
-        let Disposition::Handler { flags, .. } = disposition else {
-            apply_action(aspace, slot, sig, disposition, &mut UserContext::default());
-            continue;
-        };
+    deliver_all(aspace, slot, |sig, disposition, flags| {
         let frame = regs.get_or_insert_with(|| crate::arch::trap::syscall::context(result));
         rewind_for_restart(frame, flags, &mut restart);
         apply_action(aspace, slot, sig, disposition, frame);
-    }
+    });
     // An interrupted call on whose thread no handler ran (the signal was
     // ignored, a stop and continue, or a sibling thread took it) is issued
     // again, as Linux does for `ERESTARTSYS`/`ERESTARTNOHAND`.
@@ -321,6 +304,37 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     // signal's action ignored it): the original mask comes back now.
     suspend_end_for(slot);
     result
+}
+
+/// Act on every signal thread `slot` may take, in the order
+/// [`next_deliverable`] gives them. `enter` is called for each that has a
+/// handler, with the action's flags, and must consume it ([`apply_action`]).
+pub(super) fn deliver_all(
+    aspace: AddressSpace,
+    slot: usize,
+    mut enter: impl FnMut(u8, Disposition, u64),
+) {
+    while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
+        if default_action(sig) == DefaultAction::Stop && disposition == Disposition::Default {
+            stop_process(aspace);
+            wait_continued();
+            continue;
+        }
+        let Disposition::Handler { flags, .. } = disposition else {
+            apply_action(aspace, slot, sig, disposition, &mut UserContext::default());
+            continue;
+        };
+        enter(sig, disposition, flags);
+    }
+}
+
+/// The calling thread and its address space, if a Linux syscall's return can
+/// deliver to it: a Linux task on a kernel stack of its own.
+pub(super) fn linux_caller() -> Option<(usize, AddressSpace)> {
+    let slot = current();
+    let tasks = TASKS.lock();
+    let task = tasks[slot].as_ref()?;
+    (task.kind == Kind::Linux && task.kstack_top != 0).then_some((slot, task.aspace))
 }
 
 /// Point the frame back at the syscall instruction with the call's number

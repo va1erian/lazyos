@@ -216,11 +216,13 @@ impl Program {
     /// The program, finishing once its handler ran `entries` times.
     pub(in crate::tests) fn with_entries(entries: u32) -> Program {
         let start = addr(&raw const lazyos_trap_program_start);
-        let len = addr(&raw const lazyos_trap_program_end) - start;
-        // SAFETY: `start..start + len` is the assembled program in the
-        // kernel's text, readable and never written.
-        let mut code =
-            unsafe { core::slice::from_raw_parts(start as *const u8, len as usize) }.to_vec();
+        // SAFETY: the two labels bound the program assembled above.
+        let mut code = unsafe {
+            text(
+                &raw const lazyos_trap_program_start,
+                &raw const lazyos_trap_program_end,
+            )
+        };
         // The `cmp [count], imm32` ends right at the `entries` label.
         let at = (addr(&raw const lazyos_trap_program_entries) - start) as usize;
         code[at - 4..at].copy_from_slice(&entries.to_le_bytes());
@@ -230,6 +232,17 @@ impl Program {
             restorer: addr(&raw const lazyos_trap_program_restorer) - start,
         }
     }
+}
+
+/// A copy of the program assembled between two labels.
+///
+/// # Safety
+/// `start..end` must be one program in the kernel's text, which is readable
+/// and never written.
+pub(super) unsafe fn text(start: *const u8, end: *const u8) -> Vec<u8> {
+    let len = (addr(end) - addr(start)) as usize;
+    // SAFETY: the caller's contract.
+    unsafe { core::slice::from_raw_parts(start, len) }.to_vec()
 }
 
 fn addr(symbol: *const u8) -> u64 {
