@@ -26,6 +26,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("mqueue_limits", calls::limits),
     ("mqueue_poll", calls::poll),
     ("mqueue_timeouts", waiting::timeouts),
+    (
+        "mqueue_signal_before_the_park",
+        waiting::signal_before_the_park,
+    ),
     ("mqueue_receiver_wakes", waiting::receiver_wakes),
     ("mqueue_sender_wakes", waiting::sender_wakes),
     ("mqueue_notify_signals_once", notify::signals_once),
@@ -63,6 +67,7 @@ const O_NONBLOCK: u64 = 0o4000;
 
 const EPERM: u64 = 1;
 const ENOENT: u64 = 2;
+const EINTR: u64 = 4;
 const EBADF: u64 = 9;
 const EAGAIN: u64 = 11;
 const EACCES: u64 = 13;

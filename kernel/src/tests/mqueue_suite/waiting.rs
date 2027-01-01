@@ -190,3 +190,40 @@ pub fn sender_wakes() -> Result<(), String> {
         })
     })
 }
+
+/// A signal that comes while a waiting task is awake, to look at the clock,
+/// wakes nobody: the wait must see it before it parks again. Here it is there
+/// from the start, which is the same place in the loop.
+pub fn signal_before_the_park() -> Result<(), String> {
+    use crate::task::signal::{self, Disposition, SigInfo, SIGUSR1};
+    const CLOCK_NANOSLEEP: u64 = 230;
+    const ABSOLUTE: u64 = 1;
+    world(|| {
+        let me = super::notify::process()?;
+        let fd = make("q", 1, 8)?;
+        let handler = Disposition::Handler {
+            handler: 0x40_1000,
+            flags: 0,
+            restorer: 0x40_2000,
+            mask: 0,
+        };
+        signal::set_action(me, SIGUSR1, handler).map_err(|error| format!("{error:?}"))?;
+        let info = SigInfo::user(me, 0);
+        signal::kill(me, me as i64, SIGUSR1, info).map_err(|error| format!("{error:?}"))?;
+        let until = [crate::wallclock::now_ns().0 + 2, 0];
+        // Blocked, it ends nothing.
+        let blocked = receive_until(fd, 8, Some([0, 0])).map(|_| ());
+        signal::set_blocked(me, 0);
+        let empty = receive_until(fd, 8, Some(until)).map(|_| ());
+        let sent = send(fd, b"a", 0);
+        let full = send_until(fd, b"a", 0, Some(until));
+        let asleep = sys(CLOCK_NANOSLEEP, &[0, ABSOLUTE, until.as_ptr() as u64, 0]);
+        signal::set_blocked(me, u64::MAX);
+        check!(blocked == Err(ETIMEDOUT), "blocked: {blocked:?}");
+        check!(empty == Err(EINTR), "receive: {empty:?}");
+        check!(sent == Ok(0), "a send with room: {sent:?}");
+        check!(full == Err(EINTR), "send: {full:?}");
+        check!(asleep == Err(EINTR), "clock_nanosleep: {asleep:?}");
+        Ok(())
+    })
+}

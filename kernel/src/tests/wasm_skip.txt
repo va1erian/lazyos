@@ -845,6 +845,7 @@ mqueue_outlives_its_name trusted hands the syscall surface kernel buffers, and n
 mqueue_limits trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_poll trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_timeouts trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_signal_before_the_park trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_receiver_wakes trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_sender_wakes trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_notify_signals_once trusted hands the syscall surface kernel buffers, and needs linux-abi too

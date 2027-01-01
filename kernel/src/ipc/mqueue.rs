@@ -195,7 +195,14 @@ impl Queue {
                 Some(until) => until.next_step(),
                 None => return Err(Error::WouldBlock),
             };
-            let woken = step.map(|deadline| queue.wait_ns(task::current(), deadline));
+            let me = task::current();
+            // A signal that came while this task was awake, to look at the
+            // clock or for a message somebody else took, woke nobody.
+            let woken = if task::signal::wait_interrupted(me) {
+                Some(WakeReason::Interrupted)
+            } else {
+                step.map(|deadline| queue.wait_ns(me, deadline))
+            };
             if receiving {
                 self.state.lock().receiver_is_back();
             }

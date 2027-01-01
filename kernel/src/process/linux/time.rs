@@ -201,10 +201,11 @@ fn sleep_until_realtime(sec: u64, nsec: u64) -> u64 {
             return 0;
         }
         let step = target.min(now.saturating_add(REALTIME_RECHECK_NS));
-        if let WakeReason::Interrupted = task::wait_sleep_ns(step) {
-            if task::signal::wait_interrupted(task::current()) {
-                return err(EINTR);
-            }
+        // Asked whatever ended the sleep: a signal that comes as the task is
+        // awake to look at the clock does not end the next one.
+        task::wait_sleep_ns(step);
+        if task::signal::wait_interrupted(task::current()) {
+            return err(EINTR);
         }
     }
 }
