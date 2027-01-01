@@ -232,20 +232,21 @@ fn soak() -> Result<(), String> {
     Ok(())
 }
 
-/// A program that holds a buffer copy spins: the timer never takes it,
-/// and does not look again on a period while it spins (it waits for the
-/// program's next return to its code). A look per period would be about
-/// one per 10 ms of the spin.
+/// A program spins, and the timer takes it. Then it makes a buffer, so that
+/// it holds a copy, and spins on: from there the timer never takes it, and
+/// does not look again on a period while it spins (it waits for the program's
+/// next return to its code). A look per period would be about one per 10 ms
+/// of the spin.
 fn pinned_program_waits() -> Result<(), String> {
     parent();
     // Its spin is a fixed count (some hundreds of milliseconds here): a
     // slow host must not reach the overrun limit, which is not this case's.
     let _limit = OverrunLimit::set(100 * crate::arch::PREEMPT_OVERRUN_PERIODS);
-    let (steps, takes) = (crate::arch::preempt_steps(), crate::arch::preempt_takes());
-    let start = crate::arch::time::monotonic_ns();
-    let module = super::wasm_shared_modules::pinned_spinner(3 * LONG_SPIN);
+    let before = crate::arch::preempt_takes();
+    let module = super::wasm_shared_modules::pinned_spinner(LONG_SPIN, 3 * LONG_SPIN);
     let child = task::spawn_child("wasmpin", &module[..]).map_err(String::from)?;
     let status = reap(child)?;
+    let (steps, takes, start) = crate::ipc::shared::copy_made::last();
     let elapsed_ms = (crate::arch::time::monotonic_ns() - start) / 1_000_000;
     let steps = crate::arch::preempt_steps() - steps;
     let taken = crate::arch::preempt_takes() - takes;
@@ -253,6 +254,10 @@ fn pinned_program_waits() -> Result<(), String> {
     check!(
         status.is_none_or(|s| s == 0),
         "the spinner ended with {status:?}"
+    );
+    check!(
+        takes > before,
+        "the timer never took it before it held a copy"
     );
     check!(
         taken == 0,
