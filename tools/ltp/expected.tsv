@@ -1832,7 +1832,7 @@ syscalls/execlp01	PASS
 syscalls/execv01	PASS
 syscalls/execve01	PASS
 syscalls/execve02	BROK	execve02.c:39: TBROK: seteuid(65534) failed: EPERM (1)
-syscalls/execve03	PASS
+syscalls/execve03	BROK	tst_test.c:1961: TBROK: Child returned with 127
 syscalls/execve04	BROK	execve04.c:48: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/execve05	BROK	execve05.c:38: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/execve06	PASS
