@@ -98,6 +98,7 @@ pub(super) fn fd_target(fd: usize) -> Option<String> {
             format!("socket:[{tag}]")
         }
         Fd::Event { .. } => String::from("anon_inode:[eventfd]"),
+        Fd::Watch { .. } => String::from("anon_inode:inotify"),
         Fd::Epoll { .. } => String::from("anon_inode:[eventpoll]"),
         Fd::Endpoint { .. } => String::from("anon_inode:[messenger]"),
         Fd::Memfd { mem } => super::memfd::link_text(mem),

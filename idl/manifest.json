@@ -894,6 +894,46 @@
     ]
   },
   {
+    "interface": "os.lazy.fswatch.v1",
+    "interface_id": "0xb2dbafc5fc55b9c",
+    "methods": [
+      {
+        "name": "Open",
+        "id": 1401622761,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Add",
+        "id": 499362324,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Remove",
+        "id": 564498461,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Read",
+        "id": 1326182373,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Close",
+        "id": 1300671683,
+        "oneway": false,
+        "deadline_ms": 20000
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.fswatch"
+    ]
+  },
+  {
     "interface": "os.lazy.gpu.v1",
     "interface_id": "0x53ecd075e99e0064",
     "methods": [

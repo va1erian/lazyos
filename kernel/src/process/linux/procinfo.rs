@@ -7,8 +7,8 @@
 //!   `cpu` line from the scheduler's idle accounting), `/proc/version`,
 //!   `/proc/filesystems`;
 //! * `/proc/cmdline` and `/proc/sys/kernel/*`, the answers of
-//!   `os.lazy.process.v1` (`System`) one to a file. They are for reading: none
-//!   of these can be set.
+//!   `os.lazy.process.v1` (`System`) one to a file, and the limits of `inotify`
+//!   in `/proc/sys/fs/inotify`. They are for reading: none of these can be set.
 //!
 //! Every value is real; fields the kernel does not track are reported as zero.
 
@@ -17,6 +17,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::{OS_TYPE, RELEASE};
+use crate::fs::watch;
 use crate::ipc::kernel_services::process::system;
 use crate::task;
 
@@ -30,6 +31,9 @@ pub(super) const FILES: &[&str] = &[
     "/proc/version",
     "/proc/filesystems",
     "/proc/cmdline",
+    "/proc/sys/fs/inotify/max_queued_events",
+    "/proc/sys/fs/inotify/max_user_instances",
+    "/proc/sys/fs/inotify/max_user_watches",
     "/proc/sys/kernel/hostname",
     "/proc/sys/kernel/osrelease",
     "/proc/sys/kernel/ostype",
@@ -39,7 +43,12 @@ pub(super) const FILES: &[&str] = &[
 ];
 
 /// The directories they are in, below `/proc`.
-pub(super) const DIRS: &[&str] = &["/proc/sys", "/proc/sys/kernel"];
+pub(super) const DIRS: &[&str] = &[
+    "/proc/sys",
+    "/proc/sys/fs",
+    "/proc/sys/fs/inotify",
+    "/proc/sys/kernel",
+];
 
 fn meminfo() -> String {
     let stats = crate::mem::frame_stats();
@@ -112,6 +121,9 @@ pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
         "/proc/version" => version(),
         "/proc/filesystems" => filesystems(),
         "/proc/cmdline" => line(system().command_line),
+        "/proc/sys/fs/inotify/max_queued_events" => line(watch::EVENTS_MAX),
+        "/proc/sys/fs/inotify/max_user_instances" => line(watch::INSTANCES_MAX),
+        "/proc/sys/fs/inotify/max_user_watches" => line(watch::WATCHES_MAX),
         "/proc/sys/kernel/hostname" => line(system().host_name),
         "/proc/sys/kernel/osrelease" => line(system().release),
         "/proc/sys/kernel/ostype" => line(system().os_type),

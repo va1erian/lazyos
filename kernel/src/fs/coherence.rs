@@ -18,9 +18,10 @@ use super::{abi_with, with};
 /// What a mutation changed about its path.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Change {
-    /// Contents or attributes (`write`, `truncate`, `chmod`, `chown`,
-    /// `utimens`): the name still refers to the same inode.
+    /// Contents (`write`, `truncate`): the name still refers to the same inode.
     Content,
+    /// Attributes (`chmod`, `chown`, `utimens`, the link count): likewise.
+    Attributes,
     /// The name itself (`create`, `mkdir`, `rmdir`, `unlink`, either side of
     /// a `rename`): it may now name another inode or none, and its parent's
     /// size, link count and times moved too.
@@ -33,23 +34,44 @@ pub(super) enum Change {
 /// before it changed anything.
 pub(super) fn native_changed<T>(path: &str, change: Change, result: &Result<T, FsError>) {
     if may_have_changed(result) {
-        if change == Change::Content {
+        if change != Change::Name {
             // Pages of a file-backed mapping follow a native write.
             super::openfile::content_changed(path, true);
         }
         abi_with(|vfs| apply(vfs, path, change));
+        tell(path, change, result.is_ok());
     }
 }
 
 /// A Linux ABI mutation of `path` ended with `result`: drop the native
 /// table's cache for it, unless it was refused before it changed anything.
 pub(super) fn abi_changed<T>(path: &str, change: Change, result: &Result<T, FsError>) {
+    abi_changed_quietly(path, change, result);
     if may_have_changed(result) {
-        if change == Change::Content {
+        tell(path, change, result.is_ok());
+    }
+}
+
+/// [`abi_changed`] of a file that is open, whose [`OpenFile`] tells its
+/// watchers itself.
+///
+/// [`OpenFile`]: super::openfile::OpenFile
+pub(super) fn abi_changed_quietly<T>(path: &str, change: Change, result: &Result<T, FsError>) {
+    if may_have_changed(result) {
+        if change != Change::Name {
             // Pages of a file-backed mapping follow a truncation by name.
             super::openfile::content_changed(path, false);
         }
         with(|vfs| apply(vfs, path, change));
+    }
+}
+
+/// Tell the file's watchers. What a change of name was, only its maker knows.
+fn tell(path: &str, change: Change, done: bool) {
+    match change {
+        Change::Content if done => super::watch::modified(path),
+        Change::Attributes if done => super::watch::attributes(path),
+        _ => {}
     }
 }
 
@@ -78,7 +100,7 @@ pub(super) fn may_have_changed<T>(result: &Result<T, FsError>) -> bool {
 
 fn apply(vfs: &Vfs, path: &str, change: Change) {
     match change {
-        Change::Content => vfs.forget(path),
+        Change::Content | Change::Attributes => vfs.forget(path),
         Change::Name => {
             vfs.invalidate(path);
             let parsed = Path::parse(path);

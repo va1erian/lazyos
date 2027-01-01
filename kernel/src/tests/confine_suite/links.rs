@@ -240,3 +240,42 @@ pub fn message_queues() -> Result<(), String> {
         })
     })
 }
+
+/// A sandbox watches what it may read and nothing else, by either way in. A
+/// refusal does not say whether the file exists.
+pub fn file_watches() -> Result<(), String> {
+    use messenger_generated::os_lazy_fswatch_v1 as fswatch;
+    const INIT: u64 = 294;
+    const ADD: u64 = 254;
+    const ALL: u32 = crate::fs::watch::ALL;
+    with_world(|| {
+        plant()?;
+        published(|| {
+            let client = fswatch::Client::try_connect(Direct).map_err(|_| "connect")?;
+            confine_as_user(RULES, &[fswatch::INTERFACE_ID])?;
+            let by_call = process::linux::dispatch_for_test(INIT, 0, 0, 0);
+            let served = client.open().map_err(|_| "open")?;
+            let linux = |path: &str| {
+                let path = c(path);
+                let (path, mask) = (path.as_ptr() as u64, u64::from(ALL));
+                process::linux::dispatch_for_test(ADD, by_call, path, mask) as i64
+            };
+            let own = format!("{PROFILE}/own");
+            check!(linux(&own) > 0, "its own file: {}", linux(&own));
+            check!(code(client.add(served, &own, ALL, true)) == 0, "its own");
+            for path in [
+                format!("{PROFILE}/key"),
+                String::from("/home/user/.ssh/id_rsa"),
+                String::from("/home/user/.ssh"),
+                String::from("/home/user"),
+                String::from("/home/user/no-such-file"),
+            ] {
+                let got = (linux(&path), code(client.add(served, &path, ALL, true)));
+                check!(got == (EPERM, EPERM.unsigned_abs()), "{path}: {got:?}");
+            }
+            check!(code(client.close(served)) == 0, "close");
+            process::linux::dispatch_for_test(3, by_call, 0, 0);
+            Ok(())
+        })
+    })
+}

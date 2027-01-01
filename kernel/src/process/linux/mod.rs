@@ -49,6 +49,7 @@ mod flags;
 pub(crate) mod futex;
 mod futex_queue;
 mod inet;
+mod inotify;
 mod io;
 #[cfg(lazyos_tests)]
 pub(crate) use io::asks_for_position;

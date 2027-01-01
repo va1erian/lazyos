@@ -33,6 +33,7 @@ mod stdio_reuse;
 pub(in crate::tests) mod symlinks;
 mod times;
 mod vectored;
+pub(in crate::tests) mod watches;
 
 pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (

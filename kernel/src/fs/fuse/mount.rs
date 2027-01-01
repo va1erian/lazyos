@@ -125,8 +125,9 @@ fn mount_both(
     };
     crate::fs::with(|vfs| mount(vfs, Arc::clone(&fs))).unwrap_or(Err(FuseError::NoMountRoot))?;
     let abi = crate::fs::abi_with(|vfs| mount(vfs, fs)).unwrap_or(Err(FuseError::NoMountRoot));
-    if abi.is_err() {
-        let _ = crate::fs::with(|vfs| vfs.unmount(point));
+    match abi {
+        Ok(()) => crate::fs::watch::mounted(point),
+        Err(_) => drop(crate::fs::with(|vfs| vfs.unmount(point))),
     }
     abi
 }
@@ -161,6 +162,7 @@ fn unmount_slot(slot: &Slot, wait: bool) -> bool {
             return false;
         }
         slot.state.lock().mounted = false;
+        crate::fs::watch::unmounted(&point);
         serial_println!("fuse: {point} unmounted");
     }
     free_if_idle(slot)

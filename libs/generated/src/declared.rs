@@ -555,6 +555,11 @@ pub static DECLARED_SERVICES: &[services::ServiceDecl] = &[
         interfaces: &[services::Served { name: "os.lazy.elevd.v1", id: 0xc9dbdc9caf1c9788 }],
     },
     services::ServiceDecl {
+        name: "os.lazy.fswatch",
+        instanced: false,
+        interfaces: &[services::Served { name: "os.lazy.fswatch.v1", id: 0xb2dbafc5fc55b9c }],
+    },
+    services::ServiceDecl {
         name: "os.lazy.gpu",
         instanced: false,
         interfaces: &[services::Served { name: "os.lazy.gpu.v1", id: 0x53ecd075e99e0064 }],

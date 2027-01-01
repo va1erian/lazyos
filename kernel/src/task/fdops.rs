@@ -176,6 +176,7 @@ pub fn fd_kind(fd: usize) -> FdKind {
             Fd::Endpoint { .. } => FdKind::Endpoint,
             Fd::Memfd { .. } => FdKind::Memfd,
             Fd::Queue { .. } => FdKind::Queue,
+            Fd::Watch { .. } => FdKind::Watch,
         },
         _ => FdKind::Closed,
     }
@@ -286,6 +287,7 @@ pub fn fd_status(fd: usize) -> Option<u64> {
         Fd::Inet { sock } => Some(2 | (u64::from(sock.nonblock()) * O_NONBLOCK)),
         Fd::Pty { pty, master } => Some(2 | (u64::from(pty.nonblock(*master)) * O_NONBLOCK)),
         Fd::Memfd { .. } => Some(2), // O_RDWR
+        Fd::Watch { watcher } => Some(u64::from(watcher.nonblock()) * O_NONBLOCK),
         Fd::Queue { file } => {
             let access = match (file.readable(), file.writable()) {
                 (true, true) => 2,
@@ -334,6 +336,10 @@ pub fn fd_set_status(fd: usize, nonblock: bool) -> bool {
         }
         Fd::Queue { file } => {
             file.set_nonblock(nonblock);
+            true
+        }
+        Fd::Watch { watcher } => {
+            watcher.set_nonblock(nonblock);
             true
         }
         Fd::Epoll { epoll } => {

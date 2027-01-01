@@ -113,6 +113,7 @@ pub fn settle() -> u32 {
         serial_println!("fs: could not mount {} at /home", device.name());
         return state::WAITING;
     }
+    super::watch::mounted(fhs::mount::HOME);
     MOUNTED.store(true, Ordering::Release);
     serial_println!(
         "fs: mounted {} at /home (late, home volume {}){}",

@@ -28,6 +28,7 @@
 
 pub mod client;
 mod endpoint;
+pub mod fswatch;
 pub mod identity;
 mod message;
 pub mod mqueue;

@@ -42,7 +42,7 @@ pub(in crate::fs) fn rmdir(id: Id, path: &str) -> Result<(), FsError> {
             unpark(moved);
             return rmdir_raw(id, &dir);
         }
-        inode.set_key(to);
+        inode.moved(&from, to);
         moved.push((inode, from));
     }
     #[cfg(lazyos_tests)]
@@ -113,8 +113,9 @@ fn only(dir: &str, parked: &[Arc<Inode>]) -> bool {
 /// Undo [`rmdir`]'s moves: each parked file goes back to its old hidden name.
 fn unpark(moved: Vec<(Arc<Inode>, String)>) {
     for (inode, original) in moved {
-        match crate::fs::abi_rename_raw(Id::ROOT, &inode.path(), &original) {
-            Ok(()) => inode.set_key(original),
+        let from = inode.path();
+        match crate::fs::abi_rename_raw(Id::ROOT, &from, &original) {
+            Ok(()) => inode.moved(&from, original),
             // The file stays valid and reclaimable at its mount-root name; the
             // refused rmdir just cannot put it back.
             Err(error) => crate::trace::event!(

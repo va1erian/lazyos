@@ -320,6 +320,10 @@ pub fn system_files() -> Result<(), String> {
         ("/proc/cmdline", String::from("\n")),
         ("/proc/sys/kernel/pid_max", format!("{}\n", task::MAX_TASKS)),
         ("/proc/sys/kernel/threads-max", format!("{}\n", most)),
+        (
+            "/proc/sys/fs/inotify/max_user_watches",
+            format!("{}\n", crate::fs::watch::WATCHES_MAX),
+        ),
         ("/proc/sys/kernel/tainted", String::from("0\n")),
         ("/proc/sys/kernel/ostype", String::from("LazyOS\n")),
         ("/proc/sys/kernel/hostname", String::from("lazyos\n")),
@@ -340,7 +344,12 @@ pub fn system_files() -> Result<(), String> {
         "osrelease {release:?}"
     );
     let names = |path: &str| list(path).map_err(|e| format!("{path}: {e:#x}"));
-    check!(names("/proc/sys")? == ["kernel"], "/proc/sys");
+    check!(names("/proc/sys")? == ["fs", "kernel"], "/proc/sys");
+    check!(names("/proc/sys/fs")? == ["inotify"], "/proc/sys/fs");
+    check!(
+        names("/proc/sys/fs/inotify")?.len() == 3,
+        "/proc/sys/fs/inotify"
+    );
     check!(names("/proc/sys/kernel")?.len() == 6, "/proc/sys/kernel");
     check!(
         read("/proc/sys/kernel/nothing") == Err(ENOENT),

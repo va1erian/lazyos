@@ -78,7 +78,7 @@
 >   `EINVAL` (what `realpath` needs).
 >
 > Still missing, by how much software it blocks: `rt_sigtimedwait`/`sigqueue` payloads;
-> `timerfd`/`signalfd`/`inotify`; `SIGTTIN`/`SIGTTOU`
+> `timerfd`/`signalfd`; `SIGTTIN`/`SIGTTOU`
 > job-control stops; record locks
 > are not dropped when *one* descriptor of the file closes (only at unlock or
 > exit); memfd seals (`F_ADD_SEALS`). The kernel test suite for all of this is
@@ -180,6 +180,12 @@
 > [`architecture/message-queues.md`](architecture/message-queues.md). Gaps:
 > `mq_notify` with `SIGEV_THREAD`, which a C library does through a netlink
 > socket, and the `mqueue` filesystem that lists queues as files.
+
+> **File watches.** `inotify_init` to `inotify_rm_watch` and `inotify_init1`
+> (253 to 255, 294) are supported, and `os.lazy.fswatch.v1` gives the same
+> through Messenger:
+> [`architecture/file-watches.md`](architecture/file-watches.md) (also what is
+> missing).
 
 > **`sched_setattr`/`sched_getattr` (314, 315): supported (W2).** The plain
 > policies (`SCHED_OTHER`, `SCHED_BATCH`, `SCHED_IDLE`) with a nice value are

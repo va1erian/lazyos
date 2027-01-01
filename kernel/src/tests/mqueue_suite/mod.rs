@@ -10,10 +10,10 @@ use crate::process;
 use messenger_generated::os_lazy_mqueue_v1 as wire;
 
 mod calls;
-mod notify;
+pub(super) mod notify;
 mod service;
 mod soak;
-mod waiting;
+pub(super) mod waiting;
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("mqueue_priority_order", calls::priority_order),

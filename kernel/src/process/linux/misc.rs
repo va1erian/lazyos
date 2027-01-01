@@ -37,7 +37,8 @@ pub(super) fn sys_ioctl(fd: u64, request: u64, arg: u64) -> u64 {
                 task::FdKind::Terminal | task::FdKind::Pty
             ) =>
         {
-            // FIONREAD on a file, pipe or socket: bytes a read would return.
+            // FIONREAD on a file, pipe or socket: bytes a read would return
+            // (of a watcher, all reads).
             let queued = match task::fd_kind(fd as usize) {
                 task::FdKind::Closed => return err(EBADF),
                 task::FdKind::File => task::fd_size(fd as usize)
@@ -45,6 +46,7 @@ pub(super) fn sys_ioctl(fd: u64, request: u64, arg: u64) -> u64 {
                     .map_or(0, |(size, offset)| {
                         usize::try_from(size.saturating_sub(offset)).unwrap_or(usize::MAX)
                     }),
+                task::FdKind::Watch => super::inotify::queued(fd).unwrap_or(0),
                 _ => match task::fd_stream_queued(fd as usize) {
                     Some(queued) => queued,
                     None => return err(ENOTTY),

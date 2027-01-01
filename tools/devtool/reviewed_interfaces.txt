@@ -15,6 +15,7 @@ os.lazy.display.v1
 os.lazy.echo.v1
 os.lazy.elevd.v1
 os.lazy.files.v1
+os.lazy.fswatch.v1
 os.lazy.gpu.v1
 os.lazy.healthd.v1
 os.lazy.init.app.events.v1

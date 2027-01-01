@@ -259,6 +259,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "See which user it runs as, and give up rights it has",
     ),
     (
+        "os.lazy.fswatch.v1",
+        LOW,
+        "Be told when files it may read are changed or used",
+    ),
+    (
         "os.lazy.mqueue.v1",
         LOW,
         "Use named message queues, only where it may already use files",

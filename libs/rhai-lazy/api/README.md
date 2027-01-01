@@ -43,6 +43,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::elevd`](#syselevd) | `os.lazy.elevd.v1` |
 | [`sys::display_prompt`](#sysdisplay_prompt) | `os.lazy.display.prompt.v1` |
 | [`sys::files`](#sysfiles) | `os.lazy.files.v1` |
+| [`sys::fswatch`](#sysfswatch) | `os.lazy.fswatch.v1` |
 | [`sys::gpu`](#sysgpu) | `os.lazy.gpu.v1` |
 | [`sys::healthd`](#syshealthd) | `os.lazy.healthd.v1` |
 | [`sys::identity`](#sysidentity) | `os.lazy.identity.v1` |
@@ -328,6 +329,21 @@ Files, the desktop file explorer (`os.lazy.files`, issue #488).
 | Topic | Payload | Helpers |
 |---|---|---|
 | `session/{session}/selection` | `Selection` | `session_selection_topic(session)`, `on_session_selection(session, handler)`, `subscribe_session_selection(session)`, `publish_session_selection(session, payload)` |
+
+## `sys::fswatch`
+
+Interface `os.lazy.fswatch.v1`, source [`fswatch.rhai`](fswatch.rhai).
+
+Being told of changes to files (`docs/architecture/file-watches.md`): what
+
+| Function | IDL | About |
+|---|---|---|
+| `open()` | `Open() -> (fd: U32)` | A new watcher with no watches. The descriptor is ready to read, for |
+| `add(fd, path, events, follow)` | `Add(fd: U32, path: String, events: U32, follow: Bool) -> (watch: U32)` | Watch the file or directory at the absolute `path` for `events`, of 0xfff. |
+| `remove(fd, watch)` | `Remove(fd: U32, watch: U32) -> ()` | End a watch. |
+| `read(fd, wait_ms)` | `Read(fd: U32, wait_ms: U32) -> (changes: Array<Change>)` | Take the oldest changes, as many as an answer holds. While there is none |
+| `close(fd)` | `Close(fd: U32) -> ()` | Close the watcher, and with it its watches. |
+| `new_change()` | struct `Change` | a `Change` at its zero value |
 
 ## `sys::gpu`
 
