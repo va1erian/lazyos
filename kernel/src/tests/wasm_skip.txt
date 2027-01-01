@@ -108,6 +108,10 @@ proc_group_is_the_process trusted hands the syscall surface kernel buffers, and 
 proc_group_signal_is_one fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_lowered_thread_signals_its_own fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_stamps_reach_the_leader fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_stamp_narrower_label_stays fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_stamp_read_by_pid fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_stamp_recorded_by_pid fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_stamp_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 proc_native_exec_from_a_thread trusted hands the syscall surface kernel buffers, and needs fork too
 proc_thread_pages trusted hands the syscall surface kernel buffers, and needs fork too
 proc_states trusted hands the syscall surface kernel buffers, and needs fork too

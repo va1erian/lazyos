@@ -72,6 +72,8 @@ pub use ids::{
     Whose,
 };
 pub use refusal::{reason, TransitionError};
+#[cfg(lazyos_tests)]
+pub use stamp::before_write;
 use stamp::{landed, record_stamp, target_ok};
 pub use stamp::{transition, transition_with};
 
@@ -277,6 +279,19 @@ pub fn set(slot: usize, cred: Cred) {
     crate::quota::cpu::forget_slot(slot);
 }
 
+/// [`set`], if `slot` still has an identity that `stands`: judged in the lock
+/// hold that writes, so nothing lands between the two. Returns the identity it
+/// replaced, `None` if nothing was written. Callers may hold the task table.
+fn set_if(slot: usize, stands: impl FnOnce(&Cred) -> bool, cred: Cred) -> Option<Cred> {
+    let before = {
+        let mut table = CREDS.lock();
+        let entry = table.get_mut(slot).filter(|entry| stands(&entry.0))?;
+        core::mem::replace(entry, (cred, Held::nothing(&cred))).0
+    };
+    crate::quota::cpu::forget_slot(slot);
+    Some(before)
+}
+
 /// Replace the current task's credentials. `Kernel-only`; see [`set`].
 pub fn set_current(cred: Cred) {
     set(crate::task::current(), cred);
@@ -309,9 +324,14 @@ pub fn drop_caps(slot: usize, caps: u32) {
 /// same program and so keeps what it may come back to; a child that starts as
 /// another program gets [`inherit_program`].
 pub fn inherit(parent_slot: usize, child_slot: usize) {
-    let entry = entry_of(parent_slot);
-    if let Some(child) = CREDS.lock().get_mut(child_slot) {
-        *child = entry;
+    {
+        // One hold: a copy read before a stamp must not land after it.
+        let mut table = CREDS.lock();
+        let root = (Cred::ROOT, Held::nothing(&Cred::ROOT));
+        let entry = table.get(parent_slot).copied().unwrap_or(root);
+        if let Some(child) = table.get_mut(child_slot) {
+            *child = entry;
+        }
     }
     crate::quota::cpu::forget_slot(child_slot);
 }
@@ -391,14 +411,17 @@ pub fn check_stamp(
 /// A task may always read its own identity. Reading another task's is a
 /// privileged operation (`CAP_SETUID`), reserved for the login/accounts
 /// services that must check a client's stamped uid; it is not audited because
-/// it changes nothing (transitions are).
+/// it changes nothing (transitions are). As in [`transition`], a pid whose leader
+/// has ended names the thread the process goes on as; to that thread it is its
+/// own.
 pub fn read(actor_slot: usize, target_slot: usize) -> Result<Cred, TransitionError> {
     target_ok(actor_slot, target_slot)?;
     if target_slot == actor_slot {
         return Ok(of(actor_slot));
     }
-    if !of(actor_slot).has_cap(CAP_SETUID) {
+    let running = crate::task::family::running_as(target_slot);
+    if running != actor_slot && !of(actor_slot).has_cap(CAP_SETUID) {
         return Err(TransitionError::NotPrivileged);
     }
-    Ok(of(target_slot))
+    Ok(of(running))
 }

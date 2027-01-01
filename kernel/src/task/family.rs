@@ -49,7 +49,15 @@ pub(super) fn first_thread(tasks: &[Option<Task>; MAX_TASKS], pid: usize) -> usi
 
 /// [`first_thread`] of process `pid`; the slot itself for any other.
 pub fn running_as(pid: usize) -> usize {
-    first_thread(&super::TASKS.lock(), pid)
+    with_running_as(pid, |slot| slot)
+}
+
+/// Call `act` with [`running_as`] while that stays true: the task table is
+/// held, so `act` may take only a lock that comes after it
+/// (docs/architecture/locking.md).
+pub fn with_running_as<R>(pid: usize, act: impl FnOnce(usize) -> R) -> R {
+    let tasks = super::TASKS.lock();
+    act(first_thread(&tasks, pid))
 }
 
 /// The process `slot` belongs to, by its leader's slot.

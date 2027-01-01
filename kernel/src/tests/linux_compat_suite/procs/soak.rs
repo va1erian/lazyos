@@ -112,7 +112,7 @@ pub fn execs() -> Result<(), String> {
 }
 
 /// A process with `n` threads, made without resetting the harness.
-fn group_kept(n: usize) -> Result<Group, String> {
+pub(super) fn group_kept(n: usize) -> Result<Group, String> {
     let leader = task::spawn_fork().map_err(to_string)?;
     let table = task::harness::aspace(leader).ok_or("the leader has no table")?;
     task::harness::switch_current(leader);
