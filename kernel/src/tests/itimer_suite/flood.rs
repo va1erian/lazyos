@@ -228,6 +228,15 @@ pub fn pools() -> Result<(), String> {
         third == Err(itimer::Error::NoSpace),
         "the per-user cap was not enforced: {third:?}"
     );
+    // Root lowered to that user is still root's to count.
+    let me = task::current();
+    credentials::set(me, Cred::ROOT);
+    let to = credentials::Change::Each(None, Some(4242), None);
+    credentials::change_ids(me, credentials::Whose::User, to)
+        .map_err(|error| format!("lower: {error:?}"))?;
+    let lowered = create(&event);
+    credentials::set(me, Cred::ROOT);
+    check!(lowered.is_ok(), "billed to the lowered user: {lowered:?}");
     let other = Caller {
         uid: 4243,
         privileged: false,

@@ -12,7 +12,7 @@ they did not have.
 | `kernel/src/ipc/credentials/ids.rs` | What a task may come back to, and the one function that changes a task's own ids |
 | `kernel/src/process/linux/creds.rs` | The Linux calls |
 | `idl/identity.midl`, `kernel/src/ipc/kernel_services/identity.rs` | The same through Messenger |
-| `kernel/src/tests/linux_suite/ids.rs` | The tests and the soak |
+| `kernel/src/tests/linux_suite/ids.rs`, `id_books.rs` | The tests and the soak; who pays, and what is audited |
 
 ## What counts
 
@@ -59,11 +59,12 @@ Refusals and lasting changes go into the audit ring (`os.cred.`), with a reason
 that tells giving up user 0 from other changes. Everyday moves do only while the
 kernel traces allowed calls, which nothing on a running system turns on yet: a
 server that lowers itself around every request would push the refusals out of the
-ring. So the ring does not say as whom a service acted in between. A changed effective id clears the parent-death
-signal, as on Linux.
+ring. So the ring does not say as whom a service acted in between.
 
-The home user pays for the task: memory, descriptors, handles, channels and CPU
-time count against that user's quotas (`credentials::payer_of`), also while the
+A changed effective id clears the parent-death signal, as on Linux.
+
+The home user pays for the task: memory, descriptors, handles,
+channels, queued messages, timers, device claims and CPU time count against that user's quotas (`credentials::payer_of`), also while the
 task is lowered. A service that lowers itself to a user for one file does not use
 up that user's quota, cannot be starved by it, and leaves nobody with another's
 bill.

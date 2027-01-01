@@ -337,6 +337,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("linux_ids_of_others", ids_of_others),
     ("linux_ids_through_messenger", ids_through_messenger),
     ("linux_ids_keep_the_books", ids_keep_the_books),
+    ("linux_ids_memfd", ids_memfd),
     ("linux_ids_audited", ids_audited),
     ("linux_ids_soak", ids_soak),
     ("linux_chacha20_rfc8439_block", chacha20_rfc8439_block),

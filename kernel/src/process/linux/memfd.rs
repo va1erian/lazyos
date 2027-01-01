@@ -14,6 +14,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+use crate::ipc::credentials;
 use crate::mem::memfd::{Memfd, MemfdError, NAME_MAX};
 use crate::task::{self, Fd};
 use crate::user_ptr::{self, CStrError};
@@ -53,8 +54,9 @@ pub(super) fn sys_memfd_create(name: u64, flags: u64) -> u64 {
         Err(CStrError::Fault) => return err(EFAULT),
         Err(CStrError::Unterminated) => return err(EINVAL),
     };
-    let uid = crate::ipc::credentials::payer_of(task::current());
-    let Some(mem) = Memfd::new(&name, uid) else {
+    let me = task::current();
+    let (payer, owner) = (credentials::payer_of(me), credentials::of(me).uid);
+    let Some(mem) = Memfd::new(&name, payer, owner) else {
         return err(ENOMEM);
     };
     let Some(fd) = task::fd_open(Fd::Memfd { mem }) else {
@@ -169,7 +171,7 @@ pub(super) fn attrs(fd: u64) -> Result<Attrs, u64> {
             mode: S_IFREG | 0o777,
             size: mem.size(),
             ino: (Arc::as_ptr(mem) as u64 >> 4) & 0xff_ffff,
-            uid: mem.uid(),
+            uid: mem.owner(),
             gid: 0,
             times: Default::default(),
             nlink: 1,

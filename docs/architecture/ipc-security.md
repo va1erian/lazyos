@@ -273,7 +273,7 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
 | `UserMemory` | `limit.quota_user_memory` (256 MiB at least; [limits.md](limits.md)) | `sbrk`/`mmap` VMA growth, and a program's ELF segments at load (charged to the uid that runs it, refunded when the space is freed; #265) |
 | `Handles` | 1024 | handle open/duplicate |
 | `Fds` | `4 * limit.fd_max` | every open descriptor slot (open, dup, dup2, fork, spawn copies); `EMFILE` at the cap (#483) |
-| `QueueBytes` / `QueueDepth` | 4 MiB / 1024 messages | channel enqueue, charged to sender uid |
+| `QueueBytes` / `QueueDepth` | 4 MiB / 1024 messages | channel enqueue, charged to the user who pays for the sender ([identity.md](identity.md), "Home") |
 | `CpuTicks` | 2^32 | every timer tick, booked to the user who pays for the running task ([identity.md](identity.md), "Home"); past the limit its tasks pay 8x the stride (#483) |
 | `DeviceClaims` | 8 | `dev::claim` |
 | `Channels` | a quarter of `MAX_CHANNELS` | channel create / connect |

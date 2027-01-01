@@ -8,12 +8,12 @@ use crate::ipc::{audit, channels, handles};
 use crate::quota::{self, Resource};
 use libmessenger::{flags, Encoder, Header, Parcel, VERSION};
 
-/// A one-way message with nothing in it.
-fn note() -> Result<Vec<u8>, String> {
+/// A message with nothing in it.
+fn parcel(flags: u16) -> Result<Vec<u8>, String> {
     let parcel = Parcel {
         header: Header {
             version: VERSION,
-            flags: flags::ONE_WAY,
+            flags,
             interface_id: 0x0102_0304,
             method: 1,
             txn_id: 0,
@@ -59,7 +59,7 @@ pub fn ids_keep_the_books() -> Result<(), String> {
     let memory = |bytes: u64| {
         quota::charge_for_slot(me, Resource::UserMemory, bytes).map_err(|error| error.message())
     };
-    let note = note()?;
+    let (note, request) = (parcel(flags::ONE_WAY)?, parcel(0)?);
     for round in 0..3_000u32 {
         memory(8192)?;
         let high = open()?;
@@ -70,10 +70,23 @@ pub fn ids_keep_the_books() -> Result<(), String> {
         check!(call(22, files.as_mut_ptr() as u64, 0, 0) == 0, "pipe");
         let (mine, theirs) = channels::create().map_err(|error| error.message())?;
         channels::send(mine, &note).map_err(|error| error.message())?;
+        let asked =
+            channels::begin_call(mine, 1, &request, None).map_err(|error| error.message())?;
         check!(held(NOBODY) == before.1, "{round}: nobody was billed");
         root_again()?;
         quota::release_for_slot(me, Resource::UserMemory, 4096);
-        channels::recv(theirs, None).map_err(|error| error.message())?;
+        for _ in 0..2 {
+            channels::recv(theirs, None).map_err(|error| error.message())?;
+        }
+        // Answered as root, collected as nobody, with the end of the channel.
+        channels::reply(asked, &request).map_err(|error| error.message())?;
+        lower(me, NOBODY)?;
+        check!(
+            held(NOBODY) == before.1,
+            "{round}: nobody got the reply's bill"
+        );
+        channels::await_reply(asked).map_err(|error| error.message())?;
+        root_again()?;
         for end in [mine, theirs] {
             channels::close_endpoint(end).map_err(|error| error.message())?;
         }
@@ -112,6 +125,34 @@ pub fn ids_keep_the_books() -> Result<(), String> {
     check!(now == before, "{before:?} became {now:?}");
     credentials::set(me, Cred::ROOT);
     quota::reset();
+    Ok(())
+}
+
+/// A memory file made while lowered is the lowered user's, at the home user's
+/// cost.
+pub fn ids_memfd() -> Result<(), String> {
+    become_task(Cred::ROOT)?;
+    let me = task::current();
+    let held = |uid| quota::usage(uid, Resource::UserMemory);
+    let before = (held(0), held(NOBODY));
+    lower(me, NOBODY)?;
+    let fd = call(319, c"books".as_ptr() as u64, 0, 0);
+    check!((fd as i64) >= 0, "memfd_create: {fd:#x}");
+    check!(call(1, fd, b"x".as_ptr() as u64, 1) == 1, "write");
+    check!(
+        (held(0), held(NOBODY)) == (before.0 + mem::PAGE_SIZE, before.1),
+        "who paid for the page"
+    );
+    let mut stat = [0u32; 36];
+    check!(call(5, fd, stat.as_mut_ptr() as u64, 0) == 0, "fstat");
+    check!(stat[7] == NOBODY, "st_uid is {}", stat[7]);
+    credentials::settle(me);
+    call(3, fd, 0, 0);
+    check!(
+        (held(0), held(NOBODY)) == before,
+        "the page was not paid back"
+    );
+    credentials::set(me, Cred::ROOT);
     Ok(())
 }
 
@@ -184,7 +225,7 @@ pub fn ids_audited() -> Result<(), String> {
     // And a child that is a program: recorded by its maker, about the child.
     credentials::set(me, Cred::ROOT);
     lower(me, NOBODY)?;
-    let child = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
+    let child = crate::tests::parked::task()?;
     audit::reset();
     credentials::inherit_program(me, child);
     let events = audit::recent(8);

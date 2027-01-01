@@ -89,8 +89,7 @@ notifications and `DOORBELL`; 32-34 wait sets; 35 `CLOSE_HANDLE`
 - `RECV` takes a flags word too. `RECV_SENDER_ID` (1) also writes the sender's
   credentials to `parcel_ptr`: `uid, gid, label_id, session, caps` as
   little-endian `u64` words (40 bytes), stamped from the sender's credentials
-  when the message was *queued* (`channels::SenderId`, the same stamp the
-  per-uid queue quota is charged to). A receiver offering 32 to 39 bytes gets
+  when the message was *queued* (`channels::SenderId`). A receiver offering 32 to 39 bytes gets
   the first four words only; less is `EINVAL`
   and an unwritable block `EFAULT`, both before anything is dequeued. This is
   how a service authorizes callers by uid, label or capability without

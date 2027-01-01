@@ -17,7 +17,8 @@
 // Nobody gains anything here. A task may pick among the ids it has; another
 // one takes the capability to change ids, and user 0 is never given to a task
 // that does not have it among its three. A refusal is the standard error
-// field with `EPERM`, and is audited like a change.
+// field with `EPERM`. Refusals are audited, and so is leaving the id the task
+// started with for good; going down for a while and back is not.
 
 // The interface every function of this module calls.
 export const INTERFACE = "os.lazy.identity.v1";

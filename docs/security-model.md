@@ -423,8 +423,9 @@ limits and live usage for kernel memory (shared-buffer frames), user memory
 device claims and DMA memory (contiguous pool bytes held through `dma_alloc`,
 issue #241).
 Charges and releases happen at the choke points (`handles::open`, channel
-enqueue/dequeue, `shared::create`, `mmap`/`brk`, `dev::dma_alloc`), keyed by the task's stamped
-uid, so two processes of one user share one limit. A refusal is a friendly
+enqueue/dequeue, `shared::create`, `mmap`/`brk`, `dev::dma_alloc`), keyed by the user who
+pays for the task (its stamped uid, or the one it may come back to:
+[identity.md](architecture/identity.md)), so two processes of one user share one limit. A refusal is a friendly
 `ERR_QUOTA` carrying the resource name, current usage and limit. Defaults are
 `quota::default_limits_regular()`, with `quota::ROOT_LIMITS` for uid 0 (uid 0
 stays uncapped until login stamps a real uid); policy sets limits with

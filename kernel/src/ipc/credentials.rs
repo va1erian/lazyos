@@ -30,7 +30,8 @@
 //!
 //! A task changes its *own* ids through [`change_ids`] ([`ids`]), which keeps
 //! the same rules and adds one thing: a task may keep the ids it has beside a
-//! lower effective one and come back to them.
+//! lower effective one and come back to them. Doing that is not recorded; a
+//! refusal and a lasting change are.
 //!
 //! # Labels (application package system, phase 1)
 //!

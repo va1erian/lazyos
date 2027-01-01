@@ -349,6 +349,8 @@ pub(crate) fn try_exec(path: &str, argv: &[Vec<u8>]) -> Option<u64> {
         Ok(slot) => slot,
         Err(errno) => return Some(err(errno)),
     };
+    // The pid is the new program's from here on, and its user's.
+    crate::ipc::credentials::settle(task::current());
     let status = wait_for(slot);
     Some(sys_exit_group(status & 0xff))
 }

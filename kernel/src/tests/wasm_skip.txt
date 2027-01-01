@@ -104,6 +104,7 @@ linux_ids_lower_and_return linux-abi the Linux personality has no WebAssembly AB
 linux_ids_rules linux-abi the Linux personality has no WebAssembly ABI backend
 linux_ids_of_others fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 linux_ids_keep_the_books linux-abi the Linux personality has no WebAssembly ABI backend
+linux_ids_memfd linux-abi the Linux personality has no WebAssembly ABI backend
 linux_ids_soak linux-abi the Linux personality has no WebAssembly ABI backend
 linux_getrandom_unique_within_tick trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_getrandom_statistics trusted hands the syscall surface kernel buffers, and needs linux-abi too
