@@ -9,9 +9,8 @@ use crate::process::linux::cwd::{self, AT_FDCWD};
 use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, fifos, filerw, filesys, futex, io, iov, libpath,
-    links, locks, mem, memfd, misc, mmapvfs, mremap, msgio, path, pathops, pipes, procattr,
-    procctl, resources, robust, schedattr, select, sendfile, sig, socket, stat, statx, time,
-    timers, wait,
+    links, locks, mem, memfd, misc, mmapvfs, mremap, msgio, pathops, pipes, procattr, procctl,
+    resources, robust, schedattr, select, sendfile, sig, socket, stat, statx, time, timers, wait,
 };
 use crate::task;
 
