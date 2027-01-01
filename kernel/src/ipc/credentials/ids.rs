@@ -20,6 +20,7 @@
 //!   program ([`settle`], [`inherit_program`]).
 
 use super::*;
+use crate::ipc::audit;
 
 /// The real, effective and saved id of a user or a group.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

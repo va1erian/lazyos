@@ -8,7 +8,8 @@ they did not have.
 
 | Path | Role |
 |---|---|
-| `kernel/src/ipc/credentials.rs` | The stamped identity (`Cred`), the gate for stamping other tasks, the audit record |
+| `kernel/src/ipc/credentials.rs` | The stamped identity (`Cred`) and its rules |
+| `kernel/src/ipc/credentials/stamp.rs` | The gate for stamping other tasks, the audit record |
 | `kernel/src/ipc/credentials/ids.rs` | What a task may come back to, and the one function that changes a task's own ids |
 | `kernel/src/process/linux/creds.rs` | The Linux calls |
 | `idl/identity.midl`, `kernel/src/ipc/kernel_services/identity.rs` | The same through Messenger |

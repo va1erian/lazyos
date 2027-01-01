@@ -20,12 +20,12 @@ const INIT_TASK: usize = 1;
 
 /// Whether `caller` may send `sig` to `target`.
 ///
-/// Allowed: itself, the kernel task, a target of the same user
+/// Allowed: its own process, the kernel task, a target of the same user
 /// ([`credentials::same_user`]),
 /// a holder of `CAP_KILL`, and `SIGCONT` within one login session (Linux's
 /// job-control exception).
 pub(super) fn may_signal(caller: usize, target: usize, sig: u8) -> bool {
-    if caller == target || caller == KERNEL_TASK {
+    if caller == KERNEL_TASK || family::same_process(&TASKS.lock(), caller, target) {
         return true;
     }
     // A confined label (`ipc::confine`) signals only its own process: its
@@ -111,24 +111,19 @@ fn send_many(caller: usize, targets: &SlotList, sig: u8, info: SigInfo) -> Resul
     }
 }
 
-/// One slot for each process with a running thread `wanted` holds for (it is
-/// given the process's pid too): the leader, or a thread if that has ended. A
-/// signal to several processes is one signal to each, not one to each thread.
+/// The pid of each process with a running thread `wanted` holds for (it is given
+/// the pid too). A signal to several processes is one signal to each, not one
+/// to each thread, and as one to the pid: judged by the leader's ids, and sent
+/// on to a running thread if the leader has ended.
 fn processes(wanted: impl Fn(usize, &Task) -> bool) -> SlotList {
     let mut targets = SlotList::new();
-    let mut seen = [false; MAX_TASKS];
     let tasks = TASKS.lock();
-    let live = |slot: usize| {
-        let task = tasks[slot].as_ref();
-        task.filter(|task| task.state != TaskState::Done)
-    };
     for slot in 1..MAX_TASKS {
         let pid = family::leader_of(&tasks, slot);
-        if seen[pid] || !live(slot).is_some_and(|task| wanted(pid, task)) {
-            continue;
+        let task = tasks[slot].as_ref();
+        if task.is_some_and(|task| task.state != TaskState::Done && wanted(pid, task)) {
+            targets.push(pid);
         }
-        seen[pid] = true;
-        targets.push(if live(pid).is_some() { pid } else { slot });
     }
     targets
 }

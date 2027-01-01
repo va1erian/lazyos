@@ -24,6 +24,10 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("proc_group_is_the_process", threads::group_is_the_process),
     ("proc_group_signal_is_one", threads::group_signal_is_one),
     (
+        "proc_lowered_thread_signals_its_own",
+        threads::lowered_thread_signals_its_own,
+    ),
+    (
         "proc_stamps_reach_the_leader",
         threads::stamps_reach_the_leader,
     ),

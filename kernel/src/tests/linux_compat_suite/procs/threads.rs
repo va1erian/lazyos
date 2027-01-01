@@ -288,6 +288,36 @@ pub fn group_signal_is_one() -> Result<(), String> {
     Ok(())
 }
 
+/// A thread with lower ids than its leader's may signal its own process, by
+/// any name for it, and nobody else of the leader's user.
+pub fn lowered_thread_signals_its_own() -> Result<(), String> {
+    use task::signal::{self, SigInfo, SignalError};
+    let g = group(1)?;
+    let worker = g.threads[0];
+    task::harness::switch_current(task::KERNEL_TASK);
+    let other = task::spawn_fork().map_err(to_string)?;
+    for slot in [g.leader, worker, other] {
+        task::harness::set_group(slot, worker, worker);
+    }
+    credentials::set(worker, Cred::new(1000, 1000, 0, 0, 0));
+    let send = |to: usize, sign: i64| {
+        signal::kill(
+            worker,
+            to as i64 * sign,
+            signal::SIGCHLD,
+            SigInfo::user(worker, 0),
+        )
+    };
+    check!(send(g.leader, 1).is_ok(), "its own pid");
+    check!(send(0, 1).is_ok(), "its group");
+    check!(send(worker, -1).is_ok(), "its group by number");
+    check!(
+        send(other, 1) == Err(SignalError::NotPermitted),
+        "another process of the leader's user"
+    );
+    fresh()
+}
+
 /// A stamp the running thread puts on itself, as a native program does, is the
 /// finished leader's too: a signal to the pid is judged by that one.
 pub fn stamps_reach_the_leader() -> Result<(), String> {
@@ -310,6 +340,21 @@ pub fn stamps_reach_the_leader() -> Result<(), String> {
     for slot in [g.leader, g.threads[0]] {
         check!(credentials::of(slot).uid == 1000, "{slot} kept root's ids");
     }
+    // While its `execve` is under way it may have a narrower label already; a
+    // stamp on the pid cannot give it the leader's again.
+    fresh()?;
+    let g = group(1)?;
+    let labelled = |label| Cred::new(1000, 1000, 0, label, 0);
+    task::harness::switch_current(g.threads[0]);
+    check!(task::dethread().is_ok(), "dethread refused");
+    credentials::set(g.leader, labelled(1));
+    credentials::set(g.threads[0], labelled(2));
+    let wider = credentials::transition(task::KERNEL_TASK, g.leader, labelled(1));
+    check!(
+        wider == Err(credentials::TransitionError::LabelLocked)
+            && credentials::of(g.threads[0]).label_id == 2,
+        "the wider label came back: {wider:?}"
+    );
     fresh()
 }
 
