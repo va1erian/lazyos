@@ -198,7 +198,7 @@ home=UUID={}
         devices.rotate_left(round % 3);
         let tables = mounts::build_preferring(&devices, Some("mt-cr"));
         check!(
-            tables.root_device == Some("mt-root") && tables.native.mounts().len() == 5,
+            tables.root_device == Some("mt-root") && tables.native.mounts().len() == 6,
             "round {round}: root on {:?}, {} mounts",
             tables.root_device,
             tables.native.mounts().len()

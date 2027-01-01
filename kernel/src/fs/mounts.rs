@@ -36,8 +36,8 @@ type Devices<'a> = &'a [&'static dyn BlockDevice];
 /// Where the durable ext2 data volume lives in the legacy layout.
 pub(super) const DATA_MOUNT: &str = fhs::mount::DATA;
 
-/// How `/dev/shm` is mounted: no set-id program runs from it. Programs may be
-/// mapped from it, as on Linux.
+/// How `/dev/shm` is mounted, as on Linux: a set-id bit there means nothing,
+/// and programs may be run and mapped from it.
 const SHM_FLAGS: MountFlags = MountFlags {
     ro: false,
     noexec: false,

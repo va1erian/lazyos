@@ -1,5 +1,5 @@
-//! Futex waiters and the owners of mutexes in shared memory, when the memory
-//! or the process goes away under them.
+//! Futex waiters in shared memory that really sleep, and those whose memory
+//! goes away under them.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -14,11 +14,7 @@ use crate::task::WaitKind;
 
 const WAIT: u64 = 0;
 const WAKE_OP: u64 = 5;
-const MAP_PRIVATE: u64 = 2;
-const MAP_ANONYMOUS: u64 = 0x20;
 const ETIMEDOUT: u64 = 110;
-/// Private memory of the first process.
-const OWN: u64 = BASE + 0x10_0000;
 
 /// The address space [`waiter`] waits in, and what its call gave.
 static SPACE: AtomicU64 = AtomicU64::new(0);
@@ -98,7 +94,13 @@ pub fn really_waits() -> Result<(), String> {
 }
 
 /// Let go of everything a case had.
-fn finish(name: &str, fd: u64, one: Space, two: Space, data: Data) -> Result<(), String> {
+pub(super) fn finish(
+    name: &str,
+    fd: u64,
+    one: Space,
+    two: Space,
+    data: Data,
+) -> Result<(), String> {
     drop((one, two));
     close(fd);
     check!(shm_unlink(name) == 0, "shm_unlink");
@@ -192,51 +194,4 @@ pub fn stale_waiter() -> Result<(), String> {
         }
     }
     data.check_clean()
-}
-
-/// A process that dies with a robust mutex in shared memory leaves it marked,
-/// and the next in line awake. Nobody else's mutex changes.
-pub fn robust_death() -> Result<(), String> {
-    const WAITERS: u32 = 0x8000_0000;
-    const OWNER_DIED: u32 = 0x4000_0000;
-    let data = Data::new(0)?;
-    let fd = object("robust", 1)?;
-    let (one, two) = (Space::new()?, Space::new()?);
-    map(&two, ELSEWHERE, MAP_SHARED, fd)?;
-    map(&one, OWN, MAP_PRIVATE | MAP_ANONYMOUS, u64::MAX)?;
-    for round in 0..200 {
-        let (victim, next) = (sleeper()?, sleeper()?);
-        let word = |tid: usize| (tid as u32 | WAITERS).to_le_bytes();
-        // Two entries, each after its word: the victim's and another's. The
-        // words are the other process's stores, so `one` has the page
-        // read-only when it dies.
-        two.store(ELSEWHERE + 32, &word(victim))?;
-        two.store(ELSEWHERE + 64, &(BASE + 128).to_le_bytes())?;
-        two.store(ELSEWHERE + 96, &word(next))?;
-        two.store(ELSEWHERE + 128, &OWN.to_le_bytes())?;
-        map(&one, BASE, MAP_SHARED, fd)?;
-        let head = [BASE + 64, (-32i64) as u64, 0];
-        for (index, value) in head.iter().enumerate() {
-            one.store(OWN + 8 * index as u64, &value.to_le_bytes())?;
-        }
-        two.enter();
-        hooks::park_shared(next, ELSEWHERE + 32);
-
-        let home = task::aspace_of(victim).ok_or("no task")?;
-        task::harness::lend_aspace(victim, one.table);
-        task::linuxstate::with_extras_of(victim, |extras| extras.robust_head = OWN);
-        // Killed from a process that has neither address space loaded.
-        mem::switch_to(home);
-        task::harness::finish(victim, 128 + 9);
-        task::harness::lend_aspace(victim, home);
-        check!(hooks::total() == 0, "round {round}: nobody was woken");
-        let (mine, other) = (two.load(ELSEWHERE + 32, 4)?, two.load(ELSEWHERE + 96, 4)?);
-        check!(
-            mine == (WAITERS | OWNER_DIED).to_le_bytes(),
-            "round {round}: {mine:x?}"
-        );
-        check!(other == word(next), "round {round}: another's {other:x?}");
-        task::harness::reset();
-    }
-    finish("robust", fd, one, two, data)
 }

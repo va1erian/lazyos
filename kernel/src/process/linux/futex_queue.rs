@@ -37,17 +37,22 @@ use crate::mem::aspace::Kind;
 use crate::mem::{vma, AddressSpace, PhysAddr, PAGE_SIZE};
 use crate::task::{self, WaitKind, WakeReason};
 
-/// What a waiter waits on: a word and the memory it is in. `space` is an address
-/// space (page aligned) with a user address, [`FRAMES`] with a physical
-/// address, or an odd number for a file with an offset.
+/// What a waiter waits on: a word, and the memory `addr` is an address in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Key {
-    pub(super) space: u64,
+    pub(super) memory: Memory,
     pub(super) addr: u64,
 }
 
-/// The `space` of shared memory that is known by its frames.
-const FRAMES: u64 = 2;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Memory {
+    /// An address space ([`AddressSpace::raw`]); user addresses.
+    Space(u64),
+    /// A file ([`serial`](crate::fs::openfile::OpenFile::serial)); offsets.
+    File(u64),
+    /// Shared memory that is known by its frames; physical addresses.
+    Frames,
+}
 
 impl Key {
     /// The key of `addr` in the calling task's address space: the one that is
@@ -58,7 +63,7 @@ impl Key {
 
     fn private(space: AddressSpace, addr: u64) -> Key {
         Key {
-            space: space.raw(),
+            memory: Memory::Space(space.raw()),
             addr,
         }
     }
@@ -74,13 +79,13 @@ impl Key {
         }
         if let Some((file, offset)) = vma::shared_file_at(space, addr) {
             return Key {
-                space: file << 1 | 1,
+                memory: Memory::File(file),
                 addr: offset,
             };
         }
         match leaf {
             Some(leaf) => Key {
-                space: FRAMES,
+                memory: Memory::Frames,
                 addr: leaf.frame.as_u64() + within,
             },
             None => Key::private(space, addr),
@@ -108,13 +113,13 @@ impl Waiter {
     }
 }
 
-/// A reference to the frame a [`FRAMES`] key names. Letting go takes only the
+/// A reference to the frame a [`Memory::Frames`] key names. Letting go takes only the
 /// frame allocator's lock, so an entry may be dropped under its bucket's.
 struct Frame(PhysAddr);
 
 impl Frame {
     fn hold(key: Key) -> Option<Frame> {
-        if key.space != FRAMES {
+        if key.memory != Memory::Frames {
             return None;
         }
         let frame = PhysAddr::new(key.addr & !(PAGE_SIZE - 1));
@@ -137,9 +142,14 @@ static WAITERS: [Mutex<Vec<Waiter>>; BUCKETS] = [const { Mutex::new(Vec::new()) 
 /// The bucket holding `key`'s waiters.
 fn bucket(key: Key) -> &'static Mutex<Vec<Waiter>> {
     // Futex words are 4-byte aligned and address spaces 4 KiB aligned: mix
-    // the meaningful bits so neighbouring words spread over the buckets.
-    let mixed =
-        (key.addr >> 2) ^ (key.space >> crate::mem::PAGE_SHIFT).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    // the meaningful bits so neighbouring words spread over the buckets, and
+    // the first words of many files too.
+    let memory = match key.memory {
+        Memory::Space(space) => space >> crate::mem::PAGE_SHIFT,
+        Memory::File(file) => file,
+        Memory::Frames => 0,
+    };
+    let mixed = (key.addr >> 2) ^ memory.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     &WAITERS[(mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize % BUCKETS]
 }
 

@@ -281,8 +281,9 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
         return err(EAGAIN);
     }
 
-    // The mutexes this thread holds in shared memory outlive its old image.
+    // The mutexes its threads hold in shared memory outlive the old image.
     super::robust::release_own();
+    task::release_robust_in(crate::mem::active_space());
 
     // The image is committed. Record the program (`/proc/self/exe`), which
     // also stops sharing the descriptor table the old threads had, then close

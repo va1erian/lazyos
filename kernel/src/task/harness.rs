@@ -344,6 +344,12 @@ pub fn on_entry(tick: bool) {
     super::schedule::on_entry(&mut tasks, super::current(), tick);
 }
 
+/// Finish `slot` as the timer's sweep does: under the table's lock, with all
+/// that needs a task's context still to do.
+pub fn finish_in_sweep(slot: usize, code: u64) {
+    let _ = super::process::finish_locked(&mut TASKS.lock(), slot, code);
+}
+
 /// Say that the task in `slot` runs in `space`, and nothing else: unlike
 /// `set_aspace` this lets go of no address space.
 pub fn lend_aspace(slot: usize, space: AddressSpace) {

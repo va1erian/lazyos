@@ -47,7 +47,8 @@ else. Names, modes, owners, links, hard links and locks are the filesystem's.
   Over it, `ftruncate` and `write` answer `ENOSPC`. An object is not sparse:
   `ftruncate` takes the whole size from the budget, and pages that are mapped
   are held a second time while they are (`memfd_create` has neither cost).
-* **Set-id programs** do not run from it (`nosuid`).
+* **Programs** can be run from it. It is marked `nosuid`, as on Linux; no mount
+  gives a set-id program other rights today.
 
 ## Through Messenger
 

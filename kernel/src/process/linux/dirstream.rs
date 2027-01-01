@@ -23,6 +23,9 @@ fn push_dirent(out: &mut Vec<u8>, ino: u64, d_type: u8, name: &str) {
     out[start + 16..start + 18].copy_from_slice(&reclen.to_le_bytes());
 }
 
+/// The `linux_dirent64` type byte of a device node. No filesystem has one.
+const DT_CHR: u8 = 2;
+
 /// The `linux_dirent64` type byte for a VFS node kind.
 fn dtype_of(kind: FileKind) -> u8 {
     const DT_DIR: u8 = 4;
@@ -54,8 +57,12 @@ pub(super) fn dir_stream(path: &str) -> Result<Vec<u8>, FsError> {
             // A synthetic directory lists what it fabricates.
             let names = super::procfs::children(path).ok_or(FsError::NotFound)?;
             for (index, (name, dir)) in names.iter().enumerate() {
-                let kind = if *dir { FileKind::Dir } else { FileKind::File };
-                push_dirent(&mut out, 100 + index as u64, dtype_of(kind), name);
+                let dtype = match (dir, path.starts_with("/dev")) {
+                    (true, _) => dtype_of(FileKind::Dir),
+                    (false, true) => DT_CHR,
+                    (false, false) => dtype_of(FileKind::File),
+                };
+                push_dirent(&mut out, 100 + index as u64, dtype, name);
             }
             return Ok(out);
         }

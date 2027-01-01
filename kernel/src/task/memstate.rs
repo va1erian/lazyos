@@ -148,6 +148,8 @@ fn carry_leader(
             task.aspace = new;
             task.exit_status = 0;
             task.linux.term_signal = 0;
+            // Its list, if it had one, was in `old`.
+            task.linux.robust_head = 0;
         }
     } else if let Some(task) = tasks[me].as_mut() {
         task.linux.tgid = 0;

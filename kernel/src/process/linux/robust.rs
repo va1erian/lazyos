@@ -10,8 +10,8 @@
 //! words in shared memory matter: nobody is left to look at the others.
 
 use crate::arch::aspace;
-use crate::mem::aspace::Kind;
-use crate::mem::{filemap, phys_view, AddressSpace, PAGE_SIZE};
+use crate::mem::aspace::{Kind, Leaf};
+use crate::mem::{filemap, phys_view, AddressSpace, UserAddr, PAGE_SIZE};
 use crate::task;
 use crate::user_ptr;
 
@@ -94,7 +94,7 @@ fn walk(head: u64, tid: usize, memory: &impl Memory) {
         let next = memory.pointer(entry);
         // The entry being locked or unlocked right now is handled below.
         if entry != pending {
-            release(memory, entry.wrapping_add(offset), tid);
+            release(memory, entry.wrapping_add(offset), tid, false);
         }
         crate::latency::window::poll_point();
         match next {
@@ -103,18 +103,24 @@ fn walk(head: u64, tid: usize, memory: &impl Memory) {
         }
     }
     if pending != 0 {
-        release(memory, pending.wrapping_add(offset), tid);
+        release(memory, pending.wrapping_add(offset), tid, true);
     }
 }
 
-/// Mark the robust futex at `word` owner-dead if `tid` owns it.
-fn release(memory: &impl Memory, word: u64, tid: usize) {
+/// Mark the robust futex at `word` owner-dead if `tid` owns it. `pending`: it
+/// was being locked or unlocked. If it is free then, `tid` may have owed a wake
+/// for it, or been woken in place of another, so one waiter looks again.
+fn release(memory: &impl Memory, word: u64, tid: usize, pending: bool) {
     if !word.is_multiple_of(4) {
         return;
     }
     let Some(value) = memory.word(word) else {
         return;
     };
+    if pending && value == 0 {
+        memory.wake_one(word);
+        return;
+    }
     if value & FUTEX_TID_MASK != tid as u32 {
         return;
     }
@@ -156,8 +162,11 @@ impl Resident {
         if !addr.is_multiple_of(N as u64) {
             return None;
         }
+        // The program's own addresses and its RAM: a device it has mapped is
+        // not in the physical map, and a read of one is not free of effects.
+        let addr = UserAddr::new(addr)?.as_u64();
         let page = addr & !(PAGE_SIZE - 1);
-        let mut leaf = aspace::leaf(self.0, page).filter(|leaf| leaf.prot.user)?;
+        let mut leaf = aspace::leaf(self.0, page).filter(Leaf::is_user_ram)?;
         if write && !leaf.prot.write {
             if !filemap::shared_write_fault(self.0, page, leaf) {
                 return None;

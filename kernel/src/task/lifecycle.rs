@@ -174,9 +174,10 @@ pub fn reclaim_pending() {
     }
     let mut removed_any = false;
     for slot in pending.iter().filter(|slot| *slot != 0) {
-        let Some((dead, shared)) = take_finished(&mut TASKS.lock(), slot) else {
+        let Some((mut dead, shared)) = take_finished(&mut TASKS.lock(), slot) else {
             continue;
         };
+        release_held(slot, take_robust(&mut dead));
         let aspace = dead.aspace;
         // The table lock is released (the guard was a temporary): closing
         // the dead task's descriptors may now wake a peer safely.
@@ -240,17 +241,41 @@ pub fn close_exited_fds() {
     }
 }
 
-/// Give up the mutexes the finished task in `slot` held, if it has not done so
-/// itself. Its address space is there until the slot is reaped, which comes
-/// after this ([`close_exited_fds`] runs before every reap).
+/// Give up the mutexes the finished task in `slot` held, if that is still to
+/// do. Its address space goes only when it is reaped.
 fn release_robust(slot: usize) {
     let held = match TASKS.lock()[slot].as_mut() {
-        Some(task) if task.state == TaskState::Done && task.linux.robust_head != 0 => {
-            (task.aspace, core::mem::take(&mut task.linux.robust_head))
-        }
-        _ => return,
+        Some(task) if task.state == TaskState::Done => take_robust(task),
+        _ => None,
     };
-    crate::process::linux::robust::release_dead(held.0, slot, held.1);
+    release_held(slot, held);
+}
+
+/// [`release_robust`] for every finished thread of `aspace`, which an
+/// `execve` is about to leave.
+pub fn release_robust_in(aspace: AddressSpace) {
+    for slot in 1..MAX_TASKS {
+        let ours = TASKS.lock()[slot]
+            .as_ref()
+            .is_some_and(|task| task.aspace == aspace);
+        if ours {
+            release_robust(slot);
+        }
+    }
+}
+
+/// The robust list of `task` and the address space it is in, once.
+fn take_robust(task: &mut Task) -> Option<(AddressSpace, u64)> {
+    let head = core::mem::take(&mut task.linux.robust_head);
+    (head != 0).then_some((task.aspace, head))
+}
+
+/// Walk the list [`take_robust`] gave for the task that is or was in `slot`,
+/// with the table unlocked and the address space still there.
+fn release_held(slot: usize, held: Option<(AddressSpace, u64)>) {
+    if let Some((aspace, head)) = held {
+        crate::process::linux::robust::release_dead(aspace, slot, head);
+    }
 }
 
 /// The interests of the epoll instances in an exited task's table `dead` that
@@ -404,7 +429,7 @@ pub fn is_child(slot: usize) -> bool {
 /// The reaping body: take the first finished child whose slot `wanted` accepts.
 fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u8)> {
     let me = current();
-    let (index, status, aspace, shared, dead) = {
+    let (index, status, aspace, shared, mut dead) = {
         let mut tasks = TASKS.lock();
         let mut found = None;
         // Only finished tasks can be reaped: the run queues index them, in
@@ -448,6 +473,8 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
         found?
     };
     let signal = dead.as_ref().map_or(0, |task| task.linux.term_signal);
+    // A child the timer's sweep ended may come here first.
+    release_held(index, dead.as_mut().and_then(take_robust));
     // Dropping the dead task closes its descriptors, which may wake a peer
     // blocked on a pipe it held. Must happen with `TASKS` unlocked: pipe
     // release takes the wait-queue lock and then the task table.

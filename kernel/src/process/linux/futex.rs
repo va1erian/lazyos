@@ -333,6 +333,11 @@ pub(super) fn wake_one_in(space: crate::mem::AddressSpace, uaddr: u64) {
 pub mod test_hooks {
     use super::*;
 
+    fn in_space(space: u64, addr: u64) -> Key {
+        let memory = queue::Memory::Space(space);
+        Key { memory, addr }
+    }
+
     /// Park `slot` on `uaddr` in the current address space.
     pub fn park(slot: usize, uaddr: u64, bitset: u32) {
         queue::park_for_test(slot, Key::current(uaddr), bitset);
@@ -345,12 +350,12 @@ pub mod test_hooks {
 
     /// Waiters on `uaddr` in the address space `space`.
     pub fn waiting_in(space: u64, uaddr: u64) -> usize {
-        queue::waiting_on(Key { space, addr: uaddr })
+        queue::waiting_on(in_space(space, uaddr))
     }
 
     /// Park `slot` on `uaddr` in the address space `space`.
     pub fn park_in(slot: usize, space: u64, uaddr: u64) {
-        queue::park_for_test(slot, Key { space, addr: uaddr }, u32::MAX);
+        queue::park_for_test(slot, in_space(space, uaddr), u32::MAX);
     }
 
     /// Park `slot` on `uaddr` as a process-shared wait of the current address

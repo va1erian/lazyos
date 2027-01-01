@@ -8,6 +8,7 @@ use crate::mem::PAGE_SIZE;
 
 mod futex;
 mod lifetime;
+mod robust;
 mod service;
 mod soak;
 
@@ -33,7 +34,10 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("linux_shm_futex_wake_op", lifetime::wake_op),
     ("linux_shm_futex_replaced_page", lifetime::replaced_page),
     ("linux_shm_futex_stale_waiter", lifetime::stale_waiter),
-    ("linux_shm_robust_death", lifetime::robust_death),
+    ("linux_shm_robust_death", robust::death),
+    ("linux_shm_robust_swept", robust::swept),
+    ("linux_shm_robust_pending", robust::pending),
+    ("linux_shm_robust_bad_lists", robust::bad_lists),
     ("linux_shm_futex_soak", futex::soak),
     ("linux_shm_soak", soak::objects_come_and_go),
     ("linux_shm_service_soak", soak::service_soak),

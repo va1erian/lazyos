@@ -28,7 +28,7 @@
 > * **futex**: `REQUEUE`, `CMP_REQUEUE`, `WAKE_OP` and the bitset ops are real;
 >   wait timeouts are honoured (relative for `WAIT`, absolute on
 >   `CLOCK_MONOTONIC`/`CLOCK_REALTIME` for `WAIT_BITSET`); waiters are keyed by
->   address space and address (a word of shared memory by its frame); the PI family and `FUTEX_FD` answer `ENOSYS`
+>   address space and address (a word of shared memory by its file and offset, or its frame); the PI family and `FUTEX_FD` answer `ENOSYS`
 >   instead of a silent 0 (`process/linux/futex.rs`, `futex_queue.rs`).
 > * **processes**: `wait4` honours its pid argument (one child, any, own group,
 >   `-pgid`) and reports `WIFSIGNALED`/`WCOREDUMP`; `waitid`; `vfork` (as a
