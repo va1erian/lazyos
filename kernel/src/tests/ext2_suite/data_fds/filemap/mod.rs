@@ -18,6 +18,7 @@ mod image;
 mod image_native;
 mod killed;
 mod lifecycle;
+pub(in crate::tests) mod locking;
 // The table entries above a leaf are the x86-64 walk's (`tests::x86::pte`).
 #[cfg(target_arch = "x86_64")]
 mod parents;

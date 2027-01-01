@@ -26,6 +26,7 @@ os.lazy.input.v1
 os.lazy.lifecycle.v1
 os.lazy.logd.v1
 os.lazy.logind.v1
+os.lazy.memory.v1
 os.lazy.messenger.names.resolve.v1
 os.lazy.messenger.registry.v1
 os.lazy.messenger.topics.publish.v1

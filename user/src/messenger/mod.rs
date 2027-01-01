@@ -30,6 +30,7 @@ pub mod client;
 mod endpoint;
 pub mod fswatch;
 pub mod identity;
+pub mod memory;
 mod message;
 pub mod mqueue;
 pub mod process;

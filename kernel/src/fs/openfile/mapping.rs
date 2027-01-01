@@ -151,6 +151,11 @@ impl OpenFile {
         self.inode.serial
     }
 
+    /// Whether page `index` is in memory, for this program or another.
+    pub fn page_is_in(&self, index: u64) -> bool {
+        self.inode.cache.holds(index)
+    }
+
     /// Cached page count (tests).
     #[cfg(lazyos_tests)]
     pub fn cached_pages(&self) -> usize {

@@ -9,6 +9,7 @@ present, plus the Linux `mmap`/`brk`/`mprotect`/`munmap` paths built on it.
 |---|---|
 | `kernel/src/mem/vma/` | `Vma`, `Prot`, `Kind`, global per-PML4 registry, list ops |
 | `kernel/src/mem/pagefault.rs` | `demand_fault`, `cow_fault` (`Resolve`: handled, refused, out of frames) |
+| `kernel/src/mem/locking.rs` | Bringing ranges in and keeping them (`mlock`, `mincore`) |
 | `kernel/src/mem/uspace.rs` | `unmap_range`, `protect_range`, user table construction |
 | `kernel/src/mem/oom.rs` | `kill_current`: a fault with no frame to give ends the process with `SIGKILL` |
 | `kernel/src/arch/x86_64/idt.rs:196` | `page_fault_dispatch`: COW -> demand-zero -> `SIGSEGV`, or `SIGKILL` (OOM) when no frame is left |
@@ -22,7 +23,7 @@ present, plus the Linux `mmap`/`brk`/`mprotect`/`munmap` paths built on it.
 |---|---|
 | `Prot` | `READ=1`, `WRITE=2`, `EXEC=4` (numeric values match Linux `PROT_*`) |
 | `Kind` | `Anon`, `File`, `Stack`, `Heap`, `Shared` (memfd pages), `SharedAnon`, `FilePrivate`, `FileShared`, `FileImage` |
-| `Vma` | page-aligned `start < end`, `prot`, `kind` |
+| `Vma` | page-aligned `start < end`, `prot`, `kind`, `keep` |
 
 - VMAs are keyed by PML4 **physical** address in `SPACES: Mutex<Vec<Space>>`, so
   `clone(CLONE_VM)` threads share one list without changing `Task`.
@@ -169,6 +170,46 @@ through the native VFS are not seen by mapped pages; no read-ahead or
 eviction of pages still mapped. Missing: a `PROT_NONE` shared mapping of a
 memfd or anonymous memory (it would need a fault path that finds the shared
 frame again) and `mremap` growth of a file mapping (`EINVAL`).
+
+## Memory that stays in
+
+`mlock`, `mlock2`, `munlock`, `mlockall`, `munlockall`, `MAP_LOCKED` and
+`mincore` (`process/linux/memlock.rs`), and for native programs
+`os.lazy.memory.v1` (`ipc/kernel_services/memory.rs`), are all
+`mem/locking.rs`.
+
+- No page a program has touched is taken away from it, so locking means
+  bringing the pages in now: a later access waits for neither a disk nor a
+  frame. Where the program may write it gets its own copy at once. Only the
+  first store to a shared file's page still faults, to mark the page changed;
+  nothing waits in it.
+- A range carries how it is to be kept (`Vma::keep`): that it is locked,
+  which `munlock` and `/proc/self/status` (`VmLck`) go by, for which
+  `MADV_DONTNEED` is `EINVAL`, and whether what it grows by is brought in, too. A
+  `fork` child starts with nothing locked. `mlockall(MCL_FUTURE)` is the same
+  for every range made later.
+- Locked memory costs what touched memory costs, the user's quota, and there is
+  no other limit (`RLIMIT_MEMLOCK` is unlimited). A range that does not fit is
+  `EAGAIN`, with the pages that did left in; `mlockall` leaves it there and goes on
+  with the next, as on Linux.
+- Bringing a range in may take long. It lets interrupts in at every page, gives
+  other tasks a turn every 256 and ends when the task is being killed.
+- Locking leaves one page in 64 of the machine's memory free, and as much of the
+  user's quota when it fills a reservation, and is `EAGAIN` before that. The program that locks can be told; the next one to touch a
+  page when none is left is ended.
+- A WebAssembly program's memory is always in: `os.lazy.memory.v1` accepts a
+  lock of any part of it, `Resident` counts all, and there is nothing to mark.
+- `mincore` tells of a file's page whether any program has it in memory, if the
+  caller opened it for writing or owns it. Of any other file, and to a confined
+  program of every file it did not open for writing, it says that all pages
+  are in, as Linux does: which pages of a library others use is a side channel
+  (CVE-2019-5489). A private copy that a program wrote to is that program's alone (LTP
+  `mincore04`). Anonymous memory that is shared is there from the start, so all
+  of it is reported (LTP `mlock201`).
+- `msync(MS_INVALIDATE)` of locked memory is `EBUSY`.
+
+Tests: `linux_mlock*`, `linux_mincore_arguments` and `linux_memory_service`
+(`tests/ext2_suite/data_fds/filemap/locking.rs` and `locking/`).
 
 ## Executable memory (JIT-style W^X)
 

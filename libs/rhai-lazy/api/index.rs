@@ -163,6 +163,12 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[ApiTopic { helper: "start", pattern: "system/events/login/start" }, ApiTopic { helper: "session", pattern: "system/events/login/session/+" }, ApiTopic { helper: "denied", pattern: "system/events/login/denied" }, ApiTopic { helper: "end", pattern: "system/events/login/end" }],
     },
     ApiModule {
+        alias: "memory",
+        interface: "os.lazy.memory.v1",
+        source: include_str!("memory.rhai"),
+        topics: &[],
+    },
+    ApiModule {
         alias: "mimed",
         interface: "os.lazy.mimed.v1",
         source: include_str!("mimed.rhai"),

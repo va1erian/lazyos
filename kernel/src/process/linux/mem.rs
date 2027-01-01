@@ -6,7 +6,8 @@
 //! quota charge for it), then make the page tables agree, deferring frames to
 //! first touch wherever demand-zero is safe.
 
-use crate::mem::vma::{Kind, Prot};
+use crate::mem::locking;
+use crate::mem::vma::{Keep, Kind, Prot};
 use crate::quota::{self, Resource};
 use crate::task;
 
@@ -24,6 +25,7 @@ const MAP_SHARED_VALIDATE: u64 = 0x3;
 const MAP_TYPE: u64 = 0xf;
 const MAP_FIXED: u64 = 0x10;
 const MAP_ANONYMOUS: u64 = 0x20;
+const MAP_LOCKED: u64 = 0x2000;
 
 /// Round `value` up to a multiple of `align`, or `None` if the rounding would
 /// overflow `u64`. All callers feed this untrusted user lengths, so the
@@ -53,6 +55,24 @@ pub(super) struct Mapping {
 /// tables alike. Shared anonymous and memfd mappings are
 /// [`super::mmapfile`]'s, a regular file's [`super::mmapvfs`].
 pub(super) fn sys_mmap(addr: u64, len: u64, prot: u64, flags: u64, fd: u64, offset: u64) -> u64 {
+    let base = map(addr, len, prot, flags, fd, offset);
+    if let Some((start, end)) = mapped(base, len) {
+        if flags & MAP_LOCKED != 0 {
+            // The mapping is there even if not all of it could be brought in.
+            let _ = locking::lock(start, end, Keep::Present);
+        } else {
+            locking::made(start, end);
+        }
+    }
+    base
+}
+
+/// The pages a successful `mmap` or `mremap` of `len` bytes at `base` gave.
+pub(super) fn mapped(base: u64, len: u64) -> Option<(u64, u64)> {
+    (base < crate::mem::USER_TOP).then(|| locking::pages(base, len))?
+}
+
+fn map(addr: u64, len: u64, prot: u64, flags: u64, fd: u64, offset: u64) -> u64 {
     let anonymous = flags & MAP_ANONYMOUS != 0;
     let sharing = flags & MAP_TYPE;
     // A file mapping must say how it is shared; an anonymous one that does
@@ -164,7 +184,7 @@ pub(super) fn sys_munmap(addr: u64, len: u64) -> u64 {
 /// mapped eagerly), a shared mapping is left alone (its contents survive
 /// `MADV_DONTNEED` on Linux too, and its pages are not ours to drop), and a
 /// file segment, whose contract is "reload from the file", is refused with
-/// `EINVAL`.
+/// `EINVAL`, as is a locked range.
 pub(super) fn dontneed(addr: u64, len: u64) -> u64 {
     let Some(end) = addr
         .checked_add(len)
@@ -179,7 +199,11 @@ pub(super) fn dontneed(addr: u64, len: u64) -> u64 {
     }
     let table = crate::mem::active_space();
     let vmas = crate::mem::vma::find_range(table, addr, end);
-    if vmas.iter().any(|vma| vma.kind == Kind::File) {
+    // A file's own pages cannot be read again here, and locked ones must stay.
+    if vmas
+        .iter()
+        .any(|vma| vma.kind == Kind::File || vma.keep != Keep::Plain)
+    {
         return err(EINVAL);
     }
     for vma in vmas {
@@ -278,6 +302,7 @@ pub(super) fn sys_mprotect(addr: u64, len: u64, prot: u64) -> u64 {
     }
     crate::mem::vma::protect(table, start, end, prot);
     super::mmapvfs::convert_image(table, &image, prot);
+    locking::made(start, end);
     0
 }
 
@@ -314,6 +339,10 @@ pub(super) fn sys_brk(addr: u64) -> u64 {
             return current;
         }
         crate::mem::vma::insert(table, current, new, Prot::READ | Prot::WRITE, Kind::Heap);
+        // Before anything else runs: another thread may move it on.
+        task::set_brk(new);
+        locking::made(current, new);
+        return new;
     } else if new < current {
         // Give back what the range still holds, not `current - new`: a
         // `munmap` inside the heap already returned its part, and releasing

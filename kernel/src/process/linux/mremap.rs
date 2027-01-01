@@ -36,6 +36,15 @@ pub(super) fn sys_mremap(
     flags: u64,
     new_addr: u64,
 ) -> u64 {
+    let base = remap(old_addr, old_size, new_size, flags, new_addr);
+    if let Some((start, end)) = super::mem::mapped(base, new_size) {
+        // What a locked mapping grows by is locked with it.
+        crate::mem::locking::made(start, end);
+    }
+    base
+}
+
+fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64) -> u64 {
     if old_addr & (PAGE_SIZE - 1) != 0
         || (flags & MREMAP_FIXED != 0 && new_addr & (PAGE_SIZE - 1) != 0)
     {
@@ -204,15 +213,18 @@ pub(super) fn sys_mremap(
     // mapping gives back the length that shrank away below.
     let dropped = unmap_vmas(table, old_addr, old_end, true);
     match file {
-        Some(file) => crate::mem::vma::insert_file(
-            table,
-            dest,
-            dest_end,
-            vma.prot,
-            vma.kind,
-            file,
-            vma.file_off,
-        ),
+        Some(file) => {
+            crate::mem::vma::insert_file(
+                table,
+                dest,
+                dest_end,
+                vma.prot,
+                vma.kind,
+                file,
+                vma.file_off,
+            );
+            crate::mem::vma::set_keep(table, dest, dest_end, vma.keep);
+        }
         None => crate::mem::vma::insert_like(table, dest, dest_end, &vma),
     }
     if replaced > 0 {

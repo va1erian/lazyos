@@ -23,6 +23,7 @@ mod resident;
 pub mod tlb;
 pub use reclaim::reclaim_empty_tables;
 pub mod fbwindow;
+pub mod locking;
 pub mod slab;
 mod table_guard;
 mod unmap;

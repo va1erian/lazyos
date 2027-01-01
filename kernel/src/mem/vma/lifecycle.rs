@@ -1,7 +1,7 @@
 //! The registry's lifecycle: a space's list is made when the space is
 //! built, copied at fork, and dropped when the space is torn down.
 
-use super::{find_space, Space, SPACES};
+use super::{find_space, Keep, Space, SPACES};
 use crate::mem::AddressSpace;
 use alloc::vec::Vec;
 
@@ -43,12 +43,16 @@ pub fn forget(aspace: AddressSpace) {
 }
 
 /// Give `child` a copy of `parent`'s list (fork keeps both sides' layout, and
-/// the child's file mappings name the same open files).
+/// the child's file mappings name the same open files). Nothing of it is
+/// locked, as on Linux.
 pub fn clone_space(parent: AddressSpace, child: AddressSpace) {
     let mut spaces = SPACES.lock();
-    let (vmas, files, next_file) = find_space(&mut spaces, parent)
+    let (mut vmas, files, next_file) = find_space(&mut spaces, parent)
         .map(|space| (space.vmas.clone(), space.files.clone(), space.next_file))
         .unwrap_or_else(|| (Vec::new(), Vec::new(), 1));
+    for vma in &mut vmas {
+        vma.keep = Keep::Plain;
+    }
     let replaced = match find_space(&mut spaces, child) {
         Some(space) => Some(core::mem::replace(
             space,
@@ -57,6 +61,7 @@ pub fn clone_space(parent: AddressSpace, child: AddressSpace) {
                 vmas,
                 files,
                 next_file,
+                future: Keep::Plain,
             },
         )),
         None => {
@@ -65,6 +70,7 @@ pub fn clone_space(parent: AddressSpace, child: AddressSpace) {
                 vmas,
                 files,
                 next_file,
+                future: Keep::Plain,
             });
             None
         }

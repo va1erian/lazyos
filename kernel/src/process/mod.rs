@@ -335,6 +335,7 @@ fn sys_sbrk(increment: u64) -> u64 {
         );
     }
     task::set_heap_break(new_break);
+    mem::locking::made(current, new_break);
     current
 }
 

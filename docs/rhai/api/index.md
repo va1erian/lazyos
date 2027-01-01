@@ -62,6 +62,7 @@ channel, buffer or ring cannot be called from a script and is listed as such.
 | [`sys::lifecycle`](lifecycle.md) | `os.lazy.lifecycle.v1` | The service lifecycle contract (docs/shutdown.md): the one control message `init` sends a supervised service during an orderly shutdown. | [wire](../../idl/os.lazy.lifecycle.v1.md) |
 | [`sys::logd`](logd.md) | `os.lazy.logd.v1` | The structured, hash-chained event log service (issue #93). | [wire](../../idl/os.lazy.logd.v1.md) |
 | [`sys::logind`](logind.md) | `os.lazy.logind.v1` | The console login service (issue #101): owns the session table and answers the query `messengerctl sessions` renders. | [wire](../../idl/os.lazy.logind.v1.md) |
+| [`sys::memory`](memory.md) | `os.lazy.memory.v1` | Keeping the caller's own memory in (`docs/architecture/virtual-memory.md`). | [wire](../../idl/os.lazy.memory.v1.md) |
 | [`sys::messenger_registry`](messenger_registry.md) | `os.lazy.messenger.registry.v1` | The Messenger service name registry (issues #89, #300). | [wire](../../idl/os.lazy.messenger.registry.v1.md) |
 | [`sys::messenger_topics`](messenger_topics.md) | `os.lazy.messenger.topics.v1` | The Messenger publish/subscribe broker (issue #92, `docs/messenger.md` section 7.2), served by `messengerd` as `os.lazy.messenger.topics`. | [wire](../../idl/os.lazy.messenger.topics.v1.md) |
 | [`sys::mimed`](mimed.md) | `os.lazy.mimed.v1` | The MIME database and open-with registry (issues #116, #158). | [wire](../../idl/os.lazy.mimed.v1.md) |

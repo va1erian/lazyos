@@ -2,6 +2,7 @@
 
 use alloc::sync::Arc;
 
+use super::Keep;
 use crate::fs::openfile::OpenFile;
 
 /// Access protection bits. The numeric values match Linux `PROT_*`, so a
@@ -97,6 +98,9 @@ pub struct Vma {
     /// unmapped, not its length at `mmap`; it stays so through `mprotect`.
     /// Only anonymous private mappings carry it.
     pub reserve: bool,
+    /// Whether the program asked for the range to stay in memory
+    /// ([`super::lock`]). A `fork` child's copy is not.
+    pub keep: Keep,
 }
 
 impl Vma {

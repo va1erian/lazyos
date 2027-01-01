@@ -192,6 +192,7 @@ pub fn vma_cow_mprotect() -> Result<(), String> {
         file: 0,
         file_off: 0,
         reserve: false,
+        keep: mem::vma::Keep::Plain,
     };
     let child_list = mem::vma::list(child);
     check!(

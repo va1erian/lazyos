@@ -162,6 +162,11 @@ pub mod os_lazy_logd_v1;
 #[rustfmt::skip]
 pub mod os_lazy_logind_v1;
 
+#[cfg(feature = "memory_v1")]
+/// `os.lazy.memory.v1` (interface id `0x9888b6c15c411311`).
+#[rustfmt::skip]
+pub mod os_lazy_memory_v1;
+
 #[cfg(feature = "mimed_v1")]
 /// `os.lazy.mimed.v1` (interface id `0x69d01278f9971fe6`).
 #[rustfmt::skip]

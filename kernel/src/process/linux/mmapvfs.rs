@@ -260,12 +260,15 @@ pub(super) fn convert_image(table: AddressSpace, pieces: &[vma::Vma], prot: Prot
                 file,
                 piece.file_off,
             );
+            vma::set_keep(table, piece.start, piece.end, piece.keep);
         }
     }
 }
 
 /// `msync(addr, len, flags)`: write the dirty pages of shared file mappings
 /// in the range to their files (and, for `MS_SYNC`, the files to the disk).
+/// Mappings always agree with the file, so `MS_INVALIDATE` has nothing to do;
+/// for locked memory it is refused, as on Linux.
 pub(super) fn sys_msync(addr: u64, len: u64, flags: u64) -> u64 {
     let valid = MS_ASYNC | MS_INVALIDATE | MS_SYNC;
     if addr & (PAGE_SIZE - 1) != 0 || flags & !valid != 0 {
@@ -295,6 +298,10 @@ pub(super) fn sys_msync(addr: u64, len: u64, flags: u64) -> u64 {
     }
     if covered < end {
         return err(ENOMEM);
+    }
+    let locked = pieces.iter().any(|piece| piece.keep != vma::Keep::Plain);
+    if flags & MS_INVALIDATE != 0 && locked {
+        return err(super::errno::EBUSY);
     }
     let mut failed = false;
     for piece in pieces.iter().filter(|piece| piece.kind == Kind::FileShared) {

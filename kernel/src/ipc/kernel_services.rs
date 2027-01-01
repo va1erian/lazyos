@@ -9,6 +9,7 @@
 //!
 //! * [`fswatch`]: `os.lazy.fswatch.v1`, being told of changes to files.
 //! * [`identity`]: `os.lazy.identity.v1`, the caller's own ids.
+//! * [`memory`]: `os.lazy.memory.v1`, keeping the caller's own memory in.
 //! * [`process`]: `os.lazy.process.v1`, the processes of the system.
 //! * [`mqueue`]: `os.lazy.mqueue.v1`, POSIX message queues by name.
 //! * [`shm`]: `os.lazy.shm.v1`, POSIX shared memory objects by name.
@@ -26,6 +27,7 @@ use crate::task;
 
 pub mod fswatch;
 pub mod identity;
+pub mod memory;
 pub mod mqueue;
 pub mod process;
 pub mod shm;
@@ -35,6 +37,7 @@ pub mod vfs;
 const SERVICES: &[(&str, u64, Serve)] = &[
     (fswatch::NAME, fswatch::INTERFACE, fswatch::serve),
     (identity::NAME, identity::INTERFACE, identity::serve),
+    (memory::NAME, memory::INTERFACE, memory::serve),
     (process::NAME, process::INTERFACE, process::serve),
     (mqueue::NAME, mqueue::INTERFACE, mqueue::serve),
     (shm::NAME, shm::INTERFACE, shm::serve),

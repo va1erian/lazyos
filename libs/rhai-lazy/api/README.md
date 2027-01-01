@@ -57,6 +57,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::lifecycle`](#syslifecycle) | `os.lazy.lifecycle.v1` |
 | [`sys::logd`](#syslogd) | `os.lazy.logd.v1` |
 | [`sys::logind`](#syslogind) | `os.lazy.logind.v1` |
+| [`sys::memory`](#sysmemory) | `os.lazy.memory.v1` |
 | [`sys::mimed`](#sysmimed) | `os.lazy.mimed.v1` |
 | [`sys::mount`](#sysmount) | `os.lazy.mount.v1` |
 | [`sys::mqueue`](#sysmqueue) | `os.lazy.mqueue.v1` |
@@ -588,6 +589,23 @@ The console login service (issue #101): owns the session table and
 | `system/events/login/session/{id}` | `LoginSession` | `session_topic(id)`, `on_session(id, handler)`, `subscribe_session(id)`, `publish_session(id, payload)` |
 | `system/events/login/denied` | `LoginDenied` | `on_denied(handler)`, `subscribe_denied()`, `publish_denied(payload)` |
 | `system/events/login/end` | `LoginEnd` | `on_end(handler)`, `subscribe_end()`, `publish_end(payload)` |
+
+## `sys::memory`
+
+Interface `os.lazy.memory.v1`, source [`memory.rhai`](memory.rhai).
+
+Keeping the caller's own memory in (`docs/architecture/virtual-memory.md`).
+
+| Function | IDL | About |
+|---|---|---|
+| `lock(address, length, on_fault)` | `Lock(address: U64, length: U64, on_fault: Bool) -> ()` | Lock `[address, address + length)`. With `on_fault` its pages are marked |
+| `unlock(address, length)` | `Unlock(address: U64, length: U64) -> ()` |  |
+| `lock_all(scope, on_fault)` | `LockAll(scope: Scope, on_fault: Bool) -> ()` | Lock everything in `scope`. `Present` also ends an earlier `Coming`. |
+| `unlock_all()` | `UnlockAll() -> ()` |  |
+| `locked()` | `Locked() -> (bytes: U64)` | How many bytes are locked. |
+| `resident(address, length)` | `Resident(address: U64, length: U64) -> (pages: U64)` | How many pages of the range are in memory. All pages of a file count, |
+
+- `SCOPE` = the `Scope` variants; `SCOPE_PRESENT`, `SCOPE_COMING`, `SCOPE_BOTH`
 
 ## `sys::mimed`
 

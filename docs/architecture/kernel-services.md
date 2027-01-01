@@ -5,6 +5,8 @@ caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path
 symbolic links and what goes with them, and [FIFOs](fifos.md)),
 `os.lazy.identity.v1` (the caller's own ids, [identity.md](identity.md)),
 `os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)),
+`os.lazy.memory.v1` (keeping the caller's own memory in,
+[virtual-memory.md](virtual-memory.md#memory-that-stays-in)),
 `os.lazy.shm.v1` (shared memory objects by name,
 [shared-memory.md](shared-memory.md)), `os.lazy.mqueue.v1` (message queues by
 name, [message-queues.md](message-queues.md)) and `os.lazy.fswatch.v1` (being told
@@ -20,6 +22,7 @@ of changes to files, [file-watches.md](file-watches.md)).
 | `kernel/src/ipc/kernel_services/vfs/fifo.rs` | The FIFO methods: descriptors in the caller's own table, and no method waits |
 | `kernel/src/ipc/kernel_services/identity.rs` | The methods: one `credentials::change_ids` call each |
 | `kernel/src/ipc/kernel_services/process.rs` | The methods, and what a caller may be told |
+| `kernel/src/ipc/kernel_services/memory.rs`, `idl/memory.midl` | The methods: one `mem::locking` call each |
 | `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | The same for the files of `/dev/shm` |
 | `kernel/src/ipc/kernel_services/mqueue.rs`, `idl/mqueue.midl` | POSIX message queues: one `ipc::mqueue` call each |
 | `kernel/src/ipc/kernel_services/fswatch.rs`, `idl/fswatch.midl` | File watches: a descriptor in the caller's own table, and one `fs::watch` call each |

@@ -175,6 +175,10 @@
 > objects through Messenger:
 > [`architecture/shared-memory.md`](architecture/shared-memory.md).
 
+> **Memory locking.** `mlock`, `mlock2`, `munlock`, `mlockall`, `munlockall`,
+> `MAP_LOCKED` and `mincore` work, and so does `os.lazy.memory.v1` for native
+> programs: [`architecture/virtual-memory.md`](architecture/virtual-memory.md).
+
 > **POSIX message queues.** `mq_open` to `mq_getsetattr` (240 to 245) are
 > supported, and `os.lazy.mqueue.v1` reaches the same queues through Messenger:
 > [`architecture/message-queues.md`](architecture/message-queues.md). Gaps:
