@@ -19,6 +19,7 @@ use crate::arch::time::monotonic_ns;
 use crate::fs;
 use crate::fs::vfs::Id;
 use crate::ipc::mqueue::{self, Create, Error, Message, Until};
+use crate::process::fsops;
 
 /// The registry name.
 pub const NAME: &str = wire::SERVICE_NAME;
@@ -54,6 +55,10 @@ impl wire::Server for Queues {
             .ok()
             .filter(|mode| mode & !0o777 == 0)
             .ok_or(Fault::errno(Errno::INVAL))?;
+        // The umask is the mount table's to tell (`provider_would_wait`).
+        if fsops::provider_would_wait() {
+            return Err(Fault::errno(Errno::AGAIN));
+        }
         let create = Create {
             exclusive: true,
             mode: mode & !fs::abi_umask(),
@@ -91,7 +96,7 @@ impl wire::Server for Queues {
         wait_ms: u32,
     ) -> Result<(), Fault> {
         let until = until(wait_ms)?;
-        let queue = mqueue::open(Id::current(), &name, (false, true), None).map_err(fault)?;
+        let (queue, _) = mqueue::open(Id::current(), &name, (false, true), None).map_err(fault)?;
         queue.send(Message { priority, data }, until).map_err(fault)
     }
 
@@ -102,7 +107,7 @@ impl wire::Server for Queues {
         wait_ms: u32,
     ) -> Result<wire::ReceiveReply, Fault> {
         let until = until(wait_ms)?;
-        let queue = mqueue::open(Id::current(), &name, (true, false), None).map_err(fault)?;
+        let (queue, _) = mqueue::open(Id::current(), &name, (true, false), None).map_err(fault)?;
         let Message { priority, data } = queue.receive(until).map_err(fault)?;
         Ok(wire::ReceiveReply { priority, data })
     }

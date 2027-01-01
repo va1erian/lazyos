@@ -19,7 +19,8 @@ pub enum Event {
 }
 
 /// Who is told. The address space stands for the process: it ends with it, and
-/// with the program it runs, and no later one is equal to it.
+/// with the program it runs, which also ends the registration
+/// ([`super::forget`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Registration {
     process: AddressSpace,
@@ -79,9 +80,12 @@ impl Queue {
     /// Take the calling process's registration back, if it has one: it asks
     /// for it, or closes a descriptor of the queue.
     pub fn unregister(&self) {
-        let Some(process) = process() else {
-            return;
-        };
+        if let Some(process) = process() {
+            self.unregister_process(process);
+        }
+    }
+
+    pub(super) fn unregister_process(&self, process: AddressSpace) {
         let mut state = self.state.lock();
         if state
             .registration
@@ -89,5 +93,12 @@ impl Queue {
         {
             state.registration = None;
         }
+    }
+
+    /// Whether the process of `aspace` is to be told.
+    #[cfg(lazyos_tests)]
+    pub fn registered(&self, aspace: AddressSpace) -> bool {
+        let registration = self.state.lock().registration;
+        registration.is_some_and(|held| held.process == aspace)
     }
 }

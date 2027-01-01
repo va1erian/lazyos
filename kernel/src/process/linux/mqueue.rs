@@ -96,12 +96,18 @@ fn open(name: u64, flags: u64, mode: u64, attr: u64) -> Result<u64, u64> {
         messages: limits.0,
         size: limits.1,
     });
-    let file = File::open(Id::current(), &name, access, create).map_err(refused)?;
+    let id = Id::current();
+    let (file, made) = File::open(id, &name, access, create).map_err(refused)?;
     file.set_nonblock(flags & O_NONBLOCK != 0);
-    let fd = task::fd_open(Fd::Queue {
+    let Some(fd) = task::fd_open(Fd::Queue {
         file: Arc::new(file),
-    })
-    .ok_or(err(EMFILE))?;
+    }) else {
+        if made {
+            // A call that fails makes nothing.
+            let _ = mqueue::remove(id, &name);
+        }
+        return Err(err(EMFILE));
+    };
     task::fd_set_cloexec(fd, true);
     Ok(fd as u64)
 }

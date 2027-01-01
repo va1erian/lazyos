@@ -145,8 +145,8 @@ posix/fork/fork_9-1	PASS
 posix/fsync/fsync_4-1	PASS
 posix/fsync/fsync_5-1	PASS
 posix/fsync/fsync_7-1	PASS
-posix/functional/mqueues/mqueues_send_rev_1	BROK	mq_open doesn't return success
-posix/functional/mqueues/mqueues_send_rev_2	BROK	mq_open doesn't return success
+posix/functional/mqueues/mqueues_send_rev_1	PASS
+posix/functional/mqueues/mqueues_send_rev_2	PASS
 posix/functional/semaphores/semaphores_sem_conpro	PASS
 posix/functional/semaphores/semaphores_sem_lock	PASS
 posix/functional/semaphores/semaphores_sem_philosopher	TIMEOUT	Philosoper [4] is thinking...
@@ -238,133 +238,133 @@ posix/mmap/mmap_7-2	PASS
 posix/mmap/mmap_7-3	PASS
 posix/mmap/mmap_7-4	PASS
 posix/mmap/mmap_9-1	PASS
-posix/mq_close/mq_close_1-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_close/mq_close_2-1	BROK	unexpected error: mq_close 2-1: mq_open: Function not implemented
-posix/mq_close/mq_close_3-1	BROK	unexpected error: mq_close 3-1: mq_open: Function not implemented
+posix/mq_close/mq_close_1-1	PASS
+posix/mq_close/mq_close_2-1	PASS
+posix/mq_close/mq_close_3-1	PASS
 posix/mq_close/mq_close_3-2	PASS
 posix/mq_close/mq_close_3-3	PASS
-posix/mq_close/mq_close_4-1	BROK	unexpected error: mq_close 4-1: mq_open: Function not implemented
-posix/mq_getattr/mq_getattr_2-1	BROK	unexpected error: mq_getattr 2-1: mq_open(): Function not implemented
-posix/mq_getattr/mq_getattr_2-2	BROK	unexpected error: mq_getattr 2-2: mq_open(): Function not implemented
+posix/mq_close/mq_close_4-1	PASS
+posix/mq_getattr/mq_getattr_2-1	PASS
+posix/mq_getattr/mq_getattr_2-2	PASS
 posix/mq_getattr/mq_getattr_3-1	BROK	unexpected error: mq_getattr 3-1: mq_open(): Function not implemented
 posix/mq_getattr/mq_getattr_4-1	BROK	unexpected error: mq_getattr 4-1: mq_open(): Function not implemented
-posix/mq_getattr/speculative/mq_getattr_speculative_7-1	BROK	mq_open(): Function not implemented
-posix/mq_notify/mq_notify_1-1	BROK	unexpected error: mq_notify 1-1: mq_open: Function not implemented
-posix/mq_notify/mq_notify_2-1	BROK	unexpected error: mq_notify 2-1: mq_open: Function not implemented
-posix/mq_notify/mq_notify_3-1	BROK	unexpected error: mq_notify 3-1: mq_open: Function not implemented
-posix/mq_notify/mq_notify_4-1	BROK	unexpected error: mq_notify 4-1: mq_open: Function not implemented
-posix/mq_notify/mq_notify_5-1	BROK	unexpected error: mq_notify 5-1: mq_open: Function not implemented
-posix/mq_notify/mq_notify_8-1	FAIL	Test FAILED (errno != EBADF)
-posix/mq_notify/mq_notify_9-1	BROK	unexpected error: mq_notify 9-1: mq_open: Function not implemented
-posix/mq_open/mq_open_1-1	FAIL	Test FAILED
-posix/mq_open/mq_open_11-1	FAIL	Test FAILED
-posix/mq_open/mq_open_12-1	FAIL	Test FAILED
-posix/mq_open/mq_open_13-1	FAIL	Test FAILED
-posix/mq_open/mq_open_15-1	BROK	Test UNRESOLVED
-posix/mq_open/mq_open_16-1	FAIL	Test FAILED - mq_open() never succeeded
-posix/mq_open/mq_open_18-1	FAIL	Test FAILED
+posix/mq_getattr/speculative/mq_getattr_speculative_7-1	PASS
+posix/mq_notify/mq_notify_1-1	PASS
+posix/mq_notify/mq_notify_2-1	PASS
+posix/mq_notify/mq_notify_3-1	PASS
+posix/mq_notify/mq_notify_4-1	PASS
+posix/mq_notify/mq_notify_5-1	BROK	unexpected error: mq_notify 5-1: mq_open: Invalid argument
+posix/mq_notify/mq_notify_8-1	PASS
+posix/mq_notify/mq_notify_9-1	PASS
+posix/mq_open/mq_open_1-1	PASS
+posix/mq_open/mq_open_11-1	PASS
+posix/mq_open/mq_open_12-1	PASS
+posix/mq_open/mq_open_13-1	PASS
+posix/mq_open/mq_open_15-1	PASS
+posix/mq_open/mq_open_16-1	PASS
+posix/mq_open/mq_open_18-1	PASS
 posix/mq_open/mq_open_19-1	BROK	Test UNRESOLVED
 posix/mq_open/mq_open_2-1	BROK	Test UNRESOLVED
-posix/mq_open/mq_open_20-1	FAIL	Test FAILED
+posix/mq_open/mq_open_20-1	PASS
 posix/mq_open/mq_open_21-1	PASS
-posix/mq_open/mq_open_23-1	BROK	Test UNRESOLVED
-posix/mq_open/mq_open_25-2	FAIL	Test FAILED
-posix/mq_open/mq_open_27-1	FAIL	Test FAILED
-posix/mq_open/mq_open_27-2	FAIL	Test FAILED
-posix/mq_open/mq_open_29-1	FAIL	Test FAILED
+posix/mq_open/mq_open_23-1	PASS
+posix/mq_open/mq_open_25-2	PASS
+posix/mq_open/mq_open_27-1	PASS
+posix/mq_open/mq_open_27-2	PASS
+posix/mq_open/mq_open_29-1	PASS
 posix/mq_open/mq_open_3-1	PASS
 posix/mq_open/mq_open_7-1	BROK	Test UNRESOLVED
 posix/mq_open/mq_open_7-2	BROK	Test UNRESOLVED
-posix/mq_open/mq_open_7-3	FAIL	Test FAILED
+posix/mq_open/mq_open_7-3	PASS
 posix/mq_open/mq_open_8-1	BROK	Test UNRESOLVED
 posix/mq_open/mq_open_8-2	BROK	Test UNRESOLVED
 posix/mq_open/mq_open_9-1	BROK	Test UNRESOLVED
 posix/mq_open/mq_open_9-2	BROK	Test UNRESOLVED
 posix/mq_open/speculative/mq_open_speculative_2-2	PASS
 posix/mq_open/speculative/mq_open_speculative_2-3	PASS
-posix/mq_open/speculative/mq_open_speculative_26-1	FAIL	Test FAILED
+posix/mq_open/speculative/mq_open_speculative_26-1	PASS
 posix/mq_open/speculative/mq_open_speculative_6-1	PASS
-posix/mq_receive/mq_receive_1-1	FAIL	unexpected error: mq_receive 1-1: mq_open: Function not implemented
-posix/mq_receive/mq_receive_10-1	FAIL	unexpected error: mq_receive 10-1: mq_open: Function not implemented
-posix/mq_receive/mq_receive_11-1	FAIL	unexpected error: mq_receive 11-1: mq_open(): Function not implemented
-posix/mq_receive/mq_receive_11-2	FAIL	unexpected error: mq_receive 11-2: mq_open(): Function not implemented
-posix/mq_receive/mq_receive_12-1	FAIL	unexpected error: mq_receive 12-1: mq_open: Function not implemented
-posix/mq_receive/mq_receive_13-1	BROK	unexpected error: mq_receive 13-1: mq_open: Function not implemented
-posix/mq_receive/mq_receive_2-1	BROK	unexpected error: mq_receive 2-1: mq_open: Function not implemented
-posix/mq_receive/mq_receive_5-1	FAIL	unexpected error: mq_receive 5-1: mq_open: Function not implemented
-posix/mq_receive/mq_receive_7-1	BROK	unexpected error: mq_receive 7-1: mq_open: Function not implemented
-posix/mq_receive/mq_receive_8-1	FAIL	unexpected error: mq_receive 8-1: mq_open: Function not implemented
-posix/mq_send/mq_send_1-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_10-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_11-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_11-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_12-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_13-1	BROK	mq_open() did not return success: Function not implemented
+posix/mq_receive/mq_receive_1-1	FAIL	unexpected error: mq_receive 1-1: mq_open: Invalid argument
+posix/mq_receive/mq_receive_10-1	FAIL	unexpected error: mq_receive 10-1: mq_open: Invalid argument
+posix/mq_receive/mq_receive_11-1	BROK	unexpected error: mq_receive 11-1: mq_open(): Invalid argument
+posix/mq_receive/mq_receive_11-2	BROK	unexpected error: mq_receive 11-2: mq_open(): Invalid argument
+posix/mq_receive/mq_receive_12-1	FAIL	unexpected error: mq_receive 12-1: mq_open: Invalid argument
+posix/mq_receive/mq_receive_13-1	BROK	unexpected error: mq_receive 13-1: mq_open: Invalid argument
+posix/mq_receive/mq_receive_2-1	BROK	unexpected error: mq_receive 2-1: mq_open: Invalid argument
+posix/mq_receive/mq_receive_5-1	FAIL	unexpected error: mq_receive 5-1: mq_open: Invalid argument
+posix/mq_receive/mq_receive_7-1	BROK	unexpected error: mq_receive 7-1: mq_open: Invalid argument
+posix/mq_receive/mq_receive_8-1	FAIL	unexpected error: mq_receive 8-1: mq_open: Invalid argument
+posix/mq_send/mq_send_1-1	PASS
+posix/mq_send/mq_send_10-1	PASS
+posix/mq_send/mq_send_11-1	PASS
+posix/mq_send/mq_send_11-2	PASS
+posix/mq_send/mq_send_12-1	PASS
+posix/mq_send/mq_send_13-1	PASS
 posix/mq_send/mq_send_14-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_2-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_3-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_3-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_4-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_4-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_4-3	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_5-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_5-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_7-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_8-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_send/mq_send_9-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_setattr/mq_setattr_1-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_setattr/mq_setattr_1-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_setattr/mq_setattr_2-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_setattr/mq_setattr_5-1	BROK	unexpected error: mq_setattr 5-1: mq_open(): Function not implemented
-posix/mq_timedreceive/mq_timedreceive_1-1	FAIL	unexpected error: mq_timedreceive 1-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_10-1	FAIL	unexpected error: mq_timedreceive 10-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_10-2	FAIL	unexpected error: mq_timedreceive 10-2: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_11-1	FAIL	unexpected error: mq_timedreceive 11-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_13-1	FAIL	unexpected error: mq_timedreceive 13-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_14-1	FAIL	unexpected error: mq_timedreceive 14-1: mq_open(): Function not implemented
-posix/mq_timedreceive/mq_timedreceive_15-1	FAIL	unexpected error: mq_timedreceive 15-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_17-1	FAIL	unexpected error: mq_timedreceive 17-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_17-2	FAIL	unexpected error: mq_timedreceive 17-2: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_17-3	FAIL	unexpected error: mq_timedreceive 17-3: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_18-1	FAIL	unexpected error: mq_timedreceive 18-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_18-2	FAIL	unexpected error: mq_timedreceive 18-2: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_2-1	BROK	unexpected error: mq_timedreceive 2-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_5-1	FAIL	unexpected error: mq_timedreceive 5-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_5-2	FAIL	unexpected error: mq_timedreceive 5-2: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_5-3	FAIL	unexpected error: mq_timedreceive 5-3: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_7-1	BROK	unexpected error: mq_timedreceive 7-1: mq_open: Function not implemented
-posix/mq_timedreceive/mq_timedreceive_8-1	FAIL	unexpected error: mq_timedreceive 8-1: mq_open: Function not implemented
-posix/mq_timedreceive/speculative/mq_timedreceive_speculative_10-2	BROK	unexpected error: mq_timedreceive 10-2: mq_open: Function not implemented
-posix/mq_timedsend/mq_timedsend_1-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_10-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_11-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_11-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_12-1	BROK	mq_open: Function not implemented
-posix/mq_timedsend/mq_timedsend_13-1	BROK	mq_open() did not return success: Function not implemented
+posix/mq_send/mq_send_2-1	PASS
+posix/mq_send/mq_send_3-1	PASS
+posix/mq_send/mq_send_3-2	PASS
+posix/mq_send/mq_send_4-1	PASS
+posix/mq_send/mq_send_4-2	PASS
+posix/mq_send/mq_send_4-3	PASS
+posix/mq_send/mq_send_5-1	PASS
+posix/mq_send/mq_send_5-2	PASS
+posix/mq_send/mq_send_7-1	PASS
+posix/mq_send/mq_send_8-1	PASS
+posix/mq_send/mq_send_9-1	PASS
+posix/mq_setattr/mq_setattr_1-1	PASS
+posix/mq_setattr/mq_setattr_1-2	PASS
+posix/mq_setattr/mq_setattr_2-1	PASS
+posix/mq_setattr/mq_setattr_5-1	PASS
+posix/mq_timedreceive/mq_timedreceive_1-1	FAIL	unexpected error: mq_timedreceive 1-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_10-1	FAIL	unexpected error: mq_timedreceive 10-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_10-2	FAIL	unexpected error: mq_timedreceive 10-2: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_11-1	FAIL	unexpected error: mq_timedreceive 11-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_13-1	FAIL	unexpected error: mq_timedreceive 13-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_14-1	BROK	unexpected error: mq_timedreceive 14-1: mq_open(): Invalid argument
+posix/mq_timedreceive/mq_timedreceive_15-1	FAIL	unexpected error: mq_timedreceive 15-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_17-1	BROK	unexpected error: mq_timedreceive 17-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_17-2	BROK	unexpected error: mq_timedreceive 17-2: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_17-3	BROK	unexpected error: mq_timedreceive 17-3: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_18-1	FAIL	unexpected error: mq_timedreceive 18-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_18-2	FAIL	unexpected error: mq_timedreceive 18-2: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_2-1	BROK	unexpected error: mq_timedreceive 2-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_5-1	FAIL	unexpected error: mq_timedreceive 5-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_5-2	FAIL	unexpected error: mq_timedreceive 5-2: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_5-3	PASS
+posix/mq_timedreceive/mq_timedreceive_7-1	BROK	unexpected error: mq_timedreceive 7-1: mq_open: Invalid argument
+posix/mq_timedreceive/mq_timedreceive_8-1	FAIL	unexpected error: mq_timedreceive 8-1: mq_open: Invalid argument
+posix/mq_timedreceive/speculative/mq_timedreceive_speculative_10-2	BROK	unexpected error: mq_timedreceive 10-2: mq_open: Invalid argument
+posix/mq_timedsend/mq_timedsend_1-1	PASS
+posix/mq_timedsend/mq_timedsend_10-1	PASS
+posix/mq_timedsend/mq_timedsend_11-1	PASS
+posix/mq_timedsend/mq_timedsend_11-2	PASS
+posix/mq_timedsend/mq_timedsend_12-1	PASS
+posix/mq_timedsend/mq_timedsend_13-1	PASS
 posix/mq_timedsend/mq_timedsend_14-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_15-1	BROK	Test UNRESOLVED
-posix/mq_timedsend/mq_timedsend_16-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_18-1	BROK	Test UNRESOLVED
-posix/mq_timedsend/mq_timedsend_19-1	BROK	Test UNRESOLVED
-posix/mq_timedsend/mq_timedsend_2-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_20-1	BROK	Test UNRESOLVED
-posix/mq_timedsend/mq_timedsend_3-1	BROK	mq_open() did not return success: Function not implemented
+posix/mq_timedsend/mq_timedsend_15-1	PASS
+posix/mq_timedsend/mq_timedsend_16-1	PASS
+posix/mq_timedsend/mq_timedsend_18-1	PASS
+posix/mq_timedsend/mq_timedsend_19-1	PASS
+posix/mq_timedsend/mq_timedsend_2-1	PASS
+posix/mq_timedsend/mq_timedsend_20-1	PASS
+posix/mq_timedsend/mq_timedsend_3-1	PASS
 posix/mq_timedsend/mq_timedsend_3-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_4-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_4-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_4-3	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_5-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_5-2	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_5-3	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_7-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/mq_timedsend_8-1	BROK	mq_open() did not return success: Function not implemented
+posix/mq_timedsend/mq_timedsend_4-1	PASS
+posix/mq_timedsend/mq_timedsend_4-2	PASS
+posix/mq_timedsend/mq_timedsend_4-3	PASS
+posix/mq_timedsend/mq_timedsend_5-1	PASS
+posix/mq_timedsend/mq_timedsend_5-2	TIMEOUT
+posix/mq_timedsend/mq_timedsend_5-3	PASS
+posix/mq_timedsend/mq_timedsend_7-1	PASS
+posix/mq_timedsend/mq_timedsend_8-1	PASS
 posix/mq_timedsend/mq_timedsend_9-1	BROK	mq_open() did not return success: Function not implemented
-posix/mq_timedsend/speculative/mq_timedsend_speculative_18-2	BROK	Test UNRESOLVED
-posix/mq_unlink/mq_unlink_1-1	BROK	unexpected error: mq_unlink 1-1: mq_open: Function not implemented
-posix/mq_unlink/mq_unlink_2-1	BROK	unexpected error: mq_unlink 2-1: mq_open: Function not implemented
-posix/mq_unlink/mq_unlink_2-2	BROK	unexpected error: mq_unlink 2-2: mq_open: Function not implemented
-posix/mq_unlink/mq_unlink_7-1	FAIL	Test FAILED
-posix/mq_unlink/speculative/mq_unlink_speculative_7-2	FAIL	Test FAILED, error is Function not implemented
+posix/mq_timedsend/speculative/mq_timedsend_speculative_18-2	PASS
+posix/mq_unlink/mq_unlink_1-1	PASS
+posix/mq_unlink/mq_unlink_2-1	PASS
+posix/mq_unlink/mq_unlink_2-2	PASS
+posix/mq_unlink/mq_unlink_7-1	PASS
+posix/mq_unlink/speculative/mq_unlink_speculative_7-2	PASS
 posix/munlock/munlock_10-1	BROK	Unexpected error: Function not implemented
 posix/munlock/munlock_11-1	BROK	Unexpected error: Function not implemented
 posix/munlock/munlock_7-1	BROK	An error occurs when calling mlock(): Function not implemented
@@ -2447,13 +2447,13 @@ syscalls/mprotect02	PASS
 syscalls/mprotect03	PASS
 syscalls/mprotect04	PASS
 syscalls/mprotect05	PASS
-syscalls/mq_notify01	BROK	mq.h:51: TBROK: mq_open(/test_mqueue_3,194,0700,0) failed: ENOSYS (38)
-syscalls/mq_notify02	FAIL	mq_notify02.c:28: TFAIL: mq_notify(0, &(test->sevp)) expected EINVAL: ENOSYS (38)
-syscalls/mq_notify03	BROK	mq_notify03.c:76: TBROK: mq_open(/ltp_mq_notify03,194,0600,0x..) failed: ENOSYS (38)
+syscalls/mq_notify01	FAIL	mq_notify01.c:142: TFAIL: mq_notify failed unexpectedly, expected SUCCESS: EAFNOSUPPORT (97)
+syscalls/mq_notify02	PASS
+syscalls/mq_notify03	TIMEOUT	mq_notify03.c:53: TFAIL: mq_notify(m, &sev) failed: EAFNOSUPPORT (97)
 syscalls/mq_open01	BROK	mq_open01.c:198: TBROK: mq_open(/init_mqueue,194,0700,0) failed: ENOSYS (38)
-syscalls/mq_timedreceive01	BROK	mq.h:51: TBROK: mq_open(/test_mqueue_3,194,0700,0) failed: ENOSYS (38)
-syscalls/mq_timedsend01	BROK	mq.h:51: TBROK: mq_open(/test_mqueue_3,194,0700,0) failed: ENOSYS (38)
-syscalls/mq_unlink01	BROK	mq_unlink01.c:85: TBROK: mq_open(/test_mqueue_3,194,0700,0) failed: ENOSYS (38)
+syscalls/mq_timedreceive01	PASS
+syscalls/mq_timedsend01	PASS
+syscalls/mq_unlink01	FAIL	mq_unlink01.c:88: TFAIL: seteuid failed: EPERM (1)
 syscalls/mremap01	FAIL	mremap01.c:98: TFAIL: mremap failed: EINVAL (22)
 syscalls/mremap02	PASS
 syscalls/mremap03	PASS

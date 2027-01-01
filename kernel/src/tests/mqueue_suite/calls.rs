@@ -2,6 +2,8 @@
 
 use super::*;
 
+const DUP: u64 = 32;
+
 /// Highest priority first, oldest first within one, whole messages with their
 /// lengths, the empty one too.
 pub fn priority_order() -> Result<(), String> {
@@ -243,19 +245,35 @@ pub fn limits() -> Result<(), String> {
         check!(again.is_ok(), "after one went: {again:?}");
 
         credentials::set(me, OTHER);
-        let refused = loop {
-            let name = format!("small{made}");
-            match open(&name, O_CREAT | O_RDWR, 0o600, Some((1, 1))) {
-                Ok(fd) => check!(close(fd) == Ok(0), "close"),
-                Err(error) => break error,
-            }
-            made += 1;
-        };
-        let count = mqueue::usage(0).0;
+        let small = |index| open(&format!("s{index}"), O_CREAT | O_RDWR, 0o600, Some((1, 1)));
+        // One of them is there, and is open.
+        for index in 1..USER_QUEUES {
+            let fd = small(index).map_err(errno)?;
+            check!(close(fd) == Ok(0), "close");
+        }
+        let more = small(USER_QUEUES);
+        check!(more == Err(EMFILE), "over the number: {more:?}");
+        credentials::set(me, USER);
+        check!(small(0).is_ok(), "one user stopped another");
+        Ok(())
+    })
+}
+
+/// A descriptor there is no room for leaves no queue behind.
+pub fn no_descriptor() -> Result<(), String> {
+    world(|| {
+        let there = make("there", 1, 8)?;
+        check!(send(there, b"a", 0) == Ok(0), "send");
+        while sys(DUP, &[0]).is_ok() {}
+        let flags = O_CREAT | O_RDWR;
+        check!(open("new", flags, 0o600, None) == Err(EMFILE), "a new one");
+        check!(mqueue::usage(0).0 == 1, "it stayed");
         check!(
-            refused == ENOSPC && count == QUEUES_MAX,
-            "{count} queues, then {refused}"
+            open("there", flags, 0o600, None) == Err(EMFILE),
+            "an old one"
         );
+        check!(mqueue::usage(0).0 == 1, "the old one went");
+        check!(receive(there, 8).is_ok(), "its message went");
         Ok(())
     })
 }

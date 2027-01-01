@@ -29,9 +29,9 @@ mod names;
 mod notify;
 mod until;
 
-pub use names::{inspect, list, open, remove, Create, Info};
+pub use names::{forget, inspect, list, open, remove, Create, Info};
 #[cfg(lazyos_tests)]
-pub use names::{usage, QUEUES_MAX, USER_BYTES};
+pub use names::{usage, QUEUES_MAX, USER_BYTES, USER_QUEUES};
 pub use notify::{Event, Registration};
 pub use until::Until;
 
@@ -58,7 +58,7 @@ pub enum Error {
     NameTooLong,
     /// The system has all the queues it may.
     NoSpace,
-    /// The caller's share is used up.
+    /// The caller's share is used up, of bytes or of queues.
     Quota,
     /// A message longer than the queue takes, or a buffer shorter.
     Size,
@@ -180,36 +180,30 @@ impl Queue {
         until: Option<Until>,
         mut attempt: impl FnMut(&mut State) -> Option<R>,
     ) -> Result<R, Error> {
+        let me = task::current();
+        let mut interrupted = false;
         loop {
-            // Interrupts are off, so nothing comes between this and the park.
-            {
-                let mut state = self.state.lock();
-                if let Some(done) = attempt(&mut state) {
-                    return Ok(done);
-                }
-                if until.is_some() && receiving {
-                    state.receivers += 1;
-                }
+            // Also after a signal: a message may have come to a receiver since,
+            // and its sender told nobody else of it.
+            let done = attempt(&mut self.state.lock());
+            if let Some(done) = done {
+                return Ok(done);
             }
-            let step = match until {
-                Some(until) => until.next_step(),
-                None => return Err(Error::WouldBlock),
-            };
-            let me = task::current();
+            let until = until.ok_or(Error::WouldBlock)?;
+            let deadline = until.next_step().ok_or(Error::TimedOut)?;
             // A signal that came while this task was awake, to look at the
             // clock or for a message somebody else took, woke nobody.
-            let woken = if task::signal::wait_interrupted(me) {
-                Some(WakeReason::Interrupted)
-            } else {
-                step.map(|deadline| queue.wait_ns(me, deadline))
-            };
+            if interrupted || task::signal::wait_interrupted(me) {
+                return Err(Error::Interrupted);
+            }
+            // Interrupts are off, so nothing comes between the attempt and the
+            // park.
+            if receiving {
+                self.state.lock().receivers += 1;
+            }
+            interrupted = queue.wait_ns(me, deadline) == WakeReason::Interrupted;
             if receiving {
                 self.state.lock().receiver_is_back();
-            }
-            match woken {
-                None => return Err(Error::TimedOut),
-                Some(WakeReason::Interrupted) => return Err(Error::Interrupted),
-                Some(WakeReason::Woken | WakeReason::TimedOut) => {}
             }
         }
     }
@@ -235,19 +229,23 @@ impl Queue {
 impl State {
     /// Queue `message`, and say whom to tell of it.
     fn put(&mut self, message: Message) -> Option<Registration> {
-        // What is there already is all promised to receivers on their way.
-        let idle = self.messages.len() <= self.promised;
+        let waiting = self.messages.len();
         let after = self
             .messages
             .partition_point(|other| other.priority >= message.priority);
         self.messages.insert(after, message);
         self.changes += 1;
+        if waiting < self.promised {
+            // For a receiver on its way whose message another one took.
+            return None;
+        }
         if self.receivers > 0 {
             self.receivers -= 1;
             self.promised += 1;
             return None;
         }
-        if idle {
+        // News if what was there is all promised to receivers on their way.
+        if waiting == self.promised {
             self.registration.take()
         } else {
             None
@@ -274,19 +272,22 @@ pub struct File {
 }
 
 impl File {
-    /// Open the queue `name` as `id`, or make it ([`open`]).
+    /// Open the queue `name` as `id`, or make it ([`open`]), and say whether
+    /// it was made.
     pub fn open(
         id: Id,
         name: &str,
         (read, write): (bool, bool),
         create: Option<Create>,
-    ) -> Result<File, Error> {
-        Ok(File {
-            queue: open(id, name, (read, write), create)?,
+    ) -> Result<(File, bool), Error> {
+        let (queue, made) = open(id, name, (read, write), create)?;
+        let file = File {
+            queue,
             read,
             write,
             nonblock: AtomicBool::new(false),
-        })
+        };
+        Ok((file, made))
     }
 
     pub fn queue(&self) -> &Queue {

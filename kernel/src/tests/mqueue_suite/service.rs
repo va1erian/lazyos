@@ -113,9 +113,15 @@ pub fn lists_in_pages() -> Result<(), String> {
     world(|| {
         with_client(|client| {
             let name = |index: usize| format!("{index:03}{}", "z".repeat(252));
+            let me = task::current();
             for index in 0..QUEUES_MAX {
+                // As many users as it takes.
+                let uid = 2000 + (index / USER_QUEUES) as u32;
+                credentials::set(me, Cred { uid, ..USER });
                 client.create(&name(index), 0o600, 1, 1).map_err(say)?;
             }
+            check!(code(client.create("more", 0o600, 1, 1)) == ENOSPC, "more");
+            credentials::set(me, Cred::ROOT);
             let (mut seen, mut pages): (Vec<String>, _) = (Vec::new(), 0);
             loop {
                 let after = seen.last().cloned().unwrap_or_default();

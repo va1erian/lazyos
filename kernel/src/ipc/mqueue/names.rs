@@ -3,16 +3,19 @@
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 
 use super::{Error, Queue, MESSAGES_MAX, SIZE_MAX};
 use crate::fs::vfs::{check_access, confine_gate, FileKind, Id, Meta, Path, Times, READ, WRITE};
 use crate::ipc::confine::Access;
+use crate::mem::AddressSpace;
 use crate::sync::lock::Lock;
 
 /// Most queues there are at once, named or still open.
 pub const QUEUES_MAX: usize = 256;
+/// Most of them one user's: a quarter, so that none takes all there are.
+pub const USER_QUEUES: usize = QUEUES_MAX / 4;
 /// Bytes one user's queues may reserve: Linux's `RLIMIT_MSGQUEUE`.
 pub const USER_BYTES: usize = 819_200;
 /// What each message costs besides its bytes.
@@ -21,7 +24,7 @@ const MESSAGE_COST: usize = 96;
 const NAME_MAX: usize = 255;
 /// Where Linux shows the queues. Nothing is mounted here; the rules of a
 /// confined label name queues by this path.
-const DIRECTORY: &str = "/dev/mqueue";
+const DIRECTORY: &str = fhs::mount::MQUEUE;
 
 /// What a new queue is to be.
 #[derive(Clone, Copy, Debug)]
@@ -72,41 +75,51 @@ impl Info {
 struct Registry {
     named: BTreeMap<String, Arc<Queue>>,
     /// All there are, those without a name included.
-    count: usize,
-    /// Bytes reserved by each user's.
-    reserved: BTreeMap<u32, usize>,
+    all: Vec<Weak<Queue>>,
+    /// What each user's take.
+    shares: BTreeMap<u32, Share>,
+}
+
+/// What one user's queues take.
+#[derive(Clone, Copy, Default)]
+struct Share {
+    queues: usize,
+    bytes: usize,
 }
 
 static QUEUES: Lock<Registry> = Lock::new(
     "message queues",
     Registry {
         named: BTreeMap::new(),
-        count: 0,
-        reserved: BTreeMap::new(),
+        all: Vec::new(),
+        shares: BTreeMap::new(),
     },
 );
 
 impl Registry {
     /// Count a queue like `info`, or refuse.
     fn charge(&mut self, info: &Info) -> Result<(), Error> {
-        if self.count >= QUEUES_MAX {
+        if self.all.len() >= QUEUES_MAX {
             return Err(Error::NoSpace);
         }
-        let held = self.reserved.get(&info.uid).copied().unwrap_or(0);
-        if held + info.cost() > USER_BYTES {
+        let mut share = self.shares.get(&info.uid).copied().unwrap_or_default();
+        share.queues += 1;
+        share.bytes += info.cost();
+        if share.queues > USER_QUEUES || share.bytes > USER_BYTES {
             return Err(Error::Quota);
         }
-        self.reserved.insert(info.uid, held + info.cost());
-        self.count += 1;
+        self.shares.insert(info.uid, share);
         Ok(())
     }
 
+    /// The queue like `info` is going.
     fn release(&mut self, info: &Info) {
-        self.count -= 1;
-        if let Some(held) = self.reserved.get_mut(&info.uid) {
-            *held -= info.cost();
-            if *held == 0 {
-                self.reserved.remove(&info.uid);
+        self.all.retain(|queue| queue.strong_count() > 0);
+        if let Some(share) = self.shares.get_mut(&info.uid) {
+            share.queues -= 1;
+            share.bytes -= info.cost();
+            if share.queues == 0 {
+                self.shares.remove(&info.uid);
             }
         }
     }
@@ -136,13 +149,14 @@ fn judge(id: Id, name: &str, accesses: &[Access]) -> Result<(), Error> {
 }
 
 /// The queue `name` for reading, writing or both, as `id`; with `create`, a new
-/// one if there is none. Its maker may use it whatever the mode says.
+/// one if there is none, and whether it is that. Its maker may use it whatever
+/// the mode says.
 pub fn open(
     id: Id,
     name: &str,
     (read, write): (bool, bool),
     create: Option<Create>,
-) -> Result<Arc<Queue>, Error> {
+) -> Result<(Arc<Queue>, bool), Error> {
     let mut accesses = Vec::new();
     if read {
         accesses.push(Access::Read);
@@ -168,7 +182,7 @@ pub fn open(
         }
         let mask = (u8::from(read) * READ) | (u8::from(write) * WRITE);
         queue.info.check(id, mask)?;
-        return Ok(queue);
+        return Ok((queue, false));
     }
     let info = fresh.ok_or(Error::NotFound)?;
     let sizes_fit =
@@ -178,8 +192,9 @@ pub fn open(
     }
     queues.charge(&info)?;
     let queue = Arc::new(Queue::new(info));
+    queues.all.push(Arc::downgrade(&queue));
     queues.named.insert(String::from(name), Arc::clone(&queue));
-    Ok(queue)
+    Ok((queue, true))
 }
 
 /// Take the name away; the queue goes when nobody has it open. Only its owner
@@ -213,10 +228,22 @@ pub fn list(id: Id, after: &str, limit: usize) -> Result<Vec<String>, Error> {
     Ok(names.take(limit).cloned().collect())
 }
 
-/// How many queues there are and what `uid`'s reserve.
+/// The process of `aspace` is gone, or runs another program: no queue tells it
+/// of anything. A later process can come to have an equal address space.
+pub fn forget(aspace: AddressSpace) {
+    let queues: Vec<Arc<Queue>> = {
+        let queues = QUEUES.lock();
+        queues.all.iter().filter_map(Weak::upgrade).collect()
+    };
+    for queue in queues {
+        queue.unregister_process(aspace);
+    }
+}
+
+/// How many queues there are and the bytes `uid`'s reserve.
 #[cfg(lazyos_tests)]
 pub fn usage(uid: u32) -> (usize, usize) {
     let queues = QUEUES.lock();
-    let reserved = queues.reserved.get(&uid).copied().unwrap_or(0);
-    (queues.count, reserved)
+    let share = queues.shares.get(&uid).copied().unwrap_or_default();
+    (queues.all.len(), share.bytes)
 }

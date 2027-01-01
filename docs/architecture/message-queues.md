@@ -32,8 +32,8 @@ The same queues are reached through Messenger (`os.lazy.mqueue.v1`).
   defaults, and its limits for programs without privilege. Here nobody gets
   more. A queue takes the room for all its messages from its owner's share
   (819200 bytes, as `RLIMIT_MSGQUEUE`) when it is made, until nobody has it open
-  and it has no name; over that, `mq_open` answers `EMFILE`. There are at most
-  256 queues (`ENOSPC`).
+  and it has no name. One user has 64 queues at most; over either, `mq_open`
+  answers `EMFILE`. There are at most 256 queues in all (`ENOSPC`).
 * **Being told.** `mq_notify` has one process at a time sent a signal, once, when
   a message comes to the empty queue and no receiver waits for it. It ends when
   the process is told, closes a descriptor of the queue, runs another program or

@@ -843,6 +843,7 @@ mqueue_attributes trusted hands the syscall surface kernel buffers, and needs li
 mqueue_permissions trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_outlives_its_name trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_limits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_no_descriptor trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_poll trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_timeouts trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_signal_before_the_park trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -853,6 +854,9 @@ mqueue_notify_registration trusted hands the syscall surface kernel buffers, and
 mqueue_notify_ends_with_close trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_notify_validation trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_notify_waiting_receiver trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_interrupted_receiver trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_overtaken_receiver trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_forgets_the_dead trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_service_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_service_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_soak_messages trusted hands the syscall surface kernel buffers, and needs linux-abi too

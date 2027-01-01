@@ -12,6 +12,11 @@ pub const TMP: &str = "/tmp";
 /// file `name` here (`docs/architecture/shared-memory.md`).
 pub const SHM: &str = "/dev/shm";
 
+/// Where Linux shows its message queues. Nothing is mounted here; a sandbox's
+/// file rules name the queue `name` by the file `name` in it
+/// (`docs/architecture/message-queues.md`).
+pub const MQUEUE: &str = "/dev/mqueue";
+
 /// The transitional `/data` tree (a directory on the OS volume, or the
 /// optional data disk). Nothing new is written there since F4 but `lazyrad`'s
 /// files (until it moves to the home); `confd` reads

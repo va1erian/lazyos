@@ -5,7 +5,7 @@
 use super::vfs_client::{code, published, Direct};
 use super::*;
 use crate::ipc::credentials::{self, Cred};
-use crate::ipc::mqueue::{self, Message, QUEUES_MAX, USER_BYTES};
+use crate::ipc::mqueue::{self, Message, QUEUES_MAX, USER_BYTES, USER_QUEUES};
 use crate::process;
 use messenger_generated::os_lazy_mqueue_v1 as wire;
 
@@ -24,6 +24,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("mqueue_permissions", calls::permissions),
     ("mqueue_outlives_its_name", calls::outlives_its_name),
     ("mqueue_limits", calls::limits),
+    ("mqueue_no_descriptor", calls::no_descriptor),
     ("mqueue_poll", calls::poll),
     ("mqueue_timeouts", waiting::timeouts),
     (
@@ -37,6 +38,15 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("mqueue_notify_ends_with_close", notify::ends_with_close),
     ("mqueue_notify_validation", notify::validation),
     ("mqueue_notify_waiting_receiver", notify::waiting_receiver),
+    (
+        "mqueue_notify_interrupted_receiver",
+        notify::interrupted_receiver,
+    ),
+    (
+        "mqueue_notify_overtaken_receiver",
+        notify::overtaken_receiver,
+    ),
+    ("mqueue_notify_forgets_the_dead", notify::forgets_the_dead),
     ("mqueue_service_methods", service::methods),
     ("mqueue_service_refusals", service::refusals),
     (

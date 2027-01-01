@@ -30,7 +30,7 @@ fn park() -> ! {
 /// Receives until it is told to stop by an empty message.
 extern "C" fn receiver() -> ! {
     crate::arch::irq::disable();
-    if let Ok(queue) = mqueue::open(root(), NAME, (true, false), None) {
+    if let Ok((queue, _)) = mqueue::open(root(), NAME, (true, false), None) {
         while let Ok(message) = queue.receive(Some(Until::Forever)) {
             if message.data.is_empty() {
                 break;
@@ -45,7 +45,7 @@ extern "C" fn receiver() -> ! {
 /// Sends numbered messages until it is stopped.
 extern "C" fn sender() -> ! {
     crate::arch::irq::disable();
-    if let Ok(queue) = mqueue::open(root(), NAME, (false, true), None) {
+    if let Ok((queue, _)) = mqueue::open(root(), NAME, (false, true), None) {
         while !STOP.load(Ordering::Acquire) {
             let message = Message {
                 priority: 0,
@@ -80,7 +80,7 @@ pub(super) fn give_way_until(what: &str, done: impl Fn() -> bool) -> Result<(), 
 /// Start `entry` and run `body` beside it; `end` makes it come to its end.
 fn beside(
     entry: extern "C" fn() -> !,
-    body: impl FnOnce() -> Result<(), String>,
+    body: impl FnOnce(usize) -> Result<(), String>,
     end: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     COUNT.store(0, Ordering::Release);
@@ -89,7 +89,7 @@ fn beside(
     BUSY.store(true, Ordering::Release);
     let slot = task::kthread::spawn_kernel_thread("mqueue", entry, PriorityClass::Normal)
         .map_err(|error| format!("spawn: {error}"))?;
-    let result = body();
+    let result = body(slot);
     let ended = end().and_then(|()| give_way_until("the end", || !BUSY.load(Ordering::Acquire)));
     task::harness::finish(slot, 0);
     PARKED.notify_all();
@@ -100,6 +100,14 @@ fn beside(
 pub(super) fn with_receiver(
     fd: u64,
     body: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    with_receiver_at(fd, |_| body())
+}
+
+/// The same; `body` is given the task's slot.
+pub(super) fn with_receiver_at(
+    fd: u64,
+    body: impl FnOnce(usize) -> Result<(), String>,
 ) -> Result<(), String> {
     beside(receiver, body, || {
         send(fd, b"", 0).map_err(errno)?;
@@ -112,19 +120,23 @@ pub(super) fn with_sender(
     fd: u64,
     body: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    beside(sender, body, || {
-        STOP.store(true, Ordering::Release);
-        while BUSY.load(Ordering::Acquire) {
-            // Room for the one it may still wait to send.
-            if attributes(fd).map_err(errno)?[3] > 0 {
-                receive(fd, 8).map_err(errno)?;
+    beside(
+        sender,
+        |_| body(),
+        || {
+            STOP.store(true, Ordering::Release);
+            while BUSY.load(Ordering::Acquire) {
+                // Room for the one it may still wait to send.
+                if attributes(fd).map_err(errno)?[3] > 0 {
+                    receive(fd, 8).map_err(errno)?;
+                }
+                give_way_until("its last message", || {
+                    !BUSY.load(Ordering::Acquire) || attributes(fd).is_ok_and(|attr| attr[3] > 0)
+                })?;
             }
-            give_way_until("its last message", || {
-                !BUSY.load(Ordering::Acquire) || attributes(fd).is_ok_and(|attr| attr[3] > 0)
-            })?;
-        }
-        Ok(())
-    })
+            Ok(())
+        },
+    )
 }
 
 /// A wait that nobody ends: a time gone by, one to come, a bad one, and no

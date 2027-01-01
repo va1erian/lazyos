@@ -152,10 +152,7 @@ pub fn waiting_receiver() -> Result<(), String> {
     world(|| {
         let fd = make(NAME, 4, 8)?;
         with_receiver(fd, || {
-            give_way_until("the receiver's start", || {
-                mqueue::open(root(), NAME, (true, false), None)
-                    .is_ok_and(|queue| queue.receivers() == 1)
-            })?;
+            parked()?;
             check!(
                 notify(fd, 0, SIGEV_NONE, 0) == Ok(0),
                 "registering a kernel task"
@@ -166,5 +163,78 @@ pub fn waiting_receiver() -> Result<(), String> {
             check!(sys(MQ_NOTIFY, &[fd, 0]) == Ok(0), "null");
             Ok(())
         })
+    })
+}
+
+/// A receiver whose wait a signal ends just before a message comes takes it
+/// along: the sender has told nobody else.
+pub fn interrupted_receiver() -> Result<(), String> {
+    use super::waiting::{give_way_until, with_receiver_at, COUNT, NAME};
+    use core::sync::atomic::Ordering;
+    world(|| {
+        let fd = make(NAME, 4, 8)?;
+        with_receiver_at(fd, |slot| {
+            for round in 1..=100 {
+                parked()?;
+                task::harness::interrupt(slot);
+                send(fd, b"m", 1).map_err(errno)?;
+                give_way_until("a receive", || COUNT.load(Ordering::Acquire) == round)?;
+            }
+            Ok(())
+        })
+    })
+}
+
+/// A receiver on its way whose message another one took has the next, which is
+/// not news either.
+pub fn overtaken_receiver() -> Result<(), String> {
+    use super::waiting::{give_way_until, with_receiver, COUNT, NAME};
+    use core::sync::atomic::Ordering;
+    world(|| {
+        let fd = make(NAME, 4, 8)?;
+        with_receiver(fd, || {
+            parked()?;
+            check!(notify(fd, 0, SIGEV_NONE, 0) == Ok(0), "registering");
+            send(fd, b"first", 1).map_err(errno)?;
+            check!(receive(fd, 8).is_ok(), "overtaking");
+            send(fd, b"second", 1).map_err(errno)?;
+            check!(ask(fd) == Err(EBUSY), "told of the second");
+            give_way_until("a receive", || COUNT.load(Ordering::Acquire) == 1)?;
+            parked()?;
+            check!(sys(MQ_NOTIFY, &[fd, 0]) == Ok(0), "null");
+            Ok(())
+        })
+    })
+}
+
+/// Wait until the receiver of [`super::waiting`] is parked.
+fn parked() -> Result<(), String> {
+    use super::waiting::{give_way_until, NAME};
+    give_way_until("a receiver", || {
+        mqueue::open(root(), NAME, (true, false), None)
+            .is_ok_and(|(queue, _)| queue.receivers() == 1)
+    })
+}
+
+/// A registration goes with its process: an address space equal to its own, as
+/// a later process can have, is told nothing. Many of them, for the scan at
+/// each end of a process.
+pub fn forgets_the_dead() -> Result<(), String> {
+    world(|| {
+        make("q", 4, 8)?;
+        for round in 0..200 {
+            let waiter = process()?;
+            let fd = open("q", O_RDWR, 0, None).map_err(errno)?;
+            check!(ask(fd) == Ok(0), "round {round}: the last one's stayed");
+            let aspace = task::aspace_of(waiter).ok_or("no address space")?;
+            task::harness::switch_current(task::KERNEL_TASK);
+            let (queue, _) =
+                mqueue::open(root(), "q", (true, true), None).map_err(|e| format!("{e:?}"))?;
+            check!(queue.registered(aspace), "round {round}: not there");
+            task::harness::finish(waiter, 0);
+            check!(task::reap_child_slot(waiter).is_some(), "not reaped");
+            check!(!queue.registered(aspace), "round {round}: it stayed");
+        }
+        Ok(())
     })
 }
