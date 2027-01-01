@@ -4,7 +4,7 @@
 //! handles, IPC queue depth and CPU ticks are metered per user and that
 //! exceeding a limit is a friendly `ERR_QUOTA` carrying the current usage and
 //! the limit. This module is the kernel side of that promise: one small table
-//! keyed by uid, with a *limit* and a *live usage* counter per resource, plus a
+//! keyed by uid (whose: `credentials::payer_of`), with a *limit* and a *live usage* counter per resource, plus a
 //! `check`/`charge`/`release` API.
 //!
 //! # Resources
@@ -23,15 +23,15 @@
 //!   uid. The per-process [`crate::ipc::handles::MAX_HANDLES`] check stays the
 //!   first line; this is the aggregate.
 //! * [`Resource::Fds`] -- file descriptors (issue #483). Every open slot of a
-//!   descriptor table holds one charge, taken from the acting task's uid by
+//!   descriptor table holds one charge, taken from the acting task's payer by
 //!   `open`, `dup`, `dup2`, `fork` and spawn copies and released on close and
 //!   when the table goes (`task/fdcharge.rs`). A uid at its limit gets
 //!   `EMFILE`, like a full table.
 //! * [`Resource::QueueBytes`] / [`Resource::QueueDepth`] -- parcels parked in
-//!   Messenger inboxes, charged to the *sender's* uid when queued and released
+//!   Messenger inboxes, charged to the *sender's* payer when queued and released
 //!   when delivered or dropped.
 //! * [`Resource::CpuTicks`] -- CPU ticks consumed (issue #483): the scheduler
-//!   books each timer period to the running task's uid ([`cpu`]). The usage
+//!   books each timer period to the running task's payer ([`cpu`]). The usage
 //!   only grows; a uid past its limit is deprioritised (its tasks pay
 //!   [`cpu::OVER_CAP_STRIDE`] times the stride), not stopped.
 //! * [`Resource::DmaMemory`] -- bytes of contiguous DMA pool memory a driver
@@ -56,7 +56,7 @@
 //! # Locking
 //!
 //! `QUOTAS` is a leaf lock: no path takes it and then another kernel lock.
-//! [`charge_for_slot`]/[`release_for_slot`] read the slot's stamped uid first
+//! [`charge_for_slot`]/[`release_for_slot`] read the slot's payer first
 //! (`CREDS` -> `QUOTAS`), so the documented order is credentials, then quotas.
 //! Callers that already hold a registry lock (channels, shared buffers) take
 //! `QUOTAS` last, which is consistent with its leaf position.

@@ -2,8 +2,9 @@
 //! lifecycle of `execve`d native programs (see the parent module).
 
 use super::*;
-use crate::ipc::pipe;
-use crate::task::FdKind;
+use crate::ipc::credentials::{self, Cred};
+use crate::ipc::{audit, channels, handles, pipe};
+use crate::task::{signal, FdKind, TaskState};
 
 const SYS_READ: u64 = 0;
 const SYS_PIPE: u64 = 22;
@@ -127,6 +128,154 @@ pub fn spawn_inherits_fds_args_and_reports_status() -> Result<(), String> {
         "{} pipes leaked",
         pipe::Pipe::live()
     );
+    Ok(())
+}
+
+/// A process that execs a native program waits under its pid as the user the
+/// program runs as, for good, whoever its threads were: the other threads end,
+/// the pid is that user's and no other's to signal, and the change is recorded
+/// once. A launch that fails changes nothing.
+pub fn a_launch_settles_the_pid() -> Result<(), String> {
+    use crate::ipc::credentials::{change_ids, ids_of, payer_of, reason, Change, Whose};
+    let become_uid = |slot, uid| {
+        credentials::set(slot, Cred::ROOT);
+        change_ids(slot, Whose::User, Change::Each(None, Some(uid), None))
+            .map_err(|error| format!("lower: {error:?}"))
+    };
+    // The effective uid of the leader and of the thread that execs.
+    let pairs = [(1000, 1000), (1000, 0), (0, 1000), (0, 0)];
+    let mut frames = 0;
+    for (round, (leads, execs)) in (0..40).zip(pairs.into_iter().cycle()) {
+        fresh();
+        let leader = shell()?;
+        let thread =
+            task::spawn_thread("exec", process::USER_STACK_TOP, 0, 0).map_err(String::from)?;
+        become_uid(leader, leads)?;
+        become_uid(thread, execs)?;
+        task::harness::switch_current(thread);
+        check!(
+            native::launch(fhs::bin::TOP, b"no ELF image", &["top"]) == Err(ENOEXEC),
+            "a corrupt image started"
+        );
+        check!(
+            payer_of(thread) == 0 && task::harness::state(leader) != Some(TaskState::Done),
+            "a failed launch cost the way back, or a thread"
+        );
+        // The leader serves somebody, who must hear that it is gone.
+        task::harness::switch_current(leader);
+        channels::create().map_err(|error| error.message())?;
+        task::harness::switch_current(thread);
+        audit::reset();
+        let child = native::launch(fhs::bin::TOP, &service_suite::minimal_elf(), &["top"])
+            .map_err(|errno| format!("launch errno {errno}"))?;
+        check!(
+            task::harness::state(leader) == Some(TaskState::Done),
+            "the other thread runs on"
+        );
+        check!(
+            handles::entries_for_task(leader).is_empty(),
+            "the dead leader keeps its channel"
+        );
+        for slot in [leader, thread, child] {
+            let ids = ids_of(slot, Whose::User);
+            check!(
+                [ids.real, ids.effective, ids.saved, payer_of(slot)] == [execs; 4],
+                "round {round}: slot {slot} has {ids:?}"
+            );
+        }
+        let gave_up = |event: &&audit::AuditEvent| event.reason_code == reason::IDS_GAVE_UP_ROOT;
+        let records = audit::recent(8).iter().filter(gave_up).count();
+        check!(
+            records == usize::from(execs != 0),
+            "round {round}: {records} records"
+        );
+        task::harness::switch_current(task::KERNEL_TASK);
+        let other = task::spawn_child("other", &service_suite::minimal_elf()).map_err(to_string)?;
+        credentials::set(other, Cred::new(1000, 1000, 0, 0, 0));
+        let info = signal::SigInfo::user(other, signal::SI_USER);
+        let allowed = signal::kill(other, leader as i64, 0, info).is_ok();
+        check!(
+            allowed == (execs == 1000),
+            "round {round}: user 1000 may signal the pid: {allowed}"
+        );
+        task::harness::switch_current(thread);
+        task::harness::finish(child, 0);
+        check!(
+            task::reap_child_slot(child) == Some(0),
+            "the child's status"
+        );
+        // Away with all of it, so that the soaks after this one start clean.
+        task::harness::finish(thread, 0);
+        task::harness::switch_current(task::KERNEL_TASK);
+        task::harness::finish(other, 0);
+        check!(
+            task::reap_child_slot(leader).is_some() && task::reap_child_slot(other).is_some(),
+            "round {round}: not reaped"
+        );
+        task::harness::simulate_tick();
+        task::harness::switch_current(task::KERNEL_TASK);
+        task::reclaim_pending();
+        check!(
+            task::snapshot(thread).is_none(),
+            "the thread's slot is kept"
+        );
+        if round == 3 {
+            frames = mem::frame_stats().live();
+        }
+    }
+    check!(
+        mem::frame_stats().live() <= frames + 8,
+        "leaked frames: {frames} -> {}",
+        mem::frame_stats().live()
+    );
+    fresh();
+    signal::harness::reset();
+    Ok(())
+}
+
+/// A launch that loses against another thread's `execve` fails before the
+/// program starts. One that loses while the program starts abandons it: the
+/// slot comes back, whether the program still ran or had finished, and the
+/// process has no child to wait for.
+pub fn a_lost_launch_leaves_no_child() -> Result<(), String> {
+    fresh();
+    let top = || native::launch(fhs::bin::TOP, &service_suite::minimal_elf(), &["top"]);
+    let leader = shell()?;
+    let thread = task::spawn_thread("exec", process::USER_STACK_TOP, 0, 0).map_err(String::from)?;
+    let free = task::free_slots();
+    for round in 0..64 {
+        let child = native::spawn(fhs::bin::TOP, &service_suite::minimal_elf(), &["top"])
+            .map_err(|errno| format!("spawn errno {errno}"))?;
+        // The later half finished first, which the process was told.
+        let finished = round >= 32;
+        if finished {
+            task::harness::finish(child, 0);
+        }
+        task::abandon_child(child);
+        check!(!task::has_children(), "round {round}: it is still a child");
+        check!(
+            finished || signal::pending(leader) & signal::bit(signal::SIGCHLD) == 0,
+            "round {round}: SIGCHLD"
+        );
+        task::harness::switch_current(task::KERNEL_TASK);
+        task::harness::simulate_tick();
+        task::harness::switch_current(task::KERNEL_TASK);
+        task::reclaim_pending();
+        task::harness::switch_current(leader);
+        check!(
+            task::free_slots() == free,
+            "round {round}: the slot is kept"
+        );
+    }
+    // The thread is inside its `execve` when the leader's gets there first.
+    task::harness::set_kernel_frame(thread).ok_or("no frame")?;
+    let aspace = task::harness::aspace(leader).ok_or("no address space")?;
+    signal::begin_exec(aspace, leader).map_err(|race| format!("{race:?}"))?;
+    task::harness::switch_current(thread);
+    check!(top() == Err(EAGAIN), "the loser started a program");
+    check!(task::free_slots() == free, "the loser left a child");
+    fresh();
+    signal::harness::reset();
     Ok(())
 }
 

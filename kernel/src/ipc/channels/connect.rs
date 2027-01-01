@@ -65,6 +65,7 @@ pub fn connect(
     let queued = Queued {
         sender: client,
         origin: SenderId::of(client),
+        payer: credentials::payer_of(client),
         method,
         flags: parcel_flags,
         txn: None,

@@ -733,12 +733,15 @@ The entries: `os.lazy.keyd.v1`, `os.lazy.keyd.appsecret.v1` and
 `os.lazy.accounts.v1` unless the tool is the user's shell (`shell = true`:
 it acts as the session user and those services stay the authority);
 `os.lazy.messenger.policy.v1` (the label policy
-loader, also a capability-gated syscall: defence in depth) always;
+loader, also a capability-gated syscall: defence in depth),
+`os.lazy.identity.v1` (changing the user a program runs as, which takes a
+capability no tool holds), `os.lazy.webd.net.v1` and `os.lazy.webd.browser.v1`
+always;
 `os.lazy.process.label.spawn.v1` unless `develop = true`;
 `os.lazy.net.socket.v1`, `os.lazy.net.stack.v1` (name lookups and ping need no
 socket) and `os.lazy.mount.v1` (file-server mounts) unless `network =
-["outbound"]`. A plain tool is therefore eight denies and the allow-all, nine
-rules (the Playground's `PKGD:POLICY:PASS ... rules=11`); `outbound` removes
+["outbound"]`. A plain tool is therefore eleven denies and the allow-all, twelve
+rules (the Playground's `PKGD:POLICY:PASS ... rules=12`); `outbound` removes
 three and `develop` one. The kernel's raw `AF_INET` gate follows the same
 rule for the socket service (`confine::may_open_inet`), so a tool's own native
 code gets no socket either unless `network` is declared. No

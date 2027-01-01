@@ -102,6 +102,11 @@ pub mod os_lazy_gpu_v1;
 #[rustfmt::skip]
 pub mod os_lazy_healthd_v1;
 
+#[cfg(feature = "identity_v1")]
+/// `os.lazy.identity.v1` (interface id `0xd78590d178246cc6`).
+#[rustfmt::skip]
+pub mod os_lazy_identity_v1;
+
 #[cfg(feature = "init_v1")]
 /// `os.lazy.init.v1` (interface id `0xa549dce4687b08e`).
 #[rustfmt::skip]
@@ -211,6 +216,11 @@ pub mod os_lazy_process_label_spawn_v1;
 /// `os.lazy.print.v1` (interface id `0xbf8d5aec16ec445f`).
 #[rustfmt::skip]
 pub mod os_lazy_print_v1;
+
+#[cfg(feature = "process_v1")]
+/// `os.lazy.process.v1` (interface id `0x39945535821ec9c5`).
+#[rustfmt::skip]
+pub mod os_lazy_process_v1;
 
 #[cfg(feature = "messenger_registry_v1")]
 /// `os.lazy.messenger.registry.v1` (interface id `0x51d501afec09806c`).

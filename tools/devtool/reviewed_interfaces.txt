@@ -38,6 +38,7 @@ os.lazy.notify.events.v1
 os.lazy.notify.v1
 os.lazy.pkgd.v1
 os.lazy.print.v1
+os.lazy.process.v1
 os.lazy.shell.tray.events.v1
 os.lazy.shell.tray.v1
 os.lazy.shell.v1

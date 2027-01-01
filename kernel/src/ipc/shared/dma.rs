@@ -26,9 +26,9 @@ pub struct DmaOwner {
     pub device: u16,
     /// Claim generation, so a stale record can never match.
     pub generation: u32,
-    /// Creator's uid at allocation time; the `DmaMemory` charge is released
-    /// against this uid even if the creator later transitions identity.
-    pub uid: u32,
+    /// Who paid at allocation time; the `DmaMemory` charge is released against
+    /// this uid whoever pays for the creator by then.
+    pub payer: u32,
 }
 
 /// Create a registry buffer over caller-provided, already-allocated contiguous
@@ -104,7 +104,7 @@ pub fn create_from_frames(
     registry.buffers.push(Buffer {
         object_id,
         owner: slot,
-        owner_uid: uid,
+        payer: uid,
         size,
         share_only,
         frames,

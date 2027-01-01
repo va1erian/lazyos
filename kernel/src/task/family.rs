@@ -35,6 +35,78 @@ pub(super) fn leader_of(tasks: &[Option<Task>; MAX_TASKS], slot: usize) -> usize
     }
 }
 
+/// The thread process `pid` goes on as: its leader, or the thread whose
+/// `execve` ended that one and that now runs under its pid.
+pub(super) fn first_thread(tasks: &[Option<Task>; MAX_TASKS], pid: usize) -> usize {
+    (1..MAX_TASKS)
+        .find(|&slot| {
+            is_live(&tasks[slot])
+                && tasks[slot].as_ref().is_some_and(|task| task.linux.leads)
+                && leader_of(tasks, slot) == pid
+        })
+        .unwrap_or(pid)
+}
+
+/// [`first_thread`] of process `pid`; the slot itself for any other.
+pub fn running_as(pid: usize) -> usize {
+    first_thread(&super::TASKS.lock(), pid)
+}
+
+/// The calling task's `execve` has ended the other threads, or is about to: the
+/// process goes on as this one, if it is not the leader.
+pub(super) fn take_over() {
+    let mut tasks = super::TASKS.lock();
+    let me = super::current();
+    let leader = leader_of(&tasks, me);
+    for slot in 1..MAX_TASKS {
+        if leader_of(&tasks, slot) != leader {
+            continue;
+        }
+        // Nobody else does any more: one that an earlier `execve` put in
+        // the leader's place may still be ending.
+        if let Some(task) = tasks[slot].as_mut() {
+            task.linux.leads = slot == me && me != leader;
+        }
+    }
+}
+
+/// Every task of `slot`'s process, finished ones included.
+pub(super) fn members(
+    tasks: &[Option<Task>; MAX_TASKS],
+    slot: usize,
+) -> impl Iterator<Item = usize> + '_ {
+    let leader = leader_of(tasks, slot);
+    (1..MAX_TASKS).filter(move |&other| tasks[other].is_some() && leader_of(tasks, other) == leader)
+}
+
+/// The finished leader the task in `slot` goes on for, if it does.
+pub fn led_by(slot: usize) -> Option<usize> {
+    let tasks = super::TASKS.lock();
+    let leads = tasks.get(slot)?.as_ref()?.linux.leads;
+    let leader = leader_of(&tasks, slot);
+    (leads && leader != slot).then_some(leader)
+}
+
+/// `slot` just finished. If the process went on as this thread, its finished
+/// leader is what is left to be seen and waited for: it takes the name and the
+/// nice value the process had last. (Its ids were kept in step, `credentials`;
+/// its group and session are every thread's, `setpgid`.)
+pub(super) fn leave_to_leader(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize) {
+    let leader = leader_of(tasks, slot);
+    let last = tasks[slot].as_ref().filter(|task| task.linux.leads);
+    let Some((comm, sched)) = last.map(|task| {
+        let (comm, _) = super::linuxstate::comm_of(task);
+        (comm, task.linux.sched)
+    }) else {
+        return;
+    };
+    let over = tasks[leader].as_mut().filter(|_| leader != slot);
+    if let Some(task) = over.filter(|task| task.state == TaskState::Done) {
+        task.linux.comm = comm;
+        task.linux.sched = sched;
+    }
+}
+
 /// `getppid` of `slot`: the leader of the process that forked its process
 /// (0: init).
 pub(super) fn ppid(tasks: &[Option<Task>; MAX_TASKS], slot: usize) -> usize {

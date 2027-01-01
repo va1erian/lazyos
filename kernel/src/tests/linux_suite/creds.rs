@@ -3,7 +3,7 @@
 //! (refusals are `-EPERM`, never a silent success).
 
 use super::*;
-use crate::ipc::credentials::{self, Cred};
+use crate::ipc::credentials::{self, Cred, Whose};
 
 const SYS_GETUID: u64 = 102;
 const SYS_GETGID: u64 = 104;
@@ -71,7 +71,7 @@ pub fn setuid_unprivileged_refused() -> Result<(), String> {
         (SYS_SETGID, 0, 0, 0),
         (SYS_SETREUID, 0, 0, 0),
         (SYS_SETRESUID, 0, 0, 0),
-        (SYS_SETRESUID, 1000, 0, NONE), // split ids are unsupported
+        (SYS_SETRESUID, 1000, 0, NONE),
         (SYS_SETRESGID, 0, 0, 0),
     ];
     for (nr, a1, a2, a3) in refused {
@@ -138,22 +138,26 @@ pub fn setuid_privileged_drop_is_irreversible() -> Result<(), String> {
     Ok(())
 }
 
-/// Partial changes need split real/effective/saved ids: refused for root too,
-/// and an unchanged nonzero uid keeps its capabilities.
+/// Ids may differ, and an unchanged nonzero uid keeps its capabilities.
 pub fn setres_partial_and_unchanged() -> Result<(), String> {
-    become_task(Cred::ROOT)?;
-    for (nr, a1, a2, a3) in [
-        (SYS_SETRESUID, NONE, 1000, NONE),
-        (SYS_SETRESUID, 1000, 1000, NONE),
-        (SYS_SETREUID, NONE, 1000, 0),
-        (SYS_SETRESGID, NONE, 5, NONE),
+    for (nr, a1, a2, a3, uids, gids) in [
+        (SYS_SETRESUID, NONE, 1000, NONE, [0, 1000, 0], [0; 3]),
+        (SYS_SETRESUID, 1000, 1000, NONE, [1000, 1000, 0], [0; 3]),
+        // `setreuid` has no third argument; the saved id follows.
+        (SYS_SETREUID, NONE, 1000, 0, [0, 1000, 1000], [0; 3]),
+        (SYS_SETREUID, 1000, NONE, 0, [1000, 0, 0], [0; 3]),
+        (SYS_SETRESGID, NONE, 5, NONE, [0; 3], [0, 5, 0]),
     ] {
+        become_task(Cred::ROOT)?;
         let got = call(nr, a1, a2, a3);
-        check!(
-            got == eperm(),
-            "partial {nr}({a1:#x},{a2},{a3:#x}) = {got:#x}"
+        check!(got == 0, "partial {nr}({a1:#x},{a2},{a3:#x}) = {got:#x}");
+        let have = (
+            super::ids::three(Whose::User),
+            super::ids::three(Whose::Group),
         );
-        check!(now() == Cred::ROOT, "partial {nr} changed {:?}", now());
+        check!(have == (uids, gids), "{nr}({a1:#x},{a2:#x}): {have:?}");
+        let caps = if uids[1] == 0 { Cred::ROOT.caps } else { 0 };
+        check!(now().caps == caps, "{nr}: caps {:#x}", now().caps);
     }
     let keeper = Cred::new(1000, 100, credentials::CAP_SETUID, 0, 0);
     credentials::set(task::current(), keeper);

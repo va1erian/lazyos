@@ -161,6 +161,17 @@ impl Id {
         }
     }
 
+    /// The same with the task's real ids, which `access(2)` asks about: what
+    /// the program could do had it not lowered (or raised) itself.
+    pub fn real() -> Id {
+        let task = crate::task::current();
+        Id {
+            uid: credentials::ids_of(task, credentials::Whose::User).real,
+            gid: credentials::ids_of(task, credentials::Whose::Group).real,
+            label: credentials::of(task).label_id,
+        }
+    }
+
     /// Root bypasses the permission bits (documented in [`check_access`]).
     pub const fn is_root(self) -> bool {
         self.uid == 0

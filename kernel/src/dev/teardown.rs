@@ -70,7 +70,7 @@ pub fn release_claim(id: DeviceId, actor: usize, why: u32, live_table: AddressSp
             for page in 0..record.pages {
                 crate::mem::free_frame(PhysAddr::new(record.base + page * PAGE_SIZE));
             }
-            quota::release(claim.uid, Resource::DmaMemory, record.pages * PAGE_SIZE);
+            quota::release(claim.payer, Resource::DmaMemory, record.pages * PAGE_SIZE);
         } else {
             crate::ipc::shared::close_owned_for_task(
                 claim.owner,
@@ -82,9 +82,9 @@ pub fn release_claim(id: DeviceId, actor: usize, why: u32, live_table: AddressSp
     }
     let bytes = unmap_all(&claim, live_table);
     if bytes > 0 {
-        quota::release(claim.uid, Resource::UserMemory, bytes);
+        quota::release(claim.payer, Resource::UserMemory, bytes);
     }
-    quota::release(claim.uid, Resource::DeviceClaims, 1);
+    quota::release(claim.payer, Resource::DeviceClaims, 1);
     let _ = table().lock().release_generation(id, claim.generation);
     if let Some(info) = &info {
         report::record(actor, info, method::RELEASE, true, why);

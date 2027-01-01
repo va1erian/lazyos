@@ -60,7 +60,7 @@ pub(super) fn sys_readlinkat(dirfd: u64, path: u64, buf: u64, size: u64) -> u64 
 pub(super) fn link_target(path: &str) -> Result<String, u64> {
     let own = match path.strip_prefix("/proc/thread-self/") {
         Some(rest) => format!("/proc/self/{rest}"),
-        None => String::from(path),
+        None => super::procpid::as_self(path).into_owned(),
     };
     match own.as_str() {
         "/proc/self/exe" => return Ok(self_exe()),

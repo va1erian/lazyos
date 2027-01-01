@@ -268,7 +268,7 @@ fn note_channel_quota(owner: usize) {
         }
         tracefmt::Charge::Allow => {}
     }
-    let uid = credentials::of(owner).uid;
+    let uid = credentials::payer_of(owner);
     crate::trace::line!(
         tracefmt::Channel::Msg,
         "QUOTA:CHANNELS uid={uid} slot={owner} held={} limit={}",
@@ -299,6 +299,7 @@ pub fn send_owned(handle: u64, parcel_bytes: Vec<u8>) -> Result<(), Error> {
         Queued {
             sender: me,
             origin: SenderId::of(me),
+            payer: credentials::payer_of(me),
             method,
             flags: parcel_flags,
             txn: None,
@@ -339,14 +340,14 @@ fn enqueue(channel_id: u64, from_side: usize, message: Queued) -> Result<WaiterS
     // Per-uid aggregate (issue #103): the endpoint's own depth/byte caps above
     // remain the first line, and the sender's user must also have room. Charge
     // before taking buffer references so a refusal has nothing to unwind.
-    if let Err(error) = charge_queued(message.origin.uid, message.bytes.len()) {
+    if let Err(error) = charge_queued(message.payer, message.bytes.len()) {
         channel.drops += 1;
         return Err(error);
     }
     // The queue has room: take the message's buffer references so a sender
     // that closes its own handle cannot free frames an in-flight message needs.
     if let Err(error) = retain_objects(&message) {
-        release_queued_quota(message.origin.uid, message.bytes.len());
+        release_queued_quota(message.payer, message.bytes.len());
         channel.drops += 1;
         return Err(error);
     }

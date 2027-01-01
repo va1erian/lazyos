@@ -109,13 +109,13 @@ pub fn map_bar(r: &Resolved, index: u64) -> Result<u64, Errno> {
         return Err(ENOMEM);
     }
     // Quota last among the fallible steps that need no undo of their own.
-    if quota::charge(r.claim.uid, Resource::UserMemory, bar.len).is_err() {
+    if quota::charge(r.claim.payer, Resource::UserMemory, bar.len).is_err() {
         release_va(va, pages);
         return Err(EDQUOT);
     }
     let table = current_table();
     if !map_around(table, va, bar.base, pages, hole) {
-        quota::release(r.claim.uid, Resource::UserMemory, bar.len);
+        quota::release(r.claim.payer, Resource::UserMemory, bar.len);
         release_va(va, pages);
         return Err(ENOMEM);
     }
@@ -137,7 +137,7 @@ pub fn map_bar(r: &Resolved, index: u64) -> Result<u64, Errno> {
     };
     if !recorded {
         mmio::unmap_mmio(table, va, bar.base, pages);
-        quota::release(r.claim.uid, Resource::UserMemory, bar.len);
+        quota::release(r.claim.payer, Resource::UserMemory, bar.len);
         release_va(va, pages);
         return Err(EINVAL);
     }

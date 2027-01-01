@@ -94,7 +94,7 @@ pub fn proc_mounts_lists_the_table() -> Result<(), String> {
     let stat = stat_path("/proc/mounts").map_err(|code| format!("stat returned {code:#x}"))?;
     check!(stat_mode(&stat) == S_IFREG | 0o444, "mode of /proc/mounts");
     check!(
-        stat_path("/proc/self").map(|s| stat_mode(&s)) == Ok(S_IFDIR | 0o755),
+        stat_path("/proc/self").map(|s| stat_mode(&s)) == Ok(S_IFDIR | 0o555),
         "/proc/self is not a directory"
     );
 

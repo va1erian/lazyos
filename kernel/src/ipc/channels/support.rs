@@ -177,7 +177,7 @@ pub(super) fn channel_objects(objects: &[Resolved]) -> impl Iterator<Item = u64>
         .map(|object| object.object_id)
 }
 
-/// Charge one queued message to its sender's uid (issue #103): parcel bytes and
+/// Charge one queued message to its sender's payer (issue #103): parcel bytes and
 /// one queue slot, applied atomically so a refusal leaves nothing behind.
 pub(super) fn charge_queued(uid: u32, bytes: usize) -> Result<(), Error> {
     quota::charge_many(
@@ -191,7 +191,7 @@ pub(super) fn charge_queued(uid: u32, bytes: usize) -> Result<(), Error> {
 }
 
 /// Release the per-uid queue charge a message held, matched by
-/// the uid in [`Queued::origin`] so a delivery after a credential transition still
+/// [`Queued::payer`] so a delivery after a credential transition still
 /// credits the user that was charged.
 pub(super) fn release_queued_quota(uid: u32, bytes: usize) {
     quota::release_many(

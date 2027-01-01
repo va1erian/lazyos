@@ -1,14 +1,14 @@
-//! The fabricated `/proc` files that describe the machine and the calling
-//! process, beside the mount tables of [`super::procfs`]:
+//! The fabricated `/proc` files that describe the machine, beside the mount
+//! tables of [`super::procfs`] and the processes of [`super::procpid`]:
 //!
 //! * `/proc/cpuinfo` (one processor, the CPU's backend: `abi::cpuinfo`),
 //!   `/proc/meminfo` (the frame
 //!   allocator's totals), `/proc/uptime`, `/proc/loadavg`, `/proc/stat` (one
 //!   `cpu` line from the scheduler's idle accounting), `/proc/version`,
 //!   `/proc/filesystems`;
-//! * `/proc/self/stat`, `/proc/self/status` and `/proc/self/comm`, the parts
-//!   of a process's description runtimes and `top`-style tools read for
-//!   themselves.
+//! * `/proc/cmdline` and `/proc/sys/kernel/*`, the answers of
+//!   `os.lazy.process.v1` (`System`) one to a file. They are for reading: none
+//!   of these can be set.
 //!
 //! Every value is real; fields the kernel does not track are reported as zero.
 
@@ -16,7 +16,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::ipc::credentials;
+use super::{OS_TYPE, RELEASE};
+use crate::ipc::kernel_services::process::system;
 use crate::task;
 
 /// The paths this module answers.
@@ -28,10 +29,17 @@ pub(super) const FILES: &[&str] = &[
     "/proc/stat",
     "/proc/version",
     "/proc/filesystems",
-    "/proc/self/stat",
-    "/proc/self/status",
-    "/proc/self/comm",
+    "/proc/cmdline",
+    "/proc/sys/kernel/hostname",
+    "/proc/sys/kernel/osrelease",
+    "/proc/sys/kernel/ostype",
+    "/proc/sys/kernel/pid_max",
+    "/proc/sys/kernel/tainted",
+    "/proc/sys/kernel/threads-max",
 ];
+
+/// The directories they are in, below `/proc`.
+pub(super) const DIRS: &[&str] = &["/proc/sys", "/proc/sys/kernel"];
 
 fn meminfo() -> String {
     let stats = crate::mem::frame_stats();
@@ -81,60 +89,21 @@ fn stat() -> String {
 fn version() -> String {
     let image = crate::fs::boot_image::get().map_or_else(String::new, |id| format!(" image {id}"));
     let machine = super::abi::MACHINE;
-    format!("LazyOS version 0.1.0 ({machine}) Linux-compatible ABI{image}\n")
+    format!("{OS_TYPE} version {RELEASE} ({machine}) Linux-compatible ABI{image}\n")
 }
 
 fn filesystems() -> String {
     String::from("nodev\tramfs\nnodev\tproc\n\text2\n\tvfat\n")
 }
 
-/// `/proc/self/stat`: pid, `(comm)`, state, ppid, pgrp, session, and zeros
-/// for what is not tracked, with `utime` from the CPU ticks the task used.
-fn self_stat() -> String {
-    let me = task::current();
-    let pid = task::linuxstate::tgid();
-    let (comm, len) = task::linuxstate::comm(me);
-    let name = String::from_utf8_lossy(&comm[..len]);
-    let ppid = task::ppid();
-    let pgrp = task::pgid();
-    let sid = task::process::sid_of(me);
-    let utime = task::cpu_ticks(me);
-    let mut fields =
-        format!("{pid} ({name}) R {ppid} {pgrp} {sid} 0 -1 0 0 0 0 0 {utime} 0 0 0 20 0 1 0");
-    // starttime vsize rss ... up to the 52 fields Linux prints.
-    for _ in 22..=52 {
-        fields.push_str(" 0");
-    }
-    fields.push('\n');
-    fields
-}
-
-fn self_status() -> String {
-    let me = task::current();
-    let (comm, len) = task::linuxstate::comm(me);
-    let cred = credentials::of(me);
-    format!(
-        "Name:\t{}\nState:\tR (running)\nTgid:\t{}\nPid:\t{me}\nPPid:\t{}\n\
-         Uid:\t{u}\t{u}\t{u}\t{u}\nGid:\t{g}\t{g}\t{g}\t{g}\nThreads:\t1\n\
-         LazyOS_ThreadSignals:\t{sent}\n",
-        String::from_utf8_lossy(&comm[..len]),
-        task::linuxstate::tgid(),
-        task::ppid(),
-        u = cred.uid,
-        g = cred.gid,
-        sent = task::linuxstate::thread_signals(),
-    )
-}
-
-fn self_comm() -> String {
-    let (comm, len) = task::linuxstate::comm(task::current());
-    format!("{}\n", String::from_utf8_lossy(&comm[..len]))
+/// A file of one line.
+fn line(value: impl core::fmt::Display) -> String {
+    format!("{value}\n")
 }
 
 /// The bytes of the fabricated file at `path`, if this module answers it.
 pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
-    let path = path.replace("/proc/thread-self/", "/proc/self/");
-    let text = match path.as_str() {
+    let text = match path {
         "/proc/cpuinfo" => super::abi::cpuinfo(),
         "/proc/meminfo" => meminfo(),
         "/proc/uptime" => uptime(),
@@ -142,9 +111,13 @@ pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
         "/proc/stat" => stat(),
         "/proc/version" => version(),
         "/proc/filesystems" => filesystems(),
-        "/proc/self/stat" => self_stat(),
-        "/proc/self/status" => self_status(),
-        "/proc/self/comm" => self_comm(),
+        "/proc/cmdline" => line(system().command_line),
+        "/proc/sys/kernel/hostname" => line(system().host_name),
+        "/proc/sys/kernel/osrelease" => line(system().release),
+        "/proc/sys/kernel/ostype" => line(system().os_type),
+        "/proc/sys/kernel/pid_max" => line(system().pid_max),
+        "/proc/sys/kernel/tainted" => line(system().tainted),
+        "/proc/sys/kernel/threads-max" => line(system().threads_max),
         _ => return None,
     };
     Some(text.into_bytes())

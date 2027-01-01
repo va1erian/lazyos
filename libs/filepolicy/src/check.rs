@@ -38,7 +38,8 @@ fn split(path: &str) -> Option<Vec<&str>> {
 }
 
 /// What every confined task may do without a rule: the data devices and the
-/// fabricated `/proc` (machine and own-process descriptions, no user data).
+/// fabricated `/proc` (the machine and the task's own process: the kernel shows
+/// a confined task no other).
 /// `segments` are the path's.
 pub fn baseline(segments: &[&str], access: Access) -> bool {
     let writing = access == Access::Write;

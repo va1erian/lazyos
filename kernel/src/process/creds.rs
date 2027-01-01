@@ -146,7 +146,8 @@ fn label_name(id: u64, buf: u64) -> u64 {
     }
 }
 
-/// syscall 11: copy the calling user's quota usage and limits (issue #103).
+/// syscall 11: copy the quota usage and limits of the user who pays for
+/// the caller (issue #103).
 ///
 /// `buf` points at [`quota::STATS_WORDS`] `u64`s: for resource `i`, word `2*i`
 /// is the live usage and word `2*i + 1` the limit, in [`Resource::ALL`] order.
@@ -156,7 +157,7 @@ pub(super) fn sys_quota(buf: u64) -> u64 {
     if buf == 0 {
         return syscall_error(EFAULT);
     }
-    let uid = credentials::of(task::current()).uid;
+    let uid = credentials::payer_of(task::current());
     let words = quota::stats_words(uid);
     if user_ptr::try_copy_words(buf, &words).is_err() {
         return syscall_error(EFAULT);

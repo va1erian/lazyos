@@ -47,7 +47,7 @@ fn take_or_register(
             ring(channel_id, 1 - side);
             // Delivery takes the message out of the inbox, so the sender's
             // user gets the queue charge back (issue #103).
-            release_queued_quota(message.origin.uid, message.bytes.len());
+            release_queued_quota(message.payer, message.bytes.len());
             let poll = match (message.txn, message.deadline) {
                 (Some(txn), Some(POLL_DEADLINE)) => Some(txn),
                 _ => None,
