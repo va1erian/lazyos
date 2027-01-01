@@ -231,15 +231,15 @@ pub fn signal_before_the_park() -> Result<(), String> {
             data: b"a".to_vec(),
         };
         // A child's end is no reason to stop, unless a handler is there for it.
-        signal::kill(me, me as i64, SIGCHLD, info).map_err(|error| format!("{error:?}"))?;
-        let bits = bit(SIGCHLD) | bit(SIGUSR1);
-        check!(signal::pending(me) & bits == bits, "not pending");
-        signal::set_blocked(me, bit(SIGUSR1));
-        check!(!signal::wait_forestalled(me), "SIGCHLD ends a wait");
-        signal::set_action(me, SIGCHLD, handler).map_err(|error| format!("{error:?}"))?;
-        check!(signal::wait_forestalled(me), "a handled one does not");
-        signal::set_action(me, SIGCHLD, Disposition::Default)
-            .map_err(|error| format!("{error:?}"))?;
+        for (action, ends) in [(Disposition::Default, false), (handler, true)] {
+            signal::set_blocked(me, u64::MAX);
+            signal::set_action(me, SIGCHLD, action).map_err(|error| format!("{error:?}"))?;
+            signal::kill(me, me as i64, SIGCHLD, info).map_err(|error| format!("{error:?}"))?;
+            check!(signal::pending(me) & bit(SIGCHLD) != 0, "not pending");
+            signal::set_blocked(me, bit(SIGUSR1));
+            check!(signal::wait_interrupted(me) == ends, "SIGCHLD: {action:?}");
+        }
+        signal::set_blocked(me, u64::MAX);
         // Blocked, it ends nothing.
         let blocked = queue.receive(Some(Until::At(0))).map(drop);
         signal::set_blocked(me, 0);

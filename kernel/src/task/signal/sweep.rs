@@ -128,6 +128,11 @@ pub(super) fn has_deliverable(aspace: AddressSpace, slot: usize) -> bool {
 /// syscall return, as Linux interrupts a blocking call). Without it a task
 /// parked in a long wait (an idle desktop client, P7) keeps a `SIGTERM`, and
 /// even the `SIGKILL` that follows it, waiting until its own deadline.
+///
+/// A wait that is awake to look at the clock asks this too, before it parks
+/// again: a signal that came meanwhile woke nobody. An ignored one (a child's
+/// end) ends no wait: [`native_fatal_pending`](super::native_fatal_pending)
+/// drops it.
 pub fn wait_interrupted(slot: usize) -> bool {
     if super::killed(slot) || super::native_fatal_pending(slot).is_some() {
         return true;
@@ -136,29 +141,6 @@ pub fn wait_interrupted(slot: usize) -> bool {
         return false;
     };
     kind == super::Kind::Linux && has_deliverable(aspace, slot)
-}
-
-/// Whether the awake task `slot` must not go to sleep in an interruptible wait:
-/// a signal came that nothing woke it for. Unlike [`wait_interrupted`], which
-/// explains a wake, this sees signals that wake nobody because they are
-/// ignored (a child's end), and passes over them.
-pub fn wait_forestalled(slot: usize) -> bool {
-    if super::killed(slot) || super::native_fatal_pending(slot).is_some() {
-        return true;
-    }
-    let Some((aspace, super::Kind::Linux)) = super::slot_info(slot) else {
-        return false;
-    };
-    peek(|procs, threads| {
-        let Some(state) = procs.iter().find(|state| state.aspace == aspace) else {
-            return false;
-        };
-        let thread = &threads[slot];
-        let ready = (thread.pending | state.pending) & !clean_mask(thread.blocked);
-        (1..super::NSIG as u8)
-            .filter(|&sig| ready & super::bit(sig) != 0)
-            .any(|sig| !state.actions[sig as usize].ignores(sig))
-    })
 }
 
 /// Deliver to the task the scheduler is about to resume, whose address space

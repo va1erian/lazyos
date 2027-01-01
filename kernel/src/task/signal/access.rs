@@ -107,7 +107,15 @@ pub fn suspend_wake_ready(slot: usize) -> bool {
         let Some(sig) = lowest_signal(ready) else {
             return false;
         };
-        if !state.actions[sig as usize].ignores(sig) {
+        let ignored = match state.actions[sig as usize] {
+            Disposition::Ignore => true,
+            Disposition::Default => matches!(
+                default_action(sig),
+                DefaultAction::Ignore | DefaultAction::Cont
+            ),
+            Disposition::Handler { .. } => false,
+        };
+        if !ignored {
             return true;
         }
         state.pending &= !bit(sig);

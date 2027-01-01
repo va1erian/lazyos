@@ -54,20 +54,6 @@ pub enum Disposition {
     },
 }
 
-impl Disposition {
-    /// Whether `sig`, handled this way, does nothing to a process that runs.
-    pub fn ignores(self, sig: u8) -> bool {
-        match self {
-            Disposition::Ignore => true,
-            Disposition::Default => matches!(
-                default_action(sig),
-                DefaultAction::Ignore | DefaultAction::Cont
-            ),
-            Disposition::Handler { .. } => false,
-        }
-    }
-}
-
 /// The alternate signal stack of a process (`sigaltstack`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AltStack {
@@ -111,17 +97,6 @@ impl SigInfo {
             code: SI_TIMER,
             pid: id,
             uid: overrun,
-            addr: value,
-        }
-    }
-
-    /// A message queue's `mq_notify`: the sender of the message, and the
-    /// `sigev_value` in `addr`.
-    pub const fn message_queue(pid: usize, uid: u32, value: u64) -> Self {
-        SigInfo {
-            code: SI_MESGQ,
-            pid,
-            uid,
             addr: value,
         }
     }

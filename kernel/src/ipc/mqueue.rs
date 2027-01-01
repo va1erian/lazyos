@@ -200,7 +200,7 @@ impl Queue {
             let deadline = until.next_step().ok_or(Error::TimedOut)?;
             // A signal that came while this task was awake, to look at the
             // clock or for a message somebody else took, woke nobody.
-            if interrupted || task::signal::wait_forestalled(me) {
+            if interrupted || task::signal::wait_interrupted(me) {
                 return Err(Error::Interrupted);
             }
             // Interrupts are off, so nothing comes between the attempt and the
