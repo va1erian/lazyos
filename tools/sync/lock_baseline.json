@@ -1,5 +1,4 @@
 {
- "kernel/src/latency/irqoff.rs": 2,
  "kernel/src/block/mem.rs": 2,
  "kernel/src/block/mod.rs": 3,
  "kernel/src/block/partition.rs": 2,
@@ -58,6 +57,7 @@
  "kernel/src/ipc/syscalls/bootstrap.rs": 2,
  "kernel/src/ipc/unix.rs": 3,
  "kernel/src/klog.rs": 3,
+ "kernel/src/latency/irqoff.rs": 2,
  "kernel/src/mem/filemap.rs": 2,
  "kernel/src/mem/frames.rs": 1,
  "kernel/src/mem/heap.rs": 2,
@@ -83,7 +83,7 @@
  "kernel/src/task/harness/naphook.rs": 2,
  "kernel/src/task/itimer.rs": 2,
  "kernel/src/task/lockwait.rs": 2,
- "kernel/src/task/mod.rs": 3,
+ "kernel/src/task/mod.rs": 2,
  "kernel/src/task/pollwait.rs": 2,
  "kernel/src/task/procexit.rs": 2,
  "kernel/src/task/signal.rs": 1,

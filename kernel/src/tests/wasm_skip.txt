@@ -827,6 +827,7 @@ linux_shm_futex_replaced_page trusted hands the syscall surface kernel buffers, 
 linux_shm_futex_stale_waiter trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_robust_death trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_robust_many_lists trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_robust_native_exec trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_robust_swept trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_robust_pending trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_robust_bad_lists trusted hands the syscall surface kernel buffers, and needs linux-abi too

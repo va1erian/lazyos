@@ -168,7 +168,9 @@ impl Table {
     pub(super) fn insert_cache(&mut self, mount: usize, rel: &str, meta: Meta) {
         let expires = self.mounts[mount].fs.cache_deadline();
         let key = self.cache_key(mount);
-        self.bare.remove(&(key, String::from(rel)));
+        if !self.bare.is_empty() {
+            self.bare.remove(&(key, String::from(rel)));
+        }
         self.inodes.insert((key, meta.ino), meta);
         self.dentry.insert(
             (key, String::from(rel)),

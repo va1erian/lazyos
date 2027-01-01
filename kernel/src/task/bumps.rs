@@ -2,11 +2,11 @@
 //! its `mmap` cursor and what is left of its robust list budget.
 
 use alloc::vec::Vec;
-use spin::Mutex;
 
 use super::{current, TASKS};
 use crate::mem::AddressSpace;
 use crate::process::linux::robust::ROBUST_LIST_LIMIT;
+use crate::sync::lock::Lock;
 
 /// Linux `brk`/`mmap` bump state, keyed by PML4 so threads share it.
 #[derive(Clone, Copy)]
@@ -22,7 +22,7 @@ pub(super) struct Bump {
     pub(super) robust_left: usize,
 }
 
-static BUMPS: Mutex<Vec<Bump>> = Mutex::new(Vec::new());
+static BUMPS: Lock<Vec<Bump>> = Lock::new("process bumps", Vec::new());
 
 /// Register the shared bump state for a new address space whose break starts
 /// (and currently is) at `brk`. Updates an existing entry as well: freed PML4
@@ -47,7 +47,7 @@ pub(super) fn set_bumps(bump: Bump) {
 }
 
 /// Drop the bump state of a torn-down address space.
-pub(super) fn forget_bumps(aspace: AddressSpace) {
+pub fn forget_bumps(aspace: AddressSpace) {
     BUMPS.lock().retain(|bump| bump.aspace != aspace);
 }
 
@@ -69,7 +69,7 @@ pub(super) fn bump_for_aspace(aspace: AddressSpace) -> Option<Bump> {
 
 /// Entries of robust lists the kernel still looks at for dead threads of
 /// `aspace`.
-pub(super) fn robust_left(aspace: AddressSpace) -> usize {
+pub fn robust_left(aspace: AddressSpace) -> usize {
     bump_for_aspace(aspace).map_or(ROBUST_LIST_LIMIT, |bump| bump.robust_left)
 }
 

@@ -170,6 +170,44 @@ pub fn many_lists() -> Result<(), String> {
         let word = pair.get(32)?;
         check!(word == want, "{word:#x} after {ROBUST_LIST_LIMIT} entries");
     }
+    // A child is another process, with a budget of its own.
+    let parent = sleeper()?;
+    task::harness::lend_aspace(parent, pair.one.table);
+    task::harness::switch_current(parent);
+    let child = task::spawn_fork();
+    task::harness::switch_current(task::KERNEL_TASK);
+    let table = child.ok().and_then(task::aspace_of).ok_or("no child")?;
+    let left = [pair.one.table, table].map(task::robust_left);
+    check!(left == [0, ROBUST_LIST_LIMIT], "budgets {left:?}");
+    task::harness::lend_aspace(parent, home);
+    task::harness::reset();
+    for space in [pair.one.table, table] {
+        task::forget_bumps(space);
+    }
+    drop(pair.one.child(table));
+    pair.end()
+}
+
+/// A process that becomes a native program waits for it under its old pid. Its
+/// mutexes do not wait with it.
+pub fn native_exec() -> Result<(), String> {
+    use crate::process::linux::native::stand_in_for;
+    let pair = Pair::new()?;
+    let (caller, next, program) = (sleeper()?, sleeper()?, sleeper()?);
+    let home = task::aspace_of(caller).ok_or("no task")?;
+    pair.holding(caller, next)?;
+    pair.wait_at(next, 32);
+    enlist(caller, &pair.one);
+    // Over already, or this case would park.
+    task::harness::set_parent(program, caller);
+    task::harness::finish(program, 7);
+    task::harness::switch_current(caller);
+    pair.one.enter();
+    let status = stand_in_for(program);
+    task::harness::switch_current(task::KERNEL_TASK);
+    task::harness::lend_aspace(caller, home);
+    check!(status == 7, "the program's status is {status}");
+    pair.check_released(next, "native program")?;
     task::harness::reset();
     pair.end()
 }

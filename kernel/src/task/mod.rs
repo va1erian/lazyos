@@ -140,8 +140,10 @@ mod table;
 pub mod timerq;
 mod waiting;
 
-pub use bumps::register_bumps;
-use bumps::{bump_for_aspace, forget_bumps, set_bumps, with_bump, Bump};
+#[cfg(lazyos_tests)]
+pub use bumps::robust_left;
+use bumps::{bump_for_aspace, set_bumps, with_bump, Bump};
+pub use bumps::{forget_bumps, register_bumps};
 pub use console::*;
 pub use cwd::{cwd, set_cwd};
 pub use dethread::dethread;

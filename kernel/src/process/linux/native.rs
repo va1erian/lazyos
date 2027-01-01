@@ -288,6 +288,14 @@ pub(crate) fn spawn<A: AsRef<[u8]>, I: crate::process::image::Image + ?Sized>(
     Ok(slot)
 }
 
+/// Wait for the program in `slot` that takes the caller's place. The caller's
+/// own program is over from here on, so the mutexes it holds are given up now
+/// and not when the new one ends.
+pub(crate) fn stand_in_for(slot: usize) -> u64 {
+    super::robust::release_own();
+    wait_for(slot)
+}
+
 /// Park until the child in `slot` exits and return its status.
 ///
 /// Only that child is reaped, whatever else the caller has forked. An
@@ -349,9 +357,7 @@ pub(crate) fn try_exec(path: &str, argv: &[Vec<u8>]) -> Option<u64> {
         Ok(slot) => slot,
         Err(errno) => return Some(err(errno)),
     };
-    // The program this was is over, though its task waits for the new one.
-    super::robust::release_own();
-    let status = wait_for(slot);
+    let status = stand_in_for(slot);
     Some(sys_exit_group(status & 0xff))
 }
 

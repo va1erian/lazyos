@@ -40,7 +40,7 @@ impl Vfs {
             let mode = mode & !self.umask() & 0o7777;
             Ok(self.pin_in(&path, layout, true)?.map(|pin| (pin, mode)))
         })?;
-        let meta = self.call(&pin.fs, |fs| fs.mkdir(&pin.rel, mode, id))?;
+        let meta = self.call_naming(&pin, |fs| fs.mkdir(&pin.rel, mode, id))?;
         self.lock().settle_insert(&path, &pin, Some(meta), true);
         Ok(meta)
     }
@@ -108,7 +108,7 @@ impl Vfs {
         let Some((pin, to_rel)) = renamable else {
             return Ok(()); // POSIX: onto itself is a no-op
         };
-        self.call(&pin.fs, |fs| fs.rename(&pin.rel, &to_rel))?;
+        self.call_naming(&pin, |fs| fs.rename(&pin.rel, &to_rel))?;
         let mut table = self.lock();
         table.settle_drop(&from, &pin);
         table.settle_drop(&to, &pin);

@@ -427,7 +427,7 @@ impl Vfs {
             }
             self.pin_in(&path, layout, true)
         })?;
-        let meta = self.call(&pin.fs, |fs| fs.symlink(&pin.rel, target, id))?;
+        let meta = self.call_naming(&pin, |fs| fs.symlink(&pin.rel, target, id))?;
         self.lock().settle_insert(&path, &pin, Some(meta), true);
         Ok(meta)
     }

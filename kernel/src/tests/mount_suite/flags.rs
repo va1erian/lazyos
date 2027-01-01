@@ -7,7 +7,7 @@ use crate::fs::vfs::{
     AttrRequest, DirEntry, FileKind, Filesystem, FsError, Id, Meta, MountFlags, SetAttr, Vfs,
 };
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const RO: MountFlags = MountFlags {
     ro: true,
@@ -34,6 +34,8 @@ struct Counting {
     inner: RamFs,
     lookups: AtomicU32,
     mutations: AtomicU32,
+    /// Make the directory, then say the disk failed.
+    late_error: AtomicBool,
 }
 
 impl Counting {
@@ -42,6 +44,7 @@ impl Counting {
             inner: RamFs::new(),
             lookups: AtomicU32::new(0),
             mutations: AtomicU32::new(0),
+            late_error: AtomicBool::new(false),
         })
     }
 
@@ -83,7 +86,11 @@ impl Filesystem for Counting {
     }
     fn mkdir(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {
         self.bump();
-        self.inner.mkdir(path, mode, owner)
+        let made = self.inner.mkdir(path, mode, owner);
+        if self.late_error.load(Ordering::Relaxed) {
+            return Err(FsError::Io);
+        }
+        made
     }
     fn unlink(&self, path: &str) -> Result<(), FsError> {
         self.bump();
@@ -354,8 +361,22 @@ pub fn way_to_a_mount_is_remembered() -> Result<(), String> {
         table.rmdir(id, "/gone").map_err(fs_error)?;
         check!(table.stat(id, "/way/to/shm/o").is_ok(), "round {round}");
     }
+    // A directory made by a call that failed counts as well.
+    root.late_error.store(true, Ordering::Relaxed);
+    let made = table.mkdir(id, "/way", 0o700);
+    check!(made == Err(FsError::Io), "{made:?}");
+    let refused = table.stat(user, "/way/to/shm/o");
+    check!(refused == Err(FsError::Access), "late: {refused:?}");
+    table.rmdir(id, "/way").map_err(fs_error)?;
+    check!(table.stat(user, "/way/to/shm/o").is_ok(), "gone");
     table.unmount(point).map_err(fs_error)?;
     let after = table.stat(id, "/way/to/shm/o");
     check!(after == Err(FsError::NotFound), "unmounted: {after:?}");
+    // A table with nothing at `/` still reaches what is mounted below it.
+    let rootless = Vfs::new();
+    let scratch = Arc::new(RamFs::new());
+    rootless.mount("/tmp", scratch, flags).map_err(fs_error)?;
+    rootless.create(id, "/tmp/x", 0o644).map_err(fs_error)?;
+    check!(rootless.stat(id, "/tmp/x").is_ok(), "no root volume");
     Ok(())
 }

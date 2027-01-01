@@ -11,11 +11,12 @@
 //! filesystems with the table released.
 
 use alloc::string::String;
+use alloc::sync::Arc;
 #[cfg(lazyos_tests)]
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use super::table::Table;
-use super::{check_access, check_final, FsError, Id, Meta, Path, Vfs, EXECUTE};
+use super::table::{Pin, Table};
+use super::{check_access, check_final, Filesystem, FsError, Id, Meta, Path, Vfs, EXECUTE};
 
 /// Walks answered from the caches alone (the suite proves the path is taken).
 #[cfg(lazyos_tests)]
@@ -71,31 +72,43 @@ impl Vfs {
     /// has none is remembered, or every use of a file in memory would wait for
     /// the disk.
     pub(super) fn ancestor(&self, path: &Path) -> Result<Option<Meta>, FsError> {
-        let pin = {
+        let (leads, pin) = {
             let table = self.lock();
             if table.known_bare(&path.parts) {
                 return Ok(None);
             }
-            table.leads_to_mount(path).then(|| table.pin(path, false))
+            (table.leads_to_mount(path), table.pin(path, false).ok())
         };
-        let error = match (self.stat_path(path), pin) {
-            (Ok(meta), _) => return Ok(Some(meta)),
-            (Err(FsError::NotFound), Some(pin)) => {
-                let pin = pin?;
-                let mut table = self.lock();
-                if let Some((mount, rel)) = table.same(path, &pin) {
-                    // Where names go stale by themselves, ask each time.
-                    let lasting = table.mounts[mount].fs.cache_deadline().is_none();
-                    if lasting && table.fresh(mount, &pin, path) {
-                        let key = table.cache_key(mount);
-                        table.bare.insert((key, rel.into_owned()));
-                    }
+        match self.stat_path(path) {
+            Err(FsError::NotFound) if leads => {}
+            found => return found.map(Some),
+        }
+        // No pin: no volume is mounted there at all, so there is none to ask.
+        if let Some(pin) = pin {
+            self.lock().note_bare(path, &pin);
+        }
+        Ok(None)
+    }
+
+    /// [`Vfs::call`] for a change that gives something a name. A failure may come
+    /// after the name was made (an error on the disk), so what was known to be
+    /// missing is forgotten.
+    pub(super) fn call_naming<R>(
+        &self,
+        pin: &Pin,
+        f: impl FnOnce(&dyn Filesystem) -> Result<R, FsError>,
+    ) -> Result<R, FsError> {
+        let result = self.call(&pin.fs, f);
+        if result.is_err() {
+            let mut table = self.lock();
+            table.bare.clear();
+            for mount in 0..table.mounts.len() {
+                if Arc::ptr_eq(&table.mounts[mount].fs, &pin.fs) {
+                    table.bump(mount);
                 }
-                return Ok(None);
             }
-            (Err(error), _) => error,
-        };
-        Err(error)
+        }
+        result
     }
 }
 
@@ -137,6 +150,19 @@ impl Table {
         };
         let rel = parts[self.mounts[mount].point.len()..].join("/");
         self.bare.contains(&(self.cache_key(mount), rel))
+    }
+
+    /// Remember that `pin`'s volume has no `path`, which leads to a mount, if
+    /// that still holds. Where names go stale by themselves, ask each time.
+    fn note_bare(&mut self, path: &Path, pin: &Pin) {
+        let Some((mount, rel)) = self.same(path, pin) else {
+            return;
+        };
+        let lasting = self.mounts[mount].fs.cache_deadline().is_none();
+        if lasting && self.leads_to_mount(path) && self.fresh(mount, pin, path) {
+            let key = self.cache_key(mount);
+            self.bare.insert((key, rel.into_owned()));
+        }
     }
 
     /// Whether a filesystem is mounted somewhere below `path`.
