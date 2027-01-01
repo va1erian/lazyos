@@ -373,7 +373,6 @@ fn confined_device_ok(path: &str, flags: u64) -> bool {
 }
 
 pub(super) use super::exepath::{real_exe_path, self_exe};
-pub(super) use super::libpath::sys_openat;
 
 /// Open a path through the ABI VFS (the copy-up overlay root and the shared
 /// `/tmp` ramfs), plus the synthetic device nodes and BusyBox applet aliases,
