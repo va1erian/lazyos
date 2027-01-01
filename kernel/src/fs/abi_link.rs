@@ -6,7 +6,7 @@ use alloc::string::String;
 
 use super::coherence::{abi_changed, Change};
 use super::vfs::{FifoNode, Followed, FsError, Id, Last, Meta};
-use super::{abi_with, hidden, openfile};
+use super::{abi_with, hidden, openfile, watch};
 
 /// `link(existing, new)` as `id` ([`Vfs::link`](super::vfs::Vfs::link) has
 /// the rules). The reserved namespace stays the kernel's: no new name may be
@@ -28,7 +28,8 @@ pub fn abi_link(id: Id, existing: &str, new: &str) -> Result<(), FsError> {
     // The new name now names the file; the old one's inode changed (its link
     // count and change time), which the native table must not answer stale.
     abi_changed(new, Change::Name, &linked);
-    abi_changed(existing, Change::Content, &linked);
+    abi_changed(existing, Change::Attributes, &linked);
+    watch::made(new, false, &linked);
     linked
 }
 
@@ -36,16 +37,20 @@ pub fn abi_link(id: Id, existing: &str, new: &str) -> Result<(), FsError> {
 /// The reserved namespace stays the kernel's, as for `create`.
 pub fn abi_symlink(id: Id, target: &str, path: &str) -> Result<Meta, FsError> {
     hidden::refuse_reserved(path)?;
+    let _names = openfile::names_shared(path)?;
     let made = abi_with(|vfs| vfs.symlink(id, target, path)).unwrap_or(Err(FsError::NotFound));
     abi_changed(path, Change::Name, &made);
+    watch::made(path, false, &made);
     made
 }
 
 /// Make a FIFO at `path` (`mkfifo`).
 pub fn abi_mkfifo(id: Id, path: &str, mode: u16) -> Result<Meta, FsError> {
     hidden::refuse_reserved(path)?;
+    let _names = openfile::names_shared(path)?;
     let made = abi_with(|vfs| vfs.mkfifo(id, path, mode)).unwrap_or(Err(FsError::NotFound));
     abi_changed(path, Change::Name, &made);
+    watch::made(path, false, &made);
     made
 }
 
@@ -93,5 +98,6 @@ pub fn abi_unlink(id: Id, path: &str) -> Result<(), FsError> {
 pub(super) fn abi_unlink_raw(id: Id, path: &str) -> Result<(), FsError> {
     let unlinked = abi_with(|vfs| vfs.unlink(id, path)).unwrap_or(Err(FsError::NotFound));
     abi_changed(path, Change::Name, &unlinked);
+    watch::gone(path, false, &unlinked);
     unlinked
 }

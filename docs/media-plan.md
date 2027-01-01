@@ -117,7 +117,9 @@ Found while bringing it up:
   every write fails with `SQLITE_IOERR_SHMMAP`; emusic's store now probes WAL
   on a throwaway file beside the database and otherwise keeps the rollback
   journal.
-- No inotify (`ENOSYS`): emusic's library watcher is off; rescans still work.
+- There was no inotify (`ENOSYS`), so emusic's library watcher is off; rescans
+  work. The kernel has it now ([file watches](architecture/file-watches.md)), but
+  the watcher has not been tried on it.
 - BusyBox `mkdir -p ~/Music` fails at `/home` (permission denied where Linux
   says "exists").
 - QEMU's WAV recorder drops the time no stream plays, so a recording cannot

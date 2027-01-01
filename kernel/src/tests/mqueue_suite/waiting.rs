@@ -61,7 +61,7 @@ extern "C" fn sender() -> ! {
 }
 
 /// Let the other tasks run until `done`.
-pub(super) fn give_way_until(what: &str, done: impl Fn() -> bool) -> Result<(), String> {
+pub(in crate::tests) fn give_way_until(what: &str, done: impl Fn() -> bool) -> Result<(), String> {
     const LIMIT_NS: u64 = 10_000_000_000;
     let quiet = crate::tests::lines::Quiet::new(true);
     let start = monotonic_ns();

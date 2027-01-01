@@ -77,10 +77,10 @@ pub fn same_instance(
 }
 
 /// After a write through a node: `meta` is the current metadata of `path`
-/// in the Linux ABI table's caches.
+/// in the Linux ABI table's caches. The open file tells its watchers itself.
 pub fn abi_refresh(path: &str, meta: Meta) {
     super::abi_with(|vfs| vfs.refresh(path, meta));
-    super::coherence::abi_changed(
+    super::coherence::abi_changed_quietly(
         path,
         super::coherence::Change::Content,
         &Ok::<(), FsError>(()),

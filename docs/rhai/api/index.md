@@ -48,6 +48,7 @@ channel, buffer or ring cannot be called from a script and is listed as such.
 | [`sys::echo`](echo.md) | `os.lazy.echo.v1` | A tiny demo service: echo whatever you send (issue #90 sample IDL). | [wire](../../idl/os.lazy.echo.v1.md) |
 | [`sys::elevd`](elevd.md) | `os.lazy.elevd.v1` | The elevation service (docs/accounts-plan.md U2, issue #625). | [wire](../../idl/os.lazy.elevd.v1.md) |
 | [`sys::files`](files.md) | `os.lazy.files.v1` | Files, the desktop file explorer (`os.lazy.files`, issue #488). | [wire](../../idl/os.lazy.files.v1.md) |
+| [`sys::fswatch`](fswatch.md) | `os.lazy.fswatch.v1` | Being told of changes to files (`docs/architecture/file-watches.md`): what `inotify` does for Linux programs, and with the same descriptors. | [wire](../../idl/os.lazy.fswatch.v1.md) |
 | [`sys::gpu`](gpu.md) | `os.lazy.gpu.v1` | The Intel GPU service (`gpud`, docs/kabylake-gpu-plan.md, stage G1: "Adopt + observe"). | [wire](../../idl/os.lazy.gpu.v1.md) |
 | [`sys::healthd`](healthd.md) | `os.lazy.healthd.v1` | The service health aggregator (issue #93): retained health rows, a heartbeat channel and the aggregate snapshot. | [wire](../../idl/os.lazy.healthd.v1.md) |
 | [`sys::identity`](identity.md) | `os.lazy.identity.v1` | Who the calling task is, and how it lowers itself (`docs/architecture/identity.md`). | [wire](../../idl/os.lazy.identity.v1.md) |

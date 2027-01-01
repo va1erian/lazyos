@@ -88,7 +88,9 @@ impl OpenFile {
     /// then loads by copying.
     pub fn open_image(path: &str, node: Node, len: u64) -> Result<Arc<OpenFile>, FsError> {
         let shown = String::from(path);
-        let inode = share_inode(canonical(path), shown, Some(node), Role::Image)?;
+        let path = canonical(path);
+        let inode = share_inode(path.clone(), shown, Some(node), Role::Image)?;
+        let opened = inode.opened_by(path);
         let file = Arc::new(OpenFile {
             inode,
             offset: AtomicU64::new(0),
@@ -96,7 +98,9 @@ impl OpenFile {
             writable: false,
             append: false,
             role: Role::Image,
+            opened,
         });
+        file.tell(super::watch::OPEN);
         // Claimed first, so the size cannot change again behind this check.
         match file.stat() {
             Ok(meta) if meta.size == len => Ok(file),
@@ -194,19 +198,21 @@ fn refuse_named_text(path: &str) -> Result<(), FsError> {
     Ok(())
 }
 
-/// A native `rename` in progress: the running program it replaces, if any.
+/// A native `rename` in progress: the open file it replaces, if any.
 pub(in crate::fs) struct NativeRename(Option<Displaced>);
 
 /// Before a native `rename(from, to)` replaces `to`: if `to` is a running
-/// program, move it out of the way as [`super::displace`] does.
+/// program, move it out of the way as [`super::displace`] does. Any other open
+/// file only loses the name.
 pub(in crate::fs) fn displace_text(id: Id, from: &str, to: &str) -> Result<NativeRename, FsError> {
     if !native_tracked(to) {
         return refuse_named_text(to).map(|()| NativeRename(None));
     }
     match running(to)? {
-        Some(_) => super::displace(id, from, to).map(NativeRename),
-        None => Ok(NativeRename(None)),
+        Some(_) => super::displace(id, from, to),
+        None => super::replaced(from, to),
     }
+    .map(NativeRename)
 }
 
 impl NativeRename {

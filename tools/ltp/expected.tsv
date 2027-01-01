@@ -2157,20 +2157,20 @@ syscalls/getxattr04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr05	CONF	tst_test.c:1429: TCONF: <sys/xattr.h> or <sys/acl.h> does not exist.
 syscalls/init_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'init_module.ko'
 syscalls/init_module02	CONF	tst_module.c:72: TCONF: Failed to find module 'init_module.ko'
-syscalls/inotify01	CONF	inotify01.c:133: TCONF: syscall(253) __NR_inotify_init not supported on your arch
-syscalls/inotify02	CONF	inotify02.c:188: TCONF: syscall(253) __NR_inotify_init not supported on your arch
+syscalls/inotify01	PASS
+syscalls/inotify02	BROK	inotify02.c:95: TBROK: unlink(test_file2) failed: ENOENT (2)
 syscalls/inotify03	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/inotify04	CONF	inotify04.c:73: TCONF: syscall(253) __NR_inotify_init not supported on your arch
-syscalls/inotify05	CONF	inotify05.c:124: TCONF: syscall(294) __NR_inotify_init1 not supported on your arch
-syscalls/inotify06	BROK	inotify06.c:55: TBROK: Failed to open FILE '/proc/sys/fs/inotify/max_user_instances' for reading: ENOENT (2)
+syscalls/inotify04	PASS
+syscalls/inotify05	PASS
+syscalls/inotify06	BROK	inotify06.c:58: TBROK: Failed to open FILE '/proc/sys/fs/inotify/max_user_instances' for writing: EROFS (30)
 syscalls/inotify07	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/inotify08	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/inotify09	CONF	inotify09.c:76: TCONF: syscall(294) __NR_inotify_init1 not supported on your arch
-syscalls/inotify10	CONF	inotify10.c:93: TCONF: syscall(253) __NR_inotify_init not supported on your arch
-syscalls/inotify11	CONF	inotify11.c:63: TCONF: syscall(253) __NR_inotify_init not supported on your arch
-syscalls/inotify12	CONF	inotify12.c:73: TCONF: syscall(294) __NR_inotify_init1 not supported on your arch
-syscalls/inotify_init1_01	CONF	inotify_init1_01.c:24: TCONF: syscall(294) __NR_inotify_init1 not supported on your arch
-syscalls/inotify_init1_02	CONF	inotify_init1_02.c:24: TCONF: syscall(294) __NR_inotify_init1 not supported on your arch
+syscalls/inotify09	TIMEOUT
+syscalls/inotify10	PASS
+syscalls/inotify11	PASS
+syscalls/inotify12	FAIL	inotify12.c:82: TFAIL: Could not parse inotify fdinfo
+syscalls/inotify_init1_01	PASS
+syscalls/inotify_init1_02	PASS
 syscalls/io_cancel01	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/io_cancel02	CONF	tst_test.c:1429: TCONF: test requires libaio and it's development packages
 syscalls/io_destroy01	CONF	tst_test.c:1429: TCONF: test requires libaio and it's development packages

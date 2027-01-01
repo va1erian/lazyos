@@ -538,7 +538,7 @@ epoll/eventfd, `UnixStream`/seqpacket; matrix published by CI), native
 supervision loop (`init`, app `Launch`), and real programs built from pinned
 sources (`tools/linuxapps/build.py`, `LAZYOS_LINUXAPPS=1`): dash, sqlite3,
 jq and ripgrep, each a bench row, plus the `compat` fixture. Gaps:
-`rt_sigtimedwait`; `timerfd`/`signalfd`/`inotify`; `SIGTTIN`/`SIGTTOU`; memfd
+`rt_sigtimedwait`; `timerfd`/`signalfd`; `SIGTTIN`/`SIGTTOU`; memfd
 seals; the umask is global, not per process. `alarm`, `setitimer`/`getitimer` and POSIX timers
 (`timer_create` with `SIGEV_SIGNAL`/`SIGEV_THREAD_ID`/`SIGEV_NONE`) exist
 (issue #535: `task/itimer.rs`, `process/linux/timers.rs`; wall-clock timers

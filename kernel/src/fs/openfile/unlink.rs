@@ -61,6 +61,17 @@ pub(in crate::fs) fn names_shared(path: &str) -> Result<Option<NamesGuard>, FsEr
     crate::fs::nodes::abi_fs_arc(path).map_or(Ok(None), NamesGuard::shared)
 }
 
+/// [`names_shared`] for a native change, until the watchers are told of it.
+/// `None` also where the two tables have different instances at `path`: the
+/// change looks at the Linux ABI table too, which could not wait for the names
+/// there while it holds others.
+pub(in crate::fs) fn native_names_shared(path: &str) -> Result<Option<NamesGuard>, FsError> {
+    if !crate::fs::nodes::tables_agree(path) {
+        return Ok(None);
+    }
+    names_shared(path)
+}
+
 /// `dir/.unlinked-<n>` beside `path`, so the caller's rights to unlink `path`
 /// are exactly the rights the hidden rename needs.
 pub(super) fn hidden_name(path: &str) -> String {
@@ -87,7 +98,7 @@ pub(super) fn orphan(id: Id, inode: &Inode, path: &str) -> Result<Parked, FsErro
     #[cfg(lazyos_tests)]
     before_orphan();
     crate::fs::abi_rename_raw(id, &from, &hidden)?;
-    inode.set_key(hidden.clone());
+    inode.moved(&from, hidden.clone());
     // A last close decrements, then looks at the flag (`OpenFile::drop`);
     // this sets the flag, then looks at the count. One of the two sees the
     // other (both sequentially consistent), so the name is never forgotten;
@@ -101,8 +112,11 @@ pub(super) fn orphan(id: Id, inode: &Inode, path: &str) -> Result<Parked, FsErro
 
 /// [`orphan`] for an unlink: a file that closed meanwhile is removed now.
 pub(super) fn orphan_or_remove(id: Id, inode: &Arc<Inode>, path: &str) -> Result<(), FsError> {
-    if let Parked::Closed(hidden) = orphan(id, inode, path)? {
-        if !removed(crate::fs::abi_unlink_raw(Id::ROOT, &hidden)) {
+    let parked = orphan(id, inode, path)?;
+    let (Parked::Open(hidden) | Parked::Closed(hidden)) = &parked;
+    crate::fs::watch::parked(path, hidden);
+    if let Parked::Closed(hidden) = &parked {
+        if !removed(crate::fs::abi_unlink_raw(Id::ROOT, hidden)) {
             queue(Arc::clone(inode));
         }
     }
@@ -268,18 +282,33 @@ impl Displaced {
         match (self.parked, renamed) {
             (Some(hidden), false) => {
                 if crate::fs::abi_rename_raw(Id::ROOT, &hidden, &self.original).is_ok() {
-                    self.inode.set_key(self.original);
+                    self.inode.moved(&hidden, self.original);
                     // Under the names lock a removal waits for, which reads
                     // the flag again once it holds it (`remove_hidden`).
                     self.inode.orphan.store(false, Ordering::SeqCst);
                 }
             }
-            (None, true) if self.inode.is_named(&self.original) => {
-                self.inode.forget_key();
-            }
-            _ => {}
+            // Its last name is gone.
+            (Some(hidden), true) => crate::fs::watch::attributes(&hidden),
+            (None, true) => self.inode.forget(&self.original),
+            (None, false) => {}
         }
     }
+}
+
+/// The open file that `rename(from, to)` takes the name `to` from, left where
+/// it is.
+pub(super) fn replaced(from: &str, to: &str) -> Result<Option<Displaced>, FsError> {
+    let Some(inode) = try_find(to)? else {
+        return Ok(None);
+    };
+    let same_file = try_find(from)?.is_some_and(|source| Arc::ptr_eq(&source, &inode));
+    Ok(Some(Displaced {
+        inode,
+        parked: None,
+        original: canonical(to),
+        same_file,
+    }))
 }
 
 /// Before `rename(from, to)` replaces `to` (the caller holds [`names_lock`]):
@@ -288,26 +317,15 @@ impl Displaced {
 /// replacement at all (the rename is a no-op, [`Displaced::same_file`]), and a
 /// file with another name left only loses this one.
 pub(in crate::fs) fn displace(id: Id, from: &str, to: &str) -> Result<Option<Displaced>, FsError> {
-    let Some(inode) = try_find(to)? else {
+    let Some(replaced) = replaced(from, to)? else {
         return Ok(None);
     };
-    let original = canonical(to);
-    if try_find(from)?.is_some_and(|source| Arc::ptr_eq(&source, &inode)) {
-        return Ok(Some(Displaced {
-            inode,
-            parked: None,
-            original,
-            same_file: true,
-        }));
+    if replaced.same_file || replaced.inode.links() > 1 {
+        return Ok(Some(replaced));
     }
-    if inode.links() > 1 {
-        return Ok(Some(Displaced {
-            inode,
-            parked: None,
-            original,
-            same_file: false,
-        }));
-    }
+    let Displaced {
+        inode, original, ..
+    } = replaced;
     let hidden = match orphan(id, &inode, to)? {
         Parked::Open(hidden) => {
             #[cfg(lazyos_tests)]

@@ -79,6 +79,12 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[ApiTopic { helper: "session_selection", pattern: "session/+/selection" }],
     },
     ApiModule {
+        alias: "fswatch",
+        interface: "os.lazy.fswatch.v1",
+        source: include_str!("fswatch.rhai"),
+        topics: &[],
+    },
+    ApiModule {
         alias: "gpu",
         interface: "os.lazy.gpu.v1",
         source: include_str!("gpu.rhai"),

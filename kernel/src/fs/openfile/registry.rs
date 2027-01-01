@@ -63,8 +63,8 @@ pub(super) fn share_inode(
         let this = found
             .as_ref()
             .is_some_and(|found| Arc::ptr_eq(found, other));
-        if !this && other.is_named(&path) {
-            other.forget_key();
+        if !this {
+            other.forget(&path);
         }
     }
     if let Some(found) = found {

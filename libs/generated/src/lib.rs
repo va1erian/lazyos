@@ -92,6 +92,11 @@ pub mod os_lazy_display_prompt_v1;
 #[rustfmt::skip]
 pub mod os_lazy_files_v1;
 
+#[cfg(feature = "fswatch_v1")]
+/// `os.lazy.fswatch.v1` (interface id `0xb2dbafc5fc55b9c`).
+#[rustfmt::skip]
+pub mod os_lazy_fswatch_v1;
+
 #[cfg(feature = "gpu_v1")]
 /// `os.lazy.gpu.v1` (interface id `0x53ecd075e99e0064`).
 #[rustfmt::skip]

@@ -56,8 +56,10 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
-use super::vfs::{Created, FsError, Id, Meta, Node, StatFs};
+use super::vfs::{Created, FsError, Id, Meta, Node};
+use super::watch;
 
+mod flush;
 mod image;
 mod mapping;
 mod names;
@@ -68,7 +70,7 @@ pub use names::hold_for_test;
 #[cfg(lazyos_tests)]
 pub use names::open_files;
 pub use names::paths_under;
-pub(in crate::fs) use names::{forget_name, retarget};
+pub(in crate::fs) use names::{covered, forget_name, retarget};
 pub(crate) use registry::content_changed;
 #[cfg(lazyos_tests)]
 use registry::find;
@@ -79,9 +81,10 @@ use registry::{release, share_inode, try_find};
 pub use rmdir::{MOVED, MOVING, RMDIR_STEP};
 pub use unlink::reap_pending;
 pub(super) use unlink::{
-    displace, names_lock, names_shared, native_names_lock, unlink_open, Displaced,
+    displace, names_lock, names_shared, native_names_lock, native_names_shared, unlink_open,
+    Displaced,
 };
-use unlink::{hidden_name, orphan_or_remove, reap};
+use unlink::{hidden_name, orphan_or_remove, reap, replaced};
 #[cfg(lazyos_tests)]
 pub use unlink::{pending_reaps, AFTER_DISPLACE, BEFORE_ORPHAN};
 mod rmdir;
@@ -89,7 +92,6 @@ use image::Role;
 pub(in crate::fs) use image::{displace_text, refuse_text_write, rmdir_parked, unlink_text};
 pub(super) use rmdir::rmdir;
 pub mod pagecache;
-use crate::mem::PAGE_SIZE;
 #[cfg(lazyos_tests)]
 pub use mapping::{deferred_pages, BEFORE_FLUSH};
 pub use mapping::{writeback_all, MapError};
@@ -117,6 +119,11 @@ struct Names {
     /// says `/transient/x`. Kept current across renames; an unlinked file is
     /// shown under its hidden name.
     shown: String,
+    /// The names descriptions were opened by, for the file's watchers.
+    opened: Vec<names::Opened>,
+    /// Another filesystem has its place, or none: none of its names is told
+    /// ([`names::covered`]).
+    covered: bool,
 }
 
 /// A file's [`Names`] behind their lock.
@@ -130,6 +137,8 @@ impl Names {
             key,
             current: true,
             shown,
+            opened: Vec::new(),
+            covered: false,
         })
     }
 }
@@ -193,24 +202,6 @@ impl Inode {
         op(&self.name()?)
     }
 
-    /// Whether `path` is the file's current name.
-    fn is_named(&self, path: &str) -> bool {
-        let names = self.names.lock();
-        names.current && names.key == path
-    }
-
-    /// Give the file a new current name.
-    fn set_key(&self, key: String) {
-        let mut names = self.names.lock();
-        names.key = key;
-        names.current = true;
-    }
-
-    /// The name no longer names this file (keep it as the last one known).
-    fn forget_key(&self) {
-        self.names.lock().current = false;
-    }
-
     /// The file's link count, from its node where it has one; `1` when it
     /// cannot be read (the file is then treated as having no other name).
     fn links(&self) -> u32 {
@@ -250,6 +241,8 @@ pub struct OpenFile {
     append: bool,
     /// What this description does to the file's `text`/`writers` counts.
     role: Role,
+    /// What it finds the name it was opened by under ([`Inode::opened_by`]).
+    opened: u64,
 }
 
 impl OpenFile {
@@ -285,15 +278,19 @@ impl OpenFile {
         // operations by name are made as root.
         let (node, _names) = super::nodes::abi_open_node_as(id, &path, mask, created)?;
         let role = if writable { Role::Writer } else { Role::Reader };
-        let inode = share_inode(path, shown, node, role)?;
-        Ok(Arc::new(OpenFile {
+        let inode = share_inode(path.clone(), shown, node, role)?;
+        let opened = inode.opened_by(path);
+        let file = Arc::new(OpenFile {
             inode,
             offset: AtomicU64::new(0),
             readable,
             writable,
             append,
             role,
-        }))
+            opened,
+        });
+        file.tell(watch::OPEN);
+        Ok(file)
     }
 
     pub fn readable(&self) -> bool {
@@ -393,6 +390,9 @@ impl OpenFile {
     pub fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize, FsError> {
         let count = self.read_raw(offset, buf)?;
         self.inode.cache.overlay(offset, &mut buf[..count]);
+        if count > 0 {
+            self.tell(watch::ACCESS);
+        }
         Ok(count)
     }
 
@@ -418,11 +418,9 @@ impl OpenFile {
         };
         let written = node.write(offset, data)?;
         self.inode.cache.update(offset, &data[..written]);
-        let path = self.path();
-        if !path.is_empty() {
-            if let Ok(meta) = node.stat() {
-                super::nodes::abi_refresh(&path, meta);
-            }
+        self.refresh(node);
+        if written > 0 {
+            self.tell(watch::MODIFY);
         }
         Ok(written)
     }
@@ -440,41 +438,19 @@ impl OpenFile {
         };
         node.truncate(size)?;
         self.inode.truncated(size);
+        self.refresh(node);
+        self.tell(watch::MODIFY);
+        Ok(())
+    }
+
+    /// The file was changed through `node`: the mount table's cached metadata
+    /// of its path follows, before anybody is told and looks.
+    fn refresh(&self, node: &Node) {
         let path = self.path();
         if !path.is_empty() {
             if let Ok(meta) = node.stat() {
                 super::nodes::abi_refresh(&path, meta);
             }
-        }
-        Ok(())
-    }
-
-    /// Flush the filesystem this file lives on (`fsync`). Through a node, this
-    /// does not depend on the path still naming the file.
-    pub fn flush(&self) -> Result<(), FsError> {
-        // Stores through a shared mapping are the file's data too.
-        self.writeback(0, u64::MAX / PAGE_SIZE)?;
-        match &self.inode.node {
-            Some(node) => node.flush(),
-            None => self
-                .inode
-                .named(|path| super::abi_flush(Id::ROOT, path, false)),
-        }
-    }
-
-    /// Flush the whole filesystem this file lives on (`syncfs`).
-    pub fn flush_fs(&self) -> Result<(), FsError> {
-        self.writeback(0, u64::MAX / PAGE_SIZE)?;
-        match &self.inode.node {
-            Some(node) => node.flush_fs(),
-            None => super::abi_flush(Id::ROOT, &self.inode.name()?, true),
-        }
-    }
-
-    pub fn statfs(&self) -> Result<StatFs, FsError> {
-        match &self.inode.node {
-            Some(node) => node.statfs(),
-            None => super::abi_statfs(Id::ROOT, &self.inode.name()?),
         }
     }
 }
@@ -482,6 +458,12 @@ impl OpenFile {
 impl Drop for OpenFile {
     /// The last description of an unlinked file frees it.
     fn drop(&mut self) {
+        self.tell(if self.writable {
+            watch::CLOSE_WRITE
+        } else {
+            watch::CLOSE_NOWRITE
+        });
+        self.inode.closed_by(self.opened);
         // `release` decrements before the flag is read: see `unlink::orphan`.
         // Its name is read under the names lock (`unlink::reap`): an `rmdir`
         // may move it meanwhile.

@@ -235,7 +235,9 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
             names.extend(super::procpid::children(dir)?);
             files("/proc/self/", &mut names);
         }
-        "/proc/sys" => names.push((String::from("kernel"), true)),
+        "/proc/sys" => names.extend(["fs", "kernel"].map(|name| (String::from(name), true))),
+        "/proc/sys/fs" => names.push((String::from("inotify"), true)),
+        "/proc/sys/fs/inotify" => files("/proc/sys/fs/inotify/", &mut names),
         "/proc/sys/kernel" => files("/proc/sys/kernel/", &mut names),
         _ => return super::procpid::children(dir).or_else(|| super::etcmap::children(dir)),
     }

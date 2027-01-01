@@ -112,3 +112,14 @@ pub enum AttrRequest {
         mtime: Option<Stamp>,
     },
 }
+
+impl AttrRequest {
+    /// Whether it leaves everything as it is.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            AttrRequest::Mode(_) => false,
+            AttrRequest::Owner { uid, gid } => uid.is_none() && gid.is_none(),
+            AttrRequest::Times { atime, mtime } => atime.is_none() && mtime.is_none(),
+        }
+    }
+}

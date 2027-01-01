@@ -183,9 +183,22 @@ fn on_fd(id: Id, fd: u64, request: AttrRequest) -> u64 {
         }
     };
     match task::fd_kind(fd as usize) {
-        FdKind::Vfs => vfsfd::with_file(fd, |file| status(&file.path())),
+        FdKind::Vfs => vfsfd::with_file(fd, |file| {
+            let status = status(&file.path());
+            if status == 0 && !request.is_empty() {
+                file.tell(crate::fs::watch::ATTRIB);
+            }
+            status
+        }),
         FdKind::File => match fd_meta_get(fd as usize).and_then(|meta| meta.path) {
-            Some(path) => status(&path),
+            // A directory: nothing that is open tells for it.
+            Some(path) => {
+                let status = status(&path);
+                if status == 0 && !request.is_empty() {
+                    crate::fs::watch::attributes(&path);
+                }
+                status
+            }
             None => err(EINVAL),
         },
         FdKind::Closed => err(EBADF),

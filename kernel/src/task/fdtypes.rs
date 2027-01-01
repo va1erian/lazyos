@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::fs::openfile::OpenFile;
+use crate::fs::watch::Watcher;
 use crate::ipc::endpointfd::EndpointWatch;
 use crate::ipc::fifo::OpenFifo;
 use crate::ipc::mqueue;
@@ -63,6 +64,8 @@ pub enum Fd {
     Memfd { mem: Arc<Memfd> },
     /// A POSIX message queue (`mq_open`).
     Queue { file: Arc<mqueue::File> },
+    /// An `inotify` instance (docs/architecture/file-watches.md).
+    Watch { watcher: Arc<Watcher> },
 }
 
 impl Fd {
@@ -95,7 +98,7 @@ impl Fd {
     /// The objects whose events can change this descriptor's readiness, as
     /// keyed-wakeup keys (`pollwait`, P6.5): a pipe end or FIFO its pipe, a
     /// socket both of its direction pipes, a pseudo-terminal side its terminal,
-    /// an eventfd, unix listener or message queue itself, an inet socket itself
+    /// an eventfd, unix listener, message queue or watcher itself, an inet socket itself
     /// and its pair's pipes. `None` for every other kind (the terminal, files,
     /// an epoll instance, whose readiness follows its interests): their waiters
     /// wake on every event.
@@ -113,6 +116,7 @@ impl Fd {
             Fd::UnixListener { listener } => Some([Arc::as_ptr(listener) as u64, 0, 0]),
             Fd::Inet { sock } => Some(sock.poll_keys()),
             Fd::Queue { file } => Some([file.poll_key(), 0, 0]),
+            Fd::Watch { watcher } => Some([watcher.poll_key(), 0, 0]),
             _ => None,
         }
     }
@@ -174,6 +178,7 @@ impl Fd {
             Fd::Unbound { .. } => (0, 0),
             Fd::Inet { sock } => sock.poll_gen(events),
             Fd::Queue { file } => file.poll_gen(events),
+            Fd::Watch { watcher } => watcher.poll_gen(events),
             Fd::Pty { pty, master } => pty.poll_gen(*master, events),
             Fd::Endpoint { watch } => watch.poll_gen(events),
             // A memory file never blocks: ready both ways, as a regular file.
@@ -226,6 +231,9 @@ impl Clone for Fd {
             Fd::Queue { file } => Fd::Queue {
                 file: Arc::clone(file),
             },
+            Fd::Watch { watcher } => Fd::Watch {
+                watcher: Arc::clone(watcher),
+            },
         }
     }
 }
@@ -267,6 +275,7 @@ impl Fd {
             (Fd::Endpoint { watch: a }, Fd::Endpoint { watch: b }) => Arc::ptr_eq(a, b),
             (Fd::Memfd { mem: a }, Fd::Memfd { mem: b }) => Arc::ptr_eq(a, b),
             (Fd::Queue { file: a }, Fd::Queue { file: b }) => Arc::ptr_eq(a, b),
+            (Fd::Watch { watcher: a }, Fd::Watch { watcher: b }) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -324,4 +333,5 @@ pub enum FdKind {
     Memfd,
     /// A POSIX message queue.
     Queue,
+    Watch,
 }

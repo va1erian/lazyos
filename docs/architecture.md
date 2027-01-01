@@ -44,6 +44,7 @@ used only where the line is a stable anchor.
 | Real, effective and saved ids (a program that lowers itself) | [identity.md](architecture/identity.md) | `kernel/src/ipc/credentials/ids.rs`, `kernel/src/process/linux/creds.rs` | [Linux ABI plan](linux-abi-plan.md) |
 | Interfaces the kernel serves itself (`os.lazy.vfs.v1`) | [kernel-services.md](architecture/kernel-services.md) | `kernel/src/ipc/{kernel_services,channels/served}*`, `idl/vfs.midl` | |
 | POSIX shared memory (`/dev/shm`, `os.lazy.shm.v1`) | [shared-memory.md](architecture/shared-memory.md) | `kernel/src/fs/mounts.rs`, `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | [Linux ABI plan](linux-abi-plan.md) |
+| Being told of file changes (`inotify`, `os.lazy.fswatch.v1`) | [file-watches.md](architecture/file-watches.md) | `kernel/src/fs/watch*`, `kernel/src/process/linux/inotify.rs`, `idl/fswatch.midl` | [Linux ABI plan](linux-abi-plan.md) |
 | POSIX message queues (`mq_open`, `os.lazy.mqueue.v1`) | [message-queues.md](architecture/message-queues.md) | `kernel/src/ipc/mqueue*`, `kernel/src/process/linux/mqueue.rs`, `idl/mqueue.midl` | [Linux ABI plan](linux-abi-plan.md) |
 | Interfaces the kernel serves itself (`os.lazy.vfs.v1`, `os.lazy.shm.v1`, `os.lazy.mqueue.v1`) | [kernel-services.md](architecture/kernel-services.md) | `kernel/src/ipc/{kernel_services,channels/served}*`, `idl/vfs.midl` | |
 | Block devices (ATA/virtio) | [block-devices.md](architecture/block-devices.md) | `kernel/src/block/{mod,ata,virtio,stats}.rs` | #100, S3 |

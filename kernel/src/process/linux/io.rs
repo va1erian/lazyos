@@ -124,7 +124,8 @@ pub(super) fn sys_write(fd: u64, ptr: u64, len: u64) -> u64 {
         FdKind::EventFd => write_eventfd(fd, ptr, len),
         FdKind::Memfd => super::memfd::with_memfd(fd, |mem| super::memfd::write(mem, ptr, len)),
         FdKind::Unbound => err(ENOTCONN),
-        FdKind::Closed | FdKind::Epoll | FdKind::Listener => err(EBADF),
+        // Watchers are for reading.
+        FdKind::Closed | FdKind::Epoll | FdKind::Listener | FdKind::Watch => err(EBADF),
         // Readiness only: messages are taken with the Messenger `recv`.
         FdKind::Endpoint => err(EINVAL),
         // Messages go through `mq_timedsend` and `mq_timedreceive`.
@@ -324,6 +325,7 @@ pub(super) fn sys_read(fd: u64, ptr: u64, len: u64) -> u64 {
         FdKind::Pipe | FdKind::Socket => read_stream(fd, ptr, len),
         FdKind::Inet => super::inet::sys_read(fd, ptr, len),
         FdKind::EventFd => read_eventfd(fd, ptr, len),
+        FdKind::Watch => super::inotify::read(fd, ptr, len),
         FdKind::Memfd => super::memfd::with_memfd(fd, |mem| super::memfd::read(mem, ptr, len)),
         FdKind::Unbound => err(ENOTCONN),
         FdKind::Closed | FdKind::Epoll | FdKind::Listener => err(EBADF),

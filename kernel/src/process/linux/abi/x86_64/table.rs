@@ -9,10 +9,10 @@ use crate::ipc::credentials::Whose;
 use crate::process::linux::cwd::{self, AT_FDCWD};
 use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
-    attr, creds, dents, enosys, epoll, extra, fd, fifos, filerw, filesys, futex, io, iov, libpath,
-    links, locks, mem, memfd, misc, mmapvfs, mqueue, mremap, msgio, pathops, pipes, procattr,
-    procctl, resources, robust, schedattr, select, sendfile, sig, socket, stat, statx, time,
-    timers, wait,
+    attr, creds, dents, enosys, epoll, extra, fd, fifos, filerw, filesys, futex, inotify, io, iov,
+    libpath, links, locks, mem, memfd, misc, mmapvfs, mqueue, mremap, msgio, pathops, pipes,
+    procattr, procctl, resources, robust, schedattr, select, sendfile, sig, socket, stat, statx,
+    time, timers, wait,
 };
 use crate::task;
 
@@ -224,6 +224,10 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
         169 => err(EPERM),
         213 => epoll::sys_epoll_create(a1),
         240 => mqueue::sys_mq_open(a1, a2, a3, a4), // mq_open(name, oflag, mode, attr)
+        253 => inotify::sys_inotify_init(),
+        254 => inotify::sys_inotify_add_watch(a1, a2, a3), // inotify_add_watch(fd, path, mask)
+        255 => inotify::sys_inotify_rm_watch(a1, a2),      // inotify_rm_watch(fd, wd)
+        294 => inotify::sys_inotify_init1(a1),             // inotify_init1(flags)
         241 => mqueue::sys_mq_unlink(a1),
         242 => mqueue::sys_mq_timedsend(a1, a2, a3, a4, a5), // (fd, data, len, priority, until)
         243 => mqueue::sys_mq_timedreceive(a1, a2, a3, a4, a5), // (fd, data, len, priority, until)

@@ -133,7 +133,7 @@ pub(super) fn caller() -> Result<Id, Fault> {
 }
 
 /// The link-free path that absolute `path` names, as `id` may look it up.
-fn follow(id: Id, path: &str, last: Last) -> Result<String, Fault> {
+pub(super) fn follow(id: Id, path: &str, last: Last) -> Result<String, Fault> {
     if !path.starts_with('/') {
         return Err(Fault::refuse(Errno::INVAL, "the path must be absolute"));
     }

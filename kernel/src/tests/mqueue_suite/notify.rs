@@ -9,7 +9,7 @@ const SIGEV_NONE: u64 = 1;
 const SIGEV_THREAD: u64 = 2;
 
 /// A process of its own, and the current task.
-pub(super) fn process() -> Result<usize, String> {
+pub(in crate::tests) fn process() -> Result<usize, String> {
     task::harness::switch_current(task::KERNEL_TASK);
     let slot = task::spawn_fork().map_err(|error| format!("spawn: {error}"))?;
     task::harness::set_kind(slot, task::Kind::Linux);
