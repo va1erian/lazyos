@@ -105,6 +105,10 @@ fn may_link(id: Id, file: &Meta) -> Result<(), FsError> {
     if id.is_root() || id.uid == file.uid {
         return Ok(());
     }
+    // Linux links no special file of somebody else's.
+    if file.kind == FileKind::Fifo {
+        return Err(FsError::NotPermitted);
+    }
     let setgid_exec = file.mode & S_ISGID != 0 && file.mode & 0o010 != 0;
     if file.mode & S_ISUID != 0 || setgid_exec {
         return Err(FsError::NotPermitted);

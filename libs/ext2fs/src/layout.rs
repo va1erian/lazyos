@@ -39,6 +39,7 @@ pub(super) const DE_FILE_TYPE: usize = 7;
 /// File-type byte values in a directory entry.
 pub(super) const FT_REGULAR: u8 = 1;
 pub(super) const FT_DIRECTORY: u8 = 2;
+pub(super) const FT_FIFO: u8 = 5;
 pub(super) const FT_SYMLINK: u8 = 7;
 /// The longest ext2 name (and the VFS's own limit).
 pub(super) const MAX_NAME: usize = 255;
@@ -150,12 +151,13 @@ pub(super) fn io_error(error: IoError) -> Ext2Error {
 }
 
 /// The node kind an ext2 `i_mode` denotes, or `None` for node types the VFS
-/// cannot represent (device nodes, sockets, FIFOs).
+/// cannot represent (device nodes, sockets).
 pub(super) fn kind_from_mode(mode: u16) -> Option<FileKind> {
     match mode & S_IFMT {
         S_IFREG => Some(FileKind::File),
         S_IFDIR => Some(FileKind::Dir),
         S_IFLNK => Some(FileKind::Symlink),
+        S_IFIFO => Some(FileKind::Fifo),
         _ => None,
     }
 }
@@ -167,6 +169,7 @@ pub(super) fn kind_from_entry(file_type: u8) -> Option<FileKind> {
         FT_REGULAR => Some(FileKind::File),
         FT_DIRECTORY => Some(FileKind::Dir),
         FT_SYMLINK => Some(FileKind::Symlink),
+        FT_FIFO => Some(FileKind::Fifo),
         _ => None,
     }
 }
@@ -177,6 +180,7 @@ pub(super) fn entry_type(kind: FileKind) -> u8 {
         FileKind::File => FT_REGULAR,
         FileKind::Dir => FT_DIRECTORY,
         FileKind::Symlink => FT_SYMLINK,
+        FileKind::Fifo => FT_FIFO,
     }
 }
 

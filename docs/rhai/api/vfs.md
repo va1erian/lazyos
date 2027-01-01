@@ -128,6 +128,111 @@ Returns `()`.
 let result = sys::vfs::set_owner(path, uid, gid);
 ```
 
+### `make_fifo(path, mode)`
+
+`MakeFifo(path: String, mode: U32) -> ()`
+
+Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with
+permission bits `mode` less the system's umask. `EEXIST` for a name in
+use; `EPERM` on a filesystem that holds none.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `path` | `String` | string |
+| `mode` | `U32` | int |
+
+Returns `()`.
+
+```rhai
+let result = sys::vfs::make_fifo(path, mode);
+```
+
+### `open_fifo(path, access)`
+
+`OpenFifo(path: String, access: U32) -> (fd: U32)`
+
+Open the FIFO at `path`, following a link, for a `FifoAccess`. The
+answer is a descriptor in the caller's own table, which a wait set
+watches (`READABLE`, `WRITABLE`); it is not inherited by a program the
+caller starts. Nothing here ever waits: opening for `Write` while
+nobody has the FIFO open for reading is `ENXIO` (open for `Both` to be
+there first), and `EINVAL` says `path` is no FIFO.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `path` | `String` | string |
+| `access` | `U32` | int |
+
+Returns `fd`: `U32` (int).
+
+```rhai
+let result = sys::vfs::open_fifo(path, access);
+```
+
+### `read_fifo(fd, max)`
+
+`ReadFifo(fd: U32, max: U32) -> (data: Bytes)`
+
+Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+Empty data means that nobody has it open for writing; `EAGAIN` that
+nothing is there yet.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `fd` | `U32` | int |
+| `max` | `U32` | int |
+
+Returns `data`: `Bytes` (blob).
+
+```rhai
+let result = sys::vfs::read_fifo(fd, max);
+```
+
+### `write_fifo(fd, data)`
+
+`WriteFifo(fd: U32, data: Bytes) -> ()`
+
+Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
+task opened: all of it, never mixed with another writer's, or nothing.
+`EAGAIN` while there is no room, `EPIPE` when nobody can read it.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `fd` | `U32` | int |
+| `data` | `Bytes` | blob |
+
+Returns `()`.
+
+```rhai
+let result = sys::vfs::write_fifo(fd, data);
+```
+
+### `close_fifo(fd)`
+
+`CloseFifo(fd: U32) -> ()`
+
+Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `fd` | `U32` | int |
+
+Returns `()`.
+
+```rhai
+let result = sys::vfs::close_fifo(fd);
+```
+
 ## Types
 
 ### `NodeInfo`
@@ -156,8 +261,19 @@ A string; the constants of this module are:
 - `NODE_KIND_FILE` = `"File"`
 - `NODE_KIND_DIRECTORY` = `"Directory"`
 - `NODE_KIND_SYMLINK` = `"Symlink"`
+- `NODE_KIND_FIFO` = `"Fifo"`
 
 `NODE_KIND` is the array of all of them.
+
+### `FifoAccess`
+
+A string; the constants of this module are:
+
+- `FIFO_ACCESS_READ` = `"Read"`
+- `FIFO_ACCESS_WRITE` = `"Write"`
+- `FIFO_ACCESS_BOTH` = `"Both"`
+
+`FIFO_ACCESS` is the array of all of them.
 
 ## See also
 

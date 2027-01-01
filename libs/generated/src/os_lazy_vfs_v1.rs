@@ -33,6 +33,15 @@ pub const NODE_KIND_FILE: u32 = 0;
 pub const NODE_KIND_DIRECTORY: u32 = 1;
 /// `NodeKind::Symlink` wire value.
 pub const NODE_KIND_SYMLINK: u32 = 2;
+/// `NodeKind::Fifo` wire value.
+pub const NODE_KIND_FIFO: u32 = 3;
+
+/// `FifoAccess::Read` wire value.
+pub const FIFO_ACCESS_READ: u32 = 0;
+/// `FifoAccess::Write` wire value.
+pub const FIFO_ACCESS_WRITE: u32 = 1;
+/// `FifoAccess::Both` wire value.
+pub const FIFO_ACCESS_BOTH: u32 = 2;
 
 /// What a name refers to.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -130,6 +139,41 @@ pub const METHOD_SETOWNER_DEADLINE: libmessenger::client::Deadline = libmessenge
 /// Whether a client resends `SetOwner` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_SETOWNER_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `MakeFifo` method id.
+pub const METHOD_MAKEFIFO: u32 = 1927905725;
+/// How long a client waits for `MakeFifo`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_MAKEFIFO_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `MakeFifo` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_MAKEFIFO_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `OpenFifo` method id.
+pub const METHOD_OPENFIFO: u32 = 215489299;
+/// How long a client waits for `OpenFifo`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_OPENFIFO_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `OpenFifo` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_OPENFIFO_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `ReadFifo` method id.
+pub const METHOD_READFIFO: u32 = 1055862551;
+/// How long a client waits for `ReadFifo`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_READFIFO_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `ReadFifo` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_READFIFO_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `WriteFifo` method id.
+pub const METHOD_WRITEFIFO: u32 = 351853666;
+/// How long a client waits for `WriteFifo`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_WRITEFIFO_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `WriteFifo` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_WRITEFIFO_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `CloseFifo` method id.
+pub const METHOD_CLOSEFIFO: u32 = 306294713;
+/// How long a client waits for `CloseFifo`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_CLOSEFIFO_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `CloseFifo` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_CLOSEFIFO_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 
 /// Make a symbolic link at `path` holding `target`, which is stored as
 /// given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
@@ -382,6 +426,208 @@ pub fn decode_set_owner_args(body: &[u8]) -> Result<SetOwnerArgs, Error> {
     Ok(out)
 }
 
+/// Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with
+/// permission bits `mode` less the system's umask. `EEXIST` for a name in
+/// use; `EPERM` on a filesystem that holds none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MakeFifoArgs {
+    pub path: alloc::string::String,
+    pub mode: u32,
+}
+
+pub fn encode_make_fifo_args(value: &MakeFifoArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.string(1, &value.path)?;
+    target.u32(2, value.mode)?;
+    Ok(target.finish())
+}
+
+pub fn decode_make_fifo_args(body: &[u8]) -> Result<MakeFifoArgs, Error> {
+    let mut out = MakeFifoArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.path = field.as_str()?.into();
+            }
+            2 => {
+                out.mode = field.as_u32()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// Open the FIFO at `path`, following a link, for a `FifoAccess`. The
+/// answer is a descriptor in the caller's own table, which a wait set
+/// watches (`READABLE`, `WRITABLE`); it is not inherited by a program the
+/// caller starts. Nothing here ever waits: opening for `Write` while
+/// nobody has the FIFO open for reading is `ENXIO` (open for `Both` to be
+/// there first), and `EINVAL` says `path` is no FIFO.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenFifoArgs {
+    pub path: alloc::string::String,
+    pub access: u32,
+}
+
+pub fn encode_open_fifo_args(value: &OpenFifoArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.string(1, &value.path)?;
+    target.u32(2, value.access)?;
+    Ok(target.finish())
+}
+
+pub fn decode_open_fifo_args(body: &[u8]) -> Result<OpenFifoArgs, Error> {
+    let mut out = OpenFifoArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.path = field.as_str()?.into();
+            }
+            2 => {
+                out.access = field.as_u32()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenFifoReply {
+    pub fd: u32,
+}
+
+pub fn encode_open_fifo_reply(value: &OpenFifoReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.fd)?;
+    Ok(target.finish())
+}
+
+pub fn decode_open_fifo_reply(body: &[u8]) -> Result<OpenFifoReply, Error> {
+    let mut out = OpenFifoReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.fd = field.as_u32()?;
+        }
+    }
+    Ok(out)
+}
+
+/// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+/// Empty data means that nobody has it open for writing; `EAGAIN` that
+/// nothing is there yet.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReadFifoArgs {
+    pub fd: u32,
+    pub max: u32,
+}
+
+pub fn encode_read_fifo_args(value: &ReadFifoArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.fd)?;
+    target.u32(2, value.max)?;
+    Ok(target.finish())
+}
+
+pub fn decode_read_fifo_args(body: &[u8]) -> Result<ReadFifoArgs, Error> {
+    let mut out = ReadFifoArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.fd = field.as_u32()?;
+            }
+            2 => {
+                out.max = field.as_u32()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReadFifoReply {
+    pub data: alloc::vec::Vec<u8>,
+}
+
+pub fn encode_read_fifo_reply(value: &ReadFifoReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.bytes(1, &value.data)?;
+    Ok(target.finish())
+}
+
+pub fn decode_read_fifo_reply(body: &[u8]) -> Result<ReadFifoReply, Error> {
+    let mut out = ReadFifoReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.data = field.as_bytes().to_vec();
+        }
+    }
+    Ok(out)
+}
+
+/// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
+/// task opened: all of it, never mixed with another writer's, or nothing.
+/// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WriteFifoArgs {
+    pub fd: u32,
+    pub data: alloc::vec::Vec<u8>,
+}
+
+pub fn encode_write_fifo_args(value: &WriteFifoArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.fd)?;
+    target.bytes(2, &value.data)?;
+    Ok(target.finish())
+}
+
+pub fn decode_write_fifo_args(body: &[u8]) -> Result<WriteFifoArgs, Error> {
+    let mut out = WriteFifoArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.fd = field.as_u32()?;
+            }
+            2 => {
+                out.data = field.as_bytes().to_vec();
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CloseFifoArgs {
+    pub fd: u32,
+}
+
+pub fn encode_close_fifo_args(value: &CloseFifoArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.fd)?;
+    Ok(target.finish())
+}
+
+pub fn decode_close_fifo_args(body: &[u8]) -> Result<CloseFifoArgs, Error> {
+    let mut out = CloseFifoArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.fd = field.as_u32()?;
+        }
+    }
+    Ok(out)
+}
+
 /// Every request of this interface that carries objects: its method id
 /// and the declared kinds, in object-list order.
 pub const DECLARED_OBJECTS: &[(u32, &[objects::Kind])] = &[
@@ -533,6 +779,109 @@ impl<T: libmessenger::client::Transport> Client<T> {
             ?;
         Ok(())
     }
+
+    /// Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with
+    /// permission bits `mode` less the system's umask. `EEXIST` for a name in
+    /// use; `EPERM` on a filesystem that holds none.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn make_fifo(&self, path: &str, mode: u32) -> Result<(), ClientError> {
+        self.make_fifo_within(path, mode, METHOD_MAKEFIFO_DEADLINE)
+    }
+
+    /// [`Self::make_fifo`] with the caller's deadline instead of the IDL's.
+    pub fn make_fifo_within(&self, path: &str, mode: u32, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_make_fifo_args(&MakeFifoArgs { path: path.into(), mode }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_MAKEFIFO, wire_body, wire_objects, within, METHOD_MAKEFIFO_RETRY)
+            ?;
+        Ok(())
+    }
+
+    /// Open the FIFO at `path`, following a link, for a `FifoAccess`. The
+    /// answer is a descriptor in the caller's own table, which a wait set
+    /// watches (`READABLE`, `WRITABLE`); it is not inherited by a program the
+    /// caller starts. Nothing here ever waits: opening for `Write` while
+    /// nobody has the FIFO open for reading is `ENXIO` (open for `Both` to be
+    /// there first), and `EINVAL` says `path` is no FIFO.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn open_fifo(&self, path: &str, access: u32) -> Result<u32, ClientError> {
+        self.open_fifo_within(path, access, METHOD_OPENFIFO_DEADLINE)
+    }
+
+    /// [`Self::open_fifo`] with the caller's deadline instead of the IDL's.
+    pub fn open_fifo_within(&self, path: &str, access: u32, within: libmessenger::client::Deadline) -> Result<u32, ClientError> {
+        let wire_body = encode_open_fifo_args(&OpenFifoArgs { path: path.into(), access }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_OPENFIFO, wire_body, wire_objects, within, METHOD_OPENFIFO_RETRY)
+            ?;
+        let reply = decode_open_fifo_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
+        Ok(reply.fd)
+    }
+
+    /// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+    /// Empty data means that nobody has it open for writing; `EAGAIN` that
+    /// nothing is there yet.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn read_fifo(&self, fd: u32, max: u32) -> Result<alloc::vec::Vec<u8>, ClientError> {
+        self.read_fifo_within(fd, max, METHOD_READFIFO_DEADLINE)
+    }
+
+    /// [`Self::read_fifo`] with the caller's deadline instead of the IDL's.
+    pub fn read_fifo_within(&self, fd: u32, max: u32, within: libmessenger::client::Deadline) -> Result<alloc::vec::Vec<u8>, ClientError> {
+        let wire_body = encode_read_fifo_args(&ReadFifoArgs { fd, max }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_READFIFO, wire_body, wire_objects, within, METHOD_READFIFO_RETRY)
+            ?;
+        let reply = decode_read_fifo_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
+        Ok(reply.data)
+    }
+
+    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
+    /// task opened: all of it, never mixed with another writer's, or nothing.
+    /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn write_fifo(&self, fd: u32, data: &[u8]) -> Result<(), ClientError> {
+        self.write_fifo_within(fd, data, METHOD_WRITEFIFO_DEADLINE)
+    }
+
+    /// [`Self::write_fifo`] with the caller's deadline instead of the IDL's.
+    pub fn write_fifo_within(&self, fd: u32, data: &[u8], within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_write_fifo_args(&WriteFifoArgs { fd, data: data.to_vec() }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_WRITEFIFO, wire_body, wire_objects, within, METHOD_WRITEFIFO_RETRY)
+            ?;
+        Ok(())
+    }
+
+    /// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn close_fifo(&self, fd: u32) -> Result<(), ClientError> {
+        self.close_fifo_within(fd, METHOD_CLOSEFIFO_DEADLINE)
+    }
+
+    /// [`Self::close_fifo`] with the caller's deadline instead of the IDL's.
+    pub fn close_fifo_within(&self, fd: u32, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_close_fifo_args(&CloseFifoArgs { fd }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_CLOSEFIFO, wire_body, wire_objects, within, METHOD_CLOSEFIFO_RETRY)
+            ?;
+        Ok(())
+    }
 }
 
 #[cfg(feature = "vfs_v1_server")]
@@ -567,6 +916,32 @@ pub trait Server {
     /// one is left alone. The rules are `lchown`'s: only root changes an
     /// owner, and an owner gives a file only to its own group.
     fn set_owner(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, uid: core::option::Option<u32>, gid: core::option::Option<u32>) -> Result<(), libmessenger::server::Fault>;
+
+    /// Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with
+    /// permission bits `mode` less the system's umask. `EEXIST` for a name in
+    /// use; `EPERM` on a filesystem that holds none.
+    fn make_fifo(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, mode: u32) -> Result<(), libmessenger::server::Fault>;
+
+    /// Open the FIFO at `path`, following a link, for a `FifoAccess`. The
+    /// answer is a descriptor in the caller's own table, which a wait set
+    /// watches (`READABLE`, `WRITABLE`); it is not inherited by a program the
+    /// caller starts. Nothing here ever waits: opening for `Write` while
+    /// nobody has the FIFO open for reading is `ENXIO` (open for `Both` to be
+    /// there first), and `EINVAL` says `path` is no FIFO.
+    fn open_fifo(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, access: u32) -> Result<u32, libmessenger::server::Fault>;
+
+    /// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+    /// Empty data means that nobody has it open for writing; `EAGAIN` that
+    /// nothing is there yet.
+    fn read_fifo(&mut self, cx: &libmessenger::server::Caller, fd: u32, max: u32) -> Result<alloc::vec::Vec<u8>, libmessenger::server::Fault>;
+
+    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
+    /// task opened: all of it, never mixed with another writer's, or nothing.
+    /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
+    fn write_fifo(&mut self, cx: &libmessenger::server::Caller, fd: u32, data: alloc::vec::Vec<u8>) -> Result<(), libmessenger::server::Fault>;
+
+    /// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+    fn close_fifo(&mut self, cx: &libmessenger::server::Caller, fd: u32) -> Result<(), libmessenger::server::Fault>;
 }
 
 #[cfg(feature = "vfs_v1_server")]
@@ -610,6 +985,36 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.set_owner(&cx, args.path, args.uid, args.gid), |()| Ok(Vec::new()))
+        }
+        METHOD_MAKEFIFO if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_make_fifo_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.make_fifo(&cx, args.path, args.mode), |()| Ok(Vec::new()))
+        }
+        METHOD_OPENFIFO if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_open_fifo_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.open_fifo(&cx, args.path, args.access), |value| encode_open_fifo_reply(&OpenFifoReply { fd: value }))
+        }
+        METHOD_READFIFO if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_read_fifo_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.read_fifo(&cx, args.fd, args.max), |value| encode_read_fifo_reply(&ReadFifoReply { data: value }))
+        }
+        METHOD_WRITEFIFO if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_write_fifo_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.write_fifo(&cx, args.fd, args.data), |()| Ok(Vec::new()))
+        }
+        METHOD_CLOSEFIFO if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_close_fifo_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.close_fifo(&cx, args.fd), |()| Ok(Vec::new()))
         }
         _ if id == INTERFACE_ID => libmessenger::server::unknown_method(id, method),
         _ => libmessenger::server::wrong_interface(id, method),

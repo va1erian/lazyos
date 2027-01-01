@@ -26,7 +26,7 @@ use super::vfsfd::open_vfs_fd;
 
 /// `openat(2)` access mode mask.
 pub(super) const O_ACCMODE: u64 = 0o3;
-const O_WRONLY: u64 = 0o1;
+pub(super) const O_WRONLY: u64 = 0o1;
 /// `openat(2)` flag bits with the generic values (`O_DIRECTORY` is the CPU's).
 pub(super) const O_CREAT: u64 = 0o100;
 const O_EXCL: u64 = 0o200;
@@ -447,6 +447,9 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
                 return err(EISDIR);
             }
             return open_dir_fd(path, meta);
+        }
+        if meta.kind == FileKind::Fifo {
+            return super::fifos::open(id, path, flags);
         }
         if write_access {
             if let Err(error) = crate::fs::abi_check(id, path, vfs::WRITE) {

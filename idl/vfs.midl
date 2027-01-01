@@ -22,7 +22,10 @@ interface os.lazy.vfs.v1 {
     default deadline=30s;
 
     /// What a name is.
-    enum NodeKind { File, Directory, Symlink }
+    enum NodeKind { File, Directory, Symlink, Fifo }
+
+    /// Which ends of a FIFO an open asks for.
+    enum FifoAccess { Read, Write, Both }
 
     /// What a name refers to.
     struct NodeInfo {
@@ -69,4 +72,30 @@ interface os.lazy.vfs.v1 {
     /// one is left alone. The rules are `lchown`'s: only root changes an
     /// owner, and an owner gives a file only to its own group.
     method SetOwner(path: String = 1, uid: Option<U32> = 2, gid: Option<U32> = 3) -> () deadline=30s;
+
+    /// Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with
+    /// permission bits `mode` less the system's umask. `EEXIST` for a name in
+    /// use; `EPERM` on a filesystem that holds none.
+    method MakeFifo(path: String = 1, mode: U32 = 2) -> () deadline=30s;
+
+    /// Open the FIFO at `path`, following a link, for a `FifoAccess`. The
+    /// answer is a descriptor in the caller's own table, which a wait set
+    /// watches (`READABLE`, `WRITABLE`); it is not inherited by a program the
+    /// caller starts. Nothing here ever waits: opening for `Write` while
+    /// nobody has the FIFO open for reading is `ENXIO` (open for `Both` to be
+    /// there first), and `EINVAL` says `path` is no FIFO.
+    method OpenFifo(path: String = 1, access: U32 = 2) -> (fd: U32 = 1) deadline=30s;
+
+    /// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+    /// Empty data means that nobody has it open for writing; `EAGAIN` that
+    /// nothing is there yet.
+    method ReadFifo(fd: U32 = 1, max: U32 = 2) -> (data: Bytes = 1) deadline=30s;
+
+    /// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
+    /// task opened: all of it, never mixed with another writer's, or nothing.
+    /// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
+    method WriteFifo(fd: U32 = 1, data: Bytes = 2) -> () deadline=30s;
+
+    /// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+    method CloseFifo(fd: U32 = 1) -> () deadline=30s;
 }

@@ -88,7 +88,9 @@ impl Vfs {
         let target = self.stat_path(path)?;
         match (kind, target.kind) {
             (FileKind::File, FileKind::Dir) => return Err(FsError::IsDir),
-            (FileKind::Dir, FileKind::File | FileKind::Symlink) => return Err(FsError::NotDir),
+            (FileKind::Dir, FileKind::File | FileKind::Symlink | FileKind::Fifo) => {
+                return Err(FsError::NotDir)
+            }
             _ => {}
         }
         check_sticky(&dir, &target, id)?;

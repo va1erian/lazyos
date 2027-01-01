@@ -30,6 +30,11 @@ filesystem waits for a disk.
 | Stat | 1399291575 | sync | `(path: String, follow: Bool) -> (info: NodeInfo)` |
 | RealPath | 670631710 | sync | `(path: String) -> (real: String)` |
 | SetOwner | 1182499510 | sync | `(path: String, uid: Option<U32>, gid: Option<U32>) -> ()` |
+| MakeFifo | 1927905725 | sync | `(path: String, mode: U32) -> ()` |
+| OpenFifo | 215489299 | sync | `(path: String, access: U32) -> (fd: U32)` |
+| ReadFifo | 1055862551 | sync | `(fd: U32, max: U32) -> (data: Bytes)` |
+| WriteFifo | 351853666 | sync | `(fd: U32, data: Bytes) -> ()` |
+| CloseFifo | 306294713 | sync | `(fd: U32) -> ()` |
 
 ## Service
 
@@ -44,6 +49,11 @@ filesystem waits for a disk.
 | Stat | this interface | - | 30000 ms | safe |
 | RealPath | this interface | - | 30000 ms | safe |
 | SetOwner | this interface | - | 30000 ms | never |
+| MakeFifo | this interface | - | 30000 ms | never |
+| OpenFifo | this interface | - | 30000 ms | never |
+| ReadFifo | this interface | - | 30000 ms | never |
+| WriteFifo | this interface | - | 30000 ms | never |
+| CloseFifo | this interface | - | 30000 ms | never |
 
 ## struct `NodeInfo`
 
@@ -58,4 +68,8 @@ filesystem waits for a disk.
 
 ## enum `NodeKind`
 
-- File, Directory, Symlink
+- File, Directory, Symlink, Fifo
+
+## enum `FifoAccess`
+
+- Read, Write, Both

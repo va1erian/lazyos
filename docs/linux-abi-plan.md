@@ -63,7 +63,8 @@
 >   `readlinkat`, `faccessat`/`faccessat2`, `dup3`, `renameat2`
 >   (`RENAME_NOREPLACE`), `epoll_create`, `eventfd`, `getcpu`; `symlink`/
 >   `symlinkat` make symbolic links on ext2 and the ramfs (below); `link`/
->   `linkat` make hard links since issue #871 (below).
+>   `linkat` make hard links since issue #871 (below); `mknod`/`mknodat` make
+>   regular files and FIFOs, never device nodes (below).
 > * **no more silent stubs**: `madvise` (`DONTNEED` really zero-fills, unknown
 >   advice is `EINVAL`), `prctl` (names, dumpable, no-new-privs; the rest
 >   `EINVAL`), `set_robust_list` (walked at thread exit: owner-died + wake),
@@ -295,6 +296,9 @@ truncate, `fsync`, `statfs`, POSIX unlink-while-open), writes persist, and the
 [architecture/filesystem.md](architecture/filesystem.md). Symbolic links work
 on ext2 and the ramfs, with stricter rules than Linux's on whose links root and
 the services follow; see [architecture/symlinks.md](architecture/symlinks.md).
+FIFOs (`mkfifo`) work on the same two filesystems; `mknod` of a device is
+`EPERM` for everybody, root included, because devices are reached through the
+services that own them: [architecture/fifos.md](architecture/fifos.md).
 
 ### L3 — Threads and synchronization
 Syscalls: `clone`(56) `futex`(202, at least `WAIT`/`WAKE`/`REQUEUE`/`CMP_REQUEUE`)

@@ -137,7 +137,7 @@ pub fn fd_kind(fd: usize) -> FdKind {
             Fd::Terminal => FdKind::Terminal,
             Fd::File { .. } => FdKind::File,
             Fd::Vfs { .. } => FdKind::Vfs,
-            Fd::Pipe { .. } => FdKind::Pipe,
+            Fd::Pipe { .. } | Fd::Fifo { .. } => FdKind::Pipe,
             Fd::Socket { .. } => FdKind::Socket,
             Fd::Event { .. } => FdKind::EventFd,
             Fd::Epoll { .. } => FdKind::Epoll,
@@ -238,6 +238,14 @@ pub fn fd_status(fd: usize) -> Option<u64> {
             };
             Some(access | (u64::from(pipe.nonblock(*end)) * O_NONBLOCK))
         }
+        Fd::Fifo { file } => {
+            let access = match (file.ends().read, file.ends().write) {
+                (true, true) => 2, // O_RDWR
+                (false, _) => 1,
+                (true, false) => 0,
+            };
+            Some(access | (u64::from(file.nonblock()) * O_NONBLOCK))
+        }
         Fd::Socket { pair, side } => {
             Some(2 | (u64::from(pair.nonblock(*side)) * O_NONBLOCK)) // O_RDWR
         }
@@ -272,6 +280,10 @@ pub fn fd_set_status(fd: usize, nonblock: bool) -> bool {
         | Fd::Memfd { .. } => true,
         Fd::Pipe { pipe, end } => {
             pipe.set_nonblock(*end, nonblock);
+            true
+        }
+        Fd::Fifo { file } => {
+            file.set_nonblock(nonblock);
             true
         }
         Fd::Socket { pair, side } => {

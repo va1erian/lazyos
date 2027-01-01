@@ -29,7 +29,7 @@ pub(super) struct Side<'a> {
 }
 
 impl Ext2 {
-    /// Move `child_ino`, a regular file or symbolic link whose entries carry
+    /// Move `child_ino`, a regular file, symbolic link or FIFO whose entries carry
     /// `file_type`, from `from` to `to`, replacing one already there. The caller holds the volume lock and has checked
     /// both parents are directories.
     pub(super) fn rename_file(
@@ -46,7 +46,9 @@ impl Ext2 {
             Ok((existing, _)) => {
                 let inode = self.read_inode(existing)?;
                 match kind_from_mode(le16(&inode, INO_MODE)) {
-                    Some(FileKind::File | FileKind::Symlink) => Some((existing, inode)),
+                    Some(FileKind::File | FileKind::Symlink | FileKind::Fifo) => {
+                        Some((existing, inode))
+                    }
                     Some(FileKind::Dir) => return Err(Ext2Error::IsDir),
                     None => return Err(Ext2Error::NotSupported),
                 }

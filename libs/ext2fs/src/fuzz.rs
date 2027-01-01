@@ -51,6 +51,8 @@ enum Node {
     File(Rc<RefCell<Vec<u8>>>),
     /// A symbolic link's target, shared like a file's contents.
     Symlink(Rc<String>),
+    /// A FIFO, which holds nothing: shared only to tell one from another.
+    Fifo(Rc<()>),
 }
 
 impl Node {
@@ -63,6 +65,7 @@ impl Node {
         match (self, other) {
             (Node::File(a), Node::File(b)) => Rc::ptr_eq(a, b),
             (Node::Symlink(a), Node::Symlink(b)) => Rc::ptr_eq(a, b),
+            (Node::Fifo(a), Node::Fifo(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -73,6 +76,8 @@ impl Node {
 const LINK: u8 = 8;
 /// A symbolic link, 9 modulo 32 (the other half of 9 modulo 16 stays a create).
 const SYMLINK: u8 = 9;
+/// A FIFO, 10 modulo 32.
+const FIFO: u8 = 10;
 
 type Model = BTreeMap<String, Node>;
 
@@ -151,6 +156,7 @@ fn step(fs: &Ext2, model: &mut Model, op: &[u8]) -> bool {
     let kind = match op[0] {
         k if k % 16 == LINK => LINK,
         k if k % 32 == SYMLINK => SYMLINK,
+        k if k % 32 == FIFO => FIFO,
         k => k % 8,
     };
     let (a, b, c) = (op[1], op[2], op[3]);
@@ -193,7 +199,10 @@ fn step(fs: &Ext2, model: &mut Model, op: &[u8]) -> bool {
             })
         }
         4 => {
-            let ok = matches!(model.get(&file), Some(Node::File(_) | Node::Symlink(_)));
+            let ok = matches!(
+                model.get(&file),
+                Some(Node::File(_) | Node::Symlink(_) | Node::Fifo(_))
+            );
             check(&tag, fs.unlink(&file), ok, || {
                 model.remove(&file);
             })
@@ -220,6 +229,17 @@ fn step(fs: &Ext2, model: &mut Model, op: &[u8]) -> bool {
             check(&tag, made, ok, || {
                 model.insert(file, Node::Symlink(Rc::new(target)));
             })
+        }
+        FIFO => {
+            let ok = parent_ok && !model.contains_key(&file);
+            check(
+                &tag,
+                fs.mkfifo(&file, 0o600, Owner::ROOT).map(drop),
+                ok,
+                || {
+                    model.insert(file, Node::Fifo(Rc::new(())));
+                },
+            )
         }
         LINK => link_op(fs, model, &file, &path_of(c, Some(b / 4))),
         _ => {
@@ -288,7 +308,10 @@ fn write_op(
 
 fn rename_op(fs: &Ext2, model: &mut Model, from: &str, to: &str) -> Result<(), Ext2Error> {
     let to_dir = to.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let source_is_file = matches!(model.get(from), Some(Node::File(_) | Node::Symlink(_)));
+    let source_is_file = matches!(
+        model.get(from),
+        Some(Node::File(_) | Node::Symlink(_) | Node::Fifo(_))
+    );
     let dest_ok = to_dir.is_empty() || matches!(model.get(to_dir), Some(Node::Dir));
     let dest_free_or_file = !matches!(model.get(to), Some(Node::Dir));
     // Renaming a path onto itself is a no-op that succeeds even when it names
@@ -318,7 +341,7 @@ fn rename_op(fs: &Ext2, model: &mut Model, from: &str, to: &str) -> Result<(), E
 fn link_op(fs: &Ext2, model: &mut Model, from: &str, to: &str) -> Result<(), Ext2Error> {
     let to_dir = to.rsplit_once('/').map_or("", |(dir, _)| dir);
     let source = match model.get(from) {
-        Some(node @ (Node::File(_) | Node::Symlink(_))) => Some(node.clone()),
+        Some(node @ (Node::File(_) | Node::Symlink(_) | Node::Fifo(_))) => Some(node.clone()),
         _ => None,
     };
     let dest_ok = to_dir.is_empty() || matches!(model.get(to_dir), Some(Node::Dir));
@@ -352,6 +375,7 @@ fn compare_tree(fs: &Ext2, model: &Model) {
                 assert_eq!(got, want, "target of {path}");
                 check_names(fs, model, path, node);
             }
+            (Node::Fifo(_), Some(Node::Fifo(_))) => check_names(fs, model, path, node),
             _ => panic!("{path} differs from the model"),
         }
     }
@@ -387,6 +411,9 @@ fn walk(fs: &Ext2, dir: &str, out: &mut Model) {
             FileKind::Symlink => {
                 let target = fs.read_link(&path).expect("read_link");
                 out.insert(path, Node::Symlink(Rc::new(target)));
+            }
+            FileKind::Fifo => {
+                out.insert(path, Node::Fifo(Rc::new(())));
             }
         }
     }
@@ -464,6 +491,9 @@ fn exercise(fs: &Ext2, dir: &str, depth: usize, budget: &mut usize) {
             FileKind::Dir => {}
             FileKind::Symlink => {
                 let _ = fs.read_link(&path);
+            }
+            FileKind::Fifo => {
+                let _ = fs.open_fifo(&path);
             }
         }
     }

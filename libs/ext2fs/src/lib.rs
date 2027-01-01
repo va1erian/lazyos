@@ -151,8 +151,8 @@ pub const ORPHAN_PREFIX: &str = ".unlinked-";
 /// to raise.
 pub const MAX_LINKS: u16 = 32_000;
 pub use types::{
-    AttrChange, DirEntry, FileKind, FsStats, InodeMeta, Owner, Times, S_IFDIR, S_IFLNK, S_IFMT,
-    S_IFREG,
+    AttrChange, DirEntry, FileKind, FsStats, InodeMeta, Owner, Times, S_IFDIR, S_IFIFO, S_IFLNK,
+    S_IFMT, S_IFREG,
 };
 
 use layout::*;

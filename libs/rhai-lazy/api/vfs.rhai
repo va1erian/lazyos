@@ -81,6 +81,52 @@ fn set_owner(path, uid, gid) {
     msg::connect("os.lazy.vfs.v1").invoke("SetOwner", [path, uid, gid])
 }
 
+/// `MakeFifo(path: String, mode: U32) -> ()`
+///
+/// Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with
+/// permission bits `mode` less the system's umask. `EEXIST` for a name in
+/// use; `EPERM` on a filesystem that holds none.
+fn make_fifo(path, mode) {
+    msg::connect("os.lazy.vfs.v1").invoke("MakeFifo", [path, mode])
+}
+
+/// `OpenFifo(path: String, access: U32) -> (fd: U32)`
+///
+/// Open the FIFO at `path`, following a link, for a `FifoAccess`. The
+/// answer is a descriptor in the caller's own table, which a wait set
+/// watches (`READABLE`, `WRITABLE`); it is not inherited by a program the
+/// caller starts. Nothing here ever waits: opening for `Write` while
+/// nobody has the FIFO open for reading is `ENXIO` (open for `Both` to be
+/// there first), and `EINVAL` says `path` is no FIFO.
+fn open_fifo(path, access) {
+    msg::connect("os.lazy.vfs.v1").invoke("OpenFifo", [path, access])
+}
+
+/// `ReadFifo(fd: U32, max: U32) -> (data: Bytes)`
+///
+/// Take up to `max` bytes (4096 at most) out of a FIFO this task opened.
+/// Empty data means that nobody has it open for writing; `EAGAIN` that
+/// nothing is there yet.
+fn read_fifo(fd, max) {
+    msg::connect("os.lazy.vfs.v1").invoke("ReadFifo", [fd, max])
+}
+
+/// `WriteFifo(fd: U32, data: Bytes) -> ()`
+///
+/// Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO this
+/// task opened: all of it, never mixed with another writer's, or nothing.
+/// `EAGAIN` while there is no room, `EPIPE` when nobody can read it.
+fn write_fifo(fd, data) {
+    msg::connect("os.lazy.vfs.v1").invoke("WriteFifo", [fd, data])
+}
+
+/// `CloseFifo(fd: U32) -> ()`
+///
+/// Close a descriptor `OpenFifo` gave. `EBADF` for any other.
+fn close_fifo(fd) {
+    msg::connect("os.lazy.vfs.v1").invoke("CloseFifo", [fd])
+}
+
 /// A `NodeInfo` with every field at its zero value.
 ///
 /// What a name refers to.
@@ -89,10 +135,21 @@ fn new_node_info() {
 }
 
 // The variants of `NodeKind`, in wire order.
-export const NODE_KIND = ["File", "Directory", "Symlink"];
+export const NODE_KIND = ["File", "Directory", "Symlink", "Fifo"];
 
 export const NODE_KIND_FILE = "File";
 
 export const NODE_KIND_DIRECTORY = "Directory";
 
 export const NODE_KIND_SYMLINK = "Symlink";
+
+export const NODE_KIND_FIFO = "Fifo";
+
+// The variants of `FifoAccess`, in wire order.
+export const FIFO_ACCESS = ["Read", "Write", "Both"];
+
+export const FIFO_ACCESS_READ = "Read";
+
+export const FIFO_ACCESS_WRITE = "Write";
+
+export const FIFO_ACCESS_BOTH = "Both";

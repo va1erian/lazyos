@@ -12,8 +12,10 @@ pub const S_IFDIR: u16 = 0o040000;
 
 /// Symbolic link.
 pub const S_IFLNK: u16 = 0o120000;
+/// FIFO (named pipe).
+pub const S_IFIFO: u16 = 0o010000;
 
-/// What kind of node an entry is. Device nodes, FIFOs and sockets are not
+/// What kind of node an entry is. Device nodes and sockets are not
 /// representable: an inode of another type answers `NotSupported`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FileKind {
@@ -21,6 +23,9 @@ pub enum FileKind {
     Dir,
     /// A symbolic link: a name holding a path, never followed here.
     Symlink,
+    /// A named pipe: a name and its attributes. What goes through it is the
+    /// host's business; no byte of it is stored here.
+    Fifo,
 }
 
 /// A `uid`/`gid` pair for a new node. Only 16 bits of each are stored.

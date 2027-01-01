@@ -218,6 +218,8 @@ impl Ext2 {
             match live_kind(&inode) {
                 None => scan.to_free.push(ino),
                 Some(FileKind::Dir) => dirs.push(ino),
+                // It holds nothing: only its name is lost.
+                Some(FileKind::Fifo) => scan.to_free.push(ino),
                 // A link always holds its target.
                 Some(FileKind::Symlink) => files.push(ino),
                 Some(FileKind::File) => {

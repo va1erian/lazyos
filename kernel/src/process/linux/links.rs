@@ -93,6 +93,7 @@ pub(super) fn fd_target(fd: usize) -> Option<String> {
         },
         Fd::Vfs { file } => file.display_path(),
         Fd::Pipe { .. } => format!("pipe:[{tag}]"),
+        Fd::Fifo { file } => String::from(file.path()),
         Fd::Socket { .. } | Fd::UnixListener { .. } | Fd::Unbound { .. } | Fd::Inet { .. } => {
             format!("socket:[{tag}]")
         }

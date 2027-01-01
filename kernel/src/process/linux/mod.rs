@@ -52,6 +52,7 @@ mod inet;
 mod io;
 #[cfg(lazyos_tests)]
 pub(crate) use io::asks_for_position;
+mod fifos;
 mod iov;
 mod jobctl;
 mod libpath;

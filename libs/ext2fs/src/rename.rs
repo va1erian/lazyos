@@ -61,7 +61,9 @@ impl Ext2 {
                         return Err(Ext2Error::NotEmpty);
                     }
                 }
-                FileKind::File | FileKind::Symlink => return Err(Ext2Error::NotDir),
+                FileKind::File | FileKind::Symlink | FileKind::Fifo => {
+                    return Err(Ext2Error::NotDir)
+                }
             }
             self.remove_entry(to_parent_ino, &mut to_parent, to_name)?;
             self.barrier()?; // the entry before the counts that covered it
