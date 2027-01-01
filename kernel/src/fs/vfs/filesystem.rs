@@ -168,6 +168,27 @@ pub trait Filesystem: Send + Sync {
         Err(FsError::NotPermitted)
     }
 
+    /// Create a FIFO with `mode` (already masked by the umask). The default is
+    /// a filesystem that cannot hold one: `EPERM`, as Linux.
+    fn mkfifo(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {
+        let _ = (path, mode, owner);
+        Err(FsError::NotPermitted)
+    }
+
+    /// The node of the FIFO at `path` and its metadata, read together;
+    /// [`FsError::Invalid`] when it is not one.
+    fn open_fifo(&self, path: &str) -> Result<(NodeId, Meta), FsError> {
+        let _ = path;
+        Err(FsError::Invalid)
+    }
+
+    /// The metadata of the FIFO `node`; [`FsError::NotFound`] once its last
+    /// name is gone.
+    fn stat_fifo(&self, node: NodeId) -> Result<Meta, FsError> {
+        let _ = node;
+        Err(FsError::NotFound)
+    }
+
     /// Whether this filesystem can hold symbolic links; a path on one that
     /// cannot is resolved without asking it about each component.
     fn has_symlinks(&self) -> bool {

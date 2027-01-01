@@ -51,6 +51,33 @@ pub fn fd_replace(fd: usize, entry: Fd) -> Result<Fd, ()> {
     Err(())
 }
 
+/// Put `entry` where `placeholder` was installed earlier, unless the slot has
+/// been closed or given to another file since (a thread that shares the table).
+pub fn fd_fulfil(fd: usize, placeholder: &Fd, entry: Fd) -> bool {
+    let mut junk = Vec::new();
+    let mut tasks = TASKS.lock();
+    let me = current();
+    let replaced = match tasks[me].as_mut() {
+        Some(task)
+            if task
+                .fds
+                .get(fd)
+                .is_some_and(|held| held.same_file(placeholder)) =>
+        {
+            task.fds.replace(fd, entry)
+        }
+        _ => Err(entry),
+    };
+    let done = replaced.is_ok();
+    if done {
+        fdshare::mirror_fd(&mut tasks, me, fd, &mut junk);
+    }
+    drop(tasks);
+    // The old or the refused entry, and the mirrors', with the table unlocked.
+    drop((replaced, junk));
+    done
+}
+
 /// Clone an open descriptor's entry, or `None` for a closed slot.
 pub fn fd_clone(fd: usize) -> Option<Fd> {
     let tasks = TASKS.lock();
@@ -137,7 +164,7 @@ pub fn fd_kind(fd: usize) -> FdKind {
             Fd::Terminal => FdKind::Terminal,
             Fd::File { .. } => FdKind::File,
             Fd::Vfs { .. } => FdKind::Vfs,
-            Fd::Pipe { .. } => FdKind::Pipe,
+            Fd::Pipe { .. } | Fd::Fifo { .. } => FdKind::Pipe,
             Fd::Socket { .. } => FdKind::Socket,
             Fd::Event { .. } => FdKind::EventFd,
             Fd::Epoll { .. } => FdKind::Epoll,
@@ -238,6 +265,15 @@ pub fn fd_status(fd: usize) -> Option<u64> {
             };
             Some(access | (u64::from(pipe.nonblock(*end)) * O_NONBLOCK))
         }
+        Fd::Fifo { file } => {
+            let access = match (file.ends().read, file.ends().write) {
+                (true, true) => 2, // O_RDWR
+                (false, true) => 1,
+                (true, false) => 0,
+                (false, false) => 0o10000000, // O_PATH
+            };
+            Some(access | (u64::from(file.nonblock()) * O_NONBLOCK))
+        }
         Fd::Socket { pair, side } => {
             Some(2 | (u64::from(pair.nonblock(*side)) * O_NONBLOCK)) // O_RDWR
         }
@@ -272,6 +308,10 @@ pub fn fd_set_status(fd: usize, nonblock: bool) -> bool {
         | Fd::Memfd { .. } => true,
         Fd::Pipe { pipe, end } => {
             pipe.set_nonblock(*end, nonblock);
+            true
+        }
+        Fd::Fifo { file } => {
+            file.set_nonblock(nonblock);
             true
         }
         Fd::Socket { pair, side } => {

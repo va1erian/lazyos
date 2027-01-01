@@ -19,6 +19,7 @@ use Step::Load;
 
 pub const CASES: &[(&str, Test)] = &[
     ("wasm_wasi_paths_walk_the_tree", paths_walk_the_tree),
+    ("wasm_wasi_opens_no_fifo", opens_no_fifo),
     ("wasm_wasi_readdir_resumes", readdir_resumes),
     ("wasm_wasi_readdir_many_windows", readdir_many_windows),
     (
@@ -117,6 +118,28 @@ fn walking() -> Vec<u8> {
 fn paths_walk_the_tree() -> Result<(), String> {
     parent();
     with_tmp(|| passed("walk", run(&walking(), &ARGS, &ENV, b"/tmp\0")?))
+}
+
+/// A FIFO where a file is expected stops no program: `path_open` refuses it at
+/// once, whatever it asks for.
+fn opens_no_fifo() -> Result<(), String> {
+    use crate::fs::vfs::Id;
+    parent();
+    with_tmp(|| {
+        let failed = |error| format!("{error:?}");
+        crate::fs::abi_mkdir(Id::ROOT, "/tmp/d", 0o700).map_err(failed)?;
+        crate::fs::abi_mkfifo(Id::ROOT, "/tmp/d/f", 0o600).map_err(failed)?;
+        let rw = (rights::FD_READ | rights::FD_WRITE) as i64;
+        let creat = i32::from(oflags::CREAT);
+        let steps = [
+            open_with(0, e::NOTSUP),
+            open_with(fdflags::NONBLOCK, e::NOTSUP),
+            open(3, P_DF, 0, rights::FD_WRITE as i64, e::NOTSUP),
+            open(3, P_DF, creat, rw, e::NOTSUP),
+        ];
+        let module = script(&["path_open", "proc_exit"], &steps);
+        passed("fifo", run(&module, &ARGS, &ENV, b"/tmp\0")?)
+    })
 }
 
 /// `fd_readdir(4, at, 4096, cookie)`, its `bufused` at `OUT + 4`.

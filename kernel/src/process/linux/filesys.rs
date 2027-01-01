@@ -99,6 +99,7 @@ fn refused_for_allocation(entry: &Fd) -> Option<u64> {
         Fd::Memfd { .. } => None,
         Fd::Pipe { end: End::Read, .. } => Some(EBADF),
         Fd::Pipe { .. } => Some(ESPIPE),
+        Fd::Fifo { file } => Some(if file.ends().write { ESPIPE } else { EBADF }),
         _ => Some(ENODEV),
     }
 }

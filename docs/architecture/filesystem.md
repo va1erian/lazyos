@@ -265,7 +265,8 @@ granted path what the rules refuse through the old one. The reserved
 `AT_SYMLINK_FOLLOW` (without it the link itself gets the name) and answers
 `AT_EMPTY_PATH` `ENOENT`, as Linux does for a caller without
 `CAP_DAC_READ_SEARCH`. Symbolic links are stored on the same two
-filesystems: [symlinks.md](symlinks.md).
+filesystems: [symlinks.md](symlinks.md). So are FIFOs, which no file operation
+opens: [fifos.md](fifos.md).
 
 `Meta::nlink` is the filesystem's count (`stat`, `fstatat`, `statx` report
 it; `1` where nothing counts): a file's names, a directory's `.`, its entry in

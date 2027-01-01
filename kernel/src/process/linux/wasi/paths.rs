@@ -21,7 +21,7 @@ use super::user::{path, put, put_u32};
 use super::{halves, linux, Ret};
 use crate::fs::vfs::Id;
 use crate::process::linux::abi::O_DIRECTORY;
-use crate::process::linux::errno::fs_err;
+use crate::process::linux::errno::{err, fs_err, EOPNOTSUPP};
 use crate::process::linux::{cwd, fd as lfd, path as lpath, stat};
 use wasiabi::{errno, fdflags, filetype, oflags, rights};
 
@@ -157,11 +157,17 @@ const FILE_MODE: u64 = 0o600;
 /// The mode of a directory a WASI program creates: its owner's alone.
 const DIR_MODE: u16 = 0o700;
 
+/// For a WASI program, which has no way to say that it expects a FIFO: what
+/// it opens as a file must not wait for somebody else.
+pub(super) fn refuse_fifo(_id: Id, _path: &str, _flags: u64) -> u64 {
+    err(EOPNOTSUPP)
+}
+
 /// `path_open(fd, dirflags, path, len, oflags, rights_base,
 /// rights_inheriting, fdflags, out)`, packed as `[fd | dirflags << 32,
 /// path | len << 32, oflags | fdflags << 32, rights_base,
 /// rights_inheriting, out]`. Symbolic links are never followed, so
-/// `dirflags` changes nothing; inheriting rights are advisory.
+/// `dirflags` changes nothing, and a FIFO is not opened (`NOTSUP`); inheriting rights are advisory.
 pub(super) fn open(a: [u64; 6]) -> Ret {
     let (dirfd, _) = halves(a[0]);
     let (ptr, len) = halves(a[1]);
@@ -171,7 +177,12 @@ pub(super) fn open(a: [u64; 6]) -> Ret {
     if named.dir {
         flags |= O_DIRECTORY;
     }
-    let fd = linux(lpath::open_named(&named.full, flags, FILE_MODE))?;
+    let fd = linux(lpath::open_named(
+        &named.full,
+        flags,
+        FILE_MODE,
+        refuse_fifo,
+    ))?;
     let Ok(number) = u32::try_from(fd) else {
         let _ = lfd::sys_close(fd);
         return Err(errno::MFILE);

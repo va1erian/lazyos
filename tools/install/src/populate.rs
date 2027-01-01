@@ -100,8 +100,9 @@ pub fn tree(source: &Arc<Ext2>) -> Result<(Vec<DirSpec>, Vec<OsFile>), String> {
                         "{path} on the stick is a symbolic link: put the directory back first"
                     ));
                 }
-                // The build places none, and its table has no way to say one.
+                // The build places neither, and its table has no way to say one.
                 FileKind::Symlink => eprintln!("note: the symbolic link {path} is not copied"),
+                FileKind::Fifo => eprintln!("note: the FIFO {path} is not copied"),
                 FileKind::File => {
                     let placement = match listed {
                         Some(Kind::File) => Placement::owned(meta.uid, meta.gid),
@@ -291,21 +292,20 @@ fn copy_tree(source: &Ext2, target: &Ext2, dir: &str) -> Result<(), String> {
                     uid: meta.uid,
                     gid: meta.gid,
                 };
-                // A second run over a copy that stopped part-way replaces it.
-                // `install_home` has made a home as an empty directory.
-                let cleared = match target.unlink(&path) {
-                    Err(ext2fs::Ext2Error::IsDir) => target.rmdir(&path),
-                    other => other,
-                };
-                match cleared {
-                    Ok(()) | Err(ext2fs::Ext2Error::NotFound) => {}
-                    Err(e) => {
-                        return Err(os_image::volume_error(&format!("replace {path}"), e));
-                    }
-                }
+                make_room(target, &path)?;
                 target
                     .symlink(&path, &link, owner)
                     .map_err(|e| os_image::volume_error(&format!("link {path}"), e))?;
+            }
+            FileKind::Fifo => {
+                let owner = ext2fs::Owner {
+                    uid: meta.uid,
+                    gid: meta.gid,
+                };
+                make_room(target, &path)?;
+                target
+                    .mkfifo(&path, mode, owner)
+                    .map_err(|e| os_image::volume_error(&format!("mkfifo {path}"), e))?;
             }
             FileKind::File => {
                 let bytes = source
@@ -332,4 +332,18 @@ pub fn identify(extent: &Extent) -> Option<([u8; 16], String, bool)> {
         .collect();
     let system = volume.lookup(MANIFEST_PATH).is_ok();
     Some((volume.uuid(), label, system))
+}
+
+/// Clear `path` for a node of another kind: a second run over a copy that
+/// stopped part-way replaces what it made, and `install_home` has made a home
+/// as an empty directory.
+fn make_room(target: &Ext2, path: &str) -> Result<(), String> {
+    let cleared = match target.unlink(path) {
+        Err(ext2fs::Ext2Error::IsDir) => target.rmdir(path),
+        other => other,
+    };
+    match cleared {
+        Ok(()) | Err(ext2fs::Ext2Error::NotFound) => Ok(()),
+        Err(e) => Err(os_image::volume_error(&format!("replace {path}"), e)),
+    }
 }

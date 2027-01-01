@@ -70,5 +70,6 @@ pub(super) fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
     } else {
         None
     };
-    super::path::open_named(aliased.as_deref().unwrap_or(path), flags, mode)
+    let path = aliased.as_deref().unwrap_or(path);
+    super::path::open_named(path, flags, mode, super::fifos::open)
 }

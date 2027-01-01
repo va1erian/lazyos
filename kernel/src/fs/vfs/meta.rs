@@ -13,6 +13,8 @@ pub const S_IFREG: u16 = 0o100000;
 pub const S_IFDIR: u16 = 0o040000;
 /// Symbolic link.
 pub const S_IFLNK: u16 = 0o120000;
+/// FIFO (named pipe).
+pub const S_IFIFO: u16 = 0o010000;
 /// Set-user-ID and set-group-ID: `chown` clears both on a regular file, and
 /// `chmod` drops setgid for a caller outside the file's group (`setattr.rs`).
 pub const S_ISUID: u16 = 0o4000;
@@ -35,6 +37,9 @@ pub enum FileKind {
     /// A symbolic link, which only [`Vfs::follow`](super::Vfs::follow) goes
     /// through (docs/architecture/symlinks.md).
     Symlink,
+    /// A named pipe, which only [`Vfs::open_fifo`](super::Vfs::open_fifo)
+    /// opens (docs/architecture/fifos.md).
+    Fifo,
 }
 
 impl FileKind {
@@ -42,17 +47,20 @@ impl FileKind {
     pub fn need_dir(self) -> Result<(), FsError> {
         match self {
             FileKind::Dir => Ok(()),
-            FileKind::File => Err(FsError::NotDir),
+            FileKind::File | FileKind::Fifo => Err(FsError::NotDir),
             FileKind::Symlink => Err(FsError::Loop),
         }
     }
 
-    /// Refuse anything but a regular file; a link is [`FsError::Loop`].
+    /// Refuse anything but a regular file; a link is [`FsError::Loop`]. A
+    /// FIFO is refused too, so nothing that reads a file can be made to wait
+    /// for a writer that never comes.
     pub fn need_file(self) -> Result<(), FsError> {
         match self {
             FileKind::File => Ok(()),
             FileKind::Dir => Err(FsError::IsDir),
             FileKind::Symlink => Err(FsError::Loop),
+            FileKind::Fifo => Err(FsError::Invalid),
         }
     }
 }

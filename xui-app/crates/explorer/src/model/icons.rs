@@ -51,7 +51,7 @@ impl FileClass {
     pub(crate) fn of(entry: &Entry) -> FileClass {
         match entry.kind {
             Kind::Dir => FileClass::Folder,
-            Kind::File | Kind::Symlink => FileClass::from_name(&entry.name),
+            Kind::File | Kind::Symlink | Kind::Special => FileClass::from_name(&entry.name),
         }
     }
 
@@ -115,7 +115,7 @@ impl FileClass {
 pub fn icon_name(name: &OsStr, kind: Kind) -> &'static str {
     match kind {
         Kind::Dir => FileClass::Folder,
-        Kind::File | Kind::Symlink => FileClass::from_name(name),
+        Kind::File | Kind::Symlink | Kind::Special => FileClass::from_name(name),
     }
     .icon_name()
 }

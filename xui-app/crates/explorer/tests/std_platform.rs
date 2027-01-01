@@ -115,3 +115,17 @@ fn create_file_symlink(target: &Path, link: &Path) -> bool {
 fn create_file_symlink(_target: &Path, _link: &Path) -> bool {
     false
 }
+
+/// Opening a FIFO waits for its other end, so it must not pass for a file.
+#[cfg(unix)]
+#[test]
+fn a_fifo_is_no_file() {
+    let dir = std::env::temp_dir().join(format!("explorer-fifo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("report.pdf");
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+    let meta = StdPlatform::new().metadata(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((meta.kind, meta.size), (Kind::Special, None));
+}

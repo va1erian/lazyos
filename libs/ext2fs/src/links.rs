@@ -1,4 +1,4 @@
-//! Creating and removing names: `create`, `mkdir`, `link` and `unlink`
+//! Creating and removing names: `create`, `mkfifo`, `mkdir`, `link` and `unlink`
 //! (`symlink.rs` makes symbolic links).
 
 use super::*;
@@ -6,6 +6,23 @@ use super::*;
 impl Ext2 {
     /// Create an empty regular file owned by `owner`.
     pub fn create(&self, path: &str, mode: u16, owner: Owner) -> Result<InodeMeta, Ext2Error> {
+        self.create_empty(path, S_IFREG | (mode & 0o7777), FT_REGULAR, owner)
+    }
+
+    /// Create a FIFO owned by `owner`: an inode that never has a block.
+    pub fn mkfifo(&self, path: &str, mode: u16, owner: Owner) -> Result<InodeMeta, Ext2Error> {
+        self.create_empty(path, S_IFIFO | (mode & 0o7777), FT_FIFO, owner)
+    }
+
+    /// A new inode of `type_and_mode` with no blocks, named by an entry of
+    /// `file_type`.
+    fn create_empty(
+        &self,
+        path: &str,
+        type_and_mode: u16,
+        file_type: u8,
+        owner: Owner,
+    ) -> Result<InodeMeta, Ext2Error> {
         let _guard = self.lock.lock();
         let (parent_path, name) = split_parent(path)?;
         let parent_ino = self.resolve(parent_path)?;
@@ -20,7 +37,7 @@ impl Ext2 {
         let ino = self.alloc_inode(false)?;
         let mut inode = [0u8; INODE_CORE_SIZE];
         put32(&mut inode, INO_GENERATION, self.next_generation(ino));
-        put16(&mut inode, INO_MODE, S_IFREG | (mode & 0o7777));
+        put16(&mut inode, INO_MODE, type_and_mode);
         put16(&mut inode, INO_UID, owner.uid as u16);
         put16(&mut inode, INO_GID, owner.gid as u16);
         put16(&mut inode, INO_LINKS, 1);
@@ -31,7 +48,7 @@ impl Ext2 {
             let _ = self.free_inode(ino, false);
             return Err(error);
         }
-        match self.commit_entry(parent_ino, &mut parent, name, ino, FT_REGULAR) {
+        match self.commit_entry(parent_ino, &mut parent, name, ino, file_type) {
             Ok(()) => self.meta_of(ino),
             Err(error) => {
                 // Roll the fresh inode back; no name reached the disk.
@@ -228,7 +245,7 @@ impl Ext2 {
         let (child_ino, _) = self.find_entry(parent_ino, name)?;
         let mut child = self.read_inode(child_ino)?;
         match kind_from_mode(le16(&child, INO_MODE)) {
-            Some(FileKind::File | FileKind::Symlink) => {}
+            Some(FileKind::File | FileKind::Symlink | FileKind::Fifo) => {}
             Some(FileKind::Dir) | None => return Err(Ext2Error::IsDir),
         }
         if parked && le16(&child, INO_LINKS) <= 1 {

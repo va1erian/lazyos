@@ -34,9 +34,9 @@ impl TreeFs for SysFs {
     fn stat(&mut self, path: &str) -> Result<Option<Node>, i64> {
         match files::stat(path) {
             Ok((_, Kind::Dir)) => Ok(Some(Node::Dir)),
-            // A link is a leaf: a removal takes the link away, and a write or a
-            // directory asked for through it is refused by the kernel.
-            Ok((size, Kind::File | Kind::Link)) => Ok(Some(Node::File(size))),
+            // A link or a FIFO is a leaf: a removal takes it away, and a write or
+            // a directory asked for through it is refused by the kernel.
+            Ok((size, Kind::File | Kind::Link | Kind::Fifo)) => Ok(Some(Node::File(size))),
             Err(ENOENT) => Ok(None),
             Err(code) => Err(code),
         }
