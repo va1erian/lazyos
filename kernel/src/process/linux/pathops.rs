@@ -131,11 +131,10 @@ fn rename_paths(from: &str, to: &str) -> u64 {
     }
 }
 
-/// Whether the caller may use `path` as `mask` (`vfs::READ`/`WRITE`/`EXECUTE`)
+/// Whether `id` may use `path` as `mask` (`vfs::READ`/`WRITE`/`EXECUTE`)
 /// asks: the ABI mounts first, then the fabricated entries, which carry a mode
 /// of their own. `NotFound` when nothing is there.
-pub(super) fn check_path(path: &str, mask: u8) -> Result<(), FsError> {
-    let id = Id::current();
+pub(super) fn check_path(id: Id, path: &str, mask: u8) -> Result<(), FsError> {
     match crate::fs::abi_check(id, path, mask) {
         Ok(_) => Ok(()),
         Err(FsError::NotFound) => match synthetic_meta(path) {
@@ -157,25 +156,37 @@ pub(super) fn sys_faccessat(dirfd: u64, path: u64, mode: u64) -> u64 {
     access_at(dirfd, path, mode, 0)
 }
 
-/// `faccessat2(dirfd, path, mode, flags)`. `AT_EACCESS` changes nothing (a
-/// task has one id); `AT_SYMLINK_NOFOLLOW` asks about a link itself, whose
+/// `faccessat2(dirfd, path, mode, flags)`. `AT_EACCESS` asks about the
+/// effective ids, the others about the real ones (the links on the way are
+/// followed with the effective ids in both); `AT_SYMLINK_NOFOLLOW` asks about a link itself, whose
 /// mode refuses nobody.
 pub(super) fn sys_faccessat2(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
-    const AT_EACCESS: u64 = 0x200;
     if mode & !0o7 != 0 || flags & !(AT_SYMLINK_NOFOLLOW | AT_EACCESS | AT_EMPTY_PATH) != 0 {
         return err(EINVAL);
     }
     if flags & AT_EMPTY_PATH != 0 && read_path(path).is_ok_and(|path| path.is_empty()) {
-        return access_fd(dirfd, (mode & 0o7) as u8);
+        return access_fd(asker(flags), dirfd, (mode & 0o7) as u8);
     }
     access_at(dirfd, path, mode, flags)
 }
 
+/// Use the effective ids instead of the real ones.
+const AT_EACCESS: u64 = 0x200;
+
+/// Who an access check with `flags` is about.
+fn asker(flags: u64) -> Id {
+    if flags & AT_EACCESS != 0 {
+        Id::current()
+    } else {
+        Id::real()
+    }
+}
+
 /// `faccessat2` with `AT_EMPTY_PATH`: what the descriptor itself is open on.
-fn access_fd(dirfd: u64, mask: u8) -> u64 {
+fn access_fd(id: Id, dirfd: u64, mask: u8) -> u64 {
     let dirfd = dirfd_arg(dirfd);
     if dirfd == AT_FDCWD {
-        return match check_path(&crate::task::cwd(), mask) {
+        return match check_path(id, &crate::task::cwd(), mask) {
             Ok(()) => 0,
             Err(error) => fs_err(error),
         };
@@ -199,7 +210,7 @@ fn access_fd(dirfd: u64, mask: u8) -> u64 {
         times: attrs.times,
         ino: attrs.ino,
     };
-    match vfs::check_access(&meta, Id::current(), mask) {
+    match vfs::check_access(&meta, id, mask) {
         Ok(()) => 0,
         Err(error) => fs_err(error),
     }
@@ -222,7 +233,7 @@ fn access_at(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
         }
     }
     let mask = if kept_link { 0 } else { (mode & 0o7) as u8 };
-    match check_path(&path, mask) {
+    match check_path(asker(flags), &path, mask) {
         Ok(()) => 0,
         Err(error) => fs_err(error),
     }

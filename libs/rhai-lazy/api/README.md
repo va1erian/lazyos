@@ -45,6 +45,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::files`](#sysfiles) | `os.lazy.files.v1` |
 | [`sys::gpu`](#sysgpu) | `os.lazy.gpu.v1` |
 | [`sys::healthd`](#syshealthd) | `os.lazy.healthd.v1` |
+| [`sys::identity`](#sysidentity) | `os.lazy.identity.v1` |
 | [`sys::init`](#sysinit) | `os.lazy.init.v1` |
 | [`sys::init_app`](#sysinit_app) | `os.lazy.init.app.v1` |
 | [`sys::init_app_events`](#sysinit_app_events) | `os.lazy.init.app.events.v1` |
@@ -361,6 +362,19 @@ The service health aggregator (issue #93): retained health rows, a
 |---|---|---|
 | `system/health/summary` | `HealthRecord` | `on_summary(handler)`, `subscribe_summary()`, `publish_summary(payload)` |
 | `system/health/{name}` | `HealthRecord` | `health_topic(name)`, `on_health(name, handler)`, `subscribe_health(name)`, `publish_health(name, payload)` |
+
+## `sys::identity`
+
+Interface `os.lazy.identity.v1`, source [`identity.rhai`](identity.rhai).
+
+Who the calling task is, and how it lowers itself
+
+| Function | IDL | About |
+|---|---|---|
+| `get()` | `Get() -> (user: Ids, group: Ids)` | The caller's ids. |
+| `set_user(real, effective, saved)` | `SetUser(real: Option<U32>, effective: Option<U32>, saved: Option<U32>) -> ()` | Change the caller's user ids; an absent one stays. While the effective |
+| `set_group(real, effective, saved)` | `SetGroup(real: Option<U32>, effective: Option<U32>, saved: Option<U32>) -> ()` | Change the caller's group ids; an absent one stays. Change the group |
+| `new_ids()` | struct `Ids` | a `Ids` at its zero value |
 
 ## `sys::init`
 

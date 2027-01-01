@@ -169,6 +169,12 @@ pub const DENY: &[Deny] = &[
         reason: "the label policy loader",
     },
     Deny {
+        interface: "os.lazy.identity.v1",
+        when: DenyWhen::Always,
+        // A change needs a capability no tool holds: defence in depth again.
+        reason: "changing which user a program runs as",
+    },
+    Deny {
         interface: "os.lazy.process.label.spawn.v1",
         when: DenyWhen::UnlessDevelop,
         reason: "running a child under another label",

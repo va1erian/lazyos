@@ -124,7 +124,9 @@ memory/fds/handles within their quota, and race multi-threaded code.
 Credentials travel with every Messenger message and syscall and are copied into
 audit records. The kernel keeps `uid/gid/caps/label/session` in the task struct;
 `setuid`-like transitions are only allowed toward *less* privilege or through the
-elevation service. A label is assigned once, when a child is created, by an
+elevation service. A program that lowers itself may keep the ids it had and come
+back to them, until it gives them up or starts another program
+([`architecture/identity.md`](architecture/identity.md)). A label is assigned once, when a child is created, by an
 unlabelled `CAP_SETUID` holder (`init`); the one exception is an IDE package
 with `develop = true` spawning a child into a `dev:` label that `pkgd` holds an
 approved rule set for: same uid, gid and session, never more capabilities

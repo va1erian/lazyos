@@ -1,0 +1,41 @@
+service "os.lazy.identity" implements os.lazy.identity.v1;
+
+/// Who the calling task is, and how it lowers itself
+/// (`docs/architecture/identity.md`). The kernel itself serves this interface
+/// (`docs/architecture/kernel-services.md`): a call reads or changes the ids of
+/// the task that made it and of no other, by the same rules as the Linux calls
+/// (`getresuid`, `setresuid` and their relatives).
+///
+/// A task has a real, an effective and a saved user id, and the same for its
+/// group. Only the effective ones count: files, services and the audit log
+/// judge the task by them. The other two are ids it may come back to.
+///
+/// Nobody gains anything here. A task may pick among the ids it has; another
+/// one takes the capability to change ids, and user 0 is never given to a task
+/// that does not have it among its three. A refusal is the standard error
+/// field with `EPERM`, and is audited like a change.
+interface os.lazy.identity.v1 {
+    default deadline=5s;
+
+    /// The three ids of a user or a group.
+    struct Ids {
+        real: U32 = 1,
+        effective: U32 = 2,
+        // Kept to come back to.
+        saved: U32 = 3
+    }
+
+    /// The caller's ids.
+    method Get() -> (user: Ids = 1, group: Ids = 2) retry=safe;
+
+    /// Change the caller's user ids; an absent one stays. While the effective
+    /// id is not 0, capabilities that came with user 0 are put away. Once none
+    /// of the three is 0 they are gone for good: to give user 0 up, set all
+    /// three. Starting a program also leaves only the effective id. `EINVAL`
+    /// for the id 4294967295, which nobody has.
+    method SetUser(real: Option<U32> = 1, effective: Option<U32> = 2, saved: Option<U32> = 3) -> ();
+
+    /// Change the caller's group ids; an absent one stays. Change the group
+    /// before the user: afterwards the capability it takes may be gone.
+    method SetGroup(real: Option<U32> = 1, effective: Option<U32> = 2, saved: Option<U32> = 3) -> ();
+}

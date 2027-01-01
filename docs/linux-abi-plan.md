@@ -296,6 +296,10 @@ truncate, `fsync`, `statfs`, POSIX unlink-while-open), writes persist, and the
 on ext2 and the ramfs, with stricter rules than Linux's on whose links root and
 the services follow; see [architecture/symlinks.md](architecture/symlinks.md).
 
+Real, effective and saved ids work as on Linux for a program that has the
+capability to change them, except that `execve` keeps only the effective one; see
+[architecture/identity.md](architecture/identity.md).
+
 ### L3 — Threads and synchronization
 Syscalls: `clone`(56) `futex`(202, at least `WAIT`/`WAKE`/`REQUEUE`/`CMP_REQUEUE`)
 `sched_yield`(24) `set_tid_address`(218) `set_robust_list`(273) `madvise`(28)

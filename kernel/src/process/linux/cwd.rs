@@ -160,7 +160,7 @@ fn enter(path: &str) -> u64 {
     if meta.kind != FileKind::Dir {
         return err(ENOTDIR);
     }
-    if let Err(error) = check_path(path, vfs::EXECUTE) {
+    if let Err(error) = check_path(Id::current(), path, vfs::EXECUTE) {
         return fs_err(error);
     }
     task::set_cwd(path);

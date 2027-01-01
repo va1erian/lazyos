@@ -50,6 +50,7 @@ channel, buffer or ring cannot be called from a script and is listed as such.
 | [`sys::files`](files.md) | `os.lazy.files.v1` | Files, the desktop file explorer (`os.lazy.files`, issue #488). | [wire](../../idl/os.lazy.files.v1.md) |
 | [`sys::gpu`](gpu.md) | `os.lazy.gpu.v1` | The Intel GPU service (`gpud`, docs/kabylake-gpu-plan.md, stage G1: "Adopt + observe"). | [wire](../../idl/os.lazy.gpu.v1.md) |
 | [`sys::healthd`](healthd.md) | `os.lazy.healthd.v1` | The service health aggregator (issue #93): retained health rows, a heartbeat channel and the aggregate snapshot. | [wire](../../idl/os.lazy.healthd.v1.md) |
+| [`sys::identity`](identity.md) | `os.lazy.identity.v1` | Who the calling task is, and how it lowers itself (`docs/architecture/identity.md`). | [wire](../../idl/os.lazy.identity.v1.md) |
 | [`sys::init`](init.md) | `os.lazy.init.v1` | The userspace service supervisor (issues #93, #158): the supervision table, the built-in app registry and the app-launch path. | [wire](../../idl/os.lazy.init.v1.md) |
 | [`sys::init_app`](init_app.md) | `os.lazy.init.app.v1` | A launched app's own line to `init` (docs/tray-plan.md section 5), served by `init` under the name `os.lazy.init.app`. | [wire](../../idl/os.lazy.init.app.v1.md) |
 | [`sys::init_app_events`](init_app_events.md) | `os.lazy.init.app.events.v1` | What `init` sends an app on the channel it transferred with `Watch`. | [wire](../../idl/os.lazy.init.app.events.v1.md) |

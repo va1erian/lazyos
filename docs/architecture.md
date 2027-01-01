@@ -39,6 +39,7 @@ used only where the line is a stable anchor.
 | Messenger fabric (registry/topics/stats/syscalls) | [ipc-fabric.md](architecture/ipc-fabric.md) | `kernel/src/ipc/{registry,topics,stats,syscalls}.rs` | #69, #70, #89, #92, S1/S2 |
 | Filesystem (VFS/ramfs/FAT/ext2, ext2 OS volume at `/`) | [filesystem.md](architecture/filesystem.md) | `kernel/src/fs/{mod,vfs,ramfs,ext2,mounts}.rs`, `kernel/src/fs/fat/`, `libs/ext2fs`, `libs/fhs` | #98, #99, S3, [filesystem plan](filesystem-plan.md) F0-F5 |
 | Symbolic links (who follows them, and who never does) | [symlinks.md](architecture/symlinks.md) | `kernel/src/fs/vfs/follow.rs`, `kernel/src/process/linux/cwd.rs`, `libs/ext2fs/src/symlink.rs` | [Linux ABI plan](linux-abi-plan.md) |
+| Real, effective and saved ids (a program that lowers itself) | [identity.md](architecture/identity.md) | `kernel/src/ipc/credentials/ids.rs`, `kernel/src/process/linux/creds.rs` | [Linux ABI plan](linux-abi-plan.md) |
 | Interfaces the kernel serves itself (`os.lazy.vfs.v1`) | [kernel-services.md](architecture/kernel-services.md) | `kernel/src/ipc/{kernel_services,channels/served}*`, `idl/vfs.midl` | |
 | Block devices (ATA/virtio) | [block-devices.md](architecture/block-devices.md) | `kernel/src/block/{mod,ata,virtio,stats}.rs` | #100, S3 |
 | Block cache (ext2 write-back, crash ordering, periodic flusher) | [block-cache.md](architecture/block-cache.md) | `libs/ext2fs/src/{cache/,commit.rs}`, `kernel/src/fs/{ext2/cache,flusher}.rs` | filesystem plan section 5 |
