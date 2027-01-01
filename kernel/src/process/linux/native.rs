@@ -267,15 +267,21 @@ fn spawn_errno(error: SpawnError) -> u64 {
     }
 }
 
-/// [`spawn`] for an `execve`: the caller's pid is the new program's from here
-/// on, and its user's.
+/// [`spawn`] for an `execve`: as with a Linux program the other threads end,
+/// and the caller's pid is the new program's from here on, and its user's.
 pub(crate) fn launch<A: AsRef<[u8]>, I: crate::process::image::Image + ?Sized>(
     file: &'static str,
     elf: &I,
     argv: &[A],
 ) -> Result<usize, u64> {
     let slot = spawn(file, elf, argv)?;
-    crate::ipc::credentials::settle_process(task::current());
+    let me = task::current();
+    if task::dethread().is_err() {
+        // This process is ending, or another thread's `execve` won.
+        let _ = signal::kill(me, slot as i64, signal::SIGKILL, SigInfo::kernel());
+        return Err(EAGAIN);
+    }
+    crate::ipc::credentials::settle_process(me, task::linuxstate::tgid());
     Ok(slot)
 }
 

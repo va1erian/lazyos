@@ -42,7 +42,7 @@
 //!
 //! **Flooding.** An expiry whose signal is already pending for its target, or
 //! ignored, only re-arms and counts an overrun: no table walk, no wakeup. Each
-//! user is capped at [`MAX_POSIX_PER_UID`] POSIX timers (unless privileged)
+//! user is capped at [`MAX_POSIX_PER_UID`] POSIX timers (unless privileged or root)
 //! and the interval floor is 1 ms unprivileged, so an unprivileged program
 //! can cost the interrupt path a bounded amount. The interval timers have a
 //! pool of their own ([`INTERVAL_POOL`]) and cannot be starved by
@@ -74,8 +74,8 @@ pub const POSIX_POOL: usize = 1024;
 pub const MAX_TIMERS: usize = INTERVAL_POOL + POSIX_POOL;
 /// POSIX timers one process may own (`RLIMIT_SIGPENDING` stands in on Linux).
 pub const MAX_POSIX_PER_PROCESS: usize = 64;
-/// POSIX timers one user may own across all its processes, unless it holds
-/// `CAP_SYS_ADMIN`: a user cannot take the whole pool by forking.
+/// POSIX timers one user may own across all its processes, unless it is root or
+/// holds `CAP_SYS_ADMIN`: a user cannot take the whole pool by forking.
 pub const MAX_POSIX_PER_UID: usize = 128;
 /// Shortest repeat interval of a privileged caller (nanoseconds). A shorter
 /// one would turn into an interrupt storm; Linux rounds up to its clock
@@ -88,6 +88,7 @@ pub const MIN_INTERVAL_UNPRIVILEGED_NS: u64 = 1_000_000;
 /// Who arms a timer: the identity its quota and its interval floor follow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Caller {
+    /// Who pays (`credentials::payer_of`); uid 0 has no per-user cap.
     pub uid: u32,
     /// Holds `CAP_SYS_ADMIN`: no per-user cap, the short interval floor.
     pub privileged: bool,

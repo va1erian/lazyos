@@ -265,16 +265,15 @@ pub fn settle(slot: usize) {
     }
 }
 
-/// [`settle`] for a process whose calling thread `slot` started a program as a
-/// child and only waits for it from here on, under the program's pid. The
-/// child's record ([`inherit_program`]) stands for the caller's.
-pub fn settle_process(slot: usize) {
-    for thread in crate::task::family::threads_of(slot) {
-        if thread == slot {
-            let_go(slot);
-        } else {
-            settle(thread);
-        }
+/// [`settle`] for a process whose last thread `slot` started a program as a
+/// child and only waits for it from here on, under the program's pid: `leader`,
+/// the slot that holds the pid (another one if the leader ended first), becomes
+/// the program's user's too. The child's record ([`inherit_program`]) stands for
+/// both.
+pub fn settle_process(slot: usize, leader: usize) {
+    let_go(slot);
+    if leader != slot {
+        inherit(slot, leader);
     }
 }
 

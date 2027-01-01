@@ -228,7 +228,18 @@ pub fn pools() -> Result<(), String> {
         third == Err(itimer::Error::NoSpace),
         "the per-user cap was not enforced: {third:?}"
     );
-    // Root lowered to that user is still root's to count.
+    // Root lowered to that user is still root's to count, and root has no cap.
+    let root = Caller {
+        uid: 0,
+        privileged: false,
+    };
+    for space in 0..itimer::MAX_POSIX_PER_UID / per {
+        for _ in 0..per {
+            let space = crate::mem::AddressSpace::from_raw(u64::MAX - 20 + space as u64);
+            itimer::create(space, 1, root, Notify::Process, SIGUSR1, None, 1)
+                .map_err(|error| format!("root: {error:?}"))?;
+        }
+    }
     let me = task::current();
     credentials::set(me, Cred::ROOT);
     let to = credentials::Change::Each(None, Some(4242), None);
