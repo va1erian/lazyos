@@ -35,15 +35,16 @@ pub fn sched_getaffinity_reports_one_cpu() -> Result<(), String> {
     Ok(())
 }
 
-/// A sub-word buffer gets one byte (CPU 0) and no more; empty is 0.
+/// Room for less than a word, or for a part of one, is refused as on Linux, and
+/// nothing is written.
 pub fn sched_getaffinity_short_buffers() -> Result<(), String> {
     fresh()?;
-    let mut one = [0xAAu8; 4];
-    check!(getaffinity(1, &mut one) == 1, "one-byte request");
-    check!(one == [1, 0xAA, 0xAA, 0xAA], "one-byte mask: {one:?}");
-    let mut none = [0xAAu8; 4];
-    check!(getaffinity(0, &mut none) == 0, "zero-length request");
-    check!(none == [0xAA; 4], "zero-length request wrote: {none:?}");
+    for len in [0, 1, 7, 9, 127] {
+        let mut mask = [0xAAu8; 128];
+        let got = getaffinity(len, &mut mask) as i64;
+        check!(got == -22, "{len} bytes of room gave {got}");
+        check!(mask == [0xAA; 128], "{len} bytes of room were written");
+    }
     Ok(())
 }
 
@@ -53,15 +54,15 @@ pub fn sched_getaffinity_soak_bounds() -> Result<(), String> {
     for round in 0..5000usize {
         let len = 1 + round % 200;
         let mut buf = vec![0x5Au8; len + 16];
-        let got = getaffinity(len, &mut buf[..len]) as usize;
-        // A request of 8+ bytes gets the whole word; a shorter one gets byte 0.
-        let want = if len >= 8 { 8 } else { 1 };
+        let got = getaffinity(len, &mut buf[..len]) as i64;
+        let want = if len % 8 == 0 { 8 } else { -22 };
         check!(got == want, "round {round}: len {len} returned {got}");
+        let written = got.max(0) as usize;
         check!(
-            buf[len..].iter().all(|&b| b == 0x5A),
+            buf[written..].iter().all(|&b| b == 0x5A),
             "round {round}: overrun"
         );
-        check!(buf[0] == 1, "round {round}: CPU 0 missing");
+        check!(written == 0 || buf[0] == 1, "round {round}: no CPU 0");
     }
     Ok(())
 }

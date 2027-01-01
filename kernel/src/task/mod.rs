@@ -32,10 +32,8 @@
 //! The kernel task (slot 0, the multiplexer) is `Interactive` and competes
 //! like any other task; it cannot starve user work because `mux::run` parks it
 //! with [`idle`] between frames, so it is `Runnable` only for the quantum it
-//! needs to repaint. Linux `getpriority`/`setpriority` are not wired to
-//! [`set_priority`] yet: syscall dispatch lives in `crate::process::linux`,
-//! outside this module, and should map nice values onto these classes when it
-//! lands.
+//! needs to repaint. A Linux nice value changes a task's weight within its
+//! class ([`sched_update`]), never the class.
 
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
@@ -175,7 +173,10 @@ pub use schedule::{context_switches, departures, scheduler_entries};
 pub use schedule::{expire_due, TICKS};
 #[cfg(lazyos_tests)]
 pub use schedupdate::sched_snapshot;
-pub use schedupdate::{sched_read, sched_update, SchedTarget, UpdateError};
+pub use schedupdate::{
+    sched_group, sched_named, sched_read, sched_update, sched_update_in, SchedGroup, SchedTarget,
+    UpdateError,
+};
 pub use spawn::*;
 pub use stats::*;
 pub use waiting::*;

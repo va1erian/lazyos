@@ -26,6 +26,8 @@ gone, so an answer is about the process that has the number at that moment.
 | Describe | 582948360 | sync | `(pid: U32) -> (info: ProcessInfo)` |
 | ListThreads | 99356674 | sync | `(pid: U32, after: U32) -> (tids: Array<U32>)` |
 | DescribeThread | 1855255304 | sync | `(pid: U32, tid: U32) -> (info: ProcessInfo)` |
+| GetScheduling | 145358369 | sync | `(tid: U32) -> (scheduling: Scheduling)` |
+| SetScheduling | 573674701 | sync | `(tid: U32, scheduling: Scheduling) -> ()` |
 | System | 254903484 | sync | `() -> (info: SystemInfo)` |
 
 ## Service
@@ -40,6 +42,8 @@ gone, so an answer is about the process that has the number at that moment.
 | Describe | this interface | - | 5000 ms | safe |
 | ListThreads | this interface | - | 5000 ms | safe |
 | DescribeThread | this interface | - | 5000 ms | safe |
+| GetScheduling | this interface | - | 5000 ms | safe |
+| SetScheduling | this interface | - | 5000 ms | safe |
 | System | this interface | - | 5000 ms | safe |
 
 ## struct `OwnerIds`
@@ -73,6 +77,16 @@ gone, so an answer is about the process that has the number at that moment.
 - `release: String`
 - `host_name: String`
 
+## struct `Scheduling`
+
+- `policy: SchedPolicy`
+- `nice: I32`
+- `reset_on_fork: Bool`
+
 ## enum `RunState`
 
 - Running, Sleeping, DiskWait, Stopped, Zombie
+
+## enum `SchedPolicy`
+
+- Other, Batch, Idle

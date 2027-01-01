@@ -75,7 +75,7 @@ service is the standard error field with a Linux errno.
   has its file rules asked about every path. Developer tools may call
   `os.lazy.vfs.v1` (`tools/devtool/reviewed_interfaces.txt`), which opens nothing
   their file calls do not, and `os.lazy.process.v1`, which tells what `/proc`
-  does, and are denied `os.lazy.identity.v1`
+  does and changes how the caller's own threads are scheduled, and are denied `os.lazy.identity.v1`
   (`devtool::DENY`).
 
 ## Adding one

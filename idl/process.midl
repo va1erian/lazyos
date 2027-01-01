@@ -79,6 +79,24 @@ interface os.lazy.process.v1 {
         host_name: String = 7
     }
 
+    /// How a thread shares the processor with others of its importance.
+    enum SchedPolicy {
+        // By its nice value.
+        Other,
+        // The same; programs tell with it that they compute and do not talk.
+        Batch,
+        // The smallest share there is, whatever the nice value.
+        Idle
+    }
+
+    struct Scheduling {
+        policy: SchedPolicy = 1,
+        // -20 (most CPU) to 19 (least).
+        nice: I32 = 2,
+        // Whether its children start without what made it more important.
+        reset_on_fork: Bool = 3
+    }
+
     /// The pids above `after`, lowest first, 256 at most. Start with 0 and go on
     /// with the last one received until none comes.
     method List(after: U32 = 1) -> (pids: Array<U32> = 1) retry=safe;
@@ -93,6 +111,14 @@ interface os.lazy.process.v1 {
     /// Thread `tid` of process `pid` (0: the caller's own). `ESRCH` when there is
     /// none.
     method DescribeThread(pid: U32 = 1, tid: U32 = 2) -> (info: ProcessInfo = 1) retry=safe;
+
+    /// How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none.
+    method GetScheduling(tid: U32 = 1) -> (scheduling: Scheduling = 1) retry=safe;
+
+    /// Change it. Of another process, to make the thread more important than it
+    /// is, or to clear `reset_on_fork`, a caller needs privilege: `EPERM`. With policy `Idle` the nice
+    /// value given is not looked at and the thread's stays.
+    method SetScheduling(tid: U32 = 1, scheduling: Scheduling = 2) -> () retry=safe;
 
     /// What the system says about itself.
     method System() -> (info: SystemInfo = 1) retry=safe;

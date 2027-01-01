@@ -823,12 +823,16 @@ The processes of the system, and what the system says about itself
 | `describe(pid)` | `Describe(pid: U32) -> (info: ProcessInfo)` | The process `pid`; 0 is the caller's own. `ESRCH` when there is none. |
 | `list_threads(pid, after)` | `ListThreads(pid: U32, after: U32) -> (tids: Array<U32>)` | The threads of process `pid` (0: the caller's own) above `after`, as in |
 | `describe_thread(pid, tid)` | `DescribeThread(pid: U32, tid: U32) -> (info: ProcessInfo)` | Thread `tid` of process `pid` (0: the caller's own). `ESRCH` when there is |
+| `get_scheduling(tid)` | `GetScheduling(tid: U32) -> (scheduling: Scheduling)` | How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none. |
+| `set_scheduling(tid, scheduling)` | `SetScheduling(tid: U32, scheduling: Scheduling) -> ()` | Change it. Of another process, to make the thread more important than it |
 | `system()` | `System() -> (info: SystemInfo)` | What the system says about itself. |
 | `new_owner_ids()` | struct `OwnerIds` | a `OwnerIds` at its zero value |
 | `new_process_info()` | struct `ProcessInfo` | a `ProcessInfo` at its zero value |
 | `new_system_info()` | struct `SystemInfo` | a `SystemInfo` at its zero value |
+| `new_scheduling()` | struct `Scheduling` | a `Scheduling` at its zero value |
 
 - `RUN_STATE` = the `RunState` variants; `RUN_STATE_RUNNING`, `RUN_STATE_SLEEPING`, `RUN_STATE_DISK_WAIT`, `RUN_STATE_STOPPED`, `RUN_STATE_ZOMBIE`
+- `SCHED_POLICY` = the `SchedPolicy` variants; `SCHED_POLICY_OTHER`, `SCHED_POLICY_BATCH`, `SCHED_POLICY_IDLE`
 
 ## `sys::messenger_registry`
 

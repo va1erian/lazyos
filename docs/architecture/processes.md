@@ -258,7 +258,7 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   (`LinuxExtras::thread_signals`), shown as `LazyOS_ThreadSignals` in
   `/proc/self/status`; the `jsc` fixture's scripts read it and the judge
   requires it to be positive for `suspend` (`compat_threadsig_*count*`).
-- **Scheduling attributes** (`process/linux/{schedattr,procattr}.rs`,
+- **Scheduling attributes** (`process/linux/{schedattr,schedcalls}.rs`,
   `task/schedupdate.rs`). `sched_yield` (24), `sched_getparam` (143),
   `sched_getscheduler` (145), `sched_get_priority_max`/`min` (146, 147),
   `sched_setattr` (314) and `sched_getattr` (315). The plain policies
@@ -279,14 +279,23 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   bits (`EINVAL` above `INT_MAX`, `ESRCH` for an empty slot); without
   `CAP_SYS_ADMIN` a caller may change only tasks of its own process (same
   thread-group leader and uid), never another process of its uid such as a
-  native service, while privileged callers reach any slot. Reading is open.
-  `sched_setscheduler` (144), `sched_setparam` (142), `setpriority` (141) and
-  `getpriority` (140) are not offered (`ENOSYS`, pinned by
-  `compat_schedattr_other_setters_not_offered`), so no other call can move
-  the policy or nice value behind `sched_getattr`. WTF calls `sched_setattr`
-  directly; musl's `pthread_setschedparam` (`sched_setscheduler`) and
-  `pthread_setschedprio` (`sched_setparam`) get `ENOSYS`. Tests: `compat_schedattr_*` (including the two-thread soak
-  and the guard-demotion case).
+  native service, while privileged callers reach any slot. Reading is open, but
+  a confined caller finds no process but its own (`ESRCH`).
+  The other calls of the family (`process/linux/schedcalls.rs`) go by the same
+  rules and functions: `sched_setscheduler` and `sched_setparam` leave the nice
+  value alone, and `setpriority` changes only that, of one thread, of a
+  process group or of a user (the threads that are not the caller's own are
+  skipped and the answer is `EPERM`; raising the importance is `EACCES`).
+  `SCHED_FIFO` and `SCHED_RR` have priorities 1 to 99 and are refused.
+  A forked child, a thread and a program started by the task, native or
+  not, begin with the task's policy and nice value. A native program that
+  `execve` starts runs in a slot of its own while the caller's pid waits for
+  it, so a later change by that pid does not reach the program. `sched_rr_get_interval` is a timer period. Programs see one processor, so
+  `sched_setaffinity` takes any mask with processor 0 and answers `EINVAL` to
+  the others. Native programs have `GetScheduling` and `SetScheduling` of
+  `os.lazy.process.v1`, which are the same functions. Tests:
+  `compat_schedattr_*` (including the two-thread soak and the guard-demotion
+  case) and `compat_sched_*`.
 - File I/O runs against the ABI's own mount table. In the configured layout it
   mounts the same volumes as the native table (ext2 `/`, `/home`, ramfs `/tmp`;
   `fs/mounts.rs`), with no overlay; only the legacy layout roots it at the

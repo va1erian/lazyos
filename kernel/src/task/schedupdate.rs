@@ -15,7 +15,9 @@
 
 use super::linuxstate::SchedState;
 use super::*;
-use crate::ipc::credentials::{self, Cred};
+use alloc::vec::Vec;
+
+use crate::ipc::credentials::{self, Cred, Whose};
 
 /// What [`sched_update`] shows its decision: the target as it is right now.
 #[derive(Clone, Copy, Debug)]
@@ -33,6 +35,47 @@ pub enum UpdateError<E> {
     NoSuchTask,
     /// The decision refused, with its own reason.
     Refused(E),
+}
+
+/// The tasks a `setpriority` names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SchedGroup {
+    Task(usize),
+    /// Every thread of every process of the group.
+    Pgrp(usize),
+    /// Every thread of every process with this real user id, the kernel's own
+    /// task left out.
+    User(u32),
+}
+
+/// The task the id `tid` stands for: for a process the thread it goes on as
+/// ([`family::first_thread`]), even one that has finished and is not reaped.
+pub fn sched_named(tid: usize) -> Option<usize> {
+    let tasks = TASKS.lock();
+    if !matches!(tasks.get(tid), Some(Some(_))) {
+        return None;
+    }
+    Some(family::first_thread(&tasks, tid))
+}
+
+/// Whether the task in `slot` is one of `group`. The kernel's own task is
+/// nobody's.
+fn belongs(group: SchedGroup, slot: usize, task: &Task) -> bool {
+    let live = slot != KERNEL_TASK && task.state != TaskState::Done;
+    match group {
+        SchedGroup::Task(named) => slot == named,
+        SchedGroup::Pgrp(pgid) => live && task.pgid == pgid,
+        SchedGroup::User(uid) => live && credentials::ids_of(slot, Whose::User).real == uid,
+    }
+}
+
+/// The tasks of `group`, lowest slot first. Any of them may be gone when the
+/// answer is used: [`sched_update_in`] looks again.
+pub fn sched_group(group: SchedGroup) -> Vec<usize> {
+    let tasks = TASKS.lock();
+    let member =
+        |(slot, task): (usize, &Option<Task>)| belongs(group, slot, task.as_ref()?).then_some(slot);
+    tasks.iter().enumerate().filter_map(member).collect()
 }
 
 /// What `slot` has set (the default for a task that never called), or `None`
@@ -69,11 +112,22 @@ pub fn sched_update<E>(
     slot: usize,
     decide: impl FnOnce(SchedTarget) -> Result<SchedState, E>,
 ) -> Result<(), UpdateError<E>> {
+    sched_update_in(SchedGroup::Task(slot), slot, decide)
+}
+
+/// [`sched_update`] of a task that [`sched_group`] named, if it still is one of
+/// `group`.
+pub fn sched_update_in<E>(
+    group: SchedGroup,
+    slot: usize,
+    decide: impl FnOnce(SchedTarget) -> Result<SchedState, E>,
+) -> Result<(), UpdateError<E>> {
     let mut tasks = TASKS.lock();
     let leader = family::leader_of(&tasks, slot);
     let task = tasks
         .get_mut(slot)
         .and_then(|task| task.as_mut())
+        .filter(|task| belongs(group, slot, task))
         .ok_or(UpdateError::NoSuchTask)?;
     let target = SchedTarget {
         state: task.linux.sched,

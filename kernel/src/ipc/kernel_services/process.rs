@@ -6,6 +6,9 @@
 //! * a confined task sees its own process and no other;
 //! * anybody else sees every process, as `top` does, but the ids and the name a
 //!   program gave itself of its own user's only.
+//!
+//! How a thread is scheduled is read and changed by the functions of the Linux
+//! calls ([`scheduling`]).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -18,6 +21,7 @@ pub use messenger_generated::os_lazy_process_v1 as wire;
 use super::{encode, Request};
 use crate::ipc::confine;
 use crate::ipc::credentials::{self, Ids};
+use crate::process::linux::scheduling;
 use crate::process::linux::{HOST_NAME, OS_TYPE, RELEASE};
 use crate::task::process::view::{self, ProcView};
 use crate::task::{self, TaskState, WaitKind};
@@ -67,9 +71,26 @@ impl wire::Server for Processes {
         describe(named(pid), Some(tid as usize)).ok_or_else(gone)
     }
 
+    fn get_scheduling(&mut self, _cx: &Caller, tid: u32) -> Result<wire::Scheduling, Fault> {
+        scheduling::get(tid).map_err(refused)
+    }
+
+    fn set_scheduling(
+        &mut self,
+        _cx: &Caller,
+        tid: u32,
+        scheduling: wire::Scheduling,
+    ) -> Result<(), Fault> {
+        scheduling::set(tid, &scheduling).map_err(refused)
+    }
+
     fn system(&mut self, _cx: &Caller) -> Result<wire::SystemInfo, Fault> {
         Ok(system())
     }
+}
+
+fn refused(errno: u64) -> Fault {
+    Fault::errno(Errno::new(errno as i64))
 }
 
 fn gone() -> Fault {
@@ -94,8 +115,9 @@ fn alone() -> bool {
     confine::confined(credentials::of(task::current()).label_id)
 }
 
-/// Whether the caller may know of process `pid` at all.
-fn in_sight(pid: usize) -> bool {
+/// Whether the caller may know of process `pid` at all. The scheduling calls ask
+/// this too.
+pub fn in_sight(pid: usize) -> bool {
     pid == task::linuxstate::tgid() || !alone()
 }
 

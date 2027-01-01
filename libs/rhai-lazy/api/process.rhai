@@ -63,6 +63,22 @@ fn describe_thread(pid, tid) {
     msg::connect("os.lazy.process.v1").invoke("DescribeThread", [pid, tid])
 }
 
+/// `GetScheduling(tid: U32) -> (scheduling: Scheduling)`
+///
+/// How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none.
+fn get_scheduling(tid) {
+    msg::connect("os.lazy.process.v1").invoke("GetScheduling", [tid])
+}
+
+/// `SetScheduling(tid: U32, scheduling: Scheduling) -> ()`
+///
+/// Change it. Of another process, to make the thread more important than it
+/// is, or to clear `reset_on_fork`, a caller needs privilege: `EPERM`. With policy `Idle` the nice
+/// value given is not looked at and the thread's stays.
+fn set_scheduling(tid, scheduling) {
+    msg::connect("os.lazy.process.v1").invoke("SetScheduling", [tid, scheduling])
+}
+
 /// `System() -> (info: SystemInfo)`
 ///
 /// What the system says about itself.
@@ -91,6 +107,11 @@ fn new_system_info() {
     #{ pid_max: 0, threads_max: 0, tainted: 0, command_line: "", os_type: "", release: "", host_name: "" }
 }
 
+/// A `Scheduling` with every field at its zero value.
+fn new_scheduling() {
+    #{ policy: "Other", nice: 0, reset_on_fork: false }
+}
+
 // The variants of `RunState`, in wire order.
 export const RUN_STATE = ["Running", "Sleeping", "DiskWait", "Stopped", "Zombie"];
 
@@ -103,3 +124,12 @@ export const RUN_STATE_DISK_WAIT = "DiskWait";
 export const RUN_STATE_STOPPED = "Stopped";
 
 export const RUN_STATE_ZOMBIE = "Zombie";
+
+// The variants of `SchedPolicy`, in wire order.
+export const SCHED_POLICY = ["Other", "Batch", "Idle"];
+
+export const SCHED_POLICY_OTHER = "Other";
+
+export const SCHED_POLICY_BATCH = "Batch";
+
+export const SCHED_POLICY_IDLE = "Idle";

@@ -119,6 +119,8 @@ fn spawn_linux_in<I: Image + ?Sized>(
     // SAFETY: `top` is the new slot's own kernel stack, which no task runs on.
     let rsp = unsafe { crate::arch::exec::new_context(top, started.entry, started.sp) };
     let class = PriorityClass::Normal;
+    let starter = parent.and_then(|at| tasks[at].as_ref());
+    let (sched, weight) = linuxstate::program_sched(starter, false, class);
     let pass = virtual_now(&tasks);
 
     // A supervised child starts with its supervisor's credentials, a
@@ -140,7 +142,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
         frame: rsp,
         state: TaskState::Runnable,
         class,
-        weight: class.default_weight(),
+        weight,
         pass,
         cpu_ticks: 0,
         wake_reason: None,
@@ -163,7 +165,10 @@ fn spawn_linux_in<I: Image + ?Sized>(
         tls: 0,
         fds: FdTable::standard(),
         cwd: None,
-        linux: LinuxExtras::default(),
+        linux: LinuxExtras {
+            sched,
+            ..LinuxExtras::default()
+        },
         output: Vec::new(),
         input: VecDeque::new(),
         guard: guard::State::new(),

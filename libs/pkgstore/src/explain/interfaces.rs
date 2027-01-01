@@ -176,7 +176,7 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
     (
         "os.lazy.process.v1",
         LOW,
-        "See which programs are running",
+        "See which programs are running and set how its own threads share the processor",
     ),
     ("os.lazy.timed.v1", LOW, "Read the time and the time zone"),
     (

@@ -1,6 +1,6 @@
 //! Small syscalls that don't belong to a bigger family: a handful of
 //! `ioctl` requests a terminal-facing program expects to succeed,
-//! `sched_getaffinity` (one CPU, always), `uname` and `syslog`.
+//! `uname` and `syslog`.
 
 use crate::task;
 use crate::user_ptr;
@@ -58,20 +58,6 @@ pub(super) fn sys_ioctl(fd: u64, request: u64, arg: u64) -> u64 {
             }
         }
         _ => super::tty::ioctl(fd, request, arg),
-    }
-}
-
-pub(super) fn sys_sched_getaffinity(mask: u64, len: u64) -> u64 {
-    if len >= 8 {
-        // Safety: user buffer (the syscall ABI's contract).
-        unsafe { user_ptr::write::<u64>(mask, 1) };
-        8
-    } else if len > 0 {
-        // Safety: user buffer (the syscall ABI's contract).
-        unsafe { user_ptr::write::<u8>(mask, 1) };
-        1
-    } else {
-        0
     }
 }
 
