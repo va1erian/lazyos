@@ -244,6 +244,50 @@ pub fn group_is_the_process() -> Result<(), String> {
     fresh()
 }
 
+/// A signal to a group, and a terminal's, is one signal to each process: one
+/// thread of it is woken to handle it, whatever state the leader is in.
+pub fn group_signal_is_one() -> Result<(), String> {
+    use task::signal::{self, SigInfo, SIGUSR1};
+    let handler = signal::Disposition::Handler {
+        handler: 0x0040_0100,
+        flags: 0,
+        restorer: 0x0040_0200,
+        mask: 0,
+    };
+    for (led, terminal) in [(true, false), (true, true), (false, false), (false, true)] {
+        let g = group(3)?;
+        signal::set_action(g.leader, SIGUSR1, handler).map_err(|e| format!("{e:?}"))?;
+        // Not the leader's number: here that is 1, and `kill(-1)` is everyone.
+        let number = g.threads[0];
+        for slot in g.members() {
+            task::harness::set_group(slot, number, number);
+        }
+        if !led {
+            task::harness::finish(g.leader, 0);
+        }
+        let queue = task::wait::WaitQueue::new(WaitKind::Poll);
+        let parked = &g.members()[usize::from(!led)..];
+        for &slot in parked {
+            queue.park(slot, None);
+        }
+        task::harness::switch_current(task::KERNEL_TASK);
+        let sent = if terminal {
+            signal::kill_terminal_group(number, number, SIGUSR1)
+        } else {
+            let group = -(number as i64);
+            signal::kill(task::KERNEL_TASK, group, SIGUSR1, SigInfo::kernel())
+        };
+        check!(sent.is_ok(), "led {led}, terminal {terminal}: {sent:?}");
+        let woken = parked
+            .iter()
+            .filter(|&&slot| task::harness::state(slot) == Some(TaskState::Runnable))
+            .count();
+        check!(woken == 1, "led {led}, terminal {terminal}: {woken} woken");
+        fresh()?;
+    }
+    Ok(())
+}
+
 /// A stamp the running thread puts on itself, as a native program does, is the
 /// finished leader's too: a signal to the pid is judged by that one.
 pub fn stamps_reach_the_leader() -> Result<(), String> {
@@ -256,6 +300,16 @@ pub fn stamps_reach_the_leader() -> Result<(), String> {
         credentials::of(g.leader).uid == 1000,
         "the leader kept root's ids"
     );
+    // One meant for the pid is the running thread's.
+    fresh()?;
+    let g = group(1)?;
+    exec_as(g.threads[0], b"service")?;
+    task::harness::switch_current(task::KERNEL_TASK);
+    credentials::transition(task::KERNEL_TASK, g.leader, Cred::new(1000, 1000, 0, 0, 0))
+        .map_err(|e| format!("stamp by pid: {e:?}"))?;
+    for slot in [g.leader, g.threads[0]] {
+        check!(credentials::of(slot).uid == 1000, "{slot} kept root's ids");
+    }
     fresh()
 }
 

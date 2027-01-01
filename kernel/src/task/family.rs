@@ -47,6 +47,11 @@ pub(super) fn first_thread(tasks: &[Option<Task>; MAX_TASKS], pid: usize) -> usi
         .unwrap_or(pid)
 }
 
+/// [`first_thread`] of process `pid`; the slot itself for any other.
+pub fn running_as(pid: usize) -> usize {
+    first_thread(&super::TASKS.lock(), pid)
+}
+
 /// The calling task's `execve` has ended the other threads, or is about to: the
 /// process goes on as this one, if it is not the leader.
 pub(super) fn take_over() {

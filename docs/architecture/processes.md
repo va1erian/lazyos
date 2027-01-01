@@ -31,7 +31,10 @@ syscall shim.
   `SIGCHLD` and notifies `CHILD_EXIT`.
 - `setpgid`/`setsid`/`getpgid`/`getsid` follow Linux's permission rules
   (same session, no moving a session leader, `EPERM` on cross-session), with
-  failures mapped through `GroupError`. `process_list()` is the introspection
+  failures mapped through `GroupError`. Group, session and controlling terminal
+  are the process's: a change by any thread is written to every thread's slot,
+  and a signal to a group is one signal to each process in it.
+  `process_list()` is the introspection
   API. A thread group ends one way, `signal::end_process` (`exit_group`,
   user faults, the OOM killer and the hardening kill all call it): other
   threads are finished only at a user frame, the rest are woken to unwind

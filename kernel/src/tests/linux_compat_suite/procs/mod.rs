@@ -22,6 +22,7 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("proc_cpu_time_never_falls", threads::cpu_time_never_falls),
     ("proc_exec_from_a_thread", threads::exec_from_a_thread),
     ("proc_group_is_the_process", threads::group_is_the_process),
+    ("proc_group_signal_is_one", threads::group_signal_is_one),
     (
         "proc_stamps_reach_the_leader",
         threads::stamps_reach_the_leader,

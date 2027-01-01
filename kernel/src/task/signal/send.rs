@@ -12,7 +12,7 @@ use super::{
 };
 use crate::ipc::credentials::{self, CAP_KILL};
 use crate::mem::AddressSpace;
-use crate::task::{process, TaskState, KERNEL_TASK, MAX_TASKS, TASKS};
+use crate::task::{family, process, Task, TaskState, KERNEL_TASK, MAX_TASKS, TASKS};
 
 /// The first user task the kernel starts is `init`; `kill(-1)` never reaches
 /// it (Linux exempts pid 1 from broadcast signals).
@@ -111,20 +111,31 @@ fn send_many(caller: usize, targets: &SlotList, sig: u8, info: SigInfo) -> Resul
     }
 }
 
-/// `kill(-pgid, sig)`: every task in the group, including the caller's group.
-fn kill_group(caller: usize, pgid: usize, sig: u8, info: SigInfo) -> Result<(), SignalError> {
+/// One slot for each process with a running thread `wanted` holds for (it is
+/// given the process's pid too): the leader, or a thread if that has ended. A
+/// signal to several processes is one signal to each, not one to each thread.
+fn processes(wanted: impl Fn(usize, &Task) -> bool) -> SlotList {
     let mut targets = SlotList::new();
-    {
-        let tasks = TASKS.lock();
-        for slot in 1..MAX_TASKS {
-            if tasks[slot]
-                .as_ref()
-                .is_some_and(|task| task.pgid == pgid && task.state != TaskState::Done)
-            {
-                targets.push(slot);
-            }
+    let mut seen = [false; MAX_TASKS];
+    let tasks = TASKS.lock();
+    let live = |slot: usize| {
+        let task = tasks[slot].as_ref();
+        task.filter(|task| task.state != TaskState::Done)
+    };
+    for slot in 1..MAX_TASKS {
+        let pid = family::leader_of(&tasks, slot);
+        if seen[pid] || !live(slot).is_some_and(|task| wanted(pid, task)) {
+            continue;
         }
+        seen[pid] = true;
+        targets.push(if live(pid).is_some() { pid } else { slot });
     }
+    targets
+}
+
+/// `kill(-pgid, sig)`: every process in the group, including the caller's group.
+fn kill_group(caller: usize, pgid: usize, sig: u8, info: SigInfo) -> Result<(), SignalError> {
+    let targets = processes(|_, task| task.pgid == pgid);
     if targets.is_empty() {
         return Err(SignalError::NoSuchProcess);
     }
@@ -132,7 +143,7 @@ fn kill_group(caller: usize, pgid: usize, sig: u8, info: SigInfo) -> Result<(), 
 }
 
 /// A terminal's own signal (`^C`, `SIGWINCH`, the hang-up) for its
-/// foreground group: the kernel sends it to the tasks of `pgid` in session
+/// foreground group: the kernel sends it to the processes of `pgid` in session
 /// `sid` only, each re-checked at delivery ([`Expect`]), so a group id or a
 /// slot recycled by another session never receives it.
 pub fn kill_terminal_group(pgid: usize, sid: usize, sig: u8) -> Result<(), SignalError> {
@@ -140,17 +151,7 @@ pub fn kill_terminal_group(pgid: usize, sid: usize, sig: u8) -> Result<(), Signa
         return Err(SignalError::Invalid);
     }
     let expect = Expect { pgid, sid };
-    let mut targets = SlotList::new();
-    {
-        let tasks = TASKS.lock();
-        for slot in 1..MAX_TASKS {
-            if tasks[slot].as_ref().is_some_and(|task| {
-                task.pgid == pgid && task.sid == sid && task.state != TaskState::Done
-            }) {
-                targets.push(slot);
-            }
-        }
-    }
+    let targets = processes(|_, task| task.pgid == pgid && task.sid == sid);
     let mut delivered = false;
     for target in targets.iter() {
         let info = SigInfo::kernel();
@@ -186,21 +187,11 @@ pub fn kill_all_but(
         .iter()
         .filter_map(|&slot| slot_info(slot).map(|(aspace, _)| aspace))
         .collect();
-    let mut targets = SlotList::new();
-    {
-        let tasks = TASKS.lock();
-        for slot in (INIT_TASK + 1)..MAX_TASKS {
-            let Some(task) = tasks[slot].as_ref() else {
-                continue;
-            };
-            if task.state != TaskState::Done
-                && Some(task.aspace) != caller_aspace
-                && !spared_aspace.contains(&task.aspace)
-            {
-                targets.push(slot);
-            }
-        }
-    }
+    let targets = processes(|pid, task| {
+        pid > INIT_TASK
+            && Some(task.aspace) != caller_aspace
+            && !spared_aspace.contains(&task.aspace)
+    });
     if targets.is_empty() {
         return Err(SignalError::NoSuchProcess);
     }

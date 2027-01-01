@@ -359,6 +359,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("compat_pty_slave_owner", pty_slave_owner),
     ("compat_ctty_job_control", ctty_job_control),
     ("compat_ctty_soak", ctty_soak),
+    ("compat_ctty_from_a_thread", ctty_from_a_thread),
     (
         "compat_terminal_signal_stays_in_session",
         terminal_signal_stays_in_session,

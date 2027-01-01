@@ -427,6 +427,7 @@ pub fn transition_with(
     requested: Cred,
     label: LabelStamp,
 ) -> Result<Cred, TransitionError> {
+    let target_slot = crate::task::family::running_as(target_slot);
     let verdict =
         check_stamp(actor_slot, label, requested).and_then(|()| target_ok(actor_slot, target_slot));
     let code = match verdict {
