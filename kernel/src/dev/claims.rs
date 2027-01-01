@@ -83,8 +83,11 @@ pub struct DmaRecord {
 pub struct Claim {
     /// Task slot of the owner.
     pub owner: usize,
-    /// The owner's uid at claim time: quota is released against it.
+    /// The owner's uid at claim time.
     pub uid: u32,
+    /// Whose quotas pay for the claim and what is mapped and allocated through
+    /// it (`credentials::payer_of` the owner at claim time).
+    pub payer: u32,
     pub class: &'static Class,
     /// Table generation this claim was minted at.
     pub generation: u32,

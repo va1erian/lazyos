@@ -28,6 +28,7 @@
 
 pub mod client;
 mod endpoint;
+pub mod identity;
 mod message;
 mod types;
 pub mod vfs;

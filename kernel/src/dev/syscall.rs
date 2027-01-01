@@ -290,11 +290,12 @@ fn claim(slot: usize, id_raw: u64, endpoint: u64, flags: u64, out: u64) -> Resul
         handle: None,
         channel: None,
     };
-    if quota::charge(cred.uid, Resource::DeviceClaims, 1).is_err() {
+    let payer = credentials::payer_of(slot);
+    if quota::charge(payer, Resource::DeviceClaims, 1).is_err() {
         undo.run();
         return Err(deny(slot, Some(&info), reason::QUOTA, EDQUOT));
     }
-    undo.charged_uid = Some(cred.uid);
+    undo.charged_uid = Some(payer);
     let object = claims::object_id(id, device.generation());
     let handle = match handles::open(HandleKind::Device, granted, object) {
         Ok(handle) => handle,
@@ -325,6 +326,7 @@ fn claim(slot: usize, id_raw: u64, endpoint: u64, flags: u64, out: u64) -> Resul
     let record = Claim {
         owner: slot,
         uid: cred.uid,
+        payer,
         class,
         generation: device.generation(),
         rights: granted,

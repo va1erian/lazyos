@@ -148,6 +148,8 @@ fn carry_leader(
             task.aspace = new;
             task.exit_status = 0;
             task.linux.term_signal = 0;
+            // A signal to the pid is judged by this slot's user.
+            crate::ipc::credentials::inherit(me, leader);
         }
     } else if let Some(task) = tasks[me].as_mut() {
         task.linux.tgid = 0;

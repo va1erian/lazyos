@@ -4,7 +4,7 @@
 //! recorded *in the slot* as the uid that paid, so a release always credits
 //! the uid that was charged even if the task's identity changed since. The
 //! acting task pays: `open`, `dup`, `dup2`, `fork` and the copies a spawn
-//! makes charge the uid stamped on [`super::current`]. A uid at its limit gets
+//! makes charge the payer of [`super::current`]. A uid at its limit gets
 //! the same refusal as a full table (`EMFILE`).
 //!
 //! Copies that only mirror another table (`CLONE_FILES` peers,
@@ -17,7 +17,7 @@ use crate::quota::{self, Resource};
 
 /// The uid the current operation charges.
 pub(super) fn acting_uid() -> u32 {
-    crate::ipc::credentials::of(super::current()).uid
+    crate::ipc::credentials::payer_of(super::current())
 }
 
 /// Charge `count` descriptors to `uid`; false when its quota refuses.

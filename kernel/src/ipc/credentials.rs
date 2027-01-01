@@ -28,6 +28,11 @@
 //!   [`AUDIT_INTERFACE`] and a [`reason`] code, so `auditd` sees logins and
 //!   elevation attempts even when they fail.
 //!
+//! A task changes its *own* ids through [`change_ids`] ([`ids`]), which keeps
+//! the same rules and adds one thing: a task may keep the ids it has beside a
+//! lower effective one and come back to them. Doing that is not recorded; a
+//! refusal and a lasting change are.
+//!
 //! # Labels (application package system, phase 1)
 //!
 //! `label_id` names an interned string ([`super::labels`]) such as
@@ -58,6 +63,15 @@ use spin::Mutex;
 use super::audit::{self, AuditEvent};
 use crate::task::MAX_TASKS;
 
+mod ids;
+mod refusal;
+
+use ids::Held;
+pub use ids::{
+    change_ids, ids_of, inherit_program, same_user, settle, settle_process, Change, Ids, Whose,
+};
+pub use refusal::{reason, TransitionError};
+
 /// Bind ports below 1024 (see `docs/security-model.md` section 4.2).
 pub const CAP_NET_BIND: u32 = 1 << 0;
 /// Open raw sockets.
@@ -78,7 +92,7 @@ pub const CAP_IPC_CONTROL: u32 = 1 << 5;
 /// mint root or capabilities it lacks.
 pub const CAP_SETUID: u32 = 1 << 6;
 /// Send signals to tasks running under a different uid (`kill`/`tkill`/
-/// `tgkill`); without it a sender may only signal its own uid's tasks.
+/// `tgkill`); without it, only its own user's tasks ([`same_user`]).
 pub const CAP_KILL: u32 = 1 << 7;
 /// Attempt to claim or list devices at all (`dev_*`, issue #240). Coarse on
 /// purpose: it is only the gate; authority over a specific device is the
@@ -130,24 +144,6 @@ pub const CAP_ALL: u32 = CAP_NET_BIND
 pub const AUDIT_INTERFACE: u64 = u64::from_le_bytes(*b"os.cred.");
 /// Audit method for a credential stamp (direct or spawn-time).
 pub const AUDIT_METHOD_SET: u32 = 1;
-
-/// Machine-readable reasons copied into credential-transition audit records.
-pub mod reason {
-    /// The transition passed every check and was applied.
-    pub const TRANSITION_ALLOWED: u32 = 1;
-    /// The actor does not hold [`super::credentials::CAP_SETUID`].
-    pub const TRANSITION_NOT_PRIVILEGED: u32 = 2;
-    /// The request would grant uid 0 or capability bits the actor lacks.
-    pub const TRANSITION_WIDENING: u32 = 3;
-    /// The target slot does not name the actor or a live task.
-    pub const TRANSITION_BAD_TARGET: u32 = 4;
-    /// The request would change a label a task already carries, or set one
-    /// anywhere but on a child being created.
-    pub const TRANSITION_LABEL_LOCKED: u32 = 5;
-    /// A labelled task's spawn into a `dev:` label its rules do not allow, or
-    /// one that holds no approved rule set ([`super::super::devspawn`]).
-    pub const TRANSITION_DEV_NOT_ALLOWED: u32 = 6;
-}
 
 /// The kernel-stamped identity attached to a task and copied into every call
 /// credential block and audit record.
@@ -225,60 +221,53 @@ impl Cred {
     }
 }
 
-/// Why a credential transition was refused. Every variant is audited with its
-/// [`reason`] code before the caller sees it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TransitionError {
-    /// The actor does not hold [`CAP_SETUID`].
-    NotPrivileged,
-    /// The request would gain privilege the actor does not hold.
-    Widening,
-    /// The target is not the actor and not a live task.
-    BadTarget,
-    /// The request would change a label (labels go from `0` to a value once,
-    /// on a child being created, and never change afterwards).
-    LabelLocked,
-    /// A spawn into a `dev:` label the caller's rules do not allow, or that
-    /// holds no approved rule set.
-    DevNotAllowed,
-}
-
-impl TransitionError {
-    /// The audit reason code for this refusal.
-    pub const fn reason_code(self) -> u32 {
-        match self {
-            TransitionError::NotPrivileged => reason::TRANSITION_NOT_PRIVILEGED,
-            TransitionError::Widening => reason::TRANSITION_WIDENING,
-            TransitionError::BadTarget => reason::TRANSITION_BAD_TARGET,
-            TransitionError::LabelLocked => reason::TRANSITION_LABEL_LOCKED,
-            TransitionError::DevNotAllowed => reason::TRANSITION_DEV_NOT_ALLOWED,
-        }
-    }
-}
-
 /// One credential per task slot. Slots start as root; reuse a slot only after
 /// [`reset_for_task`] so a new process never inherits a dead one's identity.
-static CREDS: Mutex<[Cred; MAX_TASKS]> = Mutex::new([Cred::ROOT; MAX_TASKS]);
+///
+/// Beside it, what the task may come back to ([`ids`]).
+static CREDS: Mutex<[(Cred, Held); MAX_TASKS]> =
+    Mutex::new([(Cred::ROOT, Held::nothing(&Cred::ROOT)); MAX_TASKS]);
+
+fn entry_of(slot: usize) -> (Cred, Held) {
+    let root = (Cred::ROOT, Held::nothing(&Cred::ROOT));
+    CREDS.lock().get(slot).copied().unwrap_or(root)
+}
 
 /// The credentials of the task in `slot`. Unknown slots read as root, matching
 /// the bring-up default.
 pub fn of(slot: usize) -> Cred {
-    CREDS.lock().get(slot).copied().unwrap_or(Cred::ROOT)
+    entry_of(slot).0
 }
 
 /// [`of`] without waiting: `None` while another context holds the table.
 /// The scheduler's tick reads identities through this, since it may
 /// interrupt a kernel thread that is in the middle of [`set`].
 pub fn try_of(slot: usize) -> Option<Cred> {
-    Some(CREDS.try_lock()?.get(slot).copied().unwrap_or(Cred::ROOT))
+    let table = CREDS.try_lock()?;
+    Some(table.get(slot).map_or(Cred::ROOT, |entry| entry.0))
+}
+
+/// The user whose quotas the task in `slot` uses up: its home uid ([`ids`]),
+/// which lowering for a while does not change. Charges and releases must ask
+/// for this and never for the effective uid, or a program that lowers itself
+/// between the two would leave one user paying for another.
+pub fn payer_of(slot: usize) -> u32 {
+    entry_of(slot).1.payer()
+}
+
+/// [`payer_of`] without waiting, like [`try_of`].
+pub fn try_payer_of(slot: usize) -> Option<u32> {
+    let table = CREDS.try_lock()?;
+    Some(table.get(slot).map_or(0, |entry| entry.1.payer()))
 }
 
 /// Replace `slot`'s credentials. `Kernel-only`: profiles (init/messengerd) and
 /// the elevation service call this; nothing reachable from a syscall or parcel
-/// does. Out-of-range slots are ignored.
+/// does. Out-of-range slots are ignored. The task has nothing to come back to
+/// afterwards ([`ids`]).
 pub fn set(slot: usize, cred: Cred) {
     if let Some(entry) = CREDS.lock().get_mut(slot) {
-        *entry = cred;
+        *entry = (cred, Held::nothing(&cred));
     }
     // A new identity starts in good standing with the CPU quota until its
     // first booked tick (issue #483).
@@ -300,8 +289,9 @@ pub fn reset_for_task(slot: usize) {
 /// like [`set`]: the boot path uses it to withhold `CAP_INPUT_RAW` from every
 /// program it starts except `init`, which delegates it to `inputd` alone.
 pub fn drop_caps(slot: usize, caps: u32) {
-    if let Some(entry) = CREDS.lock().get_mut(slot) {
-        entry.caps &= !caps;
+    if let Some((cred, held)) = CREDS.lock().get_mut(slot) {
+        cred.caps &= !caps;
+        held.drop_caps(caps);
     }
 }
 
@@ -312,9 +302,15 @@ pub fn drop_caps(slot: usize, caps: u32) {
 /// that made it and never inherits the stale identity of the dead task that
 /// used to own the slot. `fork`, `clone` and the native `spawn` all inherit;
 /// only the credential gate ([`transition`]) can then change the copy, and only
-/// downward.
+/// downward. This is the copy for `fork` and `clone`, whose child runs on in the
+/// same program and so keeps what it may come back to; a child that starts as
+/// another program gets [`inherit_program`].
 pub fn inherit(parent_slot: usize, child_slot: usize) {
-    set(child_slot, of(parent_slot));
+    let entry = entry_of(parent_slot);
+    if let Some(child) = CREDS.lock().get_mut(child_slot) {
+        *child = entry;
+    }
+    crate::quota::cpu::forget_slot(child_slot);
 }
 
 /// How a stamp treats the label of the task it lands on.
@@ -432,7 +428,34 @@ pub fn transition_with(
 ) -> Result<Cred, TransitionError> {
     let verdict =
         check_stamp(actor_slot, label, requested).and_then(|()| target_ok(actor_slot, target_slot));
-    let actor = of(actor_slot);
+    let code = match verdict {
+        Ok(()) => reason::TRANSITION_ALLOWED,
+        Err(error) => error.reason_code(),
+    };
+    record_stamp(
+        actor_slot,
+        target_slot,
+        &of(actor_slot),
+        verdict.is_ok(),
+        code,
+    );
+    verdict?;
+    let before = of(target_slot);
+    set(target_slot, requested);
+    if before.uid != requested.uid || before.gid != requested.gid {
+        landed(target_slot);
+    }
+    Ok(requested)
+}
+
+/// Put a stamp, or its refusal, in the audit ring under `actor`.
+fn record_stamp(
+    actor_slot: usize,
+    target_slot: usize,
+    actor: &Cred,
+    allow: bool,
+    reason_code: u32,
+) {
     audit::record(AuditEvent {
         ticks: crate::task::ticks(),
         actor_slot,
@@ -440,25 +463,19 @@ pub fn transition_with(
         label_id: actor.label_id,
         interface_id: AUDIT_INTERFACE,
         method: AUDIT_METHOD_SET,
-        allow: verdict.is_ok(),
-        reason_code: match verdict {
-            Ok(()) => reason::TRANSITION_ALLOWED,
-            Err(error) => error.reason_code(),
-        },
+        allow,
+        reason_code,
         // The target slot is the correlation id: `messengerctl why` style tools
         // can trace "who stamped this process".
         txn_id: target_slot as u64,
     });
-    verdict?;
-    let before = of(target_slot);
-    set(target_slot, requested);
-    if before.uid != requested.uid || before.gid != requested.gid {
-        // A credential change clears the parent-death signal (Linux's
-        // `commit_creds`): a program that dropped privileges must not be
-        // signalled on behalf of the one that started it.
-        crate::task::linuxstate::set_pdeathsig_of(target_slot, 0);
-    }
-    Ok(requested)
+}
+
+/// What follows a changed effective id: no parent-death signal any more (Linux's
+/// `commit_creds`), for a program that dropped privileges must not be signalled
+/// on behalf of the one that started it.
+fn landed(slot: usize) {
+    crate::task::linuxstate::set_pdeathsig_of(slot, 0);
 }
 
 /// Read `target_slot`'s credentials on behalf of `actor_slot`.

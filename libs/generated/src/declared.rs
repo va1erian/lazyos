@@ -565,6 +565,11 @@ pub static DECLARED_SERVICES: &[services::ServiceDecl] = &[
         interfaces: &[services::Served { name: "os.lazy.healthd.v1", id: 0xd022082ef0aaed78 }],
     },
     services::ServiceDecl {
+        name: "os.lazy.identity",
+        instanced: false,
+        interfaces: &[services::Served { name: "os.lazy.identity.v1", id: 0xd78590d178246cc6 }],
+    },
+    services::ServiceDecl {
         name: "os.lazy.init",
         instanced: false,
         interfaces: &[services::Served { name: "os.lazy.init.v1", id: 0xa549dce4687b08e }],

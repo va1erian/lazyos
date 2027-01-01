@@ -249,6 +249,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "Receive the requests to open again or to quit",
     ),
     (
+        "os.lazy.identity.v1",
+        LOW,
+        "See which user it runs as, and give up rights it has",
+    ),
+    (
         "os.lazy.vfs.v1",
         LOW,
         "Look up and make shortcuts between files, only where it may already use files",

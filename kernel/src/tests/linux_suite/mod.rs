@@ -198,6 +198,8 @@ mod console_sigchld;
 mod creds;
 mod epoll;
 mod fd_table;
+mod id_books;
+mod ids;
 mod inet_bell;
 mod inet_calls;
 mod inet_core;
@@ -225,6 +227,8 @@ pub(super) use console_sigchld::*;
 pub(super) use creds::*;
 pub(super) use epoll::*;
 pub(super) use fd_table::*;
+pub(super) use id_books::*;
+pub(super) use ids::*;
 pub(super) use inet_bell::*;
 pub(super) use inet_calls::*;
 pub(super) use inet_pump::*;
@@ -328,6 +332,14 @@ pub(super) const CASES: &[(&str, Test)] = &[
         setres_partial_and_unchanged,
     ),
     ("linux_setuid_soak_never_widens", setuid_soak_never_widens),
+    ("linux_ids_lower_and_return", ids_lower_and_return),
+    ("linux_ids_rules", ids_rules),
+    ("linux_ids_of_others", ids_of_others),
+    ("linux_ids_through_messenger", ids_through_messenger),
+    ("linux_ids_keep_the_books", ids_keep_the_books),
+    ("linux_ids_memfd", ids_memfd),
+    ("linux_ids_audited", ids_audited),
+    ("linux_ids_soak", ids_soak),
     ("linux_chacha20_rfc8439_block", chacha20_rfc8439_block),
     (
         "linux_getrandom_unique_within_tick",

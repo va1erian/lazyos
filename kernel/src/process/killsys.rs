@@ -9,8 +9,8 @@
 //! all there is to ask for).
 //!
 //! The permission rule is the one every sender goes through
-//! (`task::signal::send`): the target must share the caller's uid or the caller
-//! must hold `CAP_KILL`. `init` is root, which is how it stops an installed app
+//! (`task::signal::send`): the target must be the caller's user's
+//! (docs/architecture/identity.md, rule 7) or the caller must hold `CAP_KILL`. `init` is root, which is how it stops an installed app
 //! running as the session's user; an ordinary task cannot signal a task of
 //! another uid. Errors are `-errno`: `-ESRCH` (no such task), `-EPERM`.
 //! `kill(2)` itself is also reachable by Linux-ABI programs; this call exists

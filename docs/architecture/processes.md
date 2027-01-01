@@ -113,7 +113,7 @@ syscall shim.
 | 27 | `inet(op, a1, a2, a3)` | the `AF_INET` pump: `netd` (root or `_netd` only) fetches the socket requests the kernel queued for Linux programs, answers them, and moves bytes through the kernel's side of each socket (`process/inetsys.rs`, `ipc/inet/`, networking plan N5) |
 | 26 | `random(buf, len)` | up to 256 bytes from the kernel CSPRNG (`entropy.rs`) for native services such as `netd`; open to every task, no capability, `-EFAULT` on a bad destination (`process/randsys.rs`, networking plan N2) |
 | 28 | `append_file(path, data, len)` | append up to 1 MiB to the end of a file, creating it when absent (`process/fsops.rs`); `write_file` of the first chunk plus one append per further chunk writes a file larger than one call, which the package manager `pkgd` needs for binaries |
-| 29 | `kill(slot, sig)` | end one task by slot (what `spawn` returned) with signal 0 (probe), `SIGTERM` or `SIGKILL`; the sender must share the target's uid or hold `CAP_KILL`; `-ESRCH`/`-EPERM`/`-EINVAL`, no group or broadcast form (`process/killsys.rs`); `init` uses it to stop an app being removed |
+| 29 | `kill(slot, sig)` | end one task by slot (what `spawn` returned) with signal 0 (probe), `SIGTERM` or `SIGKILL`; the sender must be the target's user ([identity.md](identity.md), rule 7) or hold `CAP_KILL`; `-ESRCH`/`-EPERM`/`-EINVAL`, no group or broadcast form (`process/killsys.rs`); `init` uses it to stop an app being removed |
 | 30 | `read_at(path, request)` | read up to `len` bytes of a file at `offset` into `buf`, where `request` points at three `u64`s `[buf, len, offset]`; at most 1 MiB per call, 0 at the end of the file (`process/fsops.rs`). Unlike syscall 3 it never loads the whole file into the kernel heap, so `pkgd` streams packages of any size with it (`user::files::read_large`) |
 | 31 | `spawnv(req)` | the argv-vector spawn (fs F3): path, `argv`, `envp`, personality and credential stamp in one request block; see below (`process/spawnv.rs`) |
 | 32 | `chmod(path, mode)` | set the permission bits (`mode` holds only `0o7777` bits; any other bit is `-EINVAL`, not masked) through `Vfs::setattr`, the path the Linux `chmod` takes, so the rules are the same: owner or root (`-EPERM`), setgid dropped outside the file's group, `-EROFS` on a read-only mount, `-ENOENT`/`-EFAULT` for a bad path (`process/fsops.rs`); `pkgd` makes a package's `bin/` files `0755`, since native spawn needs an `x` bit |
@@ -450,7 +450,13 @@ match the calling task, which is `sh`'s expendable fork child:
    the caller's descriptor table except `FD_CLOEXEC` entries (`EAGAIN` when no
    task slot is free, `ENOMEM`, `ENOEXEC` for an image that will not load, all
    without leaking the slot or the half-built address space);
-3. parks on the child-exit queue until *that* child exits (`reap_child_slot`)
+3. ends the other threads of its own process (`task::dethread`) and takes the
+   program's identity for its pid ([identity.md](identity.md), rule 5). This
+   comes after the spawn, so that a program that does not start costs the caller
+   nothing; the program may already run while the last threads leave. If the
+   process is being killed meanwhile, or another thread's `execve` got there
+   first, the program is killed and the kernel collects it;
+4. parks on the child-exit queue until *that* child exits (`reap_child_slot`)
    and calls `exit_group` with its status, so `sh`'s `wait4` sees the program's
    exit code (`128 + signal` if it faulted) exactly as for a Linux command.
 

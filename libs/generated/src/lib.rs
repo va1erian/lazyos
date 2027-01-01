@@ -102,6 +102,11 @@ pub mod os_lazy_gpu_v1;
 #[rustfmt::skip]
 pub mod os_lazy_healthd_v1;
 
+#[cfg(feature = "identity_v1")]
+/// `os.lazy.identity.v1` (interface id `0xd78590d178246cc6`).
+#[rustfmt::skip]
+pub mod os_lazy_identity_v1;
+
 #[cfg(feature = "init_v1")]
 /// `os.lazy.init.v1` (interface id `0xa549dce4687b08e`).
 #[rustfmt::skip]

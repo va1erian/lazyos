@@ -16,7 +16,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::ipc::credentials;
+use crate::ipc::credentials::{self, Whose};
 use crate::task;
 
 /// The paths this module answers.
@@ -112,16 +112,23 @@ fn self_stat() -> String {
 fn self_status() -> String {
     let me = task::current();
     let (comm, len) = task::linuxstate::comm(me);
-    let cred = credentials::of(me);
+    let id_row = |whose| {
+        let ids = credentials::ids_of(me, whose);
+        // The fourth is the filesystem id, always the effective one here.
+        format!(
+            "{}\t{}\t{}\t{}",
+            ids.real, ids.effective, ids.saved, ids.effective
+        )
+    };
     format!(
         "Name:\t{}\nState:\tR (running)\nTgid:\t{}\nPid:\t{me}\nPPid:\t{}\n\
-         Uid:\t{u}\t{u}\t{u}\t{u}\nGid:\t{g}\t{g}\t{g}\t{g}\nThreads:\t1\n\
+         Uid:\t{u}\nGid:\t{g}\nThreads:\t1\n\
          LazyOS_ThreadSignals:\t{sent}\n",
         String::from_utf8_lossy(&comm[..len]),
         task::linuxstate::tgid(),
         task::ppid(),
-        u = cred.uid,
-        g = cred.gid,
+        u = id_row(Whose::User),
+        g = id_row(Whose::Group),
         sent = task::linuxstate::thread_signals(),
     )
 }

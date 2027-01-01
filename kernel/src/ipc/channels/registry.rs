@@ -75,7 +75,7 @@ impl Registry {
         owner: usize,
         build: impl FnOnce(u64) -> Channel,
     ) -> Result<u64, Error> {
-        let uid = credentials::of(owner).uid;
+        let uid = credentials::payer_of(owner);
         quota::charge(uid, Resource::Channels, 1).map_err(|_| Error::ChannelQuota)?;
         let Some(word) = self.occupied.iter().position(|word| *word != u64::MAX) else {
             quota::release(uid, Resource::Channels, 1);

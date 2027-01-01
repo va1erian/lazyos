@@ -100,6 +100,12 @@ linux_setuid_unprivileged_refused linux-abi the Linux personality has no WebAsse
 linux_setuid_privileged_drop_is_irreversible linux-abi the Linux personality has no WebAssembly ABI backend
 linux_setres_partial_and_unchanged linux-abi the Linux personality has no WebAssembly ABI backend
 linux_setuid_soak_never_widens linux-abi the Linux personality has no WebAssembly ABI backend
+linux_ids_lower_and_return trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_ids_rules linux-abi the Linux personality has no WebAssembly ABI backend
+linux_ids_of_others fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+linux_ids_keep_the_books trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_ids_memfd trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_ids_soak linux-abi the Linux personality has no WebAssembly ABI backend
 linux_getrandom_unique_within_tick trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_getrandom_statistics trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_entropy_reseeds trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -464,6 +470,7 @@ label_child_may_not_start_programs linux-abi the Linux personality has no WebAss
 label_child_not_entered_with_handles program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_soak program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_real_execve fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+label_exec_leaves_no_way_up fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 label_tool_default_allow_rules program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_tool_register_verdicts program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_tool_register_syscalls program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
@@ -612,6 +619,7 @@ dev_irq_channel_soak_no_leaks trusted hands the syscall surface kernel buffers, 
 dev_irq_rate_holds_a_storm trusted hands the syscall surface kernel buffers
 dev_irq_rate_spares_a_busy_line trusted hands the syscall surface kernel buffers, and needs fork too
 dev_irq_rate_soak_storms trusted hands the syscall surface kernel buffers
+dev_claim_bills_the_home_user trusted hands the syscall surface kernel buffers, and needs fork too
 dev_sys_claim_release_roundtrip fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_claim_refusals_are_atomic fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_acl_is_class_specific fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -951,6 +959,8 @@ spawn_stdio_hands_descriptors trusted hands the syscall surface kernel buffers, 
 spawn_soak_dev_label_cycles trusted hands the syscall surface kernel buffers, and needs disk too
 native_exec_argv_with_spaces_reaches_program trusted hands the syscall surface kernel buffers, and needs program too
 native_exec_spawn_inherits_fds_args_and_reports_status trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_a_lost_launch_leaves_no_child program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
+native_exec_a_launch_settles_the_pid program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 native_exec_reap_is_specific_to_the_child program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 native_exec_failures_report_errno_without_leaking trusted hands the syscall surface kernel buffers, and needs program too
 native_exec_background_program_is_reaped_through_the_shell trusted hands the syscall surface kernel buffers, and needs program too

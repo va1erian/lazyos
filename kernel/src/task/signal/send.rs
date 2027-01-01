@@ -20,7 +20,8 @@ const INIT_TASK: usize = 1;
 
 /// Whether `caller` may send `sig` to `target`.
 ///
-/// Allowed: itself, the kernel task, a target whose uid equals the caller's,
+/// Allowed: itself, the kernel task, a target of the same user
+/// ([`credentials::same_user`]),
 /// a holder of `CAP_KILL`, and `SIGCONT` within one login session (Linux's
 /// job-control exception).
 pub(super) fn may_signal(caller: usize, target: usize, sig: u8) -> bool {
@@ -39,7 +40,7 @@ pub(super) fn may_signal(caller: usize, target: usize, sig: u8) -> bool {
     }
     let sender = credentials::of(caller);
     let victim = credentials::of(target);
-    if sender.has_cap(CAP_KILL) || sender.uid == victim.uid {
+    if sender.has_cap(CAP_KILL) || credentials::same_user(caller, target) {
         return true;
     }
     sig == SIGCONT && sender.session != 0 && sender.session == victim.session

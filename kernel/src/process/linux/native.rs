@@ -267,6 +267,33 @@ fn spawn_errno(error: SpawnError) -> u64 {
     }
 }
 
+/// [`spawn`] for an `execve`: as with a Linux program the other threads end,
+/// and the caller's pid is the new program's from here on, and its user's.
+pub(crate) fn launch<A: AsRef<[u8]>, I: crate::process::image::Image + ?Sized>(
+    file: &'static str,
+    elf: &I,
+    argv: &[A],
+) -> Result<usize, u64> {
+    let me = task::current();
+    // This process is ending, or another thread's `execve` won.
+    if signal::killed(me) {
+        return Err(EAGAIN);
+    }
+    let slot = spawn(file, elf, argv)?;
+    if task::dethread().is_err() {
+        task::abandon_child(slot);
+        return Err(EAGAIN);
+    }
+    let leader = task::linuxstate::tgid();
+    crate::ipc::credentials::settle_process(me, leader);
+    // A leader that ended keeps the pid until the program exits. What it held
+    // in the Messenger fabric goes now, as in a Linux program's `set_aspace`.
+    if let Some(space) = task::aspace_of(me).filter(|_| leader != me) {
+        crate::ipc::teardown_task(leader, space, true);
+    }
+    Ok(slot)
+}
+
 /// Start `elf` (the program at `file`) as a native child of the calling task,
 /// inheriting its descriptors, and record its `argv` (`argv[0]` included). The
 /// task is named after the file (`/system/bin/top` runs as `top`). Returns the
@@ -345,7 +372,7 @@ pub(crate) fn try_exec(path: &str, argv: &[Vec<u8>]) -> Option<u64> {
     let Some(argv) = exec_argv(path, argv) else {
         return Some(err(E2BIG));
     };
-    let slot = match spawn(file, &elf, &argv) {
+    let slot = match launch(file, &elf, &argv) {
         Ok(slot) => slot,
         Err(errno) => return Some(err(errno)),
     };

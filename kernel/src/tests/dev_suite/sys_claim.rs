@@ -355,7 +355,56 @@ pub fn sys_empty_rights_is_eperm() -> Result<(), String> {
     Ok(())
 }
 
+/// A driver that claims, maps and allocates while lowered to another user pays
+/// with its own quota, and gets it all back whoever it is by then.
+pub fn claim_bills_the_home_user() -> Result<(), String> {
+    use crate::ipc::credentials::{self, Change, Cred, Whose, CAP_DEV_CLAIM, CAP_SETUID};
+    let fx = Fixture::new()?;
+    let dev = add_device(Spec::nic(None).with_bars(vec![mem_bar(0, 0xFED0_0000, 0x1000)]))?;
+    let caps = CAP_DEV_CLAIM | CAP_SETUID;
+    let driver = spawn_driver(Cred::new(DRIVER_UID, DRIVER_UID, caps, 0, 1))?;
+    enter(driver)?;
+    let used = || {
+        [
+            Resource::DeviceClaims,
+            Resource::UserMemory,
+            Resource::DmaMemory,
+        ]
+        .map(|resource| (usage(resource), crate::quota::usage(4242, resource)))
+    };
+    let become_uid = |uid| {
+        credentials::change_ids(driver, Whose::User, Change::Each(None, Some(uid), None))
+            .map_err(|error| format!("{uid}: {error:?}"))
+    };
+    let before = used();
+    for round in 0..200 {
+        become_uid(4242)?;
+        let handle = expect_ok(claim_plain(dev), "claim")?;
+        expect_ok(sys(OP_MAP_BAR, handle, 0, 0, 0), "map_bar")?;
+        let mut bus = 0u64;
+        let buffer = expect_ok(dma_alloc(handle, 4096, 0, &mut bus), "dma_alloc")?;
+        let now = used();
+        check!(now[0] == (1, 0), "round {round}: claims {now:?}");
+        check!(
+            now.iter()
+                .zip(&before)
+                .all(|(now, old)| now.1 == old.1 && now.0 > old.0),
+            "round {round}: {before:?} became {now:?}"
+        );
+        if round % 2 == 0 {
+            become_uid(DRIVER_UID)?;
+        }
+        crate::ipc::shared::close(buffer).map_err(|error| error.message())?;
+        expect_ok(sys(OP_RELEASE, handle, 0, 0, 0), "release")?;
+        check!(used() == before, "round {round}: left {:?}", used());
+        become_uid(DRIVER_UID)?;
+    }
+    leave(&fx);
+    Ok(())
+}
+
 pub(super) const CASES: &[(&str, Test)] = &[
+    ("dev_claim_bills_the_home_user", claim_bills_the_home_user),
     (
         "dev_sys_claim_release_roundtrip",
         sys_claim_release_roundtrip,

@@ -91,6 +91,12 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[ApiTopic { helper: "summary", pattern: "system/health/summary" }, ApiTopic { helper: "health", pattern: "system/health/+" }],
     },
     ApiModule {
+        alias: "identity",
+        interface: "os.lazy.identity.v1",
+        source: include_str!("identity.rhai"),
+        topics: &[],
+    },
+    ApiModule {
         alias: "init",
         interface: "os.lazy.init.v1",
         source: include_str!("init.rhai"),
