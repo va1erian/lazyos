@@ -201,7 +201,10 @@ impl Vfs {
             return walked;
         }
         for ancestor in path.ancestors() {
-            let meta = self.stat_path(&ancestor)?;
+            let meta = match self.stat_path(&ancestor) {
+                Err(FsError::NotFound) if self.leads_to_mount(&ancestor) => continue,
+                found => found?,
+            };
             meta.kind.need_dir()?;
             check_access(&meta, id, EXECUTE)?;
         }

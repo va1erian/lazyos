@@ -54,3 +54,8 @@ unless its file rules name it, and the fixed baseline does not.
 ## Not there
 
 System V shared memory (`shmget`) does not exist.
+
+The volumes hold no `/dev` of their own. A path may still go through it, because
+a directory that only leads to a mount counts as one that anybody may search
+(`Vfs::leads_to_mount`). It cannot be listed or changed there; the Linux layer
+makes up what a listing of `/dev` shows.

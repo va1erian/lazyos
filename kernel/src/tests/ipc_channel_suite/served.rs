@@ -130,6 +130,33 @@ pub fn served_quota_comes_first() -> Result<(), String> {
     })
 }
 
+/// A reply past the room taken beforehand is charged in full until it is
+/// collected, and a caller without room for it gets none and owes nothing.
+pub fn served_large_reply() -> Result<(), String> {
+    with_served(|handle| {
+        as_user();
+        let text = "x".repeat(64 * 1024);
+        let request = parcel(1, 0, &text)?;
+        for _ in 0..200 {
+            let txn = channels::begin_call(handle, 1, &request, None).map_err(reason)?;
+            let held = quota::usage(USER, Resource::QueueBytes);
+            let reply = channels::await_reply(txn).map_err(reason)?;
+            check!(held == reply.len() as u64, "{held} charged");
+            check!(payload(&reply)? == text, "another reply");
+            check!(quota::usage(USER, Resource::QueueBytes) == 0, "a charge");
+        }
+        quota::set_limit(USER, Resource::QueueBytes, 32 * 1024);
+        let refused = channels::begin_call(handle, 1, &request, None);
+        check!(
+            refused == Err(ChannelError::QuotaExceeded),
+            "without room: {refused:?}"
+        );
+        check!(quota::usage(USER, Resource::QueueBytes) == 0, "a charge");
+        check!(live_transactions() == 0, "a transaction was left");
+        Ok(())
+    })
+}
+
 /// Nothing can be queued into the kernel's side, a caller that never collects
 /// meets the same cap as anywhere, and a client cannot end the service.
 pub fn served_refusals() -> Result<(), String> {

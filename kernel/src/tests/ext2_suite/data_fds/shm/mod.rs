@@ -14,6 +14,7 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("linux_shm_two_processes", two_processes),
     ("linux_shm_survives_unlink", survives_unlink),
     ("linux_shm_listing", listing),
+    ("linux_shm_links", links),
     ("linux_shm_owners", owners),
     ("linux_shm_apart_from_tmp", apart_from_tmp),
     ("linux_shm_service_methods", service::methods),
@@ -183,6 +184,29 @@ fn listing() -> Result<(), String> {
         errno(path_call(SYS_UNLINK, fhs::mount::SHM, 0)) != 0,
         "the directory itself was removed"
     );
+    data.check_clean()
+}
+
+/// A link among the objects leads on for `open`, and never for `shm_open`.
+fn links() -> Result<(), String> {
+    const SYS_SYMLINK: u64 = 88;
+    const ELOOP: u64 = 40;
+    let data = Data::new(0)?;
+    put("/tmp/target", b"through")?;
+    let (target, link) = (cstr("/tmp/target"), cstr(&at("link")));
+    let made = syscall(
+        SYS_SYMLINK,
+        target.as_ptr() as u64,
+        link.as_ptr() as u64,
+        0,
+        0,
+    );
+    check!(made == 0, "symlink returned {made:#x}");
+    check!(slurp(&at("link"))? == b"through", "open");
+    check!(errno(shm_open("link", O_RDWR, 0)) == ELOOP, "shm_open");
+    check!(shm_unlink("link") == 0, "shm_unlink");
+    check!(slurp("/tmp/target")? == b"through", "the target went");
+    check!(path_call(SYS_UNLINK, "/tmp/target", 0) == 0, "unlink");
     data.check_clean()
 }
 

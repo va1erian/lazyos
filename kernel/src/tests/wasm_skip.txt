@@ -810,6 +810,7 @@ linux_link_soak_mapping trusted hands the syscall surface kernel buffers, and ne
 linux_shm_two_processes trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_survives_unlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_listing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_owners trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_apart_from_tmp trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_service_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too

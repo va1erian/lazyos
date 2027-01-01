@@ -21,8 +21,10 @@ use super::*;
 /// in the calling task, with no lock held, and may park.
 pub type Serve = fn(&ParcelView<'_>) -> Vec<u8>;
 
-/// The largest reply a kernel service gives: a path of `PATH_MAX` bytes and
-/// what goes around it.
+/// The reply every caller must have room for before its request is looked at:
+/// a path of `PATH_MAX` bytes and what goes around it. Only a method that
+/// changes nothing may answer more, because the rest is charged once the reply
+/// is there, and refused then if there is no room.
 const REPLY_ROOM: u64 = 8 * 1024;
 
 /// The side of a served channel its clients hold; the kernel has the other.
@@ -78,11 +80,12 @@ pub(super) fn answer(
     quota::charge(uid, Resource::QueueBytes, REPLY_ROOM).map_err(|_| Error::QuotaExceeded)?;
     let reply = serve(parcel);
     let bytes = reply.len() as u64;
-    if bytes > REPLY_ROOM {
+    if bytes <= REPLY_ROOM {
+        quota::release(uid, Resource::QueueBytes, REPLY_ROOM - bytes);
+    } else if quota::charge(uid, Resource::QueueBytes, bytes - REPLY_ROOM).is_err() {
         quota::release(uid, Resource::QueueBytes, REPLY_ROOM);
         return Err(Error::QuotaExceeded);
     }
-    quota::release(uid, Resource::QueueBytes, REPLY_ROOM - bytes);
     {
         let mut channels = CHANNELS.lock();
         // The service may have parked: another thread can have closed the

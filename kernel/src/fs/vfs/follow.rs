@@ -331,7 +331,10 @@ impl Vfs {
                 return Some(FileKind::Dir);
             }
         }
-        self.stat_path(path).ok().map(|meta| meta.kind)
+        match self.stat_path(path) {
+            Ok(meta) => Some(meta.kind),
+            Err(_) => self.leads_to_mount(path).then_some(FileKind::Dir),
+        }
     }
 
     /// The target of the link at `path`, if `id` may go through it; `None`

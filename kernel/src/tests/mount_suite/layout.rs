@@ -144,7 +144,12 @@ pub fn configured_layout() -> Result<(), String> {
     );
     // One `/dev/shm` in both tables, apart from `/tmp`, without a `/dev` on
     // the root volume.
+    check!(native.stat(id, "/dev") == Err(FsError::NotFound), "a /dev");
     native.create(id, "/dev/shm/o", 0o644).map_err(fs_error)?;
+    check!(
+        native.stat(id, "/dev/other/o") == Err(FsError::NotFound),
+        "below /dev"
+    );
     check!(tables.abi.stat(id, "/dev/shm/o").is_ok(), "two /dev/shm");
     check!(native.stat(id, "/tmp/o").is_err(), "/dev/shm is /tmp");
     for table in [&*native, &tables.abi] {

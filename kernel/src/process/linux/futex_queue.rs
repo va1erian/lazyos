@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 use spin::Mutex;
 
 use crate::mem::aspace::Kind;
-use crate::mem::{AddressSpace, PAGE_SIZE};
+use crate::mem::PAGE_SIZE;
 use crate::task::{self, WaitKind, WakeReason};
 
 /// What a waiter waits on: an address space and a word in it, or a word of
@@ -46,10 +46,11 @@ pub(super) struct Key {
 const SHARED: u64 = u64::MAX;
 
 impl Key {
-    /// The key of `addr` in the calling task's address space.
+    /// The key of `addr` in the calling task's address space: the one that is
+    /// loaded, in a system call.
     pub(super) fn current(addr: u64) -> Key {
         Key {
-            space: task::aspace_of(task::current()).map_or(0, AddressSpace::raw),
+            space: crate::mem::active_space().raw(),
             addr,
         }
     }
