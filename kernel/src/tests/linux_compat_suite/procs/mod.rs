@@ -131,6 +131,17 @@ fn owner(path: &str) -> Result<(u32, u32, u32), u64> {
     }
 }
 
+/// Collect the finished process `pid`, unless the last thread's reclamation has
+/// taken it along (the kernel, its parent, waits for nobody).
+fn gone(pid: usize) -> Result<(), String> {
+    task::harness::switch_current(task::KERNEL_TASK);
+    if task::harness::state(pid).is_some() {
+        task::reap_child().ok_or("the process was not reapable")?;
+    }
+    check!(task::harness::state(pid).is_none(), "{pid} is still there");
+    Ok(())
+}
+
 /// Name the program `slot` runs.
 fn call_it(slot: usize, name: &[u8]) {
     task::linuxstate::with_extras_of(slot, |extras| {

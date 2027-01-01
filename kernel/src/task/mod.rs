@@ -256,7 +256,7 @@ pub enum WaitKind {
     Signal,
     /// Waiting for a task slot to become free (`clone` under table pressure).
     Slot,
-    /// Waiting for a user-space provider to finish a request (`block::provider`).
+    /// Waiting for a disk, or for the user-space provider of one or of files.
     Block,
     /// A user-space provider waiting for a request.
     Work,

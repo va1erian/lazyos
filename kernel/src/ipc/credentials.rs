@@ -68,7 +68,8 @@ mod refusal;
 
 use ids::Held;
 pub use ids::{
-    change_ids, ids_of, inherit_program, same_user, settle, settle_process, Change, Ids, Whose,
+    change_ids, ids_of, inherit_program, same_user, seen_by, settle, settle_process, Change, Ids,
+    Whose,
 };
 pub use refusal::{reason, TransitionError};
 

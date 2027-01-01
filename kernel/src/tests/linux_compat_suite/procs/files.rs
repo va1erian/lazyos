@@ -150,6 +150,10 @@ pub fn of_threads() -> Result<(), String> {
     );
     check!(row("/proc/self/status", "Pid")? == format!("{pid}"), "Pid");
 
+    task::harness::finish(other, 0);
+    task::harness::switch_current(pid);
+    task::reap_child().ok_or("the other was not reapable")?;
+
     // A finished thread is no thread; a finished leader is still the process.
     task::harness::switch_current(pid);
     reclaim_threads(&[b]);
@@ -161,11 +165,8 @@ pub fn of_threads() -> Result<(), String> {
         fields[0] == "Z" && fields[17] == "2",
         "a dead leader: {fields:?}"
     );
-    task::harness::finish(other, 0);
-    task::reap_child().ok_or("the other was not reapable")?;
     reclaim_threads(&[a]);
-    task::harness::switch_current(task::KERNEL_TASK);
-    task::reap_child().ok_or("the leader was not reapable")?;
+    gone(pid)?;
     Ok(())
 }
 
@@ -227,13 +228,17 @@ pub fn names() -> Result<(), String> {
         call_it(pid, name);
         let shown = String::from_utf8_lossy(name);
         let (at, called, fields) = stat_fields(&format!("/proc/{pid}/stat"))?;
+        let want = shown.replace('\\', "\\\\").replace('\n', "\\n");
         check!(
-            at == pid && called == shown && fields[1] == "0",
+            at == pid && called == want && fields[1] == "0",
             "{name:?}: {at} {called:?} {fields:?}"
         );
         let status = format!("/proc/{pid}/status");
         check!(row(&status, "Uid")? == "0\t0\t0\t0", "{name:?}: Uid");
-        let want = shown.replace('\\', "\\\\").replace('\n', "\\n");
+        check!(
+            text(&format!("/proc/{pid}/comm"))? == format!("{shown}\n"),
+            "{name:?}: comm"
+        );
         check!(row(&status, "Name")? == want, "{name:?}: Name");
         check!(
             text(&status)?.lines().count() == 8,
@@ -309,13 +314,11 @@ pub fn other_users() -> Result<(), String> {
 /// The files about the system: their values, and that they are only read.
 pub fn system_files() -> Result<(), String> {
     fresh()?;
+    let most = crate::limits::task_max().min(task::idle::TASK_SLOTS);
     for (path, want) in [
         ("/proc/cmdline", String::from("\n")),
         ("/proc/sys/kernel/pid_max", format!("{}\n", task::MAX_TASKS)),
-        (
-            "/proc/sys/kernel/threads-max",
-            format!("{}\n", task::MAX_TASKS),
-        ),
+        ("/proc/sys/kernel/threads-max", format!("{}\n", most)),
         ("/proc/sys/kernel/tainted", String::from("0\n")),
         ("/proc/sys/kernel/ostype", String::from("LazyOS\n")),
         ("/proc/sys/kernel/hostname", String::from("lazyos\n")),

@@ -121,14 +121,20 @@ fn state_words(state: u32) -> (char, &'static str) {
     }
 }
 
-/// `stat`: one line of 52 fields. The name is as it is, parentheses and all,
-/// as on Linux: readers look for the last `)`.
+/// The name for `stat` and `status`. A program names itself: a line break in the
+/// name must not pass for the end of the line. Linux writes it the same way.
+fn escaped(name: &str) -> String {
+    name.replace('\\', "\\\\").replace('\n', "\\n")
+}
+
+/// `stat`: one line of 52 fields. Parentheses in the name stay, as on Linux:
+/// readers look for the last `)`.
 fn stat(info: &wire::ProcessInfo) -> String {
     let (letter, _) = state_words(info.state);
     let mut line = format!(
         "{} ({}) {letter} {} {} {} 0 -1 0 0 0 0 0 {} 0 0 0 {} {} {} 0",
         info.tid,
-        info.name,
+        escaped(&info.name),
         info.parent,
         info.group,
         info.session,
@@ -157,9 +163,7 @@ fn id_row(ids: &Option<wire::OwnerIds>) -> String {
 
 fn status(info: &wire::ProcessInfo) -> String {
     let (letter, word) = state_words(info.state);
-    // A program names itself: a line break in the name must not pass for a
-    // row of its own. Linux writes it the same way.
-    let name = info.name.replace('\\', "\\\\").replace('\n', "\\n");
+    let name = escaped(&info.name);
     let mut text = format!(
         "Name:\t{name}\nState:\t{letter} ({word})\nTgid:\t{}\nPid:\t{}\nPPid:\t{}\n\
          Uid:\t{}\nGid:\t{}\nThreads:\t{}\n",

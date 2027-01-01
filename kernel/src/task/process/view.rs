@@ -10,7 +10,7 @@
 
 use alloc::vec::Vec;
 
-use crate::ipc::credentials::{self, Ids, Whose};
+use crate::ipc::credentials::{self, Ids};
 use crate::task::family::{self, first_thread, leader_of};
 use crate::task::{linuxstate, Task, TaskState, MAX_TASKS, TASKS};
 
@@ -104,6 +104,7 @@ pub fn view(pid: usize, tid: Option<usize>) -> Option<ProcView> {
     let all = members(&tasks, pid).fold(leader.linux.gone.ticks, |sum, (_, task)| {
         sum.saturating_add(task.cpu_ticks)
     });
+    let (users, groups, own) = credentials::seen_by(me, slot);
     Some(ProcView {
         pid,
         tid: tid.unwrap_or(pid),
@@ -116,8 +117,8 @@ pub fn view(pid: usize, tid: Option<usize>) -> Option<ProcView> {
         cpu_ticks: if tid.is_some() { task.cpu_ticks } else { all },
         comm: linuxstate::comm_of(task),
         kernel_name: task.name,
-        users: credentials::ids_of(slot, Whose::User),
-        groups: credentials::ids_of(slot, Whose::Group),
-        own: credentials::same_user(me, slot),
+        users,
+        groups,
+        own,
     })
 }

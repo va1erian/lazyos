@@ -43,7 +43,7 @@ use crate::task::{self, wait::WaitQueue, WaitKind, WakeReason};
 
 /// Where waiting requesters park. Nothing notifies it: every wait has a
 /// deadline, and a notify from elsewhere would only cause an early re-check.
-static WAITERS: WaitQueue = WaitQueue::new(WaitKind::Sleep);
+static WAITERS: WaitQueue = WaitQueue::new(WaitKind::Block);
 
 /// Shortest and longest park between two looks at the device.
 const MIN_SLICE_NS: u64 = 20_000;

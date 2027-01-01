@@ -4,8 +4,8 @@
 //! [`Cred`] stays the one identity everything judges: its `uid` and `gid` are
 //! the *effective* ids. Beside it each slot holds the ids and the capability
 //! bits the task may come back to. Files and services never ask for them;
-//! `access`, signals ([`same_user`]) and quotas ([`super::payer_of`]) do. The
-//! rules:
+//! `access`, signals ([`same_user`]), quotas ([`super::payer_of`]) and what
+//! others see of a process ([`seen_by`]) do. The rules:
 //!
 //! * a change may always pick among the ids the task has, and needs
 //!   [`CAP_SETUID`] for any other. Uid 0 is never among the others: only a
@@ -249,13 +249,30 @@ pub fn ids_of(slot: usize, whose: Whose) -> Ids {
     ids_in(&cred, &held, whose)
 }
 
+/// What the task `viewer` may see of the one in `slot`, read at one moment: its
+/// user and group ids, and whether both are one user's ([`same_user`]).
+pub fn seen_by(viewer: usize, slot: usize) -> (Ids, Ids, bool) {
+    let root = (Cred::ROOT, Held::nothing(&Cred::ROOT));
+    let (viewer, (cred, held)) = {
+        let table = CREDS.lock();
+        let entry = |slot: usize| table.get(slot).copied().unwrap_or(root);
+        (entry(viewer), entry(slot))
+    };
+    let user = ids_in(&cred, &held, Whose::User);
+    let viewer = ids_in(&viewer.0, &viewer.1, Whose::User);
+    let group = ids_in(&cred, &held, Whose::Group);
+    (user, group, one_user(viewer, user))
+}
+
 /// Whether `sender` and `victim` are one user's for a signal, as in Linux:
 /// the sender's real or effective uid is the victim's real or saved one. The
 /// victim's *effective* uid does not count: a task that lowered itself for a
 /// while is not thereby in the hands of the user it lowered itself to.
 pub fn same_user(sender: usize, victim: usize) -> bool {
-    let sender = ids_of(sender, Whose::User);
-    let victim = ids_of(victim, Whose::User);
+    one_user(ids_of(sender, Whose::User), ids_of(victim, Whose::User))
+}
+
+fn one_user(sender: Ids, victim: Ids) -> bool {
     [sender.real, sender.effective]
         .iter()
         .any(|id| *id == victim.real || *id == victim.saved)

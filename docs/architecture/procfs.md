@@ -28,8 +28,9 @@ are doing. Native programs ask the kernel through Messenger; Linux programs read
 | `/proc/cmdline`, `/proc/sys/kernel/{pid_max,threads-max,tainted,ostype,osrelease,hostname}` | `System` | the system about itself |
 
 `/proc/self` is the caller's process and `/proc/thread-self` the calling thread.
-`exe`, `cwd`, `fd/<n>`, `mounts` and `mountinfo` are there for the caller's own
-process only, under `self` or its number.
+`mounts` and `mountinfo` are there for the caller's own process only, under
+`self` or its number, and so are the links `exe`, `cwd` and `fd/<n>`. Those three
+can be read as links (and `exe` executed), not opened, and are not listed.
 Nothing under `/proc` can be written.
 
 CPU time is that of every thread the process had, so it never falls. After an
@@ -81,5 +82,6 @@ new process with the same number. A file is written when it is opened: reading i
 later, or from the start again, gives the same text, so a program that watches a
 process must open the file each time.
 
-A program chooses its own name. In `status` a line break or a backslash in it is
-escaped, as on Linux; in `stat` the name ends at the *last* `)`.
+A program chooses its own name. In `stat` and `status` a line break or a
+backslash in it is escaped, as on Linux; in `stat` the name ends at the *last*
+`)`.

@@ -23,7 +23,7 @@ interface os.lazy.process.v1 {
         Running,
         // Waiting for something, until it comes or a signal does.
         Sleeping,
-        // Waiting for a disk.
+        // Waiting for a disk or for a program that serves files.
         DiskWait,
         // Stopped by a signal, until `SIGCONT`.
         Stopped,
@@ -68,7 +68,7 @@ interface os.lazy.process.v1 {
     struct SystemInfo {
         // Every pid is below this.
         pid_max: U32 = 1,
-        // How many threads there can be.
+        // How many processes and threads there can be at once.
         threads_max: U32 = 2,
         // Linux's "tainted" bits: 0, as no foreign module can be loaded.
         tainted: U64 = 3,

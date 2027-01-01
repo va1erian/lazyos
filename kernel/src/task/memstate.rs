@@ -154,9 +154,7 @@ fn carry_leader(
             // A signal to the pid is judged by this slot's user.
             crate::ipc::credentials::inherit(me, leader);
         }
-        if let Some(task) = tasks[me].as_mut() {
-            task.linux.leads = true;
-        }
+        super::family::take_over(tasks, me, leader);
     } else if let Some(task) = tasks[me].as_mut() {
         task.linux.tgid = 0;
     }

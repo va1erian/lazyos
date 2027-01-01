@@ -22,10 +22,12 @@ nothing else. Its user and group are what Unix calls the *effective* ids.
 
 Beside it the kernel keeps, per task, the real and the saved ids and the
 capability bits the task put away. They are only ids it may come back to. Only
-three things look at them: `access` asks about the real user, as on Linux, a
+four things look at them: `access` asks about the real user, as on Linux, a
 signal is judged by the sender's real or effective and the target's real or saved
 user (so a service lowered from root can still signal root's tasks), and quotas
-by the user the task started as ("Home", below).
+by the user the task started as ("Home", below). The fourth is what others see
+of a process ([procfs.md](procfs.md)): the ids are shown to those who could
+signal it.
 
 ## Rules
 

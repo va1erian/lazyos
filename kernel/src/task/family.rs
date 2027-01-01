@@ -47,6 +47,23 @@ pub(super) fn first_thread(tasks: &[Option<Task>; MAX_TASKS], pid: usize) -> usi
         .unwrap_or(pid)
 }
 
+/// The process of the finished `leader` goes on as its thread in `slot`
+/// (`execve`): in the group and the session it is in, which are the leader's.
+pub(super) fn take_over(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize, leader: usize) {
+    let place = tasks[leader].as_ref().map(|task| (task.pgid, task.sid));
+    if let (Some(task), Some((pgid, sid))) = (tasks[slot].as_mut(), place) {
+        task.linux.leads = true;
+        task.pgid = pgid;
+        task.sid = sid;
+    }
+}
+
+/// [`take_over`] by the calling task, which stays in its address space and waits
+/// for a native program.
+pub fn take_over_to_wait(leader: usize) {
+    take_over(&mut super::TASKS.lock(), super::current(), leader);
+}
+
 /// The finished leader the task in `slot` goes on for, if it does.
 pub fn led_by(slot: usize) -> Option<usize> {
     let tasks = super::TASKS.lock();

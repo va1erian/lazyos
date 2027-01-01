@@ -1,6 +1,7 @@
 //! What a process's threads leave behind when they end, and many threads.
 
 use super::*;
+use crate::ipc::credentials::{self, Cred};
 
 /// The time a process used stays its own when the thread that used it ends and
 /// when its slot is taken back.
@@ -66,6 +67,20 @@ fn goes_on(pid: usize, tid: usize, name: &str, time: &str) -> Result<(), String>
     Ok(())
 }
 
+/// What its user reads of process `pid`, which ended as the program `newer`.
+fn zombie_of(pid: usize, session: &str) -> Result<(), String> {
+    let (_, called, zombie) = stat_fields(&format!("/proc/{pid}/stat"))?;
+    check!(
+        called == "newer" && zombie[0] == "Z" && zombie[3] == session && zombie[11] == "543",
+        "the zombie: {called} {zombie:?}"
+    );
+    check!(
+        row(&format!("/proc/{pid}/status"), "Uid")? == "1000\t1000\t1000\t1000",
+        "the zombie's ids"
+    );
+    Ok(())
+}
+
 /// A thread's `execve` ends the others, the leader too, and goes on under its
 /// pid: the process is then the program that runs, not the dead leader, until
 /// that ends too, and the ended threads are not processes of their own.
@@ -76,7 +91,15 @@ pub fn exec_from_a_thread() -> Result<(), String> {
         task::harness::set_cpu_ticks(slot, ticks);
     }
     call_it(pid, b"old");
+    // The leader moved to a group and a session of its own after it made the
+    // thread, whose slot did not hear of it.
+    task::harness::set_group(execer, task::KERNEL_TASK, task::KERNEL_TASK);
     exec_as(execer, b"new")?;
+    let (_, _, fields) = stat_fields("/proc/self/stat")?;
+    check!(
+        fields[2] == format!("{pid}") && fields[3] == fields[2],
+        "the program left its process's group: {fields:?}"
+    );
     check!(task::linuxstate::tgid() == pid, "the pid changed");
     goes_on(pid, execer, "new", "543")?;
     let hidden = || -> Result<(), String> {
@@ -118,21 +141,25 @@ pub fn exec_from_a_thread() -> Result<(), String> {
     exec_as(second, b"newer")?;
     goes_on(pid, second, "newer", "543")?;
 
-    // It ends: the zombie is the last program's, not the first one's.
+    // It ends while the first program's thread is still in its slot: the exit
+    // report counts nobody twice. The zombie is the last program's, not the
+    // first one's.
     task::harness::switch_current(task::KERNEL_TASK);
-    task::harness::finish(second, 0);
-    let (_, called, zombie) = stat_fields(&format!("/proc/{pid}/stat"))?;
+    let report = crate::tests::forensics_suite::captured(|| {
+        task::harness::finish(second, 0);
+        task::procexit::report();
+    });
     check!(
-        called == "newer" && zombie[0] == "Z" && zombie[3] == fields[3] && zombie[11] == "543",
-        "the zombie: {called} {zombie:?}"
+        report.contains("cpu_ms=5430 "),
+        "the exit report: {report:?}"
     );
-    check!(
-        row(&format!("/proc/{pid}/status"), "Uid")? == "1000\t1000\t1000\t1000",
-        "the zombie's ids"
-    );
+    let as_user = |uid| credentials::set(task::KERNEL_TASK, Cred::new(uid, uid, 0, 0, 0));
+    as_user(1000);
+    let seen = zombie_of(pid, &fields[3]);
+    credentials::set(task::KERNEL_TASK, Cred::ROOT);
+    seen?;
     reclaim_threads(&[second]);
-    task::harness::switch_current(task::KERNEL_TASK);
-    task::reap_child().ok_or("not reapable")?;
+    gone(pid)?;
     fresh()
 }
 

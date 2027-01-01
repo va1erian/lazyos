@@ -196,6 +196,7 @@ fn reaped_threads_keep_their_cpu() -> Result<(), String> {
         cpustat::retired_for_test(leader) == thread_ticks,
         "a process that waits for its parent lost its threads' time"
     );
+    task::harness::switch_current(task::KERNEL_TASK);
     task::reap_child().ok_or("the process was not reapable")?;
     let next = fork()?;
     check!(
