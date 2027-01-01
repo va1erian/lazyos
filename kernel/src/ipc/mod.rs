@@ -25,6 +25,7 @@ pub mod devspawn;
 pub mod endpointfd;
 pub mod epoll;
 pub mod eventfd;
+pub mod fifo;
 pub mod handles;
 pub mod inet;
 pub mod kernel_services;

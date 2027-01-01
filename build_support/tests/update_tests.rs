@@ -378,6 +378,7 @@ fn a_link_at_a_path_the_build_owns_is_replaced_and_its_target_kept() {
     let mut files = first_files();
     files.push(file("/system/share/tool", b"shipped".to_vec()));
     files.push(file("/system/share/sub/deep", b"shipped".to_vec()));
+    files.push(file("/system/share/pipe", b"shipped".to_vec()));
     files.push(seed());
     build(&dir, &files, &settings()).unwrap();
     {
@@ -397,11 +398,19 @@ fn a_link_at_a_path_the_build_owns_is_replaced_and_its_target_kept() {
             let _ = volume.unlink(path);
             volume.symlink(path, target, owner).unwrap();
         }
+        volume.unlink("/system/share/pipe").unwrap();
+        for path in ["/system/share/pipe", "/system/.image-manifest.new"] {
+            volume.mkfifo(path, 0o600, owner).unwrap();
+        }
         volume.flush().unwrap();
     }
     build(&dir, &files, &settings()).unwrap();
     let volume = open_rw(&dir.image());
-    for path in ["/system/share/tool", "/system/share/sub/deep"] {
+    for path in [
+        "/system/share/tool",
+        "/system/share/sub/deep",
+        "/system/share/pipe",
+    ] {
         assert_eq!(volume.read_file(path).unwrap(), b"shipped", "{path}");
     }
     assert_eq!(volume.read_file("/mine/tool").unwrap(), b"mine");

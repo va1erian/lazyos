@@ -192,7 +192,7 @@ pub fn fd_kind_at(slot: usize, fd: usize) -> super::FdKind {
             super::Fd::Terminal => super::FdKind::Terminal,
             super::Fd::File { .. } => super::FdKind::File,
             super::Fd::Vfs { .. } => super::FdKind::Vfs,
-            super::Fd::Pipe { .. } => super::FdKind::Pipe,
+            super::Fd::Pipe { .. } | super::Fd::Fifo { .. } => super::FdKind::Pipe,
             super::Fd::Socket { .. } => super::FdKind::Socket,
             super::Fd::Event { .. } => super::FdKind::EventFd,
             super::Fd::Epoll { .. } => super::FdKind::Epoll,

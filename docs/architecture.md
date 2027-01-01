@@ -39,6 +39,8 @@ used only where the line is a stable anchor.
 | Messenger fabric (registry/topics/stats/syscalls) | [ipc-fabric.md](architecture/ipc-fabric.md) | `kernel/src/ipc/{registry,topics,stats,syscalls}.rs` | #69, #70, #89, #92, S1/S2 |
 | Filesystem (VFS/ramfs/FAT/ext2, ext2 OS volume at `/`) | [filesystem.md](architecture/filesystem.md) | `kernel/src/fs/{mod,vfs,ramfs,ext2,mounts}.rs`, `kernel/src/fs/fat/`, `libs/ext2fs`, `libs/fhs` | #98, #99, S3, [filesystem plan](filesystem-plan.md) F0-F5 |
 | Symbolic links (who follows them, and who never does) | [symlinks.md](architecture/symlinks.md) | `kernel/src/fs/vfs/follow.rs`, `kernel/src/process/linux/cwd.rs`, `libs/ext2fs/src/symlink.rs` | [Linux ABI plan](linux-abi-plan.md) |
+| FIFOs (one node, one pipe; what may open one) | [fifos.md](architecture/fifos.md) | `kernel/src/ipc/fifo.rs`, `kernel/src/fs/vfs/fifo.rs`, `kernel/src/process/linux/fifos.rs` | [Linux ABI plan](linux-abi-plan.md) |
+| Interfaces the kernel serves itself (`os.lazy.vfs.v1`) | [kernel-services.md](architecture/kernel-services.md) | `kernel/src/ipc/{kernel_services,channels/served}*`, `idl/vfs.midl` | |
 | POSIX shared memory (`/dev/shm`, `os.lazy.shm.v1`) | [shared-memory.md](architecture/shared-memory.md) | `kernel/src/fs/mounts.rs`, `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | [Linux ABI plan](linux-abi-plan.md) |
 | Interfaces the kernel serves itself (`os.lazy.vfs.v1`, `os.lazy.shm.v1`) | [kernel-services.md](architecture/kernel-services.md) | `kernel/src/ipc/{kernel_services,channels/served}*`, `idl/vfs.midl` | |
 | Block devices (ATA/virtio) | [block-devices.md](architecture/block-devices.md) | `kernel/src/block/{mod,ata,virtio,stats}.rs` | #100, S3 |

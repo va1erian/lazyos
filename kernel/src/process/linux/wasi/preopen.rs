@@ -29,7 +29,7 @@ pub(super) fn open_pending() {
     }
     let mut opened = Vec::new();
     for path in crate::process::preopens::take(me) {
-        let fd = lpath::open_named(&path, O_DIRECTORY, 0);
+        let fd = lpath::open_named(&path, O_DIRECTORY, 0, super::paths::refuse_fifo);
         match super::linux(fd) {
             Ok(fd) => opened.push((fd, path)),
             Err(code) => crate::trace::fail!(

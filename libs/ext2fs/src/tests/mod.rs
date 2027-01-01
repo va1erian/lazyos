@@ -14,6 +14,7 @@ use crate::{Ext2, Geometry};
 mod bench;
 mod cache_crash;
 mod cache_ops;
+mod fifo;
 mod format_tests;
 mod handles;
 mod journal;

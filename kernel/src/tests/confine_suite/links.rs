@@ -101,6 +101,38 @@ pub fn links() -> Result<(), String> {
     })
 }
 
+/// A FIFO is a file to a label: its rules for the path say who may open and
+/// make one, by a Linux call or through Messenger.
+pub fn fifos() -> Result<(), String> {
+    const MKNOD: u64 = 133;
+    const O_RDWR_NOW: u64 = 0o4002;
+    let mkfifo = |path: &str| {
+        let path = c(path);
+        process::linux::dispatch_for_test(MKNOD, path.as_ptr() as u64, 0o010600, 0) as i64
+    };
+    with_world(|| {
+        as_plain_user();
+        let (own, other) = (format!("{PROFILE}/p"), String::from("/home/user/p"));
+        check!(mkfifo(&own) == 0 && mkfifo(&other) == 0, "the plain user");
+        confine_as_user(RULES, &[])?;
+        check!(opens(&own, O_RDWR_NOW), "its own FIFO");
+        let got = openat(&other, O_RDWR_NOW);
+        check!(got == EPERM, "a FIFO outside: {got}");
+        let got = mkfifo("/home/user/q");
+        check!(got == EPERM, "the sandbox made one outside: {got}");
+        check!(mkfifo(&format!("{PROFILE}/q")) == 0, "one of its own");
+        with_services(|client| {
+            confine_as_user(RULES, &[wire::INTERFACE_ID])?;
+            let refused = [
+                code(client.open_fifo(&other, wire::FIFO_ACCESS_BOTH)),
+                code(client.make_fifo("/home/user/q", 0o600)),
+            ];
+            check!(refused == [EPERM.unsigned_abs(); 2], "service: {refused:?}");
+            Ok(())
+        })
+    })
+}
+
 /// The Messenger service asks the same rules, and its interface is refused to
 /// a label no rule gives it.
 pub fn vfs_service() -> Result<(), String> {

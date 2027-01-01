@@ -63,6 +63,7 @@ use alloc::vec::Vec;
 mod attr;
 mod cache;
 mod data;
+mod fifo;
 mod filesystem;
 mod flags;
 mod follow;
@@ -85,6 +86,7 @@ pub mod walked;
 pub use attr::{now, AttrRequest, SetAttr, Stamp, Times};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the suites read the counters
 pub use cache::CacheStats;
+pub use fifo::FifoNode;
 pub use filesystem::Filesystem;
 pub use flags::MountFlags;
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))]

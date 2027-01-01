@@ -23,7 +23,7 @@ use crate::task::{self, Fd};
 use crate::user_ptr;
 
 use super::cwd::{read_path, resolve_at, user_path, AT_FDCWD};
-use super::errno::{err, fs_err, EFAULT, EINVAL, ENOENT};
+use super::errno::{err, fs_err, EFAULT, EINVAL, ENOENT, EXDEV};
 use super::path::{resolve, self_exe, synthetic_meta};
 use crate::fs::vfs::{self, FsError, Id, Last};
 
@@ -93,6 +93,7 @@ pub(super) fn fd_target(fd: usize) -> Option<String> {
         },
         Fd::Vfs { file } => file.display_path(),
         Fd::Pipe { .. } => format!("pipe:[{tag}]"),
+        Fd::Fifo { file } => String::from(file.path()),
         Fd::Socket { .. } | Fd::UnixListener { .. } | Fd::Unbound { .. } | Fd::Inet { .. } => {
             format!("socket:[{tag}]")
         }
@@ -188,6 +189,8 @@ pub(super) fn sys_linkat(old_dirfd: u64, old: u64, new_dirfd: u64, new: u64, fla
     };
     match crate::fs::abi_link(Id::current(), &old, &new) {
         Ok(()) => 0,
+        // A name the kernel makes up (`/proc/cpuinfo`) is on no volume.
+        Err(FsError::NotFound) if super::path::is_made_up_file(&old) => err(EXDEV),
         Err(error) => fs_err(error),
     }
 }

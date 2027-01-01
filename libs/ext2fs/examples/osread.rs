@@ -148,6 +148,7 @@ fn tree(volume: &Ext2, path: &str, out: &mut dyn Write) -> Result<(), String> {
             .map_err(|error| format!("{full}: {error:?}"))?;
         let (kind, hash, mtime) = match meta.kind {
             ext2fs::FileKind::Dir => ('d', String::from("-"), String::from("-")),
+            ext2fs::FileKind::Fifo => ('p', String::from("-"), meta.times.mtime.to_string()),
             ext2fs::FileKind::Symlink => {
                 let target = volume
                     .read_link(&full)

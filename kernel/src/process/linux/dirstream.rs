@@ -28,6 +28,7 @@ const DT_CHR: u8 = 2;
 
 /// The `linux_dirent64` type byte for a VFS node kind.
 fn dtype_of(kind: FileKind) -> u8 {
+    const DT_FIFO: u8 = 1;
     const DT_DIR: u8 = 4;
     const DT_REG: u8 = 8;
     const DT_LNK: u8 = 10;
@@ -35,6 +36,7 @@ fn dtype_of(kind: FileKind) -> u8 {
         FileKind::Dir => DT_DIR,
         FileKind::File => DT_REG,
         FileKind::Symlink => DT_LNK,
+        FileKind::Fifo => DT_FIFO,
     }
 }
 

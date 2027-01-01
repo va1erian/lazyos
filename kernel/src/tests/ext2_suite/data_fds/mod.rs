@@ -2,10 +2,9 @@
 //! read and written in place through the VFS, and `pread64`, `pwrite64`,
 //! `ftruncate`, `truncate`, `fsync`, `sync`, `statfs` behave as Linux does.
 //!
-//! Every test mounts a freshly formatted ext2 disk as `/data` in the Linux ABI
-//! table ([`Data`]) and drives it only through
-//! [`crate::process::linux::dispatch_for_test`], so the descriptor layer, the
-//! open-file registry and the filesystem are exercised together.
+//! Every test mounts a fresh ext2 disk as `/data` in the Linux ABI table
+//! ([`Data`]) and drives it only through the syscall dispatcher, so
+//! descriptors, open files and the filesystem are exercised together.
 //! [`Data::remount`] stands in for a reboot.
 
 use super::fixtures::{check_volume, pattern_bytes, raw_state};
@@ -15,6 +14,7 @@ use crate::ipc::credentials::{self, Cred};
 mod attrs;
 mod cwd;
 mod cwd_paths;
+pub(in crate::tests) mod fifos;
 pub(in crate::tests) mod filemap;
 mod inherit;
 mod inherit_read;
@@ -475,8 +475,7 @@ impl Data {
         Ok(())
     }
 
-    /// The volume's bitmaps, counters and (via `statfs`) free space agree, and
-    /// nothing is left open.
+    /// The volume's bitmaps and counters agree, and nothing is left open.
     fn check_clean(&self) -> Result<(), String> {
         check!(
             nothing_open(self.open_files),

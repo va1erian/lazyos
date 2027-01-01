@@ -42,7 +42,7 @@ def parse_tree(text: str) -> dict[str, tuple]:
     nodes: dict[str, tuple] = {}
     for line in text.splitlines():
         parts = line.rstrip("\r").split(" ", 7)
-        if len(parts) == 8 and parts[0] in ("d", "f", "l"):
+        if len(parts) == 8 and parts[0] in ("d", "f", "l", "p"):
             kind, mode, uid, gid, size, _mtime, hash_, path = parts
             nodes[path] = (kind, mode, uid, gid, "0" if kind == "d" else size, hash_)
     return nodes

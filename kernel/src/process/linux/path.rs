@@ -12,24 +12,24 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Last, Meta};
+use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Meta};
 use crate::ipc::confine;
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
-use super::abi::{O_DIRECTORY, O_NOFOLLOW};
-use super::cwd::user_path;
+use super::abi::O_DIRECTORY;
 use super::errno::{err, fs_err, EEXIST, EISDIR, ENOENT, ENOTDIR, EPERM, EROFS};
 use super::fd::{file_meta, open_device_fd, open_snapshot};
+use super::fifos;
 use super::native::{BIN_DIRS, SYSTEM_BIN_DIR};
 use super::vfsfd::open_vfs_fd;
 
 /// `openat(2)` access mode mask.
 pub(super) const O_ACCMODE: u64 = 0o3;
-const O_WRONLY: u64 = 0o1;
+pub(super) const O_WRONLY: u64 = 0o1;
 /// `openat(2)` flag bits with the generic values (`O_DIRECTORY` is the CPU's).
 pub(super) const O_CREAT: u64 = 0o100;
-const O_EXCL: u64 = 0o200;
+pub(super) const O_EXCL: u64 = 0o200;
 pub(super) const O_TRUNC: u64 = 0o1000;
 const O_APPEND: u64 = 0o2000;
 
@@ -373,13 +373,13 @@ fn confined_device_ok(path: &str, flags: u64) -> bool {
 }
 
 pub(super) use super::exepath::{real_exe_path, self_exe};
-pub(super) use super::libpath::open_path;
+pub(super) use super::libpath::sys_openat;
 
 /// Open a path through the ABI VFS (the copy-up overlay root and the shared
 /// `/tmp` ramfs), plus the synthetic device nodes and BusyBox applet aliases,
-/// as named: [`open_path`] adds the library alias. Honours `O_CREAT`,
-/// `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`.
-pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
+/// as named: `libpath::open_path` adds the library alias. Honours `O_CREAT`,
+/// `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`. A FIFO is `fifo`'s.
+pub(super) fn open_named(path: &str, flags: u64, mode: u64, fifo: fifos::Opener) -> u64 {
     // The device nodes below are named before the VFS is asked about
     // anything, so a confined label's rules are applied to them here.
     if path.starts_with("/dev/") && !confined_device_ok(path, flags) {
@@ -454,6 +454,9 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
             }
             return open_dir_fd(path, meta);
         }
+        if meta.kind == FileKind::Fifo {
+            return fifo(id, path, flags);
+        }
         if write_access {
             if let Err(error) = crate::fs::abi_check(id, path, vfs::WRITE) {
                 return fs_err(error);
@@ -482,19 +485,5 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
     match resolve(path) {
         Ok(Target::Node(meta)) => open_file_fd(id, path, meta, access, made),
         _ => err(ENOENT),
-    }
-}
-
-pub(super) fn sys_openat(dirfd: u64, path: u64, flags: u64, mode: u64) -> u64 {
-    let last = if flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL {
-        Last::New // a link that is there is `EEXIST`, wherever it leads
-    } else if flags & O_NOFOLLOW != 0 {
-        Last::Keep
-    } else {
-        Last::Follow
-    };
-    match user_path(dirfd, path, last) {
-        Ok(path) => open_path(&path, flags, mode),
-        Err(code) => code,
     }
 }

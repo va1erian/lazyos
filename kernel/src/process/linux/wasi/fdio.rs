@@ -41,8 +41,14 @@ pub(super) fn read(fd: u64, iovs: u64, count: u64, out: u64) -> Ret {
     each(iovs, count, out, |buf, len, _| io::sys_read(fd, buf, len))
 }
 
-/// `fd_write(fd, iovs, count, nwritten)`.
+/// `fd_write(fd, iovs, count, nwritten)`. To a pipe a short vector goes in
+/// whole, as Linux's `writev` does.
 pub(super) fn write(fd: u64, iovs: u64, count: u64, out: u64) -> Ret {
+    let parts = iovecs(iovs, count)?;
+    if parts.len() > 1 && io::is_atomic(fd, &parts) {
+        let sent = linux(io::send_gathered(fd, &parts, false, &mut None))?;
+        return put_u32(out, u32::try_from(sent).unwrap_or(u32::MAX));
+    }
     each(iovs, count, out, |buf, len, _| io::sys_write(fd, buf, len))
 }
 

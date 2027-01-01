@@ -176,6 +176,7 @@ compat_waitid_nowait_echild trusted hands the syscall surface kernel buffers, an
 compat_waitid_nowait_soak trusted hands the syscall surface kernel buffers, and needs fork too
 compat_wait4_soak trusted hands the syscall surface kernel buffers, and needs fork too
 compat_clone_files_shares_table trusted hands the syscall surface kernel buffers, and needs fork too
+compat_fd_fulfil_respects_group trusted hands the syscall surface kernel buffers, and needs fork too
 compat_clone_without_files_copies trusted hands the syscall surface kernel buffers, and needs fork too
 compat_clone_fs_shares_cwd trusted hands the syscall surface kernel buffers, and needs fork too
 compat_fdshare_soak trusted hands the syscall surface kernel buffers, and needs fork too
@@ -1117,3 +1118,35 @@ task_preempt_same_class_wake_bounded spin its threads spin with interrupts on an
 task_preempt_irq_wake_idle_latency device needs PC hardware the web machine has none of
 ipc_waitset_ns_deadline timer no one-shot high-resolution timer: a wait ends at the next tick, and the host's sleep may overshoot it
 vfs_unlock_soak_stalled_mount timer no one-shot high-resolution timer: its naps last a tick, a hundred times what it is tuned for, and a strict call on /w can then meet a names lock another mount holds (Io)
+linux_fifo_is_a_node trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_mknod_kinds trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_names trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_survives_remount trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_carries_bytes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_open_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_nonblock_is_the_opens trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_poll trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_atomic_writes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_one_file_one_pipe trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_fstat_after_unlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_open_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_open_interrupted trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_writer_came_and_went trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_permissions trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_sticky_directory trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_hard_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
+native_fifo_never_opened trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_pipe_limit trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_fifo_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_fifo_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_fifo_as_its_caller trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_soak_cycles trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_soak_traffic trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_soak_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_fifo_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_fifos trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_atomic_writev trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_cloexec_and_o_path trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_signal_loses_no_data trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_full_table_lets_nobody_in trusted hands the syscall surface kernel buffers, and needs linux-abi too

@@ -30,16 +30,19 @@ pub enum Kind {
     /// A symbolic link. No native call follows one: reading or writing it is
     /// `ELOOP`, and removing or renaming it is of the link itself.
     Link,
+    /// A FIFO. No native call opens one (`EINVAL`); `os.lazy.vfs.v1` does.
+    Fifo,
 }
 
 impl Kind {
     /// `Ok` for a regular file, else the errno of opening it: `EISDIR` for a
-    /// directory, `ELOOP` for a link.
+    /// directory, `ELOOP` for a link, `EINVAL` for a FIFO.
     pub fn need_file(self) -> Result<(), i64> {
         match self {
             Kind::File => Ok(()),
             Kind::Dir => Err(21),
             Kind::Link => Err(40),
+            Kind::Fifo => Err(22),
         }
     }
 }
@@ -87,6 +90,7 @@ pub fn stat(path: &str) -> Result<(u64, Kind), i64> {
     let kind = match out[1] {
         1 => Kind::Dir,
         2 => Kind::Link,
+        3 => Kind::Fifo,
         _ => Kind::File,
     };
     Ok((out[0], kind))
@@ -123,13 +127,14 @@ pub fn list(path: &str) -> Result<Vec<Entry>, i64> {
     Ok(text.lines().filter_map(parse_entry).collect())
 }
 
-/// `"<d|f|l> <size> <name>"`, the kernel's listing line.
+/// `"<d|f|l|p> <size> <name>"`, the kernel's listing line.
 fn parse_entry(line: &str) -> Option<Entry> {
     let mut parts = line.splitn(3, ' ');
     let kind = match parts.next()? {
         "d" => Kind::Dir,
         "f" => Kind::File,
         "l" => Kind::Link,
+        "p" => Kind::Fifo,
         _ => return None,
     };
     let size = parts.next()?.parse().ok()?;

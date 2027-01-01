@@ -250,6 +250,27 @@ impl Filesystem for Ext2 {
         Ok(linked?)
     }
 
+    fn mkfifo(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {
+        self.refuse_dead()?;
+        let _gate = self.enter();
+        Ok(meta(self.volume.mkfifo(path, mode, owner_of(owner))?))
+    }
+
+    fn open_fifo(&self, path: &str) -> Result<(NodeId, Meta), FsError> {
+        let _gate = self.enter();
+        let (handle, found) = self.volume.open_fifo(path)?;
+        let node = NodeId {
+            ino: u64::from(handle.ino()),
+            generation: handle.generation(),
+        };
+        Ok((node, meta(found)))
+    }
+
+    fn stat_fifo(&self, node: NodeId) -> Result<Meta, FsError> {
+        let _gate = self.enter();
+        Ok(meta(self.volume.stat_fifo(handle_of(node)?)?))
+    }
+
     fn has_symlinks(&self) -> bool {
         true
     }
@@ -401,6 +422,7 @@ fn kind(kind: ext2fs::FileKind) -> FileKind {
         ext2fs::FileKind::File => FileKind::File,
         ext2fs::FileKind::Dir => FileKind::Dir,
         ext2fs::FileKind::Symlink => FileKind::Symlink,
+        ext2fs::FileKind::Fifo => FileKind::Fifo,
     }
 }
 
