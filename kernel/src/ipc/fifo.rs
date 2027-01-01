@@ -278,6 +278,11 @@ impl OpenFifo {
         self.ends
     }
 
+    /// Whether this is an `O_PATH` handle, or stands in for an open that waits.
+    pub fn is_handle(&self) -> bool {
+        self.fifo.is_none()
+    }
+
     pub fn nonblock(&self) -> bool {
         self.nonblock.load(Ordering::Acquire)
     }

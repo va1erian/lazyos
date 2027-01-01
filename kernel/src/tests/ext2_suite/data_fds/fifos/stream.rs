@@ -230,6 +230,13 @@ pub fn cloexec_and_o_path() -> Result<(), String> {
     check!(read(look, 1) == Err(errno(EBADF)), "a read through it");
     check!(write(look, b"x") == errno(EBADF), "a write through it");
     check!(polled(look, POLLIN | POLLOUT) == 0, "poll");
+    const SYS_EPOLL_CREATE1: u64 = 291;
+    const SYS_EPOLL_CTL: u64 = 233;
+    let epoll = syscall(SYS_EPOLL_CREATE1, 0, 0, 0, 0);
+    let event = [0u8; 16];
+    let added = syscall(SYS_EPOLL_CTL, epoll, 1, look, event.as_ptr() as u64);
+    check!(added == errno(EBADF), "epoll: {added:#x}");
+    close(epoll);
     let status = syscall(SYS_FCNTL, look, F_GETFL, 0, 0);
     check!(status == O_PATH, "F_GETFL {status:#o}");
     let mut stat = [0u8; 144];

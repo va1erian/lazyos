@@ -76,6 +76,57 @@ pub fn clone_files_shares_table() -> Result<(), String> {
     Ok(())
 }
 
+/// A descriptor taken before its file is ready (`fd_fulfil`, a FIFO's open) is
+/// filled for the whole group, and not at all once a thread closed the number
+/// or put another file there.
+pub fn fulfil_respects_the_group() -> Result<(), String> {
+    fresh()?;
+    let leader = process()?;
+    let peer = thread(true, false)?;
+    let pipes = crate::ipc::pipe::Pipe::live();
+    for round in 0..200u64 {
+        let event = || task::Fd::Event {
+            event: crate::ipc::eventfd::EventFd::new(round, false),
+        };
+        let (held, ready) = (event(), event());
+        let fd = task::fd_open(held.clone()).ok_or("no descriptor")?;
+        let (r, w) = pipe()?;
+        task::harness::switch_current(peer);
+        match round % 3 {
+            0 => {}
+            1 => check!(sys(3, &[fd as u64]) == 0, "{round}: close"),
+            _ => check!(sys(33, &[r, fd as u64]) == fd as u64, "{round}: dup2"),
+        }
+        task::harness::switch_current(leader);
+        let filled = task::fd_fulfil(fd, &held, ready.clone());
+        check!(filled == (round % 3 == 0), "{round}: filled: {filled}");
+        let want = [
+            task::FdKind::EventFd,
+            task::FdKind::Closed,
+            task::FdKind::Pipe,
+        ][(round % 3) as usize];
+        check!(
+            kind(leader, fd as u64) == want && kind(peer, fd as u64) == want,
+            "{round}: {:?} and {:?}",
+            kind(leader, fd as u64),
+            kind(peer, fd as u64)
+        );
+        if filled {
+            let now = task::fd_clone(fd).ok_or("closed")?;
+            check!(now.same_file(&ready), "{round}: still the placeholder");
+        }
+        for fd in [fd as u64, r, w] {
+            sys(3, &[fd]);
+        }
+        check!(
+            crate::ipc::pipe::Pipe::live() == pipes,
+            "{round}: a pipe leaked"
+        );
+    }
+    task::harness::reset();
+    Ok(())
+}
+
 /// Without `CLONE_FILES` the thread gets a copy (the old code gave it a bare
 /// terminal table): the descriptors exist, and later changes stay private.
 pub fn clone_without_files_copies() -> Result<(), String> {

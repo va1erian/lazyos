@@ -2298,7 +2298,7 @@ syscalls/link02	PASS
 syscalls/link04	BROK	link04.c:81: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/link05	PASS
 syscalls/link08	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/linkat01	FAIL	linkat01 20 TFAIL : linkat01.c:276: linkat failed unexpectedly; expected 18 - Cross-device link: TEST_ERRNO=ENOENT(2): No such file or directory
+syscalls/linkat01	PASS
 syscalls/linkat02	BROK	linkat02 1 TBROK : tst_device.c:450: Failed to acquire device
 syscalls/listen01	FAIL	listen01 2 TFAIL : listen01.c:102: not a socket ; returned -1 (expected -1), errno 22 (expected 88)
 syscalls/listmount01	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -3025,7 +3025,7 @@ syscalls/statmount08	BROK	statmount08.c:49: TBROK: chroot(/tmp/ltp/LTP_sta..) fa
 syscalls/statmount09	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statvfs01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statvfs02	PASS
-syscalls/statx01	BROK	statx01.c:208: TBROK: mknod() failed: ENOSYS (38)
+syscalls/statx01	BROK	statx01.c:208: TBROK: mknod() failed: EPERM (1)
 syscalls/statx02	PASS
 syscalls/statx03	FAIL	statx03.c:84: TFAIL: statx() should fail with ENAMETOOLONG: EBADF (9)
 syscalls/statx04	BROK	tst_device.c:450: TBROK: Failed to acquire device

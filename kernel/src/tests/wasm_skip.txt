@@ -176,6 +176,7 @@ compat_waitid_nowait_echild trusted hands the syscall surface kernel buffers, an
 compat_waitid_nowait_soak trusted hands the syscall surface kernel buffers, and needs fork too
 compat_wait4_soak trusted hands the syscall surface kernel buffers, and needs fork too
 compat_clone_files_shares_table trusted hands the syscall surface kernel buffers, and needs fork too
+compat_fd_fulfil_respects_group trusted hands the syscall surface kernel buffers, and needs fork too
 compat_clone_without_files_copies trusted hands the syscall surface kernel buffers, and needs fork too
 compat_clone_fs_shares_cwd trusted hands the syscall surface kernel buffers, and needs fork too
 compat_fdshare_soak trusted hands the syscall surface kernel buffers, and needs fork too
