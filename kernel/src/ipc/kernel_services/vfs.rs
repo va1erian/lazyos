@@ -1,5 +1,5 @@
-//! `os.lazy.vfs.v1` (`idl/vfs.midl`): symbolic links, FIFOs (`fifo.rs`) and
-//! what goes with them, for programs that speak Messenger instead of Linux calls.
+//! `os.lazy.vfs.v1` (`idl/vfs.midl`): symbolic links, FIFOs (`fifo.rs`),
+//! copies (`copy.rs`) and what goes with them, for programs that speak Messenger instead of Linux calls.
 //!
 //! Every method is the same two steps as its Linux call, through the same
 //! functions: [`fs::abi_follow`] turns the path into one without links, as the
@@ -20,6 +20,7 @@ use crate::fs;
 use crate::fs::vfs::{self, AttrRequest, FileKind, FsError, Id, Last, Meta};
 use crate::process::fsops;
 
+mod copy;
 mod fifo;
 
 /// The registry name.
@@ -120,6 +121,18 @@ impl wire::Server for Files {
 
     fn close_fifo(&mut self, _cx: &Caller, fd: u32) -> Result<(), Fault> {
         fifo::close(fd)
+    }
+
+    fn copy_range(
+        &mut self,
+        _cx: &Caller,
+        source: String,
+        source_at: u64,
+        target: String,
+        target_at: u64,
+        length: u64,
+    ) -> Result<u64, Fault> {
+        copy::range(&source, source_at, &target, target_at, length)
     }
 }
 

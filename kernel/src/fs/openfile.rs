@@ -70,6 +70,8 @@ pub use names::hold_for_test;
 #[cfg(lazyos_tests)]
 pub use names::open_files;
 pub use names::paths_under;
+#[cfg(lazyos_tests)]
+pub(crate) use names::same_to_fat;
 pub(in crate::fs) use names::{covered, forget_name, retarget};
 pub(crate) use registry::content_changed;
 #[cfg(lazyos_tests)]

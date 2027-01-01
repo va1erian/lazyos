@@ -2,16 +2,16 @@
 //! read and written in place through the VFS, and `pread64`, `pwrite64`,
 //! `ftruncate`, `truncate`, `fsync`, `sync`, `statfs` behave as Linux does.
 //!
-//! Every test mounts a fresh ext2 disk as `/data` in the Linux ABI table
-//! ([`Data`]) and drives it only through the syscall dispatcher, so
-//! descriptors, open files and the filesystem are exercised together.
-//! [`Data::remount`] stands in for a reboot.
+//! Every test mounts a fresh ext2 disk as `/data` in the Linux ABI table ([`Data`])
+//! and drives it only through the syscall dispatcher, so descriptors, open files and
+//! the filesystem are exercised together. [`Data::remount`] stands in for a reboot.
 
 use super::fixtures::{check_volume, pattern_bytes, raw_state};
 use super::*;
 use crate::ipc::credentials::{self, Cred};
 
 mod attrs;
+pub(in crate::tests) mod copying;
 mod cwd;
 mod cwd_paths;
 pub(in crate::tests) mod fifos;

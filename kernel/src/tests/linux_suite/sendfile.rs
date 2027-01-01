@@ -1,7 +1,7 @@
 //! `sendfile(2)` (syscall 40), which BusyBox `cat` uses for a regular file to
 //! stdout. The kernel-side copy runs entirely between two descriptors, so the
 //! tests drive it pipe-to-pipe (a stream source and stream sink) and check the
-//! byte accounting, the offset rejection, and that many transfers leave no
+//! byte accounting, the offset rejection (files: `data_fds::copying`), and that many transfers leave no
 //! descriptors or pipe buffers behind.
 
 use super::*;
@@ -57,20 +57,23 @@ pub(super) fn sendfile_rejects_positional_and_bad_descriptors() -> Result<(), St
     let wrote = write_fd(src_w, b"abc");
     check!(wrote == 3, "pipe write returned {wrote}");
 
-    // A non-NULL offset asks for the positional form, which is not implemented.
-    let positional = sendfile(dst_w, src_r, 0x1000, 3);
+    // A pipe has no positions to read from.
+    let at = 0u64;
+    let positional = sendfile(dst_w, src_r, &raw const at as u64, 3);
     check!(
-        positional == EINVAL,
+        positional == (-29i64) as u64,
         "positional offset returned {positional:#x}"
     );
 
-    // A regular-file destination is refused (not something a shell asks for).
+    // A closed descriptor is an errno, never a panic.
     let bad_out = sendfile(999, src_r, 0, 3);
-    check!(bad_out == EINVAL, "bad out fd returned {bad_out:#x}");
+    check!(
+        bad_out == (-9i64) as u64,
+        "bad out fd returned {bad_out:#x}"
+    );
 
-    // A closed source is an errno, never a panic.
     let bad_in = sendfile(dst_w, 999, 0, 3);
-    check!(bad_in == EINVAL, "bad in fd returned {bad_in:#x}");
+    check!(bad_in == (-9i64) as u64, "bad in fd returned {bad_in:#x}");
 
     // Zero count is a no-op success, as on Linux.
     let zero = sendfile(dst_w, src_r, 0, 0);

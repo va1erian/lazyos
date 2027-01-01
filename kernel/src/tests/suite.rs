@@ -144,6 +144,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     ext2_suite::data_fds::CASES,
     ext2_suite::data_fds::filemap::CASES,
     ext2_suite::data_fds::links::CASES,
+    ext2_suite::data_fds::copying::CASES,
     ext2_suite::data_fds::filemap::locking::CASES,
     ext2_suite::data_fds::shm::CASES,
     ext2_suite::data_fds::symlinks::CASES,

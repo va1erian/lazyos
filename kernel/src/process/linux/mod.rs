@@ -43,6 +43,7 @@ mod etcmap;
 mod exepath;
 mod extra;
 mod fd;
+mod filecopy;
 mod filerw;
 mod filesys;
 mod flags;

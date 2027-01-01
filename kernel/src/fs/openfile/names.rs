@@ -26,6 +26,30 @@ pub(super) struct Opened {
     descriptions: usize,
 }
 
+impl OpenFile {
+    /// Whether `other` may be open on the same file. Where a file is known by
+    /// its name only (a FAT volume) two names of one file look like two files,
+    /// so what the volume could take for one name counts as one.
+    pub fn may_be(&self, other: &OpenFile) -> bool {
+        if self.serial() == other.serial() {
+            return true;
+        }
+        match (&self.inode.node, &other.inode.node) {
+            (Some(one), Some(two)) if one.fs_key() != two.fs_key() => false,
+            (Some(one), _) if one.stable() => false,
+            (_, Some(two)) if two.stable() => false,
+            _ => same_to_fat(&self.volume_path(), &other.volume_path()),
+        }
+    }
+}
+
+/// Whether FAT may take both for one name: it ignores case, and a long name has
+/// a short one with a `~` beside it.
+pub(crate) fn same_to_fat(one: &str, other: &str) -> bool {
+    let lower = |name: &str| name.to_lowercase();
+    one.contains('~') || other.contains('~') || lower(one) == lower(other)
+}
+
 impl Inode {
     /// Whether `path` is the file's current name.
     pub(super) fn is_named(&self, path: &str) -> bool {

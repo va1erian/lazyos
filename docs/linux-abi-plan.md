@@ -185,6 +185,13 @@
 > `mq_notify` with `SIGEV_THREAD`, which a C library does through a netlink
 > socket, and the `mqueue` filesystem that lists queues as files.
 
+> **Copies inside the kernel.** `copy_file_range` (326) copies between regular
+> files and memfds, also of different filesystems, and `sendfile` takes files at
+> both ends and an offset; `CopyRange` of `os.lazy.vfs.v1` is the same through
+> Messenger: [`architecture/filesystem.md`](architecture/filesystem.md). `splice`,
+> `tee` and `vmsplice` are missing, and so is `sendfile` to a network socket
+> (`EINVAL`, which makes programs copy by themselves).
+
 > **File watches.** `inotify_init` to `inotify_rm_watch` and `inotify_init1`
 > (253 to 255, 294) are supported, and `os.lazy.fswatch.v1` gives the same
 > through Messenger:
