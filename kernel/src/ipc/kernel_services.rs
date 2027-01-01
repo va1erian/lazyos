@@ -20,11 +20,13 @@ use super::handles::{self, rights};
 use super::{credentials, registry};
 use crate::task;
 
+pub mod mqueue;
 pub mod shm;
 pub mod vfs;
 
 /// Every kernel service: its name, its interface and what answers it.
 const SERVICES: &[(&str, u64, Serve)] = &[
+    (mqueue::NAME, mqueue::INTERFACE, mqueue::serve),
     (shm::NAME, shm::INTERFACE, shm::serve),
     (vfs::NAME, vfs::INTERFACE, vfs::serve),
 ];

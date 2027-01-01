@@ -30,6 +30,7 @@ pub mod inet;
 pub mod kernel_services;
 pub mod label_trace;
 pub mod labels;
+pub mod mqueue;
 pub mod notify;
 pub mod pipe;
 pub mod policy;

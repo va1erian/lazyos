@@ -1,0 +1,72 @@
+service "os.lazy.mqueue" implements os.lazy.mqueue.v1;
+
+/// POSIX message queues by name (`docs/architecture/message-queues.md`): the
+/// ones `mq_open` of a C library opens. A message sent here is received by a
+/// Linux program that has the queue open, and the other way round.
+///
+/// The kernel itself serves this interface
+/// (`docs/architecture/kernel-services.md`): it answers as the calling task.
+/// The mode of a queue says who may receive from it (read) and send to it
+/// (write), and only its owner removes it. Each call names the queue and is
+/// judged by itself; nothing is opened.
+///
+/// A name is 1 to 255 bytes with no `/` and no NUL, and is not `.` or `..`:
+/// what `mq_open` is given, without the leading slash. Queues live in memory
+/// until they are removed or the system stops, messages and all, and what they
+/// may hold counts towards their owner's share from the start.
+///
+/// Two native programs need none of this: a channel between them, or a topic,
+/// has no name to guess and no size to run out of.
+///
+/// Refusals are the standard error field with a Linux errno: `ENOENT`,
+/// `EEXIST`, `EACCES`, `EPERM`, `EINVAL`, `ENAMETOOLONG`, `EAGAIN` and
+/// `ETIMEDOUT` as said below, `EMSGSIZE` for a message that is too long,
+/// `EMFILE` when the owner's queues take too much, `ENOSPC` when the system has
+/// 256.
+interface os.lazy.mqueue.v1 {
+    default deadline=20s;
+
+    /// What a queue is, and how full.
+    struct QueueInfo {
+        // How many messages it holds at most.
+        capacity: U32 = 1,
+        // Most bytes of one message.
+        message_size: U32 = 2,
+        // How many wait to be received.
+        waiting: U32 = 3,
+        // Permission bits, `0o777` at most.
+        mode: U32 = 4,
+        // The owner.
+        uid: U32 = 5,
+        // The owning group.
+        gid: U32 = 6
+    }
+
+    /// Make the queue `name`, owned by the caller, for `capacity` messages (1 to
+    /// 10) of `message_size` bytes at most (1 to 8192). `mode` is its
+    /// permission bits (`0o777` at most), less the system's umask.
+    method Create(name: String = 1, mode: U32 = 2, capacity: U32 = 3, message_size: U32 = 4) -> ();
+
+    /// The first names after `after` in byte order; an empty `after` starts from
+    /// the first of all. Ask again with the last one of an answer until an answer
+    /// is empty.
+    method List(after: String = 1) -> (names: Array<String> = 1) retry=safe;
+
+    /// What the queue is.
+    method Stat(name: String = 1) -> (info: QueueInfo = 1) retry=safe;
+
+    /// Put a message in the queue. Higher priorities (at most 32767) are received
+    /// first, and older messages first within one. While the queue is full the
+    /// call waits `wait_ms` (at most 10000), then answers `ETIMEDOUT`; with 0 it
+    /// answers `EAGAIN` at once.
+    method Send(name: String = 1, priority: U32 = 2, data: Bytes = 3, wait_ms: U32 = 4) -> ();
+
+    /// Take the oldest message of the highest priority. While there is none the
+    /// call waits `wait_ms` (at most 10000), then answers `ETIMEDOUT`; with 0 it
+    /// answers `EAGAIN` at once.
+    method Receive(name: String = 1, wait_ms: U32 = 2) -> (priority: U32 = 1, data: Bytes = 2);
+
+    /// Take the name away. Programs that have the queue open keep it until they
+    /// let go.
+    method Remove(name: String = 1) -> ();
+}

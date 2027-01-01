@@ -29,7 +29,7 @@ pub(super) struct Attrs {
 
 impl Attrs {
     /// A node with no recorded owner (a terminal, a pipe, an eventfd): root's.
-    fn anonymous(mode: u32, size: u64, ino: u64) -> Attrs {
+    pub(super) fn anonymous(mode: u32, size: u64, ino: u64) -> Attrs {
         Attrs {
             mode,
             size,
@@ -91,6 +91,7 @@ pub(super) fn fd_attrs(fd: u64) -> Result<Attrs, u64> {
         }),
         FdKind::Vfs => super::vfsfd::meta_of(fd).map(|meta| Attrs::of(&meta)),
         FdKind::Memfd => super::memfd::attrs(fd),
+        FdKind::Queue => super::mqueue::attrs(fd),
         FdKind::Terminal | FdKind::Pty => {
             let (uid, gid) = super::tty::fd_owner(fd);
             let attrs = Attrs::anonymous(S_IFCHR | 0o620, 0, super::tty::fd_ino(fd));

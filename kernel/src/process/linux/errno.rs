@@ -37,6 +37,7 @@ pub(super) const ECONNREFUSED: u64 = 111;
 pub(super) const ENOTCONN: u64 = 107;
 // Filesystem errnos (mapped from `FsError` by `fs_err`).
 pub(super) const EACCES: u64 = 13;
+pub(super) const EBUSY: u64 = 16;
 pub(super) const EEXIST: u64 = 17;
 pub(super) const EFBIG: u64 = 27;
 pub(super) const EOVERFLOW: u64 = 75;

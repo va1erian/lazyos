@@ -834,6 +834,28 @@ linux_shm_robust_bad_lists trusted hands the syscall surface kernel buffers, and
 linux_shm_futex_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_shm_service_soak linux-abi the Linux personality has no WebAssembly ABI backend
+mqueue_priority_order trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_open_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_bad_pointers trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_attributes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_permissions trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_outlives_its_name trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_limits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_poll trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_timeouts trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_receiver_wakes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_sender_wakes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_signals_once trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_registration trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_ends_with_close trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_validation trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_notify_waiting_receiver trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_service_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_service_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_soak_messages trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_soak_queues trusted hands the syscall surface kernel buffers, and needs linux-abi too
+mqueue_soak_waiters trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_is_a_node trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_names_not_targets trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -1001,6 +1023,7 @@ confine_fabricated_entries trusted hands the syscall surface kernel buffers, and
 confine_symlinks trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_vfs_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_shared_memory trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_message_queues trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_native_filesystem_calls trusted hands the syscall surface kernel buffers
 confine_unconfined_are_untouched trusted hands the syscall surface kernel buffers, and needs linux-abi too

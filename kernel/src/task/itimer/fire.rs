@@ -179,7 +179,7 @@ pub fn charge_cpu(aspace: AddressSpace, ns: u64, user: bool) {
 
 /// The live thread of process `aspace` a process-directed timer signal is
 /// aimed at: the timer's owner if it still runs, else any other thread.
-fn live_thread(aspace: AddressSpace, owner: usize) -> Option<usize> {
+pub fn live_thread(aspace: AddressSpace, owner: usize) -> Option<usize> {
     let tasks = TASKS.lock();
     let live = |slot: usize| {
         slot != 0

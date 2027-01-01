@@ -451,6 +451,11 @@ pub fn abi_rmdir(id: Id, path: &str) -> Result<(), FsError> {
     removed
 }
 
+/// The creation mask of the Linux ABI table.
+pub fn abi_umask() -> u16 {
+    abi_with(|vfs| vfs.umask()).unwrap_or(0o022)
+}
+
 /// Set the ABI creation mask, returning the previous one (`umask(2)`).
 pub fn abi_set_umask(mask: u16) -> u16 {
     abi_with(|vfs| vfs.set_umask(mask)).unwrap_or(0)

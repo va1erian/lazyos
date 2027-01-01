@@ -62,6 +62,7 @@ mod memfd;
 mod misc;
 mod mmapfile;
 mod mmapvfs;
+mod mqueue;
 mod mremap;
 mod msgio;
 pub(crate) mod native;

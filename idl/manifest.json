@@ -1804,6 +1804,54 @@
     ]
   },
   {
+    "interface": "os.lazy.mqueue.v1",
+    "interface_id": "0x8be23a24503aae6a",
+    "methods": [
+      {
+        "name": "Create",
+        "id": 420340861,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "List",
+        "id": 220805025,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "Stat",
+        "id": 1399291575,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "Send",
+        "id": 1921914063,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Receive",
+        "id": 780284994,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Remove",
+        "id": 564498461,
+        "oneway": false,
+        "deadline_ms": 20000
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.mqueue"
+    ]
+  },
+  {
     "interface": "os.lazy.net.nic.v1",
     "interface_id": "0x6748c83c2024715b",
     "methods": [

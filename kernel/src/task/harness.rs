@@ -138,8 +138,7 @@ pub fn set_parent(slot: usize, parent: usize) {
 }
 
 /// Point `current()` at `slot` without a context switch. The tests build
-/// multi-level process trees with `spawn_fork`, which forks the current
-/// task.
+/// process trees with `spawn_fork`, which forks the current task.
 pub fn switch_current(slot: usize) {
     super::set_current(slot);
 }
@@ -201,6 +200,7 @@ pub fn fd_kind_at(slot: usize, fd: usize) -> super::FdKind {
             super::Fd::Inet { .. } => super::FdKind::Inet,
             super::Fd::Endpoint { .. } => super::FdKind::Endpoint,
             super::Fd::Memfd { .. } => super::FdKind::Memfd,
+            super::Fd::Queue { .. } => super::FdKind::Queue,
         },
         _ => super::FdKind::Closed,
     }

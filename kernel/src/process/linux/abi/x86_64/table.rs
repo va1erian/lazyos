@@ -9,8 +9,8 @@ use crate::process::linux::cwd::{self, AT_FDCWD};
 use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, filerw, filesys, futex, io, iov, links, locks,
-    mem, memfd, misc, mmapvfs, mremap, msgio, path, pathops, pipes, procattr, procctl, resources,
-    robust, schedattr, select, sendfile, sig, socket, stat, statx, time, timers, wait,
+    mem, memfd, misc, mmapvfs, mqueue, mremap, msgio, path, pathops, pipes, procattr, procctl,
+    resources, robust, schedattr, select, sendfile, sig, socket, stat, statx, time, timers, wait,
 };
 use crate::task;
 
@@ -215,6 +215,12 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
         // reboot: only `init` stops the machine (docs/shutdown.md).
         169 => err(EPERM),
         213 => epoll::sys_epoll_create(a1),
+        240 => mqueue::sys_mq_open(a1, a2, a3, a4), // mq_open(name, oflag, mode, attr)
+        241 => mqueue::sys_mq_unlink(a1),
+        242 => mqueue::sys_mq_timedsend(a1, a2, a3, a4, a5), // (fd, data, len, priority, until)
+        243 => mqueue::sys_mq_timedreceive(a1, a2, a3, a4, a5), // (fd, data, len, priority, until)
+        244 => mqueue::sys_mq_notify(a1, a2),                // mq_notify(fd, sevp)
+        245 => mqueue::sys_mq_getsetattr(a1, a2, a3),        // mq_getsetattr(fd, new, old)
         247 => wait::sys_waitid(a1, a2, a3, a4, a5),
         265 => links::sys_linkat(a1, a2, a3, a4, a5),
         266 => links::sys_symlink(a1, a2, a3), // symlinkat(target, dirfd, path)
@@ -244,7 +250,7 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
 pub(crate) fn restartable(nr: u64) -> bool {
     matches!(
         nr,
-        0 | 1 | 2 | 16..=20 | 42..=47 | 61 | 72 | 73 | 202 | 247 | 257 | 288 | 295 | 296 | 327 | 328
+        0 | 1 | 2 | 16..=20 | 42..=47 | 61 | 72 | 73 | 202 | 242 | 243 | 247 | 257 | 288 | 295 | 296 | 327 | 328
     )
 }
 

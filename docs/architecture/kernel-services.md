@@ -2,8 +2,9 @@
 
 **What it is.** A few Messenger interfaces answered by the kernel, inside the
 caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path:
-symbolic links and what goes with them) and `os.lazy.shm.v1` (shared memory
-objects by name, [shared-memory.md](shared-memory.md)).
+symbolic links and what goes with them), `os.lazy.shm.v1` (shared memory
+objects by name, [shared-memory.md](shared-memory.md)) and `os.lazy.mqueue.v1`
+(message queues by name, [message-queues.md](message-queues.md)).
 
 **Key files**
 
@@ -13,6 +14,7 @@ objects by name, [shared-memory.md](shared-memory.md)).
 | `kernel/src/ipc/kernel_services.rs` | The list of services, their registration at boot, the request a generated `dispatch` reads |
 | `kernel/src/ipc/kernel_services/vfs.rs` | The methods: a path resolved, then one `fs::abi_*` call |
 | `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | The same for the files of `/dev/shm` |
+| `kernel/src/ipc/kernel_services/mqueue.rs`, `idl/mqueue.midl` | POSIX message queues: one `ipc::mqueue` call each |
 | `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
 | `kernel/src/tests/ipc_channel_suite/served.rs` | The channel's tests and soak |
 | `kernel/src/tests/ext2_suite/data_fds/symlinks/service.rs` | The interface's tests |
