@@ -68,6 +68,9 @@ pub fn set_aspace(value: AddressSpace) {
     let mut tasks = TASKS.lock();
     // Asked before the switch: the leader must share the thread's table.
     let leader = super::family::leader_of(&tasks, me);
+    if let Some(old) = old {
+        super::cpustat::exec(&mut tasks, leader, old);
+    }
     if let Some(task) = tasks[me].as_mut() {
         task.aspace = value;
     }

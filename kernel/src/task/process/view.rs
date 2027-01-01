@@ -11,8 +11,8 @@
 use alloc::vec::Vec;
 
 use crate::ipc::credentials::{self, Ids, Whose};
-use crate::task::family::{self, leader_of};
-use crate::task::{cpustat, linuxstate, Task, TaskState, MAX_TASKS, TASKS};
+use crate::task::family::{self, first_thread, leader_of};
+use crate::task::{linuxstate, Task, TaskState, MAX_TASKS, TASKS};
 
 /// One process, or one thread of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +41,11 @@ pub struct ProcView {
 
 type Table = [Option<Task>; MAX_TASKS];
 
-/// Whether `slot` is a process: its own leader.
+/// Whether `slot` is a process, and not a thread of one (a finished thread that
+/// an `execve` left in the old address space is still a thread).
 fn is_process(tasks: &Table, slot: usize) -> bool {
-    tasks.get(slot).is_some_and(|task| task.is_some()) && leader_of(tasks, slot) == slot
+    let task = tasks.get(slot).and_then(|task| task.as_ref());
+    task.is_some_and(|task| task.linux.tgid == 0)
 }
 
 /// Every task of process `pid`, finished ones included.
@@ -51,14 +53,6 @@ fn members(tasks: &Table, pid: usize) -> impl Iterator<Item = (usize, &Task)> + 
     let all = tasks.iter().enumerate();
     all.filter_map(|(slot, task)| Some((slot, task.as_ref()?)))
         .filter(move |(slot, _)| leader_of(tasks, *slot) == pid)
-}
-
-/// The thread process `pid` is described by: its leader, or the thread whose
-/// `execve` ended that one and goes on under its pid.
-fn first_thread(tasks: &Table, pid: usize) -> usize {
-    members(tasks, pid)
-        .find(|(_, task)| task.linux.leads && task.state != TaskState::Done)
-        .map_or(pid, |(slot, _)| slot)
 }
 
 /// The threads of process `pid`, lowest first: the first one, and every other
@@ -107,15 +101,15 @@ pub fn view(pid: usize, tid: Option<usize>) -> Option<ProcView> {
     let leader = tasks[pid].as_ref()?;
     // A thread that ends leaves its time to the process, which must never seem
     // to have run for less than it had before.
-    let all = members(&tasks, pid).fold(cpustat::retired(pid), |sum, (_, task)| {
+    let all = members(&tasks, pid).fold(leader.linux.gone.ticks, |sum, (_, task)| {
         sum.saturating_add(task.cpu_ticks)
     });
     Some(ProcView {
         pid,
         tid: tid.unwrap_or(pid),
         ppid: family::ppid(&tasks, pid),
-        pgid: leader.pgid,
-        sid: leader.sid,
+        pgid: task.pgid,
+        sid: task.sid,
         state: task.state,
         threads: threads_of(&tasks, pid).count(),
         nice: task.linux.sched.nice,

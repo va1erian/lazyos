@@ -35,6 +35,47 @@ pub(super) fn leader_of(tasks: &[Option<Task>; MAX_TASKS], slot: usize) -> usize
     }
 }
 
+/// The thread process `pid` goes on as: its leader, or the thread whose
+/// `execve` ended that one and that now runs under its pid.
+pub(super) fn first_thread(tasks: &[Option<Task>; MAX_TASKS], pid: usize) -> usize {
+    (1..MAX_TASKS)
+        .find(|&slot| {
+            is_live(&tasks[slot])
+                && tasks[slot].as_ref().is_some_and(|task| task.linux.leads)
+                && leader_of(tasks, slot) == pid
+        })
+        .unwrap_or(pid)
+}
+
+/// The finished leader the task in `slot` goes on for, if it does.
+pub fn led_by(slot: usize) -> Option<usize> {
+    let tasks = super::TASKS.lock();
+    let leads = tasks.get(slot)?.as_ref()?.linux.leads;
+    let leader = leader_of(&tasks, slot);
+    (leads && leader != slot).then_some(leader)
+}
+
+/// `slot` just finished. If the process went on as this thread, its finished
+/// leader is what is left to be seen and waited for: it takes the name, the
+/// group and the session the process had last. (Ids were kept in step:
+/// `credentials::change_ids`.)
+pub(super) fn leave_to_leader(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize) {
+    let leader = leader_of(tasks, slot);
+    let last = tasks[slot].as_ref().filter(|task| task.linux.leads);
+    let Some((comm, sched, pgid, sid)) = last.map(|task| {
+        let (comm, _) = super::linuxstate::comm_of(task);
+        (comm, task.linux.sched, task.pgid, task.sid)
+    }) else {
+        return;
+    };
+    if let Some(task) = tasks[leader].as_mut().filter(|_| leader != slot) {
+        task.linux.comm = comm;
+        task.linux.sched = sched;
+        task.pgid = pgid;
+        task.sid = sid;
+    }
+}
+
 /// `getppid` of `slot`: the leader of the process that forked its process
 /// (0: init).
 pub(super) fn ppid(tasks: &[Option<Task>; MAX_TASKS], slot: usize) -> usize {

@@ -58,9 +58,10 @@ module can be loaded.
    the rule for signals ([identity.md](identity.md), rule 7), so a service that
    lowered itself to a user is not that user's. For anybody else `user` and
    `owner_group` are absent and the name is the kernel's for the task, which
-   syscalls 13 and 14 tell everybody: the file name of a program the system or a
-   shell started as a native one, a fixed word for others. So which native
-   program another user runs is no secret here.
+   syscalls 13 and 14 tell everybody: the file name of a program started with
+   `spawnv` (desktop apps and services, Linux ones too) or by a shell as a native
+   one, a fixed word for a forked task. So which such program another user runs
+   is no secret here.
    `/proc` has no way to say "absent" and shows 65534 (`nobody`), as Linux does
    for an id it cannot show.
 3. **A confined task sees its own process only**

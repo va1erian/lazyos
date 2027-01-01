@@ -21,6 +21,10 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("proc_files_of_threads", files::of_threads),
     ("proc_cpu_time_never_falls", threads::cpu_time_never_falls),
     ("proc_exec_from_a_thread", threads::exec_from_a_thread),
+    (
+        "proc_native_exec_from_a_thread",
+        threads::native_exec_from_a_thread,
+    ),
     ("proc_thread_pages", threads::pages),
     ("proc_states", files::states),
     ("proc_names", files::names),

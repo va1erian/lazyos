@@ -235,6 +235,11 @@ pub fn change_ids(slot: usize, whose: Whose, change: Change) -> Result<(), Trans
     if (before.0.uid, before.0.gid) != (after.0.uid, after.0.gid) {
         landed(slot);
     }
+    // A thread that goes on for its finished leader: a signal to the pid is
+    // judged by that one's ids.
+    if let Some(leader) = crate::task::family::led_by(slot) {
+        super::inherit(slot, leader);
+    }
     Ok(())
 }
 

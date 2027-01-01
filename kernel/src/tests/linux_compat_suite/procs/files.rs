@@ -48,6 +48,11 @@ pub fn of_a_process() -> Result<(), String> {
         check!(text(&own)? == text(&number)?, "{file} by number");
     }
     check!(list(&dir) == list("/proc/self"), "{:?}", list(&dir));
+    check!(
+        owner("/proc/self") == owner(&dir) && owner(&dir) == Ok((0o040_555, 0, 0)),
+        "{:?}",
+        owner("/proc/self")
+    );
     for link in ["exe", "cwd"] {
         let target = |base: &str| {
             let (name, mut buf) = (cpath(&format!("{base}/{link}")), [0u8; 64]);

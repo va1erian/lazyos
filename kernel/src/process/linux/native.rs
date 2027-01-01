@@ -289,6 +289,7 @@ pub(crate) fn launch<A: AsRef<[u8]>, I: crate::process::image::Image + ?Sized>(
     // A leader that ended keeps the pid until the program exits. What it held
     // in the Messenger fabric goes now, as in a Linux program's `set_aspace`.
     if let Some(space) = task::aspace_of(me).filter(|_| leader != me) {
+        task::linuxstate::with_extras_of(me, |extras| extras.leads = true);
         crate::ipc::teardown_task(leader, space, true);
     }
     Ok(slot)

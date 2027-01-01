@@ -24,7 +24,7 @@
 use core::fmt;
 use spin::Mutex;
 
-use super::{cpustat, linuxstate, Task, TaskState, KERNEL_TASK, MAX_TASKS};
+use super::{linuxstate, Task, TaskState, KERNEL_TASK, MAX_TASKS};
 use crate::mem::AddressSpace;
 
 /// Exits kept between two reports; a burst past it is counted, not lost silently.
@@ -138,13 +138,13 @@ pub(super) fn note_exit(tasks: &[Option<Task>; MAX_TASKS], slot: usize, status: 
             sig = other.linux.term_signal;
         }
     }
-    cpu_ticks = cpu_ticks.saturating_add(cpustat::take_retired(tgid));
     // The leader names the parent, if it is still the process's own leader
     // (a recycled slot is not).
     let leader = tasks
         .get(tgid)
         .and_then(|l| l.as_ref())
         .filter(|l| tgid_of(l, tgid) == tgid && l.aspace == task.aspace);
+    cpu_ticks = cpu_ticks.saturating_add(leader.map_or(0, |l| l.linux.gone.ticks));
     let parent_slot = leader.map_or(task.parent, |l| l.parent);
     let parent = tasks
         .get(parent_slot)

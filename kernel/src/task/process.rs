@@ -227,6 +227,7 @@ pub(crate) fn finish_locked(
         task.exit_status = status;
         task.parent
     };
+    family::leave_to_leader(tasks, slot);
     // Who hears of it: not the parent of a leader whose threads still run.
     // Init (slot 0) hears of exits through the child-exit queue alone, so
     // "nobody" is slot 0 too.

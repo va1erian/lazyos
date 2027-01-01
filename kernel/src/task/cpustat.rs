@@ -8,13 +8,14 @@
 //!
 //! A thread's ticks leave the table with the thread when it is reaped, so a
 //! process that spawns and ends threads would look idle (its sum shrinks). A
-//! reaped thread's ticks are therefore added to a per-process accumulator
-//! ([`retire`]) that the sums include, until the process itself ends
-//! ([`take_retired`], by `PROC:EXIT`).
+//! reaped thread's ticks are therefore kept on the process's leader ([`Gone`]),
+//! and every sum includes them: this one, `PROC:EXIT`'s and the CPU time in
+//! `/proc/<pid>/stat`.
 
 use spin::Mutex;
 
 use super::{linuxstate, PriorityClass, Task, TASKS};
+use crate::mem::AddressSpace;
 
 /// Ticks between two looks (5 s).
 const PERIOD_TICKS: u64 = 500;
@@ -54,74 +55,48 @@ static STATE: Mutex<State> = Mutex::new(State {
     blocked: super::blocksample::Table::EMPTY,
 });
 
-/// Ticks of reaped threads, per process: `(tgid, ticks, user ticks)`.
-static RETIRED: Mutex<[Option<(usize, u64, u64)>; PROCESSES]> = Mutex::new([None; PROCESSES]);
-
-/// A thread (`task`, in `slot`) is being reaped: keep its ticks with its
-/// process. Call with the task table locked (the lock order is table, then
-/// this); the reaped task has just been taken out of it. A process with no
-/// live thread left is over (`PROC:EXIT` took its ticks): nothing to keep.
-pub(super) fn retire(tasks: &[Option<Task>; super::MAX_TASKS], slot: usize, task: &Task) {
-    if task.cpu_ticks == 0 {
-        return;
-    }
-    let tgid = match task.linux.tgid {
-        0 => slot,
-        leader => leader,
-    };
-    let alive = tasks.iter().enumerate().any(|(index, other)| {
-        other.as_ref().is_some_and(|other| {
-            other.state != super::TaskState::Done
-                && match other.linux.tgid {
-                    0 => index,
-                    leader => leader,
-                } == tgid
-        })
-    });
-    if !alive {
-        return;
-    }
-    let user = task.guard.user_ticks();
-    crate::arch::irq::without(|| {
-        let mut retired = RETIRED.lock();
-        let at = retired
-            .iter()
-            .position(|e| e.is_some_and(|e| e.0 == tgid))
-            .or_else(|| retired.iter().position(Option::is_none));
-        // A full table loses these ticks: the sum shrinks, which only makes a
-        // busy process look a little less busy.
-        if let Some(at) = at {
-            let (_, ticks, users) = retired[at].unwrap_or((tgid, 0, 0));
-            retired[at] = Some((
-                tgid,
-                ticks.saturating_add(task.cpu_ticks),
-                users.saturating_add(user),
-            ));
-        }
-    });
+/// CPU time a process keeps of threads whose slots are gone or that died in an
+/// earlier image of it. Kept on the leader, whose slot outlives them all.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Gone {
+    pub ticks: u64,
+    pub user: u64,
 }
 
-/// The reaped threads' ticks of process `tgid`, which stay. Takes the lock
-/// [`retire`] does, so the task table may be held.
-pub(super) fn retired(tgid: usize) -> u64 {
-    crate::arch::irq::without(|| {
-        let retired = RETIRED.lock();
-        let entry = retired.iter().flatten().find(|e| e.0 == tgid);
-        entry.map_or(0, |e| e.1)
-    })
+impl Gone {
+    fn add(&mut self, task: &Task) {
+        self.ticks = self.ticks.saturating_add(task.cpu_ticks);
+        self.user = self.user.saturating_add(task.guard.user_ticks());
+    }
 }
 
-/// The reaped threads' ticks of process `tgid`, forgotten (the process ended).
-pub(super) fn take_retired(tgid: usize) -> u64 {
-    crate::arch::irq::without(|| {
-        let mut retired = RETIRED.lock();
-        for entry in retired.iter_mut() {
-            if entry.is_some_and(|e| e.0 == tgid) {
-                return entry.take().map_or(0, |e| e.1);
-            }
+/// A finished thread (`dead`) has just been taken out of its slot: its process
+/// keeps its ticks. A leader in another address space is another process's, in
+/// a slot used again (an `execve` has taken them over itself, [`exec`]).
+pub(super) fn retire(tasks: &mut [Option<Task>; super::MAX_TASKS], dead: &Task) {
+    let leader = tasks[dead.linux.tgid].as_mut();
+    if let Some(leader) = leader.filter(|leader| {
+        dead.linux.tgid != 0 && leader.linux.tgid == 0 && leader.aspace == dead.aspace
+    }) {
+        leader.linux.gone.add(dead);
+    }
+}
+
+/// Process `pid` leaves address space `old` for a new image: it takes over the
+/// ticks of the finished threads that stay there until they are reclaimed.
+pub(super) fn exec(tasks: &mut [Option<Task>; super::MAX_TASKS], pid: usize, old: AddressSpace) {
+    let mut gone = Gone::default();
+    for task in tasks.iter_mut().flatten() {
+        if task.linux.tgid == pid && task.aspace == old && task.state == super::TaskState::Done {
+            gone.add(task);
+            task.cpu_ticks = 0;
+            task.guard.user_ticks = 0;
         }
-        0
-    })
+    }
+    if let Some(leader) = tasks[pid].as_mut() {
+        leader.linux.gone.ticks = leader.linux.gone.ticks.saturating_add(gone.ticks);
+        leader.linux.gone.user = leader.linux.gone.user.saturating_add(gone.user);
+    }
 }
 
 /// Look, and print if a process is busy. Task context, interrupts off.
@@ -247,16 +222,11 @@ fn totals() -> [Option<Usage>; PROCESSES] {
         if home.default_weight() > usage.class.default_weight() {
             usage.class = home;
         }
-        // The leader names the process.
+        // The leader names the process and has the time of its ended threads.
         if slot == tgid {
+            usage.ticks = usage.ticks.saturating_add(task.linux.gone.ticks);
+            usage.user = usage.user.saturating_add(task.linux.gone.user);
             usage.comm = linuxstate::comm_of(task).0;
-        }
-    }
-    for usage in out.iter_mut().flatten() {
-        if let Some((_, ticks, user)) = RETIRED.lock().iter().flatten().find(|e| e.0 == usage.tgid)
-        {
-            usage.ticks = usage.ticks.saturating_add(*ticks);
-            usage.user = usage.user.saturating_add(*user);
         }
     }
     out
@@ -285,7 +255,6 @@ pub fn reset_for_test() {
         let mut state = STATE.lock();
         state.at = 0;
         state.previous = [None; PROCESSES];
-        *RETIRED.lock() = [None; PROCESSES];
     });
     BUDGET.reset();
 }
@@ -303,5 +272,6 @@ pub const CAPACITY: usize = PROCESSES;
 /// Ticks kept for reaped threads of process `tgid` (the suite).
 #[cfg(lazyos_tests)]
 pub fn retired_for_test(tgid: usize) -> u64 {
-    retired(tgid)
+    let tasks = TASKS.lock();
+    tasks[tgid].as_ref().map_or(0, |task| task.linux.gone.ticks)
 }

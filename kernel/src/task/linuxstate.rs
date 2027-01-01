@@ -52,8 +52,10 @@ pub struct LinuxExtras {
     /// parked mutator with one).
     pub thread_signals: u64,
     /// A thread whose `execve` ended the leader: the process goes on as this
-    /// one, under the leader's pid (`memstate::carry_leader`).
+    /// one, under the leader's pid (`family::first_thread`).
     pub leads: bool,
+    /// CPU time of the process's ended threads; kept on the leader.
+    pub gone: super::cpustat::Gone,
     /// `prctl(PR_SET_PDEATHSIG)`: the signal sent to this process when its
     /// parent process exits (0: none). Kept on the thread-group leader, which
     /// is the task the parent's `fork` created; a fork clears it.
@@ -157,6 +159,7 @@ pub(super) fn for_thread(parent: &mut Task, leader: usize, share: ThreadShare) -
         sched: parent.linux.sched.for_child(),
         thread_signals: 0,
         leads: false,
+        gone: super::cpustat::Gone::default(),
         pdeathsig: parent.linux.pdeathsig,
     }
 }

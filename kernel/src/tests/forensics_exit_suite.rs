@@ -193,8 +193,14 @@ fn reaped_threads_keep_their_cpu() -> Result<(), String> {
     let want = format!("cpu_ms={}", (leader_ticks + thread_ticks) * 10);
     check!(text.contains(&want), "no `{want}` in {text:?}");
     check!(
-        cpustat::retired_for_test(leader) == 0,
-        "the accumulator outlived the process"
+        cpustat::retired_for_test(leader) == thread_ticks,
+        "a process that waits for its parent lost its threads' time"
+    );
+    task::reap_child().ok_or("the process was not reapable")?;
+    let next = fork()?;
+    check!(
+        next == leader && cpustat::retired_for_test(next) == 0,
+        "a new process in slot {next} starts with a dead one's time"
     );
     cleanup();
     Ok(())
