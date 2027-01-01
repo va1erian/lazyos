@@ -82,6 +82,112 @@ pub fn child_calls_are_the_intersection() -> Result<(), String> {
     reap(child)
 }
 
+/// Bound programs replaced by links, both to one file: each still starts
+/// under its own child label, by its path, by its short name and as a script's
+/// interpreter, whatever the links lead to.
+pub fn child_entered_through_a_link() -> Result<(), String> {
+    use crate::fs::vfs::{Id, MountFlags, Vfs};
+    use crate::process::linux::shebang;
+    const REAL: &str = "/opt/helper";
+    const OTHER_REAL: &str = "/opt/sub/helper";
+    let error = |e: crate::fs::vfs::FsError| String::from(e.message());
+    fresh_children()?;
+    let table = Vfs::new();
+    let ramfs = alloc::sync::Arc::new(crate::fs::ramfs::RamFs::new());
+    table
+        .mount("/", ramfs, MountFlags::default())
+        .map_err(error)?;
+    let id = Id::ROOT;
+    for dir in [
+        "/system",
+        "/system/bin",
+        "/opt",
+        "/opt/sub",
+        "/opt/sub/inner",
+    ] {
+        table.mkdir(id, dir, 0o755).map_err(error)?;
+    }
+    let script = format!("#!{WEB_PATH}\n");
+    for (path, data) in [
+        (REAL, "an ELF"),
+        (OTHER_REAL, "another"),
+        ("/opt/script", script.as_str()),
+    ] {
+        table.create(id, path, 0o755).map_err(error)?;
+        table.write(id, path, 0, data.as_bytes()).map_err(error)?;
+    }
+    for bound in [WEB_PATH, NET_PATH] {
+        table.symlink(id, REAL, bound).map_err(error)?;
+    }
+    // Another link to a bound path, and a directory that is one.
+    table.symlink(id, NET_PATH, "/opt/run").map_err(error)?;
+    table.symlink(id, "system/bin", "/sys").map_err(error)?;
+    // A bound path whose own directory is a link, reached through a link.
+    table.mkdir(id, "/data", 0o755).map_err(error)?;
+    for (target, path) in [
+        ("/opt", "/data/web"),
+        ("/data/web/helper", "/opt/chained"),
+        ("/data/web", "/alias"),
+        ("/system/bin", "/data/deep"),
+        ("/opt/sub/inner", "/opt/away"),
+    ] {
+        table.symlink(id, target, path).map_err(error)?;
+    }
+    let previous = crate::fs::install_abi_for_test(table);
+    let result = in_space(|| -> Result<(), String> {
+        let app = load_app()?;
+        let (web, net) = load_children()?;
+        const DEEP: &str = "app:org.test.browser/deep";
+        check!(
+            load_with_program(DEEP, &[], Some("/data/web/helper"))? == 0,
+            "the deep child"
+        );
+        let deep = labels::lookup(DEEP).ok_or("deep")?;
+        for (called, want) in [
+            (WEB_PATH, Some(web)),
+            (NET_PATH, Some(net)),
+            ("/opt/../system/bin/networkprocess", Some(net)),
+            ("/bin/webprocess", Some(web)),
+            ("/opt/script", Some(web)),
+            ("/opt/run", Some(net)),
+            ("/sys/webprocess", Some(web)),
+            // `/data/web/helper` is bound here, `/data/web` being a link.
+            ("/opt/chained", Some(deep)),
+            ("/alias/helper", Some(deep)),
+            // A `..` that stays below the link folds as it reads.
+            ("/data/web/sub/../helper", Some(deep)),
+            // Not when what it removes is a link: another file, no such name.
+            ("/data/web/away/../helper", None),
+            // `..` after a link leaves the link's target: the name as spelled
+            // is no name of the file.
+            ("/data/deep/../../opt/helper", None),
+            (REAL, None),
+        ] {
+            let image =
+                shebang::start(called, Vec::new()).map_err(|e| format!("{called}: {e:#x}"))?;
+            let real = if called.contains("away") {
+                OTHER_REAL
+            } else {
+                REAL
+            };
+            check!(image.path == real, "{called} runs {}", image.path);
+            let slot = task_of(app)?;
+            check!(
+                children::enters(slot, image.names.iter().map(|n| n.as_str())) == want.is_some(),
+                "{called}: {:?}",
+                image.names
+            );
+            let names: Vec<&str> = image.names.iter().map(String::as_str).collect();
+            let entered = children::enter_on_exec(slot, &names);
+            check!(entered == Ok(want), "{called} entered {entered:?}");
+            reap(slot)?;
+        }
+        Ok(())
+    });
+    crate::fs::restore_abi_for_test(previous);
+    result
+}
+
 /// Only an `execve` of a child's program by a task of the app's own label
 /// enters the child: not another path, not another app, not an unlabelled
 /// task, not a child.

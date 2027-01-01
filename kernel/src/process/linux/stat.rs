@@ -1,10 +1,10 @@
-//! The `stat` family: `stat`/`lstat` (both alias to the same handler; LazyOS
-//! has no symlinks), `fstat`, and `newfstatat`. They all gather an [`Attrs`]
+//! The `stat` family: `stat`, `lstat` (of a symbolic link itself), `fstat`,
+//! and `newfstatat`. They all gather an [`Attrs`]
 //! ([`fd_attrs`] or [`path_attrs`], which [`super::statx`] reuses) and write
 //! them in the CPU's `struct stat` layout (`abi::fill_stat`).
 
-use crate::fs::vfs::{Id, Meta, Times};
-use crate::task::{self, FdKind};
+use crate::fs::vfs::{Id, Last, Meta, Times};
+use crate::task::{self, Fd, FdKind};
 
 use super::cwd::{user_path, AT_FDCWD};
 use super::errno::{err, fs_err, EBADF};
@@ -96,7 +96,10 @@ pub(super) fn fd_attrs(fd: u64) -> Result<Attrs, u64> {
             let attrs = Attrs::anonymous(S_IFCHR | 0o620, 0, super::tty::fd_ino(fd));
             Ok(Attrs { uid, gid, ..attrs })
         }
-        FdKind::Pipe => Ok(Attrs::anonymous(S_IFIFO | 0o600, 0, fd)),
+        FdKind::Pipe => match task::fd_clone(fd as usize) {
+            Some(Fd::Fifo { ref file }) => file.stat().map(|meta| Attrs::of(&meta)).map_err(fs_err),
+            _ => Ok(Attrs::anonymous(S_IFIFO | 0o600, 0, fd)),
+        },
         FdKind::Socket | FdKind::Listener | FdKind::Unbound | FdKind::Inet => {
             Ok(Attrs::anonymous(S_IFSOCK | 0o600, 0, fd))
         }
@@ -132,8 +135,18 @@ pub(super) fn sys_fstat(fd: u64, buf: u64) -> u64 {
     reply(fd_attrs(fd), buf)
 }
 
+/// `stat(path, buf)`.
 pub(super) fn sys_stat_path(path: u64, buf: u64) -> u64 {
-    match user_path(AT_FDCWD, path) {
+    stat_named(path, buf, Last::Follow)
+}
+
+/// `lstat(path, buf)`.
+pub(super) fn sys_lstat(path: u64, buf: u64) -> u64 {
+    stat_named(path, buf, Last::Keep)
+}
+
+fn stat_named(path: u64, buf: u64, last: Last) -> u64 {
+    match user_path(AT_FDCWD, path, last) {
         Ok(path) => reply(path_attrs(&path), buf),
         Err(code) => code,
     }

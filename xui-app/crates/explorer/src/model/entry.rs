@@ -49,11 +49,12 @@ impl Entry {
     pub fn from_raw(raw: RawEntry) -> Entry {
         let display = raw.name.to_string_lossy().into_owned();
         let size_text = match raw.meta.kind {
-            Kind::Dir => String::new(),
+            Kind::Dir | Kind::Special => String::new(),
             Kind::File | Kind::Symlink => raw.meta.size.map(format_size).unwrap_or_default(),
         };
         let detail = match raw.meta.kind {
             Kind::Dir => "Folder".to_string(),
+            Kind::Special => "Special file".to_string(),
             Kind::File | Kind::Symlink if size_text.is_empty() => "File".to_string(),
             Kind::File | Kind::Symlink => size_text.clone(),
         };
@@ -71,12 +72,14 @@ impl Entry {
     }
 }
 
-/// The Type column's text: a folder, a link, or a file named by its
+/// The Type column's text: a folder, a link, a special
+/// file, or a file named by its
 /// extension in capitals (`photo.png` is a `"PNG File"`).
 pub fn type_name(kind: Kind, name: &OsStr) -> String {
     match kind {
         Kind::Dir => "Folder".to_string(),
         Kind::Symlink => "Link".to_string(),
+        Kind::Special => "Special File".to_string(),
         Kind::File => match Path::new(name).extension().and_then(OsStr::to_str) {
             Some(extension) if !extension.is_empty() => {
                 format!("{} File", extension.to_uppercase())

@@ -1,4 +1,4 @@
-//! Renaming a regular file, ordered for crash safety.
+//! Renaming a regular file (or a symbolic link), ordered for crash safety.
 //!
 //! The write-temp-then-rename pattern (`confd`'s store, issue #407) relies on
 //! a rename leaving the file reachable after a power cut at *any* write. ext2
@@ -29,8 +29,8 @@ pub(super) struct Side<'a> {
 }
 
 impl Ext2 {
-    /// Move regular file `child_ino` from `from` to `to`, replacing a regular
-    /// file already there. The caller holds the volume lock and has checked
+    /// Move `child_ino`, a regular file, symbolic link or FIFO whose entries carry
+    /// `file_type`, from `from` to `to`, replacing one already there. The caller holds the volume lock and has checked
     /// both parents are directories.
     pub(super) fn rename_file(
         &self,
@@ -38,6 +38,7 @@ impl Ext2 {
         to: Side<'_>,
         child_ino: u32,
         child: &mut [u8; INODE_CORE_SIZE],
+        file_type: u8,
     ) -> Result<(), Ext2Error> {
         let same_dir = from.parent_ino == to.parent_ino;
         let victim = match self.find_entry(to.parent_ino, to.name) {
@@ -45,7 +46,9 @@ impl Ext2 {
             Ok((existing, _)) => {
                 let inode = self.read_inode(existing)?;
                 match kind_from_mode(le16(&inode, INO_MODE)) {
-                    Some(FileKind::File) => Some((existing, inode)),
+                    Some(FileKind::File | FileKind::Symlink | FileKind::Fifo) => {
+                        Some((existing, inode))
+                    }
                     Some(FileKind::Dir) => return Err(Ext2Error::IsDir),
                     None => return Err(Ext2Error::NotSupported),
                 }
@@ -66,8 +69,8 @@ impl Ext2 {
 
         // 2. The new name: the commit point.
         let linked = match victim {
-            Some(_) => self.retarget_entry(to.parent_ino, to.parent, to.name, child_ino),
-            None => self.add_entry(to.parent_ino, to.parent, to.name, child_ino, FT_REGULAR),
+            Some(_) => self.retarget_entry(to.parent_ino, to.parent, to.name, child_ino, file_type),
+            None => self.add_entry(to.parent_ino, to.parent, to.name, child_ino, file_type),
         };
         // The entry's block write is the commit; the directory's timestamp
         // write after it can still fail. If the name is on disk the rename
@@ -139,13 +142,14 @@ impl Ext2 {
         dir: &mut [u8; INODE_CORE_SIZE],
         name: &str,
         child_ino: u32,
+        file_type: u8,
     ) -> Result<(), Ext2Error> {
         if self.read_only {
             return Err(Ext2Error::ReadOnly);
         }
         self.check_not_indexed(dir)?;
         let size = self.block_size as usize;
-        let file_type = if self.has_file_type { FT_REGULAR } else { 0 };
+        let file_type = if self.has_file_type { file_type } else { 0 };
         for block in self.dir_blocks(dir)? {
             self.pace();
             let mut buf = [0u8; MAX_BLOCK_SIZE];

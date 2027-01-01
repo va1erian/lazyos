@@ -144,6 +144,11 @@ pub(super) fn close_side(channel_id: u64, side: usize) -> Vec<u64> {
         let mut channels = CHANNELS.lock();
         if let Some(channel) = channels.get_mut(channel_id) {
             channel.endpoints[side].closed = true;
+            // Nobody will ever close the side the kernel serves: it goes with
+            // its clients', or the channel would never be freed.
+            if channel.endpoints[1 - side].serve.is_some() {
+                channel.endpoints[1 - side].closed = true;
+            }
             // The surviving side's receivers must observe `PeerDied`, and any
             // other holder parked on the closed side must stop waiting.
             for endpoint in channel.endpoints.iter_mut() {

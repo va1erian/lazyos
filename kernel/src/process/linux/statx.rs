@@ -1,20 +1,20 @@
 //! `statx(2)`: the extensible `stat`, mapped onto the attributes the plain
 //! stat family already gathers ([`super::stat`]).
 //!
-//! LazyOS has no symlinks, automounts or cached attributes, so the reply says
-//! exactly what it has through `stx_mask`: access, modify and change times are
-//! claimed, birth time is not (no backend records it), `AT_SYMLINK_NOFOLLOW` and
-//! `AT_NO_AUTOMOUNT` change nothing, and the `AT_STATX_*` sync hints are
+//! LazyOS has no automounts or cached attributes, so the reply says exactly
+//! what it has through `stx_mask`: access, modify and change times are
+//! claimed, birth time is not (no backend records it), `AT_NO_AUTOMOUNT`
+//! changes nothing, and the `AT_STATX_*` sync hints are
 //! accepted and ignored because every answer is already current.
 
+use crate::fs::vfs::Last;
 use crate::user_ptr;
 
-use super::cwd::{read_path, resolve_at, AT_FDCWD};
+use super::cwd::{dirfd_arg, last_of, read_path, resolve_at, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
 use super::errno::{err, EFAULT, EINVAL, ENOENT};
 use super::stat::{fd_attrs, path_attrs, Attrs};
 
 // `flags` bits (Linux x86_64 values).
-const AT_SYMLINK_NOFOLLOW: u64 = 0x100;
 const AT_NO_AUTOMOUNT: u64 = 0x800;
 const AT_EMPTY_PATH: u64 = 0x1000;
 /// The two-bit sync-type field; both bits set at once is not a valid choice.
@@ -78,18 +78,19 @@ pub(super) fn sys_statx(dirfd: u64, path: u64, flags: u64, mask: u64, buf: u64) 
 /// when `AT_EMPTY_PATH` is set (and the working directory for
 /// `AT_FDCWD`).
 pub(super) fn lookup(dirfd: u64, path: u64, flags: u64) -> Result<Attrs, u64> {
+    let dirfd = dirfd_arg(dirfd);
     let path = read_path(path)?;
     if path.is_empty() {
         if flags & AT_EMPTY_PATH == 0 {
             return Err(err(ENOENT));
         }
         return if dirfd == AT_FDCWD {
-            path_attrs(&resolve_at(AT_FDCWD, "")?)
+            path_attrs(&resolve_at(AT_FDCWD, "", Last::Follow)?)
         } else {
             fd_attrs(dirfd)
         };
     }
-    path_attrs(&resolve_at(dirfd, &path)?)
+    path_attrs(&resolve_at(dirfd, &path, last_of(flags))?)
 }
 
 /// Lay `attrs` out as a `struct statx`.

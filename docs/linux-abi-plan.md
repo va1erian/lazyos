@@ -62,8 +62,9 @@
 >   accepted), `sysinfo`, `times`, `getrusage`, `getgroups`/`setgroups`,
 >   `readlinkat`, `faccessat`/`faccessat2`, `dup3`, `renameat2`
 >   (`RENAME_NOREPLACE`), `epoll_create`, `eventfd`, `getcpu`; `symlink`/
->   `symlinkat` answer `EPERM` (no filesystem stores symbolic links); `link`/
->   `linkat` make hard links since issue #871 (below).
+>   `symlinkat` make symbolic links on ext2 and the ramfs (below); `link`/
+>   `linkat` make hard links since issue #871 (below); `mknod`/`mknodat` make
+>   regular files and FIFOs, never device nodes (below).
 > * **no more silent stubs**: `madvise` (`DONTNEED` really zero-fills, unknown
 >   advice is `EINVAL`), `prctl` (names, dumpable, no-new-privs; the rest
 >   `EINVAL`), `set_robust_list` (walked at thread exit: owner-died + wake),
@@ -78,7 +79,7 @@
 >
 > Still missing, by how much software it blocks: `rt_sigtimedwait`/`sigqueue` payloads;
 > `timerfd`/`signalfd`/`inotify`; `SIGTTIN`/`SIGTTOU`
-> job-control stops; symlinks in the filesystems (hard links landed in #871); record locks
+> job-control stops; record locks
 > are not dropped when *one* descriptor of the file closes (only at unlock or
 > exit); memfd seals (`F_ADD_SEALS`). The kernel test suite for all of this is
 > `kernel/src/tests/linux_compat_suite/`.
@@ -166,8 +167,7 @@
 > `fs.protected_hardlinks`), `st_nlink` is the filesystem's count, and an open
 > file is known by its inode, so its names share one page cache and one set of
 > locks, and unlinking one of several names parks nothing. `linkat` takes
-> `AT_SYMLINK_FOLLOW` and answers `AT_EMPTY_PATH` `ENOENT`. Symbolic links are
-> the half still open. The bench row is `hardlink`; the design is in
+> `AT_SYMLINK_FOLLOW` and answers `AT_EMPTY_PATH` `ENOENT`. The bench row is `hardlink`; the design is in
 > [`architecture/filesystem.md`](architecture/filesystem.md) ("Hard links").
 
 > **`sched_setattr`/`sched_getattr` (314, 315): supported (W2).** The plain
@@ -293,8 +293,12 @@ In the configured layout the ABI sees the real tree: every ext2 mount is
 VFS-backed (`fs::abi_persistent`: in-place I/O, `pread64`/`pwrite64`,
 truncate, `fsync`, `statfs`, POSIX unlink-while-open), writes persist, and the
 `persist` fixture proves a file survives a reboot; see
-[architecture/filesystem.md](architecture/filesystem.md). Symbolic links
-answer `EPERM`.
+[architecture/filesystem.md](architecture/filesystem.md). Symbolic links work
+on ext2 and the ramfs, with stricter rules than Linux's on whose links root and
+the services follow; see [architecture/symlinks.md](architecture/symlinks.md).
+FIFOs (`mkfifo`) work on the same two filesystems; `mknod` of a device is
+`EPERM` for everybody, root included, because devices are reached through the
+services that own them: [architecture/fifos.md](architecture/fifos.md).
 
 ### L3 — Threads and synchronization
 Syscalls: `clone`(56) `futex`(202, at least `WAIT`/`WAKE`/`REQUEUE`/`CMP_REQUEUE`)

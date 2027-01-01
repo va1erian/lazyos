@@ -26,8 +26,8 @@
 //!
 //! # What an access means
 //!
-//! The kernel hands [`allows`] an absolute, lexically normalised path (there
-//! are no symlinks, and `..` has been folded before any lookup) and the
+//! The kernel hands [`allows`] an absolute, lexically normalised path (no
+//! symbolic link in it is followed, and `..` has been folded before any lookup) and the
 //! [`Access`] the operation needs:
 //!
 //! * [`Access::Write`]: creating, removing, renaming, truncating, writing and

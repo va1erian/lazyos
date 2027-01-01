@@ -30,6 +30,7 @@ pub mod client;
 mod endpoint;
 mod message;
 mod types;
+pub mod vfs;
 pub mod waitset;
 
 pub use endpoint::{

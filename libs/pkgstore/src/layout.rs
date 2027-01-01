@@ -4,7 +4,7 @@
 //! package `lazypkg` already validated: every component is re-checked here
 //! before it reaches a syscall, and nothing is ever joined from a string that
 //! could climb out of `/apps` (or, for an app's documentation, `/docs/apps`).
-//! (The ext2 volume has no symlinks, so a lexically safe path is a physically
+//! (The native file calls follow no symlinks, so a lexically safe path is a physically
 //! safe one.)
 
 use alloc::format;

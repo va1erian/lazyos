@@ -4,7 +4,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 /// A normalized, absolute VFS path: `/` plus components with `.`/`..` already
-/// folded. Symlinks are not followed (there are none); see the module docs.
+/// folded. Symlinks are not followed here ([`Vfs::follow`](super::Vfs::follow)
+/// does that, before a path is parsed).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Path {
     /// Whether the raw input started with `/`. Relative paths resolve from the

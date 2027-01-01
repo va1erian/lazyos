@@ -35,14 +35,14 @@ FIELDS = ("kind", "mode", "uid", "gid", "size", "hash")
 
 
 def parse_tree(text: str) -> dict[str, tuple]:
-    """``osread tree`` output (``<d|f> mode uid gid size mtime hash path``) as
+    """``osread tree`` output (``<d|f|l> mode uid gid size mtime hash path``) as
     ``{path: (kind, mode, uid, gid, size, hash)}``. The mtime is dropped (a
     read can touch it), and so is a directory's size, which only follows its
     entries: an added or removed entry is reported on its own path."""
     nodes: dict[str, tuple] = {}
     for line in text.splitlines():
         parts = line.rstrip("\r").split(" ", 7)
-        if len(parts) == 8 and parts[0] in ("d", "f"):
+        if len(parts) == 8 and parts[0] in ("d", "f", "l", "p"):
             kind, mode, uid, gid, size, _mtime, hash_, path = parts
             nodes[path] = (kind, mode, uid, gid, "0" if kind == "d" else size, hash_)
     return nodes

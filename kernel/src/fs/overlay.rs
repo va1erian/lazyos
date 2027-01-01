@@ -182,6 +182,8 @@ impl Overlay {
                 }
                 self.keep_times(path, meta)
             }
+            // Neither layer can hold one: the root answers `EPERM` to `symlink`.
+            FileKind::Symlink | FileKind::Fifo => Err(FsError::NotSupported),
             FileKind::Dir => {
                 if self.upper.usage().1 + 1 > self.max_nodes {
                     return Err(FsError::NoSpace);

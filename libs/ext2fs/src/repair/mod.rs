@@ -64,9 +64,6 @@ pub use report::{Listed, RepairError, RepairReport, LISTED};
 /// per cycle of unreachable directories); past this the volume is refused.
 const MAX_ROUNDS: usize = 16;
 
-/// `i_file_acl`: an extended-attribute block the block map does not name.
-const INO_FILE_ACL: usize = 0x68;
-
 /// `s_feature_compat`, and the compatible features the repair understands:
 /// directory preallocation changes nothing it looks at. Anything else (a
 /// journal, a resize inode, extended attributes) may own blocks the repair

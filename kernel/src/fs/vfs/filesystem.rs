@@ -1,6 +1,7 @@
 //! The [`Filesystem`] trait mounted filesystems implement.
 
 use super::{DirEntry, FsError, Id, Meta, NodeId, SetAttr, StatFs};
+use alloc::string::String;
 use alloc::vec::Vec;
 
 /// The filesystem implementations the VFS can mount. Methods take paths
@@ -165,6 +166,47 @@ pub trait Filesystem: Send + Sync {
     fn link(&self, existing: &str, new: &str, caller: Id) -> Result<(), FsError> {
         let _ = (existing, new, caller);
         Err(FsError::NotPermitted)
+    }
+
+    /// Create a FIFO with `mode` (already masked by the umask). The default is
+    /// a filesystem that cannot hold one: `EPERM`, as Linux.
+    fn mkfifo(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {
+        let _ = (path, mode, owner);
+        Err(FsError::NotPermitted)
+    }
+
+    /// The node of the FIFO at `path` and its metadata, read together;
+    /// [`FsError::Invalid`] when it is not one.
+    fn open_fifo(&self, path: &str) -> Result<(NodeId, Meta), FsError> {
+        let _ = path;
+        Err(FsError::Invalid)
+    }
+
+    /// The metadata of the FIFO `node`; [`FsError::NotFound`] once its last
+    /// name is gone.
+    fn stat_fifo(&self, node: NodeId) -> Result<Meta, FsError> {
+        let _ = node;
+        Err(FsError::NotFound)
+    }
+
+    /// Whether this filesystem can hold symbolic links; a path on one that
+    /// cannot is resolved without asking it about each component.
+    fn has_symlinks(&self) -> bool {
+        false
+    }
+
+    /// Create a symbolic link at `path` holding `target`, mode `0777`. The
+    /// default is a filesystem that cannot hold one: `EPERM`, as Linux.
+    fn symlink(&self, path: &str, target: &str, owner: Id) -> Result<Meta, FsError> {
+        let _ = (path, target, owner);
+        Err(FsError::NotPermitted)
+    }
+
+    /// The target of the symbolic link at `path`; [`FsError::Invalid`] when
+    /// it is not one, [`FsError::Io`] when what is stored is no path.
+    fn read_link(&self, path: &str) -> Result<String, FsError> {
+        let _ = path;
+        Err(FsError::Invalid)
     }
 
     /// Remove one name of a regular file; the file goes with its last name.

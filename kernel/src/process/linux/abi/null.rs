@@ -15,6 +15,8 @@ pub(crate) const MACHINE: &str = "none";
 pub(crate) const FUTEX: u64 = u64::MAX;
 /// `O_DIRECTORY` as this CPU's Linux spells it.
 pub(crate) const O_DIRECTORY: u64 = 0o200000;
+/// `O_NOFOLLOW` as this CPU's Linux spells it.
+pub(crate) const O_NOFOLLOW: u64 = 0o400000;
 /// The signal frame's size.
 pub(crate) const FRAME_SIZE: u64 = 512;
 /// How far below the frame `rt_sigreturn`'s stack pointer is.

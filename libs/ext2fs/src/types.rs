@@ -10,12 +10,22 @@ pub const S_IFREG: u16 = 0o100000;
 /// Directory.
 pub const S_IFDIR: u16 = 0o040000;
 
-/// What kind of node an entry is. Symlinks and device nodes are not
+/// Symbolic link.
+pub const S_IFLNK: u16 = 0o120000;
+/// FIFO (named pipe).
+pub const S_IFIFO: u16 = 0o010000;
+
+/// What kind of node an entry is. Device nodes and sockets are not
 /// representable: an inode of another type answers `NotSupported`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FileKind {
     File,
     Dir,
+    /// A symbolic link: a name holding a path, never followed here.
+    Symlink,
+    /// A named pipe: a name and its attributes. What goes through it is the
+    /// host's business; no byte of it is stored here.
+    Fifo,
 }
 
 /// A `uid`/`gid` pair for a new node. Only 16 bits of each are stored.
@@ -59,7 +69,8 @@ pub struct InodeMeta {
     pub mode: u16,
     pub uid: u32,
     pub gid: u32,
-    /// Bytes for a file; the directory's block bytes for a directory.
+    /// Bytes for a file; the directory's block bytes for a directory;
+    /// the target's length for a symbolic link.
     pub size: u64,
     pub kind: FileKind,
     pub times: Times,

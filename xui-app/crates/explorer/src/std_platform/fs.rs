@@ -31,13 +31,15 @@ fn stat(path: &Path, count: bool) -> io::Result<Meta> {
         Kind::Symlink
     } else if file_type.is_dir() {
         Kind::Dir
-    } else {
+    } else if file_type.is_file() {
         Kind::File
+    } else {
+        Kind::Special
     };
     let mut meta = Meta::bare(path, kind);
-    if kind != Kind::Dir {
+    if matches!(kind, Kind::File | Kind::Symlink) {
         meta.size = Some(attributes.len());
-    } else if count {
+    } else if kind == Kind::Dir && count {
         meta.entries = fs::read_dir(path)
             .ok()
             .map(|entries| entries.filter_map(Result::ok).count());

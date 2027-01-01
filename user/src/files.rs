@@ -27,6 +27,24 @@ pub const SHUTDOWN: u64 = 1;
 pub enum Kind {
     File,
     Dir,
+    /// A symbolic link. No native call follows one: reading or writing it is
+    /// `ELOOP`, and removing or renaming it is of the link itself.
+    Link,
+    /// A FIFO. No native call opens one (`EINVAL`); `os.lazy.vfs.v1` does.
+    Fifo,
+}
+
+impl Kind {
+    /// `Ok` for a regular file, else the errno of opening it: `EISDIR` for a
+    /// directory, `ELOOP` for a link, `EINVAL` for a FIFO.
+    pub fn need_file(self) -> Result<(), i64> {
+        match self {
+            Kind::File => Ok(()),
+            Kind::Dir => Err(21),
+            Kind::Link => Err(40),
+            Kind::Fifo => Err(22),
+        }
+    }
 }
 
 /// One directory entry as `readdir` reports it.
@@ -69,7 +87,13 @@ pub fn stat(path: &str) -> Result<(u64, Kind), i64> {
         out.as_mut_ptr() as u64,
         0,
     ))?;
-    Ok((out[0], if out[1] == 1 { Kind::Dir } else { Kind::File }))
+    let kind = match out[1] {
+        1 => Kind::Dir,
+        2 => Kind::Link,
+        3 => Kind::Fifo,
+        _ => Kind::File,
+    };
+    Ok((out[0], kind))
 }
 
 /// `stat`'s flag for the capacity of a path's filesystem
@@ -103,12 +127,14 @@ pub fn list(path: &str) -> Result<Vec<Entry>, i64> {
     Ok(text.lines().filter_map(parse_entry).collect())
 }
 
-/// `"<d|f> <size> <name>"`, the kernel's listing line.
+/// `"<d|f|l|p> <size> <name>"`, the kernel's listing line.
 fn parse_entry(line: &str) -> Option<Entry> {
     let mut parts = line.splitn(3, ' ');
     let kind = match parts.next()? {
         "d" => Kind::Dir,
         "f" => Kind::File,
+        "l" => Kind::Link,
+        "p" => Kind::Fifo,
         _ => return None,
     };
     let size = parts.next()?.parse().ok()?;
@@ -130,9 +156,7 @@ pub fn read_all(path: &str) -> Result<Vec<u8>, i64> {
 /// big files, such as a package, sets its own limit.
 pub fn read_up_to(path: &str, limit: usize) -> Result<Vec<u8>, i64> {
     let (size, kind) = stat(path)?;
-    if kind == Kind::Dir {
-        return Err(21); // EISDIR
-    }
+    kind.need_file()?;
     if size as usize > limit {
         return Err(27); // EFBIG
     }
@@ -173,9 +197,7 @@ pub fn read_at(path: &str, offset: u64, buf: &mut [u8]) -> Result<usize, i64> {
 /// the content, as `pkgd` does through `lazypkg`'s per-entry CRC-32.
 pub fn read_large(path: &str, limit: usize, data: &mut Vec<u8>) -> Result<(), i64> {
     let (size, kind) = stat(path)?;
-    if kind == Kind::Dir {
-        return Err(21); // EISDIR
-    }
+    kind.need_file()?;
     if size > limit as u64 {
         return Err(27); // EFBIG
     }
@@ -317,6 +339,7 @@ pub fn describe(errno: i64) -> &'static str {
         30 => "read-only file system",
         36 => "name too long",
         39 => "directory not empty",
+        40 => "is a symbolic link",
         _ => "error",
     }
 }

@@ -28,6 +28,7 @@ pub(super) const EPIPE: u64 = 32;
 pub(super) const EINTR: u64 = 4;
 pub(super) const ETIMEDOUT: u64 = 110;
 pub(super) const EMFILE: u64 = 24;
+pub(super) const ENFILE: u64 = 23;
 pub(super) const ENOTSOCK: u64 = 88;
 pub(super) const ENOPROTOOPT: u64 = 92;
 pub(super) const EMSGSIZE: u64 = 90;
@@ -76,5 +77,6 @@ pub(super) fn fs_err(error: FsError) -> u64 {
         FsError::TextBusy => ETXTBSY,
         FsError::TooManyLinks => EMLINK,
         FsError::CrossDevice => EXDEV,
+        FsError::Loop => ELOOP,
     })
 }

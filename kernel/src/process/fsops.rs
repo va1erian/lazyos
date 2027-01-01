@@ -17,7 +17,10 @@
 //!
 //! Every call goes through the native VFS as the calling task, so the
 //! permission checks, the read-only FAT boot volume (`-EROFS`) and the writable
-//! `/tmp` ramfs behave exactly as they do for the kernel loader. Errors are
+//! `/tmp` ramfs behave exactly as they do for the kernel loader. No call here
+//! follows a symbolic link: one in the way is `-ELOOP`, `stat` and `readdir`
+//! report it as its own kind, and `unlink` and `rename` act on the link
+//! (docs/architecture/symlinks.md, rule 7). Errors are
 //! `-errno` in the return register; every user pointer is validated by
 //! `user_ptr` and every path length is bounded, so a hostile caller gets an
 //! error, never a kernel fault.
@@ -47,6 +50,7 @@ const EROFS: i64 = 30;
 const ENAMETOOLONG: i64 = 36;
 const ENOSYS: i64 = 38;
 const ENOTEMPTY: i64 = 39;
+const ELOOP: i64 = 40;
 
 /// Longest path a native fs syscall reads from user memory.
 const PATH_MAX: usize = 1024;
@@ -61,7 +65,7 @@ fn failed(errno: i64) -> u64 {
     errno.wrapping_neg() as u64
 }
 
-fn errno_of(error: FsError) -> i64 {
+pub(crate) fn errno_of(error: FsError) -> i64 {
     match error {
         FsError::NotFound => ENOENT,
         FsError::Exists => EEXIST,
@@ -79,6 +83,7 @@ fn errno_of(error: FsError) -> i64 {
         FsError::TextBusy => ETXTBSY,
         FsError::TooManyLinks => EMLINK,
         FsError::CrossDevice => EXDEV,
+        FsError::Loop => ELOOP,
     }
 }
 
@@ -131,7 +136,7 @@ pub fn dispatch(nr: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 /// would stall the disk until its deadline kills it (issue #704). The
 /// caller gets `EAGAIN` and tries later. Syscalls run with interrupts off on
 /// one core, so nothing can take the VFS between this check and the call.
-fn provider_would_wait() -> bool {
+pub(crate) fn provider_would_wait() -> bool {
     fs::any_vfs_locked() && crate::block::provider::serves_disk(crate::task::current())
 }
 
@@ -147,7 +152,12 @@ fn stat(path_ptr: u64, out: u64, flags: u64) -> Result<u64, u64> {
         _ => return Err(failed(EINVAL)),
     }
     let meta = fs::vfs_stat(Id::current(), &path).map_err(|e| failed(errno_of(e)))?;
-    let kind = u64::from(meta.kind == FileKind::Dir);
+    let kind = match meta.kind {
+        FileKind::File => 0,
+        FileKind::Dir => 1,
+        FileKind::Symlink => 2,
+        FileKind::Fifo => 3,
+    };
     user_ptr::try_copy_words(out, &[meta.size, kind]).map_err(|_| failed(EFAULT))?;
     Ok(0)
 }
@@ -167,7 +177,7 @@ fn stat_fs(path: &str, out: u64) -> Result<u64, u64> {
     Ok(0)
 }
 
-/// One `"<d|f> <size> <name>\n"` line per entry. Only whole lines are written,
+/// One `"<d|f|l|p> <size> <name>\n"` line per entry. Only whole lines are written,
 /// so a short buffer truncates the listing cleanly. Names holding a newline
 /// cannot be framed and are skipped.
 fn readdir(path_ptr: u64, buf: u64, len: u64) -> Result<u64, u64> {
@@ -182,10 +192,11 @@ fn readdir(path_ptr: u64, buf: u64, len: u64) -> Result<u64, u64> {
         }
         let child = format!("{base}/{}", entry.name);
         let size = fs::vfs_stat(id, &child).map(|meta| meta.size).unwrap_or(0);
-        let tag = if entry.kind == FileKind::Dir {
-            'd'
-        } else {
-            'f'
+        let tag = match entry.kind {
+            FileKind::File => 'f',
+            FileKind::Dir => 'd',
+            FileKind::Symlink => 'l',
+            FileKind::Fifo => 'p',
         };
         let line = format!("{tag} {size} {}\n", entry.name);
         if listing.len() + line.len() > len as usize {
@@ -247,8 +258,10 @@ fn append_file(path_ptr: u64, data_ptr: u64, len: u64) -> Result<u64, u64> {
     let data = user_data(data_ptr, len)?;
     let id = Id::current();
     let end = match fs::vfs_stat(id, &path) {
-        Ok(meta) if meta.kind == FileKind::Dir => return Err(failed(EISDIR)),
-        Ok(meta) => meta.size,
+        Ok(meta) => {
+            meta.kind.need_file().map_err(|e| failed(errno_of(e)))?;
+            meta.size
+        }
         Err(FsError::NotFound) => {
             fs::vfs_create(id, &path, FILE_MODE).map_err(|e| failed(errno_of(e)))?;
             0

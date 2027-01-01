@@ -4,7 +4,9 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{self, FileKind, Id, Meta, SetAttr, Times, S_IFDIR, S_IFREG};
+use crate::fs::vfs::{
+    self, FileKind, Id, Meta, SetAttr, Times, S_IFDIR, S_IFIFO, S_IFLNK, S_IFREG,
+};
 
 /// One name in a directory. A file has as many entries as it has names
 /// (hard links); a directory has exactly one.
@@ -18,7 +20,8 @@ pub(super) struct Entry {
     pub(super) extra: Option<u32>,
 }
 
-/// One node: a file with contents, or a directory with children.
+/// One node: a file with contents, a directory with children, a symbolic link
+/// whose `data` is its target, or a FIFO, which holds nothing.
 pub(super) struct Node {
     pub(super) kind: FileKind,
     /// `st_nlink`: a file's names; a directory's `.`, its entry in the
@@ -39,7 +42,7 @@ impl Node {
         Node {
             kind,
             links: match kind {
-                FileKind::File => 1,
+                FileKind::File | FileKind::Symlink | FileKind::Fifo => 1,
                 FileKind::Dir => 2,
             },
             mode: mode & 0o7777,
@@ -60,6 +63,8 @@ impl Node {
         let kind_bits = match self.kind {
             FileKind::File => S_IFREG,
             FileKind::Dir => S_IFDIR,
+            FileKind::Symlink => S_IFLNK,
+            FileKind::Fifo => S_IFIFO,
         };
         Meta {
             ino,

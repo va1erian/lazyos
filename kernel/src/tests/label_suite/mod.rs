@@ -300,6 +300,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
         children::child_entered_only_by_its_program,
     ),
     (
+        "label_child_entered_through_a_link",
+        children::child_entered_through_a_link,
+    ),
+    (
         "label_child_stamp_is_narrow",
         children::child_stamp_is_narrow,
     ),

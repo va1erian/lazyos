@@ -35,7 +35,9 @@ synthetic paths (`/dev`, `/proc`, `/etc`, `/bin`) stay in `process/linux`.
 
 **VFS semantics** (`vfs.rs`, issue #98)
 
-- The resolver is **symlink-free**: a path is just directory entries. `Path`
+- The VFS **never follows a symbolic link**: a path is just directory entries,
+  and a link in the way is `ELOOP`. The Linux path calls follow links in one
+  resolver in front of it (`Vfs::follow`, [symlinks.md](symlinks.md)). `Path`
   folds `.`/`..` lexically and clamps `..` at the root. The VFS itself always
   resolves from `/`: relative names are made absolute one layer up, against the
   per-task working directory (see "Working directory" below).
@@ -260,10 +262,11 @@ name, the most any of its names can give, so a link never reaches through a
 granted path what the rules refuse through the old one. The reserved
 `.unlinked-*` namespace stays the kernel's: no link is made into it
 (`EINVAL`), and a parked file gets no name back (`ENOENT`). `linkat` takes
-`AT_SYMLINK_FOLLOW` (there is no symbolic link to follow) and answers
+`AT_SYMLINK_FOLLOW` (without it the link itself gets the name) and answers
 `AT_EMPTY_PATH` `ENOENT`, as Linux does for a caller without
-`CAP_DAC_READ_SEARCH`. Symbolic links are still not stored (`symlink` is
-`EPERM`).
+`CAP_DAC_READ_SEARCH`. Symbolic links are stored on the same two
+filesystems: [symlinks.md](symlinks.md). So are FIFOs, which no file operation
+opens: [fifos.md](fifos.md).
 
 `Meta::nlink` is the filesystem's count (`stat`, `fstatat`, `statx` report
 it; `1` where nothing counts): a file's names, a directory's `.`, its entry in
@@ -353,8 +356,9 @@ user string (`EFAULT`/`ENAMETOOLONG`).
   cwd again, and `chdir("..")` from a removed directory goes to the lexical
   parent (Linux answers `ENOENT`). `/tmp`, the overlay root and, since
   the ext2 `rmdir` (`libs/ext2fs/src/rmdir.rs`), `/data` can lose a directory.
-- Lexical folding means `a/..` never checks that `a` exists or is a directory
-  (there are no symlinks, so this differs from POSIX only for that case).
+- `a/..` never checks that `a` exists or is a directory, which differs from
+  POSIX. (Where `a` is a link the Linux calls leave its target's directory, as
+  POSIX says; [symlinks.md](symlinks.md)).
 
 **The mount table lock** (`vfs/table.rs`, `fs/tables.rs`, `fs/waits.rs`)
 
@@ -645,7 +649,7 @@ block, inode, descriptor and registry entry.
 |---|---|---|
 | `ramfs` | read/write | `BTreeMap` of nodes, ordered named entries (hard links), files reachable by node, owner/mode stamped by VFS |
 | `fat` | read-only | FAT12/16, MBR partition, sector reads via the block layer; VFAT long names and nested subdirectories, ASCII case-insensitive; inode = on-disk entry position (root = 1); resolved-path cache |
-| `ext2` | read/write | 1/2/4 KiB blocks, group bitmaps, direct + single/double/triple indirect, truncate, clean/dirty state; rejects unknown incompat features and htree directories; optional internal JBD2 journal ([`journal.md`](journal.md)); hard links; no symlinks/device nodes |
+| `ext2` | read/write | 1/2/4 KiB blocks, group bitmaps, direct + single/double/triple indirect, truncate, clean/dirty state; rejects unknown incompat features and htree directories; optional internal JBD2 journal ([`journal.md`](journal.md)); hard links and symbolic links; no device nodes |
 | `overlay` | read/write (copy-up) | Linux ABI root only; lower is any read-only backend, upper is ramfs |
 
 - ext2 keeps free counters in sync, stamps timestamps from the wall clock
@@ -794,6 +798,6 @@ The services live on the tree: `confd` in `/conf` (seeded once
 from `/data/confd`), `logd` journals and `pkg.log` in `/logs`, `pkgd` in `/apps`
 and `/docs/apps`, `lazyrad` in the user's home (`$HOME/projects`,
 `$HOME/.apps/lazyrad`, an installed app's `$HOME/.apps/<system_name>`). Open:
-symlinks, cross-mount rename, resizing an existing OS image, and F7
+cross-mount rename, resizing an existing OS image, and F7
 ([filesystem-plan.md](../filesystem-plan.md)): removing `/data`, the legacy
 layout and its copy-up overlay.

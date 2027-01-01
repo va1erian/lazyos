@@ -14,6 +14,7 @@ use crate::{Ext2, Geometry};
 mod bench;
 mod cache_crash;
 mod cache_ops;
+mod fifo;
 mod format_tests;
 mod handles;
 mod journal;
@@ -34,6 +35,7 @@ mod repair_crash;
 mod review_fixes;
 mod seeded;
 mod soak;
+mod symlink;
 mod trickle;
 mod workload;
 

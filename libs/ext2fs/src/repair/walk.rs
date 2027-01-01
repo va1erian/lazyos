@@ -129,7 +129,7 @@ impl Ext2 {
         let mut data = Vec::new();
         let mut owned = 0u32;
         for slot in 0..BLOCK_SLOTS {
-            let root = Self::direct_ptr(inode, slot);
+            let root = self.direct_ptr(inode, slot);
             if root == 0 {
                 continue;
             }

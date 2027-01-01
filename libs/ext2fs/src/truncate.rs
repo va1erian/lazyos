@@ -135,7 +135,7 @@ impl Ext2 {
             partial: None,
         };
         for slot in 0..BLOCK_SLOTS {
-            let root = Self::direct_ptr(inode, slot);
+            let root = self.direct_ptr(inode, slot);
             let span = self.slot_span(slot);
             if root == 0 || keep >= span.first + span.capacity {
                 continue; // empty, or wholly kept

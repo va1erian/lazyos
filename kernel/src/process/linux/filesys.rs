@@ -6,7 +6,7 @@
 //! every mount, as the durability notes in `docs/architecture/filesystem.md`
 //! describe; `fdatasync` is the same call because ext2 has no cheaper form.
 
-use crate::fs::vfs::{FsError, Id, StatFs};
+use crate::fs::vfs::{FsError, Id, Last, StatFs};
 use crate::ipc::pipe::End;
 use crate::task::{self, Fd, FdKind};
 use crate::user_ptr;
@@ -19,7 +19,7 @@ use super::vfsfd;
 
 /// `truncate(path, length)`: works on any mount; the VFS checks write access.
 pub(super) fn sys_truncate(path: u64, length: u64) -> u64 {
-    let path = match user_path(AT_FDCWD, path) {
+    let path = match user_path(AT_FDCWD, path, Last::Follow) {
         Ok(path) => path,
         Err(code) => return code,
     };
@@ -99,6 +99,7 @@ fn refused_for_allocation(entry: &Fd) -> Option<u64> {
         Fd::Memfd { .. } => None,
         Fd::Pipe { end: End::Read, .. } => Some(EBADF),
         Fd::Pipe { .. } => Some(ESPIPE),
+        Fd::Fifo { file } => Some(if file.ends().write { ESPIPE } else { EBADF }),
         _ => Some(ENODEV),
     }
 }
@@ -172,7 +173,7 @@ pub(super) fn sys_sync() -> u64 {
 
 /// `statfs(path, buf)`.
 pub(super) fn sys_statfs(path: u64, buf: u64) -> u64 {
-    let path = match user_path(AT_FDCWD, path) {
+    let path = match user_path(AT_FDCWD, path, Last::Follow) {
         Ok(path) => path,
         Err(code) => return code,
     };

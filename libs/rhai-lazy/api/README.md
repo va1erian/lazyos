@@ -72,6 +72,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::shell_tray`](#sysshell_tray) | `os.lazy.shell.tray.v1` |
 | [`sys::shell_tray_events`](#sysshell_tray_events) | `os.lazy.shell.tray.events.v1` |
 | [`sys::usb_audio`](#sysusb_audio) | `os.lazy.usb.audio.v1` |
+| [`sys::vfs`](#sysvfs) | `os.lazy.vfs.v1` |
 | [`sys::webd_view`](#syswebd_view) | `os.lazy.webd.view.v1` |
 | [`sys::webd_net`](#syswebd_net) | `os.lazy.webd.net.v1` |
 | [`sys::webd_browser`](#syswebd_browser) | `os.lazy.webd.browser.v1` |
@@ -920,6 +921,29 @@ A USB audio playback function, as `usbd` drives it
 Not callable from a script (the request carries a kernel object): `Attach`.
 
 - `SYNC` = the `Sync` variants; `SYNC_NONE`, `SYNC_ASYNC`, `SYNC_ADAPTIVE`, `SYNC_SYNCHRONOUS`
+
+## `sys::vfs`
+
+Interface `os.lazy.vfs.v1`, source [`vfs.rhai`](vfs.rhai).
+
+Files by path, for what the native file calls do not cover
+
+| Function | IDL | About |
+|---|---|---|
+| `symlink(target, path)` | `Symlink(target: String, path: String) -> ()` | Make a symbolic link at `path` holding `target`, which is stored as |
+| `read_link(path)` | `ReadLink(path: String) -> (target: String)` | The target of the symbolic link at `path`, as stored. `EINVAL` for a |
+| `stat(path, follow)` | `Stat(path: String, follow: Bool) -> (info: NodeInfo)` | What `path` is. A link in the last place is reported itself, unless |
+| `real_path(path)` | `RealPath(path: String) -> (real: String)` | The path `path` leads to, with every link followed: the name to give a |
+| `set_owner(path, uid, gid)` | `SetOwner(path: String, uid: Option<U32>, gid: Option<U32>) -> ()` | Change the owner and the group of `path`, of a link itself. An absent |
+| `make_fifo(path, mode)` | `MakeFifo(path: String, mode: U32) -> ()` | Make a FIFO (a named pipe, `docs/architecture/fifos.md`) at `path` with |
+| `open_fifo(path, access)` | `OpenFifo(path: String, access: FifoAccess) -> (fd: U32)` | Open the FIFO at `path`, following a link, for a `FifoAccess`. The |
+| `read_fifo(fd, max)` | `ReadFifo(fd: U32, max: U32) -> (data: Bytes)` | Take up to `max` bytes (4096 at most) out of a FIFO in the caller's |
+| `write_fifo(fd, data)` | `WriteFifo(fd: U32, data: Bytes) -> ()` | Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in |
+| `close_fifo(fd)` | `CloseFifo(fd: U32) -> ()` | Close a FIFO in the caller's descriptor table, however it was opened. |
+| `new_node_info()` | struct `NodeInfo` | a `NodeInfo` at its zero value |
+
+- `NODE_KIND` = the `NodeKind` variants; `NODE_KIND_FILE`, `NODE_KIND_DIRECTORY`, `NODE_KIND_SYMLINK`, `NODE_KIND_FIFO`
+- `FIFO_ACCESS` = the `FifoAccess` variants; `FIFO_ACCESS_READ`, `FIFO_ACCESS_WRITE`, `FIFO_ACCESS_BOTH`
 
 ## `sys::webd_view`
 

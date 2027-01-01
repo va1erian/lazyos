@@ -8,9 +8,9 @@
 use crate::process::linux::cwd::{self, AT_FDCWD};
 use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
-    attr, creds, dents, enosys, epoll, extra, fd, filerw, filesys, futex, io, iov, links, locks,
-    mem, memfd, misc, mmapvfs, mremap, msgio, path, pathops, pipes, procattr, procctl, resources,
-    schedattr, select, sendfile, sig, socket, stat, statx, time, timers, wait,
+    attr, creds, dents, enosys, epoll, extra, fd, fifos, filerw, filesys, futex, io, iov, links,
+    locks, mem, memfd, misc, mmapvfs, mremap, msgio, path, pathops, pipes, procattr, procctl,
+    resources, schedattr, select, sendfile, sig, socket, stat, statx, time, timers, wait,
 };
 use crate::task;
 
@@ -31,7 +31,7 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         3 => fd::sys_close(a1),
         4 => stat::sys_stat_path(a1, a2), // stat(path, buf)
         5 => stat::sys_fstat(a1, a2),     // fstat(fd, buf)
-        6 => stat::sys_stat_path(a1, a2), // lstat(path, buf)
+        6 => stat::sys_lstat(a1, a2),     // lstat(path, buf)
         7 => io::sys_poll(a1, a2, a3),    // poll
         8 => fd::sys_lseek(a1, a2, a3),   // lseek
         9 => mem::sys_mmap(a1, a2, a3, a4, a5, a6),
@@ -89,7 +89,8 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         87 => pathops::sys_unlink(a1),                  // unlink
         90 => attr::sys_chmod(a1, a2),                  // chmod(path, mode)
         91 => attr::sys_fchmod(a1, a2),                 // fchmod(fd, mode)
-        92 | 94 => attr::sys_chown(a1, a2, a3),         // chown/lchown(path, uid, gid)
+        92 => attr::sys_chown(a1, a2, a3),              // chown(path, uid, gid)
+        94 => attr::sys_lchown(a1, a2, a3),             // lchown(path, uid, gid)
         93 => attr::sys_fchown(a1, a2, a3),             // fchown(fd, uid, gid)
         95 => pathops::sys_umask(a1),                   // umask(mask)
         96 => time::sys_gettimeofday(a1),               // gettimeofday(tv, tz)
@@ -112,6 +113,7 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         130 => sig::sys_rt_sigsuspend(a1, a2),          // rt_sigsuspend(mask, size)
         131 => sig::sys_sigaltstack(a1, a2),
         132 => attr::sys_utime(a1, a2),      // utime(path, times)
+        133 => fifos::sys_mknod(a1, a2),     // mknod(path, mode, dev)
         137 => filesys::sys_statfs(a1, a2),  // statfs(path, buf)
         138 => filesys::sys_fstatfs(a1, a2), // fstatfs(fd, buf)
         162 => filesys::sys_sync(),
@@ -144,6 +146,7 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         235 => attr::sys_utimes(a1, a2),              // utimes(path, times)
         257 => path::sys_openat(a1, a2, a3, a4),      // openat
         258 => pathops::sys_mkdirat(a1, a2, a3),      // mkdirat
+        259 => fifos::sys_mknodat(a1, a2, a3),        // mknodat(dirfd, path, mode, dev)
         260 => attr::sys_fchownat(a1, a2, a3, a4, a5), // fchownat(dirfd, path, uid, gid, flags)
         261 => attr::sys_futimesat(a1, a2, a3),       // futimesat(dirfd, path, times)
         262 => stat::sys_newfstatat(a1, a2, a3, a4),
@@ -218,7 +221,8 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
         265 => links::sys_linkat(a1, a2, a3, a4, a5),
         266 => links::sys_symlink(a1, a2, a3), // symlinkat(target, dirfd, path)
         267 => links::sys_readlinkat(a1, a2, a3, a4),
-        269 | 439 => pathops::sys_faccessat(a1, a2, a3),
+        269 => pathops::sys_faccessat(a1, a2, a3),
+        439 => pathops::sys_faccessat2(a1, a2, a3, a4),
         270 => select::sys_pselect6(a1, [a2, a3, a4], a5, a6),
         271 => select::sys_ppoll(a1, a2, a3, a4, a5),
         273 => procattr::sys_set_robust_list(a1, a2),
@@ -242,7 +246,7 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
 pub(crate) fn restartable(nr: u64) -> bool {
     matches!(
         nr,
-        0 | 1 | 2 | 16..=20 | 42..=47 | 61 | 72 | 73 | 202 | 247 | 257 | 288 | 295 | 296 | 327 | 328
+        0..=2 | 16..=20 | 42..=47 | 61 | 72 | 73 | 85 | 202 | 247 | 257 | 288 | 295 | 296 | 327 | 328
     )
 }
 

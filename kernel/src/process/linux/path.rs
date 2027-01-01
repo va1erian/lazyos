@@ -12,20 +12,22 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Meta};
+use crate::fs::vfs::{self, Created, FileKind, FsError, Id, Last, Meta};
+use crate::ipc::confine;
 use crate::process::image::VfsFile;
 use crate::task::{self, Fd};
 
-use super::abi::O_DIRECTORY;
+use super::abi::{O_DIRECTORY, O_NOFOLLOW};
 use super::cwd::user_path;
 use super::errno::{err, fs_err, EEXIST, EISDIR, ENOENT, ENOTDIR, EPERM, EROFS};
 use super::fd::{file_meta, open_device_fd, open_snapshot};
+use super::fifos;
 use super::native::{BIN_DIRS, SYSTEM_BIN_DIR};
 use super::vfsfd::open_vfs_fd;
 
 /// `openat(2)` access mode mask.
 pub(super) const O_ACCMODE: u64 = 0o3;
-const O_WRONLY: u64 = 0o1;
+pub(super) const O_WRONLY: u64 = 0o1;
 /// `openat(2)` flag bits with the generic values (`O_DIRECTORY` is the CPU's).
 pub(super) const O_CREAT: u64 = 0o100;
 const O_EXCL: u64 = 0o200;
@@ -201,6 +203,16 @@ pub(super) fn resolve(path: &str) -> Result<Target, FsError> {
         .ok_or(FsError::NotFound)
 }
 
+/// Whether `path` is a name the kernel makes up that is no directory: the VFS,
+/// which refuses `name/` for its own files, does not know it.
+pub(super) fn is_made_up_file(path: &str) -> bool {
+    // Not asked for a name out of the caller's sight: that would record a
+    // refusal, which the operation does itself.
+    let label = Id::current().label;
+    (!confine::confined(label) || confine::sees(label, path))
+        && matches!(resolve(path), Ok(Target::Synthetic(meta)) if meta.kind != FileKind::Dir)
+}
+
 /// Load a file's bytes through the ABI VFS as `id`, with the BusyBox applet
 /// alias (used by `open_path` for snapshot opens).
 fn load_file_as(id: Id, path: &str) -> Result<Vec<u8>, FsError> {
@@ -220,7 +232,17 @@ fn load_file_as(id: Id, path: &str) -> Result<Vec<u8>, FsError> {
 ///
 /// The volume is ext2, which is case-sensitive, and the name is used as typed:
 /// `RHAI` is `/system/bin/RHAI`, which does not exist.
+///
+/// Where that name leads, if it is a link; one that may not be followed stays
+/// as it is, for its use to report.
 pub(super) fn system_bin_path(path: &str) -> Option<String> {
+    let program = system_bin_name(path)?;
+    let real = crate::fs::abi_follow(Id::current(), "/", &program, vfs::Last::Follow);
+    Some(real.unwrap_or(program))
+}
+
+/// [`system_bin_path`] before any link is followed.
+pub(super) fn system_bin_name(path: &str) -> Option<String> {
     let base = applet_name(path)?;
     Some(format!("{}/{base}", fhs::SYSTEM_BIN))
 }
@@ -229,7 +251,7 @@ pub(super) fn system_bin_path(path: &str) -> Option<String> {
 ///
 /// 1. the file at `path` itself;
 /// 2. for an applet-shaped name (`rhai`, `/bin/rhai`), the program of that
-///    name in `/system/bin` ([`system_bin_path`]) — this must precede the
+///    name in `/system/bin` ([`system_bin_name`]) — this must precede the
 ///    BusyBox alias, which would otherwise claim every plain name in a `bin`
 ///    directory;
 /// 3. the BusyBox applet alias, and — when a `$PATH` lookup names a
@@ -248,7 +270,9 @@ pub(super) fn open_executable(path: &str) -> Result<VfsFile, FsError> {
         Err(FsError::NotFound) => {}
         Err(error) => return Err(error),
     }
-    if let Some(program) = system_bin_path(path) {
+    // As it stands: `execve` has followed links already, before it checked the
+    // file (`exepath::find`), and a native spawn follows none.
+    if let Some(program) = system_bin_name(path) {
         match VfsFile::abi(id, &program) {
             Ok(file) => return Ok(file),
             Err(FsError::NotFound) => {}
@@ -268,36 +292,6 @@ pub(super) fn open_executable(path: &str) -> Result<VfsFile, FsError> {
         open_executable(base)
     } else {
         Err(FsError::NotFound)
-    }
-}
-
-/// The file [`load_executable`] reads for `path`, as an absolute path: the
-/// file itself, the `/system/bin` program an applet-shaped name stands for, or
-/// BusyBox for an applet alias. This is what `/proc/self/exe` names.
-pub(super) fn real_exe_path(path: &str) -> String {
-    let absolute = format!("/{}", path.trim_start_matches('/'));
-    let exists = |candidate: &str| crate::fs::abi_stat(Id::current(), candidate).is_ok();
-    if exists(&absolute) {
-        return absolute;
-    }
-    let base = absolute.rsplit('/').next().unwrap_or("");
-    for candidate in [system_bin_path(&absolute), system_bin_path(base)]
-        .into_iter()
-        .flatten()
-    {
-        if exists(&candidate) {
-            return candidate;
-        }
-    }
-    String::from(fhs::bin::BUSYBOX)
-}
-
-/// `/proc/self/exe` of the caller: the program `execve` recorded, or BusyBox
-/// for a task the kernel started without one (the shell).
-pub(super) fn self_exe() -> String {
-    match task::linuxstate::exe() {
-        Some(path) => String::from(&*path),
-        None => String::from(fhs::bin::BUSYBOX),
     }
 }
 
@@ -373,13 +367,14 @@ fn confined_device_ok(path: &str, flags: u64) -> bool {
     crate::ipc::confine::check_path(id.label, path, access).is_ok()
 }
 
+pub(super) use super::exepath::{real_exe_path, self_exe};
 pub(super) use super::libpath::open_path;
 
 /// Open a path through the ABI VFS (the copy-up overlay root and the shared
 /// `/tmp` ramfs), plus the synthetic device nodes and BusyBox applet aliases,
 /// as named: [`open_path`] adds the library alias. Honours `O_CREAT`,
-/// `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`.
-pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
+/// `O_EXCL`, `O_TRUNC`, `O_APPEND`, and `O_DIRECTORY`. A FIFO is `fifo`'s.
+pub(super) fn open_named(path: &str, flags: u64, mode: u64, fifo: fifos::Opener) -> u64 {
     // The device nodes below are named before the VFS is asked about
     // anything, so a confined label's rules are applied to them here.
     if path.starts_with("/dev/") && !confined_device_ok(path, flags) {
@@ -444,11 +439,18 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
         if directory && meta.kind != FileKind::Dir {
             return err(ENOTDIR);
         }
+        // Kept by `O_NOFOLLOW`, or swapped in since the path was resolved.
+        if meta.kind == FileKind::Symlink {
+            return fs_err(FsError::Loop);
+        }
         if meta.kind == FileKind::Dir {
             if write_access || truncate {
                 return err(EISDIR);
             }
             return open_dir_fd(path, meta);
+        }
+        if meta.kind == FileKind::Fifo {
+            return fifo(id, path, flags);
         }
         if write_access {
             if let Err(error) = crate::fs::abi_check(id, path, vfs::WRITE) {
@@ -482,12 +484,15 @@ pub(super) fn open_named(path: &str, flags: u64, mode: u64) -> u64 {
 }
 
 pub(super) fn sys_openat(dirfd: u64, path: u64, flags: u64, mode: u64) -> u64 {
-    match user_path(dirfd, path) {
+    let last = if flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL {
+        Last::New // a link that is there is `EEXIST`, wherever it leads
+    } else if flags & O_NOFOLLOW != 0 {
+        Last::Keep
+    } else {
+        Last::Follow
+    };
+    match user_path(dirfd, path, last) {
         Ok(path) => open_path(&path, flags, mode),
         Err(code) => code,
     }
 }
-
-// `mkdir`/`rmdir`/`unlink`/`rename`/`access`/`umask`/`readlink` live in
-// `pathops`, split out purely to stay under the file size limit; relative
-// paths are resolved by `cwd::resolve_at` before any of them see a name.

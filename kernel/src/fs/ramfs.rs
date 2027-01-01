@@ -23,6 +23,7 @@ use super::vfs::{
 };
 
 mod capacity;
+mod fifo;
 mod links;
 mod node;
 mod nodeio;
@@ -319,8 +320,32 @@ impl Filesystem for RamFs {
         Self::insert(&mut inner, parent, name, FileKind::Dir, mode, owner)
     }
 
+    fn mkfifo(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {
+        self.make_fifo(path, mode, owner)
+    }
+
+    fn open_fifo(&self, path: &str) -> Result<(NodeId, Meta), FsError> {
+        self.fifo_node(path)
+    }
+
+    fn stat_fifo(&self, node: NodeId) -> Result<Meta, FsError> {
+        self.fifo_meta(node)
+    }
+
     fn link(&self, existing: &str, new: &str, caller: Id) -> Result<(), FsError> {
         self.link_names(existing, new, caller)
+    }
+
+    fn has_symlinks(&self) -> bool {
+        true
+    }
+
+    fn symlink(&self, path: &str, target: &str, owner: Id) -> Result<Meta, FsError> {
+        self.make_symlink(path, target, owner)
+    }
+
+    fn read_link(&self, path: &str) -> Result<String, FsError> {
+        self.link_text(path)
     }
 
     fn unlink(&self, path: &str) -> Result<(), FsError> {

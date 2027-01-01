@@ -35,14 +35,10 @@ impl Ext2 {
                     if name != b"." && name != b".." {
                         // Revision-0 entries carry no type byte: read the
                         // child inode instead. Types the VFS cannot hold
-                        // (symlink, device, ...) are skipped, never guessed.
+                        // (device, socket) are skipped, never guessed.
                         let file_type = buf[offset + DE_FILE_TYPE];
                         let kind = if self.has_file_type && file_type != 0 {
-                            match file_type {
-                                FT_REGULAR => Some(FileKind::File),
-                                FT_DIRECTORY => Some(FileKind::Dir),
-                                _ => None,
-                            }
+                            kind_from_entry(file_type)
                         } else {
                             let child = self.read_inode(entry_ino)?;
                             kind_from_mode(le16(&child, INO_MODE))

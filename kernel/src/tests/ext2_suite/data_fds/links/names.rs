@@ -109,18 +109,6 @@ pub fn refusals() -> Result<(), String> {
             linkat(AT_FDCWD, "", AT_FDCWD, &format!("{base}/x"), 0) == errno(ENOENT),
             "{base}: linkat of an empty path"
         );
-        // Symbolic links are still not stored anywhere.
-        let (target, name) = (cstr(&f), cstr(&format!("{base}/sym")));
-        check!(
-            syscall(
-                SYS_SYMLINK,
-                target.as_ptr() as u64,
-                name.as_ptr() as u64,
-                0,
-                0
-            ) == errno(EPERM),
-            "{base}: symlink"
-        );
         check!(ino_links(&f)?.1 == 1, "{base}: a refused link counted");
         check!(path_call(SYS_UNLINK, &f, 0) == 0, "unlink {f}");
         check!(path_call(SYS_RMDIR, &d, 0) == 0, "rmdir {d}");
@@ -129,6 +117,9 @@ pub fn refusals() -> Result<(), String> {
     put("/data/m", b"m")?;
     put("/tmp/m", b"m")?;
     check!(link("/data/m", "/tmp/m2") == errno(EXDEV), "ext2 to ramfs");
+    // So is a file the kernel makes up.
+    let made_up = link("/proc/cpuinfo", "/data/m2");
+    check!(made_up == errno(EXDEV), "from /proc: {made_up:#x}");
     check!(link("/tmp/m", "/data/m2") == errno(EXDEV), "ramfs to ext2");
     // A parked orphan gets no name back, even made behind the ABI's back.
     data.fs

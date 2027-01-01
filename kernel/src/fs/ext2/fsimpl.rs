@@ -2,6 +2,7 @@
 //! metadata converted to the VFS types. Every call holds the volume's gate
 //! ([`Ext2`]'s `gate`) for its whole length.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use ext2fs::{AttrChange, FileHandle, FsStats, InodeMeta, Owner};
@@ -249,6 +250,49 @@ impl Filesystem for Ext2 {
         Ok(linked?)
     }
 
+    fn mkfifo(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {
+        self.refuse_dead()?;
+        let _gate = self.enter();
+        Ok(meta(self.volume.mkfifo(path, mode, owner_of(owner))?))
+    }
+
+    fn open_fifo(&self, path: &str) -> Result<(NodeId, Meta), FsError> {
+        let _gate = self.enter();
+        let (handle, found) = self.volume.open_fifo(path)?;
+        let node = NodeId {
+            ino: u64::from(handle.ino()),
+            generation: handle.generation(),
+        };
+        Ok((node, meta(found)))
+    }
+
+    fn stat_fifo(&self, node: NodeId) -> Result<Meta, FsError> {
+        let _gate = self.enter();
+        Ok(meta(self.volume.stat_fifo(handle_of(node)?)?))
+    }
+
+    fn has_symlinks(&self) -> bool {
+        true
+    }
+
+    fn symlink(&self, path: &str, target: &str, owner: Id) -> Result<Meta, FsError> {
+        self.refuse_dead()?;
+        let _gate = self.enter();
+        Ok(meta(self.volume.symlink(path, target, owner_of(owner))?))
+    }
+
+    fn read_link(&self, path: &str) -> Result<String, FsError> {
+        let _gate = self.enter();
+        if self.volume.lookup(path)?.kind != ext2fs::FileKind::Symlink {
+            return Err(FsError::Invalid);
+        }
+        self.volume.read_link(path).map_err(|error| match error {
+            // A link whose target is no path: the volume is damaged.
+            ext2fs::Ext2Error::Invalid => FsError::Io,
+            other => other.into(),
+        })
+    }
+
     fn unlink(&self, path: &str) -> Result<(), FsError> {
         self.refuse_dead()?;
         let _gate = self.enter();
@@ -377,6 +421,8 @@ fn kind(kind: ext2fs::FileKind) -> FileKind {
     match kind {
         ext2fs::FileKind::File => FileKind::File,
         ext2fs::FileKind::Dir => FileKind::Dir,
+        ext2fs::FileKind::Symlink => FileKind::Symlink,
+        ext2fs::FileKind::Fifo => FileKind::Fifo,
     }
 }
 

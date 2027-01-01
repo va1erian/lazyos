@@ -168,6 +168,10 @@ fn the_type_column_names_folders_links_and_extensions() {
     use std::ffi::OsStr;
     assert_eq!(type_name(Kind::Dir, OsStr::new("a.png")), "Folder");
     assert_eq!(type_name(Kind::Symlink, OsStr::new("a.png")), "Link");
+    assert_eq!(
+        type_name(Kind::Special, OsStr::new("a.png")),
+        "Special File"
+    );
     assert_eq!(type_name(Kind::File, OsStr::new("a.png")), "PNG File");
     assert_eq!(type_name(Kind::File, OsStr::new("Makefile")), "File");
     assert_eq!(type_name(Kind::File, OsStr::new(".bashrc")), "File");

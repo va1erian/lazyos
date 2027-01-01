@@ -8,7 +8,7 @@ use crate::task::process::GroupError;
 use crate::task::{self, ThreadShare};
 use crate::user_ptr;
 
-use super::cwd::{read_path, resolve_at, AT_FDCWD};
+use super::cwd::read_path;
 use super::elf::load_image;
 use super::errno::{err, EAGAIN, EINVAL, ENOMEM, ENOSYS, EPERM, ESRCH};
 use super::fd::close_cloexec_fds;
@@ -219,8 +219,8 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     };
     // A relative program path is relative to the caller's working directory;
     // the cwd itself carries over into the new image.
-    let path = match resolve_at(AT_FDCWD, &raw) {
-        Ok(path) => path,
+    let program = match super::exepath::find(&raw) {
+        Ok(program) => program,
         Err(code) => return code,
     };
     let mut argv = read_str_ptr_array(argv_ptr);
@@ -230,15 +230,21 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     let envp = read_str_ptr_array(envp_ptr);
 
     // A native LazyOS program (`top`, `confctl`, ...) is run as a child rather
-    // than loaded over this image (issue #315).
-    if let Some(code) = super::native::try_exec(&path, &argv) {
+    // than loaded over this image (issue #315). It would keep the caller's
+    // label, so a helper with a label of its own is not run that way.
+    if let Some(file) = super::native::lookup(&program.path) {
+        let names = program.names.iter().map(|name| name.as_str());
+        if crate::ipc::children::enters(task::current(), names.chain([file])) {
+            return err(EPERM);
+        }
+    }
+    if let Some(code) = super::native::try_exec(&program.path, &argv) {
         return code;
     }
 
     // A `#!` script runs its interpreter instead (issue #491); `image` is the
     // ELF at the end of that chain, with argv rewritten for it.
-    let spelled = path.clone();
-    let image = match super::shebang::resolve(path, raw.into_bytes(), argv) {
+    let image = match super::shebang::resolve(program, raw.into_bytes(), argv) {
         Ok(image) => image,
         Err(code) => return code,
     };
@@ -257,10 +263,12 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     };
 
     // A helper program of a labelled app takes its child label here (issue
-    // #832), matched on the file that runs or the path as spelled (a bound
-    // script): the image is loaded and nothing below can fail, so a refusal is
+    // #832), matched on what it was called on the way to the file that runs
+    // (its interpreters after it, for a script), the first name first: the
+    // image is loaded and nothing below can fail, so a refusal is
     // still a failed `execve` and the process never runs wider than intended.
-    let matches = [image.path.as_str(), spelled.as_str()];
+    let called = image.names.iter().map(|name| name.as_str());
+    let matches: Vec<&str> = called.chain([&*image.path]).collect();
     if crate::ipc::children::enter_on_exec(task::current(), &matches).is_err() {
         return err(EPERM);
     }

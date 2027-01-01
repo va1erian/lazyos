@@ -3,10 +3,12 @@
 //!
 //! # Resolution semantics
 //!
-//! Resolution is deliberately **symlink-free**: the trait has no symlink node
-//! type yet, so a path is just a sequence of directory entries. This is the
-//! "symlink-free first" slice from issue #98; symlinks land with a follow-up
-//! and will add a resolution loop here (and a link-follow flag on the ops).
+//! Operations are deliberately **symlink-free**: each takes a path that is just
+//! a sequence of directory entries, and answers [`FsError::Loop`] for a
+//! symbolic link in the way. Only [`Vfs::follow`] goes through links; a caller
+//! that wants that asks it for the link-free path first
+//! (`docs/architecture/symlinks.md`, rules 1 and 2). No operation may follow
+//! one itself: native services count on being refused.
 //!
 //! [`Path`] folds `.` and `..` lexically before any lookup and clamps `..` at
 //! the root, so `/..` and `/a/../..` both resolve to `/`. Kernel tasks have no
@@ -61,8 +63,10 @@ use alloc::vec::Vec;
 mod attr;
 mod cache;
 mod data;
+mod fifo;
 mod filesystem;
 mod flags;
+mod follow;
 mod link;
 mod meta;
 mod mountops;
@@ -82,8 +86,12 @@ pub mod walked;
 pub use attr::{now, AttrRequest, SetAttr, Stamp, Times};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the suites read the counters
 pub use cache::CacheStats;
+pub use fifo::FifoNode;
 pub use filesystem::Filesystem;
 pub use flags::MountFlags;
+#[cfg_attr(not(lazyos_tests), allow(unused_imports))]
+// the rule and the bounds, for unit tests
+pub use follow::{asks_dir, may_follow, Followed, Last, MAX_LINKS_FOLLOWED, PATH_MAX};
 pub use meta::*;
 pub use mountops::{flush_all, writeback};
 #[cfg(lazyos_tests)]
@@ -196,17 +204,23 @@ impl Vfs {
         }
         for ancestor in path.ancestors() {
             let meta = self.stat_path(&ancestor)?;
-            if meta.kind != FileKind::Dir {
-                return Err(FsError::NotDir);
-            }
+            meta.kind.need_dir()?;
             check_access(&meta, id, EXECUTE)?;
         }
         let meta = self.stat_path(path)?;
-        if mask != 0 {
-            check_access(&meta, id, mask)?;
-        }
+        check_final(&meta, id, mask)?;
         Ok(meta)
     }
+}
+
+/// [`check_access`] on the node a path ends at. A symbolic link has no
+/// permission bits to use (its mode is `0777` whatever it leads to), so asking
+/// for any is a caller that meant its target.
+fn check_final(meta: &Meta, id: Id, mask: u8) -> Result<(), FsError> {
+    if mask != 0 && meta.kind == FileKind::Symlink {
+        return Err(FsError::Loop);
+    }
+    check_access(meta, id, mask)
 }
 
 impl Default for Vfs {

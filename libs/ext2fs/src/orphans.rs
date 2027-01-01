@@ -176,7 +176,7 @@ impl Ext2 {
         // table visit more blocks than the volume has.
         let mut budget = self.blocks_count;
         for slot in 0..BLOCK_SLOTS {
-            let root = Self::direct_ptr(inode, slot);
+            let root = self.direct_ptr(inode, slot);
             if root != 0 {
                 self.release_tree(root, slot_depth(slot), &mut budget)?;
             }

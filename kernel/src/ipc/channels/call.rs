@@ -44,7 +44,8 @@ pub fn begin_call_owned(
         if channel.endpoints[peer].closed {
             return Err(Error::PeerDied);
         }
-        if channel.endpoints[peer].kernel_held {
+        let serve = channel.endpoints[peer].serve;
+        if channel.endpoints[peer].kernel_held && serve.is_none() {
             return Err(Error::MissingRight);
         }
         if channel.endpoints[peer].inbox.len() >= MAX_QUEUE_DEPTH
@@ -73,6 +74,12 @@ pub fn begin_call_owned(
         if sender_holds >= MAX_PENDING_PER_SENDER {
             channel.drops += 1;
             return Err(Error::Quota);
+        }
+        // The kernel's own service answers here and now, as this task. No
+        // cycle to look for: nobody else has to run.
+        if let Some(serve) = serve {
+            drop(channels);
+            return served::answer(channel_id, side, txn_id, serve, &parcel);
         }
         // Section 6: a synchronous call is a cycle, refused with ERR_DEADLOCK
         // unless ALLOW_NESTED opts out, when it is either

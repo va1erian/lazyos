@@ -14,6 +14,7 @@ syscall shim.
 | `kernel/src/process/linux/` | Linux ELF loader + syscall dispatch, futex, clone (split by syscall family; see its `mod.rs` doc comment) |
 | `kernel/src/process/linux/abi/` | The CPU's Linux ABI behind a facade (S8): for x86-64 the syscall number table and names, `struct stat`, `epoll_event`, the signal frame, `arch_prctl`, `/proc/cpuinfo` and the machine name ([portability.md](portability.md)) |
 | `kernel/src/ipc/pipe.rs` | Pipes (`pipe`/`pipe2`) and `AF_UNIX` socket pairs |
+| `kernel/src/ipc/fifo.rs` | Pipes with a name ([fifos.md](fifos.md)) |
 | `kernel/src/arch/x86_64/trap/syscall/` | `syscall`/`sysret` entry (see [arch.md](arch.md)) |
 | `kernel/src/task/signal.rs` | `SIGCHLD`, group termination (see [wait-signals.md](wait-signals.md)) |
 
@@ -339,9 +340,8 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   re-searching the path, and answer `EINVAL` for a pipe, socket or device
   node. `-1` ids leave an id alone; `UTIME_OMIT` keeps a stamp; a `tv_nsec`
   outside `0..1e9` (other than the two sentinels) or a `tv_usec` outside
-  `0..1e6` is `EINVAL`; unknown `*at` flags are `EINVAL`. There are no symlinks
-  yet, so `lchown` is `chown` and `AT_SYMLINK_NOFOLLOW` is accepted and changes
-  nothing. A fabricated entry (`/bin`, `/dev`, an applet alias) answers `EROFS`.
+  `0..1e6` is `EINVAL`; unknown `*at` flags are `EINVAL`. `lchown` and
+  `AT_SYMLINK_NOFOLLOW` name a symbolic link itself ([symlinks.md](symlinks.md)). A fabricated entry (`/bin`, `/dev`, an applet alias) answers `EROFS`.
   `stat`/`fstat`/`newfstatat` report `st_uid`, `st_gid` and the three times of
   a real node (whole seconds), and `fstat` of a snapshot descriptor re-reads
   its file while the path still names the inode it opened, so a later `chmod`
@@ -533,7 +533,8 @@ interval timers; tests `itimer_suite`, fixture `alarm`). `SCM_RIGHTS`,
 `memfd_create` and `MAP_SHARED` memfd mappings exist (issue #771, see
 "Descriptor passing and shared memory" below). `link`/`linkat` make hard links on
 ext2 and the ramfs, and `stat`/`fstatat`/`statx` report the real `st_nlink`
-(issue #871, [filesystem.md](filesystem.md) "Hard links"); `symlink` answers `EPERM`
-(no filesystem stores symbolic links). The `persist` fixture also sets and re-checks mode,
+(issue #871, [filesystem.md](filesystem.md) "Hard links"); `symlink`,
+`lstat`, `O_NOFOLLOW` and the rest of the symbolic link calls are in
+[symlinks.md](symlinks.md). The `persist` fixture also sets and re-checks mode,
 owner and times across its two boots. Kernel tests for the round-3 calls:
 `kernel/src/tests/linux_compat_suite/`.

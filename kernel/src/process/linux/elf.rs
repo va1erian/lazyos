@@ -21,7 +21,7 @@ use crate::process::image::{self, Image};
 use crate::process::layout::{IMAGE_RESERVED, MMAP_LIMIT, STACK_MAX, STACK_TOP};
 use crate::process::{loader, map_range_kind, page_phys, Loaded};
 
-use super::errno::{EACCES, EIO, ENOENT, ENOEXEC, ENOMEM};
+use super::errno::{EACCES, EIO, ELOOP, ENAMETOOLONG, ENOENT, ENOEXEC, ENOMEM};
 use super::uaccess::fill_random;
 use crate::mem::PAGE_SIZE;
 
@@ -48,6 +48,10 @@ pub enum LoadError {
     NoInterpreter,
     /// The interpreter exists but may not be read (`EACCES`).
     InterpreterDenied,
+    /// Too many symbolic links on the way to the interpreter (`ELOOP`).
+    InterpreterLoop,
+    /// Links made the interpreter's path too long (`ENAMETOOLONG`).
+    InterpreterPathTooLong,
 }
 
 impl LoadError {
@@ -59,6 +63,8 @@ impl LoadError {
             LoadError::Io => EIO,
             LoadError::NoInterpreter => ENOENT,
             LoadError::InterpreterDenied => EACCES,
+            LoadError::InterpreterLoop => ELOOP,
+            LoadError::InterpreterPathTooLong => ENAMETOOLONG,
         }
     }
 
@@ -69,6 +75,8 @@ impl LoadError {
             LoadError::Io => image::READ_FAILED,
             LoadError::NoInterpreter => "the program interpreter was not found",
             LoadError::InterpreterDenied => "the program interpreter may not be read",
+            LoadError::InterpreterLoop => "too many links to the program interpreter",
+            LoadError::InterpreterPathTooLong => "the program interpreter's path is too long",
         }
     }
 }
@@ -190,6 +198,8 @@ fn load_interpreter(
     let file = super::libpath::open_interpreter(path).map_err(|error| match error {
         FsError::NotFound | FsError::NotDir => LoadError::NoInterpreter,
         FsError::Access | FsError::NotPermitted => LoadError::InterpreterDenied,
+        FsError::Loop => LoadError::InterpreterLoop,
+        FsError::NameTooLong => LoadError::InterpreterPathTooLong,
         _ => LoadError::Io,
     })?;
     let headers: Headers = image::validate(&file).map_err(classify)?;

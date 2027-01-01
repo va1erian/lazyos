@@ -174,7 +174,7 @@ fn table(nr: u64, a: [u64; 6]) -> Ret {
         // Rights are advisory here (the identity is the boundary), so a
         // request to narrow them is refused rather than pretended.
         nr::FD_FDSTAT_SET_RIGHTS => Err(errno::NOTSUP),
-        // No symbolic links exist (the VFS has none), times are set by
+        // A WASI path follows no symbolic link and makes none, times are set by
         // `utimensat` only, hard links and sockets come later.
         nr::FD_FILESTAT_SET_TIMES
         | nr::PATH_FILESTAT_SET_TIMES

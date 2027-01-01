@@ -1,8 +1,8 @@
 //! Shortcut files (`<label>.lnk`): what the desktop folder holds instead of
 //! hard-coded launchers.
 //!
-//! The VFS has no symbolic links yet (`kernel/src/fs/vfs.rs`), so a shortcut
-//! is a small text file in an INI-like format, one target per file:
+//! A shortcut may name an app by its id, which no symbolic link can, so it is
+//! a small text file in an INI-like format, one target per file:
 //!
 //! ```text
 //! [Shortcut]

@@ -245,6 +245,7 @@ mod topics_suite;
 mod trace_suite;
 mod transfer_gate_suite;
 mod userbuf;
+mod vfs_client;
 mod vfs_unlock_suite;
 mod virtio_modern_suite;
 mod virtio_suite;

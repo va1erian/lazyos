@@ -61,9 +61,7 @@ impl Vfs {
         let path = Path::parse(path);
         let (pin, _names) = self.guarded_hold(&path, |layout| {
             let meta = self.check_path(id, &path, READ)?;
-            if meta.kind != FileKind::Dir {
-                return Err(FsError::NotDir);
-            }
+            meta.kind.need_dir()?;
             self.pin_in(&path, layout, false)
         })?;
         let mut entries = self.call(&pin.fs, |fs| fs.readdir(&pin.rel))?;
@@ -81,9 +79,7 @@ impl Vfs {
         writable: bool,
     ) -> Result<Option<(Meta, Pin)>, FsError> {
         let meta = self.check_path(id, path, mask)?;
-        if meta.kind != FileKind::File {
-            return Err(FsError::IsDir);
-        }
+        meta.kind.need_file()?;
         Ok(self.pin_in(path, layout, writable)?.map(|pin| (meta, pin)))
     }
 

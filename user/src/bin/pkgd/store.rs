@@ -4,8 +4,9 @@
 //!
 //! Everything here is a root write, so every path is composed through
 //! `pkgstore::layout`/`pkgstore::docs` and every removal is confined to
-//! `/apps` and `/docs/apps` (`pkgstore::tree::deletable`). The ext2 volume has
-//! no symlinks, so a lexically safe path is a physically safe one.
+//! `/apps` and `/docs/apps` (`pkgstore::tree::deletable`). The native file
+//! calls follow no symbolic link (docs/architecture/symlinks.md), so a lexically
+//! safe path is a physically safe one.
 
 use alloc::format;
 use alloc::string::String;
@@ -33,7 +34,9 @@ impl TreeFs for SysFs {
     fn stat(&mut self, path: &str) -> Result<Option<Node>, i64> {
         match files::stat(path) {
             Ok((_, Kind::Dir)) => Ok(Some(Node::Dir)),
-            Ok((size, Kind::File)) => Ok(Some(Node::File(size))),
+            // A link or a FIFO is a leaf: a removal takes it away, and a write or
+            // a directory asked for through it is refused by the kernel.
+            Ok((size, Kind::File | Kind::Link | Kind::Fifo)) => Ok(Some(Node::File(size))),
             Err(ENOENT) => Ok(None),
             Err(code) => Err(code),
         }

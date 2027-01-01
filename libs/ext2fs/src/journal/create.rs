@@ -41,7 +41,7 @@ impl Ext2 {
             return Err(Ext2Error::Invalid);
         }
         let mut inode = self.read_inode(JOURNAL_INO)?;
-        if le32(&inode, INO_SIZE) != 0 || (0..BLOCK_SLOTS).any(|s| Self::direct_ptr(&inode, s) != 0)
+        if le32(&inode, INO_SIZE) != 0 || (0..BLOCK_SLOTS).any(|s| self.direct_ptr(&inode, s) != 0)
         {
             return Err(Ext2Error::Invalid); // inode 8 is in use for something else
         }

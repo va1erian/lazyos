@@ -134,9 +134,34 @@ impl Ext2 {
         Ok(true)
     }
 
+    /// [`Ext2::add_entry`] for a caller that gives `child_ino` back, or lowers
+    /// its link count, when it fails. The entry's block write is the commit:
+    /// if only the write of the directory's times after it failed, the name is
+    /// on the disk and names the inode, so it has been added.
+    pub(super) fn commit_entry(
+        &self,
+        dir_ino: u32,
+        dir: &mut [u8; INODE_CORE_SIZE],
+        name: &str,
+        child_ino: u32,
+        file_type: u8,
+    ) -> Result<(), Ext2Error> {
+        self.add_entry(dir_ino, dir, name, child_ino, file_type)
+            .or_else(|error| match self.find_entry(dir_ino, name) {
+                Ok((found, _)) if found == child_ino => Ok(()),
+                _ => {
+                    // Out of space, it may have got a pointer table but no
+                    // block for it: the inode must own the table.
+                    let _ = self.write_inode(dir_ino, dir);
+                    Err(error)
+                }
+            })
+    }
+
     /// Add `name` -> `child_ino` to directory `dir_ino`, splitting a free
     /// record or appending a fresh block. `dir` is the caller's in-memory
-    /// inode; it is written back with a fresh `ctime`/`mtime`.
+    /// inode; it is written back with a fresh `ctime`/`mtime`. After an error it
+    /// may be written back too: it never holds the block of a refused entry.
     pub(super) fn add_entry(
         &self,
         dir_ino: u32,
@@ -224,6 +249,7 @@ impl Ext2 {
         let new_size = le32(dir, INO_SIZE)
             .checked_add(self.block_size)
             .ok_or(Ext2Error::NoSpace)?;
+        let before = *dir;
         let (block, fresh) = self.ensure_block(dir, index)?;
         let mut buf = [0u8; MAX_BLOCK_SIZE];
         if !fresh {
@@ -234,10 +260,17 @@ impl Ext2 {
         buf[DE_NAME_LEN] = name.len() as u8;
         buf[DE_FILE_TYPE] = file_type;
         buf[DE_HEADER..DE_HEADER + name.len()].copy_from_slice(name.as_bytes());
-        self.write_block(u64::from(block), &buf[..size])?;
-        put32(dir, INO_SIZE, new_size);
-        touch(dir, self.now());
-        self.write_inode(dir_ino, dir)
+        let added = self
+            .write_block(u64::from(block), &buf[..size])
+            .and_then(|()| {
+                put32(dir, INO_SIZE, new_size);
+                touch(dir, self.now());
+                self.write_inode(dir_ino, dir)
+            });
+        if added.is_err() {
+            *dir = before;
+        }
+        added
     }
 
     /// Remove `name` from directory `dir_ino` (merging the record into its

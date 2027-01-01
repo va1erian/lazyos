@@ -421,7 +421,7 @@ A9 and settled the second.
      native calls). Inside WASI a path is relative to a directory
      descriptor and never climbs out of it (`..` past it, or an absolute
      path, is `NOTCAPABLE`; lexical folding is the real answer, the VFS
-     has no symbolic links). For packages (WA4c) `pkgd` and the launcher
+     follows no symbolic links). For packages (WA4c) `pkgd` and the launcher
      derive the list from the manifest's `files` rules, `$HOME` expanded.
    - **Threads: a wait the kernel sees, not parallel Workers (WA4b1).** A
      thread (`wasi.thread-spawn`) is a task of the program's process (the

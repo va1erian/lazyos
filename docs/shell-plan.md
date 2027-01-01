@@ -84,7 +84,7 @@ state. Not done: the session capability set (`SESSION_CAPS` is empty), an
 - **Desktop folder.** The desktop's icons are the entries of
   `$HOME/Desktop` (`fhs::state::DESKTOP_DIR`), polled about once a second:
   shortcut files (`<label>.lnk`, `App=<app id>` or `Path=<absolute path>`,
-  `lazyshell::shortcut`; the VFS has no symbolic links yet) launch their app or
+  `lazyshell::shortcut`) launch their app or
   open their target, folders open in Files and other files open with their app
   through `mimed`. A missing folder is created once and seeded with one
   shortcut per `sys/ui/desktop` launcher, plus a hidden `.order` file that
