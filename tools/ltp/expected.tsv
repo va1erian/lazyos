@@ -246,8 +246,8 @@ posix/mq_close/mq_close_3-3	PASS
 posix/mq_close/mq_close_4-1	PASS
 posix/mq_getattr/mq_getattr_2-1	PASS
 posix/mq_getattr/mq_getattr_2-2	PASS
-posix/mq_getattr/mq_getattr_3-1	BROK	unexpected error: mq_getattr 3-1: mq_open(): Function not implemented
-posix/mq_getattr/mq_getattr_4-1	BROK	unexpected error: mq_getattr 4-1: mq_open(): Function not implemented
+posix/mq_getattr/mq_getattr_3-1	BROK	unexpected error: mq_getattr 3-1: mq_open(): Invalid argument
+posix/mq_getattr/mq_getattr_4-1	BROK	unexpected error: mq_getattr 4-1: mq_open(): Invalid argument
 posix/mq_getattr/speculative/mq_getattr_speculative_7-1	PASS
 posix/mq_notify/mq_notify_1-1	PASS
 posix/mq_notify/mq_notify_2-1	PASS
@@ -300,7 +300,7 @@ posix/mq_send/mq_send_11-1	PASS
 posix/mq_send/mq_send_11-2	PASS
 posix/mq_send/mq_send_12-1	PASS
 posix/mq_send/mq_send_13-1	PASS
-posix/mq_send/mq_send_14-1	BROK	mq_open() did not return success: Function not implemented
+posix/mq_send/mq_send_14-1	BROK	mq_open() did not return success: Invalid argument
 posix/mq_send/mq_send_2-1	PASS
 posix/mq_send/mq_send_3-1	PASS
 posix/mq_send/mq_send_3-2	PASS
@@ -341,7 +341,7 @@ posix/mq_timedsend/mq_timedsend_11-1	PASS
 posix/mq_timedsend/mq_timedsend_11-2	PASS
 posix/mq_timedsend/mq_timedsend_12-1	PASS
 posix/mq_timedsend/mq_timedsend_13-1	PASS
-posix/mq_timedsend/mq_timedsend_14-1	BROK	mq_open() did not return success: Function not implemented
+posix/mq_timedsend/mq_timedsend_14-1	BROK	mq_open() did not return success: Invalid argument
 posix/mq_timedsend/mq_timedsend_15-1	PASS
 posix/mq_timedsend/mq_timedsend_16-1	PASS
 posix/mq_timedsend/mq_timedsend_18-1	PASS
@@ -349,7 +349,7 @@ posix/mq_timedsend/mq_timedsend_19-1	PASS
 posix/mq_timedsend/mq_timedsend_2-1	PASS
 posix/mq_timedsend/mq_timedsend_20-1	PASS
 posix/mq_timedsend/mq_timedsend_3-1	PASS
-posix/mq_timedsend/mq_timedsend_3-2	BROK	mq_open() did not return success: Function not implemented
+posix/mq_timedsend/mq_timedsend_3-2	BROK	mq_open() did not return success: Invalid argument
 posix/mq_timedsend/mq_timedsend_4-1	PASS
 posix/mq_timedsend/mq_timedsend_4-2	PASS
 posix/mq_timedsend/mq_timedsend_4-3	PASS
@@ -358,7 +358,7 @@ posix/mq_timedsend/mq_timedsend_5-2	PASS
 posix/mq_timedsend/mq_timedsend_5-3	PASS
 posix/mq_timedsend/mq_timedsend_7-1	PASS
 posix/mq_timedsend/mq_timedsend_8-1	PASS
-posix/mq_timedsend/mq_timedsend_9-1	BROK	mq_open() did not return success: Function not implemented
+posix/mq_timedsend/mq_timedsend_9-1	BROK	mq_open() did not return success: Invalid argument
 posix/mq_timedsend/speculative/mq_timedsend_speculative_18-2	PASS
 posix/mq_unlink/mq_unlink_1-1	PASS
 posix/mq_unlink/mq_unlink_2-1	PASS
@@ -2450,7 +2450,7 @@ syscalls/mprotect05	PASS
 syscalls/mq_notify01	FAIL	mq_notify01.c:142: TFAIL: mq_notify failed unexpectedly, expected SUCCESS: EAFNOSUPPORT (97)
 syscalls/mq_notify02	PASS
 syscalls/mq_notify03	TIMEOUT	mq_notify03.c:53: TFAIL: mq_notify(m, &sev) failed: EAFNOSUPPORT (97)
-syscalls/mq_open01	BROK	mq_open01.c:198: TBROK: mq_open(/init_mqueue,194,0700,0) failed: ENOSYS (38)
+syscalls/mq_open01	BROK	mq_open01.c:148: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/mq_timedreceive01	PASS
 syscalls/mq_timedsend01	PASS
 syscalls/mq_unlink01	FAIL	mq_unlink01.c:88: TFAIL: seteuid failed: EPERM (1)
