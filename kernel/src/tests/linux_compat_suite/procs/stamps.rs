@@ -126,6 +126,24 @@ pub fn narrower_label_stays() -> Result<(), String> {
         "the execve undid the stamp: {:?}",
         credentials::of(pid)
     );
+    // Nor does one the task puts on itself to keep what it had.
+    let service = Cred::new(1000, 1000, CAP_SETUID | CAP_KILL, app, 7);
+    credentials::set(pid, service);
+    before_write::once(lower);
+    let got = credentials::transition(
+        pid,
+        pid,
+        Cred {
+            session: 9,
+            ..service
+        },
+    );
+    refused("a stamp on itself", got, pid)?;
+    check!(
+        credentials::of(pid) == stamped(app),
+        "the capabilities came back: {:?}",
+        credentials::of(pid)
+    );
 
     // A thread's `execve` ends the leader in between: its label counts.
     let g = group(1)?;

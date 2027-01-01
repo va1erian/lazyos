@@ -1,7 +1,7 @@
 //! The gate for stamping a task: who may, what may change, and the record of it.
 
 use super::{
-    check_stamp, ids, of, reason, set_if, Cred, LabelStamp, TransitionError, AUDIT_INTERFACE,
+    ids, judge, of, reason, set_if, Cred, LabelStamp, TransitionError, AUDIT_INTERFACE,
     AUDIT_METHOD_SET,
 };
 use crate::ipc::audit::{self, AuditEvent};
@@ -29,9 +29,9 @@ pub(super) fn target_ok(actor_slot: usize, target_slot: usize) -> Result<(), Tra
 /// This is the one userspace-reachable credential write: login sets a freshly
 /// spawned shell before it can run, and the elevation service stamps children.
 /// Returns the applied credential. Out-of-range or dead targets, missing
-/// [`CAP_SETUID`], any widening request, and a target whose label changed while
-/// the request was judged are refused with the matching [`TransitionError`]; all
-/// of them are recorded in the audit ring.
+/// [`CAP_SETUID`], any widening request, and a target whose label (for oneself:
+/// whole identity) changed while the request was judged are refused with the
+/// matching [`TransitionError`]; all of them are recorded in the audit ring.
 pub fn transition(
     actor_slot: usize,
     target_slot: usize,
@@ -74,15 +74,17 @@ fn land(
     label: LabelStamp,
     lands: Lands,
 ) -> Result<Cred, TransitionError> {
-    // As they are now: the record tells who asked, not what they became.
+    // Read once: what is judged, recorded and compared again is one identity.
     let actor = of(actor_slot);
-    let judged = match label {
+    let label_id = match label {
         LabelStamp::Keep { current } => current,
         _ => of(target_slot).label_id,
     };
-    let verdict = check_stamp(actor_slot, label, requested)
+    let stands =
+        |slot: usize, now: &Cred| now.label_id == label_id && (slot != actor_slot || *now == actor);
+    let verdict = judge(&actor, label, requested)
         .and_then(|()| target_ok(actor_slot, target_slot))
-        .and_then(|()| write(target_slot, lands, requested, (label, judged)));
+        .and_then(|()| write(target_slot, lands, requested, stands));
     let code = match verdict {
         Ok(_) => reason::TRANSITION_ALLOWED,
         Err(error) => error.reason_code(),
@@ -98,31 +100,25 @@ fn land(
 
 /// Write a judged stamp; the slot it landed on and the identity it replaced.
 ///
-/// The verdict was reached without a lock, so what it rests on is compared
-/// again in the hold that writes: an `execve` on another CPU may have taken a
-/// narrower label since, which the stamp must not undo. For a process the task
+/// The verdict was reached without a lock, so what it rests on must still be so
+/// (`stands`) in the hold that writes. That is the target's label: an `execve`
+/// on another CPU may have taken a narrower one, which the stamp must not undo.
+/// For a stamp on oneself it is the whole identity: another task's stamp may
+/// have lowered it, and must not be undone either. For a process the task
 /// table is held too (table, then credentials), so it cannot go on as another
 /// thread meanwhile either.
 fn write(
     target_slot: usize,
     lands: Lands,
     requested: Cred,
-    (rule, label_id): (LabelStamp, u32),
+    stands: impl Fn(usize, &Cred) -> bool,
 ) -> Result<(usize, Cred), TransitionError> {
     #[cfg(lazyos_tests)]
     before_write::run(target_slot);
-    let stands = |now: &Cred| match rule {
-        // Everything but the label is a copy of what the task had, and a
-        // stamp that lowered it since must not be undone either.
-        LabelStamp::Child => {
-            *now == Cred {
-                label_id,
-                ..requested
-            }
-        }
-        _ => now.label_id == label_id,
+    let put = |slot| {
+        let before = set_if(slot, |now| stands(slot, now), requested)?;
+        Some((slot, before))
     };
-    let put = |slot| set_if(slot, stands, requested).map(|before| (slot, before));
     match lands {
         Lands::OnTask => put(target_slot),
         Lands::OnProcess => family::with_running_as(target_slot, put),

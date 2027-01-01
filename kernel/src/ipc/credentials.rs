@@ -374,12 +374,16 @@ pub fn check_stamp(
     label: LabelStamp,
     requested: Cred,
 ) -> Result<(), TransitionError> {
-    let actor = of(actor_slot);
+    judge(&of(actor_slot), label, requested)
+}
+
+/// [`check_stamp`] for an actor with the identity `actor`.
+fn judge(actor: &Cred, label: LabelStamp, requested: Cred) -> Result<(), TransitionError> {
     if label == LabelStamp::Develop {
-        return super::devspawn::recheck(&actor, &requested).map_err(TransitionError::from);
+        return super::devspawn::recheck(actor, &requested).map_err(TransitionError::from);
     }
     if label == LabelStamp::Child {
-        return super::children::recheck(&actor, &requested);
+        return super::children::recheck(actor, &requested);
     }
     if !actor.has_cap(CAP_SETUID) {
         return Err(TransitionError::NotPrivileged);
@@ -419,9 +423,10 @@ pub fn read(actor_slot: usize, target_slot: usize) -> Result<Cred, TransitionErr
     if target_slot == actor_slot {
         return Ok(of(actor_slot));
     }
-    let running = crate::task::family::running_as(target_slot);
-    if running != actor_slot && !of(actor_slot).has_cap(CAP_SETUID) {
-        return Err(TransitionError::NotPrivileged);
-    }
-    Ok(of(running))
+    let privileged = of(actor_slot).has_cap(CAP_SETUID);
+    // Read while the thread is still the process's, not its slot's next owner.
+    crate::task::family::with_running_as(target_slot, |running| {
+        (privileged || running == actor_slot).then(|| of(running))
+    })
+    .ok_or(TransitionError::NotPrivileged)
 }

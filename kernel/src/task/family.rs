@@ -93,11 +93,19 @@ pub(super) fn members(
 }
 
 /// The finished leader the task in `slot` goes on for, if it does.
+#[cfg(lazyos_tests)]
 pub fn led_by(slot: usize) -> Option<usize> {
+    with_led_by(slot, |leader| leader)
+}
+
+/// Call `act` with the finished leader the task in `slot` goes on for, if it
+/// does, while that stays true (as [`with_running_as`]): neither slot is
+/// anybody else's meanwhile.
+pub fn with_led_by<R>(slot: usize, act: impl FnOnce(usize) -> R) -> Option<R> {
     let tasks = super::TASKS.lock();
     let leads = tasks.get(slot)?.as_ref()?.linux.leads;
     let leader = leader_of(&tasks, slot);
-    (leads && leader != slot).then_some(leader)
+    (leads && leader != slot).then(|| act(leader))
 }
 
 /// `slot` just finished. If the process went on as this thread, its finished
