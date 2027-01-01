@@ -38,6 +38,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("mount_image_id_soak_random_ids", image_id::soak_random_ids),
     ("mount_flag_lists", flags::flag_lists),
     (
+        "mount_way_to_a_mount_is_remembered",
+        flags::way_to_a_mount_is_remembered,
+    ),
+    (
         "mount_ro_refuses_every_mutation",
         flags::ro_refuses_every_mutation,
     ),

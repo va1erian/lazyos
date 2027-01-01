@@ -203,7 +203,9 @@ impl Vfs {
             return walked;
         }
         for ancestor in path.ancestors() {
-            let meta = self.stat_path(&ancestor)?;
+            let Some(meta) = self.ancestor(&ancestor)? else {
+                continue;
+            };
             meta.kind.need_dir()?;
             check_access(&meta, id, EXECUTE)?;
         }

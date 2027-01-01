@@ -123,6 +123,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("ipc_channel_served_calls", served_calls_answer_at_once),
     ("ipc_channel_served_refusals", served_refusals),
     ("ipc_channel_served_quota", served_quota_comes_first),
+    ("ipc_channel_served_large_reply", served_large_reply),
     ("ipc_channel_served_connections", served_connections),
     ("ipc_channel_served_soak", served_soak),
     (

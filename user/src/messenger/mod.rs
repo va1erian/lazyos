@@ -31,6 +31,7 @@ mod endpoint;
 pub mod identity;
 mod message;
 pub mod process;
+pub mod shm;
 mod types;
 pub mod vfs;
 pub mod waitset;

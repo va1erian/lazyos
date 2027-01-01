@@ -168,6 +168,9 @@ impl Table {
     pub(super) fn insert_cache(&mut self, mount: usize, rel: &str, meta: Meta) {
         let expires = self.mounts[mount].fs.cache_deadline();
         let key = self.cache_key(mount);
+        if !self.bare.is_empty() {
+            self.bare.remove(&(key, String::from(rel)));
+        }
         self.inodes.insert((key, meta.ino), meta);
         self.dentry.insert(
             (key, String::from(rel)),
@@ -210,6 +213,11 @@ impl Table {
             self.dentry
                 .retain(|(cached_mount, _), entry| *cached_mount != mount || entry.ino != ino);
         }
+        self.bare.retain(|(bare_mount, bare)| {
+            let below = bare.strip_prefix(rel);
+            let covered = below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+            *bare_mount != mount || !(covered || rel.is_empty())
+        });
         if !rel.is_empty() {
             let prefix = alloc::format!("{rel}/");
             let stale: Vec<(usize, String)> = self

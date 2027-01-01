@@ -272,6 +272,18 @@ pub fn file_of(aspace: AddressSpace, vma: &Vma) -> Option<Arc<OpenFile>> {
         .file(vma.file)
 }
 
+/// The file ([`OpenFile::serial`]) and the offset in it behind `va`, when
+/// `aspace` has it mapped `MAP_SHARED`. Nothing need be resident there.
+pub fn shared_file_at(aspace: AddressSpace, va: u64) -> Option<(u64, u64)> {
+    let spaces = SPACES.lock();
+    let space = spaces.iter().find(|space| space.aspace == aspace)?;
+    let vma = space.vmas.iter().find(|vma| vma.contains(va))?;
+    if vma.kind != Kind::FileShared {
+        return None;
+    }
+    Some((space.file(vma.file)?.serial(), vma.offset_at(va)))
+}
+
 /// Every file mapping of `aspace` with its file (clones of the references).
 pub fn file_mappings(aspace: AddressSpace) -> Vec<Unmapped> {
     let spaces = SPACES.lock();

@@ -91,6 +91,9 @@ fn table() -> Result<Vfs, String> {
     let mut vfs = Vfs::new();
     vfs.mount("/", Arc::new(RamFs::new()), MountFlags::default())
         .map_err(fs_error)?;
+    let shm = Arc::new(RamFs::shared_memory());
+    vfs.mount(fhs::mount::SHM, shm, MountFlags::default())
+        .map_err(fs_error)?;
     vfs.set_umask(0);
     let root = Id::ROOT;
     // The program files are text, so that an `execve` that gets past the gate
@@ -342,6 +345,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("confine_symlinks", links::links),
     ("confine_fifos", links::fifos),
     ("confine_vfs_service", links::vfs_service),
+    ("confine_shared_memory", links::shared_memory),
     ("confine_execve_and_native_programs", entry::execve_refused),
     ("confine_native_filesystem_calls", entry::native_calls),
     (

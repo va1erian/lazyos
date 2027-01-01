@@ -383,10 +383,15 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   that wakes to find its child collected by another thread is `ECHILD`.
   `vfork` is a fork.
 - Futexes (`futex.rs`, `futex_queue.rs`): one waiter table keyed by (address
-  space, address) with a bitset per waiter; `WAIT` (relative timeout),
+  space, address), or by the file and offset (the frame, for anonymous memory
+  and memfds) for a word in `MAP_SHARED` memory unless
+  `FUTEX_PRIVATE_FLAG` is given, so process-shared semaphores and mutexes work;
+  a bitset per waiter; `WAIT` (relative timeout),
   `WAIT_BITSET` (absolute, `FUTEX_CLOCK_REALTIME` honoured), `WAKE`,
   `WAKE_BITSET`, `REQUEUE`, `CMP_REQUEUE`, `WAKE_OP`; anything else `ENOSYS`.
-  A thread's exit walks its `set_robust_list` list (owner-died + one wake).
+  A thread's `set_robust_list` list is walked (owner-died + one wake) when it
+  exits, is ended or runs another program (`robust.rs`): 2048 entries for a
+  thread that exits, as on Linux, and as many for all ended ones together.
 - Terminals (`kernel/src/tty/`, `process/linux/tty.rs`): one line discipline
   type serves the console window (kept with its root task, keys fed in when
   someone reads or polls) and pseudo-terminals (`/dev/ptmx` + `/dev/pts/N`).

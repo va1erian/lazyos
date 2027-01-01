@@ -232,6 +232,11 @@ pub mod os_lazy_messenger_registry_v1;
 #[rustfmt::skip]
 pub mod os_lazy_shell_v1;
 
+#[cfg(feature = "shm_v1")]
+/// `os.lazy.shm.v1` (interface id `0xc8c511146324bc20`).
+#[rustfmt::skip]
+pub mod os_lazy_shm_v1;
+
 #[cfg(feature = "sysmond_v1")]
 /// `os.lazy.sysmond.v1` (interface id `0x5cd4605eb47c3d8f`).
 #[rustfmt::skip]

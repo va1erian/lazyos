@@ -145,6 +145,12 @@ impl OpenFile {
         alloc::sync::Arc::as_ptr(&self.inode) as usize
     }
 
+    /// A number for the file while it is open, like [`OpenFile::inode_id`],
+    /// that no later file gets again: a name for it that may outlive it.
+    pub fn serial(&self) -> u64 {
+        self.inode.serial
+    }
+
     /// Cached page count (tests).
     #[cfg(lazyos_tests)]
     pub fn cached_pages(&self) -> usize {

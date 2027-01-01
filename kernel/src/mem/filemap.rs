@@ -157,7 +157,7 @@ pub(super) fn fault(space: AddressSpace, va: u64, fault: Fault, vma: vma::Vma) -
 /// A store to a present, read-only page of a shared mapping: if the VMA
 /// allows writing and maps a file, mark the page dirty and make this entry
 /// writable. `leaf` is the page's leaf in `space`.
-pub(super) fn shared_write_fault(space: AddressSpace, va: u64, leaf: Leaf) -> bool {
+pub fn shared_write_fault(space: AddressSpace, va: u64, leaf: Leaf) -> bool {
     let Some(vma) = vma::find(space, va) else {
         return false;
     };

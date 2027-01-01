@@ -660,6 +660,11 @@ pub static DECLARED_SERVICES: &[services::ServiceDecl] = &[
         interfaces: &[services::Served { name: "os.lazy.shell.v1", id: 0x591939ff6e05f1c8 }],
     },
     services::ServiceDecl {
+        name: "os.lazy.shm",
+        instanced: false,
+        interfaces: &[services::Served { name: "os.lazy.shm.v1", id: 0xc8c511146324bc20 }],
+    },
+    services::ServiceDecl {
         name: "os.lazy.sysmond",
         instanced: false,
         interfaces: &[services::Served { name: "os.lazy.sysmond.v1", id: 0x5cd4605eb47c3d8f }],

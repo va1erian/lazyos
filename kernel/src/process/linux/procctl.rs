@@ -281,6 +281,10 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
         return err(EAGAIN);
     }
 
+    // The mutexes its threads hold in shared memory outlive the old image.
+    super::robust::release_own();
+    task::release_robust_in(crate::mem::active_space());
+
     // The image is committed. Record the program (`/proc/self/exe`), which
     // also stops sharing the descriptor table the old threads had, then close
     // the descriptors std marked `O_CLOEXEC` (the child's copies of the
@@ -383,7 +387,7 @@ pub(super) fn sys_exit(code: u64) -> u64 {
         crate::mem::filemap::flush_table(crate::mem::active_space());
     }
     // Robust mutexes the thread still holds become owner-dead.
-    super::procattr::exit_robust_list(task::current());
+    super::robust::release_own();
     // Thread exit: clear the TID word and wake anyone joining on it.
     let tid = task::clear_child_tid();
     if tid != 0 {

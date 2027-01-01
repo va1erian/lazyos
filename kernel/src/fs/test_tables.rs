@@ -23,6 +23,11 @@ pub fn install_abi_ramfs_for_test() {
         Arc::new(ramfs::RamFs::new()),
         MountFlags::default(),
     );
+    let _ = abi.mount(
+        fhs::mount::SHM,
+        Arc::new(ramfs::RamFs::shared_memory()),
+        MountFlags::default(),
+    );
     *ABI_FS.lock() = Some(Arc::new(abi));
 }
 
@@ -40,6 +45,11 @@ pub fn install_abi_data_for_test(volume: Arc<dyn Filesystem>) -> Option<Arc<Vfs>
     let _ = abi.mount(
         fhs::mount::TMP,
         Arc::new(ramfs::RamFs::new()),
+        MountFlags::default(),
+    );
+    let _ = abi.mount(
+        fhs::mount::SHM,
+        Arc::new(ramfs::RamFs::shared_memory()),
         MountFlags::default(),
     );
     let _ = abi.mount(mounts::DATA_MOUNT, volume, MountFlags::default());

@@ -246,6 +246,12 @@ pub fn scratch_max() -> u64 {
     get(Id::ScratchMax)
 }
 
+/// File bytes the shared memory filesystem (`/dev/shm`) may hold: a quarter of
+/// [`scratch_max`], on top of it.
+pub fn shared_memory_max() -> u64 {
+    scratch_max() / 4
+}
+
 /// Items one wait set may hold (issue #1047). A watcher entry is allocated
 /// when an item is added, never on the wake path, so this bounds what one
 /// set costs the kernel.

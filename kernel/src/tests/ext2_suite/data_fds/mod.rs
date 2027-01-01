@@ -3,11 +3,9 @@
 //! `ftruncate`, `truncate`, `fsync`, `sync`, `statfs` behave as Linux does.
 //!
 //! Every test mounts a fresh ext2 disk as `/data` in the Linux ABI table
-//! ([`Data`]) and drives it only through [`dispatch_for_test`] syscalls, so
+//! ([`Data`]) and drives it only through the syscall dispatcher, so
 //! descriptors, open files and the filesystem are exercised together.
 //! [`Data::remount`] stands in for a reboot.
-//!
-//! [`dispatch_for_test`]: crate::process::linux::dispatch_for_test
 
 use super::fixtures::{check_volume, pattern_bytes, raw_state};
 use super::*;
@@ -27,6 +25,7 @@ mod names;
 mod nodes;
 mod reserved;
 mod rmdir_parked;
+pub(in crate::tests) mod shm;
 mod sizing;
 mod soak;
 mod statx;

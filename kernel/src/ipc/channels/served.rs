@@ -21,9 +21,9 @@ use super::*;
 /// in the calling task, with no lock held, and may park.
 pub type Serve = fn(&ParcelView<'_>) -> Vec<u8>;
 
-/// The largest reply a kernel service gives: a path of `PATH_MAX` bytes and
-/// what goes around it.
-const REPLY_ROOM: u64 = 8 * 1024;
+/// The largest reply a kernel service gives: 16 KiB of payload,
+/// which every client library has the buffer for, and what goes around it.
+const REPLY_ROOM: u64 = 20 * 1024;
 
 /// The side of a served channel its clients hold; the kernel has the other.
 const CLIENT_SIDE: usize = 0;

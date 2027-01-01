@@ -29,13 +29,17 @@ fn read_text(path: &str) -> Result<String, String> {
 }
 
 fn mounts_text(data_access: &str) -> String {
-    format!("ramfs / ramfs rw 0 0\nramfs /tmp ramfs rw 0 0\next2 /data ext2 {data_access} 0 0\n")
+    format!(
+        "ramfs / ramfs rw 0 0\nramfs /tmp ramfs rw 0 0\n\
+         ramfs /dev/shm ramfs rw 0 0\next2 /data ext2 {data_access} 0 0\n"
+    )
 }
 
 fn mountinfo_text(data_access: &str) -> String {
     format!(
         "1 1 0:1 / / rw - ramfs ramfs rw\n2 1 0:2 / /tmp rw - ramfs ramfs rw\n\
-         3 1 0:3 / /data {data_access} - ext2 ext2 {data_access}\n"
+         3 1 0:3 / /dev/shm rw - ramfs ramfs rw\n\
+         4 1 0:4 / /data {data_access} - ext2 ext2 {data_access}\n"
     )
 }
 

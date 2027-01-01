@@ -259,6 +259,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "See which user it runs as, and give up rights it has",
     ),
     (
+        "os.lazy.shm.v1",
+        LOW,
+        "Use named shared memory, only where it may already use files",
+    ),
+    (
         "os.lazy.vfs.v1",
         LOW,
         "Look up and make shortcuts between files, only where it may already use files",

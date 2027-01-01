@@ -220,6 +220,17 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
             }
             files("/proc/", &mut names);
         }
+        "/dev" => {
+            let nodes = super::path::DEVICES.iter().chain(super::path::TERMINALS);
+            names.extend(
+                nodes.filter_map(|node| Some((String::from(node.strip_prefix("/dev/")?), false))),
+            );
+            names.extend(["pts", "shm"].map(|name| (String::from(name), true)));
+        }
+        "/dev/pts" => {
+            let open = crate::tty::pty::Pty::slaves();
+            names.extend(open.into_iter().map(|index| (format!("{index}"), false)));
+        }
         _ if super::procpid::as_self(dir) == "/proc/self" => {
             names.extend(super::procpid::children(dir)?);
             files("/proc/self/", &mut names);

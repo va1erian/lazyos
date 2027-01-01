@@ -42,6 +42,7 @@ os.lazy.process.v1
 os.lazy.shell.tray.events.v1
 os.lazy.shell.tray.v1
 os.lazy.shell.v1
+os.lazy.shm.v1
 os.lazy.sysmond.v1
 os.lazy.timed.v1
 os.lazy.usb.audio.v1

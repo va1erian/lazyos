@@ -56,7 +56,7 @@ impl Vfs {
             let mode = mode & !self.umask() & 0o7777;
             Ok(self.pin_in(&path, layout, true)?.map(|pin| (pin, mode)))
         })?;
-        let (meta, node) = self.call(&pin.fs, |fs| {
+        let (meta, node) = self.call_naming(&pin, |fs| {
             let meta = fs.create(&pin.rel, mode, id)?;
             let node = identify.then(|| fs.open_node(&pin.rel).ok().flatten());
             Ok::<_, FsError>((meta, node.flatten()))

@@ -76,6 +76,7 @@ mod procfs;
 mod procinfo;
 mod procpid;
 mod resources;
+pub mod robust;
 mod schedattr;
 mod select;
 pub(crate) mod shebang;
@@ -95,8 +96,8 @@ pub fn render_group_for_test(source: &str, groups: &str) -> alloc::string::Strin
 
 /// The robust-list walk a thread's exit runs (the compat suite).
 #[cfg(lazyos_tests)]
-pub fn robust_exit_for_test(tid: usize) {
-    procattr::exit_robust_list(tid);
+pub fn robust_exit_for_test() {
+    robust::release_own();
 }
 
 /// Advisory locks still held (the compat suite's leak check).

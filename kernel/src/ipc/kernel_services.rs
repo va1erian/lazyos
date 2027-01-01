@@ -9,6 +9,7 @@
 //!
 //! * [`identity`]: `os.lazy.identity.v1`, the caller's own ids.
 //! * [`process`]: `os.lazy.process.v1`, the processes of the system.
+//! * [`shm`]: `os.lazy.shm.v1`, POSIX shared memory objects by name.
 //! * [`vfs`]: `os.lazy.vfs.v1`, files by path.
 
 use alloc::vec::Vec;
@@ -23,12 +24,14 @@ use crate::task;
 
 pub mod identity;
 pub mod process;
+pub mod shm;
 pub mod vfs;
 
 /// Every kernel service: its name, its interface and what answers it.
 const SERVICES: &[(&str, u64, Serve)] = &[
     (identity::NAME, identity::INTERFACE, identity::serve),
     (process::NAME, process::INTERFACE, process::serve),
+    (shm::NAME, shm::INTERFACE, shm::serve),
     (vfs::NAME, vfs::INTERFACE, vfs::serve),
 ];
 

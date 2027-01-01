@@ -52,6 +52,14 @@ pub(crate) type Client = wire::Client<Direct>;
 pub(crate) fn with_services(
     body: impl FnOnce(&Client) -> Result<(), String>,
 ) -> Result<(), String> {
+    published(|| match Client::try_connect(Direct) {
+        Ok(client) => body(&client),
+        Err(error) => Err(format!("connect: {}", error.message())),
+    })
+}
+
+/// [`with_services`] for a case that connects by itself.
+pub(crate) fn published(body: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let clear = || {
         handles::reset_for_task(task::KERNEL_TASK);
         channels::reset();
@@ -59,10 +67,7 @@ pub(crate) fn with_services(
     };
     clear();
     kernel_services::publish()?;
-    let result = match Client::try_connect(Direct) {
-        Ok(client) => body(&client),
-        Err(error) => Err(format!("connect: {}", error.message())),
-    };
+    let result = body();
     clear();
     result
 }

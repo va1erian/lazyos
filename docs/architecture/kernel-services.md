@@ -3,8 +3,10 @@
 **What it is.** A few Messenger interfaces answered by the kernel, inside the
 caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path:
 symbolic links and what goes with them, and [FIFOs](fifos.md)),
-`os.lazy.identity.v1` (the caller's own ids, [identity.md](identity.md)) and
-`os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)).
+`os.lazy.identity.v1` (the caller's own ids, [identity.md](identity.md)),
+`os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)) and
+`os.lazy.shm.v1` (shared memory objects by name,
+[shared-memory.md](shared-memory.md)).
 
 **Key files**
 
@@ -16,6 +18,7 @@ symbolic links and what goes with them, and [FIFOs](fifos.md)),
 | `kernel/src/ipc/kernel_services/vfs/fifo.rs` | The FIFO methods: descriptors in the caller's own table, and no method waits |
 | `kernel/src/ipc/kernel_services/identity.rs` | The methods: one `credentials::change_ids` call each |
 | `kernel/src/ipc/kernel_services/process.rs` | The methods, and what a caller may be told |
+| `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | The same for the files of `/dev/shm` |
 | `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
 | `kernel/src/tests/ipc_channel_suite/served.rs` | The channel's tests and soak |
 | `kernel/src/tests/ext2_suite/data_fds/{symlinks,fifos}/service.rs` | The interface's tests |
@@ -42,7 +45,9 @@ it does for the Linux call beside it, and both go through the same functions.
    asked), like the Linux call.
 3. The reply is left in the caller's transaction, already ended. `await_reply`,
    the completion queue, the cap on uncollected replies and their quota charge
-   are those of every call. `CallBegin` therefore returns after the work is
+   are those of every call. The caller must have room for 20 KiB before the
+   service runs, and no reply is longer: it is what every client library
+   receives. `CallBegin` therefore returns after the work is
    done: the call is not asynchronous, and a deadline does not cut it short.
 
 A one-way message and a message with objects are refused. A refusal by the

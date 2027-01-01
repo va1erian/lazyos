@@ -28,7 +28,7 @@
 > * **futex**: `REQUEUE`, `CMP_REQUEUE`, `WAKE_OP` and the bitset ops are real;
 >   wait timeouts are honoured (relative for `WAIT`, absolute on
 >   `CLOCK_MONOTONIC`/`CLOCK_REALTIME` for `WAIT_BITSET`); waiters are keyed by
->   address space and address; the PI family and `FUTEX_FD` answer `ENOSYS`
+>   address space and address (a word of shared memory by its file and offset, or its frame); the PI family and `FUTEX_FD` answer `ENOSYS`
 >   instead of a silent 0 (`process/linux/futex.rs`, `futex_queue.rs`).
 > * **processes**: `wait4` honours its pid argument (one child, any, own group,
 >   `-pgid`) and reports `WIFSIGNALED`/`WCOREDUMP`; `waitid`; `vfork` (as a
@@ -169,6 +169,11 @@
 > locks, and unlinking one of several names parks nothing. `linkat` takes
 > `AT_SYMLINK_FOLLOW` and answers `AT_EMPTY_PATH` `ENOENT`. The bench row is `hardlink`; the design is in
 > [`architecture/filesystem.md`](architecture/filesystem.md) ("Hard links").
+
+> **POSIX shared memory.** `/dev/shm` is a ramfs of its own, so `shm_open` and
+> `shm_unlink` of a C library work, and `os.lazy.shm.v1` reaches the same
+> objects through Messenger:
+> [`architecture/shared-memory.md`](architecture/shared-memory.md).
 
 > **`sched_setattr`/`sched_getattr` (314, 315): supported (W2).** The plain
 > policies (`SCHED_OTHER`, `SCHED_BATCH`, `SCHED_IDLE`) with a nice value are

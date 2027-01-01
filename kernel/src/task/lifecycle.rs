@@ -1,5 +1,6 @@
 //! Task exit, reaping and address-space reclamation.
 
+use super::robust::{release_held, release_robust, take_robust};
 use super::*;
 use crate::mem::AddressSpace;
 
@@ -189,9 +190,10 @@ pub fn reclaim_pending() {
     }
     let mut removed_any = false;
     for slot in pending.iter().filter(|slot| *slot != 0) {
-        let Some((dead, shared)) = take_finished(&mut TASKS.lock(), slot) else {
+        let Some((mut dead, shared)) = take_finished(&mut TASKS.lock(), slot) else {
             continue;
         };
+        release_held(slot, take_robust(&mut dead));
         let aspace = dead.aspace;
         // The table lock is released (the guard was a temporary): closing
         // the dead task's descriptors may now wake a peer safely.
@@ -237,6 +239,7 @@ pub fn reclaim_pending() {
 /// pipe write end open and its reader would never see end-of-file.
 pub fn close_exited_fds() {
     for slot in PENDING_CLOSE.take().iter() {
+        release_robust(slot);
         let (fds, orphaned) = {
             let mut tasks = TASKS.lock();
             let fds = match tasks[slot].as_mut() {
@@ -405,7 +408,7 @@ pub fn is_child(slot: usize) -> bool {
 /// The reaping body: take the first finished child whose slot `wanted` accepts.
 fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u8)> {
     let me = current();
-    let (index, status, aspace, shared, dead) = {
+    let (index, status, aspace, shared, mut dead) = {
         let mut tasks = TASKS.lock();
         let mut found = None;
         // Only finished tasks can be reaped: the run queues index them, in
@@ -449,6 +452,8 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
         found?
     };
     let signal = dead.as_ref().map_or(0, |task| task.linux.term_signal);
+    // A child the timer's sweep ended may come here first.
+    release_held(index, dead.as_mut().and_then(take_robust));
     // Dropping the dead task closes its descriptors, which may wake a peer
     // blocked on a pipe it held. Must happen with `TASKS` unlocked: pipe
     // release takes the wait-queue lock and then the task table.

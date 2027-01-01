@@ -104,7 +104,7 @@ pub fn user_pointer_field_offsets_do_not_overflow() -> Result<(), String> {
     // quietly.
     let code = process::linux::dispatch_for_test(273, u64::MAX, 24, 0);
     check!(code == 0, "set_robust_list -> {code:#x}");
-    process::linux::robust_exit_for_test(task::current());
+    process::linux::robust_exit_for_test();
 
     // futex: a timeout pointer at the edge, a valid futex word.
     in_space(|| -> Result<(), String> {

@@ -17,6 +17,10 @@ use alloc::string::String;
 use crate::fs::vfs::{FileKind, FsError, Id, Last};
 use crate::process::image::VfsFile;
 
+use super::abi::O_NOFOLLOW;
+use super::cwd::user_path;
+use super::path::{O_CREAT, O_EXCL};
+
 /// The `/system/lib` path a name in a conventional library directory stands
 /// for: one path component, so `/lib/../etc/passwd` is nothing.
 pub(super) fn system_lib_path(path: &str) -> Option<String> {
@@ -72,4 +76,19 @@ pub(super) fn open_path(path: &str, flags: u64, mode: u64) -> u64 {
     };
     let path = aliased.as_deref().unwrap_or(path);
     super::path::open_named(path, flags, mode, super::fifos::open)
+}
+
+/// `openat(dirfd, path, flags, mode)`.
+pub(super) fn sys_openat(dirfd: u64, path: u64, flags: u64, mode: u64) -> u64 {
+    let last = if flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL {
+        Last::New // a link that is there is `EEXIST`, wherever it leads
+    } else if flags & O_NOFOLLOW != 0 {
+        Last::Keep
+    } else {
+        Last::Follow
+    };
+    match user_path(dirfd, path, last) {
+        Ok(path) => open_path(&path, flags, mode),
+        Err(code) => code,
+    }
 }

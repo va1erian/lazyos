@@ -331,7 +331,10 @@ impl Vfs {
                 return Some(FileKind::Dir);
             }
         }
-        self.stat_path(path).ok().map(|meta| meta.kind)
+        match self.ancestor(path) {
+            Ok(meta) => Some(meta.map_or(FileKind::Dir, |meta| meta.kind)),
+            Err(_) => None,
+        }
     }
 
     /// The target of the link at `path`, if `id` may go through it; `None`
@@ -424,7 +427,7 @@ impl Vfs {
             }
             self.pin_in(&path, layout, true)
         })?;
-        let meta = self.call(&pin.fs, |fs| fs.symlink(&pin.rel, target, id))?;
+        let meta = self.call_naming(&pin, |fs| fs.symlink(&pin.rel, target, id))?;
         self.lock().settle_insert(&path, &pin, Some(meta), true);
         Ok(meta)
     }

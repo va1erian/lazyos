@@ -1,6 +1,9 @@
 //! Test-harness hooks (issue #62), compiled only with `LAZYOS_TESTS=1`. They let
 //! the in-kernel suite drive task bookkeeping without a running scheduler.
 
+mod fds;
+pub use fds::*;
+
 use super::{select_next, PriorityClass, TaskState, WakeReason, KERNEL_TASK, TASKS};
 use crate::mem::AddressSpace;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -93,8 +96,7 @@ pub fn take_entry_flag_stats() -> (u64, u64) {
 }
 
 /// Free every slot except the kernel task's and zero its scheduler
-/// accounting, so tests do not inherit virtual-time or CPU ticks from an
-/// earlier test.
+/// accounting, so tests inherit no time from an earlier one.
 pub fn reset() {
     let removed: alloc::vec::Vec<super::Task> = {
         let mut tasks = TASKS.lock();
@@ -126,14 +128,12 @@ pub fn reset() {
     super::preempt::clear();
 }
 
-/// Mark `index` finished, as if it had called `exit` (re-parenting its
-/// children, like the real path).
+/// Mark `index` finished, as if it had called `exit`.
 pub fn finish(index: usize, code: u64) {
     super::process::finish(index, code);
 }
 
-/// Make `parent` the parent of `slot` (the child-exit doorbell tests give a
-/// kernel thread children without a fork).
+/// Make `parent` the parent of `slot`, without a fork.
 pub fn set_parent(slot: usize, parent: usize) {
     if let Some(task) = TASKS.lock()[slot].as_mut() {
         task.parent = parent;
@@ -182,55 +182,6 @@ pub fn set_state(index: usize, state: TaskState) {
         }
     }
     super::runq::sync(&tasks, index);
-}
-
-/// Classify `fd` in another task's descriptor table, so a test can verify
-/// `fork` inheritance without switching `current()`.
-pub fn fd_kind_at(slot: usize, fd: usize) -> super::FdKind {
-    let tasks = TASKS.lock();
-    match tasks[slot].as_ref().and_then(|task| task.fds.get(fd)) {
-        Some(entry) => match entry {
-            super::Fd::Pty { .. } => super::FdKind::Pty,
-            super::Fd::Closed => super::FdKind::Closed,
-            super::Fd::Terminal => super::FdKind::Terminal,
-            super::Fd::File { .. } => super::FdKind::File,
-            super::Fd::Vfs { .. } => super::FdKind::Vfs,
-            super::Fd::Pipe { .. } | super::Fd::Fifo { .. } => super::FdKind::Pipe,
-            super::Fd::Socket { .. } => super::FdKind::Socket,
-            super::Fd::Event { .. } => super::FdKind::EventFd,
-            super::Fd::Epoll { .. } => super::FdKind::Epoll,
-            super::Fd::UnixListener { .. } => super::FdKind::Listener,
-            super::Fd::Unbound { .. } => super::FdKind::Unbound,
-            super::Fd::Inet { .. } => super::FdKind::Inet,
-            super::Fd::Endpoint { .. } => super::FdKind::Endpoint,
-            super::Fd::Memfd { .. } => super::FdKind::Memfd,
-        },
-        _ => super::FdKind::Closed,
-    }
-}
-
-/// Slots in the current task's descriptor table (open or not): the bound a
-/// test iterates to when it checks that every descriptor is closed.
-pub fn fd_table_len() -> usize {
-    TASKS.lock()[super::current()]
-        .as_ref()
-        .map_or(0, |task| task.fds.len())
-}
-
-/// Open descriptors in `slot`'s table.
-pub fn fd_open_count(slot: usize) -> usize {
-    TASKS.lock()[slot]
-        .as_ref()
-        .map_or(0, |task| task.fds.iter().count())
-}
-
-/// Whether `fd` in another task's table has `FD_CLOEXEC`.
-pub fn fd_cloexec_at(slot: usize, fd: usize) -> bool {
-    let tasks = TASKS.lock();
-    tasks[slot]
-        .as_ref()
-        .and_then(|task| task.fds.flags(fd))
-        .is_some_and(|flags| flags & super::FD_CLOEXEC != 0)
 }
 
 /// The slot the scheduler would pick next, without switching to it or
@@ -342,6 +293,18 @@ pub fn simulate_tick() -> usize {
 pub fn on_entry(tick: bool) {
     let mut tasks = TASKS.lock();
     super::schedule::on_entry(&mut tasks, super::current(), tick);
+}
+
+/// Finish `slot` as the timer's sweep does, with the rest still to do.
+pub fn finish_in_sweep(slot: usize, code: u64) {
+    let _ = super::process::finish_locked(&mut TASKS.lock(), slot, code);
+}
+
+/// Say that `slot` runs in `space`, letting go of no address space.
+pub fn lend_aspace(slot: usize, space: AddressSpace) {
+    if let Some(task) = TASKS.lock()[slot].as_mut() {
+        task.aspace = space;
+    }
 }
 
 /// The PML4 physical address of task `index`.

@@ -1,5 +1,4 @@
-//! Per-process attributes and hints: `prctl`, `set_robust_list`/
-//! `get_robust_list` (and the robust-futex walk at thread exit), the
+//! Per-process attributes and hints: `prctl`, the
 //! supplementary group list (`getgroups`/`setgroups`), `sched_yield`, the
 //! scheduler queries, and `madvise`.
 //!
@@ -11,7 +10,6 @@ use crate::task;
 use crate::user_ptr;
 
 use super::errno::{err, EFAULT, EINVAL, EPERM, ESRCH};
-use super::futex::futex_wake;
 
 const PR_SET_PDEATHSIG: u64 = 1;
 const PR_GET_PDEATHSIG: u64 = 2;
@@ -82,98 +80,6 @@ pub(super) fn sys_prctl(option: u64, arg2: u64, arg3: u64) -> u64 {
         PR_SET_TIMERSLACK => 0,
         PR_GET_TIMERSLACK => 10_000_000,
         _ => err(EINVAL),
-    }
-}
-
-/// `struct robust_list_head` is three words.
-const ROBUST_HEAD_LEN: u64 = 24;
-/// Robust futex word bits.
-const FUTEX_WAITERS: u32 = 0x8000_0000;
-const FUTEX_OWNER_DIED: u32 = 0x4000_0000;
-const FUTEX_TID_MASK: u32 = 0x3fff_ffff;
-/// Most list entries one exit walks (the kernel's `ROBUST_LIST_LIMIT`), so a
-/// corrupt or cyclic list cannot hold the exit up.
-const ROBUST_LIST_LIMIT: usize = 2048;
-
-/// `set_robust_list(head, len)`.
-pub(super) fn sys_set_robust_list(head: u64, len: u64) -> u64 {
-    if len != ROBUST_HEAD_LEN {
-        return err(EINVAL);
-    }
-    task::linuxstate::with_extras(|extras| extras.robust_head = head);
-    0
-}
-
-/// `get_robust_list(pid, head_ptr, len_ptr)`: the caller's own (pid 0 or its
-/// tid); another task's list is not ours to read (`EPERM`).
-pub(super) fn sys_get_robust_list(pid: u64, head_ptr: u64, len_ptr: u64) -> u64 {
-    if pid != 0 && pid as usize != task::current() {
-        return err(EPERM);
-    }
-    let head = task::linuxstate::with_extras(|extras| extras.robust_head).unwrap_or(0);
-    if user_ptr::try_write::<u64>(head_ptr, head).is_err()
-        || user_ptr::try_write::<u64>(len_ptr, ROBUST_HEAD_LEN).is_err()
-    {
-        return err(EFAULT);
-    }
-    0
-}
-
-/// Release the robust futexes the exiting thread `tid` still holds: each gets
-/// `FUTEX_OWNER_DIED` and one waiter is woken, so a robust mutex's next locker
-/// sees `EOWNERDEAD` instead of hanging. Runs in the exiting thread's address
-/// space, before its slot is finished. Bad pointers end the walk quietly, as
-/// on Linux (the thread is going away; there is nobody to report to).
-pub(super) fn exit_robust_list(tid: usize) {
-    let head = task::linuxstate::with_extras(|extras| core::mem::take(&mut extras.robust_head))
-        .unwrap_or(0);
-    if head == 0 {
-        return;
-    }
-    let read = |addr: u64| user_ptr::try_read::<u64>(addr).ok();
-    let (Some(first), Some(offset), Some(pending)) = (
-        read(head),
-        read(user_ptr::at(head, 8)),
-        read(user_ptr::at(head, 16)),
-    ) else {
-        return;
-    };
-    let offset = offset as i64;
-    let mut entry = first;
-    for _ in 0..ROBUST_LIST_LIMIT {
-        if entry == head || entry == 0 {
-            break;
-        }
-        let next = read(entry);
-        // The entry being locked or unlocked right now is handled below.
-        if entry != pending {
-            release_robust(entry, offset, tid);
-        }
-        match next {
-            Some(next) => entry = next,
-            None => break,
-        }
-    }
-    if pending != 0 {
-        release_robust(pending, offset, tid);
-    }
-}
-
-/// Mark one robust futex (at `entry + offset`) owner-dead if `tid` owns it.
-fn release_robust(entry: u64, offset: i64, tid: usize) {
-    let word = entry.wrapping_add(offset as u64);
-    if !word.is_multiple_of(4) {
-        return;
-    }
-    let Ok(value) = user_ptr::try_read::<u32>(word) else {
-        return;
-    };
-    if value & FUTEX_TID_MASK != tid as u32 {
-        return;
-    }
-    let released = (value & FUTEX_WAITERS) | FUTEX_OWNER_DIED;
-    if user_ptr::try_write::<u32>(word, released).is_ok() && value & FUTEX_WAITERS != 0 {
-        futex_wake(word, 1);
     }
 }
 

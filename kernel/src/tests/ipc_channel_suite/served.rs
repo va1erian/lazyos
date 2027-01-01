@@ -132,6 +132,32 @@ pub fn served_quota_comes_first() -> Result<(), String> {
     })
 }
 
+/// 16 KiB of payload come back, charged in full until collected; a longer
+/// reply is no reply, and its caller owes nothing.
+pub fn served_large_reply() -> Result<(), String> {
+    with_served(|handle| {
+        as_user();
+        let text = "x".repeat(16 * 1024);
+        let request = parcel(1, 0, &text)?;
+        let too_long = parcel(1, 0, &"x".repeat(20 * 1024))?;
+        for _ in 0..200 {
+            let txn = channels::begin_call(handle, 1, &request, None).map_err(reason)?;
+            let held = quota::usage(USER, Resource::QueueBytes);
+            let reply = channels::await_reply(txn).map_err(reason)?;
+            check!(held == reply.len() as u64, "{held} charged");
+            check!(payload(&reply)? == text, "another reply");
+            let refused = channels::begin_call(handle, 1, &too_long, None);
+            check!(
+                refused == Err(ChannelError::QuotaExceeded),
+                "too long: {refused:?}"
+            );
+            check!(quota::usage(USER, Resource::QueueBytes) == 0, "a charge");
+        }
+        check!(live_transactions() == 0, "a transaction was left");
+        Ok(())
+    })
+}
+
 /// Nothing can be queued into the kernel's side, a caller that never collects
 /// meets the same cap as anywhere, and a client cannot end the service.
 pub fn served_refusals() -> Result<(), String> {

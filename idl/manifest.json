@@ -2510,6 +2510,67 @@
     ]
   },
   {
+    "interface": "os.lazy.shm.v1",
+    "interface_id": "0xc8c511146324bc20",
+    "methods": [
+      {
+        "name": "Create",
+        "id": 420340861,
+        "oneway": false,
+        "deadline_ms": 10000
+      },
+      {
+        "name": "List",
+        "id": 220805025,
+        "oneway": false,
+        "deadline_ms": 10000,
+        "retry": "safe"
+      },
+      {
+        "name": "Stat",
+        "id": 1399291575,
+        "oneway": false,
+        "deadline_ms": 10000,
+        "retry": "safe"
+      },
+      {
+        "name": "Resize",
+        "id": 395326401,
+        "oneway": false,
+        "deadline_ms": 10000
+      },
+      {
+        "name": "Read",
+        "id": 1326182373,
+        "oneway": false,
+        "deadline_ms": 10000,
+        "retry": "safe"
+      },
+      {
+        "name": "Write",
+        "id": 1717336572,
+        "oneway": false,
+        "deadline_ms": 10000
+      },
+      {
+        "name": "SetMode",
+        "id": 151600524,
+        "oneway": false,
+        "deadline_ms": 10000
+      },
+      {
+        "name": "Remove",
+        "id": 564498461,
+        "oneway": false,
+        "deadline_ms": 10000
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.shm"
+    ]
+  },
+  {
     "interface": "os.lazy.sysmond.v1",
     "interface_id": "0x5cd4605eb47c3d8f",
     "methods": [

@@ -83,7 +83,7 @@
  "kernel/src/task/harness/naphook.rs": 2,
  "kernel/src/task/itimer.rs": 2,
  "kernel/src/task/lockwait.rs": 2,
- "kernel/src/task/mod.rs": 3,
+ "kernel/src/task/mod.rs": 2,
  "kernel/src/task/pollwait.rs": 2,
  "kernel/src/task/procexit.rs": 2,
  "kernel/src/task/signal.rs": 1,

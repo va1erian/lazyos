@@ -183,15 +183,15 @@ linux_mmap_reservation_follows_mremap linux-abi the Linux personality has no Web
 linux_mmap_reservation_beside_counted_memory linux-abi the Linux personality has no WebAssembly ABI backend
 linux_mmap_reservation_is_charged_by_syscall_writes linux-abi the Linux personality has no WebAssembly ABI backend
 linux_mmap_reservation_soak linux-abi the Linux personality has no WebAssembly ABI backend
-compat_futex_wake_counts_and_bitsets linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_wake_counts_and_bitsets trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_futex_requeue_and_cmp_requeue trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_futex_wake_op trusted hands the syscall surface kernel buffers, and needs linux-abi too
-compat_futex_keys_per_address_space linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_keys_per_address_space trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_futex_timeouts_and_errors trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_futex_unknown_ops_enosys linux-abi the Linux personality has no WebAssembly ABI backend
-compat_futex_soak linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_futex_wait_of_a_killed_task trusted hands the syscall surface kernel buffers, and needs fork too
-compat_futex_hashed_buckets linux-abi the Linux personality has no WebAssembly ABI backend
+compat_futex_hashed_buckets trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_wait4_pid_selection trusted hands the syscall surface kernel buffers, and needs fork too
 compat_wait4_signal_status trusted hands the syscall surface kernel buffers, and needs fork too
 compat_waitid_reports_exit trusted hands the syscall surface kernel buffers, and needs fork too
@@ -835,6 +835,33 @@ fs_ramfs_dir_link_counts trusted hands the syscall surface kernel buffers, and n
 linux_filemap_cache_body_blob_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_link_soak_cycles trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_link_soak_mapping trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_two_processes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_survives_unlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_listing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_owners trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_apart_from_tmp trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_mapped trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_acts_as_its_caller trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_lists_in_pages linux-abi the Linux personality has no WebAssembly ABI backend
+linux_shm_futex_wakes_across trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_requeue trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_bad_address linux-abi the Linux personality has no WebAssembly ABI backend
+linux_shm_futex_really_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_wake_op trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_replaced_page trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_stale_waiter trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_robust_death trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_robust_many_lists trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_robust_native_exec trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_robust_swept trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_robust_pending trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_robust_bad_lists trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_soak linux-abi the Linux personality has no WebAssembly ABI backend
 linux_symlink_is_a_node trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_names_not_targets trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -1004,6 +1031,7 @@ confine_fabricated_entries trusted hands the syscall surface kernel buffers, and
 confine_proc_shows_itself trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_symlinks trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_vfs_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_shared_memory trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_native_filesystem_calls trusted hands the syscall surface kernel buffers
 confine_unconfined_are_untouched trusted hands the syscall surface kernel buffers, and needs linux-abi too

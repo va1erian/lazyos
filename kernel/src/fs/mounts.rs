@@ -4,9 +4,9 @@
 //!
 //! * **Configured**: the FAT boot volume carries `lazyos.cfg` naming an ext2
 //!   root by UUID. `/` is that volume, FAT moves to `/boot` (read-only), one
-//!   ramfs serves `/transient` and `/tmp`, and an optional home volume mounts
-//!   at `/home`.
-//! * **Legacy**: FAT at `/`, ramfs at `/tmp`, ext2 data disk at `/data`. This
+//!   ramfs serves `/transient` and `/tmp`, another `/dev/shm`, and an optional
+//!   home volume mounts at `/home`.
+//! * **Legacy**: FAT at `/`, ramfs at `/tmp` and `/dev/shm`, ext2 data disk at `/data`. This
 //!   is also the recovery boot: no config, or a root that is not found, lands
 //!   here exactly as before.
 //!
@@ -35,6 +35,14 @@ type Devices<'a> = &'a [&'static dyn BlockDevice];
 
 /// Where the durable ext2 data volume lives in the legacy layout.
 pub(super) const DATA_MOUNT: &str = fhs::mount::DATA;
+
+/// How `/dev/shm` is mounted, as on Linux: a set-id bit there means nothing,
+/// and programs may be run and mapped from it.
+const SHM_FLAGS: MountFlags = MountFlags {
+    ro: false,
+    noexec: false,
+    nosuid: true,
+};
 
 /// The first FAT12/16 volume on any whole disk.
 fn find_fat(devices: Devices) -> Option<(Arc<dyn Filesystem>, &'static str)> {
@@ -251,6 +259,11 @@ fn configured(
             MountFlags::default()
         ),
         (fhs::mount::TMP, scratch, MountFlags::default()),
+        (
+            fhs::mount::SHM,
+            Arc::new(ramfs::RamFs::shared_memory()),
+            SHM_FLAGS
+        ),
     ];
     if let Some(home) = cfg.home {
         match find_home(&home, root_device.name(), devices) {
@@ -318,6 +331,8 @@ fn legacy(devices: Devices) -> Tables {
     // ABI table below mounts the same instance so both views agree.
     let tmp: Arc<dyn Filesystem> = Arc::new(ramfs::RamFs::new());
     let _ = native.mount(fhs::mount::TMP, Arc::clone(&tmp), plain);
+    let shm: Arc<dyn Filesystem> = Arc::new(ramfs::RamFs::shared_memory());
+    let _ = native.mount(fhs::mount::SHM, Arc::clone(&shm), SHM_FLAGS);
     for (point, name) in native.mounts() {
         serial_println!("fs: mounted {name} at {point}");
     }
@@ -334,6 +349,7 @@ fn legacy(devices: Devices) -> Tables {
     let abi = Vfs::new_abi();
     let _ = abi.mount(fhs::mount::ROOT, abi_root, plain);
     let _ = abi.mount(fhs::mount::TMP, tmp, plain);
+    let _ = abi.mount(fhs::mount::SHM, shm, SHM_FLAGS);
     if let Some(volume) = data {
         let _ = abi.mount(DATA_MOUNT, volume, plain);
     }

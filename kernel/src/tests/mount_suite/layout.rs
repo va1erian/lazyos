@@ -29,7 +29,7 @@ fn config(extra: &str) -> String {
     format!("root=UUID={}\n{extra}", uuid(0xA1).1)
 }
 
-const LEGACY: [&str; 3] = ["/", "/tmp", "/data"];
+const LEGACY: [&str; 4] = ["/", "/tmp", "/dev/shm", "/data"];
 
 /// No `lazyos.cfg`: FAT at `/`, ramfs at `/tmp`, ext2 at `/data`, with the ABI
 /// root an overlay, exactly as before F1.
@@ -87,7 +87,7 @@ pub fn legacy_with_unknown_root() -> Result<(), String> {
 pub fn configured_layout() -> Result<(), String> {
     let rig = rig(Some(&config("home=LABEL=home\nroot_flags=noexec\n")));
     let mut tables = build(&devices(rig));
-    let want = ["/", "/boot", "/transient", "/tmp", "/home"];
+    let want = ["/", "/boot", "/transient", "/tmp", "/dev/shm", "/home"];
     check!(tables.mounted, "no root mounted");
     check!(
         points(&tables.native) == want,
@@ -142,6 +142,22 @@ pub fn configured_layout() -> Result<(), String> {
         native.stat(id, "/transient/shared").is_ok(),
         "/tmp and /transient differ"
     );
+    // One `/dev/shm` in both tables, apart from `/tmp`, without a `/dev` on
+    // the root volume.
+    check!(native.stat(id, "/dev") == Err(FsError::NotFound), "a /dev");
+    native.create(id, "/dev/shm/o", 0o644).map_err(fs_error)?;
+    check!(
+        native.stat(id, "/dev/other/o") == Err(FsError::NotFound),
+        "below /dev"
+    );
+    check!(tables.abi.stat(id, "/dev/shm/o").is_ok(), "two /dev/shm");
+    check!(native.stat(id, "/tmp/o").is_err(), "/dev/shm is /tmp");
+    for table in [&*native, &tables.abi] {
+        let flags = table.mount_flags("/dev/shm/o");
+        check!(flags.nosuid && !flags.ro, "/dev/shm flags {flags:?}");
+        let mode = table.stat(id, "/dev/shm").map_err(fs_error)?.mode & 0o7777;
+        check!(mode == 0o1777, "/dev/shm mode {mode:o}");
+    }
     let mode = native.stat(id, "/tmp").map_err(fs_error)?.mode & 0o7777;
     check!(mode == 0o1777, "scratch root mode {mode:o}");
     let listing: Vec<String> = native
@@ -181,7 +197,7 @@ pub fn configured_layout() -> Result<(), String> {
 /// A missing home volume is only a log line: `/home` stays a plain directory,
 /// and the root volume is never taken for it.
 pub fn missing_home() -> Result<(), String> {
-    let want = ["/", "/boot", "/transient", "/tmp"];
+    let want = ["/", "/boot", "/transient", "/tmp", "/dev/shm"];
     for home in ["LABEL=nothere", "LABEL=rootfs"] {
         let rig = rig(Some(&config(&format!("home={home}\n"))));
         let tables = build(&devices(rig));

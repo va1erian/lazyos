@@ -2,9 +2,17 @@
 //!
 //! A waiter is keyed by its address space (the PML4 of the waiting task) and
 //! the word's user address, so two processes that happen to use the same
-//! virtual address never wake each other. LazyOS has no memory shared between
-//! processes, so a "shared" futex (one without `FUTEX_PRIVATE_FLAG`) has the
-//! same key as a private one: only the caller's own address space can see it.
+//! virtual address never wake each other. A word in memory that is mapped
+//! shared is keyed by that memory instead, unless the caller says
+//! `FUTEX_PRIVATE_FLAG`: whoever maps it, at whatever address, means the same
+//! word (`sem_open`, a process-shared mutex).
+//!
+//! An entry can outlive the mapping it was made through (another thread unmaps
+//! it, any process cuts the file short), so a key never names memory that could
+//! become something else's. A file's word is its number, which no other file
+//! gets, and its offset, which stays the same when the page behind it is
+//! replaced. Anonymous shared memory and a memfd have only their frames, and
+//! the entry keeps its frame from being given away.
 //!
 //! Every waiter is one entry with a bitset (`FUTEX_WAIT_BITSET`); a plain wait
 //! uses all ones. A wake removes the entry and marks the task runnable, a
@@ -25,22 +33,62 @@ use alloc::vec::Vec;
 
 use spin::Mutex;
 
-use crate::mem::AddressSpace;
+use crate::mem::aspace::Kind;
+use crate::mem::{vma, AddressSpace, PhysAddr, PAGE_SIZE};
 use crate::task::{self, WaitKind, WakeReason};
 
-/// What a waiter waits on: an address space and a word in it.
+/// What a waiter waits on: a word, and the memory `addr` is an address in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Key {
-    pub(super) space: u64,
+    pub(super) memory: Memory,
     pub(super) addr: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Memory {
+    /// An address space ([`AddressSpace::raw`]); user addresses.
+    Space(u64),
+    /// A file ([`serial`](crate::fs::openfile::OpenFile::serial)); offsets.
+    File(u64),
+    /// Shared memory that is known by its frames; physical addresses.
+    Frames,
+}
+
 impl Key {
-    /// The key of `addr` in the calling task's address space.
+    /// The key of `addr` in the calling task's address space: the one that is
+    /// loaded, in a system call.
     pub(super) fn current(addr: u64) -> Key {
+        Key::private(crate::mem::active_space(), addr)
+    }
+
+    fn private(space: AddressSpace, addr: u64) -> Key {
         Key {
-            space: task::aspace_of(task::current()).map_or(0, AddressSpace::raw),
+            memory: Memory::Space(space.raw()),
             addr,
+        }
+    }
+
+    /// The key of `addr`, mapped in `space`, as every process that shares its
+    /// memory has it. Nothing may sleep between this and its use.
+    pub(super) fn shared(space: AddressSpace, addr: u64) -> Key {
+        let (page, within) = (addr & !(PAGE_SIZE - 1), addr & (PAGE_SIZE - 1));
+        let leaf = crate::arch::aspace::leaf(space, page);
+        // The common word is private memory that is there: no lock taken.
+        if leaf.is_some_and(|leaf| leaf.kind != Kind::Shared) {
+            return Key::private(space, addr);
+        }
+        if let Some((file, offset)) = vma::shared_file_at(space, addr) {
+            return Key {
+                memory: Memory::File(file),
+                addr: offset,
+            };
+        }
+        match leaf {
+            Some(leaf) => Key {
+                memory: Memory::Frames,
+                addr: leaf.frame.as_u64() + within,
+            },
+            None => Key::private(space, addr),
         }
     }
 }
@@ -50,6 +98,39 @@ struct Waiter {
     key: Key,
     slot: usize,
     bitset: u32,
+    /// Held for `key`, never read.
+    _frame: Option<Frame>,
+}
+
+impl Waiter {
+    fn new(key: Key, slot: usize, bitset: u32) -> Waiter {
+        Waiter {
+            key,
+            slot,
+            bitset,
+            _frame: Frame::hold(key),
+        }
+    }
+}
+
+/// A reference to the frame a [`Memory::Frames`] key names. Letting go takes only the
+/// frame allocator's lock, so an entry may be dropped under its bucket's.
+struct Frame(PhysAddr);
+
+impl Frame {
+    fn hold(key: Key) -> Option<Frame> {
+        if key.memory != Memory::Frames {
+            return None;
+        }
+        let frame = PhysAddr::new(key.addr & !(PAGE_SIZE - 1));
+        crate::mem::share_frame(frame).then_some(Frame(frame))
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        crate::mem::free_frame(self.0);
+    }
 }
 
 /// Number of hash buckets.
@@ -61,9 +142,14 @@ static WAITERS: [Mutex<Vec<Waiter>>; BUCKETS] = [const { Mutex::new(Vec::new()) 
 /// The bucket holding `key`'s waiters.
 fn bucket(key: Key) -> &'static Mutex<Vec<Waiter>> {
     // Futex words are 4-byte aligned and address spaces 4 KiB aligned: mix
-    // the meaningful bits so neighbouring words spread over the buckets.
-    let mixed =
-        (key.addr >> 2) ^ (key.space >> crate::mem::PAGE_SHIFT).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    // the meaningful bits so neighbouring words spread over the buckets, and
+    // the first words of many files too.
+    let memory = match key.memory {
+        Memory::Space(space) => space >> crate::mem::PAGE_SHIFT,
+        Memory::File(file) => file,
+        Memory::Frames => 0,
+    };
+    let mixed = (key.addr >> 2) ^ memory.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     &WAITERS[(mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize % BUCKETS]
 }
 
@@ -80,7 +166,7 @@ pub(super) fn wait(key: Key, bitset: u32, deadline: Option<u64>) -> WakeReason {
     }
     {
         let mut waiters = bucket(key).lock();
-        waiters.push(Waiter { key, slot, bitset });
+        waiters.push(Waiter::new(key, slot, bitset));
         task::block_task(slot, WaitKind::Futex, deadline);
     }
     task::switch::yield_now();
@@ -138,9 +224,8 @@ pub(super) fn requeue(from: Key, to: Key, wake_count: usize, move_count: usize) 
         let mut index = 0;
         while index < waiters.len() && movers.len() < move_count {
             if waiters[index].key == from {
-                let mut waiter = waiters.remove(index);
-                waiter.key = to;
-                movers.push(waiter);
+                let old = waiters.remove(index);
+                movers.push(Waiter::new(to, old.slot, old.bitset));
             } else {
                 index += 1;
             }
@@ -162,7 +247,7 @@ pub(super) fn waiting_on(key: Key) -> usize {
 #[cfg(lazyos_tests)]
 pub(super) fn park_for_test(slot: usize, key: Key, bitset: u32) {
     let mut waiters = bucket(key).lock();
-    waiters.push(Waiter { key, slot, bitset });
+    waiters.push(Waiter::new(key, slot, bitset));
     task::block_task(slot, WaitKind::Futex, None);
 }
 
