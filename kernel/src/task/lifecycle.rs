@@ -28,8 +28,9 @@ pub fn abort_unstarted_child(slot: usize) -> bool {
 }
 
 /// End a child the caller started and will never wait for: it goes to the kernel
-/// task first, which frees the slot once the child is gone, so neither `wait4`
-/// nor `SIGCHLD` tells this process of it. The child may have run already.
+/// task first, which frees the slot once the child is gone, so `wait4` never
+/// finds it here, and its end by this kill posts no `SIGCHLD`. The child may
+/// have run already; one that even finished did post its `SIGCHLD`.
 pub fn abandon_child(slot: usize) {
     if !is_child(slot) {
         return;

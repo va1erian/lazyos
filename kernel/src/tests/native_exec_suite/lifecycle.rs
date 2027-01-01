@@ -233,9 +233,10 @@ pub fn a_launch_settles_the_pid() -> Result<(), String> {
     Ok(())
 }
 
-/// A launch that loses against another thread's `execve`, or against a kill,
-/// fails before the program starts; one that loses while the program starts
-/// ends it, and the process never hears of it.
+/// A launch that loses against another thread's `execve` fails before the
+/// program starts. One that loses while the program starts abandons it: the
+/// slot comes back, whether the program still ran or had finished, and the
+/// process has no child to wait for.
 pub fn a_lost_launch_leaves_no_child() -> Result<(), String> {
     fresh();
     let top = || native::launch(fhs::bin::TOP, &service_suite::minimal_elf(), &["top"]);
@@ -245,10 +246,15 @@ pub fn a_lost_launch_leaves_no_child() -> Result<(), String> {
     for round in 0..64 {
         let child = native::spawn(fhs::bin::TOP, &service_suite::minimal_elf(), &["top"])
             .map_err(|errno| format!("spawn errno {errno}"))?;
+        // The later half finished first, which the process was told.
+        let finished = round >= 32;
+        if finished {
+            task::harness::finish(child, 0);
+        }
         task::abandon_child(child);
         check!(!task::has_children(), "round {round}: it is still a child");
         check!(
-            signal::pending(leader) & signal::bit(signal::SIGCHLD) == 0,
+            finished || signal::pending(leader) & signal::bit(signal::SIGCHLD) == 0,
             "round {round}: SIGCHLD"
         );
         task::harness::switch_current(task::KERNEL_TASK);
