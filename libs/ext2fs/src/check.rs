@@ -20,7 +20,7 @@ use std::format;
 use std::string::{String, ToString};
 use std::vec::Vec;
 
-use crate::{S_IFDIR, S_IFLNK, S_IFMT, S_IFREG};
+use crate::{S_IFDIR, S_IFIFO, S_IFLNK, S_IFMT, S_IFREG};
 
 fn le16(d: &[u8], at: usize) -> u32 {
     u32::from(u16::from_le_bytes([d[at], d[at + 1]]))
@@ -216,6 +216,12 @@ impl<'a> Checker<'a> {
             }
             let blocks = self.claim_blocks(ino, inode);
             if kind == u32::from(S_IFREG) {
+                continue;
+            }
+            if kind == u32::from(S_IFIFO) {
+                if !blocks.is_empty() || le32(inode, 4) != 0 {
+                    self.problem(format!("fifo {ino} has contents"));
+                }
                 continue;
             }
             if kind != u32::from(S_IFDIR) {

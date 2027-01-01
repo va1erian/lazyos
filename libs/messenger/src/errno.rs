@@ -18,6 +18,8 @@ pub const ESRCH: i64 = 3;
 pub const EINTR: i64 = 4;
 /// Input/output error.
 pub const EIO: i64 = 5;
+/// Nobody is at the other end (a FIFO nobody reads).
+pub const ENXIO: i64 = 6;
 /// A buffer or argument block is too large (or a reply too small to hold).
 pub const E2BIG: i64 = 7;
 /// Bad descriptor.
@@ -38,6 +40,8 @@ pub const EEXIST: i64 = 17;
 pub const ENODEV: i64 = 19;
 /// Invalid argument.
 pub const EINVAL: i64 = 22;
+/// The system has no more open files (or pipes) to give.
+pub const ENFILE: i64 = 23;
 /// This task's descriptor table is full.
 pub const EMFILE: i64 = 24;
 /// No space left.

@@ -3,6 +3,7 @@
 use super::*;
 use crate::fs::openfile::OpenFile;
 use crate::ipc::endpointfd::EndpointWatch;
+use crate::ipc::fifo::OpenFifo;
 use crate::ipc::mqueue;
 use crate::mem::memfd::Memfd;
 use crate::tty::pty::Pty;
@@ -33,6 +34,9 @@ pub enum Fd {
     Vfs { file: Arc<OpenFile> },
     /// One end of an anonymous pipe (`pipe`/`pipe2`).
     Pipe { pipe: Arc<Pipe>, end: End },
+    /// A FIFO, open for reading, writing or both (`ipc::fifo`). `dup`/`fork`
+    /// share the one open file description, which holds the pipe's ends.
+    Fifo { file: Arc<OpenFifo> },
     /// One side of an `AF_UNIX` socket pair (`socketpair` or an accepted
     /// pathname connection).
     Socket { pair: Arc<SocketPair>, side: Side },
@@ -89,15 +93,16 @@ impl Fd {
     }
 
     /// The objects whose events can change this descriptor's readiness, as
-    /// keyed-wakeup keys (`pollwait`, P6.5): a pipe end its pipe, a socket
-    /// both of its direction pipes, a pseudo-terminal side its terminal, an
-    /// eventfd, unix listener or message queue itself, an inet socket itself
-    /// and its pair's pipes. `None` for every other kind (the terminal, files, an epoll
-    /// instance, whose readiness follows its interests): their waiters wake
-    /// on every event.
+    /// keyed-wakeup keys (`pollwait`, P6.5): a pipe end or FIFO its pipe, a
+    /// socket both of its direction pipes, a pseudo-terminal side its terminal,
+    /// an eventfd, unix listener or message queue itself, an inet socket itself
+    /// and its pair's pipes. `None` for every other kind (the terminal, files,
+    /// an epoll instance, whose readiness follows its interests): their waiters
+    /// wake on every event.
     pub fn poll_keys(&self) -> Option<super::pollwait::PollKeys> {
         match self {
             Fd::Pipe { pipe, .. } => Some([Arc::as_ptr(pipe) as u64, 0, 0]),
+            Fd::Fifo { file } => Some([file.poll_key(), 0, 0]),
             Fd::Socket { pair, .. } => {
                 let [ab, ba] = pair.pipe_keys();
                 Some([ab, ba, 0])
@@ -155,6 +160,7 @@ impl Fd {
                 (revents, 0)
             }
             Fd::Pipe { pipe, end } => pipe.poll_gen(*end, events),
+            Fd::Fifo { file } => file.poll_gen(events),
             Fd::Socket { pair, side } => pair.poll_gen(*side, events),
             Fd::Event { event } => event.poll_gen(events),
             Fd::Epoll { epoll } => {
@@ -190,6 +196,9 @@ impl Clone for Fd {
                 file: Arc::clone(file),
             },
             Fd::Pipe { pipe, end } => Fd::pipe_end(Arc::clone(pipe), *end),
+            Fd::Fifo { file } => Fd::Fifo {
+                file: Arc::clone(file),
+            },
             Fd::Socket { pair, side } => Fd::socket_side(Arc::clone(pair), *side),
             Fd::Event { event } => Fd::Event {
                 event: Arc::clone(event),
@@ -242,6 +251,7 @@ impl Fd {
             (Fd::Pipe { pipe: a, end: x }, Fd::Pipe { pipe: b, end: y }) => {
                 Arc::ptr_eq(a, b) && x == y
             }
+            (Fd::Fifo { file: a }, Fd::Fifo { file: b }) => Arc::ptr_eq(a, b),
             (Fd::Socket { pair: a, side: x }, Fd::Socket { pair: b, side: y }) => {
                 Arc::ptr_eq(a, b) && x == y
             }
@@ -292,7 +302,7 @@ pub enum FdKind {
     File,
     /// A regular file on the persistent mount.
     Vfs,
-    /// A pipe end (either direction).
+    /// A pipe end (either direction) or an open FIFO.
     Pipe,
     /// A socket-pair side.
     Socket,

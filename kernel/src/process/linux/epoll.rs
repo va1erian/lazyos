@@ -106,6 +106,11 @@ pub(super) fn sys_epoll_ctl(epfd: u64, op: u64, fd: u64, event: u64) -> u64 {
             let Some(target) = task::fd_clone(fd as usize) else {
                 return err(EBADF);
             };
+            // A handle with neither end is never ready, and is no open file yet
+            // while the FIFO's open waits.
+            if matches!(&target, Fd::Fifo { file } if file.is_handle()) {
+                return err(EBADF);
+            }
             // An epoll may not watch itself, nor close a cycle of epolls, nor
             // stack them past `MAX_NEST`: readiness recurses through nested
             // instances, so any of those overflows the kernel stack.

@@ -46,6 +46,10 @@ pub fn fd_stream_recv_rights(
                 pipe.nonblock(*end),
                 None,
             ),
+            Fd::Fifo { file } => {
+                let pipe = file.pipe(End::Read).ok_or(pipe::Error::BadEnd)?;
+                (Source::Pipe(pipe, End::Read), file.nonblock(), None)
+            }
             Fd::Socket { pair, side } => (
                 Source::Socket(Arc::clone(pair), *side),
                 pair.nonblock(*side),
@@ -77,6 +81,7 @@ pub fn fd_stream_queued(fd: usize) -> Option<usize> {
             ref pipe,
             end: End::Read,
         } => Some(pipe.queued()),
+        Fd::Fifo { ref file } => file.pipe(End::Read).map(|pipe| pipe.queued()),
         Fd::Socket { ref pair, side } => Some(pair.queued(side)),
         Fd::Inet { ref sock } => sock.pair().map(|pair| pair.queued(Side::B)),
         _ => None,
@@ -90,6 +95,7 @@ pub fn fd_stream_nonblock(fd: usize) -> Option<bool> {
     let task = tasks[current()].as_ref()?;
     match task.fds.get(fd)? {
         Fd::Pipe { pipe, end } => Some(pipe.nonblock(*end)),
+        Fd::Fifo { file } => Some(file.nonblock()),
         Fd::Socket { pair, side } => Some(pair.nonblock(*side)),
         Fd::Inet { sock } => Some(sock.nonblock()),
         _ => None,
@@ -129,6 +135,10 @@ pub fn fd_stream_send_rights(
                 pipe.nonblock(*end),
                 None,
             ),
+            Fd::Fifo { file } => {
+                let pipe = file.pipe(End::Write).ok_or(pipe::Error::BadEnd)?;
+                (Sink::Pipe(pipe, End::Write), file.nonblock(), None)
+            }
             Fd::Socket { pair, side } => (
                 Sink::Socket(Arc::clone(pair), *side),
                 pair.nonblock(*side),

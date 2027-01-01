@@ -153,7 +153,7 @@ pub(super) fn delete_prompt(selected: &[Entry]) -> String {
                 "Delete the folder \"{}\" and everything inside it?",
                 entry.display
             ),
-            Kind::File | Kind::Symlink => {
+            Kind::File | Kind::Symlink | Kind::Special => {
                 format!("Delete \"{}\"? This cannot be undone.", entry.display)
             }
         },

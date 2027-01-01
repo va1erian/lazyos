@@ -193,6 +193,12 @@ impl ExplorerWindow {
                 self.navigate(ui, path, &[]);
             }
             Kind::File | Kind::Symlink => self.open_file(&path),
+            // An app that opened a FIFO would wait for its other end.
+            Kind::Special => {
+                let name = title(&path);
+                let text = format!("Cannot open {name}: it is not a regular file");
+                self.chrome.status.set_parts(&[&text]);
+            }
         }
     }
 

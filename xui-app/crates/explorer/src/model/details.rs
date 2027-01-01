@@ -56,7 +56,7 @@ fn size_of(meta: &Meta) -> String {
             Some(count) => format!("{count} items"),
             None => UNKNOWN.to_string(),
         },
-        Kind::File | Kind::Symlink => meta
+        Kind::File | Kind::Symlink | Kind::Special => meta
             .size
             .map(format_size)
             .unwrap_or_else(|| UNKNOWN.to_string()),

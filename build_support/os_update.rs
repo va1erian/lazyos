@@ -155,8 +155,8 @@ fn sweep(
                     let _ = volume.rmdir(&path);
                 }
             }
-            FileKind::File | FileKind::Symlink if keep.contains(&path) => {}
-            FileKind::File | FileKind::Symlink => {
+            _ if keep.contains(&path) => {}
+            FileKind::File | FileKind::Symlink | FileKind::Fifo => {
                 let size = volume.lookup(&path).map_or(0, |meta| meta.size);
                 match volume.unlink(&path) {
                     Ok(()) => {
@@ -174,6 +174,11 @@ fn sweep(
 
 /// The first part of `path` that is a symbolic link on the volume.
 pub(super) fn first_link(volume: &Ext2, path: &str) -> Option<String> {
+    first_of(volume, path, &[FileKind::Symlink])
+}
+
+/// The first part of `path` that is there as one of `kinds`.
+fn first_of(volume: &Ext2, path: &str, kinds: &[FileKind]) -> Option<String> {
     let ends = path.match_indices('/').map(|(at, _)| at).skip(1);
     ends.chain([path.len()])
         .map(|end| &path[..end])
@@ -181,15 +186,15 @@ pub(super) fn first_link(volume: &Ext2, path: &str) -> Option<String> {
         .find(|part| {
             volume
                 .lookup(part)
-                .is_ok_and(|meta| meta.kind == FileKind::Symlink)
+                .is_ok_and(|meta| kinds.contains(&meta.kind))
         })
         .map(String::from)
 }
 
-/// Remove the symbolic links somebody put at `path`, which the build owns, or
-/// at a directory above it. Only the link goes; what it led to stays.
+/// Remove the symbolic links and FIFOs somebody put at `path`, which the build
+/// owns, or at a directory above it. Only the link goes; what it led to stays.
 pub(super) fn clear_links(volume: &Ext2, path: &str) -> Result<(), String> {
-    while let Some(link) = first_link(volume, path) {
+    while let Some(link) = first_of(volume, path, &[FileKind::Symlink, FileKind::Fifo]) {
         volume
             .unlink(&link)
             .map_err(|e| volume_error(&format!("remove the link {link}"), e))?;

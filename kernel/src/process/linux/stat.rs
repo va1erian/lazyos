@@ -4,7 +4,7 @@
 //! them in the CPU's `struct stat` layout (`abi::fill_stat`).
 
 use crate::fs::vfs::{Id, Last, Meta, Times};
-use crate::task::{self, FdKind};
+use crate::task::{self, Fd, FdKind};
 
 use super::cwd::{user_path, AT_FDCWD};
 use super::errno::{err, fs_err, EBADF};
@@ -97,7 +97,10 @@ pub(super) fn fd_attrs(fd: u64) -> Result<Attrs, u64> {
             let attrs = Attrs::anonymous(S_IFCHR | 0o620, 0, super::tty::fd_ino(fd));
             Ok(Attrs { uid, gid, ..attrs })
         }
-        FdKind::Pipe => Ok(Attrs::anonymous(S_IFIFO | 0o600, 0, fd)),
+        FdKind::Pipe => match task::fd_clone(fd as usize) {
+            Some(Fd::Fifo { ref file }) => file.stat().map(|meta| Attrs::of(&meta)).map_err(fs_err),
+            _ => Ok(Attrs::anonymous(S_IFIFO | 0o600, 0, fd)),
+        },
         FdKind::Socket | FdKind::Listener | FdKind::Unbound | FdKind::Inet => {
             Ok(Attrs::anonymous(S_IFSOCK | 0o600, 0, fd))
         }

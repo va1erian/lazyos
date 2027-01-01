@@ -37,6 +37,14 @@ impl Launcher for LazyLauncher {
                 "path must be absolute, NUL-free and bounded",
             ));
         }
+        // An app given a FIFO or a device, or a link to one, would wait on it
+        // with its window.
+        if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "it is not a regular file",
+            ));
+        }
         let path = path.to_str().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "path is not valid UTF-8")
         })?;
@@ -108,6 +116,14 @@ mod tests {
             .open(&PathBuf::from("relative.txt"))
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_but_files_and_folders_is_handed_on() {
+        let error = LazyLauncher.open(Path::new("/dev/null")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), "it is not a regular file");
     }
 
     #[test]

@@ -274,7 +274,11 @@ fn scan_inner(job: Job, timing: &mut Timing) -> Outcome {
         out.apps = list_apps(timing);
     }
     let entries = read_entries(dir, &stamps, timing);
-    let order = timed_read(&dir.join(folder::ORDER_FILE), timing);
+    let order = dir.join(folder::ORDER_FILE);
+    let order = order
+        .is_file()
+        .then(|| timed_read(&order, timing))
+        .flatten();
     out.items = Some(folder::items(&entries, order.as_deref()));
     out.stamps = Some(stamps);
     out
@@ -416,11 +420,15 @@ fn read_entries(dir: &Path, stamps: &[Stamp], timing: &mut Timing) -> Vec<DirEnt
         .map(|(name, _, _)| {
             let path = dir.join(name);
             let began = stall::start();
-            let is_dir = fs::metadata(&path).is_ok_and(|meta| meta.is_dir());
+            let meta = fs::metadata(&path).ok();
+            let is_dir = meta.as_ref().is_some_and(fs::Metadata::is_dir);
+            // Only a regular file is read: opening a FIFO of that name would
+            // wait for a writer, and the desktop with it.
+            let is_file = meta.as_ref().is_some_and(fs::Metadata::is_file);
             let took = since_us(began);
             timing.meta_us += took;
             timing.meta_max_us = timing.meta_max_us.max(took);
-            let text = (!is_dir && shortcut::is_shortcut_name(name))
+            let text = (is_file && shortcut::is_shortcut_name(name))
                 .then(|| {
                     timing.shortcuts += 1;
                     timed_read(&path, timing)

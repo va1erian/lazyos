@@ -156,6 +156,7 @@ fn stat(path_ptr: u64, out: u64, flags: u64) -> Result<u64, u64> {
         FileKind::File => 0,
         FileKind::Dir => 1,
         FileKind::Symlink => 2,
+        FileKind::Fifo => 3,
     };
     user_ptr::try_copy_words(out, &[meta.size, kind]).map_err(|_| failed(EFAULT))?;
     Ok(0)
@@ -176,7 +177,7 @@ fn stat_fs(path: &str, out: u64) -> Result<u64, u64> {
     Ok(0)
 }
 
-/// One `"<d|f|l> <size> <name>\n"` line per entry. Only whole lines are written,
+/// One `"<d|f|l|p> <size> <name>\n"` line per entry. Only whole lines are written,
 /// so a short buffer truncates the listing cleanly. Names holding a newline
 /// cannot be framed and are skipped.
 fn readdir(path_ptr: u64, buf: u64, len: u64) -> Result<u64, u64> {
@@ -195,6 +196,7 @@ fn readdir(path_ptr: u64, buf: u64, len: u64) -> Result<u64, u64> {
             FileKind::File => 'f',
             FileKind::Dir => 'd',
             FileKind::Symlink => 'l',
+            FileKind::Fifo => 'p',
         };
         let line = format!("{tag} {size} {}\n", entry.name);
         if listing.len() + line.len() > len as usize {

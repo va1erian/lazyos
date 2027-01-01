@@ -1,5 +1,5 @@
-//! `os.lazy.vfs.v1` (`idl/vfs.midl`): symbolic links and what goes with them,
-//! for programs that speak Messenger instead of Linux calls.
+//! `os.lazy.vfs.v1` (`idl/vfs.midl`): symbolic links, FIFOs (`fifo.rs`) and
+//! what goes with them, for programs that speak Messenger instead of Linux calls.
 //!
 //! Every method is the same two steps as its Linux call, through the same
 //! functions: [`fs::abi_follow`] turns the path into one without links, as the
@@ -19,6 +19,8 @@ use super::{encode, Request};
 use crate::fs;
 use crate::fs::vfs::{self, AttrRequest, FileKind, FsError, Id, Last, Meta};
 use crate::process::fsops;
+
+mod fifo;
 
 /// The registry name.
 pub const NAME: &str = wire::SERVICE_NAME;
@@ -99,6 +101,26 @@ impl wire::Server for Files {
             .map(|_| ())
             .map_err(fault)
     }
+
+    fn make_fifo(&mut self, _cx: &Caller, path: String, mode: u32) -> Result<(), Fault> {
+        fifo::make(&path, mode)
+    }
+
+    fn open_fifo(&mut self, _cx: &Caller, path: String, access: u32) -> Result<u32, Fault> {
+        fifo::open(&path, access)
+    }
+
+    fn read_fifo(&mut self, _cx: &Caller, fd: u32, max: u32) -> Result<Vec<u8>, Fault> {
+        fifo::read(fd, max)
+    }
+
+    fn write_fifo(&mut self, _cx: &Caller, fd: u32, data: Vec<u8>) -> Result<(), Fault> {
+        fifo::write(fd, &data)
+    }
+
+    fn close_fifo(&mut self, _cx: &Caller, fd: u32) -> Result<(), Fault> {
+        fifo::close(fd)
+    }
 }
 
 /// Who is asking. A task that serves a disk may not wait for a filesystem
@@ -130,6 +152,7 @@ fn info(meta: &Meta) -> wire::NodeInfo {
         FileKind::File => wire::NODE_KIND_FILE,
         FileKind::Dir => wire::NODE_KIND_DIRECTORY,
         FileKind::Symlink => wire::NODE_KIND_SYMLINK,
+        FileKind::Fifo => wire::NODE_KIND_FIFO,
     };
     wire::NodeInfo {
         kind,
