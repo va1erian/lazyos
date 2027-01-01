@@ -291,6 +291,8 @@ pub(super) fn sys_execve(path_ptr: u64, argv_ptr: u64, envp_ptr: u64) -> u64 {
     // inherit-only pipe ends) before resuming.
     task::linuxstate::set_exe(&image.path);
     close_cloexec_fds();
+    // What the old program kept to come back to ends with it.
+    crate::ipc::credentials::settle(task::current());
     // An image that starts under a confined label (the label of a sandboxed
     // child program, stamped at this exec) keeps only its standard streams and
     // connected sockets, whatever the launcher forgot to mark `FD_CLOEXEC`.

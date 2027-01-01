@@ -69,6 +69,11 @@ pub(super) fn dirfd_arg(raw: u64) -> u64 {
 /// at again: one whose name became a link since fails (`ELOOP`) rather than
 /// lead elsewhere.
 pub(super) fn resolve_at(dirfd: u64, path: &str, last: Last) -> Result<String, u64> {
+    resolve_as(Id::current(), dirfd, path, last)
+}
+
+/// [`resolve_at`] with the permissions of `id`.
+pub(super) fn resolve_as(id: Id, dirfd: u64, path: &str, last: Last) -> Result<String, u64> {
     let dirfd = dirfd_arg(dirfd);
     let base = if path.starts_with('/') {
         String::new()
@@ -77,7 +82,6 @@ pub(super) fn resolve_at(dirfd: u64, path: &str, last: Last) -> Result<String, u
     } else {
         dir_path_of_fd(dirfd)?
     };
-    let id = Id::current();
     let real = crate::fs::abi_follow_noting(id, &base, path, last).map_err(fs_err)?;
     if last != Last::New && real.asks_dir && super::path::is_made_up_file(&real.path) {
         return Err(err(ENOTDIR));
@@ -99,11 +103,16 @@ pub(super) fn read_path(ptr: u64) -> Result<String, u64> {
 /// Read a user path and resolve it against `dirfd`. The empty path names
 /// nothing (`ENOENT`); a call that knows `AT_EMPTY_PATH` handles it before.
 pub(super) fn user_path(dirfd: u64, ptr: u64, last: Last) -> Result<String, u64> {
+    user_path_as(Id::current(), dirfd, ptr, last)
+}
+
+/// [`user_path`] with the permissions of `id`.
+pub(super) fn user_path_as(id: Id, dirfd: u64, ptr: u64, last: Last) -> Result<String, u64> {
     let path = read_path(ptr)?;
     if path.is_empty() {
         return Err(err(ENOENT));
     }
-    resolve_at(dirfd, &path, last)
+    resolve_as(id, dirfd, &path, last)
 }
 
 /// The directory an open descriptor stands for. `EBADF` when there is no such
@@ -160,7 +169,7 @@ fn enter(path: &str) -> u64 {
     if meta.kind != FileKind::Dir {
         return err(ENOTDIR);
     }
-    if let Err(error) = check_path(path, vfs::EXECUTE) {
+    if let Err(error) = check_path(Id::current(), path, vfs::EXECUTE) {
         return fs_err(error);
     }
     task::set_cwd(path);

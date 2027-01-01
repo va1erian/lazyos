@@ -5,6 +5,7 @@
 
 use super::more::{send_as_kernel, Bell};
 use super::*;
+use crate::ipc::credentials::{self, Cred};
 use crate::task::WaitKind;
 
 /// `SIGCHLD` is pending for `slot`'s process.
@@ -167,6 +168,15 @@ pub fn exec_from_the_last_thread() -> Result<(), String> {
         task::linuxstate::tgid() == child,
         "the thread's pid is not the leader's"
     );
+    // Lowered, it starts the program as that user, whose the pid is then.
+    credentials::set(child, Cred::ROOT);
+    credentials::set(thread, Cred::ROOT);
+    let to = credentials::Change::Each(None, Some(1000), None);
+    for slot in [child, thread] {
+        credentials::change_ids(slot, credentials::Whose::User, to)
+            .map_err(|error| format!("lower: {error:?}"))?;
+    }
+    credentials::settle(thread);
     let table = crate::mem::new_user_table().ok_or("no table")?;
     task::set_aspace(table);
     check!(
@@ -175,6 +185,17 @@ pub fn exec_from_the_last_thread() -> Result<(), String> {
         task::linuxstate::tgid()
     );
     here(KERNEL_TASK);
+    credentials::set(parent, Cred::new(1000, 1000, 0, 0, 0));
+    let probe = signal::kill(
+        parent,
+        child as i64,
+        0,
+        signal::SigInfo::user(parent, signal::SI_USER),
+    );
+    check!(
+        probe.is_ok(),
+        "its own user may not signal the pid: {probe:?}"
+    );
     check!(!sigchld_pending(parent), "SIGCHLD at the exec");
     let (ret, _) = wait4_as(parent);
     check!(

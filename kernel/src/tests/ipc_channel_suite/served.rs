@@ -34,6 +34,8 @@ fn with_served(body: impl FnOnce(u64) -> Result<(), String>) -> Result<(), Strin
         registry::reset();
         let done = fresh();
         quota::reset();
+        // Calls of earlier cases, which nobody asked about.
+        channels::completion::forget(task::KERNEL_TASK);
         done
     };
     clear()?;

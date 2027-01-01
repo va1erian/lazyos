@@ -23,7 +23,8 @@ pub fn create(
         if mine >= MAX_POSIX_PER_PROCESS {
             return Err(Error::NoSpace);
         }
-        if !caller.privileged {
+        // Root has no cap, as in the quotas, also while lowered.
+        if !caller.privileged && caller.uid != 0 {
             let theirs = table
                 .timers
                 .iter()

@@ -72,7 +72,7 @@ pub(super) fn answer(
         return Err(Error::UnsupportedTransfer);
     }
     let me = task::current();
-    let uid = credentials::of(me).uid;
+    let uid = credentials::payer_of(me);
     // Room for any reply is taken before the service runs: a call refused for
     // its quota must not have done its work.
     quota::charge(uid, Resource::QueueBytes, REPLY_ROOM).map_err(|_| Error::QuotaExceeded)?;

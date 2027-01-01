@@ -68,6 +68,9 @@ pub fn set_aspace(value: AddressSpace) {
     let mut tasks = TASKS.lock();
     // Asked before the switch: the leader must share the thread's table.
     let leader = super::family::leader_of(&tasks, me);
+    if let Some(old) = old {
+        super::cpustat::exec(&mut tasks, leader, old);
+    }
     if let Some(task) = tasks[me].as_mut() {
         task.aspace = value;
     }
@@ -148,6 +151,8 @@ fn carry_leader(
             task.aspace = new;
             task.exit_status = 0;
             task.linux.term_signal = 0;
+            // A signal to the pid is judged by this slot's user.
+            crate::ipc::credentials::inherit(me, leader);
             // Its list, if it had one, was in `old`.
             task.linux.robust_head = 0;
         }

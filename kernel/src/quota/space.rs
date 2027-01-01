@@ -39,7 +39,7 @@ fn space_of(slot: usize) -> AddressSpace {
 /// Charge `delta` bytes of user memory to `slot`'s uid and record it against
 /// `slot`'s own address space.
 fn charge_user_memory(slot: usize, delta: u64) -> Result<(), QuotaError> {
-    let uid = crate::ipc::credentials::of(slot).uid;
+    let uid = crate::ipc::credentials::payer_of(slot);
     charge_space(uid, space_of(slot), delta)
 }
 
@@ -59,7 +59,7 @@ pub fn charge_space(uid: u32, table: AddressSpace, delta: u64) -> Result<(), Quo
 /// stays charged then).
 #[cfg(target_arch = "wasm32")]
 pub fn force_charge_for_slot(slot: usize, delta: u64) -> Result<(), QuotaError> {
-    let uid = crate::ipc::credentials::of(slot).uid;
+    let uid = crate::ipc::credentials::payer_of(slot);
     super::charge_over(uid, Resource::UserMemory, delta);
     record(uid, space_of(slot), delta)
 }
@@ -121,12 +121,12 @@ pub fn release_space(uid: u32, table: AddressSpace, delta: u64) {
 }
 
 /// Release up to `delta` bytes of `slot`'s address space's user-memory
-/// charge, preferring the caller's current uid. Bytes the space never charged
+/// charge, preferring the user who pays for the task now. Bytes the space never charged
 /// (its stacks, which the loader maps uncharged) release nothing: they must
 /// not eat into another task's live usage. ELF segments are charged at load
 /// (issue #265), so unmapping one gives its bytes back.
 fn release_user_memory(slot: usize, delta: u64) {
-    let current = crate::ipc::credentials::of(slot).uid;
+    let current = crate::ipc::credentials::payer_of(slot);
     let table = space_of(slot);
     let mut remaining = delta;
     let mut releases: Vec<(u32, u64)> = Vec::new();
@@ -181,7 +181,7 @@ pub fn space_records() -> usize {
 
 /// Charge `resource` to the uid stamped on task `slot`.
 ///
-/// The uid is read from [`crate::ipc::credentials`] under `CREDS`, then the
+/// The uid ([`crate::ipc::credentials::payer_of`]) is read under `CREDS`, then the
 /// quota lock is taken (`CREDS` -> `QUOTAS`, the documented order).
 /// [`Resource::UserMemory`] is additionally recorded per address space (see
 /// [`SpaceCharge`]).
@@ -189,7 +189,7 @@ pub fn charge_for_slot(slot: usize, resource: Resource, delta: u64) -> Result<()
     if resource == Resource::UserMemory {
         return charge_user_memory(slot, delta);
     }
-    let uid = crate::ipc::credentials::of(slot).uid;
+    let uid = crate::ipc::credentials::payer_of(slot);
     charge(uid, resource, delta)
 }
 
@@ -198,7 +198,7 @@ pub fn release_for_slot(slot: usize, resource: Resource, delta: u64) {
     if resource == Resource::UserMemory {
         return release_user_memory(slot, delta);
     }
-    let uid = crate::ipc::credentials::of(slot).uid;
+    let uid = crate::ipc::credentials::payer_of(slot);
     release(uid, resource, delta);
 }
 

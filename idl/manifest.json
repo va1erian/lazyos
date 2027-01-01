@@ -960,6 +960,35 @@
     ]
   },
   {
+    "interface": "os.lazy.identity.v1",
+    "interface_id": "0xd78590d178246cc6",
+    "methods": [
+      {
+        "name": "Get",
+        "id": 915881719,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "SetUser",
+        "id": 792134336,
+        "oneway": false,
+        "deadline_ms": 5000
+      },
+      {
+        "name": "SetGroup",
+        "id": 1203687834,
+        "oneway": false,
+        "deadline_ms": 5000
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.identity"
+    ]
+  },
+  {
     "interface": "os.lazy.init.v1",
     "interface_id": "0xa549dce4687b08e",
     "methods": [
@@ -2332,6 +2361,51 @@
     "topics": [],
     "services": [
       "os.lazy.print"
+    ]
+  },
+  {
+    "interface": "os.lazy.process.v1",
+    "interface_id": "0x39945535821ec9c5",
+    "methods": [
+      {
+        "name": "List",
+        "id": 220805025,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "Describe",
+        "id": 582948360,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "ListThreads",
+        "id": 99356674,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "DescribeThread",
+        "id": 1855255304,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "System",
+        "id": 254903484,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.process"
     ]
   },
   {

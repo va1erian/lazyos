@@ -136,10 +136,12 @@ impl SenderId {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) struct Queued {
     pub(super) sender: usize,
-    /// Sender's identity *at queue time*. Its uid is also the per-uid queue
-    /// charge (issue #103), released against this uid even if the sender
-    /// transitions identity before the message is delivered.
+    /// Sender's identity *at queue time*.
     pub(super) origin: SenderId,
+    /// Who pays for the message while it is queued (issue #103,
+    /// `credentials::payer_of` the sender at queue time), and is given it back
+    /// whoever pays for the sender by then.
+    pub(super) payer: u32,
     pub(super) method: u32,
     pub(super) flags: u16,
     pub(super) txn: Option<u64>,

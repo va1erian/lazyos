@@ -206,7 +206,7 @@ impl GroupNumbers {
 /// #880). A group cannot outlive all of its members, so the slot comes back.
 pub fn claim_slot(tasks: &[Option<Task>; MAX_TASKS]) -> Result<(usize, KernelStack), ClaimError> {
     let held = GroupNumbers::of(tasks);
-    let index = (1..limits::task_max().min(super::idle::TASK_SLOTS))
+    let index = usable_slots()
         .find(|&slot| tasks[slot].is_none() && !held.contains(slot))
         .ok_or(ClaimError::NoSlot)?;
     let stack = KernelStack::new(index).ok_or(ClaimError::NoMemory)?;
@@ -217,9 +217,14 @@ pub fn claim_slot(tasks: &[Option<Task>; MAX_TASKS]) -> Result<(usize, KernelSta
     Ok((index, stack))
 }
 
+/// The slots a new task may take: slot 0 is the kernel's.
+pub fn usable_slots() -> core::ops::Range<usize> {
+    1..limits::task_max().min(super::idle::TASK_SLOTS)
+}
+
 /// Slots below `limit.task_max` that are free (the kernel task's is not).
 pub fn free_slots(tasks: &[Option<Task>; MAX_TASKS]) -> usize {
-    tasks[1..limits::task_max().min(super::idle::TASK_SLOTS)]
+    tasks[usable_slots()]
         .iter()
         .filter(|slot| slot.is_none())
         .count()

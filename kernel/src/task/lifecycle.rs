@@ -28,6 +28,21 @@ pub fn abort_unstarted_child(slot: usize) -> bool {
     ended && reap_child_slot(slot).is_some()
 }
 
+/// End a child the caller started and will never wait for: it goes to the kernel
+/// task first, which frees the slot once the child is gone, so `wait4` never
+/// finds it here, and its end by this kill posts no `SIGCHLD`. The child may
+/// have run already; one that even finished did post its `SIGCHLD`.
+pub fn abandon_child(slot: usize) {
+    if !is_child(slot) {
+        return;
+    }
+    if let Some(task) = TASKS.lock()[slot].as_mut() {
+        task.parent = KERNEL_TASK;
+    }
+    let info = signal::SigInfo::kernel();
+    let _ = signal::kill(KERNEL_TASK, slot as i64, signal::SIGKILL, info);
+}
+
 /// The exit status [`abort_unstarted_child`] records (as if `SIGKILL`ed); no
 /// one reads it, the slot is reaped at once.
 const ABORTED_SPAWN_STATUS: u64 = 128 + 9;
@@ -129,7 +144,7 @@ pub(super) fn take_finished(
     // table's lock, so it cannot be a new task's.
     crate::arch::exec::reaped(slot);
     let dead = tasks[slot].take()?;
-    super::cpustat::retire(tasks, slot, &dead);
+    super::cpustat::retire(tasks, &dead);
     runq::sync(tasks, slot);
     let aspace = dead.aspace;
     let shared = tasks.iter().enumerate().any(|(other, task)| {
@@ -427,7 +442,7 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
                 crate::arch::exec::reaped(index);
                 let dead = tasks[index].take();
                 if let Some(dead) = &dead {
-                    super::cpustat::retire(&tasks, index, dead);
+                    super::cpustat::retire(&mut tasks, dead);
                 }
                 runq::sync(&tasks, index);
                 found = Some((index, status, aspace, shared, dead));

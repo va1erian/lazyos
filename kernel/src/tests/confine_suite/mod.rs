@@ -341,6 +341,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ),
     ("confine_dot_dot_and_dirfds", files::dot_dot_and_dirfds),
     ("confine_fabricated_entries", files::fabricated_entries),
+    ("confine_proc_shows_itself", files::proc_shows_itself),
     ("confine_symlinks", links::links),
     ("confine_fifos", links::fifos),
     ("confine_vfs_service", links::vfs_service),

@@ -9,7 +9,7 @@ use crate::task::wait::WaitQueue;
 use crate::task::{TaskState, WaitKind, WakeReason};
 
 mod count;
-mod group;
+pub(super) mod group;
 mod restart;
 mod soak;
 mod waitfor;

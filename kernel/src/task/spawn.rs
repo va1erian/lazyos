@@ -142,7 +142,7 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
     // root default), a kernel-started program with the root default: the slot
     // may still hold a dead task's identity.
     match parent {
-        Some(parent) => credentials::inherit(parent, index),
+        Some(parent) => credentials::inherit_program(parent, index),
         None => credentials::reset_for_task(index),
     }
     // Cloned only now, after the last error return: dropping a cloned pipe end

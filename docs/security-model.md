@@ -124,7 +124,9 @@ memory/fds/handles within their quota, and race multi-threaded code.
 Credentials travel with every Messenger message and syscall and are copied into
 audit records. The kernel keeps `uid/gid/caps/label/session` in the task struct;
 `setuid`-like transitions are only allowed toward *less* privilege or through the
-elevation service. A label is assigned once, when a child is created, by an
+elevation service. A program that lowers itself may keep the ids it had and come
+back to them, until it gives them up or starts another program
+([`architecture/identity.md`](architecture/identity.md)). A label is assigned once, when a child is created, by an
 unlabelled `CAP_SETUID` holder (`init`); the one exception is an IDE package
 with `develop = true` spawning a child into a `dev:` label that `pkgd` holds an
 approved rule set for: same uid, gid and session, never more capabilities
@@ -212,8 +214,10 @@ signal to another process
 ([`architecture/process-sandbox.md`](architecture/process-sandbox.md)). What
 it does *not* do: the app's own `files` stay consent text, a confined process
 is still the user's uid (the label, not ownership, protects the user's
-files), and the gaps listed on that page (no per-process `/proc`, a shared
-audit ring, a path-based gate) apply.
+files), and the gaps listed on that page (a shared audit ring, a path-based gate)
+apply. Under `/proc` it finds only its own process, though native
+syscalls 13 and 14 still list every task
+([`architecture/procfs.md`](architecture/procfs.md)).
 
 ---
 
@@ -421,8 +425,9 @@ limits and live usage for kernel memory (shared-buffer frames), user memory
 device claims and DMA memory (contiguous pool bytes held through `dma_alloc`,
 issue #241).
 Charges and releases happen at the choke points (`handles::open`, channel
-enqueue/dequeue, `shared::create`, `mmap`/`brk`, `dev::dma_alloc`), keyed by the task's stamped
-uid, so two processes of one user share one limit. A refusal is a friendly
+enqueue/dequeue, `shared::create`, `mmap`/`brk`, `dev::dma_alloc`), keyed by the user who
+pays for the task (its stamped uid, or the one it may come back to:
+[identity.md](architecture/identity.md)), so two processes of one user share one limit. A refusal is a friendly
 `ERR_QUOTA` carrying the resource name, current usage and limit. Defaults are
 `quota::default_limits_regular()`, with `quota::ROOT_LIMITS` for uid 0 (uid 0
 stays uncapped until login stamps a real uid); policy sets limits with

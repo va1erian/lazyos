@@ -116,7 +116,7 @@ fn c_arg(bytes: &[u8]) -> Vec<u8> {
 /// Map special process paths to a real file (`/proc/self/exe` -> the program
 /// the caller runs) and drop the leading `/` the ABI VFS lookups take without.
 fn exe_target(path: &str) -> String {
-    let path = match path {
+    let path = match &*super::procpid::as_self(path) {
         "/proc/self/exe" => super::path::self_exe(),
         other => String::from(other),
     };

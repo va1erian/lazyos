@@ -333,6 +333,14 @@ pub(super) const CASES: &[(&str, Test)] = &[
         spawn_inherits_fds_args_and_reports_status,
     ),
     (
+        "native_exec_a_launch_settles_the_pid",
+        a_launch_settles_the_pid,
+    ),
+    (
+        "native_exec_a_lost_launch_leaves_no_child",
+        a_lost_launch_leaves_no_child,
+    ),
+    (
         "native_exec_reap_is_specific_to_the_child",
         reap_is_specific_to_the_child,
     ),

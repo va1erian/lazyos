@@ -105,7 +105,7 @@ pub(super) fn parse_send(control: u64, controllen: u64) -> Result<Option<Rights>
             .ok_or(err(EBADF))?;
         fds.push(fd);
     }
-    let uid = crate::ipc::credentials::of(task::current()).uid;
+    let uid = crate::ipc::credentials::payer_of(task::current());
     match Rights::new(fds, uid) {
         Ok(rights) => Ok(Some(rights)),
         Err(RightsError::TooMany) => Err(err(EINVAL)),

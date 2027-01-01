@@ -98,8 +98,8 @@ fn sync_filesystems() {
     // (the sync itself is still safe: each write is atomic under the VFS lock).
     // Out of the slots tasks may use (the per-CPU idle slots are never one,
     // `task::idle`).
-    let usable = crate::limits::task_max().min(task::idle::TASK_SLOTS);
-    let busy = usable.saturating_sub(task::free_slots() + 2);
+    let usable = task::kstack::usable_slots().len();
+    let busy = usable.saturating_sub(task::free_slots() + 1);
     if busy > 0 {
         crate::serial_println!("power: warning: {} other task slot(s) in use at sync", busy);
     }

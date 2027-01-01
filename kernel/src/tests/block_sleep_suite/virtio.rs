@@ -82,8 +82,14 @@ pub fn threads_and_a_spinner() -> Result<(), String> {
     let parks = test_hooks::PARKS.load(Ordering::Relaxed);
     let mut rng = Rng::seeded();
     let mut spins = 0usize;
+    let mut on_disk = false;
     run_threads(THREADS, writer, LIMIT_NS, || {
         spins += 1;
+        let waits =
+            |state| matches!(state, TaskState::Blocked { wait, .. } if wait == WaitKind::Block);
+        on_disk |= task::process::process_list()
+            .iter()
+            .any(|process| waits(process.state));
         // The kernel task's window is the first one; it never sleeps.
         let sectors = 1 + rng.below(64);
         let lba = 64 + rng.below(FIRST_WINDOW - 64 - sectors);
@@ -109,6 +115,7 @@ pub fn threads_and_a_spinner() -> Result<(), String> {
     );
     check!(slept > 0, "no request ever slept");
     check!(spins > 0, "the spinning caller never ran");
+    check!(on_disk, "no thread was seen waiting for the disk");
     Ok(())
 }
 
