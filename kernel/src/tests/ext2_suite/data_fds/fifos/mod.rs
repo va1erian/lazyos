@@ -24,13 +24,20 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     ("linux_fifo_carries_bytes", stream::carries_bytes),
     ("linux_fifo_open_flags", stream::open_flags),
     ("linux_fifo_nonblock_is_the_opens", stream::nonblock),
+    ("linux_fifo_cloexec_and_o_path", stream::cloexec_and_o_path),
     ("linux_fifo_poll", stream::poll),
     ("linux_fifo_atomic_writes", stream::atomic_writes),
+    ("linux_fifo_atomic_writev", stream::atomic_writev),
     ("linux_fifo_one_file_one_pipe", stream::one_file_one_pipe),
     ("linux_fifo_fstat_after_unlink", stream::fstat_after_unlink),
     ("linux_fifo_open_waits", waiting::open_waits),
     ("linux_fifo_open_interrupted", waiting::interrupted),
     ("linux_fifo_writer_came_and_went", waiting::came_and_went),
+    (
+        "linux_fifo_signal_loses_no_data",
+        waiting::signal_loses_no_data,
+    ),
+    ("linux_fifo_full_table_lets_nobody_in", waiting::full_table),
     ("linux_fifo_permissions", access::permissions),
     ("linux_fifo_sticky_directory", access::sticky_directory),
     ("linux_fifo_hard_links", access::hard_links),
@@ -52,10 +59,13 @@ const SYS_LINK: u64 = 86;
 const SYS_RMDIR: u64 = 84;
 const SYS_CHMOD: u64 = 90;
 const SYS_GETDENTS64: u64 = 217;
+const F_GETFD: u64 = 1;
 const F_SETFL: u64 = 4;
 
 const O_NONBLOCK: u64 = 0o4000;
 const O_DIRECTORY: u64 = 0o200000;
+const O_CLOEXEC: u64 = 0o2000000;
+const O_PATH: u64 = 0o10000000;
 
 const S_IFMT: u32 = 0o170000;
 const S_IFIFO: u32 = 0o010000;

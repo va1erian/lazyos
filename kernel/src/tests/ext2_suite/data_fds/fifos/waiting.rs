@@ -3,7 +3,7 @@
 use super::*;
 use crate::sync::lock::Lock;
 use crate::task::wait::WaitQueue;
-use crate::task::{PriorityClass, WaitKind};
+use crate::task::{Fd, PriorityClass, WaitKind};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 /// What the thread opens, and with which flags.
@@ -119,6 +119,54 @@ pub fn came_and_went() -> Result<(), String> {
     let opened = finished(thread);
     check!(opened < 64, "the reader got {opened:#x}");
     check!(*GOT.lock() == b"brief", "{:?}", *GOT.lock());
+    unlink("/tmp/p")?;
+    nothing_open()?;
+    data.check_clean()
+}
+
+/// A signal and a writer reach the waiting reader together: the writer was
+/// let through, so the reader opens and gets what it wrote.
+pub fn signal_loses_no_data() -> Result<(), String> {
+    let data = Data::new(0)?;
+    fifo("/tmp/p")?;
+    let thread = waiting("/tmp/p", O_RDONLY)?;
+    crate::arch::irq::without(|| {
+        task::harness::interrupt(thread);
+        let writer = end("/tmp/p", O_WRONLY | O_NONBLOCK)?;
+        check!(write(writer, b"kept") == 4, "write");
+        close(writer);
+        Ok(())
+    })?;
+    let opened = finished(thread);
+    check!(opened < 64, "the reader got {opened:#x}");
+    check!(*GOT.lock() == b"kept", "{:?}", *GOT.lock());
+    unlink("/tmp/p")?;
+    nothing_open()?;
+    data.check_clean()
+}
+
+/// An open that has no descriptor to give does not join: the writer that
+/// waits goes on waiting for a reader that stays.
+pub fn full_table() -> Result<(), String> {
+    const EMFILE: u64 = 24;
+    let data = Data::new(0)?;
+    fifo("/tmp/p")?;
+    let thread = waiting("/tmp/p", O_WRONLY)?;
+    let mut taken = Vec::new();
+    while let Some(fd) = task::fd_open(Fd::Terminal) {
+        taken.push(fd);
+    }
+    let got = open("/tmp/p", O_RDONLY);
+    task::switch::yield_now();
+    let still = OPENED.load(Ordering::Acquire) == WAITING;
+    for fd in taken {
+        task::fd_close(fd);
+    }
+    check!(got == errno(EMFILE), "a full table: {got:#x}");
+    check!(still, "the writer was let through");
+    let reader = end("/tmp/p", O_RDONLY)?;
+    check!(finished(thread) < 64, "the writer");
+    close(reader);
     unlink("/tmp/p")?;
     nothing_open()?;
     data.check_clean()

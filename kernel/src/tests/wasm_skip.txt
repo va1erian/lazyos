@@ -1117,3 +1117,7 @@ linux_fifo_soak_traffic trusted hands the syscall surface kernel buffers, and ne
 linux_fifo_soak_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
 vfs_service_fifo_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_fifos trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_atomic_writev trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_cloexec_and_o_path trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_signal_loses_no_data trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_fifo_full_table_lets_nobody_in trusted hands the syscall surface kernel buffers, and needs linux-abi too

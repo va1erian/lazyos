@@ -159,6 +159,9 @@ pub fn pipe_limit() -> Result<(), String> {
     check!(pipes.len() == MAX_PIPES, "{} pipes", pipes.len());
     let got = open_error("/tmp/p", O_RDWR);
     check!(got == errno(ENFILE) && fifo::live() == 0, "{got:#x}");
+    // Asking whether anybody reads takes no pipe.
+    let got = open_error("/tmp/p", O_WRONLY | O_NONBLOCK);
+    check!(got == errno(ENXIO), "nobody reads: {got:#x}");
     pipes.pop();
     check!(open_error("/tmp/p", O_RDWR) == 0, "with room again");
     drop(pipes);

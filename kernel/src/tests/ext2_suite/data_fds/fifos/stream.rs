@@ -172,6 +172,73 @@ pub fn atomic_writes() -> Result<(), String> {
     data.check_clean()
 }
 
+/// So is a `writev`, which is how C programs write a line.
+pub fn atomic_writev() -> Result<(), String> {
+    const SYS_WRITEV: u64 = 20;
+    let data = Data::new(0)?;
+    fifo("/tmp/p")?;
+    let (reader, writer) = both("/tmp/p")?;
+    syscall(SYS_FCNTL, writer, F_SETFL, O_NONBLOCK, 0);
+    let (head, body) = ([1u8; 1000], [2u8; 3000]);
+    let vector = [
+        [head.as_ptr() as u64, 1000],
+        [0, 0],
+        [body.as_ptr() as u64, 3000],
+    ];
+    let send = || syscall(SYS_WRITEV, writer, vector.as_ptr() as u64, 3, 0);
+    let mut sent = 0;
+    while sent < CAPACITY {
+        match send() {
+            4000 => sent += 4000,
+            got if got == errno(EAGAIN) => break,
+            got => return Err(format!("a vector was cut to {got:#x}")),
+        }
+    }
+    check!(CAPACITY - sent < 4000, "stopped at {sent}");
+    for _ in 0..sent / 4000 {
+        let got = read(reader, 4000).map_err(|e| format!("read: {e:#x}"))?;
+        check!(got[..1000] == head && got[1000..] == body, "mixed");
+    }
+    close(reader);
+    check!(send() == errno(EPIPE), "nobody reads");
+    close(writer);
+    unlink("/tmp/p")?;
+    nothing_open()?;
+    data.check_clean()
+}
+
+/// `O_CLOEXEC` is kept, and `O_PATH` neither waits nor counts as an end.
+pub fn cloexec_and_o_path() -> Result<(), String> {
+    let data = Data::new(0)?;
+    fifo("/tmp/p")?;
+    let flag = |fd| syscall(SYS_FCNTL, fd, F_GETFD, 0, 0);
+    let kept = end("/tmp/p", O_RDWR | O_CLOEXEC)?;
+    let plain = end("/tmp/p", O_RDWR)?;
+    check!(flag(kept) == 1 && flag(plain) == 0, "close on exec");
+    close(kept);
+    close(plain);
+    let look = end("/tmp/p", O_PATH | O_CLOEXEC)?;
+    check!(
+        open_error("/tmp/p", O_WRONLY | O_NONBLOCK) == errno(ENXIO),
+        "O_PATH counts as a reader"
+    );
+    check!(read(look, 1) == Err(errno(EBADF)), "a read through it");
+    check!(write(look, b"x") == errno(EBADF), "a write through it");
+    check!(polled(look, POLLIN | POLLOUT) == 0, "poll");
+    let status = syscall(SYS_FCNTL, look, F_GETFL, 0, 0);
+    check!(status == O_PATH, "F_GETFL {status:#o}");
+    let mut stat = [0u8; 144];
+    check!(
+        syscall(SYS_FSTAT, look, stat.as_mut_ptr() as u64, 0, 0) == 0
+            && u32::from_le_bytes([stat[24], stat[25], stat[26], stat[27]]) & S_IFMT == S_IFIFO,
+        "fstat"
+    );
+    close(look);
+    unlink("/tmp/p")?;
+    nothing_open()?;
+    data.check_clean()
+}
+
 /// Two names of one node share a pipe; a new node of the old name, with the
 /// old inode number, does not.
 pub fn one_file_one_pipe() -> Result<(), String> {

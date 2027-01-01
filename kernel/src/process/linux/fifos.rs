@@ -3,14 +3,17 @@
 use alloc::string::String;
 
 use crate::fs::vfs::{self, FsError, Id, Last};
+use crate::ipc::confine;
 use crate::ipc::fifo::{Ends, Error, OpenFifo};
 use crate::task::{self, Fd};
 
 use super::cwd::{read_path, resolve_at, AT_FDCWD};
-use super::errno::{err, fs_err, EINTR, EINVAL, ENFILE, ENOENT, ENXIO, EPERM};
-use super::flags::{O_NONBLOCK, S_IFIFO, S_IFREG, S_IFSOCK};
+use super::errno::{err, fs_err, EINTR, EINVAL, EMFILE, ENFILE, ENOENT, ENXIO, EPERM};
+use super::flags::{O_CLOEXEC, O_NONBLOCK, S_IFIFO, S_IFREG, S_IFSOCK};
 use super::path::{synthetic_meta, O_ACCMODE, O_CREAT, O_WRONLY};
 
+/// The open names a file and does not use it.
+const O_PATH: u64 = 0o10000000;
 const S_IFMT: u64 = 0o170000;
 const S_IFBLK: u64 = 0o060000;
 const S_IFCHR: u64 = 0o020000;
@@ -59,7 +62,8 @@ fn make_node(dirfd: u64, path: u64, mode: u64) -> Result<(), u64> {
     let id = Id::current();
     // A fabricated name (`/dev/null`, an applet) is taken, and is in no
     // filesystem that would say so.
-    if synthetic_meta(&path).is_some() {
+    let in_sight = !confine::confined(id.label) || confine::sees(id.label, &path);
+    if in_sight && synthetic_meta(&path).is_some() {
         return Err(fs_err(FsError::Exists));
     }
     // `name/` asks for a directory, which neither kind is.
@@ -74,13 +78,23 @@ fn make_node(dirfd: u64, path: u64, mode: u64) -> Result<(), u64> {
     made.map(drop).map_err(fs_err)
 }
 
+/// What `open_named` does with a FIFO: [`open`], or the WASI calls' refusal.
+pub(super) type Opener = fn(Id, &str, u64) -> u64;
+
 /// The `open` of a FIFO found at `path`. What `O_TRUNC` and `O_APPEND` ask
 /// for means nothing here and is let be, as on Linux.
+/// `O_PATH` takes neither end: a handle to ask about the node, which nobody
+/// at the other side notices.
 pub(super) fn open(id: Id, path: &str, flags: u64) -> u64 {
+    let use_it = flags & O_PATH == 0;
     let ends = Ends {
-        read: flags & O_ACCMODE != O_WRONLY,
-        write: flags & O_ACCMODE != 0,
+        read: use_it && flags & O_ACCMODE != O_WRONLY,
+        write: use_it && flags & O_ACCMODE != 0,
     };
+    // Before anybody at the other side is let through by an open that fails.
+    if !task::fd_has_room() {
+        return err(EMFILE);
+    }
     match open_as(
         id,
         path,
@@ -88,7 +102,14 @@ pub(super) fn open(id: Id, path: &str, flags: u64) -> u64 {
         flags & O_NONBLOCK != 0,
         flags & O_CREAT != 0,
     ) {
-        Ok(file) => super::fd::fd_result(task::fd_open(Fd::Fifo { file })),
+        Ok(file) => {
+            let fd = task::fd_open(Fd::Fifo { file });
+            if let Some(fd) = fd {
+                // A program started meanwhile must not keep an end open.
+                task::fd_set_cloexec(fd, flags & O_CLOEXEC != 0);
+            }
+            super::fd::fd_result(fd)
+        }
         Err(code) => code,
     }
 }

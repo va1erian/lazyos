@@ -39,7 +39,7 @@ pub enum Error {
     TooMany,
 }
 
-/// Which ends an open asks for. At least one of them.
+/// Which ends an open asks for. None (`O_PATH`) looks at the node only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ends {
     pub read: bool,
@@ -112,8 +112,14 @@ impl Fifo {
     fn wait_for(&self, end: End, before: u64) -> Result<(), Error> {
         while !self.present(end) && self.opens(end).load(Ordering::Acquire) == before {
             match self.joined.wait(crate::task::current(), None) {
-                WakeReason::Interrupted => return Err(Error::Interrupted),
-                WakeReason::Woken | WakeReason::TimedOut => {}
+                // The other side may have come before this task ran again. It
+                // was let through, so this open must be there for it.
+                WakeReason::Interrupted
+                    if !self.present(end) && self.opens(end).load(Ordering::Acquire) == before =>
+                {
+                    return Err(Error::Interrupted)
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -168,10 +174,15 @@ impl OpenFifo {
         ends: Ends,
         nonblock: bool,
     ) -> Result<Arc<OpenFifo>, Error> {
-        let fifo = Fifo::of(&node)?;
-        if nonblock && !ends.read && !fifo.present(End::Read) {
-            return Err(Error::NoReader);
-        }
+        let fifo = if nonblock && ends.write && !ends.read {
+            // Nobody has it open: no pipe is made to find that out.
+            let known = find(&OPEN.lock(), &node.key());
+            known
+                .filter(|fifo| fifo.present(End::Read))
+                .ok_or(Error::NoReader)?
+        } else {
+            Fifo::of(&node)?
+        };
         let reads = fifo.read_opens.load(Ordering::Acquire);
         let writes = fifo.write_opens.load(Ordering::Acquire);
         let unwritten = (!ends.write && !fifo.present(End::Write)).then_some(writes);

@@ -83,7 +83,7 @@ impl TreeFs for Ext2Tree<'_> {
     fn remove(&mut self, path: &str) -> Result<(), Ext2Error> {
         match self.0.lookup(path)?.kind {
             FileKind::Dir => self.0.rmdir(path),
-            FileKind::File | FileKind::Symlink => self.0.unlink(path),
+            FileKind::File | FileKind::Symlink | FileKind::Fifo => self.0.unlink(path),
         }
     }
 

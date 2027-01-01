@@ -229,8 +229,8 @@ pub(super) fn write_stream_rights(
     }
 }
 
-/// Send the user segments `parts`, in order, as ONE message on a `SOCK_SEQPACKET`
-/// socket (what `write`, `writev` and `sendmsg` mean there: a gather never splits
+/// Send the user segments `parts`, in order, in one write: a short vector on a
+/// pipe, or ONE message on a `SOCK_SEQPACKET` socket (what `write`, `writev` and `sendmsg` mean there: a gather never splits
 /// the record). Staged in one heap buffer; over the pipe capacity is `-EMSGSIZE`.
 pub(super) fn send_gathered(
     fd: u64,

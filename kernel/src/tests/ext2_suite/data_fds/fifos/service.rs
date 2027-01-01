@@ -154,7 +154,6 @@ pub fn refusals() -> Result<(), String> {
 
 /// Rights are those of whoever calls; the descriptor is not inherited.
 pub fn as_its_caller() -> Result<(), String> {
-    const F_GETFD: u64 = 1;
     let data = Data::new(0)?;
     with_services(|client| {
         for base in BASES {

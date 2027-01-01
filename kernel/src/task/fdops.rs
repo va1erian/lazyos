@@ -27,6 +27,15 @@ pub fn fd_open(entry: Fd) -> Option<usize> {
     opened
 }
 
+/// Whether [`fd_open`] would find a slot and the quota for one now: for an
+/// open with an effect elsewhere that a later refusal could not take back.
+pub fn fd_has_room() -> bool {
+    let mut tasks = TASKS.lock();
+    tasks[current()]
+        .as_mut()
+        .is_some_and(|task| task.fds.has_room())
+}
+
 /// Replace an open descriptor's entry, returning false for a closed slot. The
 /// old entry is returned for unlocked dropping by the caller (`bind` upgrades
 /// an unbound socket, `connect` a connected one).
@@ -241,8 +250,9 @@ pub fn fd_status(fd: usize) -> Option<u64> {
         Fd::Fifo { file } => {
             let access = match (file.ends().read, file.ends().write) {
                 (true, true) => 2, // O_RDWR
-                (false, _) => 1,
+                (false, true) => 1,
                 (true, false) => 0,
+                (false, false) => 0o10000000, // O_PATH
             };
             Some(access | (u64::from(file.nonblock()) * O_NONBLOCK))
         }
