@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use super::*;
 use crate::arch::time::monotonic_ns;
-use crate::ipc::mqueue::Until;
+use crate::ipc::mqueue::{Error, Until};
 use crate::task::wait::WaitQueue;
 use crate::task::{PriorityClass, WaitKind};
 
@@ -208,11 +208,9 @@ pub fn sender_wakes() -> Result<(), String> {
 /// from the start, which is the same place in the loop.
 pub fn signal_before_the_park() -> Result<(), String> {
     use crate::task::signal::{self, Disposition, SigInfo, SIGUSR1};
-    const CLOCK_NANOSLEEP: u64 = 230;
-    const ABSOLUTE: u64 = 1;
     world(|| {
         let me = super::notify::process()?;
-        let fd = make("q", 1, 8)?;
+        make("q", 1, 8)?;
         let handler = Disposition::Handler {
             handler: 0x40_1000,
             flags: 0,
@@ -223,19 +221,34 @@ pub fn signal_before_the_park() -> Result<(), String> {
         let info = SigInfo::user(me, 0);
         signal::kill(me, me as i64, SIGUSR1, info).map_err(|error| format!("{error:?}"))?;
         let until = [crate::wallclock::now_ns().0 + 2, 0];
+        // The queue itself: a system call that answers `EINTR` goes on to the
+        // handler, for which this process has no user frame.
+        let (queue, _) =
+            mqueue::open(root(), "q", (true, true), None).map_err(|e| format!("{e:?}"))?;
+        let wait = Some(Until::Wall(until[0] as u64, 0));
+        let message = || Message {
+            priority: 0,
+            data: b"a".to_vec(),
+        };
         // Blocked, it ends nothing.
-        let blocked = receive_until(fd, 8, Some([0, 0])).map(|_| ());
+        let blocked = queue.receive(Some(Until::At(0))).map(drop);
         signal::set_blocked(me, 0);
-        let empty = receive_until(fd, 8, Some(until)).map(|_| ());
-        let sent = send(fd, b"a", 0);
-        let full = send_until(fd, b"a", 0, Some(until));
-        let asleep = sys(CLOCK_NANOSLEEP, &[0, ABSOLUTE, until.as_ptr() as u64, 0]);
+        let empty = queue.receive(wait).map(drop);
+        let sent = queue.send(message(), wait);
+        let full = queue.send(message(), wait);
+        let asleep = process::linux::realtime_sleep_for_test(until[0] as u64, 0);
+        // Too late to be early: the time has come.
+        let over = process::linux::realtime_sleep_for_test(1, 0);
         signal::set_blocked(me, u64::MAX);
-        check!(blocked == Err(ETIMEDOUT), "blocked: {blocked:?}");
-        check!(empty == Err(EINTR), "receive: {empty:?}");
-        check!(sent == Ok(0), "a send with room: {sent:?}");
-        check!(full == Err(EINTR), "send: {full:?}");
-        check!(asleep == Err(EINTR), "clock_nanosleep: {asleep:?}");
+        check!(blocked == Err(Error::TimedOut), "blocked: {blocked:?}");
+        check!(empty == Err(Error::Interrupted), "receive: {empty:?}");
+        check!(sent == Ok(()), "a send with room: {sent:?}");
+        check!(full == Err(Error::Interrupted), "send: {full:?}");
+        check!(
+            asleep == EINTR.wrapping_neg(),
+            "clock_nanosleep: {asleep:?}"
+        );
+        check!(over == 0, "a past clock_nanosleep: {over:?}");
         Ok(())
     })
 }

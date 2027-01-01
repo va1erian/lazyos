@@ -193,7 +193,7 @@ const REALTIME_RECHECK_NS: u64 = NS_PER_SEC;
 
 /// Sleep until the wall clock reaches `(sec, nsec)`, following any
 /// `clock_settime` step in either direction within `REALTIME_RECHECK_NS`.
-fn sleep_until_realtime(sec: u64, nsec: u64) -> u64 {
+pub(super) fn sleep_until_realtime(sec: u64, nsec: u64) -> u64 {
     loop {
         let target = clock_deadline_ns(CLOCK_REALTIME, sec, nsec);
         let now = now_ns();

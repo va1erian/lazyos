@@ -334,3 +334,10 @@ extern "C" fn linux_dispatch(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u6
 pub fn restartable_for_test(nr: u64) -> bool {
     abi::restartable(nr)
 }
+
+/// An absolute `CLOCK_REALTIME` sleep without the signal delivery that ends a
+/// system call, which needs a user frame (suite only).
+#[cfg(lazyos_tests)]
+pub fn realtime_sleep_for_test(sec: u64, nsec: u64) -> u64 {
+    time::sleep_until_realtime(sec, nsec)
+}
