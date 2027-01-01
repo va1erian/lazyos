@@ -401,7 +401,7 @@ posix/pthread_attr_destroy/pthread_attr_destroy_3-1	PASS
 posix/pthread_attr_getdetachstate/pthread_attr_getdetachstate_1-1	PASS
 posix/pthread_attr_getdetachstate/pthread_attr_getdetachstate_1-2	PASS
 posix/pthread_attr_getinheritsched/pthread_attr_getinheritsched_1-1	PASS
-posix/pthread_attr_getschedparam/pthread_attr_getschedparam_1-1	BROK	unexpected error: pthread_attr_getschedparam 1-1: sched_get_priority_max
+posix/pthread_attr_getschedparam/pthread_attr_getschedparam_1-1	PASS
 posix/pthread_attr_getschedpolicy/pthread_attr_getschedpolicy_2-1	PASS
 posix/pthread_attr_getscope/pthread_attr_getscope_1-1	PASS
 posix/pthread_attr_getstack/pthread_attr_getstack_1-1	BROK	unexpected error: pthread_attr_getstack 1-1: pthread_attr_getstack: No error information
@@ -420,13 +420,13 @@ posix/pthread_attr_setinheritsched/pthread_attr_setinheritsched_2-2	BROK	Error a
 posix/pthread_attr_setinheritsched/pthread_attr_setinheritsched_2-3	BROK	unexpected error: scheduler 2-3: pthread_setschedparam
 posix/pthread_attr_setinheritsched/pthread_attr_setinheritsched_2-4	BROK	unexpected error: scheduler 2-4: pthread_setschedparam
 posix/pthread_attr_setinheritsched/pthread_attr_setinheritsched_4-1	PASS
-posix/pthread_attr_setschedparam/pthread_attr_setschedparam_1-1	FAIL	unexpected error: pthread_attr_setschedparam 1-1: sched_priority_get_max
-posix/pthread_attr_setschedparam/pthread_attr_setschedparam_1-2	FAIL	unexpected error: pthread_attr_setschedparam 1-2: sched_priority_get_max
+posix/pthread_attr_setschedparam/pthread_attr_setschedparam_1-1	PASS
+posix/pthread_attr_setschedparam/pthread_attr_setschedparam_1-2	PASS
 posix/pthread_attr_setschedparam/pthread_attr_setschedparam_1-3	BROK	unexpected error: scheduler 1-3: pthread_create
 posix/pthread_attr_setschedparam/pthread_attr_setschedparam_1-4	BROK	unexpected error: scheduler 1-4: pthread_create
 posix/pthread_attr_setschedparam/speculative/pthread_attr_setschedparam_speculative_3-1	FAIL	unexpected error: pthread_attr_setschedparam 3-1: sched_priority_get_max
 posix/pthread_attr_setschedparam/speculative/pthread_attr_setschedparam_speculative_3-2	FAIL	unexpected error: pthread_attr_setschedparam 3-2: sched_priority_get_max: Invalid argument
-posix/pthread_attr_setschedpolicy/pthread_attr_setschedpolicy_1-1	FAIL	Failed: policy: SCHED_OTHER, func: pthread_create(), rc: Function not implemented (38)
+posix/pthread_attr_setschedpolicy/pthread_attr_setschedpolicy_1-1	PASS
 posix/pthread_attr_setschedpolicy/pthread_attr_setschedpolicy_1-2	FAIL	Failed: policy: SCHED_FIFO, func: pthread_create(), rc: Function not implemented (38)
 posix/pthread_attr_setschedpolicy/pthread_attr_setschedpolicy_1-3	FAIL	Failed: policy: SCHED_RR, func: pthread_create(), rc: Function not implemented (38)
 posix/pthread_attr_setschedpolicy/pthread_attr_setschedpolicy_2-1	BROK	Failed: function: set_affinity_single status: Function not implemented(38)
@@ -738,7 +738,7 @@ posix/pthread_setcanceltype/pthread_setcanceltype_1-1	FAIL	Test FAILED: Cancel r
 posix/pthread_setcanceltype/pthread_setcanceltype_1-2	PASS
 posix/pthread_setcanceltype/pthread_setcanceltype_2-1	PASS
 posix/pthread_setschedparam/pthread_setschedparam_1-1	FAIL	Error at pthread_setschedparam: rc=38
-posix/pthread_setschedparam/pthread_setschedparam_1-2	CONF
+posix/pthread_setschedparam/pthread_setschedparam_1-2	BROK
 posix/pthread_setschedparam/pthread_setschedparam_4-1	BROK
 posix/pthread_setschedparam/pthread_setschedparam_5-1	FLAKY	threads under a stream of signals: such a test ends in a second or hangs with them asleep; cause unknown
 posix/pthread_setschedprio/pthread_setschedprio_1-1	BROK	Error at pthread_setschedparam: rc=38
@@ -782,13 +782,13 @@ posix/raise/raise_2-1	PASS
 posix/raise/raise_4-1	PASS
 posix/raise/raise_6-1	SIGNAL	signal 16
 posix/raise/raise_7-1	SIGNAL	signal 16
-posix/sched_get_priority_max/sched_get_priority_max_1-1	FAIL	An error occurs: Invalid argument
-posix/sched_get_priority_max/sched_get_priority_max_1-2	FAIL	An error occurs: Invalid argument
+posix/sched_get_priority_max/sched_get_priority_max_1-1	PASS
+posix/sched_get_priority_max/sched_get_priority_max_1-2	PASS
 posix/sched_get_priority_max/sched_get_priority_max_1-3	CONF	Does not support SS (SPORADIC SERVER)
 posix/sched_get_priority_max/sched_get_priority_max_1-4	PASS
 posix/sched_get_priority_max/sched_get_priority_max_2-1	PASS
-posix/sched_get_priority_min/sched_get_priority_min_1-1	FAIL	An error occurs: Invalid argument
-posix/sched_get_priority_min/sched_get_priority_min_1-2	FAIL	An error occurs: Invalid argument
+posix/sched_get_priority_min/sched_get_priority_min_1-1	PASS
+posix/sched_get_priority_min/sched_get_priority_min_1-2	PASS
 posix/sched_get_priority_min/sched_get_priority_min_1-3	CONF	Does not support SS (SPORADIC SERVER)
 posix/sched_get_priority_min/sched_get_priority_min_1-4	PASS
 posix/sched_get_priority_min/sched_get_priority_min_2-1	PASS
@@ -802,11 +802,11 @@ posix/sched_getscheduler/sched_getscheduler_1-1	FAIL	Unexpected error: Function 
 posix/sched_getscheduler/sched_getscheduler_3-1	FAIL	Returned code is -1.
 posix/sched_getscheduler/sched_getscheduler_4-1	FAIL	Unexpected error: Function not implemented
 posix/sched_getscheduler/sched_getscheduler_5-1	PASS
-posix/sched_getscheduler/sched_getscheduler_7-1	CONF	You don't have permission to change your UID.
+posix/sched_getscheduler/sched_getscheduler_7-1	FAIL	Testing with user 'bin' (uid: 1)
 posix/sched_rr_get_interval/sched_rr_get_interval_1-1	BROK	sched_setscheduler failed: 38 (Function not implemented)
 posix/sched_rr_get_interval/sched_rr_get_interval_2-1	BROK	sched_setscheduler failed: 38 (Function not implemented)
 posix/sched_rr_get_interval/sched_rr_get_interval_3-1	BROK	sched_setscheduler failed: 38 (Function not implemented)
-posix/sched_rr_get_interval/speculative/sched_rr_get_interval_speculative_5-1	BROK	sched_rr_get_interval() return -1 and sets errno == 38.
+posix/sched_rr_get_interval/speculative/sched_rr_get_interval_speculative_5-1	PASS
 posix/sched_setparam/25-2	NOTBUILT	does not compile against musl
 posix/sched_setparam/25-3	NOTBUILT	does not compile against musl
 posix/sched_setparam/25-4	NOTBUILT	does not compile against musl
@@ -825,7 +825,7 @@ posix/sched_setparam/sched_setparam_23-5	CONF	Does not support SS (SPORADIC SERV
 posix/sched_setparam/sched_setparam_23-6	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_23-7	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_25-1	BROK	An error occurs when calling sched_getscheduler(): Function not implemented
-posix/sched_setparam/sched_setparam_26-1	CONF	You don't have permission to change your UID.
+posix/sched_setparam/sched_setparam_26-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_27-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_5-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_9-1	BROK	An error occurs when calling shmget(): Function not implemented
@@ -838,9 +838,9 @@ posix/sched_setscheduler/sched_setscheduler_17-2	CONF	Does not support SS (SPORA
 posix/sched_setscheduler/sched_setscheduler_17-3	CONF	Does not support SS (SPORADIC SERVER)
 posix/sched_setscheduler/sched_setscheduler_17-4	CONF	Does not support SS (SPORADIC SERVER)
 posix/sched_setscheduler/sched_setscheduler_17-5	BROK	Failed: sched_getparam() rc: -1 errno: Function not implemented
-posix/sched_setscheduler/sched_setscheduler_17-6	CONF	You don't have permission to change your UID.
+posix/sched_setscheduler/sched_setscheduler_17-6	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setscheduler/sched_setscheduler_17-7	BROK	An error occurs when calling sched_getparam(): Function not implemented
-posix/sched_setscheduler/sched_setscheduler_19-1	BROK	An error occurs when calling sched_get_priority_max(): Invalid argument
+posix/sched_setscheduler/sched_setscheduler_19-1	FAIL	Unknow error: Function not implemented
 posix/sched_setscheduler/sched_setscheduler_19-2	CONF	Does not support SS (SPORADIC SERVER)
 posix/sched_setscheduler/sched_setscheduler_19-3	CONF	Does not support SS (SPORADIC SERVER)
 posix/sched_setscheduler/sched_setscheduler_19-4	CONF	Does not support SS (SPORADIC SERVER)
@@ -2072,7 +2072,7 @@ syscalls/get_mempolicy01	CONF	tst_test.c:1429: TCONF: test requires libnuma deve
 syscalls/get_mempolicy02	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
 syscalls/get_robust_list01	FAIL	get_robust_list01 3 TFAIL : get_robust_list01.c:144: get_robust_list failed unexpectedly: TEST_ERRNO=EPERM(1): Operation not permitted
 syscalls/getcontext01	CONF	tst_test.c:1429: TCONF: system doesn't have getcontext support
-syscalls/getcpu01	BROK	getcpu01.c:64: TBROK: sched_setaffinity(): ENOSYS (38)
+syscalls/getcpu01	PASS
 syscalls/getcpu02	PASS
 syscalls/getcwd01	PASS
 syscalls/getcwd02	PASS
@@ -2111,8 +2111,8 @@ syscalls/getpgrp01	PASS
 syscalls/getpid01	PASS
 syscalls/getppid01	PASS
 syscalls/getppid02	PASS
-syscalls/getpriority01	FAIL	getpriority01.c:37: TFAIL: getpriority(0, 0) failed: ENOSYS (38)
-syscalls/getpriority02	FAIL	getpriority02.c:51: TFAIL: getpriority(-1, 0) should fail with EINVAL: ENOSYS (38)
+syscalls/getpriority01	PASS
+syscalls/getpriority02	PASS
 syscalls/getrandom01	PASS
 syscalls/getrandom02	PASS
 syscalls/getrandom03	PASS
@@ -2508,11 +2508,11 @@ syscalls/nanosleep04	PASS
 syscalls/newuname01	BROK	newuname01.c:34: TBROK: Failed to open FILE '/proc/sys/kernel/hostname' for reading: ENOENT (2)
 syscalls/nftw01	FAIL	nftw01 1 TFAIL : tools.c:267: Test failed
 syscalls/nftw6401	FAIL	nftw6401 1 TFAIL : tools64.c:267: Test failed
-syscalls/nice01	BROK	nice01.c:31: TBROK: getpriority(0, 0) failed: ENOSYS (38)
-syscalls/nice02	FAIL	nice02.c:30: TFAIL: nice(50) returned -1: ENOSYS (38)
-syscalls/nice03	BROK	nice03.c:28: TBROK: getpriority(0, 0) failed: ENOSYS (38)
-syscalls/nice04	FAIL	nice04.c:30: TFAIL: nice(-10) should fail with EPERM: ENOSYS (38)
-syscalls/nice05	BROK	nice05.c:94: TBROK: sched_setaffinity(): ENOSYS (38)
+syscalls/nice01	PASS
+syscalls/nice02	PASS
+syscalls/nice03	PASS
+syscalls/nice04	PASS
+syscalls/nice05	FAIL	nice05.c:137: TFAIL: executes less cycles than the high nice thread, delta: -49194 ns
 syscalls/open01	PASS
 syscalls/open02	FAIL	open02.c:47: TFAIL: open() unprivileged O_RDONLY | O_NOATIME succeeded
 syscalls/open03	PASS
@@ -2740,30 +2740,30 @@ syscalls/rt_tgsigqueueinfo01	CONF	rt_tgsigqueueinfo01.c:50: TCONF: syscall(297) 
 syscalls/sbrk01	FAIL	sbrk01.c:27: TFAIL: sbrk(8192) returned 0x.. failed: ENOMEM (12)
 syscalls/sbrk02	PASS
 syscalls/sbrk03	CONF	tst_test.c:1432: TCONF: This arch 'x86_64' is not supported for test!
-syscalls/sched_get_priority_max01	FAIL	sched_get_priority_max01.c:40: TFAIL: SCHED_DEADLINE retval -1 != 0: EINVAL (22)
+syscalls/sched_get_priority_max01	PASS
 syscalls/sched_get_priority_max02	PASS
-syscalls/sched_get_priority_min01	FAIL	sched_get_priority_min01.c:40: TFAIL: SCHED_DEADLINE retval -1 != 0: EINVAL (22)
+syscalls/sched_get_priority_min01	PASS
 syscalls/sched_get_priority_min02	PASS
-syscalls/sched_getaffinity01	BROK	tst_test.c:1973: TBROK: Test killed by SIGSEGV!
+syscalls/sched_getaffinity01	PASS
 syscalls/sched_getattr01	BROK	sched_getattr01.c:50: TBROK: sched_setattr(0, {size=48, policy=6}, 0) failed: EINVAL (22)
 syscalls/sched_getattr02	PASS
 syscalls/sched_getparam01	PASS
-syscalls/sched_getparam03	FAIL	sched_getparam03.c:42: TFAIL: sched_getparam() with invalid address for param expected EINVAL: EFAULT (14)
-syscalls/sched_getscheduler01	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
+syscalls/sched_getparam03	PASS
+syscalls/sched_getscheduler01	FAIL	sched_getscheduler01.c:44: TFAIL: tv->sched_setscheduler(0, tc->policy, &p) failed: EINVAL (22)
 syscalls/sched_getscheduler02	PASS
-syscalls/sched_rr_get_interval01	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
-syscalls/sched_rr_get_interval02	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
-syscalls/sched_rr_get_interval03	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
-syscalls/sched_setaffinity01	CONF	sched_setaffinity01.c:69: TCONF: syscall(203) __NR_sched_setaffinity not supported on your arch
+syscalls/sched_rr_get_interval01	FAIL	sched_rr_get_interval01.c:49: TFAIL: sched_setscheduler() failed: EINVAL (22)
+syscalls/sched_rr_get_interval02	FAIL	sched_rr_get_interval02.c:42: TFAIL: sched_setscheduler() failed: EINVAL (22)
+syscalls/sched_rr_get_interval03	FAIL	sched_rr_get_interval03.c:65: TFAIL: sched_setscheduler() failed: EINVAL (22)
+syscalls/sched_setaffinity01	PASS
 syscalls/sched_setattr01	FAIL	sched_setattr01.c:54: TFAIL: sched_setattr() with valid parameters failed: EINVAL (22)
 syscalls/sched_setattr02	PASS
-syscalls/sched_setparam01	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
-syscalls/sched_setparam02	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
-syscalls/sched_setparam03	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
-syscalls/sched_setparam04	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
-syscalls/sched_setparam05	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
-syscalls/sched_setscheduler01	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
-syscalls/sched_setscheduler02	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
+syscalls/sched_setparam01	PASS
+syscalls/sched_setparam02	FAIL	sched_setparam02.c:41: TFAIL: tv->sched_setscheduler(0, tc->policy, &p) failed: EINVAL (22)
+syscalls/sched_setparam03	BROK	sched_setparam03.c:51: TBROK: sched_setscheduler(0, SCHED_FIFO, 1): EINVAL (22)
+syscalls/sched_setparam04	PASS
+syscalls/sched_setparam05	PASS
+syscalls/sched_setscheduler01	PASS
+syscalls/sched_setscheduler02	PASS
 syscalls/sched_setscheduler03	BROK	sched_setscheduler03.c:78: TBROK: setrlimit(13,0x..) failed: EPERM (1)
 syscalls/sched_setscheduler04	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/sched_yield01	PASS
@@ -2867,7 +2867,7 @@ syscalls/setpgid03	BROK	setpgid03.c:41: TBROK: tst_checkpoint_wait(0, 10000) fai
 syscalls/setpgrp01	PASS
 syscalls/setpgrp02	PASS
 syscalls/setpriority01	BROK	setpriority01.c:125: TBROK: Useradd failed (127)
-syscalls/setpriority02	FAIL	setpriority02.c:73: TFAIL: setpriority(-1, 0, -2) should fail with EINVAL: ENOSYS (38)
+syscalls/setpriority02	PASS
 syscalls/setregid01	PASS
 syscalls/setregid01_16	CONF	compat_tst_16.h:128: TCONF: 16-bit version of setregid() is not supported on your platform
 syscalls/setregid02	PASS

@@ -97,6 +97,45 @@ Returns `info`: `ProcessInfo` (map (`ProcessInfo`)).
 let result = sys::process::describe_thread(pid, tid);
 ```
 
+### `get_scheduling(tid)`
+
+`GetScheduling(tid: U32) -> (scheduling: Scheduling)`
+
+How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `tid` | `U32` | int |
+
+Returns `scheduling`: `Scheduling` (map (`Scheduling`)).
+
+```rhai
+let result = sys::process::get_scheduling(tid);
+```
+
+### `set_scheduling(tid, scheduling)`
+
+`SetScheduling(tid: U32, scheduling: Scheduling) -> ()`
+
+Change it. Of another process, to make the thread more important than it
+is, or to clear `reset_on_fork`, a caller needs privilege: `EPERM`. With policy `Idle` the nice
+value given is not looked at and the thread's stays.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `tid` | `U32` | int |
+| `scheduling` | `Scheduling` | map (`Scheduling`) |
+
+Returns `()`.
+
+```rhai
+let result = sys::process::set_scheduling(tid, scheduling);
+```
+
 ### `system()`
 
 `System() -> (info: SystemInfo)`
@@ -166,6 +205,18 @@ What the system says about itself.
 let value = sys::process::new_system_info();
 ```
 
+### `Scheduling`
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `policy` | `SchedPolicy` | string (`SchedPolicy` variant) |
+| `nice` | `I32` | int |
+| `reset_on_fork` | `Bool` | bool |
+
+```rhai
+let value = sys::process::new_scheduling();
+```
+
 ### `RunState`
 
 A string; the constants of this module are:
@@ -177,6 +228,16 @@ A string; the constants of this module are:
 - `RUN_STATE_ZOMBIE` = `"Zombie"`
 
 `RUN_STATE` is the array of all of them.
+
+### `SchedPolicy`
+
+A string; the constants of this module are:
+
+- `SCHED_POLICY_OTHER` = `"Other"`
+- `SCHED_POLICY_BATCH` = `"Batch"`
+- `SCHED_POLICY_IDLE` = `"Idle"`
+
+`SCHED_POLICY` is the array of all of them.
 
 ## See also
 

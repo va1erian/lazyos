@@ -136,6 +136,9 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
         crate::arch::exec::new_context(top, start.entry, user_process::USER_STACK_TOP - 16)
     };
     let class = PriorityClass::Normal;
+    let starter = parent.and_then(|at| tasks[at].as_ref());
+    let replaces = matches!(stdio, Stdio::InheritFrom(_));
+    let (sched, weight) = linuxstate::program_sched(starter, replaces, class);
     let pass = virtual_now(&tasks);
 
     // A supervised child starts with its supervisor's credentials (never the
@@ -167,7 +170,7 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
         frame: rsp,
         state: TaskState::Runnable,
         class,
-        weight: class.default_weight(),
+        weight,
         pass,
         cpu_ticks: 0,
         wake_reason: None,
@@ -180,7 +183,10 @@ pub(super) fn spawn_native<I: Image + ?Sized>(
         tls: 0,
         fds,
         cwd: None,
-        linux: LinuxExtras::default(),
+        linux: LinuxExtras {
+            sched,
+            ..LinuxExtras::default()
+        },
         output: Vec::new(),
         input: VecDeque::new(),
         guard: guard::State::new(),

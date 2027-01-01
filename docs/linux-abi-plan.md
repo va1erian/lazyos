@@ -204,15 +204,21 @@
 > `SCHED_DEADLINE` are `EPERM` without privilege and `EINVAL` with it (there is
 > no such policy to give), the utilization-clamp flags are `EOPNOTSUPP`, a bad
 > flag word is `EINVAL` and a `sched_attr` that is too small or has unknown
-> non-zero tail bytes is `E2BIG` (Linux's size handshake). Still missing, and
-> `ENOSYS` so that nothing can change the policy or nice value behind
-> `sched_getattr`: `sched_setscheduler`/`sched_setparam` (142, 144),
-> `setpriority`/`getpriority` (140, 141), `sched_setaffinity` (so musl's
-> `pthread_setschedparam` and `pthread_setschedprio`, which call the first
-> two, fail; WTF calls `sched_setattr` directly). `SCHED_IDLE` ignores the
-> attr's nice value and keeps the task's own, as Linux does. Tests:
+> non-zero tail bytes is `E2BIG` (Linux's size handshake). The rest
+> of the family is there too, by the same rules: `sched_setscheduler`,
+> `sched_setparam`, `setpriority`, `getpriority` (140 to 144),
+> `sched_rr_get_interval` and `sched_setaffinity`, and so are `GetScheduling`
+> and `SetScheduling` of `os.lazy.process.v1`
+> ([`architecture/processes.md`](architecture/processes.md)). musl refuses
+> `sched_setscheduler` and its like in the library (`ENOSYS`), so programs
+> linked with it reach them through `pthread_setschedparam` and raw calls
+> only. `SCHED_IDLE` ignores the
+> attr's nice value and keeps the task's own, as Linux does. LTP's `nice05`
+> fails for another reason: the CPU-time clocks (`CLOCK_THREAD_CPUTIME_ID` and
+> those of `pthread_getcpuclockid`) return the wall clock, so it compares two
+> readings of that. Tests:
 > `compat_schedattr_*` (a two-thread soak, the same-process rule, dead slots,
-> odd pids, the guard-demotion case).
+> odd pids, the guard-demotion case) and `compat_sched_*`.
 >
 > **JIT-style executable memory: supported (#773).** `mmap` with `PROT_EXEC`,
 > W^X flips with `mprotect` (RW -> RX -> RW, with another thread executing the

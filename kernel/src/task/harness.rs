@@ -133,6 +133,11 @@ pub fn finish(index: usize, code: u64) {
     super::process::finish(index, code);
 }
 
+/// What an `execve` of the current thread does to its process's leadership.
+pub fn take_over() {
+    super::family::take_over();
+}
+
 /// Make `parent` the parent of `slot`, without a fork.
 pub fn set_parent(slot: usize, parent: usize) {
     if let Some(task) = TASKS.lock()[slot].as_mut() {

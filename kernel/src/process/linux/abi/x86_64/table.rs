@@ -11,8 +11,8 @@ use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, fifos, filerw, filesys, futex, inotify, io, iov,
     libpath, links, locks, mem, memfd, misc, mmapvfs, mqueue, mremap, msgio, pathops, pipes,
-    procattr, procctl, resources, robust, schedattr, select, sendfile, sig, socket, stat, statx,
-    time, timers, wait,
+    procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile, sig, socket,
+    stat, statx, time, timers, wait,
 };
 use crate::task;
 
@@ -133,8 +133,8 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
             uaddr2: a5,
             val3: a6,
         }),
-        204 => misc::sys_sched_getaffinity(a3, a2), // sched_getaffinity(pid, len, mask)
-        217 => dents::sys_getdents64(a1, a2, a3),   // getdents64
+        204 => schedcalls::sys_sched_getaffinity(a1, a2, a3),
+        217 => dents::sys_getdents64(a1, a2, a3), // getdents64
         218 => procctl::sys_set_tid_address(a1),
         222 => timers::sys_timer_create(a1, a2, a3), // timer_create(clock, sevp, timerid)
         223 => timers::sys_timer_settime(a1, a2, a3, a4), // timer_settime(id, flags, new, old)
@@ -215,9 +215,16 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
         100 => resources::sys_times(a1),
         115 => procattr::sys_getgroups(a1, a2),
         116 => procattr::sys_setgroups(a1, a2),
-        143 => procattr::sys_sched_getparam(a1, a2),
-        145 => procattr::sys_sched_getscheduler(a1),
-        146 | 147 => procattr::sys_sched_priority_bound(a1),
+        140 => schedcalls::sys_getpriority(a1, a2),
+        141 => schedcalls::sys_setpriority(a1, a2, a3),
+        142 => schedcalls::sys_sched_setparam(a1, a2),
+        143 => schedcalls::sys_sched_getparam(a1, a2),
+        144 => schedcalls::sys_sched_setscheduler(a1, a2, a3),
+        145 => schedcalls::sys_sched_getscheduler(a1),
+        146 => schedcalls::sys_sched_get_priority_max(a1),
+        147 => schedcalls::sys_sched_get_priority_min(a1),
+        148 => schedcalls::sys_sched_rr_get_interval(a1, a2),
+        203 => schedcalls::sys_sched_setaffinity(a1, a2, a3),
         157 => procattr::sys_prctl(a1, a2, a3),
         160 => resources::sys_setrlimit(a1, a2),
         // reboot: only `init` stops the machine (docs/shutdown.md).

@@ -1,6 +1,6 @@
 //! Per-process attributes and hints: `prctl`, the
-//! supplementary group list (`getgroups`/`setgroups`), `sched_yield`, the
-//! scheduler queries, and `madvise`.
+//! supplementary group list (`getgroups`/`setgroups`), `sched_yield` and
+//! `madvise`.
 //!
 //! Each call either does what Linux does or refuses what it cannot honour
 //! (`EINVAL`/`EPERM`); none answers success for an effect that does not happen.
@@ -9,7 +9,7 @@ use crate::ipc::credentials::{self, CAP_SETUID};
 use crate::task;
 use crate::user_ptr;
 
-use super::errno::{err, EFAULT, EINVAL, EPERM, ESRCH};
+use super::errno::{err, EFAULT, EINVAL, EPERM};
 
 const PR_SET_PDEATHSIG: u64 = 1;
 const PR_GET_PDEATHSIG: u64 = 2;
@@ -116,36 +116,6 @@ pub(super) fn sys_setgroups(size: u64, list: u64) -> u64 {
 pub(super) fn sys_sched_yield() -> u64 {
     task::switch::yield_now();
     0
-}
-
-/// `sched_getscheduler(pid)`: the policy `sched_setattr` set (`SCHED_OTHER`
-/// unless it was), with `SCHED_RESET_ON_FORK` ORed in when that flag is on.
-pub(super) fn sys_sched_getscheduler(pid: u64) -> u64 {
-    match super::schedattr::target(pid).map(super::schedattr::policy_of) {
-        Ok(Some(policy)) => policy,
-        Ok(None) => err(ESRCH),
-        Err(errno) => errno,
-    }
-}
-
-/// `sched_getparam(pid, param)`: priority 0, as for any `SCHED_OTHER` task.
-pub(super) fn sys_sched_getparam(pid: u64, param: u64) -> u64 {
-    if let Err(errno) = super::schedattr::target(pid) {
-        return errno;
-    }
-    match user_ptr::try_write::<i32>(param, 0) {
-        Ok(()) => 0,
-        Err(_) => err(EFAULT),
-    }
-}
-
-/// `sched_get_priority_max/min(policy)`: `SCHED_OTHER`/`BATCH`/`IDLE` have
-/// only priority 0; the real-time policies are not offered.
-pub(super) fn sys_sched_priority_bound(policy: u64) -> u64 {
-    match policy {
-        0 | 3 | 5 => 0,
-        _ => err(EINVAL),
-    }
 }
 
 const MADV_NORMAL: u64 = 0;

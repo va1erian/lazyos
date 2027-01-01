@@ -25,6 +25,7 @@ are doing. Native programs ask the kernel through Messenger; Linux programs read
 | `/proc/<pid>/stat`, `status`, `comm` | `Describe` | state, parent, group, session, threads, nice value, CPU time, ids, name |
 | `/proc/<pid>/task/` | `ListThreads` | the threads that still run, and the first one |
 | `/proc/<pid>/task/<tid>/...` | `DescribeThread` | the same of one thread |
+| none; `sched_getattr` and the calls around it | `GetScheduling`, `SetScheduling` | how a thread shares the processor ([processes.md](processes.md)) |
 | `/proc/cmdline`, `/proc/sys/kernel/{pid_max,threads-max,tainted,ostype,osrelease,hostname}` | `System` | the system about itself |
 
 `/proc/self` is the caller's process and `/proc/thread-self` the calling thread.

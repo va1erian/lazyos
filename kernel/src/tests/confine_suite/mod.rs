@@ -32,6 +32,7 @@ mod files;
 mod links;
 mod policy;
 mod procs;
+mod scheduling;
 mod tty;
 
 /// The user the harness task runs as, and who owns the "private" files.
@@ -369,6 +370,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
         tty::terminal_reads_are_eof,
     ),
     ("confine_signals_stay_in_the_process", procs::signals),
+    ("confine_scheduling_is_its_own", scheduling::own),
     ("confine_dangerous_calls_stay_unimplemented", procs::enosys),
     (
         "confine_reload_revoke_and_sticky",

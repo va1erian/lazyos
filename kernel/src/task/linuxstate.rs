@@ -164,6 +164,24 @@ pub(super) fn for_thread(parent: &mut Task, leader: usize, share: ThreadShare) -
     }
 }
 
+/// The scheduling and the weight a new program of `class` starts with: what the
+/// task that started it passes on to a child, or the defaults. A program that
+/// `replaces` that task (an `execve`) keeps all of it.
+pub(super) fn program_sched(
+    parent: Option<&Task>,
+    replaces: bool,
+    class: PriorityClass,
+) -> (SchedState, u16) {
+    let sched = match parent.map(|task| task.linux.sched) {
+        Some(sched) if replaces => sched,
+        Some(sched) => sched.for_child(),
+        None => SchedState::default(),
+    };
+    let base = class.default_weight();
+    let weight = super::nice::weight(base, i32::from(sched.nice), sched.is_idle());
+    (sched, weight)
+}
+
 /// The extras of a forked process: nothing shared, the same program.
 pub(super) fn for_fork(parent: &Task) -> LinuxExtras {
     LinuxExtras {

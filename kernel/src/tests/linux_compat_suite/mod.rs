@@ -29,6 +29,7 @@ mod schedattr;
 mod schedattr_more;
 mod schedattr_race;
 mod schedattr_target;
+pub(super) mod schedcalls;
 mod scmrights;
 mod select;
 mod termios;
@@ -466,10 +467,6 @@ pub(super) const CASES: &[(&str, Test)] = &[
     (
         "compat_schedattr_unprivileged_needs_same_process",
         schedattr_unprivileged_needs_same_process,
-    ),
-    (
-        "compat_schedattr_other_setters_not_offered",
-        schedattr_other_setters_not_offered,
     ),
     (
         "compat_schedattr_applies_after_guard_demotion",

@@ -1,5 +1,6 @@
-//! `sched_setattr` (314) and `sched_getattr` (315), and the policy that
-//! `sched_getscheduler` reports.
+//! `sched_setattr` (314) and `sched_getattr` (315), and the rules every call
+//! that changes a policy or a nice value goes by ([`super::schedcalls`] has the
+//! others, `os.lazy.process.v1` is the native one).
 //!
 //! LazyOS schedules by class and stride weight ([`crate::task::nice`]), not by
 //! Linux policies, so the calls do what can be honoured and refuse the rest:
@@ -13,18 +14,16 @@
 //!   `RLIMIT_NICE` 0.
 //! * `SCHED_FIFO`, `SCHED_RR` and `SCHED_DEADLINE` are `EPERM` without
 //!   privilege, as on Linux without `CAP_SYS_NICE`. With it they are `EINVAL`:
-//!   LazyOS has no such policy to give, and `sched_get_priority_max` says so.
+//!   LazyOS has no such policy to give.
 //! * The utilization-clamp flags are `EOPNOTSUPP` (a Linux kernel built
 //!   without `CONFIG_UCLAMP_TASK` answers the same).
-//! * `sched_setscheduler`, `sched_setparam`, `setpriority` and `getpriority`
-//!   are not offered (`ENOSYS`), so this is the only way to change a task's
-//!   policy or nice value and `sched_getattr` and `sched_getscheduler` cannot
-//!   disagree with another setter. Adding one means routing it through
-//!   [`decide`] and [`task::sched_update`].
+//! * Every change is a [`SchedChange`] that [`decide`] judges, so no call gives
+//!   more than another.
 //! * `pid` is a thread id (a task slot) checked on all 64 bits ([`target`]).
 //!   Without privilege a caller may change only tasks of its own process
 //!   (same thread-group leader) and uid: a native service task that shares the
-//!   uid of a session is not its to re-weight. Reading is open.
+//!   uid of a session is not its to re-weight. Reading is open, but for a confined
+//!   caller no process but its own is there (`ESRCH`).
 //!
 //! Privilege is `CAP_SYS_ADMIN` (LazyOS has no `CAP_SYS_NICE`; nobody is root
 //! and a session user holds no capability). The size handling is Linux's:
@@ -33,18 +32,19 @@
 //! `sched_getattr` writes `min(size, 56)` bytes, never more.
 
 use crate::ipc::credentials::{self, CAP_SYS_ADMIN};
-use crate::task::{self, linuxstate::SchedState, nice, SchedTarget, UpdateError};
+use crate::ipc::kernel_services;
+use crate::task::{self, linuxstate::SchedState, nice, SchedGroup, SchedTarget, UpdateError};
 use crate::user_ptr;
 use alloc::vec;
 
-use super::errno::{err, E2BIG, EFAULT, EINVAL, EOPNOTSUPP, EPERM, ESRCH};
+use super::errno::{err, E2BIG, EACCES, EFAULT, EINVAL, EOPNOTSUPP, EPERM, ESRCH};
 
-const SCHED_OTHER: u32 = 0;
-const SCHED_FIFO: u32 = 1;
-const SCHED_RR: u32 = 2;
-const SCHED_BATCH: u32 = 3;
-const SCHED_IDLE: u32 = 5;
-const SCHED_DEADLINE: u32 = 6;
+pub(super) const SCHED_OTHER: u32 = 0;
+pub(super) const SCHED_FIFO: u32 = 1;
+pub(super) const SCHED_RR: u32 = 2;
+pub(super) const SCHED_BATCH: u32 = 3;
+pub(super) const SCHED_IDLE: u32 = 5;
+pub(super) const SCHED_DEADLINE: u32 = 6;
 
 const FLAG_RESET_ON_FORK: u64 = 0x01;
 const FLAG_RECLAIM: u64 = 0x02;
@@ -60,17 +60,30 @@ const SIZE_NOW: usize = 56;
 /// Largest `sched_attr` size accepted: a page, as Linux does.
 const MAX_ATTR_SIZE: usize = crate::mem::PAGE_SIZE as usize;
 /// Highest real-time priority Linux accepts.
-const MAX_RT_PRIO: u32 = 99;
+pub(super) const MAX_RT_PRIO: u32 = 99;
 
-/// The fields of `struct sched_attr` the calls look at.
-struct Attr {
-    policy: u32,
-    flags: u64,
-    nice: i32,
-    priority: u32,
-    runtime: u64,
-    deadline: u64,
-    period: u64,
+/// What a call asks for. What is `None` stays as it is.
+#[derive(Default)]
+pub(super) struct SchedChange {
+    pub(super) policy: Option<u32>,
+    pub(super) nice: Option<i32>,
+    pub(super) priority: u32,
+    pub(super) reset: Reset,
+    /// The `FLAG_*` of `sched_setattr`; `policy`, `nice` and `reset` say what
+    /// those about them do.
+    pub(super) flags: u64,
+    pub(super) runtime: u64,
+    pub(super) deadline: u64,
+    pub(super) period: u64,
+}
+
+/// What becomes of `reset_on_fork`.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Reset {
+    #[default]
+    Clear,
+    Set,
+    Keep,
 }
 
 fn le32(bytes: &[u8], at: usize) -> u32 {
@@ -83,7 +96,7 @@ fn le64(bytes: &[u8], at: usize) -> u64 {
 
 /// Read the caller's `sched_attr` (`Err` is the errno to return), as
 /// Linux's `sched_copy_attr` does.
-fn read_attr(uattr: u64) -> Result<Attr, u64> {
+fn read_attr(uattr: u64) -> Result<SchedChange, u64> {
     let Ok(declared) = user_ptr::try_read::<u32>(uattr) else {
         return Err(err(EFAULT));
     };
@@ -117,10 +130,18 @@ fn read_attr(uattr: u64) -> Result<Attr, u64> {
             Err(e) => return Err(e),
         }
     }
-    Ok(Attr {
-        policy: le32(&raw, 4),
-        flags: le64(&raw, 8),
-        nice: le32(&raw, 16) as i32,
+    let flags = le64(&raw, 8);
+    let keep_policy = flags & FLAG_KEEP_POLICY != 0;
+    Ok(SchedChange {
+        policy: (!keep_policy).then(|| le32(&raw, 4)),
+        nice: (flags & FLAG_KEEP_PARAMS == 0).then(|| le32(&raw, 16) as i32),
+        // Linux keeps the flag with the policy.
+        reset: match flags & FLAG_RESET_ON_FORK {
+            _ if keep_policy => Reset::Keep,
+            0 => Reset::Clear,
+            _ => Reset::Set,
+        },
+        flags,
         priority: le32(&raw, 20),
         runtime: le64(&raw, 24),
         deadline: le64(&raw, 32),
@@ -129,7 +150,7 @@ fn read_attr(uattr: u64) -> Result<Attr, u64> {
 }
 
 /// Linux's `__checkparam_dl`, for the part that is about the numbers.
-fn deadline_params_ok(attr: &Attr) -> bool {
+fn deadline_params_ok(attr: &SchedChange) -> bool {
     const MIN_RUNTIME: u64 = 1 << 10;
     let period = if attr.period == 0 {
         attr.deadline
@@ -148,7 +169,7 @@ fn privileged() -> bool {
 
 /// Largest pid the calls accept (`pid_t` is an `int`; the register holds the
 /// rest of the 64 bits, which must not be dropped: 1 << 32 is not the caller).
-const PID_MAX: u64 = i32::MAX as u64;
+pub(super) const PID_MAX: u64 = i32::MAX as u64;
 
 /// The slot `pid` names (0 is the caller), or the errno: `EINVAL` for a value
 /// that is no `pid_t` (checked on all 64 bits, before any lookup), `ESRCH` for
@@ -157,30 +178,22 @@ pub(super) fn target(pid: u64) -> Result<usize, u64> {
     if pid > PID_MAX {
         return Err(err(EINVAL));
     }
-    let slot = if pid == 0 {
-        task::current()
-    } else {
-        pid as usize
-    };
-    if task::priority(slot).is_none() {
-        return Err(err(ESRCH));
-    }
-    Ok(slot)
+    named(pid as usize).ok_or(err(ESRCH))
 }
 
-/// The policy and flags `sched_getscheduler` reports for `slot` (`None` when
-/// the slot holds no task).
-pub(super) fn policy_of(slot: usize) -> Option<u64> {
-    const RESET_ON_FORK: u64 = 0x4000_0000;
-    let state = task::sched_read(slot)?;
-    Some(
-        u64::from(state.policy)
-            | if state.reset_on_fork {
-                RESET_ON_FORK
-            } else {
-                0
-            },
-    )
+/// The slot of the task `tid` names, 0 being the caller, if the caller may know
+/// of it.
+pub(super) fn named(tid: usize) -> Option<usize> {
+    if tid == 0 {
+        return Some(task::current());
+    }
+    task::sched_named(tid).filter(|slot| in_sight(*slot))
+}
+
+/// Whether the caller may know of the task in `slot`: a confined one only of its
+/// own process, as in `/proc`.
+pub(super) fn in_sight(slot: usize) -> bool {
+    kernel_services::process::in_sight(task::family::process_of(slot))
 }
 
 /// `sched_setattr(pid, attr, flags)`.
@@ -210,35 +223,80 @@ struct Caller {
     leader: usize,
 }
 
-/// Validate and apply `attr` to `slot`; the errno on refusal. The decision,
+impl Caller {
+    fn current() -> Self {
+        Self {
+            allowed: privileged(),
+            uid: credentials::of(task::current()).uid,
+            leader: task::linuxstate::tgid(),
+        }
+    }
+
+    /// Whether `target` is the caller's to change. Without privilege only its
+    /// own process is: a native service task that happens to share the uid is
+    /// not.
+    fn may_change(&self, target: &SchedTarget) -> bool {
+        self.allowed || (target.cred.uid == self.uid && target.leader == self.leader)
+    }
+}
+
+/// Validate and apply `change` to `slot`; the errno on refusal. The decision,
 /// the stored state and the weight are one step under the task-table lock
 /// ([`task::sched_update`]), so no other thread's change can fall between the
 /// checks and the store.
-fn apply(slot: usize, attr: &Attr) -> Result<(), u64> {
-    let caller = Caller {
-        allowed: privileged(),
-        uid: credentials::of(task::current()).uid,
-        leader: task::linuxstate::tgid(),
-    };
-    match task::sched_update(slot, |target| decide(attr, &caller, &target)) {
-        Ok(()) => Ok(()),
-        Err(UpdateError::NoSuchTask) => Err(ESRCH),
-        Err(UpdateError::Refused(errno)) => Err(errno),
+pub(super) fn apply(slot: usize, change: &SchedChange) -> Result<(), u64> {
+    let caller = Caller::current();
+    update(slot, |target| decide(change, &caller, &target))
+}
+
+/// Give `slot`, one of `group`, the nice value `level` and leave the rest (`setpriority`).
+/// Raising its importance is `EACCES`, as on Linux, and not `EPERM`.
+pub(super) fn renice(group: SchedGroup, slot: usize, level: i32) -> Result<(), u64> {
+    let caller = Caller::current();
+    let changed = task::sched_update_in(group, slot, |target| {
+        if !caller.may_change(&target) {
+            return Err(EPERM);
+        }
+        if level < i32::from(target.state.nice) && !caller.allowed {
+            return Err(EACCES);
+        }
+        Ok(SchedState {
+            nice: level as i8,
+            ..target.state
+        })
+    });
+    changed.map_err(errno_of)
+}
+
+/// Whether the caller may change how `slot` is scheduled at all.
+pub(super) fn may_change(slot: usize) -> bool {
+    let caller = Caller::current();
+    let seen = task::sched_update(slot, |target| Err(caller.may_change(&target)));
+    matches!(seen, Err(UpdateError::Refused(true)))
+}
+
+fn update(
+    slot: usize,
+    decide: impl FnOnce(SchedTarget) -> Result<SchedState, u64>,
+) -> Result<(), u64> {
+    task::sched_update(slot, decide).map_err(errno_of)
+}
+
+fn errno_of(error: UpdateError<u64>) -> u64 {
+    match error {
+        UpdateError::NoSuchTask => ESRCH,
+        UpdateError::Refused(errno) => errno,
     }
 }
 
 /// The state `attr` asks `target` to have, or the errno that refuses it. Runs
 /// under the task-table lock: pure, no allocation.
-fn decide(attr: &Attr, caller: &Caller, target: &SchedTarget) -> Result<SchedState, u64> {
+fn decide(attr: &SchedChange, caller: &Caller, target: &SchedTarget) -> Result<SchedState, u64> {
     let old = target.state;
     if attr.flags & !FLAG_ALL != 0 {
         return Err(EINVAL);
     }
-    let policy = if attr.flags & FLAG_KEEP_POLICY != 0 {
-        u32::from(old.policy)
-    } else {
-        attr.policy
-    };
+    let policy = attr.policy.unwrap_or(u32::from(old.policy));
     if !matches!(
         policy,
         SCHED_OTHER | SCHED_FIFO | SCHED_RR | SCHED_BATCH | SCHED_IDLE | SCHED_DEADLINE
@@ -257,16 +315,17 @@ fn decide(attr: &Attr, caller: &Caller, target: &SchedTarget) -> Result<SchedSta
     if attr.flags & FLAG_UTIL_CLAMP != 0 {
         return Err(EOPNOTSUPP);
     }
-    let reset_on_fork = attr.flags & FLAG_RESET_ON_FORK != 0;
-    let level = attr.nice.clamp(nice::MIN_NICE, nice::MAX_NICE);
-    let keep_params = attr.flags & FLAG_KEEP_PARAMS != 0;
+    let reset_on_fork = match attr.reset {
+        Reset::Clear => false,
+        Reset::Set => true,
+        Reset::Keep => old.reset_on_fork,
+    };
     // As in Linux's `__sched_setscheduler`, a nice value belongs to the fair
     // policies only: `SCHED_IDLE` neither applies `sched_nice` nor needs
     // privilege for it (a zeroed attr, which `chrt --idle` sends, must work).
-    let new_nice = if keep_params || policy == SCHED_IDLE {
-        i32::from(old.nice)
-    } else {
-        level
+    let new_nice = match attr.nice {
+        Some(level) if policy != SCHED_IDLE => level.clamp(nice::MIN_NICE, nice::MAX_NICE),
+        _ => i32::from(old.nice),
     };
 
     if realtime || deadline {
@@ -275,10 +334,8 @@ fn decide(attr: &Attr, caller: &Caller, target: &SchedTarget) -> Result<SchedSta
     let raises = new_nice < i32::from(old.nice);
     let leaves_idle = old.is_idle() && policy != SCHED_IDLE;
     let unsets_reset = old.reset_on_fork && !reset_on_fork;
-    // Without privilege only the caller's own process is its to re-weight: a
-    // native service task that happens to share the uid is not.
-    let foreign = target.cred.uid != caller.uid || target.leader != caller.leader;
-    if !caller.allowed && (foreign || raises || leaves_idle || unsets_reset) {
+    let needs = raises || leaves_idle || unsets_reset;
+    if !caller.may_change(target) || (needs && !caller.allowed) {
         return Err(EPERM);
     }
     Ok(SchedState {

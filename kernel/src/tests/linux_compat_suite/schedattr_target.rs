@@ -11,7 +11,6 @@ use crate::task::guard::WINDOW_TICKS;
 use crate::task::PriorityClass;
 
 const GETPARAM: u64 = 143;
-const SETSCHEDULER: u64 = 144;
 const ESRCH: u64 = neg(3);
 
 /// `sched_getparam(pid, &mut priority)`.
@@ -185,29 +184,6 @@ pub fn schedattr_unprivileged_needs_same_process() -> Result<(), String> {
                 && task::weight(stranger) == Some(task::MIN_WEIGHT),
             "the administrator's change did not land"
         );
-        Ok(())
-    })
-}
-
-/// `sched_setscheduler`, `sched_setparam`, `setpriority` and `getpriority` are
-/// not offered (`ENOSYS`). WTF calls `sched_setattr` directly, but musl's
-/// `pthread_setschedparam` calls `sched_setscheduler` and `pthread_setschedprio`
-/// calls `sched_setparam`, so those two library calls fail until the syscalls
-/// are wired in. Nothing can change a task's policy or nice value behind
-/// `sched_getattr`'s back, and the two views agree by construction. Pinned here
-/// so wiring one of them in has to route it through `schedattr`.
-pub fn schedattr_other_setters_not_offered() -> Result<(), String> {
-    scoped(USER, || {
-        for (nr, name) in [
-            (140, "getpriority"),
-            (141, "setpriority"),
-            (142, "sched_setparam"),
-            (SETSCHEDULER, "sched_setscheduler"),
-        ] {
-            let got = sys(nr, &[0, 0, 0]);
-            check!(got == ENOSYS, "{name} returned {got:#x}, not ENOSYS");
-        }
-        check!(getattr(0)?.policy == OTHER, "the probes changed the policy");
         Ok(())
     })
 }

@@ -38,6 +38,13 @@ pub const RUN_STATE_STOPPED: u32 = 3;
 /// `RunState::Zombie` wire value.
 pub const RUN_STATE_ZOMBIE: u32 = 4;
 
+/// `SchedPolicy::Other` wire value.
+pub const SCHED_POLICY_OTHER: u32 = 0;
+/// `SchedPolicy::Batch` wire value.
+pub const SCHED_POLICY_BATCH: u32 = 1;
+/// `SchedPolicy::Idle` wire value.
+pub const SCHED_POLICY_IDLE: u32 = 2;
+
 /// The three ids of a user or a group (`docs/architecture/identity.md`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnerIds {
@@ -241,6 +248,41 @@ pub fn decode_system_info(body: &[u8]) -> Result<SystemInfo, Error> {
     Ok(out)
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scheduling {
+    pub policy: u32,
+    pub nice: i32,
+    pub reset_on_fork: bool,
+}
+
+pub fn encode_scheduling(value: &Scheduling) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.policy)?;
+    target.i32(2, value.nice)?;
+    target.bool(3, value.reset_on_fork)?;
+    Ok(target.finish())
+}
+
+pub fn decode_scheduling(body: &[u8]) -> Result<Scheduling, Error> {
+    let mut out = Scheduling::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.policy = field.as_u32()?;
+            }
+            2 => {
+                out.nice = field.as_i32()?;
+            }
+            3 => {
+                out.reset_on_fork = field.as_bool()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 /// `List` method id.
 pub const METHOD_LIST: u32 = 220805025;
 /// How long a client waits for `List`'s reply: at most 5000 ms (`deadline` in the `.midl`).
@@ -269,6 +311,20 @@ pub const METHOD_DESCRIBETHREAD_DEADLINE: libmessenger::client::Deadline = libme
 /// Whether a client resends `DescribeThread` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_DESCRIBETHREAD_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
+/// `GetScheduling` method id.
+pub const METHOD_GETSCHEDULING: u32 = 145358369;
+/// How long a client waits for `GetScheduling`'s reply: at most 5000 ms (`deadline` in the `.midl`).
+pub const METHOD_GETSCHEDULING_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(5000);
+/// Whether a client resends `GetScheduling` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_GETSCHEDULING_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
+/// `SetScheduling` method id.
+pub const METHOD_SETSCHEDULING: u32 = 573674701;
+/// How long a client waits for `SetScheduling`'s reply: at most 5000 ms (`deadline` in the `.midl`).
+pub const METHOD_SETSCHEDULING_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(5000);
+/// Whether a client resends `SetScheduling` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_SETSCHEDULING_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
 /// `System` method id.
 pub const METHOD_SYSTEM: u32 = 254903484;
 /// How long a client waits for `System`'s reply: at most 5000 ms (`deadline` in the `.midl`).
@@ -490,6 +546,84 @@ pub fn decode_describe_thread_reply(body: &[u8]) -> Result<DescribeThreadReply, 
     Ok(out)
 }
 
+/// How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GetSchedulingArgs {
+    pub tid: u32,
+}
+
+pub fn encode_get_scheduling_args(value: &GetSchedulingArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.tid)?;
+    Ok(target.finish())
+}
+
+pub fn decode_get_scheduling_args(body: &[u8]) -> Result<GetSchedulingArgs, Error> {
+    let mut out = GetSchedulingArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.tid = field.as_u32()?;
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GetSchedulingReply {
+    pub scheduling: Scheduling,
+}
+
+pub fn encode_get_scheduling_reply(value: &GetSchedulingReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.raw(Kind::Struct, 1, &encode_scheduling(&value.scheduling)?)?;
+    Ok(target.finish())
+}
+
+pub fn decode_get_scheduling_reply(body: &[u8]) -> Result<GetSchedulingReply, Error> {
+    let mut out = GetSchedulingReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.scheduling = decode_scheduling(field.payload)?;
+        }
+    }
+    Ok(out)
+}
+
+/// Change it. Of another process, to make the thread more important than it
+/// is, or to clear `reset_on_fork`, a caller needs privilege: `EPERM`. With policy `Idle` the nice
+/// value given is not looked at and the thread's stays.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetSchedulingArgs {
+    pub tid: u32,
+    pub scheduling: Scheduling,
+}
+
+pub fn encode_set_scheduling_args(value: &SetSchedulingArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.tid)?;
+    target.raw(Kind::Struct, 2, &encode_scheduling(&value.scheduling)?)?;
+    Ok(target.finish())
+}
+
+pub fn decode_set_scheduling_args(body: &[u8]) -> Result<SetSchedulingArgs, Error> {
+    let mut out = SetSchedulingArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.tid = field.as_u32()?;
+            }
+            2 => {
+                out.scheduling = decode_scheduling(field.payload)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 /// What the system says about itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SystemReply {
@@ -640,6 +774,45 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(reply.info)
     }
 
+    /// How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none.
+    ///
+    /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
+    pub fn get_scheduling(&self, tid: u32) -> Result<Scheduling, ClientError> {
+        self.get_scheduling_within(tid, METHOD_GETSCHEDULING_DEADLINE)
+    }
+
+    /// [`Self::get_scheduling`] with the caller's deadline instead of the IDL's.
+    pub fn get_scheduling_within(&self, tid: u32, within: libmessenger::client::Deadline) -> Result<Scheduling, ClientError> {
+        let wire_body = encode_get_scheduling_args(&GetSchedulingArgs { tid }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_GETSCHEDULING, wire_body, wire_objects, within, METHOD_GETSCHEDULING_RETRY)
+            ?;
+        let reply = decode_get_scheduling_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
+        Ok(reply.scheduling)
+    }
+
+    /// Change it. Of another process, to make the thread more important than it
+    /// is, or to clear `reset_on_fork`, a caller needs privilege: `EPERM`. With policy `Idle` the nice
+    /// value given is not looked at and the thread's stays.
+    ///
+    /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
+    pub fn set_scheduling(&self, tid: u32, scheduling: &Scheduling) -> Result<(), ClientError> {
+        self.set_scheduling_within(tid, scheduling, METHOD_SETSCHEDULING_DEADLINE)
+    }
+
+    /// [`Self::set_scheduling`] with the caller's deadline instead of the IDL's.
+    pub fn set_scheduling_within(&self, tid: u32, scheduling: &Scheduling, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_set_scheduling_args(&SetSchedulingArgs { tid, scheduling: scheduling.clone() }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_SETSCHEDULING, wire_body, wire_objects, within, METHOD_SETSCHEDULING_RETRY)
+            ?;
+        Ok(())
+    }
+
     /// What the system says about itself.
     ///
     /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
@@ -682,6 +855,14 @@ pub trait Server {
     /// none.
     fn describe_thread(&mut self, cx: &libmessenger::server::Caller, pid: u32, tid: u32) -> Result<ProcessInfo, libmessenger::server::Fault>;
 
+    /// How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none.
+    fn get_scheduling(&mut self, cx: &libmessenger::server::Caller, tid: u32) -> Result<Scheduling, libmessenger::server::Fault>;
+
+    /// Change it. Of another process, to make the thread more important than it
+    /// is, or to clear `reset_on_fork`, a caller needs privilege: `EPERM`. With policy `Idle` the nice
+    /// value given is not looked at and the thread's stays.
+    fn set_scheduling(&mut self, cx: &libmessenger::server::Caller, tid: u32, scheduling: Scheduling) -> Result<(), libmessenger::server::Fault>;
+
     /// What the system says about itself.
     fn system(&mut self, cx: &libmessenger::server::Caller) -> Result<SystemInfo, libmessenger::server::Fault>;
 }
@@ -721,6 +902,18 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.describe_thread(&cx, args.pid, args.tid), |value| encode_describe_thread_reply(&DescribeThreadReply { info: value }))
+        }
+        METHOD_GETSCHEDULING if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_get_scheduling_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.get_scheduling(&cx, args.tid), |value| encode_get_scheduling_reply(&GetSchedulingReply { scheduling: value }))
+        }
+        METHOD_SETSCHEDULING if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_set_scheduling_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.set_scheduling(&cx, args.tid, args.scheduling), |()| Ok(Vec::new()))
         }
         METHOD_SYSTEM if id == INTERFACE_ID => {
             libmessenger::server::finish(id, method, server.system(&cx), |value| encode_system_reply(&SystemReply { info: value }))

@@ -80,6 +80,8 @@ mod procpid;
 mod resources;
 pub mod robust;
 mod schedattr;
+mod schedcalls;
+pub(crate) mod scheduling;
 mod select;
 pub(crate) mod shebang;
 

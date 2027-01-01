@@ -149,7 +149,7 @@ pub(super) fn rejoin(task: &mut Task, now: u64) {
 /// Returns whether the slot holds a task.
 ///
 /// This is the native/Linux-neutral priority API used by the kernel and tools;
-/// Linux `nice`/`setpriority` are not routed here yet (see the module docs).
+/// Linux `nice`/`setpriority` change the weight only ([`sched_update`]).
 #[allow(dead_code)] // tool/test API; callers arrive with the scheduler features
 pub fn set_priority(slot: usize, class: PriorityClass) -> bool {
     let mut tasks = TASKS.lock();

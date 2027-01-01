@@ -52,6 +52,11 @@ pub fn running_as(pid: usize) -> usize {
     first_thread(&super::TASKS.lock(), pid)
 }
 
+/// The process `slot` belongs to, by its leader's slot.
+pub fn process_of(slot: usize) -> usize {
+    leader_of(&super::TASKS.lock(), slot)
+}
+
 /// The calling task's `execve` has ended the other threads, or is about to: the
 /// process goes on as this one, if it is not the leader.
 pub(super) fn take_over() {

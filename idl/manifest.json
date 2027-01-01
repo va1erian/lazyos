@@ -2484,6 +2484,20 @@
         "retry": "safe"
       },
       {
+        "name": "GetScheduling",
+        "id": 145358369,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "SetScheduling",
+        "id": 573674701,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
         "name": "System",
         "id": 254903484,
         "oneway": false,

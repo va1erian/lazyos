@@ -75,7 +75,7 @@ pub(super) fn sys_clock_gettime(clock: u64, out: u64) -> u64 {
 
 /// Write a `struct timespec` at `out`; a pointer whose two words do not fit
 /// in user memory (including one near `u64::MAX`) is a [`user_ptr::Fault`].
-fn write_timespec(out: u64, sec: u64, nsec: u64) -> Result<(), user_ptr::Fault> {
+pub(super) fn write_timespec(out: u64, sec: u64, nsec: u64) -> Result<(), user_ptr::Fault> {
     user_ptr::try_write::<i64>(out, sec as i64)?;
     user_ptr::try_write_field::<i64>(out, 8, nsec as i64)
 }
