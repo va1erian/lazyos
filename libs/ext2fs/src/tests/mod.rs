@@ -23,6 +23,7 @@ mod link_fresh;
 mod link_journal;
 mod malformed;
 mod narrow;
+mod new_names;
 mod ops;
 mod ops_state;
 mod pause;

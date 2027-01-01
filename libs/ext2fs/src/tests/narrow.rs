@@ -286,7 +286,6 @@ fn sync_file_patches_the_right_inode_in_a_later_group() {
     );
     let image = crashed(&disk);
     assert!(read_all(&image, synced, 5_000) == [8u8; 5_000]);
-    // The neighbour's inode was not carried along: it is not on the disk yet.
-    let mut buf = [0u8; 16];
-    assert!(image.read_handle(neighbour, 0, &mut buf).is_err());
+    // The neighbour's went along as an empty file, whose data is not there yet.
+    assert!(read_all(&image, neighbour, 90_000).is_empty());
 }

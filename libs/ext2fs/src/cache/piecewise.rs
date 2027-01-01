@@ -184,7 +184,10 @@ impl BlockCache {
         result?;
         self.stats.write_requests += 1;
         self.stats.written += run.len() as u64;
-        for &(_, _, index) in run {
+        for &(phase, block, index) in run {
+            if phase == Phase::Inodes && self.slots[index].shadow.is_none() {
+                self.table_landed(block, index);
+            }
             let slot = &mut self.slots[index];
             slot.snap = false;
             match slot.shadow.take() {

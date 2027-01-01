@@ -43,8 +43,8 @@ impl Ext2 {
             }
             other => other,
         }?;
-        // A directory takes no second name, so only the others are worth
-        // remembering.
+        // Not a directory: it takes no second name, and `mkdir`'s barrier
+        // writes its inode before there is a name for it.
         if let (false, Some(cache)) = (is_dir, &self.cache) {
             cache.lock().mark_inode_fresh(ino);
         }

@@ -17,7 +17,9 @@
 //! An inode table block holds many inodes, so an inode is written by patching
 //! its slot into the block as the disk has it: the neighbours' newer inodes
 //! (and the pointers in them) stay in the cache with their data. The cached
-//! block stays dirty until a full writeback.
+//! block stays dirty until a full writeback. Only inodes the disk has none of
+//! go along too, since a directory block may name them: a new file is empty
+//! there until its own data is written ([`super::fresh`]).
 //!
 //! The superblock (free counters, `s_state`) is left for the next commit
 //! unless it is asked for by number: counters that disagree with the bitmaps
@@ -25,7 +27,9 @@
 
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+use core::ops::Range;
 
+use super::fresh::{is_dead, standalone};
 use super::roles::Phase;
 use super::{page, BlockCache};
 use crate::{BlockIo, IoError};
@@ -41,6 +45,55 @@ pub(crate) struct Targets<'a> {
     /// Also dirty content blocks with no known owner (directories, anything
     /// not tagged): not knowing whose they are, they may be the caller's.
     pub unknown: bool,
+}
+
+/// Most inode-table blocks patched in one request: each takes a buffer, and the
+/// host's heap may be short while it holds the volume.
+const TABLE_RUN: usize = 4;
+
+/// The entries of one inode-table block that a subset writes.
+struct Patch {
+    /// The block's first inode, and the bytes an entry takes.
+    first: u32,
+    entry: usize,
+    /// Entries written as the cache has them.
+    wanted: Vec<u32>,
+    /// Entries that may be dead on the disk, written as [`standalone`].
+    new: Vec<u32>,
+}
+
+impl Patch {
+    fn slot(&self, ino: u32) -> Range<usize> {
+        let at = (ino - self.first) as usize * self.entry;
+        at..at + self.entry
+    }
+
+    /// Put the entries of `cached` into `image`, the block as the disk has it.
+    fn apply(&self, image: &mut [u8], cached: &[u8]) {
+        for slot in self.wanted.iter().map(|&ino| self.slot(ino)) {
+            image[slot.clone()].copy_from_slice(&cached[slot]);
+        }
+        for slot in self.new.iter().map(|&ino| self.slot(ino)) {
+            // One that is alive on the disk has been written after all.
+            if is_dead(&image[slot.clone()]) {
+                image[slot.clone()].copy_from_slice(&cached[slot.clone()]);
+                standalone(&mut image[slot]);
+            }
+        }
+    }
+
+    /// Put the entries of `image`, just written, into the older version
+    /// `shadow`, but leave it what it has of a new inode.
+    fn keep(&self, shadow: &mut [u8], image: &[u8]) {
+        for slot in self.wanted.iter().map(|&ino| self.slot(ino)) {
+            shadow[slot.clone()].copy_from_slice(&image[slot]);
+        }
+        for slot in self.new.iter().map(|&ino| self.slot(ino)) {
+            if is_dead(&shadow[slot.clone()]) {
+                shadow[slot.clone()].copy_from_slice(&image[slot]);
+            }
+        }
+    }
 }
 
 impl BlockCache {
@@ -105,60 +158,79 @@ impl BlockCache {
         let mut start = 0;
         while start < order.len() {
             io.pace();
-            let (phase, block, index) = order[start];
-            if phase == Phase::Inodes {
-                self.write_inode_slots(io, block, index, targets.inodes)?;
-                start += 1;
-                continue;
+            let mut end = self.run_end(&order, start);
+            if order[start].0 == Phase::Inodes {
+                end = end.min(start + TABLE_RUN);
             }
-            let end = self.run_end(&order, start);
-            self.write_run(io, &order[start..end])?;
+            let run = &order[start..end];
+            match run[0].0 {
+                Phase::Inodes => self.write_inode_slots(io, run, targets.inodes)?,
+                _ => self.write_run(io, run)?,
+            }
             start = end;
         }
         Ok(())
     }
 
-    /// Write inode-table block `block`, carrying only the entries of
-    /// `wanted` from the cache and the rest as the disk has them. When that
-    /// is the cached block exactly, it is an ordinary write and the block
-    /// becomes clean.
+    /// Write the inode-table blocks of `run` (consecutive), carrying only the
+    /// entries of `wanted` from the cache, those the disk has not got yet as
+    /// [`standalone`], and the rest as the disk has them. A block that is then
+    /// as the cache has it becomes clean.
     fn write_inode_slots(
         &mut self,
         io: &dyn BlockIo,
-        block: u64,
-        index: usize,
+        run: &[(Phase, u64, usize)],
         wanted: &[u32],
     ) -> Result<(), IoError> {
-        let range = self.roles.inodes_of(block).unwrap_or(0..0);
-        self.inodes_patched(wanted);
         let size = self.block_size;
-        let entry = self.roles.inode_size as usize;
-        let mut image = alloc::vec![0u8; size];
+        let sector = run[0].1 * self.sectors_per_block;
+        let mut images = alloc::vec![0u8; run.len() * size];
         // A failed read is the caller's error alone, not a failed writeback.
-        io.read_sectors(block * self.sectors_per_block, &mut image)?;
-        let cached = &page(&self.slots[index])[..size];
-        for &ino in wanted.iter().filter(|ino| range.contains(ino)) {
-            let at = (ino - range.start) as usize * entry;
-            image[at..at + entry].copy_from_slice(&cached[at..at + entry]);
+        let mut bufs: Vec<&mut [u8]> = images.chunks_mut(size).collect();
+        io.read_sectors_vectored(sector, &mut bufs)?;
+        self.inodes_patched(wanted);
+        let mut patches = Vec::with_capacity(run.len());
+        for (&(_, block, index), image) in run.iter().zip(images.chunks_mut(size)) {
+            let patch = self.patch(block, wanted);
+            self.inodes_patched(&patch.new);
+            patch.apply(image, &page(&self.slots[index])[..size]);
+            patches.push(patch);
         }
-        if image[..] == *cached {
-            return self.write_run(io, &[(Phase::Inodes, block, index)]);
-        }
-        if let Err(error) = io.write_sectors(block * self.sectors_per_block, &image) {
+        let bufs: Vec<&[u8]> = images.chunks(size).collect();
+        if let Err(error) = io.write_sectors_vectored(sector, &bufs) {
             self.failed = true;
             return Err(error);
         }
         self.stats.write_requests += 1;
-        self.stats.written += 1;
-        // A piecewise writeback may still hold this block's older version:
-        // it must not take back what was just made durable.
-        if let Some(shadow) = &mut self.slots[index].shadow {
-            for &ino in wanted.iter().filter(|ino| range.contains(ino)) {
-                let at = (ino - range.start) as usize * entry;
-                shadow.bytes[at..at + entry].copy_from_slice(&image[at..at + entry]);
+        self.stats.written += run.len() as u64;
+        for ((&(_, block, index), image), patch) in run.iter().zip(&bufs).zip(&patches) {
+            self.inodes_landed(block, image);
+            if **image == page(&self.slots[index])[..size] {
+                self.landed(index);
+            } else if let Some(shadow) = &mut self.slots[index].shadow {
+                // A piecewise writeback may still hold this block's older
+                // version: it must not take back what was just made durable.
+                patch.keep(&mut shadow.bytes, image);
             }
         }
         Ok(())
+    }
+
+    /// What [`BlockCache::write_inode_slots`] changes in table block `block`.
+    fn patch(&self, block: u64, wanted: &[u32]) -> Patch {
+        let range = self.roles.inodes_of(block).unwrap_or(0..0);
+        let mut new = self.unwritten_in(range.clone());
+        new.retain(|ino| !wanted.contains(ino));
+        Patch {
+            first: range.start,
+            entry: self.roles.inode_size as usize,
+            wanted: wanted
+                .iter()
+                .copied()
+                .filter(|ino| range.contains(ino))
+                .collect(),
+            new,
+        }
     }
 
     /// The blocks to write, sorted by (phase, block).
@@ -180,10 +252,10 @@ impl BlockCache {
             let wanted = match phase {
                 Phase::Alloc => true,
                 Phase::Super => asked(block),
-                Phase::Inodes => self
-                    .roles
-                    .inodes_of(block)
-                    .is_some_and(|range| targets.inodes.iter().any(|ino| range.contains(ino))),
+                Phase::Inodes => self.roles.inodes_of(block).is_some_and(|range| {
+                    targets.inodes.iter().any(|ino| range.contains(ino))
+                        || self.unwritten.range(range).next().is_some()
+                }),
                 Phase::Fresh | Phase::Content => {
                     let owned =
                         slot.owner != 0 && targets.owners.binary_search(&slot.owner).is_ok();

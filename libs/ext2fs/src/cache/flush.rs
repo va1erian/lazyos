@@ -109,15 +109,32 @@ impl BlockCache {
         result?;
         self.stats.write_requests += 1;
         self.stats.written += run.len() as u64;
-        for &(_, _, index) in run {
-            let slot = &mut self.slots[index];
-            slot.dirty = false;
-            slot.fresh = false;
-            // The disk now has this version, newer than any snapshot's.
-            slot.snap = false;
-            slot.shadow = None;
-            self.dirty -= 1;
+        for &(phase, block, index) in run {
+            if phase == Phase::Inodes {
+                self.table_landed(block, index);
+            }
+            self.landed(index);
         }
         Ok(())
+    }
+
+    /// The disk has the block of slot `index` as the cache does, newer than
+    /// any snapshot's version.
+    pub(super) fn landed(&mut self, index: usize) {
+        let slot = &mut self.slots[index];
+        slot.dirty = false;
+        slot.fresh = false;
+        slot.snap = false;
+        slot.shadow = None;
+        self.dirty -= 1;
+    }
+
+    /// [`BlockCache::inodes_landed`] for a block written from slot `index`.
+    pub(super) fn table_landed(&mut self, block: u64, index: usize) {
+        let Some(held) = self.slots[index].page.take() else {
+            return;
+        };
+        self.inodes_landed(block, &held.bytes()[..self.block_size]);
+        self.slots[index].page = Some(held);
     }
 }

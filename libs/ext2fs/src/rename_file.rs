@@ -91,6 +91,12 @@ impl Ext2 {
             *from.parent = *to.parent;
         }
 
+        if let Some((lost, inode)) = &victim {
+            if le16(inode, INO_LINKS) <= 1 {
+                self.forget_new_inode(*lost);
+            }
+        }
+
         // 3. Drop the old name and the extra link. If the old name cannot be
         // removed, the file keeps both names (and both links), but the new
         // name is committed: the victim lost its entry, so it is released
