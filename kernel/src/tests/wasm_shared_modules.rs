@@ -340,17 +340,22 @@ pub fn refused(most: i64, more: i64) -> Vec<u8> {
     body.module()
 }
 
-/// `_start` creates a 4 KiB buffer, so its task holds a copy, then counts
-/// a word down from `spin` with no call, and returns: a program the
-/// deadline timer may not take, spinning.
-pub fn pinned_spinner(spin: i64) -> Vec<u8> {
+/// `_start` counts a word down from `free` with no call, creates a 4 KiB
+/// buffer, so its task holds a copy, counts down from `spin` and returns: a
+/// program the deadline timer may take, and then one it may not.
+pub fn pinned_spinner(free: i64, spin: i64) -> Vec<u8> {
     let mut body = Body::default();
+    count_down(&mut body, free);
     create(&mut body, 4096);
-    body.i32(COUNT).i64(spin).store(0);
+    count_down(&mut body, spin);
+    body.module()
+}
+
+fn count_down(body: &mut Body, from: i64) {
+    body.i32(COUNT).i64(from).store(0);
     body.op(&[0x03, 0x40]); // loop
     body.i32(COUNT).word(COUNT).i64(1).op(&[0x7d]).store(0); // i64.sub
     body.word(COUNT).i64(0).op(&[0x52, 0x0d, 0x00, 0x0b]); // i64.ne, br_if 0, end
-    body.module()
 }
 
 /// `_start` creates a 4 KiB buffer, so its task holds a copy, then spins

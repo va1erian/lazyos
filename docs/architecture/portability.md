@@ -1893,9 +1893,10 @@ they invalidate the one-CPU statics the backend keeps (`HOME`, the mask,
   buffers of 1 to 13 and 1 to 11 pages, the break grown by at most 25
   pages. `wasm_shared_buffer_refused_create_keeps_memory`: 640 creates,
   then refused ones, none moving the break. Both fail with the old
-  placement. `wasm_preempt_pinned_program_waits`: a copy holder spins
-  about 400 ms; the timer takes nothing and steps once or twice (23 times
-  with a look each period). `wasm_shared_buffer_call_cost` reports the
+  placement. `wasm_preempt_pinned_program_waits`: a program spins and is
+  taken, then makes a copy and spins about 400 ms more; from the copy on
+  the timer takes nothing and steps once or twice (23 times with a look
+  each period). `wasm_shared_buffer_call_cost` reports the
   cost of 20,000 calls: before the review 42.6 us a call with no copy and
   62.9 us holding a 64 KiB copy; now 42.1 and 42.2 us (the host's enter
   is in both).

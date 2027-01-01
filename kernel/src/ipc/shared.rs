@@ -55,6 +55,8 @@ mod registry;
 mod stats;
 mod types;
 
+#[cfg(all(lazyos_tests, target_arch = "wasm32"))]
+pub use copies::made as copy_made;
 #[cfg(lazyos_tests)]
 pub use copies::{counts as copy_counts, is_copy};
 #[cfg(target_arch = "wasm32")]

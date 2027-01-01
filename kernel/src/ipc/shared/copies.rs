@@ -237,6 +237,8 @@ impl Copies {
             stale: true,
         });
         count_copy(table, true);
+        #[cfg(all(lazyos_tests, target_arch = "wasm32"))]
+        made::note();
     }
 
     /// Drop the copy at `va` of `table`, its range kept as a spare; false
@@ -359,6 +361,29 @@ pub fn is_copy(table: AddressSpace, va: u64) -> bool {
         .live
         .iter()
         .any(|copy| copy.table == table.raw() && copy.va == va)
+}
+
+/// What the deadline timer had done when the last copy was made, for the
+/// suite: until then it may take the program that made it.
+#[cfg(all(lazyos_tests, target_arch = "wasm32"))]
+pub mod made {
+    use core::sync::atomic::{AtomicU64, Ordering};
+
+    static STEPS: AtomicU64 = AtomicU64::new(0);
+    static TAKES: AtomicU64 = AtomicU64::new(0);
+    static AT_NS: AtomicU64 = AtomicU64::new(0);
+
+    pub(super) fn note() {
+        STEPS.store(crate::arch::preempt_steps(), Ordering::Relaxed);
+        TAKES.store(crate::arch::preempt_takes(), Ordering::Relaxed);
+        AT_NS.store(crate::arch::time::monotonic_ns(), Ordering::Relaxed);
+    }
+
+    /// Its steps and takes until then, and the time (`monotonic_ns`).
+    pub fn last() -> (u64, u64, u64) {
+        let read = |word: &AtomicU64| word.load(Ordering::Relaxed);
+        (read(&STEPS), read(&TAKES), read(&AT_NS))
+    }
 }
 
 /// Copies recorded now, and spare ranges kept, for the suite.
