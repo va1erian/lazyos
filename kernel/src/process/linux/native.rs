@@ -274,14 +274,23 @@ pub(crate) fn launch<A: AsRef<[u8]>, I: crate::process::image::Image + ?Sized>(
     elf: &I,
     argv: &[A],
 ) -> Result<usize, u64> {
-    let slot = spawn(file, elf, argv)?;
     let me = task::current();
-    if task::dethread().is_err() {
-        // This process is ending, or another thread's `execve` won.
-        let _ = signal::kill(me, slot as i64, signal::SIGKILL, SigInfo::kernel());
+    // This process is ending, or another thread's `execve` won.
+    if signal::killed(me) {
         return Err(EAGAIN);
     }
-    crate::ipc::credentials::settle_process(me, task::linuxstate::tgid());
+    let slot = spawn(file, elf, argv)?;
+    if task::dethread().is_err() {
+        task::abandon_child(slot);
+        return Err(EAGAIN);
+    }
+    let leader = task::linuxstate::tgid();
+    crate::ipc::credentials::settle_process(me, leader);
+    // A leader that ended keeps the pid until the program exits. What it held
+    // in the Messenger fabric goes now, as in a Linux program's `set_aspace`.
+    if let Some(space) = task::aspace_of(me).filter(|_| leader != me) {
+        crate::ipc::teardown_task(leader, space, true);
+    }
     Ok(slot)
 }
 

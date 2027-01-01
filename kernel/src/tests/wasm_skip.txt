@@ -958,6 +958,7 @@ spawn_stdio_hands_descriptors trusted hands the syscall surface kernel buffers, 
 spawn_soak_dev_label_cycles trusted hands the syscall surface kernel buffers, and needs disk too
 native_exec_argv_with_spaces_reaches_program trusted hands the syscall surface kernel buffers, and needs program too
 native_exec_spawn_inherits_fds_args_and_reports_status trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_a_lost_launch_leaves_no_child program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 native_exec_a_launch_settles_the_pid program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 native_exec_reap_is_specific_to_the_child program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 native_exec_failures_report_errno_without_leaking trusted hands the syscall surface kernel buffers, and needs program too

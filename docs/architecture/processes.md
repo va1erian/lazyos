@@ -449,7 +449,13 @@ match the calling task, which is `sh`'s expendable fork child:
    the caller's descriptor table except `FD_CLOEXEC` entries (`EAGAIN` when no
    task slot is free, `ENOMEM`, `ENOEXEC` for an image that will not load, all
    without leaking the slot or the half-built address space);
-3. parks on the child-exit queue until *that* child exits (`reap_child_slot`)
+3. ends the other threads of its own process (`task::dethread`) and takes the
+   program's identity for its pid ([identity.md](identity.md), rule 5). This
+   comes after the spawn, so that a program that does not start costs the caller
+   nothing; the program may already run while the last threads leave. If the
+   process is being killed meanwhile, or another thread's `execve` got there
+   first, the program is killed and the kernel collects it;
+4. parks on the child-exit queue until *that* child exits (`reap_child_slot`)
    and calls `exit_group` with its status, so `sh`'s `wait4` sees the program's
    exit code (`128 + signal` if it faulted) exactly as for a Linux command.
 
