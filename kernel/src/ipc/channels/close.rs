@@ -212,7 +212,7 @@ pub(super) fn close_side(channel_id: u64, side: usize) -> Vec<u64> {
 /// the channel endpoints it was moving.
 fn discard_queued(message: &Queued, orphans: &mut Vec<u64>) {
     release_queued(message);
-    release_queued_quota(message.origin.uid, message.bytes.len());
+    release_queued_quota(message.payer, message.bytes.len());
     orphans.extend(channel_objects(&message.objects));
 }
 

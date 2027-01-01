@@ -28,7 +28,7 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
 | `CAP_SYS_ADMIN`, `CAP_SYS_TIME`, `CAP_AUDIT_READ` | mounts/driver grants, clock, audit stream |
 | `CAP_IPC_CONTROL` | manage other services' endpoints; registry proxy |
 | `CAP_SETUID` | use the credential transition gate |
-| `CAP_KILL` | signal tasks of another uid (`kill`/`tkill`/`tgkill`); otherwise only same-uid targets (and `SIGCONT` within a session) |
+| `CAP_KILL` | signal tasks of another uid (`kill`/`tkill`/`tgkill`); otherwise only targets of the same user ([identity.md](identity.md), rule 7; and `SIGCONT` within a session) |
 | `CAP_DEV_CLAIM` | list and claim devices through syscall 23 (the coarse gate; the class ACL rule `os.kernel.dev.<class>` and the `Device` handle rights bound what a claim can do) |
 | `CAP_INPUT_RAW` | drain the raw input event bus through syscall 25 (`kernel/src/input/rawsys.rs`; every keystroke passes through it, so `init` stamps it onto `inputd` alone; see [../input-plan.md](../input-plan.md)) |
 | `CAP_INPUT_SOURCE` | publish onto the raw input bus as a registered source (syscall 25 ops 4-6; `usbd`); grants no reading |
@@ -39,7 +39,8 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
 - `Cred { uid, gid, caps, label_id, session }`; a program the kernel starts is
   `Cred::ROOT` (uid 0, all caps), and every task another task creates (`spawn`,
   `fork`, `clone`) starts with a copy of its creator's credentials
-  (`credentials::inherit`), so a child is never more privileged than its
+  (`credentials::inherit`; `inherit_program` for a new program, which gets no ids
+  to come back to, [identity.md](identity.md)), so a child is never more privileged than its
   parent. State is keyed by task slot; userspace has no direct write.
 - `transition(actor, target, cred)` is the one audited path: the actor needs
   `CAP_SETUID`, the request may never widen privilege (uid 0 only by root, caps
@@ -273,7 +274,7 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
 | `Handles` | 1024 | handle open/duplicate |
 | `Fds` | `4 * limit.fd_max` | every open descriptor slot (open, dup, dup2, fork, spawn copies); `EMFILE` at the cap (#483) |
 | `QueueBytes` / `QueueDepth` | 4 MiB / 1024 messages | channel enqueue, charged to sender uid |
-| `CpuTicks` | 2^32 | every timer tick, booked to the running task's uid; past the limit its tasks pay 8x the stride (#483) |
+| `CpuTicks` | 2^32 | every timer tick, booked to the user who pays for the running task ([identity.md](identity.md), "Home"); past the limit its tasks pay 8x the stride (#483) |
 | `DeviceClaims` | 8 | `dev::claim` |
 | `Channels` | a quarter of `MAX_CHANNELS` | channel create / connect |
 | `DmaMemory` | half the DMA pool, at least 8 MiB | `dev::dma_alloc` contiguous pool bytes |

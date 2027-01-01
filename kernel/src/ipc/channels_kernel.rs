@@ -91,6 +91,7 @@ pub fn post_from_kernel(channel_id: u64, side: usize, parcel_bytes: &[u8]) -> Re
     let queued = Queued {
         sender: crate::task::KERNEL_TASK,
         origin: super::SenderId::KERNEL,
+        payer: super::SenderId::KERNEL.uid,
         method: parcel.header.method,
         flags: parcel.header.flags,
         txn: None,

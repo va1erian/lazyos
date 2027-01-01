@@ -17,13 +17,14 @@ they did not have.
 ## What counts
 
 Every task has one stamped identity: user, group, capability bits, label and
-session. Files, services, quotas and the audit log judge the task by it and by
+session. Files, services and the audit log judge the task by it and by
 nothing else. Its user and group are what Unix calls the *effective* ids.
 
 Beside it the kernel keeps, per task, the real and the saved ids and the
-capability bits the task put away. They are only ids it may come back to. Two
-calls look at them: `access` asks about the real user, as on Linux, and a signal
-is judged by the real and saved user of the task it is sent to.
+capability bits the task put away. They are only ids it may come back to. Only
+three things look at them: `access` asks about the real user, as on Linux, a
+signal is judged by the real and saved user of the task it is sent to, and quotas
+by the user the task started as ("Home", below).
 
 ## Rules
 

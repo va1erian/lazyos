@@ -4,8 +4,7 @@
 use super::*;
 use crate::fs::vfs::Id;
 use crate::ipc::credentials::{self, reason, Change, Cred, Ids, Whose, CAP_SETUID};
-use crate::ipc::{audit, channels, handles};
-use crate::quota::{self, Resource};
+use crate::ipc::{audit, channels};
 use crate::task::signal::{self, SigInfo, SignalError};
 use crate::tests::vfs_client::{with_services, Direct};
 use messenger_generated::os_lazy_identity_v1 as wire;
@@ -15,7 +14,7 @@ const SYS_ACCESS: u64 = 21;
 const SYS_SETUID: u64 = 105;
 const SYS_SETREUID: u64 = 113;
 const SYS_SETREGID: u64 = 114;
-const SYS_SETRESUID: u64 = 117;
+pub(super) const SYS_SETRESUID: u64 = 117;
 const SYS_SETRESGID: u64 = 119;
 const SYS_GETRESUID: u64 = 118;
 const SYS_FACCESSAT2: u64 = 439;
@@ -23,9 +22,9 @@ const SYS_FACCESSAT2: u64 = 439;
 const NONE: u64 = u32::MAX as u64;
 const EPERM: u64 = (-1i64) as u64;
 const EACCES: u64 = (-13i64) as u64;
-const NOBODY: u32 = 65534;
+pub(super) const NOBODY: u32 = 65534;
 
-fn call(nr: u64, a1: u64, a2: u64, a3: u64) -> u64 {
+pub(super) fn call(nr: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     process::linux::dispatch_for_test(nr, a1, a2, a3)
 }
 
@@ -43,13 +42,13 @@ pub(super) fn three(whose: Whose) -> [u32; 3] {
     [real, effective, saved]
 }
 
-fn become_task(cred: Cred) -> Result<(), String> {
+pub(super) fn become_task(cred: Cred) -> Result<(), String> {
     fresh()?;
     credentials::set(task::current(), cred);
     Ok(())
 }
 
-fn lower(slot: usize, to: u32) -> Result<(), String> {
+pub(super) fn lower(slot: usize, to: u32) -> Result<(), String> {
     credentials::change_ids(slot, Whose::User, Change::Each(None, Some(to), None))
         .map_err(|error| format!("lower: {error:?}"))
 }
@@ -238,148 +237,6 @@ pub fn ids_through_messenger() -> Result<(), String> {
     result
 }
 
-/// One user pays for a task for as long as it can come back to that user:
-/// taking while lowered and giving back afterwards, or the other way round,
-/// leaves nobody with another's bill.
-pub fn ids_keep_the_books() -> Result<(), String> {
-    become_task(Cred::ROOT)?;
-    let me = task::current();
-    handles::reset_for_task(me);
-    let held = |uid| {
-        let of = |resource| quota::usage(uid, resource);
-        [Resource::Handles, Resource::UserMemory, Resource::Fds].map(of)
-    };
-    let before = (held(0), held(NOBODY));
-    let root_again = || {
-        credentials::change_ids(me, Whose::User, Change::Each(None, Some(0), None))
-            .map_err(|error| format!("return: {error:?}"))
-    };
-    let open = || {
-        handles::open(handles::HandleKind::Object, handles::rights::ALL, 7)
-            .map_err(|error| error.message())
-    };
-    let memory = |bytes: u64| {
-        quota::charge_for_slot(me, Resource::UserMemory, bytes).map_err(|error| error.message())
-    };
-    for round in 0..3_000u32 {
-        memory(8192)?;
-        let high = open()?;
-        lower(me, NOBODY)?;
-        memory(4096)?;
-        let low = open()?;
-        let mut files = [0i32; 2];
-        check!(call(22, files.as_mut_ptr() as u64, 0, 0) == 0, "pipe");
-        check!(held(NOBODY) == before.1, "{round}: nobody was billed");
-        root_again()?;
-        quota::release_for_slot(me, Resource::UserMemory, 4096);
-        handles::close(low).map_err(|error| error.message())?;
-        call(3, files[0] as u64, 0, 0);
-        lower(me, NOBODY)?;
-        quota::release_for_slot(me, Resource::UserMemory, 8192);
-        handles::close(high).map_err(|error| error.message())?;
-        call(3, files[1] as u64, 0, 0);
-        root_again()?;
-        let now = (held(0), held(NOBODY));
-        check!(now == before, "{round}: {before:?} became {now:?}");
-    }
-
-    // CPU time and its standing are the payer's too.
-    quota::set_limit(0, Resource::CpuTicks, 1);
-    quota::cpu::charge_ticks(me, 5);
-    lower(me, NOBODY)?;
-    check!(quota::cpu::over_cap(me), "lowering wiped it");
-    quota::cpu::charge_ticks(me, 5);
-    check!(
-        quota::usage(NOBODY, Resource::CpuTicks) == 0,
-        "nobody was billed for time"
-    );
-
-    // Given up for good, the next bill is the new user's, and what root paid
-    // for goes back to root.
-    let handle = open()?;
-    check!(call(SYS_SETRESUID, 65534, 65534, 65534) == 0, "give up");
-    check!(!quota::cpu::over_cap(me), "root's standing");
-    memory(4096)?;
-    check!(held(NOBODY)[1] == before.1[1] + 4096, "the new payer");
-    quota::release_for_slot(me, Resource::UserMemory, 4096);
-    handles::close(handle).map_err(|error| error.message())?;
-    let now = (held(0), held(NOBODY));
-    check!(now == before, "{before:?} became {now:?}");
-    credentials::set(me, Cred::ROOT);
-    quota::reset();
-    Ok(())
-}
-
-/// What the audit ring gets: refusals and lasting changes, each told apart, and
-/// of everyday moves only a trace.
-pub fn ids_audited() -> Result<(), String> {
-    use Whose::{Group, User};
-    fresh()?;
-    let me = task::current();
-    let holder = Cred::new(5, 5, CAP_SETUID, 0, 0);
-    let plain = Cred::new(1000, 100, 0, 0, 0);
-    let each = |r, e, s| Change::Each(r, e, s);
-    let all = |id| each(Some(id), Some(id), Some(id));
-    let to = |id| each(None, Some(id), None);
-    let re = |id| Change::RealEffective(None, Some(id));
-    let (moved, returned, changed, gave_up) = (
-        reason::IDS_MOVED,
-        reason::IDS_RETURNED,
-        reason::IDS_CHANGED,
-        reason::IDS_GAVE_UP_ROOT,
-    );
-    let refused = reason::TRANSITION_NOT_PRIVILEGED;
-    type Step = (Whose, Change, u32);
-    let cases: &[(Cred, &[Step])] = &[
-        (Cred::ROOT, &[(User, to(7), moved), (User, to(0), returned)]),
-        (Cred::ROOT, &[(User, to(7), moved), (User, all(7), gave_up)]),
-        // Two steps are no way around the record.
-        (holder, &[(User, to(7), moved), (User, all(7), changed)]),
-        (
-            Cred::ROOT,
-            &[(Group, to(7), moved), (Group, all(7), changed)],
-        ),
-        // `setregid(-1, x)` takes the saved id along, and is as everyday.
-        (Cred::ROOT, &[(Group, re(7), moved), (Group, re(0), moved)]),
-        (holder, &[(User, to(0), reason::TRANSITION_WIDENING)]),
-        (plain, &[(User, to(7), refused), (Group, to(7), refused)]),
-    ];
-    for traced in [false, true] {
-        for (row, (start, steps)) in cases.iter().enumerate() {
-            credentials::set(me, *start);
-            for (step, &(whose, change, code)) in steps.iter().enumerate() {
-                audit::reset();
-                audit::set_trace(traced);
-                let result = credentials::change_ids(me, whose, change);
-                let events = audit::recent(8);
-                audit::set_trace(false);
-                let codes: Vec<u32> = events.iter().map(|event| event.reason_code).collect();
-                let everyday = code == moved || code == returned;
-                let want: &[u32] = if everyday && !traced { &[] } else { &[code] };
-                check!(
-                    codes == want,
-                    "{row}.{step}: recorded {codes:?}, not {want:?}"
-                );
-                let refusal = code <= reason::TRANSITION_DEV_NOT_ALLOWED;
-                check!(result.is_err() == refusal, "{row}.{step}: {result:?}");
-            }
-        }
-    }
-    // Starting a program while lowered is lasting too, unless nothing was held.
-    for (lowered, records) in [(false, 0), (true, 1)] {
-        credentials::set(me, Cred::ROOT);
-        if lowered {
-            lower(me, NOBODY)?;
-        }
-        audit::reset();
-        credentials::settle(me);
-        let codes: Vec<u32> = audit::recent(8).iter().map(|e| e.reason_code).collect();
-        check!(codes == [gave_up][..records], "settling: {codes:?}");
-    }
-    credentials::set(me, Cred::ROOT);
-    Ok(())
-}
-
 /// Soak: random changes of user and group from root and from a plain user,
 /// against what must hold
 /// whatever the order: no id from nowhere, no capability beyond the first, none
@@ -414,6 +271,7 @@ pub fn ids_soak() -> Result<(), String> {
             };
             let (a, b, c) = (pick(), pick(), pick());
             let before = (now(), three(Whose::User));
+            let payer = credentials::payer_of(me);
             let nr = [SYS_SETUID, SYS_SETREUID, SYS_SETRESUID][(next() % 3) as usize];
             let got = call(nr, a, b, c);
             let (cred, ids) = (now(), three(Whose::User));
@@ -432,6 +290,14 @@ pub fn ids_soak() -> Result<(), String> {
             let want = if cred.uid == 0 { caps } else { 0 };
             check!(cred.caps == want, "{} caps", at());
             check!(root || ids == [1000; 3], "{} a plain user moved", at());
+            // Who pays is one of the three, and changes only when it must.
+            let pays = credentials::payer_of(me);
+            check!(ids.contains(&pays), "{} payer {pays}", at());
+            check!(
+                pays == payer || !ids.contains(&payer),
+                "{} payer {payer} became {pays}",
+                at()
+            );
             // Groups: any while there is the capability, else among one's own.
             let groups = three(Whose::Group);
             let group = [SYS_SETREGID, SYS_SETRESGID][(c % 2) as usize];
